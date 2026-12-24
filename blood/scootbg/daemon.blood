@@ -24,14 +24,17 @@ pub enum Kind_ {
     Retry { head: u32 }
     /// ... what a client waits for is on the screen.
     Shown
+    /// A frame of a way in has been shown.
     Frame { head: u32 }
+    /// One of its two buffers.
+    Piece { head: u32, which: u8 }
     Manager
     Group
     Space
 }
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Signal, Keeper, Listener, Rest, Drawing { i: u64 }, Client { i: u64 } }
+pub enum Who { Wire, Signal, Keeper, Listener, Rest, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -49,6 +52,7 @@ pub struct Head {
     shows: Option<Show> = .None
     /// How what comes next comes in.
     entrance: Option<Entrance> = .None
+    play: Option<Play> = .None
 }
 
 /// A picture wished for by a client, which is only taken once it is drawn.
@@ -138,6 +142,7 @@ pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys }
         scootkit.wire.Lost { why } => .Some("lost the connection to the compositor: ${why}")
     }
     b.keeper.finish(mut b.words)
+    for n in 0..b.heads.len() { b.leave(n) }
     for a in mut b.arts { a.drop() }
     b.say()
     signals.close() catch { _ => () }
@@ -165,6 +170,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc,
         turn.on(signal, scootkit.turn.IN, .Signal)
         turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
         for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
+        for h in b.heads { if h.play is .Some(p) { turn.on(p.child.out, scootkit.turn.IN, .Playing { head: h.id }) } }
         if b.started {
             turn.on(b.server.listening(), scootkit.turn.IN, .Listener)
             for i in 0..b.server.len() {
@@ -184,6 +190,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc,
                 .Signal => { b.stop = true }
                 .Keeper => b.keeper.ready(mut b.words)
                 .Drawing { i } => { let _ = b.arts[i].ready() }
+                .Playing { head } => if b.at(head) is .Some(n) { b.playing(n) }
                 .Client { i } => b.server.receive(i)
                 .Listener => b.server.accept()
                 .Rest => {}
@@ -273,7 +280,9 @@ pub fn Daemon.event(mut b: Daemon, kind: Kind_, e: scootkit.wire.Event) needs { 
             }
         }
         .Manager | .Group | .Space => b.space_event(kind, e)
-        .Frame { .. } | .Other => {}
+        .Frame { head } => b.tell_player(head, e.object, SHOWN)
+        .Piece { head, which } => b.tell_player(head, e.object, which)
+        .Other => {}
     }
 }
 
@@ -292,7 +301,7 @@ pub fn Daemon.global(mut b: Daemon, e: scootkit.wire.Event) needs { scootkit.sys
     }
 }
 
-pub fn Daemon.global_gone(mut b: Daemon, name: u32) {
+pub fn Daemon.global_gone(mut b: Daemon, name: u32) needs { std.os.Libc, scootkit.sys.Sys } {
     if name == b.offered && name != 0 {
         b.offered = 0
         b.no_spaces()

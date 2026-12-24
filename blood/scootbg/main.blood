@@ -10,6 +10,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     for word in list { told.push(std.text.from_utf8_lossy(word)) }
     if told.len() == 7 && told[0] == DRAW { return provide { scootkit.sys.Sys } { draw_as_told(told.view_of()[1..7]) } }
     if told.len() == 2 && told[0] == KEEP { return provide { scootkit.sys.Sys } { keep_as_told(told[1]) } }
+    if told.len() > 0 && told[0] == PLAY { return provide { scootkit.sys.Sys } { play_as_told(told) } }
     let words = Words.new(list)
     let read = try read_command(mut words)
     match read {

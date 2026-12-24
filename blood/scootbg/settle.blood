@@ -29,7 +29,7 @@ pub fn Daemon.next_made(mut b: Daemon) -> u64 {
     b.made
 }
 
-pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     if !b.started { return }
     b.follow_spaces()
     b.settle_trials()
@@ -115,9 +115,13 @@ pub fn Daemon.adopt(mut b: Daemon, w: Wish) needs { std.sys.Env, std.os.Libc, sc
     }
 }
 
-pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     let content = b.content(n)
-    match b.heads[n].screen.step(content, b.viewporter != 0) {
+    let step = b.heads[n].screen.step(content, b.viewporter != 0)
+    if b.heads[n].play is .Some(p) {
+        if step is .Show { drawn } { if drawn == p.target && b.heads[n].entrance is .None { return } } else { b.leave(n) }
+    }
+    match step {
         .Rest => if b.heads[n].screen.progress(content, b.viewporter != 0) == .Done { b.heads[n].entrance = .None }
         .Clear => {
             b.unmake_surface(n)
@@ -126,6 +130,7 @@ pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Env, std.os.Lib
         .Show { drawn } => {
             let w = b.choices.wishes[b.wanted(n) ?? 0].clone()
             let .Picture { .. } = drawn.content else {
+                if b.begin(n, drawn)? { return }
                 b.show_plain(n, drawn)?
                 if b.heads[n].screen.failed is .None { b.heads[n].shows = w.show }
                 return
@@ -135,6 +140,7 @@ pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Env, std.os.Lib
             match b.arts[a].stage {
                 .Working => {}
                 .Ready => {
+                    if b.begin(n, drawn)? { return }
                     b.show_art(n, a, drawn)?
                     b.heads[n].shows = w.show
                 }
@@ -142,6 +148,14 @@ pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Env, std.os.Lib
             }
         }
     }
+}
+
+/// Sets `drawn` on its way in, if it has one. If not, any other ends.
+priv fn Daemon.begin(mut b: Daemon, n: u64, drawn: Drawn) -> bool needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let begun = b.enter(n, drawn)?
+    b.heads[n].entrance = .None
+    if !begun { b.leave(n) }
+    begun
 }
 
 pub fn Daemon.failed(mut b: Daemon, n: u64, w: Wish, move why: str) {

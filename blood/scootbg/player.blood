@@ -1,0 +1,166 @@
+/// The process that draws a wallpaper's way in. It maps the old and the new
+/// picture and two frames, draws whichever frame is free, and says so to the
+/// daemon, which puts it on the screen. All of it is gone when it ends.
+///
+/// To it, one byte: 0 or 1, that frame is free again; 2, the last frame has
+/// been shown. From it: the frame, how many areas of it changed, and those,
+/// four numbers each. It ends when the new wallpaper is all there.
+namespace scootbg
+
+/// The word that has scootbg do this.
+pub const PLAY: str = "--play"
+/// How many areas of a frame are told apart.
+pub const AREAS: u64 = 16
+pub const SHOWN: u8 = 2
+/// How long to wait to hear that a frame was shown, in nanoseconds.
+const UNSHOWN: u64 = 2 * FRAME * 1_000_000
+/// A frame that takes longer than this to draw has the next one skipped.
+const SLOW: u64 = 8_000_000
+
+/// The words that start it, for a way in from `from` to `to`: a color, or how
+/// many bytes into its file the picture is.
+pub fn player_words(e: Entrance, size: Size, from: str, to: str, now: u64) -> Vec<str> {
+    let spot = if e.spot is .Some(at) { "${at.x},${at.y}" } else { "" }
+    ["/proc/self/exe", PLAY, "${size.w}x${size.h}", from.clone(), to.clone(), "${now}", e.kind.name(), "${e.ms}", e.easing.name(), "${e.angle}", spot, if e.feather is .Some(px) { "${px}" } else { "" }, if e.glow is .Some(c) { c.text() } else { "" }]
+}
+
+pub fn play_as_told(w: [str]) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    if w.len() != 12 { return 1 }
+    let sides = w[1].split("x")
+    let size = Size { w: read_digits(sides[0], 65535) ?? 0, h: read_digits(sides[1], 65535) ?? 0 }
+    let e = Entrance { kind: read_kind(w[5]) ?? .None, ms: read_digits(w[6], MAX_DURATION) ?? 0, easing: read_easing(w[7]) ?? .Linear, angle: std.num.parse_f64(w[8]) ?? 0.0, spot: .None, feather: read_digits(w[10], MAX_FEATHER) }
+    if read_spot(w[9]) is .Some(at) { e.spot = .Some(at) }
+    if read_color(w[11]) is .Ok(c) { e.glow = .Some(c) }
+    let start = std.num.parse_u64(w[4]) ?? 0
+    try {
+        let old = open_rows(w[2], scootkit.proc.FILES, size)?
+        defer unmap(move old)
+        let new = open_rows(w[3], scootkit.proc.FILES + 1, size)?
+        defer unmap(move new)
+        let bytes = pixels_of(size) ?? 0
+        let out = scootkit.sys.Shared.map(scootkit.proc.FILES + 2, bytes * 2)?
+        defer out.unmap()
+        let (a, b) = (rows_in(w[2], old.view_of(), size), rows_in(w[3], new.view_of(), size))
+        let light: Vec<u8> = if e.follows() && b.skip != 0 { light_of(b.px, size) } else { [] }
+        let p = Player { e, size, start, field: Field.new(e, if e.follows() { size } else { Size { w: 1, h: 1 } }, light), last: e.easing.at(0.0), line: std.Vec.zeroed_u8(size.w.to_u64() * 4) }
+        p.play(a, b, out)?
+        0
+    } catch { std.os.Errno { code } => {
+        std.os.write_stderr(std.bytes.of_str("scootbg: cannot play a transition: ${trouble(code)}\n"))
+        1
+    } }
+}
+
+/// Maps the pixels a word names. A color's are one row, made here.
+priv fn open_rows(word: str, file: i32, size: Size) -> std.ReadMap needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    if read_color(word) is .Ok(c) {
+        let row = std.Vec.zeroed_u8(size.w.to_u64() * 4)
+        fill_with(mut row.view_of_mut(), c)
+        let made = scootkit.sys.memfd(row.len())?
+        defer std.os.close_quiet(move made)
+        let _ = scootkit.sys.pwrite(made.borrow().raw_fd(), row, 0)?
+        return std.os.mmap_ro_fd(made.borrow(), row.len())?
+    }
+    let given = std.os.from_raw(file)
+    defer std.os.close_quiet(move given)
+    std.os.mmap_ro_fd_at(given.borrow(), std.num.parse_u64(word) ?? 0, pixels_of(size) ?? 0)?
+}
+
+priv fn rows_in(word: str, px: [u8], size: Size) -> Rows { Rows { px, skip: if word.starts_with("#") { 0 } else { size.w.to_u64() * 4 } } }
+
+struct Player {
+    e: Entrance
+    size: Size
+    /// When it began, by the daemon's clock, which is this one's.
+    start: u64
+    /// For a way in that follows the picture.
+    field: Field
+    /// How far the last frame was, as a part and as the front's place.
+    last: f64
+    front: i32 = 0
+    step: u64 = 0
+    /// How far each frame's memory is; nothing while it holds no frame.
+    drawn: [Option<i32>; 2] = [.None, .None]
+    free: [bool; 2] = [true, true]
+    /// Since when the last frame waits to be shown; 0 if it does not.
+    waits: u64 = 0
+    line: Vec<u8>
+    changed: Vec<Area> = []
+}
+
+priv fn Player.play(mut p: Player, old: Rows, new: Rows, out: scootkit.sys.Shared) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let waits = scootkit.sys.Waits.new()
+    let packet = std.Vec.zeroed_u8(8 + AREAS * 16)
+    loop {
+        let now = std.sys.Clock.now()
+        let ms = (now - std.num.min(p.start, now)) / 1_000_000
+        let step = ms / FRAME
+        if step >= p.e.steps() { return }
+        let at = p.e.at(ms)
+        if at >= 1.0 { return }
+        let until: u64 = if step <= p.step { p.start + (p.step + 1) * FRAME * 1_000_000 } else if p.waits != 0 && now < p.waits + UNSHOWN { p.waits + UNSHOWN } else if !p.free[0] && !p.free[1] { p.start + p.e.steps() * FRAME * 1_000_000 } else { 0 }
+        if until == 0 {
+            p.draw(at, old, new, out)
+            p.step = step + (if std.sys.Clock.now() - now > SLOW { 1 } else { 0 })
+            if p.changed.len() > 0 && !p.say(now, mut packet) { return }
+            continue
+        }
+        waits.clear()
+        let _ = waits.add(0, 1)
+        waits.wait(((until - std.num.min(now, until)) / 1_000_000 + 1).to_i32())
+        if waits.ready(0) != 0 && !p.hear() { return }
+    }
+}
+
+/// Takes in what the daemon says. False once it is gone.
+priv fn Player.hear(mut p: Player) -> bool needs { std.os.Libc } {
+    let said: [u8; 8] = [0; 8]
+    let n = std.os.Libc.read(0, mut said) ?? 0
+    if n <= 0 { return false }
+    if said[0] < SHOWN { p.free[said[0].to_u64()] = true } else { p.waits = 0 }
+    true
+}
+
+/// Says which frame is drawn, and where it is not as the one before.
+priv fn Player.say(mut p: Player, now: u64, mut packet: Vec<u8>) -> bool needs { scootkit.sys.Sys } {
+    let n: u64 = if p.free[0] { 0 } else { 1 }
+    p.free[n] = false
+    p.waits = now
+    packet.put_u32_le(0, n.to_u32())
+    packet.put_u32_le(4, p.changed.len().to_u32())
+    let at: u64 = 8
+    for a in p.changed { for x in [a.x, a.y, a.w, a.h] {
+        packet.put_u32_le(at, x)
+        at += 4
+    } }
+    try {
+        let _ = scootkit.sys.Sys.send(0, packet.view_of()[0..at], scootkit.sys.MSG_NOSIGNAL)?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// Draws the way in at `at` into the first free frame.
+priv fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.sys.Shared) needs { scootkit.sys.Sys } {
+    let n: u64 = if p.free[0] { 0 } else { 1 }
+    let bytes = pixels_of(p.size) ?? 0
+    let out = all.part(n * bytes, bytes)
+    if p.e.follows() {
+        let front = p.field.front(at)
+        p.field.draw(front, p.drawn[n], old, new, mut p.line.view_of_mut(), out)
+        p.drawn[n] = .Some(front)
+        p.field.changed(p.front, front, AREAS, mut p.changed)
+        p.front = front
+    } else {
+        let wide = p.line.len()
+        let edge = p.e.edge(at, p.size)
+        for y in 0..p.size.h {
+            let (a, b) = (old.row(y.to_u64(), 0, wide), new.row(y.to_u64(), 0, wide))
+            if p.e.kind == .Fade { fade_row(at, a, b, mut p.line.view_of_mut()) } else { cut_row(edge, y, a, b, mut p.line.view_of_mut()) }
+            out.put(y.to_u64() * wide, p.line)
+        }
+        p.changed.clear()
+        let area = p.e.swept(p.last, at, p.size) ?? Area { x: 0, y: 0, w: p.size.w, h: p.size.h }
+        if area.w > 0 && area.h > 0 && at != p.last { p.changed.push(area) }
+    }
+    p.last = at
+}

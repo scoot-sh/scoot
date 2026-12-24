@@ -1,0 +1,15 @@
+set '#102030' --transition fade
+set '#f0e0d0' --transition fade --duration-ms 300
+set $PICS/a8.png --transition wipe --duration-ms 300
+set $PICS/d.png --transition grow --duration-ms 300 --position 0.2,0.8
+set $PICS/a.jpg --transition bloom --duration-ms 300 --glow '#ffffff'
+set '#335577' --transition curtain --duration-ms 300
+set $PICS/b.webp --transition dawn --duration-ms 300 --output headless
+@scale 1 1.5
+set $PICS/a8.png --transition dusk --duration-ms 300
+set $PICS/a8.png --workspace 2 --transition wipe --duration-ms 300
+@action focus-workspace-index 2 --output 1
+@sleep 0.6
+set '#445566' --transition none
+clear
+set '#445566' --transition fade --duration-ms 60000 --angle x

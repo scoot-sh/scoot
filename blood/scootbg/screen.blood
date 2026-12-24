@@ -116,7 +116,12 @@ pub fn Surface.name(s: Surface) -> str {
 /// What a surface shows. A picture goes by the number of its wish: the same
 /// file wished for again is read again.
 @derive(Copy, Eq)
-pub enum Content { Plain { color: Color }, Picture { made: u64 } }
+pub enum Content {
+    Plain { color: Color }
+    Picture { made: u64 }
+    /// A frame of one becoming another, which nobody wishes for.
+    Between
+}
 
 /// Content at a size.
 @derive(Copy, Eq)

@@ -164,6 +164,12 @@ pub fn Shared.mapped(s: Shared) -> bool { s.size > 0 }
 
 priv fn Shared.fits(s: Shared, at: u64, length: u64) -> bool { at <= s.size && length <= s.size - at }
 
+/// `length` bytes of it, from `at` on.
+pub fn Shared.part(s: Shared, at: u64, length: u64) -> Shared {
+    assert s.fits(at, length)
+    Shared { at: s.at + at, size: length }
+}
+
 pub fn Shared.put(s: Shared, at: u64, data: [u8]) needs { Sys } {
     assert s.fits(at, data.len())
     let _ = Sys.memcpy(s.at + at, data)

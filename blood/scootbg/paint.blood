@@ -53,7 +53,8 @@ pub fn Daemon.make_surface(mut b: Daemon, n: u64) {
     let _ = b.d.sync(.Asked { head, layer })
 }
 
-pub fn Daemon.unmake_surface(mut b: Daemon, n: u64) {
+pub fn Daemon.unmake_surface(mut b: Daemon, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    b.leave(n)
     let h = b.heads[n].clone()
     b.d.destroy(h.fraction, 0)
     b.d.destroy(h.viewport, 0)
@@ -68,12 +69,12 @@ pub fn Daemon.unmake_surface(mut b: Daemon, n: u64) {
     b.heads[n].shows = .None
 }
 
-/// A buffer of the pixels in `pool`.
-pub fn Daemon.buffer_in(mut b: Daemon, pool: u32, size: Size) -> u32 {
-    let id = b.d.id(.Other)
+/// A buffer of the pixels in `pool`, from `at` on.
+pub fn Daemon.buffer_in(mut b: Daemon, pool: u32, at: u64, size: Size, kind: Kind_) -> u32 {
+    let id = b.d.id(kind)
     b.d.wire.begin(pool, 0)
     b.d.wire.uint(id)
-    b.d.wire.uint(0)
+    b.d.wire.uint(at.to_u32())
     b.d.wire.uint(size.w)
     b.d.wire.uint(size.h)
     b.d.wire.uint(size.w * 4)
@@ -94,14 +95,24 @@ pub fn Daemon.pool_of(mut b: Daemon, file: i32, bytes: u64) -> u32 needs { std.o
 
 /// Puts `buffer` on output `n`, and lets go of the one before.
 pub fn Daemon.put_on(mut b: Daemon, n: u64, buffer: u32, drawn: Drawn) {
+    let surface = b.heads[n].surface
+    b.attach(n, buffer, drawn)
+    b.d.wire.begin(surface, 9)
+    for edge in [0u32, 0, 0x7fffffff, 0x7fffffff] { b.d.wire.uint(edge) }
+    b.d.wire.end()
+    b.d.wire.call(surface, 6)
+    b.d.destroy(b.heads[n].buffer, 0)
+    b.heads[n].buffer = buffer
+    b.heads[n].screen.drawn = .Some(drawn)
+}
+
+/// Has output `n` show `buffer` at the size of `drawn` from the next commit on.
+pub fn Daemon.attach(mut b: Daemon, n: u64, buffer: u32, drawn: Drawn) {
     let h = b.heads[n].clone()
     b.d.wire.begin(h.surface, 1)
     b.d.wire.uint(buffer)
     b.d.wire.uint(0)
     b.d.wire.uint(0)
-    b.d.wire.end()
-    b.d.wire.begin(h.surface, 9)
-    for edge in [0u32, 0, 0x7fffffff, 0x7fffffff] { b.d.wire.uint(edge) }
     b.d.wire.end()
     if h.viewport != 0 {
         b.d.wire.begin(h.viewport, 2)
@@ -116,15 +127,11 @@ pub fn Daemon.put_on(mut b: Daemon, n: u64, buffer: u32, drawn: Drawn) {
         })
         b.d.wire.end()
     }
-    b.d.wire.call(h.surface, 6)
-    b.d.destroy(h.buffer, 0)
-    b.heads[n].buffer = buffer
-    b.heads[n].screen.drawn = .Some(drawn)
 }
 
 pub fn Daemon.show_art(mut b: Daemon, n: u64, a: u64, drawn: Drawn) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     if b.arts[a].pool == 0 { b.arts[a].pool = b.pool_of(b.arts[a].file, pixels_of(b.arts[a].size) ?? 0)? }
-    let buffer = b.buffer_in(b.arts[a].pool, b.arts[a].size)
+    let buffer = b.buffer_in(b.arts[a].pool, 0, b.arts[a].size, .Other)
     b.put_on(n, buffer, drawn)
 }
 
@@ -154,7 +161,7 @@ pub fn Daemon.show_plain(mut b: Daemon, n: u64, drawn: Drawn) needs { std.os.Lib
         b.heads[n].screen.failed = .Some(why)
     } else {
         let pool = b.pool_of(file, bytes)?
-        let buffer = b.buffer_in(pool, size)
+        let buffer = b.buffer_in(pool, 0, size, .Other)
         b.d.destroy(pool, 1)
         b.put_on(n, buffer, drawn)
     }

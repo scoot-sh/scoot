@@ -1,0 +1,144 @@
+/// How far a wallpaper is on its way in, and the ways that need no map of the
+/// picture: a fade, and edges that are hard.
+namespace scootbg
+
+/// A new frame is due this often, in milliseconds.
+pub const FRAME: u64 = 16
+
+pub fn Easing.at(e: Easing, t: f64) -> f64 {
+    let t = std.num.max(0.0, std.num.min(t, 1.0))
+    let left = 1.0 - t
+    match e {
+        .Linear => t
+        .EaseIn => t * t * t
+        .EaseOut => 1.0 - left * left * left
+        .EaseInOut => if t < 0.5 { 4.0 * t * t * t } else {
+            let rest = -2.0 * t + 2.0
+            1.0 - rest * rest * rest / 2.0
+        }
+        .Smooth => t * t * (3.0 - 2.0 * t)
+    }
+}
+
+/// How far it is after `ms`: 0 to 1, and 1 once it is over.
+pub fn Entrance.at(e: Entrance, ms: u64) -> f64 { if e.ms == 0 || ms >= e.steps() * FRAME { 1.0 } else { e.easing.at(ms.to_f64() / e.ms.to_f64()) } }
+
+pub fn Entrance.steps(e: Entrance) -> u64 { std.num.max((e.ms.to_u64() + FRAME - 1) / FRAME, 1) }
+
+/// The way `angle` points, and where along it the first corner lies and how
+/// far the last is from there.
+pub struct Along { pub dx: f64, pub dy: f64, pub low: f64, pub span: f64 }
+
+pub fn along(angle: f64, size: Size) -> Along {
+    let turn = angle * (3.14159265358979323846 / 180.0)
+    let (dx, dy) = (std.f64.cos(turn), std.f64.sin(turn))
+    let (w, h) = (size.w.to_f64(), size.h.to_f64())
+    let (low, high): (f64, f64) = (0.0, 0.0)
+    for corner in [w * dx, h * dy, std.f64.fma(w, dx, h * dy)] {
+        low = std.num.min(low, corner)
+        high = std.num.max(high, corner)
+    }
+    Along { dx, dy, low, span: high - low }
+}
+
+/// How far the corner furthest from a point is.
+pub fn furthest(x: f64, y: f64, size: Size) -> f64 {
+    let (w, h) = (size.w.to_f64(), size.h.to_f64())
+    let far: f64 = 0.0
+    for (cx, cy) in [(0.0f64, 0.0f64), (w, 0.0), (0.0, h), (w, h)] { far = std.num.max(far, std.f64.hypot(cx - x, cy - y)) }
+    far
+}
+
+/// The hard edge at `at` (0 to 1): on which side of it a pixel is.
+@derive(Copy)
+pub enum Edge {
+    Line { dx: f64, dy: f64, until: f64 }
+    Circle { x: f64, y: f64, radius: f64 }
+}
+
+pub fn Entrance.edge(e: Entrance, at: f64, size: Size) -> Edge {
+    if e.kind == .Wipe {
+        let a = along(e.angle, size)
+        return .Line { dx: a.dx, dy: a.dy, until: a.low - 1.0 + at * (a.span + 2.0) }
+    }
+    let spot = e.spot ?? MIDDLE
+    let (x, y) = (spot.x * size.w.to_f64(), spot.y * size.h.to_f64())
+    .Circle { x, y, radius: at * (furthest(x, y, size) + 2.0) - 1.0 }
+}
+
+pub fn Edge.is_new(e: Edge, x: f64, y: f64) -> bool {
+    match e {
+        .Line { dx, dy, until } => std.f64.fma(x, dx, y * dy) <= until
+        .Circle { x: cx, y: cy, radius } => {
+            let (a, b) = (x - cx, y - cy)
+            radius >= 0.0 && std.f64.fma(a, a, b * b) <= radius * radius
+        }
+    }
+}
+
+/// One row with a hard edge through it.
+@budget(max_heap_allocs: 0)
+pub fn cut_row(e: Edge, y: u32, old: [u8], new: [u8], mut out: [u8]) {
+    let n = out.len() / 4
+    let x: u64 = 0
+    let line = y.to_f64()
+    while x < n {
+        // The edge crosses a row twice at most, so most of it goes in runs.
+        let is_new = e.is_new(x.to_f64(), line)
+        let start = x
+        while x < n && e.is_new(x.to_f64(), line) == is_new { x += 1 }
+        let _ = std.slice.copy_bytes(mut out[start * 4..x * 4], (if is_new { new } else { old })[start * 4..x * 4])
+    }
+}
+
+/// One row of a fade that is at `at`.
+@budget(max_heap_allocs: 0)
+pub fn fade_row(at: f64, old: [u8], new: [u8], mut out: [u8]) {
+    let part = std.f64.round(at * 65536.0).to_i32()
+    // All but the last two of 65536 are two numbers that 16 bits hold; at
+    // those two all of it is new.
+    if part > 65534 {
+        let n = out.len()
+        let _ = std.slice.copy_bytes(mut out[0..n], new[0..n])
+        return
+    }
+    let (p, q) = ((part / 2).to_i16(), (part - part / 2).to_i16())
+    let much = std.simd.i16x16.from_array([p, q, p, q, p, q, p, q, p, q, p, q, p, q, p, q])
+    let one = std.simd.i16x16.from_array([1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0])
+    let (half, by) = (std.simd.i32x8.splat(32768), std.simd.i32x8.splat(16))
+    let x: u64 = 0
+    while x + 16 <= out.len() {
+        let (a, b) = (std.simd.u8x16.load(old, x), std.simd.u8x16.load(new, x))
+        let (a0, a1) = beside(a, a)
+        let (b0, b1) = beside(b, b)
+        let c = (std.simd.i16x16.madd(b0 - a0, much) + half >> by) + std.simd.i16x16.madd(a0, one)
+        let d = (std.simd.i16x16.madd(b1 - a1, much) + half >> by) + std.simd.i16x16.madd(a1, one)
+        store16(c, d, mut out, x)
+        x += 16
+    }
+    while x < out.len() {
+        let a = old[x].to_i32()
+        out[x] = (((a << 16) + (new[x].to_i32() - a) * part + 32768) >> 16).to_u8()
+        x += 1
+    }
+}
+
+/// The part of the output that changes when a hard edge goes from `from` to
+/// `to`; nothing where that is not known to be less than all of it.
+pub fn Entrance.swept(e: Entrance, from: f64, to: f64, size: Size) -> Option<Area> {
+    if e.kind == .Fade { return .None }
+    let (left, top, right, bottom) = match e.edge(to, size) {
+        .Circle { x, y, radius } => (x - radius, y - radius, x + radius, y + radius)
+        .Line { dx, dy, until } => {
+            let .Line { until: since, .. } = e.edge(from, size) else { return .None }
+            // Only an edge along a side bounds it closely.
+            let (w, h) = (size.w.to_f64(), size.h.to_f64())
+            if std.num.max(dy, -dy) < 1e-9 { (std.num.min(since / dx, until / dx), 0.0f64, std.num.max(since / dx, until / dx), h) } else if std.num.max(dx, -dx) < 1e-9 { (0.0f64, std.num.min(since / dy, until / dy), w, std.num.max(since / dy, until / dy)) } else { return .None }
+        }
+    }
+    let (x0, x1) = (inside(std.f64.floor(left), size.w), inside(std.f64.ceil(right) + 1.0, size.w))
+    let (y0, y1) = (inside(std.f64.floor(top), size.h), inside(std.f64.ceil(bottom) + 1.0, size.h))
+    .Some(Area { x: x0, y: y0, w: x1 - std.num.min(x0, x1), h: y1 - std.num.min(y0, y1) })
+}
+
+priv fn inside(x: f64, most: u32) -> u32 { std.num.max(0.0f64, std.num.min(x, most.to_f64())).to_u32() }
