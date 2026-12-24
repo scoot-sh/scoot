@@ -3,9 +3,14 @@
 /// us reload on the way, so the desktop goes on; who asked waits for it.
 namespace scoot.change
 
+/// A look that comes back at `at`, if nobody has chosen another since: every
+/// choice has a number of its own.
+@derive(Eq, Hash, Show)
+pub struct Back { pub name: str, pub number: u64, pub at: u64, pub tries: u32 = 8 }
+
 /// One that is under way.
+@derive(Eq, Hash)
 pub struct Change {
-    pub child: scootkit.proc.Child
     pub name: str
     /// How long the look is to stay, and the one that comes back then.
     pub for_ms: u64 = 0
@@ -13,15 +18,45 @@ pub struct Change {
     /// Who waits; nobody when a look comes back.
     pub from: Option<u64> = .None
     pub until_ns: u64 = 0
-    pub said: Vec<u8> = []
     /// What it goes back from, when that is what it does.
     pub back: Option<Back> = .None
 }
 
-/// A look that comes back at `at`, if nobody has chosen another since: every
-/// choice has a number of its own.
+/// One change at a time, and one to undo later. This decides; `scoot.server`
+/// runs the program, asks what is on record, and answers.
+@derive(Eq, Hash)
+pub struct Changes { pub now: Option<Change> = .None, pub back: Option<Back> = .None }
+
+@derive(Show)
+pub enum Event {
+    /// Someone asks for a look, and none is under way.
+    Asked { from: u64, name: str, for_ms: u64, before: str }
+    /// The program did not start, or there is no reason any more that it should.
+    Unstarted
+    Ended { how: Went }
+    /// Time has passed.
+    Clock
+}
+
+/// How the program ended.
+@derive(Copy, Eq, Show)
+pub enum Went {
+    /// The look is worn; the choice has this number.
+    Worn { number: Option<u64> }
+    /// Another writer had the state to itself.
+    Held
+    Not
+}
+
 @derive(Eq, Show)
-pub struct Back { pub name: str, pub number: u64, pub at: u64, pub tries: u32 = 8 }
+pub enum Order {
+    /// Change to this look, but only while the choice on record is this one.
+    Start { name: str, only: Option<u64> }
+    /// The program is not waited for any more. It goes on.
+    Leave
+    /// `late`: nobody knows how it went.
+    Answer { to: u64, late: bool }
+}
 
 pub const LONGEST_NS: u64 = 120_000_000_000
 /// No more of an answer than this is kept.
@@ -72,25 +107,61 @@ pub fn answer(name: str, status: i32, said: [u8]) -> ipc.Response {
     .Error { message: "`scoot look apply ${name}` ${how} with no readable reply; ${ASK}" }
 }
 
-/// What follows the end of a change: a look to bring back later, at once, or
-/// none.
-pub fn Change.then(c: Change, r: ipc.Response, now: u64) -> Option<Back> {
-    match r {
-        .LookApplied { .. } => {
-            if c.for_ms == 0 { return .None }
-            let number = number_of(c.said) ?? return .None
-            .Some(Back { name: c.before.clone(), number, at: now + std.num.min(c.for_ms, std.u64.MAX / 4_000_000) * 1_000_000 })
+/// What it means for the look that was there before.
+pub fn went(r: ipc.Response, said: [u8]) -> Went {
+    match r { .LookApplied { .. } => .Worn { number: number_of(said) }, .Error { message } => if message.contains(scoot_look.HELD) { .Held } else { .Not }, _ => .Not }
+}
+
+pub fn Changes.hear(mut c: Changes, e: Event, now: u64) -> Vec<Order> {
+    let out: Vec<Order> = []
+    match e {
+        .Asked { from, name, for_ms, before } => {
+            c.now = .Some(Change { name: name.clone(), for_ms, before: before.clone(), from: .Some(from), until_ns: now + LONGEST_NS })
+            out.push(.Start { name: name.clone(), only: .None })
         }
-        .Error { message } => {
+        .Unstarted => { c.now = .None }
+        .Ended { how } => if c.now.take() is .Some(x) {
+            if x.from is .Some(to) { out.push(.Answer { to, late: false }) }
+            // Another way back stays: it asks for the number that it knows.
+            if x.back_after(how, now) is .Some(b) { c.back = .Some(b) }
+        }
+        .Clock => if c.now is .Some(x) && now >= x.until_ns {
+            out.push(.Leave)
+            if x.from is .Some(to) { out.push(.Answer { to, late: true }) }
+            c.now = .None
+        }
+    }
+    if c.now is .Some(_) || !(c.back is .Some(b) && b.at <= now) { return out }
+    if c.back.take() is .Some(b) {
+        out.push(.Start { name: b.name.clone(), only: .Some(b.number) })
+        c.now = .Some(Change { name: b.name.clone(), until_ns: now + LONGEST_NS, back: .Some(b) })
+    }
+    out
+}
+
+/// When it wants to hear of the time.
+pub fn Changes.due(c: Changes) -> Option<u64> { if c.now is .Some(x) { .Some(x.until_ns) } else if c.back is .Some(b) { .Some(b.at) } else { .None } }
+
+/// A look to bring back later, at once, or none.
+priv fn Change.back_after(c: Change, how: Went, now: u64) -> Option<Back> {
+    match how {
+        .Worn { number } => {
+            if c.for_ms == 0 { return .None }
+            .Some(Back { name: c.before.clone(), number: number ?? return .None, at: now + std.num.min(c.for_ms, std.u64.MAX / 4_000_000) * 1_000_000 })
+        }
+        .Held => {
             let .Some(b) = c.back else { return .None }
-            if b.tries == 0 || !message.contains(scoot_look.HELD) { return .None }
+            if b.tries == 0 { return .None }
             .Some(Back { name: b.name.clone(), number: b.number, at: now, tries: b.tries - 1 })
         }
-        _ => .None
+        .Not => .None
     }
 }
 
 namespace scoot.server
+
+/// The program that changes the look, and what it has said so far.
+priv struct Changer { child: scootkit.proc.Child, said: Vec<u8> = [] }
 
 /// The looks there are and the one that is worn.
 fn Server.looks(s: Server) -> ipc.Response needs { Machine } fails { Refused } {
@@ -109,13 +180,12 @@ priv fn worn_in(state: str) -> Option<str> needs { std.sys.Fs } { if scoot_look.
 /// Begins a change; its end answers `from`.
 fn Server.change_look(mut s: Server, from: u64, name: str, for_ms: Option<u64>) needs { Machine } fails { Refused } {
     if scoot.change.wrong_name(name) is .Some(why) { fail no(why) }
-    if s.change is .Some(c) { fail no("refused: a look swap (`${c.name}`) is already running; retry when it answers") }
+    if s.changes.now is .Some(c) { fail no("refused: a look swap (`${c.name}`) is already running; retry when it answers") }
     let state = s.look_state()?
-    let c = scoot.change.Change { child: scootkit.proc.Child {}, name: name.clone(), for_ms: for_ms ?? 0, from: .Some(from), until_ns: std.perf.now_ns() + scoot.change.LONGEST_NS }
-    if c.for_ms > 0 { c.before = worn_in(state) ?? fail no("refused: `for_ms` asks for a timed preview but no look is recorded yet; swap once without it first") }
-    c.child = s.apply(name, .None)?
-    s.change = .Some(c)
+    let (length, before) = (for_ms ?? 0, "")
+    if length > 0 { before = worn_in(state) ?? fail no("refused: `for_ms` asks for a timed preview but no look is recorded yet; swap once without it first") }
     s.desk.park(from)
+    s.change(.Asked { from, name: name.clone(), for_ms: length, before }, .None)
 }
 
 priv fn Server.apply(s: Server, name: str, number: Option<u64>) -> scootkit.proc.Child needs { Machine } fails { Refused } {
@@ -125,42 +195,55 @@ priv fn Server.apply(s: Server, name: str, number: Option<u64>) -> scootkit.proc
     try { scootkit.proc.start(argv, s.told, true)? } catch { std.os.Errno { code } => fail no("could not start `scoot look apply ${name}`: ${spoken(code)}") }
 }
 
+/// Lets the core know, and does what it says. `r` is what the program that
+/// ended has to say to who waits.
+priv fn Server.change(mut s: Server, move e: scoot.change.Event, r: Option<ipc.Response>) needs { Machine } {
+    let next: Option<scoot.change.Event> = .Some(e)
+    while next.take() is .Some(x) {
+        for o in s.changes.hear(x, std.perf.now_ns()) {
+            match o {
+                .Start { name, only } => {
+                    // Someone chose another in the meantime.
+                    if only is .Some(n) && !(s.state is .Some(state) && scoot_look.read_record(state) is .Present { record } && record.generation == n) { next = .Some(.Unstarted); continue }
+                    try { s.changer = .Some(Changer { child: s.apply(name, only)? }) } catch { Refused { why } => {
+                        if s.changes.now is .Some(c) && c.from is .Some(id) { s.desk.answer(id, .Error { message: why }) } else { scoot.log.warn("${why}") }
+                        next = .Some(.Unstarted)
+                    } }
+                }
+                .Leave => if s.changer.take() is .Some(w) {
+                    scoot.log.warn("a change of look takes over two minutes; no longer waiting for it")
+                    w.child.shut()
+                    s.children.push(w.child)
+                }
+                .Answer { to, late } => s.desk.answer(to, if !late && r is .Some(x) { x.clone() } else { .Error { message: scoot.change.LATE } })
+            }
+        }
+    }
+}
+
 /// Sees to a change under way, and to a look that is due back.
 fn Server.mind_change(mut s: Server) needs { Machine } {
-    let now = std.perf.now_ns()
-    if std.mem.replace(mut s.change, .None) is .Some(c) {
-        listen(mut c)
-        if c.child.over(false) is .Some(status) {
-            listen(mut c)
-            c.child.shut()
-            let r = scoot.change.answer(c.name, status, c.said)
-            if c.then(r, now) is .Some(b) { s.back = .Some(b) }
-            if c.from is .Some(id) { s.desk.answer(id, r) } else if r is .Error { message } { std.sys.Stdio.eprintln("scoot: a look that was to come back did not: ${message}") }
-        } else if now >= c.until_ns {
-            std.sys.Stdio.eprintln("scoot: the change to look `${c.name}` takes over two minutes; no longer waiting for it")
-            c.child.shut()
-            if c.from is .Some(id) { s.desk.answer(id, .Error { message: scoot.change.LATE }) }
-            s.children.push(c.child)
-        } else { s.change = .Some(c) }
+    if s.changer.take() is .Some(w) {
+        listen(mut w)
+        if w.child.over(false) is .Some(status) {
+            listen(mut w)
+            w.child.shut()
+            let c = s.changes.now ?? return
+            let r = scoot.change.answer(c.name, status, w.said)
+            if c.from is .None && r is .Error { message } { scoot.log.warn("a look that was to come back did not: ${message}") }
+            let how = scoot.change.went(r, w.said)
+            s.change(.Ended { how }, .Some(r))
+        } else { s.changer = .Some(w) }
     }
-    if s.change is .Some(_) { return }
-    let .Some(b) = s.back else { return }
-    if b.at > now { return }
-    let back = scoot.change.Back { name: b.name.clone(), number: b.number, at: b.at, tries: b.tries }
-    s.back = .None
-    let state = try { s.look_state()? } catch { Refused { .. } => return }
-    // Someone chose another in the meantime.
-    if !(scoot_look.read_record(state) is .Present { record } && record.generation == back.number) { return }
-    let child = try { s.apply(back.name, .Some(back.number))? } catch { Refused { why } => { std.sys.Stdio.eprintln("scoot: ${why}"); return } }
-    s.change = .Some(scoot.change.Change { child, name: back.name.clone(), until_ns: now + scoot.change.LONGEST_NS, back: .Some(back) })
+    if s.changes.due() is .Some(at) && at <= std.perf.now_ns() { s.change(.Clock, .None) }
 }
 
 /// Reads what the program has said so far, so that it never waits for us.
-priv fn listen(mut c: scoot.change.Change) needs { std.os.Libc } {
-    if c.child.out < 0 { return }
-    let fd = std.os.from_raw(c.child.out)
-    while c.said.len() < scoot.change.MOST {
-        let n = c.said.read_from_fd_upto(fd, 65_536) ?? 0
+priv fn listen(mut w: Changer) needs { std.os.Libc } {
+    if w.child.out < 0 { return }
+    let fd = std.os.from_raw(w.child.out)
+    while w.said.len() < scoot.change.MOST {
+        let n = w.said.read_from_fd_upto(fd, 65_536) ?? 0
         if n == 0 { break }
     }
     let _ = std.os.into_raw(move fd)

@@ -44,7 +44,7 @@ pub struct Server {
     pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
     pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
     // From the config.
-    priv options: scoot.options.Options = scoot.options.Options {}
+    priv options: scoot.options.Options = scoot.options.usual()
     priv path: Option<str> = .None
     /// The config file when it was last of use.
     priv text: Vec<u8> = []
@@ -54,8 +54,10 @@ pub struct Server {
     priv private_state: bool = false
     pub worn: Option<scoot.worn.Identity> = .None
     /// A change of look under way, and one to undo later.
-    priv change: Option<scoot.change.Change> = .None
-    priv back: Option<scoot.change.Back> = .None
+    changes: scoot.change.Changes = scoot.change.Changes {}
+    changer: Option<Changer> = .None
+    /// The wallpaper, which another program shows.
+    paper: Paper = Paper {}
     priv binds: scoot.bind.Table = scoot.bind.Table.empty()
     priv skipped: Vec<ipc.SkippedBind> = []
     /// The scales the socket asked for by output, until the next reload.
@@ -119,7 +121,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
 /// What wakes the compositor.
 @derive(Copy, Eq)
 pub enum Source {
-    /// It is asked to end.
+    /// It is asked to end, or to read the settings again.
     Stop
     /// A client knocks, or said something.
     Listener
@@ -158,6 +160,8 @@ pub enum Source {
     /// A change of look says something, ends or takes too long, or one is to
     /// be undone.
     Look
+    /// The program that shows the wallpaper ends, or takes too long.
+    Wallpaper
 }
 
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
@@ -177,7 +181,12 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     let ready: [bool; 4] = [false; 4]
     while turn.next() is .Some((who, how)) {
         match who {
-            .Stop => { stopped = !scoot.sys.is_hangup(stop) || s.hung_up() }
+            .Stop => match scoot.signal.asked(stop) {
+                .Stop => { stopped = true }
+                // It says itself what went wrong.
+                .Reload => { let _ = try { s.reload()? } catch { Refused { .. } => .Ok { locked: false } } }
+                .Nothing => {}
+            }
             .Listener => s.accept()
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
@@ -185,12 +194,13 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap | .Look | .Wallpaper => {}
             .X(part) => s.hear_x(part, how)
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap | .Look => {}
         }
     }
     s.mind_ramps()
-    if s.change is .Some(_) || s.back is .Some(_) { s.mind_change() }
+    if s.changes.due() is .Some(_) { s.mind_change() }
+    if !s.paper.sent.is_empty() || !s.paper.owed.is_empty() { s.mind_wallpaper() }
     s.mind_lock()
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
     if hosted { s.hear_host() }
@@ -219,12 +229,6 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     stopped
 }
 
-/// SIGHUP: the settings are read again. False: that is no reason to end.
-priv fn Server.hung_up(mut s: Server) -> bool needs { Machine, std.Unsafe } {
-    try { let _ = s.reload()? } catch { Refused { .. } => {} }
-    false
-}
-
 priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Fs, scoot.seatd.Libs } {
     turn.clear()
     turn.on(stop, scootkit.turn.IN, .Stop)
@@ -248,11 +252,13 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     if s.world.hides(s.tty is .Some(_)) is .Some(at) { turn.wake(.Hide, at) }
     if s.world.guard.due() is .Some(at) { turn.wake(.Lock, at) }
     if s.dark.len() > 0 { turn.wake(.Dark, std.num.min(s.dark_until, now + 100_000_000)) }
-    if s.change is .Some(c) {
-        turn.on(c.child.out, scootkit.turn.IN, .Look)
-        turn.on(c.child.ended, scootkit.turn.IN, .Look)
-        turn.wake(.Look, c.until_ns)
-    } else if s.back is .Some(b) { turn.wake(.Look, b.at) }
+    if s.changer is .Some(w) {
+        turn.on(w.child.out, scootkit.turn.IN, .Look)
+        turn.on(w.child.ended, scootkit.turn.IN, .Look)
+    }
+    if s.changes.due() is .Some(at) { turn.wake(.Look, at) }
+    for x in s.paper.sent { turn.on(x.child.ended, scootkit.turn.IN, .Wallpaper) }
+    if s.paper.core.due() is .Some(at) { turn.wake(.Wallpaper, at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
     // An X window that asked with a command's token waits for its end.
     if s.world.x.awaits_end() { for c in s.children { turn.on(c.ended, scootkit.turn.IN, .Reap) } }
