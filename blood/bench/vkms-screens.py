@@ -109,6 +109,8 @@ def steps(w):
     p2 = w.screen()[0]; far = apart(now, p2)
     if far[1] > 3: w.wrong.append(f'a capture is not what the screen shows: {far[0]} by {far[1]}')
     w.act('focus-column-left'); yield 'scrolled'
+    e = c.window('e', 0xff302010, (900, 700)); yield 'a wide one beside it'
+    d._show(s, d._params(c, (d.dmabuf(d.picture(400, 700, 1600, 7))[0], 0, 1600)).create_immed(400, 700, d.XR, 0)); c.sync(); yield 'a window that is cut off changes'
     s.top.destroy(); s.xdg.destroy(); s.destroy(); c.sync(); yield 'a window less'
     w.key('super+f') if False else w.act('fullscreen'); yield 'one over all of it'
 
