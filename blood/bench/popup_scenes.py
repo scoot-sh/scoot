@@ -1,5 +1,5 @@
 """What is done to a bar's popups: see popups.py."""
-import time
+import os, time
 from fakebus import V
 from bus_scenes import HERE, ITEM, KEEPER, WATCHER
 
@@ -381,3 +381,6 @@ def restyled(r):
 
 
 SCENES = dict(volume=volume, power=power, tray=tray, tips=tips, toasts=toasts, looks=looks, restyled=restyled)
+if "AIR" in os.environ:
+    from popup_wifi import wifi
+    SCENES["wifi"] = wifi
