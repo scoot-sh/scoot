@@ -37,18 +37,18 @@ if o.bytes.len() > MOST {
 ====
 if o.bytes.len() > MOST * 64 {
 >>>>
-<<<< seat.blood
-w.seat.x = std.num.clamp(x, 0.0, std.num.max(all.w - 1, 0).to_f64())
+<<<< outputs.blood
+std.num.max(all.x1 - 1, all.x0).to_f64())
 ====
-w.seat.x = std.num.clamp(x, 0.0, all.w.to_f64())
+std.num.max(all.x1, all.x0).to_f64() + 1.0)
 >>>>
 <<<< seat.blood
-if w.menu() is .Some(i) && next.client != w.popups[i].client { next = Spot {} }
+    if !w.guard.is_shut() && w.menu() is .Some(i) && h.spot.client != w.popups[i].client { return Spot {} }
 ====
 
 >>>>
 <<<< seat.blood
-if old.client != next.client { w.seat.cursor = .Default }
+    if old.client != next.client { w.seat.cursor = ARROW }
 ====
 
 >>>>
@@ -66,15 +66,14 @@ if old.client != next.client { w.seat.cursor = .Default }
 
 >>>>
 <<<< seat.blood
-    if w.seat.pointer.client != c { return }
-    w.seat.cursor
+!w.may_dress(c, serial) { return }
 ====
-    w.seat.cursor
+false { return }
 >>>>
 <<<< seat.blood
-if w.seat.buttons.len() > 0 && w.has_id(old) { return false }
+w.seat.drag is .Some(_) || w.seat.buttons.len() > 0 && w.has_id(old) { return false }
 ====
-
+w.seat.drag is .Some(_) { return false }
 >>>>
 <<<< surface.blood
         w.let_go(c, old)
@@ -206,10 +205,11 @@ if whose == 1 {
 ====
     for p in w.clients[c].pools { if p.fd >= 0 { gone += 1 } }
 >>>>
-<<<< stack.blood
-if w.clients[c].surfaces[s].live && whole != w.whole_scale() {
+<<<< outputs.blood
+    if was == scale { return }
+    w.clients
 ====
-if w.clients[c].surfaces[s].live {
+    w.clients
 >>>>
 <<<< stack.blood
             w.waiting[kept] = spot
@@ -257,10 +257,20 @@ if s.lines[i].fds.len() > 28 {
 if s.lines[i].fds.len() > 28000 {
 >>>>
 <<<< server.blood
-    for fd in s.lines[i].fds { if fd >= 0 { scoot.sys.close(fd) } }
+        s.painter.forget(fd)
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    s.world.closing.clear()
+}
 
+/// False
 ====
+        s.painter.forget(fd)
+    }
+    s.world.closing.clear()
+}
 
+/// False
 >>>>
 <<<< server.blood
     return !s.world.clients[i].out.over

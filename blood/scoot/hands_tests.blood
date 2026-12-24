@@ -26,7 +26,13 @@ priv fn room(config: str) -> Room needs { Machine, scoot.sys.Mine, std.Unsafe } 
 }
 
 /// How many keys the client was sent since the last time.
-fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } {
+fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(7, 3) }
+
+/// How often its pointer, object 13, was told of the wheel.
+priv fn Room.rolled(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(13, 4) }
+
+/// How many events of one kind came from an object.
+priv fn Room.count(mut r: Room, object: u32, opcode: u32) -> u64 needs { Machine, std.Unsafe } {
     r.house.run()
     let bytes: Vec<u8> = Vec.zeroed_u8(1 << 16)
     let fds: Vec<i32> = []
@@ -35,8 +41,7 @@ fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } {
     let (at, keys): (u64, u64) = (0, 0)
     while at + 8 <= n {
         let head = std.bytes.load_u32_le(bytes, at + 4)
-        // The keyboard is 7, and a key its fourth event.
-        if std.bytes.load_u32_le(bytes, at) == 7 && head & 0xffff == 3 { keys += 1 }
+        if std.bytes.load_u32_le(bytes, at) == object && head & 0xffff == opcode { keys += 1 }
         at += (head >> 16).to_u64()
     }
     keys
@@ -174,6 +179,16 @@ test "a wheel does what is bound to it, and rolls the client else" {
         assert !full(r)
         r.house.server.spin(half)
         assert full(r)
+        // The client hears only of what was not bound.
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_seat_get_pointer(mut o, 6, 13)
+        tell(mut r.message, r.guest, o.bytes, 0, -1)
+        let _ = r.heard()
+        r.house.server.world.point(1, 50.0, 50.0)
+        r.house.server.spin(click(-1))
+        r.house.server.spin(click(1))
+        r.house.server.spin(click(1))
+        assert r.rolled() == 1
         r.close()
     } }
 }

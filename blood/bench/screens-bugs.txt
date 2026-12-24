@@ -165,12 +165,12 @@ size < 8 || size > events.len() - at
 ====
 size > events.len() - at
 >>>>
-<<<< options.blood
-return .Some(o)
+<<<< args.blood
+            return .Some(o)
         }
         let needs
 ====
-}
+        }
         let needs
 >>>>
 <<<< hand.blood
@@ -181,12 +181,12 @@ return .Some(o)
 
 >>>>
 <<<< hand.blood
-.wrapping_add(p.version)
+.wrapping_add(q.version)
 ====
 .wrapping_add(0)
 >>>>
-<<<< hand.blood
-h.kept.push_bytes(p.frame[from..to])
+<<<< shoot.blood
+for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((y * p.width + r.x0) * 4).to_u64(), ((y * p.width + r.x1) * 4).to_u64())) }
 ====
-if y > h.shown.at.y0 { h.kept.push_bytes(p.frame[from..to]) } else { h.kept.push_bytes(p.frame[0..to - from]) }
+for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((r.y0 * p.width + r.x0) * 4).to_u64(), ((r.y0 * p.width + r.x1) * 4).to_u64())) }
 >>>>

@@ -81,7 +81,7 @@ test "a power control outlives its output, and does nothing" {
     assert e.go() == "" && e.g.lights.contains((screen + 1, 0))
     assert e.w.remove_output(two) && e.go() == "" && e.g.lights.contains((screen + 1, 9))
     scoot.ask.zwlr_output_power_v1_set_mode(mut e.g.out, screen + 1, 7)
-    assert e.go() == "" && e.verdict() == (0, 0) && e.w.flips.is_empty()
+    assert e.go() == "" && !e.w.clients[e.g.c].failed && e.w.flips.is_empty()
     e.w.tidings.clear()
 }
 
