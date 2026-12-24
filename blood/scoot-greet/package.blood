@@ -1,8 +1,9 @@
-/// Signing in through greetd: who, into what, and the talk that gets there.
+/// The login screen for greetd: who, into what, the talk that gets there, and
+/// what is seen of it.
 Package {
     name: "greet"
     entry: "greet.main"
-    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "mlock", "madvise", "setrlimit"] }
-    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "toml", source: .Blood }]
+    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "recv", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "xkb_*", "mlock", "madvise", "setrlimit", "getuid", "getpwuid_r", "fcntl"] }
+    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }, Dep { name: "toml", source: .Blood }]
     test_deps: [Dep { name: "verify", source: .Blood }]
 }
