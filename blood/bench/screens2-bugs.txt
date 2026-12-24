@@ -179,3 +179,36 @@ if p.kind is .Overlay && high is .None { return .None }
 ====
 {}
 >>>>
+<<<< glass.blood
+if g.skins[k].news && !p.plan.news.within(all, piece.seen) { g.skins[k].have = scoot.world.Rect {} }
+====
+
+>>>>
+<<<< glass.blood
+for i in 0..news.n {
+        let new = news.rects[i].both(part)
+====
+for i in 1..news.n {
+        let new = news.rects[i].both(part)
+>>>>
+<<<< glass_screen.blood
+    p.plan.news.append(p.plan.damage)
+
+====
+
+>>>>
+<<<< glass_screen.blood
+if g.has != p.card.pixels {
+====
+if g.has.is_empty() {
+>>>>
+<<<< glass.blood
+if g.skins[k].news && p.plan.news.touches(part) { g.skins[k].have = scoot.world.Rect {} }
+====
+
+>>>>
+<<<< glass.blood
+box.covers(have) || box.area() > have.area()
+====
+true
+>>>>

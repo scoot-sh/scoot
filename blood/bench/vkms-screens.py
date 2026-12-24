@@ -294,8 +294,27 @@ def ridden(scoot, so):
     return bad
 
 
+def beneath(scoot):
+    """What changes below a window that has a plane is there when that goes."""
+    w = Screen(scoot, '--renderer', 'gpu'); wrong = []; a = w.client('a'); low = a.window('a', 0xff336699, (900, 700)); c = d._client(w); s = d._window(c, 300, 200)
+    bs = [d._params(c, (d.dmabuf(bytes([50 * k + 40, 90, 200, 255]) * (300 * 200))[0], 0, 1200)).create_immed(300, 200, d.XR, 0) for k in range(4)]
+    d._show(s, bs[0]); w.act('toggle-floating'); c.sync(); w.still()
+    for k in range(20): d._show(s, bs[k % 4]); c.sync(); w.still(20)
+    over = [q for q in w.screen()[1]['planes'] if q['type'] == 0]
+    if over:
+        # Of the lower one only a part that lies below all of it.
+        at = next(x for x in w.ask(type='windows')['windows'] if x.get('app_id') == 'a'); g = at.get('rect') or at.get('geometry'); x, y = over[0]['CRTC_X'] + 40, over[0]['CRTC_Y'] + 40
+        b = a.buffer(900, 700, 0xff10d0f0); low.attach(b, 0, 0); low.damage_buffer(x - g['x'], y - g['y'], 60, 60); low.commit(); a.sync(); w.still()
+        for k in range(4): d._show(s, bs[k]); c.sync(); w.still(20)
+        s.top.destroy(); s.xdg.destroy(); s.destroy(); c.sync(); w.still(200); p = w.screen()[0]; i = ((y + 10) * W + x + 10) * 3
+        if p[i:i + 3] != b'\x10\xd0\xf0': wrong.append(f'below it is {p[i:i + 3].hex()}')
+    else: wrong.append('the window has no plane')
+    code, said = w.end(); wrong += [f'ended with {code}'] if code else []
+    print(f"below a window on a plane | {'as it should' if not wrong else 'WRONG ' + '; '.join(wrong)}", flush=True); return bool(wrong)
+
+
 def refusals(scoot, so):
-    bad = 0 if os.environ.get('CASE', 'none') != 'none' else lent(scoot, so) + ridden(scoot, so)
+    bad = 0 if os.environ.get('CASE', 'none') != 'none' else lent(scoot, so) + ridden(scoot, so) + (0 if BARE else beneath(scoot))
     for name, (first, later, says, never) in REFUSED.items():
         if os.environ.get('CASE') and name not in os.environ['CASE'].split('|'): continue
         no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0
