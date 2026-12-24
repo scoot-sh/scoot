@@ -2,7 +2,7 @@
 # distro-pod.sh: rootless containers for distro.sh and distro-tests.sh, which
 # source it with `root` (the repository) set. Gives `work` (deleted at the end),
 # `pod` (podman) and `start ARCH SECONDS ARGUMENTS...` (podman run, under qemu-user
-# if the machine is of another architecture).
+# if the machine is of another architecture; KEEP names a container that stays).
 work=$(mktemp -d); store=${STORE:-$work/store}
 mkdir -p "$store/images" "$store/run" "$work/config/containers"
 # PACKAGE PROGRAM: the program from the flake's own nixpkgs.
@@ -21,9 +21,10 @@ finish() {
 trap finish EXIT
 native=arm64; [ "$(uname -m)" != x86_64 ] || native=amd64
 start() { # ARCH SECONDS ARGUMENTS...
-    local arch=$1 patience=$2; shift 2
+    local arch=$1 patience=$2 run=(run --rm); shift 2
+    [ -z "${KEEP:-}" ] || run=(run --name "$KEEP")
     local own=("$podman" --root "$store/images" --runroot "$store/run" --cgroup-manager cgroupfs --events-backend none)
-    if [ "$arch" = "$native" ]; then timeout "$patience" "${own[@]}" run --rm --arch "$arch" --init "$@"; return; fi
+    if [ "$arch" = "$native" ]; then timeout "$patience" "${own[@]}" "${run[@]}" --timeout "$patience" --arch "$arch" --init "$@"; return; fi
     # The kernel keeps such a rule for a user namespace alone, so the machine
     # itself learns nothing of it.
     [ "$arch" = amd64 ] || { echo "only amd64 is emulated" >&2; exit 2; }
@@ -37,5 +38,5 @@ start() { # ARCH SECONDS ARGUMENTS...
         set -e; qemu=$1; shift
         mount -t binfmt_misc none /proc/sys/fs/binfmt_misc
         [ -e /proc/sys/fs/binfmt_misc/x86 ] || printf "%s" ":x86:M::\\x7fELF\\x02\\x01\\x01\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x02\\x00\\x3e\\x00:\\xff\\xff\\xff\\xff\\xff\\xfe\\xfe\\x00\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xfe\\xff\\xff\\xff:$qemu:FOCP" >/proc/sys/fs/binfmt_misc/register
-        exec "$@"' x "$qemu" "${own[@]}" run --rm --arch "$arch" --init "$@"
+        exec "$@"' x "$qemu" "${own[@]}" "${run[@]}" --timeout "$patience" --arch "$arch" --init "$@"
 }

@@ -7,8 +7,8 @@
 set -euo pipefail
 here=$(dirname "$(realpath "$0")") default=$(realpath "$1") generic=$(realpath "$2") rounds=${3:-9}
 command -v foot >/dev/null && command -v magick >/dev/null || { echo "needs foot and magick" >&2; exit 2; }
-out=$(mktemp -d /tmp/blood-processor.XXXXXX); pids=()
-finish() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; rm -rf "$out"; }
+out=$(mktemp -d /tmp/blood-processor.XXXXXX); pids=() hot=()
+finish() { for p in "${pids[@]}" "${hot[@]}"; do kill "$p" 2>/dev/null || true; done; rm -rf "$out"; }
 trap finish EXIT
 for i in 1 2; do magick -seed $i -size 1920x1080 plasma:tomato-steelblue -strip "$out/$i.png"; done
 spent() { cat /proc/"$1"/task/*/schedstat | awk '{s += $1} END {printf "%d", s / 1000}'; }
@@ -31,6 +31,8 @@ one() { # NAME FOLDER
     echo $(($(spent $bg) - a)) >>"$out/$1.fade"; echo $(($(spent $scoot) - b)) >>"$out/$1.fade-shown"
     kill $foot $bg $scoot; wait $foot $bg $scoot 2>/dev/null || true; pids=(); rm -rf "$dir"
 }
+# A processor with little to do slows down and makes all times longer and uneven.
+for i in 1 2 3; do nice -n 19 bash -c 'while kill -0 '$$' 2>/dev/null; do for ((i = 0; i < 99999; i++)); do :; done; done' & hot+=($!); done
 echo "load $(cut -d' ' -f1-3 /proc/loadavg)"
 for i in $(seq "$rounds"); do
     if [ $((i % 2)) = 1 ]; then one default "$default"; one generic "$generic"; else one generic "$generic"; one default "$default"; fi
