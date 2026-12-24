@@ -1,10 +1,10 @@
 /// Real dma-bufs for tests: /dev/udmabuf makes them of plain memory.
 namespace scoot.sys
 
-/// A dma-buf of `pixels`, rounded up to pages, and the memory it lies in; a
+/// A dma-buf of `pixels`, rounded up to the largest page a kernel has, and the memory it lies in; a
 /// negative number when this machine makes none.
 pub fn shared(pixels: [u8]) -> (i32, i32) needs { Sys, std.os.Libc } fails { std.os.Errno } {
-    let size = (std.num.max(pixels.len(), 1) + 4095) / 4096 * 4096
+    let size = (std.num.max(pixels.len(), 1) + 65_535) / 65_536 * 65_536
     let memory = Sys.memfd_create(c"udmabuf", 3)?
     let _ = Sys.ftruncate(memory, size.to_i64())?
     let _ = write_at(memory, pixels, 0)
@@ -26,7 +26,7 @@ test "a dma-buf says how large it is, and nothing else is one" {
     provide { std.sys.Host, std.os.Libc, Sys } {
         let (fd, memory) = shared([1, 2, 3])?
         if fd < 0 { return }
-        assert dma_size(fd) is .Some(n) && n == 4096
+        assert dma_size(fd) is .Some(n) && n == 65_536
         assert is_drawn(fd) && start_reading(fd)
         stop_reading(fd)
         // What it lies in cannot be cut short.

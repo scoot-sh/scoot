@@ -39,14 +39,14 @@ pub enum Fault { Long, NotText, Nul, Unread(i32) }
 pub enum Taken { More, Whole, Bad(Fault) }
 
 /// Without the kernel's help: for tests.
-pub fn Answer.plain() -> Answer { Answer { room: Vec.zeroed_u8(PAGE * 2), from: 0 } }
+pub fn Answer.plain() -> Answer { Answer { room: Vec.zeroed_u8(ROOM), from: 0 } }
 
 /// How far into memory at `at` the first whole page starts.
 fn to_page(at: u64) -> u64 { (PAGE - at % PAGE) % PAGE }
 
 /// Never swapped, never in a dump, empty in a fork.
 pub fn Answer.new() -> Answer needs { scootkit.sys.Sys, Kernel } {
-    let a = Answer.plain()
+    let a = Answer { room: Vec.zeroed_u8(PAGE * 2), from: 0 }
     let at = scootkit.sys.address_of(a.room)
     a.from = to_page(at)
     let page = std.ffi.CSize.from_u64(PAGE)
@@ -75,7 +75,7 @@ pub fn Answer.close(move a: Answer) {
     let Answer { room, .. } = move a
 }
 
-pub fn Answer.is_wiped(a: Answer) -> bool { a.n == 0 && a.room.all({ b => b == 0 }) }
+pub fn Answer.is_wiped(a: Answer) -> bool { a.n == 0 && a.room.view_range(a.from, a.from + ROOM).all({ b => b == 0 }) }
 
 /// Reads the next byte of a line from `fd` to its place, so that it is nowhere
 /// else; how many were read.
