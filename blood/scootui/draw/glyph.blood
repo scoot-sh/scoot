@@ -1,0 +1,47 @@
+/// The shapes on buttons and in lists, drawn from the distance to their lines
+/// on a grid of 24 by 24.
+namespace scootui.draw.glyph
+
+@derive(Copy, Eq)
+pub enum Glyph { Suspend, Restart, ShutDown, Chevron, ChevronUp, Check, Plus }
+
+/// The distance to a piece of a circle that starts at `from` degrees.
+priv fn curve(x: f32, y: f32, c: (f32, f32), r: f32, from: f32, span: f32) -> f32 {
+    let angle = std.f32.atan2(y - c.1, x - c.0) * (180.0 / std.f32.PI)
+    if std.f32.rem_euclid(angle - from, 360.0) <= span { return std.f32.abs(scootui.draw.icon.far(x - c.0, y - c.1) - r) }
+    std.f32.min(from_end(x, y, c, r, from), from_end(x, y, c, r, from + span))
+}
+
+priv fn from_end(x: f32, y: f32, c: (f32, f32), r: f32, at: f32) -> f32 {
+    let t = at * (std.f32.PI / 180.0)
+    scootui.draw.icon.far(x - (c.0 + r * std.f32.cos(t)), y - (c.1 + r * std.f32.sin(t)))
+}
+
+/// The distance to lines through three points.
+priv fn bend(x: f32, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 { std.f32.min(scootui.draw.icon.segment(x, y, a, b), scootui.draw.icon.segment(x, y, b, c)) }
+
+priv fn Glyph.distance(g: Glyph, x: f32, y: f32) -> f32 {
+    match g {
+        .Suspend => std.f32.min(curve(x, y, (12.053, 11.947), 8.0, 19.36, 231.27), curve(x, y, (14.5, 9.5), 7.212, 45.0, 180.0))
+        .Restart => std.f32.min(curve(x, y, (12.0, 11.965), 7.4, 0.27, 314.37), bend(x, y, (17.6, 3.2), (17.6, 7.1), (13.7, 7.1)))
+        .ShutDown => std.f32.min(scootui.draw.icon.segment(x, y, (12.0, 3.6), (12.0, 11.6)), curve(x, y, (12.0, 12.016), 7.4, 309.43, 281.14))
+        .Chevron => bend(x, y, (7.5, 10.0), (12.0, 14.5), (16.5, 10.0))
+        .ChevronUp => bend(x, y, (16.5, 14.0), (12.0, 9.5), (7.5, 14.0))
+        .Check => bend(x, y, (5.6, 12.6), (9.8, 16.8), (18.4, 7.6))
+        .Plus => std.f32.min(scootui.draw.icon.segment(x, y, (12.0, 5.6), (12.0, 18.4)), scootui.draw.icon.segment(x, y, (5.6, 12.0), (18.4, 12.0)))
+    }
+}
+
+/// Draws it in a square of `side` pixels with its corner at `x`, `y`, which may
+/// be between pixels, with lines `stroke` thick.
+pub fn Glyph.draw(g: Glyph, mut on: scootui.draw.layer.Layer, x: f32, y: f32, side: f32, stroke: f32, ink: scootui.draw.layer.Ink) {
+    if !(side >= 1.0) { return }
+    let units = 24.0 / side
+    let (left, top) = (x.floor(), y.floor())
+    for row in top.to_i64()..(y + side).ceil().to_i64() {
+        for col in left.to_i64()..(x + side).ceil().to_i64() {
+            let d = g.distance((col.to_f32() + 0.5 - x) * units, (row.to_f32() + 0.5 - y) * units) / units
+            on.blend(col, row, ink.color, scootui.draw.layer.of(scootui.draw.icon.covered(d, stroke / 2.0), ink.alpha))
+        }
+    }
+}

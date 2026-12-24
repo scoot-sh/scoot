@@ -1,0 +1,70 @@
+/// Places for a screen that must not cut anything off, since on it is the only
+/// way in: larger where that is asked for, and as much smaller, or higher up, as
+/// the output needs.
+namespace scootui.draw.place
+
+priv const MARGIN: f32 = 8.0
+/// How far the avatar and the name make room for a label over the field.
+priv const LABEL_RISE: f32 = 8.0
+priv const STEP: f32 = 0.05
+
+/// Lays an output out with everything `larger`, 1 to 2, and says at which scale
+/// it is drawn.
+pub fn Place.fitted(width: i64, height: i64, scale: i64, larger: f32, side: scootui.draw.look.Side) -> (Place, f32) {
+    let base = std.num.clamp(scale, 1, 16).to_f32()
+    let least = 1.0 / base
+    let zoom = std.f32.clamp(larger, 1.0, 2.0)
+    loop {
+        let s = std.f32.max(base * zoom, 1.0)
+        let p = placed(width, height, s, side)
+        let margin = dev(MARGIN, s)
+        let over = scootui.draw.geom.less(p.card.message.rect.y + dev(40.0, s) + margin, height)
+        let room = scootui.draw.geom.less(p.clock.y, margin)
+        if zoom <= least || over <= room && p.card.field.right() <= width {
+            p.raise(std.num.min(over, room))
+            let free = std.num.min(p.clock.bottom(), p.card.rect.y)
+            let top = std.num.max(scootui.draw.geom.less(p.card.rect.y, dev(LABEL_RISE, s)), free)
+            p.card.rect.h = p.card.rect.bottom() - top
+            p.card.rect.y = top
+            return (p.on_screen(), s)
+        }
+        zoom = std.f32.max(zoom - STEP, if zoom > 1.0 { 1.0 } else { least })
+    }
+}
+
+priv fn Place.raise(mut p: Place, by: i64) {
+    lift(mut p.time.rect, by)
+    lift(mut p.date.rect, by)
+    lift(mut p.clock, by)
+    lift(mut p.column, by)
+    lift(mut p.card.rect, by)
+    lift(mut p.card.person, by)
+    lift(mut p.card.reach, by)
+    lift(mut p.card.avatar, by)
+    lift(mut p.card.name.rect, by)
+    lift(mut p.card.field, by)
+    lift(mut p.card.message.rect, by)
+}
+
+priv fn lift(mut r: scootui.draw.geom.Rect, by: i64) { r.y = scootui.draw.geom.less(r.y, by) }
+
+/// The card of somebody not known: the name has the avatar's place too.
+pub fn CardPlace.without_avatar(c: CardPlace) -> CardPlace {
+    let q = c
+    if c.name.align != .Center {
+        let line = c.name.rect.union(c.avatar)
+        q.name.rect.x = line.x
+        q.name.rect.w = line.w
+    }
+    q.avatar = scootui.draw.geom.NONE
+    q
+}
+
+/// The card with a label over its field.
+pub fn CardPlace.with_label(c: CardPlace, s: f32) -> CardPlace {
+    let q = c
+    let by = std.num.min(dev(LABEL_RISE, s), scootui.draw.geom.less(c.avatar.y, c.rect.y))
+    q.avatar.y = c.avatar.y - by
+    q.name.rect.y = scootui.draw.geom.less(c.name.rect.y, by)
+    q
+}

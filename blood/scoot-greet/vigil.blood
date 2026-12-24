@@ -1,0 +1,73 @@
+/// When the login screen has failed. The supervisor tells what it hears and the
+/// time; this says when that is the end, and what end.
+namespace greet
+
+/// The longest silence after the first picture. The screen writes three times in
+/// that time.
+const SILENCE: u64 = 90_000
+/// How long cage may take to close after a login. greetd itself begins to signal
+/// the screen 5 s after it took a session.
+const CLOSING: u64 = 4_000
+
+@derive(Copy, Eq, Hash, Show)
+enum Phase {
+    /// No picture yet.
+    Dark
+    Lit
+    /// greetd has a session: the rest can only be late, not wrong.
+    Closing
+}
+
+@derive(Copy, Eq, Hash, Show)
+enum End {
+    SignedIn
+    /// No picture came in the time there was, in ms.
+    Never(u64)
+    Quiet
+    /// cage went away without a login, with this status of `waitpid`.
+    Gone(i32)
+}
+
+@derive(Copy, Eq, Hash)
+struct Vigil {
+    phase: Phase = .Dark
+    /// When `late` next has something to say, in ms.
+    until: u64
+    startup: u64
+}
+
+fn Vigil.new(startup: u64, now: u64) -> Vigil { Vigil { until: now + startup, startup } }
+
+/// The screen wrote `bytes`.
+fn Vigil.heard(mut v: Vigil, bytes: [u8], now: u64) {
+    if v.phase == .Closing || bytes.len() == 0 { return }
+    let signed = bytes.find_byte(0, bytes.len(), SIGNED_IN[0]) < bytes.len()
+    v.phase = if signed { .Closing } else { .Lit }
+    v.until = now + (if signed { CLOSING } else { SILENCE })
+}
+
+/// cage has ended.
+fn Vigil.gone(v: Vigil, status: i32) -> End { if v.phase == .Closing { .SignedIn } else { .Gone(status) } }
+
+/// The end, if cage is still there and should not be.
+fn Vigil.late(v: Vigil, now: u64) -> Option<End> {
+    if now < v.until { return .None }
+    .Some(match v.phase { .Dark => .Never(v.startup), .Lit => .Quiet, .Closing => .SignedIn })
+}
+
+/// Why a text login follows; "" after a login.
+fn End.why(e: End) -> str {
+    match e {
+        .SignedIn => ""
+        .Never(limit) => "no first frame within ${limit / 1000} s"
+        .Quiet => "the login screen gave no sign of life for ${SILENCE / 1000} s"
+        .Gone(status) => {
+            let (signal, code) = (status & 127, status >> 8 & 255)
+            if signal != 0 { return "cage was killed by signal ${signal}" }
+            if code == 0 { return "the login screen closed without a login" }
+            // As a shell does, cage reports a screen killed by signal N as 128 + N.
+            let by = if code > 128 && code <= 192 { " (signal ${code - 128})" } else { "" }
+            "the login screen exited with status ${code}${by}"
+        }
+    }
+}

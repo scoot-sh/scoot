@@ -1,0 +1,33 @@
+/// Keys as they were struck, for a screen reader to be handed. They may be a
+/// password's, so each is wiped as it is taken.
+namespace scootui.shell
+
+@derive(Copy, Eq)
+pub struct Struck {
+    /// Down, or held and typed again; else let go.
+    pub down: bool = false
+    pub keysym: u32 = 0
+    /// The kernel's number.
+    pub code: u32 = 0
+    /// X's bits.
+    pub modifiers: u32 = 0
+}
+
+/// More at once than anyone types; the rest is not told.
+priv const MOST: u64 = 64
+
+fn strike(mut sh: Shell, code: u32, keysym: u32, down: bool) {
+    if !sh.wants.struck || keysym == 0 || sh.struck.len() >= MOST { return }
+    sh.struck.push(Struck { down, keysym, code, modifiers: sh.keyboard.for_reader() })
+}
+
+/// The next key that was struck. An app that asked for them takes all before it
+/// acts on a `Key`, which is the last of them.
+pub fn Shell.next_struck(mut sh: Shell) -> Option<Struck> {
+    if sh.struck.is_empty() { return .None }
+    let first = sh.struck[0]
+    for i in 1..sh.struck.len() { sh.struck[i - 1] = sh.struck[i] }
+    sh.struck[sh.struck.len() - 1] = Struck {}
+    let _ = sh.struck.try_pop()
+    .Some(first)
+}

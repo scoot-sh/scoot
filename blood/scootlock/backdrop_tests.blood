@@ -19,7 +19,7 @@ test "a picture is read only where scootbg would put one" {
         std.sys.Fs.write("${dir}/bad.png", b"not a picture")?
         std.sys.Fs.write("${dir}/index", std.bytes.of_str("A\t${dir}/bad.png\nB\t${dir}/gone.png\nC\t${dir}/link.png"))?
         std.sys.Fs.symlink("${dir}/bad.png", "${dir}/link.png")?
-        assert load(dir, "A").why == "the backdrop for A: ${dir}/bad.png: not a picture this reads; using the look's color"
+        assert load(dir, "A").why == "the backdrop for A: ${dir}/bad.png: not a PNG or a JPEG; using the look's color"
         assert load(dir, "B").why == "the backdrop for B: ${dir}/gone.png: cannot be read; using the look's color"
         assert load(dir, "C").why == "the backdrop for C: ${dir}/link.png: cannot be read; using the look's color"
         assert load(dir, "D").why == ""

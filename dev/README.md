@@ -53,6 +53,10 @@ scripts/update-blood            # move it to the newest release of Blood
 `scripts/update-blood` writes the version and hashes into `nix/blood.nix`, locks
 Blood's packages again and checks the code; give it a version to take that one.
 
+`scripts/blood-worktree PATH BRANCH` makes a git worktree and copies what Blood
+has compiled and tested here into it, so the first build there is as quick as a
+second one. Blood has no cache of its own between worktrees.
+
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has
 none (a container, a CI runner), sets `LANG=C.UTF-8` when no locale is set at
