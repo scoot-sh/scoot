@@ -554,7 +554,30 @@ impl<S, A> Harness<S, A> {
                 .expect("the client thread")
                 .expect("the client ran cleanly");
         }
+        self.wait_until_dropped(index);
         self.settle();
+    }
+
+    /// Dispatches until the compositor has dropped client `index`, which
+    /// its thread ending does not by itself bring about at once: a child
+    /// another test is spawning holds a copy of its socket until it execs,
+    /// and the compositor sees the client go only when that is closed too.
+    fn wait_until_dropped(&mut self, index: usize) {
+        let id = self.clients[index].client.id();
+        let deadline = Instant::now() + PATIENCE;
+        while self
+            .state
+            .display_handle
+            .backend_handle()
+            .get_client_data(id.clone())
+            .is_ok()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "the compositor never dropped client {index}"
+            );
+            self.dispatch_once();
+        }
     }
 
     /// Dispatches until `handle` finishes, or gives up after [`PATIENCE`] and

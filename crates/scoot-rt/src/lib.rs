@@ -9,7 +9,8 @@
 //! `runtime_dir`) so the drawing crate and the D-Bus crate share one copy
 //! instead of each carrying its own. For other crates' tests only (the
 //! `test-support` feature), `test_support` writes a stand-in script
-//! that can be run at once.
+//! that can be run at once, checks socket path lengths, and closes sockets
+//! for real beside tests that spawn children.
 //!
 //! No `unsafe` here.
 

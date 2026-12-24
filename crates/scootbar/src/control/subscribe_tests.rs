@@ -8,6 +8,7 @@ use std::os::unix::net::UnixStream;
 
 use rustix::event::PollFlags;
 
+use scoot_rt::test_support::{hang_up, wait_for_hang_up};
 use scootui::control::conn::{Conn, Handler, Kinds, Status};
 
 use super::protocol::{self, EventKind, Request, RequestError};
@@ -260,7 +261,7 @@ fn a_subscribed_client_that_hangs_up_ends_the_connection() {
     let mut handler = Subscriber::default();
     let mut client = client;
     subscribe(&mut client, &mut conn, &mut handler);
-    drop(client);
+    hang_up(client);
     let mut scratch = [0u8; 1024];
     assert_eq!(
         conn.service(PollFlags::IN | PollFlags::HUP, &mut scratch, &mut handler),
@@ -374,7 +375,7 @@ fn the_subscriber_count_follows_the_connections() {
     assert!(server.service(0, PollFlags::IN, &mut handler));
     assert_eq!(server.subscribers(), 1);
     let client = clients.remove(0);
-    drop(client);
+    hang_up(client);
     assert!(!server.service(0, PollFlags::IN | PollFlags::HUP, &mut handler));
     assert_eq!(server.subscribers(), 0);
 }
@@ -383,6 +384,14 @@ fn the_subscriber_count_follows_the_connections() {
 fn closed(client: &mut UnixStream) -> bool {
     let mut byte = [0u8; 1];
     matches!(client.read(&mut byte), Ok(0))
+}
+
+/// Asserts the server closed `client`'s connection, waiting out the copy of
+/// its end a child spawned by another test can hold until it execs.
+#[track_caller]
+fn assert_closed(client: &mut UnixStream) {
+    wait_for_hang_up(&*client);
+    assert!(closed(client));
 }
 
 /// `clients` connections of which the first `subscribed` subscribe.
@@ -418,7 +427,7 @@ fn a_flood_of_connections_closes_the_idle_ones_and_not_the_subscribers() {
     }
     // The idle ones that were there at the start are the ones that went.
     for idle in &mut clients[2..MAX_CONNECTIONS] {
-        assert!(closed(idle));
+        assert_closed(idle);
     }
 }
 
@@ -430,7 +439,7 @@ fn the_oldest_idle_client_goes_first_not_the_oldest_connection() {
     server.admit(accepted);
     // Client 0 (a subscriber, the oldest) stays; client 1 (the oldest idle) went.
     assert!(!closed(&mut clients[0]));
-    assert!(closed(&mut clients[1]));
+    assert_closed(&mut clients[1]);
     assert!(!closed(&mut clients[2]));
     assert_eq!(server.subscribers(), 1);
 }
@@ -443,7 +452,7 @@ fn with_only_subscribers_left_to_close_the_oldest_is_told_it_was_dropped() {
     assert!(server.free_an_fd());
     assert_eq!(server.subscribers(), MAX_SUBSCRIBERS - 1);
     assert_eq!(read_all(&mut clients[0]), "{\"type\":\"dropped\"}\n");
-    assert!(closed(&mut clients[0]));
+    assert_closed(&mut clients[0]);
     for kept in &mut clients[1..] {
         assert_eq!(read_all(kept), "");
         assert!(!closed(kept));
@@ -455,7 +464,7 @@ fn a_dropped_notice_is_only_for_subscribers() {
     let (mut server, mut clients) = server_subscribed(2, 0);
     assert!(server.free_an_fd());
     assert_eq!(read_all(&mut clients[0]), "");
-    assert!(closed(&mut clients[0]));
+    assert_closed(&mut clients[0]);
     assert!(server.free_an_fd());
     assert!(!server.free_an_fd(), "nothing left, and no spare");
 }

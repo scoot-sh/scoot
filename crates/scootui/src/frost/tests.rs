@@ -337,7 +337,7 @@ fn the_link_follows_scoot_and_lets_go_when_it_goes() {
     assert!(frost.service());
     assert!(frost.reduce_transparency());
     assert!(!frost.service(), "the same value again is no change");
-    drop(scoot);
+    scoot_rt::test_support::hang_up(scoot);
     assert!(frost.service());
     assert!(!frost.reduce_transparency());
     assert!(frost.link.is_none());

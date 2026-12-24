@@ -102,8 +102,11 @@ fn write_secret_sends_the_bytes_and_a_newline_then_clears() {
 fn a_failed_write_still_clears_the_entry() {
     let mut dui = DmenuUi::open_secret(Vec::new(), 6, false);
     dui.key(0, false, "hunter2");
-    let (reader, writer) = rustix::pipe::pipe().expect("pipe");
+    // Close-on-exec: a child another test spawns must not keep the read end
+    // for as long as it runs.
+    let (reader, writer) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).expect("pipe");
     drop(reader);
+    scoot_rt::test_support::wait_for_hang_up(&writer);
     // No reader: EPIPE (the test harness ignores SIGPIPE, as Rust's
     // runtime does for every binary).
     assert!(dui.write_secret(&writer).is_err());
