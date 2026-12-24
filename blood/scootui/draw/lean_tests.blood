@@ -30,7 +30,7 @@ test "a lean font measures and draws as the whole one, once it has learned the w
 
 test "what is no font is refused with a reason" {
     provide { std.sys.Host, std.os.Libc } {
-        for (path, why) in [("/dev/null", "not a regular file"), ("/nowhere", "No such file or directory (os error 2)"), ("/etc/passwd", "not a TrueType font")] {
+        for (path, why) in [("/dev/null", "not a regular file"), ("/nowhere", "No such file or directory (os error 2)"), ("/etc/passwd", "not a TrueType or OpenType font")] {
             let said = try { let _ = scootui.draw.font.File.lean(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
             assert said == why
         }

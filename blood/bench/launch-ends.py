@@ -31,7 +31,7 @@ def gone(prog, args):
     global scoot, display
     a = go(prog, args); time.sleep(.5); scoot.terminate(); scoot.wait(); r = end(a, 3); scoot, display = start(); return r
 # Said more exactly on purpose.
-def same(r): return re.sub(r"(?<=the Wayland display: )(no Wayland compositor at .*|XDG_RUNTIME_DIR is not set)|(?<=not a TrueType) font", lambda m: "Could not find wayland compositor" if m[1] else " or OpenType font", repr(r).replace("\\n", "\n")) 
+def same(r): return re.sub(r"(?<=the Wayland display: )(no Wayland compositor at .*|XDG_RUNTIME_DIR is not set)", "Could not find wayland compositor", repr(r).replace("\\n", "\n")) 
 bad = n = 0; scoot, display = start()
 def compare(name, f):
     global bad, n

@@ -1,4 +1,4 @@
-/// A TrueType file held in memory: which glyph a character has, how wide it
+/// A TrueType or OpenType file held in memory: which glyph a character has, how wide it
 /// is, and how a variable font's axes move both.
 namespace scootui.draw.font
 
@@ -35,6 +35,8 @@ pub struct File {
     shelf: Option<Shelf> = .None
     /// The ones read, by glyph.
     have: Map<u64, Table> = Map.new()
+    /// The outlines of a font that has no TrueType ones.
+    pub cff: Option<scootui.draw.cff.Cff> = .None
 }
 
 @derive(Copy)
@@ -76,14 +78,14 @@ pub fn File.read(path: str) -> File needs { std.sys.Fs } fails { Unusable } {
     try { File.parse(move data)? } catch { Unusable { why } => fail Unusable { why: "$path: $why" } }
 }
 
-pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } { File.of(move data, .None)? }
+pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } { File.of(move data, .None, .None)? }
 
 /// `glyf` is where the outlines are, when that is not in `data`.
-priv fn File.of(move data: Vec<u8>, glyf: Option<Table>) -> File fails { Unusable } {
+priv fn File.of(move data: Vec<u8>, glyf: Option<Table>, move cff: Option<scootui.draw.cff.Cff>) -> File fails { Unusable } {
     let none = Table { at: 0, len: 0 }
     let f = File { data: move data, units: 0.0, glyf: none, gvar: none, loca: none, long_loca: false, hmtx: none, advances: 0, glyphs: 0, hvar: none, mvar: none, avar: none, fvar: none, hhea: none, os2: none, maps: [] }
     let magic = f.u32(0)
-    if magic != 0x00010000 && magic != 0x74727565 { fail Unusable { why: "not a TrueType font" } }
+    if !is_font(magic) { fail Unusable { why: NO_FONT } }
     let head = f.table(0x68656164)
     f.units = f.u16(head.at + 18).to_f32()
     f.long_loca = f.u16(head.at + 50) != 0
@@ -99,11 +101,22 @@ priv fn File.of(move data: Vec<u8>, glyf: Option<Table>) -> File fails { Unusabl
     f.avar = f.table(0x61766172)
     f.fvar = f.table(0x66766172)
     f.os2 = f.table(0x4f532f32)
-    if head.len == 0 || f.units < 16.0 || f.loca.len == 0 || f.glyf.len == 0 || f.advances == 0 { fail Unusable { why: "it has no TrueType outlines" } }
+    if f.glyf.len == 0 || f.loca.len == 0 {
+        // Whole in memory, they are read from there.
+        let t = f.table(CFF)
+        f.glyf = t
+        f.cff = if cff is .None && t.len > 0 { scootui.draw.cff.open(|at, len| f.data[t.at + std.num.min(at, t.len)..t.at + std.num.min(at + len, t.len)].to_vec()) } else { move cff }
+        if f.cff is .None { fail Unusable { why: "it has no outlines" } }
+    }
+    if head.len == 0 || f.units < 16.0 || f.advances == 0 { fail Unusable { why: "it has no measures" } }
     f.find_maps()
     if f.maps.len() == 0 { fail Unusable { why: "it has no Unicode character map" } }
     f
 }
+
+const NO_FONT: str = "not a TrueType or OpenType font"
+
+priv fn is_font(magic: u64) -> bool { magic == 0x00010000 || magic == 0x74727565 || magic == 0x4f54544f }
 
 /// The tables this reads, but for the outlines, which are most of a font.
 priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 0x68686561, 0x6d617870, 0x48564152, 0x4d564152, 0x61766172, 0x66766172, 0x4f532f32, 0x636d6170]
@@ -120,21 +133,30 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         if s.len == 0 { fail Unusable { why: "empty" } }
         if s.len > MAX_FILE { fail Unusable { why: "${s.len} bytes, larger than the $MAX_FILE a font may be" } }
         let head: Vec<u8> = []
-        let _ = head.read_at(file, 0, 12)?
-        if head.len() < 12 { fail Unusable { why: "not a TrueType font" } }
+        let _ = head.read_at(file, 0, 16)?
+        // Of several in one file, the first.
+        let start: u64 = 0
+        if head.len() == 16 && std.bytes.load_u32_be(head, 0) == 0x74746366 {
+            start = std.bytes.load_u32_be(head, 12).to_u64()
+            head.clear()
+            let _ = head.read_at(file, start, 12)?
+        }
+        if head.len() < 12 || !is_font(std.bytes.load_u32_be(head, 0).to_u64()) { fail Unusable { why: NO_FONT } }
+        head.truncate(12)
         let count = std.bytes.load_u16_be(head, 4).to_u64()
         let all: Vec<u8> = []
-        let _ = all.read_at(file, 12, count * 16)?
+        let _ = all.read_at(file, start + 12, count * 16)?
         // A font of its own is put together, of what is wanted.
         let data = Vec.with_capacity<u8>(65536)
         data.push_bytes(head.view_of())
         for _ in 0..WANTED.len() * 16 { data.push_byte(0) }
-        let (glyf, n) = (Table { at: 0, len: 0 }, 0u64)
+        let (glyf, cff, n) = (Table { at: 0, len: 0 }, Table { at: 0, len: 0 }, 0u64)
         for i in 0..all.len() / 16 {
             let tag = std.bytes.load_u32_be(all, i * 16).to_u64()
             let t = Table { at: std.bytes.load_u32_be(all, i * 16 + 8).to_u64(), len: std.bytes.load_u32_be(all, i * 16 + 12).to_u64() }
             if t.at + t.len > s.len { continue }
             if tag == GLYF && glyf.len == 0 { glyf = t }
+            if tag == CFF && cff.len == 0 { cff = t }
             if n == WANTED.len() || !WANTED.any({ w => w == tag }) { continue }
             let part: Vec<u8> = []
             let _ = part.read_at(file, t.at, t.len)?
@@ -147,8 +169,13 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         }
         data[4] = 0
         data[5] = n.to_u8()
-        let f = File.of(move data, .Some(glyf))?
-        f.shelf = .Some(Shelf { file, glyf: glyf.at })
+        let outlines: Option<scootui.draw.cff.Cff> = if glyf.len > 0 || cff.len == 0 { .None } else { scootui.draw.cff.open { at, len =>
+            let part: Vec<u8> = []
+            if at < cff.len { let _ = part.read_at(file, cff.at + at, std.num.min(len, cff.len - at)) ?? 0 }
+            part
+        } }
+        let f = File.of(move data, .Some(glyf), move outlines)?
+        f.shelf = .Some(Shelf { file, glyf: if f.cff is .Some(_) { cff.at } else { glyf.at } })
         f
     } catch {
         std.os.Errno { code } => fail Unusable { why: "${std.os.Errno.message(std.os.Errno { code })} (os error $code)" }
@@ -157,20 +184,27 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
 }
 
 priv const GLYF: u64 = 0x676c7966
+priv const CFF: u64 = 0x43464620
 
 priv fn put_u32(mut into: Vec<u8>, at: u64, v: u64) { for i in 0..4u64 { into[at + i] = (v >> (24 - i.to_u32() * 8) & 0xff).to_u8() } }
 
 /// Whether glyph `id` has an outline that was not fetched yet.
 pub fn File.lacks(f: File, id: u64) -> bool {
-    f.shelf is .Some(_) && f.placed(id).len > 0 && !f.have.contains(id)
+    f.shelf is .Some(_) && (f.cff is .Some(_) || f.placed(id).len > 0) && !f.have.contains(id)
 }
 
 /// Gets the outline of glyph `id`, and of what it is made up of, from the file.
 pub fn File.fetch(mut f: File, id: u64) needs { std.os.Libc } {
     if !f.lacks(id) { return }
-    let place = f.placed(id)
     let at = f.data.len()
     if f.shelf is .Some(shelf) {
+        let place = f.placed(id)
+        if f.cff is .Some(c) && c.where_of(id) is .Some((from, len)) {
+            let told: Vec<u8> = []
+            let _ = told.read_at(shelf.file, shelf.glyf + from, len) ?? 0
+            let (start, size) = c.span(told)
+            place = Table { at: start, len: size }
+        }
         // What cannot be read is drawn as nothing, and not asked for again.
         let part: Vec<u8> = []
         let _ = part.read_at(shelf.file, shelf.glyf + place.at, place.len) ?? 0
@@ -179,7 +213,7 @@ pub fn File.fetch(mut f: File, id: u64) needs { std.os.Libc } {
         f.have.insert(id, Table { at, len: if whole { place.len } else { 0 } })
     }
     let d = f.outline(id)
-    if d.len == 0 || f.i16(d.at) >= 0 { return }
+    if f.cff is .Some(_) || d.len == 0 || f.i16(d.at) >= 0 { return }
     let next = d.at + 10
     while next + 6 <= d.at + d.len {
         let flags = f.u16(next)
@@ -261,6 +295,14 @@ pub fn File.outline(f: File, id: u64) -> Table {
 /// The same, from the start of the outlines.
 priv fn File.placed(f: File, id: u64) -> Table {
     if id >= f.glyphs { return Table { at: 0, len: 0 } }
+    if f.cff is .Some(c) {
+        // One that is still in its file is found there.
+        if f.shelf is .Some(_) { return Table { at: 0, len: 0 } }
+        let .Some((from, len)) = c.where_of(id) else { return Table { at: 0, len: 0 } }
+        if from + len > f.glyf.len { return Table { at: 0, len: 0 } }
+        let (at, size) = c.span(f.data[f.glyf.at + from..f.glyf.at + from + len])
+        return if at + size > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at, len: size } }
+    }
     let (from, to) = if f.long_loca { (f.u32(f.loca.at + id * 4), f.u32(f.loca.at + id * 4 + 4)) } else { (f.u16(f.loca.at + id * 2) * 2, f.u16(f.loca.at + id * 2 + 2) * 2) }
     if to <= from || to > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at: from, len: to - from } }
 }

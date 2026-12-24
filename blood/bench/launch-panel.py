@@ -19,7 +19,8 @@ base = {"HOME": top + "/home", "USER": "nobody", "PATH": top + "/bin", "XDG_RUNT
         "FONTCONFIG_FILE": top + "/fonts.conf"}
 for d in ("home", "run", "cfg/scoot", "data", "shared", "state", "cache", "bin"): os.makedirs(top + "/" + d, exist_ok=True)
 os.chmod(top + "/run", 0o700)
-write(top + "/fonts.conf", "<fontconfig><dir>%s</dir></fontconfig>" % os.path.dirname(FONT))
+FOLDERS = [f for f in os.environ.get("FONT_DIRS", "").split(":") if f]
+write(top + "/fonts.conf", "<fontconfig>%s</fontconfig>" % "".join("<dir>%s</dir>" % d for d in [os.path.dirname(FONT)] + FOLDERS))
 write(top + "/cfg/scoot/config.toml", "")
 SH = shutil.which("sh")
 for n in ("said", "zed", "alpha", "beta-tool", "Gamma"):
@@ -66,6 +67,8 @@ LIGHT = 'font-size = 16\nradius = 14\nopacity = 0.9\nfill = "gradient"\nfont = "
 case("look-light", (), T("e") + K("Down"), look=LIGHT); case("look-square", (), T("e") + K("Down"), look='radius = 0\nfont-size = 11\napp-accent = false\nfill = "gradient"\n')
 case("look-round", (), K("Down"), look='radius = 40\nfont-size = 20\n[icons]\ntheme = "other"\n'); case("look-nofont", (), look='font = "Nope Sans"\nfont-file = "/nope/x.ttf"\n')
 BAD = 'font = 3\nfont-size = 0\nfont-weight = "x"\nradius = 99\nopacity = 2\nshadow = "big"\nfill = 1\nmotion = "fast"\nmotion-duration-ms = -1\nmotion-bounce = 3.0\napp-accent = 1\nfont-file = "rel"\nodd = 1\n[colors]\nbackground = "red"\nnope = "#ffffff"\naccent = 3\n[icons]\ntheme = "a b"\nx = 1\n'
+for f in os.environ.get("FAMILIES", "").split(","):
+    if f: case("font-" + f, (), T("e") + K("Down"), look='font = "%s"\nfont-weight = %s\n' % tuple(f.split(":")))
 case("look-bad", (), look=BAD); case("look-worse", (), look="a = = 1\n"); case("effects", (), config='[effects]\nfill = "gradient"\nmotion-bounce = 7\n')
 case("run", ("--run",), T("a") + K("Down", "BackSpace") + T("zed") + K("Return")); case("run-typed", ("--run",), T("said 1 2") + K("ctrl+Return")); case("run-none", ("--run",), env={"PATH": top + "/empty"})
 D = ("--dmenu",)
