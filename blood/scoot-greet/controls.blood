@@ -1,0 +1,366 @@
+/// Where the keyboard is on the login screen, and what is open: the row of
+/// people, the field, the list of sessions, and Suspend, Restart and Shut down,
+/// each of which asks once more before it does anything.
+///
+/// Keys and presses go in, and what follows from them comes out. One thing at the
+/// most is open, and only while the keyboard is on what opened it.
+///
+/// Times are in milliseconds.
+namespace greet
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Power { Suspend, Restart, ShutDown }
+
+pub const POWERS: [Power; 3] = [.Suspend, .Restart, .ShutDown]
+
+pub fn Power.label(p: Power) -> str { match p { .Suspend => "Suspend", .Restart => "Restart", .ShutDown => "Shut down" } }
+
+pub fn Power.question(p: Power) -> str { match p { .Suspend => "Suspend now?", .Restart => "Restart now?", .ShutDown => "Shut down now?" } }
+
+pub fn Power.at(p: Power) -> u64 { match p { .Suspend => 0, .Restart => 1, .ShutDown => 2 } }
+
+/// What the keyboard can be on.
+@derive(Copy, Eq, Hash, Show)
+pub enum Stop { People, Field, Sessions, Button(Power) }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Open {
+    Nothing
+    People
+    Sessions
+    /// Asks whether to do it. `sure`: the keyboard is on the button that does.
+    /// Opened at `since`; the last key or press for it came at `heard`.
+    Confirm { power: Power, sure: bool, since: u64, heard: u64 }
+}
+
+/// What the pointer can be on.
+@derive(Copy, Eq, Hash, Show)
+pub enum Spot {
+    /// The row that names who signs in, and one of its list.
+    Person
+    Among(u64)
+    /// The button that names the session, and one of its list.
+    Chip
+    Session(u64)
+    Button(Power)
+    Cancel, Sure
+    /// Between the parts of something open.
+    Within
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Key {
+    Enter, Space, Escape
+    Tab, BackTab
+    Up, Down
+    /// Keys lists know and these do not use.
+    Page
+    Letter(u32)
+    /// Any other key that types or edits.
+    Text
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Act {
+    Nothing
+    /// It is the field's: the keyboard is there, or went there with it.
+    Field
+    /// Someone was picked, by place; one past the last is "Other…".
+    Choose(u64)
+    Start(u64)
+    Perform(Power)
+}
+
+/// What the field does with keys of its own accord now.
+@derive(Copy, Eq, Hash)
+pub struct Wishes {
+    /// Tab enters the name typed.
+    pub tab: bool = false
+    /// Shift+Tab goes back to the name.
+    pub back: bool = false
+    /// Someone of the list signs in: Escape and Shift+Tab lead to their row.
+    pub row: bool = false
+}
+
+@derive(Eq, Hash)
+pub struct Controls {
+    pub at: Stop = .Field
+    /// The keyboard brought it there, not the pointer: it shows.
+    pub ring: bool = false
+    pub open: Open = .Nothing
+    /// The cursors of the two lists, and what is chosen in each.
+    pub people: scootui.list.List = scootui.list.List {}
+    pub sessions: scootui.list.List = scootui.list.List {}
+    pub person: u64 = 0
+    pub session: u64 = 0
+    /// What people's names start with, small, for typing in their list.
+    pub initials: Vec<u32> = []
+    /// What there is to go to.
+    pub has_people: bool = false
+    pub has_sessions: bool = false
+    pub can: [bool; 3] = [false; 3]
+    /// Asked for, and not done yet.
+    pub busy: [bool; 3] = [false; 3]
+    /// The sessions stand after the buttons.
+    pub sessions_last: bool = false
+    pub over: Option<Spot> = .None
+    pub pressed: Option<Spot> = .None
+}
+
+/// A question unanswered for this long is taken back.
+pub const REVERT: u64 = 10_000
+/// One key held or pressed twice does not say yes.
+pub const GUARD: u64 = 400
+
+pub fn Controls.offers(c: Controls, s: Stop) -> bool {
+    match s {
+        .Field => true
+        .People => c.has_people
+        .Sessions => c.has_sessions
+        .Button(p) => c.can[p.at()]
+    }
+}
+
+/// Every stop in Tab's order.
+priv fn Controls.order(c: Controls) -> [Stop; 6] {
+    if c.sessions_last { [.People, .Field, .Button(.Suspend), .Button(.Restart), .Button(.ShutDown), .Sessions] } else { [.People, .Field, .Sessions, .Button(.Suspend), .Button(.Restart), .Button(.ShutDown)] }
+}
+
+/// The next stop there is, round at the ends.
+priv fn Controls.beside(c: Controls, back: bool) -> Stop {
+    let all = c.order()
+    let i: u64 = 0
+    while all[i] != c.at { i += 1 }
+    for _ in 0..6 {
+        i = (i + if back { 5 } else { 1 }) % 6
+        if c.offers(all[i]) { return all[i] }
+    }
+    .Field
+}
+
+priv fn Controls.go(mut c: Controls, to: Stop, ring: bool) {
+    c.at = to
+    c.ring = ring
+    c.open = .Nothing
+}
+
+pub fn Controls.to_field(mut c: Controls) { c.go(.Field, false) }
+
+/// What is there changed: nothing stays open, or under the keyboard, that went.
+pub fn Controls.settle(mut c: Controls) {
+    if !c.offers(c.at) { c.to_field() }
+    c.person = std.num.min(c.person, c.people.count - std.num.min(c.people.count, 1))
+    c.session = std.num.min(c.session, c.sessions.count - std.num.min(c.sessions.count, 1))
+}
+
+/// Takes a question back that nobody answers.
+pub fn Controls.tick(mut c: Controls, now: u64) -> bool {
+    let .Confirm { heard, .. } = c.open else { return false }
+    if now < heard + REVERT { return false }
+    c.open = .Nothing
+    true
+}
+
+pub fn Controls.wakes(c: Controls) -> Option<u64> { if c.open is .Confirm { heard, .. } { .Some(heard + REVERT) } else { .None } }
+
+/// A key went down. One that is `held` and comes again only types and moves.
+pub fn Controls.key(mut c: Controls, key: Key, held: bool, field: Wishes, now: u64) -> Act {
+    if held && (key is .Enter | .Space | .Escape | .Tab | .BackTab) { return if c.at == .Field && key == .Space { .Field } else { .Nothing } }
+    if c.tick(now) && (key is .Enter | .Space | .Escape) { return .Nothing }
+    if c.at == .Field { return c.field_key(key, field) }
+    match key {
+        .Tab | .BackTab => {
+            let back = key == .BackTab
+            if c.open is .Confirm { power, sure, since, .. } && sure == back {
+                c.open = .Confirm { power, sure: !sure, since, heard: now }
+                c.ring = true
+            } else { c.go(c.beside(back), true) }
+            .Nothing
+        }
+        .Escape => {
+            if c.open == .Nothing { c.go(.Field, true) } else { c.open = .Nothing }
+            .Nothing
+        }
+        .Enter | .Space => c.act(now)
+        .Up | .Down => c.goes(key == .Down)
+        .Page => {
+            if c.at is .Button(_) { c.to_field(); return .Field }
+            .Nothing
+        }
+        .Letter(l) => {
+            if c.open != .People { c.to_field(); return .Field }
+            let n = c.initials.len()
+            for step in 1..n + 2 {
+                let i = (c.people.chosen + step) % (n + 1)
+                if i < n && c.initials[i] == l { c.people.choose(i); break }
+            }
+            .Nothing
+        }
+        .Text => {
+            if c.open == .People && c.at == .People { return .Nothing }
+            c.to_field()
+            .Field
+        }
+    }
+}
+
+priv fn Controls.field_key(mut c: Controls, key: Key, field: Wishes) -> Act {
+    let to = match key {
+        .Tab if field.tab => return .Field
+        .Tab => {
+            // Round to the row of people, only past something else.
+            let next = c.beside(false)
+            if next is .People | .Field { return .Field }
+            next
+        }
+        .Escape | .BackTab if field.row && c.has_people => Stop.People
+        .BackTab if !field.back => c.beside(true)
+        _ => return .Field
+    }
+    if to == .Field { return .Field }
+    c.go(to, true)
+    .Nothing
+}
+
+/// Enter or Space on what has the keyboard.
+priv fn Controls.act(mut c: Controls, now: u64) -> Act {
+    match c.open {
+        .People => c.pick_person(c.people.chosen)
+        .Sessions => c.pick_session(c.sessions.chosen)
+        .Confirm { sure, .. } => if sure { c.confirm(now) } else { c.open = .Nothing; .Nothing }
+        .Nothing => {
+            match c.at {
+                .People => c.show_people()
+                .Sessions => c.show_sessions()
+                .Button(p) => c.ask(p, now)
+                .Field => {}
+            }
+            .Nothing
+        }
+    }
+}
+
+priv fn Controls.goes(mut c: Controls, down: bool) -> Act {
+    match c.open {
+        .People => step(mut c.people, down)
+        .Sessions => step(mut c.sessions, down)
+        .Confirm { .. } => {}
+        .Nothing => match c.at {
+            .People => if down { c.show_people() }
+            .Sessions => {
+                let n = c.sessions.count
+                if n == 0 { return .Nothing }
+                c.session = (c.session + if down { 1 } else { n - 1 }) % n
+                return .Start(c.session)
+            }
+            .Button(_) | .Field => {}
+        }
+    }
+    .Nothing
+}
+
+priv fn step(mut l: scootui.list.List, down: bool) { let _ = l.key(if down { scootui.keysyms.DOWN } else { scootui.keysyms.UP }, false) }
+
+priv fn Controls.show_people(mut c: Controls) {
+    c.people.choose(c.person)
+    c.open = .People
+}
+
+priv fn Controls.show_sessions(mut c: Controls) {
+    c.sessions.choose(c.session)
+    c.open = .Sessions
+}
+
+priv fn Controls.pick_person(mut c: Controls, i: u64) -> Act {
+    c.person = i
+    c.to_field()
+    .Choose(i)
+}
+
+priv fn Controls.pick_session(mut c: Controls, i: u64) -> Act {
+    c.session = i
+    c.open = .Nothing
+    .Start(i)
+}
+
+priv fn Controls.ask(mut c: Controls, p: Power, now: u64) {
+    if c.can[p.at()] && !c.busy[p.at()] { c.open = .Confirm { power: p, sure: false, since: now, heard: now } }
+}
+
+priv fn Controls.confirm(mut c: Controls, now: u64) -> Act {
+    let .Confirm { power, sure, since, .. } = c.open else { return .Nothing }
+    if now < since + GUARD {
+        c.open = .Confirm { power, sure, since, heard: now }
+        return .Nothing
+    }
+    c.open = .Nothing
+    if c.can[power.at()] && !c.busy[power.at()] { .Perform(power) } else { .Nothing }
+}
+
+/// The pointer is on `spot` now; whether that shows.
+pub fn Controls.point(mut c: Controls, spot: Option<Spot>) -> bool {
+    let before = (c.over, c.people.chosen, c.sessions.chosen)
+    c.over = spot
+    if spot is .Some(s) { match s {
+        .Among(i) => if c.open == .People { c.people.choose(i) }
+        .Session(i) => if c.open == .Sessions { c.sessions.choose(i) }
+        _ => {}
+    } }
+    before != (c.over, c.people.chosen, c.sessions.chosen)
+}
+
+pub fn Controls.press(mut c: Controls, spot: Option<Spot>, now: u64) -> Act {
+    c.pressed = .None
+    if c.tick(now) { return .Nothing }
+    if c.open is .Confirm { power, sure, since, .. } { c.open = .Confirm { power, sure, since, heard: now } }
+    let .Some(s) = spot else {
+        c.to_field()
+        return .Nothing
+    }
+    match s {
+        // Pressed while it went.
+        .Person if !c.has_people => {}
+        .Chip if !c.has_sessions => {}
+        .Person => {
+            let was = c.open == .People
+            c.go(.People, false)
+            if !was { c.show_people() }
+        }
+        .Chip => {
+            let was = c.open == .Sessions
+            c.go(.Sessions, false)
+            if !was { c.show_sessions() }
+        }
+        .Among(i) => return c.pick_person(i)
+        .Session(i) => return c.pick_session(i)
+        .Button(p) => if c.can[p.at()] {
+            if c.at != .Button(p) { c.go(.Button(p), false) }
+            c.ring = false
+            c.pressed = spot
+        }
+        .Cancel | .Sure => { c.pressed = spot }
+        .Within => {}
+    }
+    .Nothing
+}
+
+/// The button of the pointer went up; what was pressed counts if it is still there.
+pub fn Controls.release(mut c: Controls, spot: Option<Spot>, now: u64) -> Act {
+    let pressed = c.pressed
+    c.pressed = .None
+    if pressed != spot { return .Nothing }
+    match pressed {
+        .Some(.Button(p)) => {
+            if c.open == .Nothing && c.at == .Button(p) { c.ask(p, now) }
+            .Nothing
+        }
+        .Some(.Cancel) => {
+            c.open = .Nothing
+            .Nothing
+        }
+        .Some(.Sure) => c.confirm(now)
+        _ => .Nothing
+    }
+}
+
+pub fn Controls.confirms(c: Controls) -> bool { c.open is .Confirm { .. } }

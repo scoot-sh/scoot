@@ -1,0 +1,197 @@
+/// Every order of keys, presses and changes around three people, three sessions
+/// and the buttons, with a clock that counts from the last question.
+namespace greet
+
+@derive(Eq, Hash)
+priv struct Hand {
+    c: Controls
+    /// How the question that is open came about.
+    asked: Option<Power> = .None
+    turned: bool = false
+    /// Milliseconds since, as far as they matter.
+    age: u64 = 0
+    broken: str = ""
+}
+
+@derive(Copy, Show)
+priv enum Move {
+    Hit(Key)
+    Hold(Key)
+    Press(Option<Spot>)
+    Release(Option<Spot>)
+    Wait(u64)
+    Lose(Stop)
+    Gain(Stop)
+    Busy(Power)
+}
+
+priv struct Keyboard { field: Wishes, last: bool }
+
+priv const NOW: u64 = 100_000
+
+priv fn Hand.does(mut h: Hand, what: Act, by_yes: bool) {
+    if what is .Perform(p) {
+        if h.asked != .Some(p) { h.broken = "does what was not asked" }
+        if h.age < GUARD { h.broken = "does it at once" }
+        if !by_yes { h.broken = "does it without a yes" }
+        if !h.c.can[p.at()] || h.c.busy[p.at()] { h.broken = "does what it cannot" }
+    }
+    if what is .Choose(i) && i > 2 { h.broken = "picks nobody" }
+    if what is .Start(i) && i > 2 { h.broken = "starts nothing" }
+}
+
+/// Times count from now, and only as far as they matter.
+priv fn Hand.settle(mut h: Hand, now: u64) {
+    if h.c.open is .Confirm { power, sure, since, heard } {
+        if h.asked != .Some(power) || h.age >= now - since { h.age = 0 }
+        h.asked = .Some(power)
+        h.age = std.num.min(now - since, GUARD)
+        h.c.open = .Confirm { power, sure, since: NOW - h.age, heard: NOW }
+        let _ = heard
+    } else { h.asked = .None; h.age = 0 }
+    // A closed list is opened where the choice is.
+    if h.c.open != .People { h.c.people.choose(h.c.person) }
+    if h.c.open != .Sessions { h.c.sessions.choose(h.c.session) }
+}
+
+impl verify.Model<Hand, Move> for Keyboard {
+    fn init(m: Keyboard, mut out: Vec<Hand>) {
+        let c = Controls { has_people: true, has_sessions: true, can: [true; 3], sessions_last: m.last, initials: ['a', 'b'] }
+        c.people.fit(3, 3)
+        c.sessions.fit(3, 3)
+        out.push(Hand { c })
+    }
+
+    fn actions(_m: Keyboard, h: Hand, mut out: Vec<Move>) {
+        for k in [Key.Enter, .Space, .Escape, .Tab, .BackTab, .Up, .Down, .Page, .Letter('b'), .Letter('z'), .Text] { out.push(.Hit(k)) }
+        out.push(.Hold(.Enter))
+        out.push(.Hold(.Space))
+        out.push(.Press(.None))
+        // Only what shows can be pressed.
+        if h.c.has_people { out.push(.Press(.Some(.Person))) }
+        if h.c.has_sessions { out.push(.Press(.Some(.Chip))) }
+        out.push(.Press(.Some(.Button(.Restart))))
+        if h.c.open == .People { out.push(.Press(.Some(.Among(2)))) }
+        if h.c.open == .Sessions { out.push(.Press(.Some(.Session(1)))) }
+        if h.c.confirms() { out.push(.Press(.Some(.Sure))); out.push(.Press(.Some(.Cancel))); out.push(.Press(.Some(.Within))) }
+        if h.c.pressed is .Some(_) { out.push(.Release(h.c.pressed)); out.push(.Release(.None)) }
+        if h.c.confirms() { out.push(.Wait(GUARD / 2)); out.push(.Wait(REVERT)) }
+        for s in [Stop.People, .Sessions, .Button(.Restart)] { out.push(if h.c.offers(s) { Move.Lose(s) } else { Move.Gain(s) }) }
+        out.push(.Busy(.Restart))
+    }
+
+    fn step(m: Keyboard, was: Hand, a: Move) -> Option<Hand> {
+        let h = was.clone()
+        let now = NOW
+        match a {
+            .Hit(k) => {
+                let yes = (k == .Enter || k == .Space) && (if h.c.open is .Confirm { sure, .. } { sure } else { false })
+                let what = h.c.key(k, false, m.field, now)
+                h.does(what, yes)
+                if k == .Text && what != .Field && was.c.open != .People { h.broken = "swallows typing" }
+                if k == .Escape && was.c.open != .Nothing && h.c.open != .Nothing { h.broken = "Escape closes nothing" }
+            }
+            .Hold(k) => if h.c.key(k, true, m.field, now) is .Perform(_) | .Choose(_) { h.broken = "a held key decides" }
+            .Press(s) => h.does(h.c.press(s, now), false)
+            .Release(s) => h.does(h.c.release(s, now), s == .Some(Spot.Sure))
+            .Wait(ms) => {
+                now += ms
+                let due = h.c.wakes()
+                let did = h.c.tick(now)
+                if did != (due is .Some(at) && at <= now) { h.broken = "wakes at another time than it says" }
+            }
+            .Lose(s) | .Gain(s) => {
+                let on = a is .Gain(_)
+                match s {
+                    .People => { h.c.has_people = on }
+                    .Sessions => { h.c.has_sessions = on }
+                    .Button(p) => { h.c.can[p.at()] = on }
+                    .Field => {}
+                }
+                h.c.settle()
+            }
+            .Busy(p) => { h.c.busy[p.at()] = !h.c.busy[p.at()] }
+        }
+        h.settle(now)
+        .Some(h)
+    }
+
+    fn check(m: Keyboard, h: Hand, mut wrong: Vec<verify.FailureId>) {
+        let c = h.c
+        let say = h.broken.clone()
+        if !c.offers(c.at) { say = "the keyboard is on what is not there" }
+        let right = match c.open {
+            .Nothing => true
+            .People => c.at == .People
+            .Sessions => c.at == .Sessions
+            .Confirm { power, .. } => c.at == .Button(power)
+        }
+        if !right { say = "something is open that the keyboard is not on" }
+        // Escape leads to the field.
+        let d = c.clone()
+        for _ in 0..2 { let _ = d.key(.Escape, false, Wishes {}, NOW) }
+        if d.at != .Field { say = "Escape does not lead back" }
+        if say != "" { wrong.push(verify.FailureId.invariant("controls", .Custom(say))) }
+    }
+}
+
+impl verify.Named<Move> for Keyboard { fn action_name(_m: Keyboard, a: Move) -> str { "${a}" } }
+
+priv fn assert_right(m: Keyboard) needs { std.r#test.Asserts } {
+    let found = verify.spec<Keyboard, Hand, Move>(m.clone()).try_explore(name: "controls", max_states: .Some(1_000_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 1000
+}
+
+test "nothing is done without two yeses, and Escape always leads back" { assert_right(Keyboard { field: Wishes {}, last: false }) }
+
+test "nor when someone signs in" { assert_right(Keyboard { field: Wishes { back: true, row: true }, last: true }) }
+
+priv fn all() -> Controls {
+    let c = Controls { has_people: true, has_sessions: true, can: [true; 3], initials: ['a', 'b', 'b'] }
+    c.people.fit(4, 5)
+    c.sessions.fit(3, 5)
+    c
+}
+
+test "Tab goes all the way round" {
+    for last in [false, true] {
+        let c = all()
+        c.sessions_last = last
+        let path: Vec<Stop> = []
+        for _ in 0..6 { let _ = c.key(.Tab, false, Wishes {}, 0); path.push(c.at) }
+        let buttons = [Stop.Button(.Suspend), .Button(.Restart), .Button(.ShutDown)]
+        let want: Vec<Stop> = []
+        if !last { want.push(.Sessions) }
+        for b in buttons { want.push(b) }
+        if last { want.push(.Sessions) }
+        want.push(.People)
+        want.push(.Field)
+        assert path == want
+    }
+}
+
+test "a letter finds the next who starts with it" {
+    let c = all()
+    let _ = c.press(.Some(.Person), 0)
+    for want in [1u64, 2, 1] {
+        let _ = c.key(.Letter('b'), false, Wishes {}, 0)
+        assert c.people.chosen == want
+    }
+    let _ = c.key(.Letter('x'), false, Wishes {}, 0)
+    assert c.people.chosen == 1 && c.key(.Enter, false, Wishes {}, 0) == .Choose(1) && c.at == .Field
+}
+
+test "sessions go round without their list open" {
+    let c = all()
+    let _ = c.key(.Tab, false, Wishes {}, 0)
+    assert c.key(.Up, false, Wishes {}, 0) == .Start(2) && c.key(.Down, false, Wishes {}, 0) == .Start(0)
+    let _ = c.key(.Space, false, Wishes {}, 0)
+    let _ = c.key(.Down, false, Wishes {}, 0)
+    assert c.open == .Sessions && c.session == 0 && c.key(.Enter, false, Wishes {}, 0) == .Start(1) && c.at == .Sessions
+}
