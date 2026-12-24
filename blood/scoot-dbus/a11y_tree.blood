@@ -1,0 +1,413 @@
+/// The controls a screen shows, as a fixed table for a screen reader, and what
+/// changed from one table to the next.
+///
+/// A control's number is its place in the table, for the life of the app; 0 is
+/// the app. Its children are the shown ones that name it, in order.
+///
+/// Of a password only how many characters it has can be put in here
+/// (`set_masked`), so nothing made from a table can say more than the dots on
+/// the screen do.
+namespace dbus.a11y
+
+/// The parent of the app's own node.
+pub const NO_PARENT: u16 = 0xffff
+
+/// What a password's text is made of: GTK's first choice, and what the dots are.
+pub const MASK: str = "\u{25cf}"
+const MASK_CODE: u32 = 0x25cf
+
+/// More dots than this are said as this many.
+pub const MAX_MASKED: u32 = 4096
+
+/// Roles, by their numbers in `atspi-constants.h`.
+pub const ALERT: u32 = 2
+pub const COMBO_BOX: u32 = 11
+pub const DIALOG: u32 = 16
+pub const FRAME: u32 = 23
+pub const LABEL: u32 = 29
+pub const LIST: u32 = 31
+pub const LIST_ITEM: u32 = 32
+pub const MENU: u32 = 33
+pub const MENU_ITEM: u32 = 35
+pub const PANEL: u32 = 39
+pub const PASSWORD_TEXT: u32 = 40
+pub const PUSH_BUTTON: u32 = 43
+pub const STATUS_BAR: u32 = 54
+pub const APPLICATION_ROLE: u32 = 75
+pub const ENTRY: u32 = 79
+pub const HEADING: u32 = 83
+pub const LIST_BOX: u32 = 98
+pub const NOTIFICATION: u32 = 101
+
+pub fn role_name(role: u32) -> str {
+    match role {
+        ALERT => "alert"
+        COMBO_BOX => "combo box"
+        DIALOG => "dialog"
+        FRAME => "frame"
+        LABEL => "label"
+        LIST => "list"
+        LIST_ITEM => "list item"
+        MENU => "menu"
+        MENU_ITEM => "menu item"
+        PANEL => "panel"
+        PASSWORD_TEXT => "password text"
+        PUSH_BUTTON => "push button"
+        STATUS_BAR => "status bar"
+        APPLICATION_ROLE => "application"
+        ENTRY => "entry"
+        HEADING => "heading"
+        LIST_BOX => "list box"
+        NOTIFICATION => "notification"
+        _ => "unknown"
+    }
+}
+
+/// States, each the bit its number in `AtspiStateType` gives.
+pub const ACTIVE: u64 = 0x2
+pub const BUSY: u64 = 0x8
+pub const COLLAPSED: u64 = 0x20
+pub const EDITABLE: u64 = 0x80
+pub const ENABLED: u64 = 0x100
+pub const EXPANDABLE: u64 = 0x200
+pub const EXPANDED: u64 = 0x400
+pub const FOCUSABLE: u64 = 0x800
+pub const FOCUSED: u64 = 0x1000
+pub const MODAL: u64 = 0x1_0000
+pub const SELECTABLE: u64 = 0x40_0000
+pub const SELECTED: u64 = 0x80_0000
+pub const SENSITIVE: u64 = 0x100_0000
+pub const SHOWING: u64 = 0x200_0000
+pub const SINGLE_LINE: u64 = 0x400_0000
+pub const VISIBLE: u64 = 0x4000_0000
+pub const INVALID_ENTRY: u64 = 0x10_0000_0000
+pub const HAS_POPUP: u64 = 0x400_0000_0000
+/// What any control that can be used has.
+pub const USABLE: u64 = 0x100_0100
+
+/// The states whose changes are said, and as what.
+const SIGNALLED: [(u64, str); 16] = [
+    (0x2, "active"), (0x8, "busy"), (0x20, "collapsed"), (0x80, "editable"), (0x100, "enabled"), (0x200, "expandable"), (0x400, "expanded"), (0x800, "focusable"),
+    (0x1_0000, "modal"), (0x80_0000, "selected"), (0x100_0000, "sensitive"), (0x200_0000, "showing"), (0x4000_0000, "visible"), (0x10_0000_0000, "invalid-entry"), (0x400_0000_0000, "has-popup"), (0x1000, "focused"),
+]
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Kind {
+    /// No text field.
+    None
+    /// What is typed can be read.
+    Plain
+    /// Only how much was typed is known here.
+    Masked
+}
+
+/// A field's text; places in it count characters, as AT-SPI does.
+@derive(Eq, Hash)
+pub struct Text {
+    pub kind: Kind = .None
+    /// Of a plain one.
+    priv plain: Vec<u8> = []
+    pub chars: u32 = 0
+    pub caret: u32 = 0
+    /// All of it is selected: the next key replaces it.
+    pub selected: bool = false
+}
+
+@derive(Eq, Hash)
+pub struct Node {
+    pub role: u32 = 0
+    pub name: Vec<u8> = []
+    pub about: Vec<u8> = []
+    /// Without `SHOWING` and `VISIBLE`, which come of being shown.
+    pub states: u64 = 0
+    pub parent: u16 = NO_PARENT
+    pub shown: bool = false
+    pub text: Text = Text {}
+}
+
+@derive(Eq, Hash)
+pub struct Tree { pub nodes: Vec<Node> }
+
+/// What is to be said; `changes` gives the order.
+@derive(Copy, Eq, Hash, Show)
+pub enum Change {
+    Name(u16)
+    About(u16)
+    /// Row `which` of `SIGNALLED`.
+    State { id: u16, which: u8, on: bool }
+    /// `child` came under `parent`, or went from there.
+    Child { parent: u16, index: i32, child: u16, came: bool }
+    Text(u16)
+    Caret(u16)
+}
+
+/// `n` nodes, none shown.
+pub fn Tree.new(n: u64) -> Tree {
+    let nodes: Vec<Node> = Vec.with_capacity(n)
+    for _ in 0..std.num.min(n, NO_PARENT.to_u64()) { nodes.push(Node {}) }
+    Tree { nodes }
+}
+
+priv fn Tree.has(t: Tree, id: u16) -> bool { id.to_u64() < t.nodes.len() }
+
+pub fn Tree.put(mut t: Tree, id: u16, role: u32, parent: u16, shown: bool, states: u64) {
+    if !t.has(id) { return }
+    let i = id.to_u64()
+    t.nodes[i].role = role
+    t.nodes[i].parent = parent
+    t.nodes[i].shown = shown
+    t.nodes[i].states = states
+}
+
+/// Into the room `to` has.
+priv fn set(mut to: Vec<u8>, from: [u8]) {
+    to.clear()
+    to.push_bytes(from)
+}
+
+pub fn Tree.set_name(mut t: Tree, id: u16, name: [u8]) { if t.has(id) { set(mut t.nodes[id.to_u64()].name, name) } }
+
+pub fn Tree.set_about(mut t: Tree, id: u16, about: [u8]) { if t.has(id) { set(mut t.nodes[id.to_u64()].about, about) } }
+
+/// A field whose text anyone may read, the caret `caret` characters in.
+pub fn Tree.set_text(mut t: Tree, id: u16, text: [u8], caret: u64, selected: bool) {
+    if !t.has(id) { return }
+    set(mut t.nodes[id.to_u64()].text.plain, text)
+    t.set_field(id, .Plain, count(text), caret, selected)
+}
+
+/// A password's field: how many characters were typed, and no more.
+pub fn Tree.set_masked(mut t: Tree, id: u16, chars: u64, caret: u64, selected: bool) {
+    if !t.has(id) { return }
+    t.nodes[id.to_u64()].text.plain.clear()
+    t.set_field(id, .Masked, std.num.min(chars, MAX_MASKED.to_u64()), caret, selected)
+}
+
+pub fn Tree.set_no_text(mut t: Tree, id: u16) {
+    if !t.has(id) { return }
+    t.nodes[id.to_u64()].text.plain.clear()
+    t.set_field(id, .None, 0, 0, false)
+}
+
+priv fn Tree.set_field(mut t: Tree, id: u16, kind: Kind, chars: u64, caret: u64, selected: bool) {
+    let i = id.to_u64()
+    t.nodes[i].text.kind = kind
+    t.nodes[i].text.chars = chars.to_u32()
+    t.nodes[i].text.caret = std.num.min(caret, chars).to_u32()
+    t.nodes[i].text.selected = selected && chars > 0
+}
+
+/// Becomes `other`, which has as many nodes, in the room it has.
+pub fn Tree.copy_from(mut t: Tree, other: Tree) {
+    for i in 0..std.num.min(t.nodes.len(), other.nodes.len()) {
+        t.nodes[i].role = other.nodes[i].role
+        t.nodes[i].states = other.nodes[i].states
+        t.nodes[i].parent = other.nodes[i].parent
+        t.nodes[i].shown = other.nodes[i].shown
+        set(mut t.nodes[i].name, other.nodes[i].name)
+        set(mut t.nodes[i].about, other.nodes[i].about)
+        set(mut t.nodes[i].text.plain, other.nodes[i].text.plain)
+        t.nodes[i].text.kind = other.nodes[i].text.kind
+        t.nodes[i].text.chars = other.nodes[i].text.chars
+        t.nodes[i].text.caret = other.nodes[i].text.caret
+        t.nodes[i].text.selected = other.nodes[i].text.selected
+    }
+}
+
+/// Whether `id` and all above it are shown. A ring of parents is not.
+pub fn Tree.is_shown(t: Tree, id: u16) -> bool {
+    let at = id
+    for _ in 0..t.nodes.len() + 1 {
+        if !t.has(at) || !t.nodes[at.to_u64()].shown { return false }
+        at = t.nodes[at.to_u64()].parent
+        if at == NO_PARENT { return true }
+    }
+    false
+}
+
+/// The states as they are said.
+pub fn Tree.states(t: Tree, id: u16) -> u64 {
+    if !t.has(id) { return 0 }
+    let own = t.nodes[id.to_u64()].states
+    if t.is_shown(id) { own | SHOWING | VISIBLE } else { own & ~(SHOWING | VISIBLE | FOCUSED) }
+}
+
+pub fn Tree.is_child(t: Tree, i: u64, of: u16) -> bool { t.nodes[i].shown && t.nodes[i].parent == of }
+
+pub fn Tree.child_count(t: Tree, id: u16) -> i32 {
+    let n: i32 = 0
+    for i in 0..t.nodes.len() { if t.is_child(i, id) { n += 1 } }
+    n
+}
+
+pub fn Tree.child_at(t: Tree, id: u16, index: i32) -> Option<u16> {
+    let n: i32 = 0
+    for i in 0..t.nodes.len() {
+        if !t.is_child(i, id) { continue }
+        if n == index { return .Some(i.to_u16()) }
+        n += 1
+    }
+    .None
+}
+
+/// Where among its parent's children, or -1 when it is no one's.
+pub fn Tree.index_in_parent(t: Tree, id: u16) -> i32 {
+    if !t.has(id) { return -1 }
+    let parent = t.nodes[id.to_u64()].parent
+    if parent == NO_PARENT || !t.is_child(id.to_u64(), parent) { return -1 }
+    let n: i32 = 0
+    for i in 0..id.to_u64() { if t.is_child(i, parent) { n += 1 } }
+    n
+}
+
+pub fn Tree.focused(t: Tree) -> Option<u16> {
+    for i in 0..t.nodes.len() { if t.states(i.to_u16()) & FOCUSED != 0 { return .Some(i.to_u16()) } }
+    .None
+}
+
+/// What changed from `old` to `new`, in the order to be heard: names before
+/// anything points at them, what came, the states, the text and then its
+/// caret, what went, and last where the focus is, so that what is read out then
+/// is complete. Of what is hidden too: a list's choice may move while the list
+/// is closed, and is to be right when it opens.
+pub fn changes(old: Tree, new: Tree, mut out: Vec<Change>) {
+    let n = new.nodes.len()
+    if old.nodes.len() != n { return }
+    for i in 0..n {
+        if old.nodes[i].name != new.nodes[i].name { out.push(.Name(i.to_u16())) }
+        if old.nodes[i].about != new.nodes[i].about { out.push(.About(i.to_u16())) }
+    }
+    for i in 0..n { if came(old, new, i.to_u16()) is .Some((parent, index)) { out.push(.Child { parent, index, child: i.to_u16(), came: true }) } }
+    for i in 0..n { state_changes(old, new, i.to_u16(), false, mut out) }
+    for i in 0..n {
+        let e = edit(old.nodes[i].text, new.nodes[i].text)
+        if e.gone > 0 || e.came > 0 { out.push(.Text(i.to_u16())) }
+        if new.nodes[i].text.kind != .None && old.nodes[i].text.caret != new.nodes[i].text.caret { out.push(.Caret(i.to_u16())) }
+    }
+    for i in 0..n { if came(new, old, i.to_u16()) is .Some((parent, index)) { out.push(.Child { parent, index, child: i.to_u16(), came: false }) } }
+    for i in 0..n { state_changes(old, new, i.to_u16(), true, mut out) }
+}
+
+/// Whether `id` came under a parent that is shown before and after, and where.
+/// One whose parent came with it needs no word of its own.
+priv fn came(old: Tree, new: Tree, id: u16) -> Option<(u16, i32)> {
+    let i = id.to_u64()
+    let parent = new.nodes[i].parent
+    if parent == NO_PARENT || !new.is_shown(id) || !old.is_shown(parent) || !new.is_shown(parent) { return .None }
+    let moved = old.nodes[i].shown && old.nodes[i].parent != parent
+    if old.is_shown(id) && !moved { return .None }
+    .Some((parent, new.index_in_parent(id)))
+}
+
+/// The arrival of focus, or everything else.
+priv fn state_changes(old: Tree, new: Tree, id: u16, arrival: bool, mut out: Vec<Change>) {
+    let (was, is_) = (old.states(id), new.states(id))
+    if was == is_ { return }
+    for which in 0..16 {
+        let bit = SIGNALLED[which].0
+        let on = is_ & bit != 0
+        if (was & bit != 0) != on && (bit == FOCUSED && on) == arrival { out.push(.State { id, which: which.to_u8(), on }) }
+    }
+}
+
+/// What went from a text, by its place there, and what came, by its place in
+/// the new one: where, and how many characters.
+@derive(Copy, Eq, Show)
+pub struct Edit {
+    pub gone_at: u32 = 0
+    pub gone: u32 = 0
+    pub came_at: u32 = 0
+    pub came: u32 = 0
+}
+
+/// Of a plain text, what lies between the ends both share. Of a masked one
+/// there are only the counts and the caret: what came stands before it, what
+/// went stood after it. All of a selected text replaced by as many characters
+/// says nothing.
+pub fn edit(old: Text, new: Text) -> Edit {
+    let (was, is_) = (old.chars, new.chars)
+    if old.kind != new.kind { return Edit { gone: was, came: is_ } }
+    if new.kind == .Masked {
+        if was == is_ { return Edit {} }
+        if old.selected && !new.selected { return Edit { gone: was, came: is_ } }
+        if is_ > was { return Edit { came_at: std.num.min(new.caret.saturating_sub(is_ - was), was), came: is_ - was } }
+        return Edit { gone_at: std.num.min(new.caret, is_), gone: was - is_ }
+    }
+    if new.kind == .None || old.plain == new.plain { return Edit {} }
+    let (a, b) = (old.plain.view_of(), new.plain.view_of())
+    let least = std.num.min(a.len(), b.len())
+    let same: u64 = 0
+    while same < least && a[same] == b[same] { same += 1 }
+    // Back to where a character starts in both.
+    while same > 0 && (is_inside(a, same) || is_inside(b, same)) { same -= 1 }
+    let tail: u64 = 0
+    while tail < least - same && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] { tail += 1 }
+    while tail > 0 && (is_inside(a, a.len() - tail) || is_inside(b, b.len() - tail)) { tail -= 1 }
+    let head = count(a[0..same]).to_u32()
+    let end = count(a[a.len() - tail..]).to_u32()
+    Edit { gone_at: head, gone: was - head - end, came_at: head, came: is_ - head - end }
+}
+
+/// Whether `d[at]` is inside a character.
+priv fn is_inside(d: [u8], at: u64) -> bool { at < d.len() && d[at] & 0xc0 == 0x80 }
+
+priv fn count(d: [u8]) -> u64 {
+    let n: u64 = 0
+    for b in d { if b & 0xc0 != 0x80 { n += 1 } }
+    n
+}
+
+/// Where character `n` starts, or the end.
+priv fn place(d: [u8], n: u32) -> u64 {
+    let seen: u32 = 0
+    for at in 0..d.len() {
+        if d[at] & 0xc0 == 0x80 { continue }
+        if seen == n { return at }
+        seen += 1
+    }
+    d.len()
+}
+
+/// Characters `from..from + n`, as far as there are, into `out`.
+pub fn Text.push(t: Text, mut out: Vec<u8>, from: u32, n: u32) {
+    let start = std.num.min(from, t.chars)
+    let many = std.num.min(n, t.chars - start)
+    match t.kind {
+        .None => {}
+        .Plain => {
+            let d = t.plain.view_of()
+            let at = place(d, start)
+            let rest = d[at..]
+            out.push_bytes(rest[0..place(rest, many)])
+        }
+        .Masked => for _ in 0..many { out.push_str(MASK) }
+    }
+}
+
+/// The character at `n`, or 0.
+pub fn Text.char_at(t: Text, n: u32) -> u32 {
+    if n >= t.chars { return 0 }
+    if t.kind == .Masked { return MASK_CODE }
+    let d = t.plain.view_of()
+    let at = place(d, n)
+    let b = d[at].to_u32()
+    let more: u64 = if b < 0x80 { 0 } else if b < 0xe0 { 1 } else if b < 0xf0 { 2 } else { 3 }
+    let code = if more == 0 { b } else { b & (0x3fu32 >> more.to_u32()) }
+    for i in at + 1..std.num.min(at + 1 + more, d.len()) { code = (code << 6) | (d[i].to_u32() & 0x3f) }
+    code
+}
+
+/// Unicode's `White_Space`.
+priv fn is_space(c: u32) -> bool {
+    c >= 9 && c <= 13 || c == 32 || c == 0x85 || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+/// The word `at` is in or at the end of, from where to where. A password is
+/// one word.
+pub fn Text.word_at(t: Text, at: u32) -> (u32, u32) {
+    if t.kind != .Plain { return (0, t.chars) }
+    let (from, to) = (at, at)
+    while from > 0 && !is_space(t.char_at(from - 1)) { from -= 1 }
+    while to < t.chars && !is_space(t.char_at(to)) { to += 1 }
+    (from, to)
+}
