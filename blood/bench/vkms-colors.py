@@ -26,7 +26,7 @@ def stage(scoot, matrix, how='gpu', rules=()):
 
 def told(w, since=[0]):
     """What the card was told of colors since the last look."""
-    time.sleep(0.15); all = [l.strip() for l in open(w.err.name, errors='replace') if re.match(r'  (matrix|table)', l)]; new = all[w.seen:] if hasattr(w, 'seen') else all; w.seen = len(all); return new
+    time.sleep(0.15); all = [l.strip() for l in open(w.err.name, errors='replace') if re.match(r'  (matrix|table)\b', l)]; new = all[w.seen:] if hasattr(w, 'seen') else all; w.seen = len(all); return new
 
 
 def night(scoot, matrix):
@@ -57,6 +57,7 @@ if os.environ.get('SHOW'): print(*ours, sep='\n')
 steps = dict(ours); fixed = lambda *w: 'matrix %x %x %x, beside it 0' % tuple(((x << 32) + 32767) // 65535 for x in w); last = fixed(60000, 50000, 30000)
 for name, want in (('warm', fixed(65535, 40000, 20000)), ('white', fixed(65535, 65535, 65535)), ('odd', fixed(0, 1, 65534)), ('bent', last), ('away and back', last), ('unplugged and plugged', last), ('it leaves', 'matrix none')): check(f'only a matrix, {name}', steps.get(name, [])[-1:] == [want], str(steps.get(name)))
 check('only a matrix, the end', steps['ends'] == 0 and 'WRONG' not in steps and 'the control failed' not in steps, str(steps.get('WRONG', '')))
+kept = [int(n) for n in re.findall('matrices kept: (\\d+)', said)]; check('of the matrices none stays that is not used', kept and max(kept) <= 1, str(kept))
 both, _ = night(BLOOD, '1'); heard = [l for n, x in both if isinstance(x, list) for l in x]
 check('a table and a matrix: never both', 'table' in heard and not any(l.startswith('matrix ') and l != 'matrix none' for l in heard) and not any(n == 'WRONG' for n, _ in both), str([x for n, x in both if n == 'WRONG'] or ''))
 for how in ('gpu', 'cpu'):

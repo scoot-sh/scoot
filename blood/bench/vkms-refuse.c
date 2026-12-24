@@ -110,7 +110,7 @@ static void hold(struct atomic *a, int fence) {
     for (uint32_t i = 0, k = 0; i < a->objects; k += counts[i++]) if (counts[i] == 11) { values[k + 10] = fence; return; }
 }
 
-enum { MATRIX = 0x7c7c7c, GET_CONTROLLER = 0xa1, SET_GAMMA = 0xa5, GET_PROPERTY = 0xaa, GET_PROPERTIES = 0xb9, NEW_BLOB = 0xbd };
+enum { MATRIX = 0x7c7c7c, GET_CONTROLLER = 0xa1, SET_GAMMA = 0xa5, GET_PROPERTY = 0xaa, GET_PROPERTIES = 0xb9, NEW_BLOB = 0xbd, OLD_BLOB = 0xbe };
 struct properties { uint64_t ids, values; uint32_t n, object, type; };
 struct property { uint64_t values, more; uint32_t id, flags; char name[32]; uint32_t n_values, n_more; };
 struct blob { uint64_t data; uint32_t length, id; };
@@ -127,6 +127,9 @@ static void unmix(struct atomic *a) {
         for (int b = 0; b < 64; b++) if (values[j] && blobs[b].id == values[j]) m = blobs[b].m;
         if (m) dprintf(2, "  matrix %llx %llx %llx, beside it %d\n", (long long)m[0], (long long)m[4], (long long)m[8], !!(m[1] | m[2] | m[3] | m[5] | m[6] | m[7]));
         else dprintf(2, "  matrix %s\n", values[j] ? "of nobody" : "none");
+        int kept = 0;
+        for (int b = 0; b < 64; b++) kept += blobs[b].id != 0;
+        dprintf(2, "  matrices kept: %d\n", kept);
         memmove(props + j, props + j + 1, (n - j - 1) * 4); memmove(values + j, values + j + 1, (n - j - 1) * 8);
         counts[i]--; n--; j--;
     }
@@ -162,6 +165,7 @@ static int mixed(int fd, unsigned long request, uint32_t what, void *arg) {
     struct blob *b = arg;
     static int next;
     if (what == NEW_BLOB && b->length == 72) { blobs[next % 64].id = b->id; memcpy(blobs[next++ % 64].m, (void *)b->data, 72); }
+    for (int i = 0; i < 64; i++) if (what == OLD_BLOB && blobs[i].id == *(uint32_t *)arg) blobs[i].id = 0;
     return 0;
 }
 
