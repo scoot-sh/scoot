@@ -47,11 +47,11 @@ pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>) -> sco
         std.os.Errno { code } => {
             let why = spoken(code)
             if given is .Some(_) { fail no("could not read config file `${path}`: ${why}") }
-            if code != std.os.ENOENT { std.sys.Stdio.eprintln("scoot: could not read config file `${path}`: ${why}; using the defaults") }
+            if code != std.os.ENOENT { scoot.log.warn("could not read config file `${path}`: ${why}; using the defaults") }
             defaults_over(under)
         }
         Refused { why } => {
-            std.sys.Stdio.eprintln("scoot: could not use config file `${path}`: ${why}; using the defaults")
+            scoot.log.warn("could not use config file `${path}`: ${why}; using the defaults")
             defaults_over(under)
         }
     }
@@ -105,12 +105,12 @@ priv fn Report.unmet(mut r: Report, was: scoot.options.Options, o: scoot.options
 pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>, outputs: u64) needs { Machine, std.Unsafe } {
     s.path = path.clone()
     s.text = o.text.clone()
-    for x in o.invalid { std.sys.Stdio.eprintln("scoot: config: ${x} is no color; using the look's") }
-    for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
-    for l in o.later { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
-    s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
+    for x in o.invalid { scoot.log.warn("config: ${x} is no color; using the look's") }
+    for n in o.notes { scoot.log.warn("config: ${n}") }
+    for l in o.later { scoot.log.warn("config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
+    s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { scoot.log.error("the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
-    for x in s.take_options(move o, .None).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
+    for x in s.take_options(move o, .None).refused { if x.starts_with("output") || x.starts_with("wallpaper") { scoot.log.warn("config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
     let middle = s.world.lies(0)
     s.world.seat.x = (middle.x0 + middle.x1).to_f64() / 2.0
@@ -149,6 +149,7 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
         s.desk.publish(.GlobalShortcut, .ShortcutsChanged)
     }
     r.unmet(was, o)
+    s.take_wallpaper(o, mut r)
     s.options = o
     r
 }
@@ -204,21 +205,21 @@ priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: 
     o.autostart = kept
 }
 
-priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report) needs { scoot.keys.Xkb, std.sys.Stdio } {
+priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report) needs { scoot.keys.Xkb, std.sys.Env, std.sys.Stdio } {
     let new = scoot.bind.Table.built_in() catch { scoot.bind.Refused { .. } => scoot.bind.Table.empty() }
     let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
     new.apply(o.binds, mut skipped, mut notes)
-    for x in skipped { std.sys.Stdio.eprintln("scoot: config: [binds] ${x.bind} is skipped: ${x.reason}") }
-    for x in notes { std.sys.Stdio.eprintln("scoot: config: ${x}") }
+    for x in skipped { scoot.log.warn("config: [binds] ${x.bind} is skipped: ${x.reason}") }
+    for x in notes { scoot.log.warn("config: ${x}") }
     if !r.did(!new.same(s.binds) || skipped != s.skipped, "binds") { return }
     s.binds = new
     s.skipped = skipped
     s.hands.rest()
 }
 
-fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     let all = "could not reload config file `${path}`: ${why}; keeping the running config"
-    std.sys.Stdio.eprintln("scoot: ${all}")
+    scoot.log.warn("${all}")
     s.remark("Reload failed: ${all}")
     Refused { why: all }
 }

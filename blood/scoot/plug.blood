@@ -19,7 +19,7 @@ pub fn open_plug() -> i32 needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails {
     }
 }
 
-fn Server.hear_plug(mut s: Server) needs { std.os.Libc, std.sys.Stdio } {
+fn Server.hear_plug(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio } {
     let some: Vec<u8> = []
     let fd = std.os.from_raw(s.tap)
     let _ = some.read_from_fd_upto(fd, 64) ?? 0
@@ -32,7 +32,7 @@ fn Server.hear_plug(mut s: Server) needs { std.os.Libc, std.sys.Stdio } {
             }
             '-' => { let _ = s.world.remove_output(s.world.outputs[s.world.outputs.len() - 1].id) }
             '\n' | ' ' => {}
-            _ => std.sys.Stdio.eprintln("scoot: ${PLUG}: ${x} means nothing")
+            _ => scoot.log.warn("${PLUG}: ${x} means nothing")
         }
     }
 }

@@ -96,7 +96,7 @@ priv fn Server.may_fire(s: Server, i: u64) -> bool {
 /// Does what a binding says; nobody waits for the answer, so a failure is
 /// logged.
 fn Server.perform(mut s: Server, a: ipc.Action, mods: u32) needs { Machine, std.Unsafe } {
-    try { s.act(a, .Keys { hold: mods & (scoot.keys.M_CTRL | scoot.keys.M_ALT | scoot.keys.M_SUPER) })? } catch { Refused { why } => std.sys.Stdio.eprintln("scoot: ${why}") }
+    try { s.act(a, .Keys { hold: mods & (scoot.keys.M_CTRL | scoot.keys.M_ALT | scoot.keys.M_SUPER) })? } catch { Refused { why } => scoot.log.warn("${why}") }
 }
 
 /// The key that is held goes on with what it does.
@@ -243,7 +243,7 @@ priv fn Server.call_artist(mut s: Server, now: u64) needs { std.os.Libc, std.sys
     if s.options.switcher.is_empty() || !s.artist.wanted(s.children.any({ c => c.pid == pid }), now) { return }
     let command = s.options.switcher.clone()
     let why = s.start(command)
-    if why.is_empty() { s.artist.pid = s.children[s.children.len() - 1].pid } else { std.sys.Stdio.eprintln("scoot: the window switcher's program: ${why}; the switcher works without one") }
+    if why.is_empty() { s.artist.pid = s.children[s.children.len() - 1].pid } else { scoot.log.warn("the window switcher's program: ${why}; the switcher works without one") }
 }
 
 // What only scoot itself can do.

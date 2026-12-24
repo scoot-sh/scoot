@@ -16,8 +16,8 @@ pub struct Desk {
     priv server: scootkit.control.Server
     priv turn: u64 = 0
     priv waiters: Vec<Waiter> = []
-    /// Who waits for a change of look.
-    priv parked: Option<u64> = .None
+    /// Who waits for a change of look, or for the wallpaper.
+    priv parked: Vec<u64> = []
     priv told: Vec<Told> = []
     /// Someone hears of workspaces, and knows how they were.
     priv counting: bool = false
@@ -90,10 +90,10 @@ pub fn Desk.next(mut d: Desk) -> Option<Asked> {
     .None
 }
 
-priv fn Desk.waits_for(d: Desk, from: u64) -> bool { d.parked == .Some(from) || d.waiters.any { x => x.from == from } }
+priv fn Desk.waits_for(d: Desk, from: u64) -> bool { d.parked.contains(from) || d.waiters.any { x => x.from == from } }
 
 /// `from` is heard again once it has its answer.
-pub fn Desk.park(mut d: Desk, from: u64) { d.parked = .Some(from) }
+pub fn Desk.park(mut d: Desk, from: u64) { d.parked.push(from) }
 
 priv fn Desk.at(d: Desk, from: u64) -> Option<u64> {
     for i in 0..d.server.len() { if d.server.id(i) == from { return .Some(i) } }
@@ -135,7 +135,7 @@ pub fn Desk.begins(mut d: Desk, from: u64) -> Option<u32> {
 priv fn refusal(why: str) -> Taken { .Now(.Error { message: why.clone() }) }
 
 pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys.Sys } {
-    if d.parked == .Some(from) { d.parked = .None }
+    d.parked.retain { x => x != from }
     let .Some(i) = d.at(from) else { return }
     ipc.encode_response_into(mut d.scratch, r)
     d.server.reply(i, d.scratch.view_of())

@@ -1,0 +1,13 @@
+/// How much is said.
+namespace scoot.log
+
+test "RUST_LOG is read as the Rust version reads it" {
+    assert least(.None) is .Info
+    // Set and empty is not unset.
+    assert least(.Some("")) is .Error && least(.Some(",")) is .Error
+    for (text, want) in [
+        ("warn", Level.Warn), ("DEBUG", .Debug), ("4", .Debug), ("off", .Off), ("scoot", .Trace), ("scoot=error", .Error), ("scoot::compositor=debug", .Debug)
+        ("smithay=trace", .Off), ("info,smithay=trace", .Info), ("scoot=debug,warn", .Debug), ("warn,scoot=debug", .Debug), ("scoot=debug,scoot=error", .Error)
+        ("scoot::tty=trace,error", .Error), ("debug,scoot[x]=off", .Debug), ("scoot=loud", .Info), ("a b", .Info), ("sco=warn", .Warn)
+    ] { assert "${text} ${least(.Some(text.clone()))}" == "${text} ${want}" }
+}

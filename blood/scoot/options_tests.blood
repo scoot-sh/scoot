@@ -18,12 +18,12 @@ test "settings are read, and brought into range with a note" {
 }
 
 test "nothing is ignored in silence" {
-    let o = parse(b"[xwayland]\nfractional = \"light\"\n[virtual_input]\nenabled = true\nbinds = false\n[wallpaper]\nimage = \"x\"\n")?
+    let o = parse(b"[xwayland]\nfractional = \"light\"\n[virtual_input]\nenabled = true\nbinds = false\n")?
     let keys: Vec<str> = []
     for l in o.later { keys.push(l.key.clone()) }
     // What asks for the usual asks for nothing.
-    assert scootctl.joined(keys, " ") == "wallpaper.image xwayland.fractional virtual_input.enabled"
-    assert o.later[1].value == "\"light\"" && o.notes.is_empty()
+    assert scootctl.joined(keys, " ") == "xwayland.fractional virtual_input.enabled"
+    assert o.later[0].value == "\"light\"" && o.notes.is_empty()
 }
 
 test "motion is off until it is asked for, and as asked" {

@@ -1,0 +1,120 @@
+/// Every order in which sections, runs of the program, callers and the clock can
+/// meet, with a program that may hang, fail, or not be there.
+namespace scoot.handover
+
+/// Time goes in steps that tell the two limits apart.
+priv const STEP: u64 = 15_000_000_000
+
+@derive(Eq, Hash)
+priv struct Desk {
+    h: Handover
+    now: u64 = 0
+    /// Whether the program is there.
+    there: bool = true
+    /// The runs that go on, by number and by section.
+    alive: Vec<(u64, u64)> = []
+    /// The section on the screen; 0 when nobody can say.
+    shown: u64 = 0
+    waiting: Vec<u64> = []
+    callers: u64 = 0
+    nudges: u64 = 0
+    wrong: str = ""
+}
+
+@derive(Copy, Show)
+priv enum Act { Section, Same, Call, Wait, Goes, Comes, Ends { run: u64, well: bool } }
+
+@derive(Copy)
+priv struct Evening { sections: u64 }
+
+priv fn Desk.hear(mut d: Desk, first: Event) {
+    let next: Option<Event> = .Some(first)
+    while next.take() is .Some(e) {
+        for o in d.h.hear(e, d.now) {
+            match o {
+                .Start { run } => {
+                    let going = d.h.left.len() + 1
+                    if d.there { d.alive.push((run, d.h.asked)) } else { next = .Some(.Unstarted) }
+                    if d.alive.len() > going { d.wrong = "two at once" }
+                }
+                .Leave { run } => if !d.alive.any({ r => r.0 == run }) { d.wrong = "left one that is not there" }
+                .Answer { who, late } => {
+                    if !d.waiting.contains(who) { d.wrong = "answered twice" }
+                    d.waiting.retain { w => w != who }
+                    if late && d.alive.is_empty() { d.wrong = "late, and nothing runs" }
+                }
+            }
+        }
+    }
+}
+
+impl verify.Model<Desk, Act> for Evening {
+    fn init(_m: Evening, mut out: Vec<Desk>) { for there in [true, false] { out.push(Desk { h: Handover { most: 2 }, there }) } }
+
+    fn actions(_m: Evening, d: Desk, mut out: Vec<Act>) {
+        for a in [Act.Section, Act.Same, Act.Call, Act.Wait, Act.Goes, Act.Comes] { out.push(a) }
+        for r in d.alive { for well in [true, false] { out.push(.Ends { run: r.0, well }) } }
+    }
+
+    fn step(m: Evening, from: Desk, a: Act) -> Option<Desk> {
+        let d = from.clone()
+        match a {
+            .Section => { if d.h.asked >= m.sections { return .None }; d.hear(.Asked { linger_ms: 0 }) }
+            .Same => { if d.nudges >= 1 { return .None }; d.nudges += 1; d.hear(.Again) }
+            .Call => {
+                if d.callers >= 2 { return .None }
+                d.callers += 1
+                d.waiting.push(d.callers)
+                d.hear(.Waits { who: d.callers })
+            }
+            .Wait => { if d.now >= 6 * STEP { return .None }; d.now += STEP; d.hear(.Clock) }
+            .Goes => { if !d.there { return .None }; d.there = false }
+            .Comes => { if d.there { return .None }; d.there = true }
+            .Ends { run, well } => {
+                let i = d.alive.find_index({ r => r.0 == run }) ?? return .None
+                d.shown = if well { d.alive[i].1 } else { 0 }
+                let _ = d.alive.try_remove(i)
+                d.hear(.Ended { run, well })
+            }
+        }
+        .Some(d)
+    }
+
+    fn check(_m: Evening, d: Desk, mut broken: Vec<verify.FailureId>) {
+        let wrong = d.wrong.clone()
+        if d.waiting.len() != d.h.waits.len() { wrong = "someone was forgotten" }
+        if d.waiting.len() > 0 && d.alive.is_empty() { wrong = "waits for nothing" }
+        if d.alive.is_empty() && d.h.want is .Nothing && d.shown != d.h.asked { wrong = "at rest with another wallpaper" }
+        if d.alive.is_empty() && d.h.want is .Now { wrong = "wants to, and does not" }
+        let due = d.h.due() ?? std.u64.MAX
+        if due <= d.now || due == std.u64.MAX && (d.h.running is .Some(_) || d.waiting.len() > 0) { wrong = "nothing wakes it" }
+        if !wrong.is_empty() { broken.push(verify.FailureId.invariant(wrong, .Custom("handover"))) }
+    }
+}
+
+impl verify.Named<Act> for Evening { fn action_name(_m: Evening, a: Act) -> str { "${a}" } }
+
+priv fn walked(m: Evening) -> u64 needs { std.r#test.Asserts } {
+    let found = verify.spec<Evening, Desk, Act>(m).try_explore(name: "handover", max_states: .Some(3_000_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    found.space.states_len()
+}
+
+test "the newest wallpaper is the one that stays, and everybody who waits is answered once" { assert walked(Evening { sections: 3 }) > 1000 }
+
+test "a run is waited for as long as its wallpaper takes, and a caller less" {
+    let h = Handover {}
+    assert h.hear(.Waits { who: 7 }, 5) == [Order.Answer { who: 7, late: false }]
+    assert h.hear(.Asked { linger_ms: 2000 }, 0) == [Order.Start { run: 1 }]
+    assert h.hear(.Waits { who: 8 }, 0).is_empty() && h.due() == .Some(WAIT_NS + 2_000_000_000)
+    assert h.hear(.Clock, WAIT_NS + 1_999_999_999).is_empty()
+    assert h.hear(.Clock, WAIT_NS + 2_000_000_000) == [Order.Answer { who: 8, late: true }]
+    assert h.hear(.Clock, PATIENCE_NS + 2_000_000_000) == [Order.Leave { run: 1 }] && h.due() is .None
+    // It ends well after all, and it was the newest.
+    assert h.hear(.Ended { run: 1, well: true }, PATIENCE_NS * 2).is_empty() && h.want is .Nothing && h.left.is_empty()
+}

@@ -58,6 +58,10 @@ pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, s
 /// where this program does.
 pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket, [], .Child, [])? }
 
+/// Starts `argv` with `extra` on top of the environment. It reads nothing and
+/// prints where this process does.
+pub fn aloud(argv: [str], extra: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, false, -1, [], .Heard, [])? }
+
 /// Where a hosted command has its file.
 pub const HELD: i32 = 3
 
@@ -117,10 +121,11 @@ pub fn attend(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Li
 /// Like `detach`, and what it prints goes to `out`.
 pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, -1, [], .Apart, [])? }
 
-/// How a command stands to this process: its child, one that `host` starts, its
-/// child at the root and with this one's output, or apart, to outlive it.
+/// How a command stands to this process: its child, one with this one's output,
+/// one that `host` starts, its child at the root and with this one's output, or
+/// apart, to outlive it.
 @derive(Copy, Eq)
-priv enum Ties { Child, Host, AtRoot, Apart }
+priv enum Ties { Child, Heard, Host, AtRoot, Apart }
 
 /// `fed` is what it reads from, or -1; `files` it has too.
 priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ties: Ties, without: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
@@ -153,7 +158,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     let _ = scootkit.sys.Sys.actions_init(mut actions)
     let _ = scootkit.sys.Sys.attrs_init(mut attrs)
     if fed >= 0 { let _ = scootkit.sys.Sys.actions_dup(mut actions, fed, 0) } else { let _ = scootkit.sys.Sys.actions_open(mut actions, 0, nowhere, 0, 0) }
-    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && ties != .AtRoot && ties != .Host {
+    if piped { let _ = scootkit.sys.Sys.actions_dup(mut actions, theirs, 1) } else if fed < 0 && (ties == .Child || ties == .Apart) {
         let _ = scootkit.sys.Sys.actions_open(mut actions, 1, nowhere, 1, 0)
         if ties == .Child { let _ = scootkit.sys.Sys.actions_open(mut actions, 2, nowhere, 1, 0) }
     }

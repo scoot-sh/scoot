@@ -34,7 +34,7 @@ test "a layer's wallpaper is checked down to its places" {
         fill = "#112233"
 
         """
-    assert why(good) == "" && try { sheet(std.bytes.of_str(good))?.wallpaper } catch { scoot.options.Refused { .. } => false }
+    assert why(good) == "" && try { sheet(std.bytes.of_str(good))?.wallpaper is .Some(w) && w.says() } catch { scoot.options.Refused { .. } => false }
     let bad = [
         ("image = \"b.png\"", "must be an absolute path"), ("image = \"\"", "plain absolute path"), ("image = 3", "plain absolute path"), ("aspects = 3", "must be a string"),
         ("command = \"x\"", "key `wallpaper.command` is not"), ("filter = \"x\"", "key `wallpaper.filter` is not"), ("easing = \"linear\"", "key `wallpaper.easing` is not"),

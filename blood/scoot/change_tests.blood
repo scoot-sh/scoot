@@ -30,16 +30,131 @@ test "a name is a name" {
     for bad in ["", "A", "../x", "a b", "/tmp/x", "a234567890123456789012345678901234"] { assert wrong_name(bad) == .Some("refused: `${bad}` is not a look name ([a-z0-9-]{1,32}); a path is never a look") }
 }
 
-priv fn of(for_ms: u64, move back: Option<Back>) -> Change { Change { child: scootkit.proc.Child {}, name: "dusk", for_ms, before: "linen", back, said: std.bytes.of_str(GOOD).clone() } }
+test "what the program says decides what follows" {
+    assert went(answer("dusk", 0, std.bytes.of_str(GOOD)), std.bytes.of_str(GOOD)) == .Worn { number: .Some(7) }
+    assert went(.Error { message: "cannot lock x: another writer holds it" }, []) is .Held && went(.Error { message: "no" }, []) is .Not
+}
 
-test "a look for a while comes back, and once more when another writer held the state" {
-    let ok = answer("dusk", 0, std.bytes.of_str(GOOD))
-    assert of(0, .None).then(ok, 5) is .None
-    assert of(3, .None).then(ok, 5) == .Some(Back { name: "linen", number: 7, at: 3_000_005 })
-    assert of(std.u64.MAX, .None).then(ok, 5) is .Some(_)
-    assert of(3, .None).then(.Error { message: "no" }, 5) is .None
-    let held = ipc.Response.Error { message: "cannot lock x: another writer holds it" }
-    assert of(0, .Some(Back { name: "linen", number: 7, at: 1, tries: 2 })).then(held, 5) == .Some(Back { name: "linen", number: 7, at: 5, tries: 1 })
-    assert of(0, .Some(Back { name: "linen", number: 7, at: 1, tries: 0 })).then(held, 5) is .None
-    assert of(0, .Some(Back { name: "linen", number: 7, at: 1 })).then(.Error { message: "no" }, 5) is .None
+priv fn asked(for_ms: u64) -> Event { .Asked { from: 3, name: "dusk", for_ms, before: "linen" } }
+
+test "a look for a while comes back" {
+    let c = Changes {}
+    assert c.hear(asked(3), 0) == [Order.Start { name: "dusk", only: .None }] && c.due() == .Some(LONGEST_NS)
+    assert c.hear(.Ended { how: .Worn { number: .Some(7) } }, 5) == [Order.Answer { to: 3, late: false }] && c.due() == .Some(3_000_005)
+    assert c.hear(.Clock, 3_000_004).is_empty()
+    assert c.hear(.Clock, 3_000_005) == [Order.Start { name: "linen", only: .Some(7) }]
+    // As long as there is, and no longer.
+    let long = Changes {}
+    let _ = long.hear(asked(std.u64.MAX), 0)
+    let _ = long.hear(.Ended { how: .Worn { number: .Some(7) } }, 5)
+    assert long.back is .Some(_)
+}
+
+/// Every order in which looks for good and for a while, others who choose, and
+/// the clock can meet.
+priv const STEP: u64 = LONGEST_NS / 2
+
+@derive(Eq, Hash)
+priv struct Room {
+    c: Changes = Changes {}
+    now: u64 = 0
+    /// The program at work, and the number it asks for.
+    works: bool = false
+    only: Option<u64> = .None
+    /// The number of the choice on record, and whether that look is to go again.
+    number: u64 = 0
+    passing: bool = false
+    /// It could not be undone, and that was said.
+    given_up: bool = false
+    waiting: Vec<u64> = []
+    asked: u64 = 0
+    wrong: str = ""
+}
+
+@derive(Copy, Show)
+priv enum Act { Ask { for_a_while: bool }, Wait, Other, Wears, Held, Fails }
+
+@derive(Copy)
+priv struct Week { asks: u64 }
+
+priv fn Room.hear(mut r: Room, move first: Event) {
+    let next: Option<Event> = .Some(first)
+    while next.take() is .Some(e) {
+        for o in r.c.hear(e, r.now) {
+            match o {
+                .Start { only, .. } => {
+                    if r.works { r.wrong = "two at once" }
+                    r.only = only
+                    if only is .Some(n) && n != r.number { next = .Some(.Unstarted) } else { r.works = true }
+                }
+                // Whatever it does yet is nobody's business.
+                .Leave => { if !r.works { r.wrong = "left what is not there" }; r.works = false; if r.only is .Some(_) { r.given_up = true } }
+                .Answer { to, .. } => { if !r.waiting.contains(to) { r.wrong = "answered twice" }; r.waiting.retain { w => w != to } }
+            }
+        }
+    }
+}
+
+impl verify.Model<Room, Act> for Week {
+    fn init(_m: Week, mut out: Vec<Room>) { out.push(Room {}) }
+
+    fn actions(_m: Week, _r: Room, mut out: Vec<Act>) { for a in [Act.Ask { for_a_while: true }, Act.Ask { for_a_while: false }, Act.Wait, Act.Other, Act.Wears, Act.Held, Act.Fails] { out.push(a) } }
+
+    fn step(m: Week, from: Room, a: Act) -> Option<Room> {
+        let r = from.clone()
+        match a {
+            .Ask { for_a_while } => {
+                if r.asked >= m.asks || r.c.now is .Some(_) { return .None }
+                r.asked += 1
+                r.waiting.push(r.asked)
+                r.hear(.Asked { from: r.asked, name: "dusk", for_ms: if for_a_while { STEP / 1_000_000 } else { 0 }, before: "linen" })
+            }
+            .Wait => { if r.now >= 6 * STEP { return .None }; r.now += STEP; r.hear(.Clock) }
+            .Other => { if r.number >= 5 { return .None }; r.number += 1; r.passing = false }
+            .Wears => {
+                if !r.works { return .None }
+                r.works = false
+                // The program looks at the number once more itself.
+                if r.only is .Some(n) && n != r.number { r.hear(.Ended { how: .Not }) } else {
+                    r.number += 1
+                    r.passing = r.c.now is .Some(c) && c.for_ms > 0
+                    r.given_up = false
+                    r.hear(.Ended { how: .Worn { number: .Some(r.number) } })
+                }
+            }
+            .Held | .Fails => {
+                if !r.works { return .None }
+                let back = r.only is .Some(_)
+                r.works = false
+                let last = r.c.now is .Some(c) && c.back is .Some(b) && b.tries == 0
+                if back && (a is .Fails || last) { r.given_up = true }
+                // Eight in a row are as good as three.
+                if back && a is .Held && r.c.now is .Some(c) && c.back is .Some(b) && b.tries > 2 { r.c.now = .Some(Change { back: .Some(Back { tries: 2, ..b.clone() }), ..c.clone() }) }
+                r.hear(.Ended { how: if a is .Held { .Held } else { .Not } })
+            }
+        }
+        .Some(r)
+    }
+
+    fn check(_m: Week, r: Room, mut broken: Vec<verify.FailureId>) {
+        let wrong = r.wrong.clone()
+        if r.works != (r.c.now is .Some(_)) { wrong = "at work, and not known" }
+        if r.waiting.len() > 0 && !r.works { wrong = "someone was forgotten" }
+        if r.passing && !r.given_up && !r.works && !(r.c.back is .Some(b) && b.number == r.number) { wrong = "a look for a while stays" }
+        if r.c.due() is .Some(at) { if at <= r.now { wrong = "overdue" } } else if r.works || r.c.back is .Some(_) { wrong = "nothing wakes it" }
+        if !wrong.is_empty() { broken.push(verify.FailureId.invariant(wrong, .Custom("change"))) }
+    }
+}
+
+impl verify.Named<Act> for Week { fn action_name(_m: Week, a: Act) -> str { "${a}" } }
+
+test "a look for a while goes again unless another was chosen, and everybody who asked is answered once" {
+    let found = verify.spec<Week, Room, Act>(Week { asks: 3 }).try_explore(name: "change", max_states: .Some(2_000_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 1000
 }

@@ -1,0 +1,102 @@
+/// Hands `[wallpaper]` to the program that shows it: at the start, and again at
+/// each reload, which brings back one that died.
+namespace scoot.server
+
+/// The program at work.
+priv struct Sent { run: u64, child: scootkit.proc.Child }
+
+/// Who waits for the wallpaper of a reload, and what to tell them of the rest.
+struct Owed { who: u64, r: ipc.Reloaded }
+
+/// `late`: the program is still at it.
+fn Owed.said(o: Owed, late: bool) -> ipc.Reloaded {
+    let r = o.r.clone()
+    if late { r.refused.push("wallpaper (timed out waiting for the wallpaper run; handed over, exit unwaited-on)") }
+    r
+}
+
+struct Paper {
+    core: scoot.handover.Handover = scoot.handover.Handover {}
+    /// What was handed over last, and what is shown by a section there still is.
+    job: scoot.wallpaper.Job = scoot.wallpaper.Job { command: "", json: "" }
+    live: bool = false
+    sent: Vec<Sent> = []
+    owed: Vec<Owed> = []
+}
+
+/// The name under which the program keeps what this kind of session shows.
+fn Server.profile(s: Server) -> str { if s.tty is .Some(_) { "scoot" } else if s.nested is .Some(_) { "scoot-nested" } else { "scoot-headless" } }
+
+fn Server.take_wallpaper(mut s: Server, o: scoot.options.Options, mut r: Report) needs { Machine } {
+    let p = scoot.wallpaper.Places { folder: .None, home: std.os.env("HOME") ?? "" }
+    if s.path is .Some(path) { p.folder = try { .Some(scoot.wallpaper.folder_of(path, if path.starts_with("/") { "" } else { std.sys.Fs.resolve(".")? })) } catch { std.sys.IoError { .. } => .None } }
+    let given = o.wallpaper ?? {
+        if !s.paper.live { s.hand(.Again); return }
+        s.paper.live = false
+        s.paper.job = scoot.wallpaper.Job { command: s.paper.job.command.clone(), json: "{}" }
+        r.applied.push("wallpaper")
+        s.hand(.Asked { linger_ms: 0 })
+        return
+    }
+    for x in given.dropped { r.refused.push("wallpaper${if x.contains("`wallpaper.times`") || x.contains("`wallpaper.times.") { ".times" } else { "" }} (${x})") }
+    let job = try { given.job(p)? } catch { scoot.wallpaper.Unusable { why } => {
+        r.refused.push("wallpaper (${why}; kept the running section)")
+        s.hand(if s.paper.live { .Asked { linger_ms: s.paper.job.linger_ms } } else { .Again })
+        return
+    } }
+    if !s.paper.live || job.json != s.paper.job.json { r.applied.push("wallpaper") }
+    if s.paper.live && job.command != s.paper.job.command { r.applied.push("wallpaper.command") }
+    s.paper.live = true
+    let linger_ms = job.linger_ms
+    s.paper.job = job
+    s.hand(.Asked { linger_ms })
+}
+
+/// Lets the core know, and does what it says.
+priv fn Server.hand(mut s: Server, e: scoot.handover.Event) needs { Machine } {
+    let next: Option<scoot.handover.Event> = .Some(e)
+    while next.take() is .Some(x) {
+        for o in s.paper.core.hear(x, std.perf.now_ns()) {
+            match o {
+                .Start { run } => {
+                    let command = s.paper.job.command.clone()
+                    scoot.log.info("handing the [wallpaper] section to ${command} (run ${run})")
+                    try { s.paper.sent.push(Sent { run, child: scootkit.proc.aloud([command.clone(), "apply-config", "--profile", s.profile(), s.paper.job.json.clone()], s.told)? }) } catch { std.os.Errno { code } => {
+                        scoot.log.warn("cannot run ${command} for the [wallpaper] section: ${std.os.Errno.message(std.os.Errno { code })}; the session carries on with its background color, and the next reload tries again${if code == std.os.ENOENT { ". Install scootbg, or set `command` in [wallpaper] to its path" } else { "" }}")
+                        next = .Some(.Unstarted)
+                    } }
+                }
+                .Leave { .. } => scoot.log.warn("${s.paper.job.command} apply-config has not finished; no longer waiting on it. A hung disk is the usual cause")
+                .Answer { who, late } => {
+                    let .Some(i) = s.paper.owed.find_index({ x => x.who == who }) else { continue }
+                    let r = s.paper.owed[i].said(late)
+                    let _ = s.paper.owed.try_remove(i)
+                    s.desk.answer(who, .Reloaded(r))
+                }
+            }
+        }
+    }
+}
+
+/// Hears of those that ended, and of the time.
+fn Server.mind_wallpaper(mut s: Server) needs { Machine } {
+    let i = s.paper.sent.len()
+    while i > 0 {
+        i -= 1
+        let .Some(status) = s.paper.sent[i].child.over(false) else { continue }
+        let run = s.paper.sent[i].run
+        let _ = s.paper.sent.try_remove(i)
+        if status != 0 { scoot.log.warn("${s.paper.job.command} apply-config failed (${scootkit.proc.how(status)}); the section is tried again on the next reload") }
+        s.hand(.Ended { run, well: status == 0 })
+    }
+    if s.paper.core.due() is .Some(at) && at <= std.perf.now_ns() { s.hand(.Clock) }
+}
+
+/// A reload whose answer waits until the wallpaper is handed over.
+fn Server.reload_and_wait(mut s: Server, from: u64) needs { Machine, std.Unsafe } fails { Refused } {
+    let .Reloaded(r) = s.reload()? else { return }
+    // This answer never said how long the look takes.
+    s.paper.owed.push(Owed { who: from, r: ipc.Reloaded { fade: .None, ..r } })
+    s.desk.park(from)
+    s.hand(.Waits { who: from })
+}

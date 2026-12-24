@@ -60,6 +60,7 @@ pub struct Options {
     pub binds: Vec<toml.Entry> = []
     pub shortcuts: Vec<Shortcut> = []
     pub bad_shortcuts: Vec<ipc.SkippedBind> = []
+    pub wallpaper: Option<scoot.wallpaper.Sheet> = .None
     pub later: Vec<Later> = []
     pub notes: Vec<str> = []
     /// What is set here and by the look that is worn too; of that, the colors
@@ -89,6 +90,13 @@ pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails 
         o.fade = s.fade
     }
     for e in entries { o.section(e.key, e.value)? }
+    if under is .Some(s) && s.wallpaper is .Some(look) {
+        let mine = o.wallpaper.take() ?? scoot.wallpaper.Sheet {}
+        if mine.says() {
+            if look.says() { o.shadowed.push("wallpaper") }
+            o.wallpaper = .Some(mine)
+        } else { o.wallpaper = .Some(mine.under(look)) }
+    }
     o.settle()
     o
 }
@@ -207,7 +215,7 @@ fn wrong(key: str, wants: str, got: toml.Value) -> Refused { Refused { why: "`${
 priv fn Options.section(mut o: Options, name: str, value: toml.Value) fails { Refused } {
     let .Some(k) = scoot.settings.section(name) else { fail unknown(name) }
     if name == "wallpaper" {
-        if value is .Table { entries } { for e in entries { o.later.push(Later { key: "wallpaper.${e.key}", value: spelled(e.value) }) } } else { o.later.push(Later { key: "wallpaper", value: spelled(value) }) }
+        o.wallpaper = .Some(scoot.wallpaper.read(value)?)
         return
     }
     if scoot.settings.SECTIONS[k].of != "" {
