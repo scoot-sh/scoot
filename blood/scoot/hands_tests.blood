@@ -181,6 +181,10 @@ test "a wheel does what is bound to it, and rolls the client else" {
         assert full(r)
         // The client hears only of what was not bound.
         let o = scoot.wire.Out {}
+        let k = r.house.server.world.clients[0].surfaces[0].asked.len() - 1
+        scoot.ask.xdg_surface_ack_configure(mut o, 11, r.house.server.world.clients[0].surfaces[0].asked[k].serial)
+        scoot.ask.wl_surface_attach(mut o, 10, 9, 0, 0)
+        scoot.ask.wl_surface_commit(mut o, 10)
         scoot.ask.wl_seat_get_pointer(mut o, 6, 13)
         tell(mut r.message, r.guest, o.bytes, 0, -1)
         let _ = r.heard()
