@@ -68,6 +68,8 @@ pub struct Server {
     pub tap: i32 = -1
     priv plugged: u64 = 0
     priv hands: Hands = Hands.new()
+    remote: Remote = Remote {}
+    benches: Vec<Bench> = []
     priv swiped: Swiped = .Nobodys
     priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
     /// The program that draws the switcher.
@@ -100,7 +102,6 @@ pub struct Refused { pub why: str }
 const INPUT: u64 = 16_384
 /// Descriptors for all but pools: clients, sockets, what the system wants.
 const SPARE_FDS: u64 = 160
-const MAX_CHILDREN: u64 = 64
 
 pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs } fails { Refused, std.os.Errno } {
     let files = scoot.sys.prepare()
@@ -308,7 +309,6 @@ fn Server.bury(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
 
 pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
     if argv.len() == 0 { return "an empty command starts nothing" }
-    if s.children.len() >= MAX_CHILDREN { return "too many commands are running" }
     try {
         // It may bring its own window to the front.
         let told = s.told.clone()
@@ -316,9 +316,12 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
-        let child = scootkit.proc.start(argv, told, false)?
-        s.world.token_is_for(child.pid)
-        s.children.push(child)
+        let c = scootkit.proc.aloud(argv, told)?
+        // They are looked after by the clock. A session may start hundreds, and
+        // the locker must always start.
+        if c.ended >= 0 { scoot.sys.close(std.mem.replace(mut c.ended, -1)) }
+        s.world.token_is_for(c.pid)
+        s.children.push(c)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }
@@ -346,7 +349,7 @@ pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, std.os.
 }
 
 /// Reads once from client `i` and does every whole request that is in.
-priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } {
+priv fn Server.hear(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     let c = i.to_u32()
     let have = s.lines[i].have
     let fd = s.lines[i].fd
@@ -363,7 +366,10 @@ priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } 
         if size < 8 || size % 4 != 0 || size > INPUT { s.world.fail(c, 1, scoot.wl_display.ERROR_INVALID_METHOD, "a message has an impossible size"); break }
         if have - at < size { break }
         let object = std.bytes.load_u32_le(s.lines[i].input, at)
+        // While those who held something still have the keyboard.
+        if s.world.is_locking(c, object, head & 0xffff) { s.unhand_devices() }
         s.world.request(c, object, head & 0xffff, s.lines[i].input.view_range(at + 8, at + size), mut s.lines[i].fds)
+        s.oblige()
         if s.world.clients[c].failed { break }
         at += size
     }
@@ -373,8 +379,20 @@ priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } 
 }
 
 /// Sends what waits, cuts off who must go, closes what is done with.
-priv fn Server.settle(mut s: Server) needs { Machine } {
+priv fn Server.settle(mut s: Server) needs { Machine, std.Unsafe } {
+    // Others hear of who is cut off before we wait.
+    while s.flush_all() { s.world.settle() }
+    for fd in s.world.closing {
+        s.painter.forget(fd)
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    s.world.closing.clear()
+}
+
+/// True when someone was cut off.
+priv fn Server.flush_all(mut s: Server) -> bool needs { Machine, std.Unsafe } {
     s.flush_x()
+    let any = false
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
@@ -383,13 +401,9 @@ priv fn Server.settle(mut s: Server) needs { Machine } {
             s.world.serve(i.to_u32())
             gone = !s.flush(i)
         }
-        if gone || s.world.clients[i].failed { s.hang_up(i) }
+        if gone || s.world.clients[i].failed { s.hang_up(i); any = true }
     }
-    for fd in s.world.closing {
-        s.painter.forget(fd)
-        if fd >= 0 { scoot.sys.close(fd) }
-    }
-    s.world.closing.clear()
+    any
 }
 
 /// False when the client is gone or hopelessly behind.
@@ -439,12 +453,13 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, std.o
     !s.world.clients[i].out.over
 }
 
-fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
+fn Server.hang_up(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     if s.lines[i].fd < 0 { return }
     scoot.sys.close(s.lines[i].fd)
     for fd in s.lines[i].fds { if fd != -1 { scoot.sys.close(scoot.wire.number(fd)) } }
     s.lines[i] = Line {}
     s.world.part(i.to_u32())
+    s.oblige()
 }
 
 /// Sees everyone off and lets go of every descriptor.

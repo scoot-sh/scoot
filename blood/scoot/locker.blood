@@ -16,6 +16,7 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
         scoot.log.warn("${why}")
         fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
     }
+    scoot.log.info("locking with `${scootctl.joined(command, " ")}`")
     s.locker = .Some((s.children[s.children.len() - 1].pid, now))
 }
 

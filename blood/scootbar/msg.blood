@@ -213,7 +213,8 @@ priv fn asked(args: [str]) -> str { try { request(args)? } catch { scootbar.flag
 
 test "the words become the protocol's line" {
     assert asked(["query"]) == "{\"protocol\":1,\"type\":\"query\"}\n"
-    assert asked(["query", "a-b"]) == "{\"protocol\":1,\"type\":\"query\",\"id\":\"a-b\"}\n"
+    assert asked(["query", "a-b_9"]) == "{\"protocol\":1,\"type\":\"query\",\"id\":\"a-b_9\"}\n"
+    assert asked(["invoke", "a", "b\"c"]) == "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"a\",\"action\":\"b\\\"c\"}\n"
     assert asked(["invoke", "workspaces", "activate", "2", "--output", "DP-1"]) == "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"workspaces\",\"action\":\"activate\",\"arg\":2,\"output\":\"DP-1\"}\n"
     assert asked(["subscribe", "module"]) == "{\"protocol\":1,\"type\":\"subscribe\",\"events\":[\"module\"]}\n"
     assert asked(["reload"]) == "{\"protocol\":1,\"type\":\"reload\"}\n" && asked(["reload", "--look"]) == "{\"protocol\":1,\"type\":\"reload-look\"}\n"
@@ -222,5 +223,7 @@ test "the words become the protocol's line" {
     for bad in ["toast", "toast a", "toast a -1", "toast a x", "toast a 4294967296", "toast a 1 --max", "toast a 1 --max 0", "toast a 1 --muted --muted", "reload --look x"] {
         assert asked(bad.split(" ")) == "refused"
     }
+    for bad in ["query -x", "query a.b", "invoke _a click", "invoke a b 1 2", "invoke a b 2147483648", "invoke a b --output x --output y", "invoke a b --output", "toast a/b 1", "set a+b 1"] { assert asked(bad.split(" ")) == "refused" }
+    assert asked(["toast", "", "1"]) == "refused" && asked(["query", "é"]) == "refused" && asked(["query", "a23456789-123456789_123456789-123"]) == "refused"
     assert asked(["reload", "now"]) == "refused" && asked(["dance"]) == "refused" && asked([]) == "refused"
 }

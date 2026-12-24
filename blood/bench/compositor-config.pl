@@ -59,15 +59,14 @@ sub ask {
     return $r // die "$s->{dir} hung up on $line\n";
 }
 
-# What Blood cannot do yet it refuses by name; Rust applies it, or wants a
-# restart for it. Both count as having seen the setting.
+# What Blood cannot do yet it refuses by name; Rust applies it. Both count as
+# having seen the setting.
 sub seen {
     my $v = shift;
     my (@did, @not);
     @did = @{ $v->{applied} // [] };
     for my $r (@{ $v->{refused} // [] }) {
         if ($r =~ /^(\S+) \(this scoot cannot/) { push @did, $1 }
-        elsif ($r =~ /^(virtual_input\.(?:enabled|binds)) \(takes effect on restart/) { push @did, $1 }
         elsif ($r =~ /^autostart\.commands \(.*(is not a spawn entry|failed to start)/) { push @not, "autostart $1" }
         else { push @not, $r }
     }
@@ -110,9 +109,6 @@ sub try_one {
     $shown++ if $what[0][2] ne '';
     my @bad;
     push @bad, "$kind[0] against $kind[1]: $side[0]{said} / $side[1]{said}" if $kind[0] ne $kind[1];
-    # A setting that takes a restart was never taken by Rust, so it has nothing
-    # to say when the file no longer has it.
-    for (keys %{ $what[1][0] }) { delete $what[1][0]{$_} if /^virtual_input/ && !$what[0][0]{$_} }
     $_->[0] = join(' ', sort keys %{ $_->[0] }) for @what;
     if ($exact && $text !~ /^# Rust:/) { for my $i (0, 1) { push @bad, "  $what[0][$i]\n  $what[1][$i]" if $what[0][$i] ne $what[1][$i] } }
     push @bad, "  handed over\n$what[0][2]  against\n$what[1][2]" if $what[0][2] ne $what[1][2];

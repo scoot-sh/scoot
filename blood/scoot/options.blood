@@ -56,6 +56,7 @@ pub struct Options {
     /// Seconds without input until the session locks; 0 is never.
     pub idle: u64 = 0
     pub reduce_transparency: bool = false
+    pub remote: scoot.server.Remote = scoot.server.Remote {}
     pub gestures: scoot.gesture.Rules = scoot.gesture.Rules {}
     /// Clients are offered what fingers do on a touchpad.
     pub client_gestures: bool = false
@@ -215,8 +216,8 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .XwaylandFractional => { o.light = v.word() == "light" }
         // Asked for where they are needed.
         .Backend | .Card => {}
-        // Not obeyed yet.
-        .VirtualInput | .VirtualInputBinds => {}
+        .VirtualInput => { o.remote.enabled = v.on() }
+        .VirtualInputBinds => { o.remote.binds = v.on() }
     }
 }
 

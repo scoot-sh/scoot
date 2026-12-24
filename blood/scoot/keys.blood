@@ -12,6 +12,17 @@ pub extern service Xkb {
     fn drop_context(context: u64) = "xkb_context_unref"
     fn update_key(state: u64, key: u32, direction: i32) -> u32 = "xkb_state_update_key"
     fn symbol(state: u64, key: u32) -> u32 = "xkb_state_key_get_one_sym"
+    fn keymap_of(context: u64, @ptr text: [u8], size: std.ffi.CSize, format: i32, flags: i32) -> u64 = "xkb_keymap_new_from_buffer"
+    fn drop_keymap(map: u64) = "xkb_keymap_unref"
+    fn keymap_in(state: u64) -> u64 = "xkb_state_get_keymap"
+    fn first_key(map: u64) -> u32 = "xkb_keymap_min_keycode"
+    fn last_key(map: u64) -> u32 = "xkb_keymap_max_keycode"
+    fn levels(map: u64, key: u32, layout: u32) -> u32 = "xkb_keymap_num_levels_for_key"
+    /// Writes the address of what it found.
+    fn symbols(map: u64, key: u32, layout: u32, level: u32, @ptr mut at: [u8]) -> i32 = "xkb_keymap_key_get_syms_by_level"
+    fn copy(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> u64 = "memcpy"
+    fn log_level(context: u64, level: i32) = "xkb_context_set_log_level"
+    fn update_mask(state: u64, down: u32, latched: u32, locked: u32, layout_down: u32, layout_latched: u32, layout_locked: u32) -> u32 = "xkb_state_update_mask"
     fn symbol_named(@ptr name: [u8], flags: i32) -> u32 = "xkb_keysym_from_name"
     fn symbol_of(character: u32) -> u32 = "xkb_utf32_to_keysym"
     fn mods(state: u64, which: i32) -> u32 = "xkb_state_serialize_mods"
@@ -37,6 +48,7 @@ pub struct Keyboard {
     /// What each key gives alone, and with shift.
     priv plain: Vec<u32> = []
     priv shifted: Vec<u32> = []
+    priv reach: Reach = Reach {}
 }
 
 pub struct NoKeymap {}

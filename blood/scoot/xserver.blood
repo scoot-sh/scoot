@@ -159,7 +159,7 @@ priv fn listen_abstract(name: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys 
 fn Xserver.is_up(x: Xserver) -> bool { x.life.is_running() }
 
 /// Starts it, with ends of ours to talk to it by.
-priv fn Server.start_x(mut s: Server) needs { Machine } {
+priv fn Server.start_x(mut s: Server) needs { Machine, std.Unsafe } {
     let why: str = try {
         let (ours, theirs) = scoot.sys.pair()?
         let (wire, far) = scoot.sys.pair()?
@@ -191,13 +191,13 @@ priv fn Server.start_x(mut s: Server) needs { Machine } {
 
 /// The X server is gone, or is to go. What it showed is gone with it; the next
 /// X program to come starts another, unless that failed too often.
-priv fn Server.end_x(mut s: Server, why: str) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+priv fn Server.end_x(mut s: Server, why: str) needs { Machine, std.Unsafe } {
     let was_ready = s.xserver.life.phase is .Up { .. }
     let order = s.xserver.life.step(.Died, s.world.idle.now)
     if !(order is .Nothing) { s.bring_down(order, was_ready, why) }
 }
 
-priv fn Server.bring_down(mut s: Server, order: scoot.xlife.Order, was_ready: bool, why: str) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+priv fn Server.bring_down(mut s: Server, order: scoot.xlife.Order, was_ready: bool, why: str) needs { Machine, std.Unsafe } {
     let c = s.world.x.client
     s.world.lose_x()
     for p in s.world.x.pastes { scoot.sys.close(p.fd) }
@@ -260,7 +260,7 @@ fn Server.watch_x(mut s: Server, mut turn: scootkit.turn.Turn<Source>) {
     if s.world.x.wm.deadline() is .Some(at) { turn.wake(.X(.Late), at) }
 }
 
-fn Server.hear_x(mut s: Server, part: Xpart, how: u32) needs { Machine } {
+fn Server.hear_x(mut s: Server, part: Xpart, how: u32) needs { Machine, std.Unsafe } {
     match part {
         .Knock => if s.xserver.life.step(.Knock, s.world.idle.now) is .Start { s.start_x() }
         .Ready => {
@@ -285,7 +285,7 @@ fn Server.hear_x(mut s: Server, part: Xpart, how: u32) needs { Machine } {
     }
 }
 
-priv fn Server.read_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+priv fn Server.read_x(mut s: Server) needs { Machine, std.Unsafe } {
     if s.xserver.wire < 0 { return }
     if s.xserver.buffer.is_empty() { s.xserver.buffer = Vec.zeroed_u8(X_PIECE) }
     let got = std.os.Libc.read(s.xserver.wire, mut s.xserver.buffer) catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
@@ -295,7 +295,7 @@ priv fn Server.read_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, std.
 }
 
 /// Does what came of it, once all that was to be read is.
-fn Server.mind_x(mut s: Server) needs { Machine } {
+fn Server.mind_x(mut s: Server) needs { Machine, std.Unsafe } {
     if !s.xserver.is_up() { return }
     if s.world.x.client == scoot.world.NONE { s.end_x("it broke the Wayland protocol"); return }
     loop {
@@ -368,7 +368,7 @@ priv fn Server.draw(mut s: Server, i: u64) needs { std.os.Libc } {
 }
 
 /// Sends the X server what waits for it.
-fn Server.flush_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+fn Server.flush_x(mut s: Server) needs { Machine, std.Unsafe } {
     let end = s.world.x.wm.out.bytes.len()
     if s.xserver.wire < 0 || end == 0 { return }
     let at = s.xserver.sent
