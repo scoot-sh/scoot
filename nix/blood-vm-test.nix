@@ -120,7 +120,7 @@ pkgs.testers.runNixOSTest {
             until("pgrep -u alice -f bin/scoot-session")
             until(f"{alice} systemctl --user is-active scoot-session.target graphical-session.target")
             machine.succeed("readlink /proc/$(pgrep -u alice -f 'bin/scoot --tty' | head -1)/exe | grep scoot-blood")
-            sessions = json.loads(machine.succeed("loginctl list-sessions -o json"))
+            sessions = json.loads(machine.succeed("loginctl list-sessions --json=short"))
             mine = [s for s in sessions if s["user"] == "alice" and s["seat"] == "seat0"]
             assert len(mine) == 1, sessions
             assert ask("version")["version"] == "${(builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version}"

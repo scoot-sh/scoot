@@ -19,6 +19,7 @@
   linux-pam,
   seatd,
   systemdLibs,
+  xwayland,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
   blood ? callPackage ./blood.nix { },
@@ -44,7 +45,11 @@ let
         seatd
         systemdLibs
       ];
-      install = "install -m755 ${../resources/scoot-session} $scoot/bin/scoot-session";
+      # Xwayland is started by its name on PATH; one that is there already wins.
+      install = ''
+        install -m755 ${../resources/scoot-session} $scoot/bin/scoot-session
+        wrapProgram $scoot/bin/scoot --suffix PATH : ${lib.makeBinPath [ xwayland ]}
+      '';
     };
     scootbar = {
       entry = "scootbar.main";

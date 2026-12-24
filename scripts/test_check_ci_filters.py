@@ -1722,6 +1722,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
         "lab/scripts/check-nix-export.sh": None,
         "lab/scripts/check-nix-export.nix": None,
         "lab/tests/nix-export.test.ts": None,
+        # plants bugs in them by hand, in a copy
+        "blood/bench/package-plants.py": None,
         # a path planted in a scratch repository, not this repo's file
         "scripts/test_check_repo_rules.py": None,
     }
