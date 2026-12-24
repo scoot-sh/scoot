@@ -32,8 +32,9 @@ in `scootnotify/look.blood`. A toast that is up is laid out anew.
 
 ## Proven
 
-Rust against itself was the control, and differed in nothing unless it is said. the live desktop, the costs and all tests are of the last merge (popups, session,
-remote control, X11). The other runs are of builds before it.
+Rust against itself was the control, and differed in nothing unless it is said.
+The live desktop, the costs and all tests are of the merge with ac34661b7 (popups,
+session, remote control, X11). The other runs are of builds before it.
 
 | Script | What | Result |
 |---|---|---|
