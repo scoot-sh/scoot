@@ -12,7 +12,8 @@ open(my $s, '<', $script) or die; while (<$s>) { chomp; my @w = split /\t/, $_, 
 my $try = 0; my ($set, $due) = (undef, 0);
 open(my $l, '>', $log) or die; $l->autoflush(1);
 my $json = JSON::PP->new->canonical->utf8;
-my $listen = IO::Socket::UNIX->new(Local => $path, Listen => 8) or die "listen: $!";
+# Its name appears once it listens.
+my $listen = IO::Socket::UNIX->new(Local => "$path.new", Listen => 8) or die "listen: $!"; rename("$path.new", $path) or die;
 my $all = IO::Select->new($listen);
 sub error { return { type => 'error', error_type => $_[0], description => $_[1] } }
 sub said { my $a = shift; $set->{last} = $a; $a }

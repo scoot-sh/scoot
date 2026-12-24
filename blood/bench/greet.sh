@@ -113,8 +113,8 @@ one() { # STORY NAME BINARY
     cd "$dir/$1"
     perl "$here/greetd.pl" "$PWD/$2.sock" pam $2.asked & local greetd=$! code=0
     until [ -S $2.sock ]; do sleep 0.02; done
-    # Every third gets its answers late, through a pipe.
-    if [ $((10#${1##*/} % 3)) = 2 ]; then (sleep 1; cat in) | GREETD_SOCK=$PWD/$2.sock timeout 60 "$3" $(cat args) 2>$2.said || code=$?
+    # Every third gets its answers late, through a pipe; and not when a wait is over.
+    if [ $((10#${1##*/} % 3)) = 2 ]; then (sleep 0.6; cat in) | GREETD_SOCK=$PWD/$2.sock timeout 60 "$3" $(cat args) 2>$2.said || code=$?
     else GREETD_SOCK=$PWD/$2.sock timeout 60 "$3" $(cat args) <in 2>$2.said || code=$?; fi
     sleep 0.05
     kill $greetd; wait $greetd 2>/dev/null || true
