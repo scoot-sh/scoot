@@ -1,0 +1,266 @@
+/// Numbers, lengths, colors and transforms as SVG writes them.
+namespace scootsvg
+
+const PI: f64 = std.f64.PI
+
+@derive(Copy)
+struct Dot { x: f64 = 0.0, y: f64 = 0.0 }
+
+const TENS: [f64; 16] = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0, 10000000000.0, 100000000000.0, 1000000000000.0, 10000000000000.0, 100000000000000.0, 1000000000000000.0]
+
+/// Reads one value after another from a text.
+@derive(Copy)
+struct Reader { at: u64 = 0 }
+
+/// Passes blanks and one comma.
+fn Reader.skip(mut r: Reader, t: [u8]) {
+    let comma = false
+    while r.at < t.len() && (blank(t[r.at]) || t[r.at] == ',' && !comma) {
+        if t[r.at] == ',' { comma = true }
+        r.at += 1
+    }
+}
+
+fn Reader.done(mut r: Reader, t: [u8]) -> bool {
+    r.skip(t)
+    r.at >= t.len()
+}
+
+fn Reader.eat(mut r: Reader, t: [u8], c: u8) -> bool {
+    r.skip(t)
+    if r.at < t.len() && t[r.at] == c { r.at += 1; true } else { false }
+}
+
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn Reader.number(mut r: Reader, t: [u8]) -> Option<f64> {
+    r.skip(t)
+    let i = r.at
+    let minus = i < t.len() && t[i] == '-'
+    if i < t.len() && (t[i] == '-' || t[i] == '+') { i += 1 }
+    // Fifteen digits are more than a drawing has.
+    let (value, digits, some, after, dot): (f64, u64, bool, u64, bool) = (0.0, 0, false, 0, false)
+    let power: i64 = 0
+    while i < t.len() {
+        let c = t[i]
+        if c == '.' && !dot { dot = true; i += 1; continue }
+        if !digit(c) { break }
+        some = true
+        if digits < 15 {
+            value = value * 10.0 + (c - '0').to_f64()
+            if value > 0.0 { digits += 1 }
+            if dot { after += 1 }
+        } else if !dot && power < 400 { power += 1 }
+        i += 1
+    }
+    if !some { return .None }
+    // An "e" is no exponent in "em".
+    if i < t.len() && (t[i] == 'e' || t[i] == 'E') {
+        let k = i + 1
+        let less = k < t.len() && t[k] == '-'
+        if k < t.len() && (t[k] == '-' || t[k] == '+') { k += 1 }
+        if k < t.len() && digit(t[k]) {
+            let n: i64 = 0
+            while k < t.len() && digit(t[k]) { if n < 400 { n = n * 10 + (t[k] - '0').to_i64() }; k += 1 }
+            power += if less { -n } else { n }
+            i = k
+        }
+    }
+    power -= after.to_i64()
+    if power != 0 && value > 0.0 {
+        let far = std.num.min(power.abs(), 400).to_u64()
+        while far > 0 {
+            let some = std.num.min(far, 15)
+            value = if power < 0 { value / TENS[some] } else { value * TENS[some] }
+            far -= some
+        }
+    }
+    r.at = i
+    // More than any drawing needs, and safe to reckon with.
+    value = std.f64.min(value, 1000000000.0)
+    .Some(if minus { -value } else { value })
+}
+
+/// A length: of pixels, or of hundredths of something.
+@derive(Copy)
+struct Size { n: f64 = 0.0, part: bool = false }
+
+fn Size.of(s: Size, whole: f64) -> f64 { if s.part { s.n * whole / 100.0 } else { s.n } }
+
+fn Reader.size(mut r: Reader, t: [u8], font: f64) -> Option<Size> {
+    let .Some(n) = r.number(t) else { return .None }
+    let from = r.at
+    while r.at < t.len() && (t[r.at] >= 'a' && t[r.at] <= 'z' || t[r.at] == '%') { r.at += 1 }
+    let u = t[from..r.at]
+    if u.eq(b"%") { return .Some(Size { n, part: true }) }
+    let one: f64 = if u.len() == 0 || u.eq(b"px") { 1.0 } else if u.eq(b"pt") { 96.0 / 72.0 } else if u.eq(b"pc") { 16.0 } else if u.eq(b"mm") { 96.0 / 25.4 } else if u.eq(b"cm") { 96.0 / 2.54 } else if u.eq(b"in") { 96.0 } else if u.eq(b"em") || u.eq(b"rem") { font } else if u.eq(b"ex") { font / 2.0 } else { return .None }
+    .Some(Size { n: n * one })
+}
+
+fn size(t: [u8], font: f64) -> Option<Size> {
+    let r = Reader {}
+    let s = r.size(t, font)
+    if r.done(t) { s } else { .None }
+}
+
+/// A number or a percentage from 0 to 1.
+fn share(t: [u8]) -> Option<f64> {
+    let .Some(s) = size(t, 0.0) else { return .None }
+    .Some(std.f64.clamp(s.of(1.0), 0.0, 1.0))
+}
+
+fn trim(t: [u8]) -> [u8] {
+    let (from, to): (u64, u64) = (0, t.len())
+    while from < to && blank(t[from]) { from += 1 }
+    while to > from && blank(t[to - 1]) { to -= 1 }
+    t[from..to]
+}
+
+priv fn hex(c: u8) -> Option<u32> {
+    if digit(c) { .Some((c - '0').to_u32()) } else if c >= 'a' && c <= 'f' { .Some((c - 'a').to_u32() + 10) } else if c >= 'A' && c <= 'F' { .Some((c - 'A').to_u32() + 10) } else { .None }
+}
+
+/// A color as 0xAARRGGBB.
+fn color(t: [u8]) -> Option<u32> {
+    if t.len() == 0 { return .None }
+    if t[0] == '#' {
+        let short = t.len() == 4 || t.len() == 5
+        if !short && t.len() != 7 && t.len() != 9 { return .None }
+        let v: u32 = 0
+        for c in t[1..t.len()] {
+            let .Some(h) = hex(c) else { return .None }
+            v = if short { v << 8 | h << 4 | h } else { v << 4 | h }
+        }
+        return .Some(if t.len() == 5 || t.len() == 9 { v >> 8 | (v & 255) << 24 } else { v | 0xff000000 })
+    }
+    let paren = t.find_byte(0, t.len(), '(')
+    if paren < t.len() { return function(t, paren) }
+    if t.len() > 24 { return .None }
+    if t.eq(b"transparent") { return .Some(0) }
+    let low: [u8; 24] = [0; 24]
+    for i in 0..t.len() { low[i] = if t[i] >= 'A' && t[i] <= 'Z' { t[i] + 32 } else { t[i] } }
+    for (name, v) in COLORS { if low[0..t.len()].eq(std.bytes.of_str(name)) { return .Some(v | 0xff000000) } }
+    .None
+}
+
+/// rgb(), rgba(), hsl() and hsla().
+priv fn function(t: [u8], paren: u64) -> Option<u32> {
+    let name = t[0..paren]
+    let hsl = name.eq(b"hsl") || name.eq(b"hsla")
+    if !hsl && !name.eq(b"rgb") && !name.eq(b"rgba") { return .None }
+    let r = Reader { at: paren + 1 }
+    let v: [f64; 4] = [0.0, 0.0, 0.0, 1.0]
+    for i in 0..4 {
+        if i == 3 && r.eat(t, ')') { break }
+        let _ = r.eat(t, '/')
+        let .Some(n) = r.number(t) else { return .None }
+        if r.at + 3 <= t.len() && t[r.at..r.at + 3].eq(b"deg") { r.at += 3 }
+        if r.at < t.len() && t[r.at] == '%' { r.at += 1; n = if hsl || i == 3 { n / 100.0 } else { n * 2.55 } }
+        v[i] = n
+    }
+    let alpha = byte(v[3])
+    let (red, green, blue): (u32, u32, u32) = if hsl {
+        let hue = v[0] - (v[0] / 360.0).floor() * 360.0
+        let (s, l): (f64, f64) = (std.f64.clamp(v[1], 0.0, 1.0), std.f64.clamp(v[2], 0.0, 1.0))
+        let of: [f64; 3] = [0.0, 8.0, 4.0]
+        let out: [u32; 3] = [0; 3]
+        for i in 0..3 {
+            let k = of[i] + hue / 30.0
+            if k >= 12.0 { k -= 12.0 }
+            out[i] = byte(l - s * std.f64.min(l, 1.0 - l) * std.f64.max(-1.0, std.f64.min(std.f64.min(k - 3.0, 9.0 - k), 1.0)))
+        }
+        (out[0], out[1], out[2])
+    } else { (byte(v[0] / 255.0), byte(v[1] / 255.0), byte(v[2] / 255.0)) }
+    .Some(alpha << 24 | red << 16 | green << 8 | blue)
+}
+
+/// 0 to 1 as 0 to 255.
+fn byte(v: f64) -> u32 { (std.f64.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// x' = a x + c y + e, y' = b x + d y + f.
+@derive(Copy)
+struct Matrix { a: f64 = 1.0, b: f64 = 0.0, c: f64 = 0.0, d: f64 = 1.0, e: f64 = 0.0, f: f64 = 0.0 }
+
+/// First `n`, then `m`.
+fn Matrix.on(m: Matrix, n: Matrix) -> Matrix {
+    Matrix {
+        a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b,
+        c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d,
+        e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f
+    }
+}
+
+fn Matrix.dot(m: Matrix, p: Dot) -> Dot { Dot { x: m.a * p.x + m.c * p.y + m.e, y: m.b * p.x + m.d * p.y + m.f } }
+
+fn moved(x: f64, y: f64) -> Matrix { Matrix { e: x, f: y } }
+
+fn Matrix.back(m: Matrix) -> Option<Matrix> {
+    let det = m.a * m.d - m.b * m.c
+    if !(std.f64.abs(det) > 0.000000000001) { return .None }
+    .Some(Matrix { a: m.d / det, b: -m.b / det, c: -m.c / det, d: m.a / det, e: (m.c * m.f - m.d * m.e) / det, f: (m.b * m.e - m.a * m.f) / det })
+}
+
+/// How many pixels a unit is, about.
+fn Matrix.scale(m: Matrix) -> f64 { std.f64.abs(m.a * m.d - m.b * m.c).sqrt() }
+
+/// None when it makes no sense.
+fn matrix(t: [u8]) -> Option<Matrix> {
+    let m = Matrix {}
+    let r = Reader {}
+    while !r.done(t) {
+        let from = r.at
+        while r.at < t.len() && t[r.at] >= 'A' { r.at += 1 }
+        let name = t[from..r.at]
+        if !r.eat(t, '(') { return .None }
+        let v: [f64; 6] = [0.0; 6]
+        let n: u64 = 0
+        while !r.eat(t, ')') {
+            if n == 6 { return .None }
+            let .Some(x) = r.number(t) else { return .None }
+            v[n] = x
+            n += 1
+        }
+        let next = if name.eq(b"matrix") && n == 6 { Matrix { a: v[0], b: v[1], c: v[2], d: v[3], e: v[4], f: v[5] } }
+        else if name.eq(b"translate") && (n == 1 || n == 2) { moved(v[0], v[1]) }
+        else if name.eq(b"scale") && (n == 1 || n == 2) { Matrix { a: v[0], d: if n == 1 { v[0] } else { v[1] } } }
+        else if name.eq(b"rotate") && (n == 1 || n == 3) {
+            let (s, c) = std.f64.sin_cos(v[0] * PI / 180.0)
+            moved(v[1], v[2]).on(Matrix { a: c, b: s, c: -s, d: c }).on(moved(-v[1], -v[2]))
+        }
+        else if name.eq(b"skewX") && n == 1 { let (s, c) = std.f64.sin_cos(v[0] * PI / 180.0); Matrix { c: s / c } }
+        else if name.eq(b"skewY") && n == 1 { let (s, c) = std.f64.sin_cos(v[0] * PI / 180.0); Matrix { b: s / c } }
+        else { return .None }
+        m = m.on(next)
+    }
+    if std.f64.abs(m.a) + std.f64.abs(m.b) + std.f64.abs(m.c) + std.f64.abs(m.d) + std.f64.abs(m.e) + std.f64.abs(m.f) < 1000000000000.0 { .Some(m) } else { .None }
+}
+
+/// A part of the plane.
+@derive(Copy)
+struct Area { x: f64, y: f64, w: f64, h: f64 }
+
+/// The matrix that fits `view` into `into`, as `preserveAspectRatio` says.
+fn fit(view: Area, into: Area, how: [u8]) -> Matrix {
+    let (sx, sy): (f64, f64) = (into.w / view.w, into.h / view.h)
+    if trim(how).starts_with(b"none") { return Matrix { a: sx, d: sy, e: into.x - view.x * sx, f: into.y - view.y * sy } }
+    let s = if part_of(how, b"slice") { std.f64.max(sx, sy) } else { std.f64.min(sx, sy) }
+    let across: f64 = if part_of(how, b"xMin") { 0.0 } else if part_of(how, b"xMax") { 1.0 } else { 0.5 }
+    let down: f64 = if part_of(how, b"YMin") { 0.0 } else if part_of(how, b"YMax") { 1.0 } else { 0.5 }
+    Matrix { a: s, d: s, e: into.x + (into.w - view.w * s) * across - view.x * s, f: into.y + (into.h - view.h * s) * down - view.y * s }
+}
+
+fn part_of(t: [u8], what: [u8]) -> bool {
+    for i in 0..t.len() { if has(t, i, what) { return true } }
+    false
+}
+
+/// `viewBox`, if it has any size.
+fn area(t: [u8]) -> Option<Area> {
+    let r = Reader {}
+    let v: [f64; 4] = [0.0; 4]
+    for i in 0..4 {
+        let .Some(n) = r.number(t) else { return .None }
+        v[i] = n
+    }
+    if v[2] > 0.0 && v[3] > 0.0 && r.done(t) { .Some(Area { x: v[0], y: v[1], w: v[2], h: v[3] }) } else { .None }
+}

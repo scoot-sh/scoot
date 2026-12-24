@@ -1,0 +1,288 @@
+/// An SVG file as a flat list of its elements. As strict as XML is, for a damaged
+/// file is no icon; what the drawing has no use for is left out.
+namespace scootsvg
+
+/// How deep elements may lie in each other.
+const DEEP: u64 = 256
+const MOST_NODES: u64 = 20_000
+/// How long the file may be, with what its entities stand for.
+const MOST_TEXT: u64 = 2_097_152
+
+/// The file cannot be read, or not be drawn.
+pub struct Bad { pub why: str }
+
+/// A part of the file's text.
+@derive(Copy, Eq)
+struct Span { at: u64 = 0, end: u64 = 0 }
+
+fn Span.empty(s: Span) -> bool { s.at >= s.end }
+
+@derive(Copy)
+struct Attr { key: Key, value: Span }
+
+/// An element. What lies in it comes right after it, up to `end`.
+@derive(Copy)
+struct Node {
+    tag: Tag
+    /// Its name, for the style sheet.
+    name: Span
+    attrs: u64
+    attrs_end: u64
+    end: u64 = 0
+}
+
+struct Doc {
+    text: Vec<u8>
+    nodes: Vec<Node> = []
+    attrs: Vec<Attr> = []
+    /// Elements that have an id, in the order of those.
+    ids: Vec<Named> = []
+    sheets: Vec<Span> = []
+    entities: Vec<Entity> = []
+}
+
+@derive(Copy)
+struct Named { id: Span, node: u64 }
+
+/// An entity that the file declares, and what it stands for.
+@derive(Copy)
+struct Entity { name: Span, value: Span }
+
+fn Doc.of(d: Doc, s: Span) -> [u8] from { d } { d.text[s.at..s.end] }
+
+/// What an element says for `key`.
+fn Doc.get(d: Doc, node: u64, key: Key) -> Option<Span> {
+    let n = d.nodes[node]
+    for i in n.attrs..n.attrs_end { if d.attrs[i].key == key { return .Some(d.attrs[i].value) } }
+    .None
+}
+
+/// The element with this id.
+fn Doc.find(d: Doc, id: Span) -> Option<u64> {
+    if id.empty() { return .None }
+    let (lo, hi): (u64, u64) = (0, d.ids.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if order(d.text, d.ids[mid].id, id) is .Less { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < d.ids.len() && order(d.text, d.ids[lo].id, id) is .Equal { .Some(d.ids[lo].node) } else { .None }
+}
+
+priv fn order(t: [u8], a: Span, b: Span) -> Ordering {
+    let i: u64 = 0
+    while a.at + i < a.end && b.at + i < b.end {
+        let (x, y) = (t[a.at + i], t[b.at + i])
+        if x != y { return if x < y { .Less } else { .Greater } }
+        i += 1
+    }
+    (a.end - a.at).cmp(b.end - b.at)
+}
+
+fn blank(c: u8) -> bool { c == ' ' || c == 9 || c == 10 || c == 12 || c == 13 }
+
+/// Whether `t` has `what` at `at`.
+fn has(t: [u8], at: u64, what: [u8]) -> bool { at <= t.len() && what.len() <= t.len() - at && t[at..at + what.len()].eq(what) }
+
+priv fn seek(t: [u8], at: u64, end: u64, what: [u8]) -> u64 fails { Bad } {
+    let i = at
+    while i + what.len() <= end {
+        i = t.find_byte(i, end, what[0])
+        if i + what.len() <= end && has(t, i, what) { return i }
+        i += 1
+    }
+    fail Bad { why: "something is not closed" }
+}
+
+/// An element that is not closed yet.
+@derive(Copy)
+priv struct Open { node: Option<u64>, name: Span }
+
+fn Doc.read(move text: Vec<u8>) -> Doc fails { Bad } {
+    if text.len() > MOST_TEXT { fail Bad { why: "too long" } }
+    if !std.bytes.is_valid_utf8(text) { fail Bad { why: "not UTF-8" } }
+    let end = text.len()
+    let d = Doc { text }
+    let open: Vec<Open> = []
+    // Elements in one that is not SVG are not drawn, but have to be right.
+    let foreign: u64 = 0
+    let at: u64 = if has(d.text, 0, [0xef, 0xbb, 0xbf]) { 3 } else { 0 }
+    let ended = false
+    let prefix = Span {}
+    while at < end {
+        let next = d.text.view_of().find_byte(at, end, '<')
+        if next > at {
+            if open.len() == 0 { for c in d.text[at..next] { if !blank(c) { fail Bad { why: "text outside of the drawing" } } } } else { d.note(open, Span { at, end: next }) }
+            at = next
+            continue
+        }
+        at += 1
+        if at >= end { fail Bad { why: "it ends in a tag" } }
+        let c = d.text[at]
+        if c == '?' { at = seek(d.text, at, end, b"?>")? + 2; continue }
+        if has(d.text, at, b"!--") { at = seek(d.text, at + 3, end, b"-->")? + 3; continue }
+        if has(d.text, at, b"![CDATA[") {
+            let to = seek(d.text, at, end, b"]]>")?
+            if open.len() == 0 { fail Bad { why: "text outside of the drawing" } }
+            d.note(open, Span { at: at + 8, end: to })
+            at = to + 3
+            continue
+        }
+        if c == '!' {
+            if d.nodes.len() > 0 || !has(d.text, at, b"!DOCTYPE") { fail Bad { why: "a declaration out of place" } }
+            at = d.doctype(at + 8, end)?
+            continue
+        }
+        if c == '/' {
+            let name = d.name(at + 1, end)?
+            at = d.skip(name.end, end)
+            if at >= end || d.text[at] != '>' { fail Bad { why: "a closing tag is cut" } }
+            at += 1
+            if open.len() == 0 { fail Bad { why: "closed, but never opened" } }
+            let last = open[open.len() - 1]
+            open.truncate(open.len() - 1)
+            if !d.of(last.name).eq(d.of(name)) { fail Bad { why: "closed by another name" } }
+            if last.node is .Some(n) { d.nodes[n].end = d.nodes.len() } else { foreign -= 1 }
+            ended = open.len() == 0
+            continue
+        }
+        if ended { fail Bad { why: "a second drawing" } }
+        if open.len() >= DEEP { fail Bad { why: "too deep" } }
+        let full = d.name(at, end)?
+        let name = full
+        for i in full.at..full.end { if d.text[i] == ':' { name.at = i + 1 } }
+        let mine = Span { at: full.at, end: name.at }
+        if d.nodes.len() == 0 { prefix = mine }
+        let tag: Tag = if d.of(mine).eq(d.of(prefix)) || d.of(mine).eq(b"svg:") { Tag.of(d.of(name)) } else { .Foreign }
+        if d.nodes.len() == 0 && tag != .Svg { fail Bad { why: "not an SVG file" } }
+        let known = foreign == 0 && tag != .Foreign
+        let from = d.attrs.len()
+        at = d.attributes(full.end, end, known)?
+        let closed = d.text[at] == '/'
+        at += if closed { 2 } else { 1 }
+        let node: Option<u64> = .None
+        if known {
+            if d.nodes.len() >= MOST_NODES { fail Bad { why: "too many elements" } }
+            node = .Some(d.nodes.len())
+            d.nodes.push(Node { tag, name, attrs: from, attrs_end: d.attrs.len(), end: d.nodes.len() + 1 })
+        }
+        if closed { ended = open.len() == 0 } else {
+            open.push(Open { node, name: full })
+            if node is .None { foreign += 1 }
+        }
+    }
+    if !ended { fail Bad { why: "it ends too early" } }
+    let ids: Vec<Named> = []
+    for n in 0..d.nodes.len() { if d.get(n, .Id) is .Some(id) && !id.empty() { ids.push(Named { id, node: n }) } }
+    // Of two with one id the first counts.
+    ids.sort_by { a, b => order(d.text, a.id, b.id).then(a.node.cmp(b.node)) }
+    d.ids = ids
+    d
+}
+
+/// Text: only that of a style sheet is of use.
+priv fn Doc.note(mut d: Doc, open: Vec<Open>, s: Span) {
+    if open.len() > 0 && open[open.len() - 1].node is .Some(n) && d.nodes[n].tag == .Style { d.sheets.push(s) }
+}
+
+priv fn Doc.skip(d: Doc, at: u64, end: u64) -> u64 {
+    let i = at
+    while i < end && blank(d.text[i]) { i += 1 }
+    i
+}
+
+priv fn Doc.name(d: Doc, at: u64, end: u64) -> Span fails { Bad } {
+    let i = at
+    while i < end {
+        let c = d.text[i]
+        let letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == ':' || c >= 128
+        if !letter && (i == at || !(c >= '0' && c <= '9' || c == '-' || c == '.')) { break }
+        i += 1
+    }
+    if i == at { fail Bad { why: "a name is missing" } }
+    Span { at, end: i }
+}
+
+/// Reads up to the end of the tag, `>` or `/>`, and says where that is.
+priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool) -> u64 fails { Bad } {
+    let at = from
+    let first = d.attrs.len()
+    while true {
+        let next = d.skip(at, end)
+        if next >= end { fail Bad { why: "it ends in a tag" } }
+        let c = d.text[next]
+        if c == '>' || c == '/' && next + 1 < end && d.text[next + 1] == '>' { return next }
+        if next == at { fail Bad { why: "no space before an attribute" } }
+        let name = d.name(next, end)?
+        at = d.skip(name.end, end)
+        if at >= end || d.text[at] != '=' { fail Bad { why: "an attribute without a value" } }
+        at = d.skip(at + 1, end)
+        if at >= end || d.text[at] != '"' && d.text[at] != '\'' { fail Bad { why: "a value without quotes" } }
+        let to = d.text.view_of().find_byte(at + 1, end, d.text[at])
+        if to >= end { fail Bad { why: "a value is not closed" } }
+        let value = Span { at: at + 1, end: to }
+        at = to + 1
+        let coded = false
+        for c in d.text[value.at..value.end] { if c == '<' { fail Bad { why: "a tag in a value" } } else if c == '&' { coded = true } }
+        if !known { continue }
+        let key = Key.of(d.of(name))
+        if key == .Other { continue }
+        for i in first..d.attrs.len() { if d.attrs[i].key == key { fail Bad { why: "an attribute is there twice" } } }
+        let read = if coded { d.decode(value)? } else { value }
+        d.attrs.push(Attr { key, value: read })
+    }
+    at
+}
+
+/// Writes a value anew behind the text, with what its entities stand for.
+priv fn Doc.decode(mut d: Doc, s: Span) -> Span fails { Bad } {
+    let from = d.text.len()
+    let i = s.at
+    while i < s.end {
+        let c = d.text[i]
+        if c != '&' { d.text.push(c); i += 1; continue }
+        let to = d.text.view_of().find_byte(i, s.end, ';')
+        if to >= s.end { fail Bad { why: "an entity is not closed" } }
+        let name = Span { at: i + 1, end: to }
+        i = to + 1
+        // No value that is read has a letter by its number.
+        let one: u8 = if has(d.text, name.at, b"#") { '?' } else { match std.text.from_utf8_lossy(d.of(name)) { "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', _ => 0 } }
+        if one != 0 { d.text.push(one); continue }
+        let found = false
+        for e in 0..d.entities.len() {
+            if !d.of(d.entities[e].name).eq(d.of(name)) { continue }
+            let v = d.entities[e].value
+            if d.text.len() + (v.end - v.at) > MOST_TEXT { fail Bad { why: "its entities are too long" } }
+            for k in v.at..v.end { let c = d.text[k]; d.text.push(c) }
+            found = true
+            break
+        }
+        if !found { fail Bad { why: "an unknown entity" } }
+    }
+    Span { at: from, end: d.text.len() }
+}
+
+/// Reads the entities a file declares for itself. One in another is not looked into.
+priv fn Doc.doctype(mut d: Doc, from: u64, end: u64) -> u64 fails { Bad } {
+    let at = from
+    let inside = false
+    while at < end {
+        let c = d.text[at]
+        if c == '"' || c == '\'' { at = d.text.view_of().find_byte(at + 1, end, c) + 1; continue }
+        if has(d.text, at, b"<!--") { at = seek(d.text, at, end, b"-->")? + 3; continue }
+        if c == '[' { inside = true } else if c == ']' { inside = false } else if c == '>' && !inside { return at + 1 }
+        if inside && has(d.text, at, b"<!ENTITY") {
+            let name = d.skip(at + 8, end)
+            if name < end && d.text[name] == '%' { at = name; continue }
+            let named = d.name(name, end)?
+            at = d.skip(named.end, end)
+            if at < end && (d.text[at] == '"' || d.text[at] == '\'') {
+                let to = d.text.view_of().find_byte(at + 1, end, d.text[at])
+                if d.entities.len() < 64 && to < end { d.entities.push(Entity { name: named, value: Span { at: at + 1, end: to } }) }
+                at = to + 1
+            }
+            continue
+        }
+        at += 1
+    }
+    fail Bad { why: "it ends in its declaration" }
+}

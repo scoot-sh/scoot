@@ -1,0 +1,248 @@
+/// Shapes as straight lines, in the units of the file.
+namespace scootsvg
+
+/// A point of a line. `soft`: it lies inside a curve and is no corner.
+@derive(Copy)
+struct Knot { x: f64, y: f64, soft: bool = false }
+
+/// The knots from `at` to `end` hang together.
+@derive(Copy)
+struct Part { at: u64, end: u64 = 0, closed: bool = false, drawn: bool = false }
+
+/// Writes down where a pen goes.
+struct Pen {
+    knots: Vec<Knot> = []
+    parts: Vec<Part> = []
+    now: Dot = Dot {}
+    priv first: Dot = Dot {}
+    /// How far a line may be off its curve.
+    grain: f64 = 0.1
+    /// Half the width of the stroke, or 0 without one: its edge bends more than the curve does.
+    half: f64 = 0.0
+}
+
+/// More are a file made to be slow.
+const MOST_KNOTS: u64 = 400_000
+
+fn Pen.clear(mut p: Pen) {
+    p.knots.clear()
+    p.parts.clear()
+    p.now = Dot {}
+    p.first = Dot {}
+}
+
+fn Pen.move_to(mut p: Pen, d: Dot) {
+    p.lift()
+    p.now = d
+    p.first = d
+}
+
+/// Ends the part; the next line starts one at `now`.
+fn Pen.lift(mut p: Pen) {
+    let n = p.parts.len()
+    if n > 0 && p.parts[n - 1].end == 0 { p.parts[n - 1].end = p.knots.len() }
+}
+
+priv fn Pen.down(mut p: Pen) {
+    let n = p.parts.len()
+    if n > 0 && p.parts[n - 1].end == 0 { return }
+    p.parts.push(Part { at: p.knots.len(), drawn: true })
+    p.knots.push(Knot { x: p.now.x, y: p.now.y })
+}
+
+fn Pen.line_to(mut p: Pen, d: Dot) {
+    p.down()
+    p.knots.push(Knot { x: d.x, y: d.y })
+    p.now = d
+}
+
+fn Pen.close(mut p: Pen) {
+    p.down()
+    let n = p.parts.len()
+    p.parts[n - 1].closed = true
+    p.lift()
+    p.now = p.first
+}
+
+fn Pen.curve_to(mut p: Pen, a: Dot, b: Dot, d: Dot) {
+    p.down()
+    let o = p.now
+    // How far the curve strays from evenly spaced steps bounds how far lines are off.
+    let far = std.f64.max(length(o.x - 2.0 * a.x + b.x, o.y - 2.0 * a.y + b.y), length(a.x - 2.0 * b.x + d.x, a.y - 2.0 * b.y + d.y))
+    let steps = (0.75 * far / p.grain).sqrt()
+    if p.half > 0.0 {
+        let turn = angle(a.x - o.x, a.y - o.y, b.x - a.x, b.y - a.y) + angle(b.x - a.x, b.y - a.y, d.x - b.x, d.y - b.y)
+        steps = std.f64.max(steps, turn / bend(p.half, p.grain))
+    }
+    let n = std.f64.clamp(steps.ceil(), 1.0, 200.0).to_u64()
+    let (cx, cy): (f64, f64) = (3.0 * (a.x - o.x), 3.0 * (a.y - o.y))
+    let (bx, by): (f64, f64) = (3.0 * (b.x - a.x) - cx, 3.0 * (b.y - a.y) - cy)
+    let (ax, ay): (f64, f64) = (d.x - o.x - cx - bx, d.y - o.y - cy - by)
+    let one = 1.0 / n.to_f64()
+    for i in 1..n {
+        let t = i.to_f64() * one
+        p.knots.push(Knot { x: ((ax * t + bx) * t + cx) * t + o.x, y: ((ay * t + by) * t + cy) * t + o.y, soft: true })
+    }
+    p.knots.push(Knot { x: d.x, y: d.y })
+    p.now = d
+}
+
+fn length(x: f64, y: f64) -> f64 { (x * x + y * y).sqrt() }
+
+/// The angle between two directions, 0 if one is none.
+priv fn angle(ax: f64, ay: f64, bx: f64, by: f64) -> f64 { std.f64.abs(std.f64.atan2(ax * by - ay * bx, ax * bx + ay * by)) }
+
+/// The angle a circle may turn in one line.
+fn bend(radius: f64, grain: f64) -> f64 { std.f64.clamp(2.0 * (2.0 * grain / radius).sqrt(), 0.02, 1.0) }
+
+fn Pen.bow_to(mut p: Pen, a: Dot, d: Dot) {
+    let o = p.now
+    p.curve_to(Dot { x: o.x + (a.x - o.x) * 2.0 / 3.0, y: o.y + (a.y - o.y) * 2.0 / 3.0 }, Dot { x: d.x + (a.x - d.x) * 2.0 / 3.0, y: d.y + (a.y - d.y) * 2.0 / 3.0 }, d)
+}
+
+/// An elliptical arc, as the notes on implementation in the specification reckon it.
+fn Pen.arc_to(mut p: Pen, wide: f64, high: f64, tilt: f64, large: bool, sweep: bool, d: Dot) {
+    let o = p.now
+    let (rx, ry): (f64, f64) = (std.f64.abs(wide), std.f64.abs(high))
+    if o.x == d.x && o.y == d.y { return }
+    if !(rx > 0.0 && ry > 0.0) { p.line_to(d); return }
+    let (s, c) = std.f64.sin_cos(tilt * PI / 180.0)
+    let (hx, hy): (f64, f64) = ((o.x - d.x) / 2.0, (o.y - d.y) / 2.0)
+    let (x, y): (f64, f64) = ((c * hx + s * hy) / rx, (c * hy - s * hx) / ry)
+    let long = x * x + y * y
+    if long > 1.0 {
+        let k = long.sqrt()
+        rx *= k
+        ry *= k
+        x /= k
+        y /= k
+        long = 1.0
+    }
+    if !(long > 0.0) { p.line_to(d); return }
+    let k = std.f64.max(0.0, 1.0 / long - 1.0).sqrt() * if large == sweep { -1.0 } else { 1.0 }
+    let (mx, my): (f64, f64) = (k * y, -k * x)
+    let from = std.f64.atan2(y - my, x - mx)
+    let by = std.f64.atan2(-y - my, -x - mx) - from
+    if sweep && by < 0.0 { by += 2.0 * PI }
+    if !sweep && by > 0.0 { by -= 2.0 * PI }
+    let to_file = Matrix { a: c * rx, b: s * rx, c: -s * ry, d: c * ry, e: (o.x + d.x) / 2.0 + c * mx * rx - s * my * ry, f: (o.y + d.y) / 2.0 + s * mx * rx + c * my * ry }
+    p.round(to_file, from, by, d)
+}
+
+/// A part of the unit circle that `m` lays into the file.
+priv fn Pen.round(mut p: Pen, m: Matrix, from: f64, by: f64, end: Dot) {
+    let n = std.f64.clamp((std.f64.abs(by) / (PI / 2.0) - 0.001).ceil(), 1.0, 4.0)
+    let step = by / n
+    let (hs, hc) = std.f64.sin_cos(step / 4.0)
+    let k = 4.0 / 3.0 * hs / hc
+    let (s0, c0) = std.f64.sin_cos(from)
+    for i in 1..=n.to_u64() {
+        let (s1, c1) = std.f64.sin_cos(from + step * i.to_f64())
+        let last = if i == n.to_u64() { end } else { m.dot(Dot { x: c1, y: s1 }) }
+        p.curve_to(m.dot(Dot { x: c0 - k * s0, y: s0 + k * c0 }), m.dot(Dot { x: c1 + k * s1, y: s1 - k * c1 }), last)
+        s0 = s1
+        c0 = c1
+    }
+}
+
+fn Pen.ellipse(mut p: Pen, x: f64, y: f64, rx: f64, ry: f64) {
+    let from = Dot { x: x + rx, y }
+    p.move_to(from)
+    p.round(Matrix { a: rx, d: ry, e: x, f: y }, 0.0, 2.0 * PI, from)
+    p.close()
+}
+
+fn Pen.rect(mut p: Pen, x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) {
+    let (r, b): (f64, f64) = (x + w, y + h)
+    if !(rx > 0.0 && ry > 0.0) {
+        p.move_to(Dot { x, y })
+        p.line_to(Dot { x: r, y })
+        p.line_to(Dot { x: r, y: b })
+        p.line_to(Dot { x, y: b })
+        p.close()
+        return
+    }
+    let q = PI / 2.0
+    p.move_to(Dot { x: x + rx, y })
+    p.line_to(Dot { x: r - rx, y })
+    p.round(Matrix { a: rx, d: ry, e: r - rx, f: y + ry }, -q, q, Dot { x: r, y: y + ry })
+    p.line_to(Dot { x: r, y: b - ry })
+    p.round(Matrix { a: rx, d: ry, e: r - rx, f: b - ry }, 0.0, q, Dot { x: r - rx, y: b })
+    p.line_to(Dot { x: x + rx, y: b })
+    p.round(Matrix { a: rx, d: ry, e: x + rx, f: b - ry }, q, q, Dot { x, y: b - ry })
+    p.line_to(Dot { x, y: y + ry })
+    p.round(Matrix { a: rx, d: ry, e: x + rx, f: y + ry }, 2.0 * q, q, Dot { x: x + rx, y })
+    p.close()
+}
+
+/// `points` of a polyline or polygon.
+fn Pen.points(mut p: Pen, t: [u8], closed: bool) {
+    let r = Reader {}
+    let first = true
+    while p.knots.len() < MOST_KNOTS {
+        let .Some(x) = r.number(t) else { break }
+        let .Some(y) = r.number(t) else { break }
+        if first { p.move_to(Dot { x, y }) } else { p.line_to(Dot { x, y }) }
+        first = false
+    }
+    if closed && !first { p.close() }
+    p.lift()
+}
+
+/// `d` of a path. What comes before a fault is drawn, as the specification wants it.
+fn Pen.path(mut p: Pen, t: [u8]) {
+    let r = Reader {}
+    let command: u8 = 0
+    let before: u8 = 0
+    // The last handle of a curve, which the next smooth one mirrors.
+    let handle = Dot {}
+    while !r.done(t) && p.knots.len() < MOST_KNOTS {
+        let c = t[r.at]
+        let named = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+        if named { command = c; r.at += 1 } else if command == 'M' { command = 'L' } else if command == 'm' { command = 'l' }
+        let from = if command >= 'a' { p.now } else { Dot {} }
+        let kind: u8 = if command >= 'a' { command - 32 } else { command }
+        if before == 0 && kind != 'M' { break }
+        let wants: u64 = match kind { 'M' | 'L' | 'T' => 2, 'H' | 'V' => 1, 'S' | 'Q' => 4, 'C' => 6, 'A' => 7, 'Z' => 0, _ => 9 }
+        if wants == 9 || wants == 0 && !named { break }
+        let v: [f64; 7] = [0.0; 7]
+        let whole = true
+        for i in 0..wants {
+            if kind == 'A' && (i == 3 || i == 4) {
+                r.skip(t)
+                if r.at >= t.len() || t[r.at] != '0' && t[r.at] != '1' { whole = false; break }
+                v[i] = (t[r.at] - '0').to_f64()
+                r.at += 1
+            } else if r.number(t) is .Some(n) { v[i] = n } else { whole = false; break }
+        }
+        if !whole { break }
+        let now = p.now
+        match kind {
+            'M' => p.move_to(Dot { x: from.x + v[0], y: from.y + v[1] })
+            'L' => p.line_to(Dot { x: from.x + v[0], y: from.y + v[1] })
+            'H' => p.line_to(Dot { x: from.x + v[0], y: now.y })
+            'V' => p.line_to(Dot { x: now.x, y: from.y + v[0] })
+            'Z' => p.close()
+            'C' => {
+                handle = Dot { x: from.x + v[2], y: from.y + v[3] }
+                p.curve_to(Dot { x: from.x + v[0], y: from.y + v[1] }, handle, Dot { x: from.x + v[4], y: from.y + v[5] })
+            }
+            'S' => {
+                let a = if before == 'C' || before == 'S' { Dot { x: 2.0 * now.x - handle.x, y: 2.0 * now.y - handle.y } } else { now }
+                handle = Dot { x: from.x + v[0], y: from.y + v[1] }
+                p.curve_to(a, handle, Dot { x: from.x + v[2], y: from.y + v[3] })
+            }
+            'Q' => {
+                handle = Dot { x: from.x + v[0], y: from.y + v[1] }
+                p.bow_to(handle, Dot { x: from.x + v[2], y: from.y + v[3] })
+            }
+            'T' => {
+                handle = if before == 'Q' || before == 'T' { Dot { x: 2.0 * now.x - handle.x, y: 2.0 * now.y - handle.y } } else { now }
+                p.bow_to(handle, Dot { x: from.x + v[0], y: from.y + v[1] })
+            }
+            _ => p.arc_to(v[0], v[1], v[2], v[3] > 0.0, v[4] > 0.0, Dot { x: from.x + v[5], y: from.y + v[6] })
+        }
+        before = kind
+    }
+    p.lift()
+}

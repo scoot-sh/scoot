@@ -1,0 +1,260 @@
+/// What an element looks like: its attributes, the rules of the style sheets, then
+/// its own `style`, each stronger than the one before.
+namespace scootsvg
+
+@derive(Copy)
+enum Paint {
+    None
+    Color(u32)
+    /// The element's own `color`.
+    Current
+    /// A gradient, or `other` if there is none: a color, or 0 for nothing.
+    Link { id: Span, other: u32 }
+}
+
+@derive(Copy, Eq)
+enum Cap { Butt, Round, Square }
+
+@derive(Copy, Eq)
+enum Join { Miter, Round, Bevel }
+
+@derive(Copy)
+struct Style {
+    // Handed on to what lies in the element.
+    fill: Paint = .Color(0xff000000)
+    stroke: Paint = .None
+    fill_alpha: f64 = 1.0
+    stroke_alpha: f64 = 1.0
+    odd: bool = false
+    clip_odd: bool = false
+    width: Size = Size { n: 1.0 }
+    cap: Cap = .Butt
+    join: Join = .Miter
+    miter: f64 = 4.0
+    dashes: Span = Span {}
+    dash_from: Size = Size {}
+    color: u32 = 0xff000000
+    seen: bool = true
+    stroke_first: bool = false
+    font: f64 = 12.0
+    /// Filters reckon with light, not with sRGB's numbers.
+    light: bool = true
+    // The element's own.
+    alpha: f64 = 1.0
+    clip: Span = Span {}
+    mask: Span = Span {}
+    filter: Span = Span {}
+    shown: bool = true
+    cut: bool = true
+    stop: Paint = .Color(0xff000000)
+    stop_alpha: f64 = 1.0
+    flood: Paint = .Color(0xff000000)
+    flood_alpha: f64 = 1.0
+}
+
+/// What an element starts with that lies in one with `s`.
+fn Style.child(s: Style) -> Style {
+    let n = Style {}
+    Style { alpha: n.alpha, clip: n.clip, mask: n.mask, filter: n.filter, shown: true, cut: true, stop: n.stop, stop_alpha: 1.0, flood: n.flood, flood_alpha: 1.0, ..s }
+}
+
+/// `url(#id)`, and where what follows it starts.
+fn link(t: [u8], at: u64) -> Option<(Span, u64)> {
+    if !t.starts_with(b"url(") { return .None }
+    let close = t.find_byte(4, t.len(), ')')
+    if close >= t.len() { return .None }
+    let hash = t.find_byte(4, close, '#')
+    // Only what is in the file itself.
+    if hash >= close { return .Some((Span {}, close + 1)) }
+    let end = close
+    while end > hash && (blank(t[end - 1]) || t[end - 1] == '"' || t[end - 1] == '\'') { end -= 1 }
+    .Some((Span { at: at + hash + 1, end: at + end }, close + 1))
+}
+
+/// `at` is where `t` lies in the file.
+fn paint(t: [u8], at: u64) -> Option<Paint> {
+    if t.eq(b"none") || t.eq(b"transparent") { return .Some(.None) }
+    if t.eq(b"currentColor") || t.eq(b"currentcolor") { return .Some(.Current) }
+    if link(t, at) is .Some(l) {
+        let rest = trim(t[l.1..t.len()])
+        return .Some(.Link { id: l.0, other: color(rest) ?? 0 })
+    }
+    match color(t) { .Some(c) => .Some(.Color(c)), .None => .None }
+}
+
+/// Which elements a rule is for, the weakest first.
+@derive(Copy, Eq)
+priv enum Kind { All, Name, Class, Id }
+
+@derive(Copy)
+priv struct Rule { kind: Kind, name: Span, from: u64, to: u64 }
+
+/// The rules of a file's style sheets that name one thing: `.a`, `#a`, `a` or `*`.
+struct Sheet {
+    priv rules: Vec<Rule> = []
+    priv says: Vec<Attr> = []
+}
+
+const MOST_RULES: u64 = 2000
+
+fn Sheet.read(d: Doc) -> Sheet {
+    let s = Sheet {}
+    for part in d.sheets {
+        let at = part.at
+        let open: Vec<(Kind, Span)> = []
+        let from = at
+        while at < part.end {
+            let c = d.text[at]
+            if has(d.text, at, b"/*") {
+                at += 2
+                while at < part.end && !has(d.text, at, b"*/") { at += 1 }
+                at += 2
+                from = at
+                continue
+            }
+            if c == ',' || c == '{' {
+                if from < at && select(d, Span { at: from, end: at }) is .Some(k) { open.push(k) }
+                from = at + 1
+            }
+            if c == '{' {
+                let to = d.text.view_of().find_byte(at, part.end, '}')
+                let first = s.says.len()
+                if open.len() > 0 { d.said(Span { at: at + 1, end: to }, mut s.says) }
+                for o in open { if s.rules.len() < MOST_RULES { s.rules.push(Rule { kind: o.0, name: o.1, from: first, to: s.says.len() }) } }
+                open.clear()
+                at = to
+                from = to + 1
+            }
+            at += 1
+        }
+    }
+    s
+}
+
+priv fn select(d: Doc, part: Span) -> Option<(Kind, Span)> {
+    let s = part
+    while s.at < s.end && blank(d.text[s.at]) { s.at += 1 }
+    while s.end > s.at && blank(d.text[s.end - 1]) { s.end -= 1 }
+    if s.empty() { return .None }
+    let c = d.text[s.at]
+    if c == '*' && s.end == s.at + 1 { return .Some((.All, s)) }
+    let kind: Kind = if c == '.' { .Class } else if c == '#' { .Id } else { .Name }
+    if kind != .Name { s.at += 1 }
+    for c in d.of(s) { if blank(c) || c == '.' || c == '#' || c == '>' || c == ':' || c == '[' || c == '+' || c == '~' || c == '@' || c == '*' { return .None } }
+    .Some((kind, s))
+}
+
+/// The properties of `a: b; c: d`.
+priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>) {
+    let at = part.at
+    while at < part.end {
+        let end = d.text.view_of().find_byte(at, part.end, ';')
+        let colon = d.text.view_of().find_byte(at, end, ':')
+        if colon < end {
+            let name = trim_span(d, Span { at, end: colon })
+            let value = trim_span(d, Span { at: colon + 1, end })
+            for i in value.at..value.end { if has(d.text, i, b"!important") { value = trim_span(d, Span { at: value.at, end: i }); break } }
+            let key = Key.of(d.of(name))
+            if key != .Other { out.push(Attr { key, value }) }
+        }
+        at = end + 1
+    }
+}
+
+fn trim_span(d: Doc, s: Span) -> Span {
+    let t = s
+    while t.at < t.end && blank(d.text[t.at]) { t.at += 1 }
+    while t.end > t.at && blank(d.text[t.end - 1]) { t.end -= 1 }
+    t
+}
+
+fn Sheet.style(sheet: Sheet, d: Doc, node: u64, over: Style, mut own: Vec<Attr>, mut work: u64) -> Style {
+    let s = over.child()
+    let n = d.nodes[node]
+    for i in n.attrs..n.attrs_end {
+        work += d.attrs[i].value.end - d.attrs[i].value.at
+        s.set(d, d.attrs[i], over)
+    }
+    if sheet.rules.len() > 0 {
+        let id = d.get(node, .Id) ?? Span {}
+        let class = d.get(node, .Class) ?? Span {}
+        work += sheet.rules.len() * (4 + (class.end - class.at) / 8)
+        for kind in [Kind.All, Kind.Name, Kind.Class, Kind.Id] {
+            for r in sheet.rules {
+                if r.kind != kind { continue }
+                let name = d.of(r.name)
+                let mine = match kind { .All => true, .Name => d.of(n.name).eq(name), .Class => listed(d.of(class), name), .Id => d.of(id).eq(name) }
+                if mine {
+                    work += r.to - r.from
+                    for i in r.from..r.to { s.set(d, sheet.says[i], over) }
+                }
+            }
+        }
+    }
+    if d.get(node, .Style) is .Some(text) {
+        own.clear()
+        d.said(text, mut own)
+        for a in own { s.set(d, a, over) }
+    }
+    s
+}
+
+/// Whether `name` is one of the words of `list`.
+priv fn listed(list: [u8], name: [u8]) -> bool {
+    let i: u64 = 0
+    while i < list.len() {
+        let from = i
+        while i < list.len() && !blank(list[i]) { i += 1 }
+        if list[from..i].eq(name) { return true }
+        i += 1
+    }
+    false
+}
+
+/// Takes one property. What makes no sense changes nothing.
+priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style) {
+    let v = trim_span(d, a.value)
+    let t = d.of(v)
+    let inherit = t.eq(b"inherit")
+    match a.key {
+        .Fill => if inherit { s.fill = over.fill } else if paint(t, v.at) is .Some(p) { s.fill = p }
+        .Stroke => if inherit { s.stroke = over.stroke } else if paint(t, v.at) is .Some(p) { s.stroke = p }
+        .Color => if inherit { s.color = over.color } else if color(t) is .Some(c) { s.color = c }
+        .FillOpacity => if share(t) is .Some(n) { s.fill_alpha = n }
+        .StrokeOpacity => if share(t) is .Some(n) { s.stroke_alpha = n }
+        .Opacity => if inherit { s.alpha = over.alpha } else if share(t) is .Some(n) { s.alpha = n }
+        .FillRule => if !inherit { s.odd = t.eq(b"evenodd") }
+        .ClipRule => if !inherit { s.clip_odd = t.eq(b"evenodd") }
+        .StrokeWidth => if size(t, s.font) is .Some(n) && n.n >= 0.0 { s.width = n }
+        .StrokeLinecap => if !inherit { s.cap = if t.eq(b"round") { .Round } else if t.eq(b"square") { .Square } else { .Butt } }
+        .StrokeLinejoin => if !inherit { s.join = if t.eq(b"round") { .Round } else if t.eq(b"bevel") { .Bevel } else { .Miter } }
+        .StrokeMiterlimit => { let r = Reader {}; if r.number(t) is .Some(n) && n >= 1.0 { s.miter = n } }
+        .StrokeDasharray => if !inherit { s.dashes = if t.eq(b"none") { Span {} } else { v } }
+        .StrokeDashoffset => if size(t, s.font) is .Some(n) { s.dash_from = n }
+        .ClipPath => if link(t, v.at) is .Some(l) { s.clip = l.0 } else { s.clip = Span {} }
+        .Mask => if link(t, v.at) is .Some(l) { s.mask = l.0 } else { s.mask = Span {} }
+        .Filter => if link(t, v.at) is .Some(l) { s.filter = l.0 } else { s.filter = Span {} }
+        .Display => s.shown = !t.eq(b"none")
+        .Visibility => if !inherit { s.seen = t.eq(b"visible") }
+        .Overflow => s.cut = !(t.eq(b"visible") || t.eq(b"auto"))
+        .PaintOrder => if !inherit { s.stroke_first = stroke_first(t) }
+        .StopColor => if paint(t, v.at) is .Some(p) { s.stop = p }
+        .StopOpacity => if share(t) is .Some(n) { s.stop_alpha = n }
+        .FloodColor => if paint(t, v.at) is .Some(p) { s.flood = p }
+        .FloodOpacity => if share(t) is .Some(n) { s.flood_alpha = n }
+        .ColorInterpolationFilters => if !inherit { s.light = !t.eq(b"sRGB") }
+        .FontSize => if size(t, over.font) is .Some(n) { s.font = n.of(over.font) }
+        _ => {}
+    }
+}
+
+/// What `paint-order` leaves out comes after, fill before stroke.
+priv fn stroke_first(t: [u8]) -> bool {
+    let i: u64 = 0
+    while i < t.len() {
+        if has(t, i, b"fill") { return false }
+        if has(t, i, b"stroke") { return true }
+        i += 1
+    }
+    false
+}

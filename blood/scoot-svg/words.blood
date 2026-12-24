@@ -1,0 +1,192 @@
+/// The names of SVG that mean something here.
+namespace scootsvg
+
+@derive(Copy, Eq)
+enum Tag { Svg, G, Link, Switch, Defs, Use, Symbol, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Linear, Radial, Stop, ClipPath, Mask, Filter, Style, Blur, Offset, Matrix, Flood, Merge, MergeNode, Composite, Blend, Shadow, Other, Foreign }
+
+/// Attributes and properties.
+@derive(Copy, Eq)
+enum Key {
+    Id, Class, Style, Href, X, Y, X1, Y1, X2, Y2, Cx, Cy, R, Rx, Ry, Fx, Fy, Fr, Width, Height, D, Points, ViewBox, PreserveAspectRatio, Transform, GradientTransform, GradientUnits, SpreadMethod, Offset, ClipPathUnits, MaskUnits, MaskContentUnits, FilterUnits, PrimitiveUnits, In, In2, Result, StdDeviation, Dx, Dy, Type, Values, Operator, Mode, K1, K2, K3, K4, MaskType, Fill, Stroke, Color, Opacity, FillOpacity, StrokeOpacity, FillRule, ClipRule, StrokeWidth, StrokeLinecap, StrokeLinejoin, StrokeMiterlimit, StrokeDasharray, StrokeDashoffset, ClipPath, Mask, Filter, Display, Visibility, Overflow, PaintOrder, StopColor, StopOpacity, FloodColor, FloodOpacity, ColorInterpolationFilters, FontSize, Other
+}
+
+fn Tag.of(name: [u8]) -> Tag {
+    match name.len() {
+        1 => {
+            if name.eq(b"g") { return .G }
+            if name.eq(b"a") { return .Link }
+        }
+        3 => {
+            if name.eq(b"svg") { return .Svg }
+            if name.eq(b"use") { return .Use }
+        }
+        4 => {
+            if name.eq(b"defs") { return .Defs }
+            if name.eq(b"path") { return .Path }
+            if name.eq(b"rect") { return .Rect }
+            if name.eq(b"line") { return .Line }
+            if name.eq(b"stop") { return .Stop }
+            if name.eq(b"mask") { return .Mask }
+        }
+        5 => {
+            if name.eq(b"style") { return .Style }
+        }
+        6 => {
+            if name.eq(b"switch") { return .Switch }
+            if name.eq(b"symbol") { return .Symbol }
+            if name.eq(b"circle") { return .Circle }
+            if name.eq(b"filter") { return .Filter }
+        }
+        7 => {
+            if name.eq(b"ellipse") { return .Ellipse }
+            if name.eq(b"polygon") { return .Polygon }
+            if name.eq(b"feFlood") { return .Flood }
+            if name.eq(b"feMerge") { return .Merge }
+            if name.eq(b"feBlend") { return .Blend }
+        }
+        8 => {
+            if name.eq(b"polyline") { return .Polyline }
+            if name.eq(b"clipPath") { return .ClipPath }
+            if name.eq(b"feOffset") { return .Offset }
+        }
+        11 => {
+            if name.eq(b"feMergeNode") { return .MergeNode }
+            if name.eq(b"feComposite") { return .Composite }
+        }
+        12 => {
+            if name.eq(b"feDropShadow") { return .Shadow }
+        }
+        13 => {
+            if name.eq(b"feColorMatrix") { return .Matrix }
+        }
+        14 => {
+            if name.eq(b"linearGradient") { return .Linear }
+            if name.eq(b"radialGradient") { return .Radial }
+            if name.eq(b"feGaussianBlur") { return .Blur }
+        }
+        _ => {}
+    }
+    .Other
+}
+
+fn Key.of(name: [u8]) -> Key {
+    match name.len() {
+        1 => {
+            if name.eq(b"x") { return .X }
+            if name.eq(b"y") { return .Y }
+            if name.eq(b"r") { return .R }
+            if name.eq(b"d") { return .D }
+        }
+        2 => {
+            if name.eq(b"id") { return .Id }
+            if name.eq(b"x1") { return .X1 }
+            if name.eq(b"y1") { return .Y1 }
+            if name.eq(b"x2") { return .X2 }
+            if name.eq(b"y2") { return .Y2 }
+            if name.eq(b"cx") { return .Cx }
+            if name.eq(b"cy") { return .Cy }
+            if name.eq(b"rx") { return .Rx }
+            if name.eq(b"ry") { return .Ry }
+            if name.eq(b"fx") { return .Fx }
+            if name.eq(b"fy") { return .Fy }
+            if name.eq(b"fr") { return .Fr }
+            if name.eq(b"in") { return .In }
+            if name.eq(b"dx") { return .Dx }
+            if name.eq(b"dy") { return .Dy }
+            if name.eq(b"k1") { return .K1 }
+            if name.eq(b"k2") { return .K2 }
+            if name.eq(b"k3") { return .K3 }
+            if name.eq(b"k4") { return .K4 }
+        }
+        3 => {
+            if name.eq(b"in2") { return .In2 }
+        }
+        4 => {
+            if name.eq(b"href") { return .Href }
+            if name.eq(b"type") { return .Type }
+            if name.eq(b"mode") { return .Mode }
+            if name.eq(b"fill") { return .Fill }
+            if name.eq(b"mask") { return .Mask }
+        }
+        5 => {
+            if name.eq(b"class") { return .Class }
+            if name.eq(b"style") { return .Style }
+            if name.eq(b"width") { return .Width }
+            if name.eq(b"color") { return .Color }
+        }
+        6 => {
+            if name.eq(b"height") { return .Height }
+            if name.eq(b"points") { return .Points }
+            if name.eq(b"offset") { return .Offset }
+            if name.eq(b"result") { return .Result }
+            if name.eq(b"values") { return .Values }
+            if name.eq(b"stroke") { return .Stroke }
+            if name.eq(b"filter") { return .Filter }
+        }
+        7 => {
+            if name.eq(b"viewBox") { return .ViewBox }
+            if name.eq(b"opacity") { return .Opacity }
+            if name.eq(b"display") { return .Display }
+        }
+        8 => {
+            if name.eq(b"operator") { return .Operator }
+            if name.eq(b"overflow") { return .Overflow }
+        }
+        9 => {
+            if name.eq(b"transform") { return .Transform }
+            if name.eq(b"maskUnits") { return .MaskUnits }
+            if name.eq(b"mask-type") { return .MaskType }
+            if name.eq(b"fill-rule") { return .FillRule }
+            if name.eq(b"clip-rule") { return .ClipRule }
+            if name.eq(b"clip-path") { return .ClipPath }
+            if name.eq(b"font-size") { return .FontSize }
+        }
+        10 => {
+            if name.eq(b"visibility") { return .Visibility }
+            if name.eq(b"stop-color") { return .StopColor }
+            if name.eq(b"xlink:href") { return .Href }
+        }
+        11 => {
+            if name.eq(b"filterUnits") { return .FilterUnits }
+            if name.eq(b"paint-order") { return .PaintOrder }
+            if name.eq(b"flood-color") { return .FloodColor }
+        }
+        12 => {
+            if name.eq(b"spreadMethod") { return .SpreadMethod }
+            if name.eq(b"stdDeviation") { return .StdDeviation }
+            if name.eq(b"fill-opacity") { return .FillOpacity }
+            if name.eq(b"stroke-width") { return .StrokeWidth }
+            if name.eq(b"stop-opacity") { return .StopOpacity }
+        }
+        13 => {
+            if name.eq(b"gradientUnits") { return .GradientUnits }
+            if name.eq(b"clipPathUnits") { return .ClipPathUnits }
+            if name.eq(b"flood-opacity") { return .FloodOpacity }
+        }
+        14 => {
+            if name.eq(b"primitiveUnits") { return .PrimitiveUnits }
+            if name.eq(b"stroke-opacity") { return .StrokeOpacity }
+            if name.eq(b"stroke-linecap") { return .StrokeLinecap }
+        }
+        15 => {
+            if name.eq(b"stroke-linejoin") { return .StrokeLinejoin }
+        }
+        16 => {
+            if name.eq(b"maskContentUnits") { return .MaskContentUnits }
+            if name.eq(b"stroke-dasharray") { return .StrokeDasharray }
+        }
+        17 => {
+            if name.eq(b"gradientTransform") { return .GradientTransform }
+            if name.eq(b"stroke-miterlimit") { return .StrokeMiterlimit }
+            if name.eq(b"stroke-dashoffset") { return .StrokeDashoffset }
+        }
+        19 => {
+            if name.eq(b"preserveAspectRatio") { return .PreserveAspectRatio }
+        }
+        27 => {
+            if name.eq(b"color-interpolation-filters") { return .ColorInterpolationFilters }
+        }
+        _ => {}
+    }
+    .Other
+}

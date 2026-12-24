@@ -1,0 +1,146 @@
+/// Fills a shape: which part of each pixel lies in it, and the paint laid there.
+///
+/// Every row of pixels is cut into `FINE` lines. Where edges cross the middle of a line
+/// is reckoned exactly, so upright edges are smooth and flat ones have `FINE` steps.
+namespace scootsvg
+
+const FINE: u64 = 4
+/// Where an edge is on a line, in parts of a pixel.
+const ONE: i64 = 1048576
+const FAR: f64 = 1000000.0
+const NONE: u32 = 0xffffffff
+
+@derive(Copy)
+priv struct Edge { x: i64, step: i64, to: u32, next: u32, up: bool }
+
+@derive(Copy)
+priv struct Live { x: i64, step: i64, to: u32, up: bool }
+
+struct Edges {
+    w: u64
+    h: u64
+    priv all: Vec<Edge> = []
+    /// The first edge that starts on each line; each names the next one.
+    priv heads: Vec<u32>
+    priv live: Vec<Live> = []
+    /// For each pixel of the row, how much more of it is covered than of the one before.
+    priv change: Vec<i32>
+    cover: Vec<u8>
+    top: u64
+    bottom: u64 = 0
+}
+
+fn Edges.make(w: u64, h: u64) -> Edges {
+    Edges { w, h, heads: Vec.filled(h * FINE, NONE), change: Vec.filled(w + 2, 0), cover: Vec.filled(w, 0), top: h * FINE }
+}
+
+/// Takes the line from `p` to `q`, in pixels.
+fn Edges.add(mut e: Edges, p: Dot, q: Dot) {
+    if p.y == q.y { return }
+    let up = q.y < p.y
+    let (a, b): (Dot, Dot) = if up { (q, p) } else { (p, q) }
+    let fine = FINE.to_f64()
+    let most = (e.h * FINE).to_f64()
+    let (ya, yb): (f64, f64) = (a.y * fine, b.y * fine)
+    let first = std.f64.max((ya - 0.5).ceil(), 0.0)
+    let last = std.f64.min((yb - 0.5).ceil(), most)
+    if !(first < last) { return }
+    let slope = (b.x - a.x) / (yb - ya)
+    let x = std.f64.clamp(a.x + (first + 0.5 - ya) * slope, -FAR, FAR)
+    let one = ONE.to_f64()
+    let (from, to): (u64, u64) = (first.to_u64(), last.to_u64())
+    e.all.push(Edge { x: (x * one).to_i64(), step: (std.f64.clamp(slope, -FAR, FAR) * one).to_i64(), to: to.to_u32(), next: e.heads[from], up })
+    e.heads[from] = (e.all.len() - 1).to_u32()
+    e.top = std.num.min(e.top, from)
+    e.bottom = std.num.max(e.bottom, to)
+}
+
+fn Edges.many(e: Edges) -> u64 { e.all.len() }
+
+/// Starts anew, for a shape that is not filled after all too.
+fn Edges.clear(mut e: Edges) {
+    for y in e.top..e.bottom { e.heads[y] = NONE }
+    e.all.clear()
+    e.live.clear()
+    e.top = e.h * FINE
+    e.bottom = 0
+}
+
+/// Sorts by place. The order hardly changes from line to line, unless a file is made to be slow.
+priv fn sort(mut live: Vec<Live>) {
+    let moves: u64 = 0
+    for i in 1..live.len() {
+        let l = live[i]
+        if live[i - 1].x <= l.x { continue }
+        let k = i
+        while k > 0 && live[k - 1].x > l.x { live[k] = live[k - 1]; k -= 1 }
+        live[k] = l
+        moves += i - k
+        if moves > 64 + 16 * live.len() {
+            live.sort_by { a, b => a.x.cmp(b.x) }
+            return
+        }
+    }
+}
+
+/// Fills what the edges enclose and forgets them. `work` counts what it does.
+fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut work: u64) {
+    let width = e.w.to_i64()
+    let (left, right): (u64, u64) = (e.w, 0)
+    for row in e.top / FINE..(e.bottom + FINE - 1) / FINE {
+        let (lo, hi): (i64, i64) = (width, -1)
+        for y in row * FINE..row * FINE + FINE {
+            let n = e.heads[y]
+            while n != NONE {
+                let g = e.all[n.to_u64()]
+                e.live.push(Live { x: g.x, step: g.step, to: g.to, up: g.up })
+                n = g.next
+            }
+            let count = e.live.len()
+            if count == 0 { continue }
+            work += count
+            sort(mut e.live)
+            let wind: i64 = 0
+            let kept: u64 = 0
+            for i in 0..count {
+                let l = e.live[i]
+                let was = if odd { wind & 1 != 0 } else { wind != 0 }
+                wind += if l.up { -1 } else { 1 }
+                let is = if odd { wind & 1 != 0 } else { wind != 0 }
+                if was != is {
+                    let x = std.num.clamp(l.x >> 12, 0, width * 256)
+                    let at = x >> 8
+                    let part = (x & 255).to_i32()
+                    let sign: i32 = if is { 1 } else { -1 }
+                    e.change[at.to_u64()] += sign * (256 - part)
+                    e.change[at.to_u64() + 1] += sign * part
+                    if at < lo { lo = at }
+                    if at > hi { hi = at }
+                }
+                if l.to.to_u64() > y + 1 {
+                    e.live[kept] = Live { x: l.x + l.step, step: l.step, to: l.to, up: l.up }
+                    kept += 1
+                }
+            }
+            e.live.truncate(kept)
+        }
+        if hi < 0 { continue }
+        let sum: i32 = 0
+        let (from, to): (u64, u64) = (lo.to_u64(), std.num.min(hi.to_u64() + 1, e.w))
+        for x in from..to {
+            sum += e.change[x]
+            e.change[x] = 0
+            // Of 1024 parts to 255.
+            e.cover[x] = ((sum * 255 + 512) >> 10).to_u8()
+        }
+        for x in to..std.num.min(hi.to_u64() + 2, e.w + 2) { e.change[x] = 0 }
+        if from < to {
+            ink.row(mut on, row, from, to, e.cover)
+            work += to - from
+            if from < left { left = from }
+            if to > right { right = to }
+        }
+    }
+    on.touch(left, e.top / FINE, right, (e.bottom + FINE - 1) / FINE)
+    e.clear()
+}
