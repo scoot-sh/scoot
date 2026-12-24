@@ -13,7 +13,9 @@ use crate::config::Config;
 use crate::model::dnd::Dnd;
 use crate::model::store::{IdFile, Store};
 
-use super::{Feed, MODULE_ID, Outcome, Receipt, State, parse_reply, payload, scan_names, set_line};
+use super::{
+    Feed, MODULE_ID, Outcome, Receipt, Redial, State, parse_reply, payload, scan_names, set_line,
+};
 
 fn now() -> Instant {
     Instant::now()
@@ -191,6 +193,13 @@ fn scan_names_matches_whole_names_only() {
     // An unframed buffer answers true: a needless dial costs less
     // than a missed bar.
     assert!(scan_names(&[0u8; 4], b"scootbar-wayland-0.sock"));
+    // A queue that overflowed, as the kernel reports it: no name, and
+    // possibly ours among what it dropped.
+    let mut overflow = Vec::new();
+    overflow.extend_from_slice(&(-1i32).to_ne_bytes());
+    overflow.extend_from_slice(&0x4000u32.to_ne_bytes());
+    overflow.extend_from_slice(&[0u8; 8]);
+    assert!(scan_names(&overflow, b"scootbar-wayland-0.sock"));
 }
 
 /// One inotify event for `name` (cookie 0, no mask semantics needed).
@@ -1502,7 +1511,11 @@ fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
     assert!(feed.owed());
     feed.ask_layout(&store);
     assert!(feed.owed(), "refused: still owed");
-    assert!(feed.poll_fd().is_some(), "the watch stays armed");
+    assert!(feed.watch.is_some(), "the watch stays armed");
+    assert!(
+        feed.poll_fd().is_none(),
+        "and unread until the grace is over"
+    );
     std::fs::remove_file(&socket).expect("the stale socket unlinks");
     let (recorded, thread) = conversation_bar(&socket, 1);
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
@@ -1510,4 +1523,209 @@ fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
     thread.join().expect("the bar thread joins");
     let connections = recorded.lock().expect("recorded locks").clone();
     assert_one_push_then_layout(&connections, 1);
+}
+
+/// Runs the feed the way the daemon's loop does: polls what the feed names,
+/// bounded by its own timeout, and tells `service` the watch fired only when
+/// the watch was in that poll and spoke. Returns once `done` holds, or panics
+/// when nothing is left that could wake the daemon.
+fn daemon_turns(feed: &mut Feed, store: &Store, done: impl Fn(&Feed) -> bool) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let start = Instant::now();
+    while !done(feed) {
+        assert!(start.elapsed() < Duration::from_secs(10), "never done");
+        let due = feed.poll_timeout();
+        // With no timeout the daemon sleeps on the fds alone: wait long
+        // enough for a bar's reply, then call it asleep for good.
+        let wait = due.unwrap_or(Duration::from_secs(2));
+        let spec = Timespec {
+            tv_sec: wait.as_secs() as _,
+            tv_nsec: wait.subsec_nanos() as _,
+        };
+        let (spoke, watch_fired) = {
+            let mut fds = Vec::new();
+            if let Some((push, interest)) = feed.pending_poll() {
+                fds.push(PollFd::from_borrowed_fd(push, interest));
+            }
+            let watch_at = feed.poll_fd().map(|watch| {
+                fds.push(PollFd::from_borrowed_fd(watch, PollFlags::IN));
+                fds.len() - 1
+            });
+            let ready = poll(&mut fds, Some(&spec)).expect("the poll");
+            (
+                ready > 0,
+                watch_at.is_some_and(|at| !fds[at].revents().is_empty()),
+            )
+        };
+        assert!(
+            spoke || due.is_some(),
+            "the daemon sleeps for good: owed={} in flight={}",
+            feed.owed(),
+            feed.pending_poll().is_some()
+        );
+        feed.service(store, watch_fired);
+    }
+}
+
+/// A deadline for the pushes a test expects a live bar to answer: the short
+/// test deadline would turn a loaded machine's late reply into another failed
+/// attempt, with the re-dials already spent.
+const PATIENT: Duration = Duration::from_secs(10);
+
+/// Whether the push landed and nothing is left to do.
+fn placed(feed: &Feed) -> bool {
+    !feed.owed() && feed.pending_poll().is_none() && feed.poll_timeout().is_none()
+}
+
+/// Whether the last re-dial's timer is what the feed waits on: every counted
+/// attempt has gone out.
+fn last_wait(feed: &Feed) -> bool {
+    feed.retries == feed.retry_cap && matches!(feed.redial, Some(Redial::Retry(_)))
+}
+
+#[test]
+fn a_bar_restarted_during_the_last_re_dial_wait_is_dialed() {
+    let (_dir, socket) = scratch_socket("lastwait");
+    stale_socket(&socket);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(
+        feed.sync(&store).is_none(),
+        "a refused dial starts the grace"
+    );
+    daemon_turns(&mut feed, &store, last_wait);
+    feed.push_deadline = PATIENT;
+    std::fs::remove_file(&socket).expect("the stale socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+#[test]
+fn a_bar_restarted_while_the_last_re_dial_is_unanswered_is_dialed() {
+    // The bar accepts and never answers, so the last attempt is still in
+    // flight when another bar takes the socket over.
+    let (_dir, socket) = scratch_socket("lastpush");
+    let _stuck = UnixListener::bind(&socket).expect("the stuck bar binds");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_none(), "the start never blocks");
+    daemon_turns(&mut feed, &store, |feed| {
+        feed.retries == feed.retry_cap && feed.pending.is_some()
+    });
+    // The attempt in flight keeps its short deadline; the next one is for
+    // the new bar.
+    feed.push_deadline = PATIENT;
+    std::fs::remove_file(&socket).expect("the old socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+/// An owed push in flight to a bar that has not answered yet, the watch
+/// armed behind it. Returns that bar's listener, for the test to answer.
+fn owed_push_in_flight(
+    socket: &std::path::Path,
+    store: &mut Store,
+    feed: &mut Feed,
+) -> UnixListener {
+    feed.push_deadline = PATIENT;
+    feed.baseline(store);
+    shown(store, ":1.1", "a");
+    assert!(feed.sync(store).is_some(), "nothing listens yet");
+    let old = UnixListener::bind(socket).expect("the first bar binds");
+    wait_readable(feed);
+    assert!(feed.service(store, true).is_none());
+    assert!(feed.pending_poll().is_some(), "the owed push is in flight");
+    old
+}
+
+/// Takes the one push waiting on `listener` and answers it `ok`.
+fn answer_ok(listener: &UnixListener) {
+    let (stream, _) = listener.accept().expect("the push connected");
+    let mut line = String::new();
+    BufReader::new(&stream)
+        .read_line(&mut line)
+        .expect("the push reads");
+    (&stream)
+        .write_all(b"{\"type\":\"ok\"}\n")
+        .expect("the answer goes out");
+}
+
+#[test]
+fn a_bar_replaced_while_the_old_one_answers_gets_the_count() {
+    // Replaced twice while the push waits: the count goes to the newest.
+    let (_dir, socket) = scratch_socket("replaced");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
+    std::fs::remove_file(&socket).expect("the first socket unlinks");
+    stale_socket(&socket);
+    std::fs::remove_file(&socket).expect("the second socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+    assert!(feed.watch.is_none(), "the watch retires with the debt");
+}
+
+#[test]
+fn a_replacement_lost_to_a_watch_overflow_gets_the_count() {
+    let (dir, socket) = scratch_socket("overflow");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
+    // Fill the watch's queue past its limit, so the kernel drops the new
+    // bar's event and says only that it dropped something. Two names by
+    // turns: an event equal to the one before it is merged into it.
+    let limit: usize = std::fs::read_to_string("/proc/sys/fs/inotify/max_queued_events")
+        .expect("the queue limit reads")
+        .trim()
+        .parse()
+        .expect("the queue limit is a number");
+    let names = [dir.path().join("a"), dir.path().join("b")];
+    for turn in 0..=limit {
+        let name = &names[turn % 2];
+        let _ = std::fs::remove_file(name);
+        std::fs::File::create(name).expect("an unrelated file");
+    }
+    std::fs::remove_file(&socket).expect("the first socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+#[test]
+fn an_unrelated_file_during_a_push_costs_no_second_one() {
+    let (dir, socket) = scratch_socket("unrelated");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
+    std::fs::File::create(dir.path().join("other")).expect("an unrelated file");
+    assert!(feed.poll_fd().is_none(), "the watch waits for the push");
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert!(feed.watch.is_none(), "the watch retires with the debt");
+}
+
+#[test]
+fn a_bar_published_before_the_watch_is_armed_is_dialed() {
+    // The dial found no socket, and the bar bound before the watch could
+    // see it: no event will ever say so.
+    let (_dir, socket) = scratch_socket("unarmed");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1);
+    feed.push_deadline = PATIENT;
+    feed.owed = true;
+    feed.watch_for_absent_bar(&socket);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
 }
