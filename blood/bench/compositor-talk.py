@@ -290,7 +290,7 @@ class World:
         try: self.proc.wait(5)
         except subprocess.TimeoutExpired: self.proc.kill(); self.proc.wait(); self.lines.append('and would not end')
         self.err.close()
-        self.said = open(self.dir + '/err').read()
+        self.said = open(self.dir + '/err', errors='replace').read()
         shutil.rmtree(self.dir, ignore_errors=True)
         return self.lines
 
@@ -304,9 +304,9 @@ def run(scoot, scene):
 
 
 def main():
-    import difflib, compositor_scenes, compositor_motion_scenes
+    import difflib, compositor_scenes, compositor_motion_scenes, compositor_remote_scenes
     rust, blood = sys.argv[1:3]
-    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_')}
+    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_remote_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_')}
     bad = 0
     for n in sys.argv[3:] or scenes:
         (a, _, _), (b, said, knows), (c, _, _) = run(rust, scenes[n]), run(blood, scenes[n]), run(rust, scenes[n])

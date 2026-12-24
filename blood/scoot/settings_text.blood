@@ -1,0 +1,38 @@
+/// The texts made from the table: `--print-default-config` and `help config`.
+namespace scoot.settings
+
+priv fn commented(mut out: str, text: str) { for l in std.text.lines(text) { out.push(if l == "" { "#\n" } else { "# ${l}\n" }) } }
+
+/// A file to start from. Every key is there with its default, commented out.
+pub fn default_file() -> str needs { scoot.keys.Xkb } {
+    let out = ""
+    commented(mut out, HEAD)
+    for s in SECTIONS {
+        match s.says {
+            .Nothing => {}
+            .Example { text } => { out.push("\n"); commented(mut out, text) }
+            .Rows => {
+                out.push("\n[${s.name}]\n")
+                for r in ROWS {
+                    if !r.of(s.name) { continue }
+                    commented(mut out, r.help)
+                    let key = r.name[s.name.len() + 1..]
+                    out.push("# ${key} = ${r.usual}${if r.tail == "" { "" } else { "  # ${r.tail}" }}\n")
+                }
+            }
+            .Bindings { tail } => {
+                out.push("\n[${s.name}]\n")
+                let t = scoot.bind.Table.built_in() catch { scoot.bind.Refused { .. } => scoot.bind.Table.empty() }
+                for i in 0..t.len() { out.push("# \"${scoot.bind.shown(t.at(i).mods, t.at(i).on)}\" = \"${scoot.bind.written(t.at(i).action)}\"\n") }
+                commented(mut out, tail)
+            }
+        }
+    }
+    out
+}
+
+/// The tables as `help` names them, in its order.
+pub fn titles() -> Vec<str> {
+    let lists = [ s.name.clone() for s in SECTIONS if s.of != "" ]
+    [ if lists.contains(name) { "[[${name}]]" } else { "[${name}]" } for name in std.text.split(HELP, " ") ]
+}

@@ -1,0 +1,69 @@
+// Made from xml/wlr-virtual-pointer-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwlr_virtual_pointer_v1
+
+pub const VERSION: u32 = 2
+pub const ERROR_INVALID_AXIS: u32 = 0
+pub const ERROR_INVALID_AXIS_SOURCE: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Motion { time: u32, dx: i32, dy: i32 }
+    MotionAbsolute { time: u32, x: u32, y: u32, x_extent: u32, y_extent: u32 }
+    Button { time: u32, button: u32, state: u32 }
+    Axis { time: u32, axis: u32, value: i32 }
+    Frame
+    AxisSource { axis_source: u32 }
+    AxisStop { time: u32, axis: u32 }
+    AxisDiscrete { time: u32, axis: u32, value: i32, discrete: i32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Motion { time: m.uint(body)?, dx: m.int(body)?, dy: m.int(body)? }
+        1 => .MotionAbsolute { time: m.uint(body)?, x: m.uint(body)?, y: m.uint(body)?, x_extent: m.uint(body)?, y_extent: m.uint(body)? }
+        2 => .Button { time: m.uint(body)?, button: m.uint(body)?, state: m.uint(body)? }
+        3 => .Axis { time: m.uint(body)?, axis: m.uint(body)?, value: m.int(body)? }
+        4 => .Frame
+        5 => .AxisSource { axis_source: m.uint(body)? }
+        6 => .AxisStop { time: m.uint(body)?, axis: m.uint(body)? }
+        7 => .AxisDiscrete { time: m.uint(body)?, axis: m.uint(body)?, value: m.int(body)?, discrete: m.int(body)? }
+        8 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwlr_virtual_pointer_manager_v1
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateVirtualPointer { seat: scoot.wire.Ref, id: u32 }
+    Destroy
+    CreateVirtualPointerWithOutput { seat: scoot.wire.Ref, output: scoot.wire.Ref, id: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        2 => 2
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .CreateVirtualPointer { seat: m.maybe(body, table, .WlSeat)?, id: m.fresh(body, table)? }
+        1 => .Destroy
+        2 => .CreateVirtualPointerWithOutput { seat: m.maybe(body, table, .WlSeat)?, output: m.maybe(body, table, .WlOutput)?, id: m.fresh(body, table)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

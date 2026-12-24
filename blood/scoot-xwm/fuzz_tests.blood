@@ -1,0 +1,202 @@
+/// Servers that lie and clients that do anything.
+namespace xwm
+
+/// Something a client can do, with numbers that make some sense.
+priv fn anything(mut t: Toy, mut d: std.Tape) {
+    let id: u32 = 0x400001 + (d.pick(3).to_u32() << 21) + d.pick(4).to_u32()
+    let other: u32 = 0x400001 + (d.pick(3).to_u32() << 21) + d.pick(4).to_u32()
+    let words: [u32; 6] = [0, 1, id, other, 0xffffffff, FIRST_ATOM + d.pick(80).to_u32()]
+    let i = t.find(id) ?? 0
+    match d.pick(16) {
+        0 | 1 => if i == 0 {
+            t.create(id, Box4 { x: d.pick(500).to_i32() - 100, w: 1 + d.pick(500).to_u32(), h: 1 + d.pick(500).to_u32() })
+            let k = t.find(id) ?? 0
+            t.panes[k].loose = d.pick(3) == 0
+            t.panes[k].clicks_only = d.pick(9) == 0
+        }
+        2 | 3 | 4 => if i != 0 { t.map(id, false) }
+        5 => if i != 0 { t.withdraw(id) }
+        6 => if i != 0 { t.destroy(id) }
+        7 | 8 => {
+            let atoms: [u32; 7] = [WM_CLASS, WM_NAME, WM_HINTS, WM_NORMAL_HINTS, WM_TRANSIENT_FOR, FIRST_ATOM + d.pick(NAMES.len()).to_u32(), t.atom("P")]
+            let kinds: [u32; 5] = [STRING, ATOM, WINDOW, CARDINAL, t.atom("UTF8_STRING")]
+            let format: u32 = [8u32, 16, 32][d.pick(3)]
+            let raw = d.bytes(80)
+            while raw.len() % (format / 8).to_u64() != 0 { raw.push_byte(0) }
+            t.put(id, atoms[d.pick(7)], kinds[d.pick(5)], format, raw)
+        }
+        9 => t.drop_prop(id, FIRST_ATOM + d.pick(NAMES.len()).to_u32())
+        10 | 11 => {
+            let window = [id, t.w.picks.picks[DRAGGED].window, frame_of(t, id), t.w.us][d.pick(4)]
+            t.message([ROOT, window][d.pick(2)], window, FIRST_ATOM + d.pick(NAMES.len()).to_u32(), [words[d.pick(6)], words[d.pick(6)], words[d.pick(6)], words[d.pick(6)], words[d.pick(6)]])
+        }
+        12 => t.own([PRIMARY, t.atom("CLIPBOARD"), t.atom("XdndSelection")][d.pick(3)], if i != 0 && d.pick(4) != 0 { id } else { 0 })
+        13 => if i != 0 { t.convert(id, [PRIMARY, t.atom("CLIPBOARD"), t.atom("XdndSelection")][d.pick(3)], [t.atom("TARGETS"), t.atom("a/a"), t.atom("UTF8_STRING")][d.pick(3)], [0u32, t.atom("P")][d.pick(2)]) }
+        14 => if t.mail.len() > 0 {
+            // An owner answers, in its way.
+            let m = t.mail.try_remove(d.pick(t.mail.len())) ?? Mail { to: 0, bytes: [] }
+            if m.bytes[0] & 0x7f == 30 && t.find(u32_at(m.bytes, 12)) is .Some(_) {
+                let r: Vec<u32> = []
+                for k in 1..7 { r.push(u32_at(m.bytes, k * 4)) }
+                if r[4] == t.atom("TARGETS") { t.put_words(r[2], r[5], ATOM, [t.atom("a/a"), t.atom("b/b"), t.atom("UTF8_STRING")]) } else if d.pick(3) == 0 { t.put_words(r[2], r[5], t.atom("INCR"), [9]) } else { t.put(r[2], r[5], r[4], 8, bytes_of(d.pick(90_000))) }
+                answer(mut t, r, if d.pick(5) == 0 { 0 } else { r[5] })
+            }
+        }
+        _ => t.said.push(packet(23, 0, t.seq, [ROOT, id, 0, pair(d.pick(99).to_i32(), 3), pair(d.pick(900).to_i32(), 40), d.pick(128).to_u32() << 16]))
+    }
+}
+
+/// Something the compositor can do.
+priv fn compositor(mut t: Toy, mut d: std.Tape) {
+    let id: u32 = 0x400001 + (d.pick(3).to_u32() << 21) + d.pick(4).to_u32()
+    match d.pick(15) {
+        0 => t.w.focus(if d.bool() { id } else { 0 })
+        1 => t.w.raise(id)
+        2 => t.w.configure(id, Box4 { x: d.pick(99).to_i32(), w: 1 + d.pick(900).to_u32(), h: 5 })
+        3 => t.w.set_states(id, d.pick(64).to_u32(), d.pick(64).to_u32())
+        4 => t.w.close(id)
+        5 => t.w.offer(d.pick(3), ["a/a", "text/plain", "c/c", "d/d"])
+        6 => t.w.unoffer(d.pick(3))
+        7 => t.w.drag_over(id, 5, 6, .Copy)
+        8 => t.w.drag_drop()
+        9 => t.w.drag_away()
+        10 => {
+            t.w.let_drag(Box4 { w: 900, h: 900 })
+            t.w.stand_in(d.bool())
+            t.w.drag_answer([DndAction.None, .Copy, .Move][d.pick(3)])
+        }
+        11 => t.w.end_drag(d.bool(), .Copy)
+        12 => {
+            t.w.now += d.pick(40) * SECOND
+            t.w.tick()
+        }
+        13 => {
+            let _ = t.w.paste(d.pick(3), ["a/a", "b/b", "text/plain;charset=utf-8"][d.pick(3)])
+            t.w.picks.open = d.pick(4) != 0
+        }
+        _ => {
+            for x in t.w.picks.incoming.clone() { if d.bool() { t.w.passed(x.id) } }
+            for x in t.w.picks.outgoing.clone() { if t.w.has_room(x.id) { t.w.give(x.id, bytes_of(d.pick(3) * 40_000)) } }
+            if t.held.contains(id) && d.pick(3) == 0 {
+                t.w.withdraw(id)
+            }
+        }
+    }
+}
+
+/// What must hold when all have caught up, whatever was done before.
+priv fn wrong(t: Toy) -> str {
+    if !t.broken.is_empty() { return t.broken.clone() }
+    if t.w.phase is .Lost { return "lost" }
+    let framed: u64 = 0
+    for x in t.w.windows {
+        let there = t.find(x.id) ?? 0
+        if there == 0 { return "a window that is no more is known" }
+        if x.stand is .Framed(f) {
+            framed += 1
+            if t.panes[there].parent != f || !t.panes[there].mapped { return "a framed window is not in its frame" }
+            if !t.held.contains(x.id) { return "a framed window is not held" }
+        } else if x.stand is .Loose { if !t.loose.contains(x.id) { return "a menu is not held" } } else if !(x.stand is .Spare) { return "a window is still being read" }
+    }
+    if t.held.len() != framed { return "a window is held for nothing" }
+    // Its own: one, one for settings, three for selections; copies; frames.
+    let own = t.panes.count({ p => p.id >= MINE && p.id < 0x400000 })
+    let copies = t.w.picks.incoming.count({ x => x.window != 0 })
+    if own != 5 + copies + framed { return "a window of its own is left behind" }
+    ""
+}
+
+test "whatever clients do, all agree in the end" {
+    verify.property(seed: 17, trials: 1500) { mut d =>
+        let t = toy()
+        for _ in 0..40 {
+            match d.pick(5) {
+                0 | 1 => anything(mut t, mut d)
+                2 => compositor(mut t, mut d)
+                3 => {
+                    t.flush()
+                    for _ in 0..d.pick(20) { if t.asked.len() > 0 { t.serve_one() } }
+                }
+                _ => for _ in 0..d.pick(9) { if t.said.len() > 0 { t.deliver() } }
+            }
+        }
+        t.run()
+        let why = wrong(t)
+        d.show("why", why)
+        why.is_empty()
+    }
+}
+
+test "a server that lies can end the window manager, and nothing else" {
+    verify.property(seed: 23, trials: 4000) { mut d =>
+        let t = toy()
+        for _ in 0..12 { anything(mut t, mut d) }
+        t.flush()
+        while t.asked.len() > 0 { t.serve_one() }
+        let all: Vec<u8> = []
+        for m in t.said { all.push_bytes(m) }
+        for _ in 0..1 + d.pick(6) {
+            if all.is_empty() { break }
+            let at = d.pick(all.len())
+            match d.pick(3) {
+                0 => all[at] = d.pick(256).to_u8()
+                1 => { let _ = all.try_remove(at) }
+                _ => all.truncate(at)
+            }
+        }
+        // In pieces of any size, as a socket gives them.
+        let from: u64 = 0
+        while from < all.len() {
+            let end = std.num.min(all.len(), from + 1 + d.pick(400))
+            t.w.hear(all.view_range(from, end))
+            from = end
+            for id in [0x400001u32, 0x600001] {
+                t.w.grant(id)
+                t.w.configure(id, Box4 { w: 5, h: 5 })
+                t.w.focus(id)
+            }
+        }
+        // It keeps no more than it was sent, and asks no more than it must.
+        t.w.windows.len() <= 24 && t.w.out.bytes.len() < 100_000 && t.w.heard.len() <= 300_000
+    }
+}
+
+test "a greeting of any bytes is refused or waited for" {
+    verify.property(seed: 29, trials: 5000) { mut d =>
+        let w = Wm {}
+        w.greet()
+        w.hear(d.bytes(200))
+        !(w.phase is .Ready)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm(mut w: Wm, events: [u8]) {
+    for i in 0..100 {
+        w.hear(events)
+        w.configure(0x400001, Box4 { x: i.to_i32(), w: 300, h: 200 })
+        w.focus(if i % 2 == 0 { 0x400001 } else { 0 })
+        w.out.bytes.clear()
+        w.news.clear()
+    }
+}
+
+test "moving windows and menus takes no memory" {
+    let t = toy()
+    for id in [0x400001u32, 0x400002] { t.create(id, Box4 { w: 50, h: 50 }) }
+    let i = t.find(0x400002) ?? 0
+    t.panes[i].loose = true
+    for id in [0x400001u32, 0x400002] { t.map(id, false) }
+    t.run()
+    let events: Vec<u8> = []
+    for k in 0i32..4 { events.push_bytes(packet(22, 0, t.seq, [ROOT, 0x400002, 0, pair(k, 20), pair(300, 200), 1 << 16])) }
+    for k in 0i32..4 {
+        t.w.hear(events)
+        t.w.configure(0x400001, Box4 { x: k + 200, w: 300, h: 200 })
+        t.w.focus(if k % 2 == 0 { 0x400001 } else { 0 })
+    }
+    t.w.out.bytes.clear()
+    t.w.news.clear()
+    warm(mut t.w, events)
+    assert t.w.windows.len() == 2
+}

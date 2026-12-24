@@ -1,0 +1,42 @@
+/// What the system may ask of the compositor by a signal. A hangup must never
+/// end it: that would take every window with it.
+namespace scoot.signal
+
+const HANGUP: u32 = 1
+const INTERRUPT: u32 = 2
+const TERMINATE: u32 = 15
+
+@derive(Copy, Eq, Show)
+pub enum Asked {
+    Nothing
+    /// To read the settings again.
+    Reload
+    /// To end, whatever else is asked.
+    Stop
+}
+
+/// The size of Linux's `signalfd_siginfo`, whose first word is the signal.
+const RECORD: u64 = 128
+
+/// A descriptor that becomes readable when a signal is there, which then does
+/// nothing by itself. Children start with no signal held back.
+pub fn catch_all() -> i32 needs { scoot.sys.Sys } fails { std.os.Errno } {
+    let mask: [u8; 128] = [0; 128]
+    std.bytes.store_u32_le_slice(mut mask, 0, 1 << (HANGUP - 1) | 1 << (INTERRUPT - 1) | 1 << (TERMINATE - 1))
+    let _ = scoot.sys.Sys.sigprocmask(0, mask, .None)?
+    scoot.sys.Sys.signalfd(-1, mask, 0x80800)?
+}
+
+/// Takes all signals that wait. Many hangups are one reload.
+pub fn asked(fd: i32) -> Asked needs { std.os.Libc } {
+    let what = Asked.Nothing
+    let some: [u8; 1024] = [0; 1024]
+    while true {
+        let n = std.os.Libc.read(fd, mut some) ?? 0
+        if n < RECORD.to_i64() { return what }
+        for i in 0..n.to_u64() / RECORD {
+            if std.bytes.load_u32_le(some, i * RECORD) != HANGUP { what = .Stop } else if what == .Nothing { what = .Reload }
+        }
+    }
+    what
+}

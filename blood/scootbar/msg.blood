@@ -11,6 +11,9 @@ pub fn request(args: [str]) -> str fails { Wrong } {
     out.push_str("{\"protocol\":1,\"type\":")
     scootkit.text.quote(mut out, std.bytes.of_str(name))
     let used: u64 = 1
+    if args.len() > 1 && names_module(name) && scootbar.custom.wrong_name(args[1]) != "" {
+        fail Wrong { why: "`${args[1]}` is not a module id (1 to ${scootbar.custom.MAX_NAME} letters, digits, `-` and `_`)" }
+    }
     match name {
         "layout" | "version" | "hide" | "show" | "toggle" | "kill" => {}
         "query" => if args.len() > 1 {
@@ -51,18 +54,24 @@ pub fn request(args: [str]) -> str fails { Wrong } {
     out.to_str() ?? ""
 }
 
+/// Whether the word after `verb` is a module.
+priv fn names_module(verb: str) -> bool { match verb { "query" | "invoke" | "toast" | "set" => true, _ => false } }
+
 /// Writes the rest of an `invoke`; says how many words it took.
 priv fn invoke(args: [str], mut out: Vec<u8>) -> u64 fails { Wrong } {
     if args.len() < 3 { fail Wrong { why: "msg invoke: takes a module and an action" } }
     member(mut out, "id", args[1])
     member(mut out, "action", args[2])
+    let (arg, output): (Option<i64>, bool) = (.None, false)
     let used: u64 = 3
     while used < args.len() {
-        if args[used] == "--output" && used + 1 < args.len() {
+        if args[used] == "--output" && !output && used + 1 < args.len() {
             member(mut out, "output", args[used + 1])
+            output = true
             used += 2
         } else {
-            let n = std.num.parse_i64(args[used]) catch { _ => fail Wrong { why: "msg invoke: unexpected argument `${args[used]}`" } }
+            if arg is .None { arg = number(args[used], -2_147_483_648, 2_147_483_647) } else { arg = .None }
+            let .Some(n) = arg else { fail Wrong { why: "msg invoke: unexpected argument `${args[used]}`" } }
             out.push_str(",\"arg\":${n}")
             used += 1
         }
@@ -162,7 +171,8 @@ priv fn asked(args: [str]) -> str { try { request(args)? } catch { Wrong { .. } 
 
 test "the words become the protocol's line" {
     assert asked(["query"]) == "{\"protocol\":1,\"type\":\"query\"}\n"
-    assert asked(["query", "a\"b"]) == "{\"protocol\":1,\"type\":\"query\",\"id\":\"a\\\"b\"}\n"
+    assert asked(["query", "a-b_9"]) == "{\"protocol\":1,\"type\":\"query\",\"id\":\"a-b_9\"}\n"
+    assert asked(["invoke", "a", "b\"c"]) == "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"a\",\"action\":\"b\\\"c\"}\n"
     assert asked(["invoke", "workspaces", "activate", "2", "--output", "DP-1"]) == "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"workspaces\",\"action\":\"activate\",\"arg\":2,\"output\":\"DP-1\"}\n"
     assert asked(["subscribe", "module"]) == "{\"protocol\":1,\"type\":\"subscribe\",\"events\":[\"module\"]}\n"
     assert asked(["reload"]) == "{\"protocol\":1,\"type\":\"reload\"}\n" && asked(["reload", "--look"]) == "{\"protocol\":1,\"type\":\"reload-look\"}\n"
@@ -171,5 +181,7 @@ test "the words become the protocol's line" {
     for bad in ["toast", "toast a", "toast a -1", "toast a x", "toast a 4294967296", "toast a 1 --max", "toast a 1 --max 0", "toast a 1 --muted --muted", "reload --look x"] {
         assert asked(bad.split(" ")) == "refused"
     }
+    for bad in ["query -x", "query a.b", "invoke _a click", "invoke a b 1 2", "invoke a b 2147483648", "invoke a b --output x --output y", "invoke a b --output", "toast a/b 1", "set a+b 1"] { assert asked(bad.split(" ")) == "refused" }
+    assert asked(["toast", "", "1"]) == "refused" && asked(["query", "é"]) == "refused" && asked(["query", "a23456789-123456789_123456789-123"]) == "refused"
     assert asked(["reload", "now"]) == "refused" && asked(["dance"]) == "refused" && asked([]) == "refused"
 }

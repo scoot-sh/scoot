@@ -1,0 +1,583 @@
+/// Clipboard, primary selection and what is dragged, between X clients and the
+/// rest: who owns each, of what types, and every copy that is under way. The
+/// bytes pass through in pieces, one at a time each way, so a slow or silent
+/// end costs its own copy and no more.
+namespace xwm
+
+pub const CLIPBOARD: u64 = 0
+pub const SELECTED: u64 = 1
+pub const DRAGGED: u64 = 2
+
+/// The bytes of a piece.
+pub const PIECE: u64 = 65_536
+pub const MOST_TYPES: u64 = 64
+/// Copies out of X, for each selection, and at once from one client.
+pub const MOST_INCOMING: u64 = 16
+pub const MOST_AT_ONCE: u64 = 4
+/// Copies into X, in all and for one client.
+pub const MOST_OUTGOING: u64 = 16
+/// Requests that wait for the names of types.
+const MOST_HELD: u64 = 16
+const SECOND: u64 = 1_000_000_000
+/// How long an end may be silent; and one that is no longer the owner.
+const PATIENCE: u64 = 30 * SECOND
+const LAST_PATIENCE: u64 = SECOND
+
+@derive(Copy, Eq, Hash, Show)
+pub enum PickAsk {
+    Targets(u64)
+    Type(u64)
+    Offered(u64)
+    Piece
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Owner {
+    Nobody
+    /// A client's window.
+    Client(u32)
+    /// This side: what it has comes from a Wayland client.
+    Ours
+}
+
+@derive(Eq, Hash)
+pub struct Kind {
+    pub mime: str = ""
+    /// What X clients know it as.
+    pub atom: u32 = 0
+    /// Its own name's number, if that is another.
+    priv exact: u32 = 0
+}
+
+/// One selection.
+@derive(Eq, Hash)
+pub struct Pick {
+    pub window: u32 = 0
+    priv atom: u32 = 0
+    pub owner: Owner = .Nobody
+    /// Counts owners, so that late answers are told from fresh ones.
+    priv round: u32 = 0
+    /// What the owner has it as; an empty name is still being asked for.
+    pub types: Vec<Kind> = []
+    /// Names that are still to come.
+    priv unnamed: u64 = 0
+    priv named: bool = false
+    /// Changes of owner that this side asked for and has not heard of.
+    priv pending: u32 = 0
+    pub time: u32 = 0
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Step {
+    /// Waits for others of the same client to end.
+    Queued
+    /// The owner was asked.
+    Asked
+    /// A piece is on its way from the server.
+    Reading
+    /// A piece waits to be taken.
+    Full
+    /// The owner is to write the next.
+    Next
+}
+
+/// A copy from an X client.
+@derive(Eq, Hash)
+pub struct Incoming {
+    pub id: u32
+    priv pick: u64
+    priv round: u32
+    priv owner: u32
+    priv target: u32
+    priv window: u32 = 0
+    priv step: Step = .Queued
+    /// Whether it comes in pieces of the owner's making.
+    priv parts: bool = false
+    /// Words of the property read so far.
+    priv from: u32 = 0
+    priv more: bool = false
+    pub data: Vec<u8> = []
+    priv last: u64 = 0
+}
+
+/// A copy to an X client.
+@derive(Eq, Hash)
+pub struct Outgoing {
+    pub id: u32
+    pub pick: u64
+    pub mime: str
+    priv asker: u32
+    priv target: u32
+    priv property: u32
+    priv time: u32
+    priv data: Vec<u8> = []
+    /// All of it is there.
+    priv whole: bool = false
+    priv parts: bool = false
+    /// The client took the last piece.
+    priv free: bool = false
+    priv last: u64 = 0
+}
+
+@derive(Copy, Eq, Hash)
+priv struct Request { pick: u64, asker: u32, target: u32, property: u32, time: u32 }
+
+@derive(Eq, Hash)
+pub struct Picks {
+    /// Whether X clients may use the selections now: one of theirs has the
+    /// keyboard.
+    pub open: bool = false
+    pub picks: [Pick; 3] = no_picks()
+    pub incoming: Vec<Incoming> = []
+    pub outgoing: Vec<Outgoing> = []
+    priv held: Vec<Request> = []
+    priv ids: u32 = 0
+}
+
+fn no_picks() -> [Pick; 3] { [Pick {}, Pick {}, Pick {}] }
+
+pub fn Picks.uses(p: Picks, id: u32) -> bool { p.picks[0].window == id || p.picks[1].window == id || p.picks[2].window == id || p.incoming.any({ x => x.window == id }) }
+
+priv fn begin_picks(mut w: Wm) {
+    let atoms: [u32; 3] = [w.atoms.of(.Clipboard), PRIMARY, w.atoms.of(.DndSelection)]
+    for k in 0..3 {
+        let window = fresh(mut w)
+        w.picks.picks[k].window = window
+        w.picks.picks[k].atom = atoms[k]
+        // The third is what X clients drag over where no X window is, and is
+        // never seen.
+        if k == DRAGGED { w.out.create_veil(window, w.root, PROPERTY) } else { w.out.create_window(window, w.root, Box4 { w: 10, h: 10 }, 0, 0, 0, PROPERTY) }
+        // Told of a new owner, and of one that is gone.
+        w.out.begin(w.fixes, 2)
+        for x in [window, atoms[k], 7] { w.out.u32(x) }
+        w.out.end()
+    }
+    w.out.set(w.picks.picks[DRAGGED].window, w.atoms.of(.DndAware), ATOM, [DND_VERSION])
+    w.out.own(w.picks.picks[CLIPBOARD].window, w.atoms.of(.ClipboardManager), 0)
+}
+
+priv fn pick_of(w: Wm, atom: u32) -> Option<u64> {
+    for k in 0..3 { if atom != 0 && w.picks.picks[k].atom == atom { return .Some(k) } }
+    .None
+}
+
+priv fn owned(mut w: Wm, selection: u32, owner: u32, time: u32) {
+    let .Some(k) = pick_of(w, selection) else { return }
+    let ours = owner == w.picks.picks[k].window
+    if w.picks.picks[k].pending > 0 {
+        // What others did before this side's word reached the server.
+        if owner != 0 && !ours { return }
+        w.picks.picks[k].pending -= 1
+        w.picks.picks[k].time = time
+        return
+    }
+    if ours { return }
+    new_round(mut w, k)
+    w.picks.picks[k].time = time
+    if owner == 0 {
+        w.picks.picks[k].owner = .Nobody
+        if k == DRAGGED { drag_disowned(mut w) } else { w.news.push(.Picked(k)) }
+        return
+    }
+    w.picks.picks[k].owner = .Client(owner)
+    if k == DRAGGED { return drag_owned(mut w, owner) }
+    if !w.picks.open { return }
+    w.out.convert(w.picks.picks[k].window, selection, w.atoms.of(.Targets), w.atoms.of(.Transfer), time)
+}
+
+/// The selection is another's now. Who was asked and has not answered may be
+/// either, so those copies end.
+priv fn new_round(mut w: Wm, k: u64) {
+    w.picks.picks[k].round = w.picks.picks[k].round.wrapping_add(1)
+    w.picks.picks[k].types.clear()
+    w.picks.picks[k].unnamed = 0
+    w.picks.picks[k].named = false
+    let i = w.picks.incoming.len()
+    while i > 0 {
+        i -= 1
+        if w.picks.incoming[i].pick == k && w.picks.incoming[i].step is .Queued | .Asked { end_incoming(mut w, i) }
+    }
+    let j = w.picks.held.len()
+    while j > 0 {
+        j -= 1
+        if w.picks.held[j].pick == k {
+            let r = w.picks.held[j]
+            let _ = w.picks.held.try_remove(j)
+            refuse_request(mut w, r)
+        }
+    }
+}
+
+/// Has X clients find these types in a selection.
+pub fn Wm.offer(mut w: Wm, k: u64, types: [str]) {
+    if !(w.phase is .Ready) { return }
+    new_round(mut w, k)
+    for i in 0..std.num.min(types.len(), MOST_TYPES) { w.picks.picks[k].types.push(Kind { mime: types[i].clone() }) }
+    w.picks.picks[k].owner = .Ours
+    w.picks.picks[k].pending += 1
+    w.out.own(w.picks.picks[k].window, w.picks.picks[k].atom, 0)
+}
+
+/// Has X clients find nothing in it.
+pub fn Wm.unoffer(mut w: Wm, k: u64) {
+    if !(w.phase is .Ready) || w.picks.picks[k].owner is .Nobody { return }
+    new_round(mut w, k)
+    w.picks.picks[k].owner = .Nobody
+    w.picks.picks[k].pending += 1
+    w.out.own(0, w.picks.picks[k].atom, 0)
+}
+
+/// The answer to a wish for a selection's content came, or word that there is
+/// none (property 0).
+priv fn given(mut w: Wm, asker: u32, selection: u32, target: u32, property: u32, time: u32) {
+    let _ = (selection, time)
+    for k in 0..3 {
+        if w.picks.picks[k].window != asker || target != w.atoms.of(.Targets) || !(w.picks.picks[k].owner is .Client(_)) { continue }
+        if property == 0 { return }
+        w.out.get(asker, property, 0, 4096, true)
+        expect(mut w, w.picks.picks[k].round, .Pick(.Targets(k)))
+        return
+    }
+    let .Some(i) = w.picks.incoming.find_index({ x => x.window == asker }) else { return }
+    if !(w.picks.incoming[i].step is .Asked) { return }
+    if property == 0 { return end_incoming(mut w, i) }
+    read_piece(mut w, i)
+}
+
+priv fn pick_answered(mut w: Wm, p: PickAsk, key: u32, b: [u8]) {
+    match p {
+        .Targets(k) => if w.picks.picks[k].round == key { targets(mut w, k, b) }
+        .Type(k) => {
+            let n = if b.len() < 32 { 0 } else { u16_at(b, 8).to_u64() }
+            type_named(mut w, k, key, if 32 + n > b.len() { b[0..0] } else { b[32..32 + n] })
+        }
+        .Offered(k) => offered_named(mut w, k, key, u32_at(b, 8))
+        .Piece => piece(mut w, key, b)
+    }
+}
+
+priv fn pick_missed(mut w: Wm, p: PickAsk, key: u32) {
+    match p {
+        .Targets(_) => {}
+        .Type(k) => type_named(mut w, k, key, [])
+        .Offered(k) => offered_named(mut w, k, key, 0)
+        .Piece => if w.picks.incoming.find_index({ x => x.id == key }) is .Some(i) { end_incoming(mut w, i) }
+    }
+}
+
+/// The types an X client has. Those with a name of their own in X are known;
+/// of the others the names are asked.
+priv fn targets(mut w: Wm, k: u64, b: [u8]) {
+    let v = value(b)
+    if v.kind != ATOM || v.format != 32 { return }
+    let round = w.picks.picks[k].round
+    w.picks.picks[k].types.clear()
+    w.picks.picks[k].unnamed = 0
+    // Long lists are of no real program.
+    for i in 0..std.num.min(v.words(), 256) { add_type(mut w, k, round, v.word(b, i)) }
+    if w.picks.picks[k].unnamed == 0 { types_known(mut w, k) }
+}
+
+priv fn add_type(mut w: Wm, k: u64, round: u32, atom: u32) {
+    let mime: str = match w.atoms.name(atom) {
+        .Some(.Utf8) => "text/plain;charset=utf-8"
+        .Some(.Text) => "text/plain"
+        .Some(_) => return
+        // The protocol's own names are no types of content.
+        .None => if atom <= WM_TRANSIENT_FOR { return } else { "" }
+    }
+    if mime.is_empty() {
+        w.out.plain(.AtomName, atom)
+        expect(mut w, round, .Pick(.Type(k)))
+        w.picks.picks[k].unnamed += 1
+    }
+    w.picks.picks[k].types.push(Kind { mime, atom })
+}
+
+/// Names come in the order they were asked for, which is the list's.
+priv fn type_named(mut w: Wm, k: u64, round: u32, name: [u8]) {
+    if w.picks.picks[k].round != round || w.picks.picks[k].unnamed == 0 { return }
+    let i = w.picks.picks[k].types.find_index({ t => t.mime.is_empty() }) ?? 0
+    let good = name.len() <= 255 && name.is_valid_utf8() && name.find_byte(0, name.len(), '/') < name.len() && name.find_byte(0, name.len(), 0) == name.len()
+    w.picks.picks[k].types[i].mime = if good { std.bytes.to_str(name) ?? "-" } else { "-" }
+    w.picks.picks[k].unnamed -= 1
+    if w.picks.picks[k].unnamed == 0 { types_known(mut w, k) }
+}
+
+priv fn types_known(mut w: Wm, k: u64) {
+    let all = std.mem.take(mut w.picks.picks[k].types)
+    let kept: Vec<Kind> = []
+    for t in move all {
+        if t.mime.len() < 2 || kept.len() >= MOST_TYPES || kept.any({ x => x.mime == t.mime }) { continue }
+        kept.push(move t)
+    }
+    w.picks.picks[k].types = kept
+    w.picks.picks[k].named = true
+    w.news.push(if k == DRAGGED { .DragTypes } else { .Picked(k) })
+}
+
+/// Begins a copy of what an X client has as `mime`. 0: there will be none.
+pub fn Wm.paste(mut w: Wm, k: u64, mime: str) -> u32 {
+    let .Client(owner) = w.picks.picks[k].owner else { return 0 }
+    let .Some(t) = w.picks.picks[k].types.find_index({ t => t.mime == mime }) else { return 0 }
+    if !(w.phase is .Ready) || w.picks.incoming.count({ x => x.pick == k }) >= MOST_INCOMING { return 0 }
+    let id = next_copy(mut w)
+    w.picks.incoming.push(Incoming { id, pick: k, round: w.picks.picks[k].round, owner, target: w.picks.picks[k].types[t].atom, last: w.now })
+    start_queued(mut w)
+    id
+}
+
+priv fn next_copy(mut w: Wm) -> u32 {
+    w.picks.ids = if w.picks.ids == std.u32.MAX { 1 } else { w.picks.ids + 1 }
+    w.picks.ids
+}
+
+priv fn start_queued(mut w: Wm) {
+    for i in 0..w.picks.incoming.len() {
+        if !(w.picks.incoming[i].step is .Queued) { continue }
+        let owner = w.picks.incoming[i].owner
+        if w.picks.incoming.count({ x => !(x.step is .Queued) && x.owner & ~w.mask == owner & ~w.mask }) >= MOST_AT_ONCE { continue }
+        let window = fresh(mut w)
+        w.picks.incoming[i].window = window
+        w.picks.incoming[i].step = .Asked
+        w.picks.incoming[i].last = w.now
+        let k = w.picks.incoming[i].pick
+        w.out.create_window(window, w.root, Box4 { w: 1, h: 1 }, 0, 0, 0, PROPERTY)
+        w.out.convert(window, w.picks.picks[k].atom, w.picks.incoming[i].target, w.atoms.of(.Transfer), w.picks.picks[k].time)
+    }
+}
+
+priv fn end_incoming(mut w: Wm, i: u64) {
+    let (id, window) = (w.picks.incoming[i].id, w.picks.incoming[i].window)
+    let _ = w.picks.incoming.try_remove(i)
+    if window != 0 { w.out.plain(.Destroy, window) }
+    w.news.push(.Ended(id))
+    start_queued(mut w)
+}
+
+priv fn read_piece(mut w: Wm, i: u64) {
+    w.picks.incoming[i].step = .Reading
+    w.picks.incoming[i].last = w.now
+    w.out.get(w.picks.incoming[i].window, w.atoms.of(.Transfer), w.picks.incoming[i].from, (PIECE / 4).to_u32(), false)
+    expect(mut w, w.picks.incoming[i].id, .Pick(.Piece))
+}
+
+priv fn piece(mut w: Wm, id: u32, b: [u8]) {
+    let .Some(i) = w.picks.incoming.find_index({ x => x.id == id }) else { return }
+    if !(w.picks.incoming[i].step is .Reading) { return }
+    let v = value(b)
+    w.picks.incoming[i].last = w.now
+    if v.format != 0 && v.kind == w.atoms.of(.Incr) && !w.picks.incoming[i].parts {
+        w.picks.incoming[i].parts = true
+        return next_part(mut w, i)
+    }
+    if v.len == 0 { return end_incoming(mut w, i) }
+    w.picks.incoming[i].more = v.more > 0
+    // A piece that is followed by another is a whole number of words.
+    w.picks.incoming[i].from += (v.len / 4).to_u32()
+    w.picks.incoming[i].data.clear()
+    w.picks.incoming[i].data.push_bytes(v.bytes(b))
+    w.picks.incoming[i].step = .Full
+    w.news.push(.Piece(id))
+}
+
+/// Deleting the property is what asks the owner for its next part.
+priv fn next_part(mut w: Wm, i: u64) {
+    w.picks.incoming[i].from = 0
+    w.picks.incoming[i].step = .Next
+    w.out.unset(w.picks.incoming[i].window, w.atoms.of(.Transfer))
+}
+
+/// The bytes of a copy that are there to be passed on.
+pub fn Wm.piece(w: Wm, id: u32) -> [u8] {
+    let i = w.picks.incoming.find_index({ x => x.id == id }) ?? w.picks.incoming.len()
+    if i == w.picks.incoming.len() { return w.out.bytes[0..0] }
+    w.picks.incoming[i].data
+}
+
+/// They were, all of them.
+pub fn Wm.passed(mut w: Wm, id: u32) {
+    let .Some(i) = w.picks.incoming.find_index({ x => x.id == id }) else { return }
+    if !(w.picks.incoming[i].step is .Full) { return }
+    w.picks.incoming[i].last = w.now
+    w.picks.incoming[i].data.clear()
+    if w.picks.incoming[i].more { read_piece(mut w, i) } else if w.picks.incoming[i].parts { next_part(mut w, i) } else { end_incoming(mut w, i) }
+}
+
+/// Who asked for a copy no longer wants it.
+pub fn Wm.stop(mut w: Wm, id: u32) {
+    if w.picks.incoming.find_index({ x => x.id == id }) is .Some(i) { end_incoming(mut w, i) }
+    if w.picks.outgoing.find_index({ x => x.id == id }) is .Some(i) { end_outgoing(mut w, i) }
+}
+
+/// A property of a window changed that a copy goes through; false: of none.
+priv fn pick_property(mut w: Wm, window: u32, property: u32, deleted: bool) -> bool {
+    if w.picks.incoming.find_index({ x => x.window == window }) is .Some(i) {
+        if !deleted && property == w.atoms.of(.Transfer) && w.picks.incoming[i].step is .Next { read_piece(mut w, i) }
+        return true
+    }
+    if !deleted { return false }
+    let .Some(i) = w.picks.outgoing.find_index({ x => x.parts && x.asker == window && x.property == property }) else { return false }
+    w.picks.outgoing[i].free = true
+    w.picks.outgoing[i].last = w.now
+    write_part(mut w, i)
+    true
+}
+
+priv fn pick_window_gone(mut w: Wm, window: u32) {
+    let i = w.picks.outgoing.len()
+    while i > 0 {
+        i -= 1
+        if w.picks.outgoing[i].asker == window { end_outgoing(mut w, i) }
+    }
+    w.picks.held.retain({ r => r.asker != window })
+}
+
+priv fn refuse_request(mut w: Wm, r: Request) { w.out.given(r.asker, if r.pick < 3 { w.picks.picks[r.pick].atom } else { r.pick.to_u32() }, r.target, 0, r.time) }
+
+/// An X client wants what a selection of this side's has.
+priv fn asked(mut w: Wm, owner: u32, asker: u32, selection: u32, target: u32, property: u32, time: u32) {
+    // Clients from before ICCCM name no property and mean the target.
+    let place = if property == 0 { target } else { property }
+    let k = pick_of(w, selection) ?? 3
+    if k == 3 || w.picks.picks[k].window != owner || !(w.picks.picks[k].owner is .Ours) || !w.picks.open && k != DRAGGED {
+        w.out.given(asker, selection, target, 0, time)
+        return
+    }
+    let r = Request { pick: k, asker, target, property: place, time }
+    match w.atoms.name(target) {
+        .Some(.Timestamp) => {
+            w.out.set(asker, place, INTEGER, [w.picks.picks[k].time])
+            w.out.given(asker, selection, target, place, time)
+            return
+        }
+        // It is moved, not copied; there is nothing to delete here.
+        .Some(.Delete) => return w.out.given(asker, selection, target, place, time)
+        _ => {}
+    }
+    if w.picks.picks[k].named { return serve(mut w, r) }
+    if w.picks.held.len() >= MOST_HELD { return refuse_request(mut w, r) }
+    w.picks.held.push(r)
+    if w.picks.picks[k].unnamed == 0 { name_types(mut w, k) }
+}
+
+/// Asks for the numbers of the types' names, which most of the time no X
+/// client ever wants to know.
+priv fn name_types(mut w: Wm, k: u64) {
+    let n = w.picks.picks[k].types.len()
+    for i in 0..n {
+        w.out.intern(w.picks.picks[k].types[i].mime)
+        expect(mut w, w.picks.picks[k].round, .Pick(.Offered(k)))
+    }
+    w.picks.picks[k].unnamed = n
+    if n == 0 { all_offered_named(mut w, k) }
+}
+
+priv fn offered_named(mut w: Wm, k: u64, round: u32, atom: u32) {
+    if w.picks.picks[k].round != round || w.picks.picks[k].unnamed == 0 { return }
+    let i = w.picks.picks[k].types.len() - w.picks.picks[k].unnamed
+    let known = match w.picks.picks[k].types[i].mime { "text/plain;charset=utf-8" => w.atoms.of(.Utf8), "text/plain" => w.atoms.of(.Text), _ => atom }
+    w.picks.picks[k].types[i].exact = atom
+    w.picks.picks[k].types[i].atom = known
+    w.picks.picks[k].unnamed -= 1
+    if w.picks.picks[k].unnamed == 0 { all_offered_named(mut w, k) }
+}
+
+priv fn all_offered_named(mut w: Wm, k: u64) {
+    w.picks.picks[k].named = true
+    let all = std.mem.take(mut w.picks.held)
+    for r in all { if r.pick == k { serve(mut w, r) } else { w.picks.held.push(r) } }
+    if k == DRAGGED { enter(mut w) }
+}
+
+priv fn serve(mut w: Wm, r: Request) {
+    let selection = w.picks.picks[r.pick].atom
+    if r.target == w.atoms.of(.Targets) {
+        let all: Vec<u32> = [w.atoms.of(.Targets), w.atoms.of(.Timestamp)]
+        for t in w.picks.picks[r.pick].types { if t.atom != 0 && !all.contains(t.atom) { all.push(t.atom) } }
+        w.out.set(r.asker, r.property, ATOM, all)
+        w.out.given(r.asker, selection, r.target, r.property, r.time)
+        return
+    }
+    let .Some(t) = w.picks.picks[r.pick].types.find_index({ t => r.target != 0 && (t.atom == r.target || t.exact == r.target) }) else { return refuse_request(mut w, r) }
+    // One that asks for the same place again has given up on the first.
+    if w.picks.outgoing.find_index({ x => x.asker == r.asker && x.property == r.property }) is .Some(i) { end_outgoing(mut w, i) }
+    if w.picks.outgoing.len() >= MOST_OUTGOING || w.picks.outgoing.count({ x => x.asker & ~w.mask == r.asker & ~w.mask }) >= MOST_AT_ONCE { return refuse_request(mut w, r) }
+    let id = next_copy(mut w)
+    w.picks.outgoing.push(Outgoing { id, pick: r.pick, mime: w.picks.picks[r.pick].types[t].mime.clone(), asker: r.asker, target: r.target, property: r.property, time: r.time, last: w.now })
+    w.news.push(.Send(id))
+}
+
+priv fn end_outgoing(mut w: Wm, i: u64) {
+    let id = w.picks.outgoing[i].id
+    if !w.picks.outgoing[i].parts && !w.picks.outgoing[i].whole {
+        w.out.given(w.picks.outgoing[i].asker, w.picks.picks[w.picks.outgoing[i].pick].atom, w.picks.outgoing[i].target, 0, w.picks.outgoing[i].time)
+    }
+    let _ = w.picks.outgoing.try_remove(i)
+    w.news.push(.Ended(id))
+}
+
+/// Whether a copy to an X client has room for more bytes.
+pub fn Wm.has_room(w: Wm, id: u32) -> bool {
+    let .Some(i) = w.picks.outgoing.find_index({ x => x.id == id }) else { return false }
+    !w.picks.outgoing[i].whole && w.picks.outgoing[i].data.len() < PIECE
+}
+
+/// More bytes for it; none: that was all.
+pub fn Wm.give(mut w: Wm, id: u32, bytes: [u8]) {
+    let .Some(i) = w.picks.outgoing.find_index({ x => x.id == id }) else { return }
+    w.picks.outgoing[i].last = w.now
+    w.picks.outgoing[i].data.push_bytes(bytes)
+    if bytes.is_empty() { w.picks.outgoing[i].whole = true }
+    if w.picks.outgoing[i].parts { return write_part(mut w, i) }
+    let (asker, property, target, time) = (w.picks.outgoing[i].asker, w.picks.outgoing[i].property, w.picks.outgoing[i].target, w.picks.outgoing[i].time)
+    let selection = w.picks.picks[w.picks.outgoing[i].pick].atom
+    if w.picks.outgoing[i].whole {
+        w.out.set_bytes(asker, property, target, w.picks.outgoing[i].data)
+        w.out.given(asker, selection, target, property, time)
+        end_outgoing(mut w, i)
+    } else if w.picks.outgoing[i].data.len() >= PIECE {
+        // Too much for one piece: the client is told so, and deletes that
+        // word when it wants the first.
+        w.picks.outgoing[i].parts = true
+        w.out.select(asker, PROPERTY)
+        w.out.set(asker, property, w.atoms.of(.Incr), [PIECE.to_u32()])
+        w.out.given(asker, selection, target, property, time)
+    }
+}
+
+priv fn write_part(mut w: Wm, i: u64) {
+    let last = w.picks.outgoing[i].data.is_empty()
+    if !w.picks.outgoing[i].free || last && !w.picks.outgoing[i].whole { return }
+    w.out.set_bytes(w.picks.outgoing[i].asker, w.picks.outgoing[i].property, w.picks.outgoing[i].target, w.picks.outgoing[i].data)
+    w.picks.outgoing[i].data.clear()
+    w.picks.outgoing[i].free = false
+    // An empty piece says that there are no more.
+    if last { end_outgoing(mut w, i) }
+}
+
+/// When the first copy will have been silent for too long.
+pub fn Wm.deadline(w: Wm) -> Option<u64> {
+    let first: Option<u64> = .None
+    for x in w.picks.incoming { first = .Some(std.num.min(first ?? std.u64.MAX, x.last + patience(w, x))) }
+    for x in w.picks.outgoing { first = .Some(std.num.min(first ?? std.u64.MAX, x.last + PATIENCE)) }
+    if w.dnd.over is .Some(o) && o.dropped { first = .Some(std.num.min(first ?? std.u64.MAX, o.last + PATIENCE)) }
+    first
+}
+
+priv fn patience(w: Wm, x: Incoming) -> u64 { if w.picks.picks[x.pick].round == x.round || x.step is .Full { PATIENCE } else { LAST_PATIENCE } }
+
+/// Ends the copies whose other end said nothing for too long.
+pub fn Wm.tick(mut w: Wm) {
+    let i = w.picks.incoming.len()
+    while i > 0 {
+        i -= 1
+        if i < w.picks.incoming.len() && w.now >= w.picks.incoming[i].last + patience(w, w.picks.incoming[i]) { end_incoming(mut w, i) }
+    }
+    i = w.picks.outgoing.len()
+    while i > 0 {
+        i -= 1
+        if w.now >= w.picks.outgoing[i].last + PATIENCE { end_outgoing(mut w, i) }
+    }
+    if w.dnd.over is .Some(o) && o.dropped && w.now >= o.last + PATIENCE { over_ended(mut w, false, .None) }
+}
