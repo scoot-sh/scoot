@@ -29,8 +29,6 @@ priv fn fitting(mut text: scootui.draw.text.Text, words: [u8], run: scootui.draw
     words.len()
 }
 
-priv const DOTS: str = "…"
-
 /// Draws `words` in the box of `line`, cut with an ellipsis when they are too
 /// long for it.
 pub fn paint(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, line: scootui.draw.place.Line, words: [u8], weight: i64, tracking: f32, color: scootkit.tile.Color) {
@@ -40,7 +38,7 @@ pub fn paint(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text,
     let baseline = line.rect.y + text.baseline(line.em, line.rect.h)
     let width = text.tracked(words, run, tracking)
     if width <= line.rect.w { return text.draw(mut on, words, run, tracking, start(line, width), baseline, ink, line.rect) }
-    let dots = std.bytes.of_str(DOTS)
+    let dots: [u8] = b"\xe2\x80\xa6"
     let room = line.rect.w.to_f32() - text.advance(0x2026, run) - tracking
     let shown = words[..fitting(mut text, words, run, tracking, room)]
     width = text.tracked(shown, run, tracking)

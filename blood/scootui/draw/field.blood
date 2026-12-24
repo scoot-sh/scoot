@@ -35,6 +35,7 @@ pub struct Field {
     seen: Option<Seen>
     /// Whether the last look was one of a change.
     moved: bool
+    /// The keyboard layout's name.
     layout: Vec<u8>
     lit: scootui.draw.ease.Flip
     ring: scootui.draw.ease.Flip
@@ -134,9 +135,10 @@ priv fn dim(look: scootui.draw.look.Look) -> scootkit.tile.Color { if look.high_
 /// and in how many milliseconds it will by itself.
 pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) -> (bool, Option<u64>) {
     let seen = Seen { state: card.state, mask: card.mask, end: end_of(card), shake: shake(card, f.shape.scale), still: card.reduced_motion }
-    let changed = f.moved || f.seen != .Some(seen) || !f.layout.view_of().eq(std.bytes.of_str(card.layout))
-    f.layout.clear()
-    f.layout.push_str(card.layout)
+    f.label.clear()
+    f.label.push_str(card.layout)
+    let changed = f.moved || f.seen != .Some(seen) || !f.layout.view_of().eq(f.label)
+    std.mem.swap(mut f.layout, mut f.label)
     f.follow(look, card, now)
     f.seen = .Some(seen)
     f.moved = f.lit.moving(now) || f.ring.moving(now) || f.toning.moving(now) || f.blank.moving(now) || f.caps.moving(now) || f.off.moving(now) || f.dots.len() > 0
@@ -275,7 +277,7 @@ pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: sco
         on.fill(scootui.draw.layer.rounded(caret, shape.px(1)), scootui.draw.layer.solid(look.accent))
     }
     let end = f.paint_end(mut on, look, card, shape, left, middle, now)
-    if card.layout != "" { f.badge(mut on, mut text, look, card.layout, shape, left + shape.right, end, middle) }
+    if card.layout != "" { f.badge(mut on, mut text, look, shape, left + shape.right, end, middle) }
 }
 
 priv fn Field.capsule(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, dark: bool, body: scootui.draw.layer.Rounded, lit: f32, now: u64) {
@@ -302,8 +304,8 @@ priv fn Field.placeholder(f: Field, mut on: scootui.draw.layer.Layer, mut text: 
     let alpha = scootui.draw.layer.of(scootui.draw.layer.of(if look.high_contrast { 255 } else { 191 }, f.dimmed(look, now)), shown)
     let run = scootui.draw.text.Run { em: shape.px(if shape.height == shape.px(44) { 14 } else { 15 }).to_f32(), weight: 400 }
     let clip = scootui.draw.geom.Rect { x: left + shape.lead, y: 0, w: scootui.draw.geom.less(shape.right, shape.lead), h: on.height }
-    let words = if card.state == .Lockout { "Locked" } else { "Password" }
-    text.draw(mut on, std.bytes.of_str(words), run, 0.0, clip.x, top + text.baseline(run.em, shape.height), scootui.draw.layer.solid(scootui.draw.geom.mix(f.fill, look.foreground, alpha)), clip)
+    let words: [u8] = if card.state == .Lockout { b"Locked" } else { b"Password" }
+    text.draw(mut on, words, run, 0.0, clip.x, top + text.baseline(run.em, shape.height), scootui.draw.layer.solid(scootui.draw.geom.mix(f.fill, look.foreground, alpha)), clip)
 }
 
 priv fn Field.paint_dots(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, left: i64, middle: i64, now: u64) {
@@ -344,8 +346,8 @@ priv fn Field.paint_end(f: Field, mut on: scootui.draw.layer.Layer, look: scootu
 }
 
 /// The layout's badge between `from` and `to`, at the right.
-priv fn Field.badge(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, layout: str, shape: scootui.draw.shape.Shape, from: i64, to: i64, middle: i64) {
-    code(std.bytes.of_str(layout), mut f.label)
+priv fn Field.badge(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, shape: scootui.draw.shape.Shape, from: i64, to: i64, middle: i64) {
+    code(f.layout, mut f.label)
     if f.label.len() == 0 { return }
     let run = scootui.draw.text.Run { em: shape.px(11).to_f32(), weight: 600, tabular: true }
     let tracking = run.em * 0.04
@@ -410,7 +412,7 @@ pub fn Field.caps_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text:
     if !says_caps(card) { return }
     let row = scootui.draw.geom.Rect { x, y: f.own_row(share, y), w: f.shape.width, h: f.shape.px(20) }
     let run = scootui.draw.text.Run { em: f.shape.px(14).to_f32(), weight: 500 }
-    let words = std.bytes.of_str("Caps Lock is on")
+    let words: [u8] = b"Caps Lock is on"
     f.label.clear()
     if text.measure(words, run) <= row.w { f.label.push_str("Caps Lock is on") } else { text.cut(words, run, row.w, mut f.label) }
     text.draw(mut on, f.label, run, 0.0, row.x, row.y + text.baseline(run.em, row.h), scootui.draw.layer.solid(look.foreground), row)

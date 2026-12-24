@@ -1,0 +1,237 @@
+/// The whole screen. Its checksums are of frames that the Rust program painted
+/// the same, byte for byte (bench/lock-pixels-rust).
+namespace scootui.draw.screen_tests
+
+const FONT: str = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
+
+fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+    let text = scootui.draw.text.Text.open(FONT, true)?
+    scootui.draw.screen.Kit.new(look, move text, "steve", "Steve Yackey")
+}
+
+fn idle() -> scootui.draw.card.Card {
+    scootui.draw.card.Card { name: "Steve Yackey", state: .Idle, mask: scootui.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false }
+}
+
+fn noon() -> scootui.draw.clock.Clock {
+    let c = scootui.draw.clock.Clock.new()
+    let _ = c.set(scootui.draw.clock.Local { hour: 12, minute: 34, weekday: 3, month: 9, day: 28 }, .H24)
+    c
+}
+
+const BOTH: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
+const CARD: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: false, card: true }
+
+/// The ground, the clock, and the card in five states.
+const GOLD: [u64; 6] = [6660886351514267822, 8555758022020126232, 9928256829563792847, 13616284814644019383, 1902487523564049615, 2279198327579498915]
+
+fn sum(bytes: Vec<u8>) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..bytes.len() / 4 { h = (h ^ std.bytes.load_u32_le(bytes, i * 4).to_u64()).wrapping_mul(0x100000001b3) }
+    h
+}
+
+/// Two bands' checksums after both are painted at `now`.
+fn shown(mut s: scootui.draw.screen.Screen, mut k: scootui.draw.screen.Kit, card: scootui.draw.card.Card, now: u64) -> (u64, u64) {
+    for which: u64 in 0..2 { let _ = s.paint(which, BOTH, mut k, noon(), .Some(card), now) }
+    (sum(s.bands[0].layer.pixels), sum(s.bands[1].layer.pixels))
+}
+
+test "the frames are the Rust program's" {
+    provide { std.sys.Host } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let whole: Vec<u8> = []
+        s.strip(.None, 0, 720, mut whole)
+        assert sum(whole) == GOLD[0]
+        let card = idle()
+        let (clock, rest) = shown(mut s, mut k, card, 0)
+        assert clock == GOLD[1]
+        assert rest == GOLD[2]
+        card.state = .Typing
+        card.mask = scootui.line.Mask { chars: 5, caret: 3, all: false }
+        card.caps_lock = true
+        card.layout = "de"
+        card.row = .Line { kind: .Error, text: "That did not work" }
+        assert shown(mut s, mut k, card, 40).1 == GOLD[3]
+        card.state = .Failed
+        card.elapsed_ms = 60
+        assert shown(mut s, mut k, card, 700).1 == GOLD[4]
+        card.state = .Lockout
+        card.row = .Lockout { left_ms: 90_000, pam: .None }
+        assert shown(mut s, mut k, card, 2000).1 == GOLD[5]
+    }
+}
+
+const STATES: [scootui.draw.card.State; 6] = [.Idle, .Typing, .Checking, .Failed, .Lockout, .Disabled]
+const KINDS: [scootui.draw.card.Kind; 4] = [.Info, .Hint, .Warning, .Error]
+
+const LAYOUTS: [str; 3] = ["", "us", "de"]
+const NAMES: [str; 2] = ["Ada", "Steve Yackey"]
+const TEXTS: [str; 3] = ["Short", "Two\nlines", "One that is far too long for a single row under the field, whatever its size"]
+
+fn stir(mut t: std.Tape, mut card: scootui.draw.card.Card) {
+    match t.pick(8) {
+        0 => {
+            card.state = STATES[t.pick(6)]
+            card.elapsed_ms = 0
+        }
+        1 | 2 => {
+            let chars = t.pick(40)
+            card.mask = scootui.line.Mask { chars, caret: t.pick(chars + 1), all: t.pick(4) == 0 }
+        }
+        3 => card.caps_lock = !card.caps_lock
+        4 => card.layout = LAYOUTS[t.pick(3)].clone()
+        5 => {
+            let row: scootui.draw.card.Row = match t.pick(4) {
+                0 => .Empty
+                1 => .Lockout { left_ms: t.pick(130_000), pam: if t.pick(2) == 0 { .None } else { .Some("Wait") } }
+                _ => .Line { kind: KINDS[t.pick(4)], text: TEXTS[t.pick(3)].clone() }
+            }
+            card.row = move row
+        }
+        6 => card.name = NAMES[t.pick(2)].clone()
+        _ => ()
+    }
+}
+
+// What is painted apart must be what painting all of it gives; what changed
+// must be in the damage; and with nothing to wake for, nothing may change.
+test "painting only what changed shows what painting everything would" {
+    provide { std.sys.Host } {
+        let k = kit(scootui.draw.look.Look.default())?
+        verify.property(seed: 31, trials: 25) { mut t =>
+            let (w, h) = [(1000i64, 700i64), (500, 800)][t.pick(2)]
+            let (a, b) = (scootui.draw.screen.Screen.fit(w, h, 1, mut k, .None), scootui.draw.screen.Screen.fit(w, h, 1, mut k, .None))
+            let which: u64 = if a.bands[1].rect.is_empty() { 0 } else { 1 }
+            let card = idle()
+            card.reduced_motion = t.pick(4) == 0
+            let (now, asleep): (u64, bool) = (5, false)
+            let good = true
+            for _ in 0..12 {
+                let quiet = asleep && t.pick(3) == 0
+                if !quiet { stir(mut t, mut card) }
+                let step = [0u64, 9, 40, 130, 400][t.pick(5)]
+                now += step
+                if !quiet { card.elapsed_ms += step }
+                let before = a.bands[which].layer.pixels.clone()
+                let p = a.paint(which, CARD, mut k, noon(), .Some(card), now)
+                b.bands[which].carded = false
+                let q = b.paint(which, CARD, mut k, noon(), .Some(card), now)
+                let after = a.bands[which].layer.pixels
+                if !after.view_of().eq(b.bands[which].layer.pixels) || p.wake != q.wake || q.damage.union(p.damage) != q.damage { good = false }
+                let width = a.bands[which].rect.w
+                for i in 0..after.len() / 4 {
+                    let (x, y) = (i.to_i64() % width, i.to_i64() / width)
+                    if std.bytes.load_u32_le(before, i * 4) != std.bytes.load_u32_le(after, i * 4) && (quiet || !p.damage.holds(x, y)) { good = false }
+                }
+                asleep = p.wake is .None
+            }
+            good
+        }
+    }
+}
+
+test "without a card or a font the screen still stands, and wakes nobody" {
+    provide { std.sys.Host } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let s = scootui.draw.screen.Screen.fit(1000, 700, 1, mut k, .None)
+        let ground = s.bands[1].layer.pixels.clone()
+        let _ = s.paint(1, CARD, mut k, noon(), .Some(idle()), 0)
+        assert !s.bands[1].layer.pixels.view_of().eq(ground)
+        assert s.paint(1, CARD, mut k, noon(), .None, 9).wake is .None && s.bands[1].layer.pixels.view_of().eq(ground)
+        let bare = scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), "steve", "")
+        let t = scootui.draw.screen.Screen.fit(1000, 700, 1, mut bare, .None)
+        let card = idle()
+        card.state = .Typing
+        card.mask = scootui.line.Mask { chars: 3, caret: 3, all: false }
+        assert t.paint(1, CARD, mut bare, noon(), .Some(card), 9).wake is .None && !t.bands[1].layer.pixels.view_of().eq(ground)
+        // No output is too small to be drawn on.
+        for size in [(1i64, 1i64), (3, 900), (900, 3), (120, 90)] {
+            let u = scootui.draw.screen.Screen.fit(size.0, size.1, 1, mut k, .None)
+            for which: u64 in 0..2 { let _ = u.paint(which, BOTH, mut k, noon(), .Some(card), 0) }
+            for band in u.bands { assert band.rect.is_empty() || band.rect.right() <= size.0 && band.rect.bottom() <= size.1 }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn again(mut s: scootui.draw.screen.Screen, which: u64, owes: scootui.draw.screen.Owes, mut k: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: scootui.draw.card.Card, now: u64) {
+    let _ = s.paint(which, owes, mut k, clock, .Some(card), now)
+}
+
+@budget(max_heap_allocs: 0)
+fn tick(mut c: scootui.draw.clock.Clock, minute: u8) -> bool { c.set(scootui.draw.clock.Local { hour: 12, minute, weekday: 3, month: 9, day: 28 }, .H24) }
+
+fn warm(width: i64, height: i64, move k: scootui.draw.screen.Kit) {
+    let s = scootui.draw.screen.Screen.fit(width, height, 1, mut k, .None)
+    let (c, card) = (noon(), idle())
+    card.state = .Typing
+    card.row = .Line { kind: .Hint, text: "Type your password" }
+    card.layout = "de"
+    for which: u64 in 0..2 { let _ = s.paint(which, BOTH, mut k, c, .Some(card), 0) }
+    // Each digit is made ready once.
+    for m: u8 in 0..60 {
+        let _ = c.set(scootui.draw.clock.Local { hour: 12, minute: m, weekday: 3, month: 9, day: 28 }, .H24)
+        let _ = s.paint(0, BOTH, mut k, c, .Some(card), 0)
+    }
+    for i: u64 in 1..30 {
+        card.mask = scootui.line.Mask { chars: i, caret: i, all: false }
+        again(mut s, if s.bands[1].rect.is_empty() { 0 } else { 1 }, CARD, mut k, c, card, i * 30)
+    }
+    for m: u8 in 0..60 {
+        let _ = tick(mut c, m)
+        again(mut s, 0, BOTH, mut k, c, card, 0)
+    }
+}
+
+test "a key and a new minute take no memory" {
+    provide { std.sys.Host } {
+        for size in [(1280i64, 720i64), (500, 800)] { warm(size.0, size.1, kit(scootui.draw.look.Look.default())?) }
+    }
+}
+
+/// A picture of slow waves.
+fn waves(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = []
+    for y in 0..h { for x in 0..w { for v in [x * 5 & 255, y * 7 & 255, (x + y) & 255, 255] { pixels.push(v.to_u8()) } } }
+    image.Image { w, h, pixels }
+}
+
+fn why(bytes: [u8]) -> str { try { let _ = scootui.draw.decode.backdrop(bytes)?; "" } catch { scootui.draw.decode.Refused { why } => why } }
+
+test "a backdrop is taken from a PNG, and nothing else" {
+    let png = try { image.png_encode(waves(30, 20))? } catch { _ => [] }
+    let p = scootui.draw.decode.backdrop(png)?
+    assert p.width == 30 && p.height == 20 && p.pixels[31] == 0xff050702
+    assert why([]) != "" && why(std.bytes.of_str("GIF89a")) != "" && why(png.view_of()[..png.len() / 2]) != ""
+    // One that claims to be larger than is taken.
+    png[18] = 0x7f
+    assert why(png) != ""
+}
+
+test "a login that is no file name reads no file" {
+    let a = scootui.draw.avatar.Avatar.new("x", "")
+    provide { std.sys.Host } {
+        for login in ["", ".", "..", "../x", "a/b"] { assert scootui.draw.decode.face_of(login, mut a) != "" }
+        assert scootui.draw.decode.face_of("nobody-of-this-name", mut a) == ""
+    }
+}
+
+// The glow is laid four pixels at a time, the last few one by one; whichever
+// way the frame is cut, it is the same frame.
+test "strips and any part of them are one frame" {
+    provide { std.sys.Host } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let png = try { image.png_encode(waves(90, 70))? } catch { _ => [] }
+        for picture in [Option<scootui.draw.picture.Picture>.None, .Some(scootui.draw.decode.backdrop(png)?)] {
+            let s = scootui.draw.screen.Screen.fit(701, 460, 1, mut k, picture)
+            let (whole, part): (Vec<u8>, Vec<u8>) = ([], [])
+            s.strip(picture, 0, 460, mut whole)
+            for r in [scootui.draw.geom.Rect { x: 0, y: 0, w: 701, h: 1 }, scootui.draw.geom.Rect { x: 1, y: 3, w: 2, h: 90 }, scootui.draw.geom.Rect { x: 57, y: 200, w: 601, h: 101 }, scootui.draw.geom.Rect { x: 698, y: 0, w: 3, h: 460 }] {
+                s.bake.fill(picture, r, mut part)
+                for y in 0..r.h { for x in 0..r.w { assert std.bytes.load_u32_le(part, ((y * r.w + x) * 4).to_u64()) == std.bytes.load_u32_le(whole, (((y + r.y) * 701 + x + r.x) * 4).to_u64()) } }
+            }
+        }
+    }
+}

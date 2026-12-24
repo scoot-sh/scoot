@@ -47,6 +47,8 @@ priv struct Pieces {
     message: scootui.draw.message.Message
     /// The name, the caps-lock line and the row's order as last painted.
     name: Vec<u8>
+    /// The name as the card has it now.
+    called: Vec<u8>
     caps: bool
     share: scootui.draw.shape.Share
 }
@@ -67,6 +69,7 @@ priv fn Pieces.new(place: scootui.draw.place.Place, kit: Kit, dark: bool, scale:
         field: scootui.draw.field.Field.new(kit.look, dark, scale, place.card.compact),
         message: scootui.draw.message.Message.new(scootui.draw.shape.Shape.new(scale, place.card.compact, false)),
         name: Vec.with_capacity_u8(256),
+        called: Vec.with_capacity_u8(256),
         caps: false,
         share: .Nothing,
     }
@@ -168,14 +171,12 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
     let (said, row_wake) = p.message.say(mut kit.text, card.row, card.reduced_motion, now)
     let (typed, field_wake) = p.field.observe(kit.look, card, now)
     let (share, caps) = (p.message.share(now), scootui.draw.field.says_caps(card))
-    let name = std.bytes.of_str(card.name)
-    let changes = Changes { person: !p.name.view_of().eq(name), field: typed, row: said || share != p.share || caps != p.caps }
+    p.called.clear()
+    p.called.push_str(card.name)
+    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || share != p.share || caps != p.caps }
     p.share = share
     p.caps = caps
-    if changes.person {
-        p.name.clear()
-        p.name.push_str(card.name)
-    }
+    std.mem.swap(mut p.name, mut p.called)
     let wake: Option<u64> = match (row_wake, field_wake) {
         (.Some(a), .Some(b)) => .Some(std.num.min(a, b))
         (.Some(a), .None) => .Some(a)
@@ -192,7 +193,7 @@ priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: K
     }
     if changes.person {
         p.disc.paint(mut on, mut kit.text, kit.look, dark, kit.avatar, place.avatar)
-        scootui.draw.words.paint(mut on, mut kit.text, place.name, std.bytes.of_str(card.name), 500, 0.0, kit.look.foreground)
+        scootui.draw.words.paint(mut on, mut kit.text, place.name, p.name, 500, 0.0, kit.look.foreground)
     }
     if changes.field { p.field.paint(mut on, mut kit.text, kit.look, dark, card, x, y, now) }
     if changes.row {

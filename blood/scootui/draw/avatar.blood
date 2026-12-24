@@ -3,7 +3,7 @@
 namespace scootui.draw.avatar
 
 pub struct Avatar {
-    pub initials: str
+    pub initials: Vec<u8>
     hue: u32
     /// A square BGRA picture, multiplied by its alpha; empty without one.
     square: Vec<u8>
@@ -15,7 +15,7 @@ priv const HUES: [u32; 10] = [28, 55, 150, 178, 205, 232, 258, 282, 310, 345]
 pub fn Avatar.new(login: str, full_name: str) -> Avatar {
     let key = std.text.lower(std.text.trim(login))
     if key == "" { key = "?" }
-    Avatar { initials: initials(if std.text.trim(full_name) == "" { login } else { full_name }), hue: HUES[(hash(std.bytes.of_str(key)) % 10).to_u64()], square: [], side: 0 }
+    Avatar { initials: std.bytes.of_str(initials(if std.text.trim(full_name) == "" { login } else { full_name })), hue: HUES[(hash(std.bytes.of_str(key)) % 10).to_u64()], square: [], side: 0 }
 }
 
 /// Spreads names over the hues: FNV-1a, then stirred so that every bit counts.
@@ -153,7 +153,7 @@ pub fn Disc.new(a: Avatar, look: scootui.draw.look.Look, dark: bool, room: i64, 
 pub fn Disc.paint(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, a: Avatar, place: scootui.draw.geom.Rect) {
     let body = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: place.x + scootui.draw.geom.less(place.w, d.side) / 2, y: place.y + scootui.draw.geom.less(place.h, d.side) / 2, w: d.side, h: d.side }, d.side / 2)
     on.shadow(d.shadow, body, scootui.draw.layer.solid(if dark { scootui.draw.geom.rgb(0, 0, 0) } else { look.foreground }))
-    if d.picture.len() > 0 { on.picture(d.picture, d.side, body.rect.x, body.rect.y) } else { d.letters(mut on, mut text, std.bytes.of_str(a.initials), body) }
+    if d.picture.len() > 0 { on.picture(d.picture, d.side, body.rect.x, body.rect.y) } else { d.letters(mut on, mut text, a.initials, body) }
     on.stroke(body, d.line, scootui.draw.layer.Ink { color: look.foreground, alpha: if look.high_contrast { 77 } else { 26 } })
 }
 

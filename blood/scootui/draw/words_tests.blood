@@ -1,0 +1,72 @@
+/// The words of the screen: the clock's, and those that come from elsewhere.
+namespace scootui.draw.words_tests
+
+fn local(hour: u8, minute: u8, weekday: u8, month: u8, day: u8) -> scootui.draw.clock.Local { scootui.draw.clock.Local { hour, minute, weekday, month, day } }
+
+fn says(v: Vec<u8>, words: str) -> bool { v.view_of().eq(std.bytes.of_str(words)) }
+
+test "the clock reads as people write it" {
+    let c = scootui.draw.clock.Clock.new()
+    assert c.set(local(9, 5, 2, 3, 4), .H24) && says(c.time, "9:05") && says(c.date, "Tuesday, March 4") && says(c.capitals, "TUESDAY, MARCH 4")
+    assert !c.set(local(9, 5, 2, 3, 4), .H24)
+    assert c.set(local(0, 0, 0, 1, 31), .H24) && says(c.time, "0:00") && says(c.date, "Sunday, January 31")
+    assert c.set(local(0, 0, 0, 1, 31), .H12) && says(c.time, "12:00")
+    assert c.set(local(12, 59, 6, 12, 1), .H12) && says(c.time, "12:59") && says(c.date, "Saturday, December 1")
+    assert c.set(local(23, 10, 6, 12, 1), .H12) && says(c.time, "11:10")
+}
+
+test "only the locales that count to twelve do" {
+    for l in ["en_US.UTF-8", "en_US", "en_AU@x", "en_IN.utf8"] { assert scootui.draw.clock.Cycle.of(l) == .H12 }
+    for l in ["", "C", "en", "en_GB.UTF-8", "en_USX", "de_DE.UTF-8"] { assert scootui.draw.clock.Cycle.of(l) == .H24 }
+}
+
+fn bound(words: str, b: scootui.draw.bound.Bound) -> str {
+    let out: Vec<u8> = []
+    scootui.draw.bound.into(std.bytes.of_str(words), b, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
+test "words from elsewhere are made plain" {
+    let m = scootui.draw.bound.MESSAGE
+    assert bound("  a \t b  \n\n  c ", m) == "a b\nc"
+    assert bound("one\ntwo\nthree", m) == "one\ntwo…"
+    assert bound("a\u{202e}b\u{200b}c", m) == "a bc"
+    assert bound("a\nb", scootui.draw.bound.NAME) == "a b" && bound(" \n ", m) == ""
+}
+
+test "no words are longer than the bound, and what is cut shows it" {
+    verify.property(seed: 21, trials: 500) { mut t =>
+        let words = ""
+        for _ in 0..t.pick(260) { words = "${words}${["a", " ", "é", "\n", "語", "\u{1f600}", "\u{7}"][t.pick(7)]}" }
+        for b in [scootui.draw.bound.MESSAGE, scootui.draw.bound.NAME] {
+            let out = bound(words, b)
+            let bytes = std.bytes.of_str(out)
+            if bytes.len() > b.bytes || scootui.draw.text.count(bytes) > b.chars.to_i64() { return false }
+            // Bounding again changes nothing.
+            if bound(out, b) != out { return false }
+        }
+        true
+    }
+}
+
+fn initials(login: str, name: str) -> str { std.text.from_utf8_lossy(scootui.draw.avatar.Avatar.new(login, name).initials) }
+
+test "a person is known by the first and the last of their names" {
+    assert initials("steve", "Steve Yackey") == "SY" && initials("steve", "") == "S" && initials("x", "ada king of lovelace") == "AL"
+    assert initials("", "") == "?" && initials("x", "ßen") == "SS" && initials("x", "e\u{301}va") == "E\u{301}"
+}
+
+test "motion starts at nothing and ends whole, and turns back from where it is" {
+    let spring: scootui.draw.look.Motion = .Spring(1.0)
+    for m in [scootui.draw.look.Motion.Still, .EaseOut, spring] { assert scootui.draw.ease.along(m, 0.0) == 0.0 && scootui.draw.ease.along(m, 1.0) == 1.0 }
+    assert scootui.draw.ease.along(spring, 0.55) > 1.05
+    let f = scootui.draw.ease.Flip.still(false)
+    f.turn(true, 1000, 200, false, .EaseOut)
+    assert f.level(1000, .EaseOut) == 0.0 && f.moving(1199) && !f.moving(1200) && f.level(1200, .EaseOut) == 1.0
+    let half = f.level(1050, .EaseOut)
+    assert half > 0.5 && half < 0.6
+    f.turn(false, 1050, 200, false, .EaseOut)
+    assert f.level(1050, .EaseOut) == half && f.level(1250, .EaseOut) == 0.0
+    // The clock was set back: it waits, and does not run backward.
+    assert f.level(10, .EaseOut) == half
+}

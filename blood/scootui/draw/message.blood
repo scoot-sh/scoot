@@ -34,7 +34,8 @@ priv fn Slot.eased(s: Slot, now: u64) -> f32 {
 pub struct Message {
     shown: Slot
     leaving: Slot
-    /// The next one, while it is made fit.
+    /// The next one as it was given, and made fit.
+    given: Vec<u8>
     next: Vec<u8>
     width: i64
     line: i64
@@ -52,7 +53,7 @@ const ROOM: u64 = 4096
 const HINT: u32 = 219
 
 pub fn Message.new(shape: scootui.draw.shape.Shape) -> Message {
-    Message { shown: Slot.new(), leaving: Slot.new(), next: Vec.with_capacity_u8(ROOM), width: shape.width, line: shape.px(20), em: shape.px(14).to_f32(), moved: false }
+    Message { shown: Slot.new(), leaving: Slot.new(), given: Vec.with_capacity_u8(ROOM), next: Vec.with_capacity_u8(ROOM), width: shape.width, line: shape.px(20), em: shape.px(14).to_f32(), moved: false }
 }
 
 /// Forgets what was shown.
@@ -71,12 +72,12 @@ pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootu
     match row {
         .Empty => m.retire(now)
         .Line { kind, text: words } => {
-            scootui.draw.bound.into(std.bytes.of_str(words), scootui.draw.bound.MESSAGE, mut m.next)
+            m.take(words)
             m.show(mut text, .Said(kind), ms, now)
         }
         .Lockout { left_ms, pam } => {
             let left = std.num.min(left_ms, LONGEST)
-            if pam is .Some(words) { scootui.draw.bound.into(std.bytes.of_str(words), scootui.draw.bound.MESSAGE, mut m.next) }
+            if pam is .Some(words) { m.take(words) }
             if m.next.len() == 0 {
                 count_down(left, mut m.next)
                 wake = next_count(left)
@@ -89,6 +90,12 @@ pub fn Message.say(mut m: Message, mut text: scootui.draw.text.Text, row: scootu
     let before = m.moved
     m.moved = m.shown.moving(now) || m.leaving.moving(now)
     if m.moved { (true, .Some(0)) } else { (before, wake) }
+}
+
+priv fn Message.take(mut m: Message, words: str) {
+    m.given.clear()
+    m.given.push_str(words)
+    scootui.draw.bound.into(m.given, scootui.draw.bound.MESSAGE, mut m.next)
 }
 
 priv fn count_down(left_ms: u64, mut out: Vec<u8>) {
