@@ -265,3 +265,33 @@ test "a dma-buf is known by what the kernel says of it" {
     assert scoot.sys.dma_size_in("pos:\t0\nflags:\t02\nmnt_id:\t9\nino:\t5\nsize:\t65536\n") is .None
     assert scoot.sys.dma_size_in("") is .None && scoot.sys.dma_size_in("\nexp_name:\tx\n") is .None
 }
+
+test "a picture that finds no room for its buffer is let go of" {
+    let e = stage()
+    e.w.most_pools = 5000
+    let have = e.w.clients[0].buffers.len().to_u32()
+    for _ in have..MAX_BUFFERS.to_u32() {
+        scoot.ask.wl_shm_pool_create_buffer(mut e.g.out, POOL, e.g.fresh(), 0, 1, 1, 4, 1)
+        e.g.say(mut e.w)
+    }
+    assert !e.w.clients[0].failed
+    let x = e.g.fresh()
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, IMAGES, x)
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut e.g.out, x, 70, 0, 0, 400, 0, 0)
+    scoot.ask.zwp_linux_buffer_params_v1_create(mut e.g.out, x, 10, 10, XRGB, 0)
+    assert e.go() == "" && e.g.times(x, 1) == 1 && e.w.unused == [1] && e.w.closing == [70]
+}
+
+test "a plane may have fewer rows than the picture, but not the first" {
+    let p = Plane { there: true, stride: 100, offset: 1000 }
+    assert lies_in(p, 100, false, .Some(6000)) && !lies_in(p, 100, true, .Some(6000)) && lies_in(p, 100, true, .Some(11_000))
+    assert !lies_in(p, 100, false, .Some(1099)) && lies_in(p, 100, false, .Some(1100))
+}
+
+test "old clients are told each format once" {
+    let e = stage()
+    e.w.menu = Menu { formats: [Format { code: XRGB, modifier: 5 }, Format { code: XRGB, modifier: LINEAR }, Format { code: XRGB, modifier: IMPLIED }, Format { code: ARGB, modifier: IMPLIED }] }
+    let m = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 40, b"zwp_linux_dmabuf_v1", 1, m)
+    assert e.go() == "" && e.g.times(m, 0) == 2
+}

@@ -167,13 +167,6 @@ if !w.clients[c].line[i].ready || w.waits_behind(c, i, w.clients[c].line[i].surf
 if !w.clients[c].line[i].ready {
 >>>>
 <<<< sync.blood
-        i = 0
-
-====
-        
-
->>>>
-<<<< sync.blood
 if w.clients[c].surfaces[s].shell != h.shell { w.drop_change(c, h.change) } else {
 ====
 if false { w.drop_change(c, h.change) } else {

@@ -305,3 +305,48 @@ test "thousands of buffers cost no more than the last few" {
         h.close()
     } }
 }
+
+/// Blue as video has it: how bright each dot is, and the color of each four.
+priv fn video() -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError, scoot_gl.NoGpu } {
+    let h = house()?
+    h.server.gpu = .Some(scoot.glass.Gpu.open(200, 100)?)
+    h.server.offer_images()
+    let all: Vec<u8> = []
+    for _ in 0..4096 { all.push_u32_le(0x2929_2929) }
+    for _ in 0..2048 { all.push_u32_le(0x6ef0_6ef0) }
+    let (file, memory) = scoot.sys.shared(all)?
+    scoot.sys.close(memory)
+    let fd = h.call()?
+    let m = scoot.sys.Message.new()
+    tell(mut m, fd, opening().bytes, 0, -1)
+    plane(mut m, fd, 6, file, 0, 128)
+    let more = scoot.wire.Out {}
+    scoot.ask.zwp_linux_buffer_params_v1_add(mut more, 6, 0, 1, 16_384, 128, 0, 0)
+    tell(mut m, fd, more.bytes, 0, file)
+    scoot.sys.close(file)
+    let o = scoot.wire.Out {}
+    scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut o, 6, 7, 128, 128, 0x3231_564e, 0)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 8)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut o, 4, 9, 8)
+    scoot.ask.xdg_surface_get_toplevel(mut o, 9, 10)
+    scoot.ask.wl_surface_commit(mut o, 8)
+    say(fd, o)
+    h.run()
+    if h.server.world.windows.len() != 1 { return "no window: ${codes(heard(fd) ?? [], 6)}" }
+    let next = scoot.wire.Out {}
+    scoot.ask.xdg_surface_ack_configure(mut next, 9, h.server.world.clients[0].surfaces[0].asked[0].serial)
+    scoot.ask.wl_surface_attach(mut next, 8, 7, 0, 0)
+    scoot.ask.wl_surface_commit(mut next, 8)
+    say(fd, next)
+    h.run()
+    let is = h.pixel(12, 12)
+    scoot.sys.close(fd)
+    h.close()
+    if is & 0xff > 200 && (is >> 8) & 0xff < 40 && (is >> 16) & 0xff < 40 { "" } else { "it is ${is}" }
+}
+
+test "video comes with its color in a second plane" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) { assert video()? == "" }
+    } }
+}

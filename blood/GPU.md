@@ -49,10 +49,7 @@ picks it. Build time: 35 s clean, the same as before the GPU code came.
 - Speed, power and memory on a GPU, and what reading back costs there.
 - Losing the GPU (reset, suspend). The code falls back to the CPU; only the
   "too large" and "will not start" ways were tried.
-- **Dma-bufs.** They were not imported: nothing here can make one (`udmabuf` is not
-  permitted, and llvmpipe renders to plain memory), so the code could not have been
-  tried even once. `Driver.create_image` and `image_target`, the two calls it
-  needs, are declared and never called.
+- Dma-bufs that a real GPU made. Those of `udmabuf` are imported (`DMABUF.md`).
 
 Mesa opens `/dev/dri/card0` by itself when it finds no real GPU. On a machine
 where somebody's session owns that card, run everything through
@@ -81,7 +78,5 @@ forgotten would not compile. `Glass` could have the second without the first.
 
 1. Try `bench/compositor-compare.sh` with `SCOOT_RENDERER=gpu` on a machine with a
    GPU: pixels, CPU time, memory. If it is not clearly cheaper there, stop.
-2. Import dma-bufs (`linux-dmabuf` with feedback): only that lets a client's
-   GPU buffer be drawn without a copy. Today clients are offered shared memory
-   alone.
+2. Done: a client's dma-buf is drawn without a copy (`DMABUF.md`).
 3. Show without reading back: render into GBM buffers and flip those.

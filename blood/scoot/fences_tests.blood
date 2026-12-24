@@ -63,6 +63,11 @@ test "a client's timeline is waited for without a pause, and told when we are do
         h.server.offer_points([scoot.sys.sealed_not(1)?, node(), node()])
         assert h.server.world.explicit
         let before = open_files()
+        // The kernel gives the lowest number that is free.
+        let (_, probe) = timeline(theirs)
+        let lowest = scoot.sys.take_timeline(h.server.fences.device, probe)
+        scoot.sys.drop_timeline(h.server.fences.device, lowest)
+        scoot.sys.close(probe)
         for early in [true, false] {
             let (ready, a) = timeline(theirs)
             let (done, b) = timeline(theirs)
@@ -101,6 +106,9 @@ test "a client's timeline is waited for without a pause, and told when we are do
         // And what is no timeline is refused.
         let bad = waits_not(mut h)?
         assert bad == [101] && h.is_clean(before)? == ""
+        let (_, last) = timeline(theirs)
+        assert lowest != 0 && scoot.sys.take_timeline(h.server.fences.device, last) == lowest
+        scoot.sys.close(last)
         scoot.sys.close(theirs)
         h.close()
     } }

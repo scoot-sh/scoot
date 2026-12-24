@@ -195,15 +195,14 @@ pub fn World.arrived(mut w: World, key: u64) {
     }
 }
 
-/// Lets take effect whatever may.
+/// Lets take effect whatever may. In the order they came: one can only be in
+/// the way of those after it.
 fn World.move_up(mut w: World, c: u32) {
     let i: u64 = 0
     while i < w.clients[c].line.len() && !w.clients[c].failed {
         if !w.clients[c].line[i].ready || w.waits_behind(c, i, w.clients[c].line[i].surface) { i += 1; continue }
         let .Some(h) = w.clients[c].line.try_remove(i) else { return }
         w.take_effect(c, move h)
-        // It may have let earlier ones go on.
-        i = 0
     }
 }
 

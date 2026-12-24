@@ -83,9 +83,9 @@ and any build of the Rust compositor, whose folder does not fit on the VM's disk
 
 ## Still shaped like Rust, or missing
 
-- **11 of Rust's 40 protocols**: `wp_alpha_modifier`, `wp_content_type`,
+- **10 of Rust's 40 protocols**: `wp_alpha_modifier`, `wp_content_type`,
   `wp_presentation`, `wp_single_pixel_buffer`, `xdg_activation`, `xdg_wm_dialog`,
-  `zwlr_gamma_control`, `zwlr_output_manager`, `zwp_linux_dmabuf`,
+  `zwlr_gamma_control`, `zwlr_output_manager`,
   `zwp_pointer_constraints`, `zwp_relative_pointer`.
 - Looks, animation, XWayland. Moving and resizing floating windows by their own frame.
 - The GPU draws only one output.

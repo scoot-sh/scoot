@@ -229,3 +229,82 @@ test "what a window was when it committed is what counts" {
     assert b.e.w.clients[0].surfaces[s].geometry is .Some(r) && r == Rect.sized(1, 2, 50, 50)
     assert b.e.w.clients[0].surfaces[s].next_geometry is .Some(n) && n == Rect.sized(3, 4, 60, 60)
 }
+
+test "what was committed for a window that is gone is not shown for the next" {
+    let b = bench()
+    b.shows(b.one, 5, 1)
+    scoot.ask.xdg_toplevel_destroy(mut b.e.g.out, b.e.g.ids(.XdgToplevel)[0])
+    b.says()
+    let top = b.e.g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut b.e.g.out, b.x, top)
+    b.says()
+    b.e.w.arrived(b.e.w.asks[0].key)
+    assert b.on_show() == 0 && b.e.w.signals.len() == 1 && b.e.g.released.contains(b.one) && !(b.e.w.windows[0].phase is .Shown)
+}
+
+/// A part of `above`, which acts for itself if `free`.
+priv fn Bench.part(mut b: Bench, above: u32, free: bool) -> (u32, u32) {
+    let s = b.e.g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut b.e.g.out, COMPOSITOR, s)
+    b.says()
+    let sub = b.e.g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut b.e.g.out, SUBCOMPOSITOR, sub, s, above)
+    if free { scoot.ask.wl_subsurface_set_desync(mut b.e.g.out, sub) }
+    b.says()
+    (s, sub)
+}
+
+test "a part that acts for itself does not when what it is on does not" {
+    let b = bench()
+    let (on, _) = b.part(b.s, false)
+    let (top, _) = b.part(on, true)
+    b.e.w.watches_images = true
+    scoot.ask.wl_surface_attach(mut b.e.g.out, top, b.two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, top)
+    // The window's commit would bring that one with it, and waits.
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.e.w.clients[0].line.len() == 2
+    b.e.w.arrived(b.e.w.asks[0].key)
+    assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty()
+}
+
+test "a part that goes is no longer waited for" {
+    let b = bench()
+    let (on, sub) = b.part(b.s, false)
+    b.e.w.watches_images = true
+    scoot.ask.wl_surface_attach(mut b.e.g.out, on, b.two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.e.w.clients[0].line.len() == 2
+    scoot.ask.wl_subsurface_destroy(mut b.e.g.out, sub)
+    scoot.ask.wl_surface_destroy(mut b.e.g.out, on)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty() && b.e.w.windows[0].phase is .Shown
+}
+
+test "a point to be told of is kept with the buffer it came with" {
+    let b = bench()
+    let (on, _) = b.part(b.s, false)
+    let sync = b.e.g.fresh()
+    scoot.ask.wp_linux_drm_syncobj_manager_v1_get_surface(mut b.e.g.out, SYNCS, sync, on)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_acquire_point(mut b.e.g.out, sync, b.ready, 0, 5)
+    scoot.ask.wp_linux_drm_syncobj_surface_v1_set_release_point(mut b.e.g.out, sync, b.done, 0, 9)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, on, b.two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+    b.says()
+    b.e.w.arrived(b.e.w.asks[0].key)
+    // Nothing new to show, only a place; both wait for the window's commit.
+    scoot.ask.wl_surface_damage(mut b.e.g.out, on, 0, 0, 9, 9)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.signals.is_empty()
+    scoot.ask.wl_surface_attach(mut b.e.g.out, on, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, on)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.signals.len() == 1 && b.e.w.signals[0].1 == 9
+}
