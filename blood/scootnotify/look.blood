@@ -141,6 +141,25 @@ pub fn read_look(dir: str) -> Option<Dressed> needs { std.sys.Fs } fails { Unrea
     .Some(d)
 }
 
+/// The look that settings ask for, the user's own keys at `path` over it. At the
+/// `start` a file that cannot be used is passed over; later the running look
+/// stays.
+pub fn dressed(c: Config, path: str, dir: str, start: bool) -> Dressed needs { std.sys.Fs } fails { Unread } {
+    let d = Dressed { look: Look {} }
+    if c.look {
+        let found = try { read_look(dir)? } catch { Unread { why } => {
+            if !start { fail Unread { why } }
+            d.notes.push("${why}: no look layer")
+            .None
+        } }
+        if found is .Some(l) { d = l.clone() } else if !start { d.notes.push("no look layer: built-in defaults apply") } else if d.notes.len() == 0 {
+            d.notes.push(if dir == "" { "no look state dir: no look layer" } else { "no ${dir}/look/notify.toml: no look layer" })
+        }
+    }
+    d.own(c.styled, path)
+    d
+}
+
 /// The keys that a user may set in `notify.toml`, over the session's look.
 pub fn Dressed.own(mut d: Dressed, styled: [Styled], path: str) {
     let told = d.notes.len()

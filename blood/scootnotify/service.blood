@@ -67,6 +67,11 @@ pub struct Service {
     pub wanted: u32 = 0
     pub heard: Vec<Heard> = []
     pub jobs: Vec<Job> = []
+    /// For the screen, if there is one: the cards that came or changed, those
+    /// that went and why, and whether anything did.
+    pub fresh: Vec<u32> = []
+    pub gone: Vec<(u32, Reason)> = []
+    pub moved: bool = false
     priv known: Vec<Known> = []
     priv owed: Vec<Owed> = []
     priv asked: u64 = WHOSE
@@ -227,6 +232,7 @@ pub fn Service.tell(mut s: Service, mut c: dbus.Conn, now: Now) {
     if s.desk.out.len() == 0 { return }
     let out = std.mem.take(mut s.desk.out)
     for o in move out {
+        if !s.headless { s.note(o) }
         match move o {
             .Shown(id) => {
                 let .Some(i) = s.desk.card(id) else { continue }
@@ -275,6 +281,15 @@ pub fn Service.tell(mut s: Service, mut c: dbus.Conn, now: Now) {
             .Run(job) => s.jobs.push(job)
         }
     }
+}
+
+priv fn Service.note(mut s: Service, o: Out) {
+    match o {
+        .Shown(id) => s.fresh.push(id)
+        .Closed { id, reason } => s.gone.push((id, reason))
+        _ => return
+    }
+    s.moved = true
 }
 
 /// A sender must know its id before it hears anything about it.
@@ -381,8 +396,8 @@ pub fn Service.list(s: Service, windows: [Window], mut o: Vec<u8>, now: Now) {
 
 /// The user went to where card `id` came from: its own action, or it is done
 /// with.
-pub fn Service.went(mut s: Service, id: u32, mut c: dbus.Conn, now: Now) {
-    if s.desk.act(id, "default", "") != .Done { let _ = s.desk.dismiss(id) }
+pub fn Service.went(mut s: Service, id: u32, token: str, mut c: dbus.Conn, now: Now) {
+    if s.desk.act(id, "default", token) != .Done { let _ = s.desk.dismiss(id) }
     s.tell(mut c, now)
 }
 

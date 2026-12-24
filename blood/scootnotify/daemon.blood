@@ -17,12 +17,14 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
 /// How long the socket rests when no more clients can be taken in.
 priv const REST: u64 = 1000
+/// The margin around the cards when no scoot says its gap.
+priv const USUAL_GAP: i64 = 12
 
 priv struct House {
     link: dbus.Link
@@ -37,13 +39,20 @@ priv struct House {
     /// Goes off when the hours change, or the clock is set.
     wall: i32 = -1
     wall_at: Option<i64> = .None
+    /// The cards on screen; none without a compositor.
+    screen: Vec<Screen> = []
+    /// The settings in force, their file, and where the look is.
+    c: Config
     config: str
+    looks: str
     ids: str = ""
     line: Vec<u8> = []
     said: Vec<u8> = []
+    /// The compositor said something that is still to be read.
+    listening: bool = false
 }
 
-pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+pub fn serve(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb } {
     std.sys.Process.ignore_sigpipe()
     scootkit.sys.small_pages()
     let why = try { provide { Zone.Here, Kin.Proc } { run(o)? } } catch { Stopped { code, why } => {
@@ -68,7 +77,7 @@ priv fn settings(path: str) -> Config needs { std.sys.Fs, std.os.Libc } fails { 
     parse_config(bytes)?
 }
 
-priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Zone, Kin } fails { Stopped } {
+priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, Zone, Kin } fails { Stopped } {
     let path = o.config ?? default_path()
     let refused = ""
     let config = try { settings(path)? } catch { Refused { why } => {
@@ -76,11 +85,14 @@ priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
         warn("${why}; running on built-in defaults")
         Config {}
     } }
+    let looks = state_dir()
+    let look = dressed(config, path, looks, true) catch { _ => Dressed { look: Look {} } }
+    for n in look.notes { warn(n) }
     let link = join_bus()?
     let server = try { scootkit.control.Server.claim("scootnotify", scootkit.control.socket_path("scootnotify")?)? } catch {
         scootkit.control.Unusable { why } => return stop(1, why)?
     }
-    let h = House { link, s: Service {}, server, launcher: scootkit.proc.Launcher.new(), config: path.clone(), ids: ids_path() }
+    let h = House { link, s: Service {}, server, launcher: scootkit.proc.Launcher.new(), c: config.clone(), config: path.clone(), looks, ids: ids_path() }
     h.s.machine = machine_id()
     if h.ids != "" {
         h.s.desk.ids = Ids.after(read_ids(std.sys.Fs.read(h.ids) ?? Vec<u8>.new()))
@@ -90,10 +102,13 @@ priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
     let start = now()
     h.s.follow(config, start)
     h.icons(config)
-    warn("this build draws no cards: they are kept, told and listed")
+    try {
+        h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP)?)
+        h.s.headless = false
+    } catch { Blind { why } => warn(why) }
     if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, start) }
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
-    while h.settle() {
+    while h.settle()? {
         h.expect(mut turn)
         turn.wait(std.perf.now_ns())
         while turn.next() is .Some((who, how)) { h.woke(who, how) }
@@ -111,11 +126,15 @@ priv fn House.icons(mut h: House, c: Config) {
 
 /// Takes in what came and sends what follows from it. False once the bus is
 /// gone.
-priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Zone, Kin } {
+priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, Zone, Kin } fails { Stopped } {
     let t = now()
     while h.link.conn.next() is .Some(e) { h.s.hear(mut h.link.conn, e, t) }
     h.s.hurry(mut h.link.conn)
     h.s.tick(mut h.link.conn, t)
+    try { h.show(t)? } catch { scootui.shell.Lost { why } => {
+        let _ = why
+        return stop(1, "the compositor went away")?
+    } }
     // On disk before anyone is told of the new numbers.
     if h.s.desk.ids.owed { h.write_ids() }
     if h.s.jobs.len() > 0 {
@@ -132,6 +151,57 @@ priv fn House.settle(mut h: House) -> bool needs { std.sys.Host, std.os.Libc, sc
     !h.link.finish()
 }
 
+/// Brings the screen up to the desk, and does what the user asked for there.
+priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, Zone } fails { scootui.shell.Lost } {
+    if h.screen.len() == 0 { return }
+    let ns = std.perf.now_ns()
+    if h.listening {
+        h.listening = false
+        h.screen[0].sh.read()?
+    }
+    let wishes: Vec<Wish> = []
+    h.screen[0].hear(ns, mut wishes)?
+    for w in wishes { h.grant(w, t) }
+    let taken: Vec<u32> = []
+    h.screen[0].presented(mut taken)
+    for id in taken { h.s.desk.presented(id, t) }
+    h.s.desk.pause(h.screen[0].holds(), t.at)
+    if h.s.moved || h.screen[0].stale || h.screen[0].old(t.wall) {
+        h.s.moved = false
+        let (fresh, gone) = (std.mem.take(mut h.s.fresh), std.mem.take(mut h.s.gone))
+        h.screen[0].refresh(h.s.desk, fresh, gone, ns, t.wall)
+    }
+    h.screen[0].draw(ns)?
+    for id in h.screen[0].moves.landed { let _ = id }
+    h.screen[0].moves.landed.clear()
+    for line in h.screen[0].warnings { warn(line) }
+    h.screen[0].warnings.clear()
+    h.screen[0].sh.flush()?
+}
+
+/// Does what a click asked for.
+priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    match w {
+        .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
+        .ClearAll => h.s.desk.dismiss_all()
+        .Click { .. } => {}
+        .Act { id, key, token } => {
+            if key == "" { h.visit(id, token, t) } else { let _ = h.s.desk.act(id, key, token) }
+        }
+    }
+    h.s.tell(mut h.link.conn, t)
+}
+
+/// Goes to the window that card `id` came from; its app does its own part.
+priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(at) = h.s.desk.card(id) else { return }
+    let c = h.s.desk.cards[at].clone()
+    if find_source(ask_windows(250), c.origin, c.note.entry, c.note.app) is .Some(from) {
+        if scootkit.control.scoot_path() is .Some(path) { let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n") }
+    }
+    h.s.went(id, token, mut h.link.conn, t)
+}
+
 /// Says what the next sleep is to end for.
 priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     turn.clear()
@@ -145,6 +215,10 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     if h.bar.len() > 0 { turn.on(h.bar[0].socket(), scootkit.turn.IN, .Bar) }
     turn.on(h.watch, scootkit.turn.IN, .BarWatch)
     turn.on(h.wall, scootkit.turn.IN, .Wall)
+    if h.screen.len() > 0 {
+        turn.on(h.screen[0].sh.wire.socket, scootkit.turn.IN, .Screen)
+        if h.screen[0].wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
+    }
     alarm(mut turn, .Card, h.s.desk.due())
     alarm(mut turn, .BarTime, h.feed.due())
     alarm(mut turn, .Hurry, if h.s.waits() { .Some(now().at + 10) } else { .None })
@@ -158,7 +232,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
 
 priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if at is .Some(ms) { turn.wake(who, ms * 1_000_000) } else { turn.still(who) } }
 
-priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Zone, Kin } {
+priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, Zone, Kin } {
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
@@ -173,7 +247,8 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.o
         .Bar => h.hear_bar()
         .BarWatch => { if h.appeared() { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry => {}
+        .BarTime | .Card | .Hurry | .Redraw => {}
+        .Screen => h.listening = true
         .Rest => h.server.rested()
     }
     let _ = how
@@ -238,11 +313,7 @@ priv fn House.go(mut h: House, id: Option<u32>, t: Now) needs { std.sys.Host, st
     if id is .None && n == 0 { return say_error(mut h.said, "no notification to go to") }
     let i = if id is .Some(k) { h.s.desk.card(k) } else { Option<u64>.Some(n - 1) }
     let .Some(at) = i else { return say_error(mut h.said, "unknown notification id ${id ?? 0}") }
-    let c = h.s.desk.cards[at].clone()
-    if find_source(ask_windows(250), c.origin, c.note.entry, c.note.app) is .Some(from) {
-        if scootkit.control.scoot_path() is .Some(path) { let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n") }
-    }
-    h.s.went(c.id, mut h.link.conn, t)
+    h.visit(h.s.desk.cards[at].id, "", t)
     done(mut h.said)
 }
 
@@ -258,12 +329,25 @@ priv fn ask_windows(wait: i32) -> Vec<Window> needs { std.sys.Env, std.os.Libc, 
     read_windows(reply) ?? []
 }
 
-priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Host, std.os.Libc, Zone } {
-    if look { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
-    let c = try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) }
-    h.s.follow(c, t)
-    h.icons(c)
+/// Reads the settings and the look again, or the look alone. What is refused
+/// leaves everything as it is.
+priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+    let c = if look { h.c.clone() } else { try { settings(h.config)? } catch { Refused { why } => return say_error(mut h.said, why) } }
+    if look && c.look && !(std.sys.Fs.exists("${h.looks}/look/notify.toml") ?? false) { return say_error(mut h.said, "no look layer is configured, refusing the look-scoped reload") }
+    let d = try { dressed(c, h.config, h.looks, false)? } catch { Unread { why } => return say_error(mut h.said, why) }
+    if look && !c.look { d.notes.insert(0, "look = false in the config: the look layer is not applied") ?? () }
+    for n in d.notes { warn("note: ${n}") }
+    if !look {
+        h.s.follow(c, t)
+        h.icons(c)
+        h.c = c.clone()
+    }
+    if h.screen.len() > 0 {
+        let gap = if look { h.screen[0].gap } else { scootkit.control.layout_gap() ?? h.screen[0].gap }
+        h.screen[0].follow(c, .Some(d.look), gap)
+    }
     done(mut h.said)
+    if look { h.said.clear(); h.said.push_str("{\"type\":\"ok\",\"scope\":\"look\"}\n") }
 }
 
 /// Runs what a rule asks for.

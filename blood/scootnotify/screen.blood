@@ -1,0 +1,626 @@
+/// The cards on the screen: one layer surface that is there only while there is
+/// something on it. What to show comes from the desk; what the user does with
+/// it goes back as wishes.
+namespace scootnotify
+
+/// There is nothing to draw on, or no longer.
+pub struct Blind { pub why: str }
+
+/// A card on its way, drawn once and then only laid down.
+priv struct Sprite {
+    picture: u64
+    id: u32
+    /// Where in the stack its card's corner is.
+    y: i64
+    height: i64
+    hover: Hit
+    layer: scootui.draw.layer.Layer
+}
+
+/// What a click asked for, while the compositor makes the token for it.
+priv struct Click { id: u32, key: str, serial: u32, until: u64 }
+
+/// What the surface was asked to be.
+@derive(Copy, Eq)
+priv struct Place { width: i64, height: i64, margin: [i64; 4] }
+
+pub struct Screen {
+    pub sh: scootui.shell.Shell
+    pub closet: Closet
+    c: Config
+    /// The gap between windows, which the margin is unless told otherwise.
+    pub gap: i64
+    /// Given on the command line.
+    font: str
+    found: scootui.draw.family.Found
+    brush: Brush
+    themes: Option<(scootui.draw.theme.Themes, u64)> = .None
+    pub scene: Scene
+    pub moves: Moves
+    pub grip: Grip = Grip {}
+    sprites: Vec<Sprite> = []
+    band: scootui.draw.layer.Layer
+    surface: u32 = 0
+    place: Place
+    /// It has not said yet that it is so large.
+    waits: Option<u64> = .None
+    scale: i64 = 120
+    dirty: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    /// Where things were on their way in the last picture.
+    swept: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    /// The cards in the last picture, until the compositor took it.
+    showing: Vec<u32> = []
+    taken: Vec<scootui.draw.geom.Rect> = []
+    /// The compositor ended the surface: not again before something changes.
+    refused: bool = false
+    /// The cards are to be laid out again.
+    pub stale: bool = false
+    pub map: Option<Map> = .None
+    pub bells: Vec<BellSpot> = []
+    clicks: Vec<Click> = []
+    warned: bool = false
+    pub warnings: Vec<str> = []
+}
+
+priv const BAND: i64 = 96
+/// How long the compositor may take to say a new size.
+priv const SETTLE: u64 = 100_000_000
+priv const TOKEN: u64 = 200_000_000
+priv const MAX_CLICKS: u64 = 8
+/// Icons may have been installed since the themes were read.
+priv const THEMES_LAST: u64 = 60_000_000_000
+priv const RELABEL_AFTER: u64 = 100
+priv const RELABEL_LEAST: u64 = 250
+
+pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Blind } {
+    let sh = try {
+        let socket = scootui.shell.connect()?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true }, scootui.keyboard.Keyboard.new(std.os.env("LANG") ?? "C"))?
+    } catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
+    if !sh.can_draw() || !sh.can_layer() { fail Blind { why: "no layer surface to draw on: headless" } }
+    let found = try { font_for(font, look)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
+    let s = Screen {
+        sh, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(scootui.draw.text.Text.none()),
+        scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] },
+    }
+    s.say_font()
+    s.dress()
+    s.watch()
+    s
+}
+
+/// The font to draw with: the one given, or the look's.
+priv fn font_for(given: str, look: Look) -> scootui.draw.family.Found needs { std.sys.Host } fails { Blind } {
+    let found = if given != "" { scootui.draw.family.Found { path: given.clone() } } else {
+        let .Some(f) = scootui.draw.family.find(look.font_file, look.font) else { return fail Blind { why: "no font file found" } }
+        f
+    }
+    try { let _ = scootui.draw.font.File.read(found.path)? } catch { scootui.draw.font.Unusable { why } => return fail Blind { why } }
+    found
+}
+
+priv fn Screen.say_font(mut s: Screen) { if s.found.note != "" { s.warnings.push(s.found.note.clone()) } }
+
+/// New settings, or a new look.
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Host } {
+    s.c = c.clone()
+    s.gap = gap
+    if look is .Some(l) {
+        let other = l.font != s.closet.look.font || l.font_file != s.closet.look.font_file || l.title_weight != s.closet.look.title_weight
+        s.closet = Closet.new(l.clone())
+        s.themes = .None
+        if other {
+            try {
+                s.found = font_for(s.font, l)?
+                s.say_font()
+                s.brush = Brush.new(scootui.draw.text.Text.none())
+            } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") }
+        }
+    }
+    s.brush.fresh()
+    s.dress()
+    s.watch()
+    // Pictures may come from other themes.
+    s.scene.art.clear()
+    s.stale = true
+    s.refused = false
+}
+
+/// What follows from settings and look together.
+priv fn Screen.dress(mut s: Screen) {
+    s.moves.stop()
+    s.sprites.clear()
+    let landed = std.mem.take(mut s.moves.landed)
+    s.scene.border = s.c.border.to_i64()
+    s.scene.radius = s.closet.look.card_radius(s.c.radius)
+    s.moves = Moves.new(s.closet.look, s.c.corner, s.scene.radius)
+    s.moves.landed = move landed
+    s.moves.room = s.closet.look.shade.room()
+}
+
+priv fn Screen.watch(mut s: Screen) {
+    if !s.sh.watch_idle(std.num.min(s.c.idle * 1000, 0xffff_ffff).to_u32()) { s.warnings.push("the compositor's idle notifier is v1: expiry never pauses for idle") }
+}
+
+pub fn Screen.is_up(s: Screen) -> bool { s.surface != 0 }
+
+/// Whether time stands still for the cards: someone is at them, or away.
+pub fn Screen.holds(s: Screen) -> bool { s.grip.at is .Some(_) || s.sh.away() }
+
+/// Takes in what the compositor said.
+pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    while s.sh.next()? is .Some(news) { s.heard(news, now, mut wishes) }
+    s.answer_clicks(now, mut wishes)
+}
+
+priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    match news {
+        .Output(_) | .OutputGone(_) => {
+            if s.surface == 0 && s.sh.outputs.len() > 0 && s.refused {
+                s.refused = false
+                s.stale = true
+            }
+        }
+        .Sized(id) => {
+            if id != s.surface { return }
+            s.waits = .None
+            s.dirty = EVERYTHING
+            if s.sh.size(id) is .Some(size) && size.scale120 != s.scale {
+                s.scale = size.scale120
+                s.brush.fresh()
+                s.sprites.clear()
+                s.moves.stop()
+                // Pictures of another size.
+                s.scene.art.clear()
+                s.stale = true
+            }
+        }
+        .Closed(id) => {
+            if id != s.surface { return }
+            s.surface = 0
+            s.refused = true
+            s.forget_surface()
+        }
+        .Pointer { surface, x, y } => {
+            let was = s.grip.at is .Some(_)
+            if surface != s.surface || surface == 0 { s.grip.leave() } else {
+                let (px, py) = (x.to_f64() / 256.0 - s.moves.room[3].to_f64(), y.to_f64() / 256.0 - s.moves.room[0].to_f64())
+                s.grip.move_to(px, py, s.sh.stamp(), s.moves.active())
+            }
+            s.came_or_went(was)
+            if s.grip.drag() is .Some(_) { s.drag(s.grip.drag()) }
+            s.point(now)
+        }
+        .PointerLeft => {
+            let was = s.grip.at is .Some(_)
+            s.grip.leave()
+            s.drag(.None)
+            s.came_or_went(was)
+            s.point(now)
+        }
+        .Button { button, down } => {
+            if s.surface == 0 || s.grip.at is .None { return }
+            s.point(now)
+            let wish = if down { s.grip.down(button, s.scene.hover, s.sh.pressed(), s.sh.stamp()) } else { s.grip.up(button, s.scene.stack, s.sh.stamp()) }
+            if !down { s.drag(.None) }
+            if wish is .Some(w) {
+                if w is .Click { id, key, serial } {
+                    if s.clicks.len() < MAX_CLICKS { s.clicks.push(Click { id, key: key.clone(), serial, until: 0 }) }
+                } else { wishes.push(w.clone()) }
+            }
+            s.point(now)
+        }
+        _ => {}
+    }
+    let _ = now
+}
+
+pub const EVERYTHING: scootui.draw.geom.Rect = scootui.draw.geom.Rect { x: 0, y: 0, w: 32767, h: 32767 }
+
+/// A deck opens under the pointer.
+priv fn Screen.came_or_went(mut s: Screen, was: bool) { if s.c.deck && was != (s.grip.at is .Some(_)) { s.stale = true } }
+
+/// Marks what is under the pointer.
+priv fn Screen.point(mut s: Screen, now: u64) {
+    let hit = s.grip.over(s.scene.stack, s.moves, now)
+    if hit == s.scene.hover { return }
+    s.touch_up(s.scene.hover)
+    s.scene.hover = hit
+    s.touch_up(hit)
+}
+
+/// What looks different when the pointer is on it is drawn again.
+priv fn Screen.touch_up(mut s: Screen, hit: Hit) {
+    match hit {
+        .Nothing => {}
+        .Card { id, .. } => { if s.scene.stack.cards.find_index({ c => c.id == id }) is .Some(i) { s.redraw(s.scene.stack.cards[i].rect) } }
+        .Pill => { if s.scene.stack.pill is .Some(p) { s.redraw(p.rect) } }
+    }
+}
+
+priv fn Screen.redraw(mut s: Screen, r: Rect) { s.dirty = s.dirty.union(s.lens().rect(r)) }
+
+priv fn Screen.drag(mut s: Screen, to: Option<(u32, i64)>) {
+    if s.scene.drag == to { return }
+    for d in [s.scene.drag, to] {
+        let .Some((id, by)) = d else { continue }
+        let .Some(i) = s.scene.stack.cards.find_index({ c => c.id == id }) else { continue }
+        let lens = s.lens()
+        lens.x += lens.px(by)
+        s.dirty = s.dirty.union(s.scene.reach(s.closet.look, s.scene.stack.cards[i].rect, lens))
+        // Where it was not before, or is no more.
+        s.dirty = s.dirty.union(s.scene.reach(s.closet.look, s.scene.stack.cards[i].rect, s.lens()))
+    }
+    s.scene.drag = to
+}
+
+/// From the stack to the surface.
+priv fn Screen.lens(s: Screen) -> Lens {
+    let l = Lens { scale: s.scale, left: s.moves.room[3], top: s.moves.room[0] }
+    if s.c.corner.edge == .Bottom && s.moves.active() { l.y = std.num.max(l.px(s.place.height) - l.px(s.scene.stack.height + s.moves.room[0] + s.moves.room[2]), 0) }
+    l
+}
+
+/// Asks for a token for each click, one after another, and passes them on.
+priv fn Screen.answer_clicks(mut s: Screen, now: u64, mut wishes: Vec<Wish>) {
+    while s.clicks.len() > 0 {
+        if s.clicks[0].until == 0 && s.surface != 0 && s.sh.ask_token(s.surface, s.clicks[0].serial) {
+            s.clicks[0].until = now + TOKEN
+            return
+        }
+        let token = s.sh.granted()
+        if token is .None && s.clicks[0].until > now { return }
+        s.sh.drop_token()
+        let .Some(c) = s.clicks.try_remove(0) else { return }
+        wishes.push(.Act { id: c.id, key: c.key.clone(), token: token ?? "" })
+    }
+}
+
+/// When there is something to do though nobody said anything, in nanoseconds.
+pub fn Screen.wakes(s: Screen, now: u64, wall: u64) -> Option<u64> {
+    let first: Option<u64> = .None
+    if s.surface != 0 && s.scene.stack.stale is .Some(at) {
+        first = .Some(now + std.num.max(at + RELABEL_AFTER - std.num.min(at + RELABEL_AFTER, wall), RELABEL_LEAST) * 1_000_000)
+    }
+    if s.waits is .Some(at) { first = .Some(std.num.min(first ?? at, at)) }
+    if s.clicks.len() > 0 && s.clicks[0].until > 0 { first = .Some(std.num.min(first ?? s.clicks[0].until, s.clicks[0].until)) }
+    first
+}
+
+/// Whether the times on the cards are to be written anew.
+pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Some(at) { s.surface != 0 && wall >= at + RELABEL_AFTER } else { false } }
+
+/// Lays the desk's cards out again. `fresh` are those that came or changed,
+/// `gone` those that went.
+pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+    s.stale = false
+    if desk.cards.len() == 0 && s.surface == 0 { return }
+    if fresh.len() > 0 { s.refused = false }
+    if desk.cards.len() > 0 && !s.brush.text.is_open() {
+        try { s.brush = Brush.new(scootui.draw.text.Text.in_weights(s.found.path, [400, s.closet.look.title_weight, 700])?) } catch { scootui.draw.font.Unusable { why } => {
+            if !s.warned { s.warnings.push("cannot draw the cards, no font (${why}); they wait for one") }
+            s.warned = true
+            return
+        } }
+        s.warned = false
+    }
+    if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.path) }
+    let stack = stack(desk.cards, s.worn(), mut s.brush.text, wall)
+    let (wear, said): (Vec<Wear>, Vec<Said>) = ([], [])
+    for c in stack.cards {
+        let .Some(i) = desk.card(c.id) else { continue }
+        let n = desk.cards[i].note
+        wear.push(s.closet.wear(n, c.title.x - s.scene.border, c.rect.w - 2 * s.scene.border))
+        said.push(Said { id: c.id, body: n.body.clone(), runs: n.runs.clone(), value: (n.value ?? 0).to_i64() })
+    }
+    let changed = stack != s.scene.stack || wear != s.scene.wear || said != s.scene.said
+    if s.portray(desk, stack, fresh, now) || changed { s.dirty = EVERYTHING }
+    if changed {
+        s.turn(stack, now, gone)
+        s.scene.stack = move stack
+        s.scene.wear = move wear
+        s.scene.said = move said
+        s.scene.sheets.clear()
+        for i in 0..s.scene.stack.sheets.len() { s.scene.sheets.push(s.closet.sheet((s.scene.stack.sheets.len() - i).to_u32())) }
+        s.grip.let_go()
+        s.drag(s.grip.drag())
+        for m in s.moves.movers { s.paint_mover(m.picture, m.id) }
+    } else if fresh.len() > 0 { for m in s.moves.movers { s.paint_mover(m.picture, m.id) } }
+    s.scene.touch = s.sh.can_touch()
+    s.settle()
+    s.point(now)
+}
+
+priv fn Screen.worn(s: Screen) -> Dress {
+    let l = s.closet.look
+    Dress {
+        em: l.font_size.to_f32(), width: s.c.width.to_i64(), border: s.scene.border, radius: s.scene.radius, visible: s.c.visible, body_lines: s.c.body_lines,
+        relative: s.c.relative, twelve: s.c.twelve_hours, left: s.c.corner.left, deck: s.c.deck && s.grip.at is .None, pill: l.pill, dot: l.mark == .Dot,
+        track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map,
+    }
+}
+
+/// Loads the pictures of cards that lack them. True if there is a new one.
+priv fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32], now: u64) -> bool needs { std.sys.Host, std.os.Libc } {
+    let old = std.mem.take(mut s.scene.art)
+    let news = false
+    for c in stack.cards {
+        let had = if fresh.any({ id => id == c.id }) { Option<u64>.None } else { old.find_index({ a => a.id == c.id }) }
+        if had is .Some(k) {
+            if old.try_remove(k) is .Some(a) { s.scene.art.push(a) }
+            continue
+        }
+        let .Some(i) = desk.card(c.id) else { continue }
+        if s.themes is .Some((_, at)) && now - std.num.min(at, now) > THEMES_LAST { s.themes = .None }
+        if s.themes is .None { s.themes = .Some((scootui.draw.theme.Themes.read(s.closet.look.icons), now)) }
+        if s.themes is .Some((t, _)) { s.scene.art.push(portray(c.id, desk.cards[i].note, t, s.scale)) }
+        news = true
+    }
+    news
+}
+
+/// Sets the cards moving from where they were.
+priv fn Screen.turn(mut s: Screen, next: Stack, now: u64, gone: [(u32, Reason)]) {
+    if !s.moves.on() || s.surface == 0 && next.cards.len() == 0 { return }
+    s.moves.settle(now)
+    s.moves.bell = s.bell(s.place.width, s.place.height)
+    let height = s.moves.height
+    let room = s.moves.room
+    let entry = s.bell(next.width + room[1] + room[3], next.height + room[0] + room[2])
+    // Those that go are drawn as they were.
+    s.moves.turn(s.scene.stack, next, now, gone, entry)
+    for g in s.moves.leavers { if !s.sprites.any({ p => p.picture == g.picture }) { s.paint_leaver(g.picture, g.id) } }
+    let _ = height
+}
+
+/// Where the bell is, seen from a stack whose surface would be so large.
+priv fn Screen.bell(s: Screen, width: i64, height: i64) -> Option<Spot> {
+    let .Some(at) = bell_from(s.bells, s.c.output, s.sh.outputs.len() == 1, s.c.corner, s.margins(), width, height) else { return .None }
+    .Some(Spot { x: at.x - s.moves.room[3].to_f64(), y: at.y - s.moves.room[0].to_f64() })
+}
+
+priv fn Screen.margins(s: Screen) -> [i64; 4] {
+    let margin = if s.c.margin is .Some(m) { m.to_i64() } else { std.num.min(s.gap, 128) }
+    let out: [i64; 4] = [0; 4]
+    for i in 0..4 { out[i] = std.num.max(margin - s.moves.room[i], 0) }
+    out
+}
+
+/// Has the surface be there, as large as the cards need, or not at all.
+priv fn Screen.settle(mut s: Screen) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let empty = s.scene.stack.cards.len() == 0
+    if empty && !s.moves.active() { return s.hide() }
+    let room = s.moves.room
+    let height = std.num.max(std.num.max(s.scene.stack.height, s.moves.needs()), 1)
+    s.moves.height = height
+    // The last card leaves at the width it had.
+    let width = if empty { s.place.width } else { s.scene.stack.width + room[1] + room[3] }
+    let want = Place { width, height: height + room[0] + room[2], margin: s.margins() }
+    if s.surface != 0 && want == s.place { return }
+    if s.surface == 0 && (s.refused || empty) { return }
+    let at = s.c.corner
+    let wish = scootui.shell.Layer {
+        name: "scootnotify", layer: 3, anchor: (if at.edge == .Top { 1 } else { 2 }) | (if at.left { 4 } else { 8 }),
+        width: want.width, height: want.height, margin: want.margin,
+    }
+    if s.surface == 0 {
+        s.surface = s.sh.layer(s.output(), wish)
+        s.waits = .Some(std.perf.now_ns() + SETTLE * 100)
+    } else {
+        s.sh.dress(s.surface, wish)
+        if want.width != s.place.width || want.height != s.place.height { s.waits = .Some(std.perf.now_ns() + SETTLE) }
+    }
+    s.place = want
+    s.dirty = EVERYTHING
+}
+
+/// The output to show on; 0 leaves it to the compositor.
+priv fn Screen.output(mut s: Screen) -> u32 {
+    let .Some(name) = s.c.output else { return 0 }
+    for o in s.sh.outputs { if o.name == name { return o.id } }
+    if !s.warned { s.warnings.push("output \"${name}\" is gone; showing on the compositor's choice") }
+    s.warned = true
+    0
+}
+
+/// Takes everything down and gives the memory back.
+priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys } {
+    if s.surface != 0 { s.sh.close(s.surface) }
+    s.surface = 0
+    s.forget_surface()
+    s.brush = Brush.new(scootui.draw.text.Text.none())
+    s.themes = .None
+    s.scene.stack = Stack { width: 0 }
+    s.scene.wear = []
+    s.scene.said = []
+    s.scene.art = []
+    s.map = .None
+}
+
+priv fn Screen.forget_surface(mut s: Screen) {
+    s.moves.stop()
+    s.sprites = []
+    s.band = scootui.draw.layer.blank(0, 0)
+    s.showing.clear()
+    s.taken.clear()
+    s.waits = .None
+    s.swept = scootui.draw.geom.NONE
+    s.grip.leave()
+    s.scene.hover = .Nothing
+    s.scene.drag = .None
+}
+
+/// The cards the compositor has taken since the last call: their time begins.
+pub fn Screen.presented(mut s: Screen, mut out: Vec<u32>) {
+    if s.showing.len() == 0 || s.sh.waits(s.surface) { return }
+    for id in s.showing { out.push(id) }
+    s.showing.clear()
+}
+
+/// Draws what is due, if the compositor is ready for it.
+pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    if s.surface == 0 { return }
+    if s.waits is .Some(until) { if now < until { return } }
+    if !s.sh.may(s.surface) { return }
+    let .Some(size) = s.sh.size(s.surface) else { return }
+    s.waits = .None
+    if s.moves.active() {
+        if s.moves.settle(now) {
+            let i = s.sprites.len()
+            while i > 0 {
+                i -= 1
+                let p = s.sprites[i].picture
+                if !s.moves.movers.any({ m => m.picture == p }) && !s.moves.leavers.any({ g => g.picture == p }) { let _ = s.sprites.try_remove(i) }
+            }
+            if !s.moves.active() { s.dirty = EVERYTHING }
+        }
+        s.settle()
+        if s.surface == 0 || s.waits is .Some(_) { return }
+        if s.grip.at is .Some(_) { s.point(now) }
+    }
+    let sweep = s.sweep(now)
+    let dirty = s.dirty.union(sweep).union(s.swept)
+    if dirty.is_empty() { return }
+    let .Some(owed) = s.sh.open(s.surface, dirty, !s.moves.active() && s.grip.at is .None)? else { return }
+    s.swept = sweep
+    s.dirty = scootui.draw.geom.NONE
+    let lens = s.lens()
+    if s.band.width != owed.w || s.band.height != std.num.min(BAND, owed.h) { s.band = scootui.draw.layer.blank(owed.w, std.num.min(BAND, owed.h)) }
+    let y: i64 = 0
+    while y < owed.h {
+        s.band.clear()
+        let part = lens
+        part.x -= owed.x
+        part.y -= owed.y + y
+        s.paint(part, now)
+        let rows = std.num.min(s.band.height, owed.h - y)
+        s.sh.put(s.surface, scootui.draw.geom.Rect { x: owed.x, y: owed.y + y, w: owed.w, h: rows }, s.band.pixels, 0, (owed.w * 4).to_u64())
+        y += rows
+    }
+    s.take_clicks(now)
+    s.sh.show(s.surface)
+    let _ = size
+    s.showing.clear()
+    for c in s.scene.stack.cards { s.showing.push(c.id) }
+    if !s.moves.active() {
+        s.sprites = []
+        if s.grip.at is .None { s.band = scootui.draw.layer.blank(0, 0) }
+    }
+}
+
+/// Paints one band through `lens`.
+priv fn Screen.paint(mut s: Screen, lens: Lens, now: u64) {
+    s.scene.away.clear()
+    for m in s.moves.movers { s.scene.away.push(m.id) }
+    let down = s.pill_down(now)
+    s.brush.scene(mut s.band, s.scene, s.closet.look, lens, down)
+    for g in s.moves.leavers {
+        let .Some(k) = s.sprites.find_index({ p => p.picture == g.picture }) else { continue }
+        s.lay(k, lens, g.x, s.moves.top(g.edge(), s.scene.stack.height), s.moves.pose_away(g, now))
+    }
+    for m in s.moves.movers {
+        let .Some(k) = s.sprites.find_index({ p => p.picture == m.picture }) else { continue }
+        s.lay(k, lens, 0, s.moves.top(m.edge(), s.scene.stack.height), s.moves.pose(m.id, now) ?? AT_REST)
+    }
+}
+
+/// The pill hangs below the last card, wherever that is.
+priv fn Screen.pill_down(s: Screen, now: u64) -> i64 {
+    let n = s.scene.stack.cards.len()
+    if n == 0 { return 0 }
+    if s.moves.pose(s.scene.stack.cards[n - 1].id, now) is .Some(p) { p.y } else { 0 }
+}
+
+/// Lays one picture down with its card's corner at `x`, `y` of the stack.
+priv fn Screen.lay(mut s: Screen, k: u64, lens: Lens, x: i64, y: i64, p: Pose) {
+    // A picture begins with the room around its card, as the surface does.
+    let (left, top) = (lens.x + lens.px(x) + lens.px(p.x), lens.y + lens.px(y) + lens.px(p.y))
+    if p.trim == 0 { return s.band.compose(s.sprites[k].layer, left, top, p.scale.to_f32(), p.alpha) }
+    let resume = s.moves.room[0] + std.num.max(s.sprites[k].height - p.cap, 0)
+    let split = std.num.max(resume - p.trim, 0)
+    let (a, b) = (lens.px(split), lens.px(resume))
+    s.band.lay_rows(s.sprites[k].layer, 0, a, left, top, p.alpha)
+    s.band.lay_rows(s.sprites[k].layer, b, s.sprites[k].layer.height, left, top - (b - a), p.alpha)
+}
+
+/// Where on the surface things are on their way now.
+priv fn Screen.sweep(s: Screen, now: u64) -> scootui.draw.geom.Rect {
+    let all = scootui.draw.geom.NONE
+    if !s.moves.active() { return all }
+    let lens = s.lens()
+    for g in s.moves.leavers { if s.sprites.find_index({ p => p.picture == g.picture }) is .Some(k) { all = all.union(s.covers(k, lens, g.x, s.moves.top(g.edge(), s.scene.stack.height), s.moves.pose_away(g, now))) } }
+    for m in s.moves.movers { if s.sprites.find_index({ p => p.picture == m.picture }) is .Some(k) { all = all.union(s.covers(k, lens, 0, s.moves.top(m.edge(), s.scene.stack.height), s.moves.pose(m.id, now) ?? AT_REST)) } }
+    if s.scene.stack.pill is .Some(p) && s.pill_down(now) != 0 {
+        all = all.union(lens.rect(p.rect.moved(0, s.pill_down(now))))
+        all = all.union(lens.rect(p.rect))
+    }
+    all
+}
+
+priv fn Screen.covers(s: Screen, k: u64, lens: Lens, x: i64, y: i64, p: Pose) -> scootui.draw.geom.Rect {
+    if p.alpha == 0 { return scootui.draw.geom.NONE }
+    let (w, h) = (s.sprites[k].layer.width, s.sprites[k].layer.height)
+    let (left, top) = (lens.x + lens.px(x) + lens.px(p.x), lens.y + lens.px(y) + lens.px(p.y))
+    // Shrunk around its middle, it is never outside itself.
+    scootui.draw.geom.Rect { x: left, y: top, w, h }.meet(EVERYTHING)
+}
+
+/// Draws the picture of a card of the stack that is on its way.
+priv fn Screen.paint_mover(mut s: Screen, picture: u64, id: u32) {
+    let .Some(i) = s.scene.stack.cards.find_index({ c => c.id == id }) else { return }
+    s.paint_sprite(picture, i)
+}
+
+/// Draws the picture of a card of the old stack.
+priv fn Screen.paint_leaver(mut s: Screen, picture: u64, id: u32) {
+    let .Some(i) = s.scene.stack.cards.find_index({ c => c.id == id }) else { return }
+    let hover = s.scene.hover
+    s.scene.hover = .Nothing
+    s.paint_sprite(picture, i)
+    s.scene.hover = hover
+}
+
+priv fn Screen.paint_sprite(mut s: Screen, picture: u64, i: u64) {
+    let c = s.scene.stack.cards[i].rect
+    let room = s.moves.room
+    let lens = Lens { scale: s.scale, left: room[3], top: room[0] }
+    let more = if s.scale == 120 { 0 } else { 1 }
+    let (w, h) = (lens.px(c.w + room[1] + room[3]) + more, lens.px(c.h + room[0] + room[2]) + more)
+    lens.x = 0 - lens.px(c.x)
+    lens.y = 0 - lens.px(c.y)
+    let k = s.sprites.find_index({ p => p.picture == picture }) ?? s.sprites.len()
+    if k < s.sprites.len() { let _ = s.sprites.try_remove(k) }
+    let on = scootui.draw.layer.blank(w, h)
+    s.brush.shadow(mut on, s.scene, i, s.closet.look, lens)
+    s.brush.card(mut on, s.scene, i, s.closet.look, lens)
+    s.sprites.push(Sprite { picture, id: s.scene.stack.cards[i].id, y: c.y, height: c.h, hover: s.scene.hover, layer: on })
+}
+
+/// Tells the compositor where the cards are; what is between them is for the
+/// windows below.
+priv fn Screen.take_clicks(mut s: Screen, now: u64) {
+    let areas: Vec<scootui.draw.geom.Rect> = []
+    let room = s.moves.room
+    let st = s.scene.stack
+    let down = room[0] + s.moves.shift(st.height)
+    if s.c.deck && s.grip.at is .Some(_) && st.cards.len() > 0 { areas.push(scootui.draw.geom.Rect { x: room[3], y: down, w: st.width, h: st.height }) } else {
+        for c in st.cards {
+            let p = s.moves.pose(c.id, now) ?? AT_REST
+            let h = c.rect.h - p.trim
+            let (w1, h1) = ((c.rect.w.to_f64() * p.scale).round().to_i64(), (h.to_f64() * p.scale).round().to_i64())
+            let r = scootui.draw.geom.Rect { x: room[3] + c.rect.x + p.x + (c.rect.w - w1) / 2, y: down + c.rect.y + p.y + (h - h1) / 2, w: w1, h: h1 }
+            scootui.draw.area.add(r, (s.scene.radius.to_f64() * p.scale).round().to_i64(), mut areas)
+        }
+        // The edges below the front card belong to the deck.
+        if st.sheets.len() > 0 && st.cards.len() > 0 {
+            let last = st.cards[st.cards.len() - 1].rect
+            areas.push(scootui.draw.geom.Rect { x: room[3] + last.x, y: down + last.bottom(), w: last.w, h: PEEK * st.sheets.len().to_i64() })
+        }
+        if !s.moves.active() && st.pill is .Some(p) { scootui.draw.area.add(scootui.draw.geom.Rect { x: room[3] + p.rect.x, y: down + p.rect.y, w: p.rect.w, h: p.rect.h }, p.rect.h / 2, mut areas) }
+    }
+    let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: s.place.width, h: s.place.height }
+    for r in mut areas { r = r.meet(whole) }
+    if areas == s.taken { return }
+    s.sh.takes(s.surface, areas)
+    s.taken = move areas
+}

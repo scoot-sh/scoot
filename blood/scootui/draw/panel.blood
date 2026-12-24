@@ -210,12 +210,8 @@ pub fn Layer.compose(mut l: Layer, from: Layer, x: i64, y: i64, scale: f32, alph
     let (w, h) = if plain { (from.width, from.height) } else { (scaled(from.width, scale), scaled(from.height, scale)) }
     let (left, top) = (x + (from.width - w >> 1), y + (from.height - h >> 1))
     let (x0, x1) = (std.num.max(left, 0), std.num.min(left + w, l.width))
+    if plain { return l.lay_rows(from, 0, h, x, y, alpha) }
     for row in std.num.max(top, 0)..std.num.min(top + h, l.height) {
-        if plain {
-            let (s, d) = (((row - top) * from.width + x0 - left) * 4, (row * l.width + x0) * 4)
-            for i in 0..std.num.max(x1 - x0, 0) { l.over(d + i * 4, std.bytes.load_u32_le(from.pixels, (s + i * 4).to_u64()), alpha) }
-            continue
-        }
         let v = tap((row - top) * ((from.height << 16) / h) + (from.height << 16) / h / 2 - 0x8000, from.height)
         let step = (from.width << 16) / w
         for column in x0..x1 {
@@ -228,6 +224,15 @@ pub fn Layer.compose(mut l: Layer, from: Layer, x: i64, y: i64, scale: f32, alph
             }
             l.over((row * l.width + column) * 4, pixel, alpha)
         }
+    }
+}
+
+/// Lays rows `first` to `end` of a layer over this one, its corner at `x`, `y`.
+pub fn Layer.lay_rows(mut l: Layer, from: Layer, first: i64, end: i64, x: i64, y: i64, alpha: u32) {
+    let (x0, x1) = (std.num.max(x, 0), std.num.min(x + from.width, l.width))
+    for row in std.num.max(y + first, 0)..std.num.min(y + end, l.height) {
+        let (s, d) = (((row - y) * from.width + x0 - x) * 4, (row * l.width + x0) * 4)
+        for i in 0..std.num.max(x1 - x0, 0) { l.over(d + i * 4, std.bytes.load_u32_le(from.pixels, (s + i * 4).to_u64()), alpha) }
     }
 }
 
@@ -255,5 +260,19 @@ priv fn Layer.over(mut l: Layer, at: i64, pixel: u32, alpha: u32) {
     l.pixels.put_u32_le(at, laid(std.bytes.load_u32_le(l.pixels, at), if alpha == 255 { pixel } else { dimmed(pixel, alpha) }))
 }
 
+/// A layer with nothing on it.
+pub fn blank(width: i64, height: i64) -> Layer { Layer { pixels: Vec.zeroed_u8((std.num.max(width, 0) * std.num.max(height, 0) * 4).to_u64()), width, height } }
+
 /// Lets nothing be there.
-pub fn Layer.clear(mut l: Layer) { l.pixels.zeroize() }
+pub fn Layer.clear(mut l: Layer) {
+    let length = l.pixels.len()
+    l.pixels.clear()
+    l.pixels.resize_u8(length, 0)
+}
+
+test "an empty layer is as large as before" {
+    let l = blank(3, 2)
+    l.pixels[5] = 9
+    l.clear()
+    assert l.pixels.len() == 24 && l.pixels[5] == 0
+}

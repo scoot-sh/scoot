@@ -7,7 +7,10 @@ namespace scootnotify
 pub struct Lens {
     /// The scale in 120ths.
     pub scale: i64 = 120
-    /// The stack's corner, counted from the layer's, in pixels of the output.
+    /// Room left of the stack and above it.
+    pub left: i64 = 0
+    pub top: i64 = 0
+    /// Where the layer's corner is not the surface's, in pixels of the output.
     pub x: i64 = 0
     pub y: i64 = 0
 }
@@ -22,8 +25,12 @@ pub fn Lens.thick(l: Lens, v: i64) -> i64 { if v <= 0 { 0 } else { std.num.max(l
 
 pub fn Lens.em(l: Lens, em: f32) -> f32 { if l.scale == 120 { em } else { em * (l.scale.to_f64() / 120.0).to_f32() } }
 
+/// The column and the row of the layer for a place in the stack.
+pub fn Lens.column(l: Lens, v: i64) -> i64 { l.x + l.px(l.left + v) }
+pub fn Lens.row(l: Lens, v: i64) -> i64 { l.y + l.px(l.top + v) }
+
 pub fn Lens.rect(l: Lens, r: Rect) -> scootui.draw.geom.Rect {
-    scootui.draw.geom.Rect { x: l.x + l.px(r.x), y: l.y + l.px(r.y), w: l.thick(r.w), h: l.thick(r.h) }
+    scootui.draw.geom.Rect { x: l.column(r.x), y: l.row(r.y), w: l.thick(r.w), h: l.thick(r.h) }
 }
 
 /// Where a part of the card at `card` is.
@@ -48,6 +55,15 @@ pub struct Art {
     pub image: Option<scootui.draw.layer.Picture> = .None
 }
 
+/// What a card has to say. Its rows are bytes of this.
+@derive(Eq)
+pub struct Said {
+    pub id: u32
+    pub body: str
+    pub runs: Vec<Run>
+    pub value: i64
+}
+
 /// Everything there is to see.
 pub struct Scene {
     pub stack: Stack
@@ -55,10 +71,15 @@ pub struct Scene {
     pub wear: Vec<Wear> = []
     /// The ring and the fill of each sheet.
     pub sheets: Vec<(scootkit.tile.Color, scootkit.tile.Color)> = []
+    pub said: Vec<Said> = []
     pub art: Vec<Art> = []
     pub border: i64 = 1
     pub radius: i64 = 14
     pub hover: Hit = .Nothing
+    /// A card under a finger or a held button, and how far it was drawn aside.
+    pub drag: Option<(u32, i64)> = .None
+    /// Cards on their way, which are drawn by themselves.
+    pub away: Vec<u32> = []
     /// Crosses show without a pointer over the card: there is a finger to hit them.
     pub touch: bool = false
 }
@@ -140,12 +161,24 @@ pub fn Scene.reach(s: Scene, l: Look, box: Rect, lens: Lens) -> scootui.draw.geo
     scootui.draw.geom.Rect { x: r.x - side, y: r.y - up, w: r.w + 2 * side, h: r.h + up + down }
 }
 
-/// Paints all but the cards for which `away` says that they are drawn elsewhere.
-pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, cards: [Card], l: Look, lens: Lens, away: |u32| -> bool, pill_down: i64) {
-    for i in 0..s.stack.cards.len() { if !away(s.stack.cards[i].id) { b.shadow(mut on, s, i, l, lens) } }
+/// Paints all but the cards on their way.
+pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: Look, lens: Lens, pill_down: i64) {
+    for i in 0..s.stack.cards.len() { if !s.away.contains(s.stack.cards[i].id) { b.shadow(mut on, s, i, l, s.drawn_aside(i, lens)) } }
     for i in 0..s.stack.sheets.len() { b.sheet(mut on, s, i, l, lens) }
-    for i in 0..s.stack.cards.len() { if !away(s.stack.cards[i].id) { b.card(mut on, s, i, cards, l, lens) } }
+    let held: Option<u64> = .None
+    for i in 0..s.stack.cards.len() {
+        if s.away.contains(s.stack.cards[i].id) { continue }
+        if s.drag is .Some((id, _)) && id == s.stack.cards[i].id { held = .Some(i) } else { b.card(mut on, s, i, l, lens) }
+    }
+    // What a finger holds is over the others.
+    if held is .Some(i) { b.card(mut on, s, i, l, s.drawn_aside(i, lens)) }
     b.pill(mut on, s, l, lens, pill_down)
+}
+
+priv fn Scene.drawn_aside(s: Scene, i: u64, lens: Lens) -> Lens {
+    let l = lens
+    if s.drag is .Some((id, by)) && id == s.stack.cards[i].id { l.x += l.px(by) }
+    l
 }
 
 pub fn Brush.shadow(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
@@ -179,7 +212,7 @@ priv fn solid(c: scootkit.tile.Color) -> scootui.draw.layer.Ink { scootui.draw.l
 
 priv fn face(em: f32, weight: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight } }
 
-pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, cards: [Card], l: Look, lens: Lens) {
+pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
     let c = s.stack.cards[i]
     let w = s.wear[i]
     let whole = lens.rect(c.rect)
@@ -204,7 +237,7 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u
     if c.face is .Full { image, .. } { if image is .Some(p) { s.image(mut on, c.id, lens.on(c.rect, p), lens.px(std.num.min(IMAGE_RADIUS, corner)), w.hover) } }
     if c.face is .Full { foot, .. } {
         let em = lens.em(foot_size(l.font_size.to_f32()))
-        let (x, y) = (lens.x + lens.px(c.rect.x + foot.x), lens.y + lens.px(c.rect.y + foot.y))
+        let (x, y) = (lens.column(c.rect.x + foot.x), lens.row(c.rect.y + foot.y))
         if hovered && foot.go != "" { b.text.draw(mut on, foot.go, face(em, 400), 0.0, x, y, solid(l.foreground), on.all()) }
         else {
             let next = x + b.text.measure(foot.app, face(em, 400))
@@ -230,9 +263,9 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u
     }
     let bold: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
     b.block(mut on, c.title, c.rect, c.summary, bold, Hand { em: lens.em(l.font_size.to_f32()), heavy: l.title_weight, strikes: l.strikes(), track: lens.em(l.title_spacing.to_f32()), ink: l.foreground }, lens)
-    if cards.find_index({ k => k.id == c.id }) is .Some(k) {
-        b.block(mut on, c.body, c.rect, cards[k].note.body, cards[k].note.runs, Hand { em: lens.em(l.font_size.to_f32()), heavy: 700, strikes: 2, track: 0.0, ink: w.body }, lens)
-        if c.face is .Full { bar, .. } { if bar is .Some(p) { progress(mut on, lens.on(c.rect, p), (cards[k].note.value ?? 0).to_i64(), l) } }
+    if s.said.find_index({ k => k.id == c.id }) is .Some(k) {
+        b.block(mut on, c.body, c.rect, s.said[k].body, s.said[k].runs, Hand { em: lens.em(l.font_size.to_f32()), heavy: 700, strikes: 2, track: 0.0, ink: w.body }, lens)
+        if c.face is .Full { bar, .. } { if bar is .Some(p) { progress(mut on, lens.on(c.rect, p), s.said[k].value, l) } }
     }
     if c.face is .Capsule { ring, value } { on.ring(lens.on(c.rect, ring), lens.px(STROKE), value.to_i64(), scootui.draw.layer.Ink { color: l.foreground, alpha: TRACK }, l.accent) }
     for k in 0..c.buttons.len() {
@@ -261,10 +294,10 @@ priv struct Hand {
 priv fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) {
     for i in 0..t.rows.len() {
         let row = t.rows[i]
-        let y = lens.y + lens.px(card.y + t.y + i.to_i64() * t.pitch)
+        let y = lens.row(card.y + t.y + i.to_i64() * t.pitch)
         // Nothing is as high or as deep as twice its size.
         if y < 0 - (h.em * 2.0).to_i64() || y - (h.em * 2.0).to_i64() > on.height { continue }
-        let pen = lens.x + lens.px(card.x + t.x)
+        let pen = lens.column(card.x + t.x)
         let (at, k): (u64, u64) = (row.from, 0)
         let told = row.dots is .None
         while at < row.to || !told {
@@ -363,7 +396,7 @@ priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: 
     let fill = if s.hover == .Pill { l.over(l.hover, HOVER) } else { l.surface }
     let _ = ground(mut on, rounded(r, r.h / 2), lens.thick(std.num.min(s.border, 1)), l.over(l.hairline, HAIRLINE), scootui.draw.layer.flat(fill), scootui.draw.layer.level(l.opacity))
     let run = face(lens.em(foot_size(l.font_size.to_f32())), 400)
-    let (x, y) = (lens.x + lens.px(p.rect.x + PILL_PAD), lens.y + lens.px(p.y + down))
+    let (x, y) = (lens.column(p.rect.x + PILL_PAD), lens.row(p.y + down))
     b.text.draw(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())
     b.text.draw(mut on, CLEAR_ALL, run, 0.0, x + b.text.measure(p.more, run), y, solid(l.foreground), on.all())
 }

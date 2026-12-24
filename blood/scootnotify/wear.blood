@@ -2,6 +2,7 @@
 /// are drawn.
 namespace scootnotify
 
+@derive(Eq)
 pub struct Wear {
     pub ring: scootkit.tile.Color
     pub fill: scootui.draw.layer.Grade
@@ -54,6 +55,11 @@ pub fn Closet.fill(c: Closet) -> scootui.draw.layer.Grade {
     if !c.look.gradient { return scootui.draw.layer.flat(s) }
     if scootkit.hue.luminance(s) < 0.5 { scootui.draw.layer.Grade { top: scootui.draw.geom.mix(s, scootui.draw.geom.rgb(255, 255, 255), 26), bottom: s } }
     else { scootui.draw.layer.Grade { top: s, bottom: scootui.draw.geom.mix(s, scootui.draw.geom.rgb(0, 0, 0), 20) } }
+}
+
+/// The ring and the fill of the edge of a card `level` cards behind the first.
+pub fn Closet.sheet(c: Closet, level: u32) -> (scootkit.tile.Color, scootkit.tile.Color) {
+    (c.look.over(c.look.hairline, HAIRLINE), scootui.draw.geom.mix(c.fill().top, c.look.background, 20 * level))
 }
 
 /// What reads better on `fill`.

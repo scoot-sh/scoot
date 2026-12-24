@@ -1,0 +1,134 @@
+/// The pointer or finger on the stack: what is under it, and what a press, a
+/// pull or a flick comes to. Places are logical pixels of the stack, times the
+/// compositor's milliseconds.
+namespace scootnotify
+
+pub enum Wish {
+    Dismiss(u32)
+    ClearAll
+    /// A button's key, or empty for the card itself.
+    Click { id: u32, key: str, serial: u32 }
+    /// The same, with the token that lets the app raise its window.
+    Act { id: u32, key: str, token: str }
+}
+
+@derive(Copy)
+priv struct Sample { time: u32, x: f64 }
+
+priv struct Press {
+    id: u32
+    part: Part
+    serial: u32
+    from: f64
+    /// Pulled aside so far, once it is a pull.
+    aside: Option<i64> = .None
+    /// Where it was lately, the oldest first.
+    trail: Vec<Sample> = []
+}
+
+pub struct Grip {
+    pub at: Option<(i64, i64)> = .None
+    priv x: f64 = 0.0
+    priv press: Option<Press> = .None
+}
+
+pub const LEFT: u32 = 0x110
+pub const RIGHT: u32 = 0x111
+pub const MIDDLE: u32 = 0x112
+/// How far a press may stray and still be a click.
+priv const SLOP: f64 = 8.0
+/// Pulled over this share of its width, or let go this fast, a card is gone.
+priv const ENOUGH: i64 = 35
+priv const FLICK: f64 = 0.9
+priv const LATELY: u32 = 50
+priv const TRAIL: u64 = 32
+
+/// The card that is pulled aside, and how far.
+pub fn Grip.drag(g: Grip) -> Option<(u32, i64)> {
+    if g.press is .Some(p) { if p.aside is .Some(by) { return .Some((p.id, by)) } }
+    .None
+}
+
+priv fn on(r: Rect, x: i64, y: i64) -> bool { x >= r.x && x < r.x + r.w && y >= r.y && y < r.bottom() }
+
+/// What is under it.
+pub fn Grip.over(g: Grip, s: Stack, m: Moves, now: u64) -> Hit {
+    let .Some((x, y)) = g.at else { return .Nothing }
+    for c in s.cards {
+        let (cx, cy) = m.back(c, x, y - m.shift(s.height), now)
+        if g.drag() is .Some((id, by)) && id == c.id { cx -= by }
+        if !on(c.rect, cx, cy) { continue }
+        let part: Part = .Body
+        if on(c.close.moved(c.rect.x, c.rect.y), cx, cy) { part = .Close } else {
+            if c.buttons.find_index({ b => on(b.rect.moved(c.rect.x, c.rect.y), cx, cy) }) is .Some(k) { part = .Button(k) }
+        }
+        return .Card { id: c.id, part }
+    }
+    if !m.active() && s.pill is .Some(p) { if on(p.rect, x, y) { return .Pill } }
+    .Nothing
+}
+
+/// It is at `x`, `y`. While the cards move nothing is pulled.
+pub fn Grip.move_to(mut g: Grip, x: f64, y: f64, time: u32, moving: bool) {
+    g.at = .Some((x.floor().to_i64(), y.floor().to_i64()))
+    g.x = x
+    if std.mem.take(mut g.press) is .Some(p) {
+        if p.trail.len() >= TRAIL { let _ = p.trail.try_remove(0) }
+        p.trail.push(Sample { time, x })
+        let by = x - p.from
+        if p.aside is .Some(_) || p.part == .Body && by.abs() > SLOP && !moving { p.aside = .Some(by.round().to_i64()) }
+        g.press = .Some(p)
+    }
+}
+
+pub fn Grip.leave(mut g: Grip) {
+    g.at = .None
+    g.press = .None
+}
+
+/// Forgets a pull: the cards under it have changed.
+pub fn Grip.let_go(mut g: Grip) { if g.drag() is .Some(_) { g.press = .None } }
+
+pub fn Grip.down(mut g: Grip, button: u32, hit: Hit, serial: u32, time: u32) -> Option<Wish> {
+    if button == MIDDLE { return .Some(.ClearAll) }
+    if button == RIGHT { return if hit is .Card { id, .. } { .Some(.Dismiss(id)) } else { Option<Wish>.None } }
+    if button != LEFT { return .None }
+    match hit {
+        .Nothing => .None
+        .Pill => .Some(.ClearAll)
+        .Card { id, part } => {
+            if part == .Close { return .Some(.Dismiss(id)) }
+            g.press = .Some(Press { id, part, serial, from: g.x, trail: [Sample { time, x: g.x }] })
+            .None
+        }
+    }
+}
+
+pub fn Grip.up(mut g: Grip, button: u32, s: Stack, time: u32) -> Option<Wish> {
+    if button != LEFT { return .None }
+    let .Some(p) = std.mem.take(mut g.press) else { return .None }
+    let c = s.cards.find_index({ c => c.id == p.id })
+    if p.aside is .Some(by) {
+        let wide = if c is .Some(i) { s.cards[i].rect.w } else { 0 }
+        return if by.abs() >= wide * ENOUGH / 100 || p.speed(time).abs() >= FLICK { .Some(.Dismiss(p.id)) } else { Option<Wish>.None }
+    }
+    if p.part is .Button(k) {
+        let .Some(i) = c else { return .None }
+        if k >= s.cards[i].buttons.len() { return .None }
+        return .Some(.Click { id: p.id, key: s.cards[i].buttons[k].key.clone(), serial: p.serial })
+    }
+    .Some(.Click { id: p.id, key: "", serial: p.serial })
+}
+
+/// Pixels a millisecond, over the last moment; none if it had stopped. The
+/// compositor's clock runs around.
+priv fn Press.speed(p: Press, released: u32) -> f64 {
+    let last = p.trail[p.trail.len() - 1]
+    if std.u32.wrapping_sub(released, last.time) > LATELY { return 0.0 }
+    for s in p.trail {
+        let took = std.u32.wrapping_sub(last.time, s.time)
+        if took > LATELY { continue }
+        return if took == 0 { 0.0 } else { (last.x - s.x) / took.to_f64() }
+    }
+    0.0
+}
