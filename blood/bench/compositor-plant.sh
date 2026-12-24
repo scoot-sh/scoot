@@ -3,10 +3,10 @@
 # sources and runs the tests on each. One that no test notices is a gap.
 #   compositor-plant.sh WORK_DIR [FIRST [LAST]]
 # BUGS names another list, and WITH a command to run the tests under, such as
-# no-card.sh for those of the GPU.
+# no-card.sh for those of the GPU. PACKAGE is the folder they are for.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-bugs=${BUGS:-$here/compositor-bugs.txt} with=${WITH:-}
+bugs=${BUGS:-$here/compositor-bugs.txt} with=${WITH:-} package=${PACKAGE:-scoot}
 work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
 # Without the build cache, which is half a gigabyte, but with the packages.
@@ -14,7 +14,7 @@ tar -C "$here/.." --exclude='.blood/k2*' --exclude=.blood/test-runs -c . | tar -
 # One build cache for all of them.
 export BLOOD_DB=$work/.blood
 run() {
-    said=$(cd "$work/scoot" && timeout 900 $with blood test . --timeout 30 2>&1)
+    said=$(cd "$work/$package" && timeout 900 $with blood test . --timeout 30 2>&1)
     sum=$(grep '^\(ok \)\?listed=' <<< "$said" | tail -1)
 }
 # Without a bug everything must pass, or nothing below means anything.
@@ -31,7 +31,7 @@ for n in $(seq "$first" $((last < count ? last : count))); do
         my ($f, $old, $new) = @b[3 * $n - 3 .. 3 * $n - 1];
         open G, "$src/$f"; my $t = <G>; my $at = index $t, $old;
         die "bug $n does not fit $f\n" if $at < 0;
-        substr($t, $at, length $old) = $new; open H, ">$dst/$f"; print H $t; print $f' "$n" "$bugs" "$here/../scoot" "$work/scoot") || exit 1
+        substr($t, $at, length $old) = $new; open H, ">$dst/$f"; print H $t; print $f' "$n" "$bugs" "$here/../$package" "$work/$package") || exit 1
     [ "$(du -sm "$work" | cut -f1)" -lt "${MOST:-400}" ] || rm -rf "$work"/.blood/k2*
     run
     case "$sum" in
@@ -39,6 +39,6 @@ for n in $(seq "$first" $((last < count ? last : count))); do
     *failed=0*|"") echo "$n $file: DOES NOT BUILD OR RUN: $(grep -m1 rejected <<< "$said" | cut -c1-160)" ;;
     *) echo "$n $file: noticed, $(grep -o 'failed=[0-9]*' <<< "$sum"), by $(grep -m2 "fail cases" <<< "$said" | sed "s/.*failure: //" | cut -c1-110 | paste -sd"|")" ;;
     esac
-    cp "$here/../scoot/$file" "$work/scoot/$file"
+    cp "$here/../$package/$file" "$work/$package/$file"
 done
 echo "not noticed: $missed"

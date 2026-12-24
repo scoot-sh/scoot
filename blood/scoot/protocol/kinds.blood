@@ -125,4 +125,8 @@ pub enum Kind {
     XdgPopup
     XdgToplevelIconManagerV1
     XdgToplevelIconV1
+    ZwpXwaylandKeyboardGrabManagerV1
+    ZwpXwaylandKeyboardGrabV1
+    XwaylandShellV1
+    XwaylandSurfaceV1
 }
