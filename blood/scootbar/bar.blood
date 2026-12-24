@@ -46,7 +46,7 @@ pub struct Bar {
 pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o => o.id == output } }
 
 /// Runs until it is told to stop, or the compositor goes.
-pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, std.os.Errno } {
+pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
     let config = settings(options, true, scootbar.style.GAP)?
     let text = open_font(config.font)?

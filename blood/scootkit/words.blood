@@ -28,6 +28,13 @@ pub fn debug(text: str) -> str {
     out
 }
 
+/// The same without the quotes around it, and with those in it spelled out.
+pub fn escaped(text: str) -> str {
+    let quoted = debug(text)
+    let inner = quoted[1..quoted.len() - 1].clone()
+    inner.replace("'", "\\'")
+}
+
 /// Where `what` first is in `text`.
 pub fn find(text: str, what: str) -> Option<u64> { try { .Some(text.find(what)?) } catch { _ => .None } }
 

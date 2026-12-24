@@ -55,7 +55,7 @@ priv fn ask_compositor(mut c: ipc.Client) -> Heard needs { std.os.Libc, std.sys.
     let reply = try { c.next()? } catch { ipc.Lost { why, .. } => return .Unsure { why: "the compositor did not answer: ${why}" } }
     match reply {
         .None => .Unsure { why: "the compositor closed the connection without replying: it may hold the new look" }
-        .Some(.Reloaded(r)) => if r.look_only { .Took { of: r.clone() } } else { .Refused { why: "the compositor answered the look reload with a plain receipt: refusing it" } }
+        .Some(.Reloaded(r)) => if r.look_only() { .Took { of: r.clone() } } else { .Refused { why: "the compositor answered the look reload with a plain receipt: refusing it" } }
         .Some(.Error { message }) => .Refused { why: if message.contains("unknown variant") && message.contains("reload") { OLD_COMPOSITOR.clone() } else { "the compositor refused the look reload: ${message}" } }
         .Some(other) => .Refused { why: "the compositor answered the look reload with an unexpected reply: ${ipc.encode_response(other)}" }
     }
@@ -90,7 +90,7 @@ priv fn read_reply(l: Line, socket: str, who: str, whose: str) -> Heard {
     let v = try { std.json.Value.parse_bytes(bytes)? } catch { std.json.Bad { at, expected, .. } => return .Refused { why: "unreadable reply from ${who} on ${socket}: expected ${expected} at byte ${at}" } }
     let kind = word_of(v, "type") ?? "(no type)"
     if kind == "ok" {
-        if word_of(v, "scope") == .Some("look") { return .Took { of: ipc.Reloaded {} } }
+        if word_of(v, "scope") == .Some("look") { return .Took { of: ipc.Reloaded { applied: [], refused: [] } } }
         return .Refused { why: "${whose} answered the look reload without its scope receipt: refusing it" }
     }
     if kind != "error" { return .Refused { why: "${whose} answered the look reload with an unexpected reply: ${kind}" } }

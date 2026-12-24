@@ -9,6 +9,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         return provide { looks.Programs, ipc.Wire } { scootctl.halves(given) }
     }
+    if given.len() > 0 && given[0] == "record" { return provide { sys.Sys, scootkit.sys.Sys } { recorded(given.view_of()[1..]) } }
     try { if provide { keys.Xkb } { front.asked(given)? } { return 0 } } catch { front.Failed { why, code } => {
         std.sys.Stdio.eprintln("scoot: ${why}")
         return code
@@ -28,6 +29,23 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     if failed.is_empty() { return 0 }
     std.sys.Stdio.eprintln("scoot: ${failed}")
     1
+}
+
+/// `scoot record`.
+fn recorded(words: [str]) -> u8 needs { sys.Sys, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    std.sys.Process.ignore_sigpipe()
+    let (why, code): (str, u8) = try {
+        match record.parse(words)? {
+            .Help => { std.sys.Stdio.write_out(help.page([])?) ?? () }
+            .Record { output } => record.run(output)?
+        }
+        ("", 0)
+    } catch {
+        scootctl.Usage { why } => (why, 2)
+        record.Refused { why } => (why, 1)
+    }
+    if code != 0 { std.sys.Stdio.eprintln("scoot: ${why}") }
+    code
 }
 
 fn answers(path: str) -> bool needs { std.os.Libc } {

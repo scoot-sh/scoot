@@ -93,7 +93,7 @@ pub fn switcher(w: scoot.world.World, c: scoot.switcher.Cycle, whole: bool) -> i
     let all: Vec<ipc.SwitcherWindow> = []
     for id in c.windows {
         let it = scoot_core.WindowId { n: id }
-        let x = ipc.SwitcherWindow { id, floating: w.layout.is_floating(it), fullscreen: w.layout.is_fullscreen(it), ring: scoot.options.hex(w.look.active) }
+        let x = ipc.SwitcherWindow { id, app_id: "", title: "", output: 0, workspace: 0, columns: 0, floating: w.layout.is_floating(it), fullscreen: w.layout.is_fullscreen(it), ring: scoot.options.hex(w.look.active) }
         if w.window_at(id) is .Some(i) {
             x.app_id = text(w.windows[i].app)
             let n = std.num.min(w.windows[i].title.len(), TITLE)

@@ -17,7 +17,6 @@ pub fn asked(words: [str]) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Fs,
             if odd.len() > 0 { fail Failed { why: scootctl.hinted("flag", odd[0], ["--write"], "scoot --help").why, code: 2 } }
             if rest.is_empty() { say(scoot.settings.default_file())? } else { say("wrote ${place_default()?}\n")? }
         }
-        "record" => fail Failed { why: "`record` is not ported to Blood yet: use the Rust scoot", code: 1 }
         _ => return false
     }
     true

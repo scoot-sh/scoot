@@ -68,7 +68,7 @@ pub fn all_places(c: scootbar.config.Config) -> Vec<scootbar.config.Place> {
 }
 
 /// Why `name` cannot be an output's.
-priv fn wrong_name(name: str) -> str {
+pub fn wrong_name(name: str) -> str {
     if name == "" { return "an output name is not empty" }
     if name.len() > MAX_NAME { return "an output name is at most ${MAX_NAME} bytes" }
     for c in std.bytes.of_str(name) { if c < 32 || c == 127 { return "an output name has no control characters" } }

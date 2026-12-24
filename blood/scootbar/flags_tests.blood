@@ -1,0 +1,81 @@
+namespace scootbar.config
+
+priv fn laid(source: str, line: str) -> Config fails { Refused, scootbar.flags.Usage } {
+    let c = if source == "" { built_in() } else { parse(std.bytes.of_str(source))? }
+    c.source = std.bytes.of_str(source)
+    over(mut c, scootbar.flags.read(line.split(" "))?.given)?
+    c
+}
+
+priv fn clash(source: str, line: str) -> str {
+    try {
+        let _ = laid(source, line)?
+        ""
+    } catch {
+        Refused { why } => "file: ${why}"
+        scootbar.flags.Usage { why } => why
+    }
+}
+
+priv fn names(c: Config, section: scootbar.layout.Section) -> str {
+    let all = ""
+    for p in c.places { if p.section == section { all.push("${if p.marked { "|" } else { " " }}${c.name(p.module)}") } }
+    all
+}
+
+test "every flag is the setting its row names" {
+    // Each flag against a file that says the same.
+    let same: [(str, str)] = [
+        ("--edge bottom", "[bar]\nedge = \"bottom\""), ("--layer overlay", "[bar]\nlayer = \"overlay\""), ("--exclusive false", "[bar]\nexclusive = false"),
+        ("--height 40", "[bar]\nheight = 40"), ("--margin 1,2,3", "[bar]\nmargin = \"1,2,3\""), ("--background #010203", "[colors]\nbackground = \"#010203\""),
+        ("--foreground #0a0B0c", "[colors]\nforeground = \"#0a0b0c\""), ("--font /a", "[bar]\nfont = \"/a\""), ("--font-size 20", "[bar]\nfont-size = 20"),
+        ("--padding 3", "[bar]\npadding = 3"), ("--spacing 5", "[bar]\nspacing = 5"), ("--clock-format %H", "[clock]\nformat = \"%H\""),
+        ("--outputs a,b", "outputs = [\"a\", \"b\"]"), ("--outputs all", "outputs = \"all\""),
+        ("--left tray,|,clock,volume --center power --right media", "left = [\"tray\", \"|\", \"clock\", \"volume\"]\ncenter = [\"power\"]\nright = [\"media\"]")
+    ]
+    let flags = ""
+    for (line, source) in same {
+        flags.push(line)
+        let by_file = parse(std.bytes.of_str(source))?
+        // An empty comment is a file that sets nothing.
+        let by_flag = laid("#", line)?
+        by_flag.source = []
+        assert by_flag == by_file
+        assert line == "--outputs all" || by_flag != parse([])?
+    }
+    for r in scootbar.flags.ROWS { assert r.key == "" || flags.contains(r.flag) }
+}
+
+test "without a file any list given is the whole bar, with one it is that list" {
+    let alone = laid("", "--left clock")?
+    assert names(alone, .Left) == " clock" && names(alone, .Center) == "" && names(alone, .Right) == ""
+    assert alone.look.pill == .Pill
+    let over_file = laid("left = [\"tray\"]\nright = [\"power\", \"|\", \"media\"]", "--left clock")?
+    assert names(over_file, .Left) == " clock" && names(over_file, .Right) == " power|media"
+    // A file with nothing in it is a file.
+    let empty = parse([])?
+    over(mut empty, scootbar.flags.read(["--left", "tray"])?.given)?
+    assert names(empty, .Left) == " tray" && names(empty, .Center) == " clock"
+}
+
+test "an output's own table goes before the flags, and the flags before the rest" {
+    let c = laid("[bar]\nheight = 30\nmargin = \"gap\"\n[output.\"a\"]\nedge = \"bottom\"\nleft = [\"tray\"]", "--height 50 --edge top --margin 3 --left power")?
+    let own = scootbar.outputs.stand_on(c, b"a")
+    assert own.bottom && own.height == 50 && own.margin == [3, 3, 3, 3] && !own.follow_gap
+    assert c.stand.height == 50 && !c.stand.bottom && !scootbar.outputs.follow_gap(c)
+    let places: Vec<Place> = []
+    scootbar.outputs.places_on(c, b"a", mut places)
+    assert places.len() == 1 && places[0].module == .Tray
+}
+
+test "what the file and a flag cannot both have is the flags' fault" {
+    assert clash("left = [\"clock\"]", "--right clock") == "`--right`: `clock` is placed twice; a module goes in one place"
+    assert clash("right = [\"clock\"]", "--left clock") == "`--right`: `clock` is placed twice; a module goes in one place"
+    assert clash("[output.\"a\"]\nheight = 3", "--outputs b") == "`--outputs` with the config file: `a` has an [output] table but is not in `outputs`, so it would never get a bar"
+    assert clash("outputs = [\"b\"]", "--outputs a") == "" && clash("[bar]\nheight = 0", "--height 5").starts_with("file: ")
+}
+
+test "a module only a flag places has its own drawing" {
+    let c = laid("left = [\"clock\"]", "--left power,media")?
+    assert c.power.art != scootbar.view.NO_ART && c.media.own[0] != scootbar.view.NO_ART
+}
