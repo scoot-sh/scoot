@@ -127,6 +127,24 @@ priv fn Text.ready(mut t: Text) {
 /// The clock is thin on a dark ground, where light letters look heavier.
 pub fn time_weight(dark: bool) -> i64 { if dark { 300 } else { 400 } }
 
+/// Whether the font has its weights in one file.
+pub fn Text.varies(t: Text) -> bool { t.is_open() && t.files[0].axis(WGHT) is .Some(_) }
+
+/// The file beside `path` that comes nearest to `weight`, by their names.
+pub fn sibling(path: str, weight: i64) -> str needs { std.sys.Fs } {
+    let .Some((base, tail)) = stem(path) else { return path.clone() }
+    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [path.clone()])
+    for named in NAMES {
+        if weights[weights.len() - 1] == named.0 { continue }
+        let file = "$base-${named.1}$tail"
+        if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
+            weights.push(named.0)
+            paths.push(file)
+        }
+    }
+    paths[nearest(weight, weights)].clone()
+}
+
 priv fn Text.has(t: Text, weight: i64) -> bool {
     for f in t.faces { if f.weight == weight { return true } }
     false

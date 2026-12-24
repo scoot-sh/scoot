@@ -1,0 +1,80 @@
+/// The lines a script gives to choose from.
+namespace scootlaunch.lines
+
+const MAX_BYTES: u64 = 1 << 20
+const MAX_LINES: u64 = 65536
+pub const MAX_LINE: u64 = 4096
+priv const WAIT_NS: u64 = 5_000_000_000
+priv const TAB: u64 = 8
+
+/// Reads `fd` to its end, or for as long as a script may take.
+pub fn read(fd: i32) -> Vec<u8> needs { std.os.Libc, std.sys.Clock } {
+    let out: Vec<u8> = []
+    let end = std.sys.Clock.now() + WAIT_NS
+    let piece = Vec.zeroed_u8(65536)
+    while out.len() < MAX_BYTES {
+        let now = std.sys.Clock.now()
+        if now >= end { break }
+        let ready = std.os.poll_batch(fd, 1)
+        let came: i32 = std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), ((end - now) / 1_000_000 + 1).to_i32()) catch { std.os.Errno { .. } => 0 }
+        if came == 0 { continue }
+        let n: i64 = std.os.Libc.read(fd, mut piece) catch { std.os.Errno { code } => { if code == std.os.EINTR || code == std.os.EAGAIN { continue }; break } }
+        if n <= 0 { break }
+        out.push_bytes(piece[..std.num.min(n.to_u64(), MAX_BYTES - out.len())])
+    }
+    out
+}
+
+pub fn split(bytes: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let end = bytes.len()
+    if end == 0 { return out }
+    if bytes[end - 1] == '\n' { end -= 1 }
+    let at: u64 = 0
+    while out.len() < MAX_LINES {
+        let stop = bytes.find_byte(at, end, '\n')
+        let to = if stop > at && bytes[stop - 1] == '\r' { stop - 1 } else { stop }
+        out.push(cut(std.text.from_utf8_lossy(bytes[at..to])))
+        if stop >= end { break }
+        at = stop + 1
+    }
+    out
+}
+
+/// No longer than is shown, cut where a character ends.
+priv fn cut(line: str) -> str {
+    if line.len() <= MAX_LINE { return line.clone() }
+    let to = MAX_LINE
+    while to > 0 && std.bytes.of_str(line)[to] & 0xc0 == 0x80 { to -= 1 }
+    line[..to].clone()
+}
+
+/// A line as it is shown, its tabs as spaces, and the `marks` in it moved
+/// along.
+pub fn expand(line: [u8], mut marks: Vec<(u64, u64)>, mut out: Vec<u8>) {
+    out.clear()
+    let (at, column) = (0u64, 0u64)
+    let moved = marks.clone()
+    while at < line.len() {
+        for i in 0..marks.len() {
+            if marks[i].0 == at { moved[i].0 = out.len() }
+            if marks[i].1 == at { moved[i].1 = out.len() }
+        }
+        let from = at
+        let c = scootkit.text.next_char(line, mut at)
+        if c == 9 {
+            for _ in 0..TAB - column % TAB { if out.len() < MAX_LINE { out.push(' ') } }
+            column += TAB - column % TAB
+        } else {
+            if out.len() + at - from > MAX_LINE { break }
+            out.push_bytes(line[from..at])
+            column += 1
+        }
+    }
+    for i in 0..marks.len() {
+        if marks[i].0 >= at { moved[i].0 = out.len() }
+        if marks[i].1 >= at { moved[i].1 = out.len() }
+        marks[i] = moved[i]
+    }
+    marks.retain { m => m.0 < m.1 }
+}

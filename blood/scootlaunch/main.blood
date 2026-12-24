@@ -11,7 +11,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         words.push(word)
     }
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
-    provide { scootkit.sys.Sys, dbus.sys.Sys } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))
             .Version => say(std.bytes.of_str("scootlaunch ${VERSION}\n"))
@@ -20,7 +20,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
                 .Some(.Query) => list(a, a.value(.Query))
                 .Some(.Check) => check(a.value(.Config))
                 .Some(.RunId) => run(a)
-                _ => { warn("only --list, --query, --check and --run-id are in this program yet: use the Rust scootlaunch"); 1 }
+                .Some(.Looks) | .Some(.LooksMsg) | .Some(.Switcher) => { warn("--looks and --switcher are not in this program yet: use the Rust scootlaunch"); 1 }
+                _ => panel.open(a)
             }
         }
     }
@@ -70,18 +71,11 @@ priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sy
 
 /// Reads the config and says what is wrong with it.
 priv fn check(said: Option<str>) -> u8 needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
-    let path = said ?? files.join(if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(d) { d } else if std.sys.Env.var("HOME") is .Some(h) { files.join(h, ".config") } else { ".config" }, "scoot/launch.toml")
-    let bytes: Vec<u8> = []
-    try {
-        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
-        defer std.os.close_quiet(move fd)
-        while bytes.len() <= config.MAX && bytes.read_from_fd(fd, 4096)? > 0 {}
-    } catch { std.os.Errno { code } => {
-        if code == std.os.ENOENT { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
-        warn("cannot read ${path}: ${files.told(code)}")
-        return 1
-    } }
-    let _ = config.read(bytes) catch { config.Refused { why } => { warn(why); return 1 } }
+    let (config, path, there) = files.settings(said) catch { files.Unread { why } => { warn(why); return 1 } }
+    if !there { return say(std.bytes.of_str("${path}: no config, built-in defaults apply\n")) }
+    let loaded = look.Loaded { look: look.Look {} }
+    loaded.effects(config.effects, path)
+    for n in loaded.notes { warn(n) }
     say(std.bytes.of_str("${path}: valid\n"))
 }
 

@@ -110,15 +110,18 @@ priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 
 
 /// Opens the font at `path` but leaves its outlines there: `fetch` a glyph
 /// before it is drawn. A megabyte of font so costs some tens of kilobytes.
+/// What it fails with does not name the path.
 pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
     try {
         let s = std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?)
         let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
         errdefer std.os.close_quiet(std.os.from_raw(file))
-        if s.kind != .File || s.len > MAX_FILE { fail Unusable { why: "cannot read $path" } }
+        if s.kind != .File { fail Unusable { why: "not a regular file" } }
+        if s.len == 0 { fail Unusable { why: "empty" } }
+        if s.len > MAX_FILE { fail Unusable { why: "${s.len} bytes, larger than the $MAX_FILE a font may be" } }
         let head: Vec<u8> = []
         let _ = head.read_at(file, 0, 12)?
-        if head.len() < 12 { fail Unusable { why: "$path: not a TrueType font" } }
+        if head.len() < 12 { fail Unusable { why: "not a TrueType font" } }
         let count = std.bytes.load_u16_be(head, 4).to_u64()
         let all: Vec<u8> = []
         let _ = all.read_at(file, 12, count * 16)?
@@ -148,8 +151,8 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         f.shelf = .Some(Shelf { file, glyf: glyf.at })
         f
     } catch {
-        std.os.Errno { .. } => fail Unusable { why: "cannot read $path" }
-        Unusable { why } => fail Unusable { why: if why.starts_with("cannot read") || why.starts_with(path) { why } else { "$path: $why" } }
+        std.os.Errno { code } => fail Unusable { why: "${std.os.Errno.message(std.os.Errno { code })} (os error $code)" }
+        Unusable { why } => fail Unusable { why }
     }
 }
 

@@ -63,6 +63,7 @@ priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Lib
         2 => unfocus(mut sh)
         3 => {
             let (code, state) = (sh.wire.word(e, 2), sh.wire.word(e, 3))
+            if state == 1 { sh.serial = sh.wire.word(e, 0) }
             if state == 0 {
                 sh.repeat.release(code)
             } else if state == 1 || state == 2 {
@@ -129,7 +130,11 @@ priv fn pointer_event(mut sh: Shell, e: scootkit.wire.Event) {
             sh.over = 0
         }
         2 => moved(mut sh, e, 1)
-        3 => sh.news.push(.Button { button: sh.wire.word(e, 2), down: sh.wire.word(e, 3) == 1 })
+        3 => {
+            let down = sh.wire.word(e, 3) == 1
+            if down { sh.serial = sh.wire.word(e, 0) }
+            sh.news.push(.Button { button: sh.wire.word(e, 2), down })
+        }
         4 => if sh.wire.word(e, 1) == 0 { sh.slide += signed(sh, e, 2) * 120 }
         8 => if sh.wire.word(e, 0) == 0 { sh.notches += signed(sh, e, 1) * 120 }
         9 => if sh.wire.word(e, 0) == 0 { sh.notches += signed(sh, e, 1) }

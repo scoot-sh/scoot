@@ -1,0 +1,246 @@
+/// The pictures of apps: found in the icon themes on disk as their
+/// specification has it, made to fit, and kept.
+namespace scootui.icons
+
+const MAX_NAME: u64 = 128
+const MAX_INDEX: u64 = 256 * 1024
+const MAX_PNG: u64 = 8 << 20
+const MAX_SVG: u64 = 512 * 1024
+const MAX_THEMES: u64 = 16
+const MAX_FOLDERS: u64 = 1024
+/// What is kept before it is all let go.
+const MAX_KEPT: u64 = 64
+const MAX_BYTES: u64 = 1 << 20
+
+/// Whether a folder's icons go for `side` pixels, and the size nearest to it
+/// that they are made for.
+@derive(Copy, Eq, Show)
+struct Sizes { size: i64, least: i64, most: i64, scalable: bool }
+
+priv fn Sizes.fit(s: Sizes, side: i64) -> bool { side >= s.least && side <= s.most }
+
+/// Smaller is better: how far off, and of two as far the larger one.
+priv fn Sizes.off(s: Sizes, side: i64) -> i64 {
+    let size = if s.scalable { std.num.clamp(side, s.least, s.most) } else { s.size }
+    (size - side).abs() * 65536 - size
+}
+
+struct Folder { path: str, sizes: Sizes }
+
+/// What a theme's `index.theme` says.
+struct Theme { folders: Vec<Folder> = [], inherits: Vec<str> = [] }
+
+@derive(Copy, Eq)
+priv enum Kind { Fixed, Scalable, Threshold }
+
+/// Keeps the last of a key told twice, and a folder's keys wherever they are.
+fn theme(text: str) -> Theme {
+    let t = Theme {}
+    let folders: Vec<str> = []
+    // Section, then its keys.
+    let kinds: Map<str, Kind> = Map.new()
+    let numbers: Map<str, i64> = Map.new()
+    let section = ""
+    for raw in std.text.split(text, "\n") {
+        let line = std.text.trim_view(raw)
+        if line == "" || line.starts_with("#") { continue }
+        if line.starts_with("[") && line.ends_with("]") && line.len() > 1 { section = line[1..line.len() - 1].clone(); continue }
+        let pair = std.text.split_once(line, "=") catch { std.NotFound { .. } => continue }
+        let (key, value) = (std.text.trim(pair.before), std.text.trim(pair.after))
+        if section == "Icon Theme" {
+            if key == "Directories" { folders = names(value) } else if key == "Inherits" { t.inherits = names(value) }
+        } else if key == "Type" {
+            kinds.insert(section.clone(), if value == "Scalable" { .Scalable } else if value == "Threshold" { .Threshold } else { .Fixed })
+        } else if key == "Size" || key == "MinSize" || key == "MaxSize" || key == "Threshold" {
+            let n = std.text.parse_i64(value) ?? 0
+            numbers.insert("${section}/${key}", if n >= 1 && n <= 1024 { n } else { 0 })
+        }
+    }
+    t.inherits.retain { n => is_name(n) }
+    for f in folders {
+        if f.len() > 256 || f.contains("..") { continue }
+        if t.folders.len() == MAX_FOLDERS { break }
+        let size = said(numbers, f, "Size", 48)
+        let sizes = match kinds.get(f) ?? .Fixed {
+            .Fixed => Sizes { size, least: size - 2, most: size + 2, scalable: false }
+            .Scalable => Sizes { size, least: said(numbers, f, "MinSize", 1), most: said(numbers, f, "MaxSize", 512), scalable: true }
+            .Threshold => Sizes { size, least: size - said(numbers, f, "Threshold", 2), most: size + said(numbers, f, "Threshold", 2), scalable: false }
+        }
+        t.folders.push(Folder { path: f.clone(), sizes })
+    }
+    t
+}
+
+/// A folder's number, or `other` where it says none that will do.
+priv fn said(numbers: Map<str, i64>, folder: str, key: str, other: i64) -> i64 {
+    let n = numbers.get("${folder}/${key}") ?? 0
+    if n == 0 { other } else { n }
+}
+
+priv fn names(list: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in std.text.split(list, ",") { let one = std.text.trim(n); if one != "" { out.push(one) } }
+    out
+}
+
+/// Whether an icon or theme may be called so.
+pub fn is_name(name: str) -> bool {
+    let b = std.bytes.of_str(name)
+    b.len() > 0 && b.len() <= MAX_NAME && b[0] != '.' && !b.any({ c => c == '/' || c == '\\' || c == 0 })
+}
+
+/// Whether `path` may name a picture itself.
+priv fn is_path(path: str) -> bool {
+    if path.len() > 4096 || !path.starts_with("/") || path.contains("\0") { return false }
+    for part in std.text.split(path, "/") { if part == ".." { return false } }
+    true
+}
+
+pub struct Icons {
+    theme: str
+    /// Where themes are, the reader's own first.
+    bases: Vec<str>
+    /// The folders of the theme and of those it builds on, in the order they
+    /// are looked in; read when first needed.
+    folders: Vec<Folder> = []
+    read: bool = false
+    kept: Map<str, Vec<u8>> = Map.new()
+    bytes: u64 = 0
+    side: i64 = 0
+}
+
+pub fn Icons.new(theme: str) -> Icons needs { std.sys.Env } {
+    let i = Icons { theme: theme.clone(), bases: [] }
+    let home = std.os.env("HOME") ?? ""
+    if home.starts_with("/") { i.bases.push("${home}/.icons") }
+    let own = std.os.env("XDG_DATA_HOME") ?? ""
+    if own.starts_with("/") { i.bases.push("${own}/icons") } else if home != "" { i.bases.push("${home}/.local/share/icons") }
+    let some = false
+    for d in std.text.split(std.os.env("XDG_DATA_DIRS") ?? "", ":") { if d.starts_with("/") { i.bases.push("${d}/icons"); some = true } }
+    if !some { i.bases.push("/usr/local/share/icons"); i.bases.push("/usr/share/icons") }
+    i
+}
+
+/// The picture called `name`, `side` by `side` pixels of BGRA multiplied by
+/// their alpha; empty when there is none worth showing.
+pub fn Icons.get(mut i: Icons, name: str, side: i64) -> [u8] from { i } needs { std.sys.Fs, std.os.Libc } {
+    if side != i.side { i.forget(); i.side = side }
+    if !i.kept.contains(name) {
+        let made = i.make(name)
+        if i.kept.len() >= MAX_KEPT || i.bytes + made.len() > MAX_BYTES { i.forget() }
+        i.bytes += made.len()
+        i.kept.insert(name.clone(), made)
+    }
+    match i.kept.get_view(name) { .Some(v) => v.view_of(), .None => [] }
+}
+
+priv fn Icons.forget(mut i: Icons) {
+    i.kept.clear()
+    i.bytes = 0
+}
+
+priv fn Icons.make(mut i: Icons, name: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
+    if name.contains("/") { return if is_path(name) { load(name, i.side) ?? [] } else { [] } }
+    if !is_name(name) { return [] }
+    i.find(name) ?? []
+}
+
+/// The first of the folders made for this size that has it, then of those
+/// nearest to it, then beside the themes. A PNG before an SVG each time.
+priv fn Icons.find(mut i: Icons, name: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.os.Libc } {
+    if !i.read { i.look() }
+    let side = i.side
+    for end in ENDS {
+        for f in i.folders { if f.sizes.fit(side) && load("${f.path}/${name}${end}", side) is .Some(p) { return .Some(p) } }
+    }
+    let near: Vec<(i64, u64)> = []
+    for n in 0..i.folders.len() { if !i.folders[n].sizes.fit(side) { near.push((i.folders[n].sizes.off(side), n)) } }
+    near.sort_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) }
+    for end in ENDS { for n in near { if load("${i.folders[n.1].path}/${name}${end}", side) is .Some(p) { return .Some(p) } } }
+    for end in ENDS {
+        for b in i.bases { if load("${b}/${name}${end}", side) is .Some(p) { return .Some(p) } }
+        if load("/usr/share/pixmaps/${name}${end}", side) is .Some(p) { return .Some(p) }
+    }
+    .None
+}
+
+const ENDS: [str; 2] = [".png", ".svg"]
+
+/// Reads the theme and those it builds on, and which of their folders are
+/// there: a theme names hundreds that are not.
+priv fn Icons.look(mut i: Icons) needs { std.sys.Fs, std.os.Libc } {
+    i.read = true
+    let todo: Vec<str> = [i.theme.clone()]
+    let been: Vec<str> = []
+    while been.len() < MAX_THEMES && todo.try_pop() is .Some(name) {
+        if been.contains(name) { continue }
+        let t = i.add(name)
+        been.push(name)
+        for k in 0..t.inherits.len() { todo.push(t.inherits[t.inherits.len() - 1 - k].clone()) }
+    }
+    if !been.contains("hicolor") { let _ = i.add("hicolor") }
+}
+
+priv fn Icons.add(mut i: Icons, name: str) -> Theme needs { std.sys.Fs, std.os.Libc } {
+    let t: Option<Theme> = .None
+    let roots: Vec<str> = []
+    if is_name(name) { for b in i.bases {
+        let root = "${b}/${name}"
+        if t is .None {
+            let text: Option<std.bytes.Bytes> = try { .Some(std.sys.Fs.read_regular_bounded("${root}/index.theme", MAX_INDEX)?) } catch { std.sys.IoError { .. } => .None }
+            if text is .Some(found) { t = .Some(theme(std.text.from_utf8_lossy(found.view_of()))) }
+        }
+        roots.push(root)
+    } }
+    let found = t ?? Theme {}
+    for root in roots {
+        let inside = std.os.list_dir(root) catch { std.os.Errno { .. } => continue }
+        for f in found.folders {
+            let top = (std.text.split(f.path, "/")[0]).clone()
+            if !inside.any({ e => e.name == top }) { continue }
+            let path = "${root}/${f.path}"
+            let there = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false }
+            if there { i.folders.push(Folder { path, sizes: f.sizes }) }
+        }
+    }
+    found
+}
+
+/// The picture in a file, fitted. None when there is no such file; empty when
+/// there is but it cannot be shown.
+priv fn load(path: str, side: i64) -> Option<Vec<u8>> needs { std.sys.Fs, std.os.Libc } {
+    let svg = path.ends_with(".svg")
+    if !svg && !path.ends_with(".png") { return .None }
+    // Most are not there: asked first, for that is cheap.
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { .. } => return .None }
+    defer std.os.close_quiet(move fd)
+    let most = if svg { MAX_SVG } else { MAX_PNG }
+    let s = std.sys.Fs.stat_fd(fd) catch { std.sys.IoError { .. } => return .None }
+    if !(s.kind is .File) || s.len == 0 || s.len > most { return .None }
+    let bytes: Vec<u8> = Vec.with_capacity(s.len)
+    while bytes.len() <= most { if (bytes.read_from_fd_upto(fd, 65536) catch { std.os.Errno { .. } => return .Some([]) }) == 0 { break } }
+    let picture = if svg { drawing(bytes, side) } else { png(bytes, side) }
+    // Some themes have pictures of nothing.
+    let i: u64 = 3
+    while i < picture.len() { if picture[i] >= 24 { return .Some(move picture) }; i += 4 }
+    .Some([])
+}
+
+/// A PNG's pixels, fitted; empty when it cannot be read.
+pub fn png(file: [u8], side: i64) -> Vec<u8> {
+    let caps = image.Caps { max_pixels: 1024 * 1024 }
+    let p = image.png_decode(file, caps, .Libpng) catch { _ => return [] }
+    if p.w > 1024 || p.h > 1024 { return [] }
+    let i: u64 = 0
+    while i + 4 <= p.pixels.len() {
+        let (r, b, a) = (p.pixels[i].to_u32(), p.pixels[i + 2].to_u32(), p.pixels[i + 3].to_u32())
+        p.pixels[i] = scootui.draw.layer.of(b, a).to_u8()
+        p.pixels[i + 1] = scootui.draw.layer.of(p.pixels[i + 1].to_u32(), a).to_u8()
+        p.pixels[i + 2] = scootui.draw.layer.of(r, a).to_u8()
+        i += 4
+    }
+    scootkit.shrink.fit(p.pixels, p.w.to_u64(), p.h.to_u64(), side.to_u64())
+}
+
+/// An SVG drawn to fit.
+fn drawing(_file: [u8], _side: i64) -> Vec<u8> { [] }

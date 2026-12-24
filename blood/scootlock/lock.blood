@@ -261,7 +261,7 @@ priv fn Locker.news(mut l: Locker, news: scootui.shell.News) needs { std.sys.Clo
         }
         .Key { keysym, held } => l.key(keysym, held, now)
         .Lights => l.recard()
-        .Closed(_) | .Pointer { .. } | .PointerLeft | .Button { .. } | .Wheel(_) => {}
+        .Closed(_) | .Pointer { .. } | .PointerLeft | .Button { .. } | .Wheel(_) | .Token => {}
     }
 }
 

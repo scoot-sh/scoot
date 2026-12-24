@@ -1,0 +1,271 @@
+/// The panel on screen: what it lists by how it was called, its one loop, and
+/// what comes of a choice.
+namespace scootlaunch.panel
+
+@derive(Copy, Eq)
+priv enum Source { Wire, Repeat, Toggle, Error, Asking }
+
+/// How it ends.
+@derive(Copy, Eq)
+priv enum End {
+    Not
+    Gone(u8)
+    /// The chosen line, or what is typed.
+    Line(u64)
+    Typed
+    Window(u64)
+}
+
+/// The most a compositor may take over anything.
+priv const PATIENCE_MS: i32 = 10_000
+/// How long it may think about a token.
+priv const TOKEN_NS: u64 = 200_000_000
+/// How long an error stays in the panel.
+priv const ERROR_NS: u64 = 2_000_000_000
+priv const LEFT: u32 = 272
+
+pub struct No { pub why: str }
+
+priv struct App {
+    kind: Option<scootlaunch.args.Flag>
+    panel: scootlaunch.draw.Panel
+    state: str
+    x: i64 = 0
+    y: i64 = 0
+    inside: bool = false
+    end: End = .Not
+    /// What is to be started, while its token is on the way.
+    job: Option<scootlaunch.start.Job> = .None
+}
+
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } {
+    let lines: Vec<str> = []
+    let kind = a.command()
+    if kind is .Some(.Dmenu) {
+        if a.has(.Password) { let _: i32 = scootkit.sys.Sys.prctl(4, 0, 0, 0, 0) catch { std.os.Errno { code } => { scootlaunch.start.warn("cannot mark the process undumpable: ${scootlaunch.files.told(code)}"); 0 } } }
+        if !a.has(.PromptOnly) { lines = scootlaunch.lines.split(scootlaunch.lines.read(0)) }
+        if a.has(.NoRunIfEmpty) && lines.len() == 0 { return 1 }
+    }
+    let claim: Option<scootlaunch.toggle.Claim> = .None
+    try {
+        if !(kind is .Some(.Dmenu)) {
+            claim = scootlaunch.toggle.claim(scootlaunch.toggle.path()?)?
+            if claim is .None { return 0 }
+        }
+        let code = run(a, lines, claim)?
+        if claim is .Some(c) { c.release() }
+        return code
+    } catch {
+        scootlaunch.toggle.No { why } => scootlaunch.start.warn(why)
+        No { why } => scootlaunch.start.warn(why)
+        scootui.shell.Lost { why } => scootlaunch.start.warn(why)
+        scootui.fonts.None { why } => scootlaunch.start.warn(why)
+    }
+    if claim is .Some(c) { c.release() }
+    1
+}
+
+priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+    let kind = a.command()
+    let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
+    if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
+    let loaded = scootlaunch.look.load()
+    loaded.effects(config.effects, path)
+    for n in loaded.notes { scootlaunch.start.warn(n) }
+    let look = loaded.look.clone()
+    look.options(a)
+    let places = scootlaunch.files.Places.of(a.has(.Lenient))
+    let entries: Vec<scootlaunch.entry.Entry> = []
+    let past = scootlaunch.history.History.new()
+    let (hint, nothing) = ("Type to search", "No applications")
+    let rows = config.rows
+    let of: scootlaunch.ui.Of = .Entries
+    let line = scootui.line.Line.plain(if kind is .Some(.Dmenu) { scootlaunch.lines.MAX_LINE } else { scootlaunch.ui.MAX_TYPED })
+    match kind {
+        .Some(.Dmenu) => {
+            for l in lines { entries.push(scootlaunch.entry.Entry { id: "", name: l.clone() }) }
+            hint = a.value(.Placeholder) ?? ""
+            of = .Lines { only: a.has(.OnlyMatch) }
+            if a.has(.PromptOnly) || a.has(.Password) { of = .Nothing { only: a.has(.OnlyMatch) }; rows = 0 }
+            if a.has(.Password) { line = scootui.line.Line.secret().0 }
+        }
+        .Some(.Run) => {
+            entries = scootlaunch.others.commands(places.programs)
+            past = scootlaunch.start.past(places.state)
+            nothing = "No executables"
+        }
+        _ => {
+            let ix = scootlaunch.files.index(places)
+            for n in ix.notes { scootlaunch.start.warn(n) }
+            entries = ix.entries.clone()
+            if kind is .Some(.Windows) { nothing = "No windows" } else { past = scootlaunch.start.past(places.state) }
+        }
+    }
+    let windows = kind is .Some(.Windows)
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, tokens: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.new(scootui.keyboard.locale()))?
+    if windows {
+        if !sh.can_list() { fail No { why: "the compositor does not offer zwlr_foreign_toplevel_manager_v1, which windows mode needs" } }
+        sh.round_trip()?
+        entries = scootlaunch.others.windows(sh.windows, entries)
+    }
+    let bare = kind is .Some(.Dmenu)
+    let (width, height) = scootlaunch.layout.wanted(if bare { .Bare } else { .Rich }, look.font_size, look.radius, config.width_em, rows)
+    let id = appear(mut sh, width, height)?
+    let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
+    let ui = scootlaunch.ui.Ui.new(move entries, past, now, rows, of, move line)
+    let (text, note) = scootui.fonts.open(scootui.fonts.Wish { given: a.value(.Font) ?? config.font, file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
+    if note != "" { scootlaunch.start.warn(note) }
+    let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
+    let app = App { kind, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, height, hint) }
+    app.panel.nothing = if bare { "" } else { nothing }
+    app.panel.prompt = move prompt
+    app.drive(mut sh, id, claim)?
+    // The panel goes before anything else is done, so that the focus is free.
+    sh.close(id)
+    match app.end {
+        .Window(i) => {
+            sh.round_trip()?
+            if !sh.windows[i].open { fail No { why: "that window closed before it could be activated" } }
+            sh.go_to(i)
+            sh.round_trip()?
+            0
+        }
+        .Line(i) => { sh.flush()?; print(std.bytes.of_str(if a.has(.Index) { "${i}" } else { app.panel.ui.entries[i].name }), "pick") }
+        .Typed => { sh.flush()?; let code = print(app.panel.ui.line.view(), if app.panel.ui.line.is_secret() { "password" } else { "pick" }); app.panel.ui.line.clear(); code }
+        .Gone(code) => { sh.flush() catch { scootui.shell.Lost { .. } => () }; code }
+        .Not => 1
+    }
+}
+
+/// Asks for the panel's place on screen.
+priv fn appear(mut sh: scootui.shell.Shell, width: i64, height: i64) -> u32 needs { std.os.Libc, scootkit.sys.Sys } fails { No, scootui.shell.Lost } {
+    let missing: Vec<str> = []
+    if !sh.can_draw() { missing.push("wl_compositor"); missing.push("wl_shm") }
+    if !sh.can_layer() { missing.push("layer-shell") }
+    if missing.len() > 0 { fail No { why: "no layer-shell session: ${std.text.join(missing, ", ")}" } }
+    if sh.outputs.len() == 0 { fail No { why: "no outputs: nothing to open on" } }
+    let id = sh.layer(0, scootui.shell.Layer { name: "scootlaunch", layer: 3, anchor: 0, width, height, keyboard: 1 })
+    sh.flush()?
+    id
+}
+
+/// Writes `said` and a new line, from where it lies.
+priv fn print(said: [u8], what: str) -> u8 needs { std.os.Libc } {
+    for part in [said, b"\n"] {
+        let at: u64 = 0
+        while at < part.len() {
+            let n: i64 = std.os.Libc.write(1, part[at..]) catch { std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                scootlaunch.start.warn("cannot write the ${what}: ${scootlaunch.files.told(code)}")
+                return 1
+            } }
+            at += n.to_u64()
+        }
+    }
+    0
+}
+
+priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
+    let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    // Until it has a size this is for the compositor to be slow.
+    turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
+    while a.end == .Not {
+        a.panel.show(mut sh, id)?
+        sh.flush()?
+        turn.clear()
+        turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+        if claim is .Some(c) { turn.on(c.listener, scootkit.turn.IN, .Toggle) }
+        turn.still(.Repeat)
+        if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some((who, _)) {
+            match who {
+                .Wire => sh.read()?
+                .Toggle => if claim is .Some(c) && c.closed() { a.end = .Gone(1); return }
+                .Repeat | .Error | .Asking => {}
+            }
+        }
+        while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+        let now = std.sys.Clock.now()
+        while turn.due(now) is .Some(who) {
+            match who {
+                .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+                .Error => { a.panel.error = "" }
+                .Asking => {
+                    if sh.size(id) is .None { fail No { why: "the surface never configured" } }
+                    a.start("", mut turn)
+                }
+                .Wire | .Toggle => {}
+            }
+        }
+    }
+}
+
+priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    match news {
+        .Sized(_) => if sh.size(id) is .Some(s) {
+            if a.job is .None { turn.still(.Asking) }
+            a.panel.resize(s)
+        }
+        .Closed(_) => { a.end = .Gone(1) }
+        .Token => a.start(sh.token, mut turn)
+        .Pointer { x, y, .. } => { a.x = x / 256; a.y = y / 256; a.inside = true }
+        .PointerLeft => { a.inside = false }
+        // Somebody clicked elsewhere.
+        .Focus(0) => if !(a.inside && a.panel.reaches(a.y)) { a.end = .Gone(1) }
+        // One thing is started at a time.
+        _ if a.job is .Some(_) => {}
+        .Button { button: LEFT, down: true } => if a.panel.row_at(a.y) is .Some(r) { a.act(a.panel.ui.click(r), mut sh, id, mut turn) }
+        .Wheel(by) => a.panel.ui.roll(if by > 0 { 1 } else { -1 })
+        .Key { keysym, .. } => a.act(a.panel.ui.key(keysym, sh.keyboard.ctrl(), sh.keyboard.typed()), mut sh, id, mut turn)
+        _ => {}
+    }
+}
+
+priv fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let name = "scootlaunch"
+    match did {
+        .Nothing | .Changed => return
+        .Cancel => { a.end = .Gone(1); return }
+        .TakeTyped => match a.kind {
+            .Some(.Dmenu) => { a.end = .Typed; return }
+            .Some(.Windows) => return
+            _ => {
+                let argv = scootlaunch.launch.typed_words(std.text.from_utf8_lossy(a.panel.ui.line.view()))
+                if argv.len() == 0 { return }
+                a.job = .Some(scootlaunch.start.Job.command(argv))
+            }
+        }
+        .Take => {
+            let .Some((e, action)) = a.panel.ui.chosen() else { return }
+            match a.kind {
+                .Some(.Dmenu) => { a.end = .Line(e); return }
+                .Some(.Windows) => { a.end = .Window(scootlaunch.others.number(a.panel.ui.entries[e].id)); return }
+                .Some(.Run) => { a.job = .Some(scootlaunch.start.Job.command([a.panel.ui.entries[e].name.clone()])) }
+                _ => {
+                    a.job = .Some(scootlaunch.start.Job.entry(a.panel.ui.entries[e], action))
+                    name = scootlaunch.launch.app_id(a.panel.ui.entries[e].id)
+                }
+            }
+        }
+    }
+    if sh.ask_token(id, name) { turn.wake(.Asking, std.sys.Clock.now() + TOKEN_NS) } else { a.start("", mut turn) }
+}
+
+/// Starts what was chosen, once; the panel stays to say so when that fails.
+priv fn App.start(mut a: App, token: str, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    turn.still(.Asking)
+    if a.job is .None { return }
+    let job = std.mem.replace(mut a.job, .None)
+    if move job is .Some(j) {
+        try {
+            let r = j.start(token)?
+            let _ = scootlaunch.start.remember(a.state, r.key, std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
+            a.end = .Gone(0)
+        } catch { scootlaunch.start.Failed { why } => {
+            scootlaunch.start.warn(why)
+            a.panel.error = why
+            turn.wake(.Error, std.sys.Clock.now() + ERROR_NS)
+        } }
+    }
+}

@@ -82,6 +82,17 @@ priv fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
     }
 }
 
+/// Makes columns `from..to` of row `y` this very pixel, whatever was there.
+pub fn Layer.set(mut l: Layer, from: i64, to: i64, y: i64, pixel: u32) {
+    let (from, to) = (std.num.max(from, 0), std.num.min(to, l.width))
+    if from >= to || y < 0 || y >= l.height { return }
+    let at = ((y * l.width + from) * 4).to_u64()
+    let end = at + ((to - from) * 4).to_u64()
+    let four = std.simd.u32x4.splat(pixel)
+    while at + 16 <= end { four.store(mut l.pixels, at); at += 16 }
+    while at < end { l.pixels.put_u32_le(at, pixel); at += 4 }
+}
+
 /// Lays `ink` through `coverage`, `width` bytes a row, its corner at `x`, `y`,
 /// where it is inside `clip`.
 pub fn Layer.stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink: Ink, clip: scootui.draw.geom.Rect) {
@@ -179,6 +190,31 @@ pub fn Layer.fill(mut l: Layer, r: Rounded, ink: Ink) {
         l.run(left + bent, right - bent, y, ink)
     }
 }
+
+/// Lays `ink` over the shape's first `reach` columns, less and less of it.
+pub fn Layer.fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
+    let reach = std.num.min(reach, r.rect.w)
+    if reach <= 0 || ink.alpha == 0 { return }
+    let steps = (2 * reach).to_u64()
+    let share = (1u64 << 32) / steps
+    let bent = std.num.min(r.radius, reach)
+    let end = r.rect.w - r.radius
+    let from: i64 = 0
+    // Columns of one strength at a time, but where the corners are.
+    while from < reach {
+        let alpha = strength_at(ink.alpha, from, steps, share)
+        let to = from + 1
+        while to < reach && to != bent && to != end && strength_at(ink.alpha, to, steps, share) == alpha { to += 1 }
+        for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+            if r.bent(y) == 0 || from >= bent && from < end { l.run(r.rect.x + from, r.rect.x + to, y, Ink { color: ink.color, alpha }) } else {
+                for x in r.rect.x + from..r.rect.x + to { l.blend(x, y, ink.color, of(alpha, r.cover(x, y))) }
+            }
+        }
+        from = to
+    }
+}
+
+priv fn strength_at(alpha: u32, column: i64, steps: u64, share: u64) -> u32 { (alpha.to_u64() * (steps - 2 * column.to_u64() - 1) * share >> 32).to_u32() }
 
 /// The bent ends of a row: both sides mirror each other.
 priv fn Layer.ends(mut l: Layer, r: Rounded, y: i64, bent: i64, ink: Ink) {
