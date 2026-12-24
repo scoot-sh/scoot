@@ -1,0 +1,117 @@
+/// The gallery as an agent works it: a line that asks, a line of JSON that
+/// answers, over a socket that is there while it is open.
+namespace scootlaunch.looks
+
+pub const MAX_ASK: u64 = 1024
+
+@derive(Eq)
+pub enum Ask {
+    State
+    Focus(str)
+    Wallpaper(str)
+    Query(str)
+    Aside(i64)
+    Down(i64)
+    Keep
+    Cancel
+    Watch
+}
+
+pub fn read_ask(line: str) -> Ask fails { No } {
+    let line = if line.ends_with("\r") { line[..line.len() - 1] } else { line }
+    let end = std.bytes.of_str(line).find_index({ c => c == ' ' }) ?? line.len()
+    let (verb, rest) = (line[..end].clone(), if end < line.len() { line[end + 1..].clone() } else { "" })
+    let name = rest.trim()
+    if verb == "query" { return .Query(rest.clone()) }
+    if verb == "wallpaper" && name == "own" { return .Wallpaper("own") }
+    if verb == "focus" || verb == "wallpaper" {
+        if !scoot_look.is_name(name) { fail No { why: "`${verb}` takes a look name ([a-z0-9-]{1,32})" } }
+        return if verb == "focus" { .Focus(name.clone()) } else { .Wallpaper(name.clone()) }
+    }
+    if verb == "move" {
+        return match name {
+            "left" => .Aside(-1), "right" => .Aside(1), "up" => .Down(-1), "down" => .Down(1)
+            _ => fail No { why: "`move` takes left, right, up or down" }
+        }
+    }
+    if line == "" { fail No { why: "an empty request" } }
+    match line {
+        "state" => .State, "keep" => .Keep, "cancel" | "close" => .Cancel, "watch" => .Watch
+        _ => fail No { why: "unknown request `${verb}` (state, focus, wallpaper, query, move, keep, cancel, close, watch)" }
+    }
+}
+
+pub fn refusal(why: str) -> str { "{\"error\":${scoot_look.json_text(why)},\"ok\":false}\n" }
+
+fn maybe(v: Option<str>) -> str { if v is .Some(t) { scoot_look.json_text(t) } else { "null" } }
+
+pub fn Choice.json(c: Choice) -> str { "{\"look\":${scoot_look.json_text(c.look)},\"wallpaper\":${maybe(c.paper)}}" }
+
+/// The last line a watcher gets.
+pub fn closing(kept: Option<Choice>) -> str { if kept is .Some(c) { "{\"event\":\"closed\",\"kept\":${c.json()}}\n" } else { "{\"cancelled\":true,\"event\":\"closed\"}\n" } }
+
+/// What else there is to tell of, besides the model and where things are.
+pub struct Told {
+    pub open: bool
+    pub shown: bool
+    pub keyboard: bool
+    pub output: Option<str>
+    pub size: Option<(i64, i64)>
+    pub live: bool
+    pub worn: Option<Choice>
+    pub trying: bool
+    pub error: Option<str>
+    pub pending: i64
+    pub drawn: bool
+}
+
+priv fn at(r: scootui.draw.geom.Rect) -> str { if r.is_empty() { "[0,0,0,0]" } else { "[${r.x + GAP},${r.y},${r.w},${r.h}]" } }
+
+pub fn state(m: Model, p: Option<Place>, t: Told) -> str {
+    let place = p ?? Place { width: 0, height: 0, column: 0, tall: 0, thumb_w: 0, thumb_h: 0, rows: 0, left: 0, top: 0, first: 0 }
+    let there = p is .Some(_)
+    let out = "{\"ok\":true,\"open\":${t.open},\"shown\":${t.shown},\"keyboard\":${t.keyboard},\"output\":${maybe(t.output)},\"size\":"
+    if t.size is .Some((w, h)) { out.push("[${w},${h}]") } else { out.push("null") }
+    out.push(",\"margin\":[${GAP},0,0,0],\"pane\":${at(scootui.draw.geom.Rect { x: 0, y: 0, w: place.width, h: place.height })}")
+    out.push(",\"query\":${scoot_look.json_text(std.text.from_utf8_lossy(m.query))},\"live\":${t.live},\"focus\":")
+    out.push(if m.choice() is .Some(c) { c.json() } else { "null" })
+    out.push(",\"original\":${if m.first is .Some(c) { c.json() } else { "{\"look\":null,\"wallpaper\":null}" }},\"applied\":${if t.worn is .Some(c) { c.json() } else { "null" }}")
+    out.push(",\"previewing\":${t.trying},\"error\":${maybe(t.error)},\"thumbs_pending\":${t.pending},\"thumbs_drawn\":${t.drawn},\"looks\":[")
+    for i in 0..m.shown.len() {
+        let c = m.cards[m.shown[i]]
+        let r = if there { place.card(i.to_i64()) } else { scootui.draw.geom.NONE }
+        let first = if m.first is .Some(f) { f.look == c.name } else { false }
+        if i > 0 { out.push(",") }
+        out.push("{\"name\":${scoot_look.json_text(c.name)},\"title\":${scoot_look.json_text(c.title)},\"dark\":${c.dark},\"focused\":${i == m.focus},\"current\":${first},\"rect\":${at(r)},\"visible\":${!r.is_empty()}}")
+    }
+    out.push("],\"wallpapers\":[")
+    if m.focused() is .Some(card) {
+        for k in 0..m.walls() {
+            let r = if there { place.row(m.focus.to_i64(), place.first, k.to_i64()) } else { scootui.draw.geom.NONE }
+            if k > 0 { out.push(",") }
+            out.push("{\"from\":${scoot_look.json_text(m.cards[wearer(card, k)].name)},\"own\":${k == 0},\"focused\":${k == m.wall},\"rect\":${at(r)},\"visible\":${!r.is_empty()}}")
+        }
+    }
+    out.push("],\"field\":${if there { at(place.field()) } else { "[0,0,0,0]" }}}\n")
+    out
+}
+
+/// Sends one request to the gallery that is open and prints what it answers; to
+/// `watch`, all it says until it closes.
+pub fn send(request: str) -> u8 needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let path = scootlaunch.toggle.looks_path() catch { scootlaunch.toggle.No { why } => { scootlaunch.start.warn(why); return 1 } }
+    let line = request.clone()
+    while line.ends_with("\n") { line = line[..line.len() - 1].clone() }
+    let watching = line.trim() == "watch"
+    let call = scootkit.control.Call.to(path, "${line}\n") catch { std.os.Errno { .. } => { scootlaunch.start.warn("no look picker is open"); return 1 } }
+    defer call.close()
+    let good = false
+    try {
+        while call.next_line(if watching { -1 } else { 5000 })? is .Some(said) {
+            if said.contains("\"ok\":true") || said.starts_with("{\"event\"") { good = true }
+            if scootlaunch.say(std.bytes.of_str("${said}\n")) != 0 { return 1 }
+            if !watching { break }
+        }
+    } catch { std.os.Errno { .. } => {} }
+    if good { 0 } else { 1 }
+}

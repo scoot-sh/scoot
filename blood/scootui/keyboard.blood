@@ -241,6 +241,8 @@ priv fn Keyboard.bits(k: Keyboard) -> Bits { if k.loaded is .Some(l) { l.bits } 
 pub fn Keyboard.caps(k: Keyboard) -> bool { k.locked & k.bits().caps != 0 }
 pub fn Keyboard.num(k: Keyboard) -> bool { k.locked & k.bits().num != 0 }
 pub fn Keyboard.ctrl(k: Keyboard) -> bool { k.held & k.bits().ctrl != 0 }
+/// Super or Alt, which make no text of a key.
+pub fn Keyboard.chord(k: Keyboard) -> bool { k.held & (k.bits().logo | k.bits().alt) != 0 }
 /// Super and Alt together: the desktop's own chords.
 pub fn Keyboard.super_alt(k: Keyboard) -> bool { k.held & k.bits().logo != 0 && k.held & k.bits().alt != 0 }
 

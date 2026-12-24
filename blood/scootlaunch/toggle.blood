@@ -33,6 +33,15 @@ pub fn path() -> str needs { std.sys.Env } fails { No } {
     p
 }
 
+/// Where the gallery of looks answers.
+pub fn looks_path() -> str needs { std.sys.Env } fails { No } {
+    let p = path()?
+    let at = (scoot_look.rfind(p, "/") ?? 0) + 1
+    let looks = "${p[..at]}scootlaunch-looks-${p[at + "scootlaunch-".len()..]}"
+    if looks.len() > MAX_PATH { fail No { why: "the socket path is ${looks.len()} bytes; a unix socket path can be at most ${MAX_PATH}: ${looks}" } }
+    looks
+}
+
 /// Takes the display for this panel. None when there was one, which closes.
 pub fn claim(path: str) -> Option<Claim> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { No } {
     if tell(path)? { return .None }

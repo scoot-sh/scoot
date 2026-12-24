@@ -107,6 +107,9 @@ pub struct Output {
     pub scale: i64 = 1
     /// Of its mode, in device pixels; 0 while that is not told.
     pub width: i64 = 0
+    pub height: i64 = 0
+    /// It stands on its side: its mode's width is its height.
+    pub turned: bool = false
     pub lit: bool = true
     priv power: u32 = 0
 }
@@ -397,8 +400,13 @@ priv fn global_gone(mut sh: Shell, name: u32) needs { scootkit.sys.Sys, scootui.
 priv fn output_event(mut sh: Shell, e: scootkit.wire.Event) {
     let id = e.object
     let .Some(i) = sh.outputs.find_index(|o| o.id == id) else { return }
-    if e.opcode == 1 {
-        if sh.wire.word(e, 0) & 1 != 0 { sh.outputs[i].width = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64() }
+    if e.opcode == 0 {
+        sh.outputs[i].turned = sh.wire.word(e, sh.wire.after(e, sh.wire.after(e, 5))) & 1 != 0
+    } else if e.opcode == 1 {
+        if sh.wire.word(e, 0) & 1 != 0 {
+            sh.outputs[i].width = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64()
+            sh.outputs[i].height = std.num.min(sh.wire.word(e, 2), LONGEST).to_i64()
+        }
     } else if e.opcode == 3 {
         let scale = std.num.clamp(sh.wire.word(e, 0).to_i32(), 1, 8).to_i64()
         if scale == sh.outputs[i].scale { return }

@@ -26,6 +26,8 @@ pub struct Wish {
     pub file: str = ""
     pub family: str = ""
     pub weight: i64 = 400
+    /// Bold too, and the whole font: for an app whose words are not known before.
+    pub bold: bool = false
 }
 
 /// The font folders, listed when first looked in.
@@ -38,11 +40,11 @@ priv struct Folders {
 
 /// Opens the font wished for, or another and why.
 pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
-    if w.given != "" { return (load(w.given, w.weight) catch { scootui.draw.font.Unusable { why } => fail None { why: "cannot use the font ${w.given}: ${why}" } }, "") }
+    if w.given != "" { return (load(w.given, w) catch { scootui.draw.font.Unusable { why } => fail None { why: "cannot use the font ${w.given}: ${why}" } }, "") }
     let folders = Folders {}
     let notes: Vec<str> = []
     if w.file != "" {
-        try { return (load(w.file, w.weight)?, "") } catch { scootui.draw.font.Unusable { why } => {
+        try { return (load(w.file, w)?, "") } catch { scootui.draw.font.Unusable { why } => {
             let next = if w.family == "" { "" } else { "; looking for `${w.family}` instead" }
             notes.push("the look's font file ${w.file}: ${why}${next}")
         } }
@@ -50,7 +52,7 @@ pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.s
     if w.family != "" {
         if folders.find(w.family) is .Some(path) {
             try {
-                let t = load(path, w.weight)?
+                let t = load(path, w)?
                 return (t, std.text.join(notes, "; "))
             } catch { scootui.draw.font.Unusable { why } => notes.push("the look's font `${w.family}`: ${path}: ${why}") }
         } else { notes.push("the look's font `${w.family}` has no .ttf or .otf file in the font directories") }
@@ -67,7 +69,7 @@ pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.s
         }
         for p in paths {
             try {
-                let t = load(p, w.weight)?
+                let t = load(p, w)?
                 return (t, if notes.len() == 0 { "" } else { "${std.text.join(notes, "; ")}; using the default font" })
             } catch { scootui.draw.font.Unusable { why } => tried.push("; ${p}: ${why}") }
         }
@@ -82,7 +84,9 @@ priv fn there(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_meta
 priv fn is_folder(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false } }
 
 /// The font at `path`, or the file beside it that has the weight.
-priv fn load(path: str, weight: i64) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
+priv fn load(path: str, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
+    let weight = w.weight
+    if w.bold { return scootui.draw.text.Text.in_weights(path, [weight, 700])? }
     let t = scootui.draw.text.Text.lean(path, [weight])?
     if weight == 400 || t.varies() { return t }
     let other = scootui.draw.text.sibling(path, weight)
