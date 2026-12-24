@@ -23,6 +23,7 @@ class Screen(talk.World):
     def __init__(self, scoot, *flags, config=os.environ.get('CONFIG', d.QUIET), env={}):
         self.dir = tempfile.mkdtemp(prefix='blood-dmabuf-screen.', dir='/tmp'); os.makedirs(self.dir + '/config/scoot'); open(self.dir + '/config/scoot/config.toml', 'w').write(config)
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', RUST_LOG='info', NO_COLOR='1', **env); env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
+        if 'APPLE' in os.environ: env.setdefault('LD_PRELOAD', os.environ['REFUSE_SO'])
         self.err, self.wrong, self.direct = open(self.dir + '/err', 'w'), [], 'gpu' in flags and 'REFUSE' not in env
         self.proc = subprocess.Popen(['bash', HERE + '/vkms-room.sh', scoot, '--tty', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots, self.pid = [], [], [], scoot, [], 0
@@ -102,7 +103,8 @@ def steps(w):
     for k, color in enumerate((0xffff0000, 0xff00ff00)):
         if k == 0: p.set_cursor(c.value(p.label, 'enter'), hand, 3, 3)
         hand.attach(c.buffer(24, 24, color), 0, 0); hand.damage(0, 0, 24, 24); hand.commit(); c.sync(); yield f'a pointer of the client {k}'
-        if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == 2]
+        if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == (0 if BARE else 2)]
+    if BARE and w.direct and len(frames) != 2: w.wrong.append('the pointer has no plane')
     if len(frames) == 2 and frames[0] == frames[1]: w.wrong.append('the pointer was drawn anew in the buffer that the screen reads')
     # What a client captures, without a screenshot before that would bring memory up to date.
     b.attach(c.buffer(500, 700, 0xff10d0f0), 0, 0); b.damage(0, 0, 9999, 9999); b.commit(); c.sync(); w.still(60); now = captured(w, c); yield 'captured'
@@ -186,6 +188,8 @@ def leaks(scoot, how):
 
 
 SETCRTC, FLIP, DUMB, FRAME, CHANGE, GL = 0xa2, 0xb0, 0xb2, 0xb8, 0xbc, 1
+# The card has no plane made for the pointer (vkms enable_cursor=0).
+BARE = os.path.exists('/sys/module/vkms/parameters/enable_cursor') and open('/sys/module/vkms/parameters/enable_cursor').read().strip() == 'N'
 BIG, SMALL, EVER, EINVAL, EBUSY, ENOMEM, ERANGE = 33, 78, 1 << 31, 22, 16, 12, 34
 
 
@@ -245,7 +249,8 @@ def ridden(scoot, so):
     bad = 0
     for name, code, times in (('busy for a while', EBUSY, 3), ('for good', EINVAL, EVER), ('its size', ERANGE, EVER), ('its buffers', 0, 0)):
         no = Refusals([] if times else [(FRAME, EINVAL, EVER, 2)]); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; by = w.client('b'); by.window('b', 0xff806040); c = d._client(w); s = d._window(c, 300, 200)
-        bs = [d._params(c, (d.dmabuf(bytes([50 * k + 40, 90, 200 - 50 * k, 255]) * (300 * 200))[0], 0, 1200)).create_immed(300, 200, d.XR, 0) for k in range(4)]; k = 0
+        apple = 'APPLE' in os.environ; bs = [d._params(c, (d.dmabuf(bytes([50 * k + 40, 90, 200 - 50 * k, 255]) * (300 * 200))[0], 0, 1200)).create_immed(300, 200, d.AR if apple else d.XR, 0) for k in range(4)]; k = 0
+        if apple: r = c.compositor.create_region(); r.add(0, 0, 300, 200); s.set_opaque_region(r)  # Its plane reads nothing without alpha.
 
         def play(n, what):
             nonlocal k
@@ -270,7 +275,7 @@ def ridden(scoot, so):
 
 
 def refusals(scoot, so):
-    bad = lent(scoot, so) + ridden(scoot, so)
+    bad = 0 if os.environ.get('CASE', 'none') != 'none' else lent(scoot, so) + ridden(scoot, so)
     for name, (first, later, says, never) in REFUSED.items():
         if os.environ.get('CASE') and name not in os.environ['CASE'].split('|'): continue
         no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0

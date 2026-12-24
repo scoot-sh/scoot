@@ -137,6 +137,7 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
                 for i in 0..t.heads.len() {
                     if !t.heads[i].clear_the_way(mut t.card) { t.lingers = true }
                     t.heads[i].monitor.sleep()
+                    t.heads[i].reckon()
                 }
                 t.seat.settle()
                 return .Some(.LetGo)
@@ -248,6 +249,7 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
             .Remove => {
                 let .Some(h) = t.heads.try_remove(i) else { continue }
                 say("${h.name} is unplugged")
+                h.reckon()
                 h.go_dark(mut t.card)
                 h.let_go(mut t.card)
                 for x in h.spent { t.spent.push(x) }
@@ -404,8 +406,8 @@ pub fn Tty.switch_to(mut t: Tty, vt: u32) -> scoot.monitor.Switch needs { scoot.
 }
 
 /// Lets go of the screens. The kernel then shows its console again.
-pub fn Tty.close(mut t: Tty) needs { scoot.drm.Kernel, scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
-    for i in 0..t.heads.len() { t.heads[i].let_go(mut t.card) }
+pub fn Tty.close(mut t: Tty) needs { std.sys.Stdio, scoot.drm.Kernel, scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
+    for i in 0..t.heads.len() { t.heads[i].reckon(); t.heads[i].let_go(mut t.card) }
     let fd = t.card.fd
     t.card.close()
     if fd >= 0 { t.seat.give(fd) }

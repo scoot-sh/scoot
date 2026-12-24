@@ -10,6 +10,8 @@ const PROPERTIES: u64 = 0xc020_64b9
 const BLOB: u64 = 0xc010_64ac
 const ADD_FB2: u64 = 0xc068_64b8
 const ATOMIC: u64 = 0xc038_64bc
+/// The pointer's buffers where no plane is made for it.
+const STAND_IN: u32 = 64
 
 /// The planes of one controller that are used here.
 pub struct Pair {
@@ -18,6 +20,8 @@ pub struct Pair {
     /// What the pointer is on, and how wide and high that is; 0 without one.
     pub small: scoot.planes.Keys = scoot.planes.Keys {}
     pub side: u32 = 0
+    /// It is one that a window could have been on.
+    pub borrowed: bool = false
     /// Where a client's window can lie, between the two; 0 without one.
     pub mid: scoot.planes.Keys = scoot.planes.Keys {}
     /// The `IN_FORMATS` of the first and the last; empty when the kernel does
@@ -53,6 +57,7 @@ pub fn Card.pair(mut c: Card, controller: u32, taken: [u32]) -> Option<Pair> nee
     }
     if p.big.plane == 0 { return .None }
     if p.small.plane != 0 { p.side = std.num.min(c.cap(8), c.cap(9)); if p.side < 16 || p.side > 1024 { p.side = 0 } }
+    if p.small.plane == 0 && scoot.planes.stand_in(all, p.big.plane, taken) is .Some(i) { p.small = all[i].keys; p.side = STAND_IN; p.borrowed = true }
     if scoot.planes.above(all, p.big.plane, p.small.plane, taken) is .Some(i) { p.mid = all[i].keys; p.mid_reads = all[i].reads.clone() }
     .Some(p)
 }

@@ -57,7 +57,13 @@ pub enum Kind { Overlay, Primary, Cursor }
 /// kernel is silent about the order, it is that of their kinds.
 pub fn above(all: Vec<Plane>, big: u32, small: u32, taken: [u32]) -> Option<u64> {
     let (low, high): (Option<u64>, Option<u64>) = (.None, .None)
-    for p in all { if p.keys.plane == big { low = p.height }; if p.keys.plane == small { high = p.height } }
+    for p in all {
+        if p.keys.plane == big { low = p.height }
+        if p.keys.plane != small { continue }
+        high = p.height
+        // One that stands in for the pointer's: which of its kind is above?
+        if p.kind is .Overlay && high is .None { return .None }
+    }
     for i in 0..all.len() {
         if all[i].kind != .Overlay || !all[i].keys.is_whole() || taken.any({ t => t == all[i].keys.plane }) { continue }
         if all[i].height is .Some(z) {
@@ -68,6 +74,31 @@ pub fn above(all: Vec<Plane>, big: u32, small: u32, taken: [u32]) -> Option<u64>
     }
     .None
 }
+
+/// The plane for the pointer on a controller that has none of that kind (Apple's
+/// is one): the highest above `big` that says it reads the pointer's buffers.
+pub fn stand_in(all: Vec<Plane>, big: u32, taken: [u32]) -> Option<u64> {
+    let low: Option<u64> = .None
+    for p in all { if p.keys.plane == big { low = p.height } }
+    let best: Option<u64> = .None
+    for i in 0..all.len() {
+        let p = all[i]
+        if p.kind != .Overlay || !p.keys.is_whole() || taken.any({ t => t == p.keys.plane }) || !layouts(p.reads, SEE_THROUGH).contains(LINEAR) { continue }
+        match (low, p.height) {
+            (.None, .None) => best = .Some(i)
+            (.Some(l), .Some(z)) => { if z > l && !(best is .Some(b) && all[b].height is .Some(h) && h >= z) { best = .Some(i) } }
+            _ => continue
+        }
+    }
+    best
+}
+
+/// AR24, as the pointer's buffers are.
+const SEE_THROUGH: u32 = 0x3432_5241
+
+/// How much of a plane must be on the screen, both ways: with less, Apple's
+/// driver refuses the whole change.
+pub const LEAST: i64 = 32
 
 /// The color matrix that does what a gamma table does: nine numbers with 32 bits
 /// after the point. A straight table is met exactly, a bent one at both ends.

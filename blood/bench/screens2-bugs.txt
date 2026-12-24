@@ -154,3 +154,28 @@ clear_the_way(mut t.card) { t.lingers = true }
 ====
 clear_the_way(mut t.card) {}
 >>>>
+<<<< planes.blood
+is .Some(h) && h >= z
+====
+is .Some(h) && h < z
+>>>>
+<<<< lane.blood
+(!l.pair.borrowed || is_enough(at, p.card.hot, side, width, height)) && 
+====
+
+>>>>
+<<<< lane.blood
+let hand = l.pair.borrowed && !l.hands.is_empty()
+====
+let hand = false
+>>>>
+<<<< planes.blood
+if p.kind is .Overlay && high is .None { return .None }
+====
+
+>>>>
+<<<< lane.blood
+{ code = picture.code }
+====
+{}
+>>>>

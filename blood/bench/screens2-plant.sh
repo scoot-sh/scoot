@@ -4,7 +4,10 @@
 # and the plug at the points of a frame, refusals, colors, or a host that is
 # written down.
 #   screens2-plant.sh WORK_DIR [FIRST [LAST]]     or BUGS="3 7" screens2-plant.sh WORK_DIR
-# Needs what vkms-storm.py needs, and CARD_NODE for nested-host.py.
+# Needs what vkms-storm.py needs, and CARD_NODE for nested-host.py. The last
+# five are for APPLE=33, with which vkms-refuse.c says no as Apple's driver
+# does: 30 to 33 with "modprobe vkms enable_cursor=0 enable_overlay=1", and 34
+# with a plane for the pointer.
 set -u
 here=$(cd "$(dirname "$0")" && pwd); bugs=$here/screens2-bugs.txt work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
@@ -18,6 +21,12 @@ look() { # What the first that notices says.
     said=$(blood build . --dev -o "$work/scoot.out" 2>&1) || { echo "DOES NOT BUILD: $( (grep -m1 rejected <<< "$said" || tail -2 <<< "$said") | cut -c1-250)"; return; }
     said=$(timeout 300 blood test . -k scoot.feed -k scoot.route -k scoot.planes -k scoot.monitor -k scoot.offer -k scoot.nested -k scoot.tty --timeout 60 2>&1)
     grep -q 'failed=0.*refused=0' <<< "$said" || { echo "noticed by a test: $(grep -m1 'fail cases\|^scoot' <<< "$said" | cut -c1-120)"; return; }
+    if [ -n "${APPLE:-}" ]; then
+        said=$(ONLY="blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" steps 2>&1) || { echo "noticed by a scene: $(first_wrong "$said")"; return; }
+        [ "$(cat /sys/module/vkms/parameters/enable_cursor)" = N ] || said=$(CASE=none timeout 150 python3 "$here/vkms-screens.py" - "$work/scoot.out" refusals 2>&1) || { echo "noticed when refused: $(first_wrong "$said")"; return; }
+        said=$(timeout 150 python3 "$here/vkms-storm.py" "$work/scoot.out" points "after the flip, away" 2>&1) || { echo "noticed at a point: $(first_wrong "$said")"; return; }
+        echo "NOT NOTICED"; return
+    fi
     said=$(timeout 200 python3 "$here/nested-host.py" - "$work/scoot.out" 2>&1) || { echo "noticed by a host: $(first_wrong "$said")"; return; }
     said=$(timeout 200 python3 "$here/vkms-colors.py" "$work/scoot.out" 2>&1) || { echo "noticed by the colors: $(first_wrong "$said")"; return; }
     said=$(ONLY="blood cpu,blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" full steps 2>&1) || { echo "noticed by a scene: $(first_wrong "$said")"; return; }

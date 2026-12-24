@@ -51,6 +51,8 @@ pub struct Head {
     /// It refuses everything; the next try is then.
     rests: u64 = 0
     told: bool = false
+    /// Frames it took: from the GPU, a client's own buffer, from memory.
+    given: [u64; 3] = [0; 3]
 }
 
 /// How long a screen that refuses everything is left alone.
@@ -209,7 +211,17 @@ fn Head.show(mut h: Head, mut card: scoot.drm.Card, frame: [u8], now: u64) -> Ga
         h.rests = now + REST_NS
         return .Refused { code }
     } }
+    h.count(2)
     h.gave(mut card, c, now)
+}
+
+/// One more frame that it took, by where it came from.
+fn Head.count(mut h: Head, from: u64) { h.given[from] += 1 }
+
+/// How many it took so far, for whoever compares what two programs did.
+fn Head.reckon(h: Head) needs { std.sys.Stdio } {
+    let g = h.given
+    if g[0] + g[1] + g[2] > 0 { say("${h.name} was given ${g[0] + g[1] + g[2]} frames: ${g[0]} that the GPU drew, ${g[1]} clients' own buffers, ${g[2]} from memory") }
 }
 
 /// The screen took it.

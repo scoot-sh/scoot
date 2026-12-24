@@ -147,7 +147,8 @@ GPU draws" the rest tells nothing.
 | 13 | `scoot msg screenshot` during 11 | the picture has the video | nothing is lost |
 | 14 | A terminal that prints without end, beside another window, pointer still; then a menu over it | the log says "a window on its own plane", then no more; no flash when it changes | wait for the end |
 | 15 | `wlsunset -T 4000 -t 3999` (or any night light), then steps 3 and 4 | the screen is warm, also after both, and plain again when it ends | the way back |
-| 16 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window | the GPU costs less; if not, `cpu` is the better default there | |
+| 16 | Apple (no cursor plane): move the pointer along all four edges and into the corners | the log says "the pointer on its own plane, an overlay"; at an edge it may say "drawn in"; no jump, no double. `/sys/kernel/debug/dri/N/state` has an overlay with an AR24 frame of 64x64 on the controller | wait for the end |
+| 17 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window, and `sudo bench/shown.sh 10 PID` for the same number of frames | the GPU costs less; if not, `cpu` is the better default there | |
 
 Worth most, in this order: Intel or AMD with two screens of different refresh, then
 `simpledrm` or virtio, then a machine without a first card (`boot_vga`), such as a

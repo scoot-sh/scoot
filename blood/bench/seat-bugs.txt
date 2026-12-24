@@ -27,11 +27,9 @@ if n == 0
 >>>>
 <<<< tty.blood
                     t.heads[i].monitor.sleep()
-                }
-                t.seat.settle()
+                    t.heads[i].reckon()
 ====
-                }
-                t.seat.settle()
+                    t.heads[i].reckon()
 >>>>
 <<<< tty.blood
 // Whatever was plugged meanwhile, nobody told.

@@ -81,6 +81,20 @@ test "a window's plane is between the screen's and the pointer's, and nobody els
     assert above([plane(33, .Primary, .Some(0)), plane(38, .Overlay, .None)], 33, 0, []) == .None
 }
 
+priv fn of(id: u32, height: Option<u64>, reads: Vec<u8>) -> Plane { Plane { reads: reads.clone(), ..plane(id, .Overlay, height) } }
+
+test "without a plane of its kind the pointer takes the highest that can read it" {
+    let ar24: u32 = 0x3432_5241
+    let (can, not) = (blob([ar24], [(0, 1, LINEAR)]), blob([ar24], [(0, 1, 7)]))
+    let told: Vec<Plane> = [plane(33, .Primary, .Some(1)), of(38, .Some(3), can), of(43, .Some(2), can), of(48, .Some(9), not), of(53, .Some(0), can), of(58, .None, can)]
+    assert stand_in(told, 33, []) == .Some(1) && stand_in(told, 33, [38]) == .Some(2) && stand_in(told, 33, [38, 43]) == .None
+    // A window then goes between the two.
+    assert above(told, 33, 38, []) == .Some(2) && above(told, 33, 43, []) == .None
+    // Where nobody tells their order, a window might come to lie over the pointer.
+    let silent: Vec<Plane> = [plane(33, .Primary, .None), of(38, .None, can), of(43, .None, can)]
+    assert stand_in(silent, 33, []) == .Some(2) && above(silent, 33, 43, []) == .None
+}
+
 /// Entry `i` of the matrix, as thousandths.
 priv fn part(m: Vec<u8>, i: u64) -> u64 { (std.bytes.load_u64_le(m, i * 8) * 1000 + (1u64 << 31)) >> 32 }
 

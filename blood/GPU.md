@@ -64,7 +64,10 @@ buffer that covers a screen goes there without being drawn.
 - Two buffers for each screen, with layouts that both the plane and the driver name, else
   linear, else the driver's own. Each is drawn only where it is behind.
 - A screen is set and lit by one atomic commit, by the old requests if the card refuses; then
-  come atomic changes with the drawing's fence. The pointer has the cursor plane if it fits.
+  come atomic changes with the drawing's fence. The pointer has the cursor plane if it fits, or on
+  a controller without one (Apple's) the highest overlay plane that reads AR24 in rows. There it
+  is drawn in when less than 32 by 32 of that plane would be on the screen, as Apple's driver
+  refuses such a change.
 - **One window that changes by itself** lies on an overlay plane of its own when it is a client's
   own buffer, solid, straight, unscaled, without round corners and with nothing over it. Any
   doubt means that it is drawn (`feed`, `route`).
@@ -83,6 +86,14 @@ buffer that covers a screen goes there without being drawn.
     scoot: eDP-1 shows buffers that the GPU draws, layout 0x0100000000000002, the pointer on its own plane
     scoot: eDP-1 shows buffers that the GPU draws, layout linear, a window on its own plane, XR24 400x700, the pointer on its own plane
     scoot: eDP-1 shows the client's own buffer, XR24 1920x1080 layout linear, the pointer on its own plane
+
+"the pointer on its own plane, an overlay" is a controller without a cursor plane. When a screen or
+the seat goes, and at the end, the log counts what was shown:
+
+    scoot: eDP-1 was given 5120 frames: 5087 that the GPU drew, 33 clients' own buffers, 0 from memory
+
+For a span of time, and for any compositor, `sudo bench/shown.sh SECONDS PID` counts the frames that
+came to be shown, by the kernel's own word, and the program's ticks meanwhile.
 
 "takes no buffers that the GPU draws" or "through memory from now on" say that it copies.
 

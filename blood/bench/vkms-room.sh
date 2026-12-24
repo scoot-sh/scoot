@@ -5,6 +5,7 @@
 # screen and seat cannot be reached, by mistake either.
 #   sudo modprobe vkms enable_cursor=1 enable_overlay=1 enable_writeback=1
 #   vkms-room.sh COMMAND...
+# With enable_cursor=0 it is as Apple's: the pointer has to go on an overlay.
 # CARD names another card (such as card0), which nobody else may be using.
 # SEATD names seatd, or vkms-seat.py's stand-in for it. ALSO names one more
 # device to let in. Needs sudo, for the room and the seat; COMMAND has no more

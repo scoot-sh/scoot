@@ -72,7 +72,30 @@ static uint32_t no(uint32_t what, const void *arg, uint32_t *also) {
     return 0;
 }
 
+// As Apple's driver does with $APPLE: no change that shows less than 32 by 32
+// of a plane above the first, whose number that is.
+static int too_little(const struct atomic *a, uint32_t first) {
+    const uint32_t *object = (void *)a->object, *counts = (void *)a->counts;
+    const uint64_t *values = (void *)a->values;
+    for (uint32_t i = 0, k = 0; i < a->objects; k += counts[i++]) {
+        if (object[i] == first || counts[i] < 10 || counts[i] > 11 || !values[k]) continue;
+        int64_t x = values[k + 6], y = values[k + 7], r = x + (int64_t)values[k + 8], b = y + (int64_t)values[k + 9];
+        if ((r > 1024 ? 1024 : r) - (x < 0 ? 0 : x) < 32 || (b > 768 ? 768 : b) - (y < 0 ? 0 : y) < 32) return 1;
+    }
+    return 0;
+}
+
 static int (*real)(int, unsigned long, ...);
+
+// And its planes above the first read nothing that has no alpha.
+static void no_solid(void *arg) {
+    static uint32_t first;
+    struct { uint32_t id, length; uint64_t data; } *b = arg;
+    uint32_t *w = (void *)b->data;
+    if (!w || b->length < 32 || w[0] != 1 || w[3] != 24 || w[2] > 64) return; // No IN_FORMATS.
+    if (!first) first = b->id;
+    for (uint32_t i = 0; b->id != first && i < w[2]; i++) if (w[6 + i] == 0x34325258) w[6 + i] = 0;
+}
 
 struct open { int card; uint32_t fence; };
 
@@ -173,11 +196,13 @@ int ioctl(int fd, unsigned long request, ...) {
     if (!real) real = dlvsym(RTLD_NEXT, "ioctl", "GLIBC_2.17");
     va_list l; va_start(l, request); void *arg = va_arg(l, void *); va_end(l);
     uint32_t what = (request >> 8 & 255) == 'd' ? request & 255 : 0, also = 0, code = what > 1 ? no(what, arg, &also) : 0;
+    if (!code && what == ATOMIC && getenv("APPLE") && too_little(arg, atoi(getenv("APPLE")))) { dprintf(2, "  too little of a plane\n"); code = EINVAL; }
     if (code) { errno = code; return -1; }
     int fence = also >> (OPEN - BEFORE) & 1 ? open_fence() : -1;
     if (fence >= 0) hold(arg, fence);
     if (also & 1) raise(SIGSTOP);
     int r = what && getenv("CTM") ? mixed(fd, request, what, arg) : real(fd, request, arg), e = errno;
+    if (!r && what == 0xac && getenv("APPLE")) no_solid(arg);
     if (fence >= 0) close(fence);
     if (also >> (AFTER - BEFORE) & 1) raise(SIGSTOP);
     errno = e;
