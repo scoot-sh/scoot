@@ -26,6 +26,7 @@ test "an id is only used again once the compositor has let go of it" {
         let said = event(4, 0, [7])
         said.push_bytes(event(3, 0, [9]))
         said.push_bytes(event(1, 1, [4]))
+        said.push_bytes(event(1, 1, [4]))
         said.push_bytes(event(1, 1, [77]))
         said.push_bytes(event(5, 2, []))
         let _ = std.os.write_raw_all(theirs, said) catch { _ => () }

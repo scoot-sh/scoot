@@ -61,6 +61,12 @@ test "each filter gives the pixels it always gave" {
     if sum_of(std.bytes.of_str(all)) != "4e2c85ad4ebb" { std.r#test.fail_msg("${sum_of(std.bytes.of_str(all))}\n${all}") }
 }
 
+test "the nearest pixel is the nearest, also far to the right" {
+    let from = Size { w: 7, h: 1 }
+    let out = drawn(Bitmap { size: from, lie: UPRIGHT, px: made_up(from) }, Style { mode: .Stretch, filter: .Nearest }, Size { w: 60000, h: 1 })
+    for x in 0..60000u64 { assert out[x * 4 + 2].to_u64() == (2 * x + 1) * 7 / 120000 * 255 / 7 }
+}
+
 test "a tile repeats from the corner, and the middle is the middle" {
     let from = Size { w: 5, h: 3 }
     let px = made_up(from)

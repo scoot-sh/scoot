@@ -95,6 +95,8 @@ test "the bar's own settings win, its corners have a limit, and what it would re
     let out = l.bar(Inputs { popup: true, without: ["clock"], ui_font: "/f.ttf" })
     assert out.contains("radius = 14\n") && out.contains("popup-radius = 20\n") && !out.contains("[clock]") && out.contains("accent = \"#00ff00\"") && out.contains("font = \"/f.ttf\"")
     assert out.contains("state-hover = \"#f0f0f01a\"") && !l.bar(Inputs {}).contains("state-") && l.bar(Inputs {}).contains("[clock]\nicon = \"x\"")
+    let bit = look_of(PLAIN.replace("\"bar.radius\" = 30", "\"bar.radius\" = 15"))?
+    assert bit.bar(Inputs {}).contains("\nradius = 14\n")
 }
 
 test "a program with a font of its own is not given the look's font file" {

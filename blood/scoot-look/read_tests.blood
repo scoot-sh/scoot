@@ -15,7 +15,7 @@ test "each setting out of its bounds is named with what it must be" {
         let fault = first_fault(PLAIN.replace(from, to))
         if fault == "" || !fault.contains(says) { assert "${to}: ${fault}" == says }
     }
-    assert first_fault(PLAIN) == ""
+    assert first_fault(PLAIN) == "" && first_fault(PLAIN.replace("schema = 1", "schema = -1")).contains("takes a whole number")
 }
 
 test "a stranger's look must say its license and may not fetch without a pin" {

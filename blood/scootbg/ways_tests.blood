@@ -4,6 +4,8 @@
 namespace scootbg
 
 const HERE: Size = Size { w: 75, h: 46 }
+/// An edge that goes a hundredth further each time lies right on its pixels.
+const EVEN: Size = Size { w: 98, h: 48 }
 
 priv fn xrgb(size: Size) -> Vec<u8> { made_up(size) }
 
@@ -31,20 +33,20 @@ test "a fade is each byte its part of the way" {
 }
 
 test "a hard edge changes no pixel outside of what it says" {
-    let (old, new) = (even(BLACK, HERE), even(Color { r: 1, g: 1, b: 1 }, HERE))
+    let (old, new) = (even(BLACK, EVEN), even(Color { r: 1, g: 1, b: 1 }, EVEN))
     verify.property(seed: 71, trials: 300) { mut t =>
         let e = any_entrance(mut t)
         e.kind = if t.pick(2) == 0 { .Wipe } else { .Grow }
         if t.pick(2) == 0 { e.angle = (t.pick(4) * 90).to_f64() }
         let a = t.pick(100).to_f64() / 100.0
         let b = std.num.min(a + t.pick(20).to_f64() / 100.0, 1.0)
-        let .Some(area) = e.swept(a, b, HERE) else { return true }
-        let (one, two) = (std.Vec.zeroed_u8(300), std.Vec.zeroed_u8(300))
+        let .Some(area) = e.swept(a, b, EVEN) else { return true }
+        let (one, two) = (std.Vec.zeroed_u8(392), std.Vec.zeroed_u8(392))
         let ok = true
-        for y in 0..HERE.h {
-            cut_row(e.edge(a, HERE), y, old.view_of()[0..300], new.view_of()[0..300], mut one.view_of_mut())
-            cut_row(e.edge(b, HERE), y, old.view_of()[0..300], new.view_of()[0..300], mut two.view_of_mut())
-            for x in 0..HERE.w {
+        for y in 0..EVEN.h {
+            cut_row(e.edge(a, EVEN), y, old.view_of()[0..392], new.view_of()[0..392], mut one.view_of_mut())
+            cut_row(e.edge(b, EVEN), y, old.view_of()[0..392], new.view_of()[0..392], mut two.view_of_mut())
+            for x in 0..EVEN.w {
                 let inside = x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h
                 let i = x.to_u64() * 4
                 ok = ok && (inside || one[i] == two[i]) && one[i] <= two[i]

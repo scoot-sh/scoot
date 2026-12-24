@@ -22,6 +22,10 @@ test "a file is written whole, in a directory of its user's own" {
         let st = std.os.stat_bytes(std.bytes.of_str(file)) catch { _ => return }
         assert std.sys.stat_mode(st) & 0x1ff == 0o600
         assert (try write_whole("/proc/none/x", b"")) is .Err(_)
+        // What cannot be put in its place is not left lying about.
+        assert (try write_whole("${place}/a", b"x")) is .Err(_)
+        let left = std.os.list_dir(place) catch { _ => [] }
+        assert left.len() == 1
         let _ = try std.os.remove_all(place)
     }
 }

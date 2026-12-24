@@ -1,0 +1,43 @@
+/// Colors as numbers, at the places where they turn.
+namespace scoot_look
+
+test "a color is read in either case, and written in one" {
+    assert rgb("#Ff00aF") == .Some(Rgb { r: 255, g: 0, b: 175 }) && rgb("#09aFf9") == .Some(Rgb { r: 9, g: 175, b: 249 })
+    assert rgb("#ff00a") == .None && rgb("ff00aff") == .None && rgb("#ff00ag") == .None
+    assert Rgb { r: 1, g: 171, b: 255 }.hex() == "#01abff" && Rgb { r: 1, g: 171, b: 255 }.hex_alpha(16) == "#01abff10"
+}
+
+test "a mix is rounded to the nearest" {
+    for t in 0..256u32 { for (a, b) in [(0u8, 255u8), (255, 0), (10, 13), (200, 7)] {
+        let exact = (a.to_f64() * (255 - t).to_f64() + b.to_f64() * t.to_f64()) / 255.0
+        let got = blend(Rgb { r: a, g: a, b: a }, Rgb { r: b, g: b, b }, t.to_u8()).g
+        assert (got.to_f64() - exact).abs() <= 0.5
+    } }
+    assert alpha_byte(0.5) == 128 && alpha_byte(-1.0) == 0 && alpha_byte(2.0) == 255
+}
+
+test "a hue is turned the short way round" {
+    assert hue_delta(350.0, 10.0) == 20.0 && hue_delta(10.0, 350.0) == -20.0
+    assert hue_delta(0.0, 185.0) == -175.0 && hue_delta(185.0, 0.0) == 175.0 && hue_delta(0.0, 180.0) == 180.0 && hue_delta(180.0, 0.0) == 180.0
+    assert wrap_hue(-30.0) == 330.0 && wrap_hue(725.0) == 5.0
+}
+
+test "a pair is low below its least, and only there" {
+    let p = Pair { name: "a/b", foreground: "", background: "", ratio: 4.5, least: 4.5, refuses: true }
+    assert !p.low()
+    p.ratio = 4.49
+    assert p.low() && p.told() == "a/b is 4.49 (bar 4.5)"
+}
+
+test "of a gradient's two ends the worse one counts" {
+    let (light, dark) = (Rgb { r: 200, g: 200, b: 200 }, Rgb { r: 20, g: 20, b: 20 })
+    for grounds in [[light, dark], [dark, light]] {
+        let w = worst_on(WHITE, grounds, 255)
+        assert w.ground == light && w.ratio == contrast(WHITE, light)
+    }
+}
+
+test "a side of a shape is 1 to 100" {
+    assert aspects("100:1,1:100") is .Ok(s) && s.len() == 2
+    for bad in ["101:1,16:9", "16:9,1:101", "0:1,16:9", "16:9,1:0", "16:9"] { assert aspects(bad) is .Err(_) }
+}
