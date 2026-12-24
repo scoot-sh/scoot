@@ -2035,6 +2035,48 @@ pub fn xdg_toplevel_icon_v1_add_buffer(mut out: scoot.wire.Out, of: u32, buffer:
     out.end()
 }
 
+pub fn zwp_xwayland_keyboard_grab_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_xwayland_keyboard_grab_manager_v1_grab_keyboard(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwp_xwayland_keyboard_grab_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xwayland_shell_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xwayland_shell_v1_get_xwayland_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn xwayland_surface_v1_set_serial(mut out: scoot.wire.Out, of: u32, serial_lo: u32, serial_hi: u32) {
+    out.begin(of, 0)
+    out.uint(serial_lo)
+    out.uint(serial_hi)
+    out.end()
+}
+
+pub fn xwayland_surface_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
 @derive(Eq, Show)
 pub struct Shape { pub since: u32, pub destroys: bool, pub args: str, pub kinds: [scoot.wire.Kind; 3], pub makes: scoot.wire.Kind }
 
@@ -2727,6 +2769,25 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             2 => .Some(Shape { since: 1, destroys: false, args: "oi", kinds: [.WlBuffer, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwpXwaylandKeyboardGrabManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "noo", kinds: [.WlSurface, .WlSeat, .Nothing], makes: .ZwpXwaylandKeyboardGrabV1 })
+            _ => .None
+        }
+        .ZwpXwaylandKeyboardGrabV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XwaylandShellV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .XwaylandSurfaceV1 })
+            _ => .None
+        }
+        .XwaylandSurfaceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         _ => .None
     }
 }
@@ -3353,6 +3414,10 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .XdgPopup => { let _ = scoot.xdg_popup.read(opcode, version, body, table, fds, mut n)? }
             .XdgToplevelIconManagerV1 => { let _ = scoot.xdg_toplevel_icon_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .XdgToplevelIconV1 => { let _ = scoot.xdg_toplevel_icon_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpXwaylandKeyboardGrabManagerV1 => { let _ = scoot.zwp_xwayland_keyboard_grab_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpXwaylandKeyboardGrabV1 => { let _ = scoot.zwp_xwayland_keyboard_grab_v1.read(opcode, version, body, table, fds, mut n)? }
+            .XwaylandShellV1 => { let _ = scoot.xwayland_shell_v1.read(opcode, version, body, table, fds, mut n)? }
+            .XwaylandSurfaceV1 => { let _ = scoot.xwayland_surface_v1.read(opcode, version, body, table, fds, mut n)? }
             _ => fail scoot.wire.Bad.NoSuchRequest
         }
         .Some(n)

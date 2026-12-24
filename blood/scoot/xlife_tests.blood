@@ -1,0 +1,75 @@
+/// Every order of what can happen to the X server, with a clock that goes on
+/// by a third of its patience.
+namespace scoot.xlife
+
+@derive(Copy, Eq, Hash)
+struct Scene {
+    l: Life = Life { phase: .Asleep }
+    now: u64 = 0
+    /// What the orders came to: whether a process is there, and since when.
+    runs: bool = false
+    greeted: bool = false
+    started: u64 = 0
+    /// Starts since one lasted.
+    starts: u32 = 0
+    over: bool = false
+    wrong: bool = false
+}
+
+struct All {}
+
+const THIRD: u64 = PATIENCE / 3 + 1
+
+impl verify.Named<Event> for All {
+    fn action_name(_m: All, e: Event) -> str { match e { .Knock => "knock", .Ready => "ready", .Answered => "answered", .Died => "died", .Tick => "tick" } }
+}
+
+impl verify.Model<Scene, Event> for All {
+    fn init(_m: All, mut out: Vec<Scene>) { out.push(Scene {}) }
+
+    fn actions(_m: All, _s: Scene, mut out: Vec<Event>) { for e in [Event.Knock, .Ready, .Answered, .Died, .Tick] { out.push(e) } }
+
+    fn step(_m: All, from: Scene, e: Event) -> Option<Scene> {
+        let s = from
+        if e is .Tick { s.now += THIRD }
+        if s.now > 7 * THIRD { return .None }
+        let up = s.l.phase is .Up { .. }
+        let order = s.l.step(e, s.now)
+        match order {
+            .Nothing => {}
+            .Start => {
+                s.wrong = s.runs || s.over
+                s.starts += 1
+                s.runs = true
+                s.greeted = false
+                s.started = s.now
+            }
+            .Greet => { s.wrong = !s.runs || s.greeted; s.greeted = true }
+            .End | .EndForGood => {
+                if !s.runs { s.wrong = true }
+                if up && s.now >= s.started + PATIENCE { s.starts = 0 }
+                s.runs = false
+                s.over = order is .EndForGood
+            }
+        }
+        .Some(s)
+    }
+
+    fn check(_m: All, s: Scene, mut broken: Vec<verify.FailureId>) {
+        let up = s.l.phase is .Up { .. }
+        let why = if s.wrong { "an order that makes no sense" } else if s.runs != s.l.is_running() { "a process the rules do not know of" } else if s.over != (s.l.phase is .Shut) { "over, or not" } else if s.starts > FAILURES { "started again and again" } else if s.runs && !up && s.l.deadline() != .Some(s.started + PATIENCE) { "waited for without end" } else if s.runs && !up && s.now >= s.started + PATIENCE { "waited for too long" } else if up && !s.greeted { "up without a greeting" } else { "" }
+        if !why.is_empty() { broken.push(verify.FailureId.invariant(why, .Custom("wrong"))) }
+    }
+}
+
+test "whatever happens to the X server, there is one at most and none is waited for without end" { let _ = verify.spec<All, Scene, Event>(All {}).explore(name: "xlife", max_states: .Some(200_000)) }
+
+test "one that lasted is started again however often it dies" {
+    let l = Life { phase: .Asleep }
+    for n in 0u64..10 {
+        assert l.step(.Knock, n * 2 * PATIENCE) is .Start
+        assert l.step(.Ready, n * 2 * PATIENCE) is .Greet
+        let _ = l.step(.Answered, n * 2 * PATIENCE)
+        assert l.step(.Died, (n * 2 + 1) * PATIENCE) is .End
+    }
+}

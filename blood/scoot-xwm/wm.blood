@@ -1,0 +1,745 @@
+/// The window manager: bytes the X server sent go in at `hear`, news for the
+/// compositor and requests for the server come out. It never waits for an
+/// answer, so a server that gives none holds up nothing but X windows.
+namespace xwm
+
+/// Windows of one client that are managed, and that place themselves; and how
+/// many more of the latter before the client is cut off.
+pub const MOST_WINDOWS: u64 = 128
+pub const MOST_LOOSE: u64 = 128
+pub const MOST_SPARE: u64 = 64
+/// Words an answer may have beyond its first 32 bytes; none asked for has more.
+const MOST_WORDS: u64 = 70_000
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Phase { Greeting, Naming, Ready, Lost }
+
+/// What an answer is for.
+@derive(Copy, Eq, Hash, Show)
+priv enum What {
+    Nothing
+    Atom(u64)
+    Composite
+    Fixes
+    Clients
+    Fact(Prop)
+    Place
+    Pid
+    Nature
+    Leader
+    Pick(PickAsk)
+    Dnd(DndAsk)
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv struct Ask {
+    seq: u64
+    /// The window it is about, by key, or what else the kind counts.
+    key: u32
+    what: What
+}
+
+@derive(Eq, Hash)
+pub struct Wm {
+    pub out: Out = Out {}
+    pub news: Vec<News> = []
+    pub phase: Phase = .Greeting
+    /// Why it is lost.
+    pub why: str = ""
+    pub atoms: Atoms = Atoms {}
+    pub root: u32 = 0
+    priv heard: Vec<u8> = []
+    priv asks: Vec<Ask> = []
+    /// The first of `asks` still open.
+    priv next_ask: u64 = 0
+    /// The last request the server is known to have come to.
+    priv seen: u64 = 0
+    priv left: u64 = 0
+    priv base: u32 = 0
+    priv mask: u32 = 0
+    priv ids: u32 = 0
+    priv visual: u32 = 0
+    priv colormap: u32 = 0
+    /// A visual, and the colormap made for it.
+    priv colormaps: Vec<(u32, u32)> = []
+    priv composite: u8 = 0
+    priv fixes: u8 = 0
+    priv owners: u8 = 0
+    priv clients: u8 = 0
+    /// This program's own window.
+    pub us: u32 = 0
+    pub windows: Vec<XWindow> = []
+    priv keys: u32 = 0
+    /// Framed windows from the bottom up.
+    priv stack: Vec<u32> = []
+    /// Requests of this side's that unmap a window: their events tell nothing.
+    priv unmaps: Vec<u64> = []
+    /// Which window was last given the keyboard; 0 none, 1 one that is gone.
+    priv focused: u32 = 0
+    priv scale: u32 = 1
+    priv settings: u32 = 0
+    priv changes: u32 = 0
+    pub picks: Picks = Picks {}
+    pub dnd: Dnd = Dnd {}
+    /// The time, in nanoseconds; whoever calls sets it.
+    pub now: u64 = 0
+}
+
+pub fn Wm.new() -> Wm { Wm {} }
+
+/// The first bytes to send.
+pub fn Wm.greet(mut w: Wm) {
+    w.out.bytes.push_bytes([0x6cu8, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+pub fn Wm.lose(mut w: Wm, why: str) {
+    if w.phase is .Lost { return }
+    w.phase = .Lost
+    w.why = why.clone()
+    w.out.bytes.clear()
+}
+
+/// An id for something new. They run out after two million, and those in use
+/// are then passed over.
+priv fn fresh(mut w: Wm) -> u32 {
+    loop {
+        w.ids = if w.ids >= w.mask { 1 } else { w.ids + 1 }
+        let id = w.base | w.ids
+        if id != w.us && id != w.settings && !w.windows.any({ x => x.frame() == id }) && !w.colormaps.any({ c => c.1 == id }) && !w.picks.uses(id) && !w.dnd.uses(id) { return id }
+    }
+}
+
+priv fn expect(mut w: Wm, key: u32, what: What) {
+    w.asks.push(Ask { seq: w.out.sent, key, what })
+}
+
+/// Requests that get no answer say nothing of how far the server is, and the
+/// number that does is short: now and then one is asked for its answer.
+priv fn pulse(mut w: Wm) {
+    let last = if w.asks.is_empty() { w.seen } else { w.asks[w.asks.len() - 1].seq }
+    if w.phase is .Greeting | .Lost || w.out.sent - std.num.min(std.num.max(last, w.seen), w.out.sent) < 16_000 { return }
+    w.out.begin(43, 0)
+    w.out.end()
+    expect(mut w, 0, .Nothing)
+}
+
+/// Takes in what the server wrote.
+pub fn Wm.hear(mut w: Wm, bytes: [u8]) {
+    w.heard.push_bytes(bytes)
+    let b = std.mem.take(mut w.heard)
+    let at: u64 = 0
+    while !(w.phase is .Lost) {
+        let left = b.len() - at
+        if w.phase is .Greeting {
+            if left < 8 { break }
+            let need = 8 + u16_at(b, at + 6).to_u64() * 4
+            if left < need { break }
+            hello(mut w, b[at..at + need])
+            at += need
+            continue
+        }
+        if left < 32 { break }
+        let need: u64 = 32
+        if b[at] == 1 || b[at] & 0x7f == 35 {
+            let more = u32_at(b, at + 4).to_u64()
+            if more > MOST_WORDS {
+                w.lose("it sent an answer of ${more * 4} bytes")
+                break
+            }
+            need += more * 4
+        }
+        if left < need { break }
+        let m = b[at..at + need]
+        at += need
+        match m[0] {
+            0 => if due(mut w, u16_at(m, 2)) is .Some(a) { missed(mut w, a) }
+            1 => if due(mut w, u16_at(m, 2)) is .Some(a) { answered(mut w, a, m) }
+            _ => {
+                w.seen = reached(w, u16_at(m, 2))
+                happened(mut w, event(m, w.owners))
+            }
+        }
+    }
+    if w.phase is .Lost { at = b.len() }
+    b.drop_front(at)
+    w.heard = b
+    pulse(mut w)
+}
+
+/// The number of the request the server is at, from its lower half.
+priv fn reached(w: Wm, low: u32) -> u64 { w.seen + (low + 0x10000 - (w.seen & 0xffff).to_u32() & 0xffff).to_u64() }
+
+/// The ask that the answer or error numbered `low` is for. Those before it
+/// will get none any more.
+priv fn due(mut w: Wm, low: u32) -> Option<Ask> {
+    let seq = reached(w, low)
+    w.seen = seq
+    while w.next_ask < w.asks.len() && w.asks[w.next_ask].seq < seq {
+        let a = w.asks[w.next_ask]
+        w.next_ask += 1
+        missed(mut w, a)
+    }
+    let found: Option<Ask> = .None
+    if w.next_ask < w.asks.len() && w.asks[w.next_ask].seq == seq {
+        found = .Some(w.asks[w.next_ask])
+        w.next_ask += 1
+    }
+    if w.next_ask == w.asks.len() || w.next_ask >= 256 {
+        w.asks.drop_front(w.next_ask)
+        w.next_ask = 0
+    }
+    found
+}
+
+/// What the server says of itself.
+priv fn hello(mut w: Wm, b: [u8]) {
+    if b[0] != 1 || b.len() < 40 { return w.lose("it refused its window manager") }
+    w.base = u32_at(b, 12)
+    w.mask = u32_at(b, 16)
+    let screen = 40 + (u16_at(b, 24).to_u64() + 3) / 4 * 4 + b[29].to_u64() * 8
+    if b[28] == 0 || b.len() < screen + 40 || w.mask < 0xffff || w.mask & w.mask + 1 != 0 { return w.lose("what it says of itself makes no sense") }
+    w.root = u32_at(b, screen)
+    w.colormap = u32_at(b, screen + 4)
+    w.visual = u32_at(b, screen + 32)
+    w.phase = .Naming
+    for i in 0..NAMES.len() {
+        w.out.intern(NAMES[i].1)
+        expect(mut w, 0, .Atom(i))
+    }
+    for (name, what) in [("Composite", What.Composite), ("XFIXES", What.Fixes), ("X-Resource", What.Clients)] {
+        w.out.extension(name)
+        expect(mut w, 0, what)
+    }
+    w.left = NAMES.len() + 3
+}
+
+/// One of the answers it takes to begin with is there.
+priv fn named(mut w: Wm) {
+    w.left -= 1
+    if w.left != 0 { return }
+    if w.fixes == 0 || w.composite == 0 { return w.lose("it lacks an extension that windows need") }
+    let root = w.root
+    let (font, arrow) = (fresh(mut w), fresh(mut w))
+    w.out.arrow(font, arrow)
+    w.out.select_with_cursor(root, SUBSTRUCTURE | REDIRECT, arrow)
+    for major in [w.composite, w.fixes] {
+        w.out.begin(major, 0)
+        w.out.u32(if major == w.fixes { 5 } else { 0 })
+        w.out.u32(if major == w.fixes { 0 } else { 4 })
+        w.out.end()
+        expect(mut w, 0, .Nothing)
+    }
+    // The compositor draws every window, the server none.
+    w.out.begin(w.composite, 2)
+    w.out.u32(root)
+    w.out.u32(1)
+    w.out.end()
+    let us = fresh(mut w)
+    w.us = us
+    w.out.create_window(us, root, Box4 { w: 1, h: 1 }, 0, 0, 0, 0)
+    w.out.set_bytes(us, w.atoms.of(.NetName), w.atoms.of(.Utf8), std.bytes.of_str("scoot"))
+    let listed: Vec<u32> = []
+    for n in SUPPORTED { listed.push(w.atoms.of(n)) }
+    w.out.set(root, w.atoms.of(.Supported), ATOM, listed)
+    w.out.set(root, w.atoms.of(.ClientList), WINDOW, [])
+    w.out.set(root, w.atoms.of(.Stacking), WINDOW, [])
+    w.out.set(root, w.atoms.of(.ActiveWindow), WINDOW, [0u32])
+    w.out.set(root, w.atoms.of(.ShowingDesktop), CARDINAL, [0u32])
+    w.out.set(root, w.atoms.of(.WmCheck), WINDOW, [us])
+    w.out.set(us, w.atoms.of(.WmCheck), WINDOW, [us])
+    let settings = fresh(mut w)
+    w.settings = settings
+    w.out.create_window(settings, root, Box4 { w: 1, h: 1 }, 0, 0, 0, 0)
+    w.out.own(settings, w.atoms.of(.SettingsS0), 0)
+    write_settings(mut w)
+    begin_picks(mut w)
+    w.out.own(us, w.atoms.of(.CmS0), 0)
+    // From here on the server lets others in, who find all of the above.
+    w.out.own(us, w.atoms.of(.WmS0), 0)
+    w.phase = .Ready
+    w.news.push(.Ready)
+}
+
+/// The scale X programs are to draw at.
+pub fn Wm.set_scale(mut w: Wm, scale: u32) {
+    if w.scale == scale { return }
+    w.scale = scale
+    if w.phase is .Ready { write_settings(mut w) }
+}
+
+/// The settings toolkits follow, as the XSETTINGS specification packs them.
+priv fn write_settings(mut w: Wm) {
+    let all: Vec<(str, u32)> = []
+    if w.scale != 1 || w.changes > 0 {
+        all.push(("Gdk/WindowScalingFactor", w.scale))
+        all.push(("Xft/DPI", w.scale * 96 * 1024))
+        all.push(("Gdk/UnscaledDPI", 96 * 1024))
+    }
+    let b: Vec<u8> = [0u8, 0, 0, 0]
+    b.push_u32_le(w.changes)
+    b.push_u32_le(all.len().to_u32())
+    for (name, value) in all {
+        b.push_u16_le(0)
+        b.push_u16_le(name.len().to_u16())
+        b.push_str(name)
+        while b.len() % 4 != 0 { b.push_byte(0) }
+        b.push_u32_le(w.changes)
+        b.push_u32_le(value)
+    }
+    w.changes += 1
+    let kind = w.atoms.of(.Settings)
+    w.out.set_bytes(w.settings, kind, kind, b)
+}
+
+priv fn index(w: Wm, id: u32) -> Option<u64> { w.windows.find_index({ x => x.id == id }) }
+priv fn keyed(w: Wm, key: u32) -> Option<u64> { w.windows.find_index({ x => x.key == key }) }
+
+pub fn Wm.window(w: Wm, id: u32) -> Option<view XWindow> {
+    let i = index(w, id) ?? w.windows.len()
+    w.windows.get_view(i)
+}
+
+/// Whether both are of the same client.
+pub fn Wm.same_client(w: Wm, a: u32, b: u32) -> bool { a & ~w.mask == b & ~w.mask }
+
+/// An error came, or nothing will.
+priv fn missed(mut w: Wm, a: Ask) {
+    match a.what {
+        .Nothing | .Pid | .Place => {}
+        .Atom(_) => w.lose("it knows no names")
+        .Composite | .Fixes | .Clients => named(mut w)
+        .Fact(p) => read(mut w, a.key, p, Value {}, [])
+        // The window went before it was read; that it did is still to come.
+        .Nature => if keyed(w, a.key) is .Some(i) && !w.windows[i].is_managed() { let _ = w.windows.try_remove(i) }
+        .Leader => if keyed(w, a.key) is .Some(i) { all_read(mut w, i) }
+        .Pick(p) => pick_missed(mut w, p, a.key)
+        .Dnd(d) => dnd_answered(mut w, d, a.key, [])
+    }
+}
+
+priv fn answered(mut w: Wm, a: Ask, b: [u8]) {
+    match a.what {
+        .Nothing => {}
+        .Atom(i) => {
+            w.atoms.set(i, u32_at(b, 8))
+            named(mut w)
+        }
+        .Composite => {
+            if b[8] != 0 { w.composite = b[9] }
+            named(mut w)
+        }
+        .Fixes => {
+            if b[8] != 0 {
+                w.fixes = b[9]
+                w.owners = b[10] & 0x7f
+            }
+            named(mut w)
+        }
+        .Clients => {
+            if b[8] != 0 { w.clients = b[9] }
+            named(mut w)
+        }
+        .Fact(p) => read(mut w, a.key, p, value(b), b)
+        .Place => if keyed(w, a.key) is .Some(i) {
+            w.windows[i].depth = b[1]
+            if !w.windows[i].placed { w.windows[i].at = box_at(b, 12) }
+        }
+        .Pid => if keyed(w, a.key) is .Some(i) && b.len() >= 48 && u32_at(b, 8) > 0 && u32_at(b, 40) == 4 { w.windows[i].facts.pid = u32_at(b, 44) }
+        .Nature => nature(mut w, a.key, b)
+        .Leader => if keyed(w, a.key) is .Some(i) {
+            w.windows[i].facts.read(.Startup, value(b), b, w.atoms)
+            all_read(mut w, i)
+        }
+        .Pick(p) => pick_answered(mut w, p, a.key, b)
+        .Dnd(d) => dnd_answered(mut w, d, a.key, b)
+    }
+}
+
+/// How the window draws, the last thing that is read of it.
+priv fn nature(mut w: Wm, key: u32, b: [u8]) {
+    let .Some(i) = keyed(w, key) else { return }
+    // One that only takes clicks has nothing to show.
+    if b.len() < 44 || u16_at(b, 12) != 1 {
+        let _ = w.windows.try_remove(i)
+        return
+    }
+    let id = w.windows[i].id
+    w.windows[i].visual = u32_at(b, 8)
+    if w.windows[i].stand is .Drifting {
+        w.windows[i].stand = .Loose
+        w.news.push(.Loose(id))
+        return
+    }
+    let group = w.windows[i].facts.group
+    if !(w.windows[i].stand is .Asked) { return }
+    if w.windows[i].facts.startup.is_empty() && group != 0 && group != id && w.same_client(group, id) {
+        w.out.get(group, w.atoms.of(.StartupId), 0, 64, false)
+        expect(mut w, key, .Leader)
+        return
+    }
+    all_read(mut w, i)
+}
+
+priv fn all_read(mut w: Wm, i: u64) {
+    if !(w.windows[i].stand is .Asked) { return }
+    w.windows[i].stand = .Read
+    let states = w.windows[i].facts.states & ~(HIDDEN | FOCUSED)
+    w.windows[i].states = if w.windows[i].facts.iconic { states | HIDDEN } else { states }
+    w.news.push(.Wants(w.windows[i].id))
+}
+
+priv fn prop_of(w: Wm, atom: u32) -> Option<Prop> {
+    match atom {
+        WM_CLASS => .Some(.Class)
+        WM_NAME => .Some(.OldName)
+        WM_HINTS => .Some(.Hints)
+        WM_NORMAL_HINTS => .Some(.Sizes)
+        WM_TRANSIENT_FOR => .Some(.Parent)
+        _ => match w.atoms.name(atom) {
+            .Some(.NetName) => .Some(.NetName)
+            .Some(.Protocols) => .Some(.Protocols)
+            .Some(.Kind) => .Some(.Kind)
+            .Some(.Extents) => .Some(.Extents)
+            .Some(.StartupId) => .Some(.Startup)
+            _ => .None
+        }
+    }
+}
+
+/// Asks for a property, once at a time: one that changes faster than the
+/// server answers is read again when it has.
+priv fn ask(mut w: Wm, i: u64, p: Prop) {
+    let b = prop_bit(p)
+    if w.windows[i].reading & b != 0 {
+        w.windows[i].stale |= b
+        return
+    }
+    w.windows[i].reading |= b
+    let (atom, words): (u32, u32) = match p {
+        .Class => (WM_CLASS, 2048)
+        .NetName => (w.atoms.of(.NetName), 2048)
+        .OldName => (WM_NAME, 2048)
+        .Protocols => (w.atoms.of(.Protocols), 256)
+        .Hints => (WM_HINTS, 9)
+        .Sizes => (WM_NORMAL_HINTS, 18)
+        .Parent => (WM_TRANSIENT_FOR, 1)
+        .Kind => (w.atoms.of(.Kind), 1024)
+        .State => (w.atoms.of(.NetState), 1024)
+        .Extents => (w.atoms.of(.Extents), 4)
+        .Startup => (w.atoms.of(.StartupId), 64)
+    }
+    w.out.get(w.windows[i].id, atom, 0, words, false)
+    expect(mut w, w.windows[i].key, .Fact(p))
+}
+
+priv fn prop_bit(p: Prop) -> u32 {
+    for i in 0..PROPS.len() { if PROPS[i] == p { return bit(i) } }
+    0
+}
+
+priv fn read(mut w: Wm, key: u32, p: Prop, v: Value, b: [u8]) {
+    let .Some(i) = keyed(w, key) else { return }
+    let mark = prop_bit(p)
+    w.windows[i].reading &= ~mark
+    w.windows[i].facts.read(p, v, b, w.atoms)
+    if w.windows[i].is_managed() { w.news.push(.Changed { window: w.windows[i].id, what: p }) }
+    if w.windows[i].stale & mark != 0 {
+        w.windows[i].stale &= ~mark
+        ask(mut w, i, p)
+    }
+}
+
+priv fn add(mut w: Wm, id: u32, stand: Stand) -> u64 {
+    w.keys = w.keys.wrapping_add(1)
+    w.windows.push(XWindow { id, key: w.keys, stand })
+    w.windows.len() - 1
+}
+
+/// How many of a client's windows place themselves (or do not), and how many
+/// of the former are too many.
+priv fn count(w: Wm, id: u32, loose: bool) -> (u64, u64) {
+    let (n, spare): (u64, u64) = (0, 0)
+    for x in w.windows {
+        if !w.same_client(x.id, id) || x.is_loose() != loose { continue }
+        if x.stand is .Spare { spare += 1 } else { n += 1 }
+    }
+    (n, spare)
+}
+
+priv fn happened(mut w: Wm, e: Event) {
+    match e {
+        .MapWanted(id) => wanted(mut w, id)
+        .Mapped { window, loose } => if loose && index(w, window) is .None { came_loose(mut w, window) }
+        .Unmapped { window, forged } => {
+            w.unmaps.retain({ s => s >= w.seen })
+            if !forged && w.unmaps.contains(w.seen) { return }
+            let .Some(i) = index(w, window) else { return }
+            // A client that withdraws a window says so to the window manager
+            // too, for when the window was not yet up.
+            if forged && w.windows[i].stand is .Framed(_) { take_down(mut w, window) }
+            gone(mut w, i, true)
+        }
+        .Destroyed(window) => {
+            if index(w, window) is .Some(i) { gone(mut w, i, false) }
+            pick_window_gone(mut w, window)
+            dnd_window_gone(mut w, window)
+        }
+        .Placed { window, at, loose } => if loose && index(w, window) is .Some(i) && w.windows[i].is_loose() {
+            w.windows[i].at = at
+            w.windows[i].placed = true
+            if w.windows[i].stand is .Loose { w.news.push(.Drifted(window)) }
+        }
+        .PlaceWanted { window, mask, at, border } => place_wanted(mut w, window, mask, at, border)
+        .Property { window, property, deleted, time } => {
+            if pick_property(mut w, window, property, deleted) { return }
+            let _ = time
+            let .Some(i) = index(w, window) else { return }
+            if w.windows[i].is_loose() { return }
+            if prop_of(w, property) is .Some(p) { ask(mut w, i, p) }
+        }
+        .Asked { owner, asker, selection, target, property, time } => asked(mut w, owner, asker, selection, target, property, time)
+        .Given { asker, selection, target, property, time } => given(mut w, asker, selection, target, property, time)
+        .Owner { selection, owner, time } => owned(mut w, selection, owner, time)
+        .Message { window, kind, data, forged } => message(mut w, window, kind, data, forged)
+        .Other => {}
+    }
+}
+
+priv fn wanted(mut w: Wm, id: u32) {
+    if index(w, id) is .Some(i) {
+        if w.windows[i].stand is .Framed(_) { w.out.plain(.Map, id) }
+        // It placed itself once and does no more; its going was missed.
+        if !w.windows[i].is_loose() { return }
+        gone(mut w, i, false)
+    }
+    if count(w, id, false).0 >= MOST_WINDOWS {
+        w.news.push(.TooMany(id))
+        return
+    }
+    let i = add(mut w, id, .Asked)
+    let key = w.windows[i].key
+    w.out.select(id, PROPERTY)
+    w.out.plain(.Geometry, id)
+    expect(mut w, key, .Place)
+    for p in PROPS { ask(mut w, i, p) }
+    if w.clients != 0 {
+        w.out.begin(w.clients, 4)
+        for x in [1u32, id, 2] { w.out.u32(x) }
+        w.out.end()
+        expect(mut w, key, .Pid)
+    }
+    w.out.plain(.Attributes, id)
+    expect(mut w, key, .Nature)
+}
+
+priv fn came_loose(mut w: Wm, id: u32) {
+    let (shown, spare) = count(w, id, true)
+    if shown >= MOST_LOOSE {
+        if spare < MOST_SPARE {
+            let _ = add(mut w, id, .Spare)
+            w.news.push(.TooMany(id))
+            return
+        }
+        w.out.plain(.Kill, id)
+        w.news.push(.Killed(id))
+        return
+    }
+    let i = add(mut w, id, .Drifting)
+    let key = w.windows[i].key
+    w.out.plain(.Geometry, id)
+    expect(mut w, key, .Place)
+    w.out.plain(.Attributes, id)
+    expect(mut w, key, .Nature)
+}
+
+/// Forgets a window. `lives`: it does, unmapped, and is put back where a
+/// client without a window manager would find it.
+priv fn gone(mut w: Wm, i: u64, lives: bool) {
+    let (id, stand, at) = (w.windows[i].id, w.windows[i].stand, w.windows[i].told ?? w.windows[i].at)
+    let _ = w.windows.try_remove(i)
+    match stand {
+        .Asked | .Read | .Drifting | .Spare => {}
+        .Loose => w.news.push(.Left(id))
+        .Granted => w.news.push(.Gone(id))
+        .Framed(frame) => {
+            if lives {
+                w.out.reparent(id, w.root, at.x, at.y)
+                let state = w.atoms.of(.State)
+                w.out.set(id, state, state, [0u32, 0])
+            }
+            w.out.plain(.Destroy, frame)
+            w.stack.retain({ x => x != id })
+            write_lists(mut w)
+            w.news.push(.Gone(id))
+        }
+    }
+    if w.focused == id { w.focused = 1 }
+}
+
+priv fn write_lists(mut w: Wm) {
+    let all: Vec<u32> = []
+    for x in w.windows { if x.stand is .Framed(_) { all.push(x.id) } }
+    w.out.set(w.root, w.atoms.of(.ClientList), WINDOW, all)
+    w.out.set(w.root, w.atoms.of(.Stacking), WINDOW, w.stack)
+}
+
+priv fn place_wanted(mut w: Wm, id: u32, mask: u32, at: Box4, border: u32) {
+    let found = index(w, id)
+    if found is .Some(i) && w.windows[i].stand is .Framed(_) {
+        w.news.push(.Resize { window: id, mask, w: at.w, h: at.h })
+        return
+    }
+    // Not shown yet, it may be what it likes.
+    w.out.grant(id, mask, at, border)
+    w.out.placed(id, at)
+    if found is .Some(i) {
+        w.windows[i].at = at
+        w.windows[i].placed = true
+    }
+}
+
+priv fn message(mut w: Wm, window: u32, kind: u32, data: [u32; 5], forged: bool) {
+    let .Some(name) = w.atoms.name(kind) else { return }
+    if name == .Serial {
+        // The server's own word, which no client can send.
+        if forged { return }
+        let .Some(i) = w.windows.find_index({ x => x.id == window && x.is_loose() || x.frame() == window }) else { return }
+        w.news.push(.Paired { window: w.windows[i].id, serial: data[1].to_u64() << 32 | data[0].to_u64() })
+        return
+    }
+    if dnd_message(mut w, name, window, data) { return }
+    let .Some(i) = index(w, window) else { return }
+    if !w.windows[i].is_managed() { return }
+    match name {
+        .NetState => {
+            let fullscreen = names(w, data, .Fullscreen)
+            let maximized = names(w, data, .Horizontal) && names(w, data, .Vertical)
+            if data[0] <= 2 && (fullscreen || maximized) { w.news.push(.State { window, act: data[0], fullscreen, maximized }) }
+        }
+        .ActiveWindow => w.news.push(.Activate(window))
+        .MoveResize => if data[2] <= 8 { w.news.push(.Haul { window, side: data[2], button: data[3] }) }
+        _ => {}
+    }
+}
+
+/// Whether a wish for other states is about this one.
+priv fn names(w: Wm, data: [u32; 5], n: Name) -> bool { data[1] == w.atoms.of(n) || data[2] == w.atoms.of(n) }
+
+/// Lets a window into the layout. It is shown at the first `configure`.
+pub fn Wm.grant(mut w: Wm, id: u32) { if index(w, id) is .Some(i) && w.windows[i].stand is .Read { w.windows[i].stand = .Granted } }
+
+/// Leaves a window unmapped, as if it had never asked.
+pub fn Wm.refuse(mut w: Wm, id: u32) { if index(w, id) is .Some(i) && w.windows[i].stand is .Read { let _ = w.windows.try_remove(i) } }
+
+/// Takes a window off the screen that its client keeps up.
+pub fn Wm.withdraw(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    if !w.windows[i].is_managed() { return }
+    if w.windows[i].stand is .Framed(_) { take_down(mut w, id) }
+    gone(mut w, i, true)
+}
+
+priv fn take_down(mut w: Wm, id: u32) {
+    w.out.plain(.Unmap, id)
+    w.unmaps.push(w.out.sent)
+}
+
+/// Gives a window its place, and with the first one its frame.
+pub fn Wm.configure(mut w: Wm, id: u32, at: Box4) {
+    let .Some(i) = index(w, id) else { return }
+    if w.windows[i].stand is .Granted { return show(mut w, i, at) }
+    let .Framed(frame) = w.windows[i].stand else { return }
+    if w.windows[i].told == .Some(at) { return }
+    w.windows[i].told = .Some(at)
+    w.out.place(frame, at)
+    w.out.place(id, Box4 { w: at.w, h: at.h })
+    w.out.placed(id, at)
+}
+
+/// Says once more where a window is, to a client that asked for another place.
+pub fn Wm.restate(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    if w.windows[i].told is .Some(at) { w.out.placed(id, at) }
+}
+
+priv fn colormap_for(mut w: Wm, visual: u32) -> u32 {
+    if visual == w.visual { return w.colormap }
+    if w.colormaps.find_index({ c => c.0 == visual }) is .Some(i) { return w.colormaps[i].1 }
+    let id = fresh(mut w)
+    w.out.colormap(id, w.root, visual)
+    w.colormaps.push((visual, id))
+    id
+}
+
+/// The frame is there for programs that need one to find their place, Java's
+/// among them, and nothing is drawn in it.
+priv fn show(mut w: Wm, i: u64, at: Box4) {
+    let x = std.mem.replace(mut w.windows[i], XWindow { id: 0, key: 0 })
+    let _ = w.windows.try_remove(i)
+    let map = colormap_for(mut w, x.visual)
+    let frame = fresh(mut w)
+    w.out.create_window(frame, w.root, at, x.depth, x.visual, map, SUBSTRUCTURE | REDIRECT)
+    w.out.reparent(x.id, frame, 0, 0)
+    w.out.place(x.id, Box4 { w: at.w, h: at.h })
+    w.out.placed(x.id, at)
+    let state = w.atoms.of(.State)
+    w.out.set(x.id, state, state, [if x.states & HIDDEN != 0 { 3u32 } else { 1u32 }, 0])
+    write_states(mut w, x.id, x.states)
+    w.out.plain(.Map, x.id)
+    w.out.plain(.Map, frame)
+    x.stand = .Framed(frame)
+    x.told = .Some(at)
+    w.stack.push(x.id)
+    // The list is in the order in which they came up.
+    w.windows.push(move x)
+    write_lists(mut w)
+}
+
+priv fn write_states(mut w: Wm, id: u32, states: u32) {
+    let all: Vec<u32> = []
+    for i in 0..STATES.len() { if states & bit(i) != 0 { all.push(w.atoms.of(STATES[i])) } }
+    w.out.set(id, w.atoms.of(.NetState), ATOM, all)
+}
+
+/// Has a window know which of the states in `mask` it is in.
+pub fn Wm.set_states(mut w: Wm, id: u32, mask: u32, on: u32) {
+    let .Some(i) = index(w, id) else { return }
+    let states = w.windows[i].states & ~mask | on & mask
+    if states == w.windows[i].states { return }
+    w.windows[i].states = states
+    if w.windows[i].stand is .Framed(_) { write_states(mut w, id, states) }
+}
+
+/// Gives a window the keyboard, by the way it wants to be given it; 0: none
+/// has it.
+pub fn Wm.focus(mut w: Wm, id: u32) {
+    if id == w.focused || !(w.phase is .Ready) { return }
+    let model = if index(w, id) is .Some(i) { w.windows[i].facts.model() } else { Model.Never }
+    match model {
+        .Never => w.out.focus(0)
+        .Set | .SetAndTold => w.out.focus(id)
+        .Told => {}
+    }
+    if model is .SetAndTold | .Told { w.out.message(id, 0, id, w.atoms.of(.Protocols), [w.atoms.of(.TakeFocus), 0, 0, 0, 0]) }
+    w.focused = id
+    w.out.set(w.root, w.atoms.of(.ActiveWindow), WINDOW, [if model is .Never { 0 } else { id }])
+}
+
+/// The window with the keyboard, as far as the server was told.
+pub fn Wm.focused(w: Wm) -> u32 { if w.focused == 1 { 0 } else { w.focused } }
+
+pub fn Wm.raise(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    let .Framed(frame) = w.windows[i].stand else { return }
+    if w.stack[w.stack.len() - 1] == id { return }
+    w.out.raise(frame)
+    w.stack.retain({ x => x != id })
+    w.stack.push(id)
+    w.out.set(w.root, w.atoms.of(.Stacking), WINDOW, w.stack)
+}
+
+/// Asks a window to close; one that cannot be asked is destroyed.
+pub fn Wm.close(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    if w.windows[i].facts.deletes { w.out.message(id, 0, id, w.atoms.of(.Protocols), [w.atoms.of(.DeleteWindow), 0, 0, 0, 0]) } else { w.out.plain(.Destroy, id) }
+}

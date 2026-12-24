@@ -6,8 +6,11 @@ pub struct Window {
     /// The output it is on.
     pub output: u64 = 0
     pub client: u32
+    /// An X window has none until the X server says which it is.
     pub surface: u32
     pub toplevel: u32
+    /// For an X window, its number there.
+    pub x: u32 = 0
     pub decoration: u32 = 0
     /// xdg-dialog's object for it, and whether it holds up its parent.
     pub dialog: u32 = 0
@@ -68,7 +71,7 @@ pub fn World.window_at(w: World, id: u64) -> Option<u64> {
 }
 
 pub fn World.window_of(w: World, c: u32, s: u32) -> Option<u64> {
-    if s == NONE || !(w.clients[c].surfaces[s].role is .Toplevel) { return .None }
+    if s == NONE || !(w.clients[c].surfaces[s].role is .Toplevel | .Guest) { return .None }
     w.window_at(w.clients[c].surfaces[s].shell)
 }
 
@@ -151,7 +154,7 @@ priv fn close_window(mut w: World, i: u64) {
     let (id, c, s) = (w.windows[i].id, w.windows[i].client, w.windows[i].surface)
     if w.windows[i].dialog != 0 && w.clients[c].live { w.clients[c].table.set_slot(w.windows[i].dialog, NONE) }
     let _ = w.windows.try_remove(i)
-    if w.clients[c].live { w.clients[c].surfaces[s].shell = 0 }
+    if w.clients[c].live && s != NONE { w.clients[c].surfaces[s].shell = 0 }
     let _ = w.layout.handle_event(.WindowClosed(scoot_core.WindowId { n: id }))
     w.relayout = true
     w.relisted = true
@@ -265,6 +268,7 @@ pub fn World.shell_allows(mut w: World, c: u32, s: u32) -> bool {
 /// The shell's part of a commit that has just taken effect.
 pub fn World.shell_commit(mut w: World, c: u32, s: u32) {
     if w.clients[c].surfaces[s].role is .Lock { w.pane_commit(c, s); return }
+    if w.clients[c].surfaces[s].role is .Guest { w.guest_commit(c, s); return }
     if w.clients[c].surfaces[s].shell == 0 { return }
     if w.clients[c].surfaces[s].next_geometry != w.clients[c].surfaces[s].geometry {
         w.clients[c].surfaces[s].geometry = w.clients[c].surfaces[s].next_geometry
@@ -332,6 +336,7 @@ priv fn to_tell(x: Window, active: bool) -> Told {
 /// Sends every window that needs one a configure.
 priv fn configure_windows(mut w: World) {
     for i in 0..w.windows.len() {
+        if w.windows[i].x != 0 { w.tell_x(i); continue }
         if w.windows[i].phase is .New { continue }
         let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: w.windows[i].id })
         let now = w.paced(i, to_tell(w.windows[i], active))
@@ -365,7 +370,8 @@ priv fn configure(mut w: World, i: u64, now: Told) {
 }
 
 pub fn World.close_politely(mut w: World, i: u64) {
-    let c = w.windows[i].client
+    let (c, x) = (w.windows[i].client, w.windows[i].x)
+    if x != 0 { w.x.wm.close(x); return }
     let to = w.to(c, w.windows[i].toplevel)
     scoot.xdg_toplevel.send_close(mut w.clients[c].out, to)
 }

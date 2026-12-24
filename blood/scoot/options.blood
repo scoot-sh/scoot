@@ -65,6 +65,10 @@ pub struct Options {
     pub text: Vec<u8> = []
     /// How long the look takes to come.
     pub fade: Option<scootkit.ease.Fade> = .None
+    /// X programs can run; and how they are drawn on a scale between whole ones.
+    pub xwayland: bool = false
+    pub light: bool = false
+    pub bad_fractional: Option<str> = .None
 }
 
 priv fn switcher_command() -> Vec<str> { ["scootlaunch", "--switcher"] }
@@ -260,7 +264,7 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
         .Text => if !(v is .Str { .. }) { odd = "a string" }
         .Word { of } => if v is .Str { v: said } {
             let words = std.text.split(of, " ")
-            if !words.any({ w => w == said }) { o.notes.push("${c.key} `${said}` is not one of ${scootctl.joined(words, ", ")}; using ${c.usual}"); return }
+            if !words.any({ w => w == said }) { if c.key == "xwayland.fractional" { o.bad_fractional = .Some(said.clone()) }; o.notes.push("${c.key} `${said}` is not one of ${scootctl.joined(words, ", ")}; using ${c.usual}"); return }
             word = said.clone()
         } else { odd = "a string" }
         .Whole { from, to, signed, long } => if v is .Int { v: n } {
