@@ -299,26 +299,30 @@ priv struct Hand {
 
 pub fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) {
     for i in 0..t.rows.len() {
-        let row = t.rows[i]
-        let y = lens.row(card.y + t.y + i.to_i64() * t.pitch)
-        // Nothing is as high or as deep as twice its size.
-        if y < 0 - (h.em * 2.0).to_i64() || y - (h.em * 2.0).to_i64() > on.height { continue }
-        let pen = lens.column(card.x + t.x)
-        let (at, k): (u64, u64) = (row.from, 0)
-        let told = row.dots is .None
-        while at < row.to || !told {
-            let style = if at < row.to { style_at(runs, mut k, at) } else { row.dots ?? Style {} }
-            let to = at
-            while to < row.to && (to == at || style_at(runs, mut k, to) == style) { to = if k < runs.len() { std.num.min(runs[k].from, row.to) } else { row.to } }
-            b.words.clear()
-            for c in text[at..to] { b.words.push_byte(if c == '\t' { ' ' } else { c }) }
-            at = to
-            if at == row.to && !told && (row.dots ?? Style {}) == style {
-                b.words.push_str("…")
-                told = true
-            }
-            pen += b.piece(mut on, style, h, pen, y, lens)
+        b.row(mut on, t.rows[i], card.x + t.x, card.y + t.y + i.to_i64() * t.pitch, text, runs, h, lens)
+    }
+}
+
+/// One row, from `x` on the line `y`.
+pub fn Brush.row(mut b: Brush, mut on: scootui.draw.layer.Layer, row: Row, x: i64, y: i64, text: [u8], runs: [Run], h: Hand, lens: Lens) {
+    let y = lens.row(y)
+    // Nothing is as high or as deep as twice its size.
+    if y < 0 - (h.em * 2.0).to_i64() || y - (h.em * 2.0).to_i64() > on.height { return }
+    let pen = lens.column(x)
+    let (at, k): (u64, u64) = (row.from, 0)
+    let told = row.dots is .None
+    while at < row.to || !told {
+        let style = if at < row.to { style_at(runs, mut k, at) } else { row.dots ?? Style {} }
+        let to = at
+        while to < row.to && (to == at || style_at(runs, mut k, to) == style) { to = if k < runs.len() { std.num.min(runs[k].from, row.to) } else { row.to } }
+        b.words.clear()
+        for c in text[at..to] { b.words.push_byte(if c == '\t' { ' ' } else { c }) }
+        at = to
+        if at == row.to && !told && (row.dots ?? Style {}) == style {
+            b.words.push_str("…")
+            told = true
         }
+        pen += b.piece(mut on, style, h, pen, y, lens)
     }
 }
 

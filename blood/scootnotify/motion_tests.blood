@@ -1,0 +1,139 @@
+/// Cards on their way: no card jumps, everything arrives, and every card that
+/// flies to the bell lands there once.
+namespace scootnotify
+
+priv const LENGTH: u64 = 200_000_000
+
+priv fn plain_card(id: u32, y: i64, h: i64) -> Shape {
+    let none = Rect { x: 0, y: 0, w: 0, h: 0 }
+    Shape { id, critical: false, rect: Rect { x: 0, y, w: 300, h }, icon: none, close: Rect { x: 270, y: 8, w: 22, h: 22 }, summary: "", title: Block {}, body: Block {}, buttons: [Button { key: "k", rect: Rect { x: 10, y: h - 34, w: 80, h: 26 }, label: "K" }], face: .Full { image: .None, bar: .None, dot: .None, badge: .None, foot: Foot { x: 0, y: 0, app: "", go: "" } }, tether: .None }
+}
+
+priv fn pile(ids: [u32], heights: [i64]) -> Stack {
+    let s = Stack { width: 300 }
+    let y: i64 = 0
+    for id in ids {
+        let h = heights[id.to_u64() % heights.len()]
+        s.cards.push(plain_card(id, y, h))
+        y += h + 12
+    }
+    s.height = std.num.max(y - 12, 0)
+    s
+}
+
+/// Where the top of a card is drawn, from the edge the stack hangs on.
+priv fn seen_at(m: Moves, bottom: bool, s: Stack, i: u64, now: u64) -> i64 { edge_of(bottom, s, i) + (m.pose(s.cards[i].id, now) ?? AT_REST).y }
+
+priv fn edge_of(bottom: bool, s: Stack, i: u64) -> i64 { s.cards[i].rect.y - (if bottom { s.height } else { 0 }) }
+
+test "no card jumps, all arrive, and the bell gets each card once" {
+    verify.property(seed: 41, trials: 3000) { mut t =>
+        let look = Look { motion_ms: 200, curve: if t.pick(2) == 0 { .EaseOut } else { .Spring }, enter: .Fade, leave: .Slide }
+        let bottom = t.pick(2) == 0
+        let m = Moves.new(look, Corner { edge: if bottom { .Bottom } else { .Top }, left: t.pick(2) == 0 }, 14)
+        let bell = if t.pick(3) == 0 { Option<Spot>.None } else { Option<Spot>.Some(Spot { x: 280.0, y: -20.0 }) }
+        let heights: [i64; 3] = [80, 120, 60]
+        let ids: Vec<u32> = []
+        let (now, next) = (5_000_000_000u64, 1u32)
+        let old = pile(ids, heights)
+        let flown: Vec<u32> = []
+        for _ in 0..10 {
+            now += t.pick(260) * 1_000_000
+            let _ = m.settle(now)
+            let gone: Vec<(u32, Reason)> = []
+            if ids.len() > 0 && t.pick(2) == 0 {
+                let id = ids[t.pick(ids.len())]
+                ids.retain({ i => i != id })
+                let why = [Reason.Expired, .Dismissed, .Closed][t.pick(3)]
+                gone.push((id, why))
+                if why == .Expired && bell is .Some(_) { flown.push(id) }
+            } else {
+                try { ids.insert(0, next)? } catch { std.NotFound { .. } => return false }
+                next += 1
+            }
+            let new = pile(ids, heights)
+            let before: Vec<(u32, i64)> = []
+            for i in 0..old.cards.len() { before.push((old.cards[i].id, seen_at(m, bottom, old, i, now))) }
+            m.bell = bell
+            m.height = 0
+            m.turn(old, new, now, gone, .None)
+            m.height = m.needs()
+            // Rounding of two numbers may differ by one.
+            for i in 0..new.cards.len() { for (id, y) in before { if id == new.cards[i].id { if (seen_at(m, bottom, new, i, now) - y).abs() > 1 { std.r#test.fail_msg("card ${id} jumps from ${y} to ${seen_at(m, bottom, new, i, now)}") } } } }
+            if m.leavers.len() > MAX_LEAVERS || m.needs() < new.height { return false }
+            // Nothing is drawn past what the surface needs.
+            for i in 0..new.cards.len() { if new.cards[i].id != next - 1 {
+                let p = m.pose(new.cards[i].id, now + t.pick(200) * 1_000_000) ?? AT_REST
+                let y = m.top(edge_of(bottom, new, i), m.height) + p.y
+                if y < 0 || y + new.cards[i].rect.h > m.height { return false }
+            } }
+            old = new
+        }
+        let _ = m.settle(now + LENGTH)
+        if m.active() || m.needs() != 0 { return false }
+        for c in old.cards { if m.pose(c.id, now + LENGTH) is .Some(_) { return false } }
+        flown == m.landed
+    }
+}
+
+test "a card comes and goes the way the look says" {
+    let start = pile([], [100])
+    let one = pile([1], [100])
+    let half = LENGTH / 2
+    for (how, left) in [(Going.Slide, false), (.Slide, true), (.Fade, false), (.Drop, false), (.Scale, false)] {
+        let m = Moves.new(Look { motion_ms: 200, curve: .EaseOut, enter: how, leave: how }, Corner { edge: .Top, left }, 14)
+        m.turn(start, one, 0, [], .None)
+        let first = m.pose(1, 0) ?? AT_REST
+        let want = match how { .Slide => Pose { x: if left { -40 } else { 40 }, alpha: 0 }, .Fade => Pose { alpha: 0 }, .Drop => Pose { y: -24, alpha: 0 }, .Scale => Pose { scale: 0.88, alpha: 0 } }
+        if first != want { std.r#test.fail_msg("${how}: ${first}") }
+        let mid = m.pose(1, half) ?? AT_REST
+        assert mid.alpha > 127 && mid.alpha < 255
+        let _ = m.settle(LENGTH)
+        m.turn(one, start, LENGTH, [(1, .Closed)], .None)
+        assert m.pose_away(m.leavers[0], LENGTH) == AT_REST && m.pose_away(m.leavers[0], 2 * LENGTH) == want
+    }
+}
+
+test "a hand on moving and still cards" {
+    let s = pile([1, 2], [100])
+    let still = Moves.new(Look { curve: .None }, Corner {}, 14)
+    let g = Grip {}
+    let places: [(f64, f64, Hit); 7] = [(150.0, 20.0, .Card { id: 1, part: .Body }), (275.0, 10.0, .Card { id: 1, part: .Close }), (20.0, 70.0, .Card { id: 1, part: .Button(0) }), (20.0, 105.0, .Nothing), (20.0, 112.0, .Card { id: 2, part: .Body }), (299.9, 211.9, .Card { id: 2, part: .Body }), (300.0, 50.0, .Nothing)]
+    for (x, y, want) in places {
+        g.move_to(x, y, 0, false)
+        if g.over(s, still, 0) != want { std.r#test.fail_msg("${x}, ${y}: ${g.over(s, still, 0)}") }
+    }
+}
+
+priv fn said_by(w: Option<Wish>) -> str { match w { .None => "", .Some(.Dismiss(id)) => "away ${id}", .Some(.ClearAll) => "all", .Some(.Click { id, key, serial }) => "${key} on ${id} by ${serial}", .Some(_) => "?" } }
+
+test "a press, a pull and a flick" {
+    let s = pile([1, 2], [100])
+    let body = Hit.Card { id: 1, part: .Body }
+    // From, to, how long before letting go, and what that comes to.
+    let cases: Vec<(f64, u32, str)> = [(158.0, 500, " on 1 by 9"), (159.0, 500, ""), (254.0, 500, ""), (255.0, 500, "away 1"), (45.0, 500, "away 1"), (200.0, 0, "away 1"), (200.0, 51, "")]
+    for (to, wait, want) in cases {
+        // The clock of the compositor runs around.
+        let g = Grip {}
+        let t: u32 = 0xffff_fff0
+        g.move_to(150.0, 20.0, t, false)
+        assert g.down(LEFT, body, 9, t) is .None
+        g.move_to(to, 20.0, std.u32.wrapping_add(t, 30), false)
+        let got = said_by(g.up(LEFT, s, std.u32.wrapping_add(t, 30 + wait)))
+        if got != want { std.r#test.fail_msg("to ${to} in ${wait}: ${got}, not ${want}") }
+        assert g.drag() is .None && g.up(LEFT, s, 0) is .None
+    }
+    let g = Grip {}
+    assert said_by(g.down(MIDDLE, .Nothing, 1, 0)) == "all" && said_by(g.down(RIGHT, body, 1, 0)) == "away 1" && said_by(g.down(LEFT, .Pill, 1, 0)) == "all"
+    assert said_by(g.down(LEFT, .Card { id: 2, part: .Close }, 1, 0)) == "away 2" && said_by(g.down(RIGHT, .Nothing, 1, 0)) == "" && said_by(g.down(0x113, body, 1, 0)) == ""
+    let _ = g.down(LEFT, .Card { id: 2, part: .Button(0) }, 4, 0)
+    assert said_by(g.up(LEFT, s, 0)) == "k on 2 by 4"
+    // While cards move nothing is pulled; a card that went cannot be clicked by its button.
+    let _ = g.down(LEFT, body, 5, 0)
+    g.move_to(250.0, 20.0, 10, true)
+    assert g.drag() is .None
+    g.leave()
+    assert g.up(LEFT, s, 0) is .None
+    let _ = g.down(LEFT, .Card { id: 7, part: .Button(0) }, 6, 0)
+    assert g.up(LEFT, s, 0) is .None
+}

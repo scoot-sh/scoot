@@ -61,8 +61,7 @@ priv fn Brush.header(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l:
     let h = v.drawer.panel.header
     let em = l.font_size.to_f32()
     let strong: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
-    let title = Block { rows: [Row { from: 0, to: h.title.text.len() }], x: h.title.x, y: h.title.y }
-    b.block(mut on, title, NOWHERE, h.title.text, strong, Hand { em: lens.em(em), heavy: 700, strikes: 2, track: 0.0, ink: l.foreground }, lens)
+    b.row(mut on, Row { from: 0, to: h.title.text.len() }, h.title.x, h.title.y, h.title.text, strong, Hand { em: lens.em(em), heavy: 700, strikes: 2, track: 0.0, ink: l.foreground }, lens)
     if h.news is .Some(w) { b.words(mut on, w, lens.em(foot_size(em)), l.dim, lens) }
     if h.clear is .Some((r, w)) {
         if v.mark(l, .ClearAll) is .Some(fill) { on.fill(rounded(lens.rect(r), std.num.min(lens.px(8), std.num.max(lens.px(std.num.min(TILE_RADIUS, v.radius)), 1))), solid(fill)) }

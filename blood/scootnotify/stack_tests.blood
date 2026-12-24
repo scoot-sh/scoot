@@ -59,7 +59,7 @@ priv fn inside(a: Rect, w: i64, h: i64) -> bool { a.x >= 0 && a.y >= 0 && a.w >=
 
 priv fn apart(a: Rect, b: Rect) -> bool { a.x + a.w <= b.x || b.x + b.w <= a.x || a.bottom() <= b.y || b.bottom() <= a.y }
 
-priv fn Block.lowest(b: Block) -> i64 { if b.rows.len() == 0 { 0 } else { b.y + (b.rows.len() - 1).to_i64() * b.pitch } }
+pub fn Block.lowest(b: Block) -> i64 { if b.rows.len() == 0 { 0 } else { b.y + (b.rows.len() - 1).to_i64() * b.pitch } }
 
 /// What is wrong with a stack; empty if nothing.
 priv fn faults(s: Stack, cards: [Card], d: Dress) -> str {

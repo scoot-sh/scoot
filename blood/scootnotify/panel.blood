@@ -414,16 +414,26 @@ pub fn Panel.toward(p: Panel, t: Target, now: i64) -> i64 {
     std.num.min(if r.y < now { r.y } else if r.bottom() > now + p.window.h { r.bottom() - p.window.h } else { now }, p.reach())
 }
 
+/// A target by its line and its place in that; line 0 is the header.
+@derive(Copy, Eq, Show)
+pub struct Seat { pub line: u64, pub at: u64 }
+
 /// What is at `x`, `y`.
-pub fn Panel.hit(p: Panel, x: i64, y: i64, scroll: i64) -> Option<Target> {
-    for t in p.tops { if on(t.1, x, y) { return .Some(t.0.clone()) } }
+pub fn Panel.hit(p: Panel, x: i64, y: i64, scroll: i64) -> Option<Seat> {
+    if p.tops.find_index({ t => on(t.1, x, y) }) is .Some(at) { return .Some(Seat { line: 0, at }) }
     if !on(p.window, x, y) { return .None }
     let down = y - p.window.y + scroll
     let .Some(i) = p.rows.find_index({ r => on(r.rect, x, down) }) else { return .None }
-    let all = p.rows[i].targets
-    for k in 1..std.num.max(all.len(), 1) { if on(all[k].1, x, down) { return .Some(all[k].0.clone()) } }
-    if all.len() > 0 { .Some(all[0].0.clone()) } else { .None }
+    // What lies on the row comes before the row.
+    let n = p.rows[i].targets.len()
+    for k in 1..std.num.max(n, 1) { if on(p.rows[i].targets[k].1, x, down) { return .Some(Seat { line: i + 1, at: k }) } }
+    if n > 0 { .Some(Seat { line: i + 1, at: 0 }) } else { .None }
 }
+
+pub fn Panel.target(p: Panel, at: Seat) -> Target { if at.line == 0 { p.tops[at.at].0.clone() } else { p.rows[at.line - 1].targets[at.at].0.clone() } }
+
+/// Whether `t` is what is there.
+pub fn Panel.holds(p: Panel, at: Seat, t: Target) -> bool { if at.line == 0 { p.tops[at.at].0 == t } else { p.rows[at.line - 1].targets[at.at].0 == t } }
 
 /// What a row is, however it looks: a head by its app, an item by its key.
 @derive(Eq)

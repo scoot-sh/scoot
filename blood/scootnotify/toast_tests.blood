@@ -1,0 +1,48 @@
+/// What scoot may say of toasts, and the shape of one.
+namespace scootnotify
+
+priv const LOUD: str = "{\"type\":\"toast\",\"source\":\"volume\",\"message\":\"Volume\",\"value\":30,\"max\":120,\"muted\":true,\"position\":\"bottom_left\",\"duration_ms\":2200}"
+
+test "a toast is read whole or not at all" {
+    assert read_told(LOUD) == .Toast(Toast { source: "volume", message: "Volume", full: .Some(25), muted: true, corner: Corner { edge: .Bottom, left: true }, ms: 2200 })
+    let plain = "{\"type\":\"toast\",\"source\":\"a\",\"message\":\"b\",\"position\":\"top_right\",\"duration_ms\":1}"
+    assert read_told(plain) == .Toast(Toast { source: "a", message: "b", corner: Corner { edge: .Top, left: false }, ms: 500 })
+    for (was, is_now) in [("\"value\":30", "\"value\":-1"), ("\"value\":30", "\"value\":4294967296"), ("bottom_left", "bottom-left"), ("\"duration_ms\":2200", "\"x\":0"), ("\"muted\":true", "\"muted\":1"), ("\"source\":\"volume\"", "\"source\":null"), ("\"type\":\"toast\"", "\"type\":\"Toast\"")] {
+        if read_told(LOUD.replace(was, is_now)) != .Other { std.r#test.fail_msg(is_now) }
+    }
+    assert read_told("{\"type\":\"error\",\"message\":\"no\"}") == .Refused && read_told("{\"type\":\"subscribed\",\"events\":[]}") == .Other && read_told("nonsense") == .Other
+}
+
+test "a level is never more than all, and there is none without a scale" {
+    for (value, max, want) in [("0", "10", Option<i64>.Some(0)), ("9", "10", .Some(90)), ("11", "10", .Some(100)), ("4294967295", "1", .Some(100)), ("5", "0", .None), ("5", "null", .None), ("null", "10", .None)] {
+        let .Toast(t) = read_told(LOUD.replace("\"value\":30", "\"value\":${value}").replace("\"max\":120", "\"max\":${max}")) else { assert false }
+        assert t.full == want
+    }
+}
+
+test "damaged lines from scoot do no harm" {
+    verify.property(seed: 8, trials: 5000) { mut t =>
+        let b = std.bytes.of_str(LOUD)
+        for _ in 0..1 + t.pick(5) { b[t.pick(b.len())] = t.pick(256).to_u8() }
+        if t.pick(3) == 0 { b.truncate(t.pick(b.len())) }
+        if read_told(std.text.from_utf8_lossy(b)) is .Toast(x) {
+            let p = x.lay(Look {}, mut Typed {})
+            return p.w <= 420 && p.w > 0 && p.h > 0 && x.ms >= 500 && x.ms <= 10_000 && (x.full ?? 0) <= 100
+        }
+        true
+    }
+}
+
+test "a toast is as wide as its words, within limits" {
+    let short = Toast { source: "a", message: "ab", corner: Corner {}, ms: 500 }
+    let look = Look {}
+    let em = look.font_size
+    let p = short.lay(look, mut Typed {})
+    assert p.w == (14.0 * em.to_f64()).ceil().to_i64() && p.bar is .None && p.line == "ab"
+    short.message = "word ".repeat(200)
+    short.full = .Some(5)
+    let wide = short.lay(look, mut Typed {})
+    assert wide.w == 420 && wide.h == p.h + 12 && wide.line.ends_with("…") && wide.line.len() < 200
+    look.pill = true
+    assert short.lay(look, mut Typed {}).radius == wide.h / 2
+}

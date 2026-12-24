@@ -60,7 +60,17 @@ pub fn Drawer.shut(mut d: Drawer) {
 /// The pointer is at `at`, or nowhere.
 pub fn Drawer.point(mut d: Drawer, at: Option<(i64, i64)>) {
     d.at = at
-    d.hover = if at is .Some((x, y)) { d.panel.hit(x, y, d.scroll) } else { .None }
+    let .Some((x, y)) = at else {
+        d.hover = .None
+        return
+    }
+    let .Some(seat) = d.panel.hit(x, y, d.scroll) else {
+        d.hover = .None
+        return
+    }
+    // Nothing is copied while it stays on the same.
+    if d.hover is .Some(h) { if d.panel.holds(seat, h) { return } }
+    d.hover = .Some(d.panel.target(seat))
 }
 
 pub fn Drawer.wheel(mut d: Drawer, by: i64) {
@@ -83,7 +93,8 @@ pub fn Drawer.lay(mut d: Drawer, move p: Panel) {
 /// A press of the left button, or of another, where the pointer is.
 pub fn Drawer.press(mut d: Drawer, left: bool) -> Option<Plea> {
     let .Some((x, y)) = d.at else { return .None }
-    let .Some(t) = d.panel.hit(x, y, d.scroll) else { return .None }
+    let .Some(seat) = d.panel.hit(x, y, d.scroll) else { return .None }
+    let t = d.panel.target(seat)
     d.nav.set(d.panel.lines(), t)
     if left { d.use_it(t) } else { away(t) }
 }

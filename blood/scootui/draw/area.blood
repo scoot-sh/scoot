@@ -31,7 +31,7 @@ test "a shape's rows cover it once" {
     add(scootui.draw.geom.Rect { x: 3, y: 5, w: 20, h: 30 }, 6, mut out)
     for y: i64 in 0..40 {
         let wide: i64 = 0
-        let times = 0
+        let times: i64 = 0
         for r in out { if y >= r.y && y < r.bottom() {
             times += 1
             wide = r.w
