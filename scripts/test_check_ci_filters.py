@@ -228,6 +228,7 @@ NOT_RUN = {
     "blood/package.lock": _ALL_BUT_BLOOD,
     "scripts/update-blood": _ALL_BUT_BLOOD,
     "nix/blood-apps.nix": _ALL_BUT_BLOOD - {"nix_flake"},
+    "nix/blood.nix": _ALL_BUT_BLOOD - {"nix_flake"},
     "nix/blood-vm-test.nix": (_ALL_BUT_BLOOD - {"nix_flake"}) | {"blood"},
     "blood/PORT.md": _ALL_BUT_BLOOD | {"blood"},
     "crates/scoot/src/main.rs": {"blood"},

@@ -24,7 +24,7 @@ PLANTS = [
     # The CI job and what starts it.
     ("a blood change runs nothing", CI, "test_update_blood.py)\n                  blood=true ;;",
      "test_update_blood.py) ;;", FILTERS),
-    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix)", "nix/blood-apps.nix)", FILTERS),
+    ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix |", "nix/blood-apps.nix |", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
     ("a blood change runs the compositor's jobs too", CI, "test_update_blood.py)\n                  blood=true",
      "test_update_blood.py)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
@@ -32,7 +32,7 @@ PLANTS = [
     ("the job always runs", CI, "    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}\n", "", RULES),
     ("an unknown path leaves blood out", CI, "                  promo=true\n                  blood=true\n",
      "                  promo=true\n", FILTER_TESTS),
-    ("the gate is not handed on", CI, '            echo "blood=$blood"\n', "", FILTERS),
+    ("the gate is not handed on", CI, '            echo "blood=$blood"\n', "", FILTER_TESTS),
     # What a build is called.
     ("a pre-release tag counts", "blood/label.sh", " --exclude 'v*-*'", "", LABEL),
     ("the version of a dependency counts", "blood/label.sh", ' | head -1)', ' | tail -1)', LABEL),

@@ -223,7 +223,11 @@ let
         "x86_64-linux"
       ];
     };
-    passthru = { inherit blood packages; };
+    passthru = {
+      inherit blood packages;
+      # The bar finds a font on a stock NixOS, as Rust's must.
+      tests.fonts = callPackage ./scootui-nixos-fonts-check.nix { inherit (all) scootbar; };
+    };
   };
   one =
     output: p:

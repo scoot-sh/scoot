@@ -675,7 +675,7 @@ jobs:
                 nix/scootgreet-vm-test.nix)
                   nix_flake=true
                   greeter_vm=true ;;
-                nix/tests.nix | nix/*-tests.nix | nix/scootui-nixos-fonts-check.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-looks/* | nix/test-look-packs/* | nix/test-look-retired/*)
+                nix/tests.nix | nix/*-tests.nix | nix/kache-config-check.nix | nix/modules/* | nix/test-looks/* | nix/test-look-packs/* | nix/test-look-retired/*)
                   nix_flake=true ;;
                 # Any other example file: the shipped looks' records read the
                 # whole docs/examples tree (nix/lib/look-shipped.nix), which
@@ -688,8 +688,9 @@ jobs:
                 # After `*.md`: their documents run nothing.
                 blood/* | scripts/update-blood | scripts/test_update_blood.py)
                   blood=true ;;
-                # What builds them; nix-check formats and evaluates it.
-                nix/blood.nix | nix/blood-apps.nix)
+                # What builds them, and the font check that both bars pass;
+                # nix-check formats and evaluates these.
+                nix/blood.nix | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
                   nix_flake=true
                   blood=true ;;
                 # Their login VM: run by hand (blood/PACKAGE.md).

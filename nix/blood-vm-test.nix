@@ -169,6 +169,9 @@ pkgs.testers.runNixOSTest {
             for secret in (PASSWORD, "wrong-battery"):
                 assert secret not in journal, f"{secret} is in the journal"
             machine.fail("coredumpctl list --no-pager")
+    except Exception:
+        machine.screenshot("failed-here")
+        raise
     finally:
         machine.execute("journalctl -b --no-pager -t scootgreet -t scoot-session -t greetd -t scoot -t scootlock -u greetd > /tmp/journal; journalctl -b --no-pager > /tmp/journal-all")
         machine.copy_from_machine("/tmp/journal")

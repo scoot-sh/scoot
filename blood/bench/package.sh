@@ -17,6 +17,7 @@ if [ -e .git ]; then from=$PWD; else
 fi
 all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
+timeout 900 nix build "$from#scoot-blood-all.tests.fonts" --no-link || wrong "the bar finds no font on a stock NixOS"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 for link in "$all"/bin/*; do
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}

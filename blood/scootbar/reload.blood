@@ -24,9 +24,15 @@ pub fn check(options: Options) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, s
     std.sys.Stdio.write_out("ok\n") ?? ()
 }
 
-pub fn open_font(path: str) -> scootkit.font.Text needs { std.os.Libc } fails { Stopped } {
+/// Without a name it is one of the usual files, else what the font folders
+/// have: NixOS has its fonts nowhere but where fontconfig's files say.
+pub fn open_font(path: str) -> scootkit.font.Text needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Stopped } {
+    if path == "" {
+        try { return scootkit.font.Text.open(scootkit.font.USUAL)? } catch { scootkit.font.Unusable { .. } => {} }
+    }
+    let named = if path != "" { path.clone() } else if scootui.draw.family.find("", "") is .Some(f) { f.path } else { fail Stopped { why: "no font found; name one with --font" } }
     try {
-        if path == "" { scootkit.font.Text.open(scootkit.font.USUAL)? } else { scootkit.font.Text.open([path.clone()])? }
+        scootkit.font.Text.open([named])?
     } catch {
         scootkit.font.Unusable { why } => fail Stopped { why }
     }
