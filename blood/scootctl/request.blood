@@ -200,8 +200,8 @@ priv fn pointer(mut w: Words) -> ipc.Request fails { Usage } {
 }
 
 priv fn button(name: str) -> ipc.PointerButton fails { Usage } {
-    let .Some(i) = ipc.BUTTONS.find_index({ b => b == name }) else { fail invalid("button", name) }
-    ipc.PointerButton.at(i)
+    let .Some(b) = ipc.word_of<ipc.PointerButton>(name) else { fail invalid("button", name) }
+    b
 }
 
 priv fn wait_idle(mut w: Words) -> Job fails { Usage } {
@@ -217,18 +217,16 @@ priv fn wait_idle(mut w: Words) -> Job fails { Usage } {
     .Show(.WaitIdle { quiet_ms, timeout_ms })
 }
 
-/// As typed: the wire has an underscore in the sixth.
-const EVENT_WORDS: [str; 10] = ["output", "keyboard", "workspace", "lock", "look", "global-shortcut", "columns", "switcher", "accessibility", "toast"]
-
 priv fn subscribe(mut w: Words) -> Vec<ipc.EventKind> fails { Usage } {
     let events: Vec<ipc.EventKind> = []
     while w.next() is .Some(word) {
-        let typed = if word == "global_shortcut" { "global-shortcut" } else { word.clone() }
-        let .Some(i) = EVENT_WORDS.find_index({ e => e == typed }) else {
-            if ipc.suggest(word, EVENT_WORDS) is .None { fail unknown("event ${word} (known events: ${joined(EVENT_WORDS, ", ")})") }
-            fail hinted("event", word, EVENT_WORDS, "help subscribe")
+        // As typed or as on the wire, which has an underscore for the hyphen.
+        let .Some(kind) = ipc.word_of<ipc.EventKind>(word.replace("-", "_")) else {
+            let known = [w.replace("_", "-") for w in ipc.Word.words<ipc.EventKind>()]
+            if ipc.suggest(word, known) is .None { fail unknown("event ${word} (known events: ${joined(known, ", ")})") }
+            fail hinted("event", word, known, "help subscribe")
         }
-        events.push(ipc.EventKind.at(i))
+        events.push(kind)
     }
     if events.len() == 0 { events.push(.Output) }
     events

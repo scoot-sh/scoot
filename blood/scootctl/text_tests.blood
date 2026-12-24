@@ -31,7 +31,7 @@ test "laying out changes nothing but white space" {
     }
 }
 
-priv fn bind(combo: str, action: str, source: str) -> ipc.BindRow { ipc.BindRow { combo: combo.clone(), action: action.clone(), source: source.clone() } }
+priv fn bind(combo: str, action: str, source: str) -> ipc.BindRow { ipc.BindRow { combo: combo.clone(), action: action.clone(), source: source.clone(), repeat: false, allow_when_locked: false } }
 
 const TABLE: str = """
     Move around

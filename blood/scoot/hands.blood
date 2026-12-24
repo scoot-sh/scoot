@@ -217,7 +217,7 @@ fn Server.shut_cycle(mut s: Server, committed: Option<u64>) needs { scootkit.sys
     if s.cycle.close() is .None { return }
     if s.hands.again is .Some(a) && a.action is .Switcher { .. } { s.hands.again = .None }
     let state = scoot.report.switcher(s.world, s.cycle, true)
-    if state is .Switcher(x) { s.desk.publish(.Switcher, .Switcher(ipc.SwitcherState { cycle: x.cycle, committed })) }
+    if state is .Switcher(x) { s.desk.publish(.Switcher, .Switcher(ipc.SwitcherState { cycle: x.cycle, open: false, visible: false, committed })) }
 }
 
 fn Server.say_cycle(mut s: Server, whole: bool) needs { scootkit.sys.Sys } {

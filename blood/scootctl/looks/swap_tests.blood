@@ -12,11 +12,11 @@ priv fn ask(who: str) -> Heard needs { std.sys.Fs } {
     match script[0..1] {
         "t" => {
             show_now(who)
-            .Took { of: ipc.Reloaded { applied: ["ring"], shadowed: ["gap", "gap"], fade: .Some(ipc.LookFade { duration_ms: 9, easing: "linear" }) } }
+            .Took { of: ipc.Reloaded { applied: ["ring"], refused: [], shadowed: ["gap", "gap"], fade: .Some(ipc.LookFade { duration_ms: 9, easing: "linear" }) } }
         }
         "p" => {
             show_now(who)
-            .Took { of: ipc.Reloaded { refused: ["ring: bad"] } }
+            .Took { of: ipc.Reloaded { applied: [], refused: ["ring: bad"] } }
         }
         "n" => .Nobody { why: "none" }
         "r" => .Refused { why: "no" }

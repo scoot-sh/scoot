@@ -67,8 +67,7 @@ priv fn along(mut w: Words) -> ipc.Vertical fails { Usage } {
 /// Only `commit` takes a window, and need not.
 priv fn switcher(mut w: Words) -> ipc.Action fails { Usage } {
     let word = w.need("next, prev, commit or cancel")?
-    let .Some(i) = ipc.STEPS.find_index({ s => s == word }) else { fail invalid("switcher step (next, prev, commit or cancel)", word) }
-    let step = ipc.SwitcherStep.at(i)
+    let .Some(step) = ipc.word_of<ipc.SwitcherStep>(word) else { fail invalid("switcher step (next, prev, commit or cancel)", word) }
     let window: Option<u64> = .None
     if step == .Commit && w.next() is .Some(id) { window = .Some(whole_word(id, "a window id")?) }
     .Switcher { step, window }

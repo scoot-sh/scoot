@@ -1,6 +1,6 @@
 namespace scootlaunch.cards
 
-priv fn window(id: u64, app: str, title: str) -> ipc.SwitcherWindow { ipc.SwitcherWindow { id, app_id: app.clone(), title: title.clone(), columns: 1 } }
+priv fn window(id: u64, app: str, title: str) -> ipc.SwitcherWindow { ipc.SwitcherWindow { id, app_id: app.clone(), title: title.clone(), output: 0, workspace: 0, columns: 1 } }
 
 test "whatever scoot tells, what is shown is what it last said" {
     verify.property(seed: 31, trials: 4000) { mut t =>

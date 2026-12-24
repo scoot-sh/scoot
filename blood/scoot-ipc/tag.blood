@@ -1,13 +1,17 @@
 /// The member that says which message, or which action, an object is.
 namespace ipc
 
-/// Which of `names` the member `tag` holds, or the element `skip` of an array.
+/// Which variant of T the member `tag` names, or the element `skip` of an array.
 /// An `inner` tag may be a number too: serde numbers the names where it reads
 /// from what it has already parsed. Such a refusal has no place.
-pub fn tagged(node: std.json.DocNode, skip: u64, tag: str, names: [str], what: str, inner: bool) -> u64 fails { Wrong } {
+pub fn tagged<T: Word>(node: std.json.DocNode, skip: u64, tag: str, what: str, inner: bool) -> u64 fails { Wrong } {
+    try { which<T>(node, skip, tag, what, inner)? } catch { Wrong { why, place } => fail Wrong { why, place: if inner { .Nowhere } else { place } } }
+}
+
+priv fn which<T: Word>(node: std.json.DocNode, skip: u64, tag: str, what: str, inner: bool) -> u64 fails { Wrong } {
     if node.is_array() {
         let .Some(e) = node.at(skip) else { fail Wrong { why: "missing field `${tag}`", place: .End } }
-        return tag_of(e, names, inner)?
+        return tag_of<T>(e, inner)?
     }
     if !node.is_object() { fail Wrong { why: "invalid type: ${found(node)}, expected internally tagged enum ${what}", place: .End } }
     let it = node.fields()
@@ -15,19 +19,20 @@ pub fn tagged(node: std.json.DocNode, skip: u64, tag: str, names: [str], what: s
     while it.next(node) is .Some(f) {
         if !f.key_eq(tag) { continue }
         if at.is_some() { fail Wrong { why: "duplicate field `${tag}`", place: .SecondTag } }
-        at = .Some(tag_of(f.value, names, inner)?)
+        at = .Some(tag_of<T>(f.value, inner)?)
     }
     let .Some(i) = at else { fail Wrong { why: "missing field `${tag}`", place: .End } }
     i
 }
 
-priv fn tag_of(node: std.json.DocNode, names: [str], inner: bool) -> u64 fails { Wrong } {
+priv fn tag_of<T: Word>(node: std.json.DocNode, inner: bool) -> u64 fails { Wrong } {
     if node.as_str_bytes() is .Some(name) {
-        return try { named(name, names)? } catch { Wrong { why, .. } => fail Wrong { why, place: .Tag } }
+        return try { named<T>(name)? } catch { Wrong { why, .. } => fail Wrong { why, place: .Tag } }
     }
     if inner && node.is_number() && number(node) is .Whole(n) {
-        if n < names.len() { return n }
-        fail Wrong { why: "invalid value: integer `${n}`, expected variant index 0 <= i < ${names.len()}" }
+        let most = Word.words<T>().len()
+        if n < most { return n }
+        fail Wrong { why: "invalid value: integer `${n}`, expected variant index 0 <= i < ${most}" }
     }
     fail Wrong { why: "invalid type: ${found(node)}, expected variant identifier", place: .Tag }
 }

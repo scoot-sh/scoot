@@ -224,7 +224,7 @@ pub fn Table.list(t: Table, skipped: Vec<ipc.SkippedBind>) -> ipc.Response needs
     for r in new { kept.push(r.clone()) }
     for b in old.all {
         if t.find(b.mods, b.on) is .Some(_) { continue }
-        kept.push(ipc.BindRow { combo: shown(b.mods, b.on), action: written(b.action), source: "config (unbinds default: ${written(b.action)})" })
+        kept.push(ipc.BindRow { combo: shown(b.mods, b.on), action: written(b.action), source: "config (unbinds default: ${written(b.action)})", repeat: false, allow_when_locked: false })
     }
     .Binds { bindings: kept, skipped: skipped.clone() }
 }

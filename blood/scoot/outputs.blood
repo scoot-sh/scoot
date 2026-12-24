@@ -138,7 +138,7 @@ priv fn World.restore(mut w: World, id: u64) {
     let moved = w.layout.restore_output(core_id(id), back.record)
     let after = w.active_on(from.adopted_by)
     w.forget_origins()
-    w.tidings.push(.OutputRestored { was: ipc.OutputGone { output: id, name: back.name, adopter: if from.adopted_by is .Some(a) { .Some(a.n) } else { .None }, adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin }, moved })
+    w.tidings.push(.OutputRestored(ipc.OutputRestored { output: id, name: back.name, adopter: if from.adopted_by is .Some(a) { .Some(a.n) } else { .None }, adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: after, origin, moved }))
 }
 
 priv fn World.active_on(w: World, id: Option<scoot_core.OutputId>) -> Option<u64> {
@@ -185,7 +185,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
         if from.adopted_by is .Some(a) {
             let before: Option<u64> = .None
             for x in had { if x.0 == a.n { before = .Some(x.1) } }
-            w.tidings.push(.OutputRemoved(ipc.OutputGone { output: id, name: old.name.clone(), adopter: .Some(a.n), adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: w.active_on(.Some(a)), origin: w.origin_name(from.origin) }))
+            w.tidings.push(.OutputRemoved(ipc.OutputRemoved { output: id, name: old.name.clone(), adopter: .Some(a.n), adopted_start: from.adopted_at, adopted_count: count, adopter_prev_active: before, adopter_active: w.active_on(.Some(a)), origin: w.origin_name(from.origin) }))
         }
         if count > 0 { w.gone.push(Gone { name: old.name.clone(), record: r }) }
     }
