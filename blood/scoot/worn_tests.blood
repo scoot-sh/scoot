@@ -20,6 +20,7 @@ test "a layer's wallpaper is checked down to its places" {
     let good = """
         [wallpaper]
         image = "/a/b.png"
+        aspects = "16:9,16:10"
         mode = "fill"
         scheme = "dark"
         [wallpaper.variant.night]
@@ -35,7 +36,7 @@ test "a layer's wallpaper is checked down to its places" {
         """
     assert why(good) == "" && try { sheet(std.bytes.of_str(good))?.wallpaper } catch { scoot.options.Refused { .. } => false }
     let bad = [
-        ("image = \"b.png\"", "must be an absolute path"), ("image = \"\"", "plain absolute path"), ("image = 3", "plain absolute path"),
+        ("image = \"b.png\"", "must be an absolute path"), ("image = \"\"", "plain absolute path"), ("image = 3", "plain absolute path"), ("aspects = 3", "must be a string"),
         ("command = \"x\"", "key `wallpaper.command` is not"), ("filter = \"x\"", "key `wallpaper.filter` is not"), ("easing = \"linear\"", "key `wallpaper.easing` is not"),
         ("times = \"x\"", "are the user's own"), ("scheme = \"blue\"", "a look renders"), ("mode = \"sideways\"", "apps.scoot[wallpaper.mode]"),
         ("variant = 3", "must be a table"), ("[wallpaper.variant.a]\ntime = \"day\"", "has no `image`"), ("[wallpaper.variant.a]\nimage = \"/a\"\ntime = \"noon\"", "dawn, day, dusk or night"),

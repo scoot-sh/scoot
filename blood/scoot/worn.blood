@@ -29,7 +29,7 @@ pub fn read(state: str) -> Found needs { std.sys.Fs } {
     let _ = try { std.sys.Fs.lstat(link)? } catch { std.sys.IoError { .. } => return .Absent }
     let path = std.path.join(link, FILE)
     let text = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch {
-        std.sys.IoError { kind, .. } => return .Broken { why: "the look layer at ${path} cannot be read (${scoot_look.unread(path, kind)})" }
+        std.sys.IoError { kind, .. } => return .Broken { why: "the look layer at ${path} cannot be read (${if kind is .NotFound { "No such file or directory (os error 2)" } else { scoot_look.unread(path, kind) }})" }
     }
     if !std.bytes.is_valid_utf8(text) { return .Broken { why: "the look layer at ${path} cannot be read (stream did not contain valid UTF-8)" } }
     let mark = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(std.path.join(link, MARK), scoot_look.MAX_FILE)?) } catch { std.sys.IoError { .. } => [] }
@@ -103,6 +103,8 @@ priv fn check_wallpaper(all: [toml.Entry]) fails { scoot.options.Refused } {
         let key = "wallpaper.${e.key}"
         match e.key {
             "image" => check_image(key, e.value)?
+            // Scoot renders these itself.
+            "aspects" => if !(e.value is .Str { .. }) { fail no("`wallpaper.aspects` must be a string") }
             "times" => fail no("key `wallpaper.times` is not in the scoot look allowlist: the times of day are the user's own")
             "scheme" => if !(e.value is .Str { v } && (v == "dark" || v == "light")) { fail no("`wallpaper.scheme` is ${scoot.options.spelled(e.value)}: a look renders `dark` or `light`") }
             "variant" => check_variants(e.value)?
