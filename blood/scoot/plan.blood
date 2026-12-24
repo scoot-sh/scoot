@@ -53,7 +53,7 @@ const MOST_PARTS: u64 = 64
 
 /// Adds `r` to `parts`, cut along what is solid, so that nothing is drawn
 /// only to be covered.
-priv fn Plan.split(mut p: Plan, r: scoot.world.Rect) {
+fn Plan.split(mut p: Plan, r: scoot.world.Rect) {
     let at = p.parts.len()
     p.parts.push(r)
     while at < p.parts.len() {

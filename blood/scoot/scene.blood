@@ -65,7 +65,10 @@ struct Wear {
 }
 
 /// As pixman counts it: 16 bits, of which it takes the upper 8.
-pub fn weight_of(shows: f32) -> u32 { std.f32.to_u32(std.f32.clamp(shows, 0.0f32, 1.0f32) * 65_535.0f32) >> 8 }
+pub fn weight_of(shows: f32) -> u32 {
+    let n = std.f32.to_u32(std.f32.clamp(shows, 0.0f32, 1.0f32) * 65_536.0f32)
+    n - (n >> 16) >> 8
+}
 
 /// Every piece on output `o`, bottom first, for who only wants to know.
 pub fn World.scene(w: World, o: u64, mut out: Vec<Piece>) {

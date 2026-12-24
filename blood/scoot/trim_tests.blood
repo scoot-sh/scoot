@@ -1,0 +1,122 @@
+/// Frames, shadows and glows around windows.
+namespace scoot.world
+
+priv fn fine() -> Look { Look { radius: 10, shadow: .Deep, glow: 1.0f32, profile: .Continuous } }
+
+priv fn count(w: World, from: u64, to: u64) -> u64 {
+    let pieces: Vec<Piece> = []
+    w.scene(0, mut pieces)
+    let n: u64 = 0
+    for p in pieces { if !p.spot.is_some() && p.key & 63 >= from && p.key & 63 < to { n += 1 } }
+    n
+}
+
+test "only the window in focus glows, and a fullscreen one has nothing around it" {
+    let e = up()
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    e.w.set_look(fine())
+    assert e.go() == ""
+    // Shadows: four corners and four sides each. Fringes: four corners.
+    assert count(e.w, 24, 32) == 8 && count(e.w, 16, 24) >= 8 && count(e.w, 40, 44) == 8
+    let _ = e.w.act(.ToggleFullscreen)
+    assert e.go() == ""
+    assert count(e.w, 24, 32) == 0 && count(e.w, 40, 44) == 0 && count(e.w, 0, 8) == 0
+}
+
+test "a frame nobody can see cuts no corner smooth and casts no glow" {
+    let e = up()
+    e.w.set_look(Look { own: [0x00ff_ffff, 0xff11_2233], ..fine() })
+    assert e.go() == "" && count(e.w, 0, 8) == 0 && count(e.w, 24, 32) == 0 && count(e.w, 40, 44) == 0
+    let pieces: Vec<Piece> = []
+    e.w.scene(0, mut pieces)
+    let at = pieces.find_index({ p => p.spot.is_some() }) ?? 0
+    assert pieces[at].round.edge is .Stair && pieces[at].round.radius > 0
+}
+
+test "a window that draws its own frame casts a shadow only where its corners are cut" {
+    let e = up()
+    e.w.set_look(Look { shadow: .Soft })
+    assert e.go() == "" && count(e.w, 16, 24) == 0
+    e.w.set_look(Look { shadow: .Soft, radius: 1 })
+    assert e.go() == "" && count(e.w, 16, 24) == 8
+}
+
+test "who draws the frame is the client's choice when the settings say so" {
+    let e = stage()
+    e.w.set_look(Look { bare_windows: false })
+    let (s, x, top) = e.g.open(mut e.w)
+    let d = e.g.fresh()
+    scoot.ask.zxdg_decoration_manager_v1_get_toplevel_decoration(mut e.g.out, DECORATIONS, d, top)
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 1)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 1)) && e.w.windows[0].mode == 1
+    scoot.ask.zxdg_toplevel_decoration_v1_set_mode(mut e.g.out, d, 2)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 2))
+    scoot.ask.zxdg_toplevel_decoration_v1_unset_mode(mut e.g.out, d)
+    assert e.go() == "" && e.g.heard.contains((d, 0, 1))
+    let _ = (s, x)
+}
+
+test "the frame in focus takes on the color of its app, and gives it back" {
+    let e = up()
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b"firefox")
+    e.w.set_look(Look { tint: 1.0f32 })
+    assert e.go() == ""
+    let .Some(c) = e.w.tint else { std.r#test.fail_msg("no color"); return }
+    assert c != e.w.look.own[0] && c >> 24 == 255
+    // One without a name has no color of its own.
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b" ")
+    assert e.go() == "" && e.w.tint is .None
+}
+
+test "colors are multiplied by their alpha as each way of painting has it" {
+    assert painted(0xff88_0080) == 0xff88_0080 && filled(0xff88_0080) == 0xff88_0080
+    assert painted(0x80ff_8800) == 0x8080_4400 && filled(0x80ff_8800) == 0x8080_4400
+    assert painted(0x00ff_ffff) == 0
+}
+
+test "a frame drawn again takes no memory, whatever is around the windows" {
+    let e = up()
+    e.w.set_look(fine())
+    assert e.go() == ""
+    let plan = scoot.plan.Plan.new()
+    for _ in 0..3 { plan.next(mut e.w, 0); plan.drawn() }
+    warm(mut plan, mut e.w)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm(mut plan: scoot.plan.Plan, mut w: World) { plan.next(mut w, 0); plan.drawn() }
+
+test "pictures of old looks make room for new ones" {
+    let e = up()
+    for i in 1i64..60 {
+        e.w.set_look(Look { radius: i, ..fine() })
+        assert e.go() == ""
+        let plan = scoot.plan.Plan.new()
+        plan.next(mut e.w, 0)
+        assert e.w.art.images.len() <= 48 && e.w.art.masks.len() <= 8
+    }
+    e.w.set_look(Look {})
+    let plan = scoot.plan.Plan.new()
+    plan.next(mut e.w, 0)
+    assert e.w.art.images.is_empty() && e.w.art.masks.is_empty()
+}
+
+test "what is drawn part by part is each pixel once" {
+    verify.property(seed: 5, trials: 400) { mut t =>
+        let plan = scoot.plan.Plan.new()
+        for _ in 0..t.pick(6) {
+            let r = Rect.sized(t.pick(300).to_i64(), t.pick(200).to_i64(), 1 + t.pick(300).to_i64(), 1 + t.pick(200).to_i64())
+            plan.pieces.push(Piece { key: 1, whole: r, seen: r, solid: if t.pick(4) == 0 { Rect {} } else { r } })
+        }
+        let all = Rect.sized(t.pick(100).to_i64(), t.pick(100).to_i64(), 1 + t.pick(400).to_i64(), 1 + t.pick(300).to_i64())
+        plan.split(all)
+        let area: i64 = 0
+        for i in 0..plan.parts.len() {
+            area += plan.parts[i].area()
+            if !all.covers(plan.parts[i]) { return false }
+            for k in 0..i { if !plan.parts[i].both(plan.parts[k]).is_empty() { return false } }
+        }
+        area == all.area()
+    }
+}

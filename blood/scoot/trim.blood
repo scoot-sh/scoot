@@ -181,7 +181,7 @@ pub fn painted(c: u32) -> u32 {
 /// The same by way of 16 bits and cut off, as pixman does for whole areas.
 pub fn filled(c: u32) -> u32 {
     let out = c & 0xff00_0000
-    for i in 0u32..3 { out |= ((c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() * 65_535 / 65_025 >> 8).to_u32() << i * 8 }
+    for i in 0u32..3 { out |= ((c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() * 65_536 / 65_025 - (c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() / 65_025 >> 8).to_u32() << i * 8 }
     out
 }
 

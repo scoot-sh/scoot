@@ -36,7 +36,7 @@ test "a new window fades in while the others make room, rings and all" {
     let place = e.w.windows[1].slot
     assert drawn(e.w).len() == 1 && rings(e.w).len() == 2
     e.w.advance(251 * MS)
-    assert e.w.changed && drawn(e.w)[1] == (place.x0, place.y0, 127)
+    assert e.w.changed && drawn(e.w)[1] == (place.x0, place.y0, 128)
     e.w.advance(301 * MS)
     assert drawn(e.w)[1] == (place.x0, place.y0, 255) && e.w.motion.is_still()
     e.w.changed = false
@@ -82,6 +82,8 @@ test "another workspace comes from its side, if it has windows that move" {
 }
 
 test "a window comes in as pixman would mix it" {
-    assert weight_of(0.5f32) == 127 && weight_of(1.0f32) == 255 && weight_of(0.004f32) == 1 && weight_of(0.0039f32) == 0
+    // Bits of what bench/frames.sh saw it do.
+    assert weight_of(0.5f32) == 128 && weight_of(1.0f32) == 255 && weight_of(0.004f32) == 1 && weight_of(0.0039f32) == 0
+    assert weight_of(0.265625f32) == 68 && weight_of(0.984375f32) == 252 && weight_of(-1.0f32) == 0 && weight_of(2.0f32) == 255
     assert scoot.paint.less(0xff80_4001, 127) == 0x7f40_2000 && scoot.paint.less(0xff80_4001, 255) == 0xff80_4001
 }
