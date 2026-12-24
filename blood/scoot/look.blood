@@ -34,13 +34,7 @@ pub fn Look.fit(mut l: Look, most: i64, mut notes: Vec<str>) {
     l.ring_idle = .Some(std.num.clamp(n, 0, most))
 }
 
-pub fn World.set_look(mut w: World, look: Look) {
-    if look == w.look { return }
-    w.look = look
-    // Shadows and glows lie on the outputs like windows do.
-    w.moved = true
-    w.changed = true
-}
+pub fn World.set_look(mut w: World, look: Look) { w.wear(look, .None) }
 
 pub fn World.layout_now(w: World) -> scoot_core.Config {
     let c = w.layout.config()

@@ -12,7 +12,8 @@ pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
         match s.desk.takes(from, request) {
             .Later => {}
             .Now(r) => s.desk.answer(from, r)
-            .No => {
+            // Its answer comes when the change is over.
+            .No => if request is .LookApply { name, for_ms } { s.change_look(from, name, for_ms) catch { Refused { why } => s.desk.answer(from, .Error { message: why }) } } else {
                 let r = try { s.obey(from, request)? } catch { Refused { why } => .Error { message: why } }
                 s.desk.answer(from, r)
             }
@@ -108,16 +109,12 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         }
         // There is no wallpaper to wait for.
         .Reload | .ReloadWaitWallpaper => { return s.reload()? }
-        .ReloadLook => {
-            let why = if has_look() { "this scoot reads no look layer yet" } else { "no look layer is configured, refusing the look-scoped reload" }
-            s.remark("Reload failed: ${why}")
-            fail Refused { why: "refused: ${why}; keeping the running config" }
-        }
+        .ReloadLook => { return s.reload_look()? }
+        .Looks => { return s.looks()? }
         .Switcher => { return scoot.report.switcher(s.world, s.cycle, true) }
         .Binds => { return s.binds.list(s.skipped) }
-        .LookApply { .. } | .Looks => fail no("this scoot has no `${ipc.REQUESTS[r.tag()]}` yet")
-        // `Desk.takes` has these.
-        .WaitIdle { .. } | .Subscribe(_) => {}
+        // `Desk.takes` and `Server.serve` have these.
+        .WaitIdle { .. } | .Subscribe(_) | .LookApply { .. } => {}
     }
     .Ok { locked: s.world.guard.is_shut() }
 }

@@ -27,6 +27,7 @@ priv fn Window.moves(x: Window) -> bool { x.visible && !x.floating && !x.fullscr
 pub fn World.advance(mut w: World, now: u64) {
     w.idle.now = now
     if w.motion.step(now) { w.changed = true }
+    w.wash_on(now)
 }
 
 pub fn World.set_motion(mut w: World, s: scoot.motion.Settings) {

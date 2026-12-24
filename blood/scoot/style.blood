@@ -23,13 +23,26 @@ fn Options.style(mut o: Options, key: str, number: f64, word: str, yes: bool) ->
 
 namespace scoot.server
 
-fn Server.take_style(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
-    let _ = r.did(o.look.tint != was.look.tint, "appearance.focus_ring_app_tint")
-    let _ = r.did(o.look.glow != was.look.glow, "appearance.focus_ring_glow")
-    let _ = r.did(o.look.shadow != was.look.shadow, "appearance.window_shadow")
-    let _ = r.did(o.look.radius != was.look.radius, "appearance.corner_radius")
-    let _ = r.did(o.look.profile != was.look.profile, "appearance.corner_profile")
-    let _ = r.did(o.look.bare_windows != was.look.bare_windows, "appearance.prefer_no_csd")
+/// How windows, the ground and the pointer look: all that a look sets.
+fn Server.take_look(mut s: Server, o: scoot.options.Options, fade: Option<scootkit.ease.Fade>, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
+    let was = s.options.look
+    let _ = r.did(o.look.ring != was.ring, "appearance.focus_ring_width")
+    let _ = r.did(o.look.ring_idle != was.ring_idle, "appearance.focus_ring_inactive_width")
+    let _ = r.did(o.look.active != was.active, "appearance.focus_ring_active_color")
+    let _ = r.did(o.look.idle != was.idle, "appearance.focus_ring_inactive_color")
+    let _ = r.did(o.look.tint != was.tint, "appearance.focus_ring_app_tint")
+    let _ = r.did(o.look.glow != was.glow, "appearance.focus_ring_glow")
+    let _ = r.did(o.look.shadow != was.shadow, "appearance.window_shadow")
+    let _ = r.did(o.look.background != was.background, "appearance.background_color")
+    let _ = r.did(o.look.radius != was.radius, "appearance.corner_radius")
+    let _ = r.did(o.look.profile != was.profile, "appearance.corner_profile")
+    let _ = r.did(o.look.bare_windows != was.bare_windows, "appearance.prefer_no_csd")
+    s.world.wear(o.look, fade)
+    let pointer = s.options.pointer.clone()
+    s.take_pointer(pointer, o, mut r)
+}
+
+fn Server.take_motion(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
     let _ = r.did(o.motion.on != was.motion.on, "animation.enabled")
     let _ = r.did(o.motion.length != was.motion.length, "animation.duration_ms")
     let _ = r.did(o.motion.easing != was.motion.easing, "animation.easing")

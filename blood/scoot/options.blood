@@ -54,6 +54,14 @@ pub struct Options {
     pub bad_shortcuts: Vec<ipc.SkippedBind> = []
     pub later: Vec<Later> = []
     pub notes: Vec<str> = []
+    /// What is set here and by the look that is worn too; of that, the colors
+    /// that are none, where the look's is used after all.
+    pub shadowed: Vec<str> = []
+    pub invalid: Vec<str> = []
+    /// The file they are from.
+    pub text: Vec<u8> = []
+    /// How long the look takes to come.
+    pub fade: Option<scootkit.ease.Fade> = .None
 }
 
 priv fn switcher_command() -> Vec<str> { ["scootlaunch", "--switcher"] }
@@ -114,10 +122,18 @@ priv fn coming() -> Vec<Coming> { [
     Coming { key: "gestures.client_gestures", kind: .Flag, usual: "false", mild: true },
 ] }
 
-pub fn parse(text: [u8]) -> Options fails { Refused } {
+pub fn parse(text: [u8]) -> Options fails { Refused } { parse_over(text, .None)? }
+
+/// The same over the look that is worn.
+pub fn parse_over(text: [u8], under: Option<scoot.worn.Sheet>) -> Options fails { Refused } {
     let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, col, msg, .. } => fail Refused { why: "line ${line}, column ${col}: ${msg}" } }
     let o = Options {}
-    let .Table { entries } = root else { return o }
+    let .Table { entries: own } = root else { return o }
+    let entries = own.clone()
+    if under is .Some(s) {
+        lay_under(s, mut entries, mut o)
+        o.fade = s.fade
+    }
     for e in entries { o.section(e.key, e.value)? }
     let half = std.num.max(scoot_core.clamp_gap(o.layout.gap), 0) / 2
     o.look.fit(half.to_i64(), mut o.notes)

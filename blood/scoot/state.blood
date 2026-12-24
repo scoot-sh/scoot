@@ -204,6 +204,8 @@ pub struct World {
     pub look: Look = Look {}
     /// What is on its way to where the layout has it.
     pub motion: scoot.motion.Motion = scoot.motion.Motion.new()
+    /// The look's colors, while they are on their way.
+    pub wash: Option<Wash> = .None
     /// The color of the frame in focus when its app has a say in it.
     pub tint: Option<u32> = .None
     pub art: scoot.art.Art = scoot.art.Art.new()

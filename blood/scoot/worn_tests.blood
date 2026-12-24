@@ -1,0 +1,115 @@
+/// A look under the user's settings, and what of a look is refused.
+namespace scoot.worn
+
+fn why(text: str) -> str { sheet(std.bytes.of_str(text)) catch { scoot.options.Refused { why } => return why }; "" }
+
+test "a layer holds appearance and wallpaper, each key checked" {
+    assert why("") == "" && why("[appearance]\nfocus_ring_width = 4\ncorner_radius = 12\nwindow_shadow = \"soft\"\nfocus_ring_active_color = \"#11223344\"\n") == ""
+    assert why("[layout]\ngap = 3\n").starts_with("unknown field `layout`")
+    assert why("appearance = 3") == "`appearance` must be a table"
+    assert why("[appearance]\nfocus_ring_width = 65\n").starts_with("apps.scoot[appearance.focus_ring_width]: ")
+    assert why("[appearance]\nbackground_color = \"red\"\n").starts_with("apps.scoot[appearance.background_color]: ")
+    assert why("[appearance]\nfocus_ring_glow = 1.5\n") != "" && why("[appearance]\nfocus_ring_glow = 1.0\n") == ""
+    for key in ["cursor_hide_after_ms = 3", "prefer_no_csd = true", "corner_profile = \"continuous\""] {
+        assert why("[appearance]\n${key}\n") == "key `appearance.${key[0..key.find(" ") ?? 0]}` is not in the scoot look allowlist"
+    }
+    assert why("[appearance\n").starts_with("line 1, column ")
+}
+
+test "a layer's wallpaper is checked down to its places" {
+    let good = """
+        [wallpaper]
+        image = "/a/b.png"
+        mode = "fill"
+        scheme = "dark"
+        [wallpaper.variant.night]
+        image = "/n.png"
+        time = "night"
+        [wallpaper.output.DP-1]
+        color = "#112233"
+        [wallpaper.output.DP-1.workspace.2]
+        color = "#112233"
+        [wallpaper.workspace.web]
+        fill = "#112233"
+
+        """
+    assert why(good) == "" && try { sheet(std.bytes.of_str(good))?.wallpaper } catch { scoot.options.Refused { .. } => false }
+    let bad = [
+        ("image = \"b.png\"", "must be an absolute path"), ("image = \"\"", "plain absolute path"), ("image = 3", "plain absolute path"),
+        ("command = \"x\"", "key `wallpaper.command` is not"), ("filter = \"x\"", "key `wallpaper.filter` is not"), ("easing = \"linear\"", "key `wallpaper.easing` is not"),
+        ("times = \"x\"", "are the user's own"), ("scheme = \"blue\"", "a look renders"), ("mode = \"sideways\"", "apps.scoot[wallpaper.mode]"),
+        ("variant = 3", "must be a table"), ("[wallpaper.variant.a]\ntime = \"day\"", "has no `image`"), ("[wallpaper.variant.a]\nimage = \"/a\"\ntime = \"noon\"", "dawn, day, dusk or night"),
+        ("[wallpaper.variant.a]\nimage = \"/a\"\nscheme = \"x\"", "dark or light"), ("[wallpaper.output.a]\nimage = \"/a\"", "wallpaper.output.a.image` is not"),
+        ("[wallpaper.output.\"a/b\"]\ncolor = \"#112233\"", "key `wallpaper.output.a/b` is not"), ("[wallpaper.workspace.\"a/b\"]", "key `wallpaper.workspace.a/b` is not")
+        ("[wallpaper.workspace.a.workspace.b]\ncolor = \"#112233\"", "is not in")
+    ]
+    for (text, say) in bad { assert "${text}: ${why("[wallpaper]\n${text}\n").contains(say)}" == "${text}: true" }
+}
+
+priv fn ms(text: str) -> u32 { try { if sheet(std.bytes.of_str("[wallpaper]\n${text}"))?.fade is .Some(f) { f.ms() } else { 0 } } catch { scoot.options.Refused { .. } => 7 } }
+
+test "how long a look takes to come is its wallpaper's transition" {
+    assert ms("transition = \"fade\"\nduration-ms = \"700\"\n") == 700 && ms("transition = \"fade\"\n") == 500 && ms("transition = \"none\"\n") == 0 && ms("color = \"#112233\"\n") == 0
+}
+
+test "a look says who it is, or its text does" {
+    let text = std.bytes.of_str("a")
+    assert identity(b"{\"name\":\"dusk\",\"source_hash\":\"77\",\"more\":[1]}", text) == Identity { name: .Some("dusk"), hash: "77" }
+    assert identity(b"{\"name\":null}", text) == Identity { name: .None, hash: "" }
+    for odd in ["", "[]", "{", "{\"name\":3}", "{\"source_hash\":null}"] { assert identity(std.bytes.of_str(odd), text) == Identity { name: .None, hash: "fragment:af63dc4c8601ec8c" } }
+}
+
+test "a look's folder is absent, broken or there" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("scoot-worn")?)
+        assert read(dir) is .Absent
+        std.sys.Fs.symlink("${dir}/r", "${dir}/look")?
+        assert read(dir) is .Broken { why } && why.starts_with("the look layer at ${dir}/look/scoot.toml cannot be read (")
+        std.sys.Fs.create_dir("${dir}/r")?
+        std.sys.Fs.write("${dir}/r/scoot.toml", b"[appearance]\n")?
+        assert read(dir) is .There { layer } && layer.who.hash.starts_with("fragment:")
+        std.sys.Fs.write("${dir}/r/render.json", b"{\"name\":\"dusk\",\"source_hash\":\"1\"}")?
+        assert read(dir) is .There { layer } && layer.who.name == .Some("dusk")
+        std.sys.Fs.write("${dir}/r/scoot.toml", b"\xff")?
+        assert read(dir) is .Broken { .. }
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+priv fn over(user: str, look: str) -> scoot.options.Options { scoot.options.parse_over(std.bytes.of_str(user), .Some(sheet(std.bytes.of_str(look)) catch { scoot.options.Refused { .. } => Sheet {} })) catch { scoot.options.Refused { why } => scoot.options.Options { notes: ["refused ${why}"] } } }
+
+test "what the user sets wins over the look, and is named" {
+    let look = "[appearance]\nfocus_ring_width = 4\nfocus_ring_inactive_width = 2\nbackground_color = \"#010203\"\ncorner_radius = 9\ncursor_size = 30\n[wallpaper]\ncolor = \"#112233\"\n"
+    let o = over("", look)
+    assert o.look.ring == 4 && o.look.ring_idle == .Some(2) && o.look.background == 0xff01_0203 && o.look.radius == 9 && o.pointer.size == 30 && o.shadowed.is_empty() && o.invalid.is_empty()
+    o = over("[layout]\ngap = 12\n[appearance]\ncorner_radius = 3\nbackground_color = \"#040506\"\n[wallpaper]\nimage = \"/x\"\n", look)
+    assert o.look.radius == 3 && o.look.background == 0xff04_0506 && o.look.ring == 4 && o.shadowed == ["appearance.background_color", "appearance.corner_radius", "wallpaper"]
+    // The user's times of day are no wallpaper.
+    assert over("[wallpaper]\ntimes = 3\n", look).shadowed.is_empty()
+}
+
+test "who sets one width of the frame sets both" {
+    let look = "[appearance]\nfocus_ring_width = 4\nfocus_ring_inactive_width = 2\n"
+    let o = over("[appearance]\nfocus_ring_width = 1\n", look)
+    assert o.look.ring == 1 && o.look.ring_idle is .None && o.shadowed == ["appearance.focus_ring_inactive_width", "appearance.focus_ring_width"]
+    o = over("[appearance]\nfocus_ring_inactive_width = 1\n", look)
+    assert o.look.ring == 4 && o.look.ring_idle == .Some(1) && o.shadowed == ["appearance.focus_ring_inactive_width"]
+}
+
+test "a color of the user's that is none gives way to the look's" {
+    let o = over("[appearance]\nbackground_color = \"red\"\ncursor_color = \"blue\"\n", "[appearance]\nbackground_color = \"#010203\"\n")
+    assert o.look.background == 0xff01_0203 && o.invalid == ["appearance.background_color"] && o.shadowed == ["appearance.background_color"] && o.notes.len() == 1
+    // Of the wrong kind it refuses the file, look or no look.
+    assert over("[appearance]\nbackground_color = 3\n", "[appearance]\nbackground_color = \"#010203\"\n").notes[0].starts_with("refused ")
+}
+
+test "no text of a layer ends the session" {
+    let seed = b"[appearance]\nfocus_ring_width = 4\nbackground_color = \"#010203\"\n[wallpaper]\nimage = \"/a\"\n[wallpaper.output.a]\ncolor = \"#010203\"\n[wallpaper.variant.b]\nimage = \"/a\"\n"
+    verify.property(seed: 91, trials: 3000) { mut t =>
+        let text: Vec<u8> = []
+        text.push_bytes(seed)
+        for _ in 0..t.pick(6) + 1 { let at = t.pick(text.len()); text[at] = (t.pick(256)).to_u8() }
+        let s = sheet(text) catch { scoot.options.Refused { why } => return !why.is_empty() }
+        s.appearance.len() < 20
+    }
+}

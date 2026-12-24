@@ -1,0 +1,45 @@
+/// A change of look over the control socket: what the program's end comes to.
+namespace scoot.change
+
+priv fn said(name: str, status: i32, text: str) -> str {
+    match answer(name, status, std.bytes.of_str(text)) {
+        .LookApplied { name: n, applied, refused, shadowed } => "${n}|${scootctl.joined(applied, " ")}|${scootctl.joined(refused, " ")}|${scootctl.joined(shadowed, " ")}"
+        .Error { message } => message.clone()
+        _ => "?"
+    }
+}
+
+const GOOD: str = "{\"applied\":\"dusk\",\"reloaded\":[\"scoot\",\"bar\"],\"shadowed\":[\"x\"],\"generation\":7}\n"
+
+test "a change that went well says who took it up" {
+    assert said("dusk", 0, GOOD) == "dusk|scoot bar||x"
+    for odd in ["", "[]", "{}", "{\"applied\":\"dusk\"}", "{\"applied\":\"dusk\",\"reloaded\":3,\"shadowed\":[]}"] { assert said("dusk", 0, odd).starts_with("the look swap finished but its reply was unreadable") }
+}
+
+test "one that went wrong says why" {
+    assert said("dusk", 256, "{\"error\":\"no\"}") == "no"
+    assert said("dusk", 256, "{\"error\":\"no\",\"rolled_back_to\":\"linen\",\"rollback_errors\":[]}") == "no; rolled back to linen"
+    assert said("dusk", 256, "{\"error\":\"no\",\"rolled_back_to\":\"linen\",\"rollback_errors\":[\"a\",\"b\"]}") == "no; rolled back to linen; ROLLED BACK WITH ERRORS: a; b"
+    assert said("dusk", 0, "{\"applied\":false,\"error\":\"overtaken\"}") == "overtaken"
+    assert said("dusk", 512, "junk") == "`scoot look apply dusk` exited with status 2 with no readable reply; `scoot look current` says which look is active"
+    assert said("dusk", 9, GOOD).contains("died to signal 9") && said("dusk", 0, "{\"applied\":false}").contains("dusk` failed with no readable reply")
+}
+
+test "a name is a name" {
+    for good in ["a", "dusk-2", "0"] { assert wrong_name(good) is .None }
+    for bad in ["", "A", "../x", "a b", "/tmp/x", "a234567890123456789012345678901234"] { assert wrong_name(bad) == .Some("refused: `${bad}` is not a look name ([a-z0-9-]{1,32}); a path is never a look") }
+}
+
+priv fn of(for_ms: u64, move back: Option<Back>) -> Change { Change { child: scootkit.proc.Child {}, name: "dusk", for_ms, before: "linen", back, said: std.bytes.of_str(GOOD).clone() } }
+
+test "a look for a while comes back, and once more when another writer held the state" {
+    let ok = answer("dusk", 0, std.bytes.of_str(GOOD))
+    assert of(0, .None).then(ok, 5) is .None
+    assert of(3, .None).then(ok, 5) == .Some(Back { name: "linen", number: 7, at: 3_000_005 })
+    assert of(std.u64.MAX, .None).then(ok, 5) is .Some(_)
+    assert of(3, .None).then(.Error { message: "no" }, 5) is .None
+    let held = ipc.Response.Error { message: "cannot lock x: another writer holds it" }
+    assert of(0, .Some(Back { name: "linen", number: 7, at: 1, tries: 2 })).then(held, 5) == .Some(Back { name: "linen", number: 7, at: 5, tries: 1 })
+    assert of(0, .Some(Back { name: "linen", number: 7, at: 1, tries: 0 })).then(held, 5) is .None
+    assert of(0, .Some(Back { name: "linen", number: 7, at: 1 })).then(.Error { message: "no" }, 5) is .None
+}
