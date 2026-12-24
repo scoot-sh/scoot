@@ -45,7 +45,10 @@ pub struct Frame { pub width: i64, pub height: i64, pub border: i64, pub radius:
 
 /// Makes `on` the ground and edge of the panel's rows from `top` on; past its
 /// end there is nothing.
-pub fn ground(mut on: scootui.draw.layer.Layer, f: Frame, top: i64, s: Skin) {
+pub fn ground(mut on: scootui.draw.layer.Layer, f: Frame, top: i64, s: Skin) { ground_at(mut on, f, 0, top, s) }
+
+/// The same for a piece whose corner is `left` and `top` of the panel's.
+pub fn ground_at(mut on: scootui.draw.layer.Layer, f: Frame, left: i64, top: i64, s: Skin) {
     let radius = std.num.min(f.radius, std.num.min(f.width / 2, f.height / 2))
     // What is not in a corner's columns is the same all along a row.
     let side = std.num.min(std.num.max(radius, f.border) + 1, f.width / 2)
@@ -55,20 +58,20 @@ pub fn ground(mut on: scootui.draw.layer.Layer, f: Frame, top: i64, s: Skin) {
         if at >= f.height { on.set(0, on.width, y, 0); continue }
         let toward = std.num.min((at * 2 + 1) * 255 / (f.height * 2), 255).to_u32()
         let plain = pixel(if s.top == s.bottom { s.top } else { scootui.draw.geom.mix(s.top, s.bottom, toward) }, s.opacity)
-        on.set(side, f.width - side, y, seen(where_is(f, radius, f.width / 2, at), edge, plain))
+        on.set(side - left, f.width - side - left, y, seen(where_is(f, radius, f.width / 2, at), edge, plain))
         if at >= side && at < f.height - side {
-            on.set(0, f.border, y, edge)
-            on.set(f.border, side, y, plain)
-            on.set(f.width - side, f.width - f.border, y, plain)
-            on.set(f.width - f.border, f.width, y, edge)
+            on.set(0 - left, f.border - left, y, edge)
+            on.set(f.border - left, side - left, y, plain)
+            on.set(f.width - side - left, f.width - f.border - left, y, plain)
+            on.set(f.width - f.border - left, f.width - left, y, edge)
         } else {
             for x in 0..side {
                 let far = f.width - 1 - x
-                on.set(x, x + 1, y, seen(where_is(f, radius, x, at), edge, plain))
-                on.set(far, far + 1, y, seen(where_is(f, radius, far, at), edge, plain))
+                on.set(x - left, x + 1 - left, y, seen(where_is(f, radius, x, at), edge, plain))
+                on.set(far - left, far + 1 - left, y, seen(where_is(f, radius, far, at), edge, plain))
             }
         }
-        on.set(f.width, on.width, y, 0)
+        on.set(f.width - left, on.width, y, 0)
     }
 }
 

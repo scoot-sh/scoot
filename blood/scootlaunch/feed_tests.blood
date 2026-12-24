@@ -1,0 +1,75 @@
+namespace scootlaunch.feed
+
+priv const STATE: str = "{\"type\":\"switcher\",\"cycle\":3,\"open\":true,\"visible\":false}\n"
+
+/// Two ends of a stream.
+priv fn pair() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80000, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}
+
+priv fn feed(socket: i32) -> Feed { Feed { lines: ipc.Lines.new(), doc: std.json.Doc.new(), socket } }
+
+test "messages come whole whatever the pieces, and what cannot be read is passed over" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        verify.property(seed: 4, trials: 200) { mut t =>
+            let (ours, theirs) = pair() catch { std.os.Errno { .. } => return false }
+            defer std.os.close_quiet(std.os.from_raw(ours))
+            let f = feed(ours)
+            let (all, good) = ("", 0u64)
+            for _ in 0..t.pick(12) {
+                match t.pick(5) {
+                    0 => all.push("{\"type\":\"other\"}\n")
+                    1 => all.push("\n")
+                    2 => all.push("{\"type\":\"switcher\",\"cycle\":-1}\n")
+                    _ => { all.push(STATE); good += 1 }
+                }
+            }
+            let bytes = std.bytes.of_str(all)
+            let (at, got) = (0u64, 0u64)
+            while at < bytes.len() {
+                let n = std.num.min(t.pick(90) + 1, bytes.len() - at)
+                let _ = scootkit.sys.Sys.send(theirs, bytes[at..at + n], scootkit.sys.MSG_NOSIGNAL) ?? 0
+                at += n
+                f.read()
+                while f.next() is .Some(m) { if !(m is .Switcher(_)) { return false }; got += 1 }
+            }
+            // Nothing more is there, which is no end.
+            f.read()
+            if f.ended() { return false }
+            std.os.close_quiet(std.os.from_raw(theirs))
+            f.read()
+            got == good && f.ended()
+        }
+    }
+}
+
+test "scoot agrees, refuses, says something else, goes or keeps silent" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (says, want) in [
+            ("${STATE}{\"type\":\"subscribed\",\"events\":[\"switcher\"]}\n${STATE}", "scoot answered the switcher subscription with something else"),
+            ("{\"type\":\"subscribed\",\"events\":[\"switcher\"]}\n${STATE}", ""),
+            ("{\"type\":\"error\",\"message\":\"no\"}\n", "scoot refused the switcher subscription: no"),
+            ("", "Resource temporarily unavailable (os error 11)"),
+        ] {
+            let (ours, theirs) = pair()?
+            let _ = scootkit.sys.Sys.send(theirs, std.bytes.of_str(says), 0)?
+            let f = feed(ours)
+            let said = try { f.ask(std.sys.Clock.now() + 50_000_000)?; "" } catch { No { why } => why }
+            assert said == want
+            if want == "" { assert f.next() is .Some(m) && m is .Switcher(_) }
+            let asked: [u8; 200] = [0; 200]
+            let n: i64 = scootkit.sys.Sys.recv(theirs, mut asked, scootkit.sys.MSG_DONTWAIT)?
+            assert asked[..n.to_u64()].eq(b"{\"type\":\"subscribe\",\"events\":[\"switcher\"]}\n")
+            std.os.close_quiet(std.os.from_raw(theirs))
+            std.os.close_quiet(std.os.from_raw(ours))
+        }
+        let (ours, theirs) = pair()?
+        std.os.close_quiet(std.os.from_raw(theirs))
+        let f = feed(ours)
+        assert (try { f.ask(std.sys.Clock.now() + 50_000_000)?; "" } catch { No { why } => why }) == "Broken pipe (os error 32)"
+        std.os.close_quiet(std.os.from_raw(ours))
+        assert (try { let _ = follow("/nowhere")?; "" } catch { No { why } => why }) == "No such file or directory (os error 2)"
+    }
+}

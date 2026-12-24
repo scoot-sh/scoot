@@ -1,0 +1,107 @@
+/// The window switcher as scoot tells of it: a row of cards, one of them
+/// chosen. scoot has the keys and the choice; here it is only shown.
+namespace scootlaunch.cards
+
+/// The most cards in sight.
+priv const MOST: u64 = 7
+/// Lengths in the app's own pixels.
+pub const SIDE: i64 = 136
+pub const PAD: i64 = 16
+pub const GAP: i64 = 8
+/// The most bars that say in which column a window is.
+priv const BARS: u64 = 8
+
+pub struct Card {
+    pub id: u64
+    /// Of the program's color.
+    pub hue: u32
+    /// What is under the picture, and what a picture's letter is from.
+    pub title: str
+    pub name: str
+    pub icon: str
+    pub workspace: u64
+    pub column: Option<u64>
+    pub columns: u64
+    pub floating: bool
+    pub ring: Option<scootkit.tile.Color>
+}
+
+@derive(Copy, Eq, Show)
+pub enum Change { Nothing, Show, Hide }
+
+/// Cards from one up to another.
+@derive(Copy, Eq, Show)
+pub struct Range { pub from: u64, pub to: u64 }
+
+pub struct Cards {
+    /// Which time it was opened.
+    pub cycle: u64 = 0
+    pub all: Vec<Card> = []
+    pub chosen: u64 = 0
+    /// The name of the output it belongs on.
+    pub output: str = ""
+    priv shown: bool = false
+}
+
+pub fn Cards.new() -> Cards { Cards {} }
+
+/// Whether `s` opens it anew, and tells its windows.
+pub fn Cards.opens(c: Cards, s: ipc.SwitcherState) -> bool { s.open && s.cycle != c.cycle && s.windows is .Some(_) }
+
+pub fn Cards.take(mut c: Cards, s: ipc.SwitcherState, apps: Vec<scootlaunch.entry.Entry>) -> Change {
+    let was = c.shown
+    if s.output_name is .Some(name) { c.output = name.clone() } else if !s.open { c.output = "" }
+    match s.windows {
+        .Some(windows) => {
+            c.all.clear()
+            for w in windows { c.all.push(card(w, apps)) }
+        }
+        // Only the choice moved, unless this is another time.
+        .None => if s.cycle != c.cycle || !s.open { c.all.clear() }
+    }
+    c.cycle = s.cycle
+    let named: Option<u64> = if s.selected_id is .Some(id) { c.all.find_index(|w| w.id == id) } else { .None }
+    c.chosen = std.num.min(named ?? s.selected ?? 0, std.num.max(c.all.len(), 1) - 1)
+    c.shown = s.open && s.visible && c.all.len() > 0
+    if c.shown { .Show } else if was { .Hide } else { .Nothing }
+}
+
+fn card(w: ipc.SwitcherWindow, apps: Vec<scootlaunch.entry.Entry>) -> Card {
+    let (app, title) = (std.text.trim(w.app_id), std.text.trim(w.title))
+    let e = scootlaunch.others.window(title, app, apps)
+    let of = scootlaunch.others.find(app, apps)
+    let name = if of is .Some(k) && std.text.trim(apps[k].name) != "" { apps[k].name.clone() } else if app != "" { app } else { e.name.clone() }
+    Card { id: w.id, hue: scootkit.hue.of(std.bytes.of_str(e.window)), title: e.name.clone(), name, icon: e.icon.clone(), workspace: w.workspace, column: w.column, columns: w.columns, floating: w.floating, ring: scootui.draw.look.hex(std.bytes.of_str(w.ring)) }
+}
+
+/// The cards in sight where `room` fit, the chosen one in their middle.
+pub fn Cards.range(c: Cards, room: u64) -> Range {
+    let n = std.num.min(std.num.clamp(room, 1, MOST), c.all.len())
+    let from = std.num.min(c.chosen - std.num.min(c.chosen, n / 2), c.all.len() - n)
+    Range { from, to: from + n }
+}
+
+/// How many cards fit on an output.
+pub fn room(width: i64) -> u64 { std.num.max((scootui.draw.geom.less(width, 2 * PAD + 2 * GAP) + GAP) / (SIDE + GAP), 1).to_u64() }
+
+/// The size of a panel with `n` cards.
+pub fn size(n: u64) -> (i64, i64) {
+    let many = std.num.max(n, 1).to_i64()
+    (2 * PAD + many * SIDE + (many - 1) * GAP, 2 * PAD + SIDE)
+}
+
+/// Which of `n` cards is at a place.
+pub fn at(x: i64, y: i64, n: u64) -> Option<u64> {
+    if y < PAD || y >= PAD + SIDE || x < PAD { return .None }
+    let slot = ((x - PAD) / (SIDE + GAP)).to_u64()
+    if slot < n && (x - PAD) % (SIDE + GAP) < SIDE { .Some(slot) } else { .None }
+}
+
+/// How many bars stand for `columns` columns, and which of them for `column`.
+pub fn bars(column: Option<u64>, columns: u64) -> (u64, Option<u64>) {
+    let n = std.num.clamp(columns, 1, BARS)
+    let .Some(c) = column else { return (n, .None) }
+    // Of more columns than bars several share one.
+    let far = std.num.min(c, std.num.max(columns, 1) - 1)
+    (n, .Some(if columns <= BARS { far } else { far * n / columns }))
+}

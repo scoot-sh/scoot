@@ -1,0 +1,42 @@
+namespace scootlaunch.layout
+
+test "at every size, font and scale the parts lie one below the other and icons in their rows" {
+    verify.property(seed: 23, trials: 40_000) { mut t =>
+        let kind = if t.pick(2) == 0 { Kind.Rich } else { Kind.Bare }
+        let font = (t.pick(256) + 1).to_f32()
+        let (radius, rows, scale) = (t.pick(65).to_i64(), t.pick(40).to_i64() + 1, 30 + t.pick(450).to_i64())
+        let tall = if t.pick(3) == 0 { t.pick(1200).to_i64() + 1 } else { wanted(kind, font, radius, 30, rows).1 }
+        let l = at(kind, font, radius, scale, tall, rows)
+        let surface = scaled(tall, scale)
+        let y: i64 = 0
+        for p in [Part.Top, Part.Field, Part.Gap] { let (from, h) = l.part(p, rows, surface); if from != y || h < 0 { return false }; y += h }
+        for i in 0..rows { let (from, h) = l.part(.Row(i), rows, surface); if from != y || h != l.row_h || h < 1 { return false }; y += h }
+        if l.part(.Bottom, rows, surface).0 != y { return false }
+        let bar = l.bar(2000, y)
+        let icon = l.icon(bar)
+        if kind == .Rich && l.row_h > 4 && (icon.y < bar.y || icon.bottom() > bar.bottom() || icon.x < bar.x) { return false }
+        true
+    }
+}
+
+test "the panel that was asked for is filled at whole scales, and its rows are found again" {
+    for kind in [Kind.Rich, Kind.Bare] {
+        for font in [9.0f32, 13.0, 16.0, 31.0] {
+            for scale in [120i64, 150, 180, 210, 240, 360] {
+                let (_, tall) = wanted(kind, font, 8, 30, 10)
+                let l = at(kind, font, 8, scale, tall, 10)
+                assert (l.height(10) - scaled(tall, scale)).abs() <= 1
+                for i in 0..10i64 {
+                    let middle = (l.part(.Row(i), 10, 9999).0 + l.row_h / 2) * 120 / scale
+                    assert l.row_at(scale, middle, 10) == .Some(i.to_u64()) && l.row_at(scale, middle, i.to_u64()) is .None
+                }
+                assert l.row_at(scale, 0, 10) is .None && l.row_at(scale, tall + 100, 10) is .None
+            }
+        }
+    }
+}
+
+test "few entries still have room, and a length that is there stays" {
+    assert shown(0, 10) == 3 && shown(5, 10) == 5 && shown(50, 10) == 10 && shown(0, 2) == 2
+    assert scaled(0, 120) == 0 && scaled(1, 30) == 1 && scaled(2, 180) == 3 && scaled(1, 180) == 2 && scaled(16, 120) == 16
+}

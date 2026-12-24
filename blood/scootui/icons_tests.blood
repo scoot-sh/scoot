@@ -1,0 +1,50 @@
+namespace scootui.icons
+
+priv fn sizes(text: str) -> str {
+    let out = ""
+    for f in theme(text).folders { out.push("${f.path}:${f.sizes.size},${f.sizes.least},${f.sizes.most}${if f.sizes.scalable { "s" } else { "" }} ") }
+    out
+}
+
+test "a theme tells its folders and their sizes, wherever the keys are" {
+    assert sizes("[a]\nSize=16\n[Icon Theme]\nDirectories=a, b,c ,d,../x,e\nInherits=x,/no,y\n[b]\nSize=32\nType=Scalable\nMinSize=8\nMaxSize=256\n[c]\nType=Threshold\nSize=24\nThreshold=4\n[d]\nType=Scalable\nSize=9999\n") == "a:16,14,18 b:32,8,256s c:24,20,28 d:48,1,512s e:48,46,50 "
+    assert theme("[Icon Theme]\nInherits=x,/no,y").inherits == ["x", "y"]
+    assert sizes("") == "" && sizes("[Icon Theme\nDirectories=a") == ""
+}
+
+test "the folder nearest in size is taken, and the larger of two as near" {
+    let s: fn(i64) -> Sizes = |n| Sizes { size: n, least: n - 2, most: n + 2, scalable: false }
+    assert s(24).off(32) < s(16).off(32) && s(48).off(32) == s(48).off(32) && s(40).off(32) < s(24).off(32)
+    assert s(24).fit(26) && !s(24).fit(27)
+}
+
+priv const RED: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#ff0000\"/></svg>"
+
+test "an icon is looked for in the theme, in those it builds on, and beside them" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("icons") { d =>
+            for f in ["A", "A/16", "B", "B/16", "hicolor", "hicolor/16"] { std.sys.Fs.create_dir("${d}/${f}")? }
+            std.sys.Fs.write_atomic("${d}/A/index.theme", b"[Icon Theme]\nInherits=B,A\nDirectories=16,none\n[16]\nSize=16\n")?
+            for t in ["B", "hicolor"] { std.sys.Fs.write_atomic("${d}/${t}/index.theme", b"[Icon Theme]\nDirectories=16\n[16]\nSize=16\n")? }
+            for (f, color) in [("A/16/a", "ff0000"), ("B/16/a", "00ff00"), ("B/16/b", "00ff00"), ("hicolor/16/b", "0000ff"), ("hicolor/16/c", "0000ff"), ("d", "ffffff")] { std.sys.Fs.write_atomic("${d}/${f}.svg", std.bytes.of_str(RED.replace("ff0000", color)))? }
+            let i = Icons { theme: "A", bases: [d.clone()] }
+            for (name, want) in [("a", 0xffff0000u32), ("b", 0xff00ff00u32), ("c", 0xff0000ffu32), ("d", 0xffffffffu32)] {
+                let p = i.get(name, 16)
+                assert p.len() == 16 * 16 * 4 && std.bytes.load_u32_le(p, 8 * 68) == want
+            }
+            for name in ["e", "", "../A/16/a", ".a", "${d}/A/../A/16/a.svg", "${d}", "${d}/none.png"] { assert i.get(name, 16).len() == 0 }
+            assert i.get("${d}/A/16/a.svg", 30).len() == 30 * 30 * 4
+        }?
+    }
+}
+
+test "damaged pictures are none, or pictures" {
+    verify.property(seed: 6, trials: 1500) { mut t =>
+        let b: Vec<u8> = []
+        b.push_str(RED)
+        for _ in 0..t.pick(6) + 1 { let at = t.pick(b.len()); b[at] = t.pick(256).to_u8() }
+        let n = drawing(b[..t.pick(b.len() + 1)], 8).len()
+        let m = png(b, 8).len()
+        (n == 0 || n == 256) && (m == 0 || m == 256)
+    }
+}

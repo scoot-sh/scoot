@@ -27,13 +27,16 @@ pub fn windows(all: Vec<scootui.shell.Window>, apps: Vec<scootlaunch.entry.Entry
     let out: Vec<scootlaunch.entry.Entry> = []
     for i in 0..all.len() {
         if !all[i].open { continue }
-        out.push(entry(i, clean(all[i].title), clean(all[i].app), apps))
+        let e = window(clean(all[i].title), clean(all[i].app), apps)
+        e.id = "win:${if i < 10 { "000" } else if i < 100 { "00" } else if i < 1000 { "0" } else { "" }}${i}"
+        out.push(move e)
     }
     out
 }
 
-fn entry(i: u64, title: str, app: str, apps: Vec<scootlaunch.entry.Entry>) -> scootlaunch.entry.Entry {
-    let e = scootlaunch.entry.Entry { id: "win:${if i < 10 { "000" } else if i < 100 { "00" } else if i < 1000 { "0" } else { "" }}${i}", name: if title != "" { title.clone() } else if app != "" { app.clone() } else { "Untitled" }, generic: app.clone(), window: app.clone() }
+/// What is known of a window by its title and what its app calls itself.
+pub fn window(title: str, app: str, apps: Vec<scootlaunch.entry.Entry>) -> scootlaunch.entry.Entry {
+    let e = scootlaunch.entry.Entry { id: "", name: if title != "" { title.clone() } else if app != "" { app.clone() } else { "Untitled" }, generic: app.clone(), window: app.clone() }
     if app == "" { return e }
     if find(app, apps) is .Some(k) {
         e.icon = apps[k].icon.clone()
@@ -47,7 +50,7 @@ pub fn number(id: str) -> u64 { std.text.parse_u64(id[4..]) ?? 0 }
 
 /// The program whose windows call themselves `app`: by its id, then by what it
 /// says its windows are called, and last whatever the case of the letters.
-fn find(app: str, apps: Vec<scootlaunch.entry.Entry>) -> Option<u64> {
+pub fn find(app: str, apps: Vec<scootlaunch.entry.Entry>) -> Option<u64> {
     for exact in [true, false] {
         for by_id in [true, false] {
             for i in 0..apps.len() {

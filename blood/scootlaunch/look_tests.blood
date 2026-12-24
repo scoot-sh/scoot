@@ -1,0 +1,33 @@
+namespace scootlaunch.look
+
+priv fn notes(text: str) -> str { let out = ""; for n in parse(std.bytes.of_str(text)).notes { out.push("${n}|") }; out }
+
+test "each key sets its own" {
+    let l = parse(b"font = \"Inter\"\nfont-size = 16\nfont-weight = 600\nradius = 3\nopacity = 0.5\nshadow = \"deep\"\nfill = \"gradient\"\nmotion = \"spring\"\nmotion-duration-ms = 90\nmotion-bounce = 1\napp-accent = false\n[icons]\ntheme = \"Papirus\"\n[colors]\nbackground = \"#010101\"\nforeground = \"#020202\"\ndim = \"#030303\"\naccent = \"#040404\"\nurgent = \"#050505\"\nsurface = \"#060606\"\nfocus = \"#070707\"\nmatch = \"#080808\"\naccent-fg = \"#090909\"\nselection = \"#0a0a0a\"\nborder = \"#0b0b0b\"\n")
+    assert l.notes.len() == 0
+    let k = l.look
+    assert k.font_family == "Inter" && k.font_size == 16.0 && k.weight == 600 && k.radius == 3 && k.opacity == 0.5 && k.shadow == .Deep && k.gradient && k.motion == .Spring && k.motion_ms == 90 && k.bounce == 1.0 && !k.app_accent && k.icon_theme == "Papirus"
+    let gray: fn(u8) -> scootkit.tile.Color = |n| scootui.draw.geom.rgb(n, n, n)
+    assert k.background == gray(1) && k.foreground == gray(2) && k.dim == gray(3) && k.accent == gray(4) && k.urgent == gray(5) && k.surface == gray(6) && k.focus == gray(7) && k.found == gray(8) && k.accent_fg == .Some(gray(9)) && k.selection == .Some(gray(10))
+}
+
+test "a value that will not do is told of, and the rest counts" {
+    assert notes("radius = 65\nfont-size = 16") == "`radius` refused (apps.scootlaunch[radius]: must be a whole number from 0 to 64): value ignored|"
+    let l = parse(b"radius = 65\nfont-size = 16\nopacity = 1.5\ncolors = 3\nwhat = 1\nshadow = \"big\"\napp-accent = 1\n")
+    assert l.look.font_size == 16.0 && l.look.radius == 8 && l.look.opacity == 1.0 && l.notes.len() == 6
+    assert notes("[colors]\nfocus = \"red\"\nnone = \"#000000\"") == "`colors.focus` refused (apps.scootlaunch[colors.focus]: must be exactly #rrggbb): value ignored|`colors.none` is not a launcher look key: skipped|"
+    for (key, least, most) in [("font-size", 1i64, 256i64), ("font-weight", 100i64, 900i64), ("radius", 0i64, 64i64), ("motion-duration-ms", 0i64, 1000i64)] {
+        assert notes("${key} = ${least}") == "" && notes("${key} = ${most}") == "" && notes("${key} = ${least - 1}") != "" && notes("${key} = ${most + 1}") != "" && notes("${key} = 200.0") != ""
+    }
+}
+
+test "damage is no more than notes" {
+    let good = std.bytes.of_str("font = \"Inter\"\nradius = 3\nopacity = 0.5\n[colors]\nfocus = \"#070707\"\n[icons]\ntheme = \"x\"\n")
+    verify.property(seed: 3, trials: 20_000) { mut t =>
+        let b: Vec<u8> = []
+        b.push_bytes(good)
+        for _ in 0..t.pick(4) + 1 { let at = t.pick(b.len()); b[at] = t.pick(256).to_u8() }
+        let l = parse(b[..t.pick(b.len() + 1)])
+        l.look.radius >= 0 && l.look.radius <= 64 && l.look.opacity >= 0.0 && l.look.opacity <= 1.0
+    }
+}

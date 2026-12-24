@@ -16,6 +16,8 @@ pub struct Lines {
 @derive(Copy, Eq)
 pub struct Span { priv from: u64, priv to: u64 }
 
+pub fn Lines.new() -> Lines { Lines {} }
+
 /// The next line that is whole, without its end.
 pub fn Lines.next(mut l: Lines) -> Option<Span> {
     let .Some(n) = l.have.view_range(l.seen, l.have.len()).find_byte_opt('\n') else {

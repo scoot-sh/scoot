@@ -19,7 +19,7 @@ pub struct Told {
     pub path: str
 }
 
-priv struct Scan {
+struct Scan {
     home: str
     data: str
     config: str
@@ -68,7 +68,7 @@ priv fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> 
 
 priv fn kind(path: str) -> Option<std.sys.FileKind> needs { std.os.Libc } { try { .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind) } catch { std.os.Errno { .. } => .None } }
 
-priv fn Scan.file(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
+fn Scan.file(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
     if s.read.len() >= MAX_FILES || s.read.contains(path) { return }
     s.read.push(path.clone())
     let bytes = std.sys.Fs.read_regular_bounded(path, MAX_BYTES) catch { std.sys.IoError { .. } => return }

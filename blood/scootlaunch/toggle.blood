@@ -49,8 +49,9 @@ pub fn claim(path: str) -> Option<Claim> needs { std.sys.Fs, std.sys.Clock, std.
         if std.sys.Clock.now() >= end { fail No { why: "another opener holds ${lock_path} but no panel answered within ${WAIT_MS / 1000}s; refusing to yield silently" } }
         std.sys.Clock.sleep(std.time.millis(20))
     }
+    errdefer std.os.close_quiet(std.os.from_raw(lock))
     // It may have opened since we asked.
-    if tell(path)? { return .None }
+    if tell(path)? { std.os.close_quiet(std.os.from_raw(lock)); return .None }
     let other = try { !(std.sys.Fs.stat(path)?.kind is .Other) } catch { std.sys.IoError { .. } => false }
     if other { fail No { why: "${path} exists and is not a socket; refusing to replace it" } }
     let listener = scootkit.control.listen(path) catch { std.os.Errno { code } => fail No { why: "cannot listen on ${path}: ${scootlaunch.files.told(code)}" } }

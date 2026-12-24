@@ -1,0 +1,106 @@
+namespace scootlaunch.cards
+
+priv fn window(id: u64, app: str, title: str) -> ipc.SwitcherWindow { ipc.SwitcherWindow { id, app_id: app.clone(), title: title.clone(), columns: 1 } }
+
+test "whatever scoot tells, what is shown is what it last said" {
+    verify.property(seed: 31, trials: 4000) { mut t =>
+        let c = Cards {}
+        // What scoot itself holds.
+        let (cycle, shown) = (0u64, false)
+        let held: Vec<u64> = []
+        for _ in 0..20 {
+            let s = ipc.SwitcherState { cycle: cycle + (if t.pick(3) == 0 { 1 } else { 0 }), open: t.pick(4) > 0, visible: t.pick(4) > 0 }
+            let same = s.cycle == cycle
+            let told = t.pick(2) == 0
+            if told {
+                let all: Vec<ipc.SwitcherWindow> = []
+                held.clear()
+                for _ in 0..t.pick(5) { let id = t.pick(9); held.push(id); all.push(window(id, "x", "")) }
+                s.windows = .Some(all)
+            } else if !same || !s.open { held.clear() }
+            if t.pick(2) == 0 { s.selected = .Some(t.pick(7)) }
+            if t.pick(2) == 0 { s.selected_id = .Some(t.pick(9)) }
+            if c.opens(s) != (s.open && !same && told) { return false }
+            let did = c.take(s, [])
+            cycle = s.cycle
+            let now = s.open && s.visible && held.len() > 0
+            if did != (if now { Change.Show } else if shown { Change.Hide } else { Change.Nothing }) { return false }
+            shown = now
+            if c.all.len() != held.len() { return false }
+            for i in 0..held.len() { if c.all[i].id != held[i] { return false } }
+            let at = std.num.min(s.selected ?? 0, std.num.max(held.len(), 1) - 1)
+            if s.selected_id is .Some(id) && held.find_index(|h| h == id) is .Some(i) { at = i }
+            if c.chosen != at { return false }
+        }
+        true
+    }
+}
+
+test "as many cards as there is room for, the chosen one among them and the row full" {
+    for n in 1..12u64 {
+        for chosen in 0..n {
+            for room in 0..10u64 {
+                let c = Cards { chosen }
+                for i in 0..n { c.all.push(card(window(i, "", ""), [])) }
+                let r = c.range(room)
+                assert r.to - r.from == std.num.min(std.num.clamp(room, 1, 7), n) && r.to <= n
+                assert r.from <= chosen && chosen < r.to
+                // In the middle, but where the row ends.
+                assert r.from == 0 || r.to == n || chosen - r.from == (r.to - r.from) / 2
+            }
+        }
+    }
+}
+
+test "a panel of all that fits is no wider than the output, and one more would be" {
+    for width in 0..2000i64 {
+        let n = room(width)
+        assert n == 1 || size(n).0 + 2 * GAP <= width
+        assert size(n + 1).0 + 2 * GAP > width
+    }
+}
+
+test "a place is a card's when it is inside its square" {
+    let (w, h) = size(3)
+    for y in 0..h {
+        for x in 0..w {
+            let want: Option<u64> = .None
+            for i in 0..3u64 {
+                let r = scootui.draw.geom.Rect { x: PAD + i.to_i64() * (SIDE + GAP), y: PAD, w: SIDE, h: SIDE }
+                if r.holds(x, y) { want = .Some(i) }
+            }
+            assert at(x, y, 3) == want
+        }
+    }
+    assert at(-1, 20, 3) is .None && at(20, -1, 3) is .None && at(w + 200, 20, 3) is .None
+}
+
+test "every column has a bar, in order, and the last has the last" {
+    for columns in 0..40u64 {
+        let last: u64 = 0
+        for column in 0..45u64 {
+            let (n, lit) = bars(.Some(column), columns)
+            let .Some(k) = lit else { assert false; return }
+            assert n == std.num.clamp(columns, 1, 8) && k < n && k >= last && k <= last + 1
+            if column < columns && columns <= 8 { assert k == column }
+            last = k
+        }
+        assert last == std.num.clamp(columns, 1, 8) - 1
+        assert bars(.None, columns).1 is .None
+    }
+}
+
+test "a card is called by its window, then its program" {
+    let apps: Vec<scootlaunch.entry.Entry> = [scootlaunch.entry.Entry { id: "org.x.Files.desktop", name: "Files", icon: "folder" }, scootlaunch.entry.Entry { id: "b.desktop", name: " ", window: "Term" }]
+    let c = card(window(1, " org.x.Files ", " Home "), apps)
+    assert c.title == "Home" && c.name == "Files" && c.icon == "folder" && c.hue == scootkit.hue.of(b"org.x.Files") && c.ring is .None
+    c = card(window(1, "term", ""), apps)
+    assert c.title == "term" && c.name == "term" && c.hue == scootkit.hue.of(b"b") && c.icon == ""
+    c = card(window(1, "other", ""), apps)
+    assert c.title == "other" && c.name == "other" && c.icon == "other"
+    c = card(window(1, "", " "), apps)
+    assert c.title == "Untitled" && c.name == "Untitled" && c.hue == scootkit.hue.NONE && c.icon == ""
+    let w = window(1, "", "")
+    w.ring = "#0a0b0c"
+    assert card(w, []).ring == .Some(scootui.draw.geom.rgb(10, 11, 12))
+}

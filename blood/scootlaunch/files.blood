@@ -168,10 +168,15 @@ priv fn runnable(path: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     try { let _ = scootkit.sys.Sys.access(c, 1)?; true } catch { std.os.Errno { .. } => false }
 }
 
+pub fn settings_path(given: Option<str>) -> str needs { std.sys.Env } {
+    if given is .Some(p) { return p.clone() }
+    let folder = if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(d) { d } else if std.sys.Env.var("HOME") is .Some(h) { join(h, ".config") } else { ".config" }
+    join(folder, "scoot/launch.toml")
+}
+
 /// The settings, where they are, and whether they are there at all.
 pub fn settings(given: Option<str>) -> (scootlaunch.config.Config, str, bool) needs { std.sys.Env, std.os.Libc } fails { Unread } {
-    let folder = if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(d) { d } else if std.sys.Env.var("HOME") is .Some(h) { join(h, ".config") } else { ".config" }
-    let path = if given is .Some(p) { p.clone() } else { join(folder, "scoot/launch.toml") }
+    let path = settings_path(given)
     let bytes: Vec<u8> = []
     try {
         let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?

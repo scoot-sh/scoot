@@ -1,0 +1,49 @@
+/// What stands for an app: its icon, or a tile with its first letter in the
+/// color it has everywhere.
+namespace scootlaunch.picture
+
+pub struct Pictures {
+    priv icons: scootui.icons.Icons
+    /// Made when the first tile or wash wants a color.
+    priv palette: Option<scootkit.hue.Palette> = .None
+    /// The letter in hand.
+    priv letter: Vec<u8> = []
+}
+
+pub fn Pictures.new(theme: str) -> Pictures needs { std.sys.Env } { Pictures { icons: scootui.icons.Icons.new(theme) } }
+
+/// The color of a hue on this look's ground, if apps have theirs.
+pub fn Pictures.color(mut p: Pictures, look: scootlaunch.look.Look, hue: u32) -> Option<scootkit.tile.Color> {
+    if hue == scootkit.hue.NONE || !look.app_accent { return .None }
+    if p.palette is .None { p.palette = .Some(scootkit.hue.Palette.new(look.surface, look.foreground)) }
+    if p.palette is .Some(all) { .Some(all.of(hue)) } else { .None }
+}
+
+/// Paints the icon, or the tile for `name`: in the app's `own` color, else in
+/// `other`, which is a ground and a color to write on it.
+pub fn Pictures.put(mut p: Pictures, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootlaunch.look.Look, at: scootui.draw.geom.Rect, icon: str, name: [u8], own: Option<scootkit.tile.Color>, other: (scootkit.tile.Color, scootkit.tile.Color)) needs { std.sys.Fs, std.os.Libc } {
+    if icon != "" {
+        let picture = p.icons.get(icon, at.w)
+        if picture.len() > 0 { on.picture(picture, at.w, at.x, at.y); return }
+    }
+    let (fill, ink) = if own is .Some(c) { (c, if scootkit.hue.contrast(look.foreground, c) >= scootkit.hue.contrast(look.surface, c) { look.foreground } else { look.surface }) } else { other }
+    initial(name, mut p.letter)
+    text.learn(p.letter, look.weight)
+    scootui.draw.panel.tile(mut on, mut text, at, p.letter, fill, ink, look.weight)
+}
+
+/// The first letter or digit of a name, a capital if it has one.
+fn initial(name: [u8], mut out: Vec<u8>) {
+    out.clear()
+    let at: u64 = 0
+    while at < name.len() {
+        let from = at
+        let c = scootkit.text.next_char(name, mut at)
+        if std.text.Char.check(c) is .Some(k) && std.text.is_alphanumeric(k) {
+            out.push_bytes(name[from..at])
+            if out[0] >= 'a' && out[0] <= 'z' { out[0] -= 32 }
+            return
+        }
+    }
+    out.push('?')
+}

@@ -1,0 +1,76 @@
+namespace scootlaunch.lines
+
+/// A column at a time, as the words of the rule have it.
+priv fn plainly(line: str) -> str {
+    let (out, column) = ("", 0u64)
+    for c in std.text.chars(line) {
+        if c == 9 { loop { out.push(" "); column += 1; if column % 8 == 0 { break } } }
+        else { std.text.push_char(mut out, c); column += 1 }
+    }
+    out
+}
+
+test "lines are what lies between line ends" {
+    assert split(b"").len() == 0 && split(b"\n") == [""] && split(b"a") == ["a"] && split(b"a\n") == ["a"]
+    assert split(b"a\r\n\nb\r") == ["a", "", "b"] && split(b"\n\n") == ["", ""] && split(b"\r\n") == [""]
+    assert split(b"\xffx\n") == ["\u{fffd}x"]
+    let many = "x\n".repeat(MAX_LINES + 9)
+    assert split(std.bytes.of_str(many)).len() == MAX_LINES
+}
+
+test "a long line is cut between characters" {
+    for lead in 0..4u64 {
+        let line = "${"a".repeat(lead)}${"\u{20ac}".repeat(MAX_LINE)}"
+        let got = split(std.bytes.of_str(line))[0].clone()
+        assert got.len() <= MAX_LINE && got.len() > MAX_LINE - 3 && line.starts_with(got)
+    }
+}
+
+test "tabs go to the next stop, and marks stay on their letters" {
+    let parts = ["\t", "a", "b", "\u{e9}", "\u{20ac}", " "]
+    verify.property(seed: 7, trials: 5000) { mut t =>
+        let (line, ends) = ("", [0u64].to_vec())
+        for _ in 0..t.pick(24) { line.push(parts[t.pick(6)]); ends.push(line.len()) }
+        // Runs of whole characters, one after another.
+        let marks: Vec<(u64, u64)> = []
+        let i: u64 = 0
+        while i + 1 < ends.len() {
+            let from = i + t.pick(4)
+            let to = from + 1 + t.pick(3)
+            if to >= ends.len() { break }
+            marks.push((ends[from], ends[to]))
+            i = to + 1
+        }
+        let before = marks.clone()
+        let out: Vec<u8> = []
+        expand(std.bytes.of_str(line), mut marks, mut out)
+        if !out.view_of().eq(std.bytes.of_str(plainly(line))) || marks.len() != before.len() { return false }
+        for k in 0..marks.len() {
+            let head = plainly(line[..before[k].0])
+            let whole = plainly(line[..before[k].1])
+            if marks[k].0 != head.len() || marks[k].1 != whole.len() { return false }
+        }
+        true
+    }
+}
+
+test "tabs make no line longer than is shown" {
+    let out: Vec<u8> = []
+    let marks: Vec<(u64, u64)> = [(MAX_LINE - 2, MAX_LINE)]
+    expand(std.bytes.of_str("\t".repeat(MAX_LINE)), mut marks, mut out)
+    assert out.len() == MAX_LINE && marks.len() == 0
+}
+
+test "what is read is all that came, up to a bound" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("lines") { d =>
+            for n in [0u64, 1, 65536, 65537, MAX_BYTES, MAX_BYTES + 70_000] {
+                std.sys.Fs.write_atomic("${d}/in", Vec.filled(n, 120u8))?
+                let fd = std.os.open("${d}/in", std.os.O_RDONLY, 0)?
+                let raw = std.os.into_raw(move fd)
+                assert read(raw).len() == std.num.min(n, MAX_BYTES)
+                std.os.close_quiet(std.os.from_raw(raw))
+            }
+        }?
+    }
+}

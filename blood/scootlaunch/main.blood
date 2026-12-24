@@ -11,7 +11,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         words.push(word)
     }
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
-    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, ipc.Wire } {
         scootkit.sys.small_pages()
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))
@@ -21,7 +21,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
                 .Some(.Query) => list(a, a.value(.Query))
                 .Some(.Check) => check(a.value(.Config))
                 .Some(.RunId) => run(a)
-                .Some(.Looks) | .Some(.LooksMsg) | .Some(.Switcher) => { warn("--looks and --switcher are not in this program yet: use the Rust scootlaunch"); 1 }
+                .Some(.Looks) | .Some(.LooksMsg) => { warn("--looks is not in this program yet: use the Rust scootlaunch"); 1 }
+                .Some(.Switcher) => switcher.open(a)
                 _ => panel.open(a)
             }
         }

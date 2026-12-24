@@ -1,0 +1,30 @@
+namespace scootlaunch.others
+
+test "a command is a file that may be run, by the first folder that has it" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("path") { d =>
+            for f in ["a", "b", "b/folder"] { std.sys.Fs.create_dir("${d}/${f}")? }
+            for f in ["a/one", "a/plain", "b/one", "b/two", "b/plain"] { std.sys.Fs.write_atomic("${d}/${f}", b"")? }
+            let _ = std.sys.run_argvs([["chmod", "755", "${d}/a/one", "${d}/b/one", "${d}/b/two", "${d}/b/plain"]], 1)?
+            let _ = std.sys.run_argvs([["chmod", "644", "${d}/a/plain"]], 1)?
+            std.sys.Fs.symlink("two", "${d}/b/link")?
+            std.sys.Fs.symlink("nowhere", "${d}/b/gone")?
+            let names: Vec<str> = []
+            for e in commands(["${d}/a", "${d}/none", "${d}/b"]) { assert e.id == "run:${e.name}" && e.exec == [e.name.clone()]; names.push(e.name.clone()) }
+            names.sort_by { a, b => std.text.cmp(a, b) }
+            assert names == ["link", "one", "plain", "two"]
+        }?
+    }
+}
+
+test "a program is found by its id, then its windows' name, then in any case" {
+    let e: fn(str, str) -> scootlaunch.entry.Entry = |id, window| scootlaunch.entry.Entry { id: id.clone(), name: "", window: window.clone() }
+    let apps: Vec<scootlaunch.entry.Entry> = [e("Code.desktop", ""), e("x.desktop", "code"), e("code.desktop", ""), e("run:foot", ""), e("y.desktop", "FOOT")]
+    assert find("code", apps) == .Some(2) && find("Code", apps) == .Some(0) && find("CODE", apps) == .Some(0) && find("foot", apps) == .Some(4)
+    assert find("run:foot", apps) is .None && find("", apps) is .None && find("nope", apps) is .None
+}
+
+test "what a window says of itself is made fit to show" {
+    assert clean(" a\tb\nc\u{85}d\u{7f} ") == "a b c d" && clean("\u{e9}") == "\u{e9}" && clean("\n") == ""
+    assert number("win:0012") == 12 && number("win:12345") == 12345
+}

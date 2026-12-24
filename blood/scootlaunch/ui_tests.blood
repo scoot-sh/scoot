@@ -1,0 +1,79 @@
+namespace scootlaunch.ui
+
+priv fn entries(names: [str]) -> Vec<scootlaunch.entry.Entry> {
+    let out: Vec<scootlaunch.entry.Entry> = []
+    for i in 0..names.len() { out.push(scootlaunch.entry.Entry { id: "${i}", name: names[i].clone(), exec: ["x"] }) }
+    out
+}
+
+priv fn ui(names: [str], of: Of) -> Ui { Ui.new(entries(names), scootlaunch.history.History.new(), 0, 4, of, scootui.line.Line.plain(MAX_TYPED)) }
+
+priv const NAMES: [str; 9] = ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"]
+priv const KEYS: [(u32, bool); 14] = [(scootui.keysyms.UP, false), (scootui.keysyms.DOWN, false), (scootui.keysyms.PAGE_DOWN, false), (scootui.keysyms.PAGE_UP, false), (scootui.keysyms.HOME, false), (scootui.keysyms.END, false), (scootui.keysyms.TAB, false), (scootui.keysyms.LEFT_TAB, false), ('n', true), ('p', true), ('u', true), (scootui.keysyms.BACKSPACE, false), (scootui.keysyms.LEFT, false), (scootui.keysyms.DELETE, false)]
+
+/// Whatever is pressed: what is chosen is in sight and holds what was typed,
+/// nothing is listed twice, and Return takes it.
+test "keys lead to a choice that fits what is typed" {
+    for of in [Of.Entries, Of.Lines { only: false }, Of.Lines { only: true }] {
+        verify.property(seed: 17, trials: 600) { mut t =>
+            let u = ui(NAMES, of)
+            for _ in 0..25 {
+                let did = if t.pick(3) == 0 {
+                    let c = "fiertx"[t.pick(6)..][..1].clone()
+                    u.key(std.bytes.of_str(c)[0].to_u32(), false, std.bytes.of_str(c))
+                } else { let (k, ctrl) = KEYS[t.pick(14)]; u.key(k, ctrl, b"") }
+                if did != .Changed && did != .Nothing { return false }
+                if u.list.count != u.order.len() || u.line.is_empty() && u.list.count != NAMES.len() { return false }
+                for i in 0..u.order.len() { for k in 0..i { if u.at(i).0 == u.at(k).0 { return false } } }
+                if u.list.at() is .Some(row) && (row < u.list.first || row >= u.list.end()) { return false }
+                if u.line.is_empty() && of != .Entries { for i in 0..u.order.len() { if u.at(i).0 != i { return false } } }
+                let take = if u.list.count > 0 { Did.Take } else if u.line.is_empty() || of != (Of.Lines { only: false }) { Did.Nothing } else { Did.TakeTyped }
+                if u.key(scootui.keysyms.RETURN, false, b"\r") != take || u.key(scootui.keysyms.ESCAPE, false, b"") != .Cancel { return false }
+                if u.key(scootui.keysyms.RETURN, true, b"\r") != (if u.line.is_empty() { Did.Nothing } else { Did.TakeTyped }) { return false }
+            }
+            true
+        }
+    }
+}
+
+test "letters are marked where they are found first, in runs" {
+    let cases: [(str, str, str); 8] = [("Firefox", "fire", "0-4 "), ("Firefox", "fx", "0-1 6-7 "), ("Firefox", "fz", ""), ("a-a", "aa", "0-1 2-3 "), ("\u{c9}t\u{e9}", "t", "2-3 "), ("abc", "", ""), ("\u{df}x", "ssx", "0-3 "), ("\u{df}x", "sx", "2-3 ")]
+    for (name, typed, want) in cases {
+        let folded: Vec<u32> = []
+        let wish: Vec<u32> = []
+        let out: Vec<(u64, u64)> = []
+        let got = ""
+        scootlaunch.rank.fold(std.bytes.of_str(typed), mut wish)
+        marks(std.bytes.of_str(name), wish, mut folded, mut out)
+        for (a, b) in out { got.push("${a}-${b} ") }
+        assert "${name} ${typed} ${got}" == "${name} ${typed} ${want}"
+    }
+    let folded: Vec<u32> = []
+    let out: Vec<(u64, u64)> = []
+    marks(std.bytes.of_str("a-".repeat(20)), [97u32; 20], mut folded, mut out)
+    assert out.len() == MAX_MARKS
+}
+
+test "the rows in sight have their marks after scrolling" {
+    let names: Vec<str> = []
+    for i in 0..30 { names.push("item ${i}") }
+    let u = ui(names, .Lines { only: false })
+    let _ = u.key('i', false, b"i")
+    let out: Vec<(u64, u64)> = []
+    for _ in 0..12 { let _ = u.key(scootui.keysyms.DOWN, false, b"") }
+    u.marks(u.list.chosen, mut out)
+    assert out.len() == 1 && u.list.first > 0
+    u.roll(5)
+    u.marks(u.list.end() - 1, mut out)
+    assert out.len() == 1
+    assert u.click(99) == .Nothing && u.click(3) == .Take && u.list.chosen == 3
+}
+
+test "with no list what is typed is the answer" {
+    for only in [false, true] {
+        let u = ui([], .Nothing { only })
+        assert u.key(scootui.keysyms.RETURN, false, b"\r") == .Nothing
+        let _ = u.key('a', false, b"a")
+        assert u.key(scootui.keysyms.RETURN, false, b"\r") == (if only { Did.Nothing } else { Did.TakeTyped })
+    }
+}

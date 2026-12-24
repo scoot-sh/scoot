@@ -20,10 +20,10 @@ const MAX_BYTES: u64 = 1 << 20
 @derive(Copy, Eq, Show)
 struct Sizes { size: i64, least: i64, most: i64, scalable: bool }
 
-priv fn Sizes.fit(s: Sizes, side: i64) -> bool { side >= s.least && side <= s.most }
+fn Sizes.fit(s: Sizes, side: i64) -> bool { side >= s.least && side <= s.most }
 
 /// Smaller is better: how far off, and of two as far the larger one.
-priv fn Sizes.off(s: Sizes, side: i64) -> i64 {
+fn Sizes.off(s: Sizes, side: i64) -> i64 {
     let size = if s.scalable { std.num.clamp(side, s.least, s.most) } else { s.size }
     (size - side).abs() * 65536 - size
 }

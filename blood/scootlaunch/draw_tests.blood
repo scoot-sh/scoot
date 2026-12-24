@@ -1,0 +1,77 @@
+namespace scootlaunch.draw
+
+const FONT: str = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
+
+fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> Panel needs { std.sys.Host, std.os.Libc } fails { scootui.draw.font.Unusable } {
+    let all: Vec<scootlaunch.entry.Entry> = []
+    for n in names { all.push(scootlaunch.entry.Entry { id: "${n}.desktop", name: n.clone(), exec: ["x"] }) }
+    let look = scootlaunch.look.Look {}
+    let ui = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 5, of, scootui.line.Line.plain(scootlaunch.ui.MAX_TYPED))
+    let (width, tall) = scootlaunch.layout.wanted(kind, look.font_size, look.radius, 30, 5)
+    let p = Panel.new(move ui, move look, scootui.draw.text.Text.lean(FONT, [400])?, kind, 5, tall, "Search")
+    p.resize(scootui.shell.Size { width, height: tall, scale120: 120 })
+    p
+}
+
+/// Every part as it is now, one below the other.
+fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
+    let out: Vec<u8> = []
+    p.plan()
+    for i in 0..p.now.len() {
+        let at = p.place(i)
+        if at.is_empty() { continue }
+        p.paint(p.part(i), at)
+        out.push_bytes(p.band.pixels[..(at.w * at.h * 4).to_u64()])
+    }
+    out
+}
+
+@budget(max_heap_allocs: 0)
+fn again(mut p: Panel, k: u32) needs { std.sys.Fs, std.os.Libc } {
+    let _ = p.ui.key(k, false, b"")
+    p.plan()
+    for i in 0..p.now.len() { p.paint(p.part(i), p.place(i)) }
+}
+
+test "going through the rows takes no memory once their letters are known" {
+    provide { std.sys.Host, std.os.Libc } {
+        for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
+            let p = panel(kind, ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"], if kind == .Rich { .Entries } else { .Lines { only: false } })?
+            for _ in 0..12 { let _ = p.ui.key(scootui.keysyms.DOWN, false, b""); let _ = p.whole() }
+            for k in [scootui.keysyms.DOWN, scootui.keysyms.DOWN, scootui.keysyms.UP, scootui.keysyms.PAGE_DOWN, scootui.keysyms.END, scootui.keysyms.HOME, scootui.keysyms.DOWN] { again(mut p, k) }
+        }
+    }
+}
+
+/// A part that is told to be the same must look the same.
+test "whatever is pressed, a part that is not repainted would look as before" {
+    provide { std.sys.Host, std.os.Libc } {
+        for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
+            verify.property(seed: 11, trials: 6) { mut t =>
+                let p = panel(kind, ["Files", "Firefox", "Terminal", "Text\tEditor", "Fire", "Tetris", "X"], if kind == .Rich { .Entries } else { .Lines { only: false } }) catch { scootui.draw.font.Unusable { .. } => return false }
+                let looks: Map<u64, Vec<u8>> = Map.new()
+                for _ in 0..25 {
+                    match t.pick(6) {
+                        0 => { let _ = p.ui.key('e', false, b"e") }
+                        1 => { let _ = p.ui.key('f', false, b"f") }
+                        2 => { let _ = p.ui.key(scootui.keysyms.BACKSPACE, false, b"") }
+                        3 => { let _ = p.ui.key('a', true, b"") }
+                        4 => p.error = if p.error == "" { "It failed" } else { "" }
+                        _ => { let _ = p.ui.key(scootui.keysyms.DOWN, false, b"") }
+                    }
+                    p.plan()
+                    for i in 1..p.now.len() - 1 {
+                        if i == 2 { continue }
+                        let at = p.place(i)
+                        p.paint(p.part(i), at)
+                        // The panel's ground differs from row to row at its corners only.
+                        let key = p.now[i].wrapping_mul(1009) ^ (i * 64 + p.now.len())
+                        let seen = p.band.pixels[..(at.w * at.h * 4).to_u64()]
+                        if looks.get_view(key) is .Some(old) { if !old.view_of().eq(seen) { return false } } else { looks.insert(key, seen.to_vec()) }
+                    }
+                }
+                true
+            }
+        }
+    }
+}
