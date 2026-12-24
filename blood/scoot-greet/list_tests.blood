@@ -1,0 +1,215 @@
+/// Whom and what the login screen offers, and what it remembers.
+namespace greet
+
+test "people are the accounts of people whose shell lets them in" {
+    let passwd = "root:x:0:0:root:/root:/bin/bash
+ann:x:1000:100:Ann Lee,Room 4,,:/srv/ann:/bin/bash
+bob:x:1001:100::/srv/bob:
+nix:x:1002:1::/:/usr/sbin/nologin
+no:x:1003:1::/:/bin/false
++nis:x:1004:1::/:
+two words:x:1005:1::/:
+ann:x:1006:1:Other:/:
+few:x:1007:1::/
+many:x:1008:1::/::x
+odd:x:+9:1::/:
+big:x:99999999999:1::/:
+last:x:60000:1:L:/:/bin/zsh\r
+out:x:60001:1::/:/bin/sh"
+    let got = people(passwd, Numbers {})
+    assert got.len() == 3
+    assert got[0] == Person { login: "ann", uid: 1000, name: "Ann Lee", shell: "/bin/bash" }
+    assert got[1] == Person { login: "bob", uid: 1001, name: "", shell: "/bin/sh" }
+    assert got[2].login == "last" && got[2].shell == "/bin/zsh"
+    let long = person(std.bytes.of_str("a:x:1:1:${"é".repeat(200)}:/:")) ?? { assert false; return }
+    assert long.name == "é".repeat(128)
+    assert person(std.bytes.of_str("a:x:1:1:${"n".repeat(4096)}:/:")) is .None
+}
+
+test "numbers are read as C reads them, and nonsense is as if it was not there" {
+    for (defs, min, max, wrong) in [
+        ("", 1000u32, 60_000u32, ""), ("UID_MIN 500\nUID_MAX\t0x7ff\n", 500, 2047, ""), ("#UID_MIN 1\nUID_MIN 0100 x", 64, 60_000, ""),
+        ("UID_MIN ten", 1000, 60_000, "login.defs: UID_MIN is not a number"), ("UID_MIN 9\nUID_MAX 8", 1000, 60_000, "login.defs: UID_MIN is above UID_MAX"),
+        ("UID_MIN 0\nUID_MAX 4294967295", 0, 0xffff_ffff, ""), ("UID_MAX 4294967296", 1000, 60_000, "login.defs: UID_MAX is not a number"), ("UID_MIN 08", 1000, 60_000, "login.defs: UID_MIN is not a number"),
+    ] {
+        let (n, why) = numbers(std.bytes.of_str(defs))
+        assert n.min == min && n.max == max && why == wrong
+    }
+}
+
+priv fn entry(text: str) -> str {
+    let bytes: Vec<u8> = []
+    bytes.push_str("[Desktop Entry]\n${text}")
+    try {
+        let .Some(s) = session("id", entry_of(bytes)?, scootkit.entry.Locale.parse("de_DE"), true)? else { return "hidden" }
+        "${s.name}|${s.cmd}|${std.text.join(s.env, " ")}"
+    } catch { Useless { why } => why.clone() }
+}
+
+test "a session is its whole command, or nothing" {
+    let plain = "XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP"
+    assert entry("Name=Sway\nName[de]=Schwung\nExec=sway --x \"a b\" 100%%\nDesktopNames=sway;wlroots;") == "Schwung|sway --x \"a b\" 100%|${plain}=sway XDG_CURRENT_DESKTOP=sway:wlroots"
+    assert entry("Exec=a\\\\\\\\b") == "id|a\\\\b|${plain}=id XDG_CURRENT_DESKTOP=id"
+    for (text, why) in [
+        ("Hidden=true\nExec=a", "hidden"), ("NoDisplay=true\nExec=a", "hidden"), ("Hidden=yes\nExec=", "an empty Exec"), ("Name=x", "no Exec key"),
+        ("Exec=a %U", "a field code in Exec; a session takes none"), ("Exec=a %", "a field code in Exec; a session takes none"), ("Exec=a\\q", "an unknown escape in Exec"),
+        ("Exec=a\\nb", "a control character in Exec"), ("Exec=${"a".repeat(1021)}", "Exec is too long to be sure it is whole"), ("Exec=a\nDesktopNames=a:b", "an unusable name in DesktopNames"),
+        ("Exec=a\nDesktopNames=a b", "an unusable name in DesktopNames"),
+    ] { assert entry(text) == why }
+    for id in ["scoot", "a.b-c_9"] { assert is_session_name(id) }
+    for id in ["", ".x", "a/b", "a b", "é", "a".repeat(256)] { assert !is_session_name(id) }
+    let dirs = data_dirs("/a:b::/c")
+    assert dirs.len() == 2 && dirs[1] == "/c" && data_dirs("x").len() == 2
+}
+
+priv fn put(root: str, path: str, text: str) needs { std.sys.Fs, std.os.Libc } {
+    let full = "${root}/${path}"
+    let at = full.len()
+    while std.bytes.of_str(full)[at - 1] != '/' { at -= 1 }
+    let _ = try std.sys.Fs.make_dir_all(full[..at])
+    let _ = try std.sys.Fs.write_atomic(full, text)
+}
+
+test "the first file with a name is that session, for good or ill" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let ok = "[Desktop Entry]\nExec=run\nName="
+        put(root, "a/wayland-sessions/b.desktop", "${ok}First")
+        put(root, "a/wayland-sessions/a.desktop", "${ok}A")
+        put(root, "a/wayland-sessions/gone.desktop", "[Desktop Entry]\nHidden=true")
+        put(root, "a/wayland-sessions/bad.desktop", "Exec=x")
+        put(root, "a/wayland-sessions/try.desktop", "${ok}T\nTryExec=no-such-program\nDesktopNames=a:b")
+        put(root, "a/wayland-sessions/note.txt", "x")
+        for id in ["b", "gone", "bad", "try", "c"] { put(root, "b/wayland-sessions/${id}.desktop", "${ok}Second") }
+        put(root, "b/wayland-sessions/dir.desktop/x", "")
+        let notes: Vec<str> = []
+        let dirs: Vec<str> = ["${root}/a", "${root}/none", "${root}/b", "${root}/a"]
+        let s = list_sessions(dirs, .None, ["/bin"], mut notes)
+        assert s.all.len() == 3 && s.all[0].id == "a" && s.all[1].name == "First" && s.all[2].id == "c"
+        assert s.searched.len() == 3
+        assert notes.len() == 2 && notes[0] == "${root}/a/wayland-sessions/bad.desktop: the first group is not [Desktop Entry]" && notes[1] == "${root}/b/wayland-sessions/dir.desktop: not a regular file"
+        assert find_session("c", dirs)?.name == "Second"
+        assert word((try find_session("gone", dirs)).err()) == "${root}/a/wayland-sessions/gone.desktop: the entry is Hidden"
+        assert word((try find_session("x", ["/q"])).err()) == "no such session; looked for /q/wayland-sessions/x.desktop"
+    }
+}
+
+test "what is written is what is read, and the oldest go when it gets long" {
+    verify.property(seed: 3, trials: 400) { mut t =>
+        let m = Memory {}
+        let long = "n".repeat(200)
+        for _ in 0..t.pick(120) {
+            let login = "${if t.pick(2) == 0 { long.clone() } else { "u" }}${t.pick(60)}"
+            let id = "s${t.pick(4)}"
+            let before = m.clone()
+            let news = if t.pick(5) == 0 { m.started(id) } else { m.signed_in(login, id, t.pick(2) == 0) }
+            if news != (m != before) { return false }
+        }
+        let text = m.write()
+        let (back, wrong) = Memory.read(std.bytes.of_str(text))
+        if wrong != "" || text.len() > MAX_MEMORY { return false }
+        let gone = m.habits.len() - back.habits.len()
+        if gone > 0 && text.len() + 460 < MAX_MEMORY { return false }
+        for i in 0..back.habits.len() { if back.habits[i] != m.habits[gone + i] { return false } }
+        back.last_user == m.last_user && back.last_session == m.last_session
+    }
+}
+
+test "a line that cannot be read is left out, and one cut short too" {
+    let (m, wrong) = Memory.read(std.bytes.of_str("# x\n\nlast-user ann\nsession ann a\nsession bob b\nsession ann c\nsession x\nlast-user -x\nlast-session .x\nlast-session d\nfoo\nlast-user bo"))
+    assert m.last_user == "ann" && m.last_session == "d" && m.habits.len() == 2 && m.habits[1] == Habit { login: "ann", session: "c" }
+    assert wrong == "5 unreadable line(s) left out"
+    let (_, big) = Memory.read(std.bytes.of_str("#".repeat(MAX_MEMORY + 1)))
+    assert big == "larger than 16384 bytes; starting afresh"
+}
+
+test "a login is remembered over what others wrote meanwhile, and over nothing unreadable" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/state"
+        assert recall(path)?.0 == Memory {}
+        assert remember(path, News { login: "ann", session: "scoot", listed: true, hidden: false })? == ""
+        // What a crash left, and a hand's edit.
+        put(dir.path(), "state.new", "half")
+        put(dir.path(), "state", "${std.sys.Fs.read_text(path)?}session bob sway\nnonsense\n")
+        assert remember(path, News { login: "eve", session: "", listed: false, hidden: false })? == "${path}: 1 unreadable line(s) left out"
+        assert remember(path, News { login: "ann", session: "sway", listed: false, hidden: false })? != ""
+        assert remember(path, News { login: "ann", session: "x", listed: true, hidden: true })? == ""
+        assert std.sys.Fs.read_text(path)? == "${TITLE}last-user ann\nlast-session x\nsession bob sway\nsession ann sway\n"
+        assert std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.mode & 0o777 == 0o600
+        assert !std.sys.Fs.exists("${path}.new")?
+        // A state that is there and is no file.
+        let odd = "${dir.path()}/odd"
+        put(dir.path(), "odd/x", "")
+        assert (try remember(odd, News { login: "ann", session: "x", listed: true, hidden: false })).err() is .Some(_)
+        // Only a file that is not there remembers nothing.
+        assert (try recall("${path}/x")).err() is .Some(_)
+        // Another screen holds the directory and hangs.
+        let other = std.os.into_raw(std.os.open(dir.path(), std.os.O_RDONLY, 0)?)
+        let _ = std.os.Libc.flock(other, 2)?
+        assert (try remember(path, News { login: "bob", session: "x", listed: true, hidden: false })).err() is .Some(_)
+        std.os.close_quiet(std.os.from_raw(other))
+        assert recall(path)?.0.last_user == "ann"
+    }
+}
+
+priv fn places(ids: [str]) -> Sessions {
+    let s = Sessions { searched: ["/a/wayland-sessions", "/b/wayland-sessions"] }
+    for id in ids { s.all.push(Session { id: id.clone(), name: id.clone(), cmd: id.clone(), env: [] }) }
+    s
+}
+
+test "nobody's session tells who there is when the list is hidden" {
+    let all = places(["a", "b", "scoot"])
+    let ann = Person { login: "ann", uid: 1, name: "", shell: "" }
+    let bob = Person { login: "bob", uid: 2, name: "", shell: "" }
+    let m = Memory { last_user: "bob", last_session: "b", habits: [Habit { login: "ann", session: "a" }, Habit { login: "bob", session: "gone" }] }
+    let notes: Vec<str> = []
+    let s = Settings.new()
+    let p = plan([ann.clone(), bob.clone()], all, m, s, mut notes)
+    assert p == Plan { offer: .Session(2), first: .Some(1) }
+    assert p.offer_for("ann", all, m, s) == .Session(0) && p.offer_for("bob", all, m, s) == .Session(2) && p.offer_for("eve", all, m, s) == .Session(2)
+    s.user_list = false
+    let h = plan([ann.clone(), bob.clone()], all, m, s, mut notes)
+    assert h == Plan { offer: .Session(1) }
+    for who in ["ann", "bob", "eve"] { assert h.offer_for(who, all, m, s) == .Session(1) }
+    s.user_list = true
+    s.session = "a"
+    assert plan([ann.clone()], all, Memory {}, s, mut notes) == Plan { offer: .Session(0), first: .Some(0) }
+    s.session = "z"
+    assert plan([ann.clone(), bob.clone()], all, Memory {}, s, mut notes) == Plan { offer: .Session(2), setting: "session \"z\" is not installed" }
+    assert notes.len() == 0
+    assert plan([ann.clone()], places([]), m, s, mut notes) == Plan { offer: .Nothing("No session installed in /a or /b. Press Escape for a text login.") }
+    s.fallback = "run me"
+    assert plan([ann.clone()], places([]), m, s, mut notes) == Plan { offer: .Command("run me"), first: .Some(0) }
+    assert notes[0] == "no session installed; looked in /a/wayland-sessions and /b/wayland-sessions" && notes[1] == "no session installed; starting fallback-session"
+}
+
+test "a setting that cannot be used is named and left" {
+    let notes: Vec<str> = []
+    let s = Settings.read(std.bytes.of_str("startup-timeout = 'x'\noutput = 'DP-1'\nsession = 'sway'\nfallback-session = ' run '\ntext-scale = 1.5\nuser-list = false\naccent = 'red'\n[wallpaper]\nimage = '/x'\n[power]\nreboot-command = ['/r', '-f']\n[screen-reader]\nstart = true\n"), mut notes)
+    assert notes.len() == 0 && s.output == "DP-1" && s.session == "sway" && s.fallback == "run" && s.text_scale == 1.5 && !s.user_list && s.wallpaper == "/x"
+    assert s.reboot.len() == 2 && s.reader_starts && s.reader[0] == "orca" && s.rest.len() == 1 && s.rest[0] == "accent"
+    let bad = Settings.read(std.bytes.of_str("output = ''\nsession = '../x'\nfallback-session = ' '\ntext-scale = 3\nuser-list = 1\nhigh-contrast = 'x'\n[wallpaper]\nimage = 'x'\n\"a\\tb\" = 1\n[power]\nsuspend-command = []\npoweroff-command = ['', 'x']\nz = 1\n[screen-reader]\ncommand = 'orca'\n"), mut notes)
+    assert bad.user_list && bad.text_scale == 1.0 && notes.len() == 12
+    assert notes[7] == "unknown setting `wallpaper.a\\tb`" && notes[8] == "`power.suspend-command` must be a list of words, the program first, like [\"/sbin/poweroff\"]"
+    let none: Vec<str> = []
+    let _ = Settings.read(std.bytes.of_str("a = "), mut none)
+    assert none.len() == 1 && none[0].starts_with("greet.toml is not TOML: ")
+}
+
+priv fn word(e: Option<Useless>) -> str { if e is .Some(u) { u.why.clone() } else { "" } }
+
+priv fn why(a: [str]) -> str { word((try command(a)).err()) }
+
+test "a flag counts once" { assert why(["login", "--user=a", "--user=b"]) == "--user given twice" }
+
+test "no secret and no guess of one is repeated from the command line" {
+    assert why(["login", "--user", "a", "--password=hush"]).contains("`--password`: answers are never taken")
+    for a in [["login", "hush"], ["hush", "x"], ["login", "--user=a=hush"]] { assert !why(a).contains("hush") }
+    assert command(["login", "--user=ann", "--answers-fd", "5", "--max-attempts=7", "--session", "x"])? == .Login(Asked { user: "ann", session: "x", answers: .Some(5), most: 7 })
+    for (a, want) in [(["login", "--user"], "--user needs a value"), (["login", "--user="], "--user is empty"), (["login", "--session=x"], "login needs --user USER")] { assert why(a) == want }
+}

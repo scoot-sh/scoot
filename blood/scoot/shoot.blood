@@ -24,10 +24,10 @@ pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scoot
         for c in 0u32..w.clients.len().to_u32() {
             for i in 0u32..w.clients[c].lenses.len().to_u32() {
                 let (pointer, wants) = (w.clients[c].lenses[i].pointer, w.clients[c].lenses[i].paint)
-                if wants != paint || !w.lens_due(c, i, p.version) { continue }
+                if wants != paint || !w.lens_due(c, i, p.plan.version) { continue }
                 if pointer {
                     w.follow(c, i)
-                    if !w.lens_due(c, i, p.version) { continue }
+                    if !w.lens_due(c, i, p.plan.version) { continue }
                     if !carded { carded = true; p.deal(mut w, mut shapes) }
                     if w.clients[c].lenses[i].told is .None { w.tell_room(c, i, scoot.world.Extent { w: p.card.width, h: p.card.height }) }
                     if w.clients[c].lenses[i].held == scoot.world.NONE { continue }
@@ -41,7 +41,7 @@ pub fn Painter.shoot(mut p: Painter, mut w: scoot.world.World, mut shapes: scoot
                 let size = scoot.world.Extent { w: p.width, h: p.height }
                 if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, scoot.world.MISFIT); continue }
                 let b = w.clients[c].buffers[w.clients[c].films[f].buffer]
-                if write_out(p.frame, size, w.clients[c].pools[b.pool].fd, b, !b.alpha || p.ground >> 24 == 255, mut p.row) { w.film_ready(c, i, p.version, size) } else { w.fail_film(c, f, scoot.world.UNKNOWN) }
+                if write_out(p.frame, size, w.clients[c].pools[b.pool].fd, b, !b.alpha || !p.plan.deep(), mut p.row) { w.film_ready(c, i, p.plan.version, size) } else { w.fail_film(c, f, scoot.world.UNKNOWN) }
             }
         }
         if drawn { p.unstamp(under) }

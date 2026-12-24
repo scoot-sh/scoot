@@ -1,0 +1,280 @@
+/// Ways in that follow the picture. The output is cut into tiles, each with
+/// the time the new wallpaper reaches it; between their middles the time runs
+/// evenly. A front goes over those times, and where it is, old and new mix.
+namespace scootbg
+
+pub const TILE: u32 = 8
+/// The last time there is: times are 0 to this.
+const ONE: i32 = 65535
+
+/// How much of the new there is, in 256ths, at step `n` of 255 through the
+/// front.
+pub fn mixed_at(n: u64) -> i32 { ((256 * n * n * (765 - 2 * n) + 16581375 / 2) / 16581375).to_i32() }
+
+pub fn Entrance.follows(e: Entrance) -> bool {
+    match e.kind {
+        .None | .Fade => false
+        .Wipe | .Grow => e.feather != .Some(0)
+        .Bloom | .Curtain | .Dawn | .Dusk => true
+    }
+}
+
+priv fn Kind.glow(k: Kind) -> f32 {
+    match k {
+        .Bloom => 0.10
+        .Curtain | .Dawn | .Dusk => 0.06
+        .Wipe | .Grow => 0.08
+        .None | .Fade => 0.0
+    }
+}
+
+/// How the front lies to a tile.
+@derive(Copy, Eq)
+enum Tile { Same, Old, New, Mixed }
+
+pub struct Field {
+    size: Size
+    across: u64
+    down: u64
+    /// When the front reaches each tile's middle, and the first and last of
+    /// that and its neighbors'.
+    at: Vec<u16>
+    first: Vec<u16>
+    last: Vec<u16>
+    /// How wide the front is, and 255 steps through it in 65536ths.
+    width: i32
+    step: i64
+    /// `mixed_at` of each step.
+    mix: Vec<i32>
+    /// What light the front casts at each step through it: blue, green, red.
+    glow: Vec<i32>
+    /// A row between the middles, 16 times as fine.
+    row: Vec<i32>
+    tiles: Vec<Tile>
+}
+
+/// Rows of pixels: a picture, or with no `skip` one row for all.
+@derive(Copy)
+pub struct Rows { pub px: [u8], pub skip: u64 }
+
+pub fn Rows.row(r: Rows, y: u64, from: u64, to: u64) -> [u8] { r.px[y * r.skip + from..y * r.skip + to] }
+
+/// The light of each tile, 0 to 255.
+pub fn light_of(px: [u8], size: Size) -> Vec<u8> {
+    let (w, h) = (size.w.to_u64(), size.h.to_u64())
+    let tile = TILE.to_u64()
+    let out: Vec<u8> = []
+    let sums: Vec<u64> = []
+    for _ in 0..(w + tile - 1) / tile { sums.push(0) }
+    for j in 0..(h + tile - 1) / tile {
+        for i in 0..sums.len() { sums[i] = 0 }
+        let (y0, y1) = (j * tile, std.num.min(j * tile + tile, h))
+        for y in y0..y1 {
+            let line = px[y * w * 4..(y + 1) * w * 4]
+            for i in 0..sums.len() {
+                let sum: u64 = 0
+                let at = i * tile * 4
+                while at < std.num.min((i + 1) * tile, w) * 4 {
+                    sum += 54 * line[at + 2].to_u64() + 183 * line[at + 1].to_u64() + 19 * line[at].to_u64()
+                    at += 4
+                }
+                sums[i] = sums[i] + sum
+            }
+        }
+        for i in 0..sums.len() {
+            let parts = (std.num.min((i + 1) * tile, w) - i * tile) * (y1 - y0) * 256
+            out.push(std.num.min((sums[i] + parts / 2) / parts, 255).to_u8())
+        }
+    }
+    out
+}
+
+/// The field of `e` on an output of `size`. `light` is that of the new
+/// picture; a color has none.
+pub fn Field.new(e: Entrance, size: Size, light: [u8]) -> Field {
+    let (across, down) = (((size.w + TILE - 1) / TILE).to_u64(), ((size.h + TILE - 1) / TILE).to_u64())
+    let (times, width) = times(e, size, across, down, light)
+    let f = Field { size, across, down, at: [], first: [], last: [], width: 0, step: 0, mix: [], glow: [], row: [], tiles: [] }
+    for t in times { f.at.push(std.f32.round(std.num.max(0.0, std.num.min(t, 1.0)) * 65535.0).to_u16()) }
+    for j in 0..down {
+        for i in 0..across {
+            let (low, high): (u16, u16) = (65535, 0)
+            for y in j - std.num.min(j, 1)..std.num.min(j + 2, down) {
+                for x in i - std.num.min(i, 1)..std.num.min(i + 2, across) {
+                    low = std.num.min(low, f.at[y * across + x])
+                    high = std.num.max(high, f.at[y * across + x])
+                }
+            }
+            f.first.push(low)
+            f.last.push(high)
+        }
+    }
+    f.width = std.num.max(std.f32.round(std.num.max(1.0 / 65535.0, std.num.min(width, WIDEST)) * 65535.0).to_i32(), 1)
+    f.step = (255i64 << 16) / f.width.to_i64()
+    for n in 0..256u64 { f.mix.push(mixed_at(n)) }
+    if e.glow is .Some(c) {
+        for n in 0..256u64 {
+            let part = f.mix[n].to_f32() / 256.0
+            let much = e.kind.glow() * 4.0 * part * (1.0 - part)
+            for channel in [c.b, c.g, c.r] { f.glow.push(std.f32.round(channel.to_f32() / 255.0 * much * 256.0).to_i32()) }
+            f.glow.push(0)
+        }
+    }
+    for _ in 0..across {
+        f.row.push(0)
+        f.tiles.push(.Same)
+    }
+    f
+}
+
+/// Where the front is when the way in is at `at` (0 to 1).
+pub fn Field.front(f: Field, at: f64) -> i32 { std.f64.round(std.num.max(0.0, std.num.min(at, 1.0)) * (ONE + f.width).to_f64()).to_i32() }
+
+/// How far through the front a time that far behind its head is, 0 to 255.
+priv fn Field.through(f: Field, behind: i32) -> i64 { std.num.max(0, std.num.min((behind.to_i64() * f.step + 32768) >> 16, 255)) }
+
+priv fn Field.tile(f: Field, front: i32, n: u64) -> Tile { if f.through(front - f.last[n].to_i32()) >= 255 { .New } else if f.through(front - f.first[n].to_i32()) == 0 { .Old } else { .Mixed } }
+
+/// Where between two middles pixel `p` lies: which, and 16ths from the first.
+priv fn between(p: u64, tiles: u64) -> (u64, u64, i32) {
+    let f = std.num.max(0, std.num.min(2 * p.to_i64() - 7, (tiles.to_i64() - 1) * 16))
+    let i = (f >> 4).to_u64()
+    (i, std.num.min(i + 1, tiles - 1), (f & 15).to_i32())
+}
+
+/// Draws the front into `out`, which shows it as it was at `since` or, with
+/// none, holds nothing yet.
+@budget(max_heap_allocs: 0)
+pub fn Field.draw(mut f: Field, front: i32, since: Option<i32>, old: Rows, new: Rows, mut line: [u8], out: scootkit.sys.Shared) needs { scootkit.sys.Sys } {
+    let (w, h, tile) = (f.size.w.to_u64(), f.size.h.to_u64(), TILE.to_u64())
+    for j in 0..f.down {
+        let (any, mixes) = (false, false)
+        for i in 0..f.across {
+            let n = j * f.across + i
+            let now = f.tile(front, n)
+            if since is .Some(before) { if now != .Mixed && f.tile(before, n) == now { now = .Same } }
+            any = any || now != .Same
+            mixes = mixes || now == .Mixed
+            f.tiles[i] = now
+        }
+        if !any { continue }
+        for y in j * tile..std.num.min((j + 1) * tile, h) {
+            if mixes { f.aim(y) }
+            let i: u64 = 0
+            while i < f.across {
+                let (what, start) = (f.tiles[i], i)
+                while i < f.across && f.tiles[i] == what { i += 1 }
+                let (a, b) = (start * tile * 4, std.num.min(i * tile, w) * 4)
+                match what {
+                    .Same => {}
+                    .Old => out.put(y * w * 4 + a, old.row(y, a, b))
+                    .New => out.put(y * w * 4 + a, new.row(y, a, b))
+                    .Mixed => {
+                        f.mix_tiles(start, i, front, old.row(y, 0, w * 4), new.row(y, 0, w * 4), mut line)
+                        out.put(y * w * 4 + a, line[a..b])
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Works out the times along row `y`.
+priv fn Field.aim(mut f: Field, y: u64) {
+    let (j0, j1, part) = between(y, f.down)
+    for i in 0..f.across {
+        let t = f.at[j0 * f.across + i].to_i32()
+        f.row[i] = t * 16 + (f.at[j1 * f.across + i].to_i32() - t) * part
+    }
+}
+
+/// The time at the first pixel of a half of tile `i`, 256 times as fine, and
+/// how much later each next one is.
+priv fn Field.run(f: Field, i: u64, second: bool) -> (i64, i64) {
+    if second {
+        let a = f.row[i].to_i64()
+        if i + 1 >= f.across { return (a * 16, 0) }
+        let d = f.row[i + 1].to_i64() - a
+        return (a * 16 + d, 2 * d)
+    }
+    if i == 0 { return (f.row[0].to_i64() * 16, 0) }
+    let a = f.row[i - 1].to_i64()
+    let d = f.row[i].to_i64() - a
+    (a * 16 + d * 9, 2 * d)
+}
+
+/// Mixes the pixels of tiles `from` to `to`, four at a time: half a tile.
+priv fn Field.mix_tiles(f: Field, from: u64, to: u64, front: i32, old: [u8], new: [u8], mut line: [u8]) {
+    let head = front.to_i64() * 256
+    for half in from * 2..to * 2 {
+        let (time, later) = f.run(half / 2, half % 2 == 1)
+        let far = (head - time) * f.step + (1 << 23)
+        let steps: [u64; 4] = [0; 4]
+        for k in 0..4u64 {
+            steps[k] = std.num.max(0i64, std.num.min(far >> 24, 255)).to_u64()
+            far -= later * f.step
+        }
+        let at = half * 16
+        if at + 16 <= line.len() { f.mix4(steps, old[at..at + 16], new[at..at + 16], mut line[at..at + 16]) } else if at < line.len() {
+            // The last pixels of a row that is no whole number of halves.
+            let (a, b, c): ([u8; 16], [u8; 16], [u8; 16]) = ([0; 16], [0; 16], [0; 16])
+            let n = line.len() - at
+            let _ = std.slice.copy_bytes(mut a[0..n], old[at..at + n])
+            let _ = std.slice.copy_bytes(mut b[0..n], new[at..at + n])
+            f.mix4(steps, a, b, mut c)
+            let _ = std.slice.copy_bytes(mut line[at..at + n], c[0..n])
+        }
+    }
+}
+
+priv fn Field.mix4(f: Field, steps: [u64; 4], old: [u8], new: [u8], mut out: [u8]) {
+    let (a, b) = beside(std.simd.u8x16.load(old, 0), std.simd.u8x16.load(new, 0))
+    store16(f.mix2(steps[0], steps[1], a), f.mix2(steps[2], steps[3], b), mut out, 0)
+}
+
+/// Mixes two pixels, whose old and new bytes come in turn.
+priv fn Field.mix2(f: Field, a: u64, b: u64, both: simd<i16, 16>) -> simd<i32, 8> {
+    let (p, q) = (f.mix[a].to_i16(), f.mix[b].to_i16())
+    let (r, s) = (256 - p, 256 - q)
+    let (half, by) = (std.simd.i32x8.splat(128), std.simd.i32x8.splat(8))
+    let x = (std.simd.i16x16.madd(both, std.simd.i16x16.from_array([r, p, r, p, r, p, r, p, s, q, s, q, s, q, s, q])) + half) >> by
+    if f.glow.len() == 0 { return x }
+    let (g, h) = (a * 4, b * 4)
+    let cast = std.simd.i32x8.from_array([f.glow[g], f.glow[g + 1], f.glow[g + 2], 0, f.glow[h], f.glow[h + 1], f.glow[h + 2], 0])
+    x + (((std.simd.i32x8.splat(255) - x) * cast + half) >> by)
+}
+
+/// What changes between two places of the front, as at most `most` areas.
+pub fn Field.changed(f: Field, from: i32, to: i32, most: u64, mut out: Vec<Area>) {
+    out.clear()
+    if from == to { return }
+    let spans: Vec<Option<(u64, u64)>> = []
+    let (top, bottom) = (f.down, 0u64)
+    for j in 0..f.down {
+        let span: Option<(u64, u64)> = .None
+        for i in 0..f.across {
+            let n = j * f.across + i
+            let (a, b) = (f.tile(from, n), f.tile(to, n))
+            if a == b && a != .Mixed { continue }
+            span = .Some(if span is .Some((start, _)) { (start, i + 1) } else { (i, i + 1) })
+        }
+        if span is .Some(_) {
+            top = std.num.min(top, j)
+            bottom = j + 1
+        }
+        spans.push(span)
+    }
+    if bottom == 0 { return }
+    let each = (bottom - top + most - 1) / most
+    let j = top
+    while j < bottom {
+        let end = std.num.min(j + each, bottom)
+        let all: Option<(u64, u64)> = .None
+        for k in j..end { if spans[k] is .Some((a, b)) { all = .Some(if all is .Some((c, d)) { (std.num.min(a, c), std.num.max(b, d)) } else { (a, b) }) } }
+        if all is .Some((a, b)) {
+            let (x, y) = (a.to_u32() * TILE, j.to_u32() * TILE)
+            out.push(Area { x, y, w: std.num.min(b.to_u32() * TILE, f.size.w) - x, h: std.num.min(end.to_u32() * TILE, f.size.h) - y })
+        }
+        j = end
+    }
+}

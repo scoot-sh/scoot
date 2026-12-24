@@ -1,0 +1,34 @@
+/// The GPU against sums done by hand. Only bench/no-card.sh lets this run: see
+/// there.
+namespace scoot_gl
+
+priv fn at(frame: Vec<u8>, w: u64, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(frame, (y * w + x) * 4) & 0xffffff }
+
+test "colors, copies and see-through pixels land where they are put" {
+    provide { std.Unsafe, std.sys.Host } {
+        provide { Loader, Driver } {
+            if std.sys.Env.var("SCOOT_TEST_GPU") is .None { return }
+            let g = try { Glass.open(8, 4)? } catch { NoGpu { why } => { std.r#test.fail_msg(why); return } }
+            let frame: Vec<u8> = Vec.zeroed_u8(8 * 4 * 4)
+            g.fill(Area { w: 8, h: 4 }, 0xff141419)
+            g.fill(Area { x: 6, y: 3, w: 1, h: 1 }, 0xff6ba6fa)
+            let t = g.texture(2, 2)
+            let pixels: Vec<u8> = []
+            // Rows three pixels apart, the third being nobody's.
+            for c in [0xff102030u32, 0, 7, 0x80800000, 0xff000001, 7] { pixels.push_u32_le(c) }
+            g.put(t, Area { w: 2, h: 2 }, address_of(pixels), 12)
+            // Still there while the driver read it.
+            assert pixels.len() == 24
+            g.show(t, Area { x: 1, y: 1, w: 2, h: 2 }, Look { left: 1, top: 1, last_x: 1, last_y: 1, alpha: true })
+            // Turned by 90 degrees, and as if it had no alpha.
+            g.show(t, Area { x: 4, y: 0, w: 2, h: 2 }, Look { left: 4, last_x: 1, last_y: 1, transform: 1 })
+            g.take(Area { w: 8, h: 4 }, mut frame)
+            assert g.fault() == ""
+            assert [at(frame, 8, 0, 0), at(frame, 8, 6, 3), at(frame, 8, 7, 3), at(frame, 8, 6, 2)] == [0x141419, 0x6ba6fa, 0x141419, 0x141419]
+            assert [at(frame, 8, 1, 1), at(frame, 8, 2, 1), at(frame, 8, 1, 2), at(frame, 8, 2, 2)] == [0x102030, 0x141419, 0x8a0a0c, 1]
+            assert [at(frame, 8, 4, 0), at(frame, 8, 5, 0), at(frame, 8, 4, 1), at(frame, 8, 5, 1)] == [0x800000, 0x102030, 1, 0]
+            g.drop(t)
+            g.close()
+        }
+    }
+}

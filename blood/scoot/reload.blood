@@ -62,10 +62,10 @@ priv fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
 }
 
 /// Takes the settings the session begins with.
-pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>) needs { Machine, std.Unsafe } {
     s.path = path.clone()
     for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
-    for l in o.later { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
+    for l in o.later { if !scoot.options.is_for_start(l.key) { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") } }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
     let _ = s.take_options(move o)
@@ -74,7 +74,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
 }
 
 /// Puts the settings to use and says which were not what they are now.
-priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Report needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Report needs { Machine, std.Unsafe } {
     let r = Report {}
     let was = std.mem.replace(mut s.options, scoot.options.Options {})
     // The layout has the last word on what it can use.
@@ -117,7 +117,7 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     }
     // Back to what this scoot does anyway.
     for l in was.later { if !o.later.any({ x => x.key == l.key }) { r.applied.push(l.key.clone()) } }
-    for l in o.later { if !was.later.contains(l) { r.refused.push("${l.key} (this scoot cannot do it yet)") } }
+    for l in o.later { if !was.later.contains(l) { r.refused.push(if scoot.options.is_for_start(l.key) { "${l.key} (takes effect on restart)" } else { "${l.key} (this scoot cannot do it yet)" }) } }
     s.options = o
     r
 }
@@ -212,7 +212,7 @@ priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report
 }
 
 /// Reads the config again. A file that cannot be used changes nothing.
-fn Server.reload(mut s: Server) -> ipc.Response needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let .Some(path) = s.path.clone() else {
         s.remark("Reload failed: no config file could be resolved")
         fail no("refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config")

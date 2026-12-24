@@ -1,0 +1,62 @@
+/// The state file gives back what was put in it, whatever became of it since.
+namespace scootbg
+
+priv fn some_choices(mut t: std.Tape) -> Choices {
+    let c = Choices {}
+    for n in 1..t.uint_span(2, 9) {
+        let w = Wish { output: if t.pick(2) == 0 { .None } else { .Some(any_word(mut t)) }, workspace: if t.pick(2) == 0 { .None } else { .Some(any_word(mut t)) }, made: n }
+        if t.pick(5) != 0 || w.workspace is .Some(_) { w.show = .Some(any_show(mut t)) }
+        if w.workspace is .Some(_) { w.entrance = any_entrance(mut t) }
+        let _ = c.put(w)
+    }
+    c
+}
+
+test "what is written is read again" {
+    verify.property(seed: 41, trials: 1500) { mut t =>
+        let c = some_choices(mut t)
+        let (text, left) = write_state("p-1", .Some("abc"), mut c)
+        let k = read_state(text)
+        let ok = k.notes.len() == 0 && !k.newer && k.profile == .Some("p-1") && k.fingerprint == .Some("abc") && k.wishes.len() == c.wishes.len() && left == Left {}
+        for w in c.wishes {
+            let .Some(i) = k.wishes.find_index({ o => o.same_place(w) }) else { return false }
+            let same = k.wishes[i].show == w.show && (w.entrance.instant() && k.wishes[i].entrance.instant() || k.wishes[i].entrance == w.entrance)
+            ok = ok && same
+        }
+        // The order they were made in is kept within each kind.
+        let again = Choices { wishes: k.wishes.clone() }
+        for i in 0..again.wishes.len() { again.wishes[i].made = i + 1 }
+        let (second, _) = write_state("p-1", .Some("abc"), mut again)
+        ok && second.view_of().eq(text)
+    }
+}
+
+test "a damaged file gives what still makes sense, and says what does not" {
+    verify.property(seed: 42, trials: 3000) { mut t =>
+        let c = some_choices(mut t)
+        let (text, _) = write_state("p", .None, mut c)
+        let k = read_state(damaged(mut t, text))
+        let ok = true
+        for w in k.wishes { if w.show is .Some(.Picture { picture }) { ok = ok && picture.path.starts_with("/") } }
+        ok && k.wishes.len() <= c.wishes.len() + 4
+    }
+}
+
+test "a later version is left alone, and what is not a state is none" {
+    let k = read_state(b"scootbg-state 5\nall color #ffffff\n")
+    assert k.newer && k.wishes.len() == 0 && k.notes.len() == 1
+    for text in ["", "scootbg-state\nall clear\n", "scootbg-state x\nall clear\n", "other 1\nall clear\n"] {
+        let k = read_state(std.bytes.of_str(text))
+        assert !k.newer && k.wishes.len() == 0 && k.notes.len() == 1
+    }
+    let odd = read_state(b"scootbg-state 1\nall color #fff\noutput A clear\noutput A color #000001\nnothing\n")
+    assert odd.wishes.len() == 1 && odd.notes.len() == 3
+}
+
+test "the oldest goes when there is no more room" {
+    let c = Choices {}
+    for i in 0..MAX_OUTPUTS + 3 { let _ = c.put(Wish { output: .Some("o${i}"), show: .Some(.Plain { color: BLACK }), made: i + 1 }) }
+    let (text, left) = write_state("p", .None, mut c)
+    assert left.outputs == 3 && c.at(.Some("o2"), .None) is .None && c.at(.Some("o3"), .None) is .Some(_)
+    assert read_state(text).wishes.len() == MAX_OUTPUTS
+}

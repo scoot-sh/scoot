@@ -1,0 +1,212 @@
+/// The TOML each of scoot's own programs reads from a look.
+namespace scoot_look
+
+/// What a look cannot know by itself: where things are on this machine, and
+/// what the program that reads the file can do.
+pub struct Inputs {
+    /// The look's wallpaper, as a full path.
+    pub wallpaper: str = ""
+    /// The picture the look sets for scoot alone.
+    pub scoot_image: str = ""
+    /// The side of the wallpaper its subject stands on.
+    pub subject: Option<Subject> = .None
+    pub ui_font: str = ""
+    /// Whether the bar draws popups.
+    pub popup: bool = false
+    /// Sections the bar in use would refuse.
+    pub without: Vec<str> = []
+    pub no_cursor: bool = false
+    pub old_foot: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Subject { Left, Right, Center }
+
+const EDITED: str = "Do not edit: re-rendered on every apply."
+
+pub fn Look.banner(l: Look) -> str { "# Rendered from look ${quoted(l.name)} by scoot-look. ${EDITED}\n" }
+
+/// Copies a setting the look has under another name; none stays unsaid.
+priv fn Look.carry(l: Look, mut out: Sheet, section: str, key: str, from: str, of: str) {
+    if l.t.get(from, of) is .Some(v) {
+        let value = v.to_owned()
+        out.put(section, key, value)
+    }
+}
+
+/// Lays what the look sets for `app` alone over what it makes for every app.
+/// `section.key` goes to its section, a bare key to the top.
+priv fn Look.lay_app(l: Look, mut out: Sheet, app: str) {
+    let from = "apps.${app}"
+    for r in l.t.rows {
+        if r.section != from { continue }
+        let dot = find(r.key, ".") ?? 0
+        if dot == 0 { out.put("", r.key, r.value.clone()) } else { out.put(r.key[0..dot].clone(), r.key[dot + 1..r.key.len()].clone(), r.value.clone()) }
+    }
+}
+
+/// The compositor's: rings, corners, the cursor and the wallpaper.
+pub fn Look.scoot(l: Look, inputs: Inputs) -> str fails { Bad } {
+    let s = Sheet {}
+    let at = "appearance"
+    l.carry(mut s, at, "focus_ring_width", "shape", "ring-width")
+    l.carry(mut s, at, "focus_ring_inactive_width", "shape", "ring-inactive-width")
+    s.put_text(at, "focus_ring_active_color", l.ring())
+    s.put_text(at, "focus_ring_inactive_color", l.ring_idle())
+    l.carry(mut s, at, "background_color", "palette", "background")
+    l.carry(mut s, at, "corner_radius", "shape", "radius")
+    l.carry(mut s, at, "focus_ring_app_tint", "shape", "ring-tint")
+    l.carry(mut s, at, "focus_ring_glow", "shape", "ring-glow")
+    l.carry(mut s, at, "window_shadow", "effects", "shadow")
+    if !inputs.no_cursor {
+        l.carry(mut s, at, "cursor_theme", "cursor", "theme")
+        l.carry(mut s, at, "cursor_size", "cursor", "size")
+        if l.text("cursor", "accent") != "none" { l.carry(mut s, at, "cursor_color", "cursor", "accent") }
+    }
+    if l.t.has("wallpaper", "") { l.paper(mut s, inputs)? }
+    l.lay_app(mut s, "scoot")
+    if l.t.has("apps.scoot", "wallpaper.image") {
+        // A path in the look's own folder means nothing to the compositor.
+        if inputs.scoot_image != "" { s.put_text("wallpaper", "image", inputs.scoot_image) }
+        else if l.t.has("wallpaper", "image") { s.put_text("wallpaper", "image", inputs.wallpaper) }
+        else { s.drop("wallpaper", "image") }
+    }
+    let out = l.banner()
+    s.write(mut out, [])
+    out
+}
+
+/// scootbg takes every value of its table as text.
+priv fn Look.paper(l: Look, mut s: Sheet, inputs: Inputs) fails { Bad } {
+    let at = "wallpaper"
+    let plain = l.t.has(at, "color")
+    if plain {
+        l.carry(mut s, at, "color", at, "color")
+    } else {
+        if inputs.wallpaper == "" { fail Bad { at: "wallpaper.image", why: "an image wallpaper needs its resolved absolute path" } }
+        s.put_text(at, "image", inputs.wallpaper)
+        s.put_text(at, "mode", l.t.text(at, "mode") ?? "fill")
+        l.carry(mut s, at, "fill", at, "fill")
+    }
+    s.put_text(at, "transition", l.t.text(at, "transition") ?? "none")
+    for key in ["duration-ms", "feather"] { if l.t.whole(at, key) is .Some(n) { s.put_text(at, key, "${n}") } }
+    l.carry(mut s, at, "position", at, "position")
+    l.carry(mut s, at, "glow", at, "glow")
+    if plain { return }
+    l.carry(mut s, at, "aspects", at, "aspects")
+    let names = l.t.variants()
+    if names.len() == 0 { return }
+    l.carry(mut s, at, "scheme", "", "polarity")
+    for name in names {
+        let from = "${VARIANT}${name}"
+        s.put_text(at, "variant.${name}.image", beside(inputs.wallpaper, l.text(from, "image").to_owned()))
+        l.carry(mut s, at, "variant.${name}.time", from, "time")
+        l.carry(mut s, at, "variant.${name}.scheme", from, "scheme")
+    }
+}
+
+/// The path of a file in the same folder as another.
+pub fn beside(path: str, name: str) -> str {
+    let .Some(at) = rfind(path, "/") else { return name.clone() }
+    "${path[0..at]}/${name}"
+}
+
+/// The bar takes no rounder corner than this.
+pub const BAR_RADIUS: i64 = 14
+
+pub fn Look.bar(l: Look, inputs: Inputs) -> str {
+    let s = Sheet {}
+    for role in ["background", "foreground", "accent", "hover", "dim", "urgent"] { l.carry(mut s, "colors", role, "palette", role) }
+    if inputs.popup {
+        l.carry(mut s, "bar", "popup-radius", "shape", "radius")
+        for step in STEPS { l.tint(mut s, "scootbar", step) }
+    }
+    l.carry(mut s, "bar", "radius", "shape", "radius")
+    l.carry(mut s, "bar", "opacity", "opacity", "bar")
+    for key in ["shadow", "fill", "motion", "motion-duration-ms", "motion-bounce"] { l.carry(mut s, "bar", key, "effects", key) }
+    if inputs.ui_font != "" { s.put_text("bar", "font", inputs.ui_font) }
+    s.put_whole("bar", "font-size", pixels(l.real("fonts", "size")))
+    l.carry(mut s, "bar", "font-weight", "fonts", "ui-weight")
+    let own = Sheet {}
+    l.lay_app(mut own, "scootbar")
+    for r in own.rows { if !inputs.without.contains(r.section) { s.put(r.section, r.key, r.value.clone()) } }
+    if (s.whole("bar", "radius") ?? 0) > BAR_RADIUS { s.put_whole("bar", "radius", BAR_RADIUS) }
+    let out = l.banner()
+    s.write(mut out, [])
+    out
+}
+
+/// A state's color. The two that draw lines keep their plain name.
+priv fn Look.tint(l: Look, mut s: Sheet, app: str, step: str) {
+    let .Some(t) = l.step(step, app) else { return }
+    s.put_text("colors", if step == "hairline" || step == "highlight" { step.clone() } else { "state-${step}" }, t.ink.hex_alpha(t.alpha))
+}
+
+/// The login screen's. It stands alone: no window shows through it.
+pub fn Look.greet(l: Look, inputs: Inputs) -> str {
+    let s = Sheet {}
+    l.carry(mut s, "", "font", "fonts", "sans")
+    s.put_whole("", "font-size", pixels(l.real("fonts", "app-size")))
+    s.put_real("", "opacity", 1.0)
+    l.carry(mut s, "", "radius", "shape", "radius")
+    if l.text_side(inputs) is .Some(side) { s.put_text("", "text-side", side) }
+    l.carry(mut s, "", "display-font", "fonts", "display")
+    l.carry(mut s, "", "motion", "effects", "motion")
+    l.carry(mut s, "", "motion-bounce", "effects", "motion-bounce")
+    for role in PALETTE { l.carry(mut s, "colors", role, "palette", role) }
+    l.lay_app(mut s, "scootgreet")
+    let out = l.banner()
+    s.write(mut out, ["", "colors"])
+    out
+}
+
+/// The side the login and lock screens write on: the look's own word, or
+/// away from what the picture shows.
+pub fn Look.text_side(l: Look, inputs: Inputs) -> Option<str> {
+    if l.t.text("apps.scootlock", "text-side") is .Some(side) && is_word(SIDES, side) { return .Some(side.to_owned()) }
+    match inputs.subject { .None => .None, .Some(.Left) => .Some("right"), .Some(.Right) => .Some("left"), .Some(.Center) => .Some("center") }
+}
+
+pub fn Look.launch(l: Look, inputs: Inputs) -> str { l.card("scootlaunch", inputs) }
+
+pub fn Look.notify(l: Look, inputs: Inputs) -> str { l.card("scootnotify", inputs) }
+
+/// The launcher's and the notifications', which differ by what each reads.
+priv fn Look.card(l: Look, app: str, inputs: Inputs) -> str {
+    let s = Sheet {}
+    l.carry(mut s, "", "font", "fonts", "ui")
+    s.put_whole("", "font-size", pixels(l.real("fonts", "popup-size")))
+    l.carry(mut s, "", "opacity", "opacity", "popups")
+    l.carry(mut s, "", "radius", "shape", "radius")
+    for key in ["shadow", "fill", "motion", "motion-duration-ms", "motion-bounce"] { l.carry(mut s, "", key, "effects", key) }
+    if app == "scootlaunch" { l.carry(mut s, "", "font-weight", "fonts", "ui-weight") }
+    if app == "scootnotify" { for key in ["backdrop", "backdrop-tint", "backdrop-blur"] { l.carry(mut s, "", key, "effects", key) } }
+    for role in PALETTE { l.carry(mut s, "colors", role, "palette", role) }
+    l.carry(mut s, "icons", "theme", "icons", "theme")
+    l.lay_app(mut s, app)
+    if app == "scootnotify" { for step in ["hairline", "hover", "selected"] { l.tint(mut s, app, step) } }
+    // A family the look names for this app is not the one this file holds.
+    if inputs.ui_font != "" && !l.t.has("apps.${app}", "font") { s.put_text("", "font-file", inputs.ui_font) }
+    let out = l.banner()
+    s.write(mut out, ["", "colors", "icons"])
+    out
+}
+
+/// What was rendered from what, so a program can tell when to do it again.
+pub fn Look.record(l: Look, hash: str, inputs: Inputs) -> str {
+    let gone: Vec<str> = []
+    for w in inputs.without { gone.push(quoted(w)) }
+    gone.sort()
+    gone.dedup()
+    let dropped = std.text.join(gone, ",")
+    "{\"name\":${quoted(l.name)},\"source_hash\":${quoted(hash)},\"wallpaper\":${quoted(inputs.wallpaper)},\"ui_font\":${quoted(inputs.ui_font)},\"bar_popup\":${inputs.popup},\"bar_dropped\":[${dropped}],\"foot_legacy\":${inputs.old_foot}}"
+}
+
+/// A short mark of a file's bytes; it tells files apart, it proves nothing.
+pub fn source_hash(bytes: [u8]) -> str {
+    let hash: u64 = 0xcbf29ce484222325
+    for b in bytes { hash = (hash ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    let out = std.text.Builder.new()
+    out.push_hex(hash, 16, .Lower)
+    out.finish()
+}

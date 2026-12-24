@@ -147,7 +147,7 @@ test "what only changes how the bar looks starts no module again" {
         assert d.font == ""
         assert !c.only_style(d)
     }
-    for more in ["[volume]\nstep = 9", "[microphone]\nstep = 9", "[brightness]\nstep = 9", "[window-title]\nmax-width = 9", "[minimap]\nmax-width = 90", "[workspaces]\ndisc = false", "[workspaces]\nitem-gap = 7", "[workspaces]\npill-inset = 9", "[workspaces]\npill-radius = 9", "[workspaces]\npill-shape = 'circle'", "[bell.c]"] {
+    for more in ["[volume]\nstep = 9", "[microphone]\nstep = 9", "[brightness]\nstep = 9", "[window-title]\nmax-width = 9", "[minimap]\nmax-width = 90", "[workspaces]\ndisc = false", "[workspaces]\nitem-gap = 7", "[workspaces]\npill-inset = 9", "[workspaces]\npill-radius = 9", "[workspaces]\npill-shape = 'circle'", "[bell.c]", "[media]\nmax-width = 9", "[bluetooth]\nshow-text = false", "[tray]\nscroll-convention = 'qt'", "[power]\nrows = ['lock']"] {
         let d = taken("${base}${more}")
         assert d.font == ""
         assert !c.only_style(d)

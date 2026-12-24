@@ -1,0 +1,105 @@
+/// Requests and the config section: what is written is read again, and no line
+/// breaks the daemon.
+namespace scootbg
+
+priv fn any_section(mut t: std.Tape) -> str {
+    let out = "{\"color\":\"${any_color(mut t).text()}\""
+    if t.pick(2) == 0 { out = "{\"image\":\"/p/a.png\",\"mode\":\"fit\",\"times\":{\"day\":\"09:30\"},\"variant\":{\"n\":{\"time\":\"night\",\"image\":\"/p/n.png\"},\"d\":{\"scheme\":\"dark\",\"image\":\"/p/d.png\"}},\"aspects\":\"16:9, 4:3\"" }
+    if t.pick(2) == 0 { out.push(",\"transition\":\"wipe\",\"angle\":\"30\"") }
+    if t.pick(2) == 0 { out.push(",\"output\":{\"B\":{\"color\":\"#010203\",\"workspace\":{\"2\":{\"color\":\"#aabbcc\"}}},\"A\":{\"image\":\"https://h/x.png\"}}") }
+    if t.pick(2) == 0 { out.push(",\"workspace\":{\"web\":{\"color\":\"#111111\"}}") }
+    "${out}}"
+}
+
+priv fn any_request(mut t: std.Tape) -> Request {
+    match t.pick(8) {
+        0 => .Query
+        1 => .Version
+        2 => .Kill
+        3 => {
+            let section = read_section(any_section(mut t)) catch { _ => return .Kill }
+            .Apply { profile: "work", section }
+        }
+        4 => .Change { show: .Some(.Slides { slides: Slides { dir: "/p/${any_word(mut t)}", every: 60 * t.uint_span(1, 9), shuffle: t.pick(2) == 0, style: any_style(mut t) } }), output: .None, workspace: .None, entrance: AT_ONCE }
+        5 => .Change { show: .None, output: if t.pick(2) == 0 { .None } else { .Some(any_word(mut t)) }, workspace: if t.pick(2) == 0 { .None } else { .Some(any_word(mut t)) }, entrance: AT_ONCE }
+        _ => {
+            let e = any_entrance(mut t)
+            let show = any_show(mut t)
+            // Where the cache keeps it is the daemon's affair.
+            if show is .Picture { picture } { if picture.remote is .Some(from) { show = .Picture { picture: Picture { path: "", remote: .Some(from.clone()), style: picture.style } } } }
+            .Change { show: .Some(show), output: if t.pick(2) == 0 { .None } else { .Some(any_word(mut t)) }, workspace: if t.pick(2) == 0 { .None } else { .Some(any_word(mut t)) }, entrance: e }
+        }
+    }
+}
+
+priv fn read_line(text: str) -> Result<Request, Refused> { try { read_request(std.bytes.of_str(text.trim_end()))? } }
+
+test "a request is read as it was meant" {
+    verify.property(seed: 51, trials: 2000) { mut t =>
+        let r = any_request(mut t)
+        let line = r.line()
+        let .Ok(again) = read_line(line) else { return false }
+        // Its line says all there is to it.
+        let same = again.line() == line
+        if r is .Change { show: a, output: o, workspace: w, entrance: e } { if again is .Change { show: b, output: p, workspace: x, entrance: f } { return same && a == b && o == p && w == x && (e == f || e.kind == .None && f.kind == .None) } }
+        same
+    }
+}
+
+test "a damaged request is refused with a reason, or is another one" {
+    verify.property(seed: 52, trials: 6000) { mut t =>
+        let line = any_request(mut t).line()
+        let got = try read_request(damaged(mut t, std.bytes.of_str(line)))
+        match got {
+            .Ok(r) => r.line() != ""
+            .Err(e) => e.why != ""
+        }
+    }
+}
+
+test "a section means the same in any spelling, and its one spelling stays" {
+    verify.property(seed: 53, trials: 500) { mut t =>
+        let s = read_section(any_section(mut t)) catch { _ => return false }
+        let again = read_section(s.canonical) catch { _ => return false }
+        again.canonical == s.canonical && again.fingerprint() == s.fingerprint() && again.tables.len() == s.tables.len() && again.variants == s.variants && again.aspects == s.aspects && again.hours == s.hours
+    }
+    let a = read_section("{\"color\":\"#000000\",\"output\":{\"b\":{},\"a\":{}}}") catch { _ => return }
+    let b = read_section("{\"output\":{\"a\":{},\"b\":{}},\"color\":\"#000000\"}") catch { _ => return }
+    assert a.fingerprint() == b.fingerprint() && a.tables[1].output == .Some("a")
+}
+
+test "what a section may not say is refused by name" {
+    let cases: [(str, str); 16] = [
+        ("[]", "sequence"), ("{\"x\":\"1\"}", "unknown field `x`"), ("{\"color\":\"#12345\"}", "color"), ("{\"image\":\"a.png\"}", "is not absolute"),
+        ("{\"image\":\"ftp://h/a\"}", "is not fetched"), ("{\"image\":\"/a\",\"sha256\":\"00\"}", "sha256"), ("{\"mode\":\"fit\"}", "mode"),
+        ("{\"angle\":\"3\"}", "angle"), ("{\"aspects\":\"16:9,4:3\"}", "needs a file"), ("{\"image\":\"/a\",\"aspects\":\"16:9\"}", "at least two"),
+        ("{\"image\":\"/a\",\"aspects\":\"16:9,32:18\"}", "same shape"), ("{\"image\":\"/a\",\"times\":{\"day\":\"05:00\"}}", "in that order"),
+        ("{\"image\":\"/a\",\"times\":{\"day\":\"24:00\"}}", "HH:MM"), ("{\"image\":\"/a\",\"variant\":{\"N\":{\"image\":\"/b\"}}}", "not a variant name"),
+        ("{\"image\":\"/a\",\"variant\":{\"n\":{\"image\":\"/b\"}}}", "never show"), ("{\"workspace\":{\"\":{}}}", "empty"),
+    ]
+    for (text, says) in cases {
+        let got = try read_section(text)
+        let why = match got {
+            .Ok(_) => ""
+            .Err(e) => e.why.clone()
+        }
+        if !why.contains(says) { assert "${text}: ${why}" == says }
+    }
+}
+
+test "what a request may not say is refused by name" {
+    let cases: [(str, str); 12] = [
+        ("{\"type\":\"query\"}", "no `protocol`"), ("{\"protocol\":2,\"type\":\"query\"}", "protocol mismatch"), ("{\"protocol\":1}", "no `type`"), ("{\"protocol\":1,\"type\":\"dance\"}", "unknown request"),
+        ("{\"protocol\":1,\"type\":\"set\"}", "needs a `color`"), ("{\"protocol\":1,\"type\":\"set\",\"color\":\"#000000\",\"image\":\"/a\"}", "not more than one"),
+        ("{\"protocol\":1,\"type\":\"set\",\"image\":\"a\"}", "is not absolute"), ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\"}", "needs an `every`"),
+        ("{\"protocol\":1,\"type\":\"set\",\"directory\":\"/a\",\"every\":\"30s\"}", "under a minute"), ("{\"protocol\":1,\"type\":\"clear\",\"transition\":\"fade\"}", "takes no transition"),
+        ("{\"protocol\":1,\"type\":\"set-workspace\",\"color\":\"#000000\"}", "need a `workspace`"), ("{\"protocol\":1,\"type\":\"apply-config\",\"profile\":\"a/b\",\"config\":{}}", "apply-config"),
+    ]
+    for (text, says) in cases {
+        let why = match read_line(text) {
+            .Ok(_) => ""
+            .Err(e) => e.why.clone()
+        }
+        if !why.contains(says) { assert "${text}: ${why}" == says }
+    }
+}

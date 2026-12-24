@@ -8,6 +8,8 @@ pub struct Piece {
     /// The surface it shows; for one side of a ring, something no surface has.
     pub key: u64
     pub spot: Spot = Spot {}
+    /// Of its pixels.
+    pub version: u64 = 0
     /// What a ring is painted with.
     pub color: u32 = 0
     /// All of it, and what of it is on the output.
@@ -119,6 +121,7 @@ priv fn piece_of(w: World, c: u32, s: u32, x: f64, y: f64) -> Option<Piece> {
     .Some(Piece {
         key: w.clients[c].surfaces[s].key
         spot: Spot { client: c, surface: s }
+        version: w.clients[c].surfaces[s].version
         whole
         seen
         from: source_of(w, c, s, b)

@@ -76,7 +76,7 @@ pub enum Shape {
     Square
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Look {
     pub bottom: bool = false
     pub layer: u32 = 2
@@ -113,6 +113,7 @@ pub struct Place {
     pub section: scootbar.layout.Section
 }
 
+@derive(Eq)
 pub struct Config {
     pub look: Look
     pub places: Vec<Place>
@@ -142,16 +143,19 @@ pub struct Config {
     pub moon: u32 = 0xffffffff
 }
 
-/// Whether both ask the same of every module and of the bar's place on the
-/// screen, so that only colors, sizes and letters may differ. A new setting
-/// that is no such thing belongs in here.
+/// Whether no more than colors, sizes and letters differ, so that every module
+/// can go on as it is. What counts as such is listed here; anything else, and
+/// so every setting there will ever be, starts the modules anew.
 pub fn Config.only_style(c: Config, d: Config) -> bool {
-    let (l, m) = (c.look, d.look)
-    l.bottom == m.bottom && l.layer == m.layer && l.exclusive == m.exclusive && l.height == m.height && l.margin == m.margin
-        && l.pill == m.pill && l.pill_radius == m.pill_radius && l.pill_inset == m.pill_inset && l.item_gap == m.item_gap && l.disc == m.disc
-        && c.places == d.places && c.format == d.format && c.battery == d.battery && c.volume == d.volume && c.microphone == d.microphone
-        && c.light == d.light && c.title == d.title && c.map == d.map && c.network == d.network && c.power == d.power && c.customs == d.customs
-        && c.binds == d.binds && c.on_low == d.on_low && c.arts.same(d.arts)
+    let (l, e) = (c.look, d.clone())
+    e.source = c.source.clone()
+    e.font = c.font.clone()
+    e.look = Look {
+        follow_gap: l.follow_gap, radius: l.radius, alpha: l.alpha, padding: l.padding, spacing: l.spacing, font_size: l.font_size
+        background: l.background, foreground: l.foreground, accent: l.accent, hover: l.hover, urgent: l.urgent, dim: l.dim, around: l.around
+        ..d.look
+    }
+    e == c
 }
 
 pub fn Config.name(c: Config, m: u64) -> str { if m < BUILT { NAMES[m].clone() } else { c.customs[m - BUILT].name.clone() } }

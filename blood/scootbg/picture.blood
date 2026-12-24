@@ -1,0 +1,92 @@
+/// Where a picture goes on an output, and which way up it lies in its file.
+namespace scootbg
+
+@derive(Copy, Eq)
+pub struct Area { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
+
+@derive(Copy, Eq, Hash)
+pub struct Size { pub w: u32, pub h: u32 }
+
+/// The part of the picture that shows, how large it is drawn, and where.
+@derive(Copy, Eq)
+pub struct Placing {
+    pub crop: Area
+    pub size: Size
+    pub at: Size
+    pub tiled: bool = false
+}
+
+/// `value` times `num` over `den`, to the nearest.
+priv fn share(value: u32, num: u32, den: u32) -> u32 {
+    let d = std.num.max(den, 1).to_u64()
+    std.num.min((value.to_u64() * num.to_u64() + d / 2) / d, std.u32.MAX.to_u64()).to_u32()
+}
+
+priv fn within(x: u32, low: u32, high: u32) -> u32 { std.num.max(low, std.num.min(x, high)) }
+
+/// Places a picture of size `p` on an output of size `o`; nothing when
+/// either is empty.
+pub fn place_picture(mode: Mode, p: Size, o: Size) -> Option<Placing> {
+    if p.w == 0 || p.h == 0 || o.w == 0 || o.h == 0 { return .None }
+    let all = Area { x: 0, y: 0, w: p.w, h: p.h }
+    let corner = Size { w: 0, h: 0 }
+    let wider = p.w.to_u64() * o.h.to_u64() > p.h.to_u64() * o.w.to_u64()
+    .Some(match mode {
+        .Stretch => Placing { crop: all, size: o, at: corner }
+        .Fill if wider => {
+            let w = within(share(p.h, o.w, o.h), 1, p.w)
+            Placing { crop: Area { x: (p.w - w) / 2, y: 0, w, h: p.h }, size: o, at: corner }
+        }
+        .Fill => {
+            let h = within(share(p.w, o.h, o.w), 1, p.h)
+            Placing { crop: Area { x: 0, y: (p.h - h) / 2, w: p.w, h }, size: o, at: corner }
+        }
+        .Fit => {
+            let s = if wider { Size { w: o.w, h: within(share(p.h, o.w, p.w), 1, o.h) } } else { Size { w: within(share(p.w, o.h, p.h), 1, o.w), h: o.h } }
+            Placing { crop: all, size: s, at: Size { w: (o.w - s.w) / 2, h: (o.h - s.h) / 2 } }
+        }
+        .Center => {
+            let s = Size { w: std.num.min(p.w, o.w), h: std.num.min(p.h, o.h) }
+            Placing { crop: Area { x: (p.w - s.w) / 2, y: (p.h - s.h) / 2, w: s.w, h: s.h }, size: s, at: Size { w: (o.w - s.w) / 2, h: (o.h - s.h) / 2 } }
+        }
+        .Tile => {
+            let s = Size { w: std.num.min(p.w, o.w), h: std.num.min(p.h, o.h) }
+            Placing { crop: Area { x: 0, y: 0, w: s.w, h: s.h }, size: s, at: corner, tiled: true }
+        }
+    })
+}
+
+/// How the rows of a file lie on the screen: swapped with the columns or
+/// not, and which of the two run backwards. A camera held sideways writes
+/// one of these beside the picture.
+@derive(Copy, Eq)
+pub struct Lie { pub swapped: bool = false, pub back_x: bool = false, pub back_y: bool = false }
+
+/// The eight ways the EXIF standard numbers; any other number is upright.
+pub fn lie_of(n: u32) -> Lie {
+    // Backwards is told of the file's own columns and rows.
+    match n {
+        2 => Lie { back_x: true }
+        3 => Lie { back_x: true, back_y: true }
+        4 => Lie { back_y: true }
+        5 => Lie { swapped: true }
+        6 => Lie { swapped: true, back_y: true }
+        7 => Lie { swapped: true, back_x: true, back_y: true }
+        8 => Lie { swapped: true, back_x: true }
+        _ => Lie {}
+    }
+}
+
+/// A size in the file as it is on the screen, or the other way round.
+pub fn Lie.turned(l: Lie, s: Size) -> Size { if l.swapped { Size { w: s.h, h: s.w } } else { s } }
+
+/// The area of the file (of size `s`) that shows as `a` of the screen.
+pub fn Lie.stored(l: Lie, a: Area, s: Size) -> Area {
+    let f = if l.swapped { Area { x: a.y, y: a.x, w: a.h, h: a.w } } else { a }
+    Area {
+        x: if l.back_x { s.w - f.x - f.w } else { f.x }
+        y: if l.back_y { s.h - f.y - f.h } else { f.y }
+        w: f.w
+        h: f.h
+    }
+}

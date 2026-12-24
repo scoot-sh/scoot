@@ -1,0 +1,116 @@
+/// The one place an answer to PAM ever is: read into it, turned into greetd's
+/// message in it, and wiped. It is never grown, since growing leaves a copy
+/// behind, and nothing of it is ever text of another kind: there is no way to
+/// print one.
+///
+/// It is `linear`: a program that lets go of one without `close`, which wipes it,
+/// does not compile.
+namespace greet
+
+/// The longest answer. PAM takes 512 bytes.
+pub const MAX_ANSWER: u64 = 1024
+
+/// The answer as it was typed, and a byte for what is one too many; behind it the
+/// message, where each byte may take six.
+priv const FRAME: u64 = MAX_ANSWER + 1
+priv const HEAD: str = r##"{"type":"post_auth_message_response","response":""##
+/// Whole pages, and one more to start at a whole one.
+priv const ROOM: u64 = 12_288
+priv const PAGE: u64 = 4096
+
+pub linear struct Answer {
+    priv room: Vec<u8>
+    /// Where the first whole page starts.
+    priv from: u64
+    /// What the kernel promised of the pages.
+    pub locked: bool = false
+    pub undumped: bool = false
+    pub unforked: bool = false
+    priv n: u64 = 0
+}
+
+/// What is wrong with an answer; never what it is.
+@derive(Copy, Eq, Hash, Show)
+pub enum Fault { Long, NotText, Nul, Unread(i32) }
+
+@derive(Copy, Eq, Show)
+pub enum Taken { More, Whole, Bad(Fault) }
+
+/// Without the kernel's help: for tests.
+pub fn Answer.plain() -> Answer { Answer { room: Vec.filled<u8>(ROOM + PAGE, 0), from: 0 } }
+
+/// Never swapped, never in a dump, empty in a fork.
+pub fn Answer.new() -> Answer needs { scootkit.sys.Sys, Kernel } {
+    let a = Answer.plain()
+    let at = scootkit.sys.address_of(a.room)
+    a.from = (PAGE - at % PAGE) % PAGE
+    let n = std.ffi.CSize.from_u64(ROOM)
+    a.locked = Kernel.mlock(at + a.from, n) == 0
+    a.undumped = Kernel.madvise(at + a.from, n, DONT_DUMP) == 0
+    a.unforked = Kernel.madvise(at + a.from, n, WIPE_ON_FORK) == 0
+    a
+}
+
+pub fn Answer.wipe(mut a: Answer) {
+    std.mem.volatile_zero(mut a.room)
+    a.n = 0
+}
+
+pub fn Answer.close(move a: Answer) {
+    a.wipe()
+    let Answer { room, .. } = move a
+}
+
+pub fn Answer.is_wiped(a: Answer) -> bool { a.n == 0 && a.room.all({ b => b == 0 }) }
+
+/// Reads the next byte of a line from `fd` to its place, so that it is nowhere
+/// else; how many were read.
+pub fn Answer.read(mut a: Answer, fd: i32) -> i64 needs { std.os.Libc } fails { std.os.Errno } {
+    let at = a.from + a.n
+    std.os.Libc.read(fd, mut a.room[at..at + 1])?
+}
+
+/// Takes the byte that was read. The line ends at a newline, and one `\\r` before
+/// it is no part of it.
+pub fn Answer.took(mut a: Answer) -> Taken {
+    let at = a.from + a.n
+    if a.room[at] == '\n' {
+        a.room[at] = 0
+        return a.end()
+    }
+    if a.n == MAX_ANSWER { return a.spoiled(.Long) }
+    a.n += 1
+    .More
+}
+
+/// The line is whole.
+pub fn Answer.end(mut a: Answer) -> Taken {
+    if a.n > 0 && a.room[a.from + a.n - 1] == '\r' { a.n -= 1; a.room[a.from + a.n] = 0 }
+    let line = a.room.view_range(a.from, a.from + a.n)
+    if line.find_byte(0, line.len(), 0) < line.len() { return a.spoiled(.Nul) }
+    if !std.bytes.is_valid_utf8(line) { return a.spoiled(.NotText) }
+    .Whole
+}
+
+priv fn Answer.spoiled(mut a: Answer, why: Fault) -> Taken {
+    a.wipe()
+    .Bad(why)
+}
+
+/// The message for greetd. `wipe` as soon as it is sent.
+pub fn Answer.frame(mut a: Answer) -> [u8] from { a } {
+    let start = a.from + FRAME
+    let at = start + HEADER
+    let head: [u8] = HEAD
+    for c in head { a.room[at] = c; at += 1 }
+    for i in a.from..a.from + a.n {
+        let c = a.room[i]
+        at += escape_at(mut a.room, at, c)
+    }
+    a.room[at] = '"'
+    a.room[at + 1] = '}'
+    at += 2
+    let n = (at - start - HEADER).to_u32()
+    for i in 0u32..4 { a.room[start + i.to_u64()] = (n >> (i * 8) & 0xff).to_u8() }
+    a.room.view_range(start, at)
+}

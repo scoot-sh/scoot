@@ -1,0 +1,224 @@
+/// scoot on a real screen: the seat, the card and the rules of `monitor` put
+/// together. Nothing here was ever run: see SCREENS.md for what to try.
+namespace scoot.tty
+
+pub struct Tty {
+    seat: scoot.seatd.Seat
+    card: scoot.drm.Card
+    now: scoot.drm.Screen
+    pub monitor: scoot.monitor.Monitor
+    buffers: [scoot.drm.Dumb; 2]
+    /// Read by the screen until it was given a new one.
+    old: Vec<scoot.drm.Dumb> = []
+    wanted: Option<(u32, u32)>
+    /// Nothing is plugged in.
+    held: bool = false
+    uevents: i32
+    /// Which of the four descriptors are readable.
+    ready: [bool; 4] = [false; 4]
+    /// When the last flip was asked for.
+    since: u64 = 0
+    /// The size changed: `fit` must be called.
+    pub resized: bool = false
+}
+
+/// Why there is no screen.
+pub struct NoScreen { pub why: str }
+
+/// The cards to try: the one named, or all, the one the machine started with
+/// first.
+priv fn cards(named: str) -> Vec<str> needs { std.sys.Fs } {
+    if !named.is_empty() { return [named.clone()] }
+    let all: Vec<str> = []
+    let first = ""
+    for n in 0u32..16 {
+        let path = "/dev/dri/card${n}"
+        if !(std.sys.Fs.exists(path) ?? false) { continue }
+        let boots = std.sys.Fs.read_text("/sys/class/drm/card${n}/device/boot_vga") ?? ""
+        if first.is_empty() && boots.starts_with("1") { first = path } else { all.push(path) }
+    }
+    if first.is_empty() { return all }
+    let ordered: Vec<str> = [first]
+    for path in all { ordered.push(path.clone()) }
+    ordered
+}
+
+pub fn Tty.open(named: str, wanted: Option<(u32, u32)>) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { NoScreen, std.os.Errno } {
+    let seat = try { scoot.seatd.Seat.open()? } catch {
+        scoot.seatd.NoSeat { why } => fail NoScreen { why }
+        _ => ?
+    }
+    let tried = ""
+    for path in cards(named) {
+        let fd = seat.take(path)
+        if fd < 0 { tried = "${tried}; the seat does not give ${path}"; continue }
+        let card = scoot.drm.Card.new(fd)?
+        let found = card.look(wanted, false) ?? []
+        let now = try { found.remove(0)? } catch { std.NotFound { .. } => {
+            card.close()
+            seat.give(fd)
+            tried = "${tried}; ${path} has no screen that can be driven"
+            continue
+        } }
+        if wanted is .Some(size) && size != (now.at.width, now.at.height) {
+            std.sys.Stdio.eprintln("scoot: ${now.name} has no ${size.0}x${size.1}; it stays at ${now.at.width}x${now.at.height}")
+        }
+        let whole = scoot.world.Rect.sized(0, 0, now.at.width.to_i64(), now.at.height.to_i64())
+        let buffers = pair(mut card, now.at.width, now.at.height)?
+        let uevents = scootkit.sys.uevents() ?? -1
+        return Tty { seat: move seat, card: move card, now: move now, monitor: scoot.monitor.Monitor.new(whole), buffers, wanted, uevents }
+    }
+    seat.close()
+    fail NoScreen { why: if tried.is_empty() { "there is no /dev/dri/card*" } else { tried[2..].clone() } }
+}
+
+priv fn pair(mut card: scoot.drm.Card, width: u32, height: u32) -> [scoot.drm.Dumb; 2] needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let a = card.buffer(width, height)?
+    let b = try { card.buffer(width, height)? } catch { std.os.Errno { code } => {
+        card.free(a)
+        fail std.os.Errno { code }
+    } }
+    [a, b]
+}
+
+pub fn Tty.size(t: Tty) -> (i64, i64) { (t.now.at.width.to_i64(), t.now.at.height.to_i64()) }
+
+pub fn Tty.name(t: Tty) -> str { t.now.name.clone() }
+
+/// The seat, the input devices, the card, and what is plugged in.
+pub fn Tty.descriptors(t: Tty) -> [i32; 4] needs { scoot.seatd.Libs } {
+    let (seat, input) = t.seat.descriptors()
+    // The card's belongs to someone else while the seat does.
+    [seat, input, if t.monitor.awake { t.card.fd } else { -1 }, t.uevents]
+}
+
+pub fn Tty.readable(mut t: Tty, ready: [bool; 4]) { t.ready = ready }
+
+/// What happened next, of all that is in.
+pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Libs, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio } {
+    if t.ready[0] {
+        t.ready[0] = false
+        if !t.seat.hear() { std.sys.Stdio.eprintln("scoot: the seat is gone"); return .Some(.Close) }
+        if t.seat.changed() is .Some(ours) {
+            if ours {
+                t.seat.settle()
+                t.monitor.wake()
+                // Whatever was plugged meanwhile, nobody told.
+                t.look()
+            } else {
+                // Before the seat hears that it may have the screen.
+                t.monitor.sleep()
+                t.seat.settle()
+                return .Some(.LetGo)
+            }
+        }
+    }
+    if t.ready[1] {
+        t.ready[1] = false
+        t.seat.read()
+    }
+    if t.seat.next(t.now.at.width, t.now.at.height) is .Some(i) { return .Some(i) }
+    if t.ready[2] {
+        t.ready[2] = false
+        let news: [u8; 1024] = [0; 1024]
+        let got = std.os.Libc.read(t.card.fd, mut news) ?? 0
+        let any = false
+        if got > 0 { for n in scoot.drm.shown(news[..got.to_u64()]) { if t.monitor.landed(n) { any = true } } }
+        if any { return .Some(.Shown) }
+    }
+    if t.ready[3] {
+        t.ready[3] = false
+        let news: [u8; 4096] = [0; 4096]
+        let any = false
+        while true {
+            let got = std.os.Libc.read(t.uevents, mut news) ?? 0
+            if got <= 0 { break }
+            if is_about_screens(news[..got.to_u64()]) { any = true }
+        }
+        if any && t.monitor.awake { t.look() }
+    }
+    .None
+}
+
+/// Whether a kernel event, strings with a NUL after each, is about a card.
+pub fn is_about_screens(event: [u8]) -> bool {
+    for line in std.text.from_utf8_lossy(event).split("\0") { if line == "SUBSYSTEM=drm" { return true } }
+    false
+}
+
+/// Looks at what is plugged in, and follows it.
+priv fn Tty.look(mut t: Tty) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
+    let found = try { t.card.look(t.wanted, true)? } catch { std.os.Errno { code } => {
+        std.sys.Stdio.eprintln("scoot: cannot ask what is plugged in: ${std.os.Errno.message(std.os.Errno { code })}")
+        return
+    } }
+    let plugged: Vec<scoot.monitor.Plugged> = []
+    for s in found { plugged.push(s.at) }
+    match scoot.monitor.replan(t.now.at, t.held, plugged) {
+        .Keep => {}
+        .Relight => { t.held = false; t.monitor.relight() }
+        .Hold => {
+            if !t.held { std.sys.Stdio.eprintln("scoot: nothing is plugged in; the last frame stays until something is") }
+            t.held = true
+        }
+        .Move { to } => {
+            let new = try { found.remove(to)? } catch { std.NotFound { .. } => return }
+            let buffers = try { pair(mut t.card, new.at.width, new.at.height)? } catch { std.os.Errno { code } => {
+                std.sys.Stdio.eprintln("scoot: no buffers for ${new.name}: ${std.os.Errno.message(std.os.Errno { code })}")
+                return
+            } }
+            for d in t.buffers { t.old.push(d) }
+            t.buffers = buffers
+            t.now = move new
+            t.held = false
+            t.monitor = scoot.monitor.Monitor.new(scoot.world.Rect.sized(0, 0, t.now.at.width.to_i64(), t.now.at.height.to_i64()))
+            t.resized = true
+            std.sys.Stdio.eprintln("scoot: now on ${t.now.name}, ${t.now.at.width} by ${t.now.at.height}")
+        }
+    }
+}
+
+pub enum Gave { Nothing, Waits, Shown }
+
+/// Gives the screen the frame if it can take one.
+pub fn Tty.show(mut t: Tty, frame: [u8], now: u64) -> Gave needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
+    if now.saturating_sub(t.since) > scoot.monitor.LOST_NS { t.monitor.overdue() }
+    let .Some(c) = t.monitor.next() else { return .Nothing }
+    t.buffers[c.buffer].fill(frame, t.now.at.width.to_i64(), c.stale)
+    try {
+        match c.how {
+            .Light => t.card.light(t.now, t.buffers[c.buffer])?
+            .Flip { number } => t.card.flip(t.now, t.buffers[c.buffer], number)?
+        }
+    } catch { std.os.Errno { code } => {
+        t.monitor.refused(c)
+        if !t.monitor.ready() { std.sys.Stdio.eprintln("scoot: the screen refuses frames: ${std.os.Errno.message(std.os.Errno { code })}") }
+        return .Nothing
+    } }
+    t.since = now
+    if !t.monitor.took(c) { return .Waits }
+    // It reads the new one now.
+    for d in t.old { t.card.free(d) }
+    t.old.clear()
+    .Shown
+}
+
+/// Ctrl+Alt+F`vt` was pressed.
+pub fn Tty.switch_to(mut t: Tty, vt: u32) needs { scoot.seatd.Libs, std.sys.Fs, std.sys.Stdio } {
+    let shown = scoot.monitor.shown_terminal(std.sys.Fs.read_text("/sys/class/tty/tty0/active") ?? "")
+    match scoot.monitor.switch_to(t.monitor.awake, vt, shown) {
+        .Ask => if !t.seat.switch_to(vt) { std.sys.Stdio.eprintln("scoot: cannot switch to terminal ${vt}") }
+        .There | .Asleep => {}
+    }
+}
+
+/// Lets go of the screen. The kernel then shows its console again.
+pub fn Tty.close(mut t: Tty) needs { scoot.drm.Kernel, scoot.seatd.Libs, scoot.seatd.Close, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
+    for d in t.old { t.card.free(d) }
+    for d in t.buffers { t.card.free(d) }
+    let fd = t.card.fd
+    t.card.close()
+    t.seat.give(fd)
+    if t.uevents >= 0 { scoot.sys.close(t.uevents) }
+    t.seat.close()
+}

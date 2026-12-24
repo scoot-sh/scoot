@@ -1,0 +1,114 @@
+/// How the panel looks: where things are and how they are painted.
+namespace hand
+
+const WIDTH: i64 = 640
+const HEIGHT: i64 = 448
+
+struct Look {
+    text: scootui.draw.text.Text
+    pictures: Vec<Vec<u8>> = []
+    /// Device pixels for 120 of the app's.
+    size: i64 = 120
+}
+
+fn Look.new(path: str) -> Look needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+    let l = Look { text: scootui.draw.text.Text.open(path, true)? }
+    for k in 0..items.KINDS { l.pictures.push(turned(items.picture(k))) }
+    l
+}
+
+/// BGRA multiplied by its alpha, from RGBA that is not.
+priv fn turned(rgba: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(rgba.len())
+    for i in 0..rgba.len() / 4 {
+        let a = rgba[i * 4 + 3].to_u32()
+        for c: u64 in [2u64, 1, 0] { out.push(((rgba[i * 4 + c].to_u32() * a + 127) / 255).to_u8()) }
+        out.push(a.to_u8())
+    }
+    out
+}
+
+fn Look.scale(mut l: Look, scale120: i64) { l.size = scale120 }
+
+priv fn Look.px(l: Look, n: i64) -> i64 { (n * l.size + 60) / 120 }
+priv fn Look.rect(l: Look, x: i64, y: i64, w: i64, h: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: l.px(x), y: l.px(y), w: l.px(x + w) - l.px(x), h: l.px(y + h) - l.px(y) } }
+
+fn Look.field(l: Look) -> scootui.draw.geom.Rect { l.rect(12, 12, WIDTH - 24, 46) }
+fn Look.rows(l: Look) -> scootui.draw.geom.Rect { l.rect(12, 66, WIDTH - 24, 46 * items.ROWS.to_i64()) }
+fn Look.row(l: Look, i: i64) -> scootui.draw.geom.Rect { if i < 0 || i >= items.ROWS.to_i64() { scootui.draw.geom.NONE } else { l.rect(12, 66 + 46 * i, WIDTH - 24, 46) } }
+
+/// The row at a place in the app's pixels.
+fn Look.row_at(l: Look, x: i64, y: i64) -> Option<u64> {
+    if x < 12 || x >= WIDTH - 12 || y < 66 || y >= 66 + 46 * items.ROWS.to_i64() { .None } else { .Some(((y - 66) / 46).to_u64()) }
+}
+
+priv const CARD: scootkit.tile.Color = scootkit.tile.Color { r: 30, g: 32, b: 40 }
+priv const EDGE: scootkit.tile.Color = scootkit.tile.Color { r: 70, g: 74, b: 90 }
+priv const FIELD: scootkit.tile.Color = scootkit.tile.Color { r: 44, g: 47, b: 58 }
+priv const CHOSEN: scootkit.tile.Color = scootkit.tile.Color { r: 62, g: 88, b: 150 }
+priv const TYPED: scootkit.tile.Color = scootkit.tile.Color { r: 235, g: 236, b: 240 }
+priv const NAME: scootkit.tile.Color = scootkit.tile.Color { r: 225, g: 227, b: 232 }
+
+fn Look.paint(mut l: Look, mut on: scootui.draw.layer.Layer, it: items.Items, query: [u8], stale: scootui.draw.geom.Rect) {
+    if stale.is_empty() { return }
+    let all = scootui.draw.layer.rounded(on.all(), l.px(14))
+    if stale == on.all() {
+        on.fill(scootui.draw.layer.rounded(on.all(), 0), scootui.draw.layer.solid(CARD))
+        on.stroke(all, l.px(1), scootui.draw.layer.solid(EDGE))
+    }
+    let field = l.field()
+    if !stale.meet(field).is_empty() {
+        on.fill(scootui.draw.layer.rounded(field, l.px(10)), scootui.draw.layer.solid(FIELD))
+        let run = scootui.draw.text.Run { em: l.px(18).to_f32(), weight: 400 }
+        let baseline = field.y + l.text.baseline(run.em, field.h)
+        let x = field.x + l.px(12)
+        let words: [u8] = if query.len() == 0 { b"Search"[..] } else { query }
+        l.text.draw(mut on, words, run, 0.0, x, baseline, scootui.draw.layer.solid(TYPED), field)
+        let caret = x + (if query.len() == 0 { 0 } else { l.text.measure(query, run) })
+        on.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: caret, y: field.y + l.px(11), w: l.px(2), h: l.px(24) }, 0), scootui.draw.layer.solid(TYPED))
+    }
+    let run = scootui.draw.text.Run { em: l.px(15).to_f32(), weight: 400 }
+    for i in 0..items.ROWS {
+        let row = l.row(i.to_i64())
+        if stale.meet(row).is_empty() { continue }
+        on.fill(scootui.draw.layer.rounded(row, 0), scootui.draw.layer.solid(CARD))
+        let at = it.first + i
+        if at >= it.found.len() { continue }
+        if at == it.chosen { on.fill(scootui.draw.layer.rounded(row, l.px(10)), scootui.draw.layer.solid(CHOSEN)) }
+        let what = it.found[at]
+        on.picture(l.pictures[what % items.KINDS], 32, row.x + l.px(8), row.y + (row.h - 32) / 2)
+        l.text.draw(mut on, std.bytes.of_str(it.names[what]), run, 0.0, row.x + l.px(52), row.y + l.text.baseline(run.em, row.h), scootui.draw.layer.solid(NAME), row)
+    }
+}
+
+/// The canvas as it goes out: its corners cut, and while it opens `p` of 1
+/// there and lower by what is left.
+fn Look.dress(l: Look, from: scootui.draw.layer.Layer, r: scootui.draw.geom.Rect, p: f32, mut out: Vec<u8>) {
+    out.clear()
+    let (drop, whole, radius) = (((1.0 - p) * l.px(14).to_f32()).round().to_i64(), scootui.draw.layer.level(p), l.px(14))
+    for y in r.y..r.bottom() {
+        let sy = y - drop
+        let bent = sy < radius || sy >= from.height - radius
+        for x in r.x..r.right() {
+            if sy < 0 { out.push_u32_le(0); continue }
+            let c = std.bytes.load_u32_le(from.pixels, ((sy * from.width + x) * 4).to_u64())
+            let a = if bent && (x < radius || x >= from.width - radius) { scootui.draw.layer.of(corner(x, sy, from.width, from.height, radius), whole) } else { whole }
+            out.push_u32_le(if a == 255 { c | 0xff000000 } else { scootui.draw.layer.of(c & 0xff, a) | scootui.draw.layer.of(c >> 8 & 0xff, a) << 8 | scootui.draw.layer.of(c >> 16 & 0xff, a) << 16 | a << 24 })
+        }
+    }
+}
+
+priv fn corner(x: i64, y: i64, w: i64, h: i64, radius: i64) -> u32 {
+    let dx = std.num.max(radius - x, x + 1 - (w - radius)).to_f64() - 0.5
+    let dy = std.num.max(radius - y, y + 1 - (h - radius)).to_f64() - 0.5
+    scootkit.tile.corner(radius, dx, dy)
+}
+
+test "the corners are cut and the middle is whole" {
+    let l = Look { text: scootui.draw.text.Text.none() }
+    let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(640 * 448 * 4), width: 640, height: 448 }
+    let out: Vec<u8> = []
+    l.dress(on, on.all(), 1.0, mut out)
+    assert std.bytes.load_u32_le(out, 0) == 0
+    assert out[(640 * 200 + 320) * 4 + 3] == 255
+}

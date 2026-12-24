@@ -60,6 +60,16 @@ pub struct Refused { pub why: str }
 
 const LONGEST_IDLE: i64 = 86_400
 
+/// Read once, when the session begins.
+pub fn is_for_start(key: str) -> bool { key == "renderer.backend" || key == "tty.gpu" }
+
+/// What such a setting says, if it is not the usual.
+pub fn Options.at_start(o: Options, key: str) -> Option<str> {
+    let .Some(i) = o.later.find_index({ l => l.key == key }) else { return .None }
+    let value = o.later[i].value.clone()
+    .Some(value[1..value.len() - 1].clone())
+}
+
 priv enum Kind {
     /// Beyond 32 bits (or any, if `long`) it is wrong; short of that it is
     /// brought into range. Below 0 is wrong unless `signed`.

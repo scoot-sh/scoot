@@ -1,0 +1,17 @@
+namespace scoot.renderer
+
+test "the flag beats the variable, and a bad variable stops nobody" {
+    assert resolve(.Some(.Cpu), .Some("gpu")) == (.Cpu, "")
+    assert resolve(.None, .Some("gpu")) == (.Gpu, "") && resolve(.None, .None) == (.Auto, "")
+    assert resolve(.None, .Some("foo")).1 == "ignoring SCOOT_RENDERER=foo: expected cpu, gpu or auto; using the default instead"
+    assert resolve(.None, .Some("gles")) == (.Auto, "ignoring SCOOT_RENDERER=gles: gles was renamed to gpu; using the default instead")
+    assert refusal("gpuu") == "invalid --renderer: `gpuu`"
+    assert refusal("pixman") == "invalid --renderer: `pixman was renamed to cpu; use cpu, gpu or auto`"
+}
+
+test "nobody gets the GPU unasked" {
+    for what in [Use.Headless, Use.Nested, Use.Tty] {
+        assert choose(.Cpu, what) == .Cpu { reason: .Requested } && choose(.Gpu, what) == .Gpu
+        assert choose(.Auto, what) is .Cpu { .. }
+    }
+}

@@ -1,0 +1,170 @@
+/// Colors as numbers: how light one is, how it mixes with another, and the
+/// same color by lightness, chroma and hue (Oklab).
+namespace scoot_look
+
+@derive(Copy, Eq)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+pub const WHITE: Rgb = Rgb { r: 255, g: 255, b: 255 }
+pub const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 }
+
+priv fn nibble(b: u8) -> u8 { if b <= '9' { b - '0' } else if b <= 'F' { b - 'A' + 10 } else { b - 'a' + 10 } }
+
+/// The color a `#rrggbb` spells; none for anything else.
+pub fn rgb(hex: str) -> Option<Rgb> {
+    if !is_color(hex) { return .None }
+    let at: [u8; 3] = [0; 3]
+    for i in 0..3 { at[i] = nibble(hex.byte(1 + 2 * i)) * 16 + nibble(hex.byte(2 + 2 * i)) }
+    .Some(Rgb { r: at[0], g: at[1], b: at[2] })
+}
+
+const DIGITS: [u8; 16] = b"0123456789abcdef"
+
+priv fn push_byte_hex(mut out: str, b: u8) {
+    out.push_byte(DIGITS[(b >> 4).to_u64()])
+    out.push_byte(DIGITS[(b & 15).to_u64()])
+}
+
+pub fn Rgb.hex(c: Rgb) -> str {
+    let out = "#"
+    for b in [c.r, c.g, c.b] { push_byte_hex(mut out, b) }
+    out
+}
+
+/// The color with an alpha after it.
+pub fn Rgb.hex_alpha(c: Rgb, alpha: u8) -> str {
+    let out = c.hex()
+    push_byte_hex(mut out, alpha)
+    out
+}
+
+/// A share of one as a byte.
+pub fn alpha_byte(share: f64) -> u8 { if share.is_nan() { 255 } else { (std.f64.clamp(share, 0.0, 1.0) * 255.0).round().to_u8() } }
+
+/// `toward` parts of 255 of `over` on top of `under`.
+pub fn blend(under: Rgb, over: Rgb, toward: u8) -> Rgb { Rgb { r: blend_byte(under.r, over.r, toward), g: blend_byte(under.g, over.g, toward), b: blend_byte(under.b, over.b, toward) } }
+
+priv fn blend_byte(under: u8, over: u8, toward: u8) -> u8 {
+    let t = toward.to_u32()
+    ((under.to_u32() * (255 - t) + over.to_u32() * t + 127) / 255).to_u8()
+}
+
+/// The WCAG 2 definition, whose cut is this and not sRGB's own.
+priv fn wcag(byte: u8) -> f64 {
+    let c = byte.to_f64() / 255.0
+    if c <= 0.03928 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+pub fn Rgb.luminance(c: Rgb) -> f64 { 0.2126 * wcag(c.r) + 0.7152 * wcag(c.g) + 0.0722 * wcag(c.b) }
+
+/// How well one is read on the other, from 1 to 21.
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let (x, y) = (a.luminance(), b.luminance())
+    (std.f64.max(x, y) + 0.05) / (std.f64.min(x, y) + 0.05)
+}
+
+/// The two ends of the soft gradient a surface is filled with.
+pub fn gradient(surface: Rgb) -> [Rgb; 2] {
+    [surface, if surface.luminance() < 0.5 { blend(surface, WHITE, 26) } else { blend(surface, BLACK, 20) }]
+}
+
+/// Lightness, and two axes of color.
+@derive(Copy, Eq)
+pub struct Lab { pub l: f64, pub a: f64, pub b: f64 }
+
+/// The same by chroma and hue in degrees.
+@derive(Copy, Eq)
+pub struct Lch { pub l: f64, pub c: f64, pub h: f64 }
+
+pub fn linear_of(v: f64) -> f64 { if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) } }
+
+pub fn byte_of(v: f64) -> u8 {
+    let x = std.f64.clamp(v, 0.0, 1.0)
+    let y = if x <= 0.0031308 { 12.92 * x } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+    std.f64.clamp((y * 255.0 + 0.5).floor(), 0.0, 255.0).to_u8()
+}
+
+pub fn lab_of(r: f64, g: f64, b: f64) -> Lab {
+    let l = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let m = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let s = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    Lab {
+        l: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        a: 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        b: 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    }
+}
+
+pub fn Rgb.lab(c: Rgb) -> Lab { lab_of(linear_of(c.r.to_f64() / 255.0), linear_of(c.g.to_f64() / 255.0), linear_of(c.b.to_f64() / 255.0)) }
+
+pub fn Lab.linear(c: Lab) -> [f64; 3] {
+    let x = c.l + 0.3963377774 * c.a + 0.2158037573 * c.b
+    let y = c.l - 0.1055613458 * c.a - 0.0638541728 * c.b
+    let z = c.l - 0.0894841775 * c.a - 1.291485548 * c.b
+    let (x3, y3, z3) = (x * x * x, y * y * y, z * z * z)
+    [
+        4.0767416621 * x3 - 3.3077115913 * y3 + 0.2309699292 * z3,
+        -1.2684380046 * x3 + 2.6097574011 * y3 - 0.3413193965 * z3,
+        -0.0041960863 * x3 - 0.7034186147 * y3 + 1.707614701 * z3,
+    ]
+}
+
+priv fn within(v: [f64; 3], slack: f64) -> bool {
+    for x in v { if !(x >= -slack && x <= 1.0 + slack) { return false } }
+    true
+}
+
+pub struct Fitted { pub color: Rgb, pub chroma: f64 }
+
+/// The color in sRGB, its chroma lowered until it fits, and the chroma left.
+pub fn Lch.fit(c: Lch, slack: f64) -> Fitted {
+    let l = std.f64.clamp(c.l, 0.0, 1.0)
+    let turn = c.h * std.f64.PI / 180.0
+    let (x, y) = (turn.cos(), turn.sin())
+    let kept = c.c
+    let v = Lab { l, a: kept * x, b: kept * y }.linear()
+    if !within(v, slack) {
+        let (low, high): (f64, f64) = (0.0, c.c)
+        for _ in 0..24 {
+            let mid = (low + high) / 2.0
+            if within(Lab { l, a: mid * x, b: mid * y }.linear(), slack) { low = mid } else { high = mid }
+        }
+        kept = low
+        v = Lab { l, a: low * x, b: low * y }.linear()
+    }
+    Fitted { color: Rgb { r: byte_of(v[0]), g: byte_of(v[1]), b: byte_of(v[2]) }, chroma: kept }
+}
+
+/// The slack the shell's own colors are fitted with.
+const SHELL_SLACK: f64 = 0.0001
+
+pub fn wrap_hue(h: f64) -> f64 {
+    let w = h % 360.0
+    if w < 0.0 { w + 360.0 } else { w }
+}
+
+/// The short way round from one hue to another.
+pub fn hue_delta(from: f64, to: f64) -> f64 {
+    let d = (to - from) % 360.0
+    if d > 180.0 { d - 360.0 } else if d <= -180.0 { d + 360.0 } else { d }
+}
+
+pub fn Rgb.lch(c: Rgb) -> Lch {
+    let v = c.lab()
+    Lch { l: v.l, c: std.f64.hypot(v.a, v.b), h: wrap_hue(std.f64.atan2(v.b, v.a) * 57.295_779_513_082_32) }
+}
+
+/// The color with `share` of its chroma; itself from one up.
+pub fn Rgb.muted(c: Rgb, share: f64) -> Rgb {
+    if share.is_nan() || share >= 1.0 { return c }
+    let v = c.lch()
+    Lch { l: v.l, c: v.c * std.f64.max(share, 0.0), h: v.h }.fit(SHELL_SLACK).color
+}
+
+/// The color turned `share` of the way to a hue.
+pub fn Rgb.turned(c: Rgb, hue: f64, share: f64) -> Rgb {
+    if !hue.is_finite() { return c }
+    let t = if share.is_nan() { 0.0 } else { std.f64.clamp(share, 0.0, 1.0) }
+    let v = c.lch()
+    Lch { l: v.l, c: v.c, h: wrap_hue(v.h + hue_delta(v.h, wrap_hue(hue)) * t) }.fit(SHELL_SLACK).color
+}

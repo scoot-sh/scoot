@@ -1,28 +1,77 @@
-/// Turning scrolling into steps for the keys that are bound to it.
+/// A real wheel or touchpad: one frame of scrolling as it was felt, passed on
+/// whole.
 namespace scoot.wheel
 
-/// A pause that long starts a step over.
-const REST_NS: u64 = 300_000_000
-/// However far one event goes.
-const MOST: i64 = 8
+/// One direction.
+@derive(Copy, Eq, Hash, Show)
+pub struct Turn {
+    /// In 256ths of a pixel; `.Some(0)` is a finger lifted.
+    pub by: Option<i32> = .None
+    /// In 120ths of a click.
+    pub fine: i32 = 0
+    pub stop: bool = false
+    /// The device moved the other way than what it scrolls.
+    pub inverted: bool = false
+}
 
-/// What is left over of each axis: across, then down. A wheel counts in
-/// 120ths of a click, anything else in pixels.
-pub struct Wheel { priv left: [f64; 2] = [0.0, 0.0], priv clicks: [bool; 2] = [false, false], priv last: [u64; 2] = [0, 0] }
+@derive(Copy, Eq, Hash, Show)
+pub struct Wheel {
+    /// As wl_pointer numbers them.
+    pub source: Option<u32> = .None
+    /// Down, then across, as wl_pointer numbers them.
+    pub turns: [Turn; 2] = [Turn {}; 2]
+}
 
-pub fn Wheel.new() -> Wheel { Wheel {} }
+pub fn Wheel.moved(mut w: Wheel, axis: u32, by: i32) { if axis < 2 { w.turns[axis].by = .Some((w.turns[axis].by ?? 0).saturating_add(by)) } }
 
-pub fn Wheel.rest(mut w: Wheel, axis: u64) { w.left[axis] = 0.0 }
+/// A host says clicks one way or the other; the finer one counts.
+pub fn Wheel.clicked(mut w: Wheel, axis: u32, clicks: i32) { if axis < 2 && w.turns[axis].fine == 0 { w.turns[axis].fine = clicks.saturating_mul(120) } }
 
-/// How many steps of `step` this makes with what was left. Turning back
-/// starts anew; an action that happens `once` has one step an event.
-pub fn Wheel.turn(mut w: Wheel, axis: u64, by: f64, clicks: bool, step: f64, once: bool, now: u64) -> i64 {
-    if !by.is_finite() || by == 0.0 { return 0 }
-    if now.saturating_sub(w.last[axis]) > REST_NS || w.clicks[axis] != clicks || w.left[axis] * by < 0.0 { w.left[axis] = 0.0 }
-    w.last[axis] = now
-    w.clicks[axis] = clicks
-    let all = w.left[axis] + by
-    let whole = std.f64.floor(std.f64.abs(all) / step)
-    w.left[axis] = all - whole * step * (if all < 0.0 { -1.0 } else { 1.0 })
-    std.num.min(std.f64.to_i64(std.num.min(whole, 1.0e6)), if once { 1 } else { MOST })
+pub fn Wheel.stepped(mut w: Wheel, axis: u32, fine: i32) { if axis < 2 { w.turns[axis].fine = fine } }
+
+pub fn Wheel.stopped(mut w: Wheel, axis: u32) { if axis < 2 { w.turns[axis].stop = true } }
+
+pub fn Wheel.directed(mut w: Wheel, axis: u32, inverted: bool) { if axis < 2 { w.turns[axis].inverted = inverted } }
+
+pub fn Wheel.from(mut w: Wheel, source: u32) { if source <= scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT { w.source = .Some(source) } }
+
+/// The frame is over: what clients should hear, if anything, and the next one
+/// starts empty.
+pub fn Wheel.take(mut w: Wheel) -> Option<Wheel> {
+    let all = w
+    w = Wheel {}
+    let any = false
+    for i in 0..2 {
+        // Only a finger promises that nothing means it was lifted.
+        if all.turns[i].by == .Some(0) && all.source == .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER) { all.turns[i].stop = true }
+        if (all.turns[i].by ?? 0) == 0 { all.turns[i].by = .None }
+        if all.turns[i].by is .Some(_) || all.turns[i].fine != 0 || all.turns[i].stop { any = true }
+    }
+    if any { .Some(all) } else { .None }
+}
+
+namespace scoot.world
+
+/// Scrolls what the pointer is on.
+pub fn World.roll(mut w: World, time: u32, wheel: scoot.wheel.Wheel) {
+    let at = w.seat.pointer
+    if !w.has_id(at) { return }
+    for i in 0..w.clients[at.client].pointers.len() {
+        let to = w.to(at.client, w.clients[at.client].pointers[i])
+        if wheel.source is .Some(s) {
+            if to.version >= 6 || s < scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT { scoot.wl_pointer.send_axis_source(mut w.clients[at.client].out, to, s) }
+        }
+        // Across first, as Rust has it.
+        for k in 0u32..2 {
+            let axis = 1 - k
+            let t = wheel.turns[axis]
+            if t.by is .Some(_) && to.version >= 9 { scoot.wl_pointer.send_axis_relative_direction(mut w.clients[at.client].out, to, axis, if t.inverted { 1 } else { 0 }) }
+            if t.fine != 0 {
+                if to.version >= 8 { scoot.wl_pointer.send_axis_value120(mut w.clients[at.client].out, to, axis, t.fine) } else if t.fine / 120 != 0 { scoot.wl_pointer.send_axis_discrete(mut w.clients[at.client].out, to, axis, t.fine / 120) }
+            }
+            if t.by is .Some(by) { scoot.wl_pointer.send_axis(mut w.clients[at.client].out, to, time, axis, by) }
+            if t.stop { scoot.wl_pointer.send_axis_stop(mut w.clients[at.client].out, to, time, axis) }
+        }
+        scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
+    }
 }

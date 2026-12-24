@@ -1,0 +1,10 @@
+# The Rust half of bg-ways.sh, built by it beside a copy of the repository.
+[package]
+name = "ways"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+# DEPS

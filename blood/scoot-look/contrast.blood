@@ -1,0 +1,182 @@
+/// Whether a look can be read: every pair of colors that text and marks are
+/// drawn in, and the see-through surfaces over the worst wallpaper there is.
+namespace scoot_look
+
+pub struct Pair {
+    pub name: str
+    pub foreground: str
+    pub background: str
+    pub ratio: f64
+    pub least: f64
+    /// Below the least, the look is refused and not only warned about.
+    pub refuses: bool
+    pub fix: str = ""
+}
+
+pub fn Pair.low(p: Pair) -> bool { p.ratio < p.least }
+
+/// Cut, not rounded, so a pair just under its bar never reads as on it.
+pub fn ratio_text(ratio: f64) -> str {
+    let cut = (ratio * 100.0 + 0.000_000_001).trunc() / 100.0
+    std.text.fmt_f64_fixed(cut, 2)
+}
+
+pub fn Pair.told(p: Pair) -> str {
+    let hint = if p.fix == "" { "" } else { ": ${p.fix}" }
+    "${p.name} is ${ratio_text(p.ratio)} (bar ${plain_text(p.least)})${hint}"
+}
+
+/// Ink, ground, the least contrast, and whether a stranger's look must have it.
+const PAIRS: [(str, str, f64, bool); 5] = [
+    ("foreground", "background", 4.5, true), ("accent-fg", "accent", 4.5, true), ("accent", "background", 3.0, true), ("focus", "background", 3.0, true),
+    ("dim", "background", 3.0, false),
+]
+const MARKS: [(str, str, f64, bool); 2] = [("border", "background", 3.0, false), ("urgent", "background", 3.0, false)]
+
+pub fn Look.pairs(l: Look, origin: Origin) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for (ink, ground, least, must) in PAIRS { l.add_pair(mut out, ink, ground, least, must && origin.strict()) }
+    let dim = l.color("dim")
+    let surface = l.color("surface")
+    let ends = gradient(surface)
+    let soft = l.text("effects", "fill") == "gradient" && contrast(dim, ends[1]) < contrast(dim, surface)
+    out.push(Pair {
+        name: "dim/surface", foreground: l.ink("dim").to_owned(), background: if soft { ends[1].hex() } else { l.ink("surface").to_owned() },
+        ratio: contrast(dim, if soft { ends[1] } else { surface }), least: 4.5, refuses: false,
+    })
+    for (ink, ground, least, must) in MARKS { l.add_pair(mut out, ink, ground, least, must) }
+    if l.t.has("shape", "ring-chroma") {
+        let ring = l.ring()
+        out.push(Pair {
+            name: "ring/background", foreground: ring.clone(), background: l.ink("background").to_owned(),
+            ratio: contrast(rgb(ring) ?? BLACK, l.color("background")), least: 3.0, refuses: origin.strict(),
+        })
+    }
+    l.add_states(mut out, origin.strict())
+    l.add_see_through(mut out, origin == .Shipped)
+    out
+}
+
+priv fn Look.add_pair(l: Look, mut out: Vec<Pair>, ink: str, ground: str, least: f64, refuses: bool) {
+    out.push(Pair {
+        name: "${ink}/${ground}", foreground: l.ink(ink).to_owned(), background: l.ink(ground).to_owned(),
+        ratio: contrast(l.color(ink), l.color(ground)), least, refuses,
+    })
+}
+
+priv fn fills(ground: Rgb, style: str) -> [Rgb; 2] { if style == "gradient" { gradient(ground) } else { [ground, ground] } }
+
+/// Text and marks on the tints of a button in the bar's popups.
+priv fn Look.add_states(l: Look, mut out: Vec<Pair>, refuses: bool) {
+    let grounds = fills(rgb(l.in_app("scootbar", "background")) ?? BLACK, l.bar_fill())
+    let tints: [(str, str, f64); 4] = [("foreground", "hover", 4.5), ("foreground", "pressed", 4.5), ("accent", "selected", 3.0), ("accent", "pressed", 3.0)]
+    for (role, state, least) in tints {
+        let .Some(step) = l.step(state, "scootbar") else { return }
+        let ink = l.in_app("scootbar", role).clone()
+        let c = rgb(ink) ?? BLACK
+        let worst = blend(grounds[0], step.ink, step.alpha)
+        let other = blend(grounds[1], step.ink, step.alpha)
+        if contrast(c, other) < contrast(c, worst) { worst = other }
+        out.push(Pair { name: "${role}/state-${state}", foreground: ink, background: worst.hex(), ratio: contrast(c, worst), least, refuses })
+    }
+}
+
+pub struct Worst { pub ratio: f64, pub ground: Rgb }
+
+/// The least contrast `ink` can have on `fill` that lets some of any picture
+/// through. The picture only has to be as light as the ink: when a gray can
+/// be, that gray is the worst; else pure white or pure black is.
+pub fn worst_over(ink: Rgb, fill: Rgb, alpha: u8) -> Worst {
+    let (light, dark) = (blend(WHITE, fill, alpha), blend(BLACK, fill, alpha))
+    let l = ink.luminance()
+    if l >= light.luminance() { return Worst { ratio: contrast(ink, light), ground: light } }
+    if l <= dark.luminance() { return Worst { ratio: contrast(ink, dark), ground: dark } }
+    // Lighter grays only make lighter grounds, so the nearest is found by halving.
+    let (low, high): (u32, u32) = (0, 255)
+    while high - low > 1 {
+        let mid = (low + high) / 2
+        if blend(gray(mid), fill, alpha).luminance() <= l { low = mid } else { high = mid }
+    }
+    let (under, above) = (blend(gray(low), fill, alpha), blend(gray(high), fill, alpha))
+    let near = if (above.luminance() - l).abs() < (under.luminance() - l).abs() { above } else { under }
+    Worst { ratio: contrast(ink, near), ground: near }
+}
+
+priv fn gray(v: u32) -> Rgb { Rgb { r: v.to_u8(), g: v.to_u8(), b: v.to_u8() } }
+
+priv fn worst_on(ink: Rgb, grounds: [Rgb; 2], alpha: u8) -> Worst {
+    let (a, b) = (worst_over(ink, grounds[0], alpha), worst_over(ink, grounds[1], alpha))
+    if b.ratio < a.ratio { b } else { a }
+}
+
+/// A surface the wallpaper can show through, and what is written on it.
+pub struct Glass {
+    pub name: str
+    pub key: str
+    pub opacity: f64
+    pub grounds: [Rgb; 2]
+    pub inks: Vec<Ink>
+}
+
+pub struct Ink { pub name: str, pub color: str, pub least: f64, pub must: bool }
+
+pub fn Look.glasses(l: Look) -> [Glass; 3] {
+    let (text, dim) = (l.ink("foreground"), l.ink("dim"))
+    let bar: Vec<Ink> = [
+        Ink { name: "foreground", color: l.in_app("scootbar", "foreground").clone(), least: 4.5, must: true },
+        Ink { name: "dim", color: dim.to_owned(), least: 3.0, must: false },
+    ]
+    if l.t.text("apps.scootbar", "workspaces.inactive-color") is .Some(c) { bar.push(Ink { name: "inactive workspace", color: c.to_owned(), least: 3.0, must: false }) }
+    [
+        Glass {
+            name: "bar", key: if l.t.has("apps.scootbar", "bar.opacity") { "[apps.scootbar] \"bar.opacity\"" } else { "[opacity] bar" },
+            opacity: l.bar_opacity(), grounds: fills(rgb(l.in_app("scootbar", "background")) ?? BLACK, l.bar_fill()), inks: bar,
+        },
+        Glass {
+            name: "terminal", key: "[opacity] terminal", opacity: l.real("opacity", "terminal"), grounds: fills(l.color("background"), ""),
+            inks: [Ink { name: "foreground", color: text.to_owned(), least: 4.5, must: true }],
+        },
+        Glass {
+            name: "popup", key: "[opacity] popups", opacity: l.real("opacity", "popups"), grounds: fills(l.color("surface"), l.text("effects", "fill")),
+            inks: [Ink { name: "foreground", color: text.to_owned(), least: 4.5, must: true }, Ink { name: "dim", color: dim.to_owned(), least: 4.5, must: false }],
+        },
+    ]
+}
+
+/// The least alpha from which everything on the surface can be read.
+priv fn Glass.legible(g: Glass) -> Option<u8> {
+    for a in 0..256u32 {
+        let alpha = a.to_u8()
+        let ok = true
+        for ground in g.grounds { for i in g.inks { if ok && worst_over(rgb(i.color) ?? BLACK, ground, alpha).ratio < i.least { ok = false } } }
+        if ok { return .Some(alpha) }
+    }
+    .None
+}
+
+/// The opacity to raise the surface to, in hundredths; none when it can be
+/// read as it is, or when no opacity is enough.
+pub fn Glass.floor(g: Glass) -> Option<f64> {
+    let now = alpha_byte(g.opacity)
+    if now == 255 { return .None }
+    let .Some(least) = g.legible() else { return .None }
+    if now >= least { return .None }
+    let cents = (least.to_f64() / 255.0 * 100.0).ceil()
+    while cents < 100.0 && alpha_byte(cents / 100.0) < least { cents += 1.0 }
+    .Some(cents / 100.0)
+}
+
+priv fn Look.add_see_through(l: Look, mut out: Vec<Pair>, refuses: bool) {
+    for g in l.glasses() {
+        let alpha = alpha_byte(g.opacity)
+        if alpha == 255 { continue }
+        for i in g.inks {
+            let worst = worst_on(rgb(i.color) ?? BLACK, g.grounds, alpha)
+            let fix = ""
+            if worst.ratio < i.least {
+                fix = if g.floor() is .Some(f) { "raise ${g.key} to at least ${plain_text(f)}" } else { "no opacity is enough: move the text color further from the fill" }
+            }
+            out.push(Pair { name: "${i.name}/${g.name} over any wallpaper", foreground: i.color.clone(), background: worst.ground.hex(), ratio: worst.ratio, least: i.least, refuses: refuses && i.must, fix })
+        }
+    }
+}

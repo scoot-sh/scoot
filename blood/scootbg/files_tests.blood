@@ -1,0 +1,100 @@
+/// What goes to the disk: the state file, the folders of copies, the cache's
+/// names, a slideshow's directory.
+namespace scootbg
+
+priv fn a_place(name: str) -> str needs { scootkit.sys.Sys } { "/tmp/blood-bg-test-${scootkit.sys.Sys.getpid()}-${name}" }
+
+priv fn read_it(file: str) -> str needs { std.os.Libc } {
+    let bytes = std.bytes.Bytes.new()
+    std.os.read_file(file, mut bytes) catch { _ => return "(none)" }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+test "a file is written whole, in a directory of its user's own" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let place = a_place("whole")
+        let file = "${place}/a/b"
+        let _ = try write_whole(file, b"one")
+        assert read_it(file) == "one"
+        let _ = try write_whole(file, b"two")
+        let names = std.os.list_dir("${place}/a") catch { _ => [] }
+        assert read_it(file) == "two" && names.len() == 1
+        let st = std.os.stat_bytes(std.bytes.of_str(file)) catch { _ => return }
+        assert std.sys.stat_mode(st) & 0x1ff == 0o600
+        assert (try write_whole("/proc/none/x", b"")) is .Err(_)
+        // What cannot be put in its place is not left lying about.
+        assert (try write_whole("${place}/a", b"x")) is .Err(_)
+        let left = std.os.list_dir(place) catch { _ => [] }
+        assert left.len() == 1
+        let _ = try std.os.remove_all(place)
+    }
+}
+
+test "the index names the copies that are there, and only those" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let place = a_place("copies")
+        let words: Vec<str> = []
+        let f = Folder.open(.Lock, place, mut words)
+        let red = Origin { content: .Plain { color: Color { r: 255, g: 0, b: 0 } } }
+        f.put(2, "B", red, b"bb", -1, 0, 0, mut words)
+        f.put(1, "A", red, b"aa", -1, 0, 0, mut words)
+        f.put(3, "x:y", red, b"cc", -1, 0, 0, mut words)
+        f.put(4, "t\tb", red, b"cc", -1, 0, 0, mut words)
+        f.flush(mut words)
+        assert read_it("${place}/index") == "A\t${place}/output-0.png\nB\t${place}/output-1.png\n"
+        assert read_it("${place}/output-0.png") == "aa" && read_it("${place}/output-2.png") == "(none)" && read_it("${place}/output-3.png") == "(none)"
+        assert f.has(1, "A", red) && !f.has(1, "A", Origin { content: .Picture { made: 3 } }) && !f.has(1, "C", red)
+        let file = std.os.into_raw(scootkit.sys.memfd(20000) catch { _ => return })
+        let _ = try scootkit.sys.pwrite(file, b"XYZ", 17000)
+        f.put(1, "A", red, b"head", file, 0, 17003, mut words)
+        assert read_it("${place}/output-0.png").len() == 17007 && read_it("${place}/output-0.png").ends_with("XYZ")
+        f.remove(2)
+        f.flush(mut words)
+        assert read_it("${place}/index") == "A\t${place}/output-0.png\n" && read_it("${place}/output-1.png") == "(none)" && words.len() == 0
+        // A new daemon starts with none.
+        let again = Folder.open(.Lock, place, mut words)
+        assert read_it("${place}/output-0.png") == "(none)"
+        again.close()
+        assert !scootkit.sys.exists(place)
+    }
+}
+
+test "why a download failed is said in one line" {
+    let url = "http://h/a"
+    assert curl_failure(url, 22 << 8, "x\ncurl: (22) 404 \n") == "cannot fetch \"http://h/a\": `curl` exited 22: curl: (22) 404"
+    assert curl_failure(url, 6 << 8, "") == "cannot fetch \"http://h/a\": `curl` exited 6: (nothing resolves that host)"
+    assert curl_failure(url, 28 << 8, "slow") == "cannot fetch \"http://h/a\": `curl` exited 28: slow (nothing answered in time)"
+    assert curl_failure(url, 9, "") == "cannot fetch \"http://h/a\": `curl` exited killed"
+    assert curl_failure(url, 63 << 8, "x").starts_with("the download is larger than the 33554432 bytes")
+    let long = ""
+    for _ in 0..300 { long.push("é") }
+    let said = curl_failure(url, 256, "a${long}")
+    assert said.ends_with("é...") && said.len() < 560
+    assert cached_at("/c", "abc") == "/c/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+test "a slideshow goes round all its files, in order or drawn once each" {
+    let files: Vec<str> = ["a", "b", "c", "d"]
+    let s = Slideshow { of: Slides { dir: "/d", every: 60, shuffle: false, style: Style {} }, output: .Some("A"), entrance: AT_ONCE, files: files.clone(), at: 1, due: 60_000_000_000 }
+    let seen = ""
+    for i in 0..5u64 {
+        let w = s.next((i + 1) * 70_000_000_000)
+        if w.show is .Some(.Picture { picture }) { seen.push(picture.path) }
+        assert w.output == .Some("A") && s.due == (i + 1) * 70_000_000_000 + 60_000_000_000
+    }
+    assert seen == "bcdab"
+    verify.property(seed: 81, trials: 300) { mut t =>
+        let draws: Vec<u64> = []
+        for _ in 0..4 { draws.push(t.pick(1 << 40)) }
+        let mixed = shuffled(files, draws)
+        mixed.sort()
+        mixed == files
+    }
+    let orders: Vec<str> = []
+    for a in 0..4u64 { for b in 0..3u64 { for c in 0..2u64 {
+        let o = ""
+        for x in shuffled(files, [a, b, c, 0]) { o.push(x) }
+        if !orders.contains(o) { orders.push(o) }
+    } } }
+    assert orders.len() == 24
+}

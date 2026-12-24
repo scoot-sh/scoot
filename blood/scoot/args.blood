@@ -1,0 +1,78 @@
+/// The command line, with the Rust version's words for what is wrong with it.
+namespace scoot.args
+
+pub struct Args {
+    pub what: scoot.renderer.Use = .Headless
+    /// The card and the size, for a real screen.
+    pub card: str = ""
+    pub mode: Option<(u32, u32)> = .None
+    pub width: u64 = 1600
+    pub height: u64 = 1000
+    pub socket: str = ""
+    /// The settings, instead of the usual file.
+    pub config: str = ""
+    pub renderer: Option<scoot.renderer.Request> = .None
+    pub command: Vec<str> = []
+}
+
+pub struct Wrong { pub why: str }
+
+/// `.None` when it only asks for help.
+pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
+    if args.is_empty() || args[0] == "--help" || args[0] == "-h" { return .None }
+    let o = Args {}
+    match args[0] {
+        "--headless" => {}
+        "--nested" => { o.what = .Nested }
+        "--tty" => { o.what = .Tty }
+        _ => fail Wrong { why: "unknown argument `${args[0]}` (try --help)" }
+    }
+    let i: u64 = 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        if flag == "--" {
+            for k in i + 1..args.len() { o.command.push(args[k].clone()) }
+            return .Some(o)
+        }
+        let needs = match flag {
+            "--width" | "--height" => flag.clone()
+            "--gpu" | "--socket" | "--config" => "a path after ${flag}"
+            "--mode" => "a WxH size after --mode"
+            "--renderer" => "cpu, gpu or auto after --renderer"
+            _ => fail Wrong { why: "unknown argument `${flag}` (try --help)" }
+        }
+        if i + 1 == args.len() { fail Wrong { why: "missing ${needs} (try --help)" } }
+        let value = args[i + 1].clone()
+        match flag {
+            "--width" => { o.width = extent(flag, value)? }
+            "--height" => { o.height = extent(flag, value)? }
+            "--gpu" => { o.card = value }
+            "--socket" => { o.socket = value }
+            "--config" => { o.config = value }
+            "--mode" => {
+                o.mode = size(value)
+                if o.mode is .None { fail Wrong { why: "invalid --mode: `${value}`" } }
+            }
+            _ => {
+                o.renderer = scoot.renderer.Request.of(value)
+                if o.renderer is .None { fail Wrong { why: scoot.renderer.refusal(value) } }
+            }
+        }
+        i += 2
+    }
+    .Some(o)
+}
+
+/// `1920x1080`.
+fn size(value: str) -> Option<(u32, u32)> {
+    let x = value.find("x") ?? return .None
+    let (width, height) = (std.num.parse_u64(value[..x]) ?? 0, std.num.parse_u64(value[x + 1..]) ?? 0)
+    if width == 0 || width > 65_535 || height == 0 || height > 65_535 { return .None }
+    .Some((width.to_u32(), height.to_u32()))
+}
+
+fn extent(flag: str, value: str) -> u64 fails { Wrong } {
+    let n = std.num.parse_i64(value) ?? fail Wrong { why: "invalid ${flag}: `${value}`" }
+    if n < 1 || n > 65_535 { fail Wrong { why: "invalid ${flag}: `${value}` (expected 1-65535)" } }
+    n.to_u64()
+}

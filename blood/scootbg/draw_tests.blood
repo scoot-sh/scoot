@@ -1,0 +1,129 @@
+/// Drawing: every way up, every way to place and scale. The sums are of
+/// pictures that bench/bg-pictures.sh found the same as Rust's.
+namespace scootbg
+
+const UPRIGHT: Lie = Lie {}
+
+priv fn drawn(b: Bitmap, s: Style, o: Size) -> Vec<u8> {
+    let out = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
+    assert draw_picture(b, s, o, mut out.view_of_mut())
+    out
+}
+
+test "a picture of one color stays that color, however it is drawn" {
+    verify.property(seed: 11, trials: 400) { mut t =>
+        let (c, s) = (any_color(mut t), any_style(mut t))
+        s.fill = c
+        let (from, to) = (Size { w: t.uint_span(1, 40).to_u32(), h: t.uint_span(1, 40).to_u32() }, Size { w: t.uint_span(1, 60).to_u32(), h: t.uint_span(1, 60).to_u32() })
+        let out = drawn(Bitmap { size: from, lie: lie_of(t.uint_span(1, 8).to_u32()), px: even(c, from) }, s, to)
+        let p = c.pixel()
+        let same = true
+        for i in 0..out.len() { same = same && out[i] == p[i % 4] }
+        same
+    }
+}
+
+test "a picture that fits is copied, blue first" {
+    let size = Size { w: 37, h: 5 }
+    let px = made_up(size)
+    let out = drawn(Bitmap { size, lie: UPRIGHT, px: px.clone() }, Style {}, size)
+    for i in 0..px.len() / 4 { assert out[i * 4] == px[i * 4 + 2] && out[i * 4 + 1] == px[i * 4 + 1] && out[i * 4 + 2] == px[i * 4] && out[i * 4 + 3] == 255 }
+}
+
+test "each of the eight ways up is the one EXIF means" {
+    // Two rows of three: a b c, d e f.
+    let ways: [str; 8] = ["abc/def", "cba/fed", "fed/cba", "def/abc", "ad/be/cf", "da/eb/fc", "fc/eb/da", "cf/be/ad"]
+    let px: Vec<u8> = []
+    for k in 0..6u8 { px.push_bytes([97 + k, 0, 0, 255]) }
+    for n in 0..8u64 {
+        let lie = lie_of(n.to_u32() + 1)
+        let o = lie.turned(Size { w: 3, h: 2 })
+        let out = drawn(Bitmap { size: Size { w: 3, h: 2 }, lie, px: px.clone() }, Style {}, o)
+        let seen: Vec<u8> = []
+        for i in 0..6u64 {
+            if i > 0 && i % o.w.to_u64() == 0 { seen.push_byte('/') }
+            seen.push_byte(out[i * 4 + 2])
+        }
+        assert (seen.to_str() ?? "") == ways[n]
+    }
+}
+
+test "each filter gives the pixels it always gave" {
+    let from = Size { w: 97, h: 61 }
+    let b = Bitmap { size: from, lie: UPRIGHT, px: made_up(from) }
+    let all = ""
+    for filter in ["nearest", "bilinear", "catmull-rom", "lanczos3"] {
+        for (w, h) in [(160u32, 90u32), (40, 23), (13, 200)] { for mode in ["fill", "fit"] {
+            let out = drawn(b, Style { mode: read_mode(mode) ?? .Fill, filter: read_filter(filter) ?? .Nearest, fill: Color { r: 1, g: 2, b: 3 } }, Size { w, h })
+            all.push("${filter} ${w} ${mode} ${sum_of(out)}\n")
+        } }
+    }
+    if sum_of(std.bytes.of_str(all)) != "4e2c85ad4ebb" { std.r#test.fail_msg("${sum_of(std.bytes.of_str(all))}\n${all}") }
+}
+
+test "the nearest pixel is the nearest, also far to the right" {
+    let from = Size { w: 7, h: 1 }
+    let out = drawn(Bitmap { size: from, lie: UPRIGHT, px: made_up(from) }, Style { mode: .Stretch, filter: .Nearest }, Size { w: 60000, h: 1 })
+    for x in 0..60000u64 { assert out[x * 4 + 2].to_u64() == (2 * x + 1) * 7 / 120000 * 255 / 7 }
+}
+
+test "a tile repeats from the corner, and the middle is the middle" {
+    let from = Size { w: 5, h: 3 }
+    let px = made_up(from)
+    let o = Size { w: 17, h: 11 }
+    let tiled = drawn(Bitmap { size: from, lie: UPRIGHT, px: px.clone() }, Style { mode: .Tile }, o)
+    let c = Color { r: 9, g: 8, b: 7 }
+    let middle = drawn(Bitmap { size: from, lie: UPRIGHT, px: px.clone() }, Style { mode: .Center, fill: c }, o)
+    for y in 0..11u64 { for x in 0..17u64 {
+        let at = (y * 17 + x) * 4
+        assert tiled[at + 2] == px[(y % 3 * 5 + x % 5) * 4]
+        let inside = x >= 6 && x < 11 && y >= 4 && y < 7
+        assert middle[at + 2] == (if inside { px[((y - 4) * 5 + x - 6) * 4] } else { 9 })
+    } }
+}
+
+test "a placed picture shows only what there is, where there is room" {
+    verify.property(seed: 12, trials: 3000) { mut t =>
+        let p = Size { w: t.uint_span(1, 5000).to_u32(), h: t.uint_span(1, 5000).to_u32() }
+        let o = Size { w: t.uint_span(1, 5000).to_u32(), h: t.uint_span(1, 5000).to_u32() }
+        let mode = any_style(mut t).mode
+        let .Some(g) = place_picture(mode, p, o) else { return false }
+        let real = g.crop.w > 0 && g.crop.h > 0 && g.size.w > 0 && g.size.h > 0 && g.crop.x + g.crop.w <= p.w && g.crop.y + g.crop.h <= p.h
+        let fits = g.tiled || g.at.w + g.size.w <= o.w && g.at.h + g.size.h <= o.h
+        let whole = match mode {
+            .Fill | .Stretch => g.size == o
+            .Fit => (g.size.w == o.w || g.size.h == o.h) && g.crop.w == p.w && g.crop.h == p.h
+            _ => g.size.w == g.crop.w && g.size.h == g.crop.h
+        }
+        real && fits && whole
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn all_rows(mut s: Scaler, px: [u8], stride: u32, rows: u32, mut line: [u8]) { for y in 0..rows { s.row(px, stride, y, mut line) } }
+
+test "scaling a row takes no memory" {
+    let from = Size { w: 64, h: 48 }
+    let px = made_up(from)
+    let s = Scaler.new(.Lanczos3, Area { x: 0, y: 0, w: 64, h: 48 }, Size { w: 100, h: 30 })
+    let line = std.Vec.zeroed_u8(100 * 4 + 16)
+    all_rows(mut s, px, 64, 30, mut line.view_of_mut())
+    assert line[3] <= 255
+}
+
+test "no damage to a picture's file breaks the reading of it" {
+    let size = Size { w: 9, h: 7 }
+    let png = image.png_encode(image.Image { w: 9, h: 7, pixels: made_up(size) }) catch { _ => [] }
+    let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff!\xf9\x04\x00\x05\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+    assert (try read_bitmap(png, BLACK)) is .Ok(_)
+    assert (try read_bitmap(gif, BLACK)) is .Ok(_)
+    verify.property(seed: 13, trials: 3000) { mut t =>
+        let bytes = if t.pick(2) == 0 { damaged(mut t, png) } else { damaged(mut t, gif) }
+        let _ = try check_frames(bytes)
+        let got = try read_bitmap(bytes, BLACK)
+        match got {
+            .Ok(b) => b.px.len() == b.size.w.to_u64() * b.size.h.to_u64() * 4
+            .Err(e) => e.why.says() != ""
+        }
+    }
+}

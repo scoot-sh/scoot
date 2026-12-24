@@ -1,0 +1,109 @@
+/// The buffers and the clock of a display, in every order a small one can take.
+namespace scoot.swap
+
+/// Two halves of a frame: which each buffer is behind in, worked out by hand.
+@derive(Eq, Hash)
+priv struct Show {
+    swap: Swap
+    behind: [[bool; 2]; 3]
+    /// The buffers the display holds, the newest last.
+    has: Vec<u64> = []
+    /// The last it was given, though it may be done reading it.
+    last: u64 = 0
+    /// That one lacks something the frame has.
+    late: bool = true
+}
+
+@derive(Copy, std.Show)
+priv enum Act { Draw { half: u8 }, Take, Refuse, Return { nth: u8 }, Lose, Again }
+
+@derive(Copy)
+priv struct Glass { buffers: u64 }
+
+priv const HALVES: [scoot.world.Rect; 2] = [scoot.world.Rect { x1: 4, y1: 4 }, scoot.world.Rect { x0: 4, x1: 8, y1: 4 }]
+
+impl verify.Model<Show, Act> for Glass {
+    fn init(m: Glass, mut out: Vec<Show>) { out.push(Show { swap: Swap.new(m.buffers, scoot.world.Rect { x1: 8, y1: 4 }), behind: [[true; 2]; 3] }) }
+
+    fn actions(_m: Glass, s: Show, mut out: Vec<Act>) {
+        out.push(.Draw { half: 0 })
+        out.push(.Draw { half: 1 })
+        out.push(.Take)
+        out.push(.Refuse)
+        for i in 0..s.has.len() { out.push(.Return { nth: i.to_u8() }) }
+        out.push(.Lose)
+        out.push(.Again)
+    }
+
+    fn step(m: Glass, from: Show, a: Act) -> Option<Show> {
+        let s = from.clone()
+        match a {
+            .Draw { half } => {
+                let d = scoot.world.Damage {}
+                d.add(HALVES[half.to_u64()])
+                s.swap.drew(d)
+                for i in 0..m.buffers { s.behind[i][half.to_u64()] = true }
+                s.late = true
+            }
+            .Take | .Refuse => {
+                let .Some(got) = s.swap.take() else {
+                    // Only for lack of news or of buffers.
+                    return if s.late && s.has.len() < m.buffers { .Some(Show { swap: s.swap, behind: s.behind, has: [9] }) } else { .None }
+                }
+                for half in 0..2 { for r in 0..got.1.n { if got.1.rects[r].covers(HALVES[half]) { s.behind[got.0][half] = false } } }
+                if a is .Refuse { s.swap.refused(got.0) } else {
+                    s.has.push(got.0)
+                    s.last = got.0
+                    s.late = false
+                }
+            }
+            .Return { nth } => {
+                let .Some(i) = s.has.try_remove(nth.to_u64()) else { return .None }
+                s.swap.back(i)
+            }
+            .Lose => { s.swap.all_back(); s.has.clear(); s.swap.again(); s.late = true }
+            .Again => { s.swap.again(); s.late = true }
+        }
+        .Some(s)
+    }
+
+    fn check(m: Glass, s: Show, mut broken: Vec<verify.FailureId>) {
+        for i in 0..s.has.len() {
+            if s.has[i] >= m.buffers { broken.push(verify.FailureId.invariant("a frame waits though a buffer is free", .Custom("stuck"))); return }
+            for k in 0..i { if s.has[k] == s.has[i] { broken.push(verify.FailureId.invariant("a buffer the display reads is drawn in", .Custom("torn"))) } }
+        }
+        if !s.late && (s.behind[s.last][0] || s.behind[s.last][1]) { broken.push(verify.FailureId.invariant("the display is given an old picture", .Custom("old"))) }
+    }
+}
+
+impl verify.Named<Act> for Glass {
+    fn action_name(_m: Glass, a: Act) -> str { "${a}" }
+}
+
+test "a display never reads a buffer that is drawn in, nor an old picture" {
+    let states: Vec<u64> = []
+    for buffers in 1u64..4 {
+        let found = verify.spec<Glass, Show, Act>(Glass { buffers }).try_explore(name: "swap")
+        if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+            let path: str = ""
+            for a in steps { path = "${path} ${a}" }
+            std.r#test.fail_msg(path)
+        }
+        found.verdict.assert_proved()
+        states.push(found.space.states_len())
+    }
+    // Fewer would mean that the test lost some of its orders.
+    assert "${states[0]} ${states[1]} ${states[2]}" == "13 205 2629"
+}
+
+test "frames keep the display's time, and go on without it" {
+    let p = scoot.pace.Pace.new()
+    assert p.turn(5)
+    // Nobody's display: at once, and then sixty times a second.
+    assert p.sent(5, false) && !p.turn(6) && !p.shown() && p.due() == 5 + scoot.pace.FRAME_NS
+    assert p.turn(5 + scoot.pace.FRAME_NS)
+    // A display: when it has shown the last one, however soon.
+    assert !p.sent(1000, true) && !p.turn(1000 + scoot.pace.FRAME_NS) && p.shown() && !p.shown() && p.turn(1001)
+    // One that says nothing.
+    assert !p.sent(2000, true) && !p.turn(1999 + scoot.pace.PATIENCE_NS) && p.turn(2000 + scoot.pace.PATIENCE_NS) && !p.shown()
+}

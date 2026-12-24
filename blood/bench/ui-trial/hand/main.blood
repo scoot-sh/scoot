@@ -1,0 +1,125 @@
+namespace hand
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        try { run()?; 0 } catch {
+            scootui.shell.Lost { why } => { std.sys.Stdio.eprintln("lost: ${why}"); 1 }
+            scootui.draw.font.Unusable { why } => { std.sys.Stdio.eprintln(why); 1 }
+        }
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Source { Wire, Repeat, Frame }
+
+priv const OPENING: u64 = 250_000_000
+
+priv struct App {
+    items: items.Items
+    line: scootui.line.Line
+    look: Look
+    canvas: scootui.draw.layer.Layer
+    /// What of the canvas is out of date.
+    stale: scootui.draw.geom.Rect
+    x: i64 = 0
+    y: i64 = 0
+    /// When the panel was first shown.
+    began: Option<u64> = .None
+    /// How far the opening has been drawn, to 1.
+    opened: f32 = 0.0
+    over: bool = false
+}
+
+priv fn run() needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootui.draw.font.Unusable } {
+    let sh = scootui.shell.Shell.new(scootui.shell.connect()?, scootui.shell.Wants { layers: true, pointer: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+    let id = sh.layer(0, scootui.shell.Layer { name: "panel", layer: 3, anchor: 0, width: WIDTH, height: HEIGHT, keyboard: 1 })
+    sh.flush()?
+    let app = App { items: items.Items.new(), line: scootui.line.Line.plain(256), look: Look.new(std.sys.Env.var("PANEL_FONT") ?? scootkit.font.usual() ?? "")?, canvas: scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }, stale: scootui.draw.geom.NONE }
+    let out: Vec<u8> = []
+    let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    while !app.over {
+        app.show(mut sh, id, mut out)?
+        sh.flush()?
+        turn.clear()
+        turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+        turn.still(.Repeat)
+        if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some(_) { sh.read()? }
+        while sh.next()? is .Some(news) { app.hear(news, sh) }
+        let now = std.sys.Clock.now()
+        if turn.due(now) is .Some(_) && sh.due(now) is .Some(news) { app.hear(news, sh) }
+    }
+    sh.close(id)
+    sh.round_trip()?
+}
+
+priv fn App.hear(mut a: App, news: scootui.shell.News, sh: scootui.shell.Shell) {
+    match news {
+        .Sized(id) => if sh.size(id) is .Some(s) {
+            a.canvas = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8((s.width * s.height * 4).to_u64()), width: s.width, height: s.height }
+            a.look.scale(s.scale120)
+            a.stale = a.canvas.all()
+        }
+        .Closed(_) => { a.over = true }
+        .Pointer { x, y, .. } => { a.x = x / 256; a.y = y / 256 }
+        .Button { button: 272, down: true } => if a.look.row_at(a.x, a.y) is .Some(r) && a.items.first + r < a.items.found.len() {
+            let was = a.items.chosen
+            a.items.choose((a.items.first + r).to_i64())
+            a.moved(a.items.first, was)
+        }
+        .Wheel(by) => {
+            let was = a.items.first
+            a.items.scroll(if by > 0 { 1 } else { -1 })
+            a.moved(was, a.items.chosen)
+        }
+        .Key { keysym, .. } => a.key(keysym, sh)
+        _ => {}
+    }
+}
+
+priv fn App.key(mut a: App, keysym: u32, sh: scootui.shell.Shell) {
+    let (first, chosen) = (a.items.first, a.items.chosen)
+    match keysym {
+        scootui.keysyms.ESCAPE | 0xff0d => { a.over = true }
+        scootui.keysyms.DOWN => a.items.step(1)
+        scootui.keysyms.UP => a.items.step(-1)
+        scootui.keysyms.PAGE_DOWN => a.items.step(8)
+        scootui.keysyms.PAGE_UP => a.items.step(-8)
+        _ => {
+            if !a.line.key(keysym, sh.keyboard.ctrl(), sh.keyboard.typed()) { return }
+            a.items.search(std.text.from_utf8_lossy(a.line.view()))
+            a.stale = a.stale.union(a.look.field()).union(a.look.rows())
+        }
+    }
+    a.moved(first, chosen)
+}
+
+/// Marks the rows that look different now.
+priv fn App.moved(mut a: App, first: u64, chosen: u64) {
+    if first != a.items.first { a.stale = a.stale.union(a.look.rows()) }
+    else if chosen != a.items.chosen { a.stale = a.stale.union(a.look.row(chosen.to_i64() - first.to_i64())).union(a.look.row(a.items.chosen.to_i64() - first.to_i64())) }
+}
+
+/// Paints what is stale and sends it. While the panel opens all of it goes
+/// out, faded and a little lower than it will be.
+priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut out: Vec<u8>) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    if a.canvas.width == 0 || !sh.may(id) { return }
+    let now = std.sys.Clock.now()
+    let progress = if a.began is .Some(at) { std.f32.clamp((now - at).to_f32() / OPENING.to_f32(), 0.0, 1.0) } else { 0.0 }
+    let opening = a.opened < 1.0
+    if a.stale.is_empty() && !opening { return }
+    a.look.paint(mut a.canvas, a.items, a.line.view(), a.stale)
+    let changed = if opening { a.canvas.all() } else { a.stale }
+    a.stale = scootui.draw.geom.NONE
+    let owed = sh.open(id, changed, a.began is .None)?
+    // Never quite gone, as the other panels, so that all are first seen alike.
+    let p = std.f32.max(scootui.draw.ease.out(progress), 0.01)
+    if owed is .Some(r) {
+        a.look.dress(a.canvas, r, p, mut out)
+        sh.put(id, r, out, 0, (r.w * 4).to_u64())
+        sh.show(id)
+        if a.began is .None { a.began = .Some(now) }
+        a.opened = progress
+    } else { a.stale = changed }
+}

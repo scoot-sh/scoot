@@ -1,0 +1,69 @@
+/// Finds the entry and action that `--run-id` names. Only a whole id will do,
+/// with or without `.desktop`: a launcher that guesses starts the wrong app.
+namespace scootlaunch.choose
+
+pub const MAX: u64 = 1024
+
+@derive(Copy, Eq)
+pub struct Choice { pub entry: u64, pub action: Option<u64> = .None }
+
+/// Why nothing is started: a word for programs, and one for people.
+pub struct No { pub code: str, pub why: str }
+
+/// What the reader named, short and on one line.
+priv fn short(text: str) -> str {
+    let b = std.bytes.of_str(text)
+    let out: Vec<u8> = []
+    let (at, n) = (0u64, 0u64)
+    while at < b.len() {
+        if n == 128 { out.push_str("…"); break }
+        let c = scootkit.text.next_char(b, mut at)
+        n += 1
+        match c {
+            '\n' => out.push_str("\\n"), '\r' => out.push_str("\\r"), '\t' => out.push_str("\\t"), 0 => out.push_str("\\0")
+            '"' => out.push_str("\\\""), '\'' => out.push_str("\\'"), '\\' => out.push_str("\\\\")
+            _ => if c < 0x20 || c >= 0x7f && c < 0xa0 { out.push_str("\\u{${std.text.fmt_hex_u64(c.to_u64(), 1)}}") } else { scootkit.text.push_char(mut out, c) }
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Why this cannot be an id, or "".
+priv fn unnamable(what: str, id: str) -> str {
+    if id == "" { return "invalid ${what}: the ${what} is empty" }
+    if id.len > MAX { return "invalid ${what}: longer than ${MAX} bytes" }
+    if scootkit.desktop.has_control(std.bytes.of_str(id)) { "invalid ${what}: ${short(id)} holds control characters" } else { "" }
+}
+
+pub fn choose(entries: Vec<scootlaunch.entry.Entry>, id: str, action: Option<str>) -> Choice fails { No } {
+    let why = unnamable("id", id)
+    if why != "" { fail No { code: "invalid-id", why } }
+    if action is .Some(a) {
+        let bad = unnamable("action", a)
+        if bad != "" { fail No { code: "invalid-action", why: bad } }
+    }
+    let at = entries.find_index({ e => e.id == id })
+    if at is .None {
+        let whole = if id.ends_with(".desktop") { id.clone() } else { "${id}.desktop" }
+        for i in 0..entries.len() {
+            // An id with no ending of its own, asked for with one, is meant too.
+            if entries[i].id != whole && "${entries[i].id}.desktop" != whole { continue }
+            if at is .Some(_) { fail No { code: "ambiguous-id", why: "ambiguous id: more than one entry matches ${short(id)}" } }
+            at = .Some(i)
+        }
+    }
+    let .Some(entry) = at else { fail No { code: "unknown-id", why: "unknown id: no entry matches ${short(id)}" } }
+    let .Some(a) = action else { return Choice { entry } }
+    let .Some(k) = entries[entry].actions.find_index({ x => x.id == a }) else { fail No { code: "unknown-action", why: "unknown action ${short(a)} for ${short(entries[entry].id)}" } }
+    Choice { entry, action: .Some(k) }
+}
+
+pub fn No.json(n: No) -> str {
+    let out: Vec<u8> = []
+    out.push_str("{\"ok\":false,\"code\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(n.code))
+    out.push_str(",\"error\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(n.why))
+    out.push_str("}\n")
+    std.text.from_utf8_lossy(out)
+}

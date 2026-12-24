@@ -1,0 +1,167 @@
+/// A folder with one small copy for each output, and an index that names them:
+/// `scootbg-NAME.lockscreen` for whoever locks the screen, `scootbg-NAME.backdrop`
+/// for panels. A file is there whole or not at all, and the index names only
+/// files that are there.
+namespace scootbg
+
+@derive(Copy, Eq)
+pub enum Copies { Lock, Frost }
+
+priv fn Copies.ending(c: Copies) -> str { if c == .Lock { "png" } else { "bgra" } }
+
+priv fn Copies.name(c: Copies) -> str { if c == .Lock { "lock screen picture" } else { "frosted backdrop" } }
+
+priv fn Copies.without(c: Copies) -> str { if c == .Lock { "the lock screen shows its own background" } else { "floating surfaces keep their flat fill" } }
+
+/// What a file was made from.
+@derive(Copy, Eq)
+pub struct Origin { pub content: Content, pub size: Size = Size { w: 0, h: 0 }, pub logical: Size = Size { w: 0, h: 0 } }
+
+pub struct Entry {
+    head: u32
+    name: str
+    origin: Origin
+    /// Whether there is a file.
+    listed: bool
+}
+
+pub struct Folder {
+    pub copies: Copies
+    /// Nothing while there is no such folder.
+    pub dir: Option<str> = .None
+    pub entries: Vec<Entry> = []
+    priv changed: bool = false
+}
+
+/// Makes the folder, empty.
+pub fn Folder.open(copies: Copies, dir: str, mut words: Vec<str>) -> Folder needs { std.os.Libc } {
+    let f = Folder { copies }
+    try {
+        std.os.remove_all(dir) catch { std.os.Errno { code } => if code != std.os.ENOENT { fail std.os.Errno { code } } }
+        std.os.mkdir(dir, 0o700)?
+        f.dir = .Some(dir.clone())
+    } catch { std.os.Errno { code } => words.push("cannot keep the ${copies.name()}s in ${dir}: ${trouble(code)}; ${copies.without()}") }
+    f
+}
+
+pub fn Folder.close(mut f: Folder) needs { std.os.Libc } {
+    if f.dir is .Some(dir) { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } }
+    f.dir = .None
+}
+
+priv fn Folder.file(f: Folder, head: u32) -> str { "${f.dir ?? ""}/output-${head - 1}.${f.copies.ending()}" }
+
+pub fn Folder.has(f: Folder, head: u32, name: str, origin: Origin) -> bool { f.entries.any({ e => e.head == head && e.origin == origin && e.name == name }) }
+
+/// Whether an index can name it: one line, a tab, and lockers part name from
+/// file at a colon.
+priv fn can_be_listed(name: str) -> bool {
+    if name == "" || name.contains(":") { return false }
+    let bytes = std.bytes.of_str(name)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let c = scootkit.text.next_char(bytes, mut at)
+        if c < 0x20 || c >= 0x7f && c < 0xa0 { return false }
+    }
+    true
+}
+
+/// Writes `head` and then `length` bytes of `from` (a file), from `at` on, as
+/// the copy for an output. With neither there is none.
+pub fn Folder.put(mut f: Folder, head: u32, name: str, origin: Origin, first: [u8], from: i32, at: u64, length: u64, mut words: Vec<str>) needs { std.os.Libc, scootkit.sys.Sys } {
+    let file = f.file(head)
+    let listed = first.len() + length > 0 && can_be_listed(name)
+    if listed { replace(file, first, from, at, length) catch { std.os.Errno { code } => {
+        words.push("cannot write the ${f.copies.name()} for ${name}: ${trouble(code)}; ${f.copies.without()} there")
+        listed = false
+    } } }
+    if !listed { std.os.unlink_quiet(file) }
+    let e = Entry { head, name: name.clone(), origin, listed }
+    if f.entries.find_index({ e => e.head == head }) is .Some(i) { f.entries[i] = e } else { f.entries.push(e) }
+    f.changed = true
+}
+
+pub fn Folder.remove(mut f: Folder, head: u32) needs { std.os.Libc } {
+    let .Some(i) = f.entries.find_index({ e => e.head == head }) else { return }
+    let _ = f.entries.try_remove(i)
+    std.os.unlink_quiet(f.file(head))
+    f.changed = true
+}
+
+/// Brings the index up to date.
+pub fn Folder.flush(mut f: Folder, mut words: Vec<str>) needs { std.os.Libc, scootkit.sys.Sys } {
+    if !f.changed { return }
+    f.changed = false
+    f.entries.sort_by_key({ e => e.head })
+    let index: Vec<u8> = []
+    for e in f.entries { if e.listed { index.push_bytes(std.bytes.of_str("${e.name}\t${f.file(e.head)}\n")) } }
+    replace("${f.dir ?? ""}/index", index, -1, 0, 0) catch { std.os.Errno { code } => words.push("cannot write the ${f.copies.name()} index: ${trouble(code)}; ${f.copies.without()}") }
+}
+
+/// Writes a file beside its place and puts it there once it is whole.
+priv fn replace(file: str, first: [u8], from: i32, at: u64, length: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let temp = "${file}.tmp"
+    let raw = std.os.into_raw(std.os.open(temp, 0x80241, 0o600)?)
+    let failed: Option<i32> = try {
+        std.os.write_raw_all(raw, first)?
+        let part: [u8; 16384] = [0; 16384]
+        let done: u64 = 0
+        while done < length {
+            let n = std.os.Libc.pread(from, mut part[0..std.num.min(length - done, 16384)], (at + done).to_i64())?.to_u64()
+            if n == 0 { fail std.os.Errno { code: std.os.EIO } }
+            std.os.write_raw_all(raw, part[0..n])?
+            done += n
+        }
+        std.os.rename(temp, file)?
+        .None
+    } catch { std.os.Errno { code } => .Some(code) }
+    std.os.close_quiet(std.os.from_raw(raw))
+    if failed is .Some(code) {
+        std.os.unlink_quiet(temp)
+        fail std.os.Errno { code }
+    }
+}
+
+/// Has the folders show what the outputs are meant to: where they are going,
+/// not the frames on the way.
+pub fn Daemon.settle_folders(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
+    for i in 0..b.folders.len() {
+        if b.folders[i].dir is .None { continue }
+        let k = b.folders[i].entries.len()
+        while k > 0 {
+            k -= 1
+            let head = b.folders[i].entries[k].head
+            if b.at(head) is .None { b.folders[i].remove(head) }
+        }
+        for n in 0..b.heads.len() { b.settle_copy(i, n) }
+        b.folders[i].flush(mut b.words)
+    }
+}
+
+priv fn Daemon.settle_copy(mut b: Daemon, i: u64, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let head = b.heads[n].id
+    let .Some(name) = b.heads[n].screen.facts.name else { return }
+    let (.Some(size), .Some(logical)) = (b.heads[n].screen.pixels(), b.heads[n].screen.logical()) else { return }
+    let .Some(content) = b.content(n) else {
+        b.folders[i].remove(head)
+        return
+    }
+    let frost = b.folders[i].copies == .Frost
+    let origin = Origin { content }
+    if content is .Picture { .. } { origin.size = size }
+    if frost { origin.logical = logical }
+    if b.folders[i].has(head, name, origin) { return }
+    if content is .Plain { color } {
+        let whole = if frost { frost_head(logical, Size { w: 1, h: 1 }) } else { lock_plain(color, size) }
+        if frost { whole.push_bytes(color.pixel()) }
+        return b.folders[i].put(head, name.clone(), origin, whole, -1, 0, 0, mut b.words)
+    }
+    let .Picture { made } = content else { return }
+    // Until it is drawn, the copy of what is still shown stands.
+    let .Some(a) = b.art(made, size) else { return }
+    if !(b.arts[a].stage is .Ready) { return }
+    let (file, copies) = (b.arts[a].file, b.arts[a].copies)
+    let from = pixels_of(size) ?? 0
+    let first: Vec<u8> = if frost && copies.frost > 0 { frost_head(logical, frost_size(size)) } else { [] }
+    if frost { b.folders[i].put(head, name.clone(), origin, first, file, from, copies.frost, mut b.words) } else { b.folders[i].put(head, name.clone(), origin, first, file, from + copies.frost, copies.lock, mut b.words) }
+}

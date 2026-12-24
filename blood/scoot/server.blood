@@ -2,6 +2,10 @@
 /// drawn, who is cut off.
 namespace scoot.server
 
+/// All that a running server asks of the machine. `std.Unsafe` is apart, for the
+/// functions found by name need it to be there first.
+pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel }
+
 /// A client's end of the socket.
 struct Line {
     fd: i32 = -1
@@ -16,13 +20,16 @@ struct Line {
 
 pub struct Server {
     pub world: scoot.world.World
+    /// Keeps the frame, whoever draws it.
     pub painter: scoot.paint.Painter
+    /// Draws in the CPU's place while it is there.
+    pub gpu: Option<scoot.glass.Gpu> = .None
     pub desk: scoot.desk.Desk
     priv keyboard: scoot.keys.Keyboard
     priv lines: Vec<Line> = []
     priv message: scoot.sys.Message
     priv listener: i32
-    priv drawn_ns: u64 = 0
+    priv pace: scoot.pace.Pace = scoot.pace.Pace.new()
     /// Accepting failed: leave the listener alone until then.
     priv deaf_until: u64 = 0
     priv commits: u64 = 0
@@ -49,13 +56,22 @@ pub struct Server {
     /// The locker started last, and when.
     priv locker: Option<(i32, u64)> = .None
     pub quit: bool = false
+    /// The window it is drawn in, when there is one.
+    pub nested: Option<scoot.nested.Nested> = .None
+    /// Or the real screen.
+    pub tty: Option<scoot.tty.Tty> = .None
+    /// Which shows no pointer unless it is in the frame.
+    priv hand: scoot.paint.Hand = scoot.paint.Hand.new()
+    /// The window's buffers.
+    priv swap: scoot.swap.Swap = scoot.swap.Swap.new(0, scoot.world.Rect {})
+    /// Why there is no screen any more.
+    pub lost: str = ""
 }
 
 pub struct Refused { pub why: str }
 
 /// More than any one message; libwayland's own limit is 4096.
 const INPUT: u64 = 16_384
-const FRAME_NS: u64 = 16_666_667
 /// Descriptors for all but pools: clients, sockets, what the system wants.
 const SPARE_FDS: u64 = 160
 const MAX_CHILDREN: u64 = 64
@@ -85,6 +101,10 @@ pub enum Source {
     /// The same on the control socket; a caller goes by its number.
     Door
     Caller(u64)
+    /// The compositor whose window this is.
+    Host
+    /// The seat, the input devices, the card and what is plugged in.
+    Hardware(u64)
     // Alarms.
     Frame
     /// Someone waited long enough for a still screen.
@@ -97,7 +117,7 @@ pub enum Source {
     Cycle
     /// Someone waits to hear that nobody is there.
     Rest
-    /// The pointer hides, and someone who captures it is to see that.
+    /// The pointer hides, and someone is to see that.
     Hide
     /// Commands that end are let go of now and then.
     Reap
@@ -105,7 +125,7 @@ pub enum Source {
 
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `stop` can be read.
-pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { Machine, std.Unsafe } {
     s.world.idle.now = std.perf.now_ns()
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
@@ -115,7 +135,8 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.watch(mut turn, stop, now)
     turn.wait(now)
     s.world.idle.now = std.perf.now_ns()
-    let stopped = false
+    let (stopped, hosted) = (false, false)
+    let ready: [bool; 4] = [false; 4]
     while turn.next() is .Some((who, how)) {
         match who {
             .Stop => { stopped = true }
@@ -123,9 +144,13 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
             .Caller(id) => s.desk.hear(id)
+            .Host => { hosted = true }
+            .Hardware(i) => { ready[i] = true }
             .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Reap => {}
         }
     }
+    if hosted { s.hear_host() }
+    if s.tty is .Some(_) { s.touch(ready) }
     while turn.due(std.perf.now_ns()) is .Some(who) {
         match who {
             .Reap => reap(mut s.children)
@@ -140,39 +165,54 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.mind_cycle()
     s.serve()
     s.tick()
+    s.tell_host()
     stopped
 }
 
-priv fn Server.watch(s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) {
+priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Fs, scoot.seatd.Libs } {
     turn.clear()
     turn.on(stop, scootkit.turn.IN, .Stop)
     if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
     for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
     s.desk.watch(mut turn)
-    if s.world.changed || s.world.ticking || s.world.any_due(s.painter.version) { turn.wake(.Frame, s.drawn_ns + FRAME_NS) } else { turn.still(.Frame) }
+    if s.nested is .Some(n) { turn.on(n.wire.socket, scootkit.turn.IN, .Host) }
+    if s.tty is .Some(t) {
+        let all = t.descriptors()
+        for i in 0..4 { turn.on(all[i], scootkit.turn.IN, .Hardware(i)) }
+    }
+    if s.wants() { turn.wake(.Frame, s.pace.due()) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
     turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
     if s.hands.due() is .Some(at) { turn.wake(.Repeat, at) }
     if s.cycle.due is .Some(at) { turn.wake(.Cycle, at) }
     if s.world.rests() is .Some(at) { turn.wake(.Rest, at) }
-    if s.world.hides() is .Some(at) { turn.wake(.Hide, at) }
+    if s.world.hides(s.tty is .Some(_)) is .Some(at) { turn.wake(.Hide, at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 
 /// Draws when a frame is due.
-priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, std.sys.Fs } {
+priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     let now = std.perf.now_ns()
     if s.world.commits != s.commits {
         s.commits = s.world.commits
         s.last_commit_ns = now
     }
-    let tells = s.world.changed || s.world.ticking
-    if !tells && !s.world.any_due(s.painter.version) || s.drawn_ns + FRAME_NS > now { return }
+    if !s.wants() || !s.pace.turn(now) { return }
+    s.fit()
     s.world.settle()
-    if s.world.changed { s.painter.draw(mut s.world) }
+    let tells = s.world.changed || s.world.ticking
+    if s.world.changed { s.paint() }
     s.painter.shoot(mut s.world, mut s.shapes)
-    if tells { s.world.presented(millis(now)) }
-    s.drawn_ns = now
+    let waits = s.show(now)
+    if s.pace.sent(now, waits) && tells { s.world.presented(millis(now)) }
+}
+
+/// Whether a frame has a reason and somewhere to go.
+priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
+    let news = s.world.changed || s.world.ticking || s.world.any_due(s.painter.plan.version)
+    if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
+    if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready() || s.painter.hand_moved(s.hand, s.world, mut s.shapes)) }
+    news
 }
 
 priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }
@@ -318,7 +358,10 @@ priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
 }
 
 /// Sees everyone off and lets go of every descriptor.
-pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
+    if s.gpu.take() is .Some(g) { g.close() }
+    if s.nested.take() is .Some(n) { n.close() }
+    if s.tty.take() is .Some(t) { t.close() }
     for i in 0..s.lines.len() { s.hang_up(i) }
     for fd in s.world.closing {
         s.painter.forget(fd)

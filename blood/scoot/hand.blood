@@ -1,0 +1,44 @@
+/// The pointer over a frame that is kept without it, for a screen that shows
+/// nothing but its buffers. A window's host draws its own.
+namespace scoot.paint
+
+/// Where the pointer's picture is, and which one it is.
+@derive(Copy, Eq)
+priv struct Track { at: scoot.world.Rect = scoot.world.Rect {}, of: u64 = 0 }
+
+pub struct Hand {
+    /// As the buffers were last told.
+    priv shown: Track = Track {}
+    priv under: scoot.world.Rect = scoot.world.Rect {}
+}
+
+pub fn Hand.new() -> Hand { Hand {} }
+
+priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> Track needs { std.sys.Fs } {
+    let .Some(tip) = w.pointer_place() else { return Track {} }
+    let t = Track { at: p.pointer_box(w, mut shapes, tip.x, tip.y).both(scoot.world.Rect.sized(0, 0, p.width, p.height)) }
+    if t.at.is_empty() { return Track {} }
+    // Shapes are few; a surface's pieces have keys far above them.
+    if w.seat.cursor is .Shape(n) { t.of = n.to_u64() + 1; return t }
+    for q in p.marks { t.of = t.of.wrapping_mul(1_000_003).wrapping_add(q.key).wrapping_mul(1_000_003).wrapping_add(q.version) }
+    t
+}
+
+/// Whether it is not where the buffers have it.
+pub fn Painter.hand_moved(mut p: Painter, h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> bool needs { std.sys.Fs } { p.track(w, mut shapes) != h.shown }
+
+/// The parts of the screen that are new because of it.
+pub fn Painter.follow(mut p: Painter, mut h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Damage needs { std.sys.Fs } {
+    let d = scoot.world.Damage {}
+    let t = p.track(w, mut shapes)
+    if t == h.shown { return d }
+    d.add(h.shown.at)
+    d.add(t.at)
+    h.shown = t
+    d
+}
+
+/// Puts the pointer on the frame, until `lift`.
+pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut h: Hand, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } { h.under = p.stamp(mut w, mut shapes) }
+
+pub fn Painter.lift(mut p: Painter, h: Hand) { p.unstamp(h.under) }

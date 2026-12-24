@@ -1,0 +1,192 @@
+# Bugs to plant in blood/scoot and blood/scoot-gl, one at a time, for
+# compositor-plant.sh: a file, what is there, and what to put instead. Each
+# must make a test fail.
+<<<< plan.blood
+p.fresh = false
+====
+p.fresh = true && p.fresh
+>>>>
+<<<< plan.blood
+for i in head..m - tail { p.damage.add(p.shown[i].seen) }
+====
+for i in head..n - tail { p.damage.add(p.pieces[i].seen) }
+>>>>
+<<<< swap.blood
+s.slots[i].stale.append(damage)
+====
+if !s.slots[i].held { s.slots[i].stale.append(damage) }
+>>>>
+<<<< swap.blood
+s.back(i)
+    s.owed = true
+====
+s.back(i)
+>>>>
+<<<< pace.blood
+p.next = 0
+
+====
+p.next = p.next
+
+>>>>
+<<<< pace.blood
+if p.coming is .None { return false }
+====
+if p.coming is .None { return true }
+>>>>
+<<<< host.blood
+if !w.met && w.next is .None { w.next = .Some((w.width, w.height)) }
+====
+if w.next is .None { w.next = .Some((w.width, w.height)) }
+>>>>
+<<<< host.blood
+!w.up || size != (w.width, w.height)
+====
+size != (w.width, w.height)
+>>>>
+<<<< host.blood
+    w.next = .None
+    if due
+====
+    if due { w.next = .None }
+    if due
+>>>>
+<<<< wheel.blood
+&& all.source == .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER)
+====
+
+>>>>
+<<<< wheel.blood
+if to.version >= 8 {
+====
+if to.version >= 5 {
+>>>>
+<<<< wheel.blood
+let axis = 1 - k
+====
+let axis = k
+>>>>
+<<<< nested.blood
+n.wire.word(e, 3) == 1 })
+        _ => .None
+====
+n.wire.word(e, 3) == 0 })
+        _ => .None
+>>>>
+<<<< nested.blood
+n.answer(XDG_SURFACE, 4, n.wire.word(e, 0))
+====
+n.answer(XDG_SURFACE, 4, 0)
+>>>>
+<<<< glass.blood
+if !scoot.sys.still_has(piece.fd, (first + n - 1).to_u64()) { return false }
+====
+
+>>>>
+<<<< glass.blood
+if had && !g.skins[k].news { return true }
+====
+if had { return true }
+>>>>
+<<<< ../scoot-gl/glass.blood
+* (b.x * b.y)) >> 16
+====
+* (b.x * b.y) + 32768) >> 16
+>>>>
+<<<< ../scoot-gl/glass.blood
+else if (t == 5) p = p.yx;
+====
+else if (t == 5) p = q.yx;
+>>>>
+<<<< ../scoot-gl/glass.blood
+if look.alpha { g.calls.enable } else { g.calls.disable }
+====
+g.calls.enable
+>>>>
+<<<< monitor.blood
+if number != m.number { return false }
+====
+
+>>>>
+<<<< monitor.blood
+m.number = number
+        m.flies
+====
+m.flies
+>>>>
+<<<< monitor.blood
+m.awake = false
+    m.forget()
+====
+m.awake = false
+>>>>
+<<<< monitor.blood
+m.swap.all_back()
+
+====
+
+
+>>>>
+<<<< monitor.blood
+m.refusals <= TRIES
+====
+m.refusals < TRIES
+>>>>
+<<<< monitor.blood
+if held { .Relight } else { .Keep }
+====
+if held { .Keep } else { .Keep }
+>>>>
+<<<< monitor.blood
+if mask >> i.to_u32() & 1 != 0
+====
+if mask >> (i.to_u32() + 1) & 1 != 0
+>>>>
+<<<< monitor.blood
+if !awake { return .Asleep }
+====
+
+>>>>
+<<<< monitor.blood
+.Some(key - 76)
+====
+.Some(key - 77)
+>>>>
+<<<< renderer.blood
+if flag is .Some(r) { return (r, "") }
+    let .Some(word) = variable else { return (.Auto, "") }
+    if Request.of(word) is .Some(r) { return (r, "") }
+====
+let .Some(word) = variable else { return (flag ?? .Auto, "") }
+    if Request.of(word) is .Some(r) { return (r, "") }
+>>>>
+<<<< drm.blood
+size < 8 || size > events.len() - at
+====
+size > events.len() - at
+>>>>
+<<<< options.blood
+return .Some(o)
+        }
+        let needs
+====
+}
+        let needs
+>>>>
+<<<< hand.blood
+    d.add(h.shown.at)
+
+====
+
+
+>>>>
+<<<< hand.blood
+.wrapping_add(p.version)
+====
+.wrapping_add(0)
+>>>>
+<<<< hand.blood
+h.kept.push_bytes(p.frame[from..to])
+====
+if y > h.shown.at.y0 { h.kept.push_bytes(p.frame[from..to]) } else { h.kept.push_bytes(p.frame[0..to - from]) }
+>>>>

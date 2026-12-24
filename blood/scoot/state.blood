@@ -76,6 +76,8 @@ pub struct Surface {
     /// Whether all of it takes the pointer, or only `input`.
     pub everywhere: bool = true
     pub input: Region = Region {}
+    /// Another number whenever its pixels may be others.
+    pub version: u64 = 0
     /// Changed since it was last drawn.
     pub damage: Damage = Damage {}
     pub fine: Damage = Damage {}

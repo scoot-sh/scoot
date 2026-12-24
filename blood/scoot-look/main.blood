@@ -1,0 +1,355 @@
+/// `scoot-look`: checks a look and renders its files.
+namespace scoot_look
+
+const USAGE: str = """
+usage:
+  scoot-look validate <dir> [--origin shipped|declared|user|installed] [--name NAME] [--trust]
+  scoot-look build <dir> --out <dir> [--wallpaper-abs PATH] [--ui-font-file PATH] [--no-popup] [--origin shipped|declared|user|installed] [--name NAME] [--catalog DIR] [--trust]
+  scoot-look import-base16 <file> [--name NAME] [--extends LOOK] [--out <dir>] [--origin shipped|declared|user|installed]
+  scoot-look from-pixels <file.ppm> [--dark|--light] [--name NAME] [--toml]
+  scoot-look contrast <dir> [--origin shipped|declared|user|installed] [--name NAME]
+"""
+
+/// Why the program ends, and with what status.
+pub enum Stop {
+    /// Called wrongly.
+    Usage
+    /// Called wrongly in a way worth naming.
+    Wrong { say: str }
+    Failed { say: str }
+    /// Everything was already said.
+    Quiet
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run(std.os.args())?
+            0
+        } catch {
+            Stop.Usage => {
+                let _ = std.sys.Stdio.write_err_bytes(USAGE) ?? ()
+                2
+            }
+            Stop.Wrong { say } => {
+                std.sys.Stdio.eprintln(say)
+                2
+            }
+            Stop.Failed { say } => {
+                std.sys.Stdio.eprintln(say)
+                1
+            }
+            Stop.Quiet => 1
+        }
+    }
+}
+
+/// What the command line asks, whichever command it is.
+struct Asked {
+    from: str
+    out: str = ""
+    origin: Origin = .User
+    name: str = ""
+    catalog: str = ""
+    extends: str = ""
+    trust: bool = false
+    dark: Option<bool> = .None
+    toml: bool = false
+    inputs: Inputs = Inputs { popup: true }
+}
+
+/// The options each command takes.
+const OPTIONS: [(str, str); 5] = [
+    ("validate", "--origin --name --trust"), ("build", "--out --wallpaper-abs --ui-font-file --no-popup --origin --name --catalog --trust"),
+    ("import-base16", "--name --extends --out --origin"), ("from-pixels", "--dark --light --name --toml"), ("contrast", "--origin --name"),
+]
+
+priv fn asked(args: Vec<str>) -> Asked fails { Stop } {
+    if args.len() < 2 { fail .Usage }
+    let takes = ""
+    for (name, options) in OPTIONS { if name == args[0] { takes = options.clone() } }
+    if takes == "" { fail .Usage }
+    let a = Asked { from: args[1].clone() }
+    let i: u64 = 2
+    while i < args.len() {
+        let o = args[i].clone()
+        i += 1
+        if !is_word(takes, o) { fail .Usage }
+        if o == "--trust" { a.trust = true }
+        else if o == "--no-popup" { a.inputs.popup = false }
+        else if o == "--toml" { a.toml = true }
+        else if o == "--dark" || o == "--light" {
+            if a.dark is .Some(_) { fail .Usage }
+            a.dark = .Some(o == "--dark")
+        } else {
+            if i == args.len() { fail .Usage }
+            let v = args[i].clone()
+            i += 1
+            match o {
+                "--out" => a.out = v
+                "--wallpaper-abs" => a.inputs.wallpaper = v
+                "--ui-font-file" => a.inputs.ui_font = v
+                "--name" => a.name = v
+                "--catalog" => a.catalog = v
+                "--extends" => a.extends = v
+                _ => {
+                    let .Some(origin) = Origin.named(v) else { fail .Wrong { say: "unknown origin `${v}`: shipped|declared|user|installed" } }
+                    a.origin = origin
+                }
+            }
+        }
+    }
+    a
+}
+
+priv fn run(args: Vec<str>) needs { std.sys.Host } fails { Stop } {
+    let a = asked(args)?
+    match args[0] {
+        "validate" => validate(a)?
+        "build" => if a.out == "" { fail .Usage } else { build(a)? }
+        "contrast" => tell_contrast(a)?
+        _ => fail .Usage
+    }
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { let _ = std.sys.Stdio.write_out(line) ?? () }
+
+priv fn complain(bad: Vec<Bad>, before: str) needs { std.sys.Stdio } { for b in bad { std.sys.Stdio.eprintln("error: ${before}${b.text()}") } }
+
+/// The look in a folder, read and named as its folder.
+priv fn own_layer(a: Asked, mut bytes: Vec<u8>) -> Sheet needs { std.sys.Host } fails { Stop } {
+    bytes = try { read_plain(std.path.join(a.from, "look.toml"))? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
+    match read(bytes) {
+        .Err(bad) => {
+            complain(bad, "")
+            fail .Quiet
+        }
+        .Ok(t) => {
+            let name = a.name.clone()
+            if name == "" {
+                let whole = try { std.path.resolve(a.from)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot resolve ${a.from}: ${kind.message()}" } }
+                name = folder_name(leaf_of(whole).to_owned())
+                if name == "" { fail .Failed { say: "error: cannot determine the look directory name" } }
+            }
+            if check_folder(t, name) is .Some(b) { fail .Failed { say: "error: ${b.text()}" } }
+            t
+        }
+    }
+}
+
+priv fn alone(t: Sheet, origin: Origin) -> Look fails { Bad } {
+    let sources: Map<str, Source> = Map.new()
+    let name = (t.text("", "name") ?? "").to_owned()
+    sources.insert(name.clone(), Source { t: t.clone(), origin })
+    resolve(sources, name)?
+}
+
+/// Tells how a look with nothing below it reads, and whether that refuses it.
+priv fn judge(t: Sheet, origin: Origin) -> bool needs { std.sys.Stdio } {
+    let look = try { alone(t, origin)? } catch {
+        Bad { at, why } => {
+            std.sys.Stdio.eprintln("error: ${at}: ${why}")
+            return false
+        }
+    }
+    let pairs = look.pairs(origin)
+    for p in pairs { if p.low() && !p.refuses { std.sys.Stdio.eprintln("warning: ${p.told()}") } }
+    refused(pairs)
+}
+
+/// Tells the pairs that refuse a look; true when there are none.
+priv fn refused(pairs: Vec<Pair>) -> bool needs { std.sys.Stdio } {
+    let ok = true
+    for p in pairs {
+        if !p.low() || !p.refuses { continue }
+        std.sys.Stdio.eprintln("error: ${p.told()}")
+        ok = false
+    }
+    ok
+}
+
+priv fn validate(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let t = own_layer(a, mut [])?
+    let bad: Vec<Bad> = []
+    check_origin(t, a.origin, mut bad)
+    check_pictures(t, a.from, mut bad)
+    complain(bad, "")
+    let ok = bad.len() == 0
+    if !t.has("", "extends") && !judge(t, a.origin) { ok = false }
+    let _ = leaves(t, a)?
+    if !ok { fail .Quiet }
+    say("valid: ${a.from}\n")
+}
+
+priv struct Leaf { name: str, bytes: Vec<u8> }
+
+/// The folders of the look and of all it extends that the catalog holds.
+priv fn chain(t: Sheet, a: Asked) -> Vec<str> needs { std.sys.Host } fails { Stop } {
+    let out: Vec<str> = [a.from.clone()]
+    let base = (t.text("", "extends") ?? "").to_owned()
+    while base != "" && a.catalog != "" {
+        if out.len() > MAX_DEPTH { fail .Failed { say: "error: extends chain deeper than expected" } }
+        let folder = std.path.join(a.catalog, base)
+        let bytes = try { read_plain(std.path.join(folder, "look.toml"))? } catch { Bad { .. } => break }
+        match read(bytes) {
+            .Err(bad) => {
+                complain(bad, "catalog ${base}: ")
+                fail .Quiet
+            }
+            .Ok(below) => base = (below.text("", "extends") ?? "").to_owned()
+        }
+        out.push(folder)
+    }
+    out
+}
+
+/// The ready-made themes, the nearest folder's of each. A stranger's are left
+/// out unless trusted, and then shown whole.
+priv fn leaves(t: Sheet, a: Asked) -> Vec<Leaf> needs { std.sys.Host } fails { Stop } {
+    let folders = chain(t, a)?
+    if a.origin == .Installed && !a.trust {
+        let left: Vec<str> = []
+        for name in LEAVES {
+            let there = false
+            for f in folders { if (try { locate(f, name)? is .Some(_) } catch { Bad { .. } => true }) { there = true } }
+            if there { left.push(name.clone()) }
+        }
+        left.sort()
+        if left.len() > 0 { std.sys.Stdio.eprintln("note: dropping ${std.text.join(left, ", ")}: `${t.text("", "name") ?? ""}` is an installed look (pass --trust to keep them)") }
+        return []
+    }
+    let out: Vec<Leaf> = []
+    for name in LEAVES {
+        for f in folders {
+            let found = try { locate(f, name)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
+            let .Some(path) = found else { continue }
+            let bytes = try { read_plain(path)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
+            if leaf_problem(name, bytes) is .Some(why) { fail .Failed { say: "error: ${name}: ${why}" } }
+            if a.origin == .Installed { std.sys.Stdio.eprintln("trusted static leaf ${name} (${bytes.len()} bytes):\n${std.text.from_utf8_lossy(bytes)}") }
+            out.push(Leaf { name: name.clone(), bytes })
+            break
+        }
+    }
+    out
+}
+
+/// Every look of a folder of looks. One that cannot be read at all is left
+/// out; one that can and is wrong refuses the folder.
+priv fn catalog(folder: str, origin: Origin) -> Map<str, Source> needs { std.sys.Host } fails { Stop } {
+    let entries = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "error: cannot list ${folder}: ${kind.message()}" } }
+    entries.sort_by({ x, y => std.text.cmp(x.name, y.name) })
+    let out: Map<str, Source> = Map.new()
+    for e in entries {
+        if !(e.kind is .Dir) && !(e.kind is .Symlink) { continue }
+        let at = std.path.join(folder, e.name)
+        let bytes = try { read_plain(std.path.join(at, "look.toml"))? } catch { Bad { .. } => continue }
+        match read(bytes) {
+            .Err(bad) => {
+                let all: Vec<str> = []
+                for b in bad { all.push(b.text()) }
+                fail .Failed { say: "error: catalog ${at}: invalid look.toml: ${std.text.join(all, "; ")}" }
+            }
+            .Ok(t) => {
+                if check_folder(t, folder_name(e.name)) is .Some(b) { fail .Failed { say: "error: catalog ${at}: ${b.text()}" } }
+                let bad: Vec<Bad> = []
+                check_origin(t, origin, mut bad)
+                if bad.len() > 0 { fail .Failed { say: "error: catalog ${at}: invalid for origin ${origin.word()}: ${bad[0].text()}" } }
+                let name = (t.text("", "name") ?? "").to_owned()
+                out.insert(name, Source { t, origin })
+            }
+        }
+    }
+    out
+}
+
+/// The full path of the picture the look sets for scoot alone, from the
+/// folder of whichever look says it.
+priv fn scoot_image(a: Asked, sources: Map<str, Source>, look: Look) -> str needs { std.sys.Host } {
+    let image = (look.t.text("apps.scoot", "wallpaper.image") ?? "").to_owned()
+    if image == "" { return "" }
+    let at = look.name.clone()
+    let said = false
+    for _ in 0..MAX_DEPTH + 1 {
+        let .Some(source) = sources.get_view(at) else { break }
+        said = source.t.has("apps.scoot", "wallpaper.image")
+        if said { break }
+        let .Some(base) = source.t.text("", "extends") else { break }
+        at = migrate(sources, base) ?? base.to_owned()
+    }
+    let place = "names no look that declares it"
+    if said && at != look.name && a.catalog == "" {
+        place = "comes from base look `${at}`, whose directory needs --catalog"
+    } else if said {
+        let folder = if at == look.name { a.from.clone() } else { std.path.join(a.catalog, at) }
+        place = "is not a regular file in ${folder}"
+        let found = try { locate(folder, image)? } catch { Bad { .. } => .None }
+        if found is .Some(path) {
+            let whole = try { if std.sys.Fs.lstat(path)?.kind is .File { std.path.resolve(path)? } else { "" } } catch { std.sys.IoError { .. } => "" }
+            if whole != "" { return whole }
+        }
+    }
+    std.sys.Stdio.eprintln("warning: [apps.scoot] \"wallpaper.image\" `${image}` ${place}: left out, the look's own wallpaper renders")
+    ""
+}
+
+priv fn put_file(out: str, name: str, bytes: [u8]) needs { std.sys.Host } fails { Stop } {
+    let path = std.path.join(out, name)
+    let _ = try { std.sys.Fs.write(path, bytes.to_vec())? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot write ${path}: ${kind.message()}" } }
+}
+
+priv fn build(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let bytes: Vec<u8> = []
+    let t = own_layer(a, mut bytes)?
+    let name = (t.text("", "name") ?? "").to_owned()
+    let sources: Map<str, Source> = Map.new()
+    if a.catalog != "" { sources = catalog(a.catalog, a.origin)? }
+    else if t.has("", "extends") { fail .Failed { say: "error: build takes a single source without extends; pass --catalog DIR to resolve it" } }
+    sources.insert(name.clone(), Source { t: t.clone(), origin: a.origin })
+    let bad: Vec<Bad> = []
+    check_origin(t, a.origin, mut bad)
+    complain(bad, "")
+    if bad.len() > 0 { fail .Quiet }
+    let look = try { resolve(sources, name)? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    if !refused(look.pairs(a.origin)) { fail .Quiet }
+    let inputs = a.inputs.clone()
+    if inputs.wallpaper != "" { inputs.subject = subject_beside(inputs.wallpaper) }
+    inputs.scoot_image = scoot_image(a, sources, look)
+    let files: Vec<(str, str)> = [
+        ("scoot.toml", try { look.scoot(inputs)? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }),
+        ("bar.toml", look.bar(inputs)), ("fuzzel.ini", look.fuzzel()), ("swaylock", look.swaylock()), ("greet.toml", look.greet(inputs)),
+        ("launch.toml", look.launch(inputs)), ("notify.toml", look.notify(inputs)), ("render.json", look.record(source_hash(bytes), inputs)),
+        ("gtk/gtk-3.0.css", look.gtk3()), ("gtk/gtk-4.0.css", look.gtk4()), ("qt/scoot-look.conf", look.qt_colors()),
+        ("mako", look.mako()), ("wob.ini", look.wob()), ("fcitx5/theme.conf", look.fcitx()),
+    ]
+    if look.foot() is .Some(text) { files.push(("foot.ini", text)) }
+    if look.night() is .Some(text) { files.push(("nightlight", text)) }
+    let ready = leaves(t, a)?
+    for folder in ["", "gtk", "qt", "apps", "fcitx5"] {
+        let path = std.path.join(a.out, folder)
+        let _ = try { std.sys.Fs.make_dir_all(path)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${path}: ${kind.message()}" } }
+    }
+    for (file, text) in files { put_file(a.out, file, std.bytes.of_str(text))? }
+    for l in ready { put_file(a.out, l.name, l.bytes)? }
+    say("built ${a.from} -> ${a.out}\n")
+}
+
+priv fn tell_contrast(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let t = own_layer(a, mut [])?
+    if t.has("", "extends") { fail .Failed { say: "error: `contrast` takes a look without `extends` (resolve the catalog first)" } }
+    let look = try { alone(t, a.origin)? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    let out = "{\"floors\":{"
+    for (i, name) in [(0u64, "bar"), (2u64, "popups"), (1u64, "terminal")] {
+        if i != 0 { out.push(",") }
+        out.push("\"${name}\":${if look.glasses()[i].floor() is .Some(f) { real_text(f) } else { "null" }}")
+    }
+    out.push("},\"pairs\":[")
+    let pairs = look.pairs(a.origin)
+    for i in 0..pairs.len() {
+        let p = pairs[i].clone()
+        if i > 0 { out.push(",") }
+        let fix = if p.fix == "" { "null" } else { quoted(p.fix) }
+        out.push("{\"background\":${quoted(p.background)},\"fix\":${fix},\"foreground\":${quoted(p.foreground)},\"name\":${quoted(p.name)},\"ratio\":${real_text(p.ratio)},\"refuses\":${p.refuses},\"threshold\":${real_text(p.least)}}")
+    }
+    out.push("]}\n")
+    say(out)
+}

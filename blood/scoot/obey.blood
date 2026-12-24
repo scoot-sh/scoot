@@ -2,7 +2,7 @@
 namespace scoot.server
 
 /// Answers every request that is in.
-pub fn Server.serve(mut s: Server) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
     while s.desk.next() is .Some(asked) {
         let from = asked.from
         let request = try { ipc.decode_request(asked.line)? } catch { ipc.Wrong { why, .. } => {
@@ -39,7 +39,7 @@ fn no(why: str) -> Refused { Refused { why: why.clone() } }
 priv fn ok() -> ipc.Response { .Ok { locked: false } }
 
 /// Does one request and says how it went.
-priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
     let time = millis(std.perf.now_ns())
     match r {
         .Version => { return .Version { version: "0.0.0-blood", protocol: ipc.PROTOCOL_VERSION } }
@@ -51,6 +51,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Screenshot { output, cursor } => {
             if output is .Some(id) && id != 1 { fail no("output ${id} cannot be captured: this session has no such output") }
             if !s.world.powered { fail no("output 1 cannot be captured: it is powered off (power it on first)") }
+            if s.world.changed { s.paint() }
             let png = s.painter.png(mut s.world, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT, mut s.shapes)
             return .Screenshot(ipc.Screenshot { width: s.world.width.to_u32(), height: s.world.height.to_u32(), png })
         }
@@ -119,7 +120,7 @@ priv fn Server.shortcuts_changed(mut s: Server) -> ipc.Response needs { scootkit
     s.shortcuts.list({ mods, symbol => s.binds.find(mods, .Key { symbol }) is .Some(_) })
 }
 
-fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { Machine, std.Unsafe } fails { Refused } {
     let effect: Option<scoot_core.Effect> = match scoot.translate.action(action) {
         .Ok(a) => s.world.act(a.clone())
         .Err(.FocusRecent { n }) => {
@@ -153,7 +154,7 @@ fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { 
     }
 }
 
-priv fn Server.typed(mut s: Server, text: str) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+priv fn Server.typed(mut s: Server, text: str) needs { Machine, std.Unsafe } fails { Refused } {
     let n: u64 = 0
     for _ in text.chars() { n += 1 }
     if n > MAX_TYPE { fail no("refused: `type` carries at most ${MAX_TYPE} characters per request (this one has ${n}), because each character becomes key events typed synchronously on the event-loop thread. Split the text across several `type` requests") }
@@ -180,7 +181,7 @@ fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) f
 }
 
 /// Presses a key with its modifiers and lets go of them all.
-priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { Machine, std.Unsafe } {
     for i in 0..c.n { s.press(c.held[i], true) }
     s.press(c.key, true)
     s.press(c.key, false)

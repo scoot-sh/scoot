@@ -45,7 +45,7 @@ priv fn ask(token: u64) -> Ask {
     else { .One(if kind == 3 { .Adapter } else if kind == 4 { .Device } else { .Battery }, n) }
 }
 
-@derive(std.Default)
+@derive(Eq, std.Default)
 pub struct Settings {
     /// What lets one pick a device: it reads their names, a line each.
     pub menu: Vec<str> = []

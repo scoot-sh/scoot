@@ -1,0 +1,132 @@
+/// What the daemon says to its clients.
+namespace scootbg
+
+pub const OK: [u8] = b"{\"type\":\"ok\"}\n"
+
+/// A reply that says what is wrong.
+pub fn problem(why: str) -> Vec<u8> {
+    let out = std.bytes.of_str("{\"type\":\"error\",\"message\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(why))
+    out.push_str("}\n")
+    out
+}
+
+/// Does what a line asks. With no answer, one follows once it is done.
+pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> needs { std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let r = try { read_request(line)? } catch { Refused { why } => return .Some(problem(why)) }
+    try {
+        match r {
+            .Query => return .Some(b.query())
+            .Version => return .Some(std.bytes.of_str("{\"type\":\"version\",\"protocol\":${PROTOCOL},\"version\":\"${VERSION}\"}\n"))
+            .Kill => {
+                b.stop = true
+                return .Some(OK.to_vec())
+            }
+            .Change { show, output, workspace, entrance } => b.change(conn, Wish { output: output.clone(), workspace: workspace.clone(), show: show.clone(), entrance })?
+            .Apply { profile, section } => b.apply(conn, profile, section)?
+        }
+        .None
+    } catch { Refused { why } => .Some(problem(why)) }
+}
+
+pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    let none = "; nothing was changed"
+    if w.output is .Some(name) {
+        let known = false
+        for h in b.heads { if h.screen.facts.name == w.output { known = true } }
+        if !known { fail refuse("no output is named ${scootkit.words.debug(name)} (`scootbg query` lists them)${none}") }
+    }
+    if b.choices.full_for(w) { fail refuse("too many workspace wallpapers are mapped (at most ${MAX_WORKSPACES} live; `scootbg query` lists them under `workspaces`; clear one with `scootbg clear --workspace` first)${none}") }
+    if w.workspace is .Some(name) { if w.show is .None {
+        let stands = if b.choices.at(w.output, w.workspace) is .Some(i) { b.choices.wishes[i].show is .Some(_) && !b.choices.wishes[i].lost } else { false }
+        if !stands { fail refuse("no wallpaper is mapped for workspace ${scootkit.words.debug(name)}${if w.output is .Some(o) { " on output ${scootkit.words.debug(o)}" } else { "" }}${none}") }
+    } }
+    let dir: Option<str> = .None
+    if w.show.clone() is .Some(.Slides { slides }) {
+        let s = Slideshow.start(slides.clone(), w.output.clone(), w.entrance, std.sys.Clock.now(), mut b.words)?
+        w = s.wish(0)
+        dir = .Some(slides.dir.clone())
+        b.slides = .Some(s)
+    } else if w.workspace is .None { b.slides = .None }
+    if w.show is .Some(.Picture { picture }) { if picture.remote is .Some(from) {
+        let cache = cache_dir() catch { Refused { why } => fail refuse("cannot cache the download (${why})${none}") }
+        let p = picture.clone()
+        p.path = cached_at(cache, from.url)
+        w.show = .Some(.Picture { picture: p })
+    } }
+    w.made = b.next_made()
+    if w.show is .Some(.Picture { .. }) {
+        b.trials.push(Trial { conn, wish: w, slides: dir })
+        return
+    }
+    let made = w.made
+    b.adopt(w)
+    b.waiters.push(Waiter { conn, made })
+}
+
+pub fn put_text(mut out: Vec<u8>, text: Option<str>) { if text is .Some(t) { scootkit.text.quote(mut out, std.bytes.of_str(t)) } else { out.push_str("null") } }
+
+pub fn put_size(mut out: Vec<u8>, name: str, s: Option<Size>) { out.push_str(if s is .Some(x) { "\"${name}\":{\"width\":${x.w},\"height\":${x.h}}" } else { "\"${name}\":null" }) }
+
+pub fn put_show(mut out: Vec<u8>, show: Option<Show>) {
+    match show {
+        .Some(.Plain { color }) => out.push_str("{\"color\":\"${color.text()}\"}")
+        .Some(.Picture { picture }) => {
+            out.push_str("{\"image\":")
+            scootkit.text.quote(mut out, std.bytes.of_str(picture.path))
+            if picture.remote is .Some(from) { put_word(mut out, "url", from.url) }
+            put_style(mut out, picture.style)
+            out.push_str("}")
+        }
+        .Some(.Slides { .. }) | .None => out.push_str("null")
+    }
+}
+
+pub fn Daemon.query(b: Daemon) -> Vec<u8> {
+    let out = std.bytes.of_str("{\"type\":\"outputs\",\"outputs\":[")
+    for n in 0..b.heads.len() {
+        let s = b.heads[n].screen
+        out.push_str(if n == 0 { "{\"name\":" } else { ",{\"name\":" })
+        put_text(mut out, s.facts.name)
+        out.push_str(",\"description\":")
+        put_text(mut out, s.facts.about)
+        out.push_str(",")
+        put_size(mut out, "mode", s.facts.mode)
+        out.push_str(",\"scale\":${s.facts.scale},\"transform\":\"${TURNS[s.facts.turn.to_u64()]}\",")
+        put_size(mut out, "logical", s.logical())
+        out.push_str(",\"surface\":{\"state\":\"${s.surface.name()}\",")
+        put_size(mut out, "size", s.size())
+        out.push_str(",\"scale\":${if s.size() is .Some(_) { s.scale().text() } else { "null" }},")
+        put_size(mut out, "pixels", s.pixels())
+        out.push_str("},\"draw_failed\":${s.failed is .Some(_)},\"draw_error\":")
+        put_text(mut out, s.failed)
+        out.push_str(",\"shows\":")
+        put_show(mut out, b.heads[n].shows)
+        out.push_str(",\"workspace\":")
+        put_text(mut out, s.workspace)
+        out.push_str(",\"transition\":")
+        put_text(mut out, if s.entering is .Some(k) { .Some(k.name()) } else { .None })
+        out.push_str("}")
+    }
+    out.push_str("],\"workspaces\":[")
+    let first = true
+    for w in b.choices.wishes {
+        if w.workspace is .None || w.show is .None || w.lost { continue }
+        out.push_str(if first { "{\"output\":" } else { ",{\"output\":" })
+        first = false
+        put_text(mut out, w.output)
+        out.push_str(",\"workspace\":")
+        put_text(mut out, w.workspace)
+        out.push_str(",\"shows\":")
+        put_show(mut out, w.show)
+        out.push_str("}")
+    }
+    out.push_str("],\"saving\":${b.keeper.file is .Some(_)},\"profile\":\"${b.keeper.profile}\"")
+    if b.slides is .Some(s) {
+        out.push_str(",\"rotation\":{\"directory\":")
+        put_text(mut out, .Some(s.of.dir.clone()))
+        out.push_str(",\"every_secs\":${s.of.every},\"shuffle\":${s.of.shuffle},\"files\":${s.files.len()}}")
+    }
+    out.push_str("}\n")
+    out
+}

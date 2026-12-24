@@ -1,0 +1,151 @@
+/// What a look may say of its wallpaper: a color, a file beside it, or an
+/// address with the file's checksum; other files by hour and by screen shape.
+namespace scoot_look
+
+/// The section of a variant is this and its name.
+pub const VARIANT: str = "wallpaper.variant."
+const MAX_VARIANTS: u64 = 8
+const MAX_ASPECTS: u64 = 8
+
+pub struct Shape { pub w: u32, pub h: u32 }
+
+priv fn side(digits: str) -> Option<u32> {
+    if digits.len() > 3 || !all_digits(digits) { return .None }
+    .Some((std.text.parse_u64(digits) ?? 0).to_u32())
+}
+
+/// The shapes in `text`, such as `16:9, 21:9`, or why it is no such list.
+pub fn aspects(text: str) -> Result<Vec<Shape>, str> {
+    if text.trim() == "" { return .Err("empty: list the image's own aspect first, then the others, as W:H") }
+    let parts = text.split(",")
+    if parts.len() > MAX_ASPECTS { return .Err("at most ${MAX_ASPECTS} aspects") }
+    let seen: Vec<Shape> = []
+    for i in 0..parts.len() {
+        let part = std.text.trim_matches(parts[i], " ")
+        let which = "entry ${i + 1} is ${rust_quoted(part)}"
+        let cut = find(part, ":") ?? part.len()
+        let w = side(part[0..cut])
+        let h: Option<u32> = if cut < part.len() { side(part[cut + 1..part.len()]) } else { .None }
+        let (.Some(w), .Some(h)) = (w, h) else { return .Err("${which}, not W:H (such as 21:9)") }
+        if w < 1 || w > 100 || h < 1 || h > 100 { return .Err("${which}: each side is 1 to 100") }
+        if seen.any({ s => s.w * h == w * s.h }) { return .Err("entry ${i + 1} is the same shape as an earlier one; one of them would never show") }
+        seen.push(Shape { w, h })
+    }
+    if seen.len() < 2 { .Err("needs at least two: the image's own aspect first, then each other file's") } else { .Ok(seen) }
+}
+
+/// The text in quotes, its marks escaped.
+priv fn rust_quoted(s: str) -> str {
+    let out = "\""
+    for c in s.chars() {
+        match c {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            _ if is_control(c) => {
+                let hex = std.text.Builder.new()
+                hex.push_hex(c.to_u64(), 1, .Lower)
+                out.push("\\u{${hex.finish()}}")
+            }
+            _ => out.push_scalar(c)
+        }
+    }
+    out.push("\"")
+    out
+}
+
+/// The names of the variants, in order.
+pub fn Sheet.variants(s: Sheet) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in s.rows { if r.key == "image" && r.section.starts_with(VARIANT) { out.push(r.section[VARIANT.len()..r.section.len()].clone()) } }
+    out
+}
+
+priv fn check_wallpaper(s: Sheet, mut bad: Vec<Bad>) {
+    let say = "wallpaper"
+    let image = s.text(say, "image")
+    let color = s.text(say, "color")
+    if image is .Some(_) && color is .Some(_) { bad.push(Bad { at: "wallpaper", why: "image and color are mutually exclusive: set one, never both" }) }
+    if image is .None && color is .None { bad.push(Bad { at: "wallpaper", why: "one of image or color is required" }) }
+    if image is .Some(path) {
+        let pin = s.text(say, "sha256")
+        if path.starts_with("https://") {
+            if url_problem(path) is .Some(why) { bad.push(Bad { at: "wallpaper.image", why }) }
+            if !is_sha256(pin ?? "") { bad.push(Bad { at: "wallpaper.sha256", why: "a URL wallpaper requires a sha256 pin of exactly 64 hex digits" }) }
+        } else {
+            if path.contains("://") {
+                bad.push(Bad { at: "wallpaper.image", why: "URL wallpapers must use https://; anything else must be a path inside the look directory" })
+            } else if path_problem(path) is .Some(why) {
+                bad.push(Bad { at: "wallpaper.image", why })
+            } else if !is_image(leaf_of(path)) {
+                bad.push(Bad { at: "wallpaper.image", why: "file wallpapers must be .png, .jpg, .jpeg, .webp or .gif" })
+            }
+            if pin is .Some(_) { bad.push(Bad { at: "wallpaper.sha256", why: "sha256 pins only accompany URL wallpapers" }) }
+        }
+    }
+    for key in ["color", "fill"] { if s.text(say, key) is .Some(c) && !is_color(c) { bad.push(Bad { at: "wallpaper.${key}", why: COLOR.clone() }) } }
+    check_change(s, mut bad)
+    let file = color is .None && image is .Some(path) && !path.contains("://")
+    if s.has(say, "variant") { check_variants(s, file, mut bad) }
+    if s.text(say, "aspects") is .Some(text) {
+        if !file { bad.push(Bad { at: "wallpaper.aspects", why: "aspects need a file `image` (not a color or a URL): each is a file beside it" }) }
+        if aspects(text) is .Err(why) { bad.push(Bad { at: "wallpaper.aspects", why }) }
+    }
+}
+
+/// How one wallpaper turns into the next.
+priv fn check_change(s: Sheet, mut bad: Vec<Bad>) {
+    let moves = (s.text("wallpaper", "transition") ?? "none") != "none"
+    for key in ["duration-ms", "position", "feather", "glow"] {
+        if s.has("wallpaper", key) && !moves { bad.push(Bad { at: "wallpaper.${key}", why: "applies to a wallpaper transition: set `transition` to one that animates" }) }
+    }
+    if (s.whole("wallpaper", "duration-ms") ?? 0) > TRANSITION_MAX_MS { bad.push(Bad { at: "wallpaper.duration-ms", why: "must be at most ${TRANSITION_MAX_MS} milliseconds" }) }
+    if (s.whole("wallpaper", "feather") ?? 0) > FEATHER_MAX { bad.push(Bad { at: "wallpaper.feather", why: "must be at most ${FEATHER_MAX} pixels" }) }
+    if s.text("wallpaper", "position") is .Some(p) && !is_pair(p) { bad.push(Bad { at: "wallpaper.position", why: "must be two fractions of the width and height as `X,Y`, each 0 to 1" }) }
+    if s.text("wallpaper", "glow") is .Some(c) && !is_color(c) { bad.push(Bad { at: "wallpaper.glow", why: COLOR.clone() }) }
+}
+
+priv fn check_variants(s: Sheet, file: bool, mut bad: Vec<Bad>) {
+    let names = s.variants()
+    if !file { bad.push(Bad { at: "wallpaper.variant", why: "variants need a file `image` (not a color or a URL): each is a file beside it" }) }
+    if names.len() > MAX_VARIANTS { bad.push(Bad { at: "wallpaper.variant", why: "at most ${MAX_VARIANTS} variants" }) }
+    for i in 0..names.len() {
+        let at = "${VARIANT}${names[i]}"
+        if !is_name(names[i]) || !std.text.is_ascii_lower(names[i].byte(0)) {
+            bad.push(Bad { at: at.clone(), why: "a variant name is 1 to 32 lowercase letters, digits and `-`, starting with a letter" })
+        }
+        let image = s.text(at, "image") ?? ""
+        if image.contains("/") || !is_image(image) { bad.push(Bad { at: "${at}.image", why: "a bare .png, .jpg, .jpeg, .webp or .gif file name beside the base image" }) }
+        let when = s.when(names[i])
+        if when == "" {
+            bad.push(Bad { at, why: "needs `time`, `scheme` or both: a variant with neither would always show" })
+            continue
+        }
+        for j in 0..i {
+            if s.when(names[j]) == when {
+                bad.push(Bad { at, why: "the same `time` and `scheme` as `${names[j]}`: only one of them could ever show" })
+                break
+            }
+        }
+    }
+}
+
+/// When a variant shows, as one word; empty when it does not say.
+priv fn Sheet.when(s: Sheet, name: str) -> str {
+    let section = "${VARIANT}${name}"
+    let (time, scheme) = (s.text(section, "time") ?? "", s.text(section, "scheme") ?? "")
+    if time == "" && scheme == "" { "" } else { "${time}/${scheme}" }
+}
+
+/// The file for one screen shape: `a.png` at 21:9 is `a.21x9.png`.
+pub fn aspect_file(image: str, shape: Shape) -> str {
+    let name: view str = leaf_of(image)
+    let tag = ".${shape.w}x${shape.h}"
+    let start = image.len() - name.len()
+    if rfind(name, ".") is .Some(dot) && dot > 0 {
+        return "${image[0..start + dot]}${tag}${image[start + dot..image.len()]}"
+    }
+    "${image}${tag}"
+}

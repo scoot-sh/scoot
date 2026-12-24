@@ -1,0 +1,288 @@
+/// One login's talk with greetd: what greetd answers goes in, what to do next
+/// comes out. The headless login and the login screen both drive it.
+///
+/// greetd keeps a session it is setting up until someone cancels it, whoever
+/// started it, and makes no other meanwhile. So a cancel goes before every
+/// login and after everything that went wrong. A session is only asked for when
+/// greetd says that who they are is settled, and by one line of this file.
+///
+/// Nothing here tells whether an account exists: every refusal looks the same
+/// and is followed by the same wait.
+namespace greet
+
+/// What greetd says.
+@derive(Eq, Hash)
+pub enum Reply {
+    Success
+    /// The answers were wrong, or PAM would not have this account.
+    Refused
+    /// Anything else that went wrong, in greetd's words.
+    Broken(str)
+    /// PAM wants an answer; it may be shown as it is typed or not.
+    Ask { echo: bool, text: str }
+    /// PAM has something to say.
+    Tell { error: bool, text: str }
+    /// A kind of message that is new to us: it may want a secret or not.
+    Strange
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Request { Cancel, Create, Acknowledge, Start }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Why {
+    /// greetd would not go on; `Talk.word` is what it said.
+    Broken
+    NotStarted
+    /// It broke the rules.
+    Strange
+    Endless
+    AskedLate
+    AskedAtCancel
+    /// The person left, or has no answer.
+    Left
+    /// Refused for good.
+    Refused
+    /// The connection is gone; or was, when the session had been asked for.
+    Lost
+    LostAtStart
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Step {
+    /// Send it, and hand in the answer.
+    Send(Request)
+    /// Show the prompt; then `answered` once the answer is sent, or `leave`.
+    Ask { echo: bool }
+    /// Show what PAM says; then `shown`.
+    Tell { error: bool }
+    /// Nothing until greetd answers.
+    Wait
+    /// Refused. `begin` again at `until`, whether there is another try or not:
+    /// the last refusal takes as long as any.
+    Refused { until: u64, again: bool }
+    /// Too early to begin.
+    Rest(u64)
+    /// greetd starts the session when this program is gone.
+    Started
+    /// `clean`: greetd is known to have dropped what it was setting up. If not,
+    /// connect once more and cancel.
+    Failed { why: Why, clean: bool }
+}
+
+@derive(Copy, Eq, Hash)
+priv enum After { Create, Refuse, Fail(Why) }
+
+@derive(Copy, Eq, Hash)
+priv enum State {
+    Idle
+    Cancelling(After)
+    /// greetd is thinking; `left` when nobody waits for it any more.
+    Checking { left: bool }
+    Asking
+    Telling
+    Starting
+    Started
+    Over
+}
+
+@derive(Eq, Hash)
+pub struct Talk {
+    pub user: str
+    /// What to start: a command for `sh`, and its variables.
+    pub cmd: str = ""
+    pub env: Vec<str> = []
+    /// What greetd said last when it would not go on.
+    pub word: str = ""
+    priv most: u32
+    priv state: State = .Idle
+    /// Nothing of ours is being set up at greetd, as far as it told us.
+    priv clean: bool = true
+    /// Refusals in a row, and when the wait after the last ends.
+    priv refusals: u32 = 0
+    priv until: u64 = 0
+    priv tries: u32 = 0
+    priv answered: bool = false
+    /// Messages since the last answer.
+    priv told: u32 = 0
+    /// PAM asks nothing before it refuses, or there are no answers left: another
+    /// try would only count against the account.
+    priv hopeless: bool = false
+}
+
+/// The wait after the first refusal, in milliseconds. It doubles up to the last.
+pub const FIRST_REST: u64 = 1_000
+pub const MAX_REST: u64 = 16_000
+/// Messages without a question, before PAM is thought to go on for ever.
+pub const MAX_TOLD: u32 = 100
+
+pub fn rest(refusals: u32) -> u64 { if refusals == 0 { 0 } else { std.num.min(FIRST_REST << std.num.min(refusals.to_u64() - 1, 4), MAX_REST) } }
+
+pub fn Talk.new(move user: str, most: u32) -> Talk { Talk { user, most: std.num.max(most, 1) } }
+
+/// Starts a login, or the next try.
+pub fn Talk.begin(mut t: Talk, now: u64) -> Step {
+    if t.state != .Idle { return .Wait }
+    if now < t.until { return .Rest(t.until) }
+    if !t.may_go_on() { return t.fail(.Refused) }
+    t.tries += 1
+    t.answered = false
+    t.told = 0
+    t.clean = false
+    t.cancel(.Create)
+}
+
+priv fn Talk.may_go_on(t: Talk) -> bool { !t.hopeless && t.tries < t.most }
+
+priv fn Talk.fail(mut t: Talk, why: Why) -> Step {
+    t.state = .Over
+    .Failed { why, clean: t.clean }
+}
+
+priv fn Talk.cancel(mut t: Talk, after: After) -> Step {
+    t.state = .Cancelling(after)
+    .Send(.Cancel)
+}
+
+/// The answer to an `Ask` was sent.
+pub fn Talk.answered(mut t: Talk) -> Step {
+    if t.state == .Asking {
+        t.answered = true
+        t.told = 0
+        t.state = .Checking { left: false }
+    }
+    .Wait
+}
+
+/// What a `Tell` said was shown.
+pub fn Talk.shown(mut t: Talk) -> Step {
+    if t.state != .Telling { return .Wait }
+    t.state = .Checking { left: false }
+    .Send(.Acknowledge)
+}
+
+/// The person leaves, or has no answer. While greetd is thinking, that takes
+/// until it has answered; when the session was asked for already, it is too
+/// late.
+pub fn Talk.leave(mut t: Talk) -> Step {
+    match t.state {
+        .Idle => t.fail(.Left)
+        .Asking | .Telling => t.cancel(.Fail(.Left))
+        .Checking { .. } => {
+            t.state = .Checking { left: true }
+            .Wait
+        }
+        .Cancelling(after) => {
+            if !(after is .Fail(_)) { t.state = .Cancelling(.Fail(.Left)) }
+            .Wait
+        }
+        .Starting | .Started | .Over => .Wait
+    }
+}
+
+/// There are no more answers: the next `begin` after this refusal's wait fails.
+pub fn Talk.no_more(mut t: Talk) { t.hopeless = true }
+
+/// The connection broke.
+pub fn Talk.lost(mut t: Talk) -> Step {
+    match t.state {
+        .Started | .Over => .Wait
+        .Starting => t.fail(.LostAtStart)
+        .Idle | .Cancelling(_) | .Checking { .. } | .Asking | .Telling => t.fail(.Lost)
+    }
+}
+
+/// Makes a login that is over, or did not begin, ready for `user`; false when it
+/// is neither. The wait stays: another name is no way around it.
+pub fn Talk.restart(mut t: Talk, user: str) -> bool {
+    if t.state != .Idle && t.state != .Over { return false }
+    t.user = user.clone()
+    t.state = .Idle
+    t.tries = 0
+    t.hopeless = false
+    true
+}
+
+/// greetd's answer to what was last sent.
+pub fn Talk.reply(mut t: Talk, r: Reply, now: u64) -> Step {
+    match t.state {
+        .Checking { left } => {
+            // It counts, whether anyone waits for it or not.
+            if r is .Refused {
+                t.refusals += 1
+                t.until = now + rest(t.refusals)
+            }
+            if left { t.cancel(.Fail(.Left)) } else { t.checked(r) }
+        }
+        .Starting => match r {
+            .Success => {
+                t.state = .Started
+                t.refusals = 0
+                t.until = 0
+                .Started
+            }
+            .Refused | .Broken(_) => {
+                t.keep(r)
+                t.cancel(.Fail(.NotStarted))
+            }
+            .Ask { .. } | .Tell { .. } | .Strange => t.cancel(.Fail(.AskedLate))
+        }
+        .Cancelling(after) => {
+            if r is .Ask { .. } || r is .Tell { .. } || r is .Strange { return t.fail(.AskedAtCancel) }
+            // An error too: greetd forgets the session before it finds that the
+            // process that spoke with PAM is gone, as it is after a refusal.
+            t.clean = true
+            match after {
+                .Create => {
+                    t.clean = false
+                    t.state = .Checking { left: false }
+                    .Send(.Create)
+                }
+                .Refuse => {
+                    t.state = .Idle
+                    .Refused { until: t.until, again: t.may_go_on() }
+                }
+                .Fail(why) => t.fail(why)
+            }
+        }
+        // Nobody asked.
+        .Idle | .Asking | .Telling => {
+            t.clean = false
+            t.fail(.Strange)
+        }
+        .Started | .Over => .Wait
+    }
+}
+
+priv fn Talk.keep(mut t: Talk, r: Reply) { t.word = if r is .Broken(word) { word.clone() } else { "" } }
+
+priv fn Talk.checked(mut t: Talk, r: Reply) -> Step {
+    match r {
+        // The one way to a session.
+        .Success => {
+            t.state = .Starting
+            .Send(.Start)
+        }
+        .Refused => {
+            if !t.answered { t.hopeless = true }
+            t.cancel(.Refuse)
+        }
+        .Broken(_) => {
+            t.keep(r)
+            t.cancel(.Fail(.Broken))
+        }
+        .Strange => t.cancel(.Fail(.Strange))
+        .Ask { echo, .. } => {
+            t.state = .Asking
+            .Ask { echo }
+        }
+        .Tell { error, text } => {
+            if t.told >= MAX_TOLD { return t.cancel(.Fail(.Endless)) }
+            t.told += 1
+            // Only accounts there are get locked: no word of it to anyone.
+            if is_lockout(text) { return .Send(.Acknowledge) }
+            t.state = .Telling
+            .Tell { error }
+        }
+    }
+}

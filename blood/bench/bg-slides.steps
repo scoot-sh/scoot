@@ -1,0 +1,21 @@
+@run rm -rf $HOME/show
+@run mkdir -p $HOME/show/sub $HOME/none
+set $HOME/none --every 1m
+@run cp $PICS/d.png $HOME/show/b.png
+@run cp $PICS/a8.png $HOME/show/c.png
+set $HOME/show --every 1m
+@state
+set '#102030' --output headless-1 --workspace 2
+clear
+set $HOME/show --every 2h --output headless-2 --mode fit --shuffle
+@run ln -s /nowhere $HOME/show/dangling
+set $HOME/show --every 1m
+@run rm $HOME/show/dangling
+@run touch $HOME/show/$'\xff.png'
+@run cp $PICS/d.png $HOME/show/a.txt
+@run sh -c 'echo hello > $HOME/show/a.png'
+set $HOME/show --every 1m
+@sleep 61
+@state
+@run rm -r $HOME/show
+@sleep 61

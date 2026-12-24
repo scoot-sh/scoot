@@ -1,0 +1,101 @@
+/// Says what the greeter makes of files, line for line as the Rust half does.
+namespace greet_probe
+
+priv fn hex(d: [u8]) -> str {
+    let out: Vec<u8> = []
+    for b in d { for x in [b >> 4, b & 15] { out.push_byte(if x < 10 { x + '0' } else { x - 10 + 'a' }) } }
+    out.to_str() ?? ""
+}
+
+/// What the Rust half says of `d`.
+priv fn about(kind: str, d: [u8]) -> str {
+    match kind {
+        "frame" => match greet.read(d) ?? { return "garbled" } {
+            .Success => "success"
+            .Refused => "refused"
+            .Broken(text) => "broken ${hex(text)}"
+            .Ask { echo, text } => "ask ${echo} ${hex(text)}"
+            .Tell { error, text } => "tell ${error} ${hex(text)}"
+            .Strange => "strange"
+        }
+        "passwd" => {
+            let out = ""
+            for a in greet.people(d, greet.Numbers { min: 5, max: 70_000 }) { out.push("${hex(a.login)} ${a.uid} ${hex(a.name)} ${hex(a.shell)};") }
+            out
+        }
+        "defs" => {
+            let (n, note) = greet.numbers(d)
+            "${n.min} ${n.max} ${note}"
+        }
+        "state" => {
+            let (m, note) = greet.Memory.read(d)
+            let a = m.signed_in("ann", "x", true)
+            let b = m.signed_in("bob", "", false)
+            let c = m.started("y")
+            "${note} ${a} ${b} ${c} ${hex(m.write())}"
+        }
+        _ => {
+            let text = std.text.from_utf8_lossy(d)
+            "${greet.is_lockout(text)} ${hex(greet.seen(text))}"
+        }
+    }
+}
+
+priv fn command(o: greet.Offer, s: greet.Sessions) -> str {
+    match o {
+        .Session(i) => "${s.all[i].id} ${s.all[i].cmd}"
+        .Command(c) => "- ${c}"
+        .Nothing(_) => "nothing"
+    }
+}
+
+priv fn lists(root: str) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let out = ""
+    let notes: Vec<str> = []
+    let people = greet.read_people(root, mut notes)
+    for a in people { out.push("person ${a.login} ${a.uid} ${a.name} ${a.shell}\n") }
+    let programs: Vec<str> = []
+    for p in (std.os.env("PATH") ?? "").split(":") { programs.push(p.clone()) }
+    let s = greet.list_sessions(greet.data_dirs("${root}/a:${root}/b:${root}/none"), scootkit.entry.Locale.parse(std.os.env("LANG") ?? ""), programs, mut notes)
+    for x in s.all { out.push("session ${x.id} ${x.name} ${x.cmd} ${std.text.join(x.env, " ")}\n") }
+    let (m, note) = greet.recall("${root}/state") ?? (greet.Memory {}, "unreadable")
+    if note != "" { notes.push(note) }
+    let habits: Vec<str> = []
+    for h in m.habits { habits.push("${h.login}=${h.session}") }
+    out.push("memory ${m.last_user}|${m.last_session}|${std.text.join(habits, ",")}\n")
+    // Rust goes through the settings by name.
+    let wrong: Vec<str> = []
+    let c = greet.load_settings("${root}/greet.toml", mut wrong)
+    wrong.sort()
+    notes.append_move(wrong)
+    out.push("settings ${c.output}|${c.session}|${c.fallback}|${(c.text_scale * 1000.0 + 0.5).to_i64()}|${c.wallpaper}|${c.user_list}|${std.text.join(c.reader, " ")}|${c.reader_starts}\n")
+    for n in notes { out.push("note ${if n.starts_with("greet.toml is not TOML") { "greet.toml is not TOML" } else { n }}\n") }
+    let more: Vec<str> = []
+    let p = greet.plan(people, s, m, c, mut more)
+    if p.offer is .Nothing(why) { out.push("closed ${why}\n") } else {
+        for who in ["ann", "bob", "eve"] { out.push("${who}: ${command(p.offer_for(who, s, m, c), s)}\n") }
+        out.push("first ${if p.first is .Some(i) { "${i}" } else { "-" }}\n")
+    }
+    out.push("setting ${p.setting}\n")
+    for n in more { out.push("note ${n}\n") }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys } {
+        let a = std.os.args()
+        if a.len() != 2 { return 2 }
+        let out = std.bytes.Bytes.new()
+        if a[0] == "lists" { out.push_str(lists(a[1])) } else {
+            let d = std.sys.Fs.read(a[1]) ?? []
+            let at: u64 = 0
+            while at + 4 <= d.len() {
+                let n = std.bytes.load_u32_le(d, at).to_u64()
+                out.push_str("${about(a[0], d[at + 4..at + 4 + n])}\n")
+                at += 4 + n
+            }
+        }
+        std.sys.Stdio.write_out(out) ?? ()
+        0
+    }
+}

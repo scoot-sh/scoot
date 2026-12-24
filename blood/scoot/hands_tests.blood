@@ -10,7 +10,7 @@ const Q: u32 = 16
 struct Room { house: House, message: scoot.sys.Message, guest: i32, text: Vec<u8> }
 
 /// A server with one client that has a window and hears the keyboard.
-priv fn room(config: str) -> Room needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+priv fn room(config: str) -> Room needs { Machine, scoot.sys.Mine, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let h = house()?
     h.server.begin(try { scoot.options.parse(std.bytes.of_str(config))? } catch { scoot.options.Refused { why } => fail Refused { why } }, .None)
     let guest = h.call()?
@@ -26,7 +26,7 @@ priv fn room(config: str) -> Room needs { scoot.sys.Sys, scoot.sys.Mine, scoot.k
 }
 
 /// How many keys the client was sent since the last time.
-fn Room.heard(mut r: Room) -> u64 needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } {
     r.house.run()
     let bytes: Vec<u8> = Vec.zeroed_u8(1 << 16)
     let fds: Vec<i32> = []
@@ -42,18 +42,18 @@ fn Room.heard(mut r: Room) -> u64 needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.
     keys
 }
 
-fn Room.tap(mut r: Room, key: u32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Room.tap(mut r: Room, key: u32) needs { Machine, std.Unsafe } {
     r.house.server.press(key, true)
     r.house.server.press(key, false)
 }
 
-fn Room.close(move r: Room) needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } {
+fn Room.close(move r: Room) needs { Machine, std.Unsafe } {
     scoot.sys.close(r.guest)
     r.house.close()
 }
 
 test "a client sees neither end of a bound key, and both ends of any other" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("[binds]\n\"super+x\" = \"toggle-floating\"\nq = \"focus-window down\"\n")?
         r.tap(X)
         assert r.heard() == 2
@@ -66,11 +66,11 @@ test "a client sees neither end of a bound key, and both ends of any other" {
         r.house.server.press(X, false)
         assert r.heard() == 2 && r.house.server.hands.kept.is_empty()
         r.close()
-    }
+    } }
 }
 
 test "a binding that may repeat does so until its key is let go" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("[binds]\nx = { action = \"cycle-column-width\", repeat = true }\nq = \"cycle-column-width\"\n")?
         r.house.server.press(Q, true)
         assert r.house.server.hands.due() is .None
@@ -85,11 +85,11 @@ test "a binding that may repeat does so until its key is let go" {
         r.house.server.press(X, false)
         assert r.house.server.hands.due() is .None
         r.close()
-    }
+    } }
 }
 
 test "the switcher takes its keys while it is open, and gives all others back" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         // No program draws it here.
         let r = room("[switcher]\ncommand = []\n")?
         r.house.server.press(scoot.keys.ALT, true)
@@ -122,11 +122,11 @@ test "the switcher takes its keys while it is open, and gives all others back" {
         r.tap(RETURN)
         assert r.heard() == 4
         r.close()
-    }
+    } }
 }
 
 test "in any order of keys, none stays down with the client or with us" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("[switcher]\ncommand = []\n[binds]\n\"super+x\" = { action = \"cycle-column-width\", repeat = true }\n\"super+Return\" = \"none\"\n\"super+q\" = \"none\"\n\"alt+x\" = \"switcher commit\"\n")?
         let keys = [scoot.keys.SUPER, scoot.keys.ALT, scoot.keys.SHIFT, TAB, X, ESCAPE, RETURN, Q]
         let seed: u64 = 77
@@ -145,5 +145,5 @@ test "in any order of keys, none stays down with the client or with us" {
             let _ = r.heard()
         }
         r.close()
-    }
+    } }
 }

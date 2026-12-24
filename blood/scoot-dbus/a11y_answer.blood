@@ -1,0 +1,410 @@
+/// The answers to a screen reader's calls: first what the answer is, then its
+/// type and its bytes.
+namespace dbus.a11y
+
+pub const ROOT_PATH: str = "/org/a11y/atspi/accessible/root"
+const NODE_PREFIX: str = "/org/a11y/atspi/accessible/"
+const NULL_PATH: str = "/org/a11y/atspi/null"
+
+const ACCESSIBLE: str = "org.a11y.atspi.Accessible"
+const APPLICATION: str = "org.a11y.atspi.Application"
+const COMPONENT: str = "org.a11y.atspi.Component"
+const TEXT: str = "org.a11y.atspi.Text"
+const PEER: str = "org.freedesktop.DBus.Peer"
+
+const NO_METHOD: str = "org.freedesktop.DBus.Error.UnknownMethod"
+const NO_OBJECT: str = "org.freedesktop.DBus.Error.UnknownObject"
+const NO_PROPERTY: str = "org.freedesktop.DBus.Error.UnknownProperty"
+const BAD_ARGS: str = "org.freedesktop.DBus.Error.InvalidArgs"
+
+@derive(Copy, Eq)
+pub enum Property { Name, About, Parent, ChildCount, Locale, Id, Help, Chars, Caret, Toolkit, Version, ToolkitVersion, Atspi, Interface, AppId }
+
+priv fn Property.name(p: Property) -> str {
+    match p {
+        .Name => "Name"
+        .About => "Description"
+        .Parent => "Parent"
+        .ChildCount => "ChildCount"
+        .Locale => "Locale"
+        .Id => "AccessibleId"
+        .Help => "HelpText"
+        .Chars => "CharacterCount"
+        .Caret => "CaretOffset"
+        .Toolkit => "ToolkitName"
+        .Version => "Version"
+        .ToolkitVersion => "ToolkitVersion"
+        .Atspi => "AtspiVersion"
+        .Interface => "InterfaceVersion"
+        .AppId => "Id"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Group { None, Accessible, Application, Text }
+
+@derive(Copy, Eq)
+pub enum Wrong { Method, Object, Property, Args }
+
+pub fn Wrong.error(w: Wrong) -> str { match w { .Method => NO_METHOD, .Object => NO_OBJECT, .Property => NO_PROPERTY, .Args => BAD_ARGS } }
+
+/// What a call on node `id` is answered.
+@derive(Copy, Eq)
+pub enum Answer {
+    Refuse(Wrong)
+    Done
+    /// The registry gives the app its number.
+    SetId(i32)
+    One(Property)
+    All(Group)
+    Locale
+    Role
+    RoleName
+    NoText
+    States
+    Interfaces
+    Children
+    Node(u16)
+    NoNode
+    Int(i32)
+    Layer
+    No
+    Alpha
+    /// The controls have no place anyone could use: under Wayland no one knows
+    /// where a window is.
+    Nowhere
+    NoPoint
+    NoRect
+    NoOrder
+    NoRelations
+    NoAttributes
+    /// These characters of the text; the second with where they are.
+    Chars(u32, u32)
+    Range(u32, u32)
+    Selection(u32)
+    Attributes(u32)
+}
+
+pub fn Answer.signature(a: Answer) -> str {
+    match a {
+        .Refuse(_) | .Done | .SetId(_) => ""
+        .One(_) => "v"
+        .All(_) => "a{sv}"
+        .Locale | .RoleName | .NoText | .Chars(_, _) => "s"
+        .Role | .Layer => "u"
+        .States => "au"
+        .Interfaces => "as"
+        .Children => "a(so)"
+        .Node(_) | .NoNode => "(so)"
+        .Int(_) => "i"
+        .No => "b"
+        .Alpha => "d"
+        .Nowhere => "(iiii)"
+        .NoPoint | .Selection(_) => "ii"
+        .NoRect => "iiii"
+        .NoOrder => "n"
+        .NoRelations => "a(ua(so))"
+        .NoAttributes => "a{ss}"
+        .Range(_, _) => "sii"
+        .Attributes(_) => "a{ss}ii"
+    }
+}
+
+/// The node an object's path names.
+priv fn node_of(path: [u8], nodes: u64) -> Option<u16> {
+    if path.eq(ROOT_PATH) { return if nodes > 0 { .Some(0) } else { .None } }
+    if !path.starts_with(NODE_PREFIX) { return .None }
+    let d = path[std.bytes.of_str(NODE_PREFIX).len()..]
+    if d.len() == 0 || d.len() > 5 || d[0] == '0' { return .None }
+    let n: u64 = 0
+    for c in d {
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    if n < nodes { .Some(n.to_u16()) } else { .None }
+}
+
+priv fn push_number(mut out: Vec<u8>, n: u64) {
+    if n >= 10 { push_number(mut out, n / 10) }
+    out.push_byte('0' + (n % 10).to_u8())
+}
+
+priv fn put_path(mut out: Vec<u8>, id: u16) {
+    out.clear()
+    if id == 0 { out.push_str(ROOT_PATH) } else {
+        out.push_str(NODE_PREFIX)
+        push_number(mut out, id.to_u64())
+    }
+}
+
+/// The answer to a call, and the node it is about.
+priv fn answer(t: Tree, path: [u8], interface: [u8], member: [u8], sig: [u8], d: [u8]) -> (u16, Answer) {
+    if interface.eq(PEER) { return (0, if member.eq("Ping") { .Done } else { .Refuse(.Method) }) }
+    let .Some(id) = node_of(path, t.nodes.len()) else { return (0, .Refuse(.Object)) }
+    let r = dbus.Reader.new()
+    if interface.eq(dbus.PROPERTIES) { return (id, properties(t, id, member, sig, d, mut r)) }
+    if interface.eq(ACCESSIBLE) { return (id, accessible(t, id, member, sig, d, mut r)) }
+    if interface.eq(COMPONENT) { return (id, component(member, sig)) }
+    if interface.eq(APPLICATION) && id == 0 {
+        if member.eq("GetLocale") && sig.eq("u") { return (id, .Locale) }
+        // Everything goes over the bus.
+        if member.eq("GetApplicationBusAddress") && sig.len() == 0 { return (id, .NoText) }
+    }
+    if interface.eq(TEXT) && t.nodes[id.to_u64()].text.kind != .None { return (id, text(t.nodes[id.to_u64()].text, member, sig, d, mut r)) }
+    (id, .Refuse(.Method))
+}
+
+/// The properties `interface` has on node `id`.
+priv fn group_of(t: Tree, id: u16, interface: [u8]) -> Group {
+    if interface.eq(ACCESSIBLE) { return .Accessible }
+    if interface.eq(APPLICATION) && id == 0 { return .Application }
+    if interface.eq(TEXT) && t.nodes[id.to_u64()].text.kind != .None { .Text } else { .None }
+}
+
+priv fn Property.group(p: Property) -> Group {
+    match p {
+        .Name | .About | .Parent | .ChildCount | .Locale | .Id | .Help => .Accessible
+        .Chars | .Caret => .Text
+        .Toolkit | .Version | .ToolkitVersion | .Atspi | .Interface | .AppId => .Application
+    }
+}
+
+const EVERY: [Property; 15] = [.Name, .About, .Parent, .ChildCount, .Locale, .Id, .Help, .Chars, .Caret, .Toolkit, .Version, .ToolkitVersion, .Atspi, .Interface, .AppId]
+
+priv fn properties(t: Tree, id: u16, member: [u8], sig: [u8], d: [u8], mut r: dbus.Reader) -> Answer {
+    if !(member.eq("Get") && sig.eq("ss") || member.eq("GetAll") && sig.eq("s") || member.eq("Set") && sig.eq("ssv")) { return .Refuse(.Method) }
+    let interface = r.text(d)
+    if member.eq("GetAll") { return if r.bad { .Refuse(.Args) } else { .All(group_of(t, id, interface.of(d))) } }
+    let name = r.text(d)
+    if r.bad { return .Refuse(.Args) }
+    if member.eq("Get") {
+        let g = group_of(t, id, interface.of(d))
+        for p in EVERY { if p.group() == g && name.of(d).eq(p.name()) { return .One(p) } }
+        return .Refuse(.Property)
+    }
+    let type = r.signature(d)
+    if r.bad { return .Refuse(.Args) }
+    if id != 0 || !interface.of(d).eq(APPLICATION) || !name.of(d).eq("Id") || !type.of(d).eq("i") { return .Refuse(.Property) }
+    let n = r.i32(d)
+    if r.bad { .Refuse(.Args) } else { .SetId(n) }
+}
+
+priv fn accessible(t: Tree, id: u16, member: [u8], sig: [u8], d: [u8], mut r: dbus.Reader) -> Answer {
+    if member.eq("GetChildAtIndex") && sig.eq("i") {
+        let i = r.i32(d)
+        if r.bad { return .Refuse(.Args) }
+        return if t.child_at(id, i) is .Some(child) { .Node(child) } else { .NoNode }
+    }
+    if sig.len() > 0 { return .Refuse(.Method) }
+    if member.eq("GetChildren") { return .Children }
+    if member.eq("GetIndexInParent") { return .Int(if id == 0 { 0 } else { t.index_in_parent(id) }) }
+    if member.eq("GetRelationSet") { return .NoRelations }
+    if member.eq("GetRole") { return .Role }
+    if member.eq("GetRoleName") || member.eq("GetLocalizedRoleName") { return .RoleName }
+    if member.eq("GetState") { return .States }
+    if member.eq("GetAttributes") { return .NoAttributes }
+    if member.eq("GetApplication") { return .Node(0) }
+    if member.eq("GetInterfaces") { return .Interfaces }
+    .Refuse(.Method)
+}
+
+priv fn component(member: [u8], sig: [u8]) -> Answer {
+    for (name, needs_, a) in [
+        ("GetExtents", "u", Answer.Nowhere), ("GetPosition", "u", .NoPoint), ("GetSize", "", .NoPoint), ("Contains", "iiu", .No),
+        ("GetAccessibleAtPoint", "iiu", .NoNode), ("GetLayer", "", .Layer), ("GetMDIZOrder", "", .NoOrder), ("GetAlpha", "", .Alpha), ("GrabFocus", "", .No),
+        ("SetExtents", "iiiiu", .No), ("SetPosition", "iiu", .No), ("SetSize", "ii", .No), ("ScrollTo", "u", .No), ("ScrollToPoint", "uii", .No),
+    ] { if member.eq(name) && sig.eq(needs_) { return a } }
+    .Refuse(.Method)
+}
+
+/// A field as GTK answers for one of a single line: it is one sentence, one
+/// line and one paragraph. Nothing here edits it.
+priv fn text(t: Text, member: [u8], sig: [u8], d: [u8], mut r: dbus.Reader) -> Answer {
+    let len = t.chars.to_i32()
+    if member.eq("GetText") && sig.eq("ii") {
+        let (from, to) = (r.i32(d), r.i32(d))
+        if r.bad { return .Refuse(.Args) }
+        let start = std.num.min(std.num.max(from, 0), len)
+        let end = std.num.max(if to < 0 || to > len { len } else { to }, start)
+        return .Chars(start.to_u32(), (end - start).to_u32())
+    }
+    if member.eq("GetCharacterAtOffset") && sig.eq("i") {
+        let at = r.i32(d)
+        if r.bad { return .Refuse(.Args) }
+        return .Int(if at < 0 { 0 } else { t.char_at(at.to_u32()).to_i32() })
+    }
+    let by_unit = member.eq("GetStringAtOffset")
+    let at_ = by_unit || member.eq("GetTextAtOffset")
+    let before = member.eq("GetTextBeforeOffset")
+    if (at_ || before || member.eq("GetTextAfterOffset")) && sig.eq("iu") {
+        let (at, unit) = (r.i32(d).to_i64(), r.u32(d))
+        if r.bad { return .Refuse(.Args) }
+        // Unit 0 is a character in both numberings.
+        if !at_ {
+            let there = if before { at - 1 } else { at + 1 }
+            return if unit == 0 && there >= 0 && there < len.to_i64() { .Range(there.to_u32(), 1) } else { .Range(0, 0) }
+        }
+        let near = std.num.min(std.num.max(at, 0), len.to_i64()).to_u32()
+        if unit == 0 { return .Range(near, if at >= 0 && at < len.to_i64() { 1 } else { 0 }) }
+        // A word is 1; by its boundaries it is 1 by the start and 2 by the end.
+        if unit == 1 || unit == 2 && !by_unit {
+            let (from, to) = t.word_at(near)
+            return .Range(from, to - from)
+        }
+        return .Range(0, t.chars)
+    }
+    if member.eq("GetNSelections") && sig.len() == 0 { return .Int(if t.selected { 1 } else { 0 }) }
+    if member.eq("GetSelection") && sig.eq("i") {
+        let n = r.i32(d)
+        return if r.bad { .Refuse(.Args) } else { .Selection(if n == 0 && t.selected { t.chars } else { 0 }) }
+    }
+    if member.eq("GetAttributes") && sig.eq("i") || member.eq("GetAttributeRun") && sig.eq("ib") { return .Attributes(t.chars) }
+    for (name, needs_, a) in [
+        ("GetCharacterExtents", "iu", Answer.NoRect), ("GetRangeExtents", "iiu", .NoRect), ("GetOffsetAtPoint", "iiu", .Int(-1)),
+        ("GetDefaultAttributes", "", .NoAttributes), ("GetDefaultAttributeSet", "", .NoAttributes), ("GetAttributeValue", "is", .NoText),
+        ("SetCaretOffset", "i", .No), ("SetSelection", "iii", .No), ("AddSelection", "ii", .No), ("RemoveSelection", "i", .No),
+        ("ScrollSubstringTo", "iiu", .No), ("ScrollSubstringToPoint", "iiuii", .No),
+    ] { if member.eq(name) && sig.eq(needs_) { return a } }
+    .Refuse(.Method)
+}
+
+/// What the answers say of the app itself.
+@derive(Eq, Hash)
+pub struct App {
+    pub toolkit: str
+    pub version: str
+    pub locale: str
+    /// The registry's number for it, and its desktop: the app's parent.
+    pub id: i32 = 0
+    pub desktop: Vec<u8> = []
+    pub desktop_path: Vec<u8> = []
+}
+
+priv fn put_ref(mut w: dbus.Writer, bus: [u8], path: [u8]) {
+    w.enter()
+    w.text(bus)
+    w.text(path)
+    w.leave()
+}
+
+/// `us` is our name on the bus, `room` some room to write in.
+priv fn put_node(mut w: dbus.Writer, us: [u8], id: u16, mut room: Vec<u8>) {
+    put_path(mut room, id)
+    put_ref(mut w, us, room)
+}
+
+priv fn put_property(mut w: dbus.Writer, t: Tree, app: App, us: [u8], id: u16, p: Property, mut room: Vec<u8>) {
+    let i = id.to_u64()
+    match p {
+        .Name | .About | .Locale | .Id | .Help | .Toolkit | .Version | .ToolkitVersion | .Atspi => w.variant("s")
+        .Parent => w.variant("(so)")
+        .ChildCount | .Chars | .Caret | .AppId => w.variant("i")
+        .Interface => w.variant("u")
+    }
+    match p {
+        .Name => w.text(t.nodes[i].name)
+        .About => w.text(t.nodes[i].about)
+        .Parent => {
+            let parent = t.nodes[i].parent
+            if parent != NO_PARENT { put_node(mut w, us, parent, mut room) } else if id == 0 && app.desktop.len() > 0 { put_ref(mut w, app.desktop, app.desktop_path) } else { put_ref(mut w, "", NULL_PATH) }
+        }
+        .ChildCount => w.i32(t.child_count(id))
+        .Locale => w.text(app.locale)
+        .Id => {
+            room.clear()
+            push_number(mut room, id.to_u64())
+            w.text(room)
+        }
+        .Help => w.text("")
+        .Chars => w.u32(t.nodes[i].text.chars)
+        .Caret => w.u32(t.nodes[i].text.caret)
+        .Toolkit => w.text(app.toolkit)
+        .Version | .ToolkitVersion => w.text(app.version)
+        .Atspi => w.text("2.1")
+        .Interface => w.u32(0)
+        .AppId => w.i32(app.id)
+    }
+}
+
+priv fn put_answer(mut w: dbus.Writer, t: Tree, app: App, us: [u8], id: u16, a: Answer, mut room: Vec<u8>) {
+    let i = id.to_u64()
+    match a {
+        .Refuse(_) | .Done | .SetId(_) => {}
+        .One(p) => put_property(mut w, t, app, us, id, p, mut room)
+        .All(g) => {
+            let all = w.array(8)
+            for p in EVERY {
+                if p.group() != g { continue }
+                w.enter()
+                w.text(p.name())
+                put_property(mut w, t, app, us, id, p, mut room)
+                w.leave()
+            }
+            w.close(all)
+        }
+        .Locale => w.text(app.locale)
+        .Role => w.u32(t.nodes[i].role)
+        .RoleName => w.text(role_name(t.nodes[i].role))
+        .NoText => w.text("")
+        .States => {
+            let two = w.array(4)
+            w.u32((t.states(id) & 0xffff_ffff).to_u32())
+            w.u32((t.states(id) >> 32).to_u32())
+            w.close(two)
+        }
+        .Interfaces => {
+            let all = w.array(4)
+            w.text(ACCESSIBLE)
+            if id == 0 { w.text(APPLICATION) }
+            w.text(COMPONENT)
+            if id != 0 && t.nodes[i].text.kind != .None { w.text(TEXT) }
+            w.close(all)
+        }
+        .Children => {
+            let all = w.array(8)
+            for k in 0..t.nodes.len() { if t.is_child(k, id) { put_node(mut w, us, k.to_u16(), mut room) } }
+            w.close(all)
+        }
+        .Node(n) => put_node(mut w, us, n, mut room)
+        .NoNode => put_ref(mut w, "", NULL_PATH)
+        .Int(n) => w.i32(n)
+        // A window's, or a control's.
+        .Layer => w.u32(if t.nodes[i].role == FRAME { 7 } else { 3 })
+        .No => w.bool(false)
+        .Alpha => w.f64(1.0)
+        .Nowhere => {
+            w.enter()
+            for _ in 0..4 { w.u32(0) }
+            w.leave()
+        }
+        .NoPoint => for _ in 0..2 { w.u32(0) }
+        .NoRect => for _ in 0..4 { w.u32(0) }
+        .NoOrder => w.i16(0)
+        .NoRelations | .NoAttributes => {
+            let none = w.array(8)
+            w.close(none)
+        }
+        .Chars(from, n) => {
+            room.clear()
+            t.nodes[i].text.push(mut room, from, n)
+            w.text(room)
+        }
+        .Range(from, n) => {
+            room.clear()
+            t.nodes[i].text.push(mut room, from, n)
+            w.text(room)
+            w.u32(from)
+            w.u32(from + n)
+        }
+        .Selection(end) => {
+            w.u32(0)
+            w.u32(end)
+        }
+        .Attributes(len) => {
+            let none = w.array(8)
+            w.close(none)
+            w.u32(0)
+            w.u32(len)
+        }
+    }
+}

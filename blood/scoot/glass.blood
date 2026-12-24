@@ -1,0 +1,185 @@
+/// Drawing on the GPU: the same plan and the same frame as `paint`, whose
+/// place it takes. The frame is copied back, so screenshots, hosts and dumb
+/// buffers need not know who drew it.
+namespace scoot.glass
+
+/// A surface's pixels on the GPU.
+priv struct Skin {
+    key: u64
+    texture: scoot_gl.Texture
+    /// Which of its contents, and where the texture surely has them.
+    version: u64 = 0
+    have: scoot.world.Rect = scoot.world.Rect {}
+    /// They are new in this frame.
+    news: bool = false
+    used: bool = true
+}
+
+pub struct Gpu {
+    pub glass: scoot_gl.Glass
+    priv skins: Vec<Skin> = []
+    /// Pixels copied to the GPU so far.
+    pub copied: u64 = 0
+}
+
+pub fn Gpu.open(width: i64, height: i64) -> Gpu needs { scoot_gl.Loader, scoot_gl.Driver } fails { scoot_gl.NoGpu } { Gpu { glass: scoot_gl.Glass.open(width, height)? } }
+
+priv fn area(r: scoot.world.Rect) -> scoot_gl.Area { scoot_gl.Area { x: r.x0, y: r.y0, w: r.width(), h: r.height() } }
+
+/// As `Painter.draw`. What it returns is why the GPU is of no more use; the
+/// painter must then draw everything.
+pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
+    let from = std.perf.now_ns()
+    p.plan.next(mut w)
+    p.deep = p.plan.deep()
+    let why = g.dress(p.plan)
+    if why.is_empty() {
+        for i in 0..p.plan.damage.n {
+            g.redraw(mut p, mut w, p.plan.damage.rects[i])
+            g.glass.take(area(p.plan.damage.rects[i]), mut p.frame)
+        }
+        why = g.glass.fault()
+    }
+    if !why.is_empty() {
+        p.plan.forget()
+        w.changed = true
+        return why
+    }
+    p.plan.drawn()
+    p.frames += 1
+    p.spent_ns += std.perf.now_ns() - from
+    ""
+}
+
+/// Finds each surface its texture and drops those of surfaces that are gone.
+priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Driver } {
+    for i in 0..g.skins.len() { g.skins[i].used = false }
+    for piece in plan.pieces {
+        if !piece.spot.is_some() { continue }
+        if piece.width > g.glass.most || piece.height > g.glass.most { return "a window is larger than the GPU can draw" }
+        let k = g.skin_of(piece)
+        g.skins[k].used = true
+        g.skins[k].news = g.skins[k].version != piece.version
+        if !g.skins[k].news { continue }
+        g.skins[k].version = piece.version
+        // What changed out of sight nobody will tell.
+        g.skins[k].have = g.skins[k].have.both(source(piece, piece.seen))
+    }
+    let i = g.skins.len()
+    while i > 0 {
+        i -= 1
+        if g.skins[i].used { continue }
+        g.glass.drop(g.skins[i].texture)
+        let _ = g.skins.try_remove(i)
+    }
+    ""
+}
+
+priv fn Gpu.skin_of(mut g: Gpu, piece: scoot.world.Piece) -> u64 needs { scoot_gl.Driver } {
+    let i: u64 = 0
+    while i < g.skins.len() && g.skins[i].key != piece.key { i += 1 }
+    if i < g.skins.len() {
+        if g.skins[i].texture.w == piece.width && g.skins[i].texture.h == piece.height { return i }
+        g.glass.drop(g.skins[i].texture)
+        g.skins[i] = Skin { key: piece.key, texture: g.glass.texture(piece.width, piece.height) }
+        return i
+    }
+    g.skins.push(Skin { key: piece.key, texture: g.glass.texture(piece.width, piece.height) })
+    i
+}
+
+/// The pixels of its buffer that `part` of a piece is drawn from.
+pub fn source(piece: scoot.world.Piece, part: scoot.world.Rect) -> scoot.world.Rect {
+    let all = scoot.world.Rect.sized(0, 0, piece.width, piece.height)
+    if piece.transform != 0 { return piece.from.both(all) }
+    if piece.is_plain() { return part.moved(piece.from.x0 - piece.whole.x0, piece.from.y0 - piece.whole.y0).both(all) }
+    let (step_x, x0) = scoot.paint.walk(piece.from.x0, piece.from.width(), piece.whole.width())
+    let (step_y, y0) = scoot.paint.walk(piece.from.y0, piece.from.height(), piece.whole.height())
+    // Each pixel is mixed from the one it falls on and the next.
+    scoot.world.Rect {
+        x0: std.num.clamp((x0 + (part.x0 - piece.whole.x0) * step_x) >> 16, 0, piece.width - 1)
+        y0: std.num.clamp((y0 + (part.y0 - piece.whole.y0) * step_y) >> 16, 0, piece.height - 1)
+        x1: std.num.clamp(((x0 + (part.x1 - 1 - piece.whole.x0) * step_x) >> 16) + 2, 1, piece.width)
+        y1: std.num.clamp(((y0 + (part.y1 - 1 - piece.whole.y0) * step_y) >> 16) + 2, 1, piece.height)
+    }
+}
+
+priv fn look(piece: scoot.world.Piece) -> scoot_gl.Look {
+    let l = scoot_gl.Look { left: piece.whole.x0, top: piece.whole.y0, last_x: piece.width - 1, last_y: piece.height - 1, alpha: piece.alpha }
+    if piece.is_plain() {
+        l.start_x = piece.from.x0
+        l.start_y = piece.from.y0
+        return l
+    }
+    l.plain = false
+    let (x, y, w, h) = (piece.from.x0, piece.from.y0, piece.from.width(), piece.from.height())
+    if piece.transform != 0 {
+        // Walked as the output has it, then turned.
+        if piece.transform % 2 == 1 { let t = w; w = h; h = t }
+        l.transform = piece.transform
+        l.from_x = x
+        l.from_y = y
+        l.last_x = w - 1
+        l.last_y = h - 1
+        x = 0
+        y = 0
+    }
+    let across = scoot.paint.walk(x, w, piece.whole.width())
+    let down = scoot.paint.walk(y, h, piece.whole.height())
+    l.step_x = across.0
+    l.start_x = across.1
+    l.step_y = down.0
+    l.start_y = down.1
+    l
+}
+
+priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys, scoot_gl.Driver } {
+    let first = p.plan.first(r)
+    if first is .None { g.glass.fill(area(r), p.plan.ground) }
+    for i in 0..p.plan.pieces.len() {
+        let piece = p.plan.pieces[i]
+        let part = piece.seen.both(r)
+        if part.is_empty() { continue }
+        if !piece.spot.is_some() {
+            if i >= (first ?? 0) { if piece.color >> 24 == 255 { g.glass.fill(area(part), piece.color) } else { g.glass.tint(area(part), piece.color) } }
+            continue
+        }
+        let k: u64 = 0
+        while k < g.skins.len() && g.skins[k].key != piece.key { k += 1 }
+        if i < (first ?? 0) {
+            // Its news stay in the client's memory, under what covers it.
+            if g.skins[k].news { g.skins[k].have = scoot.world.Rect {} }
+            continue
+        }
+        if g.bring(mut p, k, piece, source(piece, part)) { g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha, ..look(piece) }); continue }
+        g.glass.fill(area(part), p.plan.ground)
+        let c = piece.spot.client
+        w.fail(c, w.clients[c].surfaces[piece.spot.surface].id, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
+    }
+    p.pixels += r.area().to_u64()
+}
+
+/// Sees that the texture has `part` of the buffer. False when the client's
+/// file is too short.
+priv fn Gpu.bring(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys, scoot_gl.Driver } {
+    let had = g.skins[k].have.covers(part)
+    if had && !g.skins[k].news { return true }
+    let map = p.map_of(piece)
+    let first = piece.offset + part.y0 * piece.stride + part.x0 * 4
+    let n = (part.height() - 1) * piece.stride + part.width() * 4
+    let .Some(data) = map.place(first.to_u64(), n.to_u64()) else { return false }
+    g.glass.put(g.skins[k].texture, area(part), data, piece.stride)
+    g.copied += part.area().to_u64()
+    if !scoot.sys.still_has(piece.fd, (first + n - 1).to_u64()) { return false }
+    // One rectangle is all it remembers: the larger of the two.
+    if !had && (part.covers(g.skins[k].have) || part.area() > g.skins[k].have.area()) { g.skins[k].have = part }
+    true
+}
+
+pub fn Gpu.resize(mut g: Gpu, width: i64, height: i64) needs { scoot_gl.Driver } fails { scoot_gl.NoGpu } { g.glass.resize(width, height)? }
+
+pub fn Gpu.close(mut g: Gpu) needs { scoot_gl.Driver } {
+    for s in g.skins { g.glass.drop(s.texture) }
+    g.skins.clear()
+    g.glass.close()
+}

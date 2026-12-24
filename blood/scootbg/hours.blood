@@ -1,0 +1,127 @@
+/// The pictures that stand in for the config section's own at an hour of the
+/// day, for a color scheme, or for an output of another shape.
+namespace scootbg
+
+const DAY_LONG: i64 = 86400
+/// Further from Greenwich than any clock.
+const FURTHEST: i64 = 54000
+
+/// When a clock that is `offset(t)` seconds ahead at `t` first shows `minute`
+/// on `day`, or a later time where it skips that one.
+pub fn first_at(day: i64, minute: u32, offset: |i64| -> i64) -> i64 {
+    let wall = day * DAY_LONG + minute.to_i64() * 60
+    let best: Option<i64> = .None
+    let probe = wall - FURTHEST
+    while probe <= wall + FURTHEST {
+        let t = wall - offset(probe)
+        if t + offset(t) == wall && t < (best ?? t + 1) { best = .Some(t) }
+        probe += 3600
+    }
+    if best is .Some(t) { return t }
+    let (low, high) = (wall - FURTHEST, wall + FURTHEST)
+    while low < high {
+        let middle = low + (high - low) / 2
+        if middle + offset(middle) >= wall { high = middle } else { low = middle + 1 }
+    }
+    low
+}
+
+/// The hour it is at `now`, and when the next begins.
+pub fn hour_at(hours: [u32; 4], now: i64, offset: |i64| -> i64) -> (Hour, i64) {
+    let local = now + offset(now)
+    let today = (if local >= 0 { local } else { local - DAY_LONG + 1 }) / DAY_LONG
+    let (hour, since): (Hour, Option<i64>) = (.Night, .None)
+    let next: Option<i64> = .None
+    for day in [today - 1, today, today + 1] { for i in 0..4 {
+        let at = first_at(day, hours[i], offset)
+        if at > now { next = .Some(std.num.min(at, next ?? at)) } else if at >= (since ?? at) {
+            hour = HOURS[i]
+            since = .Some(at)
+        }
+    } }
+    (hour, next ?? now + DAY_LONG)
+}
+
+/// The variant for an hour: the one that names most of what holds, where the
+/// hour counts for more than the scheme.
+pub fn Section.variant(s: Section, hour: Option<Hour>) -> Option<u64> {
+    let (best, most): (Option<u64>, u64) = (.None, 0)
+    for i in 0..s.variants.len() {
+        let v = s.variants[i]
+        if v.hour is .Some(_) && v.hour != hour || v.dark is .Some(_) && v.dark != s.dark { continue }
+        let weight: u64 = (if v.hour is .Some(_) { 2 } else { 0 }) + (if v.dark is .Some(_) { 1 } else { 0 })
+        if weight > most {
+            best = .Some(i)
+            most = weight
+        }
+    }
+    best
+}
+
+pub fn Section.base(s: Section) -> Option<Picture> {
+    match s.tables[0].show {
+        .Some(.Picture { picture }) if picture.remote is .None => .Some(picture.clone())
+        _ => .None
+    }
+}
+
+/// Whether the file is the section's own picture or one that stands in for it.
+pub fn Section.owns(s: Section, path: str) -> bool {
+    let .Some(base) = s.base() else { return false }
+    base.path == path || s.variants.any({ v => v.image == path })
+}
+
+/// The file to draw in the place of `path` on an output of this size.
+pub fn Section.file_at(s: Section, path: str, size: Size) -> Option<str> {
+    if s.aspects.len() == 0 || size.w == 0 || !s.owns(path) { return .None }
+    let i = nearest(s.aspects, size.w, size.h)
+    if i == 0 { .None } else { .Some(file_for(path, s.aspects[i])) }
+}
+
+/// Which picture the section shows now. Sets the clock for when that changes.
+pub fn Daemon.chosen(mut b: Daemon) -> Option<str> needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(s) = b.section.clone() else { return .None }
+    let timed = s.variants.any({ v => v.hour is .Some(_) })
+    if !timed && b.clock >= 0 {
+        std.os.close_quiet(std.os.from_raw(b.clock))
+        b.clock = -1
+    }
+    if s.variants.len() == 0 { return .None }
+    let hour: Option<Hour> = .None
+    if timed {
+        let now = std.sys.Clock.wall().ns / 1_000_000_000
+        let (is, next) = hour_at(s.hours, now, { t => std.sys.Clock.zone_offset(std.time.Timestamp { ns: t * 1_000_000_000 }) ?? 0 })
+        hour = .Some(is)
+        try {
+            if b.clock < 0 { b.clock = std.os.into_raw(scootkit.sys.timer()?) }
+            scootkit.sys.arm(b.clock, next)?
+        } catch { std.os.Errno { code } => b.words.push("cannot arm the wallpaper variants' timer (${trouble(code)}); the wallpaper changes with the time of day only at the next apply-config") }
+    }
+    let base = if s.base() is .Some(p) { p.path.clone() } else { "" }
+    let .Some(i) = s.variant(hour) else { return .Some(base) }
+    let v = s.variants[i].clone()
+    if missing(v.image) is .None { return .Some(v.image) }
+    b.words.push("the wallpaper variant ${scootkit.words.debug(v.name)} (${scootkit.words.debug(v.image)}) is not a file; showing the base image instead")
+    .Some(base)
+}
+
+/// Shows `image` everywhere, if one of the section's own pictures is meant to
+/// show and nobody has chosen another since.
+pub fn Daemon.show_chosen(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(image) = b.chosen() else { return }
+    let .Some(s) = b.section.clone() else { return }
+    let .Some(base) = s.base() else { return }
+    let .Some(i) = b.choices.at(.None, .None) else { return }
+    let .Some(.Picture { picture }) = b.choices.wishes[i].show.clone() else { return }
+    if picture.remote is .Some(_) || picture.style != base.style || !s.owns(picture.path) || picture.path == image { return }
+    base.path = image
+    let made = b.next_made()
+    b.adopt(Wish { show: .Some(.Picture { picture: base }), made, entrance: s.entrance(.None) })
+}
+
+/// The clock went off, or was set.
+pub fn Daemon.hour_came(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let part: [u8; 8] = [0; 8]
+    let _ = std.os.Libc.read(b.clock, mut part) ?? 0
+    b.show_chosen()
+}

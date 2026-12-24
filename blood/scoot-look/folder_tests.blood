@@ -1,0 +1,19 @@
+/// The files beside a look, judged by what they hold.
+namespace scoot_look
+
+test "a ready-made theme is what its name says" {
+    let bad: [(str, str); 9] = [
+        ("apps/helix.toml", "a = "), ("apps/helix.toml", "a = 1\0"), ("apps/nvim.lua", "vim.x()"), ("apps/nvim.lua", "colors_name\r\n"),
+        ("apps/btop.theme", "# only\n"), ("apps/btop.theme", "theme[a]=\n"), ("apps/btop.theme", "theme[]=1\n"), ("apps/btop.theme", "theme[a]=1\r\n"), ("apps/btop.theme", "theme[a]=\x01\n"),
+    ]
+    for (name, bytes) in bad { assert leaf_problem(name, std.bytes.of_str(bytes)) is .Some(_) }
+    assert leaf_problem("apps/helix.toml", b"\xff") is .Some(_)
+    assert leaf_problem("apps/btop.theme", b"# c\n\ntheme[main_bg]=\"#000000\"\n") is .None && leaf_problem("apps/starship.toml", b"a = 1\n") is .None && leaf_problem("apps/nvim.lua", b"vim.g.colors_name = 'x'\n") is .None
+}
+
+test "a folder in the Nix store is named without its hash" {
+    assert folder_name("0123456789abcdfghijklmnpqrsvwxyz-linen") == "linen" && folder_name("my-look") == "my-look" && folder_name("0123456789abcdfghijklmnpqrsvwxyz-") == "0123456789abcdfghijklmnpqrsvwxyz-"
+    assert folder_name("0123456789Abcdfghijklmnpqrsvwxyz-x") == "0123456789Abcdfghijklmnpqrsvwxyz-x"
+}
+
+test "a source's mark is FNV-1a" { assert source_hash(b"") == "cbf29ce484222325" && source_hash(b"a") == "af63dc4c8601ec8c" }

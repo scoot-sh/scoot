@@ -1,0 +1,176 @@
+/// What a look says once resolved, and the files made of it. The bench
+/// compares those files with the Rust version's; here are the rules they show.
+namespace scoot_look
+
+pub const PLAIN: str = """
+schema = 1
+name = "plain"
+title = "Plain"
+description = "d"
+polarity = "dark"
+license = "MIT"
+[palette]
+background = "#101014"
+foreground = "#f0f0f0"
+dim = "#8a8a94"
+accent = "#ff8844"
+urgent = "#ff5555"
+surface = "#202028"
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "Mono"
+size = 10.5
+[opacity]
+bar = 0.8
+terminal = 0.875
+[shape]
+radius = 20
+ring-width = 2
+[effects]
+fill = "gradient"
+[state]
+hover = { alpha = 0.1 }
+[cursor]
+theme = "Mocu"
+[wallpaper]
+image = "wall.webp"
+aspects = "16:9,21:9"
+[wallpaper.variant.night]
+image = "late.webp"
+time = "night"
+[terminal]
+colors = ["#000000", "#000001", "#000002", "#000003", "#000004", "#000005", "#000006", "#000007", "#000008", "#000009", "#00000a", "#00000b", "#00000c", "#00000d", "#00000e", "#00000f"]
+[night]
+temperature = 3000
+[apps.scootbar]
+"bar.radius" = 30
+"clock.icon" = "x"
+"colors.accent" = "#00ff00"
+[apps.scootnotify]
+font = "Mono"
+[targets.mine]
+"palette.accent" = "#123456"
+"""
+
+/// The sheet a text reads as; a refused one has its first fault as its name.
+pub fn sheet_of(text: str) -> Sheet {
+    match read(std.bytes.of_str(text)) {
+        .Ok(s) => s
+        .Err(bad) => {
+            let s = Sheet {}
+            s.put_text("", "name", bad[0].text())
+            s
+        }
+    }
+}
+
+priv fn look_of(text: str) -> Look fails { Bad } {
+    let sources: Map<str, Source> = Map.new()
+    sources.insert("plain", Source { t: sheet_of(text), origin: .User })
+    resolve(sources, "plain")?
+}
+
+test "what is left unsaid follows what is said" {
+    let l = look_of(PLAIN)?
+    assert l.ink("focus") == "#ff8844" && l.ink("accent-fg") == "#101014" && l.ink("border") == "#8a8a94" && l.ink("match") == "#ff8844"
+    assert l.real("fonts", "popup-size") == 10.5 && l.real("fonts", "app-size") == 12.0 && l.real("opacity", "popups") == 1.0
+    assert l.t.whole("shape", "ring-inactive-width") is .Some(2) && l.t.whole("cursor", "size") is .Some(24) && l.text("wallpaper", "fill") == "#101014"
+}
+
+test "scootbg's settings are all text and its pictures are full paths" {
+    let l = look_of(PLAIN)?
+    let out = l.scoot(Inputs { wallpaper: "/w/wall.webp" })?
+    assert out.contains("\n[wallpaper]\naspects = \"16:9,21:9\"\nfill = \"#101014\"\nimage = \"/w/wall.webp\"\nmode = \"fill\"\nscheme = \"dark\"\ntransition = \"none\"\n")
+    assert out.contains("variant.night.image = \"/w/late.webp\"\nvariant.night.time = \"night\"\n") && !l.scoot(Inputs { wallpaper: "/w", no_cursor: true })?.contains("cursor")
+    let refused = try {
+        let _ = l.scoot(Inputs {})?
+        false
+    } catch { Bad { at, .. } => at == "wallpaper.image" }
+    assert refused
+}
+
+test "the bar's own settings win, its corners have a limit, and what it would refuse is left out" {
+    let l = look_of(PLAIN)?
+    let out = l.bar(Inputs { popup: true, without: ["clock"], ui_font: "/f.ttf" })
+    assert out.contains("radius = 14\n") && out.contains("popup-radius = 20\n") && !out.contains("[clock]") && out.contains("accent = \"#00ff00\"") && out.contains("font = \"/f.ttf\"")
+    assert out.contains("state-hover = \"#f0f0f01a\"") && !l.bar(Inputs {}).contains("state-") && l.bar(Inputs {}).contains("[clock]\nicon = \"x\"")
+    let bit = look_of(PLAIN.replace("\"bar.radius\" = 30", "\"bar.radius\" = 15"))?
+    assert bit.bar(Inputs {}).contains("\nradius = 14\n")
+}
+
+test "a program with a font of its own is not given the look's font file" {
+    let l = look_of(PLAIN)?
+    let i = Inputs { ui_font: "/f.ttf" }
+    assert !l.notify(i).contains("font-file") && l.notify(i).contains("font = \"Mono\"") && l.launch(i).contains("font-file = \"/f.ttf\"") && l.launch(i).contains("font-size = 14\n")
+}
+
+test "the login screen writes away from what the picture shows" {
+    let l = look_of(PLAIN)?
+    assert l.greet(Inputs { subject: .Some(.Right) }).contains("text-side = \"left\"") && l.greet(Inputs { subject: .Some(.Left) }).contains("text-side = \"right\"") && !l.greet(Inputs {}).contains("text-side")
+    assert subject_of(b"{\"composition\":\"center\"}") is .Some(.Center) && subject_of(b"{}") is .Some(.Right) && subject_of(b"{\"composition\":3}") is .None && subject_of(b"[]") is .None && subject_of(b"{") is .None
+}
+
+test "terminals: alpha to two digits, sixteen colors, two shapes" {
+    let l = look_of(PLAIN)?
+    let new = l.foot() ?? ""
+    assert new.contains("\n[main]\ninitial-color-theme=dark\n") && new.contains("[colors-dark]\nalpha=0.88\nbackground=101014\nforeground=f0f0f0\nregular0=000000\n") && new.contains("bright7=00000f\n\n[colors-light]")
+    assert (l.foot_old() ?? "").contains("\n[colors]\nalpha=0.88\n") && l.foot_whole(new, true).contains("\n[main]\nfont=Mono:size=10.5\npad=12x12\ninitial-color-theme")
+    assert l.foot_whole(l.foot_old() ?? "", false).contains("[main]\nfont=monospace:size=10.5\npad=12x12\n# Rendered") && l.night() is .Some(n) && n.ends_with("temperature=3000\n")
+}
+
+test "toolkits get the look's names, sizes and colors" {
+    let l = look_of(PLAIN)?
+    let ini = l.gtk_settings()
+    assert ini.contains("gtk-theme-name=Adwaita-dark\n") && ini.contains("gtk-font-name=Inter 12\n") && ini.contains("gtk-cursor-theme-size=24\n") && ini.contains("prefer-dark-theme=true\n")
+    let qt = l.qt_colors()
+    assert qt.contains("active_colors=#fff0f0f0, #ff101014, #fff0f0f0, #ff8a8a94,") && qt.contains(", #80f0f0f0\ninactive_colors=") && qt.ends_with(", #808a8a94\n")
+    assert l.qt_settings("/a.conf")?.contains("style=Adwaita-Dark\n") && l.fontconfig().contains("<string>Mono</string></edit>")
+    let refused = try { l.qt_settings("/a\"b")? == "" } catch { Bad { .. } => true }
+    assert refused
+}
+
+test "a template gets each token as asked, a target's own first" {
+    let l = look_of(PLAIN)?
+    assert l.fill("mine", "a {{palette.accent}} {{ palette.accent | rgb }} {{palette.dim|nohash}} b")? == "a #123456 18,52,86 8a8a94 b"
+    assert l.fill("x", "{{ palette.accent | rgba( 0.5 ) }}{{fonts.size}}{{polarity}}{{terminal.color10}}{{fonts.ui-weight}}{{shape.radius}}")? == "rgba(255,136,68,0.5)10.5dark#00000a40020"
+    for wrong in ["{{", "{{}}", "{{ palette.no }}", "{{ polarity | rgb }}", "{{ palette.accent | rgba(2) }}", "{{ palette.accent | big }}", "{{ | rgb }}", "{{ wallpaper.image }}", "{{ terminal.color16 }}", "\0"] {
+        let refused = try {
+            let _ = l.fill("x", wrong)?
+            false
+        } catch { Bad { .. } => true }
+        assert refused
+    }
+}
+
+test "a target names files that stay under the config folder" {
+    let good = "name = 'mine'\noutput = 'a/b.conf'\ntemplate = 'b.in'\n[reload]\nargv = ['pkill', '-HUP', 'x']\ntimeout_secs = 5\n"
+    let .Ok(t) = read_target(std.bytes.of_str(good)) else { return assert false }
+    assert t.name == "mine" && t.output == "a/b.conf" && t.reload.len() == 3 && t.wait == 5
+    for (from, to) in [("a/b.conf", "../b"), ("a/b.conf", "/b"), ("a/b.conf", ".ssh/x"), ("a/b.conf", "a//b"), ("a/b.conf", "\u{e9}"), ("'pkill'", "'./x'"), ("'pkill'", "''"), ("= 5", "= 0"), ("= 5", "= 301"), ("= 5", "= 'a'"), ("mine", "Mine"), ("name", "nome"), ("argv", "args")] {
+        assert read_target(std.bytes.of_str(good.replace(from, to))) is .Err(_)
+    }
+}
+
+test "a base is found, a retired one replaced, and a ring of them refused" {
+    let base = sheet_of(PLAIN)
+    let sources: Map<str, Source> = Map.new()
+    sources.insert("afterglow", Source { t: base.clone(), origin: .Shipped })
+    sources.insert("mine", Source { t: sheet_of("schema = 1\nname = 'mine'\nextends = 'moonrise'\n[palette]\naccent = '#ffffff'\n[wallpaper]\ncolor = '#000000'\n"), origin: .User })
+    let l = resolve(sources, "mine")?
+    assert l.ink("accent") == "#ffffff" && l.ink("focus") == "#ffffff" && !l.t.has("wallpaper", "image") && !l.t.has("", "license") && l.t.variants().len() == 0
+    sources.insert("a", Source { t: sheet_of("schema = 1\nname = 'a'\nextends = 'b'\n"), origin: .User })
+    sources.insert("b", Source { t: sheet_of("schema = 1\nname = 'b'\nextends = 'a'\n"), origin: .User })
+    let why = try {
+        let _ = resolve(sources, "a")?
+        ""
+    } catch { Bad { why, .. } => why }
+    assert why == "extends cycle: a -> b -> a"
+    sources.insert("got", Source { t: base, origin: .Installed })
+    sources.insert("c", Source { t: sheet_of("schema = 1\nname = 'c'\nextends = 'got'\n"), origin: .User })
+    why = try {
+        let _ = resolve(sources, "c")?
+        ""
+    } catch { Bad { why, .. } => why }
+    assert why.contains("never extended")
+}

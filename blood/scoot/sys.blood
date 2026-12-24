@@ -208,6 +208,10 @@ pub fn Map.read(m: Map, mut into: [u8], offset: u64) -> bool needs { Sys } {
     true
 }
 
+/// Where the `n` bytes from `offset` are; `.None` when they are not all in the
+/// pool. A client may cut the file while they are read: ask `still_has`.
+pub fn Map.place(m: Map, offset: u64, n: u64) -> Option<u64> { if offset > m.size || n > m.size - offset { .None } else { .Some(m.at + offset) } }
+
 /// Whether the file still reaches past `last`.
 pub fn still_has(fd: i32, last: u64) -> bool needs { Sys } {
     let one: [u8; 1] = [0]

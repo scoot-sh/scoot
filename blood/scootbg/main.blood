@@ -1,0 +1,76 @@
+namespace scootbg
+
+pub const VERSION: str = "0.0.0-blood"
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let list: Vec<Vec<u8>> = []
+    for a in std.os.args_bytes() { list.push(a.view_of().to_vec()) }
+    // Its own helpers, which nobody else starts.
+    let told: Vec<str> = []
+    for word in list { told.push(std.text.from_utf8_lossy(word)) }
+    if told.len() == TOLD + 1 && told[0] == DRAW { return provide { scootkit.sys.Sys } { draw_as_told(told.view_of()[1..TOLD + 1]) } }
+    if told.len() == 2 && told[0] == KEEP { return provide { scootkit.sys.Sys } { keep_as_told(told[1]) } }
+    if told.len() > 0 && told[0] == PLAY { return provide { scootkit.sys.Sys } { play_as_told(told) } }
+    let words = Words.new(list)
+    let read = try read_command(mut words)
+    match read {
+        .Ok(command) => {
+            return provide { scootkit.sys.Sys } { carry_out(command) }
+        }
+        .Err(e) => {
+            std.sys.Stdio.eprintln("scootbg: ${e.why}")
+            2
+        }
+    }
+}
+
+priv fn say(text: [u8]) -> u8 needs { std.sys.Host, std.os.Libc } {
+    // A reader that has seen enough is no failure.
+    std.os.write_raw_all(1, text) catch {
+        std.os.Errno { code } if code == 32 => ()
+        std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("scootbg: ${trouble(code)}")
+            return 1
+        }
+    }
+    0
+}
+
+priv fn carry_out(c: Command) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    try {
+        match c {
+            .Help { page } => say(std.bytes.of_str(page.text()))
+            .Version => say(std.bytes.of_str("scootbg ${VERSION} (protocol ${PROTOCOL})\n"))
+            .Check { path } => {
+                let c = check_picture(path)?
+                say(std.bytes.of_str("ok: ${c.format.name()} ${c.picture.size.w}x${c.picture.size.h}, ${c.bytes} bytes\n"))
+            }
+            .Sample { path, max } => {
+                let c = check_picture(path)?
+                say(sample(c.picture, max))
+            }
+            .Ask { request } => {
+                let line = send(request)?
+                match request {
+                    .Query => say(std.bytes.of_str("${line}\n"))
+                    .Version => say(std.bytes.of_str("${line}\n"))
+                    _ => 0
+                }
+            }
+            .Apply { profile, section, serve } => if serve { serve_config(profile, section) } else { apply_config(profile, section) }
+            .Daemon { profile, restore } => {
+                serve(Start { profile: profile.clone(), restore })?
+                0
+            }
+        }
+    } catch {
+        Taken { why } => {
+            std.sys.Stdio.eprintln("scootbg: ${why}")
+            1
+        }
+        Refused { why } => {
+            std.sys.Stdio.eprintln("scootbg: ${why}")
+            1
+        }
+    }
+}

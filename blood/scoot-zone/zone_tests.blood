@@ -1,0 +1,99 @@
+namespace zone
+
+priv fn put(path: str, from: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.sys.Fs.read(from)?)? }
+
+priv fn named(rule: str) -> Zone needs { std.sys.Fs } {
+    let z = resolve(.Some(rule.clone()), "/nowhere")
+    reread(mut z)
+    z
+}
+
+test "TZ names a file as the C library has it" {
+    let of: [(Option<str>, str, str, str); 6] = [
+        (.None, "/z", "/etc/localtime", ""), (.Some(""), "/z", "", ""), (.Some(":"), "/z", "", ""),
+        (.Some("A/B"), "/z", "/z/A/B", "A/B"), (.Some(":A/B"), "", "/usr/share/zoneinfo/A/B", "A/B"), (.Some(":/x/y"), "/z", "/x/y", "/x/y"),
+    ]
+    for (tz, dir, file, rule) in of {
+        let z = resolve(tz, dir)
+        assert z.file == file && z.rule == rule
+    }
+}
+
+test "a rule stands where no file does" {
+    provide { std.sys.Host } {
+        // 1 July and 1 January 2026.
+        let (summer, winter) = (1_782_864_000i64, 1_767_225_600i64)
+        for rule in ["EST5EDT,M3.2.0,M11.1.0", "EST5EDT"] {
+            let z = named(rule)
+            assert z.problem == "" && z.at(summer).offset_secs == -14_400 && z.at(summer).abbrev == "EDT" && z.at(winter).offset_secs == -18_000 && z.at(winter).abbrev == "EST"
+        }
+        // Two in the morning on a Friday, written as hour 26 of the Thursday.
+        assert named("IST-2IDT,M3.4.4/26,M10.5.0").at(1_774_569_600).offset_secs == 10_800 && named("IST-2IDT,M3.4.4/26,M10.5.0").at(1_774_569_599).offset_secs == 7200
+        let z = named("<+0530>-5:30")
+        assert z.problem == "" && z.at(summer).offset_secs == 19_800 && z.at(summer).abbrev == "+0530"
+    }
+}
+
+test "what is no zone is UTC, and says so unless it means UTC" {
+    provide { std.sys.Host } {
+        for name in ["UTC", "Etc/UTC", "Zulu"] { assert named(name).problem == "" && named(name).at(0).offset_secs == 0 }
+        let dir = std.r#test.TempDir.with_prefix("zone")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let big = "${dir.path()}/z"
+        for (n, why) in [(MAX_FILE, "it is no zone"), (MAX_FILE + 1, "larger than")] {
+            std.sys.Fs.write(big, Vec.filled<u8>(n, 1))?
+            assert named(big).problem.contains(why)
+        }
+        for name in ["Mars/Base", "/etc/passwd", "/etc", "/dev/zero", "x\ny"] {
+            let z = named(name)
+            assert z.problem.starts_with("cannot read the time zone ") && z.problem.ends_with("; showing UTC") && z.at(0).offset_secs == 0
+        }
+    }
+}
+
+test "another file in its place is another zone, and none leaves it" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("zone")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/z"
+        let zones = "${std.os.env("TZDIR") ?? "/usr/share/zoneinfo"}"
+        if !(std.sys.Fs.exists("${zones}/Asia/Tokyo") ?? false) { zones = "/etc/zoneinfo" }
+        put(path, "${zones}/Asia/Tokyo")?
+        let z = named(path)
+        assert z.at(0).offset_secs == 32_400 && z.at(0).abbrev == "JST" && !z.refresh()
+        put("${path}2", "${zones}/Asia/Kolkata")?
+        std.sys.Fs.rename("${path}2", path)?
+        assert z.refresh() && z.at(0).offset_secs == 19_800 && !z.refresh()
+        std.sys.Fs.remove(path)?
+        assert !z.refresh() && z.at(0).offset_secs == 19_800
+        std.sys.Fs.write(path, b"no zone")?
+        assert z.refresh() && z.problem != "" && z.at(0).offset_secs == 0
+    }
+}
+
+test "times of day" {
+    let of = [("00:00", 0u32), ("23:59", 1439), ("07:05", 425)]
+    for (text, want) in of { assert minutes(text) == .Some(want) }
+    for bad in ["", "24:00", "12:60", "1:00", "12.00", "12:0x", "012:00", "é:00"] { assert minutes(bad) is .None }
+}
+
+test "a time of day comes once a day, however the clock jumps" {
+    provide { std.sys.Host } {
+        let z = named("EST5EDT,M3.2.0,M11.1.0")
+        // 8 March 2026, the clock jumps from 2:00 to 3:00 at 07:00 UTC.
+        assert z.reach(20_520, 150) == 1_772_953_200 && z.reach(20_520, 119) == 1_772_953_140 && z.reach(20_520, 180) == 1_772_953_200
+        for m in 120u32..181 { assert z.reach(20_520, m) == 1_772_953_200 }
+        // 1 November 2026: 1:30 twice, the first in summer time.
+        assert z.reach(20_758, 90) == 1_793_511_000
+        // Every reach is the first moment of its day that shows the time or later.
+        verify.property(seed: 5, trials: 3000) { mut t =>
+            let day = t.pick(40_000).to_i64() - 3000
+            let minute = t.pick(1440).to_u32()
+            let shown = day * 86_400 + minute.to_i64() * 60
+            let at = z.reach(day, minute)
+            let there = at + z.at(at).offset_secs.to_i64()
+            let before = at - 1 + z.at(at - 1).offset_secs.to_i64()
+            there >= shown && there < shown + 7200 && before < shown
+        }
+    }
+}

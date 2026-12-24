@@ -1,0 +1,165 @@
+/// What a desktop entry says of a program, and whether it is to be shown.
+namespace scootlaunch.entry
+
+@derive(Copy, Eq)
+pub enum Hidden { NoDisplay, OnlyShowIn, NotShowIn, TryExec }
+
+pub fn Hidden.said(h: Hidden) -> str { match h { .NoDisplay => "NoDisplay", .OnlyShowIn => "OnlyShowIn", .NotShowIn => "NotShowIn", .TryExec => "TryExec" } }
+
+pub struct Action { pub id: str, pub name: str, pub exec: Vec<str> }
+
+/// Texts the file does not have are empty.
+pub struct Entry {
+    pub id: str
+    pub name: str
+    pub generic: str = ""
+    pub comment: str = ""
+    pub keywords: Vec<str> = []
+    pub icon: str = ""
+    pub exec: Vec<str> = []
+    pub terminal: bool = false
+    /// Started by a call on the bus rather than by its command.
+    pub bus: bool = false
+    pub actions: Vec<Action> = []
+    pub path: str = ""
+    /// Where it starts; empty is the home directory.
+    pub workdir: str = ""
+    /// What its windows call themselves, if not by the id.
+    pub window: str = ""
+    pub hidden: Option<Hidden> = .None
+}
+
+pub const MAX_KEYWORDS: u64 = 1024
+pub const MAX_ACTIONS: u64 = 16
+
+/// What the reader of the files has chosen.
+pub struct Taste {
+    pub locale: scootkit.desktop.Locale = scootkit.desktop.Locale {}
+    /// XDG_CURRENT_DESKTOP, in its order.
+    pub desktops: Vec<str> = []
+    pub lenient: bool = false
+}
+
+/// Makes the entry of a file, or says in the last note why there is none.
+/// `found` tells whether a `TryExec` program can be run.
+pub fn make(f: scootkit.desktop.File, id: str, path: str, taste: Taste, mut notes: Vec<str>, found: |[u8]| -> bool) -> Option<Entry> {
+    for n in f.notes { notes.push("${path}: ${n}") }
+    let why = ""
+    if f.is(0, b"Hidden"[..]) { why = "Hidden=true, masked" }
+    else if !says(f, b"Type"[..], b"Application"[..]) { why = "not Type=Application, ignored" }
+    if why != "" { notes.push("${path}: ${why}"); return .None }
+    let .Some(raw) = f.local(0, b"Name"[..], taste.locale, scootkit.desktop.unescape) else { notes.push("${path}: no Name, dropped"); return .None }
+    let e = Entry { id: id.clone(), name: scootkit.desktop.clean(std.bytes.of_str(raw)), path: path.clone() }
+    if e.name == "" { notes.push("${path}: empty Name, dropped"); return .None }
+    e.generic = shown(f, b"GenericName"[..], taste)
+    e.comment = shown(f, b"Comment"[..], taste)
+    e.keywords = f.local(0, b"Keywords"[..], taste.locale, { raw => .Some(scootkit.desktop.list(raw) ?? []) }) ?? []
+    if e.keywords.len() > MAX_KEYWORDS {
+        e.keywords.truncate(MAX_KEYWORDS)
+        notes.push("${path}: more than ${MAX_KEYWORDS} keywords, cut")
+    }
+    e.icon = plain(f, b"Icon"[..])
+    e.terminal = f.is(0, b"Terminal"[..])
+    e.bus = f.is(0, b"DBusActivatable"[..])
+    e.workdir = plain(f, b"Path"[..])
+    e.window = plain(f, b"StartupWMClass"[..])
+    if f.get(0, b"Exec"[..]) is .Some(s) {
+        e.exec = scootlaunch.exec.words(f.bytes(s), e.facts(), e.terminal, taste.lenient) catch { scootlaunch.exec.Bad { why } => { notes.push("${path}: bad Exec (${why}), dropped"); return .None } }
+    } else if !e.bus { notes.push("${path}: no Exec, dropped"); return .None }
+    e.collect(f, taste, mut notes)
+    e.hidden = hides(f, taste, found)
+    .Some(move e)
+}
+
+priv fn Entry.facts(e: Entry) -> scootlaunch.exec.Facts { scootlaunch.exec.Facts { icon: e.icon.clone(), name: e.name.clone(), path: e.path.clone() } }
+
+priv fn says(f: scootkit.desktop.File, key: [u8], what: [u8]) -> bool { if f.get(0, key) is .Some(s) { f.bytes(s).eq(what) } else { false } }
+priv fn plain(f: scootkit.desktop.File, key: [u8]) -> str { if f.get(0, key) is .Some(s) { f.words(s) } else { "" } }
+priv fn shown(f: scootkit.desktop.File, key: [u8], taste: Taste) -> str { scootkit.desktop.clean(std.bytes.of_str(f.local(0, key, taste.locale, scootkit.desktop.unescape) ?? "")) }
+
+/// The actions `Actions` lists. One that is not whole is left out, never the
+/// entry with it.
+priv fn Entry.collect(mut e: Entry, f: scootkit.desktop.File, taste: Taste, mut notes: Vec<str>) {
+    let .Some(listed) = f.get(0, b"Actions"[..]) else { return }
+    let whole: u64 = 0
+    // Why a command is refused is told after what is missing.
+    let refused: Vec<str> = []
+    for id in scootkit.desktop.list(f.bytes(listed)) ?? [] {
+        if whole >= MAX_ACTIONS { notes.push("${e.path}: ${e.id}: more than ${MAX_ACTIONS} actions, the rest ignored"); break }
+        let .Some(g) = f.group(std.bytes.of_str("Desktop Action ${id}")) else { notes.push("${e.path}: ${e.id}: action `${id}` has no [Desktop Action ${id}] group, ignored"); continue }
+        let .Some(raw) = f.local(g, b"Name"[..], taste.locale, scootkit.desktop.unescape) else { notes.push("${e.path}: ${e.id}: action `${id}` has no Name, ignored"); continue }
+        let name = scootkit.desktop.clean(std.bytes.of_str(raw))
+        if name == "" { notes.push("${e.path}: ${e.id}: action `${id}` has an empty Name, ignored"); continue }
+        let .Some(s) = f.get(g, b"Exec"[..]) else { notes.push("${e.path}: ${e.id}: action `${id}` has no Exec, ignored"); continue }
+        whole += 1
+        let exec = scootlaunch.exec.words(f.bytes(s), e.facts(), e.terminal, taste.lenient) catch { scootlaunch.exec.Bad { why } => { refused.push("${e.path}: action `${id}` bad Exec (${why}), ignored"); continue } }
+        e.actions.push(Action { id: id.clone(), name, exec: move exec })
+    }
+    for r in refused { notes.push(r.clone()) }
+}
+
+priv fn hides(f: scootkit.desktop.File, taste: Taste, found: |[u8]| -> bool) -> Option<Hidden> {
+    if f.is(0, b"NoDisplay"[..]) { return .Some(.NoDisplay) }
+    let (only, not) = (listed(f, b"OnlyShowIn"[..]), listed(f, b"NotShowIn"[..]))
+    // The first of the reader's desktops that either list names decides.
+    let decided = false
+    for d in taste.desktops {
+        if not.contains(d) { return .Some(.NotShowIn) }
+        if only.contains(d) { decided = true; break }
+    }
+    if only.len() > 0 && !decided { return .Some(.OnlyShowIn) }
+    if f.get(0, b"TryExec"[..]) is .Some(s) { if !found(f.bytes(s)) { return .Some(.TryExec) } }
+    .None
+}
+
+priv fn listed(f: scootkit.desktop.File, key: [u8]) -> Vec<str> { if f.get(0, key) is .Some(s) { scootkit.desktop.list(f.bytes(s)) ?? [] } else { [] } }
+
+/// The entry as agents read it, in this order of keys.
+pub fn Entry.json(e: Entry, mut out: Vec<u8>) {
+    out.push_str("{\"id\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(e.id))
+    out.push_str(",\"name\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(e.name))
+    said(mut out, ",\"generic_name\":", e.generic)
+    said(mut out, ",\"comment\":", e.comment)
+    strings(mut out, ",\"keywords\":", e.keywords)
+    said(mut out, ",\"icon\":", e.icon)
+    strings(mut out, ",\"exec\":", e.exec)
+    out.push_str(",\"terminal\":${e.terminal},\"dbus_activatable\":${e.bus},\"actions\":[")
+    for i in 0..e.actions.len() {
+        out.push_str(if i > 0 { ",{\"id\":" } else { "{\"id\":" })
+        scootkit.text.quote(mut out, std.bytes.of_str(e.actions[i].id))
+        out.push_str(",\"name\":")
+        scootkit.text.quote(mut out, std.bytes.of_str(e.actions[i].name))
+        out.push_str("}")
+    }
+    out.push_str("],\"path\":")
+    scootkit.text.quote(mut out, std.bytes.of_str(e.path))
+    if e.hidden is .Some(h) { out.push_str(",\"hidden\":\"${h.said()}\"}") } else { out.push_str(",\"hidden\":null}") }
+}
+
+/// A key and its text, unless there is none.
+priv fn said(mut out: Vec<u8>, key: str, text: str) {
+    if text == "" { return }
+    out.push_str(key)
+    scootkit.text.quote(mut out, std.bytes.of_str(text))
+}
+
+priv fn strings(mut out: Vec<u8>, key: str, items: Vec<str>) {
+    out.push_str(key)
+    out.push_str("[")
+    for i in 0..items.len() {
+        if i > 0 { out.push_str(",") }
+        scootkit.text.quote(mut out, std.bytes.of_str(items[i]))
+    }
+    out.push_str("]")
+}
+
+/// The entry as a line for people.
+pub fn Entry.line(e: Entry, mut out: Vec<u8>) {
+    out.push_str(e.id)
+    out.push_str("\t")
+    out.push_str(e.name)
+    if e.hidden is .Some(h) { out.push_str(" [hidden: ${h.said()}]") }
+    out.push_str("\n")
+}

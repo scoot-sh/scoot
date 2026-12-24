@@ -1,0 +1,117 @@
+/// Pictures from the web, downloaded once into the cache by the drawing process.
+namespace scootbg
+
+const CACHED_AT_MOST: u64 = 32 * 1024 * 1024
+/// How long what a broken download left behind is let be, in seconds.
+const STALE: i64 = 604800
+
+pub fn cache_dir() -> str needs { std.sys.Env } fails { Refused } {
+    if absolute_env("XDG_CACHE_HOME") is .Some(dir) { return join_parts("${dir}/scootbg") }
+    if absolute_env("HOME") is .Some(home) { return join_parts("${home}/.cache/scootbg") }
+    fail refuse("neither XDG_CACHE_HOME nor HOME is an absolute path, so there is nowhere to cache a downloaded wallpaper (set one to fetch a URL)")
+}
+
+/// Where a picture will be once it is downloaded.
+pub fn cached_at(dir: str, url: str) -> str { "${dir}/${hex_of(std.crypto.sha256(std.bytes.of_str(url)))}" }
+
+pub fn Section.has_remote(s: Section) -> bool { s.tables.any({ t => if t.show is .Some(.Picture { picture }) { picture.remote is .Some(_) } else { false } }) }
+
+priv fn unfetched(move why: str) -> Undrawn { Undrawn { why: .Unfetched { why } } }
+
+priv fn no_cache(path: str, code: i32) -> Undrawn { unfetched("cannot use the wallpaper cache ${path}: ${trouble(code)}") }
+
+priv fn matches(file: str, sha: str) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    let bytes = std.bytes.Bytes.new()
+    std.os.read_file(file, mut bytes)?
+    hex_of(std.crypto.sha256(bytes.view_of())) == sha
+}
+
+/// Has the picture of `url` at `file`, in the cache.
+pub fn fetch(url: str, sha: str, file: str) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    let dir = file[0..scootkit.words.rfind(file, "/") ?? 0].clone()
+    std.os.mkdir_all(dir) catch { std.os.Errno { code } => fail no_cache(dir, code) }
+    sweep(dir)
+    let there = try { type_of(std.os.stat_bytes(std.bytes.of_str(file))?) == REGULAR } catch {
+        std.os.Errno { code } if code == std.os.ENOENT => false
+        std.os.Errno { code } => fail no_cache(file, code)
+    }
+    if there {
+        if sha == "" { return }
+        if matches(file, sha) catch { std.os.Errno { code } => fail no_cache(file, code) } { return }
+        std.os.unlink_quiet(file)
+    }
+    let part = "${file}.part-${scootkit.sys.Sys.getpid()}"
+    let failed: Option<Undrawn> = try {
+        download(url, part)?
+        examine(url, sha, part)?
+        std.os.rename(part, file) catch { std.os.Errno { code } => fail no_cache(file, code) }
+        .None
+    } catch { Undrawn { why } => .Some(Undrawn { why }) }
+    if failed is .Some(e) {
+        std.os.unlink_quiet(part)
+        fail Undrawn { why: e.why.clone() }
+    }
+}
+
+priv fn sweep(dir: str) needs { std.sys.Clock, std.os.Libc } {
+    let entries = std.os.list_dir(dir) catch { _ => return }
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    for e in entries {
+        if !e.name.contains(".part-") { continue }
+        let path = "${dir}/${e.name}"
+        let st = std.os.stat_bytes(std.bytes.of_str(path)) catch { _ => continue }
+        if std.sys.stat_mtime(st).sec < now - STALE { std.os.unlink_quiet(path) }
+    }
+}
+
+priv fn download(url: str, part: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    let argv: [str] = ["curl", "--fail", "--silent", "--location", "--max-redirs", "5", "--proto", "http,https", "--proto-redir", "http,https", "--connect-timeout", "10", "--max-time", "60", "--max-filesize", "${CACHED_AT_MOST}", "--stderr", "-", "--output", part.clone(), "--", url.clone()]
+    let child = scootkit.proc.work(argv, -1) catch { std.os.Errno { code } => fail unfetched("cannot run `curl` (curl): ${trouble(code)}") }
+    let said: Vec<u8> = []
+    let some: [u8; 1024] = [0; 1024]
+    std.os.fcntl_nonblocking(child.out, false) ?? ()
+    loop {
+        let got: i64 = try { std.os.Libc.read(child.out, mut some)? } catch {
+            std.os.Errno { code } if code == std.os.EINTR => continue
+            std.os.Errno { .. } => 0
+        }
+        if got <= 0 { break }
+        if said.len() < 65536 { said.push_bytes(some[0..got.to_u64()]) }
+    }
+    let status = child.over(true) ?? 0
+    child.shut()
+    if status == 0 { return }
+    fail unfetched(curl_failure(url, status, std.text.from_utf8_lossy(said)))
+}
+
+/// Why `curl` ended with `status` (as `waitpid` has it), after it said that.
+pub fn curl_failure(url: str, status: i32, said: str) -> str {
+    let code: Option<i32> = if status & 0x7f == 0 { .Some(status >> 8 & 0xff) } else { .None }
+    if code == .Some(63) { return "the download is larger than the ${CACHED_AT_MOST} bytes kept; link a smaller image" }
+    let hint = match code {
+        .Some(6) => "nothing resolves that host"
+        .Some(7) => "nothing answers there"
+        .Some(28) => "nothing answered in time"
+        .Some(60) => "the server's TLS certificate does not verify"
+        _ => ""
+    }
+    let last = ""
+    for line in said.trim_end().split("\n") { last = line.trim().clone() }
+    if last.len() > 500 {
+        let end: u64 = 500
+        let bytes = std.bytes.of_str(last)
+        while bytes[end] & 0xc0 == 0x80 { end -= 1 }
+        last = "${last[0..end].trim_end()}..."
+    }
+    let more = if last == "" && hint == "" { "" } else if last == "" { ": (${hint})" } else if hint == "" { ": ${last}" } else { ": ${last} (${hint})" }
+    "cannot fetch ${scootkit.words.debug(url)}: `curl` exited ${if code is .Some(n) { "${n}" } else { "killed" }}${more}"
+}
+
+/// Turns down what is not the picture that was meant.
+priv fn examine(url: str, sha: str, part: str) needs { std.os.Libc } fails { Undrawn } {
+    let bytes = std.bytes.Bytes.new()
+    std.os.read_file(part, mut bytes) catch { std.os.Errno { code } => fail no_cache(part, code) }
+    let actual = hex_of(std.crypto.sha256(bytes.view_of()))
+    if sha != "" && actual != sha { fail unfetched("the download's sha256 is ${actual}, not the pinned ${sha}; nothing was cached") }
+    if format_of(bytes.view_of()) is .None { fail unfetched("${scootkit.words.debug(url)} downloaded ${bytes.len()} bytes that do not start as a PNG, JPEG, GIF or WebP (an error page, say); nothing was cached") }
+}

@@ -1,0 +1,48 @@
+/// Processes that work for this one, and memory shared with them.
+namespace scootkit.proc
+
+priv fn all_of(out: i32) -> str needs { std.os.Libc } {
+    let _ = std.os.fcntl_nonblocking(out, false) catch { _ => () }
+    let said: Vec<u8> = []
+    let part: [u8; 256] = [0; 256]
+    loop {
+        let n = std.os.Libc.read(out, mut part) ?? 0
+        if n <= 0 { break }
+        said.push_bytes(part[0..n.to_u64()])
+    }
+    std.text.from_utf8_lossy(said)
+}
+
+test "a process works on the file it is given and says what it found" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let file = std.os.into_raw(scootkit.sys.memfd(5) catch { _ => return })
+        let _ = scootkit.sys.pwrite(file, b"hello", 0) ?? 0
+        let c = work(["cat"], file) catch { _ => { std.r#test.fail_msg("no process"); return } }
+        assert all_of(c.out) == "hello" && c.over(true) == .Some(0)
+        c.shut()
+        assert (try work(["/no/such/program"], file)) is .Err(_)
+    }
+}
+
+test "a process that is spoken to has the files it was started with" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let file = std.os.into_raw(scootkit.sys.memfd(3) catch { _ => return })
+        let _ = scootkit.sys.pwrite(file, b"abc", 0) ?? 0
+        let c = converse(["sh", "-c", "cat /proc/self/fd/900 >&0"], [file]) catch { _ => { std.r#test.fail_msg("no process"); return } }
+        assert all_of(c.out) == "abc" && c.over(true) == .Some(0)
+        c.shut()
+    }
+}
+
+test "a part of shared memory is written where it lies, within its own bounds" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let file = std.os.into_raw(scootkit.sys.memfd(8) catch { _ => return })
+        let all = scootkit.sys.Shared.map(file, 8) catch { _ => return }
+        let half = all.part(4, 4)
+        half.put(1, b"xy")
+        let now: [u8; 8] = [0; 8]
+        let _ = std.os.Libc.pread(file, mut now, 0) ?? 0
+        assert now.eq(b"\x00\x00\x00\x00\x00xy\x00")
+        all.unmap()
+    }
+}

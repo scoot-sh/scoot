@@ -1,0 +1,169 @@
+/// The wallpaper's surfaces and what is put on them.
+namespace scootbg
+
+/// Asks for a surface behind every window, as large as the output.
+pub fn Daemon.make_surface(mut b: Daemon, n: u64) {
+    let (head, output) = (b.heads[n].id, b.heads[n].output)
+    let surface = b.d.id(.Surface { head })
+    b.d.wire.begin(b.compositor, 0)
+    b.d.wire.uint(surface)
+    b.d.wire.end()
+    if b.viewporter != 0 {
+        b.heads[n].viewport = b.d.id(.Other)
+        b.d.wire.begin(b.viewporter, 1)
+        b.d.wire.uint(b.heads[n].viewport)
+        b.d.wire.uint(surface)
+        b.d.wire.end()
+        if b.fractions != 0 {
+            b.heads[n].fraction = b.d.id(.Fraction { head })
+            b.d.wire.begin(b.fractions, 1)
+            b.d.wire.uint(b.heads[n].fraction)
+            b.d.wire.uint(surface)
+            b.d.wire.end()
+        }
+    }
+    // An empty region: clicks go to what is behind.
+    let nothing = b.d.id(.Other)
+    b.d.wire.begin(b.compositor, 1)
+    b.d.wire.uint(nothing)
+    b.d.wire.end()
+    b.d.wire.begin(surface, 5)
+    b.d.wire.uint(nothing)
+    b.d.wire.end()
+    b.d.destroy(nothing, 0)
+    let layer = b.d.id(.Layer { head })
+    b.d.wire.begin(b.layers, 0)
+    b.d.wire.uint(layer)
+    b.d.wire.uint(surface)
+    b.d.wire.uint(output)
+    // The background.
+    b.d.wire.uint(0)
+    b.d.wire.text(b"wallpaper")
+    b.d.wire.end()
+    // All four edges, whatever others reserve there, and no keys.
+    for (opcode, value) in [(1u32, 15i64), (2, -1), (4, 0)] {
+        b.d.wire.begin(layer, opcode)
+        b.d.wire.int(value)
+        b.d.wire.end()
+    }
+    b.d.wire.call(surface, 6)
+    b.heads[n].surface = surface
+    b.heads[n].layer = layer
+    b.heads[n].screen.opened()
+    let _ = b.d.sync(.Asked { head, layer })
+}
+
+pub fn Daemon.unmake_surface(mut b: Daemon, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    b.leave(n)
+    let h = b.heads[n].clone()
+    b.d.destroy(h.fraction, 0)
+    b.d.destroy(h.viewport, 0)
+    b.d.destroy(h.layer, 7)
+    b.d.destroy(h.surface, 0)
+    b.d.destroy(h.buffer, 0)
+    b.heads[n].fraction = 0
+    b.heads[n].viewport = 0
+    b.heads[n].layer = 0
+    b.heads[n].surface = 0
+    b.heads[n].buffer = 0
+    b.heads[n].shows = .None
+}
+
+/// A buffer of the pixels in `pool`, from `at` on.
+pub fn Daemon.buffer_in(mut b: Daemon, pool: u32, at: u64, size: Size, kind: Kind_) -> u32 {
+    let id = b.d.id(kind)
+    b.d.wire.begin(pool, 0)
+    b.d.wire.uint(id)
+    b.d.wire.uint(at.to_u32())
+    b.d.wire.uint(size.w)
+    b.d.wire.uint(size.h)
+    b.d.wire.uint(size.w * 4)
+    // xrgb8888.
+    b.d.wire.uint(1)
+    b.d.wire.end()
+    id
+}
+
+pub fn Daemon.pool_of(mut b: Daemon, file: i32, bytes: u64) -> u32 needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let pool = b.d.id(.Other)
+    b.d.wire.begin(b.shm, 0)
+    b.d.wire.uint(pool)
+    b.d.wire.uint(bytes.to_u32())
+    b.d.wire.end_with(file)?
+    pool
+}
+
+/// Puts `buffer` on output `n`, and lets go of the one before.
+pub fn Daemon.put_on(mut b: Daemon, n: u64, buffer: u32, drawn: Drawn) {
+    let surface = b.heads[n].surface
+    b.attach(n, buffer, drawn)
+    b.d.wire.begin(surface, 9)
+    for edge in [0u32, 0, 0x7fffffff, 0x7fffffff] { b.d.wire.uint(edge) }
+    b.d.wire.end()
+    b.d.wire.call(surface, 6)
+    b.d.destroy(b.heads[n].buffer, 0)
+    b.heads[n].buffer = buffer
+    b.heads[n].screen.drawn = .Some(drawn)
+}
+
+/// Has output `n` show `buffer` at the size of `drawn` from the next commit on.
+pub fn Daemon.attach(mut b: Daemon, n: u64, buffer: u32, drawn: Drawn) {
+    let h = b.heads[n].clone()
+    b.d.wire.begin(h.surface, 1)
+    b.d.wire.uint(buffer)
+    b.d.wire.uint(0)
+    b.d.wire.uint(0)
+    b.d.wire.end()
+    if h.viewport != 0 {
+        b.d.wire.begin(h.viewport, 2)
+        b.d.wire.uint(drawn.size.w)
+        b.d.wire.uint(drawn.size.h)
+        b.d.wire.end()
+    } else {
+        b.d.wire.begin(h.surface, 8)
+        b.d.wire.uint(match drawn.scale {
+            .Whole { n } => n
+            .Part { .. } => 1
+        })
+        b.d.wire.end()
+    }
+}
+
+pub fn Daemon.show_art(mut b: Daemon, n: u64, a: u64, drawn: Drawn) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    if b.arts[a].pool == 0 { b.arts[a].pool = b.pool_of(b.arts[a].file, pixels_of(b.arts[a].size) ?? 0)? }
+    let buffer = b.buffer_in(b.arts[a].pool, 0, b.arts[a].size, .Other)
+    b.put_on(n, buffer, drawn)
+}
+
+/// A color: one pixel if the compositor stretches it, else all of them.
+pub fn Daemon.show_plain(mut b: Daemon, n: u64, drawn: Drawn) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let .Plain { color } = drawn.content else { return }
+    if b.viewporter != 0 && b.pixels != 0 {
+        let id = b.d.id(.Other)
+        b.d.wire.begin(b.pixels, 1)
+        b.d.wire.uint(id)
+        for part in [color.r, color.g, color.b, 255] { b.d.wire.uint(part.to_u32() * 0x01010101) }
+        b.d.wire.end()
+        return b.put_on(n, id, drawn)
+    }
+    let size = if b.viewporter != 0 { Size { w: 1, h: 1 } } else { drawn.scale.pixels(drawn.size) ?? Size { w: 0, h: 0 } }
+    let failed: Option<str> = .None
+    let file: i32 = -1
+    let bytes = pixels_of(size) ?? 0
+    if bytes == 0 { failed = .Some("an output that large cannot be drawn on") } else { try {
+        file = std.os.into_raw(scootkit.sys.memfd(bytes)?)
+        let row = std.Vec.zeroed_u8(size.w.to_u64() * 4)
+        fill_with(mut row.view_of_mut(), color)
+        for y in 0..size.h { let _ = scootkit.sys.pwrite(file, row, y.to_u64() * row.len())? }
+    } catch { std.os.Errno { code } => failed = .Some(trouble(code)) } }
+    if failed is .Some(why) {
+        b.words.push("cannot draw on ${b.heads[n].screen.label()}: ${why}")
+        b.heads[n].screen.failed = .Some(why)
+    } else {
+        let pool = b.pool_of(file, bytes)?
+        let buffer = b.buffer_in(pool, 0, size, .Other)
+        b.d.destroy(pool, 1)
+        b.put_on(n, buffer, drawn)
+    }
+    if file >= 0 { std.os.close_quiet(std.os.from_raw(file)) }
+}

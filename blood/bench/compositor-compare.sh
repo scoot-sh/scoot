@@ -12,6 +12,10 @@ if [ -z "${ONLY_BLOOD:-}" ]; then
     timeout 120 bash "$here/compositor-run.sh" "$rust" "$dir/again" "$bar"
 fi
 timeout 120 bash "$here/compositor-run.sh" "$blood" "$dir/blood" "$bar"
+# Three runs that all failed look alike too.
+for run in rust again blood; do
+    [ "$(ls "$dir/$run"/*.png 2> /dev/null | wc -l)" = 35 ] && [ "$(cat "$dir/$run/bar.state")" = $'bar lives\ncompositor lives' ] || { echo "$run did not play the 35 steps to the end: see $dir/$run"; exit 1; }
+done
 pixels() { compare -metric AE "$1" "$2" null: 2>&1 | awk '{print $1}'; }
 where() { magick "$1" "$2" -compose difference -composite -alpha off -format '%[fx:round(255*maxima)] %@' info: 2> /dev/null; }
 printf '%-16s %12s %12s  %s\n' step 'rust/rust' 'rust/blood' 'largest difference, and where'

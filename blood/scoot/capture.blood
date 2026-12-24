@@ -211,9 +211,9 @@ fn World.pointer_home(w: World) -> Tip {
     if w.seat.cursor is .Surface { x, y, .. } { Tip { x: round(w.pixels(x.to_f64())), y: round(w.pixels(y.to_f64())) } } else { Tip {} }
 }
 
-/// When the pointer hides, if someone looks.
-pub fn World.hides(w: World) -> Option<u64> {
-    if w.lenses == 0 || w.seat.cursor is .Hidden { return .None }
+/// When the pointer hides, if a screen shows it or someone else looks.
+pub fn World.hides(w: World, shown: bool) -> Option<u64> {
+    if !shown && w.lenses == 0 || w.seat.cursor is .Hidden { return .None }
     let .Some(from) = w.resting else { return .None }
     let at = from + w.hide_after
     if at > w.idle.now { .Some(at) } else { .None }

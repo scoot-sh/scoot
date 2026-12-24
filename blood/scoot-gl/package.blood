@@ -1,0 +1,6 @@
+/// The GPU's part of drawing: EGL and OpenGL ES 3, found when it is asked for.
+/// Nothing here is linked, so a machine without them runs everything else.
+Package {
+    name: "scoot_gl"
+    ffi: Ffi { symbols: ["dlopen", "dlsym", "memmove", "memcpy", "strnlen", "@indirect"] }
+}

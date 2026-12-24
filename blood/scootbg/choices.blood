@@ -1,0 +1,82 @@
+/// What was asked for, and which of it each output shows.
+namespace scootbg
+
+/// One wish. The latest that speaks for an output counts.
+pub struct Wish {
+    /// The output it is for; with none, every one.
+    pub output: Option<str> = .None
+    /// The workspace it is for; with none, any that has no wish of its own.
+    pub workspace: Option<str> = .None
+    /// With none, the compositor's own background.
+    pub show: Option<Show> = .None
+    /// Wishes are numbered as they are made, from 1.
+    pub made: u64 = 0
+    /// How it comes in when its workspace does.
+    pub entrance: Entrance = AT_ONCE
+    /// Its file was not there: it is kept, and nothing shows for it.
+    pub lost: bool = false
+}
+
+/// At most one wish for each output and workspace.
+/// Every output, then one, then a workspace.
+pub fn Wish.rank(w: Wish) -> u64 { if w.workspace is .Some(_) { 2 } else if w.output is .Some(_) { 1 } else { 0 } }
+
+pub struct Choices { pub wishes: Vec<Wish> = [] }
+
+pub fn Wish.same_place(a: Wish, b: Wish) -> bool { a.output == b.output && a.workspace == b.workspace }
+
+/// Whether it asks for the background of a workspace that had something else.
+pub fn Wish.empty(w: Wish) -> bool { w.workspace is .Some(_) && w.show is .None }
+
+/// Whether a later wish already speaks for all that `w` does.
+pub fn Choices.outdates(c: Choices, w: Wish) -> bool {
+    c.wishes.any({ o => o.made > w.made && (o.same_place(w) || w.workspace is .None && o.workspace is .None && o.output is .None) })
+}
+
+/// Takes a wish in, unless it comes too late.
+pub fn Choices.put(mut c: Choices, move w: Wish) -> bool {
+    if c.outdates(w) { return false }
+    let all = w.workspace is .None && w.output is .None
+    c.wishes.retain({ o => o.same_place(w) || !(all && o.workspace is .None && o.made < w.made) })
+    // A new wish for a place is listed where the old one was.
+    if c.wishes.find_index({ o => o.same_place(w) }) is .Some(i) { c.wishes[i] = w } else { c.wishes.push(w) }
+    true
+}
+
+pub fn Choices.at(c: Choices, output: Option<str>, workspace: Option<str>) -> Option<u64> { c.wishes.find_index({ w => w.output == output && w.workspace == workspace }) }
+
+/// The wish that counts for the output `name` while `active` is its
+/// workspace.
+@budget(max_heap_allocs: 0)
+pub fn Choices.winner(c: Choices, name: Option<str>, active: Option<str>) -> Option<u64> {
+    let best = c.at(name, .None)
+    if best is .None { best = c.at(.None, .None) }
+    if active is .None { return best }
+    let made = if best is .Some(i) { c.wishes[i].made } else { 0 }
+    for i in 0..c.wishes.len() {
+        let w = c.wishes[i]
+        if w.workspace != active || w.show is .None || w.lost || w.made < made { continue }
+        if w.output is .None || w.output == name {
+            best = .Some(i)
+            made = w.made
+        }
+    }
+    best
+}
+
+/// Workspaces that have a wallpaper of their own.
+pub fn Choices.mapped(c: Choices) -> u64 {
+    let n: u64 = 0
+    for w in c.wishes { if w.workspace is .Some(_) && w.show is .Some(_) { n += 1 } }
+    n
+}
+
+/// Whether `w` is one mapping more than there may be.
+pub fn Choices.full_for(c: Choices, w: Wish) -> bool {
+    if w.workspace is .None || w.show is .None || c.mapped() < MAX_WORKSPACES { return false }
+    if c.at(w.output, w.workspace) is .Some(i) { c.wishes[i].show is .None } else { true }
+}
+
+/// Lets go of the workspaces that were cleared. They are only kept for a
+/// picture still being drawn, which must not bring one back.
+pub fn Choices.tidy(mut c: Choices) { c.wishes.retain({ w => !w.empty() }) }

@@ -3,7 +3,7 @@ namespace scoot.server
 
 fn Room.config(r: Room, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("${r.house.dir}/config.toml", std.bytes.of_str(text))? }
 
-fn Room.reload(mut r: Room) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Room.reload(mut r: Room) -> str needs { Machine, std.Unsafe } {
     let said = r.house.server.reload() catch { Refused { why } => return why }
     r.house.run()
     if said is .Reloaded(x) { "${scootctl.joined(x.applied, " ")}|${scootctl.joined(x.refused, " ")}" } else { "?" }
@@ -12,7 +12,7 @@ fn Room.reload(mut r: Room) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os
 fn Room.corner(r: Room) -> u32 { std.bytes.load_u32_le(r.house.server.painter.frame, 0) }
 
 test "a reload changes what is on the screen, and a bad file nothing" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("")?
         assert r.reload().starts_with("refused: this session started with no resolvable config path")
         r.house.server.path = .Some("${r.house.dir}/config.toml")
@@ -28,11 +28,11 @@ test "a reload changes what is on the screen, and a bad file nothing" {
         std.sys.Fs.create_dir("${r.house.dir}/config.toml")?
         assert r.reload().contains("not a regular file") && r.corner() == 0xffff_0000
         r.close()
-    }
+    } }
 }
 
 test "a scale from the socket lasts until the file is read again" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("[output]\nscale = 1.5\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         r.config("[output]\nscale = 1.5\n")?
@@ -43,11 +43,11 @@ test "a scale from the socket lasts until the file is read again" {
         r.house.server.rescale(.Id(1), .None)?
         assert r.house.server.world.scale == 180 && r.reload() == "|"
         r.close()
-    }
+    } }
 }
 
 test "only commands that are new to the file are run" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         r.config("[autostart]\ncommands = [\"spawn sleep 0\", \"spawn sleep 0\", \"spawn /none/x\", \"quit\"]\n")?
@@ -58,11 +58,11 @@ test "only commands that are new to the file are run" {
         assert second.starts_with("|") && second.contains("/none/x failed") && !second.contains("quit")
         assert !r.house.server.quit
         r.close()
-    }
+    } }
 }
 
 test "a shortcut has the key the file gives it, and loses to a binding" {
-    provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.sys.Host, std.os.Libc } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?
         r.house.server.path = .Some("${r.house.dir}/config.toml")
         let grab = r.house.server.config_grab("a", "b")
@@ -78,5 +78,5 @@ test "a shortcut has the key the file gives it, and loses to a binding" {
         r.house.server.press(63, false)
         assert r.heard() == 2
         r.close()
-    }
+    } }
 }

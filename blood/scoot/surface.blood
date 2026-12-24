@@ -203,6 +203,7 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     let now = w.clients[c].surfaces[s].buffer
     if before != w.size(c, s) || (old == NONE) != (now == NONE) || change.reached { w.moved = true }
     if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) || change.crop is .Some(_) || change.size is .Some(_) || change.scale is .Some(_) || change.transform is .Some(_) { w.changed = true }
+    if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) { w.clients[c].surfaces[s].version = w.commits }
     w.clients[c].surfaces[s].damage.append(change.damage)
     w.clients[c].surfaces[s].fine.append(change.fine)
     if change.callbacks.len() > 0 { wait(mut w, c, s, change.callbacks) }

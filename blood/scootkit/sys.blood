@@ -33,6 +33,7 @@ pub extern service Sys {
     fn actions_init(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_init"
     fn actions_open(@ptr mut actions: [u64], fd: i32, @ptr path: [u8], flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen"
     fn actions_dup(@ptr mut actions: [u64], from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2"
+    fn actions_dir(@ptr mut actions: [u64], @ptr path: [u8]) -> i32 = "posix_spawn_file_actions_addchdir_np"
     fn actions_destroy(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_destroy"
     fn attrs_init(@ptr mut attrs: [u64]) -> i32 = "posix_spawnattr_init"
     fn attrs_flags(@ptr mut attrs: [u64], flags: i16) -> i32 = "posix_spawnattr_setflags"
@@ -174,6 +175,12 @@ pub fn Shared.map(file: i32, size: u64) -> Shared needs { Sys } fails { std.os.E
 pub fn Shared.mapped(s: Shared) -> bool { s.size > 0 }
 
 priv fn Shared.fits(s: Shared, at: u64, length: u64) -> bool { at <= s.size && length <= s.size - at }
+
+/// `length` bytes of it, from `at` on.
+pub fn Shared.part(s: Shared, at: u64, length: u64) -> Shared {
+    assert s.fits(at, length)
+    Shared { at: s.at + at, size: length }
+}
 
 pub fn Shared.put(s: Shared, at: u64, data: [u8]) needs { Sys } {
     assert s.fits(at, data.len())

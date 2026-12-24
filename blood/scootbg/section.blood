@@ -1,0 +1,457 @@
+/// The `[wallpaper]` section of scoot's config, as JSON.
+namespace scootbg
+
+pub const MAX_SECTION: u64 = 64 * 1024 - 1024
+const MAX_PATH: u64 = 4095
+const MAX_VARIANTS: u64 = 8
+
+/// One table of the section: whose it is, and what it shows.
+pub struct Table {
+    pub output: Option<str>
+    pub workspace: Option<str>
+    pub show: Option<Show>
+    pub entrance: Entrance
+}
+
+@derive(Copy, Eq)
+pub enum Hour { Dawn, Day, Dusk, Night }
+
+pub const HOURS: [Hour; 4] = [.Dawn, .Day, .Dusk, .Night]
+
+pub fn Hour.name(h: Hour) -> str {
+    match h {
+        .Dawn => "dawn"
+        .Day => "day"
+        .Dusk => "dusk"
+        .Night => "night"
+    }
+}
+
+/// A file that stands in for the top level's image at a time of day, for a
+/// color scheme, or both.
+@derive(Eq)
+pub struct Variant { pub name: str, pub image: str, pub hour: Option<Hour>, pub dark: Option<bool> }
+
+/// Another file for outputs of another shape.
+@derive(Copy, Eq)
+pub struct Aspect { pub w: u32, pub h: u32 }
+
+pub struct Section {
+    /// The section in one spelling, whatever the order it came in: what the
+    /// fingerprint is taken of.
+    pub canonical: str
+    /// The top level first, then the outputs, then the workspaces.
+    pub tables: Vec<Table>
+    pub dark: Option<bool> = .None
+    /// When each hour begins, in minutes after midnight.
+    pub hours: [u32; 4] = [360, 480, 1080, 1200]
+    pub variants: Vec<Variant> = []
+    pub aspects: Vec<Aspect> = []
+}
+
+pub fn Section.fingerprint(s: Section) -> str { hex_of(std.crypto.sha256(std.bytes.of_str(s.canonical))) }
+
+/// Nothing to show anywhere.
+pub fn Section.is_empty(s: Section) -> bool { s.tables.len() == 1 && s.tables[0].show is .None }
+
+/// The longest any part of it may take to come in, in milliseconds.
+pub fn Section.longest(s: Section) -> u32 {
+    let most: u32 = 0
+    for t in s.tables { if t.entrance.kind != .None { most = std.num.max(most, t.entrance.ms) } }
+    most
+}
+
+/// How `output` brings in what the section says.
+pub fn Section.entrance(s: Section, output: Option<str>) -> Entrance {
+    if output is .Some(name) {
+        for t in s.tables { if t.workspace is .None && t.output == .Some(name.clone()) { return t.entrance } }
+    }
+    s.tables[0].entrance
+}
+
+/// Reads the section from its JSON text.
+pub fn read_section(text: str) -> Section fails { Refused } {
+    if text.len() > MAX_SECTION { fail refuse("the section is ${text.len()} bytes of JSON; at most ${MAX_SECTION} are taken") }
+    let value = try { std.json.Value.parse(text)? } catch { _ => fail refuse("the section is not JSON") }
+    read_section_value(value)?
+}
+
+/// Whose table it is, as a refusal names it.
+priv fn place(output: Option<str>, workspace: Option<str>) -> str {
+    let out = "[wallpaper"
+    if output is .Some(name) { out.push(".output.${scootkit.words.debug(name)}") }
+    if workspace is .Some(name) { out.push(".workspace.${scootkit.words.debug(name)}") }
+    out.push("]")
+    out
+}
+
+/// An object being read: its fields by name, each at most once and known.
+priv struct Reading { keys: Vec<str>, values: Vec<std.json.Value> }
+
+priv fn wrong_type(v: std.json.Value, wanted: str) -> Refused { refuse("invalid type: ${kind_of(v)}, expected ${wanted}") }
+
+priv fn object(v: std.json.Value, wanted: str) -> Reading fails { Refused } {
+    match v {
+        .Object { keys, values } => {
+            let r = Reading { keys: [], values: [] }
+            for i in 0..keys.len() {
+                r.keys.push(keys[i].clone())
+                r.values.push(values[i].clone())
+            }
+            r
+        }
+        _ => fail wrong_type(v, wanted)
+    }
+}
+
+priv fn Reading.known(r: Reading, names: [str]) fails { Refused } {
+    let seen: Vec<str> = []
+    for k in r.keys {
+        if !(names.any({ n => n == k })) {
+            let list = ""
+            for i in 0..names.len() { list.push("${if i == 0 { "" } else { ", " }}`${names[i]}`") }
+            fail refuse("unknown field `${k}`, expected one of ${list}")
+        }
+        if seen.contains(k) { fail refuse("duplicate field `${k}`") }
+        seen.push(k.clone())
+    }
+}
+
+priv fn Reading.at(r: Reading, name: str) -> Option<std.json.Value> {
+    for i in 0..r.keys.len() { if r.keys[i] == name { return .Some(r.values[i].clone()) } }
+    .None
+}
+
+priv fn Reading.word(r: Reading, name: str) -> Option<str> fails { Refused } {
+    match r.at(name) {
+        .None => .None
+        .Some(.Str { value }) => .Some(value.clone())
+        .Some(v) => fail wrong_type(v, "a string")
+    }
+}
+
+/// The names in `r`, sorted; each may come once.
+priv fn Reading.sorted(r: Reading, what: str) -> Vec<str> fails { Refused } {
+    let names = r.keys.clone()
+    names.sort()
+    for i in 1..std.num.max(names.len(), 1) { if names[i] == names[i - 1] { fail refuse("${what} ${scootkit.words.debug(names[i])} is given twice") } }
+    names
+}
+
+/// JSON in the one spelling, being written.
+priv struct Spelling { out: Vec<u8> = [], first: bool = true }
+
+priv fn Spelling.open(mut s: Spelling) {
+    s.out.push_byte('{')
+    s.first = true
+}
+
+priv fn Spelling.close(mut s: Spelling) {
+    s.out.push_byte('}')
+    s.first = false
+}
+
+priv fn Spelling.key(mut s: Spelling, name: str) {
+    if !s.first { s.out.push_byte(',') }
+    s.first = false
+    scootkit.text.quote(mut s.out, std.bytes.of_str(name))
+    s.out.push_byte(':')
+}
+
+priv fn Spelling.word(mut s: Spelling, name: str, text: Option<str>) {
+    if text is .Some(t) {
+        s.key(name)
+        scootkit.text.quote(mut s.out, std.bytes.of_str(t))
+    }
+}
+
+const TABLE: [str; 13] = ["angle", "color", "duration-ms", "easing", "feather", "fill", "filter", "glow", "image", "mode", "position", "sha256", "transition"]
+const OUTPUT_TABLE: [str; 14] = ["angle", "color", "duration-ms", "easing", "feather", "fill", "filter", "glow", "image", "mode", "position", "sha256", "transition", "workspace"]
+const WHOLE: [str; 20] = ["angle", "color", "duration-ms", "easing", "feather", "fill", "filter", "glow", "image", "mode", "position", "sha256", "transition", "output", "workspace", "scheme", "times", "variant", "aspects", "command"]
+
+priv fn read_table(r: Reading, mut s: Spelling, output: Option<str>, workspace: Option<str>) -> Table fails { Refused } {
+    let given = Given.new()
+    for key in KEYS {
+        if r.word(key.name())? is .Some(text) {
+            s.word(key.name(), .Some(text.clone()))
+            let _ = given.put(key, text.clone())
+        }
+    }
+    let at = place(output, workspace)
+    try {
+        let entrance = given.entrance()?
+        let show = given.table_show(at)?
+        Table { output: output.clone(), workspace: workspace.clone(), show, entrance }
+    } catch {
+        Wrong { fault } => fail refuse("${at}: ${fault.of_table()}")
+        Refused { why } => fail refuse(why)
+    }
+}
+
+/// A fault as the section's refusal words it.
+priv fn Fault.of_table(f: Fault) -> str {
+    match f {
+        .Bad { key: .Mode, text } => "unknown mode ${scootkit.words.debug(text)}: ${Key.takes(.Mode)}"
+        .Bad { key: .Filter, text } => "unknown filter ${scootkit.words.debug(text)}: ${Key.takes(.Filter)}"
+        .Bad { key: .Transition, text } => "unknown transition ${scootkit.words.debug(text)}: ${Key.takes(.Transition)}"
+        .Bad { key: .Easing, text } => "unknown easing ${scootkit.words.debug(text)}: ${Key.takes(.Easing)}"
+        .Bad { key: .Sha256, text } => "the sha256 ${scootkit.words.debug(text)} is not 64 hex digits (as `sha256sum` prints)"
+        .Bad { key, text } => "bad ${key.name()} ${scootkit.words.debug(text)}: ${key.takes()}"
+        .BadColor { key, text, why } => "`${key.name()}` ${scootkit.words.debug(text)}: ${why.says()}"
+        .NoTransition { key } => "`${key.name()}` applies to a transition, and there is none"
+        .NoPicture { key } => "`${key.name()}` applies to an `image`, and there is none"
+    }
+}
+
+priv fn Given.table_show(g: Given, at: str) -> Option<Show> fails { Refused, Wrong } {
+    let .Some(path) = g.get(.Image) else {
+        g.no_picture()?
+        if !g.has(.Color) { return .None }
+        return .Some(.Plain { color: g.color(.Color, BLACK)? })
+    }
+    if g.has(.Color) { fail refuse("${at}: `image` or `color`, not both") }
+    let p = Picture { path: "", style: g.style()? }
+    let shown = scootkit.words.debug(path)
+    if is_url(path) {
+        if path.contains("\0") { fail refuse("${at}: the image URL has a NUL byte") }
+        if path.len() > MAX_URL { fail refuse("${at}: the image URL is ${path.len()} bytes, longer than the ${MAX_URL} taken") }
+        p.remote = .Some(Remote { url: path, sha: g.sha()? })
+        return .Some(.Picture { picture: p })
+    }
+    if scootkit.words.find(path, "://") is .Some(end) {
+        let scheme = path[0..end]
+        if scheme == "file" { fail refuse("${at}: the image ${shown} is a `file://` URL: give the path itself (it starts with `/`)") }
+        fail refuse("${at}: the image URL scheme ${scootkit.words.debug(scheme)} is not fetched (`http` and `https` are)")
+    }
+    if g.has(.Sha256) { fail refuse("${at}: `sha256` pins a downloaded image, and this one is not a URL") }
+    if !path.starts_with("/") { fail refuse("${at}: the image path ${shown} is not absolute (scoot makes `~/` and relative paths absolute before it runs apply-config)") }
+    if path.contains("\0") { fail refuse("${at}: the image path has a NUL byte") }
+    if path.len() > MAX_PATH { fail refuse("${at}: the image path is ${path.len()} bytes, longer than Linux opens (${MAX_PATH})") }
+    p.path = path
+    .Some(.Picture { picture: p })
+}
+
+/// Reads the tables of the workspaces under one output, or under all.
+priv fn read_workspaces(v: std.json.Value, mut s: Spelling, output: Option<str>, mut tables: Vec<Table>) fails { Refused } {
+    let all = object(v, "an object of per-workspace tables, by workspace name")?
+    for name in all.keys {
+        if name == "" { fail refuse("a workspace name is empty") }
+        if name.len() > MAX_WORKSPACE_NAME { fail refuse("the workspace name ${scootkit.words.debug(name)} is past ${MAX_WORKSPACE_NAME} bytes") }
+        if name.contains("\0") { fail refuse("the workspace name ${scootkit.words.debug(name)} has a NUL byte") }
+    }
+    let names = all.sorted("workspace")?
+    if names.len() > MAX_WORKSPACES { fail refuse("more than ${MAX_WORKSPACES} workspace mappings") }
+    s.key("workspace")
+    s.open()
+    for name in names {
+        let r = object(all.at(name) ?? .Null, "a JSON object")?
+        r.known(TABLE)?
+        s.key(name)
+        s.open()
+        tables.push(read_table(r, mut s, output.clone(), .Some(name.clone()))?)
+        s.close()
+    }
+    s.close()
+}
+
+/// Reads the section from JSON already taken apart.
+pub fn read_section_value(v: std.json.Value) -> Section fails { Refused } {
+    let r = object(v, "a JSON object")?
+    r.known(WHOLE)?
+    let _ = r.word("command")?
+    let s = Spelling {}
+    s.open()
+    let tables: Vec<Table> = [read_table(r, mut s, .None, .None)?]
+    let section = Section { canonical: "", tables: [] }
+    let base: Option<str> = match tables[0].show {
+        .Some(.Picture { picture }) if picture.remote is .None => .Some(picture.path.clone())
+        _ => .None
+    }
+    section.read_variants(r, mut s, base)?
+    if r.word("aspects")? is .Some(text) {
+        s.word("aspects", .Some(text.clone()))
+        section.aspects = read_aspects(text)?
+        if base is .None { fail refuse("[wallpaper]: `aspects` needs a file `image` at the top level: each aspect is a file beside it") }
+    }
+    let nested: Vec<Table> = []
+    if r.at("output") is .Some(v) {
+        let all = object(v, "an object of per-output tables, by connector name")?
+        if all.keys.contains("") { fail refuse("an output name is empty") }
+        let names = all.sorted("output")?
+        if names.len() > MAX_OUTPUTS { fail refuse("more than ${MAX_OUTPUTS} outputs") }
+        s.key("output")
+        s.open()
+        for name in names {
+            let t = object(all.at(name) ?? .Null, "a JSON object")?
+            t.known(OUTPUT_TABLE)?
+            s.key(name)
+            s.open()
+            tables.push(read_table(t, mut s, .Some(name.clone()), .None)?)
+            if t.at("workspace") is .Some(w) { read_workspaces(w, mut s, .Some(name.clone()), mut nested)? }
+            s.close()
+        }
+        s.close()
+    }
+    let before = tables.len()
+    if r.at("workspace") is .Some(w) { read_workspaces(w, mut s, .None, mut tables)? }
+    s.close()
+    let count = tables.len() - before + nested.len()
+    if count > MAX_WORKSPACES { fail refuse("the section names ${count} workspace wallpapers; at most ${MAX_WORKSPACES} are taken") }
+    for t in nested { tables.push(t.clone()) }
+    section.tables = tables
+    section.canonical = s.out.to_str() ?? ""
+    section
+}
+
+priv fn read_scheme(text: str) -> Option<bool> { if text == "dark" { .Some(true) } else if text == "light" { .Some(false) } else { .None } }
+
+priv fn read_hour(text: str) -> Option<Hour> {
+    for h in HOURS { if h.name() == text { return .Some(h) } }
+    .None
+}
+
+/// Minutes after midnight of `HH:MM`.
+priv fn read_clock(text: str) -> Option<u32> {
+    let t = std.bytes.of_str(text)
+    if t.len() != 5 || t[2] != ':' { return .None }
+    let .Some(h) = read_digits(text[0..2], 23) else { return .None }
+    let .Some(m) = read_digits(text[3..5], 59) else { return .None }
+    .Some(h * 60 + m)
+}
+
+priv fn Section.read_variants(mut section: Section, r: Reading, mut s: Spelling, base: Option<str>) fails { Refused } {
+    if r.word("scheme")? is .Some(text) {
+        s.word("scheme", .Some(text.clone()))
+        section.dark = read_scheme(text)
+        if section.dark is .None { fail refuse("[wallpaper]: unknown `scheme` ${scootkit.words.debug(text)}: dark or light") }
+    }
+    if r.at("times") is .Some(v) {
+        let times = object(v, "a JSON object")?
+        times.known(["dawn", "day", "dusk", "night"])?
+        s.key("times")
+        s.open()
+        for i in 0..4 {
+            let name = HOURS[i].name()
+            if times.word(name)? is .Some(text) {
+                s.word(name, .Some(text.clone()))
+                let .Some(minute) = read_clock(text) else { fail refuse("[wallpaper]: `times.${name}` ${scootkit.words.debug(text)} is not a time as HH:MM, 00:00 to 23:59") }
+                section.hours[i] = minute
+            }
+        }
+        s.close()
+        for i in 1..4 { if section.hours[i] <= section.hours[i - 1] { fail refuse("[wallpaper]: `times` must run dawn, day, dusk, night in that order through one day") } }
+    }
+    let .Some(v) = r.at("variant") else { return }
+    let all = object(v, "an object of wallpaper variants, by name")?
+    for name in all.keys { if !is_variant_name(name) { fail refuse("${scootkit.words.debug(name)} is not a variant name: a lowercase letter, then up to 31 lowercase letters, digits or hyphens") } }
+    let names = all.sorted("variant")?
+    if names.len() > MAX_VARIANTS { fail refuse("more than ${MAX_VARIANTS} variants; at most ${MAX_VARIANTS} are taken") }
+    if names.len() > 0 && base is .None { fail refuse("[wallpaper]: `variant` needs a file `image` at the top level, the base the variants stand in for") }
+    s.key("variant")
+    s.open()
+    for name in names {
+        let t = object(all.at(name) ?? .Null, "a JSON object")?
+        t.known(["image", "scheme", "time"])?
+        let .Some(image) = t.word("image")? else { fail refuse("missing field `image`") }
+        let (scheme, time) = (t.word("scheme")?, t.word("time")?)
+        s.key(name)
+        s.open()
+        s.word("image", .Some(image.clone()))
+        s.word("scheme", scheme.clone())
+        s.word("time", time.clone())
+        s.close()
+        let at = "[wallpaper]: variant ${scootkit.words.debug(name)}"
+        if !image.starts_with("/") { fail refuse("${at}: the image ${scootkit.words.debug(image)} is not absolute: a variant is a file, and scoot makes it absolute beside the base before it runs apply-config") }
+        if image.contains("\0") { fail refuse("${at}: the image path has a NUL byte") }
+        if image.len() > MAX_PATH { fail refuse("${at}: the image path is ${image.len()} bytes, longer than Linux opens (${MAX_PATH})") }
+        let hour: Option<Hour> = .None
+        if time is .Some(text) {
+            hour = read_hour(text)
+            if hour is .None { fail refuse("${at}: unknown `time` ${scootkit.words.debug(text)}: dawn, day, dusk or night") }
+        }
+        let dark: Option<bool> = .None
+        if scheme is .Some(text) {
+            dark = read_scheme(text)
+            if dark is .None { fail refuse("${at}: unknown `scheme` ${scootkit.words.debug(text)}: dark or light") }
+        }
+        if hour is .None && dark is .None { fail refuse("${at}: it names neither a `time` nor a `scheme`, so it would never show") }
+        for other in section.variants { if other.hour == hour && other.dark == dark { fail refuse("${at}: its `time` and `scheme` are the same as variant ${scootkit.words.debug(other.name)}'s; one of them would never show") } }
+        section.variants.push(Variant { name: name.clone(), image, hour, dark })
+    }
+    s.close()
+}
+
+pub fn is_variant_name(name: str) -> bool {
+    let n = std.bytes.of_str(name)
+    if n.len() == 0 || n.len() > 32 || n[0] < 'a' || n[0] > 'z' { return false }
+    n.all { c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' }
+}
+
+/// Reads `16:9, 21:9`: the image's own shape first, then the others'.
+priv fn read_aspects(text: str) -> Vec<Aspect> fails { Refused } {
+    let shown = "[wallpaper]: `aspects`"
+    if text.trim() == "" { fail refuse("${shown} is empty: list the image's own aspect first, then the others, as W:H") }
+    let entries: Vec<str> = []
+    for e in text.split(",") { entries.push(e.clone()) }
+    let out: Vec<Aspect> = []
+    for i in 0..entries.len() {
+        if i >= 8 { fail refuse("${shown} lists ${entries.len()}; at most 8 are taken") }
+        let e = trim_spaces(entries[i])
+        let not = "${shown} entry ${i + 1} is ${scootkit.words.debug(e)}, not W:H (such as 21:9)"
+        let .Some(colon) = scootkit.words.find(e, ":") else { fail refuse(not) }
+        let sides: [u32; 2] = [0, 0]
+        let halves: [str; 2] = [e[0..colon].clone(), e[colon + 1..e.len()].clone()]
+        for j in 0..2 {
+            let .Some(n) = read_digits(halves[j], 999) else { fail refuse(not) }
+            if halves[j].len() > 3 { fail refuse(not) }
+            if n == 0 || n > 100 { fail refuse("${shown} entry ${i + 1} is ${scootkit.words.debug(e)}: each side is 1 to 100") }
+            sides[j] = n
+        }
+        let a = Aspect { w: sides[0], h: sides[1] }
+        for j in 0..out.len() { if out[j].w * a.h == a.w * out[j].h { fail refuse("${shown} entries ${j + 1} and ${i + 1} are the same shape; one of them would never show") } }
+        out.push(a)
+    }
+    if out.len() < 2 { fail refuse("${shown} needs at least two: the image's own aspect first, then each other file's") }
+    out
+}
+
+priv fn trim_spaces(s: str) -> str {
+    let (from, to): (u64, u64) = (0, s.len())
+    let t = std.bytes.of_str(s)
+    while from < to && t[from] == ' ' { from += 1 }
+    while to > from && t[to - 1] == ' ' { to -= 1 }
+    s[from..to].clone()
+}
+
+/// Which of the shapes an output of `w` by `h` is nearest to.
+pub fn nearest(list: [Aspect], w: u32, h: u32) -> u64 {
+    let best: u64 = 0
+    let (bn, bd): (u64, u64) = (0, 0)
+    if w == 0 || h == 0 { return 0 }
+    for i in 0..list.len() {
+        let (x, y) = (w.to_u64() * list[i].h.to_u64(), h.to_u64() * list[i].w.to_u64())
+        let (n, d) = (std.num.max(x, y), std.num.min(x, y))
+        // Sides stay under 2^31 and shapes under 100, so doubles tell them apart.
+        if i == 0 || n.to_f64() * bd.to_f64() < bn.to_f64() * d.to_f64() {
+            best = i
+            bn = n
+            bd = d
+        }
+    }
+    best
+}
+
+/// The file beside `image` for shape `a`: `sea.jpg` has `sea.21x9.jpg`.
+pub fn file_for(image: str, a: Aspect) -> str {
+    let t = std.bytes.of_str(image)
+    let name: u64 = 0
+    let dot: Option<u64> = .None
+    for i in 0..t.len() {
+        if t[i] == '/' {
+            name = i + 1
+            dot = .None
+        } else if t[i] == '.' && i > name { dot = .Some(i) }
+    }
+    let at = dot ?? t.len()
+    "${image[0..at]}.${a.w}x${a.h}${image[at..image.len()]}"
+}

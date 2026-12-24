@@ -28,9 +28,9 @@ pub struct Limits {
 }
 
 priv struct Conn {
-    /// Never the same for two.
-    id: u64 = 0
     fd: i32
+    /// Its number, which no other client ever has.
+    id: u64
     input: Vec<u8> = []
     /// Looked through for a line's end so far.
     seen: u64 = 0
@@ -51,7 +51,7 @@ pub struct Server {
     /// Accepting failed for want of descriptors: not asked again until the
     /// clock's next tick, or poll would spin on it.
     priv tired: bool
-    priv met: u64 = 0
+    priv came: u64 = 0
     pub limits: Limits = Limits {}
 }
 
@@ -129,8 +129,10 @@ pub fn Server.release(mut s: Server) needs { std.os.Libc } {
 
 pub fn Server.len(s: Server) -> u64 { s.conns.len() }
 
-/// Tells client `i` from every other, also once `i` is another's.
+/// A client's number, by which it is found again when its answer is late.
 pub fn Server.id(s: Server, i: u64) -> u64 { s.conns[i].id }
+
+pub fn Server.find(s: Server, id: u64) -> Option<u64> { s.conns.find_index { c => c.id == id } }
 
 pub fn Server.rested(mut s: Server) { s.tired = false }
 
@@ -166,8 +168,8 @@ pub fn Server.accept(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
             s.conns[oldest].dead = true
             s.reap()
         }
-        s.met += 1
-        s.conns.push(Conn { id: s.met, fd })
+        s.came += 1
+        s.conns.push(Conn { fd, id: s.came })
     }
 }
 

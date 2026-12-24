@@ -14,7 +14,7 @@ pub struct Hands {
     /// The same for shortcuts, whose programs are told.
     priv taken: Vec<Taken> = []
     priv again: Option<Again> = .None
-    pub wheel: scoot.wheel.Wheel = scoot.wheel.Wheel.new()
+    pub steps: scoot.steps.Steps = scoot.steps.Steps.new()
 }
 
 pub fn Hands.new() -> Hands { Hands {} }
@@ -27,11 +27,12 @@ pub fn Hands.due(h: Hands) -> Option<u64> { if h.again is .Some(a) { .Some(a.due
 /// Nothing goes on after the bindings changed.
 pub fn Hands.rest(mut h: Hands) {
     h.again = .None
-    h.wheel.rest(0)
-    h.wheel.rest(1)
+    h.steps.rest(0)
+    h.steps.rest(1)
 }
 
-pub fn Server.press(mut s: Server, key: u32, down: bool) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Unsafe } {
+    if down && s.tty is .Some(_) && s.leaves(key) { return }
     let now = std.perf.now_ns()
     // Also a key no client hears of is somebody's.
     s.world.touch()
@@ -56,7 +57,7 @@ priv fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit
     true
 }
 
-priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { Machine, std.Unsafe } {
     if s.hands.kept.contains(key) { return true }
     if s.cycle.is_open() && s.steer(symbol, mods, now) is .Some(step) {
         s.hands.kept.push(key)
@@ -81,12 +82,12 @@ priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64
 
 /// Does what a binding says; nobody waits for the answer, so a failure is
 /// logged.
-fn Server.perform(mut s: Server, a: ipc.Action, mods: u32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.perform(mut s: Server, a: ipc.Action, mods: u32) needs { Machine, std.Unsafe } {
     try { s.act(a, .Keys { hold: mods & (scoot.keys.M_CTRL | scoot.keys.M_ALT | scoot.keys.M_SUPER) })? } catch { Refused { why } => std.sys.Stdio.eprintln("scoot: ${why}") }
 }
 
 /// The key that is held goes on with what it does.
-fn Server.go_on(mut s: Server) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.go_on(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(a) = std.mem.replace(mut s.hands.again, .None) else { return }
     if a.action is .Switcher { step, .. } {
         if !s.cycle.is_open() { return }
@@ -97,7 +98,7 @@ fn Server.go_on(mut s: Server) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Lib
 }
 
 /// A key while the switcher is open; nothing when it is not the switcher's.
-priv fn Server.steer(mut s: Server, symbol: u32, mods: u32, now: u64) -> Option<scoot.switcher.Press> needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.steer(mut s: Server, symbol: u32, mods: u32, now: u64) -> Option<scoot.switcher.Press> needs { Machine, std.Unsafe } {
     let press = scoot.switcher.press(symbol, mods & scoot.keys.M_SHIFT != 0)
     if press is .Other { press = s.bound_step(symbol, mods) }
     match press {
@@ -125,29 +126,53 @@ priv fn Server.bound_step(s: Server, symbol: u32, mods: u32) -> scoot.switcher.P
     .Other
 }
 
+/// Does what scrolling that way along `axis` (across, then down) is bound to,
+/// by `by` pixels or `clicks` 120ths of one. False when nothing is.
+priv fn Server.bound_scroll(mut s: Server, axis: u64, by: f64, clicks: i64, now: u64) -> bool needs { Machine, std.Unsafe } {
+    let forth = if by != 0.0 { by > 0.0 } else { clicks > 0 }
+    let toward: scoot.bind.Toward = if axis == 0 { if forth { .Right } else { .Left } } else if forth { .Down } else { .Up }
+    let mods = s.keyboard.held()
+    let .Some(i) = s.binds.find(mods, .Scroll { toward }) else { s.hands.steps.rest(axis); return false }
+    let action = s.binds.at(i).action.clone()
+    let once = !scoot.bind.repeats(action)
+    let n = if clicks != 0 { s.hands.steps.turn(axis, clicks.to_f64(), true, 120.0, once, now) } else { s.hands.steps.turn(axis, by, false, s.options.step, once, now) }
+    for _ in 0..n { s.perform(action, mods) }
+    true
+}
+
 /// Scrolls by `dx` and `dy` pixels: a direction that is bound does that
 /// instead.
-pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsafe } {
     let now = std.perf.now_ns()
     let by = [dx, dy]
-    let mods = s.keyboard.held()
-    for axis in 0..2 {
-        if by[axis] == 0.0 { continue }
-        let toward: scoot.bind.Toward = if axis == 0 { if by[axis] > 0.0 { .Right } else { .Left } } else if by[axis] > 0.0 { .Down } else { .Up }
-        let .Some(i) = s.binds.find(mods, .Scroll { toward }) else { s.hands.wheel.rest(axis); continue }
-        let action = s.binds.at(i).action.clone()
-        let clicks = scoot.world.round(by[axis] * scoot.world.PER_PIXEL)
-        let once = !scoot.bind.repeats(action)
-        let n = if clicks != 0 { s.hands.wheel.turn(axis, clicks.to_f64(), true, 120.0, once, now) } else { s.hands.wheel.turn(axis, by[axis], false, s.options.step, once, now) }
-        by[axis] = 0.0
-        for _ in 0..n { s.perform(action, mods) }
-    }
+    for axis in 0..2 { if by[axis] != 0.0 && s.bound_scroll(axis, by[axis], scoot.world.round(by[axis] * scoot.world.PER_PIXEL), now) { by[axis] = 0.0 } }
     s.world.scroll(millis(now), by[0], by[1])
+}
+
+/// The same for one frame of a real wheel.
+pub fn Server.spin(mut s: Server, wheel: scoot.wheel.Wheel) needs { Machine, std.Unsafe } {
+    let now = std.perf.now_ns()
+    let left = wheel
+    for axis in 0..2 {
+        let t = wheel.turns[1 - axis]
+        let by = (t.by ?? 0).to_f64() / 256.0
+        if (by != 0.0 || t.fine != 0) && s.bound_scroll(axis, by, t.fine.to_i64(), now) { left.turns[1 - axis] = scoot.wheel.Turn {} }
+    }
+    s.world.stir()
+    if left.turns != [scoot.wheel.Turn {}; 2] { s.world.roll(millis(now), left) }
+}
+
+/// The keyboard went elsewhere: nothing is down any more.
+pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
+    let all = s.world.seat.keys.clone()
+    for k in s.hands.kept { all.push(k) }
+    for t in s.hands.taken { all.push(t.key) }
+    for k in all { s.press(k, false) }
 }
 
 // The switcher, with the windows it goes through.
 
-fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { Machine, std.Unsafe } {
     let now = std.perf.now_ns()
     if s.cycle.is_open() {
         s.cycle.step(next, by, now)
@@ -164,7 +189,7 @@ fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { s
     if by is .Keys { hold } && hold == 0 { s.commit(.None) ?? () }
 }
 
-fn Server.commit(mut s: Server, window: Option<u64>) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+fn Server.commit(mut s: Server, window: Option<u64>) needs { Machine, std.Unsafe } fails { Refused } {
     if !s.cycle.is_open() { fail no("no window switcher is open") }
     if window is .Some(id) && !s.cycle.choose(id) { fail no("window ${id} is not in the open switcher") }
     let .Some(id) = s.cycle.id() else { return }
