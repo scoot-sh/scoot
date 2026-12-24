@@ -303,6 +303,16 @@ pub fn Arts.draw(mut a: Arts, mut tile: scootkit.tile.Tile, art: u32, side: i64,
     }
 }
 
+/// A crescent: do not disturb.
+pub const MOON: str = "M13.5 2.6C8.4 2.9 4.5 7 4.5 12C4.5 17.2 8.8 21.5 14 21.5C16.9 21.5 19.5 20.1 21.2 18C15.9 18.4 11.5 14.4 11.5 9C11.5 6.5 12.2 4.3 13.5 2.6Z"
+
+/// How much of each pixel `art` covers, `side` a row; empty if there is none.
+pub fn Arts.stencil(mut a: Arts, art: u32, side: i64) -> [u8] from { a } {
+    if art.to_u64() >= a.ends.len() || side <= 0 || side > MAX_SIDE { return a.coverage[0..0] }
+    let at = a.mask(art, side)
+    a.coverage[at..at + (side * side).to_u64()]
+}
+
 /// Where the coverage of `art` at `side` starts.
 priv fn Arts.mask(mut a: Arts, art: u32, side: i64) -> u64 {
     for m in a.masks { if m.art == art && m.side == side { return m.at } }

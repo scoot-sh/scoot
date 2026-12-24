@@ -1,0 +1,147 @@
+/// The toast on the screen: one at most, a new one takes the place of the last.
+namespace scootnotify
+
+pub struct Toaster {
+    surface: u32 = 0
+    toast: Vec<Toast> = []
+    shape: Vec<Flash> = []
+    stay: Passage = .In(0)
+    until: u64 = 0
+    size: (i64, i64)
+    /// The margins now, with how far it has slid.
+    margin: [i64; 4] = [0; 4]
+    dirty: bool = false
+    /// No picture of it was taken yet.
+    fresh: bool = true
+}
+
+priv const TOAST_SLIDE: f64 = 12.0
+/// Between two steps of its way.
+priv const STEP: u64 = 16_000_000
+
+pub fn Toaster.new() -> Toaster { Toaster { size: (0, 0) } }
+pub fn Toaster.shows(t: Toaster) -> bool { t.surface != 0 }
+
+/// Shows `toast`; says why it cannot.
+pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Host } {
+    try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "no toast surface: no font (${why})" }
+    if s.sh.outputs.len() == 0 { return "no toast surface: the compositor has no output" }
+    let shape = toast.lay(s.closet.look, mut s.brush.text)
+    let room = s.closet.look.shade.room()
+    s.toaster.stay = .In(now)
+    s.toaster.until = now + toast.ms * 1_000_000
+    s.toaster.size = (shape.w + room[1] + room[3], shape.h + room[0] + room[2])
+    // The corner of the first counts until it is gone.
+    if s.toaster.surface != 0 && s.toaster.toast.len() > 0 { toast.corner = s.toaster.toast[0].corner }
+    s.toaster.toast = [move toast]
+    s.toaster.shape = [move shape]
+    s.toaster.margin = s.toast_margin(now)
+    s.toaster.dirty = true
+    let wish = s.toast_wish()
+    if s.toaster.surface != 0 { s.sh.dress(s.toaster.surface, wish) } else {
+        s.toaster.fresh = true
+        s.toaster.surface = s.sh.layer(0, wish)
+        s.sh.takes(s.toaster.surface, [])
+    }
+    ""
+}
+
+priv fn Screen.toast_wish(s: Screen) -> scootui.shell.Layer {
+    let at = s.toaster.toast[0].corner
+    scootui.shell.Layer { name: "scootnotify-toast", layer: 3, anchor: (if at.edge == .Top { 1 } else { 2 }) | (if at.left { 4 } else { 8 }), width: s.toaster.size.0, height: s.toaster.size.1, margin: s.toaster.margin }
+}
+
+/// How much of the way it is off its place: 1 far, 0 there.
+priv fn Screen.toast_off(s: Screen, now: u64) -> f64 {
+    let g = Glide.new(s.closet.look)
+    if !g.on() { return if s.toaster.stay is .Out(_) { 1.0 } else { 0.0 } }
+    match s.toaster.stay {
+        .In(at) => g.left(at, now)
+        .Out(at) => 1.0 - g.left(at, now)
+    }
+}
+
+/// Whether it is on its way now.
+priv fn Screen.toast_moves(s: Screen, now: u64) -> bool {
+    let g = Glide.new(s.closet.look)
+    let at = match s.toaster.stay { .In(from) => from, .Out(from) => from }
+    g.on() && now < at + g.length
+}
+
+priv fn Screen.toast_margin(s: Screen, now: u64) -> [i64; 4] {
+    let room = s.closet.look.shade.room()
+    let m: [i64; 4] = [0; 4]
+    for i in 0..4 { m[i] = std.num.max(s.margin() - room[i], 0) }
+    let edge: u64 = if s.toaster.toast[0].corner.edge == .Top { 0 } else { 2 }
+    m[edge] += (TOAST_SLIDE * std.f64.clamp(s.toast_off(now), 0.0, 1.0)).round().to_i64()
+    m
+}
+
+/// Takes in news of its surface. True if it is of nobody else's.
+pub fn Screen.toaster_hears(mut s: Screen, news: scootui.shell.News) -> bool needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    if s.toaster.surface == 0 { return false }
+    match news {
+        .Sized(id) => {
+            if id != s.toaster.surface { return false }
+            s.toaster.dirty = true
+            true
+        }
+        .Closed(id) => {
+            if id != s.toaster.surface { return false }
+            s.unpop()
+            true
+        }
+        _ => false
+    }
+}
+
+/// It is gone.
+priv fn Screen.unpop(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    s.toaster = Toaster { size: (0, 0) }
+    s.rest()
+}
+
+/// Moves it along, draws it if that is owed, and takes it away when its time is
+/// over.
+pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+    let id = s.toaster.surface
+    if id == 0 { return }
+    if s.toaster.stay is .In(_) && now >= s.toaster.until { s.toaster.stay = .Out(now) }
+    if s.toaster.stay is .Out(_) && !s.toast_moves(now) {
+        s.sh.close(id)
+        s.unpop()
+        return
+    }
+    let margin = s.toast_margin(now)
+    if s.toaster.dirty && s.sh.may(id) {
+        if s.sh.size(id) is .Some(size) {
+            let room = s.closet.look.shade.room()
+            let lens = Lens { scale: size.scale120, left: room[3], top: room[0] }
+            if s.sh.open(id, EVERYTHING, true)? is .Some(owed) {
+                let band = scootui.draw.layer.blank(owed.w, owed.h)
+                lens.x -= owed.x
+                lens.y -= owed.y
+                s.brush.toast(mut band, s.toaster.toast[0], s.toaster.shape[0], s.closet, lens)
+                s.sh.put(id, owed, band.pixels, 0, (owed.w * 4).to_u64())
+                s.toaster.margin = margin
+                let wish = s.toast_wish()
+                s.sh.dress(id, wish)
+                s.sh.show(id)
+                s.toaster.dirty = false
+                s.toaster.fresh = false
+                return
+            }
+        }
+    }
+    if s.toaster.fresh || margin == s.toaster.margin { return }
+    s.toaster.margin = margin
+    let wish = s.toast_wish()
+    s.sh.dress(id, wish)
+}
+
+/// When it is to be moved along.
+pub fn Screen.toast_wakes(s: Screen, now: u64) -> Option<u64> {
+    if s.toaster.surface == 0 { return .None }
+    if s.toast_moves(now) { return .Some(now + STEP) }
+    if s.toaster.stay is .In(_) { .Some(s.toaster.until) } else { .Some(now) }
+}

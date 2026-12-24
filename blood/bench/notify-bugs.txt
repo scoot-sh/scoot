@@ -232,3 +232,184 @@ tether.blood
 count >= map.columns { 0 }
 >>>
 count >= map.columns - 1 { 0 }
+====
+drawer.blood
+<<<
+.GroupClear(app) => .Some(.ForgetApp(app.clone()))
+>>>
+.GroupClear(app) => .Some(.ForgetAll)
+====
+drawer.blood
+<<<
+d.scroll = std.num.min(d.scroll, d.panel.reach())
+
+>>>
+
+====
+drawer.blood
+<<<
+    d.nav.keep(d.panel.lines())
+
+>>>
+
+====
+drawer.blood
+<<<
+d.rest = all % PER_PIXEL
+>>>
+d.rest = 0
+====
+drawer.blood
+<<<
+if d.nav.at is .Some(t) { d.scroll = d.panel.toward(t, d.scroll) }
+>>>
+{}
+====
+nav.blood
+<<<
+n.line = std.num.min(n.line, lines.len() - 1)
+>>>
+n.line = 0
+====
+nav.blood
+<<<
+.Some((to, lines[to].len() - 1))
+>>>
+.Some((to, 0))
+====
+glide.blood
+<<<
+s.dy = drawn[k].0 - r.rect.y
+>>>
+s.dy = old[k].rect.y - r.rect.y
+====
+glide.blood
+<<<
+if cleared.any({ c => c }) { now + g.length / 2 } else { now }
+>>>
+now
+====
+glide.blood
+<<<
+while g.ghosts.len() > MAX_GHOSTS { let _ = g.ghosts.try_remove(0) }
+>>>
+
+====
+motion.blood
+<<<
+            t.off = seen - e.to_f64() + held.to_f64()
+>>>
+            t.off = t.e.to_f64() - e.to_f64()
+====
+motion.blood
+<<<
+        if m.leavers[i].way is .Bell(_) { m.landed.push(m.leavers[i].id) }
+>>>
+
+====
+motion.blood
+<<<
+            if m.leavers[0].way is .Bell(_) { m.landed.push(m.leavers[0].id) }
+
+>>>
+
+====
+motion.blood
+<<<
+if low > high { off } else { std.num.clamp(off, low, high) }
+>>>
+off
+====
+motion.blood
+<<<
+if m.left { 0.0 - SLIDE } else { SLIDE }
+>>>
+SLIDE
+====
+grip.blood
+<<<
+priv const LATELY: u32 = 50
+>>>
+priv const LATELY: u32 = 5000
+====
+grip.blood
+<<<
+std.u32.wrapping_sub(released, last.time)
+>>>
+std.num.max(released, last.time) - last.time
+====
+grip.blood
+<<<
+&& by.abs() > SLOP
+>>>
+&& by.abs() >= SLOP
+====
+panel.blood
+<<<
+let down = y - p.window.y + scroll
+>>>
+let down = y - p.window.y
+====
+feed.blood
+<<<
+if now.unread == 0 { f.receipt = .None }
+>>>
+
+====
+feed.blood
+<<<
+let bells = f.owes || f.seeks
+>>>
+let bells = f.seeks
+====
+bells.blood
+<<<
+if r.w < 0 || r.h < 0 { .None } else { .Some(r) }
+>>>
+.Some(r)
+====
+toast.blood
+<<<
+std.num.min(v * 100 / m, 100)
+>>>
+(v * 100 / m)
+====
+toast.blood
+<<<
+if kind == "error" { return .Refused }
+>>>
+
+====
+marker.blood
+<<<
+if m.asking is .Some(_) && m.asking != spot { m.asking = .None }
+>>>
+
+====
+marker.blood
+<<<
+if m.asking is .Some(_) { return .None }
+    let .Some(.Card
+>>>
+let .Some(.Card
+====
+paint.blood
+<<<
+y - (h.em * 2.0).to_i64() > on.height { return }
+>>>
+y > on.height { return }
+====
+paint.blood
+<<<
+let y = lens.row(y)
+
+>>>
+let y = lens.row(y)
+    let _keep: Vec<u8> = [1]
+
+====
+panel_paint.blood
+<<<
+if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64() || y > on.height + (em * 2.0).to_i64() { return } }
+>>>
+if y < 0 || y > on.height { return }

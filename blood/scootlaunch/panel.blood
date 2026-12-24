@@ -102,7 +102,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch
         }
     }
     let windows = kind is .Some(.Windows)
-    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, tokens: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
+    let sh = scootui.shell.Shell.new(scootui.shell.connect() catch { scootui.shell.Lost { why } => fail No { why: "cannot reach the Wayland display: ${why}" } }, scootui.shell.Wants { layers: true, pointer: true, activation: true, windows, patience_ms: PATIENCE_MS }, scootui.keyboard.Keyboard.sparing(scootui.keyboard.locale(), scootui.keyboard.has_own_table()))?
     if windows {
         if !sh.can_list() { fail No { why: "the compositor does not offer zwlr_foreign_toplevel_manager_v1, which windows mode needs" } }
         sh.round_trip()?
@@ -211,7 +211,7 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
             a.panel.resize(s)
         }
         .Closed(_) => { a.end = .Gone(1) }
-        .Token => a.start(sh.token, mut turn)
+        .Token => a.start(sh.granted() ?? "", mut turn)
         .Pointer { x, y, .. } => { a.x = x / 256; a.y = y / 256; a.inside = true }
         .PointerLeft => { a.inside = false }
         // Somebody clicked elsewhere.
@@ -252,7 +252,7 @@ priv fn App.act(mut a: App, did: scootlaunch.ui.Did, mut sh: scootui.shell.Shell
             }
         }
     }
-    if sh.ask_token(id, name) { turn.wake(.Asking, std.sys.Clock.now() + TOKEN_NS) } else { a.start("", mut turn) }
+    if sh.ask_token(id, sh.last(), name) { turn.wake(.Asking, std.sys.Clock.now() + TOKEN_NS) } else { a.start("", mut turn) }
 }
 
 /// Starts what was chosen, once; the panel stays to say so when that fails.

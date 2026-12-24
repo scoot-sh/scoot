@@ -1,0 +1,14 @@
+font-size = 15
+radius = 14
+opacity = 0.9
+shadow = "deep"
+fill = "gradient"
+motion = "spring"
+motion-duration-ms = 300
+[title]
+weight = 800
+spacing = 1
+[card]
+mark = "dot"
+enter = "scale"
+exit = "drop"

@@ -101,7 +101,7 @@ pub fn main() -> u8 {
         let input = std.bytes.Bytes.new()
         try {
             while std.sys.Stdio.read_in(mut input)? > 0 {}
-            let l = scootkit.font.Text.open([args[0].clone()])?
+            let l = scootui.draw.text.Text.open(args[0].clone(), true)?
             for line in input.to_str()?.lines() {
                 if line == "" { continue }
                 let c: Case = std.json.decode(line)?
@@ -113,10 +113,9 @@ pub fn main() -> u8 {
                     map: if c.map.len() == 3 { .Some(scootnotify.Map { card: c.map[0].to_u32(), column: c.map[1], columns: c.map[2] }) } else { .None },
                 }
                 let out = ""
-                provide { scootnotify.Zone = Utc } { write_stack(mut out, scootnotify.stack(cards, d, l, c.now), cards) }
+                provide { scootnotify.Zone = Utc } { write_stack(mut out, scootnotify.stack(cards, d, mut l, c.now), cards) }
                 std.sys.Stdio.write_out(out)?
             }
-            l.close()
             0
         } catch {
             _ => {

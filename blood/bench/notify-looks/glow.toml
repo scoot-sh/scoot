@@ -1,0 +1,16 @@
+shadow = "glow"
+[colors]
+background = "#faf4ed"
+foreground = "#575279"
+surface = "#fffaf3"
+dim = "#9893a5"
+accent = "#d7827e"
+urgent = "#b4637a"
+focus = "#286983"
+border = "#dfdad9"
+hairline = "#57527930"
+[card]
+mark = "stripe"
+shape = "pill"
+[title]
+weight = 500

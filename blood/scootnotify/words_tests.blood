@@ -27,8 +27,8 @@ test "each command asks for its thing and prints what is wanted" {
         ("msg invoke 2", .Act { id: 2, action: "default" }, .Nothing), ("msg invoke 2 x", .Act { id: 2, action: "x" }, .Nothing), ("msg invoke --entry 3 x", .ActPast { key: 3, action: "x" }, .Nothing),
         ("msg reload", .Reload { look: false }, .Line), ("msg reload --look", .Reload { look: true }, .Line),
         ("msg subscribe", .Subscribe([0, 1, 2, 3, 4]), .Events), ("msg subscribe dnd close dnd", .Subscribe([3, 1]), .Events),
-        ("msg version", .Version, .Line), ("msg stack", .Stack, .Line), ("msg center", .Center(CenterAsk {}), .Line), ("msg center close", .Center(CenterAsk { to: .Some(.Off) }), .Nothing),
-        ("msg center --edge bottom toggle --output HDMI-1 --bell 3,9 --json", .Center(CenterAsk { to: .Some(.Toggle), edge: .Some(.Bottom), output: .Some("HDMI-1"), bell: bell(3, 9) }), .Line),
+        ("msg version", .Version, .Line), ("msg stack", .Stack, .Places), ("msg center", .Center(CenterAsk {}), .Places), ("msg center close", .Center(CenterAsk { to: .Some(.Off) }), .Nothing),
+        ("msg center --edge bottom toggle --output HDMI-1 --bell 3,9 --json", .Center(CenterAsk { to: .Some(.Toggle), edge: .Some(.Bottom), output: .Some("HDMI-1"), bell: bell(3, 9) }), .Places),
     ]
     for (line, request, show) in cases { if !asks_for(line, request.clone(), show) { std.r#test.fail_msg(line) } }
 }

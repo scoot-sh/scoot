@@ -18,5 +18,6 @@ while (1) { for my $c ($all->can_read) {
   while ($have{$c} =~ s/^([^\n]*)\n//) { my $l = $1; print $out "$l\n"; my ($t) = $l =~ /"type":"([^"]*)"/;
     my $a = $said{$t // ''} // '{"type":"ok"}';
     $a = '{"type":"error","message":"module notifications is not placed"}' if $kind eq 'bare' && $t eq 'set';
+    $a = '{"type":"layout","outputs":[{"output":"headless","origin":{"x":0,"y":0},"size":{"width":1000,"height":700},"bar":{"x":0,"y":0,"width":1000,"height":30},"modules":[{"id":"clock","x":10,"y":4,"width":60,"height":22},{"id":"notifications","x":600,"y":4,"width":26,"height":22}]}]}' if $kind eq 'bells' && ($t // '') eq 'layout';
     syswrite $c, "$a\n" }
 } }

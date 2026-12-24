@@ -1,0 +1,109 @@
+/// How the rows of the center move when others come or go: those that stay
+/// slide to their new places, those that were cleared slide out and fade. The
+/// gap closes only once what left it is half gone.
+namespace scootnotify
+
+/// Rows that are gone and still seen, as they were.
+pub struct Ghost {
+    pub rows: Vec<Strip>
+    /// How far off their places they were.
+    pub dy: i64
+    priv at: u64
+}
+
+/// How far off a row begins, and how much its block was longer.
+@derive(Copy, Eq, Show)
+priv struct Slide {
+    dy: i64
+    grow: i64
+}
+
+pub struct Glide {
+    length: u64 = 0
+    priv spring: bool = false
+    priv bounce: f64 = 0.0
+    /// One for each row, or none.
+    priv slides: Vec<Slide> = []
+    priv at: u64 = 0
+    pub ghosts: Vec<Ghost> = []
+}
+
+/// How far a row slides on its way out.
+pub const SLIDE_OUT: f64 = 56.0
+priv const MAX_GHOSTS: u64 = 8
+
+pub fn Glide.new(l: Look) -> Glide {
+    Glide { length: if l.curve == .None { 0 } else { l.motion_ms.to_u64() * 1_000_000 }, spring: l.curve == .Spring, bounce: l.bounce.to_f64() }
+}
+
+pub fn Glide.on(g: Glide) -> bool { g.length > 0 }
+pub fn Glide.active(g: Glide) -> bool { g.slides.len() + g.ghosts.len() > 0 }
+
+pub fn Glide.stop(mut g: Glide) {
+    g.slides = []
+    g.ghosts = []
+}
+
+/// What is left of a way that began at `at`: 1 at first, 0 at the end, and
+/// below that when it swings.
+pub fn Glide.left(g: Glide, at: u64, now: u64) -> f64 {
+    let done = scootkit.ease.progress(now, at, g.length)
+    if done >= 1.0 { return 0.0 }
+    1.0 - if g.spring { scootkit.ease.bounce(done, g.bounce) } else { scootkit.ease.Curve.at(.EaseOut, done) }
+}
+
+/// How far row `i` is from its place now, and how much longer its block is.
+pub fn Glide.off(g: Glide, i: u64, now: u64) -> (i64, i64) {
+    if i >= g.slides.len() { return (0, 0) }
+    let left = g.left(g.at, now)
+    ((g.slides[i].dy.to_f64() * left).round().to_i64(), (g.slides[i].grow.to_f64() * left).round().to_i64())
+}
+
+/// How much of a ghost is gone; it never swings back.
+pub fn Glide.gone(g: Glide, o: Ghost, now: u64) -> f64 { scootkit.ease.Curve.at(.EaseOut, scootkit.ease.progress(now, o.at, g.length)) }
+
+/// Forgets what has arrived. False once nothing moves.
+pub fn Glide.settle(mut g: Glide, now: u64) -> bool {
+    let i = g.ghosts.len()
+    while i > 0 {
+        i -= 1
+        if scootkit.ease.progress(now, g.ghosts[i].at, g.length) >= 1.0 { let _ = g.ghosts.try_remove(i) }
+    }
+    if g.slides.len() > 0 && scootkit.ease.progress(now, g.at, g.length) >= 1.0 { g.slides = [] }
+    g.active()
+}
+
+/// The rows changed from `old` to `next`. `cleared` says of each old one
+/// whether it is no more; others that are missing are only folded away.
+pub fn Glide.turn(mut g: Glide, move old: Vec<Strip>, next: [Strip], cleared: [bool], now: u64) {
+    if !g.on() { return }
+    let names = old.map({ r => r.name() })
+    let drawn: Vec<(i64, i64)> = []
+    for i in 0..old.len() {
+        let (dy, grow) = g.off(i, now)
+        drawn.push((old[i].rect.y + dy, if old[i].kind is .Head(h) { h.block.bottom() + dy + grow } else { 0 }))
+    }
+    let slides: Vec<Slide> = []
+    for r in next {
+        let s = Slide { dy: 0, grow: 0 }
+        let name = r.name()
+        if name != .None && names.find_index({ n => n == name }) is .Some(k) {
+            s.dy = drawn[k].0 - r.rect.y
+            if r.kind is .Head(h) { s.grow = drawn[k].1 - h.block.bottom() - s.dy }
+        }
+        slides.push(s)
+    }
+    g.slides = if slides.any({ s => s.dy != 0 || s.grow != 0 }) { slides } else { [] }
+    g.at = if cleared.any({ c => c }) { now + g.length / 2 } else { now }
+    // Rows that lay together leave together.
+    let i: u64 = 0
+    let together = false
+    for r in move old {
+        if i < cleared.len() && cleared[i] {
+            if together { g.ghosts[g.ghosts.len() - 1].rows.push(r) } else { g.ghosts.push(Ghost { dy: drawn[i].0 - r.rect.y, rows: [r], at: now }) }
+        }
+        together = i < cleared.len() && cleared[i]
+        i += 1
+    }
+    while g.ghosts.len() > MAX_GHOSTS { let _ = g.ghosts.try_remove(0) }
+}
