@@ -27,6 +27,7 @@ priv fn Ellipse.place(e: Ellipse, x: f64, y: f64) -> (f32, f32) { ((e.cos * x - 
 priv fn angle(ux: f64, uy: f64, vx: f64, vy: f64) -> f64 { std.f64.atan2(ux * vy - uy * vx, ux * vx + uy * vy) }
 
 /// How an arc command goes from where the pen is.
+@derive(Copy)
 pub struct Sweep {
     pub rx: f32
     pub ry: f32

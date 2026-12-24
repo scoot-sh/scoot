@@ -93,4 +93,7 @@ test "a warm ground takes no memory" {
     let rows: Vec<u32> = []
     sample(t, 0, mut rows)
     again(mut t, mut rows)
+    let first = t.pixel(40, 20)
+    again(mut t, mut rows)
+    assert first != 0 && t.pixel(40, 20) == first
 }

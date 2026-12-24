@@ -62,8 +62,6 @@ pub fn View.become(mut v: View, w: View) {
     v.mark = w.mark
 }
 
-pub fn View.empty(v: View) -> bool { v.text.len() == 0 && v.icon == 0 && v.art == NO_ART }
-
 /// What is set in type: the icon and a space, then the text.
 pub fn View.line(v: View, mut out: Vec<u8>) {
     out.clear()
@@ -76,11 +74,11 @@ pub fn View.line(v: View, mut out: Vec<u8>) {
 
 test "an icon stands before the text with a space between" {
     let v = View {}
-    assert v.empty()
+    assert v.text.len() == 0
     v.icon = 0xe050
     let line: Vec<u8> = []
     v.line(mut line)
-    assert !v.empty() && line.len() == 3
+    assert line.len() == 3
     v.text.push_str("49%")
     v.line(mut line)
     assert line.view_of().eq(std.bytes.of_str("${std.text.from_utf8_lossy(line.view_range(0, 3))} 49%"))

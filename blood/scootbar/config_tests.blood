@@ -155,7 +155,7 @@ test "what only changes how the bar looks starts no module again" {
 }
 
 test "the power menu takes rows, a glyph and a command for each" {
-    let c = parse(std.bytes.of_str("left = [\"power\"]\n[power]\nmargin = 4\nrows = [\"suspend\", \"lock\"]\nicon-reboot = \"r\"\nlock-command = [\"a\", \"b\"]\npoweroff-command = [\"c\"]\non-click = \"poweroff\"")) catch { _ => Config { places: [], font: "refused", format: "" } }
+    let c = parse(std.bytes.of_str("left = [\"power\"]\n[power]\nmargin = 4\nrows = [\"suspend\", \"lock\"]\nicon-reboot = \"r\"\nlock-command = [\"a\", \"b\"]\npoweroff-command = [\"c\"]\non-click = \"poweroff\"")) catch { Refused { .. } => Config { places: [], font: "refused", format: "" } }
     assert c.font == "" && c.around.at(.Power) == 4
     assert c.power.hidden == [false, true, false, true, true] && c.power.icons == [0, 0, 0, 0x72, 0]
     assert c.power.commands == [["a", "b"], [], [], [], ["c"]]

@@ -39,7 +39,7 @@ pub fn Light.open(root: str, device: str, events: i32) -> Option<Light> needs { 
     let l = Light { root: root.clone(), device: device.clone(), events, level: .None }
     if device != "" { l.level = read_one(root, device) } else {
         let names: Vec<str> = []
-        let entries = std.os.list_dir(root) catch { _ => [] }
+        let entries = std.os.list_dir(root) catch { std.os.Errno { .. } => [] }
         for e in entries { names.push(e.name.clone()) }
         names.sort()
         for i in 0..std.num.min(names.len(), MAX_DEVICES) {

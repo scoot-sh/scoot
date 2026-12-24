@@ -191,7 +191,7 @@ test "what it shows and tells" {
     assert v.icon == 1 && v.tip.view_of().eq(b"Bluetooth on")
     s.connected_only = true
     d.m.show(s, mut v)
-    assert v.empty() && v.tip.len() == 0
+    assert v.same(scootbar.view.View {}) && v.tip.len() == 0
     s.connected_only = false
     d.changes(HCI, .Adapter, adapter(false), [])
     d.m.show(s, mut v)

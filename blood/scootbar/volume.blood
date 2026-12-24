@@ -85,7 +85,7 @@ priv fn cookie() -> Vec<u8> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
 priv fn read_cookie(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
     let none: Vec<u8> = Vec.filled(256, 0)
     // Not blocking: a FIFO there must not hold the bar.
-    let fd = std.os.open(path, 0x80900, 0) catch { _ => return none }
+    let fd = std.os.open(path, 0x80900, 0) catch { std.os.Errno { .. } => return none }
     defer std.os.close_quiet(move fd)
     let regular = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
     if !regular { return none }
@@ -100,7 +100,7 @@ pub fn Volume.source_fd(v: Volume) -> i32 { if v.fd >= 0 { v.fd } else { v.notif
 pub fn Volume.events(v: Volume) -> i16 { if v.fd >= 0 && v.sent < v.talk.out.len() { 5 } else { 1 } }
 
 priv fn Volume.connect(mut v: Volume) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(v.path) catch { _ => return false })
+    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(v.path) catch { std.os.Errno { .. } => return false })
     if v.notify >= 0 { std.os.close_quiet(std.os.from_raw(v.notify)) }
     v.notify = -1
     v.fd = fd

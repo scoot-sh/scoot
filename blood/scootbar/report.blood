@@ -105,11 +105,9 @@ priv fn Bar.write_spaces(mut b: Bar, n: u64) {
 /// logical pixels: a span's start rounds down and its end up.
 pub fn Bar.write_layout(mut b: Bar) {
     b.reply.push_str("{\"type\":\"layout\",\"outputs\":[")
-    let first = true
+    // One that has no bar is told as well: who else stands there asks.
     for n in 0..b.screens.len() {
-        if !b.screens[n].chosen { continue }
-        if !first { b.reply.push_byte(',') }
-        first = false
+        if n > 0 { b.reply.push_byte(',') }
         b.write_screen(n)
     }
     b.reply.push_str("]}\n")
