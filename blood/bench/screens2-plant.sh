@@ -22,7 +22,7 @@ look() { # What the first that notices says.
     said=$(timeout 200 python3 "$here/vkms-colors.py" "$work/scoot.out" 2>&1) || { echo "noticed by the colors: $(first_wrong "$said")"; return; }
     said=$(ONLY="blood cpu,blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" full steps 2>&1) || { echo "noticed by a scene: $(first_wrong "$said")"; return; }
     said=$(CASE=none timeout 200 python3 "$here/vkms-screens.py" - "$work/scoot.out" refusals 2>&1) || { echo "noticed when refused: $(first_wrong "$said")"; return; }
-    said=$(timeout 400 python3 "$here/vkms-storm.py" "$work/scoot.out" points "after the flip, away" "the fence is open, away" "before the flip, unplugged" "drawn, after the flip, dark" "answer is not read, the client leaves" 2>&1) || { echo "noticed at a point: $(first_wrong "$said")"; return; }
+    said=$(timeout 400 python3 "$here/vkms-storm.py" "$work/scoot.out" points "after the flip, away" "the fence is open, away" "the fence is open, reset" "before the flip, unplugged" "drawn, after the flip, dark" "answer is not read, the client leaves" 2>&1) || { echo "noticed at a point: $(first_wrong "$said")"; return; }
     said=$(SEEDS=0:5 timeout 200 python3 "$here/vkms-storm.py" "$work/scoot.out" random 2>&1) || { echo "noticed in a storm: $(first_wrong "$said")"; return; }
     echo "NOT NOTICED"
 }

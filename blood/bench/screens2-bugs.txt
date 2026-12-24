@@ -28,8 +28,8 @@ fresh is .None
 ====
 
 >>>>
-<<<< lane.blood
-if h.lane is .Some(l) && h.monitor.is_lit() && l.feed.is_above() { card.rid(l.pair.mid) }
+<<<< tty.blood
+if !t.heads[i].clear_the_way(mut t.card) { t.lingers = true }
 ====
 
 >>>>
@@ -148,4 +148,9 @@ for o in 0..w.outputs.len() { p.face(w, o); p.frame = Vec.zeroed_u8((p.width * p
 if until is .Drawn { .. } { s.world.asks.push(scoot.world.Ask { key, until }) } else { s.world.arrived(key) }
 ====
 s.world.arrived(key)
+>>>>
+<<<< tty.blood
+clear_the_way(mut t.card) { t.lingers = true }
+====
+clear_the_way(mut t.card) {}
 >>>>

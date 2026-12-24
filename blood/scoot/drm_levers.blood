@@ -85,13 +85,6 @@ pub fn Card.mix(mut c: Card, w: Way, l: Levers, table: [u8]) needs { Kernel, sco
     if code != 0 { fail std.os.Errno { code } }
 }
 
-/// Turns one plane off, if the card is still ours.
-pub fn Card.rid(mut c: Card, k: scoot.planes.Keys) needs { Kernel, scootkit.sys.Sys } {
-    let x = scoot.planes.Change {}
-    x.set(k, 0, .None, -1)
-    c.submit(x, 0, 0, 0) catch { std.os.Errno { .. } => {} }
-}
-
 priv fn Card.new_blob(mut c: Card, data: [u8]) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     c.page.put(LISTS, data)
     let a = c.list(0)

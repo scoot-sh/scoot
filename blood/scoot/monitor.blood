@@ -53,6 +53,9 @@ pub fn Monitor.ready(m: Monitor) -> bool { m.awake && m.flies is .None && m.refu
 /// Whether it shows what it was given, as far as we know.
 pub fn Monitor.is_lit(m: Monitor) -> bool { m.lit }
 
+/// Whether an answer is still to come.
+pub fn Monitor.is_asked(m: Monitor) -> bool { m.flies is .Some(_) }
+
 /// Whether a frame waits for the answer to another.
 pub fn Monitor.queues(m: Monitor) -> bool { m.awake && m.flies is .Some(_) && m.swap.owed }
 

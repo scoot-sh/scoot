@@ -352,7 +352,18 @@ priv fn layout_name(m: u64) -> str {
 }
 
 /// The seat goes. Who has the screen next may not know of the plane that a
-/// client's window is on, and it would lie over all they show.
-fn Head.clear_the_way(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
-    if h.lane is .Some(l) && h.monitor.is_lit() && l.feed.is_above() { card.rid(l.pair.mid) }
+/// client's window is on, and it would lie over all they show. By now the card
+/// obeys them and not us, but what is on the plane is ours to take away: the
+/// kernel then turns the plane off. False when it is too early: it would wait
+/// for a flip under way, which a GPU that hangs could hold up for long.
+fn Head.clear_the_way(mut h: Head, mut card: scoot.drm.Card) -> bool needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let .Some(l) = h.lane.take() else { return true }
+    let now = !l.feed.is_above() || !h.monitor.is_asked() || scoot.sys.is_readable_within(card.fd, 50)
+    if now && l.feed.is_above() {
+        // They get others when they are shown again.
+        for x in l.guests { if x.frame != 0 { card.free(scoot.drm.Dumb { frame: x.frame }) } }
+        l.guests.clear()
+    }
+    h.lane = .Some(l)
+    now
 }

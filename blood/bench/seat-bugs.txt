@@ -26,10 +26,12 @@ if c.page.u32(60) != 1 || n == 0
 if n == 0
 >>>>
 <<<< tty.blood
-for i in 0..t.heads.len() { t.heads[i].clear_the_way(mut t.card); t.heads[i].monitor.sleep() }
+                    t.heads[i].monitor.sleep()
+                }
                 t.seat.settle()
 ====
-t.seat.settle()
+                }
+                t.seat.settle()
 >>>>
 <<<< tty.blood
 // Whatever was plugged meanwhile, nobody told.

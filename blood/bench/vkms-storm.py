@@ -130,6 +130,10 @@ POINTS = {
 
 def away(w, p, then=lambda: None, other=True, back=True):
     w.tell_seat('away'); then(); w.go_on(); w.until('it does not let go of the seat', lambda: w.tell_seat('acked') == 'yes'); w.fence_over(1)
+    def clear():
+        try: return not any(q['type'] == 0 for q in w.screen()[1]['planes'])
+        except ValueError: return True  # Nothing is on.
+    w.until("a window's plane stays over whoever has the screen next", clear, 1)
     if other: w.tell_seat('other'); time.sleep(0.05); w.tell_seat('leave')
     if back: w.tell_seat('back')
 
@@ -266,6 +270,11 @@ def storm(seed):
         right(w, list(ps.values()), by, 'client' if 'client' in ps else 'drawn')
         for p in ps.values(): p.leave()
         after = right(w, [], by, 'drawn'); wrong = grown(w, base, after)
+        if 0 < after[0] - base[0] < 2 and after[1] <= base[1] and wrong.endswith("['/dmabuf:']"):
+            # Mesa's software driver keeps a hold on one texture that it drew last
+            # (its descriptor, not ours). One stays one, however many come and go.
+            for k in range(6): q = WAYS[('client', 'window')[k % 2]](w); [(q.draw(), by.draw(), w.still(20)) for _ in range(1 + k % 3)]; q.leave(); more = right(w, [], by, 'drawn')
+            wrong = grown(w, after, more)
     except (Wrong, OSError, ValueError, RuntimeError, v.talk.Gone) as e: wrong = f'{type(e).__name__}: {e} after {" ".join(done[-12:])}'
     code, said = w.ends(); wrong = wrong or ('' if code == 0 else f'it ended with {code}') or ('it gave up on the GPU' if 'through memory' in said else '')
     print(f"storm {seed} | {len(done)} things | {'WRONG: ' + wrong if wrong else 'right'}", flush=True)
