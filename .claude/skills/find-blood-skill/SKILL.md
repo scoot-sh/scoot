@@ -14,7 +14,7 @@ Run this from anywhere in the repository:
 
     sh "$(git rev-parse --show-toplevel)/.claude/skills/find-blood-skill/find-skill"
 
-It prints the version and the folder of its skill. If it finds no toolchain, it
+[`find-skill`](find-skill) prints the version and the folder of its skill. If it finds no toolchain, it
 says how to get one. Never copy the skill into the repository.
 
 ## 2. Read, in this order
