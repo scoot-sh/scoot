@@ -12,6 +12,11 @@ pub enum Input {
     Move { dx: f64, dy: f64 }
     Button { button: u32, down: bool }
     Wheel { wheel: scoot.wheel.Wheel }
+    /// Fingers on a touchpad, at a time in milliseconds.
+    Fingers { what: scoot.gesture.What, step: scoot.gesture.Step, time: u32 }
+    Tablet { tablet: scoot.pen.Tablet }
+    NoTablet { id: u64 }
+    Pen { tool: scoot.pen.Tool, x: f64, y: f64, how: scoot.pen.Act }
     /// The last frame is on the screen.
     Shown
     /// The same of one of several screens.
@@ -43,11 +48,15 @@ pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Uns
         .Key { key, down } => s.press(key, down)
         // A letter that is down was typed elsewhere.
         .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { s.press(k, true) } }
-        .LetGo => s.let_go()
+        .LetGo => { s.stop_swipe(); s.let_go() }
         .Point { x, y } => s.world.point(time, x, y)
         .Move { dx, dy } => s.world.point(time, s.world.seat.x + dx, s.world.seat.y + dy)
         .Button { button, down } => s.world.button(time, button, down)
         .Wheel { wheel } => s.spin(wheel)
+        .Fingers { what, step, time: at } => s.touchpad(what, step, at)
+        .Tablet { tablet } => s.world.add_tablet(tablet.clone())
+        .NoTablet { id } => s.world.remove_tablet(id)
+        .Pen { tool, x, y, how } => s.world.pen(time, tool, x, y, how)
         .Shown => if s.pace.shown() { s.world.presented(time) }
         .Lit { output } => s.lit(output, time)
         .Returned { buffer } => s.swap.back(buffer)

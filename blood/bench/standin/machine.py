@@ -98,6 +98,8 @@ class Machine:
         self.path = path
         self.crtcs = [Crtc(31 + 10 * i) for i in range(crtcs)]
         self.connectors = connectors or [Connector(70, "DP", 1, 7, modes("1280x720* 1024x768 800x600"))]
+        ids = [c.id for c in self.connectors] + [c.id for c in self.crtcs] + [c.id + 1 for c in self.crtcs]
+        assert len(ids) == len(set(ids)), "one number for two things of the card"
         self.driver = driver
         self.devices = devices or [("/dev/input/event0", "A keyboard", 1, 0), ("/dev/input/event1", "A mouse", 2, 0), ("/dev/input/event2", "A touchpad", 2 | 32, 1), ("/dev/input/event3", "A tablet", 8, 0)]
         # The text console asks the screens when the machine starts; one without
@@ -771,6 +773,10 @@ class Machine:
             return
         self.finish(c.crtc)
         c.crtc.active = any(o.on for o in self.connectors if o.crtc is c.crtc) and c.crtc.fb is not None
+        # One that is off reads nothing: its buffer may be drawn in.
+        self.unwatch(c.crtc)
+        if c.crtc.active:
+            self.watch(c.crtc, c.crtc.fb)
 
     def do_obj_setproperty(self, line, d):
         value, prop, number, _ = struct.unpack_from("<QIII", d)

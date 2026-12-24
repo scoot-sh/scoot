@@ -100,6 +100,9 @@ pub fn Tty.is_awake(t: Tty) -> bool { t.seat.awake && !t.gone }
 
 pub fn Tty.readable(mut t: Tty, ready: [bool; 4]) { t.ready = ready }
 
+/// Which locks the keyboards show.
+pub fn Tty.light(mut t: Tty, lit: i32) needs { scoot.seatd.Libs } { t.seat.light(lit) }
+
 /// What happened next, of all that is in.
 pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Libs, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio } {
     for i in 0..t.heads.len() {

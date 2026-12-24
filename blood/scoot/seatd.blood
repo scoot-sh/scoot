@@ -111,7 +111,18 @@ priv struct Calls {
     pointer: u64 = 0, dx: u64 = 0, dy: u64 = 0, ax: u64 = 0, ay: u64 = 0, button: u64 = 0, button_state: u64 = 0, has_axis: u64 = 0, scroll: u64 = 0, fine: u64 = 0
 }
 
-pub struct Seat { calls: Calls, page: scoot.drm.Page, seat: u64, input: u64, pub awake: bool = false, priv agreed: u64 = 0 }
+pub struct Seat {
+    calls: Calls
+    more: More
+    page: scoot.drm.Page
+    seat: u64
+    input: u64
+    pub awake: bool = false
+    priv agreed: u64 = 0
+    keyboards: Vec<u64> = []
+    /// The lights that are on.
+    lit: i32 = 0
+}
 
 /// Finds `name` in a library, or says what is missing.
 priv fn find(library: u64, name: std.ffi.CStr) -> u64 needs { scoot_gl.Loader, std.Unsafe } fails { NoSeat } {
@@ -137,6 +148,7 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
         button: find(i, c"libinput_event_pointer_get_button")?, button_state: find(i, c"libinput_event_pointer_get_button_state")?
         has_axis: find(i, c"libinput_event_pointer_has_axis")?, scroll: find(i, c"libinput_event_pointer_get_scroll_value")?, fine: find(i, c"libinput_event_pointer_get_scroll_value_v120")?
     }
+    let more = More.of(i, u)?
     let (open_seat, seat_name) = (find(l, c"libseat_open_seat")?, find(l, c"libseat_seat_name")?)
     let (new_udev, new_input, assign) = (find(u, c"udev_new")?, find(i, c"libinput_udev_create_context")?, find(i, c"libinput_udev_assign_seat")?)
     let page = scoot.drm.Page.new(4096)?
@@ -150,7 +162,7 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
     if seat == 0 { fail NoSeat { why: "no seat: is seatd or logind running, and is this a terminal of its own?" } }
     store(page.at + SEAT, seat)
     let shared = page.at
-    let s = Seat { calls: c, page: move page, seat, input: 0 }
+    let s = Seat { calls: c, more, page: move page, seat, input: 0 }
     let until = std.perf.now_ns() + 5_000_000_000
     while !s.awake && std.perf.now_ns() < until {
         if Libs.number_of(s.calls.dispatch, seat, 100) < 0 { break }
@@ -209,7 +221,7 @@ pub fn Seat.switch_to(mut s: Seat, vt: u32) -> bool needs { Libs } { Libs.number
 pub fn Seat.read(mut s: Seat) needs { Libs } { let _ = Libs.number(s.calls.in_dispatch, s.input) }
 
 /// What hands did next; `desk` is all that they can point at.
-pub fn Seat.next(mut s: Seat, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs } {
+pub fn Seat.next(mut s: Seat, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs, std.Unsafe } {
     while true {
         let e = Libs.object(s.calls.in_next, s.input)
         if e == 0 { return .None }
@@ -220,12 +232,15 @@ pub fn Seat.next(mut s: Seat, desk: scoot.world.Rect) -> Option<scoot.input.Inpu
     .None
 }
 
-priv fn Seat.translate(s: Seat, e: u64, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs } {
+priv fn Seat.translate(mut s: Seat, e: u64, desk: scoot.world.Rect) -> Option<scoot.input.Input> needs { Libs, std.Unsafe } {
     let what = Libs.number(s.calls.in_type, e)
     if what == 300 {
         let k = Libs.object(s.calls.keyboard, e)
         return .Some(.Key { key: Libs.code(s.calls.key, k), down: Libs.number(s.calls.key_state, k) == 1 })
     }
+    if what == 1 || what == 2 { return s.met(e, what == 1) }
+    if what >= 600 && what <= 603 { return s.pen(e, what, desk) }
+    if what >= 800 && what <= 807 { return s.fingers(e, what) }
     if what < 400 || what > 406 || what == 403 { return .None }
     let p = Libs.object(s.calls.pointer, e)
     match what {
@@ -250,6 +265,7 @@ priv fn Seat.translate(s: Seat, e: u64, desk: scoot.world.Rect) -> Option<scoot.
 }
 
 pub fn Seat.close(mut s: Seat) needs { Libs, scoot.sys.Sys } {
+    for k in s.keyboards { let _ = Libs.object(s.more.drop, k) }
     if s.input != 0 { let _ = Libs.object(s.calls.unref, s.input) }
     let _ = Libs.number(s.calls.close_seat, s.seat)
     s.page.drop()

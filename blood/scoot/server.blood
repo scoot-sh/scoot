@@ -55,6 +55,7 @@ pub struct Server {
     pub tap: i32 = -1
     priv plugged: u64 = 0
     priv hands: Hands = Hands.new()
+    priv swiped: Swiped = .Nobodys
     priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
     /// The program that draws the switcher.
     priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()

@@ -154,6 +154,8 @@ pub struct Client {
     pub boards: Vec<Board> = []
     pub watches: Vec<Watch> = []
     pub inputs: Vec<TextInput> = []
+    pads: Vec<Pad> = []
+    slates: Vec<Slate> = []
     /// The last input it was sent, which allows it to open a menu.
     pub recent: [u32; 8] = [0; 8]
     pub pid: i32 = 0
@@ -214,6 +216,12 @@ pub struct World {
     priv last_shell: u64 = 0
     priv last_window: u64 = 0
     pub seat: Seat = Seat {}
+    tablets: Vec<scoot.pen.Tablet> = []
+    pens: Vec<Pen> = []
+    last_pen: u64 = 0
+    /// Clients are offered gestures.
+    pub gesturing: bool = false
+    pulled: Pull = Pull {}
     pub idle: Idle = Idle {}
     pub ime: Ime = Ime {}
     /// Nanoseconds the pointer may rest on a window that covers the output,
@@ -330,6 +338,7 @@ pub fn World.part(mut w: World, c: u32) {
     if w.seat.drag is .Some(d) && (d.client == c || d.over.client == c) { drag_loses(mut w, d, c) }
     w.clients[c] = Client {}
     w.seat.forget_client(c)
+    w.unpen(Spot { client: c })
     for p in had { w.miss(p) }
     w.moved = true
     w.relayout = true

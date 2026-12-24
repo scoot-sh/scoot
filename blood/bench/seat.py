@@ -8,6 +8,7 @@ STANDIN_SO is what standin/make.sh builds, MSG the Rust scoot whose 'msg' asks.
 With --rust the scenes that Rust is known to do in another way are left out.
 KEEP=1 keeps the folders with the logs.
 """
+import array
 import os
 import random
 import signal
@@ -47,7 +48,7 @@ def hdmi(text="1024x768* 800x600", plugged=True, reaches=7):
 
 
 def edp(text="1366x768*", plugged=True, reaches=7):
-    return Connector(52, "eDP", 1, reaches, modes(text), plugged)
+    return Connector(94, "eDP", 1, reaches, modes(text), plugged)
 
 
 def names(r):
@@ -502,6 +503,116 @@ def devices():
     r.still_pictures()
 
 
+@blood_only("it never lights them")
+def lights():
+    """The locks show on every keyboard, also after another terminal, and on one that comes later."""
+    r = Room(SCOOT)
+    yield r
+    m = r.machine
+    shown = lambda want: r.until(lambda: m.lights == want, f"the lights are {want}")
+    m.tap(58)
+    shown(2)
+    m.tap(69)
+    shown(3)
+    m.lights = None
+    m.away()
+    r.until(lambda: not m.owed, "it lets go")
+    m.back()
+    shown(3)
+    m.lights = None
+    m.unplug_device(0)
+    m.plug_device(0)
+    shown(3)
+    # Pressed over the socket, as a test does.
+    r.msg("key", "Caps_Lock")
+    shown(1)
+
+
+@scene
+def touchpad():
+    """A swipe is cut off by another terminal, by a lock and by its screen going."""
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    m = r.machine
+    for n in ("one", "two", "three"):
+        r.foot(n)
+    before = [w["rect"] for w in r.windows()]
+    r.still_pictures()
+    m.feel(800, 2, i=(3,))
+    m.feel(801, 2, (300, 0), (3,))
+    r.still_pictures()
+    m.away()
+    r.until(lambda: not m.owed, "it lets go")
+    m.back()
+    m.feel(801, 2, (300, 0), (3,))
+    m.feel(802, 2, i=(3, 1))
+    r.still_pictures()
+    need([w["rect"] for w in r.windows()] == before, "the columns moved")
+    m.feel(800, 2, i=(3,))
+    m.feel(801, 2, (300, 0), (3,))
+    m.unplug("DP-1")
+    r.until(lambda: len(r.outputs()) == 1, "it is gone")
+    m.feel(801, 2, (300, 0), (3,))
+    m.feel(802, 2, i=(3, 0))
+    m.swipe(3, [(0, -200)])
+    r.still_pictures()
+
+
+@scene
+def locked():
+    """Behind the lock nothing of a window is ever shown, whatever happens to the screens."""
+    locker = os.environ.get("LOCKER")
+    if not locker:
+        print("     LOCKER names no scootlock: not played")
+        return
+    r = Room(SCOOT, config=f'[lock]\ncommand = ["{locker}"]\n', connectors=[dp(), hdmi(), edp(plugged=False)])
+    yield r
+    m = r.machine
+    p = r.box("env", "WAYLAND_DISPLAY=wayland-1", "foot", "-a", "secret", "-o", "colors-dark.background=ff0000", "sh", "-c", "while :; do echo $((n+=1)); sleep 0.004; done")
+    r.others.append(p)
+    r.until(lambda: any(w["app_id"] == "secret" for w in r.windows()), "the secret is there")
+
+    def red(name):
+        p = m.picture(name)
+        return p is not None and (lambda a: a.count(0xffff0000) + a.count(0x00ff0000) > 50)(array.array("I", p[2]))
+    r.until(lambda: red("DP-1"), "the secret shows")
+    leaks = []
+    r.msg("action", "lock")
+    r.until(lambda: (r.said("locked") or {}).get("locked"), "it is locked")
+    r.until(lambda: not red("DP-1"), "the secret is gone")
+
+    def look(what):
+        for _ in range(12):
+            leaks.extend(f"{what}: {c.name}" for c in m.connectors if red(c.name))
+            if leaks and os.environ.get("KEEP") and not os.path.exists(r.dir + "/leak.raw"):
+                name = leaks[0].split(": ")[1]
+                w, h, p = m.picture(name)
+                open(r.dir + "/leak.raw", "wb").write(p)
+                print("     magick -size", f"{w}x{h}", "-depth 8 bgra:" + r.dir + "/leak.raw", flush=True)
+            time.sleep(0.02)
+    look("locked")
+    m.away()
+    r.until(lambda: not m.owed, "it lets go")
+    m.back()
+    look("back")
+    m.plug("eDP-1")
+    look("a new screen")
+    m.unplug("DP-1")
+    look("without the first")
+    m.plug("DP-1", "800x600*")
+    look("and with another")
+    r.msg("output-power", "all", "off")
+    look("off")
+    r.msg("output-power", "all", "on")
+    m.swipe(3, [(300, 0), (0, 300)])
+    look("on")
+    m.pen(601, 0.3, 0.3)
+    m.pen(602, 0.3, 0.3, tip=1)
+    look("a pen")
+    need(not leaks, f"shown behind the lock: {sorted(set(leaks))}")
+    r.until(lambda: all(m.picture(c.name) is not None for c in m.connectors), "all are lit")
+
+
 def storm(seed):
     def run():
         dice = random.Random(seed)
@@ -511,7 +622,7 @@ def storm(seed):
         r.foot("busy", "while :; do echo $((n+=1)); sleep 0.004; done")
         gone = False
         for step in range(70):
-            what = dice.randrange(12)
+            what = dice.randrange(16)
             c = dice.choice(m.connectors)
             if what == 0 and m.active:
                 m.away()
@@ -532,6 +643,16 @@ def storm(seed):
                 m.tap(dice.choice([30, 48, 28]))
             elif what == 9:
                 m.click()
+            elif what == 10:
+                m.feel(dice.choice([800, 801, 801, 802, 803, 804, 805, 806, 807]), 2, (dice.uniform(-90, 90), dice.uniform(-90, 90), 1.1, 3), (dice.choice([3, 3, 4]), 0))
+            elif what == 11:
+                kind = dice.choice([600, 600, 601, 602, 603])
+                m.pen(kind, dice.random(), dice.random(), dice.randrange(2), dice.randrange(2), 0x14b, dice.randrange(2), 0x1fc, 0.5)
+            elif what == 12:
+                n = dice.randrange(4)
+                m.plug_device(n) if m.devices[n][0] in m.gone else m.unplug_device(n)
+            elif what == 13:
+                m.tap(58)
             else:
                 m.move(dice.uniform(-900, 900), dice.uniform(-500, 500))
             time.sleep(dice.choice([0, 0.002, 0.01, 0.03, 0.1]))
@@ -541,7 +662,12 @@ def storm(seed):
             m.back()
         if not any(c.plugged for c in m.connectors):
             m.plug("eDP-1")
+        for n in range(4):
+            m.plug_device(n)
         time.sleep(0.2)
+        m.feel(802, 2, i=(3, 0))
+        m.pen(601, 0.5, 0.5, 0)
+        m.button(0x110, False)
         r.msg("output-power", "all", "on")
         r.kill_others()
         time.sleep(1.5)
@@ -578,7 +704,10 @@ def play(name):
         need(not r.machine.wrong, "; ".join(dict.fromkeys(r.machine.wrong)))
         return ""
     except Exception as e:
-        tail = "\n".join(r.machine.log[-25:] + ["--"] + r.log().splitlines()[-12:]) if r else ""
+        log = r.machine.log if r else []
+        first = next((i for i, l in enumerate(log) if "WRONG" in l), None)
+        tail = "\n".join(log[max(0, first - 25):first + 5] + ["..."] if first is not None else [])
+        tail += "\n".join(r.machine.log[-25:] + ["--"] + r.log().splitlines()[-12:]) if r else ""
         if os.environ.get("QUIET"):
             tail = ""
         return f"{type(e).__name__}: {e}\n{tail}"

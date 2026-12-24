@@ -63,6 +63,8 @@ class Room:
         self.socket = self.dir + "/run/ipc.sock"
         # Blood's programs name libxkbcommon and leave finding it to the system.
         keys = os.environ.get("XKB_LIBS") or os.path.dirname(sorted(glob.glob("/nix/store/*-libxkbcommon-1*/lib/libxkbcommon.so.0"))[-1])
+        for pam in glob.glob("/nix/store/*-linux-pam-1*/lib/libpam.so.0")[:1]:
+            keys += ":" + os.path.dirname(pam)
         self.env = {**os.environ, "LD_LIBRARY_PATH": keys, "STANDIN_SO": SO, "XDG_CONFIG_HOME": self.dir + "/config", "HOME": self.dir, "SCOOT_RENDERER": "cpu", "XDG_STATE_HOME": self.dir, **(env or {})}
         # /run is not there in the sandbox, and with it NixOS' usual PATH.
         self.env["PATH"] = ":".join(dict.fromkeys(os.path.dirname(os.path.realpath(shutil.which(x))) for x in ("foot", "bash", "cat", "env", "setsid", "sleep", "ln", "sed")))

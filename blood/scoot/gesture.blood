@@ -1,0 +1,141 @@
+/// Fingers on a touchpad: what a swipe over the desktop does. No I/O: it is
+/// told of the columns and the fingers, and says how far the columns are
+/// pulled and what to do in the end.
+namespace scoot.gesture
+
+@derive(Copy, Eq, Show)
+pub enum What { Swipe, Pinch, Hold }
+
+@derive(Copy, Eq, Show)
+pub enum Step {
+    Begin { fingers: u32 }
+    /// How far the middle of them went since the last time; how far apart they
+    /// are, against the beginning, and by how much they turned.
+    Move { dx: f64, dy: f64, scale: f64, turn: f64 }
+    End { cancelled: bool }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Rows { Nothing, Workspace, Window }
+
+/// What the config says.
+@derive(Copy, Eq)
+pub struct Rules {
+    pub fingers: u32 = 3
+    /// Swiping sideways pulls the columns.
+    pub columns: bool = true
+    pub rows: Rows = .Workspace
+    /// The columns go where the fingers go.
+    pub natural: bool = true
+    pub speed: f64 = 1.0
+}
+
+pub fn Rules.does_any(r: Rules) -> bool { r.columns || r.rows != .Nothing }
+
+/// The columns of a workspace, by where their left edges are, and the part of
+/// the output they can be seen in.
+pub struct Strip {
+    pub columns: Vec<i64> = []
+    /// Where the last one ends.
+    pub end: i64 = 0
+    pub left: i64 = 0
+    pub width: i64 = 0
+}
+
+// In the pixels of libinput, at the speed the config says.
+/// So far one goes before it is known where to.
+const LOCK: f64 = 12.0
+/// A swipe up or down shorter than this does nothing.
+const FAR: f64 = 100.0
+/// One let go of at this many a second goes on to the next column.
+const FLICK: f64 = 500.0
+/// Fingers that rested this long before they were lifted flick nothing.
+const REST_MS: u32 = 100
+/// Of the width: what the columns can be pulled past their ends.
+const PAST: f64 = 0.15
+const MOST: f64 = 10_000_000.0
+
+@derive(Copy, Eq, Show)
+priv enum Way { Unknown, Along, Across }
+
+@derive(Copy)
+pub struct Swipe {
+    rules: Rules
+    x: f64 = 0.0
+    y: f64 = 0.0
+    way: Way = .Unknown
+    /// How far the columns are pulled, and how far they can be.
+    by: f64 = 0.0
+    low: f64
+    high: f64
+    give: f64
+    speed: f64 = 0.0
+    at: u32
+}
+
+/// What a swipe that is over asks for.
+@derive(Copy, Eq, Show)
+pub enum End { Nothing, Column { index: u64 }, Up, Down }
+
+pub fn Swipe.new(rules: Rules, s: Strip, time: u32) -> Swipe {
+    let high = if s.columns.is_empty() { 0 } else { s.left - s.columns[0] }
+    let beyond = if s.columns.is_empty() { 0 } else { std.num.max(s.end - s.columns[0] - s.width, 0) }
+    Swipe { rules, low: (high - beyond).to_f64(), high: high.to_f64(), give: PAST * s.width.to_f64(), at: time }
+}
+
+/// Past the ends it gives less and less, and never more than `give`.
+pub fn stretch(x: f64, low: f64, high: f64, give: f64) -> f64 {
+    let over = if x > high { x - high } else if x < low { low - x } else { return x }
+    let past = if give <= 0.0 { 0.0 } else { give / (1.0 + 2.0 * give / over) }
+    if x > high { high + past } else { low - past }
+}
+
+/// The fingers moved: how far the columns are pulled, if they are.
+pub fn Swipe.pull(mut s: Swipe, dx: f64, dy: f64, time: u32) -> Option<f64> {
+    if !dx.is_finite() || !dy.is_finite() { return .None }
+    let k = if s.rules.natural { s.rules.speed } else { -s.rules.speed }
+    s.x = std.num.clamp(s.x + dx * k, -MOST, MOST)
+    s.y = std.num.clamp(s.y + dy * k, -MOST, MOST)
+    let since = time.wrapping_sub(s.at)
+    s.at = time
+    let fresh = s.way is .Unknown
+    if fresh && std.num.max(s.x.abs(), s.y.abs()) >= LOCK { s.way = if s.x.abs() >= s.y.abs() { .Along } else { .Across } }
+    if !s.pulls() { return .None }
+    let was = s.by
+    s.by = stretch(s.x, s.low, s.high, s.give)
+    // The first step holds all that was not known to be one yet.
+    if fresh { s.speed = 0.0 } else {
+        let before = if since > REST_MS { 0.0 } else { s.speed }
+        s.speed = 0.5 * before + 0.5 * (s.by - was) / (std.num.max(since, 4).to_f64() / 1000.0)
+    }
+    .Some(s.by)
+}
+
+pub fn Swipe.rows(s: Swipe) -> Rows { s.rules.rows }
+
+pub fn Swipe.pulls(s: Swipe) -> bool { s.rules.columns && s.way is .Along }
+
+/// The fingers are gone. `now` are the columns as they stand without the pull.
+pub fn Swipe.end(s: Swipe, now: Strip, time: u32) -> End {
+    if s.pulls() {
+        if now.columns.is_empty() { return .Nothing }
+        let speed = if time.wrapping_sub(s.at) > REST_MS { 0.0 } else { s.speed }
+        return .Column { index: rest(now.columns, s.by - now.left.to_f64(), speed) }
+    }
+    if !(s.way is .Across) || s.rules.rows is .Nothing || s.y.abs() < FAR { return .Nothing }
+    if s.y > 0.0 { .Up } else { .Down }
+}
+
+/// Which column comes to rest at the left edge, when each is `by` from where
+/// it stands: the nearest, or the next one the way a flick goes.
+pub fn rest(columns: Vec<i64>, by: f64, speed: f64) -> u64 {
+    let nearest: u64 = 0
+    let next: Option<u64> = .None
+    for i in 0..columns.len() {
+        let off = columns[i].to_f64() + by
+        if off.abs() < (columns[nearest].to_f64() + by).abs() { nearest = i }
+        if speed <= -FLICK && off > 1.0 && next is .None { next = .Some(i) }
+        if speed >= FLICK && off < -1.0 { next = .Some(i) }
+    }
+    next ?? nearest
+}

@@ -37,6 +37,10 @@ pub enum Kind {
     ZwpInputPopupSurfaceV2
     ZwpInputMethodKeyboardGrabV2
     ZwpInputMethodManagerV2
+    ZwpPointerGesturesV1
+    ZwpPointerGestureSwipeV1
+    ZwpPointerGesturePinchV1
+    ZwpPointerGestureHoldV1
     ZwpPrimarySelectionDeviceManagerV1
     ZwpPrimarySelectionDeviceV1
     ZwpPrimarySelectionOfferV1

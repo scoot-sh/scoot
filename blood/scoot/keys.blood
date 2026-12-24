@@ -16,6 +16,7 @@ pub extern service Xkb {
     fn mods(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_mods"
     fn layout(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_layout"
     fn layout_name(map: std.ffi.Ptr<u8>, layout: u32) -> std.ffi.CStr = "xkb_keymap_layout_get_name"
+    fn is_lit(state: std.ffi.Ptr<u8>, name: std.ffi.CStr) -> i32 = "xkb_state_led_name_is_active"
     fn symbol_name(symbol: u32, @ptr mut into: [u8], size: std.ffi.CSize) -> i32 = "xkb_keysym_get_name"
 }
 
@@ -146,6 +147,12 @@ pub fn Keyboard.held(k: Keyboard) -> u32 needs { Xkb } {
     // XKB's own bits: Shift, Control, Mod1 and Mod4.
     let all = Xkb.mods(k.state, 8)
     (if all & 1 != 0 { M_SHIFT } else { 0 }) | (if all & 4 != 0 { M_CTRL } else { 0 }) | (if all & 8 != 0 { M_ALT } else { 0 }) | (if all & 64 != 0 { M_SUPER } else { 0 })
+}
+
+/// The lights a keyboard should show, as libinput counts them: num, caps and
+/// scroll lock.
+pub fn Keyboard.lights(k: Keyboard) -> i32 needs { Xkb } {
+    (if Xkb.is_lit(k.state, c"Num Lock") == 1 { 1i32 } else { 0 }) | (if Xkb.is_lit(k.state, c"Caps Lock") == 1 { 2i32 } else { 0 }) | (if Xkb.is_lit(k.state, c"Scroll Lock") == 1 { 4i32 } else { 0 })
 }
 
 /// Notes a key going down or up and returns what clients are told of the

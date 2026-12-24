@@ -285,6 +285,8 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
         let _ = w.panes.try_remove(i)
     }
     w.seat.forget(spot)
+    w.unpen(spot)
+    for i in 0..w.clients[c].pads.len() { if w.clients[c].pads[i].on == s { w.clients[c].pads[i].on = NONE } }
     w.moved = true
 }
 

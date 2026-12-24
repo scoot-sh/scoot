@@ -83,9 +83,10 @@ priv fn restack(mut w: World) {
     for p in 0..w.arrangement.placements.len() {
         if w.arrangement.placements[p].floating { stack_ring(mut w, p) }
         let .Some(i) = w.window_at(w.arrangement.placements[p].id.n) else { continue }
-        if !w.windows[i].visible || !(w.windows[i].phase is .Shown) { continue }
+        if !(w.windows[i].phase is .Shown) { continue }
+        let .Some(pulled) = w.drawn_at(p, i) else { continue }
         let x: view Window = w.windows[i]
-        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, x: x.slot.x0 - x.geometry.x0, y: x.slot.y0 - x.geometry.y0 }
+        let root = Root { spot: Spot { client: x.client, surface: x.surface }, shell: x.id, output: x.output, kind: .Window, x: x.slot.x0 - x.geometry.x0 + pulled, y: x.slot.y0 - x.geometry.y0 }
         w.stack.push(root)
         stack_popups(mut w, root, x.geometry.x0, x.geometry.y0, 0)
     }
@@ -98,8 +99,9 @@ priv fn restack(mut w: World) {
 priv fn stack_ring(mut w: World, p: u64) {
     let .Some(i) = w.window_at(w.arrangement.placements[p].id.n) else { return }
     let x: view Window = w.windows[i]
-    if !x.visible || !(x.phase is .Shown) || x.fullscreen { return }
-    let around = Rect.sized(x.slot.x0, x.slot.y0, std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height()))
+    if !(x.phase is .Shown) || x.fullscreen { return }
+    let .Some(pulled) = w.drawn_at(p, i) else { return }
+    let around = Rect.sized(x.slot.x0 + pulled, x.slot.y0, std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height()))
     let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
     w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active { .ActiveRing } else { .Ring }, x: 0, y: 0, around, frames_itself: x.decoration == 0 })
 }

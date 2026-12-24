@@ -1,0 +1,103 @@
+namespace scoot.gesture
+
+/// Three columns of 500 with 10 between them, on an output of 1000.
+priv fn three(first: i64) -> Strip { Strip { columns: [first, first + 510, first + 1020], end: first + 1520, left: 10, width: 980 } }
+
+priv fn played(rules: Rules, strip: Strip, steps: [(f64, f64)], every: u32) -> (Swipe, u32) {
+    let s = Swipe.new(rules, strip, 1000)
+    let time: u32 = 1000
+    for (dx, dy) in steps { time += every; let _ = s.pull(dx, dy, time) }
+    (s, time)
+}
+
+test "nothing moves before it is known where to, and then all that was swiped counts" {
+    let s = Swipe.new(Rules {}, three(10), 0)
+    assert s.pull(-6.0, 3.0, 10) is .None && s.pull(-5.0, 0.0, 20) is .None && s.end(three(10), 20) == .Nothing
+    assert s.pull(-1.0, 0.0, 30) == .Some(-12.0) && s.pull(-20.0, 500.0, 40) == .Some(-32.0)
+    // Right on the diagonal it is sideways.
+    let d = Swipe.new(Rules {}, three(10), 0)
+    assert d.pull(-12.0, 12.0, 1) == .Some(-12.0)
+}
+
+test "the columns go against the fingers, faster or not at all if the config says so" {
+    let s = Swipe.new(Rules { natural: false, speed: 2.0 }, three(10), 0)
+    assert s.pull(20.0, 0.0, 1) == .Some(-40.0)
+    let off = Swipe.new(Rules { columns: false }, three(10), 0)
+    assert off.pull(-300.0, 0.0, 1) is .None && off.end(three(10), 2) == .Nothing
+    let still = Swipe.new(Rules { rows: .Nothing }, three(10), 0)
+    assert still.pull(0.0, 300.0, 1) is .None && still.end(three(10), 2) == .Nothing && !(Rules { rows: .Nothing, columns: false }).does_any()
+}
+
+test "past the ends the columns give less and less" {
+    // From the first column there is nothing more on the left; 540 are hidden
+    // on the right.
+    let s = Swipe.new(Rules {}, three(10), 0)
+    let last = 0.0
+    for i in 0u32..200 {
+        let by = s.pull(40.0, 0.0, i) ?? -1.0
+        assert by > last && by < 147.0
+        last = by
+    }
+    assert last > 130.0
+    let t = Swipe.new(Rules {}, three(10), 0)
+    assert t.pull(-540.0, 0.0, 1) == .Some(-540.0)
+    let past = t.pull(-147.0, 0.0, 1) ?? 0.0
+    assert past == -540.0 - 147.0 / 3.0
+    assert stretch(5.0, 0.0, 0.0, 0.0) == 0.0 && stretch(-5.0, 0.0, 0.0, 0.0) == 0.0
+    // All columns fit: it only gives.
+    let few = Swipe.new(Rules {}, Strip { columns: [10], end: 510, left: 10, width: 980 }, 0)
+    assert few.pull(-147.0, 0.0, 1) == .Some(-49.0)
+}
+
+test "let go of slowly, the nearest column comes to rest" {
+    let (s, t) = played(Rules {}, three(10), [(-20.0, 0.0), (-200.0, 0.0)], 1000)
+    assert s.end(three(10), t) == .Column { index: 0 }
+    let (s, t) = played(Rules {}, three(10), [(-20.0, 0.0), (-250.0, 0.0)], 1000)
+    assert s.end(three(10), t) == .Column { index: 1 }
+    // From the third, back.
+    let (s, t) = played(Rules {}, three(-1010), [(20.0, 0.0), (250.0, 0.0)], 1000)
+    assert s.end(three(-1010), t) == .Column { index: 1 }
+    assert s.end(Strip {}, t) == .Nothing
+}
+
+test "a flick goes on to the next column, unless the fingers rested" {
+    let (s, t) = played(Rules {}, three(10), [(-15.0, 0.0), (-15.0, 0.0), (-15.0, 0.0)], 10)
+    assert s.end(three(10), t + 100) == .Column { index: 1 } && s.end(three(10), t + 101) == .Column { index: 0 }
+    let (s, t) = played(Rules {}, three(-500), [(15.0, 0.0), (15.0, 0.0), (15.0, 0.0)], 10)
+    assert s.end(three(-500), t) == .Column { index: 0 }
+    // One long step at first says nothing of the speed.
+    let (s, t) = played(Rules {}, three(10), [(-200.0, 0.0)], 1)
+    assert s.end(three(10), t) == .Column { index: 0 }
+    // Nor does what was before a rest: half of 40 in 200 ms.
+    let (s, t) = played(Rules {}, three(10), [(-15.0, 0.0), (-90.0, 0.0)], 10)
+    let _ = s.pull(-1.0, 0.0, t + 200)
+    assert s.end(three(10), t + 201) == .Column { index: 0 }
+    // The clock comes around.
+    let s = Swipe.new(Rules {}, three(10), 0xffff_fff0)
+    let _ = s.pull(-15.0, 0.0, 0xffff_fffa)
+    let _ = s.pull(-15.0, 0.0, 4)
+    assert s.end(three(10), 14) == .Column { index: 1 }
+}
+
+test "at the end a flick has nowhere to go" {
+    assert rest([0, 510], 0.0 - 0.5, 900.0) == 0 && rest([0, 510], -510.0, -900.0) == 1 && rest([0, 510], 0.0, 499.0) == 0
+    // One pixel off is not on the way.
+    assert rest([0, 510, 1020], -509.0, -500.0) == 2 && rest([0, 510, 1020], -508.9, -500.0) == 1
+    assert rest([0, 510, 1020], -1020.0, 500.0) == 1
+}
+
+test "up and down take a hundred pixels" {
+    let (s, t) = played(Rules {}, three(10), [(0.0, 50.0), (0.0, 49.0)], 10)
+    assert s.end(three(10), t) == .Nothing
+    let (s, t) = played(Rules {}, three(10), [(0.0, 50.0), (300.0, 50.0)], 10)
+    assert s.end(three(10), t) == .Up
+    let (s, t) = played(Rules { rows: .Window }, three(10), [(0.0, -50.0), (0.0, -51.0)], 10)
+    assert s.end(three(10), t) == .Down
+}
+
+test "numbers that are none do nothing, and no swipe is endless" {
+    let s = Swipe.new(Rules { speed: 10.0 }, three(10), 0)
+    assert s.pull(std.f64.NAN, 1.0, 1) is .None && s.pull(1.0, std.f64.INFINITY, 1) is .None
+    for i in 0u32..10 { assert (s.pull(-1.0e300, 0.0, i) ?? 0.0).is_finite() }
+    assert s.end(three(10), 10) is .Column { .. }
+}
