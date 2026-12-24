@@ -65,6 +65,21 @@ test "the one given, the look's file, its family, a usual one: and why not" {
     }
 }
 
+test "without a wish and without fontconfig the user's own folder will do" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            fonts("${d}/.local/share/fonts", ["DejaVuSans.ttf"])?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                // This machine's own fonts are not what is meant.
+                let c = choose(Wish {}, { files => if files.regular.starts_with(d) { .Ok(files.regular.clone()) } else { .Err(scootui.draw.font.Unusable { why: "not here" }) } })?
+                assert c.font == "${d}/.local/share/fonts/DejaVuSans.ttf" && c.usual
+            }
+        }?
+    }
+}
+
 test "the clock is drawn in its own font, the words are not" {
     provide { std.sys.Host, std.os.Libc } {
             let (own, _) = screen(Wish { given: HAVE }, true)?

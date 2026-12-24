@@ -1,0 +1,18 @@
+namespace scootbar.bar
+
+test "a font that was named is used or refused by name, and a pipe holds nobody up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bar") { d =>
+            let _ = std.sys.run_argvs([["mkfifo", "${d}/pipe"]], 1)?
+            std.sys.Fs.write("${d}/words", std.bytes.of_str("hello"))?
+            for (path, why) in [("${d}/pipe", "not a regular file"), (d.clone(), "not a regular file"), ("/dev/zero", "not a regular file"), ("${d}/gone", "No such file or directory (os error 2)"), ("${d}/words", "not a TrueType or OpenType font")] {
+                let c = scootbar.config.built_in()
+                c.font = path.clone()
+                assert (try { open_font(c)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the font ${path}: ${why}"
+                c.font = ""
+                c.behind = [path.clone()]
+                assert (try { open_font(c)?.close(); "" } catch { Stopped { why } => why }) == "cannot use the fallback font ${path}: ${why}"
+            }
+        }?
+    }
+}

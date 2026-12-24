@@ -35,9 +35,9 @@ in `scootnotify/look.blood`. A toast that is up is laid out anew.
 ## Proven
 
 Rust against itself was the control, and differed in nothing unless it is said.
-The live desktop, the frosted notifications and all tests are of the merge with
-7717b295e (frost, fonts, packages, message tables, flags), built from nothing, as Blood
-0.0.22 can give back old code after some edits. The costs are of ac34661b7. The other
+The live desktop and the frosted notifications are of the merge with 7717b295e, all
+tests of the one with 1b4a4c4aa, and both were built from nothing, as Blood 0.0.22 can
+give back old code after some edits. The costs are of ac34661b7. The other
 runs are of builds before that, from stores that were in use, and were not repeated.
 
 | Script | What | Result |
@@ -58,8 +58,8 @@ runs are of builds before that, from stores that were in use, and were not repea
 Of the 7: four are Rust's bugs 1 to 3 below, three are words. Messages
 differ in general by `(os error N)` and in how a TOML error is told.
 
-Tests: scoot-look 61, scootbar 294, scootlaunch 87, scootctl 62, scootnotify 87,
-scootui 86, scootkit 91, scootlock 22, scoot-greet 51, scoot 446; 1,584 in all packages. A step of a fade and a frame of a
+Tests: scoot-look 61, scootbar 295, scootlaunch 87, scootctl 62, scootnotify 87,
+scootui 87, scootkit 91, scootlock 22, scoot-greet 51, scoot 448; 1,588 in all packages. A step of a fade and a frame of a
 moving panel take no memory (`@budget`), and nothing wakes at rest.
 
 ## Cost
@@ -126,7 +126,9 @@ on demand made it cheaper than Rust, for every bar and card.
   and in none. The Rust bar of this VM has no popups; an older one (0.8.1) has, but
   does not wear these looks. Without a look they were compared in `POPUPS.md`. To do
   it: `RUSTBAR=... bench/wear-live.sh` with a bar that has them.
-- **A look with another shadow or margin closes an open popup**, as in Rust.
+- **A look that gives the bar another shadow or margin closes its open popup**, as the
+  bar's surface is made anew: seen from afterglow to linen, with it open. Rust closes
+  it as well (its code, and bug 5 in `POPUPS.md`). Opening it again after would be better.
 - SVG icons differ a little (`LAUNCH.md`). Messages keep Rust's words.
 - `install` from the real web was never tried: only a server on this machine.
 - Nothing ran on a real screen, with a GPU, or in the user's session.

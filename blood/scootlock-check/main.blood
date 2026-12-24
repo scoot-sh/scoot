@@ -3,5 +3,6 @@
 namespace scootlock_check
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    scootkit.base.keep_std()
     provide { scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootpam.Pam, scootpam.Memory } { scootpam.serve("scootlock") }
 }

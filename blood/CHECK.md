@@ -41,6 +41,10 @@ program, without a word (Blood 0.0.22): a planted bug was "not noticed" because 
 binary. Give each copy a store of its own, as `compositor-plant.sh` and `seat-plant.sh` do, and
 compare the binaries (`cmp`) before you believe that a bug goes unnoticed.
 
+An edit that only swaps two things of the same kind (`g(a, b)` to `g(b, a)`, two match arms) can also
+give back the old code, even with a store of its own. What you report must come from a build with a
+new `BLOOD_DB` and an empty `HOME`.
+
 ## Hostile tests need a memory limit
 
 On the same day a settings file that was a link to `/dev/zero` made the Rust compositor read until

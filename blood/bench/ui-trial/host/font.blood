@@ -108,21 +108,31 @@ priv fn read_at(file: i32, at: u64, length: u64, limit: u64) -> Vec<u8> needs { 
 pub fn Text.open(paths: [str]) -> Text needs { std.os.Libc } fails { Unusable } {
     let why = "no font found; name one with --font"
     for path in paths {
-        let opened: Option<Text> = try { .Some(open_one(path)?) } catch {
+        let opened: Option<Text> = try { .Some(Text.of(path)?) } catch {
             Unusable { why: problem } => {
                 why = "${path}: ${problem}"
                 .None
             }
-            std.os.Errno { .. } => .None
         }
         if move opened is .Some(text) { return text }
     }
     fail Unusable { why }
 }
 
+/// Opens the font at `path`. What it fails with does not name the path.
+pub fn Text.of(path: str) -> Text needs { std.os.Libc } fails { Unusable } {
+    open_one(path) catch {
+        std.os.Errno { code } => fail Unusable { why: "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
+        _ => ?
+    }
+}
+
 priv fn open_one(path: str) -> Text needs { std.os.Libc } fails { Unusable, std.os.Errno } {
-    let file = std.os.into_raw(std.os.open(path, 0x80000, 0)?)
+    let kind = std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind
+    // Without waiting: it may be a pipe by now, that nobody writes to.
+    let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
     errdefer std.os.close_quiet(std.os.from_raw(file))
+    if kind != .File { fail Unusable { why: "not a regular file" } }
     let head = read_at(file, 0, 12, 12)?
     let magic = u32_at(head, 0)
     if magic != 0x00010000 && magic != 0x74727565 { fail Unusable { why: "not a TrueType font" } }

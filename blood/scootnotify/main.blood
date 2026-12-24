@@ -1,6 +1,7 @@
 namespace scootnotify
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    scootkit.base.keep_std()
     let args = std.os.args()
     // A rule's command, on its way to becoming one.
     if args.len() > 0 && args[0] == scootkit.proc.GUARD { return provide { scootkit.sys.Sys } { scootkit.proc.guard(args.view_of()[1..]) } }
