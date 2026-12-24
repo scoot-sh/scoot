@@ -17,6 +17,10 @@ pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers, ipc
         "random" => provide { Sockets } { cycle(a)? }
         "sync" => provide { Sockets } { sync(a)? }
         "_preview-revert" => provide { Sockets } { revert(a)? }
+        "auto" => provide { Sockets } { auto(a)? }
+        "_auto-fire" => provide { Sockets } { fire(a)? }
+        "pick" => provide { Sockets } { pick(a)? }
+        "preview" => preview(a)?
         "toolkit" => toolkit(a)?
         "new" => new_look(a)?
         "save" => save(a)?

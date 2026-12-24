@@ -20,7 +20,7 @@ for my $i (0 .. $#bugs) {
     my $at = index $was, $old; die "not found in $name: $old" if $at < 0;
     my $now = $was; substr($now, $at, length $old) = $new;
     open my $w, '>', $path; print $w $now; close $w;
-    my $package = dirname $path;
+    my ($package) = $name =~ m{^([^/]+)}; $package = "$scratch/$package";
     my $said = `cd $package && blood test . --timeout 60 2>&1`; my $ok = $? == 0;
     my ($first) = $said =~ /^\w+\.(.*?) \(depth.*\n\s+(?:fail|timeout)/m;
     my $broken = $said =~ /^(refused .*|\[load\].*|\[check\].*)/m ? $1 : '';

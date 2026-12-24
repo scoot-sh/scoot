@@ -18,7 +18,7 @@ pub struct Owners {
 
 pub fn is_on(r: scoot_look.Record) -> bool { r.toolkit ?? true }
 
-priv fn is_dark(value: str) -> Option<bool> {
+pub fn is_dark(value: str) -> Option<bool> {
     match value.trim() { "'prefer-dark'" => .Some(true), "'prefer-light'" => .Some(false), "'default'" => .Some(false), _ => .None }
 }
 
@@ -70,6 +70,9 @@ priv fn read_key(path: str) -> Option<str> needs { Helpers } fails { scootctl.Fa
     let now = dconf(["read", path.clone()])?
     if now == "" { .None } else { .Some(now) }
 }
+
+/// What the desktop itself asks for, light or dark.
+pub fn color_setting() -> Option<str> needs { Helpers } fails { scootctl.Failed } { read_key("${SCHEMA}color-scheme")? }
 
 /// Why nothing may be touched at all.
 priv fn barred(state: str, r: scoot_look.Record, what: str) -> Option<str> needs { std.sys.Env } {

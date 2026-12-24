@@ -79,6 +79,12 @@ test "a fade ends on its colors, and text on it is never lost" {
         }
         true
     }
+    // Also when the new look is hard to read.
+    let faint = paints(["#101011", "#222222"])
+    let .Some(s) = Shift.new(paints(["#101010", "#eeeeee"]), faint) else { assert false }
+    let now = faint.clone()
+    s.at(1.0, mut now)
+    assert now == faint
     assert Shift.new(paints(["#101010", "#eeeeee"]), paints(["#101010", "#eeeeee"])) is .None
 }
 

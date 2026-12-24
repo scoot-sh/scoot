@@ -33,7 +33,9 @@ my %helper = (
   'foot' => $say . "\n" . 'if [ "$1" = --version ]; then case "$FOOT" in old) echo "foot version: 1.16.2 -pgo";; *) echo "foot version: 1.26.0 +pgo +ime";; esac; exit; fi; case "$FOOT" in refuses) echo "err: $3:1: [colors-dark]: invalid section name: colors-dark" >&2; grep -q colors-dark "$3" && exit 1;; never) echo "err: no" >&2; exit 1;; esac; exit 0',
   'dconf' => 'f="$HOME/dconf$(echo "$2" | tr / _)"; [ "$1 $3" = "write $(cat "$f" 2>/dev/null)" ] || ' . $say . "\n" . 'case "$1" in read) [ -f "$f" ] && cat "$f";; write) [ "$DCONF" = broken ] && { echo "dconf: no" >&2; exit 1; }; printf "%s\n" "$3" > "$f";; reset) rm -f "$f";; esac; exit 0',
   'makoctl' => $say . "\n" . '[ "$MAKO" = on ] || { echo "no mako" >&2; exit 1; }',
-  'systemctl' => $say . "\n" . 'case "$UNITS" in on) ;; broken) echo "Job for it failed" >&2; exit 1;; *) echo "Failed to try-restart: Unit scoot-osd.service not found." >&2; exit 5;; esac',
+  'date' => 'echo "${CLOCK:-12:00}"',
+  'fuzzel' => $say . "\n" . 'cat >> "$LOG"; case "$MENU" in no) exit 2;; none) exit 0;; broken) echo linen; exit 1;; *) echo "${MENU:-linen}"; echo more;; esac',
+  'systemctl' => $say . "\n" . 'case "$2" in show-environment) [ "$MANAGER" = no ] || exit 0; echo "Failed to connect to bus: No medium found" >&2; exit 1;; show) echo "ActiveState=${ACTIVE:-active}"; echo "UnitFileState=$ENABLED"; echo "NextElapseUSecRealtime=$NEXT"; exit 0;; daemon-reload|enable|disable|restart|stop) [ "$2" = "$REFUSES" ] || exit 0; echo "Failed to $2 unit" >&2; exit 1;; esac; case "$UNITS" in on) ;; broken) echo "Job for it failed" >&2; exit 1;; *) echo "Failed to try-restart: Unit scoot-osd.service not found." >&2; exit 5;; esac',
   'fcitx5-remote' => $say, 'dbus-send' => $say, 'busctl' => $say . "\n" . '[ "$BUS" = on ] || { echo "Call failed: nobody has that name" >&2; exit 1; }', 'gdbus' => $say, 'notify-send' => $say, 'pgrep' => "$say\nexit 1", 'pkill' => "$say\nexit 1",
 );
 

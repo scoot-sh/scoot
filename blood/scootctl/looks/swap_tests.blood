@@ -75,7 +75,7 @@ priv fn takes(letter: str) -> bool { letter == "t" || letter == "n" }
 test "all go to the new look or all go back, whatever anyone answers" {
     let n: u64 = 0
     for had in [true, false] { for trial in [true, false] { for c in ["t", "p", "n", "r", "u", "v"] { for one in ["t", "n", "r", "u", "v"] { for two in ["t", "n", "r", "u", "v"] {
-        for again in ["t", "r"] {
+        for again in ["t", "r", "n"] {
             provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played } {
                 start(had)?
                 put_text("/c", "${c}${again}")
@@ -114,11 +114,23 @@ test "all go to the new look or all go back, whatever anyone answers" {
                 assert scoot_look.read_record("/s") is .Present { record } && record.name == "linen" && record.generation == 6 && record.by == .Some("rollback")
                 assert u.back_to == .Some("linen")
                 // Everyone is back, or it is said who would not.
-                for who in ["c", "1", "2"] { if text_of("/${who}-shows") != "/r/linen" { assert again == "r" && u.wrong.len() > 0 } }
+                // A bar that has gone shows nothing; the compositor should be there.
+                for who in ["c", "1", "2"] { if text_of("/${who}-shows") != "/r/linen" { assert again == "n" && who != "c" || (again != "t" && u.wrong.len() > 0) } }
             }
         }
     } } } } }
-    assert n == 6 * 5 * 5 * 2 * 2 * 2
+    assert n == 6 * 5 * 5 * 2 * 2 * 3
+}
+
+test "a look that is chosen ends the trial of the one before" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played } {
+        start(true)?
+        for who in ["c", "1", "2"] { put_text("/${who}", "t") }
+        Pending { back_to: .Some("abyss"), since: 4 }.write("/s")?
+        let r = Report {}
+        assert try_swap(true, false, mut r) is .None
+        assert read_pending("/s") is .Missing
+    }
 }
 
 test "nobody is asked again who was never reached" {

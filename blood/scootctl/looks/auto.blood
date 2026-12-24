@@ -1,0 +1,530 @@
+/// `look auto`: turns the changing by itself on and off, tells how it stands,
+/// and is what the units run when it is time.
+namespace looks
+
+/// A file where a unit of ours would be.
+pub enum Unit { Absent, Ours { text: str }, Foreign }
+
+/// Two days near a pole may have no sunrise; the daily timer asks again.
+const HORIZON: i64 = 129_600
+
+priv fn look_at(path: str) -> Unit needs { std.sys.Fs } fails { scootctl.Failed } {
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .Absent
+        std.sys.IoError { kind, .. } => fail no("cannot look at ${path}: ${kind.message()}")
+    }
+    if kind is .Symlink { return .Foreign }
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch { std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${scoot_look.unread(path, kind)}") }
+    let text = std.text.from_utf8_lossy(bytes)
+    if is_our_unit(text) { .Ours { text } } else { .Foreign }
+}
+
+priv fn foreign(path: str) -> scootctl.Failed { no("${path} exists and was not written by `scoot look auto` (a home-manager link or a unit of your own): move it aside, then run `scoot look auto` again") }
+
+priv fn systemctl(words: Vec<str>) -> str needs { Helpers } fails { scootctl.Failed } {
+    let args: Vec<str> = ["--user"]
+    args.append_cloned(words)
+    let said = "`systemctl ${std.text.join(args, " ")}`"
+    let r = match Helpers.run("systemctl", args, 15) {
+        .Ok(r) => r.clone()
+        .Err(.NotStarted { kind }) => fail no("${said}: ${kind.message()}")
+        .Err(e) => fail no("${said}: ${e.text("systemctl", MOST_OUTPUT)}")
+    }
+    if !r.ok { fail no("${said} failed (${r.end}): ${r.err.trim()}") }
+    r.out
+}
+
+priv fn reload_units() needs { Helpers } fails { scootctl.Failed } { let _ = systemctl(["daemon-reload"])? }
+
+/// Whether the person's own systemd is there at all.
+priv fn has_manager() needs { Helpers } fails { scootctl.Failed } {
+    try { let _ = systemctl(["show-environment"])? } catch { scootctl.Failed { why } => fail no("no systemd user manager answers (${why}): `scoot look auto` runs as a user timer and needs one; inside a container or a session started without systemd, apply looks with `scoot look apply` instead") }
+}
+
+priv fn manager_there() -> bool needs { Helpers } { try {
+    has_manager()?
+    true
+} catch { scootctl.Failed { .. } => false } }
+
+priv struct Stand { active: str = "", enabled: str = "", next: str = "" }
+
+priv fn stand_of(unit: str) -> Stand needs { Helpers } fails { scootctl.Failed } {
+    let s = Stand {}
+    for l in std.text.lines(systemctl(["show", unit.clone(), "-p", "ActiveState", "-p", "UnitFileState", "-p", "NextElapseUSecRealtime"])?) {
+        if scootctl.after(l, "ActiveState=") is .Some(v) { s.active = v.clone() }
+        if scootctl.after(l, "UnitFileState=") is .Some(v) { s.enabled = v.clone() }
+        if scootctl.after(l, "NextElapseUSecRealtime=") is .Some(v) { s.next = v.clone() }
+    }
+    s
+}
+
+priv fn Stand.json(s: Stand, enabled: bool) -> str {
+    let o = Object {}
+    o.text("active", s.active)
+    if enabled { o.text("enabled", s.enabled) }
+    o.text("next", s.next)
+    o.json()
+}
+
+priv fn write_unit(folder: str, name: str, text: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${folder}: ${kind.message()}") }
+    try { scoot_look.write_whole(folder, name, std.bytes.of_str(text))? } catch { scoot_look.Bad { at, why } => fail no("${at}: ${why}") }
+}
+
+priv fn remove_unit(path: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try { std.sys.Fs.remove(path)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => {}
+        std.sys.IoError { kind, .. } => fail no("cannot remove ${path}: ${kind.message()}")
+    }
+}
+
+priv fn unit_folder() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(home) = config_folder() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
+    std.path.join(home, "systemd/user")
+}
+
+/// systemd takes only a whole path for it.
+priv fn config_folder() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(d) && d.starts_with("/") { return .Some(d) }
+    if std.sys.Env.var_non_empty("HOME") is .Some(h) { .Some(std.path.join(h, ".config")) } else { .None }
+}
+
+/// Where the timer of the next change lives: it need not outlast the session.
+priv fn running_units() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(d) && d.starts_with("/") { return std.path.join(d, "systemd/user") }
+    fail no("XDG_RUNTIME_DIR is not set to an absolute path: --sun keeps its next-boundary timer there (log in through a systemd user session)")
+}
+
+/// Takes the timer of the next change away; whether there was one.
+priv fn retire(folder: str) -> bool needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
+    let path = std.path.join(folder, NEXT)
+    if !(look_at(path)? is .Ours { .. }) { return false }
+    let live = manager_there()
+    if live { let _ = systemctl(["stop", NEXT.clone()])? }
+    remove_unit(path)?
+    if live { reload_units()? }
+    true
+}
+
+/// Sets the timer of the next change, if one comes soon.
+priv fn arm(folder: str, place: scoot_look.Place, now: i64) -> Option<scoot_look.Change> needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
+    let .Some(c) = place.next_change(now, HORIZON) else {
+        let _ = retire(folder)?
+        return .None
+    }
+    let .Some(when) = scoot_look.Moment.of(c.at).calendar() else { fail no("the next sunrise or sunset (${c.at}) is not a date systemd can name") }
+    let text = next_timer(when)
+    let path = std.path.join(folder, NEXT)
+    match look_at(path)? {
+        .Foreign => fail foreign(path)
+        .Ours { text: old } => if old == text && (try { stand_of(NEXT)?.active == "active" } catch { scootctl.Failed { .. } => false }) { return .Some(c) }
+        .Absent => {}
+    }
+    write_unit(folder, NEXT, text)?
+    reload_units()?
+    let _ = systemctl(["restart", NEXT.clone()])?
+    .Some(c)
+}
+
+priv fn asked_plan(a: Ask) -> Plan fails { scootctl.Failed } {
+    let place: Option<(str, str)> = .None
+    if a.has("--sun") { place = .Some((a.value("--latitude") ?? "", a.value("--longitude") ?? "")) }
+    let .Some(p) = Plan.of(a.value("--light") ?? "", a.value("--dark") ?? "", a.value("--schedule"), place) else { fail no("these are no two looks and times") }
+    p
+}
+
+pub fn auto(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    if a.has("--off") { turn_off(a)? } else if a.has("--light") { turn_on(a, asked_plan(a)?)? } else { tell_auto(a)? }
+}
+
+/// What a unit runs: brings the look that is due.
+pub fn fire(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } { bring(a, asked_plan(a)?)? }
+
+/// Prints what was done, as lines or as an object, and what is worth knowing.
+priv fn answer(a: Ask, mut o: Object, lines: Vec<str>, notes: Vec<str>) needs { std.os.Libc, std.sys.Stdio } fails { scootctl.Failed } {
+    if a.json {
+        o.list("notes", notes)
+        return show(o.json())?
+    }
+    for l in lines { line(l)? }
+    for n in notes { aside("note: ${n}") }
+}
+
+/// The name of a look that is there now, whatever it was called.
+priv fn present(c: scoot_look.Catalog, name: str) -> str { c.instead(name) ?? name.clone() }
+
+priv fn is_dark_look(c: scoot_look.Catalog, name: str) -> bool fails { scootctl.Failed } {
+    let here = present(c, name)
+    try { scoot_look.resolve(c.sources(), here)?.dark() } catch { scoot_look.Bad { at, why } => fail no("cannot resolve `${here}`: ${at}: ${why}") }
+}
+
+priv fn shade(dark: bool) -> str { if dark { "dark" } else { "light" } }
+
+/// This program as the unit should name it: by the name on the PATH, which an
+/// update leaves pointing at the new one.
+priv fn stable_path() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { scootctl.Failed } {
+    let me = try { std.sys.Process.self_path()? } catch { _ => fail no("cannot find the scoot binary to put in the unit") }
+    let whole = std.path.resolve(me) ?? ""
+    if whole == "" { fail no("the scoot binary ${me} no longer exists (replaced while running?): run `scoot look auto` again from the installed one") }
+    for d in std.path.split_paths(std.sys.Env.var("PATH") ?? "") {
+        if !d.starts_with("/") { continue }
+        for name in ["scoot", scoot_look.leaf_of(me).to_owned()] {
+            let at = std.path.join(d, name)
+            if (std.path.resolve(at) ?? "") == whole { return at }
+        }
+    }
+    me
+}
+
+priv struct Written { wrote: Vec<str> = [], gone: Option<str> = .None }
+
+priv fn install_units(folder: str, p: Plan) -> Written needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
+    has_manager()?
+    let (name, other) = p.unit()
+    let out = Written {}
+    let files = [(SERVICE.clone(), p.service()?), (name.clone(), p.trigger()?)]
+    // All are looked at before any is touched.
+    for (file, text) in files {
+        let path = std.path.join(folder, file)
+        match look_at(path)? {
+            .Foreign => fail foreign(path)
+            .Ours { text: old } => if old != text { out.wrote.push(file.clone()) }
+            .Absent => out.wrote.push(file.clone())
+        }
+    }
+    let beside = std.path.join(folder, other)
+    if look_at(beside)? is .Ours { .. } {
+        let _ = systemctl(["disable", "--now", other.clone()])?
+        remove_unit(beside)?
+        out.gone = .Some(other)
+    }
+    for (file, text) in files { if out.wrote.contains(file) { write_unit(folder, file, text)? } }
+    if out.wrote.len() > 0 || out.gone is .Some(_) { reload_units()? }
+    let _ = systemctl(["enable", "--now", name.clone()])?
+    if out.wrote.len() > 0 { let _ = systemctl(["restart", name])? }
+    out
+}
+
+/// What a plan is, for its object.
+priv fn Plan.tell(p: Plan, mut o: Object) {
+    o.text("light", p.light)
+    o.text("dark", p.dark)
+    match p.on {
+        .Hours { light, dark } => {
+            o.text("trigger", "schedule")
+            o.text("light_from", hour_text(light))
+            o.text("dark_from", hour_text(dark))
+        }
+        .Sun { place } => {
+            o.text("trigger", "sun")
+            o.raw("latitude", real(place.latitude_text()))
+            o.raw("longitude", real(place.longitude_text()))
+        }
+        .Desktop => {
+            o.text("trigger", "portal")
+            o.maybe("watch", if p.watch == "" { .None } else { .Some(p.watch.clone()) })
+        }
+    }
+}
+
+priv fn real(text: str) -> str { if text.contains(".") { text.clone() } else { "${text}.0" } }
+
+priv fn check_looks(p: Plan) needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    for name in [p.light.clone(), p.dark.clone()] {
+        if c.instead(name) is .Some(new) { aside("note: ${scoot_look.retired_note(name, new)}") } else if c.at(name) is .None { fail unknown_look(c, name) }
+    }
+    if !(p.on is .Desktop) { return }
+    for (name, dark) in [(p.light.clone(), false), (p.dark.clone(), true)] {
+        let is = is_dark_look(c, name)?
+        if is != dark { fail no("`${present(c, name)}` is a ${shade(is)} look: --follow-portal needs a ${shade(dark)} look there") }
+    }
+    if Helpers.on_path("dconf") is .None { fail no("no `dconf` on PATH: --follow-portal reads the desktop's setting with it") }
+}
+
+priv fn turn_on(a: Ask, move p: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    check_looks(p)?
+    let running: Option<str> = try { .Some(running_units()?) } catch { scootctl.Failed { why } => {
+        if p.on is .Sun { .. } { fail no(why) }
+        .None
+    } }
+    p.exe = stable_path()?
+    let state = state_of(a)?
+    p.state = .Some(if state.starts_with("/") { state } else { std.path.normalize(std.path.join(whole_path(".")?, state)) })
+    if p.on is .Desktop { p.watch = std.path.join(config_folder() ?? "", "dconf/user") }
+    let folder = unit_folder()?
+    let done = install_units(folder, p)?
+    let retired = if running is .Some(r) { !(p.on is .Sun { .. }) && retire(r)? } else { false }
+    let lines: Vec<str> = [match p.on {
+        .Hours { light, dark } => "auto switching on: ${p.light} from ${hour_text(light)}, ${p.dark} from ${hour_text(dark)} (local time)"
+        .Sun { place } => "auto switching on: ${p.light} while the sun is up, ${p.dark} after sunset (at ${place.latitude_text()}, ${place.longitude_text()})"
+        .Desktop => "auto switching on: ${p.light} when the desktop is light, ${p.dark} when it is dark"
+    }]
+    if p.watch != "" { lines.push("watching ${p.watch}") }
+    lines.push(if done.wrote.len() == 0 { "units already up to date" } else { "wrote ${std.text.join(done.wrote, ", ")} in ${folder}" })
+    if done.gone is .Some(name) { lines.push("removed ${name} (replaced by the new trigger)") }
+    if retired { lines.push("removed ${NEXT} (replaced by the new trigger)") }
+    let notes: Vec<str> = []
+    let declared = try { read_declared()? } catch { scootctl.Failed { .. } => .None }
+    if declared is .Some(d) && d.look is .Some(look) { notes.push("`${look}` is the look your Nix configuration declares: auto switching swaps the live choice, and the declaration wins again only when you change it there") }
+    if std.sys.Env.var_non_empty("SCOOT_LOOKS_DIR") is .Some(_) { notes.push("SCOOT_LOOKS_DIR is set in this shell, but the service runs in the user manager's environment and will not see it") }
+    let o = Object {}
+    o.flag("enabled", true)
+    p.tell(mut o)
+    o.list("wrote", done.wrote)
+    o.maybe("replaced", done.gone)
+    o.text("unit_dir", folder)
+    if !a.json { answer(a, mut o, lines, notes)? }
+    let wrong: Option<str> = try {
+        bring(a, p)?
+        .None
+    } catch { scootctl.Failed { why } => .Some("the units are installed, but the look was not applied: ${why}") }
+    if a.json {
+        o.maybe("apply_error", wrong)
+        answer(a, mut o, lines, notes)?
+    }
+    if wrong is .Some(why) { fail no(why) }
+}
+
+priv fn turn_off(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let folder = unit_folder()?
+    let running = try { running_units()? } catch { scootctl.Failed { .. } => "" }
+    let stopped = running != "" && retire(running)?
+    let (ours, left): (Vec<str>, Vec<str>) = ([], [])
+    for name in [TIMER, PATH, SERVICE] {
+        match look_at(std.path.join(folder, name))? {
+            .Ours { .. } => ours.push(name.clone())
+            .Foreign => left.push(std.path.join(folder, name))
+            .Absent => {}
+        }
+    }
+    let live = ours.len() > 0 && manager_there()
+    if live { for name in ours { if name != SERVICE { let _ = systemctl(["disable", "--now", name.clone()])? } } }
+    for name in ours { remove_unit(std.path.join(folder, name))? }
+    if live { reload_units()? }
+    let lines: Vec<str> = []
+    let notes: Vec<str> = []
+    if ours.len() > 0 { lines.push("auto switching off: removed ${std.text.join(ours, ", ")} from ${folder}") }
+    else if left.len() == 0 && !stopped { lines.push("auto switching is off: nothing to remove") }
+    let skipped = ours.len() > 0 && !live
+    if skipped { notes.push("no systemd user manager answers: removed the files only") }
+    if stopped { lines.push("removed ${NEXT} (the next sunrise or sunset)") }
+    for path in left { notes.push("left ${path}: it is not ours") }
+    let o = Object {}
+    o.flag("enabled", false)
+    o.list("removed", ours)
+    o.flag("next_timer_removed", stopped)
+    o.list("left", left)
+    o.flag("manager_skipped", skipped)
+    answer(a, mut o, lines, notes)?
+}
+
+/// The look worn now, and whether it is only tried.
+priv fn worn_now(state: Option<str>) -> (Option<str>, bool) needs { std.sys.Fs, std.sys.Env } {
+    let .Some(folder) = scoot_look.state_folder(state) else { return (.None, false) }
+    let name: Option<str> = if scoot_look.read_record(folder) is .Present { record } { .Some(record.name.clone()) } else { .None }
+    (name, read_pending(folder) is .Present { .. })
+}
+
+priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+/// The time on the clock on the wall, which only the system's rules know.
+priv fn local_time() -> u64 needs { Helpers } fails { scootctl.Failed } {
+    let r = match Helpers.run("date", ["+%H:%M"], 5) {
+        .Ok(r) => r.clone()
+        .Err(.NotStarted { kind }) => fail no("cannot read the local time with `date`: ${kind.message()}")
+        .Err(e) => fail no("cannot read the local time with `date`: ${e.text("date", MOST_OUTPUT)}")
+    }
+    let .Some(m) = minutes(r.out.trim()) else { fail no("`date +%H:%M` printed `${r.out.trim()}`, not HH:MM") }
+    m
+}
+
+priv fn bring(a: Ask, p: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    match p.on {
+        .Hours { light, dark } => {
+            let day = is_light(light, dark, local_time()?)
+            wear(a, p.side(day))?
+        }
+        .Sun { place } => with_sun(a, p, place)?
+        .Desktop => with_desktop(a, p)?
+    }
+}
+
+/// Applies a look that is not worn yet, or only tried.
+priv fn wear(a: Ask, name: str) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let due = present(c, name)
+    let (now, trial) = worn_now(a.state)
+    if trial || now != .Some(due.clone()) { apply(a.to_apply(due))? }
+}
+
+priv fn with_sun(a: Ask, p: Plan, place: scoot_look.Place) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    let now = now_unix()
+    // First, so that a look that cannot be worn does not end the changing.
+    let not_armed: Option<str> = .None
+    let next = ""
+    try {
+        next = if arm(running_units()?, place, now)? is .Some(c) { "next ${turn_text(c)}" } else { "no sunrise or sunset in the next 36 hours" }
+    } catch { scootctl.Failed { why } => {
+        next = "not armed: ${why}"
+        not_armed = .Some(why)
+    } }
+    let day = place.is_day(now)
+    let wrong: Option<str> = try {
+        wear(a, p.side(day))?
+        .None
+    } catch { scootctl.Failed { why } => .Some(why) }
+    aside("sun: ${if day { "up" } else { "down" }}, wants ${p.side(day)}; ${next}")
+    match (wrong, not_armed) {
+        (.Some(why), .Some(also)) => fail no("${why}; and the next boundary is not armed: ${also}")
+        (.Some(why), .None) => fail no(why.clone())
+        (.None, .Some(why)) => fail no("the look is applied, but the next sunrise or sunset is not armed: ${why}")
+        (.None, .None) => {}
+    }
+}
+
+priv fn turn_text(c: scoot_look.Change) -> str { "${if c.day { "sunrise" } else { "sunset" }} at ${scoot_look.Moment.of(c.at).calendar() ?? ""}" }
+
+/// Follows the desktop's setting. Applying a look sets it too, and somebody may
+/// change it meanwhile, so it is read again until both agree.
+priv fn with_desktop(a: Ask, p: Plan) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    if Helpers.on_path("dconf") is .None { fail no("no `dconf` on PATH: --follow-portal reads the setting with it (the user manager's PATH must include it)") }
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let said = ""
+    for round in 0..3u64 {
+        let set = color_setting()?
+        let asks = is_dark(set ?? "")
+        let .Some(dark) = asks else { return aside("follow-portal: ${if set is .Some(v) { "color-scheme is ${v}: not a setting to follow" } else { "color-scheme is not set: nothing to follow" }}") }
+        let now = if worn_now(a.state).0 is .Some(name) { shade_of(c, name) } else { "" }
+        if now == shade(dark) {
+            return aside("follow-portal: ${if said == "" { "color-scheme asks for ${now}, the active look is ${now}: nothing to do" } else { said }}")
+        }
+        let target = p.side(!dark)
+        let is = shade_of(c, target)
+        if is != shade(dark) {
+            return aside("follow-portal: color-scheme asks for ${shade(dark)}, but `${target}` is ${if is == "" { "not a look that resolves" } else { is }}: left alone (run `scoot look auto` again)")
+        }
+        apply(a.to_apply(target))?
+        said = "color-scheme asks for ${shade(dark)}: applied ${target}"
+    }
+    aside("follow-portal: ${said} (the setting kept changing: stopped re-reading)")
+}
+
+/// Light or dark, or nothing for a look that cannot be read.
+priv fn shade_of(c: scoot_look.Catalog, name: str) -> str { try { shade(is_dark_look(c, name)?) } catch { scootctl.Failed { .. } => "" } }
+
+priv fn tell_auto(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let folder = unit_folder()?
+    let service = look_at(std.path.join(folder, SERVICE))?
+    let timer = look_at(std.path.join(folder, TIMER))?
+    let path = look_at(std.path.join(folder, PATH))?
+    let (has_timer, has_path) = (timer is .Ours { .. }, path is .Ours { .. })
+    let lines: Vec<str> = []
+    let notes: Vec<str> = []
+    let o = Object {}
+    let unit = if has_timer && !has_path { TIMER.clone() } else if has_path && !has_timer { PATH.clone() } else { "" }
+    let broken = ""
+    let on = false
+    if service is .Ours { text } {
+        match read_service(text) {
+            .Err(why) => broken = why.clone()
+            .Ok(p) => {
+                on = true
+                let plan = p.clone()
+                if path is .Ours { text: watched } { plan.watch = read_watch(watched) }
+                unit = plan.unit().0
+                tell_plan(a, plan, mut o, mut lines, mut notes)?
+            }
+        }
+    } else if has_timer || has_path { broken = "the service file is missing" }
+    o.flag("enabled", on || broken != "")
+    if broken != "" {
+        o.text("error", broken)
+        lines.push("auto switching: damaged (${broken})")
+        lines.push("run `scoot look auto --off`, then set it up again")
+    } else if !on { lines.push("auto switching: off") }
+    if (unit == TIMER && has_timer) || (unit == PATH && has_path) { tell_unit(unit, mut o, mut lines, mut notes) }
+    let whole = service is .Ours { .. } && ((unit == TIMER && has_timer) || (unit == PATH && has_path)) && !(has_timer && has_path)
+    if (service is .Ours { .. } || has_timer || has_path) && !whole { notes.push("the unit files do not make one install (a missing service or trigger, or both a timer and a path unit): run `scoot look auto` with the same arguments again") }
+    if service is .Foreign { notes.push("${std.path.join(folder, SERVICE)} is not ours and is left alone") }
+    if timer is .Foreign { notes.push("${std.path.join(folder, TIMER)} is not ours and is left alone") }
+    if path is .Foreign { notes.push("${std.path.join(folder, PATH)} is not ours and is left alone") }
+    answer(a, mut o, lines, notes)?
+}
+
+priv fn tell_unit(unit: str, mut o: Object, mut lines: Vec<str>, mut notes: Vec<str>) needs { Helpers } {
+    let s = try { stand_of(unit)? } catch { scootctl.Failed { why } => {
+        notes.push("the trigger's state is unknown: ${why}")
+        return
+    } }
+    let next = if unit == TIMER { ", next: ${if s.next == "" { "none" } else { s.next }}" } else { "" }
+    lines.push("${unit}: ${s.active} (${if s.enabled == "" { "?" } else { s.enabled }})${next}")
+    if s.active == "failed" { notes.push("${unit} has failed (a trigger limit, or its service could not start): run `systemctl --user status ${unit}`, then `scoot look auto` with the same arguments to start it again") }
+    o.raw(if unit == TIMER { "timer" } else { "path" }, s.json(true))
+}
+
+priv fn tell_plan(a: Ask, p: Plan, mut o: Object, mut lines: Vec<str>, mut notes: Vec<str>) needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    let state: Option<str> = if p.state is .Some(s) { .Some(s.clone()) } else { a.state.clone() }
+    let now = worn_now(state).0 ?? "(none)"
+    lines.push("auto switching: on")
+    p.tell(mut o)
+    o.text("active", now)
+    o.text("exe", p.exe)
+    o.flag("exe_exists", is_there(p.exe))
+    match p.on {
+        .Hours { light, dark } => {
+            lines.push("light: ${p.light} from ${hour_text(light)}")
+            lines.push("dark:  ${p.dark} from ${hour_text(dark)}")
+            let clock: Option<u64> = try { .Some(local_time()?) } catch { scootctl.Failed { .. } => .None }
+            let due: Option<str> = .None
+            if clock is .Some(m) {
+                let day = is_light(light, dark, m)
+                due = .Some(shade(!day))
+                lines.push("due now (${hour_text(m)}): ${shade(!day)} (${p.side(day)}); active: ${now}")
+            }
+            o.maybe("due", due)
+        }
+        .Sun { place } => tell_sun(p, place, now, mut o, mut lines)
+        .Desktop => {
+            lines.push("light: ${p.light}")
+            lines.push("dark:  ${p.dark}")
+            lines.push("follows: the desktop's light/dark setting")
+            if p.watch != "" { lines.push("watching: ${p.watch}") }
+            let set: Option<str> = try { color_setting()? } catch { scootctl.Failed { .. } => .None }
+            lines.push("color-scheme: ${set ?? "(not set)"}; active: ${now}")
+            o.maybe("color_scheme", set)
+        }
+    }
+    lines.push("runs: ${try { p.command()? } catch { scootctl.Failed { .. } => "" }}")
+    if !is_there(p.exe) { notes.push("${p.exe} is gone: run `scoot look auto` with the same arguments to point the unit at the installed binary") }
+}
+
+priv fn tell_sun(p: Plan, place: scoot_look.Place, worn: str, mut o: Object, mut lines: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, Helpers } {
+    lines.push("light: ${p.light} while the sun is up")
+    lines.push("dark:  ${p.dark} after sunset")
+    lines.push("place: latitude ${place.latitude_text()}, longitude ${place.longitude_text()}")
+    let now = now_unix()
+    let day = place.is_day(now)
+    lines.push("due now: ${shade(!day)} (${p.side(day)}); active: ${worn}")
+    o.text("due", shade(!day))
+    let change = "null"
+    let next = "next sunrise or sunset: none in the next 36 hours"
+    if place.next_change(now, HORIZON) is .Some(c) {
+        let kind = if c.day { "sunrise" } else { "sunset" }
+        let when = scoot_look.Moment.of(c.at).calendar()
+        let of = Object {}
+        of.text("kind", kind)
+        of.maybe("at_utc", when)
+        of.raw("unix", "${c.at}")
+        change = of.json()
+        if when is .Some(w) { next = "next ${kind}: ${w}" }
+    }
+    lines.push(next)
+    o.raw("next_change", change)
+    let armed: Option<Stand> = try {
+        let there = is_there(std.path.join(running_units()?, NEXT))
+        if there { .Some(stand_of(NEXT)?) } else { .None }
+    } catch { scootctl.Failed { .. } => .None }
+    lines.push(if armed is .Some(s) { if s.next == "" { "${NEXT}: ${s.active}" } else { "${NEXT}: ${s.active}, next: ${s.next}" } } else { "${NEXT}: not armed" })
+    o.raw("next_timer", if armed is .Some(s) { s.json(false) } else { "null" })
+}

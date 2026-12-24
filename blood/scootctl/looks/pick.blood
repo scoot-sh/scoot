@@ -1,0 +1,138 @@
+/// `look pick`: the launcher's gallery of looks, or a plain menu without it;
+/// and `look preview`, which says where a look's picture is.
+namespace looks
+
+/// How the gallery closed. It applies what is picked itself.
+pub enum Pick { Kept { look: str, paper: Option<str> }, Cancelled, Toggled }
+
+pub fn read_pick(out: str) -> Option<Pick> {
+    let first = ""
+    for l in std.text.lines(out) { if first == "" && l.trim() != "" { first = l.clone() } }
+    let v = try { std.json.Value.parse_bytes(std.bytes.of_str(first))? } catch { std.json.Bad { .. } => return .None }
+    if v.get_view("cancelled") is .Some(.Bool { value }) && value { return .Some(.Cancelled) }
+    if v.get_view("toggled") is .Some(.Bool { value }) && value { return .Some(.Toggled) }
+    let .Some(kept) = v.get_view("kept") else { return .None }
+    let .Some(.Str { value: look }) = kept.get_view("look") else { return .None }
+    if !scoot_look.is_name(look) { return .None }
+    let paper: Option<str> = match kept.get_view("wallpaper") {
+        .None => .None
+        .Some(.Null) => .None
+        .Some(.Str { value }) => if scoot_look.is_name(value) { .Some(value.clone()) } else { return .None }
+        .Some(_) => return .None
+    }
+    .Some(.Kept { look: look.clone(), paper })
+}
+
+pub fn pick(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    if Helpers.on_path("scootlaunch") is .Some(launcher) { return gallery(a, launcher)? }
+    if !display_answers() { fail no("needs a live Wayland display for fuzzel to choose a look (run inside the session; `scoot look list` shows the names)") }
+    let c = scoot_look.discover(scoot_look.look_folders())
+    if c.entries.len() == 0 { fail no(NO_LOOKS.clone()) }
+    let names = ""
+    for e in c.entries { names.push("${e.name}\n") }
+    let r = match Helpers.choose("fuzzel", ["--dmenu", "--prompt=Look: "], [], names) {
+        .Ok(r) => r.clone()
+        .Err(.NotStarted { kind }) => fail no("needs `fuzzel` on PATH to pick a look: ${kind.message()}")
+        .Err(_) => fail no("the look menu returned more than one choice")
+    }
+    let choice = first_line(r.out)
+    if choice == "" { return if a.json { say_pick(.None, "cancelled")? } }
+    if !r.ok { fail no("the look menu failed while choosing") }
+    apply(a.to_apply(choice))?
+}
+
+priv fn gallery(a: Ask, launcher: str) needs { std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let told: Vec<(str, str)> = []
+    if a.state is .Some(s) { told.push(("SCOOT_LOOK_STATE", s.clone())) }
+    if a.socket is .Some(s) { told.push(("SCOOT_SOCKET", s.clone())) }
+    let r = match Helpers.choose(launcher, ["--looks"], told, "") {
+        .Ok(r) => r.clone()
+        .Err(.NotStarted { kind }) => fail no("cannot run ${launcher}: ${kind.message()}")
+        .Err(e) => fail no(e.text(launcher, MOST_OUTPUT))
+    }
+    let got = read_pick(r.out)
+    match got {
+        .Some(.Cancelled) => if r.end == "exit status: 1" { return if a.json { say_pick(.None, "cancelled")? } }
+        .Some(.Toggled) => if r.ok { return if a.json { say_pick(.None, "toggled")? } }
+        .Some(.Kept { look, paper }) => if r.ok {
+            if a.json { return say_pick(.Some((look.clone(), paper.clone())), "")? }
+            line("applied: ${look}")?
+            if paper is .Some(from) { line("wallpaper: ${from}'s")? }
+            return
+        }
+        .None => {}
+    }
+    if r.end.starts_with("signal") { fail no("the look picker (${launcher}) was killed by a signal") }
+    fail no("the look picker (${launcher}) failed (exit ${r.end.replace("exit status: ", "")})")
+}
+
+priv fn say_pick(kept: Option<(str, Option<str>)>, how: str) needs { std.os.Libc } fails { scootctl.Failed } {
+    let o = Object {}
+    if kept is .Some(k) {
+        o.text("applied", k.0)
+        o.maybe("wallpaper", k.1)
+    } else {
+        o.maybe("applied", .None)
+        o.flag(how, true)
+    }
+    show(o.json())?
+}
+
+priv fn display_answers() -> bool needs { std.sys.Env, std.os.Libc } {
+    let .Some(name) = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") else { return false }
+    let path = if name.starts_with("/") { name } else {
+        let .Some(home) = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") else { return false }
+        std.path.join(home, name)
+    }
+    let c = try { ipc.Client.connect(std.bytes.of_str(path), .None)? } catch { ipc.Lost { .. } => return false }
+    c.close()
+    true
+}
+
+/// The folder of a look that is named, lies somewhere, or is worn.
+priv fn previewed(a: Ask) -> (str, str) needs { std.sys.Host } fails { scootctl.Failed } {
+    if is_path(a.name) {
+        if !is_folder(a.name) {
+            let missing = !is_there(a.name)
+            let from_here = if missing && !a.name.starts_with("/") { " (`./${a.name}` for a directory in the working directory)" } else { "" }
+            fail no("`${a.name}` ${if missing { "does not exist" } else { "is not a directory" }}: preview takes a directory or a catalog name${from_here}")
+        }
+        let folder = whole_path(a.name)?
+        let bytes = try { scoot_look.read_plain(std.path.join(folder, "look.toml"))? } catch { scoot_look.Bad { at, why } => fail no("cannot preview `${a.name}`: ${if is_there(at) { "" } else { "cannot stat ${at}: " }}${why}") }
+        return match scoot_look.read(bytes) {
+            .Ok(t) => ((t.text("", "name") ?? "").to_owned(), folder)
+            .Err(bad) => fail no(std.text.join(texts(bad), "; "))
+        }
+    }
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let name = a.name.clone()
+    if name == "" {
+        match scoot_look.read_record(state_of(a)?) {
+            .Missing => fail no("no look applied yet: name one (`scoot look preview NAME --capture`)")
+            .Broken { why } => fail no("the recorded choice is corrupt: ${why}")
+            .Present { record } => name = record.name.clone()
+        }
+        if c.at(name) is .None { fail no("the active look `${name}` is not in the catalog: name a look or a directory") }
+    } else if c.instead(name) is .Some(new) {
+        aside("note: ${scoot_look.retired_note(name, new)}")
+        name = new
+    }
+    let e = entry_of(c, name)?
+    (e.name, e.folder)
+}
+
+pub fn preview(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    if a.has("--capture") { fail no("`look preview --capture` is not ported to Blood yet: use the Rust scoot") }
+    let (name, folder) = previewed(a)?
+    let picture = std.path.join(folder, "preview.png")
+    let there = is_file(picture)
+    if a.json {
+        let o = Object {}
+        o.text("name", name)
+        o.text("preview", picture)
+        o.flag("exists", there)
+        return show(o.json())?
+    }
+    line("preview: ${picture}")?
+    if !there { aside("note: no preview yet: `scoot look preview ${name} --capture` makes one") }
+}

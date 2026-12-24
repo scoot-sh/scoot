@@ -27,6 +27,9 @@ pub service Helpers {
     fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> from {}
     /// The same for one that answers in bytes, at most so many.
     fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> from {}
+    /// Runs one that a person answers in their own time: with some more in its
+    /// environment, and `input` to read.
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> from {}
     /// Starts one that outlives this program.
     fn leave(program: str, args: Vec<str>) -> Option<str> from {}
     fn signal(pid: u64, number: i32) -> Option<str> from {}
@@ -55,6 +58,7 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
         }
     }
     fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { started(program, args, seconds, most) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { chosen_with(program, args, told, input) }
     fn leave(program: str, args: Vec<str>) -> Option<str> {
         let c = std.sys.command(program)
         for a in args { std.sys.arg(mut c, a) }
@@ -105,12 +109,46 @@ priv fn started(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result
     if got.spawn is .Some(e) { return .Err(.NotStarted { kind: e.kind }) }
     if got.timed_out { return .Err(.Late { seconds }) }
     if got.truncated { return .Err(.Endless) }
-    let (ok, end) = match got.status {
+    let (ok, end) = ended(got.status)
+    .Ok((Ran { ok, end, err: std.text.from_utf8_lossy(got.stderr) }, got.stdout))
+}
+
+priv fn chosen_with(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> needs { std.sys.Env, std.sys.Process } {
+    let c = std.sys.command(program)
+    for a in args { std.sys.arg(mut c, a) }
+    let all: Vec<str> = []
+    for (name, value) in std.sys.Env.vars() { if !told.any({ t => t.0 == name }) { all.push("${name}=${value}") } }
+    for (name, value) in told { all.push("${name}=${value}") }
+    c.env = .Some(all)
+    let how = std.sys.SpawnOptions.piped()
+    how.stderr = .Inherit
+    if input == "" { how.stdin = .Null }
+    let child = try { std.sys.spawn_io(c, how)? } catch { std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind }) }
+    if input != "" {
+        // It may have closed without reading: how it ended tells.
+        try { child.write_all(std.bytes.of_str(input))? } catch { std.sys.IoError { .. } => {} }
+        child.close_stdin()
+    }
+    let out = std.bytes.Bytes.new()
+    loop {
+        let n = try { child.read_stdout_some(mut out)? } catch { std.sys.IoError { .. } => 0 }
+        if n == 0 { break }
+        if out.len() >= MOST_OUTPUT {
+            child.abort()
+            return .Err(.Endless)
+        }
+    }
+    let status = try { child.wait()? } catch { std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind }) }
+    let (ok, end) = ended(status)
+    .Ok(Ran { ok, end, out: std.text.from_utf8_lossy(out.view_of()) })
+}
+
+priv fn ended(status: std.sys.Exit) -> (bool, str) {
+    match status {
         .Code { code } => (code == 0, "exit status: ${code}")
         .Signal { number } => (false, "signal: ${number}")
         .Unknown => (false, "an unknown end")
     }
-    .Ok((Ran { ok, end, err: std.text.from_utf8_lossy(got.stderr) }, got.stdout))
 }
 
 /// What the system says of a running program.

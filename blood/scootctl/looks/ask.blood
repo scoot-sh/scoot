@@ -15,6 +15,9 @@ pub struct Ask {
 /// The options that take a value.
 const VALUED: str = "--origin --out --wallpaper --only-if-generation --for --from --from-image --base --after --width --height --timeout"
 
+/// Those of `auto`; elsewhere two of these stand alone.
+const TIMED: str = "--light --dark --schedule --latitude --longitude"
+
 pub fn Ask.of(words: [str]) -> Ask {
     let ask = Ask {}
     // These three may stand anywhere, even between an option and its value.
@@ -32,6 +35,7 @@ pub fn Ask.of(words: [str]) -> Ask {
         } else if ask.verb == "" { ask.verb = w } else { own.push(w) }
     }
     i = 0
+    let valued = if ask.verb == "auto" || ask.verb == "_auto-fire" { TIMED } else { VALUED }
     while i < own.len() {
         let w = own[i].clone()
         i += 1
@@ -41,7 +45,7 @@ pub fn Ask.of(words: [str]) -> Ask {
             let name = w[0..at].clone()
             let value = w[at + 1..].clone()
             ask.given.push((name, value))
-        } else if scoot_look.is_word(VALUED, w) && i < own.len() {
+        } else if scoot_look.is_word(valued, w) && i < own.len() {
             ask.given.push((w, own[i].clone()))
             i += 1
         } else {
@@ -69,3 +73,6 @@ pub fn Ask.origin(a: Ask) -> scoot_look.Origin {
     let .Some(word) = a.value("--origin") else { return .User }
     scoot_look.Origin.named(word) ?? .User
 }
+
+/// The same person asking for a look to be applied, with nothing else said.
+pub fn Ask.to_apply(a: Ask, name: str) -> Ask { Ask { verb: "apply", name: name.clone(), json: a.json, state: a.state.clone(), socket: a.socket.clone() } }

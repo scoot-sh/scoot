@@ -49,6 +49,10 @@ test "a picture over a base keeps the base's words and its own colors" {
     // What the base gave its accent to follows the accent.
     assert base.recolored("colors.x", base.color("accent"), d.roles) == d.roles.accent
     assert base.recolored("background", base.color("background"), d.roles) == d.roles.background
+    // A role keeps its own name even where another has the same color.
+    let same = base.clone()
+    same.t.put_text("palette", "accent", base.ink("foreground"))
+    assert same.recolored("accent", same.color("accent"), d.roles) == d.roles.accent
 }
 
 test "a pixel map is taken only whole and in bounds" {
