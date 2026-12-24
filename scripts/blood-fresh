@@ -11,5 +11,6 @@ trap 'rm -rf "$fresh"' EXIT
 mkdir -p "$fresh/.cache/blood"
 # What was downloaded is checked by its hash, so it may stay.
 pkgs=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/pkgs}
-[ ! -d "$pkgs" ] || cp -R "$pkgs" "$fresh/.cache/blood/pkgs"
+[ -d "$pkgs" ] || { echo "blood-fresh: no packages in $pkgs: run \`blood pkg fetch\` in blood/ first" >&2; exit 2; }
+cp -R "$pkgs" "$fresh/.cache/blood/pkgs"
 HOME=$fresh BLOOD_DB=$fresh/store "$@"
