@@ -1,0 +1,17 @@
+/// single-pixel-buffer: a buffer that is one color, with no pool behind it.
+namespace scoot.world
+
+pub fn World.create_flat(mut w: World, c: u32, id: u32, r: u32, g: u32, b: u32, a: u32) {
+    let .Some(i) = w.free_buffer(c) else { return }
+    w.claim(c, id, .WlBuffer, 1, i)
+    let new = Buffer { id, object: true, pool: NONE, width: 1, height: 1, stride: 4, alpha: a != std.u32.MAX, flat: [r, g, b, a] }
+    if i.to_u64() == w.clients[c].buffers.len() { w.clients[c].buffers.push(new) } else { w.clients[c].buffers[i] = new }
+}
+
+/// The color it comes to when so much of it shows. All four are multiplied
+/// by the alpha already.
+pub fn flat_color(all: [u32; 4], shows: f32) -> u32 {
+    part_of(all[3], shows) << 24 | part_of(all[0], shows) << 16 | part_of(all[1], shows) << 8 | part_of(all[2], shows)
+}
+
+priv fn part_of(x: u32, shows: f32) -> u32 { weight_of(x.to_f32() / 4_294_967_295.0f32 * shows) }

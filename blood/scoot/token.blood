@@ -1,0 +1,104 @@
+/// xdg-activation: a program the user has just used may hand another one the
+/// right to come to the front.
+namespace scoot.world
+
+/// Known from no pattern: whoever guesses one takes the keyboard.
+@derive(Copy, Eq)
+pub struct Token { pub words: [u64; 2], pub made: u64 }
+
+/// One a client is putting together; `id` 0 is a free place.
+@derive(Copy, Eq)
+pub struct Draft { pub id: u32 = 0, pub serial: Option<u32> = .None, pub spent: bool = false }
+
+/// A key or button someone was told of.
+@derive(Copy, Eq)
+pub struct Stroke { pub serial: u32 = 0, pub client: u32 = NONE, pub at: u64 = 0 }
+
+const TOKEN_LIFE: u64 = 30_000_000_000
+const STROKE_LIFE: u64 = 10_000_000_000
+const MAX_TOKENS: u64 = 64
+
+/// Notes that client `c` was told of a key or button with this serial.
+fn World.note_stroke(mut w: World, c: u32, serial: u32) {
+    w.keyed[w.keyed_next] = Stroke { serial, client: c, at: w.idle.now }
+    w.keyed_next = (w.keyed_next + 1) % w.keyed.len()
+}
+
+/// Whether the user has just used client `c`, which can name when.
+fn World.was_used(w: World, c: u32, serial: u32) -> bool {
+    for x in w.keyed { if x.client == c && x.serial == serial && w.idle.now < x.at + STROKE_LIFE { return true } }
+    false
+}
+
+/// A new token that is good for a while; none when there are too many.
+fn World.new_token(mut w: World) -> [u64; 2] {
+    w.last_token += 1
+    [w.seal.hash24(std.bytes.of_str("${w.last_token}")), w.seal.hash24(std.bytes.of_str("${w.last_token} again"))]
+}
+
+priv fn World.keep_token(mut w: World, words: [u64; 2]) -> bool {
+    let now = w.idle.now
+    w.tokens.retain { x => now < x.made + TOKEN_LIFE }
+    if w.tokens.len() >= MAX_TOKENS { return false }
+    w.tokens.push(Token { words, made: now })
+    true
+}
+
+priv fn spelled(words: [u64; 2]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_hex(words[0], 16, .Lower)
+    out.push_hex(words[1], 16, .Lower)
+    out
+}
+
+/// One for a program we start ourselves.
+pub fn World.token_for_child(mut w: World) -> Option<str> {
+    let words = w.new_token()
+    if w.keep_token(words) { .Some(std.text.from_utf8_lossy(spelled(words))) } else { .None }
+}
+
+pub fn World.get_token(mut w: World, c: u32, id: u32, version: u32) {
+    if w.clients[c].wishes.len() >= MAX_BUFFERS { w.full(c, "activation tokens"); return }
+    w.claim(c, id, .XdgActivationTokenV1, version, NONE)
+    w.clients[c].wishes.push(Draft { id })
+}
+
+pub fn World.token_request(mut w: World, c: u32, id: u32, r: scoot.xdg_activation_token_v1.Request) {
+    let .Some(i) = w.clients[c].wishes.find_index({ x => x.id == id }) else { return }
+    if r is .Destroy {
+        let _ = w.clients[c].wishes.try_remove(i)
+        w.retire(c, id)
+        return
+    }
+    if w.clients[c].wishes[i].spent { w.fail(c, id, scoot.xdg_activation_token_v1.ERROR_ALREADY_USED, "it was committed already"); return }
+    match r {
+        .Destroy | .SetAppId { .. } | .SetSurface { .. } => {}
+        .SetSerial { serial, .. } => w.clients[c].wishes[i].serial = .Some(serial)
+        .Commit => {
+            w.clients[c].wishes[i].spent = true
+            let words = w.new_token()
+            // Everyone gets one. Of whom the user did nothing with, it opens
+            // no door.
+            if w.clients[c].wishes[i].serial is .Some(serial) && w.was_used(c, serial) { let _ = w.keep_token(words) }
+            let to = w.to(c, id)
+            scoot.xdg_activation_token_v1.send_done(mut w.clients[c].out, to, spelled(words))
+        }
+    }
+}
+
+/// Brings the window to the front, once for each token.
+pub fn World.activate(mut w: World, c: u32, token: [u8], s: u32) {
+    let .Some(i) = w.tokens.find_index({ x => spelled(x.words).view_of().eq(token) }) else { return }
+    let made = w.tokens[i].made
+    let _ = w.tokens.try_remove(i)
+    if w.idle.now >= made + TOKEN_LIFE || w.guard.is_shut() { return }
+    if w.window_of(c, s) is .Some(k) { w.bring_forward(k) }
+}
+
+/// The window has the keyboard from now on.
+fn World.bring_forward(mut w: World, i: u64) {
+    let _ = w.layout.handle_event(.FocusObserved(scoot_core.WindowId { n: w.windows[i].id }))
+    w.seat.clicked = 0
+    w.relayout = true
+    w.relisted = true
+}

@@ -1,0 +1,90 @@
+/// wlr-gamma-control: a program that makes the evening's colors warmer. Only a
+/// real screen has a table to set; elsewhere what is asked is checked, and
+/// that is all.
+namespace scoot.world
+
+/// A table a client sent, still to be read.
+@derive(Copy, Eq)
+pub struct Ramp { pub client: u32, pub id: u32, pub fd: i32 }
+
+pub const GAMMA_SIZE: u32 = 256
+
+pub fn World.get_gamma(mut w: World, c: u32, id: u32, version: u32, output: u64) {
+    if w.clients[c].gammas.len() >= MAX_LISTENERS * MAX_OUTPUTS { w.full(c, "gamma controls"); return }
+    w.claim(c, id, .ZwlrGammaControlV1, version, NONE)
+    let to = w.to(c, id)
+    if w.output_at(output) is .None || w.fixed_gamma {
+        w.clients[c].gammas.push(Switch { id, output: 0 })
+        scoot.zwlr_gamma_control_v1.send_failed(mut w.clients[c].out, to)
+        return
+    }
+    // The newest has it.
+    w.fail_gamma(output)
+    w.clients[c].gammas.push(Switch { id, output })
+    scoot.zwlr_gamma_control_v1.send_gamma_size(mut w.clients[c].out, to, GAMMA_SIZE)
+}
+
+pub fn World.gamma_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_gamma_control_v1.Request) {
+    let at = w.clients[c].gammas.find_index({ x => x.id == id })
+    match r {
+        .Destroy => {
+            if at is .Some(i) { let _ = w.clients[c].gammas.try_remove(i) }
+            w.retire(c, id)
+        }
+        .SetGamma { fd } => if at is .Some(i) && w.clients[c].gammas[i].output != 0 { w.ramps.push(Ramp { client: c, id, fd: scoot.wire.number(fd) }) } else { w.closing.push(scoot.wire.number(fd)) }
+    }
+}
+
+/// Whoever has output `id` loses it.
+fn World.fail_gamma(mut w: World, id: u64) {
+    for c in 0u32..w.clients.len().to_u32() {
+        if w.clients[c].failed { continue }
+        for i in 0..w.clients[c].gammas.len() {
+            if w.clients[c].gammas[i].output != id { continue }
+            w.clients[c].gammas[i].output = 0
+            let to = w.to(c, w.clients[c].gammas[i].id)
+            scoot.zwlr_gamma_control_v1.send_failed(mut w.clients[c].out, to)
+        }
+    }
+}
+
+/// The table of `r` was read: `good` when it had the right length.
+pub fn World.ramp_read(mut w: World, r: Ramp, good: bool) {
+    w.closing.push(r.fd)
+    if good || !w.clients[r.client].live || !w.clients[r.client].gammas.any({ x => x.id == r.id }) { return }
+    w.fail(r.client, r.id, scoot.zwlr_gamma_control_v1.ERROR_INVALID_GAMMA, "a table is three times ${GAMMA_SIZE} numbers of 16 bits")
+}
+
+/// Client `c` goes, and what it sent with it.
+fn World.drop_ramps(mut w: World, c: u32) {
+    for r in w.ramps { if r.client == c { w.closing.push(r.fd) } }
+    w.ramps.retain { r => r.client != c }
+}
+
+namespace scoot.server
+
+/// Reads what gamma tables came in. A pipe that has nothing yet does not keep
+/// us waiting.
+fn Server.mind_ramps(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+    if s.world.ramps.is_empty() { return }
+    let all = std.mem.replace(mut s.world.ramps, [])
+    for r in all { s.world.ramp_read(r, scoot.sys.holds(r.fd, scoot.world.GAMMA_SIZE.to_u64() * 6)) }
+}
+
+namespace scoot.sys
+
+/// Whether that many bytes, and no more, can be read from `fd` at once.
+pub fn holds(fd: i32, n: u64) -> bool needs { Sys, std.os.Libc } {
+    let _ = Sys.fcntl(fd, 4, 0x800) ?? 0
+    let into = Vec.zeroed_u8(n + 1)
+    let at: u64 = 0
+    // A file is read from its start, wherever the client left off.
+    let file = (Sys.pread(fd, mut into.slice_mut(0, 1), 0) ?? -1) >= 0
+    while at <= n {
+        let got: i64 = if file { Sys.pread(fd, mut into.slice_mut(at, n + 1), at.to_i64()) ?? -1 } else { std.os.Libc.read(fd, mut into.slice_mut(at, n + 1)) ?? -1 }
+        if got < 0 { return false }
+        if got == 0 { return at == n }
+        at += got.to_u64()
+    }
+    false
+}

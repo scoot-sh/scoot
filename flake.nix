@@ -842,7 +842,7 @@
         let
           dev = import ./nix/dev-shell.nix pkgs;
         in
-        {
+        rec {
           default = pkgs.mkShell {
             nativeBuildInputs =
               dev.toolchain
@@ -907,6 +907,15 @@
               ''
               # Opt-in, every platform kache builds on (nix/dev-shell.nix).
               + dev.kacheHook;
+          };
+
+          # `nix develop .#blood`: the same shell with the Blood compiler, for
+          # `blood/`. A shell of its own, so that nobody who builds the Rust,
+          # CI included, fetches a compiler for it. `scripts/update-blood` moves
+          # it to a newer release.
+          blood = pkgs.mkShell {
+            inputsFrom = [ default ];
+            nativeBuildInputs = [ (pkgs.callPackage ./nix/blood.nix { }) ];
           };
         }
       );

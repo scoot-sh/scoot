@@ -9,12 +9,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 bugs=${BUGS:-$here/compositor-bugs.txt} with=${WITH:-}
 work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
-# Without the build caches: they are half a gigabyte.
-tar -C "$here/.." --exclude=.blood -c workspace.blood package.lock scoot scoot-gl scoot-core scoot-ipc scootctl scoot-cursor scootkit | tar -C "$work" --warning=no-timestamp -x
-sed -i 's/members: .*/members: ["scootkit", "scoot-core", "scoot-ipc", "scootctl", "scoot-cursor", "scoot-gl", "scoot"] }/' "$work/workspace.blood"
+# Without the build cache, which is half a gigabyte, but with the packages.
+tar -C "$here/.." --exclude='.blood/k2*' --exclude=.blood/test-runs -c . | tar -C "$work" --warning=no-timestamp -x
 # One build cache for all of them.
 export BLOOD_DB=$work/.blood
-(cd "$work" && blood pkg lock > /dev/null)
 run() {
     said=$(cd "$work/scoot" && timeout 900 $with blood test . --timeout 30 2>&1)
     sum=$(grep '^\(ok \)\?listed=' <<< "$said" | tail -1)
@@ -34,7 +32,7 @@ for n in $(seq "$first" $((last < count ? last : count))); do
         open G, "$src/$f"; my $t = <G>; my $at = index $t, $old;
         die "bug $n does not fit $f\n" if $at < 0;
         substr($t, $at, length $old) = $new; open H, ">$dst/$f"; print H $t; print $f' "$n" "$bugs" "$here/../scoot" "$work/scoot") || exit 1
-    [ "$(du -sm "$work" | cut -f1)" -lt 400 ] || rm -rf "$work"/.blood "$work"/*/.blood
+    [ "$(du -sm "$work" | cut -f1)" -lt "${MOST:-400}" ] || rm -rf "$work"/.blood/k2*
     run
     case "$sum" in
     *failed=0*refused=0*) echo "$n $file: NOT NOTICED"; missed=$((missed + 1)) ;;

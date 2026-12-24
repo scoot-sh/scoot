@@ -1,0 +1,86 @@
+#!/bin/sh
+# Move this repository to another release of Blood.
+#
+#     scripts/update-blood            # the newest release
+#     scripts/update-blood 0.0.22     # this one
+#     scripts/update-blood --pin-only [VERSION]
+#
+# Writes the version and the hash of each system's archive into
+# nix/blood.nix, which `nix develop .#blood` and the agents' skill read. The
+# hashes are the ones in the release's SHA256SUMS.txt, and Nix refuses an
+# archive that has another. Then, unless --pin-only, it fetches and locks
+# Blood's packages (blood/package.lock) with the new compiler and checks all
+# of blood/. What the new release refuses stays for you to fix; the pin and the
+# lock are kept, and `git diff` shows them.
+#
+# Tests are not run: `blood test` in blood/, on Linux. BLOOD_RELEASES is
+# another place to take releases from (scripts/test_update_blood.py).
+set -eu
+
+die() {
+    printf 'update-blood: %s\n' "$*" >&2
+    exit 1
+}
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+pin=$root/nix/blood.nix
+releases=${BLOOD_RELEASES:-https://github.com/anomalyco/blood/releases}
+
+check=yes
+if [ "${1:-}" = --pin-only ]; then
+    check=
+    shift
+fi
+[ $# -le 1 ] || die "usage: scripts/update-blood [--pin-only] [VERSION]"
+
+if [ $# = 1 ]; then
+    version=${1#v}
+else
+    # GitHub answers /latest with a redirect to the newest release's page.
+    latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest") || die "cannot reach $releases"
+    version=${latest##*/v}
+fi
+# It goes into a URL and into Nix code.
+printf '%s\n' "$version" | grep -Eqx '[0-9]+(\.[0-9]+)+' || die "not a version: $version"
+
+old=$(sed -n 's/^  version = "\(.*\)";$/\1/p' "$pin")
+[ -n "$old" ] || die "no version in nix/blood.nix"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM HUP
+curl -fsSL -o "$work/sums" "$releases/download/v$version/SHA256SUMS.txt" || die "there is no Blood $version, or it names no hashes"
+
+# All of the new file is made before any of it is kept.
+cp "$pin" "$work/pin"
+sed -i.bak "s/^  version = \".*\";\$/  version = \"$version\";/" "$work/pin"
+hosts=$(sed -n 's/^ *host = "\(.*\)";$/\1/p' "$pin")
+[ -n "$hosts" ] || die "no hosts in nix/blood.nix"
+for host in $hosts; do
+    sum=$(awk -v f="blood-$version-$host.tar.gz" '{ sub(/^\*/, "", $2); if ($2 == f) print $1 }' "$work/sums")
+    printf '%s\n' "$sum" | grep -Eqx '[0-9a-f]{64}' || die "Blood $version has no archive for $host"
+    # The hash is on the line after its host.
+    sed -i.bak "/host = \"$host\";/{n;s/sha256 = \".*\";/sha256 = \"$sum\";/;}" "$work/pin"
+    grep -q "$sum" "$work/pin" || die "nix/blood.nix has no hash after the host $host"
+done
+
+if cmp -s "$work/pin" "$pin"; then echo "nix/blood.nix has Blood $version already"; else
+    cat "$work/pin" >"$pin"
+    echo "nix/blood.nix: Blood $old -> $version"
+fi
+[ -n "$check" ] || exit 0
+
+command -v nix >/dev/null 2>&1 || die "no nix here: the pin is written, but nothing was locked or checked"
+cd "$root"
+# shellcheck disable=SC2016
+nix develop .#blood -c sh -euc '
+    cd blood
+    blood --version
+    # A lock names the release that its packages come from.
+    keep=$(mktemp); [ ! -f package.lock ] || cp package.lock "$keep"
+    rm -f package.lock
+    blood pkg lock && blood pkg fetch || { [ ! -s "$keep" ] || cp "$keep" package.lock; rm -f "$keep"; exit 1; }
+    rm -f "$keep"
+    blood check
+'
+echo "Checked. Next: the tests, on Linux: cd blood && blood test"

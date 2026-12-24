@@ -1,0 +1,172 @@
+/// wlr-output-management: programs that show or remember how the outputs are
+/// arranged. They see all of it; nothing is changed this way.
+namespace scoot.world
+
+/// One client's view of the outputs.
+pub struct Chief { pub id: u32, pub heads: Vec<Head> = [] }
+
+/// An output as the client knows it. An id of 0 is one it let go of.
+pub struct Head {
+    pub id: u32
+    pub output: u64
+    pub modes: Vec<Mode> = []
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub scale: i64 = 0
+    /// It has only heard its name.
+    pub fresh: bool = false
+    /// The mode it is in.
+    pub width: i64 = 0
+    pub height: i64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Mode { pub id: u32, pub width: i64, pub height: i64 }
+
+pub fn World.open_chief(mut w: World, c: u32, id: u32) {
+    if w.clients[c].chiefs.len() >= MAX_LISTENERS { w.full(c, "output managers"); return }
+    w.clients[c].chiefs.push(Chief { id })
+    let k = w.clients[c].chiefs.len() - 1
+    let _ = tell_chief(mut w, c, k)
+    chief_done(mut w, c, k)
+}
+
+priv fn chief_done(mut w: World, c: u32, k: u64) {
+    let to = w.to(c, w.clients[c].chiefs[k].id)
+    scoot.zwlr_output_manager_v1.send_done(mut w.clients[c].out, to, w.arrangements)
+}
+
+/// Tells every client what is new.
+fn World.tell_heads(mut w: World) {
+    let counted = false
+    for c in 0u32..w.clients.len().to_u32() {
+        if w.clients[c].failed { continue }
+        for k in 0..w.clients[c].chiefs.len() {
+            if !tell_chief(mut w, c, k) { continue }
+            if !counted { counted = true; w.arrangements = w.arrangements.wrapping_add(1) }
+            chief_done(mut w, c, k)
+        }
+    }
+}
+
+/// False when there is nothing new.
+priv fn tell_chief(mut w: World, c: u32, k: u64) -> bool {
+    let told = false
+    let h = w.clients[c].chiefs[k].heads.len()
+    while h > 0 {
+        h -= 1
+        if w.output_at(w.clients[c].chiefs[k].heads[h].output) is .Some(_) { continue }
+        let .Some(gone) = w.clients[c].chiefs[k].heads.try_remove(h) else { continue }
+        for m in gone.modes { if m.id != 0 { let to = w.to(c, m.id); scoot.zwlr_output_mode_v1.send_finished(mut w.clients[c].out, to) } }
+        if gone.id != 0 { let to = w.to(c, gone.id); scoot.zwlr_output_head_v1.send_finished(mut w.clients[c].out, to) }
+        told = true
+    }
+    for o in 0..w.outputs.len() {
+        if w.clients[c].chiefs[k].heads.any({ x => x.output == w.outputs[o].id }) { continue }
+        if !add_head(mut w, c, k, o) { w.full(c, "objects"); return false }
+        told = true
+    }
+    for h in 0..w.clients[c].chiefs[k].heads.len() { if tell_head(mut w, c, k, h) { told = true } }
+    told
+}
+
+priv fn add_head(mut w: World, c: u32, k: u64, o: u64) -> bool {
+    let to = w.to(c, w.clients[c].chiefs[k].id)
+    let id = w.clients[c].table.make(scoot.wire.Object { kind: .ZwlrOutputHeadV1, version: to.version })
+    if id == 0 { return false }
+    scoot.zwlr_output_manager_v1.send_head(mut w.clients[c].out, to, id)
+    let own = w.to(c, id)
+    scoot.zwlr_output_head_v1.send_name(mut w.clients[c].out, own, std.bytes.of_str(w.outputs[o].name))
+    scoot.zwlr_output_head_v1.send_description(mut w.clients[c].out, own, about(w.outputs[o].name))
+    scoot.zwlr_output_head_v1.send_make(mut w.clients[c].out, own, b"scoot")
+    scoot.zwlr_output_head_v1.send_model(mut w.clients[c].out, own, std.bytes.of_str(w.outputs[o].name))
+    // Its mode, place and scale are news to it, whatever they are.
+    w.clients[c].chiefs[k].heads.push(Head { id, output: w.outputs[o].id, fresh: true })
+    true
+}
+
+/// What changed of output and head `h`; false when nothing did.
+priv fn tell_head(mut w: World, c: u32, k: u64, h: u64) -> bool {
+    let (id, output, fresh, x, y, scale, width, height) = known(w.clients[c].chiefs[k].heads[h])
+    let .Some(o) = w.output_at(output) else { return false }
+    if id == 0 { return false }
+    let (px, py, now, pw, ph) = (w.outputs[o].x, w.outputs[o].y, w.outputs[o].scale, w.outputs[o].width, w.outputs[o].height)
+    if !fresh && (x, y, scale) == (px, py, now) && (width, height) == (pw, ph) { return false }
+    let to = w.to(c, id)
+    if (width, height) != (pw, ph) {
+        let mode = w.clients[c].chiefs[k].heads[h].modes.find_index({ m => m.width == pw && m.height == ph })
+        if mode is .None {
+            let new = w.clients[c].table.make(scoot.wire.Object { kind: .ZwlrOutputModeV1, version: to.version })
+            if new == 0 { w.full(c, "objects"); return false }
+            scoot.zwlr_output_head_v1.send_mode(mut w.clients[c].out, to, new)
+            let own = w.to(c, new)
+            scoot.zwlr_output_mode_v1.send_size(mut w.clients[c].out, own, narrow(pw), narrow(ph))
+            scoot.zwlr_output_mode_v1.send_refresh(mut w.clients[c].out, own, 60_000)
+            scoot.zwlr_output_mode_v1.send_preferred(mut w.clients[c].out, own)
+            mode = .Some(w.clients[c].chiefs[k].heads[h].modes.len())
+            add_mode(mut w.clients[c].chiefs[k].heads[h], Mode { id: new, width: pw, height: ph })
+        }
+        let m = w.clients[c].chiefs[k].heads[h].modes[mode ?? 0].id
+        if fresh { scoot.zwlr_output_head_v1.send_enabled(mut w.clients[c].out, to, 1) }
+        if m != 0 { scoot.zwlr_output_head_v1.send_current_mode(mut w.clients[c].out, to, m) }
+    }
+    if fresh || (x, y) != (px, py) { scoot.zwlr_output_head_v1.send_position(mut w.clients[c].out, to, narrow(px), narrow(py)) }
+    if fresh { scoot.zwlr_output_head_v1.send_transform(mut w.clients[c].out, to, 0) }
+    if scale != now { scoot.zwlr_output_head_v1.send_scale(mut w.clients[c].out, to, fixed(now.to_f64() / 120.0)) }
+    if fresh && to.version >= 4 { scoot.zwlr_output_head_v1.send_adaptive_sync(mut w.clients[c].out, to, scoot.zwlr_output_head_v1.ADAPTIVE_SYNC_STATE_DISABLED) }
+    learn(mut w.clients[c].chiefs[k].heads[h], px, py, now, pw, ph)
+    true
+}
+
+// Blood 0.0.20 refuses reads and writes this deep in an indexed place;
+// through a function they pass.
+priv fn known(x: Head) -> (u32, u64, bool, i64, i64, i64, i64, i64) { (x.id, x.output, x.fresh, x.x, x.y, x.scale, x.width, x.height) }
+
+priv fn drop_chief(mut all: Vec<Chief>, id: u32) { all.retain { x => x.id != id } }
+
+priv fn add_mode(mut x: Head, m: Mode) { x.modes.push(m) }
+
+priv fn learn(mut head: Head, x: i64, y: i64, scale: i64, width: i64, height: i64) {
+    head.fresh = false
+    head.x = x
+    head.y = y
+    head.scale = scale
+    head.width = width
+    head.height = height
+}
+
+priv fn let_go_of(mut x: Head, id: u32) {
+    if x.id == id { x.id = 0 }
+    for i in 0..x.modes.len() { if x.modes[i].id == id { x.modes[i].id = 0 } }
+}
+
+/// A head or a mode the client has no more use for.
+pub fn World.release_head(mut w: World, c: u32, id: u32) {
+    for k in 0..w.clients[c].chiefs.len() { for h in 0..w.clients[c].chiefs[k].heads.len() { let_go_of(mut w.clients[c].chiefs[k].heads[h], id) } }
+    w.retire(c, id)
+}
+
+pub fn World.chief_request(mut w: World, c: u32, id: u32, version: u32, r: scoot.zwlr_output_manager_v1.Request) {
+    match r {
+        // Its slot says whether it was used.
+        .CreateConfiguration { id: new, .. } => w.claim(c, new, .ZwlrOutputConfigurationV1, version, 0)
+        .Stop => {
+            drop_chief(mut w.clients[c].chiefs, id)
+            let to = w.to(c, id)
+            scoot.zwlr_output_manager_v1.send_finished(mut w.clients[c].out, to)
+            w.retire(c, id)
+        }
+    }
+}
+
+/// The user's config says where outputs are, so every wish is refused.
+pub fn World.configuration_request(mut w: World, c: u32, id: u32, used: bool, r: scoot.zwlr_output_configuration_v1.Request) {
+    if r is .Destroy { w.retire(c, id); return }
+    if r is .EnableHead { id: new, .. } { w.claim(c, new, .ZwlrOutputConfigurationHeadV1, w.version(c, id), NONE) }
+    if used { w.fail(c, id, scoot.zwlr_output_configuration_v1.ERROR_ALREADY_USED, "it was applied or tested already"); return }
+    if r is .Apply | .Test {
+        w.clients[c].table.set_slot(id, 1)
+        let to = w.to(c, id)
+        scoot.zwlr_output_configuration_v1.send_failed(mut w.clients[c].out, to)
+    }
+}

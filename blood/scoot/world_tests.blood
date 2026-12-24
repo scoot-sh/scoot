@@ -447,6 +447,21 @@ test "a bar keeps its room from windows, and gives it back" {
     assert e.go() == "" && e.w.layers.len() == 2
 }
 
+test "a sync asked with a first commit is answered after the configure" {
+    let e = stage()
+    let s = e.surface()
+    let l = e.g.fresh()
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, 0, b"wallpaper")
+    scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 15)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    let asked = l + 1
+    scoot.ask.wl_display_sync(mut e.g.out, 1, asked)
+    assert e.go() == ""
+    let told = e.g.heard.find_index({ k => k.0 == l && k.1 == 0 }) ?? 99
+    let done = e.g.heard.find_index({ k => k.0 == asked }) ?? 0
+    assert told < done
+}
+
 test "layer surfaces go where they are anchored" {
     let room = Rect.sized(0, 0, 100, 80)
     let k = Wish { size: Extent { w: 20, h: 10 } }

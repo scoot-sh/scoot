@@ -23,29 +23,36 @@ priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails 
     bytes
 }
 
-priv fn read_options(path: str) -> scoot.options.Options needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+/// The settings in the file over the look's. The file as it was is kept in
+/// them: a change of look is laid under that.
+fn read_options(path: str, under: Option<scoot.worn.Sheet>) -> scoot.options.Options needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
     let bytes = read_file(path)?
     if !std.bytes.is_valid_utf8(bytes) { fail no("the file is not UTF-8") }
-    try { scoot.options.parse(bytes)? } catch { scoot.options.Refused { why } => fail Refused { why } }
+    let o = try { scoot.options.parse_over(bytes, under)? } catch { scoot.options.Refused { why } => fail Refused { why } }
+    o.text = bytes
+    o
 }
+
+/// The usual settings over the look's.
+fn defaults_over(under: Option<scoot.worn.Sheet>) -> scoot.options.Options { scoot.options.parse_over([], under) catch { scoot.options.Refused { .. } => scoot.options.Options {} } }
 
 fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
 
 /// The settings to start with. Only a file that was asked for by name and
 /// cannot be read is a reason not to start: this may be somebody's desktop.
-pub fn first_options(given: Option<str>) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
+pub fn first_options(given: Option<str>, under: Option<scoot.worn.Sheet>) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
     let asked: Option<str> = if given is .Some(_) { given.clone() } else { config_path() }
-    let .Some(path) = asked else { return scoot.options.Options {} }
-    try { read_options(path)? } catch {
+    let .Some(path) = asked else { return defaults_over(under) }
+    try { read_options(path, under)? } catch {
         std.os.Errno { code } => {
             let why = spoken(code)
             if given is .Some(_) { fail no("could not read config file `${path}`: ${why}") }
             if code != std.os.ENOENT { std.sys.Stdio.eprintln("scoot: could not read config file `${path}`: ${why}; using the defaults") }
-            scoot.options.Options {}
+            defaults_over(under)
         }
         Refused { why } => {
             std.sys.Stdio.eprintln("scoot: could not use config file `${path}`: ${why}; using the defaults")
-            scoot.options.Options {}
+            defaults_over(under)
         }
     }
 }
@@ -61,11 +68,13 @@ fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
 /// Takes the settings the session begins with.
 pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>, outputs: u64) needs { Machine, std.Unsafe } {
     s.path = path.clone()
+    s.text = o.text.clone()
+    for x in o.invalid { std.sys.Stdio.eprintln("scoot: config: ${x} is no color; using the look's") }
     for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
     for l in o.later { if !scoot.options.is_for_start(l.key) { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") } }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
-    for x in s.take_options(move o).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
+    for x in s.take_options(move o, .None).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
     let middle = s.world.lies(0)
     s.world.seat.x = (middle.x0 + middle.x1).to_f64() / 2.0
@@ -75,7 +84,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
 }
 
 /// Puts the settings to use and says which were not what they are now.
-priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Report needs { Machine, std.Unsafe } {
+fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Option<scootkit.ease.Fade>) -> Report needs { Machine, std.Unsafe } {
     let r = Report {}
     let was = std.mem.replace(mut s.options, scoot.options.Options {})
     // The layout has the last word on what it can use.
@@ -85,13 +94,10 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     let _ = r.did(has.gap != had.gap, "layout.gap")
     let _ = r.did(has.column_widths != had.column_widths, "layout.column_widths")
     let _ = r.did(has.default_column_width != had.default_column_width, "layout.default_column_width")
-    let _ = r.did(o.look.ring != was.look.ring, "appearance.focus_ring_width")
-    let _ = r.did(o.look.ring_idle != was.look.ring_idle, "appearance.focus_ring_inactive_width")
-    let _ = r.did(o.look.active != was.look.active, "appearance.focus_ring_active_color")
-    let _ = r.did(o.look.idle != was.look.idle, "appearance.focus_ring_inactive_color")
-    let _ = r.did(o.look.background != was.look.background, "appearance.background_color")
-    s.world.set_look(o.look)
-    s.take_pointer(was, o, mut r)
+    s.options.look = was.look
+    s.options.pointer = was.pointer.clone()
+    s.take_look(o, fade, mut r)
+    s.take_motion(was, o, mut r)
     s.take_outputs(was, mut o, mut r)
     s.take_autostart(was, mut o, mut r)
     let _ = r.did(o.rules.auto != was.rules.auto, "floating.auto")
@@ -125,11 +131,11 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
 
 /// The pointer's shapes, for us and for the programs we start: those that
 /// draw their own look for the same theme.
-fn Server.take_pointer(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
-    let _ = r.did(o.pointer.size != was.pointer.size, "appearance.cursor_size")
-    let _ = r.did(o.pointer.color != was.pointer.color, "appearance.cursor_color")
-    let _ = r.did(o.pointer.theme != was.pointer.theme, "appearance.cursor_theme")
-    let _ = r.did(o.pointer.hide != was.pointer.hide, "appearance.cursor_hide_after_ms")
+fn Server.take_pointer(mut s: Server, was: scoot.world.Pointer, o: scoot.options.Options, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
+    let _ = r.did(o.pointer.size != was.size, "appearance.cursor_size")
+    let _ = r.did(o.pointer.color != was.color, "appearance.cursor_color")
+    let _ = r.did(o.pointer.theme != was.theme, "appearance.cursor_theme")
+    let _ = r.did(o.pointer.hide != was.hide, "appearance.cursor_hide_after_ms")
     s.world.set_pointer(o.pointer)
     let name = if o.pointer.theme is .Some(t) { t.clone() } else { std.os.env("XCURSOR_THEME") ?? "" }
     if name.is_empty() { name = "default" }
@@ -190,24 +196,7 @@ priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report
     s.hands.rest()
 }
 
-/// Reads the config again. A file that cannot be used changes nothing.
-fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
-    let .Some(path) = s.path.clone() else {
-        s.remark("Reload failed: no config file could be resolved")
-        fail no("refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config")
-    }
-    let o = try { read_options(path)? } catch {
-        std.os.Errno { code } => fail s.unread(path, spoken(code))
-        Refused { why } => fail s.unread(path, why)
-    }
-    for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
-    let r = s.take_options(move o)
-    s.world.settle()
-    if r.refused.len() > 0 { s.remark("Reload: ${r.refused[0]}") }
-    .Reloaded(ipc.Reloaded { applied: r.applied, refused: r.refused })
-}
-
-priv fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Stdio, scootkit.sys.Sys } {
     let all = "could not reload config file `${path}`: ${why}; keeping the running config"
     std.sys.Stdio.eprintln("scoot: ${all}")
     s.remark("Reload failed: ${all}")
@@ -215,18 +204,10 @@ priv fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std
 }
 
 /// A toast about a reload.
-fn Server.remark(mut s: Server, line: str) needs { scootkit.sys.Sys } {
-    if !s.toasts.allows("reload") { return }
-    let toast = s.toasts.compose("reload", .Some(line.clone()), .None, .None, false) catch { scoot.toast.Refused { .. } => return }
-    s.desk.publish(.Toast, .Toast(toast))
-}
+fn Server.remark(mut s: Server, line: str) needs { scootkit.sys.Sys } { s.announce("reload", line) }
 
-/// Where a look's own settings would be; this scoot reads none yet.
-fn has_look() -> bool needs { std.sys.Env, std.sys.Fs } {
-    let base = std.os.env("SCOOT_LOOK_STATE") ?? ""
-    if base.is_empty() {
-        let state = std.os.env("XDG_STATE_HOME") ?? ""
-        base = if state.is_empty() { "${std.os.env("HOME") ?? ""}/.local/state/scoot" } else { "${state}/scoot" }
-    }
-    std.sys.Fs.exists("${base}/look/scoot.toml") ?? false
+fn Server.announce(mut s: Server, source: str, line: str) needs { scootkit.sys.Sys } {
+    if !s.toasts.allows(source) { return }
+    let toast = s.toasts.compose(source, .Some(line.clone()), .None, .None, false) catch { scoot.toast.Refused { .. } => return }
+    s.desk.publish(.Toast, .Toast(toast))
 }

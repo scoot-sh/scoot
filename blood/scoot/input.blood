@@ -8,8 +8,8 @@ pub enum Input {
     /// The keyboard went away: nothing is down any more.
     LetGo
     Point { x: f64, y: f64 }
-    /// By so much.
-    Move { dx: f64, dy: f64 }
+    /// By so much, and what that was before it was sped up.
+    Move { dx: f64, dy: f64, raw_x: f64, raw_y: f64 }
     Button { button: u32, down: bool }
     Wheel { wheel: scoot.wheel.Wheel }
     /// The last frame is on the screen.
@@ -43,12 +43,15 @@ pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Uns
         .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { s.press(k, true) } }
         .LetGo => s.let_go()
         .Point { x, y } => s.world.point(time, x, y)
-        .Move { dx, dy } => s.world.point(time, s.world.seat.x + dx, s.world.seat.y + dy)
+        .Move { dx, dy, raw_x, raw_y } => s.world.nudge(time, s.world.seat.x + dx, s.world.seat.y + dy, [dx, dy, raw_x, raw_y])
         .Button { button, down } => s.world.button(time, button, down)
         .Wheel { wheel } => s.spin(wheel)
         .Shown => {
             if std.mem.replace(mut s.veiled, false) { s.world.guard.shown() }
-            if s.pace.shown() { s.world.presented(time) }
+            if s.pace.shown() {
+                s.world.flash = scoot.world.Flash { at: now, vsync: s.tty is .Some(_) }
+                s.world.presented(time)
+            }
         }
         .Returned { buffer } => s.swap.back(buffer)
         .Close => { s.quit = true }
