@@ -1,0 +1,92 @@
+/// Draws the password screen as a script says and writes every frame, for
+/// bench/lock-pixels-rust to compare with its own.
+namespace pixels
+
+struct Stage {
+    kit: scootui.draw.screen.Kit
+    font: str
+    picture: Option<scootui.draw.picture.Picture>
+    clock: scootui.draw.clock.Clock
+    card: scootui.draw.card.Card
+    has_card: bool
+    screen: Option<scootui.draw.screen.Screen>
+    out: Vec<u8>
+}
+
+fn number(word: str) -> i64 { std.num.parse_i64(word) ?? 0 }
+
+/// The same picture as the Rust program's: slow waves with a little noise.
+fn noise(width: u32, height: u32, seed: u32) -> scootui.draw.picture.Picture {
+    let pixels: Vec<u32> = Vec.with_capacity((width * height).to_u64())
+    let s = seed
+    for y in 0..height {
+        for x in 0..width {
+            s ^= s << 13
+            s ^= s >> 17
+            s ^= s << 5
+            let r = (x * 255 / width) & 0xf0
+            let g = (y * 255 / height) & 0xf0
+            let b = ((x + y) / 3) & 0xf0
+            pixels.push(0xff000000 | ((r << 16 | g << 8 | b) + (s & 0x0f0f0f)))
+        }
+    }
+    scootui.draw.picture.Picture { width: width.to_i64(), height: height.to_i64(), pixels }
+}
+
+fn head(mut out: Vec<u8>, r: scootui.draw.geom.Rect, d: scootui.draw.geom.Rect, wake: i64) {
+    out.clear()
+    for v in [r.x, r.y, r.w, r.h, d.x, d.y, d.w, d.h, wake] { out.push_u32_le(v.to_u32()) }
+}
+
+fn give(bytes: Vec<u8>) needs { std.sys.Stdio } fails { std.sys.IoError } { let _ = std.sys.Stdio.write_out_or_broken_pipe(bytes)? }
+
+fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match w[0] {
+        "look" => s.kit.look = if w[1] == "-" { scootui.draw.look.Look.default() } else { scootui.draw.look.Look.parse(std.sys.Fs.read(w[1])?).look }
+        "contrast" => s.kit.look = s.kit.look.clone().contrasted()
+        "noise" => s.picture = .Some(noise(number(w[1]).to_u32(), number(w[2]).to_u32(), number(w[3]).to_u32()))
+        "picture" => s.picture = .None
+        "fit" => {
+            s.screen = .Some(scootui.draw.screen.Screen.fit(number(w[1]), number(w[2]), number(w[3]), mut s.kit, s.picture))
+        }
+        "strip" => {
+            let .Some(screen) = s.screen else { return }
+            let (width, height) = (screen.place.width, screen.place.height)
+            let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: width, h: height }
+            head(mut s.out, whole, scootui.draw.geom.NONE, -1)
+            give(s.out)?
+            let y: i64 = 0
+            while y < height {
+                let next = std.num.min(y + 64, height)
+                screen.strip(s.picture, y, next, mut s.out)
+                give(s.out)?
+                y = next
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let ok = try { run(std.os.args())?; true } catch { std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot use $path"); false } }
+    if ok { 0 } else { 1 }
+}
+
+fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let script = std.sys.Fs.read(args[0])?
+    let rounds: i64 = if args.len() > 1 { number(args[1]) } else { 1 }
+    let s = Stage {
+        kit: scootui.draw.screen.Kit { look: scootui.draw.look.Look.default(), text: scootui.draw.text.Text.none() },
+        font: "-",
+        picture: .None,
+        clock: scootui.draw.clock.Clock.new(),
+        card: scootui.draw.card.Card { name: "steve", state: .Idle, mask: scootui.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
+        has_card: true,
+        screen: .None,
+        out: [],
+    }
+    for line in std.text.lines(std.text.from_utf8_lossy(script)) {
+        let words = std.text.split(line, "\t")
+        s.line(words, rounds)?
+    }
+}
