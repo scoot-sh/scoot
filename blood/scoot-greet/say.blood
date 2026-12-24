@@ -11,7 +11,6 @@ pub fn say(level: Level, text: str) needs { std.sys.Env, std.sys.Fs, std.os.Libc
     std.os.write_stderr(std.bytes.of_str(line))
 }
 
-/// Whether stderr is the stream that systemd names, and so takes a level.
 /// How systemd names the stream behind a descriptor.
 fn stream_of(fd: i32) -> str needs { std.sys.Fs } {
     let file = std.os.from_raw(fd)
@@ -23,6 +22,7 @@ fn stream_of(fd: i32) -> str needs { std.sys.Fs } {
     name
 }
 
+/// Whether stderr is the stream that systemd names, and so takes a level.
 priv fn is_journal() -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let named = std.os.env("JOURNAL_STREAM") ?? ""
     named != "" && named == stream_of(2)

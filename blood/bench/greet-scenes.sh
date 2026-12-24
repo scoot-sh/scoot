@@ -7,7 +7,7 @@ set -u
 [ "$(id -u)" = 0 ] || exec unshare -rm bash "$0" "$@"
 [ -e /run/dbus/system_bus_socket ] && mount -t tmpfs none /run/dbus
 [ ! -e /run/dbus/system_bus_socket ] || { echo "cannot hide the real bus: not going on" >&2; exit 9; }
-cd "$(dirname "$0")"; . ./lock-session.sh; HERE=$PWD; PROBE=${PROBE:-/dev/shm/blood-greetui/.blood/dbus-probe}
+cd "$(dirname "$0")"; . ./lock-session.sh; HERE=$PWD; PROBE=${PROBE:-$HOME/blood-greetui/.blood/dbus-probe}
 P=$(realpath $1); D=$2; shift 2; mkdir -p $D; D=$(realpath $D)
 snap() { shot $D/$SCENE-$1.png "${@:2}"; }
 say() { m type "$1" > /dev/null; }
@@ -82,7 +82,7 @@ logind() { begin; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/bus; answers yes n
   answer Reboot silence; press 2; snap waits; unbus; sleep .5; snap gone; answers yes nothing; bus; sleep 1.5; snap back; press 3; unbus; key Escape; say hush-1; key Return; finish; }
 
 # A bus with a reader that listens, and prints what it hears.
-EARS=${EARS:-/dev/shm/blood-greetui/.blood/a11y-probe}
+EARS=${EARS:-$HOME/blood-greetui/.blood/a11y-probe}
 listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; $EARS listen > $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
 mark() { echo "-- $1" >> $T/heard; }
 walk() { $EARS walk "$(sed -n "s/^app //p" $T/heard)" 114 | sort -k2,2n -s > $D/$SCENE-$1.walk; }

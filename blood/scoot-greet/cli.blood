@@ -97,6 +97,8 @@ pub enum Command {
     Greet(str)
     /// What `session` and `greet` start this program as; in no help text.
     Cage(Hull)
+    /// Not for people: what the supervisor has a process of its own do.
+    Diary { path: str, text: str }
     Reader { parent: i32, argv: Vec<str> }
 }
 
@@ -113,6 +115,10 @@ pub fn command(a: [str]) -> Command fails { Useless } {
         "session" => session_command(a[1..])?
         "greet" => greet_command(a[1..])?
         "run-cage" => .Cage(stage(a[1..])?)
+        "write-log" => {
+            if a.len() != 3 { fail Useless { why: NO_COMMAND } }
+            .Diary { path: a[1].clone(), text: a[2].clone() }
+        }
         "run-screen-reader" => {
             let parent = if a.len() > 2 && a[2] != "" { number(a[1]) ?? 0 } else { 0 }
             if parent == 0 { fail Useless { why: NO_COMMAND } }

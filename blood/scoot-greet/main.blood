@@ -12,7 +12,12 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
                 .Login(asked) => log_in(asked)?
                 .Greet(config) => greet(config)?
                 .Reader { parent, argv } => become_reader(parent, argv)
-                .Session(_) | .Cage(_) => fail Useless { why: "this is not in this build yet" }
+                .Session(w) => supervise(w)
+                .Cage(h) => become_cage(h)
+                .Diary { path, text } => {
+                    write_diary(path, text) catch { std.os.Errno { .. } => return FAILED }
+                    STARTED
+                }
             }
         } catch {
             Useless { why } => {
@@ -25,7 +30,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
 
 priv fn tell(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scootgreet: ${text}") }
 
-priv fn now() -> u64 { std.perf.now_ns() / 1_000_000 }
+fn now() -> u64 { std.perf.now_ns() / 1_000_000 }
 
 priv fn log_in(asked: Asked) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel } fails { Useless } {
     let input = answers(asked.answers)?
@@ -66,7 +71,7 @@ priv fn log_in(asked: Asked) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.s
             .Exit { status, cancel } => {
                 answer.close()
                 std.os.close_quiet(std.os.from_raw(greetd))
-                if cancel { cancel_over(path) }
+                if cancel { let _ = cancel_over(path) }
                 return status
             }
         }
@@ -101,7 +106,7 @@ priv const O_PATH: i32 = 0x20_0000
 /// Whether a read would not wait: there is something, or there never will be.
 priv fn is_ready(fd: i32) -> bool needs { scootkit.sys.Sys } { wait(fd, 0) }
 
-priv fn wait(fd: i32, ms: i32) -> bool needs { scootkit.sys.Sys } {
+fn wait(fd: i32, ms: i32) -> bool needs { scootkit.sys.Sys } {
     let fds: Vec<u8> = []
     fds.push_u32_le(fd.to_u32())
     fds.push_u32_le(1)
@@ -141,11 +146,13 @@ priv fn ask(fd: i32, out: Vec<u8>) -> Heard needs { scootkit.sys.Sys } {
     if wrong == "" { hear(fd, .None) } else { .Lost(wrong) }
 }
 
+priv const SILENT: str = "greetd does not answer"
+
 /// Reads one answer, by `end` if there is one.
 priv fn hear(fd: i32, end: Option<u64>) -> Heard needs { scootkit.sys.Sys } {
     let inbox = Inbox {}
     loop {
-        if end is .Some(at) && !wait(fd, at.saturating_sub(now()).to_i32()) { return .Lost("greetd does not answer") }
+        if end is .Some(at) && !wait(fd, at.saturating_sub(now()).to_i32()) { return .Lost(SILENT.clone()) }
         match inbox.take(fd, 0) {
             .More => {}
             .Reply(r) => return .Reply(r)
@@ -154,12 +161,17 @@ priv fn hear(fd: i32, end: Option<u64>) -> Heard needs { scootkit.sys.Sys } {
     }
 }
 
-/// Has greetd drop what a broken connection left. Nothing is left to do about it
-/// if that fails.
-priv fn cancel_over(path: str) needs { scootkit.sys.Sys, std.os.Libc } {
-    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => return }
+/// Has greetd drop what a broken connection left; why it did not, or "". An error
+/// for an answer still means that there is nothing left.
+fn cancel_over(path: str) -> str needs { scootkit.sys.Sys, std.os.Libc } {
+    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { code } => return "greetd socket: ${worded(std.os.Errno { code })}" }
+    defer std.os.close_quiet(std.os.from_raw(fd))
     let out: Vec<u8> = []
     let _ = write(Talk.new("", 1), .Cancel, mut out)
-    if send(fd, out, 0) == "" { let _ = hear(fd, .Some(now() + PATIENCE)) }
-    std.os.close_quiet(std.os.from_raw(fd))
+    let wrong = send(fd, out, 0)
+    if wrong != "" { return wrong }
+    match hear(fd, .Some(now() + PATIENCE)) {
+        .Lost(why) => if why == SILENT { "greetd socket: ${worded(std.os.Errno { code: std.os.EAGAIN })}" } else { why }
+        _ => ""
+    }
 }
