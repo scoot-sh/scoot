@@ -464,7 +464,7 @@ pub struct Ink {
 }
 
 /// Draws the capsule of `output` from `x`, between the rows `y`.
-pub fn Minimap.draw(mut m: Minimap, s: Settings, output: [u8], mut tile: scootkit.tile.Tile, x: i64, y: scootkit.tile.Span, scale: i64, ink: Ink) {
+pub fn Minimap.draw(mut m: Minimap, s: Settings, output: [u8], mut tile: scootkit.tile.Tile, x: i64, y: scootkit.tile.Span, scale: i64, mut ink: Ink) {
     let .Some(at) = m.at(output) else { return }
     let height = y.hi - y.lo
     if height <= 0 { return }
@@ -481,14 +481,14 @@ pub fn Minimap.draw(mut m: Minimap, s: Settings, output: [u8], mut tile: scootki
     for b in m.plan.blocks {
         let column = m.outputs[at].strip.columns[b.column]
         let focused = m.outputs[at].strip.focused == b.column.to_i64()
-        let app = if s.app_colors && column.hue != scootkit.hue.NONE { Option<scootkit.tile.Color>.Some(ink.hues.of(column.hue)) } else { Option<scootkit.tile.Color>.None }
+        let app = if s.app_colors && column.hue != scootkit.hue.NONE { Option<scootkit.tile.Color>.Some(ink.hues.take(column.hue)) } else { Option<scootkit.tile.Color>.None }
         let color = app ?? ink.plain
         let alpha: u32 = if app is .None { 56 } else { 128 }
         if focused {
             color = s.active ?? (app ?? ink.accent)
             alpha = 255
         } else if m.marked != 0 && m.marked == column.window {
-            color = if !s.app_colors { ink.accent } else if m.marked_hue != scootkit.hue.NONE { ink.hues.of(m.marked_hue) } else { app ?? ink.accent }
+            color = if !s.app_colors { ink.accent } else if m.marked_hue != scootkit.hue.NONE { ink.hues.take(m.marked_hue) } else { app ?? ink.accent }
             alpha = 255
         }
         let segments = if s.stack { std.num.max(std.num.min(column.windows, MAX_SEGMENTS), 1) } else { 1 }

@@ -1,0 +1,167 @@
+/// The control socket's look requests: which looks there are, and a change to
+/// another. `scoot look apply` does the work in a process of its own and has
+/// us reload on the way, so the desktop goes on; who asked waits for it.
+namespace scoot.change
+
+/// One that is under way.
+pub struct Change {
+    pub child: scootkit.proc.Child
+    pub name: str
+    /// How long the look is to stay, and the one that comes back then.
+    pub for_ms: u64 = 0
+    pub before: str = ""
+    /// Who waits; nobody when a look comes back.
+    pub from: Option<u64> = .None
+    pub until_ns: u64 = 0
+    pub said: Vec<u8> = []
+    /// What it goes back from, when that is what it does.
+    pub back: Option<Back> = .None
+}
+
+/// A look that comes back at `at`, if nobody has chosen another since: every
+/// choice has a number of its own.
+@derive(Eq, Show)
+pub struct Back { pub name: str, pub number: u64, pub at: u64, pub tries: u32 = 8 }
+
+pub const LONGEST_NS: u64 = 120_000_000_000
+/// No more of an answer than this is kept.
+pub const MOST: u64 = 1 << 20
+pub const LATE: str = "timed out waiting for the look swap to finish; `scoot look current` says which look is active"
+const ASK: str = "`scoot look current` says which look is active"
+
+/// Why `name` cannot be asked for.
+pub fn wrong_name(name: str) -> Option<str> {
+    if scoot_look.is_name(name) { .None } else { .Some("refused: `${name}` is not a look name ([a-z0-9-]{1,32}); a path is never a look") }
+}
+
+priv fn read(said: [u8]) -> Option<std.json.Value> { try { .Some(std.json.Value.parse_bytes(said)?) } catch { std.json.Bad { .. } => .None } }
+
+/// The number of the choice the program made.
+pub fn number_of(said: [u8]) -> Option<u64> {
+    let v = read(said) ?? return .None
+    if v.get_view("generation") is .Some(n) { n.as_u64() } else { .None }
+}
+
+/// All the words under `key`, if it is a list.
+priv fn words(v: std.json.Value, key: str) -> Option<Vec<str>> {
+    let .Some(all) = v.get_view(key) else { return .None }
+    if !all.is_array() { return .None }
+    let out: Vec<str> = []
+    for i in 0..all.len() { if all.at_view(i) is .Some(x) && x.as_str() is .Some(w) { out.push(w) } }
+    .Some(out)
+}
+
+priv fn text(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(x) { x.as_str() } else { .None } }
+
+/// What to answer when the program ended with `status`, as waitpid has it.
+pub fn answer(name: str, status: i32, said: [u8]) -> ipc.Response {
+    let v = read(said) ?? std.json.Value.Null
+    // It can end well and still say that nothing was applied.
+    let undone = v.get_view("applied") is .Some(.Bool { value }) && !value
+    if status == 0 && !undone {
+        if v.is_object() && text(v, "applied") is .Some(new) && words(v, "reloaded") is .Some(applied) && words(v, "shadowed") is .Some(shadowed) { return .LookApplied { name: new, applied, refused: [], shadowed } }
+        return .Error { message: "the look swap finished but its reply was unreadable: refusing it rather than reporting a swap that cannot be described (look `${name}` may or may not be active; `scoot look current` says which)" }
+    }
+    if v.is_object() && text(v, "error") is .Some(why) {
+        if text(v, "rolled_back_to") is .Some(old) { why.push("; rolled back to ${old}") }
+        if words(v, "rollback_errors") is .Some(more) && v.get_view("rollback_errors") is .Some(all) && all.len() > 0 { why.push("; ROLLED BACK WITH ERRORS: ${scootctl.joined(more, "; ")}") }
+        return .Error { message: why }
+    }
+    let (code, signal) = (status >> 8 & 255, status & 127)
+    let how = if undone && status == 0 { "failed" } else if signal != 0 { "died to signal ${signal}" } else { "exited with status ${code}" }
+    .Error { message: "`scoot look apply ${name}` ${how} with no readable reply; ${ASK}" }
+}
+
+/// What follows the end of a change: a look to bring back later, at once, or
+/// none.
+pub fn Change.then(c: Change, r: ipc.Response, now: u64) -> Option<Back> {
+    match r {
+        .LookApplied { .. } => {
+            if c.for_ms == 0 { return .None }
+            let number = number_of(c.said) ?? return .None
+            .Some(Back { name: c.before.clone(), number, at: now + std.num.min(c.for_ms, std.u64.MAX / 4_000_000) * 1_000_000 })
+        }
+        .Error { message } => {
+            let .Some(b) = c.back else { return .None }
+            if b.tries == 0 || !message.contains(scoot_look.HELD) { return .None }
+            .Some(Back { name: b.name.clone(), number: b.number, at: now, tries: b.tries - 1 })
+        }
+        _ => .None
+    }
+}
+
+namespace scoot.server
+
+/// The looks there are and the one that is worn.
+fn Server.looks(s: Server) -> ipc.Response needs { Machine } fails { Refused } {
+    let state = s.look_state()?
+    let looks: Vec<ipc.LookEntry> = []
+    for e in scoot_look.discover(scoot_look.look_folders()).entries {
+        looks.push(ipc.LookEntry { name: e.name.clone(), title: to_owned(e.t.text("", "title"), ""), polarity: to_owned(e.t.text("", "polarity"), "dark"), origin: e.origin.word().clone(), source: e.folder.clone() })
+    }
+    .Looks { looks, active: worn_in(state), state_dir: state }
+}
+
+priv fn to_owned(s: Option<view str>, usual: str) -> str { if s is .Some(x) { x.to_owned() } else { usual.clone() } }
+
+priv fn worn_in(state: str) -> Option<str> needs { std.sys.Fs } { if scoot_look.read_record(state) is .Present { record } { .Some(record.name.clone()) } else { .None } }
+
+/// Begins a change; its end answers `from`.
+fn Server.change_look(mut s: Server, from: u64, name: str, for_ms: Option<u64>) needs { Machine } fails { Refused } {
+    if scoot.change.wrong_name(name) is .Some(why) { fail no(why) }
+    if s.change is .Some(c) { fail no("refused: a look swap (`${c.name}`) is already running; retry when it answers") }
+    let state = s.look_state()?
+    let c = scoot.change.Change { child: scootkit.proc.Child {}, name: name.clone(), for_ms: for_ms ?? 0, from: .Some(from), until_ns: std.perf.now_ns() + scoot.change.LONGEST_NS }
+    if c.for_ms > 0 { c.before = worn_in(state) ?? fail no("refused: `for_ms` asks for a timed preview but no look is recorded yet; swap once without it first") }
+    c.child = s.apply(name, .None)?
+    s.change = .Some(c)
+    s.desk.park(from)
+}
+
+priv fn Server.apply(s: Server, name: str, number: Option<u64>) -> scootkit.proc.Child needs { Machine } fails { Refused } {
+    let argv: Vec<str> = [std.sys.Process.self_path() ?? "scoot", "look", "apply", name.clone(), "--from-compositor"]
+    if number is .Some(n) { argv.push("--only-if-generation=${n}") }
+    argv.push("--json")
+    try { scootkit.proc.start(argv, s.told, true)? } catch { std.os.Errno { code } => fail no("could not start `scoot look apply ${name}`: ${spoken(code)}") }
+}
+
+/// Sees to a change under way, and to a look that is due back.
+fn Server.mind_change(mut s: Server) needs { Machine } {
+    let now = std.perf.now_ns()
+    if std.mem.replace(mut s.change, .None) is .Some(c) {
+        listen(mut c)
+        if c.child.over(false) is .Some(status) {
+            listen(mut c)
+            c.child.shut()
+            let r = scoot.change.answer(c.name, status, c.said)
+            if c.then(r, now) is .Some(b) { s.back = .Some(b) }
+            if c.from is .Some(id) { s.desk.answer(id, r) } else if r is .Error { message } { std.sys.Stdio.eprintln("scoot: a look that was to come back did not: ${message}") }
+        } else if now >= c.until_ns {
+            std.sys.Stdio.eprintln("scoot: the change to look `${c.name}` takes over two minutes; no longer waiting for it")
+            c.child.shut()
+            if c.from is .Some(id) { s.desk.answer(id, .Error { message: scoot.change.LATE }) }
+            s.children.push(c.child)
+        } else { s.change = .Some(c) }
+    }
+    if s.change is .Some(_) { return }
+    let .Some(b) = s.back else { return }
+    if b.at > now { return }
+    let back = scoot.change.Back { name: b.name.clone(), number: b.number, at: b.at, tries: b.tries }
+    s.back = .None
+    let state = try { s.look_state()? } catch { Refused { .. } => return }
+    // Someone chose another in the meantime.
+    if !(scoot_look.read_record(state) is .Present { record } && record.generation == back.number) { return }
+    let child = try { s.apply(back.name, .Some(back.number))? } catch { Refused { why } => { std.sys.Stdio.eprintln("scoot: ${why}"); return } }
+    s.change = .Some(scoot.change.Change { child, name: back.name.clone(), until_ns: now + scoot.change.LONGEST_NS, back: .Some(back) })
+}
+
+/// Reads what the program has said so far, so that it never waits for us.
+priv fn listen(mut c: scoot.change.Change) needs { std.os.Libc } {
+    if c.child.out < 0 { return }
+    let fd = std.os.from_raw(c.child.out)
+    while c.said.len() < scoot.change.MOST {
+        let n = c.said.read_from_fd_upto(fd, 65_536) ?? 0
+        if n == 0 { break }
+    }
+    let _ = std.os.into_raw(move fd)
+}

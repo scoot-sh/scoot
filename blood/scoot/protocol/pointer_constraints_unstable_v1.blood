@@ -1,0 +1,97 @@
+// Made from xml/pointer-constraints-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_pointer_constraints_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_ALREADY_CONSTRAINED: u32 = 1
+pub const LIFETIME_ONESHOT: u32 = 1
+pub const LIFETIME_PERSISTENT: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    LockPointer { id: u32, surface: scoot.wire.Ref, pointer: scoot.wire.Ref, region_: scoot.wire.Ref, lifetime: u32 }
+    ConfinePointer { id: u32, surface: scoot.wire.Ref, pointer: scoot.wire.Ref, region_: scoot.wire.Ref, lifetime: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .LockPointer { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)?, pointer: m.object(body, table, .WlPointer)?, region_: m.maybe(body, table, .WlRegion)?, lifetime: m.uint(body)? }
+        2 => .ConfinePointer { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)?, pointer: m.object(body, table, .WlPointer)?, region_: m.maybe(body, table, .WlRegion)?, lifetime: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwp_locked_pointer_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetCursorPositionHint { surface_x: i32, surface_y: i32 }
+    SetRegion { region_: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetCursorPositionHint { surface_x: m.int(body)?, surface_y: m.int(body)? }
+        2 => .SetRegion { region_: m.maybe(body, table, .WlRegion)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_locked(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_unlocked(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.zwp_confined_pointer_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetRegion { region_: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetRegion { region_: m.maybe(body, table, .WlRegion)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_confined(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_unconfined(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}

@@ -25,12 +25,12 @@ pub fn Painter.new(move text: scootbar.letters.Letters, c: scootbar.config.Confi
 
 /// Draws as `c` has it from now on.
 pub fn Painter.follow(mut p: Painter, c: scootbar.config.Config) {
-    p.hues = scootkit.hue.Palette.new(c.look.background, c.look.foreground)
+    p.hues = scootkit.hue.Palette.later(c.look.background, c.look.foreground)
     p.arts = c.arts.clone()
 }
 
 /// Only the colors are others.
-pub fn Painter.recolor(mut p: Painter, look: scootbar.style.Look) { p.hues = scootkit.hue.Palette.new(look.background, look.foreground) }
+pub fn Painter.recolor(mut p: Painter, look: scootbar.style.Look) { p.hues = scootkit.hue.Palette.later(look.background, look.foreground) }
 
 /// How wide `m` wants to be on `o`, its padding included; 0 when it shows
 /// nothing.
@@ -164,7 +164,8 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
             let look = c.look
             let rows = scootbar.pill.rows(p.text, at.em, o.device(if c.map.inset < 0 { look.pill_inset } else { c.map.inset }), o.device_height)
             let ink = scootbar.minimap.Ink { accent: look.accent, plain: look.foreground, dim: look.dim, hues: p.hues }
-            mods.minimap.draw(c.map, o.title, mut p.tile, x, rows, o.device_scale, ink)
+            mods.minimap.draw(c.map, o.title, mut p.tile, x, rows, o.device_scale, mut ink)
+            p.hues = ink.hues
         }
         .Tray => mods.buses.tray.draw(mut p.tile, x, scootkit.art.side(at.em), at.place)
         .Title => p.paint_title(o.headline, at, ink(o, m, o.headline.class, c.look))
@@ -214,7 +215,7 @@ priv fn Painter.paint_title(mut p: Painter, v: scootbar.view.View, at: Where, co
     if room > 0 {
         let side = dot_side(at.em)
         let top = std.num.max(p.tile.height - side, 0) / 2
-        p.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, p.hues.of(v.hue))
+        p.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, p.hues.take(v.hue))
     }
     if room > 0 || whole > available { p.text.draw(mut p.tile, p.line, at.em, x + room, at.baseline, false, color, at.place) } else { p.paint_line(v, at, color) }
 }
@@ -242,7 +243,7 @@ priv fn Painter.paint_bell(mut p: Painter, v: scootbar.view.View, bell: scootbar
     }
     p.arts.draw(mut p.tile, v.art, scootkit.art.side(at.em), x, p.tile.height, color, at.place)
     let .Some(g) = badge else { return }
-    let fill = if bell.state.dnd { look.dim } else if bell.state.critical { look.urgent } else if bell.flash != scootkit.hue.NONE { p.hues.of(bell.flash) } else { look.accent }
+    let fill = if bell.state.dnd { look.dim } else if bell.state.critical { look.urgent } else if bell.flash != scootkit.hue.NONE { p.hues.take(bell.flash) } else { look.accent }
     let on = if scootkit.hue.contrast(look.foreground, fill) >= scootkit.hue.contrast(look.background, fill) { look.foreground } else { look.background }
     let left = x + g.left
     let (across, down) = (scootkit.tile.Span { lo: left, hi: left + g.width }, scootkit.tile.Span { lo: g.top, hi: g.top + g.height })

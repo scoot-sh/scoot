@@ -1,0 +1,24 @@
+// Made from xml/single-pixel-buffer-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wp_single_pixel_buffer_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    CreateU32RgbaBuffer { id: u32, r: u32, g: u32, b: u32, a: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .CreateU32RgbaBuffer { id: m.fresh(body, table)?, r: m.uint(body)?, g: m.uint(body)?, b: m.uint(body)?, a: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

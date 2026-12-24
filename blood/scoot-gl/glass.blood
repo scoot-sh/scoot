@@ -27,6 +27,8 @@ pub struct Look {
     pub from_y: i64 = 0
     /// See-through; its colors are multiplied by its alpha.
     pub alpha: bool = false
+    /// How much of it shows, up to 255.
+    pub weight: u32 = 255
     /// It is not, and the picture is to say so: what is in its alpha means
     /// nothing.
     pub solid: bool = false
@@ -94,7 +96,7 @@ const PIXEL: str = """
     void main() {
         ivec2 at = ivec2(gl_FragCoord.xy) - corner;
         ivec4 c;
-        if (turn.y == 4) {
+        if ((turn.y & 4) == 4) {
             c = walk;
         } else if ((turn.y & 1) == 1) {
             c = pixel(at + walk.xy);
@@ -107,6 +109,11 @@ const PIXEL: str = """
                 + pixel(p + ivec2(0, 1)) * (a.x * b.y) + pixel(p + ivec2(1, 1)) * (b.x * b.y)) >> 16;
         }
         if ((turn.y & 2) == 2) c.a = 255;
+        int weight = turn.y >> 8;
+        if (weight < 255) {
+            c = c * weight + 128;
+            c = (c + (c >> 8)) >> 8;
+        }
         color = vec4(c) / 255.0;
     }
     """
@@ -262,7 +269,7 @@ pub fn Glass.show(mut g: Glass, t: Texture, a: Area, look: Look) needs { Driver 
     Driver.set3(g.calls.uniform2, g.places[0], bits(look.left), bits(look.top))
     Driver.set5(g.calls.uniform4, g.places[1], bits(look.start_x), bits(look.start_y), bits(look.step_x), bits(look.step_y))
     Driver.set5(g.calls.uniform4, g.places[2], bits(look.last_x), bits(look.last_y), bits(look.from_x), bits(look.from_y))
-    let how: u32 = (if look.plain { 1u32 } else { 0 }) | (if look.solid { 2u32 } else { 0 })
+    let how: u32 = (if look.plain { 1u32 } else { 0 }) | (if look.solid { 2u32 } else { 0 }) | look.weight << 8
     Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), how)
     // GL_TRIANGLES.
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
@@ -273,7 +280,7 @@ pub fn Glass.tint(mut g: Glass, a: Area, color: u32) needs { Driver } {
     g.within(a)
     Driver.set1(g.calls.enable, 0x0be2)
     Driver.set5(g.calls.uniform4, g.places[1], color >> 16 & 255, color >> 8 & 255, color & 255, color >> 24)
-    Driver.set3(g.calls.uniform2, g.places[3], 0, 4)
+    Driver.set3(g.calls.uniform2, g.places[3], 0, 4 | 255 << 8)
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
 }
 

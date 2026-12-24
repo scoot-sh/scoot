@@ -1,0 +1,41 @@
+/// Tells `scoot.motion` what the layout did.
+namespace scoot.world
+
+fn World.travel(mut w: World) {
+    w.motion.begin(w.idle.now, !w.guard.is_shut())
+    for o in 0..w.outputs.len() {
+        let id = w.outputs[o].id
+        let .Some(now) = w.layout.workspaces(core_id(id)) else { continue }
+        let has = w.windows.any({ x => x.output == id && x.moves() })
+        w.motion.view(id, now.active, has, w.usable(o).w.to_i64())
+    }
+    for i in 0..w.windows.len() {
+        let new = w.windows[i].phase is .Shown && !w.windows[i].came
+        if new { w.windows[i].came = true }
+        let was = w.windows[i].stood
+        let at = (w.windows[i].slot.x0, w.windows[i].slot.y0)
+        w.windows[i].stood = if w.windows[i].visible { .Some(at) } else { .None }
+        if w.windows[i].moves() { w.motion.place(scoot.motion.Place { id: w.windows[i].id, output: w.windows[i].output, x: at.0, y: at.1, was, new }) }
+    }
+    w.motion.end()
+}
+
+/// Those that float or cover their output are at their place at once.
+priv fn Window.moves(x: Window) -> bool { x.visible && !x.floating && !x.fullscreen && !x.maximized }
+
+/// It is `now`, and a frame is about to be drawn.
+pub fn World.advance(mut w: World, now: u64) {
+    w.idle.now = now
+    if w.motion.step(now) { w.changed = true }
+    w.wash_on(now)
+}
+
+pub fn World.set_motion(mut w: World, s: scoot.motion.Settings) {
+    if s == w.motion.settings { return }
+    w.motion.settings = s
+    // What is on its way arrives as it set out, unless nothing moves any more.
+    if !s.on || s.length == 0 {
+        if !w.motion.is_still() { w.changed = true }
+        w.motion.stop()
+    }
+}

@@ -247,15 +247,19 @@ fn Panel.renew(mut p: Panel, now: u64) needs { std.sys.Fs, std.os.Libc } {
         p.stale = p.stale.union(at)
         if p.motion.timing.moves() {
             p.paint(i, at)
-            if p.at.w == p.size.width { p.stage.keep(p.band, at.y) } else { p.stage.keep(p.under, at.y) }
+            if p.alone() { p.stage.keep(p.band, at.y) } else { p.stage.keep(p.under, at.y) }
         }
     }
     p.was.clear()
     for h in p.now { p.was.push(h) }
 }
 
+/// Whether the panel is all there is: a small screen may leave a shadow room above
+/// and below only.
+priv fn Panel.alone(p: Panel) -> bool { p.look.shadow is .None && p.at.w == p.size.width }
+
 /// Where `paint` leaves a part, as wide as the surface.
-priv fn Panel.strip(p: Panel) -> view scootui.draw.layer.Layer from { p } { if p.at.w == p.size.width { p.band } else { p.under } }
+priv fn Panel.strip(p: Panel) -> view scootui.draw.layer.Layer from { p } { if p.alone() { p.band } else { p.under } }
 
 priv fn sized(mut l: scootui.draw.layer.Layer, height: i64) {
     let size = (l.width * height * 4).to_u64()
@@ -266,7 +270,7 @@ priv fn sized(mut l: scootui.draw.layer.Layer, height: i64) {
 /// Paints one part, the shadow under it.
 fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys.Fs, std.os.Libc } {
     if p.part(i) is .Some(part) { p.paint_part(part, at.y - p.at.y, at.h) }
-    if p.at.w == p.size.width { return }
+    if p.alone() { return }
     sized(mut p.under, at.h)
     for y in 0..at.h { p.under.set(0, p.under.width, y, 0) }
     p.shade(at.y)
