@@ -68,7 +68,7 @@ Rust itself has no shell completions and no man pages.
 
 | Crate | In Blood |
 |---|---|
-| `scoot` | partly: the C rows |
+| `scoot` | ported |
 | `scoot-core` | ported (`scoot-core`) |
 | `scoot-ipc` | ported (`scoot-ipc`) |
 | `scootctl` | ported (`scootctl`) |
@@ -77,7 +77,7 @@ Rust itself has no shell completions and no man pages.
 | `scoot-globalshortcuts-portal` | ported (`scoot-portal`) |
 | `scoot-rt` | ported as far as used: `scootkit.ease`, `scoot-zone` |
 | `scoot-xdg` | ported (`scootkit.entry`) |
-| `scootbar` | partly: the B rows |
+| `scootbar` | ported |
 | `scootbg` | ported |
 | `scootbg-mem` | not needed as a package |
 | `scootlaunch` | ported |
