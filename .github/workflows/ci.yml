@@ -4357,8 +4357,10 @@ jobs:
           restore-keys: |
             blood-store-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}-
 
-      - name: scripts/update-blood's tests
-        run: python3 scripts/test_update_blood.py
+      - name: scripts/update-blood's and blood/label.sh's tests
+        run: |
+          python3 scripts/test_update_blood.py
+          blood/bench/version.sh
 
       - name: blood check and test
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
@@ -4368,20 +4370,9 @@ jobs:
           blood check
           blood test --timeout 20
 
-      # Each program must start: the version is the package's own.
+      # Built once, looked at (no compiler inside), and each program started.
       - name: The package
-        run: |
-          nix build -L --out-link result-blood .#scoot-blood-all
-          version=$(python3 scripts/workspace-version)
-          for program in result-blood/bin/*; do
-            case "$program" in */scootlock-check) continue ;; esac
-            told=$("$program" --version)
-            echo "$told"
-            case "$told" in
-              *"$version"*) ;;
-              *) echo "::error title=Blood's package has another version::$program says $told, not $version"; exit 1 ;;
-            esac
-          done
+        run: blood/bench/package.sh --once
 
       - name: Save Blood's store
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'schedule' }}
