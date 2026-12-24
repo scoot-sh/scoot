@@ -7,7 +7,7 @@ namespace scootbar.screen
 @derive(Copy)
 pub struct Shown {
     pub layout: u64 = 0
-    pub marks: scootbar.module.Marks = scootbar.module.Marks.none()
+    pub marks: scootbar.module.Each<u64> = scootbar.module.Each.all(0)
     pub lit: Option<scootbar.module.Module> = .None
 }
 
@@ -71,11 +71,11 @@ pub struct Screen {
     pub device_scale: i64 = 0
     pub buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
     /// What the modules say now; what the screen shows; what subscribers know.
-    pub now: Shown = Shown { layout: 1, marks: scootbar.module.Marks.fresh() }
+    pub now: Shown = Shown { layout: 1, marks: scootbar.module.Each.all(1) }
     pub seen: Shown = Shown {}
     /// Where modules moved since the last commit.
     pub moved: scootbar.shift.Shift = scootbar.shift.Shift {}
-    pub told: scootbar.module.Marks = scootbar.module.Marks.none()
+    pub told: scootbar.module.Each<u64> = scootbar.module.Each.all(0)
     /// The workspaces: how they read, each of them, and which is on.
     pub label: Vec<u8> = []
     pub spaces: Vec<scootbar.spaces.Shown> = []

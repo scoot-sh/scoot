@@ -93,7 +93,26 @@ struct World {
     /// What the user last asked for, unless someone else changed it since.
     level_wish: Option<u32> = .None
     mute_wish: Option<bool> = .None
-    dropped: bool = false
+    /// What the last click asked for and of which device, until a request
+    /// carries it. One click is one request, or none if a later one took its place.
+    level_due: Option<(bool, u32)> = .None
+    mute_due: Option<(bool, u32)> = .None
+    /// What the bar did that it never may.
+    wrong: str = ""
+}
+
+/// Mistakes the bar could make with a wish. The model has to notice each.
+@derive(Copy, Eq, Show)
+enum Slip {
+    None
+    /// A wish that went is still taken for one to send.
+    Resend
+    /// An answer to the one before ends a wish that still waits.
+    Forget
+    /// A wish goes to whatever device is the default by then.
+    Astray
+    /// The answer does not end what was sent.
+    Linger
 }
 
 @derive(Copy, Eq, Show)
@@ -105,6 +124,7 @@ struct Desk {
     moves: bool = false
     /// How many frames may be on their way at once.
     wire: u64 = 2
+    slip: Slip = .None
 }
 
 const FULL: u32 = 65_536
@@ -166,10 +186,35 @@ fn World.serve(mut w: World) {
     w.talk.out.clear()
 }
 
-fn World.deliver(mut w: World) {
+fn World.deliver(mut w: World, slip: Slip) {
     let f = w.wire[0].clone()
     let _ = w.wire.try_remove(0)
-    if !w.talk.feed(f) { w.dropped = true }
+    let was = w.talk.loudness.clone()
+    let idle = w.talk.out.len() == 0
+    let ends = std.bytes.load_u32_be(f, 21) != EVENT && w.talk.waiting == .Some(.Volume)
+    match was {
+        .Sent { of, to } if slip == .Resend && ends => w.talk.loudness = .Waiting { of: of.clone(), to }
+        .Waiting { .. } if slip == .Forget && ends => w.talk.loudness = .Nothing
+        .Waiting { to, .. } if slip == .Astray => w.talk.loudness = .Waiting { of: if w.other { b"o".to_vec() } else { b"s".to_vec() }, to }
+        _ => {}
+    }
+    if !w.talk.feed(f) { w.wrong = "the connection was dropped" }
+    if slip == .Linger && ends && w.talk.loudness is .Nothing { w.talk.loudness = was }
+    w.watch(idle)
+}
+
+/// Holds a request against what was clicked, if it was not there before.
+fn World.watch(mut w: World, idle: bool) {
+    // With the device gone a wish may be given up.
+    if !w.talk.shown && w.talk.loudness is .Nothing { w.level_due = .None }
+    if !w.talk.shown && w.talk.mute is .Nothing { w.mute_due = .None }
+    if !idle || w.talk.out.len() == 0 { return }
+    let command = std.bytes.load_u32_be(w.talk.out, 21)
+    let last = w.talk.out.len()
+    if command != SINK_VOLUME && command != SINK_MUTE { return }
+    let asks = (w.talk.out[36] == 'o', if command == SINK_VOLUME { std.bytes.load_u32_be(w.talk.out, last - 4) } else { (w.talk.out[last - 1] - '0').to_u32() })
+    let due = if command == SINK_VOLUME { std.mem.replace(mut w.level_due, .None) } else { std.mem.replace(mut w.mute_due, .None) }
+    if due is .None { w.wrong = "a wish was sent twice" } else if due != .Some(asks) { w.wrong = "something else was sent than the last wish" }
 }
 
 fn World.hushed(w: World) -> bool { if w.other { w.spare_muted } else { w.muted } }
@@ -223,21 +268,29 @@ impl verify.Model<World, Act> for Desk {
         }
     }
 
-    fn step(_m: Desk, s: World, a: Act) -> Option<World> {
+    fn step(m: Desk, s: World, a: Act) -> Option<World> {
         let w = s.clone()
         match a {
             .Raise | .Lower => {
+                let to = if a == .Raise { FULL } else { 0 }
                 let _ = w.talk.act(if a == .Raise { "raise" } else { "lower" }, .None, 1)
                 // At a limit nothing is asked for, so nothing is owed. A click
                 // takes the place of an earlier one of its kind.
-                if w.talk != s.talk { w.level_wish = if w.current() { w.talk.want_level } else { .None } }
+                if w.talk != s.talk {
+                    w.level_wish = if w.current() { .Some(to) } else { .None }
+                    w.level_due = .Some((w.talk.device.index == 75, to))
+                    w.watch(s.talk.out.len() == 0)
+                }
             }
             .Toggle => {
                 let _ = w.talk.act("toggle-mute", .None, 1)
-                w.mute_wish = if w.current() { w.talk.want_mute } else { .None }
+                let to = w.talk.mute.of_device(w.talk.device.name) ?? false
+                w.mute_wish = if w.current() { .Some(to) } else { .None }
+                w.mute_due = .Some((w.talk.device.index == 75, if to { 1 } else { 0 }))
+                w.watch(s.talk.out.len() == 0)
             }
             .Serve => w.serve()
-            .Deliver => w.deliver()
+            .Deliver => w.deliver(m.slip)
             .Quieter => {
                 w.level = 0
                 w.level_wish = .None
@@ -269,8 +322,7 @@ impl verify.Model<World, Act> for Desk {
         .Some(w)
     }
 
-    fn check(_m: Desk, s: World, mut broken: Vec<verify.FailureId>) {
-        if s.dropped { broken.push(verify.FailureId.invariant("the connection is kept", .Custom("dropped"))) }
+    fn check(m: Desk, s: World, mut broken: Vec<verify.FailureId>) {
         if s.talk.out.len() > 0 && frame_len(s.talk.out) != s.talk.out.len().to_i64() {
             broken.push(verify.FailureId.invariant("one request at a time", .Custom("overlap")))
         }
@@ -278,10 +330,12 @@ impl verify.Model<World, Act> for Desk {
         let w = s.clone()
         let turns: u64 = 0
         while turns < 40 && (w.wire.len() > 0 || w.talk.out.len() > 0) {
-            if w.wire.len() > 0 { w.deliver() } else { w.serve() }
+            if w.wire.len() > 0 { w.deliver(m.slip) } else { w.serve() }
             turns += 1
         }
-        if turns == 40 || w.talk.waiting is .Some(_) { broken.push(verify.FailureId.invariant("it comes to rest", .Custom("restless"))) }
+        if w.wrong != "" { broken.push(verify.FailureId.invariant(w.wrong, .Custom("wrong"))) }
+        if w.level_due is .Some(_) || w.mute_due is .Some(_) { broken.push(verify.FailureId.invariant("every wish is sent", .Custom("lost"))) }
+        if turns == 40 || w.talk.waiting is .Some(_) || !(w.talk.loudness is .Nothing) || !(w.talk.mute is .Nothing) { broken.push(verify.FailureId.invariant("it comes to rest", .Custom("restless"))) }
         if w.talk.shown != w.there || w.there && (w.talk.device.level != w.now() || w.talk.device.index != (if w.other { 75 } else { 74 }) || w.talk.device.muted != w.hushed()) {
             broken.push(verify.FailureId.invariant("what is shown is so", .Custom("wrong")))
         }
@@ -298,10 +352,10 @@ impl verify.Named<Act> for Desk {
 /// Walks every state `m` can reach.
 fn assert_always(m: Desk) needs { std.r#test.Asserts } {
     let found = verify.spec<Desk, World, Act>(m.clone()).try_explore(name: "volume")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+    if found.verdict is .Violated { id, witness, .. } && witness is .Trace { steps, .. } {
         let path: str = ""
         for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
+        std.r#test.fail_msg("${id.op}:${path}")
     }
     found.verdict.assert_proved()
 }
@@ -309,6 +363,13 @@ fn assert_always(m: Desk) needs { std.r#test.Asserts } {
 test "every order of clicks, replies and others' changes ends right" { assert_always(Desk { mutes: true }) }
 
 test "every order of clicks, unplugging and switching devices ends right" { assert_always(Desk { moves: true }) }
+
+test "the model notices a wish that is lost, sent twice, sent astray or never ended" {
+    for slip in [Slip.Resend, .Forget, .Astray, .Linger] {
+        let found = verify.spec<Desk, World, Act>(Desk { moves: slip == .Astray, slip }).try_explore(name: "volume")
+        verify.breaks("${slip}", found.verdict, verify.BreakOptions {}).assert_caught()
+    }
+}
 
 test "no bytes from a server crash it" {
     verify.property(seed: 7, trials: 3000) { mut t =>
