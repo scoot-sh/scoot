@@ -1,0 +1,243 @@
+/// Dragging something from one client to another with the pointer. Once it
+/// moves no surface has the pointer: the one under it hears of the drag.
+namespace scoot.world
+
+@derive(Copy, Eq)
+pub struct Drag {
+    /// Whose it is; nobody's once that is gone. Without a source it stays
+    /// inside that client.
+    pub client: u32
+    pub from: Pick = Pick {}
+    pub over: Spot = Spot {}
+    /// The surface's own key: its place may go to another.
+    pub key: u64 = 0
+    /// The offer that was made to it.
+    pub offer: u32 = NONE
+    /// What the source could do when the offer last said so.
+    pub actions: u32 = 0
+}
+
+const COPY: u32 = scoot.wl_data_device_manager.DND_ACTION_COPY
+const MOVE: u32 = scoot.wl_data_device_manager.DND_ACTION_MOVE
+const ASK: u32 = scoot.wl_data_device_manager.DND_ACTION_ASK
+
+/// What is done with it, from what both sides can do and what the target
+/// would like best.
+pub fn choose(both: u32, wish: u32) -> u32 { if wish != 0 && both & wish != 0 { wish } else if both & ASK != 0 { ASK } else if both & COPY != 0 { COPY } else { both & MOVE } }
+
+pub fn World.start_drag(mut w: World, c: u32, device: u32, source: scoot.wire.Ref, icon: scoot.wire.Ref, serial: u32) {
+    // Only the button that is down can drag.
+    if w.seat.buttons.is_empty() || serial == 0 || serial != w.seat.press { return }
+    if icon.id != 0 {
+        if !(w.clients[c].surfaces[icon.slot].role is .Bare | .Icon) || w.clients[c].surfaces[icon.slot].xdg != 0 { w.fail(c, device, scoot.wl_data_device.ERROR_ROLE, "the surface has a role"); return }
+        w.clients[c].surfaces[icon.slot].role = .Icon
+    }
+    let from = if source.id == 0 { Pick {} } else { Pick { client: c, source: source.slot, key: w.clients[c].sources[source.slot].key } }
+    // Another's press: anyone can guess a serial.
+    if w.seat.press_client != c { w.cancel(from); return }
+    if w.seat.drag is .Some(old) {
+        if old.from == from && old.client == c { return }
+        w.cancel(old.from)
+        w.stop_drag()
+    }
+    w.seat.drag = .Some(Drag { client: c, from })
+}
+
+/// The devices of `c` that were told of a drag.
+priv fn drag_devices(w: World, c: u32) -> Vec<Device> {
+    let out: Vec<Device> = []
+    for d in w.clients[c].devices { if d.over { out.push(d) } }
+    out
+}
+
+/// Whether the surface under a drag hears of it at all.
+priv fn Drag.tells(d: Drag) -> bool { d.from.key != 0 || d.over.client == d.client }
+
+priv fn surface_key(w: World, s: Spot) -> u64 { if w.has_id(s) { w.clients[s.client].surfaces[s.surface].key } else { 0 } }
+
+/// The pointer moved, with something in its hand.
+pub fn World.drag_to(mut w: World, time: u32) {
+    let .Some(d) = w.seat.drag else { return }
+    leave_pointer(mut w)
+    w.seat.pointer = Spot {}
+    w.seat.cursor = ARROW
+    if d.client == NONE { return }
+    let over = aim(mut w)
+    let key = surface_key(w, over)
+    if d.key != 0 && key != d.key {
+        d = leave_drag(mut w, d)
+        w.seat.drag = .Some(d)
+    }
+    if key == 0 { return }
+    let (x, y) = (fixed(w.seat.x - w.seat.origin_x), fixed(w.seat.y - w.seat.origin_y))
+    if d.key == 0 { enter_drag(mut w, d, over, key, x, y); return }
+    let c = over.client
+    if d.offer != NONE && w.has_source(d.from) {
+        let actions = w.clients[d.from.client].sources[d.from.source].actions
+        if actions != d.actions {
+            for to in offers_at(w, c, d.offer) { scoot.wl_data_offer.send_source_actions(mut w.clients[c].out, to, actions) }
+            d.actions = actions
+            w.seat.drag = .Some(d)
+        }
+    }
+    for k in drag_devices(w, c) { let to = w.to(c, k.id); scoot.wl_data_device.send_motion(mut w.clients[c].out, to, time, x, y) }
+}
+
+/// The objects that stand for an offer.
+priv fn offers_at(w: World, c: u32, place: u32) -> Vec<scoot.wire.To> {
+    let out: Vec<scoot.wire.To> = []
+    for id in w.clients[c].table.used() {
+        let o = w.clients[c].table.get(id)
+        if o.kind is .WlDataOffer && o.slot == place { out.push(scoot.wire.To { id, version: o.version }) }
+    }
+    out
+}
+
+priv fn enter_drag(mut w: World, d: Drag, over: Spot, key: u64, x: i32, y: i32) {
+    let (c, next) = (over.client, Drag { over, key, offer: NONE, ..d })
+    if d.from.key != 0 {
+        // Nothing to offer yet, or it does not keep up: with the next move.
+        if !w.has_source(d.from) || w.clients[d.from.client].sources[d.from.source].types.is_empty() || w.clients[c].out.bytes.len() > ROOM { return }
+        next.actions = w.clients[d.from.client].sources[d.from.source].actions
+        next.offer = w.new_offer(c, Offer { from: d.from, drag: true })
+    }
+    w.seat.drag = .Some(next)
+    if !next.tells() { return }
+    let (serial, surface) = (w.next_serial(), w.clients[c].surfaces[over.surface].id)
+    for i in 0..w.clients[c].devices.len() {
+        let k = w.clients[c].devices[i]
+        if !(k.kind is .WlDataDevice) { continue }
+        let offer: u32 = 0
+        if next.offer != NONE {
+            offer = w.offer_object(c, k, next.offer)
+            if offer == 0 { return }
+            let to = w.to(c, offer)
+            scoot.wl_data_offer.send_source_actions(mut w.clients[c].out, to, next.actions)
+        }
+        let to = w.to(c, k.id)
+        scoot.wl_data_device.send_enter(mut w.clients[c].out, to, serial, surface, x, y, offer)
+        w.clients[c].devices[i].over = true
+    }
+}
+
+priv fn say_leave(mut w: World, c: u32) {
+    for i in 0..w.clients[c].devices.len() {
+        if !w.clients[c].devices[i].over { continue }
+        w.clients[c].devices[i].over = false
+        let to = w.to(c, w.clients[c].devices[i].id)
+        scoot.wl_data_device.send_leave(mut w.clients[c].out, to)
+    }
+}
+
+/// Off the surface it was over. What was offered there is worth nothing now.
+priv fn leave_drag(mut w: World, d: Drag) -> Drag {
+    let c = d.over.client
+    if c != NONE { say_leave(mut w, c) }
+    if d.offer != NONE {
+        w.clients[c].offers[d.offer].open = false
+        tell_action(mut w, d.from, 0)
+    }
+    Drag { over: Spot {}, key: 0, offer: NONE, ..d }
+}
+
+priv fn tell_action(mut w: World, from: Pick, action: u32) {
+    if !w.has_source(from) { return }
+    let to = w.to(from.client, w.clients[from.client].sources[from.source].object)
+    scoot.wl_data_source.send_action(mut w.clients[from.client].out, to, action)
+}
+
+/// Client `c` goes while something of its own is dragged, or over it.
+priv fn drag_loses(mut w: World, d: Drag, c: u32) {
+    let left = leave_drag(mut w, d)
+    w.seat.drag = .Some(if d.client == c { Drag { client: NONE } } else { left })
+}
+
+/// What was dragged is gone. Until the button is up nothing gets the pointer:
+/// it would hear of a release without a press.
+pub fn World.stop_drag(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    let _ = leave_drag(mut w, d)
+    w.seat.drag = .Some(Drag { client: NONE })
+}
+
+/// The session locks: nothing is dragged behind that.
+fn World.end_drag(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    let _ = leave_drag(mut w, d)
+    w.cancel(d.from)
+    w.seat.drag = .None
+}
+
+/// The button was let go.
+pub fn World.drop_drag(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    w.seat.drag = .None
+    if d.client == NONE { return }
+    let c = d.over.client
+    if d.from.key == 0 {
+        if c != NONE { for k in drag_devices(w, c) { let to = w.to(c, k.id); scoot.wl_data_device.send_drop(mut w.clients[c].out, to) } }
+        let _ = leave_drag(mut w, d)
+        return
+    }
+    let taken = false
+    if d.offer != NONE && w.clients[c].offers[d.offer].accepted {
+        // Only since version 3 do the two agree on what is done with it.
+        let agrees = drag_devices(w, c).any { k => w.version(c, k.id) >= 3 }
+        taken = !agrees || w.clients[c].offers[d.offer].action != 0
+    }
+    if !taken {
+        let _ = leave_drag(mut w, d)
+        w.cancel(d.from)
+        return
+    }
+    w.clients[c].offers[d.offer].dropped = true
+    for k in drag_devices(w, c) { let to = w.to(c, k.id); scoot.wl_data_device.send_drop(mut w.clients[c].out, to) }
+    let to = w.to(d.from.client, w.clients[d.from.client].sources[d.from.source].object)
+    scoot.wl_data_source.send_dnd_drop_performed(mut w.clients[d.from.client].out, to)
+    // The offer goes on until the client is done with it.
+    say_leave(mut w, c)
+}
+
+pub fn World.data_offer_request(mut w: World, c: u32, id: u32, place: u32, r: scoot.wl_data_offer.Request, body: [u8]) {
+    let o = w.clients[c].offers[place]
+    match r {
+        .Receive { mime_type, fd } => {
+            if o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "it was finished"); w.closing.push(scoot.wire.number(fd)); return }
+            w.receive(c, place, mime_type.of(body), fd)
+        }
+        .Destroy => {
+            if o.drag && o.open && o.dropped && !o.finished && o.objects == 1 { w.cancel(o.from) }
+            w.drop_offer(c, id, place)
+        }
+        .Accept { mime_type, .. } => {
+            if o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "it was finished"); return }
+            if !o.drag || !o.open || !w.has_source(o.from) { return }
+            let mime = mime_type.of(body)
+            w.clients[c].offers[place].accepted = w.has_type(o.from, mime)
+            let to = w.to(o.from.client, w.clients[o.from.client].sources[o.from.source].object)
+            scoot.wl_data_source.send_target(mut w.clients[o.from.client].out, to, mime)
+        }
+        .Finish => {
+            if !o.drag { return }
+            if o.action == 0 || o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "nothing to finish"); return }
+            if !o.dropped || !o.open { return }
+            w.clients[c].offers[place].finished = true
+            if !w.has_source(o.from) || !o.accepted { return }
+            let to = w.to(o.from.client, w.clients[o.from.client].sources[o.from.source].object)
+            scoot.wl_data_source.send_dnd_finished(mut w.clients[o.from.client].out, to)
+        }
+        .SetActions { dnd_actions, preferred_action } => {
+            if o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "it was finished"); return }
+            if !o.drag || !o.open { return }
+            let wish = if preferred_action > 7 { 0 } else { preferred_action }
+            if wish & wish.wrapping_sub(1) != 0 { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_ACTION, "only one action can be preferred"); return }
+            if !w.has_source(o.from) { return }
+            let able = if dnd_actions > 7 { 0 } else { dnd_actions }
+            let chosen = choose(able & w.clients[o.from.client].sources[o.from.source].actions, wish)
+            if chosen == o.action { return }
+            w.clients[c].offers[place].action = chosen
+            for to in offers_at(w, c, place) { scoot.wl_data_offer.send_action(mut w.clients[c].out, to, chosen) }
+            tell_action(mut w, o.from, chosen)
+        }
+    }
+}

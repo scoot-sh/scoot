@@ -17,7 +17,7 @@ priv fn gpu_allowed() -> bool needs { std.sys.Env } { std.sys.Env.var("SCOOT_TES
 /// Clients do as they like; the GPU draws what changed, the CPU everything.
 priv fn draws_alike(seed: u64, mut g: scoot.glass.Gpu) -> (u64, str) needs { scoot.sys.Sys, scoot_gl.Driver, std.os.Libc } fails { std.os.Errno } {
     let t = std.tape.fresh(seed)
-    let p = Play { w: World.new(400, 300), honest: true }
+    let p = Play { w: World.new(400, 300), honest: true, fixed: true }
     p.w.keymap = -1
     for i in 0u32..2 { p.guests.push(greet(mut p.w, noise(i)?)) }
     let painter = scoot.paint.Painter.new(400, 300)

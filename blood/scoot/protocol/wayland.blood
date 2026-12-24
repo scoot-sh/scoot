@@ -443,7 +443,7 @@ pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds:
 
 pub fn send_target(mut out: scoot.wire.Out, to: scoot.wire.To, mime_type: [u8]) {
     out.begin(to.id, 0)
-    out.text(mime_type)
+    out.maybe_text(mime_type)
     out.end()
 }
 

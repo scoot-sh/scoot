@@ -1,0 +1,269 @@
+namespace scoot.world
+
+/// What the painter does for capture sessions, without the pixels: `card` is
+/// how large the pointer is.
+fn expose(mut w: World, version: u64, card: Extent) {
+    for o in 0..w.outputs.len() { w.outputs[o].version = version }
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0u32..w.clients[c].lenses.len().to_u32() {
+            let pointer = w.clients[c].lenses[i].pointer
+            if pointer { w.follow(c, i) }
+            if !w.lens_due(c, i) { continue }
+            let size = if pointer { card } else { sheet_of(w, w.clients[c].lenses[i].output) }
+            if w.clients[c].lenses[i].told is .None { w.tell_room(c, i, size) }
+            let f = w.clients[c].lenses[i].held
+            if f == NONE { continue }
+            if pointer && w.clients[c].lenses[i].told != .Some(size) { w.tell_room(c, i, size); w.fail_film(c, f, MISFIT); continue }
+            if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, MISFIT); continue }
+            if pointer { w.place_hotspot(c, i, Tip { x: 1, y: size.w }) }
+            w.film_ready(c, i, size)
+        }
+    }
+}
+
+priv fn sheet_of(w: World, output: u64) -> Extent { if w.output_at(output) is .Some(o) { Extent { w: w.outputs[o].width, h: w.outputs[o].height } } else { Extent {} } }
+
+/// Whether someone waits for a picture once the painter is at `version`.
+priv fn Stage.due(mut e: Stage, version: u64) -> bool {
+    e.w.outputs[0].version = version
+    e.w.any_due()
+}
+
+/// A step of a client that captures the screen or the pointer.
+fn usual_shot(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    let (sessions, frames, cursors) = (g.ids(.ExtImageCopyCaptureSessionV1), g.ids(.ExtImageCopyCaptureFrameV1), g.ids(.ExtImageCopyCaptureCursorSessionV1))
+    match t.pick(9) {
+        0 | 1 => if sessions.len() < 6 && !g.ids(.WlOutput).is_empty() {
+            let screens = g.ids(.WlOutput)
+            let source = g.fresh()
+            scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut g.out, ALBUM, source, screens[t.pick(screens.len())])
+            g.say(mut p.w)
+            if t.bool() { scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut g.out, CAMERA, g.fresh(), source, t.pick(2).to_u32()) } else {
+                let own = g.fresh()
+                scoot.ask.ext_image_copy_capture_manager_v1_create_pointer_cursor_session(mut g.out, CAMERA, own, source, POINTER)
+                g.say(mut p.w)
+                scoot.ask.ext_image_copy_capture_cursor_session_v1_get_capture_session(mut g.out, own, g.fresh())
+            }
+            scoot.ask.ext_image_capture_source_v1_destroy(mut g.out, source)
+        }
+        2 | 3 | 4 | 5 => if !sessions.is_empty() && frames.len() < 8 {
+            let f = g.fresh()
+            scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut g.out, sessions[t.pick(sessions.len())], f)
+            g.say(mut p.w)
+            let pool = g.fresh()
+            let (w, h): (i32, i32) = if t.bool() { (400i32, 300i32) } else { (8, 8 + t.pick(2).to_i32()) }
+            scoot.ask.wl_shm_create_pool(mut g.out, SHM, pool, descriptor(mut p), w * h * 4)
+            g.say(mut p.w)
+            let b = g.fresh()
+            scoot.ask.wl_shm_pool_create_buffer(mut g.out, pool, b, 0, w, h, w * 4, t.pick(2).to_u32())
+            g.say(mut p.w)
+            scoot.ask.wl_shm_pool_destroy(mut g.out, pool)
+            if t.pick(8) != 0 { scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut g.out, f, b) }
+            if t.pick(6) == 0 { scoot.ask.wl_buffer_destroy(mut g.out, b) }
+            scoot.ask.ext_image_copy_capture_frame_v1_capture(mut g.out, f)
+        }
+        6 => if !frames.is_empty() { scoot.ask.ext_image_copy_capture_frame_v1_destroy(mut g.out, frames[t.pick(frames.len())]) }
+        7 => if !sessions.is_empty() { scoot.ask.ext_image_copy_capture_session_v1_destroy(mut g.out, sessions[t.pick(sessions.len())]) }
+        _ => if !cursors.is_empty() { scoot.ask.ext_image_copy_capture_cursor_session_v1_destroy(mut g.out, cursors[t.pick(cursors.len())]) }
+    }
+}
+
+/// A session, a frame of it and what the frame is to be drawn in.
+priv fn Stage.shoots(mut e: Stage, session: u32, buffer: u32) -> u32 {
+    let f = e.g.fresh()
+    scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut e.g.out, session, f)
+    e.g.say(mut e.w)
+    if buffer != 0 { scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut e.g.out, f, buffer) }
+    scoot.ask.ext_image_copy_capture_frame_v1_capture(mut e.g.out, f)
+    f
+}
+
+priv fn Stage.camera(mut e: Stage, options: u32) -> u32 {
+    let source = e.g.fresh()
+    scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut e.g.out, ALBUM, source, SCREEN)
+    e.g.say(mut e.w)
+    let id = e.g.fresh()
+    scoot.ask.ext_image_copy_capture_manager_v1_create_session(mut e.g.out, CAMERA, id, source, options)
+    e.g.say(mut e.w)
+    id
+}
+
+/// A buffer as large as the output.
+priv fn Stage.sheet(mut e: Stage, fd: i32, w: i32, h: i32, format: u32) -> u32 {
+    let pool = e.g.fresh()
+    scoot.ask.wl_shm_create_pool(mut e.g.out, SHM, pool, fd, w * h * 4)
+    e.g.say(mut e.w)
+    let b = e.g.fresh()
+    scoot.ask.wl_shm_pool_create_buffer(mut e.g.out, pool, b, 0, w, h, w * 4, format)
+    e.g.say(mut e.w)
+    b
+}
+
+const CARD_SIZE: Extent = Extent { w: 8, h: 8 }
+
+test "a second picture waits until there is something new" {
+    let e = up()
+    let (id, b) = (e.camera(0), e.sheet(60, 400, 300, 1))
+    let f = e.shoots(id, b)
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.shots == [f] && !e.due(1)
+    let second = e.shoots(id, b)
+    e.w.point(1, 40.0, 40.0)
+    assert e.go() == "" && !e.due(1) && e.due(2)
+    // One at a time.
+    let third = e.shoots(id, b)
+    assert e.go() == "" && e.g.shots == [f, third]
+    expose(mut e.w, 2, CARD_SIZE)
+    assert e.go() == "" && e.g.shots == [f, third, second]
+}
+
+test "with the pointer on it, the pointer is news too" {
+    let e = up()
+    let (id, b) = (e.camera(1), e.sheet(60, 400, 300, 1))
+    let _ = e.shoots(id, b)
+    assert e.go() == ""
+    expose(mut e.w, 1, CARD_SIZE)
+    let _ = e.shoots(id, b)
+    assert e.go() == "" && !e.due(1)
+    e.w.point(1, 40.0, 40.0)
+    assert e.due(1)
+}
+
+test "a buffer that does not fit gets no picture" {
+    let e = up()
+    let (id, small) = (e.camera(0), e.sheet(60, 399, 300, 1))
+    let a = e.shoots(id, small)
+    let b = e.shoots(id, 0)
+    assert e.go() == "" && e.g.shots == [a, b] && !e.due(1)
+    // Its buffer goes while it waits; then its session.
+    let right = e.sheet(61, 400, 300, 1)
+    let c = e.shoots(id, right)
+    assert e.go() == "" && e.due(1)
+    scoot.ask.wl_buffer_destroy(mut e.g.out, right)
+    assert e.go() == "" && e.g.shots == [a, b, c] && !e.due(1)
+    let other = e.sheet(62, 400, 300, 0)
+    let d = e.shoots(id, other)
+    scoot.ask.ext_image_copy_capture_session_v1_destroy(mut e.g.out, id)
+    assert e.go() == "" && e.g.shots == [a, b, c, d] && e.w.lenses == 0
+}
+
+test "the pointer's own session follows it" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    let (source, own, id) = (e.g.fresh(), e.g.fresh() + 1, e.g.fresh() + 2)
+    scoot.ask.ext_output_image_capture_source_manager_v1_create_source(mut e.g.out, ALBUM, source, SCREEN)
+    e.g.say(mut e.w)
+    scoot.ask.ext_image_copy_capture_manager_v1_create_pointer_cursor_session(mut e.g.out, CAMERA, own, source, POINTER)
+    e.g.say(mut e.w)
+    assert e.go() == "" && !e.due(1)
+    scoot.ask.ext_image_copy_capture_cursor_session_v1_get_capture_session(mut e.g.out, own, id)
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    // It is told where the pointer is when it has seen it.
+    assert e.go() == "" && e.g.near.is_empty() && !e.due(1)
+    let b = e.sheet(60, 8, 8, 0)
+    let f = e.shoots(id, b)
+    assert e.go() == ""
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.shots == [f] && e.g.near == [own]
+    e.w.point(1, 41.0, 40.0)
+    assert e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert !e.due(1)
+    // It hides, and comes back.
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered, 0, 0, 0)
+    assert e.go() == "" && e.due(1)
+    expose(mut e.w, 1, CARD_SIZE)
+    assert e.go() == "" && e.g.near.is_empty()
+    // Solid pixels will not do for a pointer.
+    let g = e.shoots(id, e.sheet(61, 8, 8, 1))
+    assert e.go() == "" && e.g.shots == [f, g]
+    scoot.ask.ext_image_copy_capture_cursor_session_v1_get_capture_session(mut e.g.out, own, e.g.fresh())
+    assert e.verdict() == (own, scoot.ext_image_copy_capture_cursor_session_v1.ERROR_DUPLICATE_SESSION)
+}
+
+test "sessions and frames have an end" {
+    let e = up()
+    for _ in 0..MAX_LENSES + 1 { let _ = e.camera(0) }
+    assert e.go() == "" && e.w.lenses.to_u64() == MAX_LENSES
+    for _ in 0..MAX_LENSES - 1 { let _ = e.camera(0) }
+    assert e.go() == ""
+    let _ = e.camera(0)
+    assert e.verdict() == (CAMERA, 0)
+    let o = up()
+    let id = o.camera(0)
+    for _ in 0..MAX_FILMS { scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o.g.out, id, o.g.fresh()); o.g.say(mut o.w) }
+    assert o.go() == ""
+    scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut o.g.out, id, o.g.fresh())
+    assert o.verdict() == (id, scoot.ext_image_copy_capture_session_v1.ERROR_DUPLICATE_FRAME)
+}
+
+/// The pixels of a memory file.
+priv fn drawn_in(fd: i32, n: u64) -> Vec<u8> needs { scoot.sys.Sys } {
+    let out: Vec<u8> = Vec.zeroed_u8(n)
+    let _ = scoot.sys.Sys.pread(fd, mut out, 0) ?? 0
+    out
+}
+
+test "pictures come out as the frame is, with and without the pointer" {
+    provide { scoot.sys.Sys, std.os.Libc, std.sys.Host } { pictures()? }
+}
+
+priv fn pictures() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+    let e = up()
+    e.w.look.background = 0x8040_2010
+    e.w.point(1, 200.0, 150.0)
+    let painter = scoot.paint.Painter.new(400, 300)
+    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
+    let files: Vec<i32> = []
+    for _ in 0..4 { files.push(scoot.sys.sealed_not(480_000)?) }
+    let (bare, dressed) = (e.camera(0), e.camera(1))
+    let _ = e.shoots(bare, e.sheet(files[0], 400, 300, 0))
+    let _ = e.shoots(dressed, e.sheet(files[1], 400, 300, 0))
+    let solid = e.camera(0)
+    let _ = e.shoots(solid, e.sheet(files[2], 400, 300, 1))
+    // A file that cannot be written to.
+    let locked = scoot.sys.sealed(Vec.zeroed_u8(480_000))?
+    let other = e.camera(0)
+    let refused = e.shoots(other, e.sheet(locked, 400, 300, 1))
+    assert e.go() == ""
+    // The window's pixels are not there; only the ground is.
+    e.w.windows.clear()
+    e.w.stack.clear()
+    painter.draw(mut e.w)
+    painter.shoot(mut e.w, mut shapes)
+    assert e.g.hear(mut e.w) == "" && e.g.shots.len() == 4 && e.g.shots.contains(refused)
+    let ground = std.bytes.load_u32_le(painter.frame, 0)
+    let (a, b, c) = (drawn_in(files[0], 480_000), drawn_in(files[1], 480_000), drawn_in(files[2], 480_000))
+    assert a == painter.frame && ground >> 24 == 0x80
+    let (differ, tip): (u64, u64) = (0, (150 * 400 + 200) * 4)
+    for i in 0u64..120_000 {
+        if std.bytes.load_u32_le(b, i * 4) != ground { differ += 1 }
+        assert std.bytes.load_u32_le(c, i * 4) == ground | 0xff00_0000
+    }
+    assert differ > 50 && differ < 400 && std.bytes.load_u32_le(b, tip) >> 24 > 0x80
+    for fd in files { scoot.sys.close(fd) }
+    scoot.sys.close(locked)
+    painter.close()
+}
+
+test "a buffer too low is refused as one too narrow is" {
+    let e = up()
+    let id = e.camera(0)
+    for (w, h) in [(400i32, 299i32), (399, 300)] {
+        let b = e.sheet(60 + w, w, h, 1)
+        let f = e.shoots(id, b)
+        assert e.go() == "" && e.g.heard.contains((f, 4, MISFIT))
+    }
+}
+
+test "a picture that waits hears it when its output goes" {
+    let e = up()
+    let _ = e.w.add_output("two", 200, 100, WHOLE, .None)
+    let (id, b) = (e.camera(0), e.sheet(60, 400, 300, 1))
+    let f = e.shoots(id, b)
+    assert e.go() == ""
+    assert e.w.remove_output(1) && e.go() == "" && e.g.heard.contains((f, 4, STOPPED)) && e.g.times(id, 5) == 1
+    e.w.tidings.clear()
+}

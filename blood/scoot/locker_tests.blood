@@ -1,0 +1,77 @@
+/// The lock through the whole server, with a client that locks.
+namespace scoot.server
+
+const LOCK: u32 = 14
+
+/// What a locker without pictures says.
+priv fn locks() -> Vec<u8> {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_registry_bind(mut o, 2, 28, b"ext_session_lock_manager_v1", 1, 13)
+    scoot.ask.ext_session_lock_manager_v1_lock(mut o, 13, LOCK)
+    o.bytes
+}
+
+priv fn unlocks() -> Vec<u8> { let o = scoot.wire.Out {}; scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut o, LOCK); o.bytes }
+
+priv fn Room.says(mut r: Room, bytes: Vec<u8>) needs { Machine, std.Unsafe } {
+    tell(mut r.message, r.guest, bytes, 0, -1)
+    r.house.run()
+}
+
+test "behind a lock only what may be done is done" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[switcher]\ncommand = []\n[binds]\nx = { action = \"cycle-column-width\", repeat = true }\nq = \"spawn sleep 9\"\n\"scroll-up\" = \"spawn sleep 9\"\na = { action = \"spawn sleep 9\", allow_when_locked = true }\n")?
+        // A held key and an open switcher end with the lock.
+        r.house.server.press(scoot.keys.ALT, true)
+        r.tap(TAB)
+        r.house.server.press(scoot.keys.ALT, false)
+        r.house.server.press(X, true)
+        assert r.house.server.hands.due() is .Some(_)
+        r.says(locks())
+        assert r.house.server.world.guard.state is .Closed && r.house.server.hands.due() is .None && !r.house.server.cycle.is_open()
+        r.house.server.press(X, false)
+        let said = r.house.asks("{\"type\":\"locked\"}")?
+        assert said.contains("true")
+        assert r.house.asks("{\"type\":\"action\",\"action\":\"toggle_floating\"}")?.contains("refused: the session is locked")
+        assert !r.house.asks("{\"type\":\"action\",\"action\":\"lock\"}")?.contains("error")
+        r.tap(Q)
+        r.house.server.spin(click(-1))
+        assert r.house.server.children.is_empty()
+        r.tap(30)
+        assert r.house.server.children.len() == 1
+        assert r.house.asks("{\"type\":\"key\",\"keys\":\"a\"}")?.contains("true")
+        r.says(unlocks())
+        assert !r.house.server.world.guard.is_shut() && r.house.asks("{\"type\":\"locked\"}")?.contains("false")
+        r.close()
+    } }
+}
+
+test "the last light goes out once the session is locked, or its locker is gone" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[lock]\nidle_timeout = 900\ncommand = [\"sleep\", \"30\"]\n")?
+        r.house.server.power(1, false)
+        assert r.house.server.world.outputs[0].powered && r.house.server.dark == [1] && r.house.server.children.len() == 1
+        // Asked twice, one locker is enough; asked for light, nothing goes out.
+        r.house.server.power(1, false)
+        assert r.house.server.children.len() == 1
+        r.house.server.power(1, true)
+        assert r.house.server.dark.is_empty()
+        r.house.server.power(1, false)
+        r.says(locks())
+        assert !r.house.server.world.outputs[0].powered && r.house.server.dark.is_empty()
+        r.says(unlocks())
+        r.house.server.power(1, true)
+        // A locker that ends without a lock: off all the same.
+        r.house.server.options.lock = ["true"]
+        r.house.server.power(1, false)
+        let end = std.perf.now_ns() + 5_000_000_000
+        while r.house.server.world.outputs[0].powered && std.perf.now_ns() < end { r.house.run() }
+        assert !r.house.server.world.outputs[0].powered
+        r.house.server.power(1, true)
+        // And one that is not there does not hold it at all.
+        r.house.server.options.lock = ["/nowhere/at/all"]
+        r.house.server.power(1, false)
+        assert !r.house.server.world.outputs[0].powered
+        r.close()
+    } }
+}

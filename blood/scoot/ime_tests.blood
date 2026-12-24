@@ -1,0 +1,245 @@
+namespace scoot.world
+
+struct Composing { e: Stage, m: Guest, input: u32, method: u32 }
+
+/// A window that has the keyboard and a text input, and an input method that
+/// is another client.
+priv fn composing() -> Composing {
+    let e = up()
+    let input = e.g.fresh()
+    scoot.ask.zwp_text_input_manager_v3_get_text_input(mut e.g.out, TEXTS, input, SEAT)
+    assert e.go() == ""
+    // Nobody composes: nothing is said, and what is asked is forgotten.
+    assert e.g.times(input, 0) == 0
+    scoot.ask.zwp_text_input_v3_enable(mut e.g.out, input)
+    scoot.ask.zwp_text_input_v3_commit(mut e.g.out, input)
+    assert e.go() == "" && e.w.ime.writer == NONE
+    let m = greet(mut e.w, 60)
+    let method = m.fresh()
+    scoot.ask.zwp_input_method_manager_v2_get_input_method(mut m.out, TYPIST, SEAT, method)
+    m.say(mut e.w)
+    assert m.hear(mut e.w) == "" && e.go() == "" && e.g.times(input, 0) == 1
+    Composing { e, m, input, method }
+}
+
+/// Both say what they have to, and hear what there is.
+priv fn Composing.go(mut d: Composing) -> str {
+    let why = d.e.go()
+    d.m.say(mut d.e.w)
+    d.e.w.settle()
+    if why.is_empty() { why = d.m.hear(mut d.e.w) }
+    if why.is_empty() { why = d.e.g.hear(mut d.e.w) }
+    if why.is_empty() { why = fault(d.e.w) }
+    why
+}
+
+priv fn Composing.turn_on(mut d: Composing) {
+    scoot.ask.zwp_text_input_v3_enable(mut d.e.g.out, d.input)
+    scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+    d.e.g.say(mut d.e.w)
+}
+
+/// The events of an object, in order.
+priv fn said(g: Guest, id: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for x in g.heard { if x.0 == id { out.push(x.1) } }
+    out
+}
+
+test "text goes from the input method to the text input that is on" {
+    let d = composing()
+    scoot.ask.zwp_text_input_v3_enable(mut d.e.g.out, d.input)
+    scoot.ask.zwp_text_input_v3_set_surrounding_text(mut d.e.g.out, d.input, b"hello", 5, 5)
+    scoot.ask.zwp_text_input_v3_set_content_type(mut d.e.g.out, d.input, 0xffff, 99)
+    assert d.go() == "" && said(d.m, d.method).is_empty()
+    scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+    d.e.g.say(mut d.e.w)
+    let kinds = d.e.w.clients[d.m.c].out.bytes.len()
+    assert d.m.hear(mut d.e.w) == "" && kinds > 0 && said(d.m, d.method) == [0u32, 2, 4, 5]
+    assert d.m.heard.any({ x => x == (d.method, 4, 0x3ff) })
+    // It answers what it was told last, so the answer names the commit.
+    scoot.ask.zwp_input_method_v2_set_preedit_string(mut d.m.out, d.method, b"wor", 0, 3)
+    scoot.ask.zwp_input_method_v2_commit(mut d.m.out, d.method, 1)
+    d.m.say(mut d.e.w)
+    assert d.e.g.hear(mut d.e.w) == "" && said(d.e.g, d.input) == [2u32, 5] && d.e.g.heard.contains((d.input, 5, 2))
+    // The text changed meanwhile: that answer counts for nothing.
+    scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+    d.e.g.say(mut d.e.w)
+    scoot.ask.zwp_input_method_v2_commit_string(mut d.m.out, d.method, b"world")
+    scoot.ask.zwp_input_method_v2_delete_surrounding_text(mut d.m.out, d.method, 1, 0)
+    scoot.ask.zwp_input_method_v2_commit(mut d.m.out, d.method, 1)
+    d.m.say(mut d.e.w)
+    assert d.e.g.hear(mut d.e.w) == "" && said(d.e.g, d.input) == [3u32, 4, 5] && d.e.g.heard.contains((d.input, 5, 0))
+    scoot.ask.zwp_text_input_v3_disable(mut d.e.g.out, d.input)
+    scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+    d.e.g.say(mut d.e.w)
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, d.method) == [5u32, 1, 5]
+    scoot.ask.zwp_input_method_v2_commit_string(mut d.m.out, d.method, b"late")
+    d.m.say(mut d.e.w)
+    assert d.e.g.hear(mut d.e.w) == "" && said(d.e.g, d.input).is_empty() && fault(d.e.w) == ""
+}
+
+test "the keyboard leaving, or either end going, ends the composing" {
+    let d = composing()
+    d.turn_on()
+    // Another client's window comes and takes the keyboard.
+    let (s, x, _) = d.m.open(mut d.e.w)
+    d.m.show(mut d.e.w, s, x, SMALL)
+    assert d.m.hear(mut d.e.w) == "" && d.e.g.hear(mut d.e.w) == "" && fault(d.e.w) == ""
+    assert said(d.m, d.method).contains(1) && said(d.e.g, d.input) == [1u32] && d.e.w.ime.writer == NONE
+    // Asked while the keyboard is away, it stays off.
+    d.turn_on()
+    assert d.e.w.ime.writer == NONE && fault(d.e.w) == ""
+    let _ = d.e.w.act(.CloseFocused)
+    scoot.ask.wl_surface_attach(mut d.m.out, s, 0, 0, 0)
+    scoot.ask.wl_surface_commit(mut d.m.out, s)
+    let _ = d.e.w.act(.FocusColumn { dir: .Left })
+    assert d.go() == ""
+    d.turn_on()
+    assert d.e.w.ime.writer == d.e.g.c && d.m.hear(mut d.e.w) == ""
+    // The input method dies under it.
+    d.e.w.part(d.m.c)
+    assert d.e.go() == "" && said(d.e.g, d.input) == [1u32] && d.e.w.ime.id == 0
+}
+
+test "there is one input method, and the next one after it" {
+    let d = composing()
+    let second = d.m.fresh()
+    scoot.ask.zwp_input_method_manager_v2_get_input_method(mut d.m.out, TYPIST, SEAT, second)
+    d.m.say(mut d.e.w)
+    assert d.m.hear(mut d.e.w) == "" && d.m.times(second, 6) == 1 && d.e.w.ime.id == d.method
+    // What the one that is not does has no effect.
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, second, d.m.fresh())
+    scoot.ask.zwp_input_method_v2_destroy(mut d.m.out, second)
+    assert d.go() == "" && d.e.w.ime.grab == 0 && d.e.w.ime.id == d.method
+    scoot.ask.zwp_input_method_v2_destroy(mut d.m.out, d.method)
+    d.m.say(mut d.e.w)
+    assert d.e.g.hear(mut d.e.w) == "" && d.e.g.times(d.input, 1) == 1 && d.e.w.ime.id == 0
+    let third = d.m.fresh()
+    scoot.ask.zwp_input_method_manager_v2_get_input_method(mut d.m.out, TYPIST, SEAT, third)
+    d.m.say(mut d.e.w)
+    assert d.m.hear(mut d.e.w) == "" && d.m.times(third, 6) == 0 && d.e.g.hear(mut d.e.w) == "" && d.e.g.times(d.input, 0) == 1
+}
+
+test "a grab takes the keys, and each goes up where it went down" {
+    let d = composing()
+    d.e.w.key(1, 30, true)
+    let grab = d.m.fresh()
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, d.method, grab)
+    d.m.say(mut d.e.w)
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [3u32, 0, 2]
+    let _ = d.e.g.hear(mut d.e.w)
+    d.e.w.key(2, 31, true)
+    d.e.w.set_mods([1, 0, 0, 0])
+    d.e.w.key(3, 30, false)
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32, 2]
+    assert d.e.g.hear(mut d.e.w) == "" && said(d.e.g, KEYBOARD) == [3u32]
+    // Let go, the window hears of the modifiers it missed.
+    scoot.ask.zwp_input_method_keyboard_grab_v2_release(mut d.m.out, grab)
+    d.m.say(mut d.e.w)
+    assert d.e.g.hear(mut d.e.w) == "" && said(d.e.g, KEYBOARD) == [4u32] && fault(d.e.w) == ""
+}
+
+test "its popup lies under the line, or over it, and always on the output" {
+    let d = composing()
+    let s = d.m.fresh()
+    scoot.ask.wl_compositor_create_surface(mut d.m.out, COMPOSITOR, s)
+    d.m.say(mut d.e.w)
+    let popup = d.m.fresh()
+    scoot.ask.zwp_input_method_v2_get_input_popup_surface(mut d.m.out, d.method, popup, s)
+    scoot.ask.wl_surface_attach(mut d.m.out, s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut d.m.out, s)
+    assert d.go() == "" && !d.e.w.stack.any({ r => r.spot.client == d.m.c })
+    // The window begins at (12, 12), the popup is 50 by 40.
+    for (x, y, left, top) in [(10i32, 20i32, 22i64, 48i64), (380, 20, 350, 48), (10, 250, 22, 222), (-500, 0, 0, 28)] {
+        scoot.ask.zwp_text_input_v3_enable(mut d.e.g.out, d.input)
+        scoot.ask.zwp_text_input_v3_set_cursor_rectangle(mut d.e.g.out, d.input, x, y, 2, 16)
+        scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+        assert d.go() == ""
+        let r = d.e.w.stack[d.e.w.stack.len() - 1]
+        assert r.spot.client == d.m.c && r.x + r.dx == left && r.y + r.dy == top
+        assert d.m.heard.any({ k => k == (popup, 0, (12 + x - left.to_i32()).to_u32()) })
+    }
+    scoot.ask.zwp_text_input_v3_disable(mut d.e.g.out, d.input)
+    scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+    assert d.go() == "" && !d.e.w.stack.any({ r => r.spot.client == d.m.c })
+    // A window's surface cannot be one.
+    scoot.ask.zwp_input_method_manager_v2_get_input_method(mut d.e.g.out, TYPIST, SEAT, d.e.g.fresh())
+    let other = d.e.g.fresh()
+    d.e.g.say(mut d.e.w)
+    scoot.ask.zwp_input_method_v2_get_input_popup_surface(mut d.e.g.out, other, d.e.g.fresh(), d.e.s)
+    assert d.e.verdict() == (other, 0)
+}
+
+test "neither end can drown the other" {
+    let d = composing()
+    let long: Vec<u8> = Vec.zeroed_u8(4000)
+    for i in 0..4000 { long[i] = 65 }
+    for _ in 0..3000 {
+        scoot.ask.zwp_text_input_v3_enable(mut d.e.g.out, d.input)
+        scoot.ask.zwp_text_input_v3_set_surrounding_text(mut d.e.g.out, d.input, long, 0, 0)
+        scoot.ask.zwp_text_input_v3_commit(mut d.e.g.out, d.input)
+        d.e.g.say(mut d.e.w)
+        d.e.g.say(mut d.e.w)
+    }
+    assert !d.e.w.clients[d.m.c].out.over && d.m.hear(mut d.e.w) == ""
+    for _ in 0..3000 {
+        scoot.ask.zwp_input_method_v2_commit_string(mut d.m.out, d.method, long)
+        d.m.say(mut d.e.w)
+    }
+    assert !d.e.w.clients[d.e.g.c].out.over && d.e.g.hear(mut d.e.w) == ""
+}
+
+test "behind a lock an input method hears nothing but the end of what it held" {
+    let d = composing()
+    d.turn_on()
+    let grab = d.m.fresh()
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, d.method, grab)
+    assert d.go() == ""
+    d.e.w.key(1, 30, true)
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32]
+    let l = greet(mut d.e.w, 61)
+    let input = l.fresh()
+    scoot.ask.zwp_text_input_manager_v3_get_text_input(mut l.out, TEXTS, input, SEAT)
+    l.say(mut d.e.w)
+    let _ = l.locks(mut d.e.w)
+    assert d.go() == "" && d.e.w.seat.keyboard.client == l.c && l.hear(mut d.e.w) == "" && l.times(input, 0) == 0
+    d.e.w.key(2, 31, true)
+    d.e.w.key(3, 31, false)
+    d.e.w.key(4, 30, false)
+    d.e.w.set_mods([1, 0, 0, 0])
+    assert l.hear(mut d.e.w) == "" && l.times(KEYBOARD, 3) == 2
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32] && d.go() == ""
+    d.e.w.tidings.clear()
+}
+
+/// An input method and those it types for, for the model of the whole.
+fn usual_typing(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    let (inputs, methods) = (g.ids(.ZwpTextInputV3), g.ids(.ZwpInputMethodV2))
+    match t.pick(8) {
+        0 => if methods.is_empty() { scoot.ask.zwp_input_method_manager_v2_get_input_method(mut g.out, TYPIST, SEAT, g.fresh()) }
+        1 => if inputs.len() < 3 { scoot.ask.zwp_text_input_manager_v3_get_text_input(mut g.out, TEXTS, g.fresh(), SEAT) }
+        2 | 3 | 4 => for id in inputs {
+            if t.bool() { continue }
+            if t.pick(4) == 0 { scoot.ask.zwp_text_input_v3_disable(mut g.out, id) } else { scoot.ask.zwp_text_input_v3_enable(mut g.out, id) }
+            if t.bool() { scoot.ask.zwp_text_input_v3_set_cursor_rectangle(mut g.out, id, t.pick(400).to_i32(), t.pick(300).to_i32(), 2, 16) }
+            if t.bool() { scoot.ask.zwp_text_input_v3_set_surrounding_text(mut g.out, id, b"some text", 4, 4) }
+            scoot.ask.zwp_text_input_v3_commit(mut g.out, id)
+        }
+        5 => for id in methods {
+            scoot.ask.zwp_input_method_v2_commit_string(mut g.out, id, b"word")
+            scoot.ask.zwp_input_method_v2_commit(mut g.out, id, if t.bool() { p.w.ime.told } else { 0 })
+        }
+        6 => for id in methods { scoot.ask.zwp_input_method_v2_grab_keyboard(mut g.out, id, g.fresh()); g.say(mut p.w) }
+        _ => for id in methods {
+            if g.ids(.WlSurface).len() > 11 { continue }
+            let s = g.fresh()
+            scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+            g.say(mut p.w)
+            scoot.ask.zwp_input_method_v2_get_input_popup_surface(mut g.out, id, g.fresh(), s)
+            let buffers = g.ids(.WlBuffer)
+            if !buffers.is_empty() { scoot.ask.wl_surface_attach(mut g.out, s, buffers[0], 0, 0) }
+            scoot.ask.wl_surface_commit(mut g.out, s)
+        }
+    }
+}

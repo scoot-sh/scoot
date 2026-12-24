@@ -3,6 +3,8 @@ namespace scoot.world
 
 pub struct Window {
     pub id: u64
+    /// The output it is on.
+    pub output: u64 = 0
     pub client: u32
     pub surface: u32
     pub toplevel: u32
@@ -22,6 +24,8 @@ pub struct Window {
     pub parent: u64 = 0
     /// `New` until its first commit; then it may be told a size.
     pub phase: Phase = .New
+    /// Whether it floats was settled.
+    pub decided: bool = false
     /// Owed a configure even when nothing changed.
     pub owed: bool = false
     pub told: Option<Told> = .None
@@ -126,8 +130,8 @@ priv fn open_window(mut w: World, c: u32, xdg: u32, id: u32, s: u32) {
     let window = w.last_window
     w.clients[c].surfaces[s].role = .Toplevel
     w.clients[c].surfaces[s].shell = window
-    w.windows.push(Window { id: window, client: c, surface: s, toplevel: id })
-    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(OUTPUT), focus: true })
+    w.windows.push(Window { id: window, client: c, surface: s, toplevel: id, output: w.outputs[w.here()].id })
+    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(core_id(w.outputs[w.here()].id)), focus: true })
     w.relayout = true
     w.relisted = true
 }
@@ -176,7 +180,10 @@ pub fn World.toplevel_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xd
         .SetMinSize { width, height } => if width < 0 || height < 0 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_SIZE, "a negative size") } else { w.windows[i].next_min = Extent { w: width.to_i64(), h: height.to_i64() } }
         .SetMaximized => { w.cover(i, .MaximizeRequested { id: window, maximized: true }) }
         .UnsetMaximized => { w.cover(i, .MaximizeRequested { id: window, maximized: false }) }
-        .SetFullscreen { .. } => { w.cover(i, .FullscreenRequested { id: window, fullscreen: true }) }
+        .SetFullscreen { output } => {
+            w.go_to(i, output)
+            w.cover(i, .FullscreenRequested { id: window, fullscreen: true })
+        }
         .UnsetFullscreen => { w.cover(i, .FullscreenRequested { id: window, fullscreen: false }) }
         .Resize { edges, .. } => if edges > 10 || edges == 3 || edges == 7 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_RESIZE_EDGE, "no such edge") }
         // There is no one to drag it, no menu to show, nowhere to minimize to.
@@ -201,6 +208,16 @@ priv fn rename(mut w: World, i: u64) {
     w.relisted = true
 }
 
+/// The window with the keyboard goes to the output it wants to cover.
+fn World.go_to(mut w: World, i: u64, output: scoot.wire.Ref) {
+    if w.guard.is_shut() || output.id == 0 || w.output_at(output.slot.to_u64()) is .None { return }
+    let to = core_id(output.slot.to_u64())
+    if w.layout.focused_window() != .Some(scoot_core.WindowId { n: w.windows[i].id }) || w.layout.focused_output() == .Some(to) { return }
+    let _ = w.layout.handle_action(.MoveFocusedWindowToOutput(to))
+    w.relayout = true
+    w.relisted = true
+}
+
 /// Passes on a window's own wish, which is always answered.
 pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
     let _ = w.layout.handle_event(move event)
@@ -211,7 +228,7 @@ pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
 
 /// The size limits and parent the layout should know.
 priv fn tell_layout(mut w: World, i: u64) {
-    let room = (w.layout.usable_area(OUTPUT) ?? w.area()).inset(w.layout.config().gap)
+    let room = w.usable(w.output_at(w.windows[i].output) ?? w.here()).inset(w.layout.config().gap)
     let x: view Window = w.windows[i]
     let info = scoot_core.WindowInfo {
         min: scoot_core.Size { w: std.num.min(x.min.w, room.w.to_i64()).to_i32(), h: std.num.min(x.min.h, room.h.to_i64()).to_i32() }
@@ -228,12 +245,13 @@ priv fn is_early(x: Surface) -> bool { x.pending.brings() != NONE && x.acked is 
 /// Whether the shells let a commit of `s` through.
 pub fn World.shell_allows(mut w: World, c: u32, s: u32) -> bool {
     let xdg = w.clients[c].surfaces[s].xdg
-    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && is_early(w.clients[c].surfaces[s]) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) }
+    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && is_early(w.clients[c].surfaces[s]) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) } else if w.clients[c].surfaces[s].role is .Lock { w.pane_allows(c, s) }
     !w.clients[c].failed
 }
 
 /// The shell's part of a commit that has just taken effect.
 pub fn World.shell_commit(mut w: World, c: u32, s: u32) {
+    if w.clients[c].surfaces[s].role is .Lock { w.pane_commit(c, s); return }
     if w.clients[c].surfaces[s].shell == 0 { return }
     if w.clients[c].surfaces[s].next_geometry != w.clients[c].surfaces[s].geometry {
         w.clients[c].surfaces[s].geometry = w.clients[c].surfaces[s].next_geometry
@@ -264,14 +282,15 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
         w.windows[i].phase = .Asked
+        // Before it is told its first size.
+        if !w.windows[i].decided { decide(mut w, i) }
         w.windows[i].owed = true
         w.owing = true
         // It may have the keyboard from now on.
         w.moved = true
     } else if has && w.windows[i].phase is .Asked {
         w.windows[i].phase = .Shown
-        w.moved = true
-    }
+        w.moved = true    }
     // The size it took for the one it was asked: the layout learns from it.
     if has && w.clients[c].surfaces[s].acked != w.clients[c].surfaces[s].drawn {
         w.clients[c].surfaces[s].drawn = w.clients[c].surfaces[s].acked

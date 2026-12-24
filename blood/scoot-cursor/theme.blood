@@ -1,0 +1,121 @@
+/// The cursor theme the machine has, as every other program finds it.
+namespace scootcursor
+
+/// Larger is no cursor.
+const MOST: u64 = 64 << 20
+
+/// Where to look, from the environment's variables of the same names; empty
+/// for one that is not set.
+pub fn search(home: str, xcursor_path: str, data_home: str, data_dirs: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !xcursor_path.is_empty() {
+        for p in std.text.split(xcursor_path, ":") { if at_home(p, home) is .Some(q) { out.push(q.clone()) } }
+        return out
+    }
+    if !data_home.is_empty() {
+        if at_home(data_home, home) is .Some(p) { out.push("${p}/icons") }
+    } else if !home.is_empty() { out.push("${home}/.local/share/icons") }
+    if !home.is_empty() { out.push("${home}/.icons") }
+    let dirs = if data_dirs.is_empty() { "/usr/local/share:/usr/share" } else { data_dirs.clone() }
+    for p in std.text.split(dirs, ":") { if at_home(p, home) is .Some(q) { out.push("${q}/icons") } }
+    out.push("/usr/share/pixmaps")
+    if !home.is_empty() { out.push("${home}/.cursors") }
+    out.push("/usr/share/cursors/xorg-x11")
+    out
+}
+
+/// `~` is the home folder, and nothing where there is none.
+fn at_home(path: str, home: str) -> Option<str> {
+    if path.is_empty() { return .None }
+    if path != "~" && !path.starts_with("~/") { return .Some(path.clone()) }
+    if home.is_empty() { return .None }
+    .Some("${home}${std.text.from_utf8_lossy(std.bytes.of_str(path)[1..])}")
+}
+
+/// The first theme an index.theme names as the one it adds to.
+pub fn parent(index: str) -> Option<str> {
+    for line in std.text.split(index, "\n") {
+        if !line.starts_with("Inherits") { continue }
+        let rest = std.text.from_utf8_lossy(std.bytes.of_str(line)[8..])
+        let value = rest.trim()
+        if !value.starts_with("=") { continue }
+        for name in std.text.split_whitespace(value.replace("=", " ").replace(",", " ").replace(";", " ")) { return .Some(name.clone()) }
+    }
+    .None
+}
+
+/// The file of the first of `names` that `theme` has, or a theme it adds to.
+fn find(dirs: [str], theme: str, names: str) -> Option<str> needs { std.sys.Fs } {
+    // The names are few and a chain of themes is short, so each walk is new.
+    for name in std.text.split(names, " ") {
+        let been: Vec<str> = []
+        if walk(dirs, theme, name, mut been) is .Some(p) { return .Some(p.clone()) }
+    }
+    .None
+}
+
+fn walk(dirs: [str], theme: str, name: str, mut been: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    been.push(theme.clone())
+    for d in dirs { if kind_of("${d}/${theme}/cursors/${name}") is .Some(.File) { return .Some("${d}/${theme}/cursors/${name}") } }
+    for d in dirs {
+        if !(kind_of("${d}/${theme}") is .Some(.Dir)) { continue }
+        let index = std.sys.Fs.read_text("${d}/${theme}/index.theme") catch { _ => "" }
+        let next = parent(index) ?? "default"
+        if been.contains(next) { continue }
+        if walk(dirs, next, name, mut been) is .Some(p) { return .Some(p.clone()) }
+    }
+    .None
+}
+
+/// What a path is, links followed.
+fn kind_of(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(std.sys.Fs.resolve(path) catch { _ => return .None }) catch { _ => return .None }
+    .Some(s.kind)
+}
+
+/// A shape at the size that was asked for.
+struct Kept { shape: u32, size: i64, picture: Picture }
+
+/// Every shape that was shown, drawn or read once.
+pub struct Cursors {
+    dirs: Vec<str>
+    /// Empty when there is none.
+    theme: str
+    color: u32
+    kept: Vec<Kept> = []
+}
+
+/// Shapes times sizes; more than anybody has on their outputs.
+const KEEP: u64 = 64
+
+/// `theme` if it has at least an arrow, else Mocu in `color`.
+pub fn Cursors.new(move dirs: Vec<str>, theme: str, color: u32) -> Cursors needs { std.sys.Fs } {
+    let has = !theme.is_empty() && find(dirs, theme, SHAPES[ARROW].names) is .Some(_)
+    Cursors { dirs, theme: if has { theme.clone() } else { "" }, color }
+}
+
+pub fn Cursors.has_theme(c: Cursors) -> bool { !c.theme.is_empty() }
+
+/// The picture of `shape` for a pointer `size` pixels high. A theme's may be
+/// of another size.
+pub fn Cursors.get(mut c: Cursors, shape: u32, size: i64) -> view Picture needs { std.sys.Fs } {
+    let i = c.kept.find_index({ k => k.shape == shape && k.size == size }) ?? c.make(shape, size)
+    c.kept[i].picture
+}
+
+fn Cursors.make(mut c: Cursors, shape: u32, size: i64) -> u64 needs { std.sys.Fs } {
+    let which: view Shape = SHAPES[(if shape < COUNT { shape } else { ARROW }).to_u64()]
+    let themed: Option<Picture> = if c.theme.is_empty() { .None } else { from_theme(c.dirs, c.theme, which.names, size) }
+    let picture = if move themed is .Some(p) { p } else { draw(which.drawing, size, c.color) }
+    if c.kept.len() >= KEEP { c.kept.clear() }
+    c.kept.push(Kept { shape, size, picture })
+    c.kept.len() - 1
+}
+
+fn from_theme(dirs: [str], theme: str, names: str, size: i64) -> Option<Picture> needs { std.sys.Fs } {
+    let .Some(path) = find(dirs, theme, names) else { return .None }
+    let s = std.sys.Fs.stat(std.sys.Fs.resolve(path) catch { _ => return .None }) catch { _ => return .None }
+    if s.len > MOST { return .None }
+    let file = std.sys.Fs.read(path) catch { _ => return .None }
+    nearest(file, size)
+}

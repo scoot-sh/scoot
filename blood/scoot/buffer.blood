@@ -31,8 +31,12 @@ pub fn World.let_go(mut w: World, c: u32, b: u32) {
 }
 
 pub fn World.create_pool(mut w: World, c: u32, shm: u32, id: u32, fd: i32, size: i64) {
-    // The reader of the socket turns a file that could stall us into -1.
-    if fd < 0 { w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_FD, "not shared memory"); return }
+    // Reading a pipe or a device could stall every client.
+    if fd < 0 {
+        if fd < -1 { w.closing.push(scoot.wire.number(fd)) }
+        w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_FD, "not shared memory")
+        return
+    }
     let p: u64 = 0
     while p < w.clients[c].pools.len() && w.clients[c].pools[p].fd >= 0 { p += 1 }
     if size <= 0 || size > MAX_POOL { w.fail(c, shm, scoot.wl_shm.ERROR_INVALID_STRIDE, "no pool can have that size") } else if p == MAX_POOLS || w.pools >= w.most_pools { w.full(c, "pools") }
@@ -80,5 +84,6 @@ pub fn World.destroy_buffer(mut w: World, c: u32, id: u32, b: u32) {
     for s in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[s].pending.buffer == .Some(b) { w.clients[c].surfaces[s].pending.buffer = .Some(NONE) } }
     w.clients[c].buffers[b].object = false
     w.miss_picture(c, id)
+    w.miss_buffer(c, b)
     settle_buffer(mut w, c, b)
 }

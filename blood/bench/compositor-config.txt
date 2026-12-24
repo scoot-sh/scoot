@@ -1,0 +1,521 @@
+# nothing at all
+==
+[layout]
+gap = 20
+column_widths = [0.25, 0.5, 1]
+default_column_width = 2
+==
+[layout]
+gap = -5
+==
+[layout]
+gap = 99999
+default_column_width = 99
+==
+# Rust: says the widths changed, though none left means the same ones as before
+[layout]
+column_widths = []
+==
+# Rust: does not say that the default width, out of range now, became another
+[layout]
+column_widths = [0.0, -1.0, nan, 0.7]
+==
+[layout]
+gap = 12.5
+==
+[layout]
+gap = "12"
+==
+[layout]
+gab = 12
+==
+[laoyut]
+gap = 12
+==
+layout = 5
+==
+gap = 5
+==
+[layout]
+gap = 4294967296
+==
+[layout]
+default_column_width = -1
+==
+[appearance]
+focus_ring_width = 6
+focus_ring_inactive_width = 1
+focus_ring_active_color = "#ff0000"
+focus_ring_inactive_color = "#00ff0080"
+background_color = "#102030"
+==
+[appearance]
+focus_ring_width = 60
+focus_ring_inactive_width = -3
+==
+[layout]
+gap = 4
+[appearance]
+focus_ring_width = 5
+==
+[appearance]
+focus_ring_active_color = "red"
+background_color = "#12345"
+==
+[appearance]
+focus_ring_active_color = 5
+==
+[appearance]
+corner_radius = 12
+corner_profile = "continuous"
+window_shadow = "soft"
+focus_ring_glow = 0.5
+focus_ring_app_tint = 1
+==
+[appearance]
+corner_radius = -4
+focus_ring_glow = 7.0
+focus_ring_app_tint = -1.0
+==
+[appearance]
+corner_radius = 1.5
+==
+[appearance]
+corner_profile = "square"
+window_shadow = "none"
+==
+[appearance]
+cursor_size = 32
+cursor_color = "#ffffff"
+cursor_theme = "Adwaita"
+cursor_hide_after_ms = 3000
+prefer_no_csd = false
+==
+[appearance]
+cursor_size = 1
+cursor_hide_after_ms = 99999999999
+==
+[appearance]
+prefer_no_csd = "yes"
+==
+[output]
+scale = 1.5
+==
+[output]
+scale = 2
+==
+[output]
+scale = 9.0
+==
+[output]
+scale = nan
+==
+[output]
+scale = "2"
+==
+[[outputs]]
+name = "headless"
+scale = 1.25
+==
+[output]
+scale = 2.0
+[[outputs]]
+name = "headless"
+scale = 1.0
+==
+[[outputs]]
+name = "DP-1"
+scale = 2.0
+position = [-1920, 0]
+==
+[[outputs]]
+name = "DP-1"
+scale = inf
+==
+[[outputs]]
+scale = 2.0
+==
+[[outputs]]
+name = "DP-1"
+==
+[[outputs]]
+name = ""
+scale = 2.0
+==
+[[outputs]]
+name = "DP-1"
+scale = 1.5
+[[outputs]]
+name = "DP-1"
+scale = 2.0
+==
+[[outputs]]
+name = "DP-1"
+position = [1.5, 0]
+==
+[[outputs]]
+name = "DP-1"
+mode = "wide"
+==
+[[outputs]]
+name = "DP-1"
+rotate = 90
+==
+[outputs]
+name = "DP-1"
+==
+[renderer]
+backend = "gpu"
+==
+[renderer]
+backend = "vulkan"
+==
+[tty]
+gpu = "/dev/dri/card1"
+==
+[xwayland]
+enabled = true
+fractional = "light"
+==
+[virtual_input]
+enabled = true
+binds = true
+==
+[virtual_input]
+enabled = 1
+==
+[animation]
+enabled = true
+duration_ms = 300
+easing = "spring"
+==
+[animation]
+duration_ms = 9000
+==
+[animation]
+easing = "bounce"
+==
+[animation]
+duration_ms = -1
+==
+[accessibility]
+reduce-transparency = true
+==
+[accessibility]
+reduce_transparency = true
+==
+[toast]
+enable = false
+==
+[toast]
+duration = 5000
+position = "bottom-left"
+volume = false
+==
+[toast]
+duration = -5
+position = "middle"
+==
+[toast]
+duration = 1
+==
+[toast]
+duration = "long"
+==
+[toast]
+position = 3
+==
+[scroll]
+step = 90
+==
+[scroll]
+step = 0.1
+==
+[scroll]
+step = "far"
+==
+[scroll]
+speed = 3
+==
+[gestures]
+swipe_fingers = 4
+horizontal = "none"
+vertical = "focus-window"
+natural = false
+sensitivity = 2.5
+==
+[gestures]
+swipe_fingers = 7
+horizontal = 5
+sensitivity = 90
+==
+[gestures]
+sensitivity = "much"
+natural = "yes"
+==
+[gestures]
+pinch = true
+==
+[floating]
+auto = false
+modifier = "alt"
+==
+[floating]
+modifier = "hyper"
+==
+[floating]
+auto = 1
+==
+[switcher]
+scope = "workspace"
+command = ["my-switcher"]
+==
+[switcher]
+scope = "world"
+==
+[switcher]
+command = "one string"
+==
+[switcher]
+command = []
+==
+[lock]
+command = "swaylock -f"
+idle_timeout = 600
+==
+[lock]
+command = ["swaylock", "-f"]
+idle_timeout = 999999
+==
+[lock]
+command = ""
+idle_timeout = "soon"
+==
+[lock]
+command = 5
+==
+[lock]
+idle_timeout = -4
+==
+[[window_rule]]
+match_app_id = "foot"
+float = true
+size = [400, 300]
+==
+[[window_rule]]
+float = true
+==
+[[window_rule]]
+match_title = "x"
+==
+[[window_rule]]
+match_title = "x"
+size = [0, 300]
+[[window_rule]]
+match_title = "y"
+size = [100, 70000]
+[[window_rule]]
+match_title = "z"
+size = [65535, 1]
+==
+[[window_rule]]
+match_app_id = "a"
+size = [1, 2, 3]
+==
+[[window_rule]]
+match_app_id = "a"
+size = [1.5, 2]
+==
+[[window_rule]]
+match_app_id = 5
+float = true
+==
+[[window_rule]]
+app_id = "a"
+float = true
+==
+[autostart]
+commands = ["quit now", "spawn /none/x y", "focus-column left", "lock", "nonsense"]
+==
+[autostart]
+commands = "spawn foot"
+==
+[autostart]
+commands = [5]
+==
+[binds]
+"super+Return" = "spawn kitty"
+"super+x" = "close"
+"ctrl+alt+Delete" = "quit"
+"super+shift+slash" = "none"
+==
+[binds]
+"super+h" = "focus-column left"
+"super+l" = "none"
+"super+z" = "none"
+==
+[binds]
+"Super+T" = "spawn foot"
+"SUPER+shift+T" = "spawn foot -e top"
+==
+[binds]
+"super+x" = "close"
+"mod4+x" = "quit"
+"Super+X" = "lock"
+==
+[binds]
+"super+nokey" = "close"
+"super+" = "close"
+"+x" = "close"
+"" = "close"
+"super+x+y" = "close"
+"x" = "close"
+"F12" = "toggle-maximize"
+==
+[binds]
+"super+a" = "dance"
+"super+b" = "focus-column"
+"super+c" = "focus-column sideways"
+"super+d" = "close now"
+"super+e" = "spawn"
+"super+g" = ""
+"super+i" = "  toggle-floating  "
+==
+[binds]
+"super+a" = { action = "cycle-column-width", repeat = true }
+"super+b" = { action = "spawn foot", allow_when_locked = true, repeat = true }
+"super+c" = { action = "quit", repeat = true }
+"super+d" = { action = "close", allow_when_locked = true }
+"super+e" = { action = "switcher next", repeat = true }
+"super+g" = { action = "none", repeat = true }
+"super+i" = { repeat = true }
+"super+n" = { action = 5 }
+"super+o" = { action = "close", when = "now" }
+"super+p" = { action = "close", repeat = "yes" }
+==
+[binds]
+"super+a" = 5
+"super+b" = [1, "x", 2.5]
+"super+c" = true
+"super+d" = { }
+"super+e" = 1979-05-27
+"super+g" = -0.5
+==
+[binds]
+"super+scroll-down" = "focus-workspace down"
+"super+scroll-up" = "focus-workspace up"
+"super+scroll-left" = { action = "focus-column left", repeat = true }
+"super+Scroll-Right" = "focus-column right"
+"super+scroll-sideways" = "close"
+"alt+scroll-down" = "lock"
+"ctrl+scroll-down" = "none"
+==
+[binds]
+"super+1" = "focus-workspace-index 4"
+"super+2" = "focus-workspace-index 1 --output 2"
+"super+3" = "focus-output 1"
+"super+4" = "move-window-to-output 2"
+"super+5" = "move-window-to-output-index 0"
+"super+6" = "focus-output-index 1"
+"super+7" = "set-column-width 2"
+"super+8" = "scroll-view-to-column 3"
+"super+9" = "focus-window-id 7"
+"super+F1" = "set-fullscreen 3 on"
+"super+F2" = "set-maximized 3 off"
+"super+F3" = "set-floating 3 on"
+"super+F4" = "move-floating 3 -5 10"
+"super+F5" = "resize-floating 3 300 200"
+"super+F6" = "focus-recent 1"
+"super+F7" = "switcher commit"
+"super+F8" = "switcher commit 4"
+"super+F9" = "show-keymap"
+==
+[binds]
+"XF86AudioRaiseVolume" = { action = "spawn wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+", repeat = true, allow_when_locked = true }
+"Print" = "spawn scoot msg screenshot"
+"super+minus" = "close"
+"super+equal" = "close"
+"super+bracketleft" = "close"
+"super+exclam" = "close"
+"super+eacute" = "close"
+==
+binds = 5
+==
+[global_shortcuts]
+"org.obs.Studio:record" = "super+F9"
+"bad key" = "super+F10"
+"a:b:c" = "super+F10"
+"x:y" = "none"
+"x:z" = "super+nokey"
+==
+[global_shortcuts]
+"x:y" = 5
+==
+[wallpaper]
+image = "~/w.png"
+mode = "fill"
+==
+[wallpaper]
+color = 5
+==
+[wallpaper]
+nonsense = true
+==
+wallpaper = "x.png"
+==
+[layout
+gap = 5
+==
+[layout]
+gap = 5
+gap = 6
+==
+[layout]
+gap = 5
+[layout]
+column_widths = [0.5]
+==
+layout.gap = 7
+appearance.focus_ring_width = 2
+==
+layout = { gap = 9 }
+==
+"layout" = { "gap" = 0x10 }
+==
+[appearance]
+cursor_size = -1
+==
+[appearance]
+cursor_hide_after_ms = -1
+==
+[appearance]
+cursor_size = 5000000000
+==
+[animation]
+duration_ms = 5000000000
+==
+gestures = 5
+==
+[gestures]
+swipe_fingers = -3
+==
+[output]
+scale = 1.33
+==
+[output]
+scale = 0.1
+==
+[accessibility]
+reduce-transparency = "yes"
+==
+[lock]
+command = "   "
+==
+[lock]
+command = [""]
+==
+[toast]
+duration = 99999999999999
+==
+[toast]
+duration = 2.5

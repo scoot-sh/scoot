@@ -1,7 +1,9 @@
-/// What a client finds when it connects: the globals, and the output.
+/// What a client finds when it connects.
 namespace scoot.world
 
-priv const GLOBALS: u32 = 16
+const GLOBALS: u32 = 29
+/// The first output's number; others come after all else.
+const FIRST_OUTPUT: u32 = 15
 
 priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
     match i {
@@ -20,24 +22,43 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         13 => ("wl_data_device_manager", 3, .WlDataDeviceManager)
         14 => ("wl_seat", 9, .WlSeat)
         15 => ("wl_output", 4, .WlOutput)
-        _ => ("xdg_toplevel_icon_manager_v1", 1, .XdgToplevelIconManagerV1)
+        16 => ("xdg_toplevel_icon_manager_v1", 1, .XdgToplevelIconManagerV1)
+        17 => ("zwp_primary_selection_device_manager_v1", 1, .ZwpPrimarySelectionDeviceManagerV1)
+        18 => ("zwlr_data_control_manager_v1", 2, .ZwlrDataControlManagerV1)
+        19 => ("ext_data_control_manager_v1", 1, .ExtDataControlManagerV1)
+        20 => ("wp_cursor_shape_manager_v1", 2, .WpCursorShapeManagerV1)
+        21 => ("zwp_tablet_manager_v2", 1, .ZwpTabletManagerV2)
+        22 => ("ext_idle_notifier_v1", 2, .ExtIdleNotifierV1)
+        23 => ("zwp_idle_inhibit_manager_v1", 1, .ZwpIdleInhibitManagerV1)
+        24 => ("ext_output_image_capture_source_manager_v1", 1, .ExtOutputImageCaptureSourceManagerV1)
+        25 => ("ext_image_copy_capture_manager_v1", 1, .ExtImageCopyCaptureManagerV1)
+        26 => ("zwp_text_input_manager_v3", 1, .ZwpTextInputManagerV3)
+        27 => ("zwp_input_method_manager_v2", 1, .ZwpInputMethodManagerV2)
+        28 => ("ext_session_lock_manager_v1", 1, .ExtSessionLockManagerV1)
+        _ => ("zwlr_output_power_manager_v1", 1, .ZwlrOutputPowerManagerV1)
     }
 }
 
 pub fn World.announce(mut w: World, c: u32, id: u32) {
+    if w.clients[c].registries.len() >= MAX_REGISTRIES { w.full(c, "registries"); return }
     w.claim(c, id, .WlRegistry, 1, NONE)
+    w.clients[c].registries.push(id)
     let to = w.to(c, id)
     for i in 1u32..GLOBALS + 1 {
+        if i == FIRST_OUTPUT && w.output_at(1) is .None { continue }
         let (name, version, _) = global(i)
         scoot.wl_registry.send_global(mut w.clients[c].out, to, i, std.bytes.of_str(name), version)
     }
+    for o in 0..w.outputs.len() { if w.outputs[o].id != 1 { scoot.wl_registry.send_global(mut w.clients[c].out, to, output_name(w.outputs[o].id), b"wl_output", 4) } }
 }
 
 pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8], version: u32, id: u32) {
-    if name == 0 || name > GLOBALS { w.fail(c, registry, scoot.wl_display.ERROR_INVALID_OBJECT, "no such global"); return }
-    let (own, most, kind) = global(name)
+    // One that has just gone may be asked for by who has not heard yet.
+    let output = w.output_called(name)
+    if name == 0 || name > GLOBALS && output == 0 { w.fail(c, registry, scoot.wl_display.ERROR_INVALID_OBJECT, "no such global"); return }
+    let (own, most, kind) = global(if output != 0 { FIRST_OUTPUT } else { name })
     if !interface.eq(own) || version == 0 || version > most { w.fail(c, registry, scoot.wl_display.ERROR_INVALID_OBJECT, "not what the global is"); return }
-    w.claim(c, id, kind, version, NONE)
+    w.claim(c, id, kind, version, if output != 0 { output.to_u32() } else { NONE })
     let to = w.to(c, id)
     match kind {
         .WlShm => for format in 0u32..2 { scoot.wl_shm.send_format(mut w.clients[c].out, to, format) }
@@ -45,7 +66,7 @@ pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8
             scoot.wl_seat.send_name(mut w.clients[c].out, to, b"scoot")
             scoot.wl_seat.send_capabilities(mut w.clients[c].out, to, scoot.wl_seat.CAPABILITY_POINTER | scoot.wl_seat.CAPABILITY_KEYBOARD)
         }
-        .WlOutput => bind_output(mut w, c, id)
+        .WlOutput => w.bind_output(c, id, output)
         // Any size of icon will do.
         .XdgToplevelIconManagerV1 => scoot.xdg_toplevel_icon_manager_v1.send_done(mut w.clients[c].out, to)
         .ExtWorkspaceManagerV1 => w.open_board(c, id)
@@ -53,66 +74,4 @@ pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8
         .ZwlrForeignToplevelManagerV1 => w.open_watch(c, id, true)
         _ => {}
     }
-}
-
-const NAME: [u8] = b"headless"
-const ABOUT: [u8] = b"scoot - headless - headless"
-
-priv fn bind_output(mut w: World, c: u32, id: u32) {
-    if w.clients[c].outputs.len() >= MAX_LISTENERS { w.full(c, "outputs"); return }
-    let (to, width, height) = (w.to(c, id), w.width.to_i32(), w.height.to_i32())
-    w.clients[c].outputs.push(id)
-    scoot.wl_output.send_geometry(mut w.clients[c].out, to, 0, 0, 0, 0, 0, b"scoot", NAME, 0)
-    scoot.wl_output.send_mode(mut w.clients[c].out, to, scoot.wl_output.MODE_CURRENT | scoot.wl_output.MODE_PREFERRED, width, height, 60_000)
-    scoot.wl_output.send_name(mut w.clients[c].out, to, NAME)
-    scoot.wl_output.send_description(mut w.clients[c].out, to, ABOUT)
-    w.describe_scale(c, id)
-    for s in 0..w.clients[c].surfaces.len() {
-        if !w.clients[c].surfaces[s].entered { continue }
-        let surface = w.to(c, w.clients[c].surfaces[s].id)
-        scoot.wl_surface.send_enter(mut w.clients[c].out, surface, id)
-    }
-    // Lists name the outputs their things are on.
-    w.relisted = true
-}
-
-pub fn World.describe_scale(mut w: World, c: u32, id: u32) {
-    let (to, scale) = (w.to(c, id), w.whole_scale())
-    for i in 0..w.clients[c].sizes.len() { tell_size(mut w, c, w.clients[c].sizes[i]) }
-    scoot.wl_output.send_scale(mut w.clients[c].out, to, scale)
-    scoot.wl_output.send_done(mut w.clients[c].out, to)
-}
-
-pub fn World.drop_output(mut w: World, c: u32, id: u32) {
-    forget(mut w.clients[c].outputs, id)
-    for b in 0..w.clients[c].boards.len() { forget(mut w.clients[c].boards[b].outputs, id) }
-    for k in 0..w.clients[c].watches.len() { for h in 0..w.clients[c].watches[k].handles.len() { w.clients[c].watches[k].handles[h].outputs = w.clients[c].outputs.len() } }
-    w.retire(c, id)
-}
-
-// xdg-output: the size in logical pixels.
-
-pub fn World.get_size(mut w: World, c: u32, id: u32, version: u32, output: u32) {
-    if w.clients[c].sizes.len() >= MAX_LISTENERS { w.full(c, "outputs"); return }
-    w.claim(c, id, .ZxdgOutputV1, version, NONE)
-    w.clients[c].sizes.push(id)
-    let (to, own) = (w.to(c, id), w.to(c, output))
-    scoot.zxdg_output_v1.send_logical_position(mut w.clients[c].out, to, 0, 0)
-    tell_extent(mut w, c, to)
-    scoot.zxdg_output_v1.send_name(mut w.clients[c].out, to, NAME)
-    scoot.zxdg_output_v1.send_description(mut w.clients[c].out, to, ABOUT)
-    scoot.zxdg_output_v1.send_done(mut w.clients[c].out, to)
-    scoot.wl_output.send_done(mut w.clients[c].out, own)
-}
-
-priv fn tell_extent(mut w: World, c: u32, to: scoot.wire.To) {
-    let all = w.rounded()
-    scoot.zxdg_output_v1.send_logical_size(mut w.clients[c].out, to, all.w.to_i32(), all.h.to_i32())
-}
-
-priv fn tell_size(mut w: World, c: u32, id: u32) {
-    let to = w.to(c, id)
-    tell_extent(mut w, c, to)
-    // From version 3 the output's own done stands for both.
-    if to.version < 3 { scoot.zxdg_output_v1.send_done(mut w.clients[c].out, to) }
 }

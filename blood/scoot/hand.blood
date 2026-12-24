@@ -4,62 +4,41 @@ namespace scoot.paint
 
 /// Where the pointer's picture is, and which one it is.
 @derive(Copy, Eq)
-pub struct Look { pub at: scoot.world.Rect = scoot.world.Rect {}, priv of: u64 = 0 }
+priv struct Track { at: scoot.world.Rect = scoot.world.Rect {}, of: u64 = 0 }
 
 pub struct Hand {
     /// As the buffers were last told.
-    priv shown: Look = Look {}
-    priv pieces: Vec<scoot.world.Piece> = []
-    /// What the frame has under it.
-    priv kept: Vec<u8> = []
-}
-
-priv fn Hand.look(mut h: Hand, w: scoot.world.World) -> Look {
-    if w.cursor_scene(mut h.pieces) {
-        let l = Look {}
-        for p in h.pieces {
-            l.at = if l.at.is_empty() { p.seen } else { l.at.around(p.seen) }
-            l.of = l.of.wrapping_mul(1_000_003).wrapping_add(p.key).wrapping_mul(1_000_003).wrapping_add(p.version)
-        }
-        return l
-    }
-    if !(w.seat.cursor is .Default) { return Look {} }
-    Look { at: arrow(w).both(scoot.world.Rect.sized(0, 0, w.width, w.height)) }
+    priv shown: Track = Track {}
+    priv under: scoot.world.Rect = scoot.world.Rect {}
 }
 
 pub fn Hand.new() -> Hand { Hand {} }
 
+priv fn Painter.track(mut p: Painter, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> Track needs { std.sys.Fs } {
+    let .Some(tip) = w.pointer_near(p.output) else { return Track {} }
+    let t = Track { at: p.pointer_box(w, mut shapes, tip.x, tip.y).both(scoot.world.Rect.sized(0, 0, p.width, p.height)) }
+    if t.at.is_empty() { return Track {} }
+    // Shapes are few; a surface's pieces have keys far above them.
+    if w.seat.cursor is .Shape(n) { t.of = n.to_u64() + 1; return t }
+    for q in p.marks { t.of = t.of.wrapping_mul(1_000_003).wrapping_add(q.key).wrapping_mul(1_000_003).wrapping_add(q.version) }
+    t
+}
+
 /// Whether it is not where the buffers have it.
-pub fn Hand.moved(mut h: Hand, w: scoot.world.World) -> bool { h.look(w) != h.shown }
+pub fn Painter.hand_moved(mut p: Painter, h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> bool needs { std.sys.Fs } { p.track(w, mut shapes) != h.shown }
 
 /// The parts of the screen that are new because of it.
-pub fn Hand.follow(mut h: Hand, w: scoot.world.World) -> scoot.world.Damage {
+pub fn Painter.follow(mut p: Painter, mut h: Hand, w: scoot.world.World, mut shapes: scootcursor.Cursors) -> scoot.world.Damage needs { std.sys.Fs } {
     let d = scoot.world.Damage {}
-    let l = h.look(w)
-    if l == h.shown { return d }
+    let t = p.track(w, mut shapes)
+    if t == h.shown { return d }
     d.add(h.shown.at)
-    d.add(l.at)
-    h.shown = l
+    d.add(t.at)
+    h.shown = t
     d
 }
 
-priv fn rows(p: Painter, at: scoot.world.Rect, y: i64) -> (u64, u64) { (((y * p.width + at.x0) * 4).to_u64(), ((y * p.width + at.x1) * 4).to_u64()) }
-
 /// Puts the pointer on the frame, until `lift`.
-pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut h: Hand) needs { scoot.sys.Sys } {
-    h.kept.clear()
-    for y in h.shown.at.y0..h.shown.at.y1 {
-        let (from, to) = rows(p, h.shown.at, y)
-        h.kept.push_bytes(p.frame[from..to])
-    }
-    p.draw_cursor(mut w, mut h.pieces)
-}
+pub fn Painter.lay(mut p: Painter, mut w: scoot.world.World, mut h: Hand, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } { h.under = p.stamp(mut w, mut shapes) }
 
-pub fn Painter.lift(mut p: Painter, h: Hand) {
-    let at: u64 = 0
-    for y in h.shown.at.y0..h.shown.at.y1 {
-        let (from, to) = rows(p, h.shown.at, y)
-        p.frame.copy_from_slice(from, h.kept, at, to - from)
-        at += to - from
-    }
-}
+pub fn Painter.lift(mut p: Painter, h: Hand) { p.unstamp(h.under) }

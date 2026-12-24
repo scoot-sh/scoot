@@ -40,86 +40,87 @@ pub fn Piece.stands(a: Piece, b: Piece) -> bool {
 /// Pixel for pixel, with nothing to work out.
 pub fn Piece.is_plain(p: Piece) -> bool { p.transform == 0 && p.from.width() == p.whole.width() && p.from.height() == p.whole.height() }
 
-const RING: i64 = 3
 /// Wider than any toolkit rounds its corners.
 const CORNER: i64 = 24
-/// The colors the Rust compositor's default look comes to in 8 bits.
-pub const ACTIVE: u32 = 0xff6ba6fa
-pub const INACTIVE: u32 = 0xff595961
-pub const BACKGROUND: u32 = 0xff141419
 
-priv fn World.pixels(w: World, x: f64) -> f64 { x * (w.scale.to_f64() / 120.0) }
+/// Logical pixels as output `o`'s own.
+fn World.pixels(w: World, o: u64, x: f64) -> f64 { x * (w.outputs[o].scale.to_f64() / 120.0) }
 
-/// Every piece on the output, bottom first.
-pub fn World.scene(w: World, mut out: Vec<Piece>) {
+/// Every piece on output `o`, bottom first.
+pub fn World.scene(w: World, o: u64, mut out: Vec<Piece>) {
     out.clear()
+    let (id, left, top) = (w.outputs[o].id, w.outputs[o].x, w.outputs[o].y)
     for r in w.stack {
-        if r.kind is .Ring | .ActiveRing { add_ring(w, r, mut out); continue }
+        if r.output != id { continue }
+        if r.kind is .Ring | .ActiveRing { add_ring(w, o, r, mut out); continue }
         // The window's place and a popup's distance from it are rounded one
         // by one.
-        let x = round(w.pixels(r.x.to_f64())) + round(w.pixels(r.dx.to_f64()))
-        let y = round(w.pixels(r.y.to_f64())) + round(w.pixels(r.dy.to_f64()))
-        add_tree(w, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), mut out)
+        let x = round(w.pixels(o, (r.x - left).to_f64())) + round(w.pixels(o, r.dx.to_f64()))
+        let y = round(w.pixels(o, (r.y - top).to_f64())) + round(w.pixels(o, r.dy.to_f64()))
+        add_tree(w, o, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), mut out)
     }
 }
 
-priv fn World.screen(w: World) -> Rect { Rect.sized(0, 0, w.width, w.height) }
+priv fn World.screen(w: World, o: u64) -> Rect { Rect.sized(0, 0, w.outputs[o].width, w.outputs[o].height) }
 
-priv fn add_ring(w: World, r: Root, mut out: Vec<Piece>) {
-    let a = r.around
-    let all = w.logical()
-    let color = if r.kind is .ActiveRing { ACTIVE } else { INACTIVE }
+priv fn add_ring(w: World, o: u64, r: Root, mut out: Vec<Piece>) {
+    let a = r.around.moved(0 - w.outputs[o].x, 0 - w.outputs[o].y)
+    let all = w.logical(o)
+    let active = r.kind is .ActiveRing
+    let color = if active { w.look.active } else { w.look.idle }
+    let ring = if active { w.look.ring } else { w.look.ring_idle ?? w.look.ring }
+    if ring == 0 { return }
     // A window that draws its own frame may round its corners: what shows
     // through there is the ring's color, not the background.
     if r.frames_itself {
         let side = std.num.min(CORNER, std.num.min(a.width(), a.height()))
         let corners = [Rect.sized(a.x0, a.y0, side, side), Rect.sized(a.x1 - side, a.y0, side, side), Rect.sized(a.x0, a.y1 - side, side, side), Rect.sized(a.x1 - side, a.y1 - side, side, side)]
-        for i in 0..4 { add_fill(w, r.shell << 3 | 4 | i, corners[i], color, mut out) }
+        for i in 0..4 { add_fill(w, o, r.shell << 3 | 4 | i, corners[i], color, mut out) }
     }
     let sides = [
-        Rect.sized(a.x0 - RING, a.y0 - RING, a.width() + 2 * RING, RING),
-        Rect.sized(a.x0 - RING, a.y1, a.width() + 2 * RING, RING),
-        Rect.sized(a.x0 - RING, a.y0, RING, a.height()),
-        Rect.sized(a.x1, a.y0, RING, a.height()),
+        Rect.sized(a.x0 - ring, a.y0 - ring, a.width() + 2 * ring, ring),
+        Rect.sized(a.x0 - ring, a.y1, a.width() + 2 * ring, ring),
+        Rect.sized(a.x0 - ring, a.y0, ring, a.height()),
+        Rect.sized(a.x1, a.y0, ring, a.height()),
     ]
     for i in 0..4 {
-        add_fill(w, r.shell << 3 | i, sides[i].both(Rect.sized(0, 0, all.w, all.h)), color, mut out)
+        add_fill(w, o, r.shell << 3 | i, sides[i].both(Rect.sized(0, 0, all.w, all.h)), color, mut out)
     }
 }
 
 /// One color all over `r`, which is in logical pixels.
-priv fn add_fill(w: World, key: u64, r: Rect, color: u32, mut out: Vec<Piece>) {
+priv fn add_fill(w: World, o: u64, key: u64, r: Rect, color: u32, mut out: Vec<Piece>) {
     if r.is_empty() { return }
-    let whole = Rect.sized(round(w.pixels(r.x0.to_f64())), round(w.pixels(r.y0.to_f64())), round(w.pixels(r.width().to_f64())), round(w.pixels(r.height().to_f64())))
-    let seen = whole.both(w.screen())
-    if !seen.is_empty() { out.push(Piece { key: 1 << 63 | key, color, whole, seen, solid: seen }) }
+    let whole = Rect.sized(round(w.pixels(o, r.x0.to_f64())), round(w.pixels(o, r.y0.to_f64())), round(w.pixels(o, r.width().to_f64())), round(w.pixels(o, r.height().to_f64())))
+    let seen = whole.both(w.screen(o))
+    if !seen.is_empty() { out.push(Piece { key: 1 << 63 | key, color, whole, seen, solid: if color >> 24 == 255 { seen } else { Rect {} } }) }
 }
 
 /// A surface whose corner is at (`x`, `y`), with all under it. No deeper than
 /// `MAX_DEPTH`.
-priv fn add_tree(w: World, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
+priv fn add_tree(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
     if w.clients[c].surfaces[s].buffer == NONE { return }
     let below = w.clients[c].surfaces[s].below
-    for i in 0..below { add_child(w, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
-    if piece_of(w, c, s, x, y) is .Some(p) { out.push(p) }
-    for i in below..w.clients[c].surfaces[s].children.len() { add_child(w, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
+    for i in 0..below { add_child(w, o, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
+    if piece_of(w, o, c, s, x, y) is .Some(p) { out.push(p) }
+    for i in below..w.clients[c].surfaces[s].children.len() { add_child(w, o, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
 }
 
-priv fn add_child(w: World, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
-    add_tree(w, c, s, x + w.pixels(w.clients[c].surfaces[s].x.to_f64()), y + w.pixels(w.clients[c].surfaces[s].y.to_f64()), mut out)
+priv fn add_child(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
+    add_tree(w, o, c, s, x + w.pixels(o, w.clients[c].surfaces[s].x.to_f64()), y + w.pixels(o, w.clients[c].surfaces[s].y.to_f64()), mut out)
 }
 
 /// The surface alone, if any of it is on the output.
-priv fn piece_of(w: World, c: u32, s: u32, x: f64, y: f64) -> Option<Piece> {
+priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64) -> Option<Piece> {
     let size = w.size(c, s)
     let (x0, y0) = (round(x), round(y))
-    let whole = Rect { x0, y0, x1: round(x + w.pixels(size.w.to_f64())), y1: round(y + w.pixels(size.h.to_f64())) }
-    let seen = whole.both(w.screen())
+    let whole = Rect { x0, y0, x1: round(x + w.pixels(o, size.w.to_f64())), y1: round(y + w.pixels(o, size.h.to_f64())) }
+    let seen = whole.both(w.screen(o))
     if seen.is_empty() { return .None }
     let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]
     let transform = w.clients[c].surfaces[s].transform
     let pool = w.clients[c].pools[b.pool]
-    let solid = if b.alpha { solid_part(w, c, s, whole, size).both(seen) } else { seen }
+    let solid = if b.alpha { solid_part(w, o, c, s, whole, size).both(seen) } else { seen }
     .Some(Piece {
         key: w.clients[c].surfaces[s].key
         spot: Spot { client: c, surface: s }
@@ -141,16 +142,16 @@ priv fn piece_of(w: World, c: u32, s: u32, x: f64, y: f64) -> Option<Piece> {
 }
 
 /// What the client says is solid, in whole pixels that surely are.
-priv fn solid_part(w: World, c: u32, s: u32, whole: Rect, size: Extent) -> Rect {
+priv fn solid_part(w: World, o: u64, c: u32, s: u32, whole: Rect, size: Extent) -> Rect {
     let r = w.clients[c].surfaces[s].opaque.both(Rect.sized(0, 0, size.w, size.h))
     if r.is_empty() { return Rect {} }
     // All of it is all of it, however the edges are rounded.
     if r.width() == size.w && r.height() == size.h { return whole }
     Rect {
-        x0: whole.x0 + std.f64.to_i64(std.f64.ceil(w.pixels(r.x0.to_f64()))) + 1
-        y0: whole.y0 + std.f64.to_i64(std.f64.ceil(w.pixels(r.y0.to_f64()))) + 1
-        x1: whole.x0 + std.f64.to_i64(std.f64.floor(w.pixels(r.x1.to_f64()))) - 1
-        y1: whole.y0 + std.f64.to_i64(std.f64.floor(w.pixels(r.y1.to_f64()))) - 1
+        x0: whole.x0 + std.f64.to_i64(std.f64.ceil(w.pixels(o, r.x0.to_f64()))) + 1
+        y0: whole.y0 + std.f64.to_i64(std.f64.ceil(w.pixels(o, r.y0.to_f64()))) + 1
+        x1: whole.x0 + std.f64.to_i64(std.f64.floor(w.pixels(o, r.x1.to_f64()))) - 1
+        y1: whole.y0 + std.f64.to_i64(std.f64.floor(w.pixels(o, r.y1.to_f64()))) - 1
     }
 }
 
@@ -184,19 +185,19 @@ pub fn turned(r: Rect, transform: i32, w: i64, h: i64) -> Rect {
     Rect { x0: std.num.min(a.0, b.0), y0: std.num.min(a.1, b.1), x1: std.num.max(a.0, b.0), y1: std.num.max(a.1, b.1) }
 }
 
-/// The pieces of the pointer's picture when a client drew it, for a
-/// screenshot.
-pub fn World.cursor_scene(w: World, mut out: Vec<Piece>) -> bool {
+/// The pieces of the pointer's picture when a client drew it, with its tip
+/// at `px`, `py`, as output `o` would show it.
+pub fn World.cursor_scene(w: World, o: u64, mut out: Vec<Piece>, px: i64, py: i64) -> bool {
     out.clear()
     let .Surface { spot, x, y } = w.seat.cursor else { return false }
     if !w.clients[spot.client].live { return false }
-    let left = round(w.pixels(w.seat.x)) - round(w.pixels(x.to_f64()))
-    let top = round(w.pixels(w.seat.y)) - round(w.pixels(y.to_f64()))
-    add_tree(w, spot.client, spot.surface, left.to_f64(), top.to_f64(), mut out)
+    let left = px - round(w.pixels(o, x.to_f64()))
+    let top = py - round(w.pixels(o, y.to_f64()))
+    add_tree(w, o, spot.client, spot.surface, left.to_f64(), top.to_f64(), mut out)
     true
 }
 
-/// Where on the output surface `p` changed since it was last drawn. Forgets
+/// Where on its output surface `p` changed since it was last drawn. Forgets
 /// it.
 pub fn World.take_damage(mut w: World, p: Piece, mut out: Damage) {
     let (c, s) = (p.spot.client, p.spot.surface)

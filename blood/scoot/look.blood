@@ -1,0 +1,55 @@
+/// What the config says of the looks and the layout, given to the world.
+namespace scoot.world
+
+/// Colors are ARGB with the alpha already multiplied in.
+@derive(Copy, Eq)
+pub struct Look {
+    /// How wide the frame around the window in focus is; the others' may differ.
+    pub ring: i64 = 3
+    pub ring_idle: Option<i64> = .None
+    /// What the Rust compositor's default look comes to in 8 bits.
+    pub active: u32 = 0xff6ba6fa
+    pub idle: u32 = 0xff595961
+    pub background: u32 = 0xff141419
+}
+
+/// Two frames share a gap, so neither may be wider than half of it.
+pub fn Look.fit(mut l: Look, most: i64, mut notes: Vec<str>) {
+    if l.ring < 0 || l.ring > most { notes.push("appearance.focus_ring_width ${l.ring} does not fit half the gap; clamped") }
+    l.ring = std.num.clamp(l.ring, 0, most)
+    let .Some(n) = l.ring_idle else { return }
+    if n < 0 || n > most { notes.push("appearance.focus_ring_inactive_width ${n} does not fit half the gap; clamped") }
+    l.ring_idle = .Some(std.num.clamp(n, 0, most))
+}
+
+pub fn World.set_look(mut w: World, look: Look) {
+    if look == w.look { return }
+    w.look = look
+    w.changed = true
+}
+
+pub fn World.layout_now(w: World) -> scoot_core.Config {
+    let c = w.layout.config()
+    scoot_core.Config { gap: c.gap, column_widths: c.column_widths.clone(), default_column_width: c.default_column_width }
+}
+
+pub fn World.set_layout(mut w: World, move c: scoot_core.Config) {
+    w.layout.set_config(move c)
+    w.relayout = true
+}
+
+pub fn World.set_rules(mut w: World, r: scoot.rules.Rules) { w.rules = r.clone() }
+
+/// Whether a window floats is settled once, at its first commit: by then it
+/// has said what it is, and was not told a size yet.
+priv fn decide(mut w: World, i: u64) {
+    w.windows[i].decided = true
+    let x: view Window = w.windows[i]
+    let fixed = x.min.w > 0 && x.min.h > 0 && x.min == x.max
+    let (float, size) = w.rules.decide(x.app, x.title, x.parent != 0 || fixed)
+    if !float { return }
+    let id = scoot_core.WindowId { n: x.id }
+    let _ = w.layout.handle_event(.FloatingRequested { id, floating: true, size })
+    w.relayout = true
+    w.relisted = true
+}

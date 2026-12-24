@@ -26,11 +26,14 @@ pub fn Gpu.open(width: i64, height: i64) -> Gpu needs { scoot_gl.Loader, scoot_g
 
 priv fn area(r: scoot.world.Rect) -> scoot_gl.Area { scoot_gl.Area { x: r.x0, y: r.y0, w: r.width(), h: r.height() } }
 
-/// As `Painter.draw`. What it returns is why the GPU is of no more use; the
+/// As `Painter.draw`, while there is one output. What it returns is why the GPU is of no more use; the
 /// painter must then draw everything.
 pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
     let from = std.perf.now_ns()
-    p.plan.next(mut w)
+    w.changed = false
+    p.face(w, 0)
+    p.plan.next(mut w, 0)
+    p.deep = p.plan.deep()
     let why = g.dress(p.plan)
     if why.is_empty() {
         for i in 0..p.plan.damage.n {
@@ -48,6 +51,16 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
     p.frames += 1
     p.spent_ns += std.perf.now_ns() - from
     ""
+}
+
+/// Takes the painter's place again: the target has none of what was drawn.
+pub fn Gpu.back(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World) -> str needs { scoot_gl.Driver } {
+    p.face(w, 0)
+    p.plan.forget()
+    // Textures missed what clients drew meanwhile.
+    for s in g.skins { g.glass.drop(s.texture) }
+    g.skins.clear()
+    try { g.resize(p.width, p.height)?; "" } catch { scoot_gl.NoGpu { why } => why }
 }
 
 /// Finds each surface its texture and drops those of surfaces that are gone.
@@ -134,13 +147,13 @@ priv fn look(piece: scoot.world.Piece) -> scoot_gl.Look {
 
 priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys, scoot_gl.Driver } {
     let first = p.plan.first(r)
-    if first is .None { g.glass.fill(area(r), scoot.world.BACKGROUND) }
+    if first is .None { g.glass.fill(area(r), p.plan.ground) }
     for i in 0..p.plan.pieces.len() {
         let piece = p.plan.pieces[i]
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
         if !piece.spot.is_some() {
-            if i >= (first ?? 0) { g.glass.fill(area(part), piece.color) }
+            if i >= (first ?? 0) { if piece.color >> 24 == 255 { g.glass.fill(area(part), piece.color) } else { g.glass.tint(area(part), piece.color) } }
             continue
         }
         let k: u64 = 0
@@ -150,8 +163,8 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
             if g.skins[k].news { g.skins[k].have = scoot.world.Rect {} }
             continue
         }
-        if g.bring(mut p, k, piece, source(piece, part)) { g.glass.show(g.skins[k].texture, area(part), look(piece)); continue }
-        g.glass.fill(area(part), scoot.world.BACKGROUND)
+        if g.bring(mut p, k, piece, source(piece, part)) { g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha, ..look(piece) }); continue }
+        g.glass.fill(area(part), p.plan.ground)
         let c = piece.spot.client
         w.fail(c, w.clients[c].surfaces[piece.spot.surface].id, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
     }

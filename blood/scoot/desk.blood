@@ -5,36 +5,56 @@ namespace scoot.desk
 @derive(Copy)
 priv struct Waiter { from: u64, quiet_ns: u64, until_ns: u64, since_ns: u64 }
 
+/// The last of each event that went out for an output.
+priv struct Told {
+    output: u64
+    columns: std.bytes.Bytes = std.bytes.Bytes.new()
+    workspaces: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
 pub struct Desk {
     priv server: scootkit.control.Server
-    /// Where in the poll its descriptors begin.
-    priv first: u64 = 0
-    priv polled: u64 = 0
     priv turn: u64 = 0
     priv waiters: Vec<Waiter> = []
-    /// The last of each event that went out.
-    priv columns: Vec<u8> = []
-    priv workspaces: Vec<u8> = []
-    priv scratch: Vec<u8> = []
+    priv told: Vec<Told> = []
+    /// Someone hears of workspaces, and knows how they were.
+    priv counting: bool = false
+    priv scratch: std.bytes.Bytes = std.bytes.Bytes.new()
     priv news: u64 = 0
+    /// Who has just subscribed, and to what.
+    priv new: Option<(u64, u32)> = .None
 }
 
 /// A line and the client it is from.
 pub struct Asked { pub from: u64, pub line: Vec<u8> }
 
-/// As the Rust compositor, whatever a client asks for.
-const LONGEST_WAIT_NS: u64 = 60_000_000_000
+/// Whether a request is one that only this side deals with.
+pub enum Taken { No, Later, Now(ipc.Response) }
 
-pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable } { Desk { server: scootkit.control.Server.claim("scoot", path)? } }
+/// As the Rust compositor, whatever a client asks for.
+const LONGEST_WAIT_MS: u64 = 60_000
+const MOST: u64 = 64
+
+pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable } {
+    let server = scootkit.control.Server.claim("scoot", path)?
+    server.limits = scootkit.control.Limits {
+        conns: MOST
+        subscribers: MOST
+        line: 1 << 20
+        behind: 1 << 20
+        full: "refused: scoot serves at most ${MOST} ipc connections at once, and every slot is in use. Close one, or send this request on a connection that is already open -- requests pipeline, so one connection is enough for any number of them"
+        long: "request line exceeds the 1048576-byte limit; connection closed"
+    }
+    Desk { server }
+}
 
 pub fn Desk.close(mut d: Desk) needs { std.os.Libc } { d.server.release() }
 
-pub fn Desk.wait(mut d: Desk, mut waits: scoot.sys.Waits) {
-    d.first = waits.add(d.server.listening(), 1)
-    d.polled = d.server.len()
-    for i in 0..d.polled {
+pub fn Desk.watch(d: Desk, mut turn: scootkit.turn.Turn<scoot.server.Source>) {
+    turn.on(d.server.listening(), scootkit.turn.IN, .Door)
+    for i in 0..d.server.len() {
         let p = d.server.interest(i)
-        let _ = waits.add(p.fd, p.events.to_u32())
+        turn.on(p.fd, p.events, .Caller(d.server.id(i)))
     }
 }
 
@@ -46,15 +66,13 @@ pub fn Desk.due(d: Desk, now: u64, last_commit: u64) -> u64 {
     at
 }
 
-pub fn Desk.hear(mut d: Desk, waits: scoot.sys.Waits) needs { std.os.Libc, scootkit.sys.Sys } {
-    for i in 0..d.polled {
-        if waits.ready(d.first + 1 + i) == 0 { continue }
-        d.server.flush(i)
-        d.server.receive(i)
-    }
-    d.server.rested()
-    if waits.ready(d.first) != 0 { d.server.accept() }
-    d.turn = 0
+pub fn Desk.accept(mut d: Desk) needs { std.os.Libc, scootkit.sys.Sys } { d.server.accept() }
+
+/// Something came from a client, or it will take more.
+pub fn Desk.hear(mut d: Desk, from: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some(i) = d.at(from) else { return }
+    d.server.flush(i)
+    d.server.receive(i)
 }
 
 /// The next request, from each client in turn until there are none. One that
@@ -66,6 +84,7 @@ pub fn Desk.next(mut d: Desk) -> Option<Asked> {
         if !d.waits_for(from) && d.server.next_line(d.turn, mut line) { return .Some(Asked { from, line }) }
         d.turn += 1
     }
+    d.turn = 0
     .None
 }
 
@@ -76,76 +95,94 @@ priv fn Desk.at(d: Desk, from: u64) -> Option<u64> {
     .None
 }
 
-/// Whether the request is one only this side deals with. An answer, if there
-/// is one already, is in `out`.
-pub fn Desk.takes(mut d: Desk, from: u64, r: scoot.ipc.Request, mut out: Vec<u8>) -> bool {
-    let .Some(i) = d.at(from) else { return true }
-    if d.server.subscribed(i) {
-        scoot.ipc.error(mut out, "this connection is subscribed to events and serves no requests; open another connection for requests")
-        return true
+pub fn Desk.has(d: Desk, from: u64) -> bool { d.at(from) is .Some(_) }
+
+pub fn Desk.takes(mut d: Desk, from: u64, r: ipc.Request) -> Taken {
+    let .Some(i) = d.at(from) else { return .Later }
+    if d.server.subscribed(i) { return refusal("this connection is subscribed to events and serves no requests; open another connection for requests") }
+    match r {
+        .Subscribe(events) => {
+            let kinds: u32 = 0
+            for k in events { kinds |= scoot.translate.bit(k) }
+            if kinds == 0 { return refusal("subscribe names no event kinds; name at least one (\"output\", \"keyboard\", \"workspace\", \"lock\", \"look\", \"global-shortcut\", \"columns\", \"switcher\", \"accessibility\", \"toast\"), or open a connection for requests instead") }
+            if !d.server.subscribe(i, kinds) { return refusal("too many subscribers") }
+            // The columns as they are now, to begin with.
+            if kinds & scoot.translate.bit(.Columns) != 0 { for i in 0..d.told.len() { d.told[i].columns.clear() } }
+            d.news = 0
+            d.new = .Some((from, kinds))
+            .Now(.Subscribed(events.clone()))
+        }
+        .WaitIdle { quiet_ms, timeout_ms } => {
+            let now = std.perf.now_ns()
+            d.waiters.push(Waiter { from, since_ns: now, quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1_000_000, until_ns: now + std.num.min(timeout_ms, LONGEST_WAIT_MS) * 1_000_000 })
+            .Later
+        }
+        _ => .No
     }
-    if r is .Subscribe { kinds } {
-        if !d.server.subscribe(i, kinds) { scoot.ipc.error(mut out, "too many subscribers"); return true }
-        scoot.ipc.subscribed(mut out, kinds)
-        // The columns as they are now, to begin with.
-        if kinds & scoot.ipc.COLUMNS != 0 { d.columns.clear() }
-        d.news = 0
-        return true
-    }
-    if r is .WaitIdle { quiet_ms, timeout_ms } {
-        let now = std.perf.now_ns()
-        let most = LONGEST_WAIT_NS / 1_000_000
-        d.waiters.push(Waiter { from, since_ns: now, quiet_ns: std.num.min(quiet_ms, most) * 1_000_000, until_ns: now + std.num.min(timeout_ms, most) * 1_000_000 })
-        return true
-    }
-    false
 }
 
-pub fn Desk.answer(mut d: Desk, from: u64, text: [u8]) needs { scootkit.sys.Sys } {
-    if text.len() == 0 { return }
-    if d.at(from) is .Some(i) {
-        d.server.reply(i, text)
-        d.server.flush(i)
-    }
+/// What `from` subscribed to just now, once.
+pub fn Desk.begins(mut d: Desk, from: u64) -> Option<u32> {
+    let .Some((who, kinds)) = std.mem.replace(mut d.new, .None) else { return .None }
+    if who == from { .Some(kinds) } else { .None }
+}
+
+priv fn refusal(why: str) -> Taken { .Now(.Error { message: why.clone() }) }
+
+pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys.Sys } {
+    let .Some(i) = d.at(from) else { return }
+    ipc.encode_response_into(mut d.scratch, r)
+    d.server.reply(i, d.scratch.view_of())
+    d.server.flush(i)
 }
 
 /// Answers who waited long enough and closes the finished.
 pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    d.server.rested()
     let i = d.waiters.len()
     while i > 0 {
         i -= 1
         let x = d.waiters[i]
-        d.scratch.clear()
-        if now >= std.num.max(last_commit, x.since_ns) + x.quiet_ns { scoot.ipc.idle(mut d.scratch, (now - x.since_ns) / 1_000_000) } else if now >= x.until_ns { scoot.ipc.error(mut d.scratch, "timed out waiting for the screen to settle") } else if d.at(x.from) is .Some(_) { continue }
+        let still = now >= std.num.max(last_commit, x.since_ns) + x.quiet_ns
+        if !still && now < x.until_ns && d.has(x.from) { continue }
         let _ = d.waiters.try_remove(i)
-        let text = std.mem.replace(mut d.scratch, [])
-        d.answer(x.from, text)
-        d.scratch = text
+        d.answer(x.from, if still { .Idle { waited_ms: (now - x.since_ns) / 1_000_000 } } else { .Error { message: "timed out waiting for the screen to settle" } })
     }
     for k in 0..d.server.len() { if !d.waits_for(d.server.id(k)) { d.server.settle(k) } }
     d.server.reap()
+}
+
+/// Whether anyone listens for this kind of event.
+pub fn Desk.wanted(d: Desk, kind: ipc.EventKind) -> bool { d.server.wanted(scoot.translate.bit(kind)) }
+
+pub fn Desk.publish(mut d: Desk, kind: ipc.EventKind, r: ipc.Response) needs { scootkit.sys.Sys } {
+    if !d.wanted(kind) { return }
+    ipc.encode_response_into(mut d.scratch, r)
+    d.server.publish(scoot.translate.bit(kind), d.scratch.view_of())
 }
 
 /// Sends subscribers what is new since the last time.
 pub fn Desk.tell(mut d: Desk, w: scoot.world.World) needs { scootkit.sys.Sys } {
     if d.news == w.news { return }
     d.news = w.news
-    if d.server.wanted(scoot.ipc.COLUMNS) {
-        d.scratch.clear()
-        scoot.ipc.columns(mut d.scratch, w)
-        if !d.scratch.view_of().eq(d.columns) {
-            std.mem.swap(mut d.scratch, mut d.columns)
-            d.server.publish(scoot.ipc.COLUMNS, d.columns)
+    d.told.retain { x => w.output_at(x.output) is .Some(_) }
+    for o in w.outputs {
+        let i = d.told.find_index({ x => x.output == o.id }) ?? d.told.len()
+        if i == d.told.len() { d.told.push(Told { output: o.id }) }
+        if d.wanted(.Columns) && scoot.report.columns(w, o.id) is .Some(r) {
+            ipc.encode_response_into(mut d.scratch, r)
+            if !d.scratch.view_of().eq(d.told[i].columns.view_of()) {
+                std.mem.swap(mut d.scratch, mut d.told[i].columns)
+                d.server.publish(scoot.translate.bit(.Columns), d.told[i].columns.view_of())
+            }
         }
+        if !d.wanted(.Workspace) { continue }
+        let .Some(r) = scoot.report.workspaces(w, o.id) else { continue }
+        ipc.encode_response_into(mut d.scratch, r)
+        if d.scratch.view_of().eq(d.told[i].workspaces.view_of()) { continue }
+        std.mem.swap(mut d.scratch, mut d.told[i].workspaces)
+        // The first subscriber hears of changes only.
+        if d.counting { d.server.publish(scoot.translate.bit(.Workspace), d.told[i].workspaces.view_of()) }
     }
-    if d.server.wanted(scoot.ipc.WORKSPACE) {
-        d.scratch.clear()
-        scoot.ipc.workspaces(mut d.scratch, w)
-        // A new subscriber hears of changes only.
-        let first = d.workspaces.is_empty()
-        if !d.scratch.view_of().eq(d.workspaces) {
-            std.mem.swap(mut d.scratch, mut d.workspaces)
-            if !first { d.server.publish(scoot.ipc.WORKSPACE, d.workspaces) }
-        }
-    } else { d.workspaces.clear() }
+    d.counting = d.wanted(.Workspace)
 }

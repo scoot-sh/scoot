@@ -1,0 +1,46 @@
+namespace scootcursor
+
+/// FNV-1a over the hotspot and the pixels.
+fn mark(p: Picture) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    let eat = [p.hot_x.to_u8(), p.hot_y.to_u8()]
+    for b in eat { h = (h ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    for b in p.pixels { h = (h ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    h
+}
+
+test "every drawing is read to its end and has a place to point with" {
+    for d in DRAWINGS {
+        let art = read(d.art, 256)
+        assert art.layers.len() > 0 && art.hot.x > 0.0 && (art.disk.ends.len() > 0) == (d.name == "wait" || d.name == "progress")
+        for line in std.text.split(d.art, "\n") {
+            if !line.starts_with("path") { continue }
+            let o = Outline {}
+            assert o.path(std.bytes.of_str(std.text.splitn(line, " ", 3)[2]), 0.01)
+        }
+    }
+    let o = Outline {}
+    for bad in ["1 2", "M1", "M1 2 3", "m0 0 L", "m0 0c1 1", "m0 0a1 1 0 2 0 1 1", "m0 0q1 1 1 1", "M..", "-"] { assert !o.path(std.bytes.of_str(bad), 0.1) }
+}
+
+test "a shape keeps its place at every size" {
+    for size in 1i64..70 {
+        for which in 0..DRAWINGS.len() {
+            let p = draw(which, size, 0xfffcfcfc)
+            let row = (size * 4).to_u64()
+            assert p.pixels.len() == row * size.to_u64() && p.hot_x < size && p.hot_y < size
+            if size < 8 { assert p.hot_x == size / 2 }
+        }
+    }
+}
+
+test "the pictures are the Rust compositor's" {
+    // From bench/cursor-shapes.sh, where both were the same.
+    let all: u64 = 0
+    for which in 0..DRAWINGS.len() { all = all.wrapping_mul(31) ^ mark(draw(which, 16, 0xfffcfcfc)) ^ mark(draw(which, 32, 0x80ff4000)) }
+    assert all == 15804116938137183455
+}
+
+test "a color gets the rim that shows it" {
+    assert rim_of(0xfffcfcfc) == 0xff222222 && rim_of(0x80111111) == 0x80f9f9f9 && rim_of(0xff808080) == 0xff222222 && rim_of(0xffff0000) == 0xfff9f9f9
+}

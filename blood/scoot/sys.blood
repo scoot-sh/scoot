@@ -10,7 +10,7 @@ pub extern service Sys {
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
     fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
     fn pread(fd: i32, mut into: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread"
-    fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn pwrite(fd: i32, from: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
@@ -68,7 +68,7 @@ pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64
 }
 
 /// Reads into `data` without waiting; descriptors that came along are added
-/// to `fds`, those that are not shared memory closed and given as -1.
+/// to `fds`, those that are not shared memory as `scoot.wire.foreign`.
 pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec<i32>) -> u64 needs { Sys, std.os.Libc } fails { std.os.Errno } {
     m.aim(data, CONTROL)
     let got = Sys.recvmsg(socket, mut m.header, 0x40000040)?
@@ -93,8 +93,7 @@ pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec
 /// devices and network files, whose reads could stall every client.
 priv fn vetted(fd: i32) -> i32 needs { Sys, std.os.Libc } {
     if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 { return fd }
-    close(fd)
-    -1
+    scoot.wire.foreign(fd)
 }
 
 pub fn close(fd: i32) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(fd)) }
@@ -112,6 +111,13 @@ pub fn sealed(data: [u8]) -> i32 needs { Sys, std.os.Libc } fails { std.os.Errno
     fd
 }
 
+/// A memory file of `size` zeros, for tests.
+pub fn sealed_not(size: i64) -> i32 needs { Sys } fails { std.os.Errno } {
+    let fd = Sys.memfd_create(c"blank", 1)?
+    let _ = Sys.ftruncate(fd, size)?
+    fd
+}
+
 /// Set once at the start: no 2 MB pages for a small heap, and as many
 /// descriptors as we may have. Returns how many that is.
 pub fn prepare() -> u64 needs { Sys } {
@@ -125,27 +131,6 @@ pub fn prepare() -> u64 needs { Sys } {
     }
     1024
 }
-
-/// A set of descriptors to poll, rebuilt each turn in the same memory.
-pub struct Waits { priv raw: Vec<u8> = [] }
-
-pub fn Waits.new() -> Waits { Waits {} }
-
-pub fn Waits.clear(mut w: Waits) { w.raw.clear() }
-
-pub fn Waits.add(mut w: Waits, fd: i32, events: u32) -> u64 {
-    w.raw.push_u32_le(fd.to_u32())
-    w.raw.push_u32_le(events)
-    w.raw.len() / 8 - 1
-}
-
-pub fn Waits.wait(mut w: Waits, timeout: i32) needs { Sys } {
-    let n = w.raw.len() / 8
-    let failed = (Sys.poll(mut w.raw, std.ffi.CNfds.from_u64(n), timeout) ?? -1) < 0
-    if failed { for i in 0..n { w.raw.put_u32_le(i * 8 + 4, std.bytes.load_u32_le(w.raw, i * 8 + 4) & 0xffff) } }
-}
-
-pub fn Waits.ready(w: Waits, i: u64) -> u32 { std.bytes.load_u32_le(w.raw, i * 8 + 4) >> 16 }
 
 // Client memory, mapped. The client can cut the file at any time, and then
 // touching a page past its end is a SIGBUS: the handler puts zeros
@@ -231,6 +216,17 @@ pub fn Map.place(m: Map, offset: u64, n: u64) -> Option<u64> { if offset > m.siz
 pub fn still_has(fd: i32, last: u64) -> bool needs { Sys } {
     let one: [u8; 1] = [0]
     (Sys.pread(fd, mut one, last.to_i64()) ?? 0) == 1
+}
+
+/// Writes all of `from` into the file, or says that it cannot be.
+pub fn write_at(fd: i32, from: [u8], offset: u64) -> bool needs { Sys } {
+    let at: u64 = 0
+    while at < from.len() {
+        let n = Sys.pwrite(fd, from[at..], (offset + at).to_i64()) ?? 0
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
 }
 
 /// The process at the other end of a socket; 0 when it cannot be told.

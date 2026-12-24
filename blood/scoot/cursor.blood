@@ -1,0 +1,54 @@
+/// The pointer onto the frame, over all else.
+namespace scoot.paint
+
+/// With its tip at `x`, `y`, in pixels.
+fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors, x: i64, y: i64) needs { scoot.sys.Sys, std.sys.Fs } {
+    if w.pointer_hidden() { return }
+    if w.seat.cursor is .Shape(n) {
+        let size = p.shape_size(w)
+        p.draw_shape(shapes.get(n, size), size, x, y)
+        return
+    }
+    let _ = w.cursor_scene(p.at(w), mut p.marks, x, y)
+    for i in 0..p.marks.len() {
+        let piece = p.marks[i]
+        let part = piece.seen.both(scoot.world.Rect.sized(0, 0, p.width, p.height))
+        if part.is_empty() { continue }
+        if !p.blit(piece, part) { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") } else if p.deep && !piece.alpha { p.thicken(part) }
+    }
+}
+
+/// The place of its output.
+fn Painter.at(p: Painter, w: scoot.world.World) -> u64 { w.output_at(p.output) ?? 0 }
+
+/// In the output's pixels.
+fn Painter.shape_size(p: Painter, w: scoot.world.World) -> i64 { std.num.clamp(scoot.world.round(w.pixels(p.at(w), w.pointer.to_f64())), 1, scootcursor.LARGEST) }
+
+/// Where `q` goes when its tip is at `x`, `y`, as large as a pointer of
+/// `size` pixels is: a theme may not have that size.
+fn shape_box(q: scootcursor.Picture, size: i64, x: i64, y: i64) -> scoot.world.Rect {
+    scoot.world.Rect.sized(x - q.hot_x * size / q.size, y - q.hot_y * size / q.size, std.num.max(q.width * size / q.size, 1), std.num.max(q.height * size / q.size, 1))
+}
+
+fn Painter.draw_shape(mut p: Painter, q: scootcursor.Picture, size: i64, x: i64, y: i64) {
+    let r = shape_box(q, size, x, y)
+    let (w, h, left, top) = (r.width(), r.height(), r.x0, r.y0)
+    let (from, to) = (std.num.max(left, 0), std.num.min(left + w, p.width))
+    if from >= to { return }
+    let (step_x, x0) = walk(0, q.width, w)
+    let (step_y, y0) = walk(0, q.height, h)
+    let row = (q.width * 4).to_u64()
+    for line in std.num.max(top, 0)..std.num.min(top + h, p.height) {
+        let at = ((line * p.width + from) * 4).to_u64()
+        let to_row = at + ((to - from) * 4).to_u64()
+        if size == q.size {
+            let start = ((line - top) * q.width + from - left).to_u64() * 4
+            mix(q.pixels.view_range(start, start + (to_row - at)), mut p.frame.slice_mut(at, to_row))
+            continue
+        }
+        let v = y0 + (line - top) * step_y
+        let upper = std.num.clamp(v >> 16, 0, q.height - 1).to_u64() * row
+        let lower = std.num.clamp((v >> 16) + 1, 0, q.height - 1).to_u64() * row
+        stretch(q.pixels.view_range(upper, upper + row), q.pixels.view_range(lower, lower + row), mut p.frame.slice_mut(at, to_row), x0 + (from - left) * step_x, step_x, weight(v), true)
+    }
+}

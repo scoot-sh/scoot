@@ -1,0 +1,89 @@
+namespace scootcursor
+
+fn words(mut b: Vec<u8>, all: [u32]) { for w in all { b.push_u32_le(w) } }
+
+/// A file with an image for each of `sizes`, all of one color each.
+fn file(sizes: [u32]) -> Vec<u8> {
+    let b: Vec<u8> = []
+    b.push_bytes(b"Xcur")
+    words(mut b, [16u32, 0x10000, sizes.len().to_u32() + 1])
+    // A comment, which is passed over.
+    words(mut b, [0xfffe0001u32, 1, 0xffffffff])
+    let at = 28 + sizes.len().to_u32() * 12
+    for s in sizes { words(mut b, [IMAGE, s, at]); at += 36 + (s + 2) * s * 4 }
+    for s in sizes {
+        words(mut b, [36u32, IMAGE, s, 1, s + 2, s, 3, 1, 50])
+        for _ in 0..(s + 2) * s { b.push_u32_le(0xff000000 | s) }
+    }
+    b
+}
+
+test "the nearest size is taken" {
+    let f = file([24u32, 32, 16, 48])
+    for (ask, get) in [(1i64, 16i64), (16, 16), (20, 24), (28, 24), (29, 32), (32, 32), (300, 48)] {
+        let .Some(p) = nearest(f, ask) else { assert false; return }
+        assert p.height == get && p.width == get + 2 && p.hot_x == 3 && p.hot_y == 1 && p.pixels[0].to_i64() == get && p.pixels.len() == ((get + 2) * get * 4).to_u64()
+    }
+    assert nearest(file([]), 16) is .None && nearest(b"", 16) is .None && nearest(b"Xcur", 16) is .None
+}
+
+test "a damaged file is refused or read, never worse" {
+    let good = file([4u32, 7])
+    for n in 0..good.len() { assert nearest(good[0..n], 4) is .None }
+    let read: u64 = 0
+    for seed in 0u64..20_000 {
+        let t = std.tape.fresh(seed)
+        let f = good.clone()
+        for _ in 0..1 + t.pick(3) {
+            // Mostly in the heads, and mostly the numbers that hurt.
+            let at = t.pick(120)
+            if t.bool() { f[at] = t.pick(256).to_u8() } else { let four = at / 4 * 4; f.put_u32_le(four, [0u32, 1, 0x7fff, 0x8000, 0xffffffff, 0x40000000][t.pick(6)]) }
+        }
+        if nearest(f, t.pick(9).to_i64()) is .Some(p) {
+            read += 1
+            assert p.pixels.len() == (p.width * p.height * 4).to_u64() && p.hot_x <= p.width && p.hot_y <= p.height
+        }
+    }
+    assert read > 1000 && read < 19_000
+}
+
+test "themes are looked for where other programs do" {
+    assert search("/h", "~/a::/b:~:~x", "d", "e") == ["/h/a", "/b", "/h", "~x"]
+    assert search("", "~/a:/b", "", "") == ["/b"]
+    assert search("/h", "", "", "") == ["/h/.local/share/icons", "/h/.icons", "/usr/local/share/icons", "/usr/share/icons", "/usr/share/pixmaps", "/h/.cursors", "/usr/share/cursors/xorg-x11"]
+    assert search("/h", "", "/d", "/e:~/f") == ["/d/icons", "/h/.icons", "/e/icons", "/h/f/icons", "/usr/share/pixmaps", "/h/.cursors", "/usr/share/cursors/xorg-x11"]
+    assert parent("[x]\nInheritsX=a\nInherits = ;,\n Inherits=b\nInherits  = , c;d") == .Some("c")
+    assert parent("") is .None
+}
+
+fn put(path: str, d: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, d.to_vec())?
+}
+
+test "a theme's own names, its parents, and Mocu for the rest" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("cursors")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let d = t.path().clone()
+        put("${d}/a/red/cursors/left_ptr", file([24u32]))?
+        put("${d}/a/red/index.theme", b"[Icon Theme]\nInherits=blue,green\n")?
+        put("${d}/b/blue/index.theme", b"Inherits=red\n")?
+        put("${d}/b/blue/cursors/xterm", file([25u32]))?
+        put("${d}/b/red/cursors/watch", file([26u32]))?
+        put("${d}/b/red/cursors/help", b"no cursor")?
+        put("${d}/a/default/cursors/cell", file([27u32]))?
+        put("${d}/b/none/cursors/cell", file([28u32]))?
+        std.sys.Fs.make_dir_all("${d}/a/red/cursors/copy")?
+        let dirs: Vec<str> = ["${d}/none", "${d}/a", "${d}/b"]
+        let c = Cursors.new(dirs.clone(), "red", 0xffffffff)
+        assert c.has_theme()
+        // The arrow, a text beam of the parent, a watch of the same theme elsewhere.
+        for (shape, size) in [(0u32, 24i64), (8, 25), (5, 26), (6, 27)] { assert c.get(shape, 16).height == size }
+        // A broken file, a folder, and no shape at all.
+        for shape in [2u32, 11, 99] { assert c.get(shape, 16).height == (if shape == 99 { 24 } else { 16 }) }
+        assert c.get(0, 16).pixels.len() == 26 * 24 * 4 && c.kept.len() == 7
+        // What it has is no arrow, so it is none.
+        assert !Cursors.new(dirs.clone(), "none", 0).has_theme() && !Cursors.new(dirs.clone(), "", 0).has_theme() && !Cursors.new(dirs, "gone", 0).has_theme()
+    }
+}

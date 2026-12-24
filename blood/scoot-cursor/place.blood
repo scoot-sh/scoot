@@ -1,0 +1,139 @@
+/// Where a drawing on Mocu's square of 24 lands in a picture of any size.
+///
+/// At 24 a unit is a pixel. At other sizes straight edges would fall between
+/// two pixels and blur, so each is moved to a whole one, as a font's stems
+/// are, and what lies between them is stretched along.
+namespace scootcursor
+
+const VIEW: f64 = 24.0
+const NEAR: f64 = 0.000001
+
+struct Knot { unit: f64, pixel: f64 }
+
+struct Axis {
+    /// Never empty: the hotspot is one.
+    knots: Vec<Knot> = []
+    /// Pixels a unit, outside the knots.
+    k: f64
+}
+
+struct Placed { x: Axis, y: Axis }
+
+/// Half of a stroke shows; it is a whole number of pixels and never none.
+fn rim(stroke: f64, size: i64) -> f64 { std.f64.max((stroke / 2.0 * size.to_f64() / VIEW).round(), 1.0) }
+
+/// The shadow lies one unit to the right and below.
+fn shadow_at(size: i64) -> f64 { size.to_f64() / VIEW }
+
+fn Axis.map(a: Axis, u: f64) -> f64 {
+    let n = a.knots.len()
+    if u <= a.knots[0].unit { return a.knots[0].pixel - (a.knots[0].unit - u) * a.k }
+    for i in 1..n {
+        let (from, to) = (a.knots[i - 1].unit, a.knots[i].unit)
+        if u <= to { return a.knots[i - 1].pixel + (u - from) / (to - from) * (a.knots[i].pixel - a.knots[i - 1].pixel) }
+    }
+    a.knots[n - 1].pixel + (u - a.knots[n - 1].unit) * a.k
+}
+
+/// Where the drawing has straight edges across this axis, in order; its two
+/// ends too when it is made smaller.
+fn edges(art: Art, across: bool, ends: bool) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let (lo, hi) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    for l in art.layers {
+        let from: u64 = 0
+        for end in l.shape.ends {
+            let a = l.shape.dots[end - 1]
+            for i in from..end {
+                let b = l.shape.dots[i]
+                let (here, there, along, back) = if across { (a.x, b.x, a.y, b.y) } else { (a.y, b.y, a.x, b.x) }
+                lo = std.f64.min(lo, here)
+                hi = std.f64.max(hi, here)
+                if (here - there).abs() < 0.000000001 && (along - back).abs() > 0.000000001 { out.push(here) }
+                a = b
+            }
+            from = end
+        }
+    }
+    if ends && lo <= hi { out.push(lo); out.push(hi) }
+    std.slice.sort_f64(mut out)
+    let kept: Vec<f64> = []
+    for u in out { if kept.len() == 0 || (u - kept[kept.len() - 1]).abs() >= NEAR { kept.push(u) } }
+    kept
+}
+
+/// Puts `hot` on `anchor` and every edge on a whole pixel, halves going away
+/// from it. Edges a unit apart stay a pixel apart.
+fn fit(edges: Vec<f64>, hot: f64, anchor: f64, k: f64) -> Axis {
+    let on_edge = false
+    for u in edges { if (u - hot).abs() < NEAR { on_edge = true } }
+    let below: Vec<Knot> = []
+    let a = Axis { k }
+    for up in [false, true] {
+        let way = if up { 1.0 } else { -1.0 }
+        let last = Knot { unit: hot, pixel: anchor }
+        let first = !on_edge
+        for j in 0..edges.len() {
+            let u = edges[if up { j } else { edges.len() - 1 - j }]
+            if (u - hot) * way <= NEAR { continue }
+            let aim = anchor + (u - hot) * k
+            let p = if aim >= anchor { (aim + 0.5).floor() } else { (aim - 0.5).ceil() }
+            let apart = (u - last.unit).abs()
+            // Under half a pixel a gap is lost, or a tiny picture overflows.
+            let most = if first || !(apart >= 0.99 && apart * k >= 0.5) { last.pixel } else if up { (last.pixel + 1.0).ceil() } else { (last.pixel - 1.0).floor() }
+            first = false
+            if (p - most) * way < 0.0 { p = most }
+            last = Knot { unit: u, pixel: p }
+            if up { a.knots.push(Knot { unit: u, pixel: p }) } else { below.push(Knot { unit: u, pixel: p }) }
+        }
+        if !up {
+            for j in 0..below.len() { a.knots.push(Knot { unit: below[below.len() - 1 - j].unit, pixel: below[below.len() - 1 - j].pixel }) }
+            a.knots.push(Knot { unit: hot, pixel: anchor })
+        }
+    }
+    a
+}
+
+/// Mocu's hotspot at `k` pixels a unit. Halfway along a unit it stays halfway
+/// along a pixel, so what is even on both sides stays so.
+fn anchor(hot: f64, k: f64) -> f64 {
+    let part = hot - hot.floor()
+    let phase = if k < 1.0 { part } else { std.f64.rem_euclid(part * k, 1.0) }
+    (hot * k - phase).round() + phase
+}
+
+fn place(art: Art, size: i64) -> Placed {
+    let s = size.to_f64()
+    let widest = 1.0
+    let (lo, hi) = (Dot { x: std.f64.INFINITY, y: std.f64.INFINITY }, Dot { x: std.f64.NEG_INFINITY, y: std.f64.NEG_INFINITY })
+    for l in art.layers {
+        widest = std.f64.max(widest, rim(l.stroke, size))
+        for d in l.shape.dots {
+            lo = Dot { x: std.f64.min(lo.x, d.x), y: std.f64.min(lo.y, d.y) }
+            hi = Dot { x: std.f64.max(hi.x, d.x), y: std.f64.max(hi.y, d.y) }
+        }
+    }
+    let far = s - (widest + shadow_at(size))
+    let (xs, ys) = (edges(art, true, size < 24), edges(art, false, size < 24))
+    let k = s / VIEW
+    for round in 0..24 {
+        let x = fit(xs, art.hot.x, anchor(art.hot.x, k), k)
+        let y = fit(ys, art.hot.y, anchor(art.hot.y, k), k)
+        let fits = x.settle(lo.x, hi.x, widest, far)
+        fits = y.settle(lo.y, hi.y, widest, far) && fits
+        if fits || round == 23 { return Placed { x, y } }
+        k *= 0.94
+    }
+    Placed { x: Axis { k }, y: Axis { k } }
+}
+
+/// Moves by whole pixels until all of it is inside. False when it cannot be.
+fn Axis.settle(mut a: Axis, lo: f64, hi: f64, near: f64, far: f64) -> bool {
+    let by = std.f64.max(near - a.map(lo), 0.0).ceil() - std.f64.max(a.map(hi) - far, 0.0).ceil()
+    for i in 0..a.knots.len() { a.knots[i].pixel += by }
+    a.map(lo) >= near - 0.000000001 && a.map(hi) <= far + 0.000000001
+}
+
+fn Placed.put(p: Placed, mut o: Outline) {
+    for i in 0..o.dots.len() { o.dots[i] = Dot { x: p.x.map(o.dots[i].x), y: p.y.map(o.dots[i].y) } }
+}

@@ -1,4 +1,4 @@
-/// One frame to draw: every piece on the output, and where it differs from what
+/// One frame to draw: every piece on an output, and where it differs from what
 /// was drawn last. Both renderers work from this and nothing else.
 namespace scoot.plan
 
@@ -6,6 +6,8 @@ pub struct Plan {
     /// Bottom first.
     pub pieces: Vec<scoot.world.Piece> = []
     pub damage: scoot.world.Damage = scoot.world.Damage {}
+    /// The color where nothing is, premultiplied.
+    pub ground: u32 = 0
     /// What was drawn last.
     priv shown: Vec<scoot.world.Piece> = []
     /// Nothing drawn before counts: the frame is new.
@@ -20,20 +22,27 @@ pub fn Plan.new() -> Plan { Plan {} }
 /// Beyond it, it is stalling everyone.
 const MOST_SCREENS: i64 = 64
 
-/// Works out the next frame. Draw it, then say `drawn`.
-pub fn Plan.next(mut p: Plan, mut w: scoot.world.World) {
-    w.changed = false
-    w.scene(mut p.pieces)
+/// Works out the next frame of output `o`. Draw it, then say `drawn`.
+pub fn Plan.next(mut p: Plan, mut w: scoot.world.World, o: u64) {
+    w.scene(o, mut p.pieces)
+    let (width, height) = (w.outputs[o].width, w.outputs[o].height)
     // Without whoever that was; the next frame, after it is gone, is whole
     // again.
-    if !p.affordable(mut w) { w.changed = true }
+    if !p.affordable(mut w, width * height * MOST_SCREENS) { w.changed = true }
     p.damage.clear()
     p.changes(mut w)
-    if p.fresh {
+    // The first frame of all paints the ground: it is not 0.
+    if p.fresh || p.ground != w.ground() {
+        p.ground = w.ground()
         p.damage.clear()
-        p.damage.add(scoot.world.Rect.sized(0, 0, w.width, w.height))
+        p.damage.add(scoot.world.Rect.sized(0, 0, width, height))
     }
+    if p.damage.n > 0 { w.outputs[o].version += 1 }
 }
+
+/// Whether how much of the ground shows through the frame counts, so solid
+/// pixels have to say that they are.
+pub fn Plan.deep(p: Plan) -> bool { p.ground >> 24 != 255 }
 
 pub fn Plan.drawn(mut p: Plan) {
     std.mem.swap(mut p.pieces, mut p.shown)
@@ -51,13 +60,13 @@ pub fn Plan.first(p: Plan, r: scoot.world.Rect) -> Option<u64> {
     first
 }
 
-priv fn Plan.affordable(mut p: Plan, mut w: scoot.world.World) -> bool {
+priv fn Plan.affordable(mut p: Plan, mut w: scoot.world.World, most: i64) -> bool {
     p.blended.clear()
     for _ in 0..w.clients.len() { p.blended.push(0) }
     for piece in p.pieces { if piece.alpha { p.blended[piece.spot.client] += piece.seen.area() } }
     let fine = true
     for c in 0..p.blended.len() {
-        if p.blended[c] <= w.width * w.height * MOST_SCREENS { continue }
+        if p.blended[c] <= most { continue }
         fine = false
         w.fail(c.to_u32(), 1, scoot.wl_display.ERROR_NO_MEMORY, "too much to draw")
         p.pieces.retain { piece => piece.spot.client.to_u64() != c }

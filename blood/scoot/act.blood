@@ -35,3 +35,19 @@ pub fn World.rank(w: World, i: u64) -> u64 {
     for x in w.windows { if x.used > used || used == 0 && x.used == 0 && x.id < id { n += 1 } }
     n
 }
+
+/// Windows in scope by when they were last used, the latest first.
+pub fn World.recent(w: World, scope: scoot.options.Scope) -> Vec<u64> {
+    let on = w.layout.focused_output()
+    let here: Option<u64> = if w.layout.workspaces(on ?? core_id(0)) is .Some(x) { .Some(x.active) } else { .None }
+    let order: Vec<(u64, u64)> = []
+    for x in w.windows {
+        let .Some(place) = w.layout.window_workspace(scoot_core.WindowId { n: x.id }) else { continue }
+        if !(scope is .All) && on != .Some(place.0) || scope is .Workspace && here != .Some(place.1) { continue }
+        order.push((x.used, x.id))
+    }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+    let ids: Vec<u64> = []
+    for x in order { ids.push(x.1) }
+    ids
+}

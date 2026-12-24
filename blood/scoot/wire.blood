@@ -161,9 +161,17 @@ pub fn Cursor.descriptor(mut c: Cursor, fds: Vec<i32>) -> i32 fails { Bad } {
 
 pub fn Cursor.end(c: Cursor, body: [u8]) fails { Bad } { if c.at != body.len() { fail .Malformed } }
 
-/// A descriptor that travels with the byte at `at`.
+/// A descriptor that travels with the byte at `at`. One that was `given` is
+/// the client's from then on, and ours to close.
 @derive(Copy, Eq)
-pub struct Passed { pub at: u64, pub fd: i32 }
+pub struct Passed { pub at: u64, pub fd: i32, pub given: bool = false }
+
+/// A descriptor that came from a client and is not shared memory: we may hand
+/// it on, but never read, write or map it. See `sys.Message.receive`.
+pub fn foreign(fd: i32) -> i32 { -2 - fd }
+
+/// The number itself, whichever kind it is.
+pub fn number(fd: i32) -> i32 { if fd < -1 { -2 - fd } else { fd } }
 
 /// What a client is still to be sent.
 @derive(Eq)
@@ -201,12 +209,24 @@ pub fn Out.text(mut o: Out, s: [u8]) {
     while (o.bytes.len() - o.start) % 4 != 0 { o.bytes.push_byte(0) }
 }
 
+/// Nothing at all is a null string.
+pub fn Out.maybe_text(mut o: Out, s: [u8]) { if s.is_empty() { o.bytes.push_u32_le(0) } else { o.text(s) } }
+
 pub fn Out.words(mut o: Out, xs: [u32]) {
     o.bytes.push_u32_le(xs.len().to_u32() * 4)
     for x in xs { o.bytes.push_u32_le(x) }
 }
 
 pub fn Out.descriptor(mut o: Out, fd: i32) { o.passed.push(Passed { at: o.start, fd }) }
+
+/// The descriptor just put in is given away. When the event was dropped it is
+/// not in, and stays the caller's: then false.
+pub fn Out.give(mut o: Out, fd: i32) -> bool {
+    let n = o.passed.len()
+    if o.last || n == 0 || o.passed[n - 1].fd != fd { return false }
+    o.passed[n - 1].given = true
+    true
+}
 
 pub fn Out.end(mut o: Out) {
     if o.last {

@@ -1,0 +1,353 @@
+/// Pictures of the output, and of the pointer alone, for who asks:
+/// ext-image-copy-capture. This side knows who waits for what; the painter
+/// has the pixels.
+namespace scoot.world
+
+/// A pixel of the output, or of the pointer's picture.
+@derive(Copy, Eq)
+pub struct Tip { pub x: i64 = 0, pub y: i64 = 0 }
+
+/// One capture session.
+pub struct Lens {
+    /// Its session object, and for one of the pointer the object that was
+    /// made first; 0 when there is none.
+    pub id: u32 = 0
+    pub own: u32 = 0
+    /// What it shows, or for the pointer where it has to be.
+    pub output: u64 = 0
+    /// Of the pointer's picture alone.
+    pub pointer: bool = false
+    /// Of the output with the pointer on it.
+    pub paint: bool = false
+    /// Its session object was asked for; that is possible once.
+    made: bool = false
+    /// Never to show anything: there were too many.
+    over: bool = false
+    /// The size it was told last.
+    pub told: Option<Extent> = .None
+    /// The frame that waits for its picture.
+    pub held: u32 = NONE
+    /// Frames made from it, which outlive it.
+    pub films: u32 = 0
+    /// What it was shown last.
+    done: Option<View> = .None
+    /// Where the pointer is, as far as it knows.
+    at: Option<Tip> = .None
+    hot: Tip = Tip {}
+}
+
+/// One frame of a session.
+pub struct Film {
+    pub id: u32 = 0
+    pub lens: u32 = NONE
+    /// The size its session had when it was made.
+    room: Option<Extent> = .None
+    pub buffer: u32 = NONE
+    asked: bool = false
+    over: bool = false
+}
+
+/// All that a picture depends on.
+@derive(Copy, Eq)
+pub struct View {
+    /// See `Output.version`.
+    version: u64 = 0
+    x: i64 = 0
+    y: i64 = 0
+    cursor: Cursor = .Hidden
+    strokes: u64 = 0
+    shown: bool = false
+    scale: i64 = 0
+}
+
+/// Sessions of one client; one more is over before it begins, and twice as
+/// many end it. As the Rust compositor has it, like the count of frames.
+pub const MAX_LENSES: u64 = 32
+pub const MAX_FILMS: u64 = 16
+
+const UNKNOWN: u32 = scoot.ext_image_copy_capture_frame_v1.FAILURE_REASON_UNKNOWN
+const STOPPED: u32 = scoot.ext_image_copy_capture_frame_v1.FAILURE_REASON_STOPPED
+const MISFIT: u32 = scoot.ext_image_copy_capture_frame_v1.FAILURE_REASON_BUFFER_CONSTRAINTS
+
+fn Lens.stands(l: Lens) -> bool { if l.pointer { l.own != 0 } else { l.id != 0 } }
+
+/// Whether it can still show anything.
+pub fn Lens.live(l: Lens) -> bool { l.stands() && !l.over }
+
+pub fn World.open_lens(mut w: World, c: u32, manager: u32, id: u32, version: u32, output: u64, pointer: bool, paint: bool) {
+    let have: u64 = 0
+    let i = w.clients[c].lenses.len()
+    for k in 0..w.clients[c].lenses.len() {
+        if w.clients[c].lenses[k].stands() { have += 1 } else if w.clients[c].lenses[k].id == 0 && w.clients[c].lenses[k].films == 0 { i = k }
+    }
+    // The protocol has no error for this.
+    if have >= 2 * MAX_LENSES { w.fail(c, manager, 0, "too many capture sessions"); return }
+    w.claim(c, id, if pointer { .ExtImageCopyCaptureCursorSessionV1 } else { .ExtImageCopyCaptureSessionV1 }, version, i.to_u32())
+    let l = Lens { id: if pointer { 0 } else { id }, own: if pointer { id } else { 0 }, output, pointer, paint }
+    if i == w.clients[c].lenses.len() { w.clients[c].lenses.push(l) } else { w.clients[c].lenses[i] = l }
+    let on = w.output_at(output)
+    if have >= MAX_LENSES || on is .None { w.clients[c].lenses[i].over = true; w.tell_stopped(c, i.to_u32()); return }
+    w.lenses += 1
+    // How large the pointer is the painter knows, and says it in its turn.
+    if !pointer && on is .Some(o) { w.tell_room(c, i.to_u32(), Extent { w: w.outputs[o].width, h: w.outputs[o].height }) }
+}
+
+/// Output `id` is gone, and so is what sessions on it could show.
+fn World.stop_lenses(mut w: World, id: u64) {
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0u32..w.clients[c].lenses.len().to_u32() {
+            if w.clients[c].lenses[i].output != id || !w.clients[c].lenses[i].live() { continue }
+            w.lenses -= 1
+            let held = w.clients[c].lenses[i].held
+            if held != NONE { w.fail_film(c, held, STOPPED) }
+            w.place_pointer(c, i, .None)
+            w.clients[c].lenses[i].over = true
+            w.tell_stopped(c, i)
+        }
+    }
+}
+
+/// Output `id` has another size.
+fn World.resize_lenses(mut w: World, id: u64) {
+    let .Some(o) = w.output_at(id) else { return }
+    let size = Extent { w: w.outputs[o].width, h: w.outputs[o].height }
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0u32..w.clients[c].lenses.len().to_u32() {
+            if w.clients[c].lenses[i].output == id && w.clients[c].lenses[i].live() && !w.clients[c].lenses[i].pointer { w.tell_room(c, i, size) }
+        }
+    }
+}
+
+/// How large the pointer's picture is on output `o` while there is nothing to
+/// see.
+fn World.pointer_room(w: World, o: u64) -> Extent {
+    let n = std.num.clamp(round(w.pixels(o, w.pointer.to_f64())), 1, 512)
+    Extent { w: n, h: n }
+}
+
+/// The session object of a capture of the pointer.
+pub fn World.open_pointer_session(mut w: World, c: u32, cursor: u32, i: u32, id: u32, version: u32) {
+    if w.clients[c].lenses[i].made { w.fail(c, cursor, scoot.ext_image_copy_capture_cursor_session_v1.ERROR_DUPLICATE_SESSION, "it has a session"); return }
+    w.claim(c, id, .ExtImageCopyCaptureSessionV1, version, i)
+    w.clients[c].lenses[i].made = true
+    w.clients[c].lenses[i].id = id
+    if w.clients[c].lenses[i].over { w.tell_stopped(c, i) }
+}
+
+fn World.tell_stopped(mut w: World, c: u32, i: u32) {
+    let id = w.clients[c].lenses[i].id
+    if id == 0 { return }
+    let to = w.to(c, id)
+    scoot.ext_image_copy_capture_session_v1.send_stopped(mut w.clients[c].out, to)
+}
+
+/// What a buffer has to be like.
+pub fn World.tell_room(mut w: World, c: u32, i: u32, e: Extent) {
+    w.clients[c].lenses[i].told = .Some(e)
+    let (id, pointer) = (w.clients[c].lenses[i].id, w.clients[c].lenses[i].pointer)
+    if id == 0 { return }
+    let to = w.to(c, id)
+    scoot.ext_image_copy_capture_session_v1.send_buffer_size(mut w.clients[c].out, to, e.w.to_u32(), e.h.to_u32())
+    if !pointer { scoot.ext_image_copy_capture_session_v1.send_shm_format(mut w.clients[c].out, to, scoot.wl_shm.FORMAT_XRGB8888) }
+    scoot.ext_image_copy_capture_session_v1.send_shm_format(mut w.clients[c].out, to, scoot.wl_shm.FORMAT_ARGB8888)
+    scoot.ext_image_copy_capture_session_v1.send_done(mut w.clients[c].out, to)
+}
+
+/// The object `id` of a session goes, and the session with it unless it is
+/// only the second one of the pointer's.
+pub fn World.drop_lens(mut w: World, c: u32, id: u32, i: u32) {
+    w.retire(c, id)
+    let was = w.clients[c].lenses[i].live()
+    if w.clients[c].lenses[i].own == id { w.clients[c].lenses[i].own = 0 } else { w.clients[c].lenses[i].id = 0 }
+    if !was || w.clients[c].lenses[i].live() { return }
+    w.lenses -= 1
+    let held = w.clients[c].lenses[i].held
+    if held != NONE { w.fail_film(c, held, STOPPED) }
+    // What is left of a session of the pointer's hears that it is over.
+    w.tell_stopped(c, i)
+}
+
+pub fn World.create_film(mut w: World, c: u32, session: u32, i: u32, id: u32, version: u32) {
+    let have: u64 = 0
+    let f = w.clients[c].films.len()
+    for k in 0..w.clients[c].films.len() { if w.clients[c].films[k].id != 0 { have += 1 } else { f = k } }
+    if have >= MAX_FILMS { w.fail(c, session, scoot.ext_image_copy_capture_session_v1.ERROR_DUPLICATE_FRAME, "too many frames at once"); return }
+    w.claim(c, id, .ExtImageCopyCaptureFrameV1, version, f.to_u32())
+    let new = Film { id, lens: i, room: w.clients[c].lenses[i].told }
+    if f == w.clients[c].films.len() { w.clients[c].films.push(new) } else { w.clients[c].films[f] = new }
+    w.clients[c].lenses[i].films += 1
+}
+
+pub fn World.film_request(mut w: World, c: u32, id: u32, f: u32, r: scoot.ext_image_copy_capture_frame_v1.Request) {
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            let i = w.clients[c].films[f].lens
+            if w.clients[c].lenses[i].held == f { w.clients[c].lenses[i].held = NONE }
+            w.clients[c].lenses[i].films -= 1
+            w.clients[c].films[f] = Film {}
+        }
+        // What comes too late or makes no sense is passed over, as the Rust
+        // compositor does.
+        .AttachBuffer { buffer } => if !w.clients[c].films[f].asked { w.clients[c].films[f].buffer = buffer.slot }
+        // All of it is written every time.
+        .DamageBuffer { .. } => {}
+        .Capture => {
+            if w.clients[c].films[f].asked { return }
+            w.clients[c].films[f].asked = true
+            let i = w.clients[c].films[f].lens
+            if !w.fits(c, f, w.clients[c].films[f].room) { w.fail_film(c, f, MISFIT) } else if !w.clients[c].lenses[i].live() || w.clients[c].lenses[i].held != NONE { w.fail_film(c, f, UNKNOWN) } else { w.clients[c].lenses[i].held = f }
+        }
+    }
+}
+
+/// Whether the frame's buffer has room for a picture of that size.
+fn World.fits(w: World, c: u32, f: u32, room: Option<Extent>) -> bool {
+    let .Some(e) = room else { return false }
+    let b = w.clients[c].films[f].buffer
+    if b == NONE { return false }
+    let have = w.clients[c].buffers[b]
+    have.width >= e.w && have.height >= e.h && (have.alpha || !w.clients[c].lenses[w.clients[c].films[f].lens].pointer)
+}
+
+pub fn World.fail_film(mut w: World, c: u32, f: u32, why: u32) {
+    if w.clients[c].films[f].over { return }
+    w.clients[c].films[f].over = true
+    let i = w.clients[c].films[f].lens
+    if w.clients[c].lenses[i].held == f { w.clients[c].lenses[i].held = NONE }
+    let to = w.to(c, w.clients[c].films[f].id)
+    scoot.ext_image_copy_capture_frame_v1.send_failed(mut w.clients[c].out, to, why)
+}
+
+/// Buffer `b` is destroyed: no picture will go there.
+fn World.miss_buffer(mut w: World, c: u32, b: u32) {
+    for f in 0u32..w.clients[c].films.len().to_u32() {
+        if w.clients[c].films[f].buffer != b { continue }
+        w.clients[c].films[f].buffer = NONE
+        if w.clients[c].films[f].asked { w.fail_film(c, f, UNKNOWN) }
+    }
+}
+
+// The painter's side.
+
+/// How far a pointer's picture may reach, in pixels.
+const REACH: i64 = 512
+
+/// The pointer's hotspot in the pixels of output `id`, while it is to be seen
+/// there.
+fn World.pointer_on(w: World, id: u64) -> Option<Tip> {
+    let o = w.here()
+    if w.outputs[o].id != id || w.pointer_hidden() { return .None }
+    .Some(Tip { x: round(w.pixels(o, w.seat.x - w.outputs[o].x.to_f64())), y: round(w.pixels(o, w.seat.y - w.outputs[o].y.to_f64())) })
+}
+
+/// The same, also while it is so near that some of its picture may reach over
+/// the edge.
+fn World.pointer_near(w: World, id: u64) -> Option<Tip> {
+    if w.pointer_hidden() { return .None }
+    let .Some(o) = w.output_at(id) else { return .None }
+    let at = Tip { x: round(w.pixels(o, w.seat.x - w.outputs[o].x.to_f64())), y: round(w.pixels(o, w.seat.y - w.outputs[o].y.to_f64())) }
+    let near = Rect { x0: -REACH, y0: -REACH, x1: w.outputs[o].width + REACH, y1: w.outputs[o].height + REACH }
+    if near.has(at.x.to_f64(), at.y.to_f64()) { .Some(at) } else { .None }
+}
+
+/// Where the pointer is put to draw all of it, for its picture alone.
+fn World.pointer_home(w: World, o: u64) -> Tip {
+    if w.seat.cursor is .Surface { x, y, .. } { Tip { x: round(w.pixels(o, x.to_f64())), y: round(w.pixels(o, y.to_f64())) } } else { Tip {} }
+}
+
+/// When the pointer hides, if a screen shows it or someone else looks.
+pub fn World.hides(w: World, shown: bool) -> Option<u64> {
+    if !shown && w.lenses == 0 || w.seat.cursor is .Hidden { return .None }
+    let .Some(from) = w.resting else { return .None }
+    let at = from + w.hide_after
+    if at > w.idle.now { .Some(at) } else { .None }
+}
+
+/// Client `c` drew on surface `s`: that may be the pointer.
+fn World.mind_stroke(mut w: World, c: u32, s: u32) {
+    let .Surface { spot, .. } = w.seat.cursor else { return }
+    if spot.client != c { return }
+    let at = s
+    while at != spot.surface {
+        if !(w.clients[c].surfaces[at].role is .Subsurface) || w.clients[c].surfaces[at].parent == NONE { return }
+        at = w.clients[c].surfaces[at].parent
+    }
+    w.strokes += 1
+}
+
+fn World.view(w: World, l: Lens) -> View {
+    let o = w.output_at(l.output) ?? 0
+    let all = View { cursor: w.seat.cursor, strokes: w.strokes, shown: !w.pointer_hidden(), scale: w.outputs[o].scale }
+    if l.pointer { return all }
+    let version = w.outputs[o].version
+    if !l.paint { return View { version } }
+    let .Some(at) = w.pointer_near(l.output) else { return View { version } }
+    View { version, x: at.x, y: at.y, ..all }
+}
+
+/// Whether session `i` is owed a picture, or word of where the pointer is.
+pub fn World.lens_due(w: World, c: u32, i: u32) -> bool {
+    let l: view Lens = w.clients[c].lenses[i]
+    if !l.live() || w.clients[c].failed { return false }
+    let fresh = l.held != NONE && l.done != .Some(w.view(l))
+    if !l.pointer { return fresh }
+    if l.id != 0 && l.told is .None { return true }
+    let at = w.pointer_on(l.output)
+    // Where it is comes with the first picture of it.
+    if l.at is .None { return fresh || l.held != NONE && at is .Some(_) }
+    fresh || l.at != at
+}
+
+pub fn World.any_due(w: World) -> bool {
+    if w.lenses == 0 { return false }
+    for c in 0u32..w.clients.len().to_u32() { for i in 0u32..w.clients[c].lenses.len().to_u32() { if w.lens_due(c, i) { return true } } }
+    false
+}
+
+/// Follows the pointer for a session that has seen it.
+pub fn World.follow(mut w: World, c: u32, i: u32) {
+    let at = w.pointer_on(w.clients[c].lenses[i].output)
+    let was = w.clients[c].lenses[i].at
+    if was is .None || was == at { return }
+    if at is .None { w.place_pointer(c, i, at) } else if w.clients[c].lenses[i].held == NONE || w.clients[c].lenses[i].done == .Some(w.view(w.clients[c].lenses[i])) { w.place_pointer(c, i, at) }
+}
+
+fn World.place_pointer(mut w: World, c: u32, i: u32, at: Option<Tip>) {
+    let was = w.clients[c].lenses[i].at
+    if was == at { return }
+    w.clients[c].lenses[i].at = at
+    let to = w.to(c, w.clients[c].lenses[i].own)
+    let .Some(p) = at else { scoot.ext_image_copy_capture_cursor_session_v1.send_leave(mut w.clients[c].out, to); return }
+    if was is .None {
+        let hot = w.clients[c].lenses[i].hot
+        scoot.ext_image_copy_capture_cursor_session_v1.send_enter(mut w.clients[c].out, to)
+        scoot.ext_image_copy_capture_cursor_session_v1.send_hotspot(mut w.clients[c].out, to, hot.x.to_i32(), hot.y.to_i32())
+    }
+    scoot.ext_image_copy_capture_cursor_session_v1.send_position(mut w.clients[c].out, to, p.x.to_i32(), p.y.to_i32())
+}
+
+/// Where the pointer's picture has its tip.
+pub fn World.place_hotspot(mut w: World, c: u32, i: u32, hot: Tip) {
+    if w.clients[c].lenses[i].hot == hot { return }
+    w.clients[c].lenses[i].hot = hot
+    if w.clients[c].lenses[i].at is .None { return }
+    let to = w.to(c, w.clients[c].lenses[i].own)
+    scoot.ext_image_copy_capture_cursor_session_v1.send_hotspot(mut w.clients[c].out, to, hot.x.to_i32(), hot.y.to_i32())
+}
+
+/// The picture is in the buffer.
+pub fn World.film_ready(mut w: World, c: u32, i: u32, size: Extent) {
+    let f = w.clients[c].lenses[i].held
+    let view = w.view(w.clients[c].lenses[i])
+    if w.clients[c].lenses[i].pointer { w.place_pointer(c, i, w.pointer_on(w.clients[c].lenses[i].output)) }
+    w.clients[c].lenses[i].done = .Some(view)
+    w.clients[c].lenses[i].held = NONE
+    w.clients[c].films[f].over = true
+    let to = w.to(c, w.clients[c].films[f].id)
+    let seconds = w.idle.now / 1_000_000_000
+    scoot.ext_image_copy_capture_frame_v1.send_transform(mut w.clients[c].out, to, 0)
+    scoot.ext_image_copy_capture_frame_v1.send_damage(mut w.clients[c].out, to, 0, 0, size.w.to_i32(), size.h.to_i32())
+    scoot.ext_image_copy_capture_frame_v1.send_presentation_time(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), (w.idle.now % 1_000_000_000).to_u32())
+    scoot.ext_image_copy_capture_frame_v1.send_ready(mut w.clients[c].out, to)
+}

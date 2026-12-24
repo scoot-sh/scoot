@@ -1,12 +1,12 @@
 /// The files read back, by another's reader.
 namespace scoot.png
 
-priv fn differs(frame: Vec<u8>, w: u64, h: u64) -> str {
-    let back = try { image.decode(encode(frame, w, h), image.Caps {})? } catch { why => return "not a picture: ${why}" }
+priv fn differs(frame: Vec<u8>, w: u64, h: u64, deep: bool) -> str {
+    let back = try { image.decode(encode(frame, w, h, deep), image.Caps {})? } catch { why => return "not a picture: ${why}" }
     if back.w.to_u64() != w || back.h.to_u64() != h { return "another size" }
     for i in 0..w * h {
         let (x, y) = (std.bytes.load_u32_le(frame, i * 4), std.bytes.load_u32_le(back.pixels, i * 4))
-        if y != 0xff000000 | (x & 0xff) << 16 | x & 0xff00 | x >> 16 & 0xff { return "pixel ${i} is ${y}, not ${x}" }
+        if y != (if deep { x & 0xff000000 } else { 0xff000000 }) | (x & 0xff) << 16 | x & 0xff00 | x >> 16 & 0xff { return "pixel ${i} is ${y}, not ${x}" }
     }
     ""
 }
@@ -22,13 +22,12 @@ test "any picture reads back as it was" {
             let kind = t.pick(4)
             for x in 0..w {
                 let at = frame.len()
-                let p = if kind == 0 && y > 0 { std.bytes.load_u32_le(frame, at - w * 4) } else if t.pick(20) > 0 && kind != 1 { last } else if kind == 3 { t.pick(few).to_u32() * 0x5a7f93 } else { t.pick(1 << 24).to_u32() }
+                let p = if kind == 0 && y > 0 { std.bytes.load_u32_le(frame, at - w * 4) } else if t.pick(20) > 0 && kind != 1 { last } else if kind == 3 { t.pick(few).to_u32() * 0x5a7f93 } else { t.pick(1 << 32).to_u32() }
                 last = p
-                // What means nothing changes nothing.
-                frame.push_u32_le(p | 0xff000000)
+                frame.push_u32_le(p)
             }
         }
-        let why = differs(frame, w, h)
+        let why = differs(frame, w, h, t.bool())
         if !why.is_empty() { dbg(why.clone()) }
         why.is_empty()
     }
@@ -38,11 +37,11 @@ test "every length of a run, and pictures too wide to look a row back" {
     for w in 1u64..140 {
         let frame: Vec<u8> = []
         for i in 0..w * 3 { frame.push_u32_le(if i < w { 0xff102030 } else { 0xff908070 }) }
-        assert differs(frame, w, 3) == ""
+        assert differs(frame, w, 3, w % 2 == 0) == ""
     }
     for w in [8191u64, 8192, 9000] {
         let frame: Vec<u8> = []
         for i in 0..w * 3 { frame.push_u32_le(0xff000000 | (i % w % 7).to_u32() * 40) }
-        assert differs(frame, w, 3) == ""
+        assert differs(frame, w, 3, w % 2 == 0) == ""
     }
 }

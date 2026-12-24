@@ -1,0 +1,61 @@
+// Made from xml/ext-idle-notify-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.ext_idle_notifier_v1
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetIdleNotification { id: u32, timeout: u32, seat: scoot.wire.Ref }
+    GetInputIdleNotification { id: u32, timeout: u32, seat: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        2 => 2
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetIdleNotification { id: m.fresh(body, table)?, timeout: m.uint(body)?, seat: m.object(body, table, .WlSeat)? }
+        2 => .GetInputIdleNotification { id: m.fresh(body, table)?, timeout: m.uint(body)?, seat: m.object(body, table, .WlSeat)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.ext_idle_notification_v1
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_idled(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_resumed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}

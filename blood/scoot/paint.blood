@@ -1,7 +1,13 @@
 /// Client pixels onto the frame, only where something changed.
 namespace scoot.paint
 
+/// One output's frame, while another is drawn.
+priv struct Sheet { output: u64, frame: Vec<u8>, width: i64, height: i64, plan: scoot.plan.Plan }
+
 pub struct Painter {
+    /// Whose frame this is, and those of the others.
+    pub output: u64 = 1
+    priv others: Vec<Sheet> = []
     /// XRGB, `width * 4` bytes a row.
     pub frame: Vec<u8>
     pub width: i64
@@ -12,14 +18,19 @@ pub struct Painter {
     /// By place in `sys`' range; one of size 0 is free.
     priv maps: Vec<scoot.sys.Map> = []
     pub frames: u64 = 0
+    /// See `Plan.deep`.
+    pub deep: bool = false
+    // For the pointer: its pieces, its picture, and what it was drawn over.
+    priv marks: Vec<scoot.world.Piece> = []
+    priv card: Card = Card {}
+    priv under: Vec<u8> = []
     pub pixels: u64 = 0
     pub spent_ns: u64 = 0
 }
 
 pub fn Painter.new(width: i64, height: i64) -> Painter {
-    let p = Painter { frame: Vec.zeroed_u8((width * height * 4).to_u64()), width, height }
-    fill(mut p.frame, width, scoot.world.Rect.sized(0, 0, width, height), scoot.world.BACKGROUND)
-    p
+    // The first frame paints the ground: it is not 0.
+    Painter { frame: Vec.zeroed_u8((width * height * 4).to_u64()), width, height }
 }
 
 /// A frame of another size, all of it still to be drawn.
@@ -30,27 +41,55 @@ pub fn Painter.resize(mut p: Painter, width: i64, height: i64) {
     p.plan.forget()
 }
 
-/// Brings the frame up to date with `w`. A client whose pixels cannot be read
-/// is told so and will be cut off.
+/// Turns to output `o`: `frame` and `plan` are its own from now on.
+pub fn Painter.face(mut p: Painter, w: scoot.world.World, o: u64) {
+    let (id, width, height) = (w.outputs[o].id, w.outputs[o].width, w.outputs[o].height)
+    if p.output != id {
+        let old: Option<Sheet> = if p.others.find_index({ x => x.output == id }) is .Some(i) { p.others.try_remove(i) } else { .None }
+        let new = old ?? Sheet { output: id, frame: [], width: 0, height: 0, plan: scoot.plan.Plan.new() }
+        let was = Sheet { output: p.output, frame: std.mem.replace(mut p.frame, new.frame), width: p.width, height: p.height, plan: std.mem.replace(mut p.plan, new.plan) }
+        p.output = id
+        p.width = new.width
+        p.height = new.height
+        p.deep = p.plan.deep()
+        p.others.push(move was)
+        p.others.retain { x => w.output_at(x.output) is .Some(_) }
+    }
+    if p.width != width || p.height != height { p.resize(width, height) }
+}
+
+/// Brings the frame of every output that is on up to date with `w`. A client
+/// whose pixels cannot be read is told so and will be cut off.
 pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
     let from = std.perf.now_ns()
-    p.plan.next(mut w)
-    for i in 0..p.plan.damage.n { p.redraw(mut w, p.plan.damage.rects[i]) }
-    p.plan.drawn()
+    w.changed = false
+    for o in 0..w.outputs.len() {
+        // Behind a lock also one that is off, so it comes on without a glimpse
+        // of the session.
+        if !w.outputs[o].powered && !w.guard.is_shut() { continue }
+        p.face(w, o)
+        p.plan.next(mut w, o)
+        p.deep = p.plan.deep()
+        for i in 0..p.plan.damage.n { p.redraw(mut w, p.plan.damage.rects[i]) }
+        p.plan.drawn()
+    }
     p.frames += 1
     p.spent_ns += std.perf.now_ns() - from
 }
 
 priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
     let first = p.plan.first(r)
-    if first is .None { fill(mut p.frame, p.width, r, scoot.world.BACKGROUND) }
+    if first is .None { fill(mut p.frame, p.width, r, p.plan.ground) }
     for i in (first ?? 0)..p.plan.pieces.len() {
         let piece = p.plan.pieces[i]
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
-        if !piece.spot.is_some() { fill(mut p.frame, p.width, part, piece.color); continue }
-        if p.blit(piece, part) { continue }
-        fill(mut p.frame, p.width, part, scoot.world.BACKGROUND)
+        if !piece.spot.is_some() { if piece.color >> 24 == 255 { fill(mut p.frame, p.width, part, piece.color) } else { tint(mut p.frame, p.width, part, piece.color) }; continue }
+        if p.blit(piece, part) {
+            if p.deep && !piece.alpha { p.thicken(part) }
+            continue
+        }
+        fill(mut p.frame, p.width, part, p.plan.ground)
         let c = piece.spot.client
         let buffer = w.clients[c].surfaces[piece.spot.surface].id
         w.fail(c, buffer, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
@@ -113,8 +152,27 @@ priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
     }
 }
 
+/// Makes the part solid: a client's buffer without alpha may have anything
+/// there.
+fn Painter.thicken(mut p: Painter, r: scoot.world.Rect) {
+    for y in r.y0..r.y1 {
+        for x in r.x0..r.x1 { p.frame[((y * p.width + x) * 4 + 3).to_u64()] = 255 }
+    }
+}
+
+/// A color that lets some of what is under it through.
+priv fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
+    for y in r.y0..r.y1 {
+        for x in r.x0..r.x1 {
+            let at = ((y * width + x) * 4).to_u64()
+            let under = std.bytes.load_u32_le(frame, at)
+            frame.put_u32_le(at, over(color, under))
+        }
+    }
+}
+
 /// Draws `part` of `piece`. False when the client's file is too short.
-priv fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
     let map = p.map_of(piece)
     if !piece.is_plain() { return p.blend_scaled(map, piece, part) }
     let bytes = (part.width() * 4).to_u64()
@@ -183,10 +241,10 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
 
 /// How far between two pixels, in 256ths, of which pixman keeps 7 bits.
 @inline
-priv fn weight(at: i64) -> u64 { ((at >> 9 & 127) * 2).to_u64() }
+fn weight(at: i64) -> u64 { ((at >> 9 & 127) * 2).to_u64() }
 
 @overflow(wrap)
-priv fn stretch(upper: [u8], lower: [u8], mut dst: [u8], start: i64, step: i64, down: u64, alpha: bool) {
+fn stretch(upper: [u8], lower: [u8], mut dst: [u8], start: i64, step: i64, down: u64, alpha: bool) {
     let most = (upper.len() / 4).to_i64() - 1
     let v = start
     let i: u64 = 0
@@ -252,7 +310,7 @@ priv fn Painter.blend_turned(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
 
 /// Premultiplied `src` over `dst`.
 @overflow(wrap)
-priv fn mix(src: [u8], mut dst: [u8]) {
+fn mix(src: [u8], mut dst: [u8]) {
     let i: u64 = 0
     while i < dst.len() {
         // Solid pixels, the common case, go four at a time.
@@ -297,45 +355,12 @@ priv fn saturated(a: u32, b: u32) -> u32 {
     e | o << 8
 }
 
-/// The frame as a PNG file, with the pointer on it when `cursor`.
-pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, cursor: bool) -> Vec<u8> needs { scoot.sys.Sys } {
+/// Output `o` as a PNG file, with the pointer on it when `cursor`.
+pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, o: u64, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { scoot.sys.Sys, std.sys.Fs } {
     if w.changed { p.draw(mut w) }
-    let kept: Vec<u8> = []
-    if cursor {
-        kept.push_bytes(p.frame)
-        let pieces: Vec<scoot.world.Piece> = []
-        p.draw_cursor(mut w, mut pieces)
-    }
-    let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64())
-    if cursor { p.frame = kept }
+    p.face(w, o)
+    let under = if cursor { p.stamp(mut w, mut shapes) } else { scoot.world.Rect {} }
+    let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64(), p.deep)
+    p.unstamp(under)
     png
-}
-
-fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut pieces: Vec<scoot.world.Piece>) needs { scoot.sys.Sys } {
-    if w.cursor_scene(mut pieces) {
-        for piece in pieces { if !p.blit(piece, piece.seen) { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") } }
-    } else if w.seat.cursor is .Default { p.draw_arrow(w) }
-}
-
-/// Where the arrow is that is drawn when nobody drew one.
-fn arrow(w: scoot.world.World) -> scoot.world.Rect {
-    let scale = w.scale.to_f64() / 120.0
-    let height = scoot.world.round(18.0 * scale)
-    scoot.world.Rect.sized(scoot.world.round(w.seat.x * scale), scoot.world.round(w.seat.y * scale), height * 9 / 16 + 1, height)
-}
-
-/// Two edges of a triangle, white inside.
-priv fn Painter.draw_arrow(mut p: Painter, w: scoot.world.World) {
-    let at = arrow(w)
-    let (left, top, height) = (at.x0, at.y0, at.height())
-    for y in 0..height {
-        // Full width at three quarters, then back to nothing.
-        let wide = if y * 4 <= height * 3 { y * 3 / 4 } else { (height - y) * 9 / 4 }
-        for x in 0..wide + 1 {
-            let (px, py) = (left + x, top + y)
-            if px >= p.width || py >= p.height { continue }
-            let edge = x == 0 || x == wide || y == height - 1
-            p.frame.put_u32_le(((py * p.width + px) * 4).to_u64(), if edge { 0xff000000 } else { 0xffffffff })
-        }
-    }
 }

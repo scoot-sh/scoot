@@ -1,0 +1,39 @@
+namespace scoot.args_tests
+
+priv fn wrong(args: [str]) -> str {
+    try { let _ = scoot.args.parse(args)?; "" } catch { scoot.args.Wrong { why } => why }
+}
+
+test "the words for a mistake are Rust's" {
+    assert wrong(["--headless", "--renderer", "gpuu"]) == "invalid --renderer: `gpuu`"
+    assert wrong(["--tty", "--renderer", "gles"]) == "invalid --renderer: `gles was renamed to gpu; use cpu, gpu or auto`"
+    assert wrong(["--nested", "--renderer"]) == "missing cpu, gpu or auto after --renderer (try --help)"
+    assert wrong(["--headless", "--width", "0"]) == "invalid --width: `0` (expected 1-65535)"
+    assert wrong(["--headless", "--height", "65536"]) == "invalid --height: `65536` (expected 1-65535)"
+    assert wrong(["--headless", "--width", "x"]) == "invalid --width: `x`"
+    assert wrong(["--headless", "--width"]) == "missing --width (try --help)"
+    assert wrong(["--headless", "--bogus"]) == "unknown argument `--bogus` (try --help)"
+    assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)"
+    assert wrong(["--headless", "--outputs"]) == "missing --outputs (try --help)"
+    assert wrong(["--headless", "--outputs", "two"]) == "invalid --outputs: `two`"
+    for n in ["0", "9"] { assert wrong(["--headless", "--outputs", n.clone()]) == "invalid --outputs: `${n}` (expected 1-8)" }
+    for m in ["1920", "x1080", "1920x", "0x10", "10x0", "65536x1", "1x65536", "1920X1080", "1x2x3"] {
+        assert wrong(["--tty", "--mode", m.clone()]) == "invalid --mode: `${m}`"
+    }
+}
+
+test "every option finds its place, and what follows -- is the command" {
+    let args: Vec<str> = ["--tty", "--mode", "1920x1080", "--gpu", "/dev/dri/card7", "--width", "65535", "--height", "1", "--socket", "/s", "--config", "/c", "--renderer", "gpu", "--", "foot", "--width", "--"]
+    let .Some(o) = scoot.args.parse(args)? else {
+        assert false
+        return
+    }
+    assert o.what == .Tty && o.mode == .Some((1920u32, 1080u32)) && o.card == "/dev/dri/card7"
+    assert o.width == 65_535 && o.height == 1 && o.socket == "/s" && o.config == .Some("/c") && o.renderer == .Some(.Gpu)
+    assert o.command == ["foot", "--width", "--"]
+}
+
+test "nothing at all asks for help" {
+    assert scoot.args.parse([])? is .None
+    assert scoot.args.parse(["--help"])? is .None
+}

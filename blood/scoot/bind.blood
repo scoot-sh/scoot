@@ -1,0 +1,278 @@
+/// What keys and scrolling do: the built-in bindings, and the config's on top.
+namespace scoot.bind
+
+@derive(Copy, Eq, Show)
+pub enum Toward { Left, Right, Up, Down }
+
+const SCROLLS: [str; 4] = ["scroll-left", "scroll-right", "scroll-up", "scroll-down"]
+const TOWARD: [Toward; 4] = [.Left, .Right, .Up, .Down]
+
+/// What sets a binding off; a key goes by what it gives with nothing held.
+@derive(Copy, Eq)
+pub enum Trigger { Key { symbol: u32 }, Scroll { toward: Toward } }
+
+@derive(Eq)
+pub struct Bind {
+    pub mods: u32
+    pub on: Trigger
+    pub action: ipc.Action
+    /// Again and again while the key is held.
+    pub repeat: bool = false
+    pub when_locked: bool = false
+}
+
+pub struct Table { priv all: Vec<Bind> = [], priv scrolls: u64 = 0 }
+
+pub struct Refused { pub why: str }
+
+/// In the order `scoot msg binds` lists them.
+const BUILT_IN: [(str, str); 34] = [
+    ("super+h", "focus-column left"), ("super+l", "focus-column right"), ("super+j", "focus-window down"), ("super+k", "focus-window up"),
+    ("super+shift+h", "move-column left"), ("super+shift+l", "move-column right"), ("super+shift+j", "move-window down"), ("super+shift+k", "move-window up"),
+    ("super+alt+h", "consume-or-expel left"), ("super+alt+l", "consume-or-expel right"),
+    ("super+ctrl+j", "focus-workspace down"), ("super+ctrl+k", "focus-workspace up"),
+    ("super+ctrl+shift+j", "move-window-to-workspace down"), ("super+ctrl+shift+k", "move-window-to-workspace up"),
+    ("super+r", "cycle-column-width"), ("super+f", "toggle-fullscreen"), ("super+m", "toggle-maximize"),
+    ("super+shift+space", "toggle-floating"), ("super+space", "toggle-floating-focus"), ("super+q", "close"), ("super+Return", "spawn foot"),
+    ("super+shift+slash", "show-keymap"), ("super+shift+t", "spawn scoot look next"), ("super+shift+p", "spawn scoot look pick"),
+    ("super+shift+e", "quit"), ("super+Escape", "lock"),
+    ("alt+Tab", "switcher next"), ("alt+shift+Tab", "switcher prev"), ("super+Tab", "switcher next"), ("super+shift+Tab", "switcher prev"),
+    ("super+comma", "focus-output-left"), ("super+period", "focus-output-right"),
+    ("super+shift+comma", "move-window-to-output-left"), ("super+shift+period", "move-window-to-output-right"),
+]
+
+pub fn Table.empty() -> Table { Table {} }
+
+pub fn Table.built_in() -> Table needs { scoot.keys.Xkb } fails { Refused } {
+    let t = Table {}
+    let quiet: Vec<str> = []
+    for (keys, does) in BUILT_IN { t.add(keys, does, mut quiet)? }
+    for n in 1..10 {
+        t.add("super+${n}", "focus-workspace-index ${n - 1}", mut quiet)?
+        t.add("super+shift+${n}", "move-window-to-workspace-index ${n - 1}", mut quiet)?
+    }
+    t
+}
+
+priv fn Table.add(mut t: Table, keys: str, does: str, mut notes: Vec<str>) needs { scoot.keys.Xkb } fails { Refused } {
+    let (mods, on) = trigger(keys, mut notes)?
+    t.put(Bind { mods, on, action: action(does)? })
+}
+
+pub fn Table.len(t: Table) -> u64 { t.all.len() }
+
+pub fn Table.at(t: Table, i: u64) -> view Bind { t.all[i] }
+
+pub fn Table.find(t: Table, mods: u32, on: Trigger) -> Option<u64> {
+    if on is .Scroll { .. } && t.scrolls == 0 { return .None }
+    for i in 0..t.all.len() { if t.all[i].mods == mods && t.all[i].on == on { return .Some(i) } }
+    .None
+}
+
+pub fn Table.put(mut t: Table, move b: Bind) {
+    if t.find(b.mods, b.on) is .Some(i) { t.all[i] = b; return }
+    if b.on is .Scroll { .. } { t.scrolls += 1 }
+    t.all.push(b)
+}
+
+/// Whether there was one to remove.
+pub fn Table.remove(mut t: Table, mods: u32, on: Trigger) -> bool {
+    let .Some(i) = t.find(mods, on) else { return false }
+    if on is .Scroll { .. } { t.scrolls -= 1 }
+    let _ = t.all.try_remove(i)
+    true
+}
+
+/// The same bindings, in whatever order.
+pub fn Table.same(t: Table, o: Table) -> bool {
+    if t.all.len() != o.all.len() { return false }
+    for i in 0..t.all.len() {
+        let .Some(k) = o.find(t.all[i].mods, t.all[i].on) else { return false }
+        if t.all[i] != o.all[k] { return false }
+    }
+    true
+}
+
+/// Whether holding the key may do it again.
+pub fn repeats(a: ipc.Action) -> bool { !(a is .Quit | .CloseFocused | .ShowKeymap) }
+
+// Reading them.
+
+/// What the words after `scoot msg action` ask for.
+pub fn action(text: str) -> ipc.Action fails { Refused } {
+    let words: Vec<str> = []
+    for w in std.text.split_whitespace(text) { words.push(w.clone()) }
+    let w = scootctl.Words.of(words)
+    let a = try { scootctl.action(mut w)? } catch { scootctl.Usage { why } => fail Refused { why } }
+    if w.next() is .Some(_) { fail Refused { why: "trailing text after the action in `${text}`" } }
+    a
+}
+
+priv fn trigger(keys: str, mut notes: Vec<str>) -> (u32, Trigger) needs { scoot.keys.Xkb } fails { Refused } {
+    let combo = try { ipc.KeyCombo.parse(keys)? } catch { ipc.Wrong { why, .. } => fail Refused { why: "invalid key combination `${keys}`: ${why}" } }
+    let mods = scoot.keys.mods_of(combo.modifiers)
+    let small = std.text.ascii_lower_str(combo.key)
+    if small.starts_with("scroll-") {
+        for i in 0..4 { if SCROLLS[i] == small { return (mods, .Scroll { toward: TOWARD[i] }) } }
+        fail Refused { why: "unknown scroll direction `${combo.key}`: expected scroll-left, scroll-right, scroll-up or scroll-down" }
+    }
+    // A letter is its key, not a capital.
+    let name = if combo.key.len() == 1 { small } else { combo.key.clone() }
+    if name != combo.key && mods & scoot.keys.M_SHIFT == 0 { notes.push("[binds] ${keys}: a single capital letter names the unshifted key: this means plain `${name}`; write `shift+${name}` if Shift was meant") }
+    let symbol = scoot.keys.symbol(name)
+    if symbol == 0 { fail Refused { why: "unknown key `${combo.key}`" } }
+    (mods, .Key { symbol })
+}
+
+/// One entry of [binds]. No action is `none`: it takes a binding away.
+priv struct Entry { keys: str, value: str, mods: u32, on: Trigger, action: Option<ipc.Action>, repeat: bool, when_locked: bool }
+
+priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs { scoot.keys.Xkb } fails { Refused } {
+    let (mods, on) = trigger(keys, mut notes)?
+    let (repeat, when_locked) = (false, false)
+    let text: str = match value {
+        .Str { v } => v.clone()
+        .Table { entries } => {
+            let said: Option<str> = .None
+            for e in entries {
+                let flag = if e.value is .Bool { v } { v } else { false }
+                match e.key {
+                    "action" => if e.value is .Str { v } { said = .Some(v.clone()) }
+                    "repeat" | "allow_when_locked" => {
+                        if !(e.value is .Bool { .. }) { notes.push("[binds] ${keys}: `${e.key}` must be true or false; treating it as off") }
+                        if e.key == "repeat" { repeat = flag } else { when_locked = flag }
+                    }
+                    _ => notes.push("[binds] ${keys}: unknown field `${e.key}` is ignored")
+                }
+            }
+            let .Some(t) = said else { fail Refused { why: "the table form of bind `${keys}` needs a string `action`" } }
+            t
+        }
+        _ => fail Refused { why: "a [binds] value must be an action string or a table with one, got ${scoot.options.spelled(value)}" }
+    }
+    let whole = Entry { keys: keys.clone(), value: scoot.options.spelled(value), mods, on, action: .None, repeat: false, when_locked: false }
+    if text.trim() == "none" {
+        if repeat || when_locked { notes.push("[binds] ${keys}: `none` removes a bind: the flags beside it are ignored") }
+        return whole
+    }
+    let a = action(text)?
+    if a.as_shell() is .Some(_) {
+        if on is .Scroll { .. } { fail Refused { why: "`${text.trim()}` cannot be bound to a scroll: it needs a key" } }
+        if repeat || when_locked { notes.push("[binds] ${keys}: `switcher`, `focus-recent` and `lock` take neither `repeat` nor `allow_when_locked`; ignored") }
+        whole.action = .Some(a)
+        return whole
+    }
+    if repeat && !repeats(a) { notes.push("[binds] ${keys}: `quit`, `close` and `show-keymap` never repeat; `repeat` is ignored"); repeat = false }
+    if repeat && on is .Scroll { .. } { notes.push("[binds] ${keys}: a scroll bind already fires once per step; `repeat` is ignored"); repeat = false }
+    if when_locked && !(a is .Spawn { .. }) { notes.push("[binds] ${keys}: only `spawn` may fire while locked; `allow_when_locked` is ignored"); when_locked = false }
+    whole.action = .Some(a)
+    whole.repeat = repeat
+    whole.when_locked = when_locked
+    whole
+}
+
+/// Puts the config's bindings over those in `t`. What is left out is
+/// `skipped`, with the reason; what is odd but works, in `notes`.
+pub fn Table.apply(mut t: Table, given: [toml.Entry], mut skipped: Vec<ipc.SkippedBind>, mut notes: Vec<str>) needs { scoot.keys.Xkb } {
+    let read: Vec<Entry> = []
+    for g in given {
+        try { read.push(entry(g.key, g.value, mut notes)?) } catch { Refused { why } => skipped.push(ipc.SkippedBind { bind: g.key.clone(), value: scoot.options.spelled(g.value), reason: why }) }
+    }
+    for i in 0..read.len() {
+        let others: Vec<str> = []
+        for k in 0..read.len() { if k != i && read[k].mods == read[i].mods && read[k].on == read[i].on { others.push("`${read[k].keys}`") } }
+        let why = ""
+        if others.len() > 0 {
+            others.sort()
+            why = "resolves to the same key combination as ${scootctl.joined(others, ", ")}; none of the group applies -- remove all but one"
+        } else if read[i].action is .Some(a) {
+            t.put(Bind { mods: read[i].mods, on: read[i].on, action: a.clone(), repeat: read[i].repeat, when_locked: read[i].when_locked })
+        } else if !t.remove(read[i].mods, read[i].on) {
+            why = "unbinds nothing: no default or config bind holds this combo"
+        }
+        if !why.is_empty() { skipped.push(ipc.SkippedBind { bind: read[i].keys.clone(), value: read[i].value.clone(), reason: why }) }
+    }
+    skipped.sort_by { a, b => if a.bind == b.bind { a.reason.cmp(b.reason) } else { a.bind.cmp(b.bind) } }
+}
+
+// Writing them.
+
+priv fn shown(mods: u32, on: Trigger) -> str needs { scoot.keys.Xkb } {
+    match on {
+        .Key { symbol } => scoot.keys.shown(mods, symbol)
+        .Scroll { toward } => {
+            let i = TOWARD.find_index({ x => x == toward }) ?? 0
+            "${scoot.keys.shown(mods, 0)}${SCROLLS[i]}"
+        }
+    }
+}
+
+/// What `scoot msg binds` says: the built-in ones that still stand, the
+/// config's, and those it took away.
+pub fn Table.list(t: Table, skipped: Vec<ipc.SkippedBind>) -> ipc.Response needs { scoot.keys.Xkb } {
+    let old = Table.built_in() catch { Refused { .. } => return .Error { message: "the built-in bindings cannot be read" } }
+    let kept: Vec<ipc.BindRow> = []
+    let new: Vec<ipc.BindRow> = []
+    for b in t.all {
+        let row = ipc.BindRow { combo: shown(b.mods, b.on), action: written(b.action), source: "default", repeat: b.repeat, allow_when_locked: b.when_locked }
+        let was = old.find(b.mods, b.on)
+        if was is .Some(i) && old.all[i] == b { kept.push(row); continue }
+        row.source = if was is .Some(i) { "config (replaces default: ${written(old.all[i].action)})" } else { "config" }
+        new.push(row)
+    }
+    new.sort_by { a, b => a.combo.cmp(b.combo) }
+    for r in new { kept.push(r.clone()) }
+    for b in old.all {
+        if t.find(b.mods, b.on) is .Some(_) { continue }
+        kept.push(ipc.BindRow { combo: shown(b.mods, b.on), action: written(b.action), source: "config (unbinds default: ${written(b.action)})" })
+    }
+    .Binds { bindings: kept, skipped: skipped.clone() }
+}
+
+priv fn across(h: ipc.Horizontal) -> str { if h is .Left { "left" } else { "right" } }
+
+priv fn along(v: ipc.Vertical) -> str { if v is .Up { "up" } else { "down" } }
+
+priv fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
+
+/// An action as the config says it.
+pub fn written(a: ipc.Action) -> str {
+    match a {
+        .FocusColumn { direction } => "focus-column ${across(direction)}"
+        .MoveColumn { direction } => "move-column ${across(direction)}"
+        .ConsumeOrExpel { direction } => "consume-or-expel ${across(direction)}"
+        .FocusWindow { direction } => "focus-window ${along(direction)}"
+        .MoveWindow { direction } => "move-window ${along(direction)}"
+        .FocusWindowId { id } => "focus-window-id ${id}"
+        .FocusRecent { n } => "focus-recent ${n}"
+        .Switcher { step, window } => if window is .Some(id) { "switcher ${step.name()} ${id}" } else { "switcher ${step.name()}" }
+        .FocusWorkspace { direction } => "focus-workspace ${along(direction)}"
+        .FocusWorkspaceIndex { index } => "focus-workspace-index ${index}"
+        .FocusOutputWorkspaceIndex { output, index } => "focus-workspace-index ${index} --output ${output}"
+        .MoveWindowToWorkspace { direction } => "move-window-to-workspace ${along(direction)}"
+        .MoveWindowToWorkspaceIndex { index } => "move-window-to-workspace-index ${index}"
+        .MoveFocusedWindowToOutput { output } => "move-window-to-output ${output}"
+        .FocusOutput { output } => "focus-output ${output}"
+        .MoveFocusedWindowToOutputIndex { index } => "move-window-to-output-index ${index}"
+        .FocusOutputIndex { index } => "focus-output-index ${index}"
+        .FocusOutputDirection { direction } => "focus-output-${across(direction)}"
+        .MoveWindowToOutputDirection { direction } => "move-window-to-output-${across(direction)}"
+        .CycleColumnWidth => "cycle-column-width"
+        .SetColumnWidth { index } => "set-column-width ${index}"
+        .ScrollViewToColumn { index } => "scroll-view-to-column ${index}"
+        .ToggleFullscreen => "toggle-fullscreen"
+        .SetFullscreen { id, fullscreen } => "set-fullscreen ${id} ${on_off(fullscreen)}"
+        .ToggleMaximize => "toggle-maximize"
+        .SetMaximized { id, maximized } => "set-maximized ${id} ${on_off(maximized)}"
+        .ToggleFloating => "toggle-floating"
+        .SetFloating { id, floating } => "set-floating ${id} ${on_off(floating)}"
+        .ToggleFloatingFocus => "toggle-floating-focus"
+        .MoveFloating { id, x, y } => "move-floating ${id} ${x} ${y}"
+        .ResizeFloating { id, width, height } => "resize-floating ${id} ${std.num.min(width, 0x7fff_ffff)} ${std.num.min(height, 0x7fff_ffff)}"
+        .CloseFocused => "close"
+        .Spawn { command } => "spawn ${scootctl.joined(command, " ")}"
+        .ShowKeymap => "show-keymap"
+        .Lock => "lock"
+        .Quit => "quit"
+    }
+}

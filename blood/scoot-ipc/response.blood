@@ -73,6 +73,7 @@ pub struct BindRow {
 }
 
 /// A bind in the config that was left out, and why.
+@derive(Eq)
 pub struct SkippedBind { pub bind: str = "", pub value: str = "", pub reason: str = "" }
 
 pub struct ShortcutInfo {

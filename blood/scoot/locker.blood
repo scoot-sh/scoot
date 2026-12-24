@@ -1,0 +1,76 @@
+/// The lock from the server's side: when the locker is started, and what
+/// waits for it.
+namespace scoot.server
+
+/// A locker that takes this long to lock the session never will.
+const STARTS_NS: u64 = 10_000_000_000
+
+/// Starts the locker, unless one is at work or still starting.
+fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+    if s.world.guard.is_shut() && !s.world.guard.is_abandoned() { return }
+    let now = std.perf.now_ns()
+    if s.locker is .Some((_, since)) && now - since < STARTS_NS && s.locker_runs() { return }
+    let command = s.options.lock.clone()
+    let why = s.start(command)
+    if !why.is_empty() {
+        std.sys.Stdio.eprintln("scoot: ${why}")
+        fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
+    }
+    s.locker = .Some((s.children[s.children.len() - 1].pid, now))
+}
+
+priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    reap(mut s.children)
+    let .Some((pid, _)) = s.locker else { return false }
+    s.children.any({ c => c.pid == pid })
+}
+
+/// Ends what goes on over the session once it locks, before anything else is
+/// typed.
+fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Stdio, scootkit.sys.Sys } {
+    if s.dark.len() > 0 && !s.world.guard.is_shut() && (std.perf.now_ns() >= s.dark_until || !s.locker_runs()) {
+        std.sys.Stdio.eprintln("scoot: the session did not lock; its outputs go off without that")
+        s.go_dark()
+    }
+    if s.lock_turns == s.world.guard.turns { return }
+    s.lock_turns = s.world.guard.turns
+    s.hands.rest()
+    s.shut_cycle(.None)
+    if !s.world.guard.is_shut() { return }
+    s.locker = .None
+    s.go_dark()
+}
+
+/// Lets the locker know as soon as nothing of the session is to be seen.
+fn Server.mind_guard(mut s: Server) needs { Machine, std.Unsafe } {
+    if !(s.world.guard.state is .Closing) { return }
+    s.world.idle.now = std.perf.now_ns()
+    // The screen is someone else's, or takes nothing: drawn now, this is what
+    // it gets first.
+    let asleep = if s.tty is .Some(t) { !t.monitor.awake } else { false }
+    if asleep || s.world.guard.due() is .Some(at) && at <= s.world.idle.now {
+        s.world.settle()
+        if s.world.changed { s.paint() }
+        if asleep { s.world.guard.shown() }
+    }
+    s.world.mind_guard()
+}
+
+/// Switches an output off or on. If the session locks itself, the last light
+/// goes out only when it did.
+fn Server.power(mut s: Server, id: u64, on: bool) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+    if on { s.dark.retain { x => x != id } } else if s.keeps_light(id) { return }
+    s.world.power_output(id, on)
+}
+
+priv fn Server.keeps_light(mut s: Server, id: u64) -> bool needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+    if s.dark.contains(id) { return true }
+    if s.options.idle == 0 || s.world.guard.is_shut() { return false }
+    for o in s.world.outputs { if if o.id == id { !o.powered } else { o.powered && !s.dark.contains(o.id) } { return false } }
+    s.lock() catch { Refused { .. } => return false }
+    if s.dark.is_empty() { s.dark_until = std.perf.now_ns() + STARTS_NS }
+    s.dark.push(id)
+    true
+}
+
+priv fn Server.go_dark(mut s: Server) { for id in std.mem.replace(mut s.dark, []) { s.world.power_output(id, false) } }

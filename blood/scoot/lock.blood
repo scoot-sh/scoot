@@ -1,0 +1,212 @@
+/// ext-session-lock: a program shuts the session and shows its own surfaces
+/// instead, one for each output. While it is shut these are all that is in
+/// the stack, so nothing else is drawn, captured or under the pointer.
+namespace scoot.world
+
+/// The locker's surface on one output.
+@derive(Copy, Eq)
+pub struct Pane {
+    pub client: u32
+    pub surface: u32
+    pub object: u32
+    pub output: u64
+    /// `Over` once its output went.
+    pub phase: Phase = .Asked
+    told: Extent = Extent {}
+}
+
+/// Behind the locker's surfaces, and where the locker is gone.
+const DARK: u32 = 0xff00_0000
+const ALONE: u32 = 0xffff_0000
+
+/// The color where nothing is.
+pub fn World.ground(w: World) -> u32 { if !w.guard.is_shut() { w.look.background } else if w.guard.is_abandoned() { ALONE } else { DARK } }
+
+fn World.pane_of(w: World, c: u32, s: u32) -> Option<u64> { w.panes.find_index({ p => p.client == c && p.surface == s }) }
+
+pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
+    w.claim(c, id, .ExtSessionLockV1, version, NONE)
+    let to = w.to(c, id)
+    let news = !w.guard.is_shut()
+    match w.guard.ask(scoot.guard.Keeper { client: c, id }, w.idle.now) {
+        .Refused => { scoot.ext_session_lock_v1.send_finished(mut w.clients[c].out, to); return }
+        .Locked => scoot.ext_session_lock_v1.send_locked(mut w.clients[c].out, to)
+        .Waits => {}
+    }
+    w.panes.clear()
+    if news { w.tidings.push(.LockChanged { locked: true }) }
+    // Nothing that was going on goes on behind the lock.
+    w.end_drag()
+    w.dismiss_menus()
+    w.seat.clicked = 0
+    w.seat.buttons.clear()
+    w.seat.press_client = NONE
+    w.seat.cursor = ARROW
+    w.moved = true
+}
+
+pub fn World.lock_request(mut w: World, c: u32, id: u32, r: scoot.ext_session_lock_v1.Request) {
+    let who = scoot.guard.Keeper { client: c, id }
+    match r {
+        .GetLockSurface { id: new, surface, output } => w.get_pane(c, id, new, surface.slot, output.slot.to_u64())
+        .Destroy => {
+            if w.guard.state is .Closed && w.guard.keeper == .Some(who) { w.fail(c, id, scoot.ext_session_lock_v1.ERROR_INVALID_DESTROY, "the session is locked"); return }
+            w.lose_keeper(who)
+            w.retire(c, id)
+        }
+        .UnlockAndDestroy => {
+            if !w.guard.open(who) { w.fail(c, id, scoot.ext_session_lock_v1.ERROR_INVALID_UNLOCK, "it did not lock the session"); return }
+            w.retire(c, id)
+            w.panes.clear()
+            w.tidings.push(.LockChanged { locked: false })
+            w.count_again()
+            w.moved = true
+            // Windows waited for a frame all the time.
+            w.ticking = true
+        }
+    }
+}
+
+/// The session stays locked, and the screens say that nobody is there.
+fn World.lose_keeper(mut w: World, who: scoot.guard.Keeper) {
+    if w.guard.keeper != .Some(who) { return }
+    w.guard.lose(who)
+    w.panes.clear()
+    w.moved = true
+}
+
+fn World.get_pane(mut w: World, c: u32, lock: u32, id: u32, s: u32, output: u64) {
+    if !(w.clients[c].surfaces[s].role is .Bare | .Lock) || w.clients[c].surfaces[s].xdg != 0 { w.fail(c, lock, scoot.ext_session_lock_v1.ERROR_ROLE, "the surface has a role"); return }
+    let ours = w.guard.keeper == .Some(scoot.guard.Keeper { client: c, id: lock })
+    let place = w.output_at(output)
+    if ours && place is .Some(_) && w.panes.any({ p => p.output == output }) { w.fail(c, lock, scoot.ext_session_lock_v1.ERROR_DUPLICATE_OUTPUT, "the output has a surface"); return }
+    if has_buffer(w.clients[c].surfaces[s]) || w.pane_of(c, s) is .Some(_) { w.fail(c, lock, scoot.ext_session_lock_v1.ERROR_ALREADY_CONSTRUCTED, "the surface is in use"); return }
+    w.claim(c, id, .ExtSessionLockSurfaceV1, 1, s)
+    w.clients[c].surfaces[s].role = .Lock
+    // A lock that was refused, or an output that went, shows nothing.
+    let .Some(o) = place else { return }
+    if !ours { return }
+    w.panes.push(Pane { client: c, surface: s, object: id, output })
+    w.ask_pane(w.panes.len() - 1, o)
+    w.tell_scale(c, s, w.outputs[o].scale)
+    w.moved = true
+}
+
+/// Asks for a picture as large as the output, if that is news.
+priv fn World.ask_pane(mut w: World, i: u64, o: u64) {
+    let size = w.logical(o)
+    if w.panes[i].told == size { return }
+    w.panes[i].told = size
+    w.astray = true
+    let (c, s) = (w.panes[i].client, w.panes[i].surface)
+    let serial = w.next_serial()
+    w.ask(c, s, Asked { serial, w: size.w, h: size.h })
+    let to = w.to(c, w.panes[i].object)
+    scoot.ext_session_lock_surface_v1.send_configure(mut w.clients[c].out, to, serial, size.w.to_u32(), size.h.to_u32())
+}
+
+/// Follows the outputs' sizes, and their going.
+fn World.arrange_panes(mut w: World) {
+    for i in 0..w.panes.len() {
+        if w.output_at(w.panes[i].output) is .Some(o) { w.ask_pane(i, o) } else { w.panes[i].phase = .Over }
+    }
+}
+
+pub fn World.pane_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.ext_session_lock_surface_v1.Request) {
+    let at: Option<u64> = if s == NONE { .None } else { w.pane_of(c, s) }
+    match r {
+        .AckConfigure { serial } => if at is .Some(_) && !w.acknowledge(c, s, serial) { w.fail(c, id, scoot.ext_session_lock_surface_v1.ERROR_INVALID_SERIAL, "no such configure") }
+        .Destroy => {
+            w.retire(c, id)
+            if at is .Some(i) { let _ = w.panes.try_remove(i) }
+            if s != NONE { w.start_over(c, s) }
+        }
+    }
+}
+
+/// Fails the client when the locker's surface cannot take this commit.
+fn World.pane_allows(mut w: World, c: u32, s: u32) {
+    let .Some(i) = w.pane_of(c, s) else { return }
+    let id = w.panes[i].object
+    let .Some(asked) = w.clients[c].surfaces[s].acked else { w.fail(c, id, scoot.ext_session_lock_surface_v1.ERROR_COMMIT_BEFORE_FIRST_ACK, "a commit before the first configure was acknowledged"); return }
+    let .Some(b) = next_buffer(w.clients[c].surfaces[s]) else { return }
+    if b == NONE { w.fail(c, id, scoot.ext_session_lock_surface_v1.ERROR_NULL_BUFFER, "a lock surface always shows something"); return }
+    if coming(w.clients[c].surfaces[s], w.clients[c].buffers[b]) != (Extent { w: asked.w, h: asked.h }) { w.fail(c, id, scoot.ext_session_lock_surface_v1.ERROR_DIMENSIONS_MISMATCH, "not the size that was asked for") }
+}
+
+priv fn next_buffer(x: Surface) -> Option<u32> { x.pending.buffer }
+
+/// The size it has once its commit counts and it shows `b`.
+priv fn coming(x: Surface, b: Buffer) -> Extent {
+    let given = x.pending.size ?? x.size
+    if given is .Some(e) { return e }
+    let scale = x.pending.scale ?? x.scale
+    if (x.pending.transform ?? x.transform) % 2 == 1 { Extent { w: b.height / scale, h: b.width / scale } } else { Extent { w: b.width / scale, h: b.height / scale } }
+}
+
+fn World.pane_commit(mut w: World, c: u32, s: u32) {
+    let .Some(i) = w.pane_of(c, s) else { return }
+    if !(w.panes[i].phase is .Asked) || w.clients[c].surfaces[s].buffer == NONE { return }
+    w.panes[i].phase = .Shown
+    w.moved = true
+}
+
+/// All that is on the outputs while the session is shut.
+fn World.stack_panes(mut w: World) {
+    for p in w.panes {
+        if !(p.phase is .Shown) { continue }
+        let .Some(o) = w.output_at(p.output) else { continue }
+        w.stack.push(Root { spot: Spot { client: p.client, surface: p.surface }, shell: 0, output: p.output, kind: .Pane, x: w.outputs[o].x, y: w.outputs[o].y })
+    }
+}
+
+/// Who has the keyboard then: the one that has it, until lock surfaces or
+/// lights come or go; then the one where the pointer is, else the first. One
+/// on an output that is off only when none is on.
+fn World.pane_owner(w: World) -> Spot {
+    let here = w.outputs[w.here()].id
+    let (best, rank): (Spot, u32) = (Spot {}, 0)
+    for p in w.panes {
+        let spot = Spot { client: p.client, surface: p.surface }
+        let n: u32 = 1
+        if w.output_at(p.output) is .Some(o) && w.outputs[o].powered { n += 4 }
+        if spot == w.seat.keyboard && !w.astray { n += 2 } else if p.output == here { n += 1 }
+        if n > rank { best = spot; rank = n }
+    }
+    best
+}
+
+/// Whether a surface is one of the locker's, or part of one.
+fn World.in_pane(w: World, c: u32, s: u32) -> bool {
+    let at = s
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE { at = w.clients[c].surfaces[at].parent }
+    w.clients[c].surfaces[at].role is .Lock
+}
+
+/// Every output was drawn as the world is now.
+pub fn World.covered(mut w: World) {
+    if !(w.guard.state is .Closing) || w.moved { return }
+    for o in w.outputs { w.guard.cover(o.id) }
+}
+
+/// Whether the frames that were drawn last show nothing of the session.
+pub fn World.is_covered(w: World) -> bool {
+    if !w.guard.is_shut() { return false }
+    let all: Vec<u64> = []
+    for o in w.outputs { all.push(o.id) }
+    w.guard.state is .Closed || w.guard.covers(all)
+}
+
+/// Tells the locker that the session is locked, once it is.
+pub fn World.mind_guard(mut w: World) {
+    if !(w.guard.state is .Closing) { return }
+    let all: Vec<u64> = []
+    for o in w.outputs { all.push(o.id) }
+    // One screen that stays dark for a moment longer is no harm; with several
+    // the locker comes up on all at once.
+    let draws = all.len() > 1 && w.panes.any({ p => p.phase is .Asked })
+    if !w.guard.close(all, draws, w.idle.now) { return }
+    let .Some(k) = w.guard.keeper else { return }
+    let to = w.to(k.client, k.id)
+    scoot.ext_session_lock_v1.send_locked(mut w.clients[k.client].out, to)
+}

@@ -1,0 +1,67 @@
+namespace scoot.bind
+
+priv fn binds(text: str) -> Vec<toml.Entry> {
+    let o = scoot.options.parse(std.bytes.of_str("[binds]\n${text}")) catch { scoot.options.Refused { .. } => return [] }
+    o.binds
+}
+
+/// The table with these on top, and why some were left out.
+priv fn read(text: str) -> (Table, Vec<ipc.SkippedBind>, Vec<str>) needs { scoot.keys.Xkb } fails { Refused } {
+    let t = Table.built_in()?
+    let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
+    t.apply(binds(text), mut skipped, mut notes)
+    (t, skipped, notes)
+}
+
+test "every action can be written, read back and is the same" {
+    let all = [
+        "focus-column left", "move-column right", "consume-or-expel left", "focus-window up", "move-window down", "focus-window-id 7", "focus-recent 1", "switcher next", "switcher commit 4",
+        "focus-workspace down", "focus-workspace-index 3", "focus-workspace-index 3 --output 2", "move-window-to-workspace up", "move-window-to-workspace-index 0", "move-window-to-output 2",
+        "focus-output 1", "move-window-to-output-index 0", "focus-output-index 1", "focus-output-left", "move-window-to-output-right", "cycle-column-width", "set-column-width 2",
+        "scroll-view-to-column 3", "toggle-fullscreen", "set-fullscreen 3 on", "toggle-maximize", "set-maximized 3 off", "toggle-floating", "set-floating 3 on", "toggle-floating-focus",
+        "move-floating 3 -5 10", "resize-floating 3 300 200", "close", "spawn foot -e top", "show-keymap", "lock", "quit",
+    ]
+    for a in all { assert written(action(a)?) == a }
+}
+
+test "the config's bindings go over the built-in ones" {
+    provide { scoot.keys.Xkb } {
+        let (t, skipped, _) = read("\"super+Return\" = \"spawn kitty\"\n\"super+q\" = \"none\"\n\"Super+X\" = \"close\"\n\"super+h\" = \"focus-column left\"\n")?
+        assert skipped.is_empty() && t.len() == 52
+        let .Binds { bindings, .. } = t.list(skipped) else { assert false; return }
+        assert bindings.len() == 53 && bindings[0].combo == "super+h" && bindings[0].source == "default"
+        assert bindings[50].combo == "super+Return" && bindings[50].source == "config (replaces default: spawn foot)"
+        assert bindings[51].combo == "super+x" && bindings[51].source == "config"
+        assert bindings[52].combo == "super+q" && bindings[52].source == "config (unbinds default: close)"
+        assert t.same(read("\"super+x\" = \"close\"\n\"super+Return\" = \"spawn kitty\"\n\"super+q\" = \"none\"\n")?.0) && !t.same(Table.built_in()?)
+    }
+}
+
+test "two names for one key bind nothing, and say so" {
+    provide { scoot.keys.Xkb } {
+        let (t, skipped, _) = read("\"super+q\" = \"quit\"\n\"Super+Q\" = \"none\"\n")?
+        assert skipped.len() == 2 && skipped[0].bind == "Super+Q" && skipped[1].reason == "resolves to the same key combination as `Super+Q`; none of the group applies -- remove all but one"
+        assert t.same(Table.built_in()?)
+    }
+}
+
+test "flags count only where they mean something" {
+    provide { scoot.keys.Xkb } {
+        let (t, skipped, notes) = read("\"super+a\" = { action = \"quit\", repeat = true }\n\"super+b\" = { action = \"spawn x\", repeat = true, allow_when_locked = true }\n\"super+c\" = { action = \"close\", allow_when_locked = true }\n\"super+scroll-up\" = { action = \"focus-column left\", repeat = true }\n")?
+        assert skipped.is_empty() && notes.len() == 3
+        let at = t.len() - 4
+        assert !t.at(at).repeat && t.at(at + 1).repeat && t.at(at + 1).when_locked && !t.at(at + 2).when_locked && !t.at(at + 3).repeat
+        assert t.find(8, .Scroll { toward: .Up }) == .Some(at + 3) && t.find(8, .Scroll { toward: .Down }) is .None
+        assert t.remove(8, .Scroll { toward: .Up }) && t.find(8, .Scroll { toward: .Up }) is .None && !t.remove(8, .Scroll { toward: .Up })
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn look_up(t: Table) -> u64 {
+    let n: u64 = 0
+    for symbol in 0u32..256 { if t.find(scoot.keys.M_SUPER, .Key { symbol }) is .Some(_) { n += 1 } }
+    if t.find(0, .Scroll { toward: .Up }) is .Some(_) { n += 1 }
+    n
+}
+
+test "finding what a key does takes no memory" { provide { scoot.keys.Xkb } { assert look_up(Table.built_in()?) > 15 } }

@@ -1,0 +1,6 @@
+/// Every pointer shape at many sizes, for bench/cursor-shapes.sh.
+Package {
+    name: "cursor_shapes"
+    entry: "cursor_shapes.main"
+    deps: [Dep { name: "scootcursor", source: .Path { path: "../../scoot-cursor" } }]
+}

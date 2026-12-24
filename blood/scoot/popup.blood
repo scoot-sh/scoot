@@ -180,10 +180,10 @@ priv fn depth_of(w: World, c: u32, s: u32) -> u64 {
     n
 }
 
-/// The window or layer surface a popup's chain ends at, and where on the
-/// output the geometry of popup `i`'s parent begins.
+/// The window or layer surface a popup's chain ends at, where it is, and
+/// where the geometry of popup `i`'s parent begins.
 @derive(Copy)
-priv struct Base { spot: Spot, x: i64, y: i64, layer: bool, full: bool }
+priv struct Base { spot: Spot, x: i64, y: i64, output: u64, layer: bool, full: bool }
 
 priv fn base_of(w: World, i: u64) -> Option<Base> {
     let c = w.popups[i].client
@@ -198,8 +198,8 @@ priv fn base_of(w: World, i: u64) -> Option<Base> {
             continue
         }
         let spot = Spot { client: c, surface: at }
-        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, layer: false, full: w.windows[k].fullscreen }) }
-        if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, layer: true, full: true }) }
+        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, output: w.windows[k].output, layer: false, full: w.windows[k].fullscreen }) }
+        if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, output: w.layers[k].output, layer: true, full: true }) }
         return .None
     }
     .None
@@ -214,12 +214,17 @@ pub fn World.window_above(w: World, i: u64) -> u64 {
 /// Works out popup `i`'s place and tells it. `token` answers a reposition.
 priv fn configure_popup(mut w: World, i: u64, token: Option<u32>) {
     let .Some(base) = base_of(w, i) else { dismiss(mut w, i); return }
-    let all = w.logical()
-    let room = Rect.sized(0, 0, all.w, all.h)
-    if !base.full && w.layout.usable_area(OUTPUT) is .Some(u) { room = Rect.sized(u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64()) }
+    let o = w.output_at(base.output) ?? w.here()
+    let room = w.lies(o)
+    if !base.full {
+        let u = w.usable(o)
+        room = Rect.sized(u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64())
+    }
     let place = w.popups[i].plan.fit(room.moved(0 - base.x, 0 - base.y))
     w.popups[i].place = place
     let (c, s) = (w.popups[i].client, w.popups[i].surface)
+    let scale = w.outputs[o].scale
+    w.tell_scale(c, s, scale)
     let (to, xdg) = (w.to(c, w.popups[i].popup), w.to(c, w.clients[c].surfaces[s].xdg))
     if token is .Some(t) { scoot.xdg_popup.send_repositioned(mut w.clients[c].out, to, t) }
     scoot.xdg_popup.send_configure(mut w.clients[c].out, to, narrow(place.x0), narrow(place.y0), narrow(place.width()), narrow(place.height()))

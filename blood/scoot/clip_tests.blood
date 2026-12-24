@@ -1,0 +1,297 @@
+/// The clipboard, the primary selection and drags, scene by scene.
+namespace scoot.world
+
+struct Desk { w: World, guests: Vec<Guest> = [] }
+
+/// Two clients with a window each, side by side at 12 and 206; the second has
+/// the keyboard.
+priv fn desk() -> Desk {
+    let d = Desk { w: World.new(400, 300) }
+    d.w.keymap = 7
+    for i in 0i32..2 {
+        let g = greet(mut d.w, 50 + i)
+        let (s, x, _) = g.open(mut d.w)
+        g.show(mut d.w, s, x, BIG)
+        d.guests.push(g)
+    }
+    let _ = d.go()
+    d
+}
+
+priv fn many(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..n { out.push('y') }
+    out
+}
+
+/// Everyone says and hears what there is; the first thing wrong.
+priv fn Desk.go(mut d: Desk) -> str {
+    for i in 0..d.guests.len() { d.guests[i].say(mut d.w) }
+    d.w.settle()
+    for i in 0..d.guests.len() {
+        let why = d.guests[i].hear(mut d.w)
+        if why.is_empty() { why = mistaken(d.w, d.guests[i]) }
+        if why.is_empty() { why = misinformed(d.w, d.guests[i]) }
+        if !why.is_empty() { return "${i}: ${why}" }
+    }
+    fault(d.w)
+}
+
+/// A device and a source with these types for guest `i`.
+priv fn Desk.gives(mut d: Desk, i: u64, types: Vec<str>) -> (u32, u32) {
+    let device = d.guests[i].fresh()
+    scoot.ask.wl_data_device_manager_get_data_device(mut d.guests[i].out, CLIPBOARD, device, SEAT)
+    d.guests[i].say(mut d.w)
+    let source = d.guests[i].fresh()
+    scoot.ask.wl_data_device_manager_create_data_source(mut d.guests[i].out, CLIPBOARD, source)
+    for t in types { scoot.ask.wl_data_source_offer(mut d.guests[i].out, source, std.bytes.of_str(t)) }
+    d.guests[i].say(mut d.w)
+    (device, source)
+}
+
+priv fn Desk.pastes(d: Desk, i: u64, device: u32, which: u64) -> u32 {
+    for x in d.guests[i].clips { if x.0 == device && x.1 == which { return x.2 } }
+    0
+}
+
+test "what one client copies the next one pastes" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain", "text/html"])
+    let (other, _) = d.gives(0, [])
+    // Without the keyboard nobody copies.
+    let (_, stray) = d.gives(0, ["x"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[0].out, other, stray, 1)
+    assert d.go() == "" && d.w.picks[0] == (Pick {})
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, source, 1)
+    assert d.go() == "" && d.pastes(1, device, 0) != 0 && d.pastes(0, other, 0) == 0
+    let _ = d.w.act(.FocusColumn { dir: .Left })
+    assert d.go() == ""
+    let offer = d.pastes(0, other, 0)
+    assert offer != 0 && d.guests[0].offers.any { x => x.0 == offer && x.1 == [copied(b"text/plain"), copied(b"text/html")] }
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/html", 90)
+    assert d.go() == "" && d.guests[1].asked == [90] && d.guests[1].times(source, 1) == 1
+    // A type nobody has: the end, at once.
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/htm", 91)
+    assert d.go() == "" && d.guests[1].asked.is_empty() && d.w.closing.contains(91)
+    // A pipe goes on just as well.
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", scoot.wire.foreign(92))
+    assert d.go() == "" && d.guests[1].asked == [92]
+    // The source goes, and with it what there is to paste.
+    scoot.ask.wl_data_source_destroy(mut d.guests[1].out, source)
+    assert d.go() == "" && d.pastes(0, other, 0) == 0
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", 93)
+    scoot.ask.wl_data_offer_destroy(mut d.guests[0].out, offer)
+    assert d.go() == "" && d.w.closing.contains(93) && d.w.clients[0].offers[0].objects == 0
+}
+
+test "the next copy cancels the last, and leaving empties the clipboard" {
+    let d = desk()
+    let (device, a) = d.gives(1, ["a"])
+    let (_, b) = d.gives(1, ["b"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, a, 1)
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, a, 2)
+    assert d.go() == "" && d.guests[1].times(a, 2) == 0
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, device, b, 3)
+    assert d.go() == "" && d.guests[1].times(a, 2) == 1 && d.guests[1].times(b, 2) == 0
+    let (other, _) = d.gives(0, [])
+    d.w.part(d.guests[1].c)
+    d.guests.truncate(1)
+    assert d.go() == "" && d.w.picks[0] == (Pick {}) && d.pastes(0, other, 0) == 0
+}
+
+test "a clipboard manager sees and sets both selections from the back" {
+    let d = desk()
+    let device = d.guests[0].fresh()
+    scoot.ask.ext_data_control_manager_v1_get_data_device(mut d.guests[0].out, MANAGER, device, SEAT)
+    assert d.go() == "" && d.guests[0].times(device, 1) == 1 && d.guests[0].times(device, 3) == 1
+    let (own, source) = d.gives(1, ["text/plain"])
+    scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, source, 1)
+    assert d.go() == "" && d.pastes(0, device, 0) != 0 && d.pastes(0, device, 1) == 0
+    let kept = d.guests[0].fresh()
+    scoot.ask.ext_data_control_manager_v1_create_data_source(mut d.guests[0].out, MANAGER, kept)
+    scoot.ask.ext_data_control_source_v1_offer(mut d.guests[0].out, kept, b"text/plain")
+    d.guests[0].say(mut d.w)
+    scoot.ask.ext_data_control_device_v1_set_selection(mut d.guests[0].out, device, kept)
+    assert d.go() == "" && d.guests[1].times(source, 2) == 1 && d.pastes(1, own, 0) != 0
+    scoot.ask.wl_data_offer_receive(mut d.guests[1].out, d.pastes(1, own, 0), b"text/plain", 90)
+    assert d.go() == "" && d.guests[0].asked == [90]
+    // Once only, and by the book.
+    scoot.ask.ext_data_control_device_v1_set_primary_selection(mut d.guests[0].out, device, kept)
+    d.guests[0].say(mut d.w)
+    assert d.w.clients[0].failed
+}
+
+test "the first version of the old protocol knows no primary selection" { assert !hears(.ZwlrDataControlDeviceV1, 1, 1) && hears(.ZwlrDataControlDeviceV1, 2, 1) && hears(.ZwlrDataControlDeviceV1, 1, 0) }
+
+test "a client that does not read is told only of the last copy" {
+    let d = desk()
+    let device = d.guests[0].fresh()
+    scoot.ask.ext_data_control_manager_v1_get_data_device(mut d.guests[0].out, MANAGER, device, SEAT)
+    let (own, _) = d.gives(1, [])
+    let long = many(2000)
+    assert d.go() == ""
+    for _ in 0u64..100 {
+        let source = d.guests[1].fresh()
+        scoot.ask.wl_data_device_manager_create_data_source(mut d.guests[1].out, CLIPBOARD, source)
+        for _ in 0u64..20 { scoot.ask.wl_data_source_offer(mut d.guests[1].out, source, long) }
+        d.guests[1].say(mut d.w)
+        scoot.ask.wl_data_device_set_selection(mut d.guests[1].out, own, source, 1)
+        d.guests[1].say(mut d.w)
+        assert d.guests[1].hear(mut d.w) == ""
+        scoot.ask.wl_data_source_destroy(mut d.guests[1].out, source)
+        d.guests[1].say(mut d.w)
+        assert d.guests[1].hear(mut d.w) == ""
+    }
+    assert !d.w.clients[0].out.over && !d.w.clients[0].failed && d.w.clients[0].owed && d.w.clients[0].out.bytes.len() < 400_000
+    assert d.guests[0].hear(mut d.w) == ""
+    d.w.serve(0)
+    assert d.go() == "" && d.pastes(0, device, 0) == 0
+}
+
+test "types without end, and sources without end, cost a client its place" {
+    let d = desk()
+    let (_, source) = d.gives(1, [])
+    let long = many(4000)
+    for _ in 0u64..17 { scoot.ask.wl_data_source_offer(mut d.guests[1].out, source, long) }
+    d.guests[1].say(mut d.w)
+    assert d.w.clients[1].failed && !d.w.clients[0].failed
+    for _ in 0u64..257 {
+        let s = d.guests[0].fresh()
+        scoot.ask.wl_data_device_manager_create_data_source(mut d.guests[0].out, CLIPBOARD, s)
+        d.guests[0].say(mut d.w)
+    }
+    assert d.w.clients[0].failed
+}
+
+/// Presses in the second window and starts to drag `source`.
+priv fn Desk.picks_up(mut d: Desk, device: u32, source: u32) {
+    d.w.point(1, 230.0, 40.0)
+    d.w.button(2, 0x110, true)
+    scoot.ask.wl_data_device_start_drag(mut d.guests[1].out, device, source, NEXT, 0, d.w.seat.press)
+    d.guests[1].say(mut d.w)
+}
+
+test "something is dragged from one window and dropped on the other" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["text/plain"])
+    let (other, _) = d.gives(0, [])
+    scoot.ask.wl_data_source_set_actions(mut d.guests[1].out, source, 3)
+    d.guests[1].say(mut d.w)
+    d.picks_up(device, source)
+    assert d.go() == "" && d.w.seat.drag is .Some(_) && d.guests[1].times(POINTER, 1) == 0
+    d.w.point(3, 240.0, 40.0)
+    assert d.go() == "" && d.guests[1].times(device, 1) == 1 && d.guests[1].times(POINTER, 1) == 1 && d.guests[1].times(POINTER, 2) == 0
+    d.w.point(4, 30.0, 40.0)
+    assert d.go() == "" && d.guests[1].times(device, 2) == 1 && d.guests[0].times(other, 1) == 1 && d.guests[1].times(source, 5) == 1
+    let offer = d.guests[0].offers[d.guests[0].offers.len() - 1].0
+    assert d.guests[0].times(offer, 1) == 1
+    scoot.ask.wl_data_offer_accept(mut d.guests[0].out, offer, 1, b"text/plain")
+    scoot.ask.wl_data_offer_set_actions(mut d.guests[0].out, offer, 3, 2)
+    assert d.go() == "" && d.guests[1].times(source, 0) == 1 && d.guests[1].heard.contains((source, 5, 2)) && d.guests[0].heard.contains((offer, 2, 2))
+    d.w.button(5, 0x110, false)
+    assert d.go() == "" && d.guests[0].times(other, 4) == 1 && d.guests[0].times(other, 2) == 1 && d.guests[1].times(source, 3) == 1 && d.guests[1].times(source, 2) == 0
+    // The pointer is back where it is.
+    assert d.w.seat.pointer.client == 0 && d.w.seat.drag is .None
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", 90)
+    scoot.ask.wl_data_offer_finish(mut d.guests[0].out, offer)
+    assert d.go() == "" && d.guests[1].asked == [90] && d.guests[1].times(source, 4) == 1
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"text/plain", 91)
+    d.guests[0].say(mut d.w)
+    assert d.w.clients[0].failed
+}
+
+test "a drop nobody takes is cancelled" {
+    for how in 0u64..4 {
+        let d = desk()
+        let (device, source) = d.gives(1, ["text/plain"])
+        let (other, _) = d.gives(0, [])
+        scoot.ask.wl_data_source_set_actions(mut d.guests[1].out, source, 1)
+        d.guests[1].say(mut d.w)
+        d.picks_up(device, source)
+        d.w.point(4, 30.0, 40.0)
+        assert d.go() == ""
+        let offer = d.guests[0].offers[d.guests[0].offers.len() - 1].0
+        if how == 0 { d.w.point(5, 2.0, 2.0) }
+        if how == 1 { scoot.ask.wl_data_offer_accept(mut d.guests[0].out, offer, 1, b""); scoot.ask.wl_data_offer_set_actions(mut d.guests[0].out, offer, 1, 1) }
+        if how == 3 { scoot.ask.wl_data_offer_set_actions(mut d.guests[0].out, offer, 1, 1); assert d.go() == ""; scoot.ask.wl_data_offer_destroy(mut d.guests[0].out, offer) }
+        assert d.go() == ""
+        d.w.button(5, 0x110, false)
+        assert d.go() == "" && d.guests[1].times(source, 2) == 1 && d.guests[1].times(source, 3) == 0 && d.guests[0].times(other, 4) == 0
+    }
+}
+
+test "only who was clicked drags, and only while the button is down" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["a"])
+    let (other, stolen) = d.gives(0, ["b"])
+    scoot.ask.wl_data_device_start_drag(mut d.guests[1].out, device, source, NEXT, 0, 0)
+    assert d.go() == "" && d.w.seat.drag is .None
+    d.w.point(1, 230.0, 40.0)
+    d.w.button(2, 0x110, true)
+    let press = d.w.seat.press
+    scoot.ask.wl_data_device_start_drag(mut d.guests[0].out, other, stolen, NEXT, 0, press)
+    assert d.go() == "" && d.w.seat.drag is .None && d.guests[0].times(stolen, 2) == 1
+    d.w.button(3, 0x110, false)
+    scoot.ask.wl_data_device_start_drag(mut d.guests[1].out, device, source, NEXT, 0, press)
+    assert d.go() == "" && d.w.seat.drag is .None
+    // A window is no icon.
+    d.w.button(4, 0x110, true)
+    scoot.ask.wl_data_device_start_drag(mut d.guests[1].out, device, source, NEXT, NEXT, d.w.seat.press)
+    d.guests[1].say(mut d.w)
+    assert d.w.clients[1].failed && d.w.seat.drag is .None
+}
+
+test "a drag without a source stays with its client" {
+    let d = desk()
+    let (device, _) = d.gives(1, [])
+    let (other, _) = d.gives(0, [])
+    d.picks_up(device, 0)
+    d.w.point(3, 240.0, 40.0)
+    assert d.go() == "" && d.guests[1].heard.contains((device, 1, d.guests[1].heard[0].2)) || d.guests[1].times(device, 1) == 1
+    d.w.point(4, 30.0, 40.0)
+    d.w.point(5, 31.0, 40.0)
+    assert d.go() == "" && d.guests[0].times(other, 1) == 0 && d.guests[0].times(other, 3) == 0 && d.guests[1].times(device, 2) == 1
+    d.w.point(6, 240.0, 40.0)
+    d.w.button(7, 0x110, false)
+    assert d.go() == "" && d.guests[1].times(device, 4) == 1
+}
+
+test "what was dragged over a window can no more be read there once it went on" {
+    let d = desk()
+    let (device, source) = d.gives(1, ["a"])
+    let _ = d.gives(0, [])
+    d.picks_up(device, source)
+    d.w.point(4, 30.0, 40.0)
+    assert d.go() == ""
+    let offer = d.guests[0].offers[0].0
+    d.w.point(5, 240.0, 40.0)
+    assert d.go() == ""
+    scoot.ask.wl_data_offer_receive(mut d.guests[0].out, offer, b"a", 77)
+    let fds: Vec<i32> = [77]
+    d.guests[0].send(mut d.w, mut fds)
+    assert d.go() == "" && d.guests[1].times(source, 1) == 0 && d.w.closing.contains(77)
+}
+
+test "a drag ends with its source, whoever it is over" {
+    for how in 0u64..3 {
+        let d = desk()
+        let (device, source) = d.gives(1, ["a"])
+        let (other, _) = d.gives(0, [])
+        d.picks_up(device, source)
+        d.w.point(4, 30.0, 40.0)
+        assert d.go() == "" && d.guests[0].times(other, 1) == 1
+        if how == 0 { scoot.ask.wl_data_source_destroy(mut d.guests[1].out, source) } else { d.w.part(d.guests[2 - how].c); let _ = d.guests.try_remove(2 - how) }
+        assert d.go() == "" && (how == 2 || d.guests[0].times(other, 2) == 1)
+        d.w.point(6, 32.0, 40.0)
+        assert d.go() == ""
+        let .Some(now) = d.w.seat.drag else { assert false; return }
+        // Nothing hears of the pointer until the button is up.
+        assert (now.client == NONE) == (how < 2) && !d.w.seat.pointer.is_some()
+        d.w.button(5, 0x110, false)
+        assert d.go() == "" && d.w.seat.drag is .None
+    }
+}
+
+test "both sides' wishes make one action" {
+    assert choose(3, 1) == 1 && choose(3, 2) == 2 && choose(3, 4) == 1 && choose(7, 0) == 4 && choose(2, 1) == 2 && choose(0, 1) == 0
+}

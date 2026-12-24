@@ -37,18 +37,18 @@ if o.bytes.len() > MOST {
 ====
 if o.bytes.len() > MOST * 64 {
 >>>>
-<<<< seat.blood
-w.seat.x = std.num.clamp(x, 0.0, std.num.max(all.w - 1, 0).to_f64())
+<<<< outputs.blood
+std.num.max(all.x1 - 1, all.x0).to_f64())
 ====
-w.seat.x = std.num.clamp(x, 0.0, all.w.to_f64())
+std.num.max(all.x1, all.x0).to_f64() + 1.0)
 >>>>
 <<<< seat.blood
-if w.menu() is .Some(i) && next.client != w.popups[i].client { next = Spot {} }
+    if !w.guard.is_shut() && w.menu() is .Some(i) && h.spot.client != w.popups[i].client { return Spot {} }
 ====
 
 >>>>
 <<<< seat.blood
-if old.client != next.client { w.seat.cursor = .Default }
+    if old.client != next.client { w.seat.cursor = ARROW }
 ====
 
 >>>>
@@ -66,15 +66,14 @@ if old.client != next.client { w.seat.cursor = .Default }
 
 >>>>
 <<<< seat.blood
-    if w.seat.pointer.client != c { return }
-    w.seat.cursor
+!w.may_dress(c, serial) { return }
 ====
-    w.seat.cursor
+false { return }
 >>>>
 <<<< seat.blood
-if w.seat.buttons.len() > 0 && w.has_id(old) { return false }
+w.seat.drag is .Some(_) || w.seat.buttons.len() > 0 && w.has_id(old) { return false }
 ====
-
+w.seat.drag is .Some(_) { return false }
 >>>>
 <<<< surface.blood
         w.let_go(c, old)
@@ -140,7 +139,7 @@ p.adjust & 4 != 0
 <<<< scene.blood
 if r.frames_itself {
 ====
-if r.frames_itself || w.scale > 0 {
+if r.frames_itself || w.outputs.len() > 0 {
 >>>>
 <<<< scene.blood
 3 => (h - y, x)
@@ -206,10 +205,11 @@ if whose == 1 {
 ====
     for p in w.clients[c].pools { if p.fd >= 0 { gone += 1 } }
 >>>>
-<<<< stack.blood
-if w.clients[c].surfaces[s].live && whole != w.whole_scale() {
+<<<< outputs.blood
+    if was == scale { return }
+    w.clients
 ====
-if w.clients[c].surfaces[s].live {
+    w.clients
 >>>>
 <<<< stack.blood
             w.waiting[kept] = spot
@@ -257,10 +257,20 @@ if s.lines[i].fds.len() > 28 {
 if s.lines[i].fds.len() > 28000 {
 >>>>
 <<<< server.blood
-    for fd in s.lines[i].fds { if fd >= 0 { scoot.sys.close(fd) } }
+        s.painter.forget(fd)
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    s.world.closing.clear()
+}
 
+/// False
 ====
+        s.painter.forget(fd)
+    }
+    s.world.closing.clear()
+}
 
+/// False
 >>>>
 <<<< server.blood
     return !s.world.clients[i].out.over
@@ -273,14 +283,14 @@ if !d.waits_for(from) && d.server
 if d.server
 >>>>
 <<<< desk.blood
-quiet_ns: std.num.min(quiet_ms, most) * 1_000_000
+quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1_000_000
 ====
-quiet_ns: std.num.min(quiet_ms, most) * 1000
+quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1000
 >>>>
-<<<< ipc.blood
-\"icon\":${if x.icon.is_empty() { "null" } else { quoted(x.icon) }}
+<<<< report.blood
+icon: if x.icon.is_empty() { .None } else { .Some(text(x.icon)) }
 ====
-\"icon\":null
+icon: .None
 >>>>
 <<<< keys.blood
 for i in 0..c.n { if c.held[i] == key { return } }
@@ -311,4 +321,14 @@ if has { .Shown } else { .Asked }
 if w.popups[i].phase is .Asked | .Shown {
 ====
 if w.popups[i].phase is .Shown {
+>>>>
+<<<< server.blood
+    if argv.len() == 0 { return "an empty command starts nothing" }
+====
+
+>>>>
+<<<< desk.blood
+if d.server.subscribed(i) {
+====
+if false {
 >>>>

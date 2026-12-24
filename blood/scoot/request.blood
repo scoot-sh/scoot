@@ -64,7 +64,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             .Release => w.retire(c, id)
         }
         .WlPointer => match scoot.wl_pointer.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .SetCursor { surface, hotspot_x, hotspot_y, .. } => w.set_cursor(c, id, surface, hotspot_x, hotspot_y)
+            .SetCursor { serial, surface, hotspot_x, hotspot_y } => w.set_cursor(c, id, serial, surface, hotspot_x, hotspot_y)
             .Release => {
                 forget(mut w.clients[c].pointers, id)
                 w.retire(c, id)
@@ -101,7 +101,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         }
         .XdgToplevelIconV1 => w.icon_request(c, id, s, scoot.xdg_toplevel_icon_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
         .ZwlrLayerShellV1 => match scoot.zwlr_layer_shell_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .GetLayerSurface { id: new, surface, layer_, .. } => w.get_layer_surface(c, id, new, surface.slot, layer_)
+            .GetLayerSurface { id: new, surface, output, layer_, .. } => w.get_layer_surface(c, id, new, surface.slot, output, layer_)
             .Destroy => w.retire(c, id)
         }
         .ZwlrLayerSurfaceV1 => w.layer_request(c, id, s, scoot.zwlr_layer_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
@@ -121,7 +121,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         }
         .ZxdgOutputManagerV1 => match scoot.zxdg_output_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .Destroy => w.retire(c, id)
-            .GetXdgOutput { id: new, output } => w.get_size(c, new, v, output.id)
+            .GetXdgOutput { id: new, output } => w.get_size(c, new, v, output)
         }
         .ZxdgOutputV1 => {
             let _ = scoot.zxdg_output_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
@@ -129,16 +129,73 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.retire(c, id)
         }
         .WlDataDeviceManager => match scoot.wl_data_device_manager.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .CreateDataSource { id: new } => w.claim(c, new, .WlDataSource, v, NONE)
-            .GetDataDevice { id: new, .. } => w.get_data_device(c, new, v)
+            .CreateDataSource { id: new } => w.create_source(c, new, .WlDataSource, v)
+            .GetDataDevice { id: new, .. } => w.get_device(c, new, .WlDataDevice, v)
             .Release => w.retire(c, id)
         }
-        // foot will not start without a clipboard. This one takes what it is
-        // given and never offers anything.
-        .WlDataSource => if scoot.wl_data_source.read(opcode, v, body, w.clients[c].table, fds, mut taken)? is .Destroy { w.retire(c, id) }
-        .WlDataDevice => if scoot.wl_data_device.read(opcode, v, body, w.clients[c].table, fds, mut taken)? is .Release {
-            forget(mut w.clients[c].data_devices, id)
-            w.retire(c, id)
+        .WlDataSource => match scoot.wl_data_source.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+            .SetActions { dnd_actions } => if dnd_actions < 8 { w.clients[c].sources[s].actions = dnd_actions }
+        }
+        .WlDataDevice => match scoot.wl_data_device.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .StartDrag { source, icon, serial, .. } => w.start_drag(c, id, source, icon, serial)
+            .SetSelection { source, .. } => w.pick(c, id, CLIPBOARD_PICK, source)
+            .Release => w.drop_device(c, id)
+        }
+        .WlDataOffer => w.data_offer_request(c, id, s, scoot.wl_data_offer.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
+        .ZwpPrimarySelectionDeviceManagerV1 => match scoot.zwp_primary_selection_device_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateSource { id: new } => w.create_source(c, new, .ZwpPrimarySelectionSourceV1, v)
+            .GetDevice { id: new, .. } => w.get_device(c, new, .ZwpPrimarySelectionDeviceV1, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpPrimarySelectionSourceV1 => match scoot.zwp_primary_selection_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+        }
+        .ZwpPrimarySelectionDeviceV1 => match scoot.zwp_primary_selection_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetSelection { source, .. } => w.pick(c, id, PRIMARY_PICK, source)
+            .Destroy => w.drop_device(c, id)
+        }
+        .ZwpPrimarySelectionOfferV1 => match scoot.zwp_primary_selection_offer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+            .Destroy => w.drop_offer(c, id, s)
+        }
+        .ZwlrDataControlManagerV1 => match scoot.zwlr_data_control_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateDataSource { id: new } => w.create_source(c, new, .ZwlrDataControlSourceV1, v)
+            .GetDataDevice { id: new, .. } => w.get_device(c, new, .ZwlrDataControlDeviceV1, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrDataControlSourceV1 => match scoot.zwlr_data_control_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+        }
+        .ZwlrDataControlDeviceV1 => match scoot.zwlr_data_control_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetSelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)
+            .SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)
+            .Destroy => w.drop_device(c, id)
+        }
+        .ZwlrDataControlOfferV1 => match scoot.zwlr_data_control_offer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+            .Destroy => w.drop_offer(c, id, s)
+        }
+        .ExtDataControlManagerV1 => match scoot.ext_data_control_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateDataSource { id: new } => w.create_source(c, new, .ExtDataControlSourceV1, v)
+            .GetDataDevice { id: new, .. } => w.get_device(c, new, .ExtDataControlDeviceV1, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtDataControlSourceV1 => match scoot.ext_data_control_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+        }
+        .ExtDataControlDeviceV1 => match scoot.ext_data_control_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetSelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)
+            .SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)
+            .Destroy => w.drop_device(c, id)
+        }
+        .ExtDataControlOfferV1 => match scoot.ext_data_control_offer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+            .Destroy => w.drop_offer(c, id, s)
         }
         .ExtWorkspaceManagerV1 => w.workspace_manager_request(c, id, scoot.ext_workspace_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtWorkspaceGroupHandleV1 => w.workspace_group_request(c, id, scoot.ext_workspace_group_handle_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
@@ -153,15 +210,97 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.stop_watch(c, id)
         }
         .ZwlrForeignToplevelHandleV1 => w.window_handle_request(c, id, s, scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .WpCursorShapeManagerV1 => match scoot.wp_cursor_shape_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetPointer { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
+            // Of a tablet's tool, which nobody has.
+            .GetTabletToolV2 { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .WpCursorShapeDeviceV1 => match scoot.wp_cursor_shape_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetShape { serial, shape } => w.set_shape(c, serial, shape)
+            .Destroy => w.retire(c, id)
+        }
+        // There are no tablets, so a seat of theirs has nothing to say.
+        .ZwpTabletManagerV2 => match scoot.zwp_tablet_manager_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetTabletSeat { tablet_seat: new, .. } => w.claim(c, new, .ZwpTabletSeatV2, v, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpTabletSeatV2 => {
+            let _ = scoot.zwp_tablet_seat_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
+        .ExtIdleNotifierV1 => match scoot.ext_idle_notifier_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, false)
+            .GetInputIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, true)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtIdleNotificationV1 => {
+            let _ = scoot.ext_idle_notification_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_watcher(c, id)
+        }
+        .ZwpIdleInhibitManagerV1 => match scoot.zwp_idle_inhibit_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateInhibitor { id: new, surface } => w.inhibit(c, new, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpIdleInhibitorV1 => {
+            let _ = scoot.zwp_idle_inhibitor_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_inhibitor(c, id, s)
+        }
+        .ExtOutputImageCaptureSourceManagerV1 => match scoot.ext_output_image_capture_source_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            // A source's place is its output.
+            .CreateSource { source: new, output } => w.claim(c, new, .ExtImageCaptureSourceV1, v, output.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtImageCaptureSourceV1 => {
+            let _ = scoot.ext_image_capture_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
+        .ExtImageCopyCaptureManagerV1 => match scoot.ext_image_copy_capture_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateSession { session: new, source, options } => w.open_lens(c, id, new, v, source.slot.to_u64(), false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
+            .CreatePointerCursorSession { session: new, source, .. } => w.open_lens(c, id, new, v, source.slot.to_u64(), true, false)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtImageCopyCaptureSessionV1 => match scoot.ext_image_copy_capture_session_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateFrame { frame: new } => w.create_film(c, id, s, new, v)
+            .Destroy => w.drop_lens(c, id, s)
+        }
+        .ExtImageCopyCaptureFrameV1 => w.film_request(c, id, s, scoot.ext_image_copy_capture_frame_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ExtImageCopyCaptureCursorSessionV1 => match scoot.ext_image_copy_capture_cursor_session_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Destroy => w.drop_lens(c, id, s)
+            .GetCaptureSession { session: new } => w.open_pointer_session(c, id, s, new, v)
+        }
+        .ZwpTextInputManagerV3 => match scoot.zwp_text_input_manager_v3.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetTextInput { id: new, .. } => w.get_text_input(c, new, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpTextInputV3 => w.text_input_request(c, id, scoot.zwp_text_input_v3.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
+        .ZwpInputMethodManagerV2 => match scoot.zwp_input_method_manager_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetInputMethod { input_method: new, .. } => w.get_input_method(c, new, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpInputMethodV2 => w.input_method_request(c, id, scoot.zwp_input_method_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
+        .ZwpInputPopupSurfaceV2 => {
+            let _ = scoot.zwp_input_popup_surface_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_input_popup(c, id)
+        }
+        .ZwpInputMethodKeyboardGrabV2 => {
+            let _ = scoot.zwp_input_method_keyboard_grab_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_grab(c, id)
+        }
+        .ExtSessionLockManagerV1 => match scoot.ext_session_lock_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Lock { id: new } => w.lock(c, new, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrOutputPowerManagerV1 => match scoot.zwlr_output_power_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetOutputPower { id: new, output } => w.get_switch(c, new, v, output.slot.to_u64())
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrOutputPowerV1 => w.switch_request(c, id, scoot.zwlr_output_power_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ExtSessionLockV1 => w.lock_request(c, id, scoot.ext_session_lock_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ExtSessionLockSurfaceV1 => w.pane_request(c, id, s, scoot.ext_session_lock_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // Never made: we announce nothing that has them.
-        .WlCallback | .WlTouch | .WlDataOffer | .WlShell | .WlShellSurface | .WlFixes => fail scoot.wire.Bad.NoSuchRequest
+        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 
 priv fn forget(mut ids: Vec<u32>, id: u32) { ids.retain { k => k != id } }
-
-pub fn World.get_data_device(mut w: World, c: u32, id: u32, version: u32) {
-    if w.clients[c].data_devices.len() >= MAX_LISTENERS { w.full(c, "data devices"); return }
-    w.claim(c, id, .WlDataDevice, version, NONE)
-    w.clients[c].data_devices.push(id)
-}

@@ -1,0 +1,101 @@
+/// Whether the session is locked, and by whom. Only the program that locked it
+/// opens it again: if that one dies, the session stays shut until another
+/// takes its place. Nothing else in scoot decides this.
+namespace scoot.guard
+
+/// A client's lock object.
+@derive(Copy, Eq, Hash, Show)
+pub struct Keeper { pub client: u32, pub id: u32 }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum State {
+    Open
+    /// Nobody gets anything of the session any more, but the screens may
+    /// still show some of it.
+    Closing
+    Closed
+}
+
+@derive(Eq, Hash)
+pub struct Guard {
+    pub state: State = .Open
+    /// Nobody, when that program is gone.
+    pub keeper: Option<Keeper> = .None
+    /// Outputs drawn since without anything of the session.
+    priv covered: Vec<u64> = []
+    /// Those frames are on the screens.
+    priv out: bool = false
+    priv since: u64 = 0
+    /// Counts each change of who holds it.
+    pub turns: u64 = 0
+}
+
+pub fn Guard.new() -> Guard { Guard {} }
+
+@derive(Copy, Eq, Show)
+pub enum Answer { Refused, Waits, Locked }
+
+/// A screen that does not say what it shows, or a locker that draws nothing,
+/// is not waited for any longer than this.
+pub const PATIENCE_NS: u64 = 1_000_000_000
+
+pub fn Guard.is_shut(g: Guard) -> bool { !(g.state is .Open) }
+
+/// Locked, and nobody there to open it.
+pub fn Guard.is_abandoned(g: Guard) -> bool { g.is_shut() && g.keeper is .None }
+
+/// `who` wants to lock the session.
+pub fn Guard.ask(mut g: Guard, who: Keeper, now: u64) -> Answer {
+    if g.keeper is .Some(_) { return .Refused }
+    g.keeper = .Some(who)
+    g.turns += 1
+    if g.state is .Closed { return .Locked }
+    if g.state is .Open {
+        g.state = .Closing
+        g.covered.clear()
+        g.out = false
+    }
+    g.since = now
+    .Waits
+}
+
+/// `who` says that the user may come in. False when that is not its to say.
+pub fn Guard.open(mut g: Guard, who: Keeper) -> bool {
+    if !(g.state is .Closed) || g.keeper != .Some(who) { return false }
+    g.state = .Open
+    g.keeper = .None
+    g.turns += 1
+    true
+}
+
+/// `who` is gone. That opens nothing.
+pub fn Guard.lose(mut g: Guard, who: Keeper) { if g.keeper == .Some(who) { g.keeper = .None } }
+
+/// `output` was drawn, and nothing of the session is on it.
+pub fn Guard.cover(mut g: Guard, output: u64) {
+    if g.state is .Closing && !g.covered.contains(output) {
+        g.covered.push(output)
+        g.out = false
+    }
+}
+
+pub fn Guard.covers(g: Guard, outputs: [u64]) -> bool {
+    for o in outputs { if !g.covered.contains(o) { return false } }
+    true
+}
+
+/// What was drawn is on the screens now.
+pub fn Guard.shown(mut g: Guard) { if g.state is .Closing { g.out = true } }
+
+/// When `close` waits for nothing but the drawing.
+pub fn Guard.due(g: Guard) -> Option<u64> { if g.state is .Closing { .Some(g.since + PATIENCE_NS) } else { .None } }
+
+/// Whether the keeper may hear now that the session is locked; true once.
+/// `draws`: it is still at its own pictures.
+pub fn Guard.close(mut g: Guard, outputs: [u64], draws: bool, now: u64) -> bool {
+    if !(g.state is .Closing) || !g.covers(outputs) { return false }
+    if (!g.out || draws) && now < g.since + PATIENCE_NS { return false }
+    g.state = .Closed
+    g.covered.clear()
+    true
+}

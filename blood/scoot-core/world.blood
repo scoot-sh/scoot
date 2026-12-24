@@ -73,6 +73,12 @@ pub fn World.workspace_origins(w: World, id: OutputId) -> Option<Vec<Option<u64>
     .Some(w.outputs[o].workspaces.map { ws => ws.origin })
 }
 
+/// The same for one workspace; `.None` too when there is no such one.
+pub fn World.workspace_origin(w: World, id: OutputId, index: u64) -> Option<u64> {
+    let .Some(o) = output_index(w, id) else { return .None }
+    if index < w.outputs[o].workspaces.len() { w.outputs[o].workspaces[index].origin } else { .None }
+}
+
 /// Its output, its workspace there, and that one's origin.
 pub fn World.window_workspace(w: World, id: WindowId) -> Option<(OutputId, u64, Option<u64>)> {
     let .Some(at) = locate(w, id) else { return .None }

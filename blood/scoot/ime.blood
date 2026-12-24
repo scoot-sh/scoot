@@ -1,0 +1,313 @@
+/// Input methods: text-input tells what is typed into, and input-method, which
+/// one program may be at a time, turns keys into text for it.
+namespace scoot.world
+
+/// What an application says of the text it is typed into; it counts from its
+/// next commit.
+struct Writing {
+    on: Option<bool> = .None
+    text: Option<Vec<u8>> = .None
+    cursor: i32 = 0
+    anchor: i32 = 0
+    cause: Option<u32> = .None
+    kind: Option<(u32, u32)> = .None
+    caret: Option<Rect> = .None
+}
+
+/// A text input: one place text goes to, as an application sees it.
+pub struct TextInput {
+    pub id: u32
+    /// How often it committed; answers name it.
+    commits: u32 = 0
+    /// The surface it was told it is in, 0 for none.
+    inside: u32 = 0
+    next: Writing = Writing {}
+}
+
+/// The input method, if there is one, and what it types into.
+pub struct Ime {
+    pub client: u32 = NONE
+    pub id: u32 = 0
+    /// How often it was told that it knows all; its answers name it.
+    told: u32 = 0
+    /// Its hold on the keyboard, 0 for none, and the keys pressed under it.
+    pub grab: u32 = 0
+    pub keys: Vec<u32> = []
+    /// The text input that is on, whoever's.
+    pub writer: u32 = NONE
+    pub writing: u32 = 0
+    caret: Rect = Rect {}
+    /// The surface it shows beside the caret, and that surface's role object.
+    pub popup: Spot = Spot {}
+    pub popup_id: u32 = 0
+    /// The caret as the popup was last told it.
+    near: Rect = Rect {}
+}
+
+const MAX_INPUTS: u64 = 64
+
+fn Ime.here(m: Ime) -> bool { m.id != 0 }
+
+priv fn World.input_of(w: World, c: u32, id: u32) -> Option<u64> { w.clients[c].inputs.find_index({ x => x.id == id }) }
+
+// The application's side.
+
+pub fn World.get_text_input(mut w: World, c: u32, id: u32, version: u32) {
+    if w.clients[c].inputs.len() >= MAX_INPUTS { w.full(c, "text inputs"); return }
+    w.claim(c, id, .ZwpTextInputV3, version, NONE)
+    w.clients[c].inputs.push(TextInput { id })
+    w.enter_inputs()
+}
+
+/// Tells the text inputs where the keyboard is. They hear of it only while
+/// there is an input method: without one a program does its own composing.
+fn World.enter_inputs(mut w: World) {
+    let at = w.seat.keyboard
+    // No input method hears what is typed into a lock.
+    if !w.ime.here() || !w.has_id(at) || w.in_pane(at.client, at.surface) { return }
+    let surface = w.clients[at.client].surfaces[at.surface].id
+    for i in 0..w.clients[at.client].inputs.len() {
+        if w.clients[at.client].inputs[i].inside == surface { continue }
+        w.clients[at.client].inputs[i].inside = surface
+        let to = w.to(at.client, w.clients[at.client].inputs[i].id)
+        scoot.zwp_text_input_v3.send_enter(mut w.clients[at.client].out, to, surface)
+    }
+}
+
+/// The keyboard leaves client `c`'s surface, or the input method went.
+/// `there`: the surface still is.
+fn World.leave_inputs(mut w: World, c: u32, there: bool) {
+    if w.ime.writer == c { stop_writing(mut w) }
+    for i in 0..w.clients[c].inputs.len() {
+        let surface = w.clients[c].inputs[i].inside
+        if surface == 0 { continue }
+        w.clients[c].inputs[i].inside = 0
+        w.clients[c].inputs[i].next = Writing {}
+        let to = w.to(c, w.clients[c].inputs[i].id)
+        if there { scoot.zwp_text_input_v3.send_leave(mut w.clients[c].out, to, surface) }
+    }
+}
+
+priv fn stop_writing(mut w: World) {
+    if w.ime.writer == NONE { return }
+    w.ime.writer = NONE
+    w.ime.writing = 0
+    w.ime.caret = Rect {}
+    let c = w.ime.client
+    let to = w.to(c, w.ime.id)
+    scoot.zwp_input_method_v2.send_deactivate(mut w.clients[c].out, to)
+    done(mut w)
+    // Its popup goes.
+    w.moved = true
+}
+
+priv fn done(mut w: World) {
+    let to = w.to(w.ime.client, w.ime.id)
+    scoot.zwp_input_method_v2.send_done(mut w.clients[w.ime.client].out, to)
+    w.ime.told = w.ime.told.wrapping_add(1)
+}
+
+pub fn World.text_input_request(mut w: World, c: u32, id: u32, r: scoot.zwp_text_input_v3.Request, body: [u8]) {
+    let .Some(i) = w.input_of(c, id) else { return }
+    if r is .Destroy {
+        if w.ime.writer == c && w.ime.writing == id { stop_writing(mut w) }
+        let _ = w.clients[c].inputs.try_remove(i)
+        w.retire(c, id)
+        return
+    }
+    if r is .Commit { w.clients[c].inputs[i].commits = w.clients[c].inputs[i].commits.wrapping_add(1) }
+    // Nobody to tell, or not the one that is typed into.
+    if w.clients[c].inputs[i].inside == 0 { return }
+    match r {
+        .Destroy => {}
+        .Enable => w.clients[c].inputs[i].next.on = .Some(true)
+        .Disable => w.clients[c].inputs[i].next.on = .Some(false)
+        .SetSurroundingText { text, cursor, anchor } => {
+            w.clients[c].inputs[i].next.text = .Some(own_bytes(text.of(body)))
+            w.clients[c].inputs[i].next.cursor = cursor
+            w.clients[c].inputs[i].next.anchor = anchor
+        }
+        .SetTextChangeCause { cause } => w.clients[c].inputs[i].next.cause = .Some(if cause > 1 { 1 } else { cause })
+        .SetContentType { hint, purpose } => w.clients[c].inputs[i].next.kind = .Some((hint & 0x3ff, if purpose > scoot.zwp_text_input_v3.CONTENT_PURPOSE_TERMINAL { 0 } else { purpose }))
+        .SetCursorRectangle { x, y, width, height } => w.clients[c].inputs[i].next.caret = .Some(rect_of(x, y, width, height))
+        .Commit => write(mut w, c, id, i)
+        // Not offered: the version we announce has no such request.
+        .SetAvailableActions { .. } | .ShowInputPanel | .HideInputPanel => {}
+    }
+}
+
+priv fn own_bytes(from: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_bytes(from)
+    out
+}
+
+/// Takes what the text input changed and tells the input method.
+priv fn write(mut w: World, c: u32, id: u32, i: u64) {
+    let next = std.mem.replace(mut w.clients[c].inputs[i].next, Writing {})
+    let on = w.ime.writer == c && w.ime.writing == id
+    // One at a time: the other has to be put off first.
+    if w.ime.writer != NONE && !on { return }
+    let m = w.ime.client
+    if next.on == .Some(false) {
+        if on { stop_writing(mut w) }
+        return
+    }
+    if !on && next.on is .None { return }
+    // It has not read what it was told so far. No application may cut it off
+    // by telling it more.
+    if w.clients[m].out.bytes.len() > ROOM { return }
+    let to = w.to(m, w.ime.id)
+    if next.on is .Some(_) {
+        w.ime.writer = c
+        w.ime.writing = id
+        // Enabled again, all that was said before is void.
+        w.ime.caret = Rect {}
+        w.moved = true
+        scoot.zwp_input_method_v2.send_activate(mut w.clients[m].out, to)
+    }
+    if next.text is .Some(text) { scoot.zwp_input_method_v2.send_surrounding_text(mut w.clients[m].out, to, text, next.cursor.to_u32(), next.anchor.to_u32()) }
+    if next.cause is .Some(cause) { scoot.zwp_input_method_v2.send_text_change_cause(mut w.clients[m].out, to, cause) }
+    if next.kind is .Some((hint, purpose)) { scoot.zwp_input_method_v2.send_content_type(mut w.clients[m].out, to, hint, purpose) }
+    if next.caret is .Some(r) {
+        w.ime.caret = r
+        w.moved = true
+    }
+    done(mut w)
+}
+
+// The input method's side.
+
+pub fn World.get_input_method(mut w: World, c: u32, id: u32, version: u32) {
+    w.claim(c, id, .ZwpInputMethodV2, version, NONE)
+    if w.ime.here() {
+        let to = w.to(c, id)
+        scoot.zwp_input_method_v2.send_unavailable(mut w.clients[c].out, to)
+        return
+    }
+    w.ime = Ime { client: c, id }
+    w.enter_inputs()
+}
+
+pub fn World.input_method_request(mut w: World, c: u32, id: u32, r: scoot.zwp_input_method_v2.Request, body: [u8]) {
+    let own = w.ime.client == c && w.ime.id == id
+    match r {
+        .Destroy => {
+            if own { w.end_input_method() }
+            w.retire(c, id)
+        }
+        // One that came too late has a popup and a grab that do nothing.
+        .GetInputPopupSurface { id: new, surface } => {
+            let s = surface.slot
+            if !(w.clients[c].surfaces[s].role is .Bare | .Composer) || w.clients[c].surfaces[s].xdg != 0 { w.fail(c, id, 0, "the surface has a role"); return }
+            w.clients[c].surfaces[s].role = .Composer
+            w.claim(c, new, .ZwpInputPopupSurfaceV2, 1, NONE)
+            if !own { return }
+            w.ime.popup = Spot { client: c, surface: s }
+            w.ime.popup_id = new
+            w.ime.near = Rect {}
+            w.moved = true
+        }
+        .GrabKeyboard { keyboard } => {
+            w.claim(c, keyboard, .ZwpInputMethodKeyboardGrabV2, 1, NONE)
+            let (to, fd, size) = (w.to(c, keyboard), w.keymap, w.keymap_size)
+            scoot.zwp_input_method_keyboard_grab_v2.send_repeat_info(mut w.clients[c].out, to, 25, 200)
+            scoot.zwp_input_method_keyboard_grab_v2.send_keymap(mut w.clients[c].out, to, scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1, fd, size)
+            if own { w.ime.grab = keyboard }
+            grab_mods(mut w, c, keyboard)
+        }
+        .CommitString { text } => if own && w.has_reader() {
+            let to = w.to(w.ime.writer, w.ime.writing)
+            scoot.zwp_text_input_v3.send_commit_string(mut w.clients[w.ime.writer].out, to, text.of(body))
+        }
+        .SetPreeditString { text, cursor_begin, cursor_end } => if own && w.has_reader() {
+            let to = w.to(w.ime.writer, w.ime.writing)
+            scoot.zwp_text_input_v3.send_preedit_string(mut w.clients[w.ime.writer].out, to, text.of(body), cursor_begin, cursor_end)
+        }
+        .DeleteSurroundingText { before_length, after_length } => if own && w.has_reader() {
+            let to = w.to(w.ime.writer, w.ime.writing)
+            scoot.zwp_text_input_v3.send_delete_surrounding_text(mut w.clients[w.ime.writer].out, to, before_length, after_length)
+        }
+        .Commit { serial } => if own && w.has_reader() {
+            let (a, input) = (w.ime.writer, w.ime.writing)
+            let commits = if w.input_of(a, input) is .Some(i) { w.clients[a].inputs[i].commits } else { 0 }
+            let to = w.to(a, input)
+            // An answer to what is no longer so: the application then waits
+            // for the next one.
+            scoot.zwp_text_input_v3.send_done(mut w.clients[a].out, to, if serial == w.ime.told { commits } else { 0 })
+        }
+    }
+}
+
+/// Whether someone is typed into who still reads: no input method may cut off
+/// an application by telling it too much.
+priv fn World.has_reader(w: World) -> bool { w.ime.writer != NONE && w.clients[w.ime.writer].out.bytes.len() <= ROOM }
+
+/// The input method went.
+fn World.end_input_method(mut w: World) {
+    let had = w.ime.grab != 0
+    w.ime = Ime {}
+    let at = w.seat.keyboard
+    if w.has_id(at) { w.leave_inputs(at.client, true) }
+    w.moved = true
+    if had { w.say_mods() }
+}
+
+pub fn World.drop_input_popup(mut w: World, c: u32, id: u32) {
+    w.retire(c, id)
+    if w.ime.client != c || w.ime.popup_id != id { return }
+    w.ime.popup = Spot {}
+    w.ime.popup_id = 0
+    w.moved = true
+}
+
+pub fn World.drop_grab(mut w: World, c: u32, id: u32) {
+    w.retire(c, id)
+    if w.ime.client != c || w.ime.grab != id { return }
+    w.ime.grab = 0
+    w.ime.keys.clear()
+    // The one with the keyboard heard nothing of them meanwhile.
+    w.say_mods()
+}
+
+/// Everything of client `c`, which is going.
+fn World.part_ime(mut w: World, c: u32) {
+    if w.ime.client == c { w.end_input_method() } else if w.ime.writer == c { stop_writing(mut w) }
+}
+
+/// Gives a key to the input method if it is to have it: one that went down
+/// under its grab, and its going up. A key that went down before belongs to
+/// who saw that.
+fn World.grab_key(mut w: World, time: u32, key: u32, down: bool) -> bool {
+    if w.ime.grab == 0 || down && w.guard.is_shut() { return false }
+    if down { w.ime.keys.push(key) } else if w.ime.keys.contains(key) { w.ime.keys.retain { k => k != key } } else { return false }
+    let to = w.to(w.ime.client, w.ime.grab)
+    let serial = w.next_serial()
+    scoot.zwp_input_method_keyboard_grab_v2.send_key(mut w.clients[w.ime.client].out, to, serial, time, key, if down { 1 } else { 0 })
+    true
+}
+
+fn World.grab_mods(mut w: World, c: u32, id: u32) {
+    let (to, m) = (w.to(c, id), w.seat.mods)
+    let serial = w.next_serial()
+    scoot.zwp_input_method_keyboard_grab_v2.send_modifiers(mut w.clients[c].out, to, serial, m[0], m[1], m[2], m[3])
+}
+
+/// Puts its popup beside the caret, over everything: under the line, or over
+/// it where there is no room below.
+fn World.stack_composer(mut w: World) {
+    let p = w.ime.popup
+    if w.ime.writer == NONE || !w.has_id(p) || w.clients[p.client].surfaces[p.surface].buffer == NONE { return }
+    let .Some(i) = w.stack.find_index({ r => r.spot == w.seat.keyboard }) else { return }
+    let over = w.stack[i]
+    let caret = w.ime.caret.moved(over.x + over.dx, over.y + over.dy)
+    let (all, e) = (w.lies(w.output_at(over.output) ?? 0), w.size(p.client, p.surface))
+    let x = std.num.max(std.num.min(caret.x0, all.x1 - e.w), all.x0)
+    let y = if caret.y1 + e.h > all.y1 && caret.y0 - e.h >= all.y0 { caret.y0 - e.h } else { caret.y1 }
+    w.stack.push(Root { spot: p, kind: .Popup, dx: x - over.x, dy: y - over.y, ..over })
+    let near = caret.moved(0 - x, 0 - y)
+    if near == w.ime.near { return }
+    w.ime.near = near
+    let to = w.to(p.client, w.ime.popup_id)
+    scoot.zwp_input_popup_surface_v2.send_text_input_rectangle(mut w.clients[p.client].out, to, narrow(near.x0), narrow(near.y0), narrow(near.width()), narrow(near.height()))
+}

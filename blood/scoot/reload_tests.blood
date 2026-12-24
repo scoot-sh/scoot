@@ -1,0 +1,82 @@
+/// The config file as it changes under a running server.
+namespace scoot.server
+
+fn Room.config(r: Room, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("${r.house.dir}/config.toml", std.bytes.of_str(text))? }
+
+fn Room.reload(mut r: Room) -> str needs { Machine, std.Unsafe } {
+    let said = r.house.server.reload() catch { Refused { why } => return why }
+    r.house.run()
+    if said is .Reloaded(x) { "${scootctl.joined(x.applied, " ")}|${scootctl.joined(x.refused, " ")}" } else { "?" }
+}
+
+fn Room.corner(r: Room) -> u32 { std.bytes.load_u32_le(r.house.server.painter.frame, 0) }
+
+test "a reload changes what is on the screen, and a bad file nothing" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        assert r.reload().starts_with("refused: this session started with no resolvable config path")
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        assert r.reload().contains("config.toml`: No such file or directory (os error 2); keeping the running config")
+        r.config("[appearance]\nbackground_color = \"#ff0000\"\nfocus_ring_active_color = \"#0000ff\"\n")?
+        assert r.reload() == "appearance.focus_ring_active_color appearance.background_color|"
+        assert r.corner() == 0xffff_0000
+        assert r.reload() == "|"
+        r.config("[appearance]\nbackground_color = \"#00ff00\"\ncorner = 5\n")?
+        assert r.reload().contains("unknown field `appearance.corner`") && r.corner() == 0xffff_0000
+        // Not even a file, or one without end.
+        std.os.unlink_quiet("${r.house.dir}/config.toml")
+        std.sys.Fs.create_dir("${r.house.dir}/config.toml")?
+        assert r.reload().contains("not a regular file") && r.corner() == 0xffff_0000
+        r.close()
+    } }
+}
+
+test "a scale from the socket lasts until the file is read again" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[output]\nscale = 1.5\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[output]\nscale = 1.5\n")?
+        assert r.house.server.world.outputs[0].scale == 180
+        r.house.server.rescale(.Id(1), .Some(2.0))?
+        assert r.house.server.world.outputs[0].scale == 240 && r.reload() == "outputs.headless.scale|" && r.house.server.world.outputs[0].scale == 180
+        r.house.server.rescale(.Id(1), .Some(3.0))?
+        r.house.server.rescale(.Id(1), .None)?
+        assert r.house.server.world.outputs[0].scale == 180 && r.reload() == "|"
+        r.close()
+    } }
+}
+
+test "only commands that are new to the file are run" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[autostart]\ncommands = [\"spawn sleep 0\"]\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        r.config("[autostart]\ncommands = [\"spawn sleep 0\", \"spawn sleep 0\", \"spawn /none/x\", \"quit\"]\n")?
+        let first = r.reload()
+        assert first.starts_with("autostart.commands|") && first.contains("(spawn /none/x failed to start; still pending") && first.contains("(quit is not a spawn entry")
+        // The one that failed is tried again; the others are not.
+        let second = r.reload()
+        assert second.starts_with("|") && second.contains("/none/x failed") && !second.contains("quit")
+        assert !r.house.server.quit
+        r.close()
+    } }
+}
+
+test "a shortcut has the key the file gives it, and loses to a binding" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[global_shortcuts]\n\"a:b\" = \"F5\"\n")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        let grab = r.house.server.config_grab("a", "b")
+        assert grab is .Some(_) && r.house.server.config_grab("a", "c") is .None
+        r.house.server.shortcuts.register("a", "b", .None, .None, 1, grab)?
+        r.house.server.press(63, true)
+        assert r.house.server.hands.taken.len() == 1
+        r.house.server.press(63, false)
+        assert r.house.server.hands.taken.is_empty() && r.heard() == 0
+        r.config("[global_shortcuts]\n\"a:b\" = \"none\"\n")?
+        assert r.reload() == "global_shortcuts|"
+        r.house.server.press(63, true)
+        r.house.server.press(63, false)
+        assert r.heard() == 2
+        r.close()
+    } }
+}

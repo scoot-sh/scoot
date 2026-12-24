@@ -1,0 +1,53 @@
+/// Patterns against the slow and obvious way, and what a rule comes to.
+namespace scoot.rules
+
+/// By the book: exponential, and right.
+priv fn plainly(p: [u8], t: [u8]) -> bool {
+    if p.len() == 0 { return t.len() == 0 }
+    if p[0] == '*' { return plainly(p[1..], t) || t.len() > 0 && plainly(p, t[after(t, 0)..]) }
+    if t.len() == 0 { return false }
+    if p[0] == '?' { return plainly(p[1..], t[after(t, 0)..]) }
+    p[0] == t[0] && plainly(p[1..], t[1..])
+}
+
+test "a pattern matches what the obvious way says" {
+    verify.property(seed: 11, trials: 4000) { mut t =>
+        let letters = ["a", "b", "*", "?", "é", "*"]
+        let (p, s) = ("", "")
+        for _ in 0..t.pick(7) { p.push(letters[t.pick(6)]) }
+        for _ in 0..t.pick(8) { s.push(letters[t.pick(2) * 4 + t.pick(1)]) }
+        let g = Glob.new(p) catch { Refused { .. } => return false }
+        let (a, b) = (std.bytes.of_str(p), std.bytes.of_str(s))
+        g.matches(b) == plainly(a, b)
+    }
+}
+
+test "the worst pattern on the longest title is soon done" {
+    let g = Glob.new("*a*a*a*a*a*a*a*a*a*b")?
+    let title: Vec<u8> = []
+    for _ in 0..512 { title.push('a') }
+    let from = std.perf.now_ns()
+    for _ in 0..100 { assert !g.matches(title) }
+    assert std.perf.now_ns() - from < 1_000_000_000
+    let long = ""
+    for _ in 0..513 { long.push("x") }
+    let why = try { let _ = Glob.new(long)?; "" } catch { Refused { why } => why }
+    assert why == "a pattern is 513 bytes long, past the 512-byte limit"
+}
+
+test "later rules win, each for what it says" {
+    let size = scoot_core.Size { w: 400, h: 300 }
+    let r = Rules { all: [
+        Rule.new(.Some("foot*"), .None, .Some(true), .None)?,
+        Rule.new(.Some("*"), .None, .None, .Some((400, 300)))?,
+        Rule.new(.Some("foot"), .Some("*top*"), .Some(false), .None)?,
+    ] }
+    assert r.decide(b"foot", b"shell", false) == (true, .Some(size))
+    assert r.decide(b"footclient", b"htop", false) == (true, .Some(size))
+    // One that does not float has no size of its own.
+    assert r.decide(b"foot", b"htop", true) == (false, .None)
+    assert r.decide(b"other", b"", false) == (false, .None)
+    assert r.decide(b"other", b"", true) == (true, .Some(size))
+    let none = Rules { auto: false }
+    assert none.decide(b"other", b"", true) == (false, .None)
+}

@@ -1,0 +1,75 @@
+/// From the control protocol's words to the layout's and the seat's.
+namespace scoot.translate
+
+priv fn across(h: ipc.Horizontal) -> scoot_core.Horizontal { if h is .Left { .Left } else { .Right } }
+
+priv fn upright(v: ipc.Vertical) -> scoot_core.Vertical { if v is .Up { .Up } else { .Down } }
+
+priv fn window(id: u64) -> scoot_core.WindowId { scoot_core.WindowId { n: id } }
+
+priv fn output(id: u64) -> scoot_core.OutputId { scoot_core.OutputId { n: id } }
+
+priv fn length(n: u32) -> i32 { std.num.min(n, 0x7fff_ffff).to_i32() }
+
+/// The layout's action, or the one that is not the layout's to do.
+pub fn action(a: ipc.Action) -> Result<scoot_core.Action, ipc.ShellAction> {
+    let done: scoot_core.Action = match a {
+        .FocusColumn { direction } => .FocusColumn(across(direction))
+        .ScrollViewToColumn { index } => .ScrollViewToColumn(index)
+        .FocusWindow { direction } => .FocusWindow(upright(direction))
+        .FocusWindowId { id } => .FocusWindowId(window(id))
+        .MoveColumn { direction } => .MoveColumn(across(direction))
+        .MoveWindow { direction } => .MoveWindow(upright(direction))
+        .ConsumeOrExpel { direction } => .ConsumeOrExpel(across(direction))
+        .CycleColumnWidth => .CycleColumnWidth
+        .SetColumnWidth { index } => .SetColumnWidth(index)
+        .FocusWorkspace { direction } => .FocusWorkspace(upright(direction))
+        .FocusWorkspaceIndex { index } => .FocusWorkspaceIndex(index)
+        .FocusOutputWorkspaceIndex { output: to, index } => .FocusOutputWorkspaceIndex { output: output(to), index }
+        .MoveWindowToWorkspace { direction } => .MoveWindowToWorkspace(upright(direction))
+        .MoveWindowToWorkspaceIndex { index } => .MoveWindowToWorkspaceIndex(index)
+        .MoveFocusedWindowToOutput { output: to } => .MoveFocusedWindowToOutput(output(to))
+        .FocusOutput { output: to } => .FocusOutput(output(to))
+        .FocusOutputIndex { index } => .FocusOutputIndex(index)
+        .FocusOutputDirection { direction } => .FocusOutputDirection(across(direction))
+        .MoveWindowToOutputDirection { direction } => .MoveWindowToOutputDirection(across(direction))
+        .MoveFocusedWindowToOutputIndex { index } => .MoveFocusedWindowToOutputIndex(index)
+        .ToggleFullscreen => .ToggleFullscreen
+        .SetFullscreen { id, fullscreen } => .SetFullscreen { id: window(id), fullscreen }
+        .ToggleMaximize => .ToggleMaximize
+        .SetMaximized { id, maximized } => .SetMaximized { id: window(id), maximized }
+        .ToggleFloating => .ToggleFloating
+        .SetFloating { id, floating } => .SetFloating { id: window(id), floating }
+        .ToggleFloatingFocus => .ToggleFloatingFocus
+        .MoveFloating { id, x, y } => .MoveFloating { id: window(id), x, y }
+        // By number, the top left corner stays.
+        .ResizeFloating { id, width, height } => .ResizeFloating { id: window(id), size: scoot_core.Size { w: length(width), h: length(height) }, edges: scoot_core.Edges { right: true, bottom: true } }
+        .CloseFocused => .CloseFocused
+        .Spawn { command } => .Spawn(command.clone())
+        .ShowKeymap => .ShowKeymap
+        .Quit => .Quit
+        .FocusRecent { n } => { return .Err(.FocusRecent { n }) }
+        .Switcher { step, window: id } => { return .Err(.Switcher { step, window: id }) }
+        .Lock => { return .Err(.Lock) }
+    }
+    .Ok(move done)
+}
+
+/// By evdev's numbers.
+pub fn button(b: ipc.PointerButton) -> u32 {
+    match b { .Left => 0x110, .Right => 0x111, .Middle => 0x112, .Back => 0x115, .Forward => 0x116 }
+}
+
+/// A bit for each kind of event.
+pub fn bit(k: ipc.EventKind) -> u32 {
+    match k { .Output => 1, .Keyboard => 2, .Workspace => 4, .Lock => 8, .Look => 16, .GlobalShortcut => 32, .Columns => 64, .Switcher => 128, .Accessibility => 256, .Toast => 512 }
+}
+
+/// Beyond any screen, and no arithmetic goes wrong.
+pub fn near(x: f64) -> f64 { std.num.clamp(x, -1.0e6, 1.0e6) }
+
+/// A number as Rust's `{}` has it: 9, not 9.0.
+pub fn spelled(x: f64) -> str {
+    let text = "${x}"
+    text.replace(".0", if text.ends_with(".0") { "" } else { ".0" })
+}

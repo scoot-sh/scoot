@@ -3,7 +3,8 @@
 `blood/scoot` is a headless scoot: foot and both bars (Rust and Blood) run in
 it, and its screenshots equal the Rust compositor's. Where its
 pictures go, `--nested`, the never-tried `--tty` and the GPU are in `SCREENS.md` and
-`GPU.md`. It cannot replace a session yet.
+`GPU.md`; settings, bindings, clipboard, capture, several outputs and the lock are in
+`SESSION.md`. It cannot replace a session yet.
 
     cd blood/scoot && blood build scoot.main --release -o /tmp/scoot
     /tmp/scoot --headless --width 1600 --height 1000 --socket /tmp/ipc.sock
@@ -23,8 +24,8 @@ was busy: loads are given, and times are ranges.
 3. **The layout** is `scoot-core`.
 4. **The control socket**: version, windows, outputs, screenshot, pointer, click,
    scroll, key, text, actions, output scale, wait for idle, subscribe. The words are
-   in `scoot/ipc.blood`, the connections in `scoot/desk.blood`; a ported
-   `scoot-ipc` can replace the first alone.
+   the `scoot-ipc` package's, the connections in `scoot/desk.blood`, what each
+   request does in `scoot/obey.blood`.
 5. **ext-workspace-v1 and foreign-toplevel**, which the bars use.
 
 | Files in `scoot/` | What |
@@ -139,20 +140,16 @@ the bars and the test clients.
 
 ## What is missing
 
-Cursor shapes and themes (a plain arrow is drawn), clipboard contents and primary
-selection, activation, session lock, screen capture, dmabuf, more than one output,
-keybindings, the switcher, settings, looks, output power, text input, idle, XWayland. Window icons are checked, and only the name is used. An
+Activation, presentation times, dmabuf, looks, animation, XWayland and more; the list is
+in `SESSION.md`. Window icons are checked, and only the name is used. An
 input region of more than 32 steps becomes its bounds. The control socket takes 12
 connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 
 ## Next, in this order
 
-1. Settings and keybindings, then clipboard, cursor shapes and capture: what
-   computer use needs most.
-2. More than one output.
-3. `--tty` on real hardware (`SCREENS.md` says what to try).
-4. Session lock and input methods, with care.
-5. XWayland. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
+1. `--tty` on real hardware (`SCREENS.md` says what to try).
+2. The missing protocols (`SESSION.md`), looks and animation.
+3. XWayland. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
 
 `spike-compositor` is covered by this package, except for its `pread` way of
 reading buffers. It can go once somebody else has looked at this.

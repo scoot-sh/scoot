@@ -10,8 +10,8 @@ test "colors, copies and see-through pixels land where they are put" {
             if std.sys.Env.var("SCOOT_TEST_GPU") is .None { return }
             let g = try { Glass.open(8, 4)? } catch { NoGpu { why } => { std.r#test.fail_msg(why); return } }
             let frame: Vec<u8> = Vec.zeroed_u8(8 * 4 * 4)
-            g.fill(Area { w: 8, h: 4 }, 0x141419)
-            g.fill(Area { x: 6, y: 3, w: 1, h: 1 }, 0x6ba6fa)
+            g.fill(Area { w: 8, h: 4 }, 0xff141419)
+            g.fill(Area { x: 6, y: 3, w: 1, h: 1 }, 0xff6ba6fa)
             let t = g.texture(2, 2)
             let pixels: Vec<u8> = []
             // Rows three pixels apart, the third being nobody's.

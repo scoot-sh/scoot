@@ -27,6 +27,9 @@ pub struct Look {
     pub from_y: i64 = 0
     /// See-through; its colors are multiplied by its alpha.
     pub alpha: bool = false
+    /// It is not, and the picture is to say so: what is in its alpha means
+    /// nothing.
+    pub solid: bool = false
 }
 
 @derive(Copy, Eq)
@@ -91,7 +94,9 @@ const PIXEL: str = """
     void main() {
         ivec2 at = ivec2(gl_FragCoord.xy) - corner;
         ivec4 c;
-        if (turn.y == 1) {
+        if (turn.y == 4) {
+            c = walk;
+        } else if ((turn.y & 1) == 1) {
             c = pixel(at + walk.xy);
         } else {
             ivec2 v = walk.xy + at * walk.zw;
@@ -101,6 +106,7 @@ const PIXEL: str = """
             c = (pixel(p) * (a.x * a.y) + pixel(p + ivec2(1, 0)) * (b.x * a.y)
                 + pixel(p + ivec2(0, 1)) * (a.x * b.y) + pixel(p + ivec2(1, 1)) * (b.x * b.y)) >> 16;
         }
+        if ((turn.y & 2) == 2) c.a = 255;
         color = vec4(c) / 255.0;
     }
     """
@@ -237,10 +243,10 @@ pub fn Glass.put(mut g: Glass, t: Texture, a: Area, data: u64, stride: i64) need
 /// From here on only `a` is drawn in.
 priv fn Glass.within(mut g: Glass, a: Area) needs { Driver } { Driver.set4(g.calls.scissor, a.x.to_u32(), a.y.to_u32(), a.w.to_u32(), a.h.to_u32()) }
 
-/// One color, 0xRRGGBB, all over `a`.
+/// One color, 0xAARRGGBB and premultiplied, in place of all in `a`.
 pub fn Glass.fill(mut g: Glass, a: Area, color: u32) needs { Driver } {
     g.within(a)
-    Driver.color(g.calls.clear_color, part(color >> 16), part(color >> 8), part(color), 1.0)
+    Driver.color(g.calls.clear_color, part(color >> 16), part(color >> 8), part(color), part(color >> 24))
     // GL_COLOR_BUFFER_BIT.
     Driver.set1(g.calls.clear, 0x4000)
 }
@@ -256,9 +262,18 @@ pub fn Glass.show(mut g: Glass, t: Texture, a: Area, look: Look) needs { Driver 
     Driver.set3(g.calls.uniform2, g.places[0], bits(look.left), bits(look.top))
     Driver.set5(g.calls.uniform4, g.places[1], bits(look.start_x), bits(look.start_y), bits(look.step_x), bits(look.step_y))
     Driver.set5(g.calls.uniform4, g.places[2], bits(look.last_x), bits(look.last_y), bits(look.from_x), bits(look.from_y))
-    let plain: u32 = if look.plain { 1 } else { 0 }
-    Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), plain)
+    let how: u32 = (if look.plain { 1u32 } else { 0 }) | (if look.solid { 2u32 } else { 0 })
+    Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), how)
     // GL_TRIANGLES.
+    Driver.set3(g.calls.draw_arrays, 4, 0, 3)
+}
+
+/// The same color over what is there, which shows through as far as it lets it.
+pub fn Glass.tint(mut g: Glass, a: Area, color: u32) needs { Driver } {
+    g.within(a)
+    Driver.set1(g.calls.enable, 0x0be2)
+    Driver.set5(g.calls.uniform4, g.places[1], color >> 16 & 255, color >> 8 & 255, color & 255, color >> 24)
+    Driver.set3(g.calls.uniform2, g.places[3], 0, 4)
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
 }
 

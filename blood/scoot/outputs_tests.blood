@@ -1,0 +1,113 @@
+/// Outputs that come, go and come back, seen by a client.
+namespace scoot.world
+
+fn Stage.gives(mut e: Stage, move action: scoot_core.Action) -> str { let _ = e.w.act(move action); e.go() }
+
+/// Which output each window is on.
+priv fn homes(w: World) -> Vec<u64> { let all: Vec<u64> = []; for x in w.windows { all.push(x.output) }; all }
+
+/// Shows a second window beside the first.
+priv fn second(mut e: Stage) -> (u32, u32) {
+    let (s, x, _) = e.g.open(mut e.w)
+    let _ = e.g.hear(mut e.w)
+    e.g.show(mut e.w, s, x, SMALL)
+    assert e.go() == ""
+    (s, x)
+}
+
+test "an output that goes gives its windows to the next, and has them again when it is back" {
+    let e = up()
+    let right = e.w.add_output("right", 200, 100, WHOLE, .None)
+    assert e.go() == "" && e.w.outputs.len() == 2 && e.w.outputs[1].x == 400 && e.w.desktop() == Rect.sized(0, 0, 600, 300)
+    let _ = second(mut e)
+    assert homes(e.w) == [1, 1]
+    assert e.gives(.MoveFocusedWindowToOutput(core_id(right))) == "" && homes(e.w) == [1, right]
+    // The pointer was there too: it stays where outputs are.
+    e.w.point(1, 550.0, 50.0)
+    assert e.go() == "" && e.w.here() == 1
+    assert e.w.remove_output(right) && e.go() == "" && homes(e.w) == [1, 1] && e.w.seat.x == 399.0
+    let count = (e.w.layout.workspaces(core_id(1)) ?? scoot_core.Workspaces { count: 0, active: 0 }).count
+    assert e.w.origin_name(e.w.layout.workspace_origin(core_id(1), 1)) == .Some("right") && count >= 2
+    // One of another name gets nothing.
+    let other = e.w.add_output("other", 200, 100, WHOLE, .None)
+    assert e.go() == "" && homes(e.w) == [1, 1] && e.w.remove_output(other) && e.go() == ""
+    let again = e.w.add_output("right", 200, 100, WHOLE, .None)
+    assert again > other && e.go() == "" && homes(e.w) == [1, again] && e.w.origins.is_empty()
+    e.w.tidings.clear()
+}
+
+test "the last output stays, and what never was cannot go" {
+    let e = up()
+    assert !e.w.remove_output(1) && !e.w.remove_output(9)
+    let two = e.w.add_output("two", 10, 10, WHOLE, .None)
+    assert e.w.remove_output(1) && !e.w.remove_output(two) && e.go() == "" && homes(e.w) == [two] && e.w.outputs[0].x == 0
+}
+
+test "a bar is closed with its output, a capture of it ends, and others do not notice" {
+    let e = stage()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let (s, screen) = (e.surface(), e.g.fresh())
+    let out = e.g.plugged[e.g.plugged.len() - 1].1
+    let l = screen + 1
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, out, b"wl_output", 4, screen)
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, screen, 2, b"bar")
+    scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, l, 50, 10)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.layers[0].output == two
+    scoot.ask.zwlr_layer_surface_v1_ack_configure(mut e.g.out, l, last_asked(e.w, e.g, s))
+    scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    assert e.go() == "" && e.w.stack.len() == 1
+    assert e.w.remove_output(two) && e.go() == "" && e.w.stack.is_empty() && e.w.layers[0].phase is .Over && e.g.times(l, 1) == 1
+    // What it still asks for goes nowhere, and is no mistake.
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.zxdg_output_manager_v1_get_xdg_output(mut e.g.out, SIZES, l + 1, screen)
+    scoot.ask.wl_output_release(mut e.g.out, screen)
+    assert e.verdict() == (0, 0) && e.w.stack.is_empty()
+}
+
+test "a power control outlives its output, and does nothing" {
+    let e = stage()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[e.g.plugged.len() - 1].1, b"wl_output", 4, screen)
+    scoot.ask.zwlr_output_power_manager_v1_get_output_power(mut e.g.out, LIGHTS, screen + 1, screen)
+    scoot.ask.zwlr_output_power_v1_set_mode(mut e.g.out, screen + 1, 0)
+    assert e.go() == "" && e.w.flips == [(two, false)]
+    e.w.flips.clear()
+    e.w.power_output(two, false)
+    assert e.go() == "" && e.g.lights.contains((screen + 1, 0))
+    assert e.w.remove_output(two) && e.go() == "" && e.g.lights.contains((screen + 1, 9))
+    scoot.ask.zwlr_output_power_v1_set_mode(mut e.g.out, screen + 1, 7)
+    assert e.go() == "" && !e.w.clients[e.g.c].failed && e.w.flips.is_empty()
+    e.w.tidings.clear()
+}
+
+test "outputs lie where the user wants them, the others to the right" {
+    let w = World.new(400, 300)
+    let a = w.add_output("a", 300, 200, 180, .None)
+    let b = w.add_output("b", 100, 100, WHOLE, .None)
+    assert w.lies(1) == Rect.sized(400, 0, 200, 134) && w.outputs[2].x == 600
+    w.set_scale(a, 120)
+    w.settle()
+    assert w.lies(1) == Rect.sized(400, 0, 300, 200) && w.outputs[2].x == 700
+    w.place_output(b, .Some(Tip { x: 0, y: 300 }))
+    w.settle()
+    assert w.outputs[2].x == 0 && w.outputs[2].y == 300 && w.desktop() == Rect.sized(0, 0, 700, 400)
+    // Between outputs is nowhere: the pointer keeps where it can be seen.
+    assert w.output_under(650.0, 350.0) is .None && w.output_under(50.0, 350.0) == .Some(2)
+    w.resize_output(1, 500, 300)
+    w.settle()
+    assert w.outputs[1].x == 500 && w.outputs[2].x == 0
+}
+
+test "the pointer's picture reaches over the edge between two outputs" {
+    let w = World.new(400, 300)
+    let b = w.add_output("b", 400, 300, WHOLE, .None)
+    w.point(1, 395.0, 20.0)
+    assert w.pointer_on(b) is .None && w.pointer_near(b) == .Some(Tip { x: -5, y: 20 }) && w.pointer_near(1) == .Some(Tip { x: 395, y: 20 })
+    w.outputs[1].x = 4000
+    assert w.pointer_near(b) is .None
+}

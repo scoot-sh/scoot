@@ -95,22 +95,23 @@ priv fn run(frame: [u8], from: u64, end: u64, back: u64) -> u64 {
 struct Sums { plain: u64 = 0, weighed: u64 = 0 }
 
 @overflow(wrap)
-priv fn sums(row: [u8]) -> Sums {
+priv fn sums(row: [u8], solid: u32) -> Sums {
     let s = Sums {}
     let at: u64 = 0
     while at < row.len() {
-        let x = std.bytes.load_u32_le(row, at).to_u64()
-        let (r, g, b) = (x >> 16 & 255, x >> 8 & 255, x & 255)
-        s.weighed += 4 * s.plain + 4 * r + 3 * g + 2 * b + 255
-        s.plain += r + g + b + 255
+        let x = (std.bytes.load_u32_le(row, at) | solid).to_u64()
+        let (r, g, b, a) = (x >> 16 & 255, x >> 8 & 255, x & 255, x >> 24)
+        s.weighed += 4 * s.plain + 4 * r + 3 * g + 2 * b + a
+        s.plain += r + g + b + a
         at += 4
     }
     s
 }
 
-/// `frame` holds `width` by `height` pixels of blue, green, red and a byte
-/// that means nothing.
-pub fn encode(frame: [u8], width: u64, height: u64) -> Vec<u8> {
+/// `frame` holds `width` by `height` pixels of blue, green, red and alpha,
+/// which means nothing unless the frame is `deep`.
+pub fn encode(frame: [u8], width: u64, height: u64, deep: bool) -> Vec<u8> {
+    let solid: u32 = if deep { 0 } else { 0xff00_0000 }
     let codes = codes()
     let line = width * 4
     let b = Bits { out: Vec.with_capacity_u8(1 << 16) }
@@ -143,7 +144,7 @@ pub fn encode(frame: [u8], width: u64, height: u64) -> Vec<u8> {
                 n -= take
             }
         } else {
-            s = sums(frame[from..end])
+            s = sums(frame[from..end], solid)
             b.byte(codes, 0)
             let at = from
             while at < end {
@@ -154,11 +155,11 @@ pub fn encode(frame: [u8], width: u64, height: u64) -> Vec<u8> {
                     far = left
                 }
                 if n == 0 {
-                    let x = std.bytes.load_u32_le(frame, at)
+                    let x = std.bytes.load_u32_le(frame, at) | solid
                     b.byte(codes, x >> 16 & 255)
                     b.byte(codes, x >> 8 & 255)
                     b.byte(codes, x & 255)
-                    b.byte(codes, 255)
+                    b.byte(codes, x >> 24)
                     at += 4
                 }
                 at += n

@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 # keep it from being built.
 mkdir "$work/gen" "$work/out"
 cp ./*.blood "$work/gen/"
-(cd "$work/gen" && blood pkg lock > /dev/null && blood build scoot_protocols.main -o ../run > /dev/null)
+(export BLOOD_DB="$work/store"; cd "$work/gen" && blood pkg lock > /dev/null && blood build scoot_protocols.main -o ../run > /dev/null)
 "$work/run" xml "$work/out"
 if [ "${1:-}" = --check ]; then
     diff -r "$work/out" ../scoot/protocol && echo "up to date"

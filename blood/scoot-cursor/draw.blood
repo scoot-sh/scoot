@@ -1,0 +1,213 @@
+/// Fills Mocu's drawings into small pictures, once for each shape and size
+/// that is asked for.
+namespace scootcursor
+
+/// Premultiplied ARGB, 4 bytes a pixel, and which of its pixels points.
+pub struct Picture {
+    pub pixels: Vec<u8>
+    pub width: i64
+    pub height: i64
+    pub hot_x: i64
+    pub hot_y: i64
+    /// The pointer's size it was made for. A theme's picture may have a margin.
+    pub size: i64
+}
+
+struct Layer { shape: Outline, stroke: f64 }
+/// A part of the busy sign's mask, and how much shows there.
+struct Veil { shape: Outline, light: f64 }
+
+struct Art {
+    hot: Dot = Dot {}
+    layers: Vec<Layer> = []
+    disk: Outline = Outline {}
+    veils: Vec<Veil> = []
+}
+
+/// Smaller than this, a shape is a dot.
+const DOT_BELOW: i64 = 8
+pub const LARGEST: i64 = 1024
+/// How far a pixel's corner is from its middle, and a little.
+const CORNER: f64 = 0.7072
+
+fn read(art: str, size: i64) -> Art {
+    // A tenth of a pixel.
+    let tol = 0.1 * VIEW / size.to_f64()
+    let out = Art {}
+    for line in std.text.split(art, "\n") {
+        let w = std.text.splitn(line, " ", 7)
+        let shape = Outline {}
+        match w[0] {
+            "hot" => out.hot = Dot { x: decimal(w[1]), y: decimal(w[2]) }
+            "path" => {
+                let _ = shape.path(std.bytes.of_str(line)[6 + w[1].len()..], tol)
+                out.layers.push(Layer { shape, stroke: decimal(w[1]) })
+            }
+            "ring" => {
+                shape.circle(decimal(w[2]), decimal(w[3]), decimal(w[4]), tol)
+                out.layers.push(Layer { shape, stroke: decimal(w[1]) })
+            }
+            "disk" => out.disk.circle(decimal(w[1]), decimal(w[2]), decimal(w[3]), tol)
+            "wedge" => {
+                let skip = 10 + w[1].len() + w[2].len() + w[3].len() + w[4].len()
+                let _ = shape.path(std.bytes.of_str(line)[skip..], tol)
+                shape.turn(decimal(w[2]), decimal(w[3]), decimal(w[4]))
+                out.veils.push(Veil { shape, light: decimal(w[1]) / 255.0 })
+            }
+            "spot" => {
+                shape.circle(decimal(w[2]), decimal(w[3]), decimal(w[4]), tol)
+                out.veils.push(Veil { shape, light: decimal(w[1]) / 255.0 })
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn decimal(s: str) -> f64 { std.num.parse_f64(s) catch { _ => 0.0 } }
+
+/// The stroke Mocu has for a fill: dark around a light one, light around a
+/// dark one. ARGB, not premultiplied.
+pub fn rim_of(fill: u32) -> u32 {
+    let light = 0.2126 * (fill >> 16 & 255).to_f64() + 0.7152 * (fill >> 8 & 255).to_f64() + 0.0722 * (fill & 255).to_f64()
+    fill & 0xff000000 | (if light < 0.45 * 255.0 { 0xf9f9f9 } else { 0x222222 })
+}
+
+/// Drawing `which`, `size` pixels square, filled with the ARGB color `fill`.
+pub fn draw(which: u64, size: i64, fill: u32) -> Picture {
+    let side = std.num.clamp(size, 1, LARGEST)
+    let out = Picture { pixels: [], width: side, height: side, hot_x: side / 2, hot_y: side / 2, size: side }
+    out.pixels.resize_u8((side * side * 4).to_u64(), 0)
+    let (inside, edge) = (paint(fill), paint(rim_of(fill)))
+    if side < DOT_BELOW {
+        let dot = Outline {}
+        dot.circle(side.to_f64() / 2.0, side.to_f64() / 2.0, 1.0, 0.05)
+        let shape = [Layer { shape: move dot, stroke: 1.0 }]
+        fill_in(mut out, shape, 0.0, [], inside, edge)
+        return out
+    }
+    let art = read(DRAWINGS[which].art, side)
+    let p = place(art, side)
+    for i in 0..art.layers.len() {
+        p.put(mut art.layers[i].shape)
+        // From here on in pixels, and only the half that shows.
+        art.layers[i].stroke = rim(art.layers[i].stroke, side)
+    }
+    p.put(mut art.disk)
+    for i in 0..art.veils.len() { p.put(mut art.veils[i].shape) }
+    out.hot_x = p.x.map(art.hot.x).floor().to_i64()
+    out.hot_y = p.y.map(art.hot.y).floor().to_i64()
+    let shade = Paint { a: (0.1 * inside.a * 255.0).round() / 255.0 }
+    fill_in(mut out, art.layers, shadow_at(side), [], shade, Paint {})
+    for i in 0..art.layers.len() { fill_in(mut out, art.layers[i..i + 1], 0.0, [], inside, edge) }
+    if art.disk.ends.len() > 0 {
+        let disk = [Layer { shape: move art.disk, stroke: 0.0 }]
+        fill_in(mut out, disk, 0.0, art.veils, edge, Paint {})
+    }
+    out
+}
+
+/// From 0 to 1, the alpha not multiplied in.
+@derive(Copy)
+struct Paint { r: f64 = 0.0, g: f64 = 0.0, b: f64 = 0.0, a: f64 = 0.0 }
+
+/// What is left of a color once it was premultiplied in 8 bits.
+fn paint(argb: u32) -> Paint {
+    let a = argb >> 24
+    if a == 0 { return Paint {} }
+    Paint { r: straight(argb >> 16 & 255, a), g: straight(argb >> 8 & 255, a), b: straight(argb & 255, a), a: a.to_f64() / 255.0 }
+}
+
+fn straight(v: u32, a: u32) -> f64 { (v.to_f64() * a.to_f64() / 255.0).round() / a.to_f64() }
+
+/// How far from the first layer's fill; with `off`, from the shadow all of them
+/// throw where none of them is.
+fn far(layers: [Layer], off: f64, x: f64, y: f64) -> f64 {
+    if off == 0.0 { return layers[0].shape.far(x, y) }
+    std.f64.max(around(layers, x - off, y - off), -around(layers, x, y))
+}
+
+fn around(layers: [Layer], x: f64, y: f64) -> f64 {
+    let least = std.f64.INFINITY
+    for l in layers { least = std.f64.min(least, l.shape.far(x, y) - l.stroke) }
+    least
+}
+
+/// The last part of the mask that covers a point decides it.
+fn light(veils: [Veil], x: f64, y: f64) -> f64 {
+    if veils.len() == 0 { return 1.0 }
+    let i = veils.len()
+    while i > 0 {
+        i -= 1
+        if veils[i].shape.holds(x, y) { return veils[i].light }
+    }
+    0.0
+}
+
+/// Looks at 16 points in a pixel (4 in large pictures): in the fill, on the
+/// stroke or outside. Where the pixel's middle is far from any edge that one
+/// point is enough.
+fn fill_in(mut out: Picture, layers: [Layer], off: f64, veils: [Veil], inside: Paint, edge: Paint) {
+    let taps: i64 = if out.width > 64 { 2 } else { 4 }
+    let step = 1.0 / taps.to_f64()
+    let all = (taps * taps).to_f64()
+    let wide = if off == 0.0 { layers[0].stroke } else { 0.0 }
+    let (lo, hi) = reach(layers, off, out.width)
+    for y in lo.1..hi.1 {
+        let (full, rim): (f64, f64) = (0.0, 0.0)
+        // Until here what the last pixel was holds.
+        let same = lo.0
+        for x in lo.0..hi.0 {
+            if x >= same {
+                let middle = far(layers, off, x.to_f64() + 0.5, y.to_f64() + 0.5)
+                let clear = CORNER
+                full = 0.0
+                rim = 0.0
+                if middle > wide + CORNER { clear = middle - wide } else if middle < -CORNER && veils.len() == 0 {
+                    full = 1.0
+                    clear = -middle
+                } else if middle > CORNER && middle < wide - CORNER {
+                    rim = 1.0
+                    clear = std.f64.min(middle, wide - middle)
+                }
+                same = x + 1 + std.f64.min(clear - CORNER, out.width.to_f64()).to_i64()
+                if clear == CORNER {
+                    for i in 0..taps * taps {
+                        let (px, py) = (x.to_f64() + ((i % taps).to_f64() + 0.5) * step, y.to_f64() + ((i / taps).to_f64() + 0.5) * step)
+                        let d = far(layers, off, px, py)
+                        if d <= 0.0 { full += light(veils, px, py) } else if d <= wide { rim += 1.0 }
+                    }
+                    full = full / all
+                    rim = rim / all
+                }
+            }
+            if full == 0.0 && rim == 0.0 { continue }
+            let (fa, ra) = (full * inside.a, rim * edge.a)
+            let at = ((y * out.width + x) * 4).to_u64()
+            let new = [inside.b * fa + edge.b * ra, inside.g * fa + edge.g * ra, inside.r * fa + edge.r * ra, std.f64.min(fa + ra, 1.0)]
+            let left = 255 - channel(new[3])
+            for i in 0u64..4 {
+                let under = (out.pixels[at + i].to_u32() * left + 127) / 255
+                out.pixels[at + i] = std.num.min(channel(new[i]) + under, 255).to_u8()
+            }
+        }
+    }
+}
+
+fn channel(v: f64) -> u32 { std.f64.clamp((v * 255.0).round(), 0.0, 255.0).to_u32() }
+
+fn within(v: f64, side: i64) -> i64 { std.num.clamp(v.floor().to_i64(), 0, side) }
+
+/// The pixels that can be touched at all.
+fn reach(layers: [Layer], off: f64, side: i64) -> ((i64, i64), (i64, i64)) {
+    let (lo, hi) = (Dot { x: std.f64.INFINITY, y: std.f64.INFINITY }, Dot { x: std.f64.NEG_INFINITY, y: std.f64.NEG_INFINITY })
+    let pad = 1.0
+    for l in layers {
+        pad = std.f64.max(pad, l.stroke + 1.0)
+        for d in l.shape.dots {
+            lo = Dot { x: std.f64.min(lo.x, d.x), y: std.f64.min(lo.y, d.y) }
+            hi = Dot { x: std.f64.max(hi.x, d.x), y: std.f64.max(hi.y, d.y) }
+        }
+    }
+    ((within(lo.x - pad, side), within(lo.y - pad, side)), (within((hi.x + pad + off).ceil(), side), within((hi.y + pad + off).ceil(), side)))
+}

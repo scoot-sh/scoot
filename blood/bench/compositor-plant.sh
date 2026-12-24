@@ -10,8 +10,10 @@ bugs=${BUGS:-$here/compositor-bugs.txt} with=${WITH:-}
 work=$1 first=${2:-1} last=${3:-999}
 mkdir -p "$work"
 # Without the build caches: they are half a gigabyte.
-tar -C "$here/.." --exclude=.blood -c workspace.blood package.lock scoot scoot-gl scoot-core scootkit | tar -C "$work" --warning=no-timestamp -x
-sed -i 's/members: .*/members: ["scootkit", "scoot-core", "scoot-gl", "scoot"] }/' "$work/workspace.blood"
+tar -C "$here/.." --exclude=.blood -c workspace.blood package.lock scoot scoot-gl scoot-core scoot-ipc scootctl scoot-cursor scootkit | tar -C "$work" --warning=no-timestamp -x
+sed -i 's/members: .*/members: ["scootkit", "scoot-core", "scoot-ipc", "scootctl", "scoot-cursor", "scoot-gl", "scoot"] }/' "$work/workspace.blood"
+# One build cache for all of them.
+export BLOOD_DB=$work/.blood
 (cd "$work" && blood pkg lock > /dev/null)
 run() {
     said=$(cd "$work/scoot" && timeout 900 $with blood test . --timeout 30 2>&1)

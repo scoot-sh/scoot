@@ -22,6 +22,7 @@ pub struct Layer {
     pub client: u32
     pub surface: u32
     pub object: u32
+    pub output: u64
     pub next: Wish
     pub now: Wish
     pub phase: Phase = .New
@@ -38,7 +39,7 @@ pub fn World.layer_of(w: World, c: u32, s: u32) -> Option<u64> {
     w.layer_at(w.clients[c].surfaces[s].shell)
 }
 
-pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u32, level: u32) {
+pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u32, output: scoot.wire.Ref, level: u32) {
     if level > 3 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_INVALID_LAYER, "no such layer"); return }
     if !(w.clients[c].surfaces[s].role is .Bare | .Layer) || w.clients[c].surfaces[s].shell != 0 || w.clients[c].surfaces[s].xdg != 0 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ROLE, "the surface has a role"); return }
     if has_buffer(w.clients[c].surfaces[s]) { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ALREADY_CONSTRUCTED, "the surface has a buffer"); return }
@@ -48,7 +49,11 @@ pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u
     let layer = w.next_shell()
     w.clients[c].surfaces[s].role = .Layer
     w.clients[c].surfaces[s].shell = layer
-    w.layers.push(Layer { id: layer, client: c, surface: s, object: id, next: Wish { level }, now: Wish { level } })
+    // Where it asks to be, or else where the user is.
+    let on = if output.id != 0 { w.output_at(output.slot.to_u64()) ?? w.here() } else { w.here() }
+    let scale = w.outputs[on].scale
+    w.tell_scale(c, s, scale)
+    w.layers.push(Layer { id: layer, client: c, surface: s, object: id, output: w.outputs[on].id, next: Wish { level }, now: Wish { level } })
 }
 
 priv fn has_buffer(x: Surface) -> bool { x.buffer != NONE || x.pending.brings() != NONE }
@@ -86,6 +91,7 @@ pub fn World.layer_allows(mut w: World, c: u32, s: u32) {
 
 pub fn World.layer_commit(mut w: World, c: u32, s: u32) {
     let .Some(i) = w.layer_of(c, s) else { return }
+    if w.layers[i].phase is .Over { return }
     let has = w.clients[c].surfaces[s].buffer != NONE
     if w.layers[i].next != w.layers[i].now {
         w.layers[i].now = w.layers[i].next
@@ -111,32 +117,48 @@ pub fn World.layer_commit(mut w: World, c: u32, s: u32) {
     }
 }
 
+/// Its output went: the client is told, and it never shows again.
+fn World.close_layer(mut w: World, i: u64) {
+    if w.layers[i].phase is .Over { return }
+    let (c, s) = (w.layers[i].client, w.layers[i].surface)
+    w.layers[i].phase = .Over
+    w.seat.unclick(w.layers[i].id)
+    w.dismiss_children(c, s)
+    let to = w.to(c, w.layers[i].object)
+    scoot.zwlr_layer_surface_v1.send_closed(mut w.clients[c].out, to)
+    w.moved = true
+}
+
 /// Places every layer surface and works out what is left for windows. Those
 /// that keep room for themselves come first.
 priv fn arrange_layers(mut w: World) {
-    let all = w.rounded()
-    let whole = Rect.sized(0, 0, all.w, all.h)
-    let room = whole
-    let reserved = false
-    for keeps in [true, false] {
-        for i in 0..w.layers.len() {
-            if w.layers[i].phase is .New || (w.layers[i].now.zone > 0) != keeps { continue }
-            let wish = w.layers[i].now
-            let place = wish.place(if wish.zone < 0 { whole } else { room })
-            w.layers[i].place = place
-            if keeps {
-                let less = wish.keep(room)
-                if less != room { reserved = true }
-                room = less
+    for o in 0..w.outputs.len() {
+        let (id, x, y) = (w.outputs[o].id, w.outputs[o].x, w.outputs[o].y)
+        let all = w.rounded(o)
+        // Its own corner is 0, 0 while its layer surfaces are placed.
+        let whole = Rect.sized(0, 0, all.w, all.h)
+        let room = whole
+        let reserved = false
+        for keeps in [true, false] {
+            for i in 0..w.layers.len() {
+                if w.layers[i].output != id || w.layers[i].phase is .New | .Over || (w.layers[i].now.zone > 0) != keeps { continue }
+                let wish = w.layers[i].now
+                let place = wish.place(if wish.zone < 0 { whole } else { room })
+                w.layers[i].place = place.moved(x, y)
+                if keeps {
+                    let less = wish.keep(room)
+                    if less != room { reserved = true }
+                    room = less
+                }
+                let size = Extent { w: place.width(), h: place.height() }
+                if w.layers[i].told != .Some(size) { configure_layer(mut w, i, size) }
             }
-            let size = Extent { w: place.width(), h: place.height() }
-            if w.layers[i].told != .Some(size) { configure_layer(mut w, i, size) }
         }
-    }
-    let usable = if reserved { scoot_core.Rect { x: narrow(room.x0), y: narrow(room.y0), w: narrow(std.num.max(room.width(), 0)), h: narrow(std.num.max(room.height(), 0)) } } else { w.area() }
-    if w.layout.usable_area(OUTPUT) != .Some(usable) {
-        let _ = w.layout.handle_event(.OutputUsableAreaChanged { id: OUTPUT, area: usable })
-        w.relayout = true
+        let usable = if reserved { scoot_core.Rect { x: narrow(room.x0 + x), y: narrow(room.y0 + y), w: narrow(std.num.max(room.width(), 0)), h: narrow(std.num.max(room.height(), 0)) } } else { w.area(o) }
+        if w.usable(o) != usable {
+            let _ = w.layout.handle_event(.OutputUsableAreaChanged { id: core_id(id), area: usable })
+            w.relayout = true
+        }
     }
 }
 
@@ -190,16 +212,25 @@ priv fn configure_layer(mut w: World, i: u64, size: Extent) {
 }
 
 /// The layer surface that has the keyboard whatever else happens: the
-/// topmost that wants it always. Under a fullscreen window only the overlay
-/// counts, since only it is seen.
+/// topmost that wants it always, on the pointer's output before any other.
+/// Under a fullscreen window only the overlay counts, since only it is seen.
 pub fn World.exclusive_layer(w: World) -> Option<u64> {
-    let lowest: u32 = if w.layout.fullscreen_on(OUTPUT) is .Some(_) { 3 } else { 2 }
+    if !w.layers.any({ l => l.phase is .Shown && l.now.keyboard == 1 }) { return .None }
+    let first = w.here()
+    if exclusive_on(w, first) is .Some(i) { return .Some(i) }
+    for o in 0..w.outputs.len() { if o != first && exclusive_on(w, o) is .Some(i) { return .Some(i) } }
+    .None
+}
+
+priv fn exclusive_on(w: World, o: u64) -> Option<u64> {
+    let id = w.outputs[o].id
+    let lowest: u32 = if w.is_filled(id) { 3 } else { 2 }
     let level: u32 = 3
     while level >= lowest {
         let i = w.layers.len()
         while i > 0 {
             i -= 1
-            if w.layers[i].phase is .Shown && w.layers[i].now.level == level && w.layers[i].now.keyboard == 1 { return .Some(i) }
+            if w.layers[i].output == id && w.layers[i].phase is .Shown && w.layers[i].now.level == level && w.layers[i].now.keyboard == 1 { return .Some(i) }
         }
         level -= 1
     }

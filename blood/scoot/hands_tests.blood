@@ -1,0 +1,211 @@
+/// Keys through the whole server: who gets them, and what is done instead.
+namespace scoot.server
+
+const TAB: u32 = 15
+const RETURN: u32 = 28
+const ESCAPE: u32 = 1
+const X: u32 = 45
+const Q: u32 = 16
+
+struct Room { house: House, message: scoot.sys.Message, guest: i32, text: Vec<u8> }
+
+/// A server with one client that has a window and hears the keyboard.
+priv fn room(config: str) -> Room needs { Machine, scoot.sys.Mine, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let h = house()?
+    h.server.begin(try { scoot.options.parse(std.bytes.of_str(config))? } catch { scoot.options.Refused { why } => fail Refused { why } }, .None, 1)
+    let guest = h.call()?
+    let r = Room { house: h, message: scoot.sys.Message.new(), guest, text: [] }
+    let s = script()
+    let fd = pool(0xff00ff00)?
+    tell(mut r.message, guest, s.bytes, s.with_fd, fd)
+    r.house.run()
+    r.house.run()
+    scoot.sys.close(fd)
+    let _ = r.heard()
+    r
+}
+
+/// How many keys the client was sent since the last time.
+fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(7, 3) }
+
+/// How often its pointer, object 13, was told of the wheel.
+priv fn Room.rolled(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(13, 4) }
+
+/// How many events of one kind came from an object.
+priv fn Room.count(mut r: Room, object: u32, opcode: u32) -> u64 needs { Machine, std.Unsafe } {
+    r.house.run()
+    let bytes: Vec<u8> = Vec.zeroed_u8(1 << 16)
+    let fds: Vec<i32> = []
+    let n = r.message.receive(r.guest, mut bytes.slice_mut(0, bytes.len()), mut fds) ?? 0
+    for fd in fds { scoot.sys.close(fd) }
+    let (at, keys): (u64, u64) = (0, 0)
+    while at + 8 <= n {
+        let head = std.bytes.load_u32_le(bytes, at + 4)
+        if std.bytes.load_u32_le(bytes, at) == object && head & 0xffff == opcode { keys += 1 }
+        at += (head >> 16).to_u64()
+    }
+    keys
+}
+
+fn Room.tap(mut r: Room, key: u32) needs { Machine, std.Unsafe } {
+    r.house.server.press(key, true)
+    r.house.server.press(key, false)
+}
+
+fn Room.close(move r: Room) needs { Machine, std.Unsafe } {
+    scoot.sys.close(r.guest)
+    r.house.close()
+}
+
+test "a client sees neither end of a bound key, and both ends of any other" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\n\"super+x\" = \"toggle-floating\"\nq = \"focus-window down\"\n")?
+        r.tap(X)
+        assert r.heard() == 2
+        r.tap(Q)
+        assert r.heard() == 0
+        // Super itself goes to the client; the x does not, though super is let go first.
+        r.house.server.press(scoot.keys.SUPER, true)
+        r.house.server.press(X, true)
+        r.house.server.press(scoot.keys.SUPER, false)
+        r.house.server.press(X, false)
+        assert r.heard() == 2 && r.house.server.hands.kept.is_empty()
+        r.close()
+    } }
+}
+
+test "a binding that may repeat does so until its key is let go" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\nx = { action = \"cycle-column-width\", repeat = true }\nq = \"cycle-column-width\"\n")?
+        r.house.server.press(Q, true)
+        assert r.house.server.hands.due() is .None
+        r.house.server.press(Q, false)
+        r.house.server.press(X, true)
+        assert r.house.server.hands.due() is .Some(_)
+        r.house.server.go_on()
+        assert r.house.server.hands.due() is .Some(_)
+        // Another key does not stop it.
+        r.tap(30)
+        assert r.house.server.hands.due() is .Some(_)
+        r.house.server.press(X, false)
+        assert r.house.server.hands.due() is .None
+        r.close()
+    } }
+}
+
+test "the switcher takes its keys while it is open, and gives all others back" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        // No program draws it here.
+        let r = room("[switcher]\ncommand = []\n")?
+        r.house.server.press(scoot.keys.ALT, true)
+        r.tap(TAB)
+        assert r.house.server.cycle.is_open() && !r.house.server.cycle.visible
+        r.tap(TAB)
+        r.tap(ESCAPE)
+        assert !r.house.server.cycle.is_open()
+        r.tap(ESCAPE)
+        r.house.server.press(scoot.keys.ALT, false)
+        // Alt and the second escape.
+        assert r.heard() == 4
+        r.house.server.press(scoot.keys.ALT, true)
+        r.tap(TAB)
+        // Not one of its own: it closes, and the client has the key.
+        r.tap(X)
+        assert !r.house.server.cycle.is_open()
+        r.house.server.press(scoot.keys.ALT, false)
+        assert r.heard() == 4
+        // Letting go of alt chooses.
+        r.house.server.press(scoot.keys.ALT, true)
+        r.tap(TAB)
+        r.house.server.press(scoot.keys.ALT, false)
+        assert !r.house.server.cycle.is_open() && r.house.server.cycle.turn == 3
+        // Opened over the socket it waits for its time.
+        r.house.server.turn_cycle(true, .Socket)
+        assert r.house.server.cycle.visible && r.house.server.cycle.due is .Some(_)
+        r.house.server.ring_cycle()
+        assert !r.house.server.cycle.is_open()
+        r.tap(RETURN)
+        assert r.heard() == 4
+        r.close()
+    } }
+}
+
+test "in any order of keys, none stays down with the client or with us" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[switcher]\ncommand = []\n[binds]\n\"super+x\" = { action = \"cycle-column-width\", repeat = true }\n\"super+Return\" = \"none\"\n\"super+q\" = \"none\"\n\"alt+x\" = \"switcher commit\"\n")?
+        let keys = [scoot.keys.SUPER, scoot.keys.ALT, scoot.keys.SHIFT, TAB, X, ESCAPE, RETURN, Q]
+        let seed: u64 = 77
+        for _ in 0..400 {
+            let down: [bool; 8] = [false; 8]
+            for _ in 0..24 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+                let i = (seed >> 33) % 8
+                down[i] = !down[i]
+                r.house.server.press(keys[i], down[i])
+                if seed >> 60 == 0 { r.house.server.go_on() }
+            }
+            for i in 0..8 { if down[i] { r.house.server.press(keys[i], false) } }
+            assert r.house.server.world.seat.keys.is_empty() && r.house.server.hands.kept.is_empty() && r.house.server.hands.due() is .None
+            assert r.house.server.world.seat.mods[0] == 0 && !(r.house.server.cycle.is_open() && r.house.server.cycle.by is .Keys { .. })
+            let _ = r.heard()
+        }
+        r.close()
+    } }
+}
+
+priv fn click(by: i32) -> scoot.wheel.Wheel {
+    let w = scoot.wheel.Wheel { source: .Some(0) }
+    w.moved(0, by * 15 * 256)
+    w.clicked(0, by)
+    w
+}
+
+priv fn full(r: Room) -> bool { r.house.server.world.layout.fullscreen_on(scoot_core.OutputId { n: 1 }) is .Some(_) }
+
+test "a wheel does what is bound to it, and rolls the client else" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\nscroll-down = \"toggle-fullscreen\"\n")?
+        r.house.server.spin(click(1))
+        assert full(r)
+        r.house.server.spin(click(-1))
+        assert full(r)
+        r.house.server.spin(click(1))
+        assert !full(r)
+        // Half a click is not one yet.
+        let half = scoot.wheel.Wheel { source: .Some(0) }
+        half.moved(0, 15 * 128)
+        half.stepped(0, 60)
+        r.house.server.spin(half)
+        assert !full(r)
+        r.house.server.spin(half)
+        assert full(r)
+        // The client hears only of what was not bound.
+        let o = scoot.wire.Out {}
+        let k = r.house.server.world.clients[0].surfaces[0].asked.len() - 1
+        scoot.ask.xdg_surface_ack_configure(mut o, 11, r.house.server.world.clients[0].surfaces[0].asked[k].serial)
+        scoot.ask.wl_surface_attach(mut o, 10, 9, 0, 0)
+        scoot.ask.wl_surface_commit(mut o, 10)
+        scoot.ask.wl_seat_get_pointer(mut o, 6, 13)
+        tell(mut r.message, r.guest, o.bytes, 0, -1)
+        let _ = r.heard()
+        r.house.server.world.point(1, 50.0, 50.0)
+        r.house.server.spin(click(-1))
+        r.house.server.spin(click(1))
+        r.house.server.spin(click(1))
+        assert r.rolled() == 1
+        r.close()
+    } }
+}
+
+test "when the keyboard goes elsewhere nothing stays down" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\nq = { action = \"cycle-column-width\", repeat = true }\n")?
+        for k in [scoot.keys.SUPER, X] { r.house.server.press(k, true) }
+        r.house.server.press(scoot.keys.SUPER, false)
+        r.house.server.press(Q, true)
+        let _ = r.heard()
+        r.house.server.let_go()
+        assert r.heard() == 1 && r.house.server.world.seat.keys.is_empty() && r.house.server.hands.kept.is_empty() && r.house.server.hands.due() is .None && r.house.server.world.seat.mods[0] == 0
+        r.close()
+    } }
+}

@@ -1,0 +1,79 @@
+/// The short notes that say a volume, a copy or a reload took effect. The
+/// bar draws them; here is what they say and which are wanted.
+namespace scoot.toast
+
+const LONGEST: u64 = 160
+const LONGEST_SOURCE: u64 = 32
+
+/// The programs whose notes have a switch of their own in the config.
+pub const SOURCES: [str; 7] = ["screenshot", "clipboard", "reload", "look", "volume", "brightness", "microphone"]
+
+@derive(Copy, Eq)
+pub struct Settings {
+    pub enable: bool = true
+    pub duration_ms: u32 = ipc.TOAST_DURATION_DEFAULT_MS
+    pub position: ipc.ToastPosition = .TopRight
+    /// By their places in `SOURCES`.
+    pub sources: [bool; 7] = [true; 7]
+}
+
+pub struct Refused { pub why: str }
+
+pub fn Settings.allows(s: Settings, source: str) -> bool {
+    if !s.enable { return false }
+    for i in 0..7 { if SOURCES[i] == source { return s.sources[i] } }
+    true
+}
+
+pub fn Settings.compose(s: Settings, source: str, message: Option<str>, value: Option<u32>, max: Option<u32>, muted: bool) -> ipc.Toast fails { Refused } {
+    if !is_name(source) { fail Refused { why: "toast source `${source}` must be 1 to ${LONGEST_SOURCE} letters, digits, `-` or `_`" } }
+    let most = if max is .Some(m) && m > 0 { max } else { Option<u32>.None }
+    let said = one_line(if message is .Some(m) { m.clone() } else { label(source, value, most, muted) })
+    if said.is_empty() { fail Refused { why: "toast source `${source}` needs a message (`scoot msg toast SOURCE MESSAGE`)" } }
+    ipc.Toast {
+        source: source.clone()
+        message: said
+        value: if most is .Some(_) { value } else { .None }
+        max: most
+        muted
+        position: s.position
+        duration_ms: std.num.clamp(s.duration_ms, ipc.TOAST_DURATION_MIN_MS, ipc.TOAST_DURATION_MAX_MS)
+    }
+}
+
+priv fn is_name(source: str) -> bool {
+    if source.is_empty() || source.len() > LONGEST_SOURCE { return false }
+    for c in std.bytes.of_str(source) { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false } }
+    true
+}
+
+/// What a source that brings no words says; nothing for one we do not know.
+priv fn label(source: str, value: Option<u32>, max: Option<u32>, muted: bool) -> str {
+    let share = ""
+    if value is .Some(v) && max is .Some(m) { share = " ${std.num.min(v.to_u64() * 100 / m.to_u64(), 1000)}%" }
+    match source {
+        "volume" => "Volume${share}${if muted { " (muted)" } else { "" }}"
+        "brightness" => "Brightness${share}"
+        "microphone" => if muted { "Microphone muted" } else { "Microphone" }
+        "screenshot" => "Screenshot saved"
+        "clipboard" => "Copied to clipboard"
+        "reload" => "Config reloaded"
+        "look" => "Look changed"
+        _ => ""
+    }
+}
+
+/// On one line and no longer than a glance: white space and control
+/// characters become one space.
+priv fn one_line(message: str) -> str {
+    let out = ""
+    let (n, space) = (0u64, false)
+    for c in message.chars() {
+        if c < 32 || c >= 127 && c < 160 || std.text.is_whitespace(c) { space = n > 0; continue }
+        if n + (if space { 1 } else { 0 }) >= LONGEST { out.push("..."); return out }
+        if space { out.push(" "); n += 1; space = false }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    out
+}

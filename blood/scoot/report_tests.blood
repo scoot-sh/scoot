@@ -1,0 +1,26 @@
+/// The state in the protocol's words, and what of it subscribers hear.
+namespace scoot.report
+
+priv fn line(r: ipc.Response) -> str { ipc.encode_response(r) }
+
+test "answers are whole whatever windows are called" {
+    let w = scoot.world.World.new(400, 300)
+    w.keymap = 7
+    let g = scoot.world.greet(mut w, 50)
+    let (s, x, top) = g.open(mut w)
+    scoot.ask.xdg_toplevel_set_title(mut g.out, top, b"a \"b\" \\ \n \xff \x01")
+    scoot.ask.xdg_toplevel_set_app_id(mut g.out, top, b"\"}")
+    g.show(mut w, s, x, scoot.world.BIG)
+    // What we write, the package reads back as it was.
+    let .Windows(all) = ipc.decode_response(std.bytes.of_str(line(windows(w))))? else { std.r#test.fail_msg("no windows"); return }
+    assert all.len() == 1 && all[0].title == "a \"b\" \\ \n \u{fffd} \u{1}" && all[0].app_id == "\"}" && all[0].icon is .None && all[0].focused && all[0].recent == .Some(0)
+    w.windows[0].icon = std.bytes.of_str("a \"b\"")
+    let .Windows(again) = windows(w) else { return }
+    assert again[0].icon == .Some("a \"b\"")
+    let .Some(counts) = workspaces(w, 1) else { std.r#test.fail_msg("no workspaces"); return }
+    assert line(counts) == "{\"type\":\"workspaces\",\"output\":1,\"name\":\"headless\",\"active\":0,\"counts\":[1,0]}\n"
+    let .Some(.Columns(strip)) = columns(w, 1) else { std.r#test.fail_msg("no columns"); return }
+    assert strip.columns.len() == 1 && strip.columns[0].app_id == "\"}" && strip.focused == .Some(0)
+    let .Outputs(outs) = outputs(w) else { return }
+    assert outs[0].rect == (ipc.Rect { width: 400, height: 300 }) && outs[0].scale == 1.0 && outs[0].powered && outs[0].gap == .Some(12)
+}

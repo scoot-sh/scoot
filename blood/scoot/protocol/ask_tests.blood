@@ -2,6 +2,95 @@
 
 namespace scoot.ask
 
+pub fn wp_cursor_shape_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_cursor_shape_manager_v1_get_pointer(mut out: scoot.wire.Out, of: u32, cursor_shape_device: u32, pointer: u32) {
+    out.begin(of, 1)
+    out.uint(cursor_shape_device)
+    out.uint(pointer)
+    out.end()
+}
+
+pub fn wp_cursor_shape_manager_v1_get_tablet_tool_v2(mut out: scoot.wire.Out, of: u32, cursor_shape_device: u32, tablet_tool: u32) {
+    out.begin(of, 2)
+    out.uint(cursor_shape_device)
+    out.uint(tablet_tool)
+    out.end()
+}
+
+pub fn wp_cursor_shape_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_cursor_shape_device_v1_set_shape(mut out: scoot.wire.Out, of: u32, serial: u32, shape: u32) {
+    out.begin(of, 1)
+    out.uint(serial)
+    out.uint(shape)
+    out.end()
+}
+
+pub fn ext_data_control_manager_v1_create_data_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn ext_data_control_manager_v1_get_data_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn ext_data_control_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn ext_data_control_device_v1_set_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.end()
+}
+
+pub fn ext_data_control_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_data_control_device_v1_set_primary_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 2)
+    out.uint(source)
+    out.end()
+}
+
+pub fn ext_data_control_source_v1_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn ext_data_control_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_data_control_offer_v1_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn ext_data_control_offer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
 pub fn ext_foreign_toplevel_list_v1_stop(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
     out.end()
@@ -14,6 +103,169 @@ pub fn ext_foreign_toplevel_list_v1_destroy(mut out: scoot.wire.Out, of: u32) {
 
 pub fn ext_foreign_toplevel_handle_v1_destroy(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_idle_notifier_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_idle_notifier_v1_get_idle_notification(mut out: scoot.wire.Out, of: u32, id: u32, timeout: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(timeout)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn ext_idle_notifier_v1_get_input_idle_notification(mut out: scoot.wire.Out, of: u32, id: u32, timeout: u32, seat: u32) {
+    out.begin(of, 2)
+    out.uint(id)
+    out.uint(timeout)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn ext_idle_notification_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_image_capture_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_output_image_capture_source_manager_v1_create_source(mut out: scoot.wire.Out, of: u32, source: u32, output: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(output)
+    out.end()
+}
+
+pub fn ext_output_image_capture_source_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_foreign_toplevel_image_capture_source_manager_v1_create_source(mut out: scoot.wire.Out, of: u32, source: u32, toplevel_handle: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(toplevel_handle)
+    out.end()
+}
+
+pub fn ext_foreign_toplevel_image_capture_source_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_manager_v1_create_session(mut out: scoot.wire.Out, of: u32, session: u32, source: u32, options: u32) {
+    out.begin(of, 0)
+    out.uint(session)
+    out.uint(source)
+    out.uint(options)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_manager_v1_create_pointer_cursor_session(mut out: scoot.wire.Out, of: u32, session: u32, source: u32, pointer: u32) {
+    out.begin(of, 1)
+    out.uint(session)
+    out.uint(source)
+    out.uint(pointer)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_session_v1_create_frame(mut out: scoot.wire.Out, of: u32, frame: u32) {
+    out.begin(of, 0)
+    out.uint(frame)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_session_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_attach_buffer(mut out: scoot.wire.Out, of: u32, buffer: u32) {
+    out.begin(of, 1)
+    out.uint(buffer)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_damage_buffer(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 2)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_frame_v1_capture(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_cursor_session_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_image_copy_capture_cursor_session_v1_get_capture_session(mut out: scoot.wire.Out, of: u32, session: u32) {
+    out.begin(of, 1)
+    out.uint(session)
+    out.end()
+}
+
+pub fn ext_session_lock_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_session_lock_manager_v1_lock(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn ext_session_lock_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_session_lock_v1_get_lock_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32, output: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.uint(output)
+    out.end()
+}
+
+pub fn ext_session_lock_v1_unlock_and_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn ext_session_lock_surface_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_session_lock_surface_v1_ack_configure(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 1)
+    out.uint(serial)
     out.end()
 }
 
@@ -78,6 +330,311 @@ pub fn wp_fractional_scale_manager_v1_get_fractional_scale(mut out: scoot.wire.O
 
 pub fn wp_fractional_scale_v1_destroy(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_idle_inhibit_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_idle_inhibit_manager_v1_create_inhibitor(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn zwp_idle_inhibitor_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_commit_string(mut out: scoot.wire.Out, of: u32, text: [u8]) {
+    out.begin(of, 0)
+    out.text(text)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_set_preedit_string(mut out: scoot.wire.Out, of: u32, text: [u8], cursor_begin: i32, cursor_end: i32) {
+    out.begin(of, 1)
+    out.text(text)
+    out.int(cursor_begin)
+    out.int(cursor_end)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_delete_surrounding_text(mut out: scoot.wire.Out, of: u32, before_length: u32, after_length: u32) {
+    out.begin(of, 2)
+    out.uint(before_length)
+    out.uint(after_length)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_commit(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 3)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_get_input_popup_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 4)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_grab_keyboard(mut out: scoot.wire.Out, of: u32, keyboard: u32) {
+    out.begin(of, 5)
+    out.uint(keyboard)
+    out.end()
+}
+
+pub fn zwp_input_method_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 6)
+    out.end()
+}
+
+pub fn zwp_input_popup_surface_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_input_method_keyboard_grab_v2_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_input_method_manager_v2_get_input_method(mut out: scoot.wire.Out, of: u32, seat: u32, input_method: u32) {
+    out.begin(of, 0)
+    out.uint(seat)
+    out.uint(input_method)
+    out.end()
+}
+
+pub fn zwp_input_method_manager_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_manager_v1_create_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_manager_v1_get_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_v1_set_selection(mut out: scoot.wire.Out, of: u32, source: u32, serial: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_primary_selection_offer_v1_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn zwp_primary_selection_offer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_primary_selection_source_v1_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn zwp_primary_selection_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_tablet_manager_v2_get_tablet_seat(mut out: scoot.wire.Out, of: u32, tablet_seat: u32, seat: u32) {
+    out.begin(of, 0)
+    out.uint(tablet_seat)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwp_tablet_manager_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_tablet_seat_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_tablet_tool_v2_set_cursor(mut out: scoot.wire.Out, of: u32, serial: u32, surface: u32, hotspot_x: i32, hotspot_y: i32) {
+    out.begin(of, 0)
+    out.uint(serial)
+    out.uint(surface)
+    out.int(hotspot_x)
+    out.int(hotspot_y)
+    out.end()
+}
+
+pub fn zwp_tablet_tool_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_tablet_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_ring_v2_set_feedback(mut out: scoot.wire.Out, of: u32, description: [u8], serial: u32) {
+    out.begin(of, 0)
+    out.text(description)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_ring_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_strip_v2_set_feedback(mut out: scoot.wire.Out, of: u32, description: [u8], serial: u32) {
+    out.begin(of, 0)
+    out.text(description)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_strip_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_group_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_v2_set_feedback(mut out: scoot.wire.Out, of: u32, button: u32, description: [u8], serial: u32) {
+    out.begin(of, 0)
+    out.uint(button)
+    out.text(description)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_dial_v2_set_feedback(mut out: scoot.wire.Out, of: u32, description: [u8], serial: u32) {
+    out.begin(of, 0)
+    out.text(description)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_tablet_pad_dial_v2_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_enable(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_disable(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_set_surrounding_text(mut out: scoot.wire.Out, of: u32, text: [u8], cursor: i32, anchor: i32) {
+    out.begin(of, 3)
+    out.text(text)
+    out.int(cursor)
+    out.int(anchor)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_set_text_change_cause(mut out: scoot.wire.Out, of: u32, cause: u32) {
+    out.begin(of, 4)
+    out.uint(cause)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_set_content_type(mut out: scoot.wire.Out, of: u32, hint: u32, purpose: u32) {
+    out.begin(of, 5)
+    out.uint(hint)
+    out.uint(purpose)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_set_cursor_rectangle(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 6)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_commit(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 7)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_set_available_actions(mut out: scoot.wire.Out, of: u32, available_actions: [u32]) {
+    out.begin(of, 8)
+    out.words(available_actions)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_show_input_panel(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 9)
+    out.end()
+}
+
+pub fn zwp_text_input_v3_hide_input_panel(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 10)
+    out.end()
+}
+
+pub fn zwp_text_input_manager_v3_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_text_input_manager_v3_get_text_input(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
     out.end()
 }
 
@@ -195,7 +752,7 @@ pub fn wl_buffer_destroy(mut out: scoot.wire.Out, of: u32) {
 pub fn wl_data_offer_accept(mut out: scoot.wire.Out, of: u32, serial: u32, mime_type: [u8]) {
     out.begin(of, 0)
     out.uint(serial)
-    out.text(mime_type)
+    out.maybe_text(mime_type)
     out.end()
 }
 
@@ -577,6 +1134,64 @@ pub fn wl_fixes_ack_global_remove(mut out: scoot.wire.Out, of: u32, registry: u3
     out.end()
 }
 
+pub fn zwlr_data_control_manager_v1_create_data_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn zwlr_data_control_manager_v1_get_data_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwlr_data_control_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwlr_data_control_device_v1_set_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.end()
+}
+
+pub fn zwlr_data_control_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_data_control_device_v1_set_primary_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 2)
+    out.uint(source)
+    out.end()
+}
+
+pub fn zwlr_data_control_source_v1_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn zwlr_data_control_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_data_control_offer_v1_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn zwlr_data_control_offer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
 pub fn zwlr_foreign_toplevel_manager_v1_stop(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
     out.end()
@@ -714,6 +1329,29 @@ pub fn zwlr_layer_surface_v1_set_layer(mut out: scoot.wire.Out, of: u32, layer_:
 pub fn zwlr_layer_surface_v1_set_exclusive_edge(mut out: scoot.wire.Out, of: u32, edge: u32) {
     out.begin(of, 9)
     out.uint(edge)
+    out.end()
+}
+
+pub fn zwlr_output_power_manager_v1_get_output_power(mut out: scoot.wire.Out, of: u32, id: u32, output: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.uint(output)
+    out.end()
+}
+
+pub fn zwlr_output_power_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_output_power_v1_set_mode(mut out: scoot.wire.Out, of: u32, mode: u32) {
+    out.begin(of, 0)
+    out.uint(mode)
+    out.end()
+}
+
+pub fn zwlr_output_power_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
     out.end()
 }
 
@@ -1033,6 +1671,39 @@ pub struct Shape { pub since: u32, pub destroys: bool, pub args: str, pub kinds:
 /// `kinds` are the interfaces of the objects, in order, `makes` that of a new one.
 pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
     match of {
+        .WpCursorShapeManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlPointer, .Nothing, .Nothing], makes: .WpCursorShapeDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.ZwpTabletToolV2, .Nothing, .Nothing], makes: .WpCursorShapeDeviceV1 })
+            _ => .None
+        }
+        .WpCursorShapeDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtDataControlSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ExtDataControlDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ExtForeignToplevelListV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1040,6 +1711,69 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         }
         .ExtForeignToplevelHandleV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtIdleNotifierV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "nuo", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ExtIdleNotificationV1 })
+            2 => .Some(Shape { since: 2, destroys: false, args: "nuo", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ExtIdleNotificationV1 })
+            _ => .None
+        }
+        .ExtIdleNotificationV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCaptureSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtOutputImageCaptureSourceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlOutput, .Nothing, .Nothing], makes: .ExtImageCaptureSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtForeignToplevelImageCaptureSourceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.ExtForeignToplevelHandleV1, .Nothing, .Nothing], makes: .ExtImageCaptureSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "nou", kinds: [.ExtImageCaptureSourceV1, .Nothing, .Nothing], makes: .ExtImageCopyCaptureSessionV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "noo", kinds: [.ExtImageCaptureSourceV1, .WlPointer, .Nothing], makes: .ExtImageCopyCaptureCursorSessionV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtImageCopyCaptureFrameV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureFrameV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlBuffer, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureCursorSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtImageCopyCaptureSessionV1 })
+            _ => .None
+        }
+        .ExtSessionLockManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtSessionLockV1 })
+            _ => .None
+        }
+        .ExtSessionLockV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "noo", kinds: [.WlSurface, .WlOutput, .Nothing], makes: .ExtSessionLockSurfaceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtSessionLockSurfaceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
         .ExtWorkspaceManagerV1 => match opcode {
@@ -1067,6 +1801,120 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         }
         .WpFractionalScaleV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpIdleInhibitManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .ZwpIdleInhibitorV1 })
+            _ => .None
+        }
+        .ZwpIdleInhibitorV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputMethodV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "sii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .ZwpInputPopupSurfaceV2 })
+            5 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpInputMethodKeyboardGrabV2 })
+            6 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputPopupSurfaceV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputMethodKeyboardGrabV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputMethodManagerV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "on", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwpInputMethodV2 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionDeviceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpPrimarySelectionSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwpPrimarySelectionDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?ou", kinds: [.ZwpPrimarySelectionSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletManagerV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwpTabletSeatV2 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletSeatV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletToolV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u?oii", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadRingV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "su", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadStripV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "su", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadGroupV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "usu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadDialV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "su", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTextInputV3 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "sii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 2, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 2, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            10 => .Some(Shape { since: 2, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTextInputManagerV3 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwpTextInputV3 })
             _ => .None
         }
         .WpViewporter => match opcode {
@@ -1218,6 +2066,28 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             2 => .Some(Shape { since: 2, destroys: false, args: "ou", kinds: [.WlRegistry, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwlrDataControlManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrDataControlSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwlrDataControlDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ZwlrDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 2, destroys: false, args: "?o", kinds: [.ZwlrDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ZwlrForeignToplevelManagerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
@@ -1251,6 +2121,16 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             7 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             8 => .Some(Shape { since: 2, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             9 => .Some(Shape { since: 5, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrOutputPowerManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlOutput, .Nothing, .Nothing], makes: .ZwlrOutputPowerV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrOutputPowerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
         .ZxdgDecorationManagerV1 => match opcode {
@@ -1343,6 +2223,22 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
 /// The same for an event.
 pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
     match of {
+        .ExtDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtDataControlOfferV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ExtForeignToplevelListV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtForeignToplevelHandleV1 })
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1354,6 +2250,44 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             2 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             3 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             4 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtIdleNotificationV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "ua", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureFrameV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtImageCopyCaptureCursorSessionV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtSessionLockV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtSessionLockSurfaceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
         .ExtWorkspaceManagerV1 => match opcode {
@@ -1383,6 +2317,130 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         }
         .WpFractionalScaleV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputMethodV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "suu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputPopupSurfaceV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpInputMethodKeyboardGrabV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uhu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uuuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpPrimarySelectionOfferV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ZwpPrimarySelectionOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletSeatV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletV2 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletToolV2 })
+            2 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletPadV2 })
+            _ => .None
+        }
+        .ZwpTabletToolV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "uoo", kinds: [.ZwpTabletV2, .WlSurface, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            10 => .Some(Shape { since: 1, destroys: false, args: "ff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            11 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            12 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            13 => .Some(Shape { since: 1, destroys: false, args: "ff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            14 => .Some(Shape { since: 1, destroys: false, args: "f", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            15 => .Some(Shape { since: 1, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            16 => .Some(Shape { since: 1, destroys: false, args: "fi", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            17 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            18 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 2, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadRingV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "f", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadStripV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadGroupV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletPadRingV2 })
+            2 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletPadStripV2 })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 2, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletPadDialV2 })
+            _ => .None
+        }
+        .ZwpTabletPadV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpTabletPadGroupV2 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "uoo", kinds: [.ZwpTabletV2, .WlSurface, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "uo", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTabletPadDialV2 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpTextInputV3 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "?sii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "?s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 2, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 2, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 2, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
         .WlDisplay => match opcode {
@@ -1492,6 +2550,22 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             5 => .Some(Shape { since: 4, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwlrDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrDataControlOfferV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ZwlrDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 2, destroys: false, args: "?o", kinds: [.ZwlrDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ZwlrForeignToplevelManagerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrForeignToplevelHandleV1 })
             1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1510,6 +2584,11 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         }
         .ZwlrLayerSurfaceV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrOutputPowerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
@@ -1560,13 +2639,52 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
     let n: u64 = 0
     try {
         match of {
+            .WpCursorShapeManagerV1 => { let _ = scoot.wp_cursor_shape_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpCursorShapeDeviceV1 => { let _ = scoot.wp_cursor_shape_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlManagerV1 => { let _ = scoot.ext_data_control_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlDeviceV1 => { let _ = scoot.ext_data_control_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlSourceV1 => { let _ = scoot.ext_data_control_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlOfferV1 => { let _ = scoot.ext_data_control_offer_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtForeignToplevelListV1 => { let _ = scoot.ext_foreign_toplevel_list_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtForeignToplevelHandleV1 => { let _ = scoot.ext_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtIdleNotifierV1 => { let _ = scoot.ext_idle_notifier_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtIdleNotificationV1 => { let _ = scoot.ext_idle_notification_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCaptureSourceV1 => { let _ = scoot.ext_image_capture_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtOutputImageCaptureSourceManagerV1 => { let _ = scoot.ext_output_image_capture_source_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtForeignToplevelImageCaptureSourceManagerV1 => { let _ = scoot.ext_foreign_toplevel_image_capture_source_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureManagerV1 => { let _ = scoot.ext_image_copy_capture_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureSessionV1 => { let _ = scoot.ext_image_copy_capture_session_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureFrameV1 => { let _ = scoot.ext_image_copy_capture_frame_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtImageCopyCaptureCursorSessionV1 => { let _ = scoot.ext_image_copy_capture_cursor_session_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtSessionLockManagerV1 => { let _ = scoot.ext_session_lock_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtSessionLockV1 => { let _ = scoot.ext_session_lock_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtSessionLockSurfaceV1 => { let _ = scoot.ext_session_lock_surface_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceManagerV1 => { let _ = scoot.ext_workspace_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceGroupHandleV1 => { let _ = scoot.ext_workspace_group_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceHandleV1 => { let _ = scoot.ext_workspace_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .WpFractionalScaleManagerV1 => { let _ = scoot.wp_fractional_scale_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .WpFractionalScaleV1 => { let _ = scoot.wp_fractional_scale_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpIdleInhibitManagerV1 => { let _ = scoot.zwp_idle_inhibit_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpIdleInhibitorV1 => { let _ = scoot.zwp_idle_inhibitor_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpInputMethodV2 => { let _ = scoot.zwp_input_method_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpInputPopupSurfaceV2 => { let _ = scoot.zwp_input_popup_surface_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpInputMethodKeyboardGrabV2 => { let _ = scoot.zwp_input_method_keyboard_grab_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpInputMethodManagerV2 => { let _ = scoot.zwp_input_method_manager_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionDeviceManagerV1 => { let _ = scoot.zwp_primary_selection_device_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionDeviceV1 => { let _ = scoot.zwp_primary_selection_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionOfferV1 => { let _ = scoot.zwp_primary_selection_offer_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionSourceV1 => { let _ = scoot.zwp_primary_selection_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletManagerV2 => { let _ = scoot.zwp_tablet_manager_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletSeatV2 => { let _ = scoot.zwp_tablet_seat_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletToolV2 => { let _ = scoot.zwp_tablet_tool_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletV2 => { let _ = scoot.zwp_tablet_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletPadRingV2 => { let _ = scoot.zwp_tablet_pad_ring_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletPadStripV2 => { let _ = scoot.zwp_tablet_pad_strip_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletPadGroupV2 => { let _ = scoot.zwp_tablet_pad_group_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletPadV2 => { let _ = scoot.zwp_tablet_pad_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTabletPadDialV2 => { let _ = scoot.zwp_tablet_pad_dial_v2.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTextInputV3 => { let _ = scoot.zwp_text_input_v3.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpTextInputManagerV3 => { let _ = scoot.zwp_text_input_manager_v3.read(opcode, version, body, table, fds, mut n)? }
             .WpViewporter => { let _ = scoot.wp_viewporter.read(opcode, version, body, table, fds, mut n)? }
             .WpViewport => { let _ = scoot.wp_viewport.read(opcode, version, body, table, fds, mut n)? }
             .WlDisplay => { let _ = scoot.wl_display.read(opcode, version, body, table, fds, mut n)? }
@@ -1591,10 +2709,16 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .WlSubcompositor => { let _ = scoot.wl_subcompositor.read(opcode, version, body, table, fds, mut n)? }
             .WlSubsurface => { let _ = scoot.wl_subsurface.read(opcode, version, body, table, fds, mut n)? }
             .WlFixes => { let _ = scoot.wl_fixes.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlManagerV1 => { let _ = scoot.zwlr_data_control_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlDeviceV1 => { let _ = scoot.zwlr_data_control_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlSourceV1 => { let _ = scoot.zwlr_data_control_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlOfferV1 => { let _ = scoot.zwlr_data_control_offer_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrForeignToplevelManagerV1 => { let _ = scoot.zwlr_foreign_toplevel_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrForeignToplevelHandleV1 => { let _ = scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrLayerShellV1 => { let _ = scoot.zwlr_layer_shell_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrLayerSurfaceV1 => { let _ = scoot.zwlr_layer_surface_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrOutputPowerManagerV1 => { let _ = scoot.zwlr_output_power_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrOutputPowerV1 => { let _ = scoot.zwlr_output_power_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZxdgDecorationManagerV1 => { let _ = scoot.zxdg_decoration_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZxdgToplevelDecorationV1 => { let _ = scoot.zxdg_toplevel_decoration_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZxdgOutputManagerV1 => { let _ = scoot.zxdg_output_manager_v1.read(opcode, version, body, table, fds, mut n)? }
