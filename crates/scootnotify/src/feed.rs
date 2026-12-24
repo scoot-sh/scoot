@@ -31,10 +31,17 @@
 //! A bar that is not running fails the send, and the owed send is
 //! retried: by the socket watch when the bar is absent (nothing polls),
 //! and by a bounded, capped re-dial while the bar stays reachable but
-//! unanswering. The watch is read only while no push is in flight and no
-//! re-dial is scheduled: an event arriving during either wait stays in the
-//! kernel's queue for the turn after it, so a bar that restarts meanwhile
-//! is not missed. The push itself never blocks the loop: `sync` opens the
+//! unanswering. Only the bar's own socket name counts on the watch.
+//!
+//! A bar restarted while a send is owed is not missed: the watch is read
+//! only while no push is in flight and no re-dial is scheduled, so its
+//! event stays in the kernel's queue through either wait. With nothing owed
+//! there is no watch (it would wake the loop for every file in the runtime
+//! directory), so each reply is checked against the socket file that was
+//! dialed: a bar replaced before it answered leaves the send owed to the
+//! new one. A bar restarted after that hears the next change.
+//!
+//! The push itself never blocks the loop: `sync` opens the
 //! socket non-blocking and queues the line, the daemon's poll set drives
 //! the in-flight push (connect, write, reply) beside the bus under a
 //! deadline that clears loaded turn periods, so a stuck bar costs one fd and one wakeup per
@@ -45,6 +52,7 @@
 
 use std::fmt::Write as _;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -352,12 +360,55 @@ pub struct Feed {
     bells_gen: u64,
 }
 
-/// One armed watch: the inotify fd plus the socket file name whose
-/// appearance retires it.
+/// The socket a push dialed, as the file system had it then: what tells
+/// whether the bar that answers is still the one published there.
+struct Dialed {
+    path: PathBuf,
+    /// Device, inode and change time; `None` when there was nothing to stat.
+    file: Option<(u64, u64, i64, i64)>,
+}
+
+impl Dialed {
+    /// Opens `path` with `open`, having taken the socket there first: a bar
+    /// published while it opens then reads as a replacement, never as the
+    /// one dialed.
+    fn dial<T>(path: PathBuf, open: impl FnOnce(&Path) -> T) -> (Self, T) {
+        let file = socket_file(&path);
+        let opened = open(&path);
+        (Self { path, file }, opened)
+    }
+
+    /// Whether the socket has been removed, or another put in its place.
+    fn replaced(&self) -> bool {
+        socket_file(&self.path) != self.file
+    }
+}
+
+/// Which directory is at `path`, if one is.
+fn directory(path: &Path) -> Option<(u64, u64)> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_dir)
+        .map(|dir| (dir.dev(), dir.ino()))
+}
+
+/// Which file is at `path`. The change time tells a new socket from an old
+/// one whose inode it reuses.
+fn socket_file(path: &Path) -> Option<(u64, u64, i64, i64)> {
+    std::fs::metadata(path)
+        .ok()
+        .map(|file| (file.dev(), file.ino(), file.ctime(), file.ctime_nsec()))
+}
+
+/// One armed watch: the inotify fd plus the socket file name it listens for.
 struct Watch {
     fd: OwnedFd,
     /// The socket's final component, as bytes.
     name: Vec<u8>,
+    /// The watched directory's path, and which directory was there when it
+    /// was watched.
+    dir: PathBuf,
+    watched: (u64, u64),
 }
 
 /// An in-flight push: opened without blocking, driven by `drive` on
@@ -365,6 +416,8 @@ struct Watch {
 /// bus is served every turn while this waits.
 struct Pending {
     stream: UnixStream,
+    /// What `stream` was dialed at.
+    dialed: Dialed,
     /// The request bytes and how many went out.
     line: Vec<u8>,
     written: usize,
@@ -400,8 +453,8 @@ enum Redial {
     /// dial, at `RACE_AFTER`. A second refusal retries bounded like
     /// any reachable failure (a slow bind, a full accept backlog, or
     /// a stale socket — the socket exists either way). Also a re-dial
-    /// due at once, for a socket published where no watch could wake
-    /// the feed for it.
+    /// due at once, where no watch event is sure to come: the bar that
+    /// answered has been replaced, or one bound as the watch was armed.
     Race(Instant),
     /// The bounded retry while the bar stays reachable but
     /// unanswering, at `retry_after`. Capped by `retry_cap`, then the
@@ -640,26 +693,31 @@ impl Feed {
         self.start(current, true, false)
     }
 
-    /// Retries when the watch fired and the socket may have appeared:
-    /// pushes the current state when a send is owed and nothing is
-    /// already scheduled. Silent: the change's line already went out (or
-    /// the change never earned one), so a re-appearing absence must not
-    /// chatter under a file flood. A push in flight or a scheduled re-dial
-    /// is left alone, and so is the watch (`poll_fd` leaves it out, so it
-    /// cannot spin the poll): the watch fires on any file creation, and an
-    /// unrelated one must not eat the spell's retry, nor may the bar's be
-    /// read before it can be answered.
+    /// Retries when the watch fired and the bar's socket may have appeared:
+    /// pushes the current state when a send is owed, and puts a wanted mark
+    /// on the bar. The watch fires for every file created in the runtime
+    /// directory; one that is not the bar's dials nothing. Silent: the
+    /// change's line already went out (or the change never earned one), so
+    /// a re-appearing absence must not chatter. A push in flight or a
+    /// scheduled re-dial is left alone, and so is the watch (`poll_fd`
+    /// leaves it out, so it cannot spin the poll): the bar's event must not
+    /// be read before it can be answered.
     pub fn retry(&mut self, store: &Store) -> Option<String> {
         if self.pending.is_some() || self.redial.is_some() {
             return None;
         }
-        let _ = self.socket_may_have_appeared();
-        if !self.owed {
+        if !self.socket_may_have_appeared() {
             return None;
         }
-        let current = self.current(store);
-        self.last = Some(current);
-        self.start(current, false, false)
+        let line = if self.owed {
+            let current = self.current(store);
+            self.last = Some(current);
+            self.start(current, false, false)
+        } else {
+            None
+        };
+        self.send_highlight(false);
+        line
     }
 
     /// Advances the feed one turn: drives the in-flight push, fires a
@@ -668,14 +726,8 @@ impl Feed {
     /// when an attempt finished loudly. Cheap at idle (no pending,
     /// nothing owed): a few branches, no I/O, no allocation.
     pub fn service(&mut self, store: &Store, watch_fired: bool) -> Option<String> {
-        if watch_fired {
-            let line = self.retry(store);
-            // The socket may have appeared: put a wanted mark on it even
-            // when the count push had nothing owed.
-            self.send_highlight(false);
-            if line.is_some() {
-                return line;
-            }
+        if watch_fired && let Some(line) = self.retry(store) {
+            return Some(line);
         }
         if self.pending.is_none() {
             return self.fire_redial(store);
@@ -737,16 +789,15 @@ impl Feed {
         self.redial = None;
         self.reachable = false;
         self.owed = false;
-        // This dial answers every event queued so far: a later one means
-        // the socket changed after it.
-        let _ = self.socket_may_have_appeared();
         let socket = self.socket_path()?;
         let line = set_line(&payload(current, &self.icon_unread, &self.icon_dnd));
         let deadline = Instant::now() + self.push_deadline;
-        match dial(&socket) {
+        let (dialed, opened) = Dialed::dial(socket, dial);
+        match opened {
             Dial::Connected(stream) => {
                 self.pending = Some(Pending {
                     stream,
+                    dialed,
                     line,
                     written: 0,
                     phase: Phase::Write,
@@ -760,6 +811,7 @@ impl Feed {
             Dial::Connecting(stream) => {
                 self.pending = Some(Pending {
                     stream,
+                    dialed,
                     line,
                     written: 0,
                     phase: Phase::Connect,
@@ -776,7 +828,7 @@ impl Feed {
                 self.forget_bells();
                 self.highlight_sent = None;
                 self.owed = true;
-                self.watch_for_absent_bar(&socket);
+                self.watch_for_absent_bar(&dialed.path);
                 if loud {
                     return Some(format!(
                         "scootnotify: cannot reach the bar ({detail}); leaving it"
@@ -935,6 +987,10 @@ impl Feed {
             .as_ref()
             .map(|pending| (pending.loud, pending.race, pending.layout))
             .unwrap_or((false, false, false));
+        let replaced = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.dialed.replaced());
         if layout {
             // A layout read (behind a placed push, or asked alone): silent
             // whatever ends it, and a push it follows stays placed. Only a
@@ -942,6 +998,11 @@ impl Feed {
             // went away or cannot say) forgets the old answer.
             self.pending = None;
             match outcome {
+                _ if replaced => {
+                    // The bar that had the count is gone.
+                    self.forget_bells();
+                    self.settle_answered(true);
+                }
                 Outcome::Layout(Some(bells)) => self.set_bells(bells),
                 _ => self.forget_bells(),
             }
@@ -956,14 +1017,15 @@ impl Feed {
             Outcome::Sent => {
                 // Placed: ask the bar, on the same connection, where its
                 // bell is (the expired card's way out).
-                let stream = self.pending.take().map(|pending| pending.stream);
-                if self.settle_answered() {
+                let placed = self.pending.take();
+                if self.settle_answered(replaced) {
                     // The push to the new bar asks where its bell is.
                     self.forget_bells();
                     return None;
                 }
-                self.pending = stream.map(|stream| Pending {
-                    stream,
+                self.pending = placed.map(|placed| Pending {
+                    stream: placed.stream,
+                    dialed: placed.dialed,
                     line: LAYOUT_LINE.to_vec(),
                     written: 0,
                     phase: Phase::Write,
@@ -986,7 +1048,7 @@ impl Feed {
                 // change retries (silently). The guidance goes out
                 // once per run.
                 self.pending = None;
-                self.settle_answered();
+                self.settle_answered(replaced);
                 // The bar is up: the minimap may still be placed.
                 self.send_highlight(true);
                 if self.placed_logged {
@@ -1002,7 +1064,7 @@ impl Feed {
                 // exists, so no appearance will fire, and the next
                 // change retries.
                 self.pending = None;
-                self.settle_answered();
+                self.settle_answered(replaced);
                 // The socket answered: a mark can still go.
                 self.send_highlight(true);
                 Some(format!(
@@ -1049,14 +1111,14 @@ impl Feed {
         }
     }
 
-    /// Settles the debt once the bar has answered. A socket published
-    /// since the dial means the bar that answered has been replaced: the
-    /// send stays owed and goes to the new one at once. Returns whether
-    /// it was.
-    fn settle_answered(&mut self) -> bool {
-        let replaced = self.socket_may_have_appeared();
+    /// Settles the debt once the bar has answered. When the bar that
+    /// answered has been replaced, the send stays owed and goes to what is
+    /// published now, at once. Either way the spell is over, and what
+    /// follows has its own re-dials. Returns `replaced`.
+    fn settle_answered(&mut self, replaced: bool) -> bool {
         self.reachable = false;
         self.owed = replaced;
+        self.retries = 0;
         if replaced {
             self.highlight_sent = None;
             self.redial = Some(Redial::Race(Instant::now()));
@@ -1077,7 +1139,8 @@ impl Feed {
     /// change). The started push carries the debt: its watch stays armed,
     /// and its bounded re-dial still covers a bar that goes quiet again.
     /// With nothing owed, no bar to dial just forgets the bells. Best
-    /// effort: a dial failure logs nothing.
+    /// effort: a dial failure logs nothing. A bar replaced before it
+    /// answers leaves the count owed to the new one, as after a push.
     pub fn ask_layout(&mut self, store: &Store) {
         if self.pending.is_some() {
             return;
@@ -1094,7 +1157,8 @@ impl Feed {
             self.forget_bells();
             return;
         };
-        let (stream, phase) = match dial(&socket) {
+        let (dialed, opened) = Dialed::dial(socket, dial);
+        let (stream, phase) = match opened {
             Dial::Connected(stream) => (stream, Phase::Write),
             Dial::Connecting(stream) => (stream, Phase::Connect),
             Dial::Absent(_) | Dial::Stale => {
@@ -1104,6 +1168,7 @@ impl Feed {
         };
         self.pending = Some(Pending {
             stream,
+            dialed,
             line: LAYOUT_LINE.to_vec(),
             written: 0,
             phase,
@@ -1147,26 +1212,37 @@ impl Feed {
     }
 
     /// Arms the one-shot watch on the runtime dir for the socket's
-    /// appearance. Best effort: no watch means the next change still
-    /// retries, only a bar started later waits longer.
-    fn arm(&mut self) {
-        if self.watch.is_some() {
-            return;
+    /// appearance, and returns whether it armed one now. Best effort: no
+    /// watch means the next change still retries, only a bar started later
+    /// waits longer.
+    ///
+    /// A watch on a directory since removed hears nothing more, and the
+    /// kernel does not say so while this daemon's control socket, bound in
+    /// that directory, keeps it alive. So every failed dial looks whether
+    /// the watched directory is still the one at the path.
+    fn arm(&mut self) -> bool {
+        if let Some(watch) = self.watch.as_ref() {
+            if directory(&watch.dir) == Some(watch.watched) {
+                return false;
+            }
+            self.disarm();
         }
         let Some(socket) = self.socket_path() else {
-            return;
+            return false;
         };
         let Some(dir) = socket.parent() else {
-            return;
+            return false;
         };
-        if !dir.is_dir() {
-            return;
-        }
+        // Taken before the watch: a directory swapped in between reads as
+        // another one next time.
+        let Some(watched) = directory(dir) else {
+            return false;
+        };
         let Some(name) = socket
             .file_name()
             .map(|name| name.as_encoded_bytes().to_vec())
         else {
-            return;
+            return false;
         };
         use rustix::fs::inotify::{CreateFlags, WatchFlags, add_watch, init};
         let watch = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
@@ -1174,18 +1250,22 @@ impl Feed {
             .and_then(|fd| {
                 add_watch(&fd, dir, WatchFlags::CREATE | WatchFlags::MOVED_TO)
                     .ok()
-                    .map(|_| Watch { fd, name })
+                    .map(|_| Watch {
+                        fd,
+                        name,
+                        dir: dir.to_path_buf(),
+                        watched,
+                    })
             });
         self.watch = watch;
+        self.watch.is_some()
     }
 
     /// Arms the watch after a dial that found no socket. A watch armed
     /// only now cannot report one published between that dial and here, so
     /// this looks once and dials again if there is one.
     fn watch_for_absent_bar(&mut self, socket: &Path) {
-        let fresh = self.watch.is_none();
-        self.arm();
-        if fresh && self.watch.is_some() && socket.symlink_metadata().is_ok() {
+        if self.arm() && socket.symlink_metadata().is_ok() {
             self.redial = Some(Redial::Race(Instant::now()));
         }
     }
