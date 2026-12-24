@@ -370,6 +370,14 @@ def stubborn_card():
     r.machine.move(50, 60)
     time.sleep(3)
     r.same("DP-1")
+    # One that says no for good is asked again now and then, not all the time.
+    r.machine.refused.clear()
+    r.machine.refuse("PAGE_FLIP", 16, 10**6)
+    r.machine.move(20, 10)
+    time.sleep(3)
+    asked = len(r.machine.refused)
+    print("     asked", asked, "times in three seconds")
+    need(2 <= asked <= 20, f"a card that says no was asked {asked} times in three seconds")
 
 
 @blood_only("Rust waits for the answer for ever")
