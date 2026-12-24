@@ -51,6 +51,8 @@ let
     ''
     + lib.optionalString stdenv.hostPlatform.isDarwin ''
       makeWrapper $out/libexec/blood/blood $out/bin/blood
+      mkdir -p $out/share/blood
+      ln -s $out/libexec/blood/share/skill $out/share/blood/skill
     '';
     inherit meta;
   };
@@ -67,4 +69,9 @@ else
       stdenv.cc.cc.lib
     ];
     runScript = "${toolchain}/libexec/blood/blood";
+    # The agent skill of this very version.
+    extraInstallCommands = ''
+      mkdir -p $out/share/blood
+      ln -s ${toolchain}/libexec/blood/share/skill $out/share/blood/skill
+    '';
   }
