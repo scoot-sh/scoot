@@ -1,0 +1,55 @@
+/// The standard output, written to without ever being stuck in it: a reader may
+/// stall, and a stop must still be heard.
+namespace scoot.record
+
+/// What a full pipe surely has room for once `poll` says that it has room.
+const PIECE: u64 = 4096
+const F_GETPIPE_SZ: i32 = 1032
+
+pub struct Spout {
+    priv fd: i32
+    /// Whether a write that finds no room says so, instead of waiting.
+    priv ready: bool
+    pub signals: i32
+    /// A stop was asked for.
+    pub stop: bool = false
+    priv waits: scootkit.sys.Waits
+}
+
+pub enum Put { Took(u64), Full, Gone }
+
+/// A pipe is opened once more, for a description of our own: to make the one we
+/// were given non-blocking would do so for everyone who shares it.
+pub fn Spout.open(signals: i32) -> Spout needs { std.os.Libc } {
+    let own: i32 = -1
+    if (std.os.Libc.fcntl(1, F_GETPIPE_SZ, 0) ?? -1) >= 0 { own = try { std.os.into_raw(std.os.open("/proc/self/fd/1", std.os.O_WRONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => -1 } }
+    Spout { fd: if own >= 0 { own } else { 1 }, ready: own >= 0, signals, waits: scootkit.sys.Waits.new() }
+}
+
+/// Writes some of `data`, or waits up to `patience` milliseconds for room or a
+/// stop.
+pub fn Spout.put(mut s: Spout, data: [u8], patience: i32) -> Put needs { scootkit.sys.Sys, std.os.Libc } {
+    if !s.ready {
+        s.wait(patience)
+        if s.waits.ready(0) == 0 { return .Full }
+    }
+    let piece = if s.ready { data } else { data[..std.num.min(data.len(), PIECE)] }
+    try {
+        let n = std.os.Libc.write(s.fd, piece)?
+        if n > 0 { .Took(n.to_u64()) } else { .Gone }
+    } catch { std.os.Errno { code } => {
+        if code == std.os.EINTR { return .Full }
+        if code != std.os.EAGAIN { return .Gone }
+        s.wait(patience)
+        .Full
+    } }
+}
+
+priv fn Spout.wait(mut s: Spout, patience: i32) needs { scootkit.sys.Sys } {
+    s.waits.clear()
+    let _ = s.waits.add(s.fd, scootkit.turn.OUT)
+    // Once it was heard it would wake us for ever.
+    let _ = s.waits.add(if s.stop { -1 } else { s.signals }, scootkit.turn.IN)
+    s.waits.wait(patience)
+    if s.waits.ready(1) != 0 { s.stop = true }
+}

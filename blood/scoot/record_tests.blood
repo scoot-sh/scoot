@@ -1,0 +1,324 @@
+/// The parts of `scoot record` without a compositor: which slot a picture is
+/// for, what is written of it and what a stop does, and the talk before the
+/// first picture.
+namespace scoot.record
+
+const MS: u64 = 1_000_000
+
+test "pictures drawn on time are each written once, and jitter does not move them" {
+    verify.property(seed: 21, trials: 300) { mut t =>
+        let s = Slots {}
+        let t0 = t.pick(1_000_000_000_000)
+        let owed: u64 = 0
+        let n: u64 = 2 + t.pick(200)
+        for i in 0..n {
+            let off = if i == 0 { 0 } else { t.pick(8 * MS) }
+            let stamp = t0 + 8 * MS + begins(i) + off
+            owed += s.arrive(if t.pick(2) == 0 { stamp } else { stamp - 2 * off })
+        }
+        owed == n - 1 && s.finish() == 1 && s.hitches == 0
+    }
+}
+
+test "slots begin at sixtieths, also after years" {
+    assert begins(0) == 0 && begins(1) == 16_666_666 && begins(2) == 33_333_333 && begins(3) == 50 * MS
+    verify.property(seed: 22, trials: 20000) { mut t =>
+        let since = t.pick(10_000_000_000_000_000_000)
+        let n = slot_of(since)
+        begins(n) <= since && since < begins(n + 1)
+    }
+    assert slot_of(16_666_665) == 0 && slot_of(16_666_666) == 1
+}
+
+test "a still screen is written as time passes, one slot late" {
+    let s = Slots {}
+    assert s.tick(5) == 0 && s.due() is .None && s.finish() == 0
+    let t0 = 1000 * MS
+    assert s.arrive(t0 + 8_333_333) == 0
+    assert s.due() == Option<u64>.Some(t0 + begins(2))
+    assert s.tick(t0 + begins(2) - 1) == 0 && s.finish() == 1
+    assert s.tick(t0 + begins(2)) == 1 && s.finish() == 0
+    assert s.tick(t0 + begins(62)) == 60
+    // It comes for a slot that is written, and is shown in the next.
+    assert s.arrive(t0 + begins(60)) == 0 && s.finish() == 1
+    assert s.tick(t0 + begins(63)) == 1 && s.tick(t0) == 0
+    assert s.hitches == 0
+}
+
+test "whatever comes when, as many are written as sixtieths pass" {
+    verify.property(seed: 23, trials: 2000) { mut t =>
+        let s = Slots {}
+        let now: u64 = 50 * MS
+        let first = now
+        let owed = s.arrive(now)
+        for _ in 0..t.pick(60) {
+            now += t.pick(60 * MS)
+            owed += if t.pick(2) == 0 { s.tick(now) } else { s.arrive(now - t.pick(20 * MS)) }
+        }
+        now += 40 * MS
+        owed += s.tick(now)
+        // The recording is as long as it took, but for the slot still open.
+        let passed = slot_of(now - first + begins(1) / 2)
+        owed + 1 == passed || owed == passed
+    }
+}
+
+priv fn at(n: u64) -> u64 { 500 * MS + begins(n) }
+
+test "two pictures in one slot are one, and a late one in motion is a hitch" {
+    let s = Slots {}
+    assert s.arrive(at(0)) == 0 && s.arrive(at(0) + 5) == 0 && s.arrive(at(1)) == 1
+    assert s.arrive(at(3)) == 2 && s.hitches == 1
+    assert s.arrive(at(7)) == 4 && s.hitches == 2
+    assert s.arrive(at(12)) == 5 && s.hitches == 2
+    // Two changes near each other on a still screen are no hitch.
+    assert s.arrive(at(14)) == 2 && s.hitches == 2 && s.arrive(at(16)) == 2 && s.hitches == 3
+    // Of another clock.
+    assert s.arrive(3) == 0
+}
+
+test "a picture is turned to PPM, whatever its size and in whatever pieces" {
+    verify.property(seed: 24, trials: 400) { mut t =>
+        let (w, h) = (1 + t.pick(23), 1 + t.pick(5))
+        let raw: Vec<u8> = []
+        for _ in 0..w * h * 4 { raw.push(t.pick(256).to_u8()) }
+        let p = Ppm.new(w, h)
+        let cut = t.pick(w * h + 1)
+        p.put(0, raw.view_range(0, cut * 4))
+        p.put(cut, raw.view_range(cut * 4, raw.len()))
+        let want = std.bytes.of_str("P6\n${w} ${h}\n255\n").clone()
+        for i in 0..w * h { for k in 0..3u64 { want.push(raw[i * 4 + 2 - k]) } }
+        p.bytes.view_of().eq(want)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn one_more(mut s: Slots, mut r: Reel, pixels: [u8], stamp: u64) {
+    r.owe(s.arrive(stamp))
+    while r.next(stamp) is .Some(left) { r.took(left.len()) }
+    r.picture.put(0, pixels)
+    r.renew()
+}
+
+test "a picture more allocates nothing" {
+    let r = Reel { picture: Ppm.new(64, 8) }
+    let s = Slots {}
+    let pixels: Vec<u8> = Vec.zeroed_u8(64 * 8 * 4)
+    for i in 0..20u64 { one_more(mut s, mut r, pixels, 1000 * MS + begins(i)) }
+    assert r.fresh == 19 && r.repeated == 0
+}
+
+test "what is counted reached the reader whole, however it takes it" {
+    verify.property(seed: 25, trials: 1000) { mut t =>
+        let r = Reel { picture: Ppm.new(3, 2) }
+        let size = r.picture.bytes.len()
+        let (whole, out, fresh): (u64, u64, u64) = (0, 0, 0)
+        for _ in 0..1 + t.pick(5) {
+            r.renew()
+            let times = t.pick(4)
+            r.owe(times)
+            whole += times
+            if times > 0 { fresh += 1 }
+            while r.next(0) is .Some(left) {
+                let n = 1 + t.pick(left.len())
+                out += n
+                r.took(n)
+            }
+        }
+        out == whole * size && r.fresh == fresh && r.fresh + r.repeated == whole && !r.over
+    }
+}
+
+test "a stop lets a picture end within its time and no longer" {
+    let r = Reel { picture: Ppm.new(2, 2) }
+    r.renew()
+    r.owe(2)
+    assert r.patience(5) == -1
+    r.hurry(100)
+    assert r.patience(100) == 1000 && r.patience(100 + GRACE) == 0 && r.next(100) is .Some(_)
+    r.took(4)
+    // The time runs from the first word of it.
+    r.hurry(500)
+    let left = if r.next(100 + GRACE - 1) is .Some(rest) { rest.len() } else { 0 }
+    assert left == r.picture.bytes.len() - 4
+    r.took(left)
+    assert r.fresh == 1 && !r.over
+    assert r.next(100 + GRACE) is .None && r.over && r.repeated == 0
+    r.owe(3)
+    assert r.next(0) is .None
+}
+
+test "a reader that goes in the middle of a picture did not get it" {
+    let r = Reel { picture: Ppm.new(2, 2) }
+    r.renew()
+    r.owe(1)
+    r.took(7)
+    r.end()
+    assert r.fresh == 0 && r.repeated == 0 && r.next(0) is .None
+}
+
+test "what the compositor says about buffers" {
+    let s = Shape { width: 800, height: 600, format: XRGB }
+    assert terms(.Some((800, 600)), [ARGB, XRGB], .None) == .First(s)
+    assert terms(.Some((800, 600)), [ARGB, 7], .None) == .First(Shape { format: ARGB, ..s })
+    for bad in [terms(.None, [XRGB], .None), terms(.Some((0, 6)), [XRGB], .None), terms(.Some((6, 0)), [XRGB], .None), terms(.Some((8, 6)), [7], .None)] { assert bad == .Unusable }
+    assert terms(.Some((800, 600)), [XRGB], .Some(s)) == .Same && terms(.None, [], .Some(s)) == .Same
+    assert terms(.Some((800, 599)), [XRGB], .Some(s)) == .Resized && terms(.Some((801, 600)), [], .Some(s)) == .Resized
+    assert terms(.Some((800, 600)), [ARGB], .Some(s)) == .FormatGone
+}
+
+priv fn asked(words: [str]) -> str {
+    try { match parse(words)? { .Help => "help", .Record { output } => output ?? "first" } } catch { scootctl.Usage { why } => "!${why}" }
+}
+
+test "the words after record" {
+    assert asked([]) == "first" && asked(["--output", "x"]) == "x" && asked(["--output=y"]) == "y" && asked(["--output="]) == ""
+    assert asked(["--output", "x", "-h"]) == "help" && asked(["--output", "--help"]) == "--help"
+    assert asked(["--output"]) == "!missing an output name after --output (try --help)"
+    assert asked(["--outptu"]) == "!unknown flag `--outptu` (did you mean `--output`? see `scoot --help`)"
+    assert asked(["--output", "a", "extra"]) == "!unknown argument `extra` (try --help)"
+}
+
+// A compositor played from the other end of a socket.
+
+priv struct Stage { camera: Camera, far: scootkit.wire.Wire, a: i32, b: i32 }
+
+priv fn stage() -> Stage needs { scoot.sys.Sys } fails { std.os.Errno } {
+    let (a, b) = scoot.sys.pair()?
+    Stage { camera: Camera.new(a), far: scootkit.wire.Wire.new(b), a, b }
+}
+
+priv fn Stage.close(s: Stage) needs { std.os.Libc } { scoot.sys.close(s.a); scoot.sys.close(s.b) }
+
+priv fn Stage.tell(mut s: Stage, object: u32, opcode: u32, words: [u32]) {
+    s.far.begin(object, opcode)
+    for w in words { s.far.uint(w) }
+    s.far.end()
+}
+
+priv fn Stage.offer(mut s: Stage, name: u32, interface: str) {
+    s.far.begin(REGISTRY, 0)
+    s.far.uint(name)
+    s.far.text(std.bytes.of_str(interface))
+    s.far.uint(9)
+    s.far.end()
+}
+
+/// Up to the names of two outputs; `missing` is not offered.
+priv fn Stage.open(mut s: Stage, missing: str) needs { scootkit.sys.Sys, std.os.Libc } fails { Refused, scootkit.wire.Lost } {
+    s.camera.greet()
+    for (i, name) in [(1u32, "wl_shm"), (2, "wl_output"), (3, "ext_output_image_capture_source_manager_v1"), (4, "ext_image_copy_capture_manager_v1"), (5, "wl_output"), (6, "wl_seat")] { if name != missing { s.offer(i, name) } }
+    s.tell(s.camera.sync, 0, [0])
+    s.far.flush()?
+    s.camera.wire.fill()?
+    assert s.camera.met(1)?
+    s.camera.meet()?
+    for i in 0..s.camera.outputs.len() {
+        s.far.begin(s.camera.outputs[i].id, 4)
+        s.far.text(std.bytes.of_str(if i == 0 { "left" } else { "right" }))
+        s.far.end()
+    }
+    s.tell(s.camera.sync, 0, [0])
+    s.far.flush()?
+    s.camera.wire.fill()?
+    assert s.camera.met(2)?
+}
+
+priv fn Stage.heard(mut s: Stage) -> str needs { scootkit.sys.Sys, std.os.Libc } {
+    try {
+        s.far.flush()?
+        s.camera.wire.fill()?
+        match s.camera.next()? { .Some(.Ready { stamp }) => "ready ${stamp ?? 0}", .Some(.Again) => "again", .None => "nothing" }
+    } catch { Refused { why } => why, scootkit.wire.Lost { why } => why }
+}
+
+test "without what it needs it says what is missing" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        for (what, why) in [("wl_shm", "the compositor offers no wl_shm"), ("ext_output_image_capture_source_manager_v1", "the compositor offers no ext-output-image-capture-source-manager-v1"), ("ext_image_copy_capture_manager_v1", "the compositor offers no ext-image-copy-capture-v1")] {
+            let s = stage()?
+            let said = try { s.open(what)?; "" } catch { Refused { why } => why, scootkit.wire.Lost { why } => why }
+            assert said == why
+            s.close()
+        }
+    }
+}
+
+test "it aims at the output that was named, or at the first" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let s = stage()?
+        defer s.close()
+        s.open("")?
+        s.camera.wire.flush()?
+        s.far.fill()?
+        while s.far.next()? is .Some(_) {}
+        let said = try { s.camera.aim(.Some("up"))?; "" } catch { Refused { why } => why }
+        assert said == "no output named 'up' (outputs: left, right)"
+        for (name, i) in [(Option<str>.Some("right"), 1u64), (Option<str>.None, 0)] {
+            s.camera.aim(name)?
+            s.camera.wire.flush()?
+            s.far.fill()?
+            let .Some(e) = s.far.next()? else { assert false; return }
+            assert e.object == s.camera.sources.id && s.far.word(e, 1) == s.camera.outputs[i].id
+            let .Some(e) = s.far.next()? else { assert false; return }
+            // Without the pointer in it.
+            assert e.object == s.camera.manager.id && e.opcode == 0 && s.far.word(e, 2) == 0
+            while s.far.next()? is .Some(_) {}
+        }
+    }
+}
+
+test "a session, picture by picture, and each of its ends" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let s = stage()?
+        defer s.close()
+        s.open("")?
+        s.camera.aim(.None)?
+        let session = s.camera.session
+        s.tell(session, 0, [40, 30])
+        s.tell(session, 1, [XRGB])
+        assert s.heard() == "nothing" && s.camera.shape is .None
+        s.tell(session, 4, [])
+        assert s.heard() == "nothing"
+        let shape = Shape { width: 40, height: 30, format: XRGB }
+        assert s.camera.shape == Option<Shape>.Some(shape)
+        s.camera.shoot(0, shape)
+        let first = s.camera.frame
+        s.tell(first, 2, [0, 7, 5])
+        s.tell(first, 3, [])
+        assert s.heard() == "ready 7000000005"
+        s.camera.shoot(1, shape)
+        let second = s.camera.frame
+        assert second != first
+        // A late word about the one before, and its number to be used again.
+        s.tell(first, 3, [])
+        s.tell(DISPLAY, 1, [first])
+        assert s.heard() == "nothing"
+        s.tell(second, 3, [])
+        // No time was said: not that of the picture before.
+        assert s.heard() == "ready 0"
+        s.camera.shoot(0, shape)
+        assert s.camera.frame == first
+        s.tell(first, 4, [0])
+        assert s.heard() == "again"
+        s.tell(session, 1, [ARGB])
+        s.tell(session, 4, [])
+        s.tell(first, 4, [1])
+        assert s.heard() == "the compositor no longer accepts the recording's pixel format (Xrgb8888); recording stopped"
+        s.tell(session, 1, [XRGB])
+        s.tell(session, 4, [])
+        s.tell(first, 4, [1])
+        assert s.heard() == "the compositor rejected the capture buffer; recording stopped"
+        s.tell(first, 4, [2])
+        assert s.heard() == "the compositor stopped the capture session"
+        s.tell(session, 5, [])
+        assert s.heard() == "the compositor stopped the capture session"
+        s.tell(session, 0, [40, 31])
+        s.tell(session, 4, [])
+        assert s.heard() == "the output changed size; recording stopped"
+    }
+}
+
+test "a time no clock can have is still a time" {
+    assert moment(0, 3, 4) == 3_000_000_004 && moment(0xffff_ffff, 0xffff_ffff, 0xffff_ffff) == 10_000_000_000_999_999_999
+    assert slot_of(moment(0xffff_ffff, 0, 0)) == 600_000_000_000
+}

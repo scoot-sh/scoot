@@ -1,0 +1,165 @@
+/// `scoot record`: one output of the running session as 60 pictures a second on
+/// the standard output, for ffmpeg to read. A client like any other.
+namespace scoot.record
+
+/// What there is to wait for.
+@derive(Copy, Eq)
+priv enum Who { Wire, Stop, Slot }
+
+const USAGE_FLAGS: [str; 2] = ["--output", "--help"]
+
+pub enum Asked { Help, Record { output: Option<str> } }
+
+/// The words after `record`.
+pub fn parse(words: [str]) -> Asked fails { scootctl.Usage } {
+    let output: Option<str> = .None
+    let w = scootctl.Words.of(words)
+    while w.next() is .Some(word) {
+        if word == "--help" || word == "-h" { return .Help }
+        if word == "--output" {
+            output = .Some(w.need("an output name after --output")?)
+        } else if scootctl.after(word, "--output=") is .Some(name) {
+            output = .Some(name)
+        } else {
+            fail scootctl.hinted("flag", word, USAGE_FLAGS, "scoot --help")
+        }
+    }
+    .Record { output }
+}
+
+/// Records until SIGINT, SIGTERM or the reader's end, then says on the standard
+/// error what was written. Each of those is a good end.
+pub fn run(output: Option<str>) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.Libc, std.sys.Env, std.sys.Stdio } fails { Refused } {
+    let stop = scoot.sys.stop_signals() catch { std.os.Errno { code } => fail Refused { why: "could not install a signal handler: ${std.os.Errno.message(std.os.Errno { code })}" } }
+    let c = Camera.new(connect()?)
+    let s = try { begin(mut c, output, stop)? } catch { scootkit.wire.Lost { .. } => fail gone(), _ => ? }
+    // Stopped before there was a picture.
+    let .Some(s) = s else { return }
+    if s.bytes() * 2 > std.i32.MAX.to_u64() { fail Refused { why: "a ${s.width}x${s.height} output is too large to record" } }
+    let memory = scootkit.sys.memfd(s.bytes() * 2) catch { std.os.Errno { code } => fail Refused { why: "could not create a capture buffer: ${std.os.Errno.message(std.os.Errno { code })}" } }
+    let film = Film { camera: move c, shape: s, memory: std.os.into_raw(move memory), slots: Slots {}, reel: Reel { picture: Ppm.new(s.width.to_u64(), s.height.to_u64()) }, out: Spout.open(stop), chunk: Vec.zeroed_u8(CHUNK) }
+    let ended: Option<str> = try { film.roll()?; .None } catch { Refused { why } => .Some(why), scootkit.wire.Lost { .. } => .Some(gone().why) }
+    film.reel.owe(film.slots.finish())
+    film.pour()
+    if ended is .None {
+        film.camera.close()
+        film.camera.wire.flush() ?? ()
+    }
+    let r: view Reel = film.reel
+    std.sys.Stdio.eprintln("scoot record: wrote ${r.fresh + r.repeated} frames of ${s.width}x${s.height} at 60 fps: ${r.fresh} fresh, ${r.repeated} repeated, ${film.slots.hitches} hitches")
+    if ended is .Some(why) { fail Refused { why } }
+}
+
+priv fn gone() -> Refused { Refused { why: "the compositor went away: it closed the connection" } }
+
+priv fn connect() -> i32 needs { std.sys.Env, std.os.Libc } fails { Refused } {
+    let none = "could not connect to the Wayland display: Could not find wayland compositor"
+    let .Some(name) = std.sys.Env.var("WAYLAND_DISPLAY") else { fail Refused { why: none } }
+    let path = if name.starts_with("/") { name } else { "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""}/${name}" }
+    if !path.starts_with("/") { fail Refused { why: none } }
+    try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => fail Refused { why: none } }
+}
+
+/// Everything up to the first terms for a buffer; `.None` when told to stop.
+priv fn begin(mut c: Camera, output: Option<str>, stop: i32) -> Option<Shape> needs { scootkit.sys.Sys, std.os.Libc } fails { Refused, scootkit.wire.Lost } {
+    c.greet()
+    while !c.met(1)? { if !more(mut c, stop)? { return .None } }
+    c.meet()?
+    while !c.met(2)? { if !more(mut c, stop)? { return .None } }
+    c.aim(output)?
+    while c.shape is .None {
+        if c.next()? is .Some(_) || c.shape is .Some(_) { break }
+        if !more(mut c, stop)? { return .None }
+    }
+    c.shape
+}
+
+/// Sends what waits and reads what comes; false when told to stop instead.
+priv fn more(mut c: Camera, stop: i32) -> bool needs { scootkit.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost } {
+    c.wire.flush()?
+    let waits = scootkit.sys.Waits.new()
+    let _ = waits.add(c.wire.socket, 1)
+    let _ = waits.add(stop, 1)
+    waits.wait(-1)
+    if waits.ready(1) != 0 { return false }
+    if waits.ready(0) != 0 { c.wire.fill()? }
+    true
+}
+
+/// A picture is read in pieces that stay in the processor's cache. A multiple
+/// of sixteen pixels.
+const CHUNK: u64 = 65536
+
+priv struct Film {
+    camera: Camera
+    shape: Shape
+    /// Both buffers, one after the other.
+    memory: i32
+    slots: Slots
+    reel: Reel
+    out: Spout
+    chunk: Vec<u8>
+    /// The buffer the compositor has.
+    lent: u64 = 0
+}
+
+priv fn Film.roll(mut f: Film) needs { scootkit.sys.Sys, std.os.Libc } fails { Refused, scootkit.wire.Lost } {
+    f.camera.load(f.shape, f.memory)?
+    f.camera.shoot(f.lent, f.shape)
+    let turn = scootkit.turn.Turn.new<Who>()
+    while !f.out.stop && !f.reel.over {
+        f.camera.wire.flush()?
+        turn.clear()
+        turn.on(f.camera.wire.socket, scootkit.turn.IN, .Wire)
+        turn.on(f.out.signals, scootkit.turn.IN, .Stop)
+        if f.slots.due() is .Some(at) { turn.wake(.Slot, at) }
+        turn.wait(std.perf.now_ns())
+        while turn.next() is .Some((who, _)) {
+            match who {
+                .Wire => f.camera.wire.fill()?
+                .Stop => { f.out.stop = true }
+                .Slot => {}
+            }
+        }
+        while f.camera.next()? is .Some(shot) { f.take(shot)? }
+        f.reel.owe(f.slots.tick(std.perf.now_ns()))
+        f.pour()
+    }
+}
+
+/// The next picture is asked for before this one is read, so that the
+/// compositor need not wait for us.
+priv fn Film.take(mut f: Film, shot: Shot) needs { scootkit.sys.Sys, std.os.Libc } fails { Refused, scootkit.wire.Lost } {
+    let .Ready { stamp } = shot else { f.camera.shoot(f.lent, f.shape); return }
+    let full = f.lent
+    f.lent = 1 - f.lent
+    f.camera.shoot(f.lent, f.shape)
+    f.camera.wire.flush()?
+    f.reel.owe(f.slots.arrive(stamp ?? std.perf.now_ns()))
+    f.pour()
+    let (at, size) = (full * f.shape.bytes(), f.shape.bytes())
+    let done: u64 = 0
+    while done < size {
+        let n = std.num.min(CHUNK, size - done)
+        let got = std.os.Libc.pread(f.memory, mut f.chunk.slice_mut(0, n), (at + done).to_i64()) catch { std.os.Errno { code } => fail Refused { why: "could not read a captured frame: ${std.os.Errno.message(std.os.Errno { code })}" } }
+        if got != n.to_i64() { fail Refused { why: "could not read a captured frame: failed to fill whole buffer" } }
+        f.reel.picture.put(done / 4, f.chunk.view_range(0, n))
+        done += n
+    }
+    f.reel.renew()
+}
+
+/// Writes all that is owed.
+priv fn Film.pour(mut f: Film) needs { scootkit.sys.Sys, std.os.Libc } {
+    while true {
+        let now = std.perf.now_ns()
+        if f.out.stop { f.reel.hurry(now) }
+        let patience = f.reel.patience(now)
+        let .Some(bytes) = f.reel.next(now) else { return }
+        match f.out.put(bytes, patience) {
+            .Took(n) => f.reel.took(n)
+            .Full => {}
+            .Gone => f.reel.end()
+        }
+    }
+}
