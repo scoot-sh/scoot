@@ -1,0 +1,22 @@
+/// xdg-dialog: a window says that it is a dialog, and whether it holds up the
+/// one it belongs to. Both float.
+namespace scoot.world
+
+pub fn World.get_dialog(mut w: World, c: u32, manager: u32, id: u32, s: u32) {
+    let .Some(i) = w.window_of(c, s) else { return }
+    if w.windows[i].dialog != 0 { w.fail(c, manager, scoot.xdg_wm_dialog_v1.ERROR_ALREADY_USED, "it has a dialog object"); return }
+    w.claim(c, id, .XdgDialogV1, 1, s)
+    w.windows[i].dialog = id
+}
+
+pub fn World.dialog_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_dialog_v1.Request) {
+    let at = w.window_of(c, s)
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            if at is .Some(i) { w.windows[i].dialog = 0; w.windows[i].modal = false }
+        }
+        .SetModal => if at is .Some(i) { w.windows[i].modal = true }
+        .UnsetModal => if at is .Some(i) { w.windows[i].modal = false }
+    }
+}

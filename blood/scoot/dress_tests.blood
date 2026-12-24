@@ -1,0 +1,120 @@
+/// A look put on and taken off under a running server, and where it is kept.
+namespace scoot.server
+
+const LOOK: str = "[appearance]\nbackground_color = \"#ff0000\"\nfocus_ring_width = 4\n"
+
+/// Puts a look in the state folder of the room.
+fn Room.dress(mut r: Room, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let state = "${r.house.dir}/state"
+    r.house.server.state = .Some(state.clone())
+    std.sys.Fs.make_dir_all("${state}/${name}")?
+    std.sys.Fs.write("${state}/${name}/scoot.toml", std.bytes.of_str(text))?
+    std.sys.Fs.write("${state}/${name}/render.json", std.bytes.of_str("{\"name\":\"${name}\",\"source_hash\":\"${name}1\"}"))?
+    let _ = std.sys.Fs.remove("${state}/look") ?? ()
+    std.sys.Fs.symlink("${state}/${name}", "${state}/look")?
+}
+
+fn Room.reload_look(mut r: Room) -> str needs { Machine, std.Unsafe } {
+    let said = r.house.server.reload_look() catch { Refused { why } => return why }
+    r.house.run()
+    if said is .Reloaded(x) { "${scootctl.joined(x.applied, " ")}|${scootctl.joined(x.refused, " ")}|${scootctl.joined(x.shadowed, " ")}|${x.look_only}|${if x.fade is .Some(f) { "${f.duration_ms} ${f.easing}" } else { "at once" }}" } else { "?" }
+}
+
+test "a look is under the config at a reload, and a broken one changes nothing" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        // There need be no config with a look.
+        r.dress("dusk", LOOK)?
+        assert r.reload() == "appearance.focus_ring_width appearance.background_color|" && r.corner() == 0xffff_0000
+        assert r.house.server.worn is .Some(w) && w.name == .Some("dusk") && w.hash == "dusk1"
+        r.config("[appearance]\nbackground_color = \"#0000ff\"\n")?
+        assert r.reload() == "appearance.background_color|" && r.corner() == 0xff00_00ff && r.house.server.world.look.ring == 4
+        r.dress("bad", "[appearance]\nprefer_no_csd = true\n")?
+        assert r.reload().contains("could not reload config file") && r.reload().contains("the look layer is refused (key `appearance.prefer_no_csd` is not in the scoot look allowlist); keeping the running config")
+        std.os.unlink_quiet("${r.house.dir}/state/look")
+        std.sys.Fs.symlink("/none", "${r.house.dir}/state/look")?
+        assert r.reload().starts_with("refused: the look layer is refused (the look layer at ") && r.house.server.world.look.ring == 4
+        // Taken off.
+        std.os.unlink_quiet("${r.house.dir}/state/look")
+        assert r.reload() == "appearance.focus_ring_width|" && r.house.server.world.look.ring == 3 && r.house.server.worn is .None
+        r.close()
+    } }
+}
+
+test "a change of look leaves the rest of the config as it was last read" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        assert r.reload_look().starts_with("refused: this session started with no resolvable config path")
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        assert r.reload_look() == "refused: no look layer is configured, refusing the look-scoped reload; keeping the running config"
+        r.config("[layout]\ngap = 20\n[appearance]\nfocus_ring_width = 2\n")?
+        assert r.reload() == "layout.gap appearance.focus_ring_width|"
+        // Whatever is in the file now, it is not looked at.
+        r.config("[layout\n")?
+        r.dress("dusk", "${LOOK}[wallpaper]\ntransition = \"fade\"\nduration-ms = \"300\"\n")?
+        assert r.reload_look() == "appearance.background_color||appearance.focus_ring_width|true|300 ease-out" && r.corner() == 0xffff_0000
+        assert r.house.server.world.look.ring == 2 && r.house.server.world.layout_now().gap == 20
+        assert r.reload_look() == "||appearance.focus_ring_width|true|300 ease-out"
+        r.dress("bad", "[layout]\ngap = 1\n")?
+        assert r.reload_look().starts_with("could not reload the look layer: unknown field `layout`")
+        r.close()
+    } }
+}
+
+test "the colors of a new look take their time, and a reload of the same look none" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        r.house.server.path = .Some("${r.house.dir}/config.toml")
+        let slow = "[appearance]\nfocus_ring_active_color = \"#ff0000\"\n[wallpaper]\ntransition = \"fade\"\nduration-ms = \"60000\"\n"
+        r.dress("dusk", slow)?
+        assert r.reload() == "appearance.focus_ring_active_color|" && r.house.server.world.animates() && r.house.server.world.look.own[0] != 0xffff_0000
+        assert r.house.server.options.look.own[0] == 0xffff_0000
+        r.dress("dusk", "${slow}\n")?
+        assert r.reload() == "|" && r.house.server.world.animates()
+        std.sys.Fs.write("${r.house.dir}/state/dusk/scoot.toml", b"[appearance]\nfocus_ring_active_color = \"#00ff00\"\n[wallpaper]\ntransition = \"fade\"\n")?
+        // The same name and mark: at once.
+        assert r.reload() == "appearance.focus_ring_active_color|" && !r.house.server.world.animates() && r.house.server.world.look.own[0] == 0xff00_ff00
+        r.close()
+    } }
+}
+
+test "a session's own state is a copy that goes with it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("scoot-state")?)
+        let (own, mine) = ("${dir}/own", "${dir}/scoot-look-wayland-7")
+        std.sys.Fs.create_dir(own)?
+        std.sys.Fs.write("${own}/look.json", b"{\"x\":1}")?
+        std.sys.Fs.symlink("there/dusk", "${own}/look")?
+        copy_state(.Some(own.clone()), mine)?
+        assert std.sys.Fs.read("${mine}/look.json")?.view_of().eq(b"{\"x\":1}") && std.sys.Fs.read_link("${mine}/look")? == "${own}/there/dusk"
+        assert std.sys.Fs.lstat(mine)?.mode & 0o777 == 0o700
+        // What an earlier session left is gone.
+        std.sys.Fs.write("${mine}/old", b"x")?
+        copy_state(.None, mine)?
+        assert std.sys.Fs.list(mine)?.len() == 0 && std.sys.Fs.list(own)?.len() == 2
+        // Never through a link, never another name, never a file.
+        std.sys.Fs.symlink(own, "${dir}/scoot-look-wayland-8")?
+        assert (try { copy_state(.None, "${dir}/scoot-look-wayland-8")?; "" } catch { Refused { why } => why }).contains("not a directory")
+        assert (try { copy_state(.None, own)?; "" } catch { Refused { why } => why }).contains("not a private look dir")
+        std.sys.Fs.write("${dir}/scoot-look-wayland-9", b"")?
+        assert (try { copy_state(.None, "${dir}/scoot-look-wayland-9")?; "" } catch { Refused { why } => why }).contains("not a directory")
+        assert std.sys.Fs.list(own)?.len() == 2
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "wrong wishes for another look are refused at once" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("")?
+        assert (try { r.house.server.change_look(1, "../x", .None)?; "" } catch { Refused { why } => why }).contains("a path is never a look")
+        assert (try { r.house.server.change_look(1, "dusk", .None)?; "" } catch { Refused { why } => why }).starts_with("no look state directory")
+        r.dress("dusk", LOOK)?
+        assert (try { r.house.server.change_look(1, "dusk", .Some(5))?; "" } catch { Refused { why } => why }).contains("no look is recorded yet")
+        assert r.house.server.change is .None
+        r.house.server.change = .Some(scoot.change.Change { child: scootkit.proc.Child {}, name: "linen", until_ns: std.u64.MAX })
+        assert (try { r.house.server.change_look(1, "dusk", .None)?; "" } catch { Refused { why } => why }) == "refused: a look swap (`linen`) is already running; retry when it answers"
+        r.house.server.change = .None
+        r.close()
+    } }
+}

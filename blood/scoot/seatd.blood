@@ -108,7 +108,7 @@ priv struct Calls {
     close_seat: u64 = 0, disable: u64 = 0, dispatch: u64 = 0, fd: u64 = 0, switch_to: u64 = 0
     in_fd: u64 = 0, in_dispatch: u64 = 0, in_next: u64 = 0, in_type: u64 = 0, in_done: u64 = 0, suspend: u64 = 0, resume: u64 = 0, unref: u64 = 0
     keyboard: u64 = 0, key: u64 = 0, key_state: u64 = 0
-    pointer: u64 = 0, dx: u64 = 0, dy: u64 = 0, ax: u64 = 0, ay: u64 = 0, button: u64 = 0, button_state: u64 = 0, has_axis: u64 = 0, scroll: u64 = 0, fine: u64 = 0
+    pointer: u64 = 0, dx: u64 = 0, dy: u64 = 0, raw_x: u64 = 0, raw_y: u64 = 0, ax: u64 = 0, ay: u64 = 0, button: u64 = 0, button_state: u64 = 0, has_axis: u64 = 0, scroll: u64 = 0, fine: u64 = 0
 }
 
 pub struct Seat { calls: Calls, page: scoot.drm.Page, seat: u64, input: u64, pub awake: bool = false }
@@ -133,7 +133,7 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
         close_seat: find(l, c"libseat_close_seat")?, disable: find(l, c"libseat_disable_seat")?, dispatch: find(l, c"libseat_dispatch")?, fd: find(l, c"libseat_get_fd")?, switch_to: find(l, c"libseat_switch_session")?
         in_fd: find(i, c"libinput_get_fd")?, in_dispatch: find(i, c"libinput_dispatch")?, in_next: find(i, c"libinput_get_event")?, in_type: find(i, c"libinput_event_get_type")?, in_done: find(i, c"libinput_event_destroy")?, suspend: find(i, c"libinput_suspend")?, resume: find(i, c"libinput_resume")?, unref: find(i, c"libinput_unref")?
         keyboard: find(i, c"libinput_event_get_keyboard_event")?, key: find(i, c"libinput_event_keyboard_get_key")?, key_state: find(i, c"libinput_event_keyboard_get_key_state")?
-        pointer: find(i, c"libinput_event_get_pointer_event")?, dx: find(i, c"libinput_event_pointer_get_dx")?, dy: find(i, c"libinput_event_pointer_get_dy")?, ax: find(i, c"libinput_event_pointer_get_absolute_x_transformed")?, ay: find(i, c"libinput_event_pointer_get_absolute_y_transformed")?
+        pointer: find(i, c"libinput_event_get_pointer_event")?, dx: find(i, c"libinput_event_pointer_get_dx")?, dy: find(i, c"libinput_event_pointer_get_dy")?, raw_x: find(i, c"libinput_event_pointer_get_dx_unaccelerated")?, raw_y: find(i, c"libinput_event_pointer_get_dy_unaccelerated")?, ax: find(i, c"libinput_event_pointer_get_absolute_x_transformed")?, ay: find(i, c"libinput_event_pointer_get_absolute_y_transformed")?
         button: find(i, c"libinput_event_pointer_get_button")?, button_state: find(i, c"libinput_event_pointer_get_button_state")?
         has_axis: find(i, c"libinput_event_pointer_has_axis")?, scroll: find(i, c"libinput_event_pointer_get_scroll_value")?, fine: find(i, c"libinput_event_pointer_get_scroll_value_v120")?
     }
@@ -227,7 +227,7 @@ priv fn Seat.translate(s: Seat, e: u64, width: u32, height: u32) -> Option<scoot
     if what < 400 || what > 406 || what == 403 { return .None }
     let p = Libs.object(s.calls.pointer, e)
     match what {
-        400 => .Some(.Move { dx: Libs.real(s.calls.dx, p), dy: Libs.real(s.calls.dy, p) })
+        400 => .Some(.Move { dx: Libs.real(s.calls.dx, p), dy: Libs.real(s.calls.dy, p), raw_x: Libs.real(s.calls.raw_x, p), raw_y: Libs.real(s.calls.raw_y, p) })
         401 => .Some(.Point { x: Libs.real_of(s.calls.ax, p, width), y: Libs.real_of(s.calls.ay, p, height) })
         402 => {
             let button = Libs.code(s.calls.button, p)

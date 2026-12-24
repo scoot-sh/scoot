@@ -10,6 +10,11 @@ comes with it. That belongs to one version of Blood, so it is not copied here;
 `sh .claude/skills/find-blood-skill/find-skill` says where it is. Agents start from
 the skill `find-blood-skill`.
 
+`nix develop .#blood` has the compiler, on Linux and macOS. `scripts/update-blood`
+moves the repository to the newest release: it writes the pin, locks the
+packages again and checks the code, which takes under a minute. Then run the tests
+on Linux. On a Mac `blood check` works, and tests that need Linux do not.
+
 Run tests from inside a package, such as `scootbar/`:
 
     blood test . --timeout 20
@@ -25,6 +30,8 @@ After changing a package's dependencies, run `blood pkg lock` in this folder.
 - A package that uses one with FFI needs `allow_ffi: true` in its `Dep`, and the
   same symbols in its own `package.blood`. Without the first, the error speaks
   of a missing capability.
+- `provide { std.sys.Clock.Test }`, not `std.sys.Clock = std.sys.Clock.Test`: since
+  0.0.22 only the first lets a test set the clock.
 - Two packages of the workspace cannot define the same name.
 - `copy` is a reserved word. Closures cannot be kept in locals.
 - A pattern cannot bind by `mut`: to change what an `Option` holds, keep it in a

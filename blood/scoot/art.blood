@@ -1,0 +1,154 @@
+/// The small pictures that window frames are put together from: corners of
+/// frames, shadows and glows. Kept as long as they are of use; the next one
+/// takes the memory of the one longest out of use.
+namespace scoot.art
+
+/// What is on a picture. All sizes are the output's own pixels.
+@derive(Copy, Eq)
+pub enum Sketch {
+    /// A corner of the frame around a window: `w` by `h` from its outer
+    /// corner, the window's own corner at (`dx`, `dy`). `fill` is how much of
+    /// the window's corner is the frame's color too.
+    Frame { radius: i64, thick: i64, profile: scoot.corner.Profile, dx: i64, dy: i64, fill: i64, w: i64, h: i64 }
+    /// What of a window's corner the frame around it takes back.
+    Fringe { radius: i64, profile: scoot.corner.Profile }
+    Shade { radius: i64, profile: scoot.corner.Profile, scale: i64, style: scoot.shade.Style, side: scoot.shade.Side }
+    Glow { radius: i64, scale: i64, strength: f32, reach: i64, side: scoot.shade.Side }
+}
+
+/// Which corner, or which side: 1 is mirrored left to right, 2 top to bottom.
+pub struct Image {
+    pub id: u64
+    pub of: Sketch
+    pub flip: u32
+    /// Premultiplied.
+    pub color: u32
+    pub w: i64
+    pub h: i64
+    pub pixels: Vec<u8> = []
+    priv used: u64 = 0
+}
+
+pub struct Art {
+    pub images: Vec<Image> = []
+    pub masks: Vec<scoot.corner.Mask> = []
+    priv frame: u64 = 0
+    priv last: u64 = 0
+}
+
+/// More are kept only while one frame needs them.
+const KEPT: u64 = 48
+const MASKS: u64 = 8
+
+pub fn Art.new() -> Art { Art {} }
+
+/// A frame begins: from here on nothing it uses is given up.
+pub fn Art.begin(mut a: Art) { a.frame += 1 }
+
+pub fn Art.find(a: Art, id: u64) -> Option<u64> { a.images.find_index({ i => i.id == id }) }
+
+/// The mask, made if need be: where it is.
+pub fn Art.mask(mut a: Art, radius: i64, beyond: i64, profile: scoot.corner.Profile) -> u64 {
+    let (whole, apart) = (radius + beyond, if profile is .Continuous { beyond } else { 0 })
+    if a.masks.find_index({ m => m.radius == whole && m.beyond == apart && m.profile == profile }) is .Some(i) {
+        a.masks[i].used = a.frame
+        return i
+    }
+    let new = scoot.corner.Mask.new(radius, beyond, profile)
+    new.used = a.frame
+    if a.masks.len() >= MASKS {
+        let old: u64 = 0
+        for i in 0..a.masks.len() { if a.masks[i].used < a.masks[old].used { old = i } }
+        if a.masks[old].used < a.frame { a.masks[old] = new; return old }
+    }
+    a.masks.push(new)
+    a.masks.len() - 1
+}
+
+/// The picture of `s`, painted if there is none: where it is.
+pub fn Art.image(mut a: Art, s: Sketch, flip: u32, color: u32) -> u64 {
+    if a.images.find_index({ i => i.color == color && i.flip == flip && i.of == s }) is .Some(i) {
+        a.images[i].used = a.frame
+        return i
+    }
+    let at = a.images.len()
+    if at >= KEPT {
+        let old: u64 = 0
+        for i in 0..at { if a.images[i].used < a.images[old].used { old = i } }
+        if a.images[old].used < a.frame { at = old }
+    }
+    a.last += 1
+    let (w, h) = size_of(s, flip)
+    let bytes = (w * h * 4).to_u64()
+    if at == a.images.len() { a.images.push(Image { id: 0, of: s, flip, color, w, h }) }
+    let (id, frame) = (a.last, a.frame)
+    a.images[at].id = id
+    a.images[at].of = s
+    a.images[at].flip = flip
+    a.images[at].color = color
+    a.images[at].w = w
+    a.images[at].h = h
+    a.images[at].used = frame
+    a.images[at].pixels.clear()
+    a.images[at].pixels.resize_u8(bytes, 0)
+    a.paint(at, s, flip, color, w, h)
+    at
+}
+
+/// No window has a frame that needs any.
+pub fn Art.clear(mut a: Art) {
+    if a.images.len() > 0 { a.images = [] }
+    if a.masks.len() > 0 { a.masks = [] }
+}
+
+priv fn size_of(s: Sketch, flip: u32) -> (i64, i64) {
+    match s {
+        .Frame { w, h, .. } => (w, h)
+        .Fringe { radius, .. } => (radius, radius)
+        .Shade { radius, scale, style, side, .. } => scoot.shade.Cast.new(style, scale, radius).size(side, flip)
+        .Glow { radius, reach, side, .. } => match side { .Corner => (radius + reach, radius + reach), .Across => (1, reach), .Along => (reach, 1) }
+    }
+}
+
+priv fn Art.paint(mut a: Art, at: u64, s: Sketch, flip: u32, color: u32, w: i64, h: i64) {
+    let (right, low) = (flip & 1 != 0, flip & 2 != 0)
+    match s {
+        .Frame { radius, thick, profile, dx, dy, fill, .. } => {
+            let (inner, outer) = (a.mask(radius, 0, profile), a.mask(radius, thick, profile))
+            for y in 0..h { for x in 0..w { a.put(at, w, h, x, y, right, low, frame_at(a.masks[inner], a.masks[outer], color, dx, dy, fill, x, y)) } }
+        }
+        .Fringe { radius, profile } => {
+            let m = a.mask(radius, 0, profile)
+            for y in 0..h { for x in a.masks[m].any(y)..w { a.put(at, w, h, x, y, right, low, share_of(color, 255 - a.masks[m].covered(x, y))) } }
+        }
+        .Shade { radius, profile, scale, style, side } => {
+            let cast = scoot.shade.Cast.new(style, scale, radius)
+            let m = a.mask(radius, 0, profile)
+            for y in 0..h { for x in 0..w { a.put(at, w, h, x, y, false, false, scoot.shade.shaded(color, cast.share(a.masks[m], side, flip, x, y))) } }
+        }
+        .Glow { radius, scale, strength, reach, side } => for y in 0..h { for x in 0..w { a.put(at, w, h, x, y, false, false, scoot.shade.shaded(color, scoot.shade.glow_share(radius, scale, strength, reach, side, flip, x, y))) } }
+    }
+}
+
+@inline
+priv fn Art.put(mut a: Art, at: u64, w: i64, h: i64, x: i64, y: i64, right: bool, low: bool, color: u32) {
+    let (px, py) = (if right { w - 1 - x } else { x }, if low { h - 1 - y } else { y })
+    a.images[at].pixels.put_u32_le(((py * w + px) * 4).to_u64(), color)
+}
+
+/// One pixel of a frame, counted from its outer corner.
+priv fn frame_at(inner: scoot.corner.Mask, outer: scoot.corner.Mask, color: u32, dx: i64, dy: i64, fill: i64, x: i64, y: i64) -> u32 {
+    let (ix, iy) = (x - dx, y - dy)
+    // Through a frame that is not solid its own edge would show twice.
+    let cut = if color >> 24 < 255 { inner.full(iy) } else { inner.any(iy) }
+    if iy >= 0 && ix >= cut && (ix >= fill || iy >= fill) { return 0 }
+    share_of(color, outer.covered(x, y))
+}
+
+/// So many 255ths of a color.
+pub fn share_of(color: u32, part: u32) -> u32 {
+    if part == 255 { return color }
+    let out: u32 = 0
+    for i in 0u32..4 { out |= ((color >> i * 8 & 255) * part + 127) / 255 << i * 8 }
+    out
+}

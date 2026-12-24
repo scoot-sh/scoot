@@ -1,0 +1,293 @@
+// Made from xml/wlr-output-management-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwlr_output_manager_v1
+
+pub const VERSION: u32 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateConfiguration { id: u32, serial: u32 }
+    Stop
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CreateConfiguration { id: m.fresh(body, table)?, serial: m.uint(body)? }
+        1 => .Stop
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_head(mut out: scoot.wire.Out, to: scoot.wire.To, head: u32) {
+    out.begin(to.id, 0)
+    out.uint(head)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32) {
+    out.begin(to.id, 1)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+namespace scoot.zwlr_output_head_v1
+
+pub const VERSION: u32 = 4
+pub const ADAPTIVE_SYNC_STATE_DISABLED: u32 = 0
+pub const ADAPTIVE_SYNC_STATE_ENABLED: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Release
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        0 => 3
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Release
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_name(mut out: scoot.wire.Out, to: scoot.wire.To, name: [u8]) {
+    out.begin(to.id, 0)
+    out.text(name)
+    out.end()
+}
+
+pub fn send_description(mut out: scoot.wire.Out, to: scoot.wire.To, description: [u8]) {
+    out.begin(to.id, 1)
+    out.text(description)
+    out.end()
+}
+
+pub fn send_physical_size(mut out: scoot.wire.Out, to: scoot.wire.To, width: i32, height: i32) {
+    out.begin(to.id, 2)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn send_mode(mut out: scoot.wire.Out, to: scoot.wire.To, mode: u32) {
+    out.begin(to.id, 3)
+    out.uint(mode)
+    out.end()
+}
+
+pub fn send_enabled(mut out: scoot.wire.Out, to: scoot.wire.To, enabled: i32) {
+    out.begin(to.id, 4)
+    out.int(enabled)
+    out.end()
+}
+
+pub fn send_current_mode(mut out: scoot.wire.Out, to: scoot.wire.To, mode: u32) {
+    out.begin(to.id, 5)
+    out.uint(mode)
+    out.end()
+}
+
+pub fn send_position(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32, y: i32) {
+    out.begin(to.id, 6)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn send_transform(mut out: scoot.wire.Out, to: scoot.wire.To, transform: i32) {
+    out.begin(to.id, 7)
+    out.int(transform)
+    out.end()
+}
+
+pub fn send_scale(mut out: scoot.wire.Out, to: scoot.wire.To, scale: i32) {
+    out.begin(to.id, 8)
+    out.int(scale)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 9)
+    out.end()
+}
+
+pub fn send_make(mut out: scoot.wire.Out, to: scoot.wire.To, make: [u8]) {
+    if to.version < 2 { return }
+    out.begin(to.id, 10)
+    out.text(make)
+    out.end()
+}
+
+pub fn send_model(mut out: scoot.wire.Out, to: scoot.wire.To, model: [u8]) {
+    if to.version < 2 { return }
+    out.begin(to.id, 11)
+    out.text(model)
+    out.end()
+}
+
+pub fn send_serial_number(mut out: scoot.wire.Out, to: scoot.wire.To, serial_number: [u8]) {
+    if to.version < 2 { return }
+    out.begin(to.id, 12)
+    out.text(serial_number)
+    out.end()
+}
+
+pub fn send_adaptive_sync(mut out: scoot.wire.Out, to: scoot.wire.To, state: u32) {
+    if to.version < 4 { return }
+    out.begin(to.id, 13)
+    out.uint(state)
+    out.end()
+}
+
+namespace scoot.zwlr_output_mode_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Release
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        0 => 3
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Release
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_size(mut out: scoot.wire.Out, to: scoot.wire.To, width: i32, height: i32) {
+    out.begin(to.id, 0)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn send_refresh(mut out: scoot.wire.Out, to: scoot.wire.To, refresh: i32) {
+    out.begin(to.id, 1)
+    out.int(refresh)
+    out.end()
+}
+
+pub fn send_preferred(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 3)
+    out.end()
+}
+
+namespace scoot.zwlr_output_configuration_v1
+
+pub const VERSION: u32 = 4
+pub const ERROR_ALREADY_CONFIGURED_HEAD: u32 = 1
+pub const ERROR_UNCONFIGURED_HEAD: u32 = 2
+pub const ERROR_ALREADY_USED: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    EnableHead { id: u32, head: scoot.wire.Ref }
+    DisableHead { head: scoot.wire.Ref }
+    Apply
+    Test
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .EnableHead { id: m.fresh(body, table)?, head: m.object(body, table, .ZwlrOutputHeadV1)? }
+        1 => .DisableHead { head: m.object(body, table, .ZwlrOutputHeadV1)? }
+        2 => .Apply
+        3 => .Test
+        4 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_succeeded(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_failed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+pub fn send_cancelled(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+namespace scoot.zwlr_output_configuration_head_v1
+
+pub const VERSION: u32 = 4
+pub const ERROR_ALREADY_SET: u32 = 1
+pub const ERROR_INVALID_MODE: u32 = 2
+pub const ERROR_INVALID_CUSTOM_MODE: u32 = 3
+pub const ERROR_INVALID_TRANSFORM: u32 = 4
+pub const ERROR_INVALID_SCALE: u32 = 5
+pub const ERROR_INVALID_ADAPTIVE_SYNC_STATE: u32 = 6
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetMode { mode: scoot.wire.Ref }
+    SetCustomMode { width: i32, height: i32, refresh: i32 }
+    SetPosition { x: i32, y: i32 }
+    SetTransform { transform: i32 }
+    SetScale { scale: i32 }
+    SetAdaptiveSync { state: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        5 => 4
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .SetMode { mode: m.object(body, table, .ZwlrOutputModeV1)? }
+        1 => .SetCustomMode { width: m.int(body)?, height: m.int(body)?, refresh: m.int(body)? }
+        2 => .SetPosition { x: m.int(body)?, y: m.int(body)? }
+        3 => .SetTransform { transform: m.int(body)? }
+        4 => .SetScale { scale: m.int(body)? }
+        5 => .SetAdaptiveSync { state: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
