@@ -1,0 +1,145 @@
+// Made from xml/wlr-data-control-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwlr_data_control_manager_v1
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateDataSource { id: u32 }
+    GetDataDevice { id: u32, seat: scoot.wire.Ref }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CreateDataSource { id: m.fresh(body, table)? }
+        1 => .GetDataDevice { id: m.fresh(body, table)?, seat: m.object(body, table, .WlSeat)? }
+        2 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwlr_data_control_device_v1
+
+pub const VERSION: u32 = 2
+pub const ERROR_USED_SOURCE: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetSelection { source: scoot.wire.Ref }
+    Destroy
+    SetPrimarySelection { source: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        2 => 2
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .SetSelection { source: m.maybe(body, table, .ZwlrDataControlSourceV1)? }
+        1 => .Destroy
+        2 => .SetPrimarySelection { source: m.maybe(body, table, .ZwlrDataControlSourceV1)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_data_offer(mut out: scoot.wire.Out, to: scoot.wire.To, id: u32) {
+    out.begin(to.id, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn send_selection(mut out: scoot.wire.Out, to: scoot.wire.To, id: u32) {
+    out.begin(to.id, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+pub fn send_primary_selection(mut out: scoot.wire.Out, to: scoot.wire.To, id: u32) {
+    if to.version < 2 { return }
+    out.begin(to.id, 3)
+    out.uint(id)
+    out.end()
+}
+
+namespace scoot.zwlr_data_control_source_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_INVALID_OFFER: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Offer { mime_type: scoot.wire.Span }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Offer { mime_type: m.text(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_send(mut out: scoot.wire.Out, to: scoot.wire.To, mime_type: [u8], fd: i32) {
+    out.begin(to.id, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn send_cancelled(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.zwlr_data_control_offer_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Receive { mime_type: scoot.wire.Span, fd: i32 }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Receive { mime_type: m.text(body)?, fd: m.descriptor(fds)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_offer(mut out: scoot.wire.Out, to: scoot.wire.To, mime_type: [u8]) {
+    out.begin(to.id, 0)
+    out.text(mime_type)
+    out.end()
+}

@@ -235,6 +235,11 @@ priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
+        // It kept us waiting with a selection, and has room now.
+        if !gone && s.world.clients[i].owed {
+            s.world.serve(i.to_u32())
+            gone = !s.flush(i)
+        }
         if gone || s.world.clients[i].failed { s.hang_up(i) }
     }
     for fd in s.world.closing {
@@ -245,7 +250,7 @@ priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
 }
 
 /// False when the client is gone or hopelessly behind.
-priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys } {
+priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, std.os.Libc } {
     let at = s.lines[i].sent
     let end = s.world.clients[i].out.bytes.len()
     let next: u64 = 0
@@ -265,7 +270,11 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys } {
             s.message.send(s.lines[i].fd, s.world.clients[i].out.bytes.view_range(at, to), fd)?.to_i64()
         } catch { std.os.Errno { code } => if code == std.os.EINTR { continue } else if code == std.os.EAGAIN { 0 } else { return false } }
         if sent == 0 { break }
-        if fd >= 0 { next += 1 }
+        if fd >= 0 {
+            // The client has its own copy now.
+            if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = false }
+            next += 1
+        }
         at += sent.to_u64()
     }
     s.lines[i].stuck = at < end
@@ -280,7 +289,7 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys } {
         s.world.clients[i].out.bytes.copy_within(0, at, end - at)
         s.world.clients[i].out.bytes.truncate(end - at)
         let kept: Vec<scoot.wire.Passed> = []
-        for p in s.world.clients[i].out.passed { if p.at >= at { kept.push(scoot.wire.Passed { at: p.at - at, fd: p.fd }) } }
+        for p in s.world.clients[i].out.passed { if p.at >= at { kept.push(scoot.wire.Passed { at: p.at - at, ..p }) } }
         s.world.clients[i].out.passed = kept
         s.lines[i].sent = 0
     }
@@ -290,7 +299,7 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys } {
 priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
     if s.lines[i].fd < 0 { return }
     scoot.sys.close(s.lines[i].fd)
-    for fd in s.lines[i].fds { if fd >= 0 { scoot.sys.close(fd) } }
+    for fd in s.lines[i].fds { if fd != -1 { scoot.sys.close(scoot.wire.number(fd)) } }
     s.lines[i] = Line {}
     s.world.part(i.to_u32())
 }

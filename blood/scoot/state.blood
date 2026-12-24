@@ -24,7 +24,7 @@ pub struct Buffer {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor }
+pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor, Icon }
 
 /// The part of a buffer a viewport shows, in 256ths of a surface pixel.
 @derive(Copy, Eq)
@@ -136,7 +136,11 @@ pub struct Client {
     pub outputs: Vec<u32> = []
     /// xdg-output's objects.
     pub sizes: Vec<u32> = []
-    pub data_devices: Vec<u32> = []
+    pub sources: Vec<Source> = []
+    pub devices: Vec<Device> = []
+    pub offers: Vec<Offer> = []
+    /// Some device is owed a selection.
+    pub owed: bool = false
     pub boards: Vec<Board> = []
     pub watches: Vec<Watch> = []
     /// The last input it was sent, which allows it to open a menu.
@@ -188,6 +192,8 @@ pub struct World {
     priv last_shell: u64 = 0
     priv last_window: u64 = 0
     pub seat: Seat = Seat {}
+    /// What was copied last, and what was selected last.
+    pub picks: [Pick; 2] = [Pick {}; 2]
     /// Surfaces that wait for a frame.
     pub waiting: Vec<Spot> = []
     // What `settle` still has to work out.
@@ -291,8 +297,14 @@ pub fn World.part(mut w: World, c: u32) {
     let gone: u32 = 0
     for p in w.clients[c].pools { if p.fd >= 0 { w.closing.push(p.fd); gone += 1 } }
     w.pools -= gone
+    // Never sent, so still ours.
+    for p in w.clients[c].out.passed { if p.given { w.closing.push(p.fd) } }
+    let had: Vec<Pick> = []
+    for i in 0..w.clients[c].sources.len() { if w.clients[c].sources[i].key != 0 { had.push(Pick { client: c, source: i.to_u32(), key: w.clients[c].sources[i].key }) } }
+    if w.seat.drag is .Some(d) && (d.client == c || d.over.client == c) { drag_loses(mut w, d, c) }
     w.clients[c] = Client {}
     w.seat.forget_client(c)
+    for p in had { w.miss(p) }
     w.moved = true
     w.relayout = true
 }

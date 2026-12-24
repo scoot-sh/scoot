@@ -18,6 +18,10 @@ pub struct Seat {
     /// The layer surface that was clicked and may have the keyboard for it.
     pub clicked: u64 = 0
     pub cursor: Cursor = .Default
+    pub drag: Option<Drag> = .None
+    /// The press that began while no button was down, and whom it went to.
+    pub press: u32 = 0
+    pub press_client: u32 = NONE
 }
 
 @derive(Copy, Eq)
@@ -33,6 +37,7 @@ pub fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffffffff).to_u32() }
 pub fn Seat.forget_client(mut s: Seat, c: u32) {
     if s.keyboard.client == c { s.keyboard = Spot {} }
     if s.pointer.client == c { s.pointer = Spot {}; s.cursor = .Default }
+    if s.press_client == c { s.press_client = NONE }
 }
 
 pub fn Seat.forget(mut s: Seat, spot: Spot) {
@@ -94,11 +99,8 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
     if !next.is_some() { return }
     let c = next.client
     if old.client != c {
-        // The clipboard belongs to who has the keyboard; there is none yet.
-        for i in 0..w.clients[c].data_devices.len() {
-            let to = w.to(c, w.clients[c].data_devices[i])
-            scoot.wl_data_device.send_selection(mut w.clients[c].out, to, 0)
-        }
+        // The clipboard belongs to who has the keyboard.
+        w.offer_all(c)
     }
     for i in 0..w.clients[c].keyboards.len() { enter_keyboard(mut w, c, w.clients[c].keyboards[i]) }
 }
@@ -170,29 +172,36 @@ priv fn enter_pointer(mut w: World, c: u32, id: u32, serial: u32) {
     w.sent_input(c, serial)
 }
 
+/// What is under the pointer.
+priv fn aim(mut w: World) -> Spot {
+    let .Some(h) = w.under(w.seat.x, w.seat.y, .All) else { return Spot {} }
+    // With a menu up only its client has the pointer.
+    if w.menu() is .Some(i) && h.spot.client != w.popups[i].client { return Spot {} }
+    w.seat.origin_x = h.x.to_f64()
+    w.seat.origin_y = h.y.to_f64()
+    h.spot
+}
+
+priv fn leave_pointer(mut w: World) {
+    let old = w.seat.pointer
+    if !w.has_id(old) { return }
+    let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
+    let serial = w.next_serial()
+    for i in 0..w.clients[c].pointers.len() {
+        let to = w.to(c, w.clients[c].pointers[i])
+        scoot.wl_pointer.send_leave(mut w.clients[c].out, to, serial, surface)
+        scoot.wl_pointer.send_frame(mut w.clients[c].out, to)
+    }
+}
+
 /// Finds what is under the pointer and tells who lost it and who has it.
 /// True when it changed hands.
 priv fn refocus_pointer(mut w: World) -> bool {
     let old = w.seat.pointer
-    if w.seat.buttons.len() > 0 && w.has_id(old) { return false }
-    let hit = w.under(w.seat.x, w.seat.y, .All)
-    let next = if hit is .Some(h) { h.spot } else { Spot {} }
-    // With a menu up only its client has the pointer.
-    if w.menu() is .Some(i) && next.client != w.popups[i].client { next = Spot {} }
-    if hit is .Some(h) {
-        w.seat.origin_x = h.x.to_f64()
-        w.seat.origin_y = h.y.to_f64()
-    }
+    if w.seat.drag is .Some(_) || w.seat.buttons.len() > 0 && w.has_id(old) { return false }
+    let next = aim(mut w)
     if next == old { return false }
-    if w.has_id(old) {
-        let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
-        let serial = w.next_serial()
-        for i in 0..w.clients[c].pointers.len() {
-            let to = w.to(c, w.clients[c].pointers[i])
-            scoot.wl_pointer.send_leave(mut w.clients[c].out, to, serial, surface)
-            scoot.wl_pointer.send_frame(mut w.clients[c].out, to)
-        }
-    }
+    leave_pointer(mut w)
     if old.client != next.client { w.seat.cursor = .Default }
     w.seat.pointer = next
     if next.is_some() {
@@ -207,6 +216,7 @@ pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
     let all = w.logical()
     w.seat.x = std.num.clamp(x, 0.0, std.num.max(all.w - 1, 0).to_f64())
     w.seat.y = std.num.clamp(y, 0.0, std.num.max(all.h - 1, 0).to_f64())
+    if w.seat.drag is .Some(_) { w.drag_to(time); return }
     if refocus_pointer(mut w) { return }
     let at = w.seat.pointer
     if !w.has_id(at) { return }
@@ -220,8 +230,9 @@ pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
 
 pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     if w.seat.buttons.contains(button) == down { return }
+    let first = down && w.seat.buttons.is_empty()
     if down {
-        if w.seat.buttons.is_empty() { click(mut w) }
+        if first { click(mut w); w.seat.press_client = NONE }
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
     let at = w.seat.pointer
@@ -234,7 +245,9 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
             scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
         }
         w.sent_input(at.client, serial)
+        if first { w.seat.press = serial; w.seat.press_client = at.client }
     }
+    if w.seat.buttons.is_empty() { w.drop_drag() }
     // Let go: whatever is under it now gets it.
     if !down && w.seat.buttons.is_empty() { let _ = refocus_pointer(mut w) }
 }

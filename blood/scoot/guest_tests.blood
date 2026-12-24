@@ -21,7 +21,14 @@ pub struct Guest {
     told: Vec<(u32, i64, i64, u32)> = []
     /// What it heard since last asked: object, opcode, first word.
     heard: Vec<(u32, u32, u32)> = []
-    keymaps: u64 = 0
+    /// What each device says there is to paste: device, which, offer.
+    clips: Vec<(u32, u64, u32)> = []
+    /// The types of each offer.
+    offers: Vec<(u32, Vec<Vec<u8>>)> = []
+    /// Data devices something is dragged over.
+    over: Vec<u32> = []
+    /// Descriptors it was asked to write to.
+    asked: Vec<i32> = []
 }
 
 @derive(Eq)
@@ -94,6 +101,9 @@ fn Guest.drop(mut g: Guest, id: u32) {
     g.told.retain { x => x.0 != id }
     g.spaces.retain { x => x.id != id }
     g.tops.retain { x => x.id != id }
+    g.clips.retain { x => x.0 != id }
+    g.offers.retain { x => x.0 != id }
+    g.over.retain { x => x != id }
     if id >= scoot.wire.SERVER { g.made[id - scoot.wire.SERVER] = scoot.wire.Object {} } else if id.to_u64() < g.spent.len() { g.spent[id] = true }
 }
 
@@ -123,8 +133,12 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
     let all = scoot.wire.Out {}
     std.mem.swap(mut all.bytes, mut w.clients[g.c].out.bytes)
     std.mem.swap(mut all.passed, mut w.clients[g.c].out.passed)
-    for p in all.passed { if p.fd != w.keymap { return "a stray descriptor" } }
+    let given: u64 = 0
+    g.asked.clear()
+    // Sent, it is the server's to close; here the test does it.
+    for p in all.passed { if p.given { given += 1; w.closing.push(p.fd); g.asked.push(p.fd) } else if p.fd != w.keymap { return "a stray descriptor" } }
     let maps: u64 = 0
+    let sends: u64 = 0
     g.heard.clear()
     g.released.clear()
     let at: u64 = 0
@@ -136,12 +150,13 @@ pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
         let body = all.bytes.view_range(at + 8, at + size)
         g.heard.push((object, head & 0xffff, if body.len() >= 4 { word(body, 0) } else { 0 }))
         if g.kind(object) is .WlKeyboard && head & 0xffff == 0 { maps += 1 }
+        if g.kind(object) is .WlDataSource && head & 0xffff == 1 || g.kind(object) is .ZwpPrimarySelectionSourceV1 | .ZwlrDataControlSourceV1 | .ExtDataControlSourceV1 && head & 0xffff == 0 { sends += 1 }
         let why = g.take(object, head & 0xffff, body)
         if !why.is_empty() { return "${why} (${g.kind(object)} ${object}, event ${head & 0xffff})" }
         if g.kind(object) is .WlDisplay && head & 0xffff == 0 { return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
         at += size
     }
-    if maps != all.passed.len() { return "a keymap without its descriptor" }
+    if maps + sends != all.passed.len() || sends != given { return "an event without its descriptor" }
     ""
 }
 
@@ -165,6 +180,7 @@ fn Guest.take(mut g: Guest, object: u32, opcode: u32, body: [u8]) -> str {
         if letter == 's' || letter == 'a' {
             let len = x.to_u64()
             if at + (len + 3) / 4 * 4 > body.len() { return "too short" }
+            if letter == 's' && maybe && len == 0 { maybe = false; continue }
             if letter == 's' && (len == 0 || body[at + len - 1] != 0 || body.find_byte(at, at + len - 1, 0) != at + len - 1) { return "a string without its end" }
             text = scoot.wire.Span { at, len: if letter == 's' { len - 1 } else { len } }
             at += (len + 3) / 4 * 4
@@ -209,6 +225,25 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.inside.retain { k => k.0 != object }
         }
         (.WlKeyboard, 3) | (.WlPointer, 2) | (.WlPointer, 3) | (.WlPointer, 4) => if !g.inside.any({ k => k.0 == object }) { return "input outside of every surface" }
+        (.WlDataDevice, 0) | (.ZwpPrimarySelectionDeviceV1, 0) | (.ZwlrDataControlDeviceV1, 0) | (.ExtDataControlDeviceV1, 0) => g.offers.push((x[0], []))
+        (.WlDataOffer, 0) | (.ZwpPrimarySelectionOfferV1, 0) | (.ZwlrDataControlOfferV1, 0) | (.ExtDataControlOfferV1, 0) => {
+            let .Some(i) = g.offers.find_index({ k => k.0 == object }) else { return "a type of nothing" }
+            g.offers[i].1.push(copied(text))
+        }
+        (.WlDataDevice, 5) | (.ZwpPrimarySelectionDeviceV1, 1) | (.ZwlrDataControlDeviceV1, 1) | (.ZwlrDataControlDeviceV1, 3) | (.ExtDataControlDeviceV1, 1) | (.ExtDataControlDeviceV1, 3) => {
+            let which: u64 = if kind is .ZwpPrimarySelectionDeviceV1 || opcode == 3 { 1 } else { 0 }
+            if x[0] != 0 && !g.offers.any({ k => k.0 == x[0] }) { return "a selection it was not offered" }
+            g.clips.retain { k => k.0 != object || k.1 != which }
+            g.clips.push((object, which, x[0]))
+        }
+        (.WlDataDevice, 1) => {
+            if g.over.contains(object) { return "dragged over it twice" }
+            g.over.push(object)
+        }
+        (.WlDataDevice, 2) | (.WlDataDevice, 3) | (.WlDataDevice, 4) => {
+            if !g.over.contains(object) { return "a drag that is not there" }
+            if opcode == 2 { g.over.retain { k => k != object } }
+        }
         (.WlSurface, 0) => {
             if g.shown.contains((object, x[0])) { return "on the output twice" }
             g.shown.push((object, x[0]))
@@ -273,12 +308,15 @@ pub const CLIPBOARD: u32 = 15
 pub const SEAT: u32 = 16
 pub const SCREEN: u32 = 17
 pub const ICONS: u32 = 18
-pub const KEYBOARD: u32 = 19
-pub const POINTER: u32 = 20
-pub const POOL: u32 = 21
+pub const PRIMARY: u32 = 19
+pub const OLD_MANAGER: u32 = 20
+pub const MANAGER: u32 = 21
+pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
+pub const POINTER: u32 = KEYBOARD + 1
+pub const POOL: u32 = KEYBOARD + 2
 /// 100 x 100 with alpha, 50 x 40 without.
-pub const BIG: u32 = 22
-pub const SMALL: u32 = 23
+pub const BIG: u32 = KEYBOARD + 3
+pub const SMALL: u32 = KEYBOARD + 4
 /// The first one free.
 pub const NEXT: u32 = SMALL + 1
 

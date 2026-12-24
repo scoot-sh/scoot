@@ -2,6 +2,64 @@
 
 namespace scoot.ask
 
+pub fn ext_data_control_manager_v1_create_data_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn ext_data_control_manager_v1_get_data_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn ext_data_control_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn ext_data_control_device_v1_set_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.end()
+}
+
+pub fn ext_data_control_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_data_control_device_v1_set_primary_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 2)
+    out.uint(source)
+    out.end()
+}
+
+pub fn ext_data_control_source_v1_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn ext_data_control_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_data_control_offer_v1_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn ext_data_control_offer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
 pub fn ext_foreign_toplevel_list_v1_stop(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
     out.end()
@@ -78,6 +136,59 @@ pub fn wp_fractional_scale_manager_v1_get_fractional_scale(mut out: scoot.wire.O
 
 pub fn wp_fractional_scale_v1_destroy(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_manager_v1_create_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_manager_v1_get_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_v1_set_selection(mut out: scoot.wire.Out, of: u32, source: u32, serial: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwp_primary_selection_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_primary_selection_offer_v1_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn zwp_primary_selection_offer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwp_primary_selection_source_v1_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn zwp_primary_selection_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
     out.end()
 }
 
@@ -195,7 +306,7 @@ pub fn wl_buffer_destroy(mut out: scoot.wire.Out, of: u32) {
 pub fn wl_data_offer_accept(mut out: scoot.wire.Out, of: u32, serial: u32, mime_type: [u8]) {
     out.begin(of, 0)
     out.uint(serial)
-    out.text(mime_type)
+    out.maybe_text(mime_type)
     out.end()
 }
 
@@ -574,6 +685,64 @@ pub fn wl_fixes_ack_global_remove(mut out: scoot.wire.Out, of: u32, registry: u3
     out.begin(of, 2)
     out.uint(registry)
     out.uint(name)
+    out.end()
+}
+
+pub fn zwlr_data_control_manager_v1_create_data_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn zwlr_data_control_manager_v1_get_data_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwlr_data_control_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwlr_data_control_device_v1_set_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.end()
+}
+
+pub fn zwlr_data_control_device_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_data_control_device_v1_set_primary_selection(mut out: scoot.wire.Out, of: u32, source: u32) {
+    out.begin(of, 2)
+    out.uint(source)
+    out.end()
+}
+
+pub fn zwlr_data_control_source_v1_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn zwlr_data_control_source_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_data_control_offer_v1_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn zwlr_data_control_offer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
     out.end()
 }
 
@@ -1033,6 +1202,28 @@ pub struct Shape { pub since: u32, pub destroys: bool, pub args: str, pub kinds:
 /// `kinds` are the interfaces of the objects, in order, `makes` that of a new one.
 pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
     match of {
+        .ExtDataControlManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtDataControlSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ExtDataControlDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ExtForeignToplevelListV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1067,6 +1258,27 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         }
         .WpFractionalScaleV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionDeviceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpPrimarySelectionSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwpPrimarySelectionDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?ou", kinds: [.ZwpPrimarySelectionSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
         .WpViewporter => match opcode {
@@ -1218,6 +1430,28 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             2 => .Some(Shape { since: 2, destroys: false, args: "ou", kinds: [.WlRegistry, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwlrDataControlManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrDataControlSourceV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwlrDataControlDeviceV1 })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ZwlrDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 2, destroys: false, args: "?o", kinds: [.ZwlrDataControlSourceV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ZwlrForeignToplevelManagerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
@@ -1343,6 +1577,22 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
 /// The same for an event.
 pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
     match of {
+        .ExtDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtDataControlOfferV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ExtDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ExtForeignToplevelListV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtForeignToplevelHandleV1 })
             1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1383,6 +1633,20 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         }
         .WpFractionalScaleV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwpPrimarySelectionOfferV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ZwpPrimarySelectionOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpPrimarySelectionSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
         .WlDisplay => match opcode {
@@ -1492,6 +1756,22 @@ pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             5 => .Some(Shape { since: 4, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwlrDataControlDeviceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrDataControlOfferV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.ZwlrDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 2, destroys: false, args: "?o", kinds: [.ZwlrDataControlOfferV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlSourceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrDataControlOfferV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
         .ZwlrForeignToplevelManagerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrForeignToplevelHandleV1 })
             1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
@@ -1560,6 +1840,10 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
     let n: u64 = 0
     try {
         match of {
+            .ExtDataControlManagerV1 => { let _ = scoot.ext_data_control_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlDeviceV1 => { let _ = scoot.ext_data_control_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlSourceV1 => { let _ = scoot.ext_data_control_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtDataControlOfferV1 => { let _ = scoot.ext_data_control_offer_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtForeignToplevelListV1 => { let _ = scoot.ext_foreign_toplevel_list_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtForeignToplevelHandleV1 => { let _ = scoot.ext_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .ExtWorkspaceManagerV1 => { let _ = scoot.ext_workspace_manager_v1.read(opcode, version, body, table, fds, mut n)? }
@@ -1567,6 +1851,10 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .ExtWorkspaceHandleV1 => { let _ = scoot.ext_workspace_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .WpFractionalScaleManagerV1 => { let _ = scoot.wp_fractional_scale_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .WpFractionalScaleV1 => { let _ = scoot.wp_fractional_scale_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionDeviceManagerV1 => { let _ = scoot.zwp_primary_selection_device_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionDeviceV1 => { let _ = scoot.zwp_primary_selection_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionOfferV1 => { let _ = scoot.zwp_primary_selection_offer_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpPrimarySelectionSourceV1 => { let _ = scoot.zwp_primary_selection_source_v1.read(opcode, version, body, table, fds, mut n)? }
             .WpViewporter => { let _ = scoot.wp_viewporter.read(opcode, version, body, table, fds, mut n)? }
             .WpViewport => { let _ = scoot.wp_viewport.read(opcode, version, body, table, fds, mut n)? }
             .WlDisplay => { let _ = scoot.wl_display.read(opcode, version, body, table, fds, mut n)? }
@@ -1591,6 +1879,10 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .WlSubcompositor => { let _ = scoot.wl_subcompositor.read(opcode, version, body, table, fds, mut n)? }
             .WlSubsurface => { let _ = scoot.wl_subsurface.read(opcode, version, body, table, fds, mut n)? }
             .WlFixes => { let _ = scoot.wl_fixes.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlManagerV1 => { let _ = scoot.zwlr_data_control_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlDeviceV1 => { let _ = scoot.zwlr_data_control_device_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlSourceV1 => { let _ = scoot.zwlr_data_control_source_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrDataControlOfferV1 => { let _ = scoot.zwlr_data_control_offer_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrForeignToplevelManagerV1 => { let _ = scoot.zwlr_foreign_toplevel_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrForeignToplevelHandleV1 => { let _ = scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrLayerShellV1 => { let _ = scoot.zwlr_layer_shell_v1.read(opcode, version, body, table, fds, mut n)? }

@@ -67,7 +67,7 @@ pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64
 }
 
 /// Reads into `data` without waiting; descriptors that came along are added
-/// to `fds`, those that are not shared memory closed and given as -1.
+/// to `fds`, those that are not shared memory as `scoot.wire.foreign`.
 pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec<i32>) -> u64 needs { Sys, std.os.Libc } fails { std.os.Errno } {
     m.aim(data, CONTROL)
     let got = Sys.recvmsg(socket, mut m.header, 0x40000040)?
@@ -92,8 +92,7 @@ pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec
 /// devices and network files, whose reads could stall every client.
 priv fn vetted(fd: i32) -> i32 needs { Sys, std.os.Libc } {
     if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 { return fd }
-    close(fd)
-    -1
+    scoot.wire.foreign(fd)
 }
 
 pub fn close(fd: i32) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(fd)) }

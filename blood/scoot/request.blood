@@ -129,16 +129,73 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.retire(c, id)
         }
         .WlDataDeviceManager => match scoot.wl_data_device_manager.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .CreateDataSource { id: new } => w.claim(c, new, .WlDataSource, v, NONE)
-            .GetDataDevice { id: new, .. } => w.get_data_device(c, new, v)
+            .CreateDataSource { id: new } => w.create_source(c, new, .WlDataSource, v)
+            .GetDataDevice { id: new, .. } => w.get_device(c, new, .WlDataDevice, v)
             .Release => w.retire(c, id)
         }
-        // foot will not start without a clipboard. This one takes what it is
-        // given and never offers anything.
-        .WlDataSource => if scoot.wl_data_source.read(opcode, v, body, w.clients[c].table, fds, mut taken)? is .Destroy { w.retire(c, id) }
-        .WlDataDevice => if scoot.wl_data_device.read(opcode, v, body, w.clients[c].table, fds, mut taken)? is .Release {
-            forget(mut w.clients[c].data_devices, id)
-            w.retire(c, id)
+        .WlDataSource => match scoot.wl_data_source.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+            .SetActions { dnd_actions } => if dnd_actions < 8 { w.clients[c].sources[s].actions = dnd_actions }
+        }
+        .WlDataDevice => match scoot.wl_data_device.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .StartDrag { source, icon, serial, .. } => w.start_drag(c, id, source, icon, serial)
+            .SetSelection { source, .. } => w.pick(c, id, CLIPBOARD_PICK, source)
+            .Release => w.drop_device(c, id)
+        }
+        .WlDataOffer => w.data_offer_request(c, id, s, scoot.wl_data_offer.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
+        .ZwpPrimarySelectionDeviceManagerV1 => match scoot.zwp_primary_selection_device_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateSource { id: new } => w.create_source(c, new, .ZwpPrimarySelectionSourceV1, v)
+            .GetDevice { id: new, .. } => w.get_device(c, new, .ZwpPrimarySelectionDeviceV1, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpPrimarySelectionSourceV1 => match scoot.zwp_primary_selection_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+        }
+        .ZwpPrimarySelectionDeviceV1 => match scoot.zwp_primary_selection_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetSelection { source, .. } => w.pick(c, id, PRIMARY_PICK, source)
+            .Destroy => w.drop_device(c, id)
+        }
+        .ZwpPrimarySelectionOfferV1 => match scoot.zwp_primary_selection_offer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+            .Destroy => w.drop_offer(c, id, s)
+        }
+        .ZwlrDataControlManagerV1 => match scoot.zwlr_data_control_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateDataSource { id: new } => w.create_source(c, new, .ZwlrDataControlSourceV1, v)
+            .GetDataDevice { id: new, .. } => w.get_device(c, new, .ZwlrDataControlDeviceV1, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrDataControlSourceV1 => match scoot.zwlr_data_control_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+        }
+        .ZwlrDataControlDeviceV1 => match scoot.zwlr_data_control_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetSelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)
+            .SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)
+            .Destroy => w.drop_device(c, id)
+        }
+        .ZwlrDataControlOfferV1 => match scoot.zwlr_data_control_offer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+            .Destroy => w.drop_offer(c, id, s)
+        }
+        .ExtDataControlManagerV1 => match scoot.ext_data_control_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateDataSource { id: new } => w.create_source(c, new, .ExtDataControlSourceV1, v)
+            .GetDataDevice { id: new, .. } => w.get_device(c, new, .ExtDataControlDeviceV1, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtDataControlSourceV1 => match scoot.ext_data_control_source_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+            .Destroy => w.drop_source(c, id, s)
+        }
+        .ExtDataControlDeviceV1 => match scoot.ext_data_control_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetSelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)
+            .SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)
+            .Destroy => w.drop_device(c, id)
+        }
+        .ExtDataControlOfferV1 => match scoot.ext_data_control_offer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+            .Destroy => w.drop_offer(c, id, s)
         }
         .ExtWorkspaceManagerV1 => w.workspace_manager_request(c, id, scoot.ext_workspace_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtWorkspaceGroupHandleV1 => w.workspace_group_request(c, id, scoot.ext_workspace_group_handle_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
@@ -154,14 +211,8 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         }
         .ZwlrForeignToplevelHandleV1 => w.window_handle_request(c, id, s, scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // Never made: we announce nothing that has them.
-        .WlCallback | .WlTouch | .WlDataOffer | .WlShell | .WlShellSurface | .WlFixes => fail scoot.wire.Bad.NoSuchRequest
+        .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 
 priv fn forget(mut ids: Vec<u32>, id: u32) { ids.retain { k => k != id } }
-
-pub fn World.get_data_device(mut w: World, c: u32, id: u32, version: u32) {
-    if w.clients[c].data_devices.len() >= MAX_LISTENERS { w.full(c, "data devices"); return }
-    w.claim(c, id, .WlDataDevice, version, NONE)
-    w.clients[c].data_devices.push(id)
-}

@@ -8,6 +8,7 @@ pub fn fault(w: World) -> str {
     for c in 0..w.clients.len() {
         if !w.clients[c].live { continue }
         for p in w.clients[c].pools { if p.fd >= 0 { pools += 1; held.push(p.fd) } }
+        for p in w.clients[c].out.passed { if p.given { held.push(p.fd) } }
         // One that is being shown out may be half done.
         if w.clients[c].failed { continue }
         for why in [memory_fault(w, c), object_fault(w, c), tree_fault(w, c), change_fault(w, c)] { if !why.is_empty() { return why.clone() } }
@@ -65,7 +66,13 @@ priv fn object_fault(w: World, c: u64) -> str {
             .WlPointer => k.pointers.contains(id)
             .WlOutput => k.outputs.contains(id)
             .ZxdgOutputV1 => k.sizes.contains(id)
-            .WlDataDevice => k.data_devices.contains(id)
+            .WlDataDevice | .ZwpPrimarySelectionDeviceV1 | .ZwlrDataControlDeviceV1 | .ExtDataControlDeviceV1 => k.devices.any({ d => d.id == id && d.kind == o.kind })
+            .WlDataSource | .ZwpPrimarySelectionSourceV1 | .ZwlrDataControlSourceV1 | .ExtDataControlSourceV1 => k.sources[o.slot].key != 0 && k.sources[o.slot].object == id && k.sources[o.slot].kind == o.kind
+            .WlDataOffer | .ZwpPrimarySelectionOfferV1 | .ZwlrDataControlOfferV1 | .ExtDataControlOfferV1 => {
+                let n: u32 = 0
+                for other in k.table.used() { let x = k.table.get(other); if x.slot == o.slot && (x.kind is .WlDataOffer | .ZwpPrimarySelectionOfferV1 | .ZwlrDataControlOfferV1 | .ExtDataControlOfferV1) { n += 1 } }
+                k.offers[o.slot].objects == n
+            }
             .WlCallback => {
                 let n: u64 = 0
                 for s in k.surfaces { n += times_in(s.callbacks, id) + times_in(s.pending.callbacks, id) + times_in(s.cached.callbacks, id) }
@@ -144,6 +151,15 @@ priv fn shell_fault(w: World) -> str {
 }
 
 priv fn seat_fault(w: World) -> str {
+    for p in w.picks { if p != (Pick {}) && !w.has_source(p) { return "a clipboard nobody can read" } }
+    if w.seat.drag is .Some(d) {
+        if d.client != NONE && !w.clients[d.client].live { return "a drag of nobody" }
+        if d.from.key != 0 && !w.has_source(d.from) { return "a drag of nothing" }
+        if d.key != 0 && w.seat.pointer.is_some() { return "a surface has the pointer during a drag" }
+        if w.seat.buttons.is_empty() { return "a drag without a button" }
+        if (d.key != 0) != d.over.is_some() || d.offer != NONE && d.key == 0 { return "a drag over nothing" }
+        if d.offer != NONE && !w.clients[d.over.client].failed && (w.clients[d.over.client].offers[d.offer].from != d.from || w.clients[d.over.client].offers[d.offer].objects == 0) { return "a drag that offers something else" }
+    }
     for spot in [w.seat.keyboard, w.seat.pointer] { if spot.is_some() && !w.clients[spot.client].failed && !w.has_id(spot) { return "the seat is on a dead surface" } }
     if w.seat.cursor is .Surface { spot, .. } && !w.clients[spot.client].failed && !w.has_id(spot) { return "a dead cursor" }
     let all = w.logical()
@@ -207,6 +223,21 @@ pub fn misinformed(w: World, g: Guest) -> str {
         if x.title != w.windows[i].title || x.app != w.windows[i].app { return "another title" }
         if !x.plain && x.state != state_bits(w, i) { return "a window in another state" }
     }
+    for d in w.clients[g.c].devices {
+        if !everywhere(d.kind) && w.seat.keyboard.client != g.c || d.owed != [false, false] { continue }
+        for which in 0u64..2 {
+            if !hears(d.kind, table_version(w, g.c, d.id), which) { continue }
+            let offer: u32 = 0
+            for x in g.clips { if x.0 == d.id && x.1 == which { offer = x.2 } }
+            if (offer != 0) != w.has_source(w.picks[which]) { return "another idea of whether there is something to paste" }
+            if offer == 0 || !(g.offers.any({ x => x.0 == offer })) { continue }
+            let types: Vec<Vec<u8>> = []
+            for x in g.offers { if x.0 == offer { types = x.1.clone() } }
+            let have: view Vec<Vec<u8>> = w.clients[w.picks[which].client].sources[w.picks[which].source].types
+            if types.len() > have.len() { return "types nobody has" }
+            for i in 0..types.len() { if types[i] != have[i] { return "other types" } }
+        }
+    }
     for x in g.told {
         let .Some(i) = w.window_of(g.c, table_slot(w, g.c, x.0)) else { return "a size for nothing" }
         let .Some(told) = w.windows[i].told else { continue }
@@ -214,6 +245,8 @@ pub fn misinformed(w: World, g: Guest) -> str {
     }
     ""
 }
+
+priv fn table_version(w: World, c: u32, id: u32) -> u32 { w.clients[c].table.get(id).version }
 
 priv fn table_slot(w: World, c: u32, id: u32) -> u32 { w.clients[c].table.get(id).slot }
 

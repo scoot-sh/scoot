@@ -6,6 +6,10 @@ namespace scoot.wire
 @derive(Copy, Eq, Hash, Show)
 pub enum Kind {
     Nothing
+    ExtDataControlManagerV1
+    ExtDataControlDeviceV1
+    ExtDataControlSourceV1
+    ExtDataControlOfferV1
     ExtForeignToplevelListV1
     ExtForeignToplevelHandleV1
     ExtWorkspaceManagerV1
@@ -13,6 +17,10 @@ pub enum Kind {
     ExtWorkspaceHandleV1
     WpFractionalScaleManagerV1
     WpFractionalScaleV1
+    ZwpPrimarySelectionDeviceManagerV1
+    ZwpPrimarySelectionDeviceV1
+    ZwpPrimarySelectionOfferV1
+    ZwpPrimarySelectionSourceV1
     WpViewporter
     WpViewport
     WlDisplay
@@ -38,6 +46,10 @@ pub enum Kind {
     WlSubcompositor
     WlSubsurface
     WlFixes
+    ZwlrDataControlManagerV1
+    ZwlrDataControlDeviceV1
+    ZwlrDataControlSourceV1
+    ZwlrDataControlOfferV1
     ZwlrForeignToplevelManagerV1
     ZwlrForeignToplevelHandleV1
     ZwlrLayerShellV1

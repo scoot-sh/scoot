@@ -1,0 +1,283 @@
+/// The clipboard and the primary selection: who has something to give, and who
+/// is told of it. The contents go from one client to the other through a
+/// descriptor we hand on; they never pass here.
+namespace scoot.world
+
+/// Something a client can give away. Destroyed ones have no key, and no key
+/// comes twice.
+pub struct Source {
+    pub key: u64 = 0
+    pub object: u32 = 0
+    pub kind: scoot.wire.Kind = .Nothing
+    pub types: Vec<Vec<u8>> = []
+    pub weight: u64 = 0
+    /// For dragging: copy, move, ask.
+    pub actions: u32 = 0
+    pub used: bool = false
+}
+
+/// A source, whoever's. It may be gone.
+@derive(Copy, Eq)
+pub struct Pick { pub client: u32 = NONE, pub source: u32 = NONE, pub key: u64 = 0 }
+
+/// What a client was offered.
+@derive(Copy, Eq)
+pub struct Offer {
+    pub from: Pick = Pick {}
+    /// How many objects stand for it; none and its place is free.
+    pub objects: u32 = 0
+    /// Being dragged; the rest only counts then.
+    pub drag: bool = false
+    pub open: bool = true
+    pub accepted: bool = true
+    pub dropped: bool = false
+    pub finished: bool = false
+    pub action: u32 = 0
+}
+
+/// An object that hears of selections. `owed` ones it was not told of yet;
+/// `over` one was told that something is dragged there.
+@derive(Copy, Eq)
+pub struct Device { pub id: u32, pub kind: scoot.wire.Kind, pub owed: [bool; 2] = [false; 2], pub over: bool = false }
+
+pub const CLIPBOARD_PICK: u64 = 0
+pub const PRIMARY_PICK: u64 = 1
+
+const MAX_SOURCES: u64 = 256
+const MAX_DEVICES: u64 = 32
+/// What the types of one source may take up: each one that is told of them
+/// gets all of it.
+const MAX_WEIGHT: u64 = 1 << 16
+/// Offers wait while the client has more than this to read: nobody's
+/// clipboard can cut off another.
+const ROOM: u64 = scoot.wire.MOST / 4
+/// Descriptors waiting for one client.
+const MAX_PASSED: u64 = 64
+
+/// Whether devices of this kind hear of the selection.
+priv fn hears(kind: scoot.wire.Kind, version: u32, which: u64) -> bool {
+    match kind {
+        .WlDataDevice => which == CLIPBOARD_PICK
+        .ZwpPrimarySelectionDeviceV1 => which == PRIMARY_PICK
+        .ZwlrDataControlDeviceV1 => which == CLIPBOARD_PICK || version >= 2
+        _ => true
+    }
+}
+
+/// Clipboard managers are told whoever has the keyboard.
+priv fn everywhere(kind: scoot.wire.Kind) -> bool { kind is .ZwlrDataControlDeviceV1 | .ExtDataControlDeviceV1 }
+
+pub fn World.has_source(w: World, p: Pick) -> bool { p.key != 0 && p.source.to_u64() < w.clients[p.client].sources.len() && w.clients[p.client].sources[p.source].key == p.key }
+
+pub fn World.create_source(mut w: World, c: u32, id: u32, kind: scoot.wire.Kind, version: u32) {
+    let s: u64 = 0
+    while s < w.clients[c].sources.len() && w.clients[c].sources[s].key != 0 { s += 1 }
+    if s == MAX_SOURCES { w.full(c, "data sources"); return }
+    w.claim(c, id, kind, version, s.to_u32())
+    w.last_key += 1
+    let new = Source { key: w.last_key, object: id, kind }
+    if s == w.clients[c].sources.len() { w.clients[c].sources.push(move new) } else { w.clients[c].sources[s] = new }
+}
+
+pub fn World.add_type(mut w: World, c: u32, s: u32, mime: [u8]) {
+    w.clients[c].sources[s].weight += mime.len() + 32
+    if w.clients[c].sources[s].weight > MAX_WEIGHT { w.full(c, "types of data"); return }
+    let own: Vec<u8> = []
+    own.push_bytes(mime)
+    w.clients[c].sources[s].types.push(own)
+}
+
+pub fn World.drop_source(mut w: World, c: u32, id: u32, s: u32) {
+    let was = Pick { client: c, source: s, key: w.clients[c].sources[s].key }
+    w.retire(c, id)
+    w.clients[c].sources[s] = Source {}
+    w.miss(was)
+}
+
+/// Who had something to give is gone.
+pub fn World.miss(mut w: World, was: Pick) {
+    for which in 0u64..2 { if w.picks[which] == was { w.picks[which] = Pick {}; w.announce_pick(which) } }
+    if w.seat.drag is .Some(d) && d.from == was { w.stop_drag() }
+}
+
+/// Tells a source that nobody will ask it any more.
+pub fn World.cancel(mut w: World, p: Pick) {
+    if !w.has_source(p) { return }
+    let to = w.to(p.client, w.clients[p.client].sources[p.source].object)
+    match w.clients[p.client].sources[p.source].kind {
+        .WlDataSource => scoot.wl_data_source.send_cancelled(mut w.clients[p.client].out, to)
+        .ZwpPrimarySelectionSourceV1 => scoot.zwp_primary_selection_source_v1.send_cancelled(mut w.clients[p.client].out, to)
+        .ZwlrDataControlSourceV1 => scoot.zwlr_data_control_source_v1.send_cancelled(mut w.clients[p.client].out, to)
+        .ExtDataControlSourceV1 => scoot.ext_data_control_source_v1.send_cancelled(mut w.clients[p.client].out, to)
+        _ => {}
+    }
+}
+
+pub fn World.get_device(mut w: World, c: u32, id: u32, kind: scoot.wire.Kind, version: u32) {
+    if w.clients[c].devices.len() >= MAX_DEVICES { w.full(c, "data devices"); return }
+    w.claim(c, id, kind, version, NONE)
+    let d = Device { id, kind }
+    for which in 0u64..2 {
+        // A manager is told even that there is nothing.
+        d.owed[which] = hears(kind, version, which) && (everywhere(kind) || w.seat.keyboard.client == c && w.has_source(w.picks[which]))
+    }
+    w.clients[c].devices.push(d)
+    w.clients[c].owed = true
+    w.serve(c)
+}
+
+pub fn World.drop_device(mut w: World, c: u32, id: u32) {
+    w.retire(c, id)
+    take_device(mut w.clients[c].devices, id)
+}
+
+priv fn take_device(mut devices: Vec<Device>, id: u32) { devices.retain { d => d.id != id } }
+
+/// What client `c` copied, or that there is nothing, from one of its devices.
+pub fn World.pick(mut w: World, c: u32, device: u32, which: u64, source: scoot.wire.Ref) {
+    let kind = w.clients[c].table.get(device).kind
+    if everywhere(kind) {
+        if source.id != 0 && w.clients[c].sources[source.slot].used {
+            w.fail(c, device, if kind is .ExtDataControlDeviceV1 { scoot.ext_data_control_device_v1.ERROR_USED_SOURCE } else { scoot.zwlr_data_control_device_v1.ERROR_USED_SOURCE }, "a source can be used only once")
+            return
+        }
+    } else if w.seat.keyboard.client != c { return }
+    let next = if source.id == 0 { Pick {} } else { Pick { client: c, source: source.slot, key: w.clients[c].sources[source.slot].key } }
+    if next.key != 0 { w.clients[c].sources[source.slot].used = true }
+    let old = w.picks[which]
+    if old != next { w.cancel(old) }
+    w.picks[which] = next
+    w.announce_pick(which)
+}
+
+/// Everyone it concerns is to hear of a selection.
+pub fn World.announce_pick(mut w: World, which: u64) {
+    for c in 0u32..w.clients.len().to_u32() {
+        if !w.clients[c].live || w.clients[c].failed { continue }
+        for k in 0..w.clients[c].devices.len() {
+            let d = w.clients[c].devices[k]
+            if !hears(d.kind, w.version(c, d.id), which) || !everywhere(d.kind) && w.seat.keyboard.client != c { continue }
+            w.clients[c].devices[k].owed[which] = true
+            w.clients[c].owed = true
+        }
+        w.serve(c)
+    }
+}
+
+/// The keyboard went to another client: it hears what there is to paste.
+pub fn World.offer_all(mut w: World, c: u32) {
+    for k in 0..w.clients[c].devices.len() {
+        let d = w.clients[c].devices[k]
+        if everywhere(d.kind) { continue }
+        for which in 0u64..2 { if hears(d.kind, 1, which) { w.clients[c].devices[k].owed[which] = true } }
+        w.clients[c].owed = true
+    }
+    w.serve(c)
+}
+
+/// Sends the selections `c` was not told of yet, as far as it keeps up.
+pub fn World.serve(mut w: World, c: u32) {
+    if !w.clients[c].owed || w.clients[c].failed { return }
+    for which in 0u64..2 {
+        for k in 0..w.clients[c].devices.len() {
+            if !w.clients[c].devices[k].owed[which] { continue }
+            if w.clients[c].out.bytes.len() > ROOM { return }
+            w.clients[c].devices[k].owed[which] = false
+            tell_pick(mut w, c, w.clients[c].devices[k], which)
+        }
+    }
+    w.clients[c].owed = false
+}
+
+priv fn tell_pick(mut w: World, c: u32, d: Device, which: u64) {
+    // It may have lost the keyboard since.
+    if !everywhere(d.kind) && w.seat.keyboard.client != c { return }
+    let offer: u32 = 0
+    if w.has_source(w.picks[which]) {
+        let place = w.new_offer(c, Offer { from: w.picks[which] })
+        offer = w.offer_object(c, d, place)
+        if offer == 0 { return }
+    }
+    let to = w.to(c, d.id)
+    match d.kind {
+        .WlDataDevice => scoot.wl_data_device.send_selection(mut w.clients[c].out, to, offer)
+        .ZwpPrimarySelectionDeviceV1 => scoot.zwp_primary_selection_device_v1.send_selection(mut w.clients[c].out, to, offer)
+        .ZwlrDataControlDeviceV1 => if which == PRIMARY_PICK { scoot.zwlr_data_control_device_v1.send_primary_selection(mut w.clients[c].out, to, offer) } else { scoot.zwlr_data_control_device_v1.send_selection(mut w.clients[c].out, to, offer) }
+        _ => if which == PRIMARY_PICK { scoot.ext_data_control_device_v1.send_primary_selection(mut w.clients[c].out, to, offer) } else { scoot.ext_data_control_device_v1.send_selection(mut w.clients[c].out, to, offer) }
+    }
+}
+
+/// A place for an offer to `c`.
+pub fn World.new_offer(mut w: World, c: u32, o: Offer) -> u32 {
+    let i: u64 = 0
+    while i < w.clients[c].offers.len() && w.clients[c].offers[i].objects != 0 { i += 1 }
+    if i == w.clients[c].offers.len() { w.clients[c].offers.push(o) } else { w.clients[c].offers[i] = o }
+    i.to_u32()
+}
+
+/// Makes an object for the offer and tells what types there are; 0 when the
+/// client has too many objects.
+pub fn World.offer_object(mut w: World, c: u32, d: Device, place: u32) -> u32 {
+    let from = w.clients[c].offers[place].from
+    let kind: scoot.wire.Kind = match d.kind {
+        .WlDataDevice => .WlDataOffer
+        .ZwpPrimarySelectionDeviceV1 => .ZwpPrimarySelectionOfferV1
+        .ZwlrDataControlDeviceV1 => .ZwlrDataControlOfferV1
+        _ => .ExtDataControlOfferV1
+    }
+    let own = w.to(c, d.id)
+    let id = w.clients[c].table.make(scoot.wire.Object { kind, version: own.version, slot: place })
+    if id == 0 { w.full(c, "objects"); return 0 }
+    w.clients[c].offers[place].objects += 1
+    match d.kind {
+        .WlDataDevice => scoot.wl_data_device.send_data_offer(mut w.clients[c].out, own, id)
+        .ZwpPrimarySelectionDeviceV1 => scoot.zwp_primary_selection_device_v1.send_data_offer(mut w.clients[c].out, own, id)
+        .ZwlrDataControlDeviceV1 => scoot.zwlr_data_control_device_v1.send_data_offer(mut w.clients[c].out, own, id)
+        _ => scoot.ext_data_control_device_v1.send_data_offer(mut w.clients[c].out, own, id)
+    }
+    let to = w.to(c, id)
+    for i in 0..w.clients[from.client].sources[from.source].types.len() {
+        let mime = w.clients[from.client].sources[from.source].types[i].clone()
+        match kind {
+            .WlDataOffer => scoot.wl_data_offer.send_offer(mut w.clients[c].out, to, mime)
+            .ZwpPrimarySelectionOfferV1 => scoot.zwp_primary_selection_offer_v1.send_offer(mut w.clients[c].out, to, mime)
+            .ZwlrDataControlOfferV1 => scoot.zwlr_data_control_offer_v1.send_offer(mut w.clients[c].out, to, mime)
+            _ => scoot.ext_data_control_offer_v1.send_offer(mut w.clients[c].out, to, mime)
+        }
+    }
+    id
+}
+
+pub fn World.has_type(w: World, p: Pick, mime: [u8]) -> bool {
+    if !w.has_source(p) { return false }
+    for t in w.clients[p.client].sources[p.source].types { if t.view_of().eq(mime) { return true } }
+    false
+}
+
+/// Client `c` wants what offer `place` has as `mime`, written to `given`.
+pub fn World.receive(mut w: World, c: u32, place: u32, mime: [u8], given: i32) {
+    let fd = scoot.wire.number(given)
+    if fd < 0 { return }
+    let o = w.clients[c].offers[place]
+    let sent = false
+    if o.open && w.has_type(o.from, mime) && w.clients[o.from.client].out.passed.len() < MAX_PASSED {
+        let from = o.from.client
+        let to = w.to(from, w.clients[from].sources[o.from.source].object)
+        match w.clients[from].sources[o.from.source].kind {
+            .WlDataSource => scoot.wl_data_source.send_send(mut w.clients[from].out, to, mime, fd)
+            .ZwpPrimarySelectionSourceV1 => scoot.zwp_primary_selection_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
+            .ZwlrDataControlSourceV1 => scoot.zwlr_data_control_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
+            _ => scoot.ext_data_control_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
+        }
+        sent = w.clients[from].out.give(fd)
+    }
+    // Closed, whoever waits for it reads the end at once.
+    if !sent { w.closing.push(fd) }
+}
+
+pub fn World.drop_offer(mut w: World, c: u32, id: u32, place: u32) {
+    w.retire(c, id)
+    w.clients[c].offers[place].objects -= 1
+    // The place may serve another offer now.
+    if w.clients[c].offers[place].objects == 0 && w.seat.drag is .Some(d) && d.over.client == c && d.offer == place { w.seat.drag = .Some(Drag { offer: NONE, ..d }) }
+}
