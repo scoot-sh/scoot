@@ -43,5 +43,23 @@ test "a keymap that names too many parts is not read" {
     let text: Vec<u8> = []
     for _ in 0..100_000 { text.push_bytes(b"include \"") }
     assert parts_named(text) > MOST_PARTS
-    provide { Xkb } { assert Chart.of(text) is .None }
+    // Good ones, and one that is good but for that.
+    provide { Xkb } {
+        for n in [10u64, 70] {
+            let many = std.bytes.of_str("xkb_keymap { xkb_keycodes { include \"evdev\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { ")
+            for _ in 0..n { many.push_bytes(b"include \"us\" ") }
+            many.push_bytes(b" }; };")
+            let c = Chart.of(many)
+            assert (c is .Some(_)) == (n == 10)
+            if c is .Some(x) { x.drop() }
+        }
+    }
+}
+
+test "the highest numbers are not the lowest keys" {
+    provide { Xkb } {
+        let .Some(c) = Chart.of(b"xkb_keymap { xkb_keycodes { minimum = 1; maximum = 20; <A> = 7; <B> = 9; }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { key <A> { [ a ] }; key <B> { [ b ] }; }; };") else { std.r#test.fail_msg("no keymap"); return }
+        assert c.symbol(1) == 0x62 && c.symbol(std.u32.MAX) == 0
+        c.drop()
+    }
 }

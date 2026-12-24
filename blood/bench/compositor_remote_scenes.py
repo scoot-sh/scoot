@@ -169,14 +169,6 @@ def far_shared(w):
 far_shared.config = ON
 
 
-def _told(w, *kinds):
-    """The events the control socket has so far."""
-    import json, socket
-    s = socket.socket(socket.AF_UNIX); s.connect(w.dir + '/s'); f = s.makefile('rw')
-    f.write(json.dumps({'type': 'subscribe', 'events': list(kinds)}) + '\n'); f.flush(); f.readline()
-    return s
-
-
 def _acts(w, f):
     _spare(w)
     def windows(name): w.look(name); w.tell('windows', 'title', 'rect', 'focused', 'floating', type='windows')

@@ -11,22 +11,22 @@ spec = importlib.util.spec_from_file_location('talk', HERE + '/compositor-talk.p
 import compositor_remote_scenes as far
 
 def symbols(body): return b'xkb_keymap { xkb_keycodes { include "evdev" }; xkb_types { include "complete" }; xkb_compat { include "complete" }; xkb_symbols { ' + body + b' }; };'
-def filled(one, n=(1 << 20) - 300): return one * (n // len(one))
+def filled(one, n=(1 << 19) - 300): return one * (n // len(one))
 
 MAPS = {
     'an ordinary one': far._map(),
-    'two includes in a mebibyte of nothing': far._map() + b' ' * ((1 << 20) - 300),
+    'two includes in half a mebibyte of nothing': far._map() + b' ' * ((1 << 19) - 300),
     '64 includes': symbols(b'include "us" ' * 60),
     '20000 includes': symbols(filled(b'include "us" ', 260000)),
     'one include of 50000 parts': symbols(b'include "' + filled(b'us+', 150000) + b'us"'),
-    'a mebibyte of keys': symbols(filled(b'key <AC01> {[a,b,c,d]};')),
-    'a mebibyte of brackets': symbols(b'key <AC01> { [ ' + filled(b'{') + b' ] };'),
+    'half a mebibyte of keys': symbols(filled(b'key <AC01> {[a,b,c,d]};')),
+    'half a mebibyte of brackets': symbols(b'key <AC01> { [ ' + filled(b'{') + b' ] };'),
     'a deep sum': symbols(b'x = ' + filled(b'(') + b'1;'),
-    'a mebibyte of minus': symbols(b'x = ' + filled(b'-') + b'1;'),
+    'half a mebibyte of minus': symbols(b'x = ' + filled(b'-') + b'1;'),
     'a key with 100000 symbols': symbols(b'key <AC01> { [ ' + filled(b'a,', 200000) + b'a ] };'),
     'a key with 5000 groups': symbols(b'key <AC01> { ' + filled(b'[a],', 20000) + b'[a] };'),
-    '30000 kinds of keys': b'xkb_keymap { xkb_keycodes { include "evdev" }; xkb_types { ' + b''.join(b'type "T%d" { modifiers = Shift; };' % i for i in range(30000)) + b' }; xkb_compat { include "complete" }; xkb_symbols { include "us" }; };',
-    '30000 keycodes': b'xkb_keymap { xkb_keycodes { minimum = 8; maximum = 4000000000; ' + b''.join(b'<K%d> = %d;' % (i % 4096, i * 1000 + 9) for i in range(30000)) + b' }; xkb_types { include "complete" }; xkb_compat { include "complete" }; xkb_symbols { key <K1> { [a] }; }; };',
+    '12000 kinds of keys': b'xkb_keymap { xkb_keycodes { include "evdev" }; xkb_types { ' + b''.join(b'type "T%d" { modifiers = Shift; };' % i for i in range(12000)) + b' }; xkb_compat { include "complete" }; xkb_symbols { include "us" }; };',
+    '12000 keycodes': b'xkb_keymap { xkb_keycodes { minimum = 8; maximum = 4000000000; ' + b''.join(b'<K%d> = %d;' % (i % 4096, i * 1000 + 9) for i in range(12000)) + b' }; xkb_types { include "complete" }; xkb_compat { include "complete" }; xkb_symbols { key <K1> { [a] }; }; };',
     'a keycode far out': b'xkb_keymap { xkb_keycodes { minimum = 8; maximum = 4294967294; <A> = 4294967290; }; xkb_types { include "complete" }; xkb_compat { include "complete" }; xkb_symbols { key <A> { [a] }; }; };',
 }
 

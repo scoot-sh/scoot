@@ -148,9 +148,9 @@ if !down && s.hands.grips.held_by(by, .Key(at)) is .Some(_) { s.lift(by, at, fal
  
 >>>>
 <<<< remote.blood
-|| by is .Hand { s.world.button
+if !down && s.world.passed(millis(std.perf.now_ns()), d.device, at) { return }
 ====
-{ s.world.button
+ 
 >>>>
 <<<< hands.blood
 let lasts = !(by is .Device(_))

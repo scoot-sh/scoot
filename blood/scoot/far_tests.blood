@@ -22,13 +22,15 @@ test "what one does waits in its order" {
     scoot.ask.zwlr_virtual_pointer_v1_button(mut r.e.g.out, r.p, 1, 0x110, 1)
     scoot.ask.zwlr_virtual_pointer_v1_button(mut r.e.g.out, r.p, 1, 0x113, 1)
     scoot.ask.zwp_virtual_keyboard_v1_modifiers(mut r.e.g.out, r.k, 1, 2, 3, 4)
+    // Neither up nor down is up.
+    scoot.ask.zwp_virtual_keyboard_v1_key(mut r.e.g.out, r.k, 1, 31, 2)
     scoot.ask.zwp_virtual_keyboard_v1_destroy(mut r.e.g.out, r.k)
-    assert r.e.go() == "" && r.e.w.deeds.len() == 5
+    assert r.e.go() == "" && r.e.w.deeds.len() == 6
     let d = r.e.w.deeds.clone()
     assert d[0].does is .Move { dx, dy } && dx == 2.5 && dy == -1.0
     assert d[1].does is .Key { key: 30, down: true } && d[2].does is .Button { button: 0x110, down: true }
-    assert d[3].does is .Mods(m) && m == [1, 2, 3, 4] && d[4].does is .Leave
-    assert d[1].device == d[4].device && d[0].device != d[1].device && r.e.w.clients[0].fars.len() == 1
+    assert d[3].does is .Mods(m) && m == [1, 2, 3, 4] && d[4].does is .Key { key: 31, down: false } && d[5].does is .Leave
+    assert d[1].device == d[5].device && d[0].device != d[1].device && r.e.w.clients[0].fars.len() == 1
 }
 
 test "no two devices ever have one number, and a client that goes leaves with each of its own" {

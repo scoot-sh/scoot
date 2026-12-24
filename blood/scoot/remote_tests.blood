@@ -191,9 +191,29 @@ test "a lock is not shut on a key, and none gets behind it" {
         f.key(mut r, K, 30, true)
         f.button(mut r, P, true)
         assert r.is_at_rest()
+        // A keymap is for later, and the newest is last.
+        let whose = r.house.server.benches[0].device
+        f.map(mut r, K, std.bytes.of_str(MAP), MAP.len().to_u32())?
+        assert r.house.server.benches.len() == 2 && r.house.server.benches[1].device == whose
         r.house.server.press(X, true)
         assert r.house.server.world.seat.keys == [X]
         r.house.server.press(X, false)
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "what an input method gives back goes down and up with the application alone" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        let _ = r.heard()
+        r.house.server.world.ime = scoot.world.Ime { client: 1, id: 10, grab: 10 }
+        for down in [true, false] {
+            f.key(mut r, K, X, down)
+            assert r.heard() == 1 && r.house.server.hands.grips.is_empty() && r.house.server.world.ime.passed.is_empty() == !down
+        }
+        r.house.server.world.ime = scoot.world.Ime {}
         scoot.sys.close(f.fd)
         r.close()
     } }
@@ -212,6 +232,8 @@ test "a descriptor that is no keymap costs nothing and stops nobody" {
         f.give(mut r, K, 1, a, 100)
         for path in ["/dev/zero", "/dev/null", "/proc/self/maps", "/", "/sys/kernel/uevent_seqnum"] {
             let fd = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
+            // Not even looked into: reading some takes forever.
+            assert !scoot.sys.is_at_hand(fd)
             f.give(mut r, K, 1, fd, 100)
             scoot.sys.close(fd)
         }
@@ -242,6 +264,13 @@ test "a file on the disk will do, whole or not at all" {
         assert c.symbol(30) == 0x61
         c.drop()
         scoot.sys.close(fd)
+        // As good, but too long.
+        let long = std.bytes.of_str(MAP)
+        while long.len() <= 1 << 19 { long.push(32) }
+        std.sys.Fs.write(path, long)?
+        let big = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
+        assert scoot.keys.Chart.read(big, long.len().to_u32()) is .None && scoot.keys.Chart.read(big, 1 << 19) is .Some(_)
+        scoot.sys.close(big)
     } }
 }
 

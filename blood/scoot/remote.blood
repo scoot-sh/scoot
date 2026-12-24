@@ -69,7 +69,7 @@ fn Server.push(mut s: Server, by: scoot.grip.Source, button: u32, down: bool) ne
     let time = millis(std.perf.now_ns())
     // The world knows best what is down: a lock lets go of every button.
     if down { let _ = s.hands.grips.down(by, what, what); s.world.button(time, button, true); return }
-    if s.hands.grips.up(by, what) is .Some(_) || by is .Hand { s.world.button(time, button, false) } else { s.world.stir() }
+    if s.hands.grips.up(by, what) is .Some(_) { s.world.button(time, button, false) } else { s.world.stir() }
 }
 
 /// `by` lets go of everything.
