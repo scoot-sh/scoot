@@ -369,17 +369,27 @@ struct Dialed {
 }
 
 impl Dialed {
-    /// Takes the socket at `path` as it is now: before the dial, so a bar
-    /// published between the two reads as a replacement, never as the same.
-    fn at(path: PathBuf) -> Self {
+    /// Opens `path` with `open`, having taken the socket there first: a bar
+    /// published while it opens then reads as a replacement, never as the
+    /// one dialed.
+    fn dial<T>(path: PathBuf, open: impl FnOnce(&Path) -> T) -> (Self, T) {
         let file = socket_file(&path);
-        Self { path, file }
+        let opened = open(&path);
+        (Self { path, file }, opened)
     }
 
     /// Whether the socket has been removed, or another put in its place.
     fn replaced(&self) -> bool {
         socket_file(&self.path) != self.file
     }
+}
+
+/// Which directory is at `path`, if one is.
+fn directory(path: &Path) -> Option<(u64, u64)> {
+    std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_dir)
+        .map(|dir| (dir.dev(), dir.ino()))
 }
 
 /// Which file is at `path`. The change time tells a new socket from an old
@@ -395,6 +405,10 @@ struct Watch {
     fd: OwnedFd,
     /// The socket's final component, as bytes.
     name: Vec<u8>,
+    /// The watched directory's path, and which directory was there when it
+    /// was watched.
+    dir: PathBuf,
+    watched: (u64, u64),
 }
 
 /// An in-flight push: opened without blocking, driven by `drive` on
@@ -775,10 +789,11 @@ impl Feed {
         self.redial = None;
         self.reachable = false;
         self.owed = false;
-        let dialed = Dialed::at(self.socket_path()?);
+        let socket = self.socket_path()?;
         let line = set_line(&payload(current, &self.icon_unread, &self.icon_dnd));
         let deadline = Instant::now() + self.push_deadline;
-        match dial(&dialed.path) {
+        let (dialed, opened) = Dialed::dial(socket, dial);
+        match opened {
             Dial::Connected(stream) => {
                 self.pending = Some(Pending {
                     stream,
@@ -1142,8 +1157,8 @@ impl Feed {
             self.forget_bells();
             return;
         };
-        let dialed = Dialed::at(socket);
-        let (stream, phase) = match dial(&dialed.path) {
+        let (dialed, opened) = Dialed::dial(socket, dial);
+        let (stream, phase) = match opened {
             Dial::Connected(stream) => (stream, Phase::Write),
             Dial::Connecting(stream) => (stream, Phase::Connect),
             Dial::Absent(_) | Dial::Stale => {
@@ -1197,26 +1212,37 @@ impl Feed {
     }
 
     /// Arms the one-shot watch on the runtime dir for the socket's
-    /// appearance. Best effort: no watch means the next change still
-    /// retries, only a bar started later waits longer.
-    fn arm(&mut self) {
-        if self.watch.is_some() {
-            return;
+    /// appearance, and returns whether it armed one now. Best effort: no
+    /// watch means the next change still retries, only a bar started later
+    /// waits longer.
+    ///
+    /// A watch on a directory since removed hears nothing more, and the
+    /// kernel does not say so while this daemon's control socket, bound in
+    /// that directory, keeps it alive. So every failed dial looks whether
+    /// the watched directory is still the one at the path.
+    fn arm(&mut self) -> bool {
+        if let Some(watch) = self.watch.as_ref() {
+            if directory(&watch.dir) == Some(watch.watched) {
+                return false;
+            }
+            self.disarm();
         }
         let Some(socket) = self.socket_path() else {
-            return;
+            return false;
         };
         let Some(dir) = socket.parent() else {
-            return;
+            return false;
         };
-        if !dir.is_dir() {
-            return;
-        }
+        // Taken before the watch: a directory swapped in between reads as
+        // another one next time.
+        let Some(watched) = directory(dir) else {
+            return false;
+        };
         let Some(name) = socket
             .file_name()
             .map(|name| name.as_encoded_bytes().to_vec())
         else {
-            return;
+            return false;
         };
         use rustix::fs::inotify::{CreateFlags, WatchFlags, add_watch, init};
         let watch = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)
@@ -1224,18 +1250,22 @@ impl Feed {
             .and_then(|fd| {
                 add_watch(&fd, dir, WatchFlags::CREATE | WatchFlags::MOVED_TO)
                     .ok()
-                    .map(|_| Watch { fd, name })
+                    .map(|_| Watch {
+                        fd,
+                        name,
+                        dir: dir.to_path_buf(),
+                        watched,
+                    })
             });
         self.watch = watch;
+        self.watch.is_some()
     }
 
     /// Arms the watch after a dial that found no socket. A watch armed
     /// only now cannot report one published between that dial and here, so
     /// this looks once and dials again if there is one.
     fn watch_for_absent_bar(&mut self, socket: &Path) {
-        let fresh = self.watch.is_none();
-        self.arm();
-        if fresh && self.watch.is_some() && socket.symlink_metadata().is_ok() {
+        if self.arm() && socket.symlink_metadata().is_ok() {
             self.redial = Some(Redial::Race(Instant::now()));
         }
     }
@@ -1247,74 +1277,63 @@ impl Feed {
 
     /// Drains the watch: whether the bar's socket may have appeared
     /// since. An unframed buffer answers `true` (a needless dial costs
-    /// less than a missed bar), like the D-Bus link's scan. A watch the
-    /// kernel has dropped, its directory removed, is dropped here too, so
-    /// the next dial that fails arms one on the directory as it is then.
+    /// less than a missed bar), like the D-Bus link's scan.
     fn socket_may_have_appeared(&mut self) -> bool {
         let Some(watch) = self.watch.as_ref() else {
             return false;
         };
         let mut buf = [0u8; 1024];
         let mut seen = false;
-        let mut dropped = false;
         loop {
             match rustix::io::read(&watch.fd, &mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    let scan = scan_names(&buf[..n], &watch.name);
-                    seen |= scan.appeared;
-                    dropped |= scan.dropped;
+                    if scan_names(&buf[..n], &watch.name) {
+                        seen = true;
+                    }
                     // Level-triggered: keep draining while it speaks.
                     continue;
                 }
                 Err(_) => break,
             }
         }
-        if dropped {
-            self.disarm();
-        }
         seen
     }
 }
 
-/// What one read of the watch says.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Scan {
-    /// The socket may have appeared.
-    appeared: bool,
-    /// The kernel dropped the watch: its directory is gone.
-    dropped: bool,
-}
-
-/// Reads an inotify buffer for events about `want`: whole-field matching on
-/// the file name. An unframed buffer counts as an appearance, and so does an
-/// overflowed queue, which may have dropped that event, and a dropped watch:
-/// a needless dial costs less than a missed bar (the D-Bus link's rule).
-fn scan_names(buf: &[u8], want: &[u8]) -> Scan {
-    use rustix::fs::inotify::ReadFlags;
-    let mut scan = Scan::default();
+/// Whether an inotify buffer holds an event for `want`: whole-field
+/// matching on the file name. An unframed buffer answers `true`, and so
+/// does an overflowed queue, which may have dropped that event: a
+/// needless dial costs less than a missed bar (the D-Bus link's rule).
+fn scan_names(buf: &[u8], want: &[u8]) -> bool {
     let mut rest = buf;
-    while !rest.is_empty() {
+    if rest.is_empty() {
+        return false;
+    }
+    loop {
         if rest.len() < 16 {
-            scan.appeared = true;
-            break;
+            return true;
         }
         let mask = u32::from_ne_bytes([rest[4], rest[5], rest[6], rest[7]]);
+        if mask & rustix::fs::inotify::ReadFlags::QUEUE_OVERFLOW.bits() != 0 {
+            return true;
+        }
         let len = u32::from_ne_bytes([rest[12], rest[13], rest[14], rest[15]]) as usize;
         rest = &rest[16..];
         if rest.len() < len {
-            scan.appeared = true;
-            break;
+            return true;
         }
         let (name, tail) = rest.split_at(len);
         // The name is NUL-padded in the event: compare without it.
         let name = name.split(|byte| *byte == 0).next().unwrap_or(&[]);
-        let dropped = mask & ReadFlags::IGNORED.bits() != 0;
-        scan.dropped |= dropped;
-        scan.appeared |= dropped || mask & ReadFlags::QUEUE_OVERFLOW.bits() != 0 || name == want;
+        if name == want {
+            return true;
+        }
         rest = tail;
+        if rest.is_empty() {
+            return false;
+        }
     }
-    scan
 }
 
 /// What one finished push attempt did.
