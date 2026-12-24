@@ -86,9 +86,6 @@ it is a program apart.
 
 ## Still shaped like Rust, or missing
 
-- Shape 7 (`scoot look`'s words) and shape 15 (one table of the bar's modules) wait for `wear`,
-  which rewrites those files. `scootbar/flags.blood` holds the order of the modules until then.
-- At that merge: `amend()` must call `scootbar.config.over`, and `.Looks` goes into `LISTED`.
 - Two pages of grammar in `scoot msg`'s help are text; a test holds them to the description.
 
 ## A fault in Blood 0.0.22

@@ -3,7 +3,7 @@
 /// what it means there.
 namespace scootbar.module
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Name, std.EnumTag)
 pub enum Module {
     Workspaces
     Clock
@@ -11,6 +11,7 @@ pub enum Module {
     Volume
     Microphone
     Brightness
+    @std.Name(text: "window-title")
     Title
     Minimap
     Network
@@ -21,39 +22,18 @@ pub enum Module {
     Power
     /// The look that is worn.
     Looks
-    /// One the config defines, by its place among those.
+    /// One the config defines, by its place among those. Always the last here.
     Custom(u64)
 }
 
-/// All but the config's own, as error messages list them.
-pub const BUILT_IN: [Module; 14] = [
-    Module.Workspaces, Module.Clock, Module.Battery, Module.Volume, Module.Microphone, Module.Brightness, Module.Title,
-    Module.Minimap, Module.Network, Module.Media, Module.Bluetooth, Module.Tray, Module.Power, Module.Looks
-]
+/// All but the config's own, as the help and the refused flags list them.
+pub const LISTED: [Module; 14] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power, .Looks]
 
 /// What the config calls it. The config's own are named there.
-pub fn Module.name(m: Module) -> str {
-    match m {
-        .Workspaces => "workspaces"
-        .Clock => "clock"
-        .Battery => "battery"
-        .Volume => "volume"
-        .Microphone => "microphone"
-        .Brightness => "brightness"
-        .Title => "window-title"
-        .Minimap => "minimap"
-        .Network => "network"
-        .Media => "media"
-        .Bluetooth => "bluetooth"
-        .Tray => "tray"
-        .Power => "power"
-        .Looks => "looks"
-        .Custom(_) => ""
-    }
-}
+pub fn Module.name(m: Module) -> str { if m is .Custom(_) { "" } else { std.Name.name(m) } }
 
 pub fn Module.of(name: str) -> Option<Module> {
-    for m in BUILT_IN { if m.name() == name { return .Some(m) } }
+    for m in LISTED { if m.name() == name { return .Some(m) } }
     .None
 }
 
@@ -89,52 +69,24 @@ pub fn Module.takes(m: Module, action: str) -> Option<bool> {
     .None
 }
 
-/// How many there can be: `custom.MAX` more than are built in.
-pub const COUNT: u64 = 46
+/// How many there can be.
+pub const COUNT: u64 = 14 + scootbar.custom.MAX
 
 /// Its row in a table of all, which only the tables here and in `modules` use.
-pub fn Module.row(m: Module) -> u64 {
-    match m {
-        .Workspaces => 0
-        .Clock => 1
-        .Battery => 2
-        .Volume => 3
-        .Microphone => 4
-        .Brightness => 5
-        .Title => 6
-        .Minimap => 7
-        .Network => 8
-        .Media => 9
-        .Bluetooth => 10
-        .Tray => 11
-        .Power => 12
-        .Looks => 13
-        .Custom(i) => 14 + i
-    }
-}
+pub fn Module.row(m: Module) -> u64 { std.EnumTag.tag(m) + (if m is .Custom(i) { i } else { 0 }) }
 
-/// A count for each module.
-@derive(Copy)
-pub struct Marks { priv of: [u64; 46] = [0; 46] }
-
-pub fn Marks.none() -> Marks { Marks {} }
-
-/// All at one, which nothing that was never drawn is.
-pub fn Marks.fresh() -> Marks { Marks { of: [1; 46] } }
-
-pub fn Marks.at(k: Marks, m: Module) -> u64 { k.of[m.row()] }
-
-pub fn Marks.bump(mut k: Marks, m: Module) { k.of[m.row()] += 1 }
-
-/// A length for each module.
+/// Something for each module. A type cannot take its size from `COUNT`; a test
+/// holds the two together.
 @derive(Copy, Eq)
-pub struct Rooms { priv of: [i64; 46] = [0; 46] }
+pub struct Each<T> { priv of: [T; 46] }
 
-pub fn Rooms.none() -> Rooms { Rooms {} }
+pub fn Each.all<T: std.Copy>(x: T) -> Each<T> { Each { of: [x; 46] } }
 
-pub fn Rooms.at(r: Rooms, m: Module) -> i64 { r.of[m.row()] }
+pub fn Each.at<T: std.Copy>(e: Each<T>, m: Module) -> T { e.of[m.row()] }
 
-pub fn Rooms.set(mut r: Rooms, m: Module, to: i64) { r.of[m.row()] = to }
+pub fn Each.set<T: std.Copy>(mut e: Each<T>, m: Module, to: T) { e.of[m.row()] = to }
+
+pub fn Each.bump(mut e: Each<u64>, m: Module) { e.of[m.row()] += 1 }
 
 /// Some of the modules.
 @derive(Copy, Eq)

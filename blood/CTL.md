@@ -106,7 +106,6 @@ what that reaches; `blood test scoot-ipc` does not.
 
 - The readers copy serde's wording, column numbers included. That is worth it
   only while both programs live.
-- `look`'s command line is read and thrown away; it should give a value to run.
 - Help pages are kept to the letter, oddities included.
 
 ## Found in the Rust programs
@@ -141,6 +140,9 @@ In `blood/`, with `blood` on the PATH; `RUST` is a release `scoot`, and
     sh codec.sh 8 40000
     $PROBE_RUST gen 9 3000 | grep -a '^R' > /tmp/blood-ctl/replies
     CTL_REPLIES=/tmp/blood-ctl/replies perl cli.pl --seed 11 --count 1500 $RUST $BLOOD
+    # how each reads `look`'s words, printed and not run
+    (cd ../look-words && blood build --release -o /tmp/blood-ctl/look-words)
+    perl cli.pl --look --seed 1 --count 4000 "$PROBE_RUST look" /tmp/blood-ctl/look-words
     perl live.pl $RUST $BLOOD $(command -v foot)
     bash edges.sh $RUST $BLOOD
     perl planted.pl COPY_OF_BLOOD

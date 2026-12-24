@@ -2,7 +2,10 @@ namespace scootbar.module
 
 test "every module has a name, a row and its actions to itself" {
     let rows: [bool; 46] = [false; 46]
-    for m in BUILT_IN {
+    assert rows.len() == COUNT
+    // One that is not listed would have the row of the config's first.
+    assert Module.Custom(0).row() == LISTED.len()
+    for m in LISTED {
         assert Module.of(m.name()) == Option<Module>.Some(m) && !rows[m.row()]
         rows[m.row()] = true
         for a in m.actions().split(" ") { if a != "" { assert m.takes(a) is .Some(_) } }
@@ -22,8 +25,8 @@ test "a trigger is its name" {
 }
 
 test "a mark is one module's" {
-    let k = Marks.fresh()
+    let k = Each<u64>.all(1)
     k.bump(.Custom(31))
-    for m in BUILT_IN { assert k.at(m) == 1 }
+    for m in LISTED { assert k.at(m) == 1 }
     assert k.at(.Custom(31)) == 2 && k.at(.Custom(30)) == 1
 }

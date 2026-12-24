@@ -70,26 +70,26 @@ priv fn Bundle.add(mut b: Bundle, rel: str, path: str) needs { std.sys.Fs } {
     }
 }
 
-pub fn export(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn export(a: Ask, name: str, to: Option<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
-    let e = entry_of(c, a.name)?
-    let out = a.value("--out") ?? "${a.name}.tar"
+    let e = entry_of(c, name)?
+    let out = to ?? "${name}.tar"
     let b = Bundle.of(e.home)?
-    if !b.files.any({ f => f.name == "look.toml" }) { fail no("cannot export `${a.name}`: no look.toml beside its manifest") }
+    if !b.files.any({ f => f.name == "look.toml" }) { fail no("cannot export `${name}`: no look.toml beside its manifest") }
     let packed: Vec<u8> = []
     let names: Vec<str> = []
     try {
         let w = tar.Writer.for_format(.Ustar, tar.Options.standard())
         for f in b.files {
-            names.push("${a.name}/${f.name}")
-            w.write_entry(tar.Header.file("${a.name}/${f.name}", f.bytes.len()), f.bytes, mut packed)?
+            names.push("${name}/${f.name}")
+            w.write_entry(tar.Header.file("${name}/${f.name}", f.bytes.len()), f.bytes, mut packed)?
         }
         w.finish(mut packed)?
     } catch { _ => fail no("cannot write the tarball: a file name does not fit it") }
     try { std.sys.Fs.write_atomic(out, packed)? } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${out}: ${kind.message()}") }
     if a.json {
         let o = Object {}
-        o.text("exported", a.name)
+        o.text("exported", name)
         o.text("tarball", out)
         o.list("files", names)
         o.list("notes", b.notes)

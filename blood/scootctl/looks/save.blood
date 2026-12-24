@@ -121,11 +121,11 @@ pub fn Kept.toml(k: Kept, name: str, base: str) -> str {
     out
 }
 
-pub fn save(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn save(a: Ask, name: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let .Some(config) = scoot_look.config_home() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
     let state = state_of(a)?
-    let to = new_place(a.name, c)?
+    let to = new_place(name, c)?
     let (own, its) = (std.path.join(config, "scoot/config.toml"), std.path.join(config, "scoot/bar.toml"))
     let scoot = theirs(own)?
     let bar = theirs(its)?
@@ -135,18 +135,18 @@ pub fn save(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootct
     if k.sections().len() == 0 { fail no("nothing to save: no appearance or color values in ${own} or ${its}") }
     let base = match scoot_look.read_record(state) {
         .Present { record } => record.name.clone()
-        .Missing => fail no("cannot save `${a.name}` with no live look: `scoot look apply` one first, then the save extends it")
+        .Missing => fail no("cannot save `${name}` with no live look: `scoot look apply` one first, then the save extends it")
         .Broken { why } => fail no("the recorded choice is corrupt: ${why}")
     }
-    if c.at(base) is .None { fail no("cannot save `${a.name}`: the live look is gone from the catalog") }
+    if c.at(base) is .None { fail no("cannot save `${name}`: the live look is gone from the catalog") }
     let files = k.files.clone()
-    files.push(scoot_look.File { name: "look.toml", bytes: std.bytes.of_str(k.toml(a.name, base)) })
+    files.push(scoot_look.File { name: "look.toml", bytes: std.bytes.of_str(k.toml(name, base)) })
     publish(to, files)?
     let f = check_new(to, c)?
-    if f.errors.len() > 0 { fail no("invalid: ${a.name} (the directory stays: fix it and re-run): ${std.text.join(f.errors, "; ")}") }
+    if f.errors.len() > 0 { fail no("invalid: ${name} (the directory stays: fix it and re-run): ${std.text.join(f.errors, "; ")}") }
     if a.json {
         let o = Object {}
-        o.text("saved", a.name)
+        o.text("saved", name)
         o.text("dir", to)
         o.text("extends", base)
         o.list("tokens", k.sections())

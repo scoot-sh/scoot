@@ -8,11 +8,10 @@ const MOST_PACK: u64 = 4_194_304
 
 pub struct Offered { pub def: scoot_look.Target, pub manifest: Vec<u8>, pub template: str }
 
-pub fn add_target(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+pub fn add_target(a: Ask, from: str, trust: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.os.Libc } fails { scootctl.Failed } {
     let .Some(home) = scoot_look.config_home() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
     let looks = every_look()
-    let all = try { read_pack(a.second, home, looks)? } catch { scootctl.Failed { why } => fail no(one_line(why)) }
-    let trust = a.has("--trust")
+    let all = try { read_pack(from, home, looks)? } catch { scootctl.Failed { why } => fail no(one_line(why)) }
     if is_folder(home) { check_free(all, home)? }
     let notes: Vec<str> = []
     if looks.len() == 0 { notes.push("token names were not checked: no looks in the catalog") }
@@ -32,7 +31,7 @@ pub fn add_target(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.F
 }
 
 /// Every look there is: what any of them says, a template may ask for.
-priv fn every_look() -> Vec<scoot_look.Look> needs { std.sys.Host } {
+priv fn every_look() -> Vec<scoot_look.Look> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let sources = c.sources()
     let names: Vec<str> = []

@@ -7,7 +7,7 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb } {
         try {
-            match command(std.os.args())? {
+            match command(given()?)? {
                 .Help => scootkit.base.print(HELP)
                 .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
                 .Login(asked) => log_in(asked)?
@@ -27,6 +27,11 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.
             }
         }
     }
+}
+
+/// The command line. A word that is no UTF-8 is not shown either.
+priv fn given() -> Vec<str> needs { std.sys.Env } fails { Useless } {
+    [a.view_of().to_str() ?? fail Useless { why: "an argument is not valid UTF-8 (not shown)" } for a in std.os.args_bytes()]
 }
 
 priv fn tell(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scootgreet: ${text}") }

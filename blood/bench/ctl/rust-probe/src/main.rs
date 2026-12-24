@@ -4,8 +4,8 @@
 //! and prints for each `=` and the message encoded again, or `!` and why not.
 //! `ctl-probe gen SEED COUNT` prints such lines: messages of every kind, whole
 //! and spoiled in ways a schema or a parser could miss. `ctl-probe look WORDS`
-//! reads a command line as `scoot look` does and runs nothing: some of them
-//! change the machine. `ctl-probe msg WORDS` prints what `scoot msg` would
+//! prints what `scoot look` reads in a command line and runs nothing: some of
+//! them change the machine. `ctl-probe msg WORDS` prints what `scoot msg` would
 //! send, where a picture would go, and its two flags.
 
 mod damage;
@@ -40,36 +40,32 @@ fn msg(words: &[String]) {
 }
 
 fn look(words: &[String]) {
-    let code = match scootctl::look::parse_look(words.iter().cloned()) {
+    use scootctl::look::Command;
+    match scootctl::look::parse_look(words.iter().cloned()) {
         Err(why) => {
             eprintln!("scoot: {why}");
-            2
+            std::process::exit(2);
         }
-        Ok(_) => {
-            let verb = look_verb(words);
-            eprintln!(
-                "scoot: `look {verb}` needs scoot-look, which is not ported to Blood yet: use the Rust scoot"
+        Ok(l) => {
+            // What such a command never looks at is left out.
+            let command = match &l.command {
+                Command::Apply { name: None, .. } => "Keep".to_owned(),
+                Command::Preview {
+                    target,
+                    capture: false,
+                    origin,
+                    ..
+                } => format!(
+                    "Preview {{ target: {target:?}, capture: false, origin: {origin:?} }}"
+                ),
+                c => format!("{c:?}"),
+            };
+            println!(
+                "{command} state: {:?} socket: {:?} json: {}",
+                l.state, l.socket, l.json
             );
-            1
-        }
-    };
-    std::process::exit(code);
-}
-
-/// The first word that is not one of the flags that go anywhere.
-fn look_verb(words: &[String]) -> &str {
-    let mut words = words.iter();
-    while let Some(word) = words.next() {
-        match word.as_str() {
-            "--state" | "--socket" => {
-                words.next();
-            }
-            "--json" => {}
-            w if w.starts_with("--state=") || w.starts_with("--socket=") => {}
-            w => return w,
         }
     }
-    ""
 }
 
 fn codec() {

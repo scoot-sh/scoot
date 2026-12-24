@@ -16,7 +16,7 @@ pub enum Command {
 pub struct Words { priv list: Vec<Vec<u8>>, priv at: u64 = 0 }
 
 /// A word as text; a `broken` one was no UTF-8.
-priv struct Word { text: str, broken: bool }
+struct Word { text: str, broken: bool }
 
 pub fn Words.new(move list: Vec<Vec<u8>>) -> Words { Words { list } }
 
@@ -26,7 +26,7 @@ priv fn Words.raw(mut w: Words) -> Option<Vec<u8>> {
     .Some(w.list[w.at - 1].clone())
 }
 
-priv fn Words.next(mut w: Words) -> Option<Word> {
+fn Words.next(mut w: Words) -> Option<Word> {
     let .Some(raw) = w.raw() else { return .None }
     .Some(as_word(raw))
 }
@@ -44,12 +44,12 @@ priv fn page_of(name: str) -> Option<Page> {
     .None
 }
 
-priv fn asks_help(w: Word) -> bool { !w.broken && (w.text == "--help" || w.text == "-h" || w.text == "help") }
+fn asks_help(w: Word) -> bool { !w.broken && (w.text == "--help" || w.text == "-h" || w.text == "help") }
 
 priv fn unexpected(command: str, what: str) -> Refused { refuse("unexpected argument `${what}` for `${command}` (try `scootbg ${command} --help`)") }
 
 /// A word `command` has no use for, with the one that may have been meant.
-priv fn stray(command: str, what: str, known: [str]) -> Refused {
+fn stray(command: str, what: str, known: [str]) -> Refused {
     if scootkit.words.suggest(what, known) is .Some(s) { return refuse("unexpected `${what}` for `${command}` (did you mean `${s}`? see `scootbg ${command} --help`)") }
     unexpected(command, what)
 }
@@ -60,15 +60,22 @@ priv fn unknown(command: str, what: str, known: [str]) -> Refused {
 }
 
 /// The rest after a command's own `--help`: nothing, or `--json`.
-priv fn helped(command: str, page: Page, mut w: Words) -> Command fails { Refused } {
-    let .Some(next) = w.next() else { return .Help { page } }
+fn helped(command: str, page: Page, mut w: Words) -> Page fails { Refused } {
+    let .Some(next) = w.next() else { return page }
     if next.text != "--json" { fail unexpected(command, next.text) }
     if w.next() is .Some(more) { fail unexpected(command, more.text) }
-    .Help { page: .Json }
+    .Json
 }
 
 /// Reads the words after the program's name.
 pub fn read_command(mut w: Words) -> Command needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    try { command_of(mut w)? } catch {
+        Helped { page } => .Help { page }
+        Refused { why } => fail Refused { why }
+    }
+}
+
+priv fn command_of(mut w: Words) -> Command needs { std.sys.Fs, std.os.Libc } fails { Refused, Helped } {
     let .Some(first) = w.next() else { fail refuse("missing command (try --help)") }
     if first.broken { fail refuse("unknown command `${first.text}` (try --help)") }
     if asks_help(first) { return help(mut w)? }
@@ -90,7 +97,7 @@ pub fn read_command(mut w: Words) -> Command needs { std.sys.Fs, std.os.Libc } f
         _ => fail unknown("scootbg", first.text, FIRST)
     }
     let .Some(next) = w.next() else { return command }
-    if asks_help(next) { if page_of(name) is .Some(page) { return helped(name, page, mut w)? } }
+    if asks_help(next) { if page_of(name) is .Some(page) { fail Helped { page: helped(name, page, mut w)? } } }
     fail unexpected(name, next.text)
 }
 
@@ -106,85 +113,35 @@ priv fn help(mut w: Words) -> Command fails { Refused } {
     .Help { page }
 }
 
-/// The value of `flag` when `word` is it: after `=`, or the next word.
-priv fn Words.value(mut w: Words, word: str, flag: str, command: str, known: [str]) -> Option<str> fails { Refused } {
-    if word != flag {
-        return if word.starts_with("${flag}=") { .Some(word[flag.len() + 1..word.len()].clone()) } else { .None }
-    }
-    let .Some(next) = w.next() else { fail refuse("`${flag}` needs a value (try `scootbg ${command} --help`)") }
-    if next.broken { fail stray(command, next.text, known) }
-    .Some(next.text)
-}
-
-priv fn twice(command: str, flag: str) -> Refused { refuse("`${flag}` given twice (try `scootbg ${command} --help`)") }
-
 priv fn profile_named(name: Option<str>) -> str fails { Refused } {
     let .Some(n) = name else { return "default" }
     if profile_problem(n) is .Some(why) { fail refuse("`--profile`: ${why}") }
     n.clone()
 }
 
-priv fn daemon(mut w: Words) -> Command fails { Refused } {
-    let known: [str; 2] = ["--profile", "--no-restore"]
-    let profile: Option<str> = .None
-    let restore = true
-    let first = true
-    while w.next() is .Some(word) {
-        if word.broken { fail stray("daemon", word.text, known) }
-        if first && asks_help(word) { return helped("daemon", .Daemon, mut w)? }
-        first = false
-        if word.text == "--no-restore" {
-            if !restore { fail twice("daemon", "--no-restore") }
-            restore = false
-        } else if w.value(word.text, "--profile", "daemon", known)? is .Some(name) {
-            if profile is .Some(_) { fail twice("daemon", "--profile") }
-            profile = .Some(name)
-        } else { fail stray("daemon", word.text, known) }
-    }
-    .Daemon { profile: profile_named(profile)?, restore }
+priv fn daemon(mut w: Words) -> Command fails { Refused, Helped } {
+    let l = read_flags("daemon", .Daemon, DAEMON, .No, mut w)?
+    .Daemon { profile: profile_named(l.value(.Profile))?, restore: !l.has(.NoRestore) }
 }
 
-/// What the daemon's own start gives itself; nobody else needs it.
-pub const SERVE: str = "--serve"
-
-priv fn apply(mut w: Words) -> Command fails { Refused } {
-    let known: [str; 1] = ["--profile"]
-    let profile: Option<str> = .None
-    let json: Option<str> = .None
-    let serve = false
-    let first = true
-    while w.next() is .Some(word) {
-        let plain = json is .None && !word.text.starts_with("-")
-        if word.broken {
-            if plain { fail refuse("`apply-config`: the JSON is not valid UTF-8") }
-            fail stray("apply-config", word.text, known)
-        }
-        if first && asks_help(word) { return helped("apply-config", .ApplyConfig, mut w)? }
-        first = false
-        if word.text == SERVE {
-            if serve { fail twice("apply-config", SERVE) }
-            serve = true
-        } else if w.value(word.text, "--profile", "apply-config", known)? is .Some(name) {
-            if profile is .Some(_) { fail twice("apply-config", "--profile") }
-            profile = .Some(name)
-        } else if plain { json = .Some(word.text.clone()) } else { fail stray("apply-config", word.text, known) }
-    }
-    let profile = profile_named(profile)?
-    let .Some(text) = json else { fail refuse("`apply-config` needs the [wallpaper] section as JSON, '{}' for none (try `scootbg apply-config --help`)") }
+priv fn apply(mut w: Words) -> Command fails { Refused, Helped } {
+    let l = read_flags("apply-config", .ApplyConfig, APPLY, .Json, mut w)?
+    let profile = profile_named(l.value(.Profile))?
+    let .Some(text) = l.plain else { fail refuse("`apply-config` needs the [wallpaper] section as JSON, '{}' for none (try `scootbg apply-config --help`)") }
     let section = try { read_section(text)? } catch { Refused { why } => fail refuse("apply-config: ${why} (try `scootbg apply-config --help`)") }
-    .Apply { profile, section, serve }
+    .Apply { profile, section, serve: l.has(.Serve) }
 }
 
 pub const SAMPLE_SIDE: u32 = 256
 pub const MAX_SAMPLE_SIDE: u32 = 1024
 
-priv fn picture(command: str, page: Page, mut w: Words) -> Command fails { Refused } {
+priv fn picture(command: str, page: Page, mut w: Words) -> Command fails { Refused, Helped } {
     let path: Option<Vec<u8>> = .None
     let max = SAMPLE_SIDE
     let first = true
     while w.raw() is .Some(raw) {
         let word = as_word(raw)
-        if first && asks_help(word) { return helped(command, page, mut w)? }
+        if first && asks_help(word) { fail Helped { page: helped(command, page, mut w)? } }
         first = false
         if page == .SampleImage && !word.broken && (word.text == "--max" || word.text.starts_with("--max=")) {
             let text = if word.text == "--max" {
@@ -215,97 +172,44 @@ priv fn Fault.typed(f: Fault) -> str {
     }
 }
 
-const SET: [str; 15] = ["--output", "--workspace", "--mode", "--fill", "--filter", "--sha256", "--every", "--transition", "--duration-ms", "--easing", "--angle", "--position", "--feather", "--glow", "--no-animate"]
-const SETTINGS: [Key; 11] = [.Mode, .Fill, .Filter, .Sha256, .Transition, .Duration, .Easing, .Angle, .Position, .Feather, .Glow]
-
 priv fn check_workspace(name: Option<str>) fails { Refused } {
     let .Some(n) = name else { return }
     if workspace_problem(n) is .Some(why) { fail refuse("`--workspace ${scootkit.words.debug(n)}`: it ${why} ${SEE}") }
 }
 
-priv fn clear(mut w: Words) -> Command fails { Refused } {
-    let known: [str; 2] = ["--output", "--workspace"]
-    let output: Option<str> = .None
-    let workspace: Option<str> = .None
-    let first = true
-    while w.next() is .Some(word) {
-        if word.broken { fail stray("clear", word.text, known) }
-        if w.value(word.text, "--output", "clear", known)? is .Some(name) {
-            if output is .Some(_) { fail twice("clear", "--output") }
-            output = .Some(name)
-        } else if w.value(word.text, "--workspace", "clear", known)? is .Some(name) {
-            if workspace is .Some(_) { fail twice("clear", "--workspace") }
-            workspace = .Some(name)
-        } else if first && asks_help(word) { return helped("clear", .Clear, mut w)? } else { fail stray("clear", word.text, known) }
-        first = false
-    }
-    check_workspace(workspace)?
-    .Ask { request: .Change { show: .None, output, workspace, entrance: AT_ONCE } }
+priv fn clear(mut w: Words) -> Command fails { Refused, Helped } {
+    let l = read_flags("clear", .Clear, CLEAR, .No, mut w)?
+    check_workspace(l.value(.Workspace))?
+    .Ask { request: .Change { show: .None, output: l.value(.Output), workspace: l.value(.Workspace), entrance: AT_ONCE } }
 }
 
 /// What `set` was told, before it is made sense of.
 priv struct Told {
     given: Given
-    target: Option<str> = .None
-    output: Option<str> = .None
-    workspace: Option<str> = .None
-    every: Option<str> = .None
-    shuffle: bool = false
-    still: bool = false
+    workspace: Option<str>
+    every: Option<str>
+    shuffle: bool
+    still: bool
 }
 
-/// Takes `word` when it is a flag with a value.
-priv fn Told.flag(mut t: Told, word: str, mut w: Words) -> bool fails { Refused } {
-    for flag in ["--output", "--workspace", "--every"] {
-        if w.value(word, flag, "set", SET)? is .Some(text) {
-            let old = if flag == "--output" { t.output.is_some() } else if flag == "--workspace" { t.workspace.is_some() } else { t.every.is_some() }
-            if old { fail twice("set", flag) }
-            if flag == "--output" { t.output = .Some(text) } else if flag == "--workspace" { t.workspace = .Some(text) } else { t.every = .Some(text) }
-            return true
-        }
-    }
-    for key in SETTINGS {
-        let flag = "--${key.name()}"
-        if w.value(word, flag, "set", SET)? is .Some(text) {
-            if !t.given.put(key, text) { fail twice("set", flag) }
-            return true
-        }
-    }
-    false
-}
-
-priv fn set(mut w: Words) -> Command needs { std.sys.Fs, std.os.Libc } fails { Refused } {
-    let t = Told { given: Given.new() }
-    let first = true
-    while w.next() is .Some(word) {
-        let plain = t.target is .None && !word.text.starts_with("-")
-        if word.broken {
-            if plain { fail no_utf8(word.text) }
-            fail stray("set", word.text, SET)
-        }
-        if word.text == "--shuffle" {
-            if t.shuffle { fail twice("set", "--shuffle") }
-            t.shuffle = true
-        } else if word.text == "--no-animate" {
-            if t.still { fail twice("set", "--no-animate") }
-            t.still = true
-        } else if t.flag(word.text, mut w)? {} else if first && asks_help(word) { return helped("set", .Set, mut w)? } else if plain { t.target = .Some(word.text.clone()) } else { fail stray("set", word.text, SET) }
-        first = false
-    }
+priv fn set(mut w: Words) -> Command needs { std.sys.Fs, std.os.Libc } fails { Refused, Helped } {
+    let l = read_flags("set", .Set, SET, .Target, mut w)?
+    let t = Told { given: Given.new(), workspace: l.value(.Workspace), every: l.value(.Every), shuffle: l.has(.Shuffle), still: l.has(.NoAnimate) }
+    for f in l.flags { if f.0 is .Setting(key) { let _ = t.given.put(key, f.1.clone()) } }
     check_workspace(t.workspace)?
-    let .Some(target) = t.target.clone() else { fail refuse("`set` needs a color, such as '#1e1e2e', or an image path ${SEE}") }
+    let .Some(target) = l.plain else { fail refuse("`set` needs a color, such as '#1e1e2e', or an image path ${SEE}") }
     if t.shuffle && t.every is .None { fail refuse("`--shuffle` shuffles a slideshow, and there is none: add `--every` ${SEE}") }
     try {
         let entrance = t.given.entrance()?
         let show = t.show(target)?
-        .Ask { request: .Change { show: .Some(show), output: t.output.clone(), workspace: t.workspace.clone(), entrance } }
+        .Ask { request: .Change { show: .Some(show), output: l.value(.Output), workspace: t.workspace.clone(), entrance } }
     } catch {
         Wrong { fault } => fail refuse(fault.typed())
         Refused { why } => fail refuse(why)
     }
 }
 
-priv fn no_utf8(text: str) -> Refused { refuse("`${text}`: the path is not valid UTF-8, which the control protocol cannot carry; rename the file or link to it from a UTF-8 path") }
+fn no_utf8(text: str) -> Refused { refuse("`${text}`: the path is not valid UTF-8, which the control protocol cannot carry; rename the file or link to it from a UTF-8 path") }
 
 priv fn Told.show(t: Told, target: str) -> Show needs { std.sys.Fs, std.os.Libc } fails { Refused, Wrong } {
     let paced = "`--every` rotates through a directory, and `${target}` is not one ${SEE}"
