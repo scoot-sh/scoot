@@ -21,7 +21,7 @@ priv fn display() -> str needs { std.sys.Env } fails { No } {
     let .Some(name) = std.sys.Env.var("WAYLAND_DISPLAY") else { fail No { why: "no WAYLAND_DISPLAY: the panel needs a Wayland session" } }
     let b = std.bytes.of_str(name)
     if b.len() == 0 || b.len() > 64 { fail No { why: "a display name is 1 to 64 bytes, not ${b.len()}" } }
-    for c in b { if !(std.text.is_ascii_alnum(c) || c == '.' || c == '_' || c == '-') { fail No { why: "display name ${name} is not a socket name; refusing to build a socket path from it" } } }
+    for c in b { if !(std.text.is_ascii_alnum(c) || c == '.' || c == '_' || c == '-') { fail No { why: "display name \"${name}\" is not a socket name; refusing to build a socket path from it" } } }
     name
 }
 
@@ -40,7 +40,7 @@ pub fn claim(path: str) -> Option<Claim> needs { std.sys.Fs, std.sys.Clock, std.
     let end = std.sys.Clock.now() + WAIT_MS * 1_000_000
     let lock = loop {
         let got: i32 = try { std.os.into_raw(std.os.lock_file(lock_path)?) } catch { std.os.Errno { code } => {
-            if code != std.os.EAGAIN { fail No { why: "cannot lock ${lock_path}: ${scootlaunch.files.told(code)}" } }
+            if code != std.os.EAGAIN { fail No { why: "cannot open ${lock_path}: ${scootlaunch.files.told(code)}" } }
             -1
         } }
         if got >= 0 { break got }

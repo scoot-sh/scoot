@@ -26,7 +26,7 @@ STEP = act("switcher", "next"); BACK = act("switcher", "prev"); STOP = act("swit
 SCENES = {
     "walk": [STEP, STEP, STEP, STEP, STEP, STEP, STEP, STEP, STEP, BACK, STOP, STEP, STOP],
     "commit": [STEP, STEP, act("switcher", "commit"), STEP, act("switcher", "commit")],
-    "click": [STEP, ("pointer", "click", 740, 350)], "click-gap": [STEP, ("pointer", "click", 500, 270), STOP],
+    "click": [STEP, ("press", 140, 0)], "click-gap": [STEP, ("press", -100, -80), STOP],
     "close": [STEP, STEP, ("shut",), STOP], "opened": [STEP, ("more",), STEP, STOP],
 }
 LIGHT = 'font-size = 16\nradius = 20\nopacity = 0.8\nfill = "gradient"\n[colors]\nbackground = "#fafafa"\nsurface = "#ffffff"\nforeground = "#202020"\ndim = "#777777"\naccent = "#0055cc"\nfocus = "#0055cc"\n'
@@ -50,6 +50,7 @@ def run(who, prog, scene, look):
     for i, s in enumerate(SCENES[scene]):
         if s[0] == "shut": f = feet.pop(); f.terminate(); f.wait()
         elif s[0] == "more": foot("late", "late")
+        elif s[0] == "press": msg("pointer", "click", int(600 / scaling) + s[1], int(350 / scaling) + s[2])
         else: msg(*s)
         pics.append(shot(top + "/%s-%d.png" % (who, i)))
     if scene == "close": foot(*WHO[len(feet)])
@@ -68,7 +69,7 @@ try:
     for w in WHO: foot(*w)
     settle(); msg("action", "focus-window-id", min(w["id"] for w in json.loads(msg("windows"))["windows"])); msg("action", "toggle-floating")
     for scale in os.environ.get("SCALES", "1 1.5 2").split():
-        msg("output-scale", "1", scale); time.sleep(.5)
+        msg("output-scale", "1", scale); scaling = float(scale); time.sleep(.5)
         for look in (None, LIGHT):
             for scene in SCENES:
                 # Once unseen, so that each of the three comes after the same scene.
