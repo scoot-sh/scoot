@@ -226,7 +226,7 @@ priv fn Line.run_left(l: Line) -> u64 {
 /// memory; its first byte is skipped. How many bytes came, that one included.
 pub fn Line.receive(mut l: Line, socket: i32) -> i64 needs { Pages, scootkit.sys.Sys, std.os.Libc } {
     l.clear()
-    let got: i64 = try { std.os.Libc.read(socket, mut l.bytes.slice_mut(l.at - 1, l.at + l.max))?.to_i64() } catch { std.os.Errno { code } => 0 - code.to_i64() }
+    let got: i64 = try { std.os.Libc.read(socket, mut l.bytes.slice_mut(l.at - 1, l.at + l.max))? } catch { std.os.Errno { code } => 0 - code.to_i64() }
     if got > 0 { l.len = got.to_u64() - 1 }
     got
 }

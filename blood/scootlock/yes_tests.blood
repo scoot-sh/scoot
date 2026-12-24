@@ -1,0 +1,4 @@
+namespace scootlock.checker
+
+/// A yes, for tests of what one does.
+pub fn yes_for_tests() -> Yes { Yes { said: true } }

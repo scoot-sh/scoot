@@ -1,0 +1,195 @@
+/// When the lock opens, and all else that depends on what happened before:
+/// events in, one thing to do out. Times are in nanoseconds.
+namespace scootlock.core
+
+pub const SECOND: u64 = 1_000_000_000
+/// Wrong answers before each one more costs a wait.
+priv const FREE: u32 = 3
+priv const FIRST_WAIT: u64 = 2 * SECOND
+priv const LONGEST_WAIT: u64 = 30 * SECOND
+/// A check that takes this long is said to be going on, then to be slow.
+priv const WORKING: u64 = 300_000_000
+priv const SLOW: u64 = 10 * SECOND
+/// A password left standing this long is forgotten.
+priv const IDLE: u64 = 10 * SECOND
+
+pub enum Answer {
+    Yes(scootlock.checker.Yes)
+    /// `wrong`: the password was; else something about the account.
+    No { wrong: bool }
+}
+
+pub enum Event {
+    /// The compositor locked the session.
+    Granted
+    /// It refused, or took the lock away.
+    Ended
+    /// The line changed, and holds something or not.
+    Typed { filled: bool }
+    Enter
+    Answer(Answer)
+    /// The checker died, or could not be asked.
+    Broke
+    /// Time passed.
+    Time
+}
+
+pub enum Do {
+    Nothing
+    /// Ask the checker about what was typed, and forget it.
+    Check
+    /// Forget what was typed.
+    Forget
+    /// Open the session. The one way there is.
+    Open(scootlock.checker.Yes)
+    /// Stop: another locker has the lock.
+    Refused
+    /// Stop: the compositor ended the lock.
+    Taken
+}
+
+/// Outside `Asked`, `Open` and `Over` the session is locked and ours.
+@derive(Copy, Eq, Hash, Show)
+priv enum Stage {
+    Asked
+    Rest
+    /// The wait is over, and nothing was typed since.
+    Again
+    Checking { since: u64 }
+    Failed { since: u64 }
+    Waiting { until: u64 }
+    Open
+    Over
+}
+
+/// What the screen shows of it.
+@derive(Copy, Eq, Show)
+pub enum Shown {
+    Disabled
+    Idle
+    Typing
+    Checking(Progress)
+    Failed
+    Lockout { seconds: u32 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Progress { Quiet, Working, Slow }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Lock {
+    priv stage: Stage = .Asked
+    priv failures: u32 = 0
+    priv filled: bool = false
+    /// When what was typed is forgotten.
+    priv idle: Option<u64> = .None
+    /// When the last wait ended or ends.
+    priv waited: u64 = 0
+}
+
+/// How long the `failures`th wrong answer in a row costs.
+priv fn cost(failures: u32) -> u64 {
+    if failures < FREE { return 0 }
+    std.num.min(FIRST_WAIT << std.num.min(failures - FREE, 5).to_u64(), LONGEST_WAIT)
+}
+
+/// Whether keys go into the line now.
+pub fn Lock.types(l: Lock) -> bool { !(l.stage is .Asked | .Checking { .. } | .Open | .Over) }
+
+/// Whether the session is locked and the lock ours.
+pub fn Lock.holds(l: Lock) -> bool { !(l.stage is .Asked | .Open | .Over) }
+
+pub fn Lock.checking(l: Lock) -> bool { l.stage is .Checking { .. } }
+
+pub fn Lock.step(mut l: Lock, move e: Event, now: u64) -> Do {
+    if l.stage is .Waiting { until } { if now >= until { l.stage = .Again } }
+    match move e {
+        .Granted => { if l.stage == .Asked { l.stage = .Rest } }
+        .Ended => {
+            let was = l.stage
+            if was is .Open | .Over { return .Nothing }
+            l.stage = .Over
+            return if was == .Asked { .Refused } else { .Taken }
+        }
+        .Typed { filled } => {
+            if !l.types() { return .Nothing }
+            if l.stage == .Again { l.stage = .Rest }
+            l.filled = filled
+            l.idle = if filled { .Some(std.num.max(now, l.waited) + IDLE) } else { .None }
+        }
+        .Enter => {
+            if !l.filled || !(l.stage is .Rest | .Again | .Failed { .. }) { return .Nothing }
+            l.stage = .Checking { since: now }
+            l.filled = false
+            l.idle = .None
+            return .Check
+        }
+        .Answer(.Yes(yes)) => {
+            if !l.checking() { return .Nothing }
+            l.stage = .Open
+            return .Open(move yes)
+        }
+        .Answer(.No { wrong }) => {
+            if !l.checking() { return .Nothing }
+            if wrong { l.failures += 1 }
+            let wait = if wrong { cost(l.failures) } else { 0 }
+            l.stage = if wait > 0 { .Waiting { until: now + wait } } else { .Failed { since: now } }
+            if wait > 0 { l.waited = now + wait }
+        }
+        .Broke => { if l.checking() { l.stage = .Failed { since: now } } }
+        .Time => {
+            if l.idle is .Some(at) { if now >= at {
+                l.idle = .None
+                l.filled = false
+                return .Forget
+            } }
+        }
+    }
+    .Nothing
+}
+
+pub fn Lock.shown(l: Lock, now: u64) -> Shown {
+    match l.stage {
+        .Asked | .Open | .Over => .Disabled
+        .Checking { since } => {
+            let taken = now - std.num.min(since, now)
+            .Checking(if taken >= SLOW { .Slow } else if taken >= WORKING { .Working } else { .Quiet })
+        }
+        .Waiting { until } if now < until => .Lockout { seconds: ((until - now - 1) / SECOND + 1).to_u32() }
+        .Failed { .. } if !l.filled => .Failed
+        _ => if l.filled { .Typing } else { .Idle }
+    }
+}
+
+/// Whether a wait has ended and nobody typed since.
+pub fn Lock.may_again(l: Lock, now: u64) -> bool {
+    match l.stage {
+        .Again => true
+        .Waiting { until } => now >= until
+        _ => false
+    }
+}
+
+/// How long the check or the failure shown has lasted, in milliseconds.
+pub fn Lock.elapsed(l: Lock, now: u64) -> u32 {
+    match l.stage {
+        .Checking { since } | .Failed { since } => std.num.min((now - std.num.min(since, now)) / 1_000_000, 0xffff_ffff).to_u32()
+        _ => 0
+    }
+}
+
+/// When to look again though nothing happens.
+pub fn Lock.next(l: Lock, now: u64) -> Option<u64> {
+    let first = l.idle
+    match l.stage {
+        .Checking { since } => for at in [since + WORKING, since + SLOW] { if at > now { return .Some(at) } }
+        .Waiting { until } => {
+            // Each whole second of the wait is shown.
+            let second = if now < until { until - (until - now - 1) / SECOND * SECOND } else { now }
+            if first is .Some(at) { if at < second { return first } }
+            return .Some(second)
+        }
+        _ => {}
+    }
+    first
+}
