@@ -89,7 +89,7 @@ priv fn Bar.open_center(mut b: Bar, n: u64, m: scootbar.module.Module) -> str ne
     if b.screens[n].slot(m) is .Some(i) {
         let (from, to) = b.screens[n].logical(i)
         let (wide, _) = b.screens[n].extent()
-        let middle = b.screens[n].stand.margin[3] + from + (to - from) / 2
+        let middle = b.screens[n].stand.margin[3] - b.screens[n].beyond(b.config.look).left + from + (to - from) / 2
         if middle <= wide { extra.push("SCOOTNOTIFY_BELL=${middle},${wide}") }
     }
     b.modules.launcher.launch(argv, extra, std.sys.Clock.now())
@@ -219,9 +219,9 @@ priv fn Bar.space_under(b: Bar, n: u64) -> Option<u32> {
     if x < 0 || x >= span.hi - span.lo { return .None }
     let row = scootbar.pill.Row.of(b.screens[n], b.config.look)
     // The active one's pill may reach past its number.
-    if row.pill(b.painter.text, b.screens[n].label, b.screens[n].active, span.hi - span.lo) is .Some(pill) && x >= pill.x.lo && x < pill.x.hi { return .None }
-    let .Some(i) = row.hit(b.painter.text, b.screens[n].label, b.screens[n].handles.len(), x) else { return .None }
-    if b.screens[n].active == Option<u64>.Some(i) { .None } else { .Some(b.screens[n].handles[i]) }
+    if !b.config.look.dots && row.pill(b.painter.text, b.screens[n].label, b.screens[n].active, span.hi - span.lo) is .Some(pill) && x >= pill.x.lo && x < pill.x.hi { return .None }
+    let .Some(i) = row.hit(b.painter.text, b.screens[n].label, b.screens[n].spaces.len(), x) else { return .None }
+    if b.screens[n].active == Option<u64>.Some(i) { .None } else { .Some(b.screens[n].spaces[i].handle) }
 }
 
 /// Switches to a workspace, unless the compositor took it or its manager away.

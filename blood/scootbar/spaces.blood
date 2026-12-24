@@ -89,21 +89,37 @@ pub fn Spaces.done(mut s: Spaces) {
     s.shown.sort_by { a, b => a.order.cmp(b.order) }
 }
 
-/// Writes `output`'s numbers into `label`, `gap` blanks between them, and
-/// their handles into `handles`. Returns the active one's position.
-pub fn Spaces.write(s: Spaces, output: u32, gap: i64, mut label: Vec<u8>, mut handles: Vec<u32>) -> Option<u64> {
+/// One as it is shown.
+@derive(Copy, Eq)
+pub struct Shown {
+    pub handle: u32
+    pub number: u64
+}
+
+/// How the workspaces read: `gap` blanks between them, and an `o` for each if
+/// they are `dots`.
+@derive(Copy)
+pub struct Style {
+    pub gap: i64
+    pub dots: bool = false
+}
+
+/// Writes `output`'s workspaces into `label` as they read, and into `all`.
+/// Returns the active one's position.
+pub fn Spaces.write(s: Spaces, output: u32, style: Style, mut label: Vec<u8>, mut all: Vec<Shown>) -> Option<u64> {
     label.clear()
-    handles.clear()
+    all.clear()
     let active: Option<u64> = .None
     let group: u32 = 0
     for g in s.groups { if g.output == output && group == 0 { group = g.handle } }
     if group == 0 { return .None }
     for w in s.shown {
-        if w.group != group || handles.len() == MAX_SHOWN { continue }
-        if handles.len() > 0 { for _ in 0..gap { label.push_byte(' ') } }
-        if w.active && active is .None { active = .Some(handles.len()) }
-        handles.push(w.handle)
-        label.push_u64(if w.number == 0 { handles.len() } else { w.number.to_u64() })
+        if w.group != group || all.len() == MAX_SHOWN { continue }
+        if all.len() > 0 { for _ in 0..style.gap { label.push_byte(' ') } }
+        if w.active && active is .None { active = .Some(all.len()) }
+        let number = if w.number == 0 { all.len() + 1 } else { w.number.to_u64() }
+        all.push(Shown { handle: w.handle, number })
+        if style.dots { label.push_byte('o') } else { label.push_u64(number) }
     }
     active
 }
@@ -146,13 +162,14 @@ test "nothing shows before done, then in the compositor's order" {
     }
     s.state(91, 1)
     let label: Vec<u8> = []
-    let handles: Vec<u32> = []
-    assert s.write(5, 3, mut label, mut handles) is .None && label.len() == 0
+    let all: Vec<Shown> = []
+    assert s.write(5, Style { gap: 3 }, mut label, mut all) is .None && label.len() == 0
     s.done()
-    assert s.write(5, 3, mut label, mut handles) is .Some(1)
+    assert s.write(5, Style { gap: 3 }, mut label, mut all) is .Some(1)
     assert label.to_str()? == "1   2   10"
-    assert handles[0] == 92 && handles[2] == 93
-    assert s.write(6, 3, mut label, mut handles) is .None && handles.len() == 0
+    assert all[0].handle == 92 && all[2].handle == 93 && all[2].number == 10
+    assert s.write(5, Style { gap: 2, dots: true }, mut label, mut all) is .Some(1) && label.to_str()? == "o  o  o"
+    assert s.write(6, Style { gap: 3 }, mut label, mut all) is .None && all.len() == 0
 }
 
 test "a removed workspace leaves at done" {
@@ -164,10 +181,10 @@ test "a removed workspace leaves at done" {
     s.done()
     s.removed(91)
     let label: Vec<u8> = []
-    let handles: Vec<u32> = []
-    let _ = s.write(5, 3, mut label, mut handles)
+    let all: Vec<Shown> = []
+    let _ = s.write(5, Style { gap: 3 }, mut label, mut all)
     assert label.to_str()? == "1"
     s.done()
-    let _ = s.write(5, 3, mut label, mut handles)
+    let _ = s.write(5, Style { gap: 3 }, mut label, mut all)
     assert label.len() == 0
 }

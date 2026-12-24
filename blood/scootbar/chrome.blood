@@ -1,0 +1,134 @@
+/// The shapes the bar is cut into and what they throw: the `shape`, `chrome`,
+/// `fill` and `shadow` settings, and the colors of states.
+namespace scootbar.chrome
+
+@derive(Copy, Eq)
+pub enum Form {
+    /// One strip as wide as the bar.
+    Span
+    /// A capsule for each section.
+    Islands
+    /// One capsule, as wide as what is in it.
+    Island
+}
+
+@derive(Copy, Eq)
+pub enum Dress {
+    Plain
+    /// Every module on a chip of its own.
+    Chips
+    /// Thin lines between modules.
+    Lines
+}
+
+@derive(Copy, Eq)
+pub enum Shadow {
+    None
+    Soft
+    Deep
+    Glow
+}
+
+/// A color and how much of it, of 255.
+@derive(Copy, Eq)
+pub struct Tint {
+    pub color: scootkit.tile.Color
+    pub alpha: u32 = 255
+}
+
+/// The colors of states the config sets; the rest follow the foreground.
+@derive(Copy, Eq)
+pub struct States {
+    pub hover: Option<Tint> = .None
+    pub pressed: Option<Tint> = .None
+    pub selected: Option<Tint> = .None
+    pub hairline: Option<Tint> = .None
+    pub highlight: Option<Tint> = .None
+}
+
+/// Capsules have an edge once any state has a color.
+pub fn States.any(s: States) -> bool { s != States {} }
+
+const CHIP_GAP: i64 = 4
+const CHIP_INSET: i64 = 4
+/// Between the sections in one island.
+pub const SECTION_GAP: i64 = 12
+
+pub fn Shadow.of(name: str) -> Option<Shadow> {
+    match name {
+        "none" => .Some(.None)
+        "soft" => .Some(.Soft)
+        "deep" => .Some(.Deep)
+        "glow" => .Some(.Glow)
+        _ => .None
+    }
+}
+
+/// What it throws, in logical pixels, from a bar at the top or the `bottom`:
+/// always away from the edge the bar is at.
+pub fn Shadow.cast(s: Shadow, bottom: bool) -> scootkit.depth.Cast {
+    let (down, blur, alpha): (i64, i64, u32) = match s {
+        .None => (0, 0, 0)
+        .Soft => (4, 12, 92)
+        .Deep => (10, 28, 140)
+        .Glow => (0, 16, 130)
+    }
+    scootkit.depth.Cast { down: if bottom { 0 - down } else { down }, blur, alpha }
+}
+
+/// `c` in device pixels.
+pub fn scaled(c: scootkit.depth.Cast, scale: i64) -> scootkit.depth.Cast {
+    scootkit.depth.Cast { down: (c.down * scale + 60).div_floor(120), blur: scootbar.layout.device(c.blur, scale), alpha: c.alpha }
+}
+
+/// How far a surface reaches beyond its bar, for the shadow.
+@derive(Copy, Eq)
+pub struct Room {
+    pub top: i64 = 0
+    pub right: i64 = 0
+    pub bottom: i64 = 0
+    pub left: i64 = 0
+}
+
+/// The room of a bar with `margin` (top, right, bottom, left). Towards the
+/// windows the shadow gets all it needs, elsewhere what the margin leaves.
+pub fn Room.of(c: scootkit.depth.Cast, bottom: bool, margin: [i64; 4]) -> Room {
+    if c.alpha == 0 { return Room {} }
+    let (up, down) = (std.num.max(c.blur - c.down, 0), std.num.max(c.blur + c.down, 0))
+    Room {
+        top: if bottom { up } else { std.num.min(up, margin[0]) }
+        right: std.num.min(c.blur, margin[1])
+        bottom: if bottom { std.num.min(down, margin[2]) } else { down }
+        left: std.num.min(c.blur, margin[3])
+    }
+}
+
+/// The room between modules: enough for what stands there.
+pub fn Dress.spacing(d: Dress, spacing: i64, line: i64) -> i64 {
+    match d {
+        .Plain => spacing
+        .Chips => std.num.max(spacing, CHIP_GAP)
+        .Lines => std.num.max(spacing, std.num.max(line, 1))
+    }
+}
+
+/// How wide the line between two modules is, and its color.
+pub fn Dress.line(d: Dress, l: scootbar.style.Look) -> (i64, Tint) {
+    match d {
+        .Plain => (l.separator, Tint { color: l.dim })
+        .Lines => (std.num.max(l.separator, 1), l.state.hairline ?? Tint { color: l.foreground, alpha: 26 })
+        .Chips => (0, Tint { color: l.dim })
+    }
+}
+
+/// How far in from the bar's top and bottom a chip is, around text `line` tall.
+pub fn chip_inset(height: i64, line: i64, scale: i64) -> i64 { std.num.min(scootbar.layout.device(CHIP_INSET, scale), std.num.max(height - line, 0) / 2) }
+
+/// A chip's color, under the pointer or not.
+pub fn chip(l: scootbar.style.Look, lit: bool) -> Tint {
+    if lit { l.state.selected ?? Tint { color: l.foreground, alpha: 46 } } else { l.state.hover ?? Tint { color: l.foreground, alpha: 20 } }
+}
+
+/// The light on a capsule's top edge.
+pub fn highlight(l: scootbar.style.Look) -> Tint { l.state.highlight ?? Tint { color: scootkit.tile.Color { r: 255, g: 255, b: 255 }, alpha: 15 } }
+pub fn hairline(l: scootbar.style.Look) -> Tint { l.state.hairline ?? Tint { color: l.foreground, alpha: 26 } }

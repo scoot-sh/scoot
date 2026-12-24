@@ -9,6 +9,8 @@ pub struct Painter {
     /// The config's drawings, each kept as last drawn.
     priv arts: scootkit.art.Arts
     priv line: Vec<u8> = []
+    /// What was under a badge, row by row.
+    priv under: Vec<u32> = []
 }
 
 /// All that a module is drawn from.
@@ -34,7 +36,7 @@ pub fn Painter.natural(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.mo
     let content = match m {
         .Workspaces => {
             let bare = p.text.measure(o.label, em, false)
-            if bare > 0 && c.look.disc { bare + scootbar.pill.Row.of(o, c.look).room(p.text, o.label, o.active) } else { bare }
+            if bare > 0 && !c.look.dots && (c.look.disc ?? true) { bare + scootbar.pill.Row.of(o, c.look).room(p.text, o.label, o.active) } else { bare }
         }
         .Clock => p.text.measure(mods.clock, em, true)
         .Minimap => mods.minimap.width(c.map, o.title, o.device_scale)
@@ -76,9 +78,51 @@ priv fn dot_side(em: f32) -> i64 { std.num.max((em * 0.5).round().to_i64(), 2) }
 
 priv fn dot_room(hue: u32, em: f32) -> i64 { if hue == scootkit.hue.NONE { 0 } else { dot_side(em) + (em * 0.45).round().to_i64() } }
 
-priv fn ground(o: scootbar.screen.Screen, look: scootbar.style.Look) -> scootkit.tile.Ground {
-    let radius = std.num.min(o.device(look.radius), std.num.min(o.device_width / 2, o.device_height / 2))
-    scootkit.tile.Ground { width: o.device_width, radius, color: look.background, alpha: look.alpha }
+/// Paints what is under the modules of `o` in `span`, over `rows` rows from
+/// row `from` of its surface: shadows, the ground, and the lines on it.
+priv fn Painter.ground(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, from: i64, rows: i64, look: scootbar.style.Look) {
+    let (radius, height) = (o.radius(look), o.device_height)
+    p.tile.aim(span, rows)
+    if look.flat() { p.tile.background(scootkit.tile.Ground { width: o.device_width, radius, color: look.background, alpha: look.alpha }) } else {
+        scootkit.depth.clear(mut p.tile)
+        let top = o.room.top - from
+        let tall = scootkit.tile.Span { lo: top, hi: top + height }
+        let cast = o.cast(look)
+        let dark = if look.shadow == .Glow { look.accent } else { scootkit.tile.Color { r: 0, g: 0, b: 0 } }
+        for g in o.grounds { scootkit.depth.shadow(mut p.tile, scootkit.depth.card(g, tall, radius), cast, dark) }
+        if from != o.room.top { return }
+        let fill = if look.slope { scootkit.depth.slope(look.background) } else { scootkit.depth.even(look.background) }
+        for g in o.grounds {
+            let card = scootkit.depth.card(g, tall, radius)
+            scootkit.depth.lay(mut p.tile, card, fill, look.alpha)
+            if look.form != .Span && look.state.any() {
+                let (edge, light, thin) = (scootbar.chrome.hairline(look), scootbar.chrome.highlight(look), o.device(1))
+                scootkit.depth.outline(mut p.tile, card, thin, edge.color, edge.alpha)
+                scootkit.depth.edge_light(mut p.tile, card, thin, light.color, light.alpha)
+            }
+        }
+    }
+    let (_, line) = look.dress.line(look)
+    for x in o.lines { scootkit.depth.lay(mut p.tile, scootkit.depth.card(x, scootkit.tile.Span { lo: height / 4, hi: height - height / 4 }, 0), scootkit.depth.even(line.color), line.alpha) }
+}
+
+/// Copies the tile to `shared`, its first row at row `from` of the surface.
+priv fn Painter.send(p: Painter, o: scootbar.screen.Screen, from: i64, shared: scootkit.sys.Shared) needs { scootkit.sys.Sys } {
+    let span = p.tile.span
+    let row = ((span.hi - span.lo) * 4).to_u64()
+    for y in 0..p.tile.height.to_u64() {
+        let start = (y + from.to_u64()) * o.device_width.to_u64() * 4 + span.lo.to_u64() * 4
+        shared.put(start, p.tile.pixels.view_range(y * row, y * row + row))
+    }
+}
+
+/// Paints the rows of `o` above and below its bar, which only a shadow reaches.
+pub fn Painter.surround(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, shared: scootkit.sys.Shared, look: scootbar.style.Look) needs { scootkit.sys.Sys } {
+    for (from, rows) in [(0i64, o.room.top), (o.room.top + o.device_height, o.room.bottom)] {
+        if rows == 0 { continue }
+        p.ground(o, span, from, rows, look)
+        p.send(o, from, shared)
+    }
 }
 
 /// The color of `m`: its class's, but under the pointer.
@@ -90,20 +134,24 @@ priv fn ink(o: scootbar.screen.Screen, m: scootbar.module.Module, class: scootba
 pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, shared: scootkit.sys.Shared, mut mods: scootbar.modules.Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
     if span.hi <= span.lo { return }
     let height = o.device_height
-    p.tile.aim(span, height)
-    p.tile.background(ground(o, c.look))
+    p.ground(o, span, o.room.top, height, c.look)
     let em = o.em()
     let at = Where { place: span, em, pad: o.device(c.look.padding), baseline: p.text.baseline(height, em) }
     for i in 0..o.places.len() {
         at.place = o.items[i].span
         if at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
+        if c.look.dress == .Chips { p.chip(o, o.places[i].module, at.place, c.look) }
         p.paint_module(o, o.places[i].module, at, mut mods, c)
     }
-    let row = ((span.hi - span.lo) * 4).to_u64()
-    for y in 0..height.to_u64() {
-        let start = y * o.device_width.to_u64() * 4 + span.lo.to_u64() * 4
-        shared.put(start, p.tile.pixels.view_range(y * row, y * row + row))
-    }
+    p.send(o, o.room.top, shared)
+}
+
+priv fn Painter.chip(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.module.Module, place: scootkit.tile.Span, look: scootbar.style.Look) {
+    if place.hi <= place.lo { return }
+    let inset = scootbar.chrome.chip_inset(o.device_height, p.text.line(o.em()), o.device_scale)
+    let tint = scootbar.chrome.chip(look, o.now.lit == Option<scootbar.module.Module>.Some(m))
+    let card = scootkit.depth.card(place, scootkit.tile.Span { lo: inset, hi: o.device_height - inset }, o.radius(look) - inset)
+    scootkit.depth.lay(mut p.tile, card, scootkit.depth.even(tint.color), tint.alpha)
 }
 
 priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.module.Module, at: Where, mut mods: scootbar.modules.Modules, c: scootbar.config.Config) needs { std.os.Libc } {
@@ -131,7 +179,7 @@ priv fn Painter.paint_module(mut p: Painter, o: scootbar.screen.Screen, m: scoot
         .Custom(i) => {
             mods.load(m)
             let color = ink(o, m, mods.view.class, c.look)
-            if c.customs[i].kind == .Bell { return p.paint_bell(mods.view, mods.bells[i], at, color, o, c.look) }
+            if c.customs[i].kind == .Bell { return p.paint_bell(mods.view, mods.bells[i], at, color, c.look) }
             mods.view.line(mut p.line)
             p.paint_line(mods.view, at, color)
         }
@@ -180,34 +228,70 @@ priv fn Painter.badge(mut p: Painter, bell: scootbar.bell.Bell, em: f32, height:
 }
 
 /// A bell and its badge, which cuts a gap out of it.
-priv fn Painter.paint_bell(mut p: Painter, v: scootbar.view.View, bell: scootbar.bell.Bell, at: Where, color: scootkit.tile.Color, o: scootbar.screen.Screen, look: scootbar.style.Look) needs { std.os.Libc } {
+priv fn Painter.paint_bell(mut p: Painter, v: scootbar.view.View, bell: scootbar.bell.Bell, at: Where, color: scootkit.tile.Color, look: scootbar.style.Look) needs { std.os.Libc } {
     let x = at.place.lo + at.pad
+    let badge = p.badge(bell, at.em, p.tile.height)
+    let hole: Option<scootkit.depth.Card> = .None
+    if badge is .Some(g) {
+        let from = std.num.max(x + g.left - g.ring, 0)
+        let across = scootkit.tile.Span { lo: from, hi: from + g.width + 2 * g.ring }
+        // What is there without the bell comes back around the badge.
+        scootkit.depth.sample(p.tile, from + (across.hi - across.lo) / 2, mut p.under)
+        hole = .Some(scootkit.depth.card(across, scootkit.tile.Span { lo: std.num.max(g.top - g.ring, 0), hi: g.top + g.height + g.ring }, (g.height + 2 * g.ring) / 2))
+    }
     p.arts.draw(mut p.tile, v.art, scootkit.art.side(at.em), x, p.tile.height, color, at.place)
-    let .Some(g) = p.badge(bell, at.em, p.tile.height) else { return }
+    let .Some(g) = badge else { return }
     let fill = if bell.state.dnd { look.dim } else if bell.state.critical { look.urgent } else if bell.flash != scootkit.hue.NONE { p.hues.of(bell.flash) } else { look.accent }
     let on = if scootkit.hue.contrast(look.foreground, fill) >= scootkit.hue.contrast(look.background, fill) { look.foreground } else { look.background }
     let left = x + g.left
     let (across, down) = (scootkit.tile.Span { lo: left, hi: left + g.width }, scootkit.tile.Span { lo: g.top, hi: g.top + g.height })
-    let from = std.num.max(left - g.ring, 0)
-    p.tile.uncover(scootkit.tile.Span { lo: from, hi: from + g.width + 2 * g.ring }, scootkit.tile.Span { lo: std.num.max(g.top - g.ring, 0), hi: down.hi + g.ring }, (g.height + 2 * g.ring) / 2, ground(o, look))
+    if hole is .Some(card) { scootkit.depth.put_back(mut p.tile, card, p.under) }
     p.tile.pill(across, down, g.height / 2, fill)
     let wide = p.text.measure(p.line, g.em, false)
-    p.text.draw(mut p.tile, p.line, g.em, left + (g.width - wide) / 2, g.top + p.text.baseline(g.height, g.em), false, on, scootkit.tile.Span { lo: 0, hi: o.device_width })
+    p.text.draw(mut p.tile, p.line, g.em, left + (g.width - wide) / 2, g.top + p.text.baseline(g.height, g.em), false, on, p.tile.span)
+}
+
+priv fn Painter.paint_spaces(mut p: Painter, o: scootbar.screen.Screen, at: Where, look: scootbar.style.Look) needs { std.os.Libc } {
+    if look.dots { p.paint_dots(o, at, look) } else { p.paint_numbers(o, at, look) }
 }
 
 /// The numbers, with a pill behind the active one and its number cut out of
-/// the pill in the bar's own color.
-priv fn Painter.paint_spaces(mut p: Painter, o: scootbar.screen.Screen, at: Where, look: scootbar.style.Look) needs { std.os.Libc } {
+/// the pill in the bar's own color; or a line under it.
+priv fn Painter.paint_numbers(mut p: Painter, o: scootbar.screen.Screen, at: Where, look: scootbar.style.Look) needs { std.os.Libc } {
     let (place, x) = (at.place, at.place.lo + at.pad)
-    let lit = ink(o, .Workspaces, .Normal, look)
-    let plain = look.foreground
-    let cut = scootkit.tile.Span { lo: place.hi, hi: place.hi }
-    if scootbar.pill.Row.of(o, look).pill(p.text, o.label, o.active, place.hi - place.lo) is .Some(pill) {
-        cut = scootkit.tile.Span { lo: place.lo + pill.x.lo, hi: place.lo + pill.x.hi }
-        let radius = match look.pill { .Pill | .Circle => o.device_height, .Rect | .Square => o.device(look.pill_radius) }
-        p.tile.pill(cut, pill.y, radius, if o.now.lit == Option<scootbar.module.Module>.Some(.Workspaces) { lit } else { look.accent })
-        p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, look.background, cut)
-    } else { plain = lit }
-    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, plain, scootkit.tile.Span { lo: place.lo, hi: cut.lo })
-    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, plain, scootkit.tile.Span { lo: cut.hi, hi: place.hi })
+    let row = scootbar.pill.Row.of(o, look)
+    let .Some(pill) = row.pill(p.text, o.label, o.active, place.hi - place.lo) else {
+        return p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, ink(o, .Workspaces, .Normal, look), place)
+    }
+    let mark = scootkit.tile.Span { lo: place.lo + pill.x.lo, hi: place.lo + pill.x.hi }
+    let fill = marked(o, look)
+    let inside = look.background
+    match look.pill {
+        .Pill | .Circle => p.tile.pill(mark, pill.y, o.device_height, fill)
+        .Rect | .Square => p.tile.pill(mark, pill.y, o.device(look.pill_radius ?? 3), fill)
+        .Underline => {
+            inside = look.foreground
+            let line = row.underline(p.text, o.label, o.active ?? 0, place.hi - place.lo, o.device(2))
+            p.tile.pill(scootkit.tile.Span { lo: place.lo + line.x.lo, hi: place.lo + line.x.hi }, line.y, 0, fill)
+        }
+    }
+    let plain = look.inactive ?? look.foreground
+    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, inside, mark)
+    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, plain, scootkit.tile.Span { lo: place.lo, hi: mark.lo })
+    p.text.draw(mut p.tile, o.label, at.em, x, at.baseline, false, plain, scootkit.tile.Span { lo: mark.hi, hi: place.hi })
+}
+
+/// The color that marks the active workspace.
+priv fn marked(o: scootbar.screen.Screen, look: scootbar.style.Look) -> scootkit.tile.Color {
+    if o.now.lit == Option<scootbar.module.Module>.Some(.Workspaces) { look.hover ?? look.accent } else { look.active ?? look.accent }
+}
+
+priv fn Painter.paint_dots(mut p: Painter, o: scootbar.screen.Screen, at: Where, look: scootbar.style.Look) {
+    let row = scootbar.pill.Row.of(o, look)
+    let gap = (p.text.advance(0x20, at.em) * look.item_gap.to_f32()).round().to_i64()
+    for i in 0..o.spaces.len() {
+        let .Some(dot) = row.dot(p.text, o.label, i, gap) else { continue }
+        let color = if o.active == Option<u64>.Some(i) { marked(o, look) } else { look.inactive ?? look.dim }
+        p.tile.pill(scootkit.tile.Span { lo: at.place.lo + dot.x.lo, hi: at.place.lo + dot.x.hi }, dot.y, o.device_height, color)
+    }
 }

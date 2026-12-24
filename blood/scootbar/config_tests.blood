@@ -231,7 +231,7 @@ test "every key lands where it should" {
         pill-inset = 3
         app-colors = false
         [workspaces]
-        pill-shape = "circle"
+        pill-shape = "square"
         pill-radius = 7
         pill-inset = 8
         item-gap = 2
@@ -241,7 +241,7 @@ test "every key lands where it should" {
     assert s.bottom && s.layer == 3 && !s.exclusive && s.height == 40 && l.radius == 20 && l.alpha == 128
     assert s.margin == [1, 2, 3, 2] && s.font_size == 16 && l.padding == 4 && l.spacing == 5
     assert l.background.b == 3 && l.foreground.r == 0xaa && l.accent.g == 255
-    assert l.pill == .Circle && l.pill_radius == 7 && l.pill_inset == 8 && l.item_gap == 2 && !l.disc
+    assert l.pill == .Square && l.pill_radius == Option<i64>.Some(7) && l.pill_inset == 8 && l.item_gap == 2 && l.disc == Option<bool>.Some(false)
     assert c.battery.warn == 30 && c.battery.urgent == 5 && c.battery.first && c.battery.icons[4] == 0xe9 && !c.battery.show_text
     assert c.volume.step == 2 && c.volume.most == 150 && c.volume.art == 6 && c.microphone.icon == 0x6d && c.around.at(.Clock) == 6
     assert c.light.device == "panel" && c.light.step == 7 && c.light.icons.len() == 4 && !c.light.show_text

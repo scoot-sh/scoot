@@ -76,7 +76,7 @@ pub fn Config.only_style(c: Config, d: Config) -> bool {
     e.stand.follow_gap = c.stand.follow_gap
     e.stand.font_size = c.stand.font_size
     e.look = scootbar.style.Look {
-        pill: d.look.pill, pill_radius: d.look.pill_radius, pill_inset: d.look.pill_inset, item_gap: d.look.item_gap, disc: d.look.disc
+        pill: d.look.pill, pill_radius: d.look.pill_radius, pill_inset: d.look.pill_inset, item_gap: d.look.item_gap, disc: d.look.disc, dots: d.look.dots, active: d.look.active, inactive: d.look.inactive
         ..c.look.clone()
     }
     e == c

@@ -46,6 +46,8 @@ pub struct Modules {
     /// All that run, each once, whichever output they are on.
     pub placed: Vec<scootbar.config.Place> = []
     priv timer: i32
+    /// The time zone clocks show.
+    priv home: zone.Zone
     pub clock: Vec<u8> = []
     priv fresh: Vec<u8> = []
     /// What each says, by its row; the same on every output.
@@ -72,8 +74,8 @@ pub struct Modules {
     priv fine: bool = true
 }
 
-pub fn Modules.new(timer: i32) -> Modules {
-    let m = Modules { timer }
+pub fn Modules.new(timer: i32) -> Modules needs { std.sys.Env, std.sys.Fs } {
+    let m = Modules { timer, home: zone.Zone.open() }
     for _ in 0..scootbar.module.COUNT { m.views.push(scootbar.view.View {}) }
     m
 }
@@ -84,6 +86,7 @@ priv fn say(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_
 /// with a word on why.
 pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     m.missing = scootbar.module.Set.none()
+    if c.placed(.Clock) && m.home.problem != "" { say("clock: ${m.home.problem}") }
     if c.placed(.Battery) {
         if scootbar.battery.Battery.open(scootbar.battery.ROOT, c.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { m.battery = found.clone() } else {
             m.leave_out(.Battery, "battery: no battery in ${scootbar.battery.ROOT}")
@@ -148,6 +151,7 @@ priv fn Modules.open_scripts(mut m: Modules, c: scootbar.config.Config) needs { 
 pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     m.kept = std.mem.take(mut m.scripts)
     m.close()
+    m.home = zone.Zone.open()
     let gone: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
     for w in gone { m.look_at_bus(w, c) }
     m.open(c)
@@ -211,6 +215,7 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
             // Stale by now, or cancelled by a clock step: read again either way.
             let expired: [u8; 8] = [0; 8]
             let _ = std.os.Libc.read(m.timer, mut expired) ?? 0
+            if m.home.refresh() && m.home.problem != "" { say("clock: ${m.home.problem}") }
             m.tick(c)
         }
         .Script(i) => if m.scripts[i].ready(std.sys.Clock.now()) { m.look_at_scripts(c) }
@@ -248,7 +253,7 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
 /// Reads the clock.
 pub fn Modules.tick(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, scootkit.sys.Sys } {
     m.fresh.clear()
-    scootbar.clock.Clock.read(m.timer, c.format).write(c.format, mut m.fresh)
+    scootbar.clock.Clock.read(m.timer, c.format, m.home).write(c.format, mut m.fresh)
     if m.fresh.view_of().eq(m.clock) { return }
     m.clock.clear()
     m.clock.push_bytes(m.fresh)

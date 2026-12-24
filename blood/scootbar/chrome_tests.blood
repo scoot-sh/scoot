@@ -1,0 +1,31 @@
+namespace scootbar.chrome
+
+test "the shadow falls away from the edge the bar is at" {
+    assert Shadow.Deep.cast(false).down == 10 && Shadow.Deep.cast(true).down == -10 && Shadow.None.cast(false).alpha == 0
+    // Halves round up, for a shadow that goes up as well.
+    assert scaled(scootkit.depth.Cast { down: 1, blur: 3, alpha: 9 }, 180) == scootkit.depth.Cast { down: 2, blur: 5, alpha: 9 }
+    assert scaled(scootkit.depth.Cast { down: -1, blur: 0, alpha: 9 }, 180) == scootkit.depth.Cast { down: -1, blur: 0, alpha: 9 }
+}
+
+test "a surface grows to the windows by all of the shadow, elsewhere by the margin" {
+    let soft = Shadow.Soft.cast(false)
+    assert Room.of(soft, false, [0, 0, 0, 0]) == Room { bottom: 16 }
+    assert Room.of(soft, false, [6, 3, 99, 40]) == Room { top: 6, right: 3, bottom: 16, left: 12 }
+    assert Room.of(Shadow.Soft.cast(true), true, [99, 3, 6, 40]) == Room { top: 16, right: 3, bottom: 6, left: 12 }
+    assert Room.of(Shadow.None.cast(false), false, [9, 9, 9, 9]) == Room {}
+}
+
+test "modules stand apart enough for what is between them" {
+    assert Dress.Plain.spacing(2, 1) == 2 && Dress.Chips.spacing(2, 0) == 4 && Dress.Chips.spacing(9, 0) == 9 && Dress.Lines.spacing(0, 0) == 1 && Dress.Lines.spacing(5, 3) == 5
+    let l = scootbar.style.Look { separator: 2 }
+    assert Dress.Plain.line(l) == (2, Tint { color: l.dim }) && Dress.Chips.line(l).0 == 0 && Dress.Lines.line(l) == (2, Tint { color: l.foreground, alpha: 26 })
+    l.state.hairline = .Some(Tint { color: l.urgent, alpha: 7 })
+    l.separator = 0
+    assert Dress.Lines.line(l) == (1, Tint { color: l.urgent, alpha: 7 }) && l.state.any() && !States {}.any()
+}
+
+test "a chip is as tall as its text at least" {
+    assert chip_inset(28, 16, 120) == 4 && chip_inset(28, 16, 240) == 6 && chip_inset(28, 25, 120) == 1 && chip_inset(20, 25, 120) == 0
+    let l = scootbar.style.Look {}
+    assert chip(l, false).alpha == 20 && chip(l, true).alpha == 46
+}

@@ -65,10 +65,13 @@ test "every module there is fits beside all of one's own" {
     let all: Vec<str> = []
     let tables = ""
     for m in scootbar.module.BUILT_IN { all.push("'${m.name()}'") }
+    let own = 32 - all.len()
     for i in 0..scootbar.custom.MAX {
-        all.push("'b${i}'")
+        if i < own { all.push("'b${i}'") }
         tables.push("[button.b${i}]\ntext = 'x'\n")
     }
     let c = scootbar.config.parse(std.bytes.of_str("left = [${std.text.join(all, ", ")}]\n${tables}"))?
-    assert c.places.len() == scootbar.module.COUNT
+    assert c.places.len() == 32 && c.customs.len() == scootbar.custom.MAX
+    all.push("'b${own}'")
+    assert (try scootbar.config.parse(std.bytes.of_str("left = [${std.text.join(all, ", ")}]\n${tables}"))).ok() is .None
 }

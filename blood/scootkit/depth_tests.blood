@@ -1,0 +1,96 @@
+namespace scootkit.depth
+
+const RED: scootkit.tile.Color = scootkit.tile.Color { r: 255, g: 0, b: 0 }
+
+priv fn blank(width: i64, height: i64) -> scootkit.tile.Tile {
+    let t = scootkit.tile.Tile.new()
+    t.aim(scootkit.tile.Span { lo: 0, hi: width }, height)
+    clear(mut t)
+    t
+}
+
+priv fn box(lo: i64, hi: i64, top: i64, bottom: i64, radius: i64) -> Card { card(scootkit.tile.Span { lo, hi }, scootkit.tile.Span { lo: top, hi: bottom }, radius) }
+
+test "a shadow is half as strong on its edge, gone a blur outside, full a blur inside" {
+    let c = Cast { down: 0, blur: 10, alpha: 200 }
+    assert c.strength(0.0) == 100 && c.strength(10.0) == 0 && c.strength(-10.0) == 200 && c.strength(-50.0) == 200 && c.strength(5.0) == 31
+    assert Cast { down: 0, blur: 0, alpha: 200 }.strength(-0.5) == 200 && Cast { down: 0, blur: 0, alpha: 200 }.strength(0.5) == 0
+}
+
+test "a shadow is the same painted whole, in strips or in bands" {
+    verify.property(seed: 21, trials: 60) { mut t =>
+        let (lo, top) = (t.pick(30).to_i64(), t.pick(30).to_i64())
+        let c = box(lo, lo + t.uint_span(1, 60).to_i64(), top, top + t.uint_span(1, 40).to_i64(), t.pick(20).to_i64())
+        let cast = Cast { down: t.pick(21).to_i64() - 10, blur: t.pick(20).to_i64(), alpha: t.pick(256).to_u32() }
+        let whole = blank(90, 80)
+        shadow(mut whole, c, cast, RED)
+        // From row `from` on and column `left` on, the card moved up as far.
+        let (left, from) = (t.pick(80).to_i64(), t.pick(70).to_i64())
+        let part = scootkit.tile.Tile.new()
+        part.aim(scootkit.tile.Span { lo: left, hi: 90 }, 80 - from)
+        clear(mut part)
+        shadow(mut part, box(c.x.lo, c.x.hi, c.y.lo - from, c.y.hi - from, c.radius), cast, RED)
+        for y in from..80i64 { for x in left..90i64 { if part.pixel(x, y - from) != whole.pixel(x, y) { return false } } }
+        true
+    }
+}
+
+test "a shadow stays off what its card covers whole" {
+    let t = blank(60, 50)
+    let c = box(10, 50, 10, 38, 8)
+    shadow(mut t, c, Cast { down: 4, blur: 12, alpha: 92 }, BLACK)
+    for y: i64 in 0..50 { for x: i64 in 0..60 { if scootkit.tile.covered(x, y, c.x, c.y, c.radius) == 255 && x > 18 && x < 42 { assert t.pixel(x, y) == 0 } } }
+    // It is under the round corners, below more than above.
+    assert t.pixel(10, 10) != 0 && t.pixel(30, 40) >> 24 > t.pixel(30, 8) >> 24
+}
+
+test "a slope is lighter at the top of the dark, darker at the bottom of the light" {
+    let (dark, light) = (scootkit.tile.Color { r: 30, g: 30, b: 46 }, scootkit.tile.Color { r: 250, g: 240, b: 230 })
+    assert slope(dark).bottom == dark && slope(dark).top == scootkit.tile.Color { r: 53, g: 53, b: 67 }
+    assert slope(light).top == light && slope(light).bottom == scootkit.tile.Color { r: 230, g: 221, b: 212 }
+    let t = blank(4, 10)
+    lay(mut t, box(0, 4, 0, 10, 0), Fill { top: BLACK, bottom: WHITE }, 255)
+    // The first row is half a row in, the last half a row short.
+    assert t.pixel(1, 0) & 0xff == 12 && t.pixel(1, 9) & 0xff == 242
+}
+
+test "a thin line goes around, and light along its top fades at the corners" {
+    let t = blank(40, 20)
+    let c = box(0, 40, 0, 20, 8)
+    outline(mut t, c, 1, WHITE, 100)
+    assert t.pixel(20, 0) == 0x64646464 && t.pixel(20, 1) == 0 && t.pixel(0, 10) == 0x64646464 && t.pixel(39, 10) == 0x64646464 && t.pixel(0, 0) == 0
+    let u = blank(40, 20)
+    edge_light(mut u, c, 1, WHITE, 100)
+    assert u.pixel(20, 1) == 0x64646464 && u.pixel(20, 0) == 0 && u.pixel(20, 2) == 0 && u.pixel(6, 1) != 0 && u.pixel(6, 1) < u.pixel(9, 1) && u.pixel(6, 1) == u.pixel(33, 1)
+}
+
+test "what was under a shape comes back" {
+    let t = blank(30, 20)
+    lay(mut t, box(0, 30, 0, 20, 0), slope(RED), 200)
+    let before = t.pixel(12, 7)
+    let rows: Vec<u32> = []
+    sample(t, 12, mut rows)
+    t.pill(scootkit.tile.Span { lo: 0, hi: 30 }, scootkit.tile.Span { lo: 0, hi: 20 }, 0, WHITE)
+    put_back(mut t, box(5, 20, -2, 15, 3), rows)
+    assert t.pixel(12, 7) == before && t.pixel(2, 7) == 0xffffffff && t.pixel(12, 16) == 0xffffffff
+}
+
+/// All a bar's ground takes to paint again, once warm.
+@budget(max_heap_allocs: 0)
+fn again(mut t: scootkit.tile.Tile, mut rows: Vec<u32>) {
+    clear(mut t)
+    let c = box(8, 92, 6, 34, 14)
+    shadow(mut t, c, Cast { down: 4, blur: 12, alpha: 92 }, BLACK)
+    lay(mut t, c, slope(RED), 219)
+    outline(mut t, c, 1, WHITE, 26)
+    edge_light(mut t, c, 1, WHITE, 15)
+    sample(t, 40, mut rows)
+    put_back(mut t, box(30, 50, 8, 20, 6), rows)
+}
+
+test "a warm ground takes no memory" {
+    let t = blank(100, 50)
+    let rows: Vec<u32> = []
+    sample(t, 0, mut rows)
+    again(mut t, mut rows)
+}

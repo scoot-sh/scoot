@@ -8,6 +8,8 @@ pub enum Shape {
     Pill
     Circle
     Square
+    /// No pill: a line under the number.
+    Underline
 }
 
 /// Whether the active workspace's pill has to be as wide as it is tall.
@@ -41,11 +43,25 @@ pub struct Look {
     pub urgent: scootkit.tile.Color = scootkit.tile.Color { r: 0xf3, g: 0x8b, b: 0xa8 }
     pub dim: scootkit.tile.Color = scootkit.tile.Color { r: 0x6c, g: 0x70, b: 0x86 }
     pub pill: Shape = .Square
-    pub pill_radius: i64 = 3
+    /// Said for a shape it cannot round, it is refused.
+    pub pill_radius: Option<i64> = .None
     pub pill_inset: i64 = 6
     pub item_gap: i64 = 3
-    pub disc: bool = true
+    pub disc: Option<bool> = .None
+    /// Workspaces are dots, not numbers.
+    pub dots: bool = false
+    pub active: Option<scootkit.tile.Color> = .None
+    pub inactive: Option<scootkit.tile.Color> = .None
+    pub form: scootbar.chrome.Form = .Span
+    pub dress: scootbar.chrome.Dress = .Plain
+    pub separator: i64 = 0
+    pub shadow: scootbar.chrome.Shadow = .None
+    pub slope: bool = false
+    pub state: scootbar.chrome.States = scootbar.chrome.States {}
 }
+
+/// Whether a bar is no more than its ground in one color.
+pub fn Look.flat(l: Look) -> bool { l.form == .Span && l.shadow == .None && !l.slope }
 
 /// A color by what a view says of itself.
 pub fn Look.ink(l: Look, class: scootbar.view.Class) -> scootkit.tile.Color {
@@ -81,6 +97,31 @@ pub fn set_bar(mut c: scootbar.config.Config, key: str, option: str, value: toml
         "font" => c.font = scootbar.config.text(key, value)?
         "padding" => c.look.padding = scootbar.config.whole(key, value, 0, MAX)?
         "spacing" => c.look.spacing = scootbar.config.whole(key, value, 0, MAX)?
+        "separator" => c.look.separator = scootbar.config.whole(key, value, 0, MAX)?
+        "shape" => {
+            let forms: [scootbar.chrome.Form; 3] = [.Span, .Islands, .Island]
+            c.look.form = forms[scootbar.config.one_of(key, value, ["span", "islands", "island"])?]
+        }
+        "chrome" => {
+            let all: [scootbar.chrome.Dress; 3] = [.Plain, .Chips, .Lines]
+            c.look.dress = all[scootbar.config.one_of(key, value, ["none", "chips", "separators"])?]
+        }
+        "shadow" | "fill" => set_effects(mut c.look, key, option, value)?
+        // Popups there are none of yet: checked, so that a file is good for both bars.
+        "popup-radius" => { let _ = scootbar.config.whole(key, value, 0, MAX / 2)? }
+        "tooltip-delay" => { let _ = scootbar.config.whole(key, value, 0, 10_000)? }
+        _ => return scootbar.config.unknown(key)?
+    }
+}
+
+/// The `[effects]` table, which `[bar]` may say as well.
+pub fn set_effects(mut l: Look, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
+    match option {
+        "shadow" => {
+            let all: [scootbar.chrome.Shadow; 4] = [.None, .Soft, .Deep, .Glow]
+            l.shadow = all[scootbar.config.one_of(key, value, ["none", "soft", "deep", "glow"])?]
+        }
+        "fill" => l.slope = scootbar.config.one_of(key, value, ["solid", "gradient"])? == 1
         _ => return scootbar.config.unknown(key)?
     }
 }
@@ -93,6 +134,11 @@ pub fn set_colors(mut l: Look, key: str, option: str, value: toml.Value) fails {
         "hover" => l.hover = .Some(color(key, value)?)
         "urgent" => l.urgent = color(key, value)?
         "dim" => l.dim = color(key, value)?
+        "state-hover" => l.state.hover = .Some(tint(key, value)?)
+        "state-pressed" => l.state.pressed = .Some(tint(key, value)?)
+        "state-selected" => l.state.selected = .Some(tint(key, value)?)
+        "hairline" => l.state.hairline = .Some(tint(key, value)?)
+        "highlight" => l.state.highlight = .Some(tint(key, value)?)
         _ => return scootbar.config.unknown(key)?
     }
 }
@@ -100,13 +146,16 @@ pub fn set_colors(mut l: Look, key: str, option: str, value: toml.Value) fails {
 pub fn set_workspaces(mut l: Look, key: str, option: str, value: toml.Value) fails { scootbar.config.Refused } {
     match option {
         "pill-shape" => {
-            let shapes: [Shape; 4] = [.Rect, .Pill, .Circle, .Square]
-            l.pill = shapes[scootbar.config.one_of(key, value, ["rect", "pill", "circle", "square"])?]
+            let shapes: [Shape; 5] = [.Rect, .Pill, .Circle, .Square, .Underline]
+            l.pill = shapes[scootbar.config.one_of(key, value, ["rect", "pill", "circle", "square", "underline"])?]
         }
-        "pill-radius" => l.pill_radius = scootbar.config.whole(key, value, 0, MAX / 2)?
+        "pill-radius" => l.pill_radius = .Some(scootbar.config.whole(key, value, 0, MAX)?)
         "pill-inset" => l.pill_inset = scootbar.config.whole(key, value, 0, MAX)?
         "item-gap" => l.item_gap = scootbar.config.whole(key, value, 1, 8)?
-        "disc" => l.disc = scootbar.config.flag(key, value)?
+        "disc" => l.disc = .Some(scootbar.config.flag(key, value)?)
+        "display" => l.dots = scootbar.config.one_of(key, value, ["numbers", "dots"])? == 1
+        "active-color" => l.active = .Some(color(key, value)?)
+        "inactive-color" => l.inactive = .Some(color(key, value)?)
         _ => return scootbar.config.unknown(key)?
     }
 }
@@ -148,6 +197,14 @@ priv fn nibble(c: u8) -> Option<u8> {
     .None
 }
 
+/// A color with, or without, two more digits for how much of it.
+priv fn tint(key: str, value: toml.Value) -> scootbar.chrome.Tint fails { scootbar.config.Refused } {
+    if value is .Str { v } && v.len() == 9 && nibble(v.byte(7)) is .Some(high) && nibble(v.byte(8)) is .Some(low) {
+        return scootbar.chrome.Tint { color: color(key, .Str { v: v[0..7].clone() })?, alpha: (high * 16 + low).to_u32() }
+    }
+    scootbar.chrome.Tint { color: color(key, value)? }
+}
+
 pub fn color(key: str, value: toml.Value) -> scootkit.tile.Color fails { scootbar.config.Refused } {
     if value is .Str { v } && v.len() == 7 && v.byte(0) == '#' {
         let n: [u8; 6] = [0, 0, 0, 0, 0, 0]
@@ -156,4 +213,18 @@ pub fn color(key: str, value: toml.Value) -> scootkit.tile.Color fails { scootba
         if good { return scootkit.tile.Color { r: n[0] * 16 + n[1], g: n[2] * 16 + n[3], b: n[4] * 16 + n[5] } }
     }
     fail scootbar.config.Refused { why: "'${key}': takes a color as #rrggbb" }
+}
+
+/// Refuses what each setting allows and these together do not.
+pub fn Look.check(l: Look) fails { scootbar.config.Refused } {
+    let why = if l.separator > l.spacing {
+        "'bar.separator': is a line drawn in the gap between modules, so it takes at most bar.spacing (${l.spacing}), not `${l.separator}`"
+    } else if l.pill_radius is .Some(_) && l.pill != .Rect && l.pill != .Square {
+        "'workspaces.pill-radius': rounds a `rect` or `square` pill; the `pill` and `circle` shapes are already as round as they fit and an `underline` has no corners (drop it, or set pill-shape = \"rect\")"
+    } else if l.disc == Option<bool>.Some(true) && !l.pill.wide() {
+        "'workspaces.disc': grows the shape to a disc or tile; it needs pill-shape = \"circle\" or \"square\""
+    } else if l.disc == Option<bool>.Some(true) && l.dots {
+        "'workspaces.disc': grows the shape to a disc or tile; dots have no pill to grow"
+    } else { "" }
+    if why != "" { fail scootbar.config.Refused { why } }
 }

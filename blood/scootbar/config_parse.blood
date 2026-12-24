@@ -3,6 +3,7 @@
 namespace scootbar.config
 
 const MAX_FILE: u64 = 65_536
+const MAX_PLACED: u64 = 32
 
 /// Why a file is refused, naming it and the key.
 pub struct Refused { pub why: str }
@@ -72,9 +73,15 @@ pub fn parse(bytes: [u8]) -> Config fails { Refused } {
         c.places = places
     }
     for e in entries {
-        if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" { continue }
+        if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" || e.key == "effects" { continue }
         let .Table { entries: inner } = e.value else { return unknown(e.key)? }
         for i in inner { c.set(e.key, i.key, "${e.key}.${i.key}", i.value)? }
+    }
+    // Said twice, the effects table has it.
+    for e in entries {
+        if e.key != "effects" { continue }
+        let .Table { entries: inner } = e.value else { return unknown(e.key)? }
+        for i in inner { c.set(e.key, i.key, "effects.${i.key}", i.value)? }
     }
     // An output's own table changes what the rest of the file says.
     for e in entries { if e.key == "outputs" { c.outputs.select(e.value)? } }
@@ -119,6 +126,7 @@ priv fn Config.check(mut c: Config) fails { Refused } {
     one_icon("window-title.icon", "a window", c.title.icon != 0, c.title.art)?
     one_icon("power.icon", "a power menu", c.power.icon != 0, c.power.art)?
     if c.power.icon == 0 && c.power.art == scootbar.view.NO_ART && c.placed(.Power) { c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART }
+    c.look.check()?
     if c.look.radius > c.stand.height / 2 {
         fail Refused { why: "'bar.radius': takes a whole number of logical pixels from 0 to half the height (${c.stand.height / 2}), not `${c.look.radius}`" }
     }
@@ -134,8 +142,18 @@ pub fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key
 /// Adds the modules of `section` to `places`. `key` is the setting's name.
 pub fn place(c: Config, mut places: Vec<Place>, key: str, section: scootbar.layout.Section, value: toml.Value) fails { Refused } {
     let .Array { items } = value else { fail Refused { why: "'${key}': takes a list of modules" } }
+    let first = places.len()
+    // A mark that waits for the module after it, and whether there was any.
+    let (open, marks) = (false, false)
     for item in items {
         let .Str { v: name } = item else { fail Refused { why: "'${key}': takes a list of modules" } }
+        if name == "|" {
+            if open { fail Refused { why: "'${key}': two `|` marks in a row leave no module between them" } }
+            if places.len() == first { fail Refused { why: "'${key}': `|` separates two modules; it has no module before it" } }
+            open = true
+            marks = true
+            continue
+        }
         let .Some(module) = c.find(name) else {
             let all = ""
             for m in scootbar.module.BUILT_IN { all.push("${if all == "" { "" } else { " " }}${m.name()}") }
@@ -144,8 +162,13 @@ pub fn place(c: Config, mut places: Vec<Place>, key: str, section: scootbar.layo
         if places.any({ p => p.module == module }) {
             fail Refused { why: "'${key}': `${name}` is placed twice; a module goes in one place" }
         }
-        places.push(Place { module, section })
+        if places.len() >= MAX_PLACED { fail Refused { why: "'${key}': at most ${MAX_PLACED} modules" } }
+        places.push(Place { module, section, marked: open })
+        open = false
     }
+    if open { fail Refused { why: "'${key}': `|` separates two modules; it has no module after it" } }
+    // With no mark, a line may stand between any two.
+    if !marks { for i in first..places.len() { places[i].marked = i > first } }
 }
 
 /// Adds a module of the config's own, and returns its place among those.

@@ -55,18 +55,26 @@ pub struct Screen {
     pub stand: scootbar.style.Stand = scootbar.style.Stand {}
     pub places: Vec<scootbar.config.Place> = []
     pub items: Vec<scootbar.layout.Item> = []
+    /// What the bar's ground covers, and the lines between modules.
+    pub grounds: [scootkit.tile.Span; 3] = [scootkit.tile.Span { lo: 0, hi: 0 }; 3]
+    pub lines: Vec<scootkit.tile.Span> = []
+    /// Where the surface was last said to take clicks, and to hide all behind.
+    pub clicks: Vec<scootbar.region.Area> = []
+    pub solid: Vec<scootbar.region.Area> = []
     /// Device pixels, for the current buffers; the scale in 120ths.
     pub device_width: i64 = 0
+    /// The bar's own rows; its surface has more where a shadow needs them.
     pub device_height: i64 = 0
+    pub room: scootbar.chrome.Room = scootbar.chrome.Room {}
     pub device_scale: i64 = 0
     pub buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
     /// What the modules say now; what the screen shows; what subscribers know.
     pub now: Shown = Shown { layout: 1, marks: scootbar.module.Marks.fresh() }
     pub seen: Shown = Shown {}
     pub told: scootbar.module.Marks = scootbar.module.Marks.none()
-    /// The workspaces: their numbers as drawn, their handles, and which is on.
+    /// The workspaces: how they read, each of them, and which is on.
     pub label: Vec<u8> = []
-    pub handles: Vec<u32> = []
+    pub spaces: Vec<scootbar.spaces.Shown> = []
     pub active: Option<u64> = .None
     /// The focused window's title here, and which of the minimap's changes
     /// is shown.
@@ -109,9 +117,15 @@ pub fn Screen.settle(mut o: Screen, c: scootbar.config.Config, missing: scootbar
     o.chosen = c.outputs.has(o.title)
     o.stand = scootbar.outputs.stand_on(c, o.title)
     scootbar.outputs.places_on(c, o.title, mut o.places)
+    // The mark before one that is missing stands before the next.
+    let marked = false
+    for p in mut o.places {
+        p.marked = p.marked || marked
+        marked = p.marked && missing.has(p.module)
+    }
     o.places.retain { p => !missing.has(p.module) }
     o.items.clear()
-    for p in o.places { o.items.push(scootbar.layout.Item { section: p.section, width: 0 }) }
+    for p in o.places { o.items.push(scootbar.layout.Item { section: p.section, width: 0, marked: p.marked }) }
 }
 
 /// The module `at`, in surface pixels.
@@ -138,31 +152,14 @@ pub fn Screen.extent(o: Screen) -> (i64, i64) {
     if o.turned { (y, x) } else { (x, y) }
 }
 
-/// The position of the workspace showing `number`, or -1.
-pub fn Screen.number_at(o: Screen, number: i64) -> i64 {
-    if number < 0 { return -1 }
-    let at: i64 = 0
-    let value: i64 = -1
-    for c in o.label {
-        if c == ' ' {
-            if value == number { return at }
-            if value >= 0 { at += 1 }
-            value = -1
-        } else {
-            value = std.num.max(value, 0) * 10 + (c - '0').to_i64()
-        }
-    }
-    if value == number && value >= 0 { at } else { -1 }
-}
-
 /// The workspace `action` leads to, or why to none. `steps` is how often a
 /// wheel asked for the next.
 pub fn Screen.space(o: Screen, action: str, arg: Option<i64>, steps: i64) -> (Option<u32>, str) {
-    let count = o.handles.len()
+    let count = o.spaces.len()
     let to: u64 = 0
     if action == "activate" || action == "activate-position" {
         let .Some(number) = arg else { return (.None, "takes a whole number") }
-        let want = if action == "activate" { o.number_at(number) } else { number - 1 }
+        let want = if action == "activate" { if o.spaces.find_index({ s => s.number.to_i64() == number }) is .Some(i) { i.to_i64() } else { -1 } } else { number - 1 }
         if want < 0 || want >= count.to_i64() { return (.None, if action == "activate" { "no workspace has that number here" } else { "no workspace is at that position here" }) }
         to = want.to_u64()
     } else if action == "previous" || action == "next" {
@@ -171,5 +168,26 @@ pub fn Screen.space(o: Screen, action: str, arg: Option<i64>, steps: i64) -> (Op
         let by = std.num.max(steps, 1).to_u64()
         to = if action == "next" { std.num.min(active + by, count - 1) } else { active - std.num.min(by, active) }
     } else { return (.None, "no such action") }
-    (if o.active == Option<u64>.Some(to) { .None } else { .Some(o.handles[to]) }, "")
+    (if o.active == Option<u64>.Some(to) { .None } else { .Some(o.spaces[to].handle) }, "")
+}
+
+/// The rows of its surface, in device pixels.
+pub fn Screen.rows(o: Screen) -> i64 { o.room.top + o.device_height + o.room.bottom }
+
+/// How far the surface reaches beyond the bar in logical pixels.
+pub fn Screen.beyond(o: Screen, look: scootbar.style.Look) -> scootbar.chrome.Room { scootbar.chrome.Room.of(look.shadow.cast(o.stand.bottom), o.stand.bottom, o.stand.margin) }
+
+/// The same in the pixels it is drawn in.
+pub fn Screen.device_room(o: Screen, look: scootbar.style.Look) -> scootbar.chrome.Room {
+    let margin = o.stand.margin
+    for side in mut margin { side = o.device(side) }
+    scootbar.chrome.Room.of(o.cast(look), o.stand.bottom, margin)
+}
+
+/// The bar's shadow as drawn here.
+pub fn Screen.cast(o: Screen, look: scootbar.style.Look) -> scootkit.depth.Cast { scootbar.chrome.scaled(look.shadow.cast(o.stand.bottom), o.device_scale) }
+
+/// How round the bar's corners are.
+pub fn Screen.radius(o: Screen, look: scootbar.style.Look) -> i64 {
+    std.num.min(o.device(look.radius), std.num.min((o.device_width - o.room.left - o.room.right) / 2, o.device_height / 2))
 }

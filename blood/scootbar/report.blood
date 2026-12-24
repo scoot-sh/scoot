@@ -94,28 +94,14 @@ priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) needs { scootkit.sys.Sys, s
 
 /// The workspaces' numbers and the active one's.
 priv fn Bar.write_spaces(mut b: Bar, n: u64) {
-    if b.screens[n].label.len() == 0 { return }
+    if b.screens[n].spaces.len() == 0 { return }
     b.reply.push_str(",\"value\":{\"active\":")
-    let list: Vec<u8> = []
-    let active: Vec<u8> = []
-    let index: u64 = 0
-    let gap = false
-    for c in b.screens[n].label {
-        if c == ' ' {
-            if !gap {
-                list.push_byte(',')
-                index += 1
-            }
-            gap = true
-        } else {
-            gap = false
-            list.push_byte(c)
-            if b.screens[n].active == Option<u64>.Some(index) { active.push_byte(c) }
-        }
-    }
-    if active.len() == 0 { b.reply.push_str("null") } else { b.reply.push_bytes(active) }
+    if b.screens[n].active is .Some(i) { b.reply.push_u64(b.screens[n].spaces[i].number) } else { b.reply.push_str("null") }
     b.reply.push_str(",\"workspaces\":[")
-    b.reply.push_bytes(list)
+    for i in 0..b.screens[n].spaces.len() {
+        if i > 0 { b.reply.push_byte(',') }
+        b.reply.push_u64(b.screens[n].spaces[i].number)
+    }
     b.reply.push_str("]}")
 }
 
@@ -145,6 +131,10 @@ priv fn Bar.write_screen(mut b: Bar, n: u64) {
     b.reply.push_str(",\"scale\":${factor},\"bar\":")
     let (width, height) = (b.screens[n].width, b.screens[n].height)
     if width == 0 || mode[0] == 0 { return b.reply.push_str("null,\"modules\":[]}") }
+    // The bar is its surface less what that has for the shadow.
+    let beyond = b.screens[n].beyond(b.config.look)
+    width = std.num.max(width - beyond.left - beyond.right, 1)
+    height = std.num.max(height - beyond.top - beyond.bottom, 1)
     let left = x + stand.margin[3]
     let top = if stand.bottom { y + tall - stand.margin[2] - height } else { y + stand.margin[0] }
     b.reply.push_str("{\"x\":${left},\"y\":${top},\"width\":${width},\"height\":${height}},\"modules\":[")
@@ -153,6 +143,8 @@ priv fn Bar.write_screen(mut b: Bar, n: u64) {
         let span = b.screens[n].items[i].span
         if span.hi <= span.lo { continue }
         let (from, to) = b.screens[n].logical(i)
+        from = std.num.max(std.num.min(from - beyond.left, width), 0)
+        to = std.num.max(std.num.min(to - beyond.left, width), 0)
         if !first { b.reply.push_byte(',') }
         first = false
         let place = b.screens[n].places[i]

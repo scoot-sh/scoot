@@ -125,7 +125,7 @@ pub fn Tile.pill(mut t: Tile, x: Span, y: Span, radius: i64, color: Color) { t.r
 priv fn round_by(x: Span, y: Span, radius: i64) -> i64 { std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
 
 /// How much of pixel `px`, `py` a rounded shape covers.
-priv fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
+pub fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
     if px < x.lo || px >= x.hi || py < y.lo || py >= y.hi { return 0 }
     if r == 0 { return 255 }
     let (dx, dy) = (reach(px - x.lo, x.hi - x.lo, r), reach(py - y.lo, y.hi - y.lo, r))

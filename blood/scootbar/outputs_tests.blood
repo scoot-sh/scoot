@@ -1,0 +1,60 @@
+namespace scootbar.outputs
+
+priv fn taken(text: str) -> scootbar.config.Config { scootbar.config.parse(std.bytes.of_str(text)) ?? scootbar.config.built_in() }
+
+priv fn why_not(text: str) -> str { try {
+    let _ = scootbar.config.parse(std.bytes.of_str(text))?
+    ""
+} catch { scootbar.config.Refused { why } => why } }
+
+const TWO: str = """
+    left = ["clock", "volume"]
+    right = ["battery"]
+    outputs = ["A", "B"]
+    [bar]
+    height = 30
+    margin = "gap"
+    [output.A]
+    height = 40
+    margin = 3
+    center = ["tray", "volume"]
+    [output.B]
+    edge = "bottom"
+    """
+
+test "an output with a table stands as that says, others as the bar" {
+    let c = taken(TWO)
+    let (a, b, other) = (stand_on(c, b"A"), stand_on(c, b"B"), stand_on(c, b"C"))
+    assert a.height == 40 && !a.follow_gap && a.margin == [3; 4] && !a.bottom
+    assert b.height == 30 && b.bottom && b.follow_gap && other == c.stand && !other.bottom
+    assert c.outputs.has(b"A") && c.outputs.has(b"B") && !c.outputs.has(b"C") && !c.outputs.has(b"")
+    assert taken("").outputs.has(b"") && taken("outputs = 'all'").outputs.has(b"C")
+}
+
+test "any section of its own replaces all three" {
+    let c = taken(TWO)
+    let into: Vec<scootbar.config.Place> = []
+    places_on(c, b"A", mut into)
+    assert into.len() == 2 && into[0].module == .Tray && into[1].module == .Volume && into[1].section == .Center
+    places_on(c, b"B", mut into)
+    assert into.len() == 3 && into[2].module == .Battery
+    // Each module runs once, in the order of the sections.
+    let names = ""
+    for p in all_places(c) { names.push("${p.module.name()} ") }
+    assert names == "clock volume tray battery " && c.placed(.Tray) && !c.placed(.Media)
+}
+
+test "the layout gap reaches those that follow it" {
+    let c = taken(TWO)
+    assert follow_gap(c)
+    set_gap(mut c, 21)
+    assert c.stand.margin == [21; 4] && stand_on(c, b"A").margin == [3; 4] && stand_on(c, b"B").margin == [21; 4]
+    assert !follow_gap(taken("[output.A]\nheight = 9")) && follow_gap(taken("[output.A]\nmargin = 'gap'"))
+}
+
+test "a bad output is refused by its key" {
+    for (text, key) in [
+        ("outputs = 3", "outputs"), ("outputs = []", "outputs"), ("outputs = ['']", "outputs"), ("outputs = ['A', 'A']", "outputs"), ("outputs = [\"a\\tb\"]", "outputs"), ("output = 3", "output"),
+        ("[output.A]\nheight = 0", "output"), ("[output.A]\npadding = 3", "output"), ("[output.A]\nleft = ['nothing']", "output"), ("[output.A]\nleft = ['clock', 'clock']", "output"), ("[output.A]\nleft = ['|']", "output"),
+    ] { assert why_not(text).starts_with("'${key}") }
+}

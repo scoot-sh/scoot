@@ -157,9 +157,9 @@ priv fn Bar.manager_event(mut b: Bar, e: scootkit.wire.Event) {
 
 /// Marks output `n` if its workspaces read differently now.
 pub fn Bar.spaces_changed(mut b: Bar, n: u64) {
-    let active = b.spaces.write(b.screens[n].id, b.config.look.item_gap, mut b.fresh, mut b.handles)
-    b.screens[n].handles.clear()
-    b.screens[n].handles.append_copy(b.handles)
+    let active = b.spaces.write(b.screens[n].id, scootbar.spaces.Style { gap: b.config.look.item_gap, dots: b.config.look.dots }, mut b.fresh, mut b.shown)
+    b.screens[n].spaces.clear()
+    b.screens[n].spaces.append_copy(b.shown)
     if active == b.screens[n].active && b.fresh.view_of().eq(b.screens[n].label) { return }
     b.screens[n].active = active
     b.screens[n].label.clear()

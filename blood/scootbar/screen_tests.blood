@@ -3,16 +3,13 @@ namespace scootbar.screen
 priv fn some() -> Screen {
     let o = Screen.new(3, 1, 4)
     o.label.push_str("1 2   12")
-    o.handles.push(100)
-    o.handles.push(200)
-    o.handles.push(300)
+    for (handle, number) in [(100u32, 1u64), (200, 2), (300, 12)] { o.spaces.push(scootbar.spaces.Shown { handle, number }) }
     o.active = .Some(1)
     o
 }
 
 test "a workspace is found by its number, its place or from the active one" {
     let o = some()
-    assert o.number_at(12) == 2 && o.number_at(1) == 0 && o.number_at(3) == -1 && o.number_at(-1) == -1
     let cases: [(str, Option<i64>, i64, Option<u32>); 9] = [
         ("activate", .Some(12), 1, .Some(300)), ("activate", .Some(2), 1, .None), ("activate-position", .Some(1), 1, .Some(100)),
         ("next", .None, 1, .Some(300)), ("next", .None, 32, .Some(300)), ("previous", .None, 1, .Some(100)), ("previous", .None, 9, .Some(100)),
@@ -22,7 +19,7 @@ test "a workspace is found by its number, its place or from the active one" {
         let (to, why) = o.space(action, arg, steps)
         assert to == want && why == ""
     }
-    for (action, arg) in [("activate", Option<i64>.None), ("activate", .Some(3)), ("activate-position", .Some(0)), ("activate-position", .Some(4)), ("next", .Some(1)), ("raise", .None)] {
+    for (action, arg) in [("activate", Option<i64>.None), ("activate", .Some(3)), ("activate", .Some(-1)), ("activate-position", .Some(0)), ("activate-position", .Some(4)), ("next", .Some(1)), ("raise", .None)] {
         let (to, why) = o.space(action, arg, 1)
         assert to is .None && why != ""
     }

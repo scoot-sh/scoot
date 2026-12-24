@@ -26,7 +26,8 @@ pub struct Bar {
     /// Filled anew for each use.
     view: scootbar.view.View = scootbar.view.View {}
     fresh: Vec<u8> = []
-    handles: Vec<u32> = []
+    shown: Vec<scootbar.spaces.Shown> = []
+    areas: Vec<scootbar.region.Area> = []
     items: Vec<scootbar.layout.Item> = []
     line: Vec<u8> = []
     reply: Vec<u8> = []
