@@ -1,0 +1,99 @@
+/// The bar's colors on their way from one look to the next. At rest it holds no
+/// clock and asks for none; a step takes no memory.
+namespace scootbar.fade
+
+/// Every color that fades. The rest of a look is there at once.
+@derive(Copy, Eq)
+pub struct Theme {
+    pub background: scootkit.tile.Color
+    pub foreground: scootkit.tile.Color
+    pub accent: scootkit.tile.Color
+    pub hover: Option<scootkit.tile.Color>
+    pub dim: scootkit.tile.Color
+    pub urgent: scootkit.tile.Color
+    pub state: scootbar.chrome.States
+}
+
+/// How often a new color is shown, in nanoseconds.
+const STEP: u64 = 16_000_000
+/// The colors that every bar has; those of the states follow.
+const ALWAYS: u64 = 6
+const ALL: u64 = 11
+
+pub struct Glide {
+    priv shift: Option<scoot_look.Shift> = .None
+    priv now: Vec<scoot_look.Paint> = []
+    priv goal: Option<Theme> = .None
+    priv fade: Option<scootkit.ease.Fade> = .None
+    priv start: u64 = 0
+}
+
+pub fn Glide.rest() -> Glide { Glide {} }
+
+pub fn Glide.moving(g: Glide) -> bool { g.shift is .Some(_) }
+
+/// What the bar does when `from` is on it, the config says `to` and the change
+/// is to take `fade`: the colors to start with. One in the middle of another
+/// goes on from what is seen.
+pub fn Glide.turn(mut g: Glide, from: Theme, to: Theme, fade: Option<scootkit.ease.Fade>, now: u64) -> Theme {
+    g.shift = .None
+    g.goal = .Some(to)
+    if fade is .None { return to }
+    // The states' colors are drawn once any is set: they fade between two looks
+    // that have them, and are the new ones at once if only one has.
+    let both = from.state.any() && to.state.any()
+    let (old, new) = (paints(from), paints(to))
+    if !both { for i in ALWAYS..ALL { old[i] = new[i] } }
+    g.shift = scoot_look.Shift.new(old, new)
+    if g.shift is .None { return to }
+    g.now = old
+    g.fade = fade
+    g.start = now
+    g.shown()
+}
+
+/// The next colors to show; none when nothing moves.
+@budget(max_heap_allocs: 0)
+pub fn Glide.step(mut g: Glide, now: u64) -> Option<Theme> {
+    if !g.moving() { return .None }
+    if now >= g.end() {
+        g.shift = .None
+        return g.goal
+    }
+    let part = if g.fade is .Some(f) { f.at(now - std.num.min(g.start, now)) } else { 1.0 }
+    if g.shift is .Some(shift) { shift.at(part, mut g.now) }
+    .Some(g.shown())
+}
+
+priv fn Glide.end(g: Glide) -> u64 { g.start + (if g.fade is .Some(f) { f.ms().to_u64() } else { 0 }) * 1_000_000 }
+
+/// When to step again: the last time is when it ends, not a step later.
+pub fn Glide.next(g: Glide, now: u64) -> Option<u64> { if g.moving() { .Some(std.num.min(now + STEP, std.num.max(g.end(), now))) } else { .None } }
+
+priv fn tint(color: scootkit.tile.Color, alpha: u32) -> scootbar.chrome.Tint { scootbar.chrome.Tint { color, alpha } }
+
+priv fn solid(c: scootkit.tile.Color) -> scoot_look.Paint { scoot_look.Paint { color: scoot_look.Rgb { r: c.r, g: c.g, b: c.b } } }
+
+priv fn seen(t: scootbar.chrome.Tint) -> scoot_look.Paint { scoot_look.Paint { color: solid(t.color).color, alpha: t.alpha.to_u8() } }
+
+/// In the order a shift takes them, the ground first. What is unsaid is what
+/// is drawn for it.
+priv fn paints(t: Theme) -> Vec<scoot_look.Paint> {
+    [
+        solid(t.background), solid(t.foreground), solid(t.accent), solid(t.hover ?? t.accent), solid(t.dim), solid(t.urgent),
+        seen(t.state.hover ?? tint(t.foreground, 20)), seen(t.state.pressed ?? tint(t.foreground, 56)), seen(t.state.selected ?? tint(t.foreground, 46)),
+        seen(t.state.hairline ?? tint(t.foreground, 26)), seen(t.state.highlight ?? tint(scootkit.tile.Color { r: 255, g: 255, b: 255 }, 15)),
+    ]
+}
+
+priv fn Glide.color(g: Glide, i: u64) -> scootkit.tile.Color { scootkit.tile.Color { r: g.now[i].color.r, g: g.now[i].color.g, b: g.now[i].color.b } }
+
+priv fn Glide.tint(g: Glide, i: u64) -> Option<scootbar.chrome.Tint> { .Some(scootbar.chrome.Tint { color: g.color(i), alpha: g.now[i].alpha.to_u32() }) }
+
+priv fn Glide.shown(g: Glide) -> Theme {
+    let ladder = g.goal is .Some(to) && to.state.any()
+    Theme {
+        background: g.color(0), foreground: g.color(1), accent: g.color(2), hover: .Some(g.color(3)), dim: g.color(4), urgent: g.color(5),
+        state: if ladder { scootbar.chrome.States { hover: g.tint(6), pressed: g.tint(7), selected: g.tint(8), hairline: g.tint(9), highlight: g.tint(10) } } else { scootbar.chrome.States {} },
+    }
+}

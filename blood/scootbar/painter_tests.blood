@@ -41,10 +41,13 @@ priv fn squares() -> Vec<u8> {
     }
     let file: Vec<u8> = []
     u32_be(mut file, 0x10000)
-    for x in [6u32, 0, 0, 0] { u16_be(mut file, x) }
-    let at: u32 = 12 + 6 * 16
+    let maxp: Vec<u8> = []
+    u32_be(mut maxp, 0x5000)
+    u16_be(mut maxp, LETTERS + 1)
+    for x in [7u32, 0, 0, 0] { u16_be(mut file, x) }
+    let at: u32 = 12 + 7 * 16
     let body: Vec<u8> = []
-    for (tag, table) in [(0x636d6170u32, cmap), (0x676c7966, glyf), (0x68656164, head), (0x68686561, hhea), (0x686d7478, hmtx), (0x6c6f6361, loca)] {
+    for (tag, table) in [(0x636d6170u32, cmap), (0x676c7966, glyf), (0x68656164, head), (0x68686561, hhea), (0x686d7478, hmtx), (0x6c6f6361, loca), (0x6d617870, maxp)] {
         u32_be(mut file, tag)
         u32_be(mut file, 0)
         u32_be(mut file, at + body.len().to_u32())
@@ -93,11 +96,11 @@ priv struct Stage {
 
 const SIZE: u64 = 400 * 160 * 4
 
-priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootkit.font.Unusable, std.os.Errno, std.sys.IoError } {
+priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
     let config = scootbar.config.parse(std.bytes.of_str(BAR.replace("[bar]", "[bar]\n${look}")))?
     let path = "/tmp/blood-bar-font-${std.sys.Clock.now()}.ttf"
     std.sys.Fs.write(path, squares())?
-    let text = scootkit.font.Text.open([path.clone()])?
+    let text = scootbar.letters.open(path, 400, [])?
     std.sys.Fs.remove(path)?
     let screen = scootbar.screen.Screen.new(1, 1, 4)
     screen.settle(config, scootbar.module.Set.none())

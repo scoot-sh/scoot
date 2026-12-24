@@ -125,7 +125,7 @@ pub fn Spaces.write(s: Spaces, output: u32, style: Style, mut label: Vec<u8>, mu
 }
 
 /// The pixels the `want`th number covers, its label's pen starting at `x`.
-pub fn item(text: scootkit.font.Text, label: [u8], em: f32, x: i64, want: u64) -> Option<scootkit.tile.Span> {
+pub fn item(mut text: scootbar.letters.Letters, label: [u8], em: f32, x: i64, want: u64) -> Option<scootkit.tile.Span> {
     let pen = x.to_f32()
     let start = pen
     let index: u64 = 0

@@ -1,0 +1,81 @@
+namespace scootbar.fade
+
+const MS: u64 = 1_000_000
+
+priv fn c(v: u8) -> scootkit.tile.Color { scootkit.tile.Color { r: v, g: v, b: v } }
+
+priv fn theme(ground: u8, ink: u8) -> Theme { Theme { background: c(ground), foreground: c(ink), accent: c(ink), hover: .None, dim: c(ink), urgent: c(ink), state: scootbar.chrome.States {} } }
+
+priv fn ladder(v: u8) -> scootbar.chrome.States { scootbar.chrome.States { hover: .Some(scootbar.chrome.Tint { color: c(v), alpha: v.to_u32() }) } }
+
+priv fn hundred() -> Option<scootkit.ease.Fade> { scootkit.ease.Fade.new(100, .Linear) }
+
+test "a fade starts from what is seen, steps every frame and ends on time" {
+    let g = Glide.rest()
+    assert g.step(5) is .None && g.next(5) is .None
+    let (from, to) = (theme(10, 200), theme(30, 220))
+    let first = g.turn(from, to, hundred(), 1000 * MS)
+    assert first.background == from.background && first.foreground == from.foreground && g.moving()
+    let (now, steps, last) = (1000 * MS, 0u64, 10u8)
+    while g.next(now) is .Some(at) {
+        assert at > now && at <= 1100 * MS
+        now = at
+        let .Some(t) = g.step(now) else { break }
+        assert t.background.r >= last
+        last = t.background.r
+        steps += 1
+    }
+    assert now == 1100 * MS && steps == 7 && last == 30 && !g.moving() && g.step(now) is .None
+}
+
+test "the end is exactly what the config says" {
+    let g = Glide.rest()
+    let to = Theme { state: ladder(9), ..theme(30, 220) }
+    let _ = g.turn(theme(10, 200), to, hundred(), 0)
+    // Late, too.
+    assert g.step(900 * MS) == Option<Theme>.Some(to)
+}
+
+test "nothing fades that is told not to, or is no other" {
+    let g = Glide.rest()
+    let (from, to) = (theme(10, 200), theme(30, 220))
+    assert g.turn(from, to, .None, 0) == to && !g.moving()
+    assert g.turn(from, from, hundred(), 0) == from && !g.moving()
+    // An order to be done at once ends a fade that is under way.
+    let _ = g.turn(from, to, hundred(), 0)
+    assert g.turn(from, from, .None, 50 * MS) == from && !g.moving() && g.next(50 * MS) is .None
+}
+
+test "states fade between two looks that have them, else they are there at once" {
+    let g = Glide.rest()
+    let (none, dark, light) = (theme(10, 200), Theme { state: ladder(100), ..theme(10, 200) }, Theme { state: ladder(200), ..theme(30, 220) })
+    let a = g.turn(none, light, hundred(), 0)
+    assert a.state.hover is .Some(h) && h.color.r == 200 && a.background.r == 10
+    let b = g.turn(dark, light, hundred(), 0)
+    assert b.state.hover is .Some(h) && h.color.r == 100 && h.alpha == 100
+    assert g.step(50 * MS) is .Some(t) && t.state.hover is .Some(h) && h.color.r > 100 && h.color.r < 200 && h.alpha == 150
+    assert !g.turn(dark, none, hundred(), 0).state.any()
+}
+
+test "the hover color is the accent's until it has one" {
+    let g = Glide.rest()
+    let to = Theme { hover: .Some(c(240)), ..theme(10, 200) }
+    assert g.turn(theme(10, 200), to, hundred(), 0).hover == Option<scootkit.tile.Color>.Some(c(200))
+}
+
+@budget(max_heap_allocs: 0)
+fn steps(mut g: Glide) -> u64 {
+    let n: u64 = 0
+    let now: u64 = 0
+    while g.next(now) is .Some(at) {
+        now = at
+        if g.step(now) is .Some(_) { n += 1 }
+    }
+    n
+}
+
+test "a step takes no memory" {
+    let g = Glide.rest()
+    let _ = g.turn(Theme { state: ladder(5), ..theme(10, 200) }, Theme { state: ladder(9), ..theme(240, 20) }, scootkit.ease.Fade.new(1000, .EaseOut), 0)
+    assert steps(mut g) == 63
+}

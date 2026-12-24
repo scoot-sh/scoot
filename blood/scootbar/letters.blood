@@ -1,0 +1,65 @@
+/// The bar's words: scootui's text at the weight the config asks for, set and
+/// cut as a bar does.
+namespace scootbar.letters
+
+pub struct Letters {
+    priv text: scootui.draw.text.Text
+    priv weight: i64
+}
+
+/// The most fonts that may stand behind the first.
+pub const MAX_BEHIND: u64 = 2
+
+/// The font at `path`, or a usual one for "", at `weight`; `behind` it those
+/// that draw what it lacks. Every one must load.
+pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { scootui.fonts.None } {
+    // No look or family is asked for, so there is nothing to note.
+    let (text, _) = scootui.fonts.open(scootui.fonts.Wish { given: path.clone(), weight })?
+    for b in behind {
+        text.behind(b) catch { scootui.draw.font.Unusable { why } => {
+            text.close()
+            fail scootui.fonts.None { why: "cannot use the fallback font ${b}: ${why}" }
+        } }
+    }
+    Letters { text: move text, weight }
+}
+
+/// Lets the font files go.
+pub fn Letters.close(l: Letters) needs { std.os.Libc } { l.text.close() }
+
+priv fn Letters.run(l: Letters, em: f32, tabular: bool) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight: l.weight, tabular } }
+
+pub fn Letters.advance(mut l: Letters, c: u32, em: f32) -> f32 { l.text.advance(c, l.run(em, false)) }
+
+/// The width of `label`, rounded up. `tabular` gives every digit the widest
+/// one's room.
+pub fn Letters.measure(mut l: Letters, label: [u8], em: f32, tabular: bool) -> i64 { l.text.measure(label, l.run(em, tabular)) }
+
+/// The height of a line, ascent to descent.
+pub fn Letters.line(l: Letters, em: f32) -> i64 { l.text.line(em).ceil().to_i64() }
+
+/// The baseline that centres a line in `height`.
+pub fn Letters.baseline(l: Letters, height: i64, em: f32) -> i64 { l.text.baseline(em, height) }
+
+/// As much of `label` as fits in `available` with an ellipsis after it, into
+/// `out`; nothing when not even that fits.
+pub fn Letters.cut(mut l: Letters, label: [u8], em: f32, available: i64, mut out: Vec<u8>) {
+    out.clear()
+    let dots = l.advance(0x2026, em).round().to_i64()
+    if dots > available { return }
+    let room = (available - dots).to_f32()
+    let pen: f32 = 0.0
+    let at: u64 = 0
+    while at < label.len() {
+        let c = scootkit.text.next_char(label, mut at)
+        pen += l.advance(c, em)
+        if pen.round() > room || out.len() + 7 > scootkit.text.MAX_TEXT { break }
+        scootkit.text.push_char(mut out, c)
+    }
+    scootkit.text.push_char(mut out, 0x2026)
+}
+
+/// Draws `label` with its pen starting at `x`; only what falls in `clip`.
+pub fn Letters.draw(mut l: Letters, mut tile: scootkit.tile.Tile, label: [u8], em: f32, x: i64, baseline: i64, tabular: bool, color: scootkit.tile.Color, clip: scootkit.tile.Span) needs { std.os.Libc } {
+    l.text.lay(mut tile, label, l.run(em, tabular), x, baseline, color, clip)
+}

@@ -19,14 +19,16 @@ pub enum Module {
     Tray
     /// The power menu, not the battery.
     Power
+    /// The look that is worn.
+    Looks
     /// One the config defines, by its place among those.
     Custom(u64)
 }
 
 /// All but the config's own, as error messages list them.
-pub const BUILT_IN: [Module; 13] = [
+pub const BUILT_IN: [Module; 14] = [
     Module.Workspaces, Module.Clock, Module.Battery, Module.Volume, Module.Microphone, Module.Brightness, Module.Title,
-    Module.Minimap, Module.Network, Module.Media, Module.Bluetooth, Module.Tray, Module.Power
+    Module.Minimap, Module.Network, Module.Media, Module.Bluetooth, Module.Tray, Module.Power, Module.Looks
 ]
 
 /// What the config calls it. The config's own are named there.
@@ -45,6 +47,7 @@ pub fn Module.name(m: Module) -> str {
         .Bluetooth => "bluetooth"
         .Tray => "tray"
         .Power => "power"
+        .Looks => "looks"
         .Custom(_) => ""
     }
 }
@@ -67,6 +70,7 @@ priv fn marked(m: Module) -> str {
         .Bluetooth => "toggle menu"
         .Tray => "activate# secondary# wheel-up# wheel-down# menu# menu-select# menu-drill# menu-back"
         .Power => "lock logout suspend reboot poweroff popup"
+        .Looks => "apply# page# popup"
         .Clock | .Battery | .Custom(_) => ""
     }
 }
@@ -86,7 +90,7 @@ pub fn Module.takes(m: Module, action: str) -> Option<bool> {
 }
 
 /// How many there can be: `custom.MAX` more than are built in.
-pub const COUNT: u64 = 45
+pub const COUNT: u64 = 46
 
 /// Its row in a table of all, which only the tables here and in `modules` use.
 pub fn Module.row(m: Module) -> u64 {
@@ -104,18 +108,19 @@ pub fn Module.row(m: Module) -> u64 {
         .Bluetooth => 10
         .Tray => 11
         .Power => 12
-        .Custom(i) => 13 + i
+        .Looks => 13
+        .Custom(i) => 14 + i
     }
 }
 
 /// A count for each module.
 @derive(Copy)
-pub struct Marks { priv of: [u64; 45] = [0; 45] }
+pub struct Marks { priv of: [u64; 46] = [0; 46] }
 
 pub fn Marks.none() -> Marks { Marks {} }
 
 /// All at one, which nothing that was never drawn is.
-pub fn Marks.fresh() -> Marks { Marks { of: [1; 45] } }
+pub fn Marks.fresh() -> Marks { Marks { of: [1; 46] } }
 
 pub fn Marks.at(k: Marks, m: Module) -> u64 { k.of[m.row()] }
 
@@ -123,7 +128,7 @@ pub fn Marks.bump(mut k: Marks, m: Module) { k.of[m.row()] += 1 }
 
 /// A length for each module.
 @derive(Copy, Eq)
-pub struct Rooms { priv of: [i64; 45] = [0; 45] }
+pub struct Rooms { priv of: [i64; 46] = [0; 46] }
 
 pub fn Rooms.none() -> Rooms { Rooms {} }
 

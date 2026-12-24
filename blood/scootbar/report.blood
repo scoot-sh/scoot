@@ -2,7 +2,7 @@
 namespace scootbar.bar
 
 /// What every module shows on every output that has it, or the one `id` names.
-pub fn Bar.query(mut b: Bar, id: Option<str>) needs { scootkit.sys.Sys, std.sys.Env } {
+pub fn Bar.query(mut b: Bar, id: Option<str>) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     let only: Option<scootbar.module.Module> = .None
     if id is .Some(name) {
         let (m, why) = b.placed(name)
@@ -38,7 +38,7 @@ priv fn Bar.write_title(mut b: Bar, n: u64) {
 
 /// Takes what `m` says on output `n` into the modules' `view`: what is so,
 /// where that is more than what is drawn.
-priv fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scootkit.sys.Sys, std.sys.Env } {
+priv fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     match m {
         .Workspaces => {
             b.modules.view.clear()
@@ -55,12 +55,16 @@ priv fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scoot
             b.modules.look_at_power(b.config)
             b.modules.load(m)
         }
+        .Looks => {
+            b.modules.look_at_looks(b.config)
+            b.modules.load(m)
+        }
         .Clock | .Battery | .Volume | .Microphone | .Brightness | .Custom(_) => b.modules.load(m)
     }
 }
 
 /// The fields of slot `i`'s view on output `n`, and the closing brace.
-priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) needs { scootkit.sys.Sys, std.sys.Env } {
+priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     let place = b.screens[n].places[i]
     let m = place.module
     b.reply.push_str("\"id\":\"${b.config.name(m)}\",\"section\":\"${place.section.name()}\",\"output\":")
@@ -167,7 +171,7 @@ pub fn Bar.tell_output(mut b: Bar, n: u64, change: str) needs { scootkit.sys.Sys
 
 /// Tells subscribers which modules changed in the frame just drawn. Nobody
 /// is told of a module's first appearance: that is what `query` is for.
-pub fn Bar.tell(mut b: Bar, n: u64) needs { scootkit.sys.Sys, std.sys.Env } {
+pub fn Bar.tell(mut b: Bar, n: u64) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     let told = b.screens[n].told
     let now = b.screens[n].now.marks
     b.screens[n].told = now

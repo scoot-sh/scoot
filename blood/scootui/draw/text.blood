@@ -22,18 +22,20 @@ priv struct Face {
     display: bool
     lines: scootui.draw.font.Lines
     digit: Letter
+    /// Of a font that only stands in for letters the first one lacks.
+    behind: bool = false
 }
 
 /// A glyph, and the face that has it.
 @derive(Copy, Eq)
-priv struct Letter {
+struct Letter {
     face: u64
     id: u64
 }
 
 /// A rasterized glyph; its coverage starts at `at`.
 @derive(Copy)
-priv struct Glyph {
+struct Glyph {
     letter: Letter
     em: f32
     bounds: scootui.draw.outline.Bounds
@@ -65,7 +67,7 @@ const MAX_GLYPHS: u64 = 512
 const MAX_COVERAGE: u64 = 4_194_304
 const KNOWN: u64 = 256
 
-priv const WGHT: u64 = 0x77676874
+const WGHT: u64 = 0x77676874
 priv const OPSZ: u64 = 0x6f70737a
 
 /// No font at all: the screen then draws without words.
@@ -119,7 +121,8 @@ priv fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
     true
 }
 
-priv fn Text.ready(mut t: Text) {
+fn Text.ready(mut t: Text) {
+    t.known.clear()
     for _ in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, face: 0, letter: Letter { face: 0, id: 0 }, advance: 0.0 }) }
     for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
 }
@@ -150,7 +153,7 @@ priv fn Text.has(t: Text, weight: i64) -> bool {
     false
 }
 
-priv fn Text.add(mut t: Text, file: u64, weight: i64, wght: Option<scootui.draw.font.Axis>, opsz: Option<scootui.draw.font.Axis>) {
+fn Text.add(mut t: Text, file: u64, weight: i64, wght: Option<scootui.draw.font.Axis>, opsz: Option<scootui.draw.font.Axis>) {
     let coords: Vec<i64> = []
     for _ in 0..t.files[file].axes() { coords.push(0) }
     let at = weight
@@ -236,7 +239,7 @@ priv fn Text.pick(t: Text, run: Run) -> u64 {
     let best: Option<u64> = .None
     let display = run.display && t.has_display()
     for i in 0..t.faces.len() {
-        if t.faces[i].display != display { continue }
+        if t.faces[i].display != display || t.faces[i].behind { continue }
         match best {
             .Some(b) if rank(run.weight, t.faces[i].weight) >= rank(run.weight, t.faces[b].weight) => ()
             _ => best = .Some(i)
@@ -264,6 +267,7 @@ priv fn Text.find(mut t: Text, c: u32, face: u64) -> Known {
     if known.c == c && known.face == face { return known }
     let letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) }
     if letter.id == 0 { letter = Letter { face: 0, id: t.files[0].glyph(c) } }
+    if letter.id == 0 { letter = t.stand_in(c) }
     let found = Known { c, face, letter, advance: t.units(letter) }
     t.known[slot] = found
     found
@@ -297,13 +301,13 @@ priv fn Text.widest(mut t: Text, face: u64) -> Letter {
 
 /// A run made ready: its face, and the room of a digit where all are equal.
 @derive(Copy)
-priv struct Set {
+struct Set {
     face: u64
     em: f32
     digit: Option<f32>
 }
 
-priv fn Text.set(mut t: Text, run: Run) -> Set {
+fn Text.set(mut t: Text, run: Run) -> Set {
     let face = t.pick(run)
     if !run.tabular { return Set { face, em: run.em, digit: .None } }
     let digit = t.faces[face].digit
@@ -313,7 +317,7 @@ priv fn Text.set(mut t: Text, run: Run) -> Set {
 
 /// The next character's glyph, its own advance and the room it gets. Control
 /// characters are passed over: `.None` only at the end.
-priv fn Text.next(mut t: Text, set: Set, words: [u8], mut at: u64) -> Option<(Letter, f32, f32)> {
+fn Text.next(mut t: Text, set: Set, words: [u8], mut at: u64) -> Option<(Letter, f32, f32)> {
     while at < words.len() {
         let c = scootkit.text.next_char(words, mut at)
         if is_control(c) { continue }
@@ -413,7 +417,7 @@ pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run
 }
 
 /// The glyph at `em` pixels, rasterized on first use; `.None` for a blank one.
-priv fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
+fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
     for g in t.glyphs { if g.letter == letter && g.em == em { return if g.bounds.width == 0 { .None } else { .Some(g) } } }
     let factor = t.factor(letter.face, em)
     let file = t.faces[letter.face].file
