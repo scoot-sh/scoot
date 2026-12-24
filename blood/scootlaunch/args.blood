@@ -1,0 +1,138 @@
+/// The command line. Flags are looked up in one table, and which go together is
+/// another: both can be read against the help.
+namespace scootlaunch.args
+
+@derive(Copy, Eq)
+pub enum Flag {
+    // One of these at most; none is the panel.
+    List, Query, RunId, Check, Dmenu, Run, Windows, Switcher, Looks, LooksMsg
+    Action, All, Json, Lenient, Font, Config
+    Prompt, PromptOnly, Password, NoRunIfEmpty, OnlyMatch, Index, Placeholder
+    Layer, Background, Text, Border, Selection, SelectionText, Match, PromptColor
+    /// Only as `--help=words`, words nobody reads; alone they win at once.
+    Help, Version
+}
+
+@derive(Copy, Eq)
+priv enum Takes {
+    Nothing
+    /// Attached or the next word.
+    Words
+    /// The next word only: it may be anything a person would look for.
+    Next
+    Layer
+    Color
+    /// A color with no alpha to it.
+    Solid
+}
+
+priv struct Known { name: str, flag: Flag, takes: Takes }
+
+priv const KNOWN: [Known; 34] = [
+    Known { name: "--list", flag: .List, takes: .Nothing }, Known { name: "--query", flag: .Query, takes: .Next }
+    Known { name: "--all", flag: .All, takes: .Nothing }, Known { name: "--lenient", flag: .Lenient, takes: .Nothing }
+    Known { name: "--json", flag: .Json, takes: .Nothing }, Known { name: "--check", flag: .Check, takes: .Nothing }
+    Known { name: "--run-id", flag: .RunId, takes: .Words }, Known { name: "--action", flag: .Action, takes: .Words }
+    Known { name: "--font", flag: .Font, takes: .Words }, Known { name: "--config", flag: .Config, takes: .Words }
+    Known { name: "--dmenu", flag: .Dmenu, takes: .Nothing }, Known { name: "--run", flag: .Run, takes: .Nothing }
+    Known { name: "--list-executables-in-path", flag: .Run, takes: .Nothing }, Known { name: "--windows", flag: .Windows, takes: .Nothing }
+    Known { name: "--switcher", flag: .Switcher, takes: .Nothing }, Known { name: "--looks", flag: .Looks, takes: .Nothing }
+    Known { name: "--looks-msg", flag: .LooksMsg, takes: .Words }, Known { name: "--prompt", flag: .Prompt, takes: .Words }
+    Known { name: "--prompt-only", flag: .PromptOnly, takes: .Words }, Known { name: "--placeholder", flag: .Placeholder, takes: .Words }
+    Known { name: "--layer", flag: .Layer, takes: .Layer }, Known { name: "--password", flag: .Password, takes: .Nothing }
+    Known { name: "--no-run-if-empty", flag: .NoRunIfEmpty, takes: .Nothing }, Known { name: "--only-match", flag: .OnlyMatch, takes: .Nothing }
+    Known { name: "--index", flag: .Index, takes: .Nothing }, Known { name: "--background-color", flag: .Background, takes: .Color }
+    Known { name: "--text-color", flag: .Text, takes: .Solid }, Known { name: "--border-color", flag: .Border, takes: .Solid }
+    Known { name: "--selection-color", flag: .Selection, takes: .Solid }, Known { name: "--selection-text-color", flag: .SelectionText, takes: .Solid }
+    Known { name: "--match-color", flag: .Match, takes: .Solid }, Known { name: "--prompt-color", flag: .PromptColor, takes: .Solid }
+    Known { name: "--help", flag: .Help, takes: .Words }, Known { name: "--version", flag: .Version, takes: .Words }
+]
+
+priv const COMMANDS: [Flag; 10] = [.List, .Query, .RunId, .Check, .Dmenu, .Run, .Windows, .Switcher, .Looks, .LooksMsg]
+
+/// What was asked for.
+pub enum Ask { Help, Version, Do(Args) }
+
+pub struct Args { given: Vec<(Flag, str)> = [] }
+
+/// A command line that makes no sense; exit status 2.
+pub struct Wrong { pub why: str }
+
+pub fn Args.has(a: Args, f: Flag) -> bool { a.given.any({ g => g.0 == f }) }
+
+/// What a flag was given, the last time it was.
+pub fn Args.value(a: Args, f: Flag) -> Option<str> {
+    let last: Option<str> = .None
+    for g in a.given { if g.0 == f { last = .Some(g.1.clone()) } }
+    last
+}
+
+/// The command, or nothing for the panel.
+pub fn Args.command(a: Args) -> Option<Flag> { for c in COMMANDS { if a.has(c) { return .Some(c) } }; .None }
+
+pub fn read(words: [str]) -> Ask fails { Wrong } {
+    // These win over whatever is wrong with the rest.
+    for w in words {
+        if w == "--help" || w == "-h" { return .Help }
+        if w == "--version" || w == "-V" { return .Version }
+    }
+    let a = Args {}
+    let i: u64 = 0
+    while i < words.len() {
+        let word = words[i]
+        i += 1
+        let eq: Option<u64> = if word.starts_with("--") { std.bytes.of_str(word).find_index({ c => c == '=' }) } else { .None }
+        let name = if eq is .Some(n) { std.text.from_utf8_lossy(std.bytes.of_str(word)[..n]) } else { word.clone() }
+        let at = KNOWN.find_index({ k => k.name == name })
+        let .Some(k) = at else { fail if word.starts_with("-") { unknown(word) } else { usage("unexpected argument ${word}") } }
+        let takes = KNOWN[k].takes
+        if eq is .Some(_) && (takes == .Nothing || takes == .Next) { fail unknown(word) }
+        let value = ""
+        if eq is .Some(n) { value = std.text.from_utf8_lossy(std.bytes.of_str(word)[n + 1..]) }
+        else if takes != .Nothing {
+            if i == words.len() { fail usage("${name} needs a value") }
+            value = words[i].clone()
+            i += 1
+        }
+        let wanted = match takes {
+            .Layer => if value == "top" || value == "overlay" { "" } else { "top or overlay" }
+            .Color => if hex(value) { "" } else { "rrggbbaa (eight hex digits)" }
+            .Solid => if !hex(value) { "rrggbbaa (eight hex digits)" } else if std.text.ascii_lower_str(value).ends_with("ff") { "" } else { "an opaque rrggbbaa (...ff; only --background-color may be translucent)" }
+            _ => ""
+        }
+        if wanted != "" { fail usage("invalid value ${value} for ${name}: expected ${wanted}") }
+        a.given.push((KNOWN[k].flag, value))
+    }
+    a.fit()?
+    if a.has(.Help) { .Help } else if a.has(.Version) { .Version } else { .Do(move a) }
+}
+
+priv fn unknown(word: str) -> Wrong { Wrong { why: "unknown flag ${word}: ${scootlaunch.help.FLAGS}" } }
+priv fn usage(what: str) -> Wrong { Wrong { why: "${what}: ${scootlaunch.help.USAGE}" } }
+priv fn lone(name: str) -> Wrong { usage("${name} without the command it modifies") }
+
+priv fn hex(text: str) -> bool {
+    let b = std.bytes.of_str(text)
+    b.len() == 8 && b.all({ c => std.text.is_ascii_hexdigit(c) })
+}
+
+/// Whether the flags go together.
+priv fn Args.fit(a: Args) fails { Wrong } {
+    let commands: u64 = 0
+    for c in COMMANDS { if a.has(c) { commands += 1 } }
+    let both = "cannot combine --list, --query, --run-id, --check, --dmenu, --run, --windows, --switcher, --looks or --looks-msg, or --prompt with --prompt-only"
+    if commands > 1 { fail usage(both) }
+    let c = a.command()
+    if a.has(.Action) && c != .Some(.RunId) { fail lone("--action") }
+    if a.has(.Prompt) && a.has(.PromptOnly) { fail usage(both) }
+    let silent = c == .Some(.List) || c == .Some(.Query) || c == .Some(.RunId) || c == .Some(.LooksMsg)
+    if a.has(.Font) && (silent || c == .Some(.Check)) { fail lone("--font") }
+    if a.has(.Config) && silent { fail lone("--config") }
+    for (f, name) in [(Flag.All, "--all"), (Flag.Json, "--json")] { if a.has(f) && c != .Some(.List) && c != .Some(.Query) { fail lone(name) } }
+    for (f, name) in [(Flag.Prompt, "--prompt"), (Flag.PromptOnly, "--prompt-only"), (Flag.Password, "--password"), (Flag.NoRunIfEmpty, "--no-run-if-empty"), (Flag.OnlyMatch, "--only-match"), (Flag.Index, "--index"), (Flag.Placeholder, "--placeholder")] {
+        if a.has(f) && c != .Some(.Dmenu) { fail lone(name) }
+    }
+    for f in [Flag.Layer, .Background, .Text, .Border, .Selection, .SelectionText, .Match, .PromptColor] {
+        if a.has(f) && (silent || c == .Some(.Check) || c == .Some(.Looks)) { fail lone("--background-color") }
+    }
+}

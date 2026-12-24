@@ -1,0 +1,119 @@
+/// The loop's other half: a layer surface, what is typed and pointed at there
+/// as pkg/ui's inputs, and the painted pixels going out.
+namespace scoot_host
+
+@derive(Copy, Eq)
+priv enum Source { Wire, Repeat, Frame, Timer }
+
+pub struct Host {
+    shell: scootui.shell.Shell
+    id: u32
+    text: scootkit.font.Text
+    pub ruler: Ruler
+    pub painter: Painter
+    pub inputs: Vec<ui.Input> = []
+    pub over: bool = false
+    turn: scootkit.turn.Turn<Source>
+    width: f32
+    height: f32
+    x: f32 = 0.0
+    y: f32 = 0.0
+    seen: bool = false
+    ticked: u64 = 0
+}
+
+pub fn Host.open(panel: Panel) -> Host needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootkit.font.Unusable } {
+    let path = std.sys.Env.var("PANEL_FONT") ?? scootkit.font.usual() ?? ""
+    let sh = scootui.shell.Shell.new(scootui.shell.connect()?, scootui.shell.Wants { layers: true, pointer: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+    // Overlay, in the middle, all the keys.
+    let id = sh.layer(0, scootui.shell.Layer { name: panel.name.clone(), layer: 3, anchor: 0, width: panel.width.to_i64(), height: panel.height.to_i64(), keyboard: 1 })
+    sh.flush()?
+    let (text, ruler) = (scootkit.font.Text.open([path.clone()])?, scootkit.font.Text.open([path])?)
+    Host { shell: sh, id, text, ruler: Ruler { font: ruler }, painter: Painter.new(panel.theme), turn: scootkit.turn.Turn.new(), width: panel.width, height: panel.height }
+}
+
+pub fn Host.close(mut h: Host) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    if h.over { return }
+    h.shell.close(h.id)
+    h.shell.round_trip()?
+}
+
+/// The next input, in order.
+pub fn Host.input(mut h: Host) -> Option<ui.Input> { h.inputs.try_remove(0) }
+
+/// Paints what changed and sends it, if the compositor is ready for a frame.
+pub fn Host.show(mut h: Host) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    if h.painter.width == 0 || h.painter.stale.is_empty() || !h.shell.may(h.id) { return }
+    let changed = h.painter.paint(mut h.text)
+    if h.shell.open(h.id, changed, !h.seen)? is .Some(owed) {
+        let stride = (h.painter.width * 4).to_u64()
+        h.shell.put(h.id, owed, h.painter.pixels, owed.y.to_u64() * stride + (owed.x * 4).to_u64(), stride)
+        h.shell.show(h.id)
+        if !h.seen { h.seen = true; h.inputs.push(.Key { key: .F { n: 12 } }) }
+    } else { h.painter.stale = h.painter.stale.union(changed) }
+}
+
+priv const FRAME: u64 = 16_000_000
+
+/// Sleeps until there is an input, a frame to draw or a timer is up.
+pub fn Host.wait(mut h: Host, moving: bool, timer: Option<u64>) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    if !h.inputs.is_empty() { return }
+    h.shell.flush()?
+    h.turn.clear()
+    h.turn.on(h.shell.wire.socket, scootkit.turn.IN, .Wire)
+    for who in [Source.Repeat, Source.Frame, Source.Timer] { h.turn.still(who) }
+    if h.shell.wakes() is .Some(at) { h.turn.wake(.Repeat, at) }
+    // The compositor's word that a frame was seen comes first; this is for a
+    // step that moved nothing on screen.
+    if moving && h.shell.may(h.id) { h.turn.wake(.Frame, h.ticked + FRAME) }
+    if timer is .Some(at) { h.turn.wake(.Timer, at) }
+    h.turn.wait(std.sys.Clock.now())
+    let was = h.shell.may(h.id)
+    while h.turn.next() is .Some(_) { h.shell.read()? }
+    while h.shell.next()? is .Some(news) { h.hear(news) }
+    let now = std.sys.Clock.now()
+    let tick = moving && !was && h.shell.may(h.id)
+    while h.turn.due(now) is .Some(who) {
+        match who {
+            .Repeat => if h.shell.due(now) is .Some(news) { h.hear(news) }
+            .Frame | .Timer => { tick = true }
+            .Wire => {}
+        }
+    }
+    if tick { h.ticked = now; h.inputs.push(.Tick { now_ns: now }) }
+}
+
+priv fn Host.hear(mut h: Host, news: scootui.shell.News) {
+    match news {
+        .Sized(id) => if h.shell.size(id) is .Some(s) {
+            h.painter.resize(s.width, s.height, s.scale120.to_f32() / 120.0)
+            h.inputs.push(.Resize { width: h.width, height: h.height })
+        }
+        .Closed(_) => { h.over = true }
+        .Pointer { x, y, .. } => {
+            h.x = x.to_f32() / 256.0
+            h.y = y.to_f32() / 256.0
+            h.inputs.push(.Move { x: h.x, y: h.y })
+        }
+        .PointerLeft => h.inputs.push(.Move { x: -1.0, y: -1.0 })
+        .Button { button, down } => if button == 272 { h.inputs.push(if down { .Down { x: h.x, y: h.y } } else { .Up { x: h.x, y: h.y } }) }
+        .Wheel(by) => h.inputs.push(.Wheel { x: h.x, y: h.y, dy: by.to_f32() / 120.0 * 46.0 })
+        .Key { keysym, .. } => h.key(keysym)
+        _ => {}
+    }
+}
+
+priv fn Host.key(mut h: Host, keysym: u32) {
+    let ctrl = h.shell.keyboard.ctrl()
+    let named: Option<ui.KeyIn> = match keysym {
+        scootui.keysyms.ESCAPE => .Some(.Escape), scootui.keysyms.BACKSPACE => .Some(.Backspace), scootui.keysyms.DELETE => .Some(.Delete)
+        scootui.keysyms.HOME => .Some(.Home), scootui.keysyms.END => .Some(.End), scootui.keysyms.LEFT => .Some(.Left), scootui.keysyms.RIGHT => .Some(.Right)
+        scootui.keysyms.UP => .Some(.Up), scootui.keysyms.DOWN => .Some(.Down), scootui.keysyms.PAGE_UP => .Some(.PageUp), scootui.keysyms.PAGE_DOWN => .Some(.PageDown)
+        0xff0d => .Some(.Enter), 0xff09 => .Some(.Tab)
+        _ => .None
+    }
+    if named is .Some(key) { return h.inputs.push(.Key { key, mods: ui.Mods { ctrl } }) }
+    if ctrl { return h.inputs.push(.Key { key: .Char { ch: keysym }, mods: ui.Mods { ctrl } }) }
+    let typed = h.shell.keyboard.typed()
+    if typed.len() > 0 { h.inputs.push(.Commit { text: std.text.from_utf8_lossy(typed) }) }
+}

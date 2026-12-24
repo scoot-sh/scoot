@@ -1,0 +1,6 @@
+/// What all three panels show: 200 made-up programs, a fuzzy search over them
+/// and a chosen row.
+Package {
+    name: "items"
+    deps: [Dep { name: "fuzzy", source: .Blood }]
+}

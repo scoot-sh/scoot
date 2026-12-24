@@ -1,0 +1,59 @@
+/// `launch.toml`. A key that is not known or out of its range is refused: one
+/// that quietly did nothing would be worse.
+namespace scootlaunch.config
+
+pub const MAX: u64 = 64 * 1024
+
+pub struct Config {
+    /// A font file; empty is the first of the usual ones.
+    pub font: str = ""
+    /// The panel's width in the font's size.
+    pub width_em: i64 = 40
+    pub rows: i64 = 10
+    /// The reader's own shadow, fill and motion, for the look to read.
+    pub effects: Vec<toml.Entry> = []
+}
+
+priv const EFFECTS: [str; 5] = ["shadow", "fill", "motion", "motion-duration-ms", "motion-bounce"]
+
+pub struct Refused { pub why: str }
+
+priv fn refuse(why: str) -> Refused { Refused { why: "config refused: ${why}" } }
+
+/// A whole number that Rust would keep in 32 bits.
+priv fn whole(key: str, v: toml.Value) -> i64 fails { Refused } {
+    let .Int { v: n } = v else { fail refuse("${key} is not a whole number") }
+    if n < 0 || n > 4294967295 { fail refuse("${key} is ${n}") }
+    n
+}
+
+pub fn read(bytes: [u8]) -> Config fails { Refused } {
+    if bytes.len() > MAX { fail Refused { why: "config larger than ${MAX / 1024} KiB is refused" } }
+    let _ = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail Refused { why: "config is not UTF-8" } }
+    let root = toml.parse_bytes(bytes) catch { toml.Error { line, msg, .. } => fail refuse("line ${line}: ${msg}") }
+    let .Table { entries } = root else { return Config {} }
+    let c = Config {}
+    let font = false
+    for e in entries {
+        match e.key {
+            "font" => {
+                let .Str { v } = e.value else { fail refuse("font is not a text") }
+                c.font = v.clone()
+                font = true
+            }
+            "width_em" => { c.width_em = whole("width_em", e.value)? }
+            "rows" => { c.rows = whole("rows", e.value)? }
+            "effects" => {
+                let .Table { entries: inside } = e.value else { fail refuse("effects is not a table") }
+                c.effects = inside.clone()
+            }
+            _ => fail refuse("unknown key `${e.key}`, expected one of `font`, `width_em`, `rows`, `effects`")
+        }
+    }
+    if c.width_em < 10 || c.width_em > 200 { fail refuse("width_em is ${c.width_em} (10 to 200)") }
+    if c.rows < 1 || c.rows > 64 { fail refuse("rows is ${c.rows} (1 to 64)") }
+    if font && (c.font == "" || c.font.len > 4096) { fail refuse("font is a path of 1 to 4096 bytes") }
+    if scootkit.desktop.has_control(std.bytes.of_str(c.font)) { fail refuse("font must not contain control characters") }
+    for e in c.effects { if EFFECTS.find_index({ k => k == e.key }) is .None { fail refuse("[effects] has no key `${e.key}`") } }
+    c
+}

@@ -1,0 +1,28 @@
+namespace scootlaunch.choose
+
+priv fn told(id: str, action: Option<str>) -> str {
+    let all: Vec<scootlaunch.entry.Entry> = []
+    for i in ["a.desktop", "b", "b.desktop", "c.desktop.desktop", "c.desktop", "d"] { all.push(scootlaunch.entry.Entry { id: i.clone(), name: i.clone(), actions: [scootlaunch.entry.Action { id: "new", name: "", exec: [] }] }) }
+    try { let c = choose(all, id, action)?; "${c.entry}${c.action is .Some(_)}" } catch { No { code, why } => "${code}|${why}" }
+}
+
+test "only a whole id is taken" {
+    assert told("a", .None) == "0false" && told("a.desktop", .Some("new")) == "0true" && told("b", .None) == "1false" && told("b.desktop", .None) == "2false" && told("d.desktop", .None) == "5false"
+    assert told("c", .None) == "4false" && told("A", .None) == "unknown-id|unknown id: no entry matches A" && told("a.desk", .None).starts_with("unknown-id")
+    assert told("a", .Some("New")) == "unknown-action|unknown action New for a.desktop"
+}
+
+test "two that would do are refused" {
+    let all: Vec<scootlaunch.entry.Entry> = [scootlaunch.entry.Entry { id: "e.desktop", name: "" }, scootlaunch.entry.Entry { id: "e.desktop", name: "" }]
+    assert (try { let _ = choose(all, "e", .None)?; "" } catch { No { code, .. } => code }) == "ambiguous-id"
+}
+
+test "an id that could break a line is told in one" {
+    assert told("", .None) == "invalid-id|invalid id: the id is empty" && told("a\nb", .None) == "invalid-id|invalid id: a\\nb holds control characters" && told("a", .Some("\x07")) == r"invalid-action|invalid action: \u{7} holds control characters"
+    let long = ""
+    for _ in 0..200 { long.push("é") }
+    assert told(long, .None) == "unknown-id|unknown id: no entry matches ${std.text.from_utf8_lossy(std.bytes.of_str(long)[..256])}…"
+    for _ in 0..400 { long.push("é") }
+    assert told(long, .None) == "invalid-id|invalid id: longer than 1024 bytes"
+    assert No { code: "x", why: "a\"\n" }.json() == "{\"ok\":false,\"code\":\"x\",\"error\":\"a\\\"\\n\"}\n"
+}
