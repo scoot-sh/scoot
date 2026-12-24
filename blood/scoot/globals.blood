@@ -1,7 +1,7 @@
 /// What a client finds when it connects.
 namespace scoot.world
 
-const GLOBALS: u32 = 29
+const GLOBALS: u32 = 39
 /// The first output's number; others come after all else.
 const FIRST_OUTPUT: u32 = 15
 
@@ -35,7 +35,17 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         26 => ("zwp_text_input_manager_v3", 1, .ZwpTextInputManagerV3)
         27 => ("zwp_input_method_manager_v2", 1, .ZwpInputMethodManagerV2)
         28 => ("ext_session_lock_manager_v1", 1, .ExtSessionLockManagerV1)
-        _ => ("zwlr_output_power_manager_v1", 1, .ZwlrOutputPowerManagerV1)
+        29 => ("zwlr_output_power_manager_v1", 1, .ZwlrOutputPowerManagerV1)
+        30 => ("wp_presentation", 2, .WpPresentation)
+        31 => ("wp_single_pixel_buffer_manager_v1", 1, .WpSinglePixelBufferManagerV1)
+        32 => ("xdg_activation_v1", 1, .XdgActivationV1)
+        33 => ("wp_alpha_modifier_v1", 1, .WpAlphaModifierV1)
+        34 => ("zwp_relative_pointer_manager_v1", 1, .ZwpRelativePointerManagerV1)
+        35 => ("zwp_pointer_constraints_v1", 1, .ZwpPointerConstraintsV1)
+        36 => ("xdg_wm_dialog_v1", 1, .XdgWmDialogV1)
+        37 => ("wp_content_type_manager_v1", 1, .WpContentTypeManagerV1)
+        38 => ("zwlr_gamma_control_manager_v1", 1, .ZwlrGammaControlManagerV1)
+        _ => ("zwlr_output_manager_v1", 4, .ZwlrOutputManagerV1)
     }
 }
 
@@ -69,6 +79,9 @@ pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8
         .WlOutput => w.bind_output(c, id, output)
         // Any size of icon will do.
         .XdgToplevelIconManagerV1 => scoot.xdg_toplevel_icon_manager_v1.send_done(mut w.clients[c].out, to)
+        // CLOCK_MONOTONIC
+        .WpPresentation => scoot.wp_presentation.send_clock_id(mut w.clients[c].out, to, 1)
+        .ZwlrOutputManagerV1 => w.open_chief(c, id)
         .ExtWorkspaceManagerV1 => w.open_board(c, id)
         .ExtForeignToplevelListV1 => w.open_watch(c, id, false)
         .ZwlrForeignToplevelManagerV1 => w.open_watch(c, id, true)

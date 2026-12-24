@@ -7,12 +7,21 @@ priv fn digest(h: u64, bytes: [u8]) -> u64 {
     sum
 }
 
+/// The scripts, from this package's folder, one beside it or the workspace's.
+priv fn recorded() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for folder in ["", "../scoot-core/"] {
+        let path = "${folder}fixtures/scripts.txt"
+        if std.sys.Fs.exists(path)? { return std.sys.Fs.read_text(path)? }
+    }
+    std.sys.Fs.read_text("scoot-core/fixtures/scripts.txt")?
+}
+
 /// fixtures/scripts.txt: every world the Rust crate's own tests build, by test,
 /// then 96 random ones and one by hand; each with a digest of the state the Rust crate printed
 /// after every step. What those tests assert of a world so holds here too.
 test "every recorded script leaves the state the Rust crate left" {
     provide { std.sys.Host } {
-        let text = std.sys.Fs.read_text("fixtures/scripts.txt")?
+        let text = recorded()?
         let (wrong, seen): (Vec<str>, u64) = ([], 0)
         let (a, scratch) = (Arrangement {}, Scratch {})
         for part in text.split("# ") {

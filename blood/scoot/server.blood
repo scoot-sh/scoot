@@ -4,7 +4,7 @@ namespace scoot.server
 
 /// All that a running server asks of the machine. `std.Unsafe` is apart, for the
 /// functions found by name need it to be there first.
-pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel }
+pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel }
 
 /// A client's end of the socket.
 struct Line {
@@ -47,6 +47,16 @@ pub struct Server {
     // From the config.
     priv options: scoot.options.Options = scoot.options.Options {}
     priv path: Option<str> = .None
+    /// The config file when it was last of use.
+    priv text: Vec<u8> = []
+    /// Where the look's state is, whether that goes when we do, and the look
+    /// that was read from it.
+    priv state: Option<str> = .None
+    priv private_state: bool = false
+    pub worn: Option<scoot.worn.Identity> = .None
+    /// A change of look under way, and one to undo later.
+    priv change: Option<scoot.change.Change> = .None
+    priv back: Option<scoot.change.Back> = .None
     priv binds: scoot.bind.Table = scoot.bind.Table.empty()
     priv skipped: Vec<ipc.SkippedBind> = []
     /// The scales the socket asked for by output, until the next reload.
@@ -141,6 +151,9 @@ pub enum Source {
     Dark
     /// Commands that end are let go of now and then.
     Reap
+    /// A change of look says something, ends or takes too long, or one is to
+    /// be undone.
+    Look
 }
 
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
@@ -168,9 +181,11 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap => {}
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap | .Look => {}
         }
     }
+    s.mind_ramps()
+    if s.change is .Some(_) || s.back is .Some(_) { s.mind_change() }
     s.mind_lock()
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
     if hosted { s.hear_host() }
@@ -218,6 +233,11 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     if s.world.hides(s.tty is .Some(_)) is .Some(at) { turn.wake(.Hide, at) }
     if s.world.guard.due() is .Some(at) { turn.wake(.Lock, at) }
     if s.dark.len() > 0 { turn.wake(.Dark, std.num.min(s.dark_until, now + 100_000_000)) }
+    if s.change is .Some(c) {
+        turn.on(c.child.out, scootkit.turn.IN, .Look)
+        turn.on(c.child.ended, scootkit.turn.IN, .Look)
+        turn.wake(.Look, c.until_ns)
+    } else if s.back is .Some(b) { turn.wake(.Look, b.at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 
@@ -231,16 +251,20 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     if !s.wants() || !s.pace.turn(now) { return }
     s.fit()
     s.world.settle()
+    s.world.advance(now)
     let tells = s.world.changed || s.world.ticking
     if s.world.changed { s.paint() }
     s.painter.shoot(mut s.world, mut s.shapes)
     let waits = s.show(now)
-    if s.pace.sent(now, waits) && tells { s.world.presented(millis(now)) }
+    if s.pace.sent(now, waits) && tells {
+        s.world.flash = scoot.world.Flash { at: now }
+        s.world.presented(millis(now))
+    }
 }
 
 /// Whether a frame has a reason and somewhere to go.
 priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
-    let news = s.world.changed || s.world.ticking || s.world.any_due()
+    let news = s.world.changed || s.world.ticking || s.world.any_due() || s.world.animates()
     if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
     if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready() || s.painter.hand_moved(s.hand, s.world, mut s.shapes)) }
     news
@@ -260,7 +284,13 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
     if argv.len() == 0 { return "an empty command starts nothing" }
     if s.children.len() >= MAX_CHILDREN { return "too many commands are running" }
     try {
-        s.children.push(scootkit.proc.start(argv, s.told, false)?)
+        // It may bring its own window to the front.
+        let told = s.told.clone()
+        if s.world.token_for_child() is .Some(token) {
+            told.push("XDG_ACTIVATION_TOKEN=${token}")
+            told.push("DESKTOP_STARTUP_ID=${token}")
+        }
+        s.children.push(scootkit.proc.start(argv, told, false)?)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }

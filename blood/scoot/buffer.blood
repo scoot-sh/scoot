@@ -14,6 +14,7 @@ priv fn settle_buffer(mut w: World, c: u32, b: u32) {
     let buffer = w.clients[c].buffers[b]
     if buffer.object || buffer.shown > 0 { return }
     w.clients[c].buffers[b] = Buffer {}
+    if buffer.pool == NONE { return }
     w.clients[c].pools[buffer.pool].buffers -= 1
     settle_pool(mut w, c, buffer.pool)
 }
@@ -64,14 +65,22 @@ pub fn World.pool_request(mut w: World, c: u32, id: u32, p: u32, r: scoot.wl_shm
     }
 }
 
+/// A free place for one; without it the client is told so.
+fn World.free_buffer(mut w: World, c: u32) -> Option<u32> {
+    let i: u64 = 0
+    while i < w.clients[c].buffers.len() && (w.clients[c].buffers[i].object || w.clients[c].buffers[i].shown > 0) { i += 1 }
+    if i < MAX_BUFFERS { return .Some(i.to_u32()) }
+    w.full(c, "buffers")
+    .None
+}
+
 priv fn create_buffer(mut w: World, c: u32, pool: u32, b: Buffer) {
     if b.offset < 0 || b.width <= 0 || b.height <= 0 || b.stride < b.width * 4 || b.offset + b.stride * b.height > w.clients[c].pools[b.pool].size {
         w.fail(c, pool, scoot.wl_shm.ERROR_INVALID_STRIDE, "the buffer does not fit its pool")
         return
     }
-    let i: u64 = 0
-    while i < w.clients[c].buffers.len() && (w.clients[c].buffers[i].object || w.clients[c].buffers[i].shown > 0) { i += 1 }
-    if i == MAX_BUFFERS { w.full(c, "buffers"); return }
+    let .Some(place) = w.free_buffer(c) else { return }
+    let i = place.to_u64()
     let version = w.version(c, pool)
     w.claim(c, b.id, .WlBuffer, version, i.to_u32())
     if i == w.clients[c].buffers.len() { w.clients[c].buffers.push(b) } else { w.clients[c].buffers[i] = b }

@@ -1,0 +1,122 @@
+/// Floating windows moved and resized with the pointer: by their client's own
+/// frame, or by any place of them while a modifier is held.
+namespace scoot.world
+
+@derive(Copy, Eq)
+pub struct Haul {
+    pub window: u64
+    /// The edges that follow the pointer; without them all of it does.
+    pub edges: Option<scoot_core.Edges> = .None
+    /// It lasts until this one is let go of.
+    pub button: u32
+    /// Where the pointer and the window were.
+    pub x: f64
+    pub y: f64
+    pub from: scoot_core.Rect
+}
+
+const WHEEL_BUTTON: u32 = 0x112
+const FIRST_BUTTON: u32 = 0x110
+
+/// A button went down over a window with the modifier held: whether that
+/// takes hold of it. No client hears of the button then.
+fn World.seize(mut w: World, button: u32) -> bool {
+    let m = w.seat.mods
+    if (m[0] | m[1] | m[2]) & w.haul_with == 0 || button == WHEEL_BUTTON || w.guard.is_shut() || w.menu() is .Some(_) { return false }
+    let .Some(h) = w.under(w.seat.x, w.seat.y, .All) else { return false }
+    if h.on_layer { return false }
+    let .Some(i) = w.window_at(h.shell) else { return false }
+    let .Some(g) = w.layout.floating_geometry(scoot_core.WindowId { n: h.shell }) else { return false }
+    let (x, y) = (w.seat.x, w.seat.y)
+    w.take_hold(i, button, x, y, if button == FIRST_BUTTON { .None } else { .Some(nearest(g.rect, x, y)) })
+}
+
+/// A client's own frame was pressed and asks for the same.
+pub fn World.haul_by_client(mut w: World, c: u32, i: u64, serial: u32, edges: Option<scoot_core.Edges>) {
+    // Only for the press that is still held, and only its own.
+    if w.seat.buttons.is_empty() || serial == 0 || serial != w.seat.press || w.seat.press_client != c || w.seat.drag is .Some(_) || w.guard.is_shut() || w.menu() is .Some(_) { return }
+    let (x, y) = (w.seat.press_x, w.seat.press_y)
+    let _ = w.take_hold(i, w.seat.buttons[0], x, y, edges)
+}
+
+priv fn World.take_hold(mut w: World, i: u64, button: u32, x: f64, y: f64, edges: Option<scoot_core.Edges>) -> bool {
+    if !w.windows[i].visible || !(w.windows[i].phase is .Shown) { return false }
+    // Its limits, as they are for the output it is on now.
+    if edges is .Some(_) { tell_layout(mut w, i) }
+    let .Some(g) = w.layout.floating_geometry(scoot_core.WindowId { n: w.windows[i].id }) else { return false }
+    leave_pointer(mut w)
+    w.seat.pointer = Spot {}
+    // Nothing else may be done with this press.
+    w.seat.press = 0
+    w.seat.press_client = NONE
+    w.seat.haul = .Some(Haul { window: w.windows[i].id, edges, button, x, y, from: g.rect })
+    w.seat.cursor = .Shape(shape_for(edges))
+    true
+}
+
+/// The pointer moved: the window goes along.
+fn World.go_along(mut w: World, h: Haul) {
+    let id = scoot_core.WindowId { n: h.window }
+    let (dx, dy) = (round(w.seat.x - h.x), round(w.seat.y - h.y))
+    let _ = w.layout.handle_action(match h.edges {
+        .None => .MoveFloating { id, x: narrow(h.from.x.to_i64() + dx), y: narrow(h.from.y.to_i64() + dy) }
+        .Some(e) => .ResizeFloating { id, size: resized(h.from, e, dx, dy), edges: e }
+    })
+    w.relayout = true
+}
+
+fn World.end_haul(mut w: World) {
+    if w.seat.haul is .None { return }
+    w.seat.haul = .None
+    w.seat.cursor = ARROW
+    // It is told its last size, and what is under the pointer that it is.
+    w.relayout = true
+}
+
+/// Lets go of a window that is gone, out of sight or floats no more.
+fn World.check_hold(mut w: World) {
+    let .Some(h) = w.seat.haul else { return }
+    if w.window_at(h.window) is .Some(i) && w.windows[i].visible && w.windows[i].phase is .Shown && w.layout.floating_geometry(scoot_core.WindowId { n: h.window }) is .Some(_) { return }
+    w.end_haul()
+}
+
+/// What window `i` is told instead of `now` while its edges are pulled: one
+/// size after the other, each only once the last was answered.
+fn World.paced(w: World, i: u64, now: Told) -> Told {
+    let .Some(h) = w.seat.haul else { return now }
+    let x: view Window = w.windows[i]
+    if h.window != x.id || h.edges is .None { return now }
+    let .Some(before) = x.told else { return now }
+    if !w.clients[x.client].surfaces[x.surface].asked.is_empty() { return Told { size: before.size, resizing: before.resizing, ..now } }
+    Told { resizing: before.resizing || now.size != before.size, ..now }
+}
+
+priv fn resized(from: scoot_core.Rect, e: scoot_core.Edges, dx: i64, dy: i64) -> scoot_core.Size {
+    let (w, h) = (from.w.to_i64(), from.h.to_i64())
+    scoot_core.Size {
+        w: narrow(if e.right { w + dx } else if e.left { w - dx } else { w })
+        h: narrow(if e.bottom { h + dy } else if e.top { h - dy } else { h })
+    }
+}
+
+/// The edges a press at (`x`, `y`) means: those of the outer thirds, or in
+/// the middle the nearer ones.
+fn nearest(r: scoot_core.Rect, x: f64, y: f64) -> scoot_core.Edges {
+    let fx = (x - r.x.to_f64()) / std.num.max(r.w, 1).to_f64()
+    let fy = (y - r.y.to_f64()) / std.num.max(r.h, 1).to_f64()
+    let third = 1.0 / 3.0
+    let e = scoot_core.Edges { left: fx < third, right: fx > 1.0 - third, top: fy < third, bottom: fy > 1.0 - third }
+    if e.left || e.right || e.top || e.bottom { e } else { scoot_core.Edges { left: fx < 0.5, right: fx >= 0.5, top: fy < 0.5, bottom: fy >= 0.5 } }
+}
+
+/// By xdg_toplevel's numbers; none for 0, which names no edge.
+fn pulled(n: u32) -> Option<scoot_core.Edges> { if n == 0 { .None } else { .Some(scoot_core.Edges { top: n & 1 != 0, bottom: n & 2 != 0, left: n & 4 != 0, right: n & 8 != 0 }) } }
+
+/// Among scoot-cursor's.
+fn shape_for(edges: Option<scoot_core.Edges>) -> u32 {
+    let .Some(e) = edges else { return 16 }
+    if e.top { if e.left { 20 } else if e.right { 19 } else { 18 } } else if e.bottom { if e.left { 23 } else if e.right { 22 } else { 21 } } else if e.left { 24 } else { 17 }
+}
+
+/// The modifier's bit in what clients are told of the keyboard.
+pub fn modifier_bit(name: str) -> u32 { match name { "shift" => 1, "ctrl" => 4, "alt" => 8, _ => 64 } }

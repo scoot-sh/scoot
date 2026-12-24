@@ -1,0 +1,54 @@
+/// The colors of the frames from one look to the next.
+namespace scoot.world
+
+const HALF: u64 = 100 * 1_000_000
+
+priv fn fade(ms: u32) -> Option<scootkit.ease.Fade> { scootkit.ease.Fade.new(ms, .Linear) }
+
+priv fn red(x: u32) -> u32 { x >> 16 & 255 }
+
+test "colors, tint and glow go over together and end exactly" {
+    let w = World.new(100, 100)
+    w.set_look(Look { own: [0xff00_0000, 0xff10_1010], background: 0xff00_0000 })
+    let to = Look { own: [0xffff_0000, 0xff10_1010], tint: 1.0f32, glow: 0.5f32, radius: 7, ring: 5, active: 0xffff_0000, idle: 0xff10_1010, background: 0xff00_0000 }
+    w.changed = false
+    w.wear(to, fade(200))
+    // All but the colors is there at once.
+    assert w.changed && w.animates() && w.look.radius == 7 && w.look.ring == 5 && w.look.own[0] == 0xff00_0000 && w.look.glow == 0.0f32
+    w.advance(HALF)
+    assert w.look.tint == 0.5f32 && w.look.glow == 0.25f32 && red(w.look.own[0]) > 60 && red(w.look.own[0]) < 200 && w.look.own[1] == 0xff10_1010 && w.look.active == filled(w.look.own[0])
+    w.changed = false
+    w.advance(2 * HALF)
+    assert w.look == to && w.changed && !w.animates()
+    w.changed = false
+    w.advance(3 * HALF)
+    assert !w.changed
+}
+
+test "a look in the middle of another goes on from where the colors are" {
+    let w = World.new(100, 100)
+    w.set_look(Look { tint: 0.0f32 })
+    w.wear(Look { tint: 1.0f32 }, fade(200))
+    w.advance(HALF)
+    w.wear(Look { tint: 0.0f32, radius: 3 }, fade(200))
+    assert w.look.tint == 0.5f32 && w.look.radius == 3
+    w.advance(2 * HALF)
+    assert w.look.tint == 0.25f32
+    // The same colors again with another shape do not begin anew.
+    w.wear(Look { tint: 0.0f32, radius: 4 }, fade(200))
+    assert w.look.radius == 4 && w.look.tint == 0.25f32
+    w.advance(3 * HALF)
+    assert w.look.tint == 0.0f32 && !w.animates()
+}
+
+test "without a time to take, or with the same colors, a look is there at once" {
+    let w = World.new(100, 100)
+    w.wear(Look { tint: 1.0f32 }, .None)
+    assert w.look.tint == 1.0f32 && !w.animates()
+    w.wear(Look { tint: 1.0f32, radius: 4, background: 0xff11_1111 }, fade(200))
+    assert w.look.radius == 4 && !w.animates()
+    // One that lands at once ends one on its way.
+    w.wear(Look { tint: 0.0f32 }, fade(200))
+    w.wear(Look { tint: 0.5f32 }, .None)
+    assert w.look.tint == 0.5f32 && !w.animates()
+}

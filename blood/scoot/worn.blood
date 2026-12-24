@@ -1,0 +1,179 @@
+/// What the look that is worn says to the compositor: `look/scoot.toml` in the
+/// state folder, laid under the user's own settings. A look may set how
+/// windows, the ground and the pointer look, and nothing else.
+namespace scoot.worn
+
+pub const FILE: str = "scoot.toml"
+const MARK: str = "render.json"
+
+/// Which look it is, so a reload can tell whether another one came.
+@derive(Eq)
+pub struct Identity { pub name: Option<str>, pub hash: str }
+
+pub struct Layer { pub text: Vec<u8>, pub who: Identity }
+
+pub enum Found { Absent, Broken { why: str }, There { layer: Layer } }
+
+/// The settings of a layer, all of them right.
+pub struct Sheet {
+    pub appearance: Vec<toml.Entry> = []
+    /// It has a wallpaper of its own, which others show.
+    pub wallpaper: bool = false
+    /// How long the change to this look takes, if it does not come at once.
+    pub fade: Option<scootkit.ease.Fade> = .None
+}
+
+/// What the state folder has for us.
+pub fn read(state: str) -> Found needs { std.sys.Fs } {
+    let link = std.path.join(state, scoot_look.LINK)
+    let _ = try { std.sys.Fs.lstat(link)? } catch { std.sys.IoError { .. } => return .Absent }
+    let path = std.path.join(link, FILE)
+    let text = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch {
+        std.sys.IoError { kind, .. } => return .Broken { why: "the look layer at ${path} cannot be read (${if kind is .NotFound { "No such file or directory (os error 2)" } else { scoot_look.unread(path, kind) }})" }
+    }
+    if !std.bytes.is_valid_utf8(text) { return .Broken { why: "the look layer at ${path} cannot be read (stream did not contain valid UTF-8)" } }
+    let mark = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(std.path.join(link, MARK), scoot_look.MAX_FILE)?) } catch { std.sys.IoError { .. } => [] }
+    let who = identity(mark, text)
+    .There { layer: Layer { text, who } }
+}
+
+/// Without a mark, the text itself tells two looks apart.
+fn identity(mark: [u8], text: [u8]) -> Identity {
+    let plain = Identity { name: .None, hash: "fragment:${scoot_look.source_hash(text)}" }
+    let v = try { std.json.Value.parse_bytes(mark)? } catch { std.json.Bad { .. } => return plain }
+    if !v.is_object() { return plain }
+    let out = Identity { name: .None, hash: "" }
+    match v.get_view("name") {
+        .None => {}
+        .Some(.Null) => {}
+        .Some(.Str { value }) => { out.name = .Some(value.clone()) }
+        _ => return plain
+    }
+    match v.get_view("source_hash") {
+        .None => {}
+        .Some(.Str { value }) => { out.hash = value.clone() }
+        _ => return plain
+    }
+    out
+}
+
+priv fn no(why: str) -> scoot.options.Refused { scoot.options.Refused { why: why.clone() } }
+
+priv fn not_ours(key: str) -> scoot.options.Refused { no("key `${key}` is not in the scoot look allowlist") }
+
+/// The settings in a layer's text. One wrong one refuses them all: half a
+/// look is worse than the one before.
+pub fn sheet(text: [u8]) -> Sheet fails { scoot.options.Refused } {
+    let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, col, msg, .. } => fail no("line ${line}, column ${col}: ${msg}") }
+    let s = Sheet {}
+    let .Table { entries } = root else { return s }
+    for e in entries {
+        if e.key != "appearance" && e.key != "wallpaper" { fail no("unknown field `${e.key}`, expected `appearance` or `wallpaper`") }
+        let .Table { entries: own } = e.value else { fail no("`${e.key}` must be a table") }
+        if e.key == "wallpaper" {
+            check_wallpaper(own)?
+            s.wallpaper = own.len() > 0
+            s.fade = scootkit.ease.Fade.of_wallpaper(word(own, "transition"), word(own, "duration-ms"), word(own, "easing"))
+            continue
+        }
+        for x in own { check("appearance.${x.key}", x.value)? }
+        s.appearance = own.clone()
+    }
+    s
+}
+
+priv fn word(all: [toml.Entry], key: str) -> Option<str> {
+    for e in all { if e.key == key && e.value is .Str { v } { return .Some(v.clone()) } }
+    .None
+}
+
+priv fn check(key: str, v: toml.Value) fails { scoot.options.Refused } {
+    if scoot_look.app_rule("scoot", key) is .None { fail not_ours(key) }
+    if scoot_look.app_problem("scoot", key, v) is .Some(why) { fail no("apps.scoot[${key}]: ${why}") }
+}
+
+priv fn check_image(key: str, v: toml.Value) fails { scoot.options.Refused } {
+    let .Str { v: path } = v else { fail no("`${key}` must be a plain absolute path") }
+    if path.is_empty() || path.len() > 4096 || path.contains("\0") || path.contains("\n") { fail no("`${key}` must be a plain absolute path") }
+    if !path.starts_with("/") { fail no("`${key}` must be an absolute path") }
+}
+
+priv fn check_wallpaper(all: [toml.Entry]) fails { scoot.options.Refused } {
+    for e in all {
+        let key = "wallpaper.${e.key}"
+        match e.key {
+            "image" => check_image(key, e.value)?
+            // Scoot renders these itself.
+            "aspects" => if !(e.value is .Str { .. }) { fail no("`wallpaper.aspects` must be a string") }
+            "times" => fail no("key `wallpaper.times` is not in the scoot look allowlist: the times of day are the user's own")
+            "scheme" => if !(e.value is .Str { v } && (v == "dark" || v == "light")) { fail no("`wallpaper.scheme` is ${scoot.options.spelled(e.value)}: a look renders `dark` or `light`") }
+            "variant" => check_variants(e.value)?
+            "output" | "workspace" => check_places(key, e.value, e.key == "output")?
+            _ => check(key, e.value)?
+        }
+    }
+}
+
+priv fn check_variants(v: toml.Value) fails { scoot.options.Refused } {
+    let .Table { entries } = v else { fail no("`wallpaper.variant` must be a table") }
+    for e in entries {
+        let at = "wallpaper.variant.${e.key}"
+        let .Table { entries: own } = e.value else { fail no("`${at}` must be a table") }
+        let pictured = false
+        for x in own {
+            match x.key {
+                "image" => {
+                    check_image("${at}.image", x.value)?
+                    pictured = true
+                }
+                "time" => if !(x.value is .Str { v } && (v == "dawn" || v == "day" || v == "dusk" || v == "night")) { fail no("`${at}.time` is ${scoot.options.spelled(x.value)}: dawn, day, dusk or night") }
+                "scheme" => if !(x.value is .Str { v } && (v == "dark" || v == "light")) { fail no("`${at}.scheme` is ${scoot.options.spelled(x.value)}: dark or light") }
+                _ => {}
+            }
+        }
+        if !pictured { fail no("`${at}` has no `image`") }
+    }
+}
+
+/// `[wallpaper.output.NAME]` and `[wallpaper.workspace.NAME]`; an output's
+/// may have workspaces of its own.
+priv fn check_places(at: str, v: toml.Value, nested: bool) fails { scoot.options.Refused } {
+    let .Table { entries } = v else { fail no("`${at}` must be a table") }
+    for e in entries {
+        let place = "${at}.${e.key}"
+        if scoot_look.app_rule("scoot", "${place}.color") is .None { fail not_ours(place) }
+        let .Table { entries: own } = e.value else { fail no("`${place}` must be a table") }
+        for x in own { if nested && x.key == "workspace" { check_places("${place}.workspace", x.value, false)? } else { check("${place}.${x.key}", x.value)? } }
+    }
+}
+
+namespace scoot.options
+
+priv fn is_color(key: str) -> bool { key.ends_with("_color") }
+
+/// Lays a look under the user's settings: theirs win, and are named. A color
+/// of theirs that is none gives way to the look's.
+fn lay_under(s: scoot.worn.Sheet, mut entries: Vec<toml.Entry>, mut o: Options) {
+    let own_wall = false
+    for e in entries { if e.key == "wallpaper" { own_wall = if e.value is .Table { entries: all } { all.any({ x => x.key != "times" }) } else { true } } }
+    if own_wall && s.wallpaper { o.shadowed.push("wallpaper") }
+    if s.appearance.is_empty() { return }
+    let at = entries.find_index({ e => e.key == "appearance" }) ?? entries.len()
+    if at == entries.len() { entries.push(toml.Entry { key: "appearance", value: .Table { entries: [] } }) }
+    let theirs: Vec<toml.Entry> = []
+    if entries[at].value is .Table { entries: all } { theirs = all.clone() } else { return }
+    // Who sets one width sets both.
+    let width = theirs.any({ x => x.key == "focus_ring_width" })
+    for x in s.appearance {
+        let key = "appearance.${x.key}"
+        if theirs.find_index({ t => t.key == x.key }) is .Some(i) {
+            o.shadowed.push(key.clone())
+            if is_color(x.key) && theirs[i].value is .Str { v } && straight(v) is .None {
+                o.invalid.push(key)
+                theirs[i].value = x.value.clone()
+            }
+        } else if width && x.key == "focus_ring_inactive_width" { o.shadowed.push(key) } else { theirs.push(toml.Entry { key: x.key.clone(), value: x.value.clone() }) }
+    }
+    o.shadowed.sort()
+    entries[at].value = .Table { entries: theirs }
+}

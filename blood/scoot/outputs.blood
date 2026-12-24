@@ -160,8 +160,10 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
     let .Some(o) = w.output_at(id) else { return false }
     if w.outputs.len() == 1 { return false }
     for i in 0..w.layers.len() { if w.layers[i].output == id { w.close_layer(i) } }
+    w.end_haul()
     w.stop_lenses(id)
     w.fail_switches(id)
+    w.fail_gamma(id)
     let had: Vec<(u64, u64)> = []
     for x in w.outputs { had.push((x.id, w.active_on(.Some(core_id(x.id))) ?? 0)) }
     let record = w.layout.evict_output(core_id(id))
@@ -209,6 +211,8 @@ priv fn World.pack(mut w: World, changed: u64, sized: bool) {
         let moves = place != Tip { x: w.outputs[o].x, y: w.outputs[o].y }
         let changes = w.outputs[o].id == changed
         if !moves && !changes { continue }
+        // A hold was measured against what was there before.
+        w.end_haul()
         w.outputs[o].x = place.x
         w.outputs[o].y = place.y
         let _ = w.layout.handle_event(.OutputChanged { id: core_id(w.outputs[o].id), area: w.area(o) })
@@ -301,7 +305,7 @@ priv fn World.tell_registries(mut w: World, id: u64, comes: bool) {
     }
 }
 
-priv fn about(name: str) -> Vec<u8> {
+fn about(name: str) -> Vec<u8> {
     let text: Vec<u8> = []
     text.push_bytes(b"scoot - ")
     text.push_str(name)

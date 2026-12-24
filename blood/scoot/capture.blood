@@ -207,6 +207,7 @@ fn World.fits(w: World, c: u32, f: u32, room: Option<Extent>) -> bool {
     let b = w.clients[c].films[f].buffer
     if b == NONE { return false }
     let have = w.clients[c].buffers[b]
+    if have.pool == NONE { return false }
     have.width >= e.w && have.height >= e.h && (have.alpha || !w.clients[c].lenses[w.clients[c].films[f].lens].pointer)
 }
 

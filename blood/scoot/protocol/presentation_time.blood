@@ -1,0 +1,63 @@
+// Made from xml/presentation-time.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wp_presentation
+
+pub const VERSION: u32 = 2
+pub const ERROR_INVALID_TIMESTAMP: u32 = 0
+pub const ERROR_INVALID_FLAG: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    Feedback { surface: scoot.wire.Ref, callback: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .Feedback { surface: m.object(body, table, .WlSurface)?, callback: m.fresh(body, table)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_clock_id(mut out: scoot.wire.Out, to: scoot.wire.To, clk_id: u32) {
+    out.begin(to.id, 0)
+    out.uint(clk_id)
+    out.end()
+}
+
+namespace scoot.wp_presentation_feedback
+
+pub const VERSION: u32 = 2
+pub const KIND_VSYNC: u32 = 0x1
+pub const KIND_HW_CLOCK: u32 = 0x2
+pub const KIND_HW_COMPLETION: u32 = 0x4
+pub const KIND_ZERO_COPY: u32 = 0x8
+
+pub fn send_sync_output(mut out: scoot.wire.Out, to: scoot.wire.To, output: u32) {
+    out.begin(to.id, 0)
+    out.uint(output)
+    out.end()
+}
+
+pub fn send_presented(mut out: scoot.wire.Out, to: scoot.wire.To, tv_sec_hi: u32, tv_sec_lo: u32, tv_nsec: u32, refresh: u32, seq_hi: u32, seq_lo: u32, flags: u32) {
+    out.begin(to.id, 1)
+    out.uint(tv_sec_hi)
+    out.uint(tv_sec_lo)
+    out.uint(tv_nsec)
+    out.uint(refresh)
+    out.uint(seq_hi)
+    out.uint(seq_lo)
+    out.uint(flags)
+    out.end()
+}
+
+pub fn send_discarded(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
