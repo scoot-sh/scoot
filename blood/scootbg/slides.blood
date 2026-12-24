@@ -1,0 +1,98 @@
+/// A slideshow: the files of a directory, one after another.
+namespace scootbg
+
+const MOST_SLIDES: u64 = 10000
+
+pub struct Slideshow {
+    pub of: Slides
+    pub output: Option<str>
+    pub entrance: Entrance
+    pub files: Vec<str>
+    /// The file that comes next.
+    pub at: u64
+    /// When, on the clock that never jumps.
+    pub due: u64
+}
+
+/// What is in a directory to be shown, in order of name.
+priv fn slides_in(dir: str, mut words: Vec<str>) -> Vec<str> needs { std.os.Libc } fails { Refused } {
+    let shown = scootkit.words.debug(dir)
+    let none = "; nothing was changed"
+    if !is_folder(dir) { fail refuse("${shown} is not a directory any more${none}") }
+    let listed = std.os.list_dir_lossless(dir) catch { _ => fail refuse("${shown} is not a directory any more${none}") }
+    let files: Vec<str> = []
+    let nameless: u64 = 0
+    let start = if dir.ends_with("/") { dir.clone() } else { "${dir}/" }
+    for e in listed.entries {
+        let path = "${start}${e.name}"
+        if is_file(shown, std.bytes.of_str(path))? { files.push(path) }
+        if files.len() > MOST_SLIDES { fail refuse("${shown} holds more than ${MOST_SLIDES} files (${files.len()} seen)${none}") }
+    }
+    for name in listed.invalid {
+        let path = std.bytes.of_str(start)
+        path.push_bytes(name)
+        if is_file(shown, path)? { nameless += 1 }
+    }
+    if files.len() == 0 { fail refuse("${shown} holds no files${none}") }
+    if nameless > 0 { words.push("rotation: ${nameless} file name${if nameless == 1 { "" } else { "s" }} in ${shown} is not UTF-8, which the control protocol cannot carry; left out") }
+    files.sort()
+    files
+}
+
+priv fn is_file(dir: str, path: [u8]) -> bool needs { std.os.Libc } fails { Refused } {
+    try { type_of(std.os.stat_bytes(path)?) == REGULAR } catch { std.os.Errno { code } => fail refuse("${dir} cannot be fully listed: cannot read the entry ${scootkit.words.debug(std.text.from_utf8_lossy(path))} (${trouble(code)}); nothing was changed") }
+}
+
+/// Puts `files` in an order that `draw` decides: `draw(n)` is under `n`.
+pub fn shuffled(files: Vec<str>, draws: [u64]) -> Vec<str> {
+    let left = files.clone()
+    let out: Vec<str> = []
+    for i in 0..files.len() {
+        let k = draws[i] % left.len()
+        out.push(left[k].clone())
+        // The last takes its place, so nothing else moves.
+        let last = left.try_pop() ?? ""
+        if k < left.len() { left[k] = last }
+    }
+    out
+}
+
+pub fn Slideshow.start(move of: Slides, move output: Option<str>, entrance: Entrance, now: u64, mut words: Vec<str>) -> Slideshow needs { std.os.Libc, std.sys.Random } fails { Refused } {
+    let files = slides_in(of.dir, mut words)?
+    if of.shuffle {
+        let raw = std.sys.Random.bytes(files.len() * 8) catch { _ => std.Vec.zeroed_u8(files.len() * 8) }
+        let draws: Vec<u64> = []
+        for i in 0..files.len() { draws.push(std.bytes.load_u64_le(raw, i * 8)) }
+        files = shuffled(files, draws)
+    }
+    Slideshow { of, output, entrance, at: 1 % files.len(), files, due: now + of.every * 1_000_000_000 }
+}
+
+/// The wish for one of its files.
+pub fn Slideshow.wish(s: Slideshow, i: u64) -> Wish {
+    Wish { output: s.output.clone(), show: .Some(.Picture { picture: Picture { path: s.files[i].clone(), style: s.of.style } }), entrance: s.entrance }
+}
+
+/// Goes on to the next file. Time that was slept through is not made up for.
+pub fn Slideshow.next(mut s: Slideshow, now: u64) -> Wish {
+    let w = s.wish(s.at)
+    s.at = (s.at + 1) % s.files.len()
+    s.due = now + s.of.every * 1_000_000_000
+    w
+}
+
+/// Shows the next file, if it is time.
+pub fn Daemon.turn_slide(mut b: Daemon, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(s) = b.slides else { return }
+    if now < s.due { return }
+    if !is_folder(s.of.dir) {
+        b.words.push("rotation: ${scootkit.words.debug(s.of.dir)} is not a directory any more; stopping the slideshow")
+        b.slides = .None
+        return
+    }
+    let next = s.clone()
+    let w = next.next(now)
+    w.made = b.next_made()
+    b.slides = .Some(next)
+    b.adopt(w)
+}

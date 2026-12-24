@@ -8,14 +8,17 @@
 # lock screen and the panels after every step too.
 S=$1; RUST=$2; BLOOD=$3; STEPS=$4; W=${5:-640}; H=${6:-360}
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-bg-run.XXXXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/blood-bg-conf.XXXXXX)
-export HOME=$XDG_CONFIG_HOME/home XDG_CACHE_HOME=$XDG_CONFIG_HOME/cache; mkdir -p $HOME
+export HOME=$XDG_CONFIG_HOME/home XDG_CACHE_HOME=$XDG_CONFIG_HOME/cache; mkdir -p $HOME $HOME/bin
+cp $(dirname $0)/bg-curl $HOME/bin/curl; chmod +x $HOME/bin/curl; export PATH=$HOME/bin:$PATH
+# Nothing here may reach the network, so it does not run with the real curl.
+env curl --stands-in > /dev/null 2>&1; [ $? = 99 ] || { echo "the stand-in for curl does not run"; exit 1; }
 DIR=${KEEP:-$(mktemp -d /tmp/blood-bg-out.XXXXXX)}; mkdir -p $DIR
 $S --headless --outputs 2 --width $W --height $H --socket $XDG_RUNTIME_DIR/ipc.sock > $XDG_RUNTIME_DIR/scoot.log 2>&1 & SP=$!
 sleep 1.5; export WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1) SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
 SOCK=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.sock
 up() { $P daemon "$@" 2>> $T.log & DP=$!; for _ in $(seq 100); do [ -S $SOCK ] && break; sleep .02; done; }
 one() {
-  P=$2; T=$DIR/$1; rm -f $T.*; export XDG_STATE_HOME=$XDG_CONFIG_HOME/state-$1; rm -rf $XDG_STATE_HOME; k=100
+  P=$2; T=$DIR/$1; rm -f $T.*; export XDG_STATE_HOME=$XDG_CONFIG_HOME/state-$1; rm -rf $XDG_STATE_HOME $XDG_CACHE_HOME; k=100; export CURL_LOG=$T.curl
   $S msg output-scale 1 1 > /dev/null; $S msg output-scale 2 1 > /dev/null; for o in 1 2; do $S msg action focus-workspace-index 1 --output $o > /dev/null 2>&1; done; sleep .2
   up
   while IFS= read -r line; do

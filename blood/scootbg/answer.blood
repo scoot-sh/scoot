@@ -12,7 +12,7 @@ pub fn problem(why: str) -> Vec<u8> {
 }
 
 /// Does what a line asks. With no answer, one follows once it is done.
-pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> needs { std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let r = try { read_request(line)? } catch { Refused { why } => return .Some(problem(why)) }
     try {
         match r {
@@ -29,7 +29,7 @@ pub fn Daemon.answer(mut b: Daemon, conn: u64, line: [u8]) -> Option<Vec<u8>> ne
     } catch { Refused { why } => .Some(problem(why)) }
 }
 
-pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Clock, std.sys.Random, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
     let none = "; nothing was changed"
     if w.output is .Some(name) {
         let known = false
@@ -41,11 +41,22 @@ pub fn Daemon.change(mut b: Daemon, conn: u64, move w: Wish) needs { std.sys.Env
         let stands = if b.choices.at(w.output, w.workspace) is .Some(i) { b.choices.wishes[i].show is .Some(_) && !b.choices.wishes[i].lost } else { false }
         if !stands { fail refuse("no wallpaper is mapped for workspace ${scootkit.words.debug(name)}${if w.output is .Some(o) { " on output ${scootkit.words.debug(o)}" } else { "" }}${none}") }
     } }
-    if w.show is .Some(.Slides { .. }) { fail refuse("slideshows are not in this scootbg yet${none}") }
-    if w.show is .Some(.Picture { picture }) { if picture.remote is .Some(_) { fail refuse("downloads are not in this scootbg yet${none}") } }
+    let dir: Option<str> = .None
+    if w.show.clone() is .Some(.Slides { slides }) {
+        let s = Slideshow.start(slides.clone(), w.output.clone(), w.entrance, std.sys.Clock.now(), mut b.words)?
+        w = s.wish(0)
+        dir = .Some(slides.dir.clone())
+        b.slides = .Some(s)
+    } else if w.workspace is .None { b.slides = .None }
+    if w.show is .Some(.Picture { picture }) { if picture.remote is .Some(from) {
+        let cache = cache_dir() catch { Refused { why } => fail refuse("cannot cache the download (${why})${none}") }
+        let p = picture.clone()
+        p.path = cached_at(cache, from.url)
+        w.show = .Some(.Picture { picture: p })
+    } }
     w.made = b.next_made()
     if w.show is .Some(.Picture { .. }) {
-        b.trials.push(Trial { conn, wish: w })
+        b.trials.push(Trial { conn, wish: w, slides: dir })
         return
     }
     let made = w.made
@@ -110,6 +121,12 @@ pub fn Daemon.query(b: Daemon) -> Vec<u8> {
         put_show(mut out, w.show)
         out.push_str("}")
     }
-    out.push_str("],\"saving\":${b.keeper.file is .Some(_)},\"profile\":\"${b.keeper.profile}\"}\n")
+    out.push_str("],\"saving\":${b.keeper.file is .Some(_)},\"profile\":\"${b.keeper.profile}\"")
+    if b.slides is .Some(s) {
+        out.push_str(",\"rotation\":{\"directory\":")
+        put_text(mut out, .Some(s.of.dir.clone()))
+        out.push_str(",\"every_secs\":${s.of.every},\"shuffle\":${s.of.shuffle},\"files\":${s.files.len()}}")
+    }
+    out.push_str("}\n")
     out
 }

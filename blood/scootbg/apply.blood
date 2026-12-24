@@ -43,10 +43,20 @@ pub fn Daemon.keep_only(mut b: Daemon, wishes: Vec<Wish>) {
     }
 }
 
-/// The wishes of a section.
-pub fn Section.wishes(s: Section) -> Vec<Wish> {
+/// The wishes of a section. Without a cache a picture from the web is none.
+pub fn Section.wishes(s: Section) -> Vec<Wish> needs { std.sys.Env } {
+    let cache: Option<str> = try { .Some(cache_dir()?) } catch { Refused { .. } => .None }
     let out: Vec<Wish> = []
-    for t in s.tables { out.push(Wish { output: t.output.clone(), workspace: t.workspace.clone(), show: t.show.clone(), entrance: t.entrance }) }
+    for t in s.tables {
+        let w = Wish { output: t.output.clone(), workspace: t.workspace.clone(), show: t.show.clone(), entrance: t.entrance }
+        if t.show is .Some(.Picture { picture }) { if picture.remote is .Some(from) {
+            let .Some(dir) = cache else { continue }
+            let p = picture.clone()
+            p.path = cached_at(dir, from.url)
+            w.show = .Some(.Picture { picture: p })
+        } }
+        out.push(w)
+    }
     out
 }
 
@@ -54,17 +64,26 @@ pub const FROM_SECTION: str = "cannot show, from the [wallpaper] section,"
 
 /// Starts from the section if it is another than was applied last, else from
 /// what was kept since.
-pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if b.keeper.fingerprint == .Some(s.fingerprint()) {
         let _ = b.take_in(kept.wishes, "cannot restore")
+        b.section = .Some(s.clone())
+        b.show_chosen()
         return
     }
     let _ = b.put_section(s)
 }
 
 /// Puts the section's wishes in the place of all others.
-pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
-    let lost = b.take_in(s.wishes(), FROM_SECTION)
+pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    b.section = .Some(s.clone())
+    let wishes = s.wishes()
+    if b.chosen() is .Some(image) { if s.base() is .Some(p) {
+        p.path = image
+        wishes[0].show = .Some(.Picture { picture: p })
+    } }
+    let lost = b.take_in(wishes, FROM_SECTION)
+    if s.has_remote() { if (try cache_dir()) is .Err(e) { lost.push("cannot cache a downloaded wallpaper (${e.why}); showing the compositor's own background where the section names one, until the section changes") } }
     b.keeper.fingerprint = .Some(s.fingerprint())
     b.keeper.save(mut b.choices, mut b.words)
     lost
@@ -74,6 +93,7 @@ pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { 
     let print: Option<str> = .Some(s.fingerprint())
     let changed = b.keeper.fingerprint != print
     let adopted = profile != b.keeper.profile
+    if changed || adopted { b.slides = .None }
     let kept = Kept {}
     if adopted {
         b.words.push("apply-config: restoring and saving profile ${scootkit.words.debug(profile)} from now on (was ${scootkit.words.debug(b.keeper.profile)})")
@@ -87,7 +107,10 @@ pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { 
     }
     let lost = if b.keeper.fingerprint != print { b.put_section(s) } else {
         if adopted { let _ = b.take_in(kept.wishes, "cannot restore") }
-        b.look_again(s)
+        let still = b.look_again(s)
+        b.section = .Some(s.clone())
+        b.show_chosen()
+        still
     }
     b.forget_failures()
     let made = b.next_made()
@@ -105,9 +128,15 @@ pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { 
 }
 
 /// Shows again what the section asks for and was missing, if it is back.
-pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.os.Libc } {
+pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Env, std.os.Libc } {
     let lost: Vec<str> = []
-    for w in s.wishes() {
+    let wishes = s.wishes()
+    // Another of its pictures may stand in for its own.
+    if b.choices.at(.None, .None) is .Some(i) { if b.choices.wishes[i].show is .Some(.Picture { picture }) { if s.base() is .Some(p) { if s.owns(picture.path) {
+        p.path = picture.path.clone()
+        wishes[0].show = .Some(.Picture { picture: p })
+    } } } }
+    for w in wishes {
         let .Some(i) = b.choices.at(w.output, w.workspace) else { continue }
         if !b.choices.wishes[i].lost || b.choices.wishes[i].show != w.show { continue }
         if w.workspace is .Some(_) && b.choices.wishes[i].entrance != w.entrance { continue }

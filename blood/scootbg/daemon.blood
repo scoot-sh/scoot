@@ -34,7 +34,7 @@ pub enum Kind_ {
 }
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Signal, Keeper, Listener, Rest, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Rest, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -56,7 +56,7 @@ pub struct Head {
 }
 
 /// A picture wished for by a client, which is only taken once it is drawn.
-pub struct Trial { conn: u64, wish: Wish }
+pub struct Trial { conn: u64, wish: Wish, slides: Option<str> = .None }
 
 /// A client that hears of it once wish `made` shows.
 pub struct Waiter {
@@ -91,6 +91,11 @@ pub struct Daemon {
     pub trials: Vec<Trial> = []
     pub waiters: Vec<Waiter> = []
     pub keeper: Keeper
+    pub slides: Option<Slideshow> = .None
+    /// The config section that was last applied, whose pictures may have others stand in for them.
+    pub section: Option<Section> = .None
+    /// Goes off when the hour changes.
+    pub clock: i32 = -1
     /// The copies for the lock screen and for panels.
     pub folders: Vec<Folder> = []
     pub server: scootkit.control.Server
@@ -175,6 +180,8 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc,
         turn.on(b.d.wire.socket, scootkit.turn.IN, .Wire)
         turn.on(signal, scootkit.turn.IN, .Signal)
         turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
+        if b.clock >= 0 { turn.on(b.clock, scootkit.turn.IN, .Hour) }
+        if b.slides is .Some(s) { turn.wake(.Slide, s.due) }
         for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
         for h in b.heads { if h.play is .Some(p) { turn.on(p.child.out, scootkit.turn.IN, .Playing { head: h.id }) } }
         if b.started {
@@ -195,21 +202,29 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc,
                 }
                 .Signal => { b.stop = true }
                 .Keeper => b.keeper.ready(mut b.words)
-                .Drawing { i } => { let _ = b.arts[i].ready() }
+                .Hour => b.hour_came()
+                .Drawing { i } => {
+                    let _ = b.arts[i].ready()
+                    let (made, note) = (b.arts[i].made, b.arts[i].note.clone())
+                    // Said once, however many sizes it is drawn at.
+                    let said: u64 = 0
+                    for a in b.arts { if a.made == made && a.note == note { said += 1 } }
+                    if note != "" && said == 1 { b.words.push(note) }
+                }
                 .Playing { head } => if b.at(head) is .Some(n) { b.playing(n) }
                 .Client { i } => b.server.receive(i)
                 .Listener => b.server.accept()
-                .Rest => {}
+                .Rest | .Slide => {}
             }
         }
-        while turn.due(std.sys.Clock.now()) is .Some(_) { b.server.rested() }
+        while turn.due(std.sys.Clock.now()) is .Some(who) { if who == .Slide { b.turn_slide(std.sys.Clock.now()) } else { b.server.rested() } }
         for i in 0..b.server.len() { b.serve_client(i) }
         b.server.reap()
     }
 }
 
 /// Answers what client `i` asks, one thing after another.
-pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Random, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let id = b.server.id(i)
     let line: Vec<u8> = []
     b.server.flush(i)

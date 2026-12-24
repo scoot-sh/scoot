@@ -21,7 +21,7 @@ pub struct Keeper {
 pub const KEEP: str = "--keep"
 
 /// The first words of what a message about the state directory says.
-priv fn absolute_env(name: str) -> Option<str> needs { std.sys.Env } {
+pub fn absolute_env(name: str) -> Option<str> needs { std.sys.Env } {
     let dir = std.os.env(name) ?? ""
     if dir.starts_with("/") { .Some(dir) } else { .None }
 }

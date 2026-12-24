@@ -51,7 +51,13 @@ pub fn Daemon.art_of(mut b: Daemon, w: Wish, size: Size) -> Option<u64> needs { 
     let working: u64 = 0
     for a in b.arts { if a.stage is .Working { working += 1 } }
     if working >= DRAWING { return .None }
-    b.arts.push(Art.start(w.made, picture, size))
+    if picture.remote is .Some(_) {
+        // One downloads it, and the others find it there.
+        if b.arts.any({ a => a.made == w.made && a.stage is .Working }) { return .None }
+    }
+    let other = ""
+    if b.section is .Some(s) { if picture.remote is .None { if s.file_at(picture.path, size) is .Some(file) { other = file } } }
+    b.arts.push(Art.start(w.made, picture, size, other))
     .Some(b.arts.len() - 1)
 }
 
@@ -89,7 +95,7 @@ pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, sco
         if failed is .Some(why) {
             i -= 1
             let _ = b.trials.try_remove(i)
-            b.tell(t.conn, problem("cannot show ${t.wish.names()}: ${why}; nothing was changed"))
+            b.tell(t.conn, problem("cannot show ${t.wish.names()}: ${why}; ${if t.slides is .Some(dir) { "the slideshow ${scootkit.words.debug(dir)} started and moves on at the next step" } else { "nothing was changed" }}"))
         } else if ready {
             i -= 1
             let _ = b.trials.try_remove(i)
@@ -160,7 +166,8 @@ priv fn Daemon.begin(mut b: Daemon, n: u64, drawn: Drawn) -> bool needs { std.sy
 }
 
 pub fn Daemon.failed(mut b: Daemon, n: u64, w: Wish, move why: str) {
-    b.words.push("cannot draw ${w.names()} on ${b.heads[n].screen.label()}: ${why}")
+    let remote = if w.show is .Some(.Picture { picture }) { picture.remote is .Some(_) } else { false }
+    b.words.push(if remote { "cannot show ${w.names()} on ${b.heads[n].screen.label()}: ${why}; showing the compositor's own background there" } else { "cannot draw ${w.names()} on ${b.heads[n].screen.label()}: ${why}" })
     b.heads[n].screen.failed = .Some(why)
 }
 
