@@ -1,0 +1,188 @@
+/// One PAM transaction: start, authenticate, account, refresh, end.
+namespace scootpam
+
+/// Addresses are plain numbers here: PAM's structures point at one another.
+pub extern service Pam {
+    fn address(@ptr to: [u64], @ptr from: [u64], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
+    fn converse() -> std.ffi.Ptr<u8> = "scootpam_address"
+    fn start(@ptr service: [u8], @ptr user: [u8], @ptr conv: [u64], @ptr mut handle: [u64]) -> i32 = "pam_start"
+    fn authenticate(handle: u64, flags: i32) -> i32 = "pam_authenticate"
+    fn account(handle: u64, flags: i32) -> i32 = "pam_acct_mgmt"
+    fn credentials(handle: u64, flags: i32) -> i32 = "pam_setcred"
+    fn end(handle: u64, status: i32) -> i32 = "pam_end"
+    fn reason(handle: u64, code: i32) -> u64 = "pam_strerror"
+}
+
+/// C's own memory: PAM frees what it is answered.
+pub extern service Memory {
+    fn words(@ptr mut to: [u64], from: u64, n: std.ffi.CSize) -> u64 = "memcpy"
+    fn bytes(@ptr mut to: [u8], from: u64, n: std.ffi.CSize) -> u64 = "memcpy"
+    fn put(to: u64, @ptr from: [u64], n: std.ffi.CSize) -> u64 = "memcpy"
+    fn copy(to: u64, from: u64, n: std.ffi.CSize) -> u64 = "memcpy"
+    fn length(text: u64, max: std.ffi.CSize) -> std.ffi.CSize = "strnlen"
+    fn calloc(n: std.ffi.CSize, size: std.ffi.CSize) -> u64 = "calloc"
+    fn wipe(at: u64, n: std.ffi.CSize) = "explicit_bzero"
+    fn free(at: u64) = "free"
+}
+
+/// PAM's own numbers.
+priv const BUF_ERR: i32 = 5
+priv const AUTH_ERR: i32 = 7
+priv const NEW_PASSWORD: i32 = 12
+priv const CONV_ERR: i32 = 19
+/// The most messages Linux-PAM sends at once, and the most of one we read.
+priv const MAX_MESSAGES: i32 = 32
+priv const MAX_NOTE: u64 = 512
+
+pub enum Answer {
+    Yes
+    /// `wrong`: the password was; else the account was refused.
+    No { wrong: bool, why: str }
+}
+
+/// Asks `service` whether `secret` is the password of `login`. What modules say
+/// meanwhile goes to `socket` as notes. Blocks for as long as PAM does.
+pub fn check(service: str, login: str, secret: [u8], socket: i32) -> Answer needs { std.os.Libc, scootkit.sys.Sys, Pam, Memory } {
+    // What the conversation is told: where the password lies, and the socket.
+    // C would take what is before a zero for all of it: then there is none.
+    let talk: [u64; 3] = [if holds_zero(secret) { 0 } else { scootkit.sys.address_of(secret) }, secret.len(), socket.to_u64()]
+    // Blood leaves out what only C calls, so call it: with nothing to answer.
+    let _: i32 = converse(0, .None, .None, .None)
+    let conv: [u64; 2] = [Pam.converse().raw(), Pam.address(talk, talk, size(0)).raw()]
+    let handle: [u64; 1] = [0]
+    let started = Pam.start(terminated(service), terminated(login), conv, mut handle)
+    let pam = handle[0]
+    if started != 0 || pam == 0 {
+        let why = reason(pam, started)
+        if pam != 0 { let _ = Pam.end(pam, started) }
+        return .No { wrong: false, why: "PAM cannot start: ${why}" }
+    }
+    // No empty password, whatever the service's file says.
+    let known = Pam.authenticate(pam, 1)
+    if known != 0 {
+        let why = if known == AUTH_ERR { "" } else { reason(pam, known) }
+        let _ = Pam.end(pam, known)
+        return .No { wrong: true, why }
+    }
+    let allowed = Pam.account(pam, 1)
+    if allowed != 0 {
+        let why = if allowed == NEW_PASSWORD { "Password expired: change it from another session" } else { "Account refused: ${reason(pam, allowed)}" }
+        let _ = Pam.end(pam, allowed)
+        return .No { wrong: false, why }
+    }
+    // The password is spent: nothing from here on gets it.
+    talk[0] = 0
+    let refreshed = Pam.credentials(pam, 0x10)
+    if refreshed != 0 { std.os.write_stderr(std.bytes.of_str("scootlock: refreshing credentials failed (${scootlock.words.message(std.bytes.of_str(reason(pam, refreshed)))}); unlocking anyway, the password was accepted\n")) }
+    let _ = Pam.end(pam, 0)
+    .Yes
+}
+
+priv fn holds_zero(s: [u8]) -> bool {
+    for c in s { if c == 0 { return true } }
+    false
+}
+
+priv fn size(n: u64) -> std.ffi.CSize { std.ffi.CSize.from_u64(n) }
+
+priv fn terminated(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_str(s)
+    out.push_byte(0)
+    out
+}
+
+priv fn reason(pam: u64, code: i32) -> str needs { Pam, Memory } {
+    let text = Pam.reason(pam, code)
+    if text == 0 { "PAM error ${code}" } else { std.text.from_utf8_lossy(read(text)) }
+}
+
+/// The C string at `text`, up to its end or `MAX_NOTE` bytes.
+priv fn read(text: u64) -> Vec<u8> needs { Memory } {
+    let n = Memory.length(text, size(MAX_NOTE)).to_u64()
+    let out = Vec.zeroed_u8(n)
+    let _ = Memory.bytes(mut out, text, size(n))
+    out
+}
+
+/// What PAM calls when its modules have something to ask or to say. Any answer
+/// but success leaves `*replies` empty, with nothing of the password behind.
+@c_fn("scootpam_converse")
+pub fn converse(n: i32, messages: Option<std.ffi.Ptr<u8>>, replies: Option<std.ffi.Ptr<u8>>, talk: Option<std.ffi.Ptr<u8>>) -> i32 needs { Memory, scootkit.sys.Sys } {
+    let .Some(messages) = messages else { return CONV_ERR }
+    let .Some(replies) = replies else { return CONV_ERR }
+    let .Some(talk) = talk else { return CONV_ERR }
+    let nothing: [u64; 1] = [0]
+    let _ = Memory.put(replies.raw(), nothing, size(8))
+    if n < 1 || n > MAX_MESSAGES { return CONV_ERR }
+    let told: [u64; 3] = [0; 3]
+    let _ = Memory.words(mut told, talk.raw(), size(24))
+    let list: [u64; 32] = [0; 32]
+    let _ = Memory.words(mut list, messages.raw(), size(n.to_u64() * 8))
+    // struct pam_response: the text's address, then an unused number.
+    let answers = Memory.calloc(size(n.to_u64()), size(16))
+    if answers == 0 { return BUF_ERR }
+    for i in 0..n.to_u64() {
+        let code = if list[i] == 0 { CONV_ERR } else { answer(list[i], told, answers + i * 16) }
+        if code != 0 {
+            discard(answers, n.to_u64())
+            return code
+        }
+    }
+    let done: [u64; 1] = [answers]
+    let _ = Memory.put(replies.raw(), done, size(8))
+    0
+}
+
+/// Answers the message at `message` in the reply at `reply`.
+priv fn answer(message: u64, told: [u64], reply: u64) -> i32 needs { Memory, scootkit.sys.Sys } {
+    let socket = told[2].to_i32()
+    // struct pam_message: a style of four bytes, then the text's address.
+    let asked: [u64; 2] = [0, 0]
+    let _ = Memory.words(mut asked, message, size(16))
+    match asked[0] & 0xffff_ffff {
+        1 => {
+            if told[0] == 0 { return CONV_ERR }
+            let copy: [u64; 1] = [Memory.calloc(size(told[1] + 1), size(1))]
+            if copy[0] == 0 { return BUF_ERR }
+            let _ = Memory.copy(copy[0], told[0], size(told[1]))
+            let _ = Memory.put(reply, copy, size(8))
+            0
+        }
+        // Shown while typed: not the password, and there is no one to ask.
+        2 => {
+            scootlock.judge.tell(socket, 'I', b"A PAM module asked for something scootlock cannot answer")
+            CONV_ERR
+        }
+        3 | 4 => {
+            if asked[1] != 0 { scootlock.judge.tell(socket, 'I', read(asked[1])) }
+            0
+        }
+        _ => CONV_ERR
+    }
+}
+
+/// Wipes and frees the answers so far.
+priv fn discard(answers: u64, count: u64) needs { Memory } {
+    for i in 0..count {
+        let text: [u64; 1] = [0]
+        let _ = Memory.words(mut text, answers + i * 16, size(8))
+        if text[0] == 0 { continue }
+        Memory.wipe(text[0], Memory.length(text[0], size(1 << 20)))
+        Memory.free(text[0])
+    }
+    Memory.free(answers)
+}
+
+/// Answers the locker's questions until it goes away.
+pub fn serve(service: str) -> u8 needs { std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, Pam, Memory } {
+    let person = try { scootlock.system.Person.find()? } catch { scootlock.system.Nobody { .. } => return 1 }
+    let judge = scootlock.judge.Judge.new()
+    while judge.next() {
+        match check(service, person.login, judge.password(), scootlock.judge.SOCKET) {
+            .Yes => judge.accept()
+            .No { wrong, why } => judge.refuse(wrong, std.bytes.of_str(why))
+        }
+    }
+    0
+}

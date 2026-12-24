@@ -1,0 +1,103 @@
+/// The seat as a compositor plays it, up to the news an app gets.
+namespace scootui.keyboard
+
+priv struct Peer { wire: scootkit.wire.Wire }
+
+priv fn Peer.say(mut p: Peer, object: u32, opcode: u32, words: [u32]) needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
+    p.wire.begin(object, opcode)
+    for w in words { p.wire.uint(w) }
+    p.wire.end()
+    p.wire.flush() catch { scootkit.wire.Lost { why } => std.r#test.fail_msg(why) }
+}
+
+/// Sends `text` as the keymap of keyboard `id`, said to be `size` long.
+priv fn Peer.keymap(mut p: Peer, id: u32, text: [u8], size: u64) needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
+    let file = scootkit.sys.memfd(text.len()) catch { std.os.Errno { .. } => { std.r#test.fail_msg("no memory"); return } }
+    let raw = std.os.into_raw(move file)
+    let _ = scootkit.sys.pwrite(raw, text, 0) ?? 0
+    p.wire.begin(id, 0)
+    p.wire.uint(1)
+    p.wire.uint(size.to_u32())
+    p.wire.end_with(raw) catch { scootkit.wire.Lost { why } => std.r#test.fail_msg(why) }
+    std.os.close_quiet(std.os.from_raw(raw))
+}
+
+/// All the news there is, as words.
+priv fn news(mut sh: scootui.shell.Shell) -> str needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, Xkb, std.test.Asserts } {
+    let all: str = ""
+    try {
+        loop {
+            // A read ends where a descriptor came along.
+            let ready = std.os.poll_batch(sh.wire.socket, 1)
+            let n: i32 = std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 0) ?? 0
+            if n != 1 { break }
+            sh.read()?
+            while sh.next()? is .Some(what) {
+                all = match what {
+                    .Key { held, .. } => "${all} ${std.text.from_utf8_lossy(sh.keyboard.typed())}${if held { "+" } else { "" }}"
+                    .Focus(id) => "${all} focus:${id}"
+                    .Lights => "${all} lights"
+                    _ => all
+                }
+            }
+        }
+        sh.flush()?
+    } catch { scootui.shell.Lost { why } => std.r#test.fail_msg(why) }
+    all
+}
+
+test "keys, repeats and focus come out as news" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Xkb, Names } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let p = Peer { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()) }
+        p.wire.begin(2, 0)
+        p.wire.uint(1)
+        p.wire.text(b"wl_seat")
+        p.wire.uint(10)
+        p.wire.end()
+        p.say(3, 0, [0])
+        let sh = scootui.shell.Shell.new(mine.borrow().raw_fd(), scootui.shell.Wants {}, Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        // The seat is object 4, its keyboard 5.
+        p.say(4, 0, [2])
+        assert news(mut sh) == ""
+        let us = std.bytes.of_str(keymap("us", ""))
+        p.keymap(5, us, us.len())
+        p.say(5, 1, [1, 77, 0])
+        p.say(5, 5, [25, 200])
+        p.say(5, 3, [1, 0x5ec4e7, 30, 1])
+        assert news(mut sh) == " lights focus:77 a"
+        assert sh.keyboard.typed().len() == 0
+        // Nothing of the key is left where it was read from.
+        for from: u64 in 0..100 { assert sh.wire.word(scootkit.wire.Event { object: 0, opcode: 0, from, to: from + 4 }, 0) != 0x5ec4e7 }
+        // Held: again at the time it says, until it is let go.
+        let .Some(at) = sh.wakes() else { return }
+        assert sh.due(at - 1) is .None
+        assert sh.due(at) is .Some(.Key { held: true, .. }) && sh.keyboard.typed().eq(b"a")
+        assert sh.wakes() == .Some(at + 40_000_000)
+        p.say(5, 3, [1, 0, 30, 0])
+        assert news(mut sh) == "" && sh.wakes() is .None
+        // With Shift, and one the compositor repeats itself.
+        p.say(5, 4, [1, 1, 0, 0, 0])
+        p.say(5, 3, [1, 0, 31, 1])
+        p.say(5, 3, [1, 0, 31, 2])
+        assert news(mut sh) == " S S+"
+        // A keymap that is none leaves the last one, and holds nothing.
+        p.keymap(5, b"nonsense", 8)
+        p.keymap(5, us, us.len() + 5)
+        p.keymap(5, us, 1 << 21)
+        assert sh.wakes() is .Some(_)
+        p.say(5, 3, [1, 0, 32, 1])
+        assert news(mut sh) == " lights lights lights D"
+        p.say(5, 4, [1, 4, 0, 0, 0])
+        assert news(mut sh) == "" && sh.keyboard.ctrl()
+        p.say(5, 2, [1, 77])
+        assert news(mut sh) == " focus:0" && sh.wakes() is .None && !sh.keyboard.ctrl()
+        // The keyboard goes while a keymap for it is on its way.
+        p.say(4, 0, [0])
+        p.keymap(5, us, us.len())
+        assert news(mut sh) == "" && sh.wire.descriptor() == -1
+    }
+}

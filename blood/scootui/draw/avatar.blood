@@ -1,0 +1,245 @@
+/// The person's picture, or their initials on a tile whose color comes from
+/// their login name.
+namespace scootui.draw.avatar
+
+pub struct Avatar {
+    pub initials: Vec<u8>
+    hue: u32
+    /// A square BGRA picture, multiplied by its alpha; empty without one.
+    square: Vec<u8>
+    side: i64
+}
+
+priv const HUES: [u32; 10] = [28, 55, 150, 178, 205, 232, 258, 282, 310, 345]
+
+pub fn Avatar.new(login: str, full_name: str) -> Avatar {
+    let key = std.text.lower(std.text.trim(login))
+    if key == "" { key = "?" }
+    Avatar { initials: std.bytes.of_str(initials(if std.text.trim(full_name) == "" { login } else { full_name })), hue: HUES[(hash(std.bytes.of_str(key)) % 10).to_u64()], square: [], side: 0 }
+}
+
+/// Spreads names over the hues: FNV-1a, then stirred so that every bit counts.
+priv fn hash(name: [u8]) -> u32 {
+    let h: u32 = 0x811c9dc5
+    for c in name { h = times(h ^ std.text.ascii_lower(c).to_u32(), 0x01000193) }
+    h = times(h ^ h >> 16, 0x85ebca6b)
+    h = times(h ^ h >> 13, 0xc2b2ae35)
+    h ^ h >> 16
+}
+
+priv fn times(a: u32, b: u32) -> u32 { (a.to_u64() * b.to_u64() & 0xffff_ffff).to_u32() }
+
+/// Characters that belong to the one before them.
+priv const EXTENDS: [(u32, u32); 16] = [
+    (0x300, 0x36f), (0x483, 0x489), (0x591, 0x5bd), (0x610, 0x61a), (0x64b, 0x65f), (0x1ab0, 0x1aff), (0x1dc0, 0x1dff), (0x200c, 0x200d),
+    (0x20d0, 0x20ff), (0x302a, 0x302f), (0x3099, 0x309a), (0xfe00, 0xfe0f), (0xfe20, 0xfe2f), (0x1f3fb, 0x1f3ff), (0xe0020, 0xe007f), (0xe0100, 0xe01ef),
+]
+
+priv fn extends(c: u32) -> bool {
+    for r in EXTENDS { if c >= r.0 && c <= r.1 { return true } }
+    false
+}
+
+/// Half of a flag.
+priv fn regional(c: u32) -> bool { c >= 0x1f1e6 && c <= 0x1f1ff }
+
+/// Where the character a reader sees at `from` ends.
+priv fn seen(words: [u8], from: u64) -> u64 {
+    let at = from
+    let flag = regional(scootkit.text.next_char(words, mut at))
+    let joined = false
+    while at < words.len() {
+        let next = at
+        let c = scootkit.text.next_char(words, mut next)
+        if !(joined || extends(c) || flag && regional(c)) { break }
+        joined = c == 0x200d
+        flag = false
+        at = next
+    }
+    at
+}
+
+/// The first letters of the first and the last word, in capitals.
+priv fn initials(name: str) -> str {
+    let words: Vec<u8> = []
+    scootui.draw.bound.into(std.bytes.of_str(name), scootui.draw.bound.NAME, mut words)
+    if words.len() == 0 { return "?" }
+    let out: Vec<u8> = []
+    let last: u64 = 0
+    for i in 0..words.len() { if words[i] == ' ' { last = i + 1 } }
+    for i in 0..seen(words, 0) { out.push(words[i]) }
+    if last > 0 { for i in last..seen(words, last) { out.push(words[i]) } }
+    // The one letter whose capital is two.
+    std.text.replace(std.text.upper(std.text.from_utf8_lossy(out)), "ß", "SS")
+}
+
+/// The tile's color and that of the letters on it.
+@derive(Copy, Eq)
+pub struct Tile {
+    pub fill: scootkit.tile.Color
+    pub ink: scootkit.tile.Color
+}
+
+/// The tile for this person in `look`: their hue, as light or dark as the
+/// letters need to be read, 4.5 to 1.
+pub fn Avatar.tile(a: Avatar, look: scootui.draw.look.Look) -> Tile {
+    let light = scootui.draw.geom.Light.new()
+    let dark = light.is_dark(look.background)
+    let (paper, ink) = (light.of(look.background), light.of(look.foreground))
+    let first: Option<scootkit.tile.Color> = .None
+    for step: i64 in 0..41 {
+        let k = (step + 1) / 2 * (if step % 2 == 1 { -1 } else { 1 }) * (if dark { -1 } else { 1 })
+        let l = (if dark { 0.76 } else { 0.5 }) + k.to_f64() / 100.0
+        if l < 0.3 || l > 0.92 { continue }
+        let fill = oklch(l, 0.12, a.hue.to_f64())
+        if scootui.draw.geom.contrast(paper, light.of(fill)) >= 4.5 { return Tile { fill, ink: look.background } }
+        if first is .None { first = .Some(fill) }
+    }
+    let .Some(fill) = first else { return Tile { fill: look.foreground, ink: look.background } }
+    let on = light.of(fill)
+    Tile { fill, ink: if scootui.draw.geom.contrast(ink, on) > scootui.draw.geom.contrast(paper, on) { look.foreground } else { look.background } }
+}
+
+/// A color by lightness, chroma and hue, its chroma cut to what a screen has.
+priv fn oklch(l: f64, chroma: f64, hue: f64) -> scootkit.tile.Color {
+    let turn = hue * std.f64.PI / 180.0
+    let (x, y) = (std.f64.cos(turn), std.f64.sin(turn))
+    let rgb = linear(l, chroma * x, chroma * y)
+    if !shows(rgb) {
+        let (lo, hi) = (0.0f64, chroma)
+        for _ in 0..24 {
+            let mid = (lo + hi) / 2.0
+            if shows(linear(l, mid * x, mid * y)) { lo = mid } else { hi = mid }
+        }
+        rgb = linear(l, lo * x, lo * y)
+    }
+    scootui.draw.geom.rgb(encoded(rgb.0), encoded(rgb.1), encoded(rgb.2))
+}
+
+priv fn shows(c: (f64, f64, f64)) -> bool { std.f64.min(std.f64.min(c.0, c.1), c.2) >= -0.0001 && std.f64.max(std.f64.max(c.0, c.1), c.2) <= 1.0 + 0.0001 }
+
+/// Oklab to linear red, green and blue.
+priv fn linear(light: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let l = light + 0.3963377774 * a + 0.2158037573 * b
+    let m = light - 0.1055613458 * a - 0.0638541728 * b
+    let s = light - 0.0894841775 * a - 1.291485548 * b
+    let (l, m, s) = (l * l * l, m * m * m, s * s * s)
+    (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+}
+
+priv fn encoded(v: f64) -> u8 {
+    let v = std.f64.clamp(v, 0.0, 1.0)
+    let e = if v <= 0.0031308 { 12.92 * v } else { 1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055 }
+    std.f64.clamp((e * 255.0 + 0.5).floor(), 0.0, 255.0).to_u8()
+}
+
+/// An avatar made ready for one screen.
+pub struct Disc {
+    side: i64
+    line: i64
+    tile: Tile
+    shadow: scootui.draw.layer.Shadow
+    /// The picture at this size, cut round; empty without one.
+    picture: Vec<u8>
+}
+
+/// For a place `room` pixels wide.
+pub fn Disc.new(a: Avatar, look: scootui.draw.look.Look, dark: bool, room: i64, scale: f32) -> Disc {
+    let px = scootui.draw.shape.Pixels { scale: std.f32.clamp(scale, 1.0, 4.0) }
+    let side = std.num.max(px.of((room.to_f32() / px.scale).trunc().to_i64()), 1)
+    Disc { side, line: px.of(1), tile: a.tile(look), shadow: scootui.draw.layer.Shadow.new(px.of(8), px.of(2), if dark { 64 } else { 20 }, side / 2), picture: a.round(side) }
+}
+
+pub fn Disc.paint(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, a: Avatar, place: scootui.draw.geom.Rect) {
+    let body = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: place.x + scootui.draw.geom.less(place.w, d.side) / 2, y: place.y + scootui.draw.geom.less(place.h, d.side) / 2, w: d.side, h: d.side }, d.side / 2)
+    on.shadow(d.shadow, body, scootui.draw.layer.solid(if dark { scootui.draw.geom.rgb(0, 0, 0) } else { look.foreground }))
+    if d.picture.len() > 0 { on.picture(d.picture, d.side, body.rect.x, body.rect.y) } else { d.letters(mut on, mut text, a.initials, body) }
+    on.stroke(body, d.line, scootui.draw.layer.Ink { color: look.foreground, alpha: if look.high_contrast { 77 } else { 26 } })
+}
+
+priv fn Disc.letters(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, letters: [u8], body: scootui.draw.layer.Rounded) {
+    on.fill(body, scootui.draw.layer.solid(d.tile.fill))
+    let run = scootui.draw.text.Run { em: (d.side.to_f32() * 40.0 / 100.0).round(), weight: 600 }
+    let tracking = run.em * -10.0 / 1000.0
+    let r = body.rect
+    let x = r.x + (r.w - text.tracked(letters, run, tracking)) / 2
+    text.draw(mut on, letters, run, tracking, x, r.y + text.baseline(run.em, r.h), scootui.draw.layer.solid(d.tile.ink), scootui.draw.geom.Rect { x: r.x, y: 0, w: r.w, h: on.height })
+}
+
+/// The disc without a font: the tile alone.
+pub fn Disc.bare(d: Disc, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, place: scootui.draw.geom.Rect, px: i64) {
+    scootui.draw.field.capsule(mut on, place, d.tile.fill)
+    scootui.draw.field.outline(mut on, place, px, scootui.draw.layer.Ink { color: look.foreground, alpha: 26 })
+}
+
+/// The most of a picture that is kept: enough for the largest disc.
+priv const MAX_SIDE: i64 = 256
+
+/// Takes the middle square of a picture of `width` by `height` BGRA pixels,
+/// already multiplied by their alpha.
+pub fn Avatar.take(mut a: Avatar, pixels: [u8], width: i64, height: i64) {
+    let crop = std.num.min(width, height)
+    if crop <= 0 || pixels.len() < (width * height * 4).to_u64() { return }
+    let side = std.num.min(crop, MAX_SIDE)
+    let corner = (((height - crop) / 2 * width + (width - crop) / 2) * 4).to_u64()
+    a.side = side
+    a.square = Vec.with_capacity_u8((side * side * 4).to_u64())
+    shrink(pixels[corner..], width, crop, side, mut a.square)
+}
+
+/// Appends a square of `from` pixels a side made `to` a side, each new pixel
+/// the mean of those it covers. `stride` is the source's row in pixels.
+priv fn shrink(src: [u8], stride: i64, from: i64, to: i64, mut out: Vec<u8>) {
+    for y in 0..to {
+        let (top, bottom) = (y * from / to, std.num.max((y + 1) * from / to, y * from / to + 1))
+        for x in 0..to {
+            let (left, right) = (x * from / to, std.num.max((x + 1) * from / to, x * from / to + 1))
+            let n = ((right - left) * (bottom - top)).to_u64()
+            for k: u64 in 0..4 {
+                let sum: u64 = 0
+                for sy in top..bottom { for sx in left..right { sum += src[((sy * stride + sx) * 4).to_u64() + k].to_u64() } }
+                out.push(((sum + n / 2) / n).to_u8())
+            }
+        }
+    }
+}
+
+/// The picture `side` pixels wide and cut round.
+priv fn Avatar.round(a: Avatar, side: i64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if a.side == 0 { return out }
+    out.reserve_u8((side * side * 4).to_u64())
+    if a.side >= side { shrink(a.square, a.side, a.side, side, mut out) } else { a.grow(side, mut out) }
+    let r = side.to_f32() / 2.0
+    for y in 0..side {
+        for x in 0..side {
+            let share = std.f32.clamp(r - scootui.draw.icon.far(x.to_f32() + 0.5 - r, y.to_f32() + 0.5 - r) + 0.5, 0.0, 1.0)
+            let at = ((y * side + x) * 4).to_u64()
+            for k in at..at + 4 { out[k] = (out[k].to_f32() * share).round().to_u8() }
+        }
+    }
+    out
+}
+
+/// Appends the picture enlarged, each pixel mixed from the four about it.
+priv fn Avatar.grow(a: Avatar, side: i64, mut out: Vec<u8>) {
+    for y in 0..side {
+        let (y0, y1, ty) = a.between(y, side)
+        for x in 0..side {
+            let (x0, x1, tx) = a.between(x, side)
+            for k: i64 in 0..4 {
+                let top = a.at(x0, y0, k) * (1.0 - tx) + a.at(x1, y0, k) * tx
+                let bottom = a.at(x0, y1, k) * (1.0 - tx) + a.at(x1, y1, k) * tx
+                out.push(std.f32.clamp((top * (1.0 - ty) + bottom * ty).round(), 0.0, 255.0).to_u8())
+            }
+        }
+    }
+}
+
+priv fn Avatar.between(a: Avatar, i: i64, side: i64) -> (i64, i64, f32) {
+    let f = std.f32.max((i.to_f32() + 0.5) * a.side.to_f32() / side.to_f32() - 0.5, 0.0)
+    let at = f.to_i64()
+    (at, std.num.min(at + 1, a.side - 1), f - at.to_f32())
+}
+
+priv fn Avatar.at(a: Avatar, x: i64, y: i64, k: i64) -> f32 { a.square[((y * a.side + x) * 4 + k).to_u64()].to_f32() }

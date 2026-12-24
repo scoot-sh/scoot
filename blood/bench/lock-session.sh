@@ -1,0 +1,48 @@
+# Sourced by the lock's scripts: a headless scoot of their own, in folders of
+# their own. Nothing here may reach the session of who runs it.
+S=~/bar-rust-target/release/scoot
+FONT=${FONT:-/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf}
+
+# session WIDTH HEIGHT OUTPUTS
+session() {
+  unset WAYLAND_DISPLAY SCOOT_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY
+  export XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-ui-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/blood-ui-cfg.XXXX)
+  export XDG_STATE_HOME=$XDG_CONFIG_HOME/state HOME=$XDG_CONFIG_HOME LANG=${LOCALE:-C.UTF-8} TZ=UTC
+  mkdir -p $XDG_CONFIG_HOME/scoot $XDG_STATE_HOME/scoot/look; : > $XDG_CONFIG_HOME/scoot/config.toml
+  export SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
+  $S --headless --width $1 --height $2 --outputs $3 --socket $SCOOT_SOCKET > $XDG_RUNTIME_DIR/scoot.log 2>&1 &
+  SP=$!
+  for _ in $(seq 100); do
+    WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1)
+    [ -n "$WAYLAND_DISPLAY" ] && [ -S $SCOOT_SOCKET ] && break
+    sleep .05
+  done
+  export WAYLAND_DISPLAY
+  mine || exit 9
+}
+
+# Asked before every start of a locker: is this the private session?
+mine() {
+  case "$XDG_RUNTIME_DIR" in /tmp/blood-ui-run.*) ;; *) echo "not a private session: not locking" >&2; return 1;; esac
+  case "$WAYLAND_DISPLAY" in wayland-*) ;; *) echo "no display of our own: not locking" >&2; return 1;; esac
+  [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && kill -0 $SP
+}
+
+# lock PROGRAM [ARGUMENT...]: starts a locker; its pid is in L.
+lock() {
+  mine || exit 9
+  "$@" --font $FONT > $XDG_RUNTIME_DIR/lock.log 2>&1 &
+  L=$!
+}
+
+m() { $S msg "$@"; }
+locked() { m locked | tr -d ' \n'; }
+shot() { m screenshot --no-cursor --out $1 "${@:2}" > /dev/null; }
+
+# until_locked: waits until the session is locked, at most five seconds.
+until_locked() { for _ in $(seq 250); do locked | grep -q true && return 0; sleep .02; done; return 1; }
+
+# ended: waits for the locker and says how it went.
+ended() { for _ in $(seq 250); do kill -0 $L 2>/dev/null || break; sleep .02; done; kill -0 $L 2>/dev/null && { echo still-running; return; }; wait $L; echo "exit $?"; }
+
+close() { [ -n "${L:-}" ] && { kill $L 2>/dev/null; wait $L 2>/dev/null; }; kill $SP; wait $SP 2>/dev/null; rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME; }

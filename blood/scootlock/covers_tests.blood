@@ -1,0 +1,45 @@
+namespace scootlock.covers
+
+priv fn three() -> Covers {
+    Covers { list: [Cover { id: 5, name: "A", sized: true }, Cover { id: 6, name: "B", sized: true }, Cover { id: 7, name: "C", sized: true }] }
+}
+
+test "the field goes where it was asked for, then to the keyboard, then first" {
+    let c = three()
+    assert c.card() == .Some(5)
+    c.focus = .Some(6)
+    assert c.card() == .Some(6)
+    c.wanted = "C"
+    assert c.card() == .Some(7)
+    c.list[2].sized = false
+    assert c.card() == .Some(6)
+    c.list[2].sized = true
+    c.list[2].lit = false
+    assert c.card() == .Some(6)
+    c.list[1].lit = false
+    assert c.card() == .Some(5)
+    // All dark: as if all were lit.
+    c.list[0].lit = false
+    assert c.card() == .Some(7)
+    c.gone(7)
+    c.gone(6)
+    assert c.focus is .None && c.card() == .Some(5)
+    c.gone(5)
+    assert c.card() is .None
+}
+
+test "the keyboard's output has the field before it has a size" {
+    let c = Covers { list: [Cover { id: 1, sized: true }, Cover { id: 2 }], focus: .Some(2) }
+    assert c.card() == .Some(2)
+}
+
+test "ready is when all is shown, or after two seconds" {
+    let c = three()
+    assert c.ready(10, 10) == .At(10 + GRACE) && c.ready(10, 10 + GRACE) == .Late
+    for i in 0..3 { c.list[i].shown = true }
+    assert c.ready(10, 10) == .Now
+    c.list.push(Cover { id: 9 })
+    assert c.ready(10, 11) == .At(10 + GRACE)
+    c.gone(9)
+    assert c.ready(10, 11) == .Now
+}

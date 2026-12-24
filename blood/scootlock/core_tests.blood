@@ -1,0 +1,303 @@
+/// The lock in a small world: a person, a checker that may die or answer out of
+/// turn, a compositor, two outputs. Every order of what they do is walked.
+namespace scootlock.core
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Held { Nothing, Right, Wrong }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Checker { Idle, Busy(Held) }
+
+@derive(Eq, Hash)
+priv struct World {
+    l: Lock = Lock {}
+    c: scootlock.covers.Covers
+    /// The person's own account of the line.
+    line: Held = .Nothing
+    checker: Checker = .Idle
+    granted: bool = false
+    ended: bool = false
+    /// The last word on the last question was yes.
+    yes: bool = false
+    opened: u64 = 0
+    good: bool = true
+}
+
+@derive(Copy, Show)
+priv enum Act {
+    Grant
+    End
+    Type(Held)
+    Enter
+    Reply
+    /// The checker refuses for a reason other than the password.
+    Excuse
+    Die
+    /// A yes or a no nobody asked for.
+    Stray(bool)
+    /// Nothing happens until the lock's next time to look; or about half as
+    /// long.
+    Later
+    Sooner
+    Plug(u32)
+    Unplug(u32)
+    Show(u32)
+    Focus(u32)
+}
+
+priv const START: u64 = 1000 * SECOND
+
+/// Does as the lock says, and notes what must never be.
+priv fn World.tell(mut w: World, move e: Event, now: u64) {
+    let told = w.l.step(move e, now)
+    match move told {
+        .Nothing => {}
+        .Check => {
+            if w.line == .Nothing || w.checker != .Idle || !w.granted { w.good = false }
+            w.checker = .Busy(w.line)
+            w.line = .Nothing
+            w.yes = false
+        }
+        .Forget => {
+            if w.line == .Nothing { w.good = false }
+            w.line = .Nothing
+        }
+        .Open(_) => {
+            w.opened += 1
+            if !w.yes || !w.granted || w.ended { w.good = false }
+        }
+        .Refused => { if w.granted || !w.ended { w.good = false } }
+        .Taken => { if !w.granted || !w.ended { w.good = false } }
+    }
+    w.settle(now)
+}
+
+/// A time counted from `START`; every one that is over is the same.
+priv fn back(at: u64, now: u64) -> u64 { if at < now { START - SECOND } else { at + START - now } }
+
+/// Times count from now, and those that no longer matter are all the same, so
+/// that the world has an end.
+priv fn World.settle(mut w: World, now: u64) {
+    w.l.stage = match w.l.stage {
+        .Checking { since } => .Checking { since: START - (if now >= since + SLOW { SLOW } else if now >= since + WORKING { WORKING } else { 0 }) }
+        .Failed { .. } => .Failed { since: START }
+        .Waiting { until } => .Waiting { until: back(until, now) }
+        s => s
+    }
+    if w.l.idle is .Some(at) { w.l.idle = .Some(back(at, now)) }
+    w.l.waited = back(w.l.waited, now)
+    // From here on every wait is the longest.
+    w.l.failures = std.num.min(w.l.failures, 7)
+}
+
+/// Lets a person who knows the password in, from wherever this is.
+priv fn World.rescue(w: World) -> bool {
+    let l = w.l
+    let now = START
+    if !w.granted { let _ = l.step(.Granted, now) }
+    if l.checking() { let _ = l.step(.Broke, now) }
+    now += 31 * SECOND
+    if !l.types() { return false }
+    let _ = l.step(.Typed { filled: true }, now)
+    if !(l.step(.Enter, now) is .Check) { return false }
+    l.step(.Answer(.Yes(scootlock.checker.yes_for_tests())), now) is .Open(_)
+}
+
+priv struct Desk { outputs: bool }
+
+impl verify.Model<World, Act> for Desk {
+    fn init(m: Desk, mut out: Vec<World>) {
+        let c = scootlock.covers.Covers {}
+        if m.outputs { c.list.push(scootlock.covers.Cover { id: 1, sized: true }) }
+        let w = World { c }
+        w.settle(START)
+        out.push(w)
+    }
+
+    fn actions(m: Desk, w: World, mut out: Vec<Act>) {
+        if w.opened > 0 || w.ended { return }
+        if !w.granted { out.push(.Grant) }
+        out.push(.End)
+        for h in [Held.Nothing, .Right] { out.push(.Type(h)) }
+        // The outputs multiply the world; without wrong answers it stays small.
+        if !m.outputs { out.push(.Type(.Wrong)) }
+        out.push(.Enter)
+        if w.checker is .Busy(_) {
+            out.push(.Reply)
+            out.push(.Die)
+            if !m.outputs { out.push(.Excuse) }
+        } else {
+            out.push(.Stray(true))
+            if !m.outputs { out.push(.Stray(false)) }
+        }
+        out.push(.Later)
+        if !m.outputs { out.push(.Sooner) }
+        if m.outputs {
+            for id: u32 in 1..3 {
+                if w.c.list.any(|o| o.id == id) {
+                    for a in [Act.Unplug(id), .Show(id), .Focus(id)] { out.push(a) }
+                } else { out.push(.Plug(id)) }
+            }
+        }
+    }
+
+    fn step(_m: Desk, s: World, a: Act) -> Option<World> {
+        let w = s.clone()
+        let now = START
+        match a {
+            .Grant => { w.granted = true; w.tell(.Granted, now) }
+            .End => { w.ended = true; w.tell(.Ended, now) }
+            .Type(h) => {
+                // As the locker does: no key reaches the line unless it may.
+                if w.l.types() { w.line = h }
+                w.tell(.Typed { filled: h != .Nothing }, now)
+            }
+            .Enter => w.tell(.Enter, now)
+            .Reply => {
+                let right = w.checker == .Busy(.Right)
+                w.checker = .Idle
+                w.yes = right
+                if right { w.tell(.Answer(.Yes(scootlock.checker.yes_for_tests())), now) } else { w.tell(.Answer(.No { wrong: true }), now) }
+                if w.opened != (if right { 1 } else { 0 }) { w.good = false }
+            }
+            .Excuse => { w.checker = .Idle; w.tell(.Answer(.No { wrong: false }), now) }
+            .Die => { w.checker = .Idle; w.tell(.Broke, now) }
+            .Stray(b) => if b { w.tell(.Answer(.Yes(scootlock.checker.yes_for_tests())), now) } else { w.tell(.Answer(.No { wrong: true }), now) }
+            .Later => {
+                let then = w.l.next(now) ?? now + SECOND
+                if then <= now && !(w.l.stage is .Waiting { .. }) { w.good = false }
+                w.tell(.Time, then)
+            }
+            .Sooner => {
+                let then = w.l.next(now) ?? now + SECOND
+                w.tell(.Time, now + (then - now) / 2 / SECOND * SECOND)
+            }
+            .Plug(id) => w.c.list.push(scootlock.covers.Cover { id, sized: true })
+            .Unplug(id) => w.c.gone(id)
+            .Show(id) => { for i in 0..w.c.list.len() { if w.c.list[i].id == id { w.c.list[i].shown = true } } }
+            .Focus(id) => { w.c.focus = .Some(id) }
+        }
+        .Some(w)
+    }
+
+    fn check(_m: Desk, w: World, mut broken: Vec<verify.FailureId>) {
+        if !w.good { broken.push(wrong("it opens after a yes to the last question, and only then")) }
+        if w.l.filled != (w.line != .Nothing) { broken.push(wrong("it knows whether something is typed")) }
+        if w.checker is .Busy(_) && w.opened == 0 && !w.ended && !w.l.checking() { broken.push(wrong("it waits for the checker")) }
+        if w.line != .Nothing && w.l.idle is .None && !w.ended { broken.push(wrong("what is typed is forgotten some day")) }
+        if w.opened == 0 && !w.ended && !w.rescue() { broken.push(wrong("who knows the password gets in")) }
+        let off = w.l.shown(START) == .Disabled
+        if off != (!w.granted || w.opened > 0 || w.ended) { broken.push(wrong("it looks alive while it is locked")) }
+        // The field is on an output that is there, and on one if there is any.
+        match w.c.card() {
+            .Some(id) => { if !w.c.list.any(|o| o.id == id) { broken.push(wrong("the field is on a real output")) } }
+            .None => { if w.c.list.any(|o| o.sized) { broken.push(wrong("the field is somewhere")) } }
+        }
+    }
+}
+
+priv fn wrong(what: str) -> verify.FailureId { verify.FailureId.invariant(what, .Custom("wrong")) }
+
+impl verify.Named<Act> for Desk {
+    fn action_name(_m: Desk, a: Act) -> str { "${a}" }
+}
+
+priv fn assert_right(m: Desk, states: u64) needs { std.r#test.Asserts } {
+    let found = verify.spec<Desk, World, Act>(m.clone()).try_explore(name: "lock")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    if found.space.states_len() != states { std.r#test.fail_msg("${found.space.states_len()} states") }
+}
+
+test "every order of keys, answers, deaths and time: only a yes opens it" { assert_right(Desk { outputs: false }, 806) }
+
+test "outputs that come and go change nothing of that" { assert_right(Desk { outputs: true }, 429) }
+
+/// The same with real durations and many wrong answers, at random.
+test "long evenings of guessing" {
+    verify.property(seed: 77, trials: 3000) { mut t =>
+        let l = Lock {}
+        let now = START
+        let _ = l.step(.Granted, now)
+        let asked = false
+        let failures: u64 = 0
+        let free_at: u64 = 0
+        for _ in 0..60 {
+            now += t.pick(12_000) * 1_000_000
+            match t.pick(5) {
+                0 | 1 => { let _ = l.step(.Typed { filled: true }, now) }
+                2 => {
+                    let could = l.shown(now) == .Typing
+                    let did = l.step(.Enter, now) is .Check
+                    if did != could || did && now < free_at { return false }
+                    if did { asked = true }
+                }
+                3 => {
+                    let _ = l.step(.Answer(.No { wrong: true }), now)
+                    if asked {
+                        failures += 1
+                        let costs: [u64; 7] = [0, 0, 2, 4, 8, 16, 30]
+                        let cost = costs[std.num.min(failures - 1, 6)] * SECOND
+                        free_at = now + cost
+                        let want: Shown = if cost == 0 { .Failed } else { .Lockout { seconds: (cost / SECOND).to_u32() } }
+                        if l.shown(now) != want { return false }
+                    }
+                    asked = false
+                }
+                _ => { let _ = l.step(.Time, now) }
+            }
+            if l.next(now) is .Some(at) { if at < now && !(l.idle == .Some(at)) { return false } }
+        }
+        true
+    }
+}
+
+priv fn at(ms: u64) -> u64 { START + ms * 1_000_000 }
+
+test "what is shown while it checks, waits and rests" {
+    let l = Lock {}
+    assert l.shown(at(0)) == .Disabled && !l.types()
+    let _ = l.step(.Granted, at(0))
+    assert l.shown(at(0)) == .Idle && l.next(at(0)) is .None
+    let _ = l.step(.Typed { filled: true }, at(0))
+    assert l.shown(at(0)) == .Typing && l.next(at(0)) == .Some(at(10_000))
+    assert l.step(.Enter, at(100)) is .Check
+    assert l.shown(at(399)) == .Checking(.Quiet) && l.next(at(100)) == .Some(at(400))
+    assert l.shown(at(400)) == .Checking(.Working) && l.next(at(400)) == .Some(at(10_100)) && l.elapsed(at(400)) == 300
+    assert l.shown(at(10_100)) == .Checking(.Slow) && l.next(at(10_100)) is .None
+    let _ = l.step(.Answer(.No { wrong: true }), at(11_000))
+    assert l.shown(at(11_000)) == .Failed && l.elapsed(at(11_500)) == 500
+    // Twice more, and it costs a wait; typing goes on meanwhile.
+    for i: u64 in 0..2 {
+        let _ = l.step(.Typed { filled: true }, at(12_000 + i))
+        assert l.step(.Enter, at(12_000 + i)) is .Check
+        let _ = l.step(.Answer(.No { wrong: true }), at(12_000 + i))
+    }
+    assert l.shown(at(12_001)) == .Lockout { seconds: 2 } && l.next(at(12_001)) == .Some(at(13_001))
+    assert l.shown(at(13_001)) == .Lockout { seconds: 1 } && l.next(at(13_500)) == .Some(at(14_001))
+    let _ = l.step(.Typed { filled: true }, at(13_000))
+    assert l.step(.Enter, at(13_900)) is .Nothing && !l.may_again(at(13_900))
+    // The ten seconds count from the end of the wait.
+    assert l.step(.Time, at(24_000)) is .Nothing && l.may_again(at(24_000)) && l.step(.Time, at(24_001)) is .Forget
+    assert l.shown(at(24_001)) == .Idle
+    let _ = l.step(.Typed { filled: false }, at(24_100))
+    assert !l.may_again(at(24_100))
+}
+
+test "a checker that dies ends no wait" {
+    let l = Lock.new()
+    let _ = l.step(.Granted, 0)
+    for i: u64 in 0..3 {
+        let _ = l.step(.Typed { filled: true }, i)
+        let _ = l.step(.Enter, i)
+        let _ = l.step(.Answer(.No { wrong: true }), i)
+    }
+    assert l.shown(3) == .Lockout { seconds: 2 }
+    let _ = l.step(.Broke, 3)
+    assert l.shown(3) == .Lockout { seconds: 2 }
+}

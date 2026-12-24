@@ -1,0 +1,204 @@
+/// One output's password screen. It keeps what the two bands need, the clock's
+/// and the card's; the rest of the frame is made in strips when asked for.
+namespace scootui.draw.screen
+
+/// What every output's screen shares.
+pub struct Kit {
+    pub look: scootui.draw.look.Look
+    pub text: scootui.draw.text.Text
+    pub avatar: scootui.draw.avatar.Avatar
+}
+
+pub fn Kit.new(look: scootui.draw.look.Look, move text: scootui.draw.text.Text, login: str, full_name: str) -> Kit {
+    Kit { look: look.clone(), text: move text, avatar: scootui.draw.avatar.Avatar.new(login, full_name) }
+}
+
+/// What a band has to paint anew.
+@derive(Copy, Eq)
+pub struct Owes {
+    pub clock: bool
+    pub card: bool
+}
+
+/// A part of the frame that changes after it was shown. `layer.pixels` are
+/// always whole; `rect` is empty when the two parts share the other band.
+pub struct Band {
+    pub rect: scootui.draw.geom.Rect
+    pub holds: Owes
+    pub layer: scootui.draw.layer.Layer
+    ground: Vec<u8>
+    place: scootui.draw.place.Place
+    /// Whether the card is in `layer`.
+    carded: bool
+}
+
+pub struct Screen {
+    pub bands: Vec<Band>
+    pub inks: scootui.draw.bake.Inks
+    pub place: scootui.draw.place.Place
+    bake: scootui.draw.bake.Bake
+    card: Pieces
+}
+
+/// What the card is painted with, and what of it is in motion.
+priv struct Pieces {
+    disc: scootui.draw.avatar.Disc
+    field: scootui.draw.field.Field
+    message: scootui.draw.message.Message
+    /// The name, the caps-lock line and the row's order as last painted.
+    name: Vec<u8>
+    /// The name as the card has it now.
+    called: Vec<u8>
+    caps: bool
+    share: scootui.draw.shape.Share
+}
+
+/// Which parts of the card look different.
+@derive(Copy, Eq)
+priv struct Changes {
+    person: bool
+    field: bool
+    row: bool
+}
+
+priv const ALL: Changes = Changes { person: true, field: true, row: true }
+
+priv fn Pieces.new(place: scootui.draw.place.Place, kit: Kit, dark: bool, scale: f32) -> Pieces {
+    Pieces {
+        disc: scootui.draw.avatar.Disc.new(kit.avatar, kit.look, dark, place.card.avatar.w, scale),
+        field: scootui.draw.field.Field.new(kit.look, dark, scale, place.card.compact),
+        message: scootui.draw.message.Message.new(scootui.draw.shape.Shape.new(scale, place.card.compact, false)),
+        name: Vec.with_capacity_u8(256),
+        called: Vec.with_capacity_u8(256),
+        caps: false,
+        share: .Nothing,
+    }
+}
+
+/// What a paint changed, counted from the band's corner, and in how many
+/// milliseconds it wants to be called again: 0 is the next frame.
+@derive(Copy, Eq)
+pub struct Painted {
+    pub damage: scootui.draw.geom.Rect
+    pub wake: Option<u64>
+}
+
+/// Lays an output out, `width` by `height` device pixels, both at least 1.
+pub fn Screen.fit(width: i64, height: i64, scale: i64, mut kit: Kit, picture: Option<scootui.draw.picture.Picture>) -> Screen {
+    let place = scootui.draw.place.Place.new(width, height, scale, kit.look.side)
+    if kit.text.is_open() { place.fit_clock(kit.text.measure(std.bytes.of_str("00:00"), scootui.draw.words.time_run(place.time.em, scootui.draw.geom.Light.new().is_dark(kit.look.background)))) }
+    let (bake, inks) = scootui.draw.bake.Bake.new(place, kit.look, picture)
+    let bands: Vec<Band> = []
+    let clock = place.clock.aligned(scale, width, height)
+    let card = place.card.rect.aligned(scale, width, height)
+    if !clock.meet(card).is_empty() {
+        bands.push(Band.new(place, clock.union(card), Owes { clock: true, card: true }, bake, picture))
+        bands.push(Band.new(place, scootui.draw.geom.NONE, Owes { clock: false, card: false }, bake, picture))
+    } else {
+        bands.push(Band.new(place, clock, Owes { clock: true, card: false }, bake, picture))
+        bands.push(Band.new(place, card, Owes { clock: false, card: true }, bake, picture))
+    }
+    Screen { bands, inks, place, bake, card: Pieces.new(place, kit, inks.dark, scale.to_f32()) }
+}
+
+priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, holds: Owes, bake: scootui.draw.bake.Bake, picture: Option<scootui.draw.picture.Picture>) -> Band {
+    let ground: Vec<u8> = []
+    bake.fill(picture, rect, mut ground)
+    Band { rect, holds, layer: scootui.draw.layer.Layer { pixels: ground.clone(), width: rect.w, height: rect.h }, ground, place: place.within(rect), carded: false }
+}
+
+/// Rows `from..to` of the frame under the bands, XRGB, into `out`.
+pub fn Screen.strip(s: Screen, picture: Option<scootui.draw.picture.Picture>, from: i64, to: i64, mut out: Vec<u8>) {
+    s.bake.fill(picture, scootui.draw.geom.Rect { x: 0, y: from, w: s.place.width, h: to - from }, mut out)
+}
+
+/// Puts the ground back in `rect` and adds it to `damage`.
+priv fn Band.uncover(mut b: Band, rect: scootui.draw.geom.Rect, mut damage: scootui.draw.geom.Rect) {
+    let r = rect.clip(b.rect.w, b.rect.h)
+    if r.is_empty() { return }
+    damage = damage.union(r)
+    for y in r.y..r.bottom() {
+        let at = ((y * b.rect.w + r.x) * 4).to_u64()
+        b.layer.pixels.copy_from_slice(at, b.ground, at, (r.w * 4).to_u64())
+    }
+}
+
+/// Paints what `owes` names in band `which`, 0 or 1. Without a `card` its
+/// place shows the ground.
+pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now_ms: u64) -> Painted {
+    s.bands[which].paint(mut s.card, s.inks, owes, mut kit, clock, card, now_ms)
+}
+
+priv fn Band.paint(mut b: Band, mut pieces: Pieces, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted {
+    let todo = Owes { clock: owes.clock && b.holds.clock, card: owes.card && b.holds.card }
+    // Where the two overlap, neither can be painted without the other.
+    let together = (todo.clock || todo.card) && b.holds.clock && b.holds.card && !b.place.clock.meet(b.place.card.rect).is_empty()
+    if together { todo = b.holds }
+    let damage = scootui.draw.geom.NONE
+    if todo.clock { b.uncover(b.place.clock, mut damage) }
+    let wake: Option<u64> = .None
+    if todo.card {
+        let place = b.place.card
+        if card is .Some(c) {
+            let (changes, next) = pieces.observe(mut kit, c, now)
+            wake = next
+            if together || !b.carded || !kit.text.is_open() {
+                changes = ALL
+                b.uncover(place.rect, mut damage)
+            } else {
+                if changes.person { b.uncover(place.person, mut damage) }
+                if changes.field { b.uncover(place.reach, mut damage) }
+                if changes.row { b.uncover(place.message.rect, mut damage) }
+            }
+            if todo.clock { scootui.draw.words.clock(mut b.layer, mut kit.text, b.place, clock, inks, kit.look.foreground) }
+            pieces.paint(mut b.layer, mut kit, inks.dark, place, c, changes, now)
+            b.carded = true
+            return Painted { damage, wake }
+        }
+        b.uncover(place.rect, mut damage)
+        b.carded = false
+        pieces.field.forget()
+        pieces.message.forget()
+    }
+    if todo.clock { scootui.draw.words.clock(mut b.layer, mut kit.text, b.place, clock, inks, kit.look.foreground) }
+    Painted { damage, wake }
+}
+
+/// Takes in what the card says now.
+priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card, now: u64) -> (Changes, Option<u64>) {
+    // Without a font no words are shown, and nothing moves.
+    if !kit.text.is_open() { return (ALL, .None) }
+    let (said, row_wake) = p.message.say(mut kit.text, card.row, card.reduced_motion, now)
+    let (typed, field_wake) = p.field.observe(kit.look, card, now)
+    let caps = scootui.draw.field.says_caps(card)
+    p.called.clear()
+    p.called.push_str(card.name)
+    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || caps != p.caps }
+    p.share = p.message.share(now)
+    p.caps = caps
+    std.mem.swap(mut p.name, mut p.called)
+    let wake: Option<u64> = match (row_wake, field_wake) {
+        (.Some(a), .Some(b)) => .Some(std.num.min(a, b))
+        (.Some(a), .None) => .Some(a)
+        (.None, w) => w
+    }
+    (changes, wake)
+}
+
+priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: Kit, dark: bool, place: scootui.draw.place.CardPlace, card: scootui.draw.card.Card, changes: Changes, now: u64) {
+    let (x, y) = (place.field.x, place.field.y)
+    if !kit.text.is_open() {
+        p.disc.bare(mut on, kit.look, place.avatar, place.px)
+        return p.field.bare(mut on, kit.look, card, x, y)
+    }
+    if changes.person {
+        p.disc.paint(mut on, mut kit.text, kit.look, dark, kit.avatar, place.avatar)
+        scootui.draw.words.paint(mut on, mut kit.text, place.name, p.name, 500, 0.0, kit.look.foreground)
+    }
+    if changes.field { p.field.paint(mut on, mut kit.text, kit.look, dark, card, x, y, now) }
+    if changes.row {
+        p.field.caps_line(mut on, mut kit.text, kit.look, card, p.share, x, y)
+        let (first, last) = p.field.rows(card, p.share, y)
+        p.message.paint(mut on, mut kit.text, kit.look, x, first, last, now)
+    }
+}

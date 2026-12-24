@@ -54,6 +54,10 @@ pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, s
     spawn(argv, [], false, theirs)?
 }
 
+/// Starts `argv` with `socket` as its standard input, to talk over. It prints
+/// where this program does.
+pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket)? }
+
 /// `fed` is what it reads from, or -1.
 priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }

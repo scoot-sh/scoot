@@ -1,0 +1,381 @@
+/// Words in the weights the password screen uses, from one font file: a
+/// variable one turned to each weight, or a static one and the files of other
+/// weights that lie beside it.
+namespace scootui.draw.text
+
+/// How a run of words is set, `em` in pixels. `tabular` gives every digit the
+/// widest one's room, so that a clock keeps still.
+@derive(Copy, Eq)
+pub struct Run {
+    pub em: f32
+    pub weight: i64
+    pub tabular: bool = false
+    pub display: bool = false
+}
+
+/// A font file at one weight.
+priv struct Face {
+    file: u64
+    coords: Vec<i64>
+    weight: i64
+    /// Drawn for large sizes.
+    display: bool
+    lines: scootui.draw.font.Lines
+    digit: Letter
+}
+
+/// A glyph, and the face that has it.
+@derive(Copy, Eq)
+priv struct Letter {
+    face: u64
+    id: u64
+}
+
+/// A rasterized glyph; its coverage starts at `at`.
+@derive(Copy)
+priv struct Glyph {
+    letter: Letter
+    em: f32
+    bounds: scootui.draw.outline.Bounds
+    at: u64
+}
+
+/// An advance looked up before, in font units.
+@derive(Copy)
+priv struct Known {
+    c: u32
+    face: u64
+    letter: Letter
+    advance: f32
+}
+
+pub struct Text {
+    files: Vec<scootui.draw.font.File>
+    faces: Vec<Face>
+    pen: scootui.draw.outline.Pen
+    known: Vec<Known>
+    glyphs: Vec<Glyph>
+    coverage: Vec<u8>
+}
+
+const REGULAR: i64 = 400
+const WANTED: [i64; 4] = [400, 450, 500, 600]
+/// What a screenful of glyphs may take before it is all let go.
+const MAX_GLYPHS: u64 = 512
+const MAX_COVERAGE: u64 = 4_194_304
+const KNOWN: u64 = 256
+
+priv const WGHT: u64 = 0x77676874
+priv const OPSZ: u64 = 0x6f70737a
+
+/// No font at all: the screen then draws without words.
+pub fn Text.none() -> Text { Text { files: [], faces: [], pen: scootui.draw.outline.Pen.new(), known: [], glyphs: [], coverage: [] } }
+
+pub fn Text.is_open(t: Text) -> bool { t.faces.len() > 0 }
+
+/// Opens the font at `path`. `dark` says what the clock's weight will be.
+pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+    let t = Text.none()
+    t.files.push(scootui.draw.font.File.read(path)?)
+    if t.files[0].axis(WGHT) is .Some(axis) {
+        for want in WANTED {
+            let at = std.f32.clamp(want.to_f32(), axis.min, axis.max).round().to_i64()
+            if t.has(at) { continue }
+            t.add(0, at, .Some(axis), .None)
+        }
+    } else {
+        t.add(0, REGULAR, .None, .None)
+        t.add_siblings(path)
+    }
+    if t.files[0].axis(OPSZ) is .Some(size) { t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size)) }
+    for i in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, face: 0, letter: Letter { face: 0, id: 0 }, advance: 0.0 }) }
+    for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
+    t
+}
+
+/// The clock is thin on a dark ground, where light letters look heavier.
+pub fn time_weight(dark: bool) -> i64 { if dark { 300 } else { 400 } }
+
+priv fn Text.has(t: Text, weight: i64) -> bool {
+    for f in t.faces { if f.weight == weight { return true } }
+    false
+}
+
+priv fn Text.add(mut t: Text, file: u64, weight: i64, wght: Option<scootui.draw.font.Axis>, opsz: Option<scootui.draw.font.Axis>) {
+    let coords: Vec<i64> = []
+    for _ in 0..t.files[file].axes() { coords.push(0) }
+    let at = weight
+    if wght is .Some(axis) {
+        at = std.f32.clamp(weight.to_f32(), axis.min, axis.max).round().to_i64()
+        t.files[file].turn(mut coords, axis, at.to_f32())
+    }
+    if opsz is .Some(axis) { t.files[file].turn(mut coords, axis, axis.max) }
+    let lines = t.files[file].lines(coords)
+    t.faces.push(Face { file, coords: move coords, weight: at, display: opsz is .Some(_), lines, digit: Letter { face: 0, id: 0 } })
+}
+
+/// The names font files give their weights.
+priv const NAMES: [(i64, str); 13] = [
+    (100, "Thin"), (100, "Hairline"), (200, "ExtraLight"), (200, "UltraLight"), (300, "Light"), (500, "Medium"),
+    (600, "SemiBold"), (600, "DemiBold"), (700, "Bold"), (800, "ExtraBold"), (800, "UltraBold"), (900, "Black"), (900, "Heavy"),
+]
+
+/// Adds the other weights wanted from files named as this one is.
+priv fn Text.add_siblings(mut t: Text, path: str) needs { std.sys.Fs } {
+    let .Some((base, tail)) = stem(path) else { return }
+    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [path.clone()])
+    for named in NAMES {
+        if weights[weights.len() - 1] == named.0 { continue }
+        let file = "$base-${named.1}$tail"
+        if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
+            weights.push(named.0)
+            paths.push(file)
+        }
+    }
+    for want in WANTED {
+        let i = nearest(want, weights)
+        if t.has(weights[i]) { continue }
+        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(paths[i])?) } catch { scootui.draw.font.Unusable { .. } => .None }
+        if move file is .Some(f) {
+            t.files.push(move f)
+            t.add(t.files.len() - 1, weights[i], .None, .None)
+        }
+    }
+}
+
+/// The path up to where a weight's name would go, and what follows it. None
+/// for a file that is not its family's regular one.
+priv fn stem(path: str) -> Option<(str, str)> {
+    let name: u64 = 0
+    let dot = path.len()
+    let bytes = std.bytes.of_str(path)
+    for i in 0..bytes.len() {
+        if bytes[i] == '/' {
+            name = i + 1
+            dot = path.len()
+        }
+        if bytes[i] == '.' { dot = i }
+    }
+    let end = dot
+    if end > name && bytes[end - 1] == ']' { for i in name..dot { if bytes[i] == '[' { end = i } } }
+    let own = path[name..end]
+    for named in NAMES { if own.ends_with(named.1) { return .None } }
+    if own.ends_with("Italic") || own.ends_with("Oblique") { return .None }
+    let cut = if own.ends_with("Regular") && own.len() > 7 { end - 7 } else { end }
+    while cut > name && (bytes[cut - 1] == '-' || bytes[cut - 1] == '_') { cut -= 1 }
+    if cut == name { .None } else { .Some((path[..cut].clone(), path[end..].clone())) }
+}
+
+/// How far `have` is from `want` as CSS picks weights: the first number is
+/// which way it would rather look.
+priv fn rank(want: i64, have: i64) -> i64 {
+    let far: i64 = 10_000
+    if want >= 400 && want <= 500 { return if have >= want && have <= 500 { have - want } else if have < want { far + want - have } else { 2 * far + have - want } }
+    if want < 400 { return if have <= want { want - have } else { far + have - want } }
+    if have >= want { have - want } else { far + want - have }
+}
+
+/// Which of `weights` stands in for `want`, the first of equals.
+priv fn nearest(want: i64, weights: [i64]) -> u64 {
+    let best: u64 = 0
+    for i in 1..weights.len() { if rank(want, weights[i]) < rank(want, weights[best]) { best = i } }
+    best
+}
+
+/// The face a run is drawn in.
+priv fn Text.pick(t: Text, run: Run) -> u64 {
+    let best: Option<u64> = .None
+    let display = run.display && t.has_display()
+    for i in 0..t.faces.len() {
+        if t.faces[i].display != display { continue }
+        match best {
+            .Some(b) if rank(run.weight, t.faces[i].weight) >= rank(run.weight, t.faces[b].weight) => ()
+            _ => best = .Some(i)
+        }
+    }
+    best ?? 0
+}
+
+priv fn Text.has_display(t: Text) -> bool {
+    for f in t.faces { if f.display { return true } }
+    false
+}
+
+priv fn Text.factor(t: Text, face: u64, em: f32) -> f32 {
+    let f = t.faces[face]
+    let height = f.lines.ascent - f.lines.descent
+    std.f32.max(em, 0.0) * height / t.files[f.file].units / height
+}
+
+/// The glyph for `c` in `face`, or in the first face when that has none, with
+/// its advance in font units.
+priv fn Text.find(mut t: Text, c: u32, face: u64) -> Known {
+    let slot = (c.to_u64() ^ face * 61) % KNOWN
+    let known = t.known[slot]
+    if known.c == c && known.face == face { return known }
+    let letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) }
+    if letter.id == 0 { letter = Letter { face: 0, id: t.files[0].glyph(c) } }
+    let found = Known { c, face, letter, advance: t.units(letter) }
+    t.known[slot] = found
+    found
+}
+
+priv fn Text.units(mut t: Text, l: Letter) -> f32 {
+    let file = t.faces[l.face].file
+    let plain = t.files[file].advance(l.id)
+    if t.faces[l.face].coords.len() == 0 { return plain }
+    let moved: Option<f32> = if t.files[file].has_advance_deltas() { t.files[file].advance_delta(l.id, t.faces[l.face].coords) } else { .Some(t.pen.margin(t.files[file], l.id, t.faces[l.face].coords)) }
+    match moved {
+        .Some(by) => std.f32.max((plain + (by + 0.5)).trunc(), 0.0)
+        .None => plain
+    }
+}
+
+/// The widest digit in `face`.
+priv fn Text.widest(mut t: Text, face: u64) -> Letter {
+    let best = Letter { face: 0, id: 0 }
+    let room: f32 = -1.0
+    for c: u32 in '0'..'9' + 1 {
+        let found = t.find(c, face)
+        let wide = t.factor(found.letter.face, 1000.0) * found.advance
+        if wide > room {
+            room = wide
+            best = found.letter
+        }
+    }
+    best
+}
+
+/// A run made ready: its face, and the room of a digit where all are equal.
+@derive(Copy)
+priv struct Set {
+    face: u64
+    em: f32
+    digit: Option<f32>
+}
+
+priv fn Text.set(mut t: Text, run: Run) -> Set {
+    let face = t.pick(run)
+    if !run.tabular { return Set { face, em: run.em, digit: .None } }
+    let digit = t.faces[face].digit
+    let units = t.units(digit)
+    Set { face, em: run.em, digit: .Some(t.factor(digit.face, run.em) * units) }
+}
+
+/// The next character's glyph, its own advance and the room it gets. Control
+/// characters are passed over: `.None` only at the end.
+priv fn Text.next(mut t: Text, set: Set, words: [u8], mut at: u64) -> Option<(Letter, f32, f32)> {
+    while at < words.len() {
+        let c = scootkit.text.next_char(words, mut at)
+        if is_control(c) { continue }
+        let found = t.find(c, set.face)
+        let own = t.factor(found.letter.face, set.em) * found.advance
+        return match set.digit {
+            .Some(room) if c >= '0' && c <= '9' => .Some((found.letter, own, room))
+            _ => .Some((found.letter, own, own))
+        }
+    }
+    .None
+}
+
+pub fn is_control(c: u32) -> bool { c < 0x20 || c >= 0x7f && c < 0xa0 }
+
+/// The room `c` takes.
+pub fn Text.advance(mut t: Text, c: u32, run: Run) -> f32 {
+    let set = t.set(run)
+    if set.digit is .Some(room) && c >= '0' && c <= '9' { return room }
+    let found = t.find(c, set.face)
+    t.factor(found.letter.face, set.em) * found.advance
+}
+
+/// The width of `words`, rounded up.
+pub fn Text.measure(mut t: Text, words: [u8], run: Run) -> i64 {
+    let set = t.set(run)
+    let width: f32 = 0.0
+    let at: u64 = 0
+    loop {
+        let .Some((_, _, room)) = t.next(set, words, mut at) else { return width.ceil().to_i64() }
+        width += room
+    }
+}
+
+/// The width with `tracking` more after each character, to the nearest pixel.
+pub fn Text.tracked(mut t: Text, words: [u8], run: Run, tracking: f32) -> i64 {
+    std.f32.max(t.measure(words, run).to_f32() + tracking * count(words).to_f32(), 0.0).round().to_i64()
+}
+
+/// How many characters are drawn for `words`.
+pub fn count(words: [u8]) -> i64 {
+    let (n, at): (i64, u64) = (0, 0)
+    while at < words.len() { if !is_control(scootkit.text.next_char(words, mut at)) { n += 1 } }
+    n
+}
+
+/// The height of a line, ascent to descent.
+pub fn Text.line(t: Text, em: f32) -> f32 {
+    let factor = t.factor(0, em)
+    factor * t.faces[0].lines.ascent - factor * t.faces[0].lines.descent
+}
+
+/// The baseline that centres a line in `height` rows.
+pub fn Text.baseline(t: Text, em: f32, height: i64) -> i64 {
+    ((height.to_f32() - t.line(em)) / 2.0 + t.factor(0, em) * t.faces[0].lines.ascent).round().to_i64()
+}
+
+const ELLIPSIS: u32 = 0x2026
+/// The most of a cut line that is kept.
+const MAX_CUT: u64 = 256
+
+/// Appends as much of `words` as fits in `room` pixels with an ellipsis after
+/// it; nothing when not even that fits.
+pub fn Text.cut(mut t: Text, words: [u8], run: Run, room: i64, mut out: Vec<u8>) {
+    let start = out.len()
+    let left = room - t.advance(ELLIPSIS, run).ceil().to_i64()
+    if left < 0 { return }
+    let pen: f32 = 0.0
+    let at: u64 = 0
+    while at < words.len() {
+        let from = at
+        let c = scootkit.text.next_char(words, mut at)
+        if is_control(c) { continue }
+        pen += t.advance(c, run)
+        if pen.round() > left.to_f32() || out.len() - start + (at - from) + 3 > MAX_CUT { break }
+        scootkit.text.push_char(mut out, c)
+    }
+    scootkit.text.push_char(mut out, ELLIPSIS)
+}
+
+/// Draws `words` from `x` along `baseline`, where they are inside `clip`.
+pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run: Run, tracking: f32, x: i64, baseline: i64, ink: scootui.draw.layer.Ink, clip: scootui.draw.geom.Rect) {
+    if ink.alpha == 0 || clip.is_empty() || !t.is_open() { return }
+    let set = t.set(run)
+    let pen = x.to_f32()
+    let at: u64 = 0
+    loop {
+        let .Some((letter, own, room)) = t.next(set, words, mut at) else { return }
+        let origin = (pen + (room - own) / 2.0).round().to_i64()
+        if origin >= clip.right() { return }
+        if t.glyph(letter, run.em) is .Some(g) {
+            let b = g.bounds
+            on.stamp(t.coverage.view_of()[g.at..g.at + (b.width * b.height).to_u64()], b.width, origin + b.left, baseline + b.top, ink, clip)
+        }
+        pen += room + tracking
+    }
+}
+
+/// The glyph at `em` pixels, rasterized on first use; `.None` for a blank one.
+priv fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
+    for g in t.glyphs { if g.letter == letter && g.em == em { return if g.bounds.width == 0 { .None } else { .Some(g) } } }
+    let factor = t.factor(letter.face, em)
+    let file = t.faces[letter.face].file
+    let read = t.pen.read(t.files[file], letter.id, t.faces[letter.face].coords, factor, factor)
+    let bounds = read ?? scootui.draw.outline.Bounds { left: 0, top: 0, width: 0, height: 0 }
+    if t.glyphs.len() >= MAX_GLYPHS || t.coverage.len() + (bounds.width * bounds.height).to_u64() > MAX_COVERAGE {
+        t.glyphs.clear()
+        t.coverage.clear()
+    }
+    let g = Glyph { letter, em, bounds, at: t.coverage.len() }
+    if bounds.width > 0 { t.pen.fill(bounds, factor, factor, mut t.coverage) }
+    t.glyphs.push(g)
+    if bounds.width == 0 { .None } else { .Some(g) }
+}

@@ -1,0 +1,74 @@
+/// Lines of words in their boxes, and the clock's two.
+namespace scootui.draw.words
+
+/// Where a line `width` wide starts in its box.
+pub fn start(line: scootui.draw.place.Line, width: i64) -> i64 {
+    match line.align {
+        .Start => line.rect.x
+        .End => scootui.draw.geom.less(line.rect.right(), width)
+        .Center => line.rect.x + scootui.draw.geom.less(line.rect.w, width) / 2
+    }
+}
+
+/// Characters that sit on the one before them, which a cut must not split.
+priv fn joins(c: u32) -> bool {
+    c >= 0x300 && c <= 0x36f || c >= 0x1ab0 && c <= 0x1aff || c >= 0x1dc0 && c <= 0x1dff || c == 0x200d || c >= 0x20d0 && c <= 0x20ff || c >= 0xfe00 && c <= 0xfe0f || c >= 0xfe20 && c <= 0xfe2f
+}
+
+/// How many bytes of `words` fit in `room` pixels.
+priv fn fitting(mut text: scootui.draw.text.Text, words: [u8], run: scootui.draw.text.Run, tracking: f32, room: f32) -> u64 {
+    let (at, cut): (u64, u64) = (0, 0)
+    let width: f32 = 0.0
+    while at < words.len() {
+        let from = at
+        let c = scootkit.text.next_char(words, mut at)
+        if !joins(c) { cut = from }
+        width += text.advance(c, run) + tracking
+        if width > room { return cut }
+    }
+    words.len()
+}
+
+/// Draws `words` in the box of `line`, cut with an ellipsis when they are too
+/// long for it.
+pub fn paint(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, line: scootui.draw.place.Line, words: [u8], weight: i64, tracking: f32, color: scootkit.tile.Color) {
+    if line.rect.is_empty() || words.len() == 0 { return }
+    let run = scootui.draw.text.Run { em: line.em, weight }
+    let ink = scootui.draw.layer.solid(color)
+    let baseline = line.rect.y + text.baseline(line.em, line.rect.h)
+    let width = text.tracked(words, run, tracking)
+    if width <= line.rect.w { return text.draw(mut on, words, run, tracking, start(line, width), baseline, ink, line.rect) }
+    let dots: [u8] = b"\xe2\x80\xa6"
+    let room = line.rect.w.to_f32() - text.advance(0x2026, run) - tracking
+    let shown = words[..fitting(mut text, words, run, tracking, room)]
+    width = text.tracked(shown, run, tracking)
+    let x = start(line, width + text.tracked(dots, run, tracking))
+    text.draw(mut on, shown, run, tracking, x, baseline, ink, line.rect)
+    text.draw(mut on, dots, run, tracking, x + width, baseline, ink, line.rect)
+}
+
+/// How the time is set.
+pub fn time_run(em: f32, dark: bool) -> scootui.draw.text.Run {
+    scootui.draw.text.Run { em, weight: scootui.draw.text.time_weight(dark), tabular: true, display: true }
+}
+
+/// Paints the date and the time. The colon is paler than the digits, closer
+/// to them than the font has it, and raised to their middle.
+pub fn clock(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, place: scootui.draw.place.Place, clock: scootui.draw.clock.Clock, inks: scootui.draw.bake.Inks, color: scootkit.tile.Color) {
+    if !text.is_open() { return }
+    if place.side == .Center { paint(mut on, mut text, place.date, clock.date, 500, 0.0, color) } else { paint(mut on, mut text, place.date, clock.capitals, 600, place.date.em * 0.08, color) }
+    let line = place.time
+    if line.rect.is_empty() || clock.time.len() < 4 { return }
+    let at = clock.time.len() - 3
+    let (hours, colon, minutes) = (clock.time.view_of()[..at], clock.time.view_of()[at..at + 1], clock.time.view_of()[at + 1..])
+    let run = time_run(line.em, inks.dark)
+    let tight = (line.em * 0.04).round().to_i64()
+    let (hours_w, colon_w) = (text.measure(hours, run), text.measure(colon, run))
+    let x = start(line, std.num.max(hours_w + colon_w + text.measure(minutes, run) - 2 * tight, 0))
+    let baseline = line.rect.y + text.baseline(line.em, line.rect.h)
+    let ink = scootui.draw.layer.solid(color)
+    let colon_x = x + hours_w - tight
+    text.draw(mut on, hours, run, 0.0, x, baseline, ink, line.rect)
+    text.draw(mut on, colon, run, 0.0, colon_x, baseline - (line.em * 0.05).round().to_i64(), scootui.draw.layer.solid(inks.colon), line.rect)
+    text.draw(mut on, minutes, run, 0.0, colon_x + colon_w - tight, baseline, ink, line.rect)
+}

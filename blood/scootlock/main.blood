@@ -1,0 +1,27 @@
+/// The screen locker.
+namespace scootlock
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    match cli.parse(args) {
+        .Help => std.sys.Stdio.write_out(cli.HELP) ?? ()
+        .Version => std.sys.Stdio.write_out("scootlock ${cli.VERSION}\n") ?? ()
+        .Wrong(why) => {
+            std.sys.Stdio.eprintln("scootlock: ${why}")
+            return lock.USAGE
+        }
+        .Lock(options) => return provide { scootkit.sys.Sys, system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+            lock.run(options, [beside()])
+        }
+    }
+    0
+}
+
+/// The password checker, right beside this program: never one that the
+/// environment could name.
+priv fn beside() -> str needs { std.sys.Fs } {
+    let own = std.sys.Fs.read_link("/proc/self/exe") ?? ""
+    let end: u64 = 0
+    for i in 0..own.len() { if std.bytes.of_str(own)[i] == '/' { end = i } }
+    "${own[0..end]}/scootlock-check"
+}

@@ -1,0 +1,77 @@
+/// Words from elsewhere, PAM's or a passwd file's, made fit to be shown.
+namespace scootui.draw.bound
+
+/// The most that is kept. What is cut off leaves an ellipsis.
+@derive(Copy)
+pub struct Bound {
+    pub bytes: u64
+    pub chars: u64
+    pub lines: u64
+}
+
+pub const MESSAGE: Bound = Bound { bytes: 480, chars: 120, lines: 2 }
+pub const NAME: Bound = Bound { bytes: 128, chars: 128, lines: 1 }
+
+/// Takes no room and shows nothing.
+priv fn invisible(c: u32) -> bool { c == 0x200b || c == 0x200e || c == 0x200f || c == 0x61c || c == 0x2060 || c >= 0xe0000 && c <= 0xe007f }
+
+/// Shown as a space: controls, and the marks that turn text around.
+priv fn turns(c: u32) -> bool { scootui.draw.text.is_control(c) || c >= 0x202a && c <= 0x202e || c >= 0x2066 && c <= 0x2069 }
+
+pub fn is_space(c: u32) -> bool {
+    c == 0x20 || c >= 9 && c <= 13 || c == 0x85 || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+priv fn breaks(c: u32) -> bool { c >= 10 && c <= 13 || c == 0x85 || c == 0x2028 || c == 0x2029 }
+
+/// Puts `words` into `out`: runs of space made one, empty lines gone, no more
+/// than `b` allows.
+pub fn into(words: [u8], b: Bound, mut out: Vec<u8>) {
+    out.clear()
+    // Nobody reads the rest of a flood.
+    let end = scootkit.text.whole(words, std.num.min(words.len(), std.num.min(b.bytes, b.chars * 4) * 8 + 64), words.len())
+    let cut = end < words.len()
+    let (at, lines): (u64, u64) = (0, 0)
+    // Where the line in hand starts, whether it has words, and whether a
+    // space waits for the next one.
+    let (start, any, gap): (u64, bool, bool) = (0, false, false)
+    while at < end {
+        let c = scootkit.text.next_char(words, mut at)
+        if b.lines > 1 && breaks(c) {
+            any = false
+            gap = false
+            continue
+        }
+        if invisible(c) { continue }
+        if turns(c) || is_space(c) {
+            gap = any
+            continue
+        }
+        if !any {
+            if lines == b.lines {
+                cut = true
+                break
+            }
+            if lines > 0 { out.push_byte(10) }
+            lines += 1
+            any = true
+        }
+        if gap { out.push_byte(' ') }
+        gap = false
+        scootkit.text.push_char(mut out, c)
+    }
+    shorten(b, cut, mut out)
+}
+
+priv fn shorten(b: Bound, cut: bool, mut out: Vec<u8>) {
+    let (at, chars, keep): (u64, u64, u64) = (0, 0, 0)
+    while at < out.len() {
+        let _ = scootkit.text.next_char(out, mut at)
+        chars += 1
+        if at <= b.bytes - 3 && chars < b.chars { keep = at }
+    }
+    if out.len() <= b.bytes && chars <= b.chars && !cut { return }
+    out.truncate(keep)
+    while out.len() > 0 && (out[out.len() - 1] == ' ' || out[out.len() - 1] == 10) { out.truncate(out.len() - 1) }
+    out.push_str("…")
+}

@@ -1,0 +1,50 @@
+/// Shows a panel in the top right corner until Escape is typed, and prints what
+/// it hears: how it was sized, seen, pointed at and typed to.
+namespace layer_probe
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        try { run()?; 0 } catch { scootui.shell.Lost { why } => { std.sys.Stdio.eprintln("lost: ${why}"); 1 } }
+    }
+}
+
+priv fn run() needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    let sh = scootui.shell.Shell.new(scootui.shell.connect()?, scootui.shell.Wants { layers: true, pointer: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+    // Top layer, top and right, the keyboard while it is there.
+    let panel = sh.layer(0, scootui.shell.Layer { name: "probe", layer: 2, anchor: 1 | 8, width: 200, height: 100, margin: [10, 20, 0, 0], keyboard: 1 })
+    let pixels: Vec<u8> = []
+    let turn: scootkit.turn.Turn<u8> = scootkit.turn.Turn.new()
+    loop {
+        sh.flush()?
+        turn.clear()
+        turn.on(sh.wire.socket, scootkit.turn.IN, 0)
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some(_) { sh.read()? }
+        while sh.next()? is .Some(news) {
+            std.sys.Stdio.eprintln("${news}")
+            match news {
+                .Sized(id) => {
+                    let .Some(size) = sh.size(id) else { continue }
+                    std.sys.Stdio.eprintln("${size}")
+                    let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+                    pixels.clear()
+                    // Red to the right, green to the bottom, one blue pixel in the last corner.
+                    for y in 0..all.h { for x in 0..all.w { pixels.push_u32_le(0xff000000 | (x * 255 / all.w).to_u32() << 16 | (y * 255 / all.h).to_u32() << 8) } }
+                    let last = pixels.len() - 4
+                    std.bytes.store_u32_le_slice(mut pixels, last, 0xff0000ff)
+                    if sh.open(id, all, false)? is .Some(r) {
+                        sh.put(id, r, pixels, 0, (all.w * 4).to_u64())
+                        sh.show(id)
+                    }
+                }
+                .Key { keysym, .. } => if keysym == scootui.keysyms.ESCAPE {
+                    sh.close(panel)
+                    sh.round_trip()?
+                    return
+                }
+                .Closed(_) => return
+                _ => {}
+            }
+        }
+    }
+}

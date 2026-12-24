@@ -1,0 +1,50 @@
+namespace scootui.draw.picture_tests
+
+fn picture(width: i64, height: i64) -> scootui.draw.picture.Picture {
+    let pixels: Vec<u32> = []
+    let s: u32 = 77
+    for _ in 0..width * height {
+        s ^= s << 13
+        s ^= s >> 17
+        s ^= s << 5
+        pixels.push(0xff000000 | s & 0xffffff)
+    }
+    scootui.draw.picture.Picture { width, height, pixels }
+}
+
+test "a picture's own size shows it as it is" {
+    let p = picture(9, 5)
+    let rows = p.rows(9, 5, 0, 9)
+    let (out, weights): (Vec<u8>, Vec<u32>) = (Vec.filled(36, 0u8), Vec.filled(9, 0u32))
+    for y: i64 in 0..5 {
+        rows.turn_to(p, y)
+        rows.lay(0x123456, weights, mut out, 0)
+        for x: u64 in 0..9 { assert std.bytes.load_u32_le(out, x * 4) == p.pixels[y.to_u64() * 9 + x] }
+    }
+}
+
+// Rows are made four pixels at a time from rows kept; `at` makes one alone.
+test "rows in any order are the pixels made one by one, under any weight" {
+    verify.property(seed: 11, trials: 300) { mut t =>
+        let p = picture(t.uint_span(1, 24).to_i64(), t.uint_span(1, 24).to_i64())
+        let (width, height) = (t.uint_span(1, 50).to_i64(), t.uint_span(1, 50).to_i64())
+        let x = t.pick(width.to_u64()).to_i64()
+        let count = width - x
+        let rows = p.rows(width, height, x, count)
+        let cover = p.cover(width, height)
+        let weights: Vec<u32> = []
+        for _ in 0..count { weights.push(t.pick(257).to_u32()) }
+        let out: Vec<u8> = Vec.filled((count * 4).to_u64(), 0u8)
+        let good = true
+        for _ in 0..8 {
+            let y = t.pick(height.to_u64()).to_i64()
+            rows.turn_to(p, y)
+            rows.lay(0x805020, weights, mut out, 0)
+            for i in 0..count.to_u64() {
+                let one = scootui.draw.picture.lerp(p.at(cover, cover.row(y), x + i.to_i64()), 0x805020, weights[i])
+                if std.bytes.load_u32_le(out, i * 4) != 0xff000000 | one & 0xffffff { good = false }
+            }
+        }
+        good
+    }
+}

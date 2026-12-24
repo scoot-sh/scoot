@@ -4,6 +4,22 @@ namespace scootkit.font
 
 pub struct Unusable { pub why: str }
 
+/// Where a regular sans face usually is, tried in order.
+pub const USUAL: [str; 6] = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/run/current-system/sw/share/X11/fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+]
+
+/// The first of them that is there.
+pub fn usual() -> Option<str> needs { scootkit.sys.Sys } {
+    for path in USUAL { if scootkit.sys.exists(path) { return .Some(path.clone()) } }
+    .None
+}
+
 /// A font held open. Outlines are read when first drawn, so a megabyte of
 /// font costs a few kilobytes.
 pub struct Font {

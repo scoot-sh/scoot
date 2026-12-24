@@ -1,0 +1,391 @@
+/// An app's side of the compositor: outputs, surfaces on them, the keyboard
+/// and the pointer. What happens comes out one at a time:
+///
+///     shell.read()?
+///     while shell.next()? is .Some(news) { match news { ... } }
+///     if shell.open(surface, changed) is .Some(owed) {
+///         shell.put(surface, owed, pixels)
+///         shell.show(surface)?
+///     }
+///     shell.flush()?
+namespace scootui.shell
+
+/// The compositor is gone, or refused a request.
+pub struct Lost { pub why: str }
+
+/// What an app may ask for; the rest is not bound.
+pub struct Wants {
+    pub lock: bool = false
+    pub layers: bool = false
+    pub pointer: bool = false
+    /// Whether outputs are on (`Output.lit`).
+    pub power: bool = false
+    /// When surfaces were first seen (`News.Shown`).
+    pub shown: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum News {
+    /// An output came, or what is known of it changed.
+    Output(u32)
+    OutputGone(u32)
+    /// A surface has a size or scale, new to it: all of it is to be drawn.
+    Sized(u32)
+    /// A layer surface was ended by the compositor, and is gone here too.
+    Closed(u32)
+    /// A surface was seen on its output, told once.
+    Shown(u32)
+    Locked
+    /// The lock was refused or taken away.
+    LockEnded
+    /// The surface that has the keyboard now, 0 for none.
+    Focus(u32)
+    /// A key went down, or is held and typed again. What it types is in
+    /// `keyboard.typed()` until the next news.
+    Key { keysym: u32, held: bool }
+    /// Caps Lock, Num Lock or the layout changed.
+    Lights
+    /// The pointer is at a place of a surface, in 256ths of its pixels.
+    Pointer { surface: u32, x: i64, y: i64 }
+    PointerLeft
+    Button { button: u32, down: bool }
+    /// The wheel or touchpad moved, in 120ths of a notch, down positive.
+    Wheel(i64)
+}
+
+/// What an object is, and for some whose.
+@derive(Copy, Eq)
+priv enum Is {
+    Free
+    /// Ended here; what still comes for it is dropped.
+    Dead
+    Quiet
+    Display
+    Registry
+    /// The answer to `round_trip`.
+    Answer
+    Output
+    Power(u32)
+    Surface
+    Frame(u32)
+    Feedback(u32)
+    Buffer(u32)
+    Fraction(u32)
+    Layer(u32)
+    LockSurface(u32)
+    Lock
+    Seat
+    Keyboard
+    /// Let go, but a keymap may still come, and its descriptor with it.
+    LateKeyboard
+    Pointer
+}
+
+/// An output, by its object's number.
+pub struct Output {
+    pub id: u32
+    priv global: u32
+    priv version: u32
+    pub name: str = ""
+    pub scale: i64 = 1
+    pub lit: bool = true
+    priv power: u32 = 0
+}
+
+/// The most characters of an output's name that are kept.
+const MAX_NAME: u64 = 64
+
+/// The globals in use; 0 is one there is not.
+priv struct Globals {
+    registry: u32 = 0
+    compositor: u32 = 0
+    subcompositor: u32 = 0
+    shm: u32 = 0
+    lock_manager: u32 = 0
+    layer_shell: u32 = 0
+    viewporter: u32 = 0
+    fractions: u32 = 0
+    presentation: u32 = 0
+    power_manager: u32 = 0
+    shapes: u32 = 0
+    seat: u32 = 0
+    seat_global: u32 = 0
+}
+
+pub struct Shell {
+    pub wire: scootkit.wire.Wire
+    pub keyboard: scootui.keyboard.Keyboard
+    pub outputs: Vec<Output> = []
+    priv wants: Wants
+    priv have: Globals = Globals {}
+    priv objects: Vec<Is>
+    priv free: Vec<u32> = []
+    priv surfaces: Vec<Surface> = []
+    priv news: Vec<News> = []
+    priv told: u64 = 0
+    priv repeat: scootui.repeat.Repeat = scootui.repeat.Repeat.new()
+    /// The seat's devices, 0 while it has none.
+    priv keys: u32 = 0
+    priv pointer: u32 = 0
+    priv shape: u32 = 0
+    priv lock: u32 = 0
+    /// The surface with the keyboard, 0 for none.
+    priv focus: u32 = 0
+    priv over: u32 = 0
+    /// This pointer frame's scroll, as a wheel says it and as a touchpad does.
+    priv notches: i64 = 0
+    priv slide: i64 = 0
+    priv answered: bool = false
+}
+
+/// The compositor the environment names.
+pub fn connect() -> i32 needs { std.sys.Env, std.os.Libc } fails { Lost } {
+    let display = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
+    let path = if display.starts_with("/") { display.clone() } else {
+        let .Some(runtime) = std.sys.Env.var("XDG_RUNTIME_DIR") else { fail Lost { why: "XDG_RUNTIME_DIR is not set" } }
+        "${runtime}/${display}"
+    }
+    try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
+        std.os.Errno { .. } => fail Lost { why: "no Wayland compositor at ${path}" }
+    }
+}
+
+/// Talks over `socket` and waits until the compositor has named all it has.
+pub fn Shell.new(socket: i32, move wants: Wants, move keyboard: scootui.keyboard.Keyboard) -> Shell needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Lost } {
+    let sh = Shell { wire: scootkit.wire.Wire.new(socket), keyboard, wants, objects: [.Quiet, .Display] }
+    sh.wire.keep()
+    let registry = object(mut sh, .Registry)
+    sh.have.registry = registry
+    sh.wire.begin(1, 1)
+    sh.wire.uint(registry)
+    sh.wire.end()
+    sh.round_trip()?
+    sh
+}
+
+pub fn Shell.can_draw(sh: Shell) -> bool { sh.have.compositor != 0 && sh.have.subcompositor != 0 && sh.have.shm != 0 }
+pub fn Shell.can_lock(sh: Shell) -> bool { sh.have.lock_manager != 0 }
+pub fn Shell.can_layer(sh: Shell) -> bool { sh.have.layer_shell != 0 }
+
+priv fn object(mut sh: Shell, what: Is) -> u32 {
+    if sh.free.try_pop() is .Some(id) {
+        sh.objects[id.to_u64()] = what
+        return id
+    }
+    sh.objects.push(what)
+    (sh.objects.len() - 1).to_u32()
+}
+
+/// Ends an object by its request `opcode`. Its number is used again once the
+/// compositor says so.
+priv fn end_object(mut sh: Shell, id: u32, opcode: u32) {
+    if id == 0 { return }
+    sh.wire.call(id, opcode)
+    sh.objects[id.to_u64()] = .Dead
+}
+
+pub fn Shell.flush(mut sh: Shell) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    try { sh.wire.flush()? } catch { scootkit.wire.Lost { why } => fail Lost { why } }
+}
+
+/// Takes in what the socket holds; call it when that is readable.
+pub fn Shell.read(mut sh: Shell) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
+    try { sh.wire.fill()? } catch { scootkit.wire.Lost { why } => fail Lost { why } }
+}
+
+/// Waits until the compositor has done all that was asked. News that comes
+/// meanwhile waits for `next`.
+pub fn Shell.round_trip(mut sh: Shell) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Lost } {
+    sh.answered = false
+    let id = object(mut sh, .Answer)
+    sh.wire.begin(1, 0)
+    sh.wire.uint(id)
+    sh.wire.end()
+    sh.flush()?
+    loop {
+        while !sh.answered && take(mut sh)? {}
+        if sh.answered { return }
+        let ready = std.os.poll_batch(sh.wire.socket, 1)
+        let _ = std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), -1) ?? 0
+        sh.read()?
+    }
+}
+
+/// The next thing that happened, of what `read` took in.
+pub fn Shell.next(mut sh: Shell) -> Option<News> needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Lost } {
+    sh.keyboard.forget()
+    loop {
+        if sh.told < sh.news.len() {
+            sh.told += 1
+            return .Some(sh.news[sh.told - 1])
+        }
+        sh.news.clear()
+        sh.told = 0
+        if !take(mut sh)? { return .None }
+    }
+}
+
+/// When `due` has something to say, by the clock.
+pub fn Shell.wakes(sh: Shell) -> Option<u64> { if sh.repeat.held is .Some(h) { .Some(h.at) } else { .None } }
+
+/// The key held long enough to be typed again, if there is one.
+pub fn Shell.due(mut sh: Shell, now: u64) -> Option<News> needs { scootui.keyboard.Xkb } {
+    let .Some(code) = sh.repeat.due(now) else { return .None }
+    let keysym = sh.keyboard.press(code, true)
+    if keysym == 0 { .None } else { .Some(.Key { keysym, held: true }) }
+}
+
+/// Acts on one event; false when none is in.
+priv fn take(mut sh: Shell) -> bool needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Lost } {
+    let found = try { sh.wire.next()? } catch { scootkit.wire.Lost { why } => fail Lost { why } }
+    let .Some(e) = found else { return false }
+    // The compositor makes no objects here.
+    if e.object.to_u64() >= sh.objects.len() { return true }
+    let id = e.object
+    match sh.objects[id.to_u64()] {
+        .Display => display_event(mut sh, e)?
+        .Registry => if e.opcode == 0 { global(mut sh, e) } else if e.opcode == 1 { global_gone(mut sh, sh.wire.word(e, 0)) }
+        .Answer => { sh.answered = true; sh.objects[id.to_u64()] = .Dead }
+        .Output => output_event(mut sh, e)
+        .Power(output) => power_event(mut sh, output, e)
+        .Seat => if e.opcode == 0 { seat_has(mut sh, sh.wire.word(e, 0)) }
+        .Keyboard => keyboard_event(mut sh, e)
+        .LateKeyboard => if e.opcode == 0 { drop_descriptor(mut sh) }
+        .Pointer => pointer_event(mut sh, e)
+        .Lock => if e.opcode == 0 { sh.news.push(.Locked) } else if e.opcode == 1 { sh.news.push(.LockEnded) }
+        .Surface => if e.opcode == 2 { prefer(mut sh, id, sh.wire.word(e, 0)) }
+        .Fraction(surface) => if e.opcode == 0 { fraction(mut sh, surface, sh.wire.word(e, 0)) }
+        .Layer(surface) => if e.opcode == 0 { configured(mut sh, surface, id, 6, e) } else if e.opcode == 1 {
+            sh.close(surface)
+            sh.news.push(.Closed(surface))
+        }
+        .LockSurface(surface) => if e.opcode == 0 { configured(mut sh, surface, id, 1, e) }
+        .Buffer(surface) => if e.opcode == 0 { released(mut sh, surface, id) }
+        .Frame(surface) => {
+            sh.objects[id.to_u64()] = .Dead
+            frame_done(mut sh, surface, id)
+        }
+        .Feedback(surface) => if e.opcode == 1 || e.opcode == 2 {
+            sh.objects[id.to_u64()] = .Dead
+            if e.opcode == 1 { seen(mut sh, surface) }
+        }
+        .Free | .Dead | .Quiet => {}
+    }
+    true
+}
+
+priv fn display_event(mut sh: Shell, e: scootkit.wire.Event) fails { Lost } {
+    if e.opcode == 0 { fail Lost { why: "the compositor refused a request: ${std.text.from_utf8_lossy(sh.wire.bytes(e, 2))}" } }
+    let id = sh.wire.word(e, 0)
+    // Only one that was ended here can be free again.
+    if e.opcode == 1 && id > 1 && id.to_u64() < sh.objects.len() && (sh.objects[id.to_u64()] is .Dead | .LateKeyboard) {
+        sh.objects[id.to_u64()] = .Free
+        sh.free.push(id)
+    }
+}
+
+/// Binds the global `e` tells of, at most at `version`.
+priv fn bind(mut sh: Shell, e: scootkit.wire.Event, what: Is, version: u32) -> u32 {
+    let offered = sh.wire.word(e, sh.wire.after(e, 1))
+    let interface = sh.wire.bytes(e, 1).to_vec()
+    let id = object(mut sh, what)
+    sh.wire.begin(sh.have.registry, 0)
+    sh.wire.uint(sh.wire.word(e, 0))
+    sh.wire.text(interface.view_range(0, std.num.max(interface.len(), 1) - 1))
+    sh.wire.uint(std.num.min(offered, version))
+    sh.wire.uint(id)
+    sh.wire.end()
+    id
+}
+
+priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
+    let name = std.text.from_utf8_lossy(sh.wire.bytes(e, 1))
+    let offered = sh.wire.word(e, sh.wire.after(e, 1))
+    let have = sh.have
+    match name {
+        "wl_compositor\0" => if have.compositor == 0 && offered >= 4 { sh.have.compositor = bind(mut sh, e, .Quiet, 6) }
+        "wl_subcompositor\0" => if have.subcompositor == 0 { sh.have.subcompositor = bind(mut sh, e, .Quiet, 1) }
+        "wl_shm\0" => if have.shm == 0 { sh.have.shm = bind(mut sh, e, .Quiet, 1) }
+        "ext_session_lock_manager_v1\0" => if sh.wants.lock && have.lock_manager == 0 { sh.have.lock_manager = bind(mut sh, e, .Quiet, 1) }
+        "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 { sh.have.layer_shell = bind(mut sh, e, .Quiet, 4) }
+        "wp_viewporter\0" => if sh.wants.layers && have.viewporter == 0 { sh.have.viewporter = bind(mut sh, e, .Quiet, 1) }
+        "wp_fractional_scale_manager_v1\0" => if sh.wants.layers && have.fractions == 0 { sh.have.fractions = bind(mut sh, e, .Quiet, 1) }
+        "wp_presentation\0" => if sh.wants.shown && have.presentation == 0 { sh.have.presentation = bind(mut sh, e, .Quiet, 1) }
+        "wp_cursor_shape_manager_v1\0" => if sh.wants.pointer && have.shapes == 0 { sh.have.shapes = bind(mut sh, e, .Quiet, 1) }
+        "zwlr_output_power_manager_v1\0" => if sh.wants.power && have.power_manager == 0 {
+            sh.have.power_manager = bind(mut sh, e, .Quiet, 1)
+            for i in 0..sh.outputs.len() { watch_power(mut sh, i) }
+        }
+        "wl_seat\0" => if have.seat == 0 && offered >= 5 {
+            // 10 has the compositor say when a key is held.
+            sh.have.seat = bind(mut sh, e, .Seat, 10)
+            sh.have.seat_global = sh.wire.word(e, 0)
+        }
+        "wl_output\0" => {
+            let id = bind(mut sh, e, .Output, 4)
+            sh.outputs.push(Output { id, global: sh.wire.word(e, 0), version: std.num.min(offered, 4) })
+            watch_power(mut sh, sh.outputs.len() - 1)
+            sh.news.push(.Output(id))
+        }
+        _ => {}
+    }
+}
+
+priv fn watch_power(mut sh: Shell, i: u64) {
+    if sh.have.power_manager == 0 || sh.outputs[i].power != 0 { return }
+    let id = object(mut sh, .Power(sh.outputs[i].id))
+    sh.wire.begin(sh.have.power_manager, 0)
+    sh.wire.uint(id)
+    sh.wire.uint(sh.outputs[i].id)
+    sh.wire.end()
+    sh.outputs[i].power = id
+}
+
+priv fn global_gone(mut sh: Shell, name: u32) needs { scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    if sh.have.seat != 0 && name == sh.have.seat_global {
+        seat_has(mut sh, 0)
+        end_object(mut sh, sh.have.seat, 3)
+        sh.have.seat = 0
+        return
+    }
+    let .Some(i) = sh.outputs.find_index(|o| o.global == name) else { return }
+    let (id, version, power) = (sh.outputs[i].id, sh.outputs[i].version, sh.outputs[i].power)
+    // The app hears of the output first, and closes what it had on it.
+    end_object(mut sh, power, 1)
+    if version >= 3 { end_object(mut sh, id, 0) } else { sh.objects[id.to_u64()] = .Dead }
+    let _ = sh.outputs.try_remove(i)
+    sh.news.push(.OutputGone(id))
+}
+
+priv fn output_event(mut sh: Shell, e: scootkit.wire.Event) {
+    let id = e.object
+    let .Some(i) = sh.outputs.find_index(|o| o.id == id) else { return }
+    if e.opcode == 3 {
+        let scale = std.num.clamp(sh.wire.word(e, 0).to_i32(), 1, 8).to_i64()
+        if scale == sh.outputs[i].scale { return }
+        sh.outputs[i].scale = scale
+        for n in 0..sh.surfaces.len() { if sh.surfaces[n].output == id { rescale(mut sh, n) } }
+        sh.news.push(.Output(id))
+    } else if e.opcode == 4 {
+        let name: Vec<u8> = []
+        let said = sh.wire.bytes(e, 0)
+        scootkit.text.push_clean(mut name, said[0..std.num.max(said.len(), 1) - 1], MAX_NAME)
+        let text = name.to_str() ?? ""
+        if text == sh.outputs[i].name { return }
+        sh.outputs[i].name = text
+        sh.news.push(.Output(id))
+    }
+}
+
+priv fn power_event(mut sh: Shell, output: u32, e: scootkit.wire.Event) {
+    let .Some(i) = sh.outputs.find_index(|o| o.id == output) else { return }
+    // Whatever is not "off" is on, and so is one nothing can be learnt of.
+    let lit = e.opcode != 0 || sh.wire.word(e, 0) != 0
+    if e.opcode == 1 {
+        end_object(mut sh, e.object, 1)
+        sh.outputs[i].power = 0
+    }
+    if lit == sh.outputs[i].lit { return }
+    sh.outputs[i].lit = lit
+    sh.news.push(.Output(output))
+}

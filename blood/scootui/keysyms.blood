@@ -1,0 +1,18 @@
+/// The keysyms apps act on, by their X11 numbers.
+namespace scootui.keysyms
+
+pub const RETURN: u32 = 0xff0d
+pub const KP_ENTER: u32 = 0xff8d
+pub const ESCAPE: u32 = 0xff1b
+pub const TAB: u32 = 0xff09
+pub const LEFT_TAB: u32 = 0xfe20
+pub const BACKSPACE: u32 = 0xff08
+pub const DELETE: u32 = 0xffff
+pub const HOME: u32 = 0xff50
+pub const LEFT: u32 = 0xff51
+pub const UP: u32 = 0xff52
+pub const RIGHT: u32 = 0xff53
+pub const DOWN: u32 = 0xff54
+pub const PAGE_UP: u32 = 0xff55
+pub const PAGE_DOWN: u32 = 0xff56
+pub const END: u32 = 0xff57

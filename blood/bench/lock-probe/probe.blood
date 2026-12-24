@@ -1,0 +1,38 @@
+/// The locker as it is, but asked of a pretended checker with made-up
+/// passwords: this program again, started as `probe check`.
+namespace lock_probe
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    provide { scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+        if args.len() == 1 && args[0] == "check" { return check() }
+        match scootlock.cli.parse(args) {
+            .Lock(options) => scootlock.lock.run(options, ["/proc/self/exe", "check"])
+            .Wrong(why) => {
+                std.sys.Stdio.eprintln("scootlock: ${why}")
+                2
+            }
+            .Help | .Version => 0
+        }
+    }
+}
+
+priv fn check() -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages } {
+    let j = scootlock.judge.Judge.new()
+    while j.next() {
+        let secret = std.text.from_utf8_lossy(j.password())
+        match secret {
+            "right" => j.accept()
+            "slowly" => { std.sys.Clock.sleep(std.time.millis(1200)); j.accept() }
+            "expired" => j.refuse(false, b"Password expired: change it from another session")
+            "noted" => {
+                j.note(b"Place your finger on the reader")
+                std.sys.Clock.sleep(std.time.millis(1200))
+                j.refuse(true, b"")
+            }
+            "dies" => return 9
+            _ => { std.sys.Clock.sleep(std.time.millis(50)); j.refuse(true, b"") }
+        }
+    }
+    0
+}
