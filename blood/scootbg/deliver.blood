@@ -11,7 +11,7 @@ const START_WAIT: u64 = 5_000_000_000
 priv fn sleep_ms(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
 
 /// Applies `s` in `profile`. Returns the exit code.
-pub fn apply_config(profile: str, s: Section) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+pub fn apply_config(profile: str, s: Section) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     try {
         deliver(profile, s, true)?
         0
@@ -29,7 +29,7 @@ priv fn complain(why: str) -> u8 needs { std.sys.Stdio } {
 }
 
 /// Is the daemon for `s`, unless another came first: then `s` goes to that.
-pub fn serve_config(profile: str, s: Section) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+pub fn serve_config(profile: str, s: Section) -> u8 needs { std.sys.Random, std.sys.Clock, std.sys.Signals, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     for last in [false, true] {
         let raced = try {
             serve(Start { profile: profile.clone(), restore: true, section: .Some(s.clone()) })?
@@ -53,7 +53,7 @@ pub fn serve_config(profile: str, s: Section) -> u8 needs { std.sys.Host, std.os
     1
 }
 
-priv fn deliver(profile: str, s: Section, may_start: bool) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, Nobody } {
+priv fn deliver(profile: str, s: Section, may_start: bool) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused, Nobody } {
     let at = paths()?
     let lock = at.socket.replace(".sock", ".lock")
     let began = std.sys.Clock.now()
@@ -106,7 +106,7 @@ priv fn record_clear(profile: str, s: Section) needs { std.sys.Clock, std.sys.En
     write_whole(file, text) catch { std.os.Errno { code } => fail refuse("cannot write the state file ${file}: ${trouble(code)}") }
 }
 
-priv fn talk(mut call: scootkit.control.Call, at: Paths, s: Section, mut child: scootkit.proc.Child) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+priv fn talk(mut call: scootkit.control.Call, at: Paths, s: Section, mut child: scootkit.proc.Child) needs { std.sys.Stdio, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
     let wait = PATIENCE + s.longest()
     let lines: Vec<str> = []
     for _ in 0..2 {

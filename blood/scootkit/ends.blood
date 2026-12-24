@@ -1,0 +1,25 @@
+/// Which signals end a program that ends in its own time. One that it was started
+/// to ignore, as `nohup` has it, is not among them: whoever started it asked for
+/// that, and a signal that is waited for would come all the same.
+namespace scootkit.ends
+
+const ALL: [(std.sys.Signal, u32); 3] = [(.Term, 15), (.Int, 2), (.Hup, 1)]
+
+pub fn asked() -> Vec<std.sys.Signal> needs { std.sys.Fs } { heeded(std.sys.Fs.read_text("/proc/self/status") ?? "") }
+
+/// By what the kernel says of a process: "SigIgn:" and a bit for each signal.
+priv fn heeded(status: str) -> Vec<std.sys.Signal> {
+    let ignored: u64 = 0
+    for line in status.lines() { if line.starts_with("SigIgn:") { ignored = std.num.parse_u64_radix(line[7..].trim(), 16) ?? 0 } }
+    let left: Vec<std.sys.Signal> = []
+    for (signal, number) in ALL { if ignored >> (number - 1) & 1 == 0 { left.push(signal) } }
+    left
+}
+
+test "a signal ignored at the start does not end it" {
+    assert heeded("Name:\tx\nSigIgn:\t0000000000001000\n") == [.Term, .Int, .Hup]
+    assert heeded("SigIgn:\t0000000000001001\nSigCgt:\t0000000000004002\n") == [.Term, .Int]
+    assert heeded("SigIgn:\t0000000000004003") == Vec<std.sys.Signal>.new()
+    // What cannot be read is as if there were none.
+    assert heeded("") == [.Term, .Int, .Hup] && heeded("SigIgn:\tzz") == [.Term, .Int, .Hup]
+}

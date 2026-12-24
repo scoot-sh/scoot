@@ -141,20 +141,11 @@ priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.En
     let loaded = scootui.draw.look.Look.load()
     for note in loaded.notes { warn("look: ${note}") }
     l.kit.look = loaded.look.clone()
-    let path = font.clone()
-    if path == "" {
-        match scootui.draw.family.find(loaded.look.font_file ?? "", loaded.look.font_family) {
-            .Some(found) => {
-                if found.note != "" { warn("font: ${found.note}") }
-                path = found.path
-            }
-            .None => {}
-        }
-    }
-    let dark = scootui.draw.geom.Light.new().is_dark(l.kit.look.background)
-    if path == "" { warn("no font (no font file found); the lock screen draws without text") } else { try { l.kit.text = scootui.draw.text.Text.open(path, dark)? } catch {
-        scootui.draw.font.Unusable { why } => warn("no font (${why}); the lock screen draws without text")
-    } }
+    try {
+        let (text, note) = l.kit.look.letters(font)?
+        l.kit.text = move text
+        if note != "" { warn("font: ${note}") }
+    } catch { scootui.fonts.None { why } => warn("no font (${why}); the lock screen draws without text") }
     l.pictures = scootlock.backdrop.folder()
     try { l.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
     l.tick()

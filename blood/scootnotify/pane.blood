@@ -16,6 +16,8 @@ pub struct Pane {
     place: Place = Place { width: 0, height: 0, margin: [0; 4] }
     waits: Option<u64> = .None
     scale: i64 = 120
+    /// The output it was drawn for.
+    over: u32 = 0
     dirty: scootui.draw.geom.Rect = scootui.draw.geom.NONE
     /// When its picture began to slide in.
     came: Option<u64> = .None
@@ -56,7 +58,7 @@ pub fn Pane.new() -> Pane { Pane { view: View { drawer: Drawer.new() } } }
 pub fn Pane.is_open(p: Pane) -> bool { p.surface != 0 }
 
 /// Opens the center; says why it cannot.
-pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Host } {
+pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if s.pane.surface != 0 { return "" }
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "notification center: no font (${why})" }
     s.pane.edge = ask.edge ?? s.c.center.edge
@@ -73,6 +75,7 @@ pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.
     if ask.output is .Some(name) { for o in s.sh.outputs { if o.name == name { id = o.id } } }
     let wish = s.center_wish(s.c.center.width.to_i64(), 0, s.center_margins())
     wish.anchor |= 3
+    s.frost.survey()
     s.pane.surface = s.sh.layer(id, wish)
     ""
 }
@@ -124,7 +127,7 @@ priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line
 
 /// Opens it, or closes it. A click on the bell first closes it by taking the
 /// keyboard: then it stays closed.
-pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     if s.pane.surface != 0 {
         s.close_center()
         return ""
@@ -139,7 +142,7 @@ priv fn Screen.drop_center(mut s: Screen, now: u64) needs { scootkit.sys.Sys, sc
     s.close_center()
 }
 
-priv fn Screen.center_wish(s: Screen, width: i64, height: i64, margin: [i64; 4]) -> scootui.shell.Layer {
+pub fn Screen.center_wish(s: Screen, width: i64, height: i64, margin: [i64; 4]) -> scootui.shell.Layer {
     scootui.shell.Layer { name: "scootnotify-center", layer: 3, anchor: (if s.pane.edge == .Top { 1 } else { 2 }) | (if s.pane.view.left { 4 } else { 8 }), width: width + s.moves.room[1] + s.moves.room[3], height, margin, keyboard: 1 }
 }
 
@@ -185,7 +188,7 @@ pub fn Screen.set_bells(mut s: Screen, bells: [BellSpot]) {
 }
 
 /// Takes in news of the center's surface. True if it is of nobody else's.
-pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     let id = s.pane.surface
     if id == 0 { return false }
     match news {
@@ -319,7 +322,7 @@ pub fn Pane.wakes(p: Pane, now: u64, wall: u64) -> Option<u64> {
 }
 
 /// Lays the history out in it.
-pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Option<Hours>, now: u64, wall: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Option<Hours>, now: u64, wall: u64) needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, Zone } {
     if s.pane.surface == 0 || s.pane.probing { return }
     s.pane.stale = false
     s.pane.laid = wall
@@ -366,7 +369,7 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
 }
 
 /// Loads the pictures of apps that lack them. True if there is a new one.
-priv fn Screen.enrol(mut s: Screen, past: [Entry], groups: [Group], now: u64) -> bool needs { std.sys.Host, std.os.Libc } {
+priv fn Screen.enrol(mut s: Screen, past: [Entry], groups: [Group], now: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
     let news = false
     for g in groups {
         let from = source_of(past, g)
@@ -430,7 +433,7 @@ priv fn Pane.enters(mut p: Pane, now: u64) -> (i64, u32) {
 }
 
 /// Draws what is due, if the compositor is ready for it.
-pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
     let id = s.pane.surface
     if id == 0 || s.pane.probing || s.pane.place.width == 0 { return }
     if s.pane.waits is .Some(until) { if now < until { return } }
@@ -445,6 +448,10 @@ pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.
             s.pane.stale = true
             s.pane.hold = 0
         }
+    }
+    if s.frost.is_on() && s.beneath(id) != s.pane.over {
+        s.pane.over = s.beneath(id)
+        s.pane.dirty = EVERYTHING
     }
     let (by, alpha): (i64, u32) = (0, 255)
     let news = !s.pane.dirty.is_empty()
@@ -471,7 +478,8 @@ pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Host, std.os.
 }
 
 /// Paints `area` of the surface: on it, or into the picture that is kept.
-priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: Lens, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: Lens, now: u64) needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+    s.stand_center()
     let window = s.pane.view.drawer.panel.window
     let edges: [i64; 2] = [lens.row(window.y), lens.row(window.bottom())]
     let most = std.num.min(BAND, area.h)
@@ -488,7 +496,8 @@ priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: L
         let part = lens
         part.x -= area.x
         part.y -= y
-        s.brush.chest(mut s.band, s.pane.view, s.closet, part, y < edges[0])
+        s.frost.from(area.x, y)
+        s.brush.chest(mut s.band, mut s.frost, s.pane.view, s.closet, part, y < edges[0])
         if y >= edges[0] && y < edges[1] {
             if s.pane.view.glide.ghosts.len() > 0 {
                 if s.pane.veil.width != area.w || s.pane.veil.pixels.len() != s.band.pixels.len() { s.pane.veil = scootui.draw.layer.blank(area.w, s.band.pixels.len().to_i64() / (area.w * 4)) }

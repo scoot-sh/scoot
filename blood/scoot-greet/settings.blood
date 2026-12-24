@@ -118,7 +118,7 @@ priv fn words(table: str, e: toml.Entry, like: str, mut into: Vec<str>, mut note
     if good && all[0] != "" { into = all } else { notes.push("`${table}.${e.key}` must be a list of words, the program first, like [\"${like}\"]") }
 }
 
-priv fn fits(text: str, most: u64) -> bool { text != "" && text.len() <= most && scootkit.entry.clean(text) == text }
+priv fn fits(text: str, most: u64) -> bool { text != "" && text.len() <= most && !scootkit.entry.has_control(std.bytes.of_str(text)) }
 
 /// A key somebody wrote, fit for a note.
 priv fn quoted(key: str) -> str {

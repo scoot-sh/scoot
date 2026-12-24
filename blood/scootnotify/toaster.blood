@@ -23,7 +23,7 @@ pub fn Toaster.new() -> Toaster { Toaster { size: (0, 0) } }
 pub fn Toaster.shows(t: Toaster) -> bool { t.surface != 0 }
 
 /// Shows `toast`; says why it cannot.
-pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Host } {
+pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Fs } {
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "no toast surface: no font (${why})" }
     if s.sh.outputs.len() == 0 { return "no toast surface: the compositor has no output" }
     let shape = toast.lay(s.closet.look, mut s.brush.text)
@@ -103,7 +103,7 @@ priv fn Screen.unpop(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages
 
 /// Moves it along, draws it if that is owed, and takes it away when its time is
 /// over.
-pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
     let id = s.toaster.surface
     if id == 0 { return }
     if s.toaster.stay is .In(_) && now >= s.toaster.until { s.toaster.stay = .Out(now) }

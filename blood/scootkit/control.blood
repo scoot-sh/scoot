@@ -45,8 +45,7 @@ priv struct Conn {
 
 pub struct Server {
     pub listener: i32
-    priv path: str
-    priv lock: i32
+    priv held: scootkit.claim.Held
     priv conns: Vec<Conn>
     /// Accepting failed for want of descriptors: not asked again until the
     /// clock's next tick, or poll would spin on it.
@@ -85,25 +84,20 @@ priv fn display_name(value: str) -> str {
 /// who is running; a dead daemon's socket is replaced, a live one's or
 /// anything that is no socket never is.
 pub fn Server.claim(app: str, path: str) -> Server needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
-    // Beside the socket, whatever that is called.
-    let lock_path = if path.ends_with(".sock") { "${path[..path.len() - 5]}.lock" } else { "${path}.lock" }
-    let lock = try { std.os.into_raw(std.os.lock_file(lock_path)?) } catch {
-        std.os.Errno { code } => {
-            if code == std.os.EAGAIN { fail Unusable { why: "a ${app} is already running for this display (it holds ${lock_path})" } }
-            fail Unusable { why: "cannot lock ${lock_path}: ${std.os.Errno.message(std.os.Errno { code })}" }
-        }
+    let held = scootkit.claim.take(.Daemon, path, "", || false) catch { scootkit.claim.Refused { why } => fail Unusable { why: refusal(why, app, path) } }
+    // A daemon is never sent to somebody else's.
+    let .Some(held) = held else { fail Unusable { why: refusal(.Listened, app, path) } }
+    Server { listener: held.listener, held, conns: [], tired: false }
+}
+
+priv fn refusal(why: scootkit.claim.Why, app: str, path: str) -> str {
+    match why {
+        .Held | .Silent => "a ${app} is already running for this display (it holds ${scootkit.claim.lock_path(path)})"
+        .Listened => "something already listens on ${path}"
+        .NotSocket => "${path} exists and is not a socket"
+        .Failed { step: .Lock, code } => "cannot lock ${scootkit.claim.lock_path(path)}: ${std.os.Errno.message(std.os.Errno { code })}"
+        .Failed { code, .. } => "cannot listen on ${path}: ${std.os.Errno.message(std.os.Errno { code })}"
     }
-    let other = try { !(std.sys.Fs.stat(path)?.kind is .Other) } catch { std.sys.IoError { .. } => false }
-    if other { fail Unusable { why: "${path} exists and is not a socket" } }
-    let answers = try {
-        std.os.close_quiet(std.os.unix_connect_nonblocking(path)?)
-        true
-    } catch { std.os.Errno { code } => code == std.os.EAGAIN || code == std.os.EINPROGRESS }
-    if answers { fail Unusable { why: "something already listens on ${path}" } }
-    let listener = try { listen(path)? } catch {
-        std.os.Errno { code } => fail Unusable { why: "cannot listen on ${path}: ${std.os.Errno.message(std.os.Errno { code })}" }
-    }
-    Server { listener, path: path.clone(), lock, conns: [], tired: false }
 }
 
 /// Listens at `path`, for this user alone. Made private under another name,
@@ -124,9 +118,7 @@ pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { 
 /// Stops listening: the socket file goes first, while the lock still keeps
 /// another daemon from having bound the name, and the clients last.
 pub fn Server.release(mut s: Server) needs { std.os.Libc } {
-    std.os.unlink_quiet(s.path)
-    std.os.close_quiet(std.os.from_raw(s.listener))
-    std.os.close_quiet(std.os.from_raw(s.lock))
+    s.held.release()
     for c in mut s.conns { c.dead = true }
     s.reap()
 }

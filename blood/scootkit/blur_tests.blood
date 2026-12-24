@@ -1,0 +1,32 @@
+/// The quick blur is the plain one: each pass a mean of all there is around a pixel.
+namespace scootkit.blur
+
+priv fn plainly(px: [u8], step: i64, w: i64, h: i64, radius: i64) -> Vec<u8> {
+    let now = px.to_vec()
+    for _ in 0..3u64 { for down in [false, true] {
+        let was = now.clone()
+        for y in 0..h { for x in 0..w { for c in 0..step {
+            let sum: i64 = 0
+            for k in 0 - radius..radius + 1 {
+                let (at_x, at_y) = if down { (x, std.num.clamp(y + k, 0, h - 1)) } else { (std.num.clamp(x + k, 0, w - 1), y) }
+                sum += was[((at_y * w + at_x) * step + c).to_u64()].to_i64()
+            }
+            now[((y * w + x) * step + c).to_u64()] = ((sum + radius) / (2 * radius + 1)).to_u8()
+        } } }
+    } }
+    now
+}
+
+test "any picture is blurred as the plain way does it, however small it is" {
+    verify.property(seed: 5, trials: 400) { mut t =>
+        let (step, w, h) = (1 + t.pick(4), 1 + t.pick(14), 1 + t.pick(14))
+        let radius = t.pick(if t.pick(5) == 0 { 129 } else { 9 })
+        let px: Vec<u8> = []
+        let kind = t.pick(3)
+        for _ in 0..step * w * h { px.push(if kind == 0 { 255 } else if kind == 1 { (t.pick(2) * 255).to_u8() } else { t.pick(256).to_u8() }) }
+        let want = plainly(px, step.to_i64(), w.to_i64(), h.to_i64(), radius.to_i64())
+        boxes(mut px, step, w, h, radius)
+        if px != want { std.r#test.fail_msg("${w} by ${h}, ${step} bytes, radius ${radius}") }
+        true
+    }
+}

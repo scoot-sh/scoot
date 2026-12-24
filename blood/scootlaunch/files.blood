@@ -46,7 +46,7 @@ pub fn Places.of(lenient: bool) -> Places needs { std.sys.Env } {
     p.taste.lenient = lenient
     for v in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         let raw = std.sys.Env.var(v) ?? ""
-        if raw != "" { p.taste.locale = scootkit.desktop.Locale.of(raw); break }
+        if raw != "" { p.taste.locale = scootkit.entry.Locale.of(raw); break }
     }
     p
 }
@@ -85,7 +85,7 @@ pub fn index(p: Places) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
         if ids.contains(f.id) { ix.notes.push("${f.path}: id `${f.id}` already indexed, the first wins"); continue }
         ids.insert(f.id.clone(), true)
         let n = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
-        let file = scootkit.desktop.read(bytes.view_range(0, n)) catch { scootkit.desktop.Unfit { why } => { ix.notes.push("${f.path}: ${why}, skipped"); continue } }
+        let file = scootkit.entry.Entry.parse(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
         let made = scootlaunch.entry.make(file, f.id, f.path, p.taste, mut ix.notes, { try_exec => runs(try_exec, p.programs) })
         if made is .Some(e) { ix.entries.push(move e) }
     }

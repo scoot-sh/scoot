@@ -97,7 +97,7 @@ pub fn Service.look(mut s: Service, now: Now) needs { Zone } {
 }
 
 /// Answers one call.
-pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone, Kin } {
+pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone } {
     // It says itself that it will not hear an answer.
     let mute = e.m.flags & 1 != 0
     if !c.is(e.m.path, PATH) { return c.refuse(e, NO_OBJECT, "") }
@@ -161,7 +161,7 @@ priv fn Service.sender(mut s: Service, name: [u8]) -> u64 {
     s.known.len() - 1
 }
 
-priv fn Service.take_in(mut s: Service, mut c: dbus.Conn, move a: Arrival, move from: dbus.Caller, mute: bool, now: Now) needs { Zone, Kin } {
+priv fn Service.take_in(mut s: Service, mut c: dbus.Conn, move a: Arrival, move from: dbus.Caller, mute: bool, now: Now) needs { Zone } {
     let i = s.sender(from.name)
     s.known[i].app = a.note.app.clone()
     s.look(now)
