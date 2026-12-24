@@ -1,0 +1,393 @@
+/// The X server's process. It costs two sockets until the first X program
+/// connects to one of them: only then does Xwayland start, with that program
+/// waiting in line. What it says goes to `xwm`, and copies between X and the
+/// others go through pipes here.
+namespace scoot.server
+
+/// Something of the X server's that can be read, written or waited for.
+@derive(Copy, Eq)
+pub enum Xpart {
+    /// An X program knocks, and no X server is there yet.
+    Knock
+    /// It says that it is ready.
+    Ready
+    /// The window manager's connection.
+    Wire
+    Ended
+    /// A copy, by its number.
+    Flow(u32)
+    /// Something took too long.
+    Late
+}
+
+/// A copy, and the end of the pipe a Wayland client has the other one of.
+@derive(Copy, Eq)
+priv struct Flow {
+    id: u32
+    fd: i32
+    /// X gives the bytes; else it gets them.
+    from_x: bool
+    /// How much of the piece at hand is written.
+    at: u64 = 0
+}
+
+pub struct Xserver {
+    priv life: scoot.xlife.Life = scoot.xlife.Life {}
+    /// Its display's number, unless the life is over.
+    priv number: i32 = 0
+    /// The socket with a name in the file system, and that without.
+    priv doors: [i32; 2] = [-1; 2]
+    priv child: scootkit.proc.Child = scootkit.proc.Child.none()
+    priv wire: i32 = -1
+    /// Where it writes a line once it is up.
+    priv ready: i32 = -1
+    priv sent: u64 = 0
+    priv stuck: bool = false
+    priv flows: Vec<Flow> = []
+    priv buffer: Vec<u8> = []
+}
+
+fn Xserver.none() -> Xserver { Xserver {} }
+
+const X_FOLDER: str = "/tmp/.X11-unix"
+/// What may wait for a server that reads nothing.
+const X_BACKLOG: u64 = 4 << 20
+const X_PIECE: u64 = 65_536
+
+/// Who a process descends from, by what the system says.
+priv layer LiveKin: scoot.world.Kin needs { std.os.Libc } {
+    fn parent(pid: i32) -> i32 {
+        let all = std.bytes.Bytes.new()
+        std.os.read_file("/proc/${pid}/stat", mut all) catch { std.os.Errno { .. } => return 0 }
+        parent_in(all)
+    }
+}
+
+/// The fourth word; the second is in parentheses, and may hold any.
+fn parent_in(stat: [u8]) -> i32 {
+    let i = stat.len()
+    while i > 0 && stat[i - 1] != ')' { i -= 1 }
+    let words = std.text.split_whitespace(std.text.from_utf8_lossy(stat[i..]))
+    if words.len() < 2 { 0 } else { (scootctl.whole_of(words[1], 0x7fff_ffff) ?? 0).to_i32() }
+}
+
+/// Whether a program of this name can be run.
+priv fn can_run(name: str) -> bool needs { std.sys.Env, scootkit.sys.Sys } {
+    for dir in std.text.split(std.os.env("PATH") ?? "", ":") {
+        if dir.is_empty() { continue }
+        let path = std.bytes.of_str("${dir}/${name}")
+        path.push_byte(0)
+        if (scootkit.sys.Sys.access(path, 1) ?? -1) == 0 { return true }
+    }
+    false
+}
+
+/// Takes the first free display, so that programs started from now on find it.
+fn Server.open_x(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+    if !can_run("Xwayland") {
+        std.sys.Stdio.eprintln("scoot: could not start the Xwayland server (`Xwayland` must be on PATH and executable): no such program; continuing Wayland-only")
+        return
+    }
+    make_x_folder()
+    for n in 0i32..33 {
+        if !take_x_lock(n) { continue }
+        let near = "${X_FOLDER}/X${n}"
+        std.os.unlink_quiet(near)
+        let first = try { std.os.into_raw(std.os.unix_listen(near, 128)?) } catch { std.os.Errno { .. } => -1 }
+        let second = if first < 0 { -1 } else { listen_abstract(near) }
+        if second < 0 {
+            if first >= 0 { scoot.sys.close(first); std.os.unlink_quiet(near) }
+            std.os.unlink_quiet("/tmp/.X${n}-lock")
+            continue
+        }
+        s.xserver.number = n
+        s.xserver.life.phase = .Asleep
+        s.xserver.doors = [first, second]
+        s.told.push("DISPLAY=:${n}")
+        return
+    }
+    std.sys.Stdio.eprintln("scoot: could not start the Xwayland server: displays :0 to :32 are all taken; continuing Wayland-only")
+}
+
+/// Everyone's, but nobody can delete what is another's.
+priv fn make_x_folder() needs { std.os.Libc, scootkit.sys.Sys } {
+    let made = try { std.os.mkdir(X_FOLDER, 0x3ff)?; true } catch { std.os.Errno { .. } => false }
+    if !made { return }
+    let path = std.bytes.of_str(X_FOLDER)
+    path.push_byte(0)
+    let _ = scootkit.sys.Sys.chmod(path, 0x3ff) ?? 0
+}
+
+/// The lock file every X server keeps. One of a process that is gone is ours
+/// to take.
+priv fn take_x_lock(n: i32) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let path = "/tmp/.X${n}-lock"
+    for _ in 0..2 {
+        try {
+            let fd = std.os.open(path, std.os.O_CREAT | std.os.O_EXCL | std.os.O_WRONLY | std.os.O_CLOEXEC, 0x124)?
+            defer std.os.close_quiet(move fd)
+            let pid = "${scootkit.sys.Sys.getpid()}"
+            while pid.len() < 10 { pid = " ${pid}" }
+            std.os.write_all(fd, std.bytes.of_str("${pid}\n"))?
+            return true
+        } catch { std.os.Errno { code } => if code != std.os.EEXIST { return false } }
+        let had = std.bytes.Bytes.new()
+        std.os.read_file(path, mut had) catch { std.os.Errno { .. } => return false }
+        let pid = scootctl.whole_of(std.text.from_utf8_lossy(had.view_of()[0..std.num.min(had.len(), 11)]).trim(), 0x7fff_ffff) ?? 0
+        // What is no number may be a lock being written.
+        if pid == 0 { return false }
+        let there = try { let _ = scootkit.sys.Sys.kill(pid.to_i32(), 0)?; true } catch { std.os.Errno { code } => code != std.os.ESRCH }
+        if there { return false }
+        std.os.unlink_quiet(path)
+    }
+    false
+}
+
+priv fn listen_abstract(name: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } {
+    let address: Vec<u8> = [1, 0, 0]
+    address.push_bytes(std.bytes.of_str(name))
+    let fd = std.os.Libc.socket(1, 1 | 0x80000, 0) catch { std.os.Errno { .. } => return -1 }
+    try {
+        let _ = scootkit.sys.Sys.bind(fd, address, address.len().to_u32())?
+        let _ = std.os.Libc.listen(fd, 128)?
+        return fd
+    } catch { std.os.Errno { .. } => {} }
+    scoot.sys.close(fd)
+    -1
+}
+
+fn Xserver.is_up(x: Xserver) -> bool { x.life.is_running() }
+
+/// Starts it, with ends of ours to talk to it by.
+priv fn Server.start_x(mut s: Server) needs { Machine } {
+    let why: str = try {
+        let (ours, theirs) = scoot.sys.pair()?
+        let (wire, far) = scoot.sys.pair()?
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+        let (ready, line) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        for fd in [wire, ready, ours] { std.os.fcntl_nonblocking(fd, true) ?? () }
+        // It reads and writes these as it likes to: waiting for them.
+        for fd in [theirs, far] { std.os.fcntl_nonblocking(fd, false) ?? () }
+        let first = scootkit.proc.FILES
+        let env: Vec<str> = ["WAYLAND_SOCKET=${first}"]
+        for name in ["PATH", "XDG_RUNTIME_DIR"] { env.push("${name}=${std.os.env(name) ?? ""}") }
+        let argv: Vec<str> = ["Xwayland", ":${s.xserver.number}", "-verbose", "-rootless", "-terminate", "-wm", "${first + 1}", "-displayfd", "${first + 2}", "-listenfd", "${first + 3}", "-listenfd", "${first + 4}"]
+        let doors = s.xserver.doors
+        let code: i32 = try { s.xserver.child = scootkit.proc.seclude(argv, env, [theirs, far, line, doors[0], doors[1]])?; 0 } catch { std.os.Errno { code } => code }
+        for fd in [theirs, far, line] { scoot.sys.close(fd) }
+        if code != 0 {
+            for fd in [ours, wire, ready] { scoot.sys.close(fd) }
+            fail std.os.Errno { code }
+        }
+        let c = s.take(ours)
+        s.world.x.client = c
+        s.xserver.wire = wire
+        s.xserver.ready = ready
+        if c == scoot.world.NONE { "too many programs are connected" } else { "" }
+    } catch { std.os.Errno { code } => std.os.Errno.message(std.os.Errno { code }) }
+    if !why.is_empty() { s.end_x(why) }
+}
+
+/// The X server is gone, or is to go. What it showed is gone with it; the next
+/// X program to come starts another, unless that failed too often.
+priv fn Server.end_x(mut s: Server, why: str) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+    let was_ready = s.xserver.life.phase is .Up { .. }
+    let order = s.xserver.life.step(.Died, s.world.idle.now)
+    if !(order is .Nothing) { s.bring_down(order, was_ready, why) }
+}
+
+priv fn Server.bring_down(mut s: Server, order: scoot.xlife.Order, was_ready: bool, why: str) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+    let c = s.world.x.client
+    s.world.lose_x()
+    for p in s.world.x.pastes { scoot.sys.close(p.fd) }
+    s.world.x.pastes.clear()
+    if c != scoot.world.NONE { s.hang_up(c.to_u64()) }
+    s.drop_x_ends()
+    if s.xserver.child.pid != 0 {
+        // Waiting for it here could take the desktop along.
+        let _ = scootkit.sys.Sys.kill(0 - s.xserver.child.pid, 9) ?? 0
+        s.children.push(std.mem.replace(mut s.xserver.child, scootkit.proc.Child.none()))
+    }
+    let more = if order is .EndForGood { "the session continues Wayland-only" } else { "the next X program starts it again" }
+    if was_ready { std.sys.Stdio.eprintln("scoot: XWayland connection lost (${why}); ${more}") } else { std.sys.Stdio.eprintln("scoot: XWayland exited before it was ready (${why}); ${more}") }
+    if order is .EndForGood { s.shut_x_doors() }
+}
+
+priv fn Server.drop_x_ends(mut s: Server) needs { std.os.Libc } {
+    for f in s.xserver.flows { scoot.sys.close(f.fd) }
+    s.xserver.flows.clear()
+    for fd in [s.xserver.wire, s.xserver.ready] { if fd >= 0 { scoot.sys.close(fd) } }
+    s.xserver.wire = -1
+    s.xserver.ready = -1
+    s.xserver.sent = 0
+    s.xserver.stuck = false
+}
+
+/// Gives the display back.
+priv fn Server.shut_x_doors(mut s: Server) needs { std.os.Libc } {
+    if s.xserver.doors[0] < 0 { return }
+    for fd in s.xserver.doors { if fd >= 0 { scoot.sys.close(fd) } }
+    s.xserver.doors = [-1; 2]
+    std.os.unlink_quiet("${X_FOLDER}/X${s.xserver.number}")
+    std.os.unlink_quiet("/tmp/.X${s.xserver.number}-lock")
+    s.told.retain { t => !t.starts_with("DISPLAY=") }
+    s.xserver.life.phase = .Shut
+}
+
+/// The session ends, and it with it.
+fn Server.close_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
+    s.drop_x_ends()
+    for p in s.world.x.pastes { scoot.sys.close(p.fd) }
+    s.xserver.child.kill()
+    s.shut_x_doors()
+}
+
+fn Server.watch_x(mut s: Server, mut turn: scootkit.turn.Turn<Source>) {
+    if s.xserver.life.phase is .Shut { return }
+    if !s.xserver.is_up() {
+        for fd in s.xserver.doors { turn.on(fd, scootkit.turn.IN, .X(.Knock)) }
+        return
+    }
+    turn.on(s.xserver.child.ended, scootkit.turn.IN, .X(.Ended))
+    if s.xserver.life.deadline() is .Some(at) { turn.wake(.X(.Late), at) }
+    if s.xserver.ready >= 0 { turn.on(s.xserver.ready, scootkit.turn.IN, .X(.Ready)); return }
+    turn.on(s.xserver.wire, if s.xserver.stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .X(.Wire))
+    for f in s.xserver.flows {
+        // Even with nothing to write, word comes when the reader leaves.
+        if f.from_x { turn.on(f.fd, if s.world.x.wm.piece(f.id).is_empty() { 0 } else { scootkit.turn.OUT }, .X(.Flow(f.id))) } else if s.world.x.wm.has_room(f.id) { turn.on(f.fd, scootkit.turn.IN, .X(.Flow(f.id))) }
+    }
+    if s.world.x.wm.deadline() is .Some(at) { turn.wake(.X(.Late), at) }
+}
+
+fn Server.hear_x(mut s: Server, part: Xpart, how: u32) needs { Machine } {
+    match part {
+        .Knock => if s.xserver.life.step(.Knock, s.world.idle.now) is .Start { s.start_x() }
+        .Ready => {
+            let line: [u8; 32] = [0; 32]
+            let n = std.os.Libc.read(s.xserver.ready, mut line) catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+            if n <= 0 { s.end_x("it said nothing"); return }
+            if !line.any({ b => b == '\n' }) { return }
+            scoot.sys.close(s.xserver.ready)
+            s.xserver.ready = -1
+            if s.xserver.life.step(.Ready, s.world.idle.now) is .Greet { s.world.x.wm.greet() }
+        }
+        .Wire => if how & 0x19 != 0 { s.read_x() }
+        .Ended => if s.xserver.is_up() { s.read_x(); if s.xserver.is_up() { s.end_x("it ended") } }
+        .Flow(id) => if s.xserver.flows.find_index({ f => f.id == id }) is .Some(i) { if s.xserver.flows[i].from_x { s.pour(i, how) } else { s.draw(i) } }
+        .Late => {
+            let order = s.xserver.life.step(.Tick, s.world.idle.now)
+            if order is .End | .EndForGood { s.bring_down(order, false, "it took too long") }
+            if !(s.xserver.life.phase is .Up { .. }) { return }
+            s.world.x.wm.now = s.world.idle.now
+            s.world.x.wm.tick()
+        }
+    }
+}
+
+priv fn Server.read_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+    if s.xserver.wire < 0 { return }
+    if s.xserver.buffer.is_empty() { s.xserver.buffer = Vec.zeroed_u8(X_PIECE) }
+    let got = std.os.Libc.read(s.xserver.wire, mut s.xserver.buffer) catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+    if got <= 0 { s.end_x("it hung up"); return }
+    s.world.x.wm.now = s.world.idle.now
+    s.world.x.wm.hear(s.xserver.buffer[0..got.to_u64()])
+}
+
+/// Does what came of it, once all that was to be read is.
+fn Server.mind_x(mut s: Server) needs { Machine } {
+    if !s.xserver.is_up() { return }
+    if s.world.x.client == scoot.world.NONE { s.end_x("it broke the Wayland protocol"); return }
+    loop {
+        if s.world.x.wm.news.is_empty() && s.world.x.jobs.is_empty() && s.world.x.pastes.is_empty() { break }
+        // Whether a command still runs decides who may use its token.
+        if !s.world.x.wm.news.is_empty() { s.bury() }
+        provide { LiveKin } { s.world.hear_x() }
+        for p in std.mem.replace(mut s.world.x.pastes, []) {
+            std.os.fcntl_nonblocking(p.fd, true) ?? ()
+            s.xserver.flows.push(Flow { id: p.id, fd: p.fd, from_x: true })
+        }
+        for job in std.mem.replace(mut s.world.x.jobs, []) {
+            match job {
+                .Piece(id) => if s.xserver.flows.find_index({ f => f.id == id }) is .Some(i) { s.pour(i, 0) }
+                .Send(id) => s.fetch(id)
+                .Ended(id) => if s.xserver.flows.find_index({ f => f.id == id }) is .Some(i) {
+                    scoot.sys.close(s.xserver.flows[i].fd)
+                    let _ = s.xserver.flows.try_remove(i)
+                }
+                _ => {}
+            }
+        }
+    }
+    if s.world.x.wm.phase is .Ready { let _ = s.xserver.life.step(.Answered, s.world.idle.now) }
+    for line in s.world.x.said { std.sys.Stdio.eprintln("scoot: ${line}") }
+    s.world.x.said.clear()
+    if s.world.x.wm.phase is .Lost { s.end_x(s.world.x.wm.why.clone()) }
+}
+
+/// Writes what X gave to who asked for it.
+priv fn Server.pour(mut s: Server, i: u64, how: u32) needs { std.os.Libc } {
+    let f = s.xserver.flows[i]
+    // The reader left.
+    if how & 8 != 0 { s.world.x.wm.stop(f.id); return }
+    let end = s.world.x.wm.piece(f.id).len()
+    while f.at < end {
+        let n = std.os.Libc.write(f.fd, s.world.x.wm.piece(f.id)[f.at..end]) catch { std.os.Errno { code } => {
+            if code == std.os.EINTR { continue }
+            if code != std.os.EAGAIN { s.world.x.wm.stop(f.id); return }
+            0
+        } }
+        if n <= 0 { break }
+        f.at += n.to_u64()
+    }
+    if end > 0 && f.at == end { f.at = 0; s.world.x.wm.now = s.world.idle.now; s.world.x.wm.passed(f.id) }
+    s.xserver.flows[i] = f
+}
+
+/// Has a Wayland client write what an X client wants to a pipe.
+priv fn Server.fetch(mut s: Server, id: u32) needs { std.os.Libc, scootkit.sys.Sys } {
+    let ends: [u8; 8] = [0; 8]
+    let made = try { let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?; true } catch { std.os.Errno { .. } => false }
+    if !made { s.world.x.wm.stop(id); return }
+    let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+    std.os.fcntl_nonblocking(ours, true) ?? ()
+    if s.world.fetch_for_x(id, theirs) { s.xserver.flows.push(Flow { id, fd: ours, from_x: false }); return }
+    scoot.sys.close(ours)
+    scoot.sys.close(theirs)
+    s.world.x.wm.stop(id)
+}
+
+/// Reads some of it.
+priv fn Server.draw(mut s: Server, i: u64) needs { std.os.Libc } {
+    let f = s.xserver.flows[i]
+    if !s.world.x.wm.has_room(f.id) { return }
+    if s.xserver.buffer.is_empty() { s.xserver.buffer = Vec.zeroed_u8(X_PIECE) }
+    let n = std.os.Libc.read(f.fd, mut s.xserver.buffer) catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+    s.world.x.wm.now = s.world.idle.now
+    s.world.x.wm.give(f.id, s.xserver.buffer[0..std.num.max(n, 0).to_u64()])
+}
+
+/// Sends the X server what waits for it.
+fn Server.flush_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Stdio } {
+    let end = s.world.x.wm.out.bytes.len()
+    if s.xserver.wire < 0 || end == 0 { return }
+    let at = s.xserver.sent
+    while at < end {
+        let n = scootkit.sys.Sys.send(s.xserver.wire, s.world.x.wm.out.bytes.view_range(at, end), scootkit.sys.MSG_NOSIGNAL) catch { std.os.Errno { code } => {
+            if code == std.os.EINTR { continue }
+            if code != std.os.EAGAIN { s.end_x("it hung up"); return }
+            0
+        } }
+        if n <= 0 { break }
+        at += n.to_u64()
+    }
+    s.xserver.stuck = at < end
+    if at == end { s.world.x.wm.out.bytes.clear(); at = 0 }
+    if end - at > X_BACKLOG && at < end { s.end_x("it no longer reads"); return }
+    if at >= X_PIECE {
+        s.world.x.wm.out.bytes.copy_within(0, at, end - at)
+        s.world.x.wm.out.bytes.truncate(end - at)
+        at = 0
+    }
+    s.xserver.sent = at
+}

@@ -15,6 +15,10 @@ pub struct Drag {
     pub offer: u32 = NONE
     /// What the source could do when the offer last said so.
     pub actions: u32 = 0
+    /// An X client's, which goes on having the pointer; and whether the
+    /// button is up already.
+    pub x: bool = false
+    pub let_go: bool = false
 }
 
 const COPY: u32 = scoot.wl_data_device_manager.DND_ACTION_COPY
@@ -63,12 +67,19 @@ pub fn World.drag_to(mut w: World, time: u32) {
     w.seat.cursor = ARROW
     if d.client == NONE { return }
     let over = aim(mut w)
+    w.drag_onto(time, over)
+}
+
+/// What is dragged is over this surface now, or over none.
+fn World.drag_onto(mut w: World, time: u32, over: Spot) {
+    let .Some(d) = w.seat.drag else { return }
     let key = surface_key(w, over)
     if d.key != 0 && key != d.key {
         d = leave_drag(mut w, d)
         w.seat.drag = .Some(d)
     }
     if key == 0 { return }
+    if w.is_x(over.client) { w.drag_over_x(d, over, key); return }
     let (x, y) = (fixed(w.seat.x - w.seat.origin_x), fixed(w.seat.y - w.seat.origin_y))
     if d.key == 0 { enter_drag(mut w, d, over, key, x, y); return }
     let c = over.client
@@ -132,7 +143,7 @@ priv fn say_leave(mut w: World, c: u32) {
 /// Off the surface it was over. What was offered there is worth nothing now.
 priv fn leave_drag(mut w: World, d: Drag) -> Drag {
     let c = d.over.client
-    if c != NONE { say_leave(mut w, c) }
+    if c != NONE { say_leave(mut w, c); w.drag_leaves_x(d) }
     if d.offer != NONE {
         w.clients[c].offers[d.offer].open = false
         tell_action(mut w, d.from, 0)
@@ -142,6 +153,7 @@ priv fn leave_drag(mut w: World, d: Drag) -> Drag {
 
 priv fn tell_action(mut w: World, from: Pick, action: u32) {
     if !w.has_source(from) { return }
+    if w.is_x_source(from) { w.x_drag_wish(action); return }
     let to = w.to(from.client, w.clients[from.client].sources[from.source].object)
     scoot.wl_data_source.send_action(mut w.clients[from.client].out, to, action)
 }
@@ -174,6 +186,7 @@ pub fn World.drop_drag(mut w: World) {
     w.seat.drag = .None
     if d.client == NONE { return }
     let c = d.over.client
+    if w.is_x(c) { w.drop_on_x(d); return }
     if d.from.key == 0 {
         if c != NONE { for k in drag_devices(w, c) { let to = w.to(c, k.id); scoot.wl_data_device.send_drop(mut w.clients[c].out, to) } }
         let _ = leave_drag(mut w, d)
@@ -192,10 +205,22 @@ pub fn World.drop_drag(mut w: World) {
     }
     w.clients[c].offers[d.offer].dropped = true
     for k in drag_devices(w, c) { let to = w.to(c, k.id); scoot.wl_data_device.send_drop(mut w.clients[c].out, to) }
-    let to = w.to(d.from.client, w.clients[d.from.client].sources[d.from.source].object)
-    scoot.wl_data_source.send_dnd_drop_performed(mut w.clients[d.from.client].out, to)
+    w.tell_dropped(d.from)
     // The offer goes on until the client is done with it.
     say_leave(mut w, c)
+}
+
+fn World.tell_dropped(mut w: World, p: Pick) {
+    if !w.has_source(p) || w.is_x_source(p) { return }
+    let to = w.to(p.client, w.clients[p.client].sources[p.source].object)
+    scoot.wl_data_source.send_dnd_drop_performed(mut w.clients[p.client].out, to)
+}
+
+/// Whoever it was dropped on has all of it.
+fn World.tell_finished(mut w: World, p: Pick) {
+    if !w.has_source(p) || w.is_x_source(p) { return }
+    let to = w.to(p.client, w.clients[p.client].sources[p.source].object)
+    scoot.wl_data_source.send_dnd_finished(mut w.clients[p.client].out, to)
 }
 
 pub fn World.data_offer_request(mut w: World, c: u32, id: u32, place: u32, r: scoot.wl_data_offer.Request, body: [u8]) {
@@ -214,6 +239,7 @@ pub fn World.data_offer_request(mut w: World, c: u32, id: u32, place: u32, r: sc
             if !o.drag || !o.open || !w.has_source(o.from) { return }
             let mime = mime_type.of(body)
             w.clients[c].offers[place].accepted = w.has_type(o.from, mime)
+            if w.is_x_source(o.from) { return }
             let to = w.to(o.from.client, w.clients[o.from.client].sources[o.from.source].object)
             scoot.wl_data_source.send_target(mut w.clients[o.from.client].out, to, mime)
         }
@@ -223,8 +249,7 @@ pub fn World.data_offer_request(mut w: World, c: u32, id: u32, place: u32, r: sc
             if !o.dropped || !o.open { return }
             w.clients[c].offers[place].finished = true
             if !w.has_source(o.from) || !o.accepted { return }
-            let to = w.to(o.from.client, w.clients[o.from.client].sources[o.from.source].object)
-            scoot.wl_data_source.send_dnd_finished(mut w.clients[o.from.client].out, to)
+            if w.is_x_source(o.from) { w.x_drag_done(o.from, true, o.action) } else { w.tell_finished(o.from) }
         }
         .SetActions { dnd_actions, preferred_action } => {
             if o.finished { w.fail(c, id, scoot.wl_data_offer.ERROR_INVALID_FINISH, "it was finished"); return }

@@ -1,0 +1,110 @@
+<<<< wm.blood
+if more > MOST_WORDS {
+====
+if more > 0xffff_ffff {
+>>>>
+<<<< wm.blood
+    while w.next_ask < w.asks.len() && w.asks[w.next_ask].seq < seq {
+====
+    while false {
+>>>>
+<<<< wm.blood
+        // The server's own word, which no client can send.
+        if forged { return }
+
+====
+
+>>>>
+<<<< wm.blood
+            if !forged && w.unmaps.contains(w.seen) { return }
+
+====
+
+>>>>
+<<<< wm.blood
+if forged && w.windows[i].stand is .Framed(_) { take_down(mut w, window) }
+====
+
+>>>>
+<<<< wm.blood
+    if w.windows[i].stale & mark != 0 {
+====
+    if false {
+>>>>
+<<<< wm.blood
+    if count(w, id, false).0 >= MOST_WINDOWS {
+====
+    if false {
+>>>>
+<<<< wm.blood
+        w.out.plain(.Kill, id)
+
+====
+
+>>>>
+<<<< wm.blood
+            w.out.plain(.Destroy, frame)
+
+====
+
+>>>>
+<<<< wm.blood
+            w.stack.retain({ x => x != id })
+
+====
+
+>>>>
+<<<< wm.blood
+                w.out.reparent(id, w.root, at.x, at.y)
+
+====
+
+>>>>
+<<<< wm.blood
+    if w.focused == id { w.focused = 1 }
+
+====
+
+>>>>
+<<<< wm.blood
+if !w.windows[i].placed { w.windows[i].at = box_at(b, 12) }
+====
+w.windows[i].at = box_at(b, 12)
+>>>>
+<<<< wm.blood
+b[0] != 1 || b.len() < 40
+====
+b[0] != 1
+>>>>
+<<<< pick.blood
+        if owner != 0 && !ours { return }
+
+====
+
+>>>>
+<<<< pick.blood
+if w.picks.picks[k].round == key { targets(mut w, k, b) }
+====
+targets(mut w, k, b)
+>>>>
+<<<< pick.blood
+    if !w.picks.open { return }
+
+====
+
+>>>>
+<<<< pick.blood
+const PATIENCE: u64 = 30 * SECOND
+====
+const PATIENCE: u64 = 3000 * SECOND
+>>>>
+<<<< pick.blood
+kept.len() >= MOST_TYPES || 
+====
+
+>>>>
+<<<< pick.blood
+if w.picks.held[j].pick == k {
+====
+if false {
+>>>>
