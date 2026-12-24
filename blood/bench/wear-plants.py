@@ -5,12 +5,14 @@ import os, subprocess, sys
 top = os.path.abspath(sys.argv[1]); only = sys.argv[2] if len(sys.argv) > 2 else ''
 C, L, G, B = 'scootctl/looks/', 'scoot-look/', 'scootlaunch/looks/', 'scootbar/'
 PLANTS = [
-  (C + 'parcel.blood', 'members.len() > 4 * MOST_FILES', 'members.len() > 4000 * MOST_FILES', 'no room is kept for folders: a flood of them', 'equal'),
+  (C + 'parcel.blood', 'members.len() > 4 * MOST_FILES', 'members.len() > 4000 * MOST_FILES', 'no room is kept for folders: a flood of them'),
   (C + 'parcel.blood', 'if header.kind is .Regular && header.size > MOST_IMAGE', 'if header.kind is .Directory && header.size > MOST_IMAGE', 'a huge file is read before it is refused'),
   (C + 'parcel.blood', '.Symlink => fail no("refused: ${rel} is a symlink: ${ONLY}")', '.Symlink => continue', 'a symlink in a tar file is passed over in silence'),
+  (C + 'parcel.blood', "folder && raw[156] == '5'", "folder && raw[156] == '4'", 'a folder may say that it has bytes'),
+  (C + 'parcel.blood', "folder && raw[156] != '5'", "folder && raw[156] == '4'", 'a file whose name ends in a slash is a folder'),
   (C + 'parcel.blood', 'if inside || bytes.len() % 512 != 0', 'if bytes.len() % 512 != 0', 'a file cut at a block is taken as whole'),
   (C + 'parcel.blood', '        scootctl.Failed { why } => fail no(why)\n', '', 'why a file is refused is lost'),
-  (C + 'parcel.blood', 'header.path.replace("\\", "/")', 'header.path.clone()', 'a backslash is left as part of a name'),
+  (C + 'parcel.blood', r'header.path.replace("\\", "/")', 'header.path.clone()', 'a backslash is left as part of a name'),
   (C + 'repository.blood', '"120000"', '"120001"', 'a symlink in a repository is taken for a file'),
   (C + 'saves.blood', '0x8000', '0x10000', 'a folder that is gone is watched on'),
   (L + 'layer.blood', 'if r == .Bar && notes.len() > 0', 'if r == .Bar && notes.len() > 1', 'the bar takes a file with one fault'),
@@ -32,7 +34,7 @@ PLANTS = [
   (G + 'model.blood', 'while n > 0 && m.query[n] & 0xc0 == 0x80 { n -= 1 }', '', 'half a character is left in the filter'),
   (G + 'place.blood', 'std.num.clamp(r.wall - rows / 2, 0, r.walls - rows)', 'std.num.max(r.wall - rows / 2, 0)', 'rows run past the last wallpaper'),
   (G + 'place.blood', 'if i == focus { p.first } else { 0 }', 'p.first', 'a click takes another wallpaper'),
-  (G + 'trial.blood', 'if had == c { return }', 'if false { return }', 'pressing the same key again puts a trial off'),
+  (G + 'trial.blood', '&& had == c { return }', '&& false { return }', 'pressing the same key again puts a trial off'),
   (G + 'trial.blood', 'if c == w.worn { .None } else { c }', 'c', 'what is worn is tried again'),
   (G + 'ask.blood', '"cancel" | "close" => .Cancel', '"cancel" => .Cancel', 'close is not known'),
   (G + 'sample.blood', 'if bytes.len() - from < len { return .None }', '', 'a cut pixel map is read past its end'),

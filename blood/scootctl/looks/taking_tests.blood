@@ -57,7 +57,24 @@ test "a tar file gives its files and nothing that climbs, points or runs" {
     }
     let kinds: Vec<u8> = ['1', '2', '3', '4', '6']
     for kind in kinds { assert taken(packed([("preview.png", kind)])).ends_with("installed looks carry regular files only") }
-    for folder in ["src/", "../x/", "/x/"] { assert taken(packed([(folder.clone(), '5')])).contains("is not a directory a look uses") }
+    for folder in ["src/", "../x/", "/x/", "fonts//"] { assert taken(packed([(folder.clone(), '5')])).contains("is not a directory a look uses") }
+}
+
+test "a folder has no bytes and says that it is one" {
+    let b = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
+    b.append_cloned(block("fonts/", '5', 512, []))
+    assert taken(b) == "cannot read the tarball: the folder fonts/ says that it has bytes"
+    for kind in [0u8, '0'] {
+        let c = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
+        c.append_cloned(block("fonts/", kind, 0, []))
+        assert taken(c) == "refused: fonts/: file: path must be normalized: no `.`, `//` or trailing `/`"
+    }
+}
+
+test "no more folders than files come in" {
+    let many: Vec<(str, u8)> = []
+    for _i in 0..300 { many.push(("fonts/", '5')) }
+    assert taken(packed(many)) == "refused: more than 64 files: fonts/ does not fit"
 }
 
 test "one more file than there is room for refuses them all" {

@@ -50,7 +50,7 @@ test "states fade between two looks that have them, else they are there at once"
     let g = Glide.rest()
     let (none, dark, light) = (theme(10, 200), Theme { state: ladder(100), ..theme(10, 200) }, Theme { state: ladder(200), ..theme(30, 220) })
     let a = g.turn(none, light, hundred(), 0)
-    assert a.state.hover is .Some(h) && h.color.r == 200 && a.background.r == 10
+    assert a.state.hover is .Some(h) && h.color.r == 200 && h.alpha == 200 && a.background.r == 10
     let b = g.turn(dark, light, hundred(), 0)
     assert b.state.hover is .Some(h) && h.color.r == 100 && h.alpha == 100
     assert g.step(50 * MS) is .Some(t) && t.state.hover is .Some(h) && h.color.r > 100 && h.color.r < 200 && h.alpha == 150

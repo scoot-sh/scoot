@@ -106,7 +106,12 @@ pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed }
                     inside = true
                     // Room for the folders too; past that it is no look.
                     if members.len() > 4 * MOST_FILES { fail no("refused: more than ${MOST_FILES} files: ${header.path} does not fit") }
-                    members.push(Member { name: header.path.replace("\\", "/"), kind: header.kind })
+                    // The reader passes over two things: a folder that says it has
+                    // bytes, and a file whose name alone, by its slash, calls it one.
+                    let raw = r.buffer()[r.offset() - 512..r.offset()]
+                    let folder = header.kind is .Directory
+                    if folder && raw[156] == '5' && raw[124..136].any({ b => b != '0' && b != ' ' && b != 0 }) { fail no("cannot read the tarball: the folder ${header.path} says that it has bytes") }
+                    members.push(Member { name: header.path.replace("\\", "/"), kind: if folder && raw[156] != '5' { .Regular } else { header.kind } })
                     if header.kind is .Regular && header.size > MOST_IMAGE { fail no("refused: ${header.path} is ${header.size} bytes (over the ${MOST_IMAGE} byte cap)") }
                 }
                 .Data { at, len } => {
@@ -135,7 +140,7 @@ pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed }
         if within != "" && rel == "" { continue }
         match m.kind {
             .Directory => {
-                while rel.ends_with("/") { rel = rel[..rel.len() - 1].clone() }
+                if rel.ends_with("/") { rel = rel[..rel.len() - 1].clone() }
                 if rel != "" && rel != "." && rel != "fonts" && rel != "apps" { fail no("refused: ${rel}/ is not a directory a look uses (only fonts/ and apps/ install)") }
                 continue
             }
