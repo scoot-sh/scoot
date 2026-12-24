@@ -130,7 +130,7 @@ priv fn answers(mut c: scootlock.checker.Checker) -> bool needs { std.os.Libc, s
 }
 
 /// Loads what the screen is drawn with.
-priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let loaded = scootui.draw.look.Look.load()
     for note in loaded.notes { warn("look: ${note}") }
     l.kit.look = loaded.look.clone()
@@ -182,7 +182,7 @@ priv fn Locker.heed(mut l: Locker, output: u32) {
 /// The card is to be painted again, wherever it is.
 priv fn Locker.recard(mut l: Locker) { for v in mut l.views { v.owes.card = true } }
 
-priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     if l.rules.next(now) is .Some(at) { l.turn.wake(.Rules, at) } else { l.turn.still(.Rules) }
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
@@ -224,7 +224,7 @@ priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.
     }
 }
 
-priv fn Locker.news(mut l: Locker, news: scootui.shell.News) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.news(mut l: Locker, news: scootui.shell.News) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
     match news {
         .Locked => {
@@ -265,7 +265,7 @@ priv fn Locker.news(mut l: Locker, news: scootui.shell.News) needs { std.sys.Clo
     }
 }
 
-priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let ctrl = l.shell.keyboard.ctrl()
     if keysym == scootui.keysyms.RETURN || keysym == scootui.keysyms.KP_ENTER {
         if !held { l.tell(.Enter, now) }
@@ -283,7 +283,7 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
 }
 
 /// Has the rules decide, and does what they say.
-priv fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let told = l.rules.step(move e, now)
     match move told {
         .Nothing => {}
@@ -317,7 +317,7 @@ priv fn Locker.open(mut l: Locker, move _yes: scootlock.checker.Yes) {
     l.end = .Some(UNLOCKED)
 }
 
-priv fn Locker.said(mut l: Locker, move said: scootlock.checker.Said) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.said(mut l: Locker, move said: scootlock.checker.Said) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let now = std.sys.Clock.now()
     match move said {
         .Ready => {}
@@ -337,7 +337,7 @@ priv fn Locker.said(mut l: Locker, move said: scootlock.checker.Said) needs { st
 }
 
 /// The checker is gone. The lock stays; the next Enter starts another.
-priv fn Locker.broke(mut l: Locker, why: str, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.broke(mut l: Locker, why: str, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     warn("the password checker is gone: ${why}")
     if !l.rules.checking() { return }
     l.tell(.Broke, now)
@@ -398,7 +398,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 priv const ROWS: i64 = 64
 
 /// Brings every output up to date, as far as each may be drawn on now.
-priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
     for v in l.views { if v.screen is .None || v.owes.card { owed = true } }
     if owed { l.compose(now) }
@@ -411,7 +411,7 @@ priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Clock, std.sys.E
 }
 
 /// Lays output `i` out for its size, if it has one.
-priv fn Locker.fit(mut l: Locker, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+priv fn Locker.fit(mut l: Locker, i: u64) needs { std.sys.Fs, std.os.Libc } {
     let .Some(size) = l.shell.size(l.views[i].surface) else { return }
     let scale = size.scale120 / 120
     let output = l.views[i].output
@@ -436,7 +436,7 @@ priv fn Locker.picture(l: Locker, output: u32) -> Option<scootui.draw.picture.Pi
     found.picture
 }
 
-priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let part = l.views[i].parts[p]
     if !l.shell.may(part) { return }
     let .Some(screen) = l.views[i].screen.take() else { return }
@@ -463,7 +463,7 @@ priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: 
 }
 
 /// Draws the ground, in strips straight into the compositor's memory.
-priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let surface = l.views[i].surface
     let .Some(size) = l.shell.size(surface) else { return }
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
