@@ -1,0 +1,124 @@
+/// Finds the picture an icon's name stands for, among the icon themes on disk:
+/// PNG files of the `hicolor` theme, or beside the themes. Names come from
+/// anyone on the bus, so nothing outside the theme's own directory is read.
+namespace scootbar.tray_theme
+
+const MAX_NAME: u64 = 128
+const MAX_FILE: u64 = 8_388_608
+const MAX_SIDE: u32 = 512
+/// The closest to the 24 pixels of a usual bar's icon first, the larger of two
+/// as close.
+const DIRS: [str; 9] = ["24x24", "22x22", "32x32", "16x16", "48x48", "64x64", "128x128", "256x256", "scalable"]
+
+/// Where icon themes are, by the environment.
+pub fn places() -> Vec<str> needs { std.sys.Env } {
+    let all: Vec<str> = []
+    let home = std.os.env("XDG_DATA_HOME") ?? ""
+    if home == "" {
+        let user = std.os.env("HOME") ?? ""
+        if user != "" { home = "${user}/.local/share" }
+    }
+    if home != "" { all.push("${home}/icons") }
+    let dirs = std.os.env("XDG_DATA_DIRS") ?? ""
+    if dirs == "" { dirs = "/usr/local/share:/usr/share" }
+    for d in dirs.split(":") { if d.starts_with("/") { all.push("${d}/icons") } }
+    all.push("/usr/share/pixmaps")
+    all
+}
+
+/// The file to look for; nothing for a name that is none, or names a kind of
+/// picture the bar does not read.
+priv fn file_name(name: [u8]) -> Option<str> {
+    let stem = if name.ends_with(b".png") { name[0..name.len() - 4] } else { name }
+    if name.ends_with(b".svg") || name.ends_with(b".xpm") || stem.ends_with(b".svg") || stem.ends_with(b".xpm") { return .None }
+    if stem.len() == 0 || stem.len() > MAX_NAME || stem[0] == '.' { return .None }
+    for c in stem { if c == '/' || c == '\\' || c == 0 { return .None } }
+    let s = stem.to_vec().to_str() catch { std.Malformed { .. } => return .None }
+    .Some("${s}.png")
+}
+
+/// Whether an item may name `dir` as a place of its icons.
+priv fn is_place(dir: [u8]) -> bool {
+    if dir.len() == 0 || dir.len() > 1024 || dir[0] != '/' || dir.find_byte(0, dir.len(), 0) < dir.len() { return false }
+    let at: u64 = 0
+    while at < dir.len() {
+        let end = dir.find_byte(at, dir.len(), '/')
+        if dir[at..end].eq(b"..") { return false }
+        at = end + 1
+    }
+    true
+}
+
+/// The icon called `name`: in `own`, the item's own place, else in `places`.
+pub fn load(name: [u8], own: [u8], places: [str]) -> Option<scootbar.tray_icon.Icon> needs { std.sys.Fs, std.os.Libc } {
+    let .Some(file) = file_name(name) else { return .None }
+    if is_place(own) && search(own.to_vec().to_str() ?? "", file) is .Some(icon) { return .Some(icon) }
+    for dir in places { if search(dir, file) is .Some(icon) { return .Some(icon) } }
+    .None
+}
+
+priv fn search(place: str, file: str) -> Option<scootbar.tray_icon.Icon> needs { std.sys.Fs, std.os.Libc } {
+    let base = real(place)
+    if base == "" { return .None }
+    for d in DIRS { if read(base, "${base}/hicolor/${d}/apps/${file}") is .Some(icon) { return .Some(icon) } }
+    read(base, "${base}/${file}")
+}
+
+/// Where a directory really is, or nothing.
+priv fn real(dir: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.os.open(dir, std.os.O_RDONLY | std.os.O_CLOEXEC | std.os.o_directory(), 0) catch { std.os.Errno { .. } => return "" }
+    defer std.os.close_quiet(move fd)
+    where_is(fd.borrow().raw_fd())
+}
+
+priv fn where_is(fd: i32) -> str needs { std.sys.Fs } { std.sys.Fs.read_link("/proc/self/fd/${fd}") ?? "" }
+
+/// Whether a file that really is at `at` may be shown for one looked for in
+/// `base`: it lies within, or in the Nix store. NixOS links every icon there,
+/// and what the store holds anyone may read and nobody change.
+pub fn may_show(base: str, at: str) -> bool {
+    at.starts_with(if base == "/" { "/" } else { "${base}/" }) || at.starts_with("/nix/store/")
+}
+
+/// Reads the file at `path`, if `may_show` allows where it really is. The
+/// opened file is asked that, so nothing can be swapped in between.
+priv fn read(base: str, path: str) -> Option<scootbar.tray_icon.Icon> needs { std.sys.Fs, std.os.Libc } {
+    // NONBLOCK, or a FIFO would hold the bar.
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { .. } => return .None }
+    defer std.os.close_quiet(move fd)
+    if !may_show(base, where_is(fd.borrow().raw_fd())) { return .None }
+    let size: u64 = try {
+        let s = std.sys.Fs.stat_fd(fd)?
+        if s.kind is .File { s.len } else { 0 }
+    } catch { std.sys.IoError { .. } => 0 }
+    if size == 0 || size > MAX_FILE { return .None }
+    let bytes: Vec<u8> = []
+    loop {
+        let n = bytes.read_from_fd_upto(fd, 65_536) catch { std.os.Errno { .. } => return .None }
+        if n == 0 { break }
+        if bytes.len() > MAX_FILE { return .None }
+    }
+    decode(bytes)
+}
+
+/// The picture in a PNG file, no larger than the bar keeps any.
+pub fn decode(file: [u8]) -> Option<scootbar.tray_icon.Icon> {
+    // The size is told before anything is unpacked.
+    if file.len() < 24 { return .None }
+    let (w, h) = (std.bytes.load_u32_be(file, 16), std.bytes.load_u32_be(file, 20))
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE { return .None }
+    let p = image.png_decode(file, image.Caps { max_pixels: MAX_SIDE.to_u64() * MAX_SIDE.to_u64() }, .Libpng) catch { _ => return .None }
+    if p.w != w || p.h != h || p.pixels.len() != w.to_u64() * h.to_u64() * 4 { return .None }
+    let pixels = p.pixels.clone()
+    let i: u64 = 0
+    while i < pixels.len() {
+        let (r, g, b, a) = (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3])
+        pixels[i] = scootbar.tray_icon.premultiply(b, a)
+        pixels[i + 1] = scootbar.tray_icon.premultiply(g, a)
+        pixels[i + 2] = scootbar.tray_icon.premultiply(r, a)
+        i += 4
+    }
+    let icon = scootbar.tray_icon.Icon { width: w, height: h, pixels }
+    if icon.side() > scootbar.tray_icon.MAX_KEPT { icon = icon.fit(scootbar.tray_icon.MAX_KEPT) }
+    .Some(icon)
+}

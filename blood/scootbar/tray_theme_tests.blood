@@ -1,0 +1,94 @@
+namespace scootbar.tray_theme
+
+priv fn png(side: u32, grey: u8) -> Vec<u8> {
+    let p: Vec<u8> = []
+    for _ in 0..side * side { p.push_bytes([grey, grey, grey, 255]) }
+    image.png_encode(image.Image { w: side, h: side, pixels: p }) ?? []
+}
+
+priv fn put(path: str, d: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, d.to_vec())?
+}
+
+/// What came of a search: the picture's grey, or -1.
+priv fn found(name: str, own: str, places: [str]) -> i64 needs { std.sys.Fs, std.os.Libc } {
+    let .Some(i) = load(std.bytes.of_str(name), std.bytes.of_str(own), places) else { return -1 }
+    i.pixels[0].to_i64()
+}
+
+test "an icon is looked for in order, and nowhere else" {
+    provide { std.sys.Host } {
+        provide { std.os.Libc } {
+            let t = std.r#test.TempDir.with_prefix("theme")?
+            defer std.r#test.TempDir.close_quiet(move t)
+            let d = t.path().clone()
+            put("${d}/a/hicolor/22x22/apps/x.png", png(22, 1))?
+            put("${d}/a/hicolor/24x24/apps/x.png", png(24, 2))?
+            put("${d}/a/hicolor/scalable/apps/s.png", png(10, 3))?
+            put("${d}/a/flat.png", png(100, 4))?
+            put("${d}/b/hicolor/24x24/apps/x.png", png(24, 5))?
+            put("${d}/b/only.png", png(8, 6))?
+            put("${d}/own/x.png", png(8, 7))?
+            put("${d}/huge/x.png", png(513, 8))?
+            put("${d}/bad/x.png", b"no picture at all, but long enough")?
+            put("${d}/secret.png", png(8, 9))?
+            std.sys.Fs.symlink("${d}/secret.png", "${d}/a/link.png")?
+            std.sys.Fs.symlink("${d}/b", "${d}/linked")?
+            // Not through a directory that leads out, but by a link that stays.
+            put("${d}/out/apps/o.png", png(8, 10))?
+            std.sys.Fs.make_dir_all("${d}/c/hicolor")?
+            std.sys.Fs.symlink("${d}/out", "${d}/c/hicolor/24x24")?
+            std.sys.Fs.symlink("${d}/a/flat.png", "${d}/a/near.png")?
+            assert found("o", "", ["${d}/c"]) == -1 && found("near", "", ["${d}/a"]) == 4
+            // One that nobody writes to would hold the bar, if it were waited for.
+            let _ = std.sys.run_argvs([["mkfifo", "${d}/a/pipe.png"]], 1)?
+            assert std.sys.Fs.exists("${d}/a/pipe.png")? && found("pipe", "", ["${d}/a"]) == -1
+            let places = ["${d}/none", "${d}/a", "${d}/b"]
+            assert found("x", "", places) == 2 && found("x.png", "", places) == 2 && found("s", "", places) == 3 && found("flat", "", places) == 4 && found("only", "", places) == 6
+            assert found("x", "${d}/own", places) == 7 && found("only", "${d}/own", places) == 6
+            // A place may itself be a link; a file may not lead out of it.
+            assert found("only", "${d}/linked", []) == 6 && found("link", "", places) == -1
+            assert found("x", "${d}/huge", []) == -1 && found("x", "${d}/bad", []) == -1 && found("hicolor", "${d}/a", []) == -1
+            // Neither up nor along.
+            for name in ["../secret", "..", ".x", "", "b/only", "x.svg", "x.svg.png", "x.xpm"] { assert found(name, "", places) == -1 }
+            for own in ["${d}/own/../own", "own", "", "${d}/own/.."] { assert found("x", own, []) == -1 }
+            let i = load(b"flat", b"", places) ?? scootbar.tray_icon.Icon { width: 0, height: 0, pixels: [] }
+            assert i.width == scootbar.tray_icon.MAX_KEPT
+        }
+    }
+}
+
+test "names of files" {
+    let long = ""
+    for _ in 0..128u64 { long.push("n") }
+    assert file_name(std.bytes.of_str(long)) is .Some(_) && file_name(std.bytes.of_str("${long}n")) is .None && file_name(b"a\x00b") is .None && file_name(b"a\\b") is .None && file_name(b"\xff") is .None
+    assert file_name(b"a.b") == .Some("a.b.png")
+}
+
+test "a damaged picture is no picture, or a whole one" {
+    verify.property(seed: 95, trials: 800) { mut t =>
+        let d = png(12, 77)
+        for _ in 0..t.uint_span(1, 5) { d[t.pick(d.len())] = t.pick(256).to_u8() }
+        if t.pick(3) == 0 { d.truncate(t.pick(d.len())) }
+        let .Some(i) = decode(d) else { return true }
+        i.pixels.len() == i.width.to_u64() * i.height.to_u64() * 4 && i.side() <= scootbar.tray_icon.MAX_KEPT
+    }
+}
+
+test "colors are premultiplied, blue first" {
+    let d = image.png_encode(image.Image { w: 1, h: 1, pixels: [255, 100, 0, 128] })?
+    let i = decode(d) ?? scootbar.tray_icon.Icon { width: 0, height: 0, pixels: [] }
+    assert i.pixels == [0, 50, 128, 128]
+}
+
+test "a picture too wide is none, however few its pixels" {
+    let p: Vec<u8> = []
+    for _ in 0..513u64 { p.push_bytes([9, 9, 9, 255]) }
+    assert decode(image.png_encode(image.Image { w: 513, h: 1, pixels: p.clone() })?) is .None && decode(image.png_encode(image.Image { w: 1, h: 513, pixels: p })?) is .None
+}
+
+test "an icon may lie in its place or in the Nix store, nowhere else" {
+    assert may_show("/a", "/a/x.png") && may_show("/", "/x.png") && may_show("/run/icons", "/nix/store/abc-icons/x.png")
+    for at in ["", "/ab/x.png", "/a", "/home/x.png", "/nix/storex/x.png", "/nix/x.png", "/home/nix/store/x.png"] { assert !may_show("/a", at) }
+}

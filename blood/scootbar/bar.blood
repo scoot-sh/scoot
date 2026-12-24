@@ -54,6 +54,8 @@ const TITLE: u64 = scootbar.config.TITLE
 const MAP: u64 = scootbar.config.MAP
 const NET: u64 = scootbar.config.NET
 const EXIT: u64 = scootbar.config.EXIT
+const MEDIA: u64 = scootbar.config.MEDIA
+const TRAY: u64 = scootbar.config.TRAY
 
 /// The kinds of events there are to subscribe to.
 const MODULE: u32 = 1
@@ -64,7 +66,7 @@ const OUTPUT: u32 = 2
 @derive(Copy)
 priv struct Shown {
     layout: u64 = 0
-    revisions: [u64; 40] = [0; 40]
+    revisions: [u64; 48] = [0; 48]
     /// The module tinted under the pointer; -1 for none.
     lit: i64 = -1
 }
@@ -80,7 +82,7 @@ priv struct Buffer {
     shown: Shown = Shown {}
 }
 
-const NOWHERE: [scootbar.layout.Item; 40] = [scootbar.layout.Item { section: .Left, width: 0 }; 40]
+const NOWHERE: [scootbar.layout.Item; 48] = [scootbar.layout.Item { section: .Left, width: 0 }; 48]
 
 priv struct Output {
     id: u32
@@ -111,12 +113,12 @@ priv struct Output {
     device_scale: i64 = 0
     buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
     /// The placed modules, as `Config.places` lists them.
-    items: [scootbar.layout.Item; 40] = NOWHERE
+    items: [scootbar.layout.Item; 48] = NOWHERE
     /// What the modules say now; what the screen shows.
-    now: Shown = Shown { layout: 1, revisions: [1; 40] }
+    now: Shown = Shown { layout: 1, revisions: [1; 48] }
     seen: Shown = Shown {}
     /// The revisions subscribers know of.
-    told: [u64; 40] = [0; 40]
+    told: [u64; 48] = [0; 48]
     label: Vec<u8> = []
     handles: Vec<u32> = []
     active: Option<u64> = .None
@@ -182,6 +184,8 @@ priv struct Bar {
     light: scootbar.light.Light = scootbar.light.Light.off()
     network: scootbar.network.Network = scootbar.network.Network.off()
     power: scootbar.power.Power = scootbar.power.Power.off()
+    /// Media, bluetooth and the tray.
+    buses: scootbar.buses.Buses = scootbar.buses.Buses.off()
     windows: scootbar.windows.Windows = scootbar.windows.Windows.new()
     pace: scootbar.windows.Pace = scootbar.windows.Pace.new()
     /// Goes off when a title held back is due.
@@ -348,6 +352,10 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         for fd in [b.network.main, b.network.wifi, b.network.timer, b.network.menu.ended, b.flash] { let _ = b.waits.add(fd, 1) }
         for (fd, events) in b.power.waits() { let _ = b.waits.add(fd, events) }
         let _ = b.waits.add(b.power.late, 1)
+        for i in 0..scootbar.buses.FDS {
+            let (fd, events) = b.buses.fd(i)
+            let _ = b.waits.add(fd, events)
+        }
         for e in b.scripts {
             let (words, end) = e.fds()
             let _ = b.waits.add(words, 1)
@@ -398,11 +406,12 @@ priv fn Bar.sync(mut b: Bar, kind: Kind, owner: u32) {
 
 /// How many of what is waited for are always there; the config's modules,
 /// launched commands and clients follow.
-const OWN: u64 = 20
+const OWN: u64 = BUSES + scootbar.buses.FDS
+const BUSES: u64 = 20
 
 /// Starts what each placed module listens to. A module that cannot be is
 /// left out of the bar, with a word on why.
-priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let wanted = b.config.places.len()
     if b.slot(POWER) is .Some(slot) {
         if scootbar.battery.Battery.open(scootbar.battery.ROOT, b.config.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { b.battery = found.clone() } else {
@@ -428,6 +437,7 @@ priv fn Bar.open_modules(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys
             let _ = b.config.places.try_remove(slot)
         }
     }
+    b.buses = scootbar.buses.Buses.open([b.slot(MEDIA) is .Some(_), b.slot(MEDIA + 1) is .Some(_), b.slot(TRAY) is .Some(_)], b.config)
     if b.slot(MAP) is .Some(slot) {
         let path = scootkit.control.scoot_path() ?? ""
         b.minimap = scootbar.minimap.Minimap.open(path)
@@ -506,7 +516,7 @@ priv fn Bar.watch_charge(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.
     b.fine = !low
 }
 
-priv fn Bar.close_modules(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn Bar.close_modules(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     for e in mut b.scripts { e.close() }
     b.scripts.clear()
     b.bells.clear()
@@ -518,6 +528,8 @@ priv fn Bar.close_modules(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
     b.network = scootbar.network.Network.off()
     b.power.close()
     b.power = scootbar.power.Power.off()
+    b.buses.close()
+    b.look_at_buses([true, true, true])
     b.minimap.close()
     b.light = scootbar.light.Light.off()
     b.minimap = scootbar.minimap.Minimap.off()
@@ -622,6 +634,7 @@ priv fn Bar.modules_ready(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sy
         if b.power.ready(bus, seen, later) { b.look_at_power() }
     }
     if b.waits.ready(19) != 0 && b.power.too_late() { b.look_at_power() }
+    b.look_at_buses(b.buses.turn(b.waits, BUSES))
     if b.waits.ready(11) | b.waits.ready(12) | b.waits.ready(13) != 0 {
         if b.network.ready(b.waits.ready(11) != 0, b.waits.ready(12) != 0, b.waits.ready(13) != 0) { b.look_at_network() }
     }
@@ -636,6 +649,15 @@ priv fn Bar.modules_ready(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sy
     if changed {
         b.look_again()
         b.watch_charge()
+    }
+}
+
+/// Marks those of media, bluetooth and the tray that are `new`.
+priv fn Bar.look_at_buses(mut b: Bar, new: [bool; 3]) {
+    for i in 0..3u64 {
+        if !new[i] { continue }
+        b.buses.show(MEDIA + i, b.config, mut b.view)
+        b.showing(MEDIA + i)
     }
 }
 
@@ -1160,6 +1182,12 @@ priv fn Bar.by_itself(mut b: Bar, n: u64, m: u64, trigger: u64, steps: i64) -> s
         if trigger == scootbar.config.RIGHT { return b.launcher.launch(["scootnotify", "msg", "dnd", "toggle"], [], std.sys.Clock.now()) }
         return ""
     }
+    if scootbar.buses.is_here(m) {
+        let scale = b.outputs[n].device_scale
+        let from = if b.slot(m) is .Some(slot) { b.outputs[n].items[slot].span.lo } else { 0 }
+        let (action, arg) = b.buses.by_itself(m, trigger, b.at * scale / 120 - from - device(b.config.look.padding, scale), scootkit.art.side(b.em(scale)))
+        return if action == "" { "" } else { b.act(n, m, action, arg, steps) }
+    }
     if trigger == scootbar.config.UP || trigger == scootbar.config.DOWN {
         let up = trigger == scootbar.config.UP
         if m == MAP { return b.act(n, m, if up { "previous" } else { "next" }, .None, steps) }
@@ -1194,6 +1222,7 @@ priv fn Bar.act(mut b: Bar, n: u64, m: u64, action: str, arg: Option<i64>, steps
     if m == SPACES { return b.act_on_space(n, action, arg, steps) }
     if m == NET { return b.network.act(b.config.network, action, arg) }
     if m == EXIT { return b.act_on_power(action) }
+    if scootbar.buses.is_here(m) { return b.buses.act(m, action, arg, steps, b.config) }
     if m != LIGHT { return "no such action" }
     let why = b.light.act(b.config.light, action, arg, steps)
     b.look_again()
@@ -1400,6 +1429,7 @@ priv fn Bar.natural(mut b: Bar, n: u64, m: u64, height: i64, scale: i64) -> i64 
     let content = if m == SPACES { b.text.measure(b.outputs[n].label, em, false) }
         else if m == TIME { b.text.measure(b.clock, em, true) }
         else if m == MAP { b.minimap.width(b.config.map, b.outputs[n].title, scale) }
+        else if m == TRAY { b.buses.tray.width(scootkit.art.side(em)) }
         else {
             b.load(n, m)
             b.view.line(mut b.line)
@@ -1407,6 +1437,7 @@ priv fn Bar.natural(mut b: Bar, n: u64, m: u64, height: i64, scale: i64) -> i64 
         }
     if content == 0 { return 0 }
     if m == TITLE { content = std.num.min(content, device(b.config.title.max_width, scale)) + dot_room(b.view.hue, em) }
+    if m == MEDIA { content = std.num.min(content, device(b.config.media.max_width, scale)) }
     if m == SPACES { content += b.pill_room(n, height, scale) }
     if b.bell(m) is .Some(i) && b.badge(i, em, height) is .Some(g) { content += g.room(scootkit.art.side(em)) }
     content + device(b.config.look.padding, scale) * 2
@@ -1447,6 +1478,11 @@ priv fn Bar.paint_view(mut b: Bar, n: u64, m: u64, place: scootkit.tile.Span, si
             b.tile.pill(scootkit.tile.Span { lo: x, hi: x + side }, scootkit.tile.Span { lo: top, hi: top + side }, side / 2, b.hues.of(b.view.hue))
         }
         if room > 0 || whole > available { return b.text.draw(mut b.tile, b.line, size, x + room, baseline, false, ink, place) }
+    }
+    if m == MEDIA && b.view.text.len() > 0 {
+        // Cut to its width; a glyph before it goes first.
+        let room = std.num.max(place.hi - place.lo - pad * 2 - b.art_room(size), 0)
+        if b.text.measure(b.view.text, size, false) > room { b.text.cut(b.view.text, size, room, mut b.line) }
     }
     if b.view.art != scootbar.view.NO_ART { b.config.arts.draw(mut b.tile, b.view.art, scootkit.art.side(size), x, height, ink, place) }
     b.text.draw(mut b.tile, b.line, size, x + b.art_room(size), baseline, b.view.tabular, ink, place)
@@ -1627,6 +1663,8 @@ priv fn Bar.paint(mut b: Bar, n: u64, span: scootkit.tile.Span, shared: scootkit
             b.paint_spaces(n, place, size, pad, baseline)
         } else if m == MAP {
             b.paint_map(n, place.lo + pad)
+        } else if m == TRAY {
+            b.buses.tray.draw(mut b.tile, place.lo + pad, scootkit.art.side(size), place)
         } else if m == TIME {
             b.text.draw(mut b.tile, b.clock, size, place.lo + pad, baseline, true, b.ink(n, TIME, .Normal), place)
         } else if b.bell(m) is .Some(i) {
@@ -1844,6 +1882,8 @@ priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) needs { scootkit.sys.Sys, s
     b.reply.push_str(",\"text\":")
     if place.module == TIME { scootkit.text.quote(mut b.reply, b.clock) } else if place.module == SPACES { scootkit.text.quote(mut b.reply, b.outputs[n].label) } else {
         b.load(n, place.module)
+        // Asked, these tell what is so, not what is drawn.
+        if scootbar.buses.is_here(place.module) { b.buses.show(place.module, b.config, mut b.view) }
         scootkit.text.quote(mut b.reply, b.view.text)
     }
     if place.module == TIME || place.module == SPACES || place.module == MAP { b.view.clear() }
@@ -1864,6 +1904,7 @@ priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) needs { scootkit.sys.Sys, s
     if place.module == LIGHT { b.light.value(mut b.reply) }
     if place.module == NET { b.network.value(b.config.network, mut b.reply) }
     if place.module == EXIT { b.power.menu.value(b.config.power, b.power.scoot, mut b.reply) }
+    if scootbar.buses.is_here(place.module) { b.buses.value(place.module, mut b.reply) }
     if place.module == TITLE { b.windows.value(b.outputs[n].id, mut b.reply, mut b.line) }
     if place.module == MAP { b.minimap.value(b.outputs[n].title, mut b.reply) }
     if place.module == POWER { b.battery.value(mut b.reply) }
@@ -2000,7 +2041,7 @@ priv fn Bar.show(mut b: Bar, shown: bool) needs { std.os.Libc, scootkit.sys.Sys 
 }
 
 /// Reads the config again and lives by it. Refused, nothing changes.
-priv fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
+priv fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
     let old = b.config.look
     let config = settings(b.options, false, if old.follow_gap { old.margin[0] } else { scootbar.config.GAP })?
     if config.font != b.config.font {

@@ -1,0 +1,162 @@
+/// A bus for the tests: programs answer calls some time after they were made,
+/// and what they say arrives in the order in which it was said, as on a real
+/// one. It holds the wire's bytes, so the parsers are under test too.
+namespace scootbar.fake
+
+pub const US: str = ":1.7"
+
+/// A call of ours, as the bus sees it.
+pub struct Call {
+    pub serial: u32
+    pub to: str
+    pub path: str
+    pub interface: str
+    pub member: str
+    pub signature: str
+    pub body: Vec<u8>
+    /// It wants an answer.
+    pub open: bool
+}
+
+pub struct Bus {
+    pub c: dbus.Conn
+    /// Our calls that no one has taken yet, and messages on their way to us.
+    pub calls: Vec<Call> = []
+    pub wire: Vec<Vec<u8>> = []
+    /// Signals of ours, by name, and our answers: the signature, or an error's
+    /// name.
+    pub told: Vec<str> = []
+    pub answers: Vec<str> = []
+    pub bodies: Vec<Vec<u8>> = []
+    serial: u32 = 100
+}
+
+pub fn text(d: [u8]) -> str { std.text.from_utf8_lossy(d) }
+
+pub fn bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+
+/// A message as the bus passes it on: with its sender.
+pub fn packet(kind: u8, serial: u32, from: str, answers: u32, path: str, interface: str, member: str, error: str, signature: str, body: [u8]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.most = 8_000_000
+    w.begin(dbus.Head { kind, serial, path, interface, member, error, answers, to: from, signature })
+    // The writer has no sender to write, only a receiver: field 6, not 7.
+    let at = w.out.view_of().find(0, w.out.len(), b"\x06\x01s\x00")
+    w.out[at] = 7
+    w.raw(body)
+    let _ = w.end()
+    w.out.clone()
+}
+
+/// A bus that has let us in.
+pub fn Bus.new() -> Bus {
+    let b = Bus { c: dbus.Conn.new() }
+    b.c.now = 1000
+    let _ = b.c.feed(b"DATA\r\n") && b.c.next() is .None
+    let _ = b.c.feed(b"OK 0123\r\n") && b.c.next() is .None
+    let _ = b.c.feed(packet(dbus.RETURN, 1, dbus.BUS, 1, "", "", "", "", "s", one(US)))
+    let _ = b.c.next()
+    b.c.out.clear()
+    b
+}
+
+/// A body of one text; of three.
+pub fn one(s: str) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(s)
+    w.out.clone()
+}
+
+pub fn three(a: str, b: str, c: str) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(a)
+    w.text(b)
+    w.text(c)
+    w.out.clone()
+}
+
+/// A body that is an array of texts.
+pub fn list(all: [str]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    let a = w.array(4)
+    for s in all { w.text(s) }
+    w.close(a)
+    w.out.clone()
+}
+
+pub fn number(n: u32) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(n)
+    w.out.clone()
+}
+
+/// Takes what we wrote off the connection.
+pub fn Bus.collect(mut b: Bus) {
+    let at: u64 = 0
+    while at < b.c.out.out.len() {
+        let rest = b.c.out.out.view_range(at, b.c.out.out.len()).to_vec()
+        let len = dbus.message_len(rest).to_u64()
+        let d = rest.view_range(0, len)
+        at += len
+        let m = dbus.parse(d, false) ?? dbus.Message { kind: 0, flags: 0, serial: 0 }
+        must(m.kind != 0)
+        if m.kind == dbus.SIGNAL { b.told.push("${text(m.member.of(d))} ${if m.body.len() > 4 { text(m.body.of(d)[4..m.body.len() - 1]) } else { "" }}") }
+        else if m.kind == dbus.CALL {
+            b.calls.push(Call { serial: m.serial, to: text(m.destination.of(d)), path: text(m.path.of(d)), interface: text(m.interface.of(d)), member: text(m.member.of(d)), signature: text(m.signature.of(d)), body: m.body.of(d).to_vec(), open: m.flags & dbus.NO_REPLY == 0 })
+        } else {
+            b.answers.push(if m.kind == dbus.ERROR { text(m.error.of(d)) } else { text(m.signature.of(d)) })
+            b.bodies.push(m.body.of(d).to_vec())
+        }
+    }
+    b.c.out.clear()
+}
+
+pub fn Bus.send(mut b: Bus, kind: u8, from: str, answers: u32, path: str, interface: str, member: str, error: str, signature: str, body: [u8]) {
+    b.serial += 1
+    b.wire.push(packet(kind, b.serial, from, answers, path, interface, member, error, signature, body))
+}
+
+pub fn Bus.signal(mut b: Bus, from: str, path: str, interface: str, member: str, signature: str, body: [u8]) { b.send(dbus.SIGNAL, from, 0, path, interface, member, "", signature, body) }
+
+pub fn Bus.reply(mut b: Bus, from: str, to: Call, signature: str, body: [u8]) { b.send(dbus.RETURN, from, to.serial, "", "", "", "", signature, body) }
+
+pub fn Bus.refuse(mut b: Bus, from: str, to: Call, error: str) { b.send(dbus.ERROR, from, to.serial, "", "", "", error, "", []) }
+
+/// The bus tells that `name` has a new owner; "" is nobody.
+pub fn Bus.owner(mut b: Bus, name: str, old: str, new: str) { b.signal(dbus.BUS, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", three(name, old, new)) }
+
+/// Someone calls us.
+pub fn Bus.call(mut b: Bus, from: str, path: str, interface: str, member: str, signature: str, body: [u8]) { b.send(dbus.CALL, from, 0, path, interface, member, "", signature, body) }
+
+/// The next message arrives: the events it makes are in `c`. False if none is
+/// on its way.
+pub fn Bus.arrive(mut b: Bus) -> bool {
+    let .Some(d) = b.wire.try_remove(0) else { return false }
+    must(b.c.feed(d))
+    true
+}
+
+/// Stops the test where the bus itself is at fault, not what is tested.
+pub fn must(ok: bool) {
+    let fine: [bool; 1] = [ok]
+    let _ = fine[if ok { 0u64 } else { 1 }]
+}
+
+/// The oldest call to `member`, which must be there.
+pub fn Bus.taken(mut b: Bus, member: str) -> Call {
+    must(b.count(member) > 0)
+    b.take(member) ?? Call { serial: 0, to: "", path: "", interface: "", member: "", signature: "", body: [], open: false }
+}
+
+/// The oldest call to `member` not taken yet.
+pub fn Bus.take(mut b: Bus, member: str) -> Option<Call> {
+    let .Some(i) = b.calls.find_index({ c => c.member == member }) else { return .None }
+    b.calls.try_remove(i)
+}
+
+/// How many calls to `member` wait to be taken.
+pub fn Bus.count(b: Bus, member: str) -> u64 {
+    let n: u64 = 0
+    for c in b.calls { if c.member == member { n += 1 } }
+    n
+}

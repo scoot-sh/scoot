@@ -1,0 +1,506 @@
+/// The tray: the icons that programs put on the session bus
+/// (StatusNotifierItem), what is known of each, and which are shown. It does
+/// no input or output: messages go in, calls are written into the connection it
+/// is given, and icons that have only a name are asked for by `Item.want`.
+///
+/// Any program may say anything here. What is held is bounded, and a signal
+/// counts only from the connection that owns the item.
+namespace scootbar.tray
+
+pub const ITEM: str = "org.kde.StatusNotifierItem"
+const ITEM_FDO: str = "org.freedesktop.StatusNotifierItem"
+pub const WATCHER: str = "org.kde.StatusNotifierWatcher"
+pub const WATCHER_FDO: str = "org.freedesktop.StatusNotifierWatcher"
+pub const WATCHER_PATH: str = "/StatusNotifierWatcher"
+const ITEM_PATH: str = "/StatusNotifierItem"
+
+pub const MAX_ITEMS: u64 = 32
+/// Of one name, or registered by one connection.
+pub const MAX_PER_SERVICE: u64 = 8
+/// The most bytes kept of a title and the like.
+pub const MAX_FIELD: u64 = 128
+
+const RULES: [str; 6] = [
+    "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',path='/org/freedesktop/DBus'",
+    "type='signal',interface='org.kde.StatusNotifierItem'",
+    "type='signal',interface='org.freedesktop.StatusNotifierItem'",
+    "type='signal',interface='org.kde.StatusNotifierWatcher'",
+    "type='signal',interface='org.freedesktop.StatusNotifierWatcher'",
+    "type='signal',interface='com.canonical.dbusmenu'",
+]
+
+/// What a call was for.
+@derive(Copy, Eq)
+enum Ask {
+    /// For the watcher's name, and for its other one.
+    Name
+    OtherName
+    /// Who the other watcher is, and what it lists.
+    Keeper
+    List
+    Names
+    /// Of the item with this number, or of its menu.
+    Owner(u64)
+    State(u64)
+    Layout(u64)
+}
+
+/// The media module shares the connection and has the kinds below.
+const FIRST: u64 = 8
+
+fn Ask.token(a: Ask) -> u64 {
+    match a {
+        .Name => scootbar.asking.token(FIRST, 0)
+        .OtherName => scootbar.asking.token(FIRST + 1, 0)
+        .Keeper => scootbar.asking.token(FIRST + 2, 0)
+        .List => scootbar.asking.token(FIRST + 3, 0)
+        .Names => scootbar.asking.token(FIRST + 4, 0)
+        .Owner(n) => scootbar.asking.token(FIRST + 5, n)
+        .State(n) => scootbar.asking.token(FIRST + 6, n)
+        .Layout(n) => scootbar.asking.token(FIRST + 7, n)
+    }
+}
+
+fn ask(token: u64) -> Ask {
+    let (kind, n) = (scootbar.asking.kind(token) - FIRST, scootbar.asking.whom(token))
+    if kind == 0 { .Name } else if kind == 1 { .OtherName } else if kind == 2 { .Keeper } else if kind == 3 { .List }
+    else if kind == 4 { .Names } else if kind == 5 { .Owner(n) } else if kind == 6 { .State(n) } else { .Layout(n) }
+}
+
+/// Whether an answer with this token is the tray's.
+pub fn is_mine(token: u64) -> bool { scootbar.asking.kind(token) >= FIRST }
+
+@derive(Copy)
+pub struct Settings {
+    /// Scrolling up is positive and counted in eighths of a degree, as Qt does
+    /// it; else in steps, up negative, as GTK does.
+    pub qt: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Status { Passive, Active, NeedsAttention }
+
+pub fn Status.name(s: Status) -> str { match s { .Passive => "Passive", .Active => "Active", .NeedsAttention => "NeedsAttention" } }
+
+/// An icon known by its name only: to be looked up in `dir`, if any, and the
+/// themes, and given back with `found`.
+@derive(Eq)
+pub struct Want {
+    pub name: Vec<u8>
+    pub dir: Vec<u8> = []
+}
+
+pub struct Item {
+    /// Of its own, and a new one for a new owner, so an answer meant for an
+    /// earlier one finds nobody.
+    pub num: u64
+    /// The service and the path in one: how watchers name it.
+    pub id: Vec<u8>
+    pub service: Vec<u8>
+    pub path: Vec<u8>
+    /// The connection that registered it.
+    registrant: Vec<u8>
+    /// The connection that is the service; empty until the bus has told.
+    pub owner: Vec<u8> = []
+    /// One that says nothing of it is shown.
+    pub status: Status = .Active
+    pub title: Vec<u8> = []
+    pub tip_title: Vec<u8> = []
+    pub tip_text: Vec<u8> = []
+    /// The object that has its menu, if it has one.
+    pub menu: Vec<u8> = []
+    pub is_menu: bool = false
+    /// The smallest first.
+    pub icons: Vec<scootbar.tray_icon.Icon> = []
+    pub want: Option<Want> = .None
+    /// The icon at the sizes it was drawn in.
+    scaled: Vec<scootbar.tray_icon.Icon> = []
+    asking: scootbar.asking.Asking = .Known(.None)
+}
+
+pub fn Item.shown(i: Item) -> bool { i.status != .Passive && i.icons.len() > 0 }
+
+pub struct Tray {
+    /// Sorted by id.
+    pub items: Vec<Item> = []
+    /// We are the one programs register with; else `keeper` is, if known.
+    pub keeping: bool = false
+    keeper: Vec<u8> = []
+    /// The programs that show icons, ourselves first.
+    pub hosts: Vec<Vec<u8>> = []
+    listing: bool = false
+    nums: u64 = 0
+    /// Counts the changes; the count last settled; one that cannot wait.
+    rev: u64 = 0
+    seen: u64 = 0
+    at_once: bool = false
+    gate: scootbar.gate.Gate = scootbar.gate.Gate {}
+    full: bool = false
+    pub menu: scootbar.tray_menu.Menu = scootbar.tray_menu.Menu {}
+    /// Words for the log, taken by whoever holds this.
+    pub said: Vec<str> = []
+    scratch: Vec<u8> = []
+    parsed: dbus.item.Item = dbus.item.Item {}
+    rows: Vec<dbus.menu.Row> = []
+}
+
+/// The connection is made: asks to be the watcher, and finds out who else is.
+pub fn Tray.start(mut t: Tray, mut c: dbus.Conn) {
+    t.forget()
+    t.hosts.push(c.name.clone())
+    for rule in RULES { let _ = c.add_match(rule, .None) }
+    let _ = c.request_name(WATCHER, dbus.LET_REPLACE | dbus.NO_QUEUE, Ask.Name.token())
+    let _ = c.request_name(WATCHER_FDO, dbus.LET_REPLACE | dbus.NO_QUEUE, Ask.OtherName.token())
+}
+
+/// The connection is gone, and all that was known by it.
+pub fn Tray.forget(mut t: Tray) {
+    t.items.clear()
+    t.hosts.clear()
+    t.keeping = false
+    t.keeper.clear()
+    t.listing = false
+    t.full = false
+    t.menu.open = false
+}
+
+pub fn Tray.changed(mut t: Tray, at_once: bool) {
+    t.rev += 1
+    if at_once { t.at_once = true }
+}
+
+/// Takes in one event: an answer to a call of this module's, a signal, or a
+/// call to us.
+pub fn Tray.heard(mut t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    match e.what {
+        .Signal => t.signal(mut c, e)
+        .Call => t.serve(mut c, e)
+        .Reply => t.answered(mut c, e)
+        .Failed => t.failed(mut c, e)
+        .Lost => t.gave_up(e.token)
+        .LostSome => {
+            for i in mut t.items { i.asking.failed() }
+            t.menu.asking.failed()
+            t.listing = false
+        }
+        .Ready => {}
+    }
+}
+
+/// A call went without a usable answer. The item keeps what it last said.
+pub fn Tray.gave_up(mut t: Tray, token: u64) {
+    match ask(token) {
+        .Names => t.listing = false
+        .Layout(n) => t.menu_failed(n)
+        .State(n) => if t.by_num(n) is .Some(i) { t.items[i].asking.failed() }
+        .Name | .OtherName | .Keeper | .List | .Owner(_) => {}
+    }
+}
+
+priv fn Tray.failed(mut t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    let error = c.text(e.m.error)
+    match ask(e.token) {
+        .Name => {
+            t.said.push("the bus refused the watcher name (${std.text.from_utf8_lossy(error)}); hosting against another watcher if there is one")
+            t.keeping = false
+            let _ = c.find_owner(WATCHER, Ask.Keeper.token())
+        }
+        .Owner(n) => {
+            // Registered by a name that nobody has.
+            let none = b"NameHasNoOwner"
+            if error.len() >= none.len() && error[error.len() - none.len()..].eq(none) && t.by_num(n) is .Some(i) { t.drop(mut c, i) }
+        }
+        // It is no item.
+        .State(n) => if t.by_num(n) is .Some(i) { t.drop(mut c, i) }
+        .OtherName | .Keeper | .List | .Names | .Layout(_) => t.gave_up(e.token)
+    }
+}
+
+priv fn Tray.answered(mut t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    match ask(e.token) {
+        .Name => {
+            if !c.is(e.m.signature, "u") { return }
+            t.keeping = c.granted(e)
+            t.changed(true)
+            if t.keeping { t.find_items(mut c) } else { let _ = c.find_owner(WATCHER, Ask.Keeper.token()) }
+        }
+        .OtherName => {}
+        .Keeper => {
+            if dbus.read_owner(c.text(e.m.signature), d) is .Some(owner) {
+                let name = owner.of(d).to_vec()
+                t.follow(mut c, name)
+            }
+        }
+        .Names => {
+            t.listing = false
+            let found: Vec<Vec<u8>> = []
+            let _ = dbus.each_name(c.text(e.m.signature), d, |name| { if is_item_name(name) { found.push(name.to_vec()) } })
+            for name in found { t.add(mut c, name, ITEM_PATH, name) }
+        }
+        .List => t.listed(mut c, e)
+        .Owner(n) => {
+            if dbus.read_owner(c.text(e.m.signature), d) is .Some(owner) && t.by_num(n) is .Some(i) {
+                t.items[i].owner = owner.of(d).to_vec()
+                t.items[i].asking.mark()
+            }
+        }
+        .State(n) => t.told(c, n, e)
+        .Layout(n) => t.laid_out(c, n, e)
+    }
+}
+
+pub fn Tray.by_num(t: Tray, num: u64) -> Option<u64> { t.items.find_index({ i => i.num == num }) }
+
+/// Programs that were there before us have names that say so.
+priv fn is_item_name(name: [u8]) -> bool { name.starts_with(ITEM) || name.starts_with(ITEM_FDO) }
+
+pub fn Tray.find_items(mut t: Tray, mut c: dbus.Conn) { if !t.listing { t.listing = c.list_names(Ask.Names.token()) } }
+
+/// Another watcher keeps the items: shows them for it.
+pub fn Tray.follow(mut t: Tray, mut c: dbus.Conn, keeper: [u8]) {
+    if t.keeping || keeper.eq(c.name) { return }
+    t.keeper.clear()
+    t.keeper.push_bytes(keeper)
+    c.call(keeper, WATCHER_PATH, WATCHER, "RegisterStatusNotifierHost", "s", .None)
+    c.out.text(c.name)
+    let _ = c.end()
+    c.call(keeper, WATCHER_PATH, dbus.PROPERTIES, "Get", "ss", .Some(Ask.List.token()))
+    c.out.text(WATCHER)
+    c.out.text("RegisteredStatusNotifierItems")
+    let _ = c.end()
+}
+
+/// The other watcher's items, for all there are.
+priv fn Tray.listed(mut t: Tray, mut c: dbus.Conn, e: dbus.Event) {
+    if t.keeping || !c.is(e.m.sender, t.keeper) || !c.is(e.m.signature, "v") { return }
+    let d = c.text(e.m.body)
+    let r = dbus.Reader.new()
+    if !r.signature(d).of(d).eq(b"as") { return }
+    let ids: Vec<Vec<u8>> = []
+    let end = r.array(d, 4)
+    while r.more(end) {
+        let id = r.text(d).of(d)
+        // The path starts at the first slash: no name has one.
+        let slash = id.find_byte(0, id.len(), '/')
+        if ids.len() < 4 * MAX_ITEMS && slash < id.len() && dbus.is_bus_name(id[0..slash]) && dbus.is_path(id[slash..]) { ids.push(id.to_vec()) }
+    }
+    if !r.done(d) { return }
+    let i = t.items.len()
+    while i > 0 {
+        i -= 1
+        if !ids.any({ x => x.view_of().eq(t.items[i].id) }) { t.drop(mut c, i) }
+    }
+    for id in ids {
+        let slash = id.view_of().find_byte(0, id.len(), '/')
+        t.add(mut c, id.view_range(0, slash), id.view_range(slash, id.len()), id.view_range(0, slash))
+    }
+}
+
+/// Takes in the item at `path` of `service`, or reads it again if it is here.
+pub fn Tray.add(mut t: Tray, mut c: dbus.Conn, service: [u8], path: [u8], registrant: [u8]) {
+    let id = service.to_vec()
+    id.push_bytes(path)
+    if t.items.find_index({ i => i.id.view_of().eq(id) }) is .Some(i) { return t.items[i].asking.mark() }
+    let from_it: u64 = 0
+    for i in t.items { if i.service.view_of().eq(service) || i.registrant.view_of().eq(registrant) { from_it += 1 } }
+    if t.items.len() >= MAX_ITEMS || from_it >= MAX_PER_SERVICE {
+        if !t.full { t.said.push("ignoring `${std.text.from_utf8_lossy(id)}`: no room (at most ${MAX_ITEMS} items, ${MAX_PER_SERVICE} from one service)") }
+        t.full = true
+        return
+    }
+    let at: u64 = 0
+    while at < t.items.len() && scootbar.gate.before(t.items[at].id, id) { at += 1 }
+    t.nums += 1
+    if t.keeping { announce(mut c, "StatusNotifierItemRegistered", id) }
+    let unique = service[0] == ':'
+    t.items.insert(at, Item { num: t.nums, id: id.clone(), service: service.to_vec(), path: path.to_vec(), registrant: registrant.to_vec(), owner: if unique { service.to_vec() } else { [] } }) ?? ()
+    // What it says counts once it is known who it is.
+    if unique { t.items[at].asking.mark() } else { let _ = c.find_owner(service, Ask.Owner(t.nums).token()) }
+    t.changed(true)
+}
+
+pub fn announce(mut c: dbus.Conn, member: str, id: [u8]) {
+    c.signal("", WATCHER_PATH, WATCHER, member, "s")
+    c.out.text(id)
+    let _ = c.end()
+}
+
+/// Item `i` is gone, and its menu.
+pub fn Tray.drop(mut t: Tray, mut c: dbus.Conn, i: u64) {
+    let .Some(gone) = t.items.try_remove(i) else { return }
+    if t.menu.item == gone.num { t.menu.open = false }
+    if t.keeping { announce(mut c, "StatusNotifierItemUnregistered", gone.id) }
+    t.full = false
+    t.changed(true)
+}
+
+/// The answer to `GetAll`, from the item itself: the connection sees to that.
+/// One that is malformed changes nothing.
+priv fn Tray.told(mut t: Tray, c: dbus.Conn, num: u64, e: dbus.Event) {
+    let .Some(i) = t.by_num(num) else { return }
+    t.items[i].asking.answered()
+    let d = c.text(e.m.body)
+    if c.is(e.m.signature, "a{sv}") && dbus.item.read(d, mut t.parsed) { t.take(i, d) }
+}
+
+/// Takes over what `d` said of item `i`.
+priv fn Tray.take(mut t: Tray, i: u64, d: [u8]) {
+    let shown = t.items[i].shown()
+    let changed = false
+    if t.parsed.status is .Some(s) {
+        let word = s.of(d)
+        let status: Status = if word.eq(b"Active") { .Active } else if word.eq(b"NeedsAttention") { .NeedsAttention } else { .Passive }
+        if status != t.items[i].status { changed = true }
+        t.items[i].status = status
+    }
+    if t.parsed.title is .Some(s) && keep(mut t.items[i].title, mut t.scratch, s.of(d)) { changed = true }
+    if t.parsed.tooltip is .Some((title, text)) {
+        if keep(mut t.items[i].tip_title, mut t.scratch, title.of(d)) { changed = true }
+        if keep(mut t.items[i].tip_text, mut t.scratch, text.of(d)) { changed = true }
+    }
+    if t.parsed.menu is .Some(s) && s.len() <= MAX_FIELD && dbus.is_path(s.of(d)) && !t.items[i].menu.view_of().eq(s.of(d)) {
+        t.items[i].menu = s.of(d).to_vec()
+        changed = true
+    }
+    if t.parsed.is_menu is .Some(x) && x != t.items[i].is_menu {
+        t.items[i].is_menu = x
+        changed = true
+    }
+    let drawn = false
+    if t.parsed.has_pixmaps {
+        let icons = scootbar.tray_icon.convert(t.parsed.pixmaps, d)
+        drawn = icons.len() > 0
+        if t.items[i].picture(move icons) { changed = true }
+    }
+    // An icon by name only if there is none in the message.
+    if !drawn {
+        let name = t.parsed.icon
+        if t.items[i].status == .NeedsAttention && t.parsed.attention_icon is .Some(s) && s.len() > 0 { name = .Some(s) }
+        if name is .Some(s) {
+            // Too long to be a file's name: found nowhere, and not kept.
+            let n = if s.len() > 2 * MAX_FIELD { b"" } else { s.of(d) }
+            let want = Want { name: n.to_vec() }
+            if t.parsed.icon_dir is .Some(p) && p.len() <= dbus.MAX_PATH { want.dir = p.of(d).to_vec() }
+            t.items[i].want = .Some(want)
+        }
+    }
+    if changed { t.changed(shown != t.items[i].shown()) }
+}
+
+/// Keeps a cleaned `said` in `old`. Whether that is news.
+priv fn keep(mut old: Vec<u8>, mut scratch: Vec<u8>, said: [u8]) -> bool {
+    scratch.clear()
+    scootkit.text.push_clean(mut scratch, said, MAX_FIELD)
+    if old.view_of().eq(scratch) { return false }
+    old.clear()
+    old.push_bytes(scratch)
+    true
+}
+
+/// Takes `icons` for the item's. Whether they are others.
+priv fn Item.picture(mut i: Item, move icons: Vec<scootbar.tray_icon.Icon>) -> bool {
+    if i.icons == icons { return false }
+    i.icons = icons
+    i.scaled.clear()
+    true
+}
+
+/// What came of the `want` of item `num`. One not found hides the item.
+pub fn Tray.found(mut t: Tray, num: u64, move icon: Option<scootbar.tray_icon.Icon>) {
+    let .Some(i) = t.by_num(num) else { return }
+    let shown = t.items[i].shown()
+    let icons: Vec<scootbar.tray_icon.Icon> = []
+    if icon is .Some(x) { icons.push(x.clone()) }
+    if t.items[i].picture(move icons) { t.changed(shown != t.items[i].shown()) }
+}
+
+/// When this wants to be woken.
+pub fn Tray.due(t: Tray) -> Option<u64> {
+    let at = t.gate.held
+    for i in t.items { at = scootbar.gate.sooner(at, i.asking.due()) }
+    if t.menu.open { at = scootbar.gate.sooner(at, t.menu.asking.due()) }
+    at
+}
+
+/// Asks what is to be asked by now.
+pub fn Tray.wake(mut t: Tray, mut c: dbus.Conn) {
+    for i in mut t.items {
+        if !i.asking.ready(c.now) { continue }
+        i.asking.tried(c.now, c.get_all(i.service, i.path, ITEM, Ask.State(i.num).token()))
+    }
+    if t.menu.open && t.menu.asking.ready(c.now) { t.ask_layout(mut c, 0) }
+}
+
+/// Ends a turn at `now`. True if the module is to be drawn: at once when an
+/// icon comes or goes or the bus was `lost` with some, else ten times a second
+/// at most.
+pub fn Tray.settle(mut t: Tray, now: u64, lost: bool) -> bool {
+    let news = t.rev != t.seen
+    t.seen = t.rev
+    t.gate.pass(now, lost || std.mem.replace(mut t.at_once, false), news)
+}
+
+pub fn Tray.shown_count(t: Tray) -> u64 {
+    let n: u64 = 0
+    for i in t.items { if i.shown() { n += 1 } }
+    n
+}
+
+/// The room the icons take, each `side` wide.
+pub fn Tray.width(t: Tray, side: i64) -> i64 {
+    let n = t.shown_count().to_i64()
+    if n == 0 { 0 } else { n * side + (n - 1) * scootbar.tray_icon.gap(side) }
+}
+
+/// Draws the icons from `x`, in the middle of the tile's height, within
+/// `clip`.
+pub fn Tray.draw(mut t: Tray, mut tile: scootkit.tile.Tile, x: i64, side: i64, clip: scootkit.tile.Span) {
+    let top = (tile.height - side) / 2
+    let at = x
+    for i in 0..t.items.len() {
+        if !t.items[i].shown() { continue }
+        let s = t.items[i].scaled_to(side.to_u32())
+        t.items[i].scaled[s].draw(mut tile, at, top, clip)
+        at += side + scootbar.tray_icon.gap(side)
+    }
+}
+
+/// Where in `scaled` the icon is, `side` wide: fitted once for each size there
+/// is.
+priv fn Item.scaled_to(mut i: Item, side: u32) -> u64 {
+    if i.scaled.find_index({ s => s.width == side }) is .Some(at) { return at }
+    // Outputs of more scales than this take turns.
+    if i.scaled.len() >= 4 { i.scaled.clear() }
+    let best = scootbar.tray_icon.best(i.icons, side) ?? 0
+    i.scaled.push(i.icons[best].fit(side))
+    i.scaled.len() - 1
+}
+
+pub fn Tray.show(t: Tray, mut v: scootbar.view.View) {
+    v.clear()
+    v.mark = t.gate.count
+    for i in t.items {
+        if !i.shown() { continue }
+        let title = if i.title.len() > 0 { i.title.view_of() } else { i.tip_title.view_of() }
+        if title.len() == 0 { continue }
+        let comma: u64 = if v.tip.len() > 0 { 2 } else { 0 }
+        if v.tip.len() + comma + title.len() > scootkit.text.MAX_TEXT { break }
+        if comma > 0 { v.tip.push_str(", ") }
+        v.tip.push_bytes(title)
+    }
+}
+
+pub fn Tray.value(t: Tray, mut out: Vec<u8>) {
+    if t.items.len() == 0 { return }
+    out.push_str(",\"value\":{\"items\":[")
+    for n in 0..t.items.len() {
+        if n > 0 { out.push_byte(',') }
+        out.push_str("{\"id\":")
+        scootkit.text.quote(mut out, t.items[n].id)
+        out.push_str(",\"shown\":${t.items[n].shown()},\"status\":\"${t.items[n].status.name()}\",\"title\":")
+        scootkit.text.quote(mut out, t.items[n].title)
+        out.push_byte('}')
+    }
+    out.push_str("],\"watcher\":\"${if t.keeping { "owner" } else { "host" }}\"}")
+}

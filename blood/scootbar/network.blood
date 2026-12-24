@@ -9,7 +9,7 @@ pub struct Icon {
     pub art: u32 = 0xffffffff
 }
 
-priv fn Icon.none(i: Icon) -> bool { i.glyph == 0 && i.art == scootbar.view.NO_ART }
+pub fn Icon.none(i: Icon) -> bool { i.glyph == 0 && i.art == scootbar.view.NO_ART }
 
 @derive(Eq)
 pub struct Settings {

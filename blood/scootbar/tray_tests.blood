@@ -1,0 +1,654 @@
+namespace scootbar.tray
+
+/// What an item says of itself. What is `.None` is not said.
+pub struct Says {
+    pub status: Option<str> = .Some("Active")
+    pub title: str = ""
+    pub tip: Option<str> = .None
+    pub icon: Option<str> = .None
+    pub attention: Option<str> = .None
+    pub dir: Option<str> = .None
+    /// The sides and the grey of its pictures.
+    pub pictures: Vec<(u32, u8)> = []
+    pub menu: Option<str> = .None
+    pub is_menu: Option<bool> = .None
+}
+
+pub fn Says.all(s: Says) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    let all = w.array(8)
+    for (key, value) in [("Status", s.status.clone()), ("Title", .Some(s.title.clone())), ("IconName", s.icon.clone()), ("AttentionIconName", s.attention.clone()), ("IconThemePath", s.dir.clone())] {
+        if value is .Some(x) {
+            w.entry(key, "s")
+            w.text(x)
+            w.leave()
+        }
+    }
+    if s.tip is .Some(x) {
+        w.entry("ToolTip", "(sa(iiay)ss)")
+        w.enter()
+        w.text("")
+        let none = w.array(8)
+        w.close(none)
+        w.text(x)
+        w.text("more")
+        w.leave()
+        w.leave()
+    }
+    if s.pictures.len() > 0 {
+        w.entry("IconPixmap", "a(iiay)")
+        let a = w.array(8)
+        for (side, grey) in s.pictures {
+            w.enter()
+            w.i32(side.to_i32())
+            w.i32(side.to_i32())
+            let d: Vec<u8> = []
+            for _ in 0..side * side { d.push_bytes([255, grey, grey, grey]) }
+            w.bytes(d)
+            w.leave()
+        }
+        w.close(a)
+        w.leave()
+    }
+    if s.menu is .Some(x) {
+        w.entry("Menu", "o")
+        w.text(x)
+        w.leave()
+    }
+    if s.is_menu is .Some(x) {
+        w.entry("ItemIsMenu", "b")
+        w.bool(x)
+        w.leave()
+    }
+    w.close(all)
+    w.out.clone()
+}
+
+pub fn grey(title: str) -> Says { Says { title: title.clone(), pictures: [(4, 100)] } }
+
+pub struct Desk {
+    pub b: scootbar.fake.Bus
+    pub t: Tray = Tray {}
+}
+
+pub fn Desk.turn(mut d: Desk) {
+    while d.b.arrive() {}
+    d.act()
+}
+
+pub fn Desk.act(mut d: Desk) {
+    while d.b.c.next() is .Some(e) { d.t.heard(mut d.b.c, e) }
+    d.t.wake(mut d.b.c)
+    d.b.collect()
+}
+
+pub fn Desk.later(mut d: Desk, ms: u64) {
+    d.b.c.now += ms
+    d.turn()
+}
+
+pub fn desk() -> Desk {
+    let d = Desk { b: scootbar.fake.Bus.new() }
+    d.t.start(mut d.b.c)
+    d.b.collect()
+    d
+}
+
+/// We are the watcher, and nobody was there before.
+pub fn keeper() -> Desk {
+    let d = desk()
+    let q = d.b.taken("RequestName")
+    d.b.reply(dbus.BUS, q, "u", scootbar.fake.number(1))
+    d.turn()
+    let n = d.b.taken("ListNames")
+    d.b.reply(dbus.BUS, n, "as", scootbar.fake.list(["org.x.Y"]))
+    d.turn()
+    d
+}
+
+/// Another is, who has `items`.
+pub fn guest(items: [str]) -> Desk {
+    let d = desk()
+    let q = d.b.taken("RequestName")
+    d.b.reply(dbus.BUS, q, "u", scootbar.fake.number(3))
+    d.turn()
+    let o = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.2"))
+    d.turn()
+    let l = d.b.taken("Get")
+    scootbar.fake.must(l.to == ":1.2")
+    d.b.reply(":1.2", l, "v", ids(items))
+    d.turn()
+    d
+}
+
+pub fn ids(items: [str]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.variant("as")
+    let a = w.array(4)
+    for s in items { w.text(s) }
+    w.close(a)
+    w.out.clone()
+}
+
+pub fn Desk.registers(mut d: Desk, from: str, what: str) { d.b.call(from, WATCHER_PATH, WATCHER, "RegisterStatusNotifierItem", "s", scootbar.fake.one(what)) }
+
+/// The next item asked says `s`.
+pub fn Desk.says(mut d: Desk, s: Says) {
+    let q = d.b.taken("GetAll")
+    d.b.reply(q.to, q, "a{sv}", s.all())
+    d.turn()
+}
+
+pub fn Desk.item(mut d: Desk, from: str, path: str, s: Says) {
+    d.registers(from, path)
+    d.turn()
+    d.says(s)
+}
+
+pub fn Desk.news(mut d: Desk, from: str, path: str, s: Says) {
+    d.b.signal(from, path, ITEM, "NewIcon", "", [])
+    d.later(60)
+    d.says(s)
+}
+
+pub fn Desk.shows(d: Desk) -> str {
+    let v = scootbar.view.View {}
+    d.t.show(mut v)
+    "${d.t.shown_count()}: ${scootbar.fake.text(v.tip)}"
+}
+
+pub fn Desk.act_on(mut d: Desk, action: str, n: i64) -> str { d.t.act(mut d.b.c, action, .Some(n), 1, Settings {}, true) }
+
+test "it listens first, then asks to be the one items register with" {
+    let d = desk()
+    let members = ""
+    for c in d.b.calls { members.push("${c.member} ") }
+    assert members == "AddMatch AddMatch AddMatch AddMatch AddMatch AddMatch RequestName RequestName "
+    let q = d.b.taken("RequestName")
+    d.b.reply(dbus.BUS, q, "u", scootbar.fake.number(1))
+    d.turn()
+    assert d.t.keeping
+    // Items that were there before.
+    let n = d.b.taken("ListNames")
+    d.b.reply(dbus.BUS, n, "as", scootbar.fake.list([":1.1", "org.kde.StatusNotifierItem-7-1", "org.freedesktop.StatusNotifierItem-8-1", "org.kde.StatusNotifierWatcher"]))
+    d.turn()
+    assert d.t.items.len() == 2 && d.b.count("GetNameOwner") == 2 && d.b.count("GetAll") == 0
+    let o = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.8"))
+    d.turn()
+    // Named by its name, and only once its owner is known.
+    assert d.b.calls.any({ c => c.member == "GetAll" && c.to == "org.kde.StatusNotifierItem-7-1" && c.path == ITEM_PATH }) || d.b.calls.any({ c => c.member == "GetAll" && c.to == "org.freedesktop.StatusNotifierItem-8-1" })
+    let p = d.b.taken("GetNameOwner")
+    d.b.refuse(dbus.BUS, p, "org.freedesktop.DBus.Error.NameHasNoOwner")
+    d.turn()
+    assert d.t.items.len() == 1
+}
+
+test "an item registers by its path or its name" {
+    let d = keeper()
+    d.item(":1.5", "/a/b", grey("one"))
+    assert d.b.answers == [""] && d.b.told == ["StatusNotifierItemRegistered :1.5/a/b"] && d.shows() == "1: one"
+    d.registers(":1.6", "org.x.App")
+    d.turn()
+    let o = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.6"))
+    d.turn()
+    let q = d.b.taken("GetAll")
+    d.b.reply(":1.6", q, "a{sv}", grey("two").all())
+    d.turn()
+    assert d.shows() == "2: one, two" && d.t.items[1].id.view_of().eq(b"org.x.App/StatusNotifierItem")
+    // Again: read again, not twice there, not told again.
+    d.registers(":1.5", "/a/b")
+    d.later(60)
+    assert d.t.items.len() == 2 && d.b.count("GetAll") == 1 && d.b.told.len() == 2
+}
+
+test "what is no item, path or name is refused" {
+    let d = keeper()
+    for what in ["", "no name", "/bad//path", ":", "x"] {
+        d.registers(":1.5", what)
+        d.turn()
+        assert d.b.answers.pop()? == BAD && d.t.items.len() == 0
+    }
+    d.b.call(":1.5", WATCHER_PATH, WATCHER, "RegisterStatusNotifierItem", "u", scootbar.fake.number(1))
+    d.b.call(":1.5", WATCHER_PATH, WATCHER, "Nope", "", [])
+    d.b.call(":1.5", WATCHER_PATH, "a.b", "Nope", "", [])
+    d.b.call(":1.5", "/", WATCHER, "RegisterStatusNotifierItem", "s", scootbar.fake.one("/a"))
+    d.turn()
+    assert d.b.answers == [BAD, UNKNOWN, UNKNOWN, "org.freedesktop.DBus.Error.UnknownObject"] && d.t.items.len() == 0
+}
+
+test "it tells of itself, and of each item" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("one"))
+    d.b.answers.clear()
+    d.b.bodies.clear()
+    for (interface, property) in [(WATCHER, "RegisteredStatusNotifierItems"), (WATCHER_FDO, "IsStatusNotifierHostRegistered"), (WATCHER, "ProtocolVersion"), (WATCHER, "Nope"), ("a.b", "ProtocolVersion")] {
+        let w = dbus.Writer.new()
+        w.text(interface)
+        w.text(property)
+        d.b.call(":1.5", WATCHER_PATH, dbus.PROPERTIES, "Get", "ss", w.out)
+    }
+    d.b.call(":1.5", WATCHER_PATH, dbus.PROPERTIES, "GetAll", "s", scootbar.fake.one(WATCHER))
+    d.b.call(":1.5", WATCHER_PATH, dbus.PROPERTIES, "Get", "s", scootbar.fake.one(WATCHER))
+    d.b.call(":1.5", WATCHER_PATH, "org.freedesktop.DBus.Introspectable", "Introspect", "", [])
+    d.b.call(":1.5", WATCHER_PATH, "org.freedesktop.DBus.Peer", "Ping", "", [])
+    d.turn()
+    assert d.b.answers == ["v", "v", "v", UNKNOWN, UNKNOWN, "a{sv}", BAD, "s", ""]
+    assert d.b.bodies[0] == ids([":1.5/a"])
+    // A yes, as we are a host ourselves; and version 0.
+    assert d.b.bodies[1].view_of().ends_with([1, 0, 0, 0]) && d.b.bodies[2].view_of().ends_with([0, 0, 0, 0])
+    for name in ["RegisteredStatusNotifierItems", "IsStatusNotifierHostRegistered", "ProtocolVersion"] {
+        let at = d.b.bodies[5].view_of().find(0, d.b.bodies[5].len(), std.bytes.of_str(name))
+        assert at < d.b.bodies[5].len()
+    }
+    assert d.b.bodies[7].view_of().ends_with(b"</node>\x00")
+}
+
+test "hosts are known, once each, and told of" {
+    let d = keeper()
+    for from in [":1.5", ":1.5", ":1.6"] { d.b.call(from, WATCHER_PATH, WATCHER, "RegisterStatusNotifierHost", "s", scootbar.fake.one("x")) }
+    d.turn()
+    assert d.t.hosts.len() == 3 && d.b.told == ["StatusNotifierHostRegistered ", "StatusNotifierHostRegistered "] && d.b.answers.len() == 3
+    d.b.owner(":1.5", ":1.5", "")
+    d.turn()
+    assert d.t.hosts.len() == 2
+    for n in 0..100u64 { d.b.call(":1.${n + 10}", WATCHER_PATH, WATCHER, "RegisterStatusNotifierHost", "s", scootbar.fake.one("x")) }
+    d.turn()
+    assert d.t.hosts.len() == MAX_HOSTS
+}
+
+test "it shows what has an icon and is not passive" {
+    let d = keeper()
+    d.item(":1.5", "/a", Says { title: "one" })
+    assert d.shows() == "0: "
+    d.news(":1.5", "/a", grey("one"))
+    assert d.shows() == "1: one"
+    let quiet = grey("one")
+    quiet.status = .Some("Passive")
+    d.news(":1.5", "/a", quiet)
+    assert d.shows() == "0: "
+    quiet.status = .Some("Whatever")
+    d.news(":1.5", "/a", quiet)
+    assert d.shows() == "0: "
+    quiet.status = .Some("NeedsAttention")
+    d.news(":1.5", "/a", quiet)
+    assert d.shows() == "1: one"
+    d.news(":1.5", "/a", Says { title: "", tip: .Some("a tip"), pictures: [(4, 1)] })
+    assert d.shows() == "1: a tip"
+}
+
+test "an icon by name is asked for, and hides the item if there is none" {
+    let d = keeper()
+    d.item(":1.5", "/a", Says { icon: .Some("mail"), dir: .Some("/x/y") })
+    assert d.t.items[0].want == .Some(Want { name: b"mail".to_vec(), dir: b"/x/y".to_vec() })
+    let num = d.t.items[0].num
+    d.t.items[0].want = .None
+    d.t.found(num + 1, .Some(scootbar.tray_icon.Icon { width: 1, height: 1, pixels: [1, 2, 3, 4] }))
+    assert d.shows() == "0: "
+    d.t.found(num, .Some(scootbar.tray_icon.Icon { width: 1, height: 1, pixels: [1, 2, 3, 4] }))
+    assert d.shows() == "1: "
+    d.t.found(num, .None)
+    assert d.shows() == "0: "
+    // The attention icon only when it needs some, and if it has a name.
+    let s = Says { icon: .Some("mail"), attention: .Some("new") }
+    d.news(":1.5", "/a", s)
+    assert d.t.items[0].want is .Some(w) && w.name.view_of().eq(b"mail")
+    s.status = .Some("NeedsAttention")
+    d.news(":1.5", "/a", s)
+    assert d.t.items[0].want is .Some(w) && w.name.view_of().eq(b"new")
+    s.attention = .Some("")
+    d.news(":1.5", "/a", s)
+    assert d.t.items[0].want is .Some(w) && w.name.view_of().eq(b"mail")
+    // Nothing to look for when it sent one.
+    d.t.items[0].want = .None
+    s.pictures = [(4, 9)]
+    d.news(":1.5", "/a", s)
+    assert d.t.items[0].want is .None && d.shows() == "1: "
+}
+
+test "it takes only so many, and only so many of one program" {
+    let d = keeper()
+    for n in 0..12u64 { d.registers(":1.5", "/i${n}") }
+    d.turn()
+    assert d.t.items.len() == MAX_PER_SERVICE && d.t.said.len() == 1 && d.b.told.len() == MAX_PER_SERVICE
+    // Under the names of others as well.
+    d.registers(":1.5", "org.x.Other")
+    d.turn()
+    assert d.t.items.len() == MAX_PER_SERVICE
+    for n in 0..40u64 { d.registers(":1.${n + 100}", "/i") }
+    d.turn()
+    assert d.t.items.len() == MAX_ITEMS
+    d.b.owner(":1.5", ":1.5", "")
+    d.turn()
+    assert d.t.items.len() == MAX_ITEMS - MAX_PER_SERVICE && d.b.told.len() == MAX_ITEMS + MAX_PER_SERVICE
+    d.registers(":1.5", "/new")
+    d.turn()
+    assert d.t.items.len() == MAX_ITEMS - MAX_PER_SERVICE + 1
+    // By id.
+    for i in 1..d.t.items.len() { assert scootbar.gate.before(d.t.items[i - 1].id, d.t.items[i].id) }
+}
+
+test "a signal is for the item at its path, from its owner" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    d.item(":1.5", "/b", grey("b"))
+    d.b.c.now += 100
+    d.b.signal(":1.66", "/a", ITEM, "NewTitle", "", [])
+    d.b.signal(":1.5", "/a", ITEM, "Nope", "", [])
+    d.turn()
+    assert d.b.count("GetAll") == 0
+    d.b.signal(":1.5", "/b", ITEM_FDO, "NewTitle", "", [])
+    d.turn()
+    let q = d.b.taken("GetAll")
+    assert q.path == "/b" && d.b.count("GetAll") == 0
+    d.b.reply(":1.5", q, "a{sv}", grey("B").all())
+    d.turn()
+    assert d.shows() == "2: a, B"
+    // Some tell from a path of their own: then it may be any.
+    d.b.c.now += 100
+    d.b.signal(":1.5", "/else", ITEM, "NewStatus", "s", scootbar.fake.one("Active"))
+    d.turn()
+    assert d.b.count("GetAll") == 2
+}
+
+test "a name that moves takes its item along, and old answers count no more" {
+    let d = keeper()
+    d.registers(":1.6", "org.x.App")
+    d.turn()
+    let o = d.b.taken("GetNameOwner")
+    d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.6"))
+    d.turn()
+    let old = d.b.taken("GetAll")
+    d.b.owner("org.x.App", ":1.6", ":1.7")
+    d.b.reply(":1.6", old, "a{sv}", grey("old").all())
+    d.later(60)
+    assert d.shows() == "0: "
+    d.b.signal(":1.6", ITEM_PATH, ITEM, "NewTitle", "", [])
+    d.turn()
+    assert d.b.count("GetAll") == 1
+    let q = d.b.taken("GetAll")
+    d.b.reply(":1.7", q, "a{sv}", grey("new").all())
+    d.turn()
+    assert d.shows() == "1: new"
+    d.b.owner("org.x.App", ":1.7", "")
+    d.turn()
+    assert d.t.items.len() == 0 && d.b.told[d.b.told.len() - 1] == "StatusNotifierItemUnregistered org.x.App/StatusNotifierItem"
+}
+
+test "one that fails to say what it is, is none" {
+    let d = keeper()
+    d.registers(":1.5", "/a")
+    d.turn()
+    let q = d.b.taken("GetAll")
+    d.b.refuse(":1.5", q, "a.b.C")
+    d.turn()
+    assert d.t.items.len() == 0
+}
+
+test "another watcher's items are shown, as it tells" {
+    let d = guest([":1.5/a", "nonsense", "/x", "org.x.App/b"])
+    assert !d.t.keeping && d.b.count("RegisterStatusNotifierHost") == 1 && d.t.items.len() == 2 && d.b.count("GetNameOwner") == 1
+    d.says(grey("one"))
+    assert d.shows() == "1: one" && d.b.told.len() == 0
+    d.b.signal(":1.2", WATCHER_PATH, WATCHER, "StatusNotifierItemRegistered", "s", scootbar.fake.one(":1.7/c"))
+    d.b.signal(":1.66", WATCHER_PATH, WATCHER, "StatusNotifierItemRegistered", "s", scootbar.fake.one(":1.66/c"))
+    d.b.signal(":1.2", WATCHER_PATH, WATCHER, "StatusNotifierItemRegistered", "s", scootbar.fake.one("no name/c"))
+    d.b.signal(":1.2", WATCHER_PATH, WATCHER, "StatusNotifierItemUnregistered", "s", scootbar.fake.one(":1.5/a"))
+    d.b.signal(":1.2", WATCHER_PATH, WATCHER, "StatusNotifierItemUnregistered", "s", scootbar.fake.one("org.x.App"))
+    d.turn()
+    assert d.t.items.len() == 1 && d.t.items[0].id.view_of().eq(b":1.7/c")
+    let out: Vec<u8> = []
+    d.t.value(mut out)
+    assert scootbar.fake.text(out) == r#","value":{"items":[{"id":":1.7/c","shown":false,"status":"Active","title":""}],"watcher":"host"}"#
+}
+
+test "it takes over from a watcher that goes, and gives way to one that comes" {
+    let d = guest([":1.5/a"])
+    d.b.owner(WATCHER, ":1.2", "")
+    d.turn()
+    let q = d.b.taken("RequestName")
+    // The first was for the other name.
+    let r = d.b.taken("RequestName")
+    d.b.reply(dbus.BUS, r, "u", scootbar.fake.number(1))
+    d.turn()
+    assert q.serial < r.serial && d.t.keeping && d.t.items.len() == 1 && d.b.count("ListNames") == 1
+    d.b.owner(WATCHER, scootbar.fake.US, ":1.9")
+    d.turn()
+    assert !d.t.keeping && d.b.calls.any({ c => c.member == "RegisterStatusNotifierHost" && c.to == ":1.9" }) && d.b.count("Get") == 1
+    let l = d.b.taken("Get")
+    // Not from the watcher.
+    d.b.reply(":1.9", l, "v", ids([]))
+    d.turn()
+    assert d.t.items.len() == 0
+    d.b.owner(WATCHER, ":1.9", scootbar.fake.US)
+    d.turn()
+    assert d.t.keeping
+}
+
+test "actions reach the item" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    d.b.calls.clear()
+    for (action, member) in [("activate", "Activate"), ("secondary", "SecondaryActivate"), ("menu", "ContextMenu")] {
+        assert d.act_on(action, 0) == ""
+        d.b.collect()
+        let q = d.b.taken(member)
+        assert q.to == ":1.5" && q.path == "/a" && q.interface == ITEM && q.signature == "ii" && q.body.view_of().eq([0, 0, 0, 0, 0, 0, 0, 0]) && !q.open
+    }
+    for (action, steps, qt, want) in [("wheel-up", 1u32, false, -1i32), ("wheel-down", 3, false, 3), ("wheel-up", 2, true, 240), ("wheel-down", 1, true, -120), ("wheel-down", 1000, false, 64)] {
+        assert d.t.act(mut d.b.c, action, .Some(0), steps, Settings { qt }, false) == ""
+        d.b.collect()
+        let q = d.b.taken("Scroll")
+        assert std.bytes.load_u32_le(q.body, 0).to_i32() == want && q.body.view_of().ends_with(b"vertical\x00")
+    }
+    assert d.t.act(mut d.b.c, "wheel-up", .Some(0), 0, Settings {}, false) == ""
+    d.b.collect()
+    assert d.b.calls.len() == 0
+    assert d.act_on("activate", 1) == "no such tray item" && d.act_on("activate", -1) == "no such tray item" && d.act_on("dance", 0) == "no such action"
+    assert d.t.act(mut d.b.c, "activate", .None, 1, Settings {}, true) == "needs a number"
+    d.b.c.fail("gone")
+    assert d.act_on("activate", 0) == "no bus to call on"
+}
+
+test "a pixel is an icon's, or between two" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    d.item(":1.5", "/b", Says { title: "hidden" })
+    d.item(":1.5", "/c", grey("c"))
+    // Icons of 16 with 2 between.
+    assert d.t.width(16) == 34 && d.t.at(-1, 16) is .None && d.t.at(0, 16) is .Some(0) && d.t.at(15, 16) is .Some(0) && d.t.at(16, 16) is .None && d.t.at(17, 16) is .None
+    assert d.t.at(18, 16) is .Some(2) && d.t.at(33, 16) is .Some(2) && d.t.at(36, 16) is .None && d.t.at(0, 0) is .None
+    assert Tray {}.width(16) == 0
+}
+
+test "it is drawn at once when an icon comes or goes, else ten times a second" {
+    let d = keeper()
+    let _ = d.t.settle(1000, false)
+    d.item(":1.5", "/a", grey("a"))
+    assert d.t.settle(1001, false) && !d.t.settle(1002, false)
+    d.news(":1.5", "/a", grey("b"))
+    assert !d.t.settle(1050, false) && d.t.due() is .Some(1101) && d.t.settle(1101, false)
+    d.news(":1.5", "/a", grey("b"))
+    assert !d.t.settle(1500, false)
+    d.b.owner(":1.5", ":1.5", "")
+    d.turn()
+    assert d.t.settle(1501, false)
+}
+
+/// Programs come, go and change while calls and answers are on their way; once
+/// all has arrived, all is known.
+test "whatever happens to items, they are known in the end" {
+    verify.property(seed: 71, trials: 1200) { mut t =>
+        // Of three programs: its number on the bus, and its item's title.
+        let who: [u64; 3] = [0; 3]
+        let title: [u64; 3] = [0; 3]
+        let numbers: u64 = 10
+        let d = keeper()
+        let steps = t.uint_span(1, 40)
+        for n in 0..steps + 300 {
+            let i = t.pick(3)
+            let act = if n >= steps { 4 + n % 3 } else { t.pick(8) }
+            let me = ":1.${who[i]}"
+            if act == 0 {
+                if who[i] == 0 {
+                    numbers += 1
+                    who[i] = numbers
+                    title[i] = t.pick(5)
+                    d.registers(":1.${numbers}", "/a")
+                } else {
+                    d.b.owner(me, me, "")
+                    who[i] = 0
+                }
+            } else if act <= 2 && who[i] > 0 {
+                title[i] = t.pick(5)
+                d.b.signal(me, "/a", ITEM, "NewTitle", "", [])
+            } else if act == 4 || act == 3 {
+                if d.b.calls.try_remove(0) is .Some(q) {
+                    if q.member == "GetAll" {
+                        for c in d.b.calls { if c.member == "GetAll" && c.to == q.to { return false } }
+                        let there = false
+                        for k in 0..3u64 {
+                            if who[k] == 0 || q.to != ":1.${who[k]}" { continue }
+                            there = true
+                            d.b.reply(q.to, q, "a{sv}", grey("t${title[k]}").all())
+                        }
+                        if !there { d.b.refuse(dbus.BUS, q, "org.freedesktop.DBus.Error.ServiceUnknown") }
+                    }
+                }
+            } else if act == 5 || act == 7 {
+                if d.b.arrive() { while d.b.c.next() is .Some(e) { d.t.heard(mut d.b.c, e) } }
+            } else {
+                d.b.c.now += 30
+                d.act()
+            }
+        }
+        if d.b.wire.len() > 0 || d.t.due() is .Some(_) { return false }
+        let alive: u64 = 0
+        for k in 0..3u64 {
+            if who[k] == 0 { continue }
+            alive += 1
+            let .Some(i) = d.t.items.find_index({ x => x.owner.view_of().eq(std.bytes.of_str(":1.${who[k]}")) }) else { return false }
+            if !d.t.items[i].title.view_of().eq(std.bytes.of_str("t${title[k]}")) || !d.t.items[i].shown() { return false }
+        }
+        d.t.items.len() == alive
+    }
+}
+
+test "a flood of damaged messages is taken in without harm" {
+    verify.property(seed: 72, trials: 1500) { mut t =>
+        let d = keeper()
+        d.item(":1.5", "/a", Says { title: "a", menu: .Some("/m"), pictures: [(4, 1), (7, 2)] })
+        for _ in 0..t.uint_span(1, 8) {
+            let kind = t.pick(5)
+            let body = match kind {
+                0 => Says { title: "b", tip: .Some("c"), icon: .Some("d"), menu: .Some("/m"), is_menu: .Some(true), pictures: [(4, 1), (7, 2)] }.all()
+                1 => scootbar.fake.one("/b")
+                2 => scootbar.fake.three(":1.5", ":1.5", "")
+                3 => scootbar.fake.one(WATCHER)
+                _ => scootbar.fake.one("Active")
+            }
+            for _ in 0..t.pick(5) { body[t.pick(body.len())] = t.pick(256).to_u8() }
+            if t.pick(4) == 0 { body.truncate(t.pick(body.len())) }
+            match kind {
+                0 => {
+                    d.b.signal(":1.5", "/a", ITEM, "NewIcon", "", [])
+                    d.later(60)
+                    if d.b.take("GetAll") is .Some(q) { d.b.reply(":1.5", q, "a{sv}", body) }
+                }
+                1 => d.b.call(":1.5", WATCHER_PATH, WATCHER, "RegisterStatusNotifierItem", "s", body)
+                2 => d.b.signal(dbus.BUS, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", body)
+                3 => d.b.call(":1.5", WATCHER_PATH, dbus.PROPERTIES, "GetAll", "s", body)
+                _ => d.b.signal(":1.5", "/a", ITEM, "NewStatus", "s", body)
+            }
+            d.later(60)
+            let tile = scootkit.tile.Tile { span: scootkit.tile.Span { lo: 0, hi: 60 }, height: 20, pixels: Vec.zeroed_u8(60 * 20 * 4) }
+            d.t.draw(mut tile, 1, 12, scootkit.tile.Span { lo: 0, hi: 60 })
+            for i in d.t.items { if i.icons.len() > 8 { return false } }
+        }
+        d.t.items.len() <= MAX_ITEMS && d.b.c.live()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn quiet(mut t: Tray, now: u64, mut v: scootbar.view.View, mut tile: scootkit.tile.Tile) -> bool {
+    t.changed(false)
+    if !t.settle(now, false) { return false }
+    t.show(mut v)
+    t.draw(mut tile, 0, 16, scootkit.tile.Span { lo: 0, hi: 60 })
+    t.width(16) == 34
+}
+
+test "drawing and showing allocate nothing" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    d.item(":1.5", "/b", grey("b"))
+    let v = scootbar.view.View {}
+    let tile = scootkit.tile.Tile { span: scootkit.tile.Span { lo: 0, hi: 60 }, height: 20, pixels: Vec.zeroed_u8(60 * 20 * 4) }
+    d.t.show(mut v)
+    d.t.draw(mut tile, 0, 16, scootkit.tile.Span { lo: 0, hi: 60 })
+    for n in 0..20u64 { assert quiet(mut d.t, 5000 + n * 100, mut v, mut tile) }
+}
+
+test "only the item answers for itself" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    d.b.signal(":1.5", "/a", ITEM, "NewTitle", "", [])
+    d.later(60)
+    let q = d.b.taken("GetAll")
+    d.b.reply(":1.66", q, "a{sv}", grey("lie").all())
+    d.turn()
+    assert d.t.items[0].title.view_of().eq(b"a")
+}
+
+test "another picture is drawn anew" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    let tile = scootkit.tile.Tile { span: scootkit.tile.Span { lo: 0, hi: 20 }, height: 16, pixels: Vec.zeroed_u8(20 * 16 * 4) }
+    d.t.draw(mut tile, 0, 16, scootkit.tile.Span { lo: 0, hi: 20 })
+    assert tile.pixels[(8 * 20 + 8) * 4] == 100
+    d.news(":1.5", "/a", Says { title: "a", pictures: [(4, 200)] })
+    d.t.draw(mut tile, 0, 16, scootkit.tile.Span { lo: 0, hi: 20 })
+    assert tile.pixels[(8 * 20 + 8) * 4] == 200
+}
+
+test "an icon that is not found any more hides the item at once" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    assert d.t.settle(5000, false)
+    let num = d.t.items[0].num
+    d.t.found(num, .None)
+    assert !d.t.items[0].shown() && d.t.settle(5001, false)
+}
+
+test "a name that passes to another program is asked anew, whatever the old one's answer" {
+    let d = keeper()
+    d.b.owner("org.x.Y", "", ":1.5")
+    d.registers(":1.5", "org.x.Y")
+    d.turn()
+    if d.b.take("GetNameOwner") is .Some(o) { d.b.reply(dbus.BUS, o, "s", scootbar.fake.one(":1.5")) }
+    d.turn()
+    let old = d.b.taken("GetAll")
+    d.b.owner("org.x.Y", ":1.5", ":1.6")
+    d.later(60)
+    assert d.b.count("GetAll") == 1 && d.t.items[0].asking.is_out()
+    d.b.refuse(dbus.BUS, old, "org.freedesktop.DBus.Error.NoReply")
+    d.turn()
+    assert d.t.items[0].asking.is_out()
+}
+
+test "a malformed answer changes nothing" {
+    let d = keeper()
+    d.item(":1.5", "/a", grey("a"))
+    d.b.signal(":1.5", "/a", ITEM, "NewTitle", "", [])
+    d.later(60)
+    let q = d.b.taken("GetAll")
+    let body = Says { title: "b", tip: .Some("c") }.all()
+    // The title is read before the fault is met.
+    let at = body.view_of().find(0, body.len(), b"(sa(iiay)ss)")
+    body[at] = '!'
+    d.b.reply(":1.5", q, "a{sv}", body)
+    d.turn()
+    assert d.t.items[0].title.view_of().eq(b"a") && !d.t.items[0].asking.is_out()
+}

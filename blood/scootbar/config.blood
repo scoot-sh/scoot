@@ -13,13 +13,17 @@ pub const LIGHT: u64 = 5
 pub const TITLE: u64 = 6
 pub const MAP: u64 = 7
 pub const NET: u64 = 8
+pub const MEDIA: u64 = 9
+pub const BLUETOOTH: u64 = 10
+pub const TRAY: u64 = 11
 /// The power menu; `POWER` is the battery.
-pub const EXIT: u64 = 9
+pub const EXIT: u64 = 12
 /// From here on, the config's own.
-pub const BUILT: u64 = 10
-pub const COUNT: u64 = 40
+pub const BUILT: u64 = 13
+/// `custom.MAX` more; the bar's arrays are as long.
+pub const COUNT: u64 = 48
 /// Each module's own actions; `#` marks one that takes a number.
-const ACTIONS: [str; 10] = ["activate# activate-position# previous next", "", "", "raise lower toggle-mute set#", "raise lower toggle-mute set#", "raise lower set#", "activate close", "focus# previous next", "menu connect#", "lock logout suspend reboot poweroff popup"]
+const ACTIONS: [str; 13] = ["activate# activate-position# previous next", "", "", "raise lower toggle-mute set#", "raise lower toggle-mute set#", "raise lower set#", "activate close", "focus# previous next", "menu connect#", "play-pause next previous", "toggle menu", "activate# secondary# wheel-up# wheel-down# menu# menu-select# menu-drill# menu-back", "lock logout suspend reboot poweroff popup"]
 
 /// What the pointer can do to a module.
 pub const TRIGGERS: [str; 5] = ["click", "right-click", "middle-click", "scroll-up", "scroll-down"]
@@ -62,7 +66,7 @@ pub fn takes(m: u64, action: str) -> Option<bool> {
     }
     .None
 }
-pub const NAMES: [str; 10] = ["workspaces", "clock", "battery", "volume", "microphone", "brightness", "window-title", "minimap", "network", "power"]
+pub const NAMES: [str; 13] = ["workspaces", "clock", "battery", "volume", "microphone", "brightness", "window-title", "minimap", "network", "media", "bluetooth", "tray", "power"]
 
 @derive(Copy, Eq)
 pub enum Shape {
@@ -95,7 +99,7 @@ pub struct Look {
     pub urgent: scootkit.tile.Color = scootkit.tile.Color { r: 0xf3, g: 0x8b, b: 0xa8 }
     pub dim: scootkit.tile.Color = scootkit.tile.Color { r: 0x6c, g: 0x70, b: 0x86 }
     /// Extra room on each side of each module.
-    pub around: [i64; 40] = [0; 40]
+    pub around: [i64; 48] = [0; 48]
     pub pill: Shape = .Square
     pub pill_radius: i64 = 3
     pub pill_inset: i64 = 6
@@ -123,6 +127,9 @@ pub struct Config {
     pub map: scootbar.minimap.Settings = scootbar.minimap.Settings {}
     pub network: scootbar.network.Settings = scootbar.network.Settings {}
     pub power: scootbar.power.Settings = scootbar.power.Settings {}
+    pub media: scootbar.media.Settings = scootbar.media.Settings {}
+    pub bluetooth: scootbar.bluetooth.Settings = scootbar.bluetooth.Settings {}
+    pub tray: scootbar.tray.Settings = scootbar.tray.Settings {}
     pub customs: Vec<scootbar.custom.Custom> = []
     pub binds: Vec<Bind> = []
     /// What to run when the battery gets low.
@@ -199,7 +206,8 @@ pub fn built_in() -> Config {
         places: [
             Place { module: SPACES, section: .Left }, Place { module: MAP, section: .Left }, Place { module: TITLE, section: .Left },
             Place { module: NET, section: .Right }, Place { module: VOLUME, section: .Right },
-            Place { module: POWER, section: .Right }, Place { module: LIGHT, section: .Right },
+            Place { module: POWER, section: .Right }, Place { module: BLUETOOTH, section: .Right }, Place { module: MEDIA, section: .Right },
+            Place { module: LIGHT, section: .Right }, Place { module: TRAY, section: .Right },
             Place { module: BUILT, section: .Right }, Place { module: TIME, section: .Right },
             Place { module: EXIT, section: .Right },
         ],
@@ -218,6 +226,7 @@ pub fn built_in() -> Config {
     c.network.show_text = false
     c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART
     c.binds.push(Bind { module: EXIT, trigger: CLICK, does: .Act, action: "popup" })
+    scootbar.bus_config.built_in(mut c)
     c
 }
 
@@ -329,6 +338,7 @@ pub fn parse(bytes: [u8]) -> Config fails { Refused } {
     for (key, icon) in doubled {
         if icon.glyph != 0 && icon.art != scootbar.view.NO_ART { fail Refused { why: "'network.${key}-path': a network shows one icon: it cannot be set with network.${key}" } }
     }
+    scootbar.bus_config.check(mut c)?
     if c.title.icon != 0 && c.title.art != scootbar.view.NO_ART {
         fail Refused { why: "'window-title.icon-path': a window shows one icon: it cannot be set with window-title.icon" }
     }
@@ -342,7 +352,7 @@ pub fn parse(bytes: [u8]) -> Config fails { Refused } {
     c
 }
 
-priv fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key}': this bar has no such setting (yet)" } }
+pub fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key}': this bar has no such setting (yet)" } }
 
 priv fn Config.place(mut c: Config, key: str, section: scootbar.layout.Section, value: toml.Value) fails { Refused } {
     let .Array { items } = value else { fail Refused { why: "'${key}': takes a list of modules" } }
@@ -508,6 +518,7 @@ priv fn Config.set(mut c: Config, key: str, value: toml.Value) fails { Refused }
         menu(mut c, mut s, key, key.replace("power.", ""), value)?
         c.power = s
     }
+    else if scootbar.bus_config.is_mine(key) { scootbar.bus_config.set(mut c, key, value)? }
     else if key.starts_with("volume.") {
         let s = c.volume.clone()
         sound(mut c, mut s, key, key.replace("volume.", ""), value)?
@@ -534,23 +545,23 @@ priv fn Config.set(mut c: Config, key: str, value: toml.Value) fails { Refused }
     else { return unknown(key)? }
 }
 
-priv fn text(key: str, value: toml.Value) -> str fails { Refused } {
+pub fn text(key: str, value: toml.Value) -> str fails { Refused } {
     let .Str { v } = value else { fail Refused { why: "'${key}': takes a string" } }
     v.clone()
 }
 
-priv fn flag(key: str, value: toml.Value) -> bool fails { Refused } {
+pub fn flag(key: str, value: toml.Value) -> bool fails { Refused } {
     let .Bool { v } = value else { fail Refused { why: "'${key}': takes true or false" } }
     v
 }
 
-priv fn whole(key: str, value: toml.Value, lo: i64, hi: i64) -> i64 fails { Refused } {
+pub fn whole(key: str, value: toml.Value, lo: i64, hi: i64) -> i64 fails { Refused } {
     if value is .Int { v } && v >= lo && v <= hi { return v }
     fail Refused { why: "'${key}': takes a whole number from ${lo} to ${hi}" }
 }
 
 /// The value's position in `names`.
-priv fn one_of(key: str, value: toml.Value, names: [str]) -> u64 fails { Refused } {
+pub fn one_of(key: str, value: toml.Value, names: [str]) -> u64 fails { Refused } {
     if value is .Str { v } {
         for i in 0..names.len() { if names[i] == v { return i } }
     }
@@ -567,7 +578,7 @@ priv fn list(names: [str], between: str) -> str {
 }
 
 /// One character of the font.
-priv fn glyph(key: str, value: toml.Value) -> u32 fails { Refused } {
+pub fn glyph(key: str, value: toml.Value) -> u32 fails { Refused } {
     if value is .Str { v } {
         let bytes = std.bytes.of_str(v)
         if bytes.len() > 0 {
@@ -579,7 +590,7 @@ priv fn glyph(key: str, value: toml.Value) -> u32 fails { Refused } {
     fail Refused { why: "'${key}': takes one character, a glyph of the bar's font" }
 }
 
-priv fn Config.art(mut c: Config, key: str, value: toml.Value) -> u32 fails { Refused } {
+pub fn Config.art(mut c: Config, key: str, value: toml.Value) -> u32 fails { Refused } {
     let d = text(key, value)?
     try { c.arts.add(d)? } catch { scootkit.art.Bad { at, why } => fail Refused { why: "'${key}': ${why}, at byte ${at}" } }
 }
@@ -615,7 +626,7 @@ priv fn connection(mut c: Config, mut s: scootbar.network.Settings, key: str, op
 }
 
 /// A command that may be left out: an empty array.
-priv fn arguments(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
+pub fn arguments(key: str, value: toml.Value) -> Vec<str> fails { Refused } {
     let .Array { items } = value else { fail Refused { why: "'${key}': takes an array of the command and its arguments" } }
     let argv: Vec<str> = []
     for item in items {
@@ -804,7 +815,7 @@ test "a bad file names its key" {
         ("[bar]\nmargin = -1", "'bar.margin'"),
         ("[colors]\naccent = \"red\"", "'colors.accent'"),
         ("[clock]\nformat = \"%Q\"", "'clock.format'"),
-        ("left = [\"tray\"]", "'left': no module"),
+        ("left = [\"looks\"]", "'left': no module"),
         ("left = [\"clock\"]\nright = [\"clock\"]", "'right': `clock` is placed twice"),
         ("[battery]\nstep = 1", "'battery.step'"),
         ("[bar\n", "line 1"),

@@ -1,0 +1,482 @@
+/// The media module: which player on the session bus to show, what it plays,
+/// and play, pause, next and previous. It does no input or output: messages go
+/// in, and calls are written into the connection it is given.
+///
+/// Anything on the bus may claim a player's name and say anything. What is
+/// held of it is bounded, and a signal counts only from the connection that
+/// owns a held name.
+namespace scootbar.media
+
+pub const PLAY: str = "M8 5v14l11-7z"
+pub const PAUSE: str = "M6 5h4v14H6zM14 5h4v14h-4z"
+
+/// The most players held, asked about at once, and remembered for later.
+pub const MAX_PLAYERS: u64 = 8
+const LOOKUPS: u64 = 8
+pub const MAX_WAITING: u64 = 16
+/// The most bytes kept of a title, and of all artists.
+const MAX_FIELD: u64 = 120
+/// Milliseconds between two skips.
+const SKIP_GAP: u64 = 250
+
+const PREFIX: str = dbus.mpris.NAME_PREFIX
+const OWNERS: str = "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',path='/org/freedesktop/DBus',arg0namespace='org.mpris.MediaPlayer2'"
+const CHANGES: str = "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2',arg0='org.mpris.MediaPlayer2.Player'"
+
+/// What a call was for.
+@derive(Copy, Eq)
+priv enum Ask {
+    Rule
+    Names
+    /// Of a `Lookup`, and of a player: its number.
+    Owner(u64)
+    State(u64)
+}
+
+priv fn Ask.token(a: Ask) -> u64 {
+    match a {
+        .Rule => scootbar.asking.token(0, 0)
+        .Names => scootbar.asking.token(1, 0)
+        .Owner(n) => scootbar.asking.token(2, n)
+        .State(n) => scootbar.asking.token(3, n)
+    }
+}
+
+priv fn ask(token: u64) -> Ask {
+    let (kind, n) = (scootbar.asking.kind(token), scootbar.asking.whom(token))
+    if kind == 0 { .Rule } else if kind == 1 { .Names } else if kind == 2 { .Owner(n) } else { .State(n) }
+}
+
+@derive(std.Default)
+pub struct Settings {
+    /// The player to prefer, by its short name.
+    pub player: str = ""
+    pub max_width: i64 = 320
+    /// For both states; a state's own glyph goes first, 0 is none.
+    pub icon: scootbar.network.Icon = scootbar.network.Icon {}
+    pub playing: u32 = 0
+    pub paused: u32 = 0
+    /// The drawings used when the config names none: playing, paused.
+    pub own: [u32; 2] = [0xffffffff, 0xffffffff]
+    pub show_text: bool = true
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Status {
+    Stopped
+    Paused
+    Playing
+}
+
+pub fn Status.name(s: Status) -> str { match s { .Stopped => "stopped", .Paused => "paused", .Playing => "playing" } }
+
+@derive(Eq, Hash)
+pub struct Player {
+    /// Of its own, so an answer meant for an earlier owner finds nobody.
+    pub id: u64
+    pub name: Vec<u8>
+    pub owner: Vec<u8>
+    pub status: Status = .Stopped
+    pub title: Vec<u8> = []
+    pub artist: Vec<u8> = []
+    /// It may be asked until it says that it cannot.
+    pub next: bool = true
+    pub previous: bool = true
+    pub control: bool = true
+    /// The tick at which it last started or stopped playing; 0 for never.
+    pub active: u64 = 0
+    /// Counts the changes of what is shown of it.
+    rev: u64 = 0
+    asking: scootbar.asking.Asking = .Due(.None)
+    /// It has answered once, or failed to: before that, Stopped only means
+    /// unknown.
+    met: bool = false
+}
+
+@derive(Eq, Hash)
+priv struct Name {
+    name: Vec<u8>
+    owner: Vec<u8> = []
+    /// It gave up its place because it was stopped.
+    evicted: bool = false
+}
+
+/// A name whose owner is to be asked, or is being asked.
+priv struct Lookup {
+    num: u64
+    name: Vec<u8>
+    out: bool = false
+}
+
+/// What is drawn; a change of it is a change of the module.
+@derive(Copy, Eq, Hash)
+priv struct Shown {
+    id: u64
+    status: Status
+    rev: u64
+}
+
+pub struct Media {
+    pub players: Vec<Player> = []
+    priv lookups: Vec<Lookup> = []
+    /// Players there was no room for, the oldest first.
+    priv waiting: Vec<Name> = []
+    priv ids: u64 = 0
+    priv ticks: u64 = 0
+    /// What the last turn left to show.
+    priv shown: Option<Shown> = .None
+    priv gate: scootbar.gate.Gate = scootbar.gate.Gate {}
+    priv skipped: Option<u64> = .None
+    /// The preferred player, kept from the settings.
+    pub prefer: str = ""
+    priv full: bool = false
+    /// Words for the log, taken by whoever holds this.
+    pub said: Vec<str> = []
+    priv scratch: Vec<u8> = []
+    priv parsed: dbus.mpris.Player = dbus.mpris.Player {}
+}
+
+pub fn Media.new() -> Media { Media {} }
+
+/// The connection is made: asks for everything.
+pub fn Media.start(mut m: Media, mut c: dbus.Conn) {
+    m.forget()
+    let _ = c.add_match(OWNERS, .Some(Ask.Rule.token()))
+    let _ = c.add_match(CHANGES, .Some(Ask.Rule.token()))
+    let _ = c.list_names(Ask.Names.token())
+}
+
+/// The connection is gone, and all that was known by it.
+pub fn Media.forget(mut m: Media) {
+    m.players.clear()
+    m.lookups.clear()
+    m.waiting.clear()
+    m.full = false
+}
+
+/// Takes in one event: an answer to a call of this module's, or a signal.
+/// What is to be asked for it, `wake` asks.
+pub fn Media.heard(mut m: Media, mut c: dbus.Conn, e: dbus.Event) {
+    match e.what {
+        .Signal => m.signal(c, e)
+        .Reply => m.answered(c, e)
+        .Failed => {
+            if ask(e.token) == .Rule { m.said.push("the bus refused a match rule (${std.text.from_utf8_lossy(c.text(e.m.error))}); players may not show") }
+            m.gave_up(e.token)
+        }
+        .Lost => m.gave_up(e.token)
+        .LostSome => for p in mut m.players { p.asking.failed() }
+        .Ready | .Call => {}
+    }
+}
+
+/// A call went without a usable answer. The player keeps what it last said.
+pub fn Media.gave_up(mut m: Media, token: u64) {
+    match ask(token) {
+        .Rule | .Names => {}
+        .Owner(n) => m.lookups.retain { l => l.num != n }
+        .State(n) => for p in mut m.players {
+            if p.id == n {
+                p.asking.failed()
+                p.met = true
+            }
+        }
+    }
+}
+
+priv fn Media.answered(mut m: Media, c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    match ask(e.token) {
+        .Rule => {}
+        .Names => { let _ = dbus.each_name(c.text(e.m.signature), d, |name| m.listed(name)) }
+        .Owner(n) => {
+            let .Some(i) = m.lookups.find_index({ l => l.num == n }) else { return }
+            let .Some(l) = m.lookups.try_remove(i) else { return }
+            if dbus.read_owner(c.text(e.m.signature), d) is .Some(owner) { m.add(l.name, owner.of(d)) }
+        }
+        .State(n) => {
+            let .Some(i) = m.players.find_index({ p => p.id == n }) else { return }
+            m.players[i].asking.answered()
+            // One that is malformed changes nothing.
+            if !c.is(e.m.signature, "a{sv}") || !dbus.mpris.read(d, mut m.parsed) { return }
+            m.players[i].met = true
+            m.apply(i, d)
+            m.admit()
+        }
+    }
+}
+
+priv fn Media.listed(mut m: Media, name: [u8]) {
+    if !is_player(name) || m.players.any({ p => p.name.view_of().eq(name) }) { return }
+    m.ids += 1
+    m.lookups.push(Lookup { num: m.ids, name: name.to_vec() })
+}
+
+/// Holds the player `name`, owned by `owner`.
+priv fn Media.add(mut m: Media, name: [u8], owner: [u8]) {
+    m.waiting.retain { w => !w.name.view_of().eq(name) }
+    if m.players.find_index({ p => p.name.view_of().eq(name) }) is .Some(i) {
+        if m.players[i].owner.view_of().eq(owner) { return }
+        // Another process: neither the old one's state nor its answers.
+        m.ids += 1
+        let old = m.players[i].rev
+        let (active, met, asking) = (m.players[i].active, m.players[i].met, m.players[i].asking.anew())
+        m.players[i] = Player { id: m.ids, name: name.to_vec(), owner: owner.to_vec(), rev: old + 1, active, met, asking }
+        return
+    }
+    // One player a connection; the second waits.
+    if m.players.any({ p => p.owner.view_of().eq(owner) }) { return m.wait(Name { name: name.to_vec(), owner: owner.to_vec() }) }
+    if m.players.len() >= MAX_PLAYERS {
+        // The oldest that is known to be stopped shows nothing, and goes.
+        let .Some(i) = m.idle() else {
+            if !m.full { m.said.push("ignoring `${std.text.from_utf8_lossy(name)}`: no room (at most ${MAX_PLAYERS} players, one a connection)") }
+            m.full = true
+            return m.wait(Name { name: name.to_vec(), owner: owner.to_vec() })
+        }
+        if m.players.try_remove(i) is .Some(p) { m.wait(Name { name: p.name.clone(), owner: p.owner.clone(), evicted: true }) }
+    }
+    m.ids += 1
+    m.players.push(Player { id: m.ids, name: name.to_vec(), owner: owner.to_vec() })
+}
+
+/// The oldest player that is stopped, and known to be.
+priv fn Media.idle(m: Media) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..m.players.len() {
+        if m.players[i].status != .Stopped || !m.players[i].met { continue }
+        if best is .Some(b) && m.players[b].id < m.players[i].id { continue }
+        best = .Some(i)
+    }
+    best
+}
+
+priv fn Media.wait(mut m: Media, move n: Name) {
+    if m.waiting.len() >= MAX_WAITING { let _ = m.waiting.try_remove(0) }
+    m.waiting.push(n)
+}
+
+/// Gives a stopped player's place to the first that waits and did not itself
+/// give one up.
+priv fn Media.admit(mut m: Media) {
+    if m.players.len() < MAX_PLAYERS || m.idle() is .None { return }
+    let .Some(i) = m.waiting.find_index({ w => !w.evicted }) else { return }
+    if m.waiting.try_remove(i) is .Some(w) { m.add(w.name, w.owner) }
+}
+
+priv fn Media.gone(mut m: Media, name: [u8]) {
+    m.waiting.retain { w => !w.name.view_of().eq(name) }
+    let .Some(i) = m.players.find_index({ p => p.name.view_of().eq(name) }) else { return }
+    let _ = m.players.try_remove(i)
+    if m.players.len() < MAX_PLAYERS { m.full = false }
+    // Each that waits gets one try at the room.
+    for _ in 0..m.waiting.len() {
+        if m.waiting.try_remove(0) is .Some(w) { m.add(w.name, w.owner) }
+    }
+}
+
+priv fn Media.signal(mut m: Media, c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    if c.names(e, dbus.BUS, "NameOwnerChanged") {
+        // Only the bus knows who owns what; a peer may send us this too.
+        if !c.is(e.m.sender, dbus.BUS) || !c.is(e.m.signature, "sss") { return }
+        let .Some(x) = dbus.read_owner_change(d) else { return }
+        if !is_player(x.name.of(d)) { return }
+        return if x.new.len() == 0 { m.gone(x.name.of(d)) } else { m.add(x.name.of(d), x.new.of(d)) }
+    }
+    if !c.names(e, dbus.PROPERTIES, "PropertiesChanged") || !c.is(e.m.path, dbus.mpris.PATH) || !c.is(e.m.signature, "sa{sv}as") { return }
+    let sender = c.text(e.m.sender)
+    let .Some(i) = m.players.find_index({ p => p.owner.view_of().eq(sender) }) else { return }
+    if dbus.mpris.read_change(d, mut m.parsed) != .Player { return }
+    if m.parsed.stale { m.players[i].asking.mark() } else { m.players[i].asking.told() }
+    m.apply(i, d)
+    m.admit()
+}
+
+/// Takes what was parsed from `d` over into player `i`.
+priv fn Media.apply(mut m: Media, i: u64, d: [u8]) {
+    let changed = false
+    if m.parsed.status is .Some(s) {
+        let word = s.of(d)
+        let status: Status = if word.eq(b"Playing") { .Playing } else if word.eq(b"Paused") { .Paused } else { .Stopped }
+        if status != m.players[i].status {
+            if status == .Playing || m.players[i].status == .Playing {
+                m.ticks += 1
+                m.players[i].active = m.ticks
+            }
+            m.players[i].status = status
+            changed = true
+        }
+    }
+    if m.parsed.has_track {
+        m.scratch.clear()
+        if m.parsed.title is .Some(t) { scootkit.text.push_clean(mut m.scratch, t.of(d), MAX_FIELD) }
+        if take_over(mut m.players[i].title, m.scratch) { changed = true }
+        m.scratch.clear()
+        for a in m.parsed.artists {
+            let before = m.scratch.len()
+            if before > 0 {
+                if before + 2 >= MAX_FIELD { break }
+                m.scratch.push_str(", ")
+            }
+            let from = m.scratch.len()
+            scootkit.text.push_clean(mut m.scratch, a.of(d), MAX_FIELD)
+            // One that is cleaned to nothing leaves no comma.
+            if m.scratch.len() == from { m.scratch.truncate(before) }
+        }
+        if take_over(mut m.players[i].artist, m.scratch) { changed = true }
+    }
+    if m.parsed.can_next is .Some(x) { m.players[i].next = x }
+    if m.parsed.can_previous is .Some(x) { m.players[i].previous = x }
+    if m.parsed.can_control is .Some(x) { m.players[i].control = x }
+    if changed { m.players[i].rev += 1 }
+}
+
+/// Whether `new` is news to `old`, which becomes it.
+priv fn take_over(mut old: Vec<u8>, new: [u8]) -> bool {
+    if old.view_of().eq(new) { return false }
+    old.clear()
+    old.push_bytes(new)
+    true
+}
+
+/// When this wants to be woken.
+pub fn Media.due(m: Media) -> Option<u64> {
+    let at = m.gate.held
+    for p in m.players { at = scootbar.gate.sooner(at, p.asking.due()) }
+    at
+}
+
+/// Asks what is to be asked by now.
+pub fn Media.wake(mut m: Media, mut c: dbus.Conn) {
+    // A few names at a time: a peer with hundreds hides no player listed after
+    // them.
+    let out: u64 = 0
+    for l in mut m.lookups {
+        if out == LOOKUPS { break }
+        if !l.out { l.out = c.find_owner(l.name, Ask.Owner(l.num).token()) }
+        out += 1
+    }
+    for p in mut m.players {
+        if !p.asking.ready(c.now) { continue }
+        p.asking.tried(c.now, c.get_all(p.owner, dbus.mpris.PATH, dbus.mpris.PLAYER, Ask.State(p.id).token()))
+    }
+}
+
+/// Ends a turn at `now`. True if the module is to be drawn: at once when it
+/// appears, empties or the bus was `lost`, else ten times a second at most.
+pub fn Media.settle(mut m: Media, now: u64, lost: bool) -> bool {
+    let next = m.showing()
+    let was = m.shown
+    m.shown = next
+    m.gate.pass(now, lost || was.is_some() != next.is_some(), was != next)
+}
+
+priv fn Media.showing(m: Media) -> Option<Shown> {
+    let .Some(i) = m.selected() else { return .None }
+    .Some(Shown { id: m.players[i].id, status: m.players[i].status, rev: m.players[i].rev })
+}
+
+/// The player to show: none that is stopped; the preferred one, else one that
+/// plays, else the one that played last, else the first by name.
+pub fn Media.selected(m: Media) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..m.players.len() {
+        if m.players[i].status == .Stopped { continue }
+        if best is .Some(b) && !m.beats(i, b) { continue }
+        best = .Some(i)
+    }
+    best
+}
+
+priv fn Media.beats(m: Media, i: u64, j: u64) -> bool {
+    let (p, q) = (m.players[i].name.view_of(), m.players[j].name.view_of())
+    let (a, b) = (m.preferred(p), m.preferred(q))
+    if a != b { return a }
+    let (s, t) = (m.players[i].status == .Playing, m.players[j].status == .Playing)
+    if s != t { return s }
+    if m.players[i].active != m.players[j].active { return m.players[i].active > m.players[j].active }
+    scootbar.gate.before(p, q)
+}
+
+priv fn Media.preferred(m: Media, name: [u8]) -> bool { m.prefer != "" && short(name).eq(std.bytes.of_str(m.prefer)) }
+
+priv fn is_player(name: [u8]) -> bool { name.len() > PREFIX.len() && name.starts_with(PREFIX) }
+
+/// `mpv` for `org.mpris.MediaPlayer2.mpv.instance1234`: a second copy of a
+/// player adds such an ending. `instanceof` is a name of its own.
+pub fn short(name: [u8]) -> [u8] from { name } {
+    let rest = if is_player(name) { name[PREFIX.len()..] } else { name }
+    let .Some(dot) = rest.rfind_byte('.') else { return rest }
+    let last = rest[dot + 1..]
+    let mark = "instance".len()
+    if dot == 0 || !last.starts_with(b"instance") { return rest }
+    if last.len() > mark && last[mark] != '_' && last[mark] != '-' && (last[mark] < '0' || last[mark] > '9') { return rest }
+    rest[0..dot]
+}
+
+/// `artist - title`, or the one there is, or else the player's name.
+priv fn Player.line(p: Player, mut out: Vec<u8>) {
+    out.push_bytes(p.artist)
+    if p.artist.len() > 0 && p.title.len() > 0 { out.push_str(" - ") }
+    out.push_bytes(p.title)
+    if p.artist.len() + p.title.len() == 0 { out.push_bytes(short(p.name)) }
+}
+
+pub fn Media.show(m: Media, s: Settings, mut v: scootbar.view.View) {
+    v.clear()
+    v.mark = m.gate.count
+    let .Some(i) = m.selected() else { return }
+    let status = m.players[i].status
+    if s.show_text { m.players[i].line(mut v.text) }
+    v.tip.push_bytes(short(m.players[i].name))
+    v.tip.push_str(" (${status.name()}): ")
+    m.players[i].line(mut v.tip)
+    v.text.truncate(scootkit.text.whole(v.text, scootkit.text.MAX_TEXT, v.text.len()))
+    v.tip.truncate(scootkit.text.whole(v.tip, scootkit.text.MAX_TEXT, v.tip.len()))
+    let icon = s.icon
+    let glyph = if status == .Playing { s.playing } else { s.paused }
+    if glyph != 0 { icon = scootbar.network.Icon { glyph } }
+    if icon.none() { icon.art = if status == .Playing { s.own[0] } else { s.own[1] } }
+    v.icon = icon.glyph
+    v.art = icon.art
+    if status == .Paused { v.class = .Muted }
+}
+
+pub fn Media.value(m: Media, mut out: Vec<u8>) {
+    let .Some(i) = m.selected() else { return }
+    out.push_str(",\"value\":{\"artist\":")
+    scootkit.text.quote(mut out, m.players[i].artist)
+    out.push_str(",\"bus_name\":")
+    scootkit.text.quote(mut out, m.players[i].name)
+    out.push_str(",\"player\":")
+    scootkit.text.quote(mut out, short(m.players[i].name))
+    out.push_str(",\"players\":[")
+    for n in 0..m.players.len() {
+        if n > 0 { out.push_byte(',') }
+        out.push_str("{\"bus_name\":")
+        scootkit.text.quote(mut out, m.players[n].name)
+        out.push_str(",\"status\":\"${m.players[n].status.name()}\"}")
+    }
+    out.push_str("],\"status\":\"${m.players[i].status.name()}\",\"title\":")
+    scootkit.text.quote(mut out, m.players[i].title)
+    out.push_byte('}')
+}
+
+/// Runs an action. Returns why not.
+pub fn Media.act(mut m: Media, mut c: dbus.Conn, action: str, arg: Option<i64>) -> str {
+    let member = if action == "play-pause" { "PlayPause" } else if action == "next" { "Next" } else if action == "previous" { "Previous" } else { return "no such action" }
+    if arg is .Some(_) { return "takes no number" }
+    if !c.live() { return "no session bus" }
+    let .Some(i) = m.selected() else { return "no player is playing or paused" }
+    if !m.players[i].control { return "the player takes no commands" }
+    if action == "next" && !m.players[i].next { return "the player cannot skip forward" }
+    if action == "previous" && !m.players[i].previous { return "the player cannot skip back" }
+    if action != "play-pause" {
+        // A fling of the wheel is not thirty tracks.
+        if m.skipped is .Some(at) && c.now - at < SKIP_GAP { return "a skip within 250 ms of the last one is ignored" }
+        m.skipped = .Some(c.now)
+    }
+    c.call(m.players[i].owner, dbus.mpris.PATH, dbus.mpris.PLAYER, member, "", .None)
+    let _ = c.end()
+    ""
+}

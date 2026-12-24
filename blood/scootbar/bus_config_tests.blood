@@ -1,0 +1,74 @@
+namespace scootbar.bus_config
+
+priv fn why_not(text: str) -> str { try {
+    let _ = scootbar.config.parse(std.bytes.of_str(text))?
+    ""
+} catch { scootbar.config.Refused { why } => why } }
+
+test "every option lands where it belongs" {
+    let c = scootbar.config.parse(std.bytes.of_str("""
+        right = ["media", "bluetooth", "tray"]
+        [media]
+        player = "spotify"
+        max-width = 99
+        show-text = false
+        icon = "a"
+        icon-playing = "b"
+        icon-paused = "P"
+        on-click = "next"
+        [bluetooth]
+        menu-command = ["fuzzel", "-d"]
+        show-text = false
+        connected-only = true
+        icon-off = "d"
+        icon-on = "e"
+        icon-connected = "f"
+        icon-path = "M0 0H4V5z"
+        on-right-click = "menu"
+        [tray]
+        scroll-convention = "qt"
+        """))?
+    assert c.media.player == "spotify" && c.media.max_width == 99 && !c.media.show_text && c.media.icon.glyph == 'a' && c.media.playing == 'b'
+    assert c.bluetooth.menu == ["fuzzel", "-d"] && !c.bluetooth.show_text && c.bluetooth.connected_only
+    assert c.media.paused == 'P' && c.bluetooth.icon.art != scootbar.view.NO_ART && c.bluetooth.off == 'd' && c.bluetooth.on == 'e' && c.bluetooth.connected == 'f' && c.tray.qt
+    // Its own two drawings come after the file's, so no number moves.
+    assert c.media.own == [c.bluetooth.icon.art + 1, c.bluetooth.icon.art + 2]
+    assert c.bound(scootbar.config.MEDIA, scootbar.config.CLICK) is .Some(_) && c.bound(scootbar.config.BLUETOOTH, scootbar.config.RIGHT) is .Some(_)
+}
+
+test "what the file leaves out" {
+    let c = scootbar.config.parse(std.bytes.of_str("right = ['bluetooth', 'tray']"))?
+    assert c.media.player == "" && c.media.max_width == 320 && c.media.show_text && c.bluetooth.show_text && !c.bluetooth.connected_only && c.bluetooth.menu.len() == 0 && !c.tray.qt
+    assert c.media.own == [scootbar.view.NO_ART, scootbar.view.NO_ART]
+}
+
+test "what cannot be is refused by its key" {
+    let long = ""
+    for _ in 0..201u64 { long.push("p") }
+    for (text, key) in [
+        ("[media]\nplayer = ''", "media.player"), ("[media]\nplayer = 'a b'", "media.player"), ("[media]\nplayer = '${long}'", "media.player"), ("[media]\nmax-width = 0", "media.max-width"), ("[media]\nmax-width = 4097", "media.max-width"),
+        ("[media]\nnope = 1", "media.nope"), ("[media]\nshow-text = 1", "media.show-text"), ("[media]\non-click = 'stop'", "media.on-click"),
+        ("[bluetooth]\nmenu-command = 'x'", "bluetooth.menu-command"), ("[bluetooth]\nicon = 'a'\nicon-path = 'M0 0H4V4z'", "bluetooth.icon-path"), ("[media]\nicon = 'a'\nicon-path = 'M0 0H4V4z'", "media.icon-path"), ("[media]\nicon-playing-path = 'M0 0H4V4z'", "media.icon-playing-path"),
+        ("[bluetooth]\nnope = 1", "bluetooth.nope"), ("[tray]\nscroll-convention = 'kde'", "tray.scroll-convention"), ("[tray]\nnope = 1", "tray.nope"),
+    ] {
+        assert why_not(text).starts_with("'${key}'")
+    }
+}
+
+test "the bar without a file has all three" {
+    let c = scootbar.config.built_in()
+    for m in [scootbar.config.MEDIA, scootbar.config.BLUETOOTH, scootbar.config.TRAY] { assert c.places.any({ p => p.module == m }) }
+    assert c.media.max_width == 240 && !c.bluetooth.show_text && c.bluetooth.connected_only && c.media.icon.art != scootbar.view.NO_ART && c.bluetooth.icon.art != c.media.icon.art
+}
+
+test "every module there is fits beside all of one's own" {
+    let all: Vec<str> = []
+    let tables = ""
+    for n in scootbar.config.NAMES { all.push("'${n}'") }
+    for i in 0..scootbar.custom.MAX {
+        all.push("'b${i}'")
+        tables.push("[button.b${i}]\ntext = 'x'\n")
+    }
+    let c = scootbar.config.parse(std.bytes.of_str("left = [${std.text.join(all, ", ")}]\n${tables}"))?
+    assert c.places.len() == scootbar.config.BUILT + scootbar.custom.MAX
+}

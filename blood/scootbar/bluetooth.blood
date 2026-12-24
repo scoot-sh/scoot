@@ -1,0 +1,512 @@
+/// The bluetooth module: what BlueZ says of the adapters and devices, which of
+/// it to show, and turning the first adapter on and off. It does no input or
+/// output: messages go in, and calls are written into the connection given.
+///
+/// Only the connection that owns `org.bluez`, by the bus's own word, is
+/// believed.
+namespace scootbar.bluetooth
+
+pub const MAX_ADAPTERS: u64 = 8
+pub const MAX_DEVICES: u64 = 64
+/// The most bytes kept of a name.
+const MAX_FIELD: u64 = 120
+
+/// The manager is at `/`, and its signals come from there.
+const RULES: [str; 4] = [
+    "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',path='/org/freedesktop/DBus',arg0='org.bluez'",
+    "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'",
+    "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesRemoved'",
+    "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path_namespace='/org/bluez'",
+]
+
+/// What a call was for.
+@derive(Copy, Eq)
+priv enum Ask {
+    Rule
+    Owner
+    /// All there is, asked of the owner with this number.
+    All(u64)
+    /// One interface of the object with this number.
+    One(dbus.bluez.Kind, u64)
+}
+
+priv fn Ask.token(a: Ask) -> u64 {
+    match a {
+        .Rule => scootbar.asking.token(0, 0)
+        .Owner => scootbar.asking.token(1, 0)
+        .All(n) => scootbar.asking.token(2, n)
+        .One(k, n) => scootbar.asking.token(match k { .Adapter => 3, .Device => 4, .Battery | .Other => 5 }, n)
+    }
+}
+
+priv fn ask(token: u64) -> Ask {
+    let (kind, n) = (scootbar.asking.kind(token), scootbar.asking.whom(token))
+    if kind == 0 { .Rule } else if kind == 1 { .Owner } else if kind == 2 { .All(n) }
+    else { .One(if kind == 3 { .Adapter } else if kind == 4 { .Device } else { .Battery }, n) }
+}
+
+@derive(std.Default)
+pub struct Settings {
+    /// What lets one pick a device: it reads their names, a line each.
+    pub menu: Vec<str> = []
+    /// For every state; one of a state's own goes first.
+    pub icon: scootbar.network.Icon = scootbar.network.Icon {}
+    pub off: u32 = 0
+    pub on: u32 = 0
+    pub connected: u32 = 0
+    pub show_text: bool = true
+    /// Shows nothing unless a device is connected.
+    pub connected_only: bool = false
+}
+
+/// The reading of all there is.
+@derive(Copy, Eq, Hash)
+priv enum All {
+    Known
+    /// To be read at this time; and whether that is the last try.
+    Due(u64, bool)
+    Out(bool)
+    /// It failed twice, and would again: not read until something changes.
+    Broken
+}
+
+@derive(Eq, Hash)
+pub struct Adapter {
+    id: u64
+    pub path: Vec<u8>
+    pub powered: bool = false
+    asking: scootbar.asking.Asking = .Known(.None)
+}
+
+@derive(Eq, Hash)
+pub struct Device {
+    id: u64
+    pub path: Vec<u8>
+    pub connected: bool = false
+    pub name: Vec<u8> = []
+    pub battery: bool = false
+    pub charge: Option<u8> = .None
+    asking: scootbar.asking.Asking = .Known(.None)
+    /// The same of its battery, which is an interface of its own.
+    asking_battery: scootbar.asking.Asking = .Known(.None)
+}
+
+pub struct Bluetooth {
+    /// Who BlueZ is; empty while it does not run.
+    priv owner: Vec<u8> = []
+    /// Both sorted by path.
+    pub adapters: Vec<Adapter> = []
+    pub devices: Vec<Device> = []
+    priv ids: u64 = 0
+    /// Counts the owners, so an answer meant for an earlier one is told.
+    priv round: u64 = 0
+    priv all: All = .Known
+    /// Counts the changes of what is shown.
+    priv rev: u64 = 0
+    priv shown: Option<u64> = .None
+    priv gate: scootbar.gate.Gate = scootbar.gate.Gate {}
+    priv full: bool = false
+    /// Words for the log, taken by whoever holds this.
+    pub said: Vec<str> = []
+    priv scratch: Vec<u8> = []
+    priv objects: Vec<dbus.bluez.Object> = []
+}
+
+pub fn Bluetooth.new() -> Bluetooth { Bluetooth {} }
+
+/// The connection is made: asks who BlueZ is.
+pub fn Bluetooth.start(mut b: Bluetooth, mut c: dbus.Conn) {
+    b.forget()
+    for rule in RULES { let _ = c.add_match(rule, .Some(Ask.Rule.token())) }
+    let _ = c.find_owner(dbus.bluez.NAME, Ask.Owner.token())
+}
+
+/// The connection is gone, and all that was known by it.
+pub fn Bluetooth.forget(mut b: Bluetooth) {
+    b.owner.clear()
+    b.clear()
+    b.full = false
+}
+
+priv fn Bluetooth.clear(mut b: Bluetooth) {
+    b.adapters.clear()
+    b.devices.clear()
+    b.round += 1
+    b.all = .Known
+    b.rev += 1
+}
+
+/// Takes in one event: an answer to a call of this module's, or a signal.
+/// What is to be asked for it, `wake` asks.
+pub fn Bluetooth.heard(mut b: Bluetooth, c: dbus.Conn, e: dbus.Event) {
+    match e.what {
+        .Signal => b.signal(c, e)
+        .Reply => b.answered(c, e)
+        .Failed => match ask(e.token) {
+            .Rule => b.said.push("the bus refused a match rule; devices may not show")
+            .Owner => b.owned(c.now, "")
+            .All(_) | .One(_, _) => b.failed(c.now, e.token)
+        }
+        .Lost => b.failed(c.now, e.token)
+        .LostSome => {
+            b.fail(c.now)
+            for a in mut b.adapters { a.asking.failed() }
+            for d in mut b.devices {
+                d.asking.failed()
+                d.asking_battery.failed()
+            }
+        }
+        .Ready | .Call => {}
+    }
+}
+
+/// A call has no usable answer. What was known stays.
+pub fn Bluetooth.failed(mut b: Bluetooth, now: u64, token: u64) {
+    match ask(token) {
+        .Rule | .Owner => {}
+        .All(n) => if n == b.round { b.fail(now) }
+        .One(k, n) => b.of(k, n, |a| a.failed())
+    }
+}
+
+/// All there is could not be read. One more try, then not until something
+/// changes.
+priv fn Bluetooth.fail(mut b: Bluetooth, now: u64) {
+    if b.all is .Out(last) { b.all = if last { .Broken } else { .Due(now + scootbar.asking.GAP, true) } }
+}
+
+/// Does `f` to the reading of interface `k` of object `n`, if it is still here.
+priv fn Bluetooth.of(mut b: Bluetooth, k: dbus.bluez.Kind, n: u64, f: fn(mut scootbar.asking.Asking)) {
+    if k == .Adapter { for a in mut b.adapters { if a.id == n { f(mut a.asking) } } }
+    if k == .Device { for d in mut b.devices { if d.id == n { f(mut d.asking) } } }
+    if k == .Battery { for d in mut b.devices { if d.id == n { f(mut d.asking_battery) } } }
+}
+
+/// The bus says who BlueZ is now. Another one starts from nothing.
+priv fn Bluetooth.owned(mut b: Bluetooth, now: u64, owner: [u8]) {
+    if b.owner.view_of().eq(owner) { return }
+    b.owner.clear()
+    b.owner.push_bytes(owner)
+    b.clear()
+    if owner.len() > 0 { b.all = .Due(now, false) }
+}
+
+priv fn Bluetooth.answered(mut b: Bluetooth, c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    match ask(e.token) {
+        .Rule => {}
+        .Owner => b.owned(c.now, if dbus.read_owner(c.text(e.m.signature), d) is .Some(s) { s.of(d) } else { "" })
+        .All(n) => {
+            // It was asked by its well-known name, so anyone could have
+            // answered.
+            if n != b.round { return }
+            if !c.is(e.m.sender, b.owner) || !c.is(e.m.signature, "a{oa{sa{sv}}}") || !dbus.bluez.read_objects(d, mut b.objects) { return b.fail(c.now) }
+            b.all = .Known
+            b.replace(d)
+        }
+        .One(k, n) => {
+            b.of(k, n, |a| a.answered())
+            if c.is(e.m.sender, b.owner) && c.is(e.m.signature, "a{sv}") && dbus.bluez.read_all(d, k) is .Some(o) { b.told(n, k, o, d) }
+        }
+    }
+}
+
+/// All of one interface of object `id`.
+priv fn Bluetooth.told(mut b: Bluetooth, id: u64, kind: dbus.bluez.Kind, o: dbus.bluez.Object, d: [u8]) {
+    if kind == .Adapter {
+        let .Some(i) = b.adapters.find_index({ a => a.id == id }) else { return }
+        b.power(i, o)
+        return
+    }
+    let .Some(i) = b.devices.find_index({ x => x.id == id }) else { return }
+    let changed = false
+    if kind == .Battery {
+        changed = b.devices[i].charge != o.percentage
+        b.devices[i].battery = true
+        b.devices[i].charge = o.percentage
+    } else { changed = b.describe(i, o, d, false) }
+    if changed { b.rev += 1 }
+}
+
+/// Takes the set just read, in `objects`, for all there is.
+priv fn Bluetooth.replace(mut b: Bluetooth, d: [u8]) {
+    let adapters = std.mem.take(mut b.adapters)
+    let devices = std.mem.take(mut b.devices)
+    for n in 0..b.objects.len() {
+        let o = b.objects[n]
+        let path = o.path.of(d)
+        if o.adapter && b.adapter(path) is .Some(i) {
+            b.adapters[i].powered = o.powered ?? false
+            // The same one: an answer on its way to it still counts.
+            if adapters.find_index({ a => a.path.view_of().eq(path) }) is .Some(k) {
+                b.adapters[i].id = adapters[k].id
+                b.adapters[i].asking = adapters[k].asking
+            }
+        }
+        if (o.device || o.battery) && b.device(path) is .Some(i) {
+            let _ = b.describe(i, o, d, true)
+            if devices.find_index({ x => x.path.view_of().eq(path) }) is .Some(k) {
+                b.devices[i].id = devices[k].id
+                b.devices[i].asking = devices[k].asking
+                b.devices[i].asking_battery = devices[k].asking_battery
+            }
+        }
+    }
+    b.rev += 1
+}
+
+/// The adapter at `path`, a new one if need be, and if there is room.
+priv fn Bluetooth.adapter(mut b: Bluetooth, path: [u8]) -> Option<u64> {
+    let i: u64 = 0
+    while i < b.adapters.len() && scootbar.gate.before(b.adapters[i].path, path) { i += 1 }
+    if i < b.adapters.len() && b.adapters[i].path.view_of().eq(path) { return .Some(i) }
+    if b.adapters.len() >= MAX_ADAPTERS { return b.no_room("adapters") }
+    b.ids += 1
+    b.adapters.insert(i, Adapter { id: b.ids, path: path.to_vec() }) ?? ()
+    .Some(i)
+}
+
+priv fn Bluetooth.device(mut b: Bluetooth, path: [u8]) -> Option<u64> {
+    let i: u64 = 0
+    while i < b.devices.len() && scootbar.gate.before(b.devices[i].path, path) { i += 1 }
+    if i < b.devices.len() && b.devices[i].path.view_of().eq(path) { return .Some(i) }
+    if b.devices.len() >= MAX_DEVICES { return b.no_room("devices") }
+    b.ids += 1
+    b.devices.insert(i, Device { id: b.ids, path: path.to_vec() }) ?? ()
+    .Some(i)
+}
+
+priv fn Bluetooth.no_room(mut b: Bluetooth, what: str) -> Option<u64> {
+    if !b.full { b.said.push("ignoring further ${what}: no room (at most ${MAX_ADAPTERS} adapters, ${MAX_DEVICES} devices)") }
+    b.full = true
+    .None
+}
+
+priv fn Bluetooth.power(mut b: Bluetooth, i: u64, o: dbus.bluez.Object) {
+    if o.powered is .Some(x) && x != b.adapters[i].powered {
+        b.adapters[i].powered = x
+        b.rev += 1
+    }
+}
+
+/// Takes over what `o` says of device `i`, whose battery is said `whole` or
+/// only as far as it changed. Whether anything is new.
+priv fn Bluetooth.describe(mut b: Bluetooth, i: u64, o: dbus.bluez.Object, d: [u8], whole: bool) -> bool {
+    let changed = false
+    if o.connected is .Some(x) && x != b.devices[i].connected {
+        b.devices[i].connected = x
+        changed = true
+    }
+    // Its name, else its alias, else the end of its path.
+    let named = o.name.is_some() || o.alias.is_some()
+    if named || whole && o.device && b.devices[i].name.len() == 0 {
+        b.scratch.clear()
+        if o.name is .Some(s) { scootkit.text.push_clean(mut b.scratch, s.of(d), MAX_FIELD) }
+        else if o.alias is .Some(s) { scootkit.text.push_clean(mut b.scratch, s.of(d), MAX_FIELD) }
+        else {
+            let path = b.devices[i].path.view_of()
+            let from = if path.rfind_byte('/') is .Some(slash) { slash + 1 } else { 0 }
+            scootkit.text.push_clean(mut b.scratch, path[from..], MAX_FIELD)
+        }
+        if !b.scratch.view_of().eq(b.devices[i].name) {
+            b.devices[i].name.clear()
+            b.devices[i].name.push_bytes(b.scratch)
+            changed = true
+        }
+    }
+    if o.battery {
+        if !b.devices[i].battery { changed = true }
+        b.devices[i].battery = true
+        if (whole || o.percentage.is_some()) && b.devices[i].charge != o.percentage {
+            b.devices[i].charge = o.percentage
+            changed = true
+        }
+    }
+    changed
+}
+
+priv fn is_object(path: [u8]) -> bool { path.len() > dbus.bluez.ROOT.len() && path.starts_with(dbus.bluez.ROOT) && path[dbus.bluez.ROOT.len()] == '/' }
+
+priv fn Bluetooth.signal(mut b: Bluetooth, c: dbus.Conn, e: dbus.Event) {
+    let d = c.text(e.m.body)
+    if c.names(e, dbus.BUS, "NameOwnerChanged") {
+        // Only the bus knows who owns what; a peer may send us this too.
+        if !c.is(e.m.sender, dbus.BUS) || !c.is(e.m.signature, "sss") { return }
+        let .Some(x) = dbus.read_owner_change(d) else { return }
+        if x.name.of(d).eq(dbus.bluez.NAME) { b.owned(c.now, x.new.of(d)) }
+        return
+    }
+    if b.owner.len() == 0 || !c.is(e.m.sender, b.owner) { return }
+    let managed = c.is(e.m.path, "/") || c.is(e.m.path, dbus.bluez.ROOT)
+    if c.names(e, dbus.bluez.MANAGER, "InterfacesAdded") {
+        if managed && c.is(e.m.signature, "oa{sa{sv}}") && dbus.bluez.read_added(d) is .Some(o) && is_object(o.path.of(d)) { b.added(o, d) }
+    } else if c.names(e, dbus.bluez.MANAGER, "InterfacesRemoved") {
+        if managed && c.is(e.m.signature, "oas") && dbus.bluez.read_removed(d) is .Some(o) && is_object(o.path.of(d)) { b.removed(o, o.path.of(d)) }
+    } else if c.names(e, dbus.PROPERTIES, "PropertiesChanged") && c.is(e.m.signature, "sa{sv}as") && is_object(c.text(e.m.path)) {
+        let .Some(x) = dbus.bluez.read_change(d) else { return }
+        if x.kind == .Other || b.changed(x, c.text(e.m.path), d) { return }
+        // An object never seen: read all, once however many there are.
+        if b.all is .Known { b.all = .Due(c.now, false) }
+        if b.all is .Broken { b.all = .Due(c.now + scootbar.asking.GAP, true) }
+    }
+}
+
+/// Takes over a change of the object at `path`. False if there is none.
+priv fn Bluetooth.changed(mut b: Bluetooth, x: dbus.bluez.Change, path: [u8], d: [u8]) -> bool {
+    let id: u64 = 0
+    if x.kind == .Adapter {
+        let .Some(i) = b.adapters.find_index({ a => a.path.view_of().eq(path) }) else { return false }
+        b.power(i, x.object)
+        id = b.adapters[i].id
+    } else {
+        let .Some(i) = b.devices.find_index({ y => y.path.view_of().eq(path) }) else { return false }
+        let o = x.object
+        o.battery = x.kind == .Battery
+        if b.describe(i, o, d, false) { b.rev += 1 }
+        id = b.devices[i].id
+    }
+    if x.stale { b.of(x.kind, id, |a| a.mark()) } else { b.of(x.kind, id, |a| a.told()) }
+    true
+}
+
+priv fn Bluetooth.added(mut b: Bluetooth, o: dbus.bluez.Object, d: [u8]) {
+    let (adapters, devices) = (b.adapters.len(), b.devices.len())
+    if o.adapter && b.adapter(o.path.of(d)) is .Some(i) { b.power(i, o) }
+    let changed = false
+    if (o.device || o.battery) && b.device(o.path.of(d)) is .Some(i) { changed = b.describe(i, o, d, true) }
+    if changed || b.adapters.len() != adapters || b.devices.len() != devices { b.rev += 1 }
+}
+
+priv fn Bluetooth.removed(mut b: Bluetooth, o: dbus.bluez.Object, path: [u8]) {
+    let changed = false
+    if o.adapter && b.adapters.find_index({ a => a.path.view_of().eq(path) }) is .Some(i) {
+        let _ = b.adapters.try_remove(i)
+        changed = true
+    }
+    if b.devices.find_index({ x => x.path.view_of().eq(path) }) is .Some(i) {
+        if o.device {
+            let _ = b.devices.try_remove(i)
+            changed = true
+        } else if o.battery && b.devices[i].battery {
+            b.devices[i].battery = false
+            b.devices[i].charge = .None
+            changed = true
+        }
+    }
+    if changed { b.rev += 1 }
+}
+
+/// When this wants to be woken.
+pub fn Bluetooth.due(b: Bluetooth) -> Option<u64> {
+    let at = b.gate.held
+    if b.all is .Due(when, _) { at = scootbar.gate.sooner(at, .Some(when)) }
+    for a in b.adapters { at = scootbar.gate.sooner(at, a.asking.due()) }
+    for d in b.devices { at = scootbar.gate.sooner(at, scootbar.gate.sooner(d.asking.due(), d.asking_battery.due())) }
+    at
+}
+
+/// Asks what is to be asked by now.
+pub fn Bluetooth.wake(mut b: Bluetooth, mut c: dbus.Conn) {
+    if b.all is .Due(at, last) && c.now >= at {
+        c.call(dbus.bluez.NAME, "/", dbus.bluez.MANAGER, "GetManagedObjects", "", .Some(Ask.All(b.round).token()))
+        b.all = if c.end() { .Out(last) } else { .Due(c.now + scootbar.asking.GAP, last) }
+    }
+    for a in mut b.adapters { a.asking = read(mut c, a.asking, a.path, dbus.bluez.ADAPTER, .One(.Adapter, a.id)) }
+    for d in mut b.devices {
+        d.asking = read(mut c, d.asking, d.path, dbus.bluez.DEVICE, .One(.Device, d.id))
+        d.asking_battery = read(mut c, d.asking_battery, d.path, dbus.bluez.BATTERY, .One(.Battery, d.id))
+    }
+}
+
+priv fn read(mut c: dbus.Conn, asking: scootbar.asking.Asking, path: [u8], interface: str, what: Ask) -> scootbar.asking.Asking {
+    let a = asking
+    if a.ready(c.now) { a.tried(c.now, c.get_all(dbus.bluez.NAME, path, interface, what.token())) }
+    a
+}
+
+/// Ends a turn at `now`. True if the module is to be drawn: at once when it
+/// appears, empties or the bus was `lost`, else ten times a second at most.
+pub fn Bluetooth.settle(mut b: Bluetooth, now: u64, lost: bool) -> bool {
+    let next: Option<u64> = if b.adapters.len() == 0 { .None } else { .Some(b.rev) }
+    let was = b.shown
+    b.shown = next
+    b.gate.pass(now, lost || was.is_some() != next.is_some(), was != next)
+}
+
+priv fn Bluetooth.powered(b: Bluetooth) -> bool { b.adapters.any { a => a.powered } }
+
+/// The device shown: the first connected one.
+priv fn Bluetooth.first(b: Bluetooth) -> Option<u64> { b.devices.find_index { d => d.connected } }
+
+priv fn Device.write(d: Device, mut out: Vec<u8>) {
+    out.push_bytes(d.name)
+    if d.charge is .Some(x) { out.push_str(" ${x}%") }
+}
+
+pub fn Bluetooth.show(b: Bluetooth, s: Settings, mut v: scootbar.view.View) {
+    v.clear()
+    v.mark = b.gate.count
+    if b.adapters.len() == 0 || s.connected_only && b.first() is .None { return }
+    let glyph = s.on
+    if !b.powered() {
+        if s.show_text { v.text.push_str("off") }
+        v.tip.push_str("Bluetooth off")
+        v.class = .Muted
+        glyph = s.off
+    } else if b.first() is .Some(i) {
+        if s.show_text { b.devices[i].write(mut v.text) }
+        v.tip.push_str("Bluetooth: ")
+        let more = false
+        for d in b.devices {
+            if !d.connected { continue }
+            if more { v.tip.push_str(", ") }
+            more = true
+            d.write(mut v.tip)
+        }
+        v.tip.truncate(scootkit.text.whole(v.tip, scootkit.text.MAX_TEXT, v.tip.len()))
+        glyph = s.connected
+    } else {
+        if s.show_text { v.text.push_str("on") }
+        v.tip.push_str("Bluetooth on")
+    }
+    let icon = if glyph != 0 { scootbar.network.Icon { glyph } } else { s.icon }
+    v.icon = icon.glyph
+    v.art = icon.art
+}
+
+pub fn Bluetooth.value(b: Bluetooth, mut out: Vec<u8>) {
+    if b.adapters.len() == 0 { return }
+    out.push_str(",\"value\":{\"adapters\":${b.adapters.len()}")
+    let connected: u64 = 0
+    for d in b.devices { if d.connected { connected += 1 } }
+    let first = b.first()
+    if first is .Some(i) && b.devices[i].charge is .Some(x) { out.push_str(",\"battery\":${x}") }
+    out.push_str(",\"connected\":${connected}")
+    if first is .Some(i) {
+        out.push_str(",\"device\":")
+        scootkit.text.quote(mut out, b.devices[i].name)
+    }
+    let state = if !b.powered() { "off" } else if connected == 0 { "on" } else { "connected" }
+    out.push_str(",\"powered\":${b.powered()},\"state\":\"${state}\"}")
+}
+
+/// Turns the first adapter on or off. Returns why not. BlueZ says itself what
+/// comes of it.
+pub fn Bluetooth.toggle(b: Bluetooth, mut c: dbus.Conn) -> str {
+    if !c.live() { return "no system bus" }
+    if b.adapters.len() == 0 { return "no adapter" }
+    c.set(dbus.bluez.NAME, b.adapters[0].path, dbus.bluez.ADAPTER, "Powered", "b", .None)
+    c.out.bool(!b.adapters[0].powered)
+    let _ = c.end()
+    ""
+}
+
+/// What the menu command reads: each device's name, a line each.
+pub fn Bluetooth.list(b: Bluetooth) -> str {
+    let all = ""
+    for d in b.devices {
+        all.push(std.text.from_utf8_lossy(d.name))
+        all.push(if d.connected { " (connected)\n" } else { "\n" })
+    }
+    all
+}
