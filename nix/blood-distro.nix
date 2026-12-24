@@ -136,6 +136,12 @@ let
       rpm = "cage";
       arch = "cage";
     };
+    # Its user service waits for the bus of the user's systemd.
+    bus = {
+      deb = "dbus-user-session";
+      rpm = "dbus";
+      arch = "dbus";
+    };
     # Without one there is no text to draw.
     font = {
       deb = "fonts-dejavu-core";
@@ -218,7 +224,10 @@ let
     };
     scootnotify = {
       needs = [ from.xkbcommon ];
-      wants = [ from.font ];
+      wants = [
+        from.font
+        from.bus
+      ];
       files = format: doc: [
         (unit "${packaging}/deb/scootnotify.service")
         (text "/usr/share/dbus-1/services/org.freedesktop.Notifications.service" "${packaging}/deb/org.freedesktop.Notifications.service")
@@ -259,7 +268,7 @@ let
         (text "/usr/lib/tmpfiles.d/scootgreet.conf" "made/greet-${format}/scootgreet.conf")
         (text "${doc}/greetd-config.toml.example" "made/greet-${format}/greetd-config.toml.example")
       ];
-      # /var/lib/scootgreet now, not at the next start; pacman does that itself.
+      # /var/lib/scootgreet now, not at the next start; pacman makes it by itself.
       # It goes as with the Rust packages: on purge, or when it is empty.
       scripts = {
         deb = {
@@ -280,9 +289,11 @@ let
           postinstall = "systemd-tmpfiles --create scootgreet.conf || :\n";
           postremove = "[ \"$1\" != 0 ] || rmdir /var/lib/scootgreet 2>/dev/null || :\n";
         };
+        arch.postremove = "rmdir /var/lib/scootgreet 2>/dev/null || :\n";
       };
     };
     scootlook = { };
+    scootportal.wants = [ from.bus ];
     scootportal.files = _: _: [
       (unit "${packaging}/deb/scoot-globalshortcuts-portal.service")
       (text "/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.scoot.service" "${packaging}/deb/org.freedesktop.impl.portal.desktop.scoot.service")
@@ -336,7 +347,8 @@ let
     };
   };
 
-  blood = version: name: hash:
+  blood =
+    version: name: hash:
     fetchurl {
       url = "https://raw.githubusercontent.com/anomalyco/blood/v${version}/${name}";
       inherit hash;
@@ -368,6 +380,7 @@ let
           names = list: lib.unique (map (x: x.${format}) list);
           licenseType = lib.optionalAttrs (format == "rpm") { type = "license"; };
           scripts = p.scripts.${format} or { };
+          documents = lib.any (x: lib.hasPrefix doc x.dst) ((p.files or (_: _: [ ])) format doc);
         in
         writeText "${package}.${format}.json" (
           builtins.toJSON {
@@ -387,7 +400,11 @@ let
             # The Rust package has the same files.
             conflicts = [ binary ];
             provides = [ (f.exactly binary) ];
-            depends = [ (f.glibc cc.glibc) ] ++ names (p.needs or [ ]) ++ map (n: f.exactly "${n}-blood") (p.together or [ ]);
+            depends = [
+              (f.glibc cc.glibc)
+            ]
+            ++ names (p.needs or [ ])
+            ++ map (n: f.exactly "${n}-blood") (p.together or [ ]);
             recommends = names (p.wants or [ ]);
             suggests = names (p.likes or [ ]);
             rpm = {
@@ -398,12 +415,21 @@ let
             archlinux.packager = "scoot-sh <packages@scoot.sh>";
             scripts = lib.mapAttrs (kind: body: "${writeText "${package}-${kind}" body}") scripts;
             contents =
-              map (b: program "/usr/bin/${b.name}" "${built}/bin/${b.name}") (lib.filter (b: b.output == name) apps.binaries)
+              map (b: program "/usr/bin/${b.name}" "${built}/bin/${b.name}") (
+                lib.filter (b: b.output == name) apps.binaries
+              )
               ++ (p.files or (_: _: [ ])) format doc
               ++ [
                 (text "${f.licenses package}/NOTICE" "${../NOTICE}" // licenseType)
                 (text "${f.licenses package}/THIRD-PARTY-LICENSES" "made/THIRD-PARTY-LICENSES" // licenseType)
               ]
+              # rpm leaves a folder behind that no package says is its own.
+              ++ lib.optionals (format == "rpm") (
+                map (dst: {
+                  inherit dst;
+                  type = "dir";
+                }) ([ (f.licenses package) ] ++ lib.optional documents doc)
+              )
               ++ (
                 if format == "deb" then
                   [
@@ -432,7 +458,7 @@ let
         holds() { # PACKAGE PROGRAM LIBRARIES
           local binary=${built}/bin/$2 has newest
           grep -qaE '/nix/store/[a-z0-9]{32}-' "$binary" && wrong "$2 names a path in /nix"
-          file -b "$binary" | grep -q 'interpreter ${cc.loader},' || wrong "$2 is not started by ${cc.loader}"
+          [[ $(file -b "$binary") == *'interpreter ${cc.loader},'* ]] || wrong "$2 is not started by ${cc.loader}"
           newest=$(readelf -VW "$binary" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
           [ "$(printf '%s\n' "$newest" GLIBC_${cc.glibc} | sort -V | tail -1)" = GLIBC_${cc.glibc} ] || wrong "$2 asks for $newest"
           has=$({ readelf -dW "$binary" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'
@@ -449,7 +475,12 @@ let
         sed 's|@SCOOT_BIN@|/usr/bin/scoot|g' ${resources}/systemd/user/scoot.service >made/scoot.service
         # The same text for every architecture, from the one that runs here.
         ${stdenv.cc.libc}/lib/${baseNameOf stdenv.cc.bintools.dynamicLinker} \
-          --library-path ${lib.makeLibraryPath [ libxkbcommon stdenv.cc.libc ]} \
+          --library-path ${
+            lib.makeLibraryPath [
+              libxkbcommon
+              stdenv.cc.libc
+            ]
+          } \
           ${binariesHere}/bin/scoot --print-default-config >made/config.toml.example
         grep -q '^\[' made/config.toml.example
         ${lib.concatStrings (
@@ -484,7 +515,8 @@ let
               all = (p.needs or [ ]) ++ (p.wants or [ ]) ++ (p.likes or [ ]);
               libraries = lib.concatMapStringsSep " " (x: toString (x.so or [ ])) all;
               mine = lib.filter (b: b.output == name) apps.binaries;
-              places = map (b: "${built}/bin/${b.name}") mine ++ lib.optional (name == "scootgreet") "made/greet-deb/*";
+              places =
+                map (b: "${built}/bin/${b.name}") mine ++ lib.optional (name == "scootgreet") "made/greet-deb/*";
             in
             ''
               used=
