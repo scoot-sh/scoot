@@ -111,7 +111,7 @@ priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.tex
 priv fn usable(path: str) needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
 
 /// New settings, or a new look.
-pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Host, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
     s.c = c.clone()
     s.gap = gap
     if look is .Some(l) {

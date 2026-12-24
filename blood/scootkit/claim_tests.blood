@@ -1,0 +1,267 @@
+/// Every order in which programs can open, find each other, leave and crash. The
+/// decisions are the real ones; the kernel around them is played, and that it is
+/// played right is checked against the kernel.
+namespace scootkit.claim
+
+/// What the socket's name leads to.
+@derive(Copy, Eq, Hash, Show)
+priv enum Name {
+    Nothing
+    /// A socket whose program is gone.
+    Dead
+    Of(u64)
+    /// Somebody who never asks for the lock.
+    Stranger
+    File
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Slot { Free, Claiming(Claim), Open, Leaving(u64) }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Do { Start(u64), Next(u64), Late(u64), Leave(u64), Crash(u64) }
+
+@derive(Eq, Hash)
+priv struct World {
+    name: Name
+    lock: Option<u64> = .None
+    slots: Vec<Slot>
+    crashed: bool = false
+    broke: str = ""
+    /// What the last step met, for the kernel to agree with.
+    met: Option<Met> = .None
+}
+
+/// Ways to get it wrong.
+@derive(Copy, Eq, Show)
+priv enum Slip { None, NoLock, NoAsk, NoLook, UnlinkLast, YieldToLock }
+
+@derive(Copy)
+priv struct House { way: Way, count: u64, slip: Slip = .None, first: [Name; 4] = [.Nothing, .Dead, .Stranger, .File] }
+
+/// Whether the program in `i` still listens.
+priv fn House.listens(m: House, w: World, i: u64) -> bool {
+    match w.slots[i] {
+        .Open => true
+        .Leaving(n) => {
+            for k in 0..n { if m.leaves(k) is .Close { return false } }
+            true
+        }
+        _ => false
+    }
+}
+
+priv fn House.act(m: House, mut w: World, i: u64, c: Claim) -> Met {
+    match c.step {
+        .Lock => {
+            if m.slip == .NoLock { return .Done }
+            if w.lock is .Some(_) { return .Held }
+            w.lock = .Some(i)
+            .Done
+        }
+        .Ask => {
+            if m.slip == .NoAsk { return .Nobody }
+            match w.name { .Of(p) => if m.listens(w, p) { .Somebody } else { .Nobody }, .Stranger => .Somebody, _ => .Nobody }
+        }
+        .Look => if w.name == .File && m.slip != .NoLook { .Other } else { .Nobody }
+        .Listen => {
+            if w.name is .Of(p) && m.listens(w, p) || w.name == .Stranger || w.name == .File { w.broke = "somebody's socket was replaced" }
+            w.name = .Of(i)
+            .Done
+        }
+        .Wait => .Done
+    }
+}
+
+priv fn World.unlock(mut w: World, i: u64) { if w.lock == .Some(i) { w.lock = .None } }
+
+/// The end of a program, or of what it had.
+priv fn World.free(mut w: World, i: u64) {
+    w.unlock(i)
+    w.slots[i] = .Free
+}
+
+priv fn House.goes(m: House, mut w: World, i: u64, met: Met) {
+    let .Claiming(c) = w.slots[i] else { return }
+    w.met = .Some(met)
+    let next = c.after(met)
+    if m.slip == .YieldToLock && met == .Held { next = .Theirs }
+    match next {
+        .Do(c) => w.slots[i] = .Claiming(c)
+        .Mine => w.slots[i] = .Open
+        .Theirs => {
+            // One key opens and closes: who gives way must have told somebody.
+            if met != .Somebody { w.broke = "gave way to nobody" }
+            w.free(i)
+        }
+        .Refused(why) => {
+            if why == .Silent && w.lock is .None && w.name == .Nothing && met != .Late { w.broke = "gave up for nothing" }
+            w.free(i)
+        }
+    }
+}
+
+/// In what order this house leaves.
+priv fn House.leaves(m: House, n: u64) -> Leave {
+    let order: [u64; 3] = if m.slip == .UnlinkLast { [2, 1, 0] } else { [0, 1, 2] }
+    LEAVE[order[n]].clone()
+}
+
+impl verify.Model<World, Do> for House {
+    fn init(m: House, mut out: Vec<World>) {
+        for name in m.first {
+            let slots: Vec<Slot> = []
+            for _ in 0..m.count { slots.push(.Free) }
+            out.push(World { name, slots, crashed: name == .Dead })
+        }
+    }
+
+    fn actions(_m: House, w: World, mut out: Vec<Do>) {
+        if w.broke != "" { return }
+        for i in 0..w.slots.len() {
+            match w.slots[i] {
+                .Free => out.push(.Start(i))
+                .Claiming(c) => { out.push(.Next(i)); out.push(.Crash(i)); if c.step == .Wait { out.push(.Late(i)) } }
+                .Open => { out.push(.Leave(i)); out.push(.Crash(i)) }
+                .Leaving(_) => { out.push(.Next(i)); out.push(.Crash(i)) }
+            }
+        }
+    }
+
+    fn step(m: House, s: World, a: Do) -> Option<World> {
+        let w = s.clone()
+        w.met = .None
+        match a {
+            .Start(i) => w.slots[i] = .Claiming(Claim.start(m.way))
+            .Late(i) => m.goes(mut w, i, .Late)
+            .Leave(i) => w.slots[i] = .Leaving(0)
+            .Crash(i) => {
+                if w.name == .Of(i) { w.name = .Dead }
+                w.crashed = true
+                w.free(i)
+            }
+            .Next(i) => match w.slots[i] {
+                .Claiming(c) => {
+                    let met = m.act(mut w, i, c)
+                    m.goes(mut w, i, met)
+                }
+                .Leaving(n) => {
+                    match m.leaves(n) {
+                        // Whatever has the name goes, whose ever it is.
+                        .Unlink => {
+                            if w.name != .Of(i) && w.name != .Nothing && w.name != .Dead { w.broke = "somebody else's socket was removed" }
+                            w.name = .Nothing
+                        }
+                        .Close => if w.name == .Of(i) { w.name = .Dead }
+                        .Unlock => w.unlock(i)
+                    }
+                    if n == 2 { w.free(i) } else { w.slots[i] = .Leaving(n + 1) }
+                }
+                _ => return .None
+            }
+        }
+        .Some(w)
+    }
+
+    fn check(_m: House, w: World, mut broken: Vec<verify.FailureId>) {
+        let wrong = w.broke
+        let open: u64 = 0
+        for i in 0..w.slots.len() { if w.slots[i] == .Open {
+            open += 1
+            if w.name != .Of(i) { wrong = "one is open that nobody can reach" }
+        } }
+        if open > 1 { wrong = "two are open at once" }
+        if !w.crashed && !w.slots.any({ s => s != .Free }) && (w.name is .Of(_) || w.name == .Dead || w.lock is .Some(_)) { wrong = "all left in order and something is left behind" }
+        if wrong != "" { broken.push(verify.FailureId.invariant(wrong, .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Do> for House { fn action_name(_m: House, a: Do) -> str { "${a}" } }
+
+test "three programs in any order: never two, never one out of reach, nobody's socket taken" {
+    for way in [Way.Daemon, Way.Panel] {
+        let found = verify.spec<House, World, Do>(House { way, count: 3 }).try_explore(name: "claim", deadlock: true)
+        found.verdict.assert_proved()
+        // Fewer would mean that the test lost some of its orders.
+        assert found.space.states_len() == if way == .Daemon { 750 } else { 11194 }
+    }
+}
+
+test "each slip is caught" {
+    for (way, slip) in [(Way.Daemon, Slip.NoLock), (.Panel, .NoLock), (.Daemon, .NoAsk), (.Panel, .NoAsk), (.Daemon, .NoLook), (.Panel, .NoLook), (.Daemon, .UnlinkLast), (.Panel, .UnlinkLast), (.Panel, .YieldToLock)] {
+        let found = verify.spec<House, World, Do>(House { way, count: 2, slip }).try_explore(name: "claim")
+        verify.breaks("${way} ${slip}", found.verdict, verify.BreakOptions {}).assert_caught()
+    }
+}
+
+/// Goes the way to a state on the real kernel, each program a few descriptors.
+/// Returns where it went another way.
+priv fn walked(m: House, first: Name, acts: [Do], dir: str) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let path = "${dir}/s.sock"
+    std.os.unlink_quiet(path)
+    let stranger = Held.none(path, "")
+    match first {
+        .Dead | .Stranger => {
+            if stranger.act(.Listen) != .Done { return "no stranger" }
+            if first == .Dead { stranger.leave(.Close) }
+        }
+        .File => std.sys.Fs.write(path, b"mine") ?? ()
+        _ => {}
+    }
+    let all: Vec<Held> = []
+    for _ in 0..m.count { all.push(Held.none(path, "")) }
+    let w = World { name: first, slots: [], crashed: first == .Dead }
+    for _ in 0..m.count { w.slots.push(.Free) }
+    let wrong = ""
+    for a in acts {
+        let before = w.clone()
+        let .Some(after) = m.step(w, a) else { wrong = "the model does not go on"; break }
+        w = after
+        match a {
+            .Next(i) => match before.slots[i] {
+                .Claiming(c) => {
+                    let met = all[i].act(c.step)
+                    if w.met != .Some(met) { wrong = "${a}: ${c.step} met ${met}" }
+                    if w.slots[i] == .Free { all[i].release() }
+                }
+                .Leaving(n) => all[i].leave(LEAVE[n])
+                _ => {}
+            }
+            .Late(i) => all[i].release()
+            .Crash(i) => { all[i].leave(.Close); all[i].leave(.Unlock) }
+            _ => {}
+        }
+        if wrong != "" { break }
+    }
+    // What the name leads to now, as a last one to come would find it.
+    let ask = Held.none(path, "")
+    let found = (ask.act(.Look), ask.act(.Ask), std.sys.Fs.exists(path) ?? false)
+    let want = match w.name { .Nothing => (Met.Nobody, Met.Nobody, false), .Dead => (Met.Nobody, Met.Nobody, true), .File => (Met.Other, Met.Nobody, true), .Of(i) => (Met.Nobody, if m.listens(w, i) { Met.Somebody } else { Met.Nobody }, true), .Stranger => (Met.Nobody, Met.Somebody, true) }
+    if wrong == "" && found != want { wrong = "${w.name} is really ${found.0} ${found.1} ${found.2}" }
+    for h in mut all { h.leave(.Close); h.leave(.Unlock) }
+    stranger.leave(.Close)
+    wrong
+}
+
+test "the kernel does what the model says, on the way to every state of two programs" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // A socket's path must be short.
+        let d = "/tmp/scootkit-claim-${std.sys.Clock.wall().ns}"
+        std.sys.Fs.create_dir(d)?
+        let walks: u64 = 0
+        for way in [Way.Daemon, Way.Panel] { for first in [Name.Nothing, Name.Dead, Name.Stranger, Name.File] {
+            let m = House { way, count: 2, first: [first; 4] }
+            let found = verify.spec<House, World, Do>(m).try_explore(name: "claim")
+            found.verdict.assert_proved()
+            for i in 0..found.space.states_len() {
+                let acts = found.space.trace(std.arena.Ordinal.of(i))
+                let wrong = walked(m, first, acts, d)
+                if wrong != "" { std.r#test.fail_msg("${way}, first ${first}, ${acts.len()} steps: ${wrong}") }
+                walks += 1
+            }
+        } }
+        for name in ["s.sock", "s.lock", "s.sock.new"] { std.os.unlink_quiet("${d}/${name}") }
+        std.sys.Fs.remove_tree(d)?
+        assert walks == 1750
+    }
+}
