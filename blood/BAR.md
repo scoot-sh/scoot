@@ -26,7 +26,7 @@ In the VM, from `blood/`. The Rust bar runs twice each time; the second is the c
 |---|---|---|---|
 | `bench/windows.sh` | 37 | 0 | 3, by 2 to 4 pixels |
 | `bench/custom.sh` | 18 | 0 | 0; 98 configs taken or refused alike |
-| `bench/bell.sh` | 180 | 3 | 1, which differs in the control too |
+| `bench/bell.sh` | 180 | 0 to 3 from run to run | 0 or 1, one that differs in the control too |
 | `bench/power.sh` | 96 | 0 | 0 |
 | `bench/network.sh` | 54 | 0 | 6 (`plain` 9 to 14: Rust bug 4 in `PORT.md`) |
 | `bench/bus-modules.py` | 286 | 0 | 21 (reasons in `BAR-DBUS.md`) |
