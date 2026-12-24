@@ -1,0 +1,37 @@
+namespace scootlaunch.exec
+
+priv fn told(raw: str, terminal: bool, lenient: bool) -> str {
+    let out = ""
+    try { for w in words(std.bytes.of_str(raw), Facts { icon: "ic on", name: "N %f", path: "/p" }, terminal, lenient)? { out.push("<${w}>") }; out } catch { Bad { why } => why }
+}
+
+test "commands as the specification has them" {
+    for (raw, want) in [
+        ("foo  a\tb ", "<foo><a><b>"), ("foo %U %f%F", "<foo>"), ("foo a%Ub", "<foo><ab>"), ("foo %i", "<foo><--icon><ic on>"), ("foo a%i", "<foo><aic on>")
+        ("foo %c %k %%", "<foo><N %f></p><%>"), (r#""a b"c d"#, "<a bc><d>"), (r#"foo "" "%%""#, "<foo><><%>"), (r#"foo "\\\\ \\$ \\""x"#, r#"<foo><\ $ "x>"#)
+        (r"foo\sbar", "<foo><bar>"), ("é %d%D%n%N%v%m", "<é>")
+        ("", "Exec has no arguments"), (" %f %U", "Exec has no arguments"), ("a=b", "executable contains `=` in Exec"), ("%f a=b", "executable contains `=` in Exec")
+        ("foo a=b", "<foo><a=b>"), ("foo %é", "unknown field code `%é` in Exec"), ("foo %", "trailing `%` in Exec"), (r#"foo "%f""#, "field code `%f` inside quotes in Exec")
+        (r#"foo "a"#, "unclosed quote in Exec"), (r#"foo "\\a""#, r"bad escape `\a` in quotes in Exec"), ("foo 'a b'", "unquoted reserved character `'` in Exec (try --lenient)"), ("$$HOME/x", "unquoted reserved character `$` in Exec (try --lenient)")
+    ] { assert told(raw, false, false) == want }
+}
+
+test "a lenient reading takes what GLib takes" {
+    for (raw, want) in [("foo 'a %f'b", "<foo><a %fb>"), ("foo $$HOME;", "<foo><$$HOME;>"), (r"foo a\\ b", "<foo><a b>"), (r#"foo "\\a""#, r"<foo><\a>"), ("foo 'a", "unclosed quote in Exec"), ("foo %x", "unknown field code `%x` in Exec"), ("foo ''", "<foo><>")] { assert told(raw, false, true) == want }
+}
+
+test "a terminal comes first and is not the program" {
+    assert told("foo x", true, false) == "<foot><foo><x>" && told("%f", true, false) == "Exec has no arguments" && told("a=b", true, false) == "executable contains `=` in Exec"
+}
+
+test "any line gives a command or a reason, and what it brings is not read again" {
+    let bits = ["a", " ", "%", "%f", "%c", "%%", "\"", "\\", "'", "$", "é", "=", "%i", "\t"]
+    verify.property(seed: 6, trials: 30_000) { mut t =>
+        let raw = ""
+        for _ in 0..t.pick(10) { raw.push(bits[t.pick(bits.len())]) }
+        try {
+            let argv = words(std.bytes.of_str(raw), Facts { icon: "", name: "\" '%x", path: "/p" }, false, t.pick(2) == 0)?
+            argv.len() > 0 && !argv[0].contains("=")
+        } catch { Bad { why } => why != "" }
+    }
+}

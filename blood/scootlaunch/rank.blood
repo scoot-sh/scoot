@@ -32,8 +32,7 @@ pub struct Table {
 
 /// Puts `text` with its letters made alike. Three letters have more to them
 /// than a lower case.
-pub fn fold(text: str, mut out: Vec<u32>) {
-    let b = std.bytes.of_str(text)
+pub fn fold(b: [u8], mut out: Vec<u32>) {
     let at: u64 = 0
     while at < b.len() {
         let c = scootkit.text.next_char(b, mut at)
@@ -57,7 +56,7 @@ priv fn bits(chars: [u32]) -> u64 {
 
 priv fn Table.field(mut t: Table, text: str, weight: i32) -> Field {
     let from = t.chars.len()
-    fold(text, mut t.chars)
+    fold(std.bytes.of_str(text), mut t.chars)
     let to = t.chars.len()
     Field { from, to, bits: bits(t.chars.view_of()[from..to]), weight }
 }
@@ -105,12 +104,12 @@ pub struct Finder {
     pub found: Vec<u64> = []
 }
 
-priv fn parts(c: u32) -> bool { c == ' ' || c == 9 || c == '-' || c == '_' || c == '/' || c == '.' || c == '(' || c == ':' || c == '+' || c == '\'' }
+fn parts(c: u32) -> bool { c == ' ' || c == 9 || c == '-' || c == '_' || c == '/' || c == '.' || c == '(' || c == ':' || c == '+' || c == '\'' }
 
 /// What the start of a field scores when it is just the query.
 pub fn perfect(chars: u64) -> i32 { if chars == 0 { 0 } else { START + (chars.to_i32()) * (EACH + RUN) - RUN } }
 
-pub fn Finder.find(mut f: Finder, query: str, t: Table) {
+pub fn Finder.find(mut f: Finder, query: [u8], t: Table) {
     f.query.clear()
     fold(query, mut f.query)
     f.scored.clear()
@@ -146,7 +145,7 @@ priv fn Finder.all(mut f: Finder, t: Table) {
 
 /// How well the query matches a field, or -1 when it does not. For each
 /// character of the query, `here[i]` is the best that ends with it at `i`.
-priv fn Finder.score(mut f: Finder, field: [u32]) -> i32 {
+fn Finder.score(mut f: Finder, field: [u32]) -> i32 {
     let (n, m) = (field.len(), f.query.len())
     if m > n { return -1 }
     let same: u64 = 0

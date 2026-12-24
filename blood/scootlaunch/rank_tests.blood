@@ -1,0 +1,100 @@
+namespace scootlaunch.rank
+
+priv fn entries(names: [str]) -> Vec<scootlaunch.entry.Entry> {
+    let out: Vec<scootlaunch.entry.Entry> = []
+    for n in names { out.push(scootlaunch.entry.Entry { id: n.clone(), name: n.clone() }) }
+    out
+}
+
+priv fn folded(text: str) -> Vec<u32> { let out: Vec<u32> = []; fold(std.bytes.of_str(text), mut out); out }
+
+priv fn scored(field: str, query: str) -> i32 {
+    let f = Finder.new()
+    f.query = folded(query)
+    f.score(folded(field))
+}
+
+/// The best score of a match of `q[0..=k]` that ends at `i`, straight from the
+/// rules, trying everything.
+priv fn ends(s: [u32], q: [u32], k: u64, i: u64) -> Option<i32> {
+    if s[i] != q[k] { return .None }
+    let word: i32 = if i > 0 && parts(s[i - 1]) { 12 } else { 0 }
+    if k == 0 { return .Some(10 - 2 * i.to_i32() + (if i == 0 { 15 } else { word })) }
+    if i == 0 { return .None }
+    if ends(s, q, k - 1, i - 1) is .Some(x) { return .Some(x + 18) }
+    let best: Option<i32> = .None
+    for j in 0..i {
+        if ends(s, q, k - 1, j) is .Some(x) {
+            let y = x - 2 * (i - 1 - j).to_i32() + 10 + word
+            best = .Some(std.num.max(best ?? y, y))
+        }
+    }
+    best
+}
+
+test "every score is what the rules give" {
+    let letters = ["a", "b", " ", "-", "A"]
+    verify.property(seed: 8, trials: 30_000) { mut t =>
+        let (field, query) = ("", "")
+        for _ in 0..t.pick(9) { field.push(letters[t.pick(5)]) }
+        for _ in 0..1 + t.pick(3) { query.push(letters[t.pick(5)]) }
+        let (s, q) = (folded(field), folded(query))
+        let want: i32 = -1
+        for i in 0..s.len() { if ends(s, q, q.len() - 1, i) is .Some(x) { want = std.num.max(want, std.num.max(x, 0)) } }
+        // At the start of a field it is the whole score, though a later word may give more.
+        if s.len() >= q.len() && s.view_of()[..q.len()].eq(q) { want = perfect(q.len()) }
+        scored(field, query) == want
+    }
+}
+
+test "what a match is worth" {
+    assert scored("firefox", "fire") == 79 && scored("image viewer", "iv") == 37 && scored("vim", "i") == 8 && scored("a", "ab") == -1 && scored("abc", "ca") == -1
+    assert perfect(1) == 25 && perfect(4) == 79
+}
+
+test "letters are made alike" {
+    assert folded("Straße ẞ ſ K İ ΟΔΟΣ É") == folded("strasse ss s k i\u{307} οδοσ é")
+}
+
+priv fn order(t: Table, query: str) -> str {
+    let f = Finder.new()
+    f.find(std.bytes.of_str(query), t)
+    let out = ""
+    for r in f.found { out.push("${t.rows[r].entry}") }
+    out
+}
+
+test "love decides between likes, never over a better match" {
+    let past = scootlaunch.history.read(b"b\t9\t1000\nxa\t900\t1000\nzz\t900\t1000")
+    let t = Table.of(entries(["a", "b", "xa", "zz"]), past, 1000)
+    // With nothing typed the most loved come first, then names.
+    assert order(t, "") == "2310"
+    assert order(t, "a") == "02" && order(t, "q") == ""
+    assert order(Table.of(entries(["B", "a", "C"]), scootlaunch.history.History.new(), 0), "") == "102"
+}
+
+test "an action is found by its own name and its entry comes once" {
+    let e = scootlaunch.entry.Entry { id: "f", name: "Fox", generic: "Web", keywords: ["net", "www"], exec: ["foot", "/bin/run"], terminal: true, actions: [scootlaunch.entry.Action { id: "p", name: "Private", exec: [] }] }
+    let t = Table.of([e], scootlaunch.history.History.new(), 0)
+    let f = Finder.new()
+    f.find(b"priv", t)
+    assert f.found.len() == 1 && t.rows[f.found[0]].action == .Some(0)
+    for q in ["fox", "web", "www", "t w", "run"] { f.find(std.bytes.of_str(q), t); assert f.found.len() == 2 && f.entries(t).len() == 1 }
+    f.find(b"foot", t)
+    assert f.found.len() == 0
+    f.find(b"", t)
+    assert f.found.len() == 1
+}
+
+@budget(max_heap_allocs: 0)
+fn again(mut f: Finder, query: [u8], t: Table) { f.find(query, t) }
+
+test "a search once warm takes no memory" {
+    let names: Vec<str> = []
+    for i in 0..300 { names.push("Program ${i} of many") }
+    let t = Table.of(entries(names.view_of()), scootlaunch.history.History.new(), 0)
+    let f = Finder.new()
+    for q in ["", "pm", "program 299"] { f.find(std.bytes.of_str(q), t) }
+    for q in ["", "p", "pm", "og 1", "program 29"] { again(mut f, std.bytes.of_str(q), t) }
+    assert f.found.len() == 21
+}

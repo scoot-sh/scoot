@@ -9,6 +9,8 @@ pub enum Flag {
     Action, All, Json, Lenient, Font, Config
     Prompt, PromptOnly, Password, NoRunIfEmpty, OnlyMatch, Index, Placeholder
     Layer, Background, Text, Border, Selection, SelectionText, Match, PromptColor
+    /// Only as `--help=words`, words nobody reads; alone they win at once.
+    Help, Version
 }
 
 @derive(Copy, Eq)
@@ -26,7 +28,7 @@ priv enum Takes {
 
 priv struct Known { name: str, flag: Flag, takes: Takes }
 
-priv const KNOWN: [Known; 32] = [
+priv const KNOWN: [Known; 34] = [
     Known { name: "--list", flag: .List, takes: .Nothing }, Known { name: "--query", flag: .Query, takes: .Next }
     Known { name: "--all", flag: .All, takes: .Nothing }, Known { name: "--lenient", flag: .Lenient, takes: .Nothing }
     Known { name: "--json", flag: .Json, takes: .Nothing }, Known { name: "--check", flag: .Check, takes: .Nothing }
@@ -43,6 +45,7 @@ priv const KNOWN: [Known; 32] = [
     Known { name: "--text-color", flag: .Text, takes: .Solid }, Known { name: "--border-color", flag: .Border, takes: .Solid }
     Known { name: "--selection-color", flag: .Selection, takes: .Solid }, Known { name: "--selection-text-color", flag: .SelectionText, takes: .Solid }
     Known { name: "--match-color", flag: .Match, takes: .Solid }, Known { name: "--prompt-color", flag: .PromptColor, takes: .Solid }
+    Known { name: "--help", flag: .Help, takes: .Words }, Known { name: "--version", flag: .Version, takes: .Words }
 ]
 
 priv const COMMANDS: [Flag; 10] = [.List, .Query, .RunId, .Check, .Dmenu, .Run, .Windows, .Switcher, .Looks, .LooksMsg]
@@ -101,7 +104,7 @@ pub fn read(words: [str]) -> Ask fails { Wrong } {
         a.given.push((KNOWN[k].flag, value))
     }
     a.fit()?
-    .Do(move a)
+    if a.has(.Help) { .Help } else if a.has(.Version) { .Version } else { .Do(move a) }
 }
 
 priv fn unknown(word: str) -> Wrong { Wrong { why: "unknown flag ${word}: ${scootlaunch.help.FLAGS}" } }

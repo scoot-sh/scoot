@@ -94,6 +94,7 @@ def commands():
 def main():
     bad = {"control": 0, "blood": 0}; runs = 0; kinds = {}
     for n in range(rounds):
+        if shutil.disk_usage(top).free < 1500 << 20: sys.exit("under 1500 MB free: stopped")
         root = "%s/%d" % (top, n); os.makedirs(root); files(root); history(root)
         env = {"PATH": os.environ["PATH"], "HOME": root, "XDG_DATA_HOME": root + "/home", "XDG_DATA_DIRS": R.choice(["%s/one:%s/two/", "%s/two:relative::%s/one:%s/two//"]).replace("%s", root), "XDG_STATE_HOME": root + "/state", "XDG_CURRENT_DESKTOP": R.choice(["scoot", "scoot:GNOME", "GNOME:scoot", "", "KDE"])}
         env[R.choice(["LANG", "LC_ALL", "LC_MESSAGES"])] = R.choice(["C", "C.UTF-8", "de_DE.UTF-8@euro", "de_DE", "de@euro", "de", "", "_DE", "de_", "fr_FR.UTF-8", "@x"])

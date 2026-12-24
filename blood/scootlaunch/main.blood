@@ -13,7 +13,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
     provide { scootkit.sys.Sys } {
         match move ask {
-            .Help => say(std.bytes.of_str(help.HELP))
+            .Help => say(std.bytes.of_str("${help.HELP}\n"))
             .Version => say(std.bytes.of_str("scootlaunch ${VERSION}\n"))
             .Do(a) => match a.command() {
                 .Some(.List) => list(a, .None)
@@ -59,7 +59,7 @@ priv fn list(a: args.Args, query: Option<str>) -> u8 needs { std.sys.Env, std.sy
     if query is .Some(q) {
         let table = rank.Table.of(ix.entries, past(places), std.sys.Clock.wall().ns.to_u64() / 1_000_000_000)
         let f = rank.Finder.new()
-        f.find(q, table)
+        f.find(std.bytes.of_str(q), table)
         order = f.entries(table)
     } else { for i in 0..ix.entries.len() { order.push(i) } }
     let out: Vec<u8> = []

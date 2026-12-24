@@ -1,0 +1,26 @@
+namespace scootlaunch.args
+
+priv fn told(line: str) -> str {
+    let words: Vec<str> = []
+    for w in std.text.split(line, " ") { if w != "" { words.push(if w == "''" { "" } else { w.clone() }) } }
+    try { match read(words.view_of())? { .Help => "help", .Version => "version", .Do(a) => "ok ${a.value(.Query) ?? ""}${a.value(.Prompt) ?? ""}${a.value(.RunId) ?? ""}" } } catch { Wrong { why } => why.replace(scootlaunch.help.USAGE, "U").replace(scootlaunch.help.FLAGS, "F") }
+}
+
+test "command lines, right and wrong" {
+    let lone = "without the command it modifies: U"
+    for (line, want) in [
+        ("", "ok "), ("--query --json", "ok --json"), ("--query", "--query needs a value: U"), ("--query=x", "unknown flag --query=x: F"), ("--query a --query b", "ok b")
+        ("--dmenu --prompt=a=b", "ok a=b"), ("--dmenu --prompt ''", "ok "), ("--json=true --list", "unknown flag --json=true: F"), ("-", "unknown flag -: F"), ("x", "unexpected argument x: U")
+        ("--bogus -h", "help"), ("--query --version", "version"), ("--version=x --list", "version"), ("--help=x --query", "--query needs a value: U"), ("--run-id=a --action b --lenient", "ok a")
+        ("--action b", "--action ${lone}"), ("--all", "--all ${lone}"), ("--json --check", "--json ${lone}"), ("--font x --list", "--font ${lone}"), ("--font x --check", "--font ${lone}"), ("--config x --check", "ok ")
+        ("--config x --query y", "--config ${lone}"), ("--index", "--index ${lone}"), ("--password --run", "--password ${lone}"), ("--layer top --looks", "--background-color ${lone}"), ("--layer top --run", "ok ")
+        ("--layer bottom", "invalid value bottom for --layer: expected top or overlay: U"), ("--background-color 11223344", "ok "), ("--text-color 112233FF", "ok ")
+        ("--text-color 11223344", "invalid value 11223344 for --text-color: expected an opaque rrggbbaa (...ff; only --background-color may be translucent): U"), ("--match-color 1122334", "invalid value 1122334 for --match-color: expected rrggbbaa (eight hex digits): U")
+    ] { assert told(line) == want }
+}
+
+test "one command at a time, and one prompt" {
+    let names = ["--list", "--query x", "--run-id x", "--check", "--dmenu", "--run", "--windows", "--switcher", "--looks", "--looks-msg x"]
+    for a in names { for b in names { assert told("${a} ${b}").starts_with("cannot combine") == (a != b) } }
+    assert told("--dmenu --prompt a --prompt-only b").starts_with("cannot combine") && told("--run --list-executables-in-path") == "ok "
+}

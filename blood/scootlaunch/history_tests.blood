@@ -1,0 +1,46 @@
+namespace scootlaunch.history
+
+priv fn lines(h: History) -> str { std.text.from_utf8_lossy(h.bytes()) }
+
+test "lines that are none are passed over, and the first of an id wins" {
+    let h = read(b"a\t1\t5\n\t1\t1\nb\t+2\t7\nb\t9\t9\nx\ty\t3\t6\nc\t-1\t1\nd\t1\nd\t\t1\n\xff\t1\t1\ne\t1\t18446744073709551616\nf\t4\t4")
+    assert lines(h) == "b\t2\t7\nx\ty\t3\t6\na\t1\t5\nf\t4\t4\n"
+}
+
+test "what a past start is worth fades" {
+    let h = read(b"a\t3\t1000\nbig\t18446744073709551615\t1000")
+    for (days, worth) in [(0u64, 100u64), (4, 100), (14, 70), (31, 50), (90, 30), (91, 10)] { assert h.weight("a", 1000 + days * DAY) == 3 * worth }
+    assert h.weight("a", 1001 + 4 * DAY) == 210 && h.weight("a", 0) == 300 && h.weight("no", 0) == 0 && h.weight("big", 1000) == u64.MAX
+}
+
+test "a start is counted, and an id no line can hold is not" {
+    let h = History.new()
+    assert h.started("a", 5) && h.started("b", 5) && h.started("a", 9) && lines(h) == "a\t2\t9\nb\t1\t5\n"
+    let long = ""
+    for _ in 0..513 { long.push("x") }
+    assert !h.started("", 1) && !h.started("a\nb", 1) && !h.started("a\rb", 1) && !h.started(long, 1)
+}
+
+test "the file is whole lines within its bound, the latest kept" {
+    let h = History.new()
+    let long = ""
+    for _ in 0..490 { long.push("x") }
+    for i in 0..100 { assert h.started("${long}${i}", i) }
+    let b = h.bytes()
+    assert b.len() <= MAX_FILE && b.len() > MAX_FILE - 600 && b[b.len() - 1] == '\n'
+    let back = read(b)
+    assert back.weight("${long}99", 99) == 100 && back.weight("${long}0", 0) == 0
+    let many = History.new()
+    for i in 0..600 { assert many.started("${i}", i) }
+    assert read(many.bytes()).known.len() == MAX
+}
+
+test "what is written reads back, and any bytes are read without harm" {
+    let bits = ["a", "\t", "\n", "1", "77", "é", " "]
+    verify.property(seed: 3, trials: 20_000) { mut t =>
+        let raw: Vec<u8> = []
+        for _ in 0..t.pick(30) { raw.push_str(bits[t.pick(bits.len())]) }
+        let h = read(raw)
+        lines(read(h.bytes())) == lines(h)
+    }
+}
