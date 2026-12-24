@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Plants the bugs of lane-bugs.txt one at a time in a copy of the sources, and
 # sees who notices: the tests, the scenes on vkms, or those with refusals.
-#   lane-plant.sh WORK_DIR [FIRST [LAST]]
+#   lane-plant.sh WORK_DIR [FIRST [LAST]]     or BUGS="3 7" lane-plant.sh WORK_DIR
 # Needs what vkms-screens.py needs, REFUSE_SO, SCOOT_TEST_CARD and SCOOT_TEST_VGEM.
 set -u
 here=$(cd "$(dirname "$0")" && pwd); bugs=$here/lane-bugs.txt work=$1 first=${2:-1} last=${3:-999}
@@ -21,7 +21,7 @@ look() { # What the first that notices says.
 # With nothing planted nobody may notice anything.
 as=$(look); [ "$as" = "NOT NOTICED" ] || { echo "it is not well as it is: $as"; exit 1; }
 count=$(grep -c '^<<<< ' "$bugs")
-for n in $(seq "$first" $((last < count ? last : count))); do
+for n in ${BUGS:-$(seq "$first" $((last < count ? last : count)))}; do
     file=$(perl -e 'local $/; my ($n, $bugs, $src, $dst) = @ARGV;
         open F, $bugs; my @b = (<F> =~ /^<<<< (\S+)\n(.*?)\n====\n(.*?)\n>>>>$/msg);
         my ($f, $old, $new) = @b[3 * $n - 3 .. 3 * $n - 1];

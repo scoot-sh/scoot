@@ -65,7 +65,7 @@ pub struct Glass {
     pub layouts: Vec<Layout> = []
     /// Its render node's name, if it has one.
     pub node: str = ""
-    /// It was reset, and nothing drawn from then on is there.
+    /// It was reset, and nothing drawn from then on is there. Said once by some.
     lost: bool = false
     canvas: Texture = Texture {}
     /// The frame that draws in the canvas.
@@ -372,7 +372,9 @@ pub fn Glass.take(mut g: Glass, a: Area, wide: i64, mut frame: Vec<u8>) needs { 
 
 /// What went wrong since the last time, or nothing.
 pub fn Glass.fault(mut g: Glass) -> str needs { Driver } {
-    match if g.lost { 0x0507 } else { Driver.ask(g.calls.get_error) } {
+    let code = if g.lost { 0x0507 } else { Driver.ask(g.calls.get_error) }
+    if code == 0x0507 { g.lost = true }
+    match code {
         0 => ""
         0x0505 => "the GPU is out of memory"
         0x0507 => "the GPU was reset"

@@ -72,6 +72,20 @@ def apart(a, b):
     return n, most
 
 
+def captured(w, c):
+    """The first output as a client captures it, as RGB."""
+    out = c.bind('wl_output'); c.source = c.bind('ext_output_image_capture_source_manager_v1').create_source(out)
+    s = c.bind('ext_image_copy_capture_manager_v1').create_session(c.source, 1); c.sync()
+    wide, high = c.value(s.label, 'buffer_size', slice(None))[:2]
+    fd = os.memfd_create('capture'); os.ftruncate(fd, wide * high * 4)
+    b = c.shm.create_pool(fd, wide * high * 4).create_buffer(0, wide, high, wide * 4, 1); f = s.create_frame()
+    f.attach_buffer(b); f.damage_buffer(0, 0, wide, high); f.capture(); end = time.time() + 3
+    while time.time() < end and not any(t is f and n in ('ready', 'failed') for t, n, _ in c.got): c.hear(0.05)
+    data = os.pread(fd, wide * high * 4, 0); os.close(fd); rgb = bytearray(wide * high * 3)
+    for k, to in ((2, 0), (1, 1), (0, 2)): rgb[to::3] = data[k::4]
+    return bytes(rgb)
+
+
 def steps(w):
     """Moments to look at the screen."""
     yield 'nothing'
@@ -87,6 +101,10 @@ def steps(w):
         hand.attach(c.buffer(24, 24, color), 0, 0); hand.damage(0, 0, 24, 24); hand.commit(); c.sync(); yield f'a pointer of the client {k}'
         if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == 2]
     if len(frames) == 2 and frames[0] == frames[1]: w.wrong.append('the pointer was drawn anew in the buffer that the screen reads')
+    # What a client captures, without a screenshot before that would bring memory up to date.
+    a.attach(c.buffer(500, 700, 0xff10d0f0), 0, 0); a.damage(0, 0, 9999, 9999); a.commit(); c.sync(); w.still(60); now = captured(w, c); yield 'captured'
+    p2 = w.screen()[0]; far = apart(now, p2)
+    if far[1] > 3: w.wrong.append(f'a capture is not what the screen shows: {far[0]} by {far[1]}')
     w.act('focus-column-left'); yield 'scrolled'
     s.top.destroy(); s.xdg.destroy(); s.destroy(); c.sync(); yield 'a window less'
     w.key('super+f') if False else w.act('fullscreen'); yield 'one over all of it'
@@ -196,8 +214,8 @@ REFUSED = {
     "the client's buffers": ([(FRAME, EINVAL, EVER, 2)], [], 'the pointer on its own plane', "client's own"),
     "to show the client's": ([(CHANGE, EINVAL, EVER, 0, BIG, 3)], [], 'the pointer on its own plane', "client's own"),
     'the first light': ([(SETCRTC, EINVAL, 1)], [], 'shows', '#'),
-    'the GPU breaks': ([], [(GL, 0x0505)], 'the CPU draws from now on', '#'),
-    'the GPU is reset once': ([], [(GL, 0x0507, 1)], 'the GPU was reset', '#'),
+    'the GPU breaks': ([], [(GL, 0x0505)], 'takes nothing that the GPU drew', '#'),
+    'the GPU is reset once': ([], [(GL, 0x0507, 1)], 'the GPU was reset; the CPU draws from now on', '#'),
 }
 
 
@@ -208,9 +226,12 @@ def lent(scoot, so):
     bs = [d._params(c, (d.dmabuf(bytes([60 * k] * 4) * (W * H))[0], 0, W * 4)).create_immed(W, H, d.XR, 0) for k in range(3)]
     back = lambda b: (time.sleep(0.2), c.sync(), any(t is b and name == 'release' for t, name, _ in c.got))[-1]
     for b in bs[:2]: d._show(s, b); c.sync(); w.still(); time.sleep(0.1)
-    no.add(CHANGE, EBUSY); d._show(s, bs[2]); early = back(bs[1]); no.stop(); time.sleep(1.5); late = back(bs[1]); hits = no.hits(); code, said = w.end(); os.unlink(no.path)
-    bad = early or not late or not hits[0] or code != 0 or "client's own" not in said
-    print(f"lent: the last one came back while the screen could not take the next: {early}, after that: {late}, {hits} times refused{'  WRONG' if bad else ''}"); return bad
+    no.add(CHANGE, EBUSY); d._show(s, bs[2]); early = back(bs[1]); no.stop(); time.sleep(1.5); late = back(bs[1])
+    # A client that leaves takes no picture from a screen that still reads it.
+    d._show(s, bs[0]); c.sync(); w.still(); time.sleep(0.2); before = w.screen()[1]; no.add(CHANGE, EBUSY); c.sock.close(); time.sleep(0.2); after = w.screen()[1]; dark = [p['FB_ID'] for p in before['planes'] if p['type'] == 1] != [p['FB_ID'] for p in after['planes'] if p['type'] == 1]
+    no.stop(); hits = no.hits(); code, said = w.end(); os.unlink(no.path)
+    bad = early or dark or not late or not hits[0] or code != 0 or "client's own" not in said
+    print(f"lent: the last one came back while the screen could not take the next: {early}, after that: {late}, it was taken away with its client: {dark}, {hits} times refused{'  WRONG' if bad else ''}"); return bad
 
 
 def refusals(scoot, so):
@@ -220,7 +241,7 @@ def refusals(scoot, so):
         no = Refusals(first); w = Screen(scoot, '--renderer', 'gpu', env={'LD_PRELOAD': so, 'REFUSE': no.path}); wrong = []; looks = 0
         try:
             for r in later: no.add(*r)
-            for scene in (steps, full)[bool(os.environ.get('SHORT')):]:
+            for scene in (steps, full)[bool(os.environ.get('SHORT') and 'GPU' not in name):]:
                 for step in scene(w):
                     p, facts = w.screen(); n, most = apart(p, w.pixels(cursor=True)); looks += 1
                     if most > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'{step}: {n} by {most}, {facts}')
