@@ -135,6 +135,44 @@ pub fn Tile.blend(mut t: Tile, x: i64, y: i64, coverage: u32, color: Color) {
     t.pixels.put_u32_le(at, b | g << 8 | r << 16 | a << 24)
 }
 
+/// The same for all pixels of row `y` from `x.lo` to `x.hi`.
+pub fn Tile.run(mut t: Tile, x: Span, y: i64, coverage: u32, color: Color) {
+    let (from, to) = (std.num.max(x.lo, t.span.lo), std.num.min(x.hi, t.span.hi))
+    if coverage == 0 || from >= to || y < 0 || y >= t.height { return }
+    let row = y * (t.span.hi - t.span.lo) - t.span.lo
+    if coverage >= 255 {
+        let pixel = color.b.to_u32() | color.g.to_u32() << 8 | color.r.to_u32() << 16 | 0xff00_0000
+        for i in row + from..row + to { t.pixels.put_u32_le((i * 4).to_u64(), pixel) }
+        return
+    }
+    // What is under a fill is mostly one color: it is worked out once.
+    let keep = 255 - coverage
+    let (b, g, r) = (color.b.to_u32() * coverage, color.g.to_u32() * coverage, color.r.to_u32() * coverage)
+    let (last, mixed): (u32, u32) = (0, div255(b) | div255(g) << 8 | div255(r) << 16 | div255(255 * coverage) << 24)
+    for i in row + from..row + to {
+        let at = (i * 4).to_u64()
+        let under = std.bytes.load_u32_le(t.pixels, at)
+        if under != last {
+            last = under
+            mixed = div255(b + (under & 0xff) * keep) | div255(g + (under >> 8 & 0xff) * keep) << 8 | div255(r + (under >> 16 & 0xff) * keep) << 16 | div255(255 * coverage + (under >> 24) * keep) << 24
+        }
+        t.pixels.put_u32_le(at, mixed)
+    }
+}
+
+/// The columns of row `py` that a rounded shape covers whole.
+pub fn whole(py: i64, x: Span, y: Span, radius: i64) -> Span {
+    if py < y.lo || py >= y.hi { return Span { lo: x.lo, hi: x.lo } }
+    let into = std.num.min(py - y.lo, y.hi - 1 - py)
+    if into >= radius { return x }
+    let r = radius.to_f64()
+    let dy = r - (into.to_f64() + 0.5)
+    let across = (r - 0.5) * (r - 0.5) - dy * dy
+    let inset = (r - 0.5 - (if across > 0.0 { across.sqrt() } else { 0.0 })).ceil()
+    let by = std.num.max(std.num.min(inset.to_i64(), radius), 0)
+    Span { lo: x.lo + by, hi: std.num.max(x.hi - by, x.lo + by) }
+}
+
 /// A filled shape `x` by `y`, its corners rounded by up to `radius`.
 pub fn Tile.pill(mut t: Tile, x: Span, y: Span, radius: i64, color: Color) { t.round(x, y, radius, color, 255) }
 
@@ -152,7 +190,10 @@ pub fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
 pub fn Tile.round(mut t: Tile, x: Span, y: Span, radius: i64, color: Color, alpha: u32) {
     let r = round_by(x, y, radius)
     for py in y.lo..y.hi {
-        for px in std.num.max(x.lo, t.span.lo)..std.num.min(x.hi, t.span.hi) { t.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) }
+        let inner = whole(py, x, y, r)
+        for px in std.num.max(x.lo, t.span.lo)..std.num.min(inner.lo, t.span.hi) { t.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) }
+        t.run(inner, py, div255(255 * alpha), color)
+        for px in std.num.max(inner.hi, t.span.lo)..std.num.min(x.hi, t.span.hi) { t.blend(px, py, div255(covered(px, py, x, y, r) * alpha), color) }
     }
 }
 
@@ -163,9 +204,13 @@ pub fn Tile.ring(mut t: Tile, x: Span, y: Span, radius: i64, width: i64, color: 
     let (ix, iy) = (Span { lo: x.lo + wide, hi: x.hi - wide }, Span { lo: y.lo + wide, hi: y.hi - wide })
     let ir = round_by(ix, iy, r - wide)
     for py in y.lo..y.hi {
-        for px in std.num.max(x.lo, t.span.lo)..std.num.min(x.hi, t.span.hi) {
+        let inner = whole(py, ix, iy, ir)
+        let px = std.num.max(x.lo, t.span.lo)
+        while px < std.num.min(x.hi, t.span.hi) {
+            if px >= inner.lo && px < inner.hi { px = inner.hi; continue }
             let (all, hole) = (covered(px, py, x, y, r), covered(px, py, ix, iy, ir))
             if all > hole { t.blend(px, py, all - hole, color) }
+            px += 1
         }
     }
 }

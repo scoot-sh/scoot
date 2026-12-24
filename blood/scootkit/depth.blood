@@ -30,15 +30,7 @@ priv fn Card.within(c: Card, by: i64) -> Card {
 
 /// The columns of row `y` the card covers whole.
 priv fn Card.whole(c: Card, y: i64) -> scootkit.tile.Span {
-    if y < c.y.lo || y >= c.y.hi { return scootkit.tile.Span { lo: 0, hi: 0 } }
-    let into = std.num.min(y - c.y.lo, c.y.hi - 1 - y)
-    if into >= c.radius { return c.x }
-    let r = c.radius.to_f64()
-    let dy = r - (into.to_f64() + 0.5)
-    let across = (r - 0.5) * (r - 0.5) - dy * dy
-    let inset = (r - 0.5 - (if across > 0.0 { across.sqrt() } else { 0.0 })).ceil()
-    let by = std.num.max(std.num.min(inset.to_i64(), c.radius), 0)
-    scootkit.tile.Span { lo: c.x.lo + by, hi: c.x.hi - by }
+    scootkit.tile.whole(y, c.x, c.y, c.radius)
 }
 
 /// A shadow, `down` rows below what throws it, gone `blur` pixels outside its
@@ -86,7 +78,13 @@ pub fn shadow(mut t: scootkit.tile.Tile, over: Card, cast: Cast, color: scootkit
                 continue
             }
             let u = std.num.min(x - over.x.lo, over.x.hi - 1 - x)
-            let alpha = if even is .Some(a) && u >= over.radius { a } else { cast.inside(over.radius, u, v) }
+            if even is .Some(a) && u >= over.radius {
+                let end = std.num.min(over.x.hi - over.radius, if x < hidden.lo { std.num.min(to, hidden.lo) } else { to })
+                t.run(scootkit.tile.Span { lo: x, hi: end }, y, a, color)
+                x = end
+                continue
+            }
+            let alpha = cast.inside(over.radius, u, v)
             t.blend(x, y, alpha, color)
             x += 1
         }
@@ -124,7 +122,10 @@ pub fn lay(mut t: scootkit.tile.Tile, c: Card, fill: Fill, alpha: u32) {
     if c.empty() { return }
     for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
         let color = fill.row(y - c.y.lo, c.y.hi - c.y.lo)
-        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
+        let inner = c.whole(y)
+        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(inner.lo, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
+        t.run(inner, y, alpha, color)
+        for x in std.num.max(inner.hi, t.span.lo)..std.num.min(c.x.hi, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
     }
 }
 
@@ -135,9 +136,13 @@ pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.t
     if c.empty() || alpha == 0 { return }
     let hole = c.within(std.num.min(width, std.num.min((c.x.hi - c.x.lo + 1) / 2, (c.y.hi - c.y.lo + 1) / 2)))
     for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
-        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) {
+        let inner = hole.whole(y)
+        let x = std.num.max(c.x.lo, t.span.lo)
+        while x < std.num.min(c.x.hi, t.span.hi) {
+            if x >= inner.lo && x < inner.hi { x = inner.hi; continue }
             let (all, gone) = (c.covers(x, y), hole.covers(x, y))
             if all > gone { t.blend(x, y, share(all - gone, alpha), color) }
+            x += 1
         }
     }
 }
