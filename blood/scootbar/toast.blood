@@ -1,0 +1,23 @@
+/// What a toast says: a value that something else changed, by its name.
+namespace scootbar.toast
+
+/// How long one stays.
+pub const HOLD_NS: u64 = 1_600_000_000
+
+@derive(Copy, Eq)
+pub enum Label { Volume, Microphone, Brightness, Battery, Value }
+
+pub fn label(source: str) -> Label {
+    match source { "volume" => .Volume, "microphone" => .Microphone, "brightness" => .Brightness, "battery" => .Battery, _ => .Value }
+}
+
+priv fn Label.name(l: Label) -> str { match l { .Volume => "Volume", .Microphone => "Microphone", .Brightness => "Brightness", .Battery => "Battery", .Value => "Value" } }
+
+pub fn fill(t: scootbar.pops.Toast, mut s: scootbar.sheet.Sheet) {
+    s.words.push_str(t.label.name())
+    s.words.push_str("  ")
+    s.number(t.value)
+    s.words.push_str(if t.muted { "%  (muted)" } else { "%" })
+    s.row(.Nothing, .Plain)
+    s.slide(t.value, t.most)
+}

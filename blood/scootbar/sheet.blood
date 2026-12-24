@@ -1,0 +1,100 @@
+/// What a popup shows, as data: its rows and what each of them does. Painting,
+/// the pointer, the keys and the control socket all go by this one description.
+namespace scootbar.sheet
+
+pub const MAX_ROWS: u64 = 16
+/// The most bytes of text in one.
+pub const MAX_WORDS: u64 = 2048
+
+/// What a row can have its module do: an action a client may ask for as well.
+@derive(Copy, Eq)
+pub enum Deed {
+    Set
+    ToggleMute
+    Connect
+    Page
+    Apply
+    /// A row of the power menu.
+    Power(u64)
+    Select
+    Drill
+    Back
+}
+
+/// The action's name on the control socket.
+pub fn Deed.name(d: Deed) -> str {
+    match d {
+        .Set => "set"
+        .ToggleMute => "toggle-mute"
+        .Connect => "connect"
+        .Page => "page"
+        .Apply => "apply"
+        .Power(r) => scootbar.power.ROWS[r]
+        .Select => "menu-select"
+        .Drill => "menu-drill"
+        .Back => "menu-back"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Does {
+    Nothing
+    /// A knob from 0 to `most`, for `Deed.Set`.
+    Slide { value: i64, most: i64 }
+    Press { deed: Deed, arg: Option<i64>, closes: bool }
+}
+
+@derive(Copy, Eq)
+pub enum Face { Plain, Chosen, Danger }
+
+@derive(Copy, Eq)
+pub struct Row {
+    /// Its text's place in `words`.
+    pub from: u64
+    pub to: u64
+    pub does: Does = .Nothing
+    pub face: Face = .Plain
+}
+
+pub fn Row.presses(r: Row) -> bool { r.does is .Press { .. } }
+
+pub struct Sheet {
+    pub rows: Vec<Row> = []
+    pub words: Vec<u8> = []
+}
+
+pub fn Sheet.clear(mut s: Sheet) {
+    s.rows.clear()
+    s.words.clear()
+}
+
+pub fn Sheet.same(s: Sheet, t: Sheet) -> bool { s.rows == t.rows && s.words.view_of().eq(t.words) }
+
+pub fn Sheet.text(s: Sheet, i: u64) -> [u8] from { s } { s.words.view_range(s.rows[i].from, s.rows[i].to) }
+
+/// Makes a row of the words written since the last one. One too many is left
+/// out, and words too many are cut off.
+pub fn Sheet.row(mut s: Sheet, does: Does, face: Face) {
+    let from = if s.rows.len() == 0 { 0 } else { s.rows[s.rows.len() - 1].to }
+    if s.rows.len() >= MAX_ROWS || from >= MAX_WORDS { return s.words.truncate(from) }
+    let to = scootkit.text.whole(s.words, std.num.min(s.words.len(), MAX_WORDS), s.words.len())
+    s.words.truncate(to)
+    s.rows.push(Row { from, to, does, face })
+}
+
+pub fn Sheet.slide(mut s: Sheet, value: i64, most: i64) {
+    let most = std.num.max(most, 1)
+    s.row(.Slide { value: std.num.max(std.num.min(value, most), 0), most }, .Plain)
+}
+
+pub fn Sheet.press(mut s: Sheet, deed: Deed, arg: Option<i64>, closes: bool, face: Face) { s.row(.Press { deed, arg, closes }, face) }
+
+/// Writes a number that is not negative.
+pub fn Sheet.number(mut s: Sheet, n: i64) {
+    let by: i64 = 1
+    while n / by >= 10 { by *= 10 }
+    while by > 0 {
+        s.words.push_byte('0' + (n / by % 10).to_u8())
+        by /= 10
+    }
+}

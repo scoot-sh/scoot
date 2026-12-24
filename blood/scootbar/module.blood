@@ -58,11 +58,11 @@ pub fn Module.of(name: str) -> Option<Module> {
 priv fn marked(m: Module) -> str {
     match m {
         .Workspaces => "activate# activate-position# previous next"
-        .Volume | .Microphone => "raise lower toggle-mute set#"
+        .Volume | .Microphone => "raise lower toggle-mute set# popup"
         .Brightness => "raise lower set#"
         .Title => "activate close"
         .Minimap => "focus# previous next"
-        .Network => "menu connect#"
+        .Network => "menu connect# popup"
         .Media => "play-pause next previous"
         .Bluetooth => "toggle menu"
         .Tray => "activate# secondary# wheel-up# wheel-down# menu# menu-select# menu-drill# menu-back"
