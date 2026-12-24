@@ -73,3 +73,18 @@ test "news marks the modules that are here, and a tint two at most" {
     lit.lit = .Some(.Volume)
     assert o.now.differs(lit, .Volume) && !o.now.differs(lit, .Clock)
 }
+
+test "a bar waits for the size it asked for, if that is another" {
+    let o = Screen.new(1, 1, 4)
+    // The first size is waited for in any case.
+    o.ask(28, 0)
+    assert !o.waits
+    o.width = 400
+    o.ask(28, 0)
+    assert !o.waits
+    o.ask(40, 0)
+    assert o.waits
+    o.waits = false
+    o.ask(40, 12)
+    assert o.waits
+}

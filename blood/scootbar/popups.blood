@@ -30,7 +30,7 @@ priv fn Bar.order(b: Bar, n: u64, m: Option<scootbar.module.Module>, kind: scoot
     scootbar.pops.Order {
         kind, output: b.screens[n].id, module: m, layer: b.screens[n].layer,
         anchor: scootbar.region.Area { x: from, y: beyond.top, width: std.num.max(to - from, 1), height: std.num.max(b.screens[n].height - beyond.top - beyond.bottom, 1) },
-        bottom, scale, fine: b.screens[n].viewport != 0, letters: b.screens[n].stand.font_size,
+        left: beyond.left, bottom, scale, fine: b.screens[n].viewport != 0, letters: b.screens[n].stand.font_size,
         dress: if kind == .Tip { dress.for_tip(b.config.look.background) } else { dress },
     }
 }
@@ -224,7 +224,11 @@ priv fn Bar.feel(mut b: Bar) needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys }
 pub fn Bar.pump(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootkit.wire.Lost } {
     if b.pops.all.len() == 0 && b.pointer.over == 0 && b.pops.hover.state == .Away { return }
     let now = std.sys.Clock.now()
-    if std.mem.replace(mut b.pops.undressed, false) { b.redress() }
+    // A bar that is to get another size has no place for a popup until then.
+    if b.pops.undressed && !b.screens.any({ o => o.waits }) {
+        b.pops.undressed = false
+        b.redress()
+    }
     b.keep_menu()
     b.keep_tip(now)
     b.keep_toast(now)
@@ -327,7 +331,7 @@ priv fn Bar.redress(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
         let order = b.order(n, .Some(m), .Menu) catch { scootbar.pops.Unshown { .. } => return b.pops.close_all(mut b.link) }
         b.modules.sheet(m, b.config, mut b.pops.spare)
         if b.pops.spare.rows.len() == 0 { return b.pops.close_all(mut b.link) }
-        if !b.pops.redress(mut b.link, i, order, mut b.painter.text) && b.open_popup(n, m, serial) != "" { return b.pops.close_all(mut b.link) }
+        if (order.shifted(b.pops.all[i].order) || !b.pops.redress(mut b.link, i, order, mut b.painter.text)) && b.open_popup(n, m, serial) != "" { return b.pops.close_all(mut b.link) }
     }
     if b.pops.at(.Tip) is .Some(i) && b.pops.hover.state is .Shown(spot) && b.find(spot.output) is .Some(n) {
         let order = b.order(n, .Some(spot.module), .Tip) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }

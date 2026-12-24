@@ -2,7 +2,8 @@
 # wear-cost.sh RUST_DIR BLOOD_DIR LOOKS_DIR [ROUNDS]: what a change of look costs
 # the bar at once and with a fade of 200 ms, what a bar at rest costs, and what the
 # launcher and its gallery cost to open: processor time by the kernel's count and
-# PSS, in turns, medians. Rust's compositor runs under both.
+# PSS, in turns, medians with the least and the most. Rust's compositor runs under
+# both. PART=bar or PART=launch takes only that half.
 set -u
 RUST=$(realpath "$1") BLOOD=$(realpath "$2") LOOKS=$(realpath "$3") N=${4:-7}
 d=$(mktemp -d /tmp/blood-wear-cost.XXXXXX); mine=(); finish() { for p in "${mine[@]}"; do kill "$p" 2> /dev/null; done; wait 2> /dev/null; rm -rf "$d"; }; trap finish EXIT
@@ -20,14 +21,15 @@ tell() { perl -MIO::Socket::UNIX -e 'my $s = IO::Socket::UNIX->new(Peer => $ARGV
 keep() { echo "$3" >> "$d/$1.$2"; }
 for ((r = 0; r < N; r++)); do for w in rust blood; do
   dir=$RUST; [ $w = blood ] && dir=$BLOOD
-  wear afterglow; "$dir/scootbar" daemon > /dev/null 2>&1 & b=$!; sleep 1.2; SOCK=$d/scootbar-$WAYLAND_DISPLAY.sock
+  if [ "${PART:-bar}" = bar ]; then wear afterglow; "$dir/scootbar" daemon > /dev/null 2>&1 & b=$!; sleep 1.2; SOCK=$d/scootbar-$WAYLAND_DISPLAY.sock
   a=$(cpu $b); for i in 1 2 3 4 5; do wear linen; tell '{"protocol":1,"type":"reload-look"}'; sleep .1; wear afterglow; tell '{"protocol":1,"type":"reload-look"}'; sleep .1; done; keep $w "1 bar: change of look, us" $((($(cpu $b) - a) / 10000))
   a=$(cpu $b); for i in 1 2; do wear linen; tell '{"protocol":1,"type":"reload-look","fade-ms":200,"easing":"ease-out"}'; sleep .4; wear afterglow; tell '{"protocol":1,"type":"reload-look","fade-ms":200,"easing":"ease-out"}'; sleep .4; done; keep $w "2 bar: change with a fade, us" $((($(cpu $b) - a) / 4000))
-  a=$(cpu $b); v=$(woke $b); sleep 5; keep $w "3 bar: 5 s at rest after it, us" $((($(cpu $b) - a) / 1000)); keep $w "4 bar: wakeups in them" $(($(woke $b) - v)); keep $w "5 bar: PSS, KB" $(pss $b); kill $b; wait $b 2> /dev/null
+  a=$(cpu $b); v=$(woke $b); sleep 5; keep $w "3 bar: 5 s at rest after it, us" $((($(cpu $b) - a) / 1000)); keep $w "4 bar: wakeups in them" $(($(woke $b) - v)); keep $w "5 bar: PSS, KB" $(pss $b); kill $b; wait $b 2> /dev/null; fi
+  [ "${PART:-launch}" = launch ] || continue
   for g in "" --looks; do name=launcher; [ -n "$g" ] && name=gallery
     "$dir/scootlaunch" $g > /dev/null 2>&1 & b=$!; sleep 2.5; keep $w "6 $name: open, us" $(($(cpu $b) / 1000)); keep $w "7 $name: PSS, KB" $(pss $b)
     a=$(cpu $b); v=$(woke $b); sleep 2; keep $w "8 $name: wakeups in 2 s at rest" $(($(woke $b) - v)); kill $b; wait $b 2> /dev/null; sleep .1; done
 done; done
-mid() { sort -n "$1" | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] }'; }
+mid() { sort -n "$1" | awk '{ a[NR] = $1 } END { print a[int((NR + 1) / 2)] " (" a[1] "-" a[NR] ")" }'; }
 echo "median of $N, load $(cut -d' ' -f1 /proc/loadavg)"
-for f in $d/rust.*; do n=${f#$d/rust.}; printf '%-40s rust %8s  blood %8s\n' "${n#? }" $(mid "$f") $(mid "$d/blood.$n"); done
+for f in $d/rust.*; do n=${f#$d/rust.}; printf '%-34s rust %-24s blood %s\n' "${n#? }" "$(mid "$f")" "$(mid "$d/blood.$n")"; done
