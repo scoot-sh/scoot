@@ -1,0 +1,22 @@
+/// The output gets another size: a window in a host, or another monitor.
+namespace scoot.world
+
+pub fn World.set_size(mut w: World, width: i64, height: i64) {
+    if width == w.width && height == w.height { return }
+    w.width = width
+    w.height = height
+    let _ = w.layout.handle_event(.OutputChanged { id: OUTPUT, area: w.area() })
+    let all = w.logical()
+    w.seat.x = std.num.clamp(w.seat.x, 0.0, std.num.max(all.w - 1, 0).to_f64())
+    w.seat.y = std.num.clamp(w.seat.y, 0.0, std.num.max(all.h - 1, 0).to_f64())
+    for c in 0u32..w.clients.len().to_u32() {
+        for i in 0..w.clients[c].outputs.len() {
+            let to = w.to(c, w.clients[c].outputs[i])
+            scoot.wl_output.send_mode(mut w.clients[c].out, to, scoot.wl_output.MODE_CURRENT | scoot.wl_output.MODE_PREFERRED, width.to_i32(), height.to_i32(), 60_000)
+            w.describe_scale(c, w.clients[c].outputs[i])
+        }
+    }
+    w.moved = true
+    w.relayout = true
+    w.changed = true
+}

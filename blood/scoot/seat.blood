@@ -160,7 +160,7 @@ pub fn World.get_pointer(mut w: World, c: u32, id: u32, version: u32) {
 }
 
 /// 24.8 fixed point.
-priv fn fixed(x: f64) -> i32 { std.num.clamp(std.f64.to_i64(std.num.clamp(x, -8388607.0, 8388607.0) * 256.0), std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32() }
+pub fn fixed(x: f64) -> i32 { std.num.clamp(std.f64.to_i64(std.num.clamp(x, -8388607.0, 8388607.0) * 256.0), std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32() }
 
 priv fn enter_pointer(mut w: World, c: u32, id: u32, serial: u32) {
     let (to, surface) = (w.to(c, id), w.clients[c].surfaces[w.seat.pointer.surface].id)

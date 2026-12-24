@@ -1,0 +1,293 @@
+/// A picture on the GPU: colors and textures go in, pixels come out. The first
+/// row is the top one everywhere.
+namespace scoot_gl
+
+@derive(Copy, Eq)
+pub struct Area { pub x: i64 = 0, pub y: i64 = 0, pub w: i64 = 0, pub h: i64 = 0 }
+
+/// What of a texture goes where. All steps are in 65,536ths of a pixel and
+/// all sums in whole numbers, so every GPU, and the CPU, mix the same colors.
+@derive(Copy, Eq)
+pub struct Look {
+    /// Where it is on the picture.
+    pub left: i64 = 0
+    pub top: i64 = 0
+    /// The texture's pixels are the picture's: starts are in whole pixels.
+    pub plain: bool = true
+    pub start_x: i64 = 0
+    pub start_y: i64 = 0
+    pub step_x: i64 = 65_536
+    pub step_y: i64 = 65_536
+    /// The last pixel there is, before it is turned.
+    pub last_x: i64 = 0
+    pub last_y: i64 = 0
+    pub transform: i32 = 0
+    /// Added after it is turned.
+    pub from_x: i64 = 0
+    pub from_y: i64 = 0
+    /// See-through; its colors are multiplied by its alpha.
+    pub alpha: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct Texture { priv name: u32 = 0, pub w: i64 = 0, pub h: i64 = 0 }
+
+pub fn Texture.none() -> Texture { Texture {} }
+
+pub struct Glass {
+    priv calls: Calls
+    priv display: u64
+    priv context: u64
+    priv program: u32 = 0
+    /// Of the shader's corner, walk, bounds and turn.
+    priv places: [u32; 4] = [0; 4]
+    priv canvas: Texture = Texture {}
+    /// What the driver calls itself.
+    pub name: str
+    /// The longest side of a texture, and of the picture.
+    pub most: i64 = 0
+}
+
+const RGBA: u32 = 0x1908
+const BGRA: u32 = 0x80e1
+const BYTES: u32 = 0x1401
+const TEXTURE: u32 = 0x0de1
+const FRAMEBUFFER: u32 = 0x8d40
+
+/// Three corners that cover everything; the scissor keeps what is wanted.
+const CORNERS: str = """
+    #version 300 es
+    void main() {
+        gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+    }
+    """
+
+const PIXEL: str = """
+    #version 300 es
+    precision highp float;
+    precision highp int;
+    precision highp sampler2D;
+    uniform sampler2D picture;
+    uniform ivec2 corner;
+    uniform ivec4 walk;
+    uniform ivec4 bounds;
+    uniform ivec2 turn;
+    out vec4 color;
+
+    ivec4 pixel(ivec2 p) {
+        p = clamp(p, ivec2(0), bounds.xy);
+        ivec2 q = bounds.xy - p;
+        int t = turn.x;
+        if (t == 1) p = ivec2(p.y, q.x);
+        else if (t == 2) p = q;
+        else if (t == 3) p = ivec2(q.y, p.x);
+        else if (t == 4) p = ivec2(q.x, p.y);
+        else if (t == 5) p = p.yx;
+        else if (t == 6) p = ivec2(p.x, q.y);
+        else if (t == 7) p = q.yx;
+        return ivec4(texelFetch(picture, p + bounds.zw, 0) * 255.0 + 0.5);
+    }
+
+    void main() {
+        ivec2 at = ivec2(gl_FragCoord.xy) - corner;
+        ivec4 c;
+        if (turn.y == 1) {
+            c = pixel(at + walk.xy);
+        } else {
+            ivec2 v = walk.xy + at * walk.zw;
+            ivec2 p = v >> 16;
+            ivec2 b = ((v >> 9) & 127) * 2;
+            ivec2 a = 256 - b;
+            c = (pixel(p) * (a.x * a.y) + pixel(p + ivec2(1, 0)) * (b.x * a.y)
+                + pixel(p + ivec2(0, 1)) * (a.x * b.y) + pixel(p + ivec2(1, 1)) * (b.x * b.y)) >> 16;
+        }
+        color = vec4(c) / 255.0;
+    }
+    """
+
+/// A picture with nothing in it yet, on the GPU that EGL picks.
+pub fn Glass.open(w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
+    let calls = Calls.load()?
+    // EGL_PLATFORM_SURFACELESS_MESA: no window and no screen, a render node
+    // at most.
+    let display = Driver.display(calls.get_platform_display, 0x31dd, 0, 0)
+    if display == 0 { fail NoGpu { why: "EGL has no display without a screen" } }
+    if Driver.initialize(calls.initialize, display, 0, 0) == 0 { fail NoGpu { why: "EGL would not start (error ${Driver.ask(calls.egl_error)})" } }
+    if Driver.ask1(calls.bind_api, 0x30a0) == 0 { fail NoGpu { why: "EGL knows no OpenGL ES" } }
+    // Version 3.0, with no configuration: nothing is drawn to a window.
+    let wanted: Vec<u8> = []
+    for n in [0x3098u32, 3, 0x30fb, 0, 0x3038] { wanted.push_u32_le(n) }
+    let context = Driver.create_context(calls.create_context, display, 0, 0, wanted)
+    if context == 0 { fail NoGpu { why: "no OpenGL ES 3 (error ${Driver.ask(calls.egl_error)})" } }
+    if Driver.make_current(calls.make_current, display, 0, 0, context) == 0 { fail NoGpu { why: "the context cannot be used without a window" } }
+    let g = Glass { calls, display, context, name: said(Driver.text(calls.get_string, 0x1f01)) }
+    let wrong: str = try {
+        g.prepare()?
+        g.resize(w, h)?
+        ""
+    } catch { NoGpu { why } => why }
+    if !wrong.is_empty() {
+        g.close()
+        fail NoGpu { why: wrong }
+    }
+    g
+}
+
+priv fn Glass.prepare(mut g: Glass) needs { Loader, Driver } fails { NoGpu } {
+    let can = said(Driver.text(g.calls.get_string, 0x1f03))
+    for name in ["GL_EXT_texture_format_BGRA8888", "GL_EXT_read_format_bgra"] { if !can.contains(name) { fail NoGpu { why: "the driver lacks ${name}" } } }
+    let n: [u8; 4] = [0; 4]
+    // GL_MAX_TEXTURE_SIZE.
+    Driver.number(g.calls.get_integer, 0x0d33, mut n)
+    g.most = std.bytes.load_u32_le(n, 0).to_i64()
+    let (a, b) = (g.compile(0x8b31, CORNERS)?, g.compile(0x8b30, PIXEL)?)
+    g.program = Driver.ask(g.calls.create_program)
+    Driver.set2(g.calls.attach_shader, g.program, a)
+    Driver.set2(g.calls.attach_shader, g.program, b)
+    Driver.set1(g.calls.link_program, g.program)
+    // GL_LINK_STATUS.
+    Driver.number_of(g.calls.program_number, g.program, 0x8b82, mut n)
+    if n[0] == 0 { fail NoGpu { why: "the shader does not link: ${g.log(g.calls.program_log, g.program)}" } }
+    Driver.set1(g.calls.delete_shader, a)
+    Driver.set1(g.calls.delete_shader, b)
+    Driver.set1(g.calls.use_program, g.program)
+    g.places[0] = bits(Driver.place(g.calls.uniform_place, g.program, c"corner").to_i64())
+    g.places[1] = bits(Driver.place(g.calls.uniform_place, g.program, c"walk").to_i64())
+    g.places[2] = bits(Driver.place(g.calls.uniform_place, g.program, c"bounds").to_i64())
+    g.places[3] = bits(Driver.place(g.calls.uniform_place, g.program, c"turn").to_i64())
+    // The one picture is texture unit 0, as it is from the start.
+    Driver.make(g.calls.make_framebuffers, 1, mut n)
+    Driver.set2(g.calls.bind_framebuffer, FRAMEBUFFER, std.bytes.load_u32_le(n, 0))
+    // GL_SCISSOR_TEST. Colors come multiplied by their alpha.
+    Driver.set1(g.calls.enable, 0x0c11)
+    Driver.set2(g.calls.blend, 1, 0x0303)
+}
+
+priv fn Glass.compile(mut g: Glass, kind: u32, text: str) -> u32 needs { Loader, Driver } fails { NoGpu } {
+    let s = Driver.ask1(g.calls.create_shader, kind)
+    let body = std.bytes.of_str(text)
+    let (strings, lengths): (Vec<u8>, Vec<u8>) = ([], [])
+    strings.push_u64_le(address_of(body))
+    lengths.push_u32_le(body.len().to_u32())
+    Driver.source(g.calls.shader_source, s, 1, strings, lengths)
+    // Values go after their last use, and the driver has only the address.
+    if body.is_empty() { fail NoGpu { why: "no shader" } }
+    Driver.set1(g.calls.compile_shader, s)
+    let n: [u8; 4] = [0; 4]
+    // GL_COMPILE_STATUS.
+    Driver.number_of(g.calls.shader_number, s, 0x8b81, mut n)
+    if n[0] == 0 { fail NoGpu { why: "the shader does not compile: ${g.log(g.calls.shader_log, s)}" } }
+    s
+}
+
+priv fn Glass.log(g: Glass, fp: u64, object: u32) -> str needs { Driver } {
+    let text: Vec<u8> = Vec.zeroed_u8(1024)
+    Driver.log(fp, object, 1024, 0, mut text)
+    let end: u64 = 0
+    while end < text.len() && text[end] != 0 { end += 1 }
+    text.truncate(end)
+    std.text.from_utf8_lossy(text)
+}
+
+/// A picture of another size, with nothing in it.
+pub fn Glass.resize(mut g: Glass, w: i64, h: i64) needs { Driver } fails { NoGpu } {
+    if w > g.most || h > g.most { fail NoGpu { why: "${w}x${h} is larger than the GPU can draw (${g.most})" } }
+    g.drop(g.canvas)
+    g.canvas = g.texture_of(w, h, 0x8058, RGBA)
+    // GL_COLOR_ATTACHMENT0; GL_FRAMEBUFFER_COMPLETE.
+    Driver.set5(g.calls.framebuffer_texture, FRAMEBUFFER, 0x8ce0, TEXTURE, g.canvas.name, 0)
+    let status = Driver.ask1(g.calls.framebuffer_status, FRAMEBUFFER)
+    if status != 0x8cd5 { fail NoGpu { why: "the GPU cannot draw a picture of ${w}x${h} (${status})" } }
+    Driver.set4(g.calls.viewport, 0, 0, w.to_u32(), h.to_u32())
+}
+
+/// An empty texture for a client's pixels.
+pub fn Glass.texture(mut g: Glass, w: i64, h: i64) -> Texture needs { Driver } { g.texture_of(w, h, BGRA, BGRA) }
+
+priv fn Glass.texture_of(mut g: Glass, w: i64, h: i64, inside: u32, format: u32) -> Texture needs { Driver } {
+    let name: [u8; 4] = [0; 4]
+    Driver.make(g.calls.make_textures, 1, mut name)
+    let t = std.bytes.load_u32_le(name, 0)
+    Driver.set2(g.calls.bind_texture, TEXTURE, t)
+    // Read pixel by pixel: both filters GL_NEAREST.
+    Driver.set3(g.calls.tex_set, TEXTURE, 0x2801, 0x2600)
+    Driver.set3(g.calls.tex_set, TEXTURE, 0x2800, 0x2600)
+    Driver.tex_image(g.calls.tex_image, TEXTURE, 0, inside.to_i32(), w.to_i32(), h.to_i32(), 0, format, BYTES, 0)
+    Texture { name: t, w, h }
+}
+
+pub fn Glass.drop(mut g: Glass, t: Texture) needs { Driver } {
+    if t.name == 0 { return }
+    let name: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut name, 0, t.name)
+    Driver.unmake(g.calls.delete_textures, 1, name)
+}
+
+/// Copies `a` of a texture from memory at `data`, the first pixel of that part,
+/// with rows `stride` bytes apart. The memory is read before this returns.
+pub fn Glass.put(mut g: Glass, t: Texture, a: Area, data: u64, stride: i64) needs { Driver } {
+    Driver.set2(g.calls.bind_texture, TEXTURE, t.name)
+    let whole = stride % 4 == 0
+    // GL_UNPACK_ROW_LENGTH, in pixels.
+    Driver.set2(g.calls.pixel_store, 0x0cf2, if whole { (stride / 4).to_u32() } else { 0 })
+    if whole { Driver.tex_part(g.calls.tex_part, TEXTURE, 0, a.x.to_i32(), a.y.to_i32(), a.w.to_i32(), a.h.to_i32(), BGRA, BYTES, data); return }
+    for y in 0..a.h { Driver.tex_part(g.calls.tex_part, TEXTURE, 0, a.x.to_i32(), (a.y + y).to_i32(), a.w.to_i32(), 1, BGRA, BYTES, data + (y * stride).to_u64()) }
+}
+
+/// From here on only `a` is drawn in.
+priv fn Glass.within(mut g: Glass, a: Area) needs { Driver } { Driver.set4(g.calls.scissor, a.x.to_u32(), a.y.to_u32(), a.w.to_u32(), a.h.to_u32()) }
+
+/// One color, 0xRRGGBB, all over `a`.
+pub fn Glass.fill(mut g: Glass, a: Area, color: u32) needs { Driver } {
+    g.within(a)
+    Driver.color(g.calls.clear_color, part(color >> 16), part(color >> 8), part(color), 1.0)
+    // GL_COLOR_BUFFER_BIT.
+    Driver.set1(g.calls.clear, 0x4000)
+}
+
+priv fn part(color: u32) -> f32 { (color & 255).to_f32() / 255.0 }
+
+/// Draws `a`, a part of the picture, from `t`.
+pub fn Glass.show(mut g: Glass, t: Texture, a: Area, look: Look) needs { Driver } {
+    g.within(a)
+    Driver.set2(g.calls.bind_texture, TEXTURE, t.name)
+    // GL_BLEND.
+    Driver.set1(if look.alpha { g.calls.enable } else { g.calls.disable }, 0x0be2)
+    Driver.set3(g.calls.uniform2, g.places[0], bits(look.left), bits(look.top))
+    Driver.set5(g.calls.uniform4, g.places[1], bits(look.start_x), bits(look.start_y), bits(look.step_x), bits(look.step_y))
+    Driver.set5(g.calls.uniform4, g.places[2], bits(look.last_x), bits(look.last_y), bits(look.from_x), bits(look.from_y))
+    let plain: u32 = if look.plain { 1 } else { 0 }
+    Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), plain)
+    // GL_TRIANGLES.
+    Driver.set3(g.calls.draw_arrays, 4, 0, 3)
+}
+
+/// Copies `a` of the picture into the same place of `frame`, whose rows are as
+/// wide as the picture.
+pub fn Glass.take(mut g: Glass, a: Area, mut frame: Vec<u8>) needs { Driver } {
+    let from = ((a.y * g.canvas.w + a.x) * 4).to_u64()
+    let to = (((a.y + a.h - 1) * g.canvas.w + a.x + a.w) * 4).to_u64()
+    // GL_PACK_ROW_LENGTH.
+    Driver.set2(g.calls.pixel_store, 0x0d02, g.canvas.w.to_u32())
+    Driver.read(g.calls.read_pixels, a.x.to_i32(), a.y.to_i32(), a.w.to_i32(), a.h.to_i32(), BGRA, BYTES, mut frame.slice_mut(from, to))
+}
+
+/// What went wrong since the last time, or nothing.
+pub fn Glass.fault(mut g: Glass) -> str needs { Driver } {
+    match Driver.ask(g.calls.get_error) {
+        0 => ""
+        0x0505 => "the GPU is out of memory"
+        0x0507 => "the GPU was reset"
+        code => "OpenGL error ${code}"
+    }
+}
+
+/// The display stays: EGL has one for the whole process.
+pub fn Glass.close(mut g: Glass) needs { Driver } {
+    g.drop(g.canvas)
+    g.canvas = Texture {}
+    if g.context == 0 { return }
+    let _ = Driver.make_current(g.calls.make_current, g.display, 0, 0, 0)
+    let _ = Driver.destroy(g.calls.destroy_context, g.display, g.context)
+    g.context = 0
+}

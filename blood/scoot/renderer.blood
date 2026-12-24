@@ -1,0 +1,62 @@
+/// Who draws: the CPU, which always can, or the GPU. Asked for with
+/// `--renderer` or SCOOT_RENDERER, and otherwise chosen.
+namespace scoot.renderer
+
+@derive(Copy, Eq, Show)
+pub enum Request { Cpu, Gpu, Auto }
+
+/// What the frames are for.
+@derive(Copy, Eq, Show)
+pub enum Use { Headless, Nested, Tty }
+
+@derive(Copy, Eq, Show)
+pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, NoScanout }
+
+@derive(Copy, Eq, Show)
+pub enum Choice { Cpu { reason: Reason }, Gpu }
+
+/// `.None` when it is none of the three.
+pub fn Request.of(word: str) -> Option<Request> {
+    match word {
+        "cpu" => .Some(.Cpu)
+        "gpu" => .Some(.Gpu)
+        "auto" => .Some(.Auto)
+        _ => .None
+    }
+}
+
+/// What a name of old is called now.
+pub fn renamed(word: str) -> Option<str> {
+    match word {
+        "pixman" => .Some("cpu")
+        "gles" => .Some("gpu")
+        _ => .None
+    }
+}
+
+/// Why `--renderer word` is refused.
+pub fn refusal(word: str) -> str {
+    if renamed(word) is .Some(new) { return "invalid --renderer: `${word} was renamed to ${new}; use cpu, gpu or auto`" }
+    "invalid --renderer: `${word}`"
+}
+
+/// The flag beats the variable. The text is a warning, when there is one: a
+/// variable may be meant for another version, so it does not stop anyone.
+pub fn resolve(flag: Option<Request>, variable: Option<str>) -> (Request, str) {
+    if flag is .Some(r) { return (r, "") }
+    let .Some(word) = variable else { return (.Auto, "") }
+    if Request.of(word) is .Some(r) { return (r, "") }
+    let why = if renamed(word) is .Some(new) { "${word} was renamed to ${new}" } else { "expected cpu, gpu or auto" }
+    (.Auto, "ignoring SCOOT_RENDERER=${word}: ${why}; using the default instead")
+}
+
+pub fn choose(r: Request, what: Use) -> Choice {
+    match (r, what) {
+        (.Cpu, _) => .Cpu { reason: .Requested }
+        (.Gpu, _) => .Gpu
+        (.Auto, .Headless) => .Cpu { reason: .HeadlessReadsBack }
+        (.Auto, .Nested) => .Cpu { reason: .NestedUnmeasured }
+        // The GPU's frame would have to come back to memory to be shown.
+        (.Auto, .Tty) => .Cpu { reason: .NoScanout }
+    }
+}

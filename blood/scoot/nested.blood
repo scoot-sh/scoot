@@ -1,0 +1,303 @@
+/// scoot as a window in another Wayland compositor.
+namespace scoot.nested
+
+const DISPLAY: u32 = 1
+const REGISTRY: u32 = 2
+const HELLO: u32 = 3
+const COMPOSITOR: u32 = 4
+const SHM: u32 = 5
+const SHELL: u32 = 6
+const SEAT: u32 = 7
+const SURFACE: u32 = 8
+const XDG_SURFACE: u32 = 9
+const TOPLEVEL: u32 = 10
+const FIRST_FREE: u32 = 11
+
+pub const BUFFERS: u64 = 2
+/// How long a host may take to say what it has.
+pub const STARTUP_SECONDS: u64 = 10
+
+/// A global of the host: what it is called there, and its version.
+@derive(Copy)
+struct Global { name: u32 = 0, version: u32 = 0 }
+
+pub struct Nested {
+    pub wire: scootkit.wire.Wire
+    pub window: scoot.host.Window
+    priv compositor: Global = Global {}
+    priv shm: Global = Global {}
+    priv shell: Global = Global {}
+    priv seat: Global = Global {}
+    priv met: bool = false
+    priv buffers: [u32; 2] = [0; 2]
+    priv memory: scootkit.sys.Shared = scootkit.sys.UNSHARED
+    priv keyboard: u32 = 0
+    priv pointer: u32 = 0
+    /// Tells when the frame is shown.
+    priv callback: u32 = 0
+    priv wheel: scoot.wheel.Wheel = scoot.wheel.Wheel {}
+    priv next_id: u32 = FIRST_FREE
+    /// Numbers the host is done with.
+    priv free: Vec<u32> = []
+}
+
+pub struct NoWindow { pub why: str }
+
+/// Greets the host on the connected socket `fd`.
+pub fn start(fd: i32, width: i64, height: i64) -> Nested needs { scootkit.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost } {
+    let n = Nested { wire: scootkit.wire.Wire.new(fd), window: scoot.host.Window.new(width, height) }
+    n.wire.begin(DISPLAY, 1)
+    n.wire.uint(REGISTRY)
+    n.wire.end()
+    n.wire.begin(DISPLAY, 0)
+    n.wire.uint(HELLO)
+    n.wire.end()
+    n.wire.flush()?
+    n
+}
+
+/// Waits until the host has said what it has, and asks it for a window.
+pub fn Nested.meet(mut n: Nested) needs { scootkit.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost, NoWindow } {
+    let until = std.perf.now_ns() + STARTUP_SECONDS * 1_000_000_000
+    let waits = scootkit.sys.Waits.new()
+    while !n.met {
+        let now = std.perf.now_ns()
+        if now >= until { fail NoWindow { why: "the host compositor did not answer the startup registry request within ${STARTUP_SECONDS}s; stopping the nested session" } }
+        waits.clear()
+        let _ = waits.add(n.wire.socket, 1)
+        waits.wait(((until - now) / 1_000_000 + 1).to_i32())
+        if waits.ready(0) == 0 { continue }
+        n.wire.fill()?
+        while n.wire.next()? is .Some(e) { n.greeted(e)? }
+    }
+    if n.compositor.version < 4 { fail NoWindow { why: "the host compositor has no wl_compositor of version 4" } }
+    if n.shm.version == 0 { fail NoWindow { why: "the host compositor has no wl_shm" } }
+    if n.shell.version == 0 { fail NoWindow { why: "the host compositor has no xdg_wm_base" } }
+    if n.seat.version == 0 { fail NoWindow { why: "the host compositor has no wl_seat" } }
+    n.bind(n.compositor.name, b"wl_compositor", std.num.min(n.compositor.version, 6), COMPOSITOR)
+    n.bind(n.shm.name, b"wl_shm", 1, SHM)
+    n.bind(n.shell.name, b"xdg_wm_base", std.num.min(n.shell.version, 6), SHELL)
+    n.seat.version = std.num.min(n.seat.version, 9)
+    n.bind(n.seat.name, b"wl_seat", n.seat.version, SEAT)
+    n.wire.begin(COMPOSITOR, 0)
+    n.wire.uint(SURFACE)
+    n.wire.end()
+    n.wire.begin(SHELL, 2)
+    n.wire.uint(XDG_SURFACE)
+    n.wire.uint(SURFACE)
+    n.wire.end()
+    n.wire.begin(XDG_SURFACE, 1)
+    n.wire.uint(TOPLEVEL)
+    n.wire.end()
+    for opcode in 2u32..4 {
+        n.wire.begin(TOPLEVEL, opcode)
+        n.wire.text(b"scoot")
+        n.wire.end()
+    }
+    // Nothing may be attached before the host answers this.
+    n.wire.call(SURFACE, 6)
+    n.wire.flush()?
+}
+
+priv fn Nested.bind(mut n: Nested, name: u32, interface: [u8], version: u32, id: u32) {
+    n.wire.begin(REGISTRY, 0)
+    n.wire.uint(name)
+    n.wire.text(interface)
+    n.wire.uint(version)
+    n.wire.uint(id)
+    n.wire.end()
+}
+
+priv fn Nested.greeted(mut n: Nested, e: scootkit.wire.Event) fails { scootkit.wire.Lost } {
+    if e.object == HELLO { n.met = true; return }
+    if e.object == DISPLAY { n.about_ids(e)?; return }
+    if e.object != REGISTRY || e.opcode != 0 { return }
+    let g = Global { name: n.wire.word(e, 0), version: n.wire.word(e, n.wire.after(e, 1)) }
+    match plain(n.wire.bytes(e, 1)) {
+        "wl_compositor" => { n.compositor = g }
+        "wl_shm" => { n.shm = g }
+        "xdg_wm_base" => { n.shell = g }
+        "wl_seat" => { n.seat = g }
+        _ => {}
+    }
+}
+
+/// A protocol error, or a number that may be used again.
+priv fn Nested.about_ids(mut n: Nested, e: scootkit.wire.Event) fails { scootkit.wire.Lost } {
+    if e.opcode == 0 { fail scootkit.wire.Lost { why: "the host compositor refused a request: ${plain(n.wire.bytes(e, 2))}" } }
+    let id = n.wire.word(e, 0)
+    if id >= FIRST_FREE && id < n.next_id { n.free.push(id) }
+}
+
+/// A string of the host's, without the NUL it ends with.
+priv fn plain(s: [u8]) -> str { std.text.from_utf8_lossy(if s.len() > 0 { s[..s.len() - 1] } else { s }) }
+
+priv fn Nested.fresh(mut n: Nested) -> u32 {
+    if n.free.len() > 0 { return n.free.pop() ?? 0 }
+    n.next_id += 1
+    n.next_id - 1
+}
+
+/// What was done to the window next, of all that is in.
+pub fn Nested.next(mut n: Nested) -> Option<scoot.input.Input> fails { scootkit.wire.Lost } {
+    while n.wire.next()? is .Some(e) { if n.hear(e)? is .Some(i) { return .Some(i) } }
+    .None
+}
+
+priv fn Nested.hear(mut n: Nested, e: scootkit.wire.Event) -> Option<scoot.input.Input> fails { scootkit.wire.Lost } {
+    if e.object == 0 { return .None }
+    if e.object == n.keyboard { return n.typed(e) }
+    if e.object == n.pointer { return n.pointed(e) }
+    if e.object == n.callback {
+        n.callback = 0
+        return .Some(.Shown)
+    }
+    for i in 0..BUFFERS { if e.object == n.buffers[i] { return .Some(.Returned { buffer: i }) } }
+    match (e.object, e.opcode) {
+        (DISPLAY, _) => n.about_ids(e)?
+        (SHELL, 0) => n.answer(SHELL, 3, n.wire.word(e, 0))
+        (TOPLEVEL, 0) => n.window.propose(n.wire.word(e, 0).to_i32().to_i64(), n.wire.word(e, 1).to_i32().to_i64())
+        (TOPLEVEL, 1) => return .Some(.Close)
+        (XDG_SURFACE, 0) => {
+            n.answer(XDG_SURFACE, 4, n.wire.word(e, 0))
+            n.window.configured()
+        }
+        (SEAT, 0) => n.hands(n.wire.word(e, 0))
+        _ => {}
+    }
+    .None
+}
+
+priv fn Nested.answer(mut n: Nested, object: u32, opcode: u32, serial: u32) {
+    n.wire.begin(object, opcode)
+    n.wire.uint(serial)
+    n.wire.end()
+}
+
+/// The host's seat has a pointer (1), a keyboard (2), or no longer.
+priv fn Nested.hands(mut n: Nested, has: u32) {
+    if has & 2 != 0 && n.keyboard == 0 {
+        n.keyboard = n.fresh()
+        n.answer(SEAT, 1, n.keyboard)
+    }
+    if has & 1 != 0 && n.pointer == 0 {
+        n.pointer = n.fresh()
+        n.answer(SEAT, 0, n.pointer)
+    } else if has & 1 == 0 && n.pointer != 0 {
+        if n.seat.version >= 3 { n.wire.call(n.pointer, 1) }
+        n.pointer = 0
+        n.wheel = scoot.wheel.Wheel {}
+    }
+}
+
+priv fn Nested.typed(n: Nested, e: scootkit.wire.Event) -> Option<scoot.input.Input> {
+    match e.opcode {
+        1 => {
+            let keys: Vec<u32> = []
+            let all = n.wire.bytes(e, 2)
+            for i in 0..all.len() / 4 { keys.push(std.bytes.load_u32_le(all, i * 4)) }
+            .Some(.Held { keys })
+        }
+        2 => .Some(.LetGo)
+        3 => .Some(.Key { key: n.wire.word(e, 2), down: n.wire.word(e, 3) == 1 })
+        _ => .None
+    }
+}
+
+priv fn Nested.pointed(mut n: Nested, e: scootkit.wire.Event) -> Option<scoot.input.Input> {
+    let (a, b) = (n.wire.word(e, 0), n.wire.word(e, 1))
+    match e.opcode {
+        0 => return .Some(.Point { x: pixels(n.wire.word(e, 2)), y: pixels(n.wire.word(e, 3)) })
+        // A scroll without its end is nobody's.
+        1 => { n.wheel = scoot.wheel.Wheel {} }
+        2 => return .Some(.Point { x: pixels(b), y: pixels(n.wire.word(e, 2)) })
+        3 => if scoot.input.is_button(n.wire.word(e, 2)) { return .Some(.Button { button: n.wire.word(e, 2), down: n.wire.word(e, 3) == 1 }) }
+        4 => {
+            n.wheel.moved(b, n.wire.word(e, 2).to_i32())
+            // Such an old host does not say when a scroll is whole.
+            if n.seat.version < 5 { return n.rolled() }
+        }
+        5 => return n.rolled()
+        6 => n.wheel.from(a)
+        7 => n.wheel.stopped(b)
+        8 => n.wheel.clicked(a, b.to_i32())
+        9 => n.wheel.stepped(a, b.to_i32())
+        10 => n.wheel.directed(a, b == 1)
+        _ => {}
+    }
+    .None
+}
+
+priv fn Nested.rolled(mut n: Nested) -> Option<scoot.input.Input> { if n.wheel.take() is .Some(wheel) { .Some(.Wheel { wheel }) } else { .None } }
+
+priv fn pixels(fixed: u32) -> f64 { fixed.to_i32().to_f64() / 256.0 }
+
+/// Buffers for frames of another size. What there was stays when that fails.
+pub fn Nested.build(mut n: Nested, width: i64, height: i64) needs { scootkit.sys.Sys, std.os.Libc } fails { std.os.Errno, scootkit.wire.Lost } {
+    let one = width * height * 4
+    let size = one * BUFFERS.to_i64()
+    if size > std.i32.MAX.to_i64() { fail std.os.Errno { code: std.os.ENOMEM } }
+    let file = scootkit.sys.memfd(size.to_u64())?
+    let fd = std.os.into_raw(move file)
+    let memory = try { scootkit.sys.Shared.map(fd, size.to_u64())? } catch { std.os.Errno { code } => {
+        scoot.sys.close(fd)
+        fail std.os.Errno { code }
+    } }
+    for i in 0..BUFFERS { if n.buffers[i] != 0 { n.wire.call(n.buffers[i], 0) } }
+    n.memory.unmap()
+    n.memory = memory
+    let pool = n.fresh()
+    n.wire.begin(SHM, 0)
+    n.wire.uint(pool)
+    n.wire.int(size)
+    let sent = try { n.wire.end_with(fd)?; "" } catch { scootkit.wire.Lost { why } => why }
+    scoot.sys.close(fd)
+    if !sent.is_empty() { fail scootkit.wire.Lost { why: sent } }
+    for i in 0..BUFFERS {
+        n.buffers[i] = n.fresh()
+        n.wire.begin(pool, 0)
+        n.wire.uint(n.buffers[i])
+        n.wire.int(i.to_i64() * one)
+        n.wire.int(width)
+        n.wire.int(height)
+        n.wire.int(width * 4)
+        // XRGB: whatever is in the fourth byte, the window is solid.
+        n.wire.uint(1)
+        n.wire.end()
+    }
+    n.wire.call(pool, 1)
+    n.window.became(width, height)
+}
+
+/// Shows `frame` in buffer `i`, which is right but for `stale`.
+pub fn Nested.show(mut n: Nested, frame: [u8], i: u64, stale: scoot.world.Damage) needs { scootkit.sys.Sys } {
+    let row = (n.window.width * 4).to_u64()
+    let start = i * row * n.window.height.to_u64()
+    n.wire.begin(SURFACE, 1)
+    n.wire.uint(n.buffers[i])
+    n.wire.int(0)
+    n.wire.int(0)
+    n.wire.end()
+    for k in 0..stale.n {
+        let r = stale.rects[k]
+        let (left, bytes) = ((r.x0 * 4).to_u64(), (r.width() * 4).to_u64())
+        for y in r.y0.to_u64()..r.y1.to_u64() { n.memory.put(start + y * row + left, frame[y * row + left..y * row + left + bytes]) }
+        n.wire.begin(SURFACE, 9)
+        n.wire.int(r.x0)
+        n.wire.int(r.y0)
+        n.wire.int(r.width())
+        n.wire.int(r.height())
+        n.wire.end()
+    }
+    if n.callback == 0 {
+        n.callback = n.fresh()
+        n.answer(SURFACE, 3, n.callback)
+    }
+    n.wire.call(SURFACE, 6)
+}
+
+pub fn Nested.close(mut n: Nested) needs { scootkit.sys.Sys, std.os.Libc } {
+    n.memory.unmap()
+    n.memory = scootkit.sys.UNSHARED
+    scoot.sys.close(n.wire.socket)
+}

@@ -1,0 +1,126 @@
+namespace scoot.host
+
+/// What a host said, and what the window should then be.
+@derive(Eq, Hash)
+priv struct Told {
+    window: Window
+    /// Not yet meant.
+    heard: Option<(i64, i64)> = .None
+    /// The last size meant, or the first when there was none.
+    wants: (i64, i64)
+    met: bool = false
+    asked: bool = false
+}
+
+@derive(Copy, std.Show)
+priv enum Word { Propose { size: i64 }, Configured, Turn, Fail }
+
+@derive(Copy)
+priv struct Talk {}
+
+impl verify.Model<Told, Word> for Talk {
+    fn init(_m: Talk, mut out: Vec<Told>) { out.push(Told { window: Window.new(3, 3), wants: (3, 3) }) }
+
+    fn actions(_m: Talk, _s: Told, mut out: Vec<Word>) {
+        for size in [0i64, 3, 4, 5] { out.push(.Propose { size }) }
+        out.push(.Configured)
+        out.push(.Turn)
+        out.push(.Fail)
+    }
+
+    fn step(_m: Talk, from: Told, a: Word) -> Option<Told> {
+        let s = from.clone()
+        match a {
+            .Propose { size } => {
+                s.window.propose(size, size)
+                s.heard = if size > 0 { .Some((size, size)) } else { .None }
+            }
+            .Configured => {
+                s.window.configured()
+                if s.heard is .Some(size) { s.wants = size }
+                s.heard = .None
+                s.met = true
+                s.asked = true
+            }
+            .Turn => {
+                if s.window.turn() is .Some((w, h)) { s.window.became(w, h) }
+                s.asked = false
+            }
+            // The buffers could not be made: it stays as it is.
+            .Fail => {
+                if s.window.turn() is .None { return .None }
+                s.wants = (s.window.width, s.window.height)
+                s.asked = !s.window.up
+                if !s.window.up { return .None }
+            }
+        }
+        .Some(s)
+    }
+
+    fn check(_m: Talk, s: Told, mut broken: Vec<verify.FailureId>) {
+        if s.window.up && !s.met { broken.push(verify.FailureId.invariant("a buffer before the host's first word", .Custom("early"))) }
+        if s.met && !s.asked && (!s.window.up || (s.window.width, s.window.height) != s.wants || s.window.due()) { broken.push(verify.FailureId.invariant("the window has another size than the host said last", .Custom("size"))) }
+    }
+}
+
+impl verify.Named<Word> for Talk {
+    fn action_name(_m: Talk, a: Word) -> str { "${a}" }
+}
+
+test "the window becomes what the host said last, whatever it said between" {
+    let found = verify.spec<Talk, Told, Word>(Talk {}).try_explore(name: "window")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == 76
+}
+
+test "sizes no output can have are not taken" {
+    let w = Window.new(700, 400)
+    for size in [(0i64, 500i64), (500, 0), (-1, 5), (65_536, 5), (5, 65_536)] {
+        w.propose(size.0, size.1)
+        w.configured()
+        if w.turn() is .Some((x, y)) {
+            assert (x, y) == (700, 400) && !w.up
+            w.became(x, y)
+        }
+    }
+    w.propose(65_535, 1)
+    w.configured()
+    assert w.turn() == .Some((65_535, 1))
+}
+
+namespace scoot.wheel
+
+test "a scroll is passed on whole, and once" {
+    let w = Wheel {}
+    assert w.take() == .None
+    w.from(0)
+    assert w.take() == .None
+    // Clicks said both ways count once, whichever came first.
+    for fine_first in [false, true] {
+        w.from(0)
+        w.moved(0, 3840)
+        if fine_first { w.stepped(0, 120) }
+        w.clicked(0, 1)
+        if !fine_first { w.stepped(0, 120) }
+        assert w.take() == .Some(Wheel { source: .Some(0), turns: [Turn { by: .Some(3840), fine: 120 }, Turn {}] })
+        assert w.take() == .None
+    }
+    // Nothing from a finger is its end; from a wheel it is nothing.
+    w.from(1)
+    w.moved(1, 0)
+    assert w.take() == .Some(Wheel { source: .Some(1), turns: [Turn {}, Turn { stop: true }] })
+    w.from(0)
+    w.moved(1, 0)
+    assert w.take() == .None
+    // What a newer host may say is not guessed at.
+    w.from(9)
+    w.moved(7, 5)
+    w.stopped(0)
+    assert w.take() == .Some(Wheel { turns: [Turn { stop: true }, Turn {}] })
+}

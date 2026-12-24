@@ -1,0 +1,170 @@
+/// The screen's rules against a pretended kernel, which may refuse, answer
+/// late or never, and give the screen to someone else at any moment.
+namespace scoot.monitor
+
+@derive(Eq, Hash)
+priv struct Kernel {
+    /// The buffer the screen reads; 9 is someone else's or none.
+    reads: u64 = 9
+    waits: Option<(u32, u64)> = .None
+    /// Answers not read yet.
+    answers: Vec<u32> = []
+    ours: bool = true
+    /// Somebody else has set the screen since we did.
+    strange: bool = true
+}
+
+@derive(Eq, Hash)
+priv struct Room { m: Monitor, k: Kernel, flips: u8 = 0, wrong: str = "" }
+
+@derive(Copy, std.Show)
+priv enum Act { Draw, Give, Refuse, Refresh, Read, Drop, Leave, Return, Replug, Wait }
+
+@derive(Copy)
+priv struct Cable { most: u8 }
+
+priv const ALL: scoot.world.Rect = scoot.world.Rect { x1: 4, y1: 4 }
+
+impl verify.Model<Room, Act> for Cable {
+    fn init(_m: Cable, mut out: Vec<Room>) { out.push(Room { m: Monitor.new(ALL), k: Kernel {} }) }
+
+    fn actions(_m: Cable, _s: Room, mut out: Vec<Act>) { for a in [Act.Draw, Act.Give, Act.Refuse, Act.Refresh, Act.Read, Act.Drop, Act.Leave, Act.Return, Act.Replug, Act.Wait] { out.push(a) } }
+
+    fn step(m: Cable, from: Room, a: Act) -> Option<Room> {
+        let s = from.clone()
+        match a {
+            .Draw => {
+                let d = scoot.world.Damage {}
+                d.add(ALL)
+                s.m.drew(d)
+            }
+            .Give | .Refuse => {
+                if s.flips >= m.most { return .None }
+                let tired = s.m.refusals > TRIES
+                let .Some(c) = s.m.next() else {
+                    if s.k.ours && s.k.waits is .None && s.k.answers.is_empty() && s.m.swap.owed && !tired && s.m.flies is .None { s.wrong = "a frame waits for nothing"; return .Some(s) }
+                    return .None
+                }
+                if !s.k.ours { s.wrong = "asked while the seat is someone else's" }
+                if c.buffer == s.k.reads { s.wrong = "drew in the buffer on the screen" }
+                if s.k.waits is .Some(w) && w.1 == c.buffer && c.how is .Flip { .. } { s.wrong = "drew in the next buffer" }
+                if a is .Refuse { s.m.refused(c); return .Some(s) }
+                match c.how {
+                    .Light => {
+                        s.k.reads = c.buffer
+                        s.k.waits = .None
+                        s.k.strange = false
+                    }
+                    .Flip { number } => {
+                        if s.k.waits is .Some(_) { s.wrong = "two flips at once" }
+                        if s.k.strange { s.wrong = "flipped a screen that someone else had set" }
+                        s.k.waits = .Some((number, c.buffer))
+                        s.flips += 1
+                    }
+                }
+                if s.m.took(c) != (c.how is .Light) { s.wrong = "said shown too early" }
+            }
+            .Refresh => {
+                let .Some(w) = s.k.waits else { return .None }
+                // Whoever took the screen since had to wait for this, and shows
+                // its own picture.
+                if !s.k.strange { s.k.reads = w.1 }
+                s.k.waits = .None
+                s.k.answers.push(w.0)
+            }
+            .Read => {
+                let .Some(n) = s.k.answers.try_remove(0) else { return .None }
+                if s.m.landed(n) && s.k.ours && s.m.shows != .Some(s.k.reads) { s.wrong = "took one answer for another" }
+            }
+            .Drop => { if s.k.answers.try_remove(0) is .None { return .None } }
+            .Leave => {
+                if !s.k.ours { return .None }
+                s.k.ours = false
+                s.k.strange = true
+                s.k.reads = 9
+                s.m.sleep()
+            }
+            .Return => {
+                if s.k.ours { return .None }
+                s.k.ours = true
+                s.m.wake()
+            }
+            .Replug => { if s.k.ours { s.m.relight() } else { return .None } }
+            // A second went by.
+            .Wait => {
+                if s.k.waits is .Some(_) || s.m.flies is .None || !s.k.answers.is_empty() { return .None }
+                s.m.overdue()
+                s.k.reads = 9
+            }
+        }
+        .Some(s)
+    }
+
+    fn check(_m: Cable, s: Room, mut broken: Vec<verify.FailureId>) {
+        if !s.wrong.is_empty() { broken.push(verify.FailureId.invariant(s.wrong, .Custom("screen"))) }
+        // A frame that is owed gets there: something is always left to happen.
+        let still = s.k.waits is .None && s.k.answers.is_empty()
+        if s.k.ours && still && s.m.flies is .None && s.m.swap.owed && s.m.refusals <= TRIES && !s.m.ready() { broken.push(verify.FailureId.invariant("the screen is stuck", .Custom("stuck"))) }
+    }
+}
+
+impl verify.Named<Act> for Cable {
+    fn action_name(_m: Cable, a: Act) -> str { "${a}" }
+}
+
+test "a screen is only asked what it can do, whatever it answers and whoever takes it" {
+    let found = verify.spec<Cable, Room, Act>(Cable { most: 3 }).try_explore(name: "monitor", max_states: .Some(400_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == 812
+}
+
+test "a refused frame is tried again three times, then when there is news" {
+    let m = Monitor.new(ALL)
+    for _ in 0..4 {
+        let .Some(c) = m.next() else { std.r#test.fail_msg("no try"); return }
+        m.refused(c)
+    }
+    assert m.next() is .None && !m.ready()
+    let d = scoot.world.Damage {}
+    m.drew(d)
+    assert !m.ready()
+    d.add(ALL)
+    m.drew(d)
+    let .Some(c) = m.next() else { std.r#test.fail_msg("no try after news"); return }
+    m.refused(c)
+    assert !m.ready()
+    m.wake()
+    assert m.ready()
+}
+
+test "the size asked for, else the preferred one, else the first" {
+    let modes = [Mode { width: 1920, height: 1080 }, Mode { width: 2560, height: 1600, preferred: true }, Mode { width: 1280, height: 720 }]
+    assert choose(modes, .Some((1280, 720))) == .Some(2)
+    assert choose(modes, .Some((720, 1280))) == .Some(1) && choose(modes, .None) == .Some(1)
+    assert choose(modes[2..], .None) == .Some(0) && choose([], .Some((1, 1))) == .None
+}
+
+test "a connector is kept while it is there" {
+    let now = Plugged { connector: 52, width: 1920, height: 1080 }
+    let other = Plugged { connector: 70, width: 800, height: 600 }
+    assert replan(now, false, [other, now]) == .Keep && replan(now, true, [other, now]) == .Relight
+    assert replan(now, false, [other, Plugged { connector: 52, width: 1280, height: 1080 }]) == .Move { to: 1 }
+    assert replan(now, true, [other]) == .Move { to: 0 } && replan(now, false, []) == .Hold
+    assert controller([30, 31, 32], [0, 4]) == .Some(32) && controller([30, 31, 32], [6]) == .Some(31)
+    assert controller([30], [2]) == .None && controller([], [1]) == .None
+}
+
+test "a terminal is asked for only when that can work" {
+    assert switch_to(true, 2, .Some(1)) == .Ask && switch_to(true, 2, .Some(2)) == .There && switch_to(true, 2, .None) == .Ask
+    assert switch_to(false, 2, .Some(2)) == .Asleep && switch_to(false, 1, .Some(2)) == .Asleep
+    assert terminal(59) == .Some(1) && terminal(68) == .Some(10) && terminal(87) == .Some(11) && terminal(88) == .Some(12)
+    assert terminal(58) == .None && terminal(69) == .None && terminal(86) == .None && terminal(89) == .None
+    assert shown_terminal("tty2\n") == .Some(2) && shown_terminal("tty12") == .Some(12)
+    for odd in ["", "tty", "tty0", "ttyS0", "tty99", "2", "tty-1"] { assert shown_terminal(odd) == .None }
+}

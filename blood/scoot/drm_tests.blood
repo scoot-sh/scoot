@@ -1,0 +1,41 @@
+namespace scoot.drm_tests
+
+priv fn event(mut b: Vec<u8>, what: u32, size: u32, number: u32) {
+    let end = b.len() + size.to_u64()
+    b.push_u32_le(what)
+    b.push_u32_le(size)
+    b.push_u32_le(number)
+    while b.len() < end { b.push(0) }
+}
+
+test "flips are told by their numbers, and nothing else is one" {
+    let all: Vec<u8> = []
+    event(mut all, 2, 32, 7)
+    // A blank without a flip, then one of a size to come.
+    event(mut all, 1, 32, 8)
+    event(mut all, 2, 40, 9)
+    assert scoot.drm.shown(all) == [7u32, 9]
+}
+
+test "events cut short or of no size end the list" {
+    let whole: Vec<u8> = []
+    event(mut whole, 2, 32, 7)
+    event(mut whole, 2, 32, 8)
+    for n in 0u64..64 { assert scoot.drm.shown(whole[..n]).len() == n / 32 }
+    assert scoot.drm.shown([2, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0]).is_empty()
+    assert scoot.drm.shown([2, 0, 0, 0, 255, 255, 255, 255, 1, 0, 0, 0]).is_empty()
+}
+
+test "a kernel event about a card is known by its subsystem" {
+    assert scoot.tty.is_about_screens(b"change@/devices/x/drm/card0\0ACTION=change\0SUBSYSTEM=drm\0HOTPLUG=1\0")
+    assert !scoot.tty.is_about_screens(b"add@/devices/usb\0ACTION=add\0SUBSYSTEM=usb\0")
+    // Not by a name that has it inside.
+    assert !scoot.tty.is_about_screens(b"add@/drm\0SUBSYSTEM=drm_dp_aux_dev\0NAME=SUBSYSTEM=drm\0")
+    assert !scoot.tty.is_about_screens([])
+}
+
+test "the five buttons and their neighbors" {
+    let all: Vec<u32> = []
+    for b in 0x100u32..0x130 { if scoot.input.is_button(b) { all.push(b) } }
+    assert all == [0x110u32, 0x111, 0x112, 0x115, 0x116]
+}
