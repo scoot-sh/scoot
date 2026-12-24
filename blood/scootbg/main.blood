@@ -5,6 +5,11 @@ pub const VERSION: str = "0.0.0-blood"
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let list: Vec<Vec<u8>> = []
     for a in std.os.args_bytes() { list.push(a.view_of().to_vec()) }
+    // Its own helpers, which nobody else starts.
+    let told: Vec<str> = []
+    for word in list { told.push(std.text.from_utf8_lossy(word)) }
+    if told.len() == 7 && told[0] == DRAW { return provide { scootkit.sys.Sys } { draw_as_told(told.view_of()[1..7]) } }
+    if told.len() == 2 && told[0] == KEEP { return provide { scootkit.sys.Sys } { keep_as_told(told[1]) } }
     let words = Words.new(list)
     let read = try read_command(mut words)
     match read {
@@ -51,10 +56,17 @@ priv fn carry_out(c: Command) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.
                     _ => 0
                 }
             }
-            .Apply { .. } => fail refuse("not yet")
-            .Daemon { .. } => fail refuse("not yet")
+            .Apply { profile, section, serve } => if serve { serve_config(profile, section) } else { apply_config(profile, section) }
+            .Daemon { profile, restore } => {
+                serve(Start { profile: profile.clone(), restore })?
+                0
+            }
         }
     } catch {
+        Taken { why } => {
+            std.sys.Stdio.eprintln("scootbg: ${why}")
+            1
+        }
         Refused { why } => {
             std.sys.Stdio.eprintln("scootbg: ${why}")
             1

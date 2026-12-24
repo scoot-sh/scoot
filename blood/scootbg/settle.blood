@@ -1,0 +1,208 @@
+/// Making what shows what is wished for. Whatever came in, this looks at how
+/// things are and does what is next; done twice, it does nothing.
+namespace scootbg
+
+/// How many pictures are drawn at once.
+const DRAWING: u64 = 3
+
+pub fn Wish.content(w: Wish) -> Option<Content> {
+    if w.lost { return .None }
+    match w.show {
+        .Some(.Plain { color }) => .Some(.Plain { color })
+        .Some(.Picture { .. }) => .Some(.Picture { made: w.made })
+        .Some(.Slides { .. }) | .None => .None
+    }
+}
+
+pub fn Content.is_of(c: Content, made: u64) -> bool { if c is .Picture { made: m } { m == made } else { false } }
+
+/// The wish that counts for an output now.
+pub fn Daemon.wanted(b: Daemon, n: u64) -> Option<u64> { b.choices.winner(b.heads[n].screen.facts.name, b.heads[n].screen.workspace) }
+
+pub fn Daemon.content(b: Daemon, n: u64) -> Option<Content> { if b.wanted(n) is .Some(i) { b.choices.wishes[i].content() } else { .None } }
+
+/// Whether `w` speaks for output `n`, on some workspace or all.
+pub fn Daemon.is_for(b: Daemon, w: Wish, n: u64) -> bool { w.output is .None || w.output == b.heads[n].screen.facts.name }
+
+pub fn Daemon.next_made(mut b: Daemon) -> u64 {
+    b.made += 1
+    b.made
+}
+
+pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    if !b.started { return }
+    b.follow_spaces()
+    b.settle_trials()
+    for n in 0..b.heads.len() { b.settle_head(n)? }
+    b.draw_ahead()
+    b.settle_waiters()
+    b.drop_arts()
+    if b.trials.len() == 0 { b.choices.tidy() }
+}
+
+pub fn Daemon.art(b: Daemon, made: u64, size: Size) -> Option<u64> { b.arts.find_index({ a => a.made == made && a.size == size }) }
+
+/// The picture of a wish at a size, drawing it if that has not begun; nothing
+/// while too much else is being drawn.
+pub fn Daemon.art_of(mut b: Daemon, w: Wish, size: Size) -> Option<u64> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if b.art(w.made, size) is .Some(i) { return .Some(i) }
+    let .Some(.Picture { picture }) = w.show else { return .None }
+    let working: u64 = 0
+    for a in b.arts { if a.stage is .Working { working += 1 } }
+    if working >= DRAWING { return .None }
+    b.arts.push(Art.start(w.made, picture, size))
+    .Some(b.arts.len() - 1)
+}
+
+/// Takes the pictures that are drawn, and turns down those that cannot be.
+pub fn Daemon.settle_trials(mut b: Daemon) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let i: u64 = 0
+    while i < b.trials.len() {
+        let t = b.trials[i].clone()
+        if b.choices.outdates(t.wish) {
+            let _ = b.trials.try_remove(i)
+            b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
+            continue
+        }
+        let sizes: Vec<Size> = []
+        let coming = false
+        for n in 0..b.heads.len() { if b.is_for(t.wish, n) {
+            coming = coming || b.heads[n].screen.is_coming()
+            if b.heads[n].screen.pixels() is .Some(size) { if !sizes.contains(size) { sizes.push(size) } }
+        } }
+        i += 1
+        if coming { continue }
+        // With no output to draw it for, it is still looked at.
+        if sizes.len() == 0 { sizes.push(Size { w: 0, h: 0 }) }
+        let ready = true
+        let failed: Option<str> = .None
+        for size in sizes {
+            if b.art_of(t.wish, size) is .Some(a) {
+                match b.arts[a].stage {
+                    .Ready => {}
+                    .Working => { ready = false }
+                    .Failed { why } => { failed = .Some(why.clone()) }
+                }
+            } else { ready = false }
+        }
+        if failed is .Some(why) {
+            i -= 1
+            let _ = b.trials.try_remove(i)
+            b.tell(t.conn, problem("cannot show ${t.wish.names()}: ${why}; nothing was changed"))
+        } else if ready {
+            i -= 1
+            let _ = b.trials.try_remove(i)
+            b.adopt(t.wish)
+            b.waiters.push(Waiter { conn: t.conn, made: t.wish.made })
+        }
+    }
+}
+
+/// The picture of a wish, as messages name it.
+pub fn Wish.names(w: Wish) -> str {
+    let .Some(.Picture { picture }) = w.show else { return "" }
+    scootkit.words.debug(if picture.remote is .Some(from) { from.url } else { picture.path })
+}
+
+/// Makes a wish count, and keeps it.
+pub fn Daemon.adopt(mut b: Daemon, w: Wish) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if !b.choices.put(w.clone()) { return }
+    b.keeper.save(mut b.choices, mut b.words)
+    for n in 0..b.heads.len() {
+        if !b.is_for(w, n) { continue }
+        b.heads[n].screen.wish(w.made)
+        if b.wanted(n) is .Some(i) { if b.choices.wishes[i].made == w.made || w.workspace is .None { b.heads[n].entrance = .Some(w.entrance) } }
+    }
+}
+
+pub fn Daemon.settle_head(mut b: Daemon, n: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let content = b.content(n)
+    match b.heads[n].screen.step(content, b.viewporter != 0) {
+        .Rest => if b.heads[n].screen.progress(content, b.viewporter != 0) == .Done { b.heads[n].entrance = .None }
+        .Clear => {
+            b.unmake_surface(n)
+            b.make_surface(n)
+        }
+        .Show { drawn } => {
+            let w = b.choices.wishes[b.wanted(n) ?? 0].clone()
+            let .Picture { .. } = drawn.content else {
+                b.show_plain(n, drawn)?
+                if b.heads[n].screen.failed is .None { b.heads[n].shows = w.show }
+                return
+            }
+            let .Some(size) = drawn.scale.pixels(drawn.size) else { return b.failed(n, w, "an output that large cannot be drawn on") }
+            let .Some(a) = b.art_of(w, size) else { return }
+            match b.arts[a].stage {
+                .Working => {}
+                .Ready => {
+                    b.show_art(n, a, drawn)?
+                    b.heads[n].shows = w.show
+                }
+                .Failed { why } => b.failed(n, w, why.clone())
+            }
+        }
+    }
+}
+
+pub fn Daemon.failed(mut b: Daemon, n: u64, w: Wish, move why: str) {
+    b.words.push("cannot draw ${w.names()} on ${b.heads[n].screen.label()}: ${why}")
+    b.heads[n].screen.failed = .Some(why)
+}
+
+/// Draws the wallpapers of workspaces before they are gone to.
+pub fn Daemon.draw_ahead(mut b: Daemon) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    for i in 0..b.choices.wishes.len() {
+        if b.choices.wishes[i].workspace is .None || !(b.choices.wishes[i].content() is .Some(.Picture { .. })) { continue }
+        let w = b.choices.wishes[i].clone()
+        for n in 0..b.heads.len() { if b.is_for(w, n) && !b.heads[n].screen.is_coming() { if b.heads[n].screen.pixels() is .Some(size) { let _ = b.art_of(w, size) } } }
+    }
+}
+
+/// Asks the compositor to answer for all that now shows as it should.
+pub fn Daemon.settle_waiters(mut b: Daemon) {
+    if !b.waiters.any({ w => w.sync == 0 }) { return }
+    let sync: u32 = 0
+    for i in 0..b.waiters.len() {
+        if b.waiters[i].sync != 0 { continue }
+        let (over, failed) = (true, false)
+        for n in 0..b.heads.len() {
+            if b.heads[n].screen.stamp < b.waiters[i].made { continue }
+            match b.heads[n].screen.progress(b.content(n), b.viewporter != 0) {
+                .Done => {}
+                .Waiting => { over = false }
+                .Failed => { failed = true }
+            }
+        }
+        if !over { continue }
+        if sync == 0 { sync = b.d.sync(.Shown) }
+        b.waiters[i].sync = sync
+        b.waiters[i].failed = failed
+    }
+}
+
+/// Whether a drawn picture is of any more use.
+pub fn Daemon.is_used(b: Daemon, a: Art) -> bool {
+    if b.trials.any({ t => t.wish.made == a.made }) { return true }
+    for n in 0..b.heads.len() {
+        let s = b.heads[n].screen
+        if s.drawn is .Some(d) { if d.content.is_of(a.made) && d.scale.pixels(d.size) == .Some(a.size) { return true } }
+        if s.pixels() != .Some(a.size) { continue }
+        if b.content(n) is .Some(c) { if c.is_of(a.made) { return true } }
+        if b.choices.wishes.any({ w => w.made == a.made && w.workspace is .Some(_) && b.is_for(w, n) }) { return true }
+    }
+    false
+}
+
+pub fn Daemon.drop_arts(mut b: Daemon) needs { std.os.Libc, scootkit.sys.Sys } {
+    let i = b.arts.len()
+    while i > 0 {
+        i -= 1
+        if b.is_used(b.arts[i]) { continue }
+        b.d.destroy(b.arts[i].pool, 1)
+        b.arts[i].drop()
+        let _ = b.arts.try_remove(i)
+    }
+}
+
+/// Lets what could not be drawn be tried again.
+pub fn Daemon.forget_failures(mut b: Daemon) { b.arts.retain({ a => !(a.stage is .Failed { .. }) }) }

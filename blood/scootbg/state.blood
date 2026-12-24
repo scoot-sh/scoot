@@ -1,0 +1,335 @@
+/// The file that keeps the choices from one start to the next: a line each.
+namespace scootbg
+
+const MAGIC: str = "scootbg-state"
+pub const NEWEST: u32 = 4
+/// What is written unless a line needs more.
+const PLAIN: u32 = 3
+pub const MAX_STATE: u64 = 256 * 1024
+const MAX_FINGERPRINT: u64 = 256
+
+/// What a file holds.
+pub struct Kept {
+    pub profile: Option<str> = .None
+    pub fingerprint: Option<str> = .None
+    /// For every output first, then for one, then for the workspaces.
+    pub wishes: Vec<Wish> = []
+    /// What was wrong with it, a line each.
+    pub notes: Vec<str> = []
+    /// From a later scootbg: to be left as it is.
+    pub newer: bool = false
+}
+
+pub fn escape(mut out: Vec<u8>, text: str) {
+    let digits = b"0123456789ABCDEF"
+    for c in std.bytes.of_str(text) {
+        if c == '%' || c <= ' ' || c == 127 {
+            out.push_byte('%')
+            out.push_byte(digits[(c >> 4).to_u64()])
+            out.push_byte(digits[(c & 15).to_u64()])
+        } else { out.push_byte(c) }
+    }
+}
+
+priv fn needs_newest(e: Entrance) -> bool {
+    if e.instant() { return false }
+    let known = e.kind == .Fade || e.kind == .Wipe || e.kind == .Grow
+    !known || e.spot is .None || e.feather is .Some(_) || e.glow is .Some(_)
+}
+
+priv fn write_show(mut out: Vec<u8>, show: Option<Show>) {
+    match show {
+        .Some(.Plain { color }) => out.push_str("color ${color.text()}")
+        .Some(.Picture { picture }) => {
+            out.push_str("image ")
+            escape(mut out, picture.path)
+            out.push_str(" ${picture.style.mode.name()} ${picture.style.fill.text()} ${picture.style.filter.name()}")
+            if picture.remote is .Some(from) {
+                out.push_str(" url ")
+                escape(mut out, from.url)
+                if from.sha is .Some(sha) { out.push_str(" sha256 ${sha}") }
+            }
+        }
+        // A rotation is kept as the picture it shows.
+        .Some(.Slides { .. }) | .None => out.push_str("clear")
+    }
+}
+
+priv fn write_wish(mut out: Vec<u8>, w: Wish) {
+    out.push_str(if w.workspace is .None { if w.output is .None { "all " } else { "output " } } else { if w.output is .None { "workspace " } else { "workspace-output " } })
+    if w.output is .Some(name) {
+        escape(mut out, name)
+        out.push_byte(' ')
+    }
+    if w.workspace is .Some(name) {
+        escape(mut out, name)
+        out.push_byte(' ')
+    }
+    write_show(mut out, w.show)
+    let e = w.entrance
+    if w.workspace is .Some(_) && !e.instant() {
+        out.push_str(" transition ${e.kind.name()} ${e.ms} ${e.easing.name()} ${scootkit.words.plain(e.angle)} ")
+        out.push_str(if e.spot is .Some(at) { "${scootkit.words.plain(at.x)},${scootkit.words.plain(at.y)}" } else { "-" })
+        if e.feather is .Some(_) || e.glow is .Some(_) {
+            out.push_str(if e.feather is .Some(px) { " ${px}" } else { " -" })
+            out.push_str(if e.glow is .Some(c) { " ${c.text()}" } else { " -" })
+        }
+    }
+    out.push_byte('\n')
+}
+
+/// What did not go into the file, which holds only so much.
+@derive(Copy, Eq)
+pub struct Left { pub all: bool = false, pub outputs: u64 = 0, pub workspaces: u64 = 0 }
+
+/// The file's text. What does not fit is dropped from `c` as well, the
+/// oldest first.
+pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (Vec<u8>, Left) {
+    c.wishes.sort_by_key({ w => w.made })
+    let left = Left {}
+    let head: Vec<u8> = []
+    head.push_str("profile ")
+    escape(mut head, profile)
+    head.push_byte('\n')
+    if fingerprint is .Some(print) { if print != "" {
+        head.push_str("fingerprint ")
+        escape(mut head, print)
+        head.push_byte('\n')
+    } }
+    // The header's line, whichever version it says.
+    let used = head.len() + MAGIC.len() + 3
+    let lines: Vec<Vec<u8>> = []
+    let newest = false
+    let gone: Vec<u64> = []
+    for turn in 0..3 {
+        let kept: Vec<Vec<u8>> = []
+        let full = false
+        for back in 0..c.wishes.len() {
+            let i = c.wishes.len() - 1 - back
+            let kind = c.wishes[i].rank()
+            if kind != turn || c.wishes[i].empty() { continue }
+            let line: Vec<u8> = []
+            write_wish(mut line, c.wishes[i])
+            full = full || used + line.len() > MAX_STATE || kept.len() == (if turn == 1 { MAX_OUTPUTS } else { MAX_WORKSPACES })
+            if full {
+                if turn == 0 { left.all = true } else {
+                    if turn == 1 { left.outputs += 1 } else { left.workspaces += 1 }
+                    gone.push(c.wishes[i].made)
+                }
+                continue
+            }
+            used += line.len()
+            if turn == 2 && needs_newest(c.wishes[i].entrance) { newest = true }
+            kept.push(line)
+        }
+        while kept.try_pop() is .Some(line) { lines.push(line) }
+    }
+    if gone.len() > 0 { c.wishes.retain({ w => !gone.contains(w.made) }) }
+    let out = std.bytes.of_str("${MAGIC} ${if newest { NEWEST } else { PLAIN }}\n")
+    out.push_bytes(head)
+    for line in lines { out.push_bytes(line) }
+    (out, left)
+}
+
+/// A line that says nothing; or with `counts`, one that says it again.
+priv struct Skipped { why: str, counts: bool = false }
+
+priv const PICK: str = "`clear`, `color #rrggbb` or `image PATH MODE FILL FILTER [url URL [sha256 HEX]]`"
+
+priv fn skip(move why: str) -> Skipped { Skipped { why: "${why}; skipped" } }
+
+priv fn second(what: str) -> Skipped { Skipped { why: "a second ${what}; the later one counts", counts: true } }
+
+priv fn field(raw: [u8], what: str) -> str fails { Skipped } {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < raw.len() {
+        if raw[i] == '%' {
+            if i + 2 >= raw.len() || hex_value(raw[i + 1]) == 255 || hex_value(raw[i + 2]) == 255 { fail skip("the ${what} has a `%` that is not `%` and two hex digits") }
+            out.push_byte(hex_value(raw[i + 1]) * 16 + hex_value(raw[i + 2]))
+            i += 3
+        } else {
+            out.push_byte(raw[i])
+            i += 1
+        }
+    }
+    let text = try { out.to_str()? } catch { _ => fail skip("the ${what} is not UTF-8") }
+    if text == "" { fail skip("the ${what} is empty") }
+    text
+}
+
+priv fn plain(raw: [u8]) -> str { raw.to_str() ?? "\0" }
+
+priv fn color_in(raw: [u8], what: str) -> Color fails { Skipped } {
+    match read_color(plain(raw)) {
+        .Ok(c) => c
+        .Err(_) => fail skip("the ${what} is not #rrggbb")
+    }
+}
+
+priv fn show_in(f: [Vec<u8>]) -> Option<Show> fails { Skipped } {
+    let malformed = "malformed: want ${PICK}"
+    if f.len() == 1 && f[0].view_of().eq(b"clear") { return .None }
+    if f.len() == 2 && f[0].view_of().eq(b"color") { return .Some(.Plain { color: color_in(f[1], "color")? }) }
+    if f.len() < 5 || !f[0].view_of().eq(b"image") { fail skip(malformed) }
+    let p = Picture { path: field(f[1], "image path")? }
+    if !p.path.starts_with("/") { fail skip("the image path is not absolute") }
+    let mode = field(f[2], "mode")?
+    let .Some(mode_read) = read_mode(mode) else { fail skip("unknown mode ${scootkit.words.debug(mode)}") }
+    p.style.mode = mode_read
+    p.style.fill = color_in(f[3], "fill color")?
+    let filter = field(f[4], "filter")?
+    let .Some(filter_read) = read_filter(filter) else { fail skip("unknown filter ${scootkit.words.debug(filter)}") }
+    p.style.filter = filter_read
+    if f.len() > 5 {
+        if f.len() != 7 && f.len() != 9 || !f[5].view_of().eq(b"url") || f.len() == 9 && !f[7].view_of().eq(b"sha256") { fail skip(malformed) }
+        let url = field(f[6], "url")?
+        if url.contains("\0") || !is_url(url) || url.len() > MAX_URL { fail skip("the `url` is not an `http(s)` URL of at most ${MAX_URL} bytes without a NUL byte") }
+        let sha: Option<str> = .None
+        if f.len() == 9 {
+            sha = read_sha(field(f[8], "sha256")?)
+            if sha is .None { fail skip("the `sha256` is not 64 hex digits, or there is no `url` for it") }
+        }
+        p.remote = .Some(Remote { url, sha })
+    }
+    .Some(.Picture { picture: p })
+}
+
+priv fn trailer(raw: [u8], what: str) -> str fails { Skipped } { try { raw.to_str()? } catch { _ => fail skip("the ${what} is not UTF-8") } }
+
+priv fn entrance_in(f: [Vec<u8>]) -> Entrance fails { Skipped } {
+    let no = "the `transition` trailer is not `transition KIND DURATION_MS EASING ANGLE X,Y [FEATHER GLOW]` (as `scootbg set --transition` takes them)"
+    if f.len() == 0 { return AT_ONCE }
+    if f.len() != 5 && f.len() != 7 { fail skip(no) }
+    let e = Entrance {}
+    let .Some(kind_read) = read_kind(trailer(f[0], "transition kind")?) else { fail skip(no) }
+    e.kind = kind_read
+    if e.kind == .None { fail skip(no) }
+    let .Some(ms_read) = read_digits(trailer(f[1], "duration")?, MAX_DURATION) else { fail skip(no) }
+    e.ms = ms_read
+    let .Some(easing_read) = read_easing(trailer(f[2], "easing")?) else { fail skip(no) }
+    e.easing = easing_read
+    let .Some(angle_read) = read_angle(trailer(f[3], "angle")?) else { fail skip(no) }
+    e.angle = angle_read
+    let spot = trailer(f[4], "position")?
+    e.spot = read_spot(spot)
+    if e.spot is .None && (spot != "-" || e.kind != .Bloom) { fail skip(no) }
+    if f.len() == 7 {
+        let (feather, glow) = (trailer(f[5], "feather")?, trailer(f[6], "glow")?)
+        if feather != "-" {
+            e.feather = read_digits(feather, MAX_FEATHER)
+            if e.feather is .None { fail skip(no) }
+        }
+        if glow != "-" { match read_color(glow) {
+            .Ok(c) => { e.glow = .Some(c) }
+            .Err(_) => fail skip(no)
+        } }
+    }
+    e
+}
+
+priv fn pieces(raw: [u8], at: u8) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let from: u64 = 0
+    for i in 0..raw.len() { if raw[i] == at {
+        out.push(raw[from..i].to_vec())
+        from = i + 1
+    } }
+    out.push(raw[from..raw.len()].to_vec())
+    out
+}
+
+/// Takes in one line.
+priv fn Kept.line(mut k: Kept, line: [u8]) fails { Skipped } {
+    let f: Vec<Vec<u8>> = []
+    for part in pieces(line, ' ') { f.push(part.clone()) }
+    let key = std.text.from_utf8_lossy(f[0])
+    let n = f.len()
+    let w = Wish {}
+    let at: u64 = 1
+    if key == "profile" || key == "fingerprint" {
+        let profile = key == "profile"
+        if n != 2 { fail skip(if profile { "malformed: want `profile NAME`" } else { "malformed: want `fingerprint VALUE`" }) }
+        let value = field(f[1], if profile { "profile name" } else { "fingerprint" })?
+        if !profile && value.len() > MAX_FINGERPRINT { fail skip("the fingerprint is over ${MAX_FINGERPRINT} bytes") }
+        let again = if profile { k.profile is .Some(_) } else { k.fingerprint is .Some(_) }
+        if profile { k.profile = .Some(value) } else { k.fingerprint = .Some(value) }
+        if again { fail second("`${key}` line") }
+        return
+    }
+    if key == "output" || key == "workspace-output" {
+        if key == "output" && n < 2 { fail skip("malformed: want `output NAME` and a choice") }
+        if key != "output" && n < 3 { fail skip("malformed: want `workspace-output OUTPUT NAME` and a choice") }
+        w.output = .Some(field(f[1], "output name")?)
+        at = 2
+    } else if key == "workspace" { if n < 2 { fail skip("malformed: want `workspace NAME` and a choice") } } else if key != "all" { fail skip("unknown key ${scootkit.words.debug(key)}") }
+    if key == "workspace" || key == "workspace-output" {
+        let name = field(f[at], "workspace name")?
+        if name.len() > MAX_WORKSPACE_NAME || name.contains("\0") { fail skip("the workspace name is empty, past ${MAX_WORKSPACE_NAME} bytes, or has a NUL byte") }
+        w.workspace = .Some(name)
+        at += 1
+        let end = at
+        while end < n && !f[end].view_of().eq(b"transition") { end += 1 }
+        w.show = show_in(f.view_of()[at..end])?
+        w.entrance = entrance_in(f.view_of()[std.num.min(end + 1, n)..n])?
+    } else { w.show = show_in(f.view_of()[at..n])? }
+    let same = k.wishes.find_index({ o => o.same_place(w) })
+    if same is .Some(i) {
+        k.wishes[i] = w
+        fail second(if key == "all" { "`all` line" } else if key == "output" { "line for this output" } else { "line for this workspace" })
+    }
+    let space = w.workspace is .Some(_)
+    let most = if space { MAX_WORKSPACES } else { MAX_OUTPUTS }
+    let count: u64 = 0
+    let first: Option<u64> = .None
+    if key != "all" { for i in 0..k.wishes.len() {
+        if (k.wishes[i].workspace is .Some(_)) == space && (space || k.wishes[i].output is .Some(_)) {
+            if first is .None { first = .Some(i) }
+            count += 1
+        }
+    } }
+    k.wishes.push(w)
+    if count >= most {
+        let _ = k.wishes.try_remove(first ?? 0)
+        let what = if space { "workspace mappings: the earliest `workspace`" } else { "outputs: the earliest `output`" }
+        fail Skipped { why: "more than ${most} ${what} line kept so far is dropped", counts: true }
+    }
+}
+
+priv fn header_version(line: [u8]) -> Option<u32> {
+    let text = plain(line)
+    if !text.starts_with("${MAGIC} ") { return .None }
+    read_digits(text[MAGIC.len() + 1..text.len()], std.u32.MAX)
+}
+
+/// Reads a file's bytes: whatever makes sense in them.
+pub fn read_state(bytes: [u8]) -> Kept {
+    let k = Kept {}
+    if bytes.len() > MAX_STATE {
+        k.notes.push("it is over ${MAX_STATE} bytes, which no state scootbg writes is; nothing was restored from it")
+        return k
+    }
+    let number: u64 = 0
+    for line in pieces(bytes, '\n') {
+        number += 1
+        if number == 1 {
+            let version = header_version(line) ?? 0
+            if version > NEWEST {
+                k.newer = true
+                k.notes.push("it is version ${version} of the format, from a newer scootbg; this one reads versions 1 to ${NEWEST}, so nothing was restored from it, and it is left as it is")
+                return k
+            }
+            if version == 0 {
+                k.notes.push("its first line is not `${MAGIC} N` for versions 1 to ${NEWEST}; nothing was restored from it")
+                return k
+            }
+            continue
+        }
+        if line.len() == 0 { continue }
+        k.line(line) catch { Skipped { why, .. } => k.notes.push("line ${number}: ${why}") }
+    }
+    let ordered: Vec<Wish> = []
+    for turn in 0..3 { for w in k.wishes { if w.rank() == turn { ordered.push(w.clone()) } } }
+    k.wishes = ordered
+    k
+}

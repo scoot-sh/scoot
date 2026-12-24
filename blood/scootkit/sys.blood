@@ -32,6 +32,7 @@ pub extern service Sys {
     fn actions_init(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_init"
     fn actions_open(@ptr mut actions: [u64], fd: i32, @ptr path: [u8], flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen"
     fn actions_dup(@ptr mut actions: [u64], from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2"
+    fn actions_dir(@ptr mut actions: [u64], @ptr path: [u8]) -> i32 = "posix_spawn_file_actions_addchdir_np"
     fn actions_destroy(@ptr mut actions: [u64]) -> i32 = "posix_spawn_file_actions_destroy"
     fn attrs_init(@ptr mut attrs: [u64]) -> i32 = "posix_spawnattr_init"
     fn attrs_flags(@ptr mut attrs: [u64], flags: i16) -> i32 = "posix_spawnattr_setflags"

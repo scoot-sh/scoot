@@ -3,7 +3,7 @@ namespace scootbg
 
 /// How long an answer may take, in milliseconds, on top of the transition
 /// that it waits for.
-const PATIENCE: u32 = 30000
+pub const PATIENCE: u32 = 30000
 
 /// How long to wait for the answer to `r`.
 pub fn Request.patience(r: Request) -> u32 {

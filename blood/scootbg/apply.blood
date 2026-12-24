@@ -1,0 +1,118 @@
+/// Wishes that come many at once: from the state file, and from the
+/// `[wallpaper]` section of scoot's config.
+namespace scootbg
+
+/// Why the file of a picture cannot be there to show.
+pub fn missing(path: str) -> Option<str> needs { std.os.Libc } {
+    try { if type_of(std.os.stat_bytes(std.bytes.of_str(path))?) == REGULAR { .None } else { .Some("not a regular file") } } catch { std.os.Errno { code } => .Some(trouble(code)) }
+}
+
+/// Whom a wish is for, in words.
+pub fn Wish.target(w: Wish) -> str {
+    if w.workspace is .Some(name) { return "workspace ${scootkit.words.debug(name)}" }
+    if w.output is .Some(name) { "output ${scootkit.words.debug(name)}" } else { "every output" }
+}
+
+/// Makes each of `wishes` count as made now. One whose file is not there is
+/// kept and shows nothing; those are returned, in words.
+pub fn Daemon.take_in(mut b: Daemon, wishes: Vec<Wish>, what: str) -> Vec<str> needs { std.os.Libc } {
+    let lost: Vec<str> = []
+    for given in wishes {
+        let w = given.clone()
+        w.made = b.next_made()
+        w.lost = false
+        if w.show is .Some(.Picture { picture }) { if picture.remote is .None { if missing(picture.path) is .Some(why) {
+            w.lost = true
+            let problem = "${w.names()} for ${w.target()}: ${why}"
+            let (instead, until) = if w.workspace is .Some(_) { ("the output's own wallpaper", "`scootbg set --workspace` or `clear --workspace`") } else { ("the compositor's own background", "`scootbg set` or `clear`") }
+            b.words.push("${what} ${problem}; showing ${instead} there (it stays saved until the next ${until} for it)")
+            lost.push(problem)
+        } } }
+        let _ = b.choices.put(w)
+    }
+    lost
+}
+
+/// Keeps `wishes` for the next start, and shows none of them.
+pub fn Daemon.keep_only(mut b: Daemon, wishes: Vec<Wish>) {
+    for given in wishes {
+        let w = given.clone()
+        w.made = b.next_made()
+        w.lost = true
+        let _ = b.choices.put(w)
+    }
+}
+
+/// The wishes of a section.
+pub fn Section.wishes(s: Section) -> Vec<Wish> {
+    let out: Vec<Wish> = []
+    for t in s.tables { out.push(Wish { output: t.output.clone(), workspace: t.workspace.clone(), show: t.show.clone(), entrance: t.entrance }) }
+    out
+}
+
+pub const FROM_SECTION: str = "cannot show, from the [wallpaper] section,"
+
+/// Starts from the section if it is another than was applied last, else from
+/// what was kept since.
+pub fn Daemon.start_with(mut b: Daemon, kept: Kept, s: Section) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if b.keeper.fingerprint == .Some(s.fingerprint()) {
+        let _ = b.take_in(kept.wishes, "cannot restore")
+        return
+    }
+    let _ = b.put_section(s)
+}
+
+/// Puts the section's wishes in the place of all others.
+pub fn Daemon.put_section(mut b: Daemon, s: Section) -> Vec<str> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let lost = b.take_in(s.wishes(), FROM_SECTION)
+    b.keeper.fingerprint = .Some(s.fingerprint())
+    b.keeper.save(mut b.choices, mut b.words)
+    lost
+}
+
+pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    let print: Option<str> = .Some(s.fingerprint())
+    let changed = b.keeper.fingerprint != print
+    let adopted = profile != b.keeper.profile
+    let kept = Kept {}
+    if adopted {
+        b.words.push("apply-config: restoring and saving profile ${scootkit.words.debug(profile)} from now on (was ${scootkit.words.debug(b.keeper.profile)})")
+        b.keeper.finish(mut b.words)
+        let (keeper, read) = Keeper.open(profile, mut b.words)
+        b.keeper = keeper
+        kept = read
+        b.choices = Choices {}
+        // What is being drawn was wished for in the other profile.
+        while b.trials.try_pop() is .Some(t) { b.waiters.push(Waiter { conn: t.conn, made: t.wish.made }) }
+    }
+    let lost = if b.keeper.fingerprint != print { b.put_section(s) } else {
+        if adopted { let _ = b.take_in(kept.wishes, "cannot restore") }
+        b.look_again(s)
+    }
+    b.forget_failures()
+    let made = b.next_made()
+    for n in 0..b.heads.len() {
+        b.heads[n].screen.wish(made)
+        if changed { b.heads[n].entrance = .Some(s.entrance(b.heads[n].screen.facts.name.clone())) }
+    }
+    if lost.len() == 0 {
+        b.waiters.push(Waiter { conn, made })
+        return
+    }
+    let list = ""
+    for i in 0..lost.len() { list.push("${if i == 0 { "" } else { "; " }}${lost[i]}") }
+    fail refuse("the section was applied, except: ${list}; there, the compositor's own background shows until the file is back (it stays saved)")
+}
+
+/// Shows again what the section asks for and was missing, if it is back.
+pub fn Daemon.look_again(mut b: Daemon, s: Section) -> Vec<str> needs { std.os.Libc } {
+    let lost: Vec<str> = []
+    for w in s.wishes() {
+        let .Some(i) = b.choices.at(w.output, w.workspace) else { continue }
+        if !b.choices.wishes[i].lost || b.choices.wishes[i].show != w.show { continue }
+        if w.workspace is .Some(_) && b.choices.wishes[i].entrance != w.entrance { continue }
+        let .Some(.Picture { picture }) = w.show else { continue }
+        if missing(picture.path) is .Some(why) { lost.push("${w.names()} for ${w.target()}: ${why}") } else { b.choices.wishes[i].lost = false }
+    }
+    lost
+}

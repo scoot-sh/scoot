@@ -1,0 +1,263 @@
+/// One output and the wallpaper's surface on it: what the compositor said, and
+/// what is to be done about it. Nothing here talks to anybody.
+namespace scootbg
+
+/// How many pixels a unit of the desktop takes.
+@derive(Copy, Eq)
+pub enum Scale {
+    Whole { n: u32 }
+    /// In 120ths.
+    Part { n: u32 }
+}
+
+/// A length in pixels, or nothing past what a number holds.
+priv fn pixels_long(length: u32, n: u32) -> Option<u32> {
+    let x = (length.to_u64() * std.num.max(n, 1).to_u64() + 60) / 120
+    if x > std.u32.MAX.to_u64() { .None } else { .Some(std.num.max(x, 1).to_u32()) }
+}
+
+priv fn units_long(length: u32, n: u32) -> u32 {
+    let by = std.num.max(n, 1).to_u64()
+    std.num.min((length.to_u64() * 120 + by - 1) / by, std.u32.MAX.to_u64()).to_u32()
+}
+
+/// The pixels of a surface of size `s`.
+pub fn Scale.pixels(k: Scale, s: Size) -> Option<Size> {
+    match k {
+        .Whole { n } => {
+            let by = std.num.max(n, 1).to_u64()
+            let (w, h) = (s.w.to_u64() * by, s.h.to_u64() * by)
+            if w > std.u32.MAX.to_u64() || h > std.u32.MAX.to_u64() { return .None }
+            .Some(Size { w: w.to_u32(), h: h.to_u32() })
+        }
+        .Part { n } => {
+            let .Some(w) = pixels_long(s.w, n) else { return .None }
+            let .Some(h) = pixels_long(s.h, n) else { return .None }
+            .Some(Size { w, h })
+        }
+    }
+}
+
+/// The size on the desktop of so many pixels.
+pub fn Scale.logical(k: Scale, s: Size) -> Size {
+    match k {
+        .Whole { n } => {
+            let by = std.num.max(n, 1)
+            Size { w: std.num.max(s.w / by, std.num.min(s.w, 1)), h: std.num.max(s.h / by, std.num.min(s.h, 1)) }
+        }
+        .Part { n } => {
+            Size { w: units_long(s.w, n), h: units_long(s.h, n) }
+        }
+    }
+}
+
+/// As JSON has it: a whole number where it is one.
+pub fn Scale.text(k: Scale) -> str {
+    match k {
+        .Whole { n } => "${n}"
+        .Part { n } if n % 120 == 0 => "${n / 120}"
+        .Part { n } => scootkit.words.plain(n.to_f64() / 120.0)
+    }
+}
+
+/// Whether a surface of size `s` so scaled leaves a pixel or more of the
+/// output bare: then the compositor's fraction is not of this output.
+priv fn Scale.falls_short(k: Scale, s: Size, output: Size) -> bool {
+    let .Part { n } = k else { return false }
+    for (length, full) in [(s.w, output.w), (s.h, output.h)] {
+        let drawn = pixels_long(length, n) ?? std.u32.MAX
+        if length != 0 && drawn < full && (full - drawn).to_u64() * 120 >= n.to_u64() + 60 { return true }
+    }
+    false
+}
+
+/// What the compositor says of an output.
+pub struct Facts {
+    pub name: Option<str> = .None
+    pub about: Option<str> = .None
+    pub mode: Option<Size> = .None
+    pub scale: u32 = 1
+    /// As `wl_output` numbers its transforms.
+    pub turn: u32 = 0
+}
+
+pub const TURNS: [str; 8] = ["normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"]
+
+/// The pixels it has, as the desktop lies on it.
+priv fn Facts.pixels(f: Facts) -> Option<Size> {
+    let .Some(m) = f.mode else { return .None }
+    .Some(if f.turn & 1 == 1 { Size { w: m.h, h: m.w } } else { m })
+}
+
+@derive(Copy, Eq)
+pub enum Surface {
+    /// The output is still being told of.
+    Waiting
+    /// Made, and not given a size. One that is `late` holds up no answer.
+    Pending { late: bool }
+    /// Given a size; `steady` once all that came with it is in.
+    Open { serial: u32, asked: Size, steady: bool }
+    /// Closed by the compositor, to be made again.
+    Closed
+    /// Closed twice: the compositor does not want it.
+    GaveUp
+}
+
+pub fn Surface.name(s: Surface) -> str {
+    match s {
+        .Waiting => "waiting"
+        .Pending { .. } => "pending"
+        .Open { .. } => "configured"
+        .Closed => "closed"
+        .GaveUp => "gave-up"
+    }
+}
+
+/// What a surface shows. A picture goes by the number of its wish: the same
+/// file wished for again is read again.
+@derive(Copy, Eq)
+pub enum Content { Plain { color: Color }, Picture { made: u64 } }
+
+/// Content at a size.
+@derive(Copy, Eq)
+pub struct Drawn { pub content: Content, pub size: Size, pub scale: Scale }
+
+/// What to do next about an output.
+@derive(Copy, Eq)
+pub enum Step {
+    Rest
+    Show { drawn: Drawn }
+    /// Only a new surface shows nothing again.
+    Clear
+}
+
+@derive(Copy, Eq)
+pub enum Progress { Done, Waiting, Failed }
+
+pub struct Screen {
+    pub facts: Facts = Facts {}
+    /// Told, but not all of it yet.
+    pub coming: Facts = Facts {}
+    pub surface: Surface = .Waiting
+    pub drawn: Option<Drawn> = .None
+    priv closed: bool = false
+    /// The latest wish that was for it.
+    pub stamp: u64 = 0
+    /// Why the last drawing failed; it is not tried again until something
+    /// changes.
+    pub failed: Option<str> = .None
+    pub fraction: Option<u32> = .None
+    pub factor: Option<u32> = .None
+    pub workspace: Option<str> = .None
+    /// The wallpaper is on its way in.
+    pub entering: Option<Kind> = .None
+}
+
+priv fn Screen.whole(s: Screen) -> Scale { .Whole { n: std.num.max(s.factor ?? 1, std.num.max(s.facts.scale, 1)) } }
+
+/// The scale the compositor asks for. One that is less than the output's own
+/// was meant for another.
+priv fn Screen.asked_scale(s: Screen) -> Scale { if s.fraction is .Some(n) { if (n + 119) / 120 >= std.num.max(s.facts.scale, 1) { .Part { n } } else { s.whole() } } else { s.whole() } }
+
+pub fn Screen.scale(s: Screen) -> Scale {
+    let k = s.asked_scale()
+    if s.surface is .Open { asked, .. } { if s.facts.pixels() is .Some(full) { if k.falls_short(asked, full) { return s.whole() } } }
+    k
+}
+
+priv fn Screen.derived(s: Screen) -> Option<Size> { if s.facts.pixels() is .Some(p) { .Some(s.asked_scale().logical(p)) } else { .None } }
+
+/// The surface's size. A side the compositor leaves open is the output's.
+pub fn Screen.size(s: Screen) -> Option<Size> {
+    let .Open { asked, .. } = s.surface else { return .None }
+    if asked.w != 0 && asked.h != 0 { return .Some(asked) }
+    let .Some(own) = s.derived() else { return .None }
+    .Some(Size { w: if asked.w == 0 { own.w } else { asked.w }, h: if asked.h == 0 { own.h } else { asked.h } })
+}
+
+pub fn Screen.logical(s: Screen) -> Option<Size> { if s.size() is .Some(x) { .Some(x) } else { s.derived() } }
+
+/// How many pixels a picture needs to fill it.
+pub fn Screen.pixels(s: Screen) -> Option<Size> { if s.size() is .Some(x) { s.scale().pixels(x) } else { .None } }
+
+/// All of what was told is in. True if that makes the first surface due.
+pub fn Screen.told(mut s: Screen) {
+    if s.coming.scale != s.facts.scale { s.failed = .None }
+    s.facts = s.coming.clone()
+}
+
+/// A surface was made.
+pub fn Screen.opened(mut s: Screen) {
+    s.surface = .Pending { late: false }
+    s.drawn = .None
+}
+
+/// The compositor gave it a size.
+pub fn Screen.configured(mut s: Screen, serial: u32, asked: Size) -> bool {
+    if !(s.surface is .Pending { .. }) && !(s.surface is .Open { .. }) { return false }
+    s.surface = .Open { serial, asked, steady: false }
+    s.failed = .None
+    true
+}
+
+pub fn Screen.steady(mut s: Screen, now: u32) { if s.surface is .Open { serial, asked, .. } { if serial == now { s.surface = .Open { serial, asked, steady: true } } } }
+
+/// The compositor closed it. True if it is worth another try.
+pub fn Screen.shut(mut s: Screen) -> bool {
+    s.drawn = .None
+    s.surface = if s.closed { .GaveUp } else { .Closed }
+    let again = !s.closed
+    s.closed = true
+    again
+}
+
+/// The compositor has another scale in mind for it.
+pub fn Screen.rescaled(mut s: Screen, fraction: Option<u32>, factor: Option<u32>) {
+    let known = (s.fraction, s.factor)
+    if fraction is .Some(n) { if n > 0 { s.fraction = fraction } }
+    if factor is .Some(n) { if n > 0 && n <= std.i32.MAX.to_u32() { s.factor = factor } }
+    if (s.fraction, s.factor) != known { s.failed = .None }
+}
+
+/// The wish `made` is for it.
+pub fn Screen.wish(mut s: Screen, made: u64) {
+    s.stamp = std.num.max(s.stamp, made)
+    s.failed = .None
+}
+
+/// Whether its size is still to come, so that nothing can be drawn for it.
+pub fn Screen.is_coming(s: Screen) -> bool {
+    match s.surface {
+        .Waiting | .Closed => true
+        .Pending { late } => !late
+        .Open { steady, .. } => !steady
+        .GaveUp => false
+    }
+}
+
+/// What to do to show `wanted`. A color is one pixel stretched where the
+/// compositor can (`stretch`), whatever the scale.
+pub fn Screen.step(s: Screen, wanted: Option<Content>, stretch: bool) -> Step {
+    let .Open { steady: true, .. } = s.surface else { return .Rest }
+    if s.failed is .Some(_) { return .Rest }
+    let .Some(content) = wanted else { return if s.drawn is .Some(_) { .Clear } else { .Rest } }
+    let .Some(size) = s.size() else { return .Rest }
+    let scale: Scale = if stretch && content is .Plain { .. } { .Whole { n: 1 } } else { s.scale() }
+    let drawn = Drawn { content, size, scale }
+    if s.drawn == .Some(drawn) { .Rest } else { .Show { drawn } }
+}
+
+/// How far it is from showing `wanted`.
+pub fn Screen.progress(s: Screen, wanted: Option<Content>, stretch: bool) -> Progress {
+    if s.failed is .Some(_) { return .Failed }
+    if s.entering is .Some(_) { return .Waiting }
+    let done = match s.surface {
+        .GaveUp | .Pending { late: true } => true
+        .Open { .. } => (s.drawn is .Some(_)) == (wanted is .Some(_)) && s.step(wanted, stretch) == .Rest && !s.is_coming()
+        .Waiting | .Closed | .Pending { .. } => wanted is .None
+    }
+    if done { .Done } else { .Waiting }
+}
+
+/// As a message names it.
+pub fn Screen.label(s: Screen) -> str { if s.facts.name is .Some(name) { "output ${scootkit.words.debug(name)}" } else { "an unnamed output" } }

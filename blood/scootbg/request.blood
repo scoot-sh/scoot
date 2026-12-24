@@ -41,7 +41,7 @@ pub enum Request {
 /// Why a request, a section or a command line is refused.
 pub struct Refused { pub why: str }
 
-priv fn refuse(move why: str) -> Refused { Refused { why } }
+pub fn refuse(move why: str) -> Refused { Refused { why } }
 
 priv const NOT_ONE: str = "`set` takes a `color`, an `image` or a `directory`, not more than one"
 
@@ -266,14 +266,14 @@ priv fn Fields.shown(f: Fields) -> Show fails { Refused, Wrong } {
     .Picture { picture: p }
 }
 
-priv fn put_word(mut out: Vec<u8>, name: str, text: str) {
+pub fn put_word(mut out: Vec<u8>, name: str, text: str) {
     out.push_str(",\"")
     out.push_str(name)
     out.push_str("\":")
     scootkit.text.quote(mut out, std.bytes.of_str(text))
 }
 
-priv fn put_style(mut out: Vec<u8>, s: Style) {
+pub fn put_style(mut out: Vec<u8>, s: Style) {
     put_word(mut out, "mode", s.mode.name())
     put_word(mut out, "fill", s.fill.text())
     put_word(mut out, "filter", s.filter.name())

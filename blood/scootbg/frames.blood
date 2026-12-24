@@ -1,0 +1,79 @@
+/// How many frames an animation has. Only its first is shown, and one too large
+/// to be played one day is refused, so that what is set today still is then.
+namespace scootbg
+
+pub const MAX_FRAMES: u64 = 64
+pub const MAX_FRAME_BYTES: u64 = 64 << 20
+
+priv fn past(s: Size, n: u64) -> bool { n > MAX_FRAMES || n >= 2 && s.w.to_u64() * s.h.to_u64() * 3 * n > MAX_FRAME_BYTES }
+
+/// Refuses an animation past what is kept.
+pub fn check_frames(d: [u8]) fails { Undrawn } {
+    let .Some((s, n)) = frames_of(d) else { return }
+    if past(s, n) { fail corrupt("animation too large: ${n} frames of ${s.w}x${s.h} is past the ${MAX_FRAMES} frames / ${MAX_FRAME_BYTES >> 20} MiB scootbg keeps (try --no-animate for the first frame only)") }
+}
+
+/// The size and the frames, counted only as far as it takes to refuse them.
+pub fn frames_of(d: [u8]) -> Option<(Size, u64)> {
+    match format_of(d) {
+        .Some(.Gif) => gif_frames(d)
+        .Some(.Png) => png_frames(d)
+        .Some(.Webp) => webp_frames(d)
+        .Some(.Jpeg) | .None => .None
+    }
+}
+
+priv fn le16(d: [u8], at: u64) -> u32 { d[at].to_u32() | d[at + 1].to_u32() << 8 }
+
+/// Past the blocks that start at `from`, each after its length.
+priv fn past_blocks(d: [u8], from: u64) -> u64 {
+    let at = from
+    while at < d.len() && d[at] != 0 { at += d[at].to_u64() + 1 }
+    at + 1
+}
+
+priv fn gif_frames(d: [u8]) -> Option<(Size, u64)> {
+    if d.len() < 13 { return .None }
+    let s = Size { w: le16(d, 6), h: le16(d, 8) }
+    let at: u64 = 13
+    if d[10] & 128 != 0 { at += 3 << ((d[10] & 7) + 1).to_u64() }
+    let n: u64 = 0
+    while at + 1 < d.len() {
+        if d[at] == 0x21 { at = past_blocks(d, at + 2) } else if d[at] == 0x2c && at + 10 < d.len() {
+            n += 1
+            if past(s, n) { break }
+            let packed = d[at + 9]
+            at += 10
+            if packed & 128 != 0 { at += 3 << ((packed & 7) + 1).to_u64() }
+            at = past_blocks(d, at + 1)
+        } else { break }
+    }
+    .Some((s, n))
+}
+
+/// What an animated PNG says of itself, before its first pixels.
+priv fn png_frames(d: [u8]) -> Option<(Size, u64)> {
+    if d.len() < 33 { return .None }
+    let s = Size { w: std.bytes.load_u32_be(d, 16), h: std.bytes.load_u32_be(d, 20) }
+    let at: u64 = 8
+    while at + 16 <= d.len() {
+        let kind = d[at + 4..at + 8]
+        if kind.eq(b"acTL") { return .Some((s, std.bytes.load_u32_be(d, at + 8).to_u64())) }
+        if kind.eq(b"IDAT") { return .None }
+        at += std.bytes.load_u32_be(d, at).to_u64() + 12
+    }
+    .None
+}
+
+priv fn webp_frames(d: [u8]) -> Option<(Size, u64)> {
+    if d.len() < 30 || !d[12..16].eq(b"VP8X") || d[20] & 2 == 0 { return .None }
+    let s = Size { w: 1 + (le16(d, 24) | d[26].to_u32() << 16), h: 1 + (le16(d, 27) | d[29].to_u32() << 16) }
+    let n: u64 = 0
+    let at: u64 = 12
+    while at + 8 <= d.len() {
+        if d[at..at + 4].eq(b"ANMF") { n += 1 }
+        let length = std.bytes.load_u32_le(d, at + 4).to_u64()
+        at += 8 + length + (length & 1)
+    }
+    .Some((s, n))
+}

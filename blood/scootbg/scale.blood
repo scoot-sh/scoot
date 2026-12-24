@@ -54,7 +54,7 @@ priv fn Taps.new(f: Filter, from: u32, to: u32) -> Taps {
     let (inn, scale): (f32, f32) = (from.to_f32(), from.to_f32() / to.to_f32())
     let stretch: f32 = if scale > 1.0 { scale } else { 1.0 }
     let room = std.f32.round(reach * 2.0 * stretch).to_u32()
-    let half: f32 = (room / 2).to_f32()
+    let half: f32 = room.to_f32() / 2.0
     let shrink: f32 = 1.0 / stretch
     t.room = room.to_u64()
     let weights: Vec<f32> = []

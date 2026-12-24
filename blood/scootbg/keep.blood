@@ -1,0 +1,210 @@
+/// Keeping the choices on the disk. A process of its own writes them, so a slow
+/// disk never holds up the desktop.
+namespace scootbg
+
+/// One file still to be written.
+priv struct Unsaved { file: str, text: Vec<u8> }
+
+pub struct Keeper {
+    pub profile: str
+    /// Of the config section that was last applied.
+    pub fingerprint: Option<str> = .None
+    /// Where they are kept; with none, they are not.
+    pub file: Option<str> = .None
+    priv child: scootkit.proc.Child
+    priv said: Vec<u8> = []
+    /// At most one text for each file.
+    priv queue: Vec<Unsaved> = []
+}
+
+/// The word that has scootbg write a file rather than do as it is told.
+pub const KEEP: str = "--keep"
+
+/// The first words of what a message about the state directory says.
+priv fn absolute_env(name: str) -> Option<str> needs { std.sys.Env } {
+    let dir = std.os.env(name) ?? ""
+    if dir.starts_with("/") { .Some(dir) } else { .None }
+}
+
+pub fn state_dir() -> Option<str> needs { std.sys.Env } {
+    if absolute_env("XDG_STATE_HOME") is .Some(dir) { return .Some(join_parts("${dir}/scootbg")) }
+    if absolute_env("HOME") is .Some(home) { return .Some(join_parts("${home}/.local/state/scootbg")) }
+    .None
+}
+
+/// Whether others may write in `dir`, and how.
+priv fn exposed(dir: str) -> Option<str> needs { std.os.Libc } {
+    try {
+        let (st, me) = (std.os.stat_bytes(std.bytes.of_str(dir))?, std.sys.stat_uid(std.os.stat_bytes(b"/proc/self")?))
+        let owner = std.sys.stat_uid(st)
+        if owner != me { return .Some("it is owned by uid ${owner}, not ${me}") }
+        let mode = std.sys.stat_mode(st) & 0x1ff
+        let (group, others) = (mode & 0x10 != 0, mode & 2 != 0)
+        if !group && !others { return .None }
+        .Some("its mode is ${mode >> 6}${mode >> 3 & 7}${mode & 7}: ${if group && others { "its group and others" } else if group { "its group" } else { "others" }} can write to it")
+    } catch { std.os.Errno { .. } => .None }
+}
+
+pub struct Unread { pub why: str }
+
+/// Reads a state file; nothing if there is none.
+pub fn read_kept(file: str) -> Option<Kept> needs { std.os.Libc } fails { Unread } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        let st = std.os.stat_bytes(std.bytes.of_str(file))?
+        if type_of(st) != REGULAR { fail Unread { why: "not a regular file" } }
+        std.os.read_file(file, mut bytes)?
+    } catch {
+        std.os.Errno { code } if code == std.os.ENOENT => return .None
+        std.os.Errno { code } => fail Unread { why: trouble(code) }
+        Unread { why } => fail Unread { why }
+    }
+    .Some(read_state(bytes.view_of()))
+}
+
+const NOTES_SHOWN: u64 = 8
+
+/// Opens the state of a profile. What is worth a word goes to `words`.
+pub fn Keeper.open(profile: str, mut words: Vec<str>) -> (Keeper, Kept) needs { std.sys.Env, std.os.Libc } {
+    let k = Keeper { profile: profile.clone(), child: scootkit.proc.Child {} }
+    let .Some(dir) = state_dir() else {
+        words.push("neither XDG_STATE_HOME nor HOME is an absolute path, so there is nowhere to keep state: the wallpaper is not restored, and changes are not saved (set one and restart `scootbg daemon` to save; `scootbg query` says \"saving\":false meanwhile)")
+        return (k, Kept {})
+    }
+    if exposed(dir) is .Some(why) { words.push("warning: the state directory ${dir} is not private to you (${why}); whoever else can write there can change which wallpaper is restored (`chmod 700` it, or remove it and scootbg makes it private)") }
+    let file = "${dir}/${profile}"
+    let read = try read_kept(file)
+    let kept = match read {
+        .Ok(.Some(kept)) => kept
+        .Ok(.None) => {
+            k.file = .Some(file)
+            return (k, Kept {})
+        }
+        .Err(e) => {
+            words.push("cannot read the state file ${file}: ${e.why}; nothing was restored, and saving is off until the daemon restarts (so as not to write over what it holds): fix or remove ${file}, then restart `scootbg daemon`, to save again (`scootbg query` says \"saving\":false meanwhile)")
+            return (k, Kept {})
+        }
+    }
+    for i in 0..std.num.min(kept.notes.len(), NOTES_SHOWN) { words.push("state file ${file}: ${kept.notes[i]}") }
+    if kept.notes.len() > NOTES_SHOWN { words.push("state file ${file}: and ${kept.notes.len() - NOTES_SHOWN} more warnings like these") }
+    if kept.profile is .Some(name) { if name != profile { words.push("state file ${file} says it is profile ${scootkit.words.debug(name)}; it is read as profile ${scootkit.words.debug(profile)}, its file name") } }
+    if kept.newer { words.push("saving is off until the daemon restarts, so a newer scootbg's state is not written over: remove or rename ${file} (or run that newer scootbg), then restart `scootbg daemon`, to save again (`scootbg query` says \"saving\":false meanwhile)") } else { k.file = .Some(file) }
+    k.fingerprint = kept.fingerprint.clone()
+    (k, kept)
+}
+
+/// Keeps `c` as it is now.
+pub fn Keeper.save(mut k: Keeper, mut c: Choices, mut words: Vec<str>) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(file) = k.file.clone() else { return }
+    let (text, left) = write_state(k.profile, k.fingerprint.clone(), mut c)
+    if left.all { words.push("the choice for every output is too long for the state file (${MAX_STATE} bytes at most) and is not saved") }
+    if left.outputs > 0 { words.push("the state file keeps at most ${MAX_OUTPUTS} per-output choices (${MAX_STATE} bytes in all); the ${left.outputs} least recently set are no longer saved") }
+    if left.workspaces > 0 { words.push("the state file keeps at most ${MAX_WORKSPACES} workspace mappings (${MAX_STATE} bytes in all); the ${left.workspaces} least recently set are no longer saved") }
+    k.queue.retain({ u => u.file != file })
+    k.queue.push(Unsaved { file, text })
+    k.next(mut words)
+}
+
+/// Starts on the next file, if none is being written.
+priv fn Keeper.next(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if k.child.pid != 0 || k.queue.len() == 0 { return }
+    let u = k.queue[0].clone()
+    let _ = k.queue.try_remove(0)
+    let file: i32 = -1
+    try {
+        file = std.os.into_raw(scootkit.sys.memfd(u.text.len())?)
+        let _ = scootkit.sys.pwrite(file, u.text, 0)?
+        k.child = scootkit.proc.work(["/proc/self/exe", KEEP, u.file.clone()], file)?
+    } catch { std.os.Errno { code } => words.push("cannot save the wallpaper to ${u.file}: ${trouble(code)}") }
+    if file >= 0 { std.os.close_quiet(std.os.from_raw(file)) }
+}
+
+pub fn Keeper.fd(k: Keeper) -> i32 { k.child.out }
+
+pub fn Keeper.busy(k: Keeper) -> bool { k.child.pid != 0 }
+
+/// The writing process has something to say, or is done.
+pub fn Keeper.ready(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let part: [u8; 1024] = [0; 1024]
+    loop {
+        let got: i64 = try { std.os.Libc.read(k.child.out, mut part)? } catch {
+            std.os.Errno { code } if code == std.os.EINTR => continue
+            std.os.Errno { code } if code == std.os.EAGAIN => return
+            std.os.Errno { .. } => 0
+        }
+        if got <= 0 { break }
+        if k.said.len() < 65536 { k.said.push_bytes(part[0..got.to_u64()]) }
+    }
+    let _ = k.child.over(true)
+    k.child.shut()
+    if k.said.len() > 0 { words.push(std.text.from_utf8_lossy(k.said)) }
+    k.said.clear()
+    k.next(mut words)
+}
+
+const GRACE: u64 = 2_000_000_000
+
+/// Waits until all is written, but not for ever.
+pub fn Keeper.finish(mut k: Keeper, mut words: Vec<str>) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let until = std.sys.Clock.now() + GRACE
+    while k.busy() {
+        let now = std.sys.Clock.now()
+        if now >= until {
+            words.push("the state file was still being written after ${GRACE / 1_000_000_000} s; stopping without waiting for it")
+            return
+        }
+        let fds = std.os.poll_batch(k.fd(), 1)
+        let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ((until - now) / 1_000_000 + 1).to_i32()) ?? 0
+        k.ready(mut words)
+    }
+}
+
+/// What the writing process does.
+pub fn keep_as_told(file: str) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let text = std.bytes.Bytes.new()
+    try {
+        std.os.read_stdin(mut text)?
+        write_whole(file, text.view_of())?
+    } catch { std.os.Errno { code } => {
+        std.os.write_raw_all(1, std.bytes.of_str("cannot save the wallpaper to ${file} (written through a temporary file beside it, then renamed): ${trouble(code)}")) catch { _ => return 1 }
+    } }
+    0
+}
+
+/// Writes a file whole or not at all, in a directory that is its user's own.
+pub fn write_whole(file: str, text: [u8]) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let cut = scootkit.words.rfind(file, "/") ?? 0
+    let dir = file[0..cut].clone()
+    make_private(dir)?
+    let temp = "${dir}/.${file[cut + 1..file.len()]}.${scootkit.sys.Sys.getpid()}.${std.sys.Clock.now()}.tmp"
+    // Only written, made here, closed when another program starts.
+    let raw = std.os.into_raw(std.os.open(temp, 0x800c1, 0o600)?)
+    let failed: Option<i32> = try {
+        std.os.write_raw_all(raw, text)?
+        let _ = std.os.Libc.fsync(raw)?
+        std.os.rename(temp, file)?
+        .None
+    } catch { std.os.Errno { code } => .Some(code) }
+    std.os.close_quiet(std.os.from_raw(raw))
+    if failed is .Some(code) {
+        std.os.unlink_quiet(temp)
+        fail std.os.Errno { code }
+    }
+    // The name is safe on the disk too, where that can be had.
+    let held: i32 = try { std.os.into_raw(std.os.open(dir, 0x90000, 0)?) } catch { std.os.Errno { .. } => return }
+    let _ = std.os.Libc.fsync(held) ?? 0
+    std.os.close_quiet(std.os.from_raw(held))
+}
+
+priv fn make_private(dir: str) needs { std.os.Libc } fails { std.os.Errno } {
+    let bytes = std.bytes.of_str(dir)
+    for i in 1..bytes.len() + 1 {
+        if i < bytes.len() && bytes[i] != '/' { continue }
+        std.os.mkdir_bytes(bytes.view_range(0, i), 0o700) catch {
+            std.os.Errno { code } if code == std.os.EEXIST => ()
+            // One that may not be made may be there all the same.
+            std.os.Errno { code } if i < bytes.len() => { let _ = code }
+            std.os.Errno { code } => fail std.os.Errno { code }
+        }
+    }
+}

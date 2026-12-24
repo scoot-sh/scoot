@@ -1,0 +1,374 @@
+/// The daemon: what the compositor, the clients and the drawing processes say
+/// comes in here, and `settle` then does whatever is left to be done.
+namespace scootbg
+
+/// What a Wayland object is. A `head` is an output, by the daemon's number.
+@derive(Copy, Eq)
+pub enum Kind_ {
+    Registry
+    /// It sends nothing of use.
+    Other
+    Output { head: u32 }
+    Surface { head: u32 }
+    Layer { head: u32 }
+    Fraction { head: u32 }
+    /// Answers, once all asked before is done: the globals are in, ...
+    Listed
+    /// ... an output has been told of, ...
+    Told { head: u32 }
+    /// ... a new surface could have been given its size, ...
+    Asked { head: u32, layer: u32 }
+    /// ... all that came with a size is in, ...
+    Steady { head: u32, serial: u32 }
+    /// ... a surface that was closed may be made again, ...
+    Retry { head: u32 }
+    /// ... what a client waits for is on the screen.
+    Shown
+    Frame { head: u32 }
+    Manager
+    Group
+    Space
+}
+
+@derive(Copy, Eq)
+pub enum Who { Wire, Signal, Keeper, Listener, Rest, Drawing { i: u64 }, Client { i: u64 } }
+
+pub struct Head {
+    id: u32
+    /// The registry's name for it, and the version it was bound at.
+    global: u32
+    version: u32
+    output: u32
+    screen: Screen = Screen {}
+    surface: u32 = 0
+    layer: u32 = 0
+    viewport: u32 = 0
+    fraction: u32 = 0
+    buffer: u32 = 0
+    /// What is on it.
+    shows: Option<Show> = .None
+    /// How what comes next comes in.
+    entrance: Option<Entrance> = .None
+}
+
+/// A picture wished for by a client, which is only taken once it is drawn.
+pub struct Trial { conn: u64, wish: Wish }
+
+/// A client that hears of it once wish `made` shows.
+pub struct Waiter {
+    conn: u64
+    made: u64
+    /// Where the compositor's own answer comes; 0 until it is asked.
+    sync: u32 = 0
+    failed: bool = false
+}
+
+pub struct Daemon {
+    pub d: scootkit.display.Display<Kind_>
+    pub registry: u32 = 0
+    pub compositor: u32 = 0
+    pub shm: u32 = 0
+    pub layers: u32 = 0
+    pub viewporter: u32 = 0
+    pub pixels: u32 = 0
+    pub fractions: u32 = 0
+    /// The workspace manager, and the registry's name for it.
+    pub manager: u32 = 0
+    pub offered: u32 = 0
+    pub said_no_spaces: bool = false
+    pub spaces: Spaces = Spaces {}
+    pub started: bool = false
+    pub heads: Vec<Head> = []
+    pub last_head: u32 = 0
+    pub choices: Choices = Choices {}
+    /// The number of the latest wish.
+    pub made: u64 = 0
+    pub arts: Vec<Art> = []
+    pub trials: Vec<Trial> = []
+    pub waiters: Vec<Waiter> = []
+    pub keeper: Keeper
+    pub server: scootkit.control.Server
+    /// What goes to the daemon's errors, a line each.
+    pub words: Vec<str> = []
+    pub stop: bool = false
+}
+
+/// What the daemon starts with.
+pub struct Start {
+    pub profile: str
+    /// Whether to show what the state file keeps.
+    pub restore: bool
+    /// The config section it was started for.
+    pub section: Option<Section> = .None
+}
+
+/// Another daemon runs already.
+pub struct Taken { pub why: str }
+
+/// Runs until it is told to stop.
+pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, Taken } {
+    scootkit.sys.small_pages()
+    let at = paths()?
+    let server = try { scootkit.control.Server.claim("scootbg", at.socket)? } catch {
+        scootkit.control.Unusable { why } if why.contains("already running") => fail Taken { why }
+        scootkit.control.Unusable { why } => fail refuse(why)
+    }
+    let words: Vec<str> = []
+    let (keeper, kept) = Keeper.open(start.profile, mut words)
+    let d: scootkit.display.Display<Kind_> = try { scootkit.display.Display.connect()? } catch { scootkit.wire.Lost { why } => {
+        server.release()
+        fail refuse("cannot connect to the Wayland compositor: ${why}")
+    } }
+    let b = Daemon { d, server, keeper }
+    b.words = words
+    let signals = try { std.sys.Signals.open([.Term, .Int, .Hup])? } catch { _ => {
+        b.server.release()
+        fail refuse("cannot listen for signals")
+    } }
+    let signal = if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 }
+    if start.section is .Some(section) { b.start_with(kept, section) } else if start.restore { b.take_in(kept.wishes, "cannot restore") } else { b.keep_only(kept.wishes) }
+    b.say()
+    b.registry = b.d.registry(.Registry)
+    let _ = b.d.sync(.Listed)
+    let ended: Option<str> = try {
+        b.run(signal)?
+        .None
+    } catch {
+        Refused { why } => .Some(why)
+        scootkit.wire.Lost { why } => .Some("lost the connection to the compositor: ${why}")
+    }
+    b.keeper.finish(mut b.words)
+    for a in mut b.arts { a.drop() }
+    b.say()
+    signals.close() catch { _ => () }
+    b.server.release()
+    if ended is .Some(why) { fail refuse(why) }
+}
+
+/// Puts what there is to say where the daemon's errors go.
+pub fn Daemon.say(mut b: Daemon) needs { std.sys.Stdio } {
+    for w in b.words { std.sys.Stdio.eprintln("scootbg: ${w}") }
+    b.words.clear()
+}
+
+/// Rests this long when a client cannot be taken in, in nanoseconds.
+const REST: u64 = 1_000_000_000
+
+pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
+    let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    while !b.stop {
+        b.settle()?
+        b.say()
+        b.d.wire.flush()?
+        turn.clear()
+        turn.on(b.d.wire.socket, scootkit.turn.IN, .Wire)
+        turn.on(signal, scootkit.turn.IN, .Signal)
+        turn.on(b.keeper.fd(), scootkit.turn.IN, .Keeper)
+        for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
+        if b.started {
+            turn.on(b.server.listening(), scootkit.turn.IN, .Listener)
+            for i in 0..b.server.len() {
+                let want = b.server.interest(i)
+                // One that waits for its answer has no more to ask.
+                if want.events != 1 || !b.is_waiting(b.server.id(i)) { turn.on(want.fd, want.events, .Client { i }) }
+            }
+        }
+        if b.server.listening() < 0 { turn.wake(.Rest, std.sys.Clock.now() + REST) }
+        turn.wait(std.sys.Clock.now())
+        while turn.next() is .Some((who, _)) {
+            match who {
+                .Wire => {
+                    b.d.wire.fill()?
+                    while b.d.next()? is .Some((kind, e)) { b.event(kind, e)? }
+                }
+                .Signal => { b.stop = true }
+                .Keeper => b.keeper.ready(mut b.words)
+                .Drawing { i } => { let _ = b.arts[i].ready() }
+                .Client { i } => b.server.receive(i)
+                .Listener => b.server.accept()
+                .Rest => {}
+            }
+        }
+        while turn.due(std.sys.Clock.now()) is .Some(_) { b.server.rested() }
+        for i in 0..b.server.len() { b.serve_client(i) }
+        b.server.reap()
+    }
+}
+
+/// Answers what client `i` asks, one thing after another.
+pub fn Daemon.serve_client(mut b: Daemon, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let id = b.server.id(i)
+    let line: Vec<u8> = []
+    b.server.flush(i)
+    while !b.stop && !b.is_waiting(id) && b.server.next_line(i, mut line) {
+        if b.answer(id, line) is .Some(reply) { b.server.reply(i, reply) }
+        b.server.flush(i)
+    }
+    if !b.is_waiting(id) { b.server.settle(i) }
+}
+
+pub fn Daemon.is_waiting(b: Daemon, conn: u64) -> bool { b.trials.any({ t => t.conn == conn }) || b.waiters.any({ w => w.conn == conn }) }
+
+/// Gives a client the answer it waited for.
+pub fn Daemon.tell(mut b: Daemon, conn: u64, text: [u8]) needs { scootkit.sys.Sys } {
+    if b.server.find(conn) is .Some(i) {
+        b.server.reply(i, text)
+        b.server.flush(i)
+    }
+}
+
+pub fn Daemon.at(b: Daemon, head: u32) -> Option<u64> { b.heads.find_index({ h => h.id == head }) }
+
+pub fn Daemon.event(mut b: Daemon, kind: Kind_, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } fails { Refused } {
+    match kind {
+        .Registry => if e.opcode == 0 { b.global(e) } else { b.global_gone(b.d.wire.word(e, 0)) }
+        .Listed => {
+            if b.compositor == 0 { fail refuse("the compositor cannot host scootbg: wl_compositor (version 4 or later) is missing") }
+            if b.shm == 0 { fail refuse("the compositor cannot host scootbg: wl_shm is missing") }
+            if b.layers == 0 { fail refuse("the compositor cannot host scootbg: zwlr_layer_shell_v1 is missing") }
+            for (id, name) in [(b.viewporter, "wp_viewporter"), (b.pixels, "wp_single_pixel_buffer_manager_v1"), (b.fractions, "wp_fractional_scale_manager_v1")] { if id == 0 { b.words.push("note: the compositor has no ${name}; scootbg will do without it") } }
+            b.started = true
+        }
+        .Output { head } => if b.at(head) is .Some(n) { b.output_event(n, e) }
+        .Told { head } => if b.at(head) is .Some(n) {
+            // An old output never says that it is done.
+            if b.heads[n].version < 2 { b.heads[n].screen.told() }
+            if b.heads[n].screen.surface == .Waiting { b.make_surface(n) }
+        }
+        .Asked { head, layer } => if b.at(head) is .Some(n) { if b.heads[n].layer == layer && b.heads[n].screen.surface is .Pending { .. } {
+            b.heads[n].screen.surface = .Pending { late: true }
+            b.words.push("the compositor has not configured the wallpaper surface on ${b.heads[n].screen.label()} yet; replies no longer wait for it")
+        } }
+        .Layer { head } => if b.at(head) is .Some(n) {
+            if e.opcode == 0 {
+                let serial = b.d.wire.word(e, 0)
+                if b.heads[n].screen.configured(serial, Size { w: b.d.wire.word(e, 1), h: b.d.wire.word(e, 2) }) {
+                    b.d.wire.begin(e.object, 6)
+                    b.d.wire.uint(serial)
+                    b.d.wire.end()
+                    b.forget_failures()
+                    let _ = b.d.sync(.Steady { head, serial })
+                }
+            } else {
+                let again = b.heads[n].screen.shut()
+                b.unmake_surface(n)
+                if again { let _ = b.d.sync(.Retry { head }) } else { b.words.push("the compositor closed the wallpaper surface on ${b.heads[n].screen.label()} again; giving up on it until the output is plugged in again") }
+            }
+        }
+        .Steady { head, serial } => if b.at(head) is .Some(n) { b.heads[n].screen.steady(serial) }
+        .Retry { head } => if b.at(head) is .Some(n) { if b.heads[n].screen.surface == .Closed {
+            b.words.push("the compositor closed the wallpaper surface on ${b.heads[n].screen.label()}; creating it again (once)")
+            b.make_surface(n)
+        } }
+        .Surface { head } => if e.opcode == 2 { if b.at(head) is .Some(n) { b.heads[n].screen.rescaled(.None, .Some(b.d.wire.word(e, 0))) } }
+        .Fraction { head } => if e.opcode == 0 { if b.at(head) is .Some(n) { b.heads[n].screen.rescaled(.Some(b.d.wire.word(e, 0)), .None) } }
+        .Shown => {
+            let i = b.waiters.len()
+            while i > 0 {
+                i -= 1
+                if b.waiters[i].sync != e.object { continue }
+                let w = b.waiters[i]
+                let _ = b.waiters.try_remove(i)
+                b.tell(w.conn, if w.failed { problem("it could not be drawn on every output it was meant for; `scootbg query` shows what each output shows, and why a draw failed (`draw_error`, also on the daemon's stderr)") } else { OK.to_vec() })
+            }
+        }
+        .Manager | .Group | .Space => b.space_event(kind, e)
+        .Frame { .. } | .Other => {}
+    }
+}
+
+pub fn Daemon.global(mut b: Daemon, e: scootkit.wire.Event) needs { scootkit.sys.Sys, std.os.Libc } {
+    let name = b.d.wire.word(e, 0)
+    let offered = b.d.wire.word(e, b.d.wire.after(e, 1))
+    let raw = b.d.wire.bytes(e, 1).to_vec()
+    let is = std.text.from_utf8_lossy(raw).replace("\0", "")
+    let r = b.registry
+    if is == "wl_compositor" && offered >= 4 { b.compositor = b.d.bind(r, e, 6, .Other) } else if is == "wl_shm" { b.shm = b.d.bind(r, e, 1, .Other) } else if is == "zwlr_layer_shell_v1" { b.layers = b.d.bind(r, e, 4, .Other) } else if is == "wp_viewporter" { b.viewporter = b.d.bind(r, e, 1, .Other) } else if is == "wp_single_pixel_buffer_manager_v1" { b.pixels = b.d.bind(r, e, 1, .Other) } else if is == "wp_fractional_scale_manager_v1" { b.fractions = b.d.bind(r, e, 1, .Other) } else if is == "ext_workspace_manager_v1" { b.offered = name } else if is == "wl_output" {
+        b.last_head += 1
+        let head = b.last_head
+        let output = b.d.bind(r, e, 4, .Output { head })
+        b.heads.push(Head { id: head, global: name, version: std.num.min(offered, 4), output })
+        let _ = b.d.sync(.Told { head })
+    }
+}
+
+pub fn Daemon.global_gone(mut b: Daemon, name: u32) {
+    if name == b.offered && name != 0 {
+        b.offered = 0
+        b.no_spaces()
+    }
+    let .Some(n) = b.heads.find_index({ h => h.global == name }) else { return }
+    b.unmake_surface(n)
+    let (output, version) = (b.heads[n].output, b.heads[n].version)
+    b.spaces.output_gone(output)
+    if version >= 3 { b.d.destroy(output, 0) } else { b.d.gone(output) }
+    let _ = b.heads.try_remove(n)
+}
+
+/// A text of the wire without the NUL that ends it.
+pub fn Daemon.text(b: Daemon, e: scootkit.wire.Event, n: u64) -> str {
+    let raw = b.d.wire.bytes(e, n)
+    std.text.from_utf8_lossy(raw[0..std.num.max(raw.len(), 1) - 1])
+}
+
+pub fn Daemon.output_event(mut b: Daemon, n: u64, e: scootkit.wire.Event) {
+    if e.opcode == 0 {
+        let make = b.d.wire.after(e, 5)
+        b.heads[n].screen.coming.turn = b.d.wire.word(e, b.d.wire.after(e, make)) & 7
+    } else if e.opcode == 1 {
+        let (w, h) = (b.d.wire.word(e, 1).to_i32(), b.d.wire.word(e, 2).to_i32())
+        if b.d.wire.word(e, 0) & 1 != 0 && w > 0 && h > 0 { b.heads[n].screen.coming.mode = .Some(Size { w: w.to_u32(), h: h.to_u32() }) }
+    } else if e.opcode == 2 { b.heads[n].screen.told() } else if e.opcode == 3 {
+        let scale = b.d.wire.word(e, 0).to_i32()
+        if scale > 0 { b.heads[n].screen.coming.scale = scale.to_u32() }
+    } else if e.opcode == 4 { b.heads[n].screen.coming.name = .Some(b.text(e, 0)) } else if e.opcode == 5 { b.heads[n].screen.coming.about = .Some(b.text(e, 0)) }
+}
+
+/// Follows the workspaces, from when there is a wallpaper for one.
+pub fn Daemon.follow_spaces(mut b: Daemon) {
+    if b.manager != 0 || !b.started || b.choices.mapped() == 0 { return }
+    if b.offered == 0 {
+        if !b.said_no_spaces { b.words.push("the compositor has no ext-workspace-v1 workspace manager; workspace wallpapers are recorded and saved, and apply once one does") }
+        b.said_no_spaces = true
+        return
+    }
+    b.manager = b.d.bind_named(b.registry, b.offered, b"ext_workspace_manager_v1", 1, .Manager)
+}
+
+pub fn Daemon.no_spaces(mut b: Daemon) {
+    b.d.gone(b.manager)
+    b.manager = 0
+    b.spaces = Spaces {}
+    b.workspaces_changed()
+}
+
+pub fn Daemon.workspaces_changed(mut b: Daemon) {
+    for n in 0..b.heads.len() {
+        let now = b.spaces.on(b.heads[n].output)
+        if now == b.heads[n].screen.workspace { continue }
+        b.heads[n].screen.workspace = now
+        if b.wanted(n) is .Some(i) { b.heads[n].entrance = .Some(b.choices.wishes[i].entrance) }
+    }
+}
+
+pub fn Daemon.space_event(mut b: Daemon, kind: Kind_, e: scootkit.wire.Event) {
+    if kind == .Manager {
+        if e.opcode == 0 {
+            let id = b.d.wire.word(e, 0)
+            b.d.adopt(id, .Group)
+            b.spaces.group(id)
+        } else if e.opcode == 1 {
+            let id = b.d.wire.word(e, 0)
+            b.d.adopt(id, .Space)
+            b.spaces.space(id)
+        } else if e.opcode == 2 { b.workspaces_changed() } else if e.opcode == 3 { b.no_spaces() }
+    } else if kind == .Group {
+        if e.opcode == 1 { b.spaces.enter(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 2 { b.spaces.leave(e.object, b.d.wire.word(e, 0)) } else if e.opcode == 3 { b.spaces.belongs(b.d.wire.word(e, 0), e.object) } else if e.opcode == 4 { b.spaces.belongs(b.d.wire.word(e, 0), 0) } else if e.opcode == 5 {
+            b.spaces.group_gone(e.object)
+            b.d.destroy(e.object, 1)
+        }
+    } else if e.opcode == 1 { b.spaces.named(e.object, b.text(e, 0)) } else if e.opcode == 3 { b.spaces.active(e.object, b.d.wire.word(e, 0) & 1 != 0) } else if e.opcode == 5 {
+        b.spaces.space_gone(e.object)
+        b.d.destroy(e.object, 0)
+    }
+}

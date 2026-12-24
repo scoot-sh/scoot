@@ -1,0 +1,105 @@
+/// A picture drawn for one size of output, by a process of its own: a file
+/// that breaks a decoder breaks only that, and all it took to decode goes back
+/// when it ends. The pixels stay in memory shared with the compositor, which
+/// this process neither maps nor counts.
+namespace scootbg
+
+pub enum Stage {
+    Working
+    Ready
+    Failed { why: str }
+}
+
+pub struct Art {
+    /// The wish it is of.
+    pub made: u64
+    pub size: Size
+    pub stage: Stage = .Working
+    /// The memory with its pixels.
+    pub file: i32 = -1
+    /// The compositor's name for that memory; 0 until it is shown.
+    pub pool: u32 = 0
+    pub child: scootkit.proc.Child
+    priv said: Vec<u8> = []
+}
+
+/// The word that has scootbg draw rather than do as it is told.
+pub const DRAW: str = "--draw"
+
+/// Starts drawing `p` at `size`. With no size it is only read, to know that it
+/// can be.
+pub fn Art.start(made: u64, p: Picture, size: Size) -> Art needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let a = Art { made, size, child: scootkit.proc.Child {} }
+    let bytes: u64 = 0
+    if size.w != 0 {
+        let .Some(n) = pixels_of(size) else {
+            a.stage = .Failed { why: "an output of ${size.w}x${size.h} pixels is too large to draw" }
+            return a
+        }
+        bytes = n
+    }
+    try {
+        a.file = std.os.into_raw(scootkit.sys.memfd(bytes)?)
+        let argv: Vec<str> = ["/proc/self/exe", DRAW, p.path.clone(), p.style.mode.name(), p.style.fill.text(), p.style.filter.name(), if p.still { "still" } else { "moving" }, "${size.w}x${size.h}"]
+        a.child = scootkit.proc.work(argv, a.file)?
+    } catch { std.os.Errno { code } => a.stage = .Failed { why: "cannot start drawing: ${trouble(code)}" } }
+    a
+}
+
+/// What to wait on while it works.
+pub fn Art.fd(a: Art) -> i32 { a.child.out }
+
+/// Takes in what the drawing process says. True once it is over.
+pub fn Art.ready(mut a: Art) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let part: [u8; 1024] = [0; 1024]
+    loop {
+        let got: i64 = try { std.os.Libc.read(a.child.out, mut part)? } catch {
+            std.os.Errno { code } if code == std.os.EINTR => continue
+            std.os.Errno { code } if code == std.os.EAGAIN => return false
+            std.os.Errno { .. } => 0
+        }
+        if got <= 0 { break }
+        if a.said.len() < 65536 { a.said.push_bytes(part[0..got.to_u64()]) }
+    }
+    let ended = a.child.over(true) ?? 0
+    a.child.shut()
+    let said = std.text.from_utf8_lossy(a.said)
+    a.said.clear()
+    a.stage = if said == "ok" { .Ready } else if said == "" { .Failed { why: "drawing it ended early (${scootkit.proc.how(ended)})" } } else { .Failed { why: said } }
+    true
+}
+
+/// Gives everything back. The compositor keeps what it still shows.
+pub fn Art.drop(mut a: Art) needs { std.os.Libc, scootkit.sys.Sys } {
+    a.child.kill()
+    if a.file >= 0 { std.os.close_quiet(std.os.from_raw(a.file)) }
+    a.file = -1
+}
+
+/// What the drawing process does: its words are those above.
+pub fn draw_as_told(words: [str]) -> u8 needs { std.os.Libc, scootkit.sys.Sys } {
+    let said = try {
+        drawn_as_told(words)?
+        "ok"
+    } catch { Undrawn { why } => why.says() }
+    std.os.write_raw_all(1, std.bytes.of_str(said)) catch { std.os.Errno { .. } => return 1 }
+    0
+}
+
+priv fn drawn_as_told(w: [str]) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    if w.len() != 6 { fail corrupt("the words to draw by are wrong") }
+    let style = Style { mode: read_mode(w[1]) ?? .Fill, filter: read_filter(w[3]) ?? .Lanczos3 }
+    if read_color(w[2]) is .Ok(c) { style.fill = c }
+    let sides = w[5].split("x")
+    let size = Size { w: read_digits(sides[0], 65535) ?? 0, h: read_digits(sides[1], 65535) ?? 0 }
+    let picture = {
+        let map = map_picture(std.bytes.of_str(w[0]))?
+        defer unmap(move map)
+        if w[4] == "moving" { check_frames(map.view_of())? }
+        read_bitmap(map.view_of(), style.fill)?
+    }
+    let .Some(bytes) = pixels_of(size) else { return }
+    let out = std.Vec.zeroed_u8(bytes)
+    if !draw_picture(picture, style, size, mut out.view_of_mut()) { fail corrupt("the image has no pixels") }
+    let _ = scootkit.sys.pwrite(0, out, 0) catch { std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } } }
+}
