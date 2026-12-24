@@ -50,7 +50,7 @@ scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 up to `--nested`; `--tty` is written and was never run, and the GPU was only tried in
 software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
 capture, several outputs and the lock run headless (`SESSION.md`), and so do motion,
-looks and ten smaller protocols (`MOTION.md`).
+looks and ten smaller protocols (`MOTION.md`), and X11 programs (`XWAYLAND.md`).
 
 Step 4 so far: scootnotify is done, cards and center included
 (`NOTIFY.md`, `NOTIFY-UI.md`), but for frosted looks. The lock

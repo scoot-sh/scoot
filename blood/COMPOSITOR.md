@@ -140,8 +140,7 @@ the bars and the test clients.
 
 ## What is missing
 
-Activation, presentation times, dmabuf, looks, animation, XWayland and more; the list is
-in `SESSION.md`. Window icons are checked, and only the name is used. An
+What is still missing is in `SESSION.md` and `MOTION.md`; X11 programs run (`XWAYLAND.md`). Window icons are checked, and only the name is used. An
 input region of more than 32 steps becomes its bounds. The control socket takes 12
 connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 
@@ -149,7 +148,7 @@ connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
 
 1. `--tty` on real hardware (`SCREENS.md` says what to try).
 2. `linux_dmabuf`; looks, animation and the other protocols are done (`MOTION.md`).
-3. XWayland. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
+3. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
 
 `spike-compositor` is covered by this package, except for its `pread` way of
 reading buffers. It can go once somebody else has looked at this.

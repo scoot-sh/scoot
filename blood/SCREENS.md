@@ -96,8 +96,7 @@ build, and a software GPU is a loss for both.
 - `--tty`: legacy KMS only, no hardware pointer, no touch, tablet, gestures or
   libinput settings (tap to click, natural scrolling), no screen power: an output that
   is off keeps its last picture.
-- Options Rust has and this one refuses: `--xwayland`, `--private-look`,
-  `--print-default-config`.
+- Options Rust has and this one refuses: `--private-look`, `--print-default-config`.
 - A host that stops reading could stall a nested scoot; two buffers bound what waits
   to a few hundred bytes, so it was not seen.
 - Descriptors and buffers are plain numbers. Linear values would make a forgotten
