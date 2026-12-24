@@ -74,8 +74,7 @@ priv fn takes(letter: str) -> bool { letter == "t" || letter == "n" }
 
 test "all go to the new look or all go back, whatever anyone answers" {
     let n: u64 = 0
-    for had in [true, false] { for trial in [true, false] { for c in "tpnruv".split("") { for one in "tnruv".split("") { for two in "tnruv".split("") {
-        if c == "" || one == "" || two == "" { continue }
+    for had in [true, false] { for trial in [true, false] { for c in ["t", "p", "n", "r", "u", "v"] { for one in ["t", "n", "r", "u", "v"] { for two in ["t", "n", "r", "u", "v"] {
         for again in ["t", "r"] {
             provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, Played } {
                 start(had)?
@@ -85,7 +84,8 @@ test "all go to the new look or all go back, whatever anyone answers" {
                 let r = Report {}
                 let bad = try_swap(had, trial, mut r)
                 let fine = takes(c) && takes(one) && takes(two)
-                assert bad is .None == fine
+                let went = bad is .None
+                assert "${c}${one}${two} ${had} ${trial}: ${went}" == "${c}${one}${two} ${had} ${trial}: ${fine}"
                 n += 1
                 let link = std.sys.Fs.read_link("/s/look") ?? "none"
                 let pending = read_pending("/s") is .Present { .. }

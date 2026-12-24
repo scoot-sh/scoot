@@ -58,6 +58,7 @@ priv fn differs(old: scoot_look.Record, named: Option<str>) -> bool {
     let .Some(before) = old.declared else { return true }
     let new = scoot_look.replacement(before)
     if named == (if new is .Some(_) { new.clone() } else { old.declared.clone() }) { return false }
+    if named == .Some(before.clone()) { return false }
     !(new is .Some(_) && old.name != before)
 }
 
