@@ -823,37 +823,60 @@ fn the_generation_guard_refuses_atomically() {
     assert_eq!(record_generation(&fixture.state), Some(1));
 }
 
+/// [`unapply`] under a hold of the state lock, as the reverter runs it.
+fn unapply_locked(
+    state: &Path,
+    compositor: &mut dyn CompositorReload,
+    bars: &[&dyn BarReload],
+    dconf: &dyn Dconf,
+) -> Result<(), String> {
+    let lock = scoot_look::state::acquire_lock(state, Duration::from_secs(5)).expect("the lock");
+    unapply(&lock, state, compositor, bars, dconf)
+}
+
 #[test]
-fn unapply_clears_the_layer_and_honors_its_guard() {
+fn unapply_clears_the_layer() {
     let fixture = fixture("cycle-unapply");
     apply(&fixture, "look-a", false);
     let mut compositor = FakeCompositor::not_running();
     let bars: Vec<&dyn BarReload> = Vec::new();
-    // A moved generation clears nothing.
     assert_eq!(
-        unapply(
-            &fixture.state,
-            &mut compositor,
-            &bars,
-            Duration::from_millis(500),
-            Some(999),
-            &FakeDconf,
-        ),
-        Ok(false)
-    );
-    assert_eq!(record_name(&fixture.state), Some("look-a".to_owned()));
-    assert_eq!(
-        unapply(
-            &fixture.state,
-            &mut compositor,
-            &bars,
-            Duration::from_millis(500),
-            Some(1),
-            &FakeDconf,
-        ),
-        Ok(true)
+        unapply_locked(&fixture.state, &mut compositor, &bars, &FakeDconf),
+        Ok(())
     );
     assert_eq!(record_name(&fixture.state), None);
+}
+
+#[test]
+fn forgetting_an_unarmed_preview_leaves_a_newer_one() {
+    let fixture = fixture("cycle-forget");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let pending = read_preview(&fixture.state);
+    let wait = Duration::from_millis(1);
+    // The timer that failed to start was an older swap's.
+    super::forget_preview(&fixture.state, 1, wait);
+    assert_eq!(read_preview(&fixture.state), pending);
+    // Another writer holds the lock: nothing is removed under it.
+    {
+        let _lock = scoot_look::state::acquire_lock(&fixture.state, Duration::from_secs(5))
+            .expect("the test holds the lock");
+        super::forget_preview(&fixture.state, 2, wait);
+        assert_eq!(read_preview(&fixture.state), pending);
+    }
+    // Free: it goes, and the hold lasts until it has.
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        state_events(&fixture.state, || super::forget_preview(
+            &fixture.state,
+            2,
+            wait
+        )),
+        [StateEvent::PreviewRemoved, StateEvent::LockReleased]
+    );
+    #[cfg(not(target_os = "linux"))]
+    super::forget_preview(&fixture.state, 2, wait);
+    assert_eq!(read_preview(&fixture.state), PreviewRead::Missing);
 }
 
 #[test]
@@ -895,6 +918,103 @@ fn reverter_argv_pins_state_and_socket() {
         !args.iter().any(|arg| arg == "--socket"),
         "no explicit socket means no flag: {args:?}"
     );
+}
+
+/// What a revert did to the state dir, in the order the kernel saw it.
+#[cfg(target_os = "linux")]
+#[derive(Debug, PartialEq)]
+enum StateEvent {
+    PreviewRemoved,
+    /// A descriptor on the lock file closed: a hold ended.
+    LockReleased,
+}
+
+/// Runs `act` and reports the preview removals and lock releases it made in
+/// `state`, in order. The kernel merges an event into an identical one just
+/// before it, so back-to-back releases read as one: the order of a release
+/// and a removal survives, a count of releases does not.
+#[cfg(target_os = "linux")]
+fn state_events(state: &Path, act: impl FnOnce()) -> Vec<StateEvent> {
+    use rustix::fs::inotify;
+
+    let watch = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)
+        .expect("an inotify instance");
+    inotify::add_watch(
+        &watch,
+        state,
+        inotify::WatchFlags::CLOSE_WRITE | inotify::WatchFlags::DELETE,
+    )
+    .expect("a watch on the state dir");
+    act();
+    let mut buffer = [std::mem::MaybeUninit::uninit(); 4096];
+    let mut reader = inotify::Reader::new(&watch, &mut buffer);
+    let mut events = Vec::new();
+    loop {
+        let event = match reader.next() {
+            Ok(event) => event,
+            Err(rustix::io::Errno::AGAIN) => return events,
+            Err(errno) => panic!("cannot read the watch: {errno}"),
+        };
+        assert!(
+            !event.events().contains(inotify::ReadFlags::QUEUE_OVERFLOW),
+            "the watch dropped events"
+        );
+        let Some(name) = event.file_name().and_then(|name| name.to_str().ok()) else {
+            continue;
+        };
+        if name == "look.lock" && event.events().contains(inotify::ReadFlags::CLOSE_WRITE) {
+            events.push(StateEvent::LockReleased);
+        } else if name == "look-preview.json" && event.events().contains(inotify::ReadFlags::DELETE)
+        {
+            events.push(StateEvent::PreviewRemoved);
+        }
+    }
+}
+
+/// One hold of the lock covers the whole revert: a newer preview or a
+/// `--keep` can only run before its check or after it cleared its file.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_revert_holds_the_lock_until_its_preview_file_is_gone() {
+    // Over an earlier look (the swap back), and over no look (the clear).
+    for earlier in [Some("look-a"), None] {
+        let fixture = fixture("cycle-one-hold");
+        if let Some(name) = earlier {
+            apply(&fixture, name, false);
+        }
+        apply(&fixture, "look-b", true);
+        let from = record_generation(&fixture.state).expect("a record");
+        let mut compositor = FakeCompositor::ok();
+        let bars: Vec<&dyn BarReload> = Vec::new();
+        let events = state_events(&fixture.state, || {
+            let outcome = revert_if_current(
+                from,
+                &fixture.catalog,
+                &fixture.cache,
+                &fixture.state,
+                Some(&fixture.config),
+                &mut compositor,
+                &bars,
+                &FakeChecks,
+                &FakeDconf,
+                &ScriptedLeaves::ok(),
+                Duration::from_millis(500),
+            )
+            .expect("a revert");
+            assert_eq!(
+                outcome,
+                super::RevertOutcome::Reverted {
+                    name: earlier.map(str::to_owned)
+                }
+            );
+        });
+        assert_eq!(
+            events,
+            [StateEvent::PreviewRemoved, StateEvent::LockReleased],
+            "reverting over {earlier:?}"
+        );
+        assert_eq!(record_name(&fixture.state), earlier.map(str::to_owned));
+    }
 }
 
 #[test]
@@ -1140,15 +1260,8 @@ fn unapply_restores_the_preview_written_toolkit_keys() {
     );
     let mut compositor = FakeCompositor::not_running();
     assert_eq!(
-        unapply(
-            &fixture.state,
-            &mut compositor,
-            &bars,
-            Duration::from_millis(500),
-            Some(1),
-            &dconf,
-        ),
-        Ok(true)
+        unapply_locked(&fixture.state, &mut compositor, &bars, &dconf),
+        Ok(())
     );
     // Every key the preview wrote was unset before it: each is reset,
     // none keeps the preview's value.
