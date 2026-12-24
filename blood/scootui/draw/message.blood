@@ -98,7 +98,7 @@ priv fn Message.take(mut m: Message, words: str) {
     scootui.draw.bound.into(m.given, scootui.draw.bound.MESSAGE, mut m.next)
 }
 
-priv fn count_down(left_ms: u64, mut out: Vec<u8>) {
+fn count_down(left_ms: u64, mut out: Vec<u8>) {
     let seconds = (left_ms + 999) / 1000
     if seconds == 0 { return out.push_str("You can try again now.") }
     let (n, unit) = if seconds >= 60 { ((seconds + 59) / 60, " minute") } else { (seconds, " second") }
@@ -110,7 +110,7 @@ priv fn count_down(left_ms: u64, mut out: Vec<u8>) {
 
 /// When the count will read differently: each second in the last minute, each
 /// minute before that.
-priv fn next_count(left_ms: u64) -> Option<u64> {
+fn next_count(left_ms: u64) -> Option<u64> {
     if left_ms == 0 { return .None }
     let step: u64 = if left_ms <= 60_000 { 1000 } else { 60_000 }
     .Some(if left_ms % step == 0 { step } else { left_ms % step })

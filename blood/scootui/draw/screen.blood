@@ -132,7 +132,7 @@ pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: 
 priv fn Band.paint(mut b: Band, mut pieces: Pieces, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted {
     let todo = Owes { clock: owes.clock && b.holds.clock, card: owes.card && b.holds.card }
     // Where the two overlap, neither can be painted without the other.
-    let together = (todo.clock || todo.card) && !b.place.clock.meet(b.place.card.rect).is_empty()
+    let together = (todo.clock || todo.card) && b.holds.clock && b.holds.card && !b.place.clock.meet(b.place.card.rect).is_empty()
     if together { todo = b.holds }
     let damage = scootui.draw.geom.NONE
     if todo.clock { b.uncover(b.place.clock, mut damage) }

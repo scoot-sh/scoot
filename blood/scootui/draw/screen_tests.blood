@@ -155,6 +155,40 @@ test "without a card or a font the screen still stands, and wakes nobody" {
     }
 }
 
+// What makes a key cheap: it leaves the name and the message alone.
+test "a key repaints the field and nothing about it" {
+    provide { std.sys.Host } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+        let (card, place) = (idle(), s.bands[1].place.card)
+        assert s.paint(1, CARD, mut k, noon(), .Some(card), 0).damage == place.rect
+        assert s.paint(1, CARD, mut k, noon(), .Some(card), 0).damage == scootui.draw.geom.NONE
+        card.state = .Typing
+        card.mask = scootui.line.Mask { chars: 1, caret: 1, all: false }
+        assert s.paint(1, CARD, mut k, noon(), .Some(card), 9).damage == place.reach
+        card.name = "Ada"
+        assert s.paint(1, CARD, mut k, noon(), .Some(card), 900).damage == place.reach.union(place.person)
+        card.row = .Line { kind: .Info, text: "Hello" }
+        assert s.paint(1, CARD, mut k, noon(), .Some(card), 1800).damage == place.message.rect.meet(place.rect)
+    }
+}
+
+// A screen that is woken late shows a wrong time, one woken early burns power.
+test "a lockout wakes the screen exactly when its count reads differently" {
+    for left: u64 in [1u64, 999, 1000, 1001, 59_000, 59_001, 60_000, 60_001, 61_000, 119_999, 120_000, 120_001, 7_200_000] {
+        let .Some(wait) = scootui.draw.message.next_count(left) else { assert false; return }
+        assert count(left - wait) != count(left) && count(left - wait + 1) == count(left)
+    }
+    assert scootui.draw.message.next_count(0) is .None && count(0) == "You can try again now."
+    assert count(1) == "Too many attempts. Try again in 1 second." && count(61_000) == "Too many attempts. Try again in 2 minutes."
+}
+
+fn count(left: u64) -> str {
+    let out: Vec<u8> = []
+    scootui.draw.message.count_down(left, mut out)
+    std.text.from_utf8_lossy(out)
+}
+
 @budget(max_heap_allocs: 0)
 fn again(mut s: scootui.draw.screen.Screen, which: u64, owes: scootui.draw.screen.Owes, mut k: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: scootui.draw.card.Card, now: u64) {
     let _ = s.paint(which, owes, mut k, clock, .Some(card), now)
