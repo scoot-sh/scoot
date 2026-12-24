@@ -154,7 +154,18 @@ fn paint(s: &mut State, now: u32, clock: bool, card: bool, mut out: impl FnMut(F
             Row::Lockout(left, pam) => row.set_lockout(now, *left, Account::Known, pam.as_deref()),
         }
     }
-    let row_wake = if s.card && card { row.observe(now).wake_ms } else { None };
+    // A clock over the card brings the card along, as the locker's band does.
+    let both = |at: usize| {
+        let place = &screen.places[at];
+        place.card.is_some_and(|c| !view::intersect(place.clock, c.rect).is_empty())
+    };
+    let seen = s.card && (card || clock && (both(0) || both(1)));
+    let row_wake = if seen { row.observe(now).wake_ms } else { None };
+    if card && !s.card {
+        screen.field = FieldClock::new();
+        *row = MessageLine::new(LOCK_MESSAGE);
+        row.set_reduced_motion(s.still);
+    }
     for at in 0..2 {
         let band = screen.bands[at];
         if band.rect.is_empty() {
@@ -189,8 +200,9 @@ fn paint(s: &mut State, now: u32, clock: bool, card: bool, mut out: impl FnMut(F
                 .get_or_insert_with(|| Kit::new(&s.look, screen.inks.dark, screen.scale, placed));
             s.avatar.prepare(kit.avatar_diameter());
             if owes.card || (owes.clock && !view::intersect(place.clock, placed.rect).is_empty()) {
-                wake = row_wake;
+                // Without a font no words are shown, and none change.
                 if let Some(text) = s.text.as_mut() {
+                    wake = row_wake;
                     let field = view::observe_field(&mut screen.field, now, text, placed, &mut content, kit);
                     wake = wake.into_iter().chain(field).min();
                 }

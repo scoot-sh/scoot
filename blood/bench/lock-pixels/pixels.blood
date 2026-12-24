@@ -80,10 +80,12 @@ fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sy
     match w[0] {
         "look" => {
             s.kit.look = if w[1] == "-" { scootui.draw.look.Look.default() } else { scootui.draw.look.Look.parse(std.sys.Fs.read(w[1])?).look }
+            s.card.reduced_motion = s.kit.look.motion == .Still
             s.open_font()
         }
         "contrast" => {
             s.kit.look = s.kit.look.clone().contrasted()
+            s.card.reduced_motion = true
             s.open_font()
         }
         "font" => {
@@ -91,7 +93,10 @@ fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sy
             s.open_font()
         }
         "time" => { let _ = s.clock.set(local(w), if w[7] == "12" { .H12 } else { .H24 }) }
-        "who" => s.card.name = w[1].clone()
+        "who" => {
+            s.card.name = w[1].clone()
+            s.kit.avatar = scootui.draw.avatar.Avatar.new(w[2], w[3])
+        }
         "card" => s.has_card = w[1] == "1"
         "state" => {
             s.card.state = state(w[1])
@@ -135,7 +140,7 @@ fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoErr
     let script = std.sys.Fs.read(args[0])?
     let rounds: i64 = if args.len() > 1 { number(args[1]) } else { 1 }
     let s = Stage {
-        kit: scootui.draw.screen.Kit { look: scootui.draw.look.Look.default(), text: scootui.draw.text.Text.none() },
+        kit: scootui.draw.screen.Kit { look: scootui.draw.look.Look.default(), text: scootui.draw.text.Text.none(), avatar: scootui.draw.avatar.Avatar.new("steve", "") },
         font: "-",
         picture: .None,
         clock: scootui.draw.clock.Clock.new(),

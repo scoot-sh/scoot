@@ -1,0 +1,431 @@
+/// The password field: its capsule and ring, dots, caret, the icon at its end,
+/// the keyboard layout's badge and the caps-lock line. All it knows of the
+/// password is how long it is.
+namespace scootui.draw.field
+
+@derive(Copy, Eq)
+priv enum Tone { Accent, Urgent, Dim }
+
+/// What stands at the field's end.
+@derive(Copy, Eq)
+priv enum End { Nothing, Caps, Lock, Alert, Spinner { turn: f32 } }
+
+/// Dots that came with one keystroke: from which on, and when.
+@derive(Copy)
+priv struct Batch {
+    from: u64
+    at: u64
+}
+
+pub struct Field {
+    shape: scootui.draw.shape.Shape
+    badged: scootui.draw.shape.Shape
+    fill: scootkit.tile.Color
+    shadow: scootui.draw.layer.Shadow
+    seen: bool
+    lit: scootui.draw.ease.Flip
+    ring: scootui.draw.ease.Flip
+    blank: scootui.draw.ease.Flip
+    caps: scootui.draw.ease.Flip
+    off: scootui.draw.ease.Flip
+    tone: Tone
+    /// The color the ring comes from, while `toning` runs.
+    old: scootkit.tile.Color
+    toning: scootui.draw.ease.Flip
+    chars: u64
+    dots: Vec<Batch>
+    /// Room for a label and for a line that is cut.
+    label: Vec<u8>
+}
+
+const REVEAL_MS: u64 = 200
+const REST_MS: u64 = 150
+const CAPS_OUT_MS: u64 = 120
+/// With reduced motion things still fade, but no longer than this.
+const REDUCED_MS: u64 = 120
+const DOT_MS: u64 = 90
+const BATCHES: u64 = 4
+const SHAKE_MS: u64 = 360
+/// A check that is quick shows no spinner; one that hangs stops it.
+const SPIN_FROM_MS: u64 = 300
+const SPIN_TO_MS: u64 = 10_000
+const TURN_MS: u64 = 900
+const TURN_FRAMES: u64 = 27
+
+pub fn Field.new(look: scootui.draw.look.Look, dark: bool, scale: f32, compact: bool) -> Field {
+    let shape = scootui.draw.shape.Shape.new(scale, compact, false)
+    Field {
+        shape,
+        badged: scootui.draw.shape.Shape.new(scale, compact, true),
+        fill: scootui.draw.geom.mix(look.surface, look.foreground, 15),
+        shadow: scootui.draw.layer.Shadow.new(shape.px(8), shape.px(2), if dark { 64 } else { 20 }, shape.height / 2),
+        seen: false,
+        lit: scootui.draw.ease.Flip.still(false),
+        ring: scootui.draw.ease.Flip.still(false),
+        blank: scootui.draw.ease.Flip.still(true),
+        caps: scootui.draw.ease.Flip.still(false),
+        off: scootui.draw.ease.Flip.still(false),
+        tone: .Accent,
+        old: look.accent,
+        toning: scootui.draw.ease.Flip.still(true),
+        chars: 0,
+        dots: Vec.with_capacity(BATCHES),
+        label: Vec.with_capacity_u8(1024),
+    }
+}
+
+/// Forgets the state shown: the next one stands at once.
+pub fn Field.forget(mut f: Field) { f.seen = false }
+
+/// A field that takes no keys shows no dots either.
+priv fn quiet(card: scootui.draw.card.Card) -> bool { card.state == .Lockout || card.state == .Disabled }
+
+priv fn dots_of(card: scootui.draw.card.Card) -> u64 { if quiet(card) { 0 } else { card.mask.chars } }
+
+priv fn is_lit(card: scootui.draw.card.Card) -> bool { !quiet(card) && (card.state != .Idle || card.mask.chars > 0) }
+
+priv fn tone_of(card: scootui.draw.card.Card) -> Tone {
+    match card.state {
+        .Failed => .Urgent
+        .Checking => .Dim
+        .Idle | .Typing | .Lockout | .Disabled => .Accent
+    }
+}
+
+priv fn end_of(card: scootui.draw.card.Card) -> End {
+    match card.state {
+        .Checking if !card.reduced_motion && card.elapsed_ms >= SPIN_FROM_MS => {
+            let frame = if card.elapsed_ms >= SPIN_TO_MS { 0 } else { (card.elapsed_ms - SPIN_FROM_MS) * TURN_FRAMES / TURN_MS % TURN_FRAMES }
+            .Spinner { turn: frame.to_f32() * 360.0 / TURN_FRAMES.to_f32() }
+        }
+        .Failed => .Alert
+        .Lockout => .Lock
+        .Disabled => .Nothing
+        .Idle | .Typing | .Checking => if card.caps_lock { .Caps } else { .Nothing }
+    }
+}
+
+priv fn color(tone: Tone, look: scootui.draw.look.Look) -> scootkit.tile.Color {
+    match tone {
+        .Accent => look.accent
+        .Urgent => look.urgent
+        .Dim => dim(look)
+    }
+}
+
+priv fn dim(look: scootui.draw.look.Look) -> scootkit.tile.Color { if look.high_contrast { look.foreground } else { look.dim } }
+
+/// Takes in the card's state. Returns in how many milliseconds it will look
+/// different by itself.
+pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) -> Option<u64> {
+    let (lit, chars, caps, still) = (is_lit(card), dots_of(card), end_of(card) == .Caps, card.reduced_motion)
+    if !f.seen {
+        f.seen = true
+        f.lit = scootui.draw.ease.Flip.still(lit)
+        f.ring = f.lit
+        f.blank = scootui.draw.ease.Flip.still(chars == 0)
+        f.caps = scootui.draw.ease.Flip.still(caps)
+        f.off = scootui.draw.ease.Flip.still(card.state == .Disabled)
+        f.tone = tone_of(card)
+        f.toning = scootui.draw.ease.Flip.still(true)
+        f.chars = chars
+        f.dots.clear()
+    }
+    let motion = look.motion
+    let lively = lit && !still
+    let ms = within(if lit { REVEAL_MS } else { REST_MS }, still)
+    f.lit.turn(lit, now, ms, lively, motion)
+    // A verdict shows at once.
+    let (ring_ms, ring_lively): (u64, bool) = if card.state == .Checking || card.state == .Failed { (0, false) } else { (ms, lively) }
+    f.ring.turn(lit, now, ring_ms, ring_lively, motion)
+    let tone = tone_of(card)
+    if tone != f.tone {
+        f.old = f.ring_color(look, now)
+        f.tone = tone
+        f.toning = scootui.draw.ease.Flip.still(false)
+        f.toning.turn(true, now, ring_ms, ring_lively, motion)
+    }
+    f.blank.turn(chars == 0, now, within(REVEAL_MS, still), false, motion)
+    f.caps.turn(caps, now, if caps { 0 } else { CAPS_OUT_MS }, false, motion)
+    f.off.turn(card.state == .Disabled, now, within(REST_MS, still), false, motion)
+    f.count(chars, now, still)
+    if f.lit.moving(now) || f.ring.moving(now) || f.toning.moving(now) || f.blank.moving(now) || f.caps.moving(now) || f.off.moving(now) || f.dots.len() > 0 { return .Some(0) }
+    match card.state {
+        .Failed if !still && card.elapsed_ms < SHAKE_MS => .Some(0)
+        .Checking if !still => next_frame(card.elapsed_ms)
+        _ => .None
+    }
+}
+
+priv fn within(ms: u64, still: bool) -> u64 { if still { std.num.min(ms, REDUCED_MS) } else { ms } }
+
+/// When the spinner's next frame is due.
+priv fn next_frame(elapsed: u64) -> Option<u64> {
+    if elapsed < SPIN_FROM_MS { return .Some(SPIN_FROM_MS - elapsed) }
+    if elapsed >= SPIN_TO_MS { return .None }
+    let spun = elapsed - SPIN_FROM_MS
+    let next = ((spun * TURN_FRAMES / TURN_MS + 1) * TURN_MS + TURN_FRAMES - 1) / TURN_FRAMES
+    .Some(std.num.max(std.num.min(next - spun, SPIN_TO_MS - elapsed), 1))
+}
+
+/// Keeps the batches of dots that still grow, and adds one for new dots.
+priv fn Field.count(mut f: Field, chars: u64, now: u64, still: bool) {
+    let kept: u64 = 0
+    for i in 0..f.dots.len() {
+        let b = f.dots[i]
+        if still || b.from >= chars || scootui.draw.ease.since(b.at, now) >= DOT_MS { continue }
+        f.dots[kept] = b
+        kept += 1
+    }
+    f.dots.truncate(kept)
+    if !still && chars > f.chars {
+        if kept == BATCHES {
+            for i in 1..BATCHES { f.dots[i - 1] = f.dots[i] }
+            f.dots.truncate(BATCHES - 1)
+        }
+        f.dots.push(Batch { from: f.chars, at: now })
+    }
+    f.chars = chars
+}
+
+/// How large dot `index` is: the newest batch that has it says.
+priv fn Field.size(f: Field, index: u64, now: u64) -> f32 {
+    let size: f32 = 1.0
+    for b in f.dots {
+        if b.from <= index { size = 0.6 + (1.0 - 0.6) * scootui.draw.ease.out(scootui.draw.ease.since(b.at, now).to_f32() / DOT_MS.to_f32()) }
+    }
+    size
+}
+
+priv fn Field.ring_color(f: Field, look: scootui.draw.look.Look, now: u64) -> scootkit.tile.Color {
+    scootui.draw.geom.mix(if f.toning.moving(now) { f.old } else { color(f.tone, look) }, color(f.tone, look), scootui.draw.layer.level(f.toning.level(now, look.motion)))
+}
+
+/// How see-through the capsule is: more so at rest.
+priv fn fill_alpha(look: scootui.draw.look.Look, lit: f32) -> u32 {
+    if look.high_contrast { return 240 }
+    let rest: f32 = 204.0 * 40.0 / 100.0
+    (rest + (204.0 - rest) * std.f32.clamp(lit, 0.0, 1.0)).round().to_u32()
+}
+
+/// A refused password shakes the field, less and less.
+priv fn shake(card: scootui.draw.card.Card, scale: f32) -> i64 {
+    if card.state != .Failed || card.reduced_motion || card.elapsed_ms >= SHAKE_MS { return 0 }
+    let p = card.elapsed_ms.to_f32() / SHAKE_MS.to_f32()
+    let swing: f32 = 10.0 * std.f32.exp(-3.2 * p)
+    (swing * std.f32.sin(std.f32.TAU * 3.0 * p) * scale).round().to_i64()
+}
+
+/// Where the message's lines go, over and under the caps-lock line.
+pub fn Field.rows(f: Field, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, y: i64) -> (i64, i64) {
+    let own = f.own_row(share, y)
+    (f.shape.row_top(y), if card.caps_lock && !quiet(card) { own + f.shape.px(20) } else { own })
+}
+
+priv fn Field.own_row(f: Field, share: scootui.draw.shape.Share, y: i64) -> i64 {
+    f.shape.row_top(y) + (if share is .First { lines } { std.num.min(lines, 2) * f.shape.px(20) } else { 0 })
+}
+
+/// Paints the field with its corner at `x`, `y`, as it was last observed.
+pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64, now: u64) {
+    let shape = if card.layout == "" { f.shape } else { f.badged }
+    let chars = dots_of(card)
+    let lit = f.lit.level(now, look.motion)
+    let lift = if card.reduced_motion { 0 } else { std.f32.max((shape.px(4).to_f32() * lit).round(), 0.0).to_i64() }
+    let left = std.num.max(x + shake(card, shape.scale), 0)
+    let top = scootui.draw.geom.less(y, lift)
+    let body = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: left, y: top, w: shape.width, h: shape.height }, shape.height / 2)
+    let middle = top + shape.height / 2
+    f.capsule(mut on, look, dark, body, lit, now)
+    f.placeholder(mut on, mut text, look, card, shape, left, top, now)
+    let all = card.mask.all && chars > 0
+    if chars > 0 { f.paint_dots(mut on, look, card, shape, left, middle, now) }
+    if !quiet(card) && card.state != .Checking && !all {
+        let caret = scootui.draw.geom.Rect { x: left + shape.caret_x(chars.to_i64(), card.mask.caret.to_i64()), y: scootui.draw.geom.less(middle, shape.caret_h / 2), w: shape.px(2), h: shape.caret_h }
+        on.fill(scootui.draw.layer.rounded(caret, shape.px(1)), scootui.draw.layer.solid(look.accent))
+    }
+    let end = f.paint_end(mut on, look, card, shape, left, middle, now)
+    if card.layout != "" { f.badge(mut on, mut text, look, card.layout, shape, left + shape.right, end, middle) }
+    if card.caps_lock && !quiet(card) {
+        let row = scootui.draw.geom.Rect { x, y: f.own_row(share, y), w: shape.width, h: shape.px(20) }
+        f.line(mut on, mut text, look, row, shape.px(14).to_f32())
+    }
+}
+
+priv fn Field.capsule(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, dark: bool, body: scootui.draw.layer.Rounded, lit: f32, now: u64) {
+    let shadow = if dark { scootui.draw.geom.rgb(0, 0, 0) } else { look.foreground }
+    on.shadow(f.shadow, body, scootui.draw.layer.Ink { color: shadow, alpha: scootui.draw.layer.level(lit) })
+    on.fill(body, scootui.draw.layer.Ink { color: f.fill, alpha: fill_alpha(look, lit) })
+    if dark && !look.high_contrast { on.edge_light(body, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: 15 }) }
+    let ring = scootui.draw.layer.level(f.ring.level(now, look.motion))
+    if ring > 0 {
+        let (gap, wide, halo) = (f.shape.px(2), f.shape.px(if look.high_contrast { 3 } else { 2 }), f.shape.px(1))
+        on.stroke(body.grow(gap), gap, scootui.draw.layer.Ink { color: f.fill, alpha: scootui.draw.layer.of(fill_alpha(look, 1.0), ring) })
+        on.stroke(body.grow(gap + wide), wide, scootui.draw.layer.Ink { color: f.ring_color(look, now), alpha: ring })
+        on.stroke(body.grow(gap + wide + halo), halo, scootui.draw.layer.Ink { color: look.background, alpha: scootui.draw.layer.of(153, ring) })
+    }
+    on.stroke(body, 1, scootui.draw.layer.Ink { color: look.foreground, alpha: scootui.draw.layer.of(if look.high_contrast { 77 } else { 26 }, 255 - ring) })
+}
+
+/// How much is left of what a disabled field pales.
+priv fn Field.dimmed(f: Field, look: scootui.draw.look.Look, now: u64) -> u32 { 255 - (115.0 * std.f32.clamp(f.off.level(now, look.motion), 0.0, 1.0)).round().to_u32() }
+
+priv fn Field.placeholder(f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, left: i64, top: i64, now: u64) {
+    let shown = scootui.draw.layer.level(f.blank.level(now, look.motion))
+    if shown == 0 { return }
+    let alpha = scootui.draw.layer.of(scootui.draw.layer.of(if look.high_contrast { 255 } else { 191 }, f.dimmed(look, now)), shown)
+    let run = scootui.draw.text.Run { em: shape.px(if shape.height == shape.px(44) { 14 } else { 15 }).to_f32(), weight: 400 }
+    let clip = scootui.draw.geom.Rect { x: left + shape.lead, y: 0, w: scootui.draw.geom.less(shape.right, shape.lead), h: on.height }
+    let words = if card.state == .Lockout { "Locked" } else { "Password" }
+    text.draw(mut on, std.bytes.of_str(words), run, 0.0, clip.x, top + text.baseline(run.em, shape.height), scootui.draw.layer.solid(scootui.draw.geom.mix(f.fill, look.foreground, alpha)), clip)
+}
+
+priv fn Field.paint_dots(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, left: i64, middle: i64, now: u64) {
+    let d = shape.dots(card.mask.chars.to_i64())
+    if card.mask.all {
+        let pad = shape.px(5)
+        let box = scootui.draw.geom.Rect { x: left + scootui.draw.geom.less(d.x, pad), y: scootui.draw.geom.less(middle, shape.dot / 2 + shape.px(6)), w: (d.shown - 1) * shape.step + shape.dot + 2 * pad, h: shape.dot + shape.px(12) }
+        on.fill(scootui.draw.layer.rounded(box, pad), scootui.draw.layer.solid(look.accent))
+    }
+    let ink = scootui.draw.layer.Ink { color: if card.mask.all { look.background } else { look.foreground }, alpha: f.dimmed(look, now) }
+    let fade: Option<scootui.draw.icon.Fade> = if d.scrolled { .Some(scootui.draw.icon.Fade { from: left + shape.lead, over: std.num.max(shape.px(24), 1) }) } else { .None }
+    let r = shape.dot.to_f32() / 2.0
+    let cy = (middle - shape.dot / 2).to_f32() + r
+    let first = card.mask.chars - d.shown.to_u64()
+    for i in 0..d.shown {
+        let size = f.size(first + i.to_u64(), now)
+        scootui.draw.icon.disc(mut on, (left + d.x + i * shape.step).to_f32() + r, cy, r * size, ink, fade)
+    }
+}
+
+/// Paints what stands at the field's end, and returns where that starts.
+priv fn Field.paint_end(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, left: i64, middle: i64, now: u64) -> i64 {
+    let right = left + shape.width - shape.trail
+    let (x, y) = (right - shape.slot, middle - shape.slot / 2)
+    let icon: (scootui.draw.icon.Icon, scootui.draw.layer.Ink) = match end_of(card) {
+        .Spinner { turn } => {
+            scootui.draw.icon.arc(mut on, x, y, shape.slot, shape.px(3), turn, look.accent)
+            return x - shape.px(8)
+        }
+        .Alert => (.Alert, scootui.draw.layer.solid(look.urgent))
+        .Lock => (.Lock, scootui.draw.layer.solid(dim(look)))
+        .Caps => (.Caps, scootui.draw.layer.solid(look.foreground))
+        .Nothing => (.Caps, scootui.draw.layer.Ink { color: look.foreground, alpha: scootui.draw.layer.level(f.caps.level(now, look.motion)) })
+    }
+    if icon.1.alpha == 0 { return right }
+    icon.0.draw(mut on, x, y, shape.slot, shape.scale, icon.1)
+    x - shape.px(8)
+}
+
+/// The layout's badge between `from` and `to`, at the right.
+priv fn Field.badge(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, layout: str, shape: scootui.draw.shape.Shape, from: i64, to: i64, middle: i64) {
+    code(std.bytes.of_str(layout), mut f.label)
+    if f.label.len() == 0 { return }
+    let run = scootui.draw.text.Run { em: shape.px(11).to_f32(), weight: 600, tabular: true }
+    let tracking = run.em * 0.04
+    let wide = (text.measure(f.label, run).to_f32() + tracking * scootui.draw.text.count(f.label).to_f32()).ceil().to_i64() + 2 * shape.px(7)
+    let x = std.num.max(scootui.draw.geom.less(to, wide), from)
+    let box = scootui.draw.geom.Rect { x, y: scootui.draw.geom.less(middle, shape.px(22) / 2), w: to - x, h: shape.px(22) }
+    if box.w <= 0 { return }
+    on.fill(scootui.draw.layer.rounded(box, box.h / 2), scootui.draw.layer.solid(scootui.draw.geom.mix(f.fill, look.foreground, 20)))
+    text.draw(mut on, f.label, run, tracking, x + shape.px(7), box.y + text.baseline(run.em, box.h), scootui.draw.layer.solid(look.foreground), scootui.draw.geom.Rect { x, y: 0, w: box.w, h: on.height })
+}
+
+/// A layout's short name in capitals: what stands in parentheses at the end
+/// of the long one when that is short, or else its first three letters.
+priv fn code(layout: [u8], mut out: Vec<u8>) {
+    let (from, to): (u64, u64) = (0, layout.len())
+    let (open, close): (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..layout.len() {
+        if layout[i] == '(' { open = .Some(i) }
+        if layout[i] == ')' { close = .Some(i) }
+    }
+    if open is .Some(a) && close is .Some(b) && a < b {
+        let inner = trimmed(layout, a + 1, b)
+        let n = characters(layout, inner.0, inner.1)
+        if n > 0 && n <= 3 {
+            from = inner.0
+            to = inner.1
+        }
+    }
+    let (at, taken): (u64, u64) = (from, 0)
+    while at < to && taken < 3 {
+        let _ = scootkit.text.next_char(layout, mut at)
+        taken += 1
+    }
+    let part = trimmed(layout, from, std.num.min(at, to))
+    out.clear()
+    at = part.0
+    while at < part.1 {
+        let c = scootkit.text.next_char(layout, mut at)
+        if !scootui.draw.text.is_control(c) { scootkit.text.push_char(mut out, if c >= 'a' && c <= 'z' { c - 32 } else { c }) }
+    }
+}
+
+priv fn trimmed(words: [u8], from: u64, to: u64) -> (u64, u64) {
+    let (a, b) = (from, to)
+    while a < b && words[a] == ' ' { a += 1 }
+    while b > a && words[b - 1] == ' ' { b -= 1 }
+    (a, b)
+}
+
+priv fn characters(words: [u8], from: u64, to: u64) -> u64 {
+    let (at, n): (u64, u64) = (from, 0)
+    while at < to {
+        let _ = scootkit.text.next_char(words, mut at)
+        n += 1
+    }
+    n
+}
+
+priv fn Field.line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, row: scootui.draw.geom.Rect, em: f32) {
+    let run = scootui.draw.text.Run { em, weight: 500 }
+    let words = std.bytes.of_str("Caps Lock is on")
+    f.label.clear()
+    if text.measure(words, run) <= row.w { f.label.push_str("Caps Lock is on") } else { text.cut(words, run, row.w, mut f.label) }
+    text.draw(mut on, f.label, run, 0.0, row.x, row.y + text.baseline(em, row.h), scootui.draw.layer.solid(look.foreground), row)
+}
+
+/// The field without a font: a plain capsule, its ring in the state's color,
+/// and the dots.
+pub fn Field.bare(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.draw.look.Look, card: scootui.draw.card.Card, x: i64, y: i64) {
+    let shape = if card.layout == "" { f.shape } else { f.badged }
+    let body = scootui.draw.geom.Rect { x, y, w: shape.width, h: shape.height }
+    if card.state == .Typing || card.state == .Checking || card.state == .Failed {
+        // The plain look's dim is meant here, high contrast or not.
+        capsule(mut on, body.grow(shape.px(4)), if card.state == .Checking { look.dim } else { color(tone_of(card), look) })
+        capsule(mut on, body.grow(shape.px(2)), look.surface)
+    }
+    capsule(mut on, body, look.surface)
+    for i in 0..std.num.min(card.mask.chars.to_i64(), shape.fit) {
+        capsule(mut on, scootui.draw.geom.Rect { x: x + shape.lead + i * shape.step, y: y + (shape.height - shape.dot) / 2, w: shape.dot, h: shape.dot }, look.foreground)
+    }
+}
+
+/// How far the middle of a pixel is outside the capsule that fills `rect`.
+priv fn outside(rect: scootui.draw.geom.Rect, x: i64, y: i64) -> f32 {
+    let r = rect.h.to_f32() / 2.0
+    let from = rect.x.to_f32() + r
+    let (px, py) = (x.to_f32() + 0.5, y.to_f32() + 0.5)
+    let dx = px - std.f32.clamp(px, from, std.f32.max(rect.right().to_f32() - r, from))
+    let dy = py - (rect.y.to_f32() + r)
+    (dx * dx + dy * dy).sqrt() - r
+}
+
+pub fn capsule(mut on: scootui.draw.layer.Layer, rect: scootui.draw.geom.Rect, color: scootkit.tile.Color) {
+    for y in rect.y..rect.bottom() {
+        for x in rect.x..rect.right() { on.blend(x, y, color, scootui.draw.layer.level(0.5 - outside(rect, x, y))) }
+    }
+}
+
+/// A line `width` thick around the capsule that fills `rect`.
+pub fn outline(mut on: scootui.draw.layer.Layer, rect: scootui.draw.geom.Rect, width: i64, ink: scootui.draw.layer.Ink) {
+    let all = rect.grow(width)
+    for y in all.y..all.bottom() {
+        for x in all.x..all.right() {
+            let d = outside(rect, x, y)
+            let share = std.f32.clamp(std.f32.min(d + 0.5, width.to_f32() - d + 0.5), 0.0, 1.0)
+            on.blend(x, y, ink.color, (share * (ink.alpha.to_f32() / 255.0) * 255.0).round().to_u32())
+        }
+    }
+}

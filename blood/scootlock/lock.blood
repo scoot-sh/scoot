@@ -89,7 +89,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
         line,
         checker: judge,
         card: scootui.draw.card.Card { name: person.name, state: .Disabled, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
-        kit: scootui.draw.screen.Kit { look: scootui.draw.look.Look.default(), text: scootui.draw.text.Text.none() },
+        kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), person.login, person.name),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(locale),
         clock_timer: -1,

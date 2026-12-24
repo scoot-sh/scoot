@@ -326,10 +326,10 @@ const ELLIPSIS: u32 = 0x2026
 /// The most of a cut line that is kept.
 const MAX_CUT: u64 = 256
 
-/// As much of `words` as fits in `room` pixels with an ellipsis after it, into
-/// `out`; nothing when not even that fits.
+/// Appends as much of `words` as fits in `room` pixels with an ellipsis after
+/// it; nothing when not even that fits.
 pub fn Text.cut(mut t: Text, words: [u8], run: Run, room: i64, mut out: Vec<u8>) {
-    out.clear()
+    let start = out.len()
     let left = room - t.advance(ELLIPSIS, run).ceil().to_i64()
     if left < 0 { return }
     let pen: f32 = 0.0
@@ -339,7 +339,7 @@ pub fn Text.cut(mut t: Text, words: [u8], run: Run, room: i64, mut out: Vec<u8>)
         let c = scootkit.text.next_char(words, mut at)
         if is_control(c) { continue }
         pen += t.advance(c, run)
-        if pen.round() > left.to_f32() || out.len() + (at - from) + 3 > MAX_CUT { break }
+        if pen.round() > left.to_f32() || out.len() - start + (at - from) + 3 > MAX_CUT { break }
         scootkit.text.push_char(mut out, c)
     }
     scootkit.text.push_char(mut out, ELLIPSIS)
