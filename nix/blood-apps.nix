@@ -188,7 +188,7 @@ let
       }
       mkdir -p $HOME built
       ${lib.concatMapStringsSep "\n" (
-        b: "blood build ${b.entry} --release -o $PWD/built/${b.name}"
+        b: "blood build ${b.entry} --release $target -o $PWD/built/${b.name}"
       ) binaries}
       runHook postBuild
     '';
@@ -255,7 +255,9 @@ let
   '';
 in
 {
-  inherit all testFonts;
+  # The table and what follows from it, for ./blood-distro.nix.
+  inherit all programs binaries;
+  inherit testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];
