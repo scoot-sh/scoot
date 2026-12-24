@@ -9,18 +9,23 @@ locked on another terminal meanwhile and was given the screen back each time.
 - Tests: 1,584 of 1,589 with 16 KB pages. Four of the rest named fonts by a path of another
   machine, one ran out of time because of a test's own large buffer. Both are mended since.
 
-Text that scrolls as fast as it can, in one of two windows, for 7 s. Two runs or more each, which
-agree within 3 ticks of 100 a second:
+Text that scrolls as fast as it can, in one of two windows, for 7 s; two runs each, which agree
+within 3 %. An update is one read of the client's messages, counted by `perf stat` (a page flip
+for each in Blood's CPU mode, where nothing else asks the kernel for anything).
 
 | | Blood | Rust 0.8.1, as installed |
 |---|---|---|
-| CPU drawing: processor, of one core | 25 % | 44 % |
+| CPU drawing: updates a second | 60 | 28 |
+| CPU drawing: processor for each | 4.3 ms | 16.4 ms |
 | CPU drawing: memory (PSS) at the end | 75 MB | 93 MB |
-| GPU drawing: processor, of one core | 20 % | 13 % |
+| GPU drawing: updates a second | 60 | 46 |
+| GPU drawing: processor for each | 3.6 ms | 2.8 ms |
+| GPU drawing: ioctls for each | 52 | 41 |
 | GPU drawing: memory (PSS) at the end | 104 MB | 121 MB |
 
-**Not known:** how many frames each showed, so the first row may compare different work. Rust has the
-pointer on a plane of its own; Blood drew it into each frame.
+With the GPU, 57 % of Blood's time is glTexSubImage2D copying the terminal's pixels, which lie in
+shared memory; Rust copies them too. Rust has the pointer on a plane of its own; Blood drew it
+into each frame.
 
 Found by it: a login answer was kept out of dumps only on kernels with 4 KB pages; tests made
 dma-bufs of 4 KB; `nix develop` makes socket paths too long for tests.
