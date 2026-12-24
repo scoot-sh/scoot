@@ -1,0 +1,48 @@
+/// The X server's process and sockets. What comes of a server that does wrong
+/// is played by bench/xwayland-faults.sh, with whole programs.
+namespace scoot.server
+
+test "a process's parent is read past any name it gives itself" {
+    assert parent_in(b"77 (foot) S 42 77 77 0 -1") == 42
+    assert parent_in(b"77 (a) S 1 (b) R 43 77") == 43
+    for odd in ["", "77", "77 (foot", "77 (foot)", "77 (foot) S", "77 (foot) S x 1", "77 (foot) S 99999999999999999999 1", ")))"] { assert parent_in(std.bytes.of_str(odd)) == 0 }
+}
+
+test "a display's lock is taken from the dead only" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // Far from any display that is used.
+        let n = 20_000 + scootkit.sys.Sys.getpid() % 10_000
+        let path = "/tmp/.X${n}-lock"
+        defer std.os.unlink_quiet(path)
+        // One of nobody, of a process that is gone, of this one, and nonsense.
+        for (words, free) in [("", true), ("2147483646\n", true), ("${scootkit.sys.Sys.getpid()}\n", false), ("nonsense", false)] {
+            std.os.unlink_quiet(path)
+            if !words.is_empty() { std.sys.write_text(path, words)? }
+            assert take_x_lock(n) == free
+        }
+        std.os.unlink_quiet(path)
+        assert take_x_lock(n) && !take_x_lock(n)
+        let had = std.sys.Fs.read_text(path)?
+        assert had.len() == 11 && had.trim() == "${scootkit.sys.Sys.getpid()}"
+    }
+}
+
+test "without the program there is no display, and with it one that costs two sockets" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        let before = open_files()
+        provide { std.sys.Env.Test } { std.sys.Env.TestControl.set("PATH", "/nowhere:"); h.server.open_x() }
+        assert !h.server.told.any({ t => t.starts_with("DISPLAY=") }) && h.server.xserver.life.phase is .Shut
+        std.sys.write_text("${h.dir}/Xwayland", "#!/bin/sh\nexit 1\n")?
+        let path = std.bytes.of_str("${h.dir}/Xwayland")
+        path.push_byte(0)
+        let _ = scootkit.sys.Sys.chmod(path, 0x1ed)?
+        provide { std.sys.Env.Test } { std.sys.Env.TestControl.set("PATH", h.dir); h.server.open_x() }
+        assert h.server.told.any({ t => t.starts_with("DISPLAY=:") }) && open_files() == before + 2 && h.server.xserver.child.pid == 0
+        h.run()
+        assert !h.server.xserver.is_up()
+        h.server.close_x()
+        assert open_files() == before && !h.server.told.any({ t => t.starts_with("DISPLAY=") })
+        h.close()
+    } }
+}

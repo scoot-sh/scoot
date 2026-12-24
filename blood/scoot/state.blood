@@ -26,7 +26,7 @@ pub struct Buffer {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor, Icon, Composer, Lock }
+pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor, Icon, Composer, Lock, Guest }
 
 /// The part of a buffer a viewport shows, in 256ths of a surface pixel.
 @derive(Copy, Eq)
@@ -105,6 +105,12 @@ pub struct Surface {
     pub xdg: u32 = 0
     /// Its window, popup or layer surface, while that object is there.
     pub shell: u64 = 0
+    // The X server's: its object, the number the surface says it has, and the
+    // X window it shows.
+    pub guest: u32 = 0
+    pub next_serial: u64 = 0
+    pub serial: u64 = 0
+    pub shows: u32 = 0
     // xdg-shell: configures sent and not yet acknowledged, and the last one that was.
     pub asked: Vec<Asked> = []
     pub acked: Option<Asked> = .None
@@ -224,6 +230,8 @@ pub struct World {
     /// Which of them has the keyboard is to be found anew.
     astray: bool = false
     pub guard: scoot.guard.Guard = scoot.guard.Guard.new()
+    /// X windows, and who manages them.
+    pub x: Guests = Guests {}
     pub layout: scoot_core.World
     pub arrangement: scoot_core.Arrangement = scoot_core.Arrangement {}
     priv scratch: scoot_core.Scratch
@@ -313,6 +321,7 @@ pub struct World {
 pub const MAX_CLIENTS: u64 = 64
 pub const MAX_SURFACES: u64 = 4096
 pub const MAX_BUFFERS: u64 = 512
+pub const MAX_X_BUFFERS: u64 = 4096
 pub const MAX_POOLS: u64 = 128
 /// The largest pool. Each has as much address space to itself; see `sys`.
 pub const MAX_POOL: i64 = 1 << 29
@@ -358,6 +367,7 @@ pub fn World.part(mut w: World, c: u32) {
     if !w.clients[c].live { return }
     w.clients[c].failed = true
     w.part_fars(c)
+    if w.is_x(c) { w.x.client = NONE; w.x.loose.clear() }
     w.part_ime(c)
     w.drop_ramps(c)
     let i = w.windows.len()

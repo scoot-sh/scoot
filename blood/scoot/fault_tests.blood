@@ -168,10 +168,11 @@ priv fn shell_fault(w: World) -> str {
     for i in 0..w.windows.len() {
         let x: view Window = w.windows[i]
         if i > 0 && w.windows[i - 1].id >= x.id { return "windows out of order" }
-        if w.clients[x.client].failed { continue }
-        if !w.clients[x.client].live || !w.clients[x.client].surfaces[x.surface].live || w.clients[x.client].surfaces[x.surface].shell != x.id { return "a window of nobody" }
+        if x.x != 0 && x.client != w.x.client { return "an X window and no X server" }
+        if w.clients[x.client].failed || x.x != 0 && x.surface == NONE && !(x.phase is .Shown) { continue }
+        if !w.clients[x.client].live || !w.clients[x.client].surfaces[x.surface].live || x.x != w.clients[x.client].surfaces[x.surface].shows || w.clients[x.client].surfaces[x.surface].shell != x.id { return "a window of nobody" }
         if (x.phase is .Shown) != (w.clients[x.client].surfaces[x.surface].buffer != NONE) { return "a window that is up without content, or down with it" }
-        if x.phase is .Shown && w.clients[x.client].surfaces[x.surface].acked is .None { return "a window up without an answer" }
+        if x.x == 0 && x.phase is .Shown && w.clients[x.client].surfaces[x.surface].acked is .None { return "a window up without an answer" }
     }
     let known = w.layout.windows()
     if known.len() != w.windows.len() { return "the layout has other windows" }
@@ -227,8 +228,10 @@ priv fn seat_fault(w: World) -> str {
     if w.seat.drag is .Some(d) {
         if d.client != NONE && !w.clients[d.client].live { return "a drag of nobody" }
         if d.from.key != 0 && !w.has_source(d.from) { return "a drag of nothing" }
-        if d.key != 0 && w.seat.pointer.is_some() { return "a surface has the pointer during a drag" }
-        if w.seat.buttons.is_empty() { return "a drag without a button" }
+        // One of an X client's keeps the pointer in X, and ends when that says so.
+        if d.x && !w.is_x(d.client) { return "an X client's drag without X" }
+        if d.key != 0 && !d.x && w.seat.pointer.is_some() { return "a surface has the pointer during a drag" }
+        if w.seat.buttons.is_empty() && !d.let_go { return "a drag without a button" }
         if (d.key != 0) != d.over.is_some() || d.offer != NONE && d.key == 0 { return "a drag over nothing" }
         if d.offer != NONE && !w.clients[d.over.client].failed && (w.clients[d.over.client].offers[d.offer].from != d.from || w.clients[d.over.client].offers[d.offer].objects == 0) { return "a drag that offers something else" }
     }
@@ -278,7 +281,8 @@ pub fn unsettled(w: World) -> str {
     if active > 1 { return "two active windows" }
     for i in 0..w.windows.len() {
         let x: view Window = w.windows[i]
-        if x.phase is .New { continue }
+        // What an X window was told, its server knows.
+        if x.phase is .New || x.x != 0 { continue }
         let .Some(told) = x.told else { return "a window that waits for its size" }
         if x.visible && (told.size != x.wanted || told.fullscreen != x.fullscreen || told.maximized != x.maximized) { return "a window told another size" }
         if told.active != (w.focused() == .Some(i)) { return "a window told another focus" }
