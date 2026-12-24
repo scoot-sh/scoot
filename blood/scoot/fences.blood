@@ -48,9 +48,10 @@ fn Server.mind_fences(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, std.sys
         for key in s.world.called_off { let _ = s.take_wait(key) }
         s.world.called_off.clear()
     }
-    // Frames are copied back before they are shown, so nobody still reads the
-    // buffers that these are about.
-    for x in s.world.signals { let _ = scoot.sys.reach(s.fences.device, x.0, x.1) }
+    // What was drawn for a screen last may still be reading the buffers that
+    // these are about. What goes through memory has read them.
+    let busy = if s.gpu is .Some(g) { if g.fence >= 0 && !scoot.sys.is_drawn(g.fence) { g.fence } else { -1 } } else { -1 }
+    for x in s.world.signals { if busy < 0 || !scoot.sys.reach_after(s.fences.device, x.0, x.1, busy) { let _ = scoot.sys.reach(s.fences.device, x.0, x.1) } }
     s.world.signals.clear()
     for handle in s.world.lost_timelines { scoot.sys.drop_timeline(s.fences.device, handle) }
     s.world.lost_timelines.clear()

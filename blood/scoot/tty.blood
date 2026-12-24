@@ -28,6 +28,9 @@ pub struct Tty {
     ready: [bool; 4] = [false; 4]
     /// Bit `i`: head `i` shows its last frame, which nobody has heard yet.
     lit: u32 = 0
+    /// As the heads have them, of heads that are gone.
+    spent: Vec<scoot_gl.Target> = []
+    returned: Vec<u64> = []
     /// The outputs' place, for devices that point at all of it.
     pub desk: scoot.world.Rect = scoot.world.Rect {}
 }
@@ -40,9 +43,9 @@ priv const ASTRAY_NS: u64 = 300_000_000
 priv const TRIES: u32 = 5
 priv const ENODEV: i32 = 19
 
-priv fn say(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scoot: ${what}") }
+fn say(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scoot: ${what}") }
 
-priv fn spelled(code: i32) -> str { std.os.Errno.message(std.os.Errno { code }) }
+fn spelled(code: i32) -> str { std.os.Errno.message(std.os.Errno { code }) }
 
 /// The cards to try: the one named, or all, the one the machine started with
 /// first.
@@ -234,6 +237,8 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
                 say("${h.name} is unplugged")
                 t.card.dark(h.way.controller)
                 h.let_go(mut t.card)
+                for x in h.spent { t.spent.push(x) }
+                for key in h.returned { t.returned.push(key) }
                 t.changed = true
             }
             .Resize { to } => { t.held = false; t.turn_to(i, found[to], modes[to], t.heads[i].way.controller) }
@@ -290,6 +295,11 @@ pub fn Tty.tint(mut t: Tty, id: u64, table: Vec<u8>) -> bool needs { scoot.drm.K
 /// Gives head `i` the frame if it can take one.
 pub fn Tty.show(mut t: Tty, i: u64, frame: [u8], now: u64) -> Gave needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
     let gave = t.heads[i].show(mut t.card, frame, now)
+    t.weigh(i, gave, now)
+}
+
+/// Makes the best of an answer.
+fn Tty.weigh(mut t: Tty, i: u64, gave: Gave, now: u64) -> Gave needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
     let .Refused { code } = gave else { if !(gave is .Nothing) { t.tries = 0 }; return gave }
     if code == ENODEV { t.give_up(); return gave }
     if code == std.os.EACCES {

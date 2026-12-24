@@ -356,7 +356,7 @@ priv fn Server.hear(mut s: Server, i: u64) needs { Machine } {
 }
 
 /// Sends what waits, cuts off who must go, closes what is done with.
-priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver, std.sys.Stdio } {
+priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, scootkit.sys.Sys, scoot.drm.Kernel, std.os.Libc, scoot_gl.Driver, std.sys.Stdio } {
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
@@ -433,9 +433,9 @@ priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
 
 /// Sees everyone off and lets go of every descriptor.
 pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
-    if s.gpu.take() is .Some(g) { g.close() }
     if s.nested.take() is .Some(n) { n.close() }
     if s.tty.take() is .Some(t) { t.close() }
+    if s.gpu.take() is .Some(g) { s.let_gpu_go(move g) }
     for i in 0..s.lines.len() { s.hang_up(i) }
     s.close_fences()
     for fd in s.world.closing {

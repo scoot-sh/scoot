@@ -37,11 +37,12 @@ fn Server.try_image(mut s: Server) needs { Machine } {
 }
 
 /// Textures of images that are gone.
-fn Server.drop_unused(mut s: Server) needs { scoot_gl.Driver } {
+fn Server.drop_unused(mut s: Server) needs { scoot_gl.Driver, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     if s.world.unused.is_empty() { return }
     if s.gpu.take() is .Some(g) {
         for key in s.world.unused { g.forget(key) }
         s.gpu = .Some(g)
+        if s.tty.take() is .Some(t) { for key in s.world.unused { t.forget(key) }; s.tty = .Some(t) }
     }
     s.world.unused.clear()
 }

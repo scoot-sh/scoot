@@ -4,12 +4,12 @@
 namespace scoot.glass
 
 /// The card that shows what is drawn is the one that the GPU's buffers are
-/// made on. `card` stays the caller's.
+/// made on. `card` stays the caller's when it fails.
 pub fn Gpu.open_on(card: i32) -> Gpu needs { scoot_gl.Loader, scoot_gl.Driver, std.Unsafe } fails { scoot_gl.NoGpu } {
     let m = scoot_gl.Maker.open(card)?
     // Only pictures of the screens need a canvas.
     let glass = try { scoot_gl.Glass.open_for(m, 1, 1)? } catch { scoot_gl.NoGpu { why } => { m.close(); fail scoot_gl.NoGpu { why } } }
-    Gpu { glass, size: (1, 1), maker: .Some(m) }
+    Gpu { glass, size: (1, 1), maker: .Some(m), card }
 }
 
 /// Leaves the frame of the output that `p` faces to its screen.
@@ -68,4 +68,11 @@ pub fn Gpu.catch_up(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.W
     p.plan.turn()
     p.plan.lag.clear()
     why
+}
+
+/// Keeps what says when the last drawing is done, until the next; ours to
+/// close, or negative.
+pub fn Gpu.keep_fence(mut g: Gpu, fence: i32) needs { std.os.Libc } {
+    if g.fence >= 0 { scoot.sys.close(g.fence) }
+    g.fence = fence
 }

@@ -27,8 +27,12 @@ pub struct Gpu {
     priv size: (i64, i64)
     /// Makes what a screen can show, where that can be had.
     pub maker: Option<scoot_gl.Maker> = .None
+    /// The card that is for, for whoever closes this to close as well.
+    pub card: i32 = -1
     /// The outputs whose frames go to a screen from here. Memory lags behind.
     pub screens: Vec<u64> = []
+    /// See `keep_fence`.
+    pub fence: i32 = -1
     /// The pointer as the last screen had it drawn in.
     priv hand: scoot_gl.Texture = scoot_gl.Texture.none()
     /// Pixels copied to the GPU so far.

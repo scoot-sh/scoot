@@ -34,10 +34,12 @@ pub fn Card.pair(mut c: Card, controller: u32) -> Option<Pair> needs { Kernel, s
         let a = c.list(0)
         c.ask(PLANES, [a.0, a.1, (ROOM / 4).to_u32(), 0])?
     } catch { std.os.Errno { .. } => return .None }
+    // Read before anything else is asked, as every answer lies in one page.
+    let all = c.listed(0, c.page.u32(8))
     let p = Pair { named: c.cap(0x10) == 1 }
     let mains: u32 = 0
     let sure = false
-    for id in c.listed(0, c.page.u32(8)) {
+    for id in all {
         try { c.ask(PLANE, [id, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => continue }
         let (now, reaches) = (c.page.u32(4), c.page.u32(12))
         if reaches >> nth & 1 == 0 { continue }
