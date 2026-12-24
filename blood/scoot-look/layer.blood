@@ -38,7 +38,7 @@ pub fn Reader.follow(r: Reader, state: str) -> Layer needs { std.sys.Fs } {
             let _ = try { std.sys.Fs.read_link(std.path.join(state, LINK))? } catch { std.sys.IoError { .. } => return .Absent }
             .Dangling
         }
-        std.sys.IoError { kind, .. } => .Broken { why: "cannot read ${path}: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => .Broken { why: "cannot read ${path}: ${unread(path, kind)}" }
     }
 }
 

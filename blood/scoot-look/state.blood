@@ -155,9 +155,16 @@ priv fn settings(v: std.json.Value, key: str) -> Settings fails { Bad } {
 pub fn read_record(folder: str) -> Found needs { std.sys.Fs } {
     let bytes = try { std.sys.Fs.read_regular_bounded_nofollow(std.path.join(folder, RECORD), MAX_FILE)? } catch {
         std.sys.IoError { kind: .NotFound, .. } => return .Missing
-        std.sys.IoError { kind, .. } => return .Broken { why: "${RECORD}: ${kind.message()}" }
+        std.sys.IoError { kind, .. } => return .Broken { why: "${RECORD}: ${unread(std.path.join(folder, RECORD), kind)}" }
     }
     try { .Present { record: read_record_text(bytes)? } } catch { Bad { why, .. } => .Broken { why: "${RECORD}: ${why}" } }
+}
+
+/// Why a file was not read: a big one and a pipe are refused with one word.
+pub fn unread(path: str, kind: std.sys.IoKind) -> str needs { std.sys.Fs } {
+    if !(kind is .Invalid) && !(kind is .IsDir) { return kind.message() }
+    let plain = try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => return kind.message() }
+    if plain { "larger than ${MAX_FILE} bytes: refusing to read it" } else { "not a regular file: refusing to read it" }
 }
 
 pub fn Record.write(r: Record, folder: str) needs { std.sys.Fs } fails { Bad } { write_whole(folder, RECORD, std.bytes.of_str(r.json()))? }
@@ -269,6 +276,15 @@ pub fn state_folder(told: Option<str>) -> Option<str> needs { std.sys.Env } {
     .None
 }
 
+/// Whether two paths are written for one folder: `/a/` is `/a`.
+priv fn same_folder(a: str, b: str) -> bool {
+    if a.starts_with("/") != b.starts_with("/") { return false }
+    let (x, y): (Vec<str>, Vec<str>) = ([], [])
+    for p in a.split("/") { if p != "" && p != "." { x.push(p.clone()) } }
+    for p in b.split("/") { if p != "" && p != "." { y.push(p.clone()) } }
+    x == y
+}
+
 /// `XDG_CONFIG_DIRS` for the programs of a session: the look's own settings
 /// first, then what was there. None when the folder cannot stand in the list.
 pub fn config_dirs(folder: str, now: str, inherited: str) -> Option<(str, str)> {
@@ -276,7 +292,7 @@ pub fn config_dirs(folder: str, now: str, inherited: str) -> Option<(str, str)> 
     if ours.contains(":") { return .None }
     let out = ours.clone()
     for d in (if now == "" { "/etc/xdg" } else { now }).split(":") {
-        if d == "" || d == ours || (inherited != "" && d == inherited) { continue }
+        if d == "" || same_folder(d, ours) || (inherited != "" && d == inherited) { continue }
         out.push(":${d}")
     }
     .Some((out, ours))
