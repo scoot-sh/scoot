@@ -126,6 +126,17 @@ test "the switcher takes its keys while it is open, and gives all others back" {
         assert !r.house.server.cycle.is_open()
         r.tap(RETURN)
         assert r.heard() == 4
+        // The keyboard goes elsewhere, or the screen: that chooses nothing.
+        for unplugged in [false, true] {
+            let before = r.house.server.world.focused()
+            r.house.server.press(scoot.keys.ALT, true)
+            r.tap(TAB)
+            assert r.house.server.cycle.is_open()
+            if unplugged { r.house.server.cycle.output = 99; r.house.server.mind_cycle() } else { r.house.server.let_go() }
+            assert !r.house.server.cycle.is_open()
+            r.house.server.press(scoot.keys.ALT, false)
+            assert r.house.server.world.focused() == before
+        }
         r.close()
     } }
 }

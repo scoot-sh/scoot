@@ -7,7 +7,8 @@ priv fn rect(x: i64, y: i64, w: i64, h: i64) -> ipc.Rect { ipc.Rect { x: small(x
 
 priv fn text(bytes: Vec<u8>) -> str { std.text.from_utf8_lossy(bytes) }
 
-pub fn outputs(w: scoot.world.World) -> ipc.Response {
+/// `live`: whether the screens are ours just now.
+pub fn outputs(w: scoot.world.World, live: bool) -> ipc.Response {
     let all: Vec<ipc.OutputSnapshot> = []
     for o in 0..w.outputs.len() {
         let (place, room) = (w.lies(o), w.usable(o))
@@ -19,6 +20,7 @@ pub fn outputs(w: scoot.world.World) -> ipc.Response {
             scale: x.scale.to_f64() / 120.0
             usable: ipc.Rect { x: room.x, y: room.y, width: room.w, height: room.h }
             powered: x.powered
+            live
             gap: .Some(w.layout.config().gap.to_u32())
         })
     }

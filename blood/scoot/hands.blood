@@ -168,6 +168,8 @@ pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Whee
 /// The keyboard went elsewhere: nothing is down any more. With another
 /// terminal in front, no virtual device goes on either.
 pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
+    // Nobody chose a window by going away.
+    s.shut_cycle(.None)
     while s.hands.grips.key_of(.Hand) is .Some(k) { s.lift(.Hand, k, false) }
     if s.tty is .Some(_) { s.unhand_devices() }
 }
@@ -211,8 +213,9 @@ fn Server.say_cycle(mut s: Server, whole: bool) needs { scootkit.sys.Sys } {
     if s.desk.wanted(.Switcher) { s.desk.publish(.Switcher, scoot.report.switcher(s.world, s.cycle, whole)) }
 }
 
-/// Windows that closed leave the switcher.
+/// Windows that closed leave the switcher, and it goes with its screen.
 fn Server.mind_cycle(mut s: Server) needs { scootkit.sys.Sys } {
+    if s.cycle.is_open() && s.world.output_at(s.cycle.output) is .None { s.shut_cycle(.None); return }
     let i = s.cycle.windows.len()
     let lost = false
     while i > 0 {

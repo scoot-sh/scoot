@@ -66,6 +66,10 @@ fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) need
         }
         .Lit { output, at } => s.lit(output, at, now)
         .Returned { buffer } => s.swap.back(buffer)
-        .Close => { s.quit = true }
+        .Close => {
+            // Whoever minds us is to start a new one.
+            if s.tty is .Some(_) && s.lost.is_empty() { s.lost = "Lost the seat connection" }
+            s.quit = true
+        }
     }
 }

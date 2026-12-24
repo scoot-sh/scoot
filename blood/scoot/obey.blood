@@ -44,7 +44,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
     let time = millis(std.perf.now_ns())
     match r {
         .Version => { return .Version { version: scootkit.version.VERSION, protocol: ipc.PROTOCOL_VERSION } }
-        .Outputs => { return scoot.report.outputs(s.world) }
+        .Outputs => { return scoot.report.outputs(s.world, if s.tty is .Some(t) { t.is_awake() } else { true }) }
         .Windows => { return scoot.report.windows(s.world) }
         .Keyboard => { return .Keyboard(ipc.KeyboardLayout { name: s.keyboard.name.clone(), index: s.world.seat.mods[3] }) }
         .Locked => { return .Locked { locked: s.world.guard.is_shut() } }
