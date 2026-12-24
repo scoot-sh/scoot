@@ -172,6 +172,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
         }
     }
     s.mind_lock()
+    if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
     if hosted { s.hear_host() }
     if s.tty is .Some(_) { s.touch(ready) }
     while turn.due(std.perf.now_ns()) is .Some(who) {

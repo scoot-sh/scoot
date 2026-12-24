@@ -180,19 +180,14 @@ test "the keyboard is where there is light" {
     assert e.go() == ""
     let (first, second) = (e.w.panes[0].surface, e.w.panes[1].surface)
     assert e.w.seat.keyboard.surface == first
-    // Until it is locked the pointer says where; then it stays.
+    // The pointer alone does not take it along.
     e.w.point(1, 450.0, 10.0)
-    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    assert e.go() == "" && e.w.seat.keyboard.surface == first
     e.w.point(1, 50.0, 10.0)
-    e.w.idle.now += scoot.guard.PATIENCE_NS
-    e.w.shows()
-    e.w.point(1, 450.0, 10.0)
-    assert e.go() == "" && e.w.guard.state is .Closed && e.w.seat.keyboard.surface == first
     e.w.power_output(1, false)
     assert e.go() == "" && e.w.seat.keyboard.surface == second
-    // It stays where someone types.
     e.w.power_output(1, true)
-    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    assert e.go() == "" && e.w.seat.keyboard.surface == first
     e.w.power_output(two, false)
     assert e.go() == "" && e.w.seat.keyboard.surface == first
     e.w.power_output(1, false)

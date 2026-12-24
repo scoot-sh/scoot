@@ -1,6 +1,6 @@
 # Sourced by the lock's scripts: a headless scoot of their own, in folders of
 # their own. Nothing here may reach the session of who runs it.
-# SCOOT names another compositor than the Rust one.
+# SCOOT names another compositor than the Rust one, which is still who asks.
 S=${SCOOT:-$HOME/bar-rust-target/release/scoot}
 FONT=${FONT:-/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf}
 
@@ -36,7 +36,8 @@ lock() {
   L=$!
 }
 
-m() { $S msg "$@"; }
+M=$HOME/bar-rust-target/release/scoot
+m() { $M msg "$@"; }
 locked() { m locked | tr -d ' \n'; }
 shot() { m screenshot --no-cursor --out $1 "${@:2}" > /dev/null; }
 

@@ -94,6 +94,7 @@ priv fn object_fault(w: World, c: u64) -> str {
             .ExtImageCopyCaptureSessionV1 => k.lenses[o.slot].id == id
             .ExtImageCopyCaptureCursorSessionV1 => k.lenses[o.slot].own == id && k.lenses[o.slot].pointer
             .ExtImageCopyCaptureFrameV1 => k.films[o.slot].id == id
+            .ZwlrOutputPowerV1 => k.switches.count({ x => x.id == id }) == 1
             .ExtSessionLockSurfaceV1 => if o.slot == NONE { true } else if w.pane_of(c.to_u32(), o.slot) is .Some(i) { w.panes[i].object == id } else { true }
             .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
             .ZwpTextInputV3 => k.inputs.count({ x => x.id == id }) == 1
@@ -265,6 +266,10 @@ pub fn mistaken(w: World, g: Guest) -> str {
     for x in w.clients[g.c].inputs { if x.inside != 0 && !g.inside.contains((x.id, x.inside)) { return "text input ${x.id} is in ${x.inside} and does not know" } }
     for id in w.clients[g.c].keyboards { if w.seat.keyboard.client == g.c && !g.inside.contains((id, w.clients[g.c].surfaces[w.seat.keyboard.surface].id)) { return "a keyboard does not know where it is" } }
     for id in w.clients[g.c].pointers { if w.seat.pointer.client == g.c && !g.inside.contains((id, w.clients[g.c].surfaces[w.seat.pointer.surface].id)) { return "a pointer does not know where it is" } }
+    for x in w.clients[g.c].switches {
+        let now: u32 = if w.output_at(x.output) is .Some(o) { as_mode(w.outputs[o].powered) } else { 9 }
+        if !g.lights.contains((x.id, now)) { return "a power control that is wrong" }
+    }
     for id in g.released { if table.get(id).kind is .WlBuffer && w.clients[g.c].buffers[table.get(id).slot].shown > 0 && !g.heard.is_empty() { return "a buffer released while shown" } }
     ""
 }

@@ -85,6 +85,8 @@ pub enum Kind {
     ZwlrForeignToplevelHandleV1
     ZwlrLayerShellV1
     ZwlrLayerSurfaceV1
+    ZwlrOutputPowerManagerV1
+    ZwlrOutputPowerV1
     ZxdgDecorationManagerV1
     ZxdgToplevelDecorationV1
     ZxdgOutputManagerV1

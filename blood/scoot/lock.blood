@@ -98,6 +98,7 @@ priv fn World.ask_pane(mut w: World, i: u64, o: u64) {
     let size = w.logical(o)
     if w.panes[i].told == size { return }
     w.panes[i].told = size
+    w.astray = true
     let (c, s) = (w.panes[i].client, w.panes[i].surface)
     let serial = w.next_serial()
     w.ask(c, s, Asked { serial, w: size.w, h: size.h })
@@ -160,9 +161,9 @@ fn World.stack_panes(mut w: World) {
     }
 }
 
-/// Who has the keyboard then: the surface that has it, else the one where
-/// the pointer is, else any. While the locker is still coming up the
-/// pointer's goes first. One on an output that is off only when none is on.
+/// Who has the keyboard then: the one that has it, until lock surfaces or
+/// lights come or go; then the one where the pointer is, else the first. One
+/// on an output that is off only when none is on.
 fn World.pane_owner(w: World) -> Spot {
     let here = w.outputs[w.here()].id
     let (best, rank): (Spot, u32) = (Spot {}, 0)
@@ -170,8 +171,7 @@ fn World.pane_owner(w: World) -> Spot {
         let spot = Spot { client: p.client, surface: p.surface }
         let n: u32 = 1
         if w.output_at(p.output) is .Some(o) && w.outputs[o].powered { n += 4 }
-        if spot == w.seat.keyboard { n += if w.guard.state is .Closed { 2 } else { 1 } }
-        if p.output == here { n += if w.guard.state is .Closed { 1 } else { 2 } }
+        if spot == w.seat.keyboard && !w.astray { n += 2 } else if p.output == here { n += 1 }
         if n > rank { best = spot; rank = n }
     }
     best

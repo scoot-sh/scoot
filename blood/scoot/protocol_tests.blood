@@ -16,7 +16,7 @@ priv fn kinds() -> Vec<Kind> {
         .WlSubcompositor, .WlSubsurface, .WlFixes, .ZwlrDataControlManagerV1, .ZwlrDataControlDeviceV1, .ZwlrDataControlSourceV1, .ZwlrDataControlOfferV1, .ZwlrForeignToplevelManagerV1,
         .ZwlrForeignToplevelHandleV1, .ZwlrLayerShellV1, .ZwlrLayerSurfaceV1, .ZxdgDecorationManagerV1, .ZxdgToplevelDecorationV1, .ZxdgOutputManagerV1, .ZxdgOutputV1, .XdgWmBase,
         .XdgPositioner, .XdgSurface, .XdgToplevel, .XdgPopup, .XdgToplevelIconManagerV1, .XdgToplevelIconV1,
-        .ExtSessionLockManagerV1, .ExtSessionLockV1, .ExtSessionLockSurfaceV1,
+        .ZwlrOutputPowerManagerV1, .ZwlrOutputPowerV1, .ExtSessionLockManagerV1, .ExtSessionLockV1, .ExtSessionLockSurfaceV1,
     ]
 }
 

@@ -142,6 +142,7 @@ pub struct Client {
     pub outputs: Vec<Sight> = []
     /// xdg-output's objects.
     pub sizes: Vec<u32> = []
+    pub switches: Vec<Switch> = []
     pub sources: Vec<Source> = []
     pub devices: Vec<Device> = []
     pub offers: Vec<Offer> = []
@@ -182,6 +183,8 @@ pub struct World {
     origins: Vec<(u64, str)> = []
     /// Who watches outputs or the lock on the control socket is to hear this.
     pub tidings: Vec<ipc.Response> = []
+    /// Outputs that clients want off or on.
+    pub flips: Vec<(u64, bool)> = []
     pub look: Look = Look {}
     priv rules: scoot.rules.Rules = scoot.rules.Rules {}
     pub clients: Vec<Client> = []
@@ -191,6 +194,8 @@ pub struct World {
     pub layers: Vec<Layer> = []
     /// The locker's surfaces.
     pub panes: Vec<Pane> = []
+    /// Which of them has the keyboard is to be found anew.
+    astray: bool = false
     pub guard: scoot.guard.Guard = scoot.guard.Guard.new()
     pub layout: scoot_core.World
     pub arrangement: scoot_core.Arrangement = scoot_core.Arrangement {}

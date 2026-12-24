@@ -236,8 +236,6 @@ priv fn refocus_pointer(mut w: World) -> bool {
 /// Puts the pointer at a place, in logical pixels.
 pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
     w.stir()
-    // The locker's keyboard may go to where the pointer is now.
-    if w.guard.state is .Closing { w.moved = true }
     w.seat.x = x
     w.seat.y = y
     w.hold_pointer()

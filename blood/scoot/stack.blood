@@ -252,6 +252,7 @@ pub fn World.settle(mut w: World) {
         w.changed = true
         let owner = keyboard_owner(w)
         focus_keyboard(mut w, owner)
+        w.astray = false
         let _ = refocus_pointer(mut w)
     }
     w.mind_rest()

@@ -6,7 +6,7 @@ const LOCK: u32 = 14
 /// What a locker without pictures says.
 priv fn locks() -> Vec<u8> {
     let o = scoot.wire.Out {}
-    scoot.ask.wl_registry_bind(mut o, 2, scoot.world.GLOBALS, b"ext_session_lock_manager_v1", 1, 13)
+    scoot.ask.wl_registry_bind(mut o, 2, 28, b"ext_session_lock_manager_v1", 1, 13)
     scoot.ask.ext_session_lock_manager_v1_lock(mut o, 13, LOCK)
     o.bytes
 }

@@ -291,6 +291,11 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             .Lock { id: new } => w.lock(c, new, v)
             .Destroy => w.retire(c, id)
         }
+        .ZwlrOutputPowerManagerV1 => match scoot.zwlr_output_power_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetOutputPower { id: new, output } => w.get_switch(c, new, v, output.slot.to_u64())
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrOutputPowerV1 => w.switch_request(c, id, scoot.zwlr_output_power_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtSessionLockV1 => w.lock_request(c, id, scoot.ext_session_lock_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ExtSessionLockSurfaceV1 => w.pane_request(c, id, s, scoot.ext_session_lock_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // Never made: we announce nothing that has them.

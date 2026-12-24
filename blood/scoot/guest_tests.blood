@@ -39,6 +39,8 @@ pub struct Guest {
     /// Locks it was told it holds, and whether it has opened one of those
     /// since last asked.
     locked: Vec<u32> = []
+    /// Whether the output of each power control is on; 9: it is gone.
+    lights: Vec<(u32, u32)> = []
     opened: bool = false
     /// The outputs there are, by the registry, and what it knows of those it
     /// bound.
@@ -140,6 +142,7 @@ fn Guest.drop(mut g: Guest, id: u32) {
     g.shown.retain { x => x.0 != id && x.1 != id }
     g.told.retain { x => x.0 != id }
     without(mut g.locked, id)
+    g.lights.retain { x => x.0 != id }
     g.spaces.retain { x => x.id != id }
     g.tops.retain { x => x.id != id }
     g.clips.retain { x => x.0 != id }
@@ -304,6 +307,13 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { if g.is_spent(if kind is .ZwpTextInputV3 { x[0] } else { x[1] }) { return "" }; return "out of where it was not" }
             g.inside.retain { k => k.0 != object }
         }
+        (.ZwlrOutputPowerV1, _) => {
+            if g.is_spent(object) { return "" }
+            let now: u32 = if opcode == 1 { 9 } else { x[0] }
+            if g.lights.any({ k => k.0 == object && (k.1 == 9 || k.1 == now) }) { return "told of its power again" }
+            g.lights.retain { k => k.0 != object }
+            g.lights.push((object, now))
+        }
         (.ExtSessionLockV1, 0) => { if !put(mut g.locked, object, true) { return "locked twice" } }
         (.ExtSessionLockV1, _) => if g.locked.contains(object) { return "a lock that ended while it held" }
         (.ZwpInputMethodV2, 0) => {
@@ -437,6 +447,7 @@ pub const CAMERA: u32 = 27
 pub const TEXTS: u32 = 28
 pub const TYPIST: u32 = 29
 pub const LOCKS: u32 = 30
+pub const LIGHTS: u32 = 31
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2

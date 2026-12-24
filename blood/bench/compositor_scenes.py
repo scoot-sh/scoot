@@ -645,6 +645,7 @@ def lock_two(w):
     w.note('off', w.ask(type='output_power', output=1, powered=False)); w.look('off'); w.key('c'); w.look('typed in the light')
     w.note('on', w.ask(type='output_power', output=1, powered=True)); w.look('on'); pictures()
     w.note('scale', w.ask(type='output_scale', output=2, scale=1.5)); w.look('scale')
+    w.known(r'wl_keyboard1.((enter|leave)\(#, wl_surface3|modifiers)', 'Rust tries the first surface before the one under the pointer')
     w.known('wl_surface4, (220, 300|146.664, 200)', 'a rescale leaves the pointer on its pixel')
     l.unlock_and_destroy(); w.look('open'); w.note('locked', w.ask(type='locked')); pictures()
     l = c.locks.lock(); _panes(w, c, l); w.look('again, with another scale'); pictures()
@@ -689,3 +690,14 @@ def lock_events(w):
     try:
         while True: w.note('event', f.readline().strip())
     except Exception: pass
+
+
+def power(w):
+    """Two programs that switch outputs off and on, and one that does it wrong."""
+    a = w.client('a'); b = w.client('b')
+    for c in (a, b): c.outs = [c.registry.bind(n, 'wl_output', 4) for n in c.outputs]; c.lights = c.bind('zwlr_output_power_manager_v1'); c.sync(); c.log.clear()
+    x = [a.lights.get_output_power(o) for o in a.outs]; y = b.lights.get_output_power(b.outs[1]); w.look('bound')
+    x[0].set_mode(1); w.look('on, as it is'); x[1].set_mode(0); w.look('off'); w.tell('outputs', type='outputs')
+    y.set_mode(1); w.look('on again'); w.note('off', w.ask(type='output_power', output=2, powered=False)); w.look('off over the socket')
+    y.destroy(); a.lights.destroy(); x[1].set_mode(1); w.look('on'); z = b.lights.get_output_power(b.outs[0]); z.set_mode(7); w.look('nonsense')
+power.flags = ('--outputs', '2')

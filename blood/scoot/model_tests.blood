@@ -143,7 +143,9 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
         23 => {
             // Binds an output, or lets go of one, or goes where one is.
             let (screens, tops) = (g.ids(.WlOutput), g.ids(.XdgToplevel))
-            match t.pick(4) {
+            match t.pick(6) {
+                4 => if screens.len() > 0 && g.ids(.ZwlrOutputPowerV1).len() < 4 { scoot.ask.zwlr_output_power_manager_v1_get_output_power(mut g.out, LIGHTS, g.fresh(), screens[t.pick(screens.len())]) }
+                5 => for id in g.ids(.ZwlrOutputPowerV1) { scoot.ask.zwlr_output_power_v1_set_mode(mut g.out, id, t.pick(2).to_u32()) }
                 0 | 1 => if g.plugged.len() > 0 && screens.len() < 8 { scoot.ask.wl_registry_bind(mut g.out, REGISTRY, g.plugged[t.pick(g.plugged.len())].1, b"wl_output", 1 + t.pick(4).to_u32(), g.fresh()) }
                 2 => if screens.len() > 1 && screens[screens.len() - 1] != SCREEN && g.object(screens[screens.len() - 1]).version >= 3 { scoot.ask.wl_output_release(mut g.out, screens[screens.len() - 1]) }
                 _ => if !tops.is_empty() { scoot.ask.xdg_toplevel_set_fullscreen(mut g.out, tops[t.pick(tops.len())], some_screen(g, mut t)) }
@@ -336,6 +338,7 @@ priv fn outside(mut p: Play, mut t: std.Tape) {
     if t.pick(3) == 0 { p.w.settle(); expose(mut p.w, t.pick(5) + 1, Extent { w: 8 + t.pick(2).to_i64(), h: 8 }) }
     if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }
     if t.pick(3) == 0 { p.w.settle(); p.w.covered() }
+    for x in std.mem.replace(mut p.w.flips, []) { p.w.power_output(x.0, x.1) }
     if t.pick(3) == 0 { p.w.guard.shown() }
     if t.pick(100) == 0 { p.w.idle.now += scoot.guard.PATIENCE_NS }
     p.w.mind_guard()

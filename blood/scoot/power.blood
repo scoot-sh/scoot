@@ -1,0 +1,54 @@
+/// wlr-output-power-management: programs that see and say which outputs are
+/// on, such as an idle daemon or the locker.
+namespace scoot.world
+
+/// A client's hold on one output; `output` is 0 once that is gone.
+@derive(Copy, Eq)
+pub struct Switch { pub id: u32, pub output: u64 }
+
+pub fn World.get_switch(mut w: World, c: u32, id: u32, version: u32, output: u64) {
+    if w.clients[c].switches.len() >= MAX_LISTENERS * MAX_OUTPUTS { w.full(c, "power controls"); return }
+    let there = w.output_at(output)
+    w.claim(c, id, .ZwlrOutputPowerV1, version, NONE)
+    w.clients[c].switches.push(Switch { id, output: if there is .Some(_) { output } else { 0 } })
+    let to = w.to(c, id)
+    if there is .Some(o) { scoot.zwlr_output_power_v1.send_mode(mut w.clients[c].out, to, as_mode(w.outputs[o].powered)) } else { scoot.zwlr_output_power_v1.send_failed(mut w.clients[c].out, to) }
+}
+
+pub fn World.switch_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_output_power_v1.Request) {
+    let .Some(i) = w.clients[c].switches.find_index({ x => x.id == id }) else { return }
+    match r {
+        .Destroy => { let _ = w.clients[c].switches.try_remove(i); w.retire(c, id) }
+        .SetMode { mode } => {
+            let output = w.clients[c].switches[i].output
+            if output == 0 { return }
+            if mode > 1 { w.fail(c, id, scoot.zwlr_output_power_v1.ERROR_INVALID_MODE, "an output is off or on"); return }
+            // The lock may have to come first: that is the server's to know.
+            w.flips.push((output, mode == 1))
+        }
+    }
+}
+
+fn as_mode(on: bool) -> u32 { if on { scoot.zwlr_output_power_v1.MODE_ON } else { scoot.zwlr_output_power_v1.MODE_OFF } }
+
+/// Tells who watches output `id` that it went off or on.
+fn World.tell_switches(mut w: World, id: u64, on: bool) {
+    for c in 0u32..w.clients.len().to_u32() {
+        if w.clients[c].failed { continue }
+        for x in w.clients[c].switches { if x.output == id { let to = w.to(c, x.id); scoot.zwlr_output_power_v1.send_mode(mut w.clients[c].out, to, as_mode(on)) } }
+    }
+}
+
+/// Output `id` is gone, and with it what they were for.
+fn World.fail_switches(mut w: World, id: u64) {
+    w.flips.retain { x => x.0 != id }
+    for c in 0u32..w.clients.len().to_u32() {
+        if w.clients[c].failed { continue }
+        for i in 0..w.clients[c].switches.len() {
+            if w.clients[c].switches[i].output != id { continue }
+            w.clients[c].switches[i].output = 0
+            let to = w.to(c, w.clients[c].switches[i].id)
+            scoot.zwlr_output_power_v1.send_failed(mut w.clients[c].out, to)
+        }
+    }
+}
