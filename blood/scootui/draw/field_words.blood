@@ -1,0 +1,57 @@
+/// The words in and around a field besides a password's: a line that shows what
+/// is typed, the label of a question, and the hint about the layout.
+namespace scootui.draw.field
+
+/// What the field asks for, unless that goes without saying.
+pub fn label(card: scootui.draw.card.Card) -> str {
+    if card.state == .Lockout || card.prompt.eq_ignore_ascii_case("password") || card.prompt.eq_ignore_ascii_case("username") { "" } else { card.prompt.clone() }
+}
+
+/// Paints what is typed, as far as it fits, its end if all does not; where the
+/// caret goes, if it is in sight.
+fn paint_echo(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, caret: bool, left: i64, top: i64) -> Option<i64> {
+    let run = scootui.draw.text.Run { em: shape.px(if shape.height == shape.px(44) { 15 } else { 16 }).to_f32(), weight: 400, tabular: true }
+    let tracking = run.em * 0.02
+    let line = card.echo.view_of()
+    let full = text.measure(line, run).to_f32() + tracking * scootui.draw.text.count(line).to_f32()
+    let at: u64 = 0
+    for _ in 0..card.mask.caret { let _ = scootkit.text.next_char(line, mut at) }
+    let at_end = at >= line.len()
+    let (gap, wide) = (shape.px(3), shape.px(2))
+    let room = scootui.draw.geom.less(shape.right, shape.lead + (if caret && at_end { gap + wide } else { 0 }))
+    let start = std.f32.min(room.to_f32() - full, 0.0)
+    let x = left + shape.lead
+    if card.mask.all {
+        let h = std.f32.max(text.line(run.em).ceil(), 1.0).to_i64()
+        let to = std.f32.min(start + full, room.to_f32())
+        on.fill(scootui.draw.layer.rounded(scootui.draw.geom.Rect { x, y: scootui.draw.geom.less(top + shape.height / 2, h / 2), w: to.ceil().to_i64(), h }, shape.px(4)), scootui.draw.layer.solid(look.accent))
+    }
+    let ink = scootui.draw.layer.solid(if card.mask.all { look.background } else { look.foreground })
+    text.draw(mut on, line, run, tracking, (x.to_f32() + start).round().to_i64(), top + text.baseline(run.em, shape.height), ink, scootui.draw.geom.Rect { x, y: 0, w: room, h: on.height })
+    if !caret { return .None }
+    if at_end { return .Some(x + std.f32.clamp(start + full, 0.0, room.to_f32()).round().to_i64() + gap) }
+    let head = line[..at]
+    let edge = start + text.measure(head, run).to_f32() + tracking * scootui.draw.text.count(head).to_f32()
+    if edge < 0.0 || edge > room.to_f32() { return .None }
+    .Some(std.num.max(x + (edge - wide.to_f32() / 2.0).round().to_i64(), 0))
+}
+
+/// Paints the label over a field at `x`, `y`.
+pub fn Field.paint_label(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, words: str, x: i64, y: i64) {
+    let line = f.shape.px(16)
+    f.paint_line(mut on, mut text, look, words, scootui.draw.text.Run { em: f.shape.px(13).to_f32(), weight: 500 }, x, scootui.draw.geom.less(y, f.shape.px(8) + line), line)
+}
+
+/// Paints the hint about the layout where nothing else has its place.
+pub fn Field.paint_hint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) {
+    if card.hint == "" || share == .Last || !(card.state is .Idle | .Typing | .Disabled) { return }
+    let (_, top) = f.rows(card, share, y)
+    f.paint_line(mut on, mut text, look, card.hint, scootui.draw.text.Run { em: f.shape.px(14).to_f32(), weight: 450 }, x, top, f.shape.px(20))
+}
+
+priv fn Field.paint_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, words: str, run: scootui.draw.text.Run, x: i64, y: i64, line: i64) {
+    let clip = scootui.draw.geom.Rect { x, y, w: f.shape.width, h: line }
+    f.label.clear()
+    if text.measure(words, run) <= clip.w { f.label.push_str(words) } else { text.cut(words, run, clip.w, mut f.label) }
+    text.draw(mut on, f.label, run, 0.0, x, y + text.baseline(run.em, line), scootui.draw.layer.solid(look.foreground), clip)
+}

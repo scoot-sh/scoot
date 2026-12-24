@@ -25,6 +25,7 @@ priv struct Seen {
     end: End
     shake: i64
     still: bool
+    focused: bool
 }
 
 pub struct Field {
@@ -37,6 +38,8 @@ pub struct Field {
     moved: bool
     /// The keyboard layout's name.
     layout: Vec<u8>
+    /// What it asks for and shows.
+    words: Vec<u8> = Vec.with_capacity_u8(1024)
     lit: scootui.draw.ease.Flip
     ring: scootui.draw.ease.Flip
     blank: scootui.draw.ease.Flip
@@ -117,7 +120,7 @@ priv fn end_of(card: scootui.draw.card.Card) -> End {
         .Failed => .Alert
         .Lockout => .Lock
         .Disabled => .Nothing
-        .Idle | .Typing | .Checking => if card.caps_lock { .Caps } else { .Nothing }
+        .Idle | .Typing | .Checking => if card.caps_lock && card.focused { .Caps } else { .Nothing }
     }
 }
 
@@ -134,11 +137,17 @@ priv fn dim(look: scootui.draw.look.Look) -> scootkit.tile.Color { if look.high_
 /// Takes in the card's state. Returns whether the field looks different now,
 /// and in how many milliseconds it will by itself.
 pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) -> (bool, Option<u64>) {
-    let seen = Seen { state: card.state, mask: card.mask, end: end_of(card), shake: shake(card, f.shape.scale), still: card.reduced_motion }
+    let seen = Seen { state: card.state, mask: card.mask, end: end_of(card), shake: shake(card, f.shape.scale), still: card.reduced_motion, focused: card.focused }
     f.label.clear()
     f.label.push_str(card.layout)
     let changed = f.moved || f.seen != .Some(seen) || !f.layout.view_of().eq(f.label)
     std.mem.swap(mut f.layout, mut f.label)
+    f.label.clear()
+    f.label.push_str(card.prompt)
+    f.label.push_byte(if card.echoes { 1 } else { 0 })
+    if card.echoes { f.label.push_bytes(card.echo) }
+    if !f.words.view_of().eq(f.label) { changed = true }
+    std.mem.swap(mut f.words, mut f.label)
     f.follow(look, card, now)
     f.seen = .Some(seen)
     f.moved = f.lit.moving(now) || f.ring.moving(now) || f.toning.moving(now) || f.blank.moving(now) || f.caps.moving(now) || f.off.moving(now) || f.dots.len() > 0
@@ -155,9 +164,10 @@ pub fn Field.observe(mut f: Field, look: scootui.draw.look.Look, card: scootui.d
 /// Turns the switches that the state asks for.
 priv fn Field.follow(mut f: Field, look: scootui.draw.look.Look, card: scootui.draw.card.Card, now: u64) {
     let (lit, chars, caps, still) = (is_lit(card), dots_of(card), end_of(card) == .Caps, card.reduced_motion)
+    let ringed = lit && (card.focused || card.state == .Failed || card.state == .Checking)
     if f.seen is .None {
         f.lit = scootui.draw.ease.Flip.still(lit)
-        f.ring = f.lit
+        f.ring = scootui.draw.ease.Flip.still(ringed)
         f.blank = scootui.draw.ease.Flip.still(chars == 0)
         f.caps = scootui.draw.ease.Flip.still(caps)
         f.off = scootui.draw.ease.Flip.still(card.state == .Disabled)
@@ -172,7 +182,7 @@ priv fn Field.follow(mut f: Field, look: scootui.draw.look.Look, card: scootui.d
     f.lit.turn(lit, now, ms, lively, motion)
     // A verdict shows at once.
     let (ring_ms, ring_lively): (u64, bool) = if card.state == .Checking || card.state == .Failed { (0, false) } else { (ms, lively) }
-    f.ring.turn(lit, now, ring_ms, ring_lively, motion)
+    f.ring.turn(ringed, now, ring_ms, ring_lively, motion)
     let tone = tone_of(card)
     if tone != f.tone {
         f.old = f.ring_color(look, now)
@@ -183,7 +193,7 @@ priv fn Field.follow(mut f: Field, look: scootui.draw.look.Look, card: scootui.d
     f.blank.turn(chars == 0, now, within(REVEAL_MS, still), false, motion)
     f.caps.turn(caps, now, if caps { 0 } else { CAPS_OUT_MS }, false, motion)
     f.off.turn(card.state == .Disabled, now, within(REST_MS, still), false, motion)
-    f.count(chars, now, still)
+    f.count(chars, now, still || card.echoes)
 }
 
 priv fn within(ms: u64, still: bool) -> u64 { if still { std.num.min(ms, REDUCED_MS) } else { ms } }
@@ -246,7 +256,7 @@ priv fn shake(card: scootui.draw.card.Card, scale: f32) -> i64 {
 }
 
 /// Whether the caps-lock line shows.
-pub fn says_caps(card: scootui.draw.card.Card) -> bool { card.caps_lock && !quiet(card) }
+pub fn says_caps(card: scootui.draw.card.Card) -> bool { card.caps_lock && card.focused && !quiet(card) }
 
 /// Where the message's lines go, over and under the caps-lock line.
 pub fn Field.rows(f: Field, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, y: i64) -> (i64, i64) {
@@ -270,10 +280,11 @@ pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: sco
     let middle = top + shape.height / 2
     f.capsule(mut on, look, dark, body, lit, now)
     f.placeholder(mut on, mut text, look, card, shape, left, top, now)
-    let all = card.mask.all && chars > 0
-    if chars > 0 { f.paint_dots(mut on, look, card, shape, left, middle, now) }
-    if !quiet(card) && card.state != .Checking && !all {
-        let caret = scootui.draw.geom.Rect { x: left + shape.caret_x(chars.to_i64(), card.mask.caret.to_i64()), y: scootui.draw.geom.less(middle, shape.caret_h / 2), w: shape.px(2), h: shape.caret_h }
+    let careted = card.focused && !quiet(card) && card.state != .Checking && !(card.mask.all && chars > 0)
+    let at: Option<i64> = if careted { .Some(left + shape.caret_x(chars.to_i64(), card.mask.caret.to_i64())) } else { .None }
+    if chars > 0 && card.echoes { at = paint_echo(mut on, mut text, look, card, shape, careted, left, top) } else if chars > 0 { f.paint_dots(mut on, look, card, shape, left, middle, now) }
+    if at is .Some(x) {
+        let caret = scootui.draw.geom.Rect { x, y: scootui.draw.geom.less(middle, shape.caret_h / 2), w: shape.px(2), h: shape.caret_h }
         on.fill(scootui.draw.layer.rounded(caret, shape.px(1)), scootui.draw.layer.solid(look.accent))
     }
     let end = f.paint_end(mut on, look, card, shape, left, middle, now)
@@ -304,7 +315,7 @@ priv fn Field.placeholder(f: Field, mut on: scootui.draw.layer.Layer, mut text: 
     let alpha = scootui.draw.layer.of(scootui.draw.layer.of(if look.high_contrast { 255 } else { 191 }, f.dimmed(look, now)), shown)
     let run = scootui.draw.text.Run { em: shape.px(if shape.height == shape.px(44) { 14 } else { 15 }).to_f32(), weight: 400 }
     let clip = scootui.draw.geom.Rect { x: left + shape.lead, y: 0, w: scootui.draw.geom.less(shape.right, shape.lead), h: on.height }
-    let words: [u8] = if card.state == .Lockout { b"Locked" } else { b"Password" }
+    let words = if card.prompt != "" { card.prompt.clone() } else if card.state == .Lockout { "Locked" } else { "Password" }
     text.draw(mut on, words, run, 0.0, clip.x, top + text.baseline(run.em, shape.height), scootui.draw.layer.solid(scootui.draw.geom.mix(f.fill, look.foreground, alpha)), clip)
 }
 
