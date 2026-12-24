@@ -1354,7 +1354,7 @@ priv fn Bar.em(b: Bar, scale: i64) -> f32 { b.config.look.font_size.to_f32() * s
 
 /// Redraws each output that changed and has a buffer free. One without
 /// stays marked, and its buffer's release brings the loop back here.
-priv fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+priv fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { Stopped, scootkit.wire.Lost } {
     for n in 0..b.outputs.len() {
         if b.outputs[n].dirty && b.outputs[n].width > 0 { b.draw(n)? }
     }
@@ -1463,7 +1463,7 @@ priv fn Bar.paint_map(mut b: Bar, n: u64, x: i64) needs { std.os.Libc } {
     b.minimap.draw(b.config.map, b.outputs[n].title, mut b.tile, x, scootkit.tile.Span { lo: inset, hi: height - inset }, scale, ink)
 }
 
-priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { Stopped, scootkit.wire.Lost } {
     b.place(n)
     b.light_up(n)
     let now = b.outputs[n].now
@@ -1805,7 +1805,7 @@ priv fn Bar.placed(b: Bar, id: str) -> (u64, str) {
     (0, if shows == "" { "`${id}` is not placed: this bar shows nothing" } else { "`${id}` is not placed in this bar (it shows:${shows})" })
 }
 
-priv fn Bar.query(mut b: Bar, id: Option<str>) {
+priv fn Bar.query(mut b: Bar, id: Option<str>) needs { scootkit.sys.Sys, std.sys.Env } {
     let only: Option<u64> = .None
     if id is .Some(name) {
         let (slot, why) = b.placed(name)
@@ -1836,10 +1836,11 @@ priv fn Bar.write_title(mut b: Bar, n: u64) {
 }
 
 /// The fields of slot `i`'s view on output `n`, and the closing brace.
-priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) {
+priv fn Bar.write_module(mut b: Bar, n: u64, i: u64) needs { scootkit.sys.Sys, std.sys.Env } {
     let place = b.config.places[i]
     b.reply.push_str("\"id\":\"${b.config.name(place.module)}\",\"section\":\"${section_name(place.section)}\",\"output\":")
     b.write_title(n)
+    if place.module == EXIT { b.look_at_power() }
     b.reply.push_str(",\"text\":")
     if place.module == TIME { scootkit.text.quote(mut b.reply, b.clock) } else if place.module == SPACES { scootkit.text.quote(mut b.reply, b.outputs[n].label) } else {
         b.load(n, place.module)
@@ -2035,7 +2036,7 @@ priv fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 /// Tells subscribers which modules changed in the frame just drawn. Nobody
 /// is told of a module's first appearance: that is what `query` is for.
-priv fn Bar.tell(mut b: Bar, n: u64) needs { scootkit.sys.Sys } {
+priv fn Bar.tell(mut b: Bar, n: u64) needs { scootkit.sys.Sys, std.sys.Env } {
     let told = b.outputs[n].told
     let now = b.outputs[n].now.revisions
     b.outputs[n].told = now

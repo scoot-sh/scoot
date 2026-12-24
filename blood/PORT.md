@@ -13,13 +13,30 @@ proven to work. Until a Blood piece matches its Rust one, the Rust one stays.
 3. Parsers take random damage without crashing; warm redraws allocate nothing.
 4. A test counts once breaking the code makes it fail.
 
+## Not a transliteration
+
+The user's bet (2026-12-23): Blood beats Rust, if it is used as Blood. What can
+be seen from outside stays the same. Inside, nothing is kept because Rust had it.
+
+- Rules are pure cores: events in, decisions out. One model walks their orders.
+- What must not be cannot be written: enums with data, not flags side by side.
+- Warm paths have a budget of no allocation, in a test.
+- `needs` stays narrow, so what can touch the machine is plain to see.
+- All apps share one event loop, one way of drawing and one set of widgets.
+- A part is done when it also beats Rust on build time, memory and CPU.
+
+Still shaped by haste, to redo when the bus modules are merged: `bar.blood`
+tells its descriptors apart by position (`waits.ready(16)`) and its modules by
+`if m == ...` chains. Both become enums that `match`
+must cover, on `scootkit.turn`: one loop whose sources and alarms have names.
+
 ## Order
 
 Lines are Rust without tests, comments included (2026-12-23).
 
 | Step | What | Lines |
 |---|---|---|
-| 1 | scootbar's remaining modules (12 of 18 done) | 49,800 |
+| 1 | scootbar's remaining modules (14 of 18 done) | 49,800 |
 | 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` (no atspi yet) exist; widgets, looks and IPC to do | 71,400 |
 | 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); nothing calls it yet | 6,600 |
 | 4 | scootlock, scootnotify, scootlaunch, scootgreet, scootbg, scootctl, portal | 127,100 |
@@ -44,7 +61,9 @@ scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 | brightness | done, tested on made-up files only |
 | network | done; WiFi tested on made-up kernel messages only; no popup |
 | exec, push, button | done; no image icon |
-| power, bell, looks | to do |
+| bell | done |
+| power | done, against a pretended logind only; no popup |
+| looks | to do |
 | tray, media, bluetooth | to do; `scoot-dbus` is there for them |
 
 Also to do: color fades, tooltips, popups, toasts,
@@ -81,6 +100,8 @@ In `scoot-dbus`:
 
 6. **`Link` never tries again** if the bus's socket exists before anyone listens
    on it (reproduced).
+   The power menu shows it: after a bus restart at the wrong moment, the Rust
+   bar asks logind nothing more until it is restarted (`bench/power.sh`).
 7. **`reply_return` drops an answer over 1 MiB** without a word (read in the
    code).
 
@@ -90,8 +111,6 @@ In `scoot-dbus`:
   of 255 (3 of 37 screenshots in `bench/windows.sh`; the Rust bar against
   itself shows none).
 - Wording: config errors, start-up notes, JSON errors.
-- A reload that changes only colors or sizes tells subscribers of every module
-  again; the Rust bar does not.
 - An `exec` whose icon alone changed keeps its command through a reload; the Rust
   bar starts it again.
 - Scrolls act at once; the Rust bar gathers them for 16 ms.
@@ -101,8 +120,11 @@ In `scoot-dbus`:
 - `bench/windows.sh`: minimap, title and brightness over real windows, with the
   Rust bar against itself as the control. `bench/eight.sh`: eight modules' times.
 
-- `bench/custom.sh`: bindings, hover, buttons, pushes and commands, and 65
+- `bench/custom.sh`: bindings, hover, buttons, pushes and commands, and 84
   configs that both bars must take or refuse alike.
+- `bench/bell.sh`: the bell in three configs at two scales, 180 screenshots.
+- `bench/power.sh`: the power menu against a pretended logind on a private bus,
+  96 screenshots. The real bus is hidden first.
 - `bench/profiles.sh`: release builds: Rust as it ships, a `fast-release` profile
   (asked for by the user), and Blood. Needs an idle machine.
 - `bench/parity.sh`, `bench/sound.sh`: both bars side by side.

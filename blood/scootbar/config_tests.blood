@@ -153,3 +153,18 @@ test "what only changes how the bar looks starts no module again" {
         assert !c.only_style(d)
     }
 }
+
+test "the power menu takes rows, a glyph and a command for each" {
+    let c = parse(std.bytes.of_str("left = [\"power\"]\n[power]\nmargin = 4\nrows = [\"suspend\", \"lock\"]\nicon-reboot = \"r\"\nlock-command = [\"a\", \"b\"]\npoweroff-command = [\"c\"]\non-click = \"poweroff\"")) catch { _ => Config { look: Look {}, places: [], font: "refused", format: "" } }
+    assert c.font == "" && c.look.around[EXIT] == 4
+    assert c.power.hidden == [false, true, false, true, true] && c.power.icons == [0, 0, 0, 0x72, 0]
+    assert c.power.commands == [["a", "b"], [], [], [], ["c"]]
+    // With no icon of its own it wears the bar's, so that it can be seen.
+    assert c.power.icon == 0 && c.power.art != scootbar.view.NO_ART
+    assert c.binds.len() == 1 && c.binds[0].module == EXIT && c.binds[0].action == "poweroff"
+    let own = taken("left = ['power']\n[power]\nicon = 'P'")
+    assert own.power.icon == 0x50 && own.power.art == scootbar.view.NO_ART
+    for bad in ["rows = ['hibernate']", "rows = 'lock'", "icon = 'ab'", "icon-lock = ''", "lock-command = []", "lock-command = 'a'", "hibernate-command = ['a']", "on-click = 'lock 1'", "icon = 'P'\nicon-path = 'M0 0H1V1z'"] {
+        assert taken("[power]\n${bad}").font != ""
+    }
+}

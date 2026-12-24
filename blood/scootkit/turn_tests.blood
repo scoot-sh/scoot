@@ -1,0 +1,88 @@
+namespace scootkit.turn_tests
+
+@derive(Copy, Eq)
+priv enum Who { Wire, Clock, Client(u64) }
+
+test "each source answers to its name, wherever it stands" {
+    let t: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    t.on(3, scootkit.turn.IN, .Wire)
+    t.on(-1, scootkit.turn.IN, .Clock)
+    t.on(7, scootkit.turn.OUT, .Client(4))
+    assert t.next() is .None
+    t.clear()
+    t.on(3, scootkit.turn.IN, .Wire)
+    t.on(-1, scootkit.turn.IN, .Clock)
+    t.on(7, scootkit.turn.OUT, .Client(4))
+    t.came(1, 4)
+    assert t.next() == Option<(Who, u32)>.Some((Who.Client(4), 4)) && t.next() is .None
+}
+
+test "it sleeps until the first alarm and not a moment less" {
+    let t: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    assert t.timeout(5) == -1
+    t.wake(.Clock, 3_000_001)
+    t.wake(.Wire, 9_000_000)
+    assert t.timeout(0) == 4 && t.timeout(3_000_000) == 1 && t.timeout(3_000_001) == 0 && t.timeout(99_000_000) == 0
+    t.wake(.Clock, 0xffff_ffff_ffff_ffff)
+    t.still(.Wire)
+    assert t.timeout(0) == 0x7fff_ffff && t.due(9_000_000) is .None
+}
+
+// Against a list kept the slow way.
+test "every alarm rings once, in order, never early and never after it was called off" {
+    verify.property(seed: 3, trials: 2000) { mut t =>
+        let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+        let set: [Option<u64>; 5] = [Option<u64>.None; 5]
+        let now: u64 = 0
+        let good = true
+        for _ in 0..20 {
+            let k = t.pick(5)
+            match t.pick(4) {
+                0 => {
+                    turn.still(.Client(k))
+                    set[k] = .None
+                }
+                1 => {
+                    now += t.pick(4)
+                    let last: u64 = 0
+                    while turn.due(now) is .Some(.Client(who)) {
+                        let at = set[who] ?? 0xffff_ffff
+                        if at > now || at < last { good = false }
+                        last = at
+                        set[who] = .None
+                    }
+                    for one in set { if one is .Some(at) && at <= now { good = false } }
+                }
+                _ => {
+                    let at = now + t.pick(6)
+                    turn.wake(.Client(k), at)
+                    set[k] = .Some(at)
+                }
+            }
+        }
+        good
+    }
+}
+
+priv fn rounds(mut t: scootkit.turn.Turn<Who>) -> u64 {
+    let heard: u64 = 0
+    for round in 0..50 {
+        t.clear()
+        t.on(3, scootkit.turn.IN, .Wire)
+        t.on(7, scootkit.turn.IN, .Client(round))
+        t.wake(.Clock, round)
+        t.came(1, 1)
+        while t.next() is .Some(_) { heard += 1 }
+        while t.due(round) is .Some(_) { heard += 1 }
+    }
+    heard
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm(mut t: scootkit.turn.Turn<Who>) -> u64 { rounds(mut t) }
+
+test "a warm turn allocates nothing" {
+    let t: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
+    let _ = rounds(mut t)
+    assert warm(mut t) == 100
+}

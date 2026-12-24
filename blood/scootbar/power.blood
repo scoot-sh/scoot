@@ -209,6 +209,8 @@ pub struct Power {
     /// after its press, when a bus comes back, would be a nasty surprise.
     priv owed: Option<u64> = .None
     priv owed_until: u64 = 0
+    /// That there is no bus was said.
+    priv told: bool = false
 }
 
 pub fn Power.off() -> Power { Power {} }
@@ -252,6 +254,14 @@ pub fn Power.press(mut p: Power, s: Settings, r: u64) -> (Do, str) needs { std.s
 
 priv fn Power.connect(mut p: Power) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
     if p.link.len() == 0 { p.link.push(dbus.Link.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), MOST)) }
+    p.tell()
+}
+
+/// Says once that there is no bus, until there is.
+priv fn Power.tell(mut p: Power) needs { std.os.Libc } {
+    let absent = p.link[0].socket < 0
+    if absent && !p.told { warn("no system bus (${p.link[0].why}); waiting for one") }
+    p.told = absent
 }
 
 priv fn Power.ask_for(mut p: Power, r: u64) -> str needs { std.os.Libc, dbus.sys.Sys } {
@@ -332,6 +342,7 @@ pub fn Power.ready(mut p: Power, socket: bool, watch: bool, timer: bool) -> bool
         p.owed = .None
         changed = true
     }
+    p.tell()
     if up {
         p.refresh()
         if p.owed is .Some(r) {

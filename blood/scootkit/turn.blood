@@ -1,0 +1,110 @@
+/// The one loop every scoot app turns: what it waits for, each under a name
+/// of the app's own, and when it wants to be woken.
+///
+///     while !done {
+///         turn.clear()
+///         turn.on(wire.socket, scootkit.turn.IN, .Wire)
+///         turn.wait(now)
+///         while turn.next() is .Some((who, how)) { match who { ... } }
+///         while turn.due(now) is .Some(who) { match who { ... } }
+///     }
+///
+/// Names are an enum's, so `match` has the app answer every one, and a source
+/// may come or go without another being taken for it. Alarms are numbers here
+/// and one timeout for the kernel: no descriptor, and no call to set one.
+namespace scootkit.turn
+
+pub const IN: i16 = 1
+pub const OUT: i16 = 4
+
+@derive(Copy)
+priv struct Alarm<W: std.Copy> {
+    who: W
+    at: u64
+}
+
+pub struct Turn<W: std.Copy> {
+    /// As `poll` has them: the descriptor, what for, and what came.
+    priv raw: Vec<u8>
+    priv names: Vec<W>
+    priv read: u64
+    priv alarms: Vec<Alarm<W>>
+}
+
+pub fn Turn.new<W: std.Copy + std.Eq>() -> Turn<W> { Turn { raw: [], names: [], read: 0, alarms: [] } }
+
+/// Waits for no descriptor any more. Alarms stay.
+pub fn Turn.clear<W: std.Copy + std.Eq>(mut t: Turn<W>) {
+    t.raw.clear()
+    t.names.clear()
+    t.read = 0
+}
+
+/// Waits for `fd` too; one that is not open (-1) is left out.
+pub fn Turn.on<W: std.Copy + std.Eq>(mut t: Turn<W>, fd: i32, events: i16, who: W) {
+    if fd < 0 { return }
+    t.raw.push_u32_le(fd.to_u32())
+    t.raw.push_u32_le(events.to_u32() & 0xffff)
+    t.names.push(who.clone())
+}
+
+/// Has `due` name `who` once, from `at` on, in nanoseconds; an earlier wish of
+/// the same name is forgotten.
+pub fn Turn.wake<W: std.Copy + std.Eq>(mut t: Turn<W>, who: W, at: u64) {
+    t.still(who)
+    t.alarms.push(Alarm { who, at })
+}
+
+pub fn Turn.still<W: std.Copy + std.Eq>(mut t: Turn<W>, who: W) {
+    if t.alarms.find_index({ a => a.who == who }) is .Some(i) { let _ = t.alarms.try_remove(i) }
+}
+
+/// What to give `poll`: milliseconds until the first alarm, -1 for no end.
+/// Rounded up, so that it is due when `poll` returns.
+pub fn Turn.timeout<W: std.Copy + std.Eq>(t: Turn<W>, now: u64) -> i32 {
+    let first: Option<u64> = .None
+    for a in t.alarms { if first is .None || a.at < (first ?? 0) { first = .Some(a.at) } }
+    let .Some(at) = first else { return -1 }
+    if at <= now { return 0 }
+    let ms = (at - now - 1) / 1_000_000 + 1
+    std.num.min(ms, 0x7fff_ffff).to_i32()
+}
+
+/// Sleeps until something is ready or due.
+pub fn Turn.wait<W: std.Copy + std.Eq>(mut t: Turn<W>, now: u64) needs { scootkit.sys.Sys } {
+    t.read = 0
+    let n = t.names.len()
+    let timeout = t.timeout(now)
+    // Interrupted: nothing is ready, and the next turn asks again.
+    let failed = try { scootkit.sys.Sys.poll(mut t.raw, std.ffi.CNfds.from_u64(n), timeout)? < 0 } catch { std.os.Errno { .. } => true }
+    if failed { for i in 0..n { t.came(i, 0) } }
+}
+
+/// Puts down that `how` came for the `i`th: `poll`'s part, for tests to play.
+pub fn Turn.came<W: std.Copy + std.Eq>(mut t: Turn<W>, i: u64, how: u32) {
+    t.raw.put_u32_le(i * 8 + 4, std.bytes.load_u32_le(t.raw, i * 8 + 4) & 0xffff | how << 16)
+}
+
+/// The next that is ready and for what, in the order they were added.
+pub fn Turn.next<W: std.Copy + std.Eq>(mut t: Turn<W>) -> Option<(W, u32)> {
+    while t.read < t.names.len() {
+        let i = t.read
+        t.read += 1
+        let how = std.bytes.load_u32_le(t.raw, i * 8 + 4) >> 16
+        if how != 0 { return .Some((t.names[i], how)) }
+    }
+    .None
+}
+
+/// The next whose time has come, the longest due first, and forgets its wish.
+pub fn Turn.due<W: std.Copy + std.Eq>(mut t: Turn<W>, now: u64) -> Option<W> {
+    let first: Option<u64> = .None
+    for i in 0..t.alarms.len() {
+        if t.alarms[i].at > now { continue }
+        if first is .None || t.alarms[i].at < t.alarms[first ?? 0].at { first = .Some(i) }
+    }
+    let .Some(i) = first else { return .None }
+    let who = t.alarms[i].who
+    let _ = t.alarms.try_remove(i)
+    .Some(who)
+}

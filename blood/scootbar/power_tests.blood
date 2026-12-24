@@ -120,6 +120,12 @@ test "a question is asked once, and again when its answer is old" {
     assert m.ask(61_003) == [true, true, true]
 }
 
+test "an error is cut between letters" {
+    let m = scootbar.power.Menu.new()
+    // Two bytes each, after an odd number of others.
+    assert m.failed(3, .Some("x${"é".repeat(200)}")) && m.error.len() == 255 && m.error.ends_with("é")
+}
+
 test "logind is needed for what has no command and is not hidden" {
     let s = scootbar.power.Settings { hidden: [true, true, false, true, true] }
     assert scootbar.power.needs_logind(s)

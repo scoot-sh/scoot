@@ -77,3 +77,22 @@ left = ["notifications"]
 bell = 3
 [bell]\nb = 3
 [bell."a b"]
+left = ["power"]
+left = ["power"]\n[power]\nicon = "P"\nmargin = 9
+left = ["power"]\n[power]\nicon-path = "M0 0H24V24z"
+[power]\nicon = "P"\nicon-path = "M0 0H24V24z"
+[power]\nrows = []
+[power]\nrows = ["lock", "lock"]
+[power]\nrows = ["hibernate"]
+[power]\nrows = "lock"
+[power]\nicon-lock = "ab"
+[power]\nlock-command = []
+[power]\nlock-command = [""]
+[power]\nlock-command = "a"
+[power]\nreboot-command = { exec = ["a"] }
+[power]\non-click = "lock"
+[power]\non-click = "lock 1"
+[power]\non-click = "hibernate"
+[power]\non-scroll-up = { scoot = "quit" }
+[power]\ntext = "x"
+[power]\nmargin = -1
