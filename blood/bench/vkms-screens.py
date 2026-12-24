@@ -6,14 +6,14 @@ and by the Rust compositor: what the card shows is read by another program
     REFUSE_SO=refuse.so vkms-screens.py RUST_SCOOT BLOOD_SCOOT refusals
 The second lets the card and the GPU say no (vkms-refuse.c).
 Needs sudo, vkms, and SEATD as vkms-room.sh does."""
-import importlib.util, json, os, re, struct, subprocess, sys, tempfile, time
+import atexit, importlib.util, json, os, re, struct, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 spec = importlib.util.spec_from_file_location('talk', os.path.join(HERE, 'compositor-talk.py')); talk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(talk)
 import compositor_dmabuf_scenes as d
 
-CARD = next(c for c in ('card1', 'card2', 'card3', 'card0') if os.path.exists('/sys/devices/faux/vkms/drm/' + c)); NUMBER = CARD[4:]
+CARD = os.environ.get('CARD') or next(c for c in ('card1', 'card2', 'card3', 'card0') if os.path.exists('/sys/devices/faux/vkms/drm/' + c)); NUMBER = CARD[4:]
 W, H = 1024, 768
 
 
@@ -25,22 +25,26 @@ class Screen(talk.World):
         env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', RUST_LOG='info', NO_COLOR='1', **env); env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
         self.err = open(self.dir + '/err', 'w')
         self.proc = subprocess.Popen(['bash', HERE + '/vkms-room.sh', scoot, '--tty', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
-        self.clients, self.lines, self.knows, self.scoot, self.shots = [], [], [], scoot, []
+        self.clients, self.lines, self.knows, self.scoot, self.shots, self.pid = [], [], [], scoot, [], 0
+        atexit.register(lambda: self.proc.poll() is None and self.pid and (self.ask_to_end(), self.proc.wait(15)))
         end = time.time() + 20
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end and self.proc.poll() is None: time.sleep(0.02)
         if not os.path.exists(self.dir + '/s'): raise SystemExit(open(self.dir + '/err').read())
         self.ipc = talk.socket.socket(talk.socket.AF_UNIX); self.ipc.connect(self.dir + '/s'); self.file = self.ipc.makefile('rw')
         self.still(200)
         self.pid = int(subprocess.run(['pgrep', '-f', f'^{re.escape(scoot)} --tty --socket {self.dir}/s'], capture_output=True, text=True).stdout.split()[0])
-        self.see = subprocess.Popen(['sudo', '-n', sys.executable, '-I', HERE + '/vkms-see.py', '/dev/dri/' + CARD, NUMBER, str(W), str(H)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); self.see.stdout.readline()
+        self.see = subprocess.Popen(['sudo', '-n', sys.executable, '-I', HERE + '/vkms-see.py', '/dev/dri/' + CARD, NUMBER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); self.see.stdout.readline()
 
-    def screen(self, still=True):
-        """What the card shows, as RGB, and how."""
-        if still: self.still(60); time.sleep(0.05)
+    def screen(self, n=None):
+        """What the card shows, as RGB, and how: on the nth screen, or on the only one."""
+        self.still(60); time.sleep(0.05)
         self.see.stdin.write(f'see {self.dir}/seen\n'); self.see.stdin.flush(); how = json.loads(self.see.stdout.readline())
-        p = open(self.dir + '/seen', 'rb').read(); out = bytearray(W * H * 3)
-        for c, to in ((2, 0), (1, 1), (0, 2)): out[to::3] = p[c::4]
-        return bytes(out), how
+        got = []
+        for i, s in enumerate(how['screens']):
+            p = open(f'{self.dir}/seen{i}', 'rb').read(); out = bytearray(len(p) // 4 * 3)
+            for c, to in ((2, 0), (1, 1), (0, 2)): out[to::3] = p[c::4]
+            got.append((bytes(out), dict(s, frames=how['frames'])))
+        return got[n or 0] if n is not None or len(got) == 1 else got
 
     def said(self): return re.sub(r'\x1b\[[0-9;]*m', '', open(self.dir + '/err').read())
 
@@ -205,10 +209,37 @@ def refusals(scoot, so):
     return bad
 
 
+def several(rust, blood):
+    """Screens of different sizes on one card, each with its own windows; needs
+    a card that has them (CARD=card0, see vkms-room.sh)."""
+    bad, first = 0, None
+    for run, scoot, how in (('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu'), ('rust gpu', rust, 'gpu')):
+        w = Screen(scoot, '--renderer', how); seen = []; names = [o['id'] for o in w.ask(type='outputs')['outputs']]
+
+        def look(step):
+            nonlocal bad
+            shots = [w.pixels(cursor=True, output=n) for n in names]; got = w.screen(); got = got if isinstance(got, list) else [got]
+            for i, (p, facts) in enumerate(got):
+                shot = min(shots, key=lambda s: apart(p, s)[0] if len(s) == len(p) else 1 << 40); n, most = apart(p, shot); seen.append((step, i, p)); os.environ.get('KEEP') and open(f"{os.environ['KEEP']}/{run[-3:]}{len(seen)}.ppm", 'wb').write(b'P6 %d %d 255\n' % (facts['w'], facts['h']) + p); wrong = most > 3 or not facts['still'] or len(got) != len(names)
+                print(f"{run} | {step} | {facts['w']}x{facts['h']} | {len(facts['planes'])} planes | from the screenshot {n} by {most}{'  WRONG' if wrong else ''}", flush=True); bad += wrong
+        look('nothing'); c = d._client(w); c.window('a', 0xff336699); look('a window on the first')
+        w.act('focus-output-right'); s = d._window(c, 400, 300); fd, m = d.dmabuf(d.picture(400, 300, 1600)); d._show(s, d._params(c, (fd, 0, 1600)).create_immed(400, 300, d.XR, 0)); c.sync(); look('a dma-buf on the second')
+        w.move(100, 100); look('the pointer on the first'); w.move(1700, 200); look('the pointer on the second')
+        w.act('fullscreen'); c.sync(); wide, high = c.last[s.top.label, 'configure'][:2]; s.xdg.ack_configure(c.value(s.xdg.label, 'configure'))
+        fd, m = d.dmabuf(d.picture(wide, high, wide * 4)); d._show(s, d._params(c, (fd, 0, wide * 4)).create_immed(wide, high, d.XR, 0)); c.sync(); look(f'one over all of a screen, {wide}x{high}')
+        print(f'{run} | the client', 'was cut off: ' + str(c.last.get(('wl_display', 'error'))) if c.gone else 'is well'); c.sock.close(); look('the client left')
+        code, said = w.end(); print(f'{run} | ended with {code}'); print('\n'.join('     ' + l[-200:] for l in said.splitlines() if l.startswith('scoot:'))); bad += code not in (0, 143)
+        if first is None: first = seen; continue
+        for (step, i, a), (_, _, b) in zip(first, seen):
+            n, most = apart(a, b); print(f"{step} | screen {i} | {run} from blood cpu: {n} by {most}{'  WRONG' if most > 3 and run != 'rust gpu' else ''}"); bad += most > 3 and run != 'rust gpu'
+    print(f'{bad} wrong'); return bad
+
+
 SCENES = {'steps': steps, 'full': full}
 
 if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
+    if sys.argv[3:] == ['several']: sys.exit(several(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
     if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) for how in ('gpu', 'cpu')); sys.exit(bad > 0)
     if sys.argv[3:] == ['refusals']: bad = refusals(blood, os.environ['REFUSE_SO']); print(f'{bad} wrong'); sys.exit(bad > 0)

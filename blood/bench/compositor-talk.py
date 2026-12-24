@@ -248,10 +248,10 @@ class World:
         r = subprocess.run([self.scoot, 'msg', 'action', *words], env=dict(os.environ, SCOOT_SOCKET=self.dir + '/s'), capture_output=True, text=True)
         if r.returncode: self.note('refused', r.stdout + r.stderr)
 
-    def pixels(self, cursor=False, crop=None):
+    def pixels(self, cursor=False, crop=None, **more):
         """A screenshot as RGB bytes, or the `crop` (x, y, w, h) of it."""
         import base64
-        r = self.ask(type='screenshot', cursor=cursor)
+        r = self.ask(type='screenshot', cursor=cursor, **more)
         data = r.get('png') or r.get('data')
         cut = ['-crop', '%dx%d+%d+%d' % (crop[2], crop[3], crop[0], crop[1])] if crop else []
         return subprocess.run(['magick', 'png:-', *cut, '-alpha', 'off', '-depth', '8', 'rgb:-'], input=base64.b64decode(data), capture_output=True).stdout

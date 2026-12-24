@@ -2,12 +2,13 @@
 """Reads what a card shows, as another program than the one that shows it: the
 framebuffers of all planes, put together here, and the checksum that vkms makes
 of what it sent to the screen. Run by root, next to a compositor.
-    vkms-see.py CARD_DEVICE CARD_NUMBER WIDTH HEIGHT
-A line "see FILE" on stdin writes the pixels to FILE and answers with JSON."""
+    vkms-see.py CARD_DEVICE CARD_NUMBER
+A line "see FILE" on stdin writes the pixels of the screens to FILE0, FILE1 and
+so on, and answers with JSON."""
 import fcntl, json, mmap, os, struct, sys, zlib
 import array
 
-NAME, NUMBER, W, H = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+NAME, NUMBER = sys.argv[1], sys.argv[2]
 card = os.open(NAME, os.O_RDWR | os.O_CLOEXEC)
 try: fcntl.ioctl(card, 0x641f)  # Never to be the one in charge.
 except OSError: pass
@@ -50,7 +51,7 @@ def pixels(frame):
     return w, h, struct.pack('=I', code).decode(), pitch, data[offset:]
 
 
-def together(shown):
+def together(shown, W, H):
     out, fine = bytearray(W * H * 4), {}
     for p in shown:
         w, h, code, pitch, data = pixels(p['FB_ID']); alpha = code[0] == 'A' and p['type'] != 1
@@ -70,7 +71,7 @@ def together(shown):
     return bytes(out), fine
 
 
-def checksum(data, fine):
+def checksum(data, fine, W, H):
     """As vkms makes it: each row in 16 bits a channel, alpha first."""
     crc = 0xffffffff
     for y in range(H):
@@ -83,8 +84,10 @@ def checksum(data, fine):
     return crc ^ 0xffffffff
 
 
-def told():
-    base = f'/sys/kernel/debug/dri/{NUMBER}/crtc-0/crc/'
+def told(nth):
+    """What the kernel says of the nth controller; only vkms and a few others do."""
+    base = f'/sys/kernel/debug/dri/{NUMBER}/crtc-{nth}/crc/'
+    if not os.path.exists(base): return None
     with open(base + 'control', 'w') as f: f.write('auto')
     with open(base + 'data') as f: line = [f.readline() for _ in range(2)][-1]
     return int(line.split()[-1], 16)
@@ -92,10 +95,14 @@ def told():
 
 print('ready', flush=True)
 for line in sys.stdin:
-    out = line.split()[1]; same = False
-    for _ in range(20):
-        before = planes(); data, fine = together(before); crc = told()
-        if planes() == before: same = True; break
-    open(out, 'wb').write(data)
+    out = line.split()[1]; screens = []
+    for crtc in sorted({p['CRTC_ID'] for p in planes()}):
+        same = False; nth = len(screens)
+        for _ in range(20):
+            before = [p for p in planes() if p['CRTC_ID'] == crtc]; W, H = next((p['CRTC_W'], p['CRTC_H']) for p in before if p['type'] == 1)
+            data, fine = together(before, W, H); crc = told(nth)
+            if [p for p in planes() if p['CRTC_ID'] == crtc] == before: same = True; break
+        open(f'{out}{nth}', 'wb').write(data)
+        screens.append({'w': W, 'h': H, 'still': same, 'kernel agrees': crc is None or crc == checksum(data, fine, W, H), 'planes': [{k: p[k] for k in ('id', 'type', 'FB_ID', 'CRTC_X', 'CRTC_Y', 'CRTC_W', 'CRTC_H')} for p in before]})
     held = open(f'/sys/kernel/debug/dri/{NUMBER}/framebuffer').read().count('framebuffer[')
-    print(json.dumps({'still': same, 'frames': held, 'kernel agrees': crc == checksum(data, fine), 'planes': [{k: p[k] for k in ('id', 'type', 'FB_ID', 'CRTC_X', 'CRTC_Y', 'CRTC_W', 'CRTC_H')} for p in before]}), flush=True)
+    print(json.dumps({'frames': held, 'screens': screens}), flush=True)

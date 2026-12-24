@@ -5,11 +5,12 @@
 # screen and seat cannot be reached, by mistake either.
 #   sudo modprobe vkms enable_cursor=1 enable_overlay=1 enable_writeback=1
 #   vkms-room.sh COMMAND...
+# CARD names another card (such as card0), which nobody else may be using.
 # SEATD names seatd. Needs sudo, for the room and the seat; COMMAND has no more
 # rights than this user.
 set -u
-card=
-for c in /sys/class/drm/card[0-9]; do [ "$(basename "$(readlink -f "$c/device/driver" 2> /dev/null)")" = vkms ] || [ -e /sys/devices/faux/vkms/drm/"$(basename "$c")" ] && card=$(basename "$c"); done
+card=${CARD:-}
+[ -n "$card" ] || for c in /sys/class/drm/card[0-9]; do [ "$(basename "$(readlink -f "$c/device/driver" 2> /dev/null)")" = vkms ] || [ -e /sys/devices/faux/vkms/drm/"$(basename "$c")" ] && card=$(basename "$c"); done
 [ -n "$card" ] || { echo "vkms is not loaded" >&2; exit 1; }
 seatd=${SEATD:-$(command -v seatd || ls /nix/store/*-seatd-*/bin/seatd 2> /dev/null | head -1)}
 [ -x "$seatd" ] || { echo "there is no seatd" >&2; exit 1; }
