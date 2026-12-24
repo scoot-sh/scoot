@@ -1,0 +1,432 @@
+/// Where everything in the notification center is: a header, and below it a
+/// window onto groups of entries that may be longer. It knows no surface and no
+/// pixels; places are logical, from the panel's corner, and those of the rows
+/// from the top of the first.
+namespace scootnotify
+
+/// How the panel is to be, as far as it moves anything.
+@derive(Copy)
+pub struct Fit {
+    pub width: i64 = 400
+    pub border: i64 = 1
+    /// No higher than this; 0 is as high as it likes.
+    pub most: i64 = 0
+    /// Held open to this while rows still move.
+    pub least: i64 = 0
+    pub em: f32 = 13.0
+    pub track: f32 = 0.0
+    pub heavy: i64 = 600
+    pub relative: bool = true
+    pub twelve: bool = false
+}
+
+/// The notifications of one app, as places in the history, the newest first.
+@derive(Eq)
+pub struct Group {
+    pub app: str
+    pub entries: Vec<u64> = []
+}
+
+/// The colors of a group.
+@derive(Copy, Eq)
+pub struct Tone {
+    pub accent: scootkit.tile.Color
+    /// What reads on the accent.
+    pub ink: scootkit.tile.Color
+    pub quiet: scootkit.tile.Color
+    pub body: scootkit.tile.Color
+    pub primary: scootkit.tile.Color
+    pub primary_on: scootkit.tile.Color
+}
+
+/// Text on one line.
+@derive(Eq)
+pub struct Words {
+    pub text: str
+    pub x: i64
+    pub y: i64
+}
+
+@derive(Eq)
+pub struct Header {
+    pub title: Words
+    pub news: Option<Words> = .None
+    pub clear: Option<(Rect, Words)> = .None
+    pub knob: Rect
+    /// Do-not-disturb is on.
+    pub on: bool
+    /// What it is about to do, beside a moon.
+    pub status: Option<(Rect, Words)> = .None
+    pub bottom: i64
+}
+
+/// The head of a group, and the block behind all of it.
+@derive(Eq)
+pub struct Head {
+    pub app: str
+    pub block: Rect
+    pub tile: Rect
+    pub letter: str
+    pub name: Words
+    pub count: Words
+    pub entries: u64
+    pub chevron: Rect
+    pub clear: Rect
+    /// Folded, the newest one's summary stands for all.
+    pub peek: Option<Words>
+}
+
+@derive(Eq)
+pub struct Item {
+    pub key: u64
+    pub open: bool
+    pub critical: bool
+    pub summary: str
+    pub title: Block
+    /// As much of the body as is shown.
+    pub words: str
+    pub body: Block
+    pub bar: Option<(Rect, i64)> = .None
+    pub buttons: Vec<Button> = []
+    pub time: Words
+    /// What stands there instead under the pointer.
+    pub go: Words
+    pub dot: Option<Rect> = .None
+    pub badge: Option<Rect> = .None
+    pub dismiss: Rect
+}
+
+@derive(Eq)
+pub enum What {
+    Head(Head)
+    Item(Item)
+    Nothing(Words)
+}
+
+@derive(Eq)
+pub struct Strip {
+    pub rect: Rect
+    pub kind: What
+    pub tone: Tone
+    /// The first is the row itself; the others lie on it.
+    pub targets: Vec<(Target, Rect)> = []
+}
+
+@derive(Eq)
+pub struct Panel {
+    pub width: i64
+    pub height: i64
+    pub header: Header
+    pub tops: Vec<(Target, Rect)>
+    /// The window the rows are seen through.
+    pub window: Rect
+    /// How high the rows are together.
+    pub length: i64 = 0
+    pub rows: Vec<Strip> = []
+    /// The right end of the rows.
+    pub edge: i64
+    /// When a time will read differently.
+    pub stale: Option<u64> = .None
+}
+
+priv const TITLE_ROW: i64 = 28
+priv const CLEAR_BOX: i64 = 24
+priv const CLEAR_PAD: i64 = 10
+priv const SWITCH: i64 = 34
+priv const SWITCH_ROW: i64 = 20
+pub const KNOB: i64 = 14
+priv const STATUS_ROW: i64 = 18
+priv const STATUS_ABOVE: i64 = 4
+priv const MOON_SIDE: i64 = 10
+priv const AFTER_WORDS: i64 = 6
+/// From a block's edge to where its text begins.
+pub const TEXT_AT: i64 = BETWEEN + TILE + TILE_GAP
+priv const HEAD_ROW: i64 = 20
+priv const ICON_BOX: i64 = 22
+priv const PEEK_ROW: i64 = 22
+priv const ITEM_PAD: i64 = 6
+priv const ITEM_LINES: u64 = 2
+priv const META_ABOVE: i64 = 4
+priv const NEW_DOT: i64 = 6
+priv const ITEM_BUTTON_ABOVE: i64 = 8
+priv const ITEM_BUTTON: i64 = 24
+priv const ITEM_BUTTON_PAD: i64 = 10
+priv const ITEM_BUTTONS: u64 = 3
+/// How far a row's fill reaches past its text.
+priv const ROW_INSET: i64 = 6
+priv const EMPTY_ROW: i64 = 72
+priv const LEAST_WINDOW: i64 = 48
+
+priv const TITLE: str = "Notifications"
+priv const EMPTY: str = "No notifications"
+
+/// The groups of a history, in `order` as far as they were there before: what
+/// is new comes first, but nothing changes places while it is looked at.
+pub fn grouped(past: [Entry], mut order: Vec<str>) -> Vec<Group> {
+    let all: Vec<Group> = []
+    let i = past.len()
+    while i > 0 {
+        i -= 1
+        if all.find_index({ g => g.app == past[i].note.app }) is .Some(k) { all[k].entries.push(i) } else { all.push(Group { app: past[i].note.app.clone(), entries: [i] }) }
+    }
+    let sorted: Vec<Group> = []
+    let at: u64 = 0
+    while at < all.len() {
+        if order.any({ a => a == all[at].app }) { at += 1 } else if all.try_remove(at) is .Some(g) { sorted.push(g) }
+    }
+    for a in order { if all.find_index({ g => g.app == a }) is .Some(k) { if all.try_remove(k) is .Some(g) { sorted.push(g) } } }
+    order.clear()
+    for g in sorted { order.push(g.app.clone()) }
+    sorted
+}
+
+/// What a group is called; some senders do not say who they are.
+priv fn called(app: str) -> str { if app.trim() == "" { "Notification" } else { app.clone() } }
+
+/// How wide bold letters are, not yet rounded.
+priv fn bold<L: Letters>(mut l: L, text: [u8], em: f32, heavy: i64, track: f32) -> f32 {
+    let (pen, at): (f32, u64) = (0.0, 0)
+    while at < text.len() { pen += l.step(scootkit.text.next_char(text, mut at), em, Style { bold: true }, heavy) }
+    pen.ceil() + track * scootui.draw.text.count(text).to_f32()
+}
+
+/// A summary as far as it fits, with dots if that is not all.
+priv fn cut_title<L: Letters>(mut l: L, text: str, f: Fit, room: i64) -> str {
+    if bold(mut l, text, f.em, f.heavy, f.track).round() <= room.to_f32() { return text.clone() }
+    let left = room - l.step(DOTS, f.em, Style { bold: true }, f.heavy).ceil().to_i64() - std.f32.max(f.track, 0.0).ceil().to_i64()
+    if left < 0 { return "" }
+    let (pen, at): (f32, u64) = (0.0, 0)
+    while at < text.len() {
+        let here = at
+        pen += l.step(scootkit.text.next_char(text, mut at), f.em, Style { bold: true }, f.heavy) + f.track
+        if pen.round() > left.to_f32() { return "${text[..here]}…" }
+    }
+    "${text}…"
+}
+
+/// The sizes of text and where its blocks stand, worked out once.
+priv struct Plan {
+    f: Fit
+    block_x: i64
+    block_w: i64
+    x: i64
+    right: i64
+    text_x: i64
+    em: Line
+    small: f32
+    meta: Line
+    label: f32
+    arrow: str
+    now: u64
+    times: Vec<u64> = []
+}
+
+/// The panel of `groups`, colored by `tones`. `fresh` keeps its dot, though it
+/// was seen.
+pub fn panel<L: Letters>(past: [Entry], groups: [Group], tones: [Tone], folded: [str], fresh: [u64], status: Status, hours: Option<Hours>, f: Fit, mut l: L, now: u64) -> Panel needs { Zone } {
+    let width = std.num.max(f.width, 2 * (f.border + BETWEEN + BETWEEN) + TILE + TILE_GAP + 2 * ICON_BOX + 2 * BETWEEN)
+    let (small, label) = (foot_size(f.em), label_size(f.em))
+    let arrow = if l.has(0x2192) { "→" } else if l.has(0x203a) { "›" } else { ">" }
+    let block_x = f.border + BETWEEN
+    let block_w = width - 2 * block_x
+    let p = Plan { f, block_x, block_w, x: block_x + BETWEEN, right: block_x + block_w - BETWEEN, text_x: block_x + TEXT_AT, em: line(mut l, f.em), small, meta: line(mut l, small), label, arrow, now }
+    let unseen: u64 = 0
+    for g in groups { for i in g.entries { if !past[i].seen { unseen += 1 } } }
+    let (header, tops) = p.header(unseen, groups.len() > 0, status, hours, mut l)
+    let window_top = header.bottom + BETWEEN
+    let rows: Vec<Strip> = []
+    let y: i64 = 0
+    for i in 0..groups.len() {
+        if i > 0 { y += BETWEEN }
+        y = p.group(past, groups[i], tones[i], folded.any({ a => a == groups[i].app }), fresh, y, mut l, mut rows)
+    }
+    if rows.len() == 0 {
+        let room = p.right - p.x
+        let words = Words { text: EMPTY, x: p.x + scootui.draw.geom.less(room, measure(mut l, EMPTY, f.em)) / 2, y: p.em.centred(0, EMPTY_ROW) }
+        rows.push(Strip { rect: Rect { x: p.x, y: 0, w: room, h: EMPTY_ROW }, kind: .Nothing(words), tone: PLAIN })
+        y = EMPTY_ROW
+    }
+    let below = BETWEEN + f.border
+    let height = std.num.max(window_top + y + below, if f.most > 0 { std.num.min(f.least, f.most) } else { f.least })
+    // However low the screen, something of the rows is seen.
+    if f.most > 0 { height = std.num.min(height, std.num.max(f.most, window_top + std.num.min(LEAST_WINDOW, y) + below)) }
+    Panel {
+        width, height, header, tops,
+        window: Rect { x: f.border, y: window_top, w: width - 2 * f.border, h: height - window_top - below },
+        length: y, rows, edge: p.right, stale: soonest(p.times),
+    }
+}
+
+priv const BLACK: scootkit.tile.Color = scootkit.tile.Color { r: 0, g: 0, b: 0 }
+priv const PLAIN: Tone = Tone { accent: BLACK, ink: BLACK, quiet: BLACK, body: BLACK, primary: BLACK, primary_on: BLACK }
+
+priv fn Plan.header<L: Letters>(p: Plan, unseen: u64, any: bool, status: Status, hours: Option<Hours>, mut l: L) -> (Header, Vec<(Target, Rect)>) needs { Zone } {
+    let top = p.f.border + PAD
+    let knob = Rect { x: p.right - SWITCH, y: top + (TITLE_ROW - SWITCH_ROW) / 2, w: SWITCH, h: SWITCH_ROW }
+    let h = Header { title: Words { text: TITLE, x: p.x, y: p.em.centred(top, TITLE_ROW) }, knob, on: status.on, bottom: top + TITLE_ROW }
+    if unseen > 0 { h.news = .Some(Words { text: "${unseen} new", x: p.x + bold(mut l, TITLE, p.f.em, 700, 0.0).to_i64() + 8, y: p.meta.centred(top, TITLE_ROW) }) }
+    let tops: Vec<(Target, Rect)> = []
+    if any {
+        let w = measure(mut l, CLEAR_ALL, p.label) + 2 * CLEAR_PAD
+        let r = Rect { x: std.num.max(knob.x - 8 - w, 0), y: top + (TITLE_ROW - CLEAR_BOX) / 2, w, h: CLEAR_BOX }
+        h.clear = .Some((r, Words { text: CLEAR_ALL, x: r.x + CLEAR_PAD, y: line(mut l, p.label).centred(r.y, CLEAR_BOX) }))
+        tops.push((.ClearAll, r))
+    }
+    tops.push((.Dnd, knob))
+    if says(status, hours, p.now, p.f.twelve) is .Some(text) {
+        let y = h.bottom + STATUS_ABOVE
+        let x = p.x + MOON_SIDE + AFTER_WORDS
+        h.status = .Some((Rect { x: p.x, y: y + (STATUS_ROW - MOON_SIDE) / 2, w: MOON_SIDE, h: MOON_SIDE }, Words { text: cut_to(mut l, text, p.small, p.right - x), x, y: p.meta.centred(y, STATUS_ROW) }))
+        h.bottom = y + STATUS_ROW
+    }
+    (h, tops)
+}
+
+/// What the header says of do-not-disturb.
+priv fn says(s: Status, hours: Option<Hours>, now: u64, twelve: bool) -> Option<str> needs { Zone } {
+    if s.on {
+        let .Some(until) = s.until else { return .Some("Do not disturb is on") }
+        let at = time_of((std.num.max(until, 0) * 1000).to_u64(), now, twelve)
+        return .Some(if s.because == .Schedule { "Quiet hours until ${at}" } else { "Do not disturb until ${at}" })
+    }
+    let .Some(h) = hours else { return .None }
+    let out: Vec<u8> = []
+    out.push_str("Quiet hours ")
+    push_minutes(mut out, h.from)
+    out.push_str("–")
+    push_minutes(mut out, h.to)
+    .Some(std.text.from_utf8_lossy(out))
+}
+
+/// Lays out one group from `y` on; says where it ends.
+priv fn Plan.group<L: Letters>(mut p: Plan, past: [Entry], g: Group, tone: Tone, folded: bool, fresh: [u64], y: i64, mut l: L, mut rows: Vec<Strip>) -> i64 needs { Zone } {
+    let top = y + BETWEEN
+    let room = p.right - p.text_x
+    let clear = Rect { x: p.right + 4 - ICON_BOX, y: top + (HEAD_ROW - ICON_BOX) / 2, w: ICON_BOX, h: ICON_BOX }
+    let chevron = clear.moved(0 - ICON_BOX - 2, 0)
+    let count = "${g.entries.len()}"
+    let name = cut_to(mut l, called(g.app), p.small, std.num.max(chevron.x - p.text_x - 8 - AFTER_WORDS - measure(mut l, count, p.small), 0))
+    let stands = p.meta.centred(top, HEAD_ROW)
+    let rect = Rect { x: p.text_x - ROW_INSET, y: top - ROW_INSET, w: room + 2 * ROW_INSET, h: HEAD_ROW + ROW_INSET }
+    let peek: Option<Words> = .None
+    if folded {
+        let text = joined(past[g.entries[0]].note.summary)
+        if g.entries.len() > 1 { text.push(" · ${g.entries.len() - 1} more") }
+        peek = .Some(Words { text: cut_to(mut l, text, p.f.em, room), x: p.text_x, y: p.em.centred(top + HEAD_ROW, PEEK_ROW) })
+        rect.h += PEEK_ROW
+    }
+    let count_x = p.text_x + measure(mut l, name, p.small) + AFTER_WORDS
+    let at = rows.len()
+    rows.push(Strip {
+        rect, tone, targets: [(.Group(g.app.clone()), rect), (.GroupClear(g.app.clone()), clear)],
+        kind: .Head(Head {
+            app: g.app.clone(), block: Rect { x: p.block_x, y, w: p.block_w, h: 0 }, tile: Rect { x: p.x, y: top, w: TILE, h: TILE }, letter: letter_of(g.app),
+            name: Words { text: name, x: p.text_x, y: stands }, count: Words { text: count, x: count_x, y: stands }, entries: g.entries.len(), chevron, clear, peek,
+        }),
+    })
+    let next = rect.bottom()
+    if !folded { for i in g.entries {
+        rows.push(p.item(past[i], tone, !past[i].seen || fresh.any({ k => k == past[i].key }), next, mut l))
+        next = rows[rows.len() - 1].rect.bottom()
+    } }
+    let end = std.num.max(next + BETWEEN - ITEM_PAD, top + TILE + BETWEEN)
+    if std.mem.replace(mut rows[at].kind, .Nothing(Words { text: "", x: 0, y: 0 })) is .Head(h) {
+        let whole = h
+        whole.block.h = end - y
+        rows[at].kind = .Head(whole)
+    }
+    end
+}
+
+priv fn Plan.item<L: Letters>(mut p: Plan, e: Entry, tone: Tone, news: bool, top: i64, mut l: L) -> Strip needs { Zone } {
+    let (x, w) = (p.text_x, p.right - p.text_x)
+    let critical = e.note.urgency == .Critical
+    let y = top + ITEM_PAD
+    let summary = cut_title(mut l, joined(e.note.summary), p.f, w - ICON_BOX)
+    let title = Block { rows: [Row { from: 0, to: summary.len() }], x, y: y + p.em.base(), pitch: p.em.pitch }
+    let dismiss = Rect { x: p.right + 4 - ICON_BOX, y: y + p.em.pitch / 2 - ICON_BOX / 2, w: ICON_BOX, h: ICON_BOX }
+    y += p.em.pitch
+    let body = Block { x, y: y + p.em.base(), pitch: p.em.pitch }
+    rows(mut l, e.note.body, [], Setting { em: p.f.em, room: w, most: ITEM_LINES }, mut body.rows)
+    y += body.rows.len().to_i64() * p.em.pitch
+    let shown = if body.rows.len() > 0 { body.rows[body.rows.len() - 1].to } else { 0 }
+    let bar: Option<(Rect, i64)> = .None
+    if e.note.value is .Some(v) {
+        y += BAR_ABOVE
+        bar = .Some((Rect { x, y, w, h: BAR }, v.to_i64()))
+        y += BAR
+    }
+    let targets: Vec<(Target, Rect)> = []
+    let row: Vec<Button> = []
+    if e.tie is .Open { actions, .. } {
+        let next = x
+        for a in actions {
+            if a.key == "default" || row.len() == ITEM_BUTTONS || next >= p.right { continue }
+            if row.len() == 0 { y += ITEM_BUTTON_ABOVE }
+            let wide = std.num.max(std.num.min(measure(mut l, a.label, p.label) + 2 * ITEM_BUTTON_PAD, p.right - next), 1)
+            let r = Rect { x: next, y, w: wide, h: ITEM_BUTTON }
+            row.push(Button { key: a.key.clone(), rect: r, label: cut_to(mut l, a.label, p.label, std.num.max(wide - 2 * ITEM_BUTTON_PAD, 1)) })
+            targets.push((.Action { key: e.key, action: a.key.clone() }, r))
+            next += wide + BUTTON_GAP
+        }
+        if row.len() > 0 { y += ITEM_BUTTON }
+    }
+    y += META_ABOVE
+    let high = std.num.max(p.meta.pitch, if critical { BADGE } else { 0 })
+    let side = if critical { BADGE } else { NEW_DOT }
+    let mark = Rect { x, y: y + (high - side) / 2, w: side, h: side }
+    let from = if critical || news { x + side + AFTER_WORDS } else { x }
+    let said = ""
+    if p.f.relative {
+        let (text, next) = age(e.created, p.now, p.f.twelve)
+        said = text
+        if next is .Some(at) { p.times.push(at) }
+    } else { said = time_of(e.created, p.now, p.f.twelve) }
+    let stands = p.meta.centred(y, high)
+    let time = Words { text: cut_to(mut l, said, p.small, p.right - from), x: from, y: stands }
+    // There is no window behind what the daemon itself says.
+    let go = if is_own(e.note.app) { said } else { "Go to ${called(e.note.app)} ${p.arrow}" }
+    y += high
+    let rect = Rect { x: x - ROW_INSET, y: top, w: w + 2 * ROW_INSET, h: y + ITEM_PAD - top }
+    targets.insert(0, (.Entry(e.key), rect)) ?? ()
+    targets.push((.Dismiss(e.key), dismiss))
+    Strip { rect, tone, targets, kind: .Item(Item {
+        key: e.key, open: e.open(), critical, summary, title, words: e.note.body[..shown].clone(), body, bar, buttons: row, time,
+        go: Words { text: cut_to(mut l, go, p.small, p.right - from), x: from, y: stands },
+        dot: if news && !critical { .Some(mark) } else { .None }, badge: if critical { .Some(mark) } else { .None }, dismiss,
+    }) }
+}
+
+/// How far the rows can be scrolled.
+pub fn Panel.reach(p: Panel) -> i64 { std.num.max(p.length - p.window.h, 0) }
+
+/// What the keyboard can go to, line by line; the first is the header.
+pub fn Panel.lines(p: Panel) -> Vec<Vec<Target>> {
+    let all: Vec<Vec<Target>> = [p.tops.map({ t => t.0.clone() })]
+    for r in p.rows { all.push(r.targets.map({ t => t.0.clone() })) }
+    all
+}
+
+/// Where to scroll from `now` for the row of `t` to be seen.
+pub fn Panel.toward(p: Panel, t: Target, now: i64) -> i64 {
+    let .Some(i) = p.rows.find_index({ r => r.targets.any({ o => o.0 == t }) }) else { return now }
+    let r = p.rows[i].rect
+    std.num.min(if r.y < now { r.y } else if r.bottom() > now + p.window.h { r.bottom() - p.window.h } else { now }, p.reach())
+}
+
+/// What is at `x`, `y`.
+pub fn Panel.hit(p: Panel, x: i64, y: i64, scroll: i64) -> Option<Target> {
+    for t in p.tops { if on(t.1, x, y) { return .Some(t.0.clone()) } }
+    if !on(p.window, x, y) { return .None }
+    let down = y - p.window.y + scroll
+    let .Some(i) = p.rows.find_index({ r => on(r.rect, x, down) }) else { return .None }
+    let all = p.rows[i].targets
+    for k in 1..std.num.max(all.len(), 1) { if on(all[k].1, x, down) { return .Some(all[k].0.clone()) } }
+    if all.len() > 0 { .Some(all[0].0.clone()) } else { .None }
+}
+
+/// What a row is, however it looks: a head by its app, an item by its key.
+@derive(Eq)
+pub enum Name { Head(str), Item(u64), None }
+
+pub fn Strip.name(s: Strip) -> Name { match s.kind { .Head(h) => .Head(h.app.clone()), .Item(i) => .Item(i.key), .Nothing(_) => .None } }

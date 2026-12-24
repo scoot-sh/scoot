@@ -28,3 +28,24 @@ pub fn bell_from(bells: [BellSpot], output: Option<str>, one_output: bool, corne
     let up = if corner.edge == .Top { bottom + margin[0] } else { top - margin[2] - height }
     .Some(Spot { x: x - left.to_f64(), y: y - up.to_f64() })
 }
+
+/// Where the middle of the bell is across its output, and how wide that is, for
+/// something that hangs on the same edge as the bar.
+pub fn bell_across(bells: [BellSpot], output: Option<str>, one_output: bool, edge: Edge) -> Option<(i64, i64)> {
+    let i = if output is .Some(name) { bells.find_index({ b => b.output == .Some(name.clone()) }) } else if one_output && bells.len() == 1 { Option<u64>.Some(0) } else { Option<u64>.None }
+    let .Some(k) = i else { return .None }
+    let b = bells[k]
+    let .Some((w, h)) = b.size else { return .None }
+    if (2 * (b.bar.y - b.origin.1 + b.bar.h / 2) < h) != (edge == .Top) { return .None }
+    let x = b.bell.x - b.origin.0 + b.bell.w / 2
+    if x < 0 || x > w { .None } else { .Some((x, w)) }
+}
+
+/// The side margin that puts something `width` wide under `center`, as far as
+/// the screen's own margin lets it.
+pub fn under(center: i64, across: i64, margin: i64, width: i64, left: bool) -> Option<i64> {
+    let room = across - 2 * margin - width
+    if room < 0 { return .None }
+    let x = std.num.clamp(center - width / 2, margin, margin + room)
+    .Some(if left { x } else { across - x - width })
+}

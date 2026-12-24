@@ -85,16 +85,22 @@ pub struct Scene {
 }
 
 /// A shadow table for one corner radius.
-priv struct Cast { blur: i64, radius: i64, table: scootui.draw.layer.Shadow }
+priv struct Cast { blur: i64, drop: i64, alpha: u32, radius: i64, table: scootui.draw.layer.Shadow }
 
 /// What painting needs and keeps.
 pub struct Brush {
     pub text: scootui.draw.text.Text
     priv casts: Vec<Cast> = []
     priv words: Vec<u8> = []
+    /// The moon is the first.
+    priv arts: scootkit.art.Arts
 }
 
-pub fn Brush.new(move text: scootui.draw.text.Text) -> Brush { Brush { text: move text } }
+pub fn Brush.new(move text: scootui.draw.text.Text) -> Brush {
+    let arts = scootkit.art.Arts.new()
+    let _ = arts.add(scootkit.art.MOON) ?? 0
+    Brush { text: move text, arts }
+}
 
 /// Forgets the shadows: another look or scale has others.
 pub fn Brush.fresh(mut b: Brush) { b.casts.clear() }
@@ -137,9 +143,9 @@ pub fn Shade.room(s: Shade) -> [i64; 4] {
     r
 }
 
-priv fn Brush.cast(mut b: Brush, blur: i64, drop: i64, alpha: u32, radius: i64) -> u64 {
-    if b.casts.find_index({ c => c.blur == blur && c.radius == radius }) is .Some(i) { return i }
-    b.casts.push(Cast { blur, radius, table: scootui.draw.layer.Shadow.new(blur, drop, alpha, radius) })
+pub fn Brush.cast(mut b: Brush, blur: i64, drop: i64, alpha: u32, radius: i64) -> u64 {
+    if b.casts.find_index({ c => c.blur == blur && c.drop == drop && c.alpha == alpha && c.radius == radius }) is .Some(i) { return i }
+    b.casts.push(Cast { blur, drop, alpha, radius, table: scootui.draw.layer.Shadow.new(blur, drop, alpha, radius) })
     b.casts.len() - 1
 }
 
@@ -291,7 +297,7 @@ priv struct Hand {
     ink: scootkit.tile.Color
 }
 
-priv fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) {
+pub fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) {
     for i in 0..t.rows.len() {
         let row = t.rows[i]
         let y = lens.row(card.y + t.y + i.to_i64() * t.pitch)
@@ -341,21 +347,24 @@ priv fn Scene.has_tile(s: Scene, id: u32) -> bool { s.art.any { a => a.id == id 
 priv fn Brush.tile(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, corner: i64, slot: scootui.draw.geom.Rect) {
     let c = s.stack.cards[i]
     let w = s.wear[i]
-    if c.icon.w == TILE {
-        let reach = lens.px(GLOW)
-        let inset = std.num.min(lens.px(GLOW_INSET), slot.w / 2)
-        let box = scootui.draw.geom.Rect { x: slot.x + inset, y: slot.y + inset, w: slot.w - 2 * inset, h: slot.h - 2 * inset }
-        let r = rounded(box, scootui.draw.geom.less(lens.px(std.num.min(TILE_RADIUS, corner)), inset))
-        let k = b.cast(reach, 0, if l.is_light() { 120 } else { 191 }, r.radius)
-        on.halo(b.casts[k].table, r, reach, w.accent)
-    }
+    if c.icon.w == TILE { b.glow(mut on, l, lens, corner, slot, w.accent) }
     for a in s.art { if a.id == c.id { if a.tile is .Some(p) { return on.shrink(p, slot.x, slot.y, slot.w) } } }
     on.fill(rounded(slot, lens.px(std.num.min(TILE_RADIUS, corner))), solid(w.accent))
     b.centred(mut on, w.letter, lens.em(l.font_size.to_f32()), slot, w.ink)
 }
 
+/// The light in the app's color around a tile.
+pub fn Brush.glow(mut b: Brush, mut on: scootui.draw.layer.Layer, l: Look, lens: Lens, corner: i64, slot: scootui.draw.geom.Rect, color: scootkit.tile.Color) {
+    let reach = lens.px(GLOW)
+    let inset = std.num.min(lens.px(GLOW_INSET), slot.w / 2)
+    let box = scootui.draw.geom.Rect { x: slot.x + inset, y: slot.y + inset, w: slot.w - 2 * inset, h: slot.h - 2 * inset }
+    let r = rounded(box, scootui.draw.geom.less(lens.px(std.num.min(TILE_RADIUS, corner)), inset))
+    let k = b.cast(reach, 0, if l.is_light() { 120 } else { 191 }, r.radius)
+    on.halo(b.casts[k].table, r, reach, color)
+}
+
 /// A bold letter in the middle of `box`.
-priv fn Brush.centred(mut b: Brush, mut on: scootui.draw.layer.Layer, letter: str, em: f32, box: scootui.draw.geom.Rect, ink: scootkit.tile.Color) {
+pub fn Brush.centred(mut b: Brush, mut on: scootui.draw.layer.Layer, letter: str, em: f32, box: scootui.draw.geom.Rect, ink: scootkit.tile.Color) {
     let run = face(em, 700)
     let wide = b.text.measure(letter, run)
     let y = box.y + b.text.baseline(em, box.h)

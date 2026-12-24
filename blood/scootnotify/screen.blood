@@ -18,7 +18,7 @@ priv struct Sprite {
 }
 
 /// What a click asked for, while the compositor makes the token for it.
-priv struct Click { id: u32, key: str, serial: u32, until: u64 }
+priv struct Click { wish: Wish, surface: u32, serial: u32, until: u64 }
 
 /// What the surface was asked to be.
 @derive(Copy, Eq)
@@ -58,6 +58,8 @@ pub struct Screen {
     pub map: Option<Map> = .None
     pub bells: Vec<BellSpot> = []
     clicks: Vec<Click> = []
+    /// The notification center.
+    pub pane: Pane
     warned: bool = false
     pub warnings: Vec<str> = []
 }
@@ -75,13 +77,13 @@ priv const RELABEL_LEAST: u64 = 250
 pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { Blind } {
     let sh = try {
         let socket = scootui.shell.connect()?
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true }, scootui.keyboard.Keyboard.new(std.os.env("LANG") ?? "C"))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true, codes: true }, scootui.keyboard.Keyboard.none())?
     } catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
     if !sh.can_draw() || !sh.can_layer() { fail Blind { why: "no layer surface to draw on: headless" } }
     let found = try { font_for(font, look)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
     let s = Screen {
         sh, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(scootui.draw.text.Text.none()),
-        scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] },
+        scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] }, pane: Pane.new(),
     }
     s.say_font()
     s.dress()
@@ -124,6 +126,7 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
     s.scene.art.clear()
     s.stale = true
     s.refused = false
+    s.dress_center()
 }
 
 /// What follows from settings and look together.
@@ -154,6 +157,7 @@ pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.s
 }
 
 priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    if s.center_hears(news, now, mut wishes) { return }
     match news {
         .Output(_) | .OutputGone(_) => {
             if s.surface == 0 && s.sh.outputs.len() > 0 && s.refused {
@@ -204,9 +208,7 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
             let wish = if down { s.grip.down(button, s.scene.hover, s.sh.pressed(), s.sh.stamp()) } else { s.grip.up(button, s.scene.stack, s.sh.stamp()) }
             if !down { s.drag(.None) }
             if wish is .Some(w) {
-                if w is .Click { id, key, serial } {
-                    if s.clicks.len() < MAX_CLICKS { s.clicks.push(Click { id, key: key.clone(), serial, until: 0 }) }
-                } else { wishes.push(w.clone()) }
+                if w is .Click { id, key, serial } { s.queue(.Act { id, key: key.clone(), token: "" }, s.surface, serial) } else { wishes.push(w.clone()) }
             }
             s.point(now)
         }
@@ -261,10 +263,13 @@ priv fn Screen.lens(s: Screen) -> Lens {
     l
 }
 
+/// Has a wish wait for the token of the press numbered `serial`.
+pub fn Screen.queue(mut s: Screen, move wish: Wish, surface: u32, serial: u32) { if s.clicks.len() < MAX_CLICKS { s.clicks.push(Click { wish: move wish, surface, serial, until: 0 }) } }
+
 /// Asks for a token for each click, one after another, and passes them on.
 priv fn Screen.answer_clicks(mut s: Screen, now: u64, mut wishes: Vec<Wish>) {
     while s.clicks.len() > 0 {
-        if s.clicks[0].until == 0 && s.surface != 0 && s.sh.ask_token(s.surface, s.clicks[0].serial) {
+        if s.clicks[0].until == 0 && s.sh.find(s.clicks[0].surface) is .Some(_) && s.sh.ask_token(s.clicks[0].surface, s.clicks[0].serial) {
             s.clicks[0].until = now + TOKEN
             return
         }
@@ -272,7 +277,7 @@ priv fn Screen.answer_clicks(mut s: Screen, now: u64, mut wishes: Vec<Wish>) {
         if token is .None && s.clicks[0].until > now { return }
         s.sh.drop_token()
         let .Some(c) = s.clicks.try_remove(0) else { return }
-        wishes.push(.Act { id: c.id, key: c.key.clone(), token: token ?? "" })
+        wishes.push(c.wish.with(token ?? ""))
     }
 }
 
@@ -296,8 +301,8 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
     s.stale = false
     if desk.cards.len() == 0 && s.surface == 0 { return }
     if fresh.len() > 0 { s.refused = false }
-    if desk.cards.len() > 0 && !s.brush.text.is_open() {
-        try { s.brush = Brush.new(scootui.draw.text.Text.in_weights(s.found.path, [400, s.closet.look.title_weight, 700])?) } catch { scootui.draw.font.Unusable { why } => {
+    if desk.cards.len() > 0 {
+        try { s.letters()? } catch { scootui.draw.font.Unusable { why } => {
             if !s.warned { s.warnings.push("cannot draw the cards, no font (${why}); they wait for one") }
             s.warned = true
             return
@@ -331,6 +336,17 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
     s.point(now)
 }
 
+/// Reads the font, if that is not done.
+pub fn Screen.letters(mut s: Screen) needs { std.sys.Host } fails { scootui.draw.font.Unusable } {
+    if !s.brush.text.is_open() { s.brush = Brush.new(scootui.draw.text.Text.in_weights(s.found.path, [400, s.closet.look.title_weight, 700])?) }
+}
+
+/// Reads the icon themes, if that is not done or long ago.
+pub fn Screen.read_themes(mut s: Screen, now: u64) needs { std.sys.Host } {
+    if s.themes is .Some((_, at)) && now - std.num.min(at, now) > THEMES_LAST { s.themes = .None }
+    if s.themes is .None { s.themes = .Some((scootui.draw.theme.Themes.read(s.closet.look.icons), now)) }
+}
+
 priv fn Screen.worn(s: Screen) -> Dress {
     let l = s.closet.look
     Dress {
@@ -351,8 +367,7 @@ priv fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32], no
             continue
         }
         let .Some(i) = desk.card(c.id) else { continue }
-        if s.themes is .Some((_, at)) && now - std.num.min(at, now) > THEMES_LAST { s.themes = .None }
-        if s.themes is .None { s.themes = .Some((scootui.draw.theme.Themes.read(s.closet.look.icons), now)) }
+        s.read_themes(now)
         if s.themes is .Some((t, _)) { s.scene.art.push(portray(c.id, desk.cards[i].note, t, s.scale)) }
         news = true
     }
@@ -379,8 +394,11 @@ priv fn Screen.bell(s: Screen, width: i64, height: i64) -> Option<Spot> {
     .Some(Spot { x: at.x - s.moves.room[3].to_f64(), y: at.y - s.moves.room[0].to_f64() })
 }
 
+/// The gap to the screen's edges.
+pub fn Screen.margin(s: Screen) -> i64 { if s.c.margin is .Some(m) { m.to_i64() } else { std.num.min(s.gap, 128) } }
+
 priv fn Screen.margins(s: Screen) -> [i64; 4] {
-    let margin = if s.c.margin is .Some(m) { m.to_i64() } else { std.num.min(s.gap, 128) }
+    let margin = s.margin()
     let out: [i64; 4] = [0; 4]
     for i in 0..4 { out[i] = std.num.max(margin - s.moves.room[i], 0) }
     out
@@ -430,13 +448,19 @@ priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys } {
     if s.surface != 0 { s.sh.close(s.surface) }
     s.surface = 0
     s.forget_surface()
-    s.brush = Brush.new(scootui.draw.text.Text.none())
-    s.themes = .None
+    if s.pane.surface == 0 { s.rest() }
     s.scene.stack = Stack { width: 0 }
     s.scene.wear = []
     s.scene.said = []
     s.scene.art = []
     s.map = .None
+}
+
+/// Gives back what only drawing needs.
+pub fn Screen.rest(mut s: Screen) {
+    s.brush = Brush.new(scootui.draw.text.Text.none())
+    s.themes = .None
+    s.band = scootui.draw.layer.blank(0, 0)
 }
 
 priv fn Screen.forget_surface(mut s: Screen) {

@@ -73,6 +73,9 @@ pub fn Closet.accent(c: Closet, n: Note) -> scootkit.tile.Color {
     if h == scootkit.hue.NONE { c.look.accent } else { c.apps.of(h) }
 }
 
+/// The color of an app by its hue.
+pub fn Closet.of(c: Closet, hue: u32) -> scootkit.tile.Color { c.apps.of(hue) }
+
 /// The colors of a card whose text begins `text_x` into its fill.
 pub fn Closet.wear(c: Closet, n: Note, text_x: i64, width: i64) -> Wear {
     let l = c.look

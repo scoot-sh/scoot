@@ -26,6 +26,9 @@ pub struct Wants {
     pub touch: bool = false
     pub activation: bool = false
     pub idle: bool = false
+    /// `News.Key` has the kernel's number of a key instead of its keysym, and
+    /// no keymap is read.
+    pub codes: bool = false
 }
 
 @derive(Copy, Eq, Show)

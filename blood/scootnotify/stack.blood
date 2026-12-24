@@ -168,7 +168,7 @@ priv const TOGETHER_MS: u64 = 5000
 
 /// The height of a line of text, and where in it the letters stand.
 @derive(Copy)
-priv struct Line {
+pub struct Line {
     above: i64
     below: i64
     pitch: i64
@@ -180,10 +180,10 @@ priv fn line<L: Letters>(mut l: L, em: f32) -> Line {
     Line { above, below, pitch: std.num.max((em * 1.18 + 4.0).ceil().to_i64(), above + below) }
 }
 
-priv fn Line.base(m: Line) -> i64 { (m.pitch + m.above - m.below) / 2 }
+pub fn Line.base(m: Line) -> i64 { (m.pitch + m.above - m.below) / 2 }
 
 /// Where letters stand that are centred between `y` and `y + h`.
-priv fn Line.centred(m: Line, y: i64, h: i64) -> i64 { y + (h + m.above - m.below) / 2 }
+pub fn Line.centred(m: Line, y: i64, h: i64) -> i64 { y + (h + m.above - m.below) / 2 }
 
 pub fn foot_size(em: f32) -> f32 { em * 11.0 / 13.0 }
 pub fn label_size(em: f32) -> f32 { em * 12.0 / 13.0 }

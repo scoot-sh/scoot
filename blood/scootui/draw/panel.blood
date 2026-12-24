@@ -255,7 +255,7 @@ priv fn tap(f: i64, len: i64) -> Tap {
     Tap { at, next, share: if at == next { 0 } else { (f >> 8 & 0xff).to_u32() } }
 }
 
-priv fn Layer.over(mut l: Layer, at: i64, pixel: u32, alpha: u32) {
+pub fn Layer.over(mut l: Layer, at: i64, pixel: u32, alpha: u32) {
     let at = at.to_u64()
     l.pixels.put_u32_le(at, laid(std.bytes.load_u32_le(l.pixels, at), if alpha == 255 { pixel } else { dimmed(pixel, alpha) }))
 }

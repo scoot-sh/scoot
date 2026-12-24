@@ -28,3 +28,16 @@ priv fn of_name(name: str, themes: scootui.draw.theme.Themes, side: i64) -> Opti
     let .Some(path) = themes.find(name, side) else { return .None }
     scootui.draw.theme.load(path, side)
 }
+
+/// The entry whose picture stands for a group: the newest with any.
+pub fn source_of(past: [Entry], g: Group) -> Option<u64> {
+    for i in g.entries { if past[i].note.icon is .Name(_) | .Path(_) || past[i].note.entry.trim() != "" { return .Some(i) } }
+    .None
+}
+
+pub fn emblem(n: Note, themes: scootui.draw.theme.Themes, scale: i64) -> Option<scootui.draw.layer.Picture> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let side = tile_side(scale)
+    let own = drawn(n.icon, themes, side)
+    if own is .Some(_) || n.icon is .Path(_) || n.entry == "" { return own }
+    of_name(scootui.draw.theme.entry_icon(n.entry) ?? n.entry, themes, side)
+}

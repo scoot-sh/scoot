@@ -10,6 +10,18 @@ pub enum Wish {
     Click { id: u32, key: str, serial: u32 }
     /// The same, with the token that lets the app raise its window.
     Act { id: u32, key: str, token: str }
+    /// Something in the center.
+    Past(Plea)
+}
+
+/// The same wish with the token it waited for.
+pub fn Wish.with(w: Wish, token: str) -> Wish {
+    match w {
+        .Act { id, key, .. } => .Act { id, key: key.clone(), token: token.clone() }
+        .Past(.Visit { key, .. }) => .Past(.Visit { key, token: token.clone() })
+        .Past(.Act { key, action, .. }) => .Past(.Act { key, action: action.clone(), token: token.clone() })
+        _ => w.clone()
+    }
 }
 
 @derive(Copy)

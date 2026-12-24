@@ -51,7 +51,7 @@ priv fn drop_descriptor(mut sh: Shell) needs { std.os.Libc } {
 
 priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb } {
     match e.opcode {
-        0 => keymap(mut sh, sh.wire.word(e, 0), sh.wire.word(e, 1).to_u64())
+        0 => if sh.wants.codes { drop_descriptor(mut sh) } else { keymap(mut sh, sh.wire.word(e, 0), sh.wire.word(e, 1).to_u64()) }
         1 => {
             sh.repeat.stop()
             sh.keyboard.leave()
@@ -64,7 +64,12 @@ priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Lib
         2 => unfocus(mut sh)
         3 => {
             let (code, state) = (sh.wire.word(e, 2), sh.wire.word(e, 3))
-            if state == 0 {
+            if sh.wants.codes {
+                if state == 1 {
+                    sh.asks.typed = sh.wire.word(e, 0)
+                    sh.news.push(.Key { keysym: code, held: false })
+                }
+            } else if state == 0 {
                 sh.repeat.release(code)
             } else if state == 1 || state == 2 {
                 if state == 1 { sh.repeat.press(code, sh.keyboard.repeats(code), std.sys.Clock.now()) }

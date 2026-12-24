@@ -7,6 +7,8 @@ priv struct Asks {
     /// The last press, by the compositor's count, and the time of the last
     /// thing the pointer or finger did.
     pressed: u32 = 0
+    /// The last key, by the same count.
+    typed: u32 = 0
     at: u32 = 0
     touch: u32 = 0
     /// The finger that counts; others are passed over.
@@ -22,6 +24,15 @@ priv struct Asks {
 
 /// A press and the pointer's moves, by the compositor's clock.
 pub fn Shell.pressed(sh: Shell) -> u32 { sh.asks.pressed }
+pub fn Shell.typed(sh: Shell) -> u32 { sh.asks.typed }
+
+/// The size a surface was given, before scaling: what a layer that asked for
+/// none may have.
+pub fn Shell.given(sh: Shell, id: u32) -> (i64, i64) {
+    let .Some(n) = sh.find(id) else { return (0, 0) }
+    (sh.surfaces[n].width, sh.surfaces[n].height)
+}
+
 pub fn Shell.stamp(sh: Shell) -> u32 { sh.asks.at }
 
 /// Whether there is a touch screen, and whether a finger is on it now. Its

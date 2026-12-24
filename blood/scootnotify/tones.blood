@@ -1,0 +1,48 @@
+/// The colors of the center's groups.
+namespace scootnotify
+
+/// How much of the foreground there is in a block, a mark and a critical row.
+pub fn Look.lift(l: Look) -> u32 { (l.hover ?? Tint { color: l.foreground, alpha: HOVER }).alpha }
+pub fn Look.pick(l: Look) -> u32 { (l.selected ?? Tint { color: l.foreground, alpha: SELECTED }).alpha }
+pub fn Look.block(l: Look) -> u32 { l.lift() / 2 }
+pub const URGENT: u32 = 28
+
+/// The dim ink if it reads on the bare surface.
+pub fn Look.soft(l: Look) -> scootkit.tile.Color { if scootkit.hue.contrast(l.dim, l.surface) >= READS { l.dim } else { l.foreground } }
+
+/// The knob of a switch that is on or off.
+pub fn Look.knob(l: Look, on: bool) -> scootkit.tile.Color {
+    if on { return l.ink_on(l.accent) }
+    if scootkit.hue.contrast(l.soft(), l.over(l.selected, SELECTED)) >= READS { l.soft() } else { l.foreground }
+}
+
+/// The colors of a group in a block `width` wide.
+pub fn Closet.tone(c: Closet, past: [Entry], g: Group, width: i64) -> Tone {
+    let l = c.look
+    // An app is known by its desktop entry, if any of its notes names one.
+    let app = g.app.clone()
+    for i in g.entries { if past[i].note.entry.trim() != "" {
+        app = past[i].note.entry.clone()
+        break
+    } }
+    let known = l.app_accent && app.trim() != ""
+    let accent = if known { c.of(scootkit.hue.of(app)) } else { l.accent }
+    let critical = g.entries.any({ i => past[i].note.urgency == .Critical })
+    let reads = true
+    let fill = c.fill()
+    for ground in [fill.top, fill.bottom] {
+        let block = scootui.draw.geom.mix(ground, l.foreground, l.block())
+        let washed = if l.app_accent { scootui.draw.geom.mix(block, accent, wash_at(TEXT_AT, width)) } else { block }
+        for base in [block, washed] {
+            for step in [0u32, l.lift(), l.pick()] {
+                let under = scootui.draw.geom.mix(base, l.foreground, step)
+                reads = reads && scootkit.hue.contrast(l.dim, under) >= READS
+                if critical { reads = reads && scootkit.hue.contrast(l.dim, scootui.draw.geom.mix(under, l.urgent, URGENT)) >= READS }
+            }
+        }
+    }
+    Tone {
+        accent, ink: l.ink_on(accent), quiet: if reads { l.dim } else { l.foreground }, body: if reads && l.soft() == l.dim { l.dim } else { l.foreground },
+        primary: scootui.draw.geom.mix(l.surface, accent, l.pick()), primary_on: scootui.draw.geom.mix(l.surface, accent, std.num.min(l.pick() + l.lift(), 255)),
+    }
+}

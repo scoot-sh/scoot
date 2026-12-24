@@ -232,7 +232,7 @@ pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     if sh.over == id { sh.over = 0 }
 }
 
-priv fn Shell.find(sh: Shell, id: u32) -> Option<u64> { sh.surfaces.find_index(|s| s.id == id) }
+pub fn Shell.find(sh: Shell, id: u32) -> Option<u64> { sh.surfaces.find_index(|s| s.id == id) }
 
 /// The size to draw at; None before the compositor gave one.
 pub fn Shell.size(sh: Shell, id: u32) -> Option<Size> {

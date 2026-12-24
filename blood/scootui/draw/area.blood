@@ -29,7 +29,7 @@ priv fn cut(radius: i64, y: i64) -> i64 {
 test "a shape's rows cover it once" {
     let out: Vec<scootui.draw.geom.Rect> = []
     add(scootui.draw.geom.Rect { x: 3, y: 5, w: 20, h: 30 }, 6, mut out)
-    for y in 0..40 {
+    for y: i64 in 0..40 {
         let wide: i64 = 0
         let times = 0
         for r in out { if y >= r.y && y < r.bottom() {

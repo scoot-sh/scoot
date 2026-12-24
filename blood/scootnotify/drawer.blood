@@ -1,0 +1,148 @@
+/// The open center, without a surface or pixels: what is under the pointer, what
+/// the keyboard is on, how far it is scrolled, and what a press or key asks for.
+namespace scootnotify
+
+/// What the user asks of the history.
+@derive(Eq, Show)
+pub enum Plea {
+    /// Goes to where entry `key` came from.
+    Visit { key: u64, token: str }
+    Act { key: u64, action: str, token: str }
+    Forget(u64)
+    ForgetApp(str)
+    ForgetAll
+    TurnDnd
+    Leave
+}
+
+pub struct Drawer {
+    pub panel: Panel
+    pub nav: Nav = Nav {}
+    pub hover: Option<Target> = .None
+    pub scroll: i64 = 0
+    /// What a slow finger has scrolled of the next pixel, in 120ths of a notch.
+    priv rest: i64 = 0
+    /// Where the pointer is.
+    pub at: Option<(i64, i64)> = .None
+    /// Apps whose groups are folded; it stays so while the daemon runs.
+    pub folded: Vec<str> = []
+    pub order: Vec<str> = []
+    /// Entries that were new when this opened, or came since.
+    pub fresh: Vec<u64> = []
+    /// Something was folded or opened.
+    pub refold: bool = false
+}
+
+priv const MAX_FOLDED: u64 = 256
+/// A wheel's notch is 15 pixels.
+priv const PER_PIXEL: i64 = 8
+
+pub fn Drawer.new() -> Drawer { Drawer { panel: no_panel() } }
+
+priv fn no_panel() -> Panel {
+    let none = Rect { x: 0, y: 0, w: 0, h: 0 }
+    Panel { width: 0, height: 0, header: Header { title: Words { text: "", x: 0, y: 0 }, knob: none, on: false, bottom: 0 }, tops: [], window: none, edge: 0 }
+}
+
+/// Forgets all but what is folded.
+pub fn Drawer.shut(mut d: Drawer) {
+    d.panel = no_panel()
+    d.nav = Nav {}
+    d.hover = .None
+    d.scroll = 0
+    d.rest = 0
+    d.at = .None
+    d.order = []
+    d.fresh = []
+    d.refold = false
+}
+
+/// The pointer is at `at`, or nowhere.
+pub fn Drawer.point(mut d: Drawer, at: Option<(i64, i64)>) {
+    d.at = at
+    d.hover = if at is .Some((x, y)) { d.panel.hit(x, y, d.scroll) } else { .None }
+}
+
+pub fn Drawer.wheel(mut d: Drawer, by: i64) {
+    let all = by + d.rest
+    d.rest = all % PER_PIXEL
+    d.scroll = std.num.clamp(d.scroll + all / PER_PIXEL, 0, d.panel.reach())
+    let at = d.at
+    d.point(at)
+}
+
+/// Another panel, because the history or the look changed.
+pub fn Drawer.lay(mut d: Drawer, move p: Panel) {
+    d.panel = move p
+    d.scroll = std.num.min(d.scroll, d.panel.reach())
+    d.nav.keep(d.panel.lines())
+    let at = d.at
+    d.point(at)
+}
+
+/// A press of the left button, or of another, where the pointer is.
+pub fn Drawer.press(mut d: Drawer, left: bool) -> Option<Plea> {
+    let .Some((x, y)) = d.at else { return .None }
+    let .Some(t) = d.panel.hit(x, y, d.scroll) else { return .None }
+    d.nav.set(d.panel.lines(), t)
+    if left { d.use_it(t) } else { away(t) }
+}
+
+pub fn Drawer.key(mut d: Drawer, step: Step) -> Option<Plea> {
+    match step {
+        .Leave => .Some(.Leave)
+        .Do => { if d.nav.at is .Some(t) { d.use_it(t.clone()) } else { .None } }
+        .Clear => { if d.nav.at is .Some(t) { away(t) } else { .None } }
+        _ => {
+            if d.nav.go(d.panel.lines(), step) { if d.nav.at is .Some(t) { d.scroll = d.panel.toward(t, d.scroll) } }
+            .None
+        }
+    }
+}
+
+priv fn Drawer.use_it(mut d: Drawer, t: Target) -> Option<Plea> {
+    match t {
+        .ClearAll => .Some(.ForgetAll)
+        .Dnd => .Some(.TurnDnd)
+        .GroupClear(app) => .Some(.ForgetApp(app.clone()))
+        .Entry(key) => .Some(.Visit { key, token: "" })
+        .Action { key, action } => .Some(.Act { key, action: action.clone(), token: "" })
+        .Dismiss(key) => .Some(.Forget(key))
+        .Group(app) => {
+            d.fold(app)
+            .None
+        }
+    }
+}
+
+/// What clears a target: the entry it is of, or the group.
+priv fn away(t: Target) -> Option<Plea> {
+    if t.entry() is .Some(key) { return .Some(.Forget(key)) }
+    if t.app() is .Some(app) { return .Some(.ForgetApp(app)) }
+    .None
+}
+
+/// Folds the group of `app`, or opens it again.
+pub fn Drawer.fold(mut d: Drawer, app: str) {
+    d.refold = true
+    if d.folded.find_index({ a => a == app }) is .Some(i) {
+        let _ = d.folded.try_remove(i)
+        return
+    }
+    if d.folded.len() >= MAX_FOLDED { let _ = d.folded.try_remove(0) }
+    d.folded.push(app.clone())
+}
+
+/// Where `t` changes the picture when it is marked, in the panel.
+pub fn Drawer.marks(d: Drawer, t: Target) -> Rect {
+    let p = d.panel
+    if p.tops.find_index({ o => o.0 == t }) is .Some(i) {
+        let r = p.tops[i].1
+        return Rect { x: r.x - RIM, y: r.y - RIM, w: r.w + 2 * RIM, h: r.h + 2 * RIM }
+    }
+    let .Some(i) = p.rows.find_index({ r => r.targets.any({ o => o.0 == t }) }) else { return Rect { x: 0, y: 0, w: 0, h: 0 } }
+    p.rows[i].rect.moved(0, p.window.y - d.scroll)
+}
+
+/// How wide the mark around the switch is.
+pub const RIM: i64 = 3

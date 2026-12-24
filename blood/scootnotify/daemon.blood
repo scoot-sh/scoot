@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -48,6 +48,8 @@ priv struct House {
     ids: str = ""
     line: Vec<u8> = []
     said: Vec<u8> = []
+    /// Something may have changed that the center shows.
+    touched: bool = false
     /// The compositor said something that is still to be read.
     listening: bool = false
 }
@@ -162,10 +164,12 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scoo
     let wishes: Vec<Wish> = []
     h.screen[0].hear(ns, mut wishes)?
     for w in wishes { h.grant(w, t) }
+    if wishes.len() > 0 { h.s.tick(mut h.link.conn, t) }
     let taken: Vec<u32> = []
     h.screen[0].presented(mut taken)
     for id in taken { h.s.desk.presented(id, t) }
     h.s.desk.pause(h.screen[0].holds(), t.at)
+    h.show_center(ns, t)?
     if h.s.moved || h.screen[0].stale || h.screen[0].old(t.wall) {
         h.s.moved = false
         let (fresh, gone) = (std.mem.take(mut h.s.fresh), std.mem.take(mut h.s.gone))
@@ -179,26 +183,77 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scoo
     h.screen[0].sh.flush()?
 }
 
+/// The same for the center.
+priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } fails { scootui.shell.Lost } {
+    h.screen[0].center_shown()
+    if h.screen[0].pane.looked {
+        h.screen[0].pane.looked = false
+        if h.s.desk.look() { h.touched = true }
+    }
+    if h.touched || h.screen[0].pane.stale || h.screen[0].pane.old(t.wall) { h.screen[0].fill_center(h.s.desk, h.s.quiet.status, h.s.quiet.hours, ns, t.wall) }
+    h.touched = false
+    h.screen[0].draw_center(ns)?
+    for on in h.screen[0].pane.told { if h.s.wanted & CENTER != 0 {
+        let line: Vec<u8> = []
+        say(mut line, "center")
+        say_flag(mut line, "open", on)
+        close(mut line)
+        h.s.heard.push(Heard { kind: CENTER, line })
+    } }
+    h.screen[0].pane.told.clear()
+}
+
 /// Does what a click asked for.
-priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.grant(mut h: House, w: Wish, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
     match w {
         .Dismiss(id) => { let _ = h.s.desk.dismiss(id) }
         .ClearAll => h.s.desk.dismiss_all()
         .Click { .. } => {}
+        .Past(p) => h.serve_plea(p, t)
         .Act { id, key, token } => {
             if key == "" { h.visit(id, token, t) } else { let _ = h.s.desk.act(id, key, token) }
         }
     }
+    h.touched = true
     h.s.tell(mut h.link.conn, t)
+}
+
+/// Does what was asked for in the center. What leads elsewhere closes it.
+priv fn House.serve_plea(mut h: House, p: Plea, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone } {
+    let done = false
+    match p {
+        .Visit { key, token } => {
+            let .Some(i) = h.s.desk.entry(key) else { return }
+            let e = h.s.desk.past[i].clone()
+            let there = raise(e.origin, e.note.entry, e.note.app)
+            done = h.s.desk.act_past(key, "default", token) == .Done || there || h.s.desk.restore(.Some(key), t) is .Some(_)
+        }
+        .Act { key, action, token } => {
+            let how = h.s.desk.act_past(key, action, token)
+            done = how == .Done || action == "default" && how != .Unknown && h.s.desk.restore(.Some(key), t) is .Some(_)
+        }
+        .Forget(key) => { let _ = h.s.desk.clear(key) }
+        .ForgetApp(app) => { let _ = h.s.desk.clear_all(.Some(app.clone())) }
+        .ForgetAll => { let _ = h.s.desk.clear_all(.None) }
+        .TurnDnd => h.s.quiet.choose(!h.s.quiet.status.on, (t.wall / 1000).to_i64())
+        .Leave => done = true
+    }
+    if done { h.screen[0].close_center() }
+}
+
+/// Goes to the window something came from, if there is one.
+priv fn raise(origin: [u32], entry: str, app: str) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(from) = find_source(ask_windows(250), origin, entry, app) else { return false }
+    let .Some(path) = scootkit.control.scoot_path() else { return false }
+    let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n")
+    true
 }
 
 /// Goes to the window that card `id` came from; its app does its own part.
 priv fn House.visit(mut h: House, id: u32, token: str, t: Now) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     let .Some(at) = h.s.desk.card(id) else { return }
     let c = h.s.desk.cards[at].clone()
-    if find_source(ask_windows(250), c.origin, c.note.entry, c.note.app) is .Some(from) {
-        if scootkit.control.scoot_path() is .Some(path) { let _ = scootkit.control.tell_scoot(path, "{\"type\":\"action\",\"action\":\"focus_window_id\",\"id\":${from.window}}\n") }
-    }
+    let _ = raise(c.origin, c.note.entry, c.note.app)
     h.s.went(id, token, mut h.link.conn, t)
 }
 
@@ -218,6 +273,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     if h.screen.len() > 0 {
         turn.on(h.screen[0].sh.wire.socket, scootkit.turn.IN, .Screen)
         if h.screen[0].wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
+        if h.screen[0].pane.wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Center, ns) } else { turn.still(.Center) }
     }
     alarm(mut turn, .Card, h.s.desk.due())
     alarm(mut turn, .BarTime, h.feed.due())
@@ -233,6 +289,8 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
 priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if at is .Some(ms) { turn.wake(who, ms * 1_000_000) } else { turn.still(who) } }
 
 priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, Zone, Kin } {
+    // Whoever spoke may have changed the history, but for the screen itself.
+    if who != .Screen && who != .Redraw && who != .Center { h.touched = true }
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
@@ -247,7 +305,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.o
         .Bar => h.hear_bar()
         .BarWatch => { if h.appeared() { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry | .Redraw => {}
+        .BarTime | .Card | .Hurry | .Redraw | .Center => {}
         .Screen => h.listening = true
         .Rest => h.server.rested()
     }
@@ -301,7 +359,20 @@ priv fn House.request(mut h: House, i: u64) needs { std.sys.Host, std.os.Libc, s
             } else { say_error(mut h.said, "at most 4 connections may be subscribed at once") }
         }
         .Reload { look } => h.reload(look, t)
-        .Center(_) => say_error(mut h.said, "the notification center needs a compositor: this daemon runs headless")
+        .Center(ask) => {
+            if h.screen.len() == 0 { say_error(mut h.said, "the notification center needs a compositor: this daemon runs headless") } else {
+                let why = match ask.to {
+                    .None => ""
+                    .Some(.On) => h.screen[0].open_center(ask)
+                    .Some(.Off) => {
+                        h.screen[0].close_center()
+                        ""
+                    }
+                    .Some(.Toggle) => h.screen[0].toggle_center(ask, std.perf.now_ns())
+                }
+                if why == "" { h.screen[0].tell_center(mut h.said) } else { say_error(mut h.said, why) }
+            }
+        }
         .Stack => { if h.screen.len() > 0 { h.screen[0].tell(mut h.said) } else { say_error(mut h.said, "the card stack needs a compositor: this daemon runs headless") } }
         _ => {}
     }
