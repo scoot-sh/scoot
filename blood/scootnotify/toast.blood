@@ -1,0 +1,129 @@
+/// A line that scoot or a script asks to be shown for a moment, such as the
+/// volume: a pill in a corner that takes no clicks and is not kept.
+namespace scootnotify
+
+@derive(Eq)
+pub struct Toast {
+    pub source: str
+    pub message: str
+    /// How full its bar is, of 100; none without one.
+    pub full: Option<i64> = .None
+    pub muted: bool = false
+    pub corner: Corner
+    pub ms: u64
+}
+
+/// What scoot says on the line the daemon listens on.
+@derive(Eq)
+pub enum Told {
+    Toast(Toast)
+    Refused
+    Other
+}
+
+pub const LISTEN: str = "{\"type\":\"subscribe\",\"events\":[\"toast\"]}\n"
+/// No longer line than this is taken from scoot.
+pub const MAX_TOLD: u64 = 16384
+priv const LEAST_MS: u64 = 500
+priv const MOST_MS: u64 = 10_000
+
+pub fn read_told(line: str) -> Told {
+    let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => return .Other }
+    let w = doc.root()
+    let kind = text_in(w, "type")
+    if kind == "error" { return .Refused }
+    if kind == "toast" { if read_toast(w) is .Some(t) { return .Toast(t) } }
+    .Other
+}
+
+priv fn read_toast(w: std.json.DocNode) -> Option<Toast> {
+    let (source, message) = (w.get("source")?.as_str()?, w.get("message")?.as_str()?)
+    let corner = match w.get("position")?.as_str()? {
+        "top_right" => Corner { edge: .Top, left: false }
+        "top_left" => Corner { edge: .Top, left: true }
+        "bottom_right" => Corner { edge: .Bottom, left: false }
+        "bottom_left" => Corner { edge: .Bottom, left: true }
+        _ => return .None
+    }
+    let ms = w.get("duration_ms")?.as_u64()?
+    let t = Toast { source, message, corner, ms: std.num.clamp(ms, LEAST_MS, MOST_MS) }
+    if w.get("muted") is .Some(m) { t.muted = m.as_bool()? }
+    let (value, max) = (small_in(w, "value")?, small_in(w, "max")?)
+    if value is .Some(v) { if max is .Some(m) { if m > 0 { t.full = .Some(std.num.min(v * 100 / m, 100).to_i64()) } } }
+    if ms > 0xffff_ffff { .None } else { .Some(t) }
+}
+
+/// A number of 32 bits that may be left out, or null; none if it is no such.
+priv fn small_in(w: std.json.DocNode, name: str) -> Option<Option<u64>> {
+    let .Some(v) = w.get(name) else { return .Some(.None) }
+    if v.is_null() { return .Some(.None) }
+    let n = v.as_u64()?
+    if n > 0xffff_ffff { .None } else { .Some(.Some(n)) }
+}
+
+/// Where everything in it is, from its own corner.
+@derive(Eq)
+pub struct Flash {
+    pub w: i64
+    pub h: i64
+    pub radius: i64
+    pub dot: Rect
+    pub line: str
+    pub x: i64
+    pub y: i64
+    pub bar: Option<Rect> = .None
+}
+
+priv const SPOT: i64 = 10
+priv const LEAST_EMS: f32 = 14.0
+priv const WIDEST: i64 = 420
+priv const LEVEL_ABOVE: i64 = 8
+priv const LEVEL: i64 = 4
+
+pub fn Toast.lay<L: Letters>(t: Toast, look: Look, mut l: L) -> Flash {
+    let em = look.font_size.to_f32()
+    let row = line(mut l, em)
+    let least = std.num.min((LEAST_EMS * em).ceil().to_i64(), WIDEST)
+    let w = std.num.clamp(bold(mut l, t.message, em, look.title_weight, 0.0).to_i64() + 2 * PAD + 2 * SPOT, least, WIDEST)
+    let p = Flash { w, h: 2 * PAD + row.pitch, radius: 0, dot: Rect { x: PAD, y: PAD + scootui.draw.geom.less(row.pitch, SPOT) / 2, w: SPOT, h: SPOT }, line: cut_to(mut l, t.message, em, std.num.max(w - 2 * PAD - 2 * SPOT, 1)), x: PAD + 2 * SPOT, y: row.centred(PAD, row.pitch) }
+    if t.full is .Some(_) {
+        p.bar = .Some(Rect { x: PAD, y: PAD + row.pitch + LEVEL_ABOVE, w: std.num.max(w - 2 * PAD, 1), h: LEVEL })
+        p.h += LEVEL_ABOVE + LEVEL
+    }
+    p.radius = if look.pill { p.h / 2 } else { std.num.min(look.card_radius(.None), std.num.min(p.h, w) / 2) }
+    p
+}
+
+/// How long it is there, and how it comes and goes.
+@derive(Copy, Eq, Hash, Show)
+pub enum Passage {
+    In(u64)
+    Out(u64)
+}
+
+/// Draws it on a band of its surface.
+pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: Flash, c: Closet, lens: Lens) {
+    let l = c.look
+    let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.w, h: p.h }), lens.px(p.radius))
+    let ring = l.over(l.hairline, HAIRLINE)
+    let accent = if blank(t.source) { l.accent } else { c.of(scootkit.hue.of(t.source)) }
+    for k in l.shade.clouds() {
+        if k.alpha == 0 { continue }
+        let i = b.cast(lens.px(k.blur), lens.px(k.drop), k.alpha, frame.radius)
+        on.shadow(b.casts[i].table, frame, solid(if l.shade == .Glow { ring } else { scootui.draw.geom.rgb(0, 0, 0) }))
+    }
+    let inner = ground(mut on, frame, if l.pill { 0 } else { lens.thick(1) }, ring, c.fill(), scootui.draw.layer.level(l.opacity))
+    if l.app_accent { on.wash(inner, scootui.draw.layer.Ink { color: accent, alpha: WASH }, wash_reach(inner.rect.w)) }
+    if !l.is_light() { on.edge_light(inner, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: EDGE }) }
+    let dot = lens.rect(p.dot)
+    on.fill(rounded(dot, dot.h / 2), solid(accent))
+    let clip = scootui.draw.geom.Rect { x: inner.rect.x, y: 0, w: inner.rect.w, h: on.height }
+    b.text.draw(mut on, p.line, face(lens.em(l.font_size.to_f32()), l.title_weight), 0.0, lens.column(p.x), lens.row(p.y), solid(l.foreground), clip)
+    if p.bar is .Some(r) {
+        let bar = lens.rect(r)
+        on.fill(rounded(bar, bar.h / 2), solid(l.track()))
+        let filled = bar
+        filled.w = bar.w * (t.full ?? 0) / 100
+        if filled.w > 0 { on.fill(rounded(filled, bar.h / 2), solid(if t.muted { l.dim } else { accent })) }
+    }
+}

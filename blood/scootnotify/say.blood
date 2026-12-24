@@ -46,10 +46,12 @@ pub fn say_error(mut o: Vec<u8>, why: str) {
 }
 
 /// The window a notification came from, and its place among the columns.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub struct Source {
     pub window: u64
     pub column: u64
+    /// How many there are on its workspace.
+    pub columns: u64 = 0
 }
 
 /// Writes card `c` as an object of its own; `output` is the one for cards that

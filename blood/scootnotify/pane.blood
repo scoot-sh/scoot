@@ -106,7 +106,7 @@ priv fn Screen.gone_center(mut s: Screen) {
     s.pane.inside = false
     s.pane.bell = .None
     s.pane.told.push(false)
-    if s.surface == 0 { s.rest() }
+    s.rest()
 }
 
 /// Opens it, or closes it. A click on the bell first closes it by taking the

@@ -19,7 +19,7 @@ priv struct Slide {
 }
 
 pub struct Glide {
-    priv length: u64 = 0
+    length: u64 = 0
     priv spring: bool = false
     priv bounce: f64 = 0.0
     /// One for each row, or none.

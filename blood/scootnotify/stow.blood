@@ -2,7 +2,7 @@
 namespace scootnotify
 
 /// A bell as its bar tells of it, all in logical pixels of the whole desk.
-@derive(Eq)
+@derive(Eq, Hash)
 pub struct BellSpot {
     pub output: Option<str> = .None
     pub origin: (i64, i64)

@@ -60,6 +60,8 @@ pub struct Screen {
     clicks: Vec<Click> = []
     /// The notification center.
     pub pane: Pane
+    /// The toast.
+    pub toaster: Toaster
     warned: bool = false
     pub warnings: Vec<str> = []
 }
@@ -83,7 +85,7 @@ pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen ne
     let found = try { font_for(font, look)? } catch { Blind { why } => fail Blind { why: "no font (${why}): headless" } }
     let s = Screen {
         sh, closet: Closet.new(move look), c: c.clone(), gap, font: font.clone(), found, brush: Brush.new(scootui.draw.text.Text.none()),
-        scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] }, pane: Pane.new(),
+        scene: Scene { stack: Stack { width: 0 } }, moves: Moves {}, band: scootui.draw.layer.blank(0, 0), place: Place { width: 0, height: 0, margin: [0; 4] }, pane: Pane.new(), toaster: Toaster.new(),
     }
     s.say_font()
     s.dress()
@@ -157,7 +159,7 @@ pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.s
 }
 
 priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-    if s.center_hears(news, now, mut wishes) { return }
+    if s.toaster_hears(news) || s.center_hears(news, now, mut wishes) { return }
     match news {
         .Output(_) | .OutputGone(_) => {
             if s.surface == 0 && s.sh.outputs.len() > 0 && s.refused {
@@ -394,6 +396,9 @@ priv fn Screen.bell(s: Screen, width: i64, height: i64) -> Option<Spot> {
     .Some(Spot { x: at.x - s.moves.room[3].to_f64(), y: at.y - s.moves.room[0].to_f64() })
 }
 
+/// The card under the pointer.
+pub fn Screen.over(s: Screen) -> Option<u32> { if s.scene.hover is .Card { id, .. } { .Some(id) } else { .None } }
+
 /// The gap to the screen's edges.
 pub fn Screen.margin(s: Screen) -> i64 { if s.c.margin is .Some(m) { m.to_i64() } else { std.num.min(s.gap, 128) } }
 
@@ -448,7 +453,7 @@ priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys } {
     if s.surface != 0 { s.sh.close(s.surface) }
     s.surface = 0
     s.forget_surface()
-    if s.pane.surface == 0 { s.rest() }
+    s.rest()
     s.scene.stack = Stack { width: 0 }
     s.scene.wear = []
     s.scene.said = []
@@ -456,8 +461,9 @@ priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys } {
     s.map = .None
 }
 
-/// Gives back what only drawing needs.
+/// Gives back what only drawing needs, once nothing is shown.
 pub fn Screen.rest(mut s: Screen) {
+    if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { return }
     s.brush = Brush.new(scootui.draw.text.Text.none())
     s.themes = .None
     s.band = scootui.draw.layer.blank(0, 0)

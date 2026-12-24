@@ -441,6 +441,15 @@ pub fn Desk.look(mut d: Desk) -> bool {
     news
 }
 
+/// The color of the app of a card put away under `id`, if nobody saw it since.
+pub fn Desk.put_away(d: Desk, id: u32) -> Option<u32> {
+    for e in d.past { if e.id == id && !e.open() && !e.seen {
+        let hue = e.note.hue()
+        return if hue == scootkit.hue.NONE { .None } else { .Some(hue) }
+    } }
+    .None
+}
+
 pub fn Desk.unseen(d: Desk) -> u64 { d.past.count { e => !e.seen } }
 
 /// Learns which processes a notification came from; those of an earlier say

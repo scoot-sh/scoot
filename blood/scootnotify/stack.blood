@@ -2,7 +2,7 @@
 /// surface, no clock and no pixels; all numbers are device pixels.
 namespace scootnotify
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, Hash)
 pub struct Rect {
     pub x: i64
     pub y: i64

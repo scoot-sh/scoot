@@ -17,10 +17,12 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Scoot, Source, SourceTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
+/// How long scoot may take to name its windows, in nanoseconds.
+priv const SEEK: u64 = 100_000_000
 /// How long the socket rests when no more clients can be taken in.
 priv const REST: u64 = 1000
 /// The margin around the cards when no scoot says its gap.
@@ -50,6 +52,12 @@ priv struct House {
     said: Vec<u8> = []
     /// Something may have changed that the center shows.
     touched: bool = false
+    /// The window of what is pointed at, and the question to scoot about it.
+    marker: Marker = Marker {}
+    seeking: Vec<scootkit.control.Call> = []
+    sought: u64 = 0
+    /// The line on which scoot tells of toasts.
+    told: Vec<scootkit.control.Call> = []
     /// The compositor said something that is still to be read.
     listening: bool = false
 }
@@ -107,6 +115,7 @@ priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
     try {
         h.screen.push(Screen.open(config, look.look, o.font ?? "", scootkit.control.layout_gap() ?? USUAL_GAP)?)
         h.s.headless = false
+        h.listen()
     } catch { Blind { why } => warn(why) }
     if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, start) }
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
@@ -169,14 +178,18 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scoo
     h.screen[0].presented(mut taken)
     for id in taken { h.s.desk.presented(id, t) }
     h.s.desk.pause(h.screen[0].holds(), t.at)
+    if h.feed.bells != h.screen[0].bells { h.screen[0].set_bells(h.feed.bells) }
+    if std.mem.replace(mut h.screen[0].pane.seeks, false) { h.feed.seek() }
     h.show_center(ns, t)?
+    h.mark(ns)
     if h.s.moved || h.screen[0].stale || h.screen[0].old(t.wall) {
         h.s.moved = false
         let (fresh, gone) = (std.mem.take(mut h.s.fresh), std.mem.take(mut h.s.gone))
         h.screen[0].refresh(h.s.desk, fresh, gone, ns, t.wall)
     }
     h.screen[0].draw(ns)?
-    for id in h.screen[0].moves.landed { let _ = id }
+    h.screen[0].draw_toast(ns)?
+    for id in h.screen[0].moves.landed { if h.s.desk.put_away(id) is .Some(hue) { h.feed.received(hue, t.wall) } }
     h.screen[0].moves.landed.clear()
     for line in h.screen[0].warnings { warn(line) }
     h.screen[0].warnings.clear()
@@ -201,6 +214,86 @@ priv fn House.show_center(mut h: House, ns: u64, t: Now) needs { std.sys.Host, s
         h.s.heard.push(Heard { kind: CENTER, line })
     } }
     h.screen[0].pane.told.clear()
+}
+
+/// Has the bar mark the window that what is pointed at came from.
+priv fn House.mark(mut h: House, ns: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let spot: Option<Aimed> = if h.screen[0].pane.entry() is .Some(key) { .Some(.Entry(key)) } else if h.screen[0].over() is .Some(id) { .Some(.Card(id)) } else { .None }
+    let what = h.marker.aim(spot)
+    if !h.marker.asks() { h.stop_seeking() }
+    match what {
+        .Nothing => {}
+        .Unmark => h.feed.point(.None)
+        .Find(_) => {
+            h.stop_seeking()
+            h.sought = ns + SEEK
+            try {
+                h.seeking.push(scootkit.control.Call.to(scootkit.control.scoot_path() ?? "", "{\"type\":\"windows\"}\n")?)
+            } catch { std.os.Errno { .. } => h.found("") }
+        }
+    }
+    let map = h.marker.map()
+    if map != h.screen[0].map {
+        h.screen[0].map = map
+        h.screen[0].stale = true
+    }
+}
+
+priv fn House.stop_seeking(mut h: House) needs { std.os.Libc } {
+    for c in h.seeking { c.close() }
+    h.seeking.clear()
+}
+
+/// scoot named its windows; it said nothing if `reply` is empty.
+priv fn House.found(mut h: House, reply: str) {
+    let windows = read_windows(reply) ?? []
+    let (from, hue): (Option<Source>, u32) = (.None, scootkit.hue.NONE)
+    match h.marker.wanted() {
+        .Some(.Card(id)) => { if h.s.desk.card(id) is .Some(i) {
+            let c = h.s.desk.cards[i]
+            from = find_source(windows, c.origin, c.note.entry, c.note.app)
+            hue = c.note.hue()
+        } }
+        .Some(.Entry(key)) => { if h.s.desk.entry(key) is .Some(i) {
+            let e = h.s.desk.past[i]
+            from = find_source(windows, e.origin, e.note.entry, e.note.app)
+            hue = e.note.hue()
+        } }
+        .None => {}
+    }
+    h.marker.learn(from)
+    h.feed.point(if from is .Some(f) { .Some(Mark { window: f.window, hue: if hue == scootkit.hue.NONE { .None } else { .Some(hue) } }) } else { .None })
+}
+
+/// Asks scoot to tell of toasts.
+priv fn House.listen(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scootkit.control.scoot_path() else { return }
+    try { h.told.push(scootkit.control.Call.to(path, LISTEN)?) } catch { std.os.Errno { code } => {
+        if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts are off until a restart") }
+    } }
+}
+
+/// Reads what scoot tells.
+priv fn House.hear_scoot(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    while h.told.len() > 0 {
+        let line = try { h.told[0].next_line(0)? } catch { std.os.Errno { code } => {
+            if code == std.os.ETIMEDOUT { return }
+            Option<str>.None
+        } }
+        let what: Told = if line is .Some(l) { if l.len() > MAX_TOLD { .Refused } else { read_told(l) } } else { .Refused }
+        match what {
+            .Toast(t) => {
+                let why = h.screen[0].pop(t.clone(), std.perf.now_ns())
+                if why != "" { warn(why) }
+            }
+            .Other => {}
+            .Refused => {
+                warn(if line is .Some(_) { "scoot refused the toast subscription; no scoot toasts" } else { "scoot's event subscription is gone; toasts are off until a restart" })
+                h.told[0].close()
+                h.told.clear()
+            }
+        }
+    }
 }
 
 /// Does what a click asked for.
@@ -274,6 +367,12 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
         turn.on(h.screen[0].sh.wire.socket, scootkit.turn.IN, .Screen)
         if h.screen[0].wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Redraw, ns) } else { turn.still(.Redraw) }
         if h.screen[0].pane.wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Center, ns) } else { turn.still(.Center) }
+        if h.screen[0].toast_wakes(std.perf.now_ns()) is .Some(ns) { turn.wake(.Toast, ns) } else { turn.still(.Toast) }
+        if h.told.len() > 0 { turn.on(h.told[0].socket(), scootkit.turn.IN, .Scoot) }
+        if h.seeking.len() > 0 {
+            turn.on(h.seeking[0].socket(), scootkit.turn.IN, .Source)
+            turn.wake(.SourceTime, h.sought)
+        } else { turn.still(.SourceTime) }
     }
     alarm(mut turn, .Card, h.s.desk.due())
     alarm(mut turn, .BarTime, h.feed.due())
@@ -290,7 +389,7 @@ priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if
 
 priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, Zone, Kin } {
     // Whoever spoke may have changed the history, but for the screen itself.
-    if who != .Screen && who != .Redraw && who != .Center { h.touched = true }
+    if who != .Screen && who != .Redraw && who != .Center && who != .Toast { h.touched = true }
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
@@ -305,9 +404,22 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.o
         .Bar => h.hear_bar()
         .BarWatch => { if h.appeared() { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry | .Redraw | .Center => {}
+        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast => {}
         .Screen => h.listening = true
         .Rest => h.server.rested()
+        .Scoot => h.hear_scoot()
+        .Source => { if h.seeking.len() > 0 {
+            let line = try { h.seeking[0].next_line(0)? ?? "" } catch { std.os.Errno { code } => {
+                if code == std.os.ETIMEDOUT { return }
+                ""
+            } }
+            h.stop_seeking()
+            h.found(line)
+        } }
+        .SourceTime => {
+            h.stop_seeking()
+            h.found("")
+        }
     }
     let _ = how
 }
