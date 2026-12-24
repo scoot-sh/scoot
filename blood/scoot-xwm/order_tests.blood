@@ -1,0 +1,190 @@
+/// Every order in which clients make, show, hide and destroy windows, the
+/// server gets to requests, and the window manager to what it is told. When
+/// all have caught up, what each believes of a window is the same.
+namespace xwm
+
+const HOUSE: Box4 = Box4 { x: 1, y: 2, w: 30, h: 40 }
+
+@derive(Copy, Eq, Hash)
+priv struct Wish { there: bool = false, shown: bool = false, loose: bool = false, dead: bool = false }
+
+@derive(Eq, Hash)
+priv struct Scene {
+    t: Toy
+    wishes: [Wish; 2] = [Wish {}, Wish {}]
+    acts: u64 = 0
+}
+
+@derive(Copy)
+priv enum Act {
+    Create(u32)
+    CreateLoose(u32)
+    Show(u32)
+    Hide(u32)
+    Withdraw(u32)
+    Destroy(u32)
+    /// The server does what it was asked, up to the next change to a window.
+    Serve
+    /// The window manager reads, up to the next event about a window.
+    Read
+}
+
+@derive(Copy)
+priv struct Desk { windows: u32, acts: u64 }
+
+priv fn name_of(k: u32) -> u32 { 0x400001 + (k << 21) }
+
+impl verify.Model<Scene, Act> for Desk {
+    fn init(_m: Desk, mut out: Vec<Scene>) {
+        let t = toy()
+        t.news.clear()
+        out.push(Scene { t })
+    }
+
+    fn actions(m: Desk, s: Scene, mut out: Vec<Act>) {
+        if s.t.asked.len() > 0 { out.push(.Serve) }
+        if s.t.said.len() > 0 { out.push(.Read) }
+        if s.acts >= m.acts { return }
+        for k in 0..m.windows {
+            let x = s.wishes[k.to_u64()]
+            // Xlib gives no number twice.
+            if x.dead { continue }
+            if !x.there {
+                out.push(.Create(k))
+                out.push(.CreateLoose(k))
+                continue
+            }
+            // ICCCM has a client wait until a window it withdrew is down
+            // before it shows it again.
+            let up = s.t.panes[s.t.find(name_of(k)) ?? 0].mapped
+            if x.shown { out.push(.Hide(k)) } else if !up { out.push(.Show(k)) }
+            if x.shown { out.push(.Withdraw(k)) }
+            out.push(.Destroy(k))
+        }
+    }
+
+    fn step(_m: Desk, from: Scene, a: Act) -> Option<Scene> {
+        let s = from.clone()
+        match a {
+            .Serve => loop {
+                let code = s.t.asked[0]
+                s.t.serve_one()
+                if s.t.asked.is_empty() || code == 4 || code == 7 || code == 8 || code == 10 { break }
+            }
+            .Read => loop {
+                let code = s.t.said[0][0] & 0x7f
+                s.t.deliver()
+                if s.t.said.is_empty() || code >= 17 && code <= 20 { break }
+            }
+            _ => act(mut s, a)
+        }
+        s.t.news.clear()
+        s.t.mail.clear()
+        .Some(s)
+    }
+
+    fn check(m: Desk, s: Scene, mut broken: Vec<verify.FailureId>) {
+        if !s.t.broken.is_empty() { broken.push(verify.FailureId.invariant(s.t.broken, .Custom("wrong"))) }
+        // The window manager's own: the root, two windows and three for selections.
+        if s.t.asked.len() > 0 || s.t.said.len() > 0 { return }
+        let frames: u64 = 0
+        for k in 0..m.windows {
+            if s.wishes[k.to_u64()].there && s.wishes[k.to_u64()].shown && !s.wishes[k.to_u64()].loose { frames += 1 }
+            let why = differs(s, k)
+            if !why.is_empty() { broken.push(verify.FailureId.invariant(why, .Custom("wrong"))) }
+        }
+        if s.t.panes.count({ p => p.id >= MINE && p.id < 0x400000 }) != 5 + frames { broken.push(verify.FailureId.invariant("a frame is left behind", .Custom("wrong"))) }
+    }
+}
+
+priv fn act(mut s: Scene, a: Act) {
+    s.acts += 1
+    match a {
+        .Create(k) | .CreateLoose(k) => {
+            let loose = a is .CreateLoose(_)
+            s.wishes[k.to_u64()] = Wish { there: true, loose }
+            s.t.create(name_of(k), HOUSE)
+            let i = s.t.find(name_of(k)) ?? 0
+            s.t.panes[i].loose = loose
+        }
+        .Show(k) => {
+            s.wishes[k.to_u64()].shown = true
+            s.t.map(name_of(k), false)
+        }
+        .Hide(k) => {
+            // A window that is not up yet cannot be hidden without a word to
+            // the window manager, as ICCCM says.
+            s.wishes[k.to_u64()].shown = false
+            s.t.withdraw(name_of(k))
+        }
+        .Withdraw(k) => {
+            // And at once shown again, as programs do that change its kind.
+            s.t.withdraw(name_of(k))
+            s.t.map(name_of(k), false)
+        }
+        .Destroy(k) => {
+            s.wishes[k.to_u64()] = Wish { dead: true }
+            s.t.destroy(name_of(k))
+        }
+        _ => {}
+    }
+}
+
+priv fn differs(s: Scene, k: u32) -> str {
+    let (id, x) = (name_of(k), s.wishes[k.to_u64()])
+    let known = s.t.w.windows.count({ w => w.id == id })
+    let held = s.t.held.contains(id)
+    let loose = s.t.loose.contains(id)
+    if !x.there || !x.shown {
+        if known != 0 { return "a window that is not shown is known" }
+        if held || loose { return "the compositor holds a window that is not shown" }
+        if x.there && s.t.panes[s.t.find(id) ?? 0].parent != ROOT { return "a hidden window is not back where it was" }
+        return ""
+    }
+    let p = s.t.find(id) ?? 0
+    if !s.t.panes[p].mapped { return "a window that should be up is not" }
+    if x.loose { return if loose && !held && known == 1 { "" } else { "a menu is not known as one" } }
+    if !held || loose || known != 1 { return "a window is not held" }
+    let frame = s.t.panes[p].parent
+    let f = s.t.find(frame) ?? 0
+    if f == 0 || !s.t.panes[f].mapped || s.t.panes[f].parent != ROOT { return "a window is not in a frame that is up" }
+    if (if s.t.w.window(id) is .Some(w) { w.frame() } else { 0 }) != frame { return "a window's frame is another" }
+    ""
+}
+
+impl verify.Named<Act> for Desk {
+    fn action_name(_m: Desk, a: Act) -> str {
+        match a {
+            .Create(k) => "new${k}"
+            .CreateLoose(k) => "menu${k}"
+            .Show(k) => "show${k}"
+            .Hide(k) => "hide${k}"
+            .Withdraw(k) => "again${k}"
+            .Destroy(k) => "end${k}"
+            .Serve => "s"
+            .Read => "r"
+        }
+    }
+}
+
+priv fn assert_agreed(m: Desk, states: u64) needs { std.r#test.Asserts } {
+    let found = verify.spec<Desk, Scene, Act>(m).try_explore(name: "windows", max_states: .Some(400_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        let starts: Vec<Scene> = []
+        m.init(mut starts)
+        let s = starts[0].clone()
+        for a in steps {
+            path = "${path} ${m.action_name(a)}"
+            s = m.step(s, a) ?? s.clone()
+        }
+        std.r#test.fail_msg("${s.t.broken} ${differs(s, 0)} ${differs(s, 1)}:${path}")
+    }
+    found.verdict.assert_proved()
+    // Fewer would mean that the test lost some of its orders.
+    assert found.space.states_len() == states
+}
+
+test "every order of five acts on one window" { assert_agreed(Desk { windows: 1, acts: 5 }, 31_997) }
+
+test "every order of four acts on two windows" { assert_agreed(Desk { windows: 2, acts: 4 }, 23_138) }

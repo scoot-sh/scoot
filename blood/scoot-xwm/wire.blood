@@ -1,0 +1,393 @@
+/// The X protocol, as far as a window manager needs it: requests into a buffer,
+/// events and answers out of one. Little-endian, as this program asked for.
+namespace xwm
+
+/// Requests not written yet, and how many there ever were: an answer names the
+/// one it is for by the low half of that number.
+@derive(Eq, Hash)
+pub struct Out {
+    pub bytes: Vec<u8> = []
+    pub sent: u64 = 0
+    priv from: u64 = 0
+}
+
+pub fn Out.begin(mut o: Out, opcode: u8, detail: u8) {
+    o.from = o.bytes.len()
+    o.bytes.push_byte(opcode)
+    o.bytes.push_byte(detail)
+    o.bytes.push_u16_le(0)
+    o.sent += 1
+}
+
+pub fn Out.u8(mut o: Out, x: u8) { o.bytes.push_byte(x) }
+pub fn Out.u16(mut o: Out, x: u32) { o.bytes.push_u16_le(x.to_u16()) }
+pub fn Out.u32(mut o: Out, x: u32) { o.bytes.push_u32_le(x) }
+/// Places are sixteen bits wide, and a sum of two may be too far out.
+pub fn Out.i16(mut o: Out, x: i32) { o.bytes.push_u16_le(std.num.clamp(x, -32_768, 32_767).to_u32().to_u16()) }
+
+pub fn Out.pad(mut o: Out) { while o.bytes.len() % 4 != 0 { o.bytes.push_byte(0) } }
+
+pub fn Out.end(mut o: Out) {
+    o.pad()
+    o.bytes.put_u16_le(o.from + 2, ((o.bytes.len() - o.from) / 4).to_u16())
+}
+
+/// A place and a size, in X pixels.
+@derive(Copy, Eq, Hash, Show)
+pub struct Box4 {
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub w: u32 = 0
+    pub h: u32 = 0
+}
+
+pub const COPY_FROM_PARENT: u32 = 0
+/// Event masks.
+pub const STRUCTURE: u32 = 0x20000
+pub const SUBSTRUCTURE: u32 = 0x80000
+pub const REDIRECT: u32 = 0x100000
+pub const PROPERTY: u32 = 0x400000
+
+/// A window of this program's. `visual` and `colormap` 0: as the root's.
+pub fn Out.create_window(mut o: Out, id: u32, parent: u32, at: Box4, depth: u8, visual: u32, colormap: u32, events: u32) {
+    o.begin(1, depth)
+    o.u32(id)
+    o.u32(parent)
+    o.i16(at.x)
+    o.i16(at.y)
+    o.u16(std.num.max(at.w, 1))
+    o.u16(std.num.max(at.h, 1))
+    o.u16(0)
+    o.u16(1)
+    o.u32(visual)
+    // No background, a border's colour, events and a colormap: a window of a
+    // depth not its parent's must name the last three.
+    if colormap != 0 {
+        o.u32(1 | 8 | 0x800 | 0x2000)
+        o.u32(0)
+        o.u32(0)
+        o.u32(events)
+        o.u32(colormap)
+    } else {
+        o.u32(0x800)
+        o.u32(events)
+    }
+    o.end()
+}
+
+/// A window that takes part in what the pointer meets and draws nothing.
+pub fn Out.create_veil(mut o: Out, id: u32, parent: u32, events: u32) {
+    o.begin(1, 0)
+    for x in [id, parent, 0, 0x10001, 0x20000, 0, 0x800, events] { o.u32(x) }
+    o.end()
+}
+
+pub fn Out.select(mut o: Out, window: u32, events: u32) {
+    o.begin(2, 0)
+    o.u32(window)
+    o.u32(0x800)
+    o.u32(events)
+    o.end()
+}
+
+pub fn Out.select_with_cursor(mut o: Out, window: u32, events: u32, cursor: u32) {
+    o.begin(2, 0)
+    o.u32(window)
+    o.u32(0x800 | 0x4000)
+    o.u32(events)
+    o.u32(cursor)
+    o.end()
+}
+
+/// The requests that name one thing and nothing else.
+@derive(Copy, Eq, Show)
+pub enum Plain { Attributes, Destroy, Map, Unmap, Geometry, AtomName, Kill }
+
+pub fn Out.plain(mut o: Out, what: Plain, id: u32) {
+    let opcode: u8 = match what { .Attributes => 3, .Destroy => 4, .Map => 8, .Unmap => 10, .Geometry => 14, .AtomName => 17, .Kill => 113 }
+    o.begin(opcode, 0)
+    o.u32(id)
+    o.end()
+}
+
+pub fn Out.reparent(mut o: Out, window: u32, parent: u32, x: i32, y: i32) {
+    o.begin(7, 0)
+    o.u32(window)
+    o.u32(parent)
+    o.i16(x)
+    o.i16(y)
+    o.end()
+}
+
+/// Moves and sizes; without a border.
+pub fn Out.place(mut o: Out, window: u32, at: Box4) {
+    o.begin(12, 0)
+    o.u32(window)
+    o.u16(31)
+    o.u16(0)
+    o.word16(at.x)
+    o.word16(at.y)
+    o.u32(std.num.max(at.w, 1))
+    o.u32(std.num.max(at.h, 1))
+    o.u32(0)
+    o.end()
+}
+
+priv fn Out.word16(mut o: Out, x: i32) { o.u32(std.num.clamp(x, -32_768, 32_767).to_u32()) }
+
+/// A client's own wish, granted as it is: `mask` says which of the five.
+pub fn Out.grant(mut o: Out, window: u32, mask: u32, at: Box4, border: u32) {
+    o.begin(12, 0)
+    o.u32(window)
+    o.u16(mask & 31)
+    o.u16(0)
+    if mask & 1 != 0 { o.word16(at.x) }
+    if mask & 2 != 0 { o.word16(at.y) }
+    if mask & 4 != 0 { o.u32(std.num.max(at.w, 1)) }
+    if mask & 8 != 0 { o.u32(std.num.max(at.h, 1)) }
+    if mask & 16 != 0 { o.u32(border) }
+    o.end()
+}
+
+pub fn Out.raise(mut o: Out, window: u32) {
+    o.begin(12, 0)
+    o.u32(window)
+    o.u16(64)
+    o.u16(0)
+    o.u32(0)
+    o.end()
+}
+
+pub fn Out.intern(mut o: Out, name: str) {
+    o.begin(16, 0)
+    o.u16(name.len().to_u32())
+    o.u16(0)
+    o.bytes.push_str(name)
+    o.end()
+}
+
+pub fn Out.extension(mut o: Out, name: str) {
+    o.begin(98, 0)
+    o.u16(name.len().to_u32())
+    o.u16(0)
+    o.bytes.push_str(name)
+    o.end()
+}
+
+/// Replaces a property by 32-bit values.
+pub fn Out.set(mut o: Out, window: u32, property: u32, kind: u32, values: [u32]) {
+    o.begin(18, 0)
+    o.u32(window)
+    o.u32(property)
+    o.u32(kind)
+    o.u32(32)
+    o.u32(values.len().to_u32())
+    for v in values { o.u32(v) }
+    o.end()
+}
+
+/// Replaces a property by bytes.
+pub fn Out.set_bytes(mut o: Out, window: u32, property: u32, kind: u32, value: [u8]) {
+    o.begin(18, 0)
+    o.u32(window)
+    o.u32(property)
+    o.u32(kind)
+    o.u32(8)
+    o.u32(value.len().to_u32())
+    o.bytes.push_bytes(value)
+    o.end()
+}
+
+pub fn Out.unset(mut o: Out, window: u32, property: u32) {
+    o.begin(19, 0)
+    o.u32(window)
+    o.u32(property)
+    o.end()
+}
+
+/// Asks for up to `words` words of a property, from word `from` on.
+pub fn Out.get(mut o: Out, window: u32, property: u32, from: u32, words: u32, delete: bool) {
+    o.begin(20, if delete { 1 } else { 0 })
+    o.u32(window)
+    o.u32(property)
+    o.u32(0)
+    o.u32(from)
+    o.u32(words)
+    o.end()
+}
+
+pub fn Out.own(mut o: Out, window: u32, selection: u32, time: u32) {
+    o.begin(22, 0)
+    o.u32(window)
+    o.u32(selection)
+    o.u32(time)
+    o.end()
+}
+
+pub fn Out.convert(mut o: Out, window: u32, selection: u32, target: u32, property: u32, time: u32) {
+    o.begin(24, 0)
+    o.u32(window)
+    o.u32(selection)
+    o.u32(target)
+    o.u32(property)
+    o.u32(time)
+    o.end()
+}
+
+pub fn Out.focus(mut o: Out, window: u32) {
+    // When it goes, so does the focus.
+    o.begin(42, 0)
+    o.u32(window)
+    o.u32(0)
+    o.end()
+}
+
+/// Has the server send `window` a message.
+pub fn Out.message(mut o: Out, to: u32, events: u32, window: u32, kind: u32, data: [u32; 5]) {
+    o.begin(25, 0)
+    o.u32(to)
+    o.u32(events)
+    o.u8(33)
+    o.u8(32)
+    o.u16(0)
+    o.u32(window)
+    o.u32(kind)
+    for x in data { o.u32(x) }
+    o.end()
+}
+
+/// Tells a window where on the screen it is, which its frame hides from it.
+pub fn Out.placed(mut o: Out, window: u32, at: Box4) {
+    o.begin(25, 0)
+    o.u32(window)
+    o.u32(STRUCTURE)
+    o.u8(22)
+    o.u8(0)
+    o.u16(0)
+    o.u32(window)
+    o.u32(window)
+    o.u32(0)
+    o.i16(at.x)
+    o.i16(at.y)
+    o.u16(at.w)
+    o.u16(at.h)
+    o.u16(0)
+    o.u8(0)
+    o.u8(0)
+    o.u32(0)
+    o.end()
+}
+
+/// Tells who asked for a selection's content where it is; property 0: nowhere.
+pub fn Out.given(mut o: Out, to: u32, selection: u32, target: u32, property: u32, time: u32) {
+    o.begin(25, 0)
+    o.u32(to)
+    o.u32(0)
+    o.u8(31)
+    o.u8(0)
+    o.u16(0)
+    o.u32(time)
+    o.u32(to)
+    o.u32(selection)
+    o.u32(target)
+    o.u32(property)
+    o.u32(0)
+    o.u32(0)
+    o.end()
+}
+
+/// An arrow over what no client gave a cursor: glyphs 68 and 69 of the font
+/// every server has.
+pub fn Out.arrow(mut o: Out, font: u32, cursor: u32) {
+    o.begin(45, 0)
+    o.u32(font)
+    o.u16(6)
+    o.u16(0)
+    o.bytes.push_str("cursor")
+    o.end()
+    o.begin(94, 0)
+    o.u32(cursor)
+    o.u32(font)
+    o.u32(font)
+    o.u16(68)
+    o.u16(69)
+    for x in [0u32, 0, 0, 65_535, 65_535, 65_535] { o.u16(x) }
+    o.end()
+}
+
+pub fn Out.colormap(mut o: Out, id: u32, root: u32, visual: u32) {
+    o.begin(78, 0)
+    o.u32(id)
+    o.u32(root)
+    o.u32(visual)
+    o.end()
+}
+
+/// What an event says, for those that mean anything here. `forged`: another
+/// client had it sent.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    Destroyed(u32)
+    Unmapped { window: u32, forged: bool }
+    Mapped { window: u32, loose: bool }
+    MapWanted(u32)
+    PlaceWanted { window: u32, mask: u32, at: Box4, border: u32 }
+    Placed { window: u32, at: Box4, loose: bool }
+    Property { window: u32, property: u32, deleted: bool, time: u32 }
+    Asked { owner: u32, asker: u32, selection: u32, target: u32, property: u32, time: u32 }
+    Given { asker: u32, selection: u32, target: u32, property: u32, time: u32 }
+    Message { window: u32, kind: u32, data: [u32; 5], forged: bool }
+    Owner { selection: u32, owner: u32, time: u32 }
+    Other
+}
+
+priv fn u32_at(b: [u8], at: u64) -> u32 { std.bytes.load_u32_le(b, at) }
+priv fn u16_at(b: [u8], at: u64) -> u32 { std.bytes.load_u16_le(b, at).to_u32() }
+priv fn i16_at(b: [u8], at: u64) -> i32 { std.bytes.load_i16_le(b, at).to_i32() }
+priv fn box_at(b: [u8], at: u64) -> Box4 { Box4 { x: i16_at(b, at), y: i16_at(b, at + 2), w: u16_at(b, at + 4), h: u16_at(b, at + 6) } }
+
+/// Reads the event in `b`, 32 bytes. `owners` is the number under which the
+/// server tells of selections' owners.
+pub fn event(b: [u8], owners: u8) -> Event {
+    let forged = b[0] & 0x80 != 0
+    let kind = b[0] & 0x7f
+    match kind {
+        17 => .Destroyed(u32_at(b, 8))
+        18 => .Unmapped { window: u32_at(b, 8), forged }
+        19 => .Mapped { window: u32_at(b, 8), loose: b[12] != 0 }
+        20 => .MapWanted(u32_at(b, 8))
+        22 => .Placed { window: u32_at(b, 8), at: box_at(b, 16), loose: b[26] != 0 }
+        23 => .PlaceWanted { window: u32_at(b, 8), mask: u16_at(b, 26), at: box_at(b, 16), border: u16_at(b, 24) }
+        28 => .Property { window: u32_at(b, 4), property: u32_at(b, 8), deleted: b[16] == 1, time: u32_at(b, 12) }
+        30 => .Asked { time: u32_at(b, 4), owner: u32_at(b, 8), asker: u32_at(b, 12), selection: u32_at(b, 16), target: u32_at(b, 20), property: u32_at(b, 24) }
+        31 => .Given { time: u32_at(b, 4), asker: u32_at(b, 8), selection: u32_at(b, 12), target: u32_at(b, 16), property: u32_at(b, 20) }
+        33 => if b[1] == 32 { .Message { window: u32_at(b, 4), kind: u32_at(b, 8), data: [u32_at(b, 12), u32_at(b, 16), u32_at(b, 20), u32_at(b, 24), u32_at(b, 28)], forged } } else { .Other }
+        _ => if owners != 0 && kind == owners { .Owner { owner: u32_at(b, 8), selection: u32_at(b, 12), time: u32_at(b, 16) } } else { .Other }
+    }
+}
+
+/// A property as an answer has it.
+@derive(Copy, Eq, Show)
+pub struct Value {
+    pub kind: u32 = 0
+    /// Bits in one element: 8, 16 or 32; 0 when there is no such property.
+    pub format: u8 = 0
+    pub at: u64 = 0
+    pub len: u64 = 0
+    /// Bytes of it that were not asked for.
+    pub more: u32 = 0
+}
+
+/// Where in the answer `b` a property's value is; as if there were none when
+/// the answer's numbers disagree.
+pub fn value(b: [u8]) -> Value {
+    let format = b[1]
+    let len = u32_at(b, 16).to_u64() * (format / 8).to_u64()
+    if format != 8 && format != 16 && format != 32 || len > b.len() - 32 { return Value {} }
+    Value { kind: u32_at(b, 8), format, at: 32, len, more: u32_at(b, 12) }
+}
+
+pub fn Value.bytes(v: Value, b: [u8]) -> [u8] { b[v.at..v.at + v.len] }
+pub fn Value.words(v: Value) -> u64 { if v.format == 32 { v.len / 4 } else { 0 } }
+/// The `i`th of its words; 0 past the end.
+pub fn Value.word(v: Value, b: [u8], i: u64) -> u32 { if i < v.words() { u32_at(b, v.at + i * 4) } else { 0 } }

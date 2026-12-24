@@ -1,0 +1,191 @@
+/// What a window says of itself in its properties, and what follows from it.
+namespace xwm
+
+/// How a window wants to be given the keyboard, as ICCCM 4.1.7 has it.
+@derive(Copy, Eq, Hash, Show)
+pub enum Model {
+    /// Not at all.
+    Never
+    /// It is set.
+    Set
+    /// It is set, and told.
+    SetAndTold
+    /// It is told, and takes it if it likes.
+    Told
+}
+
+/// The properties that are read.
+@derive(Copy, Eq, Hash, Show)
+pub enum Prop { Class, NetName, OldName, Protocols, Hints, Sizes, Parent, Kind, State, Extents, Startup }
+
+pub const PROPS: [Prop; 11] = [.Class, .NetName, .OldName, .Protocols, .Hints, .Sizes, .Parent, .Kind, .State, .Extents, .Startup]
+
+/// The states a window can be in, as bits: those `_NET_WM_STATE` lists.
+pub const HORIZONTAL: u32 = 1
+pub const VERTICAL: u32 = 2
+pub const HIDDEN: u32 = 4
+pub const FULLSCREEN: u32 = 8
+pub const MODAL: u32 = 16
+pub const FOCUSED: u32 = 32
+/// The `i`th bit's name.
+pub const STATES: [Name; 13] = [.Horizontal, .Vertical, .Hidden, .Fullscreen, .Modal, .Focused, .Above, .Below, .Shaded, .SkipTaskbar, .SkipPager, .Sticky, .Attention]
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Extent { pub w: i32 = 0, pub h: i32 = 0 }
+
+pub fn bit(i: u64) -> u32 { 1 << i.to_u32() }
+
+@derive(Eq, Hash)
+pub struct Facts {
+    pub class: str = ""
+    pub instance: str = ""
+    priv net_name: Option<str> = .None
+    priv old_name: Option<str> = .None
+    pub parent: u32 = 0
+    /// The window that speaks for all of its program's.
+    pub group: u32 = 0
+    /// A menu, a dialog, a splash: anything but a normal window.
+    pub special: bool = false
+    pub input: bool = true
+    pub takes_focus: bool = false
+    pub deletes: bool = false
+    pub min: Extent = Extent {}
+    pub max: Extent = Extent {}
+    /// Its place is one that it, or its user, chose.
+    pub placed: bool = false
+    pub iconic: bool = false
+    pub startup: str = ""
+    /// Its shadow: left, right, top, bottom.
+    pub extents: [i32; 4] = [0; 4]
+    pub states: u32 = 0
+    pub pid: u32 = 0
+}
+
+pub fn Facts.title(f: Facts) -> str {
+    if f.net_name is .Some(s) { return s.clone() }
+    if f.old_name is .Some(s) { return s.clone() }
+    ""
+}
+
+/// What rules match and lists show: the class, or the instance without one.
+pub fn Facts.app(f: Facts) -> str { if f.class.is_empty() { f.instance.clone() } else { f.class.clone() } }
+
+pub fn Facts.model(f: Facts) -> Model {
+    if f.input { if f.takes_focus { .SetAndTold } else { .Set } } else if f.takes_focus { .Told } else { .Never }
+}
+
+/// Of one size only.
+pub fn Facts.fixed(f: Facts) -> bool { f.min.w > 0 && f.min.h > 0 && f.min == f.max }
+
+/// A shadow no window can have would put the window nowhere.
+pub fn Facts.sane(f: Facts) -> bool {
+    for x in f.extents { if x < 0 || x > 32_767 { return false } }
+    true
+}
+
+pub const MAX_TEXT: u64 = 4000
+
+/// Text as titles have it: up to the first NUL, and at most `MAX_TEXT` bytes.
+priv fn cut(b: [u8]) -> [u8] {
+    let end = b.find_byte(0, b.len(), 0)
+    if end > MAX_TEXT {
+        end = MAX_TEXT
+        // Not in the middle of a letter.
+        while end > 0 && b[end] & 0xc0 == 0x80 { end -= 1 }
+    }
+    b[0..end]
+}
+
+/// The letters that Windows put where Latin-1 has none.
+const WINDOWS: [u32; 32] = [0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178]
+
+/// One byte a letter, as old programs write; read as browsers read it.
+priv fn old_text(b: [u8]) -> str {
+    let out: Vec<u8> = []
+    for c in b {
+        if c == 0 || out.len() >= MAX_TEXT + 4 { break }
+        let u: u32 = if c >= 0x80 && c < 0xa0 { WINDOWS[(c - 0x80).to_u64()] } else { c.to_u32() }
+        if u < 0x80 { out.push_byte(c) } else if u < 0x800 {
+            out.push_byte((0xc0 | u >> 6).to_u8())
+            out.push_byte((0x80 | u & 63).to_u8())
+        } else {
+            out.push_byte((0xe0 | u >> 12).to_u8())
+            out.push_byte((0x80 | u >> 6 & 63).to_u8())
+            out.push_byte((0x80 | u & 63).to_u8())
+        }
+    }
+    std.bytes.to_str(cut(out)) ?? ""
+}
+
+priv fn text(v: Value, b: [u8], atoms: Atoms) -> Option<str> {
+    if v.format != 8 { return .None }
+    let raw = v.bytes(b)
+    if v.kind == STRING { return .Some(old_text(raw)) }
+    if v.kind != atoms.of(.Utf8) || !raw.is_valid_utf8() { return .None }
+    .Some(std.bytes.to_str(cut(raw)) ?? "")
+}
+
+priv fn numbers(v: Value, b: [u8], at: u64) -> Extent { Extent { w: v.word(b, at).to_i32(), h: v.word(b, at + 1).to_i32() } }
+
+/// Takes in what the server answered for `p`: `v`, within `b`.
+pub fn Facts.read(mut f: Facts, p: Prop, v: Value, b: [u8], atoms: Atoms) {
+    match p {
+        .Class => {
+            f.class = ""
+            f.instance = ""
+            if v.format == 8 && v.kind == STRING {
+                let raw = v.bytes(b)
+                let end = raw.find_byte(0, raw.len(), 0)
+                f.instance = old_text(raw[0..end])
+                if end < raw.len() { f.class = old_text(raw[end + 1..]) }
+            }
+        }
+        .NetName => f.net_name = text(v, b, atoms)
+        .OldName => f.old_name = text(v, b, atoms)
+        .Protocols => {
+            f.takes_focus = false
+            f.deletes = false
+            for i in 0..v.words() {
+                let a = v.word(b, i)
+                if a == 0 { continue }
+                if a == atoms.of(.TakeFocus) { f.takes_focus = true }
+                if a == atoms.of(.DeleteWindow) { f.deletes = true }
+            }
+        }
+        .Hints => {
+            let flags = if v.words() < 8 { 0 } else { v.word(b, 0) }
+            f.input = flags & 1 == 0 || v.word(b, 1) != 0
+            f.iconic = flags & 2 != 0 && v.word(b, 2) == 3
+            f.group = if flags & 64 != 0 { v.word(b, 8) } else { 0 }
+        }
+        .Sizes => {
+            // Fifteen words from programs older than ICCCM's second version.
+            let flags = if v.words() < 15 { 0 } else { v.word(b, 0) }
+            f.placed = flags & 5 != 0
+            f.min = if flags & 16 != 0 { numbers(v, b, 5) } else { Extent {} }
+            f.max = if flags & 32 != 0 { numbers(v, b, 7) } else { Extent {} }
+        }
+        .Parent => f.parent = if v.kind == WINDOW { v.word(b, 0) } else { 0 }
+        .Kind => {
+            f.special = false
+            for i in 0..v.words() {
+                let name = atoms.name(v.word(b, i))
+                if name is .Some(.KindNormal) { break }
+                if name is .Some(.KindOther) {
+                    f.special = true
+                    break
+                }
+            }
+        }
+        .State => {
+            f.states = 0
+            for i in 0..std.num.min(v.words(), 64) {
+                let a = v.word(b, i)
+                for k in 0..STATES.len() { if a != 0 && a == atoms.of(STATES[k]) { f.states |= bit(k) } }
+            }
+        }
+        .Extents => for i in 0..4 { f.extents[i] = if v.words() < 4 || v.kind != CARDINAL { 0 } else { std.num.max(v.word(b, i).to_i32(), 0) } }
+        // It may be withdrawn once it was used; it was said.
+        .Startup => if v.format == 8 && v.len > 0 && v.len <= 256 { f.startup = std.bytes.to_str(cut(v.bytes(b))) ?? "" }
+    }
+}
