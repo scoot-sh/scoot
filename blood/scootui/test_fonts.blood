@@ -1,0 +1,17 @@
+/// The fonts that tests draw with: no program asks for them.
+namespace scootui.test_fonts
+
+/// One of them by its place in SCOOT_TEST_FONTS, which the shells of the flake set
+/// (nix/blood-apps.nix). Without it the test fails and says so.
+pub fn at(name: str) -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } {
+    let path = "${std.sys.Env.var("SCOOT_TEST_FONTS") ?? ""}/${name}"
+    if !(std.sys.Fs.exists(path) ?? false) { std.r#test.fail_msg("no font ${path}: run the tests inside `nix develop .#blood-ci`, or set SCOOT_TEST_FONTS to what that shell says") }
+    path
+}
+
+pub fn dejavu() -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } { at("dejavu/DejaVuSans.ttf") }
+
+pub fn mono() -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } { at("jetbrains-mono/JetBrainsMono-Regular.ttf") }
+
+/// The same letters with the other kind of outlines.
+pub fn mono_otf() -> str needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } { at("jetbrains-mono/JetBrainsMono-Regular.otf") }

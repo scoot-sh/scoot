@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # calls.sh: the system calls each bar makes for 100 workspace switches.
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml
 [ -n "$BAR_TOML" ] && cp "$BAR_TOML" $XDG_CONFIG_HOME/scoot/bar.toml
 S=~/bar-rust-target/release/scoot
-FONT=/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf
 $S --headless --width 1920 --height 1080 --socket $XDG_RUNTIME_DIR/ipc.sock > /dev/null 2>&1 & SP=$!
 sleep 1.5; export WAYLAND_DISPLAY=wayland-1 SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
 foot -e sleep 3000 > /dev/null 2>&1 & F=$!

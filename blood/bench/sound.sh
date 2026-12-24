@@ -3,9 +3,9 @@
 # sound server: what they show, what a click and a scroll ask for, and what
 # they do when the server changes, dies and comes back.
 set -u
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -f $DIR/*
 HERE=$(cd $(dirname $0); pwd)
-FONT=/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf
 RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=/tmp/scootbar-blood; S=~/bar-rust-target/release/scoot
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot $XDG_RUNTIME_DIR/pulse; : > $XDG_CONFIG_HOME/scoot/config.toml

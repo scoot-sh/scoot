@@ -1,6 +1,5 @@
 namespace scootui.draw.cff
 
-const FONTS: str = "/nix/store/jr5nxaizb6lgcfjp8v6324p82nvjyxxm-jetbrains-mono-2.304/share/fonts"
 priv const RUN: scootui.draw.text.Run = scootui.draw.text.Run { em: 40.0, weight: 400 }
 
 fn picture(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> {
@@ -14,8 +13,8 @@ fn picture(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> {
 test "letters look as they do from TrueType outlines" {
     provide { std.sys.Host, std.os.Libc } {
         for words in ["Hamburgefonstiv", "0123456789 @&%#", "\u{e9}\u{fc}\u{df}\u{416}\u{3a9}\u{2026}"] {
-            let a = scootui.draw.text.Text.open("${FONTS}/truetype/JetBrainsMono-Regular.ttf", true)?
-            let b = scootui.draw.text.Text.lean("${FONTS}/opentype/JetBrainsMono-Regular.otf", [400])?
+            let a = scootui.draw.text.Text.open(scootui.test_fonts.mono(), true)?
+            let b = scootui.draw.text.Text.lean(scootui.test_fonts.mono_otf(), [400])?
             b.learn(std.bytes.of_str(words), 400)
             let (p, q) = (picture(mut a, words), picture(mut b, words))
             let (ink, off, most) = (0u64, 0u64, 0u64)
@@ -28,7 +27,7 @@ test "letters look as they do from TrueType outlines" {
             }
             assert ink > 100_000 && off * 50 < ink && most < 80
             // Read whole, it is the same as read bit by bit.
-            let c = scootui.draw.text.Text.open("${FONTS}/opentype/JetBrainsMono-Regular.otf", true)?
+            let c = scootui.draw.text.Text.open(scootui.test_fonts.mono_otf(), true)?
             assert picture(mut c, words).view_of().eq(q.view_of())
         }
     }
@@ -36,7 +35,7 @@ test "letters look as they do from TrueType outlines" {
 
 test "a damaged font draws something or nothing" {
     provide { std.sys.Host, std.os.Libc } {
-        let good = std.sys.Fs.read_regular_bounded("${FONTS}/opentype/JetBrainsMono-Regular.otf", 1 << 24)?
+        let good = std.sys.Fs.read_regular_bounded(scootui.test_fonts.mono_otf(), 1 << 24)?
         let whole = scootui.draw.font.File.parse(good.view_of().to_vec())?
         let (from, to) = (whole.glyf.at, whole.glyf.at + whole.glyf.len)
         let pen = scootui.draw.outline.Pen.new()

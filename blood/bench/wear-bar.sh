@@ -3,10 +3,11 @@
 # as they start and as they are told to change: screenshots, what they answer
 # and what they print. Rust against itself is the control.
 set -u
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
 RUST=${RUST:-~/bar-rust-target/release/scootbar}; BLOOD=${BLOOD:-/tmp/blood-wear/scootbar}; S=~/bar-rust-target/release/scoot
-DEJA=/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype
-MONO=$(ls -d /nix/store/*jetbrains-mono*/share/fonts/truetype 2>/dev/null | head -1)
+DEJA=$(dirname "$FONT")
+MONO=$JET
 R=$(mktemp -d /tmp/blood-wear-run.XXXX); export XDG_RUNTIME_DIR=$R/run XDG_CONFIG_HOME=$R/cfg SCOOT_LOOK_STATE=$R/state HOME=$R/home
 mkdir -p $R/run $R/cfg/scoot $R/state $R/home; chmod 700 $R/run; : > $R/cfg/scoot/config.toml; C=$R/cfg/scoot/bar.toml
 $S --headless --width 1280 --height 200 --socket $R/run/ipc.sock > $R/scoot.log 2>&1 & SP=$!
