@@ -145,29 +145,52 @@ if ($only ne 'cost') {
         $code = over($p, 5);
         check("a reader that catches up gets whole pictures: $who", $code eq '0' && length($all) > 0 && length($all) % (15 + 640 * 400 * 3) == 0, "$code " . length($all) . ' ' . slurp("$dir/err"));
     }
+    # Rust says nothing of a full disk, and ends well.
+    {
+        my $code = over(start('/dev/full', "$dir/err", { WAYLAND_DISPLAY => $name }, $blood, 'record'), 5);
+        check('a full disk is said', $code eq '1' && slurp("$dir/err") =~ /could not write the recording: No space left/, "$code " . slurp("$dir/err"));
+    }
+    both('no standard output at all', sub {
+        my $p = start("$dir/out", "$dir/err", { WAYLAND_DISPLAY => $name }, '/bin/sh', '-c', 'exec "$0" record >&- <&-', $_[0]);
+        sleep 1;
+        my $where = join ' ', map { readlink("/proc/$p/fd/$_") // 'closed' } 0, 1;
+        kill 'INT', $p;
+        over($p, 5) . " $where";
+    });
+    # Each picture of a screen that changes is the one after the last, not one
+    # that a buffer still held.
+    for my $program ($rust, $blood) {
+        my $p = start("$dir/film", "$dir/err", { WAYLAND_DISPLAY => $name }, $program, 'record');
+        sleep 0.5;
+        for (1 .. 3) { over(start("$dir/out", "$dir/e2", { SCOOT_SOCKET => $socket }, $host, 'msg', 'action', 'toggle-fullscreen'), 5); sleep 0.4 }
+        kill 'INT', $p;
+        over($p, 5);
+        my $size = 15 + 640 * 400 * 3;
+        my $film = slurp("$dir/film");
+        my $black = grep { substr($film, $_ * $size + 15, $size - 15) !~ /[^\0]/ } 0 .. length($film) / $size - 1;
+        my ($fresh) = slurp("$dir/err") =~ /(\d+) fresh/;
+        my $now = record($rust, $name, 0.3)->{pictures}[-1];
+        check('a screen that changes: ' . ($program eq $rust ? 'Rust' : 'Blood'), $fresh > 3 && !$black && substr($film, -$size) eq $now, "$fresh fresh, $black black, the last is " . (substr($film, -$size) eq $now ? 'right' : 'an old one'));
+    }
     # An output that gets another size, and a compositor that dies.
     for my $end (qw(size death)) {
         both("the end by $end", sub {
-            my ($h, $at) = $end eq 'death' ? compositor(640, 400, 1) : ($pid, $name);
+            # For another size, a scoot in a window of another, which fills the screen.
+            unlink "$dir/inner";
+            my @inner = $end eq 'size' ? ($host, '--nested', '--private-look', '--socket', "$dir/run/inner", '--', '/bin/sh', '-c', 'echo $WAYLAND_DISPLAY > "$0.new"; mv "$0.new" "$0"; sleep 600', "$dir/inner") : ();
+            my ($h, $at, $socket) = compositor(640, 400, 1, @inner);
+            if (@inner) { for (1 .. 500) { last if -e "$dir/inner"; sleep 0.01 } chomp($at = slurp("$dir/inner")); sleep 0.5 }
             my $p = start("$dir/film", "$dir/err", { WAYLAND_DISPLAY => $at }, $_[0], 'record');
             sleep 0.7;
-            if ($end eq 'death') { kill 'KILL', $h; ended($h) } else { return 'skipped' if !-x "$dir/none" && !resize($at) }
+            if (@inner) { over(start("$dir/out", "$dir/e2", { SCOOT_SOCKET => $socket }, $host, 'msg', 'action', 'toggle-fullscreen'), 5) } else { kill 'KILL', $h; ended($h) }
             my $code = over($p, 5);
+            finish($h) if @inner;
             my $err = slurp("$dir/err") =~ s/wrote \d+ frames/wrote N frames/r =~ s/\d+ fresh, \d+ repeated, \d+ hitches/N/r;
+            check("... and says why", $err =~ ($end eq 'size' ? qr/the output changed size/ : qr/the compositor went away/), $err);
             return "$code|$err";
         });
     }
     finish($pid);
-}
-
-# Asks for another size with wlr-randr, where there is one.
-sub resize {
-    my ($at) = @_;
-    my ($tool) = grep { -x } map { "$_/wlr-randr" } split /:/, $ENV{PATH};
-    return 0 if !$tool;
-    my ($output) = map { /outputs?: ([^,)]+)/ ? $1 : () } do { over(start("$dir/out", "$dir/e2", { WAYLAND_DISPLAY => $at }, $blood, 'record', '--output', 'nope'), 5); slurp("$dir/e2") };
-    our $wide = ($wide // 640) == 640 ? 600 : 640;
-    return over(start("$dir/out", "$dir/e2", { WAYLAND_DISPLAY => $at }, $tool, '--output', $output, '--custom-mode', "${wide}x400"), 5) eq '0';
 }
 
 if ($only ne 'checks') {

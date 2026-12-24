@@ -17,7 +17,13 @@ pub struct Spout {
 }
 
 @derive(Copy)
-pub enum Put { Took(u64), Full, Gone }
+pub enum Put {
+    Took(u64)
+    Full
+    Gone
+    /// It cannot be written, as on a full disk; the error's number.
+    Broken(i32)
+}
 
 /// A pipe is opened once more, for a description of our own: to make the one we
 /// were given non-blocking would do so for everyone who shares it.
@@ -40,7 +46,8 @@ pub fn Spout.put(mut s: Spout, data: [u8], patience: i32) -> Put needs { scootki
         if n > 0 { .Took(n.to_u64()) } else { .Gone }
     } catch { std.os.Errno { code } => {
         if code == std.os.EINTR { return .Full }
-        if code != std.os.EAGAIN { return .Gone }
+        if code == std.os.EPIPE || code == std.os.ECONNRESET { return .Gone }
+        if code != std.os.EAGAIN { return .Broken(code) }
         s.wait(patience)
         .Full
     } }

@@ -55,6 +55,7 @@ priv struct Portal {
 priv fn warn(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scoot-globalshortcuts-portal: ${text}") }
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    scootkit.base.keep_std()
     let (help, version, daemon) = (false, false, false)
     for a in std.os.args() {
         if a == "daemon" && !daemon { daemon = true } else if a == "--help" || a == "-h" { help = true } else if a == "--version" || a == "-V" { version = true } else {

@@ -47,6 +47,7 @@ pub fn run(output: Option<str>) needs { scootkit.sys.Sys, scoot.sys.Sys, std.os.
     }
     let r: view Reel = film.reel
     std.sys.Stdio.eprintln("scoot record: wrote ${r.fresh + r.repeated} frames of ${s.width}x${s.height} at 60 fps: ${r.fresh} fresh, ${r.repeated} repeated, ${film.slots.hitches} hitches")
+    if film.broken != 0 { fail Refused { why: "could not write the recording: ${std.os.Errno.message(std.os.Errno { code: film.broken })}" } }
     if ended is .Some(why) { fail Refused { why } }
 }
 
@@ -99,6 +100,8 @@ priv struct Film {
     reel: Reel
     out: Spout
     chunk: Vec<u8>
+    /// Why the recording could not be written any further; 0 while it can.
+    broken: i32 = 0
     /// The buffer the compositor has.
     lent: u64 = 0
 }
@@ -135,7 +138,7 @@ priv fn Film.take(mut f: Film, shot: Shot) needs { scootkit.sys.Sys, std.os.Libc
     f.lent = 1 - f.lent
     f.camera.shoot(f.lent, f.shape)
     f.camera.wire.flush()?
-    f.reel.owe(f.slots.arrive(stamp ?? std.perf.now_ns()))
+    f.reel.owe(f.slots.arrive(drawn(stamp, std.perf.now_ns())))
     f.pour()
     let (at, size) = (full * f.shape.bytes(), f.shape.bytes())
     let done: u64 = 0
@@ -160,6 +163,10 @@ priv fn Film.pour(mut f: Film) needs { scootkit.sys.Sys, std.os.Libc } {
             .Took(n) => f.reel.took(n)
             .Full => {}
             .Gone => f.reel.end()
+            .Broken(code) => {
+                f.reel.end()
+                f.broken = code
+            }
         }
     }
 }

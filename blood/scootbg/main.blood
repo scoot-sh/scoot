@@ -1,6 +1,7 @@
 namespace scootbg
 
 pub fn main() -> u8 needs { std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc } {
+    scootkit.base.keep_std()
     let list: Vec<Vec<u8>> = []
     for a in std.os.args_bytes() { list.push(a.view_of().to_vec()) }
     // Its own helpers, which nobody else starts.

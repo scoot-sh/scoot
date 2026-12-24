@@ -343,3 +343,17 @@ test "a time no clock can have is still a time" {
     assert moment(0, 3, 4) == 3_000_000_004 && moment(0xffff_ffff, 0xffff_ffff, 0xffff_ffff) == 10_000_000_000_999_999_999
     assert slot_of(moment(0xffff_ffff, 0, 0)) == 600_000_000_000
 }
+
+test "a time from another clock repeats no picture for years" {
+    assert drawn(.Some(5), 9) == 5 && drawn(.None, 9) == 9
+    assert drawn(.Some(9 + SECOND), 9) == 9 + SECOND && drawn(.Some(1_798_000_000 * SECOND), 9) == 9
+}
+
+test "a full disk is not a reader that has gone" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let full = std.os.open("/dev/full", std.os.O_WRONLY, 0)?
+        defer std.os.close_quiet(move full)
+        let s = Spout { fd: full.borrow().raw_fd(), ready: false, signals: -1, waits: scootkit.sys.Waits.new() }
+        assert s.put(b"picture", 1000) is .Broken(28)
+    }
+}

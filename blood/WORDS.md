@@ -26,7 +26,7 @@ with the Rust sources of the same day.
 | 16 sets of files, flags and reloads, 32 pictures each | `bar-flags.pl` | 0 differ; Rust to itself 0 |
 | 167 texts of `scoot` | `scoot-texts.sh` | 0 differ |
 | 3,000 command lines of `scootctl` | `ctl/cli.pl` | 0 differ but for three known ways: 158 lines (`CTL.md`) |
-| Recordings under a Rust and a Blood compositor | `record.pl` | 29 of 29 checks well under each |
+| Recordings under a Rust and a Blood compositor | `record.pl` | all checks well under each |
 | Planted bugs: recorder and bar | `words-bugs.txt` | 44 of 44 caught: 43 by the tests, the last (a stop while the reader hangs) by `record.pl` |
 | Planted bugs: messages and `scootctl` | `ctl/planted.txt` | 75 of 75 caught by the tests |
 
@@ -76,6 +76,7 @@ it is a program apart.
 - One row in a table is a flag, its key, its help and its JSON. In Rust they are four places.
 - A field of a message is named once. Rust's serde does as much; the hand-written Blood did not.
 - The recorder waits a second for a reader that hangs, as Rust's does, but without a timer signal.
+- A recording that ends because the disk is full says so and fails; Rust's ends as if all were well.
 
 ## What Blood made different
 
