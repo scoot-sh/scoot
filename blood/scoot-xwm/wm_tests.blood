@@ -1,0 +1,372 @@
+/// The window manager with a whole X server on the other side.
+namespace xwm
+
+const APP: u32 = 0x400001
+const OTHER: u32 = 0x600001
+const SOME: Box4 = Box4 { x: 10, y: 20, w: 300, h: 200 }
+
+priv fn stand(t: Toy, id: u32) -> Option<Stand> { if t.w.window(id) is .Some(x) { .Some(x.stand) } else { .None } }
+priv fn framed(t: Toy, id: u32) -> bool { stand(t, id) is .Some(.Framed(_)) }
+priv fn frame_of(t: Toy, id: u32) -> u32 { if stand(t, id) is .Some(.Framed(f)) { f } else { 0 } }
+priv fn pane(t: Toy, id: u32) -> Box4 { t.panes[t.find(id) ?? 0].at }
+priv fn at(mut t: Toy, name: str) -> u32 { t.atom(name) }
+
+test "the server lets clients in, who find a window manager" {
+    let t = toy()
+    assert t.broken == ""
+    assert t.w.phase is .Ready && t.news.len() == 1 && t.errors == 0
+    assert t.owner(at(mut t, "WM_S0")) == t.w.us && t.owner(at(mut t, "_NET_WM_CM_S0")) == t.w.us
+    let supported = t.words(ROOT, at(mut t, "_NET_SUPPORTED"))
+    assert supported.len() == 24 && supported[0] == at(mut t, "_NET_WM_STATE") && supported[23] == at(mut t, "_NET_WM_SYNC_REQUEST_COUNTER")
+    assert t.words(ROOT, at(mut t, "_NET_SUPPORTING_WM_CHECK")) == [t.w.us] && t.words(t.w.us, at(mut t, "_NET_SUPPORTING_WM_CHECK")) == [t.w.us]
+}
+
+test "every name has its place" {
+    for i in 0..NAMES.len() { assert NAMES[i].0 == .KindOther || place(NAMES[i].0) == i }
+    assert place(.KindOther) == 61
+}
+
+test "a window is shown in a frame, at the size it asked for, and put back when it goes" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    t.run()
+    assert t.broken == "" && t.errors == 0
+    let frame = frame_of(t, APP)
+    assert frame != 0 && pane(t, frame) == SOME && pane(t, APP) == Box4 { w: 300, h: 200 }
+    assert t.panes[t.find(APP) ?? 0].mapped && t.panes[t.find(frame) ?? 0].mapped
+    assert t.words(APP, at(mut t, "WM_STATE")) == [1, 0] && t.words(ROOT, at(mut t, "_NET_CLIENT_LIST")) == [APP]
+    // It hears where it is, for its own window only knows its frame.
+    assert t.mail.len() == 1 && t.mail[0].to == APP && box_at(t.mail[0].bytes, 16) == SOME
+    t.unmap(APP)
+    t.run()
+    assert t.broken == "" && t.errors == 0 && stand(t, APP) is .None && t.find(frame) is .None
+    assert t.words(APP, at(mut t, "WM_STATE")) == [0, 0] && t.words(ROOT, at(mut t, "_NET_CLIENT_LIST")).is_empty()
+    assert pane(t, APP) == SOME && t.panes[t.find(APP) ?? 0].parent == ROOT
+}
+
+test "what a window says of itself is there when it is granted" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.create(APP + 1, SOME)
+    t.put(APP, WM_CLASS, STRING, 8, copied(b"xterm\0XTerm\0"))
+    t.put(APP, WM_NAME, STRING, 8, copied(b"caf\xe9 \x80"))
+    t.put_words(APP, WM_NORMAL_HINTS, WM_NORMAL_HINTS, [1 | 16 | 32, 0, 0, 0, 0, 50, 40, 50, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    t.put_words(APP, WM_HINTS, WM_HINTS, [1 | 64, 0, 0, 0, 0, 0, 0, 0, APP + 1])
+    t.put_words(APP, WM_TRANSIENT_FOR, WINDOW, [OTHER])
+    t.put_words(APP, at(mut t, "WM_PROTOCOLS"), ATOM, [at(mut t, "WM_DELETE_WINDOW"), at(mut t, "WM_TAKE_FOCUS")])
+    t.put_words(APP, at(mut t, "_NET_WM_WINDOW_TYPE"), ATOM, [at(mut t, "_KDE_ODD"), at(mut t, "_NET_WM_WINDOW_TYPE_DIALOG"), at(mut t, "_NET_WM_WINDOW_TYPE_NORMAL")])
+    t.put_words(APP, at(mut t, "_NET_WM_STATE"), ATOM, [at(mut t, "_NET_WM_STATE_FULLSCREEN"), at(mut t, "_NET_WM_STATE_ABOVE")])
+    t.put_words(APP, at(mut t, "_GTK_FRAME_EXTENTS"), CARDINAL, [1, 2, 3, 4])
+    t.put(APP + 1, at(mut t, "_NET_STARTUP_ID"), at(mut t, "UTF8_STRING"), 8, copied(b"token-7"))
+    t.map(APP, false)
+    t.run()
+    assert t.broken == "" && framed(t, APP)
+    let x = t.w.windows[0]
+    assert x.facts.app() == "XTerm" && x.facts.instance == "xterm" && x.facts.title() == "café €"
+    assert x.facts.fixed() && x.facts.placed && x.facts.special && x.facts.parent == OTHER && x.facts.sane()
+    assert x.facts.model() == .Told && x.facts.deletes && x.facts.startup == "token-7" && x.facts.pid == 1002
+    assert x.facts.extents[0] == 1 && x.facts.extents[3] == 4 && x.facts.states & FULLSCREEN != 0
+}
+
+test "a title is the newer kind's, of whole letters, and follows its changes" {
+    let t = toy()
+    let utf8 = at(mut t, "UTF8_STRING")
+    t.create(APP, SOME)
+    t.put(APP, WM_NAME, STRING, 8, copied(b"old"))
+    t.map(APP, false)
+    t.run()
+    let long: Vec<u8> = []
+    for _ in 0..1500 { long.push_str("€") }
+    for (text, want) in [(copied(b"new"), "new"), (copied(b"cut\0off"), "cut"), (copied(b"\xff\xfe"), "old")] {
+        t.put(APP, at(mut t, "_NET_WM_NAME"), utf8, 8, text)
+        t.run()
+        assert title_of(t, APP) == want
+    }
+    t.put(APP, at(mut t, "_NET_WM_NAME"), utf8, 8, long)
+    t.run()
+    assert title_of(t, APP).len() == 3999
+    t.drop_prop(APP, at(mut t, "_NET_WM_NAME"))
+    t.run()
+    assert title_of(t, APP) == "old"
+}
+
+priv fn title_of(t: Toy, id: u32) -> str { if t.w.window(id) is .Some(x) { x.facts.title() } else { "none" } }
+
+test "a title that changes a thousand times is read twice" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    t.run()
+    let before = t.w.out.sent
+    for _ in 0..1000 { t.put(APP, WM_NAME, STRING, 8, copied(b"title")) }
+    // The server answers only when all of the changes were heard of.
+    while t.said.len() > 0 { t.deliver() }
+    t.run()
+    assert t.w.out.sent - before == 2 && title_of(t, APP) == "title"
+}
+
+test "the keyboard is given as each window wants it" {
+    let t = toy()
+    let (protocols, take) = (at(mut t, "WM_PROTOCOLS"), at(mut t, "WM_TAKE_FOCUS"))
+    // Whether it wants it set, whether told; and then what comes.
+    for (input, told) in [(true, false), (true, true), (false, true), (false, false)] {
+        let id = APP + 2 * flag(input) + flag(told)
+        t.create(id, SOME)
+        t.put_words(id, WM_HINTS, WM_HINTS, [1, flag(input), 0, 0, 0, 0, 0, 0, 0])
+        if told { t.put_words(id, protocols, ATOM, [take]) }
+        t.map(id, false)
+        t.run()
+        t.mail.clear()
+        t.focus = 7
+        t.w.focus(id)
+        t.run()
+        assert t.focus == if input { id } else if told { 7 } else { 0 }
+        assert t.mail.len() == if told { 1 } else { 0 }
+        if told { assert t.mail[0].to == id && u32_at(t.mail[0].bytes, 8) == protocols && u32_at(t.mail[0].bytes, 12) == take }
+        assert t.words(ROOT, at(mut t, "_NET_ACTIVE_WINDOW")) == [if input || told { id } else { 0 }]
+        let sent = t.w.out.sent
+        t.w.focus(id)
+        assert t.w.out.sent == sent
+        t.w.focus(0)
+        t.run()
+        assert t.focus == 0
+    }
+    // One that went and came again under the same number is given it anew.
+    t.w.focus(APP + 2)
+    t.unmap(APP + 2)
+    t.run()
+    assert t.w.focused() == 0
+    t.map(APP + 2, false)
+    t.run()
+    t.focus = 0
+    t.w.focus(APP + 2)
+    t.run()
+    assert t.focus == APP + 2
+}
+
+test "a menu is where it says and is told of as it moves" {
+    let t = toy()
+    t.create(APP, SOME)
+    let me = t.find(APP) ?? 0
+    t.panes[me].loose = true
+    t.map(APP, false)
+    t.run()
+    assert t.broken == "" && t.loose == [APP] && frame_of(t, APP) == 0
+    let i = t.find(APP) ?? 0
+    t.panes[i].at = Box4 { x: 50, ..SOME }
+    t.event(ROOT, SUBSTRUCTURE, 22, 0, [ROOT, APP, 0, pair(50, 20), pair(300, 200), 1 << 16])
+    t.run()
+    assert (if t.w.window(APP) is .Some(x) { x.at.x } else { 0 }) == 50 && t.news.contains(.Drifted(APP))
+    t.destroy(APP)
+    t.run()
+    assert t.loose.is_empty() && t.w.windows.is_empty() && t.errors == 0
+}
+
+test "a client may have so many windows and menus, and no more" {
+    let t = toy()
+    for i in 0..MOST_WINDOWS + 3 {
+        t.create(APP + i.to_u32(), SOME)
+        t.map(APP + i.to_u32(), false)
+    }
+    t.create(OTHER, SOME)
+    t.map(OTHER, false)
+    t.run()
+    assert t.broken == "" && t.held.len() == MOST_WINDOWS + 1 && framed(t, OTHER) && t.killed.is_empty()
+    assert !t.panes[t.find(APP + 130) ?? 0].mapped
+    let m = toy()
+    for i in 0..MOST_LOOSE + MOST_SPARE + 1 {
+        m.create(APP + i.to_u32(), SOME)
+        let k = m.find(APP + i.to_u32()) ?? 0
+        m.panes[k].loose = true
+        m.map(APP + i.to_u32(), false)
+        if i == MOST_LOOSE + MOST_SPARE - 1 { m.run(); assert m.loose.len() == MOST_LOOSE && m.killed.is_empty() }
+    }
+    m.create(OTHER, SOME)
+    m.map(OTHER, false)
+    m.run()
+    assert m.broken == "" && m.killed.len() == 1 && m.loose.is_empty() && framed(m, OTHER)
+}
+
+test "states are wished for, granted and written" {
+    let t = toy()
+    let (state, full, wide, high) = (at(mut t, "_NET_WM_STATE"), at(mut t, "_NET_WM_STATE_FULLSCREEN"), at(mut t, "_NET_WM_STATE_MAXIMIZED_HORZ"), at(mut t, "_NET_WM_STATE_MAXIMIZED_VERT"))
+    t.create(APP, SOME)
+    t.map(APP, false)
+    t.run()
+    t.news.clear()
+    t.message(ROOT, APP, state, [1, full, 0, 1, 0])
+    t.message(ROOT, APP, state, [2, high, wide, 1, 0])
+    // Half of maximized is none, and there is no fourth way.
+    t.message(ROOT, APP, state, [1, high, 0, 1, 0])
+    t.message(ROOT, APP, state, [3, full, 0, 1, 0])
+    t.message(ROOT, APP, at(mut t, "_NET_ACTIVE_WINDOW"), [1, 0, 0, 0, 0])
+    t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 8, 1, 1])
+    t.message(ROOT, APP, at(mut t, "_NET_WM_MOVERESIZE"), [5, 6, 9, 1, 1])
+    t.run()
+    assert t.news == [News.State { window: APP, act: 1, fullscreen: true, maximized: false }, .State { window: APP, act: 2, fullscreen: false, maximized: true }, .Activate(APP), .Haul { window: APP, side: 8, button: 1 }]
+    t.w.set_states(APP, FULLSCREEN | FOCUSED, FULLSCREEN | FOCUSED)
+    t.run()
+    assert t.words(APP, state) == [full, at(mut t, "_NET_WM_STATE_FOCUSED")]
+    t.w.set_states(APP, FULLSCREEN | HORIZONTAL | VERTICAL, HORIZONTAL | VERTICAL)
+    let sent = t.w.out.sent
+    t.w.set_states(APP, FULLSCREEN, 0)
+    assert t.w.out.sent == sent
+    t.run()
+    assert t.words(APP, state) == [wide, high, at(mut t, "_NET_WM_STATE_FOCUSED")]
+}
+
+test "only the server says which picture is whose" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    t.run()
+    t.news.clear()
+    let (kind, frame) = (at(mut t, "WL_SURFACE_SERIAL"), frame_of(t, APP))
+    t.message(ROOT, frame, kind, [9, 0, 0, 0, 0])
+    t.said.push(packet(33, 32, t.seq, [frame, kind, 5, 1]))
+    t.run()
+    assert t.news == [News.Paired { window: APP, serial: 1 << 32 | 5 }]
+}
+
+test "raising puts a window last, once" {
+    let t = toy()
+    for id in [APP, OTHER] {
+        t.create(id, SOME)
+        t.map(id, false)
+    }
+    t.run()
+    let stacking = at(mut t, "_NET_CLIENT_LIST_STACKING")
+    assert t.words(ROOT, stacking) == [APP, OTHER]
+    t.w.raise(APP)
+    let sent = t.w.out.sent
+    t.w.raise(APP)
+    assert t.w.out.sent == sent
+    t.run()
+    assert t.words(ROOT, stacking) == [OTHER, APP] && t.words(ROOT, at(mut t, "_NET_CLIENT_LIST")) == [APP, OTHER]
+    assert t.panes[t.panes.len() - 1].id == frame_of(t, APP)
+}
+
+test "a window is asked to close, or closed" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.create(APP + 1, SOME)
+    t.put_words(APP, at(mut t, "WM_PROTOCOLS"), ATOM, [at(mut t, "WM_DELETE_WINDOW")])
+    for id in [APP, APP + 1] { t.map(id, false) }
+    t.run()
+    t.mail.clear()
+    t.w.close(APP)
+    t.w.close(APP + 1)
+    t.run()
+    assert t.mail.len() == 1 && u32_at(t.mail[0].bytes, 12) == at(mut t, "WM_DELETE_WINDOW")
+    assert t.held == [APP] && t.find(APP + 1) is .None && t.broken == ""
+}
+
+test "settings are written when the scale is not one, and from then on" {
+    let t = toy()
+    let settings = at(mut t, "_XSETTINGS_SETTINGS")
+    let window = t.owner(at(mut t, "_XSETTINGS_S0"))
+    assert u32_at(t.prop(window, settings), 8) == 0
+    t.w.set_scale(2)
+    t.run()
+    let b = t.prop(window, settings)
+    assert u32_at(b, 4) == 1 && u32_at(b, 8) == 3 && u16_at(b, 14) == 23 && u32_at(b, 16 + 24 + 4) == 2
+    t.w.set_scale(1)
+    t.run()
+    assert u32_at(t.prop(window, settings), 8) == 3
+}
+
+test "a window that asks for a place before it is shown gets it" {
+    let t = toy()
+    t.create(APP, SOME)
+    let want = Box4 { x: 5, y: 6, w: 70, h: 80 }
+    t.said.push(packet(23, 0, t.seq, [ROOT, APP, 0, pair(5, 6), pair(70, 80), 15 << 16]))
+    t.run()
+    assert pane(t, APP) == want && t.mail.len() == 1
+    t.map(APP, false)
+    t.run()
+    t.mail.clear()
+    // Once it is shown, it is told no.
+    t.said.push(packet(23, 0, t.seq, [frame_of(t, APP), APP, 0, pair(5, 6), pair(700, 80), 4 << 16]))
+    t.run()
+    assert pane(t, APP) == Box4 { w: 70, h: 80 } && t.mail.len() == 1 && box_at(t.mail[0].bytes, 16) == want
+    assert t.news.contains(.Resize { window: APP, mask: 4, w: 700, h: 80 })
+}
+
+test "a program that only takes clicks has no window here" {
+    let t = toy()
+    t.create(APP, SOME)
+    let i = t.find(APP) ?? 0
+    t.panes[i].clicks_only = true
+    t.map(APP, false)
+    t.run()
+    assert t.w.windows.is_empty() && t.held.is_empty() && t.broken == ""
+}
+
+priv fn copied(b: [u8]) -> Vec<u8> {
+    let v: Vec<u8> = []
+    v.push_bytes(b)
+    v
+}
+
+test "a request nobody answers holds up none of the others" {
+    let (lost, nameless) = (0u64, 0u64)
+    while true {
+        let t = toy()
+        t.create(APP, SOME)
+        t.put(APP, WM_NAME, STRING, 8, copied(b"one"))
+        t.map(APP, false)
+        while t.said.len() > 0 { t.deliver() }
+        // All the answers are there, and one of them gets lost.
+        while t.asked.len() > 0 { t.serve_one() }
+        // The next answer tells of the loss, so the last one's stays unknown.
+        if lost + 1 >= t.said.len() { break }
+        let _ = t.said.try_remove(lost)
+        t.run()
+        assert t.broken == "" && t.w.asks.len() == t.w.next_ask
+        if title_of(t, APP) != "one" { nameless += 1 }
+        lost += 1
+    }
+    // Only the answer with the name in it takes the name along.
+    assert lost > 8 && nameless == 1
+}
+
+test "the place a window asked for counts, though its old one is told later" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    // Before the server has answered anything about it.
+    t.said.push(packet(23, 0, t.seq, [ROOT, APP, 0, 50 | 60 << 16, 400 | 300 << 16, 15 << 16]))
+    t.deliver()
+    t.deliver()
+    t.run()
+    assert t.broken == "" && pane(t, frame_of(t, APP)) == Box4 { x: 50, y: 60, w: 400, h: 300 }
+}
+
+test "a window that is gone is in no list" {
+    let t = toy()
+    for id in [APP, OTHER] { t.create(id, SOME); t.map(id, false) }
+    t.run()
+    assert t.words(ROOT, at(mut t, "_NET_CLIENT_LIST_STACKING")).len() == 2
+    t.destroy(APP)
+    t.run()
+    for name in ["_NET_CLIENT_LIST", "_NET_CLIENT_LIST_STACKING"] { assert t.words(ROOT, at(mut t, name)) == [OTHER] }
+}
+
+test "an answer of no sensible length ends it, before there is memory for it" {
+    let t = toy()
+    let b: Vec<u8> = [1u8, 0, 0, 0]
+    b.push_u32_le(0x3fff_ffff)
+    while b.len() < 32 { b.push_byte(0) }
+    t.w.hear(b)
+    assert t.w.phase is .Lost && t.w.heard.is_empty()
+    // And a greeting that has not even its fixed part.
+    for words in 0u8..12 {
+        let w = Wm.new()
+        w.greet()
+        let g: Vec<u8> = [1u8, 0, 11, 0, 0, 0, words, 0]
+        for _ in 0u8..words { g.push_u32_le(1) }
+        w.hear(g)
+        assert w.phase is .Lost
+    }
+}

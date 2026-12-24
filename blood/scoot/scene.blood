@@ -98,7 +98,7 @@ pub fn World.compose(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.A
             if wear.shows < 1.0f32 && !(r.kind is .Shade) { r.frames_itself = false }
         }
         // The same when its client lets it show only in part.
-        if r.frames_itself && r.kind is .Window | .Ring | .ActiveRing && w.window_at(r.shell) is .Some(i) && w.clients[w.windows[i].client].surfaces[w.windows[i].surface].factor != WHOLLY { r.frames_itself = false }
+        if r.frames_itself && r.kind is .Window | .Ring | .ActiveRing && w.window_at(r.shell) is .Some(i) && w.windows[i].surface != NONE && w.clients[w.windows[i].client].surfaces[w.windows[i].surface].factor != WHOLLY { r.frames_itself = false }
         match r.kind {
             .Shade => { add_shade(w, o, r, mut out, mut art); continue }
             .Glow => { add_glow(w, o, r, mut out, mut art); continue }

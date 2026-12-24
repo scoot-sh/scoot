@@ -37,7 +37,7 @@ pub fn windows(w: scoot.world.World) -> ipc.Response {
         // What is drawn and can be clicked, where that is less than its place.
         let drawn = x.visible && x.geometry.width() > 0 && x.geometry.height() > 0
         let (width, height) = if drawn { (std.num.min(x.slot.width(), x.geometry.width()), std.num.min(x.slot.height(), x.geometry.height())) } else { (x.slot.width(), x.slot.height()) }
-        let pid = w.clients[x.client].pid
+        let pid = if x.x == 0 { w.clients[x.client].pid } else { w.x_pid(x.x) }
         let (workspace, origin): (u64, Option<u64>) = if w.layout.window_workspace(p.id) is .Some(place) { (place.1, place.2) } else { (0, .None) }
         all.push(ipc.WindowSnapshot {
             id: x.id

@@ -35,9 +35,10 @@ fn World.tell_drift(mut w: World, time: u32, by: [f64; 4]) -> bool {
     let at = w.seat.pointer
     if !w.has_id(at) || w.clients[at.client].drifts.is_empty() || by == [0.0, 0.0, 0.0, 0.0] { return false }
     let micros = time.to_u64() * 1000
+    let k = w.zoom(at.client).to_f64()
     for i in 0..w.clients[at.client].drifts.len() {
         let to = w.to(at.client, w.clients[at.client].drifts[i])
-        scoot.zwp_relative_pointer_v1.send_relative_motion(mut w.clients[at.client].out, to, (micros >> 32).to_u32(), (micros & 0xffff_ffff).to_u32(), fixed(by[0]), fixed(by[1]), fixed(by[2]), fixed(by[3]))
+        scoot.zwp_relative_pointer_v1.send_relative_motion(mut w.clients[at.client].out, to, (micros >> 32).to_u32(), (micros & 0xffff_ffff).to_u32(), fixed(by[0] * k), fixed(by[1] * k), fixed(by[2] * k), fixed(by[3] * k))
     }
     true
 }

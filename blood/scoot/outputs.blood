@@ -118,6 +118,7 @@ pub fn World.add_output(mut w: World, name: str, width: i64, height: i64, scale:
     w.relayout = true
     w.relisted = true
     w.changed = true
+    w.fit_x()
     if o == 0 { return id }
     w.tidings.push(.OutputAdded(shape_of(w.outputs[o])))
     w.tell_registries(id, true)
@@ -227,6 +228,7 @@ priv fn World.pack(mut w: World, changed: u64, sized: bool) {
             for k in 0..w.clients[c].outputs.len() { if w.clients[c].outputs[k].output == w.outputs[o].id { w.describe(c, k, moves, changes && sized, changes && !sized) } }
         }
     }
+    w.fit_x()
     w.moved = true
     w.relayout = true
     w.changed = true
@@ -339,11 +341,12 @@ fn World.bind_output(mut w: World, c: u32, id: u32, output: u64) {
 
 /// Tells the client's object `k` for an output what changed: its place, its
 /// size, its scale. All of them for a new one, and its name.
-priv fn World.describe(mut w: World, c: u32, k: u64, place: bool, sized: bool, scaled: bool) {
+fn World.describe(mut w: World, c: u32, k: u64, place: bool, sized: bool, scaled: bool) {
     let sight = w.clients[c].outputs[k]
     let .Some(o) = w.output_at(sight.output) else { return }
     let to = w.to(c, sight.id)
-    let (x, y, width, height) = (narrow(w.outputs[o].x), narrow(w.outputs[o].y), narrow(w.outputs[o].width), narrow(w.outputs[o].height))
+    let zoom = w.zoom(c)
+    let (x, y, width, height) = (narrow(w.outputs[o].x * zoom), narrow(w.outputs[o].y * zoom), narrow(w.outputs[o].width), narrow(w.outputs[o].height))
     if place { scoot.wl_output.send_geometry(mut w.clients[c].out, to, x, y, 0, 0, 0, b"scoot", std.bytes.of_str(w.outputs[o].name), 0) }
     if sized { scoot.wl_output.send_mode(mut w.clients[c].out, to, scoot.wl_output.MODE_CURRENT | scoot.wl_output.MODE_PREFERRED, width, height, 60_000) }
     if place && sized && scaled {
@@ -359,7 +362,8 @@ priv fn World.describe(mut w: World, c: u32, k: u64, place: bool, sized: bool, s
         // From version 3 the output's own done stands for both.
         if own.version < 3 { scoot.zxdg_output_v1.send_done(mut w.clients[c].out, own) }
     }
-    if scaled { scoot.wl_output.send_scale(mut w.clients[c].out, to, whole(w.outputs[o].scale)) }
+    // The X server's pixels are finer than logical ones already.
+    if scaled { scoot.wl_output.send_scale(mut w.clients[c].out, to, std.num.max(1, (whole(w.outputs[o].scale) + zoom.to_i32() - 1) / zoom.to_i32())) }
     scoot.wl_output.send_done(mut w.clients[c].out, to)
 }
 
@@ -378,7 +382,8 @@ pub fn World.get_size(mut w: World, c: u32, id: u32, version: u32, output: scoot
     w.clients[c].sizes.push(id)
     let .Some(o) = w.output_at(output.slot.to_u64()) else { return }
     let (to, own) = (w.to(c, id), w.to(c, output.id))
-    scoot.zxdg_output_v1.send_logical_position(mut w.clients[c].out, to, narrow(w.outputs[o].x), narrow(w.outputs[o].y))
+    let zoom = w.zoom(c)
+    scoot.zxdg_output_v1.send_logical_position(mut w.clients[c].out, to, narrow(w.outputs[o].x * zoom), narrow(w.outputs[o].y * zoom))
     w.tell_extent(c, to, o)
     scoot.zxdg_output_v1.send_name(mut w.clients[c].out, to, std.bytes.of_str(w.outputs[o].name))
     scoot.zxdg_output_v1.send_description(mut w.clients[c].out, to, about(w.outputs[o].name))
@@ -387,8 +392,8 @@ pub fn World.get_size(mut w: World, c: u32, id: u32, version: u32, output: scoot
 }
 
 priv fn World.tell_extent(mut w: World, c: u32, to: scoot.wire.To, o: u64) {
-    let all = w.rounded(o)
-    scoot.zxdg_output_v1.send_logical_size(mut w.clients[c].out, to, all.w.to_i32(), all.h.to_i32())
+    let (all, k) = (w.rounded(o), w.zoom(c))
+    scoot.zxdg_output_v1.send_logical_size(mut w.clients[c].out, to, (all.w * k).to_i32(), (all.h * k).to_i32())
 }
 
 // The scale each surface should draw at.
@@ -405,7 +410,7 @@ fn World.scale_for(w: World, c: u32, s: u32) -> i64 {
         let up: u32 = match w.clients[c].surfaces[at].role {
             .Subsurface => w.clients[c].surfaces[at].parent
             .Popup => if w.popup_of(c, at) is .Some(i) { w.popups[i].parent } else { NONE }
-            .Toplevel => { if w.window_of(c, at) is .Some(i) && w.output_at(w.windows[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
+            .Toplevel | .Guest => { if w.window_of(c, at) is .Some(i) && w.output_at(w.windows[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
             .Lock => { if w.pane_of(c, at) is .Some(i) && w.output_at(w.panes[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
             .Layer => { if w.layer_of(c, at) is .Some(i) && w.output_at(w.layers[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
             _ => NONE

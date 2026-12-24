@@ -1,0 +1,68 @@
+/// When there is an X server, as rules without a process: what happened goes
+/// in, what to do comes out.
+namespace scoot.xlife
+
+@derive(Copy, Eq, Hash)
+pub enum Phase {
+    /// No display, now or later.
+    Shut
+    /// The display's sockets are open, and nobody has come to them.
+    Asleep
+    /// It runs, and has not said that it is ready.
+    Starting { since: u64 }
+    /// It is ready, and has not answered its window manager.
+    Greeting { since: u64 }
+    Up { since: u64 }
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Life {
+    pub phase: Phase = .Shut
+    /// Deaths in a row soon after a start.
+    pub failures: u32 = 0
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Event { Knock, Ready, Answered, Died, Tick }
+
+@derive(Copy, Eq, Hash)
+pub enum Order {
+    Nothing
+    Start
+    /// The window manager is to say hello.
+    Greet
+    /// What is left of it is to go; the next X program starts another.
+    End
+    /// And there will be no other.
+    EndForGood
+}
+
+/// How long it may take to come up, and how soon a death counts as a failure.
+pub const PATIENCE: u64 = 10_000_000_000
+pub const FAILURES: u32 = 3
+
+pub fn Life.is_running(l: Life) -> bool { l.since() is .Some(_) }
+
+fn Life.since(l: Life) -> Option<u64> { match l.phase { .Shut | .Asleep => .None, .Starting { since } | .Greeting { since } | .Up { since } => .Some(since) } }
+
+/// When it will have taken too long.
+pub fn Life.deadline(l: Life) -> Option<u64> { match l.phase { .Starting { since } | .Greeting { since } => .Some(since + PATIENCE), _ => .None } }
+
+pub fn Life.step(mut l: Life, e: Event, now: u64) -> Order {
+    match (l.phase, e) {
+        (.Asleep, .Knock) => { l.phase = .Starting { since: now }; .Start }
+        (.Starting { since }, .Ready) => { l.phase = .Greeting { since }; .Greet }
+        (.Greeting { since }, .Answered) => { l.phase = .Up { since }; .Nothing }
+        (_, .Tick) => if l.deadline() is .Some(at) && now >= at { l.end(now) } else { .Nothing }
+        (_, .Died) => l.end(now)
+        _ => .Nothing
+    }
+}
+
+priv fn Life.end(mut l: Life, now: u64) -> Order {
+    let .Some(since) = l.since() else { return .Nothing }
+    // One that ran for a while is no reason to give up on the next.
+    l.failures = if l.phase is .Up { .. } && now >= since + PATIENCE { 0 } else { l.failures + 1 }
+    l.phase = if l.failures >= FAILURES { .Shut } else { .Asleep }
+    if l.phase is .Shut { .EndForGood } else { .End }
+}

@@ -16,6 +16,8 @@ pub struct Args {
     pub renderer: Option<scoot.renderer.Request> = .None
     /// Look changes stay in this session.
     pub private_look: bool = false
+    /// X programs can run, whatever the settings say.
+    pub xwayland: bool = false
     pub command: Vec<str> = []
 }
 
@@ -40,6 +42,11 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
         }
         if flag == "--private-look" {
             o.private_look = true
+            i += 1
+            continue
+        }
+        if flag == "--xwayland" {
+            o.xwayland = true
             i += 1
             continue
         }
