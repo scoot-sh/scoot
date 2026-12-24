@@ -1,0 +1,255 @@
+/// The talk with greetd against a greetd of our own, in every order: PAM asks,
+/// tells, refuses, passes and breaks as it likes, the person leaves, comes back and
+/// changes the name, and the connection breaks at every step.
+///
+/// The greetd is 0.10.3's by its source: it keeps what it sets up over the end of
+/// a connection, makes nothing else meanwhile, starts a session only when who it is
+/// is settled, and answers a cancel after a refusal with an error.
+namespace greet
+
+@derive(Copy, Eq, Hash)
+priv enum Setup {
+    Nothing
+    /// PAM waits for an answer, or just for us to have heard it.
+    Asked, Told
+    Settled
+    /// Refused or broken: it waits for a cancel.
+    Dead
+}
+
+@derive(Eq, Hash)
+struct Greetd {
+    setup: Setup = .Nothing
+    /// Sessions it will start; and whom for.
+    due: u8 = 0
+    /// What it was asked last, and has not answered.
+    asked: Option<Request> = .None
+    answer: bool = false
+    who: str = ""
+}
+
+@derive(Copy, Eq, Hash)
+priv enum Turn {
+    /// greetd answers; PAM's next move is of these.
+    Passes, Refuses, Breaks, Asks, Tells, Puzzles
+    /// A greetd gone wrong, which asks when it is told to cancel.
+    Raves
+    Lost
+    Answer, Leave, Rested, Return(bool)
+}
+
+@derive(Eq, Hash)
+priv struct Room {
+    t: Talk
+    g: Greetd = Greetd {}
+    now: u64 = 0
+    /// The last step, for what comes next.
+    step: Step
+    /// Refusals greetd gave, since the last session.
+    refused: u8 = 0
+    last: u64 = 0
+    /// The person left and has not come back.
+    left: bool = false
+    broken: str = ""
+}
+
+priv struct Evening { most: u32 }
+
+impl verify.Model<Room, Turn> for Evening {
+    fn init(m: Evening, mut out: Vec<Room>) {
+        let t = Talk.new("ann", m.most)
+        let step = t.begin(0)
+        let r = Room { t, step }
+        r.goes()
+        // Whoever was there before us may have left something.
+        for setup in [Setup.Nothing, .Asked, .Settled, .Dead] {
+            let x = r.clone()
+            x.g.setup = setup
+            out.push(x)
+        }
+    }
+
+    fn actions(m: Evening, r: Room, mut out: Vec<Turn>) {
+        if r.step is .Started { return }
+        if r.step is .Failed { .. } {
+            if r.t.refusals < 6 { out.push(.Return(true)); out.push(.Return(false)) }
+            return
+        }
+        out.push(.Lost)
+        if !r.left { out.push(.Leave) }
+        if r.g.asked is .Some(_) || r.g.answer { for x in [Turn.Passes, .Refuses, .Breaks, .Asks, .Tells, .Puzzles, .Raves] { out.push(x) } }
+        else if r.step is .Ask { .. } { out.push(.Answer) }
+        else if r.step is .Refused { .. } || r.step is .Rest(_) { out.push(.Rested) }
+    }
+
+    fn step(m: Evening, r: Room, a: Turn) -> Option<Room> {
+        let n = r.clone()
+        match a {
+            .Lost => {
+                n.g.asked = .None
+                n.g.answer = false
+                n.step = n.t.lost()
+                n.goes()
+            }
+            .Leave => {
+                n.left = true
+                let step = n.t.leave()
+                if !(step is .Wait) { n.step = step; n.goes() }
+            }
+            .Answer => {
+                let _ = n.t.answered()
+                n.g.answer = true
+                n.step = .Wait
+            }
+            .Rested => {
+                // A little early the first time.
+                let until = match n.step { .Refused { until, .. } => until, .Rest(until) => until, _ => 0 }
+                n.now = if n.step is .Refused { .. } { until - 1 } else { until }
+                n.step = n.t.begin(n.now)
+                n.goes()
+            }
+            .Return(same) => {
+                n.left = false
+                if !n.t.restart(if same { n.t.user.clone() } else if n.t.user == "ann" { "bob" } else { "ann" }) { n.broken = "one who is out cannot come back" }
+                n.step = n.t.begin(n.now)
+                n.goes()
+            }
+            _ => {
+                let .Some(reply) = n.g.reply(a) else { return .None }
+                if reply is .Refused { n.refused += 1; n.last = n.now }
+                n.step = n.t.reply(reply, n.now)
+                n.goes()
+            }
+        }
+        .Some(n)
+    }
+
+    fn check(m: Evening, r: Room, mut wrong: Vec<verify.FailureId>) {
+        let say = r.broken.clone()
+        if r.g.due > 1 { say = "two sessions" }
+        if r.g.due == 1 && !(r.step is .Started) && r.t.state != .Starting && !(r.step is .Failed { why, .. } && why == .LostAtStart) { say = "a session nobody knows of" }
+        if r.step is .Started && (r.g.due != 1 || r.g.who != r.t.user || r.g.setup != .Nothing) { say = "started what is not there" }
+        if r.step is .Failed { clean, .. } && clean && r.g.setup != .Nothing { say = "says greetd is clean, and it is not" }
+        if r.step is .Refused { .. } && r.g.setup != .Nothing { say = "waits with something set up" }
+        if r.step is .Wait && r.g.asked is .None && !r.g.answer { say = "waits for nothing" }
+        if say != "" { wrong.push(verify.FailureId.invariant("evening", .Custom(say))) }
+    }
+}
+
+/// Hands greetd what the step sends.
+priv fn Room.goes(mut r: Room) {
+    if r.step is .Tell { .. } {
+        if r.left { r.broken = "shows PAM's words to one who left" }
+        r.step = r.t.shown()
+    }
+    if r.step is .Ask { .. } && r.left { r.broken = "asks one who left" }
+    if r.step is .Send(what) {
+        if r.g.asked is .Some(_) || r.g.answer { r.broken = "speaks while greetd is thinking" }
+        r.g.asked = .Some(what)
+        if what == .Create {
+            if r.refused > 0 && r.now < r.last + rest(r.refused.to_u32()) { r.broken = "tries again before the wait is over" }
+            if r.left { r.broken = "logs in one who left" }
+            r.g.who = r.t.user.clone()
+        }
+        if what == .Start && r.left { r.broken = "starts a session for one who left" }
+    }
+}
+
+/// What greetd says to what it was asked, if PAM does `turn`.
+fn Greetd.reply(mut g: Greetd, turn: Turn) -> Option<Reply> {
+    let asked = g.asked
+    let answer = g.answer
+    g.asked = .None
+    g.answer = false
+    if turn == .Raves {
+        // Then nothing is known of it.
+        return if asked == .Some(Request.Cancel) || asked == .Some(Request.Start) { .Some(.Ask { echo: false, text: "?" }) } else { .None }
+    }
+    if asked is .Some(what) {
+        if what == .Cancel {
+            if turn != .Passes { return .None }
+            let dead = g.setup == .Dead
+            g.setup = .Nothing
+            return .Some(if dead { .Broken("unable to send message") } else { .Success })
+        }
+        if what == .Start {
+            let settled = g.setup == .Settled
+            g.setup = .Nothing
+            if turn == .Breaks || !settled { return .Some(.Broken("not started")) }
+            if turn != .Passes { return .None }
+            g.due += 1
+            return .Some(.Success)
+        }
+        if what == .Create && g.setup != .Nothing { return if turn == .Breaks { .Some(.Broken("a session is already being configured")) } else { .None } }
+        if what == .Acknowledge && g.setup != .Told { return .Some(.Broken("nothing to acknowledge")) }
+    } else if answer && g.setup != .Asked { return .Some(.Broken("nothing was asked")) }
+    let (setup, reply): (Setup, Reply) = match turn {
+        .Passes => (.Settled, .Success)
+        .Refuses => (.Dead, .Refused)
+        .Breaks => (.Dead, .Broken("no"))
+        .Asks => (.Asked, .Ask { echo: false, text: "Password:" })
+        .Tells => (.Told, .Tell { error: false, text: "Touch it" })
+        .Puzzles => (.Told, .Strange)
+        _ => return .None
+    }
+    g.setup = setup
+    .Some(reply)
+}
+
+test "one session at the most, and nothing left behind, whatever happens" {
+    for most in [1u32, 2] {
+        let e = verify.spec<Evening, Room, Turn>(Evening { most }).try_explore(name: "evening")
+        e.verdict.assert_proved()
+        assert e.space.states_len() > 500
+    }
+}
+
+test "the wait doubles up to its end, and only a session ends it" {
+    let want: [u64; 8] = [0, 1000, 2000, 4000, 8000, 16_000, 16_000, 16_000]
+    for i in 0u64..8 { assert rest(i.to_u32()) == want[i] }
+    assert rest(0xffff_ffff) == 16_000
+}
+
+test "PAM may talk, but not for ever, and not of locks" {
+    let t = Talk.new("ann", 3)
+    assert t.begin(0) == .Send(.Cancel) && t.reply(.Success, 0) == .Send(.Create)
+    for _ in 0..MAX_TOLD - 1 {
+        assert t.reply(.Tell { error: false, text: "Swipe" }, 0) == .Tell { error: false }
+        assert t.shown() == .Send(.Acknowledge)
+    }
+    assert t.reply(.Tell { error: true, text: "The account is LOCKED due to 3 failed logins." }, 0) == .Send(.Acknowledge)
+    assert t.reply(.Tell { error: false, text: "Swipe" }, 0) == .Send(.Cancel)
+    assert t.reply(.Success, 0) == .Failed { why: .Endless, clean: true }
+}
+
+test "a refusal says how long to wait, and whether another try makes sense" {
+    let t = Talk.new("ann", 3)
+    for (i, again) in [(1u64, true), (2, true), (4, false)] {
+        assert t.begin(100_000 * i) == .Send(.Cancel) && t.reply(.Success, 0) == .Send(.Create)
+        assert t.reply(.Ask { echo: false, text: "Password:" }, 0) == .Ask { echo: false }
+        let _ = t.answered()
+        assert t.reply(.Refused, 100_000 * i) == .Send(.Cancel)
+        // The one that spoke with PAM is gone by then.
+        assert t.reply(.Broken("unable to send message"), 100_000 * i) == .Refused { until: 100_000 * i + i * 1000, again }
+    }
+    assert t.begin(900_000) == .Failed { why: .Refused, clean: true }
+    // PAM asked nothing: what could be answered better?
+    assert t.restart("bob") && t.begin(900_000) == .Send(.Cancel) && t.reply(.Success, 0) == .Send(.Create)
+    assert t.reply(.Refused, 900_000) == .Send(.Cancel)
+    assert t.reply(.Success, 0) == .Refused { until: 908_000, again: false }
+}
+
+test "words of a locked account are known in every language PAM speaks" {
+    for text in ["The account is locked due to 3 failed logins.", "(10 minutes left to unlock)", "Account Temporary Locked (12 seconds left)", "5 のログイン失敗の理由で アカウントはロックされました"] { assert is_lockout(text) }
+    for text in ["", "Password: ", "Place your finger on the reader", "Last login: Tue", "5"] { assert !is_lockout(text) }
+    let all: [u8] = LOCKOUTS
+    let n: u64 = 0
+    let from: u64 = 0
+    while from < all.len() {
+        let end = all.find_byte(from, all.len(), '\n')
+        assert is_lockout(all[from..end])
+        from = end + 1
+        n += 1
+    }
+    assert n == 234
+}

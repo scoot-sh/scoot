@@ -1,0 +1,160 @@
+/// `greet.toml`: the login screen's settings. What cannot be used is left as it was
+/// and named: the screen comes up whatever the file says.
+///
+/// The look's own keys are not read here: `rest` is for whoever draws.
+namespace greet
+
+pub const MAX_SETTINGS: u64 = 65_536
+priv const MAX_OUTPUT: u64 = 128
+priv const MAX_COMMAND: u64 = 4096
+priv const MAX_WORDS: u64 = 64
+
+@derive(Show)
+pub struct Settings {
+    /// The output that shows the card, while it is there.
+    pub output: str = ""
+    pub session: str = ""
+    /// What to start when no session is installed.
+    pub fallback: str = ""
+    /// Everything this much larger, 1 to 2.
+    pub text_scale: f64 = 1.0
+    pub wallpaper: str = ""
+    /// Whether the screen names the machine's people.
+    pub user_list: bool = true
+    pub high_contrast: bool = false
+    /// Commands to run instead of logind's calls, or nothing.
+    pub suspend: Vec<str> = []
+    pub reboot: Vec<str> = []
+    pub poweroff: Vec<str> = []
+    /// The screen reader, and whether it starts with the screen.
+    pub reader: Vec<str>
+    pub reader_starts: bool = false
+    pub rest: Vec<str> = []
+}
+
+pub fn Settings.new() -> Settings { Settings { reader: ["orca"] } }
+
+pub fn Settings.read(text: [u8], mut notes: Vec<str>) -> Settings {
+    let s = Settings.new()
+    let root = try { toml.parse_bytes(text)? } catch {
+        toml.Error { line, msg, .. } => {
+            notes.push("greet.toml is not TOML: line ${line}: ${msg}")
+            return s
+        }
+    }
+    let .Table { entries } = root else { return s }
+    for e in entries { s.set(e.key, e.value, mut notes) }
+    s
+}
+
+priv fn Settings.set(mut s: Settings, key: str, value: toml.Value, mut notes: Vec<str>) {
+    match key {
+        // The supervisor reads it.
+        "startup-timeout" => {}
+        "output" => if value is .Str { v } && fits(v, MAX_OUTPUT) { s.output = v.clone() } else { notes.push("`output` must be an output's name") }
+        "session" => if value is .Str { v } && is_session_name(v) { s.session = v.clone() } else { notes.push("`session` must be a session's name, like \"scoot\"") }
+        "fallback-session" => if value is .Str { v } && fits(v, MAX_COMMAND) && v.trim() != "" { s.fallback = v.trim() } else { notes.push("`fallback-session` must be a command, like \"scoot-session\"") }
+        "text-scale" => {
+            let n = match value { .Int { v } => v.to_f64(), .Float { v } => v, _ => 0.0 }
+            if n >= 1.0 && n <= 2.0 { s.text_scale = n } else { notes.push("`text-scale` must be a number from 1 to 2") }
+        }
+        "user-list" => truth(key, value, mut s.user_list, mut notes)
+        "high-contrast" => truth(key, value, mut s.high_contrast, mut notes)
+        "wallpaper" => {
+            let .Table { entries } = value else {
+                notes.push("`wallpaper` must be a table, [wallpaper]")
+                return
+            }
+            for e in entries {
+                if e.key != "image" { notes.push("unknown setting `wallpaper.${quoted(e.key)}`") }
+                else if e.value is .Str { v } && v.starts_with("/") { s.wallpaper = v.clone() }
+                else { notes.push("`wallpaper.image` must be an absolute path") }
+            }
+        }
+        "power" => {
+            let .Table { entries } = value else {
+                notes.push("`power` must be a table, [power]")
+                return
+            }
+            for e in entries {
+                match e.key {
+                    "suspend-command" => words(key, e, "/sbin/poweroff", mut s.suspend, mut notes)
+                    "reboot-command" => words(key, e, "/sbin/poweroff", mut s.reboot, mut notes)
+                    "poweroff-command" => words(key, e, "/sbin/poweroff", mut s.poweroff, mut notes)
+                    _ => notes.push("unknown setting `power.${quoted(e.key)}`")
+                }
+            }
+        }
+        "screen-reader" => {
+            let .Table { entries } = value else {
+                notes.push("`screen-reader` must be a table, [screen-reader]")
+                return
+            }
+            for e in entries {
+                match e.key {
+                    "start" => truth("screen-reader.start", e.value, mut s.reader_starts, mut notes)
+                    "command" => words(key, e, "orca", mut s.reader, mut notes)
+                    _ => notes.push("unknown setting `screen-reader.${quoted(e.key)}`")
+                }
+            }
+        }
+        _ => s.rest.push(key.clone())
+    }
+}
+
+priv fn truth(key: str, value: toml.Value, mut into: bool, mut notes: Vec<str>) {
+    if value is .Bool { v } { into = v } else { notes.push("`${key}` must be true or false") }
+}
+
+/// A program and its arguments; nothing runs it through a shell.
+priv fn words(table: str, e: toml.Entry, like: str, mut into: Vec<str>, mut notes: Vec<str>) {
+    let all: Vec<str> = []
+    let good = false
+    if e.value is .Array { items } {
+        good = items.len() > 0 && items.len() <= MAX_WORDS
+        for item in items {
+            if item is .Str { v } && v.len() <= MAX_COMMAND && !v.contains("\0") { all.push(v.clone()) } else { good = false }
+        }
+    }
+    if good && all[0] != "" { into = all } else { notes.push("`${table}.${e.key}` must be a list of words, the program first, like [\"${like}\"]") }
+}
+
+priv fn fits(text: str, most: u64) -> bool { text != "" && text.len() <= most && scootkit.entry.clean(text) == text }
+
+/// A key somebody wrote, fit for a note.
+priv fn quoted(key: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in key.chars() {
+        n += 1
+        if n > 40 { break }
+        if c == '\t' { out.push("\\t") } else if c == '\n' { out.push("\\n") } else if c == '\r' { out.push("\\r") }
+        else if c == '"' || c == '\'' || c == '\\' { out.push("\\"); std.text.push_char(mut out, c) }
+        else if c >= 0x20 && c < 0x7f { std.text.push_char(mut out, c) }
+        else {
+            out.push("\\u{")
+            let shift: u32 = 24
+            while shift > 0 && c >> shift == 0 { shift -= 4 }
+            loop {
+                let digit = (c >> shift & 15).to_u64()
+                out.push("0123456789abcdef"[digit..digit + 1])
+                if shift == 0 { break }
+                shift -= 4
+            }
+            out.push("}")
+        }
+    }
+    out
+}
+
+/// The settings at `path`, which need not be there.
+pub fn load_settings(path: str, mut notes: Vec<str>) -> Settings needs { std.sys.Fs, std.os.Libc } {
+    try {
+        let (bytes, more) = read_file(path, MAX_SETTINGS)?
+        if more { notes.push("${path}: larger than ${MAX_SETTINGS} bytes; not read") } else { return Settings.read(bytes, mut notes) }
+    } catch {
+        std.os.Errno { code } => if code != std.os.ENOENT { notes.push("${path}: ${worded(std.os.Errno { code })}") }
+        NotAFile { .. } => notes.push("${path}: not a regular file")
+    }
+    Settings.new()
+}

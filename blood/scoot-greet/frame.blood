@@ -1,0 +1,137 @@
+/// greetd's messages: a length in the machine's byte order, then JSON.
+namespace greet
+
+/// A longer message is refused by its length alone.
+pub const MAX_FRAME: u64 = 65_536
+pub const HEADER: u64 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Bad {
+    /// Longer than `MAX_FRAME`.
+    Long(u32)
+    /// Not JSON, or nothing greetd says.
+    Garbled
+}
+
+/// How long the message after `header` is.
+pub fn length(header: [u8]) -> u64 fails { Bad } {
+    let n = std.bytes.load_u32_le(header, 0)
+    if n.to_u64() > MAX_FRAME { fail .Long(n) }
+    n.to_u64()
+}
+
+/// Reads one message, without its length.
+pub fn read(body: [u8]) -> Reply fails { Bad } {
+    try { read_json(body)? } catch {
+        std.json.Bad { .. } => fail .Garbled
+        Bad.Long(n) => fail .Long(n)
+        Bad.Garbled => fail .Garbled
+    }
+}
+
+priv fn read_json(body: [u8]) -> Reply fails { std.json.Bad, Bad } {
+    if !std.bytes.is_valid_utf8(body) { fail Bad.Garbled }
+    let doc = std.json.Cursor.new(body)
+    let end = doc
+    end.skip_value()?
+    if !end.at_end() { fail Bad.Garbled }
+    let type: Option<str> = .None
+    let names = ["error_type", "description", "auth_message_type", "auth_message"]
+    let texts: Vec<Option<str>> = [.None, .None, .None, .None]
+    let kinds: u64 = 0
+    while doc.next_field()? is .Some(f) {
+        let key = f.key_str()?
+        if key == "type" {
+            if type is .Some(_) { fail Bad.Garbled }
+            type = .Some(f.value.as_str()?)
+        } else if names.find_index({ n => n == key }) is .Some(i) {
+            // One that is there twice says two things.
+            if kinds & (1 << i) != 0 { fail Bad.Garbled }
+            kinds = kinds | (1 << i)
+            if f.value.kind()? == .Str { texts[i] = .Some(f.value.as_str()?) }
+        }
+    }
+    match type ?? "" {
+        "success" => .Success
+        "error" => {
+            let (.Some(kind), .Some(word)) = (texts[0].clone(), texts[1].clone()) else { fail Bad.Garbled }
+            // A kind that is new to us is no reason to try again.
+            if kind == "auth_error" { .Refused } else { .Broken(word) }
+        }
+        "auth_message" => {
+            let (.Some(kind), .Some(text)) = (texts[2].clone(), texts[3].clone()) else { fail Bad.Garbled }
+            match kind {
+                "visible" => .Ask { echo: true, text }
+                "secret" => .Ask { echo: false, text }
+                "info" => .Tell { error: false, text }
+                "error" => .Tell { error: true, text }
+                _ => .Strange
+            }
+        }
+        _ => fail Bad.Garbled
+    }
+}
+
+/// Writes `what` over `out`; false if greetd would not take one so long.
+pub fn write(t: Talk, what: Request, mut out: Vec<u8>) -> bool {
+    out.clear()
+    out.push_bytes([0u8, 0, 0, 0])
+    match what {
+        .Cancel => out.push_str(r##"{"type":"cancel_session"}"##)
+        .Create => {
+            out.push_str(r##"{"type":"create_session","username":""##)
+            escape(t.user, mut out)
+            out.push_str("\"}")
+        }
+        .Acknowledge => out.push_str(r##"{"type":"post_auth_message_response","response":null}"##)
+        .Start => {
+            out.push_str(r##"{"type":"start_session","cmd":[""##)
+            escape(t.cmd, mut out)
+            out.push_str(r##""],"env":["##)
+            for i in 0..t.env.len() {
+                out.push_str(if i > 0 { ",\"" } else { "\"" })
+                escape(t.env[i], mut out)
+                out.push_byte('"')
+            }
+            out.push_str("]}")
+        }
+    }
+    seal(mut out)
+    out.len() - HEADER <= MAX_FRAME
+}
+
+/// Writes the length of what follows it.
+priv fn seal(mut out: Vec<u8>) {
+    let n = (out.len() - HEADER).to_u32()
+    for i in 0u32..4 { out[i.to_u64()] = (n >> (i * 8) & 0xff).to_u8() }
+}
+
+/// `text` as the inside of a JSON string.
+priv fn escape(text: [u8], mut out: Vec<u8>) {
+    for c in text {
+        let at = out.len()
+        out.push_bytes([0u8; 6])
+        out.truncate(at + escape_at(mut out, at, c))
+    }
+}
+
+/// Writes `c` as JSON has it to `d[at..]`, which has room for six bytes; how many
+/// it took.
+priv fn escape_at(mut d: [u8], at: u64, c: u8) -> u64 {
+    let short: u8 = match c { '"' => '"', '\\' => '\\', 8 => 'b', 9 => 't', 10 => 'n', 12 => 'f', 13 => 'r', _ => 0 }
+    if short == 0 && c >= 0x20 {
+        d[at] = c
+        return 1
+    }
+    d[at] = '\\'
+    if short != 0 {
+        d[at + 1] = short
+        return 2
+    }
+    d[at + 1] = 'u'
+    d[at + 2] = '0'
+    d[at + 3] = '0'
+    d[at + 4] = '0' + (c >> 4)
+    d[at + 5] = if c & 15 < 10 { '0' + (c & 15) } else { 'a' + (c & 15) - 10 }
+    6
+}

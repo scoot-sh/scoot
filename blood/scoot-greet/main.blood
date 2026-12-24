@@ -1,0 +1,182 @@
+namespace greet
+
+/// How long a last cancel may take: greetd answers no one while PAM thinks.
+priv const PATIENCE: u64 = 5_000
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    provide { scootkit.sys.Sys, Kernel } {
+        try {
+            match command(std.os.args())? {
+                .Help => scootkit.base.print(HELP)
+                .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
+                .Login(asked) => log_in(asked)?
+                .Missing(name) => fail Useless { why: "`${name}` is not in this build yet" }
+            }
+        } catch {
+            Useless { why } => {
+                tell(why)
+                UNUSABLE
+            }
+        }
+    }
+}
+
+priv fn tell(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("scootgreet: ${text}") }
+
+priv fn now() -> u64 { std.perf.now_ns() / 1_000_000 }
+
+priv fn log_in(asked: Asked) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kernel } fails { Useless } {
+    let input = answers(asked.answers)?
+    try { refuse_dumps()? } catch { std.os.Errno { code } => fail Useless { why: "could not keep this program out of dumps (${worded(std.os.Errno { code })}); refusing to read answers" } }
+    let id = if asked.session == "" { DEFAULT.clone() } else { asked.session.clone() }
+    let s = try { find_session(id, data_dirs(std.os.env("XDG_DATA_DIRS") ?? ""))? } catch { Useless { why } => fail Useless { why: "session `${id}`: ${why}" } }
+    let path = std.os.env("GREETD_SOCK") ?? ""
+    if path == "" { fail Useless { why: "GREETD_SOCK is not set; run this as greetd's greeter (its default_session command)" } }
+    let greetd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { code } => fail Useless { why: "connecting to ${path}: ${worded(std.os.Errno { code })}" } }
+
+    let talk = Talk.new(asked.user.clone(), asked.most)
+    talk.cmd = s.cmd
+    talk.env = s.env
+    let l = Login.new(move talk)
+    let answer = Answer.new()
+    if !(answer.locked && answer.undumped && answer.unforked) {
+        tell("answers are not fully protected in memory, going on (locked: ${yes(answer.locked)}, left out of core dumps: ${yes(answer.undumped)}, wiped in a forked child: ${yes(answer.unforked)})")
+    }
+    let out: Vec<u8> = []
+    let heard = Heard.Start
+    loop {
+        let what = l.next(heard, now())
+        for n in l.notes { tell(n) }
+        l.notes.clear()
+        heard = match what {
+            .Look => .Found(if is_ready(input) { read_line(input, mut answer) } else { .Unknown })
+            .Read => .Found(read_line(input, mut answer))
+            .Send(r) => if write(l.talk, r, mut out) { ask(greetd, out) } else { .Lost("request over the ${MAX_FRAME}-byte frame limit") }
+            .SendAnswer => {
+                let sent = send(greetd, answer.frame())
+                answer.wipe()
+                if sent == "" { hear(greetd, .None) } else { .Lost(sent) }
+            }
+            .Rest(until) => {
+                std.sys.Clock.sleep(std.time.millis(until.saturating_sub(now()).to_i64()))
+                .Rested
+            }
+            .Exit { status, cancel } => {
+                answer.close()
+                std.os.close_quiet(std.os.from_raw(greetd))
+                if cancel { cancel_over(path) }
+                return status
+            }
+        }
+    }
+}
+
+priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
+
+/// Where answers come from: something that has them, and shows none of them to
+/// who looks at the screen.
+priv fn answers(fd: Option<u32>) -> i32 needs { std.sys.Host, std.os.Libc } fails { Useless } {
+    let n = (fd ?? 0).to_i32()
+    let name = if fd is .Some(_) { "--answers-fd ${n}" } else { "stdin" }
+    if fd is .Some(_) {
+        if n <= 2 { fail Useless { why: "${name}: 0, 1 and 2 are the standard streams; give answers on stdin without --answers-fd" } }
+        try { let _ = std.os.Libc.fcntl(n, 2, 1i32)? } catch { std.os.Errno { code } => fail Useless { why: "${name}: ${worded(std.os.Errno { code })}" } }
+    }
+    let flags = std.os.Libc.fcntl(n, 3, 0i32) ?? -1
+    let kind = if flags < 0 { "not a readable descriptor" } else if flags & O_PATH != 0 { "an O_PATH descriptor" } else if flags & 3 == 1 { "open for writing only" } else {
+        let file = std.os.from_raw(n)
+        let is_dir = try { std.sys.Fs.stat_fd(file)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+        let _ = std.os.into_raw(move file)
+        if is_dir { "a directory" } else { "" }
+    }
+    if kind != "" { fail Useless { why: "${name} is ${kind}; answers come from a pipe, a socket or a file" } }
+    if std.sys.Stdio.is_tty(n) { fail Useless { why: "answers come from a pipe, a socket or a file, never a terminal (nothing would hide a secret as it is typed); use agreety to log in by hand" } }
+    n
+}
+
+priv const O_PATH: i32 = 0x20_0000
+
+/// Whether a read would not wait: there is something, or there never will be.
+priv fn is_ready(fd: i32) -> bool needs { scootkit.sys.Sys } { wait(fd, 0) }
+
+priv fn wait(fd: i32, ms: i32) -> bool needs { scootkit.sys.Sys } {
+    let fds: Vec<u8> = []
+    fds.push_u32_le(fd.to_u32())
+    fds.push_u32_le(1)
+    loop {
+        try { return scootkit.sys.Sys.poll(mut fds, std.ffi.CNfds.from_u64(1), ms)? > 0 } catch { std.os.Errno { code } => if code != std.os.EINTR { return false } }
+    }
+}
+
+/// Reads one line, byte by byte: what follows it is the next one's.
+priv fn read_line(fd: i32, mut a: Answer) -> Found needs { std.os.Libc, scootkit.sys.Sys } {
+    a.wipe()
+    let any = false
+    loop {
+        let got: i64 = try { a.read(fd)? } catch {
+            std.os.Errno { code } => {
+                // Whoever gave us this descriptor may have it not wait.
+                if code == std.os.EAGAIN { let _ = wait(fd, -1) }
+                else if code != std.os.EINTR {
+                    a.wipe()
+                    return .Bad(.Unread(code))
+                }
+                continue
+            }
+        }
+        if got == 0 && !any { return .Nothing }
+        any = true
+        match if got == 0 { a.end() } else { a.took() } {
+            .More => {}
+            .Whole => return .Answer
+            .Bad(fault) => return .Bad(fault)
+        }
+    }
+}
+
+/// Sends all of `bytes`; what went wrong, or "".
+priv fn send(fd: i32, bytes: [u8]) -> str needs { scootkit.sys.Sys } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        try { at += scootkit.sys.Sys.send(fd, bytes[at..], scootkit.sys.MSG_NOSIGNAL)?.to_u64() } catch { std.os.Errno { code } => if code != std.os.EINTR { return "greetd socket: ${worded(std.os.Errno { code })}" } }
+    }
+    ""
+}
+
+priv fn ask(fd: i32, out: Vec<u8>) -> Heard needs { scootkit.sys.Sys, std.os.Libc } {
+    let wrong = send(fd, out)
+    if wrong == "" { hear(fd, .None) } else { .Lost(wrong) }
+}
+
+/// Reads one answer, by `end` if there is one.
+priv fn hear(fd: i32, end: Option<u64>) -> Heard needs { scootkit.sys.Sys, std.os.Libc } {
+    let d: Vec<u8> = []
+    let need = HEADER
+    let chunk: [u8; 4096] = [0; 4096]
+    while d.len() < need {
+        if end is .Some(at) && !wait(fd, at.saturating_sub(now()).to_i32()) { return .Lost("greetd does not answer") }
+        let most = std.num.min(need - d.len(), 4096)
+        let got: i64 = try { std.os.Libc.read(fd, mut chunk[0..most])? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                return .Lost("greetd socket: ${worded(std.os.Errno { code })}")
+            }
+        }
+        if got == 0 { return .Lost(if d.len() == 0 { "greetd closed the connection" } else { "greetd's connection ended inside a frame" }) }
+        d.push_bytes(chunk[0..got.to_u64()])
+        if d.len() == HEADER && need == HEADER {
+            need += length(d) ?? { return .Lost("greetd sent a ${std.bytes.load_u32_le(d, 0)}-byte frame, over the ${MAX_FRAME}-byte limit") }
+        }
+    }
+    .Reply(read(d[HEADER..]) ?? { return .Lost("greetd sent a malformed frame") })
+}
+
+/// Has greetd drop what a broken connection left. Nothing is left to do about it
+/// if that fails.
+priv fn cancel_over(path: str) needs { scootkit.sys.Sys, std.os.Libc } {
+    let fd = try { std.os.into_raw(std.os.unix_connect(path)?) } catch { std.os.Errno { .. } => return }
+    let out: Vec<u8> = []
+    let _ = write(Talk.new("", 1), .Cancel, mut out)
+    if send(fd, out) == "" { let _ = hear(fd, .Some(now() + PATIENCE)) }
+    std.os.close_quiet(std.os.from_raw(fd))
+}

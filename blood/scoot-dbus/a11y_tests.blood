@@ -258,8 +258,8 @@ priv fn Reader_.hear(mut r: Reader_, now: Tree, d: [u8]) -> bool {
         x.leave()
         let .Some(child) = node_of(path.of(b), r.t.nodes.len()) else { return false }
         if !bus.of(b).eq(dbus.US) { return false }
-        r.t.nodes[child.to_u64()].shown = detail.eq("add")
-        r.t.nodes[child.to_u64()].parent = id
+        // One that moved comes to its new parent before it leaves the old.
+        if detail.eq("add") { r.t.nodes[child.to_u64()].parent = id }
         // Its place is that in the table of now, whatever else is still to go.
         if detail.eq("add") && now.index_in_parent(child) != first { return false }
     } else {
@@ -288,13 +288,15 @@ priv fn Reader_.hear(mut r: Reader_, now: Tree, d: [u8]) -> bool {
 
 /// Whether the reader knows all there is, but for how a table hidden whole
 /// hangs together.
-priv fn Reader_.knows(r: Reader_, t: Tree) -> bool {
+priv fn Reader_.knows(r: Reader_, old: Tree, t: Tree) -> bool {
     let signalled: u64 = 0
     for (bit, _) in SIGNALLED { signalled = signalled | bit }
     for i in 0..t.nodes.len() {
         let id = i.to_u16()
         let (mine, real) = (r.t.nodes[i].clone(), t.nodes[i].clone())
         if mine.name != real.name || mine.about != real.about || mine.states & signalled != t.states(id) & signalled { return false }
+        // Under whom it is, unless that one came just now too.
+        if t.is_shown(id) && real.parent != NO_PARENT && old.is_shown(real.parent) && mine.parent != real.parent { return false }
         let d: Vec<u8> = []
         real.text.push(mut d, 0, real.text.chars)
         // Whether it is a field or not is nothing to be told of later.
@@ -319,13 +321,14 @@ test "a reader that only listens knows the screen as it is" {
                 match t.pick(3) { 0 => w.s.next.set_text(id, text, t.pick(4), t.pick(2) == 0), 1 => w.s.next.set_masked(id, t.pick(5), t.pick(5), t.pick(2) == 0), _ => w.s.next.set_no_text(id) }
             }
             w.said.clear()
+            let before = w.s.said.clone()
             w.commit()
             if r is .None {
                 r = .Some(Reader_.start(w.s))
             } else {
                 let known = r ?? Reader_.start(w.s)
                 for d in w.said { if !known.hear(w.s.next, d) { return false } }
-                if !known.knows(w.s.next) { return false }
+                if !known.knows(before, w.s.next) { return false }
                 // What it is told of the children, once more from the table.
                 known = Reader_.start(w.s)
                 r = .Some(known)
@@ -336,7 +339,7 @@ test "a reader that only listens knows the screen as it is" {
 }
 
 test "every edit of short texts makes the one into the other" {
-    let letters = ["a", "b", "é", "è", "€"]
+    let letters = ["a", "é", "è", "€", "¬"]
     let all: Vec<str> = [""]
     let from: u64 = 0
     for _ in 0..3 {
@@ -400,6 +403,13 @@ test "who listens is told all at once, in the order to be heard" {
     assert w.s.listening()
     w.listener(":1.3", "object", false)
     assert !w.s.listening()
+    // Whoever comes next has to know the screen before the keys.
+    w.listener(":1.5", "object:", true)
+    w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, false)
+    assert w.keys.len() == 0
+    w.commit()
+    w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, false)
+    assert w.keys.len() == 1
 }
 
 priv fn World.members(w: World) -> str {

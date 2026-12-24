@@ -1,0 +1,190 @@
+/// What can be started: the `wayland-sessions/*.desktop` of the data directories.
+/// The first file with a name is that session, for good or ill: an unusable or
+/// hidden one takes the ones after it away.
+///
+/// A session's command is the whole of its `Exec`. greetd hands it to `sh`, whose
+/// quotes are the format's.
+namespace greet
+
+pub const MAX_SESSIONS: u64 = 32
+/// Files read of one directory, and names looked at.
+pub const MAX_FILES: u64 = 1024
+pub const MAX_SCAN: u64 = 65_536
+pub const MAX_ENTRY: u64 = 65_536
+/// Started when nothing says another.
+pub const DEFAULT: str = "scoot"
+
+@derive(Eq, Show)
+pub struct Session {
+    /// The file's name, without `.desktop`.
+    pub id: str
+    pub name: str
+    pub cmd: str
+    pub env: Vec<str>
+}
+
+pub struct Sessions {
+    pub all: Vec<Session> = []
+    /// Where they were looked for.
+    pub searched: Vec<str> = []
+}
+
+pub fn Sessions.find(s: Sessions, id: str) -> Option<u64> { s.all.find_index({ x => x.id == id }) }
+
+pub fn is_session_name(id: str) -> bool {
+    if id == "" || id.len() > 255 || id.starts_with(".") { return false }
+    for c in std.bytes.of_str(id) {
+        let low = c | 0x20
+        if !(low >= 'a' && low <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') { return false }
+    }
+    true
+}
+
+pub struct Useless { pub why: str }
+
+/// The absolute directories of `$XDG_DATA_DIRS`, or where they are without it.
+pub fn data_dirs(value: str) -> Vec<str> {
+    let dirs: Vec<str> = []
+    for d in value.split(":") { if d.starts_with("/") { dirs.push(d.clone()) } }
+    if dirs.len() == 0 { ["/usr/local/share", "/usr/share"] } else { dirs }
+}
+
+/// The session an entry describes; none when it says that it is not there.
+/// `listed` is one for people to pick from, which may be kept off the list.
+pub fn session(id: str, bytes: Vec<u8>, locale: Option<scootkit.entry.Locale>, listed: bool) -> Option<Session> fails { Useless } {
+    let e = try { scootkit.entry.Entry.parse(bytes)? } catch {
+        scootkit.entry.Broken.NotText => fail Useless { why: "not UTF-8" }
+        scootkit.entry.Broken.LongLine(n) => fail Useless { why: "line ${n} is too long" }
+        scootkit.entry.Broken.ManyGroups => fail Useless { why: "too many groups" }
+        scootkit.entry.Broken.NoEntry => fail Useless { why: "the first group is not [Desktop Entry]" }
+    }
+    for key in ["Hidden", "NoDisplay"] {
+        if (listed || key == "Hidden") && scootkit.entry.truth(e.raw(ENTRY, key) ?? "") == .Some(true) { return .None }
+    }
+    let raw = e.raw(ENTRY, "Exec") ?? { fail Useless { why: "no Exec key" } }
+    // The reader cuts a long value, and half a command is another one.
+    if raw.len() + 4 > scootkit.entry.MAX_VALUE { fail Useless { why: "Exec is too long to be sure it is whole" } }
+    let exec = (try scootkit.entry.unescape(raw)).ok() ?? { fail Useless { why: "an unknown escape in Exec" } }
+    if exec.trim() == "" { fail Useless { why: "an empty Exec" } }
+    if scootkit.entry.clean(exec) != exec { fail Useless { why: "a control character in Exec" } }
+    let cmd = without_codes(exec)?
+    let desktops: Vec<str> = []
+    for d in (e.raw(ENTRY, "DesktopNames") ?? "").split(";") {
+        let name = d.trim()
+        if name == "" { continue }
+        for c in name.chars() {
+            if c == ':' || c == '\\' || c == '=' || std.text.is_whitespace(c) || c < 0x20 || c >= 0x7f && c < 0xa0 { fail Useless { why: "an unusable name in DesktopNames" } }
+        }
+        desktops.push(name)
+    }
+    if desktops.len() == 0 { desktops.push(id.clone()) }
+    let name = scootkit.entry.clean(e.localized("Name", locale) ?? "").trim()
+    let env: Vec<str> = ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=${desktops[0]}", "XDG_CURRENT_DESKTOP=${std.text.join(desktops, ":")}"]
+    .Some(Session { id: id.clone(), name: if name == "" { id.clone() } else { name }, cmd, env })
+}
+
+priv const ENTRY: str = "Desktop Entry"
+
+/// `%%` is a percent sign. The rest stand for files, which a session has none of.
+priv fn without_codes(exec: str) -> str fails { Useless } {
+    let out: Vec<u8> = []
+    let d: [u8] = exec
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] == '%' {
+            i += 1
+            if i == d.len() || d[i] != '%' { fail Useless { why: "a field code in Exec; a session takes none" } }
+        }
+        out.push_byte(d[i])
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+/// The one session `id`, wherever it is found first.
+pub fn find_session(id: str, dirs: [str]) -> Session needs { std.sys.Fs, std.os.Libc } fails { Useless } {
+    if !is_session_name(id) { fail Useless { why: "a session name is letters, digits, '.', '_' and '-', not starting with '.'" } }
+    let searched: Vec<str> = []
+    for dir in dirs {
+        let path = "${dir}/wayland-sessions/${id}.desktop"
+        let bytes = try { read_entry(path)? } catch {
+            std.os.Errno { code } => {
+                if code != std.os.ENOENT { fail Useless { why: "${path}: ${worded(std.os.Errno { code })}" } }
+                searched.push(path)
+                continue
+            }
+            Useless { why } => fail Useless { why: "${path}: ${why}" }
+        }
+        let found = try { session(id, bytes, .None, false)? } catch { Useless { why } => fail Useless { why: "${path}: ${why}" } }
+        return found ?? { fail Useless { why: "${path}: the entry is Hidden" } }
+    }
+    fail Useless { why: "no such session; looked for ${std.text.join(searched, ", ")}" }
+}
+
+priv fn read_entry(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Useless } {
+    let (bytes, more) = try { read_file(path, MAX_ENTRY)? } catch {
+        std.os.Errno { code } => fail std.os.Errno { code }
+        NotAFile { .. } => fail Useless { why: "not a regular file" }
+    }
+    if more { fail Useless { why: "larger than 64 KiB" } }
+    bytes
+}
+
+/// All there are, by directory and name, and what is wrong with the others.
+pub fn list_sessions(dirs: [str], locale: Option<scootkit.entry.Locale>, programs: [str], mut notes: Vec<str>) -> Sessions needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let s = Sessions {}
+    let taken: Vec<str> = []
+    for data in dirs {
+        let dir = "${data}/wayland-sessions"
+        if s.searched.any({ d => d == dir }) { continue }
+        s.searched.push(dir.clone())
+        for id in names(dir, mut notes) {
+            if s.all.len() == MAX_SESSIONS {
+                notes.push("more than ${MAX_SESSIONS} sessions; the rest are not offered")
+                return s
+            }
+            if taken.any({ t => t == id }) { continue }
+            taken.push(id.clone())
+            let path = "${dir}/${id}.desktop"
+            try {
+                let bytes = read_entry(path)?
+                if session(id, bytes.clone(), locale, true)? is .Some(found) {
+                    if runs(bytes, programs) { s.all.push(found) }
+                }
+            } catch {
+                std.os.Errno { code } => notes.push("${path}: ${worded(std.os.Errno { code })}")
+                Useless { why } => notes.push("${path}: ${why}")
+            }
+        }
+    }
+    s
+}
+
+/// Whether what it needs to run is there.
+priv fn runs(bytes: Vec<u8>, programs: [str]) -> bool needs { std.sys.Fs, scootkit.sys.Sys } {
+    let e = (try scootkit.entry.Entry.parse(bytes)).ok() ?? { return false }
+    let .Some(program) = e.raw(ENTRY, "TryExec") else { return true }
+    scootkit.entry.runs(program, programs)
+}
+
+priv fn names(dir: str, mut notes: Vec<str>) -> Vec<str> needs { std.os.Libc } {
+    let found = try { std.os.list_dir(dir)? } catch {
+        std.os.Errno { code } => {
+            if code != std.os.ENOENT { notes.push("${dir}: ${worded(std.os.Errno { code })}") }
+            return []
+        }
+    }
+    let ids: Vec<str> = []
+    for i in 0..std.num.min(found.len(), MAX_SCAN) {
+        let name = found[i].name
+        if !name.ends_with(".desktop") { continue }
+        let id = name[..name.len() - 8].clone()
+        if is_session_name(id) { ids.push(id) }
+    }
+    ids.sort()
+    if ids.len() > MAX_FILES {
+        notes.push("${dir}: more than ${MAX_FILES} sessions; reading the first by name")
+        ids.truncate(MAX_FILES)
+    }
+    ids
+}
