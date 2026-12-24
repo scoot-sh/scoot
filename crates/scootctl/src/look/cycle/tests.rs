@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use scoot_look::Origin;
 
+#[cfg(target_os = "linux")]
+use super::super::apply::apply_locked;
 use super::super::apply::{ApplyOptions, Availability, Checks, PREVIEW_SUPERSEDED, apply_with};
 use super::super::leaves::ScriptedLeaves;
 use super::super::reload::{BarReload, CompositorReload, ReloadError, Reloaded};
@@ -1015,6 +1017,103 @@ fn a_revert_holds_the_lock_until_its_preview_file_is_gone() {
         );
         assert_eq!(record_name(&fixture.state), earlier.map(str::to_owned));
     }
+}
+
+/// Waits for something to open the lock file under `watch`.
+#[cfg(target_os = "linux")]
+fn wait_for_lock_open(watch: &std::os::fd::OwnedFd) {
+    let mut buffer = [std::mem::MaybeUninit::uninit(); 4096];
+    let mut reader = rustix::fs::inotify::Reader::new(watch, &mut buffer);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match reader.next() {
+            Ok(event) if event.file_name().is_some_and(|name| name == c"look.lock") => return,
+            Ok(_) => {}
+            Err(rustix::io::Errno::AGAIN) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "nothing opened the lock file"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(errno) => panic!("cannot read the watch: {errno}"),
+        }
+    }
+}
+
+/// The revert's checks are made under the lock, not before it: a preview
+/// armed while the revert waits for the lock keeps its file and its look.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_preview_armed_while_a_revert_waits_for_the_lock_is_kept() {
+    use rustix::fs::inotify;
+
+    let fixture = fixture("cycle-armed-while-waiting");
+    apply(&fixture, "look-a", false);
+    apply(&fixture, "look-b", true);
+    let from = record_generation(&fixture.state).expect("a record");
+    // A newer preview's apply, holding the lock as the revert starts.
+    let lock = scoot_look::state::acquire_lock(&fixture.state, Duration::from_secs(5))
+        .expect("the test holds the lock");
+    // Watched from here, so the open seen is the reverter's: by then it
+    // has read whatever it reads before the lock.
+    let watch = inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC)
+        .expect("an inotify instance");
+    inotify::add_watch(&watch, &fixture.state, inotify::WatchFlags::OPEN)
+        .expect("a watch on the state dir");
+    std::thread::scope(|scope| {
+        let reverter = scope.spawn(|| {
+            let mut compositor = FakeCompositor::ok();
+            let bars: Vec<&dyn BarReload> = Vec::new();
+            revert_if_current(
+                from,
+                &fixture.catalog,
+                &fixture.cache,
+                &fixture.state,
+                Some(&fixture.config),
+                &mut compositor,
+                &bars,
+                &FakeChecks,
+                &FakeDconf,
+                &ScriptedLeaves::ok(),
+                Duration::from_secs(30),
+            )
+        });
+        wait_for_lock_open(&watch);
+        let mut compositor = FakeCompositor::ok();
+        let bars: Vec<&dyn BarReload> = Vec::new();
+        apply_locked(
+            &lock,
+            "look-a",
+            &preview_options(),
+            &fixture.catalog,
+            &fixture.cache,
+            &fixture.state,
+            Some(&fixture.config),
+            &mut compositor,
+            &bars,
+            &FakeChecks,
+            &FakeDconf,
+            &ScriptedLeaves::ok(),
+            &[],
+        )
+        .unwrap_or_else(|failure| panic!("the newer preview applies: {failure}"));
+        drop(lock);
+        assert_eq!(
+            reverter.join().expect("the reverter runs"),
+            Ok(super::RevertOutcome::Superseded)
+        );
+    });
+    assert_eq!(
+        read_preview(&fixture.state),
+        PreviewRead::Present(Preview {
+            revert_to: Some("look-b".to_owned()),
+            revert_wallpaper: None,
+            from_generation: from + 1,
+        })
+    );
+    assert_eq!(record_name(&fixture.state), Some("look-a".to_owned()));
+    assert_eq!(record_generation(&fixture.state), Some(from + 1));
 }
 
 #[test]
