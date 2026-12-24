@@ -1,0 +1,87 @@
+namespace scootbar.cli
+
+priv fn said(line: str) -> str {
+    let args = if line == "" { [] } else { line.split(" ") }
+    try {
+        match read(args)? {
+            .Say(text) => "say ${text[..std.num.min(text.len(), 20)]}"
+            .Daemon(d) => "daemon ${d.given.len()} ${d.config} ${d.check}"
+            .Msg(name, line) => "${name} ${line}"
+        }
+    } catch { scootbar.flags.Usage { why } => "!${why}" }
+}
+
+struct Case { given: str, answer: str }
+
+/// Each as the Rust bar answers it; bench/bar/words.sh asks both.
+const CASES: [Case; 44] = [
+    Case { given: "", answer: "!missing command (try --help)" },
+    Case { given: "foo", answer: "!unknown command `foo` (try --help)" },
+    Case { given: "deamon", answer: "!unexpected `deamon` for `scootbar` (did you mean `daemon`? see `scootbar --help`)" },
+    Case { given: "--version now", answer: "!unexpected argument `now` for `--version` (try `scootbar --version --help`)" },
+    Case { given: "help dameon", answer: "!unexpected `dameon` for `help` (did you mean `daemon`? see `scootbar help`)" },
+    Case { given: "help msg now", answer: "!unexpected argument `now` for `help` (try `scootbar help --help`)" },
+    Case { given: "daemon help now", answer: "!unexpected argument `now` for `daemon` (try `scootbar daemon --help`)" },
+    Case { given: "daemon --check --help", answer: "!unexpected argument `--help` for `daemon` (try `scootbar daemon --help`)" },
+    Case { given: "daemon --hieght 3", answer: "!unexpected `--hieght` for `daemon` (did you mean `--height`? see `scootbar help daemon`)" },
+    Case { given: "daemon --nope", answer: "!unexpected argument `--nope` for `daemon` (try `scootbar daemon --help`)" },
+    Case { given: "daemon --height", answer: "!`--height` needs a value (try `scootbar daemon --help`)" },
+    Case { given: "daemon --height 1 --height x", answer: "!`--height` given twice (try `scootbar daemon --help`)" },
+    Case { given: "daemon --check --check", answer: "!`--check` given twice (try `scootbar daemon --help`)" },
+    Case { given: "daemon --check=yes", answer: "!unexpected argument `--check=yes` for `daemon` (try `scootbar daemon --help`)" },
+    Case { given: "daemon --height 0", answer: "!`--height` takes a whole number of logical pixels from 1 to 1024, not `0`" },
+    Case { given: "daemon --font-size=257", answer: "!`--font-size` takes a whole number of logical pixels from 1 to 256, not `257`" },
+    Case { given: "daemon --padding +4", answer: "!`--padding` takes a whole number of logical pixels from 0 to 1024, not `+4`" },
+    Case { given: "daemon --edge left", answer: "!`--edge` takes top or bottom, not `left`" },
+    Case { given: "daemon --layer or", answer: "!`--layer` takes bottom, top or overlay, not `or`" },
+    Case { given: "daemon --exclusive yes", answer: "!`--exclusive` takes true or false, not `yes`" },
+    Case { given: "daemon --margin 1,2,3,4,5", answer: "!`--margin 1,2,3,4,5`: a margin is one to four whole numbers separated by commas, as in CSS: ALL, VERTICAL,HORIZONTAL, TOP,HORIZONTAL,BOTTOM or TOP,RIGHT,BOTTOM,LEFT" },
+    Case { given: "daemon --margin 1,1025,x", answer: "!`--margin 1,1025,x`: a margin is at most 1024" },
+    Case { given: "daemon --background red", answer: "!`--background red`: a color is '#' and six hex digits, \"#rrggbb\" (such as \"#1e1e2e\")" },
+    Case { given: "daemon --left it's", answer: "!`--left`: no module `it\\'s` in this build (it has: battery clock workspaces window-title minimap volume microphone network brightness media bluetooth tray power)" },
+    Case { given: "daemon --right clock --left clock", answer: "!`--right`: `clock` is placed twice; a module goes in one place" },
+    Case { given: "daemon --left |,clock", answer: "!`--left`: `|` separates two modules; it has no module before it" },
+    Case { given: "daemon --left clock,|,|,tray", answer: "!`--left`: two `|` marks in a row leave no module between them" },
+    Case { given: "daemon --center clock,|", answer: "!`--center`: `|` separates two modules; it has no module after it" },
+    Case { given: "daemon --outputs a,a,", answer: "!`--outputs a,a,`: `a` is listed twice" },
+    Case { given: "daemon --outputs a,,a", answer: "!`--outputs a,,a`: takes `all` or comma-separated connector names, like `DP-1,eDP-1`" },
+    Case { given: "daemon --clock-format %-é", answer: "!`--clock-format %-é`: `%é` is not a specifier (see `scootbar daemon --help` for the list)" },
+    Case { given: "daemon --clock-format %-%", answer: "!`--clock-format %-%`: `%%` is not a specifier (see `scootbar daemon --help` for the list)" },
+    Case { given: "daemon --edge=bottom --outputs DP-1,eDP-1 --margin 08,4 --left= --config=/a=b --check", answer: "daemon 4 /a=b true" },
+    Case { given: "msg", answer: "!missing msg command (try `scootbar msg --help`)" },
+    Case { given: "msg dance", answer: "!unknown msg command `dance` (try `scootbar msg --help`)" },
+    Case { given: "msg qurey", answer: "!unexpected `qurey` for `msg` (did you mean `query`? see `scootbar msg --help`)" },
+    Case { given: "msg query -x", answer: "!`-x` is not a module id (1 to 32 letters, digits, `-` and `_`)" },
+    Case { given: "msg invoke", answer: "!`scootbar msg set` needs a module id and a JSON value (try `scootbar msg --help`)" },
+    Case { given: "msg invoke a b +5 --output c", answer: "invoke {\"protocol\":1,\"type\":\"invoke\",\"id\":\"a\",\"action\":\"b\",\"arg\":5,\"output\":\"c\"}\n" },
+    Case { given: "msg invoke a b 2147483648", answer: "!`2147483648` is not a whole number (`scootbar msg invoke ID ACTION [NUMBER]`)" },
+    Case { given: "msg toast a -1", answer: "!`-1` is not a whole-number toast value (`scootbar msg toast SOURCE VALUE`)" },
+    Case { given: "msg toast a 1 --max 1001", answer: "!`1001` is not a toast max (1 to 1000)" },
+    Case { given: "msg subscribe outptu", answer: "!unexpected `outptu` for `msg` (did you mean `output`? see `scootbar msg --help`)" },
+    Case { given: "msg subscribe output module output", answer: "subscribe {\"protocol\":1,\"type\":\"subscribe\",\"events\":[\"output\",\"module\"]}\n" }
+]
+
+test "every word is taken or refused as the Rust bar does" {
+    for c in CASES { assert said(c.given) == c.answer }
+}
+
+test "the pages name every flag, module and verb, and the JSON is JSON" {
+    let page = scootbar.help.daemon()
+    for r in scootbar.flags.ROWS { assert page.contains("${r.flag} ") }
+    for m in scootbar.module.BUILT_IN {
+        assert page.contains(m.name()) && scootbar.flags.LISTED.any({ l => l == m })
+    }
+    for line in page.split("\n") { assert line.len() < 100 }
+    for v in scootbar.msg.VERBS { assert scootbar.help.MSG.contains("    scootbar msg ${v.usage}") && scootbar.help.MAIN.contains("msg") }
+    let doc = std.json.Doc.parse(scootbar.help.json())?
+    assert doc.root().get("daemon_flags") is .Some(flags) && flags.len() == scootbar.flags.ROWS.len()
+    assert doc.root().get("modules") is .Some(modules) && modules.len() == scootbar.module.BUILT_IN.len()
+    assert doc.root().get("schema_version") is .Some(n) && n.as_u64() == Option<u64>.Some(1)
+}
+
+test "help is asked for in every way" {
+    for ways in ["help", "-h", "--help", "help help"] { assert said(ways).starts_with("say scootbar -- status") }
+    for ways in ["help daemon", "daemon -h", "daemon help"] { assert said(ways).starts_with("say scootbar daemon --") }
+    for ways in ["--help msg", "msg --help"] { assert said(ways).starts_with("say scootbar msg -- ask") }
+    assert said("--help --json").starts_with("say {\n") && said("-V").starts_with("say scootbar ")
+}

@@ -1,0 +1,201 @@
+/// The settings `scootbar daemon` takes as flags: one table with what each is
+/// called, takes and means, and which key of bar.toml it stands for. Reading,
+/// refusing and the help all go by it, and a flag that was read is a value for
+/// that key: nothing else about a setting is said twice.
+namespace scootbar.flags
+
+/// Why a command line is refused.
+pub struct Usage { pub why: str }
+
+pub enum Takes {
+    /// One of the words this sentence lists.
+    Word(str)
+    Truth
+    /// A whole number from the first to the second.
+    Pixels(i64, i64)
+    Margin
+    Color
+    Modules
+    Outputs
+    Clock
+    Path
+    /// No value at all.
+    Nothing
+}
+
+pub struct Row {
+    pub flag: str
+    /// The key of bar.toml it stands for; empty for what is no setting.
+    pub key: str
+    pub takes: Takes
+    /// What the help calls the value.
+    pub value: str
+    pub default: str
+    pub about: str
+}
+
+const IN_ORDER: str = "comma-separated, in order; a `|` entry marks where a separator goes"
+
+pub const ROWS: [Row; 18] = [
+    Row { flag: "--outputs", key: "outputs", takes: .Outputs, value: "LIST", default: "all", about: "all, or comma-separated connector names: only those outputs get a bar" },
+    Row { flag: "--edge", key: "bar.edge", takes: .Word("top or bottom"), value: "EDGE", default: "top", about: "top or bottom: which edge the bar sits along" },
+    Row { flag: "--layer", key: "bar.layer", takes: .Word("bottom, top or overlay"), value: "LAYER", default: "top", about: "bottom, top or overlay: where the bar stacks" },
+    Row { flag: "--exclusive", key: "bar.exclusive", takes: .Truth, value: "BOOL", default: "true", about: "true reserves the bar's height, so windows sit beside it; false floats over them" },
+    Row { flag: "--height", key: "bar.height", takes: .Pixels(1, 1024), value: "N", default: "28", about: "the bar's height in logical pixels, 1 to 1024" },
+    Row { flag: "--margin", key: "bar.margin", takes: .Margin, value: "M", default: "0", about: "space between the bar and the output's edges, CSS-shaped, each 0 to 1024" },
+    Row { flag: "--background", key: "colors.background", takes: .Color, value: "COLOR", default: "'#1e1e2e'", about: "the bar's color, '#rrggbb' (quote it: the shell reads '#' as a comment)" },
+    Row { flag: "--foreground", key: "colors.foreground", takes: .Color, value: "COLOR", default: "'#cdd6f4'", about: "the text's color, '#rrggbb'" },
+    Row { flag: "--font", key: "bar.font", takes: .Path, value: "PATH", default: "first of DejaVu Sans, Noto Sans found", about: "a .ttf or .otf file; with none found, the bar refuses to start" },
+    Row { flag: "--font-size", key: "bar.font-size", takes: .Pixels(1, 256), value: "N", default: "14", about: "the text's size (the em) in logical pixels, 1 to 256" },
+    Row { flag: "--left", key: "left", takes: .Modules, value: "IDS", default: "empty (the clock in the center, in a build with the clock)", about: "the modules along the left, ${IN_ORDER}" },
+    Row { flag: "--center", key: "center", takes: .Modules, value: "IDS", default: "empty (the clock in the center, in a build with the clock)", about: "the modules along the center, ${IN_ORDER}" },
+    Row { flag: "--right", key: "right", takes: .Modules, value: "IDS", default: "empty", about: "the modules along the right, ${IN_ORDER}" },
+    Row { flag: "--padding", key: "bar.padding", takes: .Pixels(0, 1024), value: "N", default: "8", about: "logical pixels either side of each module, 0 to 1024" },
+    Row { flag: "--spacing", key: "bar.spacing", takes: .Pixels(0, 1024), value: "N", default: "0", about: "logical pixels between neighbouring modules, 0 to 1024" },
+    Row { flag: "--config", key: "", takes: .Path, value: "PATH", default: "$$XDG_CONFIG_HOME/scoot/bar.toml", about: "read another config file instead of the default one" },
+    Row { flag: "--check", key: "", takes: .Nothing, value: "(none)", default: "absent", about: "validate instead of running: exits 0 printing `ok`, or 1 with the error" },
+    Row { flag: "--clock-format", key: "clock.format", takes: .Clock, value: "FMT", default: "'%-I:%M %P'", about: "the clock, as strftime; with %S or %T it ticks every second" }
+]
+
+/// The modules in the order the help and the refusals list them.
+pub const LISTED: [scootbar.module.Module; 13] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power]
+
+/// A setting given as a flag.
+pub struct Given {
+    pub flag: str
+    pub key: str
+    pub value: toml.Value
+}
+
+/// What follows `daemon`.
+pub struct Daemon {
+    pub given: Vec<Given> = []
+    pub config: str = ""
+    pub check: bool = false
+}
+
+pub fn read(args: [str]) -> Daemon fails { Usage } {
+    let d = Daemon {}
+    let seen: Vec<u64> = []
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        let equals: Option<u64> = if arg.starts_with("--") { scootkit.words.find(arg, "=") } else { .None }
+        let name = arg[..equals ?? arg.len()].clone()
+        let row = ROWS.find_index({ r => r.flag == name }) ?? return stray(arg)?
+        let bare = ROWS[row].takes is .Nothing
+        if bare && equals is .Some(_) { fail extra("daemon", arg) }
+        let word = if equals is .Some(at) { arg[at + 1..].clone() } else if bare { "" } else {
+            if i == args.len() { fail Usage { why: "`${name}` needs a value (try `scootbar daemon --help`)" } }
+            i += 1
+            args[i - 1].clone()
+        }
+        if seen.contains(row) { fail Usage { why: "`${name}` given twice (try `scootbar daemon --help`)" } }
+        seen.push(row)
+        match name {
+            "--check" => d.check = true
+            "--config" => d.config = word
+            _ => d.given.push(Given { flag: name, key: ROWS[row].key.clone(), value: value(ROWS[row].takes, name, word)? })
+        }
+    }
+    scootbar.config.fit(d.given)?
+    d
+}
+
+pub fn extra(command: str, argument: str) -> Usage { Usage { why: "unexpected argument `${argument}` for `${command}` (try `scootbar ${command} --help`)" } }
+
+/// Refuses `what`, naming the one of `known` that was likely meant, or else
+/// as `otherwise` says.
+pub fn hinted(command: str, what: str, known: [str], topic: str, otherwise: Usage) -> Usage {
+    let .Some(near) = scootkit.words.suggest(what, known) else { return Usage { why: otherwise.why.clone() } }
+    Usage { why: "unexpected `${what}` for `${command}` (did you mean `${near}`? see `${topic}`)" }
+}
+
+priv fn stray<T>(arg: str) -> T fails { Usage } {
+    let known: Vec<str> = []
+    for r in ROWS { if r.flag != "--check" { known.push(r.flag.clone()) } }
+    fail hinted("daemon", arg, known, "scootbar help daemon", extra("daemon", arg))
+}
+
+/// The words a sentence like "bottom, top or overlay" lists.
+pub fn listed(sentence: str) -> Vec<str> { std.text.split_whitespace(sentence.replace(", ", " ").replace(" or ", " ")) }
+
+/// `word` as bar.toml would say it.
+priv fn value(takes: Takes, flag: str, word: str) -> toml.Value fails { Usage } {
+    match takes {
+        .Word(all) => if listed(all).contains(word) { .Str { v: word.clone() } } else { return bad(flag, all, word)? }
+        .Truth => if word == "true" || word == "false" { .Bool { v: word == "true" } } else { return bad(flag, "true or false", word)? }
+        .Pixels(lo, hi) => if whole(word) is .Some(n) && n >= lo && n <= hi { .Int { v: n } } else { return bad(flag, "a whole number of logical pixels from ${lo} to ${hi}", word)? }
+        .Margin => {
+            let parts = word.split(",")
+            for i in 0..parts.len() {
+                let n: Option<i64> = if i < 4 { whole(parts[i]) } else { .None }
+                let .Some(side) = n else { fail Usage { why: "`${flag} ${word}`: a margin is one to four whole numbers separated by commas, as in CSS: ALL, VERTICAL,HORIZONTAL, TOP,HORIZONTAL,BOTTOM or TOP,RIGHT,BOTTOM,LEFT" } }
+                if side > scootbar.style.MAX { fail Usage { why: "`${flag} ${word}`: a margin is at most ${scootbar.style.MAX}" } }
+            }
+            .Str { v: word.clone() }
+        }
+        .Color => {
+            let v: toml.Value = .Str { v: word.clone() }
+            let _ = scootbar.style.color(flag, v) catch { _ => fail Usage { why: "`${flag} ${word}`: a color is '#' and six hex digits, \"#rrggbb\" (such as \"#1e1e2e\")" } }
+            v
+        }
+        .Modules => modules(flag, word)?
+        .Outputs => outputs(flag, word)?
+        .Clock => {
+            if scootbar.clock.wrong(word) is .Some(why) { fail Usage { why: "`${flag} ${scootkit.words.escaped(word)}`: ${why}" } }
+            .Str { v: word.clone() }
+        }
+        .Path => .Str { v: word.clone() }
+        .Nothing => .Bool { v: true }
+    }
+}
+
+priv fn bad<T>(flag: str, takes: str, word: str) -> T fails { Usage } { fail Usage { why: "`${flag}` takes ${takes}, not `${word}`" } }
+
+/// Digits and nothing else, up to what 32 bits hold.
+priv fn whole(word: str) -> Option<i64> {
+    if word == "" { return .None }
+    for c in std.bytes.of_str(word) { if c < '0' || c > '9' { return .None } }
+    let n = std.num.parse_i64(word) catch { _ => return .None }
+    if n <= 0xffff_ffff { .Some(n) } else { .None }
+}
+
+/// Only the modules every bar has: the flags are read before the file that may
+/// define more.
+priv fn modules(flag: str, word: str) -> toml.Value fails { Usage } {
+    if word == "" { return .Array { items: [] } }
+    let items: Vec<toml.Value> = []
+    let (count, marks): (u64, u64) = (0, 0)
+    for name in word.split(",") {
+        if name == "|" { marks += 1 } else {
+            if scootbar.module.Module.of(name) is .None {
+                let all = ""
+                for m in LISTED { all.push(" ${m.name()}") }
+                fail Usage { why: "`${flag}`: no module `${scootkit.words.escaped(name)}` in this build (it has:${all})" }
+            }
+            count += 1
+        }
+        if count > scootbar.config.MAX_PLACED || name == "|" && count + marks > 2 * scootbar.config.MAX_PLACED { fail Usage { why: "`${flag}`: at most ${scootbar.config.MAX_PLACED} modules" } }
+        items.push(.Str { v: name.clone() })
+    }
+    .Array { items }
+}
+
+priv fn outputs(flag: str, word: str) -> toml.Value fails { Usage } {
+    if word == "all" { return .Str { v: "all" } }
+    let items: Vec<toml.Value> = []
+    let names = word.split(",")
+    for i in 0..names.len() {
+        let name = names[i].clone()
+        let why = if name == "" { "takes `all` or comma-separated connector names, like `DP-1,eDP-1`" }
+            else if i >= scootbar.outputs.MAX { "at most ${scootbar.outputs.MAX} outputs" }
+            else if scootbar.outputs.wrong_name(name) != "" { scootbar.outputs.wrong_name(name) }
+            else if names[..i].any({ n => n == name }) { "`${scootkit.words.escaped(name)}` is listed twice" }
+            else { "" }
+        if why != "" { fail Usage { why: "`${flag} ${scootkit.words.escaped(word)}`: ${why}" } }
+        items.push(.Str { v: name })
+    }
+    .Array { items }
+}

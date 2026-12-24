@@ -1,0 +1,138 @@
+/// The help: the pages with this build's modules in them, and the same for a
+/// program to read, made from the tables.
+namespace scootbar.help
+
+struct Named { name: str, about: str }
+
+const ENVIRONMENT: [Named; 3] = [
+    Named { name: "WAYLAND_DISPLAY", about: "the compositor to show the bar on" },
+    Named { name: "XDG_RUNTIME_DIR", about: "where the control socket lives (scootbar-DISPLAY.sock)" },
+    Named { name: "XDG_CONFIG_HOME", about: "where bar.toml lives (~/.config/scoot/bar.toml by default)" }
+]
+const EXIT_CODES: [str; 3] = [
+    "success: the reply is on stdout (help and --version count)",
+    "the run failed: a bad file, no daemon, a refused value, the compositor going away",
+    "usage error: an unknown command, flag or value (the error names it)"
+]
+
+pub fn daemon() -> str {
+    "${DAEMON} ${modules()}\n${DAEMON_REST}"
+}
+
+/// How wide a line of names may be, and what the page has before the first.
+const WIDTH: u64 = 99
+const BEFORE: u64 = 36
+const HANG: str = "            "
+
+/// The names of the modules, wrapped.
+priv fn modules() -> str {
+    let names = [m.name() for m in scootbar.flags.LISTED]
+    names.sort()
+    let out = names[0].clone()
+    let used = BEFORE + names[0].len()
+    for name in names[1..] {
+        if used + 2 + name.len() >= WIDTH {
+            out.push(",\n${HANG}${name}")
+            used = HANG.len() + name.len()
+        } else {
+            out.push(", ${name}")
+            used += 2 + name.len()
+        }
+    }
+    out
+}
+
+/// One thing with its members, by name in the order of the alphabet.
+priv struct Sheet { out: str = "", deep: u64 = 0, first: bool = true }
+
+priv fn Sheet.line(mut s: Sheet) {
+    if !s.first { s.out.push(",") }
+    if s.deep > 0 { s.out.push("\n") }
+    for _ in 0..s.deep { s.out.push("  ") }
+    s.first = false
+}
+
+priv fn Sheet.open(mut s: Sheet, key: str, with: str) {
+    s.line()
+    if key != "" { s.out.push("\"${key}\": ") }
+    s.out.push(with)
+    s.deep += 1
+    s.first = true
+}
+
+priv fn Sheet.close(mut s: Sheet, with: str) {
+    s.deep -= 1
+    if !s.first {
+        s.out.push("\n")
+        for _ in 0..s.deep { s.out.push("  ") }
+    }
+    s.out.push(with)
+    s.first = false
+}
+
+priv fn Sheet.say(mut s: Sheet, key: str, value: str) {
+    let quoted: Vec<u8> = []
+    scootkit.text.quote(mut quoted, std.bytes.of_str(value))
+    s.raw(key, quoted.to_str() ?? "")
+}
+
+priv fn Sheet.raw(mut s: Sheet, key: str, value: str) {
+    s.line()
+    s.out.push("\"${key}\": ${value}")
+}
+
+/// An object of nothing but words.
+priv fn Sheet.words(mut s: Sheet, members: [(str, str)]) {
+    s.open("", "{")
+    for (key, value) in members { s.say(key, value) }
+    s.close("}")
+}
+
+/// Raised when a member is added, renamed or taken away.
+const SCHEMA: u64 = 1
+
+pub fn json() -> str {
+    let s = Sheet {}
+    s.open("", "{")
+    s.say("about", "status bar for Wayland")
+    s.say("binary", "scootbar")
+    s.open("commands", "[")
+    s.words([("description", "run the bar on this Wayland display's outputs"), ("name", "daemon"), ("usage", "scootbar daemon [OPTIONS]")])
+    let verbs = ""
+    for v in scootbar.msg.VERBS { verbs.push("${if verbs == "" { "" } else { ", " }}${v.name}") }
+    s.words([("description", "ask the running daemon: ${verbs}"), ("name", "msg"), ("usage", "scootbar msg COMMAND")])
+    s.close("]")
+    s.open("daemon_flags", "[")
+    for r in scootbar.flags.ROWS { s.words([("default", r.default.clone()), ("description", r.about.clone()), ("flag", r.flag.clone()), ("takes", r.value.clone())]) }
+    s.close("]")
+    s.say("docs", "https://www.scoot.sh/scootbar/cli.md")
+    s.open("environment", "[")
+    for e in ENVIRONMENT { s.words([("description", e.about.clone()), ("name", e.name.clone())]) }
+    s.close("]")
+    s.open("exit_codes", "[")
+    for code in 0..EXIT_CODES.len() {
+        s.open("", "{")
+        s.raw("code", "${code}")
+        s.say("meaning", EXIT_CODES[code])
+        s.close("}")
+    }
+    s.close("]")
+    s.open("modules", "[")
+    for m in scootbar.flags.LISTED {
+        s.open("", "{")
+        s.open("actions", "[")
+        for action in std.text.split_whitespace(m.actions()) {
+            s.words([("arg", if m.takes(action) ?? false { "number" } else { "none" }), ("name", action.clone())])
+        }
+        s.close("]")
+        s.say("id", m.name())
+        s.close("}")
+    }
+    s.close("]")
+    s.open("msg_commands", "[")
+    for v in scootbar.msg.VERBS { s.words([("description", v.about.clone()), ("name", v.name.clone()), ("usage", v.usage.clone())]) }
+    s.close("]")
+    s.raw("schema_version", "${SCHEMA}")
+    s.close("}")
+    s.out
+}
