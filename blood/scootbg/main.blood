@@ -1,7 +1,5 @@
 namespace scootbg
 
-pub const VERSION: str = scootkit.version.VERSION
-
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let list: Vec<Vec<u8>> = []
     for a in std.os.args_bytes() { list.push(a.view_of().to_vec()) }
@@ -40,7 +38,7 @@ priv fn carry_out(c: Command) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.
     try {
         match c {
             .Help { page } => say(std.bytes.of_str(page.text()))
-            .Version => say(std.bytes.of_str("scootbg ${VERSION} (protocol ${PROTOCOL})\n"))
+            .Version => say(std.bytes.of_str("scootbg ${scootkit.version.VERSION} (protocol ${PROTOCOL})\n"))
             .Check { path } => {
                 let c = check_picture(path)?
                 say(std.bytes.of_str("ok: ${c.format.name()} ${c.picture.size.w}x${c.picture.size.h}, ${c.bytes} bytes\n"))

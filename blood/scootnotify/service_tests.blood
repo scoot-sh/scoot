@@ -131,7 +131,7 @@ test "a request that names nothing says what is missing" {
         assert asked(mut t, .Restore(.None), START).contains("history is empty: nothing to restore")
         assert asked(mut t, .Clear(4), START).contains("unknown history entry 4")
         assert asked(mut t, .ClearAll, START) == "{\"type\":\"cleared\",\"count\":0}\n"
-        assert asked(mut t, .Version, START) == "{\"type\":\"version\",\"protocol\":3,\"version\":\"${VERSION}\"}\n"
+        assert asked(mut t, .Version, START) == "{\"type\":\"version\",\"protocol\":3,\"version\":\"${scootkit.version.VERSION}\"}\n"
         let _ = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", -1, 1), true, START)
         assert asked(mut t, .Act { id: 1, action: "y" }, START).contains("notification 1 has no action `y`")
         assert asked(mut t, .Dismiss(1), START) == "{\"type\":\"ok\"}\n"

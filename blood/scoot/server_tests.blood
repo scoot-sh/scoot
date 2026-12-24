@@ -477,6 +477,24 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
     }
 }
 
+test "what a command complains of goes where the compositor's own words go" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        let to = "${h.dir}/to"
+        let why = h.server.start(["sh", "-c", "readlink /proc/$$$$/fd/2 > ${to}.new; mv ${to}.new ${to}"])
+        assert why == ""
+        let said = ""
+        for _ in 0..500 {
+            said = try { std.sys.Fs.read_text(to)? } catch { _ => "" }
+            if said != "" { break }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        let own = try { std.sys.Fs.read_link("/proc/self/fd/2")? } catch { std.sys.IoError { .. } => "?" }
+        h.close()
+        assert said.trim() == own
+    } }
+}
+
 test "the locker starts however many programs run" {
     provide { std.Unsafe, std.sys.Host, std.os.Libc } {
         provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {

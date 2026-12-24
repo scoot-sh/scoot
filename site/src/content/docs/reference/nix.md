@@ -37,6 +37,15 @@ Modules: `nixosModules` and `homeModules` both ship `default`,
 user half is `homeModules.scoot` plus `homeModules.scootbar` for the
 bar.
 
+## Blood instead of Rust (experimental)
+
+On Linux, `programs.scoot.blood.enable = true;` takes scoot and its apps as
+written in [Blood](https://github.com/anomalyco/blood) instead of the Rust
+ones. It is off by default, not everything is there yet, and it has had
+little use on real hardware: keep a second way into the machine. NixOS and
+home-manager each have the switch, so set both. A `package` you set yourself
+is kept.
+
 ## The overlay
 
 `overlays.default` adds `pkgs.scoot` and `pkgs.scoot-look` and, on
