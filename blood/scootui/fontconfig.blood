@@ -48,7 +48,7 @@ pub fn folders() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
 }
 
 /// Where a path of the configuration leads; empty is nowhere.
-priv fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> str needs { std.os.Libc } {
+fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> str needs { std.os.Libc } {
     if path == "" { return "" }
     if path.starts_with("~") {
         let at: u64 = 1
@@ -60,13 +60,23 @@ priv fn Scan.place(s: Scan, include: bool, from: From, path: str, here: str) -> 
         .Xdg => { let base = if include { s.config } else { s.data }; if base == "" { "" } else { "${base}/${path}" } }
         .Relative if !include => "${here}/${path}"
         _ => {
-            if include { for d in s.path { if kind("${d}/${path}") is .Some(_) { return "${d}/${path}" } } }
+            if include { for d in s.path { if readable("${d}/${path}") { return "${d}/${path}" } } }
             ""
         }
     }
 }
 
 priv fn kind(path: str) -> Option<std.sys.FileKind> needs { std.os.Libc } { try { .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind) } catch { std.os.Errno { .. } => .None } }
+
+/// One that may not be read hides none that comes after it.
+priv fn readable(path: str) -> bool needs { std.os.Libc } {
+    let k = kind(path)
+    if k != .Some(.File) && k != .Some(.Dir) { return k is .Some(_) }
+    try {
+        std.os.close_quiet(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        true
+    } catch { std.os.Errno { .. } => false }
+}
 
 fn Scan.file(mut s: Scan, path: str, depth: u64) needs { std.sys.Fs, std.os.Libc } {
     if s.read.len() >= MAX_FILES || s.read.contains(path) { return }

@@ -70,7 +70,7 @@ pub struct Given {
 /// What follows `daemon`.
 pub struct Daemon {
     pub given: Vec<Given> = []
-    pub config: str = ""
+    pub config: Option<str> = .None
     pub check: bool = false
 }
 
@@ -95,7 +95,7 @@ pub fn read(args: [str]) -> Daemon fails { Usage } {
         seen.push(row)
         match name {
             "--check" => d.check = true
-            "--config" => d.config = word
+            "--config" => d.config = .Some(word)
             _ => d.given.push(Given { flag: name, key: ROWS[row].key.clone(), value: value(ROWS[row].takes, name, word)? })
         }
     }

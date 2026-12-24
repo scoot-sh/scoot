@@ -72,16 +72,7 @@ priv fn Bar.fire(mut b: Bar, m: scootbar.module.Module, trigger: scootbar.module
         if unshown != "" { b.grumble(.Open, "popup: ${unshown}") }
     }
     if wish == .Popup { why = "a popup opens from a click, not from a scroll" }
-    if why == "" { return }
-    let now = std.sys.Clock.now()
-    if b.grumbled is .Some(last) && now < last + 1_000_000_000 {
-        b.unsaid += 1
-        return
-    }
-    let more = if b.unsaid > 0 { " (${b.unsaid} more since)" } else { "" }
-    b.grumbled = .Some(now)
-    b.unsaid = 0
-    std.os.write_stderr(std.bytes.of_str("scootbar: on-${trigger.name()} on the ${b.config.name(m)} module: ${why}${more}\n"))
+    if why != "" { b.grumble(.Action, "on-${trigger.name()} on the ${b.config.name(m)} module: ${why}") }
 }
 
 /// Does what binding `i` says, on output `n`. Returns why not.

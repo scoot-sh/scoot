@@ -35,7 +35,7 @@ priv enum Layer {
 }
 
 /// Reads what a bar starts with. A look that cannot be used is left out.
-pub fn start(given: str) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+pub fn start(given: Option<str>) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
     let (basis, alone) = user(given, true)?
     try {
         match layer(basis)? {
@@ -48,7 +48,7 @@ pub fn start(given: str) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc }
 }
 
 /// Reads all of it again.
-pub fn again(given: str, was: Basis) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+pub fn again(given: Option<str>, was: Basis) -> Fresh needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
     let (basis, alone) = user(given, false)?
     match layer(basis)? {
         .Nowhere => bare(basis, alone, [])
@@ -100,13 +100,14 @@ priv fn is_font(key: str) -> bool { key == "bar.font" || key == "bar.fallback-fo
 
 /// Reads `given`, or the default file. Only at the `start` may that one be
 /// absent: a reload that lost its file keeps the bar as it is.
-priv fn user(given: str, start: bool) -> (Basis, Config) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
-    let path = if given == "" { default_path() ?? "" } else { given.clone() }
-    if path == "" && !start { fail Refused { why: "no config file to reload: no usable config home, start with `--config PATH`" } }
-    let found: Option<Vec<u8>> = if path == "" { .None } else {
+priv fn user(given: Option<str>, start: bool) -> (Basis, Config) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let path = if given is .Some(p) { p.clone() } else { default_path() ?? "" }
+    let nowhere = path == "" && given is .None
+    if nowhere && !start { fail Refused { why: "no config file to reload: no usable config home, start with `--config PATH`" } }
+    let found: Option<Vec<u8>> = if nowhere { .None } else {
         try { .Some(read(path)?) } catch {
             std.os.Errno { code } => {
-                if !(start && given == "" && code == std.os.ENOENT) { fail Refused { why: "${path}: ${std.os.Errno.message(std.os.Errno { code })}" } }
+                if !(start && given is .None && code == std.os.ENOENT) { fail Refused { why: "${path}: ${std.os.Errno.message(std.os.Errno { code })}" } }
                 .None
             }
             Refused { why } => fail Refused { why: "${path}: ${why}" }
