@@ -1,0 +1,129 @@
+// Made from xml/wlr-foreign-toplevel-management-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwlr_foreign_toplevel_manager_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Stop
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Stop
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_toplevel(mut out: scoot.wire.Out, to: scoot.wire.To, toplevel: u32) {
+    out.begin(to.id, 0)
+    out.uint(toplevel)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.zwlr_foreign_toplevel_handle_v1
+
+pub const VERSION: u32 = 3
+pub const STATE_MAXIMIZED: u32 = 0
+pub const STATE_MINIMIZED: u32 = 1
+pub const STATE_ACTIVATED: u32 = 2
+pub const STATE_FULLSCREEN: u32 = 3
+pub const ERROR_INVALID_RECTANGLE: u32 = 0
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    SetMaximized
+    UnsetMaximized
+    SetMinimized
+    UnsetMinimized
+    Activate { seat: scoot.wire.Ref }
+    Close
+    SetRectangle { surface: scoot.wire.Ref, x: i32, y: i32, width: i32, height: i32 }
+    Destroy
+    SetFullscreen { output: scoot.wire.Ref }
+    UnsetFullscreen
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        8 => 2
+        9 => 2
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .SetMaximized
+        1 => .UnsetMaximized
+        2 => .SetMinimized
+        3 => .UnsetMinimized
+        4 => .Activate { seat: m.object(body, table, .WlSeat)? }
+        5 => .Close
+        6 => .SetRectangle { surface: m.object(body, table, .WlSurface)?, x: m.int(body)?, y: m.int(body)?, width: m.int(body)?, height: m.int(body)? }
+        7 => .Destroy
+        8 => .SetFullscreen { output: m.maybe(body, table, .WlOutput)? }
+        9 => .UnsetFullscreen
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_title(mut out: scoot.wire.Out, to: scoot.wire.To, title: [u8]) {
+    out.begin(to.id, 0)
+    out.text(title)
+    out.end()
+}
+
+pub fn send_app_id(mut out: scoot.wire.Out, to: scoot.wire.To, app_id: [u8]) {
+    out.begin(to.id, 1)
+    out.text(app_id)
+    out.end()
+}
+
+pub fn send_output_enter(mut out: scoot.wire.Out, to: scoot.wire.To, output: u32) {
+    out.begin(to.id, 2)
+    out.uint(output)
+    out.end()
+}
+
+pub fn send_output_leave(mut out: scoot.wire.Out, to: scoot.wire.To, output: u32) {
+    out.begin(to.id, 3)
+    out.uint(output)
+    out.end()
+}
+
+pub fn send_state(mut out: scoot.wire.Out, to: scoot.wire.To, state: [u32]) {
+    out.begin(to.id, 4)
+    out.words(state)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 5)
+    out.end()
+}
+
+pub fn send_closed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 6)
+    out.end()
+}
+
+pub fn send_parent(mut out: scoot.wire.Out, to: scoot.wire.To, parent: u32) {
+    if to.version < 3 { return }
+    out.begin(to.id, 7)
+    out.uint(parent)
+    out.end()
+}

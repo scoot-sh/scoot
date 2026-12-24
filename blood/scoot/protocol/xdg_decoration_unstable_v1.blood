@@ -1,0 +1,61 @@
+// Made from xml/xdg-decoration-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zxdg_decoration_manager_v1
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetToplevelDecoration { id: u32, toplevel: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetToplevelDecoration { id: m.fresh(body, table)?, toplevel: m.object(body, table, .XdgToplevel)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zxdg_toplevel_decoration_v1
+
+pub const VERSION: u32 = 2
+pub const ERROR_UNCONFIGURED_BUFFER: u32 = 0
+pub const ERROR_ALREADY_CONSTRUCTED: u32 = 1
+pub const ERROR_ORPHANED: u32 = 2
+pub const ERROR_INVALID_MODE: u32 = 3
+pub const MODE_CLIENT_SIDE: u32 = 1
+pub const MODE_SERVER_SIDE: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetMode { mode: u32 }
+    UnsetMode
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetMode { mode: m.uint(body)? }
+        2 => .UnsetMode
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_configure(mut out: scoot.wire.Out, to: scoot.wire.To, mode: u32) {
+    out.begin(to.id, 0)
+    out.uint(mode)
+    out.end()
+}

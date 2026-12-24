@@ -15,6 +15,8 @@ const MAX_LINE: u64 = 65_536
 const SOFT: u64 = 4096
 
 priv struct Conn {
+    /// Never the same for two.
+    id: u64 = 0
     fd: i32
     input: Vec<u8> = []
     out: Vec<u8> = []
@@ -34,6 +36,7 @@ pub struct Server {
     /// Accepting failed for want of descriptors: not asked again until the
     /// clock's next tick, or poll would spin on it.
     priv tired: bool
+    priv met: u64 = 0
 }
 
 /// `$XDG_RUNTIME_DIR/APP-DISPLAY.sock`.
@@ -66,7 +69,8 @@ priv fn display_name(value: str) -> str {
 /// who is running; a dead daemon's socket is replaced, a live one's or
 /// anything that is no socket never is.
 pub fn Server.claim(app: str, path: str) -> Server needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
-    let lock_path = path.replace(".sock", ".lock")
+    // Beside the socket, whatever that is called.
+    let lock_path = if path.ends_with(".sock") { "${path[..path.len() - 5]}.lock" } else { "${path}.lock" }
     let lock = try { std.os.into_raw(std.os.lock_file(lock_path)?) } catch {
         std.os.Errno { code } => {
             if code == std.os.EAGAIN { fail Unusable { why: "a ${app} is already running for this display (it holds ${lock_path})" } }
@@ -109,6 +113,9 @@ pub fn Server.release(mut s: Server) needs { std.os.Libc } {
 
 pub fn Server.len(s: Server) -> u64 { s.conns.len() }
 
+/// Tells client `i` from every other, also once `i` is another's.
+pub fn Server.id(s: Server, i: u64) -> u64 { s.conns[i].id }
+
 pub fn Server.rested(mut s: Server) { s.tired = false }
 
 /// The descriptor to poll for the listener; -1 while tired.
@@ -138,7 +145,8 @@ pub fn Server.accept(mut s: Server) needs { std.os.Libc } {
             s.conns[oldest].dead = true
             s.reap()
         }
-        s.conns.push(Conn { fd })
+        s.met += 1
+        s.conns.push(Conn { id: s.met, fd })
     }
 }
 

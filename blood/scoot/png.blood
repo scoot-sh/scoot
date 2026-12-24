@@ -1,0 +1,219 @@
+/// A picture of the screen as a PNG file, made fast. Screens are mostly
+/// rows like the one above and runs of one color, so those two are all it
+/// looks for, in one pass and without memory of its own but the file.
+namespace scoot.png
+
+struct Bits { out: Vec<u8>, word: u64 = 0, n: u64 = 0 }
+
+@inline @overflow(wrap)
+priv fn Bits.put(mut b: Bits, code: u32, n: u64) {
+    b.word = b.word | code.to_u64() << b.n
+    b.n += n
+    if b.n >= 32 {
+        b.out.push_u32_le((b.word & 0xffffffff).to_u32())
+        b.word = b.word >> 32
+        b.n -= 32
+    }
+}
+
+priv fn Bits.end(mut b: Bits) {
+    while b.n > 0 {
+        b.out.push_byte((b.word & 0xff).to_u8())
+        b.word = b.word >> 8
+        b.n = std.num.max(b.n, 8) - 8
+    }
+}
+
+/// The lowest `n` bits of `x`, the other way around.
+priv fn flipped(x: u32, n: u32) -> u32 {
+    let r: u32 = 0
+    for i in 0..n { r = r << 1 | x >> i & 1 }
+    r
+}
+
+/// The codes deflate has ready: for a byte, and for a match's length with its
+/// extra bits. The bits in the low half, how many above.
+struct Codes { bytes: Vec<u32>, lengths: Vec<u32> }
+
+priv fn codes() -> Codes {
+    let c = Codes { bytes: [], lengths: [0, 0, 0] }
+    for x in 0u32..256 { c.bytes.push(if x < 144 { 8 << 16 | flipped(0x30 + x, 8) } else { 9 << 16 | flipped(0x190 + x - 144, 9) }) }
+    for len in 3u32..259 {
+        // Which of the 29 classes, its first length, and its extra bits.
+        let (class, extra) = (257u32, 0u32)
+        let first: u32 = 3
+        while len < 258 && len >= first + (1 << extra) {
+            first += 1 << extra
+            class += 1
+            if class >= 265 { extra = (class - 261) / 4 }
+        }
+        // The longest has a class of its own.
+        if len == 258 {
+            class = 285
+            extra = 0
+            first = 258
+        }
+        let (code, n) = if class < 280 { (flipped(class - 256, 7), 7u32) } else { (flipped(0xc0 + class - 280, 8), 8u32) }
+        c.lengths.push((n + extra) << 16 | code | len - first << n)
+    }
+    c
+}
+
+/// How far back a match reaches, as deflate writes it.
+priv fn distance(far: u32) -> (u32, u64) {
+    if far < 5 { return (flipped(far - 1, 5), 5) }
+    let top: u32 = 31
+    while (far - 1) >> top == 0 { top -= 1 }
+    let class = top * 2 + ((far - 1) >> (top - 1) & 1)
+    (flipped(class, 5) | ((far - 1) & (1 << (top - 1)) - 1) << 5, (5 + top - 1).to_u64())
+}
+
+@inline
+priv fn Bits.same(mut b: Bits, codes: Codes, len: u64, far: (u32, u64)) {
+    let c = codes.lengths[len]
+    b.put(c & 0xffff, (c >> 16).to_u64())
+    b.put(far.0, far.1)
+}
+
+@inline
+priv fn Bits.byte(mut b: Bits, codes: Codes, x: u32) {
+    let c = codes.bytes[x]
+    b.put(c & 0xffff, (c >> 16).to_u64())
+}
+
+/// How many pixels from `x` on are the same as those `back` bytes before.
+@inline @overflow(wrap)
+priv fn run(frame: [u8], from: u64, end: u64, back: u64) -> u64 {
+    let at = from
+    while at + 8 <= end && std.bytes.load_u64_le(frame, at) == std.bytes.load_u64_le(frame, at - back) { at += 8 }
+    while at < end && std.bytes.load_u32_le(frame, at) == std.bytes.load_u32_le(frame, at - back) { at += 4 }
+    at - from
+}
+
+/// The two sums a zlib stream ends with, kept for a whole row: what its bytes
+/// add up to, and that with each byte as often as it is counted.
+struct Sums { plain: u64 = 0, weighed: u64 = 0 }
+
+@overflow(wrap)
+priv fn sums(row: [u8]) -> Sums {
+    let s = Sums {}
+    let at: u64 = 0
+    while at < row.len() {
+        let x = std.bytes.load_u32_le(row, at).to_u64()
+        let (r, g, b) = (x >> 16 & 255, x >> 8 & 255, x & 255)
+        s.weighed += 4 * s.plain + 4 * r + 3 * g + 2 * b + 255
+        s.plain += r + g + b + 255
+        at += 4
+    }
+    s
+}
+
+/// `frame` holds `width` by `height` pixels of blue, green, red and a byte
+/// that means nothing.
+pub fn encode(frame: [u8], width: u64, height: u64) -> Vec<u8> {
+    let codes = codes()
+    let line = width * 4
+    let b = Bits { out: Vec.with_capacity_u8(1 << 16) }
+    b.out.push_bytes(b"\x89PNG\r\n\x1a\n")
+    let head: Vec<u8> = []
+    head.push_u32_be(width.to_u32())
+    head.push_u32_be(height.to_u32())
+    // Eight bits each of red, green, blue and alpha.
+    head.push_bytes(b"\x08\x06\0\0\0")
+    chunk(mut b.out, b"IHDR", head)
+    let start = b.out.len()
+    b.out.push_bytes(b"\0\0\0\0IDAT\x78\x01")
+    // One block, the last, with the codes everyone knows.
+    b.put(3, 3)
+    // Deflate looks back 32 KiB at most.
+    let above = if line + 1 <= 32768 { distance((line + 1).to_u32()) } else { (0u32, 0u64) }
+    let left = distance(4)
+    let (one, two) = (1u64, 0u64)
+    let s = Sums {}
+    for y in 0..height {
+        let from = y * line
+        let end = from + line
+        let near = y > 0 && above.1 > 0
+        if near && run(frame, from, end, line) == line {
+            let n = line + 1
+            while n > 0 {
+                // Never leaves one or two, which no match can be.
+                let take = if n <= 258 { n } else if n < 261 { 255 } else { 258 }
+                b.same(codes, take, above)
+                n -= take
+            }
+        } else {
+            s = sums(frame[from..end])
+            b.byte(codes, 0)
+            let at = from
+            while at < end {
+                let n = if near { run(frame, at, end, line) } else { 0 }
+                let far = above
+                if n == 0 && at > from {
+                    n = run(frame, at, end, 4)
+                    far = left
+                }
+                if n == 0 {
+                    let x = std.bytes.load_u32_le(frame, at)
+                    b.byte(codes, x >> 16 & 255)
+                    b.byte(codes, x >> 8 & 255)
+                    b.byte(codes, x & 255)
+                    b.byte(codes, 255)
+                    at += 4
+                }
+                at += n
+                while n > 0 {
+                    let take = std.num.min(n, 256)
+                    b.same(codes, take, far)
+                    n -= take
+                }
+            }
+        }
+        // The row's first byte is 0, and counts only by its place.
+        two = (two + (line + 1) * one + s.weighed) % 65521
+        one = (one + s.plain) % 65521
+    }
+    // The end of the block is seven zeros.
+    b.put(0, 7)
+    b.end()
+    b.out.push_u32_be((two << 16 | one).to_u32())
+    let n = b.out.len() - start - 8
+    for i in 0u64..4 { b.out[start + i] = (n >> (24 - 8 * i) & 255).to_u8() }
+    let crc = crc32(b.out.view_range(start + 4, b.out.len()))
+    b.out.push_u32_be(crc)
+    chunk(mut b.out, b"IEND", b"")
+    b.out
+}
+
+priv fn chunk(mut out: Vec<u8>, name: [u8], body: [u8]) {
+    out.push_u32_be(body.len().to_u32())
+    let from = out.len()
+    out.push_bytes(name)
+    out.push_bytes(body)
+    let crc = crc32(out.view_range(from, out.len()))
+    out.push_u32_be(crc)
+}
+
+/// Four bytes at a time.
+@overflow(wrap)
+priv fn crc32(bytes: [u8]) -> u32 {
+    let t: [u32; 1024] = [0; 1024]
+    for i in 0u32..256 {
+        let x = i
+        for _ in 0..8 { x = if x & 1 == 1 { x >> 1 ^ 0xedb88320 } else { x >> 1 } }
+        t[i] = x
+    }
+    for i in 256..1024 { t[i] = t[i - 256] >> 8 ^ t[t[i - 256] & 255] }
+    let c: u32 = 0xffffffff
+    let at: u64 = 0
+    while at + 4 <= bytes.len() {
+        c = c ^ std.bytes.load_u32_le(bytes, at)
+        c = t[768 + (c & 255)] ^ t[512 + (c >> 8 & 255)] ^ t[256 + (c >> 16 & 255)] ^ t[c >> 24]
+        at += 4
+    }
+    while at < bytes.len() {
+        c = c >> 8 ^ t[(c ^ bytes[at].to_u32()) & 255]
+        at += 1
+    }
+    c ^ 0xffffffff
+}

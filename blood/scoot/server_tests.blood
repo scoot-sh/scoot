@@ -1,0 +1,401 @@
+/// The whole server against real sockets: a good client, then bad ones.
+namespace scoot.server
+
+struct House { server: Server, waits: scoot.sys.Waits, ready: i32, dir: str }
+
+/// A server without a listener: clients are handed to it.
+priv fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("scoot-server")?)
+    let desk = scoot.desk.Desk.open("${dir}/ipc")?
+    let server = Server.open(-1, move desk, [], 200, 100)?
+    // Always readable, so a turn never waits.
+    House { server, waits: scoot.sys.Waits.new(), ready: scoot.sys.sealed(b"x")?, dir }
+}
+
+priv fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+    for _ in 0..5 {
+        h.server.drawn_ns = 0
+        let _ = h.server.turn(mut h.waits, h.ready)
+    }
+}
+
+priv fn House.close(move h: House) needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } {
+    h.server.close()
+    scoot.sys.close(h.ready)
+    std.sys.Fs.remove_tree(h.dir) ?? ()
+}
+
+/// How many descriptors this process has.
+priv fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
+
+/// The client's end of a socket whose other end the server has.
+priv fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let (ours, theirs) = scoot.sys.pair()?
+    let _ = h.server.take(theirs)
+    ours
+}
+
+/// All a client says, from its first request to a window that is up, as one
+/// run of bytes; the pool's descriptor goes with byte `with_fd`.
+priv struct Script { bytes: Vec<u8>, with_fd: u64 }
+
+priv fn script() -> Script {
+    let o = scoot.wire.Out {}
+    scoot.ask.wl_display_get_registry(mut o, 1, 2)
+    scoot.ask.wl_registry_bind(mut o, 2, 1, b"wl_compositor", 6, 3)
+    scoot.ask.wl_registry_bind(mut o, 2, 3, b"xdg_wm_base", 7, 4)
+    scoot.ask.wl_registry_bind(mut o, 2, 11, b"wl_shm", 1, 5)
+    scoot.ask.wl_registry_bind(mut o, 2, 14, b"wl_seat", 9, 6)
+    scoot.ask.wl_seat_get_keyboard(mut o, 6, 7)
+    let at = o.bytes.len()
+    scoot.ask.wl_shm_create_pool(mut o, 5, 8, 0, 40_000)
+    scoot.ask.wl_shm_pool_create_buffer(mut o, 8, 9, 0, 100, 100, 400, 1)
+    scoot.ask.wl_compositor_create_surface(mut o, 3, 10)
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut o, 4, 11, 10)
+    scoot.ask.xdg_surface_get_toplevel(mut o, 11, 12)
+    scoot.ask.wl_surface_commit(mut o, 10)
+    Script { bytes: o.bytes, with_fd: at }
+}
+
+/// Sends `bytes`, with the pool at its place when that is among them.
+priv fn tell(mut m: scoot.sys.Message, fd: i32, bytes: [u8], with_fd: u64, pool: i32) needs { scoot.sys.Sys } {
+    if with_fd >= bytes.len() || pool < 0 { let _ = m.send(fd, bytes, -1) ?? 0; return }
+    if with_fd > 0 { let _ = m.send(fd, bytes[..with_fd], -1) ?? 0 }
+    let _ = m.send(fd, bytes[with_fd..], pool) ?? 0
+}
+
+/// A pool of 100 by 100 in one color.
+priv fn pool(color: u32) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let fd = scoot.sys.Sys.memfd_create(c"guest", 1)?
+    let pixels: Vec<u8> = []
+    for _ in 0..10_000 { pixels.push_u32_le(color) }
+    let _ = std.os.Libc.write(fd, pixels)?
+    fd
+}
+
+/// A window that is up: the client's socket and its pool.
+priv fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } fails { std.os.Errno } {
+    let fd = h.call()?
+    let file = pool(color)?
+    let s = script()
+    let m = scoot.sys.Message.new()
+    tell(mut m, fd, s.bytes, s.with_fd, file)
+    h.run()
+    let o = scoot.wire.Out {}
+    let w = h.server.world.windows.len()
+    if w == 0 { return (fd, file) }
+    let (c, surface) = (h.server.world.windows[w - 1].client, h.server.world.windows[w - 1].surface)
+    scoot.ask.xdg_surface_ack_configure(mut o, 11, h.server.world.clients[c].surfaces[surface].asked[0].serial)
+    scoot.ask.wl_surface_attach(mut o, 10, 9, 0, 0)
+    scoot.ask.wl_surface_damage(mut o, 10, 0, 0, 100, 100)
+    scoot.ask.wl_surface_commit(mut o, 10)
+    tell(mut m, fd, o.bytes, 0, -1)
+    h.run()
+    (fd, file)
+}
+
+priv fn say(fd: i32, o: scoot.wire.Out) needs { scoot.sys.Sys } {
+    let m = scoot.sys.Message.new()
+    tell(mut m, fd, o.bytes, 0, -1)
+}
+
+priv fn House.pixel(h: House, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(h.server.painter.frame, (y * 200 + x) * 4) & 0xffffff }
+
+/// What the client hears; `.None` once it was cut off.
+priv fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
+    let all: Vec<u8> = []
+    let chunk: [u8; 4096] = [0; 4096]
+    while true {
+        // One cut off with things unsaid finds the socket broken.
+        let got = try { std.os.Libc.read(fd, mut chunk)? } catch { std.os.Errno { code } => if code == std.os.EAGAIN { -1 } else { 0 } }
+        if got < 0 { return .Some(all) }
+        if got == 0 { return .None }
+        all.push_bytes(chunk[..got.to_u64()])
+    }
+    .None
+}
+
+/// Nothing of anyone is left, and the next client is served as ever.
+priv fn House.is_clean(mut h: House, before: u64) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, scootkit.sys.Sys } fails { std.os.Errno } {
+    h.run()
+    let why = scoot.world.fault(h.server.world)
+    if !why.is_empty() { return why }
+    if h.server.world.windows.len() + h.server.world.pools.to_u64() > 0 { return "a window or pool of someone gone" }
+    if open_files() != before { return "${open_files()} descriptors, and there were ${before}" }
+    let (fd, file) = h.guest(0xff336699)?
+    let shown = h.pixel(20, 20)
+    scoot.sys.close(fd)
+    scoot.sys.close(file)
+    h.run()
+    if shown != 0x336699 { return "the next client's window is not there" }
+    if open_files() != before { return "the next client left something" }
+    ""
+}
+
+test "a window's pixels are on the frame and typed keys reach it" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let (fd, file) = h.guest(0xff123456)?
+        assert h.server.world.windows.len() == 1 && h.pixel(12, 12) == 0x123456 && h.pixel(5, 5) == 0x141419 && h.pixel(10, 20) == 0x6ba6fa
+        let _ = heard(fd)
+        assert h.asks("{\"type\":\"type\",\"text\":\"aB\"}")?.starts_with("{\"type\":\"ok\"")
+        let .Some(all) = heard(fd) else { std.r#test.fail_msg("cut off"); return }
+        // a; then shift, b, and shift up again.
+        let keys: Vec<u32> = []
+        let at: u64 = 0
+        while at < all.len() {
+            let head = std.bytes.load_u32_le(all, at + 4)
+            if std.bytes.load_u32_le(all, at) == 7 && head & 0xffff == 3 { keys.push(std.bytes.load_u32_le(all, at + 16)) }
+            at += (head >> 16).to_u64()
+        }
+        assert keys == [30, 30, 42, 48, 48, 42]
+        assert h.asks("{\"type\":\"type\",\"text\":\"語\"}")? == "{\"type\":\"error\",\"message\":\"no key for `語` in this layout\"}\n"
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        h.close()
+    }
+}
+
+test "a client that cuts its pool short is cut off, and the server lives" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let (fd, file) = h.guest(0xff123456)?
+        assert h.pixel(12, 12) == 0x123456
+        let _ = scoot.sys.Sys.ftruncate(file, 4096)?
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_surface_damage(mut o, 10, 0, 0, 100, 100)
+        scoot.ask.wl_surface_commit(mut o, 10)
+        say(fd, o)
+        h.run()
+        assert heard(fd) == .None && h.pixel(12, 12) == 0x141419
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "a client may go at any moment" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let s = script()
+        let file = pool(0xff445566)?
+        let m = scoot.sys.Message.new()
+        let n: u64 = 0
+        // Between any two requests, and inside of them.
+        while n <= s.bytes.len() {
+            let fd = h.call()?
+            tell(mut m, fd, s.bytes.view_range(0, n), s.with_fd, file)
+            if n % 3 == 0 { h.run() }
+            scoot.sys.close(fd)
+            n += 7
+        }
+        scoot.sys.close(file)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "no damage to a client's bytes harms anyone else" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let s = script()
+        let file = pool(0xff445566)?
+        let m = scoot.sys.Message.new()
+        for seed in 0u64..150 {
+            let t = std.tape.fresh(seed)
+            let bytes = s.bytes.clone()
+            for _ in 0..1 + t.pick(4) {
+                let at = t.pick(bytes.len())
+                match t.pick(3) {
+                    0 => bytes[at] = t.pick(256).to_u8()
+                    1 => bytes[at] = bytes[at] ^ (1u32 << t.pick(8).to_u32()).to_u8()
+                    _ => bytes.put_u32_le(at / 4 * 4, [0u32, 1, 2, 0xffffffff, 0x7fffffff, 0xff000000, 0x80000][t.pick(7)])
+                }
+            }
+            let fd = h.call()?
+            tell(mut m, fd, bytes, s.with_fd, file)
+            h.run()
+            scoot.sys.close(fd)
+        }
+        scoot.sys.close(file)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "impossible sizes, stray descriptors and pipes end only their client" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let m = scoot.sys.Message.new()
+        for head in [0xfffc0006u32, 0x40006, 0xa0006, 6] {
+            let fd = h.call()?
+            let bytes: Vec<u8> = []
+            bytes.push_u32_le(1)
+            bytes.push_u32_le(head)
+            tell(mut m, fd, bytes, 0, -1)
+            h.run()
+            assert heard(fd) == .None
+            scoot.sys.close(fd)
+        }
+        // Descriptors no request asks for.
+        let file = pool(0)?
+        let fd = h.call()?
+        let sync = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut sync, 1, 2)
+        for _ in 0..40 { tell(mut m, fd, sync.bytes, 0, file); h.run() }
+        assert heard(fd) == .None
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        // A socket where shared memory should be.
+        let (one, two) = scoot.sys.pair()?
+        let s = script()
+        let bad = h.call()?
+        tell(mut m, bad, s.bytes, s.with_fd, one)
+        h.run()
+        assert heard(bad) == .None
+        for x in [bad, one, two] { scoot.sys.close(x) }
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "a client that never reads is cut off, and takes no more than a megabyte or so" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let fd = h.call()?
+        let m = scoot.sys.Message.new()
+        let o = scoot.wire.Out {}
+        for _ in 0..1000 { scoot.ask.wl_display_sync(mut o, 1, 2) }
+        let most: u64 = 0
+        let turns: u64 = 0
+        while h.server.world.clients[0].live && turns < 5000 {
+            tell(mut m, fd, o.bytes, 0, -1)
+            let _ = h.server.turn(mut h.waits, h.ready)
+            most = std.num.max(most, h.server.world.clients[0].out.bytes.len())
+            turns += 1
+        }
+        assert turns < 5000 && most <= 1 << 21
+        scoot.sys.close(fd)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "a client that missed something goes, though it reads again" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let fd = h.call()?
+        // As after a megabyte that it did not read.
+        h.server.world.clients[0].out.over = true
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_display_sync(mut o, 1, 2)
+        say(fd, o)
+        h.run()
+        assert !h.server.world.clients[0].live
+        scoot.sys.close(fd)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "a house full of clients turns the next away" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let all: Vec<i32> = []
+        for _ in 0..70 { all.push(h.call()?) }
+        h.run()
+        assert h.server.world.clients.len() == scoot.world.MAX_CLIENTS && heard(all[69]) == .None && heard(all[63]) != .None
+        for fd in all { scoot.sys.close(fd) }
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+test "a client that wants every pool there is leaves some for others" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let fd = h.call()?
+        let m = scoot.sys.Message.new()
+        let o = scoot.wire.Out {}
+        scoot.ask.wl_display_get_registry(mut o, 1, 2)
+        scoot.ask.wl_registry_bind(mut o, 2, 11, b"wl_shm", 1, 3)
+        tell(mut m, fd, o.bytes, 0, -1)
+        let file = pool(0)?
+        for i in 0u32..200 {
+            let one = scoot.wire.Out {}
+            scoot.ask.wl_shm_create_pool(mut one, 3, 4 + i, 0, 4096)
+            tell(mut m, fd, one.bytes, 0, file)
+            let _ = h.server.turn(mut h.waits, h.ready)
+        }
+        assert heard(fd) == .None
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}
+
+/// One line to the control socket, and the answer.
+priv fn House.asks(mut h: House, line: str) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
+    let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
+    let m = scoot.sys.Message.new()
+    let _ = m.send(fd, std.bytes.of_str("${line}\n"), -1)?
+    h.run()
+    let got = heard(fd) ?? []
+    scoot.sys.close(fd)
+    h.run()
+    std.text.from_utf8_lossy(got)
+}
+
+test "who waits for a still screen is answered in order, and not too soon" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
+        let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
+        let m = scoot.sys.Message.new()
+        let from = std.perf.now_ns()
+        let _ = m.send(fd, std.bytes.of_str("{\"type\":\"wait_idle\",\"quiet_ms\":40,\"timeout_ms\":20000}\n{\"type\":\"version\"}\n"), -1)?
+        let got: Vec<u8> = []
+        let first_at: u64 = 0
+        while std.perf.now_ns() - from < 10_000_000_000 && !std.text.from_utf8_lossy(got).contains("version") {
+            h.run()
+            got.push_bytes(heard(fd) ?? [])
+            if first_at == 0 && !got.is_empty() { first_at = std.perf.now_ns() }
+        }
+        assert std.text.from_utf8_lossy(got).starts_with("{\"type\":\"idle\"") && std.text.from_utf8_lossy(got).contains("version")
+        assert first_at - from >= 40_000_000
+        scoot.sys.close(fd)
+        h.close()
+    }
+}
+
+test "the control socket answers, and refuses in words" {
+    provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys } {
+        let h = house()?
+        let before = open_files()
+        let (fd, file) = h.guest(0xff123456)?
+        assert h.asks("{\"type\":\"windows\"}")?.starts_with("{\"type\":\"windows\",\"windows\":[{\"id\":1,")
+        assert h.asks("{\"type\":\"action\",\"action\":\"focus_workspace\",\"direction\":\"down\"}")? == "{\"type\":\"ok\",\"locked\":false}\n"
+        assert h.pixel(12, 12) == 0x141419
+        assert h.asks("{\"type\":\"screenshot\"}")?.starts_with("{\"type\":\"screenshot\",\"width\":200,\"height\":100,\"png\":\"iVBOR")
+        assert h.asks("{\"type\":\"output_scale\",\"output\":1,\"scale\":2}")?.starts_with("{\"type\":\"ok\"") && h.server.world.scale == 240
+        assert h.asks("{\"type\":\"wait_idle\",\"quiet_ms\":0,\"timeout_ms\":100}")?.starts_with("{\"type\":\"idle\"")
+        let wrong: Vec<str> = ["x", "[]", "{}", "{\"type\":7}", "{\"type\":\"key\",\"keys\":\"hyper+x\"}", "{\"type\":\"output_scale\",\"output\":\"x\",\"scale\":2}", "{\"type\":\"action\",\"action\":\"dance\"}"]
+        let _ = h.asks("{\"type\":\"output_scale\",\"output\":1,\"scale\":null}")?
+        for bad in wrong { assert h.asks(bad)?.starts_with("{\"type\":\"error\"") }
+        scoot.sys.close(fd)
+        scoot.sys.close(file)
+        assert h.is_clean(before)? == ""
+        h.close()
+    }
+}

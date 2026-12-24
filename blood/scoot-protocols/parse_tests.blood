@@ -1,0 +1,47 @@
+/// The generator on a small protocol, and on damaged ones.
+namespace scoot_protocols
+
+const SMALL: str = """
+    <?xml version="1.0"?>
+    <protocol name="small">
+      <interface name="x_thing" version="3">
+        <enum name="error"><entry name="bad_size" value="4" summary="no"/></enum>
+        <request name="destroy" type="destructor"/>
+        <request name="place" since="2">
+          <arg name="on" type="object" interface="wl_surface" allow-null="true"/>
+          <arg name="layer" type="uint"/>
+          <arg name="name" type="string"/>
+        </request>
+        <event name="left"><arg name="x" type="fixed"/></event>
+      </interface>
+    </protocol>
+    """
+
+test "a protocol becomes code" {
+    let p = parse(std.bytes.of_str(SMALL))?
+    assert p.name == "small" && p.interfaces.len() == 1 && p.interfaces[0].requests.len() == 2 && p.interfaces[0].requests[0].destroys
+    let made = code("small.xml", p)
+    for part in ["namespace scoot.x_thing", "pub const VERSION: u32 = 3", "pub const ERROR_BAD_SIZE: u32 = 4", "    Place { on: scoot.wire.Ref, layer_: u32, name: scoot.wire.Span }", "        1 => 2\n", "        1 => .Place { on: m.maybe(body, table, .WlSurface)?, layer_: m.uint(body)?, name: m.text(body)? }", "pub fn send_left(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32) {"] { assert made.contains(part) }
+}
+
+test "a damaged file is refused or read, and nothing worse" {
+    verify.property(seed: 1, trials: 3000) { mut t =>
+        let source: Vec<u8> = []
+        source.push_str(SMALL)
+        for _ in 0..1 + t.pick(5) {
+            let at = t.pick(source.len())
+            let n = std.num.min(t.pick(60) + 1, source.len() - at)
+            match t.pick(3) {
+                0 => source[at] = t.pick(256).to_u8()
+                // A piece gone, or there twice.
+                1 => if source.len() > n { source.copy_within(at, at + n, source.len() - at - n); source.truncate(source.len() - n) }
+                _ => {
+                    let again: Vec<u8> = []
+                    again.push_bytes(source.view_range(at, at + n))
+                    source.push_bytes(again)
+                }
+            }
+        }
+        try { let _ = code("x", parse(source)?); true } catch { Unusable { why } => !why.is_empty() }
+    }
+}

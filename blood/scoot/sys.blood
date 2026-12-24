@@ -1,0 +1,255 @@
+/// The Linux calls Blood's std does not wrap, for the server's side.
+namespace scoot.sys
+
+pub extern service Sys {
+    /// Called with a length of 0, for the address it returns.
+    fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
+    fn sendmsg(fd: i32, @ptr header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg"
+    fn recvmsg(fd: i32, @ptr mut header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
+    fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create"
+    fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
+    fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
+    fn pread(fd: i32, mut into: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread"
+    fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
+    fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
+    fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn move_bytes(@ptr mut dst: [u8], src: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn sigaction(signal: i32, @ptr act: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "sigaction"
+    fn getsockopt(fd: i32, level: i32, name: i32, @ptr mut value: [u8], @ptr mut size: [u8]) -> i32 fails { std.os.Errno } = "getsockopt"
+    fn socketpair(domain: i32, kind: i32, protocol: i32, @ptr mut pair: [u8]) -> i32 fails { std.os.Errno } = "socketpair"
+    fn sigprocmask(how: i32, @ptr mask: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "sigprocmask"
+    fn signalfd(fd: i32, @ptr mask: [u8], flags: i32) -> i32 fails { std.os.Errno } = "signalfd"
+    fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
+    fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"
+}
+
+/// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts).
+pub struct Message {
+    priv header: Vec<u8>
+    priv iov: Vec<u8>
+    priv control: Vec<u8>
+}
+
+/// Room for 28 descriptors, libwayland's bound for one message.
+priv const CONTROL: u64 = 128
+
+pub fn Message.new() -> Message { Message { header: Vec.zeroed_u8(56), iov: Vec.zeroed_u8(16), control: Vec.zeroed_u8(CONTROL) } }
+
+priv fn address_of(bytes: [u8]) -> u64 needs { Sys } { Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw() }
+
+priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } {
+    m.iov.put_u64_le(0, address_of(data))
+    m.iov.put_u64_le(8, data.len())
+    let iov = address_of(m.iov)
+    let control = if control_len > 0 { address_of(m.control) } else { 0 }
+    m.header.put_u64_le(0, 0)
+    m.header.put_u64_le(8, 0)
+    m.header.put_u64_le(16, iov)
+    m.header.put_u64_le(24, 1)
+    m.header.put_u64_le(32, control)
+    m.header.put_u64_le(40, control_len)
+    m.header.put_u64_le(48, 0)
+}
+
+/// Sends `data`, with `passed` attached when it is a descriptor (>= 0).
+pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
+    if passed >= 0 {
+        // struct cmsghdr { size_t len = 20; int level = SOL_SOCKET; int type = SCM_RIGHTS }
+        m.control.put_u64_le(0, 20)
+        m.control.put_u32_le(8, 1)
+        m.control.put_u32_le(12, 1)
+        m.control.put_u32_le(16, passed.to_u32())
+        m.control.put_u32_le(20, 0)
+    }
+    m.aim(data, if passed >= 0 { 24 } else { 0 })
+    // No signal, no waiting.
+    Sys.sendmsg(socket, m.header, 0x4040)?.to_u64()
+}
+
+/// Reads into `data` without waiting; descriptors that came along are added
+/// to `fds`, those that are not shared memory closed and given as -1.
+pub fn Message.receive(mut m: Message, socket: i32, mut data: [u8], mut fds: Vec<i32>) -> u64 needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    m.aim(data, CONTROL)
+    let got = Sys.recvmsg(socket, mut m.header, 0x40000040)?
+    let filled = std.num.min(std.bytes.load_u64_le(m.header, 40), CONTROL)
+    let at: u64 = 0
+    while at + 16 <= filled {
+        let len = std.bytes.load_u64_le(m.control, at)
+        if len < 16 || len > filled - at { break }
+        if std.bytes.load_u32_le(m.control, at + 8) == 1 && std.bytes.load_u32_le(m.control, at + 12) == 1 {
+            let i = at + 16
+            while i + 4 <= at + len {
+                fds.push(vetted(std.bytes.load_u32_le(m.control, i).to_i32()))
+                i += 4
+            }
+        }
+        at += (len + 7) / 8 * 8
+    }
+    got.to_u64()
+}
+
+/// Only memory files can be asked for their seals, so this keeps out pipes,
+/// devices and network files, whose reads could stall every client.
+priv fn vetted(fd: i32) -> i32 needs { Sys, std.os.Libc } {
+    if (Sys.fcntl(fd, 1034, 0) ?? -1) >= 0 { return fd }
+    close(fd)
+    -1
+}
+
+pub fn close(fd: i32) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(fd)) }
+
+/// A sealed memory file holding `data`, which every client may map.
+pub fn sealed(data: [u8]) -> i32 needs { Sys, std.os.Libc } fails { std.os.Errno } {
+    let fd = Sys.memfd_create(c"scoot-keymap", 3)?
+    let ok = try {
+        let at: u64 = 0
+        while at < data.len() { at += std.os.Libc.write(fd, data[at..])?.to_u64() }
+        // F_ADD_SEALS: seal, shrink, grow, write.
+        Sys.fcntl(fd, 1033, 15)? >= 0
+    } catch { std.os.Errno { code } => { close(fd); fail std.os.Errno { code } } }
+    let _ = ok
+    fd
+}
+
+/// Set once at the start: no 2 MB pages for a small heap, and as many
+/// descriptors as we may have. Returns how many that is.
+pub fn prepare() -> u64 needs { Sys } {
+    let _ = Sys.prctl(41, 1, 0, 0, 0) ?? 0
+    let limits: [u8; 16] = [0; 16]
+    if (Sys.getrlimit(7, mut limits) ?? -1) == 0 {
+        let most = std.bytes.load_u64_le(limits, 8)
+        std.bytes.store_u64_le_slice(mut limits, 0, most)
+        let _ = Sys.setrlimit(7, limits) ?? 0
+        return most
+    }
+    1024
+}
+
+/// A set of descriptors to poll, rebuilt each turn in the same memory.
+pub struct Waits { priv raw: Vec<u8> = [] }
+
+pub fn Waits.new() -> Waits { Waits {} }
+
+pub fn Waits.clear(mut w: Waits) { w.raw.clear() }
+
+pub fn Waits.add(mut w: Waits, fd: i32, events: u32) -> u64 {
+    w.raw.push_u32_le(fd.to_u32())
+    w.raw.push_u32_le(events)
+    w.raw.len() / 8 - 1
+}
+
+pub fn Waits.wait(mut w: Waits, timeout: i32) needs { Sys } {
+    let n = w.raw.len() / 8
+    let failed = (Sys.poll(mut w.raw, std.ffi.CNfds.from_u64(n), timeout) ?? -1) < 0
+    if failed { for i in 0..n { w.raw.put_u32_le(i * 8 + 4, std.bytes.load_u32_le(w.raw, i * 8 + 4) & 0xffff) } }
+}
+
+pub fn Waits.ready(w: Waits, i: u64) -> u32 { std.bytes.load_u32_le(w.raw, i * 8 + 4) >> 16 }
+
+// Client memory, mapped. The client can cut the file at any time, and then
+// touching a page past its end is a SIGBUS: the handler puts zeros
+// there, the copy goes on, and `still_has` finds out afterwards.
+
+/// Every pool is mapped in its own place of this range, which nothing else
+/// uses, so the handler knows a client's memory from ours.
+const ARENA: u64 = 0x2000_0000_0000
+/// The largest pool, `world.MAX_POOL`.
+const PLACE: u64 = 1 << 29
+pub const PLACES: u64 = 1024
+
+/// The head of Linux's `siginfo_t` for a memory fault.
+@repr(C) @derive(Copy)
+pub struct Fault { pub signal: i32, pub errno: i32, pub code: i32, pub pad: i32, pub address: u64 }
+
+/// All a signal handler may call here.
+pub extern service Rescue {
+    fn remap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
+    fn give_up(code: i32) = "_exit"
+}
+
+@c_fn("scoot_sigbus", signal_safe: true)
+pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
+    // Only BUS_ADRERR is a missing page; anything else, or anywhere else, is
+    // our own mistake and would come back.
+    if fault.code != 2 || fault.address < 0x2000_0000_0000 || fault.address >= 0x2080_0000_0000 { Rescue.give_up(135) }
+    // Private, anonymous, in place of what is there; 64 KB, which is whole
+    // pages whatever their size.
+    let page = Rescue.remap(fault.address & 0xffffffffffff0000, std.ffi.CSize.from_u64(65_536), 3, 0x32, -1, 0)
+    if page.raw() == 0xffffffffffffffff { Rescue.give_up(135) }
+}
+
+pub extern service Mine {
+    @c_symbol("scoot_sigbus")
+    fn handler() -> std.ffi.CFn<fn(i32, Fault, u64) -> ()>
+}
+
+/// Must run before the first `Map.of`.
+pub fn survive_sigbus() needs { Sys, Mine } fails { std.os.Errno } {
+    // glibc's struct sigaction: handler, 128 bytes of mask, SA_SIGINFO.
+    let act: [u8; 152] = [0; 152]
+    std.bytes.store_u64_le_slice(mut act, 0, Mine.handler().raw())
+    std.bytes.store_u32_le_slice(mut act, 136, 4)
+    let _ = Sys.sigaction(7, act, .None)?
+}
+
+/// A client's pool in our memory; `size` 0 is none.
+@derive(Copy)
+pub struct Map { pub fd: i32 = -1, pub size: u64 = 0, priv at: u64 = 0 }
+
+pub fn Map.none() -> Map { Map {} }
+
+/// Maps the pool at `place`, which must be free. A size of 0 means it could
+/// not be.
+pub fn Map.of(fd: i32, size: u64, place: u64) -> Map needs { Sys } {
+    if place >= PLACES || size > PLACE || size == 0 { return Map { fd } }
+    let want = ARENA + place * PLACE
+    // Shared, and only if nothing is there.
+    let at = Sys.mmap(want, std.ffi.CSize.from_u64(size), 1, 0x100001, fd, 0).raw()
+    if at == want { return Map { fd, size, at } }
+    if at != 0xffffffffffffffff { let _ = Sys.munmap(at, std.ffi.CSize.from_u64(size)) }
+    Map { fd }
+}
+
+pub fn Map.drop(m: Map) needs { Sys } {
+    // With what the handler may have put past its end.
+    if m.size > 0 { let _ = Sys.munmap(m.at, std.ffi.CSize.from_u64((m.size + 65_535) / 65_536 * 65_536)) }
+}
+
+/// Fills `into` from `offset`. False when that is not all in the pool.
+pub fn Map.read(m: Map, mut into: [u8], offset: u64) -> bool needs { Sys } {
+    if offset > m.size || into.len() > m.size - offset { return false }
+    let _ = Sys.move_bytes(mut into, m.at + offset, std.ffi.CSize.from_u64(into.len()))
+    true
+}
+
+/// Whether the file still reaches past `last`.
+pub fn still_has(fd: i32, last: u64) -> bool needs { Sys } {
+    let one: [u8; 1] = [0]
+    (Sys.pread(fd, mut one, last.to_i64()) ?? 0) == 1
+}
+
+/// The process at the other end of a socket; 0 when it cannot be told.
+pub fn pid_of(socket: i32) -> i32 needs { Sys } {
+    // SOL_SOCKET, SO_PEERCRED: pid, uid, gid.
+    let who: [u8; 12] = [0; 12]
+    let size: [u8; 4] = [12, 0, 0, 0]
+    if (Sys.getsockopt(socket, 1, 17, mut who, mut size) ?? -1) != 0 { return 0 }
+    std.bytes.load_u32_le(who, 0).to_i32()
+}
+
+/// A descriptor that becomes readable when the process is asked to stop
+/// (SIGTERM, SIGINT), instead of it being stopped.
+pub fn stop_signals() -> i32 needs { Sys } fails { std.os.Errno } {
+    let mask: [u8; 128] = [0; 128]
+    std.bytes.store_u32_le_slice(mut mask, 0, 1 << 14 | 1 << 1)
+    let _ = Sys.sigprocmask(0, mask, .None)?
+    Sys.signalfd(-1, mask, 0x80800)?
+}
+
+/// Two ends of a connected socket, for tests.
+pub fn pair() -> (i32, i32) needs { Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0; 8]
+    let _ = Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}

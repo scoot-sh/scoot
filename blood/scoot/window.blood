@@ -1,0 +1,373 @@
+/// Windows: xdg-shell's toplevels, and the sizes the layout gives them.
+namespace scoot.world
+
+pub struct Window {
+    pub id: u64
+    pub client: u32
+    pub surface: u32
+    pub toplevel: u32
+    pub decoration: u32 = 0
+    pub title: Vec<u8> = []
+    pub app: Vec<u8> = []
+    pub icon: Vec<u8> = []
+    /// One not yet committed.
+    pub next_icon: Option<Vec<u8>> = .None
+    /// Counts changes of the two above.
+    pub revision: u32 = 1
+    // Size limits; they count from the next commit.
+    pub next_min: Extent = Extent {}
+    pub next_max: Extent = Extent {}
+    pub min: Extent = Extent {}
+    pub max: Extent = Extent {}
+    pub parent: u64 = 0
+    /// `New` until its first commit; then it may be told a size.
+    pub phase: Phase = .New
+    /// Owed a configure even when nothing changed.
+    pub owed: bool = false
+    pub told: Option<Told> = .None
+    // From the layout.
+    pub slot: Rect = Rect {}
+    pub visible: bool = false
+    pub fullscreen: bool = false
+    pub maximized: bool = false
+    pub floating: bool = false
+    /// The size to ask for; none leaves it to the window.
+    pub wanted: Extent = Extent {}
+    /// Its committed geometry, in its surface's coordinates.
+    pub geometry: Rect = Rect {}
+    /// The configure and the size it took that the layout has learned from.
+    pub learned: Option<(u32, Extent)> = .None
+    /// When it last had the focus.
+    pub used: u64 = 0
+}
+
+/// What a window was last told of its size and state.
+@derive(Copy, Eq)
+pub struct Told { pub size: Extent, pub fullscreen: bool, pub maximized: bool, pub tiled: bool, pub active: bool }
+
+pub const MAX_WINDOWS: u64 = 128
+/// Of a title or an app id, in bytes. Every bar is told every title.
+const MAX_NAME: u64 = 512
+
+/// Where in a list ordered by id `id` is.
+pub fn World.window_at(w: World, id: u64) -> Option<u64> {
+    try { .Some(std.slice.binary_search_by(w.windows, { x => std.Ord.cmp(x.id, id) })?) } catch { NotFound => .None }
+}
+
+pub fn World.window_of(w: World, c: u32, s: u32) -> Option<u64> {
+    if s == NONE || !(w.clients[c].surfaces[s].role is .Toplevel) { return .None }
+    w.window_at(w.clients[c].surfaces[s].shell)
+}
+
+pub fn World.get_xdg_surface(mut w: World, c: u32, shell: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].xdg != 0 || !(w.clients[c].surfaces[s].role is .Bare | .Toplevel | .Popup) { w.fail(c, shell, scoot.xdg_wm_base.ERROR_ROLE, "the surface has a role"); return }
+    if has_content(w.clients[c].surfaces[s]) { w.fail(c, shell, scoot.xdg_wm_base.ERROR_INVALID_SURFACE_STATE, "the surface has a buffer"); return }
+    let version = w.version(c, shell)
+    w.claim(c, id, .XdgSurface, version, s)
+    w.clients[c].surfaces[s].xdg = id
+}
+
+priv fn has_content(x: Surface) -> bool { x.buffer != NONE || x.pending.brings() != NONE }
+
+pub fn World.xdg_surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_surface.Request) {
+    let has_role = w.clients[c].surfaces[s].shell != 0
+    match r {
+        .Destroy => {
+            if has_role { w.fail(c, id, scoot.xdg_surface.ERROR_DEFUNCT_ROLE_OBJECT, "its role object is still there"); return }
+            w.retire(c, id)
+            w.dismiss_children(c, s)
+            w.clients[c].surfaces[s].xdg = 0
+            w.clients[c].surfaces[s].asked.clear()
+            w.clients[c].surfaces[s].acked = .None
+            w.clients[c].surfaces[s].geometry = .None
+            w.clients[c].surfaces[s].next_geometry = .None
+        }
+        .GetToplevel { id: new } => {
+            if has_role || w.clients[c].surfaces[s].role is .Popup { w.fail(c, id, scoot.xdg_surface.ERROR_ALREADY_CONSTRUCTED, "the surface has a role"); return }
+            open_window(mut w, c, id, new, s)
+        }
+        .GetPopup { id: new, parent, positioner } => {
+            if has_role || w.clients[c].surfaces[s].role is .Toplevel { w.fail(c, id, scoot.xdg_surface.ERROR_ALREADY_CONSTRUCTED, "the surface has a role"); return }
+            w.open_popup(c, id, new, s, parent.slot, positioner.slot)
+        }
+        .SetWindowGeometry { x, y, width, height } => {
+            if !has_role { w.fail(c, id, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "the surface has no role yet"); return }
+            if width <= 0 || height <= 0 { w.fail(c, id, scoot.xdg_surface.ERROR_INVALID_SIZE, "a window needs a size"); return }
+            w.clients[c].surfaces[s].next_geometry = .Some(rect_of(x, y, width, height))
+        }
+        .AckConfigure { serial } => {
+            if !has_role { w.fail(c, id, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "the surface has no role yet"); return }
+            if !w.acknowledge(c, s, serial) { w.fail(c, id, scoot.xdg_surface.ERROR_INVALID_SERIAL, "no such configure") }
+        }
+    }
+}
+
+/// Notes the answer to a configure, and to every older one with it.
+pub fn World.acknowledge(mut w: World, c: u32, s: u32, serial: u32) -> bool {
+    let .Some(at) = w.clients[c].surfaces[s].asked.find_index({ a => a.serial == serial }) else { return false }
+    w.clients[c].surfaces[s].acked = .Some(w.clients[c].surfaces[s].asked[at])
+    w.clients[c].surfaces[s].asked.drop_front(at + 1)
+    true
+}
+
+/// Remembers a configure just sent. A client that never answers is asked,
+/// not remembered, without end.
+pub fn World.ask(mut w: World, c: u32, s: u32, asked: Asked) {
+    if w.clients[c].surfaces[s].asked.len() >= 64 { w.clients[c].surfaces[s].asked.drop_front(1) }
+    w.clients[c].surfaces[s].asked.push(asked)
+}
+
+priv fn open_window(mut w: World, c: u32, xdg: u32, id: u32, s: u32) {
+    if w.windows.count({ x => x.client == c }) >= MAX_WINDOWS { w.full(c, "windows"); return }
+    let version = w.version(c, xdg)
+    w.claim(c, id, .XdgToplevel, version, s)
+    // Counted on their own: people type these numbers.
+    w.last_window += 1
+    let window = w.last_window
+    w.clients[c].surfaces[s].role = .Toplevel
+    w.clients[c].surfaces[s].shell = window
+    w.windows.push(Window { id: window, client: c, surface: s, toplevel: id })
+    let _ = w.layout.handle_event(.WindowOpened { id: scoot_core.WindowId { n: window }, info: scoot_core.WindowInfo {}, output: .Some(OUTPUT), focus: true })
+    w.relayout = true
+    w.relisted = true
+}
+
+priv fn close_window(mut w: World, i: u64) {
+    let (id, c, s) = (w.windows[i].id, w.windows[i].client, w.windows[i].surface)
+    let _ = w.windows.try_remove(i)
+    if w.clients[c].live { w.clients[c].surfaces[s].shell = 0 }
+    let _ = w.layout.handle_event(.WindowClosed(scoot_core.WindowId { n: id }))
+    w.relayout = true
+    w.relisted = true
+    w.moved = true
+}
+
+priv fn set_name(mut name: Vec<u8>, given: [u8]) -> bool {
+    // Bars trust a compositor's strings to be text.
+    let to = std.bytes.of_str(std.text.from_utf8_lossy(given))
+    let n = std.num.min(to.len(), MAX_NAME)
+    // Not in the middle of a character.
+    while n < to.len() && n > 0 && to[n] & 0xc0 == 0x80 { n -= 1 }
+    if name.view_of().eq(to.view_range(0, n)) { return false }
+    name.clear()
+    name.push_bytes(to.view_range(0, n))
+    true
+}
+
+pub fn World.toplevel_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_toplevel.Request, body: [u8]) {
+    let .Some(i) = w.window_of(c, s) else { return }
+    let window = scoot_core.WindowId { n: w.windows[i].id }
+    match r {
+        .Destroy => {
+            if w.windows[i].decoration != 0 { w.fail(c, w.windows[i].decoration, scoot.zxdg_toplevel_decoration_v1.ERROR_ORPHANED, "the decoration is still there"); return }
+            w.retire(c, id)
+            close_window(mut w, i)
+            w.start_over(c, s)
+        }
+        .SetParent { parent } => {
+            let above = w.window_of(c, parent.slot)
+            if above is .Some(p) && is_under(w, p, w.windows[i].id) { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_PARENT, "a window cannot be its own parent"); return }
+            w.windows[i].parent = if above is .Some(p) { w.windows[p].id } else { 0 }
+            tell_layout(mut w, i)
+        }
+        .SetTitle { title } => if set_name(mut w.windows[i].title, title.of(body)) { rename(mut w, i) }
+        .SetAppId { app_id } => if set_name(mut w.windows[i].app, app_id.of(body)) { rename(mut w, i) }
+        .SetMaxSize { width, height } => if width < 0 || height < 0 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_SIZE, "a negative size") } else { w.windows[i].next_max = Extent { w: width.to_i64(), h: height.to_i64() } }
+        .SetMinSize { width, height } => if width < 0 || height < 0 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_SIZE, "a negative size") } else { w.windows[i].next_min = Extent { w: width.to_i64(), h: height.to_i64() } }
+        .SetMaximized => { w.cover(i, .MaximizeRequested { id: window, maximized: true }) }
+        .UnsetMaximized => { w.cover(i, .MaximizeRequested { id: window, maximized: false }) }
+        .SetFullscreen { .. } => { w.cover(i, .FullscreenRequested { id: window, fullscreen: true }) }
+        .UnsetFullscreen => { w.cover(i, .FullscreenRequested { id: window, fullscreen: false }) }
+        .Resize { edges, .. } => if edges > 10 || edges == 3 || edges == 7 { w.fail(c, id, scoot.xdg_toplevel.ERROR_INVALID_RESIZE_EDGE, "no such edge") }
+        // There is no one to drag it, no menu to show, nowhere to minimize to.
+        .Move { .. } | .ShowWindowMenu { .. } | .SetMinimized => {}
+    }
+}
+
+/// Whether window `i` is `id` or a dialog, however deep, of it.
+priv fn is_under(w: World, i: u64, id: u64) -> bool {
+    let at: Option<u64> = .Some(i)
+    // Windows ahead of their parents are not kept, so this ends.
+    for _ in 0..w.windows.len() {
+        let .Some(k) = at else { return false }
+        if w.windows[k].id == id { return true }
+        at = w.window_at(w.windows[k].parent)
+    }
+    false
+}
+
+priv fn rename(mut w: World, i: u64) {
+    w.windows[i].revision = w.windows[i].revision.wrapping_add(1)
+    w.relisted = true
+}
+
+/// Passes on a window's own wish, which is always answered.
+pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
+    let _ = w.layout.handle_event(move event)
+    w.windows[i].owed = true
+    w.relayout = true
+    w.relisted = true
+}
+
+/// The size limits and parent the layout should know.
+priv fn tell_layout(mut w: World, i: u64) {
+    let room = (w.layout.usable_area(OUTPUT) ?? w.area()).inset(w.layout.config().gap)
+    let x: view Window = w.windows[i]
+    let info = scoot_core.WindowInfo {
+        min: scoot_core.Size { w: std.num.min(x.min.w, room.w.to_i64()).to_i32(), h: std.num.min(x.min.h, room.h.to_i64()).to_i32() }
+        max: scoot_core.Size { w: x.max.w.to_i32(), h: x.max.h.to_i32() }
+        parent: if x.parent == 0 { .None } else { .Some(scoot_core.WindowId { n: x.parent }) }
+    }
+    let id = scoot_core.WindowId { n: x.id }
+    let _ = w.layout.handle_event(.WindowChanged { id, info })
+    w.relayout = true
+}
+
+priv fn is_early(x: Surface) -> bool { x.pending.brings() != NONE && x.acked is .None }
+
+/// Whether the shells let a commit of `s` through.
+pub fn World.shell_allows(mut w: World, c: u32, s: u32) -> bool {
+    let xdg = w.clients[c].surfaces[s].xdg
+    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && is_early(w.clients[c].surfaces[s]) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) }
+    !w.clients[c].failed
+}
+
+/// The shell's part of a commit that has just taken effect.
+pub fn World.shell_commit(mut w: World, c: u32, s: u32) {
+    if w.clients[c].surfaces[s].shell == 0 { return }
+    if w.clients[c].surfaces[s].next_geometry != w.clients[c].surfaces[s].geometry {
+        w.clients[c].surfaces[s].geometry = w.clients[c].surfaces[s].next_geometry
+        w.moved = true
+    }
+    match w.clients[c].surfaces[s].role {
+        .Toplevel => window_commit(mut w, c, s)
+        .Popup => w.popup_commit(c, s)
+        .Layer => w.layer_commit(c, s)
+        _ => {}
+    }
+}
+
+priv fn window_commit(mut w: World, c: u32, s: u32) {
+    let .Some(i) = w.window_of(c, s) else { return }
+    let has = w.clients[c].surfaces[s].buffer != NONE
+    if std.mem.replace(mut w.windows[i].next_icon, .None) is .Some(name) { w.windows[i].icon = name }
+    if w.windows[i].min != w.windows[i].next_min || w.windows[i].max != w.windows[i].next_max {
+        w.windows[i].min = w.windows[i].next_min
+        w.windows[i].max = w.windows[i].next_max
+        tell_layout(mut w, i)
+    }
+    if !has && w.windows[i].phase is .Shown {
+        // Unmapped: it begins again, in the place it had.
+        w.windows[i].phase = .New
+        w.windows[i].told = .None
+        w.windows[i].learned = .None
+        w.start_over(c, s)
+    } else if w.windows[i].phase is .New {
+        w.windows[i].phase = .Asked
+        w.windows[i].owed = true
+        w.owing = true
+        // It may have the keyboard from now on.
+        w.moved = true
+    } else if has && w.windows[i].phase is .Asked {
+        w.windows[i].phase = .Shown
+        w.moved = true
+    }
+    // The size it took for the one it was asked: the layout learns from it.
+    if has && w.clients[c].surfaces[s].acked != w.clients[c].surfaces[s].drawn {
+        w.clients[c].surfaces[s].drawn = w.clients[c].surfaces[s].acked
+        w.moved = true
+    }
+}
+
+/// The surface shows nothing and has to be configured anew.
+pub fn World.start_over(mut w: World, c: u32, s: u32) {
+    w.dismiss_children(c, s)
+    if w.clients[c].surfaces[s].buffer != NONE { w.release_content(c, s) }
+    w.clients[c].surfaces[s].asked.clear()
+    w.clients[c].surfaces[s].acked = .None
+    w.clients[c].surfaces[s].drawn = .None
+    w.clients[c].surfaces[s].geometry = .None
+    w.clients[c].surfaces[s].next_geometry = .None
+    w.moved = true
+}
+
+priv fn to_tell(x: Window, active: bool) -> Told {
+    // One that is not seen keeps its size until it is.
+    if !x.visible && !x.floating && !x.owed && x.told is .Some(before) { return Told { active, ..before } }
+    Told { size: x.wanted, fullscreen: x.fullscreen, maximized: x.maximized, tiled: !x.fullscreen && !x.maximized && !x.floating, active }
+}
+
+/// Sends every window that needs one a configure.
+priv fn configure_windows(mut w: World) {
+    for i in 0..w.windows.len() {
+        if w.windows[i].phase is .New { continue }
+        let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: w.windows[i].id })
+        let now = to_tell(w.windows[i], active)
+        if w.windows[i].told != .Some(now) || w.windows[i].owed { configure(mut w, i, now) }
+    }
+    w.owing = false
+}
+
+priv fn configure(mut w: World, i: u64, now: Told) {
+    let (c, s, id, decoration) = (w.windows[i].client, w.windows[i].surface, w.windows[i].toplevel, w.windows[i].decoration)
+    let (to, xdg) = (w.to(c, id), w.to(c, w.clients[c].surfaces[s].xdg))
+    if w.windows[i].told is .None {
+        scoot.xdg_toplevel.send_configure_bounds(mut w.clients[c].out, to, 0, 0)
+        scoot.xdg_toplevel.send_wm_capabilities(mut w.clients[c].out, to, [1u32, 2, 3, 4])
+        if decoration != 0 { w.tell_decoration(c, decoration) }
+    }
+    let states: [u32; 8] = [0; 8]
+    let n: u64 = 0
+    if now.maximized { states[n] = scoot.xdg_toplevel.STATE_MAXIMIZED; n += 1 }
+    if now.fullscreen { states[n] = scoot.xdg_toplevel.STATE_FULLSCREEN; n += 1 }
+    if now.active { states[n] = scoot.xdg_toplevel.STATE_ACTIVATED; n += 1 }
+    // Tiled on every side, so it draws no edges of its own.
+    if now.tiled && to.version >= 2 { for state in [5u32, 6, 7, 8] { states[n] = state; n += 1 } }
+    scoot.xdg_toplevel.send_configure(mut w.clients[c].out, to, now.size.w.to_i32(), now.size.h.to_i32(), states[..n])
+    let serial = w.next_serial()
+    scoot.xdg_surface.send_configure(mut w.clients[c].out, xdg, serial)
+    w.ask(c, s, Asked { serial, w: now.size.w, h: now.size.h, plain: !now.fullscreen && !now.maximized })
+    w.windows[i].told = .Some(now)
+    w.windows[i].owed = false
+}
+
+pub fn World.close_politely(mut w: World, i: u64) {
+    let c = w.windows[i].client
+    let to = w.to(c, w.windows[i].toplevel)
+    scoot.xdg_toplevel.send_close(mut w.clients[c].out, to)
+}
+
+// Decorations: the compositor's, whatever a client would rather have.
+
+pub fn World.get_decoration(mut w: World, c: u32, manager: u32, id: u32, s: u32) {
+    let .Some(i) = w.window_of(c, s) else { return }
+    if w.windows[i].decoration != 0 { w.fail(c, manager, scoot.zxdg_toplevel_decoration_v1.ERROR_ALREADY_CONSTRUCTED, "it has a decoration"); return }
+    if w.clients[c].surfaces[s].buffer != NONE { w.fail(c, manager, scoot.zxdg_toplevel_decoration_v1.ERROR_UNCONFIGURED_BUFFER, "it has a buffer already"); return }
+    w.claim(c, id, .ZxdgToplevelDecorationV1, 1, s)
+    w.windows[i].decoration = id
+}
+
+pub fn World.tell_decoration(mut w: World, c: u32, id: u32) {
+    let to = w.to(c, id)
+    scoot.zxdg_toplevel_decoration_v1.send_configure(mut w.clients[c].out, to, scoot.zxdg_toplevel_decoration_v1.MODE_SERVER_SIDE)
+}
+
+pub fn World.decoration_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zxdg_toplevel_decoration_v1.Request) {
+    let at = w.window_of(c, s)
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            if at is .Some(i) { w.windows[i].decoration = 0 }
+        }
+        .SetMode { mode } => if mode == 0 || mode > 2 { w.fail(c, id, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE, "no such mode") } else { answer_mode(mut w, c, id, at) }
+        .UnsetMode => answer_mode(mut w, c, id, at)
+    }
+}
+
+priv fn answer_mode(mut w: World, c: u32, id: u32, at: Option<u64>) {
+    let .Some(i) = at else { return }
+    if w.windows[i].told is .None { return }
+    w.tell_decoration(c, id)
+    w.windows[i].owed = true
+    w.owing = true
+}

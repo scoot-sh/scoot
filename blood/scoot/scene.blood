@@ -1,0 +1,223 @@
+/// The picture as a list of pieces, in the output's own pixels: which part of
+/// which buffer goes where. Rounded as Smithay rounds, so both compositors
+/// put every edge on the same pixel.
+namespace scoot.world
+
+@derive(Copy, Eq)
+pub struct Piece {
+    /// The surface it shows; for one side of a ring, something no surface has.
+    pub key: u64
+    pub spot: Spot = Spot {}
+    /// What a ring is painted with.
+    pub color: u32 = 0
+    /// All of it, and what of it is on the output.
+    pub whole: Rect
+    pub seen: Rect
+    /// The part of the buffer, in its pixels, turned as the client has it.
+    pub from: Rect = Rect {}
+    pub transform: i32 = 0
+    /// Where it hides what is below.
+    pub solid: Rect = Rect {}
+    // The buffer itself.
+    pub pool: u32 = NONE
+    pub fd: i32 = -1
+    pub size: i64 = 0
+    pub offset: i64 = 0
+    pub stride: i64 = 0
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub alpha: bool = false
+}
+
+/// Whether two pictures have the same thing in the same place, whatever is
+/// drawn in it.
+pub fn Piece.stands(a: Piece, b: Piece) -> bool {
+    a.key == b.key && a.whole == b.whole && a.from == b.from && a.transform == b.transform && a.color == b.color && a.solid == b.solid && a.width == b.width && a.height == b.height
+}
+
+/// Pixel for pixel, with nothing to work out.
+pub fn Piece.is_plain(p: Piece) -> bool { p.transform == 0 && p.from.width() == p.whole.width() && p.from.height() == p.whole.height() }
+
+const RING: i64 = 3
+/// Wider than any toolkit rounds its corners.
+const CORNER: i64 = 24
+/// The colors the Rust compositor's default look comes to in 8 bits.
+pub const ACTIVE: u32 = 0xff6ba6fa
+pub const INACTIVE: u32 = 0xff595961
+pub const BACKGROUND: u32 = 0xff141419
+
+priv fn World.pixels(w: World, x: f64) -> f64 { x * (w.scale.to_f64() / 120.0) }
+
+/// Every piece on the output, bottom first.
+pub fn World.scene(w: World, mut out: Vec<Piece>) {
+    out.clear()
+    for r in w.stack {
+        if r.kind is .Ring | .ActiveRing { add_ring(w, r, mut out); continue }
+        // The window's place and a popup's distance from it are rounded one
+        // by one.
+        let x = round(w.pixels(r.x.to_f64())) + round(w.pixels(r.dx.to_f64()))
+        let y = round(w.pixels(r.y.to_f64())) + round(w.pixels(r.dy.to_f64()))
+        add_tree(w, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), mut out)
+    }
+}
+
+priv fn World.screen(w: World) -> Rect { Rect.sized(0, 0, w.width, w.height) }
+
+priv fn add_ring(w: World, r: Root, mut out: Vec<Piece>) {
+    let a = r.around
+    let all = w.logical()
+    let color = if r.kind is .ActiveRing { ACTIVE } else { INACTIVE }
+    // A window that draws its own frame may round its corners: what shows
+    // through there is the ring's color, not the background.
+    if r.frames_itself {
+        let side = std.num.min(CORNER, std.num.min(a.width(), a.height()))
+        let corners = [Rect.sized(a.x0, a.y0, side, side), Rect.sized(a.x1 - side, a.y0, side, side), Rect.sized(a.x0, a.y1 - side, side, side), Rect.sized(a.x1 - side, a.y1 - side, side, side)]
+        for i in 0..4 { add_fill(w, r.shell << 3 | 4 | i, corners[i], color, mut out) }
+    }
+    let sides = [
+        Rect.sized(a.x0 - RING, a.y0 - RING, a.width() + 2 * RING, RING),
+        Rect.sized(a.x0 - RING, a.y1, a.width() + 2 * RING, RING),
+        Rect.sized(a.x0 - RING, a.y0, RING, a.height()),
+        Rect.sized(a.x1, a.y0, RING, a.height()),
+    ]
+    for i in 0..4 {
+        add_fill(w, r.shell << 3 | i, sides[i].both(Rect.sized(0, 0, all.w, all.h)), color, mut out)
+    }
+}
+
+/// One color all over `r`, which is in logical pixels.
+priv fn add_fill(w: World, key: u64, r: Rect, color: u32, mut out: Vec<Piece>) {
+    if r.is_empty() { return }
+    let whole = Rect.sized(round(w.pixels(r.x0.to_f64())), round(w.pixels(r.y0.to_f64())), round(w.pixels(r.width().to_f64())), round(w.pixels(r.height().to_f64())))
+    let seen = whole.both(w.screen())
+    if !seen.is_empty() { out.push(Piece { key: 1 << 63 | key, color, whole, seen, solid: seen }) }
+}
+
+/// A surface whose corner is at (`x`, `y`), with all under it. No deeper than
+/// `MAX_DEPTH`.
+priv fn add_tree(w: World, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
+    if w.clients[c].surfaces[s].buffer == NONE { return }
+    let below = w.clients[c].surfaces[s].below
+    for i in 0..below { add_child(w, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
+    if piece_of(w, c, s, x, y) is .Some(p) { out.push(p) }
+    for i in below..w.clients[c].surfaces[s].children.len() { add_child(w, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
+}
+
+priv fn add_child(w: World, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
+    add_tree(w, c, s, x + w.pixels(w.clients[c].surfaces[s].x.to_f64()), y + w.pixels(w.clients[c].surfaces[s].y.to_f64()), mut out)
+}
+
+/// The surface alone, if any of it is on the output.
+priv fn piece_of(w: World, c: u32, s: u32, x: f64, y: f64) -> Option<Piece> {
+    let size = w.size(c, s)
+    let (x0, y0) = (round(x), round(y))
+    let whole = Rect { x0, y0, x1: round(x + w.pixels(size.w.to_f64())), y1: round(y + w.pixels(size.h.to_f64())) }
+    let seen = whole.both(w.screen())
+    if seen.is_empty() { return .None }
+    let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]
+    let transform = w.clients[c].surfaces[s].transform
+    let pool = w.clients[c].pools[b.pool]
+    let solid = if b.alpha { solid_part(w, c, s, whole, size).both(seen) } else { seen }
+    .Some(Piece {
+        key: w.clients[c].surfaces[s].key
+        spot: Spot { client: c, surface: s }
+        whole
+        seen
+        from: source_of(w, c, s, b)
+        transform
+        solid
+        pool: b.pool
+        fd: pool.fd
+        size: pool.size
+        offset: b.offset
+        stride: b.stride
+        width: b.width
+        height: b.height
+        alpha: b.alpha && !solid.covers(seen)
+    })
+}
+
+/// What the client says is solid, in whole pixels that surely are.
+priv fn solid_part(w: World, c: u32, s: u32, whole: Rect, size: Extent) -> Rect {
+    let r = w.clients[c].surfaces[s].opaque.both(Rect.sized(0, 0, size.w, size.h))
+    if r.is_empty() { return Rect {} }
+    // All of it is all of it, however the edges are rounded.
+    if r.width() == size.w && r.height() == size.h { return whole }
+    Rect {
+        x0: whole.x0 + std.f64.to_i64(std.f64.ceil(w.pixels(r.x0.to_f64()))) + 1
+        y0: whole.y0 + std.f64.to_i64(std.f64.ceil(w.pixels(r.y0.to_f64()))) + 1
+        x1: whole.x0 + std.f64.to_i64(std.f64.floor(w.pixels(r.x1.to_f64()))) - 1
+        y1: whole.y0 + std.f64.to_i64(std.f64.floor(w.pixels(r.y1.to_f64()))) - 1
+    }
+}
+
+/// The part of the buffer that is shown, grown to whole pixels.
+priv fn source_of(w: World, c: u32, s: u32, b: Buffer) -> Rect {
+    let .Some(k) = w.clients[c].surfaces[s].crop else { return Rect.sized(0, 0, b.width, b.height) }
+    let all = w.natural(c, s)
+    let scale = w.clients[c].surfaces[s].scale
+    // In 256ths of a surface pixel, then turned into the buffer's.
+    let r = turned(Rect.sized(k.x, k.y, k.w, k.h), w.clients[c].surfaces[s].transform, all.w * 256, all.h * 256)
+    Rect { x0: r.x0 * scale / 256, y0: r.y0 * scale / 256, x1: (r.x1 * scale + 255) / 256, y1: (r.y1 * scale + 255) / 256 }.both(Rect.sized(0, 0, b.width, b.height))
+}
+
+/// A place on a surface `w` by `h` in size, in its buffer, which the client
+/// has turned by `transform`.
+pub fn turned_point(x: i64, y: i64, transform: i32, w: i64, h: i64) -> (i64, i64) {
+    match transform {
+        1 => (y, w - x)
+        2 => (w - x, h - y)
+        3 => (h - y, x)
+        4 => (w - x, y)
+        5 => (y, x)
+        6 => (x, h - y)
+        7 => (h - y, w - x)
+        _ => (x, y)
+    }
+}
+
+pub fn turned(r: Rect, transform: i32, w: i64, h: i64) -> Rect {
+    let (a, b) = (turned_point(r.x0, r.y0, transform, w, h), turned_point(r.x1, r.y1, transform, w, h))
+    Rect { x0: std.num.min(a.0, b.0), y0: std.num.min(a.1, b.1), x1: std.num.max(a.0, b.0), y1: std.num.max(a.1, b.1) }
+}
+
+/// The pieces of the pointer's picture when a client drew it, for a
+/// screenshot.
+pub fn World.cursor_scene(w: World, mut out: Vec<Piece>) -> bool {
+    out.clear()
+    let .Surface { spot, x, y } = w.seat.cursor else { return false }
+    if !w.clients[spot.client].live { return false }
+    let left = round(w.pixels(w.seat.x)) - round(w.pixels(x.to_f64()))
+    let top = round(w.pixels(w.seat.y)) - round(w.pixels(y.to_f64()))
+    add_tree(w, spot.client, spot.surface, left.to_f64(), top.to_f64(), mut out)
+    true
+}
+
+/// Where on the output surface `p` changed since it was last drawn. Forgets
+/// it.
+pub fn World.take_damage(mut w: World, p: Piece, mut out: Damage) {
+    let (c, s) = (p.spot.client, p.spot.surface)
+    let (coarse, fine) = (w.clients[c].surfaces[s].damage, w.clients[c].surfaces[s].fine)
+    if coarse.n == 0 && fine.n == 0 { return }
+    w.clients[c].surfaces[s].damage.clear()
+    w.clients[c].surfaces[s].fine.clear()
+    let size = w.size(c, s)
+    let whole = Rect.sized(0, 0, size.w, size.h)
+    for i in 0..coarse.n { out.add(stretched(coarse.rects[i].both(whole), whole, p.whole, false).both(p.seen)) }
+    if fine.n > 0 && p.transform != 0 { out.add(p.seen); return }
+    for i in 0..fine.n { out.add(stretched(fine.rects[i].both(p.from), p.from, p.whole, !p.is_plain()).both(p.seen)) }
+}
+
+/// `r`, a part of `from`, as the part of `to` it is drawn in, and a little
+/// more where pixels are mixed.
+priv fn stretched(r: Rect, from: Rect, to: Rect, mixed: bool) -> Rect {
+    if r.is_empty() { return Rect {} }
+    let (w, h) = (from.width(), from.height())
+    if w == to.width() && h == to.height() && !mixed { return r.moved(to.x0 - from.x0, to.y0 - from.y0) }
+    Rect {
+        x0: to.x0 + (r.x0 - from.x0 - 1) * to.width() / w - 1
+        y0: to.y0 + (r.y0 - from.y0 - 1) * to.height() / h - 1
+        x1: to.x0 + (r.x1 - from.x0 + 1) * to.width() / w + 2
+        y1: to.y0 + (r.y1 - from.y0 + 1) * to.height() / h + 2
+    }
+}

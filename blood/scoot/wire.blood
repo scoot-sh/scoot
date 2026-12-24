@@ -1,0 +1,220 @@
+/// The Wayland wire, the server's side: arguments out of a request's bytes,
+/// checked, and events into a client's buffer. The code in `protocol/` is made
+/// to use this.
+namespace scoot.wire
+
+/// No slot.
+pub const NONE: u32 = 0xffffffff
+/// Where the ids the server hands out start.
+pub const SERVER: u32 = 0xff000000
+
+pub const MAX_OBJECTS: u64 = 65_536
+
+/// An object a request names; id 0 is null.
+@derive(Copy, Eq, Show)
+pub struct Ref { pub id: u32 = 0, pub slot: u32 = NONE }
+
+/// A string (without its NUL) or an array, inside the request's bytes.
+@derive(Copy, Eq, Show)
+pub struct Span { pub at: u64 = 0, pub len: u64 = 0 }
+
+pub fn Span.of(s: Span, body: [u8]) -> [u8] { body[s.at..s.at + s.len] }
+
+/// Whom an event is for.
+@derive(Copy, Eq, Show)
+pub struct To { pub id: u32, pub version: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Bad {
+    NoSuchRequest
+    Malformed
+    NoSuchObject
+    BadNewId
+    NoDescriptor
+}
+
+/// One object of a client's. What `slot` counts depends on the kind.
+@derive(Copy, Eq, Hash, Show)
+pub struct Object { pub kind: Kind = .Nothing, pub version: u32 = 1, pub slot: u32 = NONE }
+
+/// A client's objects, by id: its own, and those the server made for it.
+@derive(Eq)
+pub struct Table {
+    priv own: Vec<Object> = []
+    priv made: Vec<Object> = []
+    /// Free places in `made`.
+    priv free: Vec<u32> = []
+}
+
+pub fn Table.new() -> Table { Table { own: [Object {}, Object { kind: .WlDisplay }] } }
+
+pub fn Table.get(t: Table, id: u32) -> Object {
+    if id < SERVER { return if id.to_u64() < t.own.len() { t.own[id] } else { Object {} } }
+    let at = (id - SERVER).to_u64()
+    if at < t.made.len() { t.made[at] } else { Object {} }
+}
+
+/// Ids are dense, as libwayland wants them, so an id of four billion costs
+/// nothing.
+priv fn Table.is_free(t: Table, id: u32) -> bool {
+    let at = id.to_u64()
+    id != 0 && at < MAX_OBJECTS && at <= t.own.len() && (at == t.own.len() || t.own[at].kind is .Nothing)
+}
+
+/// Puts in an object whose id `Cursor.fresh` let through.
+pub fn Table.put(mut t: Table, id: u32, object: Object) { if id.to_u64() == t.own.len() { t.own.push(object) } else { t.own[id] = object } }
+
+pub fn Table.set_slot(mut t: Table, id: u32, slot: u32) {
+    if id >= SERVER { t.made[id - SERVER].slot = slot } else { t.own[id].slot = slot }
+}
+
+/// A new object of the server's making; 0 when there are too many.
+pub fn Table.make(mut t: Table, object: Object) -> u32 {
+    if t.free.try_pop() is .Some(at) {
+        t.made[at] = object
+        return SERVER + at
+    }
+    if t.made.len() >= MAX_OBJECTS { return 0 }
+    t.made.push(object)
+    SERVER + t.made.len().to_u32() - 1
+}
+
+pub fn Table.remove(mut t: Table, id: u32) {
+    if id < SERVER { t.own[id] = Object {}; return }
+    t.made[id - SERVER] = Object {}
+    t.free.push(id - SERVER)
+}
+
+/// The ids in use; for tests.
+pub fn Table.used(t: Table) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..t.own.len() { if !(t.own[i].kind is .Nothing) { out.push(i.to_u32()) } }
+    for i in 0..t.made.len() { if !(t.made[i].kind is .Nothing) { out.push(SERVER + i.to_u32()) } }
+    out
+}
+
+/// Reads a request's arguments one after the other.
+@derive(Copy)
+pub struct Cursor { pub at: u64 = 0, pub fds: u64 = 0 }
+
+pub fn Cursor.uint(mut c: Cursor, body: [u8]) -> u32 fails { Bad } {
+    if body.len() - c.at < 4 { fail .Malformed }
+    let x = std.bytes.load_u32_le(body, c.at)
+    c.at += 4
+    x
+}
+
+pub fn Cursor.int(mut c: Cursor, body: [u8]) -> i32 fails { Bad } { c.uint(body)?.to_i32() }
+
+pub fn Cursor.array(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
+    let len = c.uint(body)?.to_u64()
+    let padded = (len + 3) / 4 * 4
+    if body.len() - c.at < padded { fail .Malformed }
+    let s = Span { at: c.at, len }
+    c.at += padded
+    s
+}
+
+/// A string is an array that ends in its only NUL.
+pub fn Cursor.text(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
+    let s = c.array(body)?
+    if s.len == 0 || body.find_byte(s.at, s.at + s.len, 0) != s.at + s.len - 1 { fail .Malformed }
+    Span { at: s.at, len: s.len - 1 }
+}
+
+/// Null reads as empty.
+pub fn Cursor.maybe_text(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
+    if body.len() - c.at >= 4 && std.bytes.load_u32_le(body, c.at) == 0 {
+        c.at += 4
+        return Span { at: c.at }
+    }
+    c.text(body)?
+}
+
+pub fn Cursor.fresh(mut c: Cursor, body: [u8], table: Table) -> u32 fails { Bad } {
+    let id = c.uint(body)?
+    if !table.is_free(id) { fail .BadNewId }
+    id
+}
+
+pub fn Cursor.maybe(mut c: Cursor, body: [u8], table: Table, kind: Kind) -> Ref fails { Bad } {
+    let id = c.uint(body)?
+    if id == 0 { return Ref {} }
+    let o = table.get(id)
+    if o.kind != kind { fail .NoSuchObject }
+    Ref { id, slot: o.slot }
+}
+
+pub fn Cursor.object(mut c: Cursor, body: [u8], table: Table, kind: Kind) -> Ref fails { Bad } {
+    let r = c.maybe(body, table, kind)?
+    if r.id == 0 { fail .NoSuchObject }
+    r
+}
+
+/// The descriptor itself stays in `fds`: the caller takes it out once the
+/// whole request is good.
+pub fn Cursor.descriptor(mut c: Cursor, fds: Vec<i32>) -> i32 fails { Bad } {
+    if c.fds >= fds.len() { fail .NoDescriptor }
+    c.fds += 1
+    fds[c.fds - 1]
+}
+
+pub fn Cursor.end(c: Cursor, body: [u8]) fails { Bad } { if c.at != body.len() { fail .Malformed } }
+
+/// A descriptor that travels with the byte at `at`.
+@derive(Copy, Eq)
+pub struct Passed { pub at: u64, pub fd: i32 }
+
+/// What a client is still to be sent.
+@derive(Eq)
+pub struct Out {
+    pub bytes: Vec<u8> = []
+    pub passed: Vec<Passed> = []
+    /// It got more than `MOST`: the rest was dropped, and the client must go.
+    pub over: bool = false
+    /// Its error is in: nothing may follow it.
+    pub last: bool = false
+    pub start: u64 = 0
+}
+
+/// No client has more than this waiting, whatever others do.
+pub const MOST: u64 = 1 << 20
+
+pub fn Out.begin(mut o: Out, object: u32, opcode: u32) {
+    if o.bytes.len() > MOST {
+        o.over = true
+        o.bytes.truncate(MOST)
+    }
+    o.start = o.bytes.len()
+    o.bytes.push_u32_le(object)
+    o.bytes.push_u32_le(opcode)
+}
+
+pub fn Out.uint(mut o: Out, x: u32) { o.bytes.push_u32_le(x) }
+
+pub fn Out.int(mut o: Out, x: i32) { o.bytes.push_u32_le(x.to_u32()) }
+
+pub fn Out.text(mut o: Out, s: [u8]) {
+    o.bytes.push_u32_le(s.len().to_u32() + 1)
+    o.bytes.push_bytes(s)
+    o.bytes.push_byte(0)
+    while (o.bytes.len() - o.start) % 4 != 0 { o.bytes.push_byte(0) }
+}
+
+pub fn Out.words(mut o: Out, xs: [u32]) {
+    o.bytes.push_u32_le(xs.len().to_u32() * 4)
+    for x in xs { o.bytes.push_u32_le(x) }
+}
+
+pub fn Out.descriptor(mut o: Out, fd: i32) { o.passed.push(Passed { at: o.start, fd }) }
+
+pub fn Out.end(mut o: Out) {
+    if o.last {
+        o.bytes.truncate(o.start)
+        while o.passed.len() > 0 && o.passed[o.passed.len() - 1].at >= o.start { let _ = o.passed.try_pop() }
+        return
+    }
+    let size = (o.bytes.len() - o.start).to_u32()
+    let opcode = std.bytes.load_u32_le(o.bytes, o.start + 4)
+    o.bytes.put_u32_le(o.start + 4, size << 16 | opcode)
+}

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Shows scenes no ordinary client has (turned and stretched buffers, popups at
+# the edges, layer surfaces in every corner) in the Rust compositor, twice,
+# and in the Blood one, at three scales, and compares pictures and events.
+# usage: compositor-probe.sh BLOOD_SCOOT RUST_SCOOT DIR
+set -u
+BLOOD=$1 RUST=$2 DIR=$3
+HERE=$(cd "$(dirname "$0")" && pwd)
+rm -rf "$DIR"; mkdir -p "$DIR/build/protocol"
+# The probe speaks with the compositor's own generated code.
+cp "$HERE"/../scoot/{wire,sys}.blood "$HERE/compositor-probe/probe.blood" "$DIR/build/"
+cp "$HERE"/../scoot/protocol/*.blood "$DIR/build/protocol/"
+mv "$DIR/build/protocol/ask_tests.blood" "$DIR/build/protocol/ask.blood"
+sed -e 's/entry: "scoot.main"/entry: "scoot.probe.main"/' -e '/deps: \[/d' "$HERE/../scoot/package.blood" > "$DIR/build/package.blood"
+(cd "$DIR/build" && blood pkg lock > /dev/null && blood build scoot.probe.main -o ../probe) > "$DIR/build.log" 2>&1
+[ -x "$DIR/probe" ] || { tail -30 "$DIR/build.log"; echo "the probe did not build"; exit 1; }
+
+shoot() { # who, binary
+    export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d "$DIR/run.XXXXXX")
+    export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
+    mkdir -p "$XDG_CONFIG_HOME/scoot" "$DIR/$1"; : > "$XDG_CONFIG_HOME/scoot/config.toml"
+    unset WAYLAND_DISPLAY
+    "$2" --headless --width 600 --height 500 --socket "$SCOOT_SOCKET" 2> "$DIR/$1/server.err" &
+    local server=$!
+    for _ in $(seq 50); do [ -S "$SCOOT_SOCKET" ] && break; sleep 0.1; done
+    export WAYLAND_DISPLAY=wayland-1
+    for scale in 1 1.25 1.5; do
+        "$RUST" msg output-scale 1 $scale > /dev/null
+        for scene in turned viewed stacked popups layers stubborn; do
+            local at="$DIR/$1/$scene-$scale"
+            timeout 20 "$DIR/probe" $scene > "$at.events" &
+            local probe=$!
+            sleep 0.3
+            "$RUST" msg wait-idle --quiet-ms 150 --timeout-ms 3000 > /dev/null
+            "$RUST" msg screenshot --no-cursor --out "$at.png" > /dev/null 2>&1 || "$RUST" msg screenshot "$at.png" > /dev/null
+            "$RUST" msg windows | grep -v '"pid"\|"icon"' > "$at.windows"
+            for place in "30 30" "60 45" "100 120" "20 70" "300 250" "590 490"; do
+                "$RUST" msg pointer move $place > /dev/null
+                "$RUST" msg pointer click $place > /dev/null
+            done
+            "$RUST" msg pointer scroll 0 15 > /dev/null
+            "$RUST" msg type a > /dev/null
+            sleep 0.2
+            kill $probe; wait $probe 2> /dev/null
+            sleep 0.1
+        done
+    done
+    kill -0 $server && kill $server || echo "$1: the compositor is gone"
+    wait $server 2> /dev/null
+    rm -rf "$XDG_RUNTIME_DIR"
+}
+shoot rust "$RUST"; shoot again "$RUST"; shoot blood "$BLOOD"
+
+printf '%-16s %10s %10s  %s\n' scene rust/rust rust/blood "events, windows"
+for f in "$DIR"/rust/*.png; do
+    n=$(basename "$f" .png)
+    a=$(magick compare -metric AE "$f" "$DIR/again/$n.png" null: 2>&1 | cut -d' ' -f1)
+    b=$(magick compare -metric AE "$f" "$DIR/blood/$n.png" null: 2>&1 | cut -d' ' -f1)
+    said=""
+    # Nothing heard is a scene that never ran, not one that agrees.
+    for who in rust again blood; do [ -s "$DIR/$who/$n.events" ] || said="$said NOTHING HEARD ($who)"; done
+    # Events as sets of different lines: how often a size is told, and in
+    # which order surfaces enter, no two compositors share.
+    for who in rust again blood; do sort -u "$DIR/$who/$n.events" > "$DIR/$who/$n.set"; done
+    cmp -s "$DIR/rust/$n.set" "$DIR/again/$n.set" || said="$said (events differ from Rust to Rust)"
+    said="$said $(comm -23 "$DIR/rust/$n.set" "$DIR/blood/$n.set" | wc -l) only Rust, $(comm -13 "$DIR/rust/$n.set" "$DIR/blood/$n.set" | wc -l) only Blood,"
+    cmp -s "$DIR/rust/$n.windows" "$DIR/blood/$n.windows" && said="$said same" || said="$said DIFFERENT"
+    printf '%-16s %10s %10s  %s\n' "$n" "$a" "$b" "$said"
+done

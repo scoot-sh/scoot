@@ -1,0 +1,326 @@
+/// Popups: where a positioner puts them, and the menu that holds the input.
+namespace scoot.world
+
+/// Bits of an edge, as this file keeps them.
+const TOP: u32 = 1
+const BOTTOM: u32 = 2
+const LEFT: u32 = 4
+const RIGHT: u32 = 8
+
+@derive(Copy, Eq)
+pub struct Positioner {
+    pub size: Extent = Extent {}
+    pub anchor: Rect = Rect {}
+    pub anchored: bool = false
+    pub at: u32 = 0
+    pub gravity: u32 = 0
+    /// The protocol's bits: slide x 1, y 2, flip x 4, y 8, resize x 16, y 32.
+    pub adjust: u32 = 0
+    pub dx: i64 = 0
+    pub dy: i64 = 0
+}
+
+/// The protocol counts none, top, bottom, left, right, then the corners.
+priv fn edges_of(n: u32) -> u32 {
+    match n {
+        1 => TOP
+        2 => BOTTOM
+        3 => LEFT
+        4 => RIGHT
+        5 => TOP | LEFT
+        6 => BOTTOM | LEFT
+        7 => TOP | RIGHT
+        8 => BOTTOM | RIGHT
+        _ => 0
+    }
+}
+
+priv fn swapped(edges: u32, a: u32, b: u32) -> u32 { if edges & (a | b) == 0 { edges } else { edges ^ (a | b) } }
+
+/// Where it goes beside its parent, were there room everywhere.
+pub fn Positioner.place(p: Positioner) -> Rect {
+    let a = p.anchor
+    let x = p.dx + (if p.at & LEFT != 0 { a.x0 } else if p.at & RIGHT != 0 { a.x1 } else { a.x0 + a.width() / 2 })
+    let y = p.dy + (if p.at & TOP != 0 { a.y0 } else if p.at & BOTTOM != 0 { a.y1 } else { a.y0 + a.height() / 2 })
+    if p.gravity & LEFT != 0 { x -= p.size.w } else if p.gravity & RIGHT == 0 { x -= p.size.w / 2 }
+    if p.gravity & TOP != 0 { y -= p.size.h } else if p.gravity & BOTTOM == 0 { y -= p.size.h / 2 }
+    Rect.sized(x, y, p.size.w, p.size.h)
+}
+
+/// Where it goes inside `room`: flipped, then slid, then cut, each only as
+/// far as the client allows.
+pub fn Positioner.fit(p: Positioner, room: Rect) -> Rect {
+    let r = p.place()
+    if (r.x0 < room.x0 || r.x1 > room.x1) && p.adjust & 4 != 0 {
+        let other = Positioner { at: swapped(p.at, LEFT, RIGHT), gravity: swapped(p.gravity, LEFT, RIGHT), ..p }.place()
+        if other.x0 >= room.x0 && other.x1 <= room.x1 { r = Rect { x0: other.x0, x1: other.x1, ..r } }
+    }
+    if (r.y0 < room.y0 || r.y1 > room.y1) && p.adjust & 8 != 0 {
+        let other = Positioner { at: swapped(p.at, TOP, BOTTOM), gravity: swapped(p.gravity, TOP, BOTTOM), ..p }.place()
+        if other.y0 >= room.y0 && other.y1 <= room.y1 { r = Rect { y0: other.y0, y1: other.y1, ..r } }
+    }
+    let (x, y) = ((r.x0, r.x1), (r.y0, r.y1))
+    if p.adjust & 1 != 0 { x = slid(x.0, x.1, room.x0, room.x1) }
+    if p.adjust & 2 != 0 { y = slid(y.0, y.1, room.y0, room.y1) }
+    if p.adjust & 16 != 0 { x = cut(x.0, x.1, room.x0, room.x1) }
+    if p.adjust & 32 != 0 { y = cut(y.0, y.1, room.y0, room.y1) }
+    Rect { x0: x.0, y0: y.0, x1: x.1, y1: y.1 }
+}
+
+/// The near edge wins when both cannot be inside.
+priv fn slid(a: i64, b: i64, from: i64, to: i64) -> (i64, i64) {
+    let by = if a < from { from - a } else if b > to { 0 - std.num.min(b - to, a - from) } else { 0 }
+    (a + by, b + by)
+}
+
+/// Cut to the room, unless nothing would be left.
+priv fn cut(a: i64, b: i64, from: i64, to: i64) -> (i64, i64) {
+    let start = if from > a && from < b { from } else { a }
+    (start, if b > to && to > start { to } else { b })
+}
+
+pub struct Popup {
+    pub id: u64
+    pub client: u32
+    pub surface: u32
+    pub popup: u32
+    /// The surface it hangs off, of the same client; `NONE` until a layer
+    /// surface takes it, and once its parent is gone.
+    pub parent: u32
+    pub plan: Positioner
+    /// Beside its parent's geometry.
+    pub place: Rect = Rect {}
+    pub geometry: Rect = Rect {}
+    pub phase: Phase = .New
+    pub grabs: bool = false
+}
+
+pub const MAX_POPUPS: u64 = 128
+
+pub fn World.popup_at(w: World, id: u64) -> Option<u64> {
+    try { .Some(std.slice.binary_search_by(w.popups, { x => std.Ord.cmp(x.id, id) })?) } catch { NotFound => .None }
+}
+
+pub fn World.popup_of(w: World, c: u32, s: u32) -> Option<u64> {
+    if s == NONE || !(w.clients[c].surfaces[s].role is .Popup) { return .None }
+    w.popup_at(w.clients[c].surfaces[s].shell)
+}
+
+pub fn World.create_positioner(mut w: World, c: u32, id: u32, version: u32) {
+    let p: u64 = 0
+    while p < w.clients[c].positioners.len() && w.clients[c].positioners[p] is .Some(_) { p += 1 }
+    if p == MAX_POPUPS { w.full(c, "positioners"); return }
+    w.claim(c, id, .XdgPositioner, version, p.to_u32())
+    if p == w.clients[c].positioners.len() { w.clients[c].positioners.push(.Some(Positioner {})) } else { w.clients[c].positioners[p] = .Some(Positioner {}) }
+}
+
+pub fn World.positioner_request(mut w: World, c: u32, id: u32, slot: u32, r: scoot.xdg_positioner.Request) {
+    let p = w.clients[c].positioners[slot] ?? Positioner {}
+    let wrong = false
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            w.clients[c].positioners[slot] = .None
+            return
+        }
+        .SetSize { width, height } => {
+            wrong = width <= 0 || height <= 0
+            p.size = Extent { w: width.to_i64(), h: height.to_i64() }
+        }
+        .SetAnchorRect { x, y, width, height } => {
+            wrong = width < 0 || height < 0
+            p.anchor = rect_of(x, y, width, height)
+            p.anchored = true
+        }
+        .SetAnchor { anchor } => {
+            wrong = anchor > 8
+            p.at = edges_of(anchor)
+        }
+        .SetGravity { gravity } => {
+            wrong = gravity > 8
+            p.gravity = edges_of(gravity)
+        }
+        .SetConstraintAdjustment { constraint_adjustment } => {
+            wrong = constraint_adjustment > 63
+            p.adjust = constraint_adjustment
+        }
+        .SetOffset { x, y } => {
+            p.dx = x.to_i64()
+            p.dy = y.to_i64()
+        }
+        // Popups are placed anew whenever they are asked for; there is
+        // nothing to predict.
+        .SetReactive | .SetParentSize { .. } | .SetParentConfigure { .. } => {}
+    }
+    if wrong { w.fail(c, id, scoot.xdg_positioner.ERROR_INVALID_INPUT, "not a valid value"); return }
+    w.clients[c].positioners[slot] = .Some(p)
+}
+
+pub fn World.open_popup(mut w: World, c: u32, xdg: u32, id: u32, s: u32, parent: u32, positioner: u32) {
+    let plan = w.clients[c].positioners[positioner] ?? Positioner {}
+    if plan.size.w == 0 || !plan.anchored { w.fail(c, xdg, scoot.xdg_wm_base.ERROR_INVALID_POSITIONER, "the positioner is not complete"); return }
+    if parent == s || parent != NONE && depth_of(w, c, parent) >= MAX_DEPTH { w.fail(c, xdg, scoot.xdg_wm_base.ERROR_INVALID_POPUP_PARENT, "no popup can hang there"); return }
+    if w.popups.count({ x => x.client == c }) >= MAX_POPUPS { w.full(c, "popups"); return }
+    let version = w.version(c, xdg)
+    w.claim(c, id, .XdgPopup, version, s)
+    let popup = w.next_shell()
+    w.clients[c].surfaces[s].role = .Popup
+    w.clients[c].surfaces[s].shell = popup
+    w.popups.push(Popup { id: popup, client: c, surface: s, popup: id, parent, plan })
+}
+
+/// How many popups there are from `s` down to a window or layer surface.
+priv fn depth_of(w: World, c: u32, s: u32) -> u64 {
+    let n: u64 = 0
+    let at = s
+    while n < MAX_DEPTH && w.popup_of(c, at) is .Some(i) {
+        n += 1
+        at = w.popups[i].parent
+    }
+    n
+}
+
+/// The window or layer surface a popup's chain ends at, and where on the
+/// output the geometry of popup `i`'s parent begins.
+@derive(Copy)
+priv struct Base { spot: Spot, x: i64, y: i64, layer: bool, full: bool }
+
+priv fn base_of(w: World, i: u64) -> Option<Base> {
+    let c = w.popups[i].client
+    let (x, y): (i64, i64) = (0, 0)
+    let at = w.popups[i].parent
+    for _ in 0..MAX_DEPTH + 1 {
+        if at == NONE { return .None }
+        if w.popup_of(c, at) is .Some(k) {
+            x += w.popups[k].place.x0
+            y += w.popups[k].place.y0
+            at = w.popups[k].parent
+            continue
+        }
+        let spot = Spot { client: c, surface: at }
+        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, layer: false, full: w.windows[k].fullscreen }) }
+        if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, layer: true, full: true }) }
+        return .None
+    }
+    .None
+}
+
+/// The window popup `i` hangs off, 0 when it is a layer surface.
+pub fn World.window_above(w: World, i: u64) -> u64 {
+    let .Some(base) = base_of(w, i) else { return 0 }
+    if base.layer { 0 } else { w.clients[base.spot.client].surfaces[base.spot.surface].shell }
+}
+
+/// Works out popup `i`'s place and tells it. `token` answers a reposition.
+priv fn configure_popup(mut w: World, i: u64, token: Option<u32>) {
+    let .Some(base) = base_of(w, i) else { dismiss(mut w, i); return }
+    let all = w.logical()
+    let room = Rect.sized(0, 0, all.w, all.h)
+    if !base.full && w.layout.usable_area(OUTPUT) is .Some(u) { room = Rect.sized(u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64()) }
+    let place = w.popups[i].plan.fit(room.moved(0 - base.x, 0 - base.y))
+    w.popups[i].place = place
+    let (c, s) = (w.popups[i].client, w.popups[i].surface)
+    let (to, xdg) = (w.to(c, w.popups[i].popup), w.to(c, w.clients[c].surfaces[s].xdg))
+    if token is .Some(t) { scoot.xdg_popup.send_repositioned(mut w.clients[c].out, to, t) }
+    scoot.xdg_popup.send_configure(mut w.clients[c].out, to, narrow(place.x0), narrow(place.y0), narrow(place.width()), narrow(place.height()))
+    let serial = w.next_serial()
+    scoot.xdg_surface.send_configure(mut w.clients[c].out, xdg, serial)
+    w.ask(c, s, Asked { serial, w: place.width(), h: place.height() })
+    w.moved = true
+}
+
+/// What clients made of numbers near the ends of 32 bits stays inside them.
+pub fn narrow(x: i64) -> i32 { std.num.clamp(x, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32() }
+
+pub fn World.popup_commit(mut w: World, c: u32, s: u32) {
+    let .Some(i) = w.popup_of(c, s) else { return }
+    if w.popups[i].phase is .Over { return }
+    let has = w.clients[c].surfaces[s].buffer != NONE
+    if w.popups[i].phase is .New {
+        if w.popups[i].parent == NONE { w.fail(c, w.clients[c].surfaces[s].xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "a popup without a parent"); return }
+        w.popups[i].phase = .Asked
+        configure_popup(mut w, i, .None)
+    } else if has != (w.popups[i].phase is .Shown) {
+        w.popups[i].phase = if has { .Shown } else { .New }
+        w.moved = true
+        if !has { w.start_over(c, s) }
+    }
+}
+
+/// Tells popup `i`, and all that hang off it, that they are over.
+priv fn dismiss(mut w: World, i: u64) {
+    if w.popups[i].phase is .Over { return }
+    let (c, s) = (w.popups[i].client, w.popups[i].surface)
+    // The newest first, as the protocol wants them closed. Children always
+    // come after their parents, so this recursion is as deep as popups nest.
+    let k = w.popups.len()
+    while k > i + 1 {
+        k -= 1
+        if w.popups[k].client == c && w.popups[k].parent == s { dismiss(mut w, k) }
+    }
+    w.popups[i].phase = .Over
+    let to = w.to(c, w.popups[i].popup)
+    scoot.xdg_popup.send_popup_done(mut w.clients[c].out, to)
+    w.moved = true
+}
+
+/// Everything that hangs off a surface that is going.
+pub fn World.dismiss_children(mut w: World, c: u32, s: u32) {
+    let k = w.popups.len()
+    while k > 0 {
+        k -= 1
+        if w.popups[k].client == c && w.popups[k].parent == s {
+            dismiss(mut w, k)
+            w.popups[k].parent = NONE
+        }
+    }
+}
+
+/// The topmost popup that holds the input.
+pub fn World.menu(w: World) -> Option<u64> {
+    let i = w.popups.len()
+    while i > 0 {
+        i -= 1
+        if w.popups[i].grabs && !(w.popups[i].phase is .Over) { return .Some(i) }
+    }
+    .None
+}
+
+/// Closes every menu: a click elsewhere, or something that outranks them.
+pub fn World.dismiss_menus(mut w: World) {
+    while w.menu() is .Some(i) { dismiss(mut w, i) }
+}
+
+pub fn World.popup_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_popup.Request) {
+    let .Some(i) = w.popup_of(c, s) else { return }
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            let _ = w.popups.try_remove(i)
+            w.clients[c].surfaces[s].shell = 0
+            w.start_over(c, s)
+        }
+        .Grab { serial, .. } => {
+            if w.popups[i].phase is .Shown { w.fail(c, id, scoot.xdg_popup.ERROR_INVALID_GRAB, "the popup is up already"); return }
+            // Only for an answer to something the user did there, and never
+            // over another client's menu.
+            let others = w.menu() is .Some(k) && w.popups[k].client != c
+            let again = w.menu() is .Some(k) && w.popups[k].client == c
+            if others || !again && !w.had_input(c, serial) || w.exclusive_layer() is .Some(_) { dismiss(mut w, i); return }
+            w.popups[i].grabs = true
+            w.moved = true
+        }
+        .Reposition { positioner, token } => {
+            let plan = w.clients[c].positioners[positioner.slot] ?? Positioner {}
+            if plan.size.w == 0 || !plan.anchored { w.fail(c, id, scoot.xdg_wm_base.ERROR_INVALID_POSITIONER, "the positioner is not complete"); return }
+            w.popups[i].plan = plan
+            if w.popups[i].phase is .Asked | .Shown { configure_popup(mut w, i, .Some(token)) }
+        }
+    }
+}
+
+/// A layer surface takes a popup that was made without a parent.
+pub fn World.adopt_popup(mut w: World, c: u32, s: u32, popup: u32) {
+    let .Some(i) = w.popup_of(c, popup) else { return }
+    if w.popups[i].parent == NONE && w.popups[i].phase is .New { w.popups[i].parent = s }
+}

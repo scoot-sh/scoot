@@ -1,0 +1,341 @@
+/// The whole protocol as one model: any client asks anything the protocol's
+/// tables have, in any order, while a user clicks and types and an agent moves
+/// windows. After each step nothing in the world may be wrong, and no client
+/// may have heard what cannot be.
+namespace scoot.world
+
+struct Play {
+    w: World
+    guests: Vec<Guest> = []
+    /// Descriptors handed over so far; each has a number of its own.
+    fds: i32 = 100
+    time: u32 = 0
+    /// Whether clients say all that they changed.
+    honest: bool = false
+}
+
+/// How often clients break the rules.
+@derive(Copy, Eq)
+enum Manners { Good, Mixed, Bad }
+
+priv fn descriptor(mut p: Play) -> i32 {
+    p.fds += 1
+    p.fds
+}
+
+priv fn small(mut t: std.Tape) -> i32 { [0i32, 1, 2, 3, 5, 10, 20, 50, 100, 400][t.pick(10)] }
+
+/// Mostly ordinary numbers.
+priv fn number(mut t: std.Tape, m: Manners) -> i32 {
+    let odd = match m { .Good => 0, .Mixed => 4, .Bad => 25 }
+    if t.pick(100) >= odd { small(mut t) } else { [-1i32, -256, -5, std.i32.MIN, std.i32.MAX, 65_536, 256, 7][t.pick(8)] }
+}
+
+priv fn name(mut t: std.Tape) -> Vec<u8> {
+    let names: Vec<str> = ["foot", "a", "", "title — two", "0123456789012345678901234567890123456789"]
+    let k = t.pick(6)
+    if k == 5 { return [0xffu8, 0xfe, 0xc3] }
+    copied(std.bytes.of_str(names[k]))
+}
+
+/// Any request to any object the client has; false when none came of it.
+priv fn anything(mut p: Play, i: u64, mut t: std.Tape, m: Manners) -> bool {
+    let c = p.guests[i].c
+    let ids = p.guests[i].ids(.Nothing)
+    let id = ids[t.pick(ids.len())]
+    let kind = p.guests[i].kind(id)
+    let n: u32 = 0
+    while scoot.ask.shape(kind, n) is .Some(_) { n += 1 }
+    if n == 0 { return false }
+    let opcode = t.pick(n.to_u64()).to_u32()
+    let .Some(shape) = scoot.ask.shape(kind, opcode) else { return false }
+    // Else little would live long.
+    if shape.destroys && t.pick(4) != 0 { return false }
+    if m is .Good && shape.since > p.guests[i].object(id).version { return false }
+    let fds: Vec<i32> = []
+    let out = scoot.wire.Out {}
+    out.begin(id, opcode)
+    let at: u64 = 0
+    let maybe = false
+    let objects: u64 = 0
+    for letter in std.bytes.of_str(shape.args) {
+        if letter == '?' { maybe = true; continue }
+        match letter {
+            'n' => out.uint(if !(m is .Good) && t.pick(60) == 0 { number(mut t, .Bad).to_u32() } else { p.guests[i].fresh() })
+            'o' => {
+                let some = p.guests[i].ids(shape.kinds[objects])
+                objects += 1
+                if maybe && t.pick(4) == 0 { out.uint(0) } else if some.is_empty() { if maybe { out.uint(0) } else { return false } } else { out.uint(some[t.pick(some.len())]) }
+            }
+            's' => if kind is .WlRegistry { return false } else { out.text(name(mut t)) }
+            'h' => {
+                let fd = if t.pick(20) == 0 { -1 } else { descriptor(mut p) }
+                fds.push(fd)
+            }
+            _ => out.uint(sense(p.w, p.guests[i], id, kind, opcode, at, mut t) ?? number(mut t, m).to_u32())
+        }
+        at += 1
+        maybe = false
+    }
+    out.end()
+    for fd in fds { out.passed.push(scoot.wire.Passed { at: 0, fd }) }
+    p.guests[i].out = out
+    let left: Vec<i32> = []
+    p.guests[i].send(mut p.w, mut left)
+    // What a client that broke a rule left over is the server's to close.
+    for fd in left { if fd >= 0 { p.w.closing.push(fd) } }
+    let _ = c
+    true
+}
+
+/// Numbers that only make sense as what they are for.
+priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, at: u64, mut t: std.Tape) -> Option<u32> {
+    if t.pick(30) == 0 { return .None }
+    let s = w.clients[g.c].table.get(id).slot
+    match (kind, opcode) {
+        (.XdgSurface, 4) | (.ZwlrLayerSurfaceV1, 6) => {
+            let n = w.clients[g.c].surfaces[s].asked.len()
+            if n == 0 { .None } else { .Some(w.clients[g.c].surfaces[s].asked[t.pick(n)].serial) }
+        }
+        (.XdgPopup, 1) => .Some(w.clients[g.c].recent[t.pick(3)])
+        (.WlShm, 0) => .Some(48_000)
+        (.WlShmPool, 2) => .Some(w.clients[g.c].pools[s].size.to_u32() + t.pick(2).to_u32() * 4096)
+        (.WlShmPool, 0) => .Some([0u32, 0, 10 + t.pick(3).to_u32() * 20, 30, 400, t.pick(2).to_u32()][at])
+        (.WlSurface, 1) => .Some(0)
+        (.WlSurface, 7) => .Some(t.pick(8).to_u32())
+        (.WlSurface, 8) => .Some(1 + t.pick(2).to_u32())
+        (.XdgPositioner, 1) | (.XdgSurface, 3) | (.WpViewport, 2) => .Some(1 + small(mut t).to_u32())
+        (.XdgPositioner, 3) | (.XdgPositioner, 4) => .Some(t.pick(9).to_u32())
+        (.WpViewport, 1) => .Some([0u32, 0, 256 * (1 + t.pick(30).to_u32()), 256 * (1 + t.pick(30).to_u32())][at])
+        (.ZwlrLayerShellV1, 0) => .Some(t.pick(4).to_u32())
+        (.ZwlrLayerSurfaceV1, 1) => .Some(t.pick(16).to_u32())
+        (.ZwlrLayerSurfaceV1, 4) => .Some(t.pick(3).to_u32())
+        (.ZwlrLayerSurfaceV1, 8) => .Some(t.pick(4).to_u32())
+        (.ZwlrLayerSurfaceV1, 9) => .Some([0u32, 1, 2, 4, 8][t.pick(5)])
+        (.ZxdgToplevelDecorationV1, 1) => .Some(1 + t.pick(2).to_u32())
+        (.XdgToplevel, 6) => .Some(t.pick(3).to_u32())
+        _ => .None
+    }
+}
+
+/// What real clients do, in one go, so that windows, menus and bars come up.
+priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
+    let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
+    let surfaces = g.ids(.WlSurface)
+    match t.pick(12) {
+        0 | 1 => if surfaces.len() < 12 { let _ = g.open(mut p.w) }
+        2 => {
+            // A bar.
+            let s = g.fresh()
+            scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+            g.say(mut p.w)
+            let l = g.fresh()
+            scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut g.out, LAYERS, l, s, 0, t.pick(4).to_u32(), b"bar")
+            scoot.ask.zwlr_layer_surface_v1_set_size(mut g.out, l, 0, 20)
+            scoot.ask.zwlr_layer_surface_v1_set_anchor(mut g.out, l, 13)
+            scoot.ask.zwlr_layer_surface_v1_set_exclusive_zone(mut g.out, l, t.pick(3).to_i32() * 10 - 10)
+            scoot.ask.zwlr_layer_surface_v1_set_keyboard_interactivity(mut g.out, l, t.pick(3).to_u32())
+            scoot.ask.wl_surface_commit(mut g.out, s)
+        }
+        3 => {
+            // A menu on something that is up.
+            let parents: Vec<u32> = []
+            for x in g.ids(.XdgSurface) { if g.ids(.XdgToplevel).any({ k => slot_of(p.w, g, k) == slot_of(p.w, g, x) }) || g.ids(.XdgPopup).any({ k => slot_of(p.w, g, k) == slot_of(p.w, g, x) }) { parents.push(x) } }
+            if !parents.is_empty() && surfaces.len() < 12 {
+                let (s, q) = (g.fresh(), g.fresh() + 1)
+                scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+                g.say(mut p.w)
+                q = g.fresh()
+                scoot.ask.xdg_wm_base_create_positioner(mut g.out, SHELL, q)
+                scoot.ask.xdg_positioner_set_size(mut g.out, q, 1 + small(mut t), 1 + small(mut t))
+                scoot.ask.xdg_positioner_set_anchor_rect(mut g.out, q, small(mut t), small(mut t), 10, 10)
+                scoot.ask.xdg_positioner_set_anchor(mut g.out, q, t.pick(9).to_u32())
+                scoot.ask.xdg_positioner_set_gravity(mut g.out, q, t.pick(9).to_u32())
+                scoot.ask.xdg_positioner_set_constraint_adjustment(mut g.out, q, t.pick(64).to_u32())
+                g.say(mut p.w)
+                let x = g.fresh()
+                scoot.ask.xdg_wm_base_get_xdg_surface(mut g.out, SHELL, x, s)
+                g.say(mut p.w)
+                let menu = g.fresh()
+                scoot.ask.xdg_surface_get_popup(mut g.out, x, menu, parents[t.pick(parents.len())], q)
+                if t.bool() { scoot.ask.xdg_popup_grab(mut g.out, menu, SEAT, p.w.clients[g.c].recent[0]) }
+                scoot.ask.wl_surface_commit(mut g.out, s)
+            }
+        }
+        4 | 5 | 6 | 7 => {
+            // Answers a configure and draws.
+            let shells: Vec<(u32, u32)> = []
+            for x in g.ids(.XdgSurface) { shells.push((x, slot_of(p.w, g, x))) }
+            for l in g.ids(.ZwlrLayerSurfaceV1) { shells.push((l, slot_of(p.w, g, l))) }
+            let buffers = g.ids(.WlBuffer)
+            if !shells.is_empty() && !buffers.is_empty() {
+                let (id, slot) = shells[t.pick(shells.len())]
+                let s = p.w.clients[g.c].surfaces[slot].id
+                let serial = last_asked(p.w, g, s)
+                if serial != 0 { if g.kind(id) is .XdgSurface { scoot.ask.xdg_surface_ack_configure(mut g.out, id, serial) } else { scoot.ask.zwlr_layer_surface_v1_ack_configure(mut g.out, id, serial) } }
+                if serial != 0 || p.w.clients[g.c].surfaces[slot].acked is .Some(_) {
+                    scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
+                    scoot.ask.wl_surface_damage_buffer(mut g.out, s, small(mut t), 0, 40, 40)
+                    if p.honest { scoot.ask.wl_surface_damage(mut g.out, s, 0, 0, 1000, 1000) }
+                    if t.bool() { scoot.ask.wl_surface_frame(mut g.out, s, g.fresh()) }
+                    scoot.ask.wl_surface_commit(mut g.out, s)
+                }
+            }
+        }
+        8 => {
+            // Shows nothing: a window that hides.
+            if !surfaces.is_empty() {
+                let s = surfaces[t.pick(surfaces.len())]
+                scoot.ask.wl_surface_attach(mut g.out, s, 0, 0, 0)
+                scoot.ask.wl_surface_commit(mut g.out, s)
+            }
+        }
+        9 => {
+            // A subsurface with something on it.
+            let buffers = g.ids(.WlBuffer)
+            if !surfaces.is_empty() && !buffers.is_empty() && surfaces.len() < 12 {
+                let (s, over) = (g.fresh(), surfaces[t.pick(surfaces.len())])
+                scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+                g.say(mut p.w)
+                let sub = g.fresh()
+                scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, over)
+                scoot.ask.wl_subsurface_set_position(mut g.out, sub, small(mut t) - 10, small(mut t) - 10)
+                if t.bool() { scoot.ask.wl_subsurface_set_desync(mut g.out, sub) }
+                scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
+                scoot.ask.wl_surface_commit(mut g.out, s)
+                scoot.ask.wl_surface_commit(mut g.out, over)
+            }
+        }
+        10 => {
+            // Closes a window as toolkits do.
+            let tops = g.ids(.XdgToplevel)
+            if !tops.is_empty() {
+                let top = tops[t.pick(tops.len())]
+                let slot = slot_of(p.w, g, top)
+                let (s, x) = (p.w.clients[g.c].surfaces[slot].id, p.w.clients[g.c].surfaces[slot].xdg)
+                for d in g.ids(.ZxdgToplevelDecorationV1) { if slot_of(p.w, g, d) == slot { scoot.ask.zxdg_toplevel_decoration_v1_destroy(mut g.out, d) } }
+                scoot.ask.xdg_toplevel_destroy(mut g.out, top)
+                scoot.ask.xdg_surface_destroy(mut g.out, x)
+                scoot.ask.wl_surface_destroy(mut g.out, s)
+            }
+        }
+        _ => {
+            let tops = g.ids(.XdgToplevel)
+            if !tops.is_empty() { scoot.ask.xdg_toplevel_set_title(mut g.out, tops[t.pick(tops.len())], name(mut t)) }
+        }
+    }
+    g.say(mut p.w)
+    p.guests[i] = g
+}
+
+/// The user, an agent on the control socket, and the clock.
+priv fn outside(mut p: Play, mut t: std.Tape) {
+    p.time += 7
+    match t.pick(12) {
+        0 | 1 | 2 => p.w.point(p.time, t.pick(420).to_f64(), t.pick(320).to_f64())
+        3 | 4 => p.w.button(p.time, 0x110 + t.pick(2).to_u32(), t.bool())
+        5 => p.w.key(p.time, 30 + t.pick(3).to_u32(), t.bool())
+        6 => p.w.set_mods([t.pick(2).to_u32(), 0, 0, 0])
+        7 => p.w.scroll(p.time, 0.0, t.pick(3).to_f64() * 5.0)
+        8 => p.w.set_scale([60i64, 90, 120, 150, 180, 240, 480][t.pick(7)])
+        9 => p.w.presented(p.time)
+        _ => { let _ = p.w.act(action(mut t, p.w.last_window)) }
+    }
+}
+
+priv fn action(mut t: std.Tape, most: u64) -> scoot_core.Action {
+    let id = scoot_core.WindowId { n: t.pick(most + 2) }
+    let across: scoot_core.Horizontal = if t.bool() { .Left } else { .Right }
+    let upright: scoot_core.Vertical = if t.bool() { .Up } else { .Down }
+    match t.pick(16) {
+        0 | 1 => .FocusColumn { dir: across }
+        2 => .FocusWindow { dir: upright }
+        3 => .FocusWindowId { id }
+        4 => .MoveColumn { dir: across }
+        5 => .ConsumeOrExpel { dir: across }
+        6 => .CycleColumnWidth
+        7 | 8 => .FocusWorkspace { dir: upright }
+        9 => .MoveWindowToWorkspace { dir: upright }
+        10 => .ToggleFullscreen
+        11 => .ToggleMaximize
+        12 => .ToggleFloating
+        13 => .SetFullscreen { id, fullscreen: t.bool() }
+        14 => .MoveFloating { id, x: small(mut t), y: small(mut t) }
+        _ => .CloseFocused
+    }
+}
+
+/// Everything there is to check after a step; empty when all is well.
+priv fn judged(mut p: Play) -> str {
+    let why = fault(p.w)
+    if !why.is_empty() { return why }
+    for i in 0..p.guests.len() {
+        why = p.guests[i].hear(mut p.w)
+        if why.is_empty() { why = mistaken(p.w, p.guests[i]) }
+        if !why.is_empty() { return "client ${i}: ${why}" }
+    }
+    ""
+}
+
+/// Settles, and looks at what only then has to be so.
+priv fn calm(mut p: Play) -> str {
+    p.w.settle()
+    let why = judged(mut p)
+    if why.is_empty() { why = unsettled(p.w) }
+    if !why.is_empty() { return why }
+    for g in p.guests { let wrong = misinformed(p.w, g); if !wrong.is_empty() { return wrong } }
+    // Settled is settled: nothing more is said.
+    p.w.moved = true
+    p.w.relayout = true
+    p.w.settle()
+    for i in 0..p.guests.len() {
+        if p.w.clients[p.guests[i].c].out.bytes.is_empty() { continue }
+        let _ = p.guests[i].hear(mut p.w)
+        let (id, event, _) = p.guests[i].heard[0]
+        return "settled twice, and said more: ${p.guests[i].kind(id)} ${event}"
+    }
+    ""
+}
+
+priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
+    let p = Play { w: World.new(400, 300) }
+    p.w.keymap = 7
+    for i in 0..steps {
+        // One has nothing left, or was shown out: another comes.
+        for k in 0..p.guests.len() {
+            if !p.w.clients[p.guests[k].c].failed && t.pick(150) != 0 { continue }
+            p.w.part(p.guests[k].c)
+            let fd = descriptor(mut p)
+            p.guests[k] = greet(mut p.w, fd)
+        }
+        if p.guests.len() < 2 || p.guests.len() < 3 && t.pick(20) == 0 {
+            let fd = descriptor(mut p)
+            p.guests.push(greet(mut p.w, fd))
+        }
+        let k = t.pick(p.guests.len())
+        let what = t.pick(10)
+        if what < 3 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
+        let why = judged(mut p)
+        if why.is_empty() && t.pick(3) == 0 { why = calm(mut p) }
+        if !why.is_empty() {
+            dbg(why)
+            dbg(i)
+            dbg(what)
+            return false
+        }
+    }
+    // Everyone leaves, and nothing stays behind.
+    for g in p.guests { p.w.part(g.c) }
+    p.w.settle()
+    let kept = p.w.windows.len() + p.w.popups.len() + p.w.layers.len() + p.w.stack.len() + p.w.waiting.len()
+    if kept > 0 || p.w.pools > 0 || p.w.seat.keyboard.is_some() || p.w.seat.pointer.is_some() { dbg("something stayed behind"); return false }
+    let closed: u64 = 0
+    for fd in p.w.closing { if fd > 0 { closed += 1 } }
+    fault(p.w) == "" && closed <= (p.fds - 100).to_u64()
+}
+
+test "polite clients in any order leave nothing wrong" { verify.property(seed: 1, trials: 150) { mut t => walk(mut t, .Good, 150) } }
+
+test "clients that break rules now and then leave nothing wrong" { verify.property(seed: 2, trials: 150) { mut t => walk(mut t, .Mixed, 150) } }
+
+test "clients that ask for nonsense leave nothing wrong" { verify.property(seed: 3, trials: 150) { mut t => walk(mut t, .Bad, 120) } }

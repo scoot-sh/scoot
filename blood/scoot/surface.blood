@@ -1,0 +1,426 @@
+/// Surfaces: what a commit does, and which surface hangs under which.
+namespace scoot.world
+
+pub fn Change.reset(mut x: Change) {
+    x.buffer = .None
+    x.scale = .None
+    x.transform = .None
+    x.damage.clear()
+    x.fine.clear()
+    x.callbacks.clear()
+    x.opaque = .None
+    x.reached = false
+    x.everywhere = false
+    x.input.steps.clear()
+    x.crop = .None
+    x.size = .None
+}
+
+/// Adds a later change to this one. The buffers' holds are the caller's.
+priv fn Change.absorb(mut x: Change, more: Change) {
+    if more.buffer is .Some(_) { x.buffer = more.buffer }
+    if more.scale is .Some(_) { x.scale = more.scale }
+    if more.transform is .Some(_) { x.transform = more.transform }
+    x.damage.append(more.damage)
+    x.fine.append(more.fine)
+    x.callbacks.append_copy(more.callbacks)
+    if more.opaque is .Some(r) { x.opaque = .Some(r) }
+    if more.reached {
+        x.reached = true
+        x.everywhere = more.everywhere
+        x.input.become(more.input)
+    }
+    if more.crop is .Some(_) { x.crop = more.crop }
+    if more.size is .Some(_) { x.size = more.size }
+}
+
+pub fn World.create_surface(mut w: World, c: u32, id: u32, version: u32) {
+    let s: u64 = 0
+    while s < w.clients[c].surfaces.len() && w.clients[c].surfaces[s].live { s += 1 }
+    if s == MAX_SURFACES { w.full(c, "surfaces"); return }
+    w.claim(c, id, .WlSurface, version, s.to_u32())
+    w.last_key += 1
+    let new = Surface { live: true, id, key: w.last_key }
+    if s == w.clients[c].surfaces.len() { w.clients[c].surfaces.push(move new) } else { w.clients[c].surfaces[s] = new }
+    // 1 is what every client takes for granted.
+    if w.whole_scale() != 1 { w.tell_scale(c, s.to_u32()) }
+}
+
+pub fn World.create_region(mut w: World, c: u32, id: u32, version: u32) {
+    let r: u64 = 0
+    while r < w.clients[c].regions.len() && w.clients[c].regions[r].live { r += 1 }
+    if r == MAX_SURFACES { w.full(c, "regions"); return }
+    w.claim(c, id, .WlRegion, version, r.to_u32())
+    if r == w.clients[c].regions.len() { w.clients[c].regions.push(Region { live: true }) } else { w.clients[c].regions[r].live = true }
+}
+
+pub fn World.region_request(mut w: World, c: u32, id: u32, r: u32, request: scoot.wl_region.Request) {
+    match request {
+        .Destroy => {
+            w.retire(c, id)
+            w.clients[c].regions[r].live = false
+            w.clients[c].regions[r].steps.clear()
+        }
+        .Add { x, y, width, height } => w.clients[c].regions[r].take(Step { rect: rect_of(x, y, width, height), adds: true })
+        .Subtract { x, y, width, height } => w.clients[c].regions[r].take(Step { rect: rect_of(x, y, width, height), adds: false })
+    }
+}
+
+/// A rectangle argument; a negative size is an empty one.
+pub fn rect_of(x: i32, y: i32, w: i32, h: i32) -> Rect { Rect.sized(x.to_i64(), y.to_i64(), w.to_i64(), h.to_i64()) }
+
+pub fn World.surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_surface.Request) {
+    match r {
+        .Destroy => {
+            if w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].shell != 0 { w.fail(c, id, scoot.wl_surface.ERROR_DEFUNCT_ROLE_OBJECT, "its role object is still there"); return }
+            w.retire(c, id)
+            drop_surface(mut w, c, s)
+        }
+        .Attach { buffer, x, y } => {
+            if w.version(c, id) >= 5 && (x != 0 || y != 0) { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_OFFSET, "attach takes no offset"); return }
+            w.clients[c].surfaces[s].pending.buffer = .Some(buffer.slot)
+        }
+        .Damage { x, y, width, height } => w.clients[c].surfaces[s].pending.damage.add(rect_of(x, y, width, height))
+        .DamageBuffer { x, y, width, height } => w.clients[c].surfaces[s].pending.fine.add(rect_of(x, y, width, height))
+        .Frame { callback } => {
+            w.claim(c, callback, .WlCallback, 1, s)
+            w.clients[c].surfaces[s].pending.callbacks.push(callback)
+        }
+        .SetOpaqueRegion { region_ } => {
+            let solid = if region_.id == 0 { Rect {} } else { w.clients[c].regions[region_.slot].solid() }
+            w.clients[c].surfaces[s].pending.opaque = .Some(solid)
+        }
+        .SetInputRegion { region_ } => {
+            w.clients[c].surfaces[s].pending.reached = true
+            w.clients[c].surfaces[s].pending.everywhere = region_.id == 0
+            w.clients[c].surfaces[s].pending.input.steps.clear()
+            if region_.id != 0 {
+                for i in 0..w.clients[c].regions[region_.slot].steps.len() {
+                    let step = w.clients[c].regions[region_.slot].steps[i]
+                    w.clients[c].surfaces[s].pending.input.steps.push(step)
+                }
+            }
+        }
+        .Commit => commit(mut w, c, s)
+        .SetBufferTransform { transform } => if transform < 0 || transform > 7 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_TRANSFORM, "no such transform") } else { w.clients[c].surfaces[s].pending.transform = .Some(transform) }
+        .SetBufferScale { scale } => if scale <= 0 { w.fail(c, id, scoot.wl_surface.ERROR_INVALID_SCALE, "no such scale") } else { w.clients[c].surfaces[s].pending.scale = .Some(scale.to_i64()) }
+        // Only for surfaces that are placed by where they were.
+        .Offset { .. } => {}
+        // Not offered: the version we announce has no such request.
+        .GetRelease { .. } => {}
+    }
+}
+
+pub fn World.is_synced(w: World, c: u32, s: u32) -> bool {
+    let at = s
+    while w.clients[c].surfaces[at].role is .Subsurface && w.clients[c].surfaces[at].parent != NONE {
+        if w.clients[c].surfaces[at].sync { return true }
+        at = w.clients[c].surfaces[at].parent
+    }
+    false
+}
+
+// Blood 0.0.20 refuses some reads two fields deep in an indexed place
+// ("BorrowedDef"); through a function they pass.
+priv fn cached_buffer(x: Surface) -> u32 { x.cached.brings() }
+
+priv fn commit(mut w: World, c: u32, s: u32) {
+    w.commits += 1
+    if !w.shell_allows(c, s) { return }
+    let change = std.mem.replace(mut w.clients[c].surfaces[s].pending, Change {})
+    // The content held here, or in the cache, keeps its buffer from reuse.
+    let brings = change.brings()
+    if brings != NONE { w.clients[c].buffers[brings].shown += 1 }
+    if w.is_synced(c, s) {
+        if change.buffer is .Some(_) {
+            let old = cached_buffer(w.clients[c].surfaces[s])
+            w.let_go(c, old)
+        }
+        w.clients[c].surfaces[s].cached.absorb(change)
+        w.clients[c].surfaces[s].held = true
+        if w.clients[c].surfaces[s].cached.callbacks.len() > MAX_CALLBACKS { w.full(c, "frame callbacks") }
+    } else { apply(mut w, c, s, change) }
+    // Its memory serves the next commit.
+    change.reset()
+    w.clients[c].surfaces[s].pending = change
+}
+
+/// Waiting on one surface; no client needs more than one a commit.
+const MAX_CALLBACKS: u64 = 1024
+
+/// The surface's size in its own coordinates.
+pub fn World.size(w: World, c: u32, s: u32) -> Extent {
+    let b = w.clients[c].surfaces[s].buffer
+    if b == NONE { return Extent {} }
+    if w.clients[c].surfaces[s].size is .Some(e) { return e }
+    if w.clients[c].surfaces[s].crop is .Some(k) { return Extent { w: k.w / 256, h: k.h / 256 } }
+    w.natural(c, s)
+}
+
+/// The size of its buffer, turned and scaled.
+pub fn World.natural(w: World, c: u32, s: u32) -> Extent {
+    let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]
+    let scale = w.clients[c].surfaces[s].scale
+    if w.clients[c].surfaces[s].transform % 2 == 1 { Extent { w: b.height / scale, h: b.width / scale } } else { Extent { w: b.width / scale, h: b.height / scale } }
+}
+
+/// A viewport must lie in the buffer it shows.
+priv fn viewport_fits(mut w: World, c: u32, s: u32) -> bool {
+    let id = w.clients[c].surfaces[s].viewport
+    let .Some(k) = w.clients[c].surfaces[s].crop else { return true }
+    if id == 0 || w.clients[c].surfaces[s].buffer == NONE { return true }
+    let all = w.natural(c, s)
+    if k.x + k.w > all.w * 256 || k.y + k.h > all.h * 256 {
+        w.fail(c, id, scoot.wp_viewport.ERROR_OUT_OF_BUFFER, "the source is not all in the buffer")
+        return false
+    }
+    if w.clients[c].surfaces[s].size is .None && (k.w % 256 != 0 || k.h % 256 != 0) {
+        w.fail(c, id, scoot.wp_viewport.ERROR_BAD_SIZE, "no destination, and the source is no whole size")
+        return false
+    }
+    true
+}
+
+/// Makes a change what the surface shows.
+priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
+    let before = w.size(c, s)
+    let old = w.clients[c].surfaces[s].buffer
+    if change.scale is .Some(n) { w.clients[c].surfaces[s].scale = n }
+    if change.transform is .Some(t) { w.clients[c].surfaces[s].transform = t }
+    if change.opaque is .Some(r) { w.clients[c].surfaces[s].opaque = r }
+    if change.reached {
+        w.clients[c].surfaces[s].everywhere = change.everywhere
+        w.clients[c].surfaces[s].input.become(change.input)
+    }
+    if change.crop is .Some(k) { w.clients[c].surfaces[s].crop = k }
+    if change.size is .Some(e) { w.clients[c].surfaces[s].size = e }
+    if change.buffer is .Some(b) {
+        w.clients[c].surfaces[s].buffer = b
+        w.let_go(c, old)
+    }
+    if !viewport_fits(mut w, c, s) { return }
+    let now = w.clients[c].surfaces[s].buffer
+    if before != w.size(c, s) || (old == NONE) != (now == NONE) || change.reached { w.moved = true }
+    if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) || change.crop is .Some(_) || change.size is .Some(_) || change.scale is .Some(_) || change.transform is .Some(_) { w.changed = true }
+    w.clients[c].surfaces[s].damage.append(change.damage)
+    w.clients[c].surfaces[s].fine.append(change.fine)
+    if change.callbacks.len() > 0 { wait(mut w, c, s, change.callbacks) }
+    apply_children(mut w, c, s)
+    w.shell_commit(c, s)
+}
+
+priv fn wait(mut w: World, c: u32, s: u32, callbacks: Vec<u32>) {
+    w.clients[c].surfaces[s].callbacks.append_copy(callbacks)
+    if w.clients[c].surfaces[s].callbacks.len() > MAX_CALLBACKS { w.full(c, "frame callbacks") }
+    if !w.clients[c].surfaces[s].waiting {
+        w.clients[c].surfaces[s].waiting = true
+        w.waiting.push(Spot { client: c, surface: s })
+    }
+    w.ticking = true
+}
+
+/// Subsurfaces' places, order and held commits count from their parent's
+/// commit. No deeper than `MAX_DEPTH`.
+priv fn apply_children(mut w: World, c: u32, s: u32) {
+    if w.clients[c].surfaces[s].reordered {
+        w.clients[c].surfaces[s].reordered = false
+        let next = std.mem.replace(mut w.clients[c].surfaces[s].next_children, [])
+        w.clients[c].surfaces[s].children.clear()
+        w.clients[c].surfaces[s].children.append_copy(next)
+        w.clients[c].surfaces[s].next_children = next
+        w.clients[c].surfaces[s].below = w.clients[c].surfaces[s].next_below
+        w.moved = true
+    }
+    for i in 0..w.clients[c].surfaces[s].children.len() {
+        let child = w.clients[c].surfaces[s].children[i]
+        let (x, y) = (w.clients[c].surfaces[child].next_x, w.clients[c].surfaces[child].next_y)
+        if x != w.clients[c].surfaces[child].x || y != w.clients[c].surfaces[child].y {
+            w.clients[c].surfaces[child].x = x
+            w.clients[c].surfaces[child].y = y
+            w.moved = true
+        }
+        if w.clients[c].surfaces[child].held && w.is_synced(c, child) { flush_cache(mut w, c, child) }
+    }
+}
+
+priv fn flush_cache(mut w: World, c: u32, s: u32) {
+    w.clients[c].surfaces[s].held = false
+    let held = std.mem.replace(mut w.clients[c].surfaces[s].cached, Change {})
+    apply(mut w, c, s, held)
+    held.reset()
+    w.clients[c].surfaces[s].cached = held
+}
+
+/// Shows nothing from now on, without a commit.
+pub fn World.release_content(mut w: World, c: u32, s: u32) {
+    let old = w.clients[c].surfaces[s].buffer
+    w.clients[c].surfaces[s].buffer = NONE
+    w.let_go(c, old)
+    w.moved = true
+}
+
+priv fn drop_callbacks(mut w: World, c: u32, ids: Vec<u32>) { for id in ids { w.retire(c, id) } }
+
+priv fn drop_surface(mut w: World, c: u32, s: u32) {
+    leave_parent(mut w, c, s)
+    let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
+    for i in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[i].parent == s { w.clients[c].surfaces[i].parent = NONE } }
+    for id in [gone.sub, gone.viewport, gone.fraction] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
+    w.let_go(c, gone.buffer)
+    w.let_go(c, gone.cached.brings())
+    drop_callbacks(mut w, c, gone.callbacks)
+    drop_callbacks(mut w, c, gone.pending.callbacks)
+    drop_callbacks(mut w, c, gone.cached.callbacks)
+    if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
+    w.seat.forget(Spot { client: c, surface: s })
+    w.moved = true
+}
+
+// Subsurfaces.
+
+priv fn take_out(mut from: Vec<u32>, mut below: u64, s: u32) {
+    let .Some(at) = from.find_index({ k => k == s }) else { return }
+    if at < below { below -= 1 }
+    let _ = from.try_remove(at)
+}
+
+priv fn leave_parent(mut w: World, c: u32, s: u32) {
+    let parent = w.clients[c].surfaces[s].parent
+    if parent == NONE { return }
+    let below = w.clients[c].surfaces[parent].below
+    take_out(mut w.clients[c].surfaces[parent].children, mut below, s)
+    w.clients[c].surfaces[parent].below = below
+    let next = w.clients[c].surfaces[parent].next_below
+    take_out(mut w.clients[c].surfaces[parent].next_children, mut next, s)
+    w.clients[c].surfaces[parent].next_below = next
+    w.clients[c].surfaces[s].parent = NONE
+    w.moved = true
+}
+
+/// How many levels of subsurfaces hang under `s`.
+priv fn height_of(w: World, c: u32, s: u32) -> u64 {
+    let most: u64 = 0
+    for child in w.clients[c].surfaces[s].next_children { most = std.num.max(most, height_of(w, c, child) + 1) }
+    most
+}
+
+pub fn World.get_subsurface(mut w: World, c: u32, factory: u32, id: u32, s: u32, parent: u32) {
+    let role = w.clients[c].surfaces[s].role
+    if !(role is .Bare | .Subsurface) || w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].sub != 0 {
+        w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_SURFACE, "the surface has a role")
+        return
+    }
+    let depth: u64 = 1
+    let at = parent
+    while at != NONE {
+        if at == s { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT, "a surface cannot be its own parent"); return }
+        depth += 1
+        at = w.clients[c].surfaces[at].parent
+    }
+    if depth + height_of(w, c, s) > MAX_DEPTH { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT, "subsurfaces too deep"); return }
+    let version = w.version(c, factory)
+    w.claim(c, id, .WlSubsurface, version, s)
+    w.clients[c].surfaces[s].role = .Subsurface
+    w.clients[c].surfaces[s].sub = id
+    w.clients[c].surfaces[s].parent = parent
+    w.clients[c].surfaces[s].sync = true
+    w.clients[c].surfaces[s].x = 0
+    w.clients[c].surfaces[s].y = 0
+    w.clients[c].surfaces[s].next_x = 0
+    w.clients[c].surfaces[s].next_y = 0
+    w.clients[c].surfaces[parent].next_children.push(s)
+    w.clients[c].surfaces[parent].reordered = true
+}
+
+pub fn World.subsurface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_subsurface.Request) {
+    if r is .Destroy {
+        w.retire(c, id)
+        if s != NONE {
+            leave_parent(mut w, c, s)
+            w.clients[c].surfaces[s].sub = 0
+        }
+        return
+    }
+    // Its surface or its parent is gone: nothing left to ask of it.
+    if s == NONE || w.clients[c].surfaces[s].parent == NONE { return }
+    match r {
+        .Destroy => {}
+        .SetPosition { x, y } => {
+            w.clients[c].surfaces[s].next_x = x.to_i64()
+            w.clients[c].surfaces[s].next_y = y.to_i64()
+        }
+        .PlaceAbove { sibling } => reorder(mut w, c, id, s, sibling.slot, true)
+        .PlaceBelow { sibling } => reorder(mut w, c, id, s, sibling.slot, false)
+        .SetSync => w.clients[c].surfaces[s].sync = true
+        .SetDesync => {
+            w.clients[c].surfaces[s].sync = false
+            if w.clients[c].surfaces[s].held && !w.is_synced(c, s) { flush_cache(mut w, c, s) }
+        }
+    }
+}
+
+/// Puts `s` just above or below a sibling or its parent, from the parent's
+/// next commit on.
+priv fn reorder(mut w: World, c: u32, id: u32, s: u32, other: u32, above: bool) {
+    let parent = w.clients[c].surfaces[s].parent
+    let is_sibling = other != s && w.clients[c].surfaces[other].parent == parent
+    if other != parent && !is_sibling { w.fail(c, id, scoot.wl_subsurface.ERROR_BAD_SURFACE, "not a sibling"); return }
+    let below = w.clients[c].surfaces[parent].next_below
+    take_out(mut w.clients[c].surfaces[parent].next_children, mut below, s)
+    let sibling = w.clients[c].surfaces[parent].next_children.find_index({ k => k == other }) ?? 0
+    let at = if other == parent { below } else { sibling + (if above { 1 } else { 0 }) }
+    // Beside a sibling under the parent, or just under the parent itself.
+    let under = if other == parent { !above } else { sibling < below }
+    w.clients[c].surfaces[parent].next_children.insert_copy(at, s) ?? ()
+    w.clients[c].surfaces[parent].next_below = below + (if under { 1 } else { 0 })
+    w.clients[c].surfaces[parent].reordered = true
+}
+
+// Viewports and fractional scale.
+
+pub fn World.get_viewport(mut w: World, c: u32, factory: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].viewport != 0 { w.fail(c, factory, scoot.wp_viewporter.ERROR_VIEWPORT_EXISTS, "it has a viewport"); return }
+    w.claim(c, id, .WpViewport, 1, s)
+    w.clients[c].surfaces[s].viewport = id
+}
+
+pub fn World.viewport_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp_viewport.Request) {
+    if r is .Destroy {
+        w.retire(c, id)
+        if s == NONE { return }
+        w.clients[c].surfaces[s].viewport = 0
+        set_crop(mut w.clients[c].surfaces[s].pending, .None)
+        set_size(mut w.clients[c].surfaces[s].pending, .None)
+        return
+    }
+    if s == NONE { w.fail(c, id, scoot.wp_viewport.ERROR_NO_SURFACE, "its surface is gone"); return }
+    match r {
+        .Destroy => {}
+        .SetSource { x, y, width, height } => {
+            if x == -256 && y == -256 && width == -256 && height == -256 { set_crop(mut w.clients[c].surfaces[s].pending, .None); return }
+            if x < 0 || y < 0 || width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such source"); return }
+            set_crop(mut w.clients[c].surfaces[s].pending, .Some(Crop { x: x.to_i64(), y: y.to_i64(), w: width.to_i64(), h: height.to_i64() }))
+        }
+        .SetDestination { width, height } => {
+            if width == -1 && height == -1 { set_size(mut w.clients[c].surfaces[s].pending, .None); return }
+            if width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such destination"); return }
+            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: width.to_i64(), h: height.to_i64() }))
+        }
+    }
+}
+
+priv fn set_crop(mut x: Change, crop: Option<Crop>) {
+    x.crop = .Some(crop)
+}
+
+priv fn set_size(mut x: Change, size: Option<Extent>) {
+    x.size = .Some(size)
+}
+
+pub fn World.get_fraction(mut w: World, c: u32, factory: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].fraction != 0 { w.fail(c, factory, scoot.wp_fractional_scale_manager_v1.ERROR_FRACTIONAL_SCALE_EXISTS, "it is told already"); return }
+    w.claim(c, id, .WpFractionalScaleV1, 1, s)
+    w.clients[c].surfaces[s].fraction = id
+    let (to, scale) = (w.to(c, id), w.scale.to_u32())
+    scoot.wp_fractional_scale_v1.send_preferred_scale(mut w.clients[c].out, to, scale)
+}

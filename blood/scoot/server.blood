@@ -1,0 +1,348 @@
+/// The sockets and the clock around the world: who is heard, when a frame is
+/// drawn, who is cut off.
+namespace scoot.server
+
+/// A client's end of the socket.
+struct Line {
+    fd: i32 = -1
+    input: Vec<u8> = []
+    have: u64 = 0
+    /// Descriptors no request has taken yet.
+    fds: Vec<i32> = []
+    sent: u64 = 0
+    /// The socket is full: wait until the client has read some.
+    stuck: bool = false
+}
+
+pub struct Server {
+    pub world: scoot.world.World
+    pub painter: scoot.paint.Painter
+    pub desk: scoot.desk.Desk
+    priv keyboard: scoot.keys.Keyboard
+    priv lines: Vec<Line> = []
+    priv message: scoot.sys.Message
+    priv listener: i32
+    priv drawn_ns: u64 = 0
+    /// Accepting failed: leave the listener alone until then.
+    priv deaf_until: u64 = 0
+    priv commits: u64 = 0
+    priv last_commit_ns: u64 = 0
+    /// Commands started here, until they end.
+    priv children: Vec<scootkit.proc.Child> = []
+    /// What they are told of us.
+    priv told: Vec<str> = []
+    pub quit: bool = false
+}
+
+pub struct Refused { pub why: str }
+
+/// More than any one message; libwayland's own limit is 4096.
+const INPUT: u64 = 16_384
+const FRAME_NS: u64 = 16_666_667
+/// Descriptors for all but pools: clients, sockets, what the system wants.
+const SPARE_FDS: u64 = 160
+const MAX_CHILDREN: u64 = 64
+
+pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc } fails { Refused, std.os.Errno } {
+    let files = scoot.sys.prepare()
+    scoot.sys.survive_sigbus()?
+    let keyboard = try { scoot.keys.Keyboard.open()? } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
+    let text = std.bytes.of_str(keyboard.text)
+    text.push_byte(0)
+    let world = scoot.world.World.new(width, height)
+    world.most_pools = std.num.clamp(files.saturating_sub(SPARE_FDS), 16, scoot.sys.PLACES).to_u32()
+    world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
+    world.keymap = scoot.sys.sealed(text)?
+    world.keymap_size = text.len().to_u32()
+    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told }
+}
+
+/// Waits for something to happen, for `extra` (-1: none) to be readable, or
+/// for the next frame's time; does it all. True when `extra` can be read.
+pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+    // First, so what the last turn or a typed key has to say goes out now.
+    s.world.settle()
+    s.settle()
+    s.desk.tell(s.world)
+    let now = std.perf.now_ns()
+    waits.clear()
+    let _ = waits.add(if s.deaf_until > now { -1 } else { s.listener }, 1)
+    let _ = waits.add(extra, 1)
+    let known = s.lines.len()
+    for i in 0..known { let _ = waits.add(s.lines[i].fd, if s.lines[i].stuck { 5 } else { 1 }) }
+    s.desk.wait(mut waits)
+    let until: u64 = std.u64.MAX
+    if s.world.changed || s.world.ticking { until = s.drawn_ns + FRAME_NS }
+    if s.deaf_until > now { until = std.num.min(until, s.deaf_until) }
+    until = std.num.min(until, s.desk.due(now, s.last_commit_ns))
+    // Commands that end are let go of now and then.
+    if s.children.len() > 0 { until = std.num.min(until, now + 1_000_000_000) }
+    let timeout: i32 = if until == std.u64.MAX { -1 } else if until <= now { 0 } else { ((std.num.min(until - now, 60_000_000_000) + 999_999) / 1_000_000).to_i32() }
+    waits.wait(timeout)
+    if waits.ready(0) != 0 { s.accept() }
+    for i in 0..known { if waits.ready(i + 2) & 0x19 != 0 { s.hear(i) } }
+    // Requests after what clients said, so an answer is of the newest state.
+    s.world.settle()
+    s.serve(waits)
+    s.tick()
+    if s.children.len() > 0 { reap(mut s.children) }
+    waits.ready(1) != 0
+}
+
+/// Draws when a frame is due.
+priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys } {
+    let now = std.perf.now_ns()
+    if s.world.commits != s.commits {
+        s.commits = s.world.commits
+        s.last_commit_ns = now
+    }
+    if !(s.world.changed || s.world.ticking) || s.drawn_ns + FRAME_NS > now { return }
+    s.world.settle()
+    if s.world.changed { s.painter.draw(mut s.world) }
+    s.world.presented(millis(now))
+    s.drawn_ns = now
+}
+
+priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }
+
+priv fn reap(mut children: Vec<scootkit.proc.Child>) needs { std.os.Libc, scootkit.sys.Sys } {
+    let i = children.len()
+    while i > 0 {
+        i -= 1
+        if children[i].over(false) is .Some(_) { let _ = children.try_remove(i) }
+    }
+}
+
+pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+    if s.children.len() >= MAX_CHILDREN { return "too many commands are running" }
+    try {
+        s.children.push(scootkit.proc.start(argv, s.told, false)?)
+        ""
+    } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
+}
+
+priv fn Server.accept(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+    let listener = std.os.from_raw(s.listener)
+    let fd = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move listener)
+    if fd < 0 {
+        // Out of descriptors, likely: asking again at once would spin.
+        s.deaf_until = std.perf.now_ns() + 100_000_000
+        return
+    }
+    let _ = s.take(fd)
+}
+
+/// Takes in a client on the connected socket `fd`; `NONE` when there is no
+/// room for it.
+pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, std.os.Libc } {
+    let c = s.world.join(scoot.sys.pid_of(fd))
+    if c == scoot.world.NONE { scoot.sys.close(fd); return c }
+    while s.lines.len() <= c.to_u64() { s.lines.push(Line {}) }
+    s.lines[c] = Line { fd, input: Vec.zeroed_u8(INPUT) }
+    c
+}
+
+/// Reads once from client `i` and does every whole request that is in.
+priv fn Server.hear(mut s: Server, i: u64) needs { scoot.sys.Sys, std.os.Libc } {
+    let c = i.to_u32()
+    let have = s.lines[i].have
+    let fd = s.lines[i].fd
+    if fd < 0 { return }
+    let got: i64 = try {
+        s.message.receive(fd, mut s.lines[i].input.slice_mut(have, INPUT), mut s.lines[i].fds)?.to_i64()
+    } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+    if got <= 0 { s.hang_up(i); return }
+    have += got.to_u64()
+    let at: u64 = 0
+    while have - at >= 8 {
+        let head = std.bytes.load_u32_le(s.lines[i].input, at + 4)
+        let size = (head >> 16).to_u64()
+        if size < 8 || size % 4 != 0 || size > INPUT { s.world.fail(c, 1, scoot.wl_display.ERROR_INVALID_METHOD, "a message has an impossible size"); break }
+        if have - at < size { break }
+        let object = std.bytes.load_u32_le(s.lines[i].input, at)
+        s.world.request(c, object, head & 0xffff, s.lines[i].input.view_range(at + 8, at + size), mut s.lines[i].fds)
+        if s.world.clients[c].failed { break }
+        at += size
+    }
+    s.lines[i].input.copy_within(0, at, have - at)
+    s.lines[i].have = have - at
+    if s.lines[i].fds.len() > 28 { s.world.fail(c, 1, scoot.wl_display.ERROR_INVALID_METHOD, "descriptors nobody asked for") }
+}
+
+/// Sends what waits, cuts off who must go, closes what is done with.
+priv fn Server.settle(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+    for i in 0..s.lines.len() {
+        if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
+        let gone = !s.flush(i)
+        if gone || s.world.clients[i].failed { s.hang_up(i) }
+    }
+    for fd in s.world.closing {
+        s.painter.forget(fd)
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    s.world.closing.clear()
+}
+
+/// False when the client is gone or hopelessly behind.
+priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys } {
+    let at = s.lines[i].sent
+    let end = s.world.clients[i].out.bytes.len()
+    let next: u64 = 0
+    // Descriptors already on their way.
+    while next < s.world.clients[i].out.passed.len() && s.world.clients[i].out.passed[next].at < at { next += 1 }
+    while at < end {
+        let to = end
+        let fd = -1
+        if next < s.world.clients[i].out.passed.len() {
+            let p = s.world.clients[i].out.passed[next]
+            if p.at == at {
+                fd = p.fd
+                if next + 1 < s.world.clients[i].out.passed.len() { to = s.world.clients[i].out.passed[next + 1].at }
+            } else { to = p.at }
+        }
+        let sent: i64 = try {
+            s.message.send(s.lines[i].fd, s.world.clients[i].out.bytes.view_range(at, to), fd)?.to_i64()
+        } catch { std.os.Errno { code } => if code == std.os.EINTR { continue } else if code == std.os.EAGAIN { 0 } else { return false } }
+        if sent == 0 { break }
+        if fd >= 0 { next += 1 }
+        at += sent.to_u64()
+    }
+    s.lines[i].stuck = at < end
+    if at == end {
+        s.world.clients[i].out.bytes.clear()
+        s.world.clients[i].out.passed.clear()
+        s.lines[i].sent = 0
+        return !s.world.clients[i].out.over
+    }
+    s.lines[i].sent = at
+    if at >= 65_536 {
+        s.world.clients[i].out.bytes.copy_within(0, at, end - at)
+        s.world.clients[i].out.bytes.truncate(end - at)
+        let kept: Vec<scoot.wire.Passed> = []
+        for p in s.world.clients[i].out.passed { if p.at >= at { kept.push(scoot.wire.Passed { at: p.at - at, fd: p.fd }) } }
+        s.world.clients[i].out.passed = kept
+        s.lines[i].sent = 0
+    }
+    !s.world.clients[i].out.over
+}
+
+priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
+    if s.lines[i].fd < 0 { return }
+    scoot.sys.close(s.lines[i].fd)
+    for fd in s.lines[i].fds { if fd >= 0 { scoot.sys.close(fd) } }
+    s.lines[i] = Line {}
+    s.world.part(i.to_u32())
+}
+
+/// Sees everyone off and lets go of every descriptor.
+pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+    for i in 0..s.lines.len() { s.hang_up(i) }
+    for fd in s.world.closing {
+        s.painter.forget(fd)
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    s.world.closing.clear()
+    s.painter.close()
+    scoot.sys.close(s.world.keymap)
+    if s.listener >= 0 { scoot.sys.close(s.listener) }
+    s.desk.close()
+}
+
+// What the control socket asks for.
+
+/// Hears the control clients and answers them.
+priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+    s.desk.hear(waits)
+    let out: Vec<u8> = []
+    while s.desk.next() is .Some(asked) {
+        out.clear()
+        let request = try { scoot.ipc.parse(asked.line)? } catch {
+            scoot.ipc.Refused { why } => {
+                scoot.ipc.error(mut out, why)
+                s.desk.answer(asked.from, out)
+                continue
+            }
+        }
+        if s.desk.takes(asked.from, request, mut out) { s.desk.answer(asked.from, out); continue }
+        let why = s.obey(request, mut out)
+        if !why.is_empty() { scoot.ipc.error(mut out, why) } else if out.is_empty() { scoot.ipc.ok(mut out) }
+        s.desk.answer(asked.from, out)
+    }
+    s.desk.finish(std.perf.now_ns(), s.last_commit_ns)
+}
+
+/// Does one request. Returns why not, or nothing; an answer other than "ok"
+/// is in `out`.
+priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys } {
+    let time = millis(std.perf.now_ns())
+    match r {
+        .Version => scoot.ipc.version(mut out)
+        .Outputs => scoot.ipc.outputs(mut out, s.world)
+        .Windows => scoot.ipc.windows(mut out, s.world)
+        .Locked => scoot.ipc.locked(mut out)
+        .Act { action } => {
+            let effect = s.world.act(action.clone())
+            s.world.settle()
+            if effect is .Some(asked) {
+                match asked {
+                    .Spawn { command } => return s.start(command)
+                    .Quit => { s.quit = true }
+                    .Close { .. } | .ShowKeymap => {}
+                }
+            }
+        }
+        .FocusRecent { n } => {
+            let id: u64 = 0
+            for i in 0..s.world.windows.len() { if s.world.rank(i) == n { id = s.world.windows[i].id } }
+            let _ = s.world.act(.FocusWindowId { id: scoot_core.WindowId { n: id } })
+            s.world.settle()
+        }
+        .Screenshot { output, cursor } => {
+            if output is .Some(id) && id != 1 { return "output ${id} cannot be captured: this session has no such output" }
+            let png = s.painter.png(mut s.world, cursor)
+            scoot.ipc.screenshot(mut out, s.world, png)
+        }
+        .PointerMove { x, y } => s.world.point(time, x, y)
+        .PointerButton { button, pressed } => s.world.button(time, button, pressed)
+        .Click { x, y, button } => {
+            s.world.point(time, x, y)
+            s.world.button(time, button, true)
+            s.world.button(time, button, false)
+        }
+        .Scroll { dx, dy } => s.world.scroll(time, dx, dy)
+        .Key { keys } => {
+            let chord = try { s.keyboard.chord(keys)? } catch { scoot.keys.NoSuchKey { why } => return why }
+            s.play(chord)
+        }
+        .Type { text } => for c in text.chars() {
+            let .Some(chord) = s.keyboard.typing(c) else {
+                let named = ""
+                std.text.push_char(mut named, c)
+                return "no key for `${named}` in this layout"
+            }
+            s.play(chord)
+        }
+        .OutputScale { output, scale } => {
+            if output != "1" && output != "headless" { return "no such output: ${output}" }
+            s.world.set_scale(scoot.world.round((scale ?? 1.0) * 120.0))
+            s.world.settle()
+        }
+        // `Desk.takes` has these.
+        .WaitIdle { .. } | .Subscribe { .. } => {}
+    }
+    ""
+}
+
+/// Presses a key with its modifiers and lets go of them all.
+priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { scoot.keys.Xkb } {
+    for i in 0..c.n { s.press(c.held[i], true) }
+    s.press(c.key, true)
+    s.press(c.key, false)
+    for i in 0..c.n { s.press(c.held[c.n - 1 - i], false) }
+}
+
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { scoot.keys.Xkb } {
+    s.world.key(millis(std.perf.now_ns()), key, down)
+    s.world.set_mods(s.keyboard.press(key, down))
+}

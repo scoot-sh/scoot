@@ -1,0 +1,31 @@
+/// gen XML_DIR OUT_DIR: one source file for each protocol, one with all kinds
+/// of object, and one for the tests.
+namespace scoot_protocols
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: scoot-protocols XML_DIR OUT_DIR")
+        return 2
+    }
+    let why: str = try {
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list(args[0])? { if e.name.ends_with(".xml") { names.push(e.name.clone()) } }
+        names.sort()
+        let all: Vec<Protocol> = []
+        for name in names {
+            let p = parse(std.sys.Fs.read("${args[0]}/${name}")?)?
+            std.sys.write_text("${args[1]}/${p.name}.blood", code(name, p))?
+            all.push(move p)
+        }
+        std.sys.write_text("${args[1]}/kinds.blood", kinds(all))?
+        std.sys.write_text("${args[1]}/ask_tests.blood", client(all))?
+        ""
+    } catch {
+        Unusable { why } => why
+        std.sys.IoError { .. } => "cannot read or write"
+    }
+    if why.is_empty() { return 0 }
+    std.sys.Stdio.eprintln("scoot-protocols: ${why}")
+    1
+}

@@ -1,0 +1,176 @@
+// Made from xml/ext-workspace-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.ext_workspace_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Commit
+    Stop
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Commit
+        1 => .Stop
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_workspace_group(mut out: scoot.wire.Out, to: scoot.wire.To, workspace_group: u32) {
+    out.begin(to.id, 0)
+    out.uint(workspace_group)
+    out.end()
+}
+
+pub fn send_workspace(mut out: scoot.wire.Out, to: scoot.wire.To, workspace: u32) {
+    out.begin(to.id, 1)
+    out.uint(workspace)
+    out.end()
+}
+
+pub fn send_done(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 2)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 3)
+    out.end()
+}
+
+namespace scoot.ext_workspace_group_handle_v1
+
+pub const VERSION: u32 = 1
+pub const GROUP_CAPABILITIES_CREATE_WORKSPACE: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    CreateWorkspace { workspace: scoot.wire.Span }
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .CreateWorkspace { workspace: m.text(body)? }
+        1 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_capabilities(mut out: scoot.wire.Out, to: scoot.wire.To, capabilities: u32) {
+    out.begin(to.id, 0)
+    out.uint(capabilities)
+    out.end()
+}
+
+pub fn send_output_enter(mut out: scoot.wire.Out, to: scoot.wire.To, output: u32) {
+    out.begin(to.id, 1)
+    out.uint(output)
+    out.end()
+}
+
+pub fn send_output_leave(mut out: scoot.wire.Out, to: scoot.wire.To, output: u32) {
+    out.begin(to.id, 2)
+    out.uint(output)
+    out.end()
+}
+
+pub fn send_workspace_enter(mut out: scoot.wire.Out, to: scoot.wire.To, workspace: u32) {
+    out.begin(to.id, 3)
+    out.uint(workspace)
+    out.end()
+}
+
+pub fn send_workspace_leave(mut out: scoot.wire.Out, to: scoot.wire.To, workspace: u32) {
+    out.begin(to.id, 4)
+    out.uint(workspace)
+    out.end()
+}
+
+pub fn send_removed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 5)
+    out.end()
+}
+
+namespace scoot.ext_workspace_handle_v1
+
+pub const VERSION: u32 = 1
+pub const STATE_ACTIVE: u32 = 1
+pub const STATE_URGENT: u32 = 2
+pub const STATE_HIDDEN: u32 = 4
+pub const WORKSPACE_CAPABILITIES_ACTIVATE: u32 = 1
+pub const WORKSPACE_CAPABILITIES_DEACTIVATE: u32 = 2
+pub const WORKSPACE_CAPABILITIES_REMOVE: u32 = 4
+pub const WORKSPACE_CAPABILITIES_ASSIGN: u32 = 8
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    Activate
+    Deactivate
+    Assign { workspace_group: scoot.wire.Ref }
+    Remove
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .Activate
+        2 => .Deactivate
+        3 => .Assign { workspace_group: m.object(body, table, .ExtWorkspaceGroupHandleV1)? }
+        4 => .Remove
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_id(mut out: scoot.wire.Out, to: scoot.wire.To, id: [u8]) {
+    out.begin(to.id, 0)
+    out.text(id)
+    out.end()
+}
+
+pub fn send_name(mut out: scoot.wire.Out, to: scoot.wire.To, name: [u8]) {
+    out.begin(to.id, 1)
+    out.text(name)
+    out.end()
+}
+
+pub fn send_coordinates(mut out: scoot.wire.Out, to: scoot.wire.To, coordinates: [u32]) {
+    out.begin(to.id, 2)
+    out.words(coordinates)
+    out.end()
+}
+
+pub fn send_state(mut out: scoot.wire.Out, to: scoot.wire.To, state: u32) {
+    out.begin(to.id, 3)
+    out.uint(state)
+    out.end()
+}
+
+pub fn send_capabilities(mut out: scoot.wire.Out, to: scoot.wire.To, capabilities: u32) {
+    out.begin(to.id, 4)
+    out.uint(capabilities)
+    out.end()
+}
+
+pub fn send_removed(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 5)
+    out.end()
+}

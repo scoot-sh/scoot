@@ -1,0 +1,36 @@
+/// What keys do on a US keyboard.
+namespace scoot.keys
+
+priv fn refusal(k: Keyboard, keys: str) -> str needs { Xkb } { try { let _ = k.chord(keys)?; "" } catch { NoSuchKey { why } => why } }
+
+test "chords are read as people write them" {
+    provide { Xkb } {
+        let k = Keyboard.open()?
+        let c = k.chord("Ctrl+shift + t")?
+        assert c.n == 2 && c.held[0] == CTRL && c.held[1] == SHIFT && c.key == 20
+        assert k.chord("super+super+Return")?.n == 1 && k.chord("Return")?.key == 28 && k.chord("F1")?.key == 59
+        assert refusal(k, "hyper+a") == "unknown modifier `hyper`"
+        assert refusal(k, "ctrl+") == "key combination has no key" && refusal(k, "") == "key combination has no key"
+        assert refusal(k, "nosuch") == "unknown key `nosuch`"
+        assert refusal(k, "exclam").starts_with("`exclam` needs a modifier")
+    }
+}
+
+test "text is typed with the keys that make it" {
+    provide { Xkb } {
+        let k = Keyboard.open()?
+        assert k.typing('a') is .Some(Chord { n: 0, key: 30, .. }) && k.typing('A') is .Some(Chord { n: 1, key: 30, .. })
+        assert k.typing('!') is .Some(Chord { n: 1, key: 2, .. }) && k.typing(10) is .Some(Chord { key: 28, .. }) && k.typing(0x4e00) is .None
+    }
+}
+
+test "modifiers are held as long as their keys are" {
+    provide { Xkb } {
+        let k = Keyboard.open()?
+        assert k.press(SHIFT, true) == [1, 0, 0, 0] && k.press(CTRL, true) == [5, 0, 0, 0]
+        assert k.press(SHIFT, false) == [4, 0, 0, 0] && k.press(CTRL, false) == [0, 0, 0, 0]
+        // Caps lock stays.
+        let _ = k.press(58, true)
+        assert k.press(58, false) == [0, 0, 2, 0]
+    }
+}

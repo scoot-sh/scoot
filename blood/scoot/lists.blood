@@ -1,0 +1,312 @@
+/// What bars and docks are told: the workspaces, and the open windows by
+/// title.
+namespace scoot.world
+
+/// One client's view of the workspaces.
+pub struct Board {
+    pub manager: u32
+    pub group: u32 = 0
+    /// The object of each workspace, 0 where the client let go of it.
+    pub handles: Vec<u32> = []
+    pub active: u64 = 0
+    /// The outputs it was told the group is on.
+    pub outputs: Vec<u32> = []
+    /// The workspace it wants, until it commits.
+    pub wish: Option<u64> = .None
+}
+
+/// One client's list of windows.
+pub struct Watch {
+    pub manager: u32
+    /// wlroots' list, which can also act; else the plain one.
+    pub acts: bool
+    pub stopped: bool = false
+    pub handles: Vec<Handle> = []
+    /// The newest window it was told of, so one it let go of stays gone.
+    pub shown: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub struct Handle {
+    pub window: u64
+    pub id: u32
+    pub revision: u32 = 0
+    pub state: u32 = 0xffff
+    /// How many of the client's outputs it was told the window is on.
+    pub outputs: u64 = 0
+}
+
+pub fn World.tell_lists(mut w: World) {
+    for c in 0..w.clients.len() {
+        if !w.clients[c].live || w.clients[c].failed { continue }
+        for b in 0..w.clients[c].boards.len() { tell_board(mut w, c.to_u32(), b) }
+        for k in 0..w.clients[c].watches.len() { tell_watch(mut w, c.to_u32(), k) }
+    }
+}
+
+// Workspaces.
+
+pub fn World.open_board(mut w: World, c: u32, id: u32) {
+    if w.clients[c].boards.len() >= MAX_LISTENERS { w.full(c, "workspace managers"); return }
+    let group = w.clients[c].table.make(scoot.wire.Object { kind: .ExtWorkspaceGroupHandleV1 })
+    let (to, own) = (w.to(c, id), w.to(c, group))
+    scoot.ext_workspace_manager_v1.send_workspace_group(mut w.clients[c].out, to, group)
+    scoot.ext_workspace_group_handle_v1.send_capabilities(mut w.clients[c].out, own, 0)
+    w.clients[c].boards.push(Board { manager: id, group, active: 0xffff_ffff })
+    tell_board(mut w, c, w.clients[c].boards.len() - 1)
+}
+
+priv fn tell_state(mut w: World, c: u32, id: u32, active: bool) {
+    if id == 0 { return }
+    let to = w.to(c, id)
+    scoot.ext_workspace_handle_v1.send_state(mut w.clients[c].out, to, if active { scoot.ext_workspace_handle_v1.STATE_ACTIVE } else { 0 })
+}
+
+priv fn tell_board(mut w: World, c: u32, b: u64) {
+    let now = w.layout.workspaces(OUTPUT) ?? scoot_core.Workspaces { count: 0, active: 0 }
+    let (manager, group) = (w.to(c, w.clients[c].boards[b].manager), w.clients[c].boards[b].group)
+    let had = w.clients[c].boards[b].handles.len()
+    let before = w.clients[c].boards[b].active
+    let told = false
+    if before != now.active && before < had {
+        tell_state(mut w, c, w.clients[c].boards[b].handles[before], false)
+        told = true
+    }
+    while w.clients[c].boards[b].handles.len() > now.count {
+        let id = w.clients[c].boards[b].handles.try_pop() ?? 0
+        told = true
+        if id == 0 { continue }
+        let (to, own) = (w.to(c, id), w.to(c, group))
+        if group != 0 { scoot.ext_workspace_group_handle_v1.send_workspace_leave(mut w.clients[c].out, own, id) }
+        scoot.ext_workspace_handle_v1.send_removed(mut w.clients[c].out, to)
+    }
+    while w.clients[c].boards[b].handles.len() < now.count {
+        add_workspace(mut w, c, b, now.active)
+        told = true
+    }
+    if before != now.active && now.active < had { tell_state(mut w, c, w.clients[c].boards[b].handles[now.active], true) }
+    w.clients[c].boards[b].active = now.active
+    if group != 0 {
+        for i in 0..w.clients[c].outputs.len() {
+            let output = w.clients[c].outputs[i]
+            if w.clients[c].boards[b].outputs.contains(output) { continue }
+            w.clients[c].boards[b].outputs.push(output)
+            let own = w.to(c, group)
+            scoot.ext_workspace_group_handle_v1.send_output_enter(mut w.clients[c].out, own, output)
+            told = true
+        }
+    }
+    if told { scoot.ext_workspace_manager_v1.send_done(mut w.clients[c].out, manager) }
+}
+
+priv fn add_workspace(mut w: World, c: u32, b: u64, active: u64) {
+    let i = w.clients[c].boards[b].handles.len()
+    let id = w.clients[c].table.make(scoot.wire.Object { kind: .ExtWorkspaceHandleV1 })
+    if id == 0 { w.full(c, "objects"); return }
+    let (manager, to, group) = (w.to(c, w.clients[c].boards[b].manager), w.to(c, id), w.clients[c].boards[b].group)
+    scoot.ext_workspace_manager_v1.send_workspace(mut w.clients[c].out, manager, id)
+    let name: [u8; 20] = [0; 20]
+    let n = digits(i + 1, mut name)
+    scoot.ext_workspace_handle_v1.send_name(mut w.clients[c].out, to, name[20 - n..])
+    scoot.ext_workspace_handle_v1.send_coordinates(mut w.clients[c].out, to, [i.to_u32() + 1])
+    scoot.ext_workspace_handle_v1.send_capabilities(mut w.clients[c].out, to, scoot.ext_workspace_handle_v1.WORKSPACE_CAPABILITIES_ACTIVATE)
+    tell_state(mut w, c, id, i == active)
+    if group != 0 {
+        let own = w.to(c, group)
+        scoot.ext_workspace_group_handle_v1.send_workspace_enter(mut w.clients[c].out, own, id)
+    }
+    w.clients[c].boards[b].handles.push(id)
+}
+
+/// `x` in decimal at the end of `out`; how many digits.
+priv fn digits(x: u64, mut out: [u8; 20]) -> u64 {
+    let (n, left): (u64, u64) = (0, x)
+    while n == 0 || left > 0 {
+        n += 1
+        out[20 - n] = '0' + (left % 10).to_u8()
+        left /= 10
+    }
+    n
+}
+
+pub fn World.workspace_manager_request(mut w: World, c: u32, id: u32, r: scoot.ext_workspace_manager_v1.Request) {
+    let .Some(b) = w.clients[c].boards.find_index({ x => x.manager == id }) else { return }
+    match r {
+        .Commit => {
+            let .Some(index) = std.mem.replace(mut w.clients[c].boards[b].wish, .None) else { return }
+            let _ = w.layout.handle_action(.FocusWorkspaceIndex(index))
+            w.relayout = true
+            w.relisted = true
+        }
+        .Stop => {
+            let to = w.to(c, id)
+            scoot.ext_workspace_manager_v1.send_finished(mut w.clients[c].out, to)
+            w.retire(c, id)
+            let _ = w.clients[c].boards.try_remove(b)
+        }
+    }
+}
+
+pub fn World.workspace_group_request(mut w: World, c: u32, id: u32, r: scoot.ext_workspace_group_handle_v1.Request) {
+    // Workspaces come and go by themselves.
+    if !(r is .Destroy) { return }
+    w.retire(c, id)
+    for i in 0..w.clients[c].boards.len() { if w.clients[c].boards[i].group == id { w.clients[c].boards[i].group = 0 } }
+}
+
+pub fn World.workspace_request(mut w: World, c: u32, id: u32, r: scoot.ext_workspace_handle_v1.Request) {
+    for b in 0..w.clients[c].boards.len() {
+        let .Some(i) = w.clients[c].boards[b].handles.find_index({ h => h == id }) else { continue }
+        if r is .Activate { w.clients[c].boards[b].wish = .Some(i) }
+        if r is .Destroy { w.clients[c].boards[b].handles[i] = 0 }
+    }
+    if r is .Destroy { w.retire(c, id) }
+}
+
+// Windows.
+
+pub fn World.open_watch(mut w: World, c: u32, id: u32, acts: bool) {
+    if w.clients[c].watches.len() >= MAX_LISTENERS { w.full(c, "window lists"); return }
+    w.clients[c].watches.push(Watch { manager: id, acts })
+    tell_watch(mut w, c, w.clients[c].watches.len() - 1)
+}
+
+/// The state wlroots' list tells, a bit for each: maximized, minimized,
+/// activated, fullscreen.
+priv fn state_of(w: World, i: u64) -> u32 {
+    let x: view Window = w.windows[i]
+    let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
+    (if x.maximized { 1 } else { 0 }) | (if active { 4 } else { 0 }) | (if x.fullscreen { 8 } else { 0 })
+}
+
+/// Both lists are in the order of the windows' ids.
+priv fn tell_watch(mut w: World, c: u32, k: u64) {
+    let i: u64 = 0
+    while i < w.clients[c].watches[k].handles.len() {
+        let h = w.clients[c].watches[k].handles[i]
+        if w.window_at(h.window) is .Some(_) { i += 1; continue }
+        let _ = w.clients[c].watches[k].handles.try_remove(i)
+        close_handle(mut w, c, h.id, w.clients[c].watches[k].acts)
+    }
+    let last = if i > 0 { w.clients[c].watches[k].handles[i - 1].window } else { 0 }
+    if !w.clients[c].watches[k].stopped {
+        for n in 0..w.windows.len() { if w.windows[n].id > last && w.windows[n].id > w.clients[c].watches[k].shown { add_handle(mut w, c, k, n) } }
+    }
+    for n in 0..w.clients[c].watches[k].handles.len() { tell_handle(mut w, c, k, n) }
+}
+
+priv fn close_handle(mut w: World, c: u32, id: u32, acts: bool) {
+    let to = w.to(c, id)
+    if acts { scoot.zwlr_foreign_toplevel_handle_v1.send_closed(mut w.clients[c].out, to) } else { scoot.ext_foreign_toplevel_handle_v1.send_closed(mut w.clients[c].out, to) }
+    w.clients[c].table.set_slot(id, NONE)
+}
+
+priv fn add_handle(mut w: World, c: u32, k: u64, n: u64) {
+    let manager = w.to(c, w.clients[c].watches[k].manager)
+    let acts = w.clients[c].watches[k].acts
+    let id = w.clients[c].table.make(scoot.wire.Object { kind: if acts { .ZwlrForeignToplevelHandleV1 } else { .ExtForeignToplevelHandleV1 }, version: manager.version, slot: w.windows[n].id.to_u32() })
+    if id == 0 { w.full(c, "objects"); return }
+    let to = w.to(c, id)
+    if acts { scoot.zwlr_foreign_toplevel_manager_v1.send_toplevel(mut w.clients[c].out, manager, id) } else {
+        scoot.ext_foreign_toplevel_list_v1.send_toplevel(mut w.clients[c].out, manager, id)
+        let name: Vec<u8> = []
+        name.push_hex(w.session.to_u64(), 8, .Lower)
+        name.push_byte('-')
+        name.push_u64(w.windows[n].id)
+        scoot.ext_foreign_toplevel_handle_v1.send_identifier(mut w.clients[c].out, to, name)
+    }
+    w.clients[c].watches[k].handles.push(Handle { window: w.windows[n].id, id })
+    w.clients[c].watches[k].shown = w.windows[n].id
+}
+
+priv fn tell_handle(mut w: World, c: u32, k: u64, n: u64) {
+    let h = w.clients[c].watches[k].handles[n]
+    let .Some(i) = w.window_at(h.window) else { return }
+    let to = w.to(c, h.id)
+    let acts = w.clients[c].watches[k].acts
+    let told = false
+    if h.revision != w.windows[i].revision {
+        told = true
+        if acts {
+            scoot.zwlr_foreign_toplevel_handle_v1.send_title(mut w.clients[c].out, to, w.windows[i].title)
+            scoot.zwlr_foreign_toplevel_handle_v1.send_app_id(mut w.clients[c].out, to, w.windows[i].app)
+        } else {
+            scoot.ext_foreign_toplevel_handle_v1.send_title(mut w.clients[c].out, to, w.windows[i].title)
+            scoot.ext_foreign_toplevel_handle_v1.send_app_id(mut w.clients[c].out, to, w.windows[i].app)
+        }
+        h.revision = w.windows[i].revision
+    }
+    if acts {
+        for at in h.outputs..w.clients[c].outputs.len() {
+            scoot.zwlr_foreign_toplevel_handle_v1.send_output_enter(mut w.clients[c].out, to, w.clients[c].outputs[at])
+            told = true
+        }
+        h.outputs = w.clients[c].outputs.len()
+        let state = state_of(w, i)
+        if state != h.state {
+            let list: [u32; 4] = [0; 4]
+            let count: u64 = 0
+            for bit in 0u32..4 { if state >> bit & 1 != 0 { list[count] = bit; count += 1 } }
+            scoot.zwlr_foreign_toplevel_handle_v1.send_state(mut w.clients[c].out, to, list[..count])
+            h.state = state
+            told = true
+        }
+    }
+    if !told { return }
+    if acts { scoot.zwlr_foreign_toplevel_handle_v1.send_done(mut w.clients[c].out, to) } else { scoot.ext_foreign_toplevel_handle_v1.send_done(mut w.clients[c].out, to) }
+    w.clients[c].watches[k].handles[n] = h
+}
+
+pub fn World.stop_watch(mut w: World, c: u32, id: u32) {
+    let .Some(k) = w.clients[c].watches.find_index({ x => x.manager == id }) else { return }
+    if w.clients[c].watches[k].stopped { return }
+    w.clients[c].watches[k].stopped = true
+    let to = w.to(c, id)
+    // Its handles go on telling until the client lets go of them.
+    if w.clients[c].watches[k].acts {
+        scoot.zwlr_foreign_toplevel_manager_v1.send_finished(mut w.clients[c].out, to)
+        w.clients[c].watches[k].manager = 0
+        w.retire(c, id)
+    } else { scoot.ext_foreign_toplevel_list_v1.send_finished(mut w.clients[c].out, to) }
+    drop_spent(mut w, c)
+}
+
+pub fn World.drop_watch(mut w: World, c: u32, id: u32) {
+    w.retire(c, id)
+    for k in 0..w.clients[c].watches.len() { if w.clients[c].watches[k].manager == id { w.clients[c].watches[k].manager = 0; w.clients[c].watches[k].stopped = true } }
+    drop_spent(mut w, c)
+}
+
+/// Lists that are over and have nothing left to tell.
+priv fn drop_spent(mut w: World, c: u32) { clear_spent(mut w.clients[c].watches) }
+
+priv fn clear_spent(mut watches: Vec<Watch>) { watches.retain { x => !(x.stopped && x.manager == 0 && x.handles.is_empty()) } }
+
+priv fn take_handle(mut handles: Vec<Handle>, id: u32) { handles.retain { h => h.id != id } }
+
+pub fn World.drop_handle(mut w: World, c: u32, id: u32) {
+    w.retire(c, id)
+    for k in 0..w.clients[c].watches.len() { take_handle(mut w.clients[c].watches[k].handles, id) }
+    drop_spent(mut w, c)
+}
+
+pub fn World.window_handle_request(mut w: World, c: u32, id: u32, slot: u32, r: scoot.zwlr_foreign_toplevel_handle_v1.Request) {
+    if r is .Destroy { w.drop_handle(c, id); return }
+    if slot == NONE { return }
+    let .Some(i) = w.window_at(slot.to_u64()) else { return }
+    let window = scoot_core.WindowId { n: w.windows[i].id }
+    match r {
+        .SetMaximized => w.cover(i, .MaximizeRequested { id: window, maximized: true })
+        .UnsetMaximized => w.cover(i, .MaximizeRequested { id: window, maximized: false })
+        .SetFullscreen { .. } => w.cover(i, .FullscreenRequested { id: window, fullscreen: true })
+        .UnsetFullscreen => w.cover(i, .FullscreenRequested { id: window, fullscreen: false })
+        .Activate { .. } => {
+            let _ = w.layout.handle_event(.FocusObserved(window))
+            w.seat.clicked = 0
+            w.relayout = true
+            w.relisted = true
+        }
+        .Close => w.close_politely(i)
+        .SetMinimized | .UnsetMinimized | .SetRectangle { .. } | .Destroy => {}
+    }
+}

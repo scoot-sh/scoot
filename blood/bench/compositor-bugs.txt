@@ -1,0 +1,314 @@
+# Bugs to plant in blood/scoot, one at a time, for compositor-plant.sh: a file,
+# what is there, and what to put instead. Each must make a test fail.
+<<<< wire.blood
+let padded = (len + 3) / 4 * 4
+====
+let padded = len
+>>>>
+<<<< wire.blood
+if s.len == 0 || body.find_byte(s.at, s.at + s.len, 0) != s.at + s.len - 1 { fail .Malformed }
+====
+if s.len == 0 { fail .Malformed }
+>>>>
+<<<< wire.blood
+(at == t.own.len() || t.own[at].kind is .Nothing)
+====
+true
+>>>>
+<<<< wire.blood
+if o.kind != kind { fail .NoSuchObject }
+====
+if o.kind is .Nothing { fail .NoSuchObject }
+>>>>
+<<<< wire.blood
+if c.at != body.len() { fail .Malformed }
+====
+if c.at > body.len() { fail .Malformed }
+>>>>
+<<<< wire.blood
+    if o.last {
+
+====
+    if o.last && o.over {
+
+>>>>
+<<<< wire.blood
+if o.bytes.len() > MOST {
+====
+if o.bytes.len() > MOST * 64 {
+>>>>
+<<<< seat.blood
+w.seat.x = std.num.clamp(x, 0.0, std.num.max(all.w - 1, 0).to_f64())
+====
+w.seat.x = std.num.clamp(x, 0.0, all.w.to_f64())
+>>>>
+<<<< seat.blood
+if w.menu() is .Some(i) && next.client != w.popups[i].client { next = Spot {} }
+====
+
+>>>>
+<<<< seat.blood
+if old.client != next.client { w.seat.cursor = .Default }
+====
+
+>>>>
+<<<< seat.blood
+            w.seat.clicked = 0
+            let _ = w.layout
+====
+            let _ = w.layout
+>>>>
+<<<< seat.blood
+    if held == down { return }
+
+====
+    if held && down { return }
+
+>>>>
+<<<< seat.blood
+    if w.seat.pointer.client != c { return }
+    w.seat.cursor
+====
+    w.seat.cursor
+>>>>
+<<<< seat.blood
+if w.seat.buttons.len() > 0 && w.has_id(old) { return false }
+====
+
+>>>>
+<<<< surface.blood
+        w.let_go(c, old)
+    }
+    if !viewport
+====
+    }
+    if !viewport
+>>>>
+<<<< surface.blood
+if change.transform is .Some(t) { w.clients[c].surfaces[s].transform = t }
+====
+if change.transform is .Some(t) { if t > 0 { w.clients[c].surfaces[s].transform = t } }
+>>>>
+<<<< surface.blood
+        w.clients[c].surfaces[s].below = w.clients[c].surfaces[s].next_below
+
+====
+
+>>>>
+<<<< surface.blood
+    if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
+
+====
+
+>>>>
+<<<< surface.blood
+if at == s { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT
+====
+if at == s && depth > 1 { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT
+>>>>
+<<<< buffer.blood
+    w.closing.push(pool.fd)
+
+====
+
+>>>>
+<<<< buffer.blood
+b.offset + b.stride * b.height > w.clients
+====
+b.offset + b.stride * (b.height - 1) > w.clients
+>>>>
+<<<< buffer.blood
+if buffer.shown == 0 && buffer.object {
+====
+if buffer.object {
+>>>>
+<<<< popup.blood
+p.adjust & 8 != 0
+====
+p.adjust & 4 != 0
+>>>>
+<<<< popup.blood
+0 - std.num.min(b - to, a - from)
+====
+0 - std.num.max(b - to, a - from)
+>>>>
+<<<< popup.blood
+7 => TOP | RIGHT
+====
+7 => TOP | LEFT
+>>>>
+<<<< scene.blood
+if r.frames_itself {
+====
+if r.frames_itself || w.scale > 0 {
+>>>>
+<<<< scene.blood
+3 => (h - y, x)
+====
+3 => (y, x)
+>>>>
+<<<< scene.blood
+x1: (r.x1 * scale + 255) / 256
+====
+x1: r.x1 * scale / 256
+>>>>
+<<<< paint.blood
+let odd = (d >> 8 & 0xff00ff) * left + 0x800080
+====
+let odd = (d >> 8 & 0xff00ff) * left
+>>>>
+<<<< paint.blood
+if p.pieces[i].solid.covers(r) {
+====
+if p.pieces[i].seen.covers(r) {
+>>>>
+<<<< paint.blood
+    for i in head..m - tail { d.add(p.shown[i].seen) }
+
+====
+
+>>>>
+<<<< png.blood
+else if n < 261 { 255 }
+====
+else if n < 259 { 255 }
+>>>>
+<<<< png.blood
+two = (two + (line + 1) * one + s.weighed)
+====
+two = (two + line * one + s.weighed)
+>>>>
+<<<< icon.blood
+if whose != 0 {
+====
+if whose == 1 {
+>>>>
+<<<< icon.blood
+        x.state = .Given
+
+====
+
+>>>>
+<<<< state.blood
+    w.stack.retain { r => r.spot.client != c }
+
+====
+
+>>>>
+<<<< state.blood
+    w.waiting.retain { s => s.client != c }
+
+====
+
+>>>>
+<<<< state.blood
+    for p in w.clients[c].pools { if p.fd >= 0 { w.closing.push(p.fd); gone += 1 } }
+====
+    for p in w.clients[c].pools { if p.fd >= 0 { gone += 1 } }
+>>>>
+<<<< stack.blood
+if w.clients[c].surfaces[s].live && whole != w.whole_scale() {
+====
+if w.clients[c].surfaces[s].live {
+>>>>
+<<<< stack.blood
+            w.waiting[kept] = spot
+            kept += 1
+            continue
+
+====
+            continue
+
+>>>>
+<<<< layer.blood
+4 => Rect { x0: room.x0 + k.zone + k.margin[3], ..room }
+====
+4 => Rect { x0: room.x0 + k.zone, ..room }
+>>>>
+<<<< layer.blood
+from + most / 2 - n / 2
+====
+from + most / 2
+>>>>
+<<<< layer.blood
+if w.layers[i].now.keyboard == 0 { w.seat.unclick(w.layers[i].id) }
+====
+
+>>>>
+<<<< window.blood
+w.clients[c].surfaces[s].asked.drop_front(at + 1)
+====
+w.clients[c].surfaces[s].asked.drop_front(at)
+>>>>
+<<<< window.blood
+    w.dismiss_children(c, s)
+    if w.clients[c].surfaces[s].buffer != NONE { w.release_content(c, s) }
+====
+    if w.clients[c].surfaces[s].buffer != NONE { w.release_content(c, s) }
+>>>>
+<<<< window.blood
+if !x.visible && !x.floating && !x.owed &&
+====
+if !x.visible && !x.floating && x.owed &&
+>>>>
+<<<< server.blood
+if s.lines[i].fds.len() > 28 {
+====
+if s.lines[i].fds.len() > 28000 {
+>>>>
+<<<< server.blood
+    for fd in s.lines[i].fds { if fd >= 0 { scoot.sys.close(fd) } }
+
+====
+
+>>>>
+<<<< server.blood
+    return !s.world.clients[i].out.over
+====
+    return true
+>>>>
+<<<< desk.blood
+if !d.waits_for(from) && d.server
+====
+if d.server
+>>>>
+<<<< desk.blood
+quiet_ns: std.num.min(quiet_ms, most) * 1_000_000
+====
+quiet_ns: std.num.min(quiet_ms, most) * 1000
+>>>>
+<<<< ipc.blood
+\"icon\":${if x.icon.is_empty() { "null" } else { quoted(x.icon) }}
+====
+\"icon\":null
+>>>>
+<<<< keys.blood
+for i in 0..c.n { if c.held[i] == key { return } }
+====
+
+>>>>
+<<<< keys.blood
+if c == 10 || c == 13 { 0xff0d }
+====
+if c == 13 { 0xff0d }
+>>>>
+<<<< surface.blood
+    if more.crop is .Some(_) { x.crop = more.crop }
+====
+
+>>>>
+<<<< surface.blood
+    if more.scale is .Some(_) { x.scale = more.scale }
+====
+
+>>>>
+<<<< popup.blood
+if has { .Shown } else { .New }
+====
+if has { .Shown } else { .Asked }
+>>>>
+<<<< popup.blood
+if w.popups[i].phase is .Asked | .Shown {
+====
+if w.popups[i].phase is .Shown {
+>>>>

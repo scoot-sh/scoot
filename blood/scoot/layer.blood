@@ -1,0 +1,207 @@
+/// Layer surfaces: bars, launchers and wallpapers, and the room they keep.
+namespace scoot.world
+
+/// What a client asks for; it counts from the next commit.
+@derive(Copy, Eq)
+pub struct Wish {
+    pub size: Extent = Extent {}
+    /// The protocol's bits: top 1, bottom 2, left 4, right 8.
+    pub anchor: u32 = 0
+    pub zone: i64 = 0
+    /// Top, right, bottom, left.
+    pub margin: [i64; 4] = [0; 4]
+    /// 0 never takes the keyboard, 1 always, 2 when clicked.
+    pub keyboard: u32 = 0
+    /// 0 background, 1 bottom, 2 top, 3 overlay.
+    pub level: u32 = 0
+    pub edge: u32 = 0
+}
+
+pub struct Layer {
+    pub id: u64
+    pub client: u32
+    pub surface: u32
+    pub object: u32
+    pub next: Wish
+    pub now: Wish
+    pub phase: Phase = .New
+    pub told: Option<Extent> = .None
+    pub place: Rect = Rect {}
+}
+
+pub const MAX_LAYERS: u64 = 64
+
+pub fn World.layer_at(w: World, id: u64) -> Option<u64> { w.layers.find_index({ l => l.id == id }) }
+
+pub fn World.layer_of(w: World, c: u32, s: u32) -> Option<u64> {
+    if s == NONE || !(w.clients[c].surfaces[s].role is .Layer) { return .None }
+    w.layer_at(w.clients[c].surfaces[s].shell)
+}
+
+pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u32, level: u32) {
+    if level > 3 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_INVALID_LAYER, "no such layer"); return }
+    if !(w.clients[c].surfaces[s].role is .Bare | .Layer) || w.clients[c].surfaces[s].shell != 0 || w.clients[c].surfaces[s].xdg != 0 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ROLE, "the surface has a role"); return }
+    if has_buffer(w.clients[c].surfaces[s]) { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ALREADY_CONSTRUCTED, "the surface has a buffer"); return }
+    if w.layers.count({ x => x.client == c }) >= MAX_LAYERS { w.full(c, "layer surfaces"); return }
+    let version = w.version(c, factory)
+    w.claim(c, id, .ZwlrLayerSurfaceV1, version, s)
+    let layer = w.next_shell()
+    w.clients[c].surfaces[s].role = .Layer
+    w.clients[c].surfaces[s].shell = layer
+    w.layers.push(Layer { id: layer, client: c, surface: s, object: id, next: Wish { level }, now: Wish { level } })
+}
+
+priv fn has_buffer(x: Surface) -> bool { x.buffer != NONE || x.pending.brings() != NONE }
+
+pub fn World.layer_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwlr_layer_surface_v1.Request) {
+    let .Some(i) = w.layer_of(c, s) else { return }
+    match r {
+        .SetSize { width, height } => w.layers[i].next.size = Extent { w: std.num.min(width, 0x7fffffff).to_i64(), h: std.num.min(height, 0x7fffffff).to_i64() }
+        .SetAnchor { anchor } => if anchor > 15 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_ANCHOR, "no such edge") } else { w.layers[i].next.anchor = anchor }
+        .SetExclusiveZone { zone } => w.layers[i].next.zone = zone.to_i64()
+        .SetMargin { top, right, bottom, left } => w.layers[i].next.margin = [top.to_i64(), right.to_i64(), bottom.to_i64(), left.to_i64()]
+        .SetKeyboardInteractivity { keyboard_interactivity } => if keyboard_interactivity > 2 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_KEYBOARD_INTERACTIVITY, "no such way") } else { w.layers[i].next.keyboard = keyboard_interactivity }
+        .GetPopup { popup } => w.adopt_popup(c, s, popup.slot)
+        .AckConfigure { serial } => if !w.acknowledge(c, s, serial) { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SURFACE_STATE, "no such configure") }
+        .SetLayer { layer_ } => if layer_ > 3 { w.fail(c, id, scoot.zwlr_layer_shell_v1.ERROR_INVALID_LAYER, "no such layer") } else { w.layers[i].next.level = layer_ }
+        .SetExclusiveEdge { edge } => if edge > 8 || edge & (edge.saturating_sub(1)) != 0 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_EXCLUSIVE_EDGE, "no such edge") } else { w.layers[i].next.edge = edge }
+        .Destroy => {
+            w.retire(c, id)
+            w.seat.unclick(w.layers[i].id)
+            let _ = w.layers.try_remove(i)
+            w.clients[c].surfaces[s].shell = 0
+            w.start_over(c, s)
+        }
+    }
+}
+
+priv fn is_early_layer(x: Surface) -> bool { x.pending.brings() != NONE && x.acked is .None }
+
+/// Fails the client when its layer surface cannot take this commit.
+pub fn World.layer_allows(mut w: World, c: u32, s: u32) {
+    let .Some(i) = w.layer_of(c, s) else { return }
+    let (id, next) = (w.layers[i].object, w.layers[i].next)
+    if next.size.w == 0 && next.anchor & 12 != 12 || next.size.h == 0 && next.anchor & 3 != 3 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SIZE, "no size, and not anchored to both edges") } else if next.edge != 0 && next.anchor & next.edge == 0 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_EXCLUSIVE_EDGE, "not anchored to its exclusive edge") } else if is_early_layer(w.clients[c].surfaces[s]) { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SURFACE_STATE, "a buffer before the first configure was acknowledged") }
+}
+
+pub fn World.layer_commit(mut w: World, c: u32, s: u32) {
+    let .Some(i) = w.layer_of(c, s) else { return }
+    let has = w.clients[c].surfaces[s].buffer != NONE
+    if w.layers[i].next != w.layers[i].now {
+        w.layers[i].now = w.layers[i].next
+        w.moved = true
+    }
+    if w.layers[i].now.keyboard == 0 { w.seat.unclick(w.layers[i].id) }
+    if !has && w.layers[i].phase is .Shown {
+        let level = w.layers[i].now.level
+        w.layers[i].phase = .New
+        w.layers[i].told = .None
+        // Every wish is forgotten; anchored all round, it may commit nothing
+        // again without having to say how large it is.
+        w.layers[i].next = Wish { level, anchor: 15 }
+        w.layers[i].now = w.layers[i].next
+        w.seat.unclick(w.layers[i].id)
+        w.start_over(c, s)
+    } else if w.layers[i].phase is .New {
+        w.layers[i].phase = .Asked
+        w.moved = true
+    } else if has && w.layers[i].phase is .Asked {
+        w.layers[i].phase = .Shown
+        w.moved = true
+    }
+}
+
+/// Places every layer surface and works out what is left for windows. Those
+/// that keep room for themselves come first.
+priv fn arrange_layers(mut w: World) {
+    let all = w.rounded()
+    let whole = Rect.sized(0, 0, all.w, all.h)
+    let room = whole
+    let reserved = false
+    for keeps in [true, false] {
+        for i in 0..w.layers.len() {
+            if w.layers[i].phase is .New || (w.layers[i].now.zone > 0) != keeps { continue }
+            let wish = w.layers[i].now
+            let place = wish.place(if wish.zone < 0 { whole } else { room })
+            w.layers[i].place = place
+            if keeps {
+                let less = wish.keep(room)
+                if less != room { reserved = true }
+                room = less
+            }
+            let size = Extent { w: place.width(), h: place.height() }
+            if w.layers[i].told != .Some(size) { configure_layer(mut w, i, size) }
+        }
+    }
+    let usable = if reserved { scoot_core.Rect { x: narrow(room.x0), y: narrow(room.y0), w: narrow(std.num.max(room.width(), 0)), h: narrow(std.num.max(room.height(), 0)) } } else { w.area() }
+    if w.layout.usable_area(OUTPUT) != .Some(usable) {
+        let _ = w.layout.handle_event(.OutputUsableAreaChanged { id: OUTPUT, area: usable })
+        w.relayout = true
+    }
+}
+
+pub fn Wish.place(k: Wish, room: Rect) -> Rect {
+    // A margin counts on the sides it is anchored to.
+    let (left, right) = (if k.anchor & 4 != 0 { k.margin[3] } else { 0 }, if k.anchor & 8 != 0 { k.margin[1] } else { 0 })
+    let (top, bottom) = (if k.anchor & 1 != 0 { k.margin[0] } else { 0 }, if k.anchor & 2 != 0 { k.margin[2] } else { 0 })
+    let (x0, x1) = span(k.size.w, room.x0 + left, room.x1 - right, k.anchor & 4 != 0, k.anchor & 8 != 0)
+    let (y0, y1) = span(k.size.h, room.y0 + top, room.y1 - bottom, k.anchor & 1 != 0, k.anchor & 2 != 0)
+    Rect { x0, y0, x1, y1 }
+}
+
+/// One axis: beside the edge it is anchored to, or in the middle.
+priv fn span(size: i64, from: i64, to: i64, near: bool, far: bool) -> (i64, i64) {
+    let most = std.num.max(to - from, 0)
+    // Between both edges it is stretched, whatever size it asked for.
+    let n = if size == 0 || near && far { most } else { std.num.min(size, most) }
+    let at = if near { from } else if far { from + most - n } else { from + most / 2 - n / 2 }
+    (at, at + n)
+}
+
+/// What is left of `room` beside this one.
+pub fn Wish.keep(k: Wish, room: Rect) -> Rect {
+    let edge = if k.edge != 0 { k.edge } else {
+        // The edge it lies along: the one it is anchored to without the
+        // opposite one, or with both the others.
+        match k.anchor {
+            1 | 13 => 1
+            2 | 14 => 2
+            4 | 7 => 4
+            8 | 11 => 8
+            _ => 0
+        }
+    }
+    match edge {
+        1 => Rect { y0: room.y0 + k.zone + k.margin[0], ..room }
+        2 => Rect { y1: room.y1 - k.zone - k.margin[2], ..room }
+        4 => Rect { x0: room.x0 + k.zone + k.margin[3], ..room }
+        8 => Rect { x1: room.x1 - k.zone - k.margin[1], ..room }
+        _ => room
+    }
+}
+
+priv fn configure_layer(mut w: World, i: u64, size: Extent) {
+    let (c, s) = (w.layers[i].client, w.layers[i].surface)
+    let to = w.to(c, w.layers[i].object)
+    let serial = w.next_serial()
+    scoot.zwlr_layer_surface_v1.send_configure(mut w.clients[c].out, to, serial, size.w.to_u32(), size.h.to_u32())
+    w.ask(c, s, Asked { serial, w: size.w, h: size.h })
+    w.layers[i].told = .Some(size)
+}
+
+/// The layer surface that has the keyboard whatever else happens: the
+/// topmost that wants it always. Under a fullscreen window only the overlay
+/// counts, since only it is seen.
+pub fn World.exclusive_layer(w: World) -> Option<u64> {
+    let lowest: u32 = if w.layout.fullscreen_on(OUTPUT) is .Some(_) { 3 } else { 2 }
+    let level: u32 = 3
+    while level >= lowest {
+        let i = w.layers.len()
+        while i > 0 {
+            i -= 1
+            if w.layers[i].phase is .Shown && w.layers[i].now.level == level && w.layers[i].now.keyboard == 1 { return .Some(i) }
+        }
+        level -= 1
+    }
+    .None
+}

@@ -1,0 +1,56 @@
+// Made from xml/*.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wire
+
+/// What an object is: its interface.
+@derive(Copy, Eq, Hash, Show)
+pub enum Kind {
+    Nothing
+    ExtForeignToplevelListV1
+    ExtForeignToplevelHandleV1
+    ExtWorkspaceManagerV1
+    ExtWorkspaceGroupHandleV1
+    ExtWorkspaceHandleV1
+    WpFractionalScaleManagerV1
+    WpFractionalScaleV1
+    WpViewporter
+    WpViewport
+    WlDisplay
+    WlRegistry
+    WlCallback
+    WlCompositor
+    WlShmPool
+    WlShm
+    WlBuffer
+    WlDataOffer
+    WlDataSource
+    WlDataDevice
+    WlDataDeviceManager
+    WlShell
+    WlShellSurface
+    WlSurface
+    WlSeat
+    WlPointer
+    WlKeyboard
+    WlTouch
+    WlOutput
+    WlRegion
+    WlSubcompositor
+    WlSubsurface
+    WlFixes
+    ZwlrForeignToplevelManagerV1
+    ZwlrForeignToplevelHandleV1
+    ZwlrLayerShellV1
+    ZwlrLayerSurfaceV1
+    ZxdgDecorationManagerV1
+    ZxdgToplevelDecorationV1
+    ZxdgOutputManagerV1
+    ZxdgOutputV1
+    XdgWmBase
+    XdgPositioner
+    XdgSurface
+    XdgToplevel
+    XdgPopup
+    XdgToplevelIconManagerV1
+    XdgToplevelIconV1
+}

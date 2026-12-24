@@ -1,0 +1,375 @@
+/// Client pixels onto the frame, only where something changed.
+namespace scoot.paint
+
+pub struct Painter {
+    /// XRGB, `width * 4` bytes a row.
+    pub frame: Vec<u8>
+    pub width: i64
+    pub height: i64
+    priv pieces: Vec<scoot.world.Piece> = []
+    /// What the frame shows.
+    priv shown: Vec<scoot.world.Piece> = []
+    priv row: Vec<u8> = []
+    priv next: Vec<u8> = []
+    /// By place in `sys`' range; one of size 0 is free.
+    priv maps: Vec<scoot.sys.Map> = []
+    /// How much each client had blended in this frame.
+    priv blended: Vec<i64> = []
+    pub frames: u64 = 0
+    pub pixels: u64 = 0
+    pub spent_ns: u64 = 0
+}
+
+pub fn Painter.new(width: i64, height: i64) -> Painter {
+    let p = Painter { frame: Vec.zeroed_u8((width * height * 4).to_u64()), width, height }
+    fill(mut p.frame, width, scoot.world.Rect.sized(0, 0, width, height), scoot.world.BACKGROUND)
+    p
+}
+
+/// How many screens' worth of see-through surfaces one client may pile up.
+/// Beyond it, it is stalling everyone.
+const MOST_SCREENS: i64 = 64
+
+/// Brings the frame up to date with `w`. A client whose pixels cannot be read
+/// is told so and will be cut off.
+pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
+    let from = std.perf.now_ns()
+    w.changed = false
+    w.scene(mut p.pieces)
+    if !p.affordable(mut w) {
+        // Without whoever that was; the next frame, after it is gone, is
+        // whole again.
+        w.changed = true
+    }
+    let damage = p.changes(mut w)
+    for i in 0..damage.n { p.redraw(mut w, damage.rects[i]) }
+    std.mem.swap(mut p.pieces, mut p.shown)
+    p.frames += 1
+    p.spent_ns += std.perf.now_ns() - from
+}
+
+priv fn Painter.affordable(mut p: Painter, mut w: scoot.world.World) -> bool {
+    p.blended.clear()
+    for _ in 0..w.clients.len() { p.blended.push(0) }
+    for piece in p.pieces { if piece.alpha { p.blended[piece.spot.client] += piece.seen.area() } }
+    let fine = true
+    for c in 0..p.blended.len() {
+        if p.blended[c] <= p.width * p.height * MOST_SCREENS { continue }
+        fine = false
+        w.fail(c.to_u32(), 1, scoot.wl_display.ERROR_NO_MEMORY, "too much to draw")
+        p.pieces.retain { piece => piece.spot.client.to_u64() != c }
+    }
+    fine
+}
+
+/// Where the new pieces differ from what is shown.
+priv fn Painter.changes(mut p: Painter, mut w: scoot.world.World) -> scoot.world.Damage {
+    let d = scoot.world.Damage {}
+    let (n, m) = (p.pieces.len(), p.shown.len())
+    // Most of the time nothing came, went or moved: only what lies between
+    // the first and the last difference has to be drawn anew.
+    let head: u64 = 0
+    while head < n && head < m && p.pieces[head].stands(p.shown[head]) { head += 1 }
+    let tail: u64 = 0
+    while tail < n - head && tail < m - head && p.pieces[n - 1 - tail].stands(p.shown[m - 1 - tail]) { tail += 1 }
+    for i in head..m - tail { d.add(p.shown[i].seen) }
+    for i in head..n - tail { d.add(p.pieces[i].seen) }
+    for i in 0..n { if p.pieces[i].spot.is_some() { w.take_damage(p.pieces[i], mut d) } }
+    d
+}
+
+priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
+    // Nothing under a solid piece that covers it all needs drawing.
+    let first: u64 = 0
+    let bare = true
+    for i in 0..p.pieces.len() { if p.pieces[i].solid.covers(r) { first = i; bare = false } }
+    if bare { fill(mut p.frame, p.width, r, scoot.world.BACKGROUND) }
+    for i in first..p.pieces.len() {
+        let piece = p.pieces[i]
+        let part = piece.seen.both(r)
+        if part.is_empty() { continue }
+        if !piece.spot.is_some() { fill(mut p.frame, p.width, part, piece.color); continue }
+        if p.blit(piece, part) { continue }
+        fill(mut p.frame, p.width, part, scoot.world.BACKGROUND)
+        let c = piece.spot.client
+        let buffer = w.clients[c].surfaces[piece.spot.surface].id
+        w.fail(c, buffer, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
+    }
+    p.pixels += r.area().to_u64()
+}
+
+/// The pool behind `piece`, mapped at least as large as it is now.
+priv fn Painter.map_of(mut p: Painter, piece: scoot.world.Piece) -> scoot.sys.Map needs { scoot.sys.Sys } {
+    let free = p.maps.len()
+    let i: u64 = 0
+    while i < p.maps.len() {
+        if p.maps[i].fd == piece.fd {
+            if p.maps[i].size < piece.size.to_u64() {
+                p.maps[i].drop()
+                p.maps[i] = scoot.sys.Map.of(piece.fd, piece.size.to_u64(), i)
+            }
+            return p.maps[i]
+        }
+        if p.maps[i].fd < 0 && free == p.maps.len() { free = i }
+        i += 1
+    }
+    let new = scoot.sys.Map.of(piece.fd, piece.size.to_u64(), free)
+    if free == p.maps.len() { p.maps.push(new) } else { p.maps[free] = new }
+    new
+}
+
+/// `fd` is about to be closed, and its number may come again.
+pub fn Painter.forget(mut p: Painter, fd: i32) needs { scoot.sys.Sys } {
+    for i in 0..p.maps.len() {
+        if p.maps[i].fd == fd {
+            p.maps[i].drop()
+            p.maps[i] = scoot.sys.Map.none()
+            return
+        }
+    }
+}
+
+/// Lets go of every pool.
+pub fn Painter.close(mut p: Painter) needs { scoot.sys.Sys } {
+    for m in p.maps { m.drop() }
+    p.maps.clear()
+}
+
+priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
+    let four: [u8; 16] = [0; 16]
+    for i in 0..4 { std.bytes.store_u32_le_slice(mut four, i * 4, color) }
+    let wide = std.simd.u8x16.from_array(four)
+    for y in r.y0..r.y1 {
+        let at = ((y * width + r.x0) * 4).to_u64()
+        let end = ((y * width + r.x1) * 4).to_u64()
+        while at + 16 <= end {
+            std.simd.u8x16.store_slice(wide, mut frame, at)
+            at += 16
+        }
+        while at < end {
+            frame.put_u32_le(at, color)
+            at += 4
+        }
+    }
+}
+
+/// Draws `part` of `piece`. False when the client's file is too short.
+priv fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+    let map = p.map_of(piece)
+    if !piece.is_plain() { return p.blend_scaled(map, piece, part) }
+    let bytes = (part.width() * 4).to_u64()
+    let (left, top) = (part.x0 - piece.whole.x0 + piece.from.x0, part.y0 - piece.whole.y0 + piece.from.y0)
+    let first = piece.offset + top * piece.stride + left * 4
+    let last = first + (part.height() - 1) * piece.stride + part.width() * 4 - 1
+    if !piece.alpha && bytes.to_i64() == p.width * 4 && piece.stride == p.width * 4 {
+        // Straight from the client's file into the frame, all at once.
+        let (from, to) = ((part.y0 * p.width * 4).to_u64(), (part.y1 * p.width * 4).to_u64())
+        return map.read(mut p.frame.slice_mut(from, to), first.to_u64()) && scoot.sys.still_has(piece.fd, last.to_u64())
+    }
+    if piece.alpha && p.row.len() < bytes { p.row.resize_u8(bytes, 0) }
+    for y in 0..part.height() {
+        let from = (first + y * piece.stride).to_u64()
+        let at = (((part.y0 + y) * p.width + part.x0) * 4).to_u64()
+        if !piece.alpha {
+            if !map.read(mut p.frame.slice_mut(at, at + bytes), from) { return false }
+            continue
+        }
+        if !map.read(mut p.row.slice_mut(0, bytes), from) { return false }
+        mix(p.row.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
+    }
+    scoot.sys.still_has(piece.fd, last.to_u64())
+}
+
+/// A step along the buffer for each pixel of the output, and where the first
+/// one starts, in 65,536ths: pixman's own arithmetic, so the pixels are too.
+priv fn walk(from: i64, count: i64, to: i64) -> (i64, i64) {
+    let step = std.f64.to_i64(count.to_f64() / to.to_f64() * 65536.0)
+    (step, (step + 1) / 2 + from * 65536 - 32768)
+}
+
+/// Draws a piece whose pixels are not the output's: each is mixed from the
+/// four around it.
+priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+    if piece.transform != 0 { return p.blend_turned(map, piece, part) }
+    let (step_x, x0) = walk(piece.from.x0, piece.from.width(), piece.whole.width())
+    let (step_y, y0) = walk(piece.from.y0, piece.from.height(), piece.whole.height())
+    // The columns of the buffer that are needed at all.
+    let first = std.num.clamp((x0 + (part.x0 - piece.whole.x0) * step_x) >> 16, 0, piece.width - 1)
+    let last = std.num.clamp(((x0 + (part.x1 - 1 - piece.whole.x0) * step_x) >> 16) + 1, 0, piece.width - 1)
+    let bytes = ((last - first + 1) * 4).to_u64()
+    if p.row.len() < bytes { p.row.resize_u8(bytes, 0) }
+    if p.next.len() < bytes { p.next.resize_u8(bytes, 0) }
+    let (have, have_next): (i64, i64) = (-1, -1)
+    let deepest: i64 = 0
+    for y in part.y0..part.y1 {
+        let v = y0 + (y - piece.whole.y0) * step_y
+        let upper = std.num.clamp(v >> 16, 0, piece.height - 1)
+        let lower = std.num.clamp((v >> 16) + 1, 0, piece.height - 1)
+        if have != upper {
+            if have_next == upper { std.mem.swap(mut p.row, mut p.next); have_next = have } else if !map.read(mut p.row.slice_mut(0, bytes), (piece.offset + upper * piece.stride + first * 4).to_u64()) { return false }
+            have = upper
+        }
+        if have_next != lower {
+            if !map.read(mut p.next.slice_mut(0, bytes), (piece.offset + lower * piece.stride + first * 4).to_u64()) { return false }
+            have_next = lower
+        }
+        deepest = std.num.max(deepest, lower)
+        let at = ((y * p.width + part.x0) * 4).to_u64()
+        let start = x0 + (part.x0 - piece.whole.x0) * step_x - first * 65536
+        stretch(p.row.view_range(0, bytes), p.next.view_range(0, bytes), mut p.frame.slice_mut(at, at + (part.width() * 4).to_u64()), start, step_x, weight(v), piece.alpha)
+    }
+    scoot.sys.still_has(piece.fd, (piece.offset + deepest * piece.stride + last * 4 + 3).to_u64())
+}
+
+/// How far between two pixels, in 256ths, of which pixman keeps 7 bits.
+@inline
+priv fn weight(at: i64) -> u64 { ((at >> 9 & 127) * 2).to_u64() }
+
+@overflow(wrap)
+priv fn stretch(upper: [u8], lower: [u8], mut dst: [u8], start: i64, step: i64, down: u64, alpha: bool) {
+    let most = (upper.len() / 4).to_i64() - 1
+    let v = start
+    let i: u64 = 0
+    while i < dst.len() {
+        let a = std.num.clamp(v >> 16, 0, most).to_u64() * 4
+        let b = std.num.clamp((v >> 16) + 1, 0, most).to_u64() * 4
+        let s = between(std.bytes.load_u32_le(upper, a), std.bytes.load_u32_le(upper, b), std.bytes.load_u32_le(lower, a), std.bytes.load_u32_le(lower, b), weight(v), down)
+        std.bytes.store_u32_le_slice(mut dst, i, if alpha { over(s, std.bytes.load_u32_le(dst, i)) } else { s })
+        v += step
+        i += 4
+    }
+}
+
+/// The mix of four pixels, two channels at a time.
+@inline @overflow(wrap)
+priv fn between(a: u32, b: u32, c: u32, d: u32, right: u64, down: u64) -> u32 {
+    let (wd, wc) = (right * down, (256 - right) * down)
+    let (wb, wa) = (right * (256 - down), (256 - right) * (256 - down))
+    let even = spread(a) * wa + spread(b) * wb + spread(c) * wc + spread(d) * wd
+    let odd = spread(a >> 8) * wa + spread(b >> 8) * wb + spread(c >> 8) * wc + spread(d >> 8) * wd
+    let e = even >> 16 & 0xff_0000_00ff
+    let o = odd >> 16 & 0xff_0000_00ff
+    ((e | e >> 16) & 0xff00ff).to_u32() | ((o | o >> 16) & 0xff00ff).to_u32() << 8
+}
+
+/// The even channels, 32 bits apart.
+@inline @overflow(wrap)
+priv fn spread(x: u32) -> u64 {
+    let y = (x & 0xff00ff).to_u64()
+    (y | y << 16) & 0xff_0000_00ff
+}
+
+/// Turned buffers, one pixel at a time: rare, and only right.
+priv fn Painter.blend_turned(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+    let sideways = piece.transform % 2 == 1
+    let (w, h) = if sideways { (piece.from.height(), piece.from.width()) } else { (piece.from.width(), piece.from.height()) }
+    let (step_x, x0) = walk(0, w, piece.whole.width())
+    let (step_y, y0) = walk(0, h, piece.whole.height())
+    let line = (piece.width * 4).to_u64()
+    if p.row.len() < line { p.row.resize_u8(line, 0) }
+    let four: [u32; 4] = [0; 4]
+    let one: [u8; 4] = [0; 4]
+    for y in part.y0..part.y1 {
+        let v = y0 + (y - piece.whole.y0) * step_y
+        for x in part.x0..part.x1 {
+            let u = x0 + (x - piece.whole.x0) * step_x
+            for k in 0..4 {
+                let sx = std.num.clamp((u >> 16) + (k % 2).to_i64(), 0, w - 1)
+                let sy = std.num.clamp((v >> 16) + (k / 2).to_i64(), 0, h - 1)
+                // The pixel, not its corner: ends count from w - 1.
+                let (bx, by) = scoot.world.turned_point(sx, sy, piece.transform, w - 1, h - 1)
+                if !map.read(mut one, (piece.offset + (piece.from.y0 + by) * piece.stride + (piece.from.x0 + bx) * 4).to_u64()) { return false }
+                four[k] = std.bytes.load_u32_le(one, 0)
+            }
+            let s = between(four[0], four[1], four[2], four[3], weight(u), weight(v))
+            let at = ((y * p.width + x) * 4).to_u64()
+            let under = std.bytes.load_u32_le(p.frame, at)
+            p.frame.put_u32_le(at, if piece.alpha { over(s, under) } else { s })
+        }
+    }
+    scoot.sys.still_has(piece.fd, (piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1).to_u64())
+}
+
+/// Premultiplied `src` over `dst`.
+@overflow(wrap)
+priv fn mix(src: [u8], mut dst: [u8]) {
+    let i: u64 = 0
+    while i < dst.len() {
+        // Solid pixels, the common case, go four at a time.
+        if i + 16 <= dst.len() {
+            let four = std.simd.u8x16.load_slice(src, i)
+            if is_solid(four) {
+                std.simd.u8x16.store_slice(four, mut dst, i)
+                i += 16
+                continue
+            }
+        }
+        let s = std.bytes.load_u32_le(src, i)
+        if s != 0 { std.bytes.store_u32_le_slice(mut dst, i, over(s, std.bytes.load_u32_le(dst, i))) }
+        i += 4
+    }
+}
+
+@inline @overflow(wrap)
+pub fn over(s: u32, d: u32) -> u32 {
+    let left = 255 - (s >> 24)
+    if left == 0 { return s }
+    // Two channels at a time, divided by 255 and rounded.
+    let even = (d & 0xff00ff) * left + 0x800080
+    let odd = (d >> 8 & 0xff00ff) * left + 0x800080
+    let under = (even + (even >> 8 & 0xff00ff)) >> 8 & 0xff00ff | (odd + (odd >> 8 & 0xff00ff)) & 0xff00ff00
+    saturated(s, under)
+}
+
+@inline
+priv fn is_solid(four: simd<u8, 16>) -> bool {
+    let clear: [u8; 16] = [255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0]
+    std.simd.u8x16.in_range(four | std.simd.u8x16.from_array(clear), 255, 255).all()
+}
+
+/// A client's colors may exceed its alpha; they stop at white.
+@inline @overflow(wrap)
+priv fn saturated(a: u32, b: u32) -> u32 {
+    let even = (a & 0xff00ff) + (b & 0xff00ff)
+    let odd = (a >> 8 & 0xff00ff) + (b >> 8 & 0xff00ff)
+    let e = (even | 0x1000100 - (even >> 8 & 0x10001)) & 0xff00ff
+    let o = (odd | 0x1000100 - (odd >> 8 & 0x10001)) & 0xff00ff
+    e | o << 8
+}
+
+/// The frame as a PNG file, with the pointer on it when `cursor`.
+pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, cursor: bool) -> Vec<u8> needs { scoot.sys.Sys } {
+    if w.changed { p.draw(mut w) }
+    let kept: Vec<u8> = []
+    if cursor {
+        kept.push_bytes(p.frame)
+        p.draw_cursor(mut w)
+    }
+    let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64())
+    if cursor { p.frame = kept }
+    png
+}
+
+priv fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
+    let pieces: Vec<scoot.world.Piece> = []
+    if w.cursor_scene(mut pieces) {
+        for piece in pieces { if !p.blit(piece, piece.seen) { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") } }
+    } else if w.seat.cursor is .Default { p.draw_arrow(w) }
+}
+
+/// The arrow when nobody drew one: two edges of a triangle, white inside.
+priv fn Painter.draw_arrow(mut p: Painter, w: scoot.world.World) {
+    let scale = w.scale.to_f64() / 120.0
+    let (left, top) = (scoot.world.round(w.seat.x * scale), scoot.world.round(w.seat.y * scale))
+    let height = scoot.world.round(18.0 * scale)
+    for y in 0..height {
+        // Full width at three quarters, then back to nothing.
+        let wide = if y * 4 <= height * 3 { y * 3 / 4 } else { (height - y) * 9 / 4 }
+        for x in 0..wide + 1 {
+            let (px, py) = (left + x, top + y)
+            if px >= p.width || py >= p.height { continue }
+            let edge = x == 0 || x == wide || y == height - 1
+            p.frame.put_u32_le(((py * p.width + px) * 4).to_u64(), if edge { 0xff000000 } else { 0xffffffff })
+        }
+    }
+}

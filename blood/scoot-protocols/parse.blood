@@ -1,0 +1,66 @@
+/// A protocol's XML, as far as code is made from it.
+namespace scoot_protocols
+
+pub struct Protocol { pub name: str = "", pub interfaces: Vec<Interface> = [] }
+
+pub struct Interface {
+    pub name: str
+    pub version: u64
+    pub requests: Vec<Message> = []
+    pub events: Vec<Message> = []
+    pub enums: Vec<Values> = []
+}
+
+pub struct Message { pub name: str, pub since: u64, pub destroys: bool, pub args: Vec<Arg> = [] }
+
+pub struct Arg { pub name: str, pub kind: str, pub interface: str, pub nullable: bool }
+
+pub struct Values { pub name: str, pub entries: Vec<Entry> = [] }
+
+pub struct Entry { pub name: str, pub value: str }
+
+pub struct Unusable { pub why: str }
+
+priv fn text_of(s: xml.Scanner, t: xml.Token, name: str) -> str { if t.attr(s.buffer(), name) is .Some(a) { a.value(s.buffer()) } else { "" } }
+
+priv fn number_of(s: xml.Scanner, t: xml.Token, name: str) -> u64 { std.num.parse_u64(text_of(s, t, name)) ?? 1 }
+
+/// Whether the last message seen is an event, so its arguments go there.
+pub fn parse(source: [u8]) -> Protocol fails { Unusable } {
+    let p = Protocol {}
+    let s = xml.Scanner.new()
+    s.push(source)
+    s.finish()
+    let in_event = false
+    while true {
+        let step = try { s.next()? } catch { xml.Error.Malformed { at, .. } => fail Unusable { why: "malformed at byte ${at}" }, _ => fail Unusable { why: "not a whole XML file" } }
+        let .Token(t) = step else { break }
+        if !(t.kind is .StartTag | .EmptyTag) { continue }
+        let tag = std.text.from_utf8_lossy(t.local(s.buffer()))
+        let name = text_of(s, t, "name")
+        let last = p.interfaces.len()
+        // Out of place in a damaged file.
+        if last == 0 && !(tag == "protocol" || tag == "interface") { continue }
+        if tag == "protocol" { p.name = name } else if tag == "interface" { p.interfaces.push(Interface { name, version: number_of(s, t, "version") }) } else if tag == "request" || tag == "event" {
+            in_event = tag == "event"
+            let m = Message { name, since: number_of(s, t, "since"), destroys: text_of(s, t, "type") == "destructor" }
+            if in_event { p.interfaces[last - 1].events.push(move m) } else { p.interfaces[last - 1].requests.push(move m) }
+        } else if tag == "arg" {
+            let a = Arg { name, kind: text_of(s, t, "type"), interface: text_of(s, t, "interface"), nullable: text_of(s, t, "allow-null") == "true" }
+            if (if in_event { p.interfaces[last - 1].events.len() } else { p.interfaces[last - 1].requests.len() }) == 0 { fail Unusable { why: "an argument of nothing" } }
+            if in_event {
+                let m = p.interfaces[last - 1].events.len() - 1
+                p.interfaces[last - 1].events[m].args.push(move a)
+            } else {
+                let m = p.interfaces[last - 1].requests.len() - 1
+                p.interfaces[last - 1].requests[m].args.push(move a)
+            }
+        } else if tag == "enum" { p.interfaces[last - 1].enums.push(Values { name }) } else if tag == "entry" {
+            if p.interfaces[last - 1].enums.is_empty() { fail Unusable { why: "a value of nothing" } }
+            let e = p.interfaces[last - 1].enums.len() - 1
+            p.interfaces[last - 1].enums[e].entries.push(Entry { name, value: text_of(s, t, "value") })
+        }
+    }
+    if p.interfaces.is_empty() { fail Unusable { why: "no interface in it" } }
+    p
+}

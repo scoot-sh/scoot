@@ -1,0 +1,63 @@
+/// The icon a window asks to be known by. Only its name is told on; pictures
+/// are checked and left to the client.
+namespace scoot.world
+
+/// Until it is given to a window an icon may change.
+@derive(Eq, Show)
+pub enum IconState { Open, Given }
+
+pub struct Icon {
+    id: u32
+    state: IconState = .Open
+    name: Vec<u8> = []
+    /// Its pictures, which must live as long as it does.
+    pictures: Vec<u32> = []
+}
+
+const MAX_ICONS: u64 = 64
+const MAX_PICTURES: u64 = 32
+
+pub fn World.create_icon(mut w: World, c: u32, id: u32) {
+    let k: u64 = 0
+    while k < w.clients[c].icons.len() && w.clients[c].icons[k] is .Some(_) { k += 1 }
+    if k == MAX_ICONS { w.full(c, "icons"); return }
+    w.claim(c, id, .XdgToplevelIconV1, 1, k.to_u32())
+    let new = Icon { id }
+    if k == w.clients[c].icons.len() { w.clients[c].icons.push(.Some(move new)) } else { w.clients[c].icons[k] = .Some(move new) }
+}
+
+/// Counts from the window's next commit. No icon, or one without a name, is
+/// the window's own again.
+pub fn World.set_icon(mut w: World, c: u32, toplevel: u32, icon: scoot.wire.Ref) {
+    let name: Vec<u8> = []
+    if icon.id != 0 {
+        let .Some(x) = std.mem.replace(mut w.clients[c].icons[icon.slot], .None) else { return }
+        x.state = .Given
+        name = x.name.clone()
+        w.clients[c].icons[icon.slot] = .Some(move x)
+    }
+    if w.window_of(c, toplevel) is .Some(i) { w.windows[i].next_icon = .Some(move name) }
+}
+
+pub fn World.icon_request(mut w: World, c: u32, id: u32, k: u32, r: scoot.xdg_toplevel_icon_v1.Request, body: [u8]) {
+    // Out of its place while it changes; one that is destroyed stays out.
+    let .Some(x) = std.mem.replace(mut w.clients[c].icons[k], .None) else { return }
+    match r {
+        .Destroy => { w.retire(c, id); return }
+        .SetName { icon_name } => if x.state is .Given { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_IMMUTABLE, "a window has this icon already") } else { let _ = set_name(mut x.name, icon_name.of(body)) }
+        .AddBuffer { buffer, .. } => {
+            let b = w.clients[c].buffers[buffer.slot]
+            if x.state is .Given { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_IMMUTABLE, "a window has this icon already") } else if b.width != b.height { w.fail(c, id, scoot.xdg_toplevel_icon_v1.ERROR_INVALID_BUFFER, "an icon is square") } else if x.pictures.len() >= MAX_PICTURES { w.full(c, "pictures of an icon") } else { x.pictures.push(b.id) }
+        }
+    }
+    w.clients[c].icons[k] = .Some(move x)
+}
+
+/// Buffer `id` is gone: no icon may have it.
+pub fn World.miss_picture(mut w: World, c: u32, id: u32) {
+    let whose: u32 = 0
+    for k in 0..w.clients[c].icons.len() {
+        if w.clients[c].icons[k] is .Some(x) { for p in x.pictures { if p == id { whose = x.id } } }
+    }
+    if whose != 0 { w.fail(c, whose, scoot.xdg_toplevel_icon_v1.ERROR_NO_BUFFER, "its picture is gone before it") }
+}

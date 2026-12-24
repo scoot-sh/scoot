@@ -1,0 +1,7 @@
+/// Writes the compositor's protocol code from the protocols' own XML files.
+Package {
+    name: "scoot_protocols"
+    entry: "scoot_protocols.main"
+    deps: [Dep { name: "xml", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

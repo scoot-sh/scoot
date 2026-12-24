@@ -1,0 +1,228 @@
+/// What must be true of the world after every single request and event.
+namespace scoot.world
+
+/// What is wrong with `w`; empty when all is well.
+pub fn fault(w: World) -> str {
+    let pools: u32 = 0
+    let held: Vec<i32> = w.closing.clone()
+    for c in 0..w.clients.len() {
+        if !w.clients[c].live { continue }
+        for p in w.clients[c].pools { if p.fd >= 0 { pools += 1; held.push(p.fd) } }
+        // One that is being shown out may be half done.
+        if w.clients[c].failed { continue }
+        for why in [memory_fault(w, c), object_fault(w, c), tree_fault(w, c), change_fault(w, c)] { if !why.is_empty() { return why.clone() } }
+    }
+    if pools != w.pools { return "the count of pools" }
+    held.sort()
+    for i in 1..held.len() { if held[i] == held[i - 1] { return "a descriptor with two owners" } }
+    for why in [shell_fault(w), seat_fault(w)] { if !why.is_empty() { return why.clone() } }
+    ""
+}
+
+priv fn memory_fault(w: World, c: u64) -> str {
+    let k: view Client = w.clients[c]
+    for p in 0..k.pools.len() {
+        let n: u32 = 0
+        for b in k.buffers { if (b.object || b.shown > 0) && b.pool.to_u64() == p { n += 1 } }
+        if n != k.pools[p].buffers { return "a pool's count of buffers" }
+        if k.pools[p].fd >= 0 && n == 0 && !k.pools[p].object { return "a pool nobody needs" }
+    }
+    for b in 0..k.buffers.len() {
+        let n: u32 = 0
+        for s in k.surfaces {
+            if s.buffer.to_u64() == b { n += 1 }
+            if s.cached.brings().to_u64() == b { n += 1 }
+            if s.pending.brings().to_u64() == b && !k.buffers[b].object { return "a pending buffer that is gone" }
+        }
+        if n != k.buffers[b].shown { return "a buffer's count of surfaces" }
+        if n > 0 && k.pools[k.buffers[b].pool].fd < 0 { return "a shown buffer without memory" }
+    }
+    ""
+}
+
+/// Every object and what it stands for know each other.
+priv fn object_fault(w: World, c: u64) -> str {
+    let k: view Client = w.clients[c]
+    for id in k.table.used() {
+        let o = k.table.get(id)
+        let on = o.slot != NONE && o.slot.to_u64() < k.surfaces.len()
+        let right = match o.kind {
+            .WlSurface => k.surfaces[o.slot].live && k.surfaces[o.slot].id == id
+            .XdgSurface => on && k.surfaces[o.slot].xdg == id
+            .XdgToplevel => if w.window_of(c.to_u32(), o.slot) is .Some(i) { w.windows[i].toplevel == id && w.windows[i].surface == o.slot } else { false }
+            .XdgPopup => if w.popup_of(c.to_u32(), o.slot) is .Some(i) { w.popups[i].popup == id && w.popups[i].surface == o.slot } else { false }
+            .ZwlrLayerSurfaceV1 => if w.layer_of(c.to_u32(), o.slot) is .Some(i) { w.layers[i].object == id && w.layers[i].surface == o.slot } else { false }
+            .ZxdgToplevelDecorationV1 => if w.window_of(c.to_u32(), o.slot) is .Some(i) { w.windows[i].decoration == id } else { false }
+            .WlSubsurface => !on || k.surfaces[o.slot].sub == id
+            .WpViewport => !on || k.surfaces[o.slot].viewport == id
+            .WpFractionalScaleV1 => !on || k.surfaces[o.slot].fraction == id
+            .WlBuffer => k.buffers[o.slot].object && k.buffers[o.slot].id == id
+            .WlShmPool => k.pools[o.slot].object && k.pools[o.slot].fd >= 0
+            .WlRegion => k.regions[o.slot].live
+            .XdgPositioner => k.positioners[o.slot] is .Some(_)
+            .XdgToplevelIconV1 => k.icons[o.slot] is .Some(_)
+            .WlKeyboard => k.keyboards.contains(id)
+            .WlPointer => k.pointers.contains(id)
+            .WlOutput => k.outputs.contains(id)
+            .ZxdgOutputV1 => k.sizes.contains(id)
+            .WlDataDevice => k.data_devices.contains(id)
+            .WlCallback => {
+                let n: u64 = 0
+                for s in k.surfaces { n += times_in(s.callbacks, id) + times_in(s.pending.callbacks, id) + times_in(s.cached.callbacks, id) }
+                n == 1
+            }
+            _ => true
+        }
+        if !right { return "${o.kind} ${id} and what it stands for" }
+    }
+    for s in k.surfaces {
+        if !s.live { continue }
+        for id in [s.id, s.xdg, s.sub, s.viewport, s.fraction] { if id != 0 && k.table.get(id).kind is .Nothing { return "a surface's object ${id} is gone" } }
+    }
+    ""
+}
+
+priv fn times_in(ids: Vec<u32>, id: u32) -> u64 { ids.count { k => k == id } }
+
+priv fn tree_fault(w: World, c: u64) -> str {
+    let k: view Client = w.clients[c]
+    for s in 0..k.surfaces.len() {
+        let x: view Surface = k.surfaces[s]
+        if x.below > x.children.len() || x.next_below > x.next_children.len() { return "more below than there are" }
+        for child in x.children { if k.surfaces[child].parent.to_u64() != s { return "a child of another" } }
+        for child in x.next_children { if k.surfaces[child].parent.to_u64() != s { return "a next child of another" } }
+        if x.parent == NONE { continue }
+        if !x.live || !k.surfaces[x.parent].live { return "a parent of the dead" }
+        if times_in(k.surfaces[x.parent].next_children, s.to_u32()) != 1 { return "a parent that does not know" }
+        let at = x.parent
+        let depth: u64 = 0
+        while at != NONE && depth < 99 { at = k.surfaces[at].parent; depth += 1 }
+        if depth > MAX_DEPTH { return "a tree too deep" }
+    }
+    ""
+}
+
+/// Empty changes hold nothing; who waits is on the list of those who do.
+priv fn change_fault(w: World, c: u64) -> str {
+    for s in 0..w.clients[c].surfaces.len() {
+        let x: view Surface = w.clients[c].surfaces[s]
+        let n = w.waiting.count { k => k == Spot { client: c.to_u32(), surface: s.to_u32() } }
+        if n != (if x.waiting { 1 } else { 0 }) { return "the list of those who wait" }
+        if x.waiting && x.callbacks.is_empty() || !x.waiting && !x.callbacks.is_empty() { return "waiting for nothing" }
+        if !x.held && (x.cached.buffer is .Some(_) || !x.cached.callbacks.is_empty()) { return "a forgotten commit" }
+        if x.role is .Cursor && x.shell != 0 { return "a cursor that is a window" }
+    }
+    ""
+}
+
+priv fn shell_fault(w: World) -> str {
+    for i in 0..w.windows.len() {
+        let x: view Window = w.windows[i]
+        if i > 0 && w.windows[i - 1].id >= x.id { return "windows out of order" }
+        if w.clients[x.client].failed { continue }
+        if !w.clients[x.client].live || !w.clients[x.client].surfaces[x.surface].live || w.clients[x.client].surfaces[x.surface].shell != x.id { return "a window of nobody" }
+        if (x.phase is .Shown) != (w.clients[x.client].surfaces[x.surface].buffer != NONE) { return "a window that is up without content, or down with it" }
+        if x.phase is .Shown && w.clients[x.client].surfaces[x.surface].acked is .None { return "a window up without an answer" }
+    }
+    let known = w.layout.windows()
+    if known.len() != w.windows.len() { return "the layout has other windows" }
+    for id in known { if w.window_at(id.n) is .None { return "the layout has another window" } }
+    for i in 0..w.popups.len() {
+        let x: view Popup = w.popups[i]
+        if i > 0 && w.popups[i - 1].id >= x.id { return "popups out of order" }
+        if w.clients[x.client].failed { continue }
+        if !w.clients[x.client].surfaces[x.surface].live || w.clients[x.client].surfaces[x.surface].shell != x.id { return "a popup of nobody" }
+        if x.parent != NONE && !w.clients[x.client].surfaces[x.parent].live { return "a popup on a dead surface" }
+        if x.grabs && x.phase is .Shown && x.parent == NONE { return "a menu on nothing" }
+    }
+    for x in w.layers {
+        if w.clients[x.client].failed { continue }
+        if !w.clients[x.client].surfaces[x.surface].live || w.clients[x.client].surfaces[x.surface].shell != x.id { return "a layer surface of nobody" }
+        if (x.phase is .Shown) != (w.clients[x.client].surfaces[x.surface].buffer != NONE) { return "a layer surface that is up without content" }
+    }
+    ""
+}
+
+priv fn seat_fault(w: World) -> str {
+    for spot in [w.seat.keyboard, w.seat.pointer] { if spot.is_some() && !w.clients[spot.client].failed && !w.has_id(spot) { return "the seat is on a dead surface" } }
+    if w.seat.cursor is .Surface { spot, .. } && !w.clients[spot.client].failed && !w.has_id(spot) { return "a dead cursor" }
+    let all = w.logical()
+    if w.seat.x < 0.0 || w.seat.y < 0.0 || w.seat.x > all.w.to_f64() || w.seat.y > all.h.to_f64() { return "the pointer is off the output" }
+    if w.seat.clicked != 0 && w.layer_at(w.seat.clicked) is .None { return "a clicked layer surface that is gone" }
+    ""
+}
+
+/// What must also hold once the world has settled.
+pub fn unsettled(w: World) -> str {
+    if w.moved || w.relayout || w.owing || w.relisted { return "still something to settle" }
+    if w.seat.keyboard != keyboard_owner(w) { return "the keyboard is elsewhere" }
+    let active: u64 = 0
+    for r in w.stack {
+        if r.kind is .ActiveRing { active += 1 }
+        if r.spot.is_some() && w.clients[r.spot.client].surfaces[r.spot.surface].buffer == NONE { return "nothing, on the output" }
+    }
+    if active > 1 { return "two active windows" }
+    for i in 0..w.windows.len() {
+        let x: view Window = w.windows[i]
+        if x.phase is .New { continue }
+        let .Some(told) = x.told else { return "a window that waits for its size" }
+        if x.visible && (told.size != x.wanted || told.fullscreen != x.fullscreen || told.maximized != x.maximized) { return "a window told another size" }
+        if told.active != (w.focused() == .Some(i)) { return "a window told another focus" }
+    }
+    let covered = w.layout.fullscreen_on(OUTPUT) is .Some(_)
+    for r in w.stack { if covered && r.kind is .Layer && w.layer_at(r.shell) is .Some(i) && w.layers[i].now.level == 2 { return "a bar over a fullscreen window" } }
+    ""
+}
+
+/// Whether a client believes what is so.
+pub fn mistaken(w: World, g: Guest) -> str {
+    if !w.clients[g.c].live || w.clients[g.c].failed { return "" }
+    let table: view scoot.wire.Table = w.clients[g.c].table
+    for i in 0..g.own.len() { if table.get(i.to_u32()).kind != g.own[i].kind { return "id ${i} is ${g.own[i].kind} to the client and ${table.get(i.to_u32()).kind} here" } }
+    for i in 0..g.made.len() { if table.get(scoot.wire.SERVER + i.to_u32()).kind != g.made[i].kind { return "the server's id ${i} is ${g.made[i].kind} to the client" } }
+    for x in g.inside {
+        let spot = if g.kind(x.0) is .WlKeyboard { w.seat.keyboard } else { w.seat.pointer }
+        if spot.client != g.c || w.clients[g.c].surfaces[spot.surface].id != x.1 { return "it has the input only in its own mind" }
+    }
+    for id in g.released { if table.get(id).kind is .WlBuffer && w.clients[g.c].buffers[table.get(id).slot].shown > 0 && !g.heard.is_empty() { return "a buffer released while shown" } }
+    ""
+}
+
+/// Whether its lists are what there is; only once the world has settled.
+pub fn misinformed(w: World, g: Guest) -> str {
+    if !w.clients[g.c].live || w.clients[g.c].failed { return "" }
+    let now = w.layout.workspaces(OUTPUT) ?? scoot_core.Workspaces { count: 0, active: 0 }
+    // With one manager and no handle thrown away the list is complete.
+    let boards = w.clients[g.c].boards.len()
+    if boards == 1 && w.clients[g.c].boards[0].handles.all({ h => h != 0 }) {
+        if g.spaces.len() != now.count { return "another number of workspaces" }
+        for i in 0..g.spaces.len() {
+            if g.spaces[i].active != (i == now.active) { return "another active workspace" }
+            if !g.spaces[i].name.view_of().eq("${i + 1}") { return "a workspace of another name" }
+        }
+    }
+    for x in g.tops {
+        if x.closed { continue }
+        let .Some(i) = w.window_at(handle_window(w.clients[g.c], x.id)) else { return "a window it thinks is open" }
+        if x.title != w.windows[i].title || x.app != w.windows[i].app { return "another title" }
+        if !x.plain && x.state != state_bits(w, i) { return "a window in another state" }
+    }
+    for x in g.told {
+        let .Some(i) = w.window_of(g.c, table_slot(w, g.c, x.0)) else { return "a size for nothing" }
+        let .Some(told) = w.windows[i].told else { continue }
+        if told.size != (Extent { w: x.1, h: x.2 }) || told.active != (x.3 >> 4 & 1 == 1) || told.fullscreen != (x.3 >> 2 & 1 == 1) || told.maximized != (x.3 >> 1 & 1 == 1) || told.tiled != (x.3 >> 5 == 15) { return "another size than it was told" }
+    }
+    ""
+}
+
+priv fn table_slot(w: World, c: u32, id: u32) -> u32 { w.clients[c].table.get(id).slot }
+
+priv fn handle_window(k: Client, id: u32) -> u64 {
+    for x in k.watches { for h in x.handles { if h.id == id { return h.window } } }
+    0
+}
+
+/// As the protocol counts them: maximized, minimized, activated, fullscreen.
+priv fn state_bits(w: World, i: u64) -> u32 {
+    (if w.windows[i].maximized { 1 } else { 0 }) | (if w.focused() == .Some(i) { 4 } else { 0 }) | (if w.windows[i].fullscreen { 8 } else { 0 })
+}

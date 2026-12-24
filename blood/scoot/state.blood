@@ -1,0 +1,320 @@
+/// Everything the compositor knows, and nothing it does: no socket, file or
+/// clock is touched in `scoot.world`, so tests can walk it freely.
+/// Descriptors are numbers; those to close are left in `closing`.
+namespace scoot.world
+
+pub const NONE: u32 = scoot.wire.NONE
+
+/// Lives until its object and every buffer made from it are gone.
+@derive(Copy, Eq)
+pub struct Pool { pub fd: i32 = -1, pub size: i64 = 0, pub object: bool = false, pub buffers: u32 = 0 }
+
+/// Lives until its object is gone and no surface shows it.
+@derive(Copy, Eq)
+pub struct Buffer {
+    pub id: u32 = 0
+    pub object: bool = false
+    pub shown: u32 = 0
+    pub pool: u32 = 0
+    pub offset: i64 = 0
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub stride: i64 = 0
+    pub alpha: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor }
+
+/// The part of a buffer a viewport shows, in 256ths of a surface pixel.
+@derive(Copy, Eq)
+pub struct Crop { pub x: i64, pub y: i64, pub w: i64, pub h: i64 }
+
+@derive(Copy, Eq)
+pub struct Extent { pub w: i64 = 0, pub h: i64 = 0 }
+
+/// What a commit changes: `.None` leaves a thing as it was.
+pub struct Change {
+    /// A buffer's place, or `NONE` to show nothing.
+    pub buffer: Option<u32> = .None
+    pub scale: Option<i64> = .None
+    pub transform: Option<i32> = .None
+    pub damage: Damage = Damage {}
+    /// Damage in buffer pixels.
+    pub fine: Damage = Damage {}
+    pub callbacks: Vec<u32> = []
+    pub opaque: Option<Rect> = .None
+    /// Whether `everywhere` and `input` count; the region keeps its memory.
+    pub reached: bool = false
+    pub everywhere: bool = false
+    pub input: Region = Region {}
+    pub crop: Option<Option<Crop>> = .None
+    pub size: Option<Option<Extent>> = .None
+}
+
+/// The buffer it brings, if any.
+pub fn Change.brings(x: Change) -> u32 { x.buffer ?? NONE }
+
+pub struct Surface {
+    pub live: bool = false
+    pub id: u32 = 0
+    /// Never the same for two surfaces, whoever's.
+    pub key: u64 = 0
+    pub role: Role = .Bare
+    pub pending: Change = Change {}
+    /// A synchronized subsurface's commits, until its parent's.
+    pub cached: Change = Change {}
+    pub held: bool = false
+    // What it shows.
+    pub buffer: u32 = NONE
+    pub scale: i64 = 1
+    pub transform: i32 = 0
+    pub crop: Option<Crop> = .None
+    pub size: Option<Extent> = .None
+    /// Where the client promises solid pixels.
+    pub opaque: Rect = Rect {}
+    /// Whether all of it takes the pointer, or only `input`.
+    pub everywhere: bool = true
+    pub input: Region = Region {}
+    /// Changed since it was last drawn.
+    pub damage: Damage = Damage {}
+    pub fine: Damage = Damage {}
+    pub callbacks: Vec<u32> = []
+    pub waiting: bool = false
+    /// Told that it is on the output.
+    pub entered: bool = false
+    /// The stacking it was last seen in; see `World.restack`.
+    pub seen: u64 = 0
+    // Objects made for it; 0 when there is none.
+    pub viewport: u32 = 0
+    pub fraction: u32 = 0
+    pub xdg: u32 = 0
+    /// Its window, popup or layer surface, while that object is there.
+    pub shell: u64 = 0
+    // xdg-shell: configures sent and not yet acknowledged, and the last one that was.
+    pub asked: Vec<Asked> = []
+    pub acked: Option<Asked> = .None
+    /// The configure its content is an answer to.
+    pub drawn: Option<Asked> = .None
+    pub geometry: Option<Rect> = .None
+    pub next_geometry: Option<Rect> = .None
+    // As a subsurface.
+    pub sub: u32 = 0
+    pub parent: u32 = NONE
+    pub sync: bool = true
+    pub x: i64 = 0
+    pub y: i64 = 0
+    pub next_x: i64 = 0
+    pub next_y: i64 = 0
+    /// Subsurfaces from bottom to top, `below` of them under this surface.
+    pub children: Vec<u32> = []
+    pub below: u64 = 0
+    /// The order after this surface's next commit.
+    pub next_children: Vec<u32> = []
+    pub next_below: u64 = 0
+    pub reordered: bool = false
+}
+
+/// A configure that was sent. `plain`: neither fullscreen nor maximized.
+@derive(Copy, Eq)
+pub struct Asked { pub serial: u32, pub w: i64 = 0, pub h: i64 = 0, pub plain: bool = false }
+
+pub struct Client {
+    pub live: bool = false
+    /// Told of its error, and to be cut off once that is sent.
+    pub failed: bool = false
+    pub table: scoot.wire.Table = scoot.wire.Table.new()
+    pub out: scoot.wire.Out = scoot.wire.Out {}
+    pub pools: Vec<Pool> = []
+    pub buffers: Vec<Buffer> = []
+    pub surfaces: Vec<Surface> = []
+    pub regions: Vec<Region> = []
+    pub positioners: Vec<Option<Positioner>> = []
+    pub icons: Vec<Option<Icon>> = []
+    pub keyboards: Vec<u32> = []
+    pub pointers: Vec<u32> = []
+    pub outputs: Vec<u32> = []
+    /// xdg-output's objects.
+    pub sizes: Vec<u32> = []
+    pub data_devices: Vec<u32> = []
+    pub boards: Vec<Board> = []
+    pub watches: Vec<Watch> = []
+    /// The last input it was sent, which allows it to open a menu.
+    pub recent: [u32; 8] = [0; 8]
+    pub pid: i32 = 0
+}
+
+/// How far a window, popup or layer surface has come. Only one that is
+/// `Shown` has content; a popup that is `Over` waits to be destroyed.
+@derive(Copy, Eq, Show)
+pub enum Phase { New, Asked, Shown, Over }
+
+/// A surface, whoever's.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub client: u32 = NONE, pub surface: u32 = NONE }
+
+pub fn Spot.is_some(s: Spot) -> bool { s.client != NONE }
+
+/// The scale in 120ths, as wp-fractional-scale counts.
+pub const WHOLE: i64 = 120
+
+pub struct World {
+    /// In physical pixels.
+    pub width: i64
+    pub height: i64
+    pub scale: i64 = WHOLE
+    pub clients: Vec<Client> = []
+    // Each in the order of its ids.
+    pub windows: Vec<Window> = []
+    pub popups: Vec<Popup> = []
+    pub layers: Vec<Layer> = []
+    pub layout: scoot_core.World
+    pub arrangement: scoot_core.Arrangement = scoot_core.Arrangement {}
+    priv scratch: scoot_core.Scratch
+    /// What is on the output, bottom to top.
+    pub stack: Vec<Root> = []
+    priv stackings: u64 = 0
+    priv uses: u64 = 0
+    /// Makes this session's window names unlike any other's.
+    pub session: u32 = 0
+    pub closing: Vec<i32> = []
+    pub keymap: i32 = -1
+    pub keymap_size: u32 = 0
+    pub serial: u32 = 0
+    priv last_key: u64 = 0
+    priv last_shell: u64 = 0
+    priv last_window: u64 = 0
+    pub seat: Seat = Seat {}
+    /// Surfaces that wait for a frame.
+    pub waiting: Vec<Spot> = []
+    // What `settle` still has to work out.
+    /// Sizes, positions or stacking of surfaces changed.
+    pub moved: bool = true
+    /// The layout was told or asked something.
+    pub relayout: bool = true
+    /// Some window is owed a configure.
+    pub owing: bool = false
+    /// Titles, states or workspaces changed.
+    pub relisted: bool = false
+    /// Counts what may have changed for those who watch the layout.
+    pub news: u64 = 0
+    /// Counts what clients drew.
+    pub commits: u64 = 0
+    /// The picture is not what was last drawn.
+    pub changed: bool = true
+    /// Someone on the output waits for a frame.
+    pub ticking: bool = false
+    pub pools: u32 = 0
+    /// Every pool is an open descriptor.
+    pub most_pools: u32 = 512
+}
+
+// What one client may hold; the Rust compositor's numbers where it has one.
+pub const MAX_CLIENTS: u64 = 64
+pub const MAX_SURFACES: u64 = 4096
+pub const MAX_BUFFERS: u64 = 512
+pub const MAX_POOLS: u64 = 128
+/// The largest pool. Each has as much address space to itself; see `sys`.
+pub const MAX_POOL: i64 = 1 << 29
+pub const MAX_DEPTH: u64 = 32
+/// Of each kind of object that hears of every change.
+pub const MAX_LISTENERS: u64 = 8
+
+/// The one output.
+pub const OUTPUT: scoot_core.OutputId = scoot_core.OutputId { n: 1 }
+
+pub fn World.new(width: i64, height: i64) -> World {
+    let w = World { width, height, layout: scoot_core.World.new(scoot_core.Config {}), scratch: std.Default.default() }
+    w.seat.x = width.to_f64() / 2.0
+    w.seat.y = height.to_f64() / 2.0
+    let _ = w.layout.handle_event(.OutputAdded { id: OUTPUT, area: w.area() })
+    w
+}
+
+/// The output in logical pixels.
+pub fn World.logical(w: World) -> Extent { Extent { w: to_logical(w.width, w.scale), h: to_logical(w.height, w.scale) } }
+
+/// Rounded up: windows reach the last pixel.
+priv fn to_logical(n: i64, scale: i64) -> i64 { std.f64.to_i64(std.f64.ceil(n.to_f64() / (scale.to_f64() / 120.0))) }
+
+/// The same, rounded to the nearest. Clients and layer surfaces are told
+/// this size, as the Rust compositor's are, though windows get the other.
+pub fn World.rounded(w: World) -> Extent { Extent { w: round(w.width.to_f64() / (w.scale.to_f64() / 120.0)), h: round(w.height.to_f64() / (w.scale.to_f64() / 120.0)) } }
+
+/// Halves away from zero, as Rust rounds.
+pub fn round(x: f64) -> i64 { std.f64.to_i64(std.f64.round(x)) }
+
+pub fn World.area(w: World) -> scoot_core.Rect {
+    let l = w.logical()
+    scoot_core.Rect { w: l.w.to_i32(), h: l.h.to_i32() }
+}
+
+pub fn World.next_serial(mut w: World) -> u32 {
+    w.serial = w.serial.wrapping_add(1)
+    if w.serial == 0 { w.serial = 1 }
+    w.serial
+}
+
+pub fn World.next_shell(mut w: World) -> u64 {
+    w.last_shell += 1
+    w.last_shell
+}
+
+/// Takes in a client; `NONE` when the house is full.
+pub fn World.join(mut w: World, pid: i32) -> u32 {
+    let c: u64 = 0
+    while c < w.clients.len() && w.clients[c].live { c += 1 }
+    if c == MAX_CLIENTS { return NONE }
+    let new = Client { live: true, pid }
+    if c == w.clients.len() { w.clients.push(move new) } else { w.clients[c] = new }
+    c.to_u32()
+}
+
+/// Forgets a client and all it had.
+pub fn World.part(mut w: World, c: u32) {
+    if !w.clients[c].live { return }
+    w.clients[c].failed = true
+    let i = w.windows.len()
+    while i > 0 {
+        i -= 1
+        if w.windows[i].client == c { close_window(mut w, i) }
+    }
+    w.popups.retain { p => p.client != c }
+    w.layers.retain { l => l.client != c }
+    if w.layer_at(w.seat.clicked) is .None { w.seat.clicked = 0 }
+    w.waiting.retain { s => s.client != c }
+    // The pointer may move before the world settles.
+    w.stack.retain { r => r.spot.client != c }
+    let gone: u32 = 0
+    for p in w.clients[c].pools { if p.fd >= 0 { w.closing.push(p.fd); gone += 1 } }
+    w.pools -= gone
+    w.clients[c] = Client {}
+    w.seat.forget_client(c)
+    w.moved = true
+    w.relayout = true
+}
+
+/// Ends the client's session with a reason, as the protocol asks.
+pub fn World.fail(mut w: World, c: u32, object: u32, code: u32, why: str) {
+    if w.clients[c].failed { return }
+    scoot.wl_display.send_error(mut w.clients[c].out, scoot.wire.To { id: 1, version: 1 }, object, code, std.bytes.of_str(why))
+    w.clients[c].out.last = true
+    w.clients[c].failed = true
+}
+
+pub fn World.full(mut w: World, c: u32, what: str) { w.fail(c, 1, scoot.wl_display.ERROR_NO_MEMORY, "too many ${what}") }
+
+pub fn World.to(w: World, c: u32, id: u32) -> scoot.wire.To { scoot.wire.To { id, version: w.clients[c].table.get(id).version } }
+
+pub fn World.version(w: World, c: u32, id: u32) -> u32 { w.clients[c].table.get(id).version }
+
+pub fn World.claim(mut w: World, c: u32, id: u32, kind: scoot.wire.Kind, version: u32, slot: u32) {
+    w.clients[c].table.put(id, scoot.wire.Object { kind, version, slot })
+}
+
+/// Takes an object out of the table and gives its id back.
+pub fn World.retire(mut w: World, c: u32, id: u32) {
+    w.clients[c].table.remove(id)
+    if id < scoot.wire.SERVER { scoot.wl_display.send_delete_id(mut w.clients[c].out, scoot.wire.To { id: 1, version: 1 }, id) }
+}
+

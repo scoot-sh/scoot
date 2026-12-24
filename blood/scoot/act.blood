@@ -1,0 +1,37 @@
+/// Actions asked for over the control socket.
+namespace scoot.world
+
+/// Does `action`; what is not the layout's to do comes back.
+pub fn World.act(mut w: World, move action: scoot_core.Action) -> Option<scoot_core.Effect> {
+    if moves_focus(action) { w.seat.clicked = 0 }
+    // A window told to cover the output, or not to, always hears of it.
+    let told: u64 = match action {
+        .SetFullscreen { id, .. } => id.n
+        .SetMaximized { id, .. } => id.n
+        _ => 0
+    }
+    let effect = w.layout.handle_action(move action)
+    if told != 0 && w.window_at(told) is .Some(i) { w.windows[i].owed = true }
+    w.relayout = true
+    w.relisted = true
+    let .Some(asked) = effect else { return .None }
+    if asked is .Close { id } {
+        if w.window_at(id.n) is .Some(i) { w.close_politely(i) }
+        return .None
+    }
+    .Some(asked)
+}
+
+/// A clicked bar gives the keyboard back to the windows.
+priv fn moves_focus(a: scoot_core.Action) -> bool {
+    a is .FocusColumn { .. } | .FocusWindow { .. } | .FocusWindowId { .. } | .FocusWorkspace { .. } | .FocusWorkspaceIndex { .. } | .FocusOutputWorkspaceIndex { .. } | .FocusOutput { .. } | .FocusOutputIndex { .. } | .FocusOutputDirection { .. } | .ScrollViewToColumn { .. } | .ToggleFloatingFocus
+}
+
+/// How many windows had the focus after window `i` last did; those that
+/// never had it come last, oldest first.
+pub fn World.rank(w: World, i: u64) -> u64 {
+    let (used, id) = (w.windows[i].used, w.windows[i].id)
+    let n: u64 = 0
+    for x in w.windows { if x.used > used || used == 0 && x.used == 0 && x.id < id { n += 1 } }
+    n
+}

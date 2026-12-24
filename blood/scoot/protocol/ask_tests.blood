@@ -1,0 +1,1613 @@
+// Made from xml/*.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.ask
+
+pub fn ext_foreign_toplevel_list_v1_stop(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_foreign_toplevel_list_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_foreign_toplevel_handle_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_workspace_manager_v1_commit(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_workspace_manager_v1_stop(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_workspace_group_handle_v1_create_workspace(mut out: scoot.wire.Out, of: u32, workspace: [u8]) {
+    out.begin(of, 0)
+    out.text(workspace)
+    out.end()
+}
+
+pub fn ext_workspace_group_handle_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_workspace_handle_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn ext_workspace_handle_v1_activate(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn ext_workspace_handle_v1_deactivate(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn ext_workspace_handle_v1_assign(mut out: scoot.wire.Out, of: u32, workspace_group: u32) {
+    out.begin(of, 3)
+    out.uint(workspace_group)
+    out.end()
+}
+
+pub fn ext_workspace_handle_v1_remove(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 4)
+    out.end()
+}
+
+pub fn wp_fractional_scale_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_fractional_scale_manager_v1_get_fractional_scale(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn wp_fractional_scale_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_viewporter_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_viewporter_get_viewport(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn wp_viewport_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wp_viewport_set_source(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 1)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn wp_viewport_set_destination(mut out: scoot.wire.Out, of: u32, width: i32, height: i32) {
+    out.begin(of, 2)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn wl_display_sync(mut out: scoot.wire.Out, of: u32, callback: u32) {
+    out.begin(of, 0)
+    out.uint(callback)
+    out.end()
+}
+
+pub fn wl_display_get_registry(mut out: scoot.wire.Out, of: u32, registry: u32) {
+    out.begin(of, 1)
+    out.uint(registry)
+    out.end()
+}
+
+pub fn wl_registry_bind(mut out: scoot.wire.Out, of: u32, name: u32, interface: [u8], version: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(name)
+    out.text(interface)
+    out.uint(version)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_compositor_create_surface(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_compositor_create_region(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_compositor_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn wl_shm_pool_create_buffer(mut out: scoot.wire.Out, of: u32, id: u32, offset: i32, width: i32, height: i32, stride: i32, format: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.int(offset)
+    out.int(width)
+    out.int(height)
+    out.int(stride)
+    out.uint(format)
+    out.end()
+}
+
+pub fn wl_shm_pool_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn wl_shm_pool_resize(mut out: scoot.wire.Out, of: u32, size: i32) {
+    out.begin(of, 2)
+    out.int(size)
+    out.end()
+}
+
+pub fn wl_shm_create_pool(mut out: scoot.wire.Out, of: u32, id: u32, fd: i32, size: i32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.descriptor(fd)
+    out.int(size)
+    out.end()
+}
+
+pub fn wl_shm_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn wl_buffer_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_data_offer_accept(mut out: scoot.wire.Out, of: u32, serial: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.uint(serial)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn wl_data_offer_receive(mut out: scoot.wire.Out, of: u32, mime_type: [u8], fd: i32) {
+    out.begin(of, 1)
+    out.text(mime_type)
+    out.descriptor(fd)
+    out.end()
+}
+
+pub fn wl_data_offer_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn wl_data_offer_finish(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn wl_data_offer_set_actions(mut out: scoot.wire.Out, of: u32, dnd_actions: u32, preferred_action: u32) {
+    out.begin(of, 4)
+    out.uint(dnd_actions)
+    out.uint(preferred_action)
+    out.end()
+}
+
+pub fn wl_data_source_offer(mut out: scoot.wire.Out, of: u32, mime_type: [u8]) {
+    out.begin(of, 0)
+    out.text(mime_type)
+    out.end()
+}
+
+pub fn wl_data_source_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn wl_data_source_set_actions(mut out: scoot.wire.Out, of: u32, dnd_actions: u32) {
+    out.begin(of, 2)
+    out.uint(dnd_actions)
+    out.end()
+}
+
+pub fn wl_data_device_start_drag(mut out: scoot.wire.Out, of: u32, source: u32, origin: u32, icon: u32, serial: u32) {
+    out.begin(of, 0)
+    out.uint(source)
+    out.uint(origin)
+    out.uint(icon)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn wl_data_device_set_selection(mut out: scoot.wire.Out, of: u32, source: u32, serial: u32) {
+    out.begin(of, 1)
+    out.uint(source)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn wl_data_device_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn wl_data_device_manager_create_data_source(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_data_device_manager_get_data_device(mut out: scoot.wire.Out, of: u32, id: u32, seat: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn wl_data_device_manager_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn wl_shell_get_shell_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn wl_shell_surface_pong(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 0)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn wl_shell_surface_move(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32) {
+    out.begin(of, 1)
+    out.uint(seat)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn wl_shell_surface_resize(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32, edges: u32) {
+    out.begin(of, 2)
+    out.uint(seat)
+    out.uint(serial)
+    out.uint(edges)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_toplevel(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_transient(mut out: scoot.wire.Out, of: u32, parent: u32, x: i32, y: i32, flags: u32) {
+    out.begin(of, 4)
+    out.uint(parent)
+    out.int(x)
+    out.int(y)
+    out.uint(flags)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_fullscreen(mut out: scoot.wire.Out, of: u32, method: u32, framerate: u32, output: u32) {
+    out.begin(of, 5)
+    out.uint(method)
+    out.uint(framerate)
+    out.uint(output)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_popup(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32, parent: u32, x: i32, y: i32, flags: u32) {
+    out.begin(of, 6)
+    out.uint(seat)
+    out.uint(serial)
+    out.uint(parent)
+    out.int(x)
+    out.int(y)
+    out.uint(flags)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_maximized(mut out: scoot.wire.Out, of: u32, output: u32) {
+    out.begin(of, 7)
+    out.uint(output)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_title(mut out: scoot.wire.Out, of: u32, title: [u8]) {
+    out.begin(of, 8)
+    out.text(title)
+    out.end()
+}
+
+pub fn wl_shell_surface_set_class(mut out: scoot.wire.Out, of: u32, class_: [u8]) {
+    out.begin(of, 9)
+    out.text(class_)
+    out.end()
+}
+
+pub fn wl_surface_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_surface_attach(mut out: scoot.wire.Out, of: u32, buffer: u32, x: i32, y: i32) {
+    out.begin(of, 1)
+    out.uint(buffer)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn wl_surface_damage(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 2)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn wl_surface_frame(mut out: scoot.wire.Out, of: u32, callback: u32) {
+    out.begin(of, 3)
+    out.uint(callback)
+    out.end()
+}
+
+pub fn wl_surface_set_opaque_region(mut out: scoot.wire.Out, of: u32, region_: u32) {
+    out.begin(of, 4)
+    out.uint(region_)
+    out.end()
+}
+
+pub fn wl_surface_set_input_region(mut out: scoot.wire.Out, of: u32, region_: u32) {
+    out.begin(of, 5)
+    out.uint(region_)
+    out.end()
+}
+
+pub fn wl_surface_commit(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 6)
+    out.end()
+}
+
+pub fn wl_surface_set_buffer_transform(mut out: scoot.wire.Out, of: u32, transform: i32) {
+    out.begin(of, 7)
+    out.int(transform)
+    out.end()
+}
+
+pub fn wl_surface_set_buffer_scale(mut out: scoot.wire.Out, of: u32, scale: i32) {
+    out.begin(of, 8)
+    out.int(scale)
+    out.end()
+}
+
+pub fn wl_surface_damage_buffer(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 9)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn wl_surface_offset(mut out: scoot.wire.Out, of: u32, x: i32, y: i32) {
+    out.begin(of, 10)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn wl_surface_get_release(mut out: scoot.wire.Out, of: u32, callback: u32) {
+    out.begin(of, 11)
+    out.uint(callback)
+    out.end()
+}
+
+pub fn wl_seat_get_pointer(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_seat_get_keyboard(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_seat_get_touch(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 2)
+    out.uint(id)
+    out.end()
+}
+
+pub fn wl_seat_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn wl_pointer_set_cursor(mut out: scoot.wire.Out, of: u32, serial: u32, surface: u32, hotspot_x: i32, hotspot_y: i32) {
+    out.begin(of, 0)
+    out.uint(serial)
+    out.uint(surface)
+    out.int(hotspot_x)
+    out.int(hotspot_y)
+    out.end()
+}
+
+pub fn wl_pointer_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn wl_keyboard_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_touch_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_output_release(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_region_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_region_add(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 1)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn wl_region_subtract(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 2)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn wl_subcompositor_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_subcompositor_get_subsurface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32, parent: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(surface)
+    out.uint(parent)
+    out.end()
+}
+
+pub fn wl_subsurface_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_subsurface_set_position(mut out: scoot.wire.Out, of: u32, x: i32, y: i32) {
+    out.begin(of, 1)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn wl_subsurface_place_above(mut out: scoot.wire.Out, of: u32, sibling: u32) {
+    out.begin(of, 2)
+    out.uint(sibling)
+    out.end()
+}
+
+pub fn wl_subsurface_place_below(mut out: scoot.wire.Out, of: u32, sibling: u32) {
+    out.begin(of, 3)
+    out.uint(sibling)
+    out.end()
+}
+
+pub fn wl_subsurface_set_sync(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 4)
+    out.end()
+}
+
+pub fn wl_subsurface_set_desync(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 5)
+    out.end()
+}
+
+pub fn wl_fixes_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn wl_fixes_destroy_registry(mut out: scoot.wire.Out, of: u32, registry: u32) {
+    out.begin(of, 1)
+    out.uint(registry)
+    out.end()
+}
+
+pub fn wl_fixes_ack_global_remove(mut out: scoot.wire.Out, of: u32, registry: u32, name: u32) {
+    out.begin(of, 2)
+    out.uint(registry)
+    out.uint(name)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_manager_v1_stop(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_set_maximized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_unset_maximized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_set_minimized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_unset_minimized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_activate(mut out: scoot.wire.Out, of: u32, seat: u32) {
+    out.begin(of, 4)
+    out.uint(seat)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_close(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 5)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_set_rectangle(mut out: scoot.wire.Out, of: u32, surface: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 6)
+    out.uint(surface)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 7)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_set_fullscreen(mut out: scoot.wire.Out, of: u32, output: u32) {
+    out.begin(of, 8)
+    out.uint(output)
+    out.end()
+}
+
+pub fn zwlr_foreign_toplevel_handle_v1_unset_fullscreen(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 9)
+    out.end()
+}
+
+pub fn zwlr_layer_shell_v1_get_layer_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32, output: u32, layer_: u32, namespace_: [u8]) {
+    out.begin(of, 0)
+    out.uint(id)
+    out.uint(surface)
+    out.uint(output)
+    out.uint(layer_)
+    out.text(namespace_)
+    out.end()
+}
+
+pub fn zwlr_layer_shell_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_size(mut out: scoot.wire.Out, of: u32, width: u32, height: u32) {
+    out.begin(of, 0)
+    out.uint(width)
+    out.uint(height)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_anchor(mut out: scoot.wire.Out, of: u32, anchor: u32) {
+    out.begin(of, 1)
+    out.uint(anchor)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_exclusive_zone(mut out: scoot.wire.Out, of: u32, zone: i32) {
+    out.begin(of, 2)
+    out.int(zone)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_margin(mut out: scoot.wire.Out, of: u32, top: i32, right: i32, bottom: i32, left: i32) {
+    out.begin(of, 3)
+    out.int(top)
+    out.int(right)
+    out.int(bottom)
+    out.int(left)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_keyboard_interactivity(mut out: scoot.wire.Out, of: u32, keyboard_interactivity: u32) {
+    out.begin(of, 4)
+    out.uint(keyboard_interactivity)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_get_popup(mut out: scoot.wire.Out, of: u32, popup: u32) {
+    out.begin(of, 5)
+    out.uint(popup)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_ack_configure(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 6)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 7)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_layer(mut out: scoot.wire.Out, of: u32, layer_: u32) {
+    out.begin(of, 8)
+    out.uint(layer_)
+    out.end()
+}
+
+pub fn zwlr_layer_surface_v1_set_exclusive_edge(mut out: scoot.wire.Out, of: u32, edge: u32) {
+    out.begin(of, 9)
+    out.uint(edge)
+    out.end()
+}
+
+pub fn zxdg_decoration_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zxdg_decoration_manager_v1_get_toplevel_decoration(mut out: scoot.wire.Out, of: u32, id: u32, toplevel: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(toplevel)
+    out.end()
+}
+
+pub fn zxdg_toplevel_decoration_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zxdg_toplevel_decoration_v1_set_mode(mut out: scoot.wire.Out, of: u32, mode: u32) {
+    out.begin(of, 1)
+    out.uint(mode)
+    out.end()
+}
+
+pub fn zxdg_toplevel_decoration_v1_unset_mode(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 2)
+    out.end()
+}
+
+pub fn zxdg_output_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn zxdg_output_manager_v1_get_xdg_output(mut out: scoot.wire.Out, of: u32, id: u32, output: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.uint(output)
+    out.end()
+}
+
+pub fn zxdg_output_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_wm_base_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_wm_base_create_positioner(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn xdg_wm_base_get_xdg_surface(mut out: scoot.wire.Out, of: u32, id: u32, surface: u32) {
+    out.begin(of, 2)
+    out.uint(id)
+    out.uint(surface)
+    out.end()
+}
+
+pub fn xdg_wm_base_pong(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 3)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn xdg_positioner_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_positioner_set_size(mut out: scoot.wire.Out, of: u32, width: i32, height: i32) {
+    out.begin(of, 1)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn xdg_positioner_set_anchor_rect(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 2)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn xdg_positioner_set_anchor(mut out: scoot.wire.Out, of: u32, anchor: u32) {
+    out.begin(of, 3)
+    out.uint(anchor)
+    out.end()
+}
+
+pub fn xdg_positioner_set_gravity(mut out: scoot.wire.Out, of: u32, gravity: u32) {
+    out.begin(of, 4)
+    out.uint(gravity)
+    out.end()
+}
+
+pub fn xdg_positioner_set_constraint_adjustment(mut out: scoot.wire.Out, of: u32, constraint_adjustment: u32) {
+    out.begin(of, 5)
+    out.uint(constraint_adjustment)
+    out.end()
+}
+
+pub fn xdg_positioner_set_offset(mut out: scoot.wire.Out, of: u32, x: i32, y: i32) {
+    out.begin(of, 6)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn xdg_positioner_set_reactive(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 7)
+    out.end()
+}
+
+pub fn xdg_positioner_set_parent_size(mut out: scoot.wire.Out, of: u32, parent_width: i32, parent_height: i32) {
+    out.begin(of, 8)
+    out.int(parent_width)
+    out.int(parent_height)
+    out.end()
+}
+
+pub fn xdg_positioner_set_parent_configure(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 9)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn xdg_surface_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_surface_get_toplevel(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn xdg_surface_get_popup(mut out: scoot.wire.Out, of: u32, id: u32, parent: u32, positioner: u32) {
+    out.begin(of, 2)
+    out.uint(id)
+    out.uint(parent)
+    out.uint(positioner)
+    out.end()
+}
+
+pub fn xdg_surface_set_window_geometry(mut out: scoot.wire.Out, of: u32, x: i32, y: i32, width: i32, height: i32) {
+    out.begin(of, 3)
+    out.int(x)
+    out.int(y)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn xdg_surface_ack_configure(mut out: scoot.wire.Out, of: u32, serial: u32) {
+    out.begin(of, 4)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn xdg_toplevel_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_parent(mut out: scoot.wire.Out, of: u32, parent: u32) {
+    out.begin(of, 1)
+    out.uint(parent)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_title(mut out: scoot.wire.Out, of: u32, title: [u8]) {
+    out.begin(of, 2)
+    out.text(title)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_app_id(mut out: scoot.wire.Out, of: u32, app_id: [u8]) {
+    out.begin(of, 3)
+    out.text(app_id)
+    out.end()
+}
+
+pub fn xdg_toplevel_show_window_menu(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32, x: i32, y: i32) {
+    out.begin(of, 4)
+    out.uint(seat)
+    out.uint(serial)
+    out.int(x)
+    out.int(y)
+    out.end()
+}
+
+pub fn xdg_toplevel_move(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32) {
+    out.begin(of, 5)
+    out.uint(seat)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn xdg_toplevel_resize(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32, edges: u32) {
+    out.begin(of, 6)
+    out.uint(seat)
+    out.uint(serial)
+    out.uint(edges)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_max_size(mut out: scoot.wire.Out, of: u32, width: i32, height: i32) {
+    out.begin(of, 7)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_min_size(mut out: scoot.wire.Out, of: u32, width: i32, height: i32) {
+    out.begin(of, 8)
+    out.int(width)
+    out.int(height)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_maximized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 9)
+    out.end()
+}
+
+pub fn xdg_toplevel_unset_maximized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 10)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_fullscreen(mut out: scoot.wire.Out, of: u32, output: u32) {
+    out.begin(of, 11)
+    out.uint(output)
+    out.end()
+}
+
+pub fn xdg_toplevel_unset_fullscreen(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 12)
+    out.end()
+}
+
+pub fn xdg_toplevel_set_minimized(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 13)
+    out.end()
+}
+
+pub fn xdg_popup_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_popup_grab(mut out: scoot.wire.Out, of: u32, seat: u32, serial: u32) {
+    out.begin(of, 1)
+    out.uint(seat)
+    out.uint(serial)
+    out.end()
+}
+
+pub fn xdg_popup_reposition(mut out: scoot.wire.Out, of: u32, positioner: u32, token: u32) {
+    out.begin(of, 2)
+    out.uint(positioner)
+    out.uint(token)
+    out.end()
+}
+
+pub fn xdg_toplevel_icon_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_toplevel_icon_manager_v1_create_icon(mut out: scoot.wire.Out, of: u32, id: u32) {
+    out.begin(of, 1)
+    out.uint(id)
+    out.end()
+}
+
+pub fn xdg_toplevel_icon_manager_v1_set_icon(mut out: scoot.wire.Out, of: u32, toplevel: u32, icon: u32) {
+    out.begin(of, 2)
+    out.uint(toplevel)
+    out.uint(icon)
+    out.end()
+}
+
+pub fn xdg_toplevel_icon_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 0)
+    out.end()
+}
+
+pub fn xdg_toplevel_icon_v1_set_name(mut out: scoot.wire.Out, of: u32, icon_name: [u8]) {
+    out.begin(of, 1)
+    out.text(icon_name)
+    out.end()
+}
+
+pub fn xdg_toplevel_icon_v1_add_buffer(mut out: scoot.wire.Out, of: u32, buffer: u32, scale: i32) {
+    out.begin(of, 2)
+    out.uint(buffer)
+    out.int(scale)
+    out.end()
+}
+
+@derive(Eq, Show)
+pub struct Shape { pub since: u32, pub destroys: bool, pub args: str, pub kinds: [scoot.wire.Kind; 3], pub makes: scoot.wire.Kind }
+
+/// One letter an argument, as in Wayland's own signatures, with ? before what may be null.
+/// `kinds` are the interfaces of the objects, in order, `makes` that of a new one.
+pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
+    match of {
+        .ExtForeignToplevelListV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtForeignToplevelHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtWorkspaceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtWorkspaceGroupHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtWorkspaceHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.ExtWorkspaceGroupHandleV1, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WpFractionalScaleManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .WpFractionalScaleV1 })
+            _ => .None
+        }
+        .WpFractionalScaleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WpViewporter => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .WpViewport })
+            _ => .None
+        }
+        .WpViewport => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ffff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDisplay => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlCallback })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlRegistry })
+            _ => .None
+        }
+        .WlRegistry => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "usun", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlCompositor => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlSurface })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlRegion })
+            2 => .Some(Shape { since: 7, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlShmPool => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "niiiiu", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlBuffer })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlShm => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "nhi", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlShmPool })
+            1 => .Some(Shape { since: 2, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlBuffer => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataOffer => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u?s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 3, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 3, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataSource => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 3, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataDevice => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?oo?ou", kinds: [.WlDataSource, .WlSurface, .WlSurface], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?ou", kinds: [.WlDataSource, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 2, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataDeviceManager => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlDataSource })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSeat, .Nothing, .Nothing], makes: .WlDataDevice })
+            2 => .Some(Shape { since: 4, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlShell => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .WlShellSurface })
+            _ => .None
+        }
+        .WlShellSurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ou", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "ouu", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "oiiu", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "uu?o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "ouoiiu", kinds: [.WlSeat, .WlSurface, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlSurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?oii", kinds: [.WlBuffer, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlCallback })
+            4 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.WlRegion, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.WlRegion, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 2, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 3, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 4, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            10 => .Some(Shape { since: 5, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            11 => .Some(Shape { since: 7, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlCallback })
+            _ => .None
+        }
+        .WlSeat => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlPointer })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlKeyboard })
+            2 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlTouch })
+            3 => .Some(Shape { since: 5, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlPointer => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u?oii", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 3, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlKeyboard => match opcode {
+            0 => .Some(Shape { since: 3, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlTouch => match opcode {
+            0 => .Some(Shape { since: 3, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlOutput => match opcode {
+            0 => .Some(Shape { since: 3, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlRegion => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlSubcompositor => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "noo", kinds: [.WlSurface, .WlSurface, .Nothing], makes: .WlSubsurface })
+            _ => .None
+        }
+        .WlSubsurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlFixes => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlRegistry, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 2, destroys: false, args: "ou", kinds: [.WlRegistry, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrForeignToplevelManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrForeignToplevelHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "oiiii", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 2, destroys: false, args: "?o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 2, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrLayerShellV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "no?ous", kinds: [.WlSurface, .WlOutput, .Nothing], makes: .ZwlrLayerSurfaceV1 })
+            1 => .Some(Shape { since: 3, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrLayerSurfaceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.XdgPopup, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 2, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 5, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZxdgDecorationManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.XdgToplevel, .Nothing, .Nothing], makes: .ZxdgToplevelDecorationV1 })
+            _ => .None
+        }
+        .ZxdgToplevelDecorationV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZxdgOutputManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlOutput, .Nothing, .Nothing], makes: .ZxdgOutputV1 })
+            _ => .None
+        }
+        .ZxdgOutputV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgWmBase => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .XdgPositioner })
+            2 => .Some(Shape { since: 1, destroys: false, args: "no", kinds: [.WlSurface, .Nothing, .Nothing], makes: .XdgSurface })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgPositioner => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 3, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 3, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 3, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgSurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .XdgToplevel })
+            2 => .Some(Shape { since: 1, destroys: false, args: "n?oo", kinds: [.XdgSurface, .XdgPositioner, .Nothing], makes: .XdgPopup })
+            3 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgToplevel => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.XdgToplevel, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "ouii", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "ou", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "ouu", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            10 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            11 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            12 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            13 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgPopup => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ou", kinds: [.WlSeat, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 3, destroys: false, args: "ou", kinds: [.XdgPositioner, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgToplevelIconManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .XdgToplevelIconV1 })
+            2 => .Some(Shape { since: 1, destroys: false, args: "o?o", kinds: [.XdgToplevel, .XdgToplevelIconV1, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgToplevelIconV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "oi", kinds: [.WlBuffer, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+/// The same for an event.
+pub fn heard(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
+    match of {
+        .ExtForeignToplevelListV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtForeignToplevelHandleV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtForeignToplevelHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtWorkspaceManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtWorkspaceGroupHandleV1 })
+            1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ExtWorkspaceHandleV1 })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtWorkspaceGroupHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.ExtWorkspaceHandleV1, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.ExtWorkspaceHandleV1, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ExtWorkspaceHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WpFractionalScaleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDisplay => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "ous", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlRegistry => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "usu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlCallback => match opcode {
+            0 => .Some(Shape { since: 1, destroys: true, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlShm => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlBuffer => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataOffer => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 3, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 3, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataSource => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "sh", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 3, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 3, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 3, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlDataDevice => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlDataOffer })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uoff?o", kinds: [.WlSurface, .WlDataOffer, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "uff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "?o", kinds: [.WlDataOffer, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlShellSurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlSurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 6, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 6, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlSeat => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 2, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlPointer => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uoff", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uo", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "uuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "uuf", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 5, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 5, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 5, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 5, destroys: false, args: "ui", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            9 => .Some(Shape { since: 8, destroys: false, args: "ui", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            10 => .Some(Shape { since: 9, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            11 => .Some(Shape { since: 11, destroys: false, args: "ff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlKeyboard => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uhu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uoa", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uo", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "uuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "uuuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 4, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlTouch => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uuoiff", kinds: [.WlSurface, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uui", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uiff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 6, destroys: false, args: "iff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 6, destroys: false, args: "if", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .WlOutput => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "iiiiissi", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 2, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 2, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 4, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 4, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrForeignToplevelManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .ZwlrForeignToplevelHandleV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrForeignToplevelHandleV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "o", kinds: [.WlOutput, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 3, destroys: false, args: "?o", kinds: [.ZwlrForeignToplevelHandleV1, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrLayerSurfaceV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZxdgToplevelDecorationV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZxdgOutputV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 2, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 2, destroys: false, args: "s", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgWmBase => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgSurface => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgToplevel => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "iia", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 4, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 5, destroys: false, args: "a", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgPopup => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "iiii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 3, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .XdgToplevelIconManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "i", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+/// Whether the reader of `of` takes the message, and how many descriptors it used.
+pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>) -> Option<u64> {
+    let n: u64 = 0
+    try {
+        match of {
+            .ExtForeignToplevelListV1 => { let _ = scoot.ext_foreign_toplevel_list_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtForeignToplevelHandleV1 => { let _ = scoot.ext_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtWorkspaceManagerV1 => { let _ = scoot.ext_workspace_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtWorkspaceGroupHandleV1 => { let _ = scoot.ext_workspace_group_handle_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ExtWorkspaceHandleV1 => { let _ = scoot.ext_workspace_handle_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpFractionalScaleManagerV1 => { let _ = scoot.wp_fractional_scale_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpFractionalScaleV1 => { let _ = scoot.wp_fractional_scale_v1.read(opcode, version, body, table, fds, mut n)? }
+            .WpViewporter => { let _ = scoot.wp_viewporter.read(opcode, version, body, table, fds, mut n)? }
+            .WpViewport => { let _ = scoot.wp_viewport.read(opcode, version, body, table, fds, mut n)? }
+            .WlDisplay => { let _ = scoot.wl_display.read(opcode, version, body, table, fds, mut n)? }
+            .WlRegistry => { let _ = scoot.wl_registry.read(opcode, version, body, table, fds, mut n)? }
+            .WlCompositor => { let _ = scoot.wl_compositor.read(opcode, version, body, table, fds, mut n)? }
+            .WlShmPool => { let _ = scoot.wl_shm_pool.read(opcode, version, body, table, fds, mut n)? }
+            .WlShm => { let _ = scoot.wl_shm.read(opcode, version, body, table, fds, mut n)? }
+            .WlBuffer => { let _ = scoot.wl_buffer.read(opcode, version, body, table, fds, mut n)? }
+            .WlDataOffer => { let _ = scoot.wl_data_offer.read(opcode, version, body, table, fds, mut n)? }
+            .WlDataSource => { let _ = scoot.wl_data_source.read(opcode, version, body, table, fds, mut n)? }
+            .WlDataDevice => { let _ = scoot.wl_data_device.read(opcode, version, body, table, fds, mut n)? }
+            .WlDataDeviceManager => { let _ = scoot.wl_data_device_manager.read(opcode, version, body, table, fds, mut n)? }
+            .WlShell => { let _ = scoot.wl_shell.read(opcode, version, body, table, fds, mut n)? }
+            .WlShellSurface => { let _ = scoot.wl_shell_surface.read(opcode, version, body, table, fds, mut n)? }
+            .WlSurface => { let _ = scoot.wl_surface.read(opcode, version, body, table, fds, mut n)? }
+            .WlSeat => { let _ = scoot.wl_seat.read(opcode, version, body, table, fds, mut n)? }
+            .WlPointer => { let _ = scoot.wl_pointer.read(opcode, version, body, table, fds, mut n)? }
+            .WlKeyboard => { let _ = scoot.wl_keyboard.read(opcode, version, body, table, fds, mut n)? }
+            .WlTouch => { let _ = scoot.wl_touch.read(opcode, version, body, table, fds, mut n)? }
+            .WlOutput => { let _ = scoot.wl_output.read(opcode, version, body, table, fds, mut n)? }
+            .WlRegion => { let _ = scoot.wl_region.read(opcode, version, body, table, fds, mut n)? }
+            .WlSubcompositor => { let _ = scoot.wl_subcompositor.read(opcode, version, body, table, fds, mut n)? }
+            .WlSubsurface => { let _ = scoot.wl_subsurface.read(opcode, version, body, table, fds, mut n)? }
+            .WlFixes => { let _ = scoot.wl_fixes.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrForeignToplevelManagerV1 => { let _ = scoot.zwlr_foreign_toplevel_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrForeignToplevelHandleV1 => { let _ = scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrLayerShellV1 => { let _ = scoot.zwlr_layer_shell_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrLayerSurfaceV1 => { let _ = scoot.zwlr_layer_surface_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZxdgDecorationManagerV1 => { let _ = scoot.zxdg_decoration_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZxdgToplevelDecorationV1 => { let _ = scoot.zxdg_toplevel_decoration_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZxdgOutputManagerV1 => { let _ = scoot.zxdg_output_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZxdgOutputV1 => { let _ = scoot.zxdg_output_v1.read(opcode, version, body, table, fds, mut n)? }
+            .XdgWmBase => { let _ = scoot.xdg_wm_base.read(opcode, version, body, table, fds, mut n)? }
+            .XdgPositioner => { let _ = scoot.xdg_positioner.read(opcode, version, body, table, fds, mut n)? }
+            .XdgSurface => { let _ = scoot.xdg_surface.read(opcode, version, body, table, fds, mut n)? }
+            .XdgToplevel => { let _ = scoot.xdg_toplevel.read(opcode, version, body, table, fds, mut n)? }
+            .XdgPopup => { let _ = scoot.xdg_popup.read(opcode, version, body, table, fds, mut n)? }
+            .XdgToplevelIconManagerV1 => { let _ = scoot.xdg_toplevel_icon_manager_v1.read(opcode, version, body, table, fds, mut n)? }
+            .XdgToplevelIconV1 => { let _ = scoot.xdg_toplevel_icon_v1.read(opcode, version, body, table, fds, mut n)? }
+            _ => fail scoot.wire.Bad.NoSuchRequest
+        }
+        .Some(n)
+    } catch { _ => .None }
+}

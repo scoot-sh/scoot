@@ -1,0 +1,145 @@
+/// Every reader in `protocol/`, from the protocol's own tables: what is right
+/// is taken, and nothing else is.
+namespace scoot.wire
+
+/// All that take requests.
+priv fn kinds() -> Vec<Kind> {
+    [
+        .ExtForeignToplevelListV1, .ExtForeignToplevelHandleV1, .ExtWorkspaceManagerV1, .ExtWorkspaceGroupHandleV1, .ExtWorkspaceHandleV1,
+        .WpFractionalScaleManagerV1, .WpFractionalScaleV1, .XdgToplevelIconManagerV1, .XdgToplevelIconV1, .WpViewporter, .WpViewport, .WlDisplay, .WlRegistry, .WlCompositor, .WlShmPool, .WlShm,
+        .WlBuffer, .WlDataOffer, .WlDataSource, .WlDataDevice, .WlDataDeviceManager, .WlShell, .WlShellSurface, .WlSurface, .WlSeat, .WlPointer,
+        .WlKeyboard, .WlTouch, .WlOutput, .WlRegion, .WlSubcompositor, .WlSubsurface, .WlFixes, .ZwlrForeignToplevelManagerV1,
+        .ZwlrForeignToplevelHandleV1, .ZwlrLayerShellV1, .ZwlrLayerSurfaceV1, .ZxdgDecorationManagerV1, .ZxdgToplevelDecorationV1,
+        .ZxdgOutputManagerV1, .ZxdgOutputV1, .XdgWmBase, .XdgPositioner, .XdgSurface, .XdgToplevel, .XdgPopup,
+    ]
+}
+
+/// A table with objects of these kinds from 2 on, and 5 free.
+priv fn table(kinds: [Kind; 3]) -> Table {
+    let t = Table.new()
+    for i in 0u32..3 { t.put(2 + i, Object { kind: if kinds[i] is .Nothing { .WlCallback } else { kinds[i] }, version: 9 }) }
+    t
+}
+
+/// A request's body as it should be.
+priv fn body(shape: scoot.ask.Shape) -> Vec<u8> {
+    let o = Out {}
+    let next: u32 = 2
+    for letter in std.bytes.of_str(shape.args) {
+        match letter {
+            'o' => { o.uint(next); next += 1 }
+            'n' => o.uint(5)
+            's' => o.text(b"hello")
+            'a' => o.words([1u32, 2])
+            '?' | 'h' => {}
+            _ => o.uint(7)
+        }
+    }
+    o.bytes
+}
+
+test "every request is read when it is right, and only then" {
+    let n: u64 = 0
+    let refused: Vec<str> = []
+    for kind in kinds() {
+        for opcode in 0u32..64 {
+            let .Some(shape) = scoot.ask.shape(kind, opcode) else {
+                assert scoot.ask.taken(kind, opcode, 99, [], Table.new(), [9]) == .None
+                continue
+            }
+            n += 1
+            let right = body(shape)
+            let files: u64 = std.bytes.of_str(shape.args).count { l => l == 'h' }
+            let t = table(shape.kinds)
+            if scoot.ask.taken(kind, opcode, 99, right, t, [9]) != .Some(files) { refused.push("${kind} ${opcode} ${shape.args}") }
+            assert scoot.ask.taken(kind, opcode, shape.since, right, t, [9]) == .Some(files)
+            if shape.since > 1 { assert scoot.ask.taken(kind, opcode, shape.since - 1, right, t, [9]) == .None }
+            // Any cut, and anything more.
+            for len in 0..right.len() { assert scoot.ask.taken(kind, opcode, 99, right.view_range(0, len), t, [9]) == .None }
+            let more = right.clone()
+            more.push_u32_le(0)
+            assert scoot.ask.taken(kind, opcode, 99, more, t, [9]) == .None
+            if files > 0 { assert scoot.ask.taken(kind, opcode, 99, right, t, []) == .None }
+            // Another object's id, or no object's, where one is asked for.
+            if shape.args.contains("o") { assert scoot.ask.taken(kind, opcode, 99, right, table([.WlFixes, .WlFixes, .WlFixes]), [9]) == .None }
+            if shape.args.contains("n") {
+                let full = table(shape.kinds)
+                full.put(5, Object { kind: .WlCallback })
+                assert scoot.ask.taken(kind, opcode, 99, right, full, [9]) == .None
+            }
+        }
+    }
+    assert n > 130
+    assert std.text.join(refused, ", ") == ""
+}
+
+test "no bytes make a reader fall over" {
+    verify.property(seed: 31, trials: 3000) { mut t =>
+        let all = kinds()
+        let kind = all[t.pick(all.len())]
+        let body: Vec<u8> = []
+        for _ in 0..t.pick(8) { body.push_u32_le([0u32, 1, 2, 3, 4, 5, 8, 0xffffffff, 0x80000000, 0xfffffffd, 0xff000000, t.pick(1 << 32).to_u32()][t.pick(12)]) }
+        for _ in 0..t.pick(4) { body.push_byte(t.pick(256).to_u8()) }
+        let _ = scoot.ask.taken(kind, t.pick(24).to_u32(), 9, body, table([all[t.pick(all.len())], all[t.pick(all.len())], kind]), [])
+        true
+    }
+}
+
+priv fn read(xs: [u8]) -> Option<Span> {
+    let c = Cursor {}
+    try { .Some(c.text(xs)?) } catch { _ => .None }
+}
+
+test "strings end where they say" {
+    assert read(b"\x03\0\0\0ab\0\0") == .Some(Span { at: 4, len: 2 })
+    assert read(b"\x04\0\0\0abc\0") == .Some(Span { at: 4, len: 3 })
+    assert read(b"\x01\0\0\0\0\0\0\0") == .Some(Span { at: 4, len: 0 })
+    // No end, an end too early, longer than there is, null.
+    let wrong: Vec<str> = ["\x04\0\0\0abcd", "\x04\0\0\0a\0c\0", "\x05\0\0\0abc\0", "\0\0\0\0", "\x03\0\0"]
+    for bad in wrong { assert read(std.bytes.of_str(bad)) == .None }
+    assert read(b"\xff\xff\xff\xffabc\0") == .None
+}
+
+priv fn may_use(t: Table, id: u32) -> bool {
+    let c = Cursor {}
+    let b: Vec<u8> = []
+    b.push_u32_le(id)
+    try { c.fresh(b, t)? == id } catch { _ => false }
+}
+
+test "ids are used once at a time, and given out again" {
+    let t = Table.new()
+    assert !may_use(t, 0) && !may_use(t, 1) && may_use(t, 2) && !may_use(t, 3) && !may_use(t, SERVER) && !may_use(t, 0xffffffff)
+    t.put(2, Object { kind: .WlSurface })
+    assert !may_use(t, 2) && may_use(t, 3)
+    t.remove(2)
+    assert may_use(t, 2)
+    let (a, b) = (t.make(Object { kind: .WlOutput }), t.make(Object { kind: .WlSeat }))
+    assert a == SERVER && b == SERVER + 1 && t.get(b).kind == .WlSeat && t.get(b + 1).kind == .Nothing
+    t.remove(a)
+    assert t.make(Object {}) == a && t.make(Object {}) == SERVER + 2
+}
+
+test "what a client does not read is dropped at a megabyte" {
+    let o = Out {}
+    for _ in 0..60_000 {
+        o.begin(7, 1)
+        o.words([1u32, 2, 3, 4])
+        o.end()
+    }
+    assert o.over && o.bytes.len() <= MOST + 64
+}
+
+test "an error is the last thing that is said" {
+    let o = Out {}
+    o.begin(1, 0)
+    o.uint(7)
+    o.end()
+    o.last = true
+    let said = o.bytes.clone()
+    o.begin(1, 1)
+    o.descriptor(5)
+    o.uint(3)
+    o.end()
+    assert o.bytes == said && o.passed.is_empty()
+}

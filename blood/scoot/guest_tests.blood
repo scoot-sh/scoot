@@ -1,0 +1,338 @@
+/// A client for tests that believes nothing: it checks every event against
+/// the protocol's own tables and keeps the state a bar or a terminal would.
+namespace scoot.world
+
+pub struct Guest {
+    c: u32
+    /// What each id is to the client: its own ids, then the server's.
+    own: Vec<scoot.wire.Object> = [scoot.wire.Object {}, scoot.wire.Object { kind: .WlDisplay }]
+    /// Destroyed, and not given back yet.
+    spent: Vec<bool> = [false, false]
+    made: Vec<scoot.wire.Object> = []
+    out: scoot.wire.Out = scoot.wire.Out {}
+    /// (keyboard or pointer, surface) for each that is inside a surface.
+    inside: Vec<(u32, u32)> = []
+    /// (surface, output) for each that is on it.
+    shown: Vec<(u32, u32)> = []
+    released: Vec<u32> = []
+    spaces: Vec<Space> = []
+    tops: Vec<Top> = []
+    /// The size and states each window was last told, by toplevel.
+    told: Vec<(u32, i64, i64, u32)> = []
+    /// What it heard since last asked: object, opcode, first word.
+    heard: Vec<(u32, u32, u32)> = []
+    keymaps: u64 = 0
+}
+
+@derive(Eq)
+struct Space { id: u32, name: Vec<u8> = [], active: bool = false }
+
+@derive(Eq)
+struct Top { id: u32, plain: bool, title: Vec<u8> = [], app: Vec<u8> = [], state: u32 = 0, closed: bool = false }
+
+pub fn Guest.kind(g: Guest, id: u32) -> scoot.wire.Kind { g.object(id).kind }
+
+fn Guest.object(g: Guest, id: u32) -> scoot.wire.Object {
+    if id >= scoot.wire.SERVER { let at = (id - scoot.wire.SERVER).to_u64(); return if at < g.made.len() { g.made[at] } else { scoot.wire.Object {} } }
+    if id.to_u64() < g.own.len() { g.own[id] } else { scoot.wire.Object {} }
+}
+
+/// The lowest id that is free.
+pub fn Guest.fresh(g: Guest) -> u32 {
+    for i in 1..g.own.len() { if g.own[i].kind is .Nothing { return i.to_u32() } }
+    g.own.len().to_u32()
+}
+
+/// Every id the client may still use, of one kind; `.Nothing` is any.
+fn Guest.ids(g: Guest, kind: scoot.wire.Kind) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 1..g.own.len() { if !g.spent[i] && (kind is .Nothing || g.own[i].kind == kind) && !(g.own[i].kind is .Nothing | .WlCallback) { out.push(i.to_u32()) } }
+    for i in 0..g.made.len() { if (kind is .Nothing || g.made[i].kind == kind) && !(g.made[i].kind is .Nothing) { out.push(scoot.wire.SERVER + i.to_u32()) } }
+    out
+}
+
+pub fn copied(from: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_bytes(from)
+    out
+}
+
+priv fn word(body: [u8], at: u64) -> u32 { std.bytes.load_u32_le(body, at) }
+
+fn Guest.make(mut g: Guest, id: u32, kind: scoot.wire.Kind, version: u32) {
+    // One it may not use: it is about to hear so.
+    if id == 0 || !(g.object(id).kind is .Nothing) { return }
+    if id.to_u64() == g.own.len() { g.own.push(scoot.wire.Object {}); g.spent.push(false) }
+    if id.to_u64() < g.own.len() { g.own[id] = scoot.wire.Object { kind, version } }
+}
+
+/// Notes what a request of the client's own makes and destroys.
+fn Guest.note(mut g: Guest, object: u32, opcode: u32, body: [u8]) {
+    let of = g.object(object)
+    let .Some(shape) = scoot.ask.shape(of.kind, opcode) else { return }
+    if of.kind is .WlRegistry {
+        let name = word(body, 0)
+        if name == 0 || name > GLOBALS { return }
+        let (_, _, kind) = global(name)
+        g.make(word(body, body.len() - 4), kind, word(body, body.len() - 8))
+        return
+    }
+    let at: u64 = 0
+    for letter in std.bytes.of_str(shape.args) {
+        if letter == '?' || letter == 'h' { continue }
+        if at + 4 > body.len() { return }
+        if letter == 'n' { g.make(word(body, at), shape.makes, of.version) }
+        at += if letter == 's' || letter == 'a' { 4 + (word(body, at).to_u64() + 3) / 4 * 4 } else { 4 }
+    }
+    if shape.destroys { g.drop(object) }
+}
+
+fn Guest.drop(mut g: Guest, id: u32) {
+    // Who destroys a surface knows that nothing is in it any more.
+    g.inside.retain { x => x.0 != id && x.1 != id }
+    g.shown.retain { x => x.0 != id && x.1 != id }
+    g.told.retain { x => x.0 != id }
+    g.spaces.retain { x => x.id != id }
+    g.tops.retain { x => x.id != id }
+    if id >= scoot.wire.SERVER { g.made[id - scoot.wire.SERVER] = scoot.wire.Object {} } else if id.to_u64() < g.spent.len() { g.spent[id] = true }
+}
+
+/// Sends what is in `out`, message by message.
+pub fn Guest.send(mut g: Guest, mut w: World, mut fds: Vec<i32>) {
+    let at: u64 = 0
+    let all = std.mem.replace(mut g.out, scoot.wire.Out {})
+    for p in all.passed { fds.push(p.fd) }
+    while at + 8 <= all.bytes.len() {
+        let head = word(all.bytes, at + 4)
+        let size = (head >> 16).to_u64()
+        let body = all.bytes.view_range(at + 8, at + size)
+        g.note(word(all.bytes, at), head & 0xffff, body)
+        w.request(g.c, word(all.bytes, at), head & 0xffff, body, mut fds)
+        at += size
+    }
+}
+
+pub fn Guest.say(mut g: Guest, mut w: World) {
+    let none: Vec<i32> = []
+    g.send(mut w, mut none)
+}
+
+/// Reads all the server said to it; the first thing wrong, or nothing.
+pub fn Guest.hear(mut g: Guest, mut w: World) -> str {
+    // Only what was said: that it had its error stays known, as with a socket.
+    let all = scoot.wire.Out {}
+    std.mem.swap(mut all.bytes, mut w.clients[g.c].out.bytes)
+    std.mem.swap(mut all.passed, mut w.clients[g.c].out.passed)
+    for p in all.passed { if p.fd != w.keymap { return "a stray descriptor" } }
+    let maps: u64 = 0
+    g.heard.clear()
+    g.released.clear()
+    let at: u64 = 0
+    while at < all.bytes.len() {
+        if at + 8 > all.bytes.len() { return "half a message" }
+        let (object, head) = (word(all.bytes, at), word(all.bytes, at + 4))
+        let size = (head >> 16).to_u64()
+        if size < 8 || size % 4 != 0 || at + size > all.bytes.len() { return "a message of a wrong size" }
+        let body = all.bytes.view_range(at + 8, at + size)
+        g.heard.push((object, head & 0xffff, if body.len() >= 4 { word(body, 0) } else { 0 }))
+        if g.kind(object) is .WlKeyboard && head & 0xffff == 0 { maps += 1 }
+        let why = g.take(object, head & 0xffff, body)
+        if !why.is_empty() { return "${why} (${g.kind(object)} ${object}, event ${head & 0xffff})" }
+        if g.kind(object) is .WlDisplay && head & 0xffff == 0 { return if w.clients[g.c].failed && at + size == all.bytes.len() { "" } else { "an error, and then more" } }
+        at += size
+    }
+    if maps != all.passed.len() { return "a keymap without its descriptor" }
+    ""
+}
+
+fn Guest.take(mut g: Guest, object: u32, opcode: u32, body: [u8]) -> str {
+    let of = g.object(object)
+    if of.kind is .Nothing { return "an event to nothing" }
+    let .Some(shape) = scoot.ask.heard(of.kind, opcode) else { return "no such event" }
+    if shape.since > of.version { return "an event newer than its object" }
+    let at: u64 = 0
+    let maybe = false
+    let objects: u64 = 0
+    // The numbers, in order, and where the last string or array is.
+    let words: Vec<u32> = []
+    let text = scoot.wire.Span {}
+    for letter in std.bytes.of_str(shape.args) {
+        if letter == '?' { maybe = true; continue }
+        if letter == 'h' { continue }
+        if at + 4 > body.len() { return "too short" }
+        let x = word(body, at)
+        at += 4
+        if letter == 's' || letter == 'a' {
+            let len = x.to_u64()
+            if at + (len + 3) / 4 * 4 > body.len() { return "too short" }
+            if letter == 's' && (len == 0 || body[at + len - 1] != 0 || body.find_byte(at, at + len - 1, 0) != at + len - 1) { return "a string without its end" }
+            text = scoot.wire.Span { at, len: if letter == 's' { len - 1 } else { len } }
+            at += (len + 3) / 4 * 4
+        } else if letter == 'o' {
+            if x == 0 && !maybe { return "a null object" }
+            // An object of any kind, for wl_display's errors.
+            let kind = shape.kinds[objects]
+            objects += 1
+            if x != 0 && !(kind is .Nothing) && g.kind(x) != kind { return "an object it has not got" }
+            words.push(x)
+        } else if letter == 'n' {
+            if x < scoot.wire.SERVER || x - scoot.wire.SERVER > g.made.len().to_u32() { return "a new object out of order" }
+            if x - scoot.wire.SERVER == g.made.len().to_u32() { g.made.push(scoot.wire.Object {}) }
+            if !(g.made[x - scoot.wire.SERVER].kind is .Nothing) { return "an id used twice" }
+            g.made[x - scoot.wire.SERVER] = scoot.wire.Object { kind: shape.makes, version: of.version }
+            words.push(x)
+        } else { words.push(x) }
+        maybe = false
+    }
+    if at != body.len() { return "too long" }
+    let why = g.mean(object, of.kind, opcode, words, body[text.at..text.at + text.len])
+    if shape.destroys { g.drop(object) }
+    why
+}
+
+/// What the event means for what the client believes.
+fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: Vec<u32>, text: [u8]) -> str {
+    match (kind, opcode) {
+        (.WlDisplay, 1) => {
+            if x[0].to_u64() >= g.own.len() || g.own[x[0]].kind is .Nothing || !g.spent[x[0]] && !(g.own[x[0]].kind is .WlCallback) { return "an id given back that was not given up" }
+            g.own[x[0]] = scoot.wire.Object {}
+            g.spent[x[0]] = false
+        }
+        (.WlBuffer, 0) => g.released.push(object)
+        (.WlKeyboard, 1) | (.WlPointer, 0) => {
+            let surface = if kind is .WlKeyboard { x[1] } else { x[1] }
+            if g.inside.any({ k => k.0 == object }) { return "in two surfaces" }
+            g.inside.push((object, surface))
+        }
+        (.WlKeyboard, 2) | (.WlPointer, 1) => {
+            if !g.inside.contains((object, x[1])) { return "out of where it was not" }
+            g.inside.retain { k => k.0 != object }
+        }
+        (.WlKeyboard, 3) | (.WlPointer, 2) | (.WlPointer, 3) | (.WlPointer, 4) => if !g.inside.any({ k => k.0 == object }) { return "input outside of every surface" }
+        (.WlSurface, 0) => {
+            if g.shown.contains((object, x[0])) { return "on the output twice" }
+            g.shown.push((object, x[0]))
+        }
+        (.WlSurface, 1) => {
+            if !g.shown.contains((object, x[0])) { return "off an output it was not on" }
+            g.shown.retain { k => k != (object, x[0]) }
+        }
+        (.XdgToplevel, 0) => {
+            g.told.retain { k => k.0 != object }
+            let states: u32 = 0
+            for i in 0..text.len() / 4 { states = states | 1 << word(text, i * 4) }
+            g.told.push((object, x[0].to_i32().to_i64(), x[1].to_i32().to_i64(), states))
+        }
+        (.ExtWorkspaceManagerV1, 1) => g.spaces.push(Space { id: x[0] })
+        (.ExtWorkspaceHandleV1, _) => {
+            let .Some(i) = g.spaces.find_index({ k => k.id == object }) else { return "a workspace it does not know" }
+            if opcode == 1 { g.spaces[i].name = copied(text) }
+            if opcode == 3 { g.spaces[i].active = x[0] & 1 != 0 }
+            if opcode == 5 { let _ = g.spaces.try_remove(i) }
+        }
+        (.ExtForeignToplevelListV1, 0) => g.tops.push(Top { id: x[0], plain: true })
+        (.ZwlrForeignToplevelManagerV1, 0) => g.tops.push(Top { id: x[0], plain: false })
+        (.ExtForeignToplevelHandleV1, _) => {
+            let .Some(i) = g.tops.find_index({ k => k.id == object }) else { return "a window it does not know" }
+            if g.tops[i].closed { return "news of a closed window" }
+            if opcode == 0 { g.tops[i].closed = true }
+            if opcode == 2 { g.tops[i].title = copied(text) }
+            if opcode == 3 { g.tops[i].app = copied(text) }
+        }
+        (.ZwlrForeignToplevelHandleV1, _) => {
+            let .Some(i) = g.tops.find_index({ k => k.id == object }) else { return "a window it does not know" }
+            if g.tops[i].closed { return "news of a closed window" }
+            if opcode == 0 { g.tops[i].title = copied(text) }
+            if opcode == 1 { g.tops[i].app = copied(text) }
+            if opcode == 4 { g.tops[i].state = 0; for k in 0..text.len() / 4 { g.tops[i].state = g.tops[i].state | 1 << word(text, k * 4) } }
+            if opcode == 6 { g.tops[i].closed = true }
+        }
+        _ => {}
+    }
+    ""
+}
+
+/// How often it heard `opcode` from `object` the last time it listened.
+pub fn Guest.times(g: Guest, object: u32, opcode: u32) -> u64 { g.heard.count { k => k.0 == object && k.1 == opcode } }
+
+// The ids every greeted guest has: the registry, then each global in order.
+pub const REGISTRY: u32 = 2
+pub const COMPOSITOR: u32 = 3
+pub const SUBCOMPOSITOR: u32 = 4
+pub const SHELL: u32 = 5
+pub const DECORATIONS: u32 = 6
+pub const LAYERS: u32 = 7
+pub const SPACES: u32 = 8
+pub const LIST: u32 = 9
+pub const DOCK: u32 = 10
+pub const FRACTIONS: u32 = 11
+pub const VIEWPORTS: u32 = 12
+pub const SHM: u32 = 13
+pub const SIZES: u32 = 14
+pub const CLIPBOARD: u32 = 15
+pub const SEAT: u32 = 16
+pub const SCREEN: u32 = 17
+pub const ICONS: u32 = 18
+pub const KEYBOARD: u32 = 19
+pub const POINTER: u32 = 20
+pub const POOL: u32 = 21
+/// 100 x 100 with alpha, 50 x 40 without.
+pub const BIG: u32 = 22
+pub const SMALL: u32 = 23
+/// The first one free.
+pub const NEXT: u32 = SMALL + 1
+
+/// A client that has bound everything and has a pool with two buffers.
+pub fn greet(mut w: World, fd: i32) -> Guest {
+    let g = Guest { c: w.join(1) }
+    scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
+    for i in 1u32..GLOBALS + 1 {
+        let (name, version, _) = global(i)
+        scoot.ask.wl_registry_bind(mut g.out, REGISTRY, i, std.bytes.of_str(name), version, REGISTRY + i)
+    }
+    scoot.ask.wl_seat_get_keyboard(mut g.out, SEAT, KEYBOARD)
+    scoot.ask.wl_seat_get_pointer(mut g.out, SEAT, POINTER)
+    scoot.ask.wl_shm_create_pool(mut g.out, SHM, POOL, fd, 48_000)
+    scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, BIG, 0, 100, 100, 400, 0)
+    scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, SMALL, 40_000, 50, 40, 200, 1)
+    let fds: Vec<i32> = []
+    g.send(mut w, mut fds)
+    g
+}
+
+/// The slot of a surface the client calls `id`.
+pub fn slot_of(w: World, g: Guest, id: u32) -> u32 { w.clients[g.c].table.get(id).slot }
+
+/// The serial of the last configure of surface `id`.
+pub fn last_asked(w: World, g: Guest, id: u32) -> u32 {
+    let s = slot_of(w, g, id)
+    if s == NONE { return 0 }
+    let n = w.clients[g.c].surfaces[s].asked.len()
+    if n == 0 { 0 } else { w.clients[g.c].surfaces[s].asked[n - 1].serial }
+}
+
+/// A new surface with an xdg_surface and a toplevel: the three ids.
+pub fn Guest.open(mut g: Guest, mut w: World) -> (u32, u32, u32) {
+    let s = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut w)
+    let x = g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut g.out, SHELL, x, s)
+    g.say(mut w)
+    let top = g.fresh()
+    scoot.ask.xdg_surface_get_toplevel(mut g.out, x, top)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    w.settle()
+    (s, x, top)
+}
+
+/// Answers the last configure of `s` with `buffer`.
+pub fn Guest.show(mut g: Guest, mut w: World, s: u32, x: u32, buffer: u32) {
+    let serial = last_asked(w, g, s)
+    if serial != 0 { scoot.ask.xdg_surface_ack_configure(mut g.out, x, serial) }
+    scoot.ask.wl_surface_attach(mut g.out, s, buffer, 0, 0)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+    w.settle()
+}

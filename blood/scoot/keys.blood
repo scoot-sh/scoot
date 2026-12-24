@@ -1,0 +1,117 @@
+/// The synthetic keyboard: libxkbcommon makes the keymap clients get, knows
+/// what each key is called, and keeps count of the modifiers.
+namespace scoot.keys
+
+pub extern service Xkb {
+    fn context(flags: i32) -> std.ffi.Ptr<u8> = "xkb_context_new"
+    fn keymap(context: std.ffi.Ptr<u8>, names: u64, flags: i32) -> std.ffi.Ptr<u8> = "xkb_keymap_new_from_names"
+    fn keymap_text(map: std.ffi.Ptr<u8>, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
+    fn state(map: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "xkb_state_new"
+    fn drop_state(state: std.ffi.Ptr<u8>) = "xkb_state_unref"
+    fn drop_context(context: std.ffi.Ptr<u8>) = "xkb_context_unref"
+    fn update_key(state: std.ffi.Ptr<u8>, key: u32, direction: i32) -> u32 = "xkb_state_update_key"
+    fn symbol(state: std.ffi.Ptr<u8>, key: u32) -> u32 = "xkb_state_key_get_one_sym"
+    fn symbol_named(@ptr name: [u8], flags: i32) -> u32 = "xkb_keysym_from_name"
+    fn symbol_of(character: u32) -> u32 = "xkb_utf32_to_keysym"
+    fn mods(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_mods"
+    fn layout(state: std.ffi.Ptr<u8>, which: i32) -> u32 = "xkb_state_serialize_layout"
+}
+
+// By their evdev numbers. XKB adds 8.
+pub const CTRL: u32 = 29
+pub const SHIFT: u32 = 42
+pub const ALT: u32 = 56
+pub const SUPER: u32 = 125
+
+const KEYS: u32 = 248
+
+pub struct Keyboard {
+    priv state: std.ffi.Ptr<u8>
+    pub text: str
+    /// What each key gives alone, and with shift.
+    priv plain: Vec<u32> = []
+    priv shifted: Vec<u32> = []
+}
+
+pub struct NoKeymap {}
+
+/// The keymap of `XKB_DEFAULT_LAYOUT` and its kin, or plain US.
+pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
+    let context = Xkb.context(0)
+    if context.is_null() { fail NoKeymap {} }
+    let map = Xkb.keymap(context, 0, 0)
+    Xkb.drop_context(context)
+    if map.is_null() { fail NoKeymap {} }
+    let text = Xkb.keymap_text(map, 1).to_str() ?? ""
+    let state = Xkb.state(map)
+    let scratch = Xkb.state(map)
+    if state.is_null() || scratch.is_null() || text.is_empty() { fail NoKeymap {} }
+    let k = Keyboard { state, text }
+    for key in 0..KEYS { k.plain.push(Xkb.symbol(scratch, key + 8)) }
+    let _ = Xkb.update_key(scratch, SHIFT + 8, 1)
+    for key in 0..KEYS { k.shifted.push(Xkb.symbol(scratch, key + 8)) }
+    Xkb.drop_state(scratch)
+    k
+}
+
+/// What to press: up to four modifiers, then the key.
+@derive(Copy)
+pub struct Chord { pub held: [u32; 4] = [0; 4], pub n: u64 = 0, pub key: u32 = 0 }
+
+priv fn Chord.hold(mut c: Chord, key: u32) {
+    for i in 0..c.n { if c.held[i] == key { return } }
+    c.held[c.n] = key
+    c.n += 1
+}
+
+pub struct NoSuchKey { pub why: str }
+
+/// Reads "ctrl+shift+t". The key is named as it is with nothing held.
+pub fn Keyboard.chord(k: Keyboard, keys: str) -> Chord needs { Xkb } fails { NoSuchKey } {
+    let c = Chord {}
+    let parts = keys.split("+")
+    let last = parts.len() - 1
+    for i in 0..last {
+        let name = parts[i].trim()
+        match std.text.ascii_lower_str(name) {
+            "ctrl" | "control" => c.hold(CTRL)
+            "shift" => c.hold(SHIFT)
+            "alt" => c.hold(ALT)
+            "super" | "logo" | "meta" | "cmd" => c.hold(SUPER)
+            _ => fail NoSuchKey { why: "unknown modifier `${name}`" }
+        }
+    }
+    let name = parts[last].trim()
+    if name.is_empty() { fail NoSuchKey { why: "key combination has no key" } }
+    let bytes = std.bytes.of_str(name)
+    if bytes.contains(0) { fail NoSuchKey { why: "a zero byte in a key's name" } }
+    bytes.push(0)
+    let symbol = Xkb.symbol_named(bytes, 0)
+    // Whatever its case.
+    if symbol == 0 { symbol = Xkb.symbol_named(bytes, 1) }
+    if symbol == 0 { fail NoSuchKey { why: "unknown key `${name}`" } }
+    if k.plain.find_index({ s => s == symbol }) is .Some(key) {
+        c.key = key.to_u32()
+        return c
+    }
+    if k.shifted.contains(symbol) { fail NoSuchKey { why: "`${name}` needs a modifier: name the key it is on and its modifiers (`shift+1`, not `exclam`), or use `type`" } }
+    fail NoSuchKey { why: "no key for `${name}` in this layout" }
+}
+
+/// What types `c`.
+pub fn Keyboard.typing(k: Keyboard, c: u32) -> Option<Chord> needs { Xkb } {
+    let symbol: u32 = if c == 10 || c == 13 { 0xff0d } else if c == 9 { 0xff09 } else { Xkb.symbol_of(c) }
+    if symbol == 0 { return .None }
+    if k.plain.find_index({ s => s == symbol }) is .Some(key) { return .Some(Chord { key: key.to_u32() }) }
+    let .Some(key) = k.shifted.find_index({ s => s == symbol }) else { return .None }
+    let chord = Chord { key: key.to_u32() }
+    chord.hold(SHIFT)
+    .Some(chord)
+}
+
+/// Notes a key going down or up and returns what clients are told of the
+/// modifiers.
+pub fn Keyboard.press(mut k: Keyboard, key: u32, down: bool) -> [u32; 4] needs { Xkb } {
+    let _ = Xkb.update_key(k.state, key + 8, if down { 1 } else { 0 })
+    [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), Xkb.layout(k.state, 128)]
+}

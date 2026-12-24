@@ -1,0 +1,164 @@
+/// Blood source for a protocol: what a server reads and what it sends.
+namespace scoot_protocols
+
+/// `wl_surface` becomes `WlSurface`.
+pub fn camel(name: str) -> str {
+    let out: Vec<u8> = []
+    let up = true
+    for c in std.bytes.of_str(name) {
+        if c == '_' { up = true; continue }
+        out.push(if up && c >= 'a' && c <= 'z' { c - 32 } else { c })
+        up = false
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn upper(name: str) -> str {
+    let out: Vec<u8> = []
+    for c in std.bytes.of_str(name) { out.push(if c >= 'a' && c <= 'z' { c - 32 } else { c }) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Words Blood keeps for itself.
+priv fn safe(name: str) -> str { if name == "region" || name == "layer" || name == "move" || name == "view" || name == "namespace" { "${name}_" } else { name.clone() } }
+
+priv fn is_untyped_new(a: Arg) -> bool { a.kind == "new_id" && a.interface.is_empty() }
+
+priv fn fields_of(a: Arg) -> str {
+    let name = safe(a.name)
+    if is_untyped_new(a) { return "${name}_interface: scoot.wire.Span, ${name}_version: u32, ${name}: u32" }
+    let kind = if a.kind == "object" { "scoot.wire.Ref" } else if a.kind == "string" || a.kind == "array" { "scoot.wire.Span" } else if a.kind == "int" || a.kind == "fixed" || a.kind == "fd" { "i32" } else { "u32" }
+    "${name}: ${kind}"
+}
+
+priv fn read_of(a: Arg) -> str {
+    let name = safe(a.name)
+    if is_untyped_new(a) { return "${name}_interface: m.text(body)?, ${name}_version: m.uint(body)?, ${name}: m.fresh(body, table)?" }
+    let read = if a.kind == "object" { "${if a.nullable { "maybe" } else { "object" }}(body, table, .${camel(a.interface)})" } else if a.kind == "new_id" { "fresh(body, table)" } else if a.kind == "string" { if a.nullable { "maybe_text(body)" } else { "text(body)" } } else if a.kind == "array" { "array(body)" } else if a.kind == "fd" { "descriptor(fds)" } else if a.kind == "uint" { "uint(body)" } else { "int(body)" }
+    "${name}: m.${read}?"
+}
+
+priv fn head(file: str) -> str { "// Made from xml/${file} by blood/scoot-protocols/make.sh. Do not edit.\n" }
+
+pub fn code(file: str, p: Protocol) -> str {
+    let out = head(file)
+    for i in p.interfaces { push_interface(mut out, i) }
+    out
+}
+
+priv fn push_interface(mut out: str, i: Interface) {
+    out.push("\nnamespace scoot.${i.name}\n\npub const VERSION: u32 = ${i.version}\n")
+    for e in i.enums { for x in e.entries { out.push("pub const ${upper(e.name)}_${upper(x.name)}: u32 = ${x.value}\n") } }
+    if !i.requests.is_empty() { push_requests(mut out, i) }
+    for n in 0..i.events.len() { push_event(mut out, i.events[n], n) }
+}
+
+priv fn push_requests(mut out: str, i: Interface) {
+    out.push("\n@derive(Copy, Eq, Show)\npub enum Request {\n")
+    for r in i.requests {
+        out.push("    ${camel(r.name)}")
+        if !r.args.is_empty() { out.push(" { ${std.text.join(r.args.map { a => fields_of(a) }, ", ")} }") }
+        out.push("\n")
+    }
+    out.push("}\n\npub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {\n")
+    out.push("    let m = scoot.wire.Cursor {}\n")
+    let since = false
+    for r in i.requests { since = since || r.since > 1 }
+    if since {
+        out.push("    let since: u32 = match opcode {\n")
+        for n in 0..i.requests.len() { if i.requests[n].since > 1 { out.push("        ${n} => ${i.requests[n].since}\n") } }
+        out.push("        _ => 1\n    }\n    if version < since { fail .NoSuchRequest }\n")
+    } else { out.push("    let _ = version\n") }
+    out.push("    let r: Request = match opcode {\n")
+    for n in 0..i.requests.len() {
+        let r: view Message = i.requests[n]
+        out.push("        ${n} => .${camel(r.name)}")
+        if !r.args.is_empty() { out.push(" { ${std.text.join(r.args.map { a => read_of(a) }, ", ")} }") }
+        out.push("\n")
+    }
+    out.push("        _ => fail .NoSuchRequest\n    }\n    m.end(body)?\n    taken = m.fds\n    r\n}\n")
+}
+
+priv fn push_event(mut out: str, e: Message, opcode: u64) {
+    let params = ""
+    let puts = ""
+    for a in e.args {
+        let name = safe(a.name)
+        let (kind, put): (str, str) = if a.kind == "string" { ("[u8]", "text") } else if a.kind == "array" { ("[u32]", "words") } else if a.kind == "fd" { ("i32", "descriptor") } else if a.kind == "int" || a.kind == "fixed" { ("i32", "int") } else { ("u32", "uint") }
+        params.push(", ${name}: ${kind}")
+        puts.push("    out.${put}(${name})\n")
+    }
+    out.push("\npub fn send_${e.name}(mut out: scoot.wire.Out, to: scoot.wire.To${params}) {\n")
+    if e.since > 1 { out.push("    if to.version < ${e.since} { return }\n") }
+    out.push("    out.begin(to.id, ${opcode})\n${puts}    out.end()\n}\n")
+}
+
+/// The kinds of object there are, and which interface each is.
+pub fn kinds(all: Vec<Protocol>) -> str {
+    let out = head("*.xml")
+    out.push("\nnamespace scoot.wire\n\n/// What an object is: its interface.\n@derive(Copy, Eq, Hash, Show)\npub enum Kind {\n    Nothing\n")
+    for p in all { for i in p.interfaces { out.push("    ${camel(i.name)}\n") } }
+    out.push("}\n")
+    out
+}
+
+/// For tests: how a client writes every request, and each one's shape.
+pub fn client(all: Vec<Protocol>) -> str {
+    let out = head("*.xml")
+    out.push("\nnamespace scoot.ask\n")
+    for p in all { for i in p.interfaces { for n in 0..i.requests.len() { push_ask(mut out, i, i.requests[n], n) } } }
+    out.push("\n@derive(Copy, Eq, Show)\npub struct Shape { pub since: u32, pub destroys: bool, pub args: str, pub kinds: [scoot.wire.Kind; 3], pub makes: scoot.wire.Kind }\n".replace("Copy, ", ""))
+    out.push("\n/// One letter an argument, as in Wayland's own signatures, with ? before what may be null.\n/// `kinds` are the interfaces of the objects, in order, `makes` that of a new one.")
+    push_shapes(mut out, all, "shape", false)
+    out.push("\n/// The same for an event.")
+    push_shapes(mut out, all, "heard", true)
+    out.push("\n/// Whether the reader of `of` takes the message, and how many descriptors it used.\npub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>) -> Option<u64> {\n    let n: u64 = 0\n    try {\n        match of {\n")
+    for p in all { for i in p.interfaces { if !i.requests.is_empty() { out.push("            .${camel(i.name)} => { let _ = scoot.${i.name}.read(opcode, version, body, table, fds, mut n)? }\n") } } }
+    out.push("            _ => fail scoot.wire.Bad.NoSuchRequest\n        }\n        .Some(n)\n    } catch { _ => .None }\n}\n")
+    out
+}
+
+priv fn push_shapes(mut out: str, all: Vec<Protocol>, name: str, events: bool) {
+    out.push("\npub fn ${name}(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {\n    match of {\n")
+    for p in all { for i in p.interfaces {
+        let list: view Vec<Message> = if events { i.events } else { i.requests }
+        if list.is_empty() { continue }
+        out.push("        .${camel(i.name)} => match opcode {\n")
+        for n in 0..list.len() {
+            let r: view Message = list[n]
+            let made = "Nothing"
+            let objects: Vec<str> = []
+            for a in r.args { if a.kind == "object" { objects.push(if a.interface.is_empty() { ".Nothing" } else { ".${camel(a.interface)}" }) } else if a.kind == "new_id" && !a.interface.is_empty() { made = camel(a.interface) } }
+            while objects.len() < 3 { objects.push(".Nothing") }
+            out.push("            ${n} => .Some(Shape { since: ${r.since}, destroys: ${r.destroys}, args: \"${letters(r)}\", kinds: [${std.text.join(objects, ", ")}], makes: .${made} })\n")
+        }
+        out.push("            _ => .None\n        }\n")
+    } }
+    out.push("        _ => .None\n    }\n}\n")
+}
+
+priv fn letters(r: Message) -> str {
+    let out = ""
+    for a in r.args {
+        if a.nullable { out.push("?") }
+        out.push(if is_untyped_new(a) { "sun" } else if a.kind == "new_id" { "n" } else if a.kind == "fd" { "h" } else { a.kind[..1] })
+    }
+    out
+}
+
+priv fn push_ask(mut out: str, i: Interface, r: Message, opcode: u64) {
+    let params = ""
+    let puts = ""
+    for a in r.args {
+        let name = safe(a.name)
+        if is_untyped_new(a) {
+            params.push(", interface: [u8], version: u32, ${name}: u32")
+            puts.push("    out.text(interface)\n    out.uint(version)\n    out.uint(${name})\n")
+            continue
+        }
+        let (kind, put): (str, str) = if a.kind == "string" { ("[u8]", "text") } else if a.kind == "array" { ("[u32]", "words") } else if a.kind == "fd" { ("i32", "descriptor") } else if a.kind == "int" || a.kind == "fixed" { ("i32", "int") } else { ("u32", "uint") }
+        params.push(", ${name}: ${kind}")
+        puts.push("    out.${put}(${name})\n")
+    }
+    out.push("\npub fn ${i.name}_${r.name}(mut out: scoot.wire.Out, of: u32${params}) {\n    out.begin(of, ${opcode})\n${puts}    out.end()\n}\n")
+}
