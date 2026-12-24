@@ -85,7 +85,21 @@ pub struct Claim {
     listener: UnixListener,
     socket: PathBuf,
     /// Held until `release`; `None` after it.
-    lock: Option<File>,
+    lock: Option<Lock>,
+}
+
+/// The `flock` on the lock file, held until dropped. Dropping it unlocks
+/// before closing: closing alone would leave the lock held while a child
+/// being spawned still has its copy of the fd.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Nothing to do about a failure; the close that follows still
+        // releases the lock once every copy is gone.
+        let _ = flock(&self.0, FlockOperation::Unlock);
+    }
 }
 
 impl Claim {
@@ -154,7 +168,7 @@ fn answers(socket: &Path) -> Result<bool, ClaimError> {
     }
 }
 
-fn take_lock(path: &Path, app: &str) -> Result<File, ClaimError> {
+fn take_lock(path: &Path, app: &str) -> Result<Lock, ClaimError> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -168,7 +182,7 @@ fn take_lock(path: &Path, app: &str) -> Result<File, ClaimError> {
             error,
         })?;
     match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Lock(file)),
         Err(Errno::WOULDBLOCK) => Err(ClaimError::AlreadyRunning {
             app: app.to_owned(),
             lock: path.to_path_buf(),
@@ -210,3 +224,6 @@ fn clear_stale(socket: &Path) -> Result<(), ClaimError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
