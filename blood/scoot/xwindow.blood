@@ -1,0 +1,539 @@
+/// X windows among the others: what the window manager of `xwm` tells is done
+/// to the layout, and what the layout decides is told to it. X pixels are
+/// logical ones times `Guests.scale`.
+namespace scoot.world
+
+/// A window that places itself, over all others: a menu, a tooltip.
+@derive(Copy, Eq)
+pub struct Loose {
+    pub x: u32
+    pub surface: u32 = NONE
+    pub at: Rect = Rect {}
+    /// It came or moved while an X client dragged something: the picture of
+    /// that, most likely, and nothing to drop on.
+    pub along: bool = false
+}
+
+/// The surface that shows window `x` says this number.
+@derive(Copy, Eq)
+priv struct Pair { x: u32, serial: u64 }
+
+/// A window that named the token of a command it does not seem to belong to,
+/// and how often the focus had changed by then.
+@derive(Copy, Eq)
+priv struct Refusal { x: u32, pid: i32, at: u64, turns: u64 }
+
+pub struct Guests {
+    pub wm: xwm.Wm = xwm.Wm.new()
+    /// The X server among the clients.
+    pub client: u32 = NONE
+    pub scale: i64 = 1
+    /// Scale 1.5 is drawn at 1 and stretched, not at 2 and shrunk.
+    pub light: bool = false
+    /// From the bottom up.
+    pub loose: Vec<Loose> = []
+    priv pairs: Vec<Pair> = []
+    priv refusals: Vec<Refusal> = []
+    /// Counts changes of the window in focus.
+    priv turns: u64 = 0
+    priv focus: u64 = 0
+    /// Copies the server has to move bytes for.
+    pub jobs: Vec<xwm.News> = []
+    /// For the log.
+    pub said: Vec<str> = []
+    /// Copies out of X, and where they go.
+    pub pastes: Vec<Paste> = []
+    /// The X window the button that is down went to.
+    pressed: u32 = 0
+    pressed_at: u64 = 0
+    /// What a Wayland client drags, once over an X window, and whether that
+    /// was dropped there.
+    carried: Pick = Pick {}
+    fallen: bool = false
+    welcome: u32 = 0
+}
+
+/// Whether a window asked with the token of a command that still runs.
+pub fn Guests.awaits_end(x: Guests) -> bool { !x.refusals.is_empty() }
+
+/// How processes descend from each other.
+pub service Kin { fn parent(pid: i32) -> i32; }
+
+/// How long a refused window may still get the focus it asked for.
+const GRACE: u64 = 1_000_000_000
+/// The furthest an X window can be, and the largest it can be.
+const X_FAR: i64 = 32_767
+
+/// X pixels as logical ones.
+fn World.from_x(w: World, n: i64) -> i64 { if w.x.scale == 1 { n } else { round(n.to_f64() / w.x.scale.to_f64()) } }
+
+/// How many of client `c`'s pixels make a logical one.
+pub fn World.zoom(w: World, c: u32) -> i64 { if c != NONE && c == w.x.client { w.x.scale } else { 1 } }
+
+fn World.is_x(w: World, c: u32) -> bool { c != NONE && c == w.x.client }
+
+fn World.window_of_x(w: World, x: u32) -> Option<u64> { if x == 0 { .None } else { w.windows.find_index({ k => k.x == x }) } }
+
+fn World.loose_of(w: World, x: u32) -> Option<u64> { w.x.loose.find_index({ l => l.x == x }) }
+
+/// The X window a surface shows, or is a part of; 0 for none.
+fn World.x_at(w: World, at: Spot) -> u32 { if w.is_x(at.client) && w.has_id(at) { w.clients[at.client].surfaces[at.surface].shows } else { 0 } }
+
+/// Does what the X server's messages came to.
+pub fn World.hear_x(mut w: World) needs { Kin } {
+    while !w.x.wm.news.is_empty() {
+        let all = std.mem.take(mut w.x.wm.news)
+        for n in all { x_news(mut w, n) }
+    }
+}
+
+priv fn x_news(mut w: World, n: xwm.News) needs { Kin } {
+    match n {
+        .Ready => { let scale = w.x.scale; w.x.wm.set_scale(scale.to_u32()); w.announce_pick(CLIPBOARD_PICK); w.announce_pick(PRIMARY_PICK); w.relayout = true }
+        .Wants(x) => open_x(mut w, x)
+        .Gone(x) => close_x(mut w, x)
+        .TooMany(x) => w.x.said.push("an X window is not shown: its client has too many (${x})")
+        .Killed(x) => w.x.said.push("an X client was cut off for its many windows (${x})")
+        .Changed { window, what } => if w.window_of_x(window) is .Some(i) {
+            // A shadow no window can have would put it nowhere.
+            if what is .Extents && !is_sane(w, window) { w.x.wm.withdraw(window); return }
+            // The states it had before it was shown; since then they are ours.
+            if what is .State | .Startup { return }
+            if what is .Extents { w.moved = true; return }
+            read_x(mut w, i)
+        }
+        .Paired { window, serial } => {
+            w.x.pairs.retain { p => p.x != window }
+            if w.x.pairs.len() >= 512 { w.x.pairs.drop_front(1) }
+            w.x.pairs.push(Pair { x: window, serial })
+            match_pair(mut w, serial)
+        }
+        .Loose(x) => {
+            w.x.loose.push(Loose { x, at: loose_place(w, x), along: w.x_drags() })
+            if w.x.pairs.find_index({ p => p.x == x }) is .Some(i) { match_pair(mut w, w.x.pairs[i].serial) }
+            w.moved = true
+        }
+        .Drifted(x) => if w.loose_of(x) is .Some(i) {
+            w.x.loose[i].at = loose_place(w, x)
+            w.x.loose[i].along = w.x_drags()
+            w.moved = true
+        }
+        .Left(x) => {
+            w.x.loose.retain { l => l.x != x }
+            part_pair(mut w, x)
+            w.moved = true
+        }
+        .Resize { window, mask, w: wide, h: high } => if w.window_of_x(window) is .Some(i) { resize_x(mut w, i, mask, wide, high) }
+        .State { window, act, fullscreen, maximized } => if w.window_of_x(window) is .Some(i) {
+            let id = scoot_core.WindowId { n: w.windows[i].id }
+            if fullscreen { let on = act == 1 || act == 2 && !w.layout.is_fullscreen(id); w.cover(i, .FullscreenRequested { id, fullscreen: on }) }
+            if maximized { let on = act == 1 || act == 2 && !w.layout.is_maximized(id); w.cover(i, .MaximizeRequested { id, maximized: on }) }
+        }
+        .Activate(x) => if !w.guard.is_shut() && w.window_of_x(x) is .Some(i) {
+            let id = scoot_core.WindowId { n: w.windows[i].id }
+            if w.layout.focused_window() != .Some(id) && may_come(mut w, x) { w.bring_forward(i) }
+        }
+        .Haul { window, side, button } => if w.window_of_x(window) is .Some(i) { haul_x(mut w, i, side, button) }
+        .Picked(k) => w.x_picked(k)
+        .Piece(_) | .Send(_) | .Ended(_) => w.x.jobs.push(n)
+        .DragBegins(owner) => w.x_drag_begins(owner)
+        .DragTypes => w.x_drag_types()
+        .DragOver(action) => w.x_drag_over(action)
+        .DragOut => w.x_drag_out()
+        .DragDrops => w.x_drag_drops()
+        .DragEnds => w.x_drag_ends()
+        .Welcome(action) => w.x_welcome(action)
+        .Took { good, action } => w.x_took(good, action)
+    }
+}
+
+priv fn is_sane(w: World, x: u32) -> bool { if w.x.wm.window(x) is .Some(k) { k.facts.sane() } else { false } }
+
+/// The X server is gone, and all its windows with it.
+pub fn World.lose_x(mut w: World) {
+    let i = w.windows.len()
+    while i > 0 { i -= 1; if w.windows[i].x != 0 { close_window(mut w, i) } }
+    w.x_drag_ends()
+    w.x_picks_go()
+    let (client, light) = (w.x.client, w.x.light)
+    w.x = Guests { client, light, scale: w.x.scale }
+    w.moved = true
+    w.relayout = true
+}
+
+// Windows in the layout.
+
+priv fn open_x(mut w: World, x: u32) needs { Kin } {
+    if w.x.client == NONE || w.window_of_x(x) is .Some(_) { w.x.wm.refuse(x); return }
+    if w.x.wm.window(x) is .None { return }
+    if !is_sane(w, x) {
+        w.x.said.push("an X window is not shown: no window can have the shadow it says it has (${x})")
+        w.x.wm.refuse(x)
+        return
+    }
+    let focus = may_come(mut w, x)
+    w.x.wm.grant(x)
+    w.last_window += 1
+    let id = scoot_core.WindowId { n: w.last_window }
+    let output = w.outputs[w.here()].id
+    w.windows.push(Window { id: id.n, x, client: w.x.client, surface: NONE, toplevel: 0, output, decided: true })
+    let _ = w.layout.handle_event(.WindowOpened { id, info: scoot_core.WindowInfo {}, output: .Some(core_id(output)), focus })
+    let i = w.windows.len() - 1
+    read_x(mut w, i)
+    let .Some(k) = w.x.wm.window(x) else { return }
+    let states = k.states
+    let (dialog, placed, at) = (k.facts.special || states & xwm.MODAL != 0 || k.facts.parent != 0 || k.facts.fixed(), k.facts.placed, k.at)
+    let (float, wish) = w.rules.decide(w.windows[i].app, w.windows[i].title, dialog)
+    if float {
+        let size = wish ?? x_size(w, at.w, at.h)
+        let _ = w.layout.handle_event(.FloatingRequested { id, floating: true, size: .Some(size) })
+        // The place it asked for, where that is all to be seen.
+        let there = scoot_core.Rect { x: narrow(x_coordinate(w, at.x.to_i64())), y: narrow(x_coordinate(w, at.y.to_i64())), w: size.w, h: size.h }
+        if placed && fits_somewhere(w, there) { let _ = w.layout.handle_action(.MoveFloating { id, x: there.x, y: there.y }) }
+    }
+    if states & xwm.FULLSCREEN != 0 { let _ = w.layout.handle_event(.FullscreenRequested { id, fullscreen: true }) }
+    if states & (xwm.HORIZONTAL | xwm.VERTICAL) == xwm.HORIZONTAL | xwm.VERTICAL { let _ = w.layout.handle_event(.MaximizeRequested { id, maximized: true }) }
+    w.relayout = true
+    w.relisted = true
+    // Its dialogs may have come first.
+    for d in 0..w.windows.len() { if w.windows[d].x != 0 && d != i && parent_of(w, w.windows[d].x) == x { read_x(mut w, d) } }
+}
+
+priv fn parent_of(w: World, x: u32) -> u32 { if w.x.wm.window(x) is .Some(k) { k.facts.parent } else { 0 } }
+
+priv fn close_x(mut w: World, x: u32) {
+    if w.window_of_x(x) is .Some(i) { close_window(mut w, i) }
+    part_pair(mut w, x)
+}
+
+/// A size an X client gave, as the layout counts.
+priv fn x_size(w: World, wide: u32, high: u32) -> scoot_core.Size {
+    let most = X_FAR / w.x.scale
+    scoot_core.Size { w: narrow(std.num.clamp(w.from_x(wide.to_i64()), 1, most)), h: narrow(std.num.clamp(w.from_x(high.to_i64()), 1, most)) }
+}
+
+priv fn x_coordinate(w: World, n: i64) -> i64 { std.num.clamp(w.from_x(n), (0 - X_FAR - 1) / w.x.scale, X_FAR / w.x.scale) }
+
+priv fn fits_somewhere(w: World, r: scoot_core.Rect) -> bool {
+    let all = Rect.sized(r.x.to_i64(), r.y.to_i64(), r.w.to_i64(), r.h.to_i64())
+    for o in 0..w.outputs.len() {
+        let u = w.usable(o)
+        if Rect.sized(u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64()).covers(all) { return true }
+    }
+    false
+}
+
+/// Takes over what a window says of itself.
+priv fn read_x(mut w: World, i: u64) {
+    let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
+    let (title, app) = (k.facts.title(), k.facts.app())
+    let (min, max, above, own) = (k.facts.min, k.facts.max, k.facts.parent, k.id)
+    let renamed = set_name(mut w.windows[i].title, std.bytes.of_str(title))
+    if set_name(mut w.windows[i].app, std.bytes.of_str(app)) { renamed = true }
+    if renamed { rename(mut w, i) }
+    let parent = if above != own && w.window_of_x(above) is .Some(p) { w.windows[p].id } else { 0 }
+    let least = Extent { w: std.num.max(w.from_x(min.w.to_i64()), 0), h: std.num.max(w.from_x(min.h.to_i64()), 0) }
+    let most = Extent { w: std.num.max(w.from_x(max.w.to_i64()), 0), h: std.num.max(w.from_x(max.h.to_i64()), 0) }
+    if parent == w.windows[i].parent && least == w.windows[i].min && most == w.windows[i].max { return }
+    w.windows[i].parent = parent
+    w.windows[i].min = least
+    w.windows[i].max = most
+    tell_layout(mut w, i)
+}
+
+/// A floating window may have the size it asks for; any is told what it has.
+priv fn resize_x(mut w: World, i: u64, mask: u32, wide: u32, high: u32) {
+    let id = scoot_core.WindowId { n: w.windows[i].id }
+    w.windows[i].owed = true
+    w.owing = true
+    if mask & 12 == 0 { return }
+    let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
+    let now = k.told ?? k.at
+    // The layout minds it for a floating window only.
+    let size = x_size(w, if mask & 4 != 0 { wide } else { now.w }, if mask & 8 != 0 { high } else { now.h })
+    let _ = w.layout.handle_action(.ResizeFloating { id, size, edges: scoot_core.Edges { right: true, bottom: true } })
+    w.relayout = true
+}
+
+/// A window draws its own frame, and asks for what a press on that means.
+priv fn haul_x(mut w: World, i: u64, side: u32, button: u32) {
+    if w.seat.buttons.is_empty() || w.x.pressed == 0 || !w.x.wm.same_client(w.x.pressed, w.windows[i].x) { return }
+    if button != 0 && x_button(button) != w.seat.buttons[0] { return }
+    let c = w.x.client
+    let serial = w.seat.press
+    w.haul_by_client(c, i, serial, side_edges(side))
+}
+
+/// The number evdev has for X's button: the wheel's have none.
+priv fn x_button(n: u32) -> u32 { match n { 1 => 0x110, 2 => 0x112, 3 => 0x111, _ => if n >= 8 && n < 0x1000 { 0x113 + n - 8 } else { 0 } } }
+
+/// From the top left on, clockwise; 8 moves it.
+priv fn side_edges(side: u32) -> Option<scoot_core.Edges> {
+    if side >= 8 { return .None }
+    .Some(scoot_core.Edges { left: side == 0 || side >= 6, right: side >= 2 && side <= 4, top: side <= 2, bottom: side >= 4 && side <= 6 })
+}
+
+/// Tells window `i` its place and its states, as far as that is news.
+fn World.tell_x(mut w: World, i: u64) {
+    let x = w.windows[i].x
+    let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: w.windows[i].id })
+    let on = (if w.windows[i].maximized { xwm.HORIZONTAL | xwm.VERTICAL } else { 0 }) | (if w.windows[i].fullscreen { xwm.FULLSCREEN } else { 0 }) | (if active { xwm.FOCUSED } else { 0 })
+    w.x.wm.set_states(x, xwm.HORIZONTAL | xwm.VERTICAL | xwm.FULLSCREEN | xwm.FOCUSED, on)
+    // One that is not seen keeps its place, once it has one.
+    if w.windows[i].visible || !is_framed(w, x) {
+        let (s, wish) = (w.windows[i].slot, w.windows[i].wanted)
+        let (wide, high) = if wish.w > 0 && wish.h > 0 { (wish.w, wish.h) } else { (s.width(), s.height()) }
+        let k = w.x.scale
+        let (left, top) = (std.num.clamp(s.x0 * k, 0 - X_FAR - 1, X_FAR), std.num.clamp(s.y0 * k, 0 - X_FAR - 1, X_FAR))
+        w.x.wm.configure(x, xwm.Box4 { x: narrow(left), y: narrow(top), w: std.num.clamp(wide * k, 1, X_FAR).to_u32(), h: std.num.clamp(high * k, 1, X_FAR).to_u32() })
+    }
+    if w.windows[i].owed { w.x.wm.restate(x) }
+    w.windows[i].owed = false
+}
+
+priv fn is_framed(w: World, x: u32) -> bool { if w.x.wm.window(x) is .Some(k) { k.stand is .Framed(_) } else { false } }
+
+/// The window is what lies within the shadow it draws itself.
+fn World.trim_x(mut w: World, i: u64) {
+    let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
+    let e = k.facts.extents
+    if e == [0; 4] { return }
+    let g = w.windows[i].geometry
+    let r = Rect { x0: g.x0 + w.from_x(e[0].to_i64()), y0: g.y0 + w.from_x(e[2].to_i64()), x1: g.x1 - w.from_x(e[1].to_i64()), y1: g.y1 - w.from_x(e[3].to_i64()) }
+    if !r.is_empty() { w.windows[i].geometry = r }
+}
+
+/// Lets the layout know how large a floating window has drawn itself.
+fn World.measure_x(mut w: World, i: u64) {
+    let id = scoot_core.WindowId { n: w.windows[i].id }
+    let floats = w.layout.is_floating(id)
+    // It has the size it was told, whether or not it has drawn that yet.
+    let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
+    let (now, e) = (k.told ?? k.at, k.facts.extents)
+    let size = x_size(w, now.w, now.h)
+    let took = Extent { w: size.w.to_i64() - w.from_x((e[0] + e[1]).to_i64()), h: size.h.to_i64() - w.from_x((e[2] + e[3]).to_i64()) }
+    if took.w <= 0 || took.h <= 0 { took = Extent { w: size.w.to_i64(), h: size.h.to_i64() } }
+    let round: u32 = if floats { 1 } else { 0 }
+    if w.windows[i].learned == .Some((round, took)) { return }
+    w.windows[i].learned = .Some((round, took))
+    // A tiled one's is only to be known for when it floats: it says nothing
+    // of what the window would refuse.
+    let actual = scoot_core.Size { w: narrow(took.w), h: narrow(took.h) }
+    if w.layout.handle_event(.FrameObserved { id, requested: if floats { scoot_core.Size {} } else { actual }, actual }) { w.relayout = true }
+}
+
+// Which surface shows which window. Either may come first.
+
+pub fn World.get_x_surface(mut w: World, c: u32, shell: u32, id: u32, s: u32) {
+    if !(w.clients[c].surfaces[s].role is .Bare | .Guest) || w.clients[c].surfaces[s].xdg != 0 || w.clients[c].surfaces[s].guest != 0 { w.fail(c, shell, scoot.xwayland_shell_v1.ERROR_ROLE, "the surface has a role"); return }
+    w.claim(c, id, .XwaylandSurfaceV1, 1, s)
+    w.clients[c].surfaces[s].role = .Guest
+    w.clients[c].surfaces[s].guest = id
+}
+
+pub fn World.x_surface_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xwayland_surface_v1.Request) {
+    match r {
+        .Destroy => {
+            w.retire(c, id)
+            if s != NONE { w.clients[c].surfaces[s].guest = 0; w.drop_x_surface(c, s) }
+        }
+        .SetSerial { serial_lo, serial_hi } => {
+            if s == NONE { return }
+            let serial = serial_hi.to_u64() << 32 | serial_lo.to_u64()
+            if serial == 0 { w.fail(c, id, scoot.xwayland_surface_v1.ERROR_INVALID_SERIAL, "no window has the serial 0"); return }
+            if w.clients[c].surfaces[s].serial != 0 { w.fail(c, id, scoot.xwayland_surface_v1.ERROR_ALREADY_ASSOCIATED, "the surface has a window"); return }
+            w.clients[c].surfaces[s].next_serial = serial
+        }
+    }
+}
+
+/// A commit of a surface of the X server's.
+fn World.guest_commit(mut w: World, c: u32, s: u32) {
+    let next = w.clients[c].surfaces[s].next_serial
+    if next != 0 {
+        w.clients[c].surfaces[s].next_serial = 0
+        w.clients[c].surfaces[s].serial = next
+        match_pair(mut w, next)
+    }
+    if w.window_of(c, s) is .Some(i) { x_shown(mut w, i) }
+}
+
+/// Whether the window has a picture now.
+priv fn x_shown(mut w: World, i: u64) {
+    let s = w.windows[i].surface
+    let has = s != NONE && w.clients[w.windows[i].client].surfaces[s].buffer != NONE
+    let now: Phase = if has { .Shown } else if s != NONE { .Asked } else { .New }
+    if now == w.windows[i].phase { return }
+    w.windows[i].phase = now
+    w.windows[i].learned = .None
+}
+
+priv fn match_pair(mut w: World, serial: u64) {
+    let c = w.x.client
+    if c == NONE || !w.clients[c].live { return }
+    let .Some(p) = w.x.pairs.find_index({ k => k.serial == serial }) else { return }
+    let .Some(s) = w.clients[c].surfaces.find_index({ k => k.live && k.serial == serial }) else { return }
+    let x = w.x.pairs[p].x
+    let place = s.to_u32()
+    if w.window_of_x(x) is .Some(i) {
+        if w.windows[i].surface != NONE && w.windows[i].surface != place { unlink(mut w, w.windows[i].surface) }
+        w.windows[i].surface = place
+        w.clients[c].surfaces[s].shell = w.windows[i].id
+        x_shown(mut w, i)
+    } else if w.loose_of(x) is .Some(i) {
+        if w.x.loose[i].surface != NONE && w.x.loose[i].surface != place { unlink(mut w, w.x.loose[i].surface) }
+        w.x.loose[i].surface = place
+    } else { return }
+    w.clients[c].surfaces[s].shows = x
+    let _ = w.x.pairs.try_remove(p)
+    w.moved = true
+}
+
+priv fn unlink(mut w: World, s: u32) {
+    w.clients[w.x.client].surfaces[s].shows = 0
+    w.clients[w.x.client].surfaces[s].shell = 0
+}
+
+/// Window `x` is gone; its surface may stay for a while.
+priv fn part_pair(mut w: World, x: u32) {
+    w.x.pairs.retain { p => p.x != x }
+    w.x.refusals.retain { r => r.x != x }
+    if w.x.pressed == x { w.x.pressed = 0 }
+    let c = w.x.client
+    if c == NONE || !w.clients[c].live { return }
+    if w.clients[c].surfaces.find_index({ k => k.live && k.shows == x }) is .Some(s) { unlink(mut w, s.to_u32()) }
+}
+
+/// Surface `s` shows no window any more.
+fn World.drop_x_surface(mut w: World, c: u32, s: u32) {
+    let x = w.clients[c].surfaces[s].shows
+    if x == 0 { return }
+    unlink(mut w, s)
+    if w.window_of_x(x) is .Some(i) && w.windows[i].surface == s { w.windows[i].surface = NONE; x_shown(mut w, i) }
+    if w.loose_of(x) is .Some(i) && w.x.loose[i].surface == s { w.x.loose[i].surface = NONE }
+    w.moved = true
+}
+
+// Windows that place themselves.
+
+priv fn loose_place(w: World, x: u32) -> Rect {
+    let .Some(k) = w.x.wm.window(x) else { return Rect {} }
+    let size = x_size(w, k.at.w, k.at.h)
+    Rect.sized(w.from_x(k.at.x.to_i64()), w.from_x(k.at.y.to_i64()), size.w.to_i64(), size.h.to_i64())
+}
+
+priv fn World.x_drags(w: World) -> bool { if w.seat.drag is .Some(d) { d.x } else { false } }
+
+fn World.is_dragged_along(w: World, surface: u32) -> bool { w.x_drags() && w.x.loose.any({ l => l.along && l.surface == surface }) }
+
+/// They lie over all windows, on each output they reach.
+fn World.stack_loose(mut w: World) {
+    for i in 0..w.x.loose.len() {
+        let l = w.x.loose[i]
+        if l.surface == NONE || w.clients[w.x.client].surfaces[l.surface].buffer == NONE { continue }
+        for o in 0..w.outputs.len() {
+            if l.at.both(w.lies(o)).is_empty() { continue }
+            w.stack.push(Root { spot: Spot { client: w.x.client, surface: l.surface }, shell: 0, output: w.outputs[o].id, kind: .Loose, x: l.at.x0, y: l.at.y0 })
+        }
+    }
+}
+
+// The keyboard.
+
+/// Whether window `i` takes the keyboard when it is in focus.
+fn World.x_takes_keys(w: World, i: u64) -> bool {
+    if w.windows[i].surface == NONE { return false }
+    if w.x.wm.window(w.windows[i].x) is .Some(k) { !(k.facts.model() is .Never) } else { false }
+}
+
+/// Tells the X server which of its windows has the keyboard. The one in focus
+/// lies above its others.
+fn World.focus_x(mut w: World) {
+    let front = if w.layout.focused_window() is .Some(id) { id.n } else { 0 }
+    if front != w.x.focus {
+        w.x.focus = front
+        w.x.turns += 1
+        if w.window_at(front) is .Some(i) && w.windows[i].x != 0 { let x = w.windows[i].x; w.x.wm.raise(x) }
+    }
+    if w.x.client == NONE { return }
+    let x = w.x_at(w.seat.keyboard)
+    w.x.wm.picks.open = x != 0
+    w.x.wm.focus(x)
+}
+
+/// Notes a press: only with it may its client begin to drag something.
+fn World.press_x(mut w: World, at: Spot) {
+    w.x.pressed = w.x_at(at)
+    w.x.pressed_at = w.idle.now
+}
+
+/// Whether the pointer leaves an X window by going to a place. The X server
+/// would keep how far it went for later, and add that to where it enters the
+/// next of its windows: such a move is best kept from it.
+fn World.leaves_x(mut w: World, x: f64, y: f64) -> bool {
+    if !w.is_x(w.seat.pointer.client) || w.keeps_pointer() || w.reach(x, y) is .Held { return false }
+    let (old_x, old_y, left, top) = (w.seat.x, w.seat.y, w.seat.origin_x, w.seat.origin_y)
+    w.seat.x = x
+    w.seat.y = y
+    let next = aim(mut w)
+    w.seat.x = old_x
+    w.seat.y = old_y
+    w.seat.origin_x = left
+    w.seat.origin_y = top
+    next != w.seat.pointer
+}
+
+/// Whether a window may take the focus by itself: when nothing has it, when
+/// its own program does, or for the token of the command it came from.
+priv fn may_come(mut w: World, x: u32) -> bool needs { Kin } {
+    if redeem(mut w, x) { return true }
+    let .Some(front) = w.layout.focused_window() else { return true }
+    if w.window_at(front.n) is .Some(i) && w.windows[i].x != 0 { let (a, b) = (w.x_pid(w.windows[i].x), w.x_pid(x)); a != 0 && a == b } else { false }
+}
+
+pub fn World.x_pid(w: World, x: u32) -> i32 { if w.x.wm.window(x) is .Some(k) && k.facts.pid <= 0x7fff_ffff { k.facts.pid.to_i32() } else { 0 } }
+
+priv fn startup_of(w: World, x: u32) -> str { if w.x.wm.window(x) is .Some(k) { k.facts.startup.clone() } else { "" } }
+
+priv fn redeem(mut w: World, x: u32) -> bool needs { Kin } {
+    let (now, pid, name) = (w.idle.now, w.x_pid(x), startup_of(w, x))
+    if !name.is_empty() && w.token_named(std.bytes.of_str(name)) is .Some(i) && w.tokens[i].is_fresh(now) {
+        let t = w.tokens[i]
+        // While the command runs only it and its children may use it: then
+        // it is known who they are.
+        let good = t.pid == 0 || t.ended || descends(pid, t.pid)
+        if good { let _ = w.tokens.try_remove(i); return true }
+        if pid != 0 && !w.x.refusals.any({ r => r.x == x && r.pid == t.pid }) { w.x.refusals.push(Refusal { x, pid: t.pid, at: now, turns: w.x.turns }) }
+    }
+    if pid == 0 { return false }
+    let .Some(i) = w.tokens.find_index({ t => t.pid == pid && !t.ended && t.is_fresh(now) }) else { return false }
+    let _ = w.tokens.try_remove(i)
+    true
+}
+
+/// Whether process `pid` is `above` or a child of it, however far down.
+priv fn descends(pid: i32, above: i32) -> bool needs { Kin } {
+    let at = pid
+    for _ in 0..64 {
+        if at == above { return above > 0 }
+        if at <= 1 { return false }
+        at = Kin.parent(at)
+    }
+    false
+}
+
+/// A command we started has ended. Whoever asked with its token before, and
+/// was refused for not being its child, may have been left behind by it.
+pub fn World.child_ended(mut w: World, pid: i32) {
+    let .Some(i) = w.tokens.find_index({ t => t.pid == pid && !t.ended }) else { return }
+    w.tokens[i].ended = true
+    let now = w.idle.now
+    let .Some(r) = w.x.refusals.find_index({ r => r.pid == pid }) else { return }
+    let first = w.x.refusals[r]
+    w.x.refusals.retain { r => r.pid != pid }
+    if w.guard.is_shut() { return }
+    // The first to ask settles it, whether or not that still counts.
+    let good = w.tokens[i].is_fresh(now) && first.turns == w.x.turns && now <= first.at + GRACE
+    let _ = w.tokens.try_remove(i)
+    if good && w.window_of_x(first.x) is .Some(k) { w.bring_forward(k) }
+}

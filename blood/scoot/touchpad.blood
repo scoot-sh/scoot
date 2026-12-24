@@ -189,19 +189,3 @@ pub fn Server.stop_swipe(mut s: Server) {
     s.swiped = .Nobodys
     s.world.release(.None)
 }
-
-namespace scoot.options
-
-/// A setting of [gestures] whose kind has been looked at.
-fn Options.gesture(mut o: Options, key: str, v: toml.Value, limits: Kind) {
-    match (key, v) {
-        ("gestures.swipe_fingers", .Int { v: n }) => { o.gestures.fingers = n.to_u32() }
-        ("gestures.horizontal", .Str { v: word }) => { o.gestures.columns = word != "none" }
-        ("gestures.vertical", .Str { v: word }) => { o.gestures.rows = if word == "none" { .Nothing } else if word == "focus-window" { .Window } else { .Workspace } }
-        ("gestures.natural", .Bool { v: yes }) => { o.gestures.natural = yes }
-        ("gestures.client_gestures", .Bool { v: yes }) => { o.client_gestures = yes }
-        ("gestures.sensitivity", .Float { v: x }) => { if limits is .Real { from, to } { o.gestures.speed = std.num.clamp(x, from, to) } }
-        ("gestures.sensitivity", .Int { v: x }) => { if limits is .Real { from, to } { o.gestures.speed = std.num.clamp(x.to_f64(), from, to) } }
-        _ => {}
-    }
-}

@@ -1,0 +1,313 @@
+/// Dragging between X clients and the rest, by the XDND protocol. Two halves:
+/// what a Wayland client drags over an X window, and what an X client drags
+/// where no X window is. There an unseen window of this side's stands in for
+/// whatever is under the pointer.
+namespace xwm
+
+pub const DND_VERSION: u32 = 5
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DndAction { None, Copy, Move }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DndAsk { Proxy, ProxyOf, Aware, Types }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Near {
+    /// Whom to talk to is being found out.
+    Asking
+    /// The names of the types are being asked for.
+    Naming
+    /// It was told of the drag.
+    In
+    /// It knows nothing of dragging.
+    Deaf
+}
+
+/// The X window that a Wayland client's drag is over.
+@derive(Copy, Eq, Hash, Show)
+pub struct Over {
+    pub window: u32
+    /// Who speaks for it.
+    priv to: u32
+    priv near: Near = .Asking
+    priv version: u32 = 0
+    /// It was told a place and has not said what it thinks of it.
+    priv waiting: bool = false
+    priv x: i32 = 0
+    priv y: i32 = 0
+    /// It was not told of the last place yet.
+    priv moved: bool = false
+    pub welcome: DndAction = .None
+    /// Let go of, while it had yet to answer.
+    priv falling: bool = false
+    pub dropped: bool = false
+    pub last: u64 = 0
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Dnd {
+    pub over: Option<Over> = .None
+    priv round: u32 = 0
+    /// What the drag's own client offers to be done.
+    priv offers: DndAction = .Copy
+    /// An X client drags, with the compositor's leave.
+    pub dragging: bool = false
+    /// Its window that speaks to the unseen one.
+    priv source: u32 = 0
+    /// It waits to hear of the last place.
+    priv placed: bool = false
+    priv answer: DndAction = .None
+    priv up: bool = false
+}
+
+pub fn Dnd.uses(_d: Dnd, _id: u32) -> bool { false }
+
+priv fn action_atom(w: Wm, a: DndAction) -> u32 { match a { .None => 0, .Copy => w.atoms.of(.DndCopy), .Move => w.atoms.of(.DndMove) } }
+
+/// What a client calls by a name of its own is a copy: it leaves the source be.
+priv fn action_of(w: Wm, atom: u32) -> DndAction { if atom == w.atoms.of(.DndMove) { .Move } else { .Copy } }
+
+priv fn veil(w: Wm) -> u32 { w.picks.picks[DRAGGED].window }
+
+priv fn tell(mut w: Wm, name: Name, data: [u32; 5]) {
+    let .Some(o) = w.dnd.over else { return }
+    w.out.message(o.to, 0, o.window, w.atoms.of(name), data)
+}
+
+/// A Wayland client's drag, whose types are `offer`ed, is over an X window, at
+/// this place on the X screen.
+pub fn Wm.drag_over(mut w: Wm, window: u32, x: i32, y: i32, offers: DndAction) {
+    if !(w.phase is .Ready) { return }
+    w.dnd.offers = offers
+    let same = if w.dnd.over is .Some(o) { o.window == window } else { false }
+    if !same {
+        w.drag_away()
+        w.dnd.round = w.dnd.round.wrapping_add(1)
+        w.dnd.over = .Some(Over { window, to: window })
+        ask_dnd(mut w, window, .DndProxy, .Proxy)
+    }
+    let .Some(o) = w.dnd.over else { return }
+    if o.dropped || o.falling { return }
+    w.dnd.over = .Some(Over { x, y, moved: true, ..o })
+    tell_place(mut w)
+}
+
+priv fn ask_dnd(mut w: Wm, window: u32, name: Name, what: DndAsk) {
+    w.out.get(window, w.atoms.of(name), 0, 1, false)
+    expect(mut w, w.dnd.round, .Dnd(what))
+}
+
+/// One place at a time: the next is told when the last was answered.
+priv fn tell_place(mut w: Wm) {
+    let .Some(o) = w.dnd.over else { return }
+    if !(o.near is .In) || o.waiting || !o.moved { return }
+    w.dnd.over = .Some(Over { waiting: true, moved: false, last: w.now, ..o })
+    let place = o.x.to_u32() << 16 | o.y.to_u32() & 0xffff
+    tell(mut w, .DndPosition, [veil(w), 0, place, w.picks.picks[DRAGGED].time, action_atom(w, w.dnd.offers)])
+}
+
+/// The drag is over it no more.
+pub fn Wm.drag_away(mut w: Wm) {
+    let .Some(o) = w.dnd.over else { return }
+    if o.dropped { return }
+    if o.near is .In { tell(mut w, .DndLeave, [veil(w), 0, 0, 0, 0]) }
+    w.dnd.over = .None
+}
+
+/// It was let go of there. `Took` says what came of it.
+pub fn Wm.drag_drop(mut w: Wm) {
+    let .Some(o) = w.dnd.over else { return over_ended(mut w, false, .None) }
+    if o.dropped { return }
+    if o.near is .In && (o.waiting || o.moved) {
+        w.dnd.over = .Some(Over { falling: true, dropped: true, last: w.now, ..o })
+        return
+    }
+    fall(mut w)
+}
+
+priv fn fall(mut w: Wm) {
+    let .Some(o) = w.dnd.over else { return }
+    if !(o.near is .In) || o.welcome is .None {
+        w.dnd.over = .Some(Over { dropped: false, ..o })
+        w.drag_away()
+        return over_ended(mut w, false, .None)
+    }
+    w.dnd.over = .Some(Over { falling: false, dropped: true, last: w.now, ..o })
+    tell(mut w, .DndDrop, [veil(w), 0, w.picks.picks[DRAGGED].time, 0, 0])
+}
+
+priv fn over_ended(mut w: Wm, good: bool, action: DndAction) {
+    w.dnd.over = .None
+    w.news.push(.Took { good, action })
+}
+
+priv fn dnd_window_gone(mut w: Wm, window: u32) {
+    if window == w.dnd.source { w.dnd.source = 0 }
+    let .Some(o) = w.dnd.over else { return }
+    if o.window != window && o.to != window { return }
+    if o.dropped { return over_ended(mut w, false, .None) }
+    w.dnd.over = .None
+    w.news.push(.Welcome(.None))
+}
+
+priv fn dnd_answered(mut w: Wm, what: DndAsk, round: u32, b: [u8]) {
+    let v = if b.is_empty() { Value {} } else { value(b) }
+    if what is .Types {
+        if round != w.picks.picks[DRAGGED].round || w.picks.picks[DRAGGED].named { return }
+        for i in 0..std.num.min(v.words(), 256) { add_type(mut w, DRAGGED, round, v.word(b, i)) }
+        if w.picks.picks[DRAGGED].unnamed == 0 { types_known(mut w, DRAGGED) }
+        return
+    }
+    let .Some(o) = w.dnd.over else { return }
+    if round != w.dnd.round { return }
+    match what {
+        .Proxy => {
+            let proxy = if v.kind == WINDOW { v.word(b, 0) } else { 0 }
+            if proxy == 0 { return ask_dnd(mut w, o.window, .DndAware, .Aware) }
+            // Left behind by a program that is gone, it names no window, or
+            // one that does not name itself.
+            w.dnd.over = .Some(Over { to: proxy, ..o })
+            ask_dnd(mut w, proxy, .DndProxy, .ProxyOf)
+        }
+        .ProxyOf => {
+            let to = if v.kind == WINDOW && v.word(b, 0) == o.to { o.to } else { o.window }
+            w.dnd.over = .Some(Over { to, ..o })
+            ask_dnd(mut w, to, .DndAware, .Aware)
+        }
+        .Aware => {
+            let version = if v.kind == ATOM { v.word(b, 0) } else { 0 }
+            w.dnd.over = .Some(Over { version: std.num.min(version, DND_VERSION), near: if version < 2 { .Deaf } else { .Naming }, ..o })
+            if version < 2 { return }
+            if w.picks.picks[DRAGGED].named { enter(mut w) } else if w.picks.picks[DRAGGED].unnamed == 0 { name_types(mut w, DRAGGED) }
+        }
+        .Types => {}
+    }
+}
+
+priv fn enter(mut w: Wm) {
+    let .Some(o) = w.dnd.over else { return }
+    if !(o.near is .Naming) { return }
+    let atoms: Vec<u32> = []
+    for t in w.picks.picks[DRAGGED].types { if t.atom != 0 && !atoms.contains(t.atom) { atoms.push(t.atom) } }
+    if atoms.len() > 3 { w.out.set(veil(w), w.atoms.of(.DndTypes), ATOM, atoms) }
+    w.dnd.over = .Some(Over { near: .In, ..o })
+    let more: u32 = if atoms.len() > 3 { 1 } else { 0 }
+    while atoms.len() < 3 { atoms.push(0) }
+    tell(mut w, .DndEnter, [veil(w), o.version << 24 | more, atoms[0], atoms[1], atoms[2]])
+    tell_place(mut w)
+}
+
+/// A message of the protocol; false: it is something else.
+priv fn dnd_message(mut w: Wm, name: Name, window: u32, data: [u32; 5]) -> bool {
+    if !(name is .DndEnter | .DndPosition | .DndStatus | .DndLeave | .DndDrop | .DndFinished) { return false }
+    if window != veil(w) { return true }
+    match name {
+        .DndStatus => if w.dnd.over is .Some(o) && o.window == data[0] && o.waiting {
+            let welcome = if data[1] & 1 == 0 { DndAction.None } else { action_of(w, data[4]) }
+            w.dnd.over = .Some(Over { waiting: false, welcome, ..o })
+            if welcome != o.welcome { w.news.push(.Welcome(welcome)) }
+            tell_place(mut w)
+            if o.falling && !o.moved { fall(mut w) }
+        }
+        .DndFinished => if w.dnd.over is .Some(o) && o.window == data[0] && o.dropped && !o.falling {
+            // Before the fifth version it did not say how it went.
+            let good = o.version < 5 || data[1] & 1 != 0
+            over_ended(mut w, good, if !good { .None } else if o.version < 5 { o.welcome } else { action_of(w, data[2]) })
+        }
+        .DndEnter => if theirs(w, data[0]) {
+            w.dnd.source = data[0]
+            w.dnd.placed = false
+            if w.picks.picks[DRAGGED].named || w.picks.picks[DRAGGED].unnamed > 0 { return true }
+            let round = w.picks.picks[DRAGGED].round
+            if data[1] & 1 != 0 {
+                w.out.get(data[0], w.atoms.of(.DndTypes), 0, 256, false)
+                expect(mut w, round, .Dnd(.Types))
+                return true
+            }
+            for i in 2..5 { if data[i] != 0 { add_type(mut w, DRAGGED, round, data[i]) } }
+            if w.picks.picks[DRAGGED].unnamed == 0 { types_known(mut w, DRAGGED) }
+        }
+        .DndPosition => if theirs(w, data[0]) && w.dnd.source == data[0] {
+            w.picks.picks[DRAGGED].time = data[3]
+            w.dnd.placed = true
+            answer_place(mut w)
+            w.news.push(.DragOver(action_of(w, data[4])))
+        }
+        .DndLeave => if theirs(w, data[0]) {
+            w.dnd.placed = false
+            w.dnd.source = 0
+            w.news.push(.DragOut)
+        }
+        .DndDrop => if theirs(w, data[0]) {
+            w.picks.picks[DRAGGED].time = data[2]
+            w.news.push(.DragDrops)
+        }
+        _ => {}
+    }
+    true
+}
+
+/// Whether a window is of the client that drags.
+priv fn theirs(w: Wm, window: u32) -> bool {
+    let .Client(owner) = w.picks.picks[DRAGGED].owner else { return false }
+    w.dnd.dragging && window != 0 && w.same_client(owner, window)
+}
+
+priv fn answer_place(mut w: Wm) {
+    let source = w.dnd.source
+    // The second bit: go on telling every place.
+    w.out.message(source, 0, source, w.atoms.of(.DndStatus), [veil(w), if w.dnd.answer is .None { 2u32 } else { 3u32 }, 0, 0, action_atom(w, w.dnd.answer)])
+}
+
+/// An X client took the selection that means a drag.
+priv fn drag_owned(mut w: Wm, owner: u32) {
+    w.dnd.dragging = false
+    w.dnd.source = 0
+    w.dnd.placed = false
+    w.dnd.answer = .None
+    w.news.push(.DragBegins(owner))
+}
+
+priv fn drag_disowned(mut w: Wm) {
+    if !w.dnd.dragging { return }
+    w.dnd.dragging = false
+    raise_veil(mut w, false)
+    w.news.push(.DragEnds)
+}
+
+/// The compositor lets the X client drag, over a screen of this size.
+pub fn Wm.let_drag(mut w: Wm, screen: Box4) {
+    if !(w.picks.picks[DRAGGED].owner is .Client(_)) { return }
+    w.dnd.dragging = true
+    w.out.place(veil(w), screen)
+}
+
+/// Has the unseen window stand in for what is under the pointer, or not.
+pub fn Wm.stand_in(mut w: Wm, up: bool) { if w.dnd.dragging { raise_veil(mut w, up) } }
+
+priv fn raise_veil(mut w: Wm, up: bool) {
+    if w.dnd.up == up { return }
+    w.dnd.up = up
+    let id = veil(w)
+    if up {
+        w.out.plain(.Map, id)
+        w.out.raise(id)
+    } else { w.out.plain(.Unmap, id) }
+}
+
+/// What would be done with an X client's drag where it is.
+pub fn Wm.drag_answer(mut w: Wm, action: DndAction) {
+    if w.dnd.answer == action { return }
+    w.dnd.answer = action
+    if w.dnd.dragging && w.dnd.placed && w.dnd.source != 0 { answer_place(mut w) }
+}
+
+/// The X client's drag is over: what it dragged was taken, or not.
+pub fn Wm.end_drag(mut w: Wm, good: bool, action: DndAction) {
+    if !w.dnd.dragging { return }
+    let source = w.dnd.source
+    if source != 0 { w.out.message(source, 0, source, w.atoms.of(.DndFinished), [veil(w), if good { 1u32 } else { 0u32 }, if good { action_atom(w, action) } else { 0 }, 0, 0]) }
+    w.dnd.dragging = false
+    raise_veil(mut w, false)
+}

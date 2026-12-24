@@ -70,6 +70,8 @@ pub enum Kind {
     ZwpTextInputManagerV3
     WpViewporter
     WpViewport
+    ZwpVirtualKeyboardV1
+    ZwpVirtualKeyboardManagerV1
     WlDisplay
     WlRegistry
     WlCallback
@@ -110,6 +112,8 @@ pub enum Kind {
     ZwlrOutputConfigurationHeadV1
     ZwlrOutputPowerManagerV1
     ZwlrOutputPowerV1
+    ZwlrVirtualPointerV1
+    ZwlrVirtualPointerManagerV1
     XdgActivationV1
     XdgActivationTokenV1
     ZxdgDecorationManagerV1
@@ -125,4 +129,8 @@ pub enum Kind {
     XdgPopup
     XdgToplevelIconManagerV1
     XdgToplevelIconV1
+    ZwpXwaylandKeyboardGrabManagerV1
+    ZwpXwaylandKeyboardGrabV1
+    XwaylandShellV1
+    XwaylandSurfaceV1
 }

@@ -5,24 +5,32 @@ priv fn refusal(text: str) -> str { try { let _ = parse(std.bytes.of_str(text))?
 
 test "an empty file is the defaults" {
     let o = parse(b"")?
-    assert o.look == scoot.world.Look {} && o.layout.gap == 12 && o.scale == 120 && o.rules.auto && o.step == 60.0
+    assert o.look == scoot.world.Look {}
+    assert o.layout.gap == 12 && o.scale == 120 && o.rules.auto && o.step == 60.0
     assert o.notes.is_empty() && o.later.is_empty() && o.lock.len() == 1 && o.switcher.len() == 2
 }
 
 test "settings are read, and brought into range with a note" {
     let o = parse(b"[layout]\ngap = 8\n[appearance]\nfocus_ring_width = 9\nfocus_ring_active_color = \"#ff000080\"\nbackground_color = \"#10203040\"\n[output]\nscale = 1.33\n[scroll]\nstep = 0.5\n[lock]\ncommand = \"a  b\"\nidle_timeout = 100000\n")?
-    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0x4004_080c && color("#ff880099") == .Some(0x9999_5100)
+    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0x4004_080c && scoot.world.filled(straight("#ff880099") ?? 0) == 0x9999_5100
     assert o.scale == 160 && o.step == 1.0 && o.lock.len() == 2 && o.lock[1] == "b" && o.idle == 86_400
     assert o.notes.len() == 3
 }
 
 test "nothing is ignored in silence" {
-    let o = parse(b"[xwayland]\nfractional = \"light\"\n[virtual_input]\nenabled = true\nbinds = false\n[wallpaper]\nimage = \"x\"\n")?
+    let o = parse(b"[xwayland]\nfractional = \"light\"\n[virtual_input]\nenabled = true\nbinds = false\n")?
     let keys: Vec<str> = []
     for l in o.later { keys.push(l.key.clone()) }
     // What asks for the usual asks for nothing.
-    assert scootctl.joined(keys, " ") == "xwayland.fractional virtual_input.enabled wallpaper.image"
-    assert o.later[0].value == "\"light\"" && o.notes.is_empty()
+    assert keys.is_empty() && o.notes.is_empty() && o.remote == scoot.server.Remote { enabled: true }
+}
+
+test "X programs run when asked for, and a wrong word leaves them sharp" {
+    assert !parse(b"")?.xwayland && !parse(b"")?.light
+    let o = parse(b"[xwayland]\nenabled = true\nfractional = \"light\"\n")?
+    assert o.xwayland && o.light && o.later.is_empty()
+    let p = parse(b"[xwayland]\nfractional = \"dull\"\n")?
+    assert !p.light && p.strays.len() == 1 && p.notes.len() == 1
 }
 
 test "motion is off until it is asked for, and as asked" {
@@ -43,8 +51,8 @@ test "what is wrong refuses the file and says where" {
 }
 
 test "colors" {
-    assert color("#6ba6fa") == .Some(0xff6b_a6fa) && color("#6BA6FAff") == .Some(0xff6b_a6fa) && color("#ffffff00") == .Some(0)
-    for bad in ["", "#", "red", "#12345", "#1234567", "#12345g", "6ba6fa0", "#é2345"] { assert color(bad) is .None }
+    assert straight("#6ba6fa") == .Some(0xff6b_a6fa) && straight("#6BA6FAff") == .Some(0xff6b_a6fa) && straight("#ffffff00") == .Some(0xff_ffff)
+    for bad in ["", "#", "red", "#12345", "#1234567", "#12345g", "6ba6fa0", "#é2345"] { assert straight(bad) is .None }
     assert hex(0xff6b_a6fa) == "#6ba6fa" && hex(0xff00_0009) == "#000009"
 }
 
@@ -63,5 +71,13 @@ test "no damage to a file does more than refuse it" {
         let o = parse(text) catch { Refused { why } => return !why.is_empty() }
         // Whatever it says, it can be used.
         o.look.ring >= 0 && o.look.ring <= 5000 && o.scale >= 60 && o.scale <= 480 && o.step >= 1.0 && o.lock.len() > 0 && o.idle <= 86_400
+    }
+}
+
+test "each source of toasts has its own switch" {
+    for i in 0..7 {
+        let name = scoot.toast.SOURCES[i]
+        let o = parse(std.bytes.of_str("[toast]\n${name} = false\n"))?
+        for j in 0..7 { assert "${name} ${j} ${o.toasts.sources[j]}" == "${name} ${j} ${i != j}" }
     }
 }

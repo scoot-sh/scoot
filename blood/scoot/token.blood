@@ -4,7 +4,15 @@ namespace scoot.world
 
 /// Known from no pattern: whoever guesses one takes the keyboard.
 @derive(Copy, Eq)
-pub struct Token { pub words: [u64; 2], pub made: u64 }
+pub struct Token {
+    pub words: [u64; 2]
+    pub made: u64
+    /// The command it was made for, and whether that has ended.
+    pub pid: i32 = 0
+    pub ended: bool = false
+}
+
+fn Token.is_fresh(t: Token, now: u64) -> bool { now < t.made + TOKEN_LIFE }
 
 /// One a client is putting together; `id` 0 is a free place.
 @derive(Copy, Eq)
@@ -86,9 +94,14 @@ pub fn World.token_request(mut w: World, c: u32, id: u32, r: scoot.xdg_activatio
     }
 }
 
+fn World.token_named(w: World, name: [u8]) -> Option<u64> { w.tokens.find_index({ x => spelled(x.words).view_of().eq(name) }) }
+
+/// The token made last is this command's.
+pub fn World.token_is_for(mut w: World, pid: i32) { if w.tokens.len() > 0 { w.tokens[w.tokens.len() - 1].pid = pid } }
+
 /// Brings the window to the front, once for each token.
 pub fn World.activate(mut w: World, c: u32, token: [u8], s: u32) {
-    let .Some(i) = w.tokens.find_index({ x => spelled(x.words).view_of().eq(token) }) else { return }
+    let .Some(i) = w.token_named(token) else { return }
     let made = w.tokens[i].made
     let _ = w.tokens.try_remove(i)
     if w.idle.now >= made + TOKEN_LIFE || w.guard.is_shut() { return }

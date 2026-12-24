@@ -10,6 +10,7 @@ pub extern service Sys {
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
     fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
     fn pread(fd: i32, mut into: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread"
+    fn fstatfs(fd: i32, @ptr mut into: [u8]) -> i32 fails { std.os.Errno } = "fstatfs"
     fn pwrite(fd: i32, from: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
@@ -141,7 +142,7 @@ pub fn prepare() -> u64 needs { Sys } {
 const ARENA: u64 = 0x2000_0000_0000
 /// The largest pool, `world.MAX_POOL`.
 const PLACE: u64 = 1 << 29
-pub const PLACES: u64 = 1024
+pub const PLACES: u64 = 4608
 
 /// The head of Linux's `siginfo_t` for a memory fault.
 @repr(C) @derive(Copy)
@@ -157,7 +158,7 @@ pub extern service Rescue {
 pub fn on_sigbus(_signal: i32, fault: Fault, _context: u64) needs { Rescue } {
     // Only BUS_ADRERR is a missing page; anything else, or anywhere else, is
     // our own mistake and would come back.
-    if fault.code != 2 || fault.address < 0x2000_0000_0000 || fault.address >= 0x2080_0000_0000 { Rescue.give_up(135) }
+    if fault.code != 2 || fault.address < 0x2000_0000_0000 || fault.address >= 0x2240_0000_0000 { Rescue.give_up(135) }
     // Private, anonymous, in place of what is there; 64 KB, which is whole
     // pages whatever their size.
     let page = Rescue.remap(fault.address & 0xffffffffffff0000, std.ffi.CSize.from_u64(65_536), 3, 0x32, -1, 0)
@@ -218,6 +219,35 @@ pub fn still_has(fd: i32, last: u64) -> bool needs { Sys } {
     (Sys.pread(fd, mut one, last.to_i64()) ?? 0) == 1
 }
 
+/// Fills `into` from the file. False when it is not that long.
+pub fn read_at(fd: i32, mut into: Vec<u8>, offset: u64) -> bool needs { Sys } {
+    let at: u64 = 0
+    while at < into.len() {
+        let n = Sys.pread(fd, mut into.slice_mut(at, into.len()), (offset + at).to_i64()) ?? 0
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
+}
+
+/// File systems that answer by themselves: tmpfs, ext, btrfs, xfs, overlay,
+/// f2fs, bcachefs, zfs.
+const AT_HAND: [u64; 8] = [0x0102_1994, 0xef53, 0x9123_683e, 0x5846_5342, 0x794c_7630, 0xf2f5_2010, 0xca45_1a4e, 0x2fc1_2fc1]
+
+/// Whether reading `fd` cannot make us wait for another program: a plain
+/// file, and not one served by a user's process or over a network.
+pub fn is_at_hand(fd: i32) -> bool needs { Sys, std.sys.Fs } {
+    let file = std.os.from_raw(fd)
+    let plain = try { std.sys.Fs.stat_fd(file)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    let _ = std.os.into_raw(move file)
+    if !plain { return false }
+    let about: [u8; 256] = [0; 256]
+    if (Sys.fstatfs(fd, mut about) ?? -1) != 0 { return false }
+    let kind = std.bytes.load_u64_le(about, 0) & 0xffff_ffff
+    for k in AT_HAND { if k == kind { return true } }
+    false
+}
+
 /// Writes all of `from` into the file, or says that it cannot be.
 pub fn write_at(fd: i32, from: [u8], offset: u64) -> bool needs { Sys } {
     let at: u64 = 0
@@ -236,22 +266,6 @@ pub fn pid_of(socket: i32) -> i32 needs { Sys } {
     let size: [u8; 4] = [12, 0, 0, 0]
     if (Sys.getsockopt(socket, 1, 17, mut who, mut size) ?? -1) != 0 { return 0 }
     std.bytes.load_u32_le(who, 0).to_i32()
-}
-
-/// A descriptor that becomes readable when the process is asked to stop
-/// (SIGTERM, SIGINT), instead of it being stopped.
-pub fn stop_signals() -> i32 needs { Sys } fails { std.os.Errno } {
-    let mask: [u8; 128] = [0; 128]
-    std.bytes.store_u32_le_slice(mut mask, 0, 1 << 14 | 1 << 1 | 1)
-    let _ = Sys.sigprocmask(0, mask, .None)?
-    Sys.signalfd(-1, mask, 0x80800)?
-}
-
-/// Takes the next signal from `fd`; whether it is SIGHUP.
-pub fn is_hangup(fd: i32) -> bool needs { std.os.Libc } {
-    let what: [u8; 128] = [0; 128]
-    let got = std.os.Libc.read(fd, mut what) ?? 0
-    got == 128 && std.bytes.load_u32_le(what, 0) == 1
 }
 
 /// Two ends of a connected socket, for tests.

@@ -383,6 +383,14 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             .Destroy => w.retire(c, id)
         }
         .ZwlrGammaControlV1 => w.gamma_request(c, id, scoot.zwlr_gamma_control_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwlrVirtualPointerManagerV1 => match scoot.zwlr_virtual_pointer_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateVirtualPointer { id: new, .. } => w.get_far_pointer(c, new, v, 0)
+            .CreateVirtualPointerWithOutput { output, id: new, .. } => w.get_far_pointer(c, new, v, if output.id == 0 { 0 } else { output.slot.to_u64() })
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrVirtualPointerV1 => w.far_pointer_request(c, id, scoot.zwlr_virtual_pointer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwpVirtualKeyboardManagerV1 => match scoot.zwp_virtual_keyboard_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? { .CreateVirtualKeyboard { id: new, .. } => w.get_far_keyboard(c, new, v) }
+        .ZwpVirtualKeyboardV1 => w.far_keyboard_request(c, id, scoot.zwp_virtual_keyboard_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwlrOutputManagerV1 => w.chief_request(c, id, v, scoot.zwlr_output_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwlrOutputHeadV1 => {
             let _ = scoot.zwlr_output_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
@@ -395,6 +403,21 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwlrOutputConfigurationV1 => w.configuration_request(c, id, s != 0, scoot.zwlr_output_configuration_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // The whole of it is refused, so no part is looked at.
         .ZwlrOutputConfigurationHeadV1 => { let _ = scoot.zwlr_output_configuration_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? }
+        .XwaylandShellV1 => match scoot.xwayland_shell_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetXwaylandSurface { id: new, surface } => w.get_x_surface(c, id, new, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .XwaylandSurfaceV1 => w.x_surface_request(c, id, s, scoot.xwayland_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        // An X client may ask for every key. It is not told that it has them,
+        // for it has not.
+        .ZwpXwaylandKeyboardGrabManagerV1 => match scoot.zwp_xwayland_keyboard_grab_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GrabKeyboard { id: new, .. } => w.claim(c, new, .ZwpXwaylandKeyboardGrabV1, 1, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpXwaylandKeyboardGrabV1 => {
+            let _ = scoot.zwp_xwayland_keyboard_grab_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
         // Never made: we announce nothing that has them.
         .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }

@@ -1,0 +1,173 @@
+# Bugs to plant in blood/scoot, one at a time: the settings, the wallpaper, a
+# change of look, the log and what programs are told.
+#   BUGS=session2-bugs.txt compositor-plant.sh WORK_DIR
+<<<< signal.blood
+!= HANGUP { what = .Stop }
+====
+!= 0 { what = .Stop }
+>>>>
+<<<< handover.blood
+if !well && r.asked == h.asked && h.want is .Nothing { h.want = .Later }
+====
+if !well && r.asked == h.asked { h.want = .Nothing }
+>>>>
+<<<< handover.blood
+        h.want = .Now
+    } else if h.running is .None
+====
+        h.retry()
+    } else if h.running is .None
+>>>>
+<<<< handover.blood
+if w.asked <= done || !h.brings(w.asked)
+====
+if w.asked <= done
+>>>>
+<<<< handover.blood
+if w.asked <= done ||
+====
+if done > 0 ||
+>>>>
+<<<< handover.blood
+h.want is .Now && h.running is .None && h.left
+====
+h.want is .Now && h.left
+>>>>
+<<<< handover.blood
+for w in h.waits { at = std.num.min(at, w.until_ns) }
+====
+
+>>>>
+<<<< handover.blood
+        h.left.push(r)
+
+====
+
+>>>>
+<<<< handover.blood
+now + PATIENCE_NS + h.linger_ns
+====
+now + PATIENCE_NS
+>>>>
+<<<< change.blood
+if x.back_after(how, now) is .Some(b) { c.back = .Some(b) }
+====
+c.back = x.back_after(how, now)
+>>>>
+<<<< change.blood
+at: now, tries: b.tries - 1
+====
+at: now + 1, tries: 0
+>>>>
+<<<< change.blood
+            if x.from is .Some(to) { out.push(.Answer { to, late: true }) }
+
+====
+
+>>>>
+<<<< change.blood
+only: .Some(b.number) })
+====
+only: .None })
+>>>>
+<<<< change.blood
+if c.now is .Some(x) { .Some(x.until_ns) } else if
+====
+if
+>>>>
+<<<< wallpaper.blood
+e.key != "times" && (e.key
+====
+(e.key
+>>>>
+<<<< wallpaper.blood
+if x != "" && x != "." {
+====
+if x != "" {
+>>>>
+<<<< wallpaper.blood
+if table == OUTPUT { later.push(x.clone()) } else { problems.push(x.clone()) }
+====
+if table != OUTPUT { problems.push(x.clone()) }
+>>>>
+<<<< wallpaper.blood
+std.num.parse_u64(text) ?? limit
+====
+std.num.parse_u64(text) ?? 0
+>>>>
+<<<< wallpaper.blood
+if minute.to_i64() <= last
+====
+if minute.to_i64() < last - 2000
+>>>>
+<<<< wallpaper.blood
+    s.entries.retain { e => e.key != "times" }
+    for e in mine.entries { if e.key == "times" { s.entries.push(e.clone()) } }
+
+====
+
+>>>>
+<<<< log.blood
+(found is .None || name.len() >= by)
+====
+found is .None
+>>>>
+<<<< log.blood
+    found ?? .Off
+====
+    found ?? .Info
+>>>>
+<<<< session.blood
+if kind.is_empty() { out
+====
+{ out
+>>>>
+<<<< reload.blood
+        o.values[i] = was.values[i].clone()
+        o.put(x.key, o.values[i])
+
+====
+
+>>>>
+<<<< reload.blood
+|| o.values[i] == was.values[i] { continue }
+====
+{ continue }
+>>>>
+<<<< reload.blood
+if o.values[i] == o.begun[i] ||
+====
+if o.values[i] == was.values[i] ||
+>>>>
+<<<< options.blood
+.ToastLook => { o.toasts.sources[3]
+====
+.ToastLook => { o.toasts.sources[2]
+>>>>
+<<<< options.blood
+.CornerRadius => { o.look.radius = v.whole() }
+====
+.CornerRadius => {}
+>>>>
+<<<< options.blood
+            if look.says() { o.shadowed.push("wallpaper") }
+
+====
+
+>>>>
+<<<< paper.blood
+        s.paper.live = false
+
+====
+
+>>>>
+<<<< paper.blood
+if late { r.refused.push(
+====
+if !late { r.refused.push(
+>>>>
+<<<< paper.blood
+|| job.json != s.paper.job.json { r.applied
+====
+{ r.applied
+>>>>
