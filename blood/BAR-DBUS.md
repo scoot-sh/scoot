@@ -95,7 +95,6 @@ Blood's changes a number in use.
 - More than 8 adapters no longer hide the devices listed after them.
 - A bus that refuses a call at first is tried again.
 - At most 1024 rows in a menu and 64 hosts.
-- `icon-viewbox` and `icon-image` are not there yet, as in the other modules.
 - Wording of log lines and config errors. One more event when an item appears.
 
 ## What Blood made better

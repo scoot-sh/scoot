@@ -26,9 +26,9 @@ be seen from outside stays the same. Inside, nothing is kept because Rust had it
 - A part is done when it also beats Rust on build time, memory and CPU.
 
 The bar's loop is redone that way: `scootkit.turn` gives each source and alarm a
-name, and `match` must cover them. Still shaped by haste: `bar.blood` tells its
-modules apart by `if m == ...` chains, and the lock and the notification daemon
-have loops of their own.
+name, and `match` must cover them. Its modules are an enum now, and
+`bar.blood` is split (`BAR.md`). Still shaped by haste: the lock and the notification
+daemon have loops of their own.
 
 ## Order
 
@@ -58,25 +58,23 @@ helper has never met real PAM. `scootctl msg` is done; `look` waits for
 
 | Module | State |
 |---|---|
-| workspaces | done; no `dots` display |
-| clock | done; no `%Z` |
-| volume, microphone | done; no popup or image icon |
-| battery | done, tested on fake files only; no image icon |
-| window-title | done; no image icon |
+| workspaces | done |
+| clock | done |
+| volume, microphone | done; no popup |
+| battery | done, tested on fake files only |
+| window-title | done |
 | minimap | done |
 | brightness | done, tested on made-up files only |
 | network | done; WiFi tested on made-up kernel messages only; no popup |
-| exec, push, button | done; no image icon |
+| exec, push, button | done |
 | bell | done |
 | power | done, against a pretended logind only; no popup |
 | looks | to do |
-| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no popups, so no tray menus; no SVG or image icon |
+| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no popups, so no tray menus; no SVG icon |
 
-Also to do: color fades, tooltips, popups, toasts,
-look layers, per-output settings, islands, separators, chips and shadows,
-state colors, font fallback and weight, the `toast` and
-`reload` scope requests, the Rust bar's whole default
-bar, flake wiring, CI path filter, docs.
+Also to do: color fades, tooltips, popups, toasts, look layers, font fallback and
+weight, the `daemon` flags, flake wiring, CI path filter, docs. The bar's shape, what
+is proven of it and what it costs: `BAR.md`.
 
 ## Found in the Rust bar on the way
 

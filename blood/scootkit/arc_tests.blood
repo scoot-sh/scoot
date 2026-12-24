@@ -30,7 +30,7 @@ test "the two flags choose among the four ways around" {
 }
 
 test "radii too short grow until they reach" {
-    let p = along(0.0, 0.0, Sweep { rx: 1.0, ry: 1.0, turn: 0.0, large: false, clockwise: true }, 10.0, 0.0)
+    let p = along(0.0, 0.0, Sweep { rx: 3.0, ry: 3.0, turn: 0.0, large: false, clockwise: true }, 10.0, 0.0)
     assert p.len() == 4
     for q in p { assert near(far(q, 5.0, 0.0), 5.0) }
 }
