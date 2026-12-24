@@ -26,7 +26,11 @@ pub fn read_folder(folder: str, origin: scoot_look.Origin, c: scoot_look.Catalog
     scoot_look.check_origin(t, origin, mut bad)
     if bad.len() == 0 { scoot_look.check_pictures(t, folder, mut bad) }
     if bad.len() > 0 { return .Wrong { errors: texts(bad) } }
-    .Look { entry: scoot_look.Entry { name: (t.text("", "name") ?? "").to_owned(), folder: whole.clone(), home: whole, origin, t, bytes } }
+    let sources = c.sources()
+    let name = (t.text("", "name") ?? "").to_owned()
+    sources.insert(name.clone(), scoot_look.Source { t: t.clone(), origin })
+    try { let _ = scoot_look.resolve(sources, name)? } catch { scoot_look.Bad { at, why } => fail no("cannot resolve `${name}`: ${at}: ${why}") }
+    .Look { entry: scoot_look.Entry { name, folder: whole.clone(), home: whole, origin, t, bytes } }
 }
 
 pub fn texts(bad: Vec<scoot_look.Bad>) -> Vec<str> {

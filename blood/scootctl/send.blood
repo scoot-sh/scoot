@@ -74,7 +74,7 @@ priv fn picture(shot: ipc.Screenshot, out: Option<str>) needs { std.os.Libc } fa
 pub fn shown(r: ipc.Response) -> str {
     let line = std.bytes.Bytes.new()
     ipc.encode_response_into(mut line, r)
-    std.bytes.Bytes.into_str_lossy(pretty(line.view_of()))
+    std.bytes.Bytes.into_str_lossy(scoot_look.pretty(line.view_of()))
 }
 
 pub fn say(text: str) needs { std.os.Libc } fails { Failed } { write(std.bytes.of_str(text))? }

@@ -1,6 +1,7 @@
 # The worlds and commands look-ctl.pl tries: a name, then commands. A command
 # with a world of its own is a hash of its environment, its peers and itself.
 use strict; use warnings; use File::Path qw(make_path); use Time::HiRes qw(sleep);
+our $PNG;
 my @LOOKS = qw(afterglow linen mine paper flat badpaper nopaper variants fontless lost dim faint old chain broken other lonely loop afterglow-too noown leafy guest nobody dusk);
 sub cases {
   my @c = (
@@ -10,14 +11,42 @@ sub cases {
     ['no home', { env => { HOME => '', XDG_STATE_HOME => '' }, run => 'current' }],
   );
   push @c, ["show $_", "show $_", "show $_ --json"], ["validate $_", "validate $_", "validate $_ --json", "validate $_ --trust"], ["build $_", "build $_ --out W/out", "build $_ --out W/out --json"] for @LOOKS;
-  for my $o (qw(shipped declared user installed)) { push @c, ["folder $_ as $o", "validate W/home/.local/share/scoot/user-looks/$_ --origin $o", "build W/home/.local/share/scoot/user-looks/$_ --out W/out --origin $o --trust"] for qw(mine paper dim broken other leafy variants nopaper) }
+  for my $o (qw(shipped declared user installed)) { push @c, ["folder $_ as $o", "validate W/home/.local/share/scoot/user-looks/$_ --origin $o", "build W/home/.local/share/scoot/user-looks/$_ --out W/out --origin $o --trust"] for qw(mine paper dim broken other leafy variants nopaper lonely loop) }
   push @c, ['not a folder', 'validate ./none', 'validate /none/x', 'build ./none --out W/out', 'validate bin/scoot', 'validate mine --origin shipped', 'build mine --out W/out --origin shipped'];
   for my $e ({ BAR => 'popup' }, { NOFONTS => 1 }, { LOSTALL => 1 }, { BAR => 'section' }, { BAR => 'never' }, { BAR => 'font' }, { FOOT => 'old' }, { FOOT => 'refuses' }, { FOOT => 'never' }, { BAR => 'popup', FOOT => 'old' }) {
     push @c, ["helpers @{[%$e]}", map { { env => $e, run => $_ } } 'validate chain', 'validate chain --json', 'build chain --out W/out --json', 'build W/home/.local/share/scoot/user-looks/mine --out W/out'] }
   push @c, ['a build over a build', 'build leafy --out W/out', sub { put("$_[0]/out/targets/x/y", 'x') }, 'build flat --out W/out', sub { put("$_[0]/out/mine.txt", 'x') }, 'build flat --out W/out', sub { unlink "$_[0]/out/mine.txt"; symlink 'x', "$_[0]/out/gtk/l" }, 'build flat --out W/out'];
   push @c, ['targets', sub { my $t = "$_[0]/home/.config/scoot/look-targets"; put("$t/kitty/target.toml", "name = \"kitty\"\ntemplate = \"t\"\noutput = \"kitty/look.conf\"\n"); put("$t/kitty/t", "bg {{palette.background}}\n") }, 'validate mine', 'build mine --out W/out',
     sub { put("$_[0]/home/.config/scoot/look-targets/kitty/t", "bg {{palette.none}}\n") }, 'validate mine', 'build mine --out W/out'];
-  push @c, changes();
+  push @c, changes(), making();
+  @c }
+
+# New looks, saved ones, and ones packed to give away.
+sub making {
+  my @c; my $u = 'home/.local/share/scoot/user-looks'; my $conf = sub { my ($scoot, $bar) = @_; sub { put("$_[0]/home/.config/scoot/config.toml", $scoot) if defined $scoot; put("$_[0]/home/.config/scoot/bar.toml", $bar) if defined $bar } };
+  push @c, ["new over $_", "new fresh --from $_", "new fresh --from $_ --json", "new fresh2 --from=$_ --json", 'validate fresh', 'apply fresh'] for qw(afterglow linen mine paper chain dusk guest nobody broken lost loop lonely badpaper);
+  push @c, ['new where something is', 'new mine --from linen', sub { put("$_[0]/$u/taken/x", 'x'); symlink '/none', "$_[0]/$u/link" }, 'new taken --from linen', 'new link --from linen', 'new guest --from linen'];
+  push @c, ['new without a home', { env => { HOME => '', XDG_DATA_HOME => '' }, run => 'new fresh --from linen' }, { env => { XDG_DATA_HOME => '/proc/none' }, run => 'new fresh --from linen' }, { env => { HOME => '/none', SCOOT_LOOKS_DIR => '/none' }, run => 'new fresh --from linen' }];
+  my %dots = (dusk => sub { my ($x, $y) = @_; (30 + 60 * $y, 20 + 30 * $x, 60 + 40 * $y) }, day => sub { my ($x, $y) = @_; (200 + 40 * $x, 220, 250 - 60 * $y) }, vivid => sub { my ($x, $y) = @_; $x < 0.5 ? (220, 60, 30) : (20, 60, 200) }, gray => sub { my $v = 255 * $_[0]; ($v, $v, $v) },
+    busy => sub { my ($x, $y) = @_; (int($x * 32) + int($y * 32)) % 2 ? (250, 240, 220) : (10, 20, 40) }, black => sub { (0, 0, 0) }, white => sub { (255, 255, 255) });
+  for my $n (sort keys %dots) {
+    my $have = sub { put("$_[0]/$n.x", picture(32, 32, $dots{$n})) };
+    push @c, ["drawn from $n", $have, "new fresh --from-image $n.x", "new fresh2 --from-image W/$n.x --json", "new l --from-image $n.x --light", "new d --from-image=$n.x --dark --json", "new n --from-image $n.x --no-base", "new b --from-image $n.x --base mine --json", "new c --from-image $n.x --base chain", "new o --from-image $n.x --base dusk", 'apply fresh', 'validate b'];
+  }
+  my $day = sub { put("$_[0]/p.x", picture(8, 8, $dots{day})); put("$_[0]/t.x", 'text'); put("$_[0]/s.x", 'GIF89a'); put("$_[0]/j.x", pack('H*', 'ffd8ff') . 'x' x 200); put("$_[0]/w.x", 'RIFFxxxxWEBP'); put("$_[0]/e.x", ''); make_path("$_[0]/dir.x"); system 'mkfifo', "$_[0]/pipe.x" };
+  push @c, ['pictures that are none', $day, map({ "new fresh --from-image $_.x" } qw(t s j w e dir none pipe)), 'new mine --from-image p.x', 'new fresh --from-image p.x --base guest', 'new fresh --from-image p.x --base nobody', 'new fresh --from-image p.x --base loop', { env => { SAMPLE => 'no' }, run => 'new fresh --from-image p.x' }, { env => { SAMPLE => 'odd' }, run => 'new fresh --from-image p.x --json' }];
+  push @c, ['a picture and no looks', $day, { env => { SCOOT_LOOKS_DIR => 'W/one' }, run => 'new day --from-image p.x --json' }, { env => { SCOOT_LOOKS_DIR => 'W/one' }, run => 'new night --from-image p.x --dark' }, { env => { NOFONTS => 1 }, run => 'new fresh --from-image p.x --no-base' }, sub { unlink "$_[0]/bin/scootbg" }, 'new fresh2 --from-image p.x'];
+  my $S = "[appearance]\nfocus_ring_active_color = \"#ff0000\"\nfocus_ring_inactive_color = \"#303030\"\nbackground_color = \"#101010\"\ncorner_radius = 7\nfocus_ring_width = 3\nfocus_ring_inactive_width = 1\ncursor_theme = \"Mocu\"\ncursor_size = 32\ncursor_color = \"none\"\n";
+  my $B = "[colors]\nbackground = \"#101010\"\nforeground = \"#f0f0f0\"\nfocus = \"#00ff00\"\naccent = \"#ffaa00\"\nmatch = \"red\"\nnone = 1\n";
+  push @c, ['save both', $conf->($S, $B), 'save kept', 'apply linen', 'save kept', 'save kept', 'save kept2 --json', 'validate kept', 'apply kept'];
+  push @c, ['save one', 'apply mine', $conf->($S, undef), 'save a', sub { unlink "$_[0]/home/.config/scoot/config.toml" }, 'save none', $conf->(undef, $B), 'save b --json', $conf->('', ''), 'save c'];
+  push @c, ["save paper $_->[0]", 'apply mine', sub { put("$_[0]/home/.config/scoot/wall.png", $PNG); put("$_[0]/home/.config/scoot/no.png", 'x'); put("$_[0]/home/.config/scoot/wall.txt", $PNG) }, $conf->("$S\n[wallpaper]\n$_->[1]\n", undef), 'save kept', 'save kept2 --json', 'validate kept'] for
+    ['near', 'image = "wall.png"' . "\nmode = \"fit\"\nfill = \"#000000\"\ntransition = \"fade\"\ncommand = [\"x\"]"], ['far', 'image = "/none/wall.png"'], ['none', 'image = "no.png"'], ['named wrong', 'image = "wall.txt"'], ['a folder', 'image = "/"'], ['color', 'color = "#112233"'], ['no color', 'color = "blue"'], ['odd mode', 'color = "#112233"' . "\nmode = \"none\""],
+    ['web', 'image = "https://example.com/a.png"'], ['web pinned', 'image = "https://example.com/a.png"' . "\nsha256 = \"" . 'ab' x 32 . '"'];
+  push @c, ['save with bad words', 'apply mine', $conf->("[appearance]\nfocus_ring_active_color = \"red\"\ncursor_color = \"blue\"\ncursor_theme = \"a\\\"b\"\n", undef), 'save kept', $conf->("x = ", undef), 'save kept2', sub { my $p = "$_[0]/home/.config/scoot/config.toml"; unlink $p; make_path($p) }, 'save kept3', 'save mine', 'save guest'];
+  push @c, ["export $_", sub { make_path("$_[0]/out") }, "export $_", "export $_ --json", "export $_ --out W/out/x.tar", "export $_ --out=W/none/x.tar"] for qw(mine paper variants leafy guest afterglow nobody dusk);
+  push @c, ['export odd files', sub { my $d = "$_[0]/$u/mine"; put("$d/$_", 'x') for qw(LICENSE LICENSE-MIT COPYING.txt README.md notes.txt a.PNG fonts/a.ttf fonts/b.txt fonts/c.png apps/foot.ini apps/other sub/x x.ttf b.webp preview.png .hidden); put("$d/README.md", 'x' x 70000); symlink 'a.PNG', "$d/l.png"; symlink 'fonts', "$d/more"; make_path("$d/fonts/deep", "$d/apps.d"); system 'mkfifo', "$d/p.gif"; make_path("$_[0]/out") }, 'export mine --out W/out/x.tar', 'export mine --json --out W/out/y.tar'];
+  push @c, ['export too many', sub { put("$_[0]/$u/mine/p$_.png", 'x') for 10 .. 80; make_path("$_[0]/out") }, 'export mine --out W/out/x.tar'];
   @c }
 
 # What the compositor and the bar say.

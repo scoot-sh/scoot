@@ -32,7 +32,7 @@ pub fn Object.json(o: Object) -> str {
 
 /// Prints JSON for reading.
 pub fn show(json: str) needs { std.os.Libc } fails { scootctl.Failed } {
-    let out = scootctl.pretty(std.bytes.of_str(json))
+    let out = scoot_look.pretty(std.bytes.of_str(json))
     out.push_byte('\n')
     scootctl.write(out.view_of())?
 }

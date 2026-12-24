@@ -22,11 +22,13 @@ my $top = tempdir('/tmp/blood-looks-ctl.XXXXXX', CLEANUP => 1);
 sub put { my ($path, $text, $mode) = @_; (my $dir = $path) =~ s{/[^/]*$}{}; make_path($dir); open my $f, '>', $path or die "$path: $!"; print $f $text; close $f; chmod $mode, $path if $mode }
 sub get { my ($path) = @_; open my $f, '<', $path or return ''; local $/; my $t = <$f>; $t // '' }
 
+our $PNG = pack('H*', '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf500f00038001805a34a3300000000049454e44ae426082');
+my $at = length($PNG) + 1;
 # The helpers: each tells what it was asked, and answers as the case wants.
 my $say = 'echo "$(basename "$0") $*" >> "$LOG"';
 my %helper = (
   'fc-match' => 'fam="$2"; f="/f/$(echo "$2" | tr " " -).ttf"; case "$2" in *Gone*) f=/f/other.ttf; fam=Other;; Lost*|Empty*) [ "$LOSTALL" = 1 ] || { f=/f/other.ttf; fam=Other; };; esac; [ "$NOFONTS" = 1 ] && { case "$2" in Empty*) exit 0;; *) exit 1;; esac; }; case "$1" in *file*) echo "$f";; esac; case "$1" in *family*) echo "$fam";; esac',
-  'scootbg' => "$say\ncase \"\$2\" in *bad*) echo 'cannot decode it' >&2; echo more >&2; exit 1;; esac",
+  'scootbg' => "$say\n[ \"\$1\" = sample-image ] && { [ \"\$SAMPLE\" = no ] && { echo 'scootbg: cannot decode it' >&2; exit 1; }; [ \"\$SAMPLE\" = odd ] && { echo P5; exit; }; tail -c +$at \"\$2\"; exit; }\ncase \"\$2\" in *bad*) echo 'cannot decode it' >&2; echo more >&2; exit 1;; esac",
   'scootbar' => $say . "\n" . 'case "$BAR" in popup) if grep -q popup-radius "$4"; then echo "scootbar: unknown field `popup-radius` at line 3" >&2; exit 1; fi;; section) if grep -q "^\\[state\\]" "$4"; then echo "scootbar: TOML parse error: unknown field `state`, expected one of" >&2; exit 1; fi;; never) echo "scootbar: colors.accent: no" >&2; exit 1;; font) echo "scootbar: no font: none of the usual font files is usable (install one); tried /a, /b" >&2; exit 1;; esac',
   'foot' => $say . "\n" . 'if [ "$1" = --version ]; then case "$FOOT" in old) echo "foot version: 1.16.2 -pgo";; *) echo "foot version: 1.26.0 +pgo +ime";; esac; exit; fi; case "$FOOT" in refuses) echo "err: $3:1: [colors-dark]: invalid section name: colors-dark" >&2; grep -q colors-dark "$3" && exit 1;; never) echo "err: no" >&2; exit 1;; esac; exit 0',
   'dconf' => 'f="$HOME/dconf$(echo "$2" | tr / _)"; [ "$1 $3" = "write $(cat "$f" 2>/dev/null)" ] || ' . $say . "\n" . 'case "$1" in read) [ -f "$f" ] && cat "$f";; write) [ "$DCONF" = broken ] && { echo "dconf: no" >&2; exit 1; }; printf "%s\n" "$3" > "$f";; reset) rm -f "$f";; esac; exit 0',
@@ -36,8 +38,9 @@ my %helper = (
 );
 
 my $PLAIN = get("$shipped/afterglow/look.toml");
-my $PNG = pack('H*', '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf500f00038001805a34a3300000000049454e44ae426082');
 
+# A picture whose pixels stand behind it, as the scootbg played here finds them.
+sub picture { my ($w, $h, $dot) = @_; my $t = "$PNG" . "P6\n$w $h\n255\n"; for my $y (0 .. $h - 1) { $t .= pack 'C3', $dot->($_ / $w, $y / $h) for 0 .. $w - 1 } $t }
 # A look over afterglow, with a few lines of its own.
 sub look { my ($name, $more, $extends) = @_; "schema = 1\nname = \"$name\"\ntitle = \"The $name\"\nextends = \"" . ($extends // 'afterglow') . "\"\n" . ($more // '') }
 
@@ -71,20 +74,23 @@ sub world {
 # to read that again. The kernel must know it by its name, so it is a copy.
 sub themed { my ($dir, $name, $signal) = @_; my $pid = fork; if (!$pid) { open STDIN, '<', '/dev/null'; open STDOUT, '>', '/dev/null'; $0 = $name; open my $c, '>', '/proc/self/comm'; print $c $name; close $c; $SIG{$signal} = sub { open my $f, '>>', "$dir/log"; print $f "$name read its theme\n"; close $f }; sleep 1 while 1 } sleep 0.05; $pid }
 
+sub packed { my ($p) = @_; `tar -tvf '$p' 2>&1; tar -xOf '$p' 2>&1 | md5sum` }
 # What a world holds, by path; what changes with every run is made the same.
-sub same { my ($t, $dir) = @_; $t =~ s/\Q$dir\E/W/g; $t =~ s/scoot-look-[a-z]+\.[0-9]+-[0-9]+(-[0-9]+)?/SCRATCH/g; $t =~ s/"((?:preview-)?id)": ?"[0-9a-z]+"/"$1":ID/g; $t =~ s/-[0-9a-f]{16}\b/-KEY/g; $t =~ s/ \(os error \d+\)//g; $t =~ s/(cannot parse \S+: ).*?(: shadowed keys unchecked)/$1BAD TOML$2/gs; $t =~ s/(?:not a message: )?(?:expected (?:ident|value|[a-zA-Z ]+)|EOF while parsing an? [a-z]+) at (?:line \d+ column \d+|byte \d+)/BAD JSON/g; $t =~ s/^(notify-send .{250}).*/$1/gm; $t =~ s/look\.toml: TOML parse error.*?\n\n/look.toml: BAD TOML\n/gs; $t =~ s/look\.toml: TOML parse error[^"]*"/look.toml: BAD TOML"/g; $t =~ s/look\.toml: line \d+: [^"\n]*/look.toml: BAD TOML/g; $t }
+sub same { my ($t, $dir) = @_; $t =~ s/\Q$dir\E/W/g; $t =~ s/scoot-look-[a-z]+\.[0-9]+-[0-9]+(-[0-9]+)?/SCRATCH/g; $t =~ s/"((?:preview-)?id)": ?"[0-9a-z]+"/"$1":ID/g; $t =~ s/-[0-9a-f]{16}\b/-KEY/g; $t =~ s/ \(os error \d+\)//g; $t =~ s/(cannot parse \S+: ).*?(: shadowed keys unchecked)/$1BAD TOML$2/gs; $t =~ s/(?:not a message: )?(?:expected (?:ident|value|[a-zA-Z ]+)|EOF while parsing an? [a-z]+) at (?:line \d+ column \d+|byte \d+)/BAD JSON/g; $t =~ s/\.user-looks-staging\/\d+-\d+|user-looks\/\.staging-\d+-(?:\d+|KEY)/STAGED/g; $t =~ s/\.part-\d+-\d+/.tar/g; $t =~ s/look\.toml: `[a-z.]+` takes one of [^"\n]*/look.toml: BAD TOML/g; $t =~ s/(cannot parse \S+: ).*/$1BAD TOML/gs if $t !~ /BAD TOML/; $t =~ s/^(notify-send .{250}).*/$1/gm; $t =~ s/look\.toml: TOML parse error.*?\n\n/look.toml: BAD TOML\n/gs; $t =~ s/look\.toml: TOML parse error[^"]*"/look.toml: BAD TOML"/g; $t =~ s/look\.toml: line \d+: [^"\n]*/look.toml: BAD TOML/g; $t }
 # What the helpers were asked: Rust shows the bar and foot the files it keeps,
 # Blood shows them a draft; and Rust forgets to ask foot's version in one case.
 sub asked { my ($t) = @_; $t =~ s/W\/cache\/scoot\/rendered\/[a-z0-9-]+-KEY\/(xdg\/foot\/)?foot\.ini$/SHOWN\/@{[$1 ? 'foot-default' : 'foot']}.ini/gm; $t =~ s/W\/cache\/scoot\/rendered\/[a-z0-9-]+-KEY\/bar\.toml$/SHOWN\/bar.toml/gm; $t =~ s/W\/tmp\/SCRATCH\//SHOWN\//g; $t =~ s/^foot --version\n//gm; $t }
 # The lines only one of two texts has.
 sub apart { my ($x, $y) = @_; my (%x, %y); $x{$_}++ for split /\n/, $x; $y{$_}++ for split /\n/, $y; my $o = ''; $o .= "  $names[0]: $_\n" for grep { !$y{$_} } split /\n/, $x; $o .= "  $names[1]: $_\n" for grep { !$x{$_} } split /\n/, $y; my @l = split /\n/, $o; $o = join("\n", @l[0 .. 5]) . "\n  ...\n" if @l > 7; $o || "  the same lines in another order\n$x\n--\n$y\n" }
 sub tree {
-  my ($dir) = @_; my %t; my @todo = map { "$dir/$_" } qw(home run state cache out);
+  my ($dir) = @_; my (%t, %more); my @todo = map { "$dir/$_" } qw(home run state cache out);
   while (@todo) { my $p = shift @todo; my $n = same($p, $dir);
     if (-l $p) { $t{$n} = 'link ' . same(readlink($p), $dir) } elsif (-S $p) { $t{$n} = 'socket' }
     elsif (-d $p) { $t{$n} = 'folder'; opendir my $d, $p; push @todo, map { "$p/$_" } sort grep { !/^\.\.?$/ } readdir $d }
-    elsif (-f $p) { my $m = sprintf '%03o', (stat $p)[2] & 0777; my $c = get($p); $t{$n} = "file $m " . same($c, $dir) } }
-  \%t }
+    elsif (-f $p) { my $m = sprintf '%03o', (stat $p)[2] & 0777; my $c = get($p); my $new = "file $m " . ($p =~ /\.tar$/ ? packed($p) : same($c, $dir)); push @{$more{$n}}, $new } }
+  # Two renders of one look differ only in the mark their names end in.
+  $t{$_} = join "\n", sort @{$more{$_}} for keys %more;
+  delete $t{'W/home/.local/share/scoot/.user-looks-staging'}; \%t }
 
 # The compositor and the bars, as far as a look asks them: one reply for each
 # line that comes. SCRIPT is what each says, by its socket's name.

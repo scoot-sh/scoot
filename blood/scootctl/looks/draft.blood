@@ -231,7 +231,7 @@ priv fn Draft.image(d: Draft) -> Option<(str, str, Option<str>)> {
     out
 }
 
-const MOST_IMAGE: u64 = 33_554_432
+pub const MOST_IMAGE: u64 = 33_554_432
 
 priv fn Draft.find_wallpaper(d: Draft, mut f: Findings) -> Option<str> needs { std.sys.Fs, std.sys.Env, Helpers } {
     let .Some((home, image, pin)) = d.image() else { return .None }

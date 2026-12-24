@@ -18,6 +18,9 @@ pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers, ipc
         "sync" => provide { Sockets } { sync(a)? }
         "_preview-revert" => provide { Sockets } { revert(a)? }
         "toolkit" => toolkit(a)?
+        "new" => new_look(a)?
+        "save" => save(a)?
+        "export" => export(a)?
         _ => return false
     }
     true

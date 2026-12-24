@@ -45,7 +45,7 @@ layer Played: Peers needs { std.sys.Fs } {
 
 priv fn old_look() -> scoot_look.Record { scoot_look.Record { name: "linen", rendered: "/r/linen", generation: 4 } }
 
-priv fn new_look() -> scoot_look.Record { scoot_look.Record { name: "abyss", rendered: "/r/abyss", generation: 5, wallpaper: .Some("mine") } }
+priv fn next_look() -> scoot_look.Record { scoot_look.Record { name: "abyss", rendered: "/r/abyss", generation: 5, wallpaper: .Some("mine") } }
 
 priv fn everyone() -> Audience { Audience { bars: [Bar { display: "1", socket: "" }, Bar { display: "2", socket: "" }] } }
 
@@ -62,7 +62,7 @@ priv fn try_swap(had: bool, trial: bool, mut r: Report) -> Option<Undone> needs 
     let last: Option<scoot_look.Record> = if had { .Some(old_look()) } else { .None }
     let on: Option<Pending> = if trial { .Some(Pending { back_to: .Some("linen"), since: 5 }) } else { .None }
     try {
-        let _ = swap("/s", last, new_look(), everyone(), on, mut r)?
+        let _ = swap("/s", last, next_look(), everyone(), on, mut r)?
         .None
     } catch {
         Undone { why, back_to, wrong } => .Some(Undone { why, back_to, wrong })
@@ -90,7 +90,7 @@ test "all go to the new look or all go back, whatever anyone answers" {
                 let link = std.sys.Fs.read_link("/s/look") ?? "none"
                 let pending = read_pending("/s") is .Present { .. }
                 if fine {
-                    assert scoot_look.read_record("/s") is .Present { record } && record == new_look()
+                    assert scoot_look.read_record("/s") is .Present { record } && record == next_look()
                     assert link == "/r/abyss"
                     assert pending == trial
                     for (who, letter) in [("c", c.clone()), ("1", one.clone()), ("2", two.clone())] { if letter == "t" { assert text_of("/${who}-shows") == "/r/abyss" } }
@@ -162,7 +162,7 @@ layer Changing: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Random, Peers
     }
     fn verify() -> bool fails { std.sys.IoError } {
         let .Present { record } = scoot_look.read_record("/s") else { return false }
-        if record != old_look() && record != new_look() { return false }
+        if record != old_look() && record != next_look() { return false }
         try { scoot_look.mend_link("/s")? } catch { scoot_look.Bad { .. } => return false }
         // A trial is only ever on for the look that is worn.
         if read_pending("/s") is .Present { pending, .. } && pending.since != record.generation { return false }

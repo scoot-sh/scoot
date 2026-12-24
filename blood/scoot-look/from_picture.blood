@@ -182,6 +182,9 @@ pub fn proof_read(text: str, sources: Map<str, Source>) -> Result<Vec<str>, str>
     if refused.len() > 0 { .Err(std.text.join(refused, "; ")) } else { .Ok(warned) }
 }
 
+/// How solid the bar of a look just written is.
+pub fn bar_opacity_of(text: str, sources: Map<str, Source>) -> f64 { if resolved(text, sources) is .Ok(look) { look.bar_opacity() } else { 0.9 } }
+
 pub fn unfit(base: Option<Look>, why: str) -> str {
     match base {
         .Some(b) => "the generated look does not validate over `${b.name}`: ${why} (try another --base, or --no-base)"

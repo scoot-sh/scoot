@@ -125,39 +125,35 @@ pub fn Picture.draw(p: Picture, dark: Option<bool>) -> Drawn {
 
 priv fn part(v: f64) -> i32 { (v * PARTS + 0.5).floor().to_i32() }
 
-/// What the picture gave, for a program to read.
-pub fn Drawn.json(d: Drawn, warnings: Vec<str>) -> str {
+/// What the picture gave, for a program to read: names in order, and JSON.
+pub fn Drawn.parts(d: Drawn) -> Vec<(str, str)> {
     let r = d.roles
     let from = match r.from {
-        .Cluster { at } => "{\n    \"cluster\": ${at}\n  }"
-        .Hue { degrees } => "{\n    \"hue\": ${real_text(degrees)}\n  }"
+        .Cluster { at } => "{\"cluster\":${at}}"
+        .Hue { degrees } => "{\"hue\":${real_text(degrees)}}"
         .Foreground => "\"foreground\""
     }
-    let out = "{\n  \"accent_source\": ${from},\n  \"bar\": {\n    \"busy\": ${d.strip.busy()},\n    \"local\": ${real_text(d.strip.local)},\n    \"rows\": ${d.strip.rows},\n    \"stdev\": ${real_text(d.strip.spread)}\n  },\n  \"clusters\": ["
+    let bar = "{\"busy\":${d.strip.busy()},\"local\":${real_text(d.strip.local)},\"rows\":${d.strip.rows},\"stdev\":${real_text(d.strip.spread)}}"
     let total: i64 = 0
     for c in d.clusters { total += c.weight }
-    for i in 0..d.clusters.len() {
-        let c = d.clusters[i]
-        if i > 0 { out.push(",") }
-        out.push("\n    {\n      \"color\": \"${c.lch().shown().color.hex()}\",\n      \"share\": ${real_text(c.weight.to_f64() / total.to_f64())}\n    }")
-    }
-    out.push("\n  ],\n  \"mean_lightness\": ${real_text(d.lightness)},\n  \"palette\": {")
-    let palette = [("accent", r.accent), ("accent-fg", r.accent_ink), ("background", r.background), ("border", r.border), ("dim", r.dim), ("foreground", r.foreground), ("surface", r.surface), ("urgent", r.urgent)]
-    for i in 0..palette.len() {
-        let (name, c) = palette[i]
-        if i > 0 { out.push(",") }
-        out.push("\n    \"${name}\": \"${c.hex()}\"")
-    }
-    out.push("\n  },\n  \"polarity\": \"${if d.dark { "dark" } else { "light" }}\",\n  \"polarity_from_image\": ${d.chosen},\n  \"terminal\": [")
-    for i in 0..16u64 {
-        if i > 0 { out.push(",") }
-        out.push("\n    \"${d.terminal[i].hex()}\"")
-    }
-    out.push("\n  ],\n  \"warnings\": [")
-    for i in 0..warnings.len() {
-        if i > 0 { out.push(",") }
-        out.push("\n    ${quoted(warnings[i])}")
-    }
-    out.push(if warnings.len() == 0 { "]\n}" } else { "\n  ]\n}" })
-    out
+    let shares: Vec<str> = []
+    for c in d.clusters { shares.push("{\"color\":\"${c.lch().shown().color.hex()}\",\"share\":${real_text(c.weight.to_f64() / total.to_f64())}}") }
+    let palette: Vec<str> = []
+    for (name, c) in [("accent", r.accent), ("accent-fg", r.accent_ink), ("background", r.background), ("border", r.border), ("dim", r.dim), ("foreground", r.foreground), ("surface", r.surface), ("urgent", r.urgent)] { palette.push("\"${name}\":\"${c.hex()}\"") }
+    let terminal: Vec<str> = []
+    for c in d.terminal { terminal.push("\"${c.hex()}\"") }
+    [
+        ("accent_source", from), ("bar", bar), ("clusters", "[${std.text.join(shares, ",")}]"), ("mean_lightness", real_text(d.lightness)),
+        ("palette", "{${std.text.join(palette, ",")}}"), ("polarity", if d.dark { "\"dark\"" } else { "\"light\"" }), ("polarity_from_image", "${d.chosen}"),
+        ("terminal", "[${std.text.join(terminal, ",")}]"),
+    ]
+}
+
+pub fn Drawn.json(d: Drawn, warnings: Vec<str>) -> str {
+    let all: Vec<str> = []
+    for (name, value) in d.parts() { all.push("\"${name}\":${value}") }
+    let told: Vec<str> = []
+    for w in warnings { told.push(quoted(w)) }
+    all.push("\"warnings\":[${std.text.join(told, ",")}]")
+    std.bytes.Bytes.into_str_lossy(pretty(std.bytes.of_str("{${std.text.join(all, ",")}}")))
 }

@@ -1,0 +1,160 @@
+/// `look save`: what the person set by hand in the two configs, as a look over
+/// the one that is worn.
+namespace looks
+
+/// The parts of a look file, line by line.
+pub struct Kept {
+    pub palette: Vec<(str, str)> = []
+    pub shape: Vec<str> = []
+    pub cursor: Vec<str> = []
+    pub paper: Vec<str> = []
+    pub ring: Vec<str> = []
+    pub files: Vec<scoot_look.File> = []
+    pub notes: Vec<str> = []
+}
+
+priv fn theirs(path: str) -> Option<toml.Value> needs { std.sys.Fs } fails { scootctl.Failed } {
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .None
+        std.sys.IoError { kind, .. } => fail no("cannot read ${path}: ${scoot_look.unread(path, kind)}")
+    }
+    try { .Some(toml.parse_bytes(bytes.view_of())?) } catch { toml.Error { line, msg, .. } => fail no("cannot parse ${path}: line ${line}: ${msg}") }
+}
+
+priv fn table(of: Option<toml.Value>, name: str) -> toml.Value {
+    let none = toml.Value.Table { entries: [] }
+    let .Some(v) = of else { return none }
+    v.get_table(name) ?? none
+}
+
+priv fn in_quotes(s: str) -> str fails { scootctl.Failed } {
+    if scoot_look.has_control(s) { fail no("cannot save `${s}`: control characters refuse") }
+    "\"${std.text.replace(std.text.replace(s, "\\", "\\\\"), "\"", "\\\"")}\""
+}
+
+const ROLES: str = "background foreground dim accent urgent hover focus border accent-fg selection selection-text match"
+
+/// What of the two configs a look can hold.
+pub fn Kept.of(scoot: Option<toml.Value>, bar: Option<toml.Value>) -> Kept fails { scootctl.Failed } {
+    let k = Kept {}
+    let colors = table(bar, "colors")
+    for role in ROLES.split(" ") {
+        if colors.get_str(role) is .Some(c) && scoot_look.is_color(c) { k.palette.push((role.clone(), c.clone())) }
+    }
+    let own = table(scoot, "appearance")
+    for (key, role) in [("focus_ring_active_color", "focus"), ("focus_ring_inactive_color", "border"), ("background_color", "background")] {
+        let .Some(c) = own.get_str(key) else { continue }
+        if !scoot_look.is_color(c) {
+            k.notes.push("skipping appearance.${key} `${c}`: not a #rrggbb color")
+            continue
+        }
+        if role != "background" { k.ring.push("\"appearance.${key}\" = \"${c}\"") }
+        k.paint(role, key, c)
+    }
+    for (key, name) in [("corner_radius", "radius"), ("focus_ring_width", "ring-width"), ("focus_ring_inactive_width", "ring-inactive-width")] {
+        if own.get_int(key) is .Some(n) { k.shape.push("${name} = ${n}") }
+    }
+    if own.get_str("cursor_theme") is .Some(name) { k.cursor.push("theme = ${in_quotes(name)?}") }
+    if own.get_int("cursor_size") is .Some(n) { k.cursor.push("size = ${n}") }
+    if own.get_str("cursor_color") is .Some(c) {
+        if c == "none" || scoot_look.is_color(c) { k.cursor.push("accent = \"${c}\"") } else { k.notes.push("skipping appearance.cursor_color `${c}`: not a #rrggbb color or `none`") }
+    }
+    k
+}
+
+/// The desktop's own color wins over the bar's for the same role.
+priv fn Kept.paint(mut k: Kept, role: str, key: str, color: str) {
+    for i in 0..k.palette.len() {
+        let (name, was) = k.palette[i].clone()
+        if name != role { continue }
+        if was != color { k.notes.push("appearance.${key} `${color}` wins over the bar's ${role} `${was}`") }
+        k.palette[i] = (name, color.clone())
+        return
+    }
+    k.palette.push((role.clone(), color.clone()))
+}
+
+/// The wallpaper, its picture copied along; one from the web keeps its address.
+priv fn Kept.take_paper(mut k: Kept, t: toml.Value, config: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    if t.get_str("color") is .Some(c) {
+        if scoot_look.is_color(c) { k.paper.push("color = \"${c}\"") } else { k.notes.push("skipping wallpaper.color `${c}`: not a #rrggbb color") }
+    }
+    if t.get_str("image") is .Some(image) {
+        if image.starts_with("https://") {
+            let pin = t.get_str("sha256") ?? ""
+            if !scoot_look.is_sha256(pin) { fail no("cannot save a URL wallpaper without its sha256 pin") }
+            k.paper.push("image = ${in_quotes(image)?}")
+            k.paper.push("sha256 = \"${pin}\"")
+            k.notes.push("wallpaper `${image}` is a URL: the saved look's first swap needs its download cached, so reinstall the look if that swap refuses a cache miss")
+        } else {
+            let path = if image.starts_with("/") { image.clone() } else { std.path.join(std.path.join(config, "scoot"), image) }
+            let no_good = "cannot save wallpaper `${image}`"
+            let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, MOST_IMAGE)?) } catch { std.sys.IoError { kind, .. } => {
+                if is_there(path) && !is_file(path) { fail no("${no_good}: refused: ${path} is not a regular file") }
+                let size = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+                fail no(if size > MOST_IMAGE { "${no_good}: ${path} is ${size} bytes (over the ${MOST_IMAGE} byte cap)" } else { "${no_good}: cannot read ${path}: ${kind.message()}" })
+            } }
+            let name = scoot_look.leaf_of(image).to_owned()
+            if !scoot_look.is_image(name) { fail no("${no_good}: not a .png, .jpg, .jpeg, .webp or .gif file") }
+            if image_kind(bytes) is .None { fail no("${no_good}: not a PNG, JPEG, GIF or WebP image") }
+            k.paper.push("image = ${in_quotes(name)?}")
+            k.notes.push("wallpaper `${image}` copied in as `${name}`")
+            k.files.push(scoot_look.File { name, bytes })
+        }
+    }
+    for key in ["mode", "fill", "transition"] { if t.get_str(key) is .Some(v) { k.paper.push("${key} = ${in_quotes(v)?}") } }
+    if t.get("command") is .Some(_) { k.notes.push("wallpaper.command is not a look key and was not saved") }
+}
+
+pub fn Kept.sections(k: Kept) -> Vec<str> {
+    let out: Vec<str> = []
+    for (name, some) in [("palette", k.palette.len() > 0), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0)] { if some { out.push(name.clone()) } }
+    out
+}
+
+pub fn Kept.toml(k: Kept, name: str, base: str) -> str {
+    let out = "schema = 1\nname = \"${name}\"\ntitle = \"${name}\"\nextends = \"${base}\"\n\n[palette]\n"
+    for (role, color) in k.palette { out.push("${role} = \"${color}\"\n") }
+    for (section, lines) in [("shape", k.shape.clone()), ("cursor", k.cursor.clone()), ("wallpaper", k.paper.clone()), ("apps.scoot", k.ring.clone())] {
+        if lines.len() > 0 { out.push("\n[${section}]\n${std.text.join(lines, "\n")}\n") }
+    }
+    out
+}
+
+pub fn save(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let .Some(config) = scoot_look.config_home() else { fail no("no home resolves: set XDG_CONFIG_HOME or HOME") }
+    let state = state_of(a)?
+    let to = new_place(a.name, c)?
+    let (own, its) = (std.path.join(config, "scoot/config.toml"), std.path.join(config, "scoot/bar.toml"))
+    let scoot = theirs(own)?
+    let bar = theirs(its)?
+    if scoot is .None && bar is .None { fail no("nothing to save: neither ${own} nor ${its} exists") }
+    let k = Kept.of(scoot, bar)?
+    k.take_paper(table(scoot, "wallpaper"), config)?
+    if k.sections().len() == 0 { fail no("nothing to save: no appearance or color values in ${own} or ${its}") }
+    let base = match scoot_look.read_record(state) {
+        .Present { record } => record.name.clone()
+        .Missing => fail no("cannot save `${a.name}` with no live look: `scoot look apply` one first, then the save extends it")
+        .Broken { why } => fail no("the recorded choice is corrupt: ${why}")
+    }
+    if c.at(base) is .None { fail no("cannot save `${a.name}`: the live look is gone from the catalog") }
+    let files = k.files.clone()
+    files.push(scoot_look.File { name: "look.toml", bytes: std.bytes.of_str(k.toml(a.name, base)) })
+    publish(to, files)?
+    let f = check_new(to, c)?
+    if f.errors.len() > 0 { fail no("invalid: ${a.name} (the directory stays: fix it and re-run): ${std.text.join(f.errors, "; ")}") }
+    if a.json {
+        let o = Object {}
+        o.text("saved", a.name)
+        o.text("dir", to)
+        o.text("extends", base)
+        o.list("tokens", k.sections())
+        o.list("notes", k.notes)
+        return show(o.json())?
+    }
+    line("saved: ${to}")?
+    line("extends: ${base}")?
+    how_to_go_on(to)
+    tell_notes(k.notes)
+}

@@ -25,6 +25,8 @@ pub service Helpers {
     fn find(name: str) -> Option<str> from {}
     fn on_path(name: str) -> Option<str> from {}
     fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> from {}
+    /// The same for one that answers in bytes, at most so many.
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> from {}
     /// Starts one that outlives this program.
     fn leave(program: str, args: Vec<str>) -> Option<str> from {}
     fn signal(pid: u64, number: i32) -> Option<str> from {}
@@ -43,23 +45,16 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     }
     fn on_path(name: str) -> Option<str> { on_the_path(name) }
     fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> {
-        let c = std.sys.command(program)
-        for a in args { std.sys.arg(mut c, a) }
-        std.sys.timeout(mut c, seconds * 1_000_000_000)
-        let got = try { std.sys.run_bytes(c, MOST_OUTPUT)? } catch {
-            std.sys.IoError { kind: .TimedOut, .. } => return .Err(.Late { seconds })
-            std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind })
+        match started(program, args, seconds, MOST_OUTPUT) {
+            .Ok(got) => {
+                let (ran, out) = got
+                ran.out = std.text.from_utf8_lossy(out)
+                .Ok(ran)
+            }
+            .Err(e) => .Err(e)
         }
-        if got.spawn is .Some(e) { return .Err(.NotStarted { kind: e.kind }) }
-        if got.timed_out { return .Err(.Late { seconds }) }
-        if got.truncated { return .Err(.Endless) }
-        let (ok, end) = match got.status {
-            .Code { code } => (code == 0, "exit status: ${code}")
-            .Signal { number } => (false, "signal: ${number}")
-            .Unknown => (false, "an unknown end")
-        }
-        .Ok(Ran { ok, end, out: std.text.from_utf8_lossy(got.stdout), err: std.text.from_utf8_lossy(got.stderr) })
     }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { started(program, args, seconds, most) }
     fn leave(program: str, args: Vec<str>) -> Option<str> {
         let c = std.sys.command(program)
         for a in args { std.sys.arg(mut c, a) }
@@ -99,6 +94,25 @@ pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     }
 }
 
+priv fn started(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> needs { std.sys.Process } {
+    let c = std.sys.command(program)
+    for a in args { std.sys.arg(mut c, a) }
+    std.sys.timeout(mut c, seconds * 1_000_000_000)
+    let got = try { std.sys.run_bytes(c, most)? } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => return .Err(.Late { seconds })
+        std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind })
+    }
+    if got.spawn is .Some(e) { return .Err(.NotStarted { kind: e.kind }) }
+    if got.timed_out { return .Err(.Late { seconds }) }
+    if got.truncated { return .Err(.Endless) }
+    let (ok, end) = match got.status {
+        .Code { code } => (code == 0, "exit status: ${code}")
+        .Signal { number } => (false, "signal: ${number}")
+        .Unknown => (false, "an unknown end")
+    }
+    .Ok((Ran { ok, end, err: std.text.from_utf8_lossy(got.stderr) }, got.stdout))
+}
+
 /// What the system says of a running program.
 pub struct Status { pub name: str = "", pub user: u32 = 0 }
 
@@ -134,9 +148,15 @@ pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(
 pub fn asked(program: str, args: Vec<str>) -> Ran needs { Helpers } fails { scootctl.Failed } {
     match Helpers.run(program, args, PATIENCE) {
         .Ok(r) => r.clone()
-        .Err(.NotStarted { kind }) => fail no("cannot run `${program}`: ${kind.message()}")
-        .Err(.Late { seconds }) => fail no("`${program}` timed out after ${seconds}s and was killed")
-        .Err(.Endless) => fail no("`${program}` wrote past ${MOST_OUTPUT} bytes of output: truncated and killed")
+        .Err(e) => fail no(e.text(program, MOST_OUTPUT))
+    }
+}
+
+pub fn Unrun.text(e: Unrun, program: str, most: u64) -> str {
+    match e {
+        .NotStarted { kind } => "cannot run `${program}`: ${kind.message()}"
+        .Late { seconds } => "`${program}` timed out after ${seconds}s and was killed"
+        .Endless => "`${program}` wrote past ${most} bytes of output: truncated and killed"
     }
 }
 
