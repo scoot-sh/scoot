@@ -30,7 +30,7 @@ A server that dies is started again by the next program; after three early death
 - **The older run** (`compositor-compare.sh`, no X): 35 of 35 pictures, 66 of 66 answers.
 - **What X clients hear** in the 49 steps differs in 158 lines, 32 between two Rust runs. Most are
   the differences below, or the same lines in another order. Not explained: a window hears
-  more `EnterNotify` and `LeaveNotify` than under Rust (26 against 15 lines that differ).
+  more `EnterNotify` and `LeaveNotify` than under Rust (21 against 15 of the lines that differ).
   The control is Rust against itself.
 - **Every order of events** (`order_tests`): a small X server (`toy`) that takes the very bytes
   the window manager writes. Every order of five acts on one window (31,997 states) and of
@@ -42,7 +42,9 @@ A server that dies is started again by the next program; after three early death
 - **The life of the server** (`xlife_tests`): the whole model, proved.
 - **Lies**: random bytes for a greeting and random answers can end the window manager only.
 - **A hostile server or client** (`bench/xwayland-faults.sh`): 23 cases, each with a terminal beside it. The
-  terminal and the compositor lived in all, with no processor time at rest.
+  terminal and the compositor lived in all, with no processor time at rest. Not
+  played again since the real-screen work was merged in, and neither were the planted bugs
+  and the costs below; the comparisons with Rust and all tests were.
 - **Under the lock** no X window is drawn, and no key or button reached one (0, as in Rust).
 - **No memory** for a pointer over an X window, a turn with nothing new, or moving
   windows and menus (`@budget`).
