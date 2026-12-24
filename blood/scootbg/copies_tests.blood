@@ -8,6 +8,8 @@ test "a copy keeps the shape and is no longer than asked" {
     assert copy_size(Size { w: 60000, h: 3 }, 320) == Size { w: 320, h: 1 }
 }
 
+priv fn seen_in(png: [u8]) -> image.Image { image.decode(png, image.Caps { max_pixels: 1 << 20 }) catch { _ => image.Image { w: 0, h: 0, pixels: [] } } }
+
 test "each pixel of a copy is the mean of those it stands for" {
     let from = Size { w: 23, h: 9 }
     let to = Size { w: 7, h: 4 }
@@ -36,7 +38,11 @@ test "a color's copies are that color" {
     let c = Color { r: 200, g: 100, b: 3 }
     let size = Size { w: 640, h: 360 }
     let bgra = even(Color { r: c.b, g: c.g, b: c.r }, size)
-    assert lock_plain(c, size).view_of().eq(lock_copy(bgra, size))
+    for size in [size, Size { w: 7, h: 3 }, Size { w: 900, h: 900 }] {
+        let of_plain = seen_in(lock_plain(c, size))
+        let of_drawn = seen_in(lock_copy(even(Color { r: c.b, g: c.g, b: c.r }, size), size))
+        assert of_plain.w == of_drawn.w && of_plain.h == of_drawn.h && of_plain.w > 0 && of_plain.pixels.view_of().eq(of_drawn.pixels)
+    }
     let frost = frost_copy(bgra, size)
     for i in 0..frost.len() { assert frost[i] == c.pixel()[i % 4] }
     assert frost_head(Size { w: 258, h: 3 }, Size { w: 1, h: 2 }).view_of().eq(b"SCBD\x01\x00\x00\x00\x02\x01\x00\x00\x03\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00")

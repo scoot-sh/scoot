@@ -89,12 +89,36 @@ pub fn lock_copy(px: [u8], size: Size) -> Vec<u8> {
     lock_file(rgb, to)
 }
 
-/// The same for a color.
+/// The same for a color, which the daemon writes itself: one bit for each
+/// pixel and nothing compressed, as a compressor's tables are larger than all
+/// else the daemon holds.
 pub fn lock_plain(c: Color, size: Size) -> Vec<u8> {
     let to = copy_size(size, LOCK_SIDE)
-    let rgb: Vec<u8> = []
-    for _ in 0..to.w.to_u64() * to.h.to_u64() { rgb.push_bytes([c.r, c.g, c.b]) }
-    lock_file(rgb, to)
+    // Every row is a byte for its filter and then its bits, all of them zero.
+    let rows: Vec<u8> = []
+    for _ in 0..((to.w.to_u64() + 7) / 8 + 1) * to.h.to_u64() { rows.push(0) }
+    let data = b"\x78\x01\x01".to_vec()
+    let n = rows.len().to_u32()
+    for part in [n & 255, n >> 8, (n & 255) ^ 255, (n >> 8) ^ 255] { data.push(part.to_u8()) }
+    data.push_bytes(rows)
+    data.push_u32_be(std.compress.deflate.adler32(rows))
+    let head: Vec<u8> = []
+    head.push_u32_be(to.w)
+    head.push_u32_be(to.h)
+    head.push_bytes([1, 3, 0, 0, 0])
+    let out = b"\x89PNG\r\n\x1a\n".to_vec()
+    push_chunk(mut out, b"IHDR", head)
+    push_chunk(mut out, b"PLTE", [c.r, c.g, c.b])
+    push_chunk(mut out, b"IDAT", data)
+    push_chunk(mut out, b"IEND", [])
+    out
+}
+
+priv fn push_chunk(mut out: Vec<u8>, name: [u8], data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(name)
+    out.push_bytes(data)
+    out.push_u32_be(std.hash.crc32_from(std.hash.crc32(name), data))
 }
 
 /// What stands before a frost file's pixels: a name, a version, the size of
