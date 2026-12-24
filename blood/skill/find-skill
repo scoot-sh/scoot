@@ -1,0 +1,23 @@
+#!/bin/sh
+# Prints the Blood on this machine and where the skill of that version is.
+bin=$(command -v blood) || bin=
+[ -n "$bin" ] || { [ -x "$HOME/.blood/bin/blood" ] && bin=$HOME/.blood/bin/blood; }
+if [ -z "$bin" ]; then
+  echo "no Blood here. With Nix, from the repository's root:"
+  echo "  nix build --impure --expr 'with import (builtins.getFlake \"nixpkgs\") {}; callPackage ./nix/blood.nix {}'"
+  echo "or see https://github.com/anomalyco/blood; the version to use is in nix/blood.nix"
+  exit 1
+fi
+version=$("$bin" --version | cut -d' ' -f2)
+echo "blood $version: $bin"
+wanted=$(sed -n 's/^  version = "\(.*\)";$/\1/p' "$(dirname "$0")/../../nix/blood.nix" 2> /dev/null)
+[ -z "$wanted" ] || [ "$version" = "$wanted" ] || echo "note: this repository uses $wanted (nix/blood.nix)"
+for dir in "$(dirname "$bin")/../share/blood/skill" "$HOME/.blood/default/share/skill"; do
+  [ -f "$dir/SKILL.md" ] || continue
+  dir=$(cd "$dir" && pwd -P)
+  # A skill of another version would mislead.
+  [ "$(cat "$dir/.version" 2> /dev/null)" = "$version" ] || continue
+  echo "skill: $dir/SKILL.md"
+  exit 0
+done
+echo "skill: none of this version; use the command: blood guide, blood guide list"

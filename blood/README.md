@@ -5,12 +5,10 @@ scoot and its apps, written again in [Blood](https://github.com/anomalyco/blood)
 
 ## Start
 
-The Blood skill comes with the toolchain: `~/.blood/default/share/skill` after
-the installer, `share/blood/skill` in the package `nix/blood.nix` makes. Read its `SKILL.md` first;
-`std.sig` and `pkg.sig` there list every function. It is not copied here: it
-belongs to one version of Blood. For Claude Code, link it once:
-
-    ln -s ~/.blood/default/share/skill ~/.claude/skills/blood
+Read the guide of the installed Blood first: `blood guide`, or the skill that
+comes with it. `sh blood/skill/find-skill` says where that is. It belongs to one
+version of Blood, so it is not copied here. Agents start from
+`blood/skill/SKILL.md`.
 
 Run tests from inside a package, such as `scootbar/`:
 
