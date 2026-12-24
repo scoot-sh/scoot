@@ -128,6 +128,47 @@ test "a request that names nothing says what is missing" {
     }
 }
 
+priv fn turns(mut k: Talk, mut f: Feed, mut o: Vec<u8>, line: [u8]) needs { Zone, Kin } {
+    for i in 0..50 {
+        let now = Now { at: START.at + i, wall: START.wall + i }
+        k.s.hurry(mut k.c)
+        k.s.tick(mut k.c, now)
+        f.show(Count.of(k.s.desk))
+        if f.call(now.at) is .Some(_) { o.clear() }
+        o.clear()
+        k.s.list([], mut o, now)
+        let r = read_request(line) catch { _ => Request.Version }
+        let _ = k.s.answer(r, mut k.c, mut o, now)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn warm_turns(mut k: Talk, mut f: Feed, mut o: Vec<u8>) needs { Zone, Kin } {
+    for i in 0..50 {
+        let now = Now { at: START.at + i, wall: START.wall + i }
+        k.s.hurry(mut k.c)
+        k.s.tick(mut k.c, now)
+        f.show(Count.of(k.s.desk))
+        if f.call(now.at) is .Some(_) { return }
+        o.clear()
+        k.s.list([], mut o, now)
+        let _ = k.s.answer(.History, mut k.c, mut o, now)
+    }
+}
+
+test "a turn with nothing new, a list and a history take no memory" {
+    provide { Zone.Utc, Kin.Line } {
+        let k = talk()
+        for i in 0..6 { let _ = k.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "a summary that is not short, number ${i}", 0, 1), true, START) }
+        assert k.s.desk.dismiss(2)
+        let f = Feed {}
+        let o: Vec<u8> = []
+        turns(mut k, mut f, mut o, b"{\"protocol\":3,\"type\":\"history\"}")
+        warm_turns(mut k, mut f, mut o)
+        assert o.len() > 1000
+    }
+}
+
 /// What the senders know: which ids are theirs to hear of.
 priv struct Ear {
     /// Notify calls not answered yet: whose, and the serial.
