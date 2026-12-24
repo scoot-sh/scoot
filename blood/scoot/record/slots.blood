@@ -20,6 +20,7 @@ const MOTION: u64 = 4
 /// Nothing to say before there is a picture.
 pub struct Slots { priv run: Option<Run> = .None, pub hitches: u64 = 0 }
 
+@derive(Copy)
 priv struct Run {
     /// When slot 0 began.
     start: u64

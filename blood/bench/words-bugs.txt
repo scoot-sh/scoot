@@ -13,7 +13,7 @@ scoot/record/ppm.blood	while i + 6 <= n {	while i + 4 <= n {
 scoot/record/ppm.blood	pixels[i * 4 + 2]\n	pixels[i * 4]\n
 scoot/record/ppm.blood	[2, 1, 0, 6, 5, 4, 10,	[2, 1, 0, 6, 5, 4, 8,
 scoot/record/camera.blood	(width != r.width || height != r.height)	(width > r.width || height > r.height)
-scoot/record/camera.blood	[XRGB, ARGB]	[ARGB, XRGB]
+scoot/record/camera.blood	if formats.any({ f => f == XRGB }) {	if !formats.any({ f => f == ARGB }) && formats.any({ f => f == XRGB }) {
 scoot/record/camera.blood	formats.len() > 0 && !formats.any	!formats.any
 scoot/record/camera.blood	seconds * 1_000_000_000 +	seconds * 1_000_000 +
 scoot/record/spout.blood	if s.stop { -1 } else { s.signals }	s.signals

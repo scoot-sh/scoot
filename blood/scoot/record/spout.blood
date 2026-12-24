@@ -16,6 +16,7 @@ pub struct Spout {
     priv waits: scootkit.sys.Waits
 }
 
+@derive(Copy)
 pub enum Put { Took(u64), Full, Gone }
 
 /// A pipe is opened once more, for a description of our own: to make the one we

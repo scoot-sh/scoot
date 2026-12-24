@@ -6,7 +6,7 @@ priv fn said(line: str) -> str {
         match read(args)? {
             .Say(text) => "say ${text[..std.num.min(text.len(), 20)]}"
             .Daemon(d) => "daemon ${d.given.len()} ${d.config} ${d.check}"
-            .Msg(name, line) => "${name} ${line}"
+            .Msg(name, request) => "${name} ${request}"
         }
     } catch { scootbar.flags.Usage { why } => "!${why}" }
 }

@@ -150,7 +150,8 @@ priv fn number(said: str, lo: i64, hi: i64) -> Option<i64> {
     let digits = if said.starts_with("+") || lo < 0 && said.starts_with("-") { said[1..].clone() } else { said.clone() }
     if digits == "" { return .None }
     for c in std.bytes.of_str(digits) { if c < '0' || c > '9' { return .None } }
-    let n = std.num.parse_i64(digits) catch { _ => return .None }
+    // What does not fit there is out of every range here.
+    let n = std.num.parse_i64(digits) ?? std.i64.MAX
     if said.starts_with("-") { n = -n }
     if n >= lo && n <= hi { .Some(n) } else { .None }
 }

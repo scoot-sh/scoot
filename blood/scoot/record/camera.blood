@@ -38,7 +38,8 @@ pub fn terms(size: Option<(u32, u32)>, formats: [u32], recording: Option<Shape>)
     let .Some((width, height)) = size else { return .Unusable }
     if width == 0 || height == 0 { return .Unusable }
     // The one without alpha is solid, as a film is.
-    for format in [XRGB, ARGB] { if formats.any({ f => f == format }) { return .First(Shape { width, height, format }) } }
+    if formats.any({ f => f == XRGB }) { return .First(Shape { width, height, format: XRGB }) }
+    if formats.any({ f => f == ARGB }) { return .First(Shape { width, height, format: ARGB }) }
     .Unusable
 }
 

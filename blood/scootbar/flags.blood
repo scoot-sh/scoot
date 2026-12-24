@@ -158,8 +158,8 @@ priv fn bad<T>(flag: str, takes: str, word: str) -> T fails { Usage } { fail Usa
 priv fn whole(word: str) -> Option<i64> {
     if word == "" { return .None }
     for c in std.bytes.of_str(word) { if c < '0' || c > '9' { return .None } }
-    let n = std.num.parse_i64(word) catch { _ => return .None }
-    if n <= 0xffff_ffff { .Some(n) } else { .None }
+    let n = std.num.parse_i64(word) ?? -1
+    if n >= 0 && n <= 0xffff_ffff { .Some(n) } else { .None }
 }
 
 /// Only the modules every bar has: the flags are read before the file that may
