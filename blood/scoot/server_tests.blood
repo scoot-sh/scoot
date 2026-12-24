@@ -494,3 +494,16 @@ test "what a command complains of goes where the compositor's own words go" {
         assert said.trim() == own
     } }
 }
+
+test "the locker starts however many programs run" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc } {
+        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+            let h = house()?
+            for _ in 0..200 { assert h.server.start(["sleep", "30"]) == "" }
+            h.server.options.lock = ["sleep", "30"]
+            h.server.lock()?
+            assert h.server.children.len() == 201 && h.server.locker is .Some(_)
+            for c in mut h.server.children { c.kill() }
+        }
+    }
+}

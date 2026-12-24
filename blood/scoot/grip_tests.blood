@@ -1,0 +1,93 @@
+/// Every order in which a hand and two virtual devices press and let go.
+namespace scoot.grip
+
+/// Two keys of a device's are one here.
+priv const KEYS: [(u32, u32); 2] = [(1, 7), (2, 7)]
+priv const LEFT: What = .Button(5)
+priv const WHO: [Source; 3] = [.Hand, .Device(1), .Device(2)]
+
+@derive(Eq, Hash)
+priv struct Desk {
+    g: Grips = Grips {}
+    /// Who presses what, by themselves, and what clients were told is down.
+    pressed: Vec<(Source, What, What)> = []
+    told: Vec<What> = []
+    wrong: str = ""
+}
+
+@derive(Copy, std.Show)
+priv enum Act { Down(Source, What, What), Up(Source, What), Gone(Source) }
+
+@derive(Copy)
+priv struct Hands {}
+
+priv fn Desk.let_go(mut d: Desk, by: Source, at: What) {
+    let had = d.pressed.find_index({ p => p.0 == by && p.1 == at })
+    let up = d.g.up(by, at)
+    let what: Option<What> = if had is .Some(i) { .Some(d.pressed[i].2) } else { .None }
+    if what is .Some(x) {
+        // The mouse frees a button whoever holds it.
+        if by is .Hand && x is .Button(_) { d.pressed.retain { p => p.2 != x } } else { d.pressed.retain { p => p.0 != by || p.1 != at } }
+    }
+    if up is .Some(x) {
+        if !d.told.contains(x) { d.wrong = "up twice" }
+        if what != up { d.wrong = "another thing went up" }
+        d.told.retain { t => t != x }
+    }
+}
+
+impl verify.Model<Desk, Act> for Hands {
+    fn init(_m: Hands, mut out: Vec<Desk>) { out.push(Desk {}) }
+
+    fn actions(_m: Hands, _s: Desk, mut out: Vec<Act>) {
+        for by in WHO {
+            if by is .Hand { out.push(.Down(by, .Key(7), .Key(7))); out.push(.Up(by, .Key(7))) } else { for k in KEYS { out.push(.Down(by, .Key(k.0), .Key(k.1))); out.push(.Up(by, .Key(k.0))) } }
+            out.push(.Down(by, LEFT, LEFT))
+            out.push(.Up(by, LEFT))
+            out.push(.Gone(by))
+        }
+    }
+
+    fn step(_m: Hands, from: Desk, a: Act) -> Option<Desk> {
+        let d = from.clone()
+        match a {
+            .Down(by, at, what) => {
+                if d.g.down(by, at, what) {
+                    if d.told.contains(what) { d.wrong = "down twice" }
+                    // In one order, or there would be more states than there are.
+                    d.told.insert(d.told.count({ t => rank(t) < rank(what) }), what) ?? ()
+                }
+                if !d.pressed.any({ p => p.0 == by && p.1 == at }) { d.pressed.push((by, at, what)) }
+            }
+            .Up(by, at) => d.let_go(by, at)
+            .Gone(by) => {
+                while d.g.any_of(by) is .Some(at) { d.let_go(by, at) }
+                if d.pressed.any({ p => p.0 == by }) { d.wrong = "who is gone still holds something" }
+            }
+        }
+        .Some(d)
+    }
+
+    fn check(_m: Hands, d: Desk, mut broken: Vec<verify.FailureId>) {
+        if !d.wrong.is_empty() { broken.push(verify.FailureId.invariant(d.wrong, .Custom("grip"))) }
+        for t in d.told { if !d.pressed.any({ p => p.2 == t }) { broken.push(verify.FailureId.invariant("down, and nobody holds it", .Custom("stuck"))) } }
+        for p in d.pressed { if !d.told.contains(p.2) { broken.push(verify.FailureId.invariant("held, and not down", .Custom("lost"))) } }
+        for by in WHO { if d.pressed.any({ p => p.0 == by }) != (d.g.any_of(by) is .Some(_)) || d.pressed.any({ p => p.0 == by && p.1 is .Key(_) }) != (d.g.key_of(by) is .Some(_)) { broken.push(verify.FailureId.invariant("forgets who holds what", .Custom("whose"))) } }
+        if d.pressed.any({ p => p.0 is .Device(_) }) != (d.g.any_device() is .Some(_)) { broken.push(verify.FailureId.invariant("forgets a device", .Custom("device"))) }
+    }
+}
+
+priv fn rank(w: What) -> u32 { match w { .Key(k) => k, .Button(b) => 100 + b } }
+
+impl verify.Named<Act> for Hands { fn action_name(_m: Hands, a: Act) -> str { "${a}" } }
+
+test "a thing is down as long as somebody holds it, and clients are told once" {
+    let found = verify.spec<Hands, Desk, Act>(Hands {}).try_explore(name: "grips", max_states: .Some(400_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 1000
+}

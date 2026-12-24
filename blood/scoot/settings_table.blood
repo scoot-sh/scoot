@@ -308,7 +308,7 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .VirtualInput, name: "virtual_input.enabled", kind: .Flag, usual: "false",
-        when: .Missing,
+        when: .Start { because: "the virtual-pointer and virtual-keyboard globals are advertised once at startup" },
         help: """
         Offer the virtual-pointer and virtual-keyboard globals a remote-control
         tool like wayvnc needs to drive the session (off by default: any same-uid
@@ -318,7 +318,7 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .VirtualInputBinds, name: "virtual_input.binds", kind: .Flag, usual: "false",
-        when: .Missing,
+        when: .Start { because: "the virtual-keyboard bind gate is fixed at startup with the virtual-input globals" },
         help: """
         Let virtual-keyboard keys run compositor keybindings, by translated
         seat keysym (off by default: with binds on, a client that can bind

@@ -42,8 +42,7 @@ pub fn Link.canvas(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64,
     l.wire.begin(l.shm, 0)
     l.wire.uint(pool)
     l.wire.int(size)
-    l.wire.end_with(file)?
-    std.os.close_quiet(std.os.from_raw(file))
+    l.wire.end_giving(move std.os.from_raw(file))
     let id = l.id(kind, owner)
     l.wire.begin(pool, 0)
     l.wire.uint(id)

@@ -369,15 +369,17 @@ priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc
     let file = try { std.os.into_raw(scootkit.sys.memfd(size)?) } catch {
         std.os.Errno { code } => fail Lost { why: "no memory to draw in (error ${code})" }
     }
-    defer std.os.close_quiet(std.os.from_raw(file))
     let shared = try { scootkit.sys.Shared.map(file, size)? } catch {
-        std.os.Errno { code } => fail Lost { why: "no memory to draw in (error ${code})" }
+        std.os.Errno { code } => {
+            std.os.close_quiet(std.os.from_raw(file))
+            fail Lost { why: "no memory to draw in (error ${code})" }
+        }
     }
     let pool = object(mut sh, .Quiet)
     sh.wire.begin(sh.have.shm, 0)
     sh.wire.uint(pool)
     sh.wire.int(size.to_i64())
-    try { sh.wire.end_with(file)? } catch { scootkit.wire.Lost { why } => fail Lost { why } }
+    sh.wire.end_giving(move std.os.from_raw(file))
     let id = object(mut sh, .Buffer(sh.surfaces[n].id))
     sh.wire.begin(pool, 0)
     sh.wire.uint(id)

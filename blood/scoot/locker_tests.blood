@@ -35,7 +35,7 @@ test "behind a lock only what may be done is done" {
         assert r.house.asks("{\"type\":\"action\",\"action\":\"toggle_floating\"}")?.contains("refused: the session is locked")
         assert !r.house.asks("{\"type\":\"action\",\"action\":\"lock\"}")?.contains("error")
         r.tap(Q)
-        r.house.server.spin(click(-1))
+        r.house.server.spin(.Hand, click(-1))
         assert r.house.server.children.is_empty()
         r.tap(30)
         assert r.house.server.children.len() == 1

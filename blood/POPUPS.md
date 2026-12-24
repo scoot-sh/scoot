@@ -38,17 +38,20 @@ In the VM, from `blood/`:
   as one painted whole.
 - **No allocation** when a row lights up in a warm popup, and **no frame** when
   nothing moves or motion is off. Buffers are unmapped on closing.
-- **Planted bugs**: 53, all seen by a test. The first round missed 13; tests were
-  added. `popups` has none planted: only the scenes run it.
+- **Planted bugs**: 61, all seen by a test, 8 of them in the wire. The first round
+  missed 13; tests were added. `popups` has none planted: only the scenes run it.
 - **Side by side**: 7 scenes at scale 1, 1.5 and 2, with a pretended sound server, logind and
   tray; every bar is checked to be alive at each picture. Of 597 screenshots Rust
-  against itself differs in 4, all in its motion (bug 4). Blood differs in 68: 5, 29 and
-  34 by scale, 25 of them by one or two pixels. Of 57 texts (answers, calls to the
+  against itself differs in 6, all in its motion (bug 4). Blood differs in 69: 5, 30 and
+  34 by scale, 24 of them by one or two pixels. Of 57 texts (answers, calls to the
   programs, logs) 10 differ. All are explained below.
 
-Not tried: a real sound server, logind, tray program or WiFi. The network popup was
-compared with nothing: a stand-in for the kernel's WiFi needs root, so only unit tests
-cover it.
+Not tried: a real sound server, logind or tray program. **The network popup was not
+compared with Rust yet**; only unit tests cover it. `bench/wifi.sh` is written for that:
+made-up radios (`mac80211_hwsim`) in network namespaces, an open and a secured
+network, a wrong password, one that falls silent. It never came as far as a bar. Its first run left
+a folder in the test machine's `/sys` that stops new radios until the machine restarts;
+the script now removes radios in another order, which is untested.
 
 ### What differs from Rust
 
@@ -85,12 +88,39 @@ Before the popups the Blood bar held 2341 to 2347 KB, so popups never opened cos
 nothing. After the first one closes, about 45 KB stay. What holds
 them was not looked into; they do not grow.
 
-**Where Blood does not win:** opening and closing costs the same. Blood sends five messages for it,
-Rust three: `scootkit/wire.blood` sends what waits before it passes a descriptor.
-Painting was the larger part until whole rows were laid at once.
+**Where Blood does not win:** opening and closing costs about the same. It took five
+messages where Rust sends three; now three (next section). That saved less time than the
+noise: 281 to 283 µs after, 299 to 318 before, Rust 295 to 374, at a load of 13 to 21.
 
 Rust has some 1500 tests, and some start daemons and wait for them, so the test rows are
 not for the same work. Rust's `fast-release` profile was not measured here.
+
+## One message a turn
+
+`scootkit/wire.blood` used to send what waited, then the request with its descriptor, then
+the rest. Now a descriptor is given to the wire, which sends it with the turn and closes
+it. One that is only lent is still sent at once, in one message with what waited. At most
+8 go with a message; a compositor lets 28 wait. Nothing awaited is held back: every app
+flushes before it sleeps, as it had to for the commit that follows a buffer.
+
+A test sends random requests and descriptors over a socket that keeps messages apart: the
+bytes, the order, no descriptor after its request, and the fewest messages possible.
+Another has a slow reader and a full socket: no descriptor goes twice.
+
+Writes to the compositor, counted by `bench/writes.py`:
+
+| | Rust | before | now |
+|---|---|---|---|
+| bar: starts | 5 | 8 | 5 |
+| bar: a popup opened and closed | 3 | 5 | 3 |
+| bar: the volume changed | 1 | 1 | 1 |
+| launcher: starts | 6 | 6 | 4 |
+| launcher: a letter typed | 1 | 1.2 | 1 |
+| notifications: a card comes | 2.5 | 4.2 | 2.5 |
+| wallpaper: starts; another color | 4; 1 | 4; 1 | 4; 1 |
+| wallpaper: another picture | 1.8 | 2 | 2 |
+| lock: starts | not counted | 20 | 14 |
+| lock: a letter typed | not counted | 7.5 | 7.3 |
 
 ## What Blood made different
 
@@ -103,6 +133,8 @@ not for the same work. Rust's `fast-release` profile was not measured here.
 - What a popup is, how it moves and when a tooltip shows need no effect at all; time comes
   in as a number. Nothing in them is there only for tests.
 - Rust's trait methods and `popup` feature flag are left out: here the popups are data.
+- A descriptor given to the wire is a linear value: the caller cannot close it again or
+  forget it. Ending such a request needs no effect and cannot fail.
 - A press is an enum that holds its row, value or menu entry, so there is no index to
   look up later that may have gone stale.
 
