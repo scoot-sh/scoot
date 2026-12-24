@@ -186,3 +186,50 @@ test "a module painted alone is what it is in the whole bar" {
         }
     }
 }
+
+/// Puts what the tile holds where it belongs in `image`, 400 pixels wide.
+priv fn keep(mut image: Vec<u32>, tile: scootkit.tile.Tile) {
+    for y in 0..tile.height { for x in tile.span.lo..tile.span.hi { image[(y * 400 + x).to_u64()] = tile.pixel(x, y) } }
+}
+
+test "a bar painted only where modules moved is the bar" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let seed: u64 = 7
+        for look in ["", "chrome = 'chips'\nopacity = 0.5", "shadow = 'deep'\nedge = 'bottom'\nmargin = 20"] {
+            let s = stage(look)?
+            whole(mut s)
+            let all = scootkit.tile.Span { lo: 0, hi: 400 }
+            s.painter.paint(s.screen, all, s.shared, mut s.mods, s.config)
+            let image = Vec<u32>.filled(400 * 28, 0)
+            keep(mut image, s.painter.tile)
+            let natural: Vec<i64> = []
+            for i in s.items { natural.push(i.width) }
+            let still: u64 = 0
+            for _ in 0..60 {
+                // Each module may go, come back or have another width.
+                for i in 0..s.items.len() {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+                    match seed >> 60 { 0 | 1 => s.items[i].width = 0, 2 | 3 => s.items[i].width = natural[i], 4 => s.items[i].width = natural[i] + (seed >> 40 & 63).to_i64(), _ => {} }
+                }
+                let plan = scootbar.layout.Plan { form: .Span, width: 400 - s.screen.room.left - s.screen.room.right, spacing: 9, edge: 4, from: s.screen.room.left }
+                let _ = scootbar.layout.arrange(mut s.items, plan)
+                let shift = scootbar.shift.Shift {}
+                shift.follow(s.screen.items, s.items)
+                for i in 0..s.items.len() { s.screen.items[i] = s.items[i] }
+                for span in shift.parts {
+                    if span.hi <= span.lo {
+                        still += 1
+                        continue
+                    }
+                    s.painter.paint(s.screen, span, s.shared, mut s.mods, s.config)
+                    keep(mut image, s.painter.tile)
+                }
+                s.painter.paint(s.screen, all, s.shared, mut s.mods, s.config)
+                for y in 0..28i64 { for x in 0..400i64 { assert image[(y * 400 + x).to_u64()] == s.painter.tile.pixel(x, y) } }
+            }
+            // And it was not all painted every time.
+            assert still > 20
+            s.shared.unmap()
+        }
+    }
+}

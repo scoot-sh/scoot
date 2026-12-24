@@ -22,6 +22,8 @@ pub struct Buffer {
     pub shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
     pub busy: bool = false
     pub shown: Shown = Shown {}
+    /// What of it is out of date because modules moved.
+    pub moved: scootbar.shift.Shift = scootbar.shift.Shift {}
 }
 
 pub struct Screen {
@@ -71,6 +73,8 @@ pub struct Screen {
     /// What the modules say now; what the screen shows; what subscribers know.
     pub now: Shown = Shown { layout: 1, marks: scootbar.module.Marks.fresh() }
     pub seen: Shown = Shown {}
+    /// Where modules moved since the last commit.
+    pub moved: scootbar.shift.Shift = scootbar.shift.Shift {}
     pub told: scootbar.module.Marks = scootbar.module.Marks.none()
     /// The workspaces: how they read, each of them, and which is on.
     pub label: Vec<u8> = []

@@ -37,7 +37,7 @@ The first six were run with the bar as it was before this work too: the same num
 of screenshots differ. Replies, events and logs differ where they did: wording, order
 and the Rust bugs listed.
 
-- **245 tests** in `scootbar`, 65 in `scootkit`.
+- **247 tests** in `scootbar`, 65 in `scootkit`.
 - **Damage:** a config with every table and key this bar knows, icon paths, arcs,
   viewboxes and PNG files, spoiled at random: taken or refused, never a crash.
 - **No allocation** when a warm bar is measured, placed and painted, in six looks
@@ -52,7 +52,7 @@ Shared VM (aarch64, 6 cores), load 5 to 13 while others worked.
 
 | | Rust, as shipped | Blood before | Blood now |
 |---|---|---|---|
-| processor time per workspace switch, median of 11 | 468 µs | 660 µs | 473 µs |
+| processor time per workspace switch, median of 11 | 433 µs | 660 µs | 311 µs |
 | memory (PSS) | 4.4 MB | 2.2 MB | 2.4 MB |
 | release build from nothing | 230 s | 23 s | 37 s |
 | after an edit | 151 s | not measured | 4.5 s |
@@ -64,10 +64,12 @@ got, so its build times and size are not for the same work.
 All 245 tests take 36 s from nothing and 8.6 s after an edit. Rust's tests were not
 timed here (`BAR-DBUS.md` has them: 213 s of processor time to build).
 
-**Where Blood does not win:** a workspace switch costs what it costs the Rust bar, no
-less. The split alone had made it 7 % dearer than before; a profile showed 40 % of it in
-laying the ground pixel by pixel. Four at a time, it is 28 % cheaper than before.
-Rust's `fast-release` profile was not measured again; `PORT.md` has it at 2.6 s after an
+A workspace switch first cost what it costs the Rust bar. Two things made it cheaper:
+the ground is laid four pixels at a time, and a title that comes or goes has only its
+own stretch painted again (`shift.blood`), not the whole bar. The switch was measured
+again after that, all bars in turn; the rest of the table was not.
+
+**Where Blood does not win:** Rust's `fast-release` profile was not measured again; `PORT.md` has it at 2.6 s after an
 edit, faster than Blood here.
 
 ## What Blood made better

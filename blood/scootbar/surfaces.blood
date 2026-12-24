@@ -108,8 +108,8 @@ pub fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, std.sys.E
     for n in 0..b.screens.len() { if b.screens[n].dirty && b.screens[n].width > 0 { b.draw(n)? } }
 }
 
-/// Measures the modules and places them; a change of any place is a new
-/// layout.
+/// Measures the modules and places them. What moved is painted again; a change
+/// of the ground they are on is a new layout, for which all is.
 priv fn Bar.place(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
     let scale = b.screens[n].scale120()
     let width = scootbar.layout.device(b.screens[n].width, scale)
@@ -144,19 +144,32 @@ priv fn Bar.place(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
         b.screens[n].grounds = grounds
         b.screens[n].now.layout += 1
     }
+    b.screens[n].moved.follow(b.screens[n].items, b.items)
+    for buffer in mut b.screens[n].buffers { buffer.moved.follow(b.screens[n].items, b.items) }
+    let moved = false
     for i in 0..b.items.len() {
-        if b.items[i].span != b.screens[n].items[i].span {
-            b.screens[n].now.layout += 1
-            break
-        }
+        moved = moved || b.items[i].span != b.screens[n].items[i].span
+        b.screens[n].items[i] = b.items[i]
     }
-    for i in 0..b.items.len() { b.screens[n].items[i] = b.items[i] }
     let (line, _) = look.dress.line(look)
+    let lined = b.screens[n].lines.len() > 0
     scootbar.layout.lines(b.items, b.screens[n].device(line), look.form == .Island && look.dress == .Lines, mut b.screens[n].lines)
+    // Lines stand between modules, outside of what moved.
+    if moved && (lined || b.screens[n].lines.len() > 0) { b.screens[n].now.layout += 1 }
 }
 
 /// The width of the strips a whole bar is painted in.
 const STRIP: i64 = 256
+
+/// Paints `span` of the bar into `slot`'s buffer.
+priv fn Bar.paint(mut b: Bar, n: u64, slot: u64, span: scootkit.tile.Span) needs { std.os.Libc, scootkit.sys.Sys } {
+    let lo = span.lo
+    while lo < span.hi {
+        let hi = std.num.min(lo + STRIP, span.hi)
+        b.painter.paint(b.screens[n], scootkit.tile.Span { lo, hi }, b.screens[n].buffers[slot].shared, mut b.modules, b.config)
+        lo = hi
+    }
+}
 
 priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { Stopped, scootkit.wire.Lost } {
     b.place(n)
@@ -164,7 +177,8 @@ priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.
     let now = b.screens[n].now
     let seen = b.screens[n].seen
     let whole = now.layout != seen.layout
-    if !whole && !b.screens[n].places.any({ p => now.differs(seen, p.module) }) {
+    let moved = b.screens[n].moved
+    if !whole && !moved.any() && !b.screens[n].places.any({ p => now.differs(seen, p.module) }) {
         b.screens[n].dirty = false
         return
     }
@@ -181,8 +195,10 @@ priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.
             lo = hi
         }
     } else {
+        for span in buffer.moved.parts { b.paint(n, slot, span) }
         for i in 0..b.screens[n].places.len() {
-            if buffer.shown.differs(now, b.screens[n].places[i].module) { b.painter.paint(b.screens[n], b.screens[n].items[i].span, buffer.shared, mut b.modules, b.config) }
+            let span = b.screens[n].items[i].span
+            if buffer.shown.differs(now, b.screens[n].places[i].module) && !buffer.moved.covers(span) { b.paint(n, slot, span) }
         }
     }
     let surface = b.screens[n].surface
@@ -196,13 +212,17 @@ priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.
     b.link.wire.uint(0)
     b.link.wire.end()
     if whole { b.damage(n, scootkit.tile.Span { lo: 0, hi: width }) } else {
+        for span in moved.parts { if span.hi > span.lo { b.damage(n, span) } }
         for i in 0..b.screens[n].places.len() {
-            if seen.differs(now, b.screens[n].places[i].module) { b.damage(n, b.screens[n].items[i].span) }
+            let span = b.screens[n].items[i].span
+            if seen.differs(now, b.screens[n].places[i].module) && !moved.covers(span) { b.damage(n, span) }
         }
     }
     b.link.wire.call(surface, 6)
     b.screens[n].buffers[slot].busy = true
     b.screens[n].buffers[slot].shown = now
+    b.screens[n].buffers[slot].moved = scootbar.shift.Shift {}
+    b.screens[n].moved = scootbar.shift.Shift {}
     b.screens[n].seen = now
     b.screens[n].dirty = false
     b.tell(n)
