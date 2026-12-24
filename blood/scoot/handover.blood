@@ -1,0 +1,137 @@
+/// When the program that shows wallpapers is started, and what who waits for it
+/// hears. One runs at a time, and only the newest section counts. It may hang on
+/// a disk that does: then it is left to itself, and since it may still show what
+/// it was handed, its end has the newest handed over again.
+///
+/// This decides; `scoot.server` starts, watches and answers.
+namespace scoot.handover
+
+/// How long one may take, besides what its wallpaper takes to appear.
+pub const PATIENCE_NS: u64 = 40_000_000_000
+/// And how long a caller waits.
+pub const WAIT_NS: u64 = 30_000_000_000
+
+@derive(Copy, Eq, Hash)
+pub enum Want {
+    Nothing
+    Now
+    /// It failed: the next reload tries again.
+    Later
+}
+
+/// The program at work on a section; sections are numbered as they come.
+@derive(Copy, Eq, Hash)
+pub struct Run { pub number: u64, pub asked: u64, pub until_ns: u64 }
+
+@derive(Copy, Eq, Hash)
+pub struct Wait { pub who: u64, pub asked: u64, pub until_ns: u64 }
+
+@derive(Eq, Hash)
+pub struct Handover {
+    /// The newest section's number; none has come while it is 0.
+    pub asked: u64 = 0
+    pub linger_ns: u64 = 0
+    pub want: Want = .Nothing
+    pub running: Option<Run> = .None
+    /// Those that took too long.
+    pub left: Vec<Run> = []
+    pub waits: Vec<Wait> = []
+    /// How many were ever started.
+    pub runs: u64 = 0
+    /// So many left ones and no more are started.
+    pub most: u64 = 8
+}
+
+@derive(Copy, Show)
+pub enum Event {
+    /// There is a section to hand over, new or not.
+    Asked { linger_ms: u64 }
+    /// Nothing new; but if the last one failed, it is time to try again.
+    Again
+    /// The program that was to start did not.
+    Unstarted
+    Ended { run: u64, well: bool }
+    /// Someone wants to hear when the newest section is handed over.
+    Waits { who: u64 }
+    /// Time has passed.
+    Clock
+}
+
+@derive(Copy, Eq, Show)
+pub enum Order {
+    /// Hand over the newest section.
+    Start { run: u64 }
+    /// This one is not waited for any more.
+    Leave { run: u64 }
+    /// `late`: it is still at it.
+    Answer { who: u64, late: bool }
+}
+
+pub fn Handover.hear(mut h: Handover, e: Event, now: u64) -> Vec<Order> {
+    let out: Vec<Order> = []
+    // The newest section that the program is done with.
+    let done: u64 = 0
+    match e {
+        .Asked { linger_ms } => {
+            h.asked += 1
+            h.linger_ns = linger_ms * 1_000_000
+            h.want = .Now
+        }
+        .Again => h.retry()
+        .Unstarted => {
+            h.running = .None
+            h.want = .Later
+        }
+        .Ended { run, well } => { done = h.end(run, well) }
+        .Waits { who } => {
+            if h.running is .None { out.push(.Answer { who, late: false }) } else { h.waits.push(Wait { who, asked: h.asked, until_ns: now + WAIT_NS + h.linger_ns }) }
+        }
+        .Clock => {}
+    }
+    if h.running is .Some(r) && now >= r.until_ns {
+        h.running = .None
+        h.left.push(r)
+        out.push(.Leave { run: r.number })
+    }
+    if h.want is .Now && h.running is .None && h.left.len() < h.most {
+        h.runs += 1
+        h.want = .Nothing
+        h.running = .Some(Run { number: h.runs, asked: h.asked, until_ns: now + PATIENCE_NS + h.linger_ns })
+        out.push(.Start { run: h.runs })
+    }
+    let waits = std.mem.replace(mut h.waits, [])
+    for w in waits {
+        // Nobody waits for what nothing will bring.
+        if w.asked <= done || !h.brings(w.asked) { out.push(.Answer { who: w.who, late: false }) } else if now >= w.until_ns { out.push(.Answer { who: w.who, late: true }) } else { h.waits.push(w) }
+    }
+    out
+}
+
+/// When it wants to hear of the time.
+pub fn Handover.due(h: Handover) -> Option<u64> {
+    let at = if h.running is .Some(r) { r.until_ns } else { std.u64.MAX }
+    for w in h.waits { at = std.num.min(at, w.until_ns) }
+    if at == std.u64.MAX { .None } else { .Some(at) }
+}
+
+priv fn Handover.retry(mut h: Handover) { if h.want is .Later { h.want = .Now } }
+
+priv fn Handover.brings(h: Handover, asked: u64) -> bool { h.running is .Some(_) || h.left.any({ r => r.asked >= asked }) }
+
+/// Takes run `n` off the books; what it was at.
+priv fn Handover.end(mut h: Handover, n: u64, well: bool) -> u64 {
+    if h.running is .Some(r) && r.number == n {
+        h.running = .None
+        if !well && r.asked == h.asked && h.want is .Nothing { h.want = .Later }
+        return r.asked
+    }
+    let .Some(i) = h.left.find_index({ r => r.number == n }) else { return 0 }
+    let r = h.left[i]
+    let _ = h.left.try_remove(i)
+    h.retry()
+    if r.asked != h.asked {
+        // It may have put an older wallpaper over the newest.
+        h.want = .Now
+    } else if h.running is .None { h.want = if well { .Nothing } else if h.want is .Nothing { .Later } else { .Now } }
+    r.asked
+}

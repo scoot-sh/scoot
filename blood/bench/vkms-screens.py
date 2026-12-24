@@ -196,7 +196,7 @@ REFUSED = {
     "the client's buffers": ([(FRAME, EINVAL, EVER, 2)], [], 'the pointer on its own plane', "client's own"),
     "to show the client's": ([(CHANGE, EINVAL, EVER, 0, BIG, 3)], [], 'the pointer on its own plane', "client's own"),
     'the first light': ([(SETCRTC, EINVAL, 1)], [], 'shows', '#'),
-    'the GPU breaks': ([], [(GL, 0x0505)], 'the GPU failed', '#'),
+    'the GPU breaks': ([], [(GL, 0x0505)], 'the CPU draws from now on', '#'),
     'the GPU is reset once': ([], [(GL, 0x0507, 1)], 'the GPU was reset', '#'),
 }
 

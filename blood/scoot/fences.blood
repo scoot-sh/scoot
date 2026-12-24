@@ -34,7 +34,7 @@ pub fn Server.offer_card_points(mut s: Server) needs { Machine } {
         if s.fences.device >= 0 { break }
         s.offer_points([try { std.os.into_raw(std.os.open("/dev/dri/renderD${n}", 0x80002, 0)?) } catch { std.os.Errno { .. } => continue }])
     }
-    std.sys.Stdio.eprintln(if s.fences.device >= 0 { "scoot: drm: explicit sync offered" } else { "scoot: drm: no device here can wait for points in time; explicit sync is not offered" })
+    scoot.log.info(if s.fences.device >= 0 { "drm: explicit sync offered" } else { "drm: no device here can wait for points in time; explicit sync is not offered" })
 }
 
 /// Answers what the world asks. Nothing here waits.

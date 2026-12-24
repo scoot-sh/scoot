@@ -112,7 +112,10 @@ pub fn Glass.import(mut g: Glass, p: Picture) -> Option<Texture> needs { Driver 
     Driver.set3(g.calls.tex_set, target, 0x2802, 0x812f)
     Driver.set3(g.calls.tex_set, target, 0x2803, 0x812f)
     Driver.image_target(g.imports.target, target, image)
-    if Driver.ask(g.calls.get_error) != 0 || outside && !g.can_outside() { g.drop(t); return .None }
+    let code = Driver.ask(g.calls.get_error)
+    // GL_CONTEXT_LOST is said once and is not about this picture.
+    if code == 0x0507 { g.lost = true }
+    if code != 0 || outside && !g.can_outside() { g.drop(t); return .None }
     .Some(t)
 }
 

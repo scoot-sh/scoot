@@ -1,6 +1,6 @@
 namespace scootbar
 
-pub const VERSION: str = "0.0.0-blood"
+pub const VERSION: str = scootkit.version.VERSION
 
 const USAGE: str = """
     A bar for Wayland compositors with layer-shell.

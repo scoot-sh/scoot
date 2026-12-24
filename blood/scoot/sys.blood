@@ -241,22 +241,6 @@ pub fn pid_of(socket: i32) -> i32 needs { Sys } {
     std.bytes.load_u32_le(who, 0).to_i32()
 }
 
-/// A descriptor that becomes readable when the process is asked to stop
-/// (SIGTERM, SIGINT), instead of it being stopped.
-pub fn stop_signals() -> i32 needs { Sys } fails { std.os.Errno } {
-    let mask: [u8; 128] = [0; 128]
-    std.bytes.store_u32_le_slice(mut mask, 0, 1 << 14 | 1 << 1 | 1)
-    let _ = Sys.sigprocmask(0, mask, .None)?
-    Sys.signalfd(-1, mask, 0x80800)?
-}
-
-/// Takes the next signal from `fd`; whether it is SIGHUP.
-pub fn is_hangup(fd: i32) -> bool needs { std.os.Libc } {
-    let what: [u8; 128] = [0; 128]
-    let got = std.os.Libc.read(fd, mut what) ?? 0
-    got == 128 && std.bytes.load_u32_le(what, 0) == 1
-}
-
 /// Two ends of a connected socket, for tests.
 pub fn pair() -> (i32, i32) needs { Sys } fails { std.os.Errno } {
     let both: [u8; 8] = [0; 8]

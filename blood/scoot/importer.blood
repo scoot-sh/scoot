@@ -31,7 +31,14 @@ fn Server.try_image(mut s: Server) needs { Machine } {
     let reach = t.reach()
     if reach > (holds[0] ?? 0) { reach = 0 }
     let key = s.world.last_image + 1
-    let ok = if s.gpu.take() is .Some(g) { let taken = g.take_in(key, t); s.gpu = .Some(g); taken } else { reach > 0 && s.painter.can_read(scoot.wire.number(t.planes[0].fd), reach.to_i64()) }
+    let ok = false
+    if s.gpu.take() is .Some(g) {
+        ok = g.take_in(key, t)
+        // A GPU that is broken is no fault of the client's.
+        let why = if ok { "" } else { g.glass.fault() }
+        if why.is_empty() { s.gpu = .Some(g) } else { s.lose_gpu(move g, why) }
+    }
+    if s.gpu is .None && !ok { ok = reach > 0 && s.painter.can_read(scoot.wire.number(t.planes[0].fd), reach.to_i64()) }
     s.world.last_image = key
     s.world.tried(t, if ok { key } else { 0 }, reach.to_i64())
 }
