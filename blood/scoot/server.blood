@@ -316,7 +316,8 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
-        let child = scootkit.proc.start(argv, told, false)?
+        // What it has to say about its own troubles goes where scoot's words do.
+        let child = scootkit.proc.aloud(argv, told)?
         s.world.token_is_for(child.pid)
         s.children.push(child)
         ""
