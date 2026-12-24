@@ -37,9 +37,11 @@ END
   local n=0
   for look in afterglow linen afterglow; do n=$((n + 1))
     scoot look apply "$look" --no-toolkit > "$out/apply-$n.log" 2>&1 || echo "apply $look: $?" >> "$out/said"
+    # With a private look state, as a headless scoot has, neither tells it.
+    scootnotify msg reload >> "$out/said" 2>&1
     sleep 1.2; shot "$n-$look-desktop"
     busctl --address="$DBUS_SESSION_BUS_ADDRESS" call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' -- mail 0 "" "A title" "and a body" 2 open Open 0 0 > "$out/notified" 2>&1
-    sleep .6; shot "$n-$look-card"; scootnotify msg dismiss-all >> "$out/said" 2>&1
+    sleep .6; shot "$n-$look-card"; scootnotify msg dismiss --all >> "$out/said" 2>&1
     scootlaunch > "$out/launch-$n.log" 2>&1 & p=$!; sleep 1.5; say type fo; shot "$n-$look-launcher"; say key Escape; wait $p
     scootlaunch --looks > "$out/looks-$n.log" 2>&1 & p=$!; sleep 4; shot "$n-$look-gallery"; say key Escape; wait $p; sleep .5
   done
@@ -48,5 +50,8 @@ END
   exit 0
 }
 (one rust "$RUST") & (one again "$RUST") & (one blood "$BLOOD") & wait
-for f in "$OUT"/rust/*.png; do n=$(basename "$f"); echo "$n again $(compare -metric AE "$f" "$OUT/again/$n" null: 2>&1) blood $(compare -metric AE "$f" "$OUT/blood/$n" null: 2>&1)"; done
+# HIDE is what to leave out, such as "1040,0 1279,47": a Rust bar built without
+# its power module has its last modules elsewhere.
+count() { [ -z "${HIDE:-}" ] || { set -- "$1" "$2" -fill black -draw "rectangle $HIDE"; }; magick "$@" -compose difference -composite -alpha off -separate -evaluate-sequence max -threshold 0 -format '%[fx:round(mean*w*h)]' info:; }
+for f in "$OUT"/rust/*.png; do n=$(basename "$f"); echo "$n differs in pixels: again $(count "$f" "$OUT/again/$n"), blood $(count "$f" "$OUT/blood/$n")"; done
 for w in rust blood; do echo "$w: $(paste -sd' ' "$OUT/$w/lives")"; done
