@@ -15,12 +15,12 @@ pub struct Owes {
     pub card: bool
 }
 
-/// A part of the frame that changes after it was shown. `pixels` are XRGB and
+/// A part of the frame that changes after it was shown. `layer.pixels` are
 /// always whole; `rect` is empty when the two parts share the other band.
 pub struct Band {
     pub rect: scootui.draw.geom.Rect
     pub holds: Owes
-    pub pixels: Vec<u8>
+    pub layer: scootui.draw.layer.Layer
     ground: Vec<u8>
     place: scootui.draw.place.Place
 }
@@ -43,6 +43,7 @@ pub struct Painted {
 /// Lays an output out, `width` by `height` device pixels, both at least 1.
 pub fn Screen.fit(width: i64, height: i64, scale: i64, mut kit: Kit, picture: Option<scootui.draw.picture.Picture>) -> Screen {
     let place = scootui.draw.place.Place.new(width, height, scale, kit.look.side)
+    if kit.text.is_open() { place.fit_clock(kit.text.measure(std.bytes.of_str("00:00"), scootui.draw.words.time_run(place.time.em, scootui.draw.geom.Light.new().is_dark(kit.look.background)))) }
     let (bake, inks) = scootui.draw.bake.Bake.new(place, kit.look, picture)
     let bands: Vec<Band> = []
     let clock = place.clock.aligned(scale, width, height)
@@ -60,7 +61,7 @@ pub fn Screen.fit(width: i64, height: i64, scale: i64, mut kit: Kit, picture: Op
 priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, holds: Owes, bake: scootui.draw.bake.Bake, picture: Option<scootui.draw.picture.Picture>) -> Band {
     let ground: Vec<u8> = []
     bake.fill(picture, rect, mut ground)
-    Band { rect, holds, pixels: ground.clone(), ground, place: place.within(rect) }
+    Band { rect, holds, layer: scootui.draw.layer.Layer { pixels: ground.clone(), width: rect.w, height: rect.h }, ground, place: place.within(rect) }
 }
 
 /// Rows `from..to` of the frame under the bands, XRGB, into `out`.
@@ -74,7 +75,7 @@ priv fn Band.uncover(mut b: Band, rect: scootui.draw.geom.Rect) {
     if r.is_empty() { return }
     for y in r.y..r.bottom() {
         let at = ((y * b.rect.w + r.x) * 4).to_u64()
-        b.pixels.copy_from_slice(at, b.ground, at, (r.w * 4).to_u64())
+        b.layer.pixels.copy_from_slice(at, b.ground, at, (r.w * 4).to_u64())
     }
 }
 
@@ -97,5 +98,6 @@ priv fn Band.paint(mut b: Band, inks: scootui.draw.bake.Inks, owes: Owes, mut ki
         b.uncover(b.place.card.rect)
         damage = damage.union(b.place.card.rect)
     }
+    if todo.clock { scootui.draw.words.clock(mut b.layer, mut kit.text, b.place, clock, inks, kit.look.foreground) }
     Painted { damage: damage.clip(b.rect.w, b.rect.h), wake: .None }
 }

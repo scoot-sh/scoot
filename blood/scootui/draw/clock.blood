@@ -18,13 +18,15 @@ pub struct Local {
 pub struct Clock {
     pub time: Vec<u8>
     pub date: Vec<u8>
+    /// The date again, in capitals.
+    pub capitals: Vec<u8>
     priv shown: Option<(Local, Cycle)>
 }
 
 priv const DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
-pub fn Clock.new() -> Clock { Clock { time: Vec.with_capacity_u8(8), date: Vec.with_capacity_u8(40), shown: .None } }
+pub fn Clock.new() -> Clock { Clock { time: Vec.with_capacity_u8(8), date: Vec.with_capacity_u8(40), capitals: Vec.with_capacity_u8(40), shown: .None } }
 
 /// Writes the words for `now`; false when they stay as they are.
 pub fn Clock.set(mut c: Clock, now: Local, cycle: Cycle) -> bool {
@@ -45,6 +47,8 @@ pub fn Clock.set(mut c: Clock, now: Local, cycle: Cycle) -> bool {
     c.date.push_str(MONTHS[(now.month + 11) % 12])
     c.date.push_byte(' ')
     c.date.push_u64(now.day.to_u64())
+    c.capitals.clear()
+    for letter in c.date { c.capitals.push(std.text.ascii_upper(letter)) }
     true
 }
 

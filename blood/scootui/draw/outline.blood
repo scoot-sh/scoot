@@ -601,9 +601,9 @@ priv fn Area.line(a: Area, mut cells: Vec<f32>, px: f32, py: f32, qx: f32, qy: f
                 cells[cell + 1] += d * (a1 - a0)
                 for i in cell + 2..(start + end - 1).to_u64() { cells[i] += d * s }
                 let a2 = a1 + (end - first - 3).to_f32() * s
-                cells[start + end - 1] += d * (1.0 - a2 - am)
+                cells[(start + end - 1).to_u64()] += d * (1.0 - a2 - am)
             }
-            cells[start + end] += d * am
+            cells[(start + end).to_u64()] += d * am
         }
         x = next
     }

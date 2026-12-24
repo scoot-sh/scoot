@@ -220,8 +220,8 @@ priv fn strength(blur: i64, alpha: u32, d: f64) -> u8 {
 /// The alpha `u` columns and `v` rows into the shadow's box.
 priv fn Shadow.at(s: Shadow, u: i64, v: i64) -> u32 {
     if u < 0 - s.blur || v < 0 - s.blur { return 0 }
-    if u < s.radius && v < s.radius { return s.corner[(u + s.blur) * (s.radius + s.blur) + v + s.blur].to_u32() }
-    s.edge[std.num.min(std.num.min(u, v), s.blur) + s.blur].to_u32()
+    if u < s.radius && v < s.radius { return s.corner[((u + s.blur) * (s.radius + s.blur) + v + s.blur).to_u64()].to_u32() }
+    s.edge[(std.num.min(std.num.min(u, v), s.blur) + s.blur).to_u64()].to_u32()
 }
 
 /// Paints the shadow `r` throws, but not under what `r` itself will cover.

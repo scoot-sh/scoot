@@ -9,8 +9,44 @@ struct Stage {
     clock: scootui.draw.clock.Clock
     card: scootui.draw.card.Card
     has_card: bool
-    screen: Option<scootui.draw.screen.Screen>
+    /// The output fitted last, if any.
+    screens: Vec<scootui.draw.screen.Screen>
     out: Vec<u8>
+}
+
+/// Opens the font again: which of its weights are wanted depends on the look.
+fn Stage.open_font(mut s: Stage) needs { std.sys.Fs, std.sys.Stdio } {
+    let dark = scootui.draw.geom.Light.new().is_dark(s.kit.look.background)
+    s.kit.text = if s.font == "-" { scootui.draw.text.Text.none() } else {
+        try { scootui.draw.text.Text.open(s.font, dark)? } catch { scootui.draw.font.Unusable { why } => { std.sys.Stdio.eprintln(why); scootui.draw.text.Text.none() } }
+    }
+}
+
+fn Stage.paint(mut s: Stage, now: u64, owes: scootui.draw.screen.Owes) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if s.screens.len() == 0 { return }
+    for which: u64 in 0..2 {
+        if s.screens[0].bands[which].rect.is_empty() { continue }
+        let card: Option<view scootui.draw.card.Card> = if s.has_card { .Some(s.card) } else { .None }
+        let painted = s.screens[0].paint(which, owes, mut s.kit, s.clock, card, now)
+        head(mut s.out, s.screens[0].bands[which].rect, painted.damage, if painted.wake is .Some(ms) { ms.to_i64() } else { -1 })
+        give(s.out)?
+        give(s.screens[0].bands[which].layer.pixels)?
+    }
+}
+
+fn local(w: Vec<str>) -> scootui.draw.clock.Local {
+    scootui.draw.clock.Local { hour: number(w[2]).to_u8(), minute: number(w[3]).to_u8(), weekday: number(w[4]).to_u8(), month: number(w[5]).to_u8(), day: number(w[6]).to_u8() }
+}
+
+fn state(name: str) -> scootui.draw.card.State {
+    match name { "Idle" => .Idle, "Typing" => .Typing, "Checking" => .Checking, "Failed" => .Failed, "Lockout" => .Lockout, _ => .Disabled }
+}
+
+fn row(w: Vec<str>) -> scootui.draw.card.Row {
+    if w[1] == "Empty" { return .Empty }
+    if w[1] == "Lockout" { return .Lockout { left_ms: number(w[2]).to_u64(), pam: if w[3] == "-" { .None } else { .Some(std.text.replace(w[3], "|", "\n")) } } }
+    let kind: scootui.draw.card.Kind = match w[1] { "Info" => .Info, "Hint" => .Hint, "Warning" => .Warning, _ => .Error }
+    .Line { kind, text: std.text.replace(w[2], "|", "\n") }
 }
 
 fn number(word: str) -> i64 { std.num.parse_i64(word) ?? 0 }
@@ -42,23 +78,46 @@ fn give(bytes: Vec<u8>) needs { std.sys.Stdio } fails { std.sys.IoError } { let 
 
 fn Stage.line(mut s: Stage, w: Vec<str>, rounds: i64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     match w[0] {
-        "look" => s.kit.look = if w[1] == "-" { scootui.draw.look.Look.default() } else { scootui.draw.look.Look.parse(std.sys.Fs.read(w[1])?).look }
-        "contrast" => s.kit.look = s.kit.look.clone().contrasted()
+        "look" => {
+            s.kit.look = if w[1] == "-" { scootui.draw.look.Look.default() } else { scootui.draw.look.Look.parse(std.sys.Fs.read(w[1])?).look }
+            s.open_font()
+        }
+        "contrast" => {
+            s.kit.look = s.kit.look.clone().contrasted()
+            s.open_font()
+        }
+        "font" => {
+            s.font = w[1].clone()
+            s.open_font()
+        }
+        "time" => { let _ = s.clock.set(local(w), if w[7] == "12" { .H12 } else { .H24 }) }
+        "who" => s.card.name = w[1].clone()
+        "card" => s.has_card = w[1] == "1"
+        "state" => {
+            s.card.state = state(w[1])
+            s.card.elapsed_ms = number(w[2]).to_u64()
+        }
+        "mask" => s.card.mask = scootui.line.Mask { chars: number(w[1]).to_u64(), caret: number(w[2]).to_u64(), all: w[3] == "1" }
+        "caps" => s.card.caps_lock = w[1] == "1"
+        "layout" => s.card.layout = if w[1] == "-" { "" } else { w[1].clone() }
+        "row" => s.card.row = row(w)
+        "paint" => s.paint(number(w[1]).to_u64(), scootui.draw.screen.Owes { clock: w[2] == "1", card: w[3] == "1" })?
         "noise" => s.picture = .Some(noise(number(w[1]).to_u32(), number(w[2]).to_u32(), number(w[3]).to_u32()))
         "picture" => s.picture = .None
         "fit" => {
-            s.screen = .Some(scootui.draw.screen.Screen.fit(number(w[1]), number(w[2]), number(w[3]), mut s.kit, s.picture))
+            s.screens.clear()
+            s.screens.push(scootui.draw.screen.Screen.fit(number(w[1]), number(w[2]), number(w[3]), mut s.kit, s.picture))
         }
         "strip" => {
-            let .Some(screen) = s.screen else { return }
-            let (width, height) = (screen.place.width, screen.place.height)
+            if s.screens.len() == 0 { return }
+            let (width, height) = (s.screens[0].place.width, s.screens[0].place.height)
             let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: width, h: height }
             head(mut s.out, whole, scootui.draw.geom.NONE, -1)
             give(s.out)?
             let y: i64 = 0
             while y < height {
                 let next = std.num.min(y + 64, height)
-                screen.strip(s.picture, y, next, mut s.out)
+                s.screens[0].strip(s.picture, y, next, mut s.out)
                 give(s.out)?
                 y = next
             }
@@ -82,7 +141,7 @@ fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoErr
         clock: scootui.draw.clock.Clock.new(),
         card: scootui.draw.card.Card { name: "steve", state: .Idle, mask: scootui.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
         has_card: true,
-        screen: .None,
+        screens: [],
         out: [],
     }
     for line in std.text.lines(std.text.from_utf8_lossy(script)) {

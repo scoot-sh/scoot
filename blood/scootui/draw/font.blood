@@ -182,7 +182,7 @@ pub fn File.advance_delta(f: File, id: u64, coords: [i64]) -> Option<f32> {
         let n: u64 = 0
         for i in 0..size { n = n << 8 | f.u8(entry + i).to_u64() }
         let bits = (form & 15).to_u32() + 1
-        (n >> bits, n & ((1 << bits) - 1))
+        (n >> bits, n & (1u64 << bits) - 1)
     }
     .Some(f.delta(f.hvar.at + f.u32(f.hvar.at + 4), outer, inner, coords))
 }
