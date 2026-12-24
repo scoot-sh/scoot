@@ -4,7 +4,7 @@ import os, subprocess, sys, time
 
 DIR = sys.argv[1]
 S, H, L, D, T, P, C, J, O, M = "sheet", "sheet_hand", "sheet_plan", "slide", "tip", "pops", "sheet_paint", "network_join", "toast", "tray_menu"
-K = "../scootkit/depth"
+K, W, Y = "../scootkit/depth", "../scootkit/wire", "../scootkit/sys"
 PLANTS = [
     (S, "if s.rows.len() >= MAX_ROWS || from >= MAX_WORDS", "if s.rows.len() > MAX_ROWS || from >= MAX_WORDS"),
     (S, "scootkit.text.whole(s.words, std.num.min(s.words.len(), MAX_WORDS), s.words.len())", "std.num.min(s.words.len(), MAX_WORDS)"),
@@ -59,6 +59,15 @@ PLANTS = [
     (K, "            under = next\n", ""),
     (K, "if x >= inside.lo && x < inside.hi { x = inside.hi }", "if x >= inside.lo && x <= inside.hi { x = inside.hi + 1 }"),
     (K, "std.num.min(whole.lo, t.span.hi) {", "std.num.min(whole.lo - 1, t.span.hi) {"),
+    (W, "{ passing[done + n].at } else { length }", "{ length } else { length }"),
+    (W, "if p.whose == .Given { std", "if true { std"),
+    (W, "if p.whose == .Given { std", "if false { std"),
+    (W, "        w.along.clear()\n        for i", "        for i"),
+    (W, "            w.along.clear()\n        } else", "        } else"),
+    (W, "        done += n\n", ""),
+    (W, "whose: .Lent })\n    w.flush()?", "whose: .Lent })"),
+    (Y, "m.control.put_u64_le(0, 16 + n * 4)", "m.control.put_u64_le(0, 20)"),
+    (Y, "16 + (n + 1) / 2 * 8", "16 + n / 2 * 8"),
 ]
 only, seen, missed, other = os.environ.get("NUMBERS", "").split(), 0, [], []
 for i, (name, old, new) in enumerate(PLANTS):
@@ -72,9 +81,9 @@ for i, (name, old, new) in enumerate(PLANTS):
     open(path, "w").write(whole.replace(old, new))
     t = time.time()
     failed, refused = [], ""
-    package = "scootkit" if name == K else "scootbar"
+    package = "scootkit" if name.startswith("../scootkit/") else "scootbar"
     try:
-        for tests in {S: ["scootbar.sheet"], H: ["scootbar.sheet"], L: ["scootbar.sheet"], D: ["scootbar.slide", "scootbar.pops"], J: ["scootbar.network"], O: ["scootbar.toast"], K: ["scootkit.depth"]}.get(name, [f"scootbar.{name}"]):
+        for tests in {S: ["scootbar.sheet"], H: ["scootbar.sheet"], L: ["scootbar.sheet"], D: ["scootbar.slide", "scootbar.pops"], J: ["scootbar.network"], O: ["scootbar.toast"], K: ["scootkit.depth"], W: ["scootkit.wire"], Y: ["scootkit.wire"]}.get(name, [f"scootbar.{name}"]):
             p = subprocess.run(["timeout", "150", "blood", "test", ".", "-k", tests, "--timeout", "20"], cwd=f"{DIR}/{package}", capture_output=True, text=True)
             out = p.stdout + p.stderr
             failed += [l for l in out.splitlines() if l.startswith(package + ".") and "native" in l]

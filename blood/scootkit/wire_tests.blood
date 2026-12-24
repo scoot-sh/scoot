@@ -120,3 +120,54 @@ test "a connection that is lost closes what was given to it" {
         assert (mark_of(raw) ?? 1000) == 1000
     }
 }
+
+/// Takes in `want` bytes, a few at a time: how many of them were not `fill`, and
+/// how many descriptors came.
+priv fn slowly(fd: i32, want: u64, fill: u8) -> (u64, u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let mail = scootkit.sys.Message.new()
+    mail.keep()
+    let room: Vec<u8> = Vec.zeroed_u8(3000)
+    let (at, odd, came): (u64, u64, u64) = (0, 0, 0)
+    while at < want {
+        let ready = std.os.poll_batch(fd, 1)
+        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 3000) ?? 0) == 0 { return (want - at, came) }
+        let n = mail.receive(fd, mut room) ?? 0
+        for b in room.view_range(0, n) { if b != fill { odd += 1 } }
+        at += n
+        loop {
+            let got = mail.descriptor()
+            if got < 0 { break }
+            std.os.close_quiet(std.os.from_raw(got))
+            came += 1
+        }
+    }
+    (odd, came)
+}
+
+test "a socket that takes a part at a time gets each descriptor once" {
+    provide { std.os.Libc, scootkit.sys.Sys, std.tasks.PoolTasks } {
+        let both: [u8; 8] = [0; 8]
+        // SOCK_STREAM: what is sent runs together.
+        let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
+        let (a, b) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+        defer std.os.close_quiet(std.os.from_raw(a))
+        defer std.os.close_quiet(std.os.from_raw(b))
+        let w = Wire.new(a)
+        // Far more than a socket holds, of one and the same byte.
+        for i: u64 in 0..3 {
+            w.start = w.out.len()
+            for _ in 0..200_000 { w.out.push_u32_le(0x07070707) }
+            w.passing.push(Passed { fd: std.os.into_raw(marked(i)?), at: w.start, whose: .Given })
+        }
+        let want = w.out.len()
+        let (odd, came): (u64, u64) = (99, 99)
+        scope {
+            let reader = fork { slowly(b, want, 7) }
+            w.flush() ?? ()
+            let (o, c) = std.tasks.Task.join_ok(move reader)
+            odd = o
+            came = c
+        }
+        assert odd == 0 && came == 3
+    }
+}

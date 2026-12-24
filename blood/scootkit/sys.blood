@@ -3,7 +3,7 @@
 /// through `std.os`.
 namespace scootkit.sys
 
-pub extern service Sys {
+pub shareable extern service Sys {
     /// Called with a length of 0, for the address it returns: the one way to
     /// put a buffer's address in a `msghdr` without C of our own.
     fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"

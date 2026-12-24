@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# wifi.sh OUT RUST_BAR BLOOD_BAR SCOOT: the network popup of both bars on made-up
+# WiFi (air.py), by popups.py. Needs sudo for a kernel module and two network
+# namespaces, both gone at the end; the machine's own network is never touched.
+# iw, wpa_supplicant and hostapd come from nixpkgs unless they are on PATH.
+set -eu
+at=$(cd "$(dirname "$0")"; pwd)
+command -v iw hostapd wpa_supplicant > /dev/null || exec nix shell nixpkgs#iw nixpkgs#hostapd nixpkgs#wpa_supplicant nixpkgs#python3 -c "$0" "$@"
+if grep -q '^mac80211_hwsim ' /proc/modules; then echo "someone uses mac80211_hwsim already"; exit 1; fi
+root() { sudo -n env PATH="$PATH" "$@"; }
+air() { root python3 "$at/air.py" "$@"; }
+end() { air down || true; root modprobe -r mac80211_hwsim; }
+trap end EXIT
+root modprobe mac80211_hwsim radios=0
+air up
+root ip netns exec blood-air-bar sudo -n -u "$(id -un)" env PATH="$PATH" HOME="$HOME" SCALES="${SCALES:-1 1.5 2}" BARS="${BARS:-rust blood again}" ${FONT:+FONT="$FONT"} PYTHONDONTWRITEBYTECODE=1 AIR=1 python3 "$at/popups.py" "$@" wifi
