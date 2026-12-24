@@ -162,6 +162,23 @@ pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config) needs { std.sys
     m.open(c)
 }
 
+/// Shows what each knows in the clothes `c` has for it. Nothing is started, asked or
+/// left: a look says only how things look, and its reader refuses all else.
+pub fn Modules.wear(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    m.volume.settings = c.volume.clone()
+    m.microphone.settings = c.microphone.clone()
+    m.tick(c)
+    m.look_at_levels(c)
+    if m.runs(.Network) { m.look_at_network(c) }
+    let all: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
+    for w in all { if m.runs(w.module()) { m.look_at_bus(w, c) } }
+    if m.runs(.Power) { m.look_at_power(c) }
+    m.look_at_looks(c)
+    m.look_at_scripts(c)
+}
+
+priv fn Modules.runs(m: Modules, who: scootbar.module.Module) -> bool { m.placed.any { p => p.module == who } }
+
 pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     for e in mut m.scripts { e.close() }
     m.scripts.clear()

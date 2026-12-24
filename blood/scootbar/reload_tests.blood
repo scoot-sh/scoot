@@ -16,3 +16,28 @@ test "a font that was named is used or refused by name, and a pipe holds nobody 
         }?
     }
 }
+
+test "a look dresses what runs and starts nothing, with a module missing too" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let bar = "left = ['clock', 'brightness', 'volume', 'run']\n[clock]\nformat = 'x'\n[brightness]\ndevice = 'none such'\n[exec.run]\ncommand = ['sleep', '60']\n"
+        let mods = scootbar.modules.Modules.new(-1)
+        let plain = scootbar.config.parse(std.bytes.of_str(bar))?
+        mods.open(plain)
+        mods.tick(plain)
+        assert mods.missing.has(.Brightness)
+        let (runs, waits) = (mods.scripts[0].fds(), mods.volume.source_fd())
+        mods.news = scootbar.module.Set.none()
+        let worn = scootbar.config.parse(std.bytes.of_str(bar.replace("format = 'x'", "format = 'x'\nicon = 'c'").replace("[exec", "[volume]\nicon = 'v'\n[exec")))?
+        mods.wear(worn)
+        assert mods.scripts[0].fds() == runs && mods.volume.source_fd() == waits && mods.missing.has(.Brightness)
+        let (v, c): (u32, u32) = ('v', 'c')
+        assert mods.volume.settings.icon == v && mods.news.has(.Clock) && !mods.news.has(.Brightness)
+        mods.load(.Clock)
+        assert mods.view.icon == c
+        // Only what looks different is news.
+        mods.news = scootbar.module.Set.none()
+        mods.wear(worn)
+        assert mods.news.empty()
+        mods.close()
+    }
+}

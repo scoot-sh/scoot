@@ -380,7 +380,33 @@ def restyled(r):
     r.step("and open")
 
 
-SCENES = dict(volume=volume, power=power, tray=tray, tips=tips, toasts=toasts, looks=looks, restyled=restyled)
+def kept(r):
+    """Looks put on over an open popup, on a bar that lacks one of its modules and
+    runs a command of its own."""
+    more = SOUND + '[brightness]\ndevice = "none such"\n[exec.run]\ncommand = ["sh", "-c", "echo x >> @RUN/started; echo runs; exec sleep 60"]\n[look]\nlayer = "@RUN/worn.toml"\n'
+    open(r.dir + "/worn.toml", "w").close()
+    r.config(config('["volume", "brightness", "run"]', more=more))
+    r.play_sound()
+    r.start()
+    r.click("volume", "right")
+    r.key("Down")
+    r.step("a popup without a look")
+    for look in ("afterglow", "linen", "linen", "afterglow"):
+        r.wear(look)
+        r.ask("reload", "--look")
+        r.step(f"in {look}", 0.6)
+        r.write(f"started {len(open(r.dir + '/started').readlines())}")
+    r.away()
+    r.key("Down", "Return")
+    r.step("a key still mutes")
+    x, low, _ = r.module("volume")
+    r.scoot("pointer", "move", x, low + 60)
+    r.step("the pointer on it")
+    r.key("Escape")
+    r.step("and closed")
+
+
+SCENES = dict(kept=kept, volume=volume, power=power, tray=tray, tips=tips, toasts=toasts, looks=looks, restyled=restyled)
 if "AIR" in os.environ:
     from popup_wifi import wifi
     SCENES["wifi"] = wifi

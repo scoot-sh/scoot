@@ -57,7 +57,8 @@ END
   scootlaunch --looks > "$out/looks-open.log" 2>&1 & p=$!; mine+=($p); sleep 4
   n=$((n + 1)); wear linen; shot "$n-linen-open"
   for p in "${mine[@]}"; do [ -r "/proc/$p/smaps_rollup" ] && echo "$(ps -o comm= -p "$p") $(awk '/^Pss:/ { print $2 }' "/proc/$p/smaps_rollup") KB"; done > "$out/memory"
-  say key Escape; sleep .5; notes dismiss --all; sleep 1; unset 'mine[-1]'
+  # A popup that is still open is toggled away; one the look closed would open.
+  say key Escape; sleep .5; notes dismiss --all; scootbar msg hide >> "$out/said" 2>&1; sleep .3; scootbar msg show >> "$out/said" 2>&1; sleep 1; unset 'mine[-1]'
   shot 9-end
   for p in "${mine[@]}"; do kill -0 "$p" 2> /dev/null && echo "$(ps -o comm= -p "$p") lives" || echo "$p ended"; done > "$out/lives"
   exit 0
