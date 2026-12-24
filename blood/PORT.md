@@ -74,10 +74,10 @@ and notifications wear looks (`WEAR.md`).
 | exec, push, button | done |
 | bell | done |
 | power | done, against a pretended logind only |
-| looks | done but for its popup (`WEAR.md`) |
+| looks | done (`WEAR.md`) |
 | tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no SVG icon |
 
-Popups, tooltips, tray menus and toasts are done (`POPUPS.md`), but for the looks popup.
+Popups, tooltips, tray menus and toasts are done (`POPUPS.md`).
 Also to do: the `daemon` flags, flake wiring, CI path filter, docs. The bar's shape, what
 is proven of it and what it costs: `BAR.md`.
 
