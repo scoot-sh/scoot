@@ -20,55 +20,48 @@ const STEP: u64 = 16_000_000
 const ALWAYS: u64 = 6
 const ALL: u64 = 11
 
-pub struct Glide {
-    priv shift: Option<scoot_look.Shift> = .None
-    priv now: Vec<scoot_look.Paint> = []
-    priv goal: Option<Theme> = .None
-    priv fade: Option<scootkit.ease.Fade> = .None
-    priv start: u64 = 0
-}
+/// All that a fade has, which nothing has at rest.
+priv struct Way { shift: scoot_look.Shift, now: Vec<scoot_look.Paint>, goal: Theme, fade: scootkit.ease.Fade, start: u64 }
+
+pub struct Glide { priv way: Option<Way> = .None }
 
 pub fn Glide.rest() -> Glide { Glide {} }
 
-pub fn Glide.moving(g: Glide) -> bool { g.shift is .Some(_) }
+pub fn Glide.moving(g: Glide) -> bool { g.way is .Some(_) }
 
 /// What the bar does when `from` is on it, the config says `to` and the change
 /// is to take `fade`: the colors to start with. One in the middle of another
 /// goes on from what is seen.
 pub fn Glide.turn(mut g: Glide, from: Theme, to: Theme, fade: Option<scootkit.ease.Fade>, now: u64) -> Theme {
-    g.shift = .None
-    g.goal = .Some(to)
-    if fade is .None { return to }
+    g.way = .None
+    let .Some(f) = fade else { return to }
     // The states' colors are drawn once any is set: they fade between two looks
     // that have them, and are the new ones at once if only one has.
     let both = from.state.any() && to.state.any()
     let (old, new) = (paints(from), paints(to))
     if !both { for i in ALWAYS..ALL { old[i] = new[i] } }
-    g.shift = scoot_look.Shift.new(old, new)
-    if g.shift is .None { return to }
-    g.now = old
-    g.fade = fade
-    g.start = now
-    g.shown()
+    let .Some(shift) = scoot_look.Shift.new(old, new) else { return to }
+    let w = Way { shift, now: old, goal: to, fade: f, start: now }
+    let first = w.shown()
+    g.way = .Some(w)
+    first
 }
 
 /// The next colors to show; none when nothing moves.
 @budget(max_heap_allocs: 0)
 pub fn Glide.step(mut g: Glide, now: u64) -> Option<Theme> {
-    if !g.moving() { return .None }
-    if now >= g.end() {
-        g.shift = .None
-        return g.goal
-    }
-    let part = if g.fade is .Some(f) { f.at(now - std.num.min(g.start, now)) } else { 1.0 }
-    if g.shift is .Some(shift) { shift.at(part, mut g.now) }
-    .Some(g.shown())
+    let .Some(w) = std.mem.replace(mut g.way, .None) else { return .None }
+    if now >= w.end() { return .Some(w.goal) }
+    w.shift.at(w.fade.at(now - std.num.min(w.start, now)), mut w.now)
+    let t = w.shown()
+    g.way = .Some(move w)
+    .Some(t)
 }
 
-priv fn Glide.end(g: Glide) -> u64 { g.start + (if g.fade is .Some(f) { f.ms().to_u64() } else { 0 }) * 1_000_000 }
+priv fn Way.end(w: Way) -> u64 { w.start + w.fade.ms().to_u64() * 1_000_000 }
 
 /// When to step again: the last time is when it ends, not a step later.
-pub fn Glide.next(g: Glide, now: u64) -> Option<u64> { if g.moving() { .Some(std.num.min(now + STEP, std.num.max(g.end(), now))) } else { .None } }
+pub fn Glide.next(g: Glide, now: u64) -> Option<u64> { if g.way is .Some(w) { .Some(std.num.min(now + STEP, std.num.max(w.end(), now))) } else { .None } }
 
 priv fn tint(color: scootkit.tile.Color, alpha: u32) -> scootbar.chrome.Tint { scootbar.chrome.Tint { color, alpha } }
 
@@ -86,14 +79,13 @@ priv fn paints(t: Theme) -> Vec<scoot_look.Paint> {
     ]
 }
 
-priv fn Glide.color(g: Glide, i: u64) -> scootkit.tile.Color { scootkit.tile.Color { r: g.now[i].color.r, g: g.now[i].color.g, b: g.now[i].color.b } }
+priv fn Way.color(w: Way, i: u64) -> scootkit.tile.Color { scootkit.tile.Color { r: w.now[i].color.r, g: w.now[i].color.g, b: w.now[i].color.b } }
 
-priv fn Glide.tint(g: Glide, i: u64) -> Option<scootbar.chrome.Tint> { .Some(scootbar.chrome.Tint { color: g.color(i), alpha: g.now[i].alpha.to_u32() }) }
+priv fn Way.tint(w: Way, i: u64) -> Option<scootbar.chrome.Tint> { .Some(scootbar.chrome.Tint { color: w.color(i), alpha: w.now[i].alpha.to_u32() }) }
 
-priv fn Glide.shown(g: Glide) -> Theme {
-    let ladder = g.goal is .Some(to) && to.state.any()
+priv fn Way.shown(w: Way) -> Theme {
     Theme {
-        background: g.color(0), foreground: g.color(1), accent: g.color(2), hover: .Some(g.color(3)), dim: g.color(4), urgent: g.color(5),
-        state: if ladder { scootbar.chrome.States { hover: g.tint(6), pressed: g.tint(7), selected: g.tint(8), hairline: g.tint(9), highlight: g.tint(10) } } else { scootbar.chrome.States {} },
+        background: w.color(0), foreground: w.color(1), accent: w.color(2), hover: .Some(w.color(3)), dim: w.color(4), urgent: w.color(5),
+        state: if w.goal.state.any() { scootbar.chrome.States { hover: w.tint(6), pressed: w.tint(7), selected: w.tint(8), hairline: w.tint(9), highlight: w.tint(10) } } else { scootbar.chrome.States {} },
     }
 }

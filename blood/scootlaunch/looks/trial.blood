@@ -11,24 +11,26 @@ priv const MAX_SAID: u64 = 512
 pub struct Wish {
     /// What the desktop wears now.
     pub worn: Option<Choice> = .None
-    want: Option<Choice> = .None
-    since: u64 = 0
+    want: Option<Want> = .None
 }
 
+/// A choice, and since when it is the one in focus.
+priv struct Want { choice: Choice, since: u64 }
+
 pub fn Wish.focus(mut w: Wish, c: Choice, now: u64) {
-    if w.want is .Some(had) && had == c { return }
-    w.want = .Some(c.clone())
-    w.since = now
+    if w.want is .Some(had) && had.choice == c { return }
+    w.want = .Some(Want { choice: c.clone(), since: now })
 }
 
 /// What to try now, if it is time and not worn already.
 pub fn Wish.due(mut w: Wish, now: u64) -> Option<Choice> {
-    if w.want is .None || now < w.since + SETTLE_NS { return .None }
-    let c = std.mem.replace(mut w.want, .None)
+    if w.at() is .Some(at) && now < at { return .None }
+    let .Some(had) = std.mem.replace(mut w.want, .None) else { return .None }
+    let c = Option.Some(had.choice)
     if c == w.worn { .None } else { c }
 }
 
-pub fn Wish.at(w: Wish) -> Option<u64> { if w.want is .Some(_) { .Some(w.since + SETTLE_NS) } else { .None } }
+pub fn Wish.at(w: Wish) -> Option<u64> { if w.want is .Some(had) { .Some(had.since + SETTLE_NS) } else { .None } }
 
 /// The command that applies a look. A trial is held to the state it knows of, so
 /// that it never undoes what somebody else applied since.

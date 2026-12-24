@@ -28,6 +28,19 @@ test "a fade starts from what is seen, steps every frame and ends on time" {
     assert now == 1100 * MS && steps == 7 && last == 30 && !g.moving() && g.step(now) is .None
 }
 
+test "every color starts as itself and in its own place" {
+    let from = Theme { hover: .Some(c(1)), accent: c(2), dim: c(3), urgent: c(4), state: ladder_of(10), ..theme(5, 200) }
+    let to = Theme { hover: .Some(c(91)), accent: c(92), dim: c(93), urgent: c(94), state: ladder_of(110), ..theme(95, 210) }
+    let g = Glide.rest()
+    assert g.turn(from, to, hundred(), 0) == from
+}
+
+priv fn ladder_of(v: u8) -> scootbar.chrome.States {
+    scootbar.chrome.States { hover: one(v), pressed: one(v + 1), selected: one(v + 2), hairline: one(v + 3), highlight: one(v + 4) }
+}
+
+priv fn one(v: u8) -> Option<scootbar.chrome.Tint> { .Some(scootbar.chrome.Tint { color: c(v), alpha: v.to_u32() }) }
+
 test "the end is exactly what the config says" {
     let g = Glide.rest()
     let to = Theme { state: ladder(9), ..theme(30, 220) }

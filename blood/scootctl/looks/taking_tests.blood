@@ -52,6 +52,7 @@ priv fn taken(bytes: [u8]) -> str {
 test "a tar file gives its files and nothing that climbs, points or runs" {
     assert taken(packed([])) == "look.toml"
     assert taken(packed([("./fonts/", '5'), ("fonts/a.ttf", '0'), ("preview.png", '0')])) == "fonts/a.ttf look.toml preview.png"
+    assert taken(packed([("fonts\\a.ttf", '0')])) == "fonts/a.ttf look.toml"
     for name in ["../evil.png", "/evil.png", "fonts/../../a.ttf", "fonts\\..\\..\\a.ttf", "..\\evil.png", "fonts//a.ttf", "run.sh", "src/a.png", "look.toml", "./look.toml"] {
         assert taken(packed([(name.clone(), '0')])).starts_with("refused: ")
     }
