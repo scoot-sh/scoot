@@ -48,7 +48,7 @@ alone, so it can be done, in this order: generated protocol code, a headless
 scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU. Done
 up to `--tty`, which has only met a pretended machine (`SEAT.md`), and the GPU was only
-tried in software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
+tried in software and on a pretended card (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
 capture, several outputs and the lock run headless (`SESSION.md`), and so do motion,
 looks and ten smaller protocols (`MOTION.md`), and X11 programs (`XWAYLAND.md`).
 

@@ -102,7 +102,7 @@ def steps(w):
         if w.direct: frames += [p['FB_ID'] for p in w.screen()[1]['planes'] if p['type'] == 2]
     if len(frames) == 2 and frames[0] == frames[1]: w.wrong.append('the pointer was drawn anew in the buffer that the screen reads')
     # What a client captures, without a screenshot before that would bring memory up to date.
-    a.attach(c.buffer(500, 700, 0xff10d0f0), 0, 0); a.damage(0, 0, 9999, 9999); a.commit(); c.sync(); w.still(60); now = captured(w, c); yield 'captured'
+    b.attach(c.buffer(500, 700, 0xff10d0f0), 0, 0); b.damage(0, 0, 9999, 9999); b.commit(); c.sync(); w.still(60); now = captured(w, c); yield 'captured'
     p2 = w.screen()[0]; far = apart(now, p2)
     if far[1] > 3: w.wrong.append(f'a capture is not what the screen shows: {far[0]} by {far[1]}')
     w.act('focus-column-left'); yield 'scrolled'

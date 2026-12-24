@@ -89,7 +89,40 @@ it with a seat of its own, away from the machine's. `bench/vkms-see.py` reads th
 framebuffers as another program would and puts them together; the sum that the kernel makes
 of what it sends to the screen must agree with that.
 
-SCANOUT_RESULTS
+| On vkms, 1024 by 768 | Result |
+| --- | --- |
+| Moments of windows, a dma-buf, the pointer, a capture, scrolling, fullscreen | kernel, planes and screenshot agree at each; Blood GPU, Blood CPU and Rust CPU: 0 pixels differ |
+| Six buffers of a fullscreen client, a strip over it | the same; each buffer comes back once the next is read, none before |
+| Rust GPU from Blood | at most 1 of 255 apart at scale 1; up to 28 at 1.25, where it filters otherwise |
+| Scale 1.25, corners, glow, shadows at 1.5 | Blood GPU from Blood CPU: 0 differ; Rust CPU: one pixel beside a pointer in the corner, at 1.25 |
+| 13 kinds of refusal, by a shim under the calls, 25 looks each | the picture stays right, and the log says why |
+| A screen that is busy, or a client that leaves | the buffer that is read stays until the next is |
+| 8 rounds of clients coming and going | descriptors (29) and framebuffers (5) stay the same; Rust GPU 42 and 4 |
+
+Two screens (1600x1000 and 1024x768) on the VM's virtio card: 7 steps, Blood GPU from
+CPU 0 differ on both. That card takes no `udmabuf`, from neither compositor.
+
+| Milliseconds of CPU a frame, vkms, medians of 3 at load 17 | Rust CPU | Blood CPU | Rust GPU | Blood GPU |
+| --- | --- | --- | --- | --- |
+| A window that changes | 1.38 | 0.37 | **0.25** | 2.44 |
+| A client's buffer over all of it | 1.72 | 0.48 | 0.23 | **0.12** |
+| The pointer alone | 0.42 | 0.11 | 0.16 | 0.11 |
+
+The "GPU" that draws the 2.44 ms is the CPU. Rust avoids drawing there: see "Missing". Both
+GPU runs take 110 to 157 MB, most of it Mesa's compiler; Blood CPU 13 MB, Rust CPU 18.
+
+**Planted bugs** (`bench/lane-bugs.txt`): 29 of 32 are noticed, 7 of them only after the scenes
+got a client's pointer, a capture, a client that leaves and a test more. The three that are not: a
+refusal that waits a moment before the next way is tried (18; the picture is right), textures
+kept when a screen gets other buffers (23; only the GPU's memory would tell), and release points
+that do not wait for an open drawing (31; a software GPU has none, only the call is tested).
+Refusals found two real bugs on the way: a GPU that broke while a client's buffer was taken in cost
+the client its connection, and one that was reset once was used again.
+
+    CARD=... bash vkms-room.sh ...          # a shell on the card, see its head
+    python3 vkms-screens.py RUST BLOOD [steps full|leaks|cost|refusals|several]
+    REFUSE_SO=... bash lane-plant.sh WORK_DIR
+
 ### What Blood made different
 
 - **The way is a value.** `Give` says client's, drawn or memory, with where the pointer is, and
@@ -130,8 +163,8 @@ cannot be shown directly. HDR and 10-bit planes are not used.
   integers and `texelFetch`, which ES 3 promises, and blends with the fixed
   function, which may round differently. Rust's 1 of 255 is that kind of rounding.
 - Speed, power and memory on a GPU, and what reading back costs there.
-- Losing the GPU (reset, suspend). The code falls back to the CPU; only the
-  "too large" and "will not start" ways were tried.
+- Really losing the GPU (reset, suspend). OpenGL's words for a reset and for no memory were
+  only pretended; the CPU went on with the right picture.
 - Dma-bufs that a real GPU made. Those of `udmabuf` are imported (`DMABUF.md`).
 
 Mesa opens `/dev/dri/card0` by itself when it finds no real GPU. On a machine
