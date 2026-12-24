@@ -3,7 +3,7 @@ Package {
     name: "scoot"
     entry: "scoot.main"
     ffi: Ffi {
-        symbols: ["bind", "chmod", "timerfd_create", "timerfd_settime", "pwrite", "inotify_init1", "inotify_add_watch", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "send", "memmove", "sendmsg", "recvmsg", "memfd_create", "ftruncate", "fcntl", "pread", "poll", "prctl", "setrlimit", "getrlimit", "mmap", "munmap", "memcpy", "sigaction", "_exit", "getsockopt", "socketpair", "sigprocmask", "signalfd", "scoot_sigbus", "xkb_*", "dlopen", "dlsym", "strnlen", "@indirect"]
+        symbols: ["bind", "chmod", "timerfd_create", "timerfd_settime", "pwrite", "inotify_init1", "inotify_add_watch", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "send", "memmove", "sendmsg", "recvmsg", "memfd_create", "ftruncate", "fcntl", "pread", "poll", "prctl", "setrlimit", "getrlimit", "mmap", "munmap", "memcpy", "sigaction", "_exit", "getsockopt", "socketpair", "sigprocmask", "signalfd", "scoot_sigbus", "xkb_*", "dlopen", "dlsym", "strnlen", "@indirect", "ioctl", "close", "scoot_seat_enabled", "scoot_seat_disabled", "scoot_input_open", "scoot_input_close"]
         linux: Link { libs: ["xkbcommon"] }
     }
     deps: [Dep { name: "scoot_core", source: .Path { path: "../scoot-core" } }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_gl", source: .Path { path: "../scoot-gl" }, allow_ffi: true }]

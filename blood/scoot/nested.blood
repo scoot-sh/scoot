@@ -211,7 +211,7 @@ priv fn Nested.pointed(mut n: Nested, e: scootkit.wire.Event) -> Option<scoot.in
         // A scroll without its end is nobody's.
         1 => { n.wheel = scoot.wheel.Wheel {} }
         2 => return .Some(.Point { x: pixels(b), y: pixels(n.wire.word(e, 2)) })
-        3 => if is_button(n.wire.word(e, 2)) { return .Some(.Button { button: n.wire.word(e, 2), down: n.wire.word(e, 3) == 1 }) }
+        3 => if scoot.input.is_button(n.wire.word(e, 2)) { return .Some(.Button { button: n.wire.word(e, 2), down: n.wire.word(e, 3) == 1 }) }
         4 => {
             n.wheel.moved(b, n.wire.word(e, 2).to_i32())
             // Such an old host does not say when a scroll is whole.
@@ -231,9 +231,6 @@ priv fn Nested.pointed(mut n: Nested, e: scootkit.wire.Event) -> Option<scoot.in
 priv fn Nested.rolled(mut n: Nested) -> Option<scoot.input.Input> { if n.wheel.take() is .Some(wheel) { .Some(.Wheel { wheel }) } else { .None } }
 
 priv fn pixels(fixed: u32) -> f64 { fixed.to_i32().to_f64() / 256.0 }
-
-/// Left, right, middle, back and forward.
-priv fn is_button(b: u32) -> bool { b >= 0x110 && b <= 0x112 || b == 0x115 || b == 0x116 }
 
 /// Buffers for frames of another size. What there was stays when that fails.
 pub fn Nested.build(mut n: Nested, width: i64, height: i64) needs { scootkit.sys.Sys, std.os.Libc } fails { std.os.Errno, scootkit.wire.Lost } {

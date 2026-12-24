@@ -9,15 +9,9 @@ test "the flag beats the variable, and a bad variable stops nobody" {
     assert refusal("pixman") == "invalid --renderer: `pixman was renamed to cpu; use cpu, gpu or auto`"
 }
 
-test "nobody gets the GPU unasked but a real screen on a real card" {
+test "nobody gets the GPU unasked" {
     for what in [Use.Headless, Use.Nested, Use.Tty] {
-        assert choose(.Cpu, what, "i915") == .Cpu { reason: .Requested }
-        assert choose(.Gpu, what, "virtio_gpu") == .Try { hardware: false }
+        assert choose(.Cpu, what) == .Cpu { reason: .Requested } && choose(.Gpu, what) == .Gpu
+        assert choose(.Auto, what) is .Cpu { .. }
     }
-    assert choose(.Auto, .Headless, "i915") == .Cpu { reason: .HeadlessReadsBack }
-    assert choose(.Auto, .Nested, "i915") == .Cpu { reason: .NestedUnmeasured }
-    assert choose(.Auto, .Tty, "virtio_gpu") == .Cpu { reason: .VirtualGpu }
-    assert choose(.Auto, .Tty, "ast") == .Cpu { reason: .DisplayOnly }
-    assert choose(.Auto, .Tty, "i915") == .Try { hardware: true }
-    assert is_software("llvmpipe (LLVM 21.1, 128 bits)") && is_software("Software Rasterizer") && !is_software("Mali-G610")
 }

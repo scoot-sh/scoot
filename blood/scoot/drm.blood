@@ -1,0 +1,209 @@
+/// The kernel's side of a screen: connectors, sizes and dumb buffers, by the
+/// ioctls every driver has. Decides nothing; see `monitor`.
+namespace scoot.drm
+
+pub extern service Kernel {
+    fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
+}
+
+/// Memory that the kernel and C libraries read and fill by address.
+pub struct Page { pub at: u64, priv size: u64 }
+
+pub fn Page.new(size: u64) -> Page needs { scoot.sys.Sys } fails { std.os.Errno } {
+    let at = scoot.sys.Sys.mmap(0, std.ffi.CSize.from_u64(size), 3, 0x22, -1, 0).raw()
+    if at == 0 || at == 0xffff_ffff_ffff_ffff { fail std.os.Errno { code: std.os.ENOMEM } }
+    Page { at, size }
+}
+
+pub fn Page.put(mut p: Page, at: u64, data: [u8]) needs { scootkit.sys.Sys } {
+    assert at <= p.size && data.len() <= p.size - at
+    let _ = scootkit.sys.Sys.memcpy(p.at + at, data)
+}
+
+pub fn Page.get(p: Page, at: u64, mut into: [u8]) needs { scoot.sys.Sys } {
+    assert at <= p.size && into.len() <= p.size - at
+    let n = into.len()
+    let _ = scoot.sys.Sys.move_bytes(mut into, p.at + at, std.ffi.CSize.from_u64(n))
+}
+
+pub fn Page.u32(p: Page, at: u64) -> u32 needs { scoot.sys.Sys } {
+    let four: [u8; 4] = [0; 4]
+    p.get(at, mut four)
+    std.bytes.load_u32_le(four, 0)
+}
+
+pub fn Page.drop(p: Page) needs { scoot.sys.Sys } { let _ = scoot.sys.Sys.munmap(p.at, std.ffi.CSize.from_u64(p.size)) }
+
+// Request numbers: 0xc000_0000 (reads and writes) | size << 16 | 'd' << 8 | n.
+const VERSION: u64 = 0xc040_6400
+const RESOURCES: u64 = 0xc040_64a0
+const SET_CRTC: u64 = 0xc068_64a2
+const ENCODER: u64 = 0xc014_64a6
+const CONNECTOR: u64 = 0xc050_64a7
+const ADD_FB: u64 = 0xc01c_64ae
+const REMOVE_FB: u64 = 0xc004_64af
+const FLIP: u64 = 0xc018_64b0
+const CREATE_DUMB: u64 = 0xc020_64b2
+const MAP_DUMB: u64 = 0xc010_64b3
+const DESTROY_DUMB: u64 = 0xc004_64b4
+
+/// `struct drm_mode_modeinfo`.
+const MODE: u64 = 68
+/// Lists are read into the page from here, each with this much room.
+const LISTS: u64 = 4096
+const ROOM: u64 = 16_384
+const PAGE: u64 = 86_016
+
+/// Something plugged in that can be driven.
+pub struct Screen { pub at: scoot.monitor.Plugged, pub controller: u32, pub name: str, priv mode: Vec<u8> }
+
+/// A buffer the screen can read and the CPU can write.
+@derive(Copy)
+pub struct Dumb { pub frame: u32 = 0, handle: u32 = 0, pub pitch: u32 = 0, at: u64 = 0, size: u64 = 0 }
+
+pub struct Card { pub fd: i32, page: Page }
+
+pub fn Card.new(fd: i32) -> Card needs { scoot.sys.Sys } fails { std.os.Errno } { Card { fd, page: Page.new(PAGE)? } }
+
+/// Asks with `words` as the request's structure; the answer is in the page.
+priv fn Card.ask(mut c: Card, request: u64, words: [u32]) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+    let bytes: Vec<u8> = []
+    for w in words { bytes.push_u32_le(w) }
+    c.page.put(0, bytes)
+    while true {
+        try { let _ = Kernel.ioctl(c.fd, request, c.page.at)?; return } catch { std.os.Errno { code } => if code != std.os.EINTR { fail std.os.Errno { code } } }
+    }
+}
+
+/// Where list `i` goes, as the two halves of its address.
+priv fn Card.list(c: Card, i: u64) -> (u32, u32) {
+    let at = c.page.at + LISTS + i * ROOM
+    ((at & 0xffff_ffff).to_u32(), (at >> 32).to_u32())
+}
+
+priv fn Card.listed(c: Card, i: u64, n: u32) -> Vec<u32> needs { scoot.sys.Sys } {
+    let all: Vec<u32> = []
+    for k in 0..std.num.min(n.to_u64(), ROOM / 4) { all.push(c.page.u32(LISTS + i * ROOM + k * 4)) }
+    all
+}
+
+/// What is plugged in, in the kernel's order, at the size `choose` picks.
+/// `fresh` makes the kernel ask the screens, which takes a while.
+pub fn Card.look(mut c: Card, wanted: Option<(u32, u32)>, fresh: bool) -> Vec<Screen> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let most = (ROOM / 4).to_u32()
+    let (a, b) = (c.list(0), c.list(1))
+    // Controllers and connectors; framebuffers and encoders are not asked for.
+    c.ask(RESOURCES, [0, 0, a.0, a.1, b.0, b.1, 0, 0, 0, most, most, 0, 0, 0, 0, 0])?
+    let controllers = c.listed(0, c.page.u32(36))
+    let connectors = c.listed(1, c.page.u32(40))
+    let all: Vec<Screen> = []
+    for id in connectors { if c.screen(id, controllers, wanted, fresh) is .Some(s) { all.push(s) } }
+    all
+}
+
+priv fn Card.screen(mut c: Card, id: u32, controllers: [u32], wanted: Option<(u32, u32)>, fresh: bool) -> Option<Screen> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let (encoders, modes) = (c.list(2), c.list(3))
+    try {
+        // Room for no sizes at all is what makes the kernel look again.
+        if fresh { c.ask(CONNECTOR, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, id, 0, 0, 0, 0, 0, 0, 0])? }
+        c.ask(CONNECTOR, [encoders.0, encoders.1, modes.0, modes.1, 0, 0, 0, 0, (ROOM / MODE).to_u32(), 0, (ROOM / 4).to_u32(), 0, id, 0, 0, 0, 0, 0, 0, 0])?
+    } catch { std.os.Errno { .. } => return .None }
+    // 1 is connected.
+    if c.page.u32(60) != 1 { return .None }
+    let n = std.num.min(c.page.u32(32).to_u64(), ROOM / MODE)
+    let name = "${kind(c.page.u32(52))}-${c.page.u32(56)}"
+    let reaches = c.listed(2, c.page.u32(40))
+    let sizes: Vec<scoot.monitor.Mode> = []
+    for i in 0..n {
+        let at = LISTS + 3 * ROOM + i * MODE
+        sizes.push(scoot.monitor.Mode { width: c.page.u32(at + 4) & 0xffff, height: c.page.u32(at + 12) >> 16, preferred: c.page.u32(at + 32) & 8 != 0 })
+    }
+    let .Some(k) = scoot.monitor.choose(sizes, wanted) else { return .None }
+    let mode = Vec.zeroed_u8(MODE)
+    c.page.get(LISTS + 3 * ROOM + k * MODE, mut mode)
+    let masks: Vec<u32> = []
+    for e in reaches { try { c.ask(ENCODER, [e, 0, 0, 0, 0])?; masks.push(c.page.u32(12)) } catch { std.os.Errno { .. } => {} } }
+    let .Some(controller) = scoot.monitor.controller(controllers, masks) else { return .None }
+    .Some(Screen { at: scoot.monitor.Plugged { connector: id, width: sizes[k].width, height: sizes[k].height }, controller, name, mode })
+}
+
+/// As the kernel's own names have it.
+priv fn kind(n: u32) -> str {
+    let all = ["Unknown", "VGA", "DVI-I", "DVI-D", "DVI-A", "Composite", "SVIDEO", "LVDS", "Component", "DIN", "DP", "HDMI-A", "HDMI-B", "TV", "eDP", "Virtual", "DSI", "DPI", "Writeback", "SPI", "USB"]
+    if n.to_u64() < all.len() { all[n.to_u64()].clone() } else { "Unknown" }
+}
+
+pub fn Card.driver(mut c: Card) -> str needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let a = c.list(0)
+    try { c.ask(VERSION, [0, 0, 0, 0, 64, 0, a.0, a.1, 0, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => return "" }
+    let name = Vec.zeroed_u8(std.num.min(c.page.u32(16).to_u64(), 64))
+    c.page.get(LISTS, mut name)
+    std.text.from_utf8_lossy(name)
+}
+
+pub fn Card.buffer(mut c: Card, width: u32, height: u32) -> Dumb needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    c.ask(CREATE_DUMB, [height, width, 32, 0, 0, 0, 0, 0])?
+    let d = Dumb { handle: c.page.u32(16), pitch: c.page.u32(20), size: c.page.u32(24).to_u64() | c.page.u32(28).to_u64() << 32 }
+    try {
+        c.ask(ADD_FB, [0, width, height, d.pitch, 32, 24, d.handle])?
+        d.frame = c.page.u32(0)
+        c.ask(MAP_DUMB, [d.handle, 0, 0, 0])?
+        let offset = c.page.u32(8).to_u64() | c.page.u32(12).to_u64() << 32
+        let at = scoot.sys.Sys.mmap(0, std.ffi.CSize.from_u64(d.size), 3, 1, c.fd, offset.to_i64()).raw()
+        if at == 0xffff_ffff_ffff_ffff { fail std.os.Errno { code: std.os.ENOMEM } }
+        d.at = at
+    } catch { std.os.Errno { code } => {
+        c.free(d)
+        fail std.os.Errno { code }
+    } }
+    d
+}
+
+/// A buffer the screen still reads makes it go black.
+pub fn Card.free(mut c: Card, d: Dumb) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    if d.at != 0 { let _ = scoot.sys.Sys.munmap(d.at, std.ffi.CSize.from_u64(d.size)) }
+    if d.frame != 0 { try { c.ask(REMOVE_FB, [d.frame])? } catch { std.os.Errno { .. } => {} } }
+    if d.handle != 0 { try { c.ask(DESTROY_DUMB, [d.handle])? } catch { std.os.Errno { .. } => {} } }
+}
+
+/// Copies `stale` of a frame `width` pixels wide.
+pub fn Dumb.fill(d: Dumb, frame: [u8], width: i64, stale: scoot.world.Damage) needs { scootkit.sys.Sys } {
+    for k in 0..stale.n {
+        let r = stale.rects[k]
+        let (left, bytes) = ((r.x0 * 4).to_u64(), (r.width() * 4).to_u64())
+        for y in r.y0.to_u64()..r.y1.to_u64() {
+            let (from, to) = (y * width.to_u64() * 4 + left, y * d.pitch.to_u64() + left)
+            assert to + bytes <= d.size
+            let _ = scootkit.sys.Sys.memcpy(d.at + to, frame[from..from + bytes])
+        }
+    }
+}
+
+/// Sets everything, and waits until it is so.
+pub fn Card.light(mut c: Card, s: Screen, d: Dumb) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+    let one: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut one, 0, s.at.connector)
+    c.page.put(LISTS, one)
+    let a = c.list(0)
+    let words: Vec<u32> = [a.0, a.1, 1, s.controller, d.frame, 0, 0, 0, 1]
+    for i in 0..MODE / 4 { words.push(std.bytes.load_u32_le(s.mode, i * 4)) }
+    c.ask(SET_CRTC, words)?
+}
+
+/// Shows it at the next refresh, which is then told with `number`.
+pub fn Card.flip(mut c: Card, s: Screen, d: Dumb, number: u32) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } { c.ask(FLIP, [s.controller, d.frame, 1, 0, number, 0])? }
+
+/// The flips that were shown since, as many as are in `events`.
+pub fn shown(events: [u8]) -> Vec<u32> {
+    let all: Vec<u32> = []
+    let at: u64 = 0
+    while events.len() - at >= 8 {
+        let (what, size) = (std.bytes.load_u32_le(events, at), std.bytes.load_u32_le(events, at + 4).to_u64())
+        if size < 8 || size > events.len() - at { return all }
+        if what == 2 && size >= 32 { all.push(std.bytes.load_u32_le(events, at + 8)) }
+        at += size
+    }
+    all
+}
+
+pub fn Card.close(c: Card) needs { scoot.sys.Sys } { c.page.drop() }

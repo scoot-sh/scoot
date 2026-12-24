@@ -1,0 +1,185 @@
+/// A real screen, without touching one: which buffer it is given and how, when
+/// the seat is taken away and given back, and what is plugged in.
+namespace scoot.monitor
+
+/// How to give the screen a buffer.
+@derive(Copy, Eq, Hash, Show)
+pub enum How {
+    /// Set everything, at once: nothing is known of what it shows.
+    Light
+    /// At its next refresh, which answers with `number`.
+    Flip { number: u32 }
+}
+
+@derive(Copy)
+pub struct Commit { pub buffer: u64, pub stale: scoot.world.Damage, pub how: How }
+
+/// Tries after a refusal before waiting for something new to show.
+pub const TRIES: u8 = 3
+/// A refresh that takes this long never comes.
+pub const LOST_NS: u64 = 1_000_000_000
+
+@derive(Eq, Hash)
+pub struct Monitor {
+    pub swap: scoot.swap.Swap
+    /// The seat is ours: without it nothing may be asked of the screen.
+    pub awake: bool = true
+    /// The screen shows what we gave it, as far as we know.
+    priv lit: bool = false
+    /// The buffer it reads, and the one it takes next.
+    priv shows: Option<u64> = .None
+    priv flies: Option<u64> = .None
+    /// Counts flips, so that a late answer is not taken for another's.
+    priv number: u32 = 0
+    priv refusals: u8 = 0
+}
+
+pub fn Monitor.new(whole: scoot.world.Rect) -> Monitor { Monitor { swap: scoot.swap.Swap.new(2, whole) } }
+
+/// Whether `next` has something.
+pub fn Monitor.ready(m: Monitor) -> bool { m.awake && m.flies is .None && m.refusals <= TRIES && m.swap.ready() }
+
+/// Something new was drawn, which is worth another try.
+pub fn Monitor.drew(mut m: Monitor, damage: scoot.world.Damage) {
+    if damage.n == 0 { return }
+    m.swap.drew(damage)
+    m.refusals = std.num.min(m.refusals, TRIES)
+}
+
+/// What to ask of the screen now. Say with `took` or `refused` how it went.
+pub fn Monitor.next(mut m: Monitor) -> Option<Commit> {
+    if !m.ready() { return .None }
+    let .Some((buffer, stale)) = m.swap.take() else { return .None }
+    if !m.lit { return .Some(Commit { buffer, stale, how: .Light }) }
+    .Some(Commit { buffer, stale, how: .Flip { number: m.number.wrapping_add(1) } })
+}
+
+/// True when the frame is shown already.
+pub fn Monitor.took(mut m: Monitor, c: Commit) -> bool {
+    m.refusals = 0
+    if c.how is .Flip { number } {
+        m.number = number
+        m.flies = .Some(c.buffer)
+        return false
+    }
+    if m.shows is .Some(old) { m.swap.back(old) }
+    m.shows = .Some(c.buffer)
+    m.lit = true
+    true
+}
+
+pub fn Monitor.refused(mut m: Monitor, c: Commit) {
+    m.swap.refused(c.buffer)
+    m.refusals = m.refusals.saturating_add(1)
+}
+
+/// The screen has taken a frame. True when it is the one it was last given.
+pub fn Monitor.landed(mut m: Monitor, number: u32) -> bool {
+    if number != m.number { return false }
+    let .Some(new) = m.flies else { return false }
+    if m.shows is .Some(old) { m.swap.back(old) }
+    m.shows = .Some(new)
+    m.flies = .None
+    true
+}
+
+/// The answer to the last flip will not come.
+pub fn Monitor.overdue(mut m: Monitor) {
+    if m.flies is .None { return }
+    // Which of the two it reads nobody knows, so it is set anew, with either.
+    m.forget()
+}
+
+/// The seat went to someone else.
+pub fn Monitor.sleep(mut m: Monitor) {
+    m.awake = false
+    m.forget()
+}
+
+/// It is ours again, and someone else has used the screen.
+pub fn Monitor.wake(mut m: Monitor) {
+    m.awake = true
+    m.forget()
+}
+
+/// The screen must be set anew: it was unplugged and is back.
+pub fn Monitor.relight(mut m: Monitor) {
+    m.lit = false
+    m.refusals = 0
+    m.swap.again()
+}
+
+priv fn Monitor.forget(mut m: Monitor) {
+    m.shows = .None
+    m.flies = .None
+    m.swap.all_back()
+    m.relight()
+}
+
+/// One of the sizes a connector offers.
+@derive(Copy, Eq, Show)
+pub struct Mode { pub width: u32, pub height: u32, pub preferred: bool = false }
+
+/// The one asked for if there is one of that size, else the preferred one,
+/// else the first.
+pub fn choose(modes: [Mode], wanted: Option<(u32, u32)>) -> Option<u64> {
+    if wanted is .Some(size) { for i in 0..modes.len() { if (modes[i].width, modes[i].height) == size { return .Some(i) } } }
+    for i in 0..modes.len() { if modes[i].preferred { return .Some(i) } }
+    if modes.is_empty() { .None } else { .Some(0) }
+}
+
+/// A connector with something plugged in, and the size it would be driven at.
+@derive(Copy, Eq, Show)
+pub struct Plugged { pub connector: u32, pub width: u32, pub height: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Plan {
+    Keep
+    /// The same as before it was unplugged.
+    Relight
+    /// Another size or another connector: the one at `to`.
+    Move { to: u64 }
+    /// Nothing is plugged in: the last frame stays until something is.
+    Hold
+}
+
+/// What a look at the connectors means for the one that is driven.
+pub fn replan(now: Plugged, held: bool, found: [Plugged]) -> Plan {
+    for i in 0..found.len() {
+        if found[i].connector != now.connector { continue }
+        // Timings alone are not worth a black screen.
+        return if (found[i].width, found[i].height) != (now.width, now.height) { .Move { to: i } } else if held { .Relight } else { .Keep }
+    }
+    if found.is_empty() { .Hold } else { .Move { to: 0 } }
+}
+
+/// The first controller that some encoder of the connector reaches. Bit `i` of
+/// a mask is the `i`th controller.
+pub fn controller(controllers: [u32], reaches: [u32]) -> Option<u32> {
+    for i in 0..std.num.min(controllers.len(), 32) { for mask in reaches { if mask >> i.to_u32() & 1 != 0 { return .Some(controllers[i]) } } }
+    .None
+}
+
+/// What to do when Ctrl+Alt+F`vt` is pressed.
+@derive(Copy, Eq, Show)
+pub enum Switch { Ask, There, Asleep }
+
+pub fn switch_to(awake: bool, vt: u32, shown: Option<u32>) -> Switch {
+    // Another's terminal is shown then, and only its owner may ask.
+    if !awake { return .Asleep }
+    if shown == .Some(vt) { .There } else { .Ask }
+}
+
+/// F1 to F12 by their evdev numbers.
+pub fn terminal(key: u32) -> Option<u32> {
+    if key >= 59 && key <= 68 { return .Some(key - 58) }
+    if key == 87 || key == 88 { .Some(key - 76) } else { .None }
+}
+
+/// `tty2\n`, as the kernel names the terminal it shows; `.None` when in doubt.
+pub fn shown_terminal(text: str) -> Option<u32> {
+    let name = text.trim()
+    if !name.starts_with("tty") || name.len() == 3 { return .None }
+    let n = std.num.parse_u64(name[3..]) ?? 0
+    if n == 0 || n > 63 { .None } else { .Some(n.to_u32()) }
+}

@@ -1,0 +1,254 @@
+/// libseat, which hands out the screen and the input devices and takes them
+/// back, and libinput, which reads the latter. Both are looked up when a real
+/// screen is asked for: nobody else needs them installed.
+namespace scoot.seatd
+
+/// Their functions, by what they take; the first argument is which one.
+pub extern service Libs {
+    @indirect
+    fn none(fp: u64) -> u64
+    @indirect
+    fn number(fp: u64, of: u64) -> i32
+    @indirect
+    fn code(fp: u64, of: u64) -> u32
+    @indirect
+    fn object(fp: u64, of: u64) -> u64
+    @indirect
+    fn name(fp: u64, of: u64) -> std.ffi.CStr
+    @indirect
+    fn real(fp: u64, of: u64) -> f64
+    @indirect
+    fn real_of(fp: u64, of: u64, n: u32) -> f64
+    @indirect
+    fn number_of(fp: u64, of: u64, n: i32) -> i32
+    @indirect
+    fn seat(fp: u64, listener: u64, data: u64) -> u64
+    @indirect
+    fn device(fp: u64, seat: u64, path: std.ffi.CStr, fd: u64) -> i32
+    @indirect
+    fn context(fp: u64, interface: u64, data: u64, udev: u64) -> u64
+    @indirect
+    fn assign(fp: u64, context: u64, seat: std.ffi.CStr) -> i32
+}
+
+pub extern service Close { fn close(fd: i32) -> i32 = "close" }
+
+/// The addresses of what C calls back.
+pub extern service Mine {
+    @c_symbol("scoot_seat_enabled")
+    fn enabled() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("scoot_seat_disabled")
+    fn disabled() -> std.ffi.CFn<fn(u64, u64) -> ()>
+    @c_symbol("scoot_input_open")
+    fn open() -> std.ffi.CFn<fn(std.ffi.CStr, i32, u64) -> i32>
+    @c_symbol("scoot_input_close")
+    fn close() -> std.ffi.CFn<fn(i32, u64) -> ()>
+}
+
+// What the callbacks and the rest share, by address.
+const ENABLED: u64 = 0
+const DISABLED: u64 = 8
+const SEAT: u64 = 16
+const OPEN_DEVICE: u64 = 24
+const CLOSE_DEVICE: u64 = 32
+const FD: u64 = 40
+const LISTENER: u64 = 48
+const INTERFACE: u64 = 64
+/// Which descriptor is which device of the seat's: two i32 each.
+const DEVICES: u64 = 128
+const MOST: u64 = 240
+
+priv fn load(at: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).read() }
+
+priv fn store(at: u64, x: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(x) }
+
+@c_fn("scoot_seat_enabled")
+pub fn on_enabled(_seat: u64, data: u64) { provide { std.Unsafe } { store(data + ENABLED, load(data + ENABLED) + 1) } }
+
+@c_fn("scoot_seat_disabled")
+pub fn on_disabled(_seat: u64, data: u64) { provide { std.Unsafe } { store(data + DISABLED, load(data + DISABLED) + 1) } }
+
+@c_fn("scoot_input_open")
+pub fn on_open(path: std.ffi.CStr, _flags: i32, data: u64) -> i32 {
+    provide { std.Unsafe } { provide { Libs } { take_device(path, data) } }
+}
+
+@c_fn("scoot_input_close")
+pub fn on_close(fd: i32, data: u64) {
+    provide { std.Unsafe } { provide { Libs, Close } { give_device(fd, data) } }
+}
+
+/// Asks the seat for a device; its descriptor, or less than 0.
+priv fn take_device(path: std.ffi.CStr, data: u64) -> i32 needs { std.Unsafe, Libs } {
+    let id = Libs.device(load(data + OPEN_DEVICE), load(data + SEAT), path, data + FD)
+    // EIO: it said no, and to C why.
+    if id < 0 { return -5 }
+    let fd = std.ffi.MutPtr.from_raw<i32>(data + FD).read()
+    for i in 0..MOST {
+        let at = data + DEVICES + i * 8
+        if load(at) == 0 { store(at, fd.to_u32().to_u64() + 1 | id.to_u32().to_u64() << 32); return fd }
+    }
+    fd
+}
+
+priv fn give_device(fd: i32, data: u64) needs { std.Unsafe, Libs, Close } {
+    for i in 0..MOST {
+        let at = data + DEVICES + i * 8
+        if load(at) & 0xffff_ffff != fd.to_u32().to_u64() + 1 { continue }
+        let _ = Libs.number_of(load(data + CLOSE_DEVICE), load(data + SEAT), (load(at) >> 32).to_u32().to_i32())
+        store(at, 0)
+    }
+    let _ = Close.close(fd)
+}
+
+/// Why there is no seat.
+pub struct NoSeat { pub why: str }
+
+priv struct Calls {
+    close_seat: u64 = 0, disable: u64 = 0, dispatch: u64 = 0, fd: u64 = 0, switch_to: u64 = 0
+    in_fd: u64 = 0, in_dispatch: u64 = 0, in_next: u64 = 0, in_type: u64 = 0, in_done: u64 = 0, suspend: u64 = 0, resume: u64 = 0, unref: u64 = 0
+    keyboard: u64 = 0, key: u64 = 0, key_state: u64 = 0
+    pointer: u64 = 0, dx: u64 = 0, dy: u64 = 0, ax: u64 = 0, ay: u64 = 0, button: u64 = 0, button_state: u64 = 0, has_axis: u64 = 0, scroll: u64 = 0, fine: u64 = 0
+}
+
+pub struct Seat { calls: Calls, page: scoot.drm.Page, seat: u64, input: u64, pub awake: bool = false }
+
+/// Finds `name` in a library, or says what is missing.
+priv fn find(library: u64, name: std.ffi.CStr) -> u64 needs { scoot_gl.Loader, std.Unsafe } fails { NoSeat } {
+    let at = scoot_gl.symbol_at(library, name)
+    if at == 0 { fail NoSeat { why: "a library lacks ${name.to_str() ?? "a function"}" } }
+    at
+}
+
+priv fn library(name: std.ffi.CStr) -> u64 needs { scoot_gl.Loader } fails { NoSeat } {
+    let at = scoot_gl.library_at(name)
+    if at == 0 { fail NoSeat { why: "${name.to_str() ?? "a library"} is not installed" } }
+    at
+}
+
+/// Takes the seat, and waits until it is really ours.
+pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } fails { NoSeat, std.os.Errno } {
+    let (l, i, u) = (library(c"libseat.so.1")?, library(c"libinput.so.10")?, library(c"libudev.so.1")?)
+    let c = Calls {
+        close_seat: find(l, c"libseat_close_seat")?, disable: find(l, c"libseat_disable_seat")?, dispatch: find(l, c"libseat_dispatch")?, fd: find(l, c"libseat_get_fd")?, switch_to: find(l, c"libseat_switch_session")?
+        in_fd: find(i, c"libinput_get_fd")?, in_dispatch: find(i, c"libinput_dispatch")?, in_next: find(i, c"libinput_get_event")?, in_type: find(i, c"libinput_event_get_type")?, in_done: find(i, c"libinput_event_destroy")?, suspend: find(i, c"libinput_suspend")?, resume: find(i, c"libinput_resume")?, unref: find(i, c"libinput_unref")?
+        keyboard: find(i, c"libinput_event_get_keyboard_event")?, key: find(i, c"libinput_event_keyboard_get_key")?, key_state: find(i, c"libinput_event_keyboard_get_key_state")?
+        pointer: find(i, c"libinput_event_get_pointer_event")?, dx: find(i, c"libinput_event_pointer_get_dx")?, dy: find(i, c"libinput_event_pointer_get_dy")?, ax: find(i, c"libinput_event_pointer_get_absolute_x_transformed")?, ay: find(i, c"libinput_event_pointer_get_absolute_y_transformed")?
+        button: find(i, c"libinput_event_pointer_get_button")?, button_state: find(i, c"libinput_event_pointer_get_button_state")?
+        has_axis: find(i, c"libinput_event_pointer_has_axis")?, scroll: find(i, c"libinput_event_pointer_get_scroll_value")?, fine: find(i, c"libinput_event_pointer_get_scroll_value_v120")?
+    }
+    let (open_seat, seat_name) = (find(l, c"libseat_open_seat")?, find(l, c"libseat_seat_name")?)
+    let (new_udev, new_input, assign) = (find(u, c"udev_new")?, find(i, c"libinput_udev_create_context")?, find(i, c"libinput_udev_assign_seat")?)
+    let page = scoot.drm.Page.new(4096)?
+    store(page.at + OPEN_DEVICE, find(l, c"libseat_open_device")?)
+    store(page.at + CLOSE_DEVICE, find(l, c"libseat_close_device")?)
+    store(page.at + LISTENER, Mine.enabled().raw())
+    store(page.at + LISTENER + 8, Mine.disabled().raw())
+    store(page.at + INTERFACE, Mine.open().raw())
+    store(page.at + INTERFACE + 8, Mine.close().raw())
+    let seat = Libs.seat(open_seat, page.at + LISTENER, page.at)
+    if seat == 0 { fail NoSeat { why: "no seat: is seatd or logind running, and is this a terminal of its own?" } }
+    store(page.at + SEAT, seat)
+    let shared = page.at
+    let s = Seat { calls: c, page: move page, seat, input: 0 }
+    let until = std.perf.now_ns() + 5_000_000_000
+    while !s.awake && std.perf.now_ns() < until {
+        if Libs.number_of(s.calls.dispatch, seat, 100) < 0 { break }
+        let _ = s.changed()
+    }
+    if !s.awake {
+        let _ = Libs.number(s.calls.close_seat, seat)
+        fail NoSeat { why: "the seat was never given to us: another session has this terminal" }
+    }
+    s.input = Libs.context(new_input, shared + INTERFACE, shared, Libs.none(new_udev))
+    if s.input == 0 || Libs.assign(assign, s.input, Libs.name(seat_name, seat)) != 0 {
+        s.close()
+        fail NoSeat { why: "libinput will not have this seat" }
+    }
+    s
+}
+
+/// The seat was given or taken since: `.Some(whether it is ours)`. Taking it
+/// is waited for, so nothing may be asked of its devices any more.
+pub fn Seat.changed(mut s: Seat) -> Option<bool> needs { std.Unsafe } {
+    let (given, taken) = (load(s.page.at + ENABLED), load(s.page.at + DISABLED))
+    let ours = given > taken
+    if ours == s.awake { return .None }
+    s.awake = ours
+    .Some(ours)
+}
+
+/// Agrees to a taken seat, or gets the input devices of a given one again.
+pub fn Seat.settle(mut s: Seat) needs { Libs } {
+    if s.awake { let _ = Libs.number(s.calls.resume, s.input) } else {
+        let _ = Libs.object(s.calls.suspend, s.input)
+        let _ = Libs.number(s.calls.disable, s.seat)
+    }
+}
+
+/// Runs what the seat has to say.
+pub fn Seat.hear(mut s: Seat) -> bool needs { Libs } { Libs.number_of(s.calls.dispatch, s.seat, 0) >= 0 }
+
+pub fn Seat.descriptors(s: Seat) -> (i32, i32) needs { Libs } { (Libs.number(s.calls.fd, s.seat), Libs.number(s.calls.in_fd, s.input)) }
+
+/// A device of the seat's, by its path; less than 0 when it is not to be had.
+pub fn Seat.take(mut s: Seat, path: str) -> i32 needs { std.Unsafe, Libs } {
+    provide { std.mem.Arena } {
+        try { take_device(std.ffi.CStr.from_str(path)?, s.page.at) } catch { std.Malformed { .. } => -1 }
+    }
+}
+
+pub fn Seat.give(mut s: Seat, fd: i32) needs { std.Unsafe, Libs, Close } { give_device(fd, s.page.at) }
+
+/// Asks for another terminal. That it is shown is told by `changed`.
+pub fn Seat.switch_to(mut s: Seat, vt: u32) -> bool needs { Libs } { Libs.number_of(s.calls.switch_to, s.seat, vt.to_i32()) >= 0 }
+
+/// Lets libinput read its devices, for `next`.
+pub fn Seat.read(mut s: Seat) needs { Libs } { let _ = Libs.number(s.calls.in_dispatch, s.input) }
+
+/// What hands did next, on a screen of that size.
+pub fn Seat.next(mut s: Seat, width: u32, height: u32) -> Option<scoot.input.Input> needs { Libs } {
+    while true {
+        let e = Libs.object(s.calls.in_next, s.input)
+        if e == 0 { return .None }
+        let i = s.translate(e, width, height)
+        let _ = Libs.object(s.calls.in_done, e)
+        if i is .Some(_) { return i }
+    }
+    .None
+}
+
+priv fn Seat.translate(s: Seat, e: u64, width: u32, height: u32) -> Option<scoot.input.Input> needs { Libs } {
+    let what = Libs.number(s.calls.in_type, e)
+    if what == 300 {
+        let k = Libs.object(s.calls.keyboard, e)
+        return .Some(.Key { key: Libs.code(s.calls.key, k), down: Libs.number(s.calls.key_state, k) == 1 })
+    }
+    if what < 400 || what > 406 || what == 403 { return .None }
+    let p = Libs.object(s.calls.pointer, e)
+    match what {
+        400 => .Some(.Move { dx: Libs.real(s.calls.dx, p), dy: Libs.real(s.calls.dy, p) })
+        401 => .Some(.Point { x: Libs.real_of(s.calls.ax, p, width), y: Libs.real_of(s.calls.ay, p, height) })
+        402 => {
+            let button = Libs.code(s.calls.button, p)
+            if scoot.input.is_button(button) { .Some(.Button { button, down: Libs.number(s.calls.button_state, p) == 1 }) } else { .None }
+        }
+        _ => {
+            let w = scoot.wheel.Wheel {}
+            // Wheel, finger, continuous: in this order there and here.
+            w.from((what - 404).to_u32())
+            for axis in 0u32..2 {
+                if Libs.number_of(s.calls.has_axis, p, axis.to_i32()) == 0 { continue }
+                w.moved(axis, scoot.world.fixed(Libs.real_of(s.calls.scroll, p, axis)))
+                if what == 404 { w.stepped(axis, Libs.real_of(s.calls.fine, p, axis).to_i32()) }
+            }
+            if w.take() is .Some(wheel) { .Some(.Wheel { wheel }) } else { .None }
+        }
+    }
+}
+
+pub fn Seat.close(mut s: Seat) needs { Libs, scoot.sys.Sys } {
+    if s.input != 0 { let _ = Libs.object(s.calls.unref, s.input) }
+    let _ = Libs.number(s.calls.close_seat, s.seat)
+    s.page.drop()
+}

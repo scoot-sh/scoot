@@ -130,6 +130,12 @@ struct Calls {
     read_pixels: u64
 }
 
+/// A library that is on this machine, or 0.
+pub fn library_at(name: std.ffi.CStr) -> u64 needs { Loader } { Loader.dlopen(name, 2).raw() }
+
+/// A function in it, or 0.
+pub fn symbol_at(library: u64, name: std.ffi.CStr) -> u64 needs { Loader, std.Unsafe } { Loader.dlsym(std.ffi.Ptr.from_raw<u8>(library), name).raw() }
+
 priv fn library(name: std.ffi.CStr, called: str) -> std.ffi.Ptr<u8> needs { Loader } fails { NoGpu } {
     // RTLD_NOW, RTLD_LOCAL.
     let l = Loader.dlopen(name, 2)

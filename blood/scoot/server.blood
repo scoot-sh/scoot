@@ -2,6 +2,10 @@
 /// drawn, who is cut off.
 namespace scoot.server
 
+/// All that a running server asks of the machine. `std.Unsafe` is apart, for the
+/// functions found by name need it to be there first.
+pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel }
+
 /// A client's end of the socket.
 struct Line {
     fd: i32 = -1
@@ -37,7 +41,9 @@ pub struct Server {
     pub quit: bool = false
     /// The window it is drawn in, when there is one.
     pub nested: Option<scoot.nested.Nested> = .None
-    /// The screen's buffers.
+    /// Or the real screen.
+    pub tty: Option<scoot.tty.Tty> = .None
+    /// The window's buffers.
     priv swap: scoot.swap.Swap = scoot.swap.Swap.new(0, scoot.world.Rect {})
     /// Why there is no screen any more.
     pub lost: str = ""
@@ -67,7 +73,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
 
 /// Waits for something to happen, for `extra` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `extra` can be read.
-pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver } {
+pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> bool needs { Machine, std.Unsafe } {
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
@@ -80,6 +86,7 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
     for i in 0..known { let _ = waits.add(s.lines[i].fd, if s.lines[i].stuck { 5 } else { 1 }) }
     s.desk.wait(mut waits)
     let screen = waits.add(if s.nested is .Some(n) { n.wire.socket } else { -1 }, 1)
+    if s.tty is .Some(t) { for fd in t.descriptors() { let _ = waits.add(fd, 1) } }
     let until: u64 = std.u64.MAX
     if s.wants() { until = s.pace.due() }
     if s.deaf_until > now { until = std.num.min(until, s.deaf_until) }
@@ -90,6 +97,7 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
     waits.wait(timeout)
     if waits.ready(0) != 0 { s.accept() }
     if waits.ready(screen) != 0 { s.watch() }
+    if s.tty is .Some(_) { s.touch([waits.ready(screen + 1) != 0, waits.ready(screen + 2) != 0, waits.ready(screen + 3) != 0, waits.ready(screen + 4) != 0]) }
     for i in 0..known { if waits.ready(i + 2) & 0x19 != 0 { s.hear(i) } }
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
@@ -101,18 +109,17 @@ pub fn Server.turn(mut s: Server, mut waits: scoot.sys.Waits, extra: i32) -> boo
 }
 
 /// Draws when a frame is due.
-priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     let now = std.perf.now_ns()
     if s.world.commits != s.commits {
         s.commits = s.world.commits
         s.last_commit_ns = now
     }
     if !s.wants() || !s.pace.turn(now) { return }
-    if s.nested is .Some(_) { s.fit() }
+    s.fit()
     s.world.settle()
     if s.world.changed { s.paint() }
-    let waits = s.nested is .Some(_) && s.swap.owed
-    if waits { s.show() }
+    let waits = s.show(now)
     if s.pace.sent(now, waits) { s.world.presented(millis(now)) }
 }
 
@@ -120,17 +127,32 @@ priv fn Server.tick(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.s
 priv fn Server.wants(s: Server) -> bool {
     let news = s.world.changed || s.world.ticking
     if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
+    if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready()) }
     news
 }
 
 /// Hears the host.
-priv fn Server.watch(mut s: Server) needs { scoot.keys.Xkb, std.os.Libc, scootkit.sys.Sys } {
+priv fn Server.watch(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(n) = s.nested.take() else { return }
     try {
         n.wire.fill()?
         while n.next()? is .Some(i) { s.feel(i) }
     } catch { scootkit.wire.Lost { why } => s.lose(why) }
     s.nested = .Some(n)
+}
+
+/// Hears the seat, the input devices and the screen.
+priv fn Server.touch(mut s: Server, ready: [bool; 4]) needs { Machine, std.Unsafe } {
+    let .Some(t) = s.tty.take() else { return }
+    t.readable(ready)
+    while t.next() is .Some(i) {
+        // Back for a moment: a key may ask it for another terminal.
+        s.tty = .Some(t)
+        s.feel(i)
+        let .Some(back) = s.tty.take() else { return }
+        t = back
+    }
+    s.tty = .Some(t)
 }
 
 priv fn Server.say(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
@@ -145,7 +167,15 @@ priv fn Server.lose(mut s: Server, why: str) {
 }
 
 /// Takes the size the host wants by now.
-priv fn Server.fit(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+priv fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
+    if s.tty is .Some(t) && t.resized {
+        let (width, height) = t.size()
+        if s.tty.take() is .Some(changed) {
+            changed.resized = false
+            s.tty = .Some(changed)
+        }
+        s.resize(width, height)
+    }
     let .Some(n) = s.nested.take() else { return }
     if n.window.turn() is .Some((width, height)) {
         let first = !n.window.up
@@ -163,7 +193,7 @@ priv fn Server.fit(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys, scoot_g
     s.nested = .Some(n)
 }
 
-priv fn Server.resize(mut s: Server, width: i64, height: i64) needs { scoot_gl.Driver, std.sys.Stdio } {
+priv fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, std.Unsafe } {
     s.world.set_size(width, height)
     s.painter.resize(width, height)
     s.world.changed = true
@@ -175,24 +205,44 @@ priv fn Server.resize(mut s: Server, width: i64, height: i64) needs { scoot_gl.D
     g.close()
 }
 
-/// Gives the host the frame, if it has given back a buffer.
-priv fn Server.show(mut s: Server) needs { scootkit.sys.Sys } {
-    let .Some(n) = s.nested.take() else { return }
+/// Hands on the frame, if someone can take it. True when they will say that it
+/// is shown.
+priv fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
+    if s.tty.take() is .Some(t) {
+        let gave = t.show(s.painter.frame, now)
+        let busy = !t.monitor.ready() && t.monitor.swap.owed
+        s.tty = .Some(t)
+        return match gave {
+            .Waits => true
+            .Shown => false
+            .Nothing => busy
+        }
+    }
+    if !(s.nested is .Some(_)) || !s.swap.owed { return false }
+    let .Some(n) = s.nested.take() else { return false }
     if s.swap.take() is .Some((i, stale)) { n.show(s.painter.frame, i, stale) }
     s.nested = .Some(n)
+    true
 }
 
 /// Brings the frame up to date.
-priv fn Server.paint(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+priv fn Server.paint(mut s: Server) needs { Machine, std.Unsafe } {
     if s.gpu.take() is .Some(g) {
         let why = g.draw(mut s.painter, mut s.world)
-        if why.is_empty() { s.gpu = .Some(g); s.swap.drew(s.painter.plan.damage); return }
+        if why.is_empty() { s.gpu = .Some(g); s.drew(); return }
         // The CPU can always go on, and starts from nothing.
         std.sys.Stdio.eprintln("scoot: ${why}; the CPU draws from now on")
         g.close()
     }
     s.painter.draw(mut s.world)
-    s.swap.drew(s.painter.plan.damage)
+    s.drew()
+}
+
+/// Whoever shows the frame should know what is new in it.
+priv fn Server.drew(mut s: Server) {
+    let .Some(t) = s.tty.take() else { s.swap.drew(s.painter.plan.damage); return }
+    t.monitor.drew(s.painter.plan.damage)
+    s.tty = .Some(t)
 }
 
 priv fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffff_ffff).to_u32() }
@@ -328,9 +378,10 @@ priv fn Server.hang_up(mut s: Server, i: u64) needs { std.os.Libc } {
 }
 
 /// Sees everyone off and lets go of every descriptor.
-pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.Driver, scootkit.sys.Sys } {
+pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     if s.gpu.take() is .Some(g) { g.close() }
     if s.nested.take() is .Some(n) { n.close() }
+    if s.tty.take() is .Some(t) { t.close() }
     for i in 0..s.lines.len() { s.hang_up(i) }
     for fd in s.world.closing {
         s.painter.forget(fd)
@@ -346,7 +397,7 @@ pub fn Server.close(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, scoot_gl.
 // What the control socket asks for.
 
 /// Hears the control clients and answers them.
-priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver } {
+priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { Machine, std.Unsafe } {
     s.desk.hear(waits)
     let out: Vec<u8> = []
     while s.desk.next() is .Some(asked) {
@@ -368,7 +419,7 @@ priv fn Server.serve(mut s: Server, waits: scoot.sys.Waits) needs { scoot.sys.Sy
 
 /// Does one request. Returns why not, or nothing; an answer other than "ok"
 /// is in `out`.
-priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot_gl.Driver } {
+priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> str needs { Machine, std.Unsafe } {
     let time = millis(std.perf.now_ns())
     match r {
         .Version => scoot.ipc.version(mut out)
@@ -430,14 +481,27 @@ priv fn Server.obey(mut s: Server, r: scoot.ipc.Request, mut out: Vec<u8>) -> st
 }
 
 /// Presses a key with its modifiers and lets go of them all.
-priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { scoot.keys.Xkb } {
+priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { Machine, std.Unsafe } {
     for i in 0..c.n { s.press(c.held[i], true) }
     s.press(c.key, true)
     s.press(c.key, false)
     for i in 0..c.n { s.press(c.held[c.n - 1 - i], false) }
 }
 
-pub fn Server.press(mut s: Server, key: u32, down: bool) needs { scoot.keys.Xkb } {
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Unsafe } {
+    if down && s.tty is .Some(_) && s.leaves(key) { return }
     s.world.key(millis(std.perf.now_ns()), key, down)
     s.world.set_mods(s.keyboard.press(key, down))
+}
+
+/// Whether `key`, with Ctrl and Alt, asks for another terminal. The way out
+/// is no client's to take.
+priv fn Server.leaves(mut s: Server, key: u32) -> bool needs { Machine, std.Unsafe } {
+    let held = s.world.seat.keys.clone()
+    if !(held.contains(29) || held.contains(97)) || !(held.contains(56) || held.contains(100)) { return false }
+    let .Some(vt) = scoot.monitor.terminal(key) else { return false }
+    let .Some(t) = s.tty.take() else { return false }
+    t.switch_to(vt)
+    s.tty = .Some(t)
+    true
 }

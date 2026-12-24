@@ -10,12 +10,10 @@ pub enum Request { Cpu, Gpu, Auto }
 pub enum Use { Headless, Nested, Tty }
 
 @derive(Copy, Eq, Show)
-pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, NoEgl, DisplayOnly, VirtualGpu, SoftwareRenderer, HardwareRenderer }
+pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, NoScanout }
 
-/// What to do about the GPU: `Try` it, and with `hardware` keep it only if it
-/// is a real one.
 @derive(Copy, Eq, Show)
-pub enum Choice { Cpu { reason: Reason }, Try { hardware: bool } }
+pub enum Choice { Cpu { reason: Reason }, Gpu }
 
 /// `.None` when it is none of the three.
 pub fn Request.of(word: str) -> Option<Request> {
@@ -52,30 +50,13 @@ pub fn resolve(flag: Option<Request>, variable: Option<str>) -> (Request, str) {
     (.Auto, "ignoring SCOOT_RENDERER=${word}: ${why}; using the default instead")
 }
 
-/// Drivers that only show pictures, and those of virtual machines: there the
-/// CPU draws faster than what passes for a GPU.
-const DISPLAY_ONLY: [str; 14] = ["simpledrm", "efidrm", "vesadrm", "ofdrm", "bochs-drm", "cirrus-qemu", "qxl", "vboxvideo", "hyperv_drm", "vkms", "udl", "gm12u320", "ast", "mgag200"]
-const VIRTUAL: [str; 2] = ["virtio_gpu", "vmwgfx"]
-
-/// `driver` is the screen's, for `.Tty` only.
-pub fn choose(r: Request, what: Use, driver: str) -> Choice {
+pub fn choose(r: Request, what: Use) -> Choice {
     match (r, what) {
         (.Cpu, _) => .Cpu { reason: .Requested }
-        (.Gpu, _) => .Try { hardware: false }
+        (.Gpu, _) => .Gpu
         (.Auto, .Headless) => .Cpu { reason: .HeadlessReadsBack }
         (.Auto, .Nested) => .Cpu { reason: .NestedUnmeasured }
-        (.Auto, .Tty) => {
-            for d in DISPLAY_ONLY { if d == driver { return .Cpu { reason: .DisplayOnly } } }
-            for d in VIRTUAL { if d == driver { return .Cpu { reason: .VirtualGpu } } }
-            .Try { hardware: true }
-        }
+        // The GPU's frame would have to come back to memory to be shown.
+        (.Auto, .Tty) => .Cpu { reason: .NoScanout }
     }
-}
-
-/// Whether OpenGL is a program on the CPU, by what it calls itself.
-pub fn is_software(name: str) -> bool {
-    let low: Vec<u8> = []
-    for b in std.bytes.of_str(name) { low.push(if b >= 'A' && b <= 'Z' { b + 32 } else { b }) }
-    let text = std.text.from_utf8_lossy(low)
-    text.contains("llvmpipe") || text.contains("softpipe") || text.contains("swrast") || text.contains("software rasterizer")
 }
