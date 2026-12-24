@@ -43,7 +43,7 @@ priv fn cards(named: str) -> Vec<str> needs { std.sys.Fs } {
     ordered
 }
 
-pub fn Tty.open(named: str, wanted: Option<(u32, u32)>) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs } fails { NoScreen, std.os.Errno } {
+pub fn Tty.open(named: str, wanted: Option<(u32, u32)>) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { NoScreen, std.os.Errno } {
     let seat = try { scoot.seatd.Seat.open()? } catch {
         scoot.seatd.NoSeat { why } => fail NoScreen { why }
         _ => ?
@@ -60,6 +60,9 @@ pub fn Tty.open(named: str, wanted: Option<(u32, u32)>) -> Tty needs { scoot_gl.
             tried = "${tried}; ${path} has no screen that can be driven"
             continue
         } }
+        if wanted is .Some(size) && size != (now.at.width, now.at.height) {
+            std.sys.Stdio.eprintln("scoot: ${now.name} has no ${size.0}x${size.1}; it stays at ${now.at.width}x${now.at.height}")
+        }
         let whole = scoot.world.Rect.sized(0, 0, now.at.width.to_i64(), now.at.height.to_i64())
         let buffers = pair(mut card, now.at.width, now.at.height)?
         let uevents = scootkit.sys.uevents() ?? -1
