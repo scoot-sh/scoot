@@ -2,11 +2,61 @@
 /// it is painted at a time.
 namespace scootui.draw.frost
 
+priv fn whole(w: i64, h: i64, logical: (i64, i64), move pixels: Vec<u8>) -> Picture {
+    let all = scootui.draw.geom.Rect { x: 0, y: 0, w, h }
+    Picture { layer: scootui.draw.layer.Layer { pixels: move pixels, width: w, height: h }, part: all, good: all, size: (w, h), logical }
+}
+
 priv fn any_picture(mut t: std.Tape, kind: u64) -> Picture {
     let (w, h) = (1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64())
-    let p = Picture { layer: scootui.draw.layer.blank(w, h), logical: (1 + t.pick(400).to_i64(), 1 + t.pick(300).to_i64()) }
-    for i in 0..(w * h).to_u64() { for c in 0u64..4 { p.layer.pixels[i * 4 + c] = if c == 3 || kind == 0 { 255 } else { t.pick(256).to_u8() } } }
-    p
+    let logical = (1 + t.pick(400).to_i64(), 1 + t.pick(300).to_i64())
+    let pixels: Vec<u8> = []
+    for _ in 0..w * h { for c in 0u64..4 { pixels.push(if c == 3 || kind == 0 { 255 } else { t.pick(256).to_u8() }) } }
+    whole(w, h, logical, move pixels)
+}
+
+/// `part` of a picture that is held whole, as it is read from a file.
+priv fn cut(p: Picture, part: scootui.draw.geom.Rect) -> Picture {
+    let pixels: Vec<u8> = []
+    for y in part.y..part.bottom() { pixels.push_bytes(p.layer.pixels[((y * p.size.0 + part.x) * 4).to_u64()..((y * p.size.0 + part.right()) * 4).to_u64()]) }
+    let out = whole(p.size.0, p.size.1, p.logical, [])
+    out.hold(part, move pixels)
+    out
+}
+
+test "what is held for a surface paints as the whole picture would, and so does more of it" {
+    let g = Glass.new()
+    verify.property(seed: 34, trials: 300) { mut t =>
+        let (w, h) = (1 + t.pick(200).to_i64(), 1 + t.pick(120).to_i64())
+        let pixels: Vec<u8> = []
+        let seed = t.pick(251)
+        for i in 0..(w * h * 4).to_u64() { pixels.push(if i % 4 == 3 { 255 } else { ((i * i / 7 + seed * i) % 251).to_u8() }) }
+        let all = whole(w, h, (1 + t.pick(2000).to_i64(), 1 + t.pick(1200).to_i64()), move pixels)
+        let sigma = t.pick(60).to_i64()
+        let (scale, long, high) = ([1.0f32, 1.25, 1.5, 2.0][t.pick(4)], 1 + t.pick(300).to_i64(), 1 + t.pick(200).to_i64())
+        let at = Place { x: t.pick(2200).to_f32() - 100.0, y: t.pick(1400).to_f32() - 100.0, scale }
+        let seen = all.under(at, long, high)
+        // Or as much more as another surface had.
+        let more = if t.pick(2) == 0 { seen } else { seen.union(all.under(Place { x: at.x + 90.0, y: at.y - 70.0, scale }, 40, 50)) }
+        let part = cut(all, all.around(more, sigma))
+        part.soften(sigma)
+        all.soften(sigma)
+        assert part.shows(seen) && part.shows(more) && all.shows(all.all())
+        let (pw, ph) = ((long.to_f32() * scale).ceil().to_i64() + 1, (high.to_f32() * scale).ceil().to_i64() + 1)
+        let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 0, y: 0, w: pw, h: ph }, 9)
+        let fill = scootui.draw.layer.flat(any_color(mut t))
+        let (one, two) = (scootui.draw.layer.blank(pw, ph), scootui.draw.layer.blank(pw, ph))
+        g.lay(mut one, r, fill, 90, all, at, (0, 0))
+        g.lay(mut two, r, fill, 90, part, at, (0, 0))
+        assert one.pixels.eq(two.pixels)
+        true
+    }
+}
+
+test "of a large picture little is held" {
+    let p = whole(480, 270, (1920, 1080), [])
+    let cards = p.around(p.under(Place { x: 1500.0, y: 0.0, scale: 1.0 }, 420, 330), 30)
+    assert cards == scootui.draw.geom.Rect { x: 331, y: 0, w: 149, h: 117 }
 }
 
 priv fn any_color(mut t: std.Tape) -> scootkit.tile.Color { scootui.draw.geom.rgb(t.pick(256).to_u8(), t.pick(256).to_u8(), t.pick(256).to_u8()) }
@@ -81,7 +131,7 @@ priv fn again(mut g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw.la
 
 test "painting again costs no memory" {
     let (g, on) = (Glass.new(), scootui.draw.layer.blank(400, 96))
-    let p = Picture { layer: scootui.draw.layer.blank(480, 270), logical: (1920, 1080) }
+    let p = whole(480, 270, (1920, 1080), Vec.zeroed_u8(480 * 270 * 4))
     let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 8, y: -20, w: 372, h: 100 }, 14)
     g.lay(mut on, r, scootui.draw.layer.flat(scootui.draw.geom.rgb(1, 2, 3)), 204, p, Place { x: 3.0, y: 4.0, scale: 1.0 }, (0, 0))
     again(mut g, mut on, r, p)

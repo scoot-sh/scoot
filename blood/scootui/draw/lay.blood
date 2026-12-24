@@ -25,8 +25,12 @@ pub fn Layer.lay_row(mut l: Layer, d: i64, from: [u8], s: i64, count: i64, alpha
     while i + 16 <= n {
         let p = std.simd.u32x4.load(from, s + i)
         if alpha != 255 { p = dimmed4(p, share) }
-        let under = std.simd.u32x4.load(l.pixels, d + i)
-        (p + dimmed4(under, full - (p >> top))).store(mut l.pixels, d + i)
+        // Most of a card is solid, and most of what is laid first lies on nothing.
+        if std.simd.u32x4.reduce_min(p) < 0xff00_0000 {
+            let under = std.simd.u32x4.load(l.pixels, d + i)
+            if std.simd.u32x4.reduce_max(under) != 0 { p = p + dimmed4(under, full - (p >> top)) }
+        }
+        p.store(mut l.pixels, d + i)
         i += 16
     }
     while i < n {

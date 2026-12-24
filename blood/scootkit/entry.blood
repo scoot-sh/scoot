@@ -43,6 +43,9 @@ pub struct Entry {
     priv text: Vec<u8> = []
     priv groups: Vec<Place> = []
     priv keys: Vec<Key> = []
+    /// A bit for each key there is, by its hash, and for few that are not: most
+    /// that are asked for are not there, and no key need be looked at then.
+    priv there: [u64; 4] = [0; 4]
     pub notes: Vec<Note> = []
 }
 
@@ -75,18 +78,35 @@ priv fn trimmed(text: [u8], s: Place, line: bool) -> Place {
     Place { from, to }
 }
 
-@overflow(wrap)
+@inline
 priv fn hashed(from: u64, bytes: [u8]) -> u64 {
     let h = from
-    for b in bytes { h = (h ^ b.to_u64()) * 0x100000001b3 }
+    for b in bytes { h = h.rotate_left(5) ^ b.to_u64() }
     h
 }
 
-priv const SEED: u64 = 0xcbf29ce484222325
+/// Which bit of `there` is a key's.
+@inline @overflow(wrap)
+priv fn bit_of(hash: u64, group: u64) -> u64 { (hash + group) * 0x9e37_79b9_7f4a_7c15 >> 56 }
+
+/// One that has read nothing yet.
+pub fn Entry.new() -> Entry { Entry {} }
 
 pub fn Entry.parse(bytes: [u8]) -> Entry fails { Broken } {
-    let _ = std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fail .NotText }
     let e = Entry {}
+    e.read(bytes)?
+    e
+}
+
+/// Becomes the entry in `bytes`, in the room it has from the one before. What a
+/// file that is none leaves behind is to be read over.
+pub fn Entry.read(mut e: Entry, bytes: [u8]) fails { Broken } {
+    if !bytes.is_valid_utf8() { fail .NotText }
+    e.text.clear()
+    e.groups.clear()
+    e.keys.clear()
+    e.notes.clear()
+    e.there = [0; 4]
     e.text.push_bytes(bytes)
     let (at, line) = (0u64, 0u64)
     let group: Option<u64> = .None
@@ -108,7 +128,6 @@ pub fn Entry.parse(bytes: [u8]) -> Entry fails { Broken } {
         } else { e.notes.push(Note { line, what: .OutsideGroup }) }
     }
     if e.groups.len() == 0 || !e.bytes(e.groups[0]).eq(b"Desktop Entry"[..]) { fail .NoEntry }
-    e
 }
 
 /// The name in `[name]`. A line that only looks like one is read as a key.
@@ -120,12 +139,17 @@ priv fn header(text: [u8], line: Place) -> Option<Place> {
 
 /// Takes in the key at `p`, or tells why not.
 priv fn Entry.key(mut e: Entry, group: u64, p: Place) -> Option<(Oddity, Place)> {
-    let equals = e.text.view_of().find_byte(p.from, p.to, '=')
-    let name = trimmed(e.text, Place { from: p.from, to: equals }, false)
-    if equals == p.to || name.from == name.to { return .Some((.NoEquals, name)) }
-    if !is_key(e.bytes(name)) { return .Some((.BadKey, name)) }
-    let hash = hashed(SEED, e.bytes(name))
+    let (equals, name) = (plain_name(e.text, p), p)
+    if equals < p.to { name.to = equals } else {
+        equals = e.text.view_of().find_byte(p.from, p.to, '=')
+        name = trimmed(e.text, Place { from: p.from, to: equals }, false)
+        if equals == p.to || name.from == name.to { return .Some((.NoEquals, name)) }
+        if !is_key(e.bytes(name)) { return .Some((.BadKey, name)) }
+    }
+    let hash = hashed(0, e.bytes(name))
     if e.find(group, hash, e.bytes(name), []) is .Some(_) { return .Some((.SecondKey, name)) }
+    let bit = bit_of(hash, group)
+    e.there[bit / 64] = e.there[bit / 64] | 1u64 << (bit % 64).to_u32()
     let value = trimmed(e.text, Place { from: equals + 1, to: p.to }, false)
     if value.to - value.from > MAX_VALUE { value.to = scootkit.text.whole(e.text, value.from + MAX_VALUE, value.to) }
     e.keys.push(Key { group, hash, name, value })
@@ -143,6 +167,26 @@ pub fn Entry.told(e: Entry, n: Note) -> str {
     }
 }
 
+/// Where the `=` is behind a name of letters, perhaps with a locale of such, as
+/// nearly every line has it; the line's end if it is any other.
+@inline
+priv fn plain_name(text: [u8], p: Place) -> u64 {
+    let at = p.from
+    while at < p.to && is_plain(text[at]) { at += 1 }
+    if at == p.from || at == p.to { return p.to }
+    if text[at] == '[' {
+        let open = at
+        at += 1
+        while at < p.to && (is_plain(text[at]) || text[at] == '_' || text[at] == '@') { at += 1 }
+        if at == open + 1 || at + 1 >= p.to || text[at] != ']' { return p.to }
+        at += 1
+    }
+    if text[at] == '=' { at } else { p.to }
+}
+
+@inline(always) @overflow(wrap)
+priv fn is_plain(c: u8) -> bool { (c | 32) - 'a' < 26 || c - '0' < 10 || c == '-' }
+
 /// Letters, digits and `-`, then perhaps a locale in brackets.
 priv fn is_key(name: [u8]) -> bool {
     let n: u64 = 0
@@ -159,7 +203,14 @@ priv fn is_key(name: [u8]) -> bool {
 }
 
 /// The key called `name` and then `more`.
+@inline
 priv fn Entry.find(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Place> {
+    let bit = bit_of(hash, group)
+    if e.there[bit / 64] >> (bit % 64).to_u32() & 1 == 0 { .None } else { e.search(group, hash, name, more) }
+}
+
+@inline(never)
+priv fn Entry.search(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Place> {
     for k in e.keys {
         if k.hash != hash || k.group != group || k.name.to - k.name.from != name.len() + more.len() { continue }
         let cut = k.name.from + name.len()
@@ -175,13 +226,13 @@ pub fn Entry.words(e: Entry, s: Place) -> str { std.text.from_utf8_lossy(e.bytes
 pub fn Entry.group(e: Entry, name: [u8]) -> Option<u64> { e.groups.find_index({ g => e.bytes(g).eq(name) }) }
 
 /// A key's value as it stands in the file.
-pub fn Entry.get(e: Entry, group: u64, key: [u8]) -> Option<Place> { e.find(group, hashed(SEED, key), key, []) }
+pub fn Entry.get(e: Entry, group: u64, key: [u8]) -> Option<Place> { e.find(group, hashed(0, key), key, []) }
 
 /// The best translation of a key that `take` can use, or the key itself.
 pub fn Entry.local<T>(e: Entry, group: u64, key: [u8], l: Locale, take: |[u8]| -> Option<T>) -> Option<T> {
     for form in l.forms {
         let more = std.bytes.of_str(form)
-        if e.find(group, hashed(hashed(SEED, key), more), key, more) is .Some(s) { if take(e.bytes(s)) is .Some(t) { return .Some(move t) } }
+        if e.find(group, hashed(hashed(0, key), more), key, more) is .Some(s) { if take(e.bytes(s)) is .Some(t) { return .Some(move t) } }
     }
     let .Some(s) = e.get(group, key) else { return .None }
     take(e.bytes(s))

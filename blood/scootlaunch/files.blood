@@ -80,12 +80,13 @@ pub fn index(p: Places) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
     }
     let ids: Map<str, bool> = Map.new()
     let bytes = Vec.zeroed_u8(MAX_FILE + 1)
+    let file = scootkit.entry.Entry.new()
     for f in found {
         if ix.entries.len() >= MAX_ENTRIES { ix.notes.push("${f.path}: past ${MAX_ENTRIES} entries, further files skipped"); break }
         if ids.contains(f.id) { ix.notes.push("${f.path}: id `${f.id}` already indexed, the first wins"); continue }
         ids.insert(f.id.clone(), true)
         let n = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
-        let file = scootkit.entry.Entry.parse(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
+        file.read(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
         let made = scootlaunch.entry.make(file, f.id, f.path, p.taste, mut ix.notes, { try_exec => runs(try_exec, p.programs) })
         if made is .Some(e) { ix.entries.push(move e) }
     }
@@ -136,12 +137,15 @@ fn load(path: str, mut bytes: Vec<u8>) -> u64 needs { std.os.Libc } fails { Unre
     let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { code } => fail Unread { why: "cannot open: ${told(code)}" } }
     let (n, why) = (0u64, "")
     try {
-        if std.sys.stat_meta(fd.fstat()?).kind != .File { why = "not a regular file" }
+        let st = fd.fstat()?
+        let size = std.sys.stat_size(st).to_u64()
+        if std.sys.stat_meta(st).kind != .File { why = "not a regular file" }
         while why == "" {
             let got = fd.read(mut bytes.slice_mut(n, bytes.len()))?
             n += got
             if n == bytes.len() { why = "larger than ${MAX_FILE / 1024} KiB" }
-            if got == 0 { break }
+            // No need to be told of the end of a file as long as it should be.
+            if got == 0 || n == size { break }
         }
     } catch { std.os.Errno { .. } => { why = "cannot read" } }
     std.os.close_quiet(move fd)
