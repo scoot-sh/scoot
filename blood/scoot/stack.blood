@@ -248,6 +248,7 @@ pub fn World.settle(mut w: World) {
     w.rescaled = false
     if w.owing { configure_windows(mut w) }
     if moved {
+        w.travel()
         restack(mut w)
         w.changed = true
         let owner = keyboard_owner(w)

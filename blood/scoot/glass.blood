@@ -117,7 +117,7 @@ pub fn source(piece: scoot.world.Piece, part: scoot.world.Rect) -> scoot.world.R
 }
 
 priv fn look(piece: scoot.world.Piece) -> scoot_gl.Look {
-    let l = scoot_gl.Look { left: piece.whole.x0, top: piece.whole.y0, last_x: piece.width - 1, last_y: piece.height - 1, alpha: piece.alpha }
+    let l = scoot_gl.Look { left: piece.whole.x0, top: piece.whole.y0, last_x: piece.width - 1, last_y: piece.height - 1, alpha: piece.alpha, weight: piece.weight }
     if piece.is_plain() {
         l.start_x = piece.from.x0
         l.start_y = piece.from.y0
@@ -163,7 +163,7 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
             if g.skins[k].news { g.skins[k].have = scoot.world.Rect {} }
             continue
         }
-        if g.bring(mut p, k, piece, source(piece, part)) { g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha, ..look(piece) }); continue }
+        if g.bring(mut p, k, piece, source(piece, part)) { g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) }); continue }
         g.glass.fill(area(part), p.plan.ground)
         let c = piece.spot.client
         w.fail(c, w.clients[c].surfaces[piece.spot.surface].id, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")

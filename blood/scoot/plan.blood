@@ -82,7 +82,9 @@ priv fn Plan.changes(mut p: Plan, mut w: scoot.world.World) {
     while head < n && head < m && p.pieces[head].stands(p.shown[head]) { head += 1 }
     let tail: u64 = 0
     while tail < n - head && tail < m - head && p.pieces[n - 1 - tail].stands(p.shown[m - 1 - tail]) { tail += 1 }
-    for i in head..m - tail { p.damage.add(p.shown[i].seen) }
-    for i in head..n - tail { p.damage.add(p.pieces[i].seen) }
+    // As many as before: those in between that stayed are not touched.
+    let same = n == m
+    for i in head..m - tail { if !same || !p.pieces[i].stands(p.shown[i]) { p.damage.add(p.shown[i].seen) } }
+    for i in head..n - tail { if !same || !p.pieces[i].stands(p.shown[i]) { p.damage.add(p.pieces[i].seen) } }
     for i in 0..n { if p.pieces[i].spot.is_some() { w.take_damage(p.pieces[i], mut p.damage) } }
 }

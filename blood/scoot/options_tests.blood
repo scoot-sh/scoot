@@ -17,12 +17,21 @@ test "settings are read, and brought into range with a note" {
 }
 
 test "nothing is ignored in silence" {
-    let o = parse(b"[appearance]\ncorner_radius = 12\n[animation]\nenabled = true\nduration_ms = 150\n[wallpaper]\nimage = \"x\"\n")?
+    let o = parse(b"[xwayland]\nfractional = \"light\"\n[virtual_input]\nenabled = true\nbinds = false\n[wallpaper]\nimage = \"x\"\n")?
     let keys: Vec<str> = []
     for l in o.later { keys.push(l.key.clone()) }
     // What asks for the usual asks for nothing.
-    assert scootctl.joined(keys, " ") == "appearance.corner_radius animation.enabled wallpaper.image"
-    assert o.later[0].value == "12" && o.notes.is_empty()
+    assert scootctl.joined(keys, " ") == "xwayland.fractional virtual_input.enabled wallpaper.image"
+    assert o.later[0].value == "\"light\"" && o.notes.is_empty()
+}
+
+test "motion is off until it is asked for, and as asked" {
+    assert parse(b"")?.motion == scoot.motion.Settings { on: false, length: 150_000_000, easing: .EaseOut }
+    let o = parse(b"[animation]\nenabled = true\nduration_ms = 900\neasing = \"spring\"\n")?
+    assert o.motion == scoot.motion.Settings { on: true, length: 500_000_000, easing: .Spring } && o.notes.len() == 1 && o.later.is_empty()
+    // A word nobody knows is noted and leaves it as usual.
+    let p = parse(b"[animation]\neasing = \"bounce\"\n")?
+    assert p.motion.easing is .EaseOut && p.notes.len() == 1
 }
 
 test "what is wrong refuses the file and says where" {

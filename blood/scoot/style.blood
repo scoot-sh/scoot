@@ -1,0 +1,24 @@
+/// Settings of the looks and of motion that `scoot.options` has checked and
+/// brought into range, put where they belong.
+namespace scoot.options
+
+/// Takes a checked setting, of which one of the three says it. False when
+/// nothing here obeys it.
+fn Options.style(mut o: Options, key: str, number: f64, word: str, yes: bool) -> bool {
+    match key {
+        "animation.enabled" => { o.motion.on = yes }
+        "animation.duration_ms" => { o.motion.length = std.f64.to_u64(number) * 1_000_000 }
+        "animation.easing" => { o.motion.easing = match word { "linear" => .Linear, "spring" => .Spring, _ => .EaseOut } }
+        _ => return false
+    }
+    true
+}
+
+namespace scoot.server
+
+fn Server.take_style(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
+    let _ = r.did(o.motion.on != was.motion.on, "animation.enabled")
+    let _ = r.did(o.motion.length != was.motion.length, "animation.duration_ms")
+    let _ = r.did(o.motion.easing != was.motion.easing, "animation.easing")
+    s.world.set_motion(o.motion)
+}

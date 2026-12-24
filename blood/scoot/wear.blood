@@ -1,0 +1,34 @@
+/// Drawing what is not simply laid down: a surface of which less than all
+/// shows.
+namespace scoot.world
+
+/// Whether its pixels need more than copying or mixing.
+pub fn Piece.is_worn(p: Piece) -> bool { p.weight < 255 }
+
+namespace scoot.paint
+
+/// Lays `line`, which has row `y` of `part` as the client drew it, over the
+/// frame.
+fn Painter.wear(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect, y: i64) {
+    let bytes = (part.width() * 4).to_u64()
+    let at = ((y * p.width + part.x0) * 4).to_u64()
+    thin(mut p.line.slice_mut(0, bytes), if piece.bare { 0xff00_0000 } else { 0 }, piece.weight)
+    mix(p.line.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
+}
+
+@overflow(wrap)
+priv fn thin(mut line: [u8], solid: u32, weight: u32) {
+    let i: u64 = 0
+    while i < line.len() {
+        std.bytes.store_u32_le_slice(mut line, i, less(std.bytes.load_u32_le(line, i) | solid, weight))
+        i += 4
+    }
+}
+
+/// So many 255ths of a color, rounded.
+@inline @overflow(wrap)
+pub fn less(c: u32, weight: u32) -> u32 {
+    let even = (c & 0xff00ff) * weight + 0x800080
+    let odd = (c >> 8 & 0xff00ff) * weight + 0x800080
+    (even + (even >> 8 & 0xff00ff)) >> 8 & 0xff00ff | (odd + (odd >> 8 & 0xff00ff)) & 0xff00ff00
+}

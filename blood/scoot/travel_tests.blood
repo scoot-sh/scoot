@@ -1,0 +1,87 @@
+/// Windows on their way, as they come out on the picture.
+namespace scoot.world
+
+/// The pieces of windows, by what they show: place, and how much.
+priv fn drawn(w: World) -> Vec<(i64, i64, u32)> {
+    let (pieces, all): (Vec<Piece>, Vec<(i64, i64, u32)>) = ([], [])
+    w.scene(0, mut pieces)
+    for p in pieces { if p.spot.is_some() { all.push((p.whole.x0, p.whole.y0, p.weight)) } }
+    all
+}
+
+/// Where the ring's left side begins, for each ring.
+priv fn rings(w: World) -> Vec<i64> {
+    let (pieces, all): (Vec<Piece>, Vec<i64>) = ([], [])
+    w.scene(0, mut pieces)
+    for p in pieces { if !p.spot.is_some() && p.key & 7 == 0 { all.push(p.whole.x0) } }
+    all
+}
+
+priv fn linear() -> scoot.motion.Settings { scoot.motion.Settings { on: true, length: 100 * MS, easing: .Linear } }
+
+test "a new window fades in while the others make room, rings and all" {
+    let e = up()
+    e.w.set_layout(scoot_core.Config { gap: 12, column_widths: [0.5], default_column_width: 0 })
+    e.w.set_motion(linear())
+    e.w.settle()
+    e.w.advance(200 * MS)
+    e.w.advance(201 * MS)
+    e.w.changed = false
+    let first = drawn(e.w)[0]
+    let (s, x, _) = e.g.open(mut e.w)
+    e.w.settle()
+    e.g.show(mut e.w, s, x, BIG)
+    e.w.settle()
+    // It begins clear, at its place, with its ring there already.
+    let place = e.w.windows[1].slot
+    assert drawn(e.w).len() == 1 && rings(e.w).len() == 2
+    e.w.advance(251 * MS)
+    assert e.w.changed && drawn(e.w)[1] == (place.x0, place.y0, 127)
+    e.w.advance(301 * MS)
+    assert drawn(e.w)[1] == (place.x0, place.y0, 255) && e.w.motion.is_still()
+    e.w.changed = false
+    e.w.advance(302 * MS)
+    assert !e.w.changed
+    // Moved to the front, it changes places with the other.
+    let _ = e.w.act(.MoveColumn { dir: .Left })
+    e.w.settle()
+    e.w.advance(352 * MS)
+    let half = (first.0 + place.x0) / 2
+    assert drawn(e.w)[0].0 == half && drawn(e.w)[1].0 == half && rings(e.w) == [half - 3, half - 3]
+    // Whoever asks is told where they end up, and clicks go there.
+    assert e.w.windows[1].slot.x0 == first.0 && e.w.under(first.0.to_f64() + 5.0, 50.0, .Windows) is .Some(h) && h.shell == e.w.windows[1].id
+    e.w.advance(402 * MS)
+    // The left one is drawn first.
+    assert drawn(e.w)[0].0 == first.0 && drawn(e.w)[1].0 == place.x0
+}
+
+test "another workspace comes from its side, if it has windows that move" {
+    let e = up()
+    let _ = e.w.act(.ToggleFloating)
+    e.w.settle()
+    e.w.set_motion(linear())
+    let at = drawn(e.w)[0]
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    e.w.settle()
+    // Nothing there, and what is on it does not count as moving by itself.
+    assert drawn(e.w).is_empty() && e.w.motion.is_still()
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    e.w.settle()
+    assert e.w.motion.is_still() && drawn(e.w) == [at]
+    let _ = e.w.act(.ToggleFloating)
+    e.w.settle()
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    e.w.settle()
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    e.w.settle()
+    let there = e.w.windows[0].slot.x0
+    e.w.advance(75 * MS)
+    assert drawn(e.w)[0].0 == there - 100
+    e.w.advance(100 * MS)
+    assert drawn(e.w)[0].0 == there && e.w.motion.is_still()
+}
+
+test "a window comes in as pixman would mix it" {
+    assert weight_of(0.5f32) == 127 && weight_of(1.0f32) == 255 && weight_of(0.004f32) == 1 && weight_of(0.0039f32) == 0
+    assert scoot.paint.less(0xff80_4001, 127) == 0x7f40_2000 && scoot.paint.less(0xff80_4001, 255) == 0xff80_4001
+}

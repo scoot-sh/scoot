@@ -29,12 +29,16 @@ pub struct Piece {
     pub width: i64 = 0
     pub height: i64 = 0
     pub alpha: bool = false
+    /// The fourth byte of its pixels means nothing.
+    pub bare: bool = false
+    /// How much of it shows, up to 255.
+    pub weight: u32 = 255
 }
 
 /// Whether two pictures have the same thing in the same place, whatever is
 /// drawn in it.
 pub fn Piece.stands(a: Piece, b: Piece) -> bool {
-    a.key == b.key && a.whole == b.whole && a.from == b.from && a.transform == b.transform && a.color == b.color && a.solid == b.solid && a.width == b.width && a.height == b.height
+    a.key == b.key && a.whole == b.whole && a.from == b.from && a.transform == b.transform && a.color == b.color && a.solid == b.solid && a.width == b.width && a.height == b.height && a.weight == b.weight
 }
 
 /// Pixel for pixel, with nothing to work out.
@@ -46,18 +50,35 @@ const CORNER: i64 = 24
 /// Logical pixels as output `o`'s own.
 fn World.pixels(w: World, o: u64, x: f64) -> f64 { x * (w.outputs[o].scale.to_f64() / 120.0) }
 
+/// What a whole tree of surfaces is drawn with.
+@derive(Copy)
+struct Wear { shows: f32 = 1.0 }
+
+/// As pixman counts it: 16 bits, of which it takes the upper 8.
+priv fn weight_of(shows: f32) -> u32 { std.f32.to_u32(std.f32.clamp(shows, 0.0f32, 1.0f32) * 65_535.0f32) >> 8 }
+
 /// Every piece on output `o`, bottom first.
 pub fn World.scene(w: World, o: u64, mut out: Vec<Piece>) {
     out.clear()
     let (id, left, top) = (w.outputs[o].id, w.outputs[o].x, w.outputs[o].y)
     for r in w.stack {
         if r.output != id { continue }
+        let (r, wear) = (r, Wear {})
+        if !w.motion.is_still() && !r.on_layer && !(r.kind is .Pane) {
+            let off = w.motion.off(r.shell, id)
+            r.x += off.0
+            r.y += off.1
+            r.around = r.around.moved(off.0, off.1)
+            wear.shows = w.motion.shows(r.shell)
+            // Nothing shows through corners that are not solid yet.
+            if wear.shows < 1.0f32 { r.frames_itself = false }
+        }
         if r.kind is .Ring | .ActiveRing { add_ring(w, o, r, mut out); continue }
         // The window's place and a popup's distance from it are rounded one
         // by one.
         let x = round(w.pixels(o, (r.x - left).to_f64())) + round(w.pixels(o, r.dx.to_f64()))
         let y = round(w.pixels(o, (r.y - top).to_f64())) + round(w.pixels(o, r.dy.to_f64()))
-        add_tree(w, o, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), mut out)
+        add_tree(w, o, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), wear, mut out)
     }
 }
 
@@ -98,20 +119,22 @@ priv fn add_fill(w: World, o: u64, key: u64, r: Rect, color: u32, mut out: Vec<P
 
 /// A surface whose corner is at (`x`, `y`), with all under it. No deeper than
 /// `MAX_DEPTH`.
-priv fn add_tree(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
+priv fn add_tree(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear, mut out: Vec<Piece>) {
     if w.clients[c].surfaces[s].buffer == NONE { return }
     let below = w.clients[c].surfaces[s].below
-    for i in 0..below { add_child(w, o, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
-    if piece_of(w, o, c, s, x, y) is .Some(p) { out.push(p) }
-    for i in below..w.clients[c].surfaces[s].children.len() { add_child(w, o, c, w.clients[c].surfaces[s].children[i], x, y, mut out) }
+    for i in 0..below { add_child(w, o, c, w.clients[c].surfaces[s].children[i], x, y, wear, mut out) }
+    if piece_of(w, o, c, s, x, y, wear) is .Some(p) { out.push(p) }
+    for i in below..w.clients[c].surfaces[s].children.len() { add_child(w, o, c, w.clients[c].surfaces[s].children[i], x, y, wear, mut out) }
 }
 
-priv fn add_child(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, mut out: Vec<Piece>) {
-    add_tree(w, o, c, s, x + w.pixels(o, w.clients[c].surfaces[s].x.to_f64()), y + w.pixels(o, w.clients[c].surfaces[s].y.to_f64()), mut out)
+priv fn add_child(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear, mut out: Vec<Piece>) {
+    add_tree(w, o, c, s, x + w.pixels(o, w.clients[c].surfaces[s].x.to_f64()), y + w.pixels(o, w.clients[c].surfaces[s].y.to_f64()), wear, mut out)
 }
 
 /// The surface alone, if any of it is on the output.
-priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64) -> Option<Piece> {
+priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -> Option<Piece> {
+    let weight = weight_of(wear.shows)
+    if weight == 0 { return .None }
     let size = w.size(c, s)
     let (x0, y0) = (round(x), round(y))
     let whole = Rect { x0, y0, x1: round(x + w.pixels(o, size.w.to_f64())), y1: round(y + w.pixels(o, size.h.to_f64())) }
@@ -120,7 +143,7 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64) -> Option<Pie
     let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]
     let transform = w.clients[c].surfaces[s].transform
     let pool = w.clients[c].pools[b.pool]
-    let solid = if b.alpha { solid_part(w, o, c, s, whole, size).both(seen) } else { seen }
+    let solid = if weight < 255 { Rect {} } else if b.alpha { solid_part(w, o, c, s, whole, size).both(seen) } else { seen }
     .Some(Piece {
         key: w.clients[c].surfaces[s].key
         spot: Spot { client: c, surface: s }
@@ -137,7 +160,9 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64) -> Option<Pie
         stride: b.stride
         width: b.width
         height: b.height
-        alpha: b.alpha && !solid.covers(seen)
+        alpha: weight < 255 || b.alpha && !solid.covers(seen)
+        bare: !b.alpha
+        weight
     })
 }
 
@@ -193,7 +218,7 @@ pub fn World.cursor_scene(w: World, o: u64, mut out: Vec<Piece>, px: i64, py: i6
     if !w.clients[spot.client].live { return false }
     let left = px - round(w.pixels(o, x.to_f64()))
     let top = py - round(w.pixels(o, y.to_f64()))
-    add_tree(w, o, spot.client, spot.surface, left.to_f64(), top.to_f64(), mut out)
+    add_tree(w, o, spot.client, spot.surface, left.to_f64(), top.to_f64(), Wear {}, mut out)
     true
 }
 

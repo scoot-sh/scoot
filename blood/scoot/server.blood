@@ -231,6 +231,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     if !s.wants() || !s.pace.turn(now) { return }
     s.fit()
     s.world.settle()
+    s.world.advance(now)
     let tells = s.world.changed || s.world.ticking
     if s.world.changed { s.paint() }
     s.painter.shoot(mut s.world, mut s.shapes)
@@ -240,7 +241,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
 
 /// Whether a frame has a reason and somewhere to go.
 priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
-    let news = s.world.changed || s.world.ticking || s.world.any_due()
+    let news = s.world.changed || s.world.ticking || s.world.any_due() || !s.world.motion.is_still()
     if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
     if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready() || s.painter.hand_moved(s.hand, s.world, mut s.shapes)) }
     news

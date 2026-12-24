@@ -91,6 +91,7 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     let _ = r.did(o.look.idle != was.look.idle, "appearance.focus_ring_inactive_color")
     let _ = r.did(o.look.background != was.look.background, "appearance.background_color")
     s.world.set_look(o.look)
+    s.take_style(was, o, mut r)
     s.take_pointer(was, o, mut r)
     s.take_outputs(was, mut o, mut r)
     s.take_autostart(was, mut o, mut r)

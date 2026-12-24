@@ -43,6 +43,10 @@ pub struct Window {
     pub learned: Option<(u32, Extent)> = .None
     /// When it last had the focus.
     pub used: u64 = 0
+    /// It has shown its content before, and where it was meant to be when the
+    /// layout last changed, if it could be seen; see `World.travel`.
+    pub came: bool = false
+    pub stood: Option<(i64, i64)> = .None
 }
 
 /// What a window was last told of its size and state.

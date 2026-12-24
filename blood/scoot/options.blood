@@ -30,6 +30,7 @@ pub struct Options {
     pub layout: scoot_core.Config = scoot_core.Config {}
     pub look: scoot.world.Look = scoot.world.Look {}
     pub pointer: scoot.world.Pointer = scoot.world.Pointer {}
+    pub motion: scoot.motion.Settings = scoot.motion.Settings {}
     pub scale: i64 = scoot.world.WHOLE
     pub outputs: Vec<Output> = []
     pub rules: scoot.rules.Rules = scoot.rules.Rules {}
@@ -232,18 +233,21 @@ priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
 priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Refused } {
     let value = spelled(v)
     let odd = ""
+    let (number, word, yes) = (0.0f64, "", false)
     match c.kind {
-        .Flag => if !(v is .Bool { .. }) { odd = "true or false" }
+        .Flag => if v is .Bool { v: b } { yes = b } else { odd = "true or false" }
         .Text => if !(v is .Str { .. }) { odd = "a string" }
         .Word { of } => if v is .Str { v: said } {
             let words = std.text.split(of, " ")
             if !words.any({ w => w == said }) { o.notes.push("${c.key} `${said}` is not one of ${scootctl.joined(words, ", ")}; using ${c.usual}"); return }
+            word = said.clone()
         } else { odd = "a string" }
         .Whole { from, to, signed, long } => if v is .Int { v: n } {
             if c.mild && (n < from || n > to) { odd = "${from} or ${to}" } else if n < 0 && !signed || signed && !fits(n) || !signed && !long && n > 0xffff_ffff { odd = "a number that fits" } else {
                 let fit = std.num.clamp(n, from, to)
                 if fit != n { o.notes.push("${c.key} ${n} is out of range; clamped to ${fit}") }
                 value = "${fit}"
+                number = fit.to_f64()
             }
         } else { odd = "a whole number" }
         .Real { from, to } => {
@@ -252,6 +256,7 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
                 let fit = if n.is_nan() { from } else { std.num.clamp(n, from, to) }
                 if fit != n { o.notes.push("${c.key} ${n} is out of range; clamped to ${fit}") }
                 value = "${fit}"
+                number = fit
             }
         }
     }
@@ -260,6 +265,7 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
         o.notes.push("${c.key} takes ${odd}, not ${spelled(v)}; using ${c.usual}")
         return
     }
+    if o.style(c.key, number, word, yes) { return }
     if value != c.usual { o.later.push(Later { key: c.key.clone(), value }) }
 }
 

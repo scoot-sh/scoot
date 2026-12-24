@@ -15,6 +15,8 @@ pub struct Painter {
     pub plan: scoot.plan.Plan = scoot.plan.Plan.new()
     priv row: Vec<u8> = []
     priv next: Vec<u8> = []
+    /// A row as it is before it is laid over the frame.
+    priv line: Vec<u8> = []
     /// By place in `sys`' range; one of size 0 is free.
     priv maps: Vec<scoot.sys.Map> = []
     pub frames: u64 = 0
@@ -174,8 +176,9 @@ priv fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
 /// Draws `part` of `piece`. False when the client's file is too short.
 fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
     let map = p.map_of(piece)
-    if !piece.is_plain() { return p.blend_scaled(map, piece, part) }
     let bytes = (part.width() * 4).to_u64()
+    if piece.is_worn() && p.line.len() < bytes { p.line.resize_u8(bytes, 0) }
+    if !piece.is_plain() { return p.blend_scaled(map, piece, part) }
     let (left, top) = (part.x0 - piece.whole.x0 + piece.from.x0, part.y0 - piece.whole.y0 + piece.from.y0)
     let first = piece.offset + top * piece.stride + left * 4
     let last = first + (part.height() - 1) * piece.stride + part.width() * 4 - 1
@@ -190,6 +193,11 @@ fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
         let at = (((part.y0 + y) * p.width + part.x0) * 4).to_u64()
         if !piece.alpha {
             if !map.read(mut p.frame.slice_mut(at, at + bytes), from) { return false }
+            continue
+        }
+        if piece.is_worn() {
+            if !map.read(mut p.line.slice_mut(0, bytes), from) { return false }
+            p.wear(piece, part, part.y0 + y)
             continue
         }
         if !map.read(mut p.row.slice_mut(0, bytes), from) { return false }
@@ -234,7 +242,13 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
         deepest = std.num.max(deepest, lower)
         let at = ((y * p.width + part.x0) * 4).to_u64()
         let start = x0 + (part.x0 - piece.whole.x0) * step_x - first * 65536
-        stretch(p.row.view_range(0, bytes), p.next.view_range(0, bytes), mut p.frame.slice_mut(at, at + (part.width() * 4).to_u64()), start, step_x, weight(v), piece.alpha)
+        let wide = (part.width() * 4).to_u64()
+        if piece.is_worn() {
+            stretch(p.row.view_range(0, bytes), p.next.view_range(0, bytes), mut p.line.slice_mut(0, wide), start, step_x, weight(v), false)
+            p.wear(piece, part, y)
+            continue
+        }
+        stretch(p.row.view_range(0, bytes), p.next.view_range(0, bytes), mut p.frame.slice_mut(at, at + wide), start, step_x, weight(v), piece.alpha)
     }
     scoot.sys.still_has(piece.fd, (piece.offset + deepest * piece.stride + last * 4 + 3).to_u64())
 }
@@ -300,10 +314,12 @@ priv fn Painter.blend_turned(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
                 four[k] = std.bytes.load_u32_le(one, 0)
             }
             let s = between(four[0], four[1], four[2], four[3], weight(u), weight(v))
+            if piece.is_worn() { p.line.put_u32_le(((x - part.x0) * 4).to_u64(), s); continue }
             let at = ((y * p.width + x) * 4).to_u64()
             let under = std.bytes.load_u32_le(p.frame, at)
             p.frame.put_u32_le(at, if piece.alpha { over(s, under) } else { s })
         }
+        if piece.is_worn() { p.wear(piece, part, y) }
     }
     scoot.sys.still_has(piece.fd, (piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1).to_u64())
 }
