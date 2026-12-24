@@ -36,6 +36,7 @@ pub fn Daemon.settle(mut b: Daemon) needs { std.sys.Clock, std.sys.Env, std.os.L
     for n in 0..b.heads.len() { b.settle_head(n)? }
     b.draw_ahead()
     b.settle_waiters()
+    b.settle_folders()
     b.drop_arts()
     if b.trials.len() == 0 { b.choices.tidy() }
 }

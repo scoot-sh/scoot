@@ -91,6 +91,8 @@ pub struct Daemon {
     pub trials: Vec<Trial> = []
     pub waiters: Vec<Waiter> = []
     pub keeper: Keeper
+    /// The copies for the lock screen and for panels.
+    pub folders: Vec<Folder> = []
     pub server: scootkit.control.Server
     /// What goes to the daemon's errors, a line each.
     pub words: Vec<str> = []
@@ -124,7 +126,10 @@ pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys }
         fail refuse("cannot connect to the Wayland compositor: ${why}")
     } }
     let b = Daemon { d, server, keeper }
+    let base = at.socket[0..at.socket.len() - 5]
     b.words = words
+    b.folders.push(Folder.open(.Lock, "${base}.lockscreen", mut b.words))
+    b.folders.push(Folder.open(.Frost, "${base}.backdrop", mut b.words))
     let signals = try { std.sys.Signals.open([.Term, .Int, .Hup])? } catch { _ => {
         b.server.release()
         fail refuse("cannot listen for signals")
@@ -144,6 +149,7 @@ pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys }
     b.keeper.finish(mut b.words)
     for n in 0..b.heads.len() { b.leave(n) }
     for a in mut b.arts { a.drop() }
+    for f in mut b.folders { f.close() }
     b.say()
     signals.close() catch { _ => () }
     b.server.release()

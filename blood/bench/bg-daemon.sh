@@ -4,7 +4,8 @@
 # and compares every answer, query and screenshot; Rust runs twice, as the
 # control. A step is a line of words for scootbg, or:
 #   @scale OUTPUT SCALE | @action WORDS.. | @restart [WORDS..] | @sleep SECS | @state | @run COMMAND..
-# KEEP=DIR keeps what was compared there.
+# KEEP=DIR keeps what was compared there. COPIES=1 compares the files for the
+# lock screen and the panels after every step too.
 S=$1; RUST=$2; BLOOD=$3; STEPS=$4; W=${5:-640}; H=${6:-360}
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-bg-run.XXXXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/blood-bg-conf.XXXXXX)
 export HOME=$XDG_CONFIG_HOME/home XDG_CACHE_HOME=$XDG_CONFIG_HOME/cache; mkdir -p $HOME
@@ -30,6 +31,8 @@ one() {
       *) $P "$@" >> $T.said 2>&1; echo "exit $?" >> $T.said ;;
     esac
     $P query >> $T.said 2>&1
+    # What the lock screen and the panels are given, once it is settled.
+    [ -n "$COPIES" ] && { sleep .3; ls -l $XDG_RUNTIME_DIR | grep scootbg- | cut -d' ' -f1 >> $T.said; for d in lockscreen backdrop; do echo "$d:" >> $T.said; cat $XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.$d/index >> $T.said 2>&1; for f in $XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.$d/output-*; do [ -e $f ] || continue; echo "$(stat -c %a $f) $(basename $f) $(case $f in *.png) magick $f -depth 8 -format '%wx%h ' info:; magick $f -depth 8 rgb:- ;; *) cat $f ;; esac | md5sum)" >> $T.said; done; done; }
     for o in 1 2; do $S msg screenshot --no-cursor --output $o --out $T.$k-$o.png > /dev/null 2>> $T.said; done
   done < $STEPS
   $P kill; wait $DP; echo "ended $?" >> $T.said; [ -e $SOCK ] && echo "socket left" >> $T.said; sleep .2

@@ -1,0 +1,115 @@
+/// The small copies of a wallpaper that others use: a blurred one for the lock
+/// screen, and a plain one that panels frost behind themselves.
+namespace scootbg
+
+const LOCK_SIDE: u32 = 320
+const FROST_SIDE: u32 = 480
+/// How many of the rows that make one of a copy are looked at.
+const LOOKED_AT: u64 = 4
+
+/// The size of a copy no longer than `long` on either side.
+pub fn copy_size(s: Size, long: u32) -> Size {
+    let most = std.num.max(s.w, s.h)
+    if most <= long { return s }
+    Size { w: std.num.max(share(s.w, long, most), 1), h: std.num.max(share(s.h, long, most), 1) }
+}
+
+/// Where cell `i` of `n` begins among `all` pixels.
+priv fn cell_at(i: u64, n: u64, all: u64) -> u64 { i * all / n }
+
+/// The means of `px`, the pixels of an output of size `from`, at size `to`:
+/// red first, and nothing between pixels.
+pub fn averaged(px: [u8], from: Size, to: Size) -> Vec<u8> {
+    let (w, h, tw, th) = (from.w.to_u64(), from.h.to_u64(), to.w.to_u64(), to.h.to_u64())
+    let out = Vec.with_capacity<u8>(tw * th * 3)
+    let sums: Vec<simd<i32, 4>> = []
+    for y in 0..th {
+        sums.clear()
+        for _ in 0..tw { sums.push(std.simd.i32x4.splat(0)) }
+        let (top, end) = (cell_at(y, th, h), cell_at(y + 1, th, h))
+        let step = std.num.max((end - top) / LOOKED_AT, 1)
+        let rows: u64 = 0
+        let line = top
+        while line < end {
+            let row = px[line * w * 4..(line + 1) * w * 4]
+            for x in 0..tw {
+                let sum = std.simd.i32x4.splat(0)
+                for k in cell_at(x, tw, w)..cell_at(x + 1, tw, w) { sum = sum + image.expand4(row, k * 4) }
+                sums[x] = sums[x] + sum
+            }
+            rows += 1
+            line += step
+        }
+        for x in 0..tw {
+            let n = (rows * (cell_at(x + 1, tw, w) - cell_at(x, tw, w))).to_i32()
+            let s = std.simd.i32x4.to_array(sums[x])
+            for channel in [2u64, 1, 0] { out.push(((s[channel] + n / 2) / n).to_u8()) }
+        }
+    }
+    out
+}
+
+/// Three passes of a running mean each way come close to a round blur.
+priv fn soften(mut rgb: Vec<u8>, size: Size) {
+    let (w, h) = (size.w.to_u64(), size.h.to_u64())
+    let radius = std.num.max(size.w * 31 / 1000, 1).to_u64()
+    let line: Vec<u8> = []
+    for _ in 0..3u64 { for channel in 0..3u64 {
+        for y in 0..h { soften_line(mut rgb, y * w * 3 + channel, 3, w, radius, mut line) }
+        for x in 0..w { soften_line(mut rgb, x * 3 + channel, w * 3, h, radius, mut line) }
+    } }
+}
+
+priv fn soften_line(mut rgb: Vec<u8>, start: u64, step: u64, n: u64, radius: u64, mut line: Vec<u8>) {
+    line.clear()
+    for k in 0..n { line.push(rgb[start + k * step]) }
+    let all = (2 * radius + 1).to_u32()
+    let sum: u32 = 0
+    for k in 0..2 * radius + 1 { sum += line[std.num.min(k - std.num.min(k, radius), n - 1)].to_u32() }
+    for k in 0..n {
+        rgb[start + k * step] = ((sum + all / 2) / all).to_u8()
+        sum = sum + line[std.num.min(k + radius + 1, n - 1)].to_u32() - line[k - std.num.min(k, radius)].to_u32()
+    }
+}
+
+/// The lock screen's picture, as a PNG file.
+priv fn lock_file(rgb: [u8], size: Size) -> Vec<u8> {
+    let pixels = Vec.with_capacity<u8>(size.w.to_u64() * size.h.to_u64() * 4)
+    for i in 0..rgb.len() / 3 {
+        pixels.push_bytes(rgb[i * 3..i * 3 + 3])
+        pixels.push(255)
+    }
+    image.png_encode(image.Image { w: size.w, h: size.h, pixels }) catch { _ => [] }
+}
+
+pub fn lock_copy(px: [u8], size: Size) -> Vec<u8> {
+    let to = copy_size(size, LOCK_SIDE)
+    let rgb = averaged(px, size, to)
+    soften(mut rgb, to)
+    lock_file(rgb, to)
+}
+
+/// The same for a color.
+pub fn lock_plain(c: Color, size: Size) -> Vec<u8> {
+    let to = copy_size(size, LOCK_SIDE)
+    let rgb: Vec<u8> = []
+    for _ in 0..to.w.to_u64() * to.h.to_u64() { rgb.push_bytes([c.r, c.g, c.b]) }
+    lock_file(rgb, to)
+}
+
+/// What stands before a frost file's pixels: a name, a version, the size of
+/// the output on the desktop, and the picture's own.
+pub fn frost_head(logical: Size, own: Size) -> Vec<u8> {
+    let out = b"SCBD".to_vec()
+    for n in [1u32, logical.w, logical.h, own.w, own.h] { out.push_u32_le(n) }
+    out
+}
+
+pub fn frost_size(size: Size) -> Size { copy_size(size, FROST_SIDE) }
+
+pub fn frost_copy(px: [u8], size: Size) -> Vec<u8> {
+    let rgb = averaged(px, size, frost_size(size))
+    let out = Vec.with_capacity<u8>(rgb.len() / 3 * 4)
+    for i in 0..rgb.len() / 3 { out.push_bytes([rgb[i * 3 + 2], rgb[i * 3 + 1], rgb[i * 3], 255]) }
+    out
+}
