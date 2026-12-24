@@ -14,6 +14,8 @@ four `scoot look` commands. Blood 0.0.22, measured 2026-12-24 in the shared dev 
 | the bar: layers, `msg reload` and `reload-look`, fades, `motion` keys, weight, fallback fonts, the `looks` module | `scootbar/{worn,fade,looks,letters,reload}.blood` |
 | the launcher: look, shadow, motion | `scootlaunch/{look,motion,draw}.blood`, `scootui/draw/{strip,stage}.blood` |
 | the gallery: `scootlaunch --looks`, `--looks-msg` | `scootlaunch/looks/` |
+| flags of the bar over the look: `Fresh.over` | `scootbar/{worn,config_flags}.blood` |
+| one font finder for all: weights and the fonts behind are part of the wish | `scootui/fonts.blood` |
 | the lock and the notifications, on the same reader | `scootui/draw/look.blood`, `scootnotify/look.blood` |
 | `look watch`, `install`, `target add`, `preview --capture` | `scootctl/looks/{watch,saves,install,parcel,download,repository,add_target,capture}.blood` |
 
@@ -33,12 +35,15 @@ in `scootnotify/look.blood`. A toast that is up is laid out anew.
 ## Proven
 
 Rust against itself was the control, and differed in nothing unless it is said.
-The live desktop, the costs and all tests are of the merge with ac34661b7 (popups,
-session, remote control, X11). The other runs are of builds before it.
+The live desktop, the frosted notifications and all tests are of the merge with
+7717b295e (frost, fonts, packages, message tables, flags), built from nothing, as Blood
+0.0.22 can give back old code after some edits. The costs are of ac34661b7. The other
+runs are of builds before that, from stores that were in use, and were not repeated.
 
 | Script | What | Result |
 |---|---|---|
-| `wear-live.sh` | the whole desktop with no settings and no `--font`; afterglow, linen, afterglow applied while it runs; desktop, card, launcher and gallery in each | under Rust's compositor and under Blood's, all programs live to the end. Bare desktop, gallery and end: 0 pixels differ. Desktop: only the toast (it wears the new look). Launcher: 971 pixels, its SVG icons. Cards: about 53,400, the missing frost |
+| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup, card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Center: 1,812 and 1,768, bug 9. Desktop: only the toast, which wears the new look. Launcher: 589 to 972, its SVG icons. Popups have no counterpart here: see "Still shaped" |
+| `notify-frost-parity.sh` | 12 scenes over a wallpaper in afterglow and linen, scale 1 | 24 pictures, all the same |
 | `wear-bar.sh` | the bar in each shipped look and 14 made up ones, broken ones too | 66 pictures, 6 differ, and in those Rust differs from itself too: the clock's minute. Blood has the power module there as well, which this build of Rust's bar lacks |
 | `launch-looks.py` | the gallery, at scales 1 and 1.5: keys, pointer, requests, trials, damage | 50 cases, 199 pictures: all the same but the words for a missing font. On the last build 8 of the cases again, 38 pictures: the same; a whole run on it was stopped, as the busy host upset it |
 | `launch-panel.py` | the launcher with shadows and motion, at scales 1, 1.5 and 2 | 243 cases: 3 differ in words, 2 in a panel as wide as the screen (at 2: 1376 pixels, by 10 of 255 at most); Rust once differed from itself. In 39 pictures Rust has old corners: bug 6 |
@@ -48,14 +53,13 @@ session, remote control, X11). The other runs are of builds before it.
 | `look-take.py` | `install`, `target add`, `preview --capture`: 224 folders, tar files, addresses and repositories, served by the script itself | 217 the same, 7 differ: below |
 | `look-take.py`, 600 damaged tar files | Blood may take no more than Rust | 0 taken that Rust refuses, 36 refused that Rust takes |
 | `look-watch.py` | `look watch`: 65 saves, whole, cut, moved in, wrong, the folder gone | 63 the same, 2 in the words for a corrupt record |
-| `wear-plants.py` | bugs planted | 36, all caught, 8 of them only after new tests |
+| `wear-plants.py` | bugs planted | 36, all caught, 8 of them only after new tests. The three that swap things, or came after one that did, again from nothing: caught |
 
 Of the 7: four are Rust's bugs 1 to 3 below, three are words. Messages
 differ in general by `(os error N)` and in how a TOML error is told.
 
-Tests: scoot-look 61, scootbar 285, scootlaunch 87, scootctl 62, scootnotify 86,
-scootui 69, scootkit 93, scootlock 22, scoot-greet 51, scoot 376. Two of scoot-greet's ran out
-of their 20 s on the busy host and passed with more. A step of a fade and a frame of a
+Tests: scoot-look 61, scootbar 294, scootlaunch 87, scootctl 62, scootnotify 87,
+scootui 86, scootkit 91, scootlock 22, scoot-greet 51, scoot 446; 1,584 in all packages. A step of a fade and a frame of a
 moving panel take no memory (`@budget`), and nothing wakes at rest.
 
 ## Cost
@@ -75,6 +79,10 @@ fade took longer than Rust's. Opening the gallery is no faster than in Rust.
 | gallery: opening | 23.7 ms | 24.6 ms |
 | gallery: memory | 19.5 MB | 16.6 MB |
 | `look watch`: from a save to the look worn | 1.3 s | 0.4 s |
+
+With all of it open after the last look (`wear-live.sh`, three runs, PSS in MB, Rust then
+Blood): bar 3.7, 3.2 (Rust's without popups); notifications 2.8 to 4.7, 3.4; wallpaper
+4.4 to 4.6, 2.2; gallery 11.9 to 14.5, 11.7.
 
 Release builds with a compiler that was new to the store, at load 3: bar 20 s, launcher
 34 s, `scootctl` 31 s; after an edit 6 to 11 s. Rust's, from `LAUNCH.md` and `BAR.md`
@@ -114,11 +122,11 @@ on demand made it cheaper than Rust, for every bar and card.
   login screen takes it.
 - The plants are run by a script, not by `verify.breaks`, and nothing here is a
   `verify` model; the order of trials is a property against a plain retelling.
-- **Frosted notification cards** are plain: the wallpaper does not shine through. In
-  afterglow that is 9 of 255 at most, in linen 23. Until the session part was merged,
-  Rust's cards had no frost under Blood's compositor either, and matched.
-- The popup of the `looks` module was seen on Blood's compositor and has a test, but was
-  not held against Rust's: the Rust bar here was built without popups.
+- **Popups in a look were not held against Rust's.** They were looked at in both looks
+  and in none. The Rust bar of this VM has no popups; an older one (0.8.1) has, but
+  does not wear these looks. Without a look they were compared in `POPUPS.md`. To do
+  it: `RUSTBAR=... bench/wear-live.sh` with a bar that has them.
+- **A look with another shadow or margin closes an open popup**, as in Rust.
 - SVG icons differ a little (`LAUNCH.md`). Messages keep Rust's words.
 - `install` from the real web was never tried: only a server on this machine.
 - Nothing ran on a real screen, with a GPU, or in the user's session.
@@ -135,3 +143,5 @@ on demand made it cheaper than Rust, for every bar and card.
 7. The toast about a new look is shown in the old one, for as long as it is up.
 8. With a private look state, as every headless scoot has, notifications are not told
    of a new look.
+9. After a change of look the notification center has no light around its app tiles. A
+   daemon that starts in the look has it.

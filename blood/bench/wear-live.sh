@@ -50,11 +50,14 @@ END
   shot 0-bare; each 0-none
   local n=0 look
   for look in afterglow linen afterglow; do n=$((n + 1)); wear "$look"; shot "$n-$look-desktop"; each "$n-$look"; done
-  # And while all of it is open.
-  card; popup; scootlaunch --looks > "$out/looks-open.log" 2>&1 & p=$!; mine+=($p); sleep 4
-  for look in linen afterglow linen; do n=$((n + 1)); wear "$look"; shot "$n-$look-open"; done
+  # And while all of it is open: the gallery comes last, as its keyboard closes a popup.
+  # A card would lie over the popup.
+  popup; n=$((n + 1)); wear linen; shot "$n-linen-open"
+  card; n=$((n + 1)); wear afterglow; shot "$n-afterglow-open"
+  scootlaunch --looks > "$out/looks-open.log" 2>&1 & p=$!; mine+=($p); sleep 4
+  n=$((n + 1)); wear linen; shot "$n-linen-open"
   for p in "${mine[@]}"; do [ -r "/proc/$p/smaps_rollup" ] && echo "$(ps -o comm= -p "$p") $(awk '/^Pss:/ { print $2 }' "/proc/$p/smaps_rollup") KB"; done > "$out/memory"
-  say key Escape; sleep .5; popup; notes dismiss --all; sleep 1; unset 'mine[-1]'
+  say key Escape; sleep .5; notes dismiss --all; sleep 1; unset 'mine[-1]'
   shot 9-end
   for p in "${mine[@]}"; do kill -0 "$p" 2> /dev/null && echo "$(ps -o comm= -p "$p") lives" || echo "$p ended"; done > "$out/lives"
   exit 0

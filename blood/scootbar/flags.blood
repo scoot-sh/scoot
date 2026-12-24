@@ -58,7 +58,7 @@ pub const ROWS: [Row; 18] = [
 ]
 
 /// The modules in the order the help and the refusals list them.
-pub const LISTED: [scootbar.module.Module; 13] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power]
+pub const LISTED: [scootbar.module.Module; 14] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power, .Looks]
 
 /// A setting given as a flag.
 pub struct Given {

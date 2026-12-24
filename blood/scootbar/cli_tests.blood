@@ -38,7 +38,7 @@ const CASES: [Case; 51] = [
     Case { given: "daemon --margin 1,2,3,4,5", answer: "!`--margin 1,2,3,4,5`: a margin is one to four whole numbers separated by commas, as in CSS: ALL, VERTICAL,HORIZONTAL, TOP,HORIZONTAL,BOTTOM or TOP,RIGHT,BOTTOM,LEFT" },
     Case { given: "daemon --margin 1,1025,x", answer: "!`--margin 1,1025,x`: a margin is at most 1024" },
     Case { given: "daemon --background red", answer: "!`--background red`: a color is '#' and six hex digits, \"#rrggbb\" (such as \"#1e1e2e\")" },
-    Case { given: "daemon --left it's", answer: "!`--left`: no module `it\\'s` in this build (it has: battery clock workspaces window-title minimap volume microphone network brightness media bluetooth tray power)" },
+    Case { given: "daemon --left it's", answer: "!`--left`: no module `it\\'s` in this build (it has: battery clock workspaces window-title minimap volume microphone network brightness media bluetooth tray power looks)" },
     Case { given: "daemon --right clock --left clock", answer: "!`--right`: `clock` is placed twice; a module goes in one place" },
     Case { given: "daemon --left |,clock", answer: "!`--left`: `|` separates two modules; it has no module before it" },
     Case { given: "daemon --left clock,|,|,tray", answer: "!`--left`: two `|` marks in a row leave no module between them" },

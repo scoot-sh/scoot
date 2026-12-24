@@ -241,6 +241,14 @@ const DAEMON_REST: str = """
         number; an agent's invoke follows the same two steps. It shows
         scootbar's power symbol unless power.icon names another, and nothing
         is polled
+    Looks (the looks module):
+        the active look's name, with a click opening the picker (bind a click
+        to "popup" with on-click = "popup", or click with no binding): one
+        row per look in catalog order, the active one marked, a long catalog
+        paged with `prev` and `next` rows. A row click runs `scoot look apply`
+        for that look and closes the picker. Its actions are `apply N` (the
+        picker's Nth row) and `page N`, each taking a number. Nothing is
+        polled
 
     The config file ($$XDG_CONFIG_HOME/scoot/bar.toml, ~/.config/scoot/bar.toml
     without it) holds every option above; `--config PATH` reads another file
