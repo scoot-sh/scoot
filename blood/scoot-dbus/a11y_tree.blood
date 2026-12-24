@@ -167,6 +167,8 @@ priv fn set(mut to: Vec<u8>, from: [u8]) {
 
 pub fn Tree.set_name(mut t: Tree, id: u16, name: [u8]) { if t.has(id) { set(mut t.nodes[id.to_u64()].name, name) } }
 
+pub fn Tree.add_name(mut t: Tree, id: u16, more: [u8]) { if t.has(id) { t.nodes[id.to_u64()].name.push_bytes(more) } }
+
 pub fn Tree.set_about(mut t: Tree, id: u16, about: [u8]) { if t.has(id) { set(mut t.nodes[id.to_u64()].about, about) } }
 
 /// A field whose text anyone may read, the caret `caret` characters in.

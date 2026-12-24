@@ -1,0 +1,18 @@
+namespace scootbar.looks
+
+test "the popup marks the look that is worn, closes on a choice and stays for a page" {
+    let names: Vec<str> = []
+    for i in 0..20u64 { names.push("l${i}") }
+    let (p, s) = (scoot_look.Picker {}, scootbar.sheet.Sheet {})
+    lay(p.rows(names, .Some("l3"), scoot_look.MARKER), mut s)
+    assert s.rows.len() == 15 && s.rows[3].face == .Chosen && s.rows[4].face == .Plain
+    assert s.text(3) == std.bytes.of_str("● l3").view_of()
+    assert s.rows[3].does == .Press { deed: .Apply, arg: .Some(3), closes: true }
+    assert s.rows[14].does == .Press { deed: .Page, arg: .Some(1), closes: false }
+    assert p.turn(1) == .Ok(true)
+    s.clear()
+    // Of a page only its own rows count, from its first look.
+    lay(p.rows(names, .None, scoot_look.MARKER), mut s)
+    assert s.rows.len() == 7 && s.rows[0].does == .Press { deed: .Page, arg: .Some(0), closes: false }
+    assert s.rows[1].does == .Press { deed: .Apply, arg: .Some(0), closes: true } && p.command(0, .Some("scoot")) == .Ok(["scoot", "look", "apply", "l14"])
+}

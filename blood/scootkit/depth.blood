@@ -19,12 +19,12 @@ pub fn card(x: scootkit.tile.Span, y: scootkit.tile.Span, radius: i64) -> Card {
     Card { x, y, radius: std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
 }
 
-priv fn Card.empty(c: Card) -> bool { c.x.hi <= c.x.lo || c.y.hi <= c.y.lo }
+fn Card.empty(c: Card) -> bool { c.x.hi <= c.x.lo || c.y.hi <= c.y.lo }
 
-priv fn Card.covers(c: Card, x: i64, y: i64) -> u32 { scootkit.tile.covered(x, y, c.x, c.y, c.radius) }
+fn Card.covers(c: Card, x: i64, y: i64) -> u32 { scootkit.tile.covered(x, y, c.x, c.y, c.radius) }
 
 /// Smaller by `by` on every side.
-priv fn Card.within(c: Card, by: i64) -> Card {
+fn Card.within(c: Card, by: i64) -> Card {
     card(scootkit.tile.Span { lo: c.x.lo + by, hi: c.x.hi - by }, scootkit.tile.Span { lo: c.y.lo + by, hi: c.y.hi - by }, c.radius - by)
 }
 
@@ -113,7 +113,7 @@ pub fn slope(color: scootkit.tile.Color) -> Fill {
     if scootkit.hue.contrast(color, BLACK) < 11.0 { Fill { top: mix(color, WHITE, 26), bottom: color } } else { Fill { top: color, bottom: mix(color, BLACK, 20) } }
 }
 
-priv fn Fill.row(f: Fill, row: i64, rows: i64) -> scootkit.tile.Color {
+fn Fill.row(f: Fill, row: i64, rows: i64) -> scootkit.tile.Color {
     if f.top == f.bottom { f.top } else { mix(f.top, f.bottom, std.num.min((row * 2 + 1) * 255 / (rows * 2), 255).to_u32()) }
 }
 
@@ -129,7 +129,7 @@ pub fn lay(mut t: scootkit.tile.Tile, c: Card, fill: Fill, alpha: u32) {
     }
 }
 
-priv fn share(a: u32, b: u32) -> u32 { (a * b + 127) / 255 }
+fn share(a: u32, b: u32) -> u32 { (a * b + 127) / 255 }
 
 /// A line `width` wide just inside the edge of `c`.
 pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.tile.Color, alpha: u32) {

@@ -67,6 +67,7 @@ pub fn Bar.dress(mut b: Bar, n: u64) {
 
 pub fn Bar.unsurface(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
     if b.screens[n].surface == 0 { return }
+    b.pops.leave(mut b.link, b.screens[n].id)
     if b.pointer.over == b.screens[n].surface { b.pointer.over = 0 }
     b.link.drop(b.screens[n].fractional, 0)
     b.link.drop(b.screens[n].viewport, 0)
@@ -270,49 +271,17 @@ priv fn Bar.bound(mut b: Bar, n: u64) {
 
 /// Gives `surface` a region by request `opcode`; none at all is its default.
 priv fn Bar.region(mut b: Bar, surface: u32, opcode: u32, areas: Vec<scootbar.region.Area>) {
-    let id: u32 = 0
-    if areas.len() > 0 {
-        id = b.link.id(.Other, 0)
-        b.link.wire.begin(b.link.compositor, 1)
-        b.link.wire.uint(id)
-        b.link.wire.end()
-    }
-    for a in areas {
-        b.link.wire.begin(id, 1)
-        for side in [a.x, a.y, a.width, a.height] { b.link.wire.int(side) }
-        b.link.wire.end()
-    }
+    if areas.len() > 0 { return b.link.region(surface, opcode, areas) }
     b.link.wire.begin(surface, opcode)
-    b.link.wire.uint(id)
+    b.link.wire.uint(0)
     b.link.wire.end()
-    b.link.drop(id, 0)
 }
 
 /// Makes the shared file and `wl_buffer` for `slot`.
 priv fn Bar.buffer(mut b: Bar, n: u64, slot: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
     let width = b.screens[n].device_width
     let height = b.screens[n].rows()
-    let size = width * height * 4
-    let file = try { std.os.into_raw(scootkit.sys.memfd(size.to_u64())?) } catch {
-        std.os.Errno { code } => fail Stopped { why: "no memory to draw in (error ${code})" }
-    }
-    let pool = b.link.id(.Other, 0)
-    b.link.wire.begin(b.link.shm, 0)
-    b.link.wire.uint(pool)
-    b.link.wire.int(size)
-    let shared = scootkit.sys.Shared.map(file, size.to_u64()) ?? scootkit.sys.UNSHARED
-    b.link.wire.end_with(file)?
-    std.os.close_quiet(std.os.from_raw(file))
-    if !shared.mapped() { fail Stopped { why: "no memory to draw in" } }
-    let id = b.link.id(.Buffer, b.screens[n].id)
-    b.link.wire.begin(pool, 0)
-    b.link.wire.uint(id)
-    b.link.wire.uint(0)
-    b.link.wire.int(width)
-    b.link.wire.int(height)
-    b.link.wire.int(width * 4)
-    b.link.wire.uint(0)
-    b.link.wire.end()
-    b.link.drop(pool, 1)
+    let (id, shared) = b.link.canvas(.Buffer, b.screens[n].id, width, height, 0)?
+    if id == 0 { fail Stopped { why: "no memory to draw in" } }
     b.screens[n].buffers[slot] = scootbar.screen.Buffer { id, shared }
 }

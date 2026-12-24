@@ -1,0 +1,172 @@
+/// Paints the corner, and the list of sessions that opens from it.
+namespace greet
+
+/// Where a control is, seen from its veil.
+priv fn seen_from(r: scootui.draw.geom.Rect, from: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: r.x - from.x, y: r.y - from.y, w: r.w, h: r.h } }
+
+/// Finds the places for what the corner shows now; whether the window has to be
+/// told.
+fn Greeter.place_corner(mut g: Greeter) -> bool {
+    let .Some(c) = g.trim.fit else { return false }
+    if !c.shown {
+        g.trim.spots = .None
+        return lay(mut g.shell, mut g.trim.corner, scootui.draw.geom.NONE, g.trim.scale)
+    }
+    let asks: Option<Power> = if g.controls.open is .Confirm { power, .. } { .Some(power) } else { .None }
+    let lines = if g.powers.refused == "" { 0 } else { g.refused_lines(c) ?? 0 }
+    let s = c.spots(g.chip_width(c), asks, lines)
+    g.trim.spots = .Some(s)
+    let moved = lay(mut g.shell, mut g.trim.corner, on_whole(c.bounds(), g.trim.scale, g.trim.parent_size), g.trim.scale)
+    let all = scootui.draw.geom.NONE
+    if g.controls.open == .Sessions && !s.chip.is_empty() {
+        g.controls.sessions.fit(g.trim.sessions.len(), c.rows_within(s.chip))
+        let wide: i64 = 0
+        for i in 0..g.trim.sessions.len() {
+            let own = 2 * c.px(10) + std.num.min(g.kit.text.measure(std.bytes.of_str(g.trim.sessions[i]), row_run(c)), c.listed) + (if i == g.controls.session { c.px(10) + c.px(14) } else { 0 })
+            wide = std.num.max(wide, own)
+        }
+        let list = c.list_at(s.chip, std.num.min(g.controls.sessions.rows, g.trim.sessions.len()).to_i64(), wide)
+        g.trim.listed_at = list
+        all = grown(list, [c.px(24), c.px(24) - c.px(8), c.px(24), c.px(24) + c.px(8)]).union(c.grow(s.chip))
+    }
+    lay(mut g.shell, mut g.trim.list, on_whole(all, g.trim.scale, g.trim.parent_size), g.trim.scale) || moved
+}
+
+priv fn row_run(c: Corner) -> scootui.draw.text.Run { scootui.draw.text.Run { em: c.px(13).to_f32(), weight: 400 } }
+
+/// 0 when there is nothing to name.
+priv fn Greeter.chip_width(mut g: Greeter, c: Corner) -> i64 {
+    if !c.chip_shown || !g.trim.has_chip() { return 0 }
+    c.chip_width(g.kit.text.measure(std.bytes.of_str(g.session_name()), scootui.draw.text.Run { em: c.px(14).to_f32(), weight: 500 }), g.trim.is_live())
+}
+
+priv fn refused_run(c: Corner) -> scootui.draw.text.Run { scootui.draw.text.Run { em: 13.0 * c.scale, weight: 400 } }
+
+/// Where the line of `words` from `at` ends that is no wider than it may be.
+priv fn Greeter.line_end(mut g: Greeter, words: [u8], at: u64, c: Corner) -> u64 {
+    let (end, next) = (at, at)
+    while end < words.len() {
+        next = words.find_byte(next, words.len(), ' ')
+        if end > at && g.kit.text.measure(words[at..next], refused_run(c)) > c.refused { break }
+        end = next
+        next += 1
+    }
+    end
+}
+
+/// The lines what was refused takes under the buttons; nothing if it does not go
+/// there.
+priv fn Greeter.refused_lines(mut g: Greeter, c: Corner) -> Option<i64> {
+    if !c.shown || c.on_card { return .None }
+    let words = std.bytes.of_str(g.powers.refused)
+    let (at, lines) = (0u64, 0i64)
+    while at < words.len() {
+        if lines == 2 { return .None }
+        at = g.line_end(words, at, c) + 1
+        lines += 1
+    }
+    .Some(lines)
+}
+
+/// What the card has to say, as it does not fit in the corner.
+fn Greeter.refused_on_card(mut g: Greeter) -> bool {
+    if g.powers.refused == "" { return false }
+    let .Some(c) = g.trim.fit else { return false }
+    g.refused_lines(c) is .None
+}
+
+priv fn Greeter.look_of_spot(g: Greeter, s: Spot) -> scootui.draw.control.State {
+    if g.controls.pressed == .Some(s) { .Pressed } else if g.controls.over == .Some(s) { .Hover } else { .Rest }
+}
+
+fn Greeter.show_corner(mut g: Greeter) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    g.trim.corner.stale = false
+    let from = g.trim.corner.rect
+    let (.Some(c), .Some(s)) = (g.trim.fit, g.trim.spots) else { return }
+    if from.is_empty() { return }
+    let .Some(p) = g.trim.paint.take() else { return }
+    g.trim.blank(from)
+    if s.question is .Some((power, q)) { g.paint_question(p, c, power, q, from) } else {
+        let still = p.look.motion == .Still
+        for what in POWERS {
+            let i = what.at()
+            let state: scootui.draw.control.State = if g.controls.can[i] { g.look_of_spot(.Button(what)) } else { .Off }
+            let at = seen_from(s.buttons[i], from)
+            p.round(mut g.trim.layer, glyph_of(what), state, still, at)
+            if g.controls.can[i] && g.controls.ring && g.controls.at == .Button(what) { p.named(mut g.trim.layer, mut g.kit.text, state, at, if c.names { what.label() } else { "" }, seen_from(s.names[i], from)) }
+        }
+        if !s.chip.is_empty() && g.controls.open != .Sessions { g.paint_chip(p, c, seen_from(s.chip, from)) }
+    }
+    if g.powers.refused != "" && g.refused_lines(c) is .Some(lines) {
+        let words = std.bytes.of_str(g.powers.refused)
+        let run = refused_run(c)
+        let (at, y, right) = (0u64, s.bottom - from.y + c.px(8), s.right - from.x)
+        for _ in 0..lines {
+            let end = g.line_end(words, at, c)
+            let line = words[at..end]
+            let wide = std.num.min(g.kit.text.measure(line, run), c.refused)
+            g.kit.text.draw(mut g.trim.layer, line, run, 0.0, right - wide, y + g.kit.text.baseline(run.em, c.w.line), scootui.draw.layer.solid(p.look.foreground), scootui.draw.geom.Rect { x: scootui.draw.geom.less(right, c.refused), y: 0, w: c.refused, h: from.h })
+            at = end + 1
+            y += c.w.line
+        }
+    }
+    g.trim.paint = .Some(move p)
+    g.hand_over(g.trim.corner.id)?
+}
+
+priv fn glyph_of(p: Power) -> scootui.draw.glyph.Glyph { match p { .Suspend => .Suspend, .Restart => .Restart, .ShutDown => .ShutDown } }
+
+priv fn Greeter.paint_question(mut g: Greeter, p: scootui.draw.control.Paint, c: Corner, power: Power, q: Question, from: scootui.draw.geom.Rect) {
+    let capsule = seen_from(q.capsule, from)
+    let body = scootui.draw.layer.rounded(capsule, capsule.h / 2)
+    p.shade(mut g.trim.layer, scootui.draw.control.contact(scootui.draw.shape.Pixels { scale: p.scale }, p.dark, capsule.h / 2), body)
+    p.plate(mut g.trim.layer, body, p.look.surface, p.alpha(), false)
+    if !c.short {
+        let run = p.run(14)
+        g.kit.text.draw(mut g.trim.layer, std.bytes.of_str(power.question()), run, 0.0, q.words - from.x, capsule.y + g.kit.text.baseline(run.em, capsule.h), scootui.draw.layer.solid(p.look.foreground), scootui.draw.geom.Rect { x: capsule.x, y: 0, w: capsule.w, h: from.h })
+    }
+    let sure = if g.controls.open is .Confirm { sure, .. } { sure } else { false }
+    p.button(mut g.trim.layer, mut g.kit.text, "Cancel", false, g.look_of_spot(.Cancel), !sure, seen_from(q.cancel, from))
+    p.button(mut g.trim.layer, mut g.kit.text, power.label(), true, g.look_of_spot(.Sure), sure, seen_from(q.sure, from))
+}
+
+/// The button that names the session.
+priv fn Greeter.paint_chip(mut g: Greeter, p: scootui.draw.control.Paint, c: Corner, at: scootui.draw.geom.Rect) {
+    let body = scootui.draw.layer.rounded(at, at.h / 2)
+    p.shade(mut g.trim.layer, p.shadow, body)
+    p.plate(mut g.trim.layer, body, p.look.surface, p.alpha(), false)
+    let run = p.run(14)
+    g.words(g.session_name(), run, at.x + p.px(18), at.y + g.kit.text.baseline(run.em, at.h), c.chip, p.look.foreground)
+    if g.trim.is_live() {
+        let side = p.px(14)
+        scootui.draw.glyph.Glyph.Chevron.draw(mut g.trim.layer, (at.right() - p.px(14) - side).to_f32(), (at.y + scootui.draw.geom.less(at.h, side) / 2).to_f32(), side.to_f32(), 1.6 * p.scale, scootui.draw.layer.solid(p.look.foreground))
+    }
+    if g.controls.at == .Sessions && g.controls.ring { p.ring(mut g.trim.layer, body, scootui.draw.layer.solid(p.look.surface)) }
+}
+
+fn Greeter.show_list(mut g: Greeter) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    g.trim.list.stale = false
+    let from = g.trim.list.rect
+    let (.Some(c), .Some(s)) = (g.trim.fit, g.trim.spots) else { return }
+    if from.is_empty() { return }
+    let .Some(p) = g.trim.paint.take() else { return }
+    g.trim.blank(from)
+    g.paint_chip(p, c, seen_from(s.chip, from))
+    let list = seen_from(g.trim.listed_at, from)
+    let radius = p.px(8) + p.px(8) / 2
+    let body = scootui.draw.layer.rounded(list, radius)
+    p.shade(mut g.trim.layer, p.raised(24, 8, radius), body)
+    p.plate(mut g.trim.layer, body, p.look.surface, if p.look.high_contrast { 250 } else { 240 }, false)
+    let l = g.controls.sessions
+    let run = row_run(c)
+    for i in l.first..l.end() {
+        let row = c.list_row(list, (i - l.first).to_i64())
+        let current = i == g.controls.session
+        if current || i == l.chosen { g.trim.layer.fill(scootui.draw.layer.rounded(row, p.px(8)), scootui.draw.layer.solid(scootui.draw.geom.mix(p.look.surface, p.look.foreground, if current { scootui.draw.control.SELECTED } else { scootui.draw.control.HOVER }))) }
+        let (left, right, side) = (row.x + p.px(10), row.right() - p.px(10), p.px(14))
+        g.words(g.trim.sessions[i].clone(), run, left, row.y + g.kit.text.baseline(run.em, row.h), (if current { right - side - p.px(10) } else { right }) - left, p.look.foreground)
+        if current { scootui.draw.glyph.Glyph.Check.draw(mut g.trim.layer, (right - side).to_f32(), (row.y + scootui.draw.geom.less(row.h, side) / 2).to_f32(), side.to_f32(), 1.8 * p.scale, scootui.draw.layer.solid(p.look.accent)) }
+    }
+    g.trim.paint = .Some(move p)
+    g.hand_over(g.trim.list.id)?
+}

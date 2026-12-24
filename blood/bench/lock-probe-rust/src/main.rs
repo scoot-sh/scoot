@@ -37,6 +37,9 @@ impl Authenticator for Pretended {
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some(scootlock::reader::STAGE) {
+        std::process::exit(scootlock::reader::stage());
+    }
     let code = match cli::parse(&argv) {
         Ok(Command::Lock { font, ready_fd, output }) => scootlock::run_with(
             &scootlock::Options { font, ready_fd, output, ..Default::default() },

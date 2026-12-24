@@ -37,6 +37,11 @@ pub fn Bar.event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.
             b.link.turn(e.object, .Dead)
             if object.kind == .Windows { b.link.toplevels = 0 }
         }
+        .Pop(part) => match b.pops.event(mut b.link, part, object.owner, e) {
+            .Nothing => {}
+            .Over(kind) => b.pop_over(kind)
+            .Key(key) => b.pop_key(key)
+        }
         .Free | .Dead | .Other => {}
     }
 }
@@ -112,6 +117,9 @@ priv fn Bar.global(mut b: Bar, e: scootkit.wire.Event) needs { std.os.Libc, scoo
         let _ = b.link.follow_windows(b.config.placed(.Title))
     } else if name.eq(b"wl_seat\x00") && b.link.seat == 0 {
         b.link.seat = b.link.bind(e, .Seat, 8)
+        b.pops.seat_version = std.num.min(offered, 8)
+    } else if name.eq(b"xdg_wm_base\x00") {
+        b.link.shell_name = .Some(b.link.wire.word(e, 0))
     } else if name.eq(b"wl_output\x00") {
         let id = b.link.bind(e, .Output, 4)
         b.screens.push(scootbar.screen.Screen.new(id, b.link.wire.word(e, 0), std.num.min(offered, 4)))
@@ -209,6 +217,7 @@ priv fn Bar.window_event(mut b: Bar, e: scootkit.wire.Event) {
 }
 
 priv fn Bar.seat_has(mut b: Bar, capabilities: u32) {
+    b.pops.typing = capabilities & 2 != 0
     if capabilities & 1 != 0 && b.pointer_id == 0 {
         b.pointer_id = b.link.id(.Pointer, 0)
         b.link.wire.begin(b.link.seat, 0)

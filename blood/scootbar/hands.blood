@@ -1,39 +1,55 @@
 /// What the pointer and requests make the modules do.
 namespace scootbar.bar
 
+/// The action that opens a module's popup.
+const POPUP: str = "popup"
+
 priv fn fixed(word: u32) -> i64 { word.to_i32().to_i64() >> 8 }
 
 pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if b.pop_pointer(e) { return }
     match e.opcode {
         0 => b.pointer.enter(b.link.wire.word(e, 1), fixed(b.link.wire.word(e, 2)))
         1 => b.pointer.enter(0, b.pointer.at)
         2 => b.pointer.at = fixed(b.link.wire.word(e, 1))
         3 => {
             let (button, down) = (b.link.wire.word(e, 2), b.link.wire.word(e, 3) == 1)
-            if down { b.pointer.press(button, b.under()) } else if b.pointer.release(button, b.under()) is .Some((m, trigger)) { b.fire(m, trigger, 1) }
+            if down {
+                b.pointer.press(button, b.under())
+                b.pressed()
+            } else if b.pointer.release(button, b.under()) is .Some((m, trigger)) { b.fire(m, trigger, 1) }
         }
+        5 => {
+            let steps = b.pointer.scrolled()
+            if steps == 0 { return }
+            b.untip()
+            if b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
+        }
+        _ => b.wheel(e)
+    }
+    if e.opcode < 3 { for n in 0..b.screens.len() { b.light_up(n) } }
+}
+
+/// A wheel or a finger scrolls, until the frame is over.
+fn Bar.wheel(mut b: Bar, e: scootkit.wire.Event) {
+    match e.opcode {
         // Axis 0 is the vertical one.
         4 => if b.link.wire.word(e, 1) == 0 { b.pointer.slid(b.link.wire.word(e, 2).to_i32()) }
         8 => if b.link.wire.word(e, 0) == 0 { b.pointer.turned(b.link.wire.word(e, 1).to_i32().to_i64() * 120) }
         9 => if b.link.wire.word(e, 0) == 0 { b.pointer.turned(b.link.wire.word(e, 1).to_i32().to_i64()) }
         7 => b.pointer.lifted()
-        5 => {
-            let steps = b.pointer.scrolled()
-            if steps != 0 && b.under() is .Some(m) { b.fire(m, if steps < 0 { .ScrollUp } else { .ScrollDown }, std.num.max(steps, 0 - steps)) }
-        }
         _ => {}
     }
-    if e.opcode < 3 { for n in 0..b.screens.len() { b.light_up(n) } }
 }
 
 /// The output the pointer is on.
-priv fn Bar.pointed(b: Bar) -> Option<u64> {
+fn Bar.pointed(b: Bar) -> Option<u64> {
     let over = b.pointer.over
     if over == 0 { .None } else { b.screens.find_index { o => o.surface == over } }
 }
 
 /// The module the pointer is on.
-priv fn Bar.under(b: Bar) -> Option<scootbar.module.Module> { if b.pointed() is .Some(n) { b.screens[n].under(b.pointer.at) } else { .None } }
+fn Bar.under(b: Bar) -> Option<scootbar.module.Module> { if b.pointed() is .Some(n) { b.screens[n].under(b.pointer.at) } else { .None } }
 
 /// Tints what the pointer is on, if the config binds something to it.
 pub fn Bar.light_up(mut b: Bar, n: u64) {
@@ -49,6 +65,13 @@ pub fn Bar.light_up(mut b: Bar, n: u64) {
 priv fn Bar.fire(mut b: Bar, m: scootbar.module.Module, trigger: scootbar.module.Trigger, steps: i64) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let .Some(n) = b.pointed() else { return }
     let why = if b.config.bound(m, trigger) is .Some(i) { b.perform(n, i, steps) } else { b.by_itself(n, m, trigger, steps) }
+    b.pops.stale = true
+    let wish = std.mem.replace(mut b.pops.wish, scootbar.pops.Wish.Nothing)
+    if wish == .TrayMenu {
+        let unshown = b.open_popup(n, m, .Some(b.pops.serial))
+        if unshown != "" { b.grumble(.Open, "popup: ${unshown}") }
+    }
+    if wish == .Popup { why = "a popup opens from a click, not from a scroll" }
     if why == "" { return }
     let now = std.sys.Clock.now()
     if b.grumbled is .Some(last) && now < last + 1_000_000_000 {
@@ -159,6 +182,10 @@ priv fn Bar.by_bus(mut b: Bar, n: u64, w: scootbar.buses.Who, trigger: scootbar.
 
 /// Runs an action of `m` on output `n`. Returns why not.
 pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: Option<i64>, steps: i64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Clock, dbus.sys.Sys } {
+    if action == POPUP {
+        b.pops.wish = .Popup
+        return ""
+    }
     match m {
         .Workspaces => {
             let (to, why) = b.screens[n].space(action, arg, steps)
@@ -177,7 +204,11 @@ pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: 
         .Network => b.modules.network.act(b.config.network, action, arg)
         .Media => b.modules.buses.act(.Media, action, arg, steps, b.config)
         .Bluetooth => b.modules.buses.act(.Bluetooth, action, arg, steps, b.config)
-        .Tray => b.modules.buses.act(.Tray, action, arg, steps, b.config)
+        .Tray => {
+            let why = b.modules.buses.act(.Tray, action, arg, steps, b.config)
+            if why == "" && action == "menu" && b.modules.buses.tray.menu.open { b.pops.wish = .TrayMenu }
+            why
+        }
         .Power => b.act_on_power(action)
         .Looks => {
             let (argv, why) = b.modules.looks.act(b.config.looks, action, arg ?? 0)
@@ -188,7 +219,7 @@ pub fn Bar.act(mut b: Bar, n: u64, m: scootbar.module.Module, action: str, arg: 
 }
 
 priv fn Bar.act_on_power(mut b: Bar, action: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    let .Some(row) = scootbar.power.ROWS.find_index({ r => r == action }) else { return "this bar has no popups yet" }
+    let .Some(row) = scootbar.power.ROWS.find_index({ r => r == action }) else { return "no such action" }
     let (what, why) = b.modules.power.press(b.config.power, row)
     b.modules.look_at_power(b.config)
     if why != "" { return why }

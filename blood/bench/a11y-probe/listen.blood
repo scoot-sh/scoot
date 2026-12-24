@@ -1,0 +1,60 @@
+/// A reader for a real app: says that it listens, and prints what it hears.
+namespace a11y_probe
+
+fn listen() -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let r = Registry.new(1)
+    r.reads = true
+    while r.named < 4 { r.hear(20, false) }
+    say("ready")
+    while r.app.len() == 0 { r.hear(50, true) }
+    say("app ${std.text.from_utf8_lossy(r.app)}")
+    r.listener("object:", true)
+    r.listener("window:", true)
+    while r.l.socket >= 0 { r.hear(1000, true) }
+    0
+}
+
+/// Each of the first `n` nodes that is shown: role, states, name and about.
+fn walk(app: str, n: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+    let l = dbus.Link.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", ""), 1_048_576)
+    let asks = [("org.a11y.atspi.Accessible", "GetRole", ""), ("org.a11y.atspi.Accessible", "GetState", ""), ("org.a11y.atspi.Accessible", "GetInterfaces", ""), ("org.a11y.atspi.Accessible", "GetIndexInParent", ""), ("org.a11y.atspi.Text", "GetText", "ii"), (dbus.PROPERTIES, "GetAll", "s")]
+    let (left, asked) = (n * 6, false)
+    let end = dbus.sys.now_ms() + 5000
+    while left > 0 && dbus.sys.now_ms() < end {
+        let _ = l.finish()
+        dbus.sys.wait(l.socket, l.wants(), 100)
+        l.turn(true, false, false)
+        while l.conn.next() is .Some(e) {
+            if e.what == .Ready && !asked {
+                asked = true
+                for i in 0..n { for k in 0..asks.len() {
+                    let (interface, member, sig) = asks[k]
+                    l.conn.call(app, if i == 0 { "/org/a11y/atspi/accessible/root" } else { "/org/a11y/atspi/accessible/${i}" }, interface, member, sig, .Some(1000 + i * 10 + k))
+                    if sig == "ii" { l.conn.out.u32(0); l.conn.out.u32(0xffff_ffff) } else if sig == "s" { l.conn.out.text("org.a11y.atspi.Accessible") }
+                    let _ = l.conn.end()
+                } }
+            }
+            if (e.what == .Reply || e.what == .Failed) && e.token >= 1000 {
+                left -= 1
+                if e.what == .Reply { say("node ${(e.token - 1000) / 10} ${asks[(e.token - 1000) % 10].1} ${readable(l.conn.text(e.m.body))}") }
+            }
+        }
+    }
+    if left > 0 { say("${left} answers did not come") }
+    0
+}
+
+/// The text in it, and the other bytes as numbers.
+fn readable(d: [u8]) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] >= 0x20 && d[i] != 0x7f { out.push_byte(d[i]) } else if d[i] != 0 {
+            out.push_byte('<')
+            out.push_u64(d[i].to_u64())
+            out.push_byte('>')
+        } else if i > 0 && d[i - 1] != 0 { out.push_byte('|') }
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}

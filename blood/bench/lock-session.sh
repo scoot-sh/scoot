@@ -39,7 +39,8 @@ lock() {
 M=$HOME/bar-rust-target/release/scoot
 m() { $M msg "$@"; }
 locked() { m locked | tr -d ' \n'; }
-shot() { m screenshot --no-cursor --out $1 "${@:2}" > /dev/null; }
+# A picture of a session whose program has ended compares well and proves nothing.
+shot() { [ -z "${L:-}" ] || kill -0 $L 2> /dev/null || echo "NOTHING RUNS at ${1##*/}"; m screenshot --no-cursor --out $1 "${@:2}" > /dev/null; }
 
 # until_locked: waits until the session is locked, at most five seconds.
 until_locked() { for _ in $(seq 250); do locked | grep -q true && return 0; sleep .02; done; return 1; }

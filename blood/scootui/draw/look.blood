@@ -75,6 +75,11 @@ pub fn Look.contrasted(move look: Look) -> Look {
 /// The session's look. A file that is not there is no fault.
 pub fn Look.load() -> Loaded needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = scoot_look.state_folder(.None) else { return Loaded { look: Look.default(), notes: ["no look state dir: built-in look"] } }
+    Look.of(dir)
+}
+
+/// The look below `dir`, which the login screen has beside its settings.
+pub fn Look.of(dir: str) -> Loaded needs { std.sys.Fs } {
     let loaded = Look.wear(scoot_look.Reader.Login.follow(dir))
     for i in 0..loaded.notes.len() { if !loaded.notes[i].starts_with("cannot read ") { loaded.notes[i] = "${scoot_look.Reader.Login.path(dir)}: ${loaded.notes[i]}" } }
     loaded
@@ -96,12 +101,27 @@ pub fn Look.wear(layer: scoot_look.Layer) -> Loaded {
         .Ready { settings, notes } => {
             r.notes = notes.clone()
             r.look.motion = .Still
-            let bounce: f32 = 1.0
-            for s in settings { if s.key == "motion-bounce" { bounce = s.share().to_f32() } else { r.look.set(s) } }
-            if r.look.motion is .Spring(_) { r.look.motion = .Spring(bounce) }
+            r.look.lay(settings)
         }
     }
     r
+}
+
+/// This look with what another file says over it.
+pub fn Look.over(look: Look, entries: [toml.Entry]) -> Loaded {
+    let r = Loaded { look: look.clone(), notes: [] }
+    if scoot_look.Reader.Login.entries(entries) is .Ready { settings, notes } {
+        r.notes = notes.clone()
+        r.look.lay(settings)
+    }
+    r
+}
+
+/// How far a spring bounces may be said without the spring, and the other way.
+priv fn Look.lay(mut l: Look, settings: [scoot_look.Setting]) {
+    let bounce: f32 = if l.motion is .Spring(had) { had } else { 1.0 }
+    for s in settings { if s.key == "motion-bounce" { bounce = s.share().to_f32() } else { l.set(s) } }
+    if l.motion is .Spring(_) { l.motion = .Spring(bounce) }
 }
 
 /// A look's color as the painters take it.

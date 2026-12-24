@@ -65,9 +65,19 @@ pub fn Looks.act(mut l: Looks, s: Settings, action: str, arg: i64) -> (Vec<str>,
             .Ok(_) => ([], "")
             .Err(why) => ([], why.clone())
         }
-        _ => {
-            let _ = l.rows(s)
-            ([], "this bar has no popups yet")
+        _ => ([], "no such action")
+    }
+}
+
+/// Its popup. One chosen closes it, turning the page does not.
+pub fn Looks.sheet(mut l: Looks, s: Settings, mut out: scootbar.sheet.Sheet) needs { std.sys.Fs } { lay(l.rows(s), mut out) }
+
+fn lay(rows: [scoot_look.PickRow], mut out: scootbar.sheet.Sheet) {
+    for r in rows {
+        out.words.push_str(r.text)
+        match r.press {
+            .Apply { row } => out.press(.Apply, .Some(row.to_i64()), true, if r.worn { .Chosen } else { .Plain })
+            .Page { to } => out.press(.Page, .Some(to.to_i64()), false, .Plain)
         }
     }
 }

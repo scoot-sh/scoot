@@ -4,7 +4,7 @@ extern service Fake { fn faults() -> i32 = "fake_faults" }
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let args = std.os.args()
-    provide { scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb, scootpam.Pam, scootpam.Memory } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb, scootpam.Pam, scootpam.Memory } {
         if args.len() == 1 && args[0] == "check" { return scootpam.serve("scootlock") }
         match scootlock.cli.parse(args) {
             .Lock(options) => scootlock.lock.run(options, ["/proc/self/exe", "check"])

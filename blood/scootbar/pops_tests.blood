@@ -1,0 +1,578 @@
+/// The popups' surfaces against a compositor played here, which refuses what a real
+/// one would end the connection for.
+namespace scootbar.pops
+
+/// What the compositor takes an object for.
+@derive(Copy, Eq)
+priv enum Thing {
+    None
+    Registry
+    Compositor
+    Shm
+    Pool { file: i32 }
+    Shell
+    Seat
+    Layer
+    Viewporter
+    Viewport { surface: u32 }
+    Region
+    Place { size: bool, rect: bool, ways: u32 }
+    Face
+    Role { surface: u32 }
+    Popup { role: u32 }
+    Keyboard
+    Buffer { file: i32, clear: bool }
+    Callback
+}
+
+priv struct Face {
+    id: u32
+    role: u32 = 0
+    popup: u32 = 0
+    grab: bool = false
+    commits: u64 = 0
+    acked: bool = false
+    /// A configure is on its way, or to be sent.
+    asked: bool = false
+    attached: u32 = 0
+    frames: Vec<u32> = []
+    damage: u64 = 0
+    /// A frame was asked for since the last commit.
+    wants: bool = false
+    pictures: u64 = 0
+    shows: u32 = 0
+}
+
+priv struct Compositor {
+    fd: i32
+    things: Vec<Thing> = []
+    faces: Vec<Face> = []
+    /// Takes the files that come with requests, in their order.
+    mail: scootkit.sys.Message
+    files: Vec<i32> = []
+    /// Those the bar may not touch, and those it was told are gone.
+    busy: Vec<u32> = []
+    dead: Vec<u32> = []
+    /// How many regions there ever were, and frames asked for.
+    regions: u64 = 0
+    asked: u64 = 0
+    wrong: str = ""
+}
+
+priv fn Compositor.put(mut c: Compositor, id: u32, t: Thing) {
+    while c.things.len() <= id.to_u64() { c.things.push(.None) }
+    if c.things[id.to_u64()] != .None { c.wrong = "id ${id} given twice" }
+    c.things[id.to_u64()] = t
+}
+
+priv fn Compositor.face(c: Compositor, id: u32) -> Option<u64> { c.faces.find_index { f => f.id == id } }
+
+priv fn Compositor.end(mut c: Compositor, id: u32) {
+    c.things[id.to_u64()] = .None
+    c.dead.push(id)
+}
+
+/// Reads all that was asked and judges it.
+priv fn Compositor.hear(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
+    let all: Vec<u8> = []
+    let chunk: [u8; 4096] = [0; 4096]
+    loop {
+        let got = c.mail.receive(c.fd, mut chunk) ?? 0
+        if got <= 0 { break }
+        all.push_bytes(chunk[0..got])
+        loop {
+            let file = c.mail.descriptor()
+            if file < 0 { break }
+            c.files.push(file)
+        }
+    }
+    let at: u64 = 0
+    while at + 8 <= all.len() && c.wrong == "" {
+        let (id, head) = (std.bytes.load_u32_le(all, at), std.bytes.load_u32_le(all, at + 4))
+        let size = (head >> 16).to_u64()
+        let words: [u32; 8] = [0; 8]
+        for k in 0..std.num.min((size - 8) / 4, 8) { words[k] = std.bytes.load_u32_le(all, at + 8 + 4 * k) }
+        c.take(id, head & 0xffff, words, size)
+        at += size
+    }
+}
+
+priv fn Compositor.take(mut c: Compositor, id: u32, op: u32, w: [u32; 8], size: u64) needs { std.os.Libc } {
+    let thing = if id.to_u64() < c.things.len() { c.things[id.to_u64()] } else { Thing.None }
+    match thing {
+        .None => c.wrong = "request ${op} of ${id}, which is nothing"
+        .Registry => {
+            // The name, a string of 12 bytes, the version, the id.
+            if size != 8 + 4 + 4 + 12 + 4 + 4 { c.wrong = "bound something else" } else { c.put(w[6], .Shell) }
+        }
+        .Compositor => if op == 0 {
+            c.put(w[0], .Face)
+            c.faces.push(Face { id: w[0] })
+        } else {
+            c.put(w[0], .Region)
+            c.regions += 1
+        }
+        .Shm => {
+            c.put(w[0], .Pool { file: c.files.try_remove(0) ?? -1 })
+            if w[1] == 0 { c.wrong = "a pool of nothing" }
+        }
+        .Pool { file } => if op == 0 {
+            c.put(w[0], .Buffer { file, clear: w[5] == 0 })
+            if w[4] < w[2] * 4 || w[5] > 1 { c.wrong = "a crooked buffer" }
+        } else { c.end(id) }
+        .Shell => match op {
+            1 => c.put(w[0], .Place { size: false, rect: false, ways: 0 })
+            2 => {
+                c.put(w[0], .Role { surface: w[1] })
+                if c.face(w[1]) is .Some(f) && c.faces[f].role == 0 { c.faces[f].role = w[0] } else { c.wrong = "a role for no surface" }
+            }
+            3 => {}
+            _ => c.wrong = "shell request ${op}"
+        }
+        .Place { size: sized, rect, ways } => match op {
+            0 => c.end(id)
+            1 => {
+                if w[0] == 0 || w[1] == 0 { c.wrong = "a popup of no size" }
+                c.things[id.to_u64()] = .Place { size: true, rect, ways }
+            }
+            2 => c.things[id.to_u64()] = .Place { size: sized, rect: w[2] > 0 && w[3] > 0, ways }
+            // It hangs from the bar's edge, away from it, slides along and flips over.
+            3 | 4 => c.things[id.to_u64()] = .Place { size: sized, rect, ways: ways + w[0] }
+            5 => c.things[id.to_u64()] = .Place { size: sized, rect, ways: if w[0] == 9 { ways + 100 } else { 0 } }
+            _ => c.wrong = "place request ${op}"
+        }
+        .Role { surface } => {
+            let .Some(f) = c.face(surface) else { return c.wrong = "a role outlived its surface" }
+            match op {
+                0 => {
+                    if c.faces[f].popup != 0 { c.wrong = "a role went before its popup" }
+                    c.faces[f].role = 0
+                    c.end(id)
+                }
+                2 => {
+                    if w[1] != 0 || !(c.things[w[2].to_u64()] is .Place { size: true, rect: true, ways: 102 | 104 }) { c.wrong = "a popup nowhere" }
+                    c.put(w[0], .Popup { role: id })
+                    c.faces[f].popup = w[0]
+                }
+                4 => c.faces[f].acked = true
+                _ => c.wrong = "role request ${op}"
+            }
+        }
+        .Popup { role } => {
+            let .Some(f) = c.faces.find_index({ x => x.role == role }) else { return c.wrong = "a popup without a role" }
+            if op == 0 {
+                c.faces[f].popup = 0
+                return c.end(id)
+            }
+            if c.faces[f].commits > 0 || c.faces.any({ x => x.grab }) { c.wrong = "a late or second grab" }
+            c.faces[f].grab = true
+        }
+        .Layer => if !(op == 5 && c.things[w[0].to_u64()] is .Popup { .. }) { c.wrong = "layer request ${op}" }
+        .Seat => c.put(w[0], .Keyboard)
+        .Keyboard => c.end(id)
+        .Viewporter => c.put(w[0], .Viewport { surface: w[1] })
+        .Viewport { surface } => if op == 0 {
+            if c.face(surface) is .None { c.wrong = "a viewport outlived its surface" }
+            c.end(id)
+        } else if w[0] == 0 || w[1] == 0 { c.wrong = "a view of nothing" }
+        .Region => if op == 0 { c.end(id) }
+        .Buffer { file, .. } => {
+            std.os.close_quiet(std.os.from_raw(file))
+            c.busy.retain { b => b != id }
+            c.end(id)
+        }
+        .Callback => c.wrong = "request to a callback"
+        .Face => c.ask_face(id, op, w)
+    }
+}
+
+priv fn Compositor.ask_face(mut c: Compositor, id: u32, op: u32, w: [u32; 8]) {
+    let .Some(f) = c.face(id) else { return c.wrong = "no such surface" }
+    match op {
+        0 => {
+            if c.faces[f].role != 0 { c.wrong = "a surface went before its role" }
+            for frame in c.faces[f].frames { c.end(frame) }
+            let _ = c.faces.try_remove(f)
+            c.end(id)
+        }
+        1 => {
+            if w[0] == 0 || !(c.things[w[0].to_u64()] is .Buffer { .. }) { c.wrong = "attached no buffer" }
+            if c.busy.contains(w[0]) { c.wrong = "attached a busy buffer" }
+            if !c.faces[f].acked { c.wrong = "attached before it was configured" }
+            c.faces[f].attached = w[0]
+        }
+        3 => {
+            c.put(w[0], .Callback)
+            c.faces[f].frames.push(w[0])
+            c.faces[f].wants = true
+            c.asked += 1
+        }
+        6 => {
+            c.faces[f].commits += 1
+            if c.faces[f].commits == 1 {
+                if c.faces[f].popup == 0 || c.faces[f].attached != 0 { c.wrong = "a first commit that is not bare" }
+                c.faces[f].asked = true
+            } else if (c.faces[f].attached == 0 && !c.faces[f].wants) || (c.faces[f].attached != 0) != (c.faces[f].damage > 0) { c.wrong = "a commit for nothing" }
+            c.faces[f].wants = false
+            if c.faces[f].attached != 0 {
+                c.busy.push(c.faces[f].attached)
+                c.faces[f].shows = c.faces[f].attached
+                c.faces[f].pictures += 1
+            }
+            c.faces[f].attached = 0
+            c.faces[f].damage = 0
+        }
+        9 => {
+            if w[2] == 0 { c.wrong = "damage of nothing" }
+            if w[3] > 0 { c.faces[f].damage += 1 }
+        }
+        5 | 8 => {}
+        _ => c.wrong = "surface request ${op}"
+    }
+}
+
+/// The two ends, and all a popup needs.
+priv struct Stage {
+    link: scootbar.link.Link
+    c: Compositor
+    text: scootbar.letters.Letters
+    order: Order
+}
+
+const LOOK: str = "[bar]\nshadow = 'soft'\nradius = 9\n"
+
+priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
+    let both: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
+    let text = scootbar.painter.square_text()?
+    let link = scootbar.link.Link.new(std.bytes.load_u32_le(both, 0).to_i32())
+    let c = Compositor { fd: std.bytes.load_u32_le(both, 4).to_i32(), mail: scootkit.sys.Message.new() }
+    c.mail.keep()
+    c.put(1, .Callback)
+    // The registry, which is asked by its number.
+    link.greet()
+    link.wire.flush() ?? ()
+    let chunk: [u8; 64] = [0; 64]
+    let _ = std.os.Libc.read(c.fd, mut chunk)?
+    c.put(2, .Registry)
+    c.put(3, .Callback)
+    link.compositor = link.id(.Other, 0)
+    c.put(link.compositor, .Compositor)
+    link.shm = link.id(.Other, 0)
+    c.put(link.shm, .Shm)
+    link.viewporter = link.id(.Other, 0)
+    c.put(link.viewporter, .Viewporter)
+    link.seat = link.id(.Other, 0)
+    c.put(link.seat, .Seat)
+    let layer = link.id(.Layer, 0)
+    c.put(layer, .Layer)
+    link.shell_name = .Some(77)
+    let config = scootbar.config.parse(std.bytes.of_str("left = ['clock']\n[clock]\nformat = 'x'\n${look}"))?
+    let order = Order { kind: .Menu, output: 9, layer, anchor: scootbar.region.Area { x: 10, y: 0, width: 40, height: 32 }, bottom: false, scale: 180, fine: true, letters: 14, dress: scootbar.sheet_paint.Dress.of(config.look, false) }
+    Stage { link, c, text, order }
+}
+
+priv fn Stage.close(mut s: Stage) needs { std.os.Libc } {
+    for fd in [s.link.wire.socket, s.c.fd] { std.os.close_quiet(std.os.from_raw(fd)) }
+    s.text.close()
+}
+
+priv fn Stage.settle(mut s: Stage, mut p: Pops) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    s.link.wire.flush()?
+    s.c.hear()
+    for id in std.mem.take(mut s.c.dead) { s.link.freed(id) }
+    let _ = p
+}
+
+priv fn some(mut t: std.Tape, rows: u64) -> scootbar.sheet.Sheet {
+    let s = scootbar.sheet.Sheet {}
+    for i in 0..rows {
+        for _ in 0..t.pick(9) { s.words.push_byte('a' + t.pick(20).to_u8()) }
+        match t.pick(4) { 0 => s.row(.Nothing, .Plain), 1 => s.slide(t.pick(100).to_i64(), 100), _ => s.press(.Drill, .Some(i.to_i64()), false, if t.pick(4) == 0 { .Danger } else { .Plain }) }
+    }
+    s
+}
+
+/// Sends an event with `words` to the bar and has it heard.
+priv fn Stage.say(mut s: Stage, mut p: Pops, id: u32, opcode: u32, words: [u32]) -> Said needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let out: Vec<u8> = []
+    out.push_u32_le(id)
+    out.push_u32_le((8 + 4 * words.len()).to_u32() << 16 | opcode)
+    for x in words { out.push_u32_le(x) }
+    let _ = scootkit.sys.Sys.send(s.c.fd, out, 0) ?? 0
+    s.link.wire.fill()?
+    let said: Said = .Nothing
+    while s.link.wire.next()? is .Some(e) {
+        let object = s.link.object(e.object)
+        if object.kind is .Pop(part) { said = p.event(mut s.link, part, object.owner, e) }
+    }
+    said
+}
+
+/// A step of a compositor that does as it pleases.
+priv fn Stage.play(mut s: Stage, mut p: Pops, mut t: std.Tape) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    if s.c.faces.len() == 0 { return }
+    let f = t.pick(s.c.faces.len())
+    if s.c.faces[f].popup == 0 { return }
+    match t.pick(4) {
+        0 => if s.c.faces[f].asked {
+            let (popup, role) = (s.c.faces[f].popup, s.c.faces[f].role)
+            let size: [u32; 4] = if t.pick(4) == 0 { [0, 0, t.pick(300).to_u32(), t.pick(200).to_u32()] } else { [0, 0, 0, 0] }
+            let _ = s.say(mut p, popup, 0, size)?
+            let _ = s.say(mut p, role, 0, [t.pick(1000).to_u32()])?
+        }
+        1 => if s.c.busy.try_remove(t.pick(std.num.max(s.c.busy.len(), 1))) is .Some(buffer) { let _ = s.say(mut p, buffer, 0, [])? }
+        2 => {
+            let frames = std.mem.take(mut s.c.faces[f].frames)
+            for frame in frames {
+                let _ = s.say(mut p, frame, 0, [0])?
+                s.c.end(frame)
+            }
+        }
+        _ => if t.pick(6) == 0 { if s.say(mut p, s.c.faces[f].popup, 1, [])? is .Over(kind) { p.close(mut s.link, kind) } }
+    }
+}
+
+test "whatever is opened, drawn, changed and closed in whatever order, no compositor could object" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (drawn, trials): (u64, u64) = (0, 0)
+        for look in ["", LOOK, "[bar]\nradius = 0\npopup-radius = 0\nopacity = 1", "[bar]\nmotion = 'spring'\nmotion-duration-ms = 50\nshadow = 'glow'"] {
+            for seed in 0..60u64 {
+                let s = stage(look)?
+                let t = std.tape.fresh(seed * 31 + look.len())
+                let p = Pops.new(500)
+                p.typing = t.pick(2) == 0
+                p.seat_version = if t.pick(2) == 0 { 8 } else { 2 }
+                s.order.fine = t.pick(2) == 0
+                s.order.scale = if s.order.fine { [120i64, 150, 180, 240][t.pick(4)] } else { [120i64, 240][t.pick(2)] }
+                s.order.bottom = t.pick(2) == 0
+                let now: u64 = 1
+                for _ in 0..80 {
+                    now += t.pick(30) * 1_000_000
+                    let kinds: [Kind; 3] = [.Menu, .Tip, .Toast]
+                    let kind = kinds[t.pick(3)]
+                    let o = s.order
+                    o.kind = kind
+                    match t.pick(9) {
+                        0 => if p.at(kind) is .None { p.open(mut s.link, o, some(mut t, t.uint_span(1, 6)), mut s.text, if kind == .Menu && t.pick(2) == 0 { .Some(5) } else { .None }) }
+                        1 => if t.pick(3) == 0 { p.close(mut s.link, kind) }
+                        2 => if p.at(kind) is .Some(i) {
+                            p.spare = some(mut t, t.uint_span(1, 6))
+                            if !p.refill(i, mut s.text) { p.close(mut s.link, kind) }
+                        }
+                        3 => if p.at(kind) is .Some(i) {
+                            let hand = p.all[i].hand
+                            hand.step(p.all[i].sheet, p.all[i].canvas.plan, if t.pick(2) == 0 { .Up } else { .Down })
+                            p.all[i].handle(hand)
+                        }
+                        4 => if t.pick(3) == 0 && p.at(kind) is .Some(i) {
+                            o.dress.accent = scootkit.tile.Color { r: 1, g: 2, b: 3 }
+                            o.dress.alpha = [255u32, 90][t.pick(2)]
+                            p.spare = some(mut t, t.uint_span(1, 6))
+                            if !p.redress(mut s.link, i, o, mut s.text) { p.close(mut s.link, kind) }
+                        }
+                        5 => if p.at(.Toast) is .Some(i) {
+                            p.all[i].leave(now)
+                            if p.all[i].life == .Gone { p.close(mut s.link, .Toast) }
+                        }
+                        _ => s.play(mut p, mut t)?
+                    }
+                    assert p.draw(mut s.link, mut s.text, now)? is .None
+                    s.settle(mut p)?
+                    assert s.c.wrong == ""
+                    // What is seen through is drawn with an alpha, and only that.
+                    for x in p.all {
+                        let .Some(f) = s.c.face(x.surface) else { continue }
+                        if x.ready && !x.dirty && s.c.faces[f].shows != 0 && s.c.things[s.c.faces[f].shows.to_u64()] is .Buffer { clear, .. } { assert clear == x.clear() }
+                    }
+                }
+                for f in s.c.faces { drawn += f.pictures }
+                // Closed, nothing is left of any: here or there.
+                p.close_all(mut s.link)
+                s.settle(mut p)?
+                assert s.c.wrong == "" && s.c.faces.len() == 0 && p.all.len() == 0 && p.all.cap() == 0 && p.spare.rows.cap() == 0
+                // A seat before version 3 has no way to give a keyboard back.
+                for thing in s.c.things { assert thing != .Region && (thing != .Keyboard || p.seat_version < 3) && !(thing is .Buffer { .. } | .Pool { .. } | .Place { .. } | .Role { .. } | .Popup { .. } | .Viewport { .. }) }
+                trials += 1
+                s.close()
+            }
+        }
+        assert trials == 240 && drawn > 200
+    }
+}
+
+/// Opens one of `rows` buttons, configured and drawn once.
+priv fn Stage.shown(mut s: Stage, mut p: Pops, rows: u64, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let sheet = scootbar.sheet.Sheet {}
+    sheet.words.push_str("words")
+    sheet.row(.Nothing, .Plain)
+    for i in 1..rows {
+        sheet.words.push_str("button")
+        sheet.press(.Drill, .Some(i.to_i64()), false, .Plain)
+    }
+    p.open(mut s.link, s.order, move sheet, mut s.text, .None)
+    s.settle(mut p)?
+    let _ = s.say(mut p, s.c.faces[0].role, 0, [1])?
+    let _ = p.draw(mut s.link, mut s.text, now)?
+    s.settle(mut p)?
+}
+
+/// How many shared files this process has mapped.
+priv fn mapped() -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    for line in std.text.split((std.sys.Fs.read("/proc/self/maps") ?? []).to_str() ?? "", "\n") { if line.contains("memfd:") { n += 1 } }
+    n
+}
+
+test "closing gives the memory back, and one that grew needs another surface" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let before = mapped()
+        for i in 0..20u64 {
+            let s = stage(LOOK)?
+            let p = Pops.new(500)
+            s.shown(mut p, 3, 1)?
+            assert i > 0 || mapped() > before
+            let o = p.all[0].order
+            for (rows, fits) in [(2u64, true), (3, true), (4, false)] {
+                p.spare = scootbar.sheet.Sheet {}
+                for _ in 0..rows { p.spare.press(.Drill, .Some(1), false, .Plain) }
+                assert p.redress(mut s.link, 0, o, mut s.text) == fits
+            }
+            p.close_all(mut s.link)
+            s.close()
+        }
+        // Other tests may have some of their own meanwhile.
+        assert mapped() < before + 15
+    }
+}
+
+/// Hands every buffer back.
+priv fn Stage.release(mut s: Stage, mut p: Pops) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    while s.c.busy.try_pop() is .Some(buffer) { let _ = s.say(mut p, buffer, 0, [])? }
+}
+
+/// Hands back all but the last, as a compositor does that shows one until it has
+/// the next.
+priv fn Stage.turn(mut s: Stage, mut p: Pops) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    while s.c.busy.len() > 1 { if s.c.busy.try_remove(0) is .Some(buffer) { let _ = s.say(mut p, buffer, 0, [])? } }
+}
+
+test "one that does not move is drawn once, and one that does until it is there" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for (look, most) in [("", 1u64), ("[bar]\nmotion = 'ease-out'\nmotion-duration-ms = 100", 12), ("[bar]\nmotion = 'spring'\nmotion-duration-ms = 0", 1)] {
+            let s = stage(look)?
+            let p = Pops.new(500)
+            let now: u64 = 1_000_000_000
+            s.shown(mut p, 3, now)?
+            for _ in 0..40 {
+                now += 10_000_000
+                s.release(mut p)?
+                let frames = std.mem.take(mut s.c.faces[0].frames)
+                for frame in frames {
+                    let _ = s.say(mut p, frame, 0, [0])?
+                    s.c.end(frame)
+                }
+                let _ = p.draw(mut s.link, mut s.text, now)?
+                s.settle(mut p)?
+            }
+            assert s.c.wrong == "" && s.c.faces[0].pictures <= most && (most == 1 || s.c.faces[0].pictures > 5)
+            // It came to rest at its own place, and asks for no more frames.
+            assert p.all[0].life == .Here && p.all[0].seen.y == p.all[0].canvas.y && s.c.faces[0].frames.len() == 0 && !p.all[0].dirty
+            assert most > 1 || s.c.asked == 0
+            s.close()
+        }
+    }
+}
+
+test "a frame that comes late still ends at its place" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage("[bar]\nmotion = 'ease-out'\nmotion-duration-ms = 10")?
+        let p = Pops.new(500)
+        s.shown(mut p, 3, 1_000_000_000)?
+        assert p.all[0].seen.y != p.all[0].canvas.y
+        s.release(mut p)?
+        let _ = s.say(mut p, s.c.faces[0].frames[0], 0, [0])?
+        let _ = p.draw(mut s.link, mut s.text, 2_000_000_000)?
+        assert p.all[0].seen.y == p.all[0].canvas.y
+        s.close()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let hand = p.all[0].hand
+    hand.step(p.all[0].sheet, p.all[0].canvas.plan, if i % 5 < 3 { .Down } else { .Up })
+    p.all[0].handle(hand)
+    let _ = p.draw(mut l, mut t, 1)?
+}
+
+test "a row lit in a warm popup takes no memory, and only its rows are sent" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        s.shown(mut p, 6, 1)?
+        let regions = s.c.regions
+        for i in 0..20u64 {
+            s.release(mut p)?
+            if i < 6 {
+                let hand = p.all[0].hand
+                hand.step(p.all[0].sheet, p.all[0].canvas.plan, if i % 5 < 3 { .Down } else { .Up })
+                p.all[0].handle(hand)
+                let _ = p.draw(mut s.link, mut s.text, 1)?
+            } else { hover(mut p, mut s.link, mut s.text, i)? }
+            s.settle(mut p)?
+            assert s.c.wrong == ""
+        }
+        assert s.c.faces[0].pictures > 15
+        // Where it takes clicks did not change, and was not said again.
+        assert s.c.regions == regions
+        s.close()
+    }
+}
+
+test "what is drawn row by row is what would be drawn whole" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for look in ["", LOOK, "[bar]\nfill = 'gradient'\npopup-radius = 25\nopacity = 0.5"] {
+            let s = stage(look)?
+            let t = std.tape.fresh(look.len() + 3)
+            let p = Pops.new(500)
+            s.shown(mut p, 9, 1)?
+            let brush = scootbar.sheet_paint.Brush.new()
+            let compared: u64 = 0
+            let (x, y): (i64, i64) = (0, 0)
+            for _ in 0..80 {
+                s.turn(mut p)?
+                if t.pick(3) == 0 {
+                    x = t.pick(200).to_i64()
+                    y = t.pick(400).to_i64()
+                }
+                let hand = p.all[0].hand
+                match t.pick(4) {
+                    0 => hand.step(p.all[0].sheet, p.all[0].canvas.plan, .Down)
+                    1 => { let _ = hand.press(p.all[0].sheet, p.all[0].canvas.plan, x, y) }
+                    2 => hand.leave()
+                    _ => { let _ = hand.move_to(p.all[0].sheet, p.all[0].canvas.plan, x, y) }
+                }
+                p.all[0].handle(hand)
+                let _ = p.draw(mut s.link, mut s.text, 1)?
+                s.settle(mut p)?
+                if s.c.busy.is_empty() { continue }
+                let shown = s.c.busy[s.c.busy.len() - 1]
+                let .Buffer { file, .. } = s.c.things[shown.to_u64()] else { continue }
+                let c = p.all[0].canvas
+                let size = (c.width * c.height * 4).to_u64()
+                let fd = scootkit.sys.memfd(size)?
+                defer std.os.close_quiet(move fd)
+                let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
+                brush.paint(mut s.text, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+                let (a, b): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(size), Vec.zeroed_u8(size))
+                assert std.os.Libc.pread(fd.borrow().raw_fd(), mut a, 0)? == size.to_i64() && std.os.Libc.pread(file, mut b, 0)? == size.to_i64()
+                whole.unmap()
+                assert a == b
+                compared += 1
+            }
+            assert compared > 10
+            s.close()
+        }
+    }
+}

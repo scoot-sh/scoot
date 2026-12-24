@@ -45,11 +45,6 @@ pub struct Config {
     pub font_weight: i64 = 400
     /// Font files for letters the first one lacks.
     pub behind: Vec<str> = []
-    /// How popups come and go.
-    pub motion: scootkit.timing.Timing = scootkit.timing.Timing {}
-    pub popup_radius: Option<i64> = .None
-    /// In milliseconds.
-    pub tooltip_delay: Option<i64> = .None
     pub format: str
     /// The clock's icon: a glyph or a drawing.
     pub clock_icon: u32 = 0
@@ -87,9 +82,6 @@ pub fn Config.only_style(c: Config, d: Config) -> bool {
     e.font = c.font.clone()
     e.font_weight = c.font_weight
     e.behind = c.behind.clone()
-    e.motion = c.motion
-    e.popup_radius = c.popup_radius
-    e.tooltip_delay = c.tooltip_delay
     e.around = c.around
     e.stand.follow_gap = c.stand.follow_gap
     e.stand.font_size = c.stand.font_size

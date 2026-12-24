@@ -1,0 +1,101 @@
+namespace scootbar.tip
+
+const MS: u64 = 1_000_000
+
+/// Tooltips as told, against a plain account of when one must be there.
+test "a tooltip shows after a rest, once, and never beside a popup" {
+    verify.property(seed: 3, trials: 3000) { mut t =>
+        let h = Hover { delay_ms: 100 }
+        let now: u64 = 5_000 * MS
+        // Since when the pointer rests on what it is on, and if that was spent.
+        let (on, since, spent, up): (Option<Spot>, u64, bool, bool) = (.None, now, false, false)
+        for _ in 0..t.uint_span(1, 40) {
+            now += t.pick(80) * MS
+            if t.pick(5) == 0 {
+                h.spend(on)
+                spent = true
+                up = false
+            }
+            let over: Option<Spot> = match t.pick(6) { 0 => .None, 1 => .Some(Spot { output: 1, module: .Clock }), 2 => .Some(Spot { output: 2, module: .Clock }), _ => on }
+            let blocked = t.pick(6) == 0
+            let step = h.look(over, blocked, now)
+            if over != on {
+                if up != (step == .Hide) { return false }
+                on = over
+                since = now
+                spent = blocked && over is .Some(_) && h.state != .Away
+                up = false
+                if step is .Show(_) { return false }
+                if h.state is .Waiting(_, due) && due != now + 100 * MS { return false }
+                continue
+            }
+            if blocked {
+                if up != (step == .Hide) { return false }
+                up = false
+                // One that waited has had its turn; one that comes now has not.
+                if h.state is .Spent(_) { spent = true }
+                since = now
+                continue
+            }
+            if step is .Show(spot) {
+                if up || spent || on != Option<Spot>.Some(spot) || now < since + 100 * MS { return false }
+                up = true
+            }
+            if step == .Hide { return false }
+            if h.shown() != up || h.due() is .Some(due) && (due <= now || up) { return false }
+        }
+        true
+    }
+}
+
+test "none shows when they are off" {
+    let h = Hover { delay_ms: 0 }
+    let spot = Spot { output: 1, module: .Clock }
+    assert h.look(.Some(spot), false, 0) == .Nothing && h.look(.Some(spot), false, 1 << 60) == .Nothing && h.due() is .None
+}
+
+/// What `tip` must come to where `most` letters fit on a line and all are as wide.
+priv fn wrapped(tip: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.split(tip, "\n") {
+        let rest = std.text.trim(part).clone()
+        while rest != "" {
+            if out.len() == 6 {
+                let last = out[5].clone()
+                out[5] = "${last[..std.num.min(last.len(), most - 1)]}\u{2026}"
+                return out
+            }
+            let end = std.num.min(rest.len(), most)
+            if rest.len() > most { for i in 1..most { if rest[i..i + 1] == " " { end = i } } }
+            out.push(rest[..end].clone())
+            rest = std.text.trim(rest[end..]).clone()
+        }
+    }
+    out
+}
+
+test "a tooltip breaks at spaces, within words that are too long, and ends in dots" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = scootbar.painter.square_text()?
+        let (cut, broken) = (false, false)
+        let t = std.tape.fresh(9)
+        for _ in 0..1500 {
+            let tip = ""
+            for _ in 0..t.pick(70) { tip.push(match t.pick(9) { 0 | 1 => " ", 2 => if t.pick(3) == 0 { "\n" } else { "x" }, _ => "ab" }) }
+            let most = t.uint_span(2, 20)
+            let s = scootbar.sheet.Sheet {}
+            // Each letter is six pixels wide.
+            wrap(std.bytes.of_str(tip), mut text, 10.0, most.to_i64() * 6 + 3, mut s)
+            let all = wrapped(tip, most)
+            assert s.rows.len() == all.len()
+            for i in 0..all.len() {
+                // The space a line was broken at may stay at its end, unseen.
+                assert std.text.trim(s.text(i).to_str() ?? "?") == std.text.trim(all[i])
+                if all[i].ends_with("\u{2026}") { cut = true }
+            }
+            broken = broken || all.len() > 2
+        }
+        text.close()
+        assert cut && broken
+    }
+}

@@ -58,6 +58,11 @@ pub struct Look {
     pub shadow: scootbar.chrome.Shadow = .None
     pub slope: bool = false
     pub state: scootbar.chrome.States = scootbar.chrome.States {}
+    /// The popups' own; unsaid, the bar's.
+    pub popup_radius: Option<i64> = .None
+    /// How long the pointer rests before a tooltip; 0 for none.
+    pub tip_delay: i64 = 500
+    pub timing: scootkit.timing.Timing = scootkit.timing.Timing {}
 }
 
 /// Whether a bar is no more than its ground in one color.
@@ -109,8 +114,8 @@ pub fn set_bar(mut c: scootbar.config.Config, key: str, option: str, value: toml
         "shadow" | "fill" | "motion" | "motion-duration-ms" | "motion-bounce" => set_effects(mut c, key, option, value)?
         "font-weight" => c.font_weight = weight(key, value)?
         "fallback-fonts" => c.behind = behind(key, value)?
-        "popup-radius" => c.popup_radius = .Some(scootbar.config.whole(key, value, 0, MAX / 2)?)
-        "tooltip-delay" => c.tooltip_delay = .Some(scootbar.config.whole(key, value, 0, 10_000)?)
+        "popup-radius" => c.look.popup_radius = .Some(scootbar.config.whole(key, value, 0, MAX / 2)?)
+        "tooltip-delay" => c.look.tip_delay = scootbar.config.whole(key, value, 0, 10_000)?
         _ => return scootbar.config.unknown(key)?
     }
 }
@@ -123,9 +128,9 @@ pub fn set_effects(mut c: scootbar.config.Config, key: str, option: str, value: 
             c.look.shadow = all[scootbar.config.one_of(key, value, ["none", "soft", "deep", "glow"])?]
         }
         "fill" => c.look.slope = scootbar.config.one_of(key, value, ["solid", "gradient"])? == 1
-        "motion" => c.motion.kind = scootkit.timing.KINDS[scootbar.config.one_of(key, value, scootkit.timing.NAMES)?]
-        "motion-duration-ms" => c.motion.ms = scootbar.config.whole(key, value, 0, scootkit.timing.MAX_MS.to_i64())?.to_u32()
-        "motion-bounce" => c.motion.bounce = bounce(key, value)?
+        "motion" => c.look.timing.kind = scootkit.timing.KINDS[scootbar.config.one_of(key, value, scootkit.timing.NAMES)?]
+        "motion-duration-ms" => c.look.timing.ms = scootbar.config.whole(key, value, 0, scootkit.timing.MAX_MS.to_i64())?.to_u32()
+        "motion-bounce" => c.look.timing.bounce = bounce(key, value)?
         _ => return scootbar.config.unknown(key)?
     }
 }

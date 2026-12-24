@@ -77,6 +77,8 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, fade: Option<sc
     let style = b.modules.missing.empty() && config.only_style(b.config)
     let same = style || b.modules.missing.empty() && config.same_work(b.config)
     let shown = b.config.look.theme()
+    let beyond: Vec<scootbar.chrome.Room> = []
+    for o in b.screens { beyond.push(o.beyond(b.config.look)) }
     b.config = config
     // With no bar to be seen there is nobody to fade for.
     let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden { .None } else { fade }, std.sys.Clock.now())
@@ -89,6 +91,7 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, fade: Option<sc
         b.modules.tick(b.config)
     }
     b.spread()
+    b.settle_pops(same)
     for n in 0..b.screens.len() {
         let old = b.screens[n].stand
         b.screens[n].settle(b.config, b.modules.missing)
@@ -98,7 +101,11 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, fade: Option<sc
         b.screens[n].now.layout += 1
         b.screens[n].dirty = true
         let stand = b.screens[n].stand
+        // The letters' size moves no surface.
+        old.font_size = stand.font_size
         if !b.screens[n].chosen || stand.layer != old.layer || stand.bottom != old.bottom { b.unsurface(n) }
+        // A popup hangs off a surface that stays as it is.
+        if stand != old || b.screens[n].beyond(b.config.look) != beyond[n] { b.pops.leave(mut b.link, b.screens[n].id) }
         if b.screens[n].surface != 0 { b.dress(n) } else if b.started { b.surface(n) }
     }
     b.pace_fade()
@@ -115,6 +122,7 @@ pub fn Bar.fade(mut b: Bar) needs { std.sys.Clock } {
     let .Some(theme) = b.glide.step(std.sys.Clock.now()) else { return }
     b.config.look.wear(theme)
     b.painter.recolor(b.config.look)
+    b.pops.undressed = true
     for o in mut b.screens {
         o.now.layout += 1
         o.dirty = true

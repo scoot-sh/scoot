@@ -1,0 +1,74 @@
+/// Windows that fill an output: a login screen's, in a compositor that knows no
+/// lock and no layers.
+namespace scootui.shell
+
+/// The size where neither the compositor nor the output says one.
+const NO_SIZE: (i64, i64) = (1280, 720)
+
+pub fn Shell.can_window(sh: Shell) -> bool { sh.have.window_base != 0 }
+
+/// A window over all of `output`; `name` is its title and its app's.
+pub fn Shell.toplevel(mut sh: Shell, output: u32, name: str) -> u32 {
+    let n = surface(mut sh, .Toplevel, output)
+    let id = sh.surfaces[n].id
+    let part = object(mut sh, .WindowSurface(id))
+    sh.wire.begin(sh.have.window_base, 2)
+    sh.wire.uint(part)
+    sh.wire.uint(id)
+    sh.wire.end()
+    let window = object(mut sh, .Toplevel(id))
+    sh.wire.begin(part, 1)
+    sh.wire.uint(window)
+    sh.wire.end()
+    for opcode in [2u32, 3] {
+        sh.wire.begin(window, opcode)
+        sh.wire.text(std.bytes.of_str(name))
+        sh.wire.end()
+    }
+    // Cage up to 0.2.1 dies of a wish to be fullscreen before the first commit.
+    sh.wire.call(id, 6)
+    sh.wire.begin(window, 11)
+    sh.wire.uint(output)
+    sh.wire.end()
+    sh.surfaces[n].part = part
+    sh.surfaces[n].toplevel = window
+    id
+}
+
+/// A `part` that what is under it shows through.
+pub fn Shell.veil(mut sh: Shell, parent: u32) -> u32 {
+    let id = sh.part(parent)
+    if sh.find(id) is .Some(n) { sh.surfaces[n].clear = true }
+    id
+}
+
+/// Commits a window as it is: its parts take the places they were given.
+pub fn Shell.settle(mut sh: Shell, id: u32) { sh.wire.call(id, 6) }
+
+fn pong(mut sh: Shell, serial: u32) {
+    sh.wire.begin(sh.have.window_base, 3)
+    sh.wire.uint(serial)
+    sh.wire.end()
+}
+
+/// The size comes first, and counts once the surface is configured.
+fn window_said(mut sh: Shell, id: u32, e: scootkit.wire.Event) {
+    let .Some(n) = sh.find(id) else { return }
+    if e.opcode == 0 { sh.surfaces[n].asked = [side(sh.wire.word(e, 0)), side(sh.wire.word(e, 1))] }
+}
+
+priv fn side(asked: u32) -> i64 { std.num.clamp(asked.to_i32(), 0, LONGEST.to_i32()).to_i64() }
+
+fn window_configured(mut sh: Shell, id: u32, part: u32, serial: u32) {
+    let .Some(n) = sh.find(id) else { return }
+    sh.wire.begin(part, 4)
+    sh.wire.uint(serial)
+    sh.wire.end()
+    let mode: (i64, i64) = (0, 0)
+    let output = sh.surfaces[n].output
+    if sh.outputs.find_index(|o| o.id == output) is .Some(i) { mode = (sh.outputs[i].width / sh.outputs[i].scale, sh.outputs[i].height / sh.outputs[i].scale) }
+    let asked = sh.surfaces[n].asked
+    granted(mut sh, n, first(asked[0], mode.0, NO_SIZE.0), first(asked[1], mode.1, NO_SIZE.1))
+}
+
+priv fn first(a: i64, b: i64, c: i64) -> i64 { if a > 0 { a } else if b > 0 { b } else { c } }

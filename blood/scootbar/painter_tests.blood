@@ -14,6 +14,16 @@ priv fn u32_be(mut d: Vec<u8>, x: u32) {
 
 const LETTERS: u32 = 95
 
+/// The font of squares, in a file without a name: tests run beside each other,
+/// and two that took a name from the clock once took the same one.
+pub fn square_text() -> scootbar.letters.Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None, std.os.Errno } {
+    let bytes = squares()
+    let file = scootkit.sys.memfd(bytes.len())?
+    defer std.os.close_quiet(move file)
+    let _ = scootkit.sys.pwrite(file.borrow().raw_fd(), bytes, 0)?
+    scootbar.letters.open("/proc/self/fd/${file.borrow().raw_fd()}", 400, [])?
+}
+
 /// A TrueType file with a square, 400 by 700 of 1000, for each ASCII letter.
 priv fn squares() -> Vec<u8> {
     let cmap: Vec<u8> = []
@@ -98,10 +108,7 @@ const SIZE: u64 = 400 * 160 * 4
 
 priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused, scootui.fonts.None, std.os.Errno, std.sys.IoError } {
     let config = scootbar.config.parse(std.bytes.of_str(BAR.replace("[bar]", "[bar]\n${look}")))?
-    let path = "/tmp/blood-bar-font-${std.sys.Clock.now()}.ttf"
-    std.sys.Fs.write(path, squares())?
-    let text = scootbar.letters.open(path, 400, [])?
-    std.sys.Fs.remove(path)?
+    let text = square_text()?
     let screen = scootbar.screen.Screen.new(1, 1, 4)
     screen.settle(config, scootbar.module.Set.none())
     screen.width = 400

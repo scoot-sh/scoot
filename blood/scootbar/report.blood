@@ -38,7 +38,7 @@ priv fn Bar.write_title(mut b: Bar, n: u64) {
 
 /// Takes what `m` says on output `n` into the modules' `view`: what is so,
 /// where that is more than what is drawn.
-priv fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
+fn Bar.look_at(mut b: Bar, n: u64, m: scootbar.module.Module) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     match m {
         .Workspaces => {
             b.modules.view.clear()

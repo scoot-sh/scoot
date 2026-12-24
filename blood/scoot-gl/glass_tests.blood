@@ -22,11 +22,16 @@ test "colors, copies and see-through pixels land where they are put" {
             g.show(t, Area { x: 1, y: 1, w: 2, h: 2 }, Look { left: 1, top: 1, last_x: 1, last_y: 1, alpha: true })
             // Turned by 90 degrees, and as if it had no alpha.
             g.show(t, Area { x: 4, y: 0, w: 2, h: 2 }, Look { left: 4, last_x: 1, last_y: 1, transform: 1 })
-            g.take(Area { w: 8, h: 4 }, mut frame)
+            g.take(Area { w: 8, h: 4 }, 8, mut frame)
             assert g.fault() == ""
             assert [at(frame, 8, 0, 0), at(frame, 8, 6, 3), at(frame, 8, 7, 3), at(frame, 8, 6, 2)] == [0x141419, 0x6ba6fa, 0x141419, 0x141419]
             assert [at(frame, 8, 1, 1), at(frame, 8, 2, 1), at(frame, 8, 1, 2), at(frame, 8, 2, 2)] == [0x102030, 0x141419, 0x8a0a0c, 1]
             assert [at(frame, 8, 4, 0), at(frame, 8, 5, 0), at(frame, 8, 4, 1), at(frame, 8, 5, 1)] == [0x800000, 0x102030, 1, 0]
+            // A smaller screen's frame, of the same picture.
+            let small: Vec<u8> = Vec.zeroed_u8(5 * 3 * 4)
+            g.take(Area { x: 1, y: 1, w: 4, h: 2 }, 5, mut small)
+            assert g.fault() == ""
+            assert [at(small, 5, 0, 1), at(small, 5, 1, 1), at(small, 5, 2, 2), at(small, 5, 4, 1)] == [0, 0x102030, 1, 1]
             g.drop(t)
             g.close()
         }

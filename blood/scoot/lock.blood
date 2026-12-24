@@ -114,13 +114,15 @@ fn World.arrange_panes(mut w: World) {
 }
 
 pub fn World.pane_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.ext_session_lock_surface_v1.Request) {
-    let at: Option<u64> = if s == NONE { .None } else { w.pane_of(c, s) }
+    // One that was refused has none, and its surface may serve another by now.
+    let on: Option<u64> = if s == NONE { .None } else { w.pane_of(c, s) }
+    let at: Option<u64> = if on is .Some(i) && w.panes[i].object == id { on } else { .None }
     match r {
         .AckConfigure { serial } => if at is .Some(_) && !w.acknowledge(c, s, serial) { w.fail(c, id, scoot.ext_session_lock_surface_v1.ERROR_INVALID_SERIAL, "no such configure") }
         .Destroy => {
             w.retire(c, id)
             if at is .Some(i) { let _ = w.panes.try_remove(i) }
-            if s != NONE { w.start_over(c, s) }
+            if s != NONE && (on is .None || at is .Some(_)) { w.start_over(c, s) }
         }
     }
 }

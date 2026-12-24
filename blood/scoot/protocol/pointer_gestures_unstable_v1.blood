@@ -1,0 +1,171 @@
+// Made from xml/pointer-gestures-unstable-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.zwp_pointer_gestures_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    GetSwipeGesture { id: u32, pointer: scoot.wire.Ref }
+    GetPinchGesture { id: u32, pointer: scoot.wire.Ref }
+    Release
+    GetHoldGesture { id: u32, pointer: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        2 => 2
+        3 => 3
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .GetSwipeGesture { id: m.fresh(body, table)?, pointer: m.object(body, table, .WlPointer)? }
+        1 => .GetPinchGesture { id: m.fresh(body, table)?, pointer: m.object(body, table, .WlPointer)? }
+        2 => .Release
+        3 => .GetHoldGesture { id: m.fresh(body, table)?, pointer: m.object(body, table, .WlPointer)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.zwp_pointer_gesture_swipe_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_begin(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, surface: u32, fingers: u32) {
+    out.begin(to.id, 0)
+    out.uint(serial)
+    out.uint(time)
+    out.uint(surface)
+    out.uint(fingers)
+    out.end()
+}
+
+pub fn send_update(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32, dx: i32, dy: i32) {
+    out.begin(to.id, 1)
+    out.uint(time)
+    out.int(dx)
+    out.int(dy)
+    out.end()
+}
+
+pub fn send_end(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, cancelled: i32) {
+    out.begin(to.id, 2)
+    out.uint(serial)
+    out.uint(time)
+    out.int(cancelled)
+    out.end()
+}
+
+namespace scoot.zwp_pointer_gesture_pinch_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_begin(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, surface: u32, fingers: u32) {
+    out.begin(to.id, 0)
+    out.uint(serial)
+    out.uint(time)
+    out.uint(surface)
+    out.uint(fingers)
+    out.end()
+}
+
+pub fn send_update(mut out: scoot.wire.Out, to: scoot.wire.To, time: u32, dx: i32, dy: i32, scale: i32, rotation: i32) {
+    out.begin(to.id, 1)
+    out.uint(time)
+    out.int(dx)
+    out.int(dy)
+    out.int(scale)
+    out.int(rotation)
+    out.end()
+}
+
+pub fn send_end(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, cancelled: i32) {
+    out.begin(to.id, 2)
+    out.uint(serial)
+    out.uint(time)
+    out.int(cancelled)
+    out.end()
+}
+
+namespace scoot.zwp_pointer_gesture_hold_v1
+
+pub const VERSION: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let since: u32 = match opcode {
+        0 => 3
+        _ => 1
+    }
+    if version < since { fail .NoSuchRequest }
+    let r: Request = match opcode {
+        0 => .Destroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_begin(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, surface: u32, fingers: u32) {
+    if to.version < 3 { return }
+    out.begin(to.id, 0)
+    out.uint(serial)
+    out.uint(time)
+    out.uint(surface)
+    out.uint(fingers)
+    out.end()
+}
+
+pub fn send_end(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, time: u32, cancelled: i32) {
+    if to.version < 3 { return }
+    out.begin(to.id, 1)
+    out.uint(serial)
+    out.uint(time)
+    out.int(cancelled)
+    out.end()
+}

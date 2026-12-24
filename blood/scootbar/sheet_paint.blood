@@ -1,0 +1,180 @@
+/// Paints a popup from what it shows. It is painted in bands of rows, so that no
+/// more than a small tile is ever held, and a row that changed is painted alone.
+namespace scootbar.sheet_paint
+
+/// The most bytes of pixels held at once.
+const BAND: i64 = 49_152
+
+/// What a popup is drawn with. Lengths are the config's own. Whoever has other
+/// colors than the bar's settings fills one of these.
+@derive(Copy, Eq)
+pub struct Dress {
+    pub fill: scootkit.depth.Fill
+    pub alpha: u32
+    pub foreground: scootkit.tile.Color
+    pub accent: scootkit.tile.Color
+    pub dim: scootkit.tile.Color
+    pub urgent: scootkit.tile.Color
+    pub hover: scootbar.chrome.Tint
+    pub pressed: scootbar.chrome.Tint
+    pub selected: scootbar.chrome.Tint
+    pub hairline: scootbar.chrome.Tint
+    pub highlight: scootbar.chrome.Tint
+    pub radius: i64
+    pub padding: i64
+    pub cast: scootkit.depth.Cast
+    pub shade: scootkit.tile.Color
+    pub timing: scootkit.timing.Timing
+}
+
+const BLACK: scootkit.tile.Color = scootkit.tile.Color { r: 0, g: 0, b: 0 }
+/// How much of the text's color a pressed row has, and of the urgent color one
+/// that asks twice.
+const PRESSED: u32 = 56
+
+/// The bar's own, for a bar at the top or the `bottom`.
+pub fn Dress.of(l: scootbar.style.Look, bottom: bool) -> Dress {
+    Dress {
+        fill: if l.slope { scootkit.depth.slope(l.background) } else { scootkit.depth.even(l.background) },
+        alpha: l.alpha,
+        foreground: l.foreground, accent: l.accent, dim: l.dim, urgent: l.urgent,
+        hover: l.state.hover ?? scootbar.chrome.Tint { color: l.foreground, alpha: 20 },
+        pressed: l.state.pressed ?? scootbar.chrome.Tint { color: l.foreground, alpha: PRESSED },
+        selected: l.state.selected ?? scootbar.chrome.Tint { color: l.foreground, alpha: 46 },
+        hairline: scootbar.chrome.hairline(l), highlight: scootbar.chrome.highlight(l),
+        radius: l.popup_radius ?? (if l.radius > 0 { l.radius } else { 8 }),
+        padding: l.padding,
+        cast: l.shadow.cast(bottom),
+        shade: if l.shadow == .Glow { l.accent } else { BLACK },
+        timing: l.timing,
+    }
+}
+
+/// The same for a tooltip: plain, solid and still.
+pub fn Dress.for_tip(d: Dress, background: scootkit.tile.Color) -> Dress {
+    let t = d
+    t.fill = scootkit.depth.even(background)
+    t.alpha = 255
+    t.cast = scootkit.depth.Cast { down: 0, blur: 0, alpha: 0 }
+    t.timing = scootkit.timing.Timing {}
+    t
+}
+
+/// A surface and the card on it, in device pixels.
+@derive(Copy, Eq)
+pub struct Canvas {
+    pub width: i64
+    pub height: i64
+    /// The card's corner where it rests.
+    pub x: i64
+    pub y: i64
+    pub plan: scootbar.sheet_plan.Plan
+    pub radius: i64
+    pub cast: scootkit.depth.Cast
+    /// The letters' size times the scale in 120ths.
+    pub letters: i64
+}
+
+pub fn Canvas.em(c: Canvas) -> f32 { c.letters.to_f32() / 120.0 }
+
+/// Where row `i` is on the surface when the card is at `y` and scrolled.
+pub fn Canvas.strip(c: Canvas, i: u64, y: i64, scroll: i64) -> scootkit.tile.Span {
+    let top = y + c.plan.top(i) - scroll
+    scootkit.tile.Span { lo: std.num.max(std.num.min(top, c.height), 0), hi: std.num.max(std.num.min(top + c.plan.tall, c.height), 0) }
+}
+
+pub struct Brush {
+    priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
+    priv line: Vec<u8> = []
+}
+
+pub fn Brush.new() -> Brush { Brush {} }
+
+/// Paints `rows` of the surface, the card at `y`, into `shared`.
+pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
+    let most = std.num.max(BAND / (c.width * 4), 1)
+    let lo = rows.lo
+    while lo < rows.hi {
+        let hi = std.num.min(lo + most, rows.hi)
+        b.tile.aim(scootkit.tile.Span { lo: 0, hi: c.width }, hi - lo)
+        b.band(mut t, d, c, s, h, y, lo)
+        shared.put((lo * c.width * 4).to_u64(), b.tile.pixels)
+        lo = hi
+    }
+}
+
+/// One band, its first row at row `from` of the surface.
+priv fn Brush.band(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
+    let p = c.plan
+    let across = scootkit.tile.Span { lo: c.x, hi: c.x + p.width }
+    let card = scootkit.depth.card(across, scootkit.tile.Span { lo: y - from, hi: y - from + p.height }, c.radius)
+    scootkit.depth.clear(mut b.tile)
+    scootkit.depth.shadow(mut b.tile, card, c.cast, d.shade)
+    scootkit.depth.lay(mut b.tile, card, d.fill, d.alpha)
+    scootkit.depth.outline(mut b.tile, card, p.frame, d.hairline.color, d.hairline.alpha)
+    scootkit.depth.edge_light(mut b.tile, card, p.frame, d.highlight.color, d.highlight.alpha)
+    for i in 0..s.rows.len() {
+        let top = y + p.top(i) - h.scroll
+        // Out of sight, or not in this band.
+        if top + p.tall <= y || top >= y + p.height || top + p.tall <= from || top >= from + b.tile.height { continue }
+        b.row(mut t, d, c, s, h, i, y, top, from)
+    }
+    trim(mut b.tile, card, p.frame, scootkit.depth.mix(d.fill.bottom, d.hairline.color, d.hairline.alpha), d.fill.bottom)
+}
+
+priv fn Brush.row(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
+    let (p, row) = (c.plan, s.rows[i])
+    let lo = c.x + p.frame + p.pad
+    let clip = scootkit.tile.Span { lo, hi: std.num.max(c.x + p.width - p.frame - p.pad, lo) }
+    if row.does is .Slide { value, most } { return b.slider(d, c, p.knob(h.value(i, value), most), top, from) }
+    if row.presses() {
+        // The first and last rows in sight may be cut.
+        let (above, below) = (std.num.max(top, y) + p.frame, top + p.tall - p.frame)
+        let reach = 6 * p.frame
+        let wide = scootkit.tile.Span { lo: std.num.max(clip.lo - reach, c.x + p.frame), hi: std.num.min(clip.hi + reach, c.x + p.width - p.frame) }
+        let shape = scootkit.depth.card(wide, scootkit.tile.Span { lo: above - from, hi: below - from }, 8 * p.frame)
+        let on: Option<scootbar.chrome.Tint> = if h.pressed() == Option<u64>.Some(i) { .Some(d.pressed) } else if row.face == .Chosen { .Some(d.selected) } else if h.on == Option<u64>.Some(i) { .Some(d.hover) } else { .None }
+        if row.face == .Danger { scootkit.depth.lay(mut b.tile, shape, scootkit.depth.even(d.urgent), PRESSED) }
+        if on is .Some(tint) { scootkit.depth.lay(mut b.tile, shape, scootkit.depth.even(tint.color), tint.alpha) }
+    }
+    let (em, room) = (c.em(), clip.hi - clip.lo)
+    let color = if row.face == .Chosen { d.accent } else { d.foreground }
+    let baseline = top - from + t.baseline(p.tall, em)
+    if t.measure(s.text(i), em, false) <= room { return t.draw(mut b.tile, s.text(i), em, clip.lo, baseline, false, color, clip) }
+    t.cut(s.text(i), em, room, mut b.line)
+    t.draw(mut b.tile, b.line, em, clip.lo, baseline, false, color, clip)
+}
+
+/// A rail, filled up to the knob at `at`.
+priv fn Brush.slider(mut b: Brush, d: Dress, c: Canvas, at: i64, top: i64, from: i64) {
+    let track = c.plan.track()
+    if track.hi <= track.lo { return }
+    let (lo, hi) = (std.num.max(top, 0), std.num.max(top + c.plan.tall, 0))
+    let knob = std.num.max((hi - lo) * 3 / 5, 2)
+    let thick = std.num.max(knob / 3, 2)
+    let middle = lo + (hi - lo) / 2 - from
+    let rail = scootkit.tile.Span { lo: middle - thick / 2, hi: middle - thick / 2 + thick }
+    b.tile.pill(scootkit.tile.Span { lo: c.x + track.lo, hi: c.x + track.hi }, rail, thick / 2, d.dim)
+    b.tile.pill(scootkit.tile.Span { lo: c.x + track.lo, hi: c.x + at }, rail, thick / 2, d.accent)
+    let left = c.x + at - knob / 2
+    b.tile.pill(scootkit.tile.Span { lo: left, hi: left + knob }, scootkit.tile.Span { lo: middle - knob / 2, hi: middle - knob / 2 + knob }, knob / 2, d.foreground)
+}
+
+/// Cuts what the rows drew beyond round corners off again. The corners become the
+/// frame's color, solid, whatever was under them: as the Rust bar has it.
+priv fn trim(mut t: scootkit.tile.Tile, c: scootkit.depth.Card, frame: i64, edge: scootkit.tile.Color, fill: scootkit.tile.Color) {
+    if c.radius == 0 { return }
+    let inside = scootkit.depth.card(scootkit.tile.Span { lo: c.x.lo + frame, hi: c.x.hi - frame }, scootkit.tile.Span { lo: c.y.lo + frame, hi: c.y.hi - frame }, c.radius - frame)
+    let (old, new): ([u32; 4], [u32; 4]) = ([edge.b.to_u32(), edge.g.to_u32(), edge.r.to_u32(), 255], [fill.b.to_u32(), fill.g.to_u32(), fill.r.to_u32(), 255])
+    for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
+        if y >= c.y.lo + c.radius && y < c.y.hi - c.radius { continue }
+        for i in 0..2 * c.radius {
+            let x = if i < c.radius { c.x.lo + i } else { c.x.hi - 1 - (i - c.radius) }
+            if x < t.span.lo || x >= t.span.hi { continue }
+            let (all, whole) = (scootkit.tile.covered(x, y, c.x, c.y, c.radius), scootkit.tile.covered(x, y, inside.x, inside.y, inside.radius))
+            if all == 255 && whole == 255 { continue }
+            let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+            for k: u64 in 0..4 { t.pixels[at + k] = ((new[k] * whole + (old[k] * all + 127) / 255 * (255 - whole) + 127) / 255).to_u8() }
+        }
+    }
+}

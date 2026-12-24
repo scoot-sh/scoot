@@ -58,8 +58,8 @@ Shared VM (aarch64, 6 cores), load 5 to 13 while others worked.
 | after an edit | 151 s | not measured | 4.5 s |
 | binary | 3.5 MB | 1.9 MB | 2.0 MB |
 
-The Rust build holds popups, tooltips, tray menus and looks as well, which Blood has not
-got, so its build times and size are not for the same work.
+These numbers are from before Blood had popups, tooltips and tray menus (`POPUPS.md` has
+newer ones), and the Rust build held them, so its build times and size are not for the same work.
 
 All 245 tests take 36 s from nothing and 8.6 s after an edit. Rust's tests were not
 timed here (`BAR-DBUS.md` has them: 213 s of processor time to build).
@@ -84,10 +84,8 @@ edit, faster than Blood here.
 
 Waits for the shared UI choice or `scoot-look`:
 
-- Popups, tooltips and tray menus. Looks, their fades, the `motion` keys, font weight
-  and fallback fonts are in `WEAR.md`.
-- **The toast** is a popup: `msg toast` is sent and answered, nothing is drawn.
-- `state-pressed` is read but has nothing to color without popups.
+- Looks, their fades, the `motion` keys, font weight and fallback fonts are in
+  `WEAR.md`.
 
 Missing for no such reason:
 

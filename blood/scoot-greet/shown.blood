@@ -40,7 +40,7 @@ pub fn seen(text: str) -> str {
 }
 
 /// The bytes `c` takes.
-priv fn width(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 4 } }
+fn width(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 4 } }
 
 /// `text` without the space around it, that of any script: std's `trim` knows
 /// ASCII's only.

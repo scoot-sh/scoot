@@ -19,6 +19,7 @@ pub struct Bar {
     pointer: scootbar.pointer.Pointer = scootbar.pointer.Pointer.new()
     pointer_id: u32 = 0
     spaces: scootbar.spaces.Spaces = scootbar.spaces.Spaces.new()
+    pops: scootbar.pops.Pops
     windows: scootbar.windows.Windows = scootbar.windows.Windows.new()
     pace: scootbar.windows.Pace = scootbar.windows.Pace.new()
     /// Every global is in, and outputs may have their bars.
@@ -58,7 +59,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
         scootkit.control.Unusable { why } => fail Stopped { why }
     }
-    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), options, config, basis: fresh.basis.clone(), server }
+    let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server }
     b.open_modules()
     let ended: Option<str> = try {
         b.turn()?
@@ -100,7 +101,10 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         while b.waits.next() is .Some((who, how)) { b.hear(who, how)? }
         b.headlines()
         b.spread()
-        if b.started && !b.stop { b.draw_all()? }
+        if b.started && !b.stop {
+            b.draw_all()?
+            b.pump()?
+        }
         b.server.reap()
     }
 }
@@ -127,11 +131,14 @@ priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std
         }
         .Module(part) => {
             b.modules.hear(part, how, b.config)
+            b.pops.stale = true
             // A minute is long enough to try for clients again.
             if part == .Clock { b.server.rested() }
         }
         .Fade => b.fade()
         .Titles => if b.pace.armed { b.pace.rang() }
+        // Nothing but to look, which every turn does.
+        .Pops => {}
         .Client(i) => b.serve(i)
         .Door => b.server.accept()
     }

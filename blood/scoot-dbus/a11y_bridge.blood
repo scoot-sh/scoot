@@ -12,6 +12,9 @@ pub struct Bridge {
     /// What to poll: see `Link`.
     pub link: dbus.Link
     priv stage: Stage
+    /// What was said of what stands in the way (`trouble`).
+    told: bool = false
+    told_off: bool = false
 }
 
 /// Asks the session bus at `address`.

@@ -51,6 +51,15 @@ pub fn Answer.new() -> Answer needs { scootkit.sys.Sys, Kernel } {
     a
 }
 
+/// Takes a copy of `line`, if it is not too long.
+pub fn Answer.fill(mut a: Answer, line: [u8]) -> bool {
+    a.wipe()
+    if line.len() > MAX_ANSWER { return false }
+    for i in 0..line.len() { a.room[a.from + i] = line[i] }
+    a.n = line.len()
+    true
+}
+
 pub fn Answer.wipe(mut a: Answer) {
     std.mem.volatile_zero(mut a.room)
     a.n = 0

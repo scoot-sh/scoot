@@ -26,7 +26,7 @@ lockout() { begin; start; try a; sleep .5; try b; sleep .5; try c; sleep .6; sna
 again() { begin; start; for x in a b c; do try $x; sleep .5; done; sleep 2.2; snap again; say q; sleep .4; snap typed; try x; sleep .5; snap four; sleep 4; try right; finish; }
 expired() { begin; start; try expired; sleep .8; snap said; for _ in 1 2 3 4; do try expired; sleep .2; done; at five; try right; finish; }
 noted() { begin; start; try noted; sleep .7; at asked; say zz; sleep 1.3; snap after; try right; finish; }
-slow() { begin; start; try slowly; sleep .5; at asked; key Return; key Escape; finish; }
+slow() { begin; start; try slowly; sleep .5; at asked; snap asked; key Return; key Escape; finish; }
 idle() { begin; start; say secret; sleep 9; snap before; sleep 1.8; snap after; key Return; sleep .3; at still; try right; finish; }
 scale2() { begin 1600 1000; m output-scale 1 2 > /dev/null; start; snap rest; try no; sleep .8; snap failed; m output-scale 1 1 > /dev/null; sleep .8; snap one; m output-scale 1 1.5 > /dev/null; sleep .8; snap half; try right; finish; }
 sizes() { for s in "800 600" "480 360" "1920 1080" "300 900" "200 120"; do begin $s; start; snap "${s/ /x}"; try right; finish; done; }
@@ -68,5 +68,16 @@ picture() { begin 1280 800 2; F=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.locksc
   start; for i in 1 2; do snap $i --output $i; done; try no; sleep .8; snap failed --output 1; try right; finish; }
 layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; start; snap us; key super+space; sleep .4; snap de; say z; key BackSpace; try right; finish; }
 
-ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook picture layouts"
+# A bus of its own with a reader that listens, and the keys that start one.
+EARS=${EARS:-./a11y-probe}
+ears() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $XDG_RUNTIME_DIR/ears ]; do sleep .02; done; $EARS listen > $XDG_RUNTIME_DIR/heard & HP=$!; until grep -qs ready $XDG_RUNTIME_DIR/heard; do sleep .02; done; }
+walk() { $EARS walk "$(sed -n "s/^app //p" $XDG_RUNTIME_DIR/heard)" 8 | sort -k2,2n -s; }
+heard() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; ears; start; walk
+  for step in "say wro" BackSpace Home ctrl+a "say no" Return "wait" Caps_Lock Caps_Lock super+space super+space super+alt+s "say noted" Return "wait" "wait" "say a" Return "wait" "say b" Return "wait"; do echo "-- $step" >> $XDG_RUNTIME_DIR/heard; case $step in say*) say "${step#say }";; wait) sleep 1;; *) key $step;; esac; sleep .4; done; walk; sleep 4; try right; ended; sed "s/^/heard: /" $XDG_RUNTIME_DIR/heard; kill $EP; wait $EP $HP 2> /dev/null; words; kill $SP; wait $SP 2> /dev/null; rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME; }
+chord() { key super+alt+s; sleep ${1:-.4}; }
+faults() { sed "s/^[^:]*: //" $XDG_RUNTIME_DIR/lock.log | grep "screen reader\|lock.toml" | grep -v "no session bus\|not moved into" | sed "s/blood-ui-\(run\|cfg\)\.[A-Za-z0-9]*/\1/g"; }
+reader() { for how in '' 'command = ["/bin/sh", "-c", "echo here in $PWD $0 $1 >&2; exec sleep 50.%s", "one", "two words"]' 'command = ["/bin/sh", "-c", "trap : TERM; while :; do sleep .1; done", "deaf%s"]' 'command = ["no-such-reader"]' 'command = ["no-such-reader"]\nkey = true' 'key = false' 'key = 3' 'command = []' 'nonsense = 1' '= ='; do
+    begin; [ -z "$how" ] || printf "[screen-reader]\n$(echo "$how" | sed "s/%s/$$/")\n" > $XDG_CONFIG_HOME/scoot/lock.toml; start; chord .6; snap said$((N=${N:-0}+1)); echo "running $(pgrep -c -f "^sleep 50.$$|deaf$$")"; chord .5; chord .1; chord .1; chord 2.6; echo "running $(pgrep -c -f "^sleep 50.$$|deaf$$")"; try right; ended; echo "outlives $(pgrep -c -f "^sleep 50.$$|deaf$$")"; pkill -9 -f "^sleep 50.$$|deaf$$"; faults; L=; close; done; }
+
+ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook picture layouts heard reader"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

@@ -1,0 +1,205 @@
+/// Puts the login screen on the outputs.
+namespace greet
+
+priv const HINT_USERNAME: str = "Type your username to sign in"
+priv const HINT_BACK: str = "Press Escape to use another username"
+/// How long the hint about the layout stands.
+priv const HINT_MS: u64 = 4000
+/// Rows of the ground made at a time.
+priv const ROWS: i64 = 64
+
+/// The output with the card: the one the settings name, then the keyboard's, then
+/// the first.
+fn Greeter.holder(g: Greeter) -> u32 {
+    let (focused, first): (u32, u32) = (0, 0)
+    for c in g.covers {
+        if c.output == g.focus { focused = c.output }
+        if g.shell.size(c.surface) is .None { continue }
+        if g.settings.output != "" && g.shell.outputs.any({ o => o.id == c.output && o.name == g.settings.output }) { return c.output }
+        if first == 0 { first = c.output }
+    }
+    if focused != 0 { focused } else { first }
+}
+
+/// Makes the wallpaper once everything else is on the screen.
+fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    if g.settings.wallpaper == "" { return }
+    let sizes: Vec<(i64, i64)> = []
+    let waits = false
+    for c in g.covers {
+        let .Some(s) = g.shell.size(c.surface) else { continue }
+        if sizes.contains((s.width, s.height)) { continue }
+        sizes.push((s.width, s.height))
+        if c.seen && c.screen is .Some(_) && g.wall(s.width, s.height) is .None { waits = true }
+    }
+    if !waits { return }
+    let path = g.settings.wallpaper.clone()
+    let why = try {
+        let bytes = std.sys.Fs.read_regular_bounded(path, scootui.draw.decode.MAX_BACKDROP)?.into_vec()
+        let made = scootui.draw.decode.softened(bytes, sizes)?
+        g.walls = []
+        for i in 0..sizes.len() { g.walls.push(Wall { width: sizes[i].0, height: sizes[i].1, picture: .Some(made[i].clone()) }) }
+        ""
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => "No such file or directory (os error 2)"
+        std.sys.IoError { .. } => "not a readable file of at most 64 MiB"
+        scootui.draw.decode.Refused { why } => why
+    }
+    if why != "" {
+        g.settings.wallpaper = ""
+        warn("the wallpaper: ${path}: ${why}")
+        if g.trouble == "" { g.trouble = troubled("the wallpaper: ${path}: ${why}") }
+        return g.recard()
+    }
+    for v in mut g.covers { v.screen = .None }
+}
+
+priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
+
+/// Brings every output up to date, as far as each may be drawn on now.
+fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let owed = false
+    for i in 0..g.covers.len() {
+        if g.covers[i].screen is .None { g.fit(i) }
+        if g.covers[i].owes.card { owed = true }
+    }
+    let holder = g.holder()
+    let with_card = g.covers.find_index(|v| v.output == holder)
+    if with_card is .Some(i) { g.trim_onto(i) }
+    if owed {
+        g.compose(now / MILLI)
+        // Another question may have moved the card.
+        if with_card is .Some(i) && g.trim.moved { g.trim_onto(i); g.compose(now / MILLI) }
+    }
+    for i in 0..g.covers.len() {
+        for p: u64 in 0..2 { g.present_part(i, p, holder == g.covers[i].output, now)? }
+        if g.covers[i].whole { g.present_ground(i)? }
+    }
+    if with_card is .Some(i) { g.trim_up(i)? }
+}
+
+/// What the card says now.
+priv fn Greeter.compose(mut g: Greeter, now: u64) {
+    g.put_face_on()
+    let state = g.flow.state()
+    if state != g.card.state {
+        g.card.state = state
+        g.since = now
+    }
+    let layout = g.shell.keyboard.layout()
+    g.card.elapsed_ms = now - std.num.min(g.since, now)
+    g.card.name = if g.lists_people() { "" } else if g.is_first() { g.roster.title.clone() } else { g.flow.title() }
+    g.card.known = g.flow.names_someone() && !g.lists_people()
+    g.card.mask = g.flow.mask()
+    g.card.caps_lock = g.shell.keyboard.caps()
+    g.card.focused = g.controls.at == .Field
+    let label = g.labelled()
+    g.card.prompt = g.flow.prompt()
+    if label != g.labelled() { g.trim.moved = true }
+    if g.card.layout != layout && layout != "" { g.hint_ends = 0 }
+    g.card.layout = layout.clone()
+    if layout != "" && g.card.focused && g.hint_ends == 0 { g.hint_ends = now + HINT_MS }
+    g.card.hint = if layout == "" || now >= g.hint_ends { "" } else if g.switch == "" { "Layout: ${layout}" } else { "Layout: ${layout} · ${g.switch} to switch" }
+    if g.card.hint != "" { g.turn.wake(.Paint, g.hint_ends * MILLI) }
+    // What does not show is not taken from where it lies.
+    g.card.echoes = g.flow.field() != .Hidden
+    g.card.echo.clear()
+    if g.card.echoes { g.card.echo.push_bytes(if g.flow.field() == .Name { g.flow.name.view() } else { g.flow.shown.view() }) }
+    let row = g.flow.row(now)
+    g.card.row = if row is .Empty && g.flow.at_rest() { g.quiet_row() } else { move row }
+}
+
+/// What the row says while the card has nothing to.
+priv fn Greeter.quiet_row(mut g: Greeter) -> scootui.draw.card.Row {
+    if g.refused_on_card() { return .Line { kind: .Error, text: g.powers.refused.clone() } }
+    if g.trouble != "" { return .Line { kind: .Warning, text: g.trouble.clone() } }
+    if g.shell.keyboard.num() { return .Line { kind: .Hint, text: "Num Lock is on" } }
+    if g.card.mask.chars > 0 || g.card.layout != "" || g.lists_people() && g.flow.chosen() != "" { return .Empty }
+    .Line { kind: .Hint, text: if g.flow.can_go_back() { HINT_BACK.clone() } else { HINT_USERNAME.clone() } }
+}
+
+/// The row of people names who signs in, and the card does not.
+fn Greeter.lists_people(g: Greeter) -> bool { g.controls.has_people }
+
+/// The card names the person of the plan.
+priv fn Greeter.is_first(g: Greeter) -> bool { g.roster.first != "" && g.flow.listed() == g.roster.first }
+
+/// Gives the card the avatar of whom it names.
+priv fn Greeter.put_face_on(mut g: Greeter) {
+    let whose = if g.is_first() { "=${g.roster.first}" } else { "~${g.flow.title()}" }
+    if whose == g.faced { return }
+    g.faced = whose
+    g.kit.avatar = if g.is_first() && g.face is .Some(a) { a.clone() } else { scootui.draw.avatar.Avatar.new(g.flow.title(), "") }
+    for i in 0..g.covers.len() {
+        if g.covers[i].screen.take() is .Some(screen) {
+            screen.meet(g.kit)
+            g.covers[i].screen = .Some(move screen)
+        }
+    }
+}
+
+/// Lays output `i` out for its size, if it has one.
+priv fn Greeter.fit(mut g: Greeter, i: u64) {
+    let .Some(size) = g.shell.size(g.covers[i].surface) else { return }
+    let scale = size.scale120 / 120
+    let (place, drawn) = scootui.draw.place.Place.fitted(size.width, size.height, scale, g.settings.text_scale.to_f32(), g.kit.look.side)
+    let screen = if g.wall(size.width, size.height) is .Some(w) { scootui.draw.screen.Screen.on(move place, scale, drawn, mut g.kit, g.walls[w].picture) } else { scootui.draw.screen.Screen.on(move place, scale, drawn, mut g.kit, .None) }
+    for p: u64 in 0..2 {
+        g.shell.place(g.covers[i].parts[p], screen.bands[p].rect, scale)
+        g.covers[i].unshown[p] = scootui.draw.geom.Rect { x: 0, y: 0, w: screen.bands[p].rect.w, h: screen.bands[p].rect.h }
+    }
+    g.covers[i].screen = .Some(move screen)
+    if g.trim.parent == g.covers[i].surface { g.trim.moved = true }
+    g.covers[i].whole = true
+    g.covers[i].owes = scootui.draw.screen.Owes { clock: true, card: true }
+}
+
+priv fn Greeter.present_part(mut g: Greeter, i: u64, p: u64, has_card: bool, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let part = g.covers[i].parts[p]
+    if !g.shell.may(part) { return }
+    let .Some(screen) = g.covers[i].screen.take() else { return }
+    let owes = g.covers[i].owes
+    let holds = screen.bands[p].holds
+    if owes.clock && holds.clock || owes.card && holds.card {
+        let card: Option<view scootui.draw.card.Card> = if has_card { .Some(g.card) } else { .None }
+        let painted = screen.paint(p, owes, mut g.kit, g.clock, card, now / MILLI)
+        g.covers[i].unshown[p] = g.covers[i].unshown[p].union(painted.damage)
+        if holds.clock { g.covers[i].owes.clock = false }
+        if holds.card { g.covers[i].owes.card = false }
+        if painted.wake is .Some(ms) {
+            let at = now + std.num.max(ms, 1) * MILLI
+            // The hint about the layout may go sooner than anything moves.
+            g.turn.wake(.Paint, if g.card.hint != "" { std.num.min(at, g.hint_ends * MILLI) } else { at })
+        }
+    }
+    let changed = g.covers[i].unshown[p]
+    if !changed.is_empty() {
+        if g.shell.open(part, changed, false)? is .Some(r) {
+            let across = screen.bands[p].rect.w
+            g.shell.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
+            g.shell.show(part)
+            g.covers[i].unshown[p] = scootui.draw.geom.NONE
+        }
+    }
+    g.covers[i].screen = .Some(move screen)
+}
+
+/// Draws the ground, in strips straight into the compositor's memory.
+priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let surface = g.covers[i].surface
+    let .Some(size) = g.shell.size(surface) else { return }
+    if g.shell.open(surface, scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }, true)? is .None { return }
+    let wall = g.wall(size.width, size.height)
+    if g.covers[i].screen is .Some(screen) {
+        let y: i64 = 0
+        while y < size.height {
+            let to = std.num.min(y + ROWS, size.height)
+            g.strip.clear()
+            if wall is .Some(w) { screen.strip(g.walls[w].picture, y, to, mut g.strip) } else { screen.strip(.None, y, to, mut g.strip) }
+            g.shell.put(surface, scootui.draw.geom.Rect { x: 0, y, w: size.width, h: to - y }, g.strip, 0, (size.width * 4).to_u64())
+            y = to
+        }
+    }
+    g.shell.show(surface)
+    g.covers[i].whole = false
+}

@@ -1,0 +1,553 @@
+/// The login screen: joins the compositor, greetd, the keyboard and the painter
+/// around the rules in `Flow` and `Controls`.
+namespace greet
+
+/// What the loop waits for.
+@derive(Copy, Eq)
+enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
+
+/// One output's window and the two parts of it that change.
+struct Cover {
+    output: u32
+    surface: u32
+    parts: [u32; 2]
+    screen: Option<scootui.draw.screen.Screen> = .None
+    /// The ground is to be drawn anew.
+    whole: bool = false
+    owes: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
+    /// Painted, but not shown yet.
+    unshown: [scootui.draw.geom.Rect; 2] = [scootui.draw.geom.NONE; 2]
+    /// Something of it was seen.
+    seen: bool = false
+}
+
+struct Greeter {
+    settings: Settings
+    roster: Roster
+    shell: scootui.shell.Shell
+    turn: scootkit.turn.Turn<Source>
+    flow: Flow
+    controls: Controls = Controls {}
+    covers: Vec<Cover> = []
+    /// The output the keyboard is on; 0 is none.
+    focus: u32 = 0
+    path: str
+    greetd: i32 = -1
+    inbox: Inbox = Inbox {}
+    card: scootui.draw.card.Card
+    /// Whom the kit's avatar shows, and since when the card's state is what it is.
+    faced: str = ""
+    since: u64 = 0
+    /// The person first named, with their picture.
+    face: Option<scootui.draw.avatar.Avatar> = .None
+    kit: scootui.draw.screen.Kit
+    clock: scootui.draw.clock.Clock
+    cycle: scootui.draw.clock.Cycle
+    clock_timer: i32 = -1
+    walls: Vec<Wall> = []
+    strip: Vec<u8> = []
+    /// What is wrong with a setting: stands on the card.
+    trouble: str = ""
+    /// The keys that change the layout, and when the hint about them goes.
+    switch: str
+    hint_ends: u64 = 0
+    /// Where the supervisor hears that this lives, and when next.
+    alive: i32
+    beat: u64 = 0
+    out: Vec<u8> = []
+    powers: Powers
+    trim: Trim
+    hears: Hears = Hears {}
+    reader: Reader
+    /// Where the pointer is on the window with the card, in device pixels.
+    pointer: Option<(i64, i64)> = .None
+}
+
+/// A wallpaper made for outputs of one size.
+struct Wall {
+    width: i64
+    height: i64
+    picture: Option<scootui.draw.picture.Picture>
+}
+
+fn warn(text: str) needs { std.os.Libc, std.sys.Env, std.sys.Fs } { say(.Warning, text) }
+
+pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb, dbus.sys.Sys } fails { Useless } {
+    let alive = supervisor_line()
+    if !stay_with_parent() { return FAILED }
+    // For the supervisor's tests: a screen that never comes.
+    while (std.os.env("SCOOTGREET_TEST_HANG") ?? "") == "1" { std.sys.Clock.sleep(std.time.millis(3_600_000)) }
+    scootkit.sys.small_pages()
+    try { refuse_dumps()? } catch { std.os.Errno { code } => warn("could not keep this program out of dumps (${worded(std.os.Errno { code })}); going on") }
+    let path = std.os.env("GREETD_SOCK") ?? ""
+    if path == "" { fail Useless { why: "GREETD_SOCK is not set; greetd starts this through scootgreet-greeter" } }
+
+    let notes: Vec<str> = []
+    let said: Vec<str> = []
+    let (settings, look) = dressed(config, mut notes)
+    let (hidden, weak) = scootui.line.Line.secret()
+    let answer = Answer.new()
+    defer answer.close()
+    if weak != "" || !(answer.locked && answer.undumped && answer.unforked) { warn("a typed password is not fully protected in memory; going on") }
+    let roster = Roster.load(settings, mut said)
+    for note in said { warn(note) }
+    if roster.plan.setting != "" { notes.push(roster.plan.setting.clone()) }
+    for note in notes { warn("settings: ${note}") }
+    let flow = Flow.new(move hidden)
+    if roster.plan.offer is .Nothing(why) { flow.close(why) } else if roster.first != "" { flow.start_with(roster.first) }
+
+    let locale = scootui.keyboard.locale()
+    let shell = try {
+        let socket = scootui.shell.connect()?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.new(locale))?
+    } catch { scootui.shell.Lost { why } => fail Useless { why: "no compositor: ${why}" } }
+    if !shell.can_window() || !shell.can_draw() { fail Useless { why: "the compositor lacks wl_compositor, wl_subcompositor, wl_shm or xdg_wm_base" } }
+    let (powers, trim) = (Powers.new(settings), Trim.of(roster))
+    let g = Greeter {
+        powers, trim, reader: Reader { command: settings.reader.clone(), starts: settings.reader_starts }, settings, roster, shell, turn: scootkit.turn.Turn.new(), flow, path, alive,
+        card: scootui.draw.card.Card { name: "", state: .Idle, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: look.motion == .Still },
+        kit: scootui.draw.screen.Kit.new(look, scootui.draw.text.Text.none(), "", ""),
+        clock: scootui.draw.clock.Clock.new(),
+        cycle: scootui.draw.clock.Cycle.of(locale),
+        trouble: if notes.len() > 0 { troubled(notes[0]) } else { "" },
+        switch: switch_keys(std.os.env("XKB_DEFAULT_OPTIONS") ?? ""),
+    }
+    g.kit.says = scootui.draw.bound.LONG
+    g.controls.initials = g.trim.initials()
+    let code = try { g.run(mut answer)? } catch { scootui.shell.Lost { .. } => {
+        say(.Error, "lost the compositor")
+        FAILED
+    } }
+    g.powers.close()
+    g.reader.stop()
+    g.hears.close()
+    g.flow.empty()
+    g.flow.hidden.clear()
+    g.shell.keyboard.close()
+    code
+}
+
+fn troubled(note: str) -> str { "Settings problem, using the default: ${note}" }
+
+/// The settings, and the look: its own file beside them, then what the settings
+/// say of it.
+priv fn dressed(config: str, mut notes: Vec<str>) -> (Settings, scootui.draw.look.Look) needs { std.sys.Fs, std.os.Libc, std.sys.Env } {
+    let end = config.len()
+    while end > 1 && std.bytes.of_str(config)[end - 1] != '/' { end -= 1 }
+    let loaded = scootui.draw.look.Look.of(config[..end].clone())
+    for note in loaded.notes { notes.push(note.clone()) }
+    let settings = load_settings(config, mut notes)
+    let over = loaded.look.over(settings.rest)
+    for note in over.notes { notes.push(note.clone()) }
+    let look = over.look.clone()
+    if settings.high_contrast { look = look.contrasted() }
+    (settings, look)
+}
+
+priv const SWITCHES: [(str, str); 14] = [
+    ("alt_shift_toggle", "Alt+Shift"), ("alt_space_toggle", "Alt+Space"), ("caps_toggle", "Caps Lock"), ("ctrl_alt_toggle", "Ctrl+Alt"),
+    ("ctrl_shift_toggle", "Ctrl+Shift"), ("ctrl_space_toggle", "Ctrl+Space"), ("lalt_lshift_toggle", "Left Alt+Left Shift"),
+    ("lctrl_lshift_toggle", "Left Ctrl+Left Shift"), ("menu_toggle", "Menu"), ("rctrl_toggle", "Right Ctrl"), ("sclk_toggle", "Scroll Lock"),
+    ("shift_caps_toggle", "Shift+Caps Lock"), ("toggle", "Right Alt"), ("win_space_toggle", "Super+Space"),
+]
+
+/// The keys that change the layout, by xkb's options.
+fn switch_keys(options: str) -> str {
+    for option in options.split(",") {
+        for (name, keys) in SWITCHES { if std.text.trim(option) == "grp:${name}" { return keys.clone() } }
+    }
+    ""
+}
+
+/// Brings the screen up, and turns until a login is over.
+priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    for i in 0..g.shell.outputs.len() { g.cover(g.shell.outputs[i].id) }
+    g.shell.flush()?
+    // greetd takes a while to ask; the font and the pictures are read meanwhile.
+    if !g.flow.is_closed() { g.connect(ms()) }
+    g.work(mut answer, ms())
+    g.furnish()
+    loop {
+        if g.flow.ending() is .Some(e) { return g.end(e) }
+        g.turn_once(mut answer)?
+    }
+}
+
+priv fn Greeter.furnish(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let look = g.kit.look.clone()
+    match scootui.draw.family.find(look.font_file ?? "", look.font_family) {
+        .Some(found) => {
+            if found.note != "" { g.font_trouble(found.note) }
+            let dark = scootui.draw.geom.Light.new().is_dark(look.background)
+            try { g.kit.text = scootui.draw.text.Text.open(found.path, dark)? } catch { scootui.draw.font.Unusable { why } => warn("no font (${why}); the login screen draws without text") }
+        }
+        .None => warn("no font (no font file found); the login screen draws without text")
+    }
+    if g.roster.plan.first is .Some(i) {
+        let person = g.roster.people[i].clone()
+        let a = scootui.draw.avatar.Avatar.new(person.login, person.name)
+        let fault = scootui.draw.decode.face_in(g.roster.faces(), person.login, mut a)
+        if fault != "" { warn("avatar: ${fault}; showing the initials") }
+        g.face = .Some(a)
+    }
+    try { g.clock_timer = std.os.into_raw(scootkit.sys.timer()?) } catch { std.os.Errno { .. } => warn("no clock timer: the time stands still") }
+    g.read_clock()
+}
+
+priv fn Greeter.font_trouble(mut g: Greeter, note: str) needs { std.os.Libc, std.sys.Env, std.sys.Fs } {
+    warn("font: ${note}")
+    if g.trouble == "" { g.trouble = troubled("font: ${note}") }
+}
+
+/// Reads the clock and has the timer go off with the next minute, or when the
+/// clock is set.
+priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, dbus.sys.Sys } {
+    let (local, next) = scootui.draw.clock.Local.read()
+    scootkit.sys.arm(g.clock_timer, next) ?? ()
+    if g.clock.set(local, g.cycle) { for v in mut g.covers { v.owes.clock = true } }
+}
+
+/// Now, in the milliseconds of `Flow` and `Controls`.
+fn ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / MILLI }
+
+const MILLI: u64 = 1_000_000
+
+priv fn Greeter.cover(mut g: Greeter, output: u32) {
+    let surface = g.shell.toplevel(output, "scootgreet")
+    g.covers.push(Cover { output, surface, parts: [g.shell.part(surface), g.shell.part(surface)] })
+}
+
+/// The card is to be painted again, wherever it is.
+fn Greeter.recard(mut g: Greeter) { for v in mut g.covers { v.owes.card = true } }
+
+priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    let now = std.sys.Clock.now()
+    let at = now / MILLI
+    let next = g.flow.wakes(at)
+    if g.flow.retry() is .Some(t) { next = sooner(next, t) }
+    if g.controls.wakes() is .Some(t) { next = sooner(next, t) }
+    if g.powers.wakes() is .Some(t) { next = sooner(next, t) }
+    if g.hears.wakes() is .Some(t) { next = sooner(next, t) }
+    if next is .Some(t) { g.turn.wake(.Rules, t * MILLI) } else { g.turn.still(.Rules) }
+    if g.shell.wakes() is .Some(t) { g.turn.wake(.Repeat, t) } else { g.turn.still(.Repeat) }
+    if g.beat > 0 { g.turn.wake(.Alive, g.beat) } else { g.turn.still(.Alive) }
+    g.paper()
+    g.present(now)?
+    g.tell_reader()
+    g.shell.flush()?
+    g.turn.clear()
+    g.turn.on(g.shell.wire.socket, scootkit.turn.IN, .Wire)
+    g.turn.on(g.greetd, scootkit.turn.IN, .Greetd)
+    g.turn.on(g.clock_timer, scootkit.turn.IN, .Clock)
+    if g.powers.link.len() > 0 { for (fd, events, part) in g.powers.link[0].sources() { g.turn.on(fd, events, .Bus(part)) } }
+    if g.hears.way.len() > 0 { for (fd, events, part) in g.hears.way[0].link.sources() { g.turn.on(fd, events, .Ears(part)) } }
+    for i: u64 in 0..3 { g.turn.on(g.powers.errand(i), scootkit.turn.IN, .Errand) }
+    g.turn.wait(std.sys.Clock.now())
+    while g.turn.next() is .Some((who, _)) {
+        match who {
+            .Wire => {
+                g.shell.read()?
+                while g.shell.next()? is .Some(news) { g.news(news, mut answer) }
+                g.hand_on(g.flow.field() == .Hidden)
+            }
+            .Greetd => g.hear(mut answer)
+            .Clock => {
+                let expired: [u8; 8] = [0; 8]
+                let _ = std.os.Libc.read(g.clock_timer, mut expired) ?? 0
+                g.read_clock()
+            }
+            .Bus(part) => {
+                g.powers.ready(part, ms())
+                g.powers_changed()
+            }
+            .Errand => {
+                g.powers.tick(ms())
+                g.powers_changed()
+            }
+            .Ears(part) => g.hears.ready(part)
+            .Repeat | .Rules | .Paint | .Alive => {}
+        }
+    }
+    loop {
+        let late = std.sys.Clock.now()
+        let .Some(who) = g.turn.due(late) else { break }
+        match who {
+            .Repeat => if g.shell.due(late) is .Some(news) { g.news(news, mut answer); g.shell.keyboard.forget() }
+            .Rules => {
+                let t = late / MILLI
+                if g.flow.retry() is .Some(when) && t >= when { g.connect(t) }
+                let _ = g.controls.tick(t)
+                g.powers.tick(t)
+                g.flow.tick(t)
+                g.work(mut answer, t)
+            }
+            .Paint => g.recard()
+            .Alive => g.sign()
+            .Wire | .Greetd | .Clock | .Bus(_) | .Errand | .Ears(_) => {}
+        }
+    }
+}
+
+priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    // Each key goes by what it was typed into.
+    g.hand_on(g.flow.field() == .Hidden)
+    match news {
+        .Output(id) => if g.covers.find_index(|v| v.output == id) is .None { g.cover(id) } else { g.recard() }
+        .OutputGone(id) => {
+            if g.covers.find_index(|v| v.output == id) is .Some(i) {
+                if g.trim.parent == g.covers[i].surface { g.untrim() }
+                for part in g.covers[i].parts { g.shell.close(part) }
+                g.shell.close(g.covers[i].surface)
+                let _ = g.covers.try_remove(i)
+            }
+            if g.focus == id { g.focus = 0 }
+            g.recard()
+        }
+        .Sized(id) => {
+            for v in mut g.covers { if v.surface == id { v.screen = .None } }
+            g.recard()
+        }
+        .Shown(id) => for i in 0..g.covers.len() { if g.covers[i].surface == id {
+            g.covers[i].seen = true
+            if g.beat == 0 { g.sign() }
+            g.powers.begin()
+            g.hears.begin()
+            g.reader.begin()
+        } }
+        .Focus(id) => if g.covers.find_index(|v| v.surface == id) is .Some(i) {
+            if g.focus != g.covers[i].output {
+                g.focus = g.covers[i].output
+                g.recard()
+            }
+        }
+        .Key { keysym, held } => {
+            let now = ms()
+            g.key(keysym, held, now)
+            g.work(mut answer, now)
+        }
+        .Lights => g.recard()
+        .Pointer { surface, x, y } => {
+            g.pointer = if surface == g.trim.parent { .Some((x * g.trim.scale / 256, y * g.trim.scale / 256)) } else { .None }
+            g.point()
+        }
+        .PointerLeft => {
+            g.pointer = .None
+            g.controls.pressed = .None
+            g.point()
+        }
+        .Button { button: LEFT, down } => {
+            let now = ms()
+            let spot = g.under_pointer()
+            g.act(if down { g.controls.press(spot, now) } else { g.controls.release(spot, now) }, now)
+            g.work(mut answer, now)
+        }
+        .Closed(_) | .Button { .. } | .Wheel(_) | .Token | .Locked | .LockEnded => {}
+    }
+}
+
+/// Tells the supervisor that this lives, and when to do it again.
+priv fn Greeter.sign(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs } {
+    if g.alive < 0 { return }
+    let _ = std.os.Libc.write(g.alive, HERE) ?? 0
+    g.beat = std.sys.Clock.now() + BEAT
+}
+
+// greetd.
+
+priv fn Greeter.connect(mut g: Greeter, now: u64) needs { std.os.Libc, std.sys.Env, std.sys.Fs } {
+    g.hang_up()
+    g.greetd = try { std.os.into_raw(std.os.unix_connect(g.path)?) } catch {
+        std.os.Errno { code } => {
+            warn("connecting to ${g.path}: ${worded(std.os.Errno { code })}")
+            return g.flow.lost(now)
+        }
+    }
+    g.flow.connected(now)
+}
+
+priv fn Greeter.hang_up(mut g: Greeter) needs { std.os.Libc } {
+    if g.greetd >= 0 { std.os.close_quiet(std.os.from_raw(g.greetd)) }
+    g.greetd = -1
+    g.inbox = Inbox {}
+}
+
+/// Answers taken in one turn: a greetd that never stops does not hold the keys up.
+priv const AT_ONCE: u64 = 32
+
+priv fn Greeter.hear(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, dbus.sys.Sys } {
+    for _ in 0..AT_ONCE {
+        if g.greetd < 0 { return }
+        let now = ms()
+        match g.inbox.take(g.greetd, scootkit.sys.MSG_DONTWAIT) {
+            .More => return
+            .Reply(r) => g.flow.reply(r, now)
+            .Lost(why) => g.broke(why, now)
+        }
+        g.work(mut answer, now)
+    }
+}
+
+priv fn Greeter.broke(mut g: Greeter, why: str, now: u64) needs { std.os.Libc, std.sys.Env, std.sys.Fs } {
+    warn(why)
+    g.hang_up()
+    g.flow.lost(now)
+}
+
+/// Does what the flow has to be done, and takes in what came of it.
+fn Greeter.work(mut g: Greeter, mut answer: Answer, now: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs, dbus.sys.Sys } {
+    while g.flow.todo.len() > 0 {
+        let next = g.flow.todo[0]
+        let _ = g.flow.todo.try_remove(0)
+        if g.greetd < 0 { g.flow.lost(now); break }
+        let why = match next {
+            .Send(r) => {
+                if r == .Start { g.roster.equip(mut g.flow.talk, g.settings) }
+                if write(g.flow.talk, r, mut g.out) { send(g.greetd, g.out, scootkit.sys.MSG_DONTWAIT) } else { "request over the ${MAX_FRAME}-byte frame limit" }
+            }
+            .Answer => {
+                let fits = answer.fill(g.flow.answer())
+                let why = if fits { send(g.greetd, answer.frame(), scootkit.sys.MSG_DONTWAIT) } else { "an answer does not fit a frame" }
+                answer.wipe()
+                if why == "" { g.flow.sent() }
+                why
+            }
+        }
+        if why != "" { g.broke(why, now) }
+    }
+    for line in g.flow.log { warn(line) }
+    g.flow.log.clear()
+    if g.flow.retry() is .Some(_) || g.flow.ending() is .Some(.GaveUp(_)) { g.hang_up() }
+    g.follow()
+    g.recard()
+}
+
+// Keys.
+
+priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    if g.shell.keyboard.super_alt() {
+        if !held && (keysym == 's' || keysym == 'S') { g.reader.toggle() }
+        return
+    }
+    let ctrl = g.shell.keyboard.ctrl()
+    let clears = ctrl && (keysym == 'u' || keysym == 'U')
+    let typed: Vec<u8> = []
+    typed.push_bytes(g.shell.keyboard.typed())
+    let key = key_of(keysym, ctrl, typed, g.controls.open == .People)
+    let on_field = g.controls.at == .Field
+    if !on_field && !clears {
+        let edits = keysym == scootui.keysyms.BACKSPACE || keysym == scootui.keysyms.DELETE
+        let moves = g.flow.is_open() && (keysym == scootui.keysyms.LEFT || keysym == scootui.keysyms.RIGHT)
+        // A Shift or a shortcut is nothing to go to the field for.
+        if key == .Text && !(edits || moves || !ctrl && prints(typed)) { return }
+    }
+    // greetd is silent: Escape leaves from wherever the keyboard is.
+    if key == .Escape && !held && g.controls.open == .Nothing && g.flow.is_quiet(now) {
+        g.controls.to_field()
+        return g.flow.back(true, now)
+    }
+    let wishes = Wishes { tab: g.flow.tab_enters(), back: g.flow.tab_leaves(), row: g.controls.has_people && g.flow.chosen() != "" }
+    match g.controls.key(key, held, wishes, now) {
+        .Nothing => {}
+        .Field => g.field_key(key, keysym, held, ctrl, typed, now)
+        what => g.act(what, now)
+    }
+    if g.controls.at is .Button(_) { g.powers.refresh(now) }
+    std.mem.volatile_zero(mut typed)
+}
+
+priv fn prints(typed: [u8]) -> bool { typed.len() > 0 && typed[0] >= 0x20 && typed[0] != 0x7f }
+
+priv fn key_of(keysym: u32, ctrl: bool, typed: [u8], letters: bool) -> Key {
+    match keysym {
+        scootui.keysyms.RETURN | scootui.keysyms.KP_ENTER => .Enter
+        scootui.keysyms.ESCAPE => .Escape
+        scootui.keysyms.TAB => .Tab
+        scootui.keysyms.LEFT_TAB => .BackTab
+        scootui.keysyms.UP => .Up
+        scootui.keysyms.DOWN => .Down
+        scootui.keysyms.HOME | scootui.keysyms.END | scootui.keysyms.PAGE_UP | scootui.keysyms.PAGE_DOWN => .Page
+        ' ' | 0xff80 if !ctrl => .Space
+        _ => {
+            let at: u64 = 0
+            if letters && !ctrl && typed.len() > 0 {
+                let c = scootkit.text.next_char(typed, mut at)
+                if at == typed.len() && std.text.is_alphabetic(std.text.Char(c)) { return .Letter(small(c)) }
+            }
+            .Text
+        }
+    }
+}
+
+fn small(c: u32) -> u32 {
+    let one = ""
+    std.text.push_char(mut one, std.text.Char(c))
+    for l in one.lower().chars() { return l }
+    c
+}
+
+priv fn Greeter.field_key(mut g: Greeter, key: Key, keysym: u32, held: bool, ctrl: bool, typed: [u8], now: u64) {
+    match key {
+        .Enter => if !held { g.flow.enter(now) }
+        .Tab => if g.flow.tab_enters() { g.flow.enter(now) }
+        .BackTab => g.flow.back(false, now)
+        .Escape => {
+            g.flow.empty()
+            g.flow.back(true, now)
+        }
+        _ => {
+            if ctrl && (keysym == 'u' || keysym == 'U') {
+                if !g.flow.is_open() { return }
+                g.flow.empty()
+                g.flow.edited(now)
+            } else if g.flow.key(keysym, ctrl, typed) { g.flow.edited(now) }
+        }
+    }
+}
+
+priv const LEFT: u32 = 0x110
+
+priv fn Greeter.under_pointer(g: Greeter) -> Option<Spot> { if g.pointer is .Some((x, y)) { g.spot(x, y) } else { .None } }
+
+priv fn Greeter.point(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    let spot = g.under_pointer()
+    let _ = g.controls.point(spot)
+    if spot is .Some(.Button(_)) { g.powers.refresh(ms()) }
+}
+
+/// Does what a key or a press led to.
+priv fn Greeter.act(mut g: Greeter, what: Act, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    match what {
+        .Nothing | .Field => {}
+        .Choose(i) => g.flow.choose(if i < g.roster.people.len() { g.roster.people[i].login.clone() } else { "" }, now)
+        .Start(i) => g.pick_session(i)
+        .Perform(p) => g.powers.perform(p, now)
+    }
+}
+
+priv fn Greeter.powers_changed(mut g: Greeter) {
+    g.follow()
+    g.recard()
+}
+
+fn Greeter.pick_session(mut g: Greeter, i: u64) { if g.flow.takes_session() { g.roster.pick(i, g.flow.who()) } }
+
+/// It is over; the exit status.
+priv fn Greeter.end(mut g: Greeter, e: Ending) -> u8 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Env } {
+    match e {
+        .Accepted => {
+            // Before the supervisor hears of it, which then stops all this.
+            let why = g.roster.note(g.flow.talk.user, g.settings)
+            if why != "" { warn(why) }
+            if g.alive >= 0 { let _ = std.os.Libc.write(g.alive, SIGNED_IN) ?? 0 }
+            STARTED
+        }
+        .Unknown => {
+            say(.Error, "the connection broke while greetd was starting the session; it may or may not start")
+            FAILED
+        }
+        .GaveUp(why) => {
+            say(.Error, "${why}; leaving for the text login")
+            FAILED
+        }
+    }
+}
