@@ -37,11 +37,12 @@ pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, c: C
     let p = v.drawer.panel
     let l = c.look
     let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.width, h: p.height }), lens.px(v.radius))
-    if l.shade != .None { for k in l.shade.clouds() {
-        if k.alpha == 0 { continue }
+    if l.shade != .None {
+        // Only the wide one: a panel does not touch what is under it.
+        let k = l.shade.clouds()[0]
         let i = b.cast(lens.px(k.blur), lens.px(k.drop), k.alpha, frame.radius)
         on.shadow(b.casts[i].table, frame, solid(if l.shade == .Glow { l.focus } else { scootui.draw.geom.rgb(0, 0, 0) }))
-    } }
+    }
     let _ = ground(mut on, frame, lens.thick(v.border), l.over(l.hairline, HAIRLINE), c.fill(), scootui.draw.layer.level(l.opacity))
     if header { b.header(mut on, v, l, lens) }
 }

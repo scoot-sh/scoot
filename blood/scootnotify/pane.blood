@@ -279,7 +279,8 @@ priv fn Drawer.changed(d: Drawer, was: Option<Target>, is_now: Option<Target>, l
     if was == is_now { return out }
     if was is .Some(t) { out = lens.rect(d.marks(t)) }
     if is_now is .Some(t) { out = out.union(lens.rect(d.marks(t))) }
-    out
+    // Between two scales a rim may round to one pixel more.
+    scootui.draw.geom.Rect { x: out.x - 1, y: out.y - 1, w: out.w + 2, h: out.h + 2 }
 }
 
 priv fn Screen.center_lens(s: Screen) -> Lens { Lens { scale: s.pane.scale, left: s.moves.room[3], top: s.moves.room[0] } }
