@@ -1,0 +1,128 @@
+/// The files of a look's folder: its own `look.toml`, the pictures it names,
+/// and the ready-made themes it carries for programs with formats of their own.
+namespace scoot_look
+
+/// The whole of a regular file. A link is refused, and a pipe or a device
+/// cannot hold the reader, for a look may come from anyone.
+pub fn read_plain(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Bad } {
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot stat ${path}", why: kind.message() } }
+    if kind is .Symlink { fail Bad { at: "refused", why: "${path} is a symlink" } }
+    if !(kind is .File) { fail Bad { at: "refused", why: "${path} is not a regular file" } }
+    try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded_nofollow(path, 16_777_216)?) } catch {
+        std.sys.IoError { kind, .. } => fail Bad { at: "cannot read ${path}", why: kind.message() }
+    }
+}
+
+/// Where a look's file is, or nothing when it is not there. No part of the
+/// way may be a link, or a look could point outside its folder.
+pub fn locate(folder: str, rel: str) -> Option<str> needs { std.sys.Fs } fails { Bad } {
+    let path = folder.clone()
+    let parts = rel.split("/")
+    for i in 0..parts.len() {
+        path = std.path.join(path, parts[i])
+        let kind = try { std.sys.Fs.lstat(path)?.kind } catch {
+            std.sys.IoError { kind: .NotFound, .. } => return .None
+            std.sys.IoError { kind: .NotDir, .. } => return .None
+            std.sys.IoError { kind, .. } => fail Bad { at: "cannot stat ${path}", why: kind.message() }
+        }
+        if kind is .Symlink { fail Bad { at: "refused", why: "${path} is a symlink" } }
+        if i + 1 < parts.len() && !(kind is .Dir) { return .None }
+    }
+    .Some(path)
+}
+
+priv fn picture(folder: str, at: str, rel: str, mut bad: Vec<Bad>) needs { std.sys.Fs } {
+    let found = try { locate(folder, rel)? } catch {
+        Bad { at: a, why } => {
+            bad.push(Bad { at: at.clone(), why: "`${rel}`: ${a}: ${why}" })
+            return
+        }
+    }
+    let .Some(path) = found else {
+        bad.push(Bad { at: at.clone(), why: "`${rel}` is missing from the look directory" })
+        return
+    }
+    let plain = try { std.sys.Fs.lstat(path)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if !plain { bad.push(Bad { at: at.clone(), why: "`${rel}` is not a regular file" }) }
+}
+
+/// Every picture the look names must be there: its own, one for each hour,
+/// and each of those for each screen shape.
+pub fn check_pictures(s: Sheet, folder: str, mut bad: Vec<Bad>) needs { std.sys.Fs } {
+    let base = (s.text("wallpaper", "image") ?? "").to_owned()
+    if base != "" && !base.contains("://") {
+        picture(folder, "wallpaper.image", base, mut bad)
+        let all: Vec<str> = [base.clone()]
+        for name in s.variants() {
+            let file = beside(base, (s.text("${VARIANT}${name}", "image") ?? "").to_owned())
+            picture(folder, "${VARIANT}${name}.image", file, mut bad)
+            all.push(file)
+        }
+        if s.text("wallpaper", "aspects") is .Some(text) && aspects(text) is .Ok(shapes) {
+            for i in 1..shapes.len() { for image in all { picture(folder, "wallpaper.aspects", aspect_file(image, shapes[i]), mut bad) } }
+        }
+    }
+    if s.text("apps.scoot", "wallpaper.image") is .Some(own) { picture(folder, "apps.scoot[wallpaper.image]", own, mut bad) }
+}
+
+pub const LEAVES: [str; 4] = ["apps/helix.toml", "apps/btop.theme", "apps/starship.toml", "apps/nvim.lua"]
+
+/// Whether a ready-made theme is what its name says. It cannot be checked
+/// further: some of these can run code, so only trusted looks' are used.
+pub fn leaf_problem(name: str, bytes: [u8]) -> Option<str> {
+    if bytes.len() > MAX_FILE { return .Some("larger than ${MAX_FILE} bytes") }
+    let text = try { std.bytes.to_str(bytes)? } catch { std.Malformed { .. } => return .Some("file is not valid UTF-8") }
+    if text.contains("\0") { return .Some("NUL is refused everywhere") }
+    if name.ends_with(".toml") {
+        return try {
+            let _ = toml.parse(text)?
+            .None
+        } catch { toml.Error { line, msg, .. } => .Some("does not parse as TOML: line ${line}: ${msg}") }
+    }
+    if name.ends_with(".lua") {
+        if text.contains("\r") { return .Some("carriage returns are refused in a Neovim colorscheme") }
+        return if text.contains("colors_name") { .None } else { .Some("a Neovim colorscheme sets colors_name") }
+    }
+    btop_problem(text)
+}
+
+priv fn btop_problem(text: str) -> Option<str> {
+    if text.contains("\r") { return .Some("carriage returns are refused in a line-based theme") }
+    let entries: u64 = 0
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        for c in lines[i].chars() { if is_control(c) && c != '\t' { return .Some("line ${i + 1} carries a control character") } }
+        let line = lines[i].trim()
+        if line == "" || line.starts_with("#") { continue }
+        let cut = find(line, "=") ?? 0
+        if !line.starts_with("theme[") || cut < 8 || line.byte(cut - 1) != ']' || cut + 1 == line.len() { return .Some("line ${i + 1} is not a theme entry: ${line}") }
+        entries += 1
+    }
+    if entries == 0 { .Some("no theme entries: only comments") } else { .None }
+}
+
+/// The name a look's folder stands for: a Nix store path has a hash before it.
+pub fn folder_name(last: str) -> str {
+    let .Some(dash) = find(last, "-") else { return last.clone() }
+    if dash != 32 || dash + 1 == last.len() { return last.clone() }
+    for i in 0..dash { if !std.text.is_ascii_lower(last.byte(i)) && !std.text.is_ascii_digit(last.byte(i)) { return last.clone() } }
+    last[dash + 1..last.len()].clone()
+}
+
+/// Which side the wallpaper's subject stands on, from the scene file beside
+/// it. A scene that does not say has it on the right.
+pub fn subject_beside(image: str) -> Option<Subject> needs { std.sys.Fs } {
+    let path = beside(image, "wallpaper.scene.json")
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)? } catch { std.sys.IoError { .. } => return .None }
+    subject_of(bytes)
+}
+
+pub fn subject_of(json: [u8]) -> Option<Subject> {
+    let v = try { std.json.Value.parse_bytes(json)? } catch { std.json.Bad { .. } => return .None }
+    let .Object { .. } = v else { return .None }
+    let side = try { v.get("composition")? } catch { NotFound => return .Some(.Right) }
+    match side {
+        .Str { value } => if value == "left" { .Some(.Left) } else if value == "right" { .Some(.Right) } else if value == "center" { .Some(.Center) } else { .None }
+        _ => .None
+    }
+}

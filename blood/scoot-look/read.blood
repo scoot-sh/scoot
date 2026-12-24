@@ -1,0 +1,260 @@
+/// Reading `look.toml` into one layer of tokens.
+namespace scoot_look
+
+pub const SCHEMA: i64 = 1
+const HEAD: str = "title description extends license preview"
+const NAMED: str = "palette fonts opacity shape effects cursor"
+const WALL: str = "image color fill sha256 position glow aspects"
+
+priv fn misread(move what: str) -> Bad { Bad { at: "look.toml", why: what } }
+
+/// One layer: the look's own tokens and none of what it extends. Every
+/// problem with a value is told; a file of the wrong shape tells one.
+pub fn read(bytes: [u8]) -> Result<Sheet, Vec<Bad>> {
+    let s = try { shape(bytes)? } catch { Bad { at, why } => return .Err([Bad { at, why }]) }
+    let bad: Vec<Bad> = []
+    check(s, mut bad)
+    if bad.len() == 0 { .Ok(s) } else { .Err(bad) }
+}
+
+priv fn parsed(bytes: [u8], file: str) -> toml.Value fails { Bad } {
+    if bytes.len() > MAX_FILE { fail Bad { at: file.clone(), why: "file larger than ${MAX_FILE} bytes" } }
+    if !std.bytes.is_valid_utf8(bytes) { fail Bad { at: file.clone(), why: "file is not valid UTF-8" } }
+    for b in bytes { if b == 0 { fail Bad { at: file.clone(), why: "NUL is refused everywhere" } } }
+    try { toml.parse_bytes(bytes)? } catch { toml.Error { line, msg, .. } => fail Bad { at: file.clone(), why: "line ${line}: ${msg}" } }
+}
+
+priv fn table(at: str, v: toml.Value) -> [toml.Entry] from { v } fails { Bad } {
+    match v {
+        .Table { entries } => entries
+        _ => fail Bad { at: "look.toml", why: "`${at}` takes a table" }
+    }
+}
+
+priv fn texts(at: str, v: toml.Value) fails { Bad } {
+    let ok = match v { .Array { items } => !items.any { i => !(i is .Str { .. }) }, _ => false }
+    if !ok { fail misread("`${at}` takes a list of strings") }
+}
+
+priv fn a_word(at: str, of: str, v: toml.Value) fails { Bad } {
+    let ok = match v { .Str { v: s } => is_word(of, s), _ => false }
+    if !ok { fail misread("`${at}` takes one of ${of.replace(" ", ", ")}") }
+}
+
+priv fn a_text(at: str, v: toml.Value) fails { Bad } { if !(v is .Str { .. }) { fail misread("`${at}` takes a string") } }
+
+priv fn a_count(at: str, v: toml.Value) fails { Bad } {
+    let ok = match v { .Int { v: n } => n >= 0 && n <= 4_294_967_295, _ => false }
+    if !ok { fail misread("`${at}` takes a whole number") }
+}
+
+/// Whether the whole file has the keys and types a look is made of.
+priv fn shape(bytes: [u8]) -> Sheet fails { Bad } {
+    let s = Sheet {}
+    let root = parsed(bytes, "look.toml")?
+    for e in table("", root)? {
+        let key = e.key.clone()
+        let v: view toml.Value = e.value
+        if key == "schema" {
+            a_count(key, v)?
+            s.put("", key, v.to_owned())
+        } else if key == "name" || is_word(HEAD, key) {
+            a_text(key, v)?
+            s.put("", key, v.to_owned())
+        } else if key == "polarity" {
+            a_word(key, "dark light", v)?
+            s.put("", key, v.to_owned())
+        } else if key == "credits" {
+            texts(key, v)?
+            s.put("", key, v.to_owned())
+        } else if is_word(NAMED, key) {
+            for i in table(key, v)? { s.read_token(key, i.key, i.value)? }
+        } else if key == "terminal" || key == "icons" || key == "night" {
+            let need = if key == "terminal" { "colors" } else if key == "icons" { "theme" } else { "temperature" }
+            for i in table(key, v)? { s.read_token(key, i.key, i.value)? }
+            if !s.has(key, need) { fail misread("`${key}` needs `${need}`") }
+        } else if key == "state" {
+            s.read_state(table(key, v)?)?
+        } else if key == "wallpaper" {
+            s.read_wallpaper(table(key, v)?)?
+        } else if key == "apps" || key == "targets" {
+            for app in table(key, v)? {
+                s.put(key, app.key, .Bool(true))
+                for i in table("${key}.${app.key}", app.value)? {
+                    if key == "targets" && !(i.value is .Str { .. }) && !(i.value is .Int { .. }) && !(i.value is .Float { .. }) {
+                        fail misread("`targets.${app.key}.${i.key}` takes a quoted string (colors, font families) or a number (font sizes); booleans, arrays, tables and dates are not accepted")
+                    }
+                    s.put("${key}.${app.key}", i.key, i.value.clone())
+                }
+            }
+        } else {
+            fail misread("unknown field `${key}`")
+        }
+    }
+    for need in ["schema", "name"] { if !s.has("", need) { fail misread("missing field `${need}`") } }
+    s
+}
+
+priv fn Sheet.read_token(mut s: Sheet, section: str, key: str, v: toml.Value) fails { Bad } {
+    let at = "${section}.${key}"
+    if section == "terminal" && key == "colors" {
+        texts(at, v)?
+        s.put(section, key, v.clone())
+        return
+    }
+    if section == "fonts" && (key == "files" || key == "nix") {
+        for i in table(at, v)? {
+            a_text("${at}.${i.key}", i.value)?
+            s.put(section, "${key}.${i.key}", i.value.clone())
+        }
+        return
+    }
+    let .Some(t) = token(section, key) else { fail misread("unknown field `${at}`") }
+    if !t.rule.fits(v) { fail misread("`${at}`: ${t.rule.asks()}") }
+    match (t.rule, v) {
+        (.Real { .. }, .Int { v: n }) => s.put_real(section, key, n.to_f64())
+        _ => s.put(section, key, v.clone())
+    }
+}
+
+/// A step says its role even when the file does not, so one laid over
+/// another always replaces it whole.
+priv fn Sheet.read_state(mut s: Sheet, steps: [toml.Entry]) fails { Bad } {
+    s.put("state", "", .Bool(true))
+    for e in steps {
+        if !STEPS.any({ k => k == e.key }) { fail misread("unknown field `state.${e.key}`") }
+        let .Table { entries } = e.value else { fail misread("`state.${e.key}` takes an inline table such as { role = \"foreground\", alpha = 0.08 }") }
+        s.put_text("state", "${e.key}.role", step_role(e.key))
+        for i in entries {
+            if i.key == "role" {
+                a_word("state.${e.key}.role", "foreground accent white black", i.value)?
+                s.put("state", "${e.key}.role", i.value.clone())
+            } else {
+                s.read_token("state", "${e.key}.${i.key}", i.value)?
+            }
+        }
+        if !s.has("state", "${e.key}.alpha") { fail misread("`state.${e.key}` needs `alpha`") }
+    }
+}
+
+priv fn Sheet.read_wallpaper(mut s: Sheet, entries: [toml.Entry]) fails { Bad } {
+    s.put("wallpaper", "", .Bool(true))
+    for e in entries {
+        let at = "wallpaper.${e.key}"
+        if is_word(WALL, e.key) {
+            a_text(at, e.value)?
+        } else if e.key == "mode" {
+            a_word(at, MODES, e.value)?
+        } else if e.key == "transition" {
+            a_word(at, TRANSITIONS, e.value)?
+        } else if e.key == "duration-ms" || e.key == "feather" {
+            a_count(at, e.value)?
+        } else if e.key == "variant" {
+            for v in table(at, e.value)? {
+                let section = "${VARIANT}${v.key}"
+                for i in table("${at}.${v.key}", v.value)? {
+                    let inner = "${section}.${i.key}"
+                    if i.key == "image" { a_text(inner, i.value)? }
+                    else if i.key == "time" { a_word(inner, "dawn day dusk night", i.value)? }
+                    else if i.key == "scheme" { a_word(inner, "dark light", i.value)? }
+                    else { fail misread("unknown field `${inner}`") }
+                    s.put(section, i.key, i.value.clone())
+                }
+                if !s.has(section, "image") { fail misread("`${section}` needs `image`") }
+            }
+            s.put("wallpaper", "variant", .Bool(true))
+            continue
+        } else {
+            fail misread("unknown field `${at}`")
+        }
+        s.put("wallpaper", e.key, e.value.clone())
+    }
+}
+
+/// Every problem with the values of one layer.
+pub fn check(s: Sheet, mut bad: Vec<Bad>) {
+    let schema = s.whole("", "schema") ?? 0
+    if schema != SCHEMA { bad.push(Bad { at: "schema", why: "unknown schema ${schema}; this crate reads schema ${SCHEMA}" }) }
+    let name = (s.text("", "name") ?? "").to_owned()
+    if !is_name(name) { bad.push(Bad { at: "name", why: NAME.clone() }) }
+    s.check_line("title", 64, mut bad)
+    s.check_line("description", 200, mut bad)
+    if s.text("", "extends") is .Some(base) {
+        if !is_name(base) { bad.push(Bad { at: "extends", why: NAME.clone() }) }
+        if base == name { bad.push(Bad { at: "extends", why: "a look cannot extend itself" }) }
+    }
+    s.check_line("license", 200, mut bad)
+    let credits = s.list("", "credits")
+    for i in 0..credits.len() { if line_problem(credits[i], 200) is .Some(why) { bad.push(Bad { at: "credits[${i}]", why }) } }
+    if s.text("", "preview") is .Some(p) && p != "preview.png" { bad.push(Bad { at: "preview", why: "must be exactly \"preview.png\"" }) }
+    check_section(s, "palette", mut bad)
+    if s.has("terminal", "colors") {
+        let colors = s.list("terminal", "colors")
+        if colors.len() != 16 { bad.push(Bad { at: "terminal.colors", why: "must hold exactly 16 colors, found ${colors.len()}" }) }
+        for i in 0..colors.len() { if !is_color(colors[i]) { bad.push(Bad { at: "terminal.colors[${i}]", why: COLOR.clone() }) } }
+    }
+    check_section(s, "fonts", mut bad)
+    s.check_carriers(mut bad)
+    for section in ["opacity", "shape", "effects", "state", "cursor"] { check_section(s, section, mut bad) }
+    if s.has("wallpaper", "") { check_wallpaper(s, mut bad) }
+    check_section(s, "icons", mut bad)
+    check_section(s, "night", mut bad)
+    check_apps(s, mut bad)
+    check_targets(s, mut bad)
+}
+
+const NAME: str = "must match [a-z0-9-]{1,32}"
+
+priv fn Sheet.check_line(s: Sheet, key: str, max: u64, mut bad: Vec<Bad>) {
+    if s.text("", key) is .Some(t) && line_problem(t, max) is .Some(why) { bad.push(Bad { at: key.clone(), why }) }
+}
+
+/// A row that is a list of strings; empty when there is none.
+pub fn Sheet.list(s: Sheet, section: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.get(section, key) is .Some(.Array { items }) { for i in items { if i is .Str { v } { out.push(v.clone()) } } }
+    out
+}
+
+/// The font files a look carries, and the packages that hold them.
+priv fn Sheet.check_carriers(s: Sheet, mut bad: Vec<Bad>) {
+    for r in s.rows {
+        if r.section != "fonts" { continue }
+        let file = r.key.starts_with("files.")
+        if !file && !r.key.starts_with("nix.") { continue }
+        let .Str { v: value } = r.value else { continue }
+        let at = "fonts.${r.key}"
+        let slot = r.key[if file { 6 } else { 4 }..r.key.len()].clone()
+        if !is_word("ui sans mono", slot) { bad.push(Bad { at: at.clone(), why: "carrier slot must be ui, sans or mono" }) }
+        if file {
+            if path_problem(value) is .Some(why) { bad.push(Bad { at, why }) }
+            else if !is_look_file(leaf_of(value)) { bad.push(Bad { at, why: "bundled fonts must be .ttf or .otf" }) }
+        } else if !is_nix_path(value) {
+            bad.push(Bad { at, why: "must be a Nix attribute path of one to eight [A-Za-z_][A-Za-z0-9_'-]{0,63} segments" })
+        }
+    }
+}
+
+/// Who a look comes from, which says how much it must keep to.
+@derive(Copy, Eq)
+pub enum Origin { Shipped, Declared, User, Installed }
+
+pub fn Origin.word(o: Origin) -> str { match o { .Shipped => "shipped", .Declared => "declared", .User => "user", .Installed => "installed" } }
+
+pub fn Origin.named(word: str) -> Option<Origin> {
+    for o in [Origin.Shipped, Origin.Declared, Origin.User, Origin.Installed] { if o.word() == word { return .Some(o) } }
+    .None
+}
+
+/// Others' looks and scoot's own must be readable and licensed.
+pub fn Origin.strict(o: Origin) -> bool { o == .Shipped || o == .Installed }
+
+pub fn check_origin(s: Sheet, origin: Origin, mut bad: Vec<Bad>) {
+    if (s.text("", "license") ?? "") != "" { return }
+    if origin.strict() { bad.push(Bad { at: "license", why: "shipped and installed looks require a license" }) }
+    if s.rows.any({ r => r.section == "fonts" && r.key.starts_with("files.") }) { bad.push(Bad { at: "license", why: "looks bundling font files require a license" }) }
+}
+
+pub fn check_folder(s: Sheet, folder: str) -> Option<Bad> {
+    if (s.text("", "name") ?? "") == folder { .None } else { .Some(Bad { at: "name", why: "must match the look directory name `${folder}`" }) }
+}
