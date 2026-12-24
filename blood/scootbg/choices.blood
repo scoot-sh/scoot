@@ -37,8 +37,9 @@ pub fn Choices.outdates(c: Choices, w: Wish) -> bool {
 pub fn Choices.put(mut c: Choices, move w: Wish) -> bool {
     if c.outdates(w) { return false }
     let all = w.workspace is .None && w.output is .None
-    c.wishes.retain({ o => !(o.same_place(w) || all && o.workspace is .None && o.made < w.made) })
-    c.wishes.push(w)
+    c.wishes.retain({ o => o.same_place(w) || !(all && o.workspace is .None && o.made < w.made) })
+    // A new wish for a place is listed where the old one was.
+    if c.wishes.find_index({ o => o.same_place(w) }) is .Some(i) { c.wishes[i] = w } else { c.wishes.push(w) }
     true
 }
 

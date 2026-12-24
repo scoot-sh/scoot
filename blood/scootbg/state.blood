@@ -85,7 +85,8 @@ pub struct Left { pub all: bool = false, pub outputs: u64 = 0, pub workspaces: u
 /// The file's text. What does not fit is dropped from `c` as well, the
 /// oldest first.
 pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (Vec<u8>, Left) {
-    c.wishes.sort_by_key({ w => w.made })
+    let sorted = c.wishes.clone()
+    sorted.sort_by_key({ w => w.made })
     let left = Left {}
     let head: Vec<u8> = []
     head.push_str("profile ")
@@ -104,22 +105,22 @@ pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (V
     for turn in 0..3 {
         let kept: Vec<Vec<u8>> = []
         let full = false
-        for back in 0..c.wishes.len() {
-            let i = c.wishes.len() - 1 - back
-            let kind = c.wishes[i].rank()
-            if kind != turn || c.wishes[i].empty() { continue }
+        for back in 0..sorted.len() {
+            let i = sorted.len() - 1 - back
+            let kind = sorted[i].rank()
+            if kind != turn || sorted[i].empty() { continue }
             let line: Vec<u8> = []
-            write_wish(mut line, c.wishes[i])
+            write_wish(mut line, sorted[i])
             full = full || used + line.len() > MAX_STATE || kept.len() == (if turn == 1 { MAX_OUTPUTS } else { MAX_WORKSPACES })
             if full {
                 if turn == 0 { left.all = true } else {
                     if turn == 1 { left.outputs += 1 } else { left.workspaces += 1 }
-                    gone.push(c.wishes[i].made)
+                    gone.push(sorted[i].made)
                 }
                 continue
             }
             used += line.len()
-            if turn == 2 && needs_newest(c.wishes[i].entrance) { newest = true }
+            if turn == 2 && needs_newest(sorted[i].entrance) { newest = true }
             kept.push(line)
         }
         while kept.try_pop() is .Some(line) { lines.push(line) }
