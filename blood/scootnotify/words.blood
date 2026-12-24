@@ -240,36 +240,36 @@ pub const HELP: str = """
     scootnotify: the notification daemon
 
     Usage:
-    \\tscootnotify daemon [--check] [--config PATH] [--font PATH]
-    \\tscootnotify msg list [--json]
-    \\tscootnotify msg history [--json]
-    \\tscootnotify msg dnd [on|off|toggle|status]
-    \\tscootnotify msg restore [ENTRY]
-    \\tscootnotify msg clear (ENTRY | --app APP | --all)
-    \\tscootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]
-    \\tscootnotify msg stack [--json]
-    \\tscootnotify msg dismiss [ID | --all]
-    \\tscootnotify msg go [ID]
-    \\tscootnotify msg invoke ID [ACTION]
-    \\tscootnotify msg invoke --entry ENTRY [ACTION]
-    \\tscootnotify msg reload [--look]
-    \\tscootnotify msg subscribe [notify] [close] [invoke] [dnd] [center]
-    \\tscootnotify msg wait [--app APP] [--summary-contains TEXT] [--timeout SECS]
-    \\tscootnotify msg version
-    \\tscootnotify --help
-    \\tscootnotify --version
+    	scootnotify daemon [--check] [--config PATH] [--font PATH]
+    	scootnotify msg list [--json]
+    	scootnotify msg history [--json]
+    	scootnotify msg dnd [on|off|toggle|status]
+    	scootnotify msg restore [ENTRY]
+    	scootnotify msg clear (ENTRY | --app APP | --all)
+    	scootnotify msg center [open|close|toggle|status] [--edge top|bottom] [--output NAME] [--bell CENTER,WIDTH] [--json]
+    	scootnotify msg stack [--json]
+    	scootnotify msg dismiss [ID | --all]
+    	scootnotify msg go [ID]
+    	scootnotify msg invoke ID [ACTION]
+    	scootnotify msg invoke --entry ENTRY [ACTION]
+    	scootnotify msg reload [--look]
+    	scootnotify msg subscribe [notify] [close] [invoke] [dnd] [center]
+    	scootnotify msg wait [--app APP] [--summary-contains TEXT] [--timeout SECS]
+    	scootnotify msg version
+    	scootnotify --help
+    	scootnotify --version
 
     Commands:
-    \\tdaemon\\t\\town org.freedesktop.Notifications and serve it
-    \\tmsg\\t\\task the running daemon: list, history, dnd, restore, clear,
-    \\t\\t\\tcenter, stack, dismiss, go, invoke, reload, subscribe, wait, version
+    	daemon		own org.freedesktop.Notifications and serve it
+    	msg		ask the running daemon: list, history, dnd, restore, clear,
+    			center, stack, dismiss, go, invoke, reload, subscribe, wait, version
 
     Flags:
-    \\t--check\\t\\tvalidate the config file and exit (0 valid, 1 refused)
-    \\t--config PATH\\tread this config file instead of the default
-    \\t--font PATH\\tdraw with this font file instead of the first well-known one
-    \\t--help\\t\\tprint this help and exit
-    \\t--version\\tprint the version and exit
+    	--check		validate the config file and exit (0 valid, 1 refused)
+    	--config PATH	read this config file instead of the default
+    	--font PATH	draw with this font file instead of the first well-known one
+    	--help		print this help and exit
+    	--version	print the version and exit
 
     `msg wait` blocks until a live or arriving notification matches every
     filter given (`--app` names its app exactly, `--summary-contains` a

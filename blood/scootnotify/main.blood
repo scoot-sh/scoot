@@ -9,7 +9,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         return 2
     } }
     match errand {
-        .Help => print(HELP)
+        .Help => print("${HELP}\n")
         .Version => print("scootnotify ${VERSION}\n")
         .Check { config } => check(config ?? default_path())
         .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys } { serve(Options { config: config.clone(), font: font.clone() }) }

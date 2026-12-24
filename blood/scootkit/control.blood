@@ -41,8 +41,9 @@ pub fn socket_path(app: str) -> str needs { std.sys.Env } fails { Unusable } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if dir == "" { fail Unusable { why: "XDG_RUNTIME_DIR is not set" } }
     if !dir.starts_with("/") { fail Unusable { why: "XDG_RUNTIME_DIR is not absolute: ${dir}" } }
-    let display = display_name(std.os.env("WAYLAND_DISPLAY") ?? "")
-    if display == "" { fail Unusable { why: "WAYLAND_DISPLAY has no name to derive a socket from" } }
+    let given = std.os.env("WAYLAND_DISPLAY") ?? ""
+    let display = display_name(given)
+    if display == "" { fail Unusable { why: "WAYLAND_DISPLAY `${given}` has no name to derive a socket from" } }
     "${dir}/${app}-${display}.sock"
 }
 

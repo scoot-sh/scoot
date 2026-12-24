@@ -90,6 +90,7 @@ priv fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sy
     let start = now()
     h.s.follow(config, start)
     h.icons(config)
+    warn("this build draws no cards: they are kept, told and listed")
     if refused != "" { h.s.post(refused_card(path, o.config, refused), mut h.link.conn, start) }
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
     while h.settle() {

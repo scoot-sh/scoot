@@ -111,7 +111,7 @@ pub fn Service.call(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) n
     }
     if c.names(e, "org.freedesktop.DBus.Introspectable", "Introspect") && none {
         c.answer(e, "s")
-        c.out.text(XML)
+        c.out.text("${XML}\n")
         let _ = c.end()
         return
     }
