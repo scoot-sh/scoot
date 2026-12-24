@@ -25,6 +25,15 @@ test "each pixel of a copy is the mean of those it stands for" {
     } } }
 }
 
+test "a blur reaches as far as the width says" {
+    let size = Size { w: 65, h: 10 }
+    let px = even(BLACK, size)
+    for y in 0..10u64 { for c in 0..3u64 { px[(y * 65 + 32) * 4 + c] = 255 } }
+    let seen = seen_in(lock_copy(px, size))
+    // Three passes of two pixels each way.
+    assert seen.pixels[(5 * 65 + 38) * 4] > 0 && seen.pixels[(5 * 65 + 39) * 4] == 0
+}
+
 test "the copies are the ones Rust made" {
     let size = Size { w: 700, h: 400 }
     let px = made_up(size)
