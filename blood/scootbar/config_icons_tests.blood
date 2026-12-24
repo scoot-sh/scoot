@@ -1,0 +1,32 @@
+namespace scootbar.config
+
+const TAKERS: [str; 11] = ["clock", "battery", "volume", "microphone", "brightness", "window-title", "network", "media", "bluetooth", "power", "push.x"]
+
+test "every module that has an icon takes any kind of it" {
+    for table in TAKERS {
+        for line in ["icon = 'x'", "icon-path = 'M0 0H4V4z'", "icon-path = 'M0 0H4V4z'\nicon-viewbox = '0 0 4 4'", "icon-image = '/a.png'"] { assert why_not("[${table}]\n${line}") == "" }
+        for (lines, says) in [
+            ("icon-path = 'M0 0H4V4z'\nicon = 'x'", "'${table}.icon-path': "), ("icon-image = '/a.png'\nicon = 'x'", "'${table}.icon-image': "), ("icon-image = '/a.png'\nicon-path = 'M0 0H4V4z'", "'${table}.icon-image': "),
+            ("icon-viewbox = '0 0 4 4'", "'${table}.icon-viewbox': is the viewbox of ${table}.icon-path, and no icon-path is set"),
+            ("icon-viewbox = '0 0 4 4'\nicon = 'x'", "'${table}.icon-viewbox': is the viewbox of ${table}.icon-path, and ${table}.icon is a glyph"),
+            ("icon-viewbox = '0 0 4 4'\nicon-image = '/a.png'", "'${table}.icon-viewbox': is the viewbox of ${table}.icon-path, and ${table}.icon-image is a picture"),
+            ("icon-path = 'M0 0H4V4z'\nicon-viewbox = '0 0 4'", "'${table}.icon-viewbox': takes four numbers"), ("icon-path = 'x'", "'${table}.icon-path': not usable SVG path data: at byte 0: "),
+            ("icon-image = 'a.png'", "'${table}.icon-image': takes an absolute path to a PNG file, not `a.png`"), ("icon-image = 3", "'${table}.icon-image'"), ("icon-path = 3", "'${table}.icon-path'"),
+        ] { assert why_not("[${table}]\n${lines}").starts_with(says) }
+    }
+}
+
+test "modules without an icon take none" {
+    for table in ["workspaces", "minimap", "tray", "bell.x"] {
+        for option in ["icon-path", "icon-viewbox", "icon-image"] { assert why_not("[${table}]\n${option} = '0 0 1 1'").starts_with("'${table}.${option}'") }
+    }
+}
+
+test "each module gets its own drawing" {
+    let all = ""
+    for table in TAKERS { all.push("[${table}]\nicon-path = 'M0 0H4V4z'\n") }
+    let c = parse(std.bytes.of_str(all))?
+    let got: Vec<u32> = [c.clock_art, c.battery.art, c.volume.art, c.microphone.art, c.light.art, c.title.art, c.network.icon.art, c.media.icon.art, c.bluetooth.icon.art, c.power.art, c.customs[0].art]
+    for i in 0..got.len() { for j in 0..i { assert got[i] != got[j] && got[i] != scootbar.view.NO_ART } }
+    assert why_not("[network]\nicon-vpn = 'x'\nicon-vpn-path = 'M0 0H4V4z'") == "'network.icon-vpn-path': is the path form of network.icon-vpn: set one or the other"
+}

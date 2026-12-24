@@ -1,0 +1,124 @@
+/// Which outputs have a bar, and what a `[output."NAME"]` table changes there.
+namespace scootbar.outputs
+
+const MAX: u64 = 32
+const MAX_NAME: u64 = 128
+
+/// One output's own table: the bar as it stands there once the table is
+/// applied, and its own modules if it lists any.
+@derive(Eq)
+priv struct Own {
+    name: str
+    stand: scootbar.style.Stand
+    places: Option<Vec<scootbar.config.Place>> = .None
+}
+
+@derive(Eq)
+pub struct Outputs {
+    /// Those with a bar; all if none are named.
+    priv named: Option<Vec<str>> = .None
+    priv own: Vec<Own> = []
+}
+
+/// No output is told apart.
+pub fn Outputs.all() -> Outputs { Outputs {} }
+
+/// Whether `name` has a bar. One the compositor never named has it only if
+/// all have.
+pub fn Outputs.has(o: Outputs, name: [u8]) -> bool {
+    let .Some(names) = o.named else { return true }
+    names.any { n => name.eq(std.bytes.of_str(n)) }
+}
+
+pub fn Outputs.place(o: Outputs, m: scootbar.module.Module) -> bool { o.own.any { t => t.places is .Some(own) && own.any({ p => p.module == m }) } }
+
+priv fn Outputs.at(o: Outputs, name: [u8]) -> Option<u64> { if name.len() == 0 { .None } else { o.own.find_index { t => name.eq(std.bytes.of_str(t.name)) } } }
+
+/// How the bar stands on output `name`.
+pub fn stand_on(c: scootbar.config.Config, name: [u8]) -> scootbar.style.Stand { if c.outputs.at(name) is .Some(i) { c.outputs.own[i].stand } else { c.stand } }
+
+/// Gives `into` the modules of output `name`.
+pub fn places_on(c: scootbar.config.Config, name: [u8], mut into: Vec<scootbar.config.Place>) {
+    into.clear()
+    if c.outputs.at(name) is .Some(i) && c.outputs.own[i].places is .Some(own) { into.append_copy(own) } else { into.append_copy(c.places) }
+}
+
+/// Whether any bar's margin follows the layout gap.
+pub fn follow_gap(c: scootbar.config.Config) -> bool { c.stand.follow_gap || c.outputs.own.any({ t => t.stand.follow_gap }) }
+
+pub fn set_gap(mut c: scootbar.config.Config, gap: i64) {
+    if c.stand.follow_gap { c.stand.margin = [gap; 4] }
+    for t in mut c.outputs.own { if t.stand.follow_gap { t.stand.margin = [gap; 4] } }
+}
+
+/// Every place there is, section by section and each module once: the bar's own,
+/// then those only some output has.
+pub fn all_places(c: scootbar.config.Config) -> Vec<scootbar.config.Place> {
+    let all: Vec<scootbar.config.Place> = []
+    for (_, section) in scootbar.config.SECTIONS {
+        for p in c.places { if p.section == section { all.push(p) } }
+        for t in c.outputs.own {
+            let .Some(own) = t.places else { continue }
+            for p in own {
+                if p.section == section && !c.places.any({ q => q.module == p.module }) && !all.any({ q => q.module == p.module }) { all.push(p) }
+            }
+        }
+    }
+    all
+}
+
+/// Why `name` cannot be an output's.
+priv fn wrong_name(name: str) -> str {
+    if name == "" { return "an output name is not empty" }
+    if name.len() > MAX_NAME { return "an output name is at most ${MAX_NAME} bytes" }
+    for c in std.bytes.of_str(name) { if c < 32 || c == 127 { return "an output name has no control characters" } }
+    ""
+}
+
+priv fn refuse<T>(move why: str) -> T fails { scootbar.config.Refused } { fail scootbar.config.Refused { why } }
+
+/// Reads `outputs`.
+pub fn Outputs.select(mut o: Outputs, value: toml.Value) fails { scootbar.config.Refused } {
+    if value is .Str { v } && v == "all" { return }
+    let .Array { items } = value else { return refuse("'outputs': takes \"all\" or a list of connector names, like [\"DP-1\"]")? }
+    if items.len() > MAX { return refuse("'outputs': at most ${MAX} outputs")? }
+    if items.len() == 0 { return refuse("'outputs': lists no output: name at least one, or \"all\" (to show no bar at all, use `scootbar msg hide`)")? }
+    let names: Vec<str> = []
+    for item in items {
+        let .Str { v } = item else { return refuse("'outputs': takes \"all\" or a list of connector names (strings)")? }
+        let wrong = wrong_name(v)
+        if wrong != "" { return refuse("'outputs': ${wrong}")? }
+        if names.any({ n => n == v }) { return refuse("'outputs': `${v}` is listed twice")? }
+        names.push(v.clone())
+    }
+    o.named = .Some(names)
+}
+
+/// Reads the `[output."NAME"]` tables, once `c` has all else.
+pub fn read(mut c: scootbar.config.Config, value: toml.Value) fails { scootbar.config.Refused } {
+    let .Table { entries: tables } = value else { return refuse("'output': takes tables, such as [output.\"DP-1\"]")? }
+    if tables.len() > MAX { return refuse("'output': at most ${MAX} outputs")? }
+    for t in tables {
+        let wrong = wrong_name(t.key)
+        if wrong != "" { return refuse("'output': `${t.key}`: ${wrong}")? }
+        let .Table { entries } = t.value else { return refuse("'output.\"${t.key}\"': takes a table")? }
+        let own = Own { name: t.key.clone(), stand: c.stand }
+        let places: Vec<scootbar.config.Place> = []
+        let listed = false
+        for (name, section) in scootbar.config.SECTIONS {
+            for e in entries {
+                if e.key != name { continue }
+                listed = true
+                scootbar.config.place(c, mut places, "output.\"${t.key}\".${name}", section, e.value)?
+            }
+        }
+        if listed { own.places = .Some(places) }
+        for e in entries {
+            let key = "output.\"${t.key}\".${e.key}"
+            if scootbar.config.is_section(e.key) { continue }
+            if !own.stand.set(key, e.key, e.value)? { return scootbar.config.unknown(key)? }
+        }
+        if !c.outputs.has(std.bytes.of_str(t.key)) { return refuse("'output': `${t.key}` has an [output] table but is not in `outputs`, so it would never get a bar")? }
+        c.outputs.own.push(own)
+    }
+}

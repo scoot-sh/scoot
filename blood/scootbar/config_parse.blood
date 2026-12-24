@@ -1,0 +1,219 @@
+/// Reads the config file: what it defines, places and binds, and what no two
+/// settings may say together.
+namespace scootbar.config
+
+const MAX_FILE: u64 = 65_536
+const MAX_PLACED: u64 = 32
+
+/// Why a file is refused, naming it and the key.
+pub struct Refused { pub why: str }
+
+/// `$XDG_CONFIG_HOME/scoot/bar.toml`, or under `~/.config`.
+pub fn default_path() -> Option<str> needs { std.sys.Env } {
+    let base = std.os.env("XDG_CONFIG_HOME") ?? ""
+    if base != "" { return .Some("${base}/scoot/bar.toml") }
+    let home = std.os.env("HOME") ?? ""
+    if home == "" { .None } else { .Some("${home}/.config/scoot/bar.toml") }
+}
+
+/// Reads `given`, or the default file. Only at the `start` may that one be
+/// absent: a reload that lost its file keeps the bar as it is.
+pub fn load(given: str, start: bool) -> Config needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Refused } {
+    let path = given.clone()
+    if path == "" {
+        let .Some(found) = default_path() else { return built_in() }
+        path = found
+    }
+    let bytes = try { read(path)? } catch {
+        std.os.Errno { code } => {
+            if start && given == "" && code == std.os.ENOENT { return built_in() }
+            let said = std.os.Errno.message(std.os.Errno { code })
+            fail Refused { why: "${path}: ${said}" }
+        }
+        Refused { why } => fail Refused { why: "${path}: ${why}" }
+    }
+    let c = try {
+        let read = parse(bytes)?
+        read.arts.open()?
+        read
+    } catch { Refused { why } => fail Refused { why: "${path}: ${why}" } }
+    c.source = bytes
+    c
+}
+
+/// The whole of a regular file, bounded. Opened without blocking, so a FIFO
+/// cannot hold the bar.
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+    defer std.os.close_quiet(move fd)
+    let regular = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if !regular { fail Refused { why: "not a regular file: refusing to read it" } }
+    let bytes: Vec<u8> = []
+    while bytes.read_from_fd_upto(fd, 8192)? > 0 {
+        if bytes.len() > MAX_FILE { fail Refused { why: "larger than the ${MAX_FILE} bytes a config file may be, refusing" } }
+    }
+    bytes
+}
+
+pub const SECTIONS: [(str, scootbar.layout.Section); 3] = [("left", .Left), ("center", .Center), ("right", .Right)]
+const KINDS: [(str, scootbar.custom.Kind); 4] = [("button", .Button), ("push", .Push), ("bell", .Bell), ("exec", .Exec)]
+
+pub fn parse(bytes: [u8]) -> Config fails { Refused } {
+    let root = try { toml.parse_bytes(bytes)? } catch {
+        toml.Error { line, msg, .. } => fail Refused { why: "line ${line}: ${msg}" }
+    }
+    let c = plain()
+    let .Table { entries } = root else { return c }
+    // What the file defines, before anything places it.
+    for (name, kind) in KINDS {
+        for e in entries { if e.key == name { c.define_all(kind, e.value)? } }
+    }
+    if entries.any({ e => is_section(e.key) }) {
+        let places: Vec<Place> = []
+        // Section by section, whatever order the file has them in.
+        for (name, section) in SECTIONS {
+            for e in entries { if e.key == name { place(c, mut places, name, section, e.value)? } }
+        }
+        c.places = places
+    }
+    for e in entries {
+        if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" || e.key == "effects" { continue }
+        let .Table { entries: inner } = e.value else { return unknown(e.key)? }
+        let takes = c.take_drawing(e.key, inner)?
+        for i in inner { if !takes || !is_drawing(i.key) { c.set(e.key, i.key, "${e.key}.${i.key}", i.value)? } }
+    }
+    // Said twice, the effects table has it.
+    for e in entries {
+        if e.key != "effects" { continue }
+        let .Table { entries: inner } = e.value else { return unknown(e.key)? }
+        for i in inner { c.set(e.key, i.key, "effects.${i.key}", i.value)? }
+    }
+    // An output's own table changes what the rest of the file says.
+    for e in entries { if e.key == "outputs" { c.outputs.select(e.value)? } }
+    for e in entries { if e.key == "output" { scootbar.outputs.read(mut c, e.value)? } }
+    c.check()?
+    c
+}
+
+pub fn is_section(key: str) -> bool { SECTIONS.any { s => s.0 == key } }
+
+/// Reads the `[button.NAME]` tables, or those of another kind.
+priv fn Config.define_all(mut c: Config, kind: scootbar.custom.Kind, value: toml.Value) fails { Refused } {
+    let name = kind.name()
+    let .Table { entries: tables } = value else { fail Refused { why: "'${name}': takes tables, such as [${name}.NAME]" } }
+    for t in tables {
+        let .Table { entries: inner } = t.value else { fail Refused { why: "'${name}.${t.key}': takes a table" } }
+        let i = c.define(kind, t.key)?
+        // A bell's icon is its own.
+        let takes = kind != .Bell
+        if takes { c.customs[i].art = drawing(mut c.arts, "${name}.${t.key}", kind.noun(), inner)? }
+        for e in inner { if !takes || !is_drawing(e.key) { c.set_custom(i, "${name}.${t.key}.${e.key}", e.key, e.value)? } }
+        if kind == .Exec && c.customs[i].command.len() == 0 { fail Refused { why: "'exec.${t.key}.command': is required: the command and its arguments, such as [\"sh\", \"-c\", \"...\"]" } }
+    }
+}
+
+/// Refuses what each setting allows and all of them together do not.
+priv fn Config.check(mut c: Config) fails { Refused } {
+    if !c.title.close && c.binds.find_index({ b => b.module == .Title && b.does == .Act("close", .None) }) is .Some(i) {
+        fail Refused { why: "'window-title.on-${c.binds[i].trigger.name()}': `close` needs window-title.allow-close = true (closing a window by an accidental click loses work)" }
+    }
+    let running: u64 = 0
+    for i in 0..c.customs.len() { if c.customs[i].kind == .Exec && c.placed(.Custom(i)) { running += 1 } }
+    if running > scootbar.custom.MAX_EXEC { fail Refused { why: "'exec': at most ${scootbar.custom.MAX_EXEC} exec modules may be placed, not ${running}" } }
+    if c.battery.warn < c.battery.urgent {
+        fail Refused { why: "'battery.warn-below': takes at least urgent-below (${c.battery.urgent}), not `${c.battery.warn}` (below it warn is unreachable)" }
+    }
+    for (key, icon) in [("icon-ethernet", c.network.wired), ("icon-vpn", c.network.tunnel), ("icon-offline", c.network.offline)] {
+        if icon.glyph != 0 && icon.art != scootbar.view.NO_ART { fail Refused { why: "'network.${key}-path': is the path form of network.${key}: set one or the other" } }
+    }
+    scootbar.bus_config.finish(mut c)
+    if c.power.icon == 0 && c.power.art == scootbar.view.NO_ART && c.placed(.Power) { c.power.art = c.arts.add(scootbar.power.ICON) ?? scootbar.view.NO_ART }
+    c.look.check()?
+    if c.look.radius > c.stand.height / 2 {
+        fail Refused { why: "'bar.radius': takes a whole number of logical pixels from 0 to half the height (${c.stand.height / 2}), not `${c.look.radius}`" }
+    }
+}
+
+pub fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key}': this bar has no such setting (yet)" } }
+
+/// Adds the modules of `section` to `places`. `key` is the setting's name.
+pub fn place(c: Config, mut places: Vec<Place>, key: str, section: scootbar.layout.Section, value: toml.Value) fails { Refused } {
+    let .Array { items } = value else { fail Refused { why: "'${key}': takes a list of modules" } }
+    let first = places.len()
+    // A mark that waits for the module after it, and whether there was any.
+    let (open, marks) = (false, false)
+    for item in items {
+        let .Str { v: name } = item else { fail Refused { why: "'${key}': takes a list of modules" } }
+        if name == "|" {
+            if open { fail Refused { why: "'${key}': two `|` marks in a row leave no module between them" } }
+            if places.len() == first { fail Refused { why: "'${key}': `|` separates two modules; it has no module before it" } }
+            open = true
+            marks = true
+            continue
+        }
+        let .Some(module) = c.find(name) else {
+            let all = ""
+            for m in scootbar.module.BUILT_IN { all.push("${if all == "" { "" } else { " " }}${m.name()}") }
+            fail Refused { why: "'${key}': no module `${name}` in this build (it has: ${all})" }
+        }
+        if places.any({ p => p.module == module }) {
+            fail Refused { why: "'${key}': `${name}` is placed twice; a module goes in one place" }
+        }
+        if places.len() >= MAX_PLACED { fail Refused { why: "'${key}': at most ${MAX_PLACED} modules" } }
+        places.push(Place { module, section, marked: open })
+        open = false
+    }
+    if open { fail Refused { why: "'${key}': `|` separates two modules; it has no module after it" } }
+    // With no mark, a line may stand between any two.
+    if !marks { for i in first..places.len() { places[i].marked = i > first } }
+}
+
+/// Adds a module of the config's own, and returns its place among those.
+priv fn Config.define(mut c: Config, kind: scootbar.custom.Kind, name: str) -> u64 fails { Refused } {
+    let key = "${kind.name()}.${name}"
+    if c.customs.len() >= scootbar.custom.MAX { fail Refused { why: "'${key}': is one table too many: at most ${scootbar.custom.MAX} modules are defined" } }
+    let wrong = scootbar.custom.wrong_name(name)
+    if wrong != "" { fail Refused { why: "'${key}': the module name ${wrong}" } }
+    match c.find(name) {
+        .None => {}
+        .Some(.Custom(i)) => fail Refused { why: "'${key}': is already defined as a ${c.customs[i].kind.name()} module; a name is one module's" }
+        .Some(_) => fail Refused { why: "'${key}': the module name is the name of a built-in module" }
+    }
+    c.customs.push(scootbar.custom.Custom { name: name.clone(), kind })
+    c.customs.len() - 1
+}
+
+/// What a trigger of `m` does; `option` is `on-` and the trigger's name.
+pub fn Config.bind(mut c: Config, m: scootbar.module.Module, key: str, option: str, value: toml.Value) fails { Refused } {
+    let named: view str = option[3..option.len()]
+    let .Some(trigger) = scootbar.module.Trigger.of(named) else { return unknown(key)? }
+    let does = c.meant(m, key, value)?
+    c.binds.push(Bind { module: m, trigger, does })
+}
+
+priv fn Config.meant(c: Config, m: scootbar.module.Module, key: str, value: toml.Value) -> Does fails { Refused } {
+    let shape = "takes a module action (a string such as \"next\"), `{ exec = [\"command\", \"arg\"] }` or `{ scoot = \"quit\" }`"
+    if value is .Table { entries } {
+        if entries.len() != 1 { fail Refused { why: "'${key}': ${shape}, with one key" } }
+        if entries[0].key == "exec" { return .Run(command(key, entries[0].value)?) }
+        if entries[0].key != "scoot" { fail Refused { why: "'${key}': has no `${entries[0].key}` action kind: ${shape}" } }
+        if !(entries[0].value is .Str { v } && v == "quit") { fail Refused { why: "'${key}': `scoot` takes \"quit\" (what `scoot msg action quit` does)" } }
+        return .Quit
+    }
+    let .Str { v } = value else { fail Refused { why: "'${key}': ${shape}" } }
+    let words = std.text.split_whitespace(v)
+    if words.len() == 0 { fail Refused { why: "'${key}': is empty: ${shape}" } }
+    if words.len() > 2 { fail Refused { why: "'${key}': `${v}` is an action and at most one number; to run a command write `{ exec = [...] }`" } }
+    let action = words[0].clone()
+    let .Some(number) = m.takes(action) else {
+        let has = m.actions()
+        if has == "" { fail Refused { why: "'${key}': the ${c.name(m)} module has no actions of its own (bind a command with `{ exec = [...] }`)" } }
+        fail Refused { why: "'${key}': the ${c.name(m)} module has no action `${action}` (it has: ${has})" }
+    }
+    if !number && words.len() == 2 { fail Refused { why: "'${key}': `${action}` takes no number" } }
+    if !number { return .Act(action, .None) }
+    if words.len() == 1 { fail Refused { why: "'${key}': `${action}` takes a whole number, as \"${action} 3\"" } }
+    let n = std.num.parse_i64(words[1]) catch { _ => 0x1_0000_0000 }
+    if n < -2_147_483_648 || n > 2_147_483_647 { fail Refused { why: "'${key}': `${action}` takes a whole number, not `${words[1]}`" } }
+    .Act(action, .Some(n))
+}

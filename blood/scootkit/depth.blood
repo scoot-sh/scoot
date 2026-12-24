@@ -1,0 +1,184 @@
+/// What lies under a surface's content: shadows, gradients and thin lines, on a
+/// `Tile`. Rows are the tile's own, so a card may begin above the first one or
+/// end below the last.
+namespace scootkit.depth
+
+const BLACK: scootkit.tile.Color = scootkit.tile.Color { r: 0, g: 0, b: 0 }
+const WHITE: scootkit.tile.Color = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+
+/// A rectangle with round corners.
+@derive(Copy, Eq)
+pub struct Card {
+    pub x: scootkit.tile.Span
+    pub y: scootkit.tile.Span
+    pub radius: i64
+}
+
+/// One whose corners fit it, whatever `radius` is asked for.
+pub fn card(x: scootkit.tile.Span, y: scootkit.tile.Span, radius: i64) -> Card {
+    Card { x, y, radius: std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
+}
+
+priv fn Card.empty(c: Card) -> bool { c.x.hi <= c.x.lo || c.y.hi <= c.y.lo }
+
+priv fn Card.covers(c: Card, x: i64, y: i64) -> u32 { scootkit.tile.covered(x, y, c.x, c.y, c.radius) }
+
+/// Smaller by `by` on every side.
+priv fn Card.within(c: Card, by: i64) -> Card {
+    card(scootkit.tile.Span { lo: c.x.lo + by, hi: c.x.hi - by }, scootkit.tile.Span { lo: c.y.lo + by, hi: c.y.hi - by }, c.radius - by)
+}
+
+/// The columns of row `y` the card covers whole.
+priv fn Card.whole(c: Card, y: i64) -> scootkit.tile.Span {
+    if y < c.y.lo || y >= c.y.hi { return scootkit.tile.Span { lo: 0, hi: 0 } }
+    let into = std.num.min(y - c.y.lo, c.y.hi - 1 - y)
+    if into >= c.radius { return c.x }
+    let r = c.radius.to_f64()
+    let dy = r - (into.to_f64() + 0.5)
+    let across = (r - 0.5) * (r - 0.5) - dy * dy
+    let inset = (r - 0.5 - (if across > 0.0 { across.sqrt() } else { 0.0 })).ceil()
+    let by = std.num.max(std.num.min(inset.to_i64(), c.radius), 0)
+    scootkit.tile.Span { lo: c.x.lo + by, hi: c.x.hi - by }
+}
+
+/// A shadow, `down` rows below what throws it, gone `blur` pixels outside its
+/// edge and full as far inside.
+@derive(Copy, Eq)
+pub struct Cast {
+    pub down: i64
+    pub blur: i64
+    pub alpha: u32
+}
+
+/// How strong it is `out` pixels outside its edge.
+pub fn Cast.strength(c: Cast, out: f64) -> u32 {
+    let blur = c.blur.to_f64()
+    let share = if c.blur == 0 { std.f64.clamp(0.5 - out, 0.0, 1.0) } else {
+        let x = std.f64.clamp((out + blur) / (2.0 * blur), 0.0, 1.0)
+        1.0 - x * x * (3.0 - 2.0 * x)
+    }
+    (share * c.alpha.to_f64()).round().to_u32()
+}
+
+/// How strong it is in the middle of a pixel `u` columns and `v` rows in from
+/// the corner of a shape with corners of `radius`.
+priv fn Cast.inside(c: Cast, radius: i64, u: i64, v: i64) -> u32 {
+    if u >= radius || v >= radius { return c.strength(0.0 - (std.num.min(u, v).to_f64() + 0.5)) }
+    let r = radius.to_f64()
+    let (dx, dy) = (r - (u.to_f64() + 0.5), r - (v.to_f64() + 0.5))
+    c.strength((dx * dx + dy * dy).sqrt() - r)
+}
+
+/// The shadow `over` throws, but not where that covers it whole.
+pub fn shadow(mut t: scootkit.tile.Tile, over: Card, cast: Cast, color: scootkit.tile.Color) {
+    if cast.alpha == 0 || over.empty() { return }
+    let (top, bottom) = (over.y.lo + cast.down, over.y.hi + cast.down)
+    let (from, to) = (std.num.max(over.x.lo - cast.blur, t.span.lo), std.num.min(over.x.hi + cast.blur, t.span.hi))
+    for y in std.num.max(top - cast.blur, 0)..std.num.min(bottom + cast.blur, t.height) {
+        let v = std.num.min(y - top, bottom - 1 - y)
+        let hidden = over.whole(y)
+        // Between the corners a row near the edge is all one shade.
+        let even: Option<u32> = if v < over.radius { .Some(cast.strength(0.0 - (v.to_f64() + 0.5))) } else { .None }
+        let x = from
+        while x < to {
+            if x >= hidden.lo && x < hidden.hi {
+                x = hidden.hi
+                continue
+            }
+            let u = std.num.min(x - over.x.lo, over.x.hi - 1 - x)
+            let alpha = if even is .Some(a) && u >= over.radius { a } else { cast.inside(over.radius, u, v) }
+            t.blend(x, y, alpha, color)
+            x += 1
+        }
+    }
+}
+
+/// `a` moved `toward` of 255 of the way to `b`.
+pub fn mix(a: scootkit.tile.Color, b: scootkit.tile.Color, toward: u32) -> scootkit.tile.Color {
+    scootkit.tile.Color { r: between(a.r, b.r, toward), g: between(a.g, b.g, toward), b: between(a.b, b.b, toward) }
+}
+
+priv fn between(from: u8, to: u8, toward: u32) -> u8 { ((from.to_u32() * (255 - toward) + to.to_u32() * toward + 127) / 255).to_u8() }
+
+/// A fill from one color at the top to another at the bottom.
+@derive(Copy, Eq)
+pub struct Fill {
+    pub top: scootkit.tile.Color
+    pub bottom: scootkit.tile.Color
+}
+
+pub fn even(color: scootkit.tile.Color) -> Fill { Fill { top: color, bottom: color } }
+
+/// Lighter at the top of a dark color, darker at the bottom of a light one.
+pub fn slope(color: scootkit.tile.Color) -> Fill {
+    // A contrast of 11 with black is half the light of white.
+    if scootkit.hue.contrast(color, BLACK) < 11.0 { Fill { top: mix(color, WHITE, 26), bottom: color } } else { Fill { top: color, bottom: mix(color, BLACK, 20) } }
+}
+
+priv fn Fill.row(f: Fill, row: i64, rows: i64) -> scootkit.tile.Color {
+    if f.top == f.bottom { f.top } else { mix(f.top, f.bottom, std.num.min((row * 2 + 1) * 255 / (rows * 2), 255).to_u32()) }
+}
+
+/// Lays `fill` over `c` at `alpha` of 255.
+pub fn lay(mut t: scootkit.tile.Tile, c: Card, fill: Fill, alpha: u32) {
+    if c.empty() { return }
+    for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
+        let color = fill.row(y - c.y.lo, c.y.hi - c.y.lo)
+        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
+    }
+}
+
+priv fn share(a: u32, b: u32) -> u32 { (a * b + 127) / 255 }
+
+/// A line `width` wide just inside the edge of `c`.
+pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.tile.Color, alpha: u32) {
+    if c.empty() || alpha == 0 { return }
+    let hole = c.within(std.num.min(width, std.num.min((c.x.hi - c.x.lo + 1) / 2, (c.y.hi - c.y.lo + 1) / 2)))
+    for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
+        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) {
+            let (all, gone) = (c.covers(x, y), hole.covers(x, y))
+            if all > gone { t.blend(x, y, share(all - gone, alpha), color) }
+        }
+    }
+}
+
+/// Light on the first row inside a line `width` wide, fading out where the
+/// corners turn away.
+pub fn edge_light(mut t: scootkit.tile.Tile, around: Card, width: i64, color: scootkit.tile.Color, alpha: u32) {
+    let c = around.within(width)
+    if c.empty() || alpha == 0 { return }
+    for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) {
+        let side = std.num.min(x - c.x.lo, c.x.hi - 1 - x)
+        let ramp = if side >= c.radius { 255 } else { std.num.min((side * 2 + 1) * 255 / (c.radius * 2), 255).to_u32() }
+        t.blend(x, c.y.lo, share(share(c.covers(x, c.y.lo), ramp), alpha), color)
+    }
+}
+
+/// Keeps column `x` of the tile in `into`, for `put_back`.
+pub fn sample(t: scootkit.tile.Tile, x: i64, mut into: Vec<u32>) {
+    into.clear()
+    let at = std.num.max(std.num.min(x, t.span.hi - 1), t.span.lo)
+    for y in 0..t.height { into.push(t.pixel(at, y)) }
+}
+
+/// Puts rows kept by `sample` back in the shape `c`, over what was drawn since.
+pub fn put_back(mut t: scootkit.tile.Tile, c: Card, rows: [u32]) {
+    for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
+        let pixel = rows[y.to_u64()]
+        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) {
+            let covers = c.covers(x, y)
+            let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+            for i: u64 in 0..4 {
+                let (new, old) = (pixel >> (i * 8).to_u32() & 0xff, t.pixels[at + i].to_u32())
+                t.pixels[at + i] = ((new * covers + old * (255 - covers) + 127) / 255).to_u8()
+            }
+        }
+    }
+}
+
+/// Clears the whole tile.
+pub fn clear(mut t: scootkit.tile.Tile) {
+    let size = t.pixels.len()
+    t.pixels.clear()
+    t.pixels.resize_u8(size, 0)
+}

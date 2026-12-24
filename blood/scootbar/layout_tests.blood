@@ -1,0 +1,107 @@
+namespace scootbar.layout
+
+/// Items from sections and widths.
+priv fn row(all: [(Section, i64)]) -> Vec<Item> {
+    let items: Vec<Item> = []
+    for (section, width) in all { items.push(Item { section, width }) }
+    items
+}
+
+priv fn at(items: [Item], n: u64, lo: i64, hi: i64) -> bool { items[n].span.lo == lo && items[n].span.hi == hi }
+
+priv fn is_at(s: scootkit.tile.Span, lo: i64, hi: i64) -> bool { s.lo == lo && s.hi == hi }
+
+test "sections sit at the ends and in the middle" {
+    let items = row([(.Left, 30), (.Center, 20), (.Right, 10), (.Right, 15)])
+    items[2].around = 3
+    let g = arrange(mut items, Plan { spacing: 2, edge: 5, width: 210 })
+    assert at(items, 0, 5, 35) && at(items, 1, 95, 115) && at(items, 2, 175, 185) && at(items, 3, 190, 205)
+    assert is_at(g[0], 0, 210) && is_at(g[1], 0, 0)
+}
+
+test "a crowded bar cuts the right, never overlaps" {
+    let items = row([(.Left, 80), (.Center, 50), (.Right, 60)])
+    let _ = arrange(mut items, Plan { width: 100 })
+    assert items[0].span.hi == 80 && at(items, 1, 80, 80) && at(items, 2, 80, 100)
+}
+
+test "a left section past the middle pushes the center along" {
+    let items = row([(.Left, 60), (.Center, 30)])
+    let g = arrange(mut items, Plan { form: .Islands, width: 100 })
+    assert at(items, 1, 60, 90) && is_at(g[0], 0, 60) && is_at(g[1], 60, 90)
+}
+
+test "each section is a capsule with room at its ends" {
+    let items = row([(.Left, 10), (.Left, 20), (.Center, 30), (.Right, 40)])
+    let g = arrange(mut items, Plan { form: .Islands, spacing: 5, edge: 6, width: 1000 })
+    assert at(items, 0, 6, 16) && at(items, 1, 21, 41) && at(items, 2, 485, 515) && at(items, 3, 954, 994)
+    assert is_at(g[0], 0, 47) && is_at(g[1], 479, 521) && is_at(g[2], 948, 1000)
+    let none = row([(.Left, 10), (.Center, 0), (.Right, 40)])
+    let h = arrange(mut none, Plan { form: .Islands, edge: 6, width: 1000 })
+    assert is_at(h[1], 0, 0)
+}
+
+test "one island holds the sections in order, apart, in the middle" {
+    let items = row([(.Left, 10), (.Left, 20), (.Center, 30), (.Right, 40)])
+    let g = arrange(mut items, Plan { form: .Island, spacing: 5, edge: 6, apart: 12, width: 1001 })
+    assert is_at(g[0], 430, 571) && at(items, 0, 436, 446) && at(items, 1, 451, 471) && at(items, 2, 483, 513) && at(items, 3, 525, 565)
+    let gone = row([(.Left, 10), (.Center, 0), (.Right, 40)])
+    let h = arrange(mut gone, Plan { form: .Island, apart: 12, width: 100 })
+    assert is_at(h[0], 19, 81) && at(gone, 0, 19, 29) && at(gone, 2, 41, 81)
+    let wide = row([(.Left, 60), (.Center, 60), (.Right, 60)])
+    let i = arrange(mut wide, Plan { form: .Island, edge: 4, apart: 12, width: 100 })
+    assert is_at(i[0], 0, 100) && at(wide, 0, 4, 64) && at(wide, 1, 76, 100) && at(wide, 2, 100, 100)
+    let empty = row([(.Left, 0)])
+    assert is_at(arrange(mut empty, Plan { form: .Island, edge: 6, width: 100 })[0], 0, 0)
+}
+
+test "a surface wider than its bar moves everything in it" {
+    let items = row([(.Left, 10), (.Right, 40)])
+    let g = arrange(mut items, Plan { form: .Islands, width: 100, from: 7 })
+    assert at(items, 0, 7, 17) && at(items, 1, 67, 107) && is_at(g[0], 7, 17) && is_at(g[1], 0, 0) && is_at(g[2], 67, 107)
+}
+
+test "lines stand in the middle of the gaps that are marked" {
+    let items = row([(.Left, 10), (.Left, 0), (.Left, 10), (.Left, 10), (.Right, 10)])
+    items[1].marked = true
+    items[4].marked = true
+    let _ = arrange(mut items, Plan { spacing: 6, width: 100 })
+    let out: Vec<scootkit.tile.Span> = []
+    // The mark before one that shows nothing counts for the next.
+    lines(items, 2, false, mut out)
+    assert out.len() == 1 && is_at(out[0], 12, 14)
+    lines(items, 2, true, mut out)
+    assert out.len() == 2 && is_at(out[1], 65, 67)
+    lines(items, 9, false, mut out)
+    assert out.len() == 1 && is_at(out[0], 10, 16)
+    lines(items, 0, true, mut out)
+    assert out.len() == 0
+}
+
+/// Whatever is in the bar: in order, on its ground, inside the bar.
+test "nothing overlaps or leaves its ground" {
+    verify.property(seed: 11, trials: 3000) { mut t =>
+        let items: Vec<Item> = []
+        let sections: [Section; 3] = [.Left, .Center, .Right]
+        for s in sections {
+            for _ in 0..t.pick(4) { items.push(Item { section: s, width: if t.pick(4) == 0 { 0 } else { t.uint_span(1, 90).to_i64() }, around: t.pick(5).to_i64() }) }
+        }
+        let forms: [scootbar.chrome.Form; 3] = [.Span, .Islands, .Island]
+        let plan = Plan { form: forms[t.pick(3)], width: t.uint_span(1, 500).to_i64(), spacing: t.pick(9).to_i64(), edge: t.pick(20).to_i64(), apart: t.pick(20).to_i64(), from: t.pick(30).to_i64() }
+        let grounds = arrange(mut items, plan)
+        let pen = plan.from
+        for i in items {
+            if i.span.hi <= i.span.lo { continue }
+            if i.span.lo < pen || i.span.hi > plan.from + plan.width || i.span.hi - i.span.lo > i.width { return false }
+            pen = i.span.hi
+            if !grounds.any({ g => i.span.lo >= g.lo && i.span.hi <= g.hi }) { return false }
+        }
+        let end = plan.from
+        for g in grounds {
+            if g.hi <= g.lo { continue }
+            if g.lo < end || g.hi > plan.from + plan.width { return false }
+            end = g.hi
+        }
+        true
+    }
+}

@@ -1,0 +1,93 @@
+/// Where the workspaces' numbers are and the pill behind the active one, in
+/// device pixels from the module's left edge.
+namespace scootbar.pill
+
+/// What the shape depends on: the numbers as drawn, their size and the room.
+@derive(Copy)
+pub struct Row {
+    pub em: f32
+    /// The module's padding and the pill's inset.
+    pub pad: i64
+    pub inset: i64
+    pub height: i64
+    pub shape: scootbar.style.Shape
+}
+
+@derive(Copy, Eq)
+pub struct Pill {
+    pub x: scootkit.tile.Span
+    pub y: scootkit.tile.Span
+}
+
+pub fn Row.of(o: scootbar.screen.Screen, look: scootbar.style.Look) -> Row {
+    Row { em: o.em(), pad: o.device(look.padding), inset: o.device(look.pill_inset), height: o.device_height, shape: look.pill }
+}
+
+/// Inset from the bar's edges, but as tall as the text.
+pub fn rows(text: scootkit.font.Text, em: f32, inset: i64, height: i64) -> scootkit.tile.Span {
+    let by = std.num.min(inset, std.num.max(height - text.line(em), 0) / 2)
+    scootkit.tile.Span { lo: by, hi: height - by }
+}
+
+/// The pill behind number `active` of `label`, in a module `width` wide. A
+/// circle or square is at least as wide as it is tall, but never covers a
+/// neighbor's number.
+pub fn Row.pill(r: Row, text: scootkit.font.Text, label: [u8], active: Option<u64>, width: i64) -> Option<Pill> {
+    let .Some(n) = active else { return .None }
+    let .Some(at) = scootbar.spaces.item(text, label, r.em, r.pad, n) else { return .None }
+    let lo = std.num.max(at.lo - r.pad / 2, 0)
+    let hi = std.num.min(at.hi + r.pad / 2, width)
+    if hi <= lo { return .None }
+    let y = rows(text, r.em, r.inset, r.height)
+    if r.shape.wide() {
+        let left: i64 = 0
+        if n > 0 && scootbar.spaces.item(text, label, r.em, r.pad, n - 1) is .Some(before) { left = before.hi }
+        let right = width
+        if scootbar.spaces.item(text, label, r.em, r.pad, n + 1) is .Some(after) { right = std.num.min(after.lo, width) }
+        left = std.num.min(lo, left)
+        right = std.num.max(hi, right)
+        let want = std.num.min(std.num.max(hi - lo, y.hi - y.lo), right - left)
+        if want > hi - lo {
+            let from = std.num.max(left, std.num.min((lo + hi) / 2 - want / 2, right - want))
+            return .Some(Pill { x: scootkit.tile.Span { lo: from, hi: from + want }, y })
+        }
+    }
+    .Some(Pill { x: scootkit.tile.Span { lo, hi }, y })
+}
+
+/// How much wider than its text the module is, so that a circle or square
+/// fits in it.
+pub fn Row.room(r: Row, text: scootkit.font.Text, label: [u8], active: Option<u64>) -> i64 {
+    if !r.shape.wide() { return 0 }
+    let .Some(n) = active else { return 0 }
+    let .Some(at) = scootbar.spaces.item(text, label, r.em, 0, n) else { return 0 }
+    let y = rows(text, r.em, r.inset, r.height)
+    std.num.max(y.hi - y.lo - (at.hi - at.lo), 0)
+}
+
+/// Which of `count` numbers is at `x`; the padding between two is shared.
+pub fn Row.hit(r: Row, text: scootkit.font.Text, label: [u8], count: u64, x: i64) -> Option<u64> {
+    for i in 0..count {
+        if scootbar.spaces.item(text, label, r.em, r.pad, i) is .Some(at) && x >= at.lo - r.pad / 2 && x < at.hi + r.pad / 2 { return .Some(i) }
+    }
+    .None
+}
+
+/// The line under number `active`, at the foot of where its pill would be.
+pub fn Row.underline(r: Row, text: scootkit.font.Text, label: [u8], active: u64, width: i64, thick: i64) -> Pill {
+    let y = rows(text, r.em, r.inset, r.height)
+    let at = scootbar.spaces.item(text, label, r.em, r.pad, active) ?? scootkit.tile.Span { lo: 0, hi: 0 }
+    let lo = std.num.max(at.lo - r.pad / 4, 0)
+    Pill { x: scootkit.tile.Span { lo, hi: std.num.max(std.num.min(at.hi + r.pad / 4, width), lo) }, y: scootkit.tile.Span { lo: y.hi - std.num.min(thick, y.hi - y.lo), hi: y.hi } }
+}
+
+/// Dot `n` of `label`, `gap` between two: as tall as the text, or as wide as
+/// there is room for.
+pub fn Row.dot(r: Row, text: scootkit.font.Text, label: [u8], n: u64, gap: i64) -> Option<Pill> {
+    let .Some(at) = scootbar.spaces.item(text, label, r.em, r.pad, n) else { return .None }
+    let y = rows(text, r.em, r.inset, r.height)
+    let side = std.num.max(std.num.min(text.line(r.em), at.hi - at.lo + gap), 1)
+    let lo = std.num.max(at.lo / 2 + at.hi / 2 - side / 2, 0)
+    let top = std.num.max(y.lo / 2 + y.hi / 2 - side / 2, 0)
+    .Some(Pill { x: scootkit.tile.Span { lo, hi: lo + side }, y: scootkit.tile.Span { lo: top, hi: top + side } })
+}

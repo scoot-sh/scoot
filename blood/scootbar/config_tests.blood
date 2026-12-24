@@ -32,15 +32,11 @@ test "a file defines modules, places them and binds what they do" {
     let names = ""
     for p in c.places { names.push("${c.name(p.module)} ") }
     assert names == "menu clock said load "
-    assert c.look.around[BUILT] == 7 && !c.customs[1].show_text && c.customs[2].json && c.customs[2].command.len() == 3 && c.on_low[0] == "low"
-    let quit = c.bound(TIME, CLICK) ?? 99
-    assert c.binds[quit].does == .Quit && c.bound(TIME, RIGHT) is .None && c.tinted(TIME) && !c.tinted(POWER)
-    let up = c.bound(SPACES, UP) ?? 99
-    assert c.binds[up].does == .Act && c.binds[up].action == "activate" && c.binds[up].arg is .Some(2)
-    let next = c.bound(SPACES, MIDDLE) ?? 99
-    assert c.binds[next].action == "next" && c.binds[next].arg is .None && c.bound(SPACES, DOWN) is .None
-    let run = c.bound(BUILT, RIGHT) ?? 99
-    assert c.binds[run].does == .Run && c.binds[run].argv.len() == 3 && c.binds[run].argv[2] == "a b"
+    assert c.around.at(.Custom(0)) == 7 && !c.customs[1].show_text && c.customs[2].json && c.customs[2].command.len() == 3 && c.on_low[0] == "low"
+    assert c.binds[c.bound(.Clock, .Click) ?? 99].does == .Quit && c.bound(.Clock, .RightClick) is .None && c.tinted(.Clock) && !c.tinted(.Battery)
+    assert c.binds[c.bound(.Workspaces, .ScrollUp) ?? 99].does == .Act("activate", .Some(2))
+    assert c.binds[c.bound(.Workspaces, .MiddleClick) ?? 99].does == .Act("next", .None) && c.bound(.Workspaces, .ScrollDown) is .None
+    assert c.binds[c.bound(.Custom(0), .RightClick) ?? 99].does == .Run(["foot", "-e", "a b"])
 }
 
 test "what cannot be is refused by its key" {
@@ -78,7 +74,7 @@ test "the network's icons, commands and interface" {
         on-click = "connect 2"
         """))?
     let n = c.network
-    assert n.interface == "wlan0" && !n.show_ssid && !n.show_text && n.menu.len() == 2 && n.connect.len() == 0 && c.look.around[NET] == 3
+    assert n.interface == "wlan0" && !n.show_ssid && !n.show_text && n.menu.len() == 2 && n.connect.len() == 0 && c.around.at(.Network) == 3
     assert n.icon.glyph == 0x61 && n.wired.glyph == 0x62 && n.tunnel.art == 6 && n.offline.glyph == 0x64 && n.wifi[3] == 0x34
     let cases: [(str, str); 8] = [
         ("interface = ''", "interface"), ("interface = 'sixteen-letters-'", "interface"), ("menu-command = ['a', '']", "menu-command"), ("connect-command = 'a'", "connect-command"),
@@ -88,8 +84,12 @@ test "the network's icons, commands and interface" {
 }
 
 test "each module's actions are its own" {
-    assert takes(SPACES, "activate") is .Some(true) && takes(SPACES, "next") is .Some(false) && takes(SPACES, "raise") is .None
-    assert takes(TIME, "") is .None && takes(BUILT, "next") is .None && takes(VOLUME, "set#") is .None && actions(LIGHT) == "raise lower set"
+    let m: scootbar.module.Module = .Workspaces
+    assert m.takes("activate") is .Some(true) && m.takes("next") is .Some(false) && m.takes("raise") is .None
+    let others: [(scootbar.module.Module, str); 3] = [(.Clock, ""), (.Custom(0), "next"), (.Volume, "set#")]
+    for (other, action) in others { assert other.takes(action) is .None }
+    let light: scootbar.module.Module = .Brightness
+    assert light.actions() == "raise lower set"
 }
 
 test "any file of modules and bindings is taken or refused with a reason" {
@@ -97,14 +97,14 @@ test "any file of modules and bindings is taken or refused with a reason" {
         let d = scootbar.noise_tests.bent(mut t, OWN, "[]{}\"'=#.,-_0189abenox\n ")
         try {
             let c = parse(d)?
-            c.places.len() <= COUNT && c.customs.len() <= scootbar.custom.MAX && !c.binds.any({ b => b.does == .Run && b.argv.len() == 0 || b.module >= BUILT + c.customs.len() })
+            c.places.len() <= scootbar.module.COUNT && c.customs.len() <= scootbar.custom.MAX && !c.binds.any({ b => b.does is .Run(argv) && argv.len() == 0 || b.module is .Custom(i) && i >= c.customs.len() })
         } catch { Refused { why } => why.len() > 0 }
     }
 }
 
 test "a bell takes a margin and bindings, and nothing it would show" {
     let c = parse(std.bytes.of_str("left = ['b']\n[bell.b]\nmargin = 2\non-click = { exec = ['true'] }"))?
-    assert c.customs.len() == 1 && c.customs[0].kind is .Bell && c.look.around[BUILT] == 2 && c.bound(BUILT, CLICK) is .Some(_) && c.bound(BUILT, RIGHT) is .None
+    assert c.customs.len() == 1 && c.customs[0].kind is .Bell && c.around.at(.Custom(0)) == 2 && c.bound(.Custom(0), .Click) is .Some(_) && c.bound(.Custom(0), .RightClick) is .None
     assert c.bell != c.moon && c.bell != scootbar.view.NO_ART && c.moon != scootbar.view.NO_ART
     for key in ["text", "icon", "icon-path", "show-text", "placeholder", "command", "format"] {
         let refused = try {
@@ -114,7 +114,7 @@ test "a bell takes a margin and bindings, and nothing it would show" {
         assert refused
     }
     let own = built_in()
-    assert own.customs[0].name == "notifications" && own.places.any({ p => p.module == BUILT && p.section == .Right })
+    assert own.customs[0].name == "notifications" && own.places.any({ p => p.module == .Custom(0) && p.section == .Right })
 }
 
 /// The config; a refused one says why where its font goes.
@@ -155,16 +155,129 @@ test "what only changes how the bar looks starts no module again" {
 }
 
 test "the power menu takes rows, a glyph and a command for each" {
-    let c = parse(std.bytes.of_str("left = [\"power\"]\n[power]\nmargin = 4\nrows = [\"suspend\", \"lock\"]\nicon-reboot = \"r\"\nlock-command = [\"a\", \"b\"]\npoweroff-command = [\"c\"]\non-click = \"poweroff\"")) catch { _ => Config { look: Look {}, places: [], font: "refused", format: "" } }
-    assert c.font == "" && c.look.around[EXIT] == 4
+    let c = parse(std.bytes.of_str("left = [\"power\"]\n[power]\nmargin = 4\nrows = [\"suspend\", \"lock\"]\nicon-reboot = \"r\"\nlock-command = [\"a\", \"b\"]\npoweroff-command = [\"c\"]\non-click = \"poweroff\"")) catch { Refused { .. } => Config { places: [], font: "refused", format: "" } }
+    assert c.font == "" && c.around.at(.Power) == 4
     assert c.power.hidden == [false, true, false, true, true] && c.power.icons == [0, 0, 0, 0x72, 0]
     assert c.power.commands == [["a", "b"], [], [], [], ["c"]]
     // With no icon of its own it wears the bar's, so that it can be seen.
     assert c.power.icon == 0 && c.power.art != scootbar.view.NO_ART
-    assert c.binds.len() == 1 && c.binds[0].module == EXIT && c.binds[0].action == "poweroff"
+    assert c.binds.len() == 1 && c.binds[0] == Bind { module: .Power, trigger: .Click, does: .Act("poweroff", .None) }
     let own = taken("left = ['power']\n[power]\nicon = 'P'")
     assert own.power.icon == 0x50 && own.power.art == scootbar.view.NO_ART
     for bad in ["rows = ['hibernate']", "rows = 'lock'", "icon = 'ab'", "icon-lock = ''", "lock-command = []", "lock-command = 'a'", "hibernate-command = ['a']", "on-click = 'lock 1'", "icon = 'P'\nicon-path = 'M0 0H1V1z'"] {
         assert taken("[power]\n${bad}").font != ""
     }
+}
+
+test "an empty file is the plain bar, not the built-in one" {
+    let c = parse(b"")?
+    assert c.look.alpha == 255 && c.look.radius == 0 && c.stand.margin[0] == 0 && c.look.pill == .Square
+    assert c.places.len() == 1 && c.places[0] == Place { module: .Clock, section: .Center }
+    assert built_in().stand.follow_gap
+}
+
+test "every key lands where it should" {
+    let c = parse(std.bytes.of_str("""
+        right = ["clock", "workspaces"]
+        [bar]
+        edge = "bottom"
+        layer = "overlay"
+        exclusive = false
+        height = 40
+        margin = "1,2,3"
+        radius = 20
+        opacity = 0.5
+        font = "/f.ttf"
+        font-size = 16
+        padding = 4
+        spacing = 5
+        [colors]
+        background = "#010203"
+        foreground = "#aAbBcC"
+        accent = "#ffffff"
+        [clock]
+        format = "%H:%M:%S"
+        margin = 6
+        [battery]
+        warn-below = 30
+        urgent-below = 5
+        batteries = "first"
+        icon = ["a", "b", "c", "d", "é"]
+        show-text = false
+        [volume]
+        step = 2
+        max-volume = 150
+        icon-path = "M0 0H1V1z"
+        [microphone]
+        icon = "m"
+        [brightness]
+        device = "panel"
+        step = 7
+        icon = ["a", "b", "c", "d"]
+        show-text = false
+        [window-title]
+        show-app-id = true
+        app-dot = false
+        icon = "w"
+        show-text = false
+        max-width = 99
+        placeholder = "-"
+        allow-close = true
+        [minimap]
+        max-width = 80
+        show-empty = false
+        stack = false
+        active-color = "#040506"
+        pill-inset = 3
+        app-colors = false
+        [workspaces]
+        pill-shape = "square"
+        pill-radius = 7
+        pill-inset = 8
+        item-gap = 2
+        disc = false
+        """))?
+    let (l, s) = (c.look.clone(), c.stand)
+    assert s.bottom && s.layer == 3 && !s.exclusive && s.height == 40 && l.radius == 20 && l.alpha == 128
+    assert s.margin == [1, 2, 3, 2] && s.font_size == 16 && l.padding == 4 && l.spacing == 5
+    assert l.background.b == 3 && l.foreground.r == 0xaa && l.accent.g == 255
+    assert l.pill == .Square && l.pill_radius == Option<i64>.Some(7) && l.pill_inset == 8 && l.item_gap == 2 && l.disc == Option<bool>.Some(false)
+    assert c.battery.warn == 30 && c.battery.urgent == 5 && c.battery.first && c.battery.icons[4] == 0xe9 && !c.battery.show_text
+    assert c.volume.step == 2 && c.volume.most == 150 && c.volume.art == 6 && c.microphone.icon == 0x6d && c.around.at(.Clock) == 6
+    assert c.light.device == "panel" && c.light.step == 7 && c.light.icons.len() == 4 && !c.light.show_text
+    assert c.title.show_app && !c.title.dot && c.title.icon == 0x77 && !c.title.show_text && c.title.max_width == 99 && c.title.placeholder == "-" && c.title.close
+    assert c.map.width == 80 && !c.map.show_empty && !c.map.stack && c.map.active is .Some(own) && own.b == 6 && c.map.inset == 3 && !c.map.app_colors
+    assert c.font == "/f.ttf" && c.format == "%H:%M:%S"
+    assert c.places.len() == 2 && c.places[0].module == .Clock && c.places[1].section == .Right
+}
+
+test "a bad file names its key" {
+    let cases: [(str, str); 25] = [
+        ("[brightness]\ndevice = \"a/b\"", "'brightness.device': takes a backlight name"),
+        ("[brightness]\nicon = \"a\"\nicon-path = \"M0 0H1V1z\"", "'brightness.icon-path'"),
+        ("[brightness]\nicon = [\"a\"]", "'brightness.icon': takes one glyph, or four"),
+        ("[window-title]\nmax-width = 0", "'window-title.max-width'"),
+        ("[minimap]\nmax-width = 15", "'minimap.max-width'"),
+        ("[minimap]\nactive-color = 3", "'minimap.active-color'"),
+        ("[battery]\nwarn-below = 5", "'battery.warn-below': takes at least urgent-below (10)"),
+        ("[battery]\nicon = [\"a\"]", "'battery.icon'"),
+        ("[battery]\nicon = \"a\"\nicon-path = \"M0 0H1V1z\"", "'battery.icon-path': a battery shows one icon"),
+        ("[volume]\nmax-volume = 99", "'volume.max-volume'"),
+        ("[microphone]\nicon-path = \"L\"", "'microphone.icon-path': not usable SVG path data: at byte 0: path data starts with M or m"),
+        ("[bar]\nheigth = 3", "'bar.heigth'"),
+        ("[bar]\nheight = 0", "'bar.height'"),
+        ("[bar]\nheight = \"3\"", "'bar.height'"),
+        ("[bar]\nradius = 15", "'bar.radius'"),
+        ("[bar]\nopacity = 1.1", "'bar.opacity'"),
+        ("[bar]\nopacity = nan", "'bar.opacity'"),
+        ("[bar]\nmargin = \"1,2,3,4,5\"", "'bar.margin'"),
+        ("[bar]\nmargin = -1", "'bar.margin'"),
+        ("[colors]\naccent = \"red\"", "'colors.accent'"),
+        ("[clock]\nformat = \"%Q\"", "'clock.format'"),
+        ("left = [\"looks\"]", "'left': no module"),
+        ("left = [\"clock\"]\nright = [\"clock\"]", "'right': `clock` is placed twice"),
+        ("[battery]\nstep = 1", "'battery.step'"),
+        ("[bar\n", "line 1"),
+    ]
+    for (text, want) in cases { assert why_not(text).starts_with(want) }
 }

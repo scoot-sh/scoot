@@ -1,0 +1,94 @@
+namespace scootbar.pointer
+
+test "a click is a press and a release on one module" {
+    let p = Pointer.new()
+    p.press(LEFT, .Some(.Clock))
+    assert p.release(LEFT, .Some(.Clock)) == Option<(scootbar.module.Module, scootbar.module.Trigger)>.Some((.Clock, .Click))
+    p.press(LEFT + 1, .Some(.Clock))
+    assert p.release(LEFT + 1, .Some(.Tray)) is .None && p.release(LEFT + 1, .Some(.Clock)) is .None
+    p.press(LEFT + 2, .Some(.Custom(3)))
+    p.enter(9, 4)
+    assert p.release(LEFT + 2, .Some(.Custom(3))) is .None && p.over == 9 && p.at == 4
+    // The side buttons are nobody's.
+    p.press(LEFT + 3, .Some(.Clock))
+    assert p.release(LEFT + 3, .Some(.Clock)) is .None
+}
+
+/// What the rules say of a whole run of presses: a click is one button down
+/// alone and up again, on one module, with no other press between.
+priv struct Model { held: u32, alone: bool, last: u32, on: Option<scootbar.module.Module> }
+
+test "in any order, only a button alone clicks, and only where it went down" {
+    let places: [Option<scootbar.module.Module>; 4] = [.None, .Some(.Clock), .Some(.Volume), .Some(.Custom(0))]
+    verify.property(seed: 11, trials: 2000) { mut t =>
+        let p = Pointer.new()
+        let m = Model { held: 0, alone: false, last: 9, on: .None }
+        for _ in 0..t.uint_span(1, 30) {
+            let which = t.pick(3).to_u32()
+            let bit: u32 = 1 << which
+            let under = places[t.pick(4)]
+            match t.pick(5) {
+                0 | 1 => {
+                    m.alone = m.held == 0
+                    m.on = under
+                    m.last = which
+                    m.held |= bit
+                    p.press(LEFT + which, under)
+                }
+                2 | 3 => {
+                    m.held &= 7 ^ bit
+                    let clicks = which == m.last && m.alone && m.on is .Some(_) && m.on == under
+                    if which == m.last { m.alone = false }
+                    let got = p.release(LEFT + which, under)
+                    if clicks != (got is .Some(_)) { return false }
+                    if got is .Some((module, _)) && Option<scootbar.module.Module>.Some(module) != under { return false }
+                }
+                _ => {
+                    p.enter(1, 0)
+                    m = Model { held: 0, alone: false, last: m.last, on: .None }
+                }
+            }
+        }
+        true
+    }
+}
+
+test "notches add up, a turn back starts afresh, and a wheel beats a touchpad" {
+    let p = Pointer.new()
+    p.turned(60)
+    assert p.scrolled() == 0
+    p.turned(60)
+    assert p.scrolled() == 1 && p.scrolled() == 0
+    p.turned(100)
+    let _ = p.scrolled()
+    p.turned(-20)
+    assert p.scrolled() == 0
+    p.turned(-100)
+    assert p.scrolled() == -1
+    p.slid(15 * 256)
+    assert p.scrolled() == 1
+    p.slid(15 * 256)
+    p.turned(-120)
+    assert p.scrolled() == -1
+    p.turned(119)
+    let _ = p.scrolled()
+    p.lifted()
+    p.turned(1)
+    assert p.scrolled() == 0
+    p.turned(100_000_000)
+    assert p.scrolled() == MAX_STEPS
+}
+
+test "however a scroll is cut into frames, no notch is lost or made up" {
+    verify.property(seed: 12, trials: 1000) { mut t =>
+        let p = Pointer.new()
+        let (sum, steps): (i64, i64) = (0, 0)
+        for _ in 0..t.uint_span(1, 40) {
+            let by = t.pick(200).to_i64() + 1
+            sum += by
+            p.turned(by)
+            steps += p.scrolled()
+        }
+        steps == sum / 120
+    }
+}

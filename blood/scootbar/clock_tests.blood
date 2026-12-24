@@ -1,0 +1,71 @@
+namespace scootbar.clock
+
+priv fn shown(now: i64, offset: i64, format: str) -> str {
+    let out: Vec<u8> = []
+    Clock.at(now, offset, "CET", 60).write(format, mut out)
+    out.to_str() ?? "?"
+}
+
+test "midnight and noon read as twelve" {
+    assert shown(0, 0, DEFAULT) == "12:00 am"
+    assert shown(43_200, 0, DEFAULT) == "12:00 pm"
+    assert shown(43_200 + 3_660, 0, DEFAULT) == "1:01 pm"
+}
+
+test "an offset moves the day, before 1970 too" {
+    assert shown(0, -3_600, DEFAULT) == "11:00 pm"
+    assert shown(-60, 0, "%a %F %P") == "Wed 1969-12-31 pm"
+    assert Clock.at(-1, 0, "", 60).next == 0
+}
+
+test "a zone off the minute moves the boundary with it" {
+    let c = Clock.at(100, 30, "", 60)
+    assert c.start == 90 && c.next == 150
+}
+
+test "every specifier" {
+    // Saturday 7 February 2026, 09:05:03 UTC, seen from an hour east.
+    let at: i64 = 1_770_455_103
+    let cases: [(str, str); 14] = [
+        ("%H %I %k %l", "10 10 10 10"),
+        ("%M:%S", "05:03"),
+        ("%p %P", "AM am"),
+        ("%a %A", "Sat Saturday"),
+        ("%b %h %B", "Feb Feb February"),
+        ("%d|%e|%-d|%_d|%0e", "07| 7|7| 7|07"),
+        ("%m %-m %j %-j", "02 2 038 38"),
+        ("%y %Y", "26 2026"),
+        ("%u %w", "6 6"),
+        ("%z", "+0100"),
+        ("%Z|%-Z", "CET|CET"),
+        ("%R %T", "10:05 10:05:03"),
+        ("%F %D", "2026-02-07 02/07/26"),
+        ("100%% é", "100% é"),
+    ]
+    for (format, want) in cases {
+        assert wrong(format) is .None
+        assert shown(at, 3_600, format) == want
+    }
+    assert shown(at, 3_600, "%e %b") == "7 Feb" && shown(at, 3_600, "%_e") == " 7"
+    assert shown(at, -12_600, "%z") == "-0330"
+}
+
+test "a zone is asked about now, and the alarm is for the next minute" {
+    provide { std.sys.Host, scootkit.sys.Sys } {
+        provide { std.sys.Env = std.sys.Env.Test, std.sys.Clock = std.sys.Clock.Test } {
+            std.sys.Env.Test.set("TZ", "EST5EDT,M3.2.0,M11.1.0")
+            let home = zone.Zone.open()
+            // 1 July 2026, 20 seconds past midnight in London.
+            std.sys.Clock.Test.advance(std.time.Duration { ns: 1_782_864_020_000_000_000 })
+            let c = Clock.read(-1, "%H:%M %Z", home)
+            let out: Vec<u8> = []
+            c.write("%H:%M %Z", mut out)
+            assert out.to_str()? == "20:00 EDT" && c.next == 1_782_864_060
+        }
+    }
+}
+
+test "a format is checked when it is read" {
+    for bad in ["", "%", "%-", "%Q", "%-R", "a\nb"] { assert wrong(bad) is .Some(_) }
+    assert seconds("%T") && seconds("x %-S") && !seconds("%%S %M")
+}

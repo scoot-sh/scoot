@@ -1,0 +1,75 @@
+namespace scootbar.screen
+
+priv fn some() -> Screen {
+    let o = Screen.new(3, 1, 4)
+    o.label.push_str("1 2   12")
+    for (handle, number) in [(100u32, 1u64), (200, 2), (300, 12)] { o.spaces.push(scootbar.spaces.Shown { handle, number }) }
+    o.active = .Some(1)
+    o
+}
+
+test "a workspace is found by its number, its place or from the active one" {
+    let o = some()
+    let cases: [(str, Option<i64>, i64, Option<u32>); 9] = [
+        ("activate", .Some(12), 1, .Some(300)), ("activate", .Some(2), 1, .None), ("activate-position", .Some(1), 1, .Some(100)),
+        ("next", .None, 1, .Some(300)), ("next", .None, 32, .Some(300)), ("previous", .None, 1, .Some(100)), ("previous", .None, 9, .Some(100)),
+        ("next", .None, 0, .Some(300)), ("activate-position", .Some(2), 1, .None),
+    ]
+    for (action, arg, steps, want) in cases {
+        let (to, why) = o.space(action, arg, steps)
+        assert to == want && why == ""
+    }
+    for (action, arg) in [("activate", Option<i64>.None), ("activate", .Some(3)), ("activate", .Some(-1)), ("activate-position", .Some(0)), ("activate-position", .Some(4)), ("next", .Some(1)), ("raise", .None)] {
+        let (to, why) = o.space(action, arg, 1)
+        assert to is .None && why != ""
+    }
+}
+
+test "the scale is the finest the compositor named, within bounds" {
+    let o = some()
+    assert o.scale120() == 120
+    o.preferred = 2
+    assert o.scale120() == 240
+    o.fraction = 150
+    assert o.scale120() == 150
+    // A fraction behind the output's own whole scale is not in yet.
+    o.scale = 3
+    assert o.scale120() == 360
+    o.fraction = 100_000
+    assert o.scale120() == 1920
+    o.fraction = 0
+    o.preferred = 99
+    assert o.scale120() == 16 * 120
+}
+
+test "an output takes what its own table says, and only what could start" {
+    let c = scootbar.config.parse(std.bytes.of_str("left = ['clock', 'volume']\noutputs = ['A', 'B']\n[output.'A']\nright = ['tray', 'clock']\nheight = 40")) ?? scootbar.config.built_in()
+    let missing = scootbar.module.Set.none()
+    missing.add(.Volume)
+    let o = some()
+    o.settle(c, missing)
+    assert !o.chosen
+    o.title.push_str("A")
+    o.settle(c, missing)
+    assert o.chosen && o.stand.height == 40 && o.places.len() == 2 && o.slot(.Clock) == Option<u64>.Some(1) && o.places[1].section == .Right && o.items.len() == 2
+    o.title.clear()
+    o.title.push_str("B")
+    o.settle(c, missing)
+    assert o.chosen && o.stand.height == 28 && o.places.len() == 1 && o.slot(.Tray) is .None && o.items.len() == 1
+}
+
+test "news marks the modules that are here, and a tint two at most" {
+    let o = some()
+    o.places.push(scootbar.config.Place { module: .Clock, section: .Left })
+    let news = scootbar.module.Set.none()
+    news.add(.Volume)
+    let before = o.now
+    o.hear(news)
+    assert !o.dirty && !before.differs(o.now, .Volume)
+    news.add(.Clock)
+    o.hear(news)
+    assert o.dirty && before.differs(o.now, .Clock)
+    let lit = o.now
+    lit.lit = .Some(.Volume)
+    assert o.now.differs(lit, .Volume) && !o.now.differs(lit, .Clock)
+}

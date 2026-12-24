@@ -12,9 +12,14 @@ const PATIENCE: u64 = 30_000
 /// Whether the bar has popups to show a tray menu in.
 const POPUPS: bool = false
 
-const MEDIA: u64 = scootbar.config.MEDIA
-const BLUETOOTH: u64 = scootbar.config.BLUETOOTH
-const TRAY: u64 = scootbar.config.TRAY
+/// The modules that live here.
+@derive(Copy, Eq)
+pub enum Who { Media, Bluetooth, Tray }
+
+pub fn Who.module(w: Who) -> scootbar.module.Module { match w { .Media => .Media, .Bluetooth => .Bluetooth, .Tray => .Tray } }
+
+/// Which of them `m` is, if one.
+pub fn who(m: scootbar.module.Module) -> Option<Who> { match m { .Media => .Some(.Media), .Bluetooth => .Some(.Bluetooth), .Tray => .Some(.Tray), _ => .None } }
 
 /// A bus called, and whose it is.
 priv struct Bus {
@@ -34,7 +39,7 @@ pub struct Buses {
     pub bluetooth: scootbar.bluetooth.Bluetooth
     pub tray: scootbar.tray.Tray = scootbar.tray.Tray {}
     /// Which are in the bar.
-    priv placed: [bool; 3] = [false; 3]
+    priv placed: scootbar.module.Set = scootbar.module.Set.none()
     /// Rings for the soonest of what they want to be woken for.
     priv alarm: i32 = -1
     priv set: Option<u64> = .None
@@ -44,25 +49,26 @@ pub struct Buses {
     priv places: Vec<str> = []
 }
 
-pub fn is_here(m: u64) -> bool { m == MEDIA || m == BLUETOOTH || m == TRAY }
+priv fn Buses.has(b: Buses, w: Who) -> bool { b.placed.has(w.module()) }
 
-/// Calls the buses the `placed` ones need, given in the order media,
-/// bluetooth, tray.
-pub fn Buses.open(placed: [bool; 3], c: scootbar.config.Config) -> Buses needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+/// Calls the buses the placed ones need.
+pub fn Buses.open(c: scootbar.config.Config) -> Buses needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let b = Buses.off()
-    b.placed = placed
+    let all: [Who; 3] = [.Media, .Bluetooth, .Tray]
+    for w in all { if c.placed(w.module()) { b.placed.add(w.module()) } }
+    let (media, tray) = (b.has(.Media), b.has(.Tray))
     b.media.prefer = c.media.player.clone()
-    if placed[0] || placed[2] {
+    if media || tray {
         let address = dbus.session_bus(std.bytes.of_str(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? ""), std.bytes.of_str(std.os.env("XDG_RUNTIME_DIR") ?? ""))
         if address is .Unusable {
-            for (here, name) in [(placed[0], "media"), (placed[2], "tray")] {
+            for (here, name) in [(media, "media"), (tray, "tray")] {
                 if here { say(name, "DBUS_SESSION_BUS_ADDRESS names no dialable transport (tcp and autolaunch are not dialled); no ${name}") }
             }
         }
         b.buses.push(Bus { link: dbus.Link.open(address, MOST), system: false })
     }
-    if placed[1] { b.buses.push(Bus { link: dbus.Link.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), MOST), system: true }) }
-    if placed[2] { b.places = scootbar.tray_theme.places() }
+    if b.has(.Bluetooth) { b.buses.push(Bus { link: dbus.Link.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), MOST), system: true }) }
+    if tray { b.places = scootbar.tray_theme.places() }
     for i in 0..b.buses.len() { b.miss(i) }
     if b.buses.len() > 0 { b.alarm = scootkit.sys.alarm() ?? -1 }
     b
@@ -95,10 +101,9 @@ pub fn Buses.source(b: Buses, i: u64) -> (i32, i16, Source) {
     (fd, events, .Bus(i / 3, part))
 }
 
-/// Acts on `source`, which is ready. Returns which modules are to be drawn:
-/// media, bluetooth, tray.
-pub fn Buses.ready(mut b: Buses, source: Source) -> [bool; 3] needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    let new: [bool; 3] = [false; 3]
+/// Acts on `source`, which is ready. Returns which modules are to be drawn.
+pub fn Buses.ready(mut b: Buses, source: Source) -> scootbar.module.Set needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let new = scootbar.module.Set.none()
     match source {
         .Menu => { let _ = b.menu.over(false) }
         .Bus(i, part) => b.turn(i, .Some(part), mut new)
@@ -115,26 +120,26 @@ pub fn Buses.ready(mut b: Buses, source: Source) -> [bool; 3] needs { std.sys.Fs
 }
 
 /// Hears bus `i`, for `part` of its link or because it is time.
-priv fn Buses.turn(mut b: Buses, i: u64, part: Option<dbus.Part>, mut new: [bool; 3]) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+priv fn Buses.turn(mut b: Buses, i: u64, part: Option<dbus.Part>, mut new: scootbar.module.Set) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     b.buses[i].link.ready(part)
     let lost = b.hear(i)
     if lost || part == Option<dbus.Part>.Some(.Socket) || part == Option<dbus.Part>.Some(.Timer) { b.miss(i) }
     let now = b.buses[i].link.conn.now
     if b.buses[i].system {
-        if b.bluetooth.settle(now, lost) { new[1] = true }
+        if b.bluetooth.settle(now, lost) { new.add(.Bluetooth) }
         return
     }
-    if b.placed[0] && b.media.settle(now, lost) { new[0] = true }
+    if b.has(.Media) && b.media.settle(now, lost) { new.add(.Media) }
     // An empty tray looks the same without a bus.
-    if b.placed[2] && b.tray.settle(now, lost) { new[2] = true }
+    if b.has(.Tray) && b.tray.settle(now, lost) { new.add(.Tray) }
 }
 
 /// Takes in all there is on bus `i`, and sends what comes of it. True if the
 /// bus was lost.
 priv fn Buses.hear(mut b: Buses, i: u64) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let system = b.buses[i].system
-    let tray = !system && b.placed[2]
-    let media = !system && b.placed[0]
+    let tray = !system && b.has(.Tray)
+    let media = !system && b.has(.Media)
     loop {
         let .Some(e) = b.buses[i].link.conn.next() else { break }
         if e.what is .Ready {
@@ -186,7 +191,7 @@ priv fn Buses.miss(mut b: Buses, i: u64) needs { std.os.Libc } {
     b.buses[i].skipped = l.conn.skipped
     let gone = l.socket < 0
     if gone && !b.buses[i].missed {
-        for (here, name) in [(b.placed[0] && !b.buses[i].system, "media"), (b.buses[i].system, "bluetooth"), (b.placed[2] && !b.buses[i].system, "tray")] {
+        for (here, name) in [(b.has(.Media) && !b.buses[i].system, "media"), (b.buses[i].system, "bluetooth"), (b.has(.Tray) && !b.buses[i].system, "tray")] {
             if here { say(name, "no ${if b.buses[i].system { "system" } else { "session" }} bus (${l.why}); waiting for one") }
         }
     }
@@ -214,23 +219,24 @@ priv fn Buses.arm(mut b: Buses) needs { scootkit.sys.Sys, dbus.sys.Sys } {
     scootkit.sys.ring(b.alarm, (std.num.max(at, now) - now) * 1_000_000) ?? ()
 }
 
-/// Whether bus `i` is there to ask.
-priv fn Buses.of(b: Buses, m: u64) -> Option<u64> { b.buses.find_index { x => x.system == (m == BLUETOOTH) } }
-
-/// Runs an action of module `m`. Returns why not.
-pub fn Buses.act(mut b: Buses, m: u64, action: str, arg: Option<i64>, steps: i64, c: scootbar.config.Config) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    let .Some(i) = b.of(m) else { return "no bus to call on" }
+/// Runs an action of module `w`. Returns why not.
+pub fn Buses.act(mut b: Buses, w: Who, action: str, arg: Option<i64>, steps: i64, c: scootbar.config.Config) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let .Some(i) = b.buses.find_index({ x => x.system == (w == .Bluetooth) }) else { return "no bus to call on" }
     b.buses[i].link.conn.now = dbus.sys.now_ms()
     // What it writes goes out with the loop's next turn.
-    if m == MEDIA { return b.media.act(mut b.buses[i].link.conn, action, arg) }
-    if m == TRAY {
-        let why = b.tray.act(mut b.buses[i].link.conn, action, arg, steps.to_u32(), c.tray, POPUPS)
-        b.arm()
-        return why
+    match w {
+        .Media => b.media.act(mut b.buses[i].link.conn, action, arg)
+        .Tray => {
+            let why = b.tray.act(mut b.buses[i].link.conn, action, arg, steps.to_u32(), c.tray, POPUPS)
+            b.arm()
+            why
+        }
+        .Bluetooth => {
+            if arg is .Some(_) { return "takes no number" }
+            if action == "menu" { return b.open_menu(c.bluetooth.menu, b.buses[i].link.conn.live()) }
+            if action == "toggle" { b.bluetooth.toggle(mut b.buses[i].link.conn) } else { "no such action" }
+        }
     }
-    if arg is .Some(_) { return "takes no number" }
-    if action == "menu" { return b.open_menu(c.bluetooth.menu, b.buses[i].link.conn.live()) }
-    if action == "toggle" { b.bluetooth.toggle(mut b.buses[i].link.conn) } else { "no such action" }
 }
 
 /// Runs the command that lets one pick a device. One at a time.
@@ -244,28 +250,34 @@ priv fn Buses.open_menu(mut b: Buses, argv: [str], live: bool) -> str needs { st
     ""
 }
 
-/// What `trigger` does to module `m` when the config says nothing: an action
+/// What `trigger` does to module `w` when the config says nothing: an action
 /// and its number, or "". `x` is where, from its first pixel, and `side` an
 /// icon's.
-pub fn Buses.by_itself(b: Buses, m: u64, trigger: u64, x: i64, side: i64) -> (str, Option<i64>) {
-    if m == MEDIA {
-        if b.media.selected() is .None { return ("", .None) }
-        if trigger == scootbar.config.CLICK { return ("play-pause", .None) }
-        return (if trigger == scootbar.config.RIGHT || trigger == scootbar.config.DOWN { "next" } else { "previous" }, .None)
+pub fn Buses.by_itself(b: Buses, w: Who, trigger: scootbar.module.Trigger, x: i64, side: i64) -> (str, Option<i64>) {
+    match w {
+        .Media => {
+            if b.media.selected() is .None { return ("", .None) }
+            (match trigger { .Click => "play-pause", .RightClick | .ScrollDown => "next", .MiddleClick | .ScrollUp => "previous" }, .None)
+        }
+        .Bluetooth => (if trigger == .Click && b.bluetooth.adapters.len() > 0 { "toggle" } else { "" }, .None)
+        .Tray => {
+            let .Some(i) = b.tray.at(x, side) else { return ("", .None) }
+            let action = match trigger {
+                .Click => if b.tray.items[i].is_menu { "menu" } else { "activate" }
+                .RightClick => "menu"
+                .MiddleClick => "secondary"
+                .ScrollUp => "wheel-up"
+                .ScrollDown => "wheel-down"
+            }
+            (action, .Some(i.to_i64()))
+        }
     }
-    if m == BLUETOOTH { return (if trigger == scootbar.config.CLICK && b.bluetooth.adapters.len() > 0 { "toggle" } else { "" }, .None) }
-    let .Some(i) = b.tray.at(x, side) else { return ("", .None) }
-    let action = if trigger == scootbar.config.CLICK { if b.tray.items[i].is_menu { "menu" } else { "activate" } }
-        else if trigger == scootbar.config.RIGHT { "menu" }
-        else if trigger == scootbar.config.MIDDLE { "secondary" }
-        else if trigger == scootbar.config.UP { "wheel-up" } else { "wheel-down" }
-    (action, .Some(i.to_i64()))
 }
 
-pub fn Buses.show(b: Buses, m: u64, c: scootbar.config.Config, mut v: scootbar.view.View) {
-    if m == MEDIA { b.media.show(c.media, mut v) } else if m == BLUETOOTH { b.bluetooth.show(c.bluetooth, mut v) } else { b.tray.show(mut v) }
+pub fn Buses.show(b: Buses, w: Who, c: scootbar.config.Config, mut v: scootbar.view.View) {
+    match w { .Media => b.media.show(c.media, mut v), .Bluetooth => b.bluetooth.show(c.bluetooth, mut v), .Tray => b.tray.show(mut v) }
 }
 
-pub fn Buses.value(b: Buses, m: u64, mut out: Vec<u8>) {
-    if m == MEDIA { b.media.value(mut out) } else if m == BLUETOOTH { b.bluetooth.value(mut out) } else { b.tray.value(mut out) }
+pub fn Buses.value(b: Buses, w: Who, mut out: Vec<u8>) {
+    match w { .Media => b.media.value(mut out), .Bluetooth => b.bluetooth.value(mut out), .Tray => b.tray.value(mut out) }
 }

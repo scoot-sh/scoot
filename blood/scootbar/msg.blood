@@ -11,48 +11,91 @@ pub fn request(args: [str]) -> str fails { Wrong } {
     out.push_str("{\"protocol\":1,\"type\":")
     scootkit.text.quote(mut out, std.bytes.of_str(name))
     let used: u64 = 1
-    if name == "query" {
-        if args.len() > 1 {
+    match name {
+        "layout" | "version" | "hide" | "show" | "toggle" | "kill" => {}
+        "query" => if args.len() > 1 {
             member(mut out, "id", args[1])
             used = 2
         }
-    } else if name == "subscribe" {
-        out.push_str(",\"events\":[")
-        for i in 1..args.len() {
-            if i > 1 { out.push_byte(',') }
-            scootkit.text.quote(mut out, std.bytes.of_str(args[i]))
-        }
-        out.push_byte(']')
-        used = args.len()
-    } else if name == "set" {
-        if args.len() < 3 { fail Wrong { why: "msg set: takes a module and a JSON value" } }
-        // One value and no more: it goes into the request as it is.
-        let _ = try { std.json.Doc.parse(args[2])? } catch { std.json.Bad { at, .. } => fail Wrong { why: "the value is not JSON: at byte ${at}" } }
-        member(mut out, "id", args[1])
-        out.push_str(",\"value\":")
-        for c in std.bytes.of_str(args[2]) { out.push_byte(if c == '\n' || c == '\r' { ' ' } else { c }) }
-        used = 3
-    } else if name == "invoke" {
-        if args.len() < 3 { fail Wrong { why: "msg invoke: takes a module and an action" } }
-        member(mut out, "id", args[1])
-        member(mut out, "action", args[2])
-        used = 3
-        while used < args.len() {
-            if args[used] == "--output" && used + 1 < args.len() {
-                member(mut out, "output", args[used + 1])
-                used += 2
-            } else {
-                let n = std.num.parse_i64(args[used]) catch { _ => fail Wrong { why: "msg invoke: unexpected argument `${args[used]}`" } }
-                out.push_str(",\"arg\":${n}")
-                used += 1
+        "subscribe" => {
+            out.push_str(",\"events\":[")
+            for i in 1..args.len() {
+                if i > 1 { out.push_byte(',') }
+                scootkit.text.quote(mut out, std.bytes.of_str(args[i]))
             }
+            out.push_byte(']')
+            used = args.len()
         }
-    } else if !(name == "layout" || name == "version" || name == "reload" || name == "hide" || name == "show" || name == "toggle" || name == "kill") {
-        fail Wrong { why: "msg: unknown command `${name}` (see scootbar --help)" }
+        // Its own verb: a daemon that does not know it must not read the whole
+        // file instead.
+        "reload" => if args.len() > 1 && args[1] == "--look" {
+            out.clear()
+            out.push_str("{\"protocol\":1,\"type\":\"reload-look\"")
+            used = 2
+        }
+        "set" => {
+            if args.len() < 3 { fail Wrong { why: "msg set: takes a module and a JSON value" } }
+            // One value and no more: it goes into the request as it is.
+            let _ = try { std.json.Doc.parse(args[2])? } catch { std.json.Bad { at, .. } => fail Wrong { why: "the value is not JSON: at byte ${at}" } }
+            member(mut out, "id", args[1])
+            out.push_str(",\"value\":")
+            for c in std.bytes.of_str(args[2]) { out.push_byte(if c == '\n' || c == '\r' { ' ' } else { c }) }
+            used = 3
+        }
+        "invoke" => used = invoke(args, mut out)?
+        "toast" => used = toast(args, mut out)?
+        _ => fail Wrong { why: "msg: unknown command `${name}` (see scootbar --help)" }
     }
     if used < args.len() { fail Wrong { why: "msg ${name}: unexpected argument `${args[used]}`" } }
     out.push_str("}\n")
     out.to_str() ?? ""
+}
+
+/// Writes the rest of an `invoke`; says how many words it took.
+priv fn invoke(args: [str], mut out: Vec<u8>) -> u64 fails { Wrong } {
+    if args.len() < 3 { fail Wrong { why: "msg invoke: takes a module and an action" } }
+    member(mut out, "id", args[1])
+    member(mut out, "action", args[2])
+    let used: u64 = 3
+    while used < args.len() {
+        if args[used] == "--output" && used + 1 < args.len() {
+            member(mut out, "output", args[used + 1])
+            used += 2
+        } else {
+            let n = std.num.parse_i64(args[used]) catch { _ => fail Wrong { why: "msg invoke: unexpected argument `${args[used]}`" } }
+            out.push_str(",\"arg\":${n}")
+            used += 1
+        }
+    }
+    used
+}
+
+/// The same for a `toast`.
+priv fn toast(args: [str], mut out: Vec<u8>) -> u64 fails { Wrong } {
+    if args.len() < 2 { fail Wrong { why: "`scootbar msg toast` needs a source module id (see scootbar --help)" } }
+    if args.len() < 3 { fail Wrong { why: "`scootbar msg toast SOURCE` needs a whole-number value (see scootbar --help)" } }
+    let value = number(args[2], 0, 0xffff_ffff) ?? -1
+    if value < 0 { fail Wrong { why: "`${args[2]}` is not a whole-number toast value (`scootbar msg toast SOURCE VALUE`)" } }
+    let (max, muted): (Option<i64>, bool) = (.None, false)
+    let used: u64 = 3
+    while used < args.len() {
+        if args[used] == "--muted" && !muted {
+            muted = true
+            used += 1
+        } else if args[used] == "--max" && max is .None && used + 1 < args.len() {
+            max = number(args[used + 1], 1, scootbar.request.MOST_TOAST.to_i64())
+            if max is .None { fail Wrong { why: "`--max` takes a whole number from 1 to ${scootbar.request.MOST_TOAST}, not `${args[used + 1]}`" } }
+            used += 2
+        } else { fail Wrong { why: "msg toast: unexpected argument `${args[used]}`" } }
+    }
+    member(mut out, "source", args[1])
+    out.push_str(",\"value\":${value},\"max\":${max ?? 100},\"muted\":${muted}")
+    used
+}
+
+priv fn number(said: str, lo: i64, hi: i64) -> Option<i64> {
+    let n = std.num.parse_i64(said) catch { _ => return .None }
+    if n >= lo && n <= hi { .Some(n) } else { .None }
 }
 
 priv fn member(mut out: Vec<u8>, key: str, value: str) {
@@ -99,7 +142,7 @@ priv fn talk(name: str, line: str) needs { std.sys.Env, std.sys.Stdio, std.os.Li
         let _ = call.next_line(30_000)?
         return
     }
-    if name == "invoke" || name == "set" { return }
+    if name == "invoke" || name == "set" || name == "toast" { return }
     std.sys.Stdio.write_out("${reply}\n")?
     if name != "subscribe" { return }
     while call.next_line(-1)? is .Some(event) { std.sys.Stdio.write_out("${event}\n")? }
@@ -122,5 +165,11 @@ test "the words become the protocol's line" {
     assert asked(["query", "a\"b"]) == "{\"protocol\":1,\"type\":\"query\",\"id\":\"a\\\"b\"}\n"
     assert asked(["invoke", "workspaces", "activate", "2", "--output", "DP-1"]) == "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"workspaces\",\"action\":\"activate\",\"arg\":2,\"output\":\"DP-1\"}\n"
     assert asked(["subscribe", "module"]) == "{\"protocol\":1,\"type\":\"subscribe\",\"events\":[\"module\"]}\n"
+    assert asked(["reload"]) == "{\"protocol\":1,\"type\":\"reload\"}\n" && asked(["reload", "--look"]) == "{\"protocol\":1,\"type\":\"reload-look\"}\n"
+    assert asked(["toast", "volume", "40"]) == "{\"protocol\":1,\"type\":\"toast\",\"source\":\"volume\",\"value\":40,\"max\":100,\"muted\":false}\n"
+    assert asked(["toast", "volume", "4", "--muted", "--max", "9"]).ends_with(",\"value\":4,\"max\":9,\"muted\":true}\n")
+    for bad in ["toast", "toast a", "toast a -1", "toast a x", "toast a 4294967296", "toast a 1 --max", "toast a 1 --max 0", "toast a 1 --muted --muted", "reload --look x"] {
+        assert asked(bad.split(" ")) == "refused"
+    }
     assert asked(["reload", "now"]) == "refused" && asked(["dance"]) == "refused" && asked([]) == "refused"
 }

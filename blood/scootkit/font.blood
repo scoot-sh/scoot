@@ -374,8 +374,11 @@ pub fn Area.line(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f3
         let d = if down { to - from } else { from - to }
         let xa = ax + (from - ay) * slope
         let xb = ax + (to - ay) * slope
-        let lo = std.f32.max(std.f32.min(xa, xb), 0.0)
-        let run = std.f32.abs(xb - xa)
+        // What is beside the square counts as its edge: the winding it adds
+        // still reaches all to its right.
+        let width = (a.stride - 2).to_f32()
+        let lo = std.f32.clamp(std.f32.min(xa, xb), 0.0, width)
+        let run = std.f32.clamp(std.f32.max(xa, xb), 0.0, width) - lo
         let base = row.to_u64() * a.stride
         let cell = lo.floor().to_u64()
         if run < 0.0001 {

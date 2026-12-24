@@ -1,0 +1,135 @@
+/// The bar's end of the Wayland connection: which object each id is, and the
+/// globals bound.
+namespace scootbar.link
+
+/// What an object made here is.
+@derive(Copy, Eq)
+pub enum Kind {
+    Free
+    Dead
+    Display
+    Registry
+    Started
+    Retry
+    Output
+    Surface
+    Layer
+    Fraction
+    Buffer
+    Seat
+    Pointer
+    Manager
+    Windows
+    /// The window list, once told to stop: until it says so, it still tells.
+    Leaving
+    Other
+}
+
+@derive(Copy)
+pub struct Object {
+    pub kind: Kind
+    /// The `wl_output` it belongs to, if to one.
+    pub owner: u32 = 0
+}
+
+pub struct Link {
+    pub wire: scootkit.wire.Wire
+    priv objects: Vec<Object>
+    priv free: Vec<u32> = []
+    priv registry: u32 = 0
+    /// The globals bound; 0 for one that is not there.
+    pub compositor: u32 = 0
+    pub shm: u32 = 0
+    pub layers: u32 = 0
+    pub viewporter: u32 = 0
+    pub fractions: u32 = 0
+    pub seat: u32 = 0
+    pub manager: u32 = 0
+    /// The window list, and the global it is bound from when it is wanted.
+    pub toplevels: u32 = 0
+    pub offered: u32 = 0
+    pub offered_version: u32 = 0
+}
+
+pub fn Link.new(socket: i32) -> Link { Link { wire: scootkit.wire.Wire.new(socket), objects: [Object { kind: .Free }, Object { kind: .Display }] } }
+
+/// Asks for the globals, and to be told once they are all in.
+pub fn Link.greet(mut l: Link) {
+    l.registry = l.id(.Registry, 0)
+    l.wire.begin(1, 1)
+    l.wire.uint(l.registry)
+    l.wire.end()
+    l.sync(.Started, 0)
+}
+
+pub fn Link.id(mut l: Link, kind: Kind, owner: u32) -> u32 {
+    if l.free.try_pop() is .Some(id) {
+        l.objects[id.to_u64()] = Object { kind, owner }
+        return id
+    }
+    l.objects.push(Object { kind, owner })
+    (l.objects.len() - 1).to_u32()
+}
+
+/// What `id` is; nothing, for one never given out.
+pub fn Link.object(l: Link, id: u32) -> Object { if id.to_u64() < l.objects.len() { l.objects[id.to_u64()] } else { Object { kind: .Free } } }
+
+/// Ends an object's life here; its id is reused once the compositor says so.
+pub fn Link.drop(mut l: Link, id: u32, opcode: u32) {
+    if id == 0 { return }
+    l.wire.call(id, opcode)
+    l.turn(id, .Dead)
+}
+
+/// Makes `id` another `kind`, without a word to the compositor.
+pub fn Link.turn(mut l: Link, id: u32, kind: Kind) { l.objects[id.to_u64()] = Object { kind } }
+
+/// The compositor has forgotten `id`.
+pub fn Link.freed(mut l: Link, id: u32) {
+    if id.to_u64() >= l.objects.len() { return }
+    l.turn(id, .Free)
+    l.free.push(id)
+}
+
+/// Has the compositor answer with `kind` once it has done all asked so far.
+pub fn Link.sync(mut l: Link, kind: Kind, owner: u32) {
+    let id = l.id(kind, owner)
+    l.wire.begin(1, 0)
+    l.wire.uint(id)
+    l.wire.end()
+}
+
+/// Binds the global that `e` offers.
+pub fn Link.bind(mut l: Link, e: scootkit.wire.Event, kind: Kind, version: u32) -> u32 {
+    let offered = l.wire.word(e, l.wire.after(e, 1))
+    // The interface is echoed as it was offered, its NUL left to `text`.
+    let interface = l.wire.bytes(e, 1).to_vec()
+    l.bind_as(l.wire.word(e, 0), interface.view_range(0, std.num.max(interface.len(), 1) - 1), std.num.min(offered, version), kind)
+}
+
+priv fn Link.bind_as(mut l: Link, name: u32, interface: [u8], version: u32, kind: Kind) -> u32 {
+    let id = l.id(kind, 0)
+    l.wire.begin(l.registry, 0)
+    l.wire.uint(name)
+    l.wire.text(interface)
+    l.wire.uint(version)
+    l.wire.uint(id)
+    l.wire.end()
+    // An output is its own owner.
+    if kind == .Output { l.objects[id.to_u64()].owner = id }
+    id
+}
+
+/// Binds the window list if it is `wanted`, or tells it to stop. True if it
+/// was told so.
+pub fn Link.follow_windows(mut l: Link, wanted: bool) -> bool {
+    if wanted && l.toplevels == 0 && l.offered != 0 {
+        l.toplevels = l.bind_as(l.offered, b"zwlr_foreign_toplevel_manager_v1", std.num.min(l.offered_version, 3), .Windows)
+    } else if !wanted && l.toplevels != 0 {
+        l.wire.call(l.toplevels, 0)
+        l.turn(l.toplevels, .Leaving)
+        l.toplevels = 0
+        return true
+    }
+    false
+}

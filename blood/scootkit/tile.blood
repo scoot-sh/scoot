@@ -74,14 +74,30 @@ priv fn Ground.pixel(g: Ground, x: i64, y: i64, height: i64) -> u32 {
 
 /// Lays the ground under everything.
 pub fn Tile.background(mut t: Tile, g: Ground) {
-    let whole = shade(g.color, g.alpha)
-    let at: u64 = 0
-    for y in 0..t.height {
-        let turns = reach(y, t.height, g.radius) >= 0.0
-        for x in t.span.lo..t.span.hi {
-            t.pixels.put_u32_le(at, if turns && (x < g.radius || x >= g.width - g.radius) { g.pixel(x, y, t.height) } else { whole })
-            at += 4
+    t.fill(shade(g.color, g.alpha))
+    // Then the corners, where the strip has any.
+    let wide = t.span.hi - t.span.lo
+    for (lo, hi) in [(t.span.lo, std.num.min(g.radius, t.span.hi)), (std.num.max(g.width - g.radius, t.span.lo), t.span.hi)] {
+        if hi <= lo { continue }
+        for y in 0..t.height {
+            if reach(y, t.height, g.radius) < 0.0 { continue }
+            for x in lo..hi { t.pixels.put_u32_le(((y * wide + x - t.span.lo) * 4).to_u64(), g.pixel(x, y, t.height)) }
         }
+    }
+}
+
+/// Makes every pixel `pixel`: most of what a bar paints, so four at a time.
+pub fn Tile.fill(mut t: Tile, pixel: u32) {
+    let four = std.simd.u32x4.splat(pixel)
+    let size = t.pixels.len()
+    let at: u64 = 0
+    while size - at >= 16 {
+        std.simd.u32x4.store(four, mut t.pixels, at)
+        at += 16
+    }
+    while size - at >= 4 {
+        t.pixels.put_u32_le(at, pixel)
+        at += 4
     }
 }
 
@@ -125,7 +141,7 @@ pub fn Tile.pill(mut t: Tile, x: Span, y: Span, radius: i64, color: Color) { t.r
 priv fn round_by(x: Span, y: Span, radius: i64) -> i64 { std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
 
 /// How much of pixel `px`, `py` a rounded shape covers.
-priv fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
+pub fn covered(px: i64, py: i64, x: Span, y: Span, r: i64) -> u32 {
     if px < x.lo || px >= x.hi || py < y.lo || py >= y.hi { return 0 }
     if r == 0 { return 255 }
     let (dx, dy) = (reach(px - x.lo, x.hi - x.lo, r), reach(py - y.lo, y.hi - y.lo, r))
@@ -182,6 +198,18 @@ test "a strip paints what the whole bar would have there" {
         for x: i64 in 7..31 { if whole.pixel(x, y) != part.pixel(x, y) { same = false } }
     }
     assert same
+}
+
+test "a ground is the same pixel by pixel, whatever strip it is laid in" {
+    for (width, height, radius) in [(41i64, 9i64, 4i64), (30, 8, 0), (13, 20, 6), (7, 7, 3), (9, 10, 9)] {
+        let g = Ground { width, radius, color: Color { r: 200, g: 30, b: 46 }, alpha: 219 }
+        for (lo, hi) in [(0i64, width), (1, width - 1), (2, 3), (width - 2, width)] {
+            let t = Tile.new()
+            t.aim(Span { lo, hi }, height)
+            t.background(g)
+            for y in 0..height { for x in lo..hi { assert t.pixel(x, y) == g.pixel(x, y, height) } }
+        }
+    }
 }
 
 test "a ring is its shape less a smaller one" {

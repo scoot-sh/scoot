@@ -1,0 +1,56 @@
+namespace scootbar.request
+
+priv fn asked(text: str) -> Request fails { Wrong } {
+    let doc = try { std.json.Doc.parse(text)? } catch { std.json.Bad { .. } => fail Wrong { why: "not JSON" } }
+    read(doc.root())?
+}
+
+priv fn why(rest: str) -> str {
+    try {
+        let _ = asked("{\"protocol\":1,${rest}}")?
+        ""
+    } catch { Wrong { why } => why }
+}
+
+test "each request is read for what it is" {
+    let cases: [(str, Request); 14] = [
+        ("\"type\":\"query\"", .Query(.None)), ("\"type\":\"query\",\"id\":\"clock\"", .Query(.Some("clock"))), ("\"type\":\"layout\"", .Layout),
+        ("\"type\":\"reload\"", .Reload), ("\"type\":\"reload\",\"scope\":\"look\"", .ReloadLook(.None)), ("\"type\":\"reload\",\"scope\":null", .Reload),
+        ("\"type\":\"highlight-window\"", .Highlight(0, scootkit.hue.NONE)), ("\"type\":\"highlight-window\",\"window\":7,\"hue\":725", .Highlight(7, 5)),
+        ("\"type\":\"subscribe\",\"events\":[]", .Subscribe(3)), ("\"type\":\"subscribe\",\"events\":[\"output\",\"output\"]", .Subscribe(2)),
+        ("\"type\":\"set\",\"id\":\"a\",\"value\":null", .Set("a")),
+        ("\"type\":\"invoke\",\"id\":\"a\",\"action\":\"b\",\"arg\":-3,\"output\":\"X\"", .Invoke(Invoke { id: "a", action: "b", arg: .Some(-3), output: .Some("X") })),
+        ("\"type\":\"toast\",\"source\":\"volume\",\"value\":250", .Toast(Toast { source: "volume", value: 250, max: 100, muted: false })),
+        ("\"type\":\"toast\",\"source\":\"v\",\"value\":0,\"max\":1000,\"muted\":true", .Toast(Toast { source: "v", value: 0, max: 1000, muted: true })),
+    ]
+    for (text, want) in cases { assert asked("{\"protocol\":1,${text}}")? == want }
+}
+
+test "what is wrong is said of the field it is in" {
+    let cases: [(str, str); 15] = [
+        ("\"id\":1", "request has no `type`"), ("\"type\":\"dance\"", "unknown request `dance`"), ("\"type\":\"reload\",\"scope\":\"all\"", "unknown reload scope `all` (the scopes are: look)"),
+        ("\"type\":\"set\",\"value\":1", "`set` and `invoke` need an `id`"), ("\"type\":\"set\",\"id\":\"a\"", "`set` needs a `value`"), ("\"type\":\"invoke\",\"id\":\"a\"", "`invoke` needs an `action`"),
+        ("\"type\":\"invoke\",\"id\":\"a\",\"action\":\"b\",\"arg\":2147483648", "`arg` takes a whole number"),
+        ("\"type\":\"toast\",\"value\":1", "`toast` needs a `source`"), ("\"type\":\"toast\",\"source\":\"a\"", "`toast`'s `value` takes a whole number"), ("\"type\":\"toast\",\"source\":\"a\",\"value\":-1", "`toast`'s `value`"),
+        ("\"type\":\"toast\",\"source\":\"a\",\"value\":1,\"max\":0", "`toast`'s `max` takes a whole number, 1 to 1000"), ("\"type\":\"toast\",\"source\":\"a\",\"value\":1,\"max\":1001", "`toast`'s `max`"),
+        ("\"type\":\"reload-look\",\"fade-ms\":60001", "`fade-ms` takes a whole number of milliseconds, 0 to 60000"),
+        ("\"type\":\"subscribe\",\"events\":[\"module\",\"x\"]", "unknown event kind `x`"), ("\"type\":\"highlight-window\",\"hue\":-1", "`highlight-window`'s `hue`"),
+    ]
+    for (text, want) in cases { assert why(text).starts_with(want) }
+    assert (try { let _ = asked("{\"protocol\":2,\"type\":\"query\"}")?; "" } catch { Wrong { why } => why }) == "protocol mismatch: the request speaks 2, this daemon speaks 1"
+    assert (try { let _ = asked("[1]")?; "" } catch { Wrong { why } => why }) == "a request is one JSON object"
+}
+
+const GOOD: str = "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"clock\",\"action\":\"click\",\"arg\":2,\"value\":[1,\"x\"],\"max\":3,\"source\":\"a\",\"events\":[\"module\"],\"window\":4,\"hue\":5,\"fade-ms\":6}"
+
+test "any damaged request is read or refused with a reason" {
+    let kinds: [str; 8] = ["invoke", "set", "toast", "subscribe", "highlight-window", "reload-look", "query", "reload"]
+    verify.property(seed: 41, trials: 3000) { mut t =>
+        let text = GOOD.replace("invoke", kinds[t.pick(8)])
+        let d = std.text.from_utf8_lossy(scootbar.noise_tests.bent(mut t, text, "{}[]\",:0189-.eEtrufalsn \\"))
+        try {
+            let _ = asked(d)?
+            true
+        } catch { Wrong { why } => why.len() > 0 }
+    }
+}

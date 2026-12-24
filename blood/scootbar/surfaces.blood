@@ -1,0 +1,298 @@
+/// The bars' surfaces and what is drawn on them: made, placed, painted where
+/// something changed, and taken away.
+namespace scootbar.bar
+
+/// Puts a bar on output `n`, if it is to have one and has none.
+pub fn Bar.surface(mut b: Bar, n: u64) {
+    if b.screens[n].surface != 0 || b.hidden || !b.screens[n].chosen { return }
+    let output = b.screens[n].id
+    let surface = b.link.id(.Surface, output)
+    b.link.wire.begin(b.link.compositor, 0)
+    b.link.wire.uint(surface)
+    b.link.wire.end()
+    b.screens[n].surface = surface
+    if b.link.viewporter != 0 {
+        b.screens[n].viewport = b.of_surface(b.link.viewporter, .Other, 0, surface)
+        if b.link.fractions != 0 { b.screens[n].fractional = b.of_surface(b.link.fractions, .Fraction, output, surface) }
+    }
+    let layer = b.link.id(.Layer, output)
+    b.link.wire.begin(b.link.layers, 0)
+    b.link.wire.uint(layer)
+    b.link.wire.uint(surface)
+    b.link.wire.uint(output)
+    b.link.wire.uint(b.screens[n].stand.layer)
+    b.link.wire.text(b"scootbar")
+    b.link.wire.end()
+    b.screens[n].layer = layer
+    b.dress(n)
+}
+
+/// Has `factory` make an object for `surface`.
+priv fn Bar.of_surface(mut b: Bar, factory: u32, kind: scootbar.link.Kind, owner: u32, surface: u32) -> u32 {
+    let id = b.link.id(kind, owner)
+    b.link.wire.begin(factory, 1)
+    b.link.wire.uint(id)
+    b.link.wire.uint(surface)
+    b.link.wire.end()
+    id
+}
+
+/// Asks for the bar's size and place on its edge.
+pub fn Bar.dress(mut b: Bar, n: u64) {
+    let stand = b.screens[n].stand
+    let layer = b.screens[n].layer
+    let beyond = b.screens[n].beyond(b.config.look)
+    // Its edge, left and right.
+    b.link.wire.begin(layer, 1)
+    b.link.wire.uint((if stand.bottom { 2 } else { 1 }) | 4 | 8)
+    b.link.wire.end()
+    b.link.wire.begin(layer, 0)
+    b.link.wire.uint(0)
+    b.link.wire.int(stand.height + beyond.top + beyond.bottom)
+    b.link.wire.end()
+    // The bar stays where it is, and the windows too: towards them the shadow
+    // lies over what it falls on.
+    b.link.wire.begin(layer, 3)
+    b.link.wire.int(stand.margin[0] - if stand.bottom { 0 } else { beyond.top })
+    b.link.wire.int(stand.margin[1] - beyond.right)
+    b.link.wire.int(stand.margin[2] - if stand.bottom { beyond.bottom } else { 0 })
+    b.link.wire.int(stand.margin[3] - beyond.left)
+    b.link.wire.end()
+    b.link.wire.begin(layer, 2)
+    // -1 floats: it reserves nothing and heeds no other bar.
+    b.link.wire.int(if stand.exclusive { stand.height + if stand.bottom { beyond.bottom } else { beyond.top } } else { -1 })
+    b.link.wire.end()
+    b.link.wire.call(b.screens[n].surface, 6)
+}
+
+pub fn Bar.unsurface(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    if b.screens[n].surface == 0 { return }
+    if b.pointer.over == b.screens[n].surface { b.pointer.over = 0 }
+    b.link.drop(b.screens[n].fractional, 0)
+    b.link.drop(b.screens[n].viewport, 0)
+    b.link.drop(b.screens[n].layer, 7)
+    b.link.drop(b.screens[n].surface, 0)
+    b.unbuffer(n)
+    b.screens[n].fractional = 0
+    b.screens[n].viewport = 0
+    b.screens[n].layer = 0
+    b.screens[n].surface = 0
+    b.screens[n].fraction = 0
+    b.screens[n].preferred = 0
+    b.screens[n].width = 0
+    b.screens[n].clicks.clear()
+    b.screens[n].solid.clear()
+    b.screens[n].seen = scootbar.screen.Shown {}
+}
+
+priv fn Bar.unbuffer(mut b: Bar, n: u64) needs { scootkit.sys.Sys } {
+    for buffer in mut b.screens[n].buffers {
+        if buffer.id != 0 {
+            b.link.drop(buffer.id, 0)
+            buffer.shared.unmap()
+        }
+        buffer = scootbar.screen.Buffer {}
+    }
+}
+
+/// Shows or takes away every bar: hidden, it holds no surface or buffer.
+pub fn Bar.show(mut b: Bar, shown: bool) needs { std.os.Libc, scootkit.sys.Sys } {
+    if b.hidden != shown { return }
+    b.hidden = !shown
+    for n in 0..b.screens.len() { if b.hidden { b.unsurface(n) } else if b.started { b.surface(n) } }
+}
+
+/// Redraws each output that changed and has a buffer free. One without
+/// stays marked, and its buffer's release brings the loop back here.
+pub fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { Stopped, scootkit.wire.Lost } {
+    for n in 0..b.screens.len() { if b.screens[n].dirty && b.screens[n].width > 0 { b.draw(n)? } }
+}
+
+/// Measures the modules and places them; a change of any place is a new
+/// layout.
+priv fn Bar.place(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let scale = b.screens[n].scale120()
+    let width = scootbar.layout.device(b.screens[n].width, scale)
+    let rows = scootbar.layout.device(b.screens[n].height, scale)
+    if scale != b.screens[n].device_scale || width != b.screens[n].device_width || rows != b.screens[n].rows() {
+        b.unbuffer(n)
+        b.screens[n].device_scale = scale
+        b.screens[n].now.layout += 1
+    }
+    let room = b.screens[n].device_room(b.config.look)
+    b.screens[n].device_width = width
+    // Between a reload and the size it asks for, the shadow gives way.
+    if room.top + room.bottom >= rows { room = scootbar.chrome.Room {} }
+    b.screens[n].room = room
+    b.screens[n].device_height = rows - room.top - room.bottom
+    b.items.clear()
+    for i in 0..b.screens[n].places.len() {
+        let place = b.screens[n].places[i]
+        let around = b.screens[n].device(b.config.around.at(place.module))
+        b.items.push(scootbar.layout.Item { section: place.section, around, marked: place.marked, width: b.painter.natural(b.screens[n], place.module, mut b.modules, b.config) })
+    }
+    let look = b.config.look
+    let grounds = scootbar.layout.arrange(mut b.items, scootbar.layout.Plan {
+        form: look.form,
+        width: std.num.max(width - room.left - room.right, 1),
+        spacing: b.screens[n].device(look.dress.spacing(look.spacing, look.separator)),
+        edge: std.num.max(b.screens[n].radius(look) - b.screens[n].device(look.padding) / 2, 0),
+        apart: b.screens[n].device(scootbar.chrome.SECTION_GAP),
+        from: room.left,
+    })
+    if grounds != b.screens[n].grounds {
+        b.screens[n].grounds = grounds
+        b.screens[n].now.layout += 1
+    }
+    for i in 0..b.items.len() {
+        if b.items[i].span != b.screens[n].items[i].span {
+            b.screens[n].now.layout += 1
+            break
+        }
+    }
+    for i in 0..b.items.len() { b.screens[n].items[i] = b.items[i] }
+    let (line, _) = look.dress.line(look)
+    scootbar.layout.lines(b.items, b.screens[n].device(line), look.form == .Island && look.dress == .Lines, mut b.screens[n].lines)
+}
+
+/// The width of the strips a whole bar is painted in.
+const STRIP: i64 = 256
+
+priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { Stopped, scootkit.wire.Lost } {
+    b.place(n)
+    b.light_up(n)
+    let now = b.screens[n].now
+    let seen = b.screens[n].seen
+    let whole = now.layout != seen.layout
+    if !whole && !b.screens[n].places.any({ p => now.differs(seen, p.module) }) {
+        b.screens[n].dirty = false
+        return
+    }
+    let slot: u64 = if !b.screens[n].buffers[0].busy { 0 } else if !b.screens[n].buffers[1].busy { 1 } else { return }
+    if b.screens[n].buffers[slot].id == 0 { b.buffer(n, slot)? }
+    let buffer = b.screens[n].buffers[slot]
+    let width = b.screens[n].device_width
+    if buffer.shown.layout != now.layout {
+        let lo: i64 = 0
+        while lo < width {
+            let hi = std.num.min(lo + STRIP, width)
+            b.painter.paint(b.screens[n], scootkit.tile.Span { lo, hi }, buffer.shared, mut b.modules, b.config)
+            b.painter.surround(b.screens[n], scootkit.tile.Span { lo, hi }, buffer.shared, b.config.look)
+            lo = hi
+        }
+    } else {
+        for i in 0..b.screens[n].places.len() {
+            if buffer.shown.differs(now, b.screens[n].places[i].module) { b.painter.paint(b.screens[n], b.screens[n].items[i].span, buffer.shared, mut b.modules, b.config) }
+        }
+    }
+    let surface = b.screens[n].surface
+    if whole {
+        b.size(n)
+        b.bound(n)
+    }
+    b.link.wire.begin(surface, 1)
+    b.link.wire.uint(buffer.id)
+    b.link.wire.uint(0)
+    b.link.wire.uint(0)
+    b.link.wire.end()
+    if whole { b.damage(n, scootkit.tile.Span { lo: 0, hi: width }) } else {
+        for i in 0..b.screens[n].places.len() {
+            if seen.differs(now, b.screens[n].places[i].module) { b.damage(n, b.screens[n].items[i].span) }
+        }
+    }
+    b.link.wire.call(surface, 6)
+    b.screens[n].buffers[slot].busy = true
+    b.screens[n].buffers[slot].shown = now
+    b.screens[n].seen = now
+    b.screens[n].dirty = false
+    b.tell(n)
+}
+
+/// Says how the buffer's pixels fill the surface.
+priv fn Bar.size(mut b: Bar, n: u64) {
+    let fraction = b.screens[n].device_scale % 120 != 0
+    if b.screens[n].viewport != 0 {
+        b.link.wire.begin(b.screens[n].viewport, 2)
+        b.link.wire.int(if fraction { b.screens[n].width } else { -1 })
+        b.link.wire.int(if fraction { b.screens[n].height } else { -1 })
+        b.link.wire.end()
+    }
+    b.link.wire.begin(b.screens[n].surface, 8)
+    b.link.wire.int(if fraction { 1 } else { b.screens[n].device_scale / 120 })
+    b.link.wire.end()
+}
+
+priv fn Bar.damage(mut b: Bar, n: u64, span: scootkit.tile.Span) {
+    b.link.wire.begin(b.screens[n].surface, 9)
+    b.link.wire.int(span.lo)
+    b.link.wire.int(0)
+    b.link.wire.int(span.hi - span.lo)
+    b.link.wire.int(b.screens[n].rows())
+    b.link.wire.end()
+}
+
+/// Says where the surface takes clicks and where it hides what is behind, if
+/// that is not what it said last.
+priv fn Bar.bound(mut b: Bar, n: u64) {
+    b.areas.clear()
+    scootbar.region.clicks(b.screens[n], b.config.look, mut b.areas)
+    if b.areas != b.screens[n].clicks {
+        std.mem.swap(mut b.areas, mut b.screens[n].clicks)
+        b.region(b.screens[n].surface, 5, b.screens[n].clicks.clone())
+    }
+    b.areas.clear()
+    scootbar.region.solid(b.screens[n], b.config.look, mut b.areas)
+    if b.areas != b.screens[n].solid {
+        std.mem.swap(mut b.areas, mut b.screens[n].solid)
+        b.region(b.screens[n].surface, 4, b.screens[n].solid.clone())
+    }
+}
+
+/// Gives `surface` a region by request `opcode`; none at all is its default.
+priv fn Bar.region(mut b: Bar, surface: u32, opcode: u32, areas: Vec<scootbar.region.Area>) {
+    let id: u32 = 0
+    if areas.len() > 0 {
+        id = b.link.id(.Other, 0)
+        b.link.wire.begin(b.link.compositor, 1)
+        b.link.wire.uint(id)
+        b.link.wire.end()
+    }
+    for a in areas {
+        b.link.wire.begin(id, 1)
+        for side in [a.x, a.y, a.width, a.height] { b.link.wire.int(side) }
+        b.link.wire.end()
+    }
+    b.link.wire.begin(surface, opcode)
+    b.link.wire.uint(id)
+    b.link.wire.end()
+    b.link.drop(id, 0)
+}
+
+/// Makes the shared file and `wl_buffer` for `slot`.
+priv fn Bar.buffer(mut b: Bar, n: u64, slot: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Stopped, scootkit.wire.Lost } {
+    let width = b.screens[n].device_width
+    let height = b.screens[n].rows()
+    let size = width * height * 4
+    let file = try { std.os.into_raw(scootkit.sys.memfd(size.to_u64())?) } catch {
+        std.os.Errno { code } => fail Stopped { why: "no memory to draw in (error ${code})" }
+    }
+    let pool = b.link.id(.Other, 0)
+    b.link.wire.begin(b.link.shm, 0)
+    b.link.wire.uint(pool)
+    b.link.wire.int(size)
+    let shared = scootkit.sys.Shared.map(file, size.to_u64()) ?? scootkit.sys.UNSHARED
+    b.link.wire.end_with(file)?
+    std.os.close_quiet(std.os.from_raw(file))
+    if !shared.mapped() { fail Stopped { why: "no memory to draw in" } }
+    let id = b.link.id(.Buffer, b.screens[n].id)
+    b.link.wire.begin(pool, 0)
+    b.link.wire.uint(id)
+    b.link.wire.uint(0)
+    b.link.wire.int(width)
+    b.link.wire.int(height)
+    b.link.wire.int(width * 4)
+    b.link.wire.uint(0)
+    b.link.wire.end()
+    b.link.drop(pool, 1)
+    b.screens[n].buffers[slot] = scootbar.screen.Buffer { id, shared }
+}

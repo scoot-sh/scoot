@@ -1,0 +1,81 @@
+/// The icon any table may give its module: `icon`, a glyph, which the module's
+/// own settings take; `icon-path` with `icon-viewbox`; or `icon-image`.
+namespace scootbar.config
+
+/// Whether `option` is one that `drawing` reads.
+pub fn is_drawing(option: str) -> bool { option == "icon-path" || option == "icon-viewbox" || option == "icon-image" }
+
+/// How a message calls `m`, if it takes an icon.
+priv fn noun(m: scootbar.module.Module) -> Option<str> {
+    match m {
+        .Clock => .Some("a clock")
+        .Battery => .Some("a battery")
+        .Volume => .Some("a volume")
+        .Microphone => .Some("a microphone")
+        .Brightness => .Some("a brightness")
+        .Title => .Some("a window title")
+        .Network => .Some("a network")
+        .Media => .Some("a media")
+        .Bluetooth => .Some("a bluetooth")
+        .Power => .Some("a power menu")
+        .Workspaces | .Minimap | .Tray | .Custom(_) => .None
+    }
+}
+
+/// Reads the drawing in `entries`, table `table`, and gives it to the module.
+/// Says whether that module takes one at all.
+pub fn Config.take_drawing(mut c: Config, table: str, entries: [toml.Entry]) -> bool fails { Refused } {
+    let .Some(m) = scootbar.module.Module.of(table) else { return false }
+    let .Some(what) = noun(m) else { return false }
+    let art = drawing(mut c.arts, table, what, entries)?
+    match m {
+        .Clock => c.clock_art = art
+        .Battery => c.battery.art = art
+        .Volume => c.volume.art = art
+        .Microphone => c.microphone.art = art
+        .Brightness => c.light.art = art
+        .Title => c.title.art = art
+        .Network => c.network.icon.art = art
+        .Media => c.media.icon.art = art
+        .Bluetooth => c.bluetooth.icon.art = art
+        .Power => c.power.art = art
+        .Workspaces | .Minimap | .Tray | .Custom(_) => {}
+    }
+    true
+}
+
+priv fn given(entries: [toml.Entry], option: str) -> Option<toml.Value> {
+    for e in entries { if e.key == option { return .Some(e.value.clone()) } }
+    .None
+}
+
+/// The drawing table `prefix` gives its module, `what` in a message. Refuses a
+/// second icon.
+pub fn drawing(mut arts: scootbar.drawings.Drawings, prefix: str, what: str, entries: [toml.Entry]) -> u32 fails { Refused } {
+    let first = ""
+    for option in ["icon", "icon-path", "icon-image"] {
+        if !entries.any({ e => e.key == option }) { continue }
+        if first != "" { fail Refused { why: "'${prefix}.${option}': ${what} shows one icon: it cannot be set with ${prefix}.${first}" } }
+        first = option.clone()
+    }
+    let view = scootkit.art.View {}
+    if move given(entries, "icon-viewbox") is .Some(value) {
+        let key = "${prefix}.icon-viewbox"
+        if first != "icon-path" {
+            let with = if first == "icon" { "${prefix}.icon is a glyph and has no viewbox" } else if first == "icon-image" { "${prefix}.icon-image is a picture and has none" } else { "no icon-path is set" }
+            fail Refused { why: "'${key}': is the viewbox of ${prefix}.icon-path, and ${with}" }
+        }
+        let said = text(key, value)?
+        view = try { scootkit.art.View.read(said)? } catch {
+            scootkit.art.Bad { at, why } => fail Refused { why: "'${key}': takes four numbers, `min-x min-y width height` (such as \"0 0 24 24\"): at byte ${at}: ${why}" }
+        }
+    }
+    if move given(entries, "icon-path") is .Some(value) { return art(mut arts, "${prefix}.icon-path", value, view)? }
+    if move given(entries, "icon-image") is .Some(value) {
+        let key = "${prefix}.icon-image"
+        let path = text(key, value)?
+        if !path.starts_with("/") { fail Refused { why: "'${key}': takes an absolute path to a PNG file, not `${path}`" } }
+        return arts.picture(key, path)
+    }
+    scootbar.view.NO_ART
+}

@@ -428,10 +428,10 @@ pub fn Minimap.mark(mut m: Minimap, window: u64, hue: u32) {
     if m.marked == window && m.marked_hue == hue { return }
     m.marked = window
     m.marked_hue = hue
-    for i in 0..m.outputs.len() {
-        m.count += 1
-        m.outputs[i].stamp = m.count
-    }
+    // One count for all: each only has to differ from its own last.
+    m.count += 1
+    let count = m.count
+    for o in mut m.outputs { o.stamp = count }
 }
 
 /// How wide it is on `output`, in device pixels; 0 shows nothing.

@@ -1,0 +1,39 @@
+namespace scootbar.link
+
+test "an id is given again only once the compositor has let it go" {
+    let l = Link.new(-1)
+    let a = l.id(.Surface, 7)
+    let b = l.id(.Layer, 7)
+    assert a == 2 && b == 3 && l.object(a).owner == 7 && l.object(b).kind == .Layer
+    l.drop(a, 0)
+    assert l.object(a).kind == .Dead && l.id(.Buffer, 0) == 4
+    l.freed(a)
+    assert l.object(a).kind == .Free && l.id(.Buffer, 9) == a && l.object(a).owner == 9
+    // What was never made is nothing, and nothing is ended.
+    l.freed(4000)
+    l.drop(0, 1)
+    assert l.object(4000).kind == .Free && l.object(0).kind == .Free && l.object(1).kind == .Display
+}
+
+test "ids are never shared, whatever the order things come and go in" {
+    verify.property(seed: 5, trials: 300) { mut t =>
+        let l = Link.new(-1)
+        let live: Vec<u32> = []
+        let dead: Vec<u32> = []
+        for _ in 0..t.uint_span(1, 60) {
+            match t.pick(3) {
+                0 => {
+                    let id = l.id(.Other, 0)
+                    if live.any({ x => x == id }) || dead.any({ x => x == id }) { return false }
+                    live.push(id)
+                }
+                1 => if live.try_remove(t.pick(std.num.max(live.len(), 1))) is .Some(id) {
+                    l.drop(id, 0)
+                    dead.push(id)
+                }
+                _ => if dead.try_remove(t.pick(std.num.max(dead.len(), 1))) is .Some(id) { l.freed(id) }
+            }
+        }
+        !live.any({ id => l.object(id).kind != .Other })
+    }
+}

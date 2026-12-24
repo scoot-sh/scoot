@@ -1,0 +1,87 @@
+/// What the pointer does, from Wayland's events to clicks and notches. It
+/// knows no module but by what it is told lies under it.
+namespace scootbar.pointer
+
+/// A wheel's notch in `wl_pointer.axis`'s own length.
+const NOTCH: i64 = 15
+/// The first of the kernel's mouse buttons: left, right, middle.
+const LEFT: u32 = 0x110
+/// The most notches one frame's scroll counts for.
+pub const MAX_STEPS: i64 = 32
+
+pub struct Pointer {
+    /// The surface it is on, and where, in surface pixels.
+    pub over: u32 = 0
+    pub at: i64 = 0
+    priv pressed: Option<scootbar.module.Module> = .None
+    /// The buttons held, a bit each, and the last that went down.
+    priv down: u32 = 0
+    priv last: u32 = 0
+    /// How far the wheel went in this frame, in 120ths of a notch, down
+    /// positive, as a wheel and as a touchpad say it; and what is left over.
+    priv notches: i64 = 0
+    priv slide: i64 = 0
+    priv rolled: i64 = 0
+}
+
+pub fn Pointer.new() -> Pointer { Pointer {} }
+
+/// It came onto `surface`, or left all of them: 0.
+pub fn Pointer.enter(mut p: Pointer, surface: u32, at: i64) {
+    p.over = surface
+    p.at = at
+    // Whatever it was in the middle of is off.
+    p.pressed = .None
+    p.down = 0
+    p.rolled = 0
+    p.notches = 0
+    p.slide = 0
+}
+
+/// `button` went down on `under`. Two at once click nothing.
+pub fn Pointer.press(mut p: Pointer, button: u32, under: Option<scootbar.module.Module>) {
+    let .Some((_, bit)) = known(button) else { return }
+    p.pressed = if p.down != 0 { .None } else { under }
+    p.down |= bit
+    p.last = button
+}
+
+/// `button` came up on `under`: what that clicks, if it went down there too.
+pub fn Pointer.release(mut p: Pointer, button: u32, under: Option<scootbar.module.Module>) -> Option<(scootbar.module.Module, scootbar.module.Trigger)> {
+    let .Some((trigger, bit)) = known(button) else { return .None }
+    p.down &= 7 ^ bit
+    if button != p.last { return .None }
+    let pressed = p.pressed
+    p.pressed = .None
+    if pressed is .Some(m) && under == pressed { .Some((m, trigger)) } else { .None }
+}
+
+priv fn known(button: u32) -> Option<(scootbar.module.Trigger, u32)> {
+    if button == LEFT { return .Some((.Click, 1)) }
+    if button == LEFT + 1 { return .Some((.RightClick, 2)) }
+    if button == LEFT + 2 { return .Some((.MiddleClick, 4)) }
+    .None
+}
+
+/// A touchpad's finger moved `by`, in 256ths of a pixel.
+pub fn Pointer.slid(mut p: Pointer, by: i32) { p.slide += by.to_i64() * 120 / (NOTCH * 256) }
+
+/// A wheel turned `by` 120ths of a notch.
+pub fn Pointer.turned(mut p: Pointer, by: i64) { p.notches += by }
+
+/// The finger was lifted.
+pub fn Pointer.lifted(mut p: Pointer) { p.rolled = 0 }
+
+/// The frame is over: how many whole notches it scrolled, down positive.
+pub fn Pointer.scrolled(mut p: Pointer) -> i64 {
+    let by = if p.notches != 0 { p.notches } else { p.slide }
+    p.notches = 0
+    p.slide = 0
+    if by == 0 { return 0 }
+    // Turning back starts afresh.
+    if by > 0 && p.rolled < 0 || by < 0 && p.rolled > 0 { p.rolled = 0 }
+    p.rolled += std.num.max(std.num.min(by, 1_000_000), -1_000_000)
+    let steps = p.rolled / 120
+    p.rolled -= steps * 120
+    std.num.max(std.num.min(steps, MAX_STEPS), 0 - MAX_STEPS)
+}

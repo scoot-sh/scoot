@@ -1,0 +1,54 @@
+/// PNG files as pictures the bar can draw.
+namespace scootbar.png
+
+/// The largest file there may be, and the largest picture in one.
+const MAX_FILE: u64 = 8_388_608
+const MAX_SIDE: u32 = 1024
+
+pub struct Unusable { pub why: str }
+
+priv fn failed(code: i32) -> Unusable {
+    let said = std.os.Errno.message(std.os.Errno { code })
+    Unusable { why: "${said} (os error ${code})" }
+}
+
+/// The picture at `path`. Only a regular file is read, and opening one of
+/// another kind does not wait.
+pub fn load(path: str) -> scootbar.tray_icon.Icon needs { std.sys.Fs, std.os.Libc } fails { Unusable } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { code } => fail failed(code) }
+    defer std.os.close_quiet(move fd)
+    let size: Option<u64> = try {
+        let s = std.sys.Fs.stat_fd(fd)?
+        if s.kind is .File { .Some(s.len) } else { .None }
+    } catch { std.sys.IoError { .. } => .None }
+    let .Some(told) = size else { fail Unusable { why: "not a regular file" } }
+    if told == 0 { fail Unusable { why: "empty" } }
+    if told > MAX_FILE { fail Unusable { why: "${told} bytes, larger than the ${MAX_FILE} allowed" } }
+    let bytes: Vec<u8> = []
+    loop {
+        let n = bytes.read_from_fd_upto(fd, 65_536) catch { std.os.Errno { code } => fail failed(code) }
+        if n == 0 { break }
+        if bytes.len() > MAX_FILE { fail Unusable { why: "${bytes.len()} bytes, larger than the ${MAX_FILE} allowed" } }
+    }
+    decode(bytes, MAX_SIDE)?
+}
+
+/// The picture in a PNG file, no more than `most` on a side.
+pub fn decode(file: [u8], most: u32) -> scootbar.tray_icon.Icon fails { Unusable } {
+    if !file.starts_with(b"\x89PNG\r\n\x1a\n") || file.len() < 24 { fail Unusable { why: "not a usable PNG" } }
+    // The size is told before anything is unpacked.
+    let (w, h) = (std.bytes.load_u32_be(file, 16), std.bytes.load_u32_be(file, 20))
+    if w == 0 || h == 0 || w > most || h > most { fail Unusable { why: "${w} x ${h} pixels: at least 1 and at most ${most} on a side, ${most.to_u64() * most.to_u64()} pixels in all" } }
+    let p = image.png_decode(file, image.Caps { max_pixels: most.to_u64() * most.to_u64() }, .Libpng) catch { _ => fail Unusable { why: "not a usable PNG: it is damaged" } }
+    if p.w != w || p.h != h || p.pixels.len() != w.to_u64() * h.to_u64() * 4 { fail Unusable { why: "not a usable PNG: it is damaged" } }
+    let pixels = p.pixels.clone()
+    let i: u64 = 0
+    while i < pixels.len() {
+        let (r, g, b, a) = (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3])
+        pixels[i] = scootbar.tray_icon.premultiply(b, a)
+        pixels[i + 1] = scootbar.tray_icon.premultiply(g, a)
+        pixels[i + 2] = scootbar.tray_icon.premultiply(r, a)
+        i += 4
+    }
+    scootbar.tray_icon.Icon { width: w, height: h, pixels }
+}

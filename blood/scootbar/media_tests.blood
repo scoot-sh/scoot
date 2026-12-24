@@ -314,7 +314,7 @@ test "what it shows and tells" {
     let v = scootbar.view.View {}
     let s = Settings { own: [4, 5] }
     d.m.show(s, mut v)
-    assert v.empty() && v.tip.len() == 0
+    assert v.same(scootbar.view.View {}) && v.tip.len() == 0
     d.player("mpv.instance7", ":1.1", playing("one"))
     d.m.show(s, mut v)
     assert v.art == 4 && v.class == .Normal && v.tip.view_of().eq(b"mpv (playing): A - one")

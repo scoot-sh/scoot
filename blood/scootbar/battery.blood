@@ -129,7 +129,7 @@ priv fn has(datagram: [u8], want: [u8]) -> bool {
 
 priv fn read_level(root: str, first: bool) -> Option<Level> needs { std.os.Libc } {
     let names: Vec<str> = []
-    let entries = std.os.list_dir(root) catch { _ => return .None }
+    let entries = std.os.list_dir(root) catch { std.os.Errno { .. } => return .None }
     for e in entries { names.push(e.name.clone()) }
     names.sort()
     let sum: u32 = 0
@@ -181,12 +181,12 @@ priv fn state_of(text: str) -> State {
 
 /// A sysfs file's text without its blanks; one over 64 bytes is not ours.
 pub fn small(path: str) -> Option<str> needs { std.os.Libc } {
-    let fd = std.os.open(path, 0x80800, 0) catch { _ => return .None }
+    let fd = std.os.open(path, 0x80800, 0) catch { std.os.Errno { .. } => return .None }
     defer std.os.close_quiet(move fd)
     let bytes: [u8; 65] = [0; 65]
-    let n = std.os.read(fd, mut bytes) catch { _ => return .None }
+    let n = std.os.read(fd, mut bytes) catch { std.os.Errno { .. } => return .None }
     if n > 64 { return .None }
-    let text = std.text.from_utf8_slice(bytes[0..n]) catch { _ => return .None }
+    let text = std.text.from_utf8_slice(bytes[0..n]) catch { std.Malformed { .. } => return .None }
     .Some(text.trim())
 }
 
@@ -310,7 +310,7 @@ test "only a power event reads the batteries again, once for a storm" {
             assert b.heard() && b.level is .None
             let v = scootbar.view.View {}
             b.show(Settings {}, mut v)
-            assert v.empty()
+            assert v.text.len() == 0 && v.art == scootbar.view.NO_ART
             std.sys.Fs.write("${root}/BAT0/present", std.bytes.of_str("1"))?
             let _ = std.os.Libc.write(theirs, b"SUBSYSTEM=power_supply")?
             assert b.heard() && b.level is .Some(_)
