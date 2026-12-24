@@ -36,8 +36,11 @@ priv struct House {
     feed: Feed = Feed {}
     /// The call to the bar, while there is one.
     bar: Vec<scootkit.control.Call> = []
+    /// The bar's socket as it was before it was called.
+    called: Published = Published {}
     /// Watches the directory of the bar's socket; -1 while there is no need.
     watch: i32 = -1
+    watches: Published = Published {}
     /// Goes off when the hours change, or the clock is set.
     wall: i32 = -1
     wall_at: Option<i64> = .None
@@ -549,10 +552,13 @@ priv fn House.start(mut h: House, j: Job) needs { std.sys.Env, std.sys.Stdio, st
 
 /// Calls the bar if the feed wants that, and gives up a call that takes too
 /// long.
-priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if h.feed.late(at) { h.bar_went(.Lost("no reply within 30 s")) }
+    let calls = false
     while h.feed.call(at) is .Some(lines) {
+        calls = true
         let path = bar_path()
+        h.called = published(path, true)
         if path == "" {
             h.bar_went(.Absent("no socket path"))
             continue
@@ -564,20 +570,35 @@ priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clo
         if how is .Some(what) { h.bar_went(what) }
     }
     let watched = h.feed.watches()
-    if watched && h.watch < 0 {
-        h.watch = scootkit.sys.watch(std.path.parent(bar_path()) ?? "/") ?? -1
-        // It may have come between the call and the watch.
-        if h.watch >= 0 && scootkit.sys.exists(bar_path()) { h.feed.appeared() }
-    } else if !watched && !h.feed.asking() && h.watch >= 0 {
+    let dir = std.path.parent(bar_path()) ?? "/"
+    // One that was removed and made again is another: a watch hears nothing of
+    // it, nor that the old one went, which our own socket in there keeps.
+    if h.watch >= 0 && (!watched || calls && published(dir, false) != h.watches) {
         std.os.close_quiet(std.os.from_raw(h.watch))
         h.watch = -1
     }
+    if watched && h.watch < 0 {
+        h.watches = published(dir, false)
+        h.watch = scootkit.sys.watch(dir) ?? -1
+        // It may have come between the call and the watch.
+        if h.watch >= 0 && scootkit.sys.exists(bar_path()) { h.feed.appeared() }
+    }
+}
+
+/// Which file is at a path; all zero for none.
+@derive(Copy, Eq)
+priv struct Published { dev: u64 = 0, inode: u64 = 0, changed: i64 = 0 }
+
+/// With `changed`, a new file is told from an old one whose inode it took over.
+priv fn published(path: str, changed: bool) -> Published needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return Published {} }
+    Published { dev: s.dev, inode: s.inode, changed: if changed { s.changed.ns } else { 0 } }
 }
 
 priv fn bar_path() -> str needs { std.sys.Env } { scootkit.control.socket_path("scootbar") catch { _ => "" } }
 
 /// Reads what the bar answered.
-priv fn House.hear_bar(mut h: House) needs { std.sys.Stdio, std.sys.Clock, std.os.Libc } {
+priv fn House.hear_bar(mut h: House) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } {
     while h.bar.len() > 0 {
         let how: Reached = try {
             if h.bar[0].next_line(0)? is .Some(line) { Reached.Said(line) } else { Reached.Lost("the bar closed the connection") }
@@ -585,6 +606,8 @@ priv fn House.hear_bar(mut h: House) needs { std.sys.Stdio, std.sys.Clock, std.o
             if code == std.os.ETIMEDOUT { return }
             Reached.Lost(errno(code))
         } }
+        // The one that answers may be on its way out, and another in its place.
+        if how is .Said(_) && published(bar_path(), true) != h.called { h.feed.appeared() }
         h.bar_went(how)
     }
 }
