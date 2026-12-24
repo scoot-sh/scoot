@@ -26,7 +26,7 @@ pub fn Give.is_like(a: Give, b: Give) -> bool {
 }
 
 /// What there is to show.
-@derive(Copy, Eq, Hash, Show)
+@derive(Copy)
 pub struct Wish {
     /// One client's buffer is all there is to see.
     pub over: Option<Shape> = .None

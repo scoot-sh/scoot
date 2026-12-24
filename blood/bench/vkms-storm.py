@@ -279,7 +279,7 @@ def real():
     thief = 'import socket,struct,time,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(struct.pack("=HH",1,0)); n=0\nwhile n<2:\n  b=s.recv(4096)\n  n+=b.count(struct.pack("=HH",0x8006,0))+b.count(struct.pack("=H",0x8001)); print(b,flush=True)\ntime.sleep(.2)'
     try:
         for i in range(8):
-            before = right(w, [p], by, 'client'); t = subprocess.Popen(['sudo', '-n', sys.executable, '-I', '-c', thief, f'/proc/{inside}/root/run/seatd.sock'], stdout=subprocess.PIPE, text=True); t.stdout.readline(); p.draw(); time.sleep(0.004 * i); w.ask(type='key', keys=f'ctrl+alt+F{2 + i}'); out = t.communicate(timeout=5)[0]
+            before = right(w, [p], by, 'client'); t = subprocess.Popen(['sudo', '-n', sys.executable, '-I', '-c', thief, f'/proc/{inside}/root/run/seatd.sock'], stdout=subprocess.PIPE, text=True); t.stdout.readline(); p.draw(); time.sleep(0.004 * i); w.ask(type='key', keys='ctrl+alt+F2'); out = t.communicate(timeout=5)[0]
             after = right(w, [p], by, 'client'); print(f'real seat, turn {i} | the other had it: {"x06" in out} | {before} {after} | right'); bad += 'x06' not in out or after > before
     except (Wrong, OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, v.talk.Gone) as e: bad += 1; print(f'real seat | WRONG {type(e).__name__}: {e}')
     code, said = w.ends(); print('\n'.join('     ' + l for l in said.splitlines()[-12:])); return bad or code != 0

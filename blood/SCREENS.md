@@ -17,6 +17,7 @@ still try is at the end; do not start it on a machine whose session you need.
 | `monitor`, `connectors` | flips, a seat taken and given back, sizes, terminals; plugs and controllers | none |
 | `drm`, `seatd`, `devices` | the kernel; libseat and libinput | devices |
 | `head`, `tty`, `stage` | one screen; all of them with the seat; the server's side | devices |
+| `offer`, `nested_gpu`, `nested_fingers` | which GPU the host names; buffers handed to it; its touchpad | none; GBM; a socket |
 | `gesture`, `touchpad`, `tablet` | swipes; tablets and pens | none |
 | `screen` | the server's side of a window or a screen | all of these |
 | `input`, `wheel`, `hand` | what hands did; scrolling; the pointer in the picture | none |
@@ -89,7 +90,6 @@ build, and a software GPU is a loss for both.
 
 ## Still shaped like Rust, or missing
 
-- `--nested`: no touchpad gestures, no dma-bufs to the host.
 - `--tty`: see `SEAT.md`.
 - Options Rust has and this one refuses: `--private-look`, `--print-default-config`.
 - A host that stops reading could stall a nested scoot; two buffers bound what waits
@@ -145,9 +145,10 @@ GPU draws" the rest tells nothing.
 | 11 | A video or game over the whole screen (`mpv --fs --vo=gpu-next`), then the pointer over it, a popup, back to a window | the log says "the client's own buffer", then "buffers that the GPU draws"; no flash, no old picture | leave fullscreen |
 | 12 | Steps 3, 4, 5 and 6 again with `--renderer gpu` | as with the CPU | the way back |
 | 13 | `scoot msg screenshot` during 11 | the picture has the video | nothing is lost |
-| 14 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window | the GPU costs less; if not, `cpu` is the better default there | |
+| 14 | A terminal that prints without end, beside another window, pointer still; then a menu over it | the log says "a window on its own plane", then no more; no flash when it changes | wait for the end |
+| 15 | `wlsunset -T 4000 -t 3999` (or any night light), then steps 3 and 4 | the screen is warm, also after both, and plain again when it ends | the way back |
+| 16 | Compare `grows` and the battery's rate (`/sys/class/power_supply/BAT*/power_now`) for `--renderer cpu` and `gpu`, each with a moving window | the GPU costs less; if not, `cpu` is the better default there | |
 
 Worth most, in this order: Intel or AMD with two screens of different refresh, then
 `simpledrm` or virtio, then a machine without a first card (`boot_vga`), such as a
-Raspberry Pi or an Apple one, then NVIDIA. Legacy mode setting, which this uses, is what
-drivers test least today; step 1 on each tells most of it.
+Raspberry Pi or an Apple one, then NVIDIA. Step 1 on each tells most of it.

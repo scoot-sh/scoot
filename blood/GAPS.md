@@ -17,11 +17,11 @@ Rust places are under `crates/`, Blood's under `blood/`.
 
 | | In worktrees | Nobody has it |
 |---|---|---|
-| Compositor | 4 | 6 |
+| Compositor | 0 | 1 |
 | Bar | 7 | 4 |
 | Launcher, notifications, lock, login, `scoot look` | 4 | 4 |
 | Packaging and checks | 0 | 2 |
-| **Together (31 rows)** | **15** | **16** |
+| **Together (22 rows)** | **11** | **11** |
 
 Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -31,13 +31,11 @@ the config keys of the launcher, notifications, lock and looks, and the D-Bus na
 
 | # | What is missing | Rust | Blood place | Where | Size | What waits for it |
 |---|---|---|---|---|---|---|
-| C10 | With two outputs and `--renderer gpu` the CPU draws (from notes) | `scoot/src/compositor/render.rs` | `scoot/glass.blood` | nobody | M | C6 |
 | C12 | **`scoot record`** | `scoot/src/cli.rs:863`, `scoot/src/record.rs` | `scoot/main.blood:32` | nobody | M | promo clips, agents |
-| C16 | Night light and mode setting by atomic commits, which Apple's display driver needs | `scoot/src/compositor/tty/ctm.rs:59` | `scoot/drm.blood` | nobody | M | after C3, needs hardware |
-| C17 | `--nested`: touchpad gestures from the host | `scoot/src/compositor/nested.rs:577` | `scoot/nested.blood` | nobody | S | after C3 |
-| C18 | `--nested`: GPU frames handed to the host as dma-bufs | `scoot/src/compositor/nested.rs:713` | `scoot/nested.blood` | nobody | M | after C4 |
 
-Remote control (C7) is done: `VINPUT.md`.
+Remote control (C7) is done: `VINPUT.md`. So are night light and mode setting by atomic commits,
+gestures and GPU frames under `--nested` (`SCREENS2.md`). That the CPU draws when the GPU has two
+outputs was never so: `bench/gpu-outputs.py`.
 
 Not gaps, though older notes say so: moving windows by their own frame (`scoot/window.blood:201`),
 `--private-look`, 64 control connections and lines of 1 MiB (`scoot/desk.blood:36`). Neither

@@ -283,3 +283,23 @@ test "the window that changes has the plane, and one change elsewhere does not t
     for _ in 0..CALM - 3 { assert f.pick(all, false, right) == .Some(0) }
     assert f.pick(all, false, right) == .Some(1)
 }
+
+/// Shows a frame with `above` on the plane, and says what was drawn for it.
+priv fn shown(mut f: Feed, mut m: scoot.monitor.Monitor, above: Option<scoot.route.Ride>) -> scoot.world.Damage {
+    m.nudge()
+    let .Some(c) = f.next(mut m, .Drawn { hand: .Away, kind: 0, above }, scoot.world.Rect {}) else { return scoot.world.Damage {} }
+    f.took(c, 1)
+    let _ = m.took(c)
+    if c.how is .Flip { number } { let _ = m.landed(number) }
+    c.stale
+}
+
+test "when another window gets the plane, the one that had it is drawn anew" {
+    let shape = scoot.route.Shape { code: 1, modifier: 0, w: 40, h: 50, across: 40, down: 50 }
+    let (f, m) = (Feed.new(scoot.route.Route.new(1, true, 4)), scoot.monitor.Monitor.new(scoot.world.Rect.sized(0, 0, 100, 50)))
+    for _ in 0..3 { let _ = shown(mut f, mut m, .None) }
+    let left: Option<scoot.route.Ride> = .Some(scoot.route.Ride { shape, x: 0, y: 0 })
+    for _ in 0..3 { assert shown(mut f, mut m, left).n == 0 }
+    // Both of our buffers are behind there.
+    for _ in 0..2 { assert touches(shown(mut f, mut m, .Some(scoot.route.Ride { shape, x: 50, y: 0 })), scoot.world.Rect.sized(0, 0, 40, 50)) }
+}
