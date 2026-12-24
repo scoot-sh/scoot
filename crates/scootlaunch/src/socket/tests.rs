@@ -1,6 +1,7 @@
 //! The toggle's tests: paths, the close handshake, stale files.
 
 use super::*;
+use scoot_rt::test_support::stale_socket;
 use std::io::Write as _;
 
 fn scratch(tag: &str) -> PathBuf {
@@ -65,10 +66,9 @@ fn a_second_open_signals_and_the_claim_sees_close() {
 fn a_stale_socket_is_taken_over() {
     let dir = scratch("stale");
     let path = dir.join("scootlaunch-wayland-1.sock");
-    // A dead panel's socket file: bound, then the listener dropped
-    // without removing the file (a crash leaves exactly this).
-    let stale = UnixListener::bind(&path).expect("plant");
-    drop(stale);
+    // A dead panel's socket file: nobody listening, the file still there
+    // (a crash leaves exactly this).
+    stale_socket(&path);
     let claim = match open(&path).expect("stale is taken over") {
         Open::Listen(claim) => claim,
         Open::Signalled => panic!("no listener lived"),
@@ -313,8 +313,7 @@ fn a_full_backlog_does_not_hang_the_press() {
 fn clearing_a_stale_socket_leaves_no_missing_name() {
     let dir = scratch("nogap");
     let path = dir.join("scootlaunch-wayland-1.sock");
-    let stale = UnixListener::bind(&path).expect("plant stale");
-    drop(stale);
+    stale_socket(&path);
     clear_stale(&path).expect("stale is checkable");
     assert!(
         std::fs::symlink_metadata(&path).is_ok(),

@@ -19,4 +19,7 @@ rustix = { version = "1", default-features = false, features = ["std", "event", 
 # The allocation counter behind the daemon tests' zero-allocation pin.
 # Test-only: none of it reaches the shipped dependency tree.
 [dev-dependencies]
+# Sockets closed for real beside tests that spawn a bus
+# (`test_support::hang_up`).
+scoot-rt = { workspace = true, features = ["test-support"] }
 scootbg-mem.workspace = true

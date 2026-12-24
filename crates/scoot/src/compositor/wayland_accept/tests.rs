@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use scoot_core::Config;
+use scoot_rt::test_support::stale_socket;
 use smithay::reexports::calloop::{EventLoop, PostAction};
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
 
@@ -491,12 +492,11 @@ fn a_live_socket_without_a_lock_is_skipped_in_any_mode() {
 #[test]
 fn a_stale_socket_file_is_reused() {
     // A socket file with no listener is genuinely free: unlinking it deletes
-    // nothing live. `UnixListener`'s `Drop` (unlike `ListeningSocket`'s)
-    // leaves the file behind, which is the stale shape.
+    // nothing live.
     let _serial = serial();
     let dir = tempfile::tempdir().expect("a temp runtime dir");
     let stale = dir.path().join("wayland-1");
-    drop(UnixListener::bind(&stale).expect("a socket to abandon"));
+    stale_socket(&stale);
     assert!(stale.exists(), "setup: the abandoned file stays");
     let bound = WaylandListener::bind_in(dir.path(), None).expect("reuses the stale name");
     assert_eq!(
@@ -618,7 +618,7 @@ fn the_liveness_probe_reads_the_socket_not_the_lock() {
         "no file is not live"
     );
     let stale_path = dir.path().join("stale");
-    drop(UnixListener::bind(&stale_path).expect("a socket to abandon"));
+    stale_socket(&stale_path);
     assert!(
         !socket_is_live(&stale_path),
         "a file with no listener is stale, not live"

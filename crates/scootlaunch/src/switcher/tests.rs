@@ -282,7 +282,7 @@ fn a_line_split_inside_a_character_arrives_whole() {
     // The next line starts clean, and a line that is not UTF-8 is skipped.
     scoot.write_all(b"\xff\xfe\n").unwrap();
     assert_eq!(feed.next().unwrap(), Read::Other);
-    drop(scoot);
+    scoot_rt::test_support::hang_up(scoot);
     assert_eq!(feed.next().unwrap(), Read::Closed);
 }
 

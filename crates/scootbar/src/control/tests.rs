@@ -567,8 +567,7 @@ fn a_stale_socket_is_replaced_but_a_live_one_is_not() {
     let scratch = Scratch::new("stale");
     let paths = scratch.paths();
     // A dead daemon's socket: bound by nobody (lock free).
-    let dead = UnixListener::bind(&paths.socket).unwrap();
-    drop(dead);
+    scoot_rt::test_support::stale_socket(&paths.socket);
     Claim::acquire(&paths).unwrap().release();
     // Something answering without the lock is refused, not stolen.
     let live = UnixListener::bind(&paths.socket).unwrap();

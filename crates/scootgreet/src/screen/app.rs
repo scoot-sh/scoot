@@ -943,7 +943,7 @@ mod tests {
         let mut body = vec![0; u32::from_ne_bytes(sent) as usize];
         theirs.read_exact(&mut body).unwrap();
         assert!(String::from_utf8(body).unwrap().contains("correct horse"));
-        drop(theirs);
+        scoot_rt::test_support::hang_up(theirs);
         assert!(line.answer(b"correct horse").is_err());
         assert!(zeros(&line.frame), "after one that did not");
     }
