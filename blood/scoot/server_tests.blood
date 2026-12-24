@@ -421,3 +421,51 @@ test "the control socket answers, and refuses in words" {
         }
     }
 }
+
+priv fn settle_both(mut h: House, mut g: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
+    for _ in 0..6 { h.run(); g.run() }
+}
+
+test "scoot in scoot: pixels go out, keys and the pointer come in, and it can end" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc } {
+        provide { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver } {
+            let h = house()?
+            let g = house()?
+            let fd = h.call()?
+            let n = scoot.nested.start(fd, 150, 90)?
+            h.run()
+            n.meet()?
+            g.server.nested = .Some(n)
+            settle_both(mut h, mut g)
+            // The host's one column, less what surrounds it.
+            assert h.server.world.windows.len() == 1
+            let (w, height) = (g.server.world.width, g.server.world.height)
+            assert (w, height) == (82, 76)
+            assert h.pixel(12 + 30, 12 + 5) == scoot.world.BACKGROUND & 0xffffff
+            let (guest, file) = g.guest(0xff336699)?
+            settle_both(mut h, mut g)
+            assert h.pixel(12 + 30, 12 + 30) == 0x336699
+            let _ = heard(guest)
+            h.server.world.point(5, 50.0, 50.0)
+            settle_both(mut h, mut g)
+            h.server.press(30, true)
+            settle_both(mut h, mut g)
+            assert g.server.world.seat.keys == [30] && g.server.world.seat.x > 1.0
+            h.server.world.button(5, 0x110, true)
+            settle_both(mut h, mut g)
+            assert g.server.world.seat.buttons == [0x110]
+            h.server.world.button(5, 0x110, false)
+            settle_both(mut h, mut g)
+            assert g.server.world.seat.buttons.is_empty()
+            // The host's keyboard goes to another window with the key down.
+            let (other, other_file) = h.guest(0xff102030)?
+            settle_both(mut h, mut g)
+            assert g.server.world.seat.keys.is_empty() && !g.server.quit
+            for f in [guest, file, other, other_file] { scoot.sys.close(f) }
+            h.close()
+            for _ in 0..3 { g.run() }
+            assert g.server.quit && g.server.lost == scootkit.wire.CLOSED
+            g.close()
+        }
+    }
+}
