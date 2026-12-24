@@ -24,7 +24,7 @@ pub fn player_words(e: Entrance, size: Size, from: str, to: str, now: u64) -> Ve
     ["/proc/self/exe", PLAY, "${size.w}x${size.h}", from.clone(), to.clone(), "${now}", e.kind.name(), "${e.ms}", e.easing.name(), "${e.angle}", spot, if e.feather is .Some(px) { "${px}" } else { "" }, if e.glow is .Some(c) { c.text() } else { "" }]
 }
 
-pub fn play_as_told(w: [str]) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+pub fn play_as_told(w: [str]) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootkit.sys.Straight } {
     if w.len() != 12 { return 1 }
     let sides = w[1].split("x")
     let size = Size { w: read_digits(sides[0], 65535) ?? 0, h: read_digits(sides[1], 65535) ?? 0 }
@@ -88,7 +88,7 @@ struct Player {
     changed: Vec<Area> = []
 }
 
-priv fn Player.play(mut p: Player, old: Rows, new: Rows, out: scootkit.sys.Shared) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Player.play(mut p: Player, old: Rows, new: Rows, out: scootkit.sys.Shared) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootkit.sys.Straight } fails { std.os.Errno } {
     let waits = scootkit.sys.Waits.new()
     let packet = std.Vec.zeroed_u8(8 + AREAS * 16)
     loop {
@@ -152,7 +152,7 @@ priv fn Player.say(mut p: Player, now: u64, mut packet: Vec<u8>) -> bool needs {
 }
 
 /// Draws the way in at `at` into the first free frame.
-priv fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.sys.Shared) needs { scootkit.sys.Sys } {
+priv fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.sys.Shared) needs { scootkit.sys.Sys, scootkit.sys.Straight } {
     let n: u64 = if p.free[0] { 0 } else { 1 }
     let bytes = pixels_of(p.size) ?? 0
     let out = all.part(n * bytes, bytes)
@@ -167,7 +167,11 @@ priv fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.
         let edge = p.e.edge(at, p.size)
         for y in 0..p.size.h {
             let (a, b) = (old.row(y.to_u64(), 0, wide), new.row(y.to_u64(), 0, wide))
-            if p.e.kind == .Fade { scootkit.mix.row(fade_part(at), a, b, mut p.line.view_of_mut()) } else { cut_row(edge, y, a, b, mut p.line.view_of_mut()) }
+            if p.e.kind == .Fade {
+                scootkit.mix.row(fade_part(at), a, b, out, y.to_u64() * wide)
+                continue
+            }
+            cut_row(edge, y, a, b, mut p.line.view_of_mut())
             out.put(y.to_u64() * wide, p.line)
         }
         p.changed.clear()
