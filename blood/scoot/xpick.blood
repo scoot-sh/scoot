@@ -152,7 +152,7 @@ fn World.x_took(mut w: World, good: bool, a: xwm.DndAction) {
 
 fn World.x_drag_begins(mut w: World, owner: u32) {
     w.x_drag_ends()
-    let why = if w.guard.is_shut() { "the session is locked" } else if w.seat.buttons.is_empty() { "no button is held" } else if w.x.pressed == 0 || !w.is_x(w.seat.press_client) { "the press was on no X window" } else if w.idle.now >= w.x.pressed_at + STROKE_LIFE { "the press was too long ago" } else if !w.x.wm.same_client(w.x.pressed, owner) { "the press was on another X client's window" } else if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { "something else moves with the pointer" } else { "" }
+    let why = if w.guard.is_shut() { "the session is locked" } else if w.seat.buttons.is_empty() { "no button is held" } else if w.x.pressed == 0 { "the press was on no X window" } else if w.idle.now >= w.x.pressed_at + STROKE_LIFE { "the press was too long ago" } else if !w.x.wm.same_client(w.x.pressed, owner) { "the press was on another X client's window" } else if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { "something else moves with the pointer" } else { "" }
     if !why.is_empty() { w.x.said.push("an X client may not drag: ${why}"); return }
     let all = w.desktop()
     let k = w.x.scale

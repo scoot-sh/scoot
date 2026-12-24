@@ -197,7 +197,6 @@ priv fn open_x(mut w: World, x: u32) needs { Kin } {
     w.relisted = true
     // Its dialogs may have come first.
     for d in 0..w.windows.len() { if w.windows[d].x != 0 && d != i && parent_of(w, w.windows[d].x) == x { read_x(mut w, d) } }
-    if w.x.pairs.find_index({ p => p.x == x }) is .Some(p) { match_pair(mut w, w.x.pairs[p].serial) }
 }
 
 priv fn parent_of(w: World, x: u32) -> u32 { if w.x.wm.window(x) is .Some(k) { k.facts.parent } else { 0 } }
@@ -247,9 +246,10 @@ priv fn resize_x(mut w: World, i: u64, mask: u32, wide: u32, high: u32) {
     let id = scoot_core.WindowId { n: w.windows[i].id }
     w.windows[i].owed = true
     w.owing = true
-    if mask & 12 == 0 || !w.layout.is_floating(id) || w.layout.is_fullscreen(id) || w.layout.is_maximized(id) { return }
+    if mask & 12 == 0 { return }
     let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
     let now = k.told ?? k.at
+    // The layout minds it for a floating window only.
     let size = x_size(w, if mask & 4 != 0 { wide } else { now.w }, if mask & 8 != 0 { high } else { now.h })
     let _ = w.layout.handle_action(.ResizeFloating { id, size, edges: scoot_core.Edges { right: true, bottom: true } })
     w.relayout = true
@@ -257,7 +257,7 @@ priv fn resize_x(mut w: World, i: u64, mask: u32, wide: u32, high: u32) {
 
 /// A window draws its own frame, and asks for what a press on that means.
 priv fn haul_x(mut w: World, i: u64, side: u32, button: u32) {
-    if w.seat.buttons.is_empty() || w.x.pressed == 0 || !w.is_x(w.seat.press_client) || !w.x.wm.same_client(w.x.pressed, w.windows[i].x) { return }
+    if w.seat.buttons.is_empty() || w.x.pressed == 0 || !w.x.wm.same_client(w.x.pressed, w.windows[i].x) { return }
     if button != 0 && x_button(button) != w.seat.buttons[0] { return }
     let c = w.x.client
     let serial = w.seat.press
@@ -366,7 +366,6 @@ priv fn x_shown(mut w: World, i: u64) {
     if now == w.windows[i].phase { return }
     w.windows[i].phase = now
     w.windows[i].learned = .None
-    w.moved = true
 }
 
 priv fn match_pair(mut w: World, serial: u64) {
@@ -458,7 +457,7 @@ fn World.focus_x(mut w: World) {
     }
     if w.x.client == NONE { return }
     let x = w.x_at(w.seat.keyboard)
-    w.x.wm.picks.open = x != 0 && !w.guard.is_shut()
+    w.x.wm.picks.open = x != 0
     w.x.wm.focus(x)
 }
 

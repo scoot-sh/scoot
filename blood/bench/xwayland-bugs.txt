@@ -35,25 +35,20 @@ true
         .Activate(x) => if w
 >>>>
 <<<< xwindow.blood
-&& !w.guard.is_shut()
-    w.x.wm.focus(x)
+        w.x.turns += 1
 ====
 
-    w.x.wm.focus(x)
 >>>>
 <<<< xwindow.blood
-    w.windows[i].phase = now
-    w.windows[i].learned = .None
-    w.moved = true
+        w.clients[c].surfaces[s].serial = next
+        match_pair(mut w, next)
 ====
-    w.windows[i].phase = now
-    w.windows[i].learned = .None
+        w.clients[c].surfaces[s].serial = next
 >>>>
 <<<< xwindow.blood
-    if w.x.pairs.find_index({ p => p.x == x }) is .Some(p) { match_pair(mut w, w.x.pairs[p].serial) }
-}
+            if w.x.pairs.find_index({ p => p.x == x }) is .Some(i) { match_pair(mut w, w.x.pairs[i].serial) }
 ====
-}
+
 >>>>
 <<<< xwindow.blood
 w: std.num.clamp(wide * k, 1, X_FAR)
@@ -73,9 +68,9 @@ w: std.num.clamp(wide, 1, X_FAR)
 
 >>>>
 <<<< xwindow.blood
-if mask & 12 == 0 || !w.layout.is_floating(id)
+    w.windows[i].owed = true
 ====
-if mask & 12 == 0
+
 >>>>
 <<<< xwindow.blood
             if l.at.both(w.lies(o)).is_empty() { continue }
@@ -95,7 +90,7 @@ else if w.seat.buttons.is_empty() { "no button is held" }
 
 >>>>
 <<<< xpick.blood
-!w.is_x(w.seat.press_client) { "the press
+!w.x.wm.same_client(w.x.pressed, owner) { "the press
 ====
 false { "the press
 >>>>
@@ -158,4 +153,9 @@ if l.failures > FAILURES { .Shut }
 if w.windows[i].x != 0 { w.trim_x(i); w.measure_x(i); continue }
 ====
 if w.windows[i].x != 0 { w.trim_x(i); continue }
+>>>>
+<<<< xwindow.blood
+ || !w.x.wm.same_client(w.x.pressed, w.windows[i].x) { return }
+====
+ { return }
 >>>>

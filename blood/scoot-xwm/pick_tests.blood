@@ -128,7 +128,7 @@ test "an owner that has nothing, says nothing or is no longer the owner ends its
     // Silence.
     id = t.w.paste(CLIPBOARD, "text/html")
     t.run()
-    assert t.w.deadline() == .Some(PATIENCE)
+    assert t.w.deadline() == .Some(30_000_000_000)
     t.w.now = PATIENCE - 1
     t.w.tick()
     t.run()
@@ -294,4 +294,53 @@ test "what another took before this side's word came is not taken for the last w
     t.own(t.atom("CLIPBOARD"), ASKER)
     t.run()
     assert t.w.picks.picks[0].owner == .Client(ASKER)
+}
+
+test "however many take it before this side's word comes, that is the last" {
+    let t = toy()
+    t.w.picks.open = true
+    t.create(OWNER, Box4 { w: 1, h: 1 })
+    t.create(ASKER, Box4 { w: 1, h: 1 })
+    let clipboard = t.atom("CLIPBOARD")
+    t.own(clipboard, OWNER)
+    t.own(clipboard, ASKER)
+    t.w.offer(CLIPBOARD, ["a/a"])
+    t.run()
+    assert t.w.picks.picks[CLIPBOARD].owner is .Ours && types_of(t, CLIPBOARD) == ["a/a"] && t.mail.is_empty()
+}
+
+test "the types of an owner that is no more are not the next one's" {
+    let t = toy()
+    t.w.picks.open = true
+    t.create(OWNER, Box4 { w: 1, h: 1 })
+    let clipboard = t.atom("CLIPBOARD")
+    t.own(clipboard, OWNER)
+    t.run()
+    let r = request_to(mut t, OWNER) ?? []
+    t.put_words(r[2], r[5], ATOM, [t.atom("a/a")])
+    answer(mut t, r, r[5])
+    // It is about to read them when this side takes the selection.
+    while t.said.len() > 0 { t.deliver() }
+    t.w.offer(CLIPBOARD, ["b/b"])
+    t.run()
+    assert types_of(t, CLIPBOARD) == ["b/b"] && t.broken == ""
+}
+
+test "an X client may name many types, and so many are kept" {
+    let names: Vec<str> = []
+    for i in 0..100 { names.push("a/${i}") }
+    let t = owning(names)
+    assert types_of(t, CLIPBOARD).len() == MOST_TYPES
+}
+
+test "who asked for what is no longer offered is told no" {
+    let t = offering()
+    wish(mut t, "TARGETS", "P")
+    // Asked, and the names not known yet.
+    while t.w.picks.held.is_empty() && t.asked.len() + t.said.len() > 0 { if t.said.len() > 0 { t.deliver() } else { t.serve_one() } }
+    assert t.w.picks.held.len() == 1
+    t.w.offer(CLIPBOARD, ["c/c"])
+    assert t.w.picks.held.is_empty()
+    t.run()
+    assert told(mut t) == .Some(0) && t.broken == ""
 }

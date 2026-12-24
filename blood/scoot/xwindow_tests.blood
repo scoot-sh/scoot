@@ -94,6 +94,7 @@ fn Both.judge(mut b: Both) -> str {
     if !why.is_empty() { return why }
     if b.w.windows.count({ k => k.x != 0 }) != b.seen.count({ s => s.shown && !s.loose }) { return "${b.w.windows.count({ k => k.x != 0 })} windows in the layout" }
     if b.w.x.loose.len() != b.seen.count({ s => s.shown && s.loose }) { return "${b.w.x.loose.len()} loose ones" }
+    for s in b.w.clients[b.g.c].surfaces { if s.live && s.shows != 0 && b.w.window_of_x(s.shows) is .None && b.w.loose_of(s.shows) is .None { return "a surface that shows what is gone" } }
     let k = b.w.x.scale
     for s in b.seen {
         let slot = b.slot(s)
@@ -113,6 +114,7 @@ fn Both.judge(mut b: Both) -> str {
         let .Some(i) = b.w.window_of_x(s.x) else { return "a window that is not known" }
         if b.w.windows[i].surface != (if s.said { slot } else { NONE }) { return "a window with the wrong surface" }
         if b.w.windows[i].phase is .Shown != drawn { return "a window with a picture that is not shown, or without" }
+        if drawn && b.w.windows[i].visible && !b.w.guard.is_shut() && !b.w.stack.any({ r => r.spot == Spot { client: b.g.c, surface: slot } }) { return "a window that nobody sees" }
         if !b.is_up(s.x) { return "a window that is not up" }
         if b.w.windows[i].visible {
             let r = b.w.windows[i].slot
@@ -151,18 +153,18 @@ fn Both.show(mut b: Both, i: u64) {
 }
 
 fn Both.pair(mut b: Both, i: u64) {
-    b.serials += 1
+    if b.seen[i].serial == 0 { b.serials += 1; b.seen[i].serial = b.serials }
+    let serial = b.seen[i].serial.to_u32()
     let s = b.g.fresh()
     scoot.ask.wl_compositor_create_surface(mut b.g.out, COMPOSITOR, s)
     b.g.say(mut b.w)
     let link = b.g.fresh()
     scoot.ask.xwayland_shell_v1_get_xwayland_surface(mut b.g.out, b.shell, link, s)
-    scoot.ask.xwayland_surface_v1_set_serial(mut b.g.out, link, b.serials.to_u32(), 1)
+    scoot.ask.xwayland_surface_v1_set_serial(mut b.g.out, link, serial, 1)
     scoot.ask.wl_surface_commit(mut b.g.out, s)
     b.g.say(mut b.w)
     b.seen[i].surface = s
     b.seen[i].link = link
-    b.seen[i].serial = b.serials
 }
 
 /// What Xwayland shows for a window: its frame, or a menu itself. 0: not yet.
@@ -175,6 +177,7 @@ fn Both.top_of(b: Both, i: u64) -> u32 {
 fn Both.say_serial(mut b: Both, i: u64) {
     let top = b.top_of(i)
     assert top != 0
+    if b.seen[i].serial == 0 { b.serials += 1; b.seen[i].serial = b.serials }
     let kind = b.t.atom("WL_SURFACE_SERIAL")
     let e = b.event(33, 32, [top, kind, b.seen[i].serial.to_u32(), 1])
     b.t.said.push(e)
@@ -200,6 +203,7 @@ fn Both.draw(mut b: Both, i: u64, buffer: u32) {
 fn Both.hide(mut b: Both, i: u64, destroy: bool) {
     b.seen[i].shown = false
     b.seen[i].said = false
+    if b.seen[i].surface == 0 { b.seen[i].serial = 0 }
     if destroy { b.t.destroy(b.seen[i].x) } else { b.t.withdraw(b.seen[i].x) }
 }
 
@@ -240,7 +244,7 @@ fn Both.is_process(mut b: Both, i: u64, pid: u32) {
 fn Both.has_focus(b: Both, i: u64) -> bool { b.w.layout.focused_window() == .Some(scoot_core.WindowId { n: b.w.windows[b.window(i)].id }) }
 
 test "an X window and its surface find each other whichever comes first" {
-    for order in 0..4 {
+    for order in 0..5 {
         let b = both(120)
         assert b.run() == ""
         let i = b.make(false)
@@ -248,6 +252,7 @@ test "an X window and its surface find each other whichever comes first" {
         if order == 1 { b.pair(i); b.draw(i, BIG); assert b.run() == ""; b.show(i); assert b.run() == ""; b.say_serial(i) }
         if order == 2 { b.pair(i); b.show(i); assert b.run() == ""; b.say_serial(i); assert b.run() == "" }
         if order == 3 { b.show(i); assert b.run() == ""; b.pair(i); b.say_serial(i); assert b.run() == "" }
+        if order == 4 { b.show(i); assert b.run() == ""; b.say_serial(i); assert b.run() == ""; b.pair(i) }
         b.draw(i, BIG)
         assert b.run() == ""
         assert b.w.windows.len() == 1 && b.w.windows[0].phase is .Shown && b.drawn() == 1
@@ -280,7 +285,7 @@ test "in any order windows come, draw, hide and go, and everyone knows the same"
                 match what {
                     1 | 2 | 3 => if !s.shown && !b.is_up(s.x) { b.show(i) }
                     4 | 5 => if s.surface == 0 { b.pair(i) }
-                    6 | 7 => if s.shown && s.surface != 0 && !s.said && b.top_of(i) != 0 { b.say_serial(i) }
+                    6 | 7 => if s.shown && !s.said && b.top_of(i) != 0 { b.say_serial(i) }
                     8 | 9 | 10 => if s.surface != 0 { b.draw(i, [BIG, SMALL, 0][t.pick(3)]) }
                     11 => if s.shown { b.hide(i, t.bool()) }
                     12 => b.drop_surface(i)
@@ -301,6 +306,7 @@ test "in any order windows come, draw, hide and go, and everyone knows the same"
             // The server dies, at whatever point this is.
             let c = b.w.x.client
             b.w.lose_x()
+            if b.w.windows.any({ k => k.x != 0 }) { t.show("without a server", "a window of X"); good = false }
             b.w.x.client = NONE
             b.w.part(c)
             b.w.settle()
@@ -386,10 +392,34 @@ test "a stranger's wish to come to the front is not heard, and nobody's is under
     assert b.run() == "" && b.has_focus(one)
     b.is_process(two, 100)
     assert b.run() == ""
+    // Two of one program: that one may, but for the lock.
+    let three = b.make(false)
+    b.is_process(three, 100)
+    b.show(three)
+    assert b.run() == "" && b.has_focus(three)
     let l = greet(mut b.w, 60)
-    let _ = l.locks(mut b.w)
-    b.t.message(ROOT_WINDOW, b.seen[two].x, wish, [2, 0, 0, 0, 0])
-    assert b.run() == "" && b.has_focus(one)
+    for shut in [false, true] {
+        if shut { let _ = l.locks(mut b.w) }
+        for i in [one, three] { b.t.message(ROOT_WINDOW, b.seen[i].x, wish, [2, 0, 0, 0, 0]); assert b.run() == "" && b.has_focus(if shut { three } else { i }) }
+    }
+}
+
+test "a window that was refused does not come forward once another had the focus" {
+    let b = both(120)
+    let (one, two) = (b.make(false), b.make(false))
+    for i in [one, two] { b.is_process(i, 100); b.show(i) }
+    assert b.run() == "" && b.has_focus(two)
+    let token = b.w.token_for_child() ?? ""
+    b.w.token_is_for(10)
+    let next = b.make(false)
+    b.is_process(next, 40)
+    b.name(next, "_NET_STARTUP_ID", token)
+    b.show(next)
+    assert b.run() == "" && b.has_focus(two) && b.w.x.awaits_end()
+    let _ = b.w.act(.FocusColumn { dir: .Left })
+    b.w.settle()
+    b.w.child_ended(10)
+    assert b.run() == "" && !b.has_focus(next)
 }
 
 test "nothing of X is seen, clicked or typed to under the lock, new or old" {
@@ -425,7 +455,10 @@ test "a floating X window may resize itself, a tiled one is told what it has" {
     let request = b.event(23, 0, ask)
     request[26] = 12
     b.t.said.push(request.clone())
+    b.t.mail.clear()
     assert b.run() == "" && b.place(b.seen[i].x) == before
+    // As ICCCM wants it: a ConfigureNotify, though nothing was configured.
+    assert b.t.mail.count({ m => m.to == b.seen[i].x && m.bytes[0] & 0x7f == 22 }) == 1
     let _ = b.w.act(.ToggleFloating)
     assert b.run() == ""
     let again = b.event(23, 0, ask)
@@ -453,6 +486,13 @@ test "a scale that changes keeps every X window as large as it was" {
     let now = b.place(b.seen[i].x)
     assert b.w.x.scale == 2
     assert "${now.w} ${now.h}" == "260 180" && at.w == 130 && at.h == 90
+    // One that nobody sees has its pixels too, before it is seen again.
+    let _ = b.w.act(.FocusWorkspace { dir: .Down })
+    assert b.run() == ""
+    b.w.set_scale(1, 120)
+    assert b.run() == "" && b.place(b.seen[i].x).w == 130
+    b.w.set_scale(1, 240)
+    assert b.run() == ""
     // A menu's place is its own affair, in the X server's pixels.
     assert b.place(b.seen[menu].x).x == 30 && b.w.x.loose[0].at.x0 == 15
 }
@@ -522,7 +562,7 @@ fn meeting() -> (Both, u64, Guest, u32, u32) {
 priv fn middle(w: World, i: u64) -> (f64, f64) { ((w.windows[i].slot.x0 + 30).to_f64(), (w.windows[i].slot.y0 + 30).to_f64()) }
 
 test "what a Wayland client drags is dropped on an X window, or not taken" {
-    for good in [true, false] {
+    for (good, kept) in [(true, true), (true, false), (false, false)] {
         let (b, i, g, s, device) = meeting()
         let own = b.w.window_of(g.c, slot_of(b.w, g, s)) ?? 9
         let (x, y) = middle(b.w, own)
@@ -556,8 +596,9 @@ test "what a Wayland client drags is dropped on an X window, or not taken" {
         assert b.run() == "" && b.w.x.jobs.len() == 1
         let .Send(id) = b.w.x.jobs[0] else { return assert false }
         assert b.w.fetch_for_x(id, 95) && g.hear(mut b.w) == "" && g.asked == [95]
-        b.says_dnd("XdndFinished", [b.seen[i].x, 1, copy, 0, 0])
-        assert b.run() == "" && g.hear(mut b.w) == "" && g.times(source, 4) == 1 && b.w.seat.drag is .None
+        b.says_dnd("XdndFinished", [b.seen[i].x, if kept { 1 } else { 0 }, copy, 0, 0])
+        assert b.run() == "" && g.hear(mut b.w) == "" && b.w.seat.drag is .None
+        assert (g.times(source, 4), g.times(source, 2)) == if kept { (1u64, 0u64) } else { (0u64, 1u64) }
     }
 }
 
@@ -569,15 +610,27 @@ test "what an X client drags is offered to a Wayland window, and only with the b
     assert b.run() == "" && b.w.seat.drag is .None && b.w.x.said.len() == 1
     let own = b.w.window_of(g.c, slot_of(b.w, g, s)) ?? 9
     let (x, y) = middle(b.w, own)
-    b.w.point(1, x, y)
+    let (from_x, from_y) = middle(b.w, b.window(i))
+    // Its own first, but let go; then one on another's.
+    b.w.point(1, from_x, from_y)
     b.w.button(2, 0x110, true)
+    b.w.button(2, 0x110, false)
     b.t.own(selection, 0)
     b.t.own(selection, b.seen[i].x)
     assert b.run() == "" && b.w.seat.drag is .None && b.w.x.said.len() == 2
+    b.w.point(2, x, y)
+    b.w.button(2, 0x110, true)
+    b.t.own(selection, 0)
+    b.t.own(selection, b.seen[i].x)
+    assert b.run() == "" && b.w.seat.drag is .None && b.w.x.said.len() == 3
     b.w.button(3, 0x110, false)
-    let (from_x, from_y) = middle(b.w, b.window(i))
     b.w.point(4, from_x, from_y)
     b.w.button(5, 0x110, true)
+    // By another X client than the one that was pressed.
+    let stranger = b.make(false)
+    b.t.own(selection, 0)
+    b.t.own(selection, b.seen[stranger].x)
+    assert b.run() == "" && b.w.seat.drag is .None && b.w.x.said.len() == 4
     b.t.own(selection, 0)
     b.t.own(selection, b.seen[i].x)
     assert b.run() == "" && b.w.seat.drag is .Some(_)
@@ -590,14 +643,51 @@ test "what an X client drags is offered to a Wayland window, and only with the b
     assert offer == 0
     // The one it came from hears of the pointer all the while.
     assert b.w.seat.drag is .Some(d) && d.x && d.offer != NONE
-    b.w.button(7, 0x110, false)
     let copy = b.t.atom("XdndActionCopy")
     b.says_dnd("XdndPosition", [b.seen[i].x, 0, 0, 1, copy])
+    assert b.run() == "" && g.hear(mut b.w) == ""
+    let taken = g.offers[g.offers.len() - 1].0
+    scoot.ask.wl_data_offer_accept(mut g.out, taken, 1, b"text/uri-list")
+    scoot.ask.wl_data_offer_set_actions(mut g.out, taken, 1, 1)
+    g.say(mut b.w)
+    assert b.run() == "" && g.hear(mut b.w) == ""
+    b.t.mail.clear()
+    b.w.button(7, 0x110, false)
     b.says_dnd("XdndDrop", [b.seen[i].x, 0, 1, 0, 0])
-    assert b.run() == "" && g.hear(mut b.w) == "" && (g.times(device, 4) == 1 || g.times(device, 2) == 1)
+    assert b.run() == "" && g.hear(mut b.w) == "" && g.times(device, 4) == 1
+    // The X client hears how it went when the other is done with it.
+    scoot.ask.wl_data_offer_finish(mut g.out, taken)
+    g.say(mut b.w)
+    assert b.run() == ""
+    let (last, how) = b.dnd(b.seen[i].x)
+    assert last == "XdndFinished" && how == [b.w.x.wm.picks.picks[xwm.DRAGGED].window, 1, copy, 0, 0]
     // Its program dies: nothing of it stays.
     b.hide(i, true)
     assert b.run() == "" && b.w.seat.drag is .None
+}
+
+test "a window is moved by its own frame only for its own press" {
+    let b = both(120)
+    let i = b.open(false)
+    assert b.run() == ""
+    let _ = b.w.act(.ToggleFloating)
+    let stranger = b.open(false)
+    assert b.run() == ""
+    let id = scoot_core.WindowId { n: b.w.windows[b.window(stranger)].id }
+    let _ = b.w.act(.SetFloating { id, floating: true })
+    let _ = b.w.act(.MoveFloating { id, x: 390, y: 290 })
+    assert b.run() == ""
+    let haul = b.t.atom("_NET_WM_MOVERESIZE")
+    let own = b.w.windows[b.window(i)].slot
+    b.w.point(1, (own.x0 + 5).to_f64(), (own.y0 + 5).to_f64())
+    b.w.button(2, 0x110, true)
+    assert b.w.x.pressed == b.seen[i].x
+    for (who, moves) in [(stranger, false), (i, true)] {
+        b.t.message(ROOT_WINDOW, b.seen[who].x, haul, [0, 0, 8, 1, 1])
+        assert b.run() == "" && b.w.seat.haul is .Some(_) == moves
+    }
+    b.w.button(3, 0x110, false)
+    assert b.run() == "" && b.w.seat.haul is .None
 }
 
 @budget(max_heap_allocs: 0)

@@ -308,3 +308,65 @@ priv fn copied(b: [u8]) -> Vec<u8> {
     v.push_bytes(b)
     v
 }
+
+test "a request nobody answers holds up none of the others" {
+    let (lost, nameless) = (0u64, 0u64)
+    while true {
+        let t = toy()
+        t.create(APP, SOME)
+        t.put(APP, WM_NAME, STRING, 8, copied(b"one"))
+        t.map(APP, false)
+        while t.said.len() > 0 { t.deliver() }
+        // All the answers are there, and one of them gets lost.
+        while t.asked.len() > 0 { t.serve_one() }
+        // The next answer tells of the loss, so the last one's stays unknown.
+        if lost + 1 >= t.said.len() { break }
+        let _ = t.said.try_remove(lost)
+        t.run()
+        assert t.broken == "" && t.w.asks.len() == t.w.next_ask
+        if title_of(t, APP) != "one" { nameless += 1 }
+        lost += 1
+    }
+    // Only the answer with the name in it takes the name along.
+    assert lost > 8 && nameless == 1
+}
+
+test "the place a window asked for counts, though its old one is told later" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    // Before the server has answered anything about it.
+    t.said.push(packet(23, 0, t.seq, [ROOT, APP, 0, 50 | 60 << 16, 400 | 300 << 16, 15 << 16]))
+    t.deliver()
+    t.deliver()
+    t.run()
+    assert t.broken == "" && pane(t, frame_of(t, APP)) == Box4 { x: 50, y: 60, w: 400, h: 300 }
+}
+
+test "a window that is gone is in no list" {
+    let t = toy()
+    for id in [APP, OTHER] { t.create(id, SOME); t.map(id, false) }
+    t.run()
+    assert t.words(ROOT, at(mut t, "_NET_CLIENT_LIST_STACKING")).len() == 2
+    t.destroy(APP)
+    t.run()
+    for name in ["_NET_CLIENT_LIST", "_NET_CLIENT_LIST_STACKING"] { assert t.words(ROOT, at(mut t, name)) == [OTHER] }
+}
+
+test "an answer of no sensible length ends it, before there is memory for it" {
+    let t = toy()
+    let b: Vec<u8> = [1u8, 0, 0, 0]
+    b.push_u32_le(0x3fff_ffff)
+    while b.len() < 32 { b.push_byte(0) }
+    t.w.hear(b)
+    assert t.w.phase is .Lost && t.w.heard.is_empty()
+    // And a greeting that has not even its fixed part.
+    for words in 0u8..12 {
+        let w = Wm.new()
+        w.greet()
+        let g: Vec<u8> = [1u8, 0, 11, 0, 0, 0, words, 0]
+        for _ in 0u8..words { g.push_u32_le(1) }
+        w.hear(g)
+        assert w.phase is .Lost
+    }
+}
