@@ -90,6 +90,7 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     let _ = r.did(o.look.idle != was.look.idle, "appearance.focus_ring_inactive_color")
     let _ = r.did(o.look.background != was.look.background, "appearance.background_color")
     s.world.set_look(o.look)
+    s.take_pointer(was, o, mut r)
     s.take_outputs(was, o, mut r)
     s.take_autostart(was, mut o, mut r)
     let _ = r.did(o.rules.auto != was.rules.auto, "floating.auto")
@@ -119,6 +120,22 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     for l in o.later { if !was.later.contains(l) { r.refused.push("${l.key} (this scoot cannot do it yet)") } }
     s.options = o
     r
+}
+
+/// The pointer's shapes, for us and for the programs we start: those that
+/// draw their own look for the same theme.
+fn Server.take_pointer(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) needs { std.sys.Env, std.sys.Fs } {
+    let _ = r.did(o.pointer.size != was.pointer.size, "appearance.cursor_size")
+    let _ = r.did(o.pointer.color != was.pointer.color, "appearance.cursor_color")
+    let _ = r.did(o.pointer.theme != was.pointer.theme, "appearance.cursor_theme")
+    let _ = r.did(o.pointer.hide != was.pointer.hide, "appearance.cursor_hide_after_ms")
+    s.world.set_pointer(o.pointer)
+    let name = if o.pointer.theme is .Some(t) { t.clone() } else { std.os.env("XCURSOR_THEME") ?? "" }
+    if name.is_empty() { name = "default" }
+    s.shapes = scootcursor.Cursors.new(scootcursor.search(std.os.env("HOME") ?? "", std.os.env("XCURSOR_PATH") ?? "", std.os.env("XDG_DATA_HOME") ?? "", std.os.env("XDG_DATA_DIRS") ?? ""), name, o.pointer.color)
+    s.told.retain { x => !x.starts_with("XCURSOR_") }
+    s.told.push("XCURSOR_THEME=${name}")
+    s.told.push("XCURSOR_SIZE=${o.pointer.size}")
 }
 
 /// The keys the config gives a shortcut.

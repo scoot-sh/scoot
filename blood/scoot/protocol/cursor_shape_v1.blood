@@ -1,0 +1,86 @@
+// Made from xml/cursor-shape-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.wp_cursor_shape_manager_v1
+
+pub const VERSION: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetPointer { cursor_shape_device: u32, pointer: scoot.wire.Ref }
+    GetTabletToolV2 { cursor_shape_device: u32, tablet_tool: scoot.wire.Ref }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetPointer { cursor_shape_device: m.fresh(body, table)?, pointer: m.object(body, table, .WlPointer)? }
+        2 => .GetTabletToolV2 { cursor_shape_device: m.fresh(body, table)?, tablet_tool: m.object(body, table, .ZwpTabletToolV2)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.wp_cursor_shape_device_v1
+
+pub const VERSION: u32 = 2
+pub const SHAPE_DEFAULT: u32 = 1
+pub const SHAPE_CONTEXT_MENU: u32 = 2
+pub const SHAPE_HELP: u32 = 3
+pub const SHAPE_POINTER: u32 = 4
+pub const SHAPE_PROGRESS: u32 = 5
+pub const SHAPE_WAIT: u32 = 6
+pub const SHAPE_CELL: u32 = 7
+pub const SHAPE_CROSSHAIR: u32 = 8
+pub const SHAPE_TEXT: u32 = 9
+pub const SHAPE_VERTICAL_TEXT: u32 = 10
+pub const SHAPE_ALIAS: u32 = 11
+pub const SHAPE_COPY: u32 = 12
+pub const SHAPE_MOVE: u32 = 13
+pub const SHAPE_NO_DROP: u32 = 14
+pub const SHAPE_NOT_ALLOWED: u32 = 15
+pub const SHAPE_GRAB: u32 = 16
+pub const SHAPE_GRABBING: u32 = 17
+pub const SHAPE_E_RESIZE: u32 = 18
+pub const SHAPE_N_RESIZE: u32 = 19
+pub const SHAPE_NE_RESIZE: u32 = 20
+pub const SHAPE_NW_RESIZE: u32 = 21
+pub const SHAPE_S_RESIZE: u32 = 22
+pub const SHAPE_SE_RESIZE: u32 = 23
+pub const SHAPE_SW_RESIZE: u32 = 24
+pub const SHAPE_W_RESIZE: u32 = 25
+pub const SHAPE_EW_RESIZE: u32 = 26
+pub const SHAPE_NS_RESIZE: u32 = 27
+pub const SHAPE_NESW_RESIZE: u32 = 28
+pub const SHAPE_NWSE_RESIZE: u32 = 29
+pub const SHAPE_COL_RESIZE: u32 = 30
+pub const SHAPE_ROW_RESIZE: u32 = 31
+pub const SHAPE_ALL_SCROLL: u32 = 32
+pub const SHAPE_ZOOM_IN: u32 = 33
+pub const SHAPE_ZOOM_OUT: u32 = 34
+pub const SHAPE_DND_ASK: u32 = 35
+pub const SHAPE_ALL_RESIZE: u32 = 36
+pub const ERROR_INVALID_SHAPE: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    SetShape { serial: u32, shape: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .SetShape { serial: m.uint(body)?, shape: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}

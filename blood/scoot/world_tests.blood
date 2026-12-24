@@ -4,7 +4,7 @@ namespace scoot.world
 struct Stage { w: World, g: Guest, s: u32 = 0, x: u32 = 0, top: u32 = 0 }
 
 /// One client, greeted, on an output of 400 by 300.
-priv fn stage() -> Stage {
+fn stage() -> Stage {
     let w = World.new(400, 300)
     w.keymap = 7
     let g = greet(mut w, 50)
@@ -13,7 +13,7 @@ priv fn stage() -> Stage {
 }
 
 /// And with a window of 100 by 100 that is up.
-priv fn up() -> Stage {
+fn up() -> Stage {
     let e = stage()
     let (s, x, top) = e.g.open(mut e.w)
     e.g.show(mut e.w, s, x, BIG)
@@ -25,7 +25,7 @@ priv fn up() -> Stage {
 }
 
 /// Sends what is written, settles, and listens; what was wrong with it.
-priv fn Stage.go(mut e: Stage) -> str {
+fn Stage.go(mut e: Stage) -> str {
     e.g.say(mut e.w)
     e.w.settle()
     let why = e.g.hear(mut e.w)
@@ -36,7 +36,7 @@ priv fn Stage.go(mut e: Stage) -> str {
 }
 
 /// The object and code of the error the client was sent off with.
-priv fn Stage.verdict(mut e: Stage) -> (u32, u32) {
+fn Stage.verdict(mut e: Stage) -> (u32, u32) {
     e.g.say(mut e.w)
     if !e.w.clients[e.g.c].failed { return (0, 0) }
     let out = e.w.clients[e.g.c].out.bytes.clone()
@@ -49,10 +49,10 @@ priv fn Stage.verdict(mut e: Stage) -> (u32, u32) {
     (0, 0)
 }
 
-priv fn Stage.slot(e: Stage) -> u32 { slot_of(e.w, e.g, e.s) }
+fn Stage.slot(e: Stage) -> u32 { slot_of(e.w, e.g, e.s) }
 
 /// A bare surface with a new id.
-priv fn Stage.surface(mut e: Stage) -> u32 {
+fn Stage.surface(mut e: Stage) -> u32 {
     let s = e.g.fresh()
     scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, s)
     e.g.say(mut e.w)
@@ -126,7 +126,7 @@ test "a frame callback comes once the frame is out, and only on the output" {
 }
 
 /// A subsurface of the window: its ids.
-priv fn Stage.child(mut e: Stage) -> (u32, u32) {
+fn Stage.child(mut e: Stage) -> (u32, u32) {
     let s = e.surface()
     let sub = e.g.fresh()
     scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, e.s)
@@ -333,7 +333,7 @@ test "popups flip, slide and shrink as far as they are allowed" {
 }
 
 /// A menu of 40 by 30 under the window's corner, up if it may be.
-priv fn Stage.menu(mut e: Stage, serial: u32) -> (u32, u32, u32) {
+fn Stage.menu(mut e: Stage, serial: u32) -> (u32, u32, u32) {
     let s = e.surface()
     let q = e.g.fresh()
     scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
@@ -409,7 +409,7 @@ test "a menu goes when its window does, and can be moved" {
 }
 
 /// A layer surface `size` high along the top, up if it may be.
-priv fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) {
+fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) {
     let s = e.surface()
     let l = e.g.fresh()
     scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, level, b"bar")
@@ -614,15 +614,25 @@ test "keys, modifiers and the wheel go where they should" {
 test "a client's own pointer picture is only for its own windows" {
     let e = up()
     let s = e.surface()
-    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 1, s, 3, 4)
-    assert e.go() == "" && e.w.seat.cursor == .Default
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 0, s, 3, 4)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
     e.w.point(1, 40.0, 40.0)
-    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 1, s, 3, 4)
+    // One it knew the last time the pointer was here.
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered - 1, s, 3, 4)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
+    // A button that is held is as good as the number.
+    e.w.button(1, 0x110, true)
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 0, 0, 0, 0)
+    assert e.go() == "" && e.w.seat.cursor == .Hidden
+    e.w.button(1, 0x110, false)
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered, s, 3, 4)
     assert e.go() == "" && e.w.seat.cursor == .Surface { spot: Spot { client: 0, surface: slot_of(e.w, e.g, s) }, x: 3, y: 4 }
     scoot.ask.wl_surface_destroy(mut e.g.out, s)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
+    scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, e.w.seat.entered, 0, 0, 0)
     assert e.go() == "" && e.w.seat.cursor == .Hidden
     e.w.point(1, 5.0, 5.0)
-    assert e.w.seat.cursor == .Default
+    assert e.w.seat.cursor == ARROW
     scoot.ask.wl_pointer_set_cursor(mut e.g.out, POINTER, 1, e.s, 0, 0)
     assert e.verdict() == (POINTER, 0)
 }

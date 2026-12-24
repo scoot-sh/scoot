@@ -33,6 +33,8 @@ pub fn Hands.rest(mut h: Hands) {
 
 pub fn Server.press(mut s: Server, key: u32, down: bool) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
     let now = std.perf.now_ns()
+    // Also a key no client hears of is somebody's.
+    s.world.touch()
     let told = s.keyboard.press(key, down)
     let mods = s.keyboard.held()
     let ours = if down { s.grabbed(key, s.keyboard.alone(key), mods, now) } else { s.freed(key, now) }

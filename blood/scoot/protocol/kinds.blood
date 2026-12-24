@@ -6,21 +6,36 @@ namespace scoot.wire
 @derive(Copy, Eq, Hash, Show)
 pub enum Kind {
     Nothing
+    WpCursorShapeManagerV1
+    WpCursorShapeDeviceV1
     ExtDataControlManagerV1
     ExtDataControlDeviceV1
     ExtDataControlSourceV1
     ExtDataControlOfferV1
     ExtForeignToplevelListV1
     ExtForeignToplevelHandleV1
+    ExtIdleNotifierV1
+    ExtIdleNotificationV1
     ExtWorkspaceManagerV1
     ExtWorkspaceGroupHandleV1
     ExtWorkspaceHandleV1
     WpFractionalScaleManagerV1
     WpFractionalScaleV1
+    ZwpIdleInhibitManagerV1
+    ZwpIdleInhibitorV1
     ZwpPrimarySelectionDeviceManagerV1
     ZwpPrimarySelectionDeviceV1
     ZwpPrimarySelectionOfferV1
     ZwpPrimarySelectionSourceV1
+    ZwpTabletManagerV2
+    ZwpTabletSeatV2
+    ZwpTabletToolV2
+    ZwpTabletV2
+    ZwpTabletPadRingV2
+    ZwpTabletPadStripV2
+    ZwpTabletPadGroupV2
+    ZwpTabletPadV2
+    ZwpTabletPadDialV2
     WpViewporter
     WpViewport
     WlDisplay

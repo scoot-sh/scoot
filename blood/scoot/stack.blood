@@ -230,6 +230,7 @@ pub fn World.settle(mut w: World) {
         focus_keyboard(mut w, owner)
         let _ = refocus_pointer(mut w)
     }
+    w.mind_rest()
     if w.relisted || moved {
         w.news += 1
         w.tell_lists()

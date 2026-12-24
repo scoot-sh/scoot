@@ -29,6 +29,7 @@ pub struct Later { pub key: str, pub value: str }
 pub struct Options {
     pub layout: scoot_core.Config = scoot_core.Config {}
     pub look: scoot.world.Look = scoot.world.Look {}
+    pub pointer: scoot.world.Pointer = scoot.world.Pointer {}
     pub scale: i64 = scoot.world.WHOLE
     pub outputs: Vec<Output> = []
     pub rules: scoot.rules.Rules = scoot.rules.Rules {}
@@ -66,7 +67,6 @@ priv enum Kind {
     Real { from: f64, to: f64 }
     Flag
     Text
-    Color
     /// One of these words, else the default.
     Word { of: str }
 }
@@ -82,10 +82,6 @@ priv fn coming() -> Vec<Coming> { [
     Coming { key: "appearance.window_shadow", kind: .Word { of: "none soft deep glow" }, usual: "\"none\"" },
     Coming { key: "appearance.corner_radius", kind: .Whole { from: 0, to: 0x7fff_ffff, signed: true }, usual: "0" },
     Coming { key: "appearance.corner_profile", kind: .Word { of: "circular continuous" }, usual: "\"circular\"" },
-    Coming { key: "appearance.cursor_size", kind: .Whole { from: 4, to: 256, signed: true }, usual: "16" },
-    Coming { key: "appearance.cursor_color", kind: .Color, usual: "\"#fcfcfc\"" },
-    Coming { key: "appearance.cursor_theme", kind: .Text, usual: "\"\"" },
-    Coming { key: "appearance.cursor_hide_after_ms", kind: .Whole { from: 0, to: 86_400_000, long: true }, usual: "0" },
     Coming { key: "appearance.prefer_no_csd", kind: .Flag, usual: "true" },
     Coming { key: "renderer.backend", kind: .Word { of: "cpu auto gpu" }, usual: "\"cpu\"" },
     Coming { key: "tty.gpu", kind: .Text, usual: "\"\"" },
@@ -158,6 +154,13 @@ priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
         "appearance.focus_ring_active_color" => { o.look.active = o.color(key, v, o.look.active)? }
         "appearance.focus_ring_inactive_color" => { o.look.idle = o.color(key, v, o.look.idle)? }
         "appearance.background_color" => { o.look.background = o.color(key, v, o.look.background)? | 0xff00_0000 }
+        "appearance.cursor_size" => { o.pointer.size = o.clamped(key, whole(key, v, std.i32.MIN.to_i64(), std.i32.MAX.to_i64())?, 4, 256) }
+        "appearance.cursor_color" => {
+            let said = text(key, v)?
+            if straight(said) is .Some(c) { o.pointer.color = c } else { o.notes.push("${key} `${said}` is no color such as #6ba6fa; using the default") }
+        }
+        "appearance.cursor_theme" => { o.pointer.theme = .Some(text(key, v)?) }
+        "appearance.cursor_hide_after_ms" => { o.pointer.hide = o.clamped(key, whole(key, v, 0, std.i64.MAX)?, 0, 86_400_000).to_u64() }
         "output.scale" => { o.scale = o.scale_of(key, real(key, v)?) ?? scoot.world.WHOLE }
         "autostart.commands" => {
             for line in texts(key, v)? {
@@ -222,7 +225,6 @@ priv fn Options.note_later(mut o: Options, c: Coming, v: toml.Value) fails { Ref
     match c.kind {
         .Flag => if !(v is .Bool { .. }) { odd = "true or false" }
         .Text => if !(v is .Str { .. }) { odd = "a string" }
-        .Color => { value = "\"${hex(o.color(c.key, v, 0xfffc_fcfc)?)}\"" }
         .Word { of } => if v is .Str { v: said } {
             let words = std.text.split(of, " ")
             if !words.any({ w => w == said }) { o.notes.push("${c.key} `${said}` is not one of ${scootctl.joined(words, ", ")}; using ${c.usual}"); return }
@@ -317,6 +319,12 @@ priv fn Options.scale_of(mut o: Options, key: str, x: f64) -> Option<i64> {
     .Some(scoot.world.round(fit * 120.0))
 }
 
+priv fn Options.clamped(mut o: Options, key: str, n: i64, from: i64, to: i64) -> i64 {
+    let fit = std.num.clamp(n, from, to)
+    if fit != n { o.notes.push("${key} ${n} is out of range; clamped to ${fit}") }
+    fit
+}
+
 priv fn Options.color(mut o: Options, key: str, v: toml.Value, usual: u32) -> u32 fails { Refused } {
     let said = text(key, v)?
     if color(said) is .Some(c) { return c }
@@ -326,6 +334,15 @@ priv fn Options.color(mut o: Options, key: str, v: toml.Value, usual: u32) -> u3
 
 /// "#rrggbb" or "#rrggbbaa" as premultiplied ARGB.
 pub fn color(said: str) -> Option<u32> {
+    let .Some(c) = straight(said) else { return .None }
+    let out = c & 0xff00_0000
+    // By way of 16 bits and cut off, as the Rust compositor's renderer does.
+    for i in 0u32..3 { out |= ((c >> i * 8 & 255).to_u64() * (c >> 24).to_u64() * 65_535 / 65_025 >> 8).to_u32() << i * 8 }
+    .Some(out)
+}
+
+/// The same as it is.
+fn straight(said: str) -> Option<u32> {
     let b = std.bytes.of_str(said)
     if b.len() != 7 && b.len() != 9 || b[0] != '#' { return .None }
     let c: [u32; 4] = [0, 0, 0, 255]
@@ -333,8 +350,6 @@ pub fn color(said: str) -> Option<u32> {
         let (.Some(high), .Some(low)) = (digit(b[1 + 2 * i]), digit(b[2 + 2 * i])) else { return .None }
         c[i] = high * 16 + low
     }
-    // By way of 16 bits and cut off, as the Rust compositor's renderer does.
-    for i in 0..3 { c[i] = (c[i].to_u64() * c[3].to_u64() * 65_535 / 65_025 >> 8).to_u32() }
     .Some(c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2])
 }
 

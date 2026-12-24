@@ -17,12 +17,12 @@ test "settings are read, and brought into range with a note" {
 }
 
 test "nothing is ignored in silence" {
-    let o = parse(b"[appearance]\ncorner_radius = 12\ncursor_size = 1\n[animation]\nenabled = true\nduration_ms = 150\n[wallpaper]\nimage = \"x\"\n")?
+    let o = parse(b"[appearance]\ncorner_radius = 12\n[animation]\nenabled = true\nduration_ms = 150\n[wallpaper]\nimage = \"x\"\n")?
     let keys: Vec<str> = []
     for l in o.later { keys.push(l.key.clone()) }
     // What asks for the usual asks for nothing.
-    assert scootctl.joined(keys, " ") == "appearance.corner_radius appearance.cursor_size animation.enabled wallpaper.image"
-    assert o.later[1].value == "4" && o.notes.len() == 1
+    assert scootctl.joined(keys, " ") == "appearance.corner_radius animation.enabled wallpaper.image"
+    assert o.later[0].value == "12" && o.notes.is_empty()
 }
 
 test "what is wrong refuses the file and says where" {

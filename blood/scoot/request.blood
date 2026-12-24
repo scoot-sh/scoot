@@ -64,7 +64,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             .Release => w.retire(c, id)
         }
         .WlPointer => match scoot.wl_pointer.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .SetCursor { surface, hotspot_x, hotspot_y, .. } => w.set_cursor(c, id, surface, hotspot_x, hotspot_y)
+            .SetCursor { serial, surface, hotspot_x, hotspot_y } => w.set_cursor(c, id, serial, surface, hotspot_x, hotspot_y)
             .Release => {
                 forget(mut w.clients[c].pointers, id)
                 w.retire(c, id)
@@ -210,8 +210,44 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             w.stop_watch(c, id)
         }
         .ZwlrForeignToplevelHandleV1 => w.window_handle_request(c, id, s, scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .WpCursorShapeManagerV1 => match scoot.wp_cursor_shape_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetPointer { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
+            // Of a tablet's tool, which nobody has.
+            .GetTabletToolV2 { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .WpCursorShapeDeviceV1 => match scoot.wp_cursor_shape_device_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetShape { serial, shape } => w.set_shape(c, serial, shape)
+            .Destroy => w.retire(c, id)
+        }
+        // There are no tablets, so a seat of theirs has nothing to say.
+        .ZwpTabletManagerV2 => match scoot.zwp_tablet_manager_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetTabletSeat { tablet_seat: new, .. } => w.claim(c, new, .ZwpTabletSeatV2, v, NONE)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpTabletSeatV2 => {
+            let _ = scoot.zwp_tablet_seat_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.retire(c, id)
+        }
+        .ExtIdleNotifierV1 => match scoot.ext_idle_notifier_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, false)
+            .GetInputIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, true)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtIdleNotificationV1 => {
+            let _ = scoot.ext_idle_notification_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_watcher(c, id)
+        }
+        .ZwpIdleInhibitManagerV1 => match scoot.zwp_idle_inhibit_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateInhibitor { id: new, surface } => w.inhibit(c, new, surface.slot)
+            .Destroy => w.retire(c, id)
+        }
+        .ZwpIdleInhibitorV1 => {
+            let _ = scoot.zwp_idle_inhibitor_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_inhibitor(c, id, s)
+        }
         // Never made: we announce nothing that has them.
-        .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes => fail scoot.wire.Bad.NoSuchRequest
+        .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 

@@ -98,6 +98,7 @@ pub struct Surface {
     pub drawn: Option<Asked> = .None
     pub geometry: Option<Rect> = .None
     pub next_geometry: Option<Rect> = .None
+    pub inhibitors: Vec<u32> = []
     // As a subsurface.
     pub sub: u32 = 0
     pub parent: u32 = NONE
@@ -139,6 +140,7 @@ pub struct Client {
     pub sources: Vec<Source> = []
     pub devices: Vec<Device> = []
     pub offers: Vec<Offer> = []
+    pub watchers: Vec<Watcher> = []
     /// Some device is owed a selection.
     pub owed: bool = false
     pub boards: Vec<Board> = []
@@ -192,6 +194,13 @@ pub struct World {
     priv last_shell: u64 = 0
     priv last_window: u64 = 0
     pub seat: Seat = Seat {}
+    pub idle: Idle = Idle {}
+    /// Nanoseconds the pointer may rest on a window that covers the output,
+    /// and since when it does.
+    pub hide_after: u64 = 0
+    /// How large the pointer is, in logical pixels.
+    pub pointer: i64 = 16
+    priv resting: Option<u64> = .None
     /// What was copied last, and what was selected last.
     pub picks: [Pick; 2] = [Pick {}; 2]
     /// Surfaces that wait for a frame.
@@ -300,6 +309,9 @@ pub fn World.part(mut w: World, c: u32) {
     // Never sent, so still ours.
     for p in w.clients[c].out.passed { if p.given { w.closing.push(p.fd) } }
     let had: Vec<Pick> = []
+    let held: u32 = 0
+    for s in w.clients[c].surfaces { held += s.inhibitors.len().to_u32() }
+    w.release_idle(held)
     for i in 0..w.clients[c].sources.len() { if w.clients[c].sources[i].key != 0 { had.push(Pick { client: c, source: i.to_u32(), key: w.clients[c].sources[i].key }) } }
     if w.seat.drag is .Some(d) && (d.client == c || d.over.client == c) { drag_loses(mut w, d, c) }
     w.clients[c] = Client {}

@@ -170,7 +170,7 @@ priv fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
 }
 
 /// Draws `part` of `piece`. False when the client's file is too short.
-priv fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
     let map = p.map_of(piece)
     if !piece.is_plain() { return p.blend_scaled(map, piece, part) }
     let bytes = (part.width() * 4).to_u64()
@@ -198,7 +198,7 @@ priv fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world
 
 /// A step along the buffer for each pixel of the output, and where the first
 /// one starts, in 65,536ths: pixman's own arithmetic, so the pixels are too.
-priv fn walk(from: i64, count: i64, to: i64) -> (i64, i64) {
+fn walk(from: i64, count: i64, to: i64) -> (i64, i64) {
     let step = std.f64.to_i64(count.to_f64() / to.to_f64() * 65536.0)
     (step, (step + 1) / 2 + from * 65536 - 32768)
 }
@@ -239,10 +239,10 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
 
 /// How far between two pixels, in 256ths, of which pixman keeps 7 bits.
 @inline
-priv fn weight(at: i64) -> u64 { ((at >> 9 & 127) * 2).to_u64() }
+fn weight(at: i64) -> u64 { ((at >> 9 & 127) * 2).to_u64() }
 
 @overflow(wrap)
-priv fn stretch(upper: [u8], lower: [u8], mut dst: [u8], start: i64, step: i64, down: u64, alpha: bool) {
+fn stretch(upper: [u8], lower: [u8], mut dst: [u8], start: i64, step: i64, down: u64, alpha: bool) {
     let most = (upper.len() / 4).to_i64() - 1
     let v = start
     let i: u64 = 0
@@ -308,7 +308,7 @@ priv fn Painter.blend_turned(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
 
 /// Premultiplied `src` over `dst`.
 @overflow(wrap)
-priv fn mix(src: [u8], mut dst: [u8]) {
+fn mix(src: [u8], mut dst: [u8]) {
     let i: u64 = 0
     while i < dst.len() {
         // Solid pixels, the common case, go four at a time.
@@ -354,38 +354,14 @@ priv fn saturated(a: u32, b: u32) -> u32 {
 }
 
 /// The frame as a PNG file, with the pointer on it when `cursor`.
-pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, cursor: bool) -> Vec<u8> needs { scoot.sys.Sys } {
+pub fn Painter.png(mut p: Painter, mut w: scoot.world.World, cursor: bool, mut shapes: scootcursor.Cursors) -> Vec<u8> needs { scoot.sys.Sys, std.sys.Fs } {
     if w.changed { p.draw(mut w) }
     let kept: Vec<u8> = []
     if cursor {
         kept.push_bytes(p.frame)
-        p.draw_cursor(mut w)
+        p.draw_cursor(mut w, mut shapes)
     }
     let png = scoot.png.encode(p.frame, p.width.to_u64(), p.height.to_u64())
     if cursor { p.frame = kept }
     png
-}
-
-priv fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
-    let pieces: Vec<scoot.world.Piece> = []
-    if w.cursor_scene(mut pieces) {
-        for piece in pieces { if !p.blit(piece, piece.seen) { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") } }
-    } else if w.seat.cursor is .Default { p.draw_arrow(w) }
-}
-
-/// The arrow when nobody drew one: two edges of a triangle, white inside.
-priv fn Painter.draw_arrow(mut p: Painter, w: scoot.world.World) {
-    let scale = w.scale.to_f64() / 120.0
-    let (left, top) = (scoot.world.round(w.seat.x * scale), scoot.world.round(w.seat.y * scale))
-    let height = scoot.world.round(18.0 * scale)
-    for y in 0..height {
-        // Full width at three quarters, then back to nothing.
-        let wide = if y * 4 <= height * 3 { y * 3 / 4 } else { (height - y) * 9 / 4 }
-        for x in 0..wide + 1 {
-            let (px, py) = (left + x, top + y)
-            if px >= p.width || py >= p.height { continue }
-            let edge = x == 0 || x == wide || y == height - 1
-            p.frame.put_u32_le(((py * p.width + px) * 4).to_u64(), if edge { 0xff000000 } else { 0xffffffff })
-        }
-    }
 }

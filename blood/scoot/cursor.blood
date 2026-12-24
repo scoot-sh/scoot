@@ -1,0 +1,39 @@
+/// The pointer onto the frame, over all else.
+namespace scoot.paint
+
+fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcursor.Cursors) needs { scoot.sys.Sys, std.sys.Fs } {
+    if w.pointer_hidden() { return }
+    let pieces: Vec<scoot.world.Piece> = []
+    if w.cursor_scene(mut pieces) {
+        for piece in pieces { if !p.blit(piece, piece.seen) { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") } }
+    } else if w.seat.cursor is .Shape(n) {
+        let scale = w.scale.to_f64() / 120.0
+        let size = std.num.clamp(scoot.world.round(w.pointer.to_f64() * scale), 1, scootcursor.LARGEST)
+        p.draw_shape(shapes.get(n, size), size, scoot.world.round(w.seat.x * scale), scoot.world.round(w.seat.y * scale))
+    }
+}
+
+/// Draws `q` with its hotspot at `x`, `y`, as large as a pointer of `size`
+/// pixels is: a theme may not have that size.
+fn Painter.draw_shape(mut p: Painter, q: scootcursor.Picture, size: i64, x: i64, y: i64) {
+    let (w, h) = (std.num.max(q.width * size / q.size, 1), std.num.max(q.height * size / q.size, 1))
+    let (left, top) = (x - q.hot_x * size / q.size, y - q.hot_y * size / q.size)
+    let (from, to) = (std.num.max(left, 0), std.num.min(left + w, p.width))
+    if from >= to { return }
+    let (step_x, x0) = walk(0, q.width, w)
+    let (step_y, y0) = walk(0, q.height, h)
+    let row = (q.width * 4).to_u64()
+    for line in std.num.max(top, 0)..std.num.min(top + h, p.height) {
+        let at = ((line * p.width + from) * 4).to_u64()
+        let to_row = at + ((to - from) * 4).to_u64()
+        if size == q.size {
+            let start = ((line - top) * q.width + from - left).to_u64() * 4
+            mix(q.pixels.view_range(start, start + (to_row - at)), mut p.frame.slice_mut(at, to_row))
+            continue
+        }
+        let v = y0 + (line - top) * step_y
+        let upper = std.num.clamp(v >> 16, 0, q.height - 1).to_u64() * row
+        let lower = std.num.clamp((v >> 16) + 1, 0, q.height - 1).to_u64() * row
+        stretch(q.pixels.view_range(upper, upper + row), q.pixels.view_range(lower, lower + row), mut p.frame.slice_mut(at, to_row), x0 + (from - left) * step_x, step_x, weight(v), true)
+    }
+}

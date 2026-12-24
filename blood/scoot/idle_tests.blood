@@ -1,0 +1,98 @@
+namespace scoot.world
+
+const MS: u64 = 1_000_000
+
+test "who waits hears once that nobody is there, and once that somebody is" {
+    let e = up()
+    let (short, long, raw) = (e.g.fresh(), e.g.fresh() + 1, e.g.fresh() + 2)
+    e.w.idle.now = 50 * MS
+    scoot.ask.ext_idle_notifier_v1_get_idle_notification(mut e.g.out, WATCH, short, 100, SEAT)
+    scoot.ask.ext_idle_notifier_v1_get_idle_notification(mut e.g.out, WATCH, long, 300, SEAT)
+    scoot.ask.ext_idle_notifier_v1_get_input_idle_notification(mut e.g.out, WATCH, raw, 200, SEAT)
+    assert e.go() == "" && e.w.rests() == .Some(150 * MS)
+    e.w.idle.now = 149 * MS
+    e.w.rest()
+    assert e.g.hear(mut e.w) == "" && e.g.idle.is_empty()
+    e.w.idle.now = 150 * MS
+    e.w.rest()
+    e.w.rest()
+    assert e.g.hear(mut e.w) == "" && e.g.idle == [short] && e.w.rests() == .Some(250 * MS)
+    // The wheel over nothing, a button nobody gets: input all the same.
+    e.w.idle.now = 200 * MS
+    e.w.scroll(1, 0.0, 1.0)
+    assert e.g.hear(mut e.w) == "" && e.g.idle.is_empty() && e.w.rests() == .Some(300 * MS)
+    // An inhibitor wakes who is held back by it, and only them.
+    e.w.idle.now = 450 * MS
+    e.w.rest()
+    assert e.g.hear(mut e.w) == "" && e.g.idle == [short, raw]
+    let (s, a, b) = (e.surface(), e.g.fresh(), e.g.fresh() + 1)
+    scoot.ask.zwp_idle_inhibit_manager_v1_create_inhibitor(mut e.g.out, AWAKE, a, s)
+    scoot.ask.zwp_idle_inhibit_manager_v1_create_inhibitor(mut e.g.out, AWAKE, b, s)
+    assert e.go() == "" && e.g.idle == [raw] && e.w.rests() is .None
+    // One of two is not enough; both, and the wait begins anew.
+    scoot.ask.zwp_idle_inhibitor_v1_destroy(mut e.g.out, a)
+    assert e.go() == "" && e.w.rests() is .None
+    e.w.idle.now = 700 * MS
+    scoot.ask.wl_surface_destroy(mut e.g.out, s)
+    scoot.ask.zwp_idle_inhibitor_v1_destroy(mut e.g.out, b)
+    assert e.go() == "" && e.w.rests() == .Some(800 * MS) && e.w.idle.held == 0
+    scoot.ask.ext_idle_notification_v1_destroy(mut e.g.out, short)
+    assert e.go() == "" && e.w.rests() == .Some(1000 * MS)
+}
+
+test "a client that goes takes its inhibitors along" {
+    let e = up()
+    scoot.ask.zwp_idle_inhibit_manager_v1_create_inhibitor(mut e.g.out, AWAKE, e.g.fresh(), e.s)
+    let other = greet(mut e.w, 51)
+    scoot.ask.ext_idle_notifier_v1_get_idle_notification(mut other.out, WATCH, other.fresh(), 0, SEAT)
+    other.say(mut e.w)
+    assert e.go() == "" && e.w.rests() is .None
+    e.w.part(e.g.c)
+    e.w.idle.now = 5
+    e.w.rest()
+    assert other.hear(mut e.w) == "" && other.idle.len() == 1 && fault(e.w) == ""
+}
+
+test "one client may not wait in a thousand ways" {
+    let e = up()
+    for _ in 0..MAX_WATCHERS + 1 { scoot.ask.ext_idle_notifier_v1_get_idle_notification(mut e.g.out, WATCH, e.g.fresh(), 0, SEAT); e.g.say(mut e.w) }
+    assert e.verdict() == (1, scoot.wl_display.ERROR_NO_MEMORY)
+}
+
+test "the pointer's shape is asked for by name" {
+    let e = up()
+    let d = e.g.fresh()
+    scoot.ask.wp_cursor_shape_manager_v1_get_pointer(mut e.g.out, SHAPES, d, POINTER)
+    scoot.ask.wp_cursor_shape_device_v1_set_shape(mut e.g.out, d, 0, scoot.wp_cursor_shape_device_v1.SHAPE_TEXT)
+    assert e.go() == "" && e.w.seat.cursor == ARROW
+    e.w.point(1, 40.0, 40.0)
+    for (ask, get) in [(9u32, 8u32), (0, 8), (37, 8), (36, 35), (1, 0)] {
+        scoot.ask.wp_cursor_shape_device_v1_set_shape(mut e.g.out, d, e.w.seat.entered, ask)
+        assert e.go() == "" && e.w.seat.cursor == .Shape(get)
+    }
+    // Nothing comes of a tablet that is not there.
+    scoot.ask.zwp_tablet_manager_v2_get_tablet_seat(mut e.g.out, TABLETS, e.g.fresh(), SEAT)
+    assert e.go() == ""
+}
+
+test "the pointer hides on a window that covers the output" {
+    let e = up()
+    e.w.set_pointer(Pointer { hide: 100 })
+    e.w.point(1, 40.0, 40.0)
+    e.w.idle.now = 500 * MS
+    assert e.go() == "" && !e.w.pointer_hidden()
+    let _ = e.w.act(.ToggleFullscreen)
+    assert e.go() == ""
+    e.w.idle.now = 599 * MS
+    assert !e.w.pointer_hidden()
+    e.w.idle.now = 600 * MS
+    // Typing does not show it.
+    e.w.key(1, 30, true)
+    assert e.w.pointer_hidden()
+    e.w.point(1, 41.0, 40.0)
+    assert !e.w.pointer_hidden()
+    e.w.idle.now = 700 * MS
+    assert e.w.pointer_hidden()
+    let _ = e.w.act(.ToggleFullscreen)
+    assert e.go() == "" && !e.w.pointer_hidden()
+}

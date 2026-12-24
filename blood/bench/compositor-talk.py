@@ -196,11 +196,11 @@ class Client:
 
 
 class World:
-    def __init__(self, scoot, config='', flags=()):
+    def __init__(self, scoot, config='', flags=(), env={}):
         self.dir = tempfile.mkdtemp(prefix='blood-session-talk.', dir='/tmp')
         os.makedirs(self.dir + '/config/scoot')
         open(self.dir + '/config/scoot/config.toml', 'w').write(config)
-        env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config')
+        env = dict(os.environ, XDG_RUNTIME_DIR=self.dir, XDG_CONFIG_HOME=self.dir + '/config', **env)
         env.pop('WAYLAND_DISPLAY', None); env.pop('SCOOT_SOCKET', None)
         self.err = open(self.dir + '/err', 'w')
         self.proc = subprocess.Popen([scoot, '--headless', '--width', '1280', '--height', '800', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
@@ -231,11 +231,19 @@ class World:
         r = subprocess.run([self.scoot, 'msg', 'action', *words], env=dict(os.environ, SCOOT_SOCKET=self.dir + '/s'), capture_output=True, text=True)
         if r.returncode: self.note('refused', r.stdout + r.stderr)
 
-    def shot(self, name, cursor=False):
-        """The picture, as a hash of its pixels."""
+    def pixels(self, cursor=False, crop=None):
+        """A screenshot as RGB bytes, or the `crop` (x, y, w, h) of it."""
+        import base64
         r = self.ask(type='screenshot', cursor=cursor)
+        data = r.get('png') or r.get('data')
+        cut = ['-crop', '%dx%d+%d+%d' % (crop[2], crop[3], crop[0], crop[1])] if crop else []
+        return subprocess.run(['magick', 'png:-', *cut, '-alpha', 'off', '-depth', '8', 'rgb:-'], input=base64.b64decode(data), capture_output=True).stdout
+
+    def shot(self, name, cursor=False, crop=None):
+        """The picture, as a hash of its pixels."""
         import hashlib
-        self.note(name, hashlib.sha256(json.dumps({k: v for k, v in r.items()}, sort_keys=True).encode()).hexdigest()[:16])
+        p = self.pixels(cursor, crop)
+        self.note(name, f'{len(p)} bytes {hashlib.sha256(p).hexdigest()[:16]}')
 
     def known(self, pattern, why):
         """Lines that may differ, and why that is right."""
@@ -273,7 +281,7 @@ class World:
 
 
 def run(scoot, scene):
-    w = World(scoot, getattr(scene, 'config', ''), getattr(scene, 'flags', ()))
+    w = World(scoot, getattr(scene, 'config', ''), getattr(scene, 'flags', ()), getattr(scene, 'env', {}))
     try: scene(w)
     except Exception as e: w.lines.append(f'the scene broke: {type(e).__name__} {e}')
     lines = w.end()

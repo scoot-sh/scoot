@@ -1,0 +1,4 @@
+/// The pointer's shapes: Mocu's drawings and the machine's own cursor themes.
+Package {
+    name: "scootcursor"
+}

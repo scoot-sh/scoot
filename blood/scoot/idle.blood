@@ -1,0 +1,113 @@
+/// How long nobody touched anything, and who wants to know: ext-idle-notify,
+/// and idle-inhibit, which holds it back. Input only notes the time.
+namespace scoot.world
+
+@derive(Copy)
+pub struct Watcher {
+    pub id: u32
+    /// Nanoseconds.
+    after: u64
+    /// Whatever holds the others back.
+    always: bool
+    from: u64
+    pub idle: bool = false
+}
+
+pub struct Idle {
+    /// The time by the monotonic clock, in nanoseconds; whoever drives the
+    /// world keeps it.
+    pub now: u64 = 0
+    pub touched: u64 = 0
+    /// Surfaces' inhibitors, and when the last one went.
+    pub held: u32 = 0
+    pub freed: u64 = 0
+    /// Someone was told that nobody is there.
+    told: bool = false
+}
+
+pub const MAX_WATCHERS: u64 = 64
+
+pub fn World.get_watcher(mut w: World, c: u32, id: u32, version: u32, ms: u32, always: bool) {
+    if w.clients[c].watchers.len() >= MAX_WATCHERS { w.full(c, "idle notifications"); return }
+    w.claim(c, id, .ExtIdleNotificationV1, version, NONE)
+    w.clients[c].watchers.push(Watcher { id, after: ms.to_u64() * 1_000_000, always, from: w.idle.now })
+}
+
+pub fn World.drop_watcher(mut w: World, c: u32, id: u32) {
+    if w.clients[c].watchers.find_index({ x => x.id == id }) is .Some(i) { let _ = w.clients[c].watchers.try_remove(i) }
+    w.retire(c, id)
+}
+
+/// When it is to hear that nobody is there; nothing while that is held back
+/// or it heard already.
+fn Watcher.due(x: Watcher, i: Idle) -> Option<u64> {
+    if x.idle || i.held > 0 && !x.always { return .None }
+    let from = std.num.max(x.from, i.touched)
+    .Some((if x.always { from } else { std.num.max(from, i.freed) }) + x.after)
+}
+
+/// When `rest` has something to say next.
+pub fn World.rests(w: World) -> Option<u64> {
+    let first: Option<u64> = .None
+    for c in w.clients { for x in c.watchers { if x.due(w.idle) is .Some(at) && (first is .None || first is .Some(f) && at < f) { first = .Some(at) } } }
+    first
+}
+
+/// Tells those whose time is up.
+pub fn World.rest(mut w: World) {
+    for c in 0..w.clients.len() {
+        for i in 0..w.clients[c].watchers.len() {
+            let .Some(at) = w.clients[c].watchers[i].due(w.idle) else { continue }
+            if at > w.idle.now { continue }
+            w.clients[c].watchers[i].idle = true
+            w.idle.told = true
+            let to = w.to(c.to_u32(), w.clients[c].watchers[i].id)
+            scoot.ext_idle_notification_v1.send_idled(mut w.clients[c].out, to)
+        }
+    }
+}
+
+/// Someone is there: a key, a button, the wheel or the pointer.
+pub fn World.touch(mut w: World) {
+    w.idle.touched = w.idle.now
+    if !w.idle.told { return }
+    w.idle.told = false
+    wake(mut w, true)
+}
+
+fn wake(mut w: World, all: bool) {
+    for c in 0..w.clients.len() {
+        for i in 0..w.clients[c].watchers.len() {
+            let x: view Watcher = w.clients[c].watchers[i]
+            if !x.idle || x.always && !all { continue }
+            let to = w.to(c.to_u32(), x.id)
+            w.clients[c].watchers[i].idle = false
+            scoot.ext_idle_notification_v1.send_resumed(mut w.clients[c].out, to)
+        }
+    }
+}
+
+// What holds it back: a surface with an inhibitor, seen or not.
+
+pub fn World.inhibit(mut w: World, c: u32, id: u32, s: u32) {
+    if w.clients[c].surfaces[s].inhibitors.len() >= MAX_LISTENERS { w.full(c, "inhibitors"); return }
+    w.claim(c, id, .ZwpIdleInhibitorV1, 1, s)
+    w.clients[c].surfaces[s].inhibitors.push(id)
+    w.idle.held += 1
+    if w.idle.held == 1 { wake(mut w, false) }
+}
+
+pub fn World.drop_inhibitor(mut w: World, c: u32, id: u32, s: u32) {
+    if s != NONE {
+        forget(mut w.clients[c].surfaces[s].inhibitors, id)
+        w.release_idle(1)
+    }
+    w.retire(c, id)
+}
+
+/// `n` inhibitors went.
+fn World.release_idle(mut w: World, n: u32) {
+    if n == 0 { return }
+    w.idle.held -= n
+    if w.idle.held == 0 { w.idle.freed = w.idle.now }
+}

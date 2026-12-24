@@ -266,6 +266,8 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
     for i in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[i].parent == s { w.clients[c].surfaces[i].parent = NONE } }
     for id in [gone.sub, gone.viewport, gone.fraction] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
+    for id in gone.inhibitors { w.clients[c].table.set_slot(id, NONE) }
+    w.release_idle(gone.inhibitors.len().to_u32())
     w.let_go(c, gone.buffer)
     w.let_go(c, gone.cached.brings())
     drop_callbacks(mut w, c, gone.callbacks)

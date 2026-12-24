@@ -14,6 +14,9 @@ pub fn fault(w: World) -> str {
         for why in [memory_fault(w, c), object_fault(w, c), tree_fault(w, c), change_fault(w, c)] { if !why.is_empty() { return why.clone() } }
     }
     if pools != w.pools { return "the count of pools" }
+    let awake: u32 = 0
+    for c in w.clients { for s in c.surfaces { awake += s.inhibitors.len().to_u32() } }
+    if awake != w.idle.held { return "the count of inhibitors" }
     held.sort()
     for i in 1..held.len() { if held[i] == held[i - 1] { return "a descriptor with two owners" } }
     for why in [shell_fault(w), seat_fault(w)] { if !why.is_empty() { return why.clone() } }
@@ -73,6 +76,8 @@ priv fn object_fault(w: World, c: u64) -> str {
                 for other in k.table.used() { let x = k.table.get(other); if x.slot == o.slot && (x.kind is .WlDataOffer | .ZwpPrimarySelectionOfferV1 | .ZwlrDataControlOfferV1 | .ExtDataControlOfferV1) { n += 1 } }
                 k.offers[o.slot].objects == n
             }
+            .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
+            .ZwpIdleInhibitorV1 => !on || k.surfaces[o.slot].inhibitors.contains(id)
             .WlCallback => {
                 let n: u64 = 0
                 for s in k.surfaces { n += times_in(s.callbacks, id) + times_in(s.pending.callbacks, id) + times_in(s.cached.callbacks, id) }

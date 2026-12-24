@@ -122,7 +122,7 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(16) {
+    match t.pick(18) {
         0 | 1 => if surfaces.len() < 12 { let _ = g.open(mut p.w) }
         2 => {
             // A bar.
@@ -252,6 +252,24 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
                 }
             }
         }
+        14 => {
+            // Waits for the user to go, or keeps the screen on.
+            let ids = g.ids(if t.bool() { .ExtIdleNotificationV1 } else { .ZwpIdleInhibitorV1 })
+            if t.pick(3) == 0 && !ids.is_empty() {
+                let id = ids[t.pick(ids.len())]
+                if g.kind(id) is .ZwpIdleInhibitorV1 { scoot.ask.zwp_idle_inhibitor_v1_destroy(mut g.out, id) } else { scoot.ask.ext_idle_notification_v1_destroy(mut g.out, id) }
+            } else if surfaces.is_empty() || t.bool() {
+                let ms = [0u32, 1, 20, 100][t.pick(4)]
+                if t.bool() { scoot.ask.ext_idle_notifier_v1_get_idle_notification(mut g.out, WATCH, g.fresh(), ms, SEAT) } else { scoot.ask.ext_idle_notifier_v1_get_input_idle_notification(mut g.out, WATCH, g.fresh(), ms, SEAT) }
+            } else if surfaces.len() < 12 { scoot.ask.zwp_idle_inhibit_manager_v1_create_inhibitor(mut g.out, AWAKE, g.fresh(), surfaces[t.pick(surfaces.len())]) }
+        }
+        15 => {
+            // Dresses the pointer.
+            let d = g.fresh()
+            scoot.ask.wp_cursor_shape_manager_v1_get_pointer(mut g.out, SHAPES, d, POINTER)
+            scoot.ask.wp_cursor_shape_device_v1_set_shape(mut g.out, d, p.w.seat.entered, t.pick(40).to_u32())
+            scoot.ask.wp_cursor_shape_device_v1_destroy(mut g.out, d)
+        }
         12 | 13 => {
             // Pastes, or answers a drag.
             let fd = descriptor(mut p)
@@ -285,6 +303,8 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
 /// The user, an agent on the control socket, and the clock.
 priv fn outside(mut p: Play, mut t: std.Tape) {
     p.time += 7
+    p.w.idle.now += 7_000_000
+    if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }
     match t.pick(12) {
         0 | 1 | 2 => p.w.point(p.time, t.pick(420).to_f64(), t.pick(320).to_f64())
         3 | 4 => p.w.button(p.time, 0x110 + t.pick(2).to_u32(), t.bool())

@@ -17,7 +17,9 @@ pub struct Seat {
     pub mods: [u32; 4] = [0; 4]
     /// The layer surface that was clicked and may have the keyboard for it.
     pub clicked: u64 = 0
-    pub cursor: Cursor = .Default
+    pub cursor: Cursor = ARROW
+    /// The serial the pointer came in with.
+    pub entered: u32 = 0
     pub drag: Option<Drag> = .None
     /// The press that began while no button was down, and whom it went to.
     pub press: u32 = 0
@@ -26,24 +28,27 @@ pub struct Seat {
 
 @derive(Copy, Eq)
 pub enum Cursor {
-    Default
+    /// One of scoot-cursor's.
+    Shape(u32)
     Hidden
     Surface { spot: Spot, x: i64, y: i64 }
 }
+
+pub const ARROW: Cursor = .Shape(scootcursor.ARROW)
 
 /// The time of an event, in milliseconds; only differences count.
 pub fn millis(ns: u64) -> u32 { (ns / 1_000_000 & 0xffffffff).to_u32() }
 
 pub fn Seat.forget_client(mut s: Seat, c: u32) {
     if s.keyboard.client == c { s.keyboard = Spot {} }
-    if s.pointer.client == c { s.pointer = Spot {}; s.cursor = .Default }
+    if s.pointer.client == c { s.pointer = Spot {}; s.cursor = ARROW }
     if s.press_client == c { s.press_client = NONE }
 }
 
 pub fn Seat.forget(mut s: Seat, spot: Spot) {
     if s.keyboard == spot { s.keyboard = Spot {} }
-    if s.pointer == spot { s.pointer = Spot {}; s.cursor = .Default }
-    if s.cursor is .Surface { spot: own, .. } && own == spot { s.cursor = .Hidden }
+    if s.pointer == spot { s.pointer = Spot {}; s.cursor = ARROW }
+    if s.cursor is .Surface { spot: own, .. } && own == spot { s.cursor = ARROW }
 }
 
 pub fn Seat.unclick(mut s: Seat, layer: u64) { if s.clicked == layer { s.clicked = 0 } }
@@ -122,6 +127,7 @@ pub fn World.focused(w: World) -> Option<u64> { if w.layout.focused_window() is 
 
 /// A key of the synthetic keyboard, by its evdev number.
 pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
+    w.touch()
     let held = w.seat.keys.contains(key)
     if held == down { return }
     if down { w.seat.keys.push(key) } else { w.seat.keys.retain { k => k != key } }
@@ -202,10 +208,11 @@ priv fn refocus_pointer(mut w: World) -> bool {
     let next = aim(mut w)
     if next == old { return false }
     leave_pointer(mut w)
-    if old.client != next.client { w.seat.cursor = .Default }
+    if old.client != next.client { w.seat.cursor = ARROW }
     w.seat.pointer = next
     if next.is_some() {
         let serial = w.next_serial()
+        w.seat.entered = serial
         for i in 0..w.clients[next.client].pointers.len() { enter_pointer(mut w, next.client, w.clients[next.client].pointers[i], serial) }
     }
     true
@@ -214,6 +221,7 @@ priv fn refocus_pointer(mut w: World) -> bool {
 /// Puts the pointer at a place on the output, in logical pixels.
 pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
     let all = w.logical()
+    w.stir()
     w.seat.x = std.num.clamp(x, 0.0, std.num.max(all.w - 1, 0).to_f64())
     w.seat.y = std.num.clamp(y, 0.0, std.num.max(all.h - 1, 0).to_f64())
     if w.seat.drag is .Some(_) { w.drag_to(time); return }
@@ -229,6 +237,7 @@ pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
 }
 
 pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
+    w.stir()
     if w.seat.buttons.contains(button) == down { return }
     let first = down && w.seat.buttons.is_empty()
     if down {
@@ -277,6 +286,7 @@ priv fn click(mut w: World) {
 
 /// Turns the wheel by `dx` and `dy` clicks.
 pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
+    w.stir()
     let at = w.seat.pointer
     if !w.has_id(at) || dx == 0.0 && dy == 0.0 { return }
     for i in 0..w.clients[at.client].pointers.len() {
@@ -298,11 +308,23 @@ priv fn turn(mut w: World, c: u32, to: scoot.wire.To, time: u32, axis: u32, by: 
     scoot.wl_pointer.send_axis(mut w.clients[c].out, to, time, axis, fixed(by))
 }
 
-pub fn World.set_cursor(mut w: World, c: u32, pointer: u32, surface: scoot.wire.Ref, x: i32, y: i32) {
+/// Only who has the pointer says how it looks, and knows that it has: this
+/// came after the pointer did, or a button it was pressed with is still down.
+fn World.may_dress(w: World, c: u32, serial: u32) -> bool {
+    w.seat.pointer.client == c && (serial == w.seat.entered || w.seat.buttons.len() > 0 && w.seat.press_client == c)
+}
+
+/// By cursor-shape's number. One it does not have is passed over, as the Rust
+/// compositor does.
+pub fn World.set_shape(mut w: World, c: u32, serial: u32, shape: u32) {
+    if shape == 0 || shape > scootcursor.COUNT || !w.may_dress(c, serial) { return }
+    w.seat.cursor = .Shape(shape - 1)
+}
+
+pub fn World.set_cursor(mut w: World, c: u32, pointer: u32, serial: u32, surface: scoot.wire.Ref, x: i32, y: i32) {
     if surface.id != 0 && !(w.clients[c].surfaces[surface.slot].role is .Bare | .Cursor) { w.fail(c, pointer, scoot.wl_pointer.ERROR_ROLE, "the surface has a role"); return }
     if surface.id != 0 && w.clients[c].surfaces[surface.slot].xdg != 0 { w.fail(c, pointer, scoot.wl_pointer.ERROR_ROLE, "the surface has a role"); return }
     if surface.id != 0 { w.clients[c].surfaces[surface.slot].role = .Cursor }
-    // Only for who has the pointer.
-    if w.seat.pointer.client != c { return }
+    if !w.may_dress(c, serial) { return }
     w.seat.cursor = if surface.id == 0 { .Hidden } else { .Surface { spot: Spot { client: c, surface: surface.slot }, x: x.to_i64(), y: y.to_i64() } }
 }

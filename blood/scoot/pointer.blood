@@ -1,0 +1,45 @@
+/// The pointer's own picture: a shape by its name, and hiding it when it
+/// rests on something that covers the output. Only screenshots show it so far.
+namespace scoot.world
+
+/// What the config says of it.
+@derive(Eq)
+pub struct Pointer {
+    /// Logical pixels.
+    pub size: i64 = 16
+    /// ARGB, not premultiplied.
+    pub color: u32 = 0xfffc_fcfc
+    /// The environment decides when it is not set.
+    pub theme: Option<str> = .None
+    /// Milliseconds of rest until it hides; 0 is never.
+    pub hide: u64 = 0
+}
+
+pub fn World.set_pointer(mut w: World, p: Pointer) {
+    w.pointer = p.size
+    w.hide_after = p.hide * 1_000_000
+}
+
+/// Whether the window under the pointer covers the output.
+fn World.on_cover(w: World) -> bool {
+    let .Some(id) = w.layout.fullscreen_on(OUTPUT) else { return false }
+    let .Some(h) = w.under(w.seat.x, w.seat.y, .All) else { return false }
+    !h.on_layer && !h.popup && h.shell == id.n
+}
+
+/// Notes when the pointer came to rest there.
+fn World.mind_rest(mut w: World) {
+    if w.hide_after == 0 || !w.on_cover() { w.resting = .None } else if w.resting is .None { w.resting = .Some(w.idle.now) }
+}
+
+/// The pointer did something: it shows, and rests anew.
+fn World.stir(mut w: World) {
+    w.touch()
+    if w.resting is .Some(_) { w.resting = .Some(w.idle.now) }
+}
+
+pub fn World.pointer_hidden(w: World) -> bool {
+    if w.seat.cursor is .Hidden { return true }
+    let .Some(from) = w.resting else { return false }
+    w.idle.now >= from + w.hide_after
+}

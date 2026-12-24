@@ -198,3 +198,108 @@ def drag_from_a_dead_client(w):
     b.sock.close(); b.gone = True
     w.still(); w.button(False); w.move(301, 300)
     w.look('b is gone')
+
+
+SHAPES = 36
+
+
+def _shapes(w, *sizes):
+    a = w.client('a')
+    a.window('a', 0xff808080)
+    seat = a.bind('wl_seat'); ptr = seat.get_pointer()
+    d = a.bind('wp_cursor_shape_manager_v1').get_pointer(ptr)
+    a.sync()
+    w.move(200.4, 300.6); a.sync()
+    serial = a.value('wl_pointer', 'enter')
+    w.shot('at first', True)
+    for i in range(SHAPES + 2):
+        d.set_shape(serial, i)
+        a.sync()
+        w.shot(f'shape {i}', True)
+    return a, ptr, d, serial
+
+
+def shapes(w):
+    a, ptr, d, serial = _shapes(w)
+    w.fresh()
+    d.set_shape(serial + 1000, 5); a.sync()
+    w.shot('with a wrong serial', True)
+    d.set_shape(serial, 9); a.sync()
+    w.move(3, 3); w.shot('off the window', True)
+    w.move(200, 300); w.shot('and back', True)
+    w.move(1279, 300); w.shot('at the edge', True)
+    w.look('shapes')
+
+
+def shapes_large(w): _shapes(w)
+shapes_large.config = '[appearance]\ncursor_size = 40\ncursor_color = "#201008"\n[output]\nscale = 1.5\n'
+
+
+def shapes_clear(w):
+    w.known('^shape 6:', "the busy sign: where two parts of its mask meet exactly in a pixel's middle, by at most 4 in 255")
+    _shapes(w)
+shapes_clear.config = '[appearance]\ncursor_size = 7\ncursor_color = "#20f00880"\n[output]\nscale = 2\n'
+
+
+def _theme():
+    """A theme of three shapes at 16 and 32, with parents and a broken file."""
+    import struct, tempfile
+    d = tempfile.mkdtemp(prefix='blood-session-theme.', dir='/tmp')
+    def put(path, *sizes):
+        toc, images, at = b'', b'', 16 + 12 * len(sizes)
+        for n in sizes:
+            toc += struct.pack('=III', 0xfffd0002, n, at + len(images))
+            px = b''.join(struct.pack('=I', 0xff000000 | (x * 7 % 256) << 16 | (y * 9 % 256) << 8 | n) if x + y < n else struct.pack('=I', 0x40102030) for y in range(n) for x in range(n))
+            images += struct.pack('=9I', 36, 0xfffd0002, n, 1, n, n, 3, 2, 0) + px
+        os.makedirs(os.path.dirname(f'{d}/{path}'), exist_ok=True)
+        open(f'{d}/{path}', 'wb').write(struct.pack('=4sIII', b'Xcur', 16, 0x10000, len(sizes)) + toc + images)
+    put('one/cursors/left_ptr', 16, 32); put('two/cursors/xterm', 32, 16); put('two/cursors/hand1', 16)
+    open(f'{d}/one/index.theme', 'w').write('[Icon Theme]\nInherits = two;three\n')
+    open(f'{d}/one/cursors/watch', 'w').write('Xcur')
+    return d
+
+
+def themed(w):
+    _shapes(w)
+    w.ask(type='action', action={'action': 'spawn', 'command': ['sh', '-c', f'echo "$XCURSOR_THEME $XCURSOR_SIZE" > {w.dir}/told']})
+    import time
+    time.sleep(0.5)
+    w.note('told', open(w.dir + '/told').read().strip() if os.path.exists(w.dir + '/told') else 'nothing')
+themed.env = {'XCURSOR_PATH': _theme(), 'XCURSOR_THEME': 'one'}
+
+
+def idle(w):
+    import time
+    a = w.client('a')
+    s = a.window('a')
+    seat = a.bind('wl_seat'); n = a.bind('ext_idle_notifier_v1'); keep = a.bind('zwp_idle_inhibit_manager_v1')
+    w.move(5, 5); a.sync(); w.fresh()
+    short = n.get_idle_notification(150, seat); raw = n.get_input_idle_notification(150, seat); long = n.get_idle_notification(60000, seat)
+    a.sync(); w.look('at once')
+    time.sleep(0.3); w.look('a while later')
+    w.move(6, 6); w.look('it moved')
+    time.sleep(0.3); w.look('again')
+    i = keep.create_inhibitor(s); w.look('held back')
+    w.key('a'); w.look('a key')
+    time.sleep(0.3); w.look('only the one that wants input')
+    i.destroy(); w.look('let go')
+    time.sleep(0.3); w.look('then')
+    w.ask(type='scroll', dx=0, dy=1); w.look('the wheel')
+    i = keep.create_inhibitor(s); s2 = a.compositor.create_surface(); keep.create_inhibitor(s2); i.destroy()
+    time.sleep(0.3); w.look('an unseen surface holds it back too')
+    s2.destroy(); time.sleep(0.3); w.look('until it is gone')
+    short.destroy(); raw.destroy(); w.button(True); w.button(False); w.look('nobody listens')
+
+
+def hiding(w):
+    import time
+    a = w.client('a'); a.window('a')
+    w.move(300, 300)
+    w.act('toggle-fullscreen'); w.still()
+    w.shot('shown', True)
+    time.sleep(0.5); w.shot('hidden', True)
+    w.key('a'); w.shot('still', True)
+    w.move(301, 300); w.shot('back', True)
+    time.sleep(0.5); w.shot('hidden again', True)
+    w.act('toggle-fullscreen'); w.still(); w.shot('no longer covered', True)
+hiding.config = '[appearance]\ncursor_hide_after_ms = 300\n'

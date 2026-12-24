@@ -31,6 +31,8 @@ pub struct Server {
     priv children: Vec<scootkit.proc.Child> = []
     /// What they are told of us.
     priv told: Vec<str> = []
+    /// The pointer's shapes.
+    pub shapes: scootcursor.Cursors
     pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
     pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
     // From the config.
@@ -58,7 +60,7 @@ const FRAME_NS: u64 = 16_666_667
 const SPARE_FDS: u64 = 160
 const MAX_CHILDREN: u64 = 64
 
-pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc } fails { Refused, std.os.Errno } {
+pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs } fails { Refused, std.os.Errno } {
     let files = scoot.sys.prepare()
     scoot.sys.survive_sigbus()?
     let keyboard = try { scoot.keys.Keyboard.open()? } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
@@ -69,7 +71,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
-    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told }
+    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -93,6 +95,8 @@ pub enum Source {
     Repeat
     /// The switcher shows itself, or gives up.
     Cycle
+    /// Someone waits to hear that nobody is there.
+    Rest
     /// Commands that end are let go of now and then.
     Reap
 }
@@ -100,6 +104,7 @@ pub enum Source {
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `stop` can be read.
 pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+    s.world.idle.now = std.perf.now_ns()
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
@@ -107,6 +112,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     let now = std.perf.now_ns()
     s.watch(mut turn, stop, now)
     turn.wait(now)
+    s.world.idle.now = std.perf.now_ns()
     let stopped = false
     while turn.next() is .Some((who, how)) {
         match who {
@@ -115,7 +121,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
             .Caller(id) => s.desk.hear(id)
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Reap => {}
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Reap => {}
         }
     }
     while turn.due(std.perf.now_ns()) is .Some(who) {
@@ -123,6 +129,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Reap => reap(mut s.children)
             .Repeat => s.go_on()
             .Cycle => s.ring_cycle()
+            .Rest => s.world.rest()
             _ => {}
         }
     }
@@ -145,6 +152,7 @@ priv fn Server.watch(s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32,
     turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
     if s.hands.due() is .Some(at) { turn.wake(.Repeat, at) }
     if s.cycle.due is .Some(at) { turn.wake(.Cycle, at) }
+    if s.world.rests() is .Some(at) { turn.wake(.Rest, at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 

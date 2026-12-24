@@ -51,7 +51,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Screenshot { output, cursor } => {
             if output is .Some(id) && id != 1 { fail no("output ${id} cannot be captured: this session has no such output") }
             if !s.world.powered { fail no("output 1 cannot be captured: it is powered off (power it on first)") }
-            let png = s.painter.png(mut s.world, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT)
+            let png = s.painter.png(mut s.world, cursor ?? ipc.SCREENSHOT_CURSOR_DEFAULT, mut s.shapes)
             return .Screenshot(ipc.Screenshot { width: s.world.width.to_u32(), height: s.world.height.to_u32(), png })
         }
         .PointerMove { x, y } => s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))

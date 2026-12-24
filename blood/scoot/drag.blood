@@ -60,7 +60,7 @@ pub fn World.drag_to(mut w: World, time: u32) {
     let .Some(d) = w.seat.drag else { return }
     leave_pointer(mut w)
     w.seat.pointer = Spot {}
-    w.seat.cursor = .Default
+    w.seat.cursor = ARROW
     if d.client == NONE { return }
     let over = aim(mut w)
     let key = surface_key(w, over)
