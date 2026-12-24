@@ -1,0 +1,113 @@
+/// What is painted over the wallpaper is what the arithmetic says, whatever part of
+/// it is painted at a time.
+namespace scootui.draw.frost
+
+priv fn any_picture(mut t: std.Tape, kind: u64) -> Picture {
+    let (w, h) = (1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64())
+    let p = Picture { layer: scootui.draw.layer.blank(w, h), logical: (1 + t.pick(400).to_i64(), 1 + t.pick(300).to_i64()) }
+    for i in 0..(w * h).to_u64() { for c in 0u64..4 { p.layer.pixels[i * 4 + c] = if c == 3 || kind == 0 { 255 } else { t.pick(256).to_u8() } } }
+    p
+}
+
+priv fn any_color(mut t: std.Tape) -> scootkit.tile.Color { scootui.draw.geom.rgb(t.pick(256).to_u8(), t.pick(256).to_u8(), t.pick(256).to_u8()) }
+
+/// A channel between two neighbors of a row, times 256.
+priv fn sideways(p: Picture, across: Between, row: i64, channel: i64) -> u64 {
+    let start = row * p.layer.width
+    let (a, b) = (p.layer.pixels[((start + across.first) * 4 + channel).to_u64()], p.layer.pixels[((start + across.second) * 4 + channel).to_u64()])
+    (a.to_u32() * (256 - across.share) + b.to_u32() * across.share).to_u64()
+}
+
+/// One channel of one pixel, worked out by itself.
+priv fn one(p: Picture, at: Place, x: i64, y: i64, channel: i64, color: u8, tint: u32) -> u32 {
+    let (w, h) = (p.layer.width, p.layer.height)
+    let across = between(at.x * w.to_f32() / p.logical.0.to_f32() + (x.to_f32() + 0.5) * (w.to_f32() / (p.logical.0.to_f32() * at.scale)), w)
+    let down = between(at.y * h.to_f32() / p.logical.1.to_f32() + (y.to_f32() + 0.5) * (h.to_f32() / (p.logical.1.to_f32() * at.scale)), h)
+    let stay = ((255 - tint) * 65536 + 127) / 255
+    let under = sideways(p, across, down.first, channel) * ((256 - down.share) * stay >> 8).to_u64() + sideways(p, across, down.second, channel) * (down.share * stay >> 8).to_u64() >> 16
+    (under + ((color.to_u32() * tint * 256 + 127) / 255).to_u64() + 128 >> 8).to_u32()
+}
+
+test "every pixel is as worked out by itself, and any part as in the whole" {
+    let g = Glass.new()
+    verify.property(seed: 21, trials: 250) { mut t =>
+        let p = any_picture(mut t, t.pick(3))
+        let at = Place { x: t.pick(500).to_f32() - 60.0, y: t.pick(400).to_f32() - 60.0, scale: [1.0f32, 1.25, 1.5, 2.0][t.pick(4)] }
+        let (w, h) = (1 + t.pick(70).to_i64(), 1 + t.pick(50).to_i64())
+        let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: t.pick(12).to_i64() - 5, y: t.pick(12).to_i64() - 5, w: 1 + t.pick(70).to_i64(), h: 1 + t.pick(50).to_i64() }, t.pick(16).to_i64())
+        let (c, tint) = (any_color(mut t), t.pick(256).to_u32())
+        let fill = scootui.draw.layer.Grade { top: c, bottom: if t.pick(2) == 0 { c } else { any_color(mut t) } }
+        let whole = scootui.draw.layer.blank(w, h)
+        g.lay(mut whole, r, fill, tint, p, at, (0, 0))
+        for y in 0..h { for x in 0..w {
+            let i = ((y * w + x) * 4).to_u64()
+            let share = if r.rect.holds(x, y) { r.cover(x, y) } else { 0 }
+            assert whole.pixels[i + 3].to_u32() == share
+            if share == 0 { continue }
+            let ink = fill.row(y - r.rect.y, r.rect.h)
+            for (k, v) in [(0i64, ink.b), (1, ink.g), (2, ink.r)] {
+                let want = scootui.draw.layer.of(one(p, at, x, y, k, v, tint), share)
+                if whole.pixels[i + k.to_u64()].to_u32() != want { std.r#test.fail_msg("${x}, ${y}, channel ${k}: ${whole.pixels[i + k.to_u64()]}, not ${want}") }
+            }
+        } }
+        // A cut of it, painted by itself.
+        let (x, y) = (t.pick(w.to_u64()).to_i64(), t.pick(h.to_u64()).to_i64())
+        let part = scootui.draw.layer.blank(w - x, h - y)
+        let moved = r
+        moved.rect.x -= x
+        moved.rect.y -= y
+        g.lay(mut part, moved, fill, tint, p, at, (x, y))
+        for row in 0..part.height {
+            let (a, b, n) = ((row * part.width * 4).to_u64(), (((row + y) * w + x) * 4).to_u64(), (part.width * 4).to_u64())
+            assert part.pixels[a..a + n].eq(whole.pixels[b..b + n])
+        }
+        true
+    }
+}
+
+test "white over white is white, however much of each there is" {
+    let g = Glass.new()
+    g.rows = []
+    for _ in 0u64..24 { g.rows.push(255 * 256) }
+    g.out = Vec.zeroed_u8(16)
+    for tint: u32 in 0..256 { for share: u32 in 0..257 {
+        g.mix(0, 12, 4, share, scootui.draw.geom.rgb(255, 255, 255), tint)
+        if g.out.any({ b => b != 255 }) { std.r#test.fail_msg("tint ${tint}, share ${share}") }
+    } }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn again(mut g: Glass, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, p: Picture) { g.lay(mut on, r, scootui.draw.layer.flat(scootui.draw.geom.rgb(1, 2, 3)), 204, p, Place { x: 3.0, y: 4.0, scale: 1.5 }, (0, 96)) }
+
+test "painting again costs no memory" {
+    let (g, on) = (Glass.new(), scootui.draw.layer.blank(400, 96))
+    let p = Picture { layer: scootui.draw.layer.blank(480, 270), logical: (1920, 1080) }
+    let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: 8, y: -20, w: 372, h: 100 }, 14)
+    g.lay(mut on, r, scootui.draw.layer.flat(scootui.draw.geom.rgb(1, 2, 3)), 204, p, Place { x: 3.0, y: 4.0, scale: 1.0 }, (0, 0))
+    again(mut g, mut on, r, p)
+}
+
+test "a surface is where its edges, its margins and the bars have it" {
+    let a = Area { x: 0, y: 40, w: 1920, h: 1040 }
+    for (anchor, x, y) in [(5u32, 14.0f32, 51.0f32), (9, 1920.0 - 400.0 - 12.0, 51.0), (6, 14.0, 1080.0 - 100.0 - 13.0), (10, 1508.0, 967.0), (0, 760.0, 510.0), (15, 760.0, 510.0), (1, 760.0, 51.0)] {
+        let wish = scootui.shell.Layer { name: "", layer: 3, anchor, width: 400, height: 100, margin: [11, 12, 13, 14] }
+        assert a.place(wish, 180) == Place { x, y, scale: 1.5 }
+    }
+}
+
+test "only a whole head is one" {
+    let d = b"SCBD\x01\x00\x00\x00\x80\x07\x00\x00\x38\x04\x00\x00\xe0\x01\x00\x00\x0e\x01\x00\x00".to_vec()
+    let .Some(p) = head(d) else { assert false }
+    assert p.logical == (1920, 1080) && p.bytes() == 480 * 270 * 4
+    for n in 0..HEAD { assert head(d[0..n]) is .None }
+    for (at, v) in [(0u64, 0u32), (4, 2), (4, 0), (8, 0), (8, 1048577), (12, 0), (16, 0), (16, 4097), (20, 0), (20, 0xffff_ffff)] {
+        let bad = d.clone()
+        bad.put_u32_le(at, v)
+        if head(bad) is .Some(_) { std.r#test.fail_msg("${v} at ${at}") }
+    }
+    for (at, v) in [(8u64, 1048576u32), (16, 4096), (20, 1)] {
+        let fine = d.clone()
+        fine.put_u32_le(at, v)
+        assert head(fine) is .Some(_)
+    }
+}

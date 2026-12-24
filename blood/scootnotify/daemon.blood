@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Scoot, Source, SourceTime }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Scoot, Frost, Source, SourceTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -56,8 +56,9 @@ priv struct House {
     marker: Marker = Marker {}
     seeking: Vec<scootkit.control.Call> = []
     sought: u64 = 0
-    /// The line on which scoot tells of toasts.
+    /// The line on which scoot tells of toasts and of less transparency.
     told: Vec<scootkit.control.Call> = []
+    ear: Hearing = .Both
     /// The compositor said something that is still to be read.
     listening: bool = false
 }
@@ -190,6 +191,7 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Host, std.os.Libc, scoo
     h.screen[0].draw(ns)?
     h.screen[0].draw_toast(ns)?
     h.screen[0].cool(ns)
+    h.screen[0].thaw()
     for id in h.screen[0].moves.landed { if h.s.desk.put_away(id) is .Some(hue) { h.feed.received(hue, t.wall) } }
     h.screen[0].moves.landed.clear()
     for line in h.screen[0].warnings { warn(line) }
@@ -266,11 +268,11 @@ priv fn House.found(mut h: House, reply: str) {
     h.feed.point(if from is .Some(f) { .Some(Mark { window: f.window, hue: if hue == scootkit.hue.NONE { .None } else { .Some(hue) } }) } else { .None })
 }
 
-/// Asks scoot to tell of toasts.
+/// Asks scoot to tell of toasts and of less transparency.
 priv fn House.listen(mut h: House) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     let .Some(path) = scootkit.control.scoot_path() else { return }
-    try { h.told.push(scootkit.control.Call.to(path, LISTEN)?) } catch { std.os.Errno { code } => {
-        if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts are off until a restart") }
+    try { h.told.push(scootkit.control.Call.to(path, h.ear.question())?) } catch { std.os.Errno { code } => {
+        if code == std.os.EAGAIN { warn("scoot's socket is busy; toasts and reduced transparency are off until a restart") }
     } }
 }
 
@@ -287,11 +289,16 @@ priv fn House.hear_scoot(mut h: House) needs { std.sys.Host, std.os.Libc, scootk
                 let why = h.screen[0].pop(t.clone(), std.perf.now_ns())
                 if why != "" { warn(why) }
             }
+            .Reduce(on) => h.screen[0].reduce(on)
             .Other => {}
             .Refused => {
-                warn(if line is .Some(_) { "scoot refused the toast subscription; no scoot toasts" } else { "scoot's event subscription is gone; toasts are off until a restart" })
+                let (left, why) = h.ear.lost(line is .Some(l) && l.len() <= MAX_TOLD)
+                warn(why)
+                h.ear = left
                 h.told[0].close()
                 h.told.clear()
+                if left != .Deaf { h.listen() }
+                if h.told.len() == 0 { h.screen[0].reduce(false) }
             }
         }
     }
@@ -370,6 +377,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
         if h.screen[0].pane.wakes(std.perf.now_ns(), now().wall) is .Some(ns) { turn.wake(.Center, ns) } else { turn.still(.Center) }
         if h.screen[0].toast_wakes(std.perf.now_ns()) is .Some(ns) { turn.wake(.Toast, ns) } else { turn.still(.Toast) }
         if h.told.len() > 0 { turn.on(h.told[0].socket(), scootkit.turn.IN, .Scoot) }
+        turn.on(h.screen[0].frost.socket(), scootkit.turn.IN, .Frost)
         if h.seeking.len() > 0 {
             turn.on(h.seeking[0].socket(), scootkit.turn.IN, .Source)
             turn.wake(.SourceTime, h.sought)
@@ -409,6 +417,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Host, std.o
         .Screen => h.listening = true
         .Rest => h.server.rested()
         .Scoot => h.hear_scoot()
+        .Frost => h.screen[0].see_frost()
         .Source => { if h.seeking.len() > 0 {
             let line = try { h.seeking[0].next_line(0)? ?? "" } catch { std.os.Errno { code } => {
                 if code == std.os.ETIMEDOUT { return }

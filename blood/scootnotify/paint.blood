@@ -168,17 +168,17 @@ pub fn Scene.reach(s: Scene, l: Look, box: Rect, lens: Lens) -> scootui.draw.geo
 }
 
 /// Paints all but the cards on their way.
-pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: Look, lens: Lens, pill_down: i64) {
+pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens, pill_down: i64) {
     for i in 0..s.stack.cards.len() { if !s.away.contains(s.stack.cards[i].id) { b.shadow(mut on, s, i, l, s.drawn_aside(i, lens)) } }
-    for i in 0..s.stack.sheets.len() { b.sheet(mut on, s, i, l, lens) }
+    for i in 0..s.stack.sheets.len() { b.sheet(mut on, mut f, s, i, l, lens) }
     let held: Option<u64> = .None
     for i in 0..s.stack.cards.len() {
         if s.away.contains(s.stack.cards[i].id) { continue }
-        if s.drag is .Some((id, _)) && id == s.stack.cards[i].id { held = .Some(i) } else { b.card(mut on, s, i, l, lens) }
+        if s.drag is .Some((id, _)) && id == s.stack.cards[i].id { held = .Some(i) } else { b.card(mut on, mut f, s, i, l, lens) }
     }
     // What a finger holds is over the others.
-    if held is .Some(i) { b.card(mut on, s, i, l, s.drawn_aside(i, lens)) }
-    b.pill(mut on, s, l, lens, pill_down)
+    if held is .Some(i) { b.card(mut on, mut f, s, i, l, s.drawn_aside(i, lens)) }
+    b.pill(mut on, mut f, s, l, lens, pill_down)
 }
 
 priv fn Scene.drawn_aside(s: Scene, i: u64, lens: Lens) -> Lens {
@@ -199,18 +199,18 @@ pub fn Brush.shadow(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i:
     }
 }
 
-/// The ring, and the fill inside it; says where that is.
-priv fn ground(mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, inset: i64, ring: scootkit.tile.Color, fill: scootui.draw.layer.Grade, alpha: u32) -> scootui.draw.layer.Rounded {
+/// The ring, and the fill inside it over what is behind; says where that is.
+priv fn ground(mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, r: scootui.draw.layer.Rounded, inset: i64, ring: scootkit.tile.Color, fill: scootui.draw.layer.Grade, l: Look) -> scootui.draw.layer.Rounded {
     if inset > 0 { on.fill(r, scootui.draw.layer.solid(ring)) }
     let inner = if inset > 0 { r.inset(inset) } else { r }
-    on.fill_graded(inner, fill, alpha)
+    f.fill(mut on, inner, fill, scootui.draw.layer.level(l.opacity))
     inner
 }
 
-priv fn Brush.sheet(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
+priv fn Brush.sheet(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, i: u64, l: Look, lens: Lens) {
     let r = rounded(lens.rect(s.stack.sheets[i]), lens.px(s.radius))
     if !on_band(on, r.rect) { return }
-    let _ = ground(mut on, r, lens.thick(s.border), s.sheets[i].0, scootui.draw.layer.flat(s.sheets[i].1), scootui.draw.layer.level(l.opacity))
+    let _ = ground(mut on, mut f, r, lens.thick(s.border), s.sheets[i].0, scootui.draw.layer.flat(s.sheets[i].1), l)
     let _ = b
 }
 
@@ -218,7 +218,7 @@ priv fn solid(c: scootkit.tile.Color) -> scootui.draw.layer.Ink { scootui.draw.l
 
 priv fn face(em: f32, weight: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight } }
 
-pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens) {
+pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, i: u64, l: Look, lens: Lens) {
     let c = s.stack.cards[i]
     let w = s.wear[i]
     let whole = lens.rect(c.rect)
@@ -229,7 +229,7 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u
     let corner = std.num.min(s.radius, std.num.min(c.rect.w / 2, c.rect.h / 2))
     let inset = lens.thick(s.border)
     let fill = if hovered { w.lifted } else { w.fill }
-    let inner = ground(mut on, r, inset, w.ring, fill, scootui.draw.layer.level(l.opacity))
+    let inner = ground(mut on, mut f, r, inset, w.ring, fill, l)
     if w.wash { on.fade(inner, scootui.draw.layer.Ink { color: w.accent, alpha: WASH }, wash_reach(inner.rect.w)) }
     if w.edge > 0 { on.edge_light(inner, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: w.edge }) }
     if l.mark == .Stripe { on.side(inner, lens.thick(STRIPE), solid(w.accent)) }
@@ -402,12 +402,12 @@ priv fn progress(mut on: scootui.draw.layer.Layer, bar: scootui.draw.geom.Rect, 
     if done > 0 { on.fill(rounded(scootui.draw.geom.Rect { x: bar.x, y: bar.y, w: std.num.max(done, std.num.min(bar.h, bar.w)), h: bar.h }, bar.h / 2), solid(l.accent)) }
 }
 
-priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, l: Look, lens: Lens, down: i64) {
+priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens, down: i64) {
     let .Some(p) = s.stack.pill else { return }
     let r = lens.rect(p.rect.moved(0, down))
     if !on_band(on, r) { return }
     let fill = if s.hover == .Pill { l.over(l.hover, HOVER) } else { l.surface }
-    let _ = ground(mut on, rounded(r, r.h / 2), lens.thick(std.num.min(s.border, 1)), l.over(l.hairline, HAIRLINE), scootui.draw.layer.flat(fill), scootui.draw.layer.level(l.opacity))
+    let _ = ground(mut on, mut f, rounded(r, r.h / 2), lens.thick(std.num.min(s.border, 1)), l.over(l.hairline, HAIRLINE), scootui.draw.layer.flat(fill), l)
     let run = face(lens.em(foot_size(l.font_size.to_f32())), 400)
     let (x, y) = (lens.column(p.rect.x + PILL_PAD), lens.row(p.y + down))
     b.text.draw(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())

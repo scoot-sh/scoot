@@ -1,0 +1,150 @@
+/// What `scootbg` leaves is found, and nothing another could have put there; and a
+/// change is seen.
+namespace scootui.frost
+
+test "an index names files that are right in the folder" {
+    let d = "/run/x.backdrop"
+    let all = index_of(b"eDP-1\t/run/x.backdrop/output-3.bgra\nDP-2\t/run/x.backdrop/output-12.bgra", d)
+    assert all == [("eDP-1", "output-3.bgra"), ("DP-2", "output-12.bgra")]
+    for bad in ["", "eDP-1", "\t/run/x.backdrop/output-3.bgra", "a\t/run/x.backdrop/output-.bgra", "a\t/run/x.backdrop/output-3x.bgra", "a\t/run/x.backdrop/../output-3.bgra", "a\t/run/x.backdrop/output-3.bgra\t", "a\toutput-3.bgra", "a\t/run/x.backdrop/sub/output-3.bgra", "a\t/run/x.backdrop/output-3.bgr", "a\t/run/y.backdrop/output-3.bgra", "a\t/run/x.backdrop/output-3.bgra\r", "a\t/run/x.backdrop/output-1/2.bgra"] {
+        if index_of(std.bytes.of_str(bad), d).len() != 0 { std.r#test.fail_msg(bad) }
+    }
+    assert index_of(b"a\xff\t/run/x.backdrop/output-3.bgra\nb\t/run/x.backdrop/output-4.bgra", d) == [("b", "output-4.bgra")]
+    let many = ""
+    for i in 0u64..99 { many.push("o${i}\t${d}/output-${i}.bgra\n") }
+    assert index_of(std.bytes.of_str(many), d).len() == 64
+}
+
+test "whatever an index is damaged to, no other file is named" {
+    let d = "/run/x.backdrop"
+    let good = b"eDP-1\t/run/x.backdrop/output-3.bgra\nDP-2\t/run/x.backdrop/output-12.bgra\n"
+    verify.property(seed: 3, trials: 4000) { mut t =>
+        let b = good.to_vec()
+        for _ in 0..1 + t.pick(4) { b[t.pick(b.len())] = if t.pick(2) == 0 { t.pick(256).to_u8() } else { b"\t\n/.0"[t.pick(5)] } }
+        for (name, file) in index_of(b, d) {
+            let f = std.bytes.of_str(file)
+            assert name != "" && file.starts_with("output-") && file.ends_with(".bgra") && f.len() > 12 && !f[7..f.len() - 5].any({ c => c < '0' || c > '9' })
+        }
+        true
+    }
+}
+
+priv fn ask(outputs: str) -> Option<Vec<(str, scootui.draw.frost.Area)>> { areas_of("{\"type\":\"outputs\",\"outputs\":[${outputs}]}") }
+
+test "what bars leave is told by scoot" {
+    let one = "{\"name\":\"A\",\"rect\":{\"x\":1920,\"y\":0,\"width\":1000,\"height\":800},\"usable\":{\"x\":1920,\"y\":40,\"width\":1000,\"height\":760}}"
+    let whole = scootui.draw.frost.Area { x: 0, y: 0, w: 1000, h: 800 }
+    let part = scootui.draw.frost.Area { x: 0, y: 40, w: 1000, h: 760 }
+    assert ask(one) == .Some([("A", part)])
+    assert ask(one.replace("\"height\":760", "\"height\":0")) == .Some([("A", whole)])
+    assert ask(one.replace("usable", "other")) == .Some([("A", whole)])
+    assert ask("{\"name\":3},{},${one.replace("rect", "rekt")},${one}") == .Some([("A", part)])
+    assert ask(one.replace("\"width\":1000", "\"width\":9223372036854775807")) == .Some([])
+    assert ask("") == .Some([]) && areas_of("{\"type\":\"ok\"}") is .None && areas_of("no") is .None
+}
+
+priv fn event(mut to: Vec<u8>, from: u32, mask: u32, name: [u8]) {
+    let room = (name.len() + 4) / 4 * 4
+    for n in [from, mask, 0u32, room.to_u32()] { to.push_u32_le(n) }
+    to.push_bytes(name)
+    for _ in name.len()..room { to.push_byte(0) }
+}
+
+test "only the index and the folder itself are news" {
+    let nothing = Told {}
+    let both = Told { changed: true, moved: true }
+    for (from, mask, name, want) in [(2u32, 0x80u32, "index", Told { changed: true }), (2, 0x80, "output-1.bgra", nothing), (2, 0x400, "", both), (2, 0x8000, "", both), (1, 0x100, "f", both), (1, 0x200, "f", both), (1, 0x100, "index", nothing), (1, 0x100, "ff", nothing), (0xffff_ffff, 0x4000, "", both)] {
+        let d: Vec<u8> = []
+        event(mut d, 1, 0x100, b"other")
+        event(mut d, from, mask, std.bytes.of_str(name))
+        event(mut d, 2, 0x80, b"index.new")
+        if told(d, 2, "f") != want { std.r#test.fail_msg("${from} ${mask}: ${told(d, 2, "f")}") }
+        assert told(d[0..d.len() - 1], 2, "f") == both
+    }
+}
+
+priv fn picture_file() -> Vec<u8> {
+    let d = b"SCBD\x01\x00\x00\x00\x40\x00\x00\x00\x20\x00\x00\x00\x02\x00\x00\x00\x01\x00\x00\x00".to_vec()
+    d.push_bytes([1, 2, 3, 255, 4, 5, 6, 255])
+    d
+}
+
+test "a picture is read as it is, and only a file of ours" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("frost") { dir =>
+            let good = picture_file()
+            let path = "${dir}/output-1.bgra"
+            std.sys.Fs.write(path, good.clone())?
+            let .Some(p) = read_picture(path) else { assert false }
+            assert p.logical == (64, 32) && p.layer.width == 2 && p.layer.pixels == good[24..32].to_vec()
+            for n in 0..good.len() {
+                std.sys.Fs.write("${dir}/short", good[0..n].to_vec())?
+                assert read_picture("${dir}/short") is .None
+            }
+            let long = good.clone()
+            long.push_byte(0)
+            std.sys.Fs.write("${dir}/long", long)?
+            assert read_picture("${dir}/long") is .None && read_picture("${dir}/none") is .None && read_picture(dir) is .None
+            std.sys.Fs.symlink(path, "${dir}/link")?
+            assert read_picture("${dir}/link") is .None
+            let _ = scootkit.sys.Sys.chmod(cname(path), 0x1b4)?
+            assert read_picture(path) is .None
+        }?
+    }
+}
+
+priv fn cname(path: str) -> Vec<u8> {
+    let c = std.bytes.of_str(path)
+    c.push_byte(0)
+    c
+}
+
+/// Puts a folder there as `scootbg` does.
+priv fn lay_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("${dir}/output-1.bgra", picture_file())?
+    std.sys.Fs.write("${dir}/index.new", std.bytes.of_str("A\t${dir}/output-1.bgra\n"))?
+    std.sys.Fs.rename("${dir}/index.new", "${dir}/index")?
+}
+
+test "a wallpaper that comes, changes and goes is seen, and held only while it is needed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+        std.r#test.with_temp_dir("frost") { root =>
+            let f = Frost.none()
+            f.runtime = root.clone()
+            f.folder = "b"
+            let wish = scootui.shell.Layer { name: "", layer: 3, anchor: 5, width: 20, height: 10 }
+            assert f.wear(Style { frosted: true }) == "" && f.socket() >= 0
+            f.stand("A", wish, 120)
+            assert !f.hear() && !f.holds()
+            std.sys.Fs.create_dir_mode("${root}/b", 0x1c0)?
+            lay_folder("${root}/b")?
+            assert f.hear()
+            f.stand("B", wish, 120)
+            assert !f.holds() && f.under is .None
+            f.stand("A", wish, 120)
+            assert f.holds() && f.under is .Some(_) && !f.hear()
+            // The folder is watched since it came.
+            lay_folder("${root}/b")?
+            assert f.hear() && !f.holds()
+            f.stand("A", wish, 120)
+            f.reduce = true
+            f.stand("A", wish, 120)
+            assert f.under is .None
+            f.reduce = false
+            f.release()
+            assert !f.holds()
+            std.sys.Fs.remove_tree("${root}/b")?
+            assert f.hear()
+            f.stand("A", wish, 120)
+            assert !f.holds()
+            // Others may not write to it.
+            std.sys.Fs.create_dir_mode("${root}/b", 0x1c0)?
+            let _ = scootkit.sys.Sys.chmod(cname("${root}/b"), 0x1ff)?
+            lay_folder("${root}/b")?
+            assert f.hear()
+            f.stand("A", wish, 120)
+            assert !f.holds()
+            assert f.wear(Style {}) == "" && f.socket() == -1
+        }?
+    }
+}
