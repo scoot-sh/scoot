@@ -63,6 +63,8 @@ test "every way to say a number, a line and a curve" {
     // 100 0 rmoveto, then what is told, then endchar.
     for (program, size) in [
         ([239u8, 139, 21, 239, 6, 239, 7, 14].to_vec(), (100i64, 100i64)),
+        // Three stems, and the byte that says which count.
+        ([139u8, 139, 1, 139, 139, 139, 139, 19, 2, 239, 139, 21, 239, 6, 239, 7, 14].to_vec(), (100, 100)),
         ([139u8, 239, 139, 21, 239, 139, 139, 239, 5, 14].to_vec(), (100, 100)),
         ([239u8, 139, 21, 28, 1, 244, 28, 255, 156, 5, 14].to_vec(), (500, 100)),
         ([239u8, 139, 21, 247, 0, 251, 0, 5, 14].to_vec(), (108, 108)),

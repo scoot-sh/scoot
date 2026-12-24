@@ -2,7 +2,7 @@
 """launch-ends.py RUST BLOOD: how both launchers end when something is missing,
 when a second one comes and when the compositor goes: exit code and words.
 SCOOT names the compositor, PANEL_FONT a font."""
-import os, re, shutil, subprocess, sys, tempfile, time
+import os, re, shutil, socket, subprocess, sys, tempfile, time
 rust, blood = sys.argv[1:3]; S = os.path.expanduser(os.environ.get("SCOOT", "~/bar-rust-target/release/scoot"))
 top = tempfile.mkdtemp(prefix="blood-panel-ends-"); FONT = os.environ["PANEL_FONT"]
 for d in ("run", "cfg/scoot", "data/applications", "state", "cache"): os.makedirs(top + "/" + d)
@@ -32,6 +32,12 @@ def gone(prog, args):
     a = go(prog, args); time.sleep(.5); scoot.terminate(); scoot.wait(); r = end(a, 3); scoot, display = start(); return r
 # Said more exactly on purpose.
 def same(r): return re.sub(r"(?<=the Wayland display: )(no Wayland compositor at .*|XDG_RUNTIME_DIR is not set)", "Could not find wayland compositor", repr(r).replace("\\n", "\n")) 
+def feed(prog, open_):
+    """Only scoot's socket goes, with the switcher in sight or not."""
+    path = top + "/run/played"; s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); p = go(prog, ["--switcher"], SCOOT_SOCKET=path); c, _ = s.accept(); c.recv(4096)
+    c.sendall(b'{"type":"subscribed","events":["switcher"]}\n'); time.sleep(.3)
+    if open_: c.sendall(b'{"type":"switcher","cycle":1,"open":true,"visible":true,"selected":0,"windows":[{"id":1,"app_id":"a","title":"b","output":1,"workspace":0,"columns":1}]}\n'); time.sleep(.3)
+    c.close(); s.close(); os.unlink(path); return end(p, 2)
 bad = n = 0; scoot, display = start()
 def compare(name, f):
     global bad, n
@@ -41,6 +47,7 @@ def compare(name, f):
 try:
     for m, a, e in CASES: compare("%s %s %s" % (m, a[1:], e), lambda p: end(go(p, a, **e), 2))
     for a in ([], ["--windows"], ["--run"]): compare("second %s" % a, lambda p: second(p, a))
+    for o in (False, True): compare("feed goes %s" % o, lambda p: feed(p, o))
     for a in ([], ["--switcher"]): compare("compositor goes %s" % a, lambda p: gone(p, a))
 finally: scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases, %d differ" % (n, bad))

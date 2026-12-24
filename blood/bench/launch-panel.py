@@ -58,7 +58,7 @@ case("nothing", (), T("qqqq") + K("Return", "BackSpace")); case("few", (), T("fo
 case("start", (), T("foot") + K("Return")); case("start-odd", (), T("odd") + K("Return")); case("action", (), T("new win") + K("Return")); case("typed", (), T("zed one 'two") + K("ctrl+Return")); case("typed-blank", (), T("  ") + K("ctrl+Return"))
 case("fails", (), T("fails") + K("Return") + [("sleep", 2.6)] + K("Down")); case("typed-fails", (), T("nowhere-at-all") + K("ctrl+Return"))
 case("wheel", (), [("pointer", "move", "500", "400")] + [("pointer", "scroll", "0", "15")] * 3 + [("pointer", "scroll", "0", "-15")])
-case("click", (), [("pointer", "click", "500", "310")]); case("click-field", (), [("pointer", "click", "500", "270")] + K("Down")); case("click-right", (), [("pointer", "click", "500", "400", "right")])
+case("click", (), [("pointer", "click", "500", "310")]); case("click-field", (), [("pointer", "click", "500", "270")] + K("Down")); case("click-below", (), T("files") + [("pointer", "click", "500", "450")] + K("Down")); case("click-right", (), [("pointer", "click", "500", "400", "right")])
 case("click-error", (), T("fails") + K("Return") + [("pointer", "click", "500", "320")])
 case("rows", (), K("Down"), config="rows = 3\nwidth_em = 25\n"); case("rows-one", (), K("Down"), config="rows = 1\n"); case("rows-many", (), K("End"), config="rows = 30\nwidth_em = 60\n")
 case("bad-config", (), config="rows = 0\n"); case("no-config", ("--config", top + "/nope.toml")); case("bad-font", ("--font", top + "/cfg/scoot/config.toml")); case("font", ("--font", FONT))
@@ -78,7 +78,7 @@ case("dmenu-prompt", D + ("--prompt", "Pick: ", "--placeholder", "what now", "--
 case("dmenu-prompt-only", D + ("--prompt-only", "Name: "), T("me") + K("Left", "ctrl+a", "Return")); case("dmenu-password", D + ("--password",), T("sécret") + K("Left", "BackSpace", "ctrl+a", "Right") + K("Return"), "x\n")
 case("dmenu-click", D, [("pointer", "click", "500", "400")], LINES); case("dmenu-past", D, [("pointer", "click", "500", "430")] + K("Escape"), "one\ntwo\n"); case("dmenu-wheel", D, T("line") + [("pointer", "move", "500", "400")] + [("pointer", "scroll", "0", "15")] * 3, LINES)
 case("dmenu-look", D, T("e"), LINES, look=LIGHT); case("dmenu-colors", D + ("--selection-color=00ff00ff", "--background-color=00000080"), T("e"), LINES)
-case("windows", ("--windows",), K("Down", "Up") + T("no") + K("BackSpace", "BackSpace") + T("tw") + K("Return")); case("windows-escape", ("--windows",)); case("windows-click", ("--windows",), [("pointer", "click", "500", "335")]); case("windows-typed", ("--windows",), T("one") + K("ctrl+Return", "Down"))
+case("windows", ("--windows",), K("Down", "Up") + T("no") + K("BackSpace", "BackSpace") + T("tw") + K("Return")); case("windows-below", ("--windows",), T("no") + [("pointer", "click", "500", "450")]); case("windows-escape", ("--windows",)); case("windows-click", ("--windows",), [("pointer", "click", "500", "335")]); case("windows-typed", ("--windows",), T("one") + K("ctrl+Return", "Down"))
 case("windows-app", ("--windows",), T("firefox") + K("Return")); case("windows-rows", ("--windows",), K("End"), config="rows = 2\n")
 if only: C = [c for c in C if c[0] in only]
 C.sort(key=lambda c: c[0].startswith("windows"))

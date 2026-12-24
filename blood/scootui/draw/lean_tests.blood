@@ -36,3 +36,23 @@ test "what is no font is refused with a reason" {
         }
     }
 }
+
+test "of several fonts in one file it is the first" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            let font = std.sys.Fs.read_regular_bounded(FONT, 1 << 24)?
+            let all = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10".to_vec()
+            all.push_bytes(font.view_of())
+            // Its tables are told of from the start of the file.
+            for i in 0..std.bytes.load_u16_be(all, 20).to_u64() {
+                let at = 16 + 12 + i * 16 + 8
+                let moved = std.bytes.load_u32_be(all, at) + 16
+                for k in 0..4u32 { all[at + k.to_u64()] = (moved >> (24 - k * 8) & 0xff).to_u8() }
+            }
+            std.sys.Fs.write_atomic("${d}/all.ttc", all)?
+            let (one, first) = (scootui.draw.text.Text.lean(FONT, [400])?, scootui.draw.text.Text.lean("${d}/all.ttc", [400])?)
+            let run = scootui.draw.text.Run { em: 30.0, weight: 400 }
+            assert one.measure(b"Firefox", run) == first.measure(b"Firefox", run) && one.measure(b"Firefox", run) > 50
+        }?
+    }
+}
