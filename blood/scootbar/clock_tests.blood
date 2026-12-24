@@ -52,7 +52,7 @@ test "every specifier" {
 
 test "a zone is asked about now, and the alarm is for the next minute" {
     provide { std.sys.Host, scootkit.sys.Sys } {
-        provide { std.sys.Env = std.sys.Env.Test, std.sys.Clock = std.sys.Clock.Test } {
+        provide { std.sys.Env.Test, std.sys.Clock.Test } {
             std.sys.Env.Test.set("TZ", "EST5EDT,M3.2.0,M11.1.0")
             let home = zone.Zone.open()
             // 1 July 2026, 20 seconds past midnight in London.

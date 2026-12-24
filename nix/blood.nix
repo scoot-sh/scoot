@@ -1,6 +1,7 @@
-# The Blood compiler, from its release archives, pinned by hash. The Linux
-# binary must stay byte-identical, because its precompiled std-store refuses
-# any other compiler: so it runs in an FHS environment rather than patched.
+# The Blood compiler, from its release archives, pinned by hash;
+# `scripts/update-blood` moves it to another release. The binary must stay
+# byte-identical, because its precompiled std-store refuses any other
+# compiler: so on Linux it runs in an FHS environment rather than patched.
 {
   lib,
   stdenv,
@@ -11,19 +12,19 @@
   zlib,
 }:
 let
-  version = "0.0.20";
+  version = "0.0.22";
   archives = {
     aarch64-linux = {
       host = "linux-arm64";
-      sha256 = "0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c";
+      sha256 = "2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468";
     };
     x86_64-linux = {
       host = "linux-x86_64";
-      sha256 = "84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7";
+      sha256 = "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b";
     };
     aarch64-darwin = {
       host = "macos-arm64";
-      sha256 = "37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92";
+      sha256 = "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4";
     };
   };
   archive = archives.${stdenv.hostPlatform.system};
@@ -43,7 +44,8 @@ let
     };
     sourceRoot = ".";
     nativeBuildInputs = lib.optional stdenv.hostPlatform.isDarwin makeWrapper;
-    dontFixup = stdenv.hostPlatform.isLinux;
+    # Stripping or signing it again would make it another compiler.
+    dontFixup = true;
     # The std-store must stay beside the binary, mtimes included.
     installPhase = ''
       mkdir -p $out/libexec/blood $out/bin
