@@ -26,6 +26,11 @@ measured 2026-12-24 in the shared VM (6 cores, load 10 to 30: times are rough).
 One thing differs: of 20,000 damaged greetd frames Rust refuses 41 with half a
 surrogate escape, and Blood reads them with a replacement character.
 
+In `a11y.sh` one announcement once came a few signals later than Rust's, on a full
+and busy machine. 28 more runs of that story, 16 of them on one crowded core, were
+all the same. Both sides hold a commit for up to a second while a reader has a key
+to answer (`KEY_WAIT`), so a longer stall is the likely cause, not a proven one.
+
 In `greet.sh` a late answer can race the end of its pipe. In some runs one login
 of 400 then differs, between two runs of Rust too.
 
