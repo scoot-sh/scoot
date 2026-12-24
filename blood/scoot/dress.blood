@@ -13,9 +13,9 @@ fn Server.look_state(s: Server) -> str fails { Refused } { s.state.clone() ?? fa
 fn Server.worn_now(s: Server) -> scoot.worn.Found needs { std.sys.Fs } { if s.state is .Some(d) { scoot.worn.read(d) } else { .Absent } }
 
 /// Makes the link in the state folder agree with the choice on record.
-priv fn mend(state: str) needs { std.sys.Fs, std.sys.Stdio } {
-    let said = try { scoot_look.mend_link(state)? } catch { scoot_look.Bad { at, why } => { std.sys.Stdio.eprintln("scoot: ${at}: ${why}"); return } }
-    if said is .Healed { say } { std.sys.Stdio.eprintln("scoot: ${say}") }
+priv fn mend(state: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let said = try { scoot_look.mend_link(state)? } catch { scoot_look.Bad { at, why } => { scoot.log.warn("${at}: ${why}"); return } }
+    if said is .Healed { say } { scoot.log.info("${say}") }
 }
 
 /// The look a session begins with, laid under the config that is read next.
@@ -26,13 +26,13 @@ pub fn first_look(private: bool) -> (Option<scoot.worn.Sheet>, Option<scoot.worn
     match scoot.worn.read(state) {
         .Absent => (.None, .None)
         .Broken { why } => {
-            std.sys.Stdio.eprintln("scoot: ${why}; continuing without it")
+            scoot.log.warn("${why}; continuing without it")
             (.None, .None)
         }
         .There { layer } => {
             let who = scoot.worn.Identity { name: layer.who.name.clone(), hash: layer.who.hash.clone() }
             let sheet = try { scoot.worn.sheet(layer.text)? } catch { scoot.options.Refused { why } => {
-                std.sys.Stdio.eprintln("scoot: the look layer is refused (${why}); starting without it")
+                scoot.log.warn("the look layer is refused (${why}); starting without it")
                 return (.None, .Some(who))
             } }
             (.Some(sheet), .Some(who))
@@ -54,7 +54,7 @@ pub fn Server.settle_state(mut s: Server, private: bool, runtime: str, display: 
             s.state = .Some(folder.clone())
             s.private_state = true
             mend(folder)
-        } catch { Refused { why } => std.sys.Stdio.eprintln("scoot: ${why}; this session shares the user look state, and its swaps will touch it") }
+        } catch { Refused { why } => scoot.log.warn("${why}; this session shares the user look state, and its swaps will touch it") }
     }
     // Empty is as good as unset, for a session that was started in a private one.
     if s.private_state { s.told.push("SCOOT_LOOK_STATE=${folder_of(s.state)}") } else if !told.is_empty() { s.told.push("SCOOT_LOOK_STATE=") }
@@ -110,7 +110,7 @@ fn copy_state(own: Option<str>, folder: str) needs { std.sys.Fs, std.os.Libc, sc
 pub fn Server.leave_state(mut s: Server) needs { Machine } {
     if !s.private_state { return }
     s.private_state = false
-    try { clear(folder_of(s.state))? } catch { Refused { why } => std.sys.Stdio.eprintln("scoot: ${why}") }
+    try { clear(folder_of(s.state))? } catch { Refused { why } => scoot.log.warn("${why}") }
 }
 
 const NO_CONFIG: str = "refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config"
@@ -141,7 +141,7 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe } fa
         }
         Refused { why } => fail s.unread(path, why)
     }
-    for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
+    for n in o.notes { scoot.log.warn("config: ${n}") }
     let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone() }
     let fade: Option<scootkit.ease.Fade> = if who == s.worn { .None } else { o.fade }
     if fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
@@ -181,9 +181,9 @@ fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe
     let r = ipc.Reloaded { shadowed: o.shadowed.clone(), invalid: o.invalid.clone(), look_only: true }
     if o.fade is .Some(f) { r.fade = .Some(ipc.LookFade { duration_ms: f.ms(), easing: f.curve.name().clone() }) }
     let did = Report {}
-    s.take_look(o, o.fade, mut did)
-    s.options.look = o.look
-    s.options.pointer = o.pointer.clone()
+    s.take_look(mut o, o.fade, mut did)
+    s.options.take(o, "appearance")
+    s.take_wallpaper(o, mut did)
     r.applied = did.applied
     s.world.settle()
     s.tell_reload(r, .Some(layer.who))
@@ -191,7 +191,8 @@ fn Server.reload_look(mut s: Server) -> ipc.Response needs { Machine, std.Unsafe
 }
 
 /// Says what went wrong, or that another look is worn, but not both.
-priv fn Server.tell_reload(mut s: Server, r: ipc.Reloaded, who: Option<scoot.worn.Identity>) needs { scootkit.sys.Sys } {
+priv fn Server.tell_reload(mut s: Server, r: ipc.Reloaded, who: Option<scoot.worn.Identity>) needs { scootkit.sys.Sys, std.sys.Env, std.sys.Stdio } {
+    scoot.log.info("config reloaded: applied ${if r.applied.is_empty() { "nothing" } else { scootctl.joined(r.applied, ", ") }}${if r.refused.is_empty() { "" } else { "; refused ${scootctl.joined(r.refused, ", ")}" }}")
     if r.refused.len() > 0 { s.remark("Reload: ${r.refused[0]}") } else if r.invalid.len() > 0 { s.remark("Reload: `${r.invalid[0]}` is invalid, using the look's value") }
     if who == s.worn { return }
     let (name, hash): (Option<str>, str) = if who is .Some(w) { (w.name.clone(), w.hash.clone()) } else { (.None, "") }

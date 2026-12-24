@@ -1,0 +1,212 @@
+/// What `scoot` says about itself: the help pages, for people and for
+/// programs, and its version.
+namespace scoot.help
+
+/// An option of the compositor, of the backends in `on`.
+pub struct Flag { pub name: str, pub takes: str = "", pub usual: str, pub about: str, pub on: str = "headless nested tty" }
+
+pub const FLAGS: [Flag; 10] = [
+    Flag { name: "--width", takes: "1-65535", usual: "1600", about: "output width in pixels (default 1600)", on: "headless nested" },
+    Flag { name: "--height", takes: "1-65535", usual: "1000", about: "output height in pixels (default 1000)", on: "headless nested" },
+    Flag { name: "--outputs", takes: "1-8", usual: "1", about: "headless outputs, left to right (default 1)", on: "headless" },
+    Flag { name: "--gpu", takes: "PATH", usual: "automatic", about: "DRM device, when the automatic choice is wrong", on: "tty" },
+    Flag { name: "--mode", takes: "WxH", usual: "the connector's preferred mode", about: "display mode, when the preferred one is wrong", on: "tty" },
+    Flag { name: "--renderer", takes: "cpu|gpu|auto", usual: "auto (or $$SCOOT_RENDERER, or the config file)", about: "which renderer composites each frame" },
+    Flag { name: "--xwayland", usual: "off", about: "run an XWayland server inside the session" },
+    Flag { name: "--private-look", usual: "off (on under --headless)", about: "keep this session's look swaps off the user state" },
+    Flag { name: "--socket", takes: "PATH", usual: "$$SCOOT_SOCKET or $$XDG_RUNTIME_DIR/scoot.sock", about: "where the IPC socket lives" },
+    Flag { name: "--config", takes: "PATH", usual: "$$XDG_CONFIG_HOME/scoot/config.toml", about: "which config file to read" },
+]
+
+const BACKENDS: [str; 3] = ["headless", "nested", "tty"]
+
+/// What a first word can be, for the hint at a mistyped one.
+const FIRST: [str; 10] = ["--headless", "--nested", "--tty", "--version", "--print-default-config", "msg", "look", "record", "--help", "help"]
+
+const USAGE: str = """
+    scoot -- a scrolling-tiling Wayland compositor
+
+    USAGE:
+        scoot --headless [OPTIONS] [-- COMMAND...]
+        scoot --nested [OPTIONS] [-- COMMAND...]
+        scoot --tty [OPTIONS] [-- COMMAND...]
+        scoot --print-default-config [--write]
+        scoot --version
+        scoot look COMMAND [--json]
+        scoot record [--output NAME]
+        scoot msg REQUEST
+        scoot msg --help [--json]
+        scoot msg help [TOPIC|VERB|--json]
+        scoot --help [--json]
+        scoot help [TOPIC|--json]
+
+    OPTIONS (backends in brackets: all means --headless, --nested and --tty):
+
+    """
+
+const EXAMPLES: str = """
+
+    EXAMPLES:
+        scoot --headless --outputs 2 -- foot
+        scoot --print-default-config > ~/.config/scoot/config.toml
+        scoot msg windows
+        scoot msg action focus-workspace-index 2
+        scoot msg screenshot --out /tmp/shot.png
+        scoot look list
+        scoot look apply linen
+        scoot record | ffmpeg -f image2pipe -c:v ppm -framerate 60 -i - clip.mp4
+
+    EXIT CODES:
+
+    """
+
+const REST: str = """
+
+    ENVIRONMENT:
+        WAYLAND_DISPLAY  the caller's display: --nested presents there as a window
+        SCOOT_RENDERER  if --renderer is absent: cpu, gpu or auto; beats [renderer] backend
+        SCOOT_SOCKET  the IPC socket's path; the default is $$XDG_RUNTIME_DIR/scoot.sock
+        XDG_RUNTIME_DIR  where the default socket lives; missing is a one-line startup error
+        XDG_CONFIG_HOME  where the config file lives (~/.config/scoot/config.toml by default)
+
+    SEE ALSO:
+        `scoot help config`, `scoot look --help`, `scoot msg help requests`, `scoot msg help actions`
+
+    """
+
+const CONFIG_HEAD: str = """
+    CONFIG:
+        The config file ($$XDG_CONFIG_HOME/scoot/config.toml) holds every option;
+        a flag given replaces the file's value for its own option. Sections:
+
+
+    """
+
+const CONFIG_TAIL: str = """
+
+        `[tty] gpu`, `[renderer] backend`, `[xwayland] enabled` and `[virtual_input]
+        enabled|binds` take effect on restart; a reload refuses them.
+
+        `scoot --print-default-config` prints a starting file generated from the
+        compositor's own live defaults; with `--write` it places the file (never
+        overwriting).
+    """
+
+pub fn version() -> str { "scoot ${scootkit.version.VERSION} (ipc protocol ${ipc.PROTOCOL_VERSION})\n" }
+
+/// Why nothing begins with `word`.
+pub fn unknown(word: str) -> str { scootctl.hinted("argument", word, FIRST, "scoot --help").why }
+
+/// Why no backend has the option.
+pub fn unknown_flag(word: str) -> str {
+    let known = [ f.name.clone() for f in FLAGS ]
+    known.push("--")
+    scootctl.hinted("flag", word, known, "scoot --help").why
+}
+
+/// The page that `help WORDS` asks for.
+pub fn page(words: [str]) -> str fails { scootctl.Usage } {
+    if words.len() == 0 { return usage() }
+    if words.len() > 1 { fail scootctl.unknown(words[1]) }
+    match words[0] {
+        "help" => usage()
+        "--json" => json()
+        "config" => config()
+        "look" => "${scootctl.LOOK_HELP}\n"
+        _ => {
+            if scootctl.page_of(words[0]) is .Some(p) { return p }
+            let known: Vec<str> = ["config", "--json"]
+            for k in scootctl.known_pages() { known.push(k.clone()) }
+            fail scootctl.hinted("help topic", words[0], known, "scoot help")
+        }
+    }
+}
+
+fn padded(text: str, width: u64) -> str {
+    let out = text.clone()
+    for _ in 0..std.num.max(width, text.len() + 2) - text.len() { out.push(" ") }
+    out
+}
+
+fn usage() -> str {
+    let out = USAGE.clone()
+    for f in FLAGS {
+        let where_to = if f.on == "headless nested tty" { "all" } else { std.text.replace(f.on, " ", ", ") }
+        out.push("    ${padded(if f.takes == "" { f.name.clone() } else { "${f.name} ${f.takes}" }, 21)}${f.about} [${where_to}]\n")
+    }
+    out.push("    ${padded("-- COMMAND...", 21)}run once the compositor is up, with WAYLAND_DISPLAY set\n")
+    out.push("\nREQUESTS:\n${scootctl.REQUEST_GRAMMAR}\n\nACTIONS:\n${scootctl.ACTION_GRAMMAR}\n")
+    out.push(EXAMPLES)
+    for i in 0..scootctl.EXIT_CODES.len() { out.push("    ${i}  ${scootctl.EXIT_CODES[i]}\n") }
+    out.push(REST)
+    out.push("    docs: ${ipc.DOCS_URL}/scoot/configure.md and ${ipc.DOCS_URL}/msg/\n    agents start at ${ipc.DOCS_URL}/llms.txt\n")
+    out
+}
+
+/// `words` in lines of 80 columns.
+fn wrapped(words: [str]) -> str {
+    let (out, line) = ("", "   ")
+    for w in words {
+        if line.len() > 3 && line.len() + 1 + w.len() > 80 {
+            out.push("${line}\n")
+            line = "   "
+        }
+        line.push(" ${w}")
+    }
+    "${out}${line}\n"
+}
+
+fn config() -> str {
+    let about = scootctl.about("reload") ?? ""
+    "${CONFIG_HEAD}${wrapped(scoot.settings.titles())}${CONFIG_TAIL} \n    `scoot msg reload`: ${about}.\n${ipc.docs_tail("scoot/configure.md")}"
+}
+
+/// All of it for a program. The members are in the order of their names.
+fn json() -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('{')
+    ipc.put_text(mut out, "about", "a scrolling-tiling Wayland compositor")
+    ipc.key(mut out, "backends")
+    out.push_byte('[')
+    for i in 0..BACKENDS.len() {
+        scootctl.open(mut out, i)
+        ipc.key(mut out, "flags")
+        out.push_byte('[')
+        let n: u64 = 0
+        for f in FLAGS {
+            if !std.text.split(f.on, " ").any({ b => b == BACKENDS[i] }) { continue }
+            put_flag(mut out, n, f.name, f.takes, f.usual)
+            n += 1
+        }
+        out.push_byte(']')
+        ipc.put_text(mut out, "name", "--${BACKENDS[i]}")
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+    ipc.put_text(mut out, "binary", "scoot")
+    ipc.key(mut out, "client")
+    scootctl.put_help(mut out)
+    ipc.put_texts(mut out, "config_sections", scoot.settings.titles())
+    ipc.put_texts(mut out, "look", [ c.clone() for c in scootctl.LOOK_COMMANDS ])
+    ipc.key(mut out, "record")
+    out.push_byte('{')
+    ipc.put_text(mut out, "about", "record one output of the running session as a 60 fps PPM stream on stdout")
+    ipc.key(mut out, "flags")
+    out.push_byte('[')
+    put_flag(mut out, 0, "--output", "NAME", "the first output")
+    out.push_byte(']')
+    ipc.put_text(mut out, "usage", "scoot record [--output NAME]")
+    out.push_byte('}')
+    ipc.put_whole(mut out, "schema_version", scootctl.SCHEMA)
+    out.push_byte('}')
+    // No newline at the end: Rust prints none.
+    std.bytes.Bytes.into_str_lossy(scoot_look.pretty(out.view_of()))
+}
+
+fn put_flag(mut out: std.bytes.Bytes, i: u64, name: str, takes: str, usual: str) {
+    scootctl.open(mut out, i)
+    ipc.put_text(mut out, "default", usual)
+    ipc.put_text(mut out, "flag", name)
+    ipc.put_text(mut out, "takes", if takes == "" { "(none)" } else { takes.clone() })
+    out.push_byte('}')
+}
