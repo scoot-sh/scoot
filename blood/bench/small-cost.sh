@@ -10,15 +10,17 @@ trap 'export HOME=$old; rm -rf "$dir"' EXIT
 t() { local a=$(date +%s.%N) ok=""; "${@:2}" >$dir/log 2>&1 || ok=" FAILED: $(tail -2 $dir/log)"; echo "$1: $(awk -v a=$a -v b=$(date +%s.%N) 'BEGIN { printf "%.1f", b - a }') s$ok"; }
 find "$copy" -newermt now -exec touch {} + 2>/dev/null
 echo "load $(cut -d' ' -f1 /proc/loadavg), $(nproc) cores"
-for p in scoot-portal:desk scoot-greet:talk; do
-    rm -rf $dir/b $dir/home; mkdir $dir/home; cp -r "$here" $dir/b; find $dir/b -name .blood -prune -exec rm -rf {} +; cd $dir/b/${p%:*}; export HOME=$dir/home; blood pkg fetch >/dev/null 2>&1
-    t "blood ${p%:*} release, clean" blood build --release -o $dir/out
-    for i in 1 2; do echo "const EDIT: u32 = $i" >>${p#*:}.blood; t "blood ${p%:*} release, edit" blood build --release -o $dir/out; done
-    t "blood ${p%:*} tests, clean" blood test . --timeout 120
-    for i in 3 4; do sed -i '/^const EDIT/d' ${p#*:}.blood; echo "const EDIT: u32 = $i" >>${p#*:}.blood; t "blood ${p%:*} tests, edit" blood test . --timeout 120; done
+for p in scoot-portal:desk:RETRY_MS:20 scoot-greet:talk:MAX_TOLD:10; do IFS=: read -r p file name n <<<"$p"
+    edit() { sed -i "s/^\(pub const $name: u[0-9]* = \)[0-9_]*/\1$n$1/" $file.blood; }
+    rm -rf $dir/b $dir/home; mkdir $dir/home; cp -r "$here" $dir/b; find $dir/b -name .blood -prune -exec rm -rf {} +; cd $dir/b/$p; export HOME=$dir/home; blood pkg fetch >/dev/null 2>&1
+    t "blood $p release, clean" blood build --release -o $dir/out
+    for i in 1 2; do edit $i; t "blood $p release, edit" blood build --release -o $dir/out; done
+    t "blood $p tests, clean" blood test . --timeout 120
+    for i in 3 4; do edit $i; t "blood $p tests, edit" blood test . --timeout 120; done
     export HOME=$old
 done
 cd "$copy"; export RUSTC_WRAPPER= CARGO_TARGET_DIR=$target CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+[ -n "${ONLY_BLOOD:-}" ] && exit
 for p in scoot-globalshortcuts-portal scootgreet; do
     rm -rf "$target"; main=crates/$p/src/main.rs; cp $main $dir/main.rs
     t "rust $p release, clean" cargo build --release -p $p

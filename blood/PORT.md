@@ -37,9 +37,9 @@ Lines are Rust without tests, comments included (2026-12-23).
 | Step | What | Lines |
 |---|---|---|
 | 1 | scootbar's remaining modules (14 of 18 done) | 49,800 |
-| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` (no atspi yet) exist; widgets, looks and IPC to do | 71,400 |
+| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` exist; widgets, looks and IPC to do | 71,400 |
 | 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); nothing calls it yet | 6,600 |
-| 4 | scootlock, scootnotify, scootlaunch, scootgreet, scootbg, scootctl, portal | 127,100 |
+| 4 | scootlock, scootnotify, scootlaunch, scootgreet (all but its screen, `SMALL.md`), scootbg, scootctl, portal (done, `SMALL.md`) | 127,100 |
 | 5 | scoot, the compositor | 118,900 |
 
 Step 5 has no Smithay to stand on. A small nested compositor

@@ -342,7 +342,7 @@ pub fn edit(old: Text, new: Text) -> Edit {
     while same > 0 && (is_inside(a, same) || is_inside(b, same)) { same -= 1 }
     let tail: u64 = 0
     while tail < least - same && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] { tail += 1 }
-    while tail > 0 && (is_inside(a, a.len() - tail) || is_inside(b, b.len() - tail)) { tail -= 1 }
+    // A piece of a character at its start counts for none.
     let head = count(a[0..same]).to_u32()
     let end = count(a[a.len() - tail..]).to_u32()
     Edit { gone_at: head, gone: was - head - end, came_at: head, came: is_ - head - end }
