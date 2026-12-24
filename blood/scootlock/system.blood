@@ -63,7 +63,7 @@ priv fn text_at(text: [u8], base: u64, address: u64) -> [u8] from { text } {
 
 /// Takes the descriptor of `--ready-fd`: what is wrong with it, or "".
 pub fn take_ready(fd: i32) -> str needs { std.os.Libc } {
-    let flags = try { std.os.Libc.fcntl(fd, 1, 0)? } catch { std.os.Errno { code } => return "--ready-fd ${fd} is not open (${std.os.Errno.message(std.os.Errno { code })})" }
+    let flags = try { std.os.Libc.fcntl(fd, 1, 0)? } catch { std.os.Errno { code } => return "--ready-fd ${fd} is not open (${std.os.Errno.message(std.os.Errno { code })} (os error ${code}))" }
     let mode = std.os.Libc.fcntl(fd, 3, 0) ?? 0
     if mode & 3 == 0 { return "--ready-fd ${fd} is not open for writing" }
     // Nothing started from here may hold it open.

@@ -4,9 +4,6 @@ namespace scootlock.backdrop
 
 priv const MAX_INDEX: u64 = 64 * 1024
 priv const MAX_LINES: u64 = 64
-/// The largest file and picture that is read.
-priv const MAX_FILE: u64 = 64 << 20
-priv const MAX_PIXELS: u64 = 1 << 26
 
 /// Where the pictures for this compositor are.
 pub fn folder() -> str needs { std.sys.Env } {
@@ -56,16 +53,10 @@ pub fn load(dir: str, output: str) -> Found needs { std.sys.Fs } {
     let index = capped("${dir}/index", MAX_INDEX) ?? []
     let path = pick(std.text.from_utf8_lossy(index), dir, output)
     if path == "" { return Found { picture: .None, why: "" } }
-    let bytes = capped(path, MAX_FILE) ?? []
-    let picture = try { image.decode(bytes, image.Caps { max_pixels: MAX_PIXELS })? } catch {
-        _ => return Found { picture: .None, why: "cannot read ${path}; using the look's color" }
+    let bytes = capped(path, scootui.draw.decode.MAX_BACKDROP) ?? []
+    try { Found { picture: .Some(scootui.draw.decode.backdrop(bytes)?), why: "" } } catch {
+        scootui.draw.decode.Refused { .. } => Found { picture: .None, why: "cannot read ${path}; using the look's color" }
     }
-    let pixels: Vec<u32> = Vec.with_capacity(picture.w.to_u64() * picture.h.to_u64())
-    for i in 0..picture.w.to_u64() * picture.h.to_u64() {
-        let (r, g, b) = (picture.pixels[i * 4].to_u32(), picture.pixels[i * 4 + 1].to_u32(), picture.pixels[i * 4 + 2].to_u32())
-        pixels.push(0xff00_0000 | r << 16 | g << 8 | b)
-    }
-    Found { picture: .Some(scootui.draw.picture.Picture { width: picture.w.to_i64(), height: picture.h.to_i64(), pixels }), why: "" }
 }
 
 /// A regular file of at most `max` bytes; a pipe in its place neither blocks

@@ -3,7 +3,7 @@
 namespace scootlock.judge
 
 /// The socket is this process's standard input.
-priv const SOCKET: i32 = 0
+pub const SOCKET: i32 = 0
 
 pub struct Judge { priv line: scootui.line.Line }
 
@@ -42,8 +42,11 @@ pub fn Judge.refuse(mut j: Judge, wrong: bool, why: [u8]) needs { scootkit.sys.S
     j.say(if wrong { 'N' } else { 'X' }, why)
 }
 
-priv fn Judge.say(j: Judge, what: u8, text: [u8]) needs { scootkit.sys.Sys } {
+priv fn Judge.say(_j: Judge, what: u8, text: [u8]) needs { scootkit.sys.Sys } { tell(SOCKET, what, text) }
+
+/// Sends one packet of the talk.
+pub fn tell(socket: i32, what: u8, text: [u8]) needs { scootkit.sys.Sys } {
     let packet: Vec<u8> = [what]
     packet.push_bytes(text[0..scootkit.text.whole(text, std.num.min(text.len(), 512), text.len())])
-    let _ = scootkit.sys.Sys.send(SOCKET, packet, scootkit.sys.MSG_NOSIGNAL) ?? 0
+    let _ = scootkit.sys.Sys.send(socket, packet, scootkit.sys.MSG_NOSIGNAL) ?? 0
 }

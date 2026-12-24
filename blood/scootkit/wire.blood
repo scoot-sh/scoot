@@ -3,6 +3,9 @@
 /// buffer has grown.
 namespace scootkit.wire
 
+/// Why a connection is lost that simply ended.
+pub const CLOSED: str = "the compositor closed the connection"
+
 /// The connection cannot go on.
 pub struct Lost { pub why: str }
 
@@ -103,7 +106,7 @@ priv fn Wire.write_out(mut w: Wire, from: u64, to: u64, fd: i32) needs { scootki
             let fds = std.os.poll_batch(w.socket, 4)
             let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), -1) ?? 0
         } else if sent != 0 - std.os.EINTR.to_i64() {
-            fail Lost { why: "the compositor closed the connection" }
+            fail Lost { why: CLOSED }
         }
     }
 }
@@ -125,7 +128,7 @@ pub fn Wire.fill(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fails { Lo
     if got > 0 {
         w.have += got.to_u64()
     } else if got != 0 - std.os.EAGAIN.to_i64() && got != 0 - std.os.EINTR.to_i64() {
-        fail Lost { why: "the compositor closed the connection" }
+        fail Lost { why: CLOSED }
     }
 }
 

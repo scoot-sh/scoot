@@ -1,1 +1,1 @@
-Workspace { members: ["scootkit", "scootui", "scootlock", "scootbar", "scoot-dbus", "scoot-core", "bench/dbus-probe", "bench/lock-probe", "spike-compositor", "spike-ffi"] }
+Workspace { members: ["scootkit", "scootui", "scootlock", "scootlock-check", "scootpam", "bench/lock-check", "bench/lock-pixels", "scootbar", "scoot-dbus", "scoot-core", "bench/dbus-probe", "bench/lock-probe", "spike-compositor", "spike-ffi"] }

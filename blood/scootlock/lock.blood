@@ -88,7 +88,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
         covers: scootlock.covers.Covers { wanted: options.output.clone() },
         line,
         checker: judge,
-        card: scootui.draw.card.Card { name: person.name, state: .Disabled, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
+        card: scootui.draw.card.Card { name: person.name.clone(), state: .Disabled, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
         kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), person.login, person.name),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(locale),
@@ -103,12 +103,17 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
         l.shell.flush()?
         // Only now what may take time: the compositor covers the screens.
         l.dress(options.font)
+        let fault = scootui.draw.decode.face_of(person.login, mut l.kit.avatar)
+        if fault != "" { warn("the avatar: ${fault}; showing the initials") }
         while l.end is .None { l.turn_once()? }
         let code = l.end ?? LEFT_LOCKED
         // Else the compositor may never read it, and the session stays shut.
         if code == UNLOCKED { l.shell.round_trip()? }
         code
-    } catch { scootui.shell.Lost { why } => { warn(why); LEFT_LOCKED } }
+    } catch { scootui.shell.Lost { why } => {
+        warn(if why == scootkit.wire.CLOSED { "lost the compositor connection" } else { why })
+        LEFT_LOCKED
+    } }
     l.line.clear()
     l.shell.keyboard.close()
     l.checker.stop()
@@ -294,7 +299,7 @@ priv fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs
         }
         .Open(yes) => l.open(move yes)
         .Refused => {
-            warn("the compositor refused the lock (is another locker running?)")
+            warn("the compositor refused the lock (another locker holds it)")
             l.end = .Some(REFUSED)
         }
         .Taken => {
