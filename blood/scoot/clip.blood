@@ -103,6 +103,7 @@ pub fn World.miss(mut w: World, was: Pick) {
 /// Tells a source that nobody will ask it any more.
 pub fn World.cancel(mut w: World, p: Pick) {
     if !w.has_source(p) { return }
+    if w.is_x_source(p) { w.cancel_x(p); return }
     let to = w.to(p.client, w.clients[p.client].sources[p.source].object)
     match w.clients[p.client].sources[p.source].kind {
         .WlDataSource => scoot.wl_data_source.send_cancelled(mut w.clients[p.client].out, to)
@@ -162,6 +163,7 @@ pub fn World.announce_pick(mut w: World, which: u64) {
         }
         w.serve(c)
     }
+    w.tell_x_pick(which)
 }
 
 /// The keyboard went to another client: it hears what there is to paste.
@@ -259,20 +261,23 @@ pub fn World.receive(mut w: World, c: u32, place: u32, mime: [u8], given: i32) {
     let fd = scoot.wire.number(given)
     if fd < 0 { return }
     let o = w.clients[c].offers[place]
-    let sent = false
-    if o.open && w.has_type(o.from, mime) && w.clients[o.from.client].out.passed.len() < MAX_PASSED {
-        let from = o.from.client
-        let to = w.to(from, w.clients[from].sources[o.from.source].object)
-        match w.clients[from].sources[o.from.source].kind {
-            .WlDataSource => scoot.wl_data_source.send_send(mut w.clients[from].out, to, mime, fd)
-            .ZwpPrimarySelectionSourceV1 => scoot.zwp_primary_selection_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
-            .ZwlrDataControlSourceV1 => scoot.zwlr_data_control_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
-            _ => scoot.ext_data_control_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
-        }
-        sent = w.clients[from].out.give(fd)
-    }
     // Closed, whoever waits for it reads the end at once.
-    if !sent { w.closing.push(fd) }
+    if !o.open || !w.has_type(o.from, mime) || !w.ask_source(o.from, mime, fd) { w.closing.push(fd) }
+}
+
+/// Has a source write its content to `fd`; false when it cannot be asked.
+fn World.ask_source(mut w: World, p: Pick, mime: [u8], fd: i32) -> bool {
+    if w.is_x_source(p) { return w.paste_x(p, mime, fd) }
+    let from = p.client
+    if w.clients[from].out.passed.len() >= MAX_PASSED { return false }
+    let to = w.to(from, w.clients[from].sources[p.source].object)
+    match w.clients[from].sources[p.source].kind {
+        .WlDataSource => scoot.wl_data_source.send_send(mut w.clients[from].out, to, mime, fd)
+        .ZwpPrimarySelectionSourceV1 => scoot.zwp_primary_selection_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
+        .ZwlrDataControlSourceV1 => scoot.zwlr_data_control_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
+        _ => scoot.ext_data_control_source_v1.send_send(mut w.clients[from].out, to, mime, fd)
+    }
+    w.clients[from].out.give(fd)
 }
 
 pub fn World.drop_offer(mut w: World, c: u32, id: u32, place: u32) {

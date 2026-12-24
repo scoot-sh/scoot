@@ -103,7 +103,6 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         height = real.1
         screen = .Some(t)
     }
-    if o.xwayland { log.warn("--xwayland has no effect: this scoot cannot do it yet") }
     if o.what != .Tty {
         if !o.card.is_empty() { log.warn("--gpu is only for --tty; ignored") }
         if o.mode is .Some(_) { log.warn("--mode is only for --tty; ignored") }
@@ -130,6 +129,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }
     s.nested = move host
     s.worn = worn
+    if o.xwayland { settings.switch_on(.Xwayland) }
     s.settle_state(own_state, dir, front.name)
     s.tty = move screen
     log.info("WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")

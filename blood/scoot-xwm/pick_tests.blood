@@ -1,0 +1,346 @@
+/// Copies between X clients and the rest, with the clients played here.
+namespace xwm
+
+const OWNER: u32 = 0x400010
+const ASKER: u32 = 0x600010
+
+priv fn bytes_of(n: u64) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push_byte((i * 7 + i / 251 & 0xff).to_u8()) }
+    v
+}
+
+/// An X server with a client that has something in the clipboard, of these
+/// types.
+priv fn owning(types: [str]) -> Toy {
+    let t = toy()
+    t.w.picks.open = true
+    t.create(OWNER, Box4 { w: 1, h: 1 })
+    t.create(ASKER, Box4 { w: 1, h: 1 })
+    own_types(mut t, OWNER, types)
+    t
+}
+
+priv fn own_types(mut t: Toy, owner: u32, types: [str]) {
+    t.own(t.atom("CLIPBOARD"), owner)
+    t.run()
+    let .Some(r) = request_to(mut t, owner) else { return t.fault("nobody asked for the types") }
+    let atoms: Vec<u32> = []
+    for x in types { atoms.push(t.atom(x)) }
+    t.put_words(r[2], r[5], ATOM, atoms)
+    answer(mut t, r, r[5])
+    t.run()
+}
+
+/// The oldest wish for the selection's content that this window was sent: its
+/// time, owner, asker, selection, target and property.
+priv fn request_to(mut t: Toy, owner: u32) -> Option<Vec<u32>> {
+    let .Some(i) = t.mail.find_index({ m => m.to == owner && m.bytes[0] & 0x7f == 30 }) else { return .None }
+    let m = t.mail.try_remove(i) ?? Mail { to: 0, bytes: [] }
+    let out: Vec<u32> = []
+    for k in 1..7 { out.push(u32_at(m.bytes, k * 4)) }
+    .Some(out)
+}
+
+priv fn answer(mut t: Toy, r: Vec<u32>, property: u32) { t.send(r[2], 0, packet(31, 0, t.seq, [r[0], r[2], r[3], r[4], property])) }
+
+priv fn types_of(t: Toy, k: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in t.w.picks.picks[k].types { out.push(x.mime.clone()) }
+    out
+}
+
+/// Passes on every piece that is there, and says whether the copy is over.
+priv fn collect(mut t: Toy, id: u32, mut into: Vec<u8>) -> bool {
+    t.run()
+    while t.w.piece(id).len() > 0 {
+        into.push_bytes(t.w.piece(id))
+        t.w.passed(id)
+        t.run()
+    }
+    t.news.contains(.Ended(id))
+}
+
+test "an X client's types are known by their usual names" {
+    let t = owning(["TARGETS", "TIMESTAMP", "UTF8_STRING", "STRING", "TEXT", "text/html", "MULTIPLE", "text/html", "image/png"])
+    assert t.broken == "" && types_of(t, CLIPBOARD) == ["text/plain;charset=utf-8", "text/plain", "text/html", "image/png"]
+    assert t.news.contains(.Picked(CLIPBOARD)) && t.w.paste(CLIPBOARD, "image/gif") == 0
+    // It dies.
+    t.news.clear()
+    t.destroy(OWNER)
+    t.run()
+    assert types_of(t, CLIPBOARD).is_empty() && t.news.contains(.Picked(CLIPBOARD))
+}
+
+test "a selection taken while no X window has the keyboard is not looked at" {
+    let t = toy()
+    t.create(OWNER, Box4 { w: 1, h: 1 })
+    t.own(t.atom("CLIPBOARD"), OWNER)
+    t.run()
+    assert t.mail.is_empty() && !t.news.contains(.Picked(CLIPBOARD))
+}
+
+test "a copy out of X is whole, however it is sent" {
+    for n in [1u64, 3, 65_535, 65_536, 65_537, 200_001] {
+        let t = owning(["text/html"])
+        let all = bytes_of(n)
+        let id = t.w.paste(CLIPBOARD, "text/html")
+        t.run()
+        let r = request_to(mut t, OWNER) ?? []
+    assert r.len() == 6
+        assert r[4] == t.atom("text/html")
+        t.put(r[2], r[5], r[4], 8, all)
+        answer(mut t, r, r[5])
+        let got: Vec<u8> = []
+        assert collect(mut t, id, mut got) && got == all && t.broken == ""
+        assert t.find(r[2]) is .None && t.errors == 0
+    }
+}
+
+test "a copy out of X may come in parts" {
+    let t = owning(["text/html"])
+    let id = t.w.paste(CLIPBOARD, "text/html")
+    t.run()
+    let r = request_to(mut t, OWNER) ?? []
+    assert r.len() == 6
+    t.put_words(r[2], r[5], t.atom("INCR"), [100])
+    answer(mut t, r, r[5])
+    let (got, all): (Vec<u8>, Vec<u8>) = ([], [])
+    for n in [5u64, 100_000, 65_536, 1] {
+        assert !collect(mut t, id, mut got) && t.prop(r[2], r[5]).is_empty()
+        t.put(r[2], r[5], r[4], 8, bytes_of(n))
+        all.push_bytes(bytes_of(n))
+    }
+    assert !collect(mut t, id, mut got)
+    t.put(r[2], r[5], r[4], 8, [])
+    assert collect(mut t, id, mut got) && got == all && t.broken == ""
+}
+
+test "an owner that has nothing, says nothing or is no longer the owner ends its copies" {
+    let t = owning(["text/html"])
+    let id = t.w.paste(CLIPBOARD, "text/html")
+    t.run()
+    let r = request_to(mut t, OWNER) ?? []
+    assert r.len() == 6
+    answer(mut t, r, 0)
+    t.run()
+    assert t.news.contains(.Ended(id))
+    // Silence.
+    id = t.w.paste(CLIPBOARD, "text/html")
+    t.run()
+    assert t.w.deadline() == .Some(30_000_000_000)
+    t.w.now = PATIENCE - 1
+    t.w.tick()
+    t.run()
+    assert !t.news.contains(.Ended(id))
+    t.w.now = PATIENCE
+    t.w.tick()
+    t.run()
+    assert t.news.contains(.Ended(id)) && t.w.deadline() == .None
+    // One that began goes on after another took over, but not for long.
+    id = t.w.paste(CLIPBOARD, "text/html")
+    let late = t.w.paste(CLIPBOARD, "text/html")
+    t.run()
+    r = request_to(mut t, OWNER) ?? []
+    r = request_to(mut t, OWNER) ?? []
+    t.put_words(r[2], r[5], t.atom("INCR"), [100])
+    t.mail.clear()
+    r[4] = t.atom("text/html")
+    answer(mut t, r, r[5])
+    t.run()
+    own_types(mut t, ASKER, ["image/png"])
+    assert t.news.contains(.Ended(late)) != t.news.contains(.Ended(id)) && t.w.picks.incoming.len() == 1
+    assert t.w.deadline() == .Some(PATIENCE + SECOND) && types_of(t, CLIPBOARD) == ["image/png"]
+}
+
+test "copies wait their turn, and past a number there are none" {
+    let t = owning(["text/html"])
+    let ids: Vec<u32> = []
+    for _ in 0..MOST_INCOMING + 2 { ids.push(t.w.paste(CLIPBOARD, "text/html")) }
+    t.run()
+    assert ids[15] != 0 && ids[16] == 0 && ids[17] == 0
+    let served: u64 = 0
+    while request_to(mut t, OWNER) is .Some(r) {
+        // Never more than four at once.
+        assert t.mail.count({ m => m.to == OWNER }) < MOST_AT_ONCE
+        t.put(r[2], r[5], r[4], 8, bytes_of(3))
+        answer(mut t, r, r[5])
+        t.run()
+        for id in ids {
+            if id != 0 && t.w.piece(id).len() > 0 {
+                served += 1
+                t.w.passed(id)
+            }
+        }
+        t.run()
+    }
+    assert served == MOST_INCOMING && t.w.picks.incoming.is_empty() && t.broken == ""
+}
+
+/// This side offers types; an X client asks for one.
+priv fn offering() -> Toy {
+    let t = toy()
+    t.w.picks.open = true
+    t.create(ASKER, Box4 { w: 1, h: 1 })
+    t.w.offer(CLIPBOARD, ["text/plain;charset=utf-8", "text/plain", "text/html"])
+    t.run()
+    t
+}
+
+/// The answer an asker got: its property, 0 for none.
+priv fn told(mut t: Toy) -> Option<u32> {
+    let .Some(i) = t.mail.find_index({ m => m.to == ASKER && m.bytes[0] & 0x7f == 31 }) else { return .None }
+    let m = t.mail.try_remove(i) ?? Mail { to: 0, bytes: [] }
+    .Some(u32_at(m.bytes, 20))
+}
+
+priv fn wish(mut t: Toy, target: str, property: str) { t.convert(ASKER, t.atom("CLIPBOARD"), t.atom(target), if property.is_empty() { 0 } else { t.atom(property) }) }
+
+test "X clients find what this side offers" {
+    let t = offering()
+    let sent = t.w.out.sent
+    assert t.owner(t.atom("CLIPBOARD")) == t.w.picks.picks[0].window
+    wish(mut t, "TARGETS", "P")
+    t.run()
+    assert told(mut t) == .Some(t.atom("P"))
+    assert t.words(ASKER, t.atom("P")) == [t.atom("TARGETS"), t.atom("TIMESTAMP"), t.atom("UTF8_STRING"), t.atom("TEXT"), t.atom("text/html")]
+    // Names are asked for once: three of them, the list and the word for it.
+    assert t.w.out.sent - sent == 5
+    wish(mut t, "TIMESTAMP", "P")
+    t.run()
+    assert told(mut t) == .Some(t.atom("P")) && t.words(ASKER, t.atom("P")) == [77]
+    for none in ["image/png", "MULTIPLE"] {
+        wish(mut t, none, "P")
+        t.run()
+        assert told(mut t) == .Some(0)
+    }
+    t.w.picks.open = false
+    wish(mut t, "TARGETS", "P")
+    t.run()
+    assert told(mut t) == .Some(0) && t.broken == ""
+}
+
+test "a copy into X is whole, in one piece or in many" {
+    for (n, target, mime) in [(0u64, "text/html", "text/html"), (10, "UTF8_STRING", "text/plain;charset=utf-8"), (65_535, "text/plain", "text/plain"), (65_536, "TEXT", "text/plain"), (200_001, "text/html", "text/html")] {
+        let t = offering()
+        let all = bytes_of(n)
+        wish(mut t, target, "")
+        t.run()
+        let id = if t.news.try_pop() is .Some(News.Send(n)) { n } else { 0 }
+        assert id != 0
+        assert t.w.picks.outgoing[0].mime == mime
+        let got: Vec<u8> = []
+        let at: u64 = 0
+        let parts = false
+        for _ in 0..100_000 {
+            if t.w.has_room(id) {
+                let end = std.num.min(at + 7000, n)
+                t.w.give(id, all.view_range(at, end))
+                at = end
+            }
+            t.run()
+            let place = t.atom(target)
+            if told(mut t) is .Some(p) {
+                assert p == place
+                parts = n >= PIECE
+                if parts { t.drop_prop(ASKER, place) } else {
+                    got = t.prop(ASKER, place)
+                    break
+                }
+            } else if parts && t.w.picks.outgoing.is_empty() && t.prop(ASKER, place).is_empty() { break } else if parts && !t.prop(ASKER, place).is_empty() {
+                got.push_bytes(t.prop(ASKER, place))
+                t.drop_prop(ASKER, place)
+            }
+        }
+        t.run()
+        assert got == all && t.broken == "" && t.w.picks.outgoing.is_empty() && t.news.contains(.Ended(id))
+    }
+}
+
+test "a client that asks and is silent, or asks too much, holds nothing up" {
+    let t = offering()
+    for p in ["A", "B", "C", "D", "E"] { wish(mut t, "text/html", p) }
+    t.run()
+    // The fifth at once is refused, and so is the first, asked for again.
+    assert t.w.picks.outgoing.len() == MOST_AT_ONCE && told(mut t) == .Some(0) && told(mut t) is .None
+    wish(mut t, "text/html", "A")
+    t.run()
+    assert t.w.picks.outgoing.len() == MOST_AT_ONCE && told(mut t) == .Some(0)
+    t.w.now = PATIENCE
+    t.w.tick()
+    t.run()
+    assert t.w.picks.outgoing.is_empty()
+    wish(mut t, "text/html", "A")
+    t.run()
+    t.destroy(ASKER)
+    t.run()
+    assert t.w.picks.outgoing.is_empty() && t.broken == ""
+}
+
+test "what another took before this side's word came is not taken for the last word" {
+    let t = offering()
+    // The client was first, and the server's word of it is still under way.
+    t.own(t.atom("CLIPBOARD"), ASKER)
+    t.w.offer(CLIPBOARD, ["image/png"])
+    t.run()
+    assert t.w.picks.picks[0].owner is .Ours && t.w.picks.picks[0].pending == 0 && !t.news.contains(.Picked(CLIPBOARD))
+    t.w.unoffer(CLIPBOARD)
+    t.run()
+    assert t.owner(t.atom("CLIPBOARD")) == 0 && t.w.picks.picks[0].owner is .Nobody && t.w.picks.picks[0].pending == 0
+    // And the other way about: the client was last.
+    t.w.offer(CLIPBOARD, ["image/png"])
+    t.flush()
+    while t.asked.len() > 0 { t.serve_one() }
+    t.own(t.atom("CLIPBOARD"), ASKER)
+    t.run()
+    assert t.w.picks.picks[0].owner == .Client(ASKER)
+}
+
+test "however many take it before this side's word comes, that is the last" {
+    let t = toy()
+    t.w.picks.open = true
+    t.create(OWNER, Box4 { w: 1, h: 1 })
+    t.create(ASKER, Box4 { w: 1, h: 1 })
+    let clipboard = t.atom("CLIPBOARD")
+    t.own(clipboard, OWNER)
+    t.own(clipboard, ASKER)
+    t.w.offer(CLIPBOARD, ["a/a"])
+    t.run()
+    assert t.w.picks.picks[CLIPBOARD].owner is .Ours && types_of(t, CLIPBOARD) == ["a/a"] && t.mail.is_empty()
+}
+
+test "the types of an owner that is no more are not the next one's" {
+    let t = toy()
+    t.w.picks.open = true
+    t.create(OWNER, Box4 { w: 1, h: 1 })
+    let clipboard = t.atom("CLIPBOARD")
+    t.own(clipboard, OWNER)
+    t.run()
+    let r = request_to(mut t, OWNER) ?? []
+    t.put_words(r[2], r[5], ATOM, [t.atom("a/a")])
+    answer(mut t, r, r[5])
+    // It is about to read them when this side takes the selection.
+    while t.said.len() > 0 { t.deliver() }
+    t.w.offer(CLIPBOARD, ["b/b"])
+    t.run()
+    assert types_of(t, CLIPBOARD) == ["b/b"] && t.broken == ""
+}
+
+test "an X client may name many types, and so many are kept" {
+    let names: Vec<str> = []
+    for i in 0..100 { names.push("a/${i}") }
+    let t = owning(names)
+    assert types_of(t, CLIPBOARD).len() == MOST_TYPES
+}
+
+test "who asked for what is no longer offered is told no" {
+    let t = offering()
+    wish(mut t, "TARGETS", "P")
+    // Asked, and the names not known yet.
+    while t.w.picks.held.is_empty() && t.asked.len() + t.said.len() > 0 { if t.said.len() > 0 { t.deliver() } else { t.serve_one() } }
+    assert t.w.picks.held.len() == 1
+    t.w.offer(CLIPBOARD, ["c/c"])
+    assert t.w.picks.held.is_empty()
+    t.run()
+    assert told(mut t) == .Some(0) && t.broken == ""
+}

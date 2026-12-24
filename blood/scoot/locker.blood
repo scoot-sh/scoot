@@ -20,7 +20,7 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
 }
 
 priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    reap(mut s.children)
+    s.bury()
     let .Some((pid, _)) = s.locker else { return false }
     s.children.any({ c => c.pid == pid })
 }

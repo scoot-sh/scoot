@@ -111,6 +111,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { scoot.log.error("the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
     s.world.gesturing = o.client_gestures
+    if o.xwayland { s.open_x() }
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") || x.starts_with("wallpaper") { scoot.log.warn("config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
     s.match_screens()
@@ -119,6 +120,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     s.world.seat.y = (middle.y0 + middle.y1).to_f64() / 2.0
     for a in first { s.perform(a, 0) }
     s.options.autostart = first
+    s.began = true
 }
 
 /// Puts the settings to use and says which were not what they are now.
@@ -146,6 +148,7 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     let _ = r.section(was, mut o, "lock")
     if r.changed.contains(.IdleTimeout) { s.world.lock_after(o.idle) }
     let _ = r.section(was, mut o, "gestures")
+    if r.section(was, mut o, "xwayland") || !s.began { s.world.set_light(o.light) }
     if o.shortcuts != was.shortcuts || o.bad_shortcuts != was.bad_shortcuts {
         r.applied.push("global_shortcuts")
         for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }

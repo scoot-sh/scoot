@@ -74,6 +74,9 @@ pub struct Options {
     pub text: Vec<u8> = []
     /// How long the look takes to come.
     pub fade: Option<scootkit.ease.Fade> = .None
+    /// X programs can run; and how they are drawn on a scale between whole ones.
+    pub xwayland: bool = false
+    pub light: bool = false
 }
 
 pub struct Refused { pub why: str }
@@ -113,6 +116,13 @@ pub fn Options.value(o: Options, key: scoot.settings.Key) -> view scoot.settings
 
 /// What such a setting says, if the file has it.
 pub fn Options.at_start(o: Options, key: scoot.settings.Key) -> Option<str> { if o.value(key) is .Text { s } { .Some(s.clone()) } else { .None } }
+
+/// What the command line asks for, as if the file had said it.
+pub fn Options.switch_on(mut o: Options, key: scoot.settings.Key) {
+    let v = scoot.settings.Value.Flag { on: true }
+    o.put(key, v)
+    o.values[scoot.settings.place(key)] = v
+}
 
 /// Puts the values to use, once they are all there: some limit each other.
 priv fn Options.settle(mut o: Options) {
@@ -201,10 +211,12 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .SwipeNatural => { o.gestures.natural = v.on() }
         .SwipeSensitivity => { o.gestures.speed = v.real() }
         .ClientGestures => { o.client_gestures = v.on() }
+        .Xwayland => { o.xwayland = v.on() }
+        .XwaylandFractional => { o.light = v.word() == "light" }
         // Asked for where they are needed.
         .Backend | .Card => {}
         // Not obeyed yet.
-        .Xwayland | .XwaylandFractional | .VirtualInput | .VirtualInputBinds => {}
+        .VirtualInput | .VirtualInputBinds => {}
     }
 }
 

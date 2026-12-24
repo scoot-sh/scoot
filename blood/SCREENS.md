@@ -91,8 +91,7 @@ build, and a software GPU is a loss for both.
 
 - `--nested`: no touchpad gestures, no dma-bufs to the host.
 - `--tty`: see `SEAT.md`.
-- Options Rust has and this one refuses: `--xwayland`, `--private-look`,
-  `--print-default-config`.
+- Options Rust has and this one refuses: `--private-look`, `--print-default-config`.
 - A host that stops reading could stall a nested scoot; two buffers bound what waits
   to a few hundred bytes, so it was not seen.
 - Descriptors and buffers are plain numbers. Linear values would make a forgotten

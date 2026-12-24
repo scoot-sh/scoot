@@ -1,0 +1,443 @@
+/// An X server small enough to read: it takes the very bytes the window manager
+/// writes, does what the protocol says, and answers in bytes. Tests play its
+/// clients. Whatever it is sent that no server would take stops the test. No
+/// test file, since the compositor's tests play with it too.
+namespace xwm
+
+const ROOT: u32 = 0x100
+const MINE: u32 = 0x200000
+const FIRST_ATOM: u32 = 100
+const OWNERS: u8 = 87
+
+@derive(Eq, Hash)
+pub struct Prop4 { pub atom: u32, pub kind: u32, pub format: u32, pub bytes: Vec<u8> }
+
+@derive(Eq, Hash)
+pub struct Pane {
+    pub id: u32
+    pub parent: u32
+    pub at: Box4 = Box4 {}
+    pub mapped: bool = false
+    pub loose: bool = false
+    pub clicks_only: bool = false
+    /// What the window manager wants to hear of it.
+    pub mask: u32 = 0
+    pub props: Vec<Prop4> = []
+}
+
+/// What a client was sent.
+@derive(Eq, Hash)
+pub struct Mail { pub to: u32, pub bytes: Vec<u8> }
+
+@derive(Eq, Hash)
+pub struct Toy {
+    pub w: Wm
+    /// Bottom to top.
+    pub panes: Vec<Pane> = []
+    pub atoms: Vec<str> = []
+    pub owners: Vec<(u32, u32)> = []
+    /// Requests the server has not come to, and what it wrote and nobody read.
+    pub asked: Vec<u8> = []
+    pub said: Vec<Vec<u8>> = []
+    pub seq: u64 = 0
+    pub greeted: bool = false
+    pub mail: Vec<Mail> = []
+    pub focus: u32 = 0
+    pub errors: u64 = 0
+    pub killed: Vec<u32> = []
+    /// What the compositor holds of what it was told.
+    pub held: Vec<u32> = []
+    pub loose: Vec<u32> = []
+    pub news: Vec<News> = []
+    /// The selections whose owners the window manager wants to hear of.
+    pub watched: Vec<u32> = []
+    /// Clients whose process is another than their number says.
+    pub pids: Vec<(u32, u32)> = []
+    pub broken: str = ""
+}
+
+/// One that no window manager has greeted yet.
+pub fn Toy.new() -> Toy {
+    let t = Toy { w: Wm.new() }
+    t.panes.push(Pane { id: ROOT, parent: 0, at: Box4 { w: 1000, h: 800 } })
+    t
+}
+
+fn toy() -> Toy {
+    let t = Toy.new()
+    t.w.greet()
+    t.run()
+    t
+}
+
+pub fn Toy.fault(mut t: Toy, what: str) { if t.broken.is_empty() { t.broken = what.clone() } }
+
+pub fn Toy.find(t: Toy, id: u32) -> Option<u64> { t.panes.find_index({ p => p.id == id }) }
+
+pub fn Toy.atom(mut t: Toy, name: str) -> u32 {
+    for i in 0..t.atoms.len() { if t.atoms[i] == name { return FIRST_ATOM + i.to_u32() } }
+    t.atoms.push(name.clone())
+    FIRST_ATOM + t.atoms.len().to_u32() - 1
+}
+
+/// An event's first words, to the window manager if it asked for it.
+pub fn Toy.event(mut t: Toy, on: u32, mask: u32, kind: u8, detail: u8, words: [u32]) {
+    let .Some(i) = t.find(on) else { return }
+    if t.panes[i].mask & mask == 0 { return }
+    t.said.push(packet(kind, detail, t.seq, words))
+}
+
+priv fn packet(kind: u8, detail: u8, seq: u64, words: [u32]) -> Vec<u8> {
+    let b: Vec<u8> = [kind, detail]
+    b.push_u16_le(seq.to_u16())
+    for x in words { b.push_u32_le(x) }
+    while b.len() < 32 { b.push_byte(0) }
+    b
+}
+
+pub fn Toy.reply(mut t: Toy, detail: u8, words: [u32], rest: [u8]) {
+    let b: Vec<u8> = [1u8, detail]
+    b.push_u16_le(t.seq.to_u16())
+    b.push_u32_le(((rest.len() + 3) / 4).to_u32())
+    for x in words { b.push_u32_le(x) }
+    while b.len() < 32 { b.push_byte(0) }
+    b.push_bytes(rest)
+    while b.len() % 4 != 0 { b.push_byte(0) }
+    t.said.push(b)
+}
+
+pub fn Toy.error(mut t: Toy, code: u8) {
+    t.errors += 1
+    t.said.push(packet(0, code, t.seq, []))
+}
+
+priv fn pair(lo: i32, hi: i32) -> u32 { lo.to_u32() & 0xffff | hi.to_u32() << 16 }
+priv fn ones(x: u32) -> u64 {
+    let n: u64 = 0
+    for i in 0..32 { if x & bit(i) != 0 { n += 1 } }
+    n
+}
+priv fn flag(x: bool) -> u32 { if x { 1 } else { 0 } }
+
+// What clients do.
+
+pub fn Toy.create(mut t: Toy, id: u32, at: Box4) {
+    t.panes.push(Pane { id, parent: ROOT, at })
+    t.event(ROOT, SUBSTRUCTURE, 16, 0, [ROOT, id, pair(at.x, at.y), pair(at.w.to_i32(), at.h.to_i32()), 0])
+}
+
+/// `by_wm`: it is not redirected.
+pub fn Toy.map(mut t: Toy, id: u32, by_wm: bool) {
+    let .Some(i) = t.find(id) else { return }
+    if t.panes[i].mapped { return }
+    let (parent, loose) = (t.panes[i].parent, t.panes[i].loose)
+    let above = t.find(parent) ?? 0
+    if !by_wm && !loose && t.panes[above].mask & REDIRECT != 0 {
+        t.event(parent, REDIRECT, 20, 0, [parent, id])
+        return
+    }
+    t.panes[i].mapped = true
+    t.event(parent, SUBSTRUCTURE, 19, 0, [parent, id, flag(loose)])
+}
+
+pub fn Toy.unmap(mut t: Toy, id: u32) {
+    let .Some(i) = t.find(id) else { return }
+    if !t.panes[i].mapped { return }
+    t.panes[i].mapped = false
+    let parent = t.panes[i].parent
+    t.event(parent, SUBSTRUCTURE, 18, 0, [parent, id, 0])
+}
+
+/// As Xlib's `XWithdrawWindow`.
+pub fn Toy.withdraw(mut t: Toy, id: u32) {
+    t.unmap(id)
+    t.event(ROOT, SUBSTRUCTURE | REDIRECT, 18 | 0x80, 0, [ROOT, id, 0])
+}
+
+pub fn Toy.destroy(mut t: Toy, id: u32) {
+    let inside: Vec<u32> = []
+    for p in t.panes { if p.parent == id { inside.push(p.id) } }
+    for x in inside {
+        if x < MINE { t.fault("a client's window went down with its frame") }
+        t.destroy(x)
+    }
+    t.unmap(id)
+    let .Some(i) = t.find(id) else { return }
+    let parent = t.panes[i].parent
+    let _ = t.panes.try_remove(i)
+    t.event(parent, SUBSTRUCTURE, 17, 0, [parent, id])
+    for k in 0..t.owners.len() { if t.owners[k].1 == id { t.own(t.owners[k].0, 0) } }
+}
+
+pub fn Toy.own(mut t: Toy, selection: u32, window: u32) {
+    if t.owners.find_index({ o => o.0 == selection }) is .Some(i) { t.owners[i].1 = window } else { t.owners.push((selection, window)) }
+    // The window manager is told only of what it asked for.
+    if t.watched.contains(selection) { t.said.push(packet(OWNERS, 0, t.seq, [ROOT, window, selection, 77, 77])) }
+}
+
+pub fn Toy.owner(t: Toy, selection: u32) -> u32 {
+    for o in t.owners { if o.0 == selection { return o.1 } }
+    0
+}
+
+/// A client asks for a selection's content.
+pub fn Toy.convert(mut t: Toy, asker: u32, selection: u32, target: u32, property: u32) {
+    let owner = t.owner(selection)
+    if owner == 0 { return t.send(asker, 0, packet(31, 0, t.seq, [5, asker, selection, target, 0])) }
+    let request = packet(30, 0, t.seq, [5, owner, asker, selection, target, property])
+    if owner & ~0x1fffff == MINE { t.said.push(request) } else { t.mail.push(Mail { to: owner, bytes: request }) }
+}
+
+pub fn Toy.put(mut t: Toy, id: u32, atom: u32, kind: u32, format: u32, bytes: Vec<u8>) {
+    let .Some(i) = t.find(id) else { return }
+    let p = Prop4 { atom, kind, format, bytes: bytes.clone() }
+    if t.panes[i].props.find_index({ x => x.atom == atom }) is .Some(k) { t.panes[i].props[k] = p } else { t.panes[i].props.push(p) }
+    t.event(id, PROPERTY, 28, 0, [id, atom, 9, 0])
+}
+
+pub fn Toy.put_words(mut t: Toy, id: u32, atom: u32, kind: u32, words: [u32]) {
+    let b: Vec<u8> = []
+    for x in words { b.push_u32_le(x) }
+    t.put(id, atom, kind, 32, b)
+}
+
+pub fn Toy.drop_prop(mut t: Toy, id: u32, atom: u32) {
+    let .Some(i) = t.find(id) else { return }
+    let .Some(k) = t.panes[i].props.find_index({ x => x.atom == atom }) else { return }
+    let _ = t.panes[i].props.try_remove(k)
+    t.event(id, PROPERTY, 28, 0, [id, atom, 9, 1])
+}
+
+pub fn Toy.prop(t: Toy, id: u32, atom: u32) -> Vec<u8> {
+    let .Some(i) = t.find(id) else { return [] }
+    for p in t.panes[i].props { if p.atom == atom { return p.bytes.clone() } }
+    []
+}
+
+pub fn Toy.words(t: Toy, id: u32, atom: u32) -> Vec<u32> {
+    let b = t.prop(id, atom)
+    let out: Vec<u32> = []
+    for i in 0..b.len() / 4 { out.push(u32_at(b, i * 4)) }
+    out
+}
+
+/// `SendEvent`, by the window manager or by a client.
+pub fn Toy.send(mut t: Toy, to: u32, mask: u32, event: Vec<u8>) {
+    let e = event.clone()
+    e[0] = e[0] | 0x80
+    let own = to & ~0x1fffff == MINE
+    if own || mask & (SUBSTRUCTURE | REDIRECT) != 0 && t.find(to) is .Some(i) && t.panes[i].mask & mask != 0 { t.said.push(e) } else { t.mail.push(Mail { to, bytes: e }) }
+}
+
+pub fn Toy.message(mut t: Toy, to: u32, window: u32, kind: u32, data: [u32]) {
+    let words: Vec<u32> = [window, kind]
+    for x in data { words.push(x) }
+    t.send(to, SUBSTRUCTURE | REDIRECT, packet(33, 32, t.seq, words))
+}
+
+// What the server does.
+
+/// Takes the requests written since.
+pub fn Toy.flush(mut t: Toy) {
+    t.asked.push_bytes(t.w.out.bytes)
+    t.w.out.bytes.clear()
+}
+
+/// Has the window manager read one message, and plays the compositor to it.
+pub fn Toy.deliver(mut t: Toy) {
+    let m = t.said.try_remove(0) ?? []
+    t.w.hear(m)
+    t.settle()
+}
+
+pub fn Toy.settle(mut t: Toy) {
+    let all = std.mem.take(mut t.w.news)
+    for n in all {
+        t.news.push(n)
+        match n {
+            .Wants(id) => if t.w.window(id) is .Some(x) && x.stand is .Read {
+                if t.held.contains(id) { t.fault("held twice") }
+                t.w.grant(id)
+                t.held.push(id)
+            }
+            .Gone(id) => if t.held.find_index({ x => x == id }) is .Some(i) { let _ = t.held.try_remove(i) } else { t.fault("gone and never held") }
+            .Loose(id) => if t.loose.contains(id) { t.fault("loose twice") } else { t.loose.push(id) }
+            .Left(id) => if t.loose.find_index({ x => x == id }) is .Some(i) { let _ = t.loose.try_remove(i) } else { t.fault("left and never loose") }
+            .Drifted(id) => if !t.loose.contains(id) { t.fault("drifts and is not loose") }
+            .Resize { window, .. } => t.w.restate(window)
+            _ => {}
+        }
+    }
+    for id in t.held { if granted_at(t, id) is .Some(at) { t.w.configure(id, at) } }
+    t.flush()
+}
+
+priv fn granted_at(t: Toy, id: u32) -> Option<Box4> { if t.w.window(id) is .Some(x) && x.stand is .Granted { .Some(x.at) } else { .None } }
+
+/// Until nobody has anything left to say.
+pub fn Toy.run(mut t: Toy) {
+    t.settle()
+    for _ in 0..100_000 {
+        if t.asked.len() > 0 { t.serve_one() } else if t.said.len() > 0 { t.deliver() } else { return }
+        if !t.broken.is_empty() { return }
+    }
+    t.fault("they never stop")
+}
+
+/// The next request, done.
+pub fn Toy.serve_one(mut t: Toy) {
+    if !t.greeted {
+        t.greeted = true
+        t.asked.drop_front(12)
+        let b: Vec<u8> = [1u8, 0, 11, 0, 0, 0, 0, 0]
+        for x in [0u32, MINE, 0x1fffff, 0] { b.push_u32_le(x) }
+        b.push_u16_le(3)
+        b.push_u16_le(0xffff)
+        // One screen, two pixmap formats, a vendor of three letters.
+        b.push_bytes([1u8, 2, 0, 0, 0, 0, 8, 255, 0, 0, 0, 0])
+        b.push_bytes(b"toy\0")
+        b.push_bytes(Vec.filled<u8>(16, 0))
+        for x in [ROOT, 0x20u32, 0, 0, 0, 0, 0, 0, 0x21, 0] { b.push_u32_le(x) }
+        b.put_u16_le(6, ((b.len() - 8) / 4).to_u16())
+        t.said.push(b)
+        return
+    }
+    if t.asked.len() < 4 { return t.fault("half a request") }
+    let len = u16_at(t.asked, 2).to_u64() * 4
+    if len < 4 || len > t.asked.len() { return t.fault("a request of the wrong length") }
+    let b: Vec<u8> = []
+    b.push_bytes(t.asked.view_range(0, len))
+    t.asked.drop_front(len)
+    t.seq += 1
+    let code = b[0]
+    let id = if len >= 8 { u32_at(b, 4) } else { 0 }
+    let must: u64 = match code { 3 | 4 | 8 | 10 | 14 | 17 | 113 => 8, 7 => 16, 19 => 12, 20 => 24, 22 => 16, 24 => 24, 25 => 44, 42 => 12, 43 => 4, 78 => 16, 94 => 32, _ => 0 }
+    if must != 0 && len != must { return t.fault("request ${code} has ${len} bytes") }
+    match code {
+        1 => {
+            if len != 32 + ones(u32_at(b, 28)) * 4 { return t.fault("a new window's values") }
+            let mask = u32_at(b, 28)
+            let events = if mask & 0x800 == 0 { 0 } else { u32_at(b, 32 + ones(mask & 0x7ff) * 4) }
+            if t.find(id) is .Some(_) || id & ~0x1fffff != MINE { return t.fault("an id that is taken") }
+            t.panes.push(Pane { id, parent: u32_at(b, 8), at: box_at(b, 12), mask: events, clicks_only: u16_at(b, 22) == 2 })
+        }
+        2 => if t.find(id) is .Some(i) {
+            // Which bits there are, and the events after the background's.
+            t.panes[i].mask = u32_at(b, 12)
+        } else { t.error(3) }
+        3 => if t.find(id) is .Some(i) {
+            let p = std.mem.replace(mut t.panes[i], Pane { id: 0, parent: 0 })
+            t.reply(0, [0x21, if p.clicks_only { 2u32 } else { 1u32 }, 0, 0, flag(p.mapped) << 16 | flag(p.loose) << 24, 0x20], Vec.filled<u8>(12, 0))
+            t.panes[i] = p
+        } else { t.error(3) }
+        4 => if t.find(id) is .Some(_) { t.destroy(id) } else { t.error(3) }
+        7 => {
+            let .Some(i) = t.find(id) else { return t.error(3) }
+            let to = u32_at(b, 8)
+            if t.find(to) is .None { return t.error(3) }
+            let (was, from) = (t.panes[i].mapped, t.panes[i].parent)
+            t.unmap(id)
+            t.panes[i].parent = to
+            t.panes[i].at = Box4 { x: i16_at(b, 12), y: i16_at(b, 14), ..t.panes[i].at }
+            for p in [from, to] { t.event(p, SUBSTRUCTURE, 21, 0, [p, id, to, u32_at(b, 12), 0]) }
+            if was { t.map(id, true) }
+        }
+        8 => if t.find(id) is .Some(_) { t.map(id, true) } else { t.error(3) }
+        10 => if t.find(id) is .Some(_) { t.unmap(id) } else { t.error(3) }
+        12 => {
+            let mask = u16_at(b, 8)
+            if len != 12 + ones(mask) * 4 { return t.fault("a place's values") }
+            let .Some(i) = t.find(id) else { return t.error(3) }
+            let at: u64 = 12
+            let p = t.panes[i].at
+            for k in 0..4 {
+                if mask & bit(k) == 0 { continue }
+                let x = u32_at(b, at)
+                at += 4
+                match k { 0 => p.x = x.to_i32(), 1 => p.y = x.to_i32(), 2 => p.w = x, _ => p.h = x }
+            }
+            if p != t.panes[i].at {
+                t.panes[i].at = p
+                let (parent, loose) = (t.panes[i].parent, t.panes[i].loose)
+                t.event(parent, SUBSTRUCTURE, 22, 0, [parent, id, 0, pair(p.x, p.y), pair(p.w.to_i32(), p.h.to_i32()), flag(loose) << 16])
+            }
+            if mask & 64 != 0 {
+                let x = t.panes.try_remove(i) ?? Pane { id: 0, parent: 0 }
+                t.panes.push(move x)
+            }
+        }
+        14 => if t.find(id) is .Some(i) {
+            let at = t.panes[i].at
+            t.reply(24, [ROOT, pair(at.x, at.y), pair(at.w.to_i32(), at.h.to_i32()), 0], [])
+        } else { t.error(3) }
+        16 => {
+            let n = u16_at(b, 4).to_u64()
+            let a = t.atom(std.text.from_utf8_lossy(b.view_range(8, 8 + n)))
+            t.reply(0, [a], [])
+        }
+        17 => if id < FIRST_ATOM + t.atoms.len().to_u32() && id >= FIRST_ATOM {
+            let name = t.atoms[id - FIRST_ATOM].clone()
+            t.reply(0, [name.len().to_u32()], std.bytes.of_str(name))
+        } else { t.error(5) }
+        18 => {
+            let format = u32_at(b, 16)
+            let n = u32_at(b, 20).to_u64() * (format / 8).to_u64()
+            if len != 24 + (n + 3) / 4 * 4 { return t.fault("a property's length") }
+            if t.find(id) is .None { return t.error(3) }
+            let v: Vec<u8> = []
+            v.push_bytes(b.view_range(24, 24 + n))
+            t.put(id, u32_at(b, 8), u32_at(b, 12), format, v)
+        }
+        19 => if t.find(id) is .Some(_) { t.drop_prop(id, u32_at(b, 8)) } else { t.error(3) }
+        20 => {
+            let .Some(i) = t.find(id) else { return t.error(3) }
+            let atom = u32_at(b, 8)
+            let .Some(k) = t.panes[i].props.find_index({ x => x.atom == atom }) else { return t.reply(0, [0, 0, 0], []) }
+            let (kind, format) = (t.panes[i].props[k].kind, t.panes[i].props[k].format)
+            let from = u32_at(b, 16).to_u64() * 4
+            let all = t.panes[i].props[k].bytes.len()
+            if from > all { return t.error(2) }
+            let end = std.num.min(all, from + u32_at(b, 20).to_u64() * 4)
+            let v: Vec<u8> = []
+            v.push_bytes(t.panes[i].props[k].bytes.view_range(from, end))
+            t.reply(format.to_u8(), [kind, (all - end).to_u32(), (v.len() / (format / 8).to_u64()).to_u32()], v)
+            if b[1] == 1 && end == all { t.drop_prop(id, atom) }
+        }
+        22 => t.own(u32_at(b, 8), id)
+        24 => t.convert(id, u32_at(b, 8), u32_at(b, 12), u32_at(b, 16))
+        25 => {
+            let e: Vec<u8> = []
+            e.push_bytes(b.view_range(12, 44))
+            if t.find(id) is .None { return t.error(3) }
+            t.send(id, 0, e)
+        }
+        42 => {
+            if id != 0 && t.find(id) is .None { return t.error(3) }
+            t.focus = id
+        }
+        43 => t.reply(0, [t.focus], [])
+        98 => {
+            let major: u32 = match b[8] { 'C' => 142, 'X' => if b[9] == 'F' { 138 } else { 140 }, _ => 0 }
+            t.reply(0, [1 | major << 8 | (if major == 138 { OWNERS.to_u32() } else { 0 }) << 16], [])
+        }
+        113 => {
+            t.killed.push(id)
+            let gone: Vec<u32> = []
+            for p in t.panes { if p.id & ~0x1fffff == id & ~0x1fffff { gone.push(p.id) } }
+            for x in gone { t.destroy(x) }
+        }
+        138 | 142 => if b[1] == 0 { t.reply(0, [1], []) } else if code == 138 && b[1] == 2 { t.watched.push(u32_at(b, 8)) }
+        140 => if t.find(u32_at(b, 8)) is .Some(_) { t.reply(0, [1], t.pid_answer(u32_at(b, 8))) } else { t.error(3) }
+        45 | 78 | 94 => {}
+        _ => t.fault("request ${code}")
+    }
+}
+
+/// Each client's process has the number of its ids' upper bits, else.
+fn Toy.pid_answer(t: Toy, id: u32) -> Vec<u8> {
+    let pid = 1000 + (id >> 21)
+    for p in t.pids { if p.0 == id & ~0x1fffff { pid = p.1 } }
+    let b: Vec<u8> = []
+    for x in [id, 2, 4, pid] { b.push_u32_le(x) }
+    b
+}

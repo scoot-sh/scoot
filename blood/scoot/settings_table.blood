@@ -155,7 +155,7 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .Xwayland, name: "xwayland.enabled", kind: .Flag, usual: "false",
-        when: .Missing,
+        when: .Start { because: "the X server starts once at startup (and needs the Xwayland binary on PATH)" },
         help: """
         Run an XWayland server inside the session (opt-in X11 support, off
         by default). --xwayland wins when either names it: the two are OR-ed.
@@ -171,7 +171,7 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .XwaylandFractional, name: "xwayland.fractional", kind: .Word { of: "sharp light" }, usual: "\"sharp\"", keeps: true,
-        when: .Missing
+        when: .Now
     },
     Row {
         key: .Animation, name: "animation.enabled", kind: .Flag, usual: "false",
