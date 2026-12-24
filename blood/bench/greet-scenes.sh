@@ -3,7 +3,11 @@
 # in a headless scoot, with a greetd, a logind and people that are made up, and
 # writes what was seen: DIR/SCENE.txt and pictures. greet-parity.sh compares.
 set -u
-cd "$(dirname "$0")"; . ./lock-session.sh; HERE=$PWD
+# The machine's own bus is hidden first: no button here can reach it.
+[ "$(id -u)" = 0 ] || exec unshare -rm bash "$0" "$@"
+[ -e /run/dbus/system_bus_socket ] && mount -t tmpfs none /run/dbus
+[ ! -e /run/dbus/system_bus_socket ] || { echo "cannot hide the real bus: not going on" >&2; exit 9; }
+cd "$(dirname "$0")"; . ./lock-session.sh; HERE=$PWD; PROBE=${PROBE:-/dev/shm/blood-greetui/.blood/dbus-probe}
 P=$(realpath $1); D=$2; shift 2; mkdir -p $D; D=$(realpath $D)
 snap() { shot $D/$SCENE-$1.png "${@:2}"; }
 say() { m type "$1" > /dev/null; }
@@ -28,7 +32,7 @@ pam() { printf "$1" > $T/pam; }
 start() { mine || exit 9; case $DBUS_SYSTEM_BUS_ADDRESS in unix:path=$T/*) ;; *) echo "not a private bus" >&2; exit 9;; esac
   $P greet --config $T/etc/greet.toml 2> $T/log & L=$!; sleep 1.2; }
 words() { sed "s,$XDG_RUNTIME_DIR,RUN,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
-finish() { ended; words; [ -z "$G" ] || { kill $G; wait $G 2> /dev/null; }; close; }
+finish() { ended; words; [ ! -f $T/calls ] || sed "s/^/logind: /" $T/calls; [ -z "$G" ] || { kill $G; wait $G 2> /dev/null; }; close; }
 P1='secret\tPassword:\thush-1\n'
 
 plain() { begin; pam "$P1"; greetd; start; snap rest; say hush; sleep .4; snap typed; say -1; key Return; finish; }
@@ -63,5 +67,19 @@ mouse() { begin; entry sway Sway; printf '[power]\nsuspend-command = ["/bin/true
 bigger() { begin 1920 1800; m output-scale 1 2 > /dev/null; many; entry sway Sway; pam "$P1"; greetd; start; snap rest; key shift+Tab Return; sleep .3; snap open; key Escape Tab Return; sleep .3; snap list; key Escape; say hush-1; key Return; finish; }
 middling() { begin 1500 1350; m output-scale 1 1.5 > /dev/null; many; entry sway Sway; pam "$P1"; greetd; start; snap rest; key shift+Tab Return; sleep .3; snap open; key Escape Tab Return; sleep .3; snap list; key Escape; say hush-1; key Return; finish; }
 
-ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling"
+# A bus with a logind of its own, which only writes down what it is asked.
+answers() { mkdir -p $T/logind; for m in CanSuspend CanReboot CanPowerOff; do echo "$1" > $T/logind/$m; done; for m in Suspend Reboot PowerOff; do echo "$2" > $T/logind/$m; done; }
+answer() { echo "$2" > $T/logind/$1; }
+bus() { rm -f $T/bus; dbus-daemon --session --nofork --address=unix:path=$T/bus 2> /dev/null & DP=$!; until [ -S $T/bus ]; do sleep .02; done; $PROBE logind $T/bus $T/logind >> $T/calls & LP=$!; sleep .2; }
+unbus() { kill $DP; wait $DP $LP 2> /dev/null; rm -f $T/bus; }
+# press BUTTON: 1 suspends, 2 restarts, 3 shuts down; asked and confirmed by key.
+press() { key Escape; click $((1080 + 52 * $1)) 745; sleep .2; key Tab; sleep .5; key Return; sleep .3; }
+logind() { begin; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/bus; answers yes nothing; answer CanReboot challenge; answer CanPowerOff no; bus; pam "$P1"; greetd; start; snap rest
+  press 1; snap slept; press 3; snap no
+  answer Suspend "error org.freedesktop.login1.BlockedByInhibitorLock"; press 1; snap blocked
+  answer Suspend "error org.freedesktop.DBus.Error.InteractiveAuthorizationRequired"; press 1; snap forbidden
+  answer Reboot "error org.freedesktop.DBus.Error.NoReply"; press 2; snap failed; answer Reboot number; press 2; snap senseless
+  answer Reboot silence; press 2; snap waits; unbus; sleep .5; snap gone; answers yes nothing; bus; sleep 1.5; snap back; press 3; unbus; key Escape; say hush-1; key Return; finish; }
+
+ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

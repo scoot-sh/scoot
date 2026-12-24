@@ -173,7 +173,6 @@ pub fn Controls.key(mut c: Controls, key: Key, held: bool, field: Wishes, now: u
             let back = key == .BackTab
             if c.open is .Confirm { power, sure, since, .. } && sure == back {
                 c.open = .Confirm { power, sure: !sure, since, heard: now }
-                c.ring = true
             } else { c.go(c.beside(back), true) }
             .Nothing
         }

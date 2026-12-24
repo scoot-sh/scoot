@@ -2,6 +2,8 @@
 # greet-parity.sh RUST BLOOD [SCENE...]: the Rust login screen twice and the Blood
 # one, each in a session of its own, play the same scenes at the same time. The
 # second Rust one says what a difference between two runs is worth.
+# See greet-scenes.sh: the bus of the machine is hidden from all of it.
+[ "$(id -u)" = 0 ] || exec unshare -rm bash "$0" "$@"
 cd "$(dirname "$0")"
 R=$1; B=$2; shift 2; D=${OUT:-/tmp/blood-greetui-parity}; rm -rf $D; mkdir -p $D; W=
 for one in rust:$R again:$R blood:$B; do bash ./greet-scenes.sh ${one#*:} $D/${one%%:*} "$@" & W="$W $!"; done; wait $W
