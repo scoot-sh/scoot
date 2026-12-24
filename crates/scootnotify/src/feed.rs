@@ -99,11 +99,12 @@ const RETRY_CAP: u32 = 4;
 /// the loop serves everything else meanwhile.
 const RACE_AFTER: Duration = Duration::from_millis(25);
 
-/// Compressed timings for the unit-test pins below: the same machine
-/// with a fast deadline and retry, so the slow/silent-bar pins run in
-/// about a second rather than a minute.
+/// Timings for the unit-test pins below: the same machine with a fast
+/// retry, so the pins run in about a second rather than a minute. The
+/// deadline stays long enough that a loaded machine's late reply is not a
+/// failed attempt; a pin that needs an attempt to expire forces it.
 #[cfg(test)]
-const TEST_DEADLINE: Duration = Duration::from_millis(500);
+const TEST_DEADLINE: Duration = Duration::from_secs(10);
 #[cfg(test)]
 const TEST_RETRY_AFTER: Duration = Duration::from_millis(50);
 #[cfg(test)]
