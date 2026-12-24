@@ -57,15 +57,20 @@ fn Clock.done(c: Clock, now: u64) -> f32 { c.easing.at(c.time(now)) }
 priv fn between(from: i64, to: i64, done: f32) -> i64 { from + scoot.world.round((to - from).to_f64() * done.to_f64()) }
 
 @derive(Copy, Eq)
-priv struct Slide { id: u64, from: (i64, i64), to: (i64, i64), clock: Clock, kept: bool = true }
+priv struct Slide { id: u64, output: u64, from: (i64, i64), to: (i64, i64), clock: Clock, kept: bool = true }
 
-/// A workspace that comes in from the side.
+/// A workspace that comes in from the side, or its columns, let go of by the
+/// fingers that pulled them.
 @derive(Copy, Eq)
 priv struct Shift { output: u64, from: i64, clock: Clock, kept: bool = true }
 
 /// A window that is new.
 @derive(Copy, Eq)
-priv struct Fade { id: u64, clock: Clock, kept: bool = true }
+priv struct Fade { id: u64, output: u64, clock: Clock, kept: bool = true }
+
+/// The columns of an output while fingers hold them this far from their place.
+@derive(Copy, Eq)
+priv struct Pull { output: u64, by: i64 }
 
 /// An output and the workspace it showed last.
 @derive(Copy, Eq)
@@ -80,6 +85,12 @@ pub struct Motion {
     priv shifts: Vec<Shift> = []
     priv fades: Vec<Fade> = []
     priv views: Vec<View> = []
+    priv pull: Option<Pull> = .None
+    /// The columns that were let go of, by output.
+    priv settles: Vec<Shift> = []
+    /// The output whose columns were let go of just now, and how far the
+    /// layout took them at that.
+    priv freed: Option<(u64, i64)> = .None
 }
 
 /// A window as the layout has it now.
@@ -97,10 +108,44 @@ pub struct Place {
 
 pub fn Motion.new() -> Motion { Motion {} }
 
-pub fn Motion.is_still(m: Motion) -> bool { m.slides.is_empty() && m.shifts.is_empty() && m.fades.is_empty() }
+/// Nothing moves by itself. Fingers may still hold columns away from their place.
+pub fn Motion.is_still(m: Motion) -> bool { m.slides.is_empty() && m.shifts.is_empty() && m.fades.is_empty() && m.settles.is_empty() }
 
-/// The layout changed. Say each `view`, then each `place` of a window that is
-/// to move with it, then `end`. What is not `live` ends at once.
+/// Whether the next frame of that output is another, with nobody doing anything.
+pub fn Motion.is_on(m: Motion, output: u64) -> bool { m.slides.any({ x => x.output == output }) || m.shifts.any({ x => x.output == output }) || m.fades.any({ x => x.output == output }) || m.settles.any({ x => x.output == output }) }
+
+/// Whether everything is drawn at its place, and wholly.
+pub fn Motion.is_settled(m: Motion) -> bool { m.is_still() && m.pull is .None }
+
+/// Fingers hold the columns of `output` so far from their place, from
+/// wherever they were. False when they did already.
+pub fn Motion.hold(mut m: Motion, output: u64, by: i64) -> bool {
+    let next = Pull { output, by }
+    if m.pull == .Some(next) { return false }
+    m.pull = .Some(next)
+    m.settles.retain { x => x.output != output }
+    true
+}
+
+/// The output whose columns are held.
+pub fn Motion.held(m: Motion) -> Option<u64> { if m.pull is .Some(p) { .Some(p.output) } else { .None } }
+
+/// Whether columns that are out of view may come into it on `output`.
+pub fn Motion.reveals(m: Motion, output: u64) -> bool { m.held() == .Some(output) || m.settles.any({ x => x.output == output }) }
+
+/// On how many outputs columns go back to their place by themselves.
+pub fn Motion.settling(m: Motion) -> u64 { m.settles.len() }
+
+/// How far the columns of `output` are from their place, held or let go of.
+pub fn Motion.pulled(m: Motion, output: u64) -> i64 {
+    if m.pull is .Some(p) && p.output == output { return p.by }
+    for s in m.settles { if s.output == output { return between(s.from, 0, s.clock.done(m.now)) } }
+    0
+}
+
+/// The layout changed. Say whether the columns were `freed`, each `view`, then
+/// each `place` of a window that is to move with it, then `end`. What is not
+/// `live` ends at once.
 pub fn Motion.begin(mut m: Motion, now: u64, live: bool) {
     m.now = now
     m.live = live && m.settings.on && m.settings.length > 0
@@ -109,6 +154,19 @@ pub fn Motion.begin(mut m: Motion, now: u64, live: bool) {
     for x in mut m.shifts { x.kept = false }
     for x in mut m.fades { x.kept = false }
     for x in mut m.views { x.kept = false }
+    for x in mut m.settles { x.kept = false }
+}
+
+/// The columns were let go of, and the layout has them `by` from where they
+/// were. They go there from where the fingers left them, and what was on its
+/// way among them keeps its lead.
+pub fn Motion.free(mut m: Motion, by: i64) {
+    let .Some(p) = m.pull else { return }
+    m.pull = .None
+    if !m.live { return }
+    m.freed = .Some((p.output, by))
+    for x in mut m.slides { if x.output == p.output { x.from.0 += by; x.to.0 += by } }
+    if p.by != by { m.settles.push(Shift { output: p.output, from: p.by - by, clock: m.clock(), kept: false }) }
 }
 
 /// Everything is where it belongs.
@@ -116,6 +174,7 @@ pub fn Motion.stop(mut m: Motion) {
     m.slides.clear()
     m.shifts.clear()
     m.fades.clear()
+    m.settles.clear()
 }
 
 priv fn Motion.clock(m: Motion) -> Clock { Clock { from: m.now, length: m.settings.length, easing: m.settings.easing } }
@@ -130,6 +189,8 @@ pub fn Motion.view(mut m: Motion, output: u64, workspace: u64, has: bool, width:
         return
     }
     let before = m.views[i].workspace
+    // The columns of another workspace have nothing to go back from.
+    for x in mut m.settles { if x.output == output { x.kept = before == workspace } }
     m.views[i].workspace = workspace
     m.views[i].kept = true
     if !m.live || before == workspace { return }
@@ -149,6 +210,8 @@ pub fn Motion.view(mut m: Motion, output: u64, workspace: u64, has: bool, width:
 
 pub fn Motion.place(mut m: Motion, p: Place) {
     if !m.live { return }
+    let was = p.was
+    if m.freed is .Some((output, by)) && output == p.output && was is .Some(at) { was = .Some((at.0 + by, at.1)) }
     let to = (p.x, p.y)
     let clock = m.clock()
     let sliding = false
@@ -156,13 +219,13 @@ pub fn Motion.place(mut m: Motion, p: Place) {
         let s = m.slides[i]
         let seen = s.at(m.now)
         sliding = seen != to
-        if sliding { m.slides[i] = if s.to == to { Slide { kept: true, ..s } } else { Slide { from: seen, to, clock, kept: true, ..s } } }
-    } else if p.was is .Some(from) && from != to {
+        if sliding { m.slides[i] = if s.to == to { Slide { kept: true, ..s } } else { Slide { output: p.output, from: seen, to, clock, kept: true, ..s } } }
+    } else if was is .Some(from) && from != to {
         sliding = true
-        m.slides.push(Slide { id: p.id, from, to, clock })
+        m.slides.push(Slide { id: p.id, output: p.output, from, to, clock })
     }
     if m.fades.find_index({ x => x.id == p.id }) is .Some(i) { m.fades[i].kept = !m.fades[i].clock.over(m.now); return }
-    if p.new && !sliding && !m.shifts.any({ x => x.output == p.output && x.kept }) { m.fades.push(Fade { id: p.id, clock }) }
+    if p.new && !sliding && !m.shifts.any({ x => x.output == p.output && x.kept }) { m.fades.push(Fade { id: p.id, output: p.output, clock }) }
 }
 
 /// Forgets who was not named.
@@ -171,6 +234,9 @@ pub fn Motion.end(mut m: Motion) {
     m.shifts.retain { x => x.kept }
     m.fades.retain { x => x.kept }
     m.views.retain { x => x.kept }
+    m.settles.retain { x => x.kept }
+    m.freed = .None
+    if m.pull is .Some(p) && !m.views.any({ v => v.output == p.output }) { m.pull = .None }
 }
 
 /// It is `now`: true when the picture is another for it, for the last time
@@ -181,6 +247,7 @@ pub fn Motion.step(mut m: Motion, now: u64) -> bool {
     m.slides.retain { x => !x.clock.over(now) }
     m.shifts.retain { x => !x.clock.over(now) }
     m.fades.retain { x => !x.clock.over(now) }
+    m.settles.retain { x => !x.clock.over(now) }
     true
 }
 
@@ -189,7 +256,8 @@ priv fn Slide.at(s: Slide, now: u64) -> (i64, i64) {
     (between(s.from.0, s.to.0, done), between(s.from.1, s.to.1, done))
 }
 
-/// How far a window is drawn from where it belongs.
+/// How far a window is drawn from where it belongs, but for what `pulled` says
+/// of all columns.
 pub fn Motion.off(m: Motion, id: u64, output: u64) -> (i64, i64) {
     let off: (i64, i64) = (0, 0)
     for s in m.slides {

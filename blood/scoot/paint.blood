@@ -61,15 +61,26 @@ pub fn Painter.face(mut p: Painter, w: scoot.world.World, o: u64) {
     if p.width != width || p.height != height { p.resize(width, height) }
 }
 
+/// Where output `id` was drawn the last time.
+pub fn Painter.damage_of(p: Painter, id: u64) -> scoot.world.Damage {
+    if p.output == id { return p.plan.damage }
+    for x in p.others { if x.output == id { return x.plan.damage } }
+    scoot.world.Damage {}
+}
+
+/// Every output must be drawn again.
+pub fn Painter.start_over(mut p: Painter) {
+    p.plan.forget()
+    for i in 0..p.others.len() { p.others[i].plan.forget() }
+}
+
 /// Brings the frame of every output that is on up to date with `w`. A client
 /// whose pixels cannot be read is told so and will be cut off.
 pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.Sys } {
     let from = std.perf.now_ns()
     w.changed = false
     for o in 0..w.outputs.len() {
-        // Behind a lock also one that is off, so it comes on without a glimpse
-        // of the session.
-        if !w.outputs[o].powered && !w.guard.is_shut() { continue }
+        if !w.is_drawn(o) { continue }
         p.face(w, o)
         p.plan.next(mut w, o)
         p.deep = p.plan.deep()

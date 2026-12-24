@@ -37,7 +37,9 @@ pub fn Page.drop(p: Page) needs { scoot.sys.Sys } { let _ = scoot.sys.Sys.munmap
 // Request numbers: 0xc000_0000 (reads and writes) | size << 16 | 'd' << 8 | n.
 const VERSION: u64 = 0xc040_6400
 const RESOURCES: u64 = 0xc040_64a0
+const GET_CRTC: u64 = 0xc068_64a1
 const SET_CRTC: u64 = 0xc068_64a2
+const SET_GAMMA: u64 = 0xc020_64a5
 const ENCODER: u64 = 0xc014_64a6
 const CONNECTOR: u64 = 0xc050_64a7
 const ADD_FB: u64 = 0xc01c_64ae
@@ -46,6 +48,8 @@ const FLIP: u64 = 0xc018_64b0
 const CREATE_DUMB: u64 = 0xc020_64b2
 const MAP_DUMB: u64 = 0xc010_64b3
 const DESTROY_DUMB: u64 = 0xc004_64b4
+const PROPERTY: u64 = 0xc040_64aa
+const SET_PROPERTY: u64 = 0xc010_64ab
 
 /// `struct drm_mode_modeinfo`.
 const MODE: u64 = 68
@@ -53,15 +57,34 @@ const MODE: u64 = 68
 const LISTS: u64 = 4096
 const ROOM: u64 = 16_384
 const PAGE: u64 = 86_016
+/// Three of them fit in the page.
+const MOST_TABLE: u32 = 4096
 
-/// Something plugged in that can be driven.
-pub struct Screen { pub at: scoot.monitor.Plugged, pub controller: u32, pub name: str, priv mode: Vec<u8> }
+/// A connector with something plugged in.
+pub struct Found {
+    pub connector: u32
+    pub name: str
+    pub modes: Vec<scoot.monitor.Mode> = []
+    /// The same as the kernel has them.
+    priv raw: Vec<u8> = []
+    /// Bit `i` is a controller it can use, by its place in `Card.controllers`.
+    pub reaches: u32 = 0
+}
+
+/// A way to drive a connector.
+@derive(Eq)
+pub struct Way { pub connector: u32, pub controller: u32, pub width: u32, pub height: u32, pub mode: Vec<u8> }
+
+/// Mode `k` of the connector, by that controller.
+pub fn Found.way(f: Found, k: u64, controller: u32) -> Way { Way { connector: f.connector, controller, width: f.modes[k].width, height: f.modes[k].height, mode: f.raw[k * MODE..k * MODE + MODE].to_vec() } }
+
+pub fn Found.has(f: Found, k: u64, mode: [u8]) -> bool { f.raw[k * MODE..k * MODE + MODE] == mode }
 
 /// A buffer the screen can read and the CPU can write.
 @derive(Copy)
 pub struct Dumb { pub frame: u32 = 0, handle: u32 = 0, pub pitch: u32 = 0, at: u64 = 0, size: u64 = 0 }
 
-pub struct Card { pub fd: i32, page: Page }
+pub struct Card { pub fd: i32, page: Page, pub controllers: Vec<u32> = [] }
 
 pub fn Card.new(fd: i32) -> Card needs { scoot.sys.Sys } fails { std.os.Errno } { Card { fd, page: Page.new(PAGE)? } }
 
@@ -83,25 +106,27 @@ priv fn Card.list(c: Card, i: u64) -> (u32, u32) {
 
 priv fn Card.listed(c: Card, i: u64, n: u32) -> Vec<u32> needs { scoot.sys.Sys } {
     let all: Vec<u32> = []
-    for k in 0..std.num.min(n.to_u64(), ROOM / 4) { all.push(c.page.u32(LISTS + i * ROOM + k * 4)) }
+    // What does not fit the kernel leaves out altogether.
+    if n.to_u64() > ROOM / 4 { return all }
+    for k in 0..n.to_u64() { all.push(c.page.u32(LISTS + i * ROOM + k * 4)) }
     all
 }
 
-/// What is plugged in, in the kernel's order, at the size `choose` picks.
-/// `fresh` makes the kernel ask the screens, which takes a while.
-pub fn Card.look(mut c: Card, wanted: Option<(u32, u32)>, fresh: bool) -> Vec<Screen> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+/// What is plugged in, in the kernel's order. `fresh` makes the kernel ask the
+/// screens, which takes a while.
+pub fn Card.look(mut c: Card, fresh: bool) -> Vec<Found> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     let most = (ROOM / 4).to_u32()
     let (a, b) = (c.list(0), c.list(1))
     // Controllers and connectors; framebuffers and encoders are not asked for.
     c.ask(RESOURCES, [0, 0, a.0, a.1, b.0, b.1, 0, 0, 0, most, most, 0, 0, 0, 0, 0])?
-    let controllers = c.listed(0, c.page.u32(36))
+    c.controllers = c.listed(0, c.page.u32(36))
     let connectors = c.listed(1, c.page.u32(40))
-    let all: Vec<Screen> = []
-    for id in connectors { if c.screen(id, controllers, wanted, fresh) is .Some(s) { all.push(s) } }
+    let all: Vec<Found> = []
+    for id in connectors { if c.connector(id, fresh) is .Some(f) { all.push(f) } }
     all
 }
 
-priv fn Card.screen(mut c: Card, id: u32, controllers: [u32], wanted: Option<(u32, u32)>, fresh: bool) -> Option<Screen> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+priv fn Card.connector(mut c: Card, id: u32, fresh: bool) -> Option<Found> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let (encoders, modes) = (c.list(2), c.list(3))
     try {
         // Room for no sizes at all is what makes the kernel look again.
@@ -109,23 +134,36 @@ priv fn Card.screen(mut c: Card, id: u32, controllers: [u32], wanted: Option<(u3
         c.ask(CONNECTOR, [encoders.0, encoders.1, modes.0, modes.1, 0, 0, 0, 0, (ROOM / MODE).to_u32(), 0, (ROOM / 4).to_u32(), 0, id, 0, 0, 0, 0, 0, 0, 0])?
     } catch { std.os.Errno { .. } => return .None }
     // 1 is connected.
-    if c.page.u32(60) != 1 { return .None }
-    let n = std.num.min(c.page.u32(32).to_u64(), ROOM / MODE)
-    let name = "${kind(c.page.u32(52))}-${c.page.u32(56)}"
-    let reaches = c.listed(2, c.page.u32(40))
-    let sizes: Vec<scoot.monitor.Mode> = []
+    let n = c.page.u32(32).to_u64()
+    if c.page.u32(60) != 1 || n == 0 || n > ROOM / MODE { return .None }
+    let f = Found { connector: id, name: "${kind(c.page.u32(52))}-${c.page.u32(56)}", raw: Vec.zeroed_u8(n * MODE) }
+    let through = c.listed(2, c.page.u32(40))
+    c.page.get(LISTS + 3 * ROOM, mut f.raw)
     for i in 0..n {
-        let at = LISTS + 3 * ROOM + i * MODE
-        sizes.push(scoot.monitor.Mode { width: c.page.u32(at + 4) & 0xffff, height: c.page.u32(at + 12) >> 16, preferred: c.page.u32(at + 32) & 8 != 0 })
+        let at = i * MODE
+        f.modes.push(scoot.monitor.Mode { width: std.bytes.load_u32_le(f.raw, at + 4) & 0xffff, height: std.bytes.load_u32_le(f.raw, at + 12) >> 16, preferred: std.bytes.load_u32_le(f.raw, at + 32) & 8 != 0 })
     }
-    let .Some(k) = scoot.monitor.choose(sizes, wanted) else { return .None }
-    let mode = Vec.zeroed_u8(MODE)
-    c.page.get(LISTS + 3 * ROOM + k * MODE, mut mode)
-    let masks: Vec<u32> = []
-    for e in reaches { try { c.ask(ENCODER, [e, 0, 0, 0, 0])?; masks.push(c.page.u32(12)) } catch { std.os.Errno { .. } => {} } }
-    let .Some(controller) = scoot.monitor.controller(controllers, masks) else { return .None }
-    .Some(Screen { at: scoot.monitor.Plugged { connector: id, width: sizes[k].width, height: sizes[k].height }, controller, name, mode })
+    for e in through { try { c.ask(ENCODER, [e, 0, 0, 0, 0])?; f.reaches |= c.page.u32(12) } catch { std.os.Errno { .. } => {} } }
+    .Some(f)
 }
+
+/// The number of the connector's switch, "DPMS"; 0 when it has none.
+pub fn Card.switch_of(mut c: Card, connector: u32) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let (names, values, one) = (c.list(0), c.list(1), c.list(2))
+    // Room for one size: with none the kernel would ask the screen.
+    try { c.ask(CONNECTOR, [0, 0, one.0, one.1, names.0, names.1, values.0, values.1, 1, (ROOM / 8).to_u32(), 0, 0, connector, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => return 0 }
+    let n = c.page.u32(36)
+    for p in if n.to_u64() > ROOM / 8 { [] } else { c.listed(0, n) } {
+        try { c.ask(PROPERTY, [0, 0, 0, 0, p, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => continue }
+        let name: [u8; 5] = [0; 5]
+        c.page.get(24, mut name)
+        if name[..] == b"DPMS\0" { return p }
+    }
+    0
+}
+
+/// Lights a screen or not, with whatever its controller has.
+pub fn Card.switch(mut c: Card, connector: u32, switch: u32, on: bool) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } { c.ask(SET_PROPERTY, [if on { 0 } else { 3 }, 0, switch, connector])? }
 
 /// As the kernel's own names have it.
 priv fn kind(n: u32) -> str {
@@ -180,9 +218,9 @@ pub fn Dumb.fill(d: Dumb, frame: [u8], width: i64, stale: scoot.world.Damage) ne
 }
 
 /// Sets everything, and waits until it is so.
-pub fn Card.light(mut c: Card, s: Screen, d: Dumb) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+pub fn Card.light(mut c: Card, s: Way, d: Dumb) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
     let one: [u8; 4] = [0; 4]
-    std.bytes.store_u32_le_slice(mut one, 0, s.at.connector)
+    std.bytes.store_u32_le_slice(mut one, 0, s.connector)
     c.page.put(LISTS, one)
     let a = c.list(0)
     let words: Vec<u32> = [a.0, a.1, 1, s.controller, d.frame, 0, 0, 0, 1]
@@ -190,20 +228,72 @@ pub fn Card.light(mut c: Card, s: Screen, d: Dumb) needs { Kernel, scootkit.sys.
     c.ask(SET_CRTC, words)?
 }
 
-/// Shows it at the next refresh, which is then told with `number`.
-pub fn Card.flip(mut c: Card, s: Screen, d: Dumb, number: u32) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } { c.ask(FLIP, [s.controller, d.frame, 1, 0, number, 0])? }
+/// How many numbers for each color a controller's gamma table has.
+pub fn Card.table_of(mut c: Card, controller: u32) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let words: Vec<u32> = [0, 0, 0, controller, 0, 0, 0, 0, 0]
+    for _ in 0..MODE / 4 { words.push(0) }
+    try { c.ask(GET_CRTC, words)? } catch { std.os.Errno { .. } => return scoot.world.GAMMA_SIZE }
+    let n = c.page.u32(28)
+    // Setting one that a card does not have, or not that long, fails.
+    if n < 2 || n > MOST_TABLE { scoot.world.GAMMA_SIZE } else { n }
+}
 
-/// The flips that were shown since, as many as are in `events`.
-pub fn shown(events: [u8]) -> Vec<u32> {
-    let all: Vec<u32> = []
-    let at: u64 = 0
-    while events.len() - at >= 8 {
-        let (what, size) = (std.bytes.load_u32_le(events, at), std.bytes.load_u32_le(events, at + 4).to_u64())
-        if size < 8 || size > events.len() - at { return all }
-        if what == 2 && size >= 32 { all.push(std.bytes.load_u32_le(events, at + 8)) }
-        at += size
+/// Sets a controller's gamma table: all of red, then green, then blue, 16 bits
+/// each. The table that changes nothing stands for an empty one.
+pub fn Card.tint(mut c: Card, controller: u32, n: u32, table: [u8]) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+    let size = n.to_u64() * 2
+    if table.is_empty() {
+        let own = Vec.with_capacity<u8>(size)
+        for i in 0..n { let v = i * 65_535 / (n - 1); own.push((v & 255).to_u8()); own.push((v >> 8).to_u8()) }
+        for k in 0u64..3 { c.page.put(LISTS + k * size, own) }
+    } else {
+        assert table.len() == 3 * size && n <= MOST_TABLE
+        c.page.put(LISTS, table)
     }
-    all
+    let words: Vec<u32> = [controller, n]
+    for k in 0u64..3 { let at = c.page.at + LISTS + k * size; words.push((at & 0xffff_ffff).to_u32()); words.push((at >> 32).to_u32()) }
+    c.ask(SET_GAMMA, words)?
+}
+
+/// The controller drives nothing any more.
+pub fn Card.dark(mut c: Card, controller: u32) needs { Kernel, scootkit.sys.Sys } {
+    let words: Vec<u32> = [0, 0, 0, controller, 0, 0, 0, 0, 0]
+    for _ in 0..MODE / 4 { words.push(0) }
+    try { c.ask(SET_CRTC, words)? } catch { std.os.Errno { .. } => {} }
+}
+
+/// Shows it at the next refresh, which is then told with `number` and the
+/// connector.
+pub fn Card.flip(mut c: Card, s: Way, d: Dumb, number: u32) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } { c.ask(FLIP, [s.controller, d.frame, 1, 0, number, s.connector])? }
+
+/// Nanoseconds from one refresh to the next, by a mode as the kernel has it.
+pub fn refresh_of(mode: [u8]) -> u32 {
+    if mode.len() < MODE { return scoot.world.REFRESH_NS }
+    let (clock, across, down, flags) = (std.bytes.load_u32_le(mode, 0).to_u64(), (std.bytes.load_u32_le(mode, 8) >> 16).to_u64(), (std.bytes.load_u32_le(mode, 20) & 0xffff).to_u64(), std.bytes.load_u32_le(mode, 28))
+    if clock == 0 { return scoot.world.REFRESH_NS }
+    // Half the lines at a time, or each of them twice.
+    let ns = across * down * 1_000_000 / clock
+    if flags & 16 != 0 { ns /= 2 }
+    if flags & 32 != 0 { ns *= 2 }
+    if ns == 0 || ns > 1_000_000_000 { scoot.world.REFRESH_NS } else { ns.to_u32() }
+}
+
+/// One flip that was shown: when, on the monotonic clock.
+@derive(Copy, Eq, Show)
+pub struct Landing { pub number: u32, pub connector: u32, pub at: u64 }
+
+/// The next flip that was shown, of the events from `at` on.
+pub fn next_shown(events: [u8], mut at: u64) -> Option<Landing> {
+    while events.len() - at >= 8 {
+        let (from, what, size) = (at, std.bytes.load_u32_le(events, at), std.bytes.load_u32_le(events, at + 4).to_u64())
+        if size < 8 || size > events.len() - at { return .None }
+        at += size
+        if what == 2 && size >= 32 {
+            let ns = std.bytes.load_u32_le(events, from + 16).to_u64() * 1_000_000_000 + std.bytes.load_u32_le(events, from + 20).to_u64() * 1000
+            return .Some(Landing { number: std.bytes.load_u32_le(events, from + 8), connector: std.bytes.load_u32_le(events, from + 12), at: ns })
+        }
+    }
+    .None
 }
 
 pub fn Card.close(c: Card) needs { scoot.sys.Sys } { c.page.drop() }

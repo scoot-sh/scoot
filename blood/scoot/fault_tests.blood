@@ -96,7 +96,7 @@ priv fn object_fault(w: World, c: u64) -> str {
             .ExtImageCopyCaptureCursorSessionV1 => k.lenses[o.slot].own == id && k.lenses[o.slot].pointer
             .ExtImageCopyCaptureFrameV1 => k.films[o.slot].id == id
             .ZwlrOutputPowerV1 => k.switches.count({ x => x.id == id }) == 1
-            .ExtSessionLockSurfaceV1 => if o.slot == NONE { true } else if w.pane_of(c.to_u32(), o.slot) is .Some(i) { w.panes[i].object == id } else { true }
+            .ExtSessionLockSurfaceV1 => if o.slot == NONE { true } else if w.pane_of(c.to_u32(), o.slot) is .Some(i) { k.table.get(w.panes[i].object).slot == o.slot } else { true }
             .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
             .ZwpTextInputV3 => k.inputs.count({ x => x.id == id }) == 1
             .ZwpIdleInhibitorV1 => !on || k.surfaces[o.slot].inhibitors.contains(id)

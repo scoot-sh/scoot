@@ -24,8 +24,6 @@ pub struct Server {
     pub painter: scoot.paint.Painter
     /// Draws in the CPU's place while it is there.
     pub gpu: Option<scoot.glass.Gpu> = .None
-    /// It sat out while there were more outputs than one.
-    priv benched: bool = false
     pub desk: scoot.desk.Desk
     priv keyboard: scoot.keys.Keyboard
     priv lines: Vec<Line> = []
@@ -67,6 +65,7 @@ pub struct Server {
     pub tap: i32 = -1
     priv plugged: u64 = 0
     priv hands: Hands = Hands.new()
+    priv swiped: Swiped = .Nobodys
     priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
     /// The program that draws the switcher.
     priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()
@@ -74,18 +73,16 @@ pub struct Server {
     priv locker: Option<(i32, u64)> = .None
     /// The lock's changes that were seen to; see `mind_lock`.
     priv lock_turns: u64 = 0
-    /// The screen will say when it shows a frame with nothing of the session.
-    priv veiled: bool = false
     /// Outputs that go off once the session is locked, or then.
     priv dark: Vec<u64> = []
     priv dark_until: u64 = 0
     pub quit: bool = false
     /// The window it is drawn in, when there is one.
     pub nested: Option<scoot.nested.Nested> = .None
-    /// Or the real screen.
+    /// Or the real screens.
     pub tty: Option<scoot.tty.Tty> = .None
-    /// Which shows no pointer unless it is in the frame.
-    priv hand: scoot.paint.Hand = scoot.paint.Hand.new()
+    /// What came of asking for another terminal.
+    priv left: Option<scoot.monitor.Switch> = .None
     /// The window's buffers.
     priv swap: scoot.swap.Swap = scoot.swap.Swap.new(0, scoot.world.Rect {})
     /// Why there is no screen any more.
@@ -173,7 +170,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     let ready: [bool; 4] = [false; 4]
     while turn.next() is .Some((who, how)) {
         match who {
-            .Stop => { stopped = true }
+            .Stop => { stopped = !scoot.sys.is_hangup(stop) || s.hung_up() }
             .Listener => s.accept()
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
@@ -212,6 +209,12 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     stopped
 }
 
+/// SIGHUP: the settings are read again. False: that is no reason to end.
+priv fn Server.hung_up(mut s: Server) -> bool needs { Machine, std.Unsafe } {
+    try { let _ = s.reload()? } catch { Refused { .. } => {} }
+    false
+}
+
 priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Fs, scoot.seatd.Libs } {
     turn.clear()
     turn.on(stop, scootkit.turn.IN, .Stop)
@@ -224,7 +227,8 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
         let all = t.descriptors()
         for i in 0..4 { turn.on(all[i], scootkit.turn.IN, .Hardware(i)) }
     }
-    if s.wants() { turn.wake(.Frame, s.pace.due()) } else { turn.still(.Frame) }
+    let frame: Option<u64> = if s.tty is .Some(_) { s.next_turn() } else if s.wants() { .Some(s.pace.due()) } else { .None }
+    if frame is .Some(at) { turn.wake(.Frame, at) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
     turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
     if s.hands.due() is .Some(at) { turn.wake(.Repeat, at) }
@@ -248,6 +252,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
         s.commits = s.world.commits
         s.last_commit_ns = now
     }
+    if s.tty is .Some(_) { s.play_screens(now); return }
     if !s.wants() || !s.pace.turn(now) { return }
     s.fit()
     s.world.settle()
@@ -266,7 +271,6 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
 priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
     let news = s.world.changed || s.world.ticking || s.world.any_due() || s.world.animates()
     if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
-    if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready() || s.painter.hand_moved(s.hand, s.world, mut s.shapes)) }
     news
 }
 
