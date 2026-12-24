@@ -43,6 +43,8 @@ pub struct Server {
     pub nested: Option<scoot.nested.Nested> = .None
     /// Or the real screen.
     pub tty: Option<scoot.tty.Tty> = .None
+    /// Which shows no pointer unless it is in the frame.
+    priv hand: scoot.paint.Hand = scoot.paint.Hand.new()
     /// The window's buffers.
     priv swap: scoot.swap.Swap = scoot.swap.Swap.new(0, scoot.world.Rect {})
     /// Why there is no screen any more.
@@ -124,10 +126,10 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
 }
 
 /// Whether a frame has a reason and somewhere to go.
-priv fn Server.wants(s: Server) -> bool {
+priv fn Server.wants(mut s: Server) -> bool {
     let news = s.world.changed || s.world.ticking
     if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
-    if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready()) }
+    if s.tty is .Some(t) { return t.resized || t.monitor.awake && (news || t.monitor.ready() || s.hand.moved(s.world)) }
     news
 }
 
@@ -197,6 +199,7 @@ priv fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, s
     s.world.set_size(width, height)
     s.painter.resize(width, height)
     s.world.changed = true
+    s.hand = scoot.paint.Hand.new()
     s.swap = scoot.swap.Swap.new(scoot.nested.BUFFERS, scoot.world.Rect.sized(0, 0, width, height))
     let .Some(g) = s.gpu.take() else { return }
     let why = try { g.resize(width, height)?; "" } catch { scoot_gl.NoGpu { why } => why }
@@ -209,7 +212,10 @@ priv fn Server.resize(mut s: Server, width: i64, height: i64) needs { Machine, s
 /// is shown.
 priv fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
     if s.tty.take() is .Some(t) {
+        t.monitor.drew(s.hand.follow(s.world))
+        s.painter.lay(mut s.world, mut s.hand)
         let gave = t.show(s.painter.frame, now)
+        s.painter.lift(s.hand)
         let busy = !t.monitor.ready() && t.monitor.swap.owed
         s.tty = .Some(t)
         return match gave {

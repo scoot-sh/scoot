@@ -173,3 +173,20 @@ return .Some(o)
 }
         let needs
 >>>>
+<<<< hand.blood
+    d.add(h.shown.at)
+
+====
+
+
+>>>>
+<<<< hand.blood
+.wrapping_add(p.version)
+====
+.wrapping_add(0)
+>>>>
+<<<< hand.blood
+h.kept.push_bytes(p.frame[from..to])
+====
+if y > h.shown.at.y0 { h.kept.push_bytes(p.frame[from..to]) } else { h.kept.push_bytes(p.frame[0..to - from]) }
+>>>>
