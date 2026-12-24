@@ -365,11 +365,44 @@ def several(rust, blood):
     print(f'{bad} wrong'); return bad
 
 
+def hands(rust, blood):
+    """Where the pointer's plane is at scale 1.5, and where on the screen the
+    point is that clicks: a client's pointer has four blue pixels a side around
+    its hot spot. Our own arrow is held against Rust's."""
+    bad, seen, back = 0, {}, (0x30, 0x20, 0x10); X, Y = 8, 6
+    for run, scoot, how in (('rust gpu', rust, 'gpu'), ('blood cpu', blood, 'cpu'), ('blood gpu', blood, 'gpu')):
+        w = Screen(scoot, '--renderer', how, config=d.QUIET + '[output]\nscale = 1.5\n'); c = d._client(w); s = c.window('a', 0xff302010)
+        s.top.set_fullscreen(None); c.sync(); w.still(); c.sync(); wide, high = c.last[s.top.label, 'configure'][:2]; s.xdg.ack_configure(c.value(s.xdg.label, 'configure'))
+        s.attach(c.buffer(wide, high, 0xff302010), 0, 0); s.damage(0, 0, 9999, 9999); s.commit(); c.sync(); p = c.bind('wl_seat').get_pointer()
+        for whose in ('ours', "a client's"):
+            if whose != 'ours':
+                w.move(200, 200); c.sync(); hand = c.compositor.create_surface(); p.set_cursor(c.value(p.label, 'enter'), hand, X, Y); fd = os.memfd_create('hand')
+                os.write(fd, b''.join(struct.pack('=I', 0xff0000ff if abs(x + .5 - X) < 2 and abs(y + .5 - Y) < 2 else 0xffffffff) for y in range(24) for x in range(24)))
+                hand.attach(c.shm.create_pool(fd, 2304).create_buffer(0, 24, 24, 96, 0), 0, 0); hand.damage(0, 0, 24, 24); hand.commit(); c.sync()
+            for x, y in ((100, 100), (101, 100), (333, 217), (640, 470), (0, 0), (682, 511), (3, 400), (680, 3)):
+                w.move(x, y); c.sync(); got, facts = w.screen(); wrong = []; far = apart(got, w.pixels(cursor=True))
+                if far[1] > 3 or not facts['kernel agrees'] or not facts['still']: wrong.append(f'the screenshot is {far} from it, {facts["kernel agrees"]}, {facts["still"]}')
+                at = [(a, b) for b in range(max(0, y * 3 // 2 - 80), min(H, y * 3 // 2 + 80)) for a in range(max(0, x * 3 // 2 - 80), min(W, x * 3 // 2 + 80)) if tuple(got[(b * W + a) * 3:][:3]) != back]
+                box = (min(a for a, _ in at), min(b for _, b in at), max(a for a, _ in at) + 1, max(b for _, b in at) + 1) if at else None
+                plane = next(((q['CRTC_X'], q['CRTC_Y']) for q in facts['planes'] if q['type'] == (0 if BARE else 2)), None); inside = 50 < x < 660 and 50 < y < 480
+                if inside and plane is None and run == 'blood gpu': wrong.append('the pointer has no plane')
+                if inside and whose != 'ours':
+                    blue = [(a, b) for a, b in at if got[(b * W + a) * 3] < 100 and got[(b * W + a) * 3 + 2] > 200]; mid = [sum(q[k] + .5 for q in blue) / max(1, len(blue)) for k in (0, 1)]
+                    if abs(mid[0] - x * 1.5) > 1 or abs(mid[1] - y * 1.5) > 1: wrong.append(f'the hot spot is at {mid} and not {x * 1.5}, {y * 1.5}')
+                    if plane and max(abs(plane[0] + X * 1.5 - x * 1.5), abs(plane[1] + Y * 1.5 - y * 1.5)) > 1: wrong.append(f'the plane is at {plane}')
+                was = seen.setdefault((whose, x, y), box)
+                if (box is None) != (was is None) or box and max(abs(a - b) for a, b in zip(box, was)) > 1: wrong.append(f"Rust's is at {was}")
+                print(f"{run} | {whose} at {x}, {y} | plane {plane} | seen {box}{'  WRONG ' + '; '.join(wrong) if wrong else ''}", flush=True); bad += bool(wrong) and run != 'rust gpu'
+        code, said = w.end(); bad += code not in (0, 143); print(f'{run} | ended with {code} | ' + '; '.join(l[-110:] for l in said.splitlines() if 'pointer' in l))
+    print(f'{bad} wrong'); return bad
+
+
 SCENES = {'steps': steps, 'full': full}
 
 if __name__ == '__main__':
     rust, blood = sys.argv[1:3]; bad = 0
     if sys.argv[3:] == ['several']: sys.exit(several(rust, blood) > 0)
+    if sys.argv[3:] == ['hands']: sys.exit(hands(rust, blood) > 0)
     if sys.argv[3:] == ['cost']: costs(rust, blood); sys.exit()
     if sys.argv[3:] == ['copies']: [copies(s, n) for s, n in ((rust, 'rust'), (blood, 'blood')) if s != '-']; sys.exit()
     if sys.argv[3:] == ['leaks']: bad = sum(leaks(s, how) for s in (blood, rust) if s != '-' for how in ('gpu', 'cpu')); sys.exit(bad > 0)
