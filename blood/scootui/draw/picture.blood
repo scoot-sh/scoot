@@ -119,6 +119,7 @@ pub fn Rows.lay(r: Rows, paper: u32, weights: [u32], mut out: Vec<u8>, at: u64) 
 }
 
 /// `lerp` for four pixels.
+@overflow(wrap)
 priv fn lerp4(a: simd<u32, 4>, b: simd<u32, 4>, t: simd<u32, 4>) -> simd<u32, 4> {
     let (odd, low, eight) = (std.simd.u32x4.splat(0xff00ff), std.simd.u32x4.splat(0xff), std.simd.u32x4.splat(8))
     let keep = std.simd.u32x4.splat(256) - t

@@ -200,7 +200,17 @@ pub fn Bake.fill(b: Bake, picture: Option<scootui.draw.picture.Picture>, rect: s
             rows.lay(b.paper, b.weights.view_of()[rect.x.to_u64()..], mut out, (y - rect.y).to_u64() * bar)
         }
     } else {
-        for i in 0..(rect.w * rect.h).to_u64() { out.put_u32_le(i * 4, 0xff000000 | b.paper) }
+        // A row's bytes are whole words, so only the last few may not fill four.
+        let (four, end) = (std.simd.u32x4.splat(0xff000000 | b.paper), out.len())
+        let at: u64 = 0
+        while at + 16 <= end {
+            four.store(mut out, at)
+            at += 16
+        }
+        while at < end {
+            out.put_u32_le(at, 0xff000000 | b.paper)
+            at += 4
+        }
     }
     if b.glow is .Some(g) { for y in rect.y..rect.bottom() { b.light(g, rect, y, mut out, (y - rect.y).to_u64() * bar) } }
 }
@@ -240,6 +250,7 @@ priv fn Bake.light(b: Bake, g: scootui.draw.place.Glow, rect: scootui.draw.geom.
 }
 
 /// `lift` for four pixels: rounds half up, which for these is the same.
+@overflow(wrap)
 priv fn lift4(under: simd<u32, 4>, keep: simd<f32, 4>, ink: simd<f32, 4>, bayer: simd<f32, 4>) -> simd<u32, 4> {
     let v = under.to_f32().mul(keep).add(ink).add(bayer).clamp(0.0, 255.0)
     let low = v.to_u32()
