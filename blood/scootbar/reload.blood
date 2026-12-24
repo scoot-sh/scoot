@@ -42,13 +42,15 @@ pub fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
     }
     // A module left out may be there by now.
     let same = b.modules.missing.empty() && config.only_style(b.config)
+    let beyond: Vec<scootbar.chrome.Room> = []
+    for o in b.screens { beyond.push(o.beyond(b.config.look)) }
     b.config = config
     if same { b.painter.follow(b.config) } else {
         b.open_modules()
         b.modules.tick(b.config)
     }
     b.spread()
-    b.redress(same)
+    b.settle_pops(same)
     for n in 0..b.screens.len() {
         let old = b.screens[n].stand
         b.screens[n].settle(b.config, b.modules.missing)
@@ -59,6 +61,8 @@ pub fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
         b.screens[n].dirty = true
         let stand = b.screens[n].stand
         if !b.screens[n].chosen || stand.layer != old.layer || stand.bottom != old.bottom { b.unsurface(n) }
+        // A popup hangs off a surface that stays as it is.
+        if stand != old || b.screens[n].beyond(b.config.look) != beyond[n] { b.pops.leave(mut b.link, b.screens[n].id) }
         if b.screens[n].surface != 0 { b.dress(n) } else if b.started { b.surface(n) }
     }
 }

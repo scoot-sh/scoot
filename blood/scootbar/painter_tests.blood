@@ -15,7 +15,7 @@ priv fn u32_be(mut d: Vec<u8>, x: u32) {
 const LETTERS: u32 = 95
 
 /// A TrueType file with a square, 400 by 700 of 1000, for each ASCII letter.
-priv fn squares() -> Vec<u8> {
+pub fn squares() -> Vec<u8> {
     let cmap: Vec<u8> = []
     for x in [0u32, 1, 3, 10, 0, 12, 12, 0, 0, 28, 0, 0, 0, 1, 0, 32, 0, 126, 0, 1] { u16_be(mut cmap, x) }
     let head: Vec<u8> = Vec.zeroed_u8(54)

@@ -135,6 +135,8 @@ pub struct Pops {
     pub serial: u32 = 0
     /// Something happened that may change what is shown.
     pub stale: bool = false
+    /// The settings changed since anything was drawn.
+    pub undressed: bool = false
     /// What the pointer is on, and the same if that has a tooltip.
     pub rest: Option<scootbar.tip.Spot> = .None
     pub tipped: Option<scootbar.tip.Spot> = .None
@@ -431,9 +433,19 @@ priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: V
     x.now.y = std.num.max(std.num.min(x.canvas.y + x.life.offset(timing, now, x.order.bottom, x.order.scale), x.canvas.height), 0)
     let whole = x.now.whole(x.seen)
     let some = whole
-    for k in 0..x.sheet.rows.len() { some = some || x.now.row(x.seen, k) }
+    for k in 0..x.sheet.rows.len() { some = some || (x.now.row(x.seen, k) && x.visible(k)) }
     if !some && !x.life.moves() {
         x.dirty = false
+        return true
+    }
+    if !some {
+        // It has moved by less than a pixel: only the next frame is asked for.
+        x.dirty = false
+        if !x.waits {
+            let _ = l.make(x.surface, 3, .Pop(.Frame), x.num, 0)
+            x.waits = true
+            l.wire.call(x.surface, 6)
+        }
         return true
     }
     let slot: u64 = if !x.buffers[0].busy { 0 } else if !x.buffers[1].busy { 1 } else { return true }
@@ -445,14 +457,14 @@ priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: V
     }
     let b = x.buffers[slot]
     if b.shown.whole(x.now) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, scootkit.tile.Span { lo: 0, hi: c.height }, b.shared) } else {
-        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.shared) } }
+        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) && x.visible(k) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.shared) } }
     }
     l.wire.begin(x.surface, 1)
     for word in [b.id, 0, 0] { l.wire.uint(word) }
     l.wire.end()
     if x.seen.look == 0 { x.stretch(mut l) }
     if whole { x.damage(mut l, scootkit.tile.Span { lo: 0, hi: c.height }) } else {
-        for k in 0..x.sheet.rows.len() { if x.seen.row(x.now, k) { x.damage(mut l, c.strip(k, x.now.y, x.hand.scroll)) } }
+        for k in 0..x.sheet.rows.len() { if x.seen.row(x.now, k) && x.visible(k) { x.damage(mut l, c.strip(k, x.now.y, x.hand.scroll)) } }
     }
     x.touch(mut l, mut areas)
     if x.life.moves() && !x.waits {
@@ -478,6 +490,12 @@ priv fn Pop.stretch(x: Pop, mut l: scootbar.link.Link) {
         l.wire.int(x.order.scale / 120)
         l.wire.end()
     }
+}
+
+/// Whether any of row `k` is on the surface: not when it is scrolled away.
+priv fn Pop.visible(x: Pop, k: u64) -> bool {
+    let strip = x.canvas.strip(k, x.now.y, x.hand.scroll)
+    strip.hi > strip.lo
 }
 
 priv fn Pop.damage(x: Pop, mut l: scootbar.link.Link, rows: scootkit.tile.Span) {

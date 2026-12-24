@@ -8,6 +8,7 @@ pub fn Bar.serve(mut b: Bar, i: u64) needs { std.sys.Clock, std.sys.Env, std.sys
         let answered = false
         while !b.stop && b.server.next_line(i, mut b.line) {
             answered = true
+            b.pops.stale = true
             b.reply.clear()
             b.answer(i)
             b.server.reply(i, b.reply)
@@ -146,6 +147,5 @@ priv fn Bar.invoke(mut b: Bar, what: scootbar.request.Invoke) -> str needs { std
         why = b.act(n, module, action, arg, 1)
     }
     if why == "" { why = b.grant(n, module) }
-    b.pops.stale = true
     if why == "" { "" } else { "`${id}` ${action}: ${why}" }
 }

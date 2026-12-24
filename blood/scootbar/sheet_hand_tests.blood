@@ -1,0 +1,142 @@
+/// The pointer and the keys on popups of every make, in every order.
+namespace scootbar.sheet_hand
+
+priv fn some(mut t: std.Tape) -> scootbar.sheet.Sheet {
+    let s = scootbar.sheet.Sheet {}
+    for _ in 0..t.uint_span(1, 16) {
+        match t.pick(4) {
+            0 => s.row(.Nothing, .Plain)
+            1 => s.slide(t.pick(200).to_i64(), t.uint_span(1, 150).to_i64())
+            _ => s.press(.Drill, .Some(s.rows.len().to_i64()), t.pick(2) == 0, .Plain)
+        }
+    }
+    s
+}
+
+priv fn planned(s: scootbar.sheet.Sheet, height: i64) -> scootbar.sheet_plan.Plan {
+    let p = scootbar.sheet_plan.Plan { width: 200, frame: 1, pad: 8, tall: 27, rows: s.rows.len().to_i64() }
+    p.height = if height == 0 { p.whole() } else { height }
+    p
+}
+
+/// What must hold after anything that is done.
+priv fn sound(h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) -> bool {
+    if h.on is .Some(row) && !(row < s.rows.len() && s.rows[row].presses()) { return false }
+    let held = match h.held {
+        .Nothing => true
+        .Button(row) => row < s.rows.len() && s.rows[row].presses()
+        .Knob(row, value) => row < s.rows.len() && s.rows[row].does is .Slide { most, .. } && value >= 0 && value <= most
+    }
+    held && h.scroll >= 0 && h.scroll <= p.slack()
+}
+
+test "whatever is done in whatever order, only rows there are lit, held or used" {
+    verify.property(seed: 7, trials: 2000) { mut t =>
+        let s = some(mut t)
+        let p = planned(s, if t.pick(2) == 0 { 0 } else { t.uint_span(20, 300).to_i64() })
+        let h = Hand {}
+        let down: Option<u64> = .None
+        for _ in 0..t.uint_span(1, 60) {
+            let (x, y) = (t.pick(240).to_i64() - 20, t.pick(500).to_i64() - 20)
+            let was = h
+            let used: Option<Used> = .None
+            match t.pick(8) {
+                0 | 1 => used = h.move_to(s, p, x, y)
+                2 => {
+                    used = h.press(s, p, x, y)
+                    if was.held == .Nothing { down = p.hit(x, y + h.scroll) }
+                    // Nothing but a knob acts on the way down.
+                    if used is .Some(u) && u.deed != .Set { return false }
+                }
+                3 => {
+                    used = h.release(s, p, x, y)
+                    if h.held != .Nothing { return false }
+                    if used is .Some(u) && (down != p.hit(x, y + h.scroll) || u.arg != Option<i64>.Some((down ?? 99).to_i64())) { return false }
+                }
+                4 => h.roll(p, t.pick(9).to_i64() - 4)
+                5 => h.step(s, p, .Down)
+                6 => h.step(s, p, .Up)
+                _ => if t.pick(3) == 0 { h.leave() } else {
+                    used = h.enter(s)
+                    if used is .Some(u) && (h.held != .Nothing || u.arg != Option<i64>.Some((h.on ?? 99).to_i64())) { return false }
+                }
+            }
+            if !sound(h, s, p) { return false }
+            // What is scrolled is no longer what is under the pointer.
+            if h.scroll != was.scroll && h.held != .Nothing { return false }
+        }
+        // Other rows come in: nothing is held that is not there.
+        let next = some(mut t)
+        let plan = planned(next, p.height)
+        h.keep(next, plan)
+        sound(h, next, plan)
+    }
+}
+
+test "the keys go through every row that can be pressed, and bring it into sight" {
+    verify.property(seed: 9, trials: 500) { mut t =>
+        let s = some(mut t)
+        let p = planned(s, if t.pick(2) == 0 { 0 } else { t.uint_span(60, 300).to_i64() })
+        let h = Hand {}
+        for i in 0..s.rows.len() {
+            if !s.rows[i].presses() { continue }
+            h.step(s, p, .Down)
+            let top = p.top(i) - h.scroll
+            if h.on != Option<u64>.Some(i) || top < 0 || top + p.tall > p.height { return false }
+        }
+        let last = h
+        h.step(s, p, .Down)
+        if h.on != last.on { return false }
+        for k in 0..s.rows.len() {
+            let i = s.rows.len() - 1 - k
+            if !s.rows[i].presses() { continue }
+            if h.on != Option<u64>.Some(i) { return false }
+            h.step(s, p, .Up)
+        }
+        true
+    }
+}
+
+test "a knob follows the pointer from end to end, and says each value once" {
+    let s = scootbar.sheet.Sheet {}
+    s.slide(30, 100)
+    let p = planned(s, 0)
+    let h = Hand {}
+    let track = p.track()
+    assert h.press(s, p, track.lo, 20) == Option<Used>.Some(Used { deed: .Set, arg: .Some(0), closes: false })
+    assert h.value(0, 30) == 0 && h.value(1, 30) == 30
+    let seen: i64 = 0
+    for x in track.lo..track.hi + 40 {
+        if h.move_to(s, p, x, -300) is .Some(u) {
+            assert (u.arg ?? -1) > seen
+            seen = u.arg ?? -1
+        }
+    }
+    assert seen == 100 && h.move_to(s, p, track.hi, 0) is .None
+    assert h.release(s, p, 0, 0) is .None && h.held == .Nothing && h.value(0, 30) == 30
+    // Where the knob stands reads back as its value, or the one below.
+    for v: i64 in 0..101 {
+        let back = p.value(p.knob(v, 100), 100)
+        assert back == v || back == v - 1
+    }
+    assert p.value(p.knob(100, 100), 100) == 100
+}
+
+@budget(max_heap_allocs: 0)
+priv fn play(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) {
+    for x: i64 in 0..200 {
+        let _ = h.move_to(s, p, x, x)
+        let _ = h.press(s, p, x, x)
+        let _ = h.release(s, p, x, x)
+        h.roll(p, 1)
+        h.step(s, p, .Down)
+    }
+}
+
+test "what the pointer and the keys do to a popup takes no memory" {
+    let s = scootbar.sheet.Sheet {}
+    for _ in 0..12 { s.press(.Drill, .Some(1), false, .Plain) }
+    let h = Hand {}
+    play(mut h, s, planned(s, 100))
+    assert h.on is .Some(0)
+}

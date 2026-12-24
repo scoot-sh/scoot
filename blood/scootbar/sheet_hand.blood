@@ -124,7 +124,7 @@ pub fn Hand.keep(mut h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Pl
     match h.held {
         .Nothing => {}
         .Button(row) => if !(row < s.rows.len() && s.rows[row].presses()) { h.held = .Nothing }
-        .Knob(row, _) => if !(row < s.rows.len() && s.rows[row].does is .Slide { .. }) { h.held = .Nothing }
+        .Knob(row, value) => h.held = if row < s.rows.len() && s.rows[row].does is .Slide { most, .. } { .Knob(row, std.num.min(value, most)) } else { .Nothing }
     }
     h.scroll = std.num.min(h.scroll, p.slack())
 }

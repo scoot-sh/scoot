@@ -209,8 +209,9 @@ fn Bar.pressed(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scoo
     if why != "" { b.grumble(.Open, "on-${trigger.name()} opening a popup: ${why}") }
 }
 
-/// What the pointer rests on has had its tooltip.
-fn Bar.untip(mut b: Bar) needs { scootkit.sys.Sys } {
+/// What the pointer is on has had its tooltip.
+fn Bar.untip(mut b: Bar) needs { std.sys.Env, scootkit.sys.Sys } {
+    b.feel()
     b.pops.hover.spend(b.pops.tipped)
     b.pops.close(mut b.link, .Tip)
 }
@@ -233,6 +234,7 @@ priv fn Bar.feel(mut b: Bar) needs { std.sys.Env, scootkit.sys.Sys } {
 pub fn Bar.pump(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootkit.wire.Lost } {
     if b.pops.all.len() == 0 && b.pointer.over == 0 && b.pops.hover.state == .Away { return }
     let now = std.sys.Clock.now()
+    if std.mem.replace(mut b.pops.undressed, false) { b.redress() }
     b.keep_menu()
     b.keep_tip(now)
     b.keep_toast(now)
@@ -257,7 +259,7 @@ priv fn Bar.keep_menu(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Lib
     b.modules.sheet(m, b.config, mut b.pops.spare)
     if b.pops.spare.rows.len() == 0 { return b.pops.close_all(mut b.link) }
     if b.pops.refill(i, b.painter.text) { return }
-    let _ = b.open_popup(n, m, serial)
+    if b.open_popup(n, m, serial) != "" { b.pops.close_all(mut b.link) }
 }
 
 priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
@@ -315,18 +317,27 @@ priv fn Bar.keep_toast(mut b: Bar, now: u64) needs { std.sys.Clock, std.os.Libc,
     let _ = b.show_toast(n, was.module, b.pops.all[i].until)
 }
 
-/// The settings are others, of looks alone if `same`: what is open puts them on.
-fn Bar.redress(mut b: Bar, same: bool) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    b.pops.hover = scootbar.tip.Hover { delay_ms: b.config.look.tip_delay, state: if same { b.pops.hover.state } else { .Away } }
+/// The settings are others, of looks alone if `same`: only then what is open may
+/// stay, and puts them on when the bar has.
+fn Bar.settle_pops(mut b: Bar, same: bool) needs { scootkit.sys.Sys } {
+    if !same || b.config.look.tip_delay != b.pops.hover.delay_ms {
+        b.pops.close(mut b.link, .Tip)
+        b.pops.hover = scootbar.tip.Hover { delay_ms: b.config.look.tip_delay }
+    }
+    if !same { b.pops.close_all(mut b.link) }
+    // A toast is too short a thing to dress again.
     b.pops.close(mut b.link, .Toast)
-    if !same { return b.pops.close_all(mut b.link) }
-    b.pops.stale = true
+    b.pops.undressed = true
+}
+
+/// Puts new settings on what is open.
+priv fn Bar.redress(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if b.pops.at(.Menu) is .Some(i) && b.find(b.pops.all[i].order.output) is .Some(n) && b.pops.all[i].order.module is .Some(m) {
         let serial = b.pops.all[i].serial
         let order = b.order(n, .Some(m), .Menu) catch { scootbar.pops.Unshown { .. } => return b.pops.close_all(mut b.link) }
         b.modules.sheet(m, b.config, mut b.pops.spare)
         if b.pops.spare.rows.len() == 0 { return b.pops.close_all(mut b.link) }
-        if !b.pops.redress(mut b.link, i, order, b.painter.text) { let _ = b.open_popup(n, m, serial) }
+        if !b.pops.redress(mut b.link, i, order, b.painter.text) && b.open_popup(n, m, serial) != "" { return b.pops.close_all(mut b.link) }
     }
     if b.pops.at(.Tip) is .Some(i) && b.pops.hover.state is .Shown(spot) && b.find(spot.output) is .Some(n) {
         let order = b.order(n, .Some(spot.module), .Tip) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
