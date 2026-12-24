@@ -22,6 +22,9 @@ session() {
   mine || exit 9
 }
 
+# there PROGRAM...: two that cannot start look the same, and prove nothing.
+there() { local p; for p in "$@"; do [ -x "$p" ] || { echo "no program $p: not run" >&2; exit 9; }; done; }
+
 # Asked before every start of a locker: is this the private session?
 mine() {
   case "$XDG_RUNTIME_DIR" in /tmp/blood-ui-run.*) ;; *) echo "not a private session: not locking" >&2; return 1;; esac
