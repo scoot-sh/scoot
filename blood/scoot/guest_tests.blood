@@ -41,6 +41,8 @@ pub struct Guest {
     locked: Vec<u32> = []
     /// Whether the output of each power control is on; 9: it is gone.
     lights: Vec<(u32, u32)> = []
+    /// The scale each fractional scale object was last told.
+    scales: Vec<(u32, u32)> = []
     opened: bool = false
     /// The outputs there are, by the registry, and what it knows of those it
     /// bound.
@@ -143,6 +145,7 @@ fn Guest.drop(mut g: Guest, id: u32) {
     g.told.retain { x => x.0 != id }
     without(mut g.locked, id)
     g.lights.retain { x => x.0 != id }
+    g.scales.retain { x => x.0 != id }
     g.spaces.retain { x => x.id != id }
     g.tops.retain { x => x.id != id }
     g.clips.retain { x => x.0 != id }
@@ -306,6 +309,12 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
         (.WlKeyboard, 2) | (.WlPointer, 1) | (.ZwpTextInputV3, 1) => {
             if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { if g.is_spent(if kind is .ZwpTextInputV3 { x[0] } else { x[1] }) { return "" }; return "out of where it was not" }
             g.inside.retain { k => k.0 != object }
+        }
+        (.WpFractionalScaleV1, _) => {
+            if g.is_spent(object) { return "" }
+            if g.scales.contains((object, x[0])) { return "told its scale again" }
+            g.scales.retain { k => k.0 != object }
+            g.scales.push((object, x[0]))
         }
         (.ZwlrOutputPowerV1, _) => {
             if g.is_spent(object) { return "" }

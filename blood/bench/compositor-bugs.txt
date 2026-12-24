@@ -139,7 +139,7 @@ p.adjust & 4 != 0
 <<<< scene.blood
 if r.frames_itself {
 ====
-if r.frames_itself || w.scale > 0 {
+if r.frames_itself || w.outputs.len() > 0 {
 >>>>
 <<<< scene.blood
 3 => (h - y, x)
