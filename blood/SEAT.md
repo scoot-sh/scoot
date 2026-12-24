@@ -73,8 +73,8 @@ LOCKER, APPS and GPU_NODE add the scenes that need other programs or the render 
   `pkg/verify` (779 states).
 - **Numbers and shapes** of every request and library function against the C headers
   (`kms-layout.sh`), also the new ones.
-- **45 planted bugs** (`seat-plant.sh`). The first 32 were noticed before motion came in and
-  still fit, but were not planted again since. Of 14 for the parts where motion meets the
+- **45 planted bugs** (`seat-plant.sh`). The first 32 were noticed before motion came in; the
+  first 16 were planted again since, and noticed, the other 16 not. Of 14 for the parts where motion meets the
   screens, 11 were noticed at once; two needed a stricter scene, and one only drew for
   nothing, so it was dropped.
 - **Nothing else moved**: 1258 tests of the workspace, 306 of them here; 35 of 35 headless
@@ -86,7 +86,7 @@ LOCKER, APPS and GPU_NODE add the scenes that need other programs or the render 
 - **Found by reading the logs**: scootbg waited a round trip for its size and was
   answered too early. Fixed, with a test.
 
-All of this was run with Blood 0.0.22, but for the 32 older bugs (0.0.20).
+All of this was run with Blood 0.0.22, but for the bugs 17 to 32 (0.0.20).
 
 ## What it costs
 
