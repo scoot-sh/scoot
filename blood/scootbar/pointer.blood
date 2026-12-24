@@ -5,7 +5,7 @@ namespace scootbar.pointer
 /// A wheel's notch in `wl_pointer.axis`'s own length.
 const NOTCH: i64 = 15
 /// The first of the kernel's mouse buttons: left, right, middle.
-const LEFT: u32 = 0x110
+pub const LEFT: u32 = 0x110
 /// The most notches one frame's scroll counts for.
 pub const MAX_STEPS: i64 = 32
 
@@ -54,6 +54,15 @@ pub fn Pointer.release(mut p: Pointer, button: u32, under: Option<scootbar.modul
     let pressed = p.pressed
     p.pressed = .None
     if pressed is .Some(m) && under == pressed { .Some((m, trigger)) } else { .None }
+}
+
+/// What went down now clicks nothing: it was for something else.
+pub fn Pointer.disarm(mut p: Pointer) { p.pressed = .None }
+
+/// What would be clicked if it came up here, and how.
+pub fn Pointer.armed(p: Pointer) -> Option<(scootbar.module.Module, scootbar.module.Trigger)> {
+    let .Some((trigger, _)) = known(p.last) else { return .None }
+    if p.pressed is .Some(m) { .Some((m, trigger)) } else { .None }
 }
 
 priv fn known(button: u32) -> Option<(scootbar.module.Trigger, u32)> {

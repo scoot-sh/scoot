@@ -1,0 +1,279 @@
+/// What lies over the screen and changes by itself: the row of people, the
+/// corner with the session and the buttons, and the list of sessions. Each is a
+/// veil over the window with the card, made when it is needed.
+namespace greet
+
+@derive(Copy)
+struct Veil {
+    id: u32 = 0
+    rect: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    stale: bool = true
+}
+
+/// One of the people, as far as their picture was needed.
+struct Face {
+    avatar: Option<scootui.draw.avatar.Avatar> = .None
+    large: Option<scootui.draw.avatar.Disc> = .None
+    small: Option<scootui.draw.avatar.Disc> = .None
+}
+
+struct Trim {
+    /// The window it lies over, 0 for none.
+    parent: u32 = 0
+    scale: i64 = 1
+    /// The window in device pixels.
+    parent_size: [i64; 2] = [0, 0]
+    corner: Veil = Veil {}
+    list: Veil = Veil {}
+    people: Veil = Veil {}
+    /// Its places are to be found anew.
+    moved: bool = true
+    /// How the corner and the row of people are painted; the corner may have to
+    /// be smaller.
+    paint: Option<scootui.draw.control.Paint> = .None
+    row_paint: Option<scootui.draw.control.Paint> = .None
+    fit: Option<Corner> = .None
+    spots: Option<Spots> = .None
+    listed_at: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    row_at: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    menu_at: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    /// The corner of the row's avatar.
+    anchor: [i64; 2] = [0, 0]
+    /// The sessions' names, and the people's.
+    sessions: Vec<str> = []
+    called: Vec<Listed> = []
+    /// Everyone in the list can be told from everyone else.
+    apart: bool = false
+    faces: Vec<Face> = []
+    /// What was painted last.
+    drawn: Option<Controls> = .None
+    said: str = ""
+    layer: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    words: Vec<u8> = []
+    saved: Vec<u8> = []
+}
+
+/// What each name starts with, small.
+fn Trim.initials(t: Trim) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for l in t.called {
+        let first: u32 = 0
+        for c in l.title.lower().chars() { first = c.to_u64().to_u32(); break }
+        out.push(first)
+    }
+    out
+}
+
+priv const UNNAMED: str = "Unnamed session"
+priv const NO_SESSIONS: str = "No sessions installed"
+priv const MOST_SESSIONS: u64 = 32
+
+fn Trim.of(r: Roster) -> Trim {
+    let t = Trim { called: called(r.people) }
+    for i in 0..std.num.min(r.sessions.all.len(), MOST_SESSIONS) {
+        let name = fit(r.sessions.all[i].name, scootui.draw.bound.NAME)
+        t.sessions.push(if name == "" { UNNAMED.clone() } else { name })
+    }
+    for _ in r.people { t.faces.push(Face {}) }
+    t
+}
+
+fn Trim.has_chip(t: Trim) -> bool { t.sessions.len() != 1 }
+fn Trim.is_live(t: Trim) -> bool { t.sessions.len() > 1 }
+
+/// Until it is laid out nothing is known to have no room.
+fn Trim.shows_corner(t: Trim) -> bool { if t.fit is .Some(c) { c.shown } else { true } }
+fn Trim.shows_chip(t: Trim) -> bool { if t.fit is .Some(c) { c.chip_shown } else { true } }
+
+/// Takes the controls to what the flow, the sessions and logind say now.
+fn Greeter.follow(mut g: Greeter) {
+    let (n, named) = (g.trim.called.len(), g.controls.has_people)
+    g.controls.has_people = g.trim.apart && n > 1 && g.flow.takes_choice()
+    if g.controls.has_people {
+        let who = g.flow.chosen()
+        let person = if who == "" { n } else { g.roster.people.find_index({ p => p.login == who }) ?? n }
+        if person != g.controls.person {
+            g.controls.person = person
+            if g.controls.open == .People { g.controls.people.choose(person) }
+        }
+    }
+    g.controls.has_sessions = g.trim.is_live() && g.trim.shows_chip() && g.flow.takes_session()
+    if g.trim.is_live() && g.roster.offer(g.flow.who(), g.settings) is .Session(i) && i < g.trim.sessions.len() { g.controls.session = i }
+    let room = g.trim.shows_corner()
+    for p in POWERS {
+        g.controls.can[p.at()] = room && g.powers.offers(p)
+        g.controls.busy[p.at()] = g.powers.is_busy(p)
+    }
+    let asked = g.controls.at
+    g.controls.settle()
+    if asked != g.controls.at || named != g.controls.has_people { g.recard() }
+}
+
+/// Takes it off, before the window it lies over goes.
+fn Greeter.untrim(mut g: Greeter) needs { scootkit.sys.Sys } {
+    if g.trim.parent != 0 { for id in [g.trim.people.id, g.trim.corner.id, g.trim.list.id] { g.shell.close(id) } }
+    g.trim.parent = 0
+    g.trim.moved = true
+    g.trim.spots = .None
+    g.trim.people = Veil {}
+    g.trim.corner = Veil {}
+    g.trim.list = Veil {}
+}
+
+/// Has it lie over cover `i`, which has the card, and finds its places.
+fn Greeter.trim_onto(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if g.covers[i].screen is .None || !g.kit.text.is_open() { return }
+    let surface = g.covers[i].surface
+    if g.trim.parent != surface {
+        g.untrim()
+        g.trim.parent = surface
+        g.trim.people.id = g.shell.veil(surface)
+        g.trim.corner.id = g.shell.veil(surface)
+        g.trim.list.id = g.shell.veil(surface)
+    }
+    if g.trim.moved { g.find_places(i) }
+}
+
+/// Brings all of it up to date over cover `i`.
+fn Greeter.trim_up(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let surface = g.covers[i].surface
+    if g.covers[i].whole || g.trim.parent != surface || g.trim.fit is .None { return }
+    let changed = if g.trim.drawn is .Some(d) { d != g.controls || g.trim.said != g.powers.refused } else { true }
+    if changed {
+        g.tell_question()
+        g.trim.drawn = .Some(g.controls.clone())
+        g.trim.said = g.powers.refused.clone()
+        g.trim.people.stale = true
+        g.trim.corner.stale = true
+        g.trim.list.stale = true
+    }
+    // The buttons come once the rest was seen: nothing waits for logind.
+    let placed = false
+    if g.trim.people.stale { placed = g.place_people() }
+    if g.covers[i].seen && g.trim.corner.stale { placed = g.place_corner() || placed }
+    // A veil goes to its place with the window's next picture.
+    if placed { g.shell.settle(surface) }
+    if g.trim.people.stale && g.shell.may(g.trim.people.id) { g.show_people()? }
+    if g.covers[i].seen {
+        if g.trim.corner.stale && g.shell.may(g.trim.corner.id) { g.show_corner()? }
+        if g.trim.list.stale && g.shell.may(g.trim.list.id) { g.show_list()? }
+    }
+}
+
+/// Says what is asked for the record: this turns machines off.
+priv fn Greeter.tell_question(g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let was: Open = if g.trim.drawn is .Some(c) { c.open } else { .Nothing }
+    if g.controls.open is .Confirm { power, sure, .. } {
+        if was is .Confirm { power: p, sure: s, .. } && p == power && s == sure { return }
+        say(.Info, "power: confirm \"${power.question()}\" open, focus on ${if sure { power.label() } else { "Cancel" }}")
+    } else if was is .Confirm { .. } { say(.Info, "power: confirm closed") }
+}
+
+/// Puts a veil at `rect`; whether its window has to be told.
+fn lay(mut sh: scootui.shell.Shell, mut v: Veil, rect: scootui.draw.geom.Rect, scale: i64) -> bool {
+    if v.rect == rect { return false }
+    let moved = !rect.is_empty() && (v.rect.is_empty() || v.rect.x != rect.x || v.rect.y != rect.y)
+    v.rect = rect
+    sh.place(v.id, rect, scale)
+    moved
+}
+
+/// Finds where everything goes on cover `i`.
+priv fn Greeter.find_places(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    g.trim.moved = false
+    g.trim.drawn = .None
+    let .Some(size) = g.shell.size(g.covers[i].surface) else { return }
+    let .Some(screen) = g.covers[i].screen.take() else { return }
+    let place = screen.place
+    g.covers[i].screen = .Some(move screen)
+    let scale = std.num.max(size.scale120 / 120, 1)
+    g.trim.scale = scale
+    g.trim.parent_size = [size.width, size.height]
+    let plain = scale.to_f32()
+    let zoomed = plain * g.settings.text_scale.to_f32()
+
+    if g.trim.row_paint is .Some(p) && p.scale == std.f32.clamp(zoomed, 1.0, 4.0) { } else {
+        let p = scootui.draw.control.Paint.new(g.kit.look, zoomed)
+        g.trim.apart = fit_lines(mut g.trim.called, mut g.kit.text, scootui.draw.text.Run { em: p.px(12).to_f32(), weight: 400 }, std.num.min(p.px(NAME_ROOM), menu_room(p, p.px(360) - 2 * p.px(6), true)))
+        for f in mut g.trim.faces { f.large = .None; f.small = .None }
+        g.trim.row_paint = .Some(move p)
+    }
+    let card = if g.labelled() { place.card.with_label(g.drawn_scale(place)) } else { place.card }
+    g.trim.anchor = [if g.kit.look.side == .Left { card.avatar.x } else { card.field.x }, card.avatar.y]
+    if g.trim.row_paint is .Some(p) {
+        // As many as there is room for under the row.
+        let room = place.height - g.trim.anchor[1] - p.px(40) - p.px(12) - 2 * p.px(6)
+        g.controls.people.fit(g.trim.called.len() + 1, std.num.clamp(room / p.px(MENU_ROW), 2, if card.compact { 4 } else { 5 }).to_u64())
+    }
+
+    let words = place.column.union(place.card.message.rect).clip(place.width, place.height)
+    let was = g.trim.fit
+    let best: Option<(u32, Corner)> = .None
+    for (top, drawn) in [(false, zoomed), (false, plain), (true, zoomed), (true, plain)] {
+        if best is .Some((3, _)) { break }
+        let p = scootui.draw.control.Paint.new(g.kit.look, drawn)
+        let c = Corner { scale: p.scale, w: g.widths(p), width: place.width, height: place.height, inset: INSET * scale, left: place.side == .Right, top }
+        c.lay(.Some(words), g.trim.has_chip())
+        let worth = c.worth(g.trim.has_chip())
+        if best is .Some((had, _)) && had >= worth { continue }
+        best = .Some((worth, c))
+        g.trim.paint = .Some(move p)
+    }
+    if best is .Some((_, c)) {
+        g.trim.fit = .Some(c)
+        g.controls.sessions_last = c.chip_last()
+        let had = if was is .Some(w) { w.shown } else { true }
+        if had && !c.shown { warn("power: no room on this ${place.width / scale}x${place.height / scale} output for the power buttons or the session chip: left out") }
+        if !had && c.shown { warn("power: room for the buttons again") }
+    }
+    g.follow()
+    g.trim.drawn = .None
+}
+
+/// The question over the field takes room from the row above it.
+fn Greeter.labelled(g: Greeter) -> bool { scootui.draw.field.label(g.card) != "" }
+
+/// The scale the card is drawn at.
+priv fn Greeter.drawn_scale(g: Greeter, place: scootui.draw.place.Place) -> f32 { scootui.draw.place.Place.fitted(place.width, place.height, g.trim.scale, g.settings.text_scale.to_f32(), place.side).1 }
+
+priv fn Greeter.widths(mut g: Greeter, p: scootui.draw.control.Paint) -> Widths {
+    let em = 13.0 * p.scale
+    let w = Widths { tips: [0; 3], asks: [0; 3], does: [0; 3], cancel: p.button_width(mut g.kit.text, "Cancel"), name: 0, line: std.num.max(g.kit.text.line(em).ceil().to_i64(), 1) }
+    for what in POWERS {
+        w.tips[what.at()] = p.tip_width(mut g.kit.text, what.label())
+        w.asks[what.at()] = g.kit.text.measure(std.bytes.of_str(what.question()), p.run(14))
+        w.does[what.at()] = p.button_width(mut g.kit.text, what.label())
+    }
+    for name in g.trim.sessions { w.name = std.num.max(w.name, g.kit.text.measure(std.bytes.of_str(name), p.run(14))) }
+    if g.trim.sessions.len() == 0 { w.name = g.kit.text.measure(std.bytes.of_str(NO_SESSIONS), p.run(14)) }
+    w.name = std.num.min(w.name, p.px(360))
+    w
+}
+
+/// The name on the session's button.
+fn Greeter.session_name(g: Greeter) -> str { if g.trim.sessions.len() == 0 { NO_SESSIONS.clone() } else { g.trim.sessions[g.controls.session].clone() } }
+
+/// What is under the pointer, at a place of the window in device pixels.
+fn Greeter.spot(g: Greeter, x: i64, y: i64) -> Option<Spot> {
+    let t = g.trim
+    if g.controls.has_people {
+        if g.controls.open == .People && t.menu_at.holds(x, y) {
+            let .Some(p) = t.row_paint else { return .None }
+            let list = inside_of(p, t.menu_at)
+            if !list.holds(x, y) { return .None }
+            return .Some(.Among(g.controls.people.first + ((y - list.y) / p.px(MENU_ROW)).to_u64()))
+        }
+        if t.row_at.holds(x, y) { return .Some(.Person) }
+    }
+    let (.Some(c), .Some(s)) = (t.fit, t.spots) else { return .None }
+    if g.controls.open == .Sessions && t.listed_at.holds(x, y) {
+        for k in 0..g.controls.sessions.end() - g.controls.sessions.first { if c.list_row(t.listed_at, k.to_i64()).holds(x, y) { return .Some(.Session(g.controls.sessions.first + k)) } }
+        return .None
+    }
+    if s.question is .Some((_, q)) {
+        return if q.cancel.holds(x, y) { .Some(.Cancel) } else if q.sure.holds(x, y) { .Some(.Sure) } else if q.capsule.holds(x, y) { .Some(.Within) } else { .None }
+    }
+    if s.chip.holds(x, y) { return .Some(.Chip) }
+    for p in POWERS { if s.buttons[p.at()].holds(x, y) { return .Some(.Button(p)) } }
+    .None
+}

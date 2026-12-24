@@ -19,12 +19,12 @@ pub fn card(x: scootkit.tile.Span, y: scootkit.tile.Span, radius: i64) -> Card {
     Card { x, y, radius: std.num.max(std.num.min(radius, std.num.min((x.hi - x.lo) / 2, (y.hi - y.lo) / 2)), 0) }
 }
 
-priv fn Card.empty(c: Card) -> bool { c.x.hi <= c.x.lo || c.y.hi <= c.y.lo }
+fn Card.empty(c: Card) -> bool { c.x.hi <= c.x.lo || c.y.hi <= c.y.lo }
 
-priv fn Card.covers(c: Card, x: i64, y: i64) -> u32 { scootkit.tile.covered(x, y, c.x, c.y, c.radius) }
+fn Card.covers(c: Card, x: i64, y: i64) -> u32 { scootkit.tile.covered(x, y, c.x, c.y, c.radius) }
 
 /// Smaller by `by` on every side.
-priv fn Card.within(c: Card, by: i64) -> Card {
+fn Card.within(c: Card, by: i64) -> Card {
     card(scootkit.tile.Span { lo: c.x.lo + by, hi: c.x.hi - by }, scootkit.tile.Span { lo: c.y.lo + by, hi: c.y.hi - by }, c.radius - by)
 }
 
@@ -115,7 +115,7 @@ pub fn slope(color: scootkit.tile.Color) -> Fill {
     if scootkit.hue.contrast(color, BLACK) < 11.0 { Fill { top: mix(color, WHITE, 26), bottom: color } } else { Fill { top: color, bottom: mix(color, BLACK, 20) } }
 }
 
-priv fn Fill.row(f: Fill, row: i64, rows: i64) -> scootkit.tile.Color {
+fn Fill.row(f: Fill, row: i64, rows: i64) -> scootkit.tile.Color {
     if f.top == f.bottom { f.top } else { mix(f.top, f.bottom, std.num.min((row * 2 + 1) * 255 / (rows * 2), 255).to_u32()) }
 }
 
@@ -124,18 +124,56 @@ pub fn lay(mut t: scootkit.tile.Tile, c: Card, fill: Fill, alpha: u32) {
     if c.empty() { return }
     for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
         let color = fill.row(y - c.y.lo, c.y.hi - c.y.lo)
-        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
+        let whole = c.whole(y)
+        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(whole.lo, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
+        run(mut t, y, whole, alpha, color)
+        for x in std.num.max(whole.hi, t.span.lo)..std.num.min(c.x.hi, t.span.hi) { t.blend(x, y, share(c.covers(x, y), alpha), color) }
     }
 }
 
-priv fn share(a: u32, b: u32) -> u32 { (a * b + 127) / 255 }
+/// Blends `color` over `columns` of row `y`. Pixels like the one before them
+/// come out like it.
+priv fn run(mut t: scootkit.tile.Tile, y: i64, columns: scootkit.tile.Span, alpha: u32, color: scootkit.tile.Color) {
+    let (lo, hi) = (std.num.max(columns.lo, t.span.lo), std.num.min(columns.hi, t.span.hi))
+    if lo >= hi || alpha == 0 { return }
+    let at = ((y * (t.span.hi - t.span.lo) + lo - t.span.lo) * 4).to_u64()
+    let end = at + ((hi - lo) * 4).to_u64()
+    let under = std.bytes.load_u32_le(t.pixels, at)
+    t.blend(lo, y, alpha, color)
+    let over = std.bytes.load_u32_le(t.pixels, at)
+    at += 4
+    if alpha == 255 {
+        let four = std.simd.u32x4.splat(over)
+        while end - at >= 16 {
+            std.simd.u32x4.store(four, mut t.pixels, at)
+            at += 16
+        }
+    }
+    while at < end {
+        let next = std.bytes.load_u32_le(t.pixels, at)
+        if next == under || alpha == 255 { t.pixels.put_u32_le(at, over) } else {
+            t.blend(hi - ((end - at) / 4).to_i64(), y, alpha, color)
+            under = next
+            over = std.bytes.load_u32_le(t.pixels, at)
+        }
+        at += 4
+    }
+}
+
+fn share(a: u32, b: u32) -> u32 { (a * b + 127) / 255 }
 
 /// A line `width` wide just inside the edge of `c`.
 pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.tile.Color, alpha: u32) {
     if c.empty() || alpha == 0 { return }
     let hole = c.within(std.num.min(width, std.num.min((c.x.hi - c.x.lo + 1) / 2, (c.y.hi - c.y.lo + 1) / 2)))
     for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
-        for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) {
+        let inside = hole.whole(y)
+        let x = std.num.max(c.x.lo, t.span.lo) - 1
+        loop {
+            x += 1
+            // Nothing of the line is in there.
+            if x >= inside.lo && x < inside.hi { x = inside.hi }
+            if x >= std.num.min(c.x.hi, t.span.hi) { break }
             let (all, gone) = (c.covers(x, y), hole.covers(x, y))
             if all > gone { t.blend(x, y, share(all - gone, alpha), color) }
         }

@@ -1,0 +1,89 @@
+/// The corner on outputs of any size, beside a card at any place, with words of
+/// any width: nothing leaves the window, lies on the card or on something else.
+namespace greet
+
+priv fn apart(a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> bool { a.is_empty() || b.is_empty() || a.meet(b).is_empty() }
+
+priv fn holds_all(a: scootui.draw.geom.Rect, b: scootui.draw.geom.Rect) -> bool { b.x >= a.x && b.y >= a.y && b.right() <= a.right() && b.bottom() <= a.bottom() }
+
+priv fn roll(mut rng: std.rand.Rng, n: u64) -> i64 { rng.below(n).to_i64() }
+
+priv fn scaled(scale: f32, n: i64) -> i64 { (n.to_f32() * scale).round().to_i64() }
+
+/// What is wrong with what is seen, or "".
+priv fn Corner.wrong(c: Corner, card: scootui.draw.geom.Rect, chip: i64, asks: Option<Power>, lines: i64) -> str {
+    let window = scootui.draw.geom.Rect { x: 0, y: 0, w: c.width, h: c.height }
+    let (s, bounds) = (c.spots(chip, asks, lines), c.bounds())
+    let seen: Vec<scootui.draw.geom.Rect> = []
+    if s.question is .Some((_, q)) {
+        if !holds_all(q.capsule, q.sure) || !holds_all(q.capsule, q.cancel) || !apart(q.sure, q.cancel) { return "the question's buttons" }
+        if !c.short && (q.words <= q.capsule.x || q.words + c.w.asks[(asks ?? .Suspend).at()] > q.cancel.x) { return "the question's words" }
+        seen.push(q.capsule)
+    } else {
+        for b in s.buttons { seen.push(b) }
+        if chip > 0 { seen.push(s.chip) }
+    }
+    for i in 0..seen.len() {
+        if seen[i].is_empty() || !holds_all(window, seen[i]) { return "${i} leaves the window" }
+        if !holds_all(bounds, seen[i]) { return "${i} is not redrawn" }
+        if !apart(card, seen[i]) { return "${i} is on the card" }
+        for k in 0..i { if !apart(seen[k], seen[i]) { return "${k} is on ${i}" } }
+    }
+    if c.names && asks is .None { for i: u64 in 0..3 {
+        // Over the edge of an output that is lower than a name: Rust's do that too.
+        if !apart(card, s.names[i]) || !apart(s.names[i], s.buttons[i]) { return "the name of ${i}" }
+        if chip > 0 && !apart(s.names[i], s.chip) && c.slot == .Before { return "a name is on the session" }
+    } }
+    ""
+}
+
+test "wherever the card is, the corner is off it and on the window" {
+    // How often it was there, with the session, with all it can have, not at all,
+    // and without the buttons' names.
+    let counts: [u64; 5] = [0; 5]
+    let rng = std.rand.seeded(5)
+    for _ in 0..20_000 {
+        let scale = [1.0f32, 1.5, 2.0, 1.25][rng.below(4)]
+        let (width, height) = (60 + roll(mut rng, 2400), 40 + roll(mut rng, 1600))
+        let card = scootui.draw.geom.Rect { x: roll(mut rng, width.to_u64()), y: roll(mut rng, height.to_u64()), w: 1 + roll(mut rng, 700), h: 1 + roll(mut rng, 600) }.clip(width, height)
+        // The words of a card are never lower than a few lines.
+        if card.h < scaled(scale, 60) { continue }
+        let w = Widths { tips: [0; 3], asks: [0; 3], does: [0; 3], cancel: scaled(scale, 50 + roll(mut rng, 60)), name: scaled(scale, 20 + roll(mut rng, 340)), line: scaled(scale, 14 + roll(mut rng, 8)) }
+        for i: u64 in 0..3 { w.tips[i] = scaled(scale, 40 + roll(mut rng, 80)); w.asks[i] = scaled(scale, 60 + roll(mut rng, 200)); w.does[i] = scaled(scale, 60 + roll(mut rng, 60)) }
+        let c = Corner { scale, w, width, height, inset: scaled(scale, INSET), left: roll(mut rng, 2) == 1, top: roll(mut rng, 2) == 1 }
+        let chip = roll(mut rng, 4) > 0
+        c.lay(.Some(card), chip)
+        if !c.shown { counts[3] += 1; continue }
+        counts[0] += 1
+        if c.chip_shown { counts[1] += 1 }
+        if !c.names { counts[4] += 1 }
+        if c.worth(chip) == 3 { counts[2] += 1 }
+        let wide = if c.chip_shown { c.chip_width(w.name, roll(mut rng, 2) == 1) } else { 0 }
+        for asks in [Option<Power>.None, .Some(.Suspend), .Some(.Restart), .Some(.ShutDown)] {
+            for lines in 0..(if c.on_card { 1i64 } else { 3i64 }) {
+                let why = c.wrong(card, wide, asks, lines)
+                if why != "" { std.r#test.fail_msg("${why}: ${width}x${height} at ${scale}, card ${card.x},${card.y} ${card.w}x${card.h}, top ${c.top} left ${c.left}, ${asks.is_some()} ${lines}") }
+            }
+        }
+    }
+    for n in counts { assert n > 100 }
+}
+
+test "the list of sessions stays on the window" {
+    let rng = std.rand.seeded(6)
+    let lists: u64 = 0
+    for _ in 0..5_000 {
+        let (width, height) = (400 + rng.below(1600).to_i64(), 200 + rng.below(1200).to_i64())
+        let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 40 + rng.below(300).to_i64(), line: 17 }
+        let c = Corner { scale: 1.0, w, width, height, inset: 24, left: rng.below(2) == 1, top: rng.below(2) == 1 }
+        c.lay(.None, true)
+        if !c.chip_shown { continue }
+        let s = c.spots(c.chip_width(w.name, true), .None, 0)
+        let rows = c.rows_within(s.chip)
+        let list = c.list_at(s.chip, rows.to_i64(), c.listed)
+        if rows > 1 { assert list.y >= 0 && list.bottom() <= height; lists += 1 }
+        assert list.x >= 0 && list.right() <= width
+        for k in 0..rows { assert holds_all(list, c.list_row(list, k.to_i64())) }
+    }
+    assert lists > 1_000
+}

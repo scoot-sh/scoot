@@ -1,0 +1,190 @@
+/// What a screen reader is told of the login screen: a table of what is on it,
+/// made anew after each turn in which someone listens. A password is a number
+/// of characters there and no more.
+namespace greet
+
+priv const HEARD_APP: u16 = 0
+priv const WINDOW: u16 = 1
+priv const NAMED: u16 = 2
+priv const WHO: u16 = 3
+priv const EVERYONE: u16 = 4
+priv const PLAIN: u16 = 5
+priv const SECRET: u16 = 6
+priv const CAPS: u16 = 7
+priv const STATUS: u16 = 8
+priv const SESSION: u16 = 9
+priv const SESSIONS: u16 = 10
+/// Suspend, Restart and Shut down.
+priv const FIRST_BUTTON: u16 = 11
+priv const ASKS: u16 = 14
+priv const NO: u16 = 15
+priv const YES: u16 = 16
+priv const FIRST_SESSION: u16 = 17
+priv const FIRST_PERSON: u16 = 49
+priv const MOST_PEOPLE: u64 = 64
+/// And one for "Other…".
+priv const NODES: u64 = 114
+
+priv const TAKES: u64 = dbus.a11y.FOCUSABLE | dbus.a11y.USABLE
+priv const OPENS: u64 = TAKES | dbus.a11y.EXPANDABLE | dbus.a11y.HAS_POPUP
+
+struct Hears {
+    /// The way to a screen reader: one, once the screen was seen.
+    way: Vec<dbus.a11y.Bridge> = []
+    spoken: dbus.a11y.Spoken = dbus.a11y.Spoken.new()
+    /// What was refused, as it was said last.
+    refused: str = ""
+    words: Vec<u8> = []
+}
+
+fn Hears.begin(mut h: Hears) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
+    if h.way.len() > 0 { return }
+    let app = dbus.a11y.App { toolkit: "scootgreet", version: scootkit.version.VERSION.clone(), locale: scootui.keyboard.locale() }
+    h.way.push(dbus.a11y.Bridge.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", std.os.env("XDG_RUNTIME_DIR") ?? ""), NODES, app))
+}
+
+fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { if h.way.len() > 0 { h.way[0].turn(part == .Socket, part == .Watch, part == .Timer) } }
+
+fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+
+fn Hears.close(mut h: Hears) needs { std.os.Libc } { for w in mut h.way { w.close() } }
+
+/// Hands the keys on that were struck; `secret` when they go into a password.
+fn Greeter.hand_on(mut g: Greeter, secret: bool) {
+    while g.shell.next_struck() is .Some(k) {
+        if g.hears.way.len() > 0 { g.hears.way[0].key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, secret) }
+    }
+}
+
+/// Tells who listens what is on the screen now.
+fn Greeter.tell_reader(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    if g.hears.way.len() == 0 { return }
+    if g.hears.way[0].screen.wanted() {
+        g.show_people_to_reader()
+        g.show_card_to_reader()
+        g.show_corner_to_reader()
+        g.speak()
+        g.hears.way[0].commit()
+    }
+    g.hears.way[0].finish()
+    match g.hears.way[0].trouble() {
+        .None => {}
+        .Absent(why) => warn("screen reader: no session bus (${why}); waiting for one")
+        .Off(why) => warn("screen reader: off, ${why}: a screen reader cannot read this screen")
+    }
+}
+
+/// What the keyboard is on.
+priv fn Greeter.heard_at(g: Greeter) -> u16 {
+    if g.controls.open is .Confirm { sure, .. } { return if sure { YES } else { NO } }
+    match g.controls.at {
+        .People => if g.controls.open == .People { FIRST_PERSON + std.num.min(g.controls.people.chosen, MOST_PEOPLE).to_u16() } else { WHO }
+        .Sessions => if g.controls.open == .Sessions && g.controls.sessions.chosen < MOST_SESSIONS { FIRST_SESSION + g.controls.sessions.chosen.to_u16() } else { SESSION }
+        .Button(p) => FIRST_BUTTON + p.at().to_u16()
+        .Field => if g.flow.field() == .Hidden { SECRET } else { PLAIN }
+    }
+}
+
+/// Puts `id` in the table, and that it has the keyboard if it does.
+priv fn Greeter.heard(mut g: Greeter, id: u16, role: u32, parent: u16, shown: bool, states: u64, name: [u8]) {
+    let on = if g.heard_at() == id { dbus.a11y.FOCUSED } else { 0u64 }
+    g.hears.way[0].screen.next.put(id, role, parent, shown, states | on)
+    g.hears.way[0].screen.next.set_name(id, name)
+}
+
+priv fn unfolds(open: bool) -> u64 { OPENS | if open { dbus.a11y.EXPANDED } else { dbus.a11y.COLLAPSED } }
+
+priv fn picks(chosen: bool) -> u64 { TAKES | dbus.a11y.SELECTABLE | if chosen { dbus.a11y.SELECTED } else { 0u64 } }
+
+/// Their name, and the login that tells them apart where names do not.
+priv fn Listed.say(l: Listed, mut out: Vec<u8>) {
+    out.push_str(l.title)
+    if l.line != "" {
+        out.push_str(" (")
+        out.push_str(l.line)
+        out.push_byte(')')
+    }
+}
+
+priv fn Greeter.show_people_to_reader(mut g: Greeter) {
+    let words: Vec<u8> = []
+    std.mem.swap(mut words, mut g.hears.words)
+    let n = g.trim.called.len()
+    let open = g.controls.open == .People
+    words.clear()
+    words.push_str("User ")
+    if g.controls.person < n { g.trim.called[g.controls.person].say(mut words) } else { words.push_str(OTHER) }
+    g.heard(WHO, dbus.a11y.COMBO_BOX, WINDOW, g.lists_people(), unfolds(open), words)
+    g.heard(EVERYONE, dbus.a11y.LIST_BOX, WHO, open, dbus.a11y.USABLE, "Users")
+    let cursor = if open { g.controls.people.chosen } else { g.controls.person }
+    for i in 0..MOST_PEOPLE + 1 {
+        words.clear()
+        if i < n { g.trim.called[i].say(mut words) } else if i == n { words.push_str(OTHER) }
+        g.heard(FIRST_PERSON + i.to_u16(), dbus.a11y.LIST_ITEM, EVERYONE, i <= n, picks(i == cursor), words)
+    }
+    std.mem.swap(mut words, mut g.hears.words)
+}
+
+/// What is asked for, as a name.
+priv fn asked_for(prompt: str) -> str {
+    let s = std.text.trim(prompt).clone()
+    while s.ends_with(":") { s = s[..s.len() - 1].clone() }
+    s = std.text.trim(s).clone()
+    if s == "" { "Password" } else { s }
+}
+
+priv fn Greeter.show_card_to_reader(mut g: Greeter) {
+    g.heard(HEARD_APP, dbus.a11y.APPLICATION_ROLE, dbus.a11y.NO_PARENT, true, 0, "scootgreet")
+    g.heard(WINDOW, dbus.a11y.FRAME, HEARD_APP, true, dbus.a11y.ACTIVE | dbus.a11y.USABLE, "Login")
+    g.heard(NAMED, dbus.a11y.HEADING, WINDOW, g.card.name != "", dbus.a11y.USABLE, g.card.name)
+    let hidden = g.flow.field() == .Hidden
+    let states = TAKES | dbus.a11y.SINGLE_LINE | if g.flow.is_open() { dbus.a11y.EDITABLE } else { 0u64 }
+    let name = asked_for(g.flow.prompt())
+    let (field, other) = if hidden { (SECRET, PLAIN) } else { (PLAIN, SECRET) }
+    // The one that is not there keeps its last name.
+    g.heard(field, if hidden { dbus.a11y.PASSWORD_TEXT } else { dbus.a11y.ENTRY }, WINDOW, true, states, name)
+    g.hears.way[0].screen.next.put(other, if hidden { dbus.a11y.ENTRY } else { dbus.a11y.PASSWORD_TEXT }, WINDOW, false, states)
+    g.hears.way[0].screen.next.set_no_text(other)
+    let m = g.flow.mask()
+    if hidden { g.hears.way[0].screen.next.set_masked(SECRET, m.chars, m.caret, m.all) } else { g.hears.way[0].screen.next.set_text(PLAIN, if g.flow.field() == .Name { g.flow.name.view() } else { g.flow.shown.view() }, m.caret, m.all) }
+
+    let tone = scootui.draw.aloud.row(g.card.row, g.kit.says, mut g.hears.words)
+    let none: [u8] = b""
+    g.hears.way[0].screen.next.set_about(field, if tone.hint { g.hears.words.view_of() } else { none })
+    g.heard(CAPS, dbus.a11y.LABEL, WINDOW, g.card.caps_lock, dbus.a11y.USABLE, dbus.a11y.CAPS_LOCK_ON)
+    if tone.hint { g.hears.words.clear() }
+    let words: Vec<u8> = []
+    std.mem.swap(mut words, mut g.hears.words)
+    g.heard(STATUS, dbus.a11y.STATUS_BAR, WINDOW, words.len() > 0, dbus.a11y.USABLE, words)
+    std.mem.swap(mut words, mut g.hears.words)
+    g.hears.spoken.row(mut g.hears.way[0].screen, STATUS, g.hears.words, tone.urgent, tone.counts)
+}
+
+priv fn Greeter.show_corner_to_reader(mut g: Greeter) {
+    let asks: Option<Power> = if g.controls.open is .Confirm { power, .. } { .Some(power) } else { .None }
+    let open = g.controls.open == .Sessions
+    let name = if g.trim.sessions.len() == 0 { g.session_name() } else { "Session ${g.session_name()}" }
+    g.heard(SESSION, dbus.a11y.COMBO_BOX, WINDOW, g.controls.has_sessions && asks is .None, unfolds(open), name)
+    g.heard(SESSIONS, dbus.a11y.LIST_BOX, SESSION, open, dbus.a11y.USABLE, "Sessions")
+    let cursor = if open { g.controls.sessions.chosen } else { g.controls.session }
+    for i in 0..MOST_SESSIONS {
+        let there = i < g.trim.sessions.len()
+        let one = if there { g.trim.sessions[i].clone() } else { "" }
+        g.heard(FIRST_SESSION + i.to_u16(), dbus.a11y.LIST_ITEM, SESSIONS, there, picks(i == cursor), one)
+    }
+    let shown = g.powers.link.len() > 0 && g.trim.shows_corner()
+    for p in POWERS { g.heard(FIRST_BUTTON + p.at().to_u16(), dbus.a11y.PUSH_BUTTON, WINDOW, shown && asks is .None, if g.controls.can[p.at()] { TAKES } else { dbus.a11y.FOCUSABLE }, p.label()) }
+    let (question, does) = if asks is .Some(p) { (p.question(), p.label()) } else { ("", "") }
+    g.heard(ASKS, dbus.a11y.DIALOG, WINDOW, shown && asks is .Some(_), dbus.a11y.MODAL | dbus.a11y.USABLE, question)
+    g.heard(NO, dbus.a11y.PUSH_BUTTON, ASKS, true, TAKES, "Cancel")
+    g.heard(YES, dbus.a11y.PUSH_BUTTON, ASKS, true, TAKES, does)
+}
+
+/// Says what no change of the table says: a refusal, and Caps Lock.
+priv fn Greeter.speak(mut g: Greeter) {
+    if g.powers.refused != g.hears.refused {
+        if g.powers.refused != "" { g.hears.way[0].screen.announce(g.heard_at(), g.powers.refused, .Assertive) }
+        g.hears.refused = g.powers.refused.clone()
+    }
+    g.hears.spoken.caps(mut g.hears.way[0].screen, CAPS, g.card.caps_lock)
+}

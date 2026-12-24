@@ -2,6 +2,6 @@
 Package {
     name: "lock_probe"
     entry: "lock_probe.main"
-    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "recv", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "xkb_*", "mlock", "madvise", "setrlimit", "getuid", "getpwuid_r", "fcntl"] }
-    deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../scootui" }, allow_ffi: true }, Dep { name: "scootlock", source: .Path { path: "../../scootlock" }, allow_ffi: true }]
+    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "connect", "mmap", "munmap", "memcpy", "send", "recv", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "xkb_*", "mlock", "madvise", "setrlimit", "getuid", "getpwuid_r", "fcntl"] }
+    deps: [Dep { name: "scoot_dbus", source: .Path { path: "../../scoot-dbus" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../../scootui" }, allow_ffi: true }, Dep { name: "scootlock", source: .Path { path: "../../scootlock" }, allow_ffi: true }]
 }

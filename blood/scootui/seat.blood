@@ -72,9 +72,11 @@ priv fn keyboard_event(mut sh: Shell, e: scootkit.wire.Event) needs { std.os.Lib
             if sh.unread.file >= 0 { read_keymap(mut sh) }
             if state == 0 {
                 sh.repeat.release(code)
+                if sh.wants.struck { strike(mut sh, code, sh.keyboard.keysym(code), false) }
             } else if state == 1 || state == 2 {
                 if state == 1 { sh.repeat.press(code, sh.keyboard.repeats(code), std.sys.Clock.now()) }
                 let keysym = sh.keyboard.press(code, state == 2)
+                strike(mut sh, code, keysym, true)
                 if keysym != 0 { sh.news.push(.Key { keysym, held: state == 2 }) }
             }
             sh.wire.scrub()

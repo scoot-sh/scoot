@@ -1,0 +1,39 @@
+/// What the login screen owes the supervisor that started it: a sign of life now
+/// and then, and an end when the supervisor's cage ends.
+namespace greet
+
+const HERE: [u8] = b"+"
+const SIGNED_IN: [u8] = b"S"
+/// Three of these fit in the time after which it is taken for hung.
+const BEAT: u64 = 30_000_000_000
+const ALIVE: str = "SCOOTGREET_ALIVE_FD"
+
+/// The descriptor signs go to, -1 without a supervisor.
+fn supervisor_line() -> i32 needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let value = std.os.env(ALIVE) ?? { return -1 }
+    let fd = pid(value)
+    let why = if fd <= 0 { "is not a file descriptor" } else if fd <= 2 { "names a standard stream" } else {
+        try { let _ = std.os.Libc.fcntl(fd, 2, 1i32)?; "" } catch { std.os.Errno { code } => worded(std.os.Errno { code }) }
+    }
+    if why == "" { return fd }
+    warn("${ALIVE} ${why}; going on without it")
+    -1
+}
+
+/// A positive number, or 0.
+fn pid(text: str) -> i32 {
+    let n: i64 = 0
+    for c in std.bytes.of_str(text) {
+        if c < '0' || c > '9' { return 0 }
+        n = n * 10 + (c - '0').to_i64()
+        if n > 0x7fff_ffff { return 0 }
+    }
+    n.to_i32()
+}
+
+/// Has the kernel end this when its parent ends. False if the parent is gone.
+fn stay_with_parent() -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let parent = scootkit.sys.Sys.getppid()
+    try { let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0)? } catch { std.os.Errno { code } => warn("staying when cage goes (${worded(std.os.Errno { code })}); going on") }
+    scootkit.sys.Sys.getppid() == parent
+}

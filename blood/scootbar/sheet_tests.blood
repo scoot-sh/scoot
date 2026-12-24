@@ -1,0 +1,102 @@
+/// What popups show, against what their modules can be asked for.
+namespace scootbar.sheet
+
+/// All a module's popup can hold, each filled by the module's own code.
+priv fn everything() -> Vec<(scootbar.module.Module, Sheet)> {
+    let out: Vec<(scootbar.module.Module, Sheet)> = []
+    let loud = scootbar.volume.Volume.off()
+    loud.talk.shown = true
+    loud.talk.device.name = b"sink".to_vec()
+    loud.talk.device.level = 32768
+    let s = Sheet {}
+    loud.sheet(mut s)
+    out.push((.Volume, move s))
+    let quiet = Sheet {}
+    loud.talk.device.muted = true
+    loud.talk.device.description = b"Speakers".to_vec()
+    loud.sheet(mut quiet)
+    out.push((.Microphone, move quiet))
+    let air = scootbar.network.Network.off()
+    for (name, signal, ours) in [("One", -50i64, false), ("", -50, false), ("Two\n", -80, true)] { air.nets.heard.push(scootbar.netlink.Heard { ssid: std.bytes.of_str(name), signal: .Some(signal), ours }) }
+    let nets = Sheet {}
+    air.sheet(scootbar.network.Settings { wifi: [97, 98, 99, 100] }, mut nets)
+    out.push((.Network, move nets))
+    let menu = scootbar.power.Menu.new()
+    menu.armed = .Some(scootbar.power.REBOOT)
+    menu.can[0] = .No
+    menu.error = "no"
+    let rows = Sheet {}
+    menu.sheet(scootbar.power.Settings { commands: [["l"], [], [], [], []], icons: [0, 76, 0, 82, 0] }, true, mut rows)
+    out.push((.Power, move rows))
+    let tray = scootbar.tray_menu.Menu { open: true }
+    tray.rows = [scootbar.tray_menu.Row { id: 1, level: 1, label: b"More".to_vec(), submenu: true }, scootbar.tray_menu.Row { id: 5, level: 2, label: b"Deep".to_vec() }, scootbar.tray_menu.Row { id: 2, level: 1, separator: true }, scootbar.tray_menu.Row { id: 3, level: 1, label: b"Quit".to_vec() }]
+    let top = Sheet {}
+    tray.sheet(mut top)
+    out.push((.Tray, move top))
+    tray.trail = [1]
+    let deep = Sheet {}
+    tray.sheet(mut deep)
+    out.push((.Tray, move deep))
+    out
+}
+
+priv fn told(s: Sheet) -> str {
+    let out = ""
+    for i in 0..s.rows.len() {
+        out.push(s.text(i).to_str() ?? "?")
+        match s.rows[i].does {
+            .Nothing => {}
+            .Slide { value, most } => out.push("<${value}/${most}>")
+            .Press { deed, arg, closes } => out.push("{${deed.name()} ${arg ?? -1}${if closes { " closes" } else { "" }}}")
+        }
+        out.push(match s.rows[i].face { .Plain => "|", .Chosen => " chosen|", .Danger => " danger|" })
+    }
+    out
+}
+
+test "each popup shows what its module knows" {
+    let all: Vec<str> = []
+    for (_, s) in everything() { all.push(told(s)) }
+    assert all[0] == "sink  50%|<50/100>|Mute{toggle-mute -1}|"
+    assert all[1] == "Speakers  50%|<50/100>|Unmute{toggle-mute -1}|"
+    assert all[2] == "d One{connect 0 closes}|a Two\u{fffd}{connect 1 closes} chosen|"
+    assert all[3] == "no|Lock{lock -1 closes}|L Log out{logout -1}|R Restart? Click again{reboot -1 closes} danger|Shut down{poweroff -1}|"
+    assert all[4] == "More >{menu-drill 1}||Quit{menu-select 3 closes}|"
+    assert all[5] == "< Back{menu-back -1}|Deep{menu-select 5 closes}|"
+}
+
+test "whatever a row does, a client can ask for as well" {
+    for (m, s) in everything() {
+        for r in s.rows {
+            match r.does {
+                .Nothing => {}
+                .Slide { .. } => assert m.takes(Deed.Set.name()) == Option<bool>.Some(true)
+                .Press { deed, arg, .. } => assert m.takes(deed.name()) == Option<bool>.Some(arg is .Some(_))
+            }
+        }
+    }
+}
+
+test "words and rows are bounded, and cut between letters" {
+    verify.property(seed: 11, trials: 300) { mut t =>
+        let s = Sheet {}
+        for _ in 0..t.uint_span(0, 24) {
+            for _ in 0..t.pick(120) { s.words.push_str(if t.pick(3) == 0 { "\u{20ac}" } else { "a" }) }
+            s.press(.ToggleMute, .None, false, .Plain)
+        }
+        let at: u64 = 0
+        for i in 0..s.rows.len() {
+            if s.rows[i].from != at || s.rows[i].to < at || (s.text(i).to_str() ?? "?") == "?" { return false }
+            at = s.rows[i].to
+        }
+        s.rows.len() <= MAX_ROWS && s.words.len() == at && at <= MAX_WORDS
+    }
+}
+
+test "numbers are written as they are" {
+    for n in [0i64, 7, 10, 99, 100, 4_294_967_295] {
+        let s = Sheet {}
+        s.number(n)
+        assert (s.words.to_str() ?? "") == "${n}"
+    }
+}

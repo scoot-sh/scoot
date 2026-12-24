@@ -1,0 +1,506 @@
+/// The surfaces of popups, tooltips and toasts: made on the bar's own, drawn only
+/// when they would look different, and let go with all their memory. What opens or
+/// closes them is decided elsewhere (`popups.blood`).
+namespace scootbar.pops
+
+/// The longest side a popup may have, in logical pixels.
+const MOST: i64 = 8192
+
+/// Why something is not shown.
+pub struct Unshown { pub why: str }
+
+/// The objects one is made of.
+@derive(Copy, Eq)
+pub enum Part {
+    /// What popups are made from, shared by all.
+    Shell
+    Face
+    Role
+    Popup
+    Keyboard
+    Frame
+    Buffer
+}
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// A module's popup: one at a time, with the pointer's and the keys' ear.
+    Menu
+    Tip
+    Toast
+}
+
+/// All that says where one is and how it looks, but for what is in it.
+@derive(Copy, Eq)
+pub struct Order {
+    pub kind: Kind
+    pub output: u32
+    pub module: Option<scootbar.module.Module> = .None
+    /// The bar's layer surface.
+    pub layer: u32
+    /// Where on that it comes from, in logical pixels.
+    pub anchor: scootbar.region.Area
+    pub bottom: bool
+    /// In 120ths; `fine` if a viewport fits the pixels to the surface.
+    pub scale: i64
+    pub fine: bool
+    pub letters: i64
+    pub dress: scootbar.sheet_paint.Dress
+}
+
+/// What the screen or a buffer shows of one; `look` 0 is nothing yet.
+@derive(Copy)
+priv struct Shown {
+    look: u32 = 0
+    rows: [u32; 16] = [0; 16]
+    hand: scootbar.sheet_hand.Hand = scootbar.sheet_hand.Hand {}
+    y: i64 = 0
+}
+
+priv fn Shown.whole(s: Shown, t: Shown) -> bool { s.look != t.look || s.y != t.y || s.hand.scroll != t.hand.scroll }
+
+priv fn Shown.row(s: Shown, t: Shown, i: u64) -> bool {
+    let me: Option<u64> = .Some(i)
+    s.rows[i] != t.rows[i] || (s.hand.on == me) != (t.hand.on == me) || (s.hand.pressed() == me) != (t.hand.pressed() == me) || s.hand.value(i, -1) != t.hand.value(i, -1)
+}
+
+@derive(Copy)
+priv struct Buffer {
+    id: u32 = 0
+    shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
+    busy: bool = false
+    shown: Shown = Shown {}
+}
+
+pub struct Pop {
+    /// Its own, never given again: how its objects are told from another's.
+    pub num: u32
+    pub order: Order
+    /// The press it was opened by.
+    pub serial: Option<u32>
+    pub sheet: scootbar.sheet.Sheet
+    pub canvas: scootbar.sheet_paint.Canvas
+    pub hand: scootbar.sheet_hand.Hand = scootbar.sheet_hand.Hand {}
+    pub life: scootbar.slide.Life = .New
+    /// Of its module, when `sheet` was filled.
+    pub mark: u64 = 0
+    /// When a toast's time is up.
+    pub until: u64 = 0
+    pub surface: u32 = 0
+    /// Where the pointer is, in 256ths of a logical pixel, while it is on it.
+    pub pointer: Option<(i64, i64)> = .None
+    priv role: u32 = 0
+    priv popup: u32 = 0
+    priv viewport: u32 = 0
+    priv keyboard: u32 = 0
+    /// Logical: what was asked for, and what the compositor said.
+    priv size: (i64, i64)
+    priv told: (i64, i64)
+    /// It may have a buffer.
+    priv ready: bool = false
+    /// A frame is asked for and has not come.
+    priv waits: bool = false
+    pub dirty: bool = true
+    /// As the last commit left it, and as it is to be.
+    priv seen: Shown = Shown {}
+    priv now: Shown = Shown { look: 1 }
+    priv buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
+    priv clicks: Vec<scootbar.region.Area> = []
+}
+
+/// What a toast tells.
+@derive(Copy, Eq)
+pub struct Toast {
+    pub label: scootbar.toast.Label
+    pub value: i64
+    pub most: i64
+    pub muted: bool
+}
+
+/// What an action asks to be shown.
+@derive(Copy, Eq)
+pub enum Wish { Nothing, Popup, TrayMenu }
+
+pub struct Pops {
+    /// At most one of each kind. No memory while there is none.
+    pub all: Vec<Pop> = []
+    pub hover: scootbar.tip.Hover = scootbar.tip.Hover {}
+    pub toast: Option<Toast> = .None
+    pub wish: Wish = .Nothing
+    priv shell: u32 = 0
+    /// The seat has a keyboard, and what version it is.
+    pub typing: bool = false
+    pub seat_version: u32 = 0
+    /// The last press or release.
+    pub serial: u32 = 0
+    /// Something happened that may change what is shown.
+    pub stale: bool = false
+    /// The settings changed since anything was drawn.
+    pub undressed: bool = false
+    /// What the pointer is on, and the same if that has a tooltip.
+    pub rest: Option<scootbar.tip.Spot> = .None
+    pub tipped: Option<scootbar.tip.Spot> = .None
+    /// Filled anew to see if anything changed.
+    pub spare: scootbar.sheet.Sheet = scootbar.sheet.Sheet {}
+    priv areas: Vec<scootbar.region.Area> = []
+    priv brush: scootbar.sheet_paint.Brush = scootbar.sheet_paint.Brush.new()
+    priv nums: u32 = 0
+    /// When each kind of complaint was last made, and how many since.
+    pub said: [(u64, u64); 4]
+}
+
+pub fn Pops.new(delay_ms: i64) -> Pops { Pops { hover: scootbar.tip.Hover { delay_ms }, said: [(0, 0); 4] } }
+
+pub fn Pops.at(p: Pops, kind: Kind) -> Option<u64> { p.all.find_index { x => x.order.kind == kind } }
+
+/// The room a surface has around its card, in device pixels: for the shadow, and
+/// for the way it slides.
+priv fn Order.room(o: Order) -> scootbar.chrome.Room {
+    let cast = scootbar.chrome.scaled(o.dress.cast, o.scale)
+    let way = if o.dress.timing.active() { scootbar.layout.device(scootbar.slide.ROOM, o.scale) } else { 0 }
+    if cast.alpha == 0 { return scootbar.chrome.Room { top: way, right: way, bottom: way, left: way } }
+    scootbar.chrome.Room { top: std.num.max(cast.blur - cast.down, 0) + way, right: cast.blur + way, bottom: std.num.max(cast.blur + cast.down, 0) + way, left: cast.blur + way }
+}
+
+/// The pixel lengths of padding and frame.
+pub fn Order.pad(o: Order) -> i64 { scootbar.layout.device(o.dress.padding, o.scale) }
+
+pub fn Order.frame(o: Order) -> i64 { scootbar.layout.device(1, o.scale) }
+
+pub fn Order.em(o: Order) -> f32 { (o.letters * o.scale).to_f32() / 120.0 }
+
+pub fn Order.plan(o: Order, s: scootbar.sheet.Sheet, t: scootkit.font.Text) -> scootbar.sheet_plan.Plan {
+    if o.kind == .Tip { scootbar.sheet_plan.of_tip(s, t, o.em(), o.pad(), o.frame()) } else { scootbar.sheet_plan.of(s, t, o.em(), o.pad(), o.frame()) }
+}
+
+/// The surface `plan` needs, in logical pixels.
+pub fn Order.asks(o: Order, plan: scootbar.sheet_plan.Plan) -> (i64, i64) {
+    let room = o.room()
+    (o.logical(plan.width + room.left + room.right), o.logical(plan.height + room.top + room.bottom))
+}
+
+priv fn Order.logical(o: Order, pixels: i64) -> i64 { std.num.max(std.num.min((pixels * 120 + o.scale - 1) / o.scale, MOST), 1) }
+
+/// The canvas on a surface of `size`, whose card takes all there is.
+priv fn Order.canvas(o: Order, plan: scootbar.sheet_plan.Plan, size: (i64, i64)) -> scootbar.sheet_paint.Canvas {
+    let room = o.room()
+    let (width, height) = (scootbar.layout.device(size.0, o.scale), scootbar.layout.device(size.1, o.scale))
+    let p = plan
+    p.width = std.num.max(width - room.left - room.right, 1)
+    p.height = std.num.max(height - room.top - room.bottom, 1)
+    let radius = std.num.min(scootbar.layout.device(o.dress.radius, o.scale), std.num.min(p.width / 2, p.height / 2))
+    scootbar.sheet_paint.Canvas { width, height, x: room.left, y: room.top, plan: p, radius, cast: scootbar.chrome.scaled(o.dress.cast, o.scale), letters: o.letters * o.scale }
+}
+
+/// Whether anything shows through it somewhere.
+fn Pop.clear(p: Pop) -> bool { p.canvas.radius > 0 || p.canvas.cast.alpha > 0 || p.order.dress.alpha < 255 || p.order.dress.timing.active() }
+
+/// Opens one. `serial` is the press that asked for it, by which it gets all
+/// presses and keys until it closes.
+pub fn Pops.open(mut p: Pops, mut l: scootbar.link.Link, o: Order, move sheet: scootbar.sheet.Sheet, t: scootkit.font.Text, serial: Option<u32>) {
+    if p.shell == 0 { p.shell = l.bind_shell(l.shell_name ?? 0) }
+    p.nums += 1
+    let plan = o.plan(sheet, t)
+    let size = o.asks(plan)
+    let x = Pop { num: p.nums, order: o, serial, canvas: o.canvas(plan, size), size, told: size, sheet }
+    x.surface = l.make(l.compositor, 0, .Pop(.Face), x.num, 0)
+    if o.fine { x.viewport = l.make(l.viewporter, 1, .Other, 0, x.surface) }
+    let place = l.make(p.shell, 1, .Other, 0, 0)
+    l.wire.begin(place, 1)
+    for side in [size.0, size.1] { l.wire.int(side) }
+    l.wire.end()
+    l.wire.begin(place, 2)
+    for side in [o.anchor.x, o.anchor.y, o.anchor.width, o.anchor.height] { l.wire.int(side) }
+    l.wire.end()
+    // Away from the bar; along it if it does not fit, or on its other side.
+    for request: u32 in 3..5 {
+        l.wire.begin(place, request)
+        l.wire.uint(if o.bottom { 1 } else { 2 })
+        l.wire.end()
+    }
+    l.wire.begin(place, 5)
+    l.wire.uint(1 | 8)
+    l.wire.end()
+    x.role = l.make(p.shell, 2, .Pop(.Role), x.num, x.surface)
+    x.popup = l.id(.Pop(.Popup), x.num)
+    l.wire.begin(x.role, 2)
+    for id in [x.popup, 0, place] { l.wire.uint(id) }
+    l.wire.end()
+    l.wire.begin(o.layer, 5)
+    l.wire.uint(x.popup)
+    l.wire.end()
+    l.drop(place, 0)
+    if o.kind != .Menu { l.region(x.surface, 5, []) }
+    if serial is .Some(press) && l.seat != 0 {
+        l.wire.begin(x.popup, 1)
+        l.wire.uint(l.seat)
+        l.wire.uint(press)
+        l.wire.end()
+        if p.typing { x.keyboard = l.make(l.seat, 1, .Pop(.Keyboard), x.num, 0) }
+    }
+    x.touch(mut l, mut p.areas)
+    l.wire.call(x.surface, 6)
+    p.all.push(x)
+}
+
+/// Says where the card takes clicks: not its shadow, nor its corners.
+priv fn Pop.touch(mut x: Pop, mut l: scootbar.link.Link, mut areas: Vec<scootbar.region.Area>) {
+    if x.order.kind != .Menu || !x.clear() { return }
+    let (scale, c) = (x.order.scale, x.canvas)
+    let (left, top) = (c.x * 120 / scale, x.now.y * 120 / scale)
+    let (right, bottom) = (((c.x + c.plan.width) * 120 + scale - 1) / scale, ((x.now.y + c.plan.height) * 120 + scale - 1) / scale)
+    areas.clear()
+    scootbar.region.add_rounded(scootbar.region.Area { x: left, y: top, width: right - left, height: bottom - top }, x.order.dress.radius, mut areas)
+    if areas == x.clicks { return }
+    std.mem.swap(mut areas, mut x.clicks)
+    l.region(x.surface, 5, x.clicks)
+}
+
+/// Closes the one of `kind`, if it is open.
+pub fn Pops.close(mut p: Pops, mut l: scootbar.link.Link, kind: Kind) needs { scootkit.sys.Sys } {
+    let .Some(i) = p.at(kind) else { return }
+    let .Some(x) = p.all.try_remove(i) else { return }
+    if x.keyboard != 0 { if p.seat_version >= 3 { l.drop(x.keyboard, 0) } else { l.turn(x.keyboard, .Dead) } }
+    // The role goes before the surface that has it.
+    l.drop(x.popup, 0)
+    l.drop(x.role, 0)
+    l.drop(x.viewport, 0)
+    l.drop(x.surface, 0)
+    x.forget(mut l)
+    if kind == .Toast { p.toast = .None }
+    if p.all.len() > 0 { return }
+    p.all = []
+    p.spare = scootbar.sheet.Sheet {}
+    p.areas = []
+    p.brush = scootbar.sheet_paint.Brush.new()
+}
+
+/// Lets its buffers go.
+priv fn Pop.forget(mut x: Pop, mut l: scootbar.link.Link) needs { scootkit.sys.Sys } {
+    for b in mut x.buffers {
+        if b.id != 0 {
+            l.drop(b.id, 0)
+            b.shared.unmap()
+        }
+        b = Buffer {}
+    }
+}
+
+pub fn Pops.close_all(mut p: Pops, mut l: scootbar.link.Link) needs { scootkit.sys.Sys } { for kind in [Kind.Menu, Kind.Tip, Kind.Toast] { p.close(mut l, kind) } }
+
+/// Closes those of `output`, whose bar goes. With a popup goes all.
+pub fn Pops.leave(mut p: Pops, mut l: scootbar.link.Link, output: u32) needs { scootkit.sys.Sys } {
+    for kind in [Kind.Menu, Kind.Tip, Kind.Toast] {
+        let .Some(i) = p.at(kind) else { continue }
+        if p.all[i].order.output == output { if kind == .Menu { p.close_all(mut l) } else { p.close(mut l, kind) } }
+    }
+}
+
+/// What an event asks of the bar.
+@derive(Copy, Eq)
+pub enum Said {
+    Nothing
+    /// The compositor closed it.
+    Over(Kind)
+    /// A key went down.
+    Key(u32)
+}
+
+/// Hears event `e` of `part` of the one numbered `num`.
+pub fn Pops.event(mut p: Pops, mut l: scootbar.link.Link, part: Part, num: u32, e: scootkit.wire.Event) -> Said {
+    if part == .Shell {
+        if e.opcode == 0 {
+            l.wire.begin(e.object, 3)
+            l.wire.uint(l.wire.word(e, 0))
+            l.wire.end()
+        }
+        return .Nothing
+    }
+    let .Some(i) = p.all.find_index({ x => x.num == num }) else { return .Nothing }
+    match part {
+        .Role => if e.opcode == 0 {
+            l.wire.begin(e.object, 4)
+            l.wire.uint(l.wire.word(e, 0))
+            l.wire.end()
+            p.all[i].configured()
+        }
+        .Popup => {
+            if e.opcode == 1 { return .Over(p.all[i].order.kind) }
+            if e.opcode == 0 { p.all[i].told = (l.wire.word(e, 2).to_i32().to_i64(), l.wire.word(e, 3).to_i32().to_i64()) }
+        }
+        .Keyboard => if e.opcode == 3 && l.wire.word(e, 3) == 1 { return .Key(l.wire.word(e, 2)) }
+        .Frame => {
+            p.all[i].waits = false
+            // The last frame may have been short of where it ends.
+            if p.all[i].life.moves() { p.all[i].dirty = true }
+        }
+        .Buffer => for b in mut p.all[i].buffers { if b.id == e.object { b.busy = false } }
+        .Shell | .Face => {}
+    }
+    .Nothing
+}
+
+/// The compositor gave it its place. The size it was given counts once.
+priv fn Pop.configured(mut x: Pop) {
+    if x.ready { return }
+    x.ready = true
+    let (width, height) = x.told
+    if x.told == x.size || width < 1 || height < 1 || width > MOST || height > MOST { return }
+    x.size = x.told
+    let plan = x.canvas.plan
+    x.canvas = x.order.canvas(plan, x.size)
+}
+
+/// Where the pointer is on the card, in device pixels.
+pub fn Pop.spot(x: Pop) -> (i64, i64) {
+    let (px, py) = x.pointer ?? (0, 0)
+    (px * x.order.scale / 30_720 - x.canvas.x, py * x.order.scale / 30_720 - x.seen.y)
+}
+
+/// A toast's time is up.
+pub fn Pop.leave(mut x: Pop, now: u64) {
+    let timing = x.order.dress.timing
+    let life = x.life.leave(timing, now).at(timing, now)
+    if life == x.life { return }
+    x.life = life
+    x.dirty = true
+}
+
+/// When a toast is to be looked at again.
+pub fn Pop.ends(x: Pop) -> u64 { if x.life is .Going(start) { start + x.order.dress.timing.ms.to_u64() * 1_000_000 } else { x.until } }
+
+/// It has `hand` done to it: something to draw if that is another.
+pub fn Pop.handle(mut x: Pop, hand: scootbar.sheet_hand.Hand) {
+    if hand == x.hand { return }
+    x.hand = hand
+    x.dirty = true
+}
+
+/// Takes `spare` for what it shows if it fits the surface as it is. False if a new
+/// one is needed.
+pub fn Pops.refill(mut p: Pops, i: u64, t: scootkit.font.Text) -> bool {
+    if p.spare.same(p.all[i].sheet) { return true }
+    let plan = p.all[i].order.plan(p.spare, t)
+    let asks = p.all[i].order.asks(plan)
+    let size = p.all[i].size
+    // A tooltip may be smaller than its surface; a popup is its surface.
+    if if p.all[i].order.kind == .Tip { asks.0 > size.0 || asks.1 > size.1 } else { asks != size } { return false }
+    p.all[i].take(mut p.spare, plan)
+    true
+}
+
+priv fn Pop.take(mut x: Pop, mut sheet: scootbar.sheet.Sheet, plan: scootbar.sheet_plan.Plan) {
+    let same = sheet.rows.len() == x.sheet.rows.len()
+    for k in 0..sheet.rows.len() { if !same || sheet.rows[k].does != x.sheet.rows[k].does || sheet.rows[k].face != x.sheet.rows[k].face || !sheet.text(k).eq(x.sheet.text(k)) { x.now.rows[k] += 1 } }
+    std.mem.swap(mut sheet, mut x.sheet)
+    x.canvas = x.order.canvas(plan, x.size)
+    if !same { x.now.look += 1 }
+    x.hand.keep(x.sheet, x.canvas.plan)
+    x.dirty = true
+}
+
+/// Dresses it as `o` says, with `spare` on it. False if that takes a new surface.
+pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, t: scootkit.font.Text) -> bool needs { scootkit.sys.Sys } {
+    let plan = o.plan(p.spare, t)
+    let (asks, size, was) = (o.asks(plan), p.all[i].size, p.all[i].order)
+    let canvas = o.canvas(plan, size)
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
+    let clear = p.all[i].clear()
+    if o.dress.timing != was.dress.timing { p.all[i].life = .New }
+    p.all[i].order = o
+    p.all[i].take(mut p.spare, plan)
+    p.all[i].now.look += 1
+    // Its buffers have another format.
+    if p.all[i].clear() != clear { p.all[i].forget(mut l) }
+    true
+}
+
+/// Draws each that would look different, at `now`. Returns the one there is no
+/// memory for.
+pub fn Pops.draw(mut p: Pops, mut l: scootbar.link.Link, mut t: scootkit.font.Text, now: u64) -> Option<Kind> needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    for i in 0..p.all.len() {
+        if !p.all[i].dirty || !p.all[i].ready { continue }
+        if !p.all[i].draw(mut p.brush, mut p.areas, mut l, mut t, now)? { return .Some(p.all[i].order.kind) }
+    }
+    .None
+}
+
+/// False if there is no memory to draw in.
+priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: Vec<scootbar.region.Area>, mut l: scootbar.link.Link, mut t: scootkit.font.Text, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let timing = x.order.dress.timing
+    x.life = x.life.at(timing, now)
+    x.now.hand = x.hand
+    x.now.y = std.num.max(std.num.min(x.canvas.y + x.life.offset(timing, now, x.order.bottom, x.order.scale), x.canvas.height), 0)
+    let whole = x.now.whole(x.seen)
+    let some = whole
+    for k in 0..x.sheet.rows.len() { some = some || (x.now.row(x.seen, k) && x.visible(k)) }
+    if !some && !x.life.moves() {
+        x.dirty = false
+        return true
+    }
+    if !some {
+        // It has moved by less than a pixel: only the next frame is asked for.
+        x.dirty = false
+        if !x.waits {
+            let _ = l.make(x.surface, 3, .Pop(.Frame), x.num, 0)
+            x.waits = true
+            l.wire.call(x.surface, 6)
+        }
+        return true
+    }
+    let slot: u64 = if !x.buffers[0].busy { 0 } else if !x.buffers[1].busy { 1 } else { return true }
+    let c = x.canvas
+    if x.buffers[slot].id == 0 {
+        let (id, shared) = l.canvas(.Pop(.Buffer), x.num, c.width, c.height, if x.clear() { 0 } else { 1 })?
+        if id == 0 { return false }
+        x.buffers[slot] = Buffer { id, shared }
+    }
+    let b = x.buffers[slot]
+    if b.shown.whole(x.now) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, scootkit.tile.Span { lo: 0, hi: c.height }, b.shared) } else {
+        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) && x.visible(k) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.shared) } }
+    }
+    l.wire.begin(x.surface, 1)
+    for word in [b.id, 0, 0] { l.wire.uint(word) }
+    l.wire.end()
+    if x.seen.look == 0 { x.stretch(mut l) }
+    if whole { x.damage(mut l, scootkit.tile.Span { lo: 0, hi: c.height }) } else {
+        for k in 0..x.sheet.rows.len() { if x.seen.row(x.now, k) && x.visible(k) { x.damage(mut l, c.strip(k, x.now.y, x.hand.scroll)) } }
+    }
+    x.touch(mut l, mut areas)
+    if x.life.moves() && !x.waits {
+        let _ = l.make(x.surface, 3, .Pop(.Frame), x.num, 0)
+        x.waits = true
+    }
+    l.wire.call(x.surface, 6)
+    x.buffers[slot].busy = true
+    x.buffers[slot].shown = x.now
+    x.seen = x.now
+    x.dirty = false
+    true
+}
+
+/// Says how its pixels fill the surface.
+priv fn Pop.stretch(x: Pop, mut l: scootbar.link.Link) {
+    if x.viewport != 0 {
+        l.wire.begin(x.viewport, 2)
+        for side in [x.size.0, x.size.1] { l.wire.int(side) }
+        l.wire.end()
+    } else if x.order.scale != 120 {
+        l.wire.begin(x.surface, 8)
+        l.wire.int(x.order.scale / 120)
+        l.wire.end()
+    }
+}
+
+/// Whether any of row `k` is on the surface: not when it is scrolled away.
+priv fn Pop.visible(x: Pop, k: u64) -> bool {
+    let strip = x.canvas.strip(k, x.now.y, x.hand.scroll)
+    strip.hi > strip.lo
+}
+
+priv fn Pop.damage(x: Pop, mut l: scootbar.link.Link, rows: scootkit.tile.Span) {
+    l.wire.begin(x.surface, 9)
+    let sides: [i64; 4] = [0, rows.lo, x.canvas.width, rows.hi - rows.lo]
+    for side in sides { l.wire.int(side) }
+    l.wire.end()
+}

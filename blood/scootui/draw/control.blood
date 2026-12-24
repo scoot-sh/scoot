@@ -1,0 +1,148 @@
+/// Buttons over a picture: round ones with a shape, ones with words, the name
+/// that shows by a round one, and the ring around what has the keyboard.
+namespace scootui.draw.control
+
+@derive(Copy, Eq)
+pub enum State { Rest, Hover, Pressed, Off }
+
+/// How much of the ink is mixed into a button's color.
+priv fn State.step(s: State) -> u32 { match s { .Hover => HOVER, .Pressed => PRESSED, .Rest | .Off => 0 } }
+
+pub const HOVER: u32 = 20
+const PRESSED: u32 = 56
+pub const SELECTED: u32 = 46
+
+/// How buttons are painted at one scale.
+pub struct Paint {
+    pub look: scootui.draw.look.Look
+    pub dark: bool
+    pub scale: f32
+    pub shadow: scootui.draw.layer.Shadow
+    pub tip_shadow: scootui.draw.layer.Shadow
+}
+
+pub fn Paint.new(look: scootui.draw.look.Look, scale: f32) -> Paint {
+    let dark = scootui.draw.geom.Light.new().is_dark(look.background)
+    let scale = std.f32.clamp(scale, 1.0, 4.0)
+    let px = scootui.draw.shape.Pixels { scale }
+    Paint { look: look.clone(), dark, scale, shadow: contact(px, dark, px.of(SIDE) / 2), tip_shadow: contact(px, dark, px.of(TIP) / 2) }
+}
+
+/// The shadow of what lies close to the ground.
+pub fn contact(px: scootui.draw.shape.Pixels, dark: bool, radius: i64) -> scootui.draw.layer.Shadow { scootui.draw.layer.Shadow.new(px.of(8), px.of(2), if dark { 64 } else { 20 }, radius) }
+
+/// The shadow of a list that opened, higher up.
+pub fn Paint.raised(p: Paint, blur: i64, drop: i64, radius: i64) -> scootui.draw.layer.Shadow { scootui.draw.layer.Shadow.new(p.px(blur), p.px(drop), if p.dark { 89 } else { 31 }, radius) }
+
+pub fn Paint.px(p: Paint, n: i64) -> i64 { scootui.draw.shape.Pixels { scale: p.scale }.of(n) }
+
+/// A button's height, and a round one's width.
+pub const SIDE: i64 = 40
+priv const PAD: i64 = 18
+priv const WORDS: i64 = 14
+priv const GLYPH: i64 = 20
+priv const STROKE: f32 = 1.75
+pub const TIP: i64 = 24
+const TIP_GAP: i64 = 10
+const TIP_PAD: i64 = 10
+const TIP_WORDS: i64 = 12
+
+/// The words on controls.
+pub fn Paint.run(p: Paint, size: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em: p.px(size).to_f32(), weight: 500 } }
+
+priv fn faint(alpha: u32, off: bool) -> u32 { if off { alpha * 45 / 100 } else { alpha } }
+
+pub fn Paint.shade(p: Paint, mut on: scootui.draw.layer.Layer, s: scootui.draw.layer.Shadow, body: scootui.draw.layer.Rounded) {
+    on.shadow(s, body, scootui.draw.layer.solid(if p.dark { scootui.draw.geom.rgb(0, 0, 0) } else { p.look.foreground }))
+}
+
+pub fn Paint.alpha(p: Paint) -> u32 { if p.look.high_contrast { 240 } else { 204 } }
+
+/// The line around a control.
+pub fn Paint.line(p: Paint, mut on: scootui.draw.layer.Layer, body: scootui.draw.layer.Rounded, off: bool) {
+    on.stroke(body, std.num.max(p.px(1), 1), scootui.draw.layer.Ink { color: p.look.foreground, alpha: faint(if p.look.high_contrast { 77 } else { 26 }, off) })
+}
+
+/// A control's body: its color, its line, and light on its upper edge.
+pub fn Paint.plate(p: Paint, mut on: scootui.draw.layer.Layer, body: scootui.draw.layer.Rounded, fill: scootkit.tile.Color, alpha: u32, off: bool) {
+    on.fill(body, scootui.draw.layer.Ink { color: fill, alpha: faint(alpha, off) })
+    p.line(mut on, body, off)
+    if p.dark && !p.look.high_contrast { on.edge_light(body, scootui.draw.layer.Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: faint(15, off) }) }
+}
+
+/// The ring around what has the keyboard, with `gap` between them.
+pub fn Paint.ring(p: Paint, mut on: scootui.draw.layer.Layer, body: scootui.draw.layer.Rounded, gap: scootui.draw.layer.Ink) {
+    let (off, wide, halo) = (p.px(2), p.px(if p.look.high_contrast { 3 } else { 2 }), p.px(1))
+    on.stroke(body.grow(off), off, gap)
+    on.stroke(body.grow(off + wide), wide, scootui.draw.layer.solid(p.look.accent))
+    on.stroke(body.grow(off + wide + halo), halo, scootui.draw.layer.Ink { color: p.look.background, alpha: 153 })
+}
+
+/// How far a control's ring and shadow go: left, top, right, bottom.
+pub fn reach(scale: f32) -> [i64; 4] {
+    let px = scootui.draw.shape.Pixels { scale }
+    let ring = px.of(2) + px.of(3) + px.of(1)
+    let side = std.num.max(ring, px.of(8))
+    [side, std.num.max(ring, px.of(6)), side, std.num.max(ring, px.of(10))]
+}
+
+/// How wide the name of a round button is with the room around it.
+pub fn Paint.tip_width(p: Paint, mut text: scootui.draw.text.Text, label: str) -> i64 { std.num.max(text.measure(std.bytes.of_str(label), p.run(TIP_WORDS)) + 2 * p.px(TIP_PAD), p.px(TIP)) }
+
+/// Where a name `width` wide goes by the round button `at`, kept inside `span`
+/// if it fits.
+pub fn tip(scale: f32, width: i64, at: scootui.draw.geom.Rect, above: bool, span: (i64, i64)) -> scootui.draw.geom.Rect {
+    let px = scootui.draw.shape.Pixels { scale }
+    let (h, gap) = (px.of(TIP), px.of(TIP_GAP))
+    let x = at.x + at.w / 2 - width / 2
+    if width <= span.1 - span.0 { x = std.num.clamp(x, span.0, span.1 - width) }
+    scootui.draw.geom.Rect { x, y: if above { at.y - gap - h } else { at.bottom() + gap }, w: width, h }
+}
+
+/// A round button with a shape on it. One that is off keeps its shadow.
+pub fn Paint.round(p: Paint, mut on: scootui.draw.layer.Layer, glyph: scootui.draw.glyph.Glyph, state: State, still: bool, at: scootui.draw.geom.Rect) {
+    let body = scootui.draw.layer.rounded(at, at.w / 2)
+    let off = state == .Off
+    p.shade(mut on, p.shadow, body)
+    p.plate(mut on, body, scootui.draw.geom.mix(p.look.surface, p.look.foreground, state.step()), p.alpha(), off)
+    let pressed: f32 = if state == .Pressed && !still { 0.96 } else { 1.0 }
+    let side = std.num.min(p.px(GLYPH), at.w).to_f32() * pressed
+    glyph.draw(mut on, at.x.to_f32() + (at.w.to_f32() - side) / 2.0, at.y.to_f32() + (at.w.to_f32() - side) / 2.0, side, STROKE * p.scale * pressed, scootui.draw.layer.Ink { color: p.look.foreground, alpha: faint(255, off) })
+}
+
+/// The ring of a round button that has the keyboard, and its name at `tip`.
+pub fn Paint.named(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, state: State, at: scootui.draw.geom.Rect, label: str, tip: scootui.draw.geom.Rect) {
+    p.ring(mut on, scootui.draw.layer.rounded(at, at.w / 2), scootui.draw.layer.solid(scootui.draw.geom.mix(p.look.surface, p.look.foreground, state.step())))
+    if label == "" { return }
+    let body = scootui.draw.layer.rounded(tip, tip.h / 2)
+    p.shade(mut on, p.tip_shadow, body)
+    on.fill(body, scootui.draw.layer.Ink { color: p.look.surface, alpha: p.alpha() })
+    p.line(mut on, body, false)
+    p.words(mut on, mut text, label, TIP_WORDS, 0.0, tip)
+}
+
+/// Words in the middle of a control.
+priv fn Paint.words(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, label: str, size: i64, tracking: f32, at: scootui.draw.geom.Rect) {
+    let run = p.run(size)
+    let wide = if tracking == 0.0 { text.measure(std.bytes.of_str(label), run) } else { text.tracked(std.bytes.of_str(label), run, tracking) }
+    text.draw(mut on, std.bytes.of_str(label), run, tracking, at.x + scootui.draw.geom.less(at.w, wide) / 2, at.y + text.baseline(run.em, at.h), scootui.draw.layer.solid(p.look.foreground), scootui.draw.geom.Rect { x: at.x, y: 0, w: at.w, h: on.height })
+}
+
+/// Letters on a button stand a little closer.
+priv fn Paint.tight(p: Paint) -> f32 { p.px(WORDS).to_f32() * -5.0 / 1000.0 }
+
+pub fn Paint.button_width(p: Paint, mut text: scootui.draw.text.Text, label: str) -> i64 { std.num.max(text.tracked(std.bytes.of_str(label), p.run(WORDS), p.tight()) + 2 * p.px(PAD), p.px(SIDE)) }
+
+/// A button with words: one that does something grave is `danger`, any other
+/// here is only its words until the pointer is on it.
+pub fn Paint.button(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, label: str, danger: bool, state: State, ring: bool, at: scootui.draw.geom.Rect) {
+    let body = scootui.draw.layer.rounded(at, at.h / 2)
+    let base = if danger { scootui.draw.geom.mix(p.look.surface, p.look.urgent, PRESSED) } else { p.look.surface }
+    let fill = scootui.draw.geom.mix(base, p.look.foreground, state.step())
+    if danger {
+        p.shade(mut on, p.shadow, body)
+        p.plate(mut on, body, fill, p.alpha(), false)
+    } else if state.step() > 0 { on.fill(body, scootui.draw.layer.Ink { color: fill, alpha: p.alpha() }) }
+    p.words(mut on, mut text, label, WORDS, p.tight(), at)
+    if ring { p.ring(mut on, body, scootui.draw.layer.solid(fill)) }
+}

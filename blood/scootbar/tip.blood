@@ -1,0 +1,135 @@
+/// Tooltips: when one shows, and how its text breaks into lines.
+namespace scootbar.tip
+
+const MAX_LINES: u64 = 6
+
+/// What the pointer rests on.
+@derive(Copy, Eq)
+pub struct Spot {
+    pub output: u32
+    pub module: scootbar.module.Module
+}
+
+@derive(Copy, Eq)
+pub enum State {
+    Away
+    Waiting(Spot, u64)
+    Shown(Spot)
+    /// It had its tooltip, or a click: no more until the pointer goes elsewhere.
+    Spent(Spot)
+}
+
+@derive(Copy, Eq)
+pub enum Step { Nothing, Show(Spot), Hide }
+
+@derive(Copy, Eq)
+pub struct Hover {
+    pub state: State = .Away
+    /// How long the pointer rests before; 0 for never.
+    pub delay_ms: i64 = 500
+}
+
+pub fn Hover.shown(h: Hover) -> bool { h.state is .Shown(_) }
+
+priv fn Hover.spot(h: Hover) -> Option<Spot> { match h.state { .Away => .None, .Waiting(s, _) | .Shown(s) | .Spent(s) => .Some(s) } }
+
+/// The pointer is on `over` at `now`. An open popup leaves room for no tooltip:
+/// `blocked`.
+pub fn Hover.look(mut h: Hover, over: Option<Spot>, blocked: bool, now: u64) -> Step {
+    if h.delay_ms == 0 { return .Nothing }
+    let was = h.shown()
+    if h.spot() != over { h.state = .Away }
+    let .Some(spot) = over else { return if was { .Hide } else { .Nothing } }
+    if blocked {
+        if h.state != .Away { h.state = .Spent(spot) }
+        return if was { .Hide } else { .Nothing }
+    }
+    match h.state {
+        .Away => {
+            h.state = .Waiting(spot, now + h.delay_ms.to_u64() * 1_000_000)
+            if was { .Hide } else { .Nothing }
+        }
+        .Waiting(_, due) => {
+            if now < due { return .Nothing }
+            h.state = .Shown(spot)
+            .Show(spot)
+        }
+        .Shown(_) | .Spent(_) => .Nothing
+    }
+}
+
+/// When to look again though nothing happened.
+pub fn Hover.due(h: Hover) -> Option<u64> { if h.state is .Waiting(_, due) { .Some(due) } else { .None } }
+
+/// A click or a scroll on `over`, or the tooltip went by itself.
+pub fn Hover.spend(mut h: Hover, over: Option<Spot>) { 
+    let on = if h.state == .Away { over } else { h.spot() }
+    if on is .Some(spot) { h.state = .Spent(spot) }
+}
+
+priv fn blank(c: u32) -> bool {
+    c <= 0x20 || c >= 0x7f && c <= 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+/// The first byte of `text` from `at` on that is not blank.
+priv fn past_blanks(text: [u8], at: u64, to: u64) -> u64 {
+    let next = at
+    while next < to {
+        let here = next
+        if !blank(scootkit.text.next_char(text, mut next)) { return here }
+    }
+    to
+}
+
+/// Where the line that starts at `from` ends, at most `room` wide: before the
+/// last space that fits, or within a word that does not fit at all.
+priv fn line_end(t: scootkit.font.Text, em: f32, text: [u8], from: u64, to: u64, room: i64) -> u64 {
+    let (at, space, fits) = (from, from, from)
+    let wide: f32 = 0.0
+    while at < to {
+        let here = at
+        let c = scootkit.text.next_char(text, mut at)
+        if c >= 0x20 && (c < 0x7f || c >= 0xa0) { wide += t.advance(c, em) }
+        if wide.ceil().to_i64() > room { return if space > from { space } else if fits > from { fits } else { std.num.min(at, to) } }
+        fits = at
+        if c == 0x20 { space = here }
+    }
+    to
+}
+
+/// Fills `into` with `tip`, in lines at most `room` wide. What is too much ends
+/// in dots.
+pub fn wrap(tip: [u8], t: scootkit.font.Text, em: f32, room: i64, mut into: scootbar.sheet.Sheet) {
+    into.clear()
+    let start: u64 = 0
+    while start < tip.len() {
+        let end = tip.find_byte(start, tip.len(), '\n')
+        let at = past_blanks(tip, start, end)
+        // Blanks at the end are no reason for another line.
+        let last = at
+        let ahead = at
+        while ahead < end { if !blank(scootkit.text.next_char(tip, mut ahead)) { last = std.num.min(ahead, end) } }
+        while at < last {
+            if into.rows.len() >= MAX_LINES || into.words.len() >= scootbar.sheet.MAX_WORDS { return dots(t, em, room, mut into) }
+            let to = line_end(t, em, tip, at, last, room)
+            scootkit.text.push_clean(mut into.words, tip[at..to], scootbar.sheet.MAX_WORDS)
+            into.row(.Nothing, .Plain)
+            at = past_blanks(tip, to, last)
+        }
+        start = end + 1
+    }
+}
+
+/// Ends the last line in dots, shortened until they fit.
+priv fn dots(t: scootkit.font.Text, em: f32, room: i64, mut into: scootbar.sheet.Sheet) {
+    let n = into.rows.len() - 1
+    let row = into.rows[n]
+    let end = row.to
+    loop {
+        into.words.truncate(end)
+        scootkit.text.push_char(mut into.words, 0x2026)
+        if end <= row.from || t.measure(into.words.view_range(row.from, into.words.len()), em, false) <= room { break }
+        end = scootkit.text.whole(into.words, end - 1, end)
+    }
+    into.rows[n].to = into.words.len()
+}

@@ -27,4 +27,15 @@ pub struct Card {
     pub elapsed_ms: u64
     pub row: Row
     pub reduced_motion: bool
+    /// Whether the field has the keyboard.
+    pub focused: bool = true
+    /// Whether it is known whose card it is: else there is no avatar.
+    pub known: bool = true
+    /// What the field asks for, when that is no plain password.
+    pub prompt: str = ""
+    /// A field that shows what is typed shows this.
+    pub echoes: bool = false
+    pub echo: Vec<u8> = []
+    /// A line under the field about the keyboard's layout, or "".
+    pub hint: str = ""
 }

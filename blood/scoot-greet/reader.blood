@@ -1,0 +1,61 @@
+/// The screen reader the login screen starts: a program that ends with it.
+/// Super+Alt+S has it come and go.
+namespace greet
+
+const READER: str = "run-screen-reader"
+/// What is the login screen's alone.
+priv const NOT_ITS: [str; 3] = ["GREETD_SOCK", "SCOOTGREET_ALIVE_FD", "SCOOTGREET_TEST_HANG"]
+priv const TERM: i32 = 15
+
+struct Reader {
+    command: Vec<str>
+    /// To be started with the screen.
+    starts: bool
+    /// The one that runs, and the last one until it has ended.
+    runs: Vec<scootkit.proc.Child> = []
+    ends: Vec<scootkit.proc.Child> = []
+}
+
+/// The screen was seen.
+fn Reader.begin(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if r.starts { r.start() }
+    r.starts = false
+}
+
+fn Reader.toggle(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if r.runs.len() > 0 && r.runs[0].over(false) is .Some(_) { r.runs = [] }
+    if r.runs.len() > 0 { r.stop() } else { r.start() }
+}
+
+priv fn Reader.start(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    // It had its time to go.
+    for c in mut r.ends { if c.over(false) is .None { c.kill() } }
+    r.ends = []
+    let argv: Vec<str> = []
+    for word in ["/proc/self/exe", READER, "${scootkit.sys.Sys.getpid()}"] { argv.push(word.clone()) }
+    for word in r.command { argv.push(word.clone()) }
+    try {
+        r.runs = [scootkit.proc.attend(argv, NOT_ITS)?]
+        say(.Info, "screen reader: started ${r.command[0]}")
+    } catch { std.os.Errno { code } => warn("screen reader: cannot start: ${worded(std.os.Errno { code })}") }
+}
+
+fn Reader.stop(mut r: Reader) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if r.runs.len() == 0 { return }
+    let c = r.runs[0]
+    r.runs = []
+    if c.over(false) is .Some(_) { return say(.Info, "screen reader: stopped") }
+    let _ = scootkit.sys.Sys.kill(c.pid, TERM) ?? 0
+    say(.Info, "screen reader: stopped")
+    r.ends = [c]
+}
+
+/// Becomes the screen reader. Returns only when it cannot: the exit status.
+fn become_reader(parent: i32, argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    try { let _ = scootkit.sys.Sys.prctl(1, TERM.to_u64(), 0, 0, 0)? } catch { std.os.Errno { code } => warn("screen reader: it may outlive the login screen (${worded(std.os.Errno { code })})") }
+    if scootkit.sys.Sys.getppid() != parent { return 1 }
+    if argv.len() == 0 { return 127 }
+    let code = scootkit.proc.become(argv[0], argv)
+    warn("screen reader: starting ${argv[0]}: ${worded(std.os.Errno { code })}")
+    127
+}

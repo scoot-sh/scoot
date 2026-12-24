@@ -1,0 +1,407 @@
+/// The screen's rules on long random evenings: keys at any time, people picked
+/// from a list, a greetd that answers as it likes, falls silent or hangs up.
+namespace greet
+
+/// The greetd of `talk_tests`, a person at the keyboard, and what each did.
+struct Desk {
+    f: Flow
+    g: Greetd = Greetd {}
+    now: u64 = 1_000
+    up: bool = false
+    /// Which question what is in the hidden line was typed at; 0 is ahead of one.
+    asked: u64 = 0
+    typed_at: u64 = 0
+    broken: str = ""
+}
+
+fn Desk.new() -> Desk { Desk { f: Flow.new(scootui.line.Line.plain(MAX_ANSWER)) } }
+
+priv fn Desk.fails(mut d: Desk, why: str) { if d.broken == "" { d.broken = why.clone() } }
+
+/// Does what the flow asks for, as the screen does.
+fn Desk.goes(mut d: Desk) {
+    while d.f.todo.len() > 0 {
+        let what = d.f.todo.try_remove(0) ?? Todo.Answer
+        if !d.up { d.fails("speaks to nobody"); return }
+        if d.g.asked is .Some(_) || d.g.answer { d.fails("speaks while greetd is thinking") }
+        match what {
+            .Send(r) => {
+                d.g.asked = .Some(r)
+                if r == .Create {
+                    d.g.who = d.f.talk.user.clone()
+                    if d.f.talk.user == "" { d.fails("logs in nobody") }
+                }
+            }
+            .Answer => {
+                d.g.answer = true
+                d.f.sent()
+                if !d.f.hidden.is_empty() || !d.f.shown.is_empty() { d.fails("keeps an answer that was sent") }
+            }
+        }
+    }
+    if d.f.retry() is .Some(_) { d.up = false; d.g.asked = .None; d.g.answer = false }
+    d.holds()
+}
+
+/// What is true at any time.
+priv fn Desk.holds(mut d: Desk) {
+    let field = d.f.field()
+    if field != .Hidden && !d.f.hidden.is_empty() { d.fails("a secret is behind a field that shows") }
+    if field != .Shown && !d.f.shown.is_empty() { d.fails("an answer outlives its question") }
+    if d.f.ending() is .Some(e) {
+        if !d.f.hidden.is_empty() { d.fails("a secret outlives the screen") }
+        if e == .Accepted && (d.g.due != 1 || d.g.who != d.f.talk.user) { d.fails("says yes for greetd") }
+        return
+    }
+    if d.g.due > 0 && !d.f.talk.is_starting() { d.fails("does not know of a session") }
+    if (d.g.asked is .Some(_) || d.g.answer) && d.f.wakes(d.now) is .None { d.fails("waits for greetd without an end") }
+    if d.f.is_open() && d.f.state() is .Disabled | .Lockout { d.fails("takes keys and looks shut") }
+    if d.f.takes_choice() && !d.f.takes_session() && !d.f.talk.is_starting() { d.fails("takes no session") }
+    if d.f.names_someone() && d.f.title() == "" { d.fails("names nobody") }
+}
+
+fn Desk.turn(mut d: Desk, t: Turn) {
+    match t {
+        .Lost => {
+            d.up = false
+            d.g.asked = .None
+            d.g.answer = false
+            // greetd drops what it had, or starts it.
+            d.f.lost(d.now)
+        }
+        _ => if d.g.reply(t) is .Some(r) { d.f.reply(r, d.now) }
+    }
+    d.goes()
+}
+
+fn Desk.types(mut d: Desk, text: str) {
+    if d.f.key(0, false, text) { d.f.edited(d.now) }
+    d.goes()
+}
+
+fn Desk.enters(mut d: Desk) { d.f.enter(d.now); d.goes() }
+
+fn Desk.reaches(mut d: Desk) { if d.f.ending() is .None { d.up = true; d.f.connected(d.now); d.goes() } }
+
+/// Lets time pass until the flow wants to be looked at, or `ms`.
+fn Desk.waits(mut d: Desk, ms: u64) {
+    let end = d.now + ms
+    for _ in 0..200 {
+        let .Some(at) = d.f.wakes(d.now) else { break }
+        if at > end { break }
+        d.now = std.num.max(at, d.now)
+        if d.f.retry() is .Some(r) && d.now >= r { return d.reaches() }
+        d.f.tick(d.now)
+        d.goes()
+        if d.f.ending() is .Some(_) { return }
+        if d.f.wakes(d.now) is .Some(next) && next < d.now { d.fails("wants to be woken over and over") }
+        if d.f.wakes(d.now) == .Some(at) { d.now += 1 }
+    }
+    d.now = std.num.max(end, d.now)
+}
+
+/// A greetd that behaves again, and a person who knows who they are: they get in.
+priv fn Desk.rescue(mut d: Desk) -> bool {
+    for _ in 0..400 {
+        if d.f.ending() is .Some(e) { return e == .Accepted || e == .Unknown || e is .GaveUp(_) }
+        if d.f.retry() is .Some(_) { d.now += RECONNECT; d.reaches(); continue }
+        if !d.up { d.reaches(); continue }
+        if d.g.asked is .Some(_) || d.g.answer {
+            let settled = d.g.answer
+            let next = if settled { Turn.Passes } else if d.g.asked == .Some(Request.Create) || d.g.asked == .Some(Request.Acknowledge) { Turn.Asks } else { Turn.Passes }
+            if d.g.reply(next) is .Some(r) { d.f.reply(r, d.now) } else if d.g.reply(.Breaks) is .Some(r) { d.f.reply(r, d.now) } else { return false }
+            d.goes()
+            continue
+        }
+        if !d.f.is_open() { d.waits(17_000); continue }
+        if d.f.mask().chars == 0 { d.types("ann") }
+        d.enters()
+        // A short wait takes keys too.
+        if d.g.asked is .None && !d.g.answer { d.waits(500) }
+    }
+    false
+}
+
+priv fn Desk.act(mut d: Desk, what: u64, more: u64) {
+    match what {
+        0 | 1 => d.types(if more == 0 { "ann" } else { "x" })
+        2 | 3 => d.enters()
+        4 => { d.f.back(more == 0, d.now); d.goes() }
+        5 => { d.f.choose(["", "bob", "eve"][more % 3], d.now); d.goes() }
+        6 | 7 | 8 | 9 => if d.g.asked is .Some(_) || d.g.answer {
+            let turns: [Turn; 12] = [.Passes, .Passes, .Passes, .Asks, .Asks, .Asks, .Asks, .Refuses, .Tells, .Breaks, .Puzzles, .Raves]
+            // A cancel and a start have fewer answers.
+            let t = turns[more % 12]
+            let g = d.g.clone()
+            if g.reply(t) is .None { t = .Passes }
+            g = d.g.clone()
+            if g.reply(t) is .None { t = .Breaks }
+            d.turn(t)
+        }
+        10 => if d.up && more % 4 == 0 { d.turn(.Lost) }
+        11 => d.waits([10u64, 400, 2_000, 12_000, 50_000][more % 5])
+        12 => { d.f.empty(); d.f.edited(d.now); d.goes() }
+        _ => if !d.up && d.f.retry() is .None { d.reaches() } else { d.waits(500) }
+    }
+}
+
+/// Numbers that are the same at every run.
+struct Dice { state: u64 }
+
+@overflow(wrap)
+fn Dice.pick(mut d: Dice, below: u64) -> u64 {
+    d.state = d.state ^ d.state << 13
+    d.state = d.state ^ d.state >> 7
+    d.state = d.state ^ d.state << 17
+    (d.state >> 16) % below
+}
+
+test "no order of keys, answers and losses leaves anyone stuck, or a secret lying about" {
+    let shortest = ""
+    let least: u64 = 0
+    for trial in 1u64..20_000 {
+        let t = Dice { state: trial * 7919 }
+        let d = Desk.new()
+        let trail = "${trial}:"
+        if t.pick(3) == 0 { d.f.start_with("bob"); trail = "${trail} bob" }
+        d.reaches()
+        for _ in 0..40 {
+            if d.f.ending() is .Some(_) || d.broken != "" { break }
+            let (what, more) = (t.pick(14), t.pick(12))
+            trail = "${trail} ${what}/${more}"
+            d.act(what, more)
+        }
+        if d.broken == "" && !d.rescue() { d.fails("nobody gets in: ${d.f.state()} ${row(d)} ${d.f.field()} open ${d.f.is_open()} up ${d.up} asked ${d.g.asked} answer ${d.g.answer} who ${d.f.who()} typed ${d.f.mask()} losses ${d.f.losses}") }
+        if d.broken != "" && (least == 0 || trail.len() < least) {
+            least = trail.len()
+            shortest = "${d.broken}: ${trail}"
+        }
+    }
+    assert shortest == ""
+}
+
+priv fn row(d: Desk) -> str {
+    match d.f.row(d.now) {
+        .Empty => ""
+        .Line { kind, text } => "${"${kind}".replace("Kind.", "")}: ${text}"
+        .Lockout { left_ms, .. } => "${left_ms}"
+    }
+}
+
+/// To a hidden question for `ann`.
+fn Desk.asked_for(mut d: Desk, login: str) {
+    d.reaches()
+    if login != "" { d.types(login); d.enters() }
+    d.turn(.Passes)
+    d.turn(.Asks)
+}
+
+test "a login, as it is shown" {
+    let d = Desk.new()
+    d.reaches()
+    assert d.f.title() == "Sign in" && d.f.prompt() == "Username" && d.f.state() == .Idle && d.f.at_rest() && !d.f.tab_leaves()
+    d.enters()
+    assert d.f.field() == .Name
+    d.types("ann")
+    assert d.f.state() == .Typing && d.f.tab_enters()
+    d.enters()
+    assert d.f.title() == "ann" && d.f.state() == .Checking && row(d) == "" && d.f.tab_leaves() && !d.f.tab_enters()
+    d.turn(.Passes)
+    d.waits(400)
+    assert row(d) == "Info: Signing in…"
+    d.turn(.Asks)
+    assert d.f.prompt() == "Password" && d.f.state() == .Idle && d.f.can_go_back()
+    d.enters()
+    assert d.f.can_go_back()
+    d.types("pw")
+    d.enters()
+    assert d.f.state() == .Checking && !d.f.is_open()
+    d.waits(10_500)
+    assert row(d) == "Info: Still checking…"
+    d.turn(.Passes)
+    assert !d.f.takes_session() && d.f.takes_choice()
+    d.turn(.Passes)
+    assert d.f.ending() == .Some(.Accepted)
+}
+
+test "refusals say the same of every name typed, and count down from the third on" {
+    let d = Desk.new()
+    d.asked_for("ann")
+    for i in 0u64..3 {
+        d.types("no")
+        d.enters()
+        d.turn(.Refuses)
+        d.turn(.Passes)
+        if i < 2 {
+            assert row(d) == "Error: Wrong username or password. Try again." && d.f.state() == .Failed && d.f.is_open()
+            d.waits(2_000)
+            d.turn(.Passes)
+            d.turn(.Asks)
+            assert d.f.state() == .Failed
+        }
+    }
+    assert row(d) == "4000" && d.f.state() == .Lockout && !d.f.is_open() && d.f.prompt() == "Password"
+    d.waits(1_500)
+    assert row(d) == "3000"
+    d.waits(2_600)
+    assert row(d) == "Info: You can try again now." && d.f.state() == .Checking
+}
+
+test "what is typed ahead waits for a plain password and nothing else" {
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.enters()
+    d.turn(.Passes)
+    d.types("pw")
+    d.enters()
+    assert d.f.hidden.mask().chars == 2
+    d.turn(.Asks)
+    assert d.g.answer && d.f.state() == .Checking
+    for (echo, text) in [(true, "Password:"), (false, "One-time code: ")] {
+        let e = Desk.new()
+        e.reaches()
+        e.types("ann")
+        e.enters()
+        e.turn(.Passes)
+        e.types("pw")
+        e.enters()
+        e.g.asked = .None
+        e.f.reply(.Ask { echo, text: text.clone() }, e.now)
+        assert e.f.todo.len() == 0 && e.f.mask().chars == 0
+        if !echo { assert e.f.prompt() == "One-time code" }
+    }
+}
+
+test "who went back is not signed in again when the connection breaks" {
+    let d = Desk.new()
+    d.f.start_with("bob")
+    d.reaches()
+    d.f.choose("", d.now)
+    d.turn(.Lost)
+    d.reaches()
+    assert d.f.at_rest() && d.g.asked is .None && !d.f.names_someone()
+}
+
+test "someone picked is signed in as soon as greetd lets go" {
+    let d = Desk.new()
+    d.f.start_with("bob")
+    d.reaches()
+    assert d.f.title() == "bob" && d.f.listed() == "bob" && d.f.chosen() == "bob" && d.f.who() == "bob"
+    d.turn(.Passes)
+    d.turn(.Asks)
+    d.types("no")
+    d.enters()
+    d.f.choose("eve", d.now)
+    assert row(d) == "Info: Going back once this check is done." && d.f.chosen() == "eve" && d.f.listed() == "bob"
+    d.turn(.Asks)
+    assert d.g.asked == .Some(Request.Cancel) && !d.f.names_someone()
+    d.turn(.Passes)
+    assert d.f.title() == "eve" && d.f.listed() == "eve"
+    d.turn(.Passes)
+    d.turn(.Asks)
+    d.types("no")
+    d.enters()
+    d.turn(.Refuses)
+    d.turn(.Passes)
+    assert row(d) == "Error: That password didn't work. Try again."
+    // Who leaves types a name of their own.
+    d.f.back(true, d.now)
+    assert d.f.field() == .Name && d.f.name.is_empty() && d.f.chosen() == ""
+}
+
+test "PAM's words are put together, and a finger closes the field" {
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.enters()
+    d.turn(.Passes)
+    d.types("pw")
+    d.g.asked = .None
+    d.f.reply(.Tell { error: false, text: "Place your finger\n on the reader" }, d.now)
+    assert row(d) == "Info: Place your finger on the reader. Or wait to type your password." && d.f.state() == .Disabled && d.f.hidden.is_empty() && !d.f.is_open()
+    d.f.back(false, d.now)
+    assert row(d) == "Info: Place your finger on the reader. Going back once this check is done."
+    d.f.enter(d.now)
+    d.f.reply(.Tell { error: true, text: "Try again!" }, d.now)
+    assert row(d) == "Error: Place your finger on the reader Try again!"
+    d.f.reply(.Ask { echo: false, text: "Password: " }, d.now)
+    assert row(d) == "Error: Try again!" && d.f.is_open()
+}
+
+test "a greetd that goes away is waited for, and one that keeps going away is not" {
+    let d = Desk.new()
+    d.f.lost(d.now)
+    assert row(d) == "Warning: Login service unavailable. Trying again… Ctrl+Alt+F2 for a text login." && d.f.state() == .Disabled
+    for _ in 0..50 { d.now += RECONNECT; d.f.lost(d.now) }
+    assert d.f.ending() is .None
+    d.reaches()
+    assert d.f.at_rest()
+    d.types("ann")
+    d.enters()
+    for i in 0u64..3 {
+        d.turn(.Lost)
+        assert d.f.names_someone() == (i < 2)
+        d.reaches()
+    }
+    assert row(d) == "Warning: The login service stopped while signing in. Type your username again." && d.f.name.is_empty()
+    // The one at the start counts too.
+    for _ in 0..2 {
+        assert d.f.ending() is .None
+        d.types("bob")
+        d.enters()
+        d.turn(.Lost)
+        d.reaches()
+    }
+    assert d.f.ending() == .Some(.GaveUp("greetd keeps closing the connection"))
+}
+
+test "a greetd that says nothing is left after a while, sooner by Escape" {
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.enters()
+    d.waits(QUIET)
+    assert d.f.is_quiet(d.now) && row(d).starts_with("Warning: The login service isn't answering.")
+    let e = Desk.new()
+    e.reaches()
+    e.types("ann")
+    e.enters()
+    e.waits(QUIET)
+    e.f.back(false, e.now)
+    assert e.f.ending() is .None
+    e.f.back(true, e.now)
+    assert e.f.ending() == .Some(.GaveUp("greetd does not answer"))
+    d.waits(GIVE_UP)
+    assert d.f.ending() == .Some(.GaveUp("greetd does not answer"))
+}
+
+test "half an answer is forgotten, a name is not" {
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.waits(FORGET * 2)
+    assert !d.f.name.is_empty()
+    d.enters()
+    d.turn(.Passes)
+    d.turn(.Asks)
+    d.types("pw")
+    d.waits(FORGET - 1)
+    assert !d.f.hidden.is_empty()
+    d.waits(2)
+    assert d.f.hidden.is_empty()
+}
+
+test "a screen without a session takes nothing, and Escape leaves it" {
+    let d = Desk.new()
+    d.f.close("No session installed.")
+    d.f.connected(d.now)
+    d.types("ann")
+    d.enters()
+    d.f.choose("bob", d.now)
+    assert d.f.state() == .Lockout && d.f.prompt() == "No session to start" && row(d) == "Warning: No session installed." && d.f.todo.len() == 0
+    d.f.back(false, d.now)
+    assert d.f.ending() is .None
+    d.f.back(true, d.now)
+    assert d.f.ending() == .Some(.GaveUp("no session is installed"))
+}

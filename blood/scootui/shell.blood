@@ -17,6 +17,8 @@ pub struct Lost { pub why: str }
 pub struct Wants {
     pub lock: bool = false
     pub layers: bool = false
+    /// Windows of the usual kind (`toplevel`).
+    pub toplevels: bool = false
     pub pointer: bool = false
     /// Whether outputs are on (`Output.lit`).
     pub power: bool = false
@@ -33,6 +35,8 @@ pub struct Wants {
     /// `News.Key` has the kernel's number of a key instead of its keysym, and
     /// no keymap is read.
     pub codes: bool = false
+    /// Every key as it was struck (`next_struck`).
+    pub struck: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -86,6 +90,9 @@ priv enum Is {
     Fraction(u32)
     Layer(u32)
     LockSurface(u32)
+    WindowBase
+    WindowSurface(u32)
+    Toplevel(u32)
     Lock
     Seat
     Keyboard
@@ -107,6 +114,7 @@ pub struct Output {
     pub scale: i64 = 1
     /// Of its mode, in device pixels; 0 while that is not told.
     pub width: i64 = 0
+    pub height: i64 = 0
     pub lit: bool = true
     priv power: u32 = 0
 }
@@ -122,6 +130,7 @@ priv struct Globals {
     shm: u32 = 0
     lock_manager: u32 = 0
     layer_shell: u32 = 0
+    window_base: u32 = 0
     viewporter: u32 = 0
     fractions: u32 = 0
     presentation: u32 = 0
@@ -162,6 +171,7 @@ pub struct Shell {
     /// Those open now and those that were, in the order they came.
     pub windows: Vec<Window> = []
     priv asks: Asks = Asks {}
+    priv struck: Vec<Struck> = []
 }
 
 /// The compositor the environment names.
@@ -259,6 +269,7 @@ pub fn Shell.wakes(sh: Shell) -> Option<u64> { if sh.repeat.held is .Some(h) { .
 pub fn Shell.due(mut sh: Shell, now: u64) -> Option<News> needs { scootui.keyboard.Xkb } {
     let .Some(code) = sh.repeat.due(now) else { return .None }
     let keysym = sh.keyboard.press(code, true)
+    strike(mut sh, code, keysym, true)
     if keysym == 0 { .None } else { .Some(.Key { keysym, held: true }) }
 }
 
@@ -291,6 +302,9 @@ priv fn take(mut sh: Shell) -> bool needs { std.os.Libc, std.sys.Clock, scootkit
             sh.news.push(.Closed(surface))
         }
         .LockSurface(surface) => if e.opcode == 0 { configured(mut sh, surface, id, 1, e) }
+        .WindowBase => if e.opcode == 0 { pong(mut sh, sh.wire.word(e, 0)) }
+        .WindowSurface(surface) => if e.opcode == 0 { window_configured(mut sh, surface, id, sh.wire.word(e, 0)) }
+        .Toplevel(surface) => window_said(mut sh, surface, e)
         .Buffer(surface) => if e.opcode == 0 { released(mut sh, surface, id) }
         .Frame(surface) => {
             sh.objects[id.to_u64()] = .Dead
@@ -339,6 +353,7 @@ priv fn global(mut sh: Shell, e: scootkit.wire.Event) {
         "wl_shm\0" => if have.shm == 0 { sh.have.shm = bind(mut sh, e, .Quiet, 1) }
         "ext_session_lock_manager_v1\0" => if sh.wants.lock && have.lock_manager == 0 { sh.have.lock_manager = bind(mut sh, e, .Quiet, 1) }
         "zwlr_layer_shell_v1\0" => if sh.wants.layers && have.layer_shell == 0 { sh.have.layer_shell = bind(mut sh, e, .Quiet, 4) }
+        "xdg_wm_base\0" => if sh.wants.toplevels && have.window_base == 0 { sh.have.window_base = bind(mut sh, e, .WindowBase, 1) }
         "wp_viewporter\0" => if sh.wants.layers && have.viewporter == 0 { sh.have.viewporter = bind(mut sh, e, .Quiet, 1) }
         "wp_fractional_scale_manager_v1\0" => if sh.wants.layers && have.fractions == 0 { sh.have.fractions = bind(mut sh, e, .Quiet, 1) }
         "wp_presentation\0" => if sh.wants.shown && have.presentation == 0 { sh.have.presentation = bind(mut sh, e, .Quiet, 1) }
@@ -398,7 +413,10 @@ priv fn output_event(mut sh: Shell, e: scootkit.wire.Event) {
     let id = e.object
     let .Some(i) = sh.outputs.find_index(|o| o.id == id) else { return }
     if e.opcode == 1 {
-        if sh.wire.word(e, 0) & 1 != 0 { sh.outputs[i].width = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64() }
+        if sh.wire.word(e, 0) & 1 != 0 {
+            sh.outputs[i].width = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64()
+            sh.outputs[i].height = std.num.min(sh.wire.word(e, 2), LONGEST).to_i64()
+        }
     } else if e.opcode == 3 {
         let scale = std.num.clamp(sh.wire.word(e, 0).to_i32(), 1, 8).to_i64()
         if scale == sh.outputs[i].scale { return }

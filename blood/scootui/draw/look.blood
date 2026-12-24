@@ -125,6 +125,21 @@ pub fn Look.parse(text: [u8]) -> Loaded {
     Loaded { look: read.look.clone(), notes: read.notes.clone() }
 }
 
+/// One key of a file and its value.
+pub struct Key { pub name: str, pub value: toml.Value }
+
+/// The look with `keys` of another file over it.
+pub fn Look.over(look: Look, keys: [Key]) -> Loaded {
+    let read = Reader { look: look.clone(), notes: [], curve: .None, bounce: if look.motion is .Spring { bounce } { bounce } else { 1.0 } }
+    for k in keys { read.entry(k.name, k.value) }
+    match read.curve {
+        .Some(.Spring(_)) => { read.look.motion = .Spring(read.bounce) }
+        .Some(m) => { read.look.motion = m }
+        .None => if look.motion is .Spring { .. } { read.look.motion = .Spring(read.bounce) }
+    }
+    Loaded { look: read.look.clone(), notes: read.notes.clone() }
+}
+
 priv struct Reader {
     look: Look
     notes: Vec<str>

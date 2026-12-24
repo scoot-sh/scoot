@@ -1,0 +1,76 @@
+/// The supervisor's two places to write to besides the console: the journal, and
+/// the file that says why there were text logins. Neither may hold up a login.
+///
+/// cage covers the console, so what the login screen says there nobody sees. Its
+/// errors go to journald's stream instead, as systemd does it for a service.
+namespace greet
+
+/// The name of each line, no unit, a warning unless a line says otherwise, as
+/// `<3>` at its start; and nothing passed on to anywhere else.
+priv const JOURNAL_HEAD: [u8] = b"scootgreet\n\n4\n1\n0\n0\n0\n"
+priv const DIARY_LINES: u64 = 64
+/// More than so many lines ever take.
+priv const DIARY_BYTES: u64 = 65_536
+priv const NOFOLLOW: i32 = 0x8000
+
+/// A stream to journald, or -1 if it does not answer at once. A program that
+/// writes to it waits for journald, as a service does.
+fn journal(path: str) -> i32 needs { std.os.Libc, dbus.sys.Sys } {
+    let fd = dbus.sys.dial(.Path(std.bytes.of_str(path))) ?? { return -1 }
+    // Nothing is ever read from it.
+    let _ = std.os.Libc.shutdown(fd, 0) ?? 0
+    let sent = std.os.Libc.write(fd, JOURNAL_HEAD) ?? 0
+    if sent == JOURNAL_HEAD.len().to_i64() { return fd }
+    dbus.sys.close(fd)
+    -1
+}
+
+/// Sends whole lines over a stream of their own: lost, never late.
+fn to_journal(path: str, lines: str) needs { std.os.Libc, dbus.sys.Sys } {
+    let fd = journal(path)
+    if fd < 0 { return }
+    let _ = std.os.Libc.write(fd, std.bytes.of_str(lines)) ?? 0
+    dbus.sys.close(fd)
+}
+
+/// Adds a dated line to the file and drops all but the last ones. Done by a
+/// process of its own, as a disk that does not answer holds whoever writes.
+fn write_diary(path: str, text: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
+    let line = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%dT%H:%M:%SZ")
+    // Not through a link, and to read and write: that waits for no pipe.
+    let fd = std.os.open(path, std.os.O_RDWR | std.os.O_APPEND | std.os.O_CREAT | NOFOLLOW | std.os.O_CLOEXEC, 0o644)?
+    defer std.os.close_quiet(move fd)
+    let s = std.sys.Fs.stat_fd(fd) catch { std.sys.IoError { .. } => return }
+    if !(s.kind is .File) { return }
+    std.os.write_all(fd, std.bytes.of_str("${line} ${text}\n"))?
+
+    let size = fd.lseek(0, 2)?
+    let from = size.saturating_sub(DIARY_BYTES)
+    let _ = fd.lseek(from.to_i64(), 0)?
+    let tail: Vec<u8> = []
+    while tail.len() < DIARY_BYTES && tail.read_from_fd_upto(fd, DIARY_BYTES - tail.len())? > 0 {}
+    let at = last_lines(tail)
+    if at == 0 && from == 0 { return }
+    // A second file, so that a full disk leaves the first as it was.
+    let new = "${path}.new"
+    try {
+        let to = std.os.open(new, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o644)?
+        defer std.os.close_quiet(move to)
+        std.os.write_all(to, tail[at..])?
+        std.os.rename(new, path)?
+    } catch { std.os.Errno { .. } => std.os.unlink_quiet(new) }
+}
+
+/// Where the last lines that are kept begin.
+fn last_lines(text: [u8]) -> u64 {
+    let (at, lines) = (text.len(), 0u64)
+    while at > 0 {
+        // What ends the last line is not one more.
+        if text[at - 1] == '\n' && at < text.len() {
+            lines += 1
+            if lines == DIARY_LINES { return at }
+        }
+        at -= 1
+    }
+    0
+}

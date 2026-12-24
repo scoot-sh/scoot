@@ -93,7 +93,7 @@ Blood's private part is larger. Rust's tests were built, not run: some start PAM
 
 ## Still shaped like Rust or missing
 
-- No screen reader: Rust's lock speaks AT-SPI and has Super+Alt+S.
+- The screen reader came later: `GREET-UI.md`. The table above was measured without it.
 - `scootlock-check` was built but never run: real PAM was out of bounds here. Try it
   by hand before anyone relies on it, with a second way into the session.
 - Fonts: one file, `--font`, the look's, or the usual places. No lookup by family

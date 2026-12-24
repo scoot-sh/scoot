@@ -244,6 +244,16 @@ pub fn Keyboard.ctrl(k: Keyboard) -> bool { k.held & k.bits().ctrl != 0 }
 /// Super and Alt together: the desktop's own chords.
 pub fn Keyboard.super_alt(k: Keyboard) -> bool { k.held & k.bits().logo != 0 && k.held & k.bits().alt != 0 }
 
+/// The modifiers in effect, by X's bits: what a screen reader takes.
+pub fn Keyboard.for_reader(k: Keyboard) -> u32 {
+    let (on, b, out) = (k.held | k.latched | k.locked, k.bits(), 0u32)
+    for (bit, x) in [(b.shift, 0x1u32), (b.caps, 0x2u32), (b.ctrl, 0x4u32), (b.alt, 0x8u32), (b.logo, 0x40u32), (b.num, 0x4000u32)] { if on & bit != 0 { out |= x } }
+    out
+}
+
+/// What key `code` is now, 0 for nothing.
+pub fn Keyboard.keysym(k: Keyboard, code: u32) -> u32 needs { Xkb } { if k.loaded is .Some(l) && code <= MAX_CODE { Xkb.keysym(l.state, code + FIRST_KEY) } else { 0 } }
+
 /// The layout in use, where there is a choice of them.
 pub fn Keyboard.layout(k: Keyboard) -> str {
     if k.layouts.len() < 2 || k.group.to_u64() >= k.layouts.len() { return "" }
