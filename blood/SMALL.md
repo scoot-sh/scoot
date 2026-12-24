@@ -90,11 +90,8 @@ measures the build and test times.
 
 ## Missing, or shaped like Rust
 
-- `scootgreet session` and `greet`: the screen, its watchdog, power buttons,
-  wallpaper and look colors. Both say so and exit 2. The screen's part of
-  `greet.toml` is read past.
-- The accessibility server has no screen to serve yet, and was not heard through
-  Orca. The portal was not run under a real xdg-desktop-portal, nor the greeter
+- `scootgreet session` and `greet` came later: `GREET-UI.md`.
+- The accessibility server was not heard through Orca. The portal was not run under a real xdg-desktop-portal, nor the greeter
   under a real greetd or PAM.
 - From scoot-rt only what these parts use. `scootbar`'s clock does not use
   `scoot-zone` yet.
