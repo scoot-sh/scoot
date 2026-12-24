@@ -84,6 +84,8 @@ priv fn all_ways(mut g: Option<scoot.glass.Gpu>) -> str needs { scoot.sys.Sys, s
                         if !taken || !said.is_empty() { why = "the GPU will not: ${said}" }
                     } else { p.draw(mut w) }
                     p.close()
+                    // What a picture without alpha has there means nothing.
+                    if code == XRGB { for i in 0u64..432 { p.frame[i * 4 + 3] = 255; whole.frame[i * 4 + 3] = 255 } }
                     let d = apart(p.frame, whole.frame, 24)
                     if d.0 > 0 && why.is_empty() { why = "turn ${turn}, way ${k}: ${d.1}" }
                 }
