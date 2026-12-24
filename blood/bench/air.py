@@ -122,9 +122,10 @@ def up():
     for ns in (HERE, THERE):
         run("ip", "netns", "add", ns)
         run("ip", "-n", ns, "link", "set", "lo", "up")
-    here(sys.executable, os.path.abspath(__file__), "radio")
-    for i, (name, channel, secret) in enumerate(NETS):
+    # All before any is moved, or a name would be given twice.
+    for _ in range(len(NETS) + 1):
         here(sys.executable, os.path.abspath(__file__), "radio")
+    for i, (name, channel, secret) in enumerate(NETS):
         card = f"wlan{i + 1}"
         phy = here("cat", f"/sys/class/net/{card}/phy80211/name").strip()
         here("iw", "phy", phy, "set", "netns", "name", THERE)

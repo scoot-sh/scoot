@@ -69,12 +69,16 @@ class Traced:
     def writes(self):
         fds, n = set(), 0
         for line in open(self.trace):
-            m = re.match(r"\d+ +(connect|sendmsg|sendto)\((\d+)", line)
+            m = re.match(r"(\d+) +(connect|sendmsg|sendto)\((\d+)", line)
             if not m or " = -1" in line:
                 continue
-            if m[1] == "connect":
-                fds.add(m[2]) if "/wayland-" in line else fds.discard(m[2])
-            elif m[2] in fds:
+            # A child has numbers of its own.
+            fd = (m[1], m[3])
+            if m[2] == "connect":
+                # The lock hides its memory: only the length of the path is seen.
+                ours = "/wayland-" in line or re.search(rf"\(\d+, 0x[0-9a-f]+, {len(RUN) + len('/' + os.environ['WAYLAND_DISPLAY']) + 3}\)", line)
+                fds.add(fd) if ours else fds.discard(fd)
+            elif fd in fds:
                 n += 1
         return n
 
@@ -101,14 +105,14 @@ def bar(c):
     time.sleep(0.3)
     b = Traced(c, "scootbar", "daemon", "--font", FONT)
     for _ in range(10):
+        # Opens it, and the next time closes it.
         run(b.exe, "msg", "invoke", "volume", "popup")
-        time.sleep(0.15)
-        key("Escape")
-    b.note("a popup opened and closed", 10)
+        time.sleep(0.2)
+    b.note("a popup opened and closed", 5)
     for i in range(10):
-        scoot("action", "focus-workspace", 2 - i % 2)
-        time.sleep(0.12)
-    b.note("another workspace", 10)
+        run(b.exe, "msg", "invoke", "volume", "set", 20 + i)
+        time.sleep(0.15)
+    b.note("the volume changed", 10)
     b.end()
     sound.terminate()
     sound.wait()
