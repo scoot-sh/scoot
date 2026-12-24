@@ -1,0 +1,66 @@
+namespace scootlock.checker
+
+/// The one word that opens the lock, among everything a broken or hostile
+/// checker might say.
+test "only a yes that was asked for is a yes" {
+    assert understand(b"Y", true) is .Yes(_)
+    for other in ["Y", "YY", "y", "N", "X", "R", "I", "RY", "IY"] { assert !(understand(std.bytes.of_str(other), false) is .Yes(_)) }
+    assert understand(b"Y", false) is .Broken(_) && understand(b"YY", true) is .Broken(_) && understand(b"Nbad", false) is .Broken(_)
+    assert understand(b"Nbad", true) is .No { wrong: true, .. } && understand(b"Xold", true) is .No { wrong: false, .. }
+    assert understand(b"R", false) is .Ready && understand(b"Ihi", true) is .Note(_)
+    verify.property(seed: 12, trials: 20000) { mut t =>
+        let packet: Vec<u8> = []
+        for _ in 0..1 + t.pick(4) { packet.push_byte(if t.pick(2) == 0 { b"YNXIRP"[t.pick(6)] } else { t.pick(256).to_u8() }) }
+        let asked = t.pick(2) == 0
+        let yes = understand(packet, asked) is .Yes(_)
+        yes == (asked && packet.view_of().eq(b"Y"))
+    }
+}
+
+/// A checker as a shell script: what it does with what it reads.
+priv fn script(body: str) -> Checker { Checker.new(["sh", "-c", body.clone()]) }
+
+priv fn await_word(mut c: Checker) -> Option<Said> needs { std.os.Libc, scootkit.sys.Sys } {
+    let fds = std.os.poll_batch(c.socket, 1)
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000) ?? 0
+    c.hear()
+}
+
+test "a checker that dies is gone, never a yes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+        let c = script("exit 0")
+        assert c.start() == ""
+        assert await_word(mut c) is .Some(.Broken(_)) && c.socket == -1
+        let line = scootui.line.Line.plain(20)
+        let _ = line.insert(b"made up")
+        assert !c.ask(mut line) && line.is_empty()
+        // Killed with an answer due.
+        assert c.start() == ""
+        let slow = script("sleep 20")
+        assert slow.start() == ""
+        let _ = line.insert(b"made up")
+        assert slow.ask(mut line) && line.is_empty()
+        for b in line.memory() { assert b == 0 }
+        let _ = scootkit.sys.Sys.kill(0 - slow.child.pid, 9) ?? 0
+        assert await_word(mut slow) is .Some(.Broken(_)) && slow.socket == -1 && slow.child.pid == 0
+        c.stop()
+        let none = Checker.new(["/nowhere/at/all"])
+        assert none.start() != ""
+    }
+}
+
+test "the password reaches the checker, whole and once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+        // Says yes to the right packet only; it speaks through its input.
+        let c = script("got=$$(dd bs=2000 count=1 2>/dev/null); if [ \"$$got\" = 'Pmade up' ]; then printf Y >&0; else printf N >&0; fi; sleep 5")
+        assert c.start() == ""
+        let line = scootui.line.Line.plain(20)
+        let _ = line.insert(b"made up")
+        assert c.ask(mut line)
+        // One question at a time.
+        let _ = line.insert(b"again")
+        assert !c.ask(mut line) && line.is_empty()
+        assert await_word(mut c) is .Some(.Yes(_))
+        c.stop()
+    }
+}

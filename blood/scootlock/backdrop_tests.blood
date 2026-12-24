@@ -1,0 +1,11 @@
+namespace scootlock.backdrop
+
+test "the index names files right beside it, and nothing else" {
+    let index = "DP-1\t/r/l/a.png\nDP-2\t/r/l/../b.png\nDP-3\t/r/l/.png\nDP-4\t/etc/x.png\nDP-5\t/r/l/.h.png\nDP-6\t/r/l/c.jpg\nDP-7 /r/l/a.png\nDP-8\t/r/l/ok 1.png"
+    assert pick(index, "/r/l", "DP-1") == "/r/l/a.png" && pick(index, "/r/l", "DP-8") == "/r/l/ok 1.png"
+    for bad in ["DP-2", "DP-3", "DP-4", "DP-5", "DP-6", "DP-7", "DP-9", ""] { assert pick(index, "/r/l", bad) == "" }
+}
+
+test "a display's name is made a file's" {
+    assert tame("wayland-1") == "wayland-1" && tame("/run/x/way land") == "way_land" && tame("a/") == ""
+}
