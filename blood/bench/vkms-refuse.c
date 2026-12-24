@@ -1,16 +1,21 @@
 // Lets a real card and GPU say no on demand: loaded before a compositor
 // (LD_PRELOAD), it passes every call on but those that the table in the file
 // $REFUSE names. vkms-screens.py writes the table while the compositor runs.
-//   cc -shared -fPIC -O1 -o refuse.so vkms-refuse.c -ldl
+// It also stops the program at a call, before or after it, so that something can
+// happen just there (vkms-storm.py), and hands the card a fence that stays open.
+//   cc -shared -fPIC -O1 -o refuse.so vkms-refuse.c -ldl -lpthread
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 // Call `what` fails with `code`: `times` times, after `skip` that pass. With
 // `plane` only a change that shows something there: any framebuffer, or with
@@ -19,6 +24,9 @@ struct rule { uint32_t what, code, skip, times, plane, from, seen, hit; };
 static struct rule *table;
 static uint32_t made[4096], n_made;
 enum { RULES = 16, ADDFB2 = 0xb8, ATOMIC = 0xbc, GL = 1 };
+// In place of an error: stop before the call, stop after it, or wait for a fence
+// that ends when the last word of the table's page is set.
+enum { BEFORE = 1000, AFTER = 1001, OPEN = 1002, OVER = 1023 };
 
 static struct rule *rules(void) {
     if (table) return table;
@@ -47,31 +55,79 @@ static int shows(const struct atomic *a, const struct rule *r) {
     return 0;
 }
 
-static uint32_t no(uint32_t what, const void *arg) {
+static uint32_t no(uint32_t what, const void *arg, uint32_t *also) {
     struct rule *r = rules();
     for (int i = 0; i < RULES; i++, r++) {
         if (r->what != what || r->plane && !shows(arg, r)) continue;
         uint32_t nth = r->seen++;
         if (nth < r->skip || nth - r->skip >= r->times) continue;
         r->hit++;
-        return r->code;
+        if (r->code < BEFORE) return r->code;
+        *also |= 1u << (r->code - BEFORE);
     }
     return 0;
 }
 
+static int (*real)(int, unsigned long, ...);
+
+struct open { int card; uint32_t fence; };
+
+static void *close_it(void *arg) {
+    struct open *o = arg;
+    while (!((volatile uint32_t *)table)[OVER]) usleep(500);
+    uint32_t done[2] = { o->fence, 0 };
+    real(o->card, 0x40086442, done); // vgem's fence is signaled.
+    close(o->card);
+    free(o);
+    return 0;
+}
+
+// A fence that nothing has passed yet, from vgem at $ALSO; -1 without it.
+static int open_fence(void) {
+    struct open *o = calloc(1, sizeof *o);
+    o->card = open(getenv("ALSO") ? getenv("ALSO") : "", O_RDWR | O_CLOEXEC);
+    uint32_t dumb[8] = { 1, 1, 32 };
+    if (o->card < 0 || real(o->card, 0xc02064b2, dumb)) return -1;
+    uint32_t attach[4] = { dumb[4], 1 }, share[3] = { dumb[4], O_CLOEXEC }, file[2] = { 3 };
+    if (real(o->card, 0xc0106441, attach) || real(o->card, 0xc00c642d, share) || real(share[2], 0xc0086202, file)) return -1;
+    close(share[2]);
+    o->fence = attach[2];
+    pthread_t t;
+    pthread_create(&t, 0, close_it, o);
+    pthread_detach(t);
+    return file[1];
+}
+
+// Puts `fence` where the change has one of its own: a plane with a fence has
+// one property more than others, the last.
+static void hold(struct atomic *a, int fence) {
+    const uint32_t *counts = (void *)a->counts;
+    uint64_t *values = (void *)a->values;
+    for (uint32_t i = 0, k = 0; i < a->objects; k += counts[i++]) if (counts[i] == 11) { values[k + 10] = fence; return; }
+}
+
 int ioctl(int fd, unsigned long request, ...) {
-    static int (*real)(int, unsigned long, ...);
     if (!real) real = dlvsym(RTLD_NEXT, "ioctl", "GLIBC_2.17");
     va_list l; va_start(l, request); void *arg = va_arg(l, void *); va_end(l);
-    uint32_t what = (request >> 8 & 255) == 'd' ? request & 255 : 0, code = what > 1 ? no(what, arg) : 0;
+    uint32_t what = (request >> 8 & 255) == 'd' ? request & 255 : 0, also = 0, code = what > 1 ? no(what, arg, &also) : 0;
     if (code) { errno = code; return -1; }
-    int r = real(fd, request, arg);
+    int fence = also >> (OPEN - BEFORE) & 1 ? open_fence() : -1;
+    if (fence >= 0) hold(arg, fence);
+    if (also & 1) raise(SIGSTOP);
+    int r = real(fd, request, arg), e = errno;
+    if (fence >= 0) close(fence);
+    if (also >> (AFTER - BEFORE) & 1) raise(SIGSTOP);
+    errno = e;
     if (!r && what == ADDFB2 && n_made < 4096) made[n_made++] = *(uint32_t *)arg;
     return r;
 }
 
 static uint32_t (*gl_error)(void);
-static uint32_t my_error(void) { uint32_t code = no(GL, 0); return code ? code : gl_error(); }
+static uint32_t my_error(void) {
+    uint32_t also = 0, code = no(GL, 0, &also);
+    if (also) raise(SIGSTOP);
+    return code ? code : gl_error();
+}
 
 void *dlsym(void *lib, const char *name) {
     static void *(*real)(void *, const char *);

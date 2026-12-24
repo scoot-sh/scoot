@@ -6,8 +6,10 @@
 #   sudo modprobe vkms enable_cursor=1 enable_overlay=1 enable_writeback=1
 #   vkms-room.sh COMMAND...
 # CARD names another card (such as card0), which nobody else may be using.
-# SEATD names seatd. Needs sudo, for the room and the seat; COMMAND has no more
-# rights than this user.
+# SEATD names seatd, or vkms-seat.py's stand-in for it. ALSO names one more
+# device to let in. Needs sudo, for the room and the seat; COMMAND has no more
+# rights than this user. One room at a time has a card: the next one waits for
+# /tmp/blood-CARD.lock, unless whoever started it holds that already.
 set -u
 card=${CARD:-}
 [ -n "$card" ] || for c in /sys/class/drm/card[0-9]; do [ "$(basename "$(readlink -f "$c/device/driver" 2> /dev/null)")" = vkms ] || [ -e /sys/devices/faux/vkms/drm/"$(basename "$c")" ] && card=$(basename "$c"); done
@@ -15,6 +17,14 @@ card=${CARD:-}
 seatd=${SEATD:-$(command -v seatd || ls /nix/store/*-seatd-*/bin/seatd 2> /dev/null | head -1)}
 [ -x "$seatd" ] || { echo "there is no seatd" >&2; exit 1; }
 bwrap=$(command -v bwrap || ls /nix/store/*bubblewrap*/bin/bwrap | head -1)
+lock=/tmp/blood-$card.lock; touch "$lock"; ours=; p=$$
+while [ "$p" -gt 1 ]; do
+    for f in /proc/"$p"/fd/*; do [ "$(readlink "$f" 2> /dev/null)" = "$lock" ] && ours=1; done
+    p=$(sed 's/.*) . //; s/ .*//' "/proc/$p/stat")
+done
+# Nothing that stays behind may keep it: the descriptor is not handed on.
+[ -n "$ours" ] || { exec 9> "$lock"; flock 9 || exit 1; }
+echo "the room has $card" >&2
 room=$(mktemp -d /tmp/blood-vkms.XXXXXX); chmod 755 "$room"
 trap 'rm -rf "$room"' EXIT
 seat=$(stat -c '%i %U' /run/seatd.sock 2> /dev/null)
@@ -36,8 +46,8 @@ E
 sudo -n "$bwrap" --die-with-parent --unshare-pid --ro-bind / / --dev /dev --perms 0755 --dir /dev/dri --proc /proc \
     --tmpfs /run --ro-bind /run/current-system /run/current-system --ro-bind-try /run/opengl-driver /run/opengl-driver \
     --bind /tmp /tmp --bind "$HOME" "$HOME" \
-    --dev-bind "/dev/dri/$card" "/dev/dri/$card" --dev-bind-try /dev/udmabuf /dev/udmabuf --dev-bind-try /dev/dri/renderD128 /dev/dri/renderD128 \
-    -- bash "$room/inside" "$room" "$seatd" "$(id -u)" "$(id -g)" "$PWD"
+    --dev-bind "/dev/dri/$card" "/dev/dri/$card" --dev-bind-try /dev/udmabuf /dev/udmabuf --dev-bind-try /dev/dri/renderD128 /dev/dri/renderD128 ${ALSO:+--dev-bind "$ALSO" "$ALSO"} \
+    -- bash "$room/inside" "$room" "$seatd" "$(id -u)" "$(id -g)" "$PWD" 9>&-
 e=$?
 # The machine's own seat must be as it was.
 [ "$seat" = "$(stat -c '%i %U' /run/seatd.sock 2> /dev/null)" ] || { echo "/run/seatd.sock IS NOT WHAT IT WAS" >&2; exit 99; }

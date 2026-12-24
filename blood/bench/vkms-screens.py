@@ -27,6 +27,9 @@ class Screen(talk.World):
         self.proc = subprocess.Popen(['bash', HERE + '/vkms-room.sh', scoot, '--tty', '--socket', self.dir + '/s', *flags], env=env, stdout=self.err, stderr=self.err)
         self.clients, self.lines, self.knows, self.scoot, self.shots, self.pid = [], [], [], scoot, [], 0
         atexit.register(lambda: self.proc.poll() is None and self.pid and (self.ask_to_end(), self.proc.wait(15)))
+        # Others may have the card for a while.
+        end = time.time() + 1800
+        while 'the room has ' not in open(self.dir + '/err').read() and time.time() < end and self.proc.poll() is None: time.sleep(0.05)
         end = time.time() + 20
         while not (os.path.exists(self.dir + '/s') and os.path.exists(self.dir + '/wayland-1')) and time.time() < end and self.proc.poll() is None: time.sleep(0.02)
         if not os.path.exists(self.dir + '/s'): raise SystemExit(open(self.dir + '/err').read())
