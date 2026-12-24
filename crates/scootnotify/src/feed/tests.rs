@@ -391,6 +391,20 @@ fn scratch_socket(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, socket)
 }
 
+/// Makes every later dial of `listener`'s socket refuse, as a killed bar's
+/// does. Dropping it is not enough under `cargo test`: a child another test
+/// is spawning holds a copy of every fd between its fork and its exec, and
+/// the socket would go on accepting through that copy. `shutdown` acts on
+/// the socket itself, so it covers every copy.
+fn shut_down(listener: &UnixListener) {
+    rustix::net::shutdown(listener, rustix::net::Shutdown::Both).expect("the listener shuts down");
+}
+
+/// Leaves a socket file at `socket` that refuses every dial.
+fn stale_socket(socket: &std::path::Path) {
+    shut_down(&UnixListener::bind(socket).expect("the stale file binds"));
+}
+
 #[test]
 fn baseline_sends_nothing_and_change_pushes_once() {
     let (_dir, socket) = scratch_socket("baseline");
@@ -574,8 +588,10 @@ fn not_placed_logs_once_and_counts_as_placed() {
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
-    assert!(feed.sync(&store).is_none(), "the start never blocks");
-    let lines = drive(&mut feed, &store, Duration::from_secs(5));
+    // The line comes from `sync` when the reply is already there, else from a
+    // later turn.
+    let mut lines: Vec<String> = feed.sync(&store).into_iter().collect();
+    lines.extend(drive(&mut feed, &store, Duration::from_secs(5)));
     assert_eq!(lines.len(), 1, "the guidance goes out once: {lines:?}");
     assert!(lines[0].contains("no notifications module"), "{}", lines[0]);
     assert!(!feed.owed(), "not-placed is placed: no watch, no owed send");
@@ -600,8 +616,8 @@ fn other_refusals_settle_until_the_next_change() {
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
-    assert!(feed.sync(&store).is_none(), "the start never blocks");
-    let lines = drive(&mut feed, &store, Duration::from_secs(5));
+    let mut lines: Vec<String> = feed.sync(&store).into_iter().collect();
+    lines.extend(drive(&mut feed, &store, Duration::from_secs(5)));
     assert_eq!(lines.len(), 1, "a refused push says why: {lines:?}");
     assert!(lines[0].contains("boom"), "{}", lines[0]);
     assert!(
@@ -742,11 +758,8 @@ fn silent_bar_parks_owed_then_recovers_on_rebind() {
 fn refused_socket_retries_bounded_then_parks() {
     // A socket file with nobody listening (a stale bar): every dial refuses,
     // the bounded retries pass, then the spell parks owed on the watch.
-    // A refused Unix connect can surface as ECONNRESET instead of ECONNREFUSED;
-    // `dial` maps both to `Dial::Stale`, so the test accepts both wordings.
     let (_dir, socket) = scratch_socket("stalebar");
-    let stale = UnixListener::bind(&socket).expect("the stale file binds");
-    std::mem::drop(stale);
+    stale_socket(&socket);
     let mut store = store();
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
@@ -755,8 +768,8 @@ fn refused_socket_retries_bounded_then_parks() {
     let lines = drive(&mut feed, &store, Duration::from_secs(10));
     assert_eq!(lines.len(), 1, "one line per failed change: {lines:?}");
     assert!(
-        lines[0].contains("connection refused") || lines[0].contains("Connection reset by peer"),
-        "a refused socket retries (refused or reset): {}",
+        lines[0].contains("connection refused"),
+        "a refused socket retries: {}",
         lines[0]
     );
     assert!(feed.owed(), "the stale socket parks owed");
@@ -1262,7 +1275,8 @@ fn a_push_the_bar_cannot_take_forgets_where_the_bell_was() {
     for gone in ["killed", "absent"] {
         let (_dir, socket) = scratch_socket(gone);
         let listener = UnixListener::bind(&socket).expect("the fake bar binds");
-        let thread = answer_each(listener, &[LAYOUT_REPLY]);
+        let shared = listener.try_clone().expect("the listener clones");
+        let thread = answer_each(shared, &[LAYOUT_REPLY]);
         let mut store = store();
         let mut feed = Feed::for_test(socket.clone(), "", "");
         feed.baseline(&store);
@@ -1271,6 +1285,7 @@ fn a_push_the_bar_cannot_take_forgets_where_the_bell_was() {
         thread.join().unwrap();
         assert_eq!(feed.bells().0.len(), 1, "{gone}: bells first");
         let before = feed.bells().1;
+        shut_down(&listener);
         if gone == "absent" {
             std::fs::remove_file(&socket).unwrap();
         }
@@ -1475,8 +1490,7 @@ fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
     // the grace re-dial is scheduled. The open must keep the debt and the
     // grace; the bind over the stale file then places the count.
     let (_dir, socket) = scratch_socket("owed-open-stale");
-    let stale = UnixListener::bind(&socket).expect("the stale file binds");
-    std::mem::drop(stale);
+    stale_socket(&socket);
     let mut store = store();
     let mut feed = Feed::for_test(socket.clone(), "", "");
     feed.baseline(&store);
