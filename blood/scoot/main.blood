@@ -119,14 +119,14 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let (width, height) = (o.width.to_i64(), o.height.to_i64())
     let screen: Option<tty.Tty> = .None
     if o.what == .Tty {
-        let t = try { tty.Tty.open(if o.card.is_empty() { settings.at_start("tty.gpu") ?? "" } else { o.card.clone() }, o.mode)? } catch {
+        let t = try { tty.Tty.open(if o.card.is_empty() { settings.at_start("tty.gpu") ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
             tty.NoScreen { why } => fail server.Refused { why }
             _ => ?
         }
-        let real = t.size()
+        t.heads[0].output = 1
+        let real = t.heads[0].size()
         width = real.0
         height = real.1
-        std.sys.Stdio.eprintln("scoot: on ${t.name()}, ${width} by ${height}")
         screen = .Some(t)
     }
     if o.what != .Tty {
@@ -150,11 +150,8 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
     s.gpu = gpu
     s.world.seal = std.crypto.SipKey.random()?
-    // Setting it on a real screen is still to be written, and who asks for it
-    // is told so.
-    s.world.fixed_gamma = screen is .Some(_)
     s.tap = tap
-    if screen is .Some(t) { s.world.outputs[0].name = t.name() }
+    if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }
     s.nested = move host
     s.worn = worn
     s.settle_state(own_state, dir, front.name)

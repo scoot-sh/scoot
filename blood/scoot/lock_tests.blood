@@ -224,3 +224,25 @@ test "the session locks itself once nobody was there for long enough" {
     assert e.w.rests() is .None
     e.w.tidings.clear()
 }
+
+test "a surface that a refused lock gave back serves the lock that holds" {
+    let e = up()
+    let l = greet(mut e.w, 60)
+    let locks: Vec<u32> = []
+    for _ in 0..2 {
+        let id = l.fresh()
+        scoot.ask.ext_session_lock_manager_v1_lock(mut l.out, LOCKS, id)
+        l.say(mut e.w)
+        locks.push(id)
+    }
+    let screen = l.ids(.WlOutput)[0]
+    let (s, refused) = l.pane(mut e.w, locks[1], screen)
+    assert e.w.panes.is_empty()
+    let own = l.fresh()
+    scoot.ask.ext_session_lock_v1_get_lock_surface(mut l.out, locks[0], own, s, screen)
+    l.say(mut e.w)
+    assert e.w.panes.len() == 1 && e.w.panes[0].object == own
+    scoot.ask.ext_session_lock_surface_v1_destroy(mut l.out, refused)
+    l.say(mut e.w)
+    assert e.w.panes.len() == 1 && fault(e.w) == ""
+}

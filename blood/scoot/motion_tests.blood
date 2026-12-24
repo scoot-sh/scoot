@@ -150,6 +150,100 @@ test "whatever the layout does, no window jumps and all come to rest" {
     }
 }
 
+/// Where each window is seen: its target, with all that moves it.
+priv fn eyes(m: Motion, targets: [Option<i64>; 3]) -> [i64; 3] {
+    let all: [i64; 3] = [0; 3]
+    for i in 0..3 { if targets[i] is .Some(x) { all[i] = x + m.off(i, 1).0 + m.pulled(1) } }
+    all
+}
+
+test "columns that are held, let go of and caught again never jump, whatever else goes on" {
+    for seed in 0u64..300 {
+        let t = std.tape.fresh(seed)
+        let easings = [Easing.EaseOut, .Linear, .Spring]
+        let m = moving(easings[t.pick(3)])
+        let now: u64 = 0
+        let targets: [Option<i64>; 3] = [.Some(0), .Some(300), .Some(600)]
+        m.begin(0, true)
+        m.view(1, 0, true, 1000)
+        m.end()
+        for _ in 0..40 {
+            now += t.pick(120) * MS
+            let _ = m.step(now)
+            let seen = eyes(m, targets)
+            match t.pick(4) {
+                // Fingers come down on whatever there is, and then move it.
+                0 => {
+                    let by = m.pulled(1)
+                    let _ = m.hold(1, by)
+                    assert eyes(m, targets) == seen && m.settling() == 0
+                    let _ = m.hold(1, by + 37)
+                    for i in 0..3 { assert eyes(m, targets)[i] == seen[i] + 37 }
+                }
+                // They let go, and the layout goes to another column.
+                1 => if m.held() is .Some(_) {
+                    let by = t.pick(7).to_i64() * 100 - 300
+                    let was = targets
+                    m.begin(now, true)
+                    m.free(by)
+                    m.view(1, 0, true, 1000)
+                    for i in 0..3 { if was[i] is .Some(x) {
+                        targets[i] = .Some(x + by)
+                        m.place(Place { id: i, output: 1, x: x + by, y: 0, was: if t.bool() { .Some((x, 0)) } else { .None } })
+                    } }
+                    m.end()
+                    assert m.held() is .None && eyes(m, targets) == seen
+                }
+                // The layout changes under them.
+                _ => {
+                    let i = t.pick(3)
+                    let was = targets
+                    targets[i] = .Some(t.pick(7).to_i64() * 100)
+                    m.begin(now, true)
+                    m.view(1, 0, true, 1000)
+                    for k in 0..3 { if targets[k] is .Some(x) { m.place(Place { id: k, output: 1, x, y: 0, was: if was[k] is .Some(y) { .Some((y, 0)) } else { .None } }) } }
+                    m.end()
+                    assert eyes(m, targets) == seen
+                }
+            }
+        }
+        m.begin(now, true)
+        m.free(0)
+        m.view(1, 0, true, 1000)
+        for k in 0..3 { if targets[k] is .Some(x) { m.place(Place { id: k, output: 1, x, y: 0, was: .Some((x, 0)) }) } }
+        m.end()
+        let _ = m.step(now + 150 * MS)
+        assert m.is_settled() && m.pulled(1) == 0
+    }
+}
+
+test "columns let go of land at once when nothing moves, and with their workspace or output" {
+    let still = Motion {}
+    let _ = still.hold(1, 50)
+    assert still.is_still() && !still.is_settled() && still.reveals(1) && !still.reveals(2)
+    still.begin(0, true)
+    still.free(20)
+    still.end()
+    assert still.is_settled() && still.pulled(1) == 0
+    let m = moving(.Linear)
+    for next in [(1u64, 0u64), (1, 1), (2, 0)] {
+        m.begin(0, true)
+        m.view(1, 0, true, 1000)
+        m.end()
+        let _ = m.hold(1, 50)
+        m.begin(0, true)
+        m.free(0)
+        m.view(1, 0, true, 1000)
+        m.end()
+        assert m.settling() == 1 && m.is_on(1) && !m.is_on(2) && m.pulled(1) == 50
+        m.begin(0, true)
+        m.view(next.0, next.1, false, 1000)
+        m.end()
+        assert m.settling() == if next == (1, 0) { 1 } else { 0 }
+        m.stop()
+    }
+}
+
 @budget(max_heap_allocs: 0)
 priv fn glide(mut m: Motion) -> i64 {
     let sum: i64 = 0

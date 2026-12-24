@@ -1,0 +1,226 @@
+/// Pens and touchpads as a client hears of them. The guest checks each event
+/// against the protocol; compared with Rust in bench/seat-talk.py.
+namespace scoot.world
+
+const PEN: scoot.pen.Tool = scoot.pen.Tool { kind: 1, serial: 0x1_0000_0002, hardware: 0x802, can: 0x7e }
+const RUBBER: scoot.pen.Tool = scoot.pen.Tool { kind: 2, serial: 7, hardware: 0x80a, can: 4 }
+
+/// What was heard of objects of that kind, by opcode, in order.
+priv fn heard(e: Stage, kind: scoot.wire.Kind) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for (object, opcode, _) in e.g.heard { if e.g.kind(object) == kind { all.push(opcode) } }
+    all
+}
+
+priv fn drawing() -> (Stage, u32) {
+    let e = up()
+    let seat = e.g.fresh()
+    scoot.ask.zwp_tablet_manager_v2_get_tablet_seat(mut e.g.out, TABLETS, seat, SEAT)
+    assert e.go() == ""
+    e.w.add_tablet(scoot.pen.Tablet { id: 9, name: "Pad", vendor: 0x56a, product: 3, path: "/sys/x" })
+    (e, seat)
+}
+
+priv fn hover(mut e: Stage, tool: scoot.pen.Tool, x: f64, y: f64) { e.w.pen(1, tool, x, y, .Near { tablet: 9, axes: scoot.pen.Axes { which: scoot.pen.PRESSURE, pressure: 0.5 } }) }
+
+test "a tablet is told of, and once more is the same one" {
+    let (e, _) = drawing()
+    e.w.add_tablet(scoot.pen.Tablet { id: 9 })
+    assert e.go() == "" && heard(e, .ZwpTabletSeatV2) == [0] && heard(e, .ZwpTabletV2) == [0, 1, 2, 3]
+    let told = e.g.heard.find_index({ h => e.g.kind(h.0) is .ZwpTabletV2 && h.1 == 1 }) ?? 0
+    assert e.g.heard[told].2 == 0x56a
+    e.w.remove_tablet(8)
+    assert e.go() == "" && e.g.heard.is_empty()
+    e.w.remove_tablet(9)
+    assert e.go() == "" && heard(e, .ZwpTabletV2) == [4]
+}
+
+test "a pen comes, writes, is lifted and goes" {
+    let (e, _) = drawing()
+    let _ = e.go()
+    hover(mut e, PEN, 30.0, 30.0)
+    // Its kind, serial, number, six things it can, all of it; then in, how
+    // hard, where, and that is that.
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [0, 1, 2, 3, 3, 3, 3, 3, 3, 4, 6, 11, 10, 18] && heard(e, .WlPointer) == [0, 5]
+    e.w.pen(2, PEN, 31.0, 30.0, .Tip { down: true })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [8, 18] && heard(e, .WlPointer) == [2, 5, 3, 5]
+    // Down stays down, wherever it goes.
+    e.w.pen(3, PEN, 31.0, 30.0, .Tip { down: true })
+    e.w.pen(3, PEN, 390.0, 290.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [10, 18]
+    e.w.pen(4, PEN, 390.0, 290.0, .Tip { down: false })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [9, 7, 18] && e.w.seat.buttons.is_empty()
+    e.w.pen(5, PEN, 0.0, 0.0, .Away)
+    e.w.pen(6, PEN, 30.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty()
+}
+
+test "what is held down goes along, and is let go of when the pen leaves" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 0.0, 0.0, .Button { button: 0x14b, down: true })
+    e.w.pen(2, PEN, 0.0, 0.0, .Button { button: 0x14b, down: true })
+    let _ = e.go()
+    e.w.pen(3, PEN, 390.0, 290.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [17, 7, 18]
+    e.w.pen(4, PEN, 30.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [6, 10, 17, 18]
+    e.w.pen(5, PEN, 30.0, 30.0, .Button { button: 0x14b, down: false })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [17, 18]
+}
+
+test "who asks late hears of the pen that is on it" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    let _ = e.go()
+    let late = e.g.fresh()
+    scoot.ask.zwp_tablet_manager_v2_get_tablet_seat(mut e.g.out, TABLETS, late, SEAT)
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [0, 1, 2, 3, 3, 3, 3, 3, 3, 4, 6, 8, 18]
+    // Its objects live on without it; what comes later is not for it.
+    scoot.ask.zwp_tablet_seat_v2_destroy(mut e.g.out, late)
+    assert e.go() == ""
+    e.w.pen(3, PEN, 31.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [10, 10, 18, 18]
+    hover(mut e, RUBBER, 30.0, 30.0)
+    assert e.go() == "" && heard(e, .ZwpTabletSeatV2) == [1]
+}
+
+test "a tablet pulled out under the pen takes all along" {
+    let (e, _) = drawing()
+    e.w.add_tablet(scoot.pen.Tablet { id: 10, name: "Other" })
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    let _ = e.go()
+    e.w.remove_tablet(9)
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [9, 7, 18] && e.w.seat.buttons.is_empty()
+    e.w.remove_tablet(10)
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [5] && e.w.pens.is_empty()
+    // Without a tablet a pen is only a pointer.
+    hover(mut e, PEN, 30.0, 30.0)
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty() && e.w.pens.is_empty()
+}
+
+test "a window that closes under a pen, and a client that leaves" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    let _ = e.go()
+    scoot.ask.xdg_toplevel_destroy(mut e.g.out, e.top)
+    scoot.ask.xdg_surface_destroy(mut e.g.out, e.x)
+    scoot.ask.wl_surface_destroy(mut e.g.out, e.s)
+    assert e.go() == "" && !e.w.pens[0].on.is_some()
+    e.w.pen(3, PEN, 31.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
+    e.w.pen(3, PEN, 31.0, 30.0, .Tip { down: false })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty()
+    e.w.part(0)
+    e.w.pen(4, PEN, 31.0, 30.0, .Away)
+    e.w.remove_tablet(9)
+}
+
+test "a pen that is on a window says how the pointer looks, with the right serial" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    let _ = e.go()
+    let entered = e.w.pens[0].entered
+    assert e.w.may_dress(0, entered) && !e.w.may_dress(0, 99_999) && !e.w.may_dress(1, entered)
+    // While it writes any will do.
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    assert e.w.may_dress(0, 99_999)
+}
+
+test "old pens make room, not without end" {
+    let (e, _) = drawing()
+    for i in 0u64..80 {
+        let t = scoot.pen.Tool { serial: i }
+        hover(mut e, t, 30.0, 30.0)
+        e.w.pen(2, t, 30.0, 30.0, .Away)
+        assert e.go() == ""
+    }
+    assert e.w.pens.len() == NEAREST && e.w.clients[0].slates[0].tools.len() == NEAREST
+}
+
+test "how hard a pen is pressed stays in what the protocol has for it" {
+    assert parts(1.0) == 65535 && parts(2.0) == 65535 && parts(-1.0) == 0 && parts(std.f64.NAN) == 0 && parts(0.5) == 32767
+    assert kind_of(1) == 0x140 && kind_of(2) == 0x141 && kind_of(7) == 0x147 && kind_of(8) == 0x140
+}
+
+// Touchpads.
+
+priv fn padded() -> (Stage, u32, u32) {
+    let e = up()
+    let (swipe, pinch) = (e.g.fresh(), 0u32)
+    scoot.ask.zwp_pointer_gestures_v1_get_swipe_gesture(mut e.g.out, REGISTRY + GLOBALS, swipe, POINTER)
+    e.g.say(mut e.w)
+    pinch = e.g.fresh()
+    scoot.ask.zwp_pointer_gestures_v1_get_pinch_gesture(mut e.g.out, REGISTRY + GLOBALS, pinch, POINTER)
+    e.w.point(1, 30.0, 30.0)
+    assert e.go() == ""
+    (e, swipe, pinch)
+}
+
+const PULL: scoot.gesture.Step = scoot.gesture.Step.Move { dx: 1.0, dy: 2.0, scale: 1.0, turn: 0.0 }
+
+test "nobody hears of the end of a gesture whose beginning they did not hear" {
+    let (e, _, _) = padded()
+    e.w.gesture(1, .Swipe, PULL)
+    e.w.gesture(1, .Swipe, .End { cancelled: false })
+    assert e.go() == "" && heard(e, .ZwpPointerGestureSwipeV1).is_empty()
+    e.w.gesture(1, .Swipe, .Begin { fingers: 4 })
+    e.w.gesture(1, .Pinch, PULL)
+    e.w.gesture(1, .Swipe, PULL)
+    e.w.gesture(1, .Swipe, .Begin { fingers: 4 })
+    e.w.gesture(1, .Swipe, .End { cancelled: false })
+    assert e.go() == "" && heard(e, .ZwpPointerGestureSwipeV1) == [0, 1, 2, 0, 2] && heard(e, .ZwpPointerGesturePinchV1).is_empty()
+    // The pointer leaves in the middle.
+    e.w.gesture(1, .Pinch, .Begin { fingers: 2 })
+    e.w.point(1, 390.0, 290.0)
+    e.w.gesture(1, .Pinch, PULL)
+    e.w.gesture(1, .Pinch, .End { cancelled: false })
+    assert e.go() == "" && heard(e, .ZwpPointerGesturePinchV1) == [0, 2]
+}
+
+test "gestures are offered only when the config says so" {
+    let w = World.new(400, 300)
+    w.keymap = 7
+    let c = w.join(1)
+    let g = Guest { c }
+    scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
+    let fds: Vec<i32> = []
+    g.send(mut w, mut fds)
+    assert g.hear(mut w) == "" && g.heard.len() == GLOBALS.to_u64() - 1
+    scoot.ask.wl_registry_bind(mut g.out, REGISTRY, GLOBALS, b"zwp_pointer_gestures_v1", 1, REGISTRY + 1)
+    g.send(mut w, mut fds)
+    assert w.clients[c].failed
+}
+
+@budget(max_heap_allocs: 0)
+fn warm_pen(mut w: World, x: f64) {
+    w.pen(1, PEN, x, 30.0, .Moved { axes: scoot.pen.Axes { which: scoot.pen.PRESSURE | scoot.pen.TILT, pressure: 0.5 } })
+    for c in 0..w.clients.len() { w.clients[c].out.bytes.clear() }
+}
+
+test "a pen that writes takes no memory" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    assert e.go() == ""
+    // The first ones make the queues as long as they get.
+    for i in 0u64..2 {
+        e.w.pen(3, PEN, 31.0 + i.to_f64(), 30.0, .Moved { axes: scoot.pen.Axes { which: scoot.pen.PRESSURE | scoot.pen.TILT, pressure: 0.5 } })
+        for c in 0..e.w.clients.len() { e.w.clients[c].out.bytes.clear() }
+    }
+    for i in 0u64..8 { warm_pen(mut e.w, 40.0 + i.to_f64()) }
+}
+
+test "a pen that is pulled away while it writes comes back in the air" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    e.w.pen(3, PEN, 30.0, 30.0, .Away)
+    hover(mut e, PEN, 30.0, 30.0)
+    let _ = e.go()
+    // It leaves what it is over, as nothing holds it there.
+    e.w.pen(4, PEN, 390.0, 290.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [7, 18]
+}

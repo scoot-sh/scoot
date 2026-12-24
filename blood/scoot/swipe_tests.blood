@@ -1,0 +1,194 @@
+/// Fingers that pull columns, windows on their way, and several outputs at
+/// once, as they come out on the picture.
+namespace scoot.world
+
+priv fn linear_for(ms: u64) -> scoot.motion.Settings { scoot.motion.Settings { on: true, length: ms * MS, easing: .Linear } }
+
+/// `n` windows that are up beside each other, more than there is room for.
+priv fn row(n: u64) -> Stage {
+    let e = up()
+    e.w.set_layout(scoot_core.Config { gap: 12, column_widths: [0.5], default_column_width: 0 })
+    for _ in 1..n { let (s, x, _) = e.g.open(mut e.w); let _ = e.g.hear(mut e.w); e.g.show(mut e.w, s, x, BIG); assert e.go() == "" }
+    e
+}
+
+/// Everything on output `o`, by where its left edge is and how much shows.
+priv fn picture(w: World, o: u64) -> Vec<(u64, i64, u32)> {
+    let (pieces, all): (Vec<Piece>, Vec<(u64, i64, u32)>) = ([], [])
+    w.scene(o, mut pieces)
+    for p in pieces { all.push((p.key, p.whole.x0, p.weight)) }
+    all
+}
+
+/// The left edges of the windows that are on the picture, and which those are.
+priv fn lefts(w: World) -> Vec<(u64, i64)> {
+    let (pieces, all): (Vec<Piece>, Vec<(u64, i64)>) = ([], [])
+    w.scene(0, mut pieces)
+    for p in pieces { if p.spot.is_some() { all.push((w.windows.find_index({ x => x.surface == p.spot.surface }) ?? 99, p.whole.x0)) } }
+    all
+}
+
+test "pulled columns are drawn beside their place, frames and all, and clients hear of nothing" {
+    let e = row(4)
+    let count = lefts(e.w).len()
+    let before = picture(e.w, 0)
+    let .Some((on, strip)) = e.w.strip() else { assert false; return }
+    assert on == 1 && strip.columns.len() == 4 && count < 4
+    e.w.pull(1, 0)
+    let all = picture(e.w, 0)
+    e.w.pull(1, 40)
+    let moved = picture(e.w, 0)
+    // A frame may be cut off at the edge, but each piece keeps to its window.
+    for (key, x, weight) in before { assert all.contains((key, x, weight)) }
+    for (key, x, weight) in moved { if all.find_index({ p => p.0 == key }) is .Some(i) { assert x == all[i].1 + 40 && weight == all[i].2 } }
+    assert e.w.stack.count({ r => r.kind is .Window }) == 4 && e.w.windows.any({ i => !i.visible })
+    // Where it is, is not where it is drawn: the layout stays, and clicks go there.
+    let .Some((_, still)) = e.w.strip() else { assert false; return }
+    assert still.columns == strip.columns
+    let i = e.w.windows.find_index({ x => x.visible }) ?? 0
+    assert e.w.under(e.w.windows[i].slot.x0.to_f64() + 2.0, 50.0, .Windows) is .Some(h) && h.shell == e.w.windows[i].id
+    e.w.release(.None)
+    assert e.go() == "" && picture(e.w, 0) == before && e.w.motion.is_settled()
+    // One that covers all is not pulled.
+    assert e.gives(.ToggleFullscreen) == "" && e.w.strip() is .None
+}
+
+test "a floating window stays where it is while the columns are pulled" {
+    let e = row(3)
+    let _ = e.w.act(.ToggleFloating)
+    assert e.go() == ""
+    let x = e.w.windows[2].slot.x0
+    let columns = lefts(e.w)
+    e.w.pull(1, 30)
+    let after = lefts(e.w)
+    // It is drawn last.
+    assert columns[columns.len() - 1] == (2u64, x) && after[after.len() - 1] == (2u64, x) && after[after.len() - 2].1 == columns[columns.len() - 2].1 + 30
+}
+
+test "columns let go of go on from where the fingers left them to where they come to rest" {
+    let e = row(4)
+    e.w.set_motion(linear_for(100))
+    e.w.settle()
+    let _ = e.go()
+    e.w.advance(1000 * MS)
+    e.w.pull(1, 130)
+    let held = lefts(e.w)
+    assert held.len() >= 3
+    e.w.release(.Some(.ScrollViewToColumn { index: 1 }))
+    // The same picture, though the layout has them elsewhere.
+    assert lefts(e.w) == held && e.w.motion.settling() == 1 && !e.w.motion.held().is_some()
+    let far = held[0].1 - e.w.windows[held[0].0].slot.x0
+    assert far != 0 && far != 130
+    e.w.changed = false
+    e.w.advance(1050 * MS)
+    assert lefts(e.w).len() >= 2
+    for (i, x) in lefts(e.w) { assert x == e.w.windows[i].slot.x0 + (far.to_f64() / 2.0).round().to_i64() }
+    assert e.w.changed && e.w.animates_on(1)
+    // Caught on the way, they stay where they are.
+    let caught = lefts(e.w)
+    e.w.pull(1, e.w.motion.pulled(1))
+    e.w.advance(1090 * MS)
+    assert lefts(e.w) == caught && !e.w.animates()
+    e.w.release(.None)
+    assert lefts(e.w) == caught
+    e.w.advance(1190 * MS)
+    // Those out of view are out of the picture again.
+    assert e.w.motion.is_settled() && e.w.stack.count({ r => r.kind is .Window }) == e.w.windows.count({ x => x.visible }) && e.go() == ""
+}
+
+test "columns let go of are at their place at once when nothing is to move" {
+    let e = row(4)
+    e.w.pull(1, 130)
+    e.w.release(.Some(.ScrollViewToColumn { index: 0 }))
+    assert e.w.motion.is_settled() && e.go() == ""
+    for (i, x) in lefts(e.w) { assert e.w.windows[i].visible && x == e.w.windows[i].slot.x0 }
+    assert e.w.windows[0].slot.x0 == 12
+}
+
+test "a window that slides, comes in and is pulled at once is in one place" {
+    let e = row(2)
+    e.w.look.shadow = .Deep
+    e.w.look.radius = 8
+    e.w.set_motion(linear_for(100))
+    e.w.advance(1000 * MS)
+    let (s, x, _) = e.g.open(mut e.w)
+    e.w.settle()
+    e.g.show(mut e.w, s, x, BIG)
+    e.w.settle()
+    // The new one fades in while the others slide to make room.
+    e.w.advance(1025 * MS)
+    let without = picture(e.w, 0)
+    let weight = without.any({ p => p.2 < 255 })
+    assert weight && e.w.motion.off(e.w.windows[1].id, 1).0 != 0
+    e.w.pull(1, 24)
+    for (key, at, shows) in picture(e.w, 0) { if without.find_index({ p => p.0 == key }) is .Some(i) { assert at == without[i].1 + 24 && shows == without[i].2 } }
+    // Let go of, all of it goes on with nothing out of step.
+    let held = picture(e.w, 0)
+    e.w.release(.None)
+    assert picture(e.w, 0) == held
+    e.w.advance(1200 * MS)
+    assert e.w.motion.is_settled() && e.go() == ""
+}
+
+/// Two outputs with a window on each.
+priv fn both() -> (Stage, u64) {
+    let e = up()
+    let two = e.w.add_output("two", 600, 200, WHOLE, .None)
+    assert e.go() == ""
+    e.w.point(1, 700.0, 100.0)
+    e.w.button(1, 0x110, true)
+    e.w.button(1, 0x110, false)
+    e.w.settle()
+    let (s, x, _) = e.g.open(mut e.w)
+    let _ = e.g.hear(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    assert e.go() == "" && e.w.windows[0].output == 1 && e.w.windows[1].output == two
+    (e, two)
+}
+
+test "motion on one output leaves the other alone" {
+    let (e, two) = both()
+    e.w.set_layout(scoot_core.Config { gap: 12, column_widths: [0.5], default_column_width: 0 })
+    e.w.set_motion(linear_for(100))
+    e.w.settle()
+    e.w.advance(1000 * MS)
+    e.w.advance(1200 * MS)
+    let still = picture(e.w, 0)
+    let (s, x, _) = e.g.open(mut e.w)
+    e.w.settle()
+    e.g.show(mut e.w, s, x, BIG)
+    e.w.settle()
+    assert e.w.animates_on(two) && !e.w.animates_on(1) && e.w.animates()
+    e.w.advance(1250 * MS)
+    assert picture(e.w, 0) == still && picture(e.w, 1).any({ p => p.2 == 128 })
+    // The columns of one, pulled or let go of, are none of the other's.
+    e.w.pull(1, 50)
+    assert e.w.animates_on(two) && !e.w.animates_on(1)
+    e.w.release(.None)
+    assert e.w.animates_on(1)
+    e.w.advance(1350 * MS)
+    assert !e.w.animates() && picture(e.w, 0) == still
+}
+
+test "a frame is told of by the output it was on, with its time and its pace" {
+    let (e, two) = both()
+    let asked: Vec<u32> = []
+    for k in 0..2 {
+        let s = e.w.clients[e.g.c].surfaces[e.w.windows[k].surface].id
+        let f = e.g.fresh()
+        scoot.ask.wp_presentation_feedback(mut e.g.out, REGISTRY + 30, s, f)
+        scoot.ask.wl_surface_commit(mut e.g.out, s)
+        asked.push(f)
+        e.g.say(mut e.w)
+    }
+    assert e.go() == "" && e.w.awaits(1) && e.w.awaits(two)
+    for (output, at, refresh, k) in [(two, 5_000_000_007u64, 6_944_444u32, 1u64), (1u64, 9_000_000_001, 33_333_333, 0)] {
+        e.w.flash = Flash { at, vsync: true, refresh }
+        e.w.presented_on(1, output)
+        let bytes = e.w.clients[e.g.c].out.bytes.clone()
+        let p: u64 = 0
+        while word(bytes, p) != asked[k] || word(bytes, p + 4) & 0xffff != 1 { p += (word(bytes, p + 4) >> 16).to_u64() }
+        assert word(bytes, p + 12) == (at / 1_000_000_000).to_u32() && word(bytes, p + 16) == (at % 1_000_000_000).to_u32() && word(bytes, p + 20) == refresh
+        assert e.g.hear(mut e.w) == "" && !e.w.awaits(output) && e.w.awaits(1) == (output == two)
+    }
+}

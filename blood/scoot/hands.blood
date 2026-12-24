@@ -37,6 +37,7 @@ pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Un
     // Also a key no client hears of is somebody's.
     s.world.touch()
     let told = s.keyboard.press(key, down)
+    if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
     let mods = s.keyboard.held()
     let ours = if down { s.grabbed(key, s.keyboard.alone(key), mods, now) } else { s.freed(key, now) }
     if !ours { s.world.key(millis(now), key, down) }

@@ -1,5 +1,5 @@
 /// A real screen, without touching one: which buffer it is given and how, when
-/// the seat is taken away and given back, and what is plugged in.
+/// x
 namespace scoot.monitor
 
 /// How to give the screen a buffer.
@@ -36,14 +36,29 @@ pub struct Monitor {
 
 pub fn Monitor.new(whole: scoot.world.Rect) -> Monitor { Monitor { swap: scoot.swap.Swap.new(2, whole) } }
 
+/// For another size; answers to flips of before are not taken for new ones.
+pub fn Monitor.anew(m: Monitor, whole: scoot.world.Rect) -> Monitor { Monitor { awake: m.awake, number: m.number, ..Monitor.new(whole) } }
+
 /// Whether `next` has something.
 pub fn Monitor.ready(m: Monitor) -> bool { m.awake && m.flies is .None && m.refusals <= TRIES && m.swap.ready() }
+
+/// Whether it shows what it was given, as far as we know.
+pub fn Monitor.is_lit(m: Monitor) -> bool { m.lit }
+
+/// Whether a frame waits for the answer to another.
+pub fn Monitor.queues(m: Monitor) -> bool { m.awake && m.flies is .Some(_) && m.swap.owed }
+
+/// Whether a frame waits that was refused too often.
+pub fn Monitor.is_tired(m: Monitor) -> bool { m.awake && m.refusals > TRIES && m.swap.owed }
+
+/// Enough time went by for another try.
+pub fn Monitor.rest(mut m: Monitor) { m.refusals = std.num.min(m.refusals, TRIES) }
 
 /// Something new was drawn, which is worth another try.
 pub fn Monitor.drew(mut m: Monitor, damage: scoot.world.Damage) {
     if damage.n == 0 { return }
     m.swap.drew(damage)
-    m.refusals = std.num.min(m.refusals, TRIES)
+    m.rest()
 }
 
 /// What to ask of the screen now. Say with `took` or `refused` how it went.
@@ -85,9 +100,13 @@ pub fn Monitor.landed(mut m: Monitor, number: u32) -> bool {
 
 /// The answer to the last flip will not come.
 pub fn Monitor.overdue(mut m: Monitor) {
-    if m.flies is .None { return }
-    // Which of the two it reads nobody knows, so it is set anew, with either.
-    m.forget()
+    let .Some(new) = m.flies else { return }
+    // The kernel took the flip, so after this long that is what it reads. It
+    // is set anew all the same, as it may never answer again.
+    if m.shows is .Some(old) { m.swap.back(old) }
+    m.shows = .Some(new)
+    m.flies = .None
+    m.relight()
 }
 
 /// The seat went to someone else.
@@ -121,48 +140,25 @@ priv fn Monitor.forget(mut m: Monitor) {
 pub struct Mode { pub width: u32, pub height: u32, pub preferred: bool = false }
 
 /// The one asked for if there is one of that size, else the preferred one,
-/// else the first.
-pub fn choose(modes: [Mode], wanted: Option<(u32, u32)>) -> Option<u64> {
-    if wanted is .Some(size) { for i in 0..modes.len() { if (modes[i].width, modes[i].height) == size { return .Some(i) } } }
-    for i in 0..modes.len() { if modes[i].preferred { return .Some(i) } }
-    if modes.is_empty() { .None } else { .Some(0) }
-}
-
-/// A connector with something plugged in, and the size it would be driven at.
-@derive(Copy, Eq, Show)
-pub struct Plugged { pub connector: u32, pub width: u32, pub height: u32 }
-
-@derive(Copy, Eq, Show)
-pub enum Plan {
-    Keep
-    /// The same as before it was unplugged.
-    Relight
-    /// Another size or another connector: the one at `to`.
-    Move { to: u64 }
-    /// Nothing is plugged in: the last frame stays until something is.
-    Hold
-}
-
-/// What a look at the connectors means for the one that is driven.
-pub fn replan(now: Plugged, held: bool, found: [Plugged]) -> Plan {
-    for i in 0..found.len() {
-        if found[i].connector != now.connector { continue }
-        // Timings alone are not worth a black screen.
-        return if (found[i].width, found[i].height) != (now.width, now.height) { .Move { to: i } } else if held { .Relight } else { .Keep }
-    }
-    if found.is_empty() { .Hold } else { .Move { to: 0 } }
-}
-
-/// The first controller that some encoder of the connector reaches. Bit `i` of
-/// a mask is the `i`th controller.
-pub fn controller(controllers: [u32], reaches: [u32]) -> Option<u32> {
-    for i in 0..std.num.min(controllers.len(), 32) { for mask in reaches { if mask >> i.to_u32() & 1 != 0 { return .Some(controllers[i]) } } }
+/// else the first; none of those the card has refused.
+pub fn choose(modes: [Mode], wanted: Option<(u32, u32)>, refused: Vec<u64>) -> Option<u64> {
+    if wanted is .Some(size) { for i in 0..modes.len() { if (modes[i].width, modes[i].height) == size && !refused.contains(i) { return .Some(i) } } }
+    for i in 0..modes.len() { if modes[i].preferred && !refused.contains(i) { return .Some(i) } }
+    for i in 0..modes.len() { if !refused.contains(i) { return .Some(i) } }
     .None
+}
+
+/// What the user wants of the screens' sizes, by the names of the connectors.
+pub struct Wishes { pub usual: Option<(u32, u32)> = .None, pub own: Vec<(str, (u32, u32))> = [] }
+
+pub fn Wishes.of(w: Wishes, name: str) -> Option<(u32, u32)> {
+    for x in w.own { if x.0 == name { return .Some(x.1) } }
+    w.usual
 }
 
 /// What to do when Ctrl+Alt+F`vt` is pressed.
 @derive(Copy, Eq, Show)
-pub enum Switch { Ask, There, Asleep }
+pub enum Switch { Ask, There, Asleep, Failed }
 
 pub fn switch_to(awake: bool, vt: u32, shown: Option<u32>) -> Switch {
     // Another's terminal is shown then, and only its owner may ask.

@@ -28,8 +28,9 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .Nothing => fail scoot.wire.Bad.NoSuchObject
         .WlDisplay => match scoot.wl_display.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .Sync { callback } => {
-                // What was asked before it has its answers first: a program
-                // waits for this one to know that a configure is not coming.
+                // Answered at once: requests are done in order. What follows from
+                // those before comes first, as clients wait for a configure this
+                // way, or to know that none is coming.
                 if w.moved || w.relayout || w.owing { w.settle() }
                 scoot.wl_callback.send_done(mut w.clients[c].out, scoot.wire.To { id: callback, version: 1 }, 0)
                 w.claim(c, callback, .WlCallback, 1, NONE)
@@ -214,7 +215,6 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwlrForeignToplevelHandleV1 => w.window_handle_request(c, id, s, scoot.zwlr_foreign_toplevel_handle_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .WpCursorShapeManagerV1 => match scoot.wp_cursor_shape_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .GetPointer { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
-            // Of a tablet's tool, which nobody has.
             .GetTabletToolV2 { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
             .Destroy => w.retire(c, id)
         }
@@ -222,14 +222,39 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             .SetShape { serial, shape } => w.set_shape(c, serial, shape)
             .Destroy => w.retire(c, id)
         }
-        // There are no tablets, so a seat of theirs has nothing to say.
         .ZwpTabletManagerV2 => match scoot.zwp_tablet_manager_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
-            .GetTabletSeat { tablet_seat: new, .. } => w.claim(c, new, .ZwpTabletSeatV2, v, NONE)
+            .GetTabletSeat { tablet_seat: new, .. } => w.get_slate(c, new, v)
             .Destroy => w.retire(c, id)
         }
         .ZwpTabletSeatV2 => {
             let _ = scoot.zwp_tablet_seat_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
-            w.retire(c, id)
+            w.drop_slate(c, id)
+        }
+        .ZwpTabletV2 => {
+            let _ = scoot.zwp_tablet_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_from_slate(c, id)
+        }
+        .ZwpTabletToolV2 => match scoot.zwp_tablet_tool_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .SetCursor { serial, surface, hotspot_x, hotspot_y } => w.set_cursor(c, id, serial, surface, hotspot_x, hotspot_y)
+            .Destroy => w.drop_from_slate(c, id)
+        }
+        .ZwpPointerGesturesV1 => match scoot.zwp_pointer_gestures_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .GetSwipeGesture { id: new, .. } => w.get_pad(c, new, v, .Swipe)
+            .GetPinchGesture { id: new, .. } => w.get_pad(c, new, v, .Pinch)
+            .GetHoldGesture { id: new, .. } => w.get_pad(c, new, v, .Hold)
+            .Release => w.retire(c, id)
+        }
+        .ZwpPointerGestureSwipeV1 => {
+            let _ = scoot.zwp_pointer_gesture_swipe_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_pad(c, id)
+        }
+        .ZwpPointerGesturePinchV1 => {
+            let _ = scoot.zwp_pointer_gesture_pinch_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_pad(c, id)
+        }
+        .ZwpPointerGestureHoldV1 => {
+            let _ = scoot.zwp_pointer_gesture_hold_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.drop_pad(c, id)
         }
         .ExtIdleNotifierV1 => match scoot.ext_idle_notifier_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
             .GetIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, false)
@@ -371,7 +396,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         // The whole of it is refused, so no part is looked at.
         .ZwlrOutputConfigurationHeadV1 => { let _ = scoot.zwlr_output_configuration_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? }
         // Never made: we announce nothing that has them.
-        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
+        .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .WpPresentationFeedback | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }
 }
 
