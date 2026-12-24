@@ -90,5 +90,5 @@ test "a picture too wide is none, however few its pixels" {
 
 test "an icon may lie in its place or in the Nix store, nowhere else" {
     assert may_show("/a", "/a/x.png") && may_show("/", "/x.png") && may_show("/run/icons", "/nix/store/abc-icons/x.png")
-    for at in ["", "/ab/x.png", "/a", "/home/x.png", "/nix/storex/x.png", "/nix/x.png", "/home/nix/store/x.png"] { assert !may_show("/a", at) }
+    for at in ["", "/ab/x.png", "/a", "/srv/x.png", "/nix/storex/x.png", "/nix/x.png", "/srv/nix/store/x.png"] { assert !may_show("/a", at) }
 }
