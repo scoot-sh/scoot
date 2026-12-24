@@ -114,7 +114,17 @@ test "a run is waited for as long as its wallpaper takes, and a caller less" {
     assert h.hear(.Waits { who: 8 }, 0).is_empty() && h.due() == .Some(WAIT_NS + 2_000_000_000)
     assert h.hear(.Clock, WAIT_NS + 1_999_999_999).is_empty()
     assert h.hear(.Clock, WAIT_NS + 2_000_000_000) == [Order.Answer { who: 8, late: true }]
+    assert h.hear(.Clock, PATIENCE_NS + 1_999_999_999).is_empty()
     assert h.hear(.Clock, PATIENCE_NS + 2_000_000_000) == [Order.Leave { run: 1 }] && h.due() is .None
     // It ends well after all, and it was the newest.
     assert h.hear(.Ended { run: 1, well: true }, PATIENCE_NS * 2).is_empty() && h.want is .Nothing && h.left.is_empty()
+}
+
+test "who asked for the newer wallpaper is not told of the older one" {
+    let h = Handover {}
+    let _ = h.hear(.Asked { linger_ms: 0 }, 0)
+    let _ = h.hear(.Asked { linger_ms: 0 }, 1)
+    let _ = h.hear(.Waits { who: 7 }, 2)
+    assert h.hear(.Ended { run: 1, well: true }, 3) == [Order.Start { run: 2 }]
+    assert h.hear(.Ended { run: 2, well: true }, 4) == [Order.Answer { who: 7, late: false }]
 }

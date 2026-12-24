@@ -50,6 +50,15 @@ test "a look for a while comes back" {
     assert long.back is .Some(_)
 }
 
+test "a way back that another writer holds up is tried eight times more, at once" {
+    let c = Changes {}
+    let _ = c.hear(asked(3), 0)
+    let _ = c.hear(.Ended { how: .Worn { number: .Some(7) } }, 5)
+    let _ = c.hear(.Clock, 3_000_005)
+    for _ in 0..8 { assert c.hear(.Ended { how: .Held }, 3_000_006) == [Order.Start { name: "linen", only: .Some(7) }] }
+    assert c.hear(.Ended { how: .Held }, 3_000_006).is_empty() && c.due() is .None
+}
+
 /// Every order in which looks for good and for a while, others who choose, and
 /// the clock can meet.
 priv const STEP: u64 = LONGEST_NS / 2

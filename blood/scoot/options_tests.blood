@@ -66,3 +66,11 @@ test "no damage to a file does more than refuse it" {
         o.look.ring >= 0 && o.look.ring <= 5000 && o.scale >= 60 && o.scale <= 480 && o.step >= 1.0 && o.lock.len() > 0 && o.idle <= 86_400
     }
 }
+
+test "each source of toasts has its own switch" {
+    for i in 0..7 {
+        let name = scoot.toast.SOURCES[i]
+        let o = parse(std.bytes.of_str("[toast]\n${name} = false\n"))?
+        for j in 0..7 { assert "${name} ${j} ${o.toasts.sources[j]}" == "${name} ${j} ${i != j}" }
+    }
+}
