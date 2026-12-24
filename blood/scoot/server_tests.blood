@@ -423,7 +423,14 @@ test "the control socket answers, and refuses in words" {
 }
 
 priv fn settle_both(mut h: House, mut g: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, scootkit.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
-    for _ in 0..6 { h.run(); g.run() }
+    for _ in 0..6 {
+        // Each maps its clients' pools at the same places, as the only one in
+        // its process.
+        g.server.painter.close()
+        h.run()
+        h.server.painter.close()
+        g.run()
+    }
 }
 
 test "scoot in scoot: pixels go out, keys and the pointer come in, and it can end" {
@@ -442,6 +449,7 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             let (w, height) = (g.server.world.width, g.server.world.height)
             assert (w, height) == (82, 76)
             assert h.pixel(12 + 30, 12 + 5) == scoot.world.BACKGROUND & 0xffffff
+            h.server.painter.close()
             let (guest, file) = g.guest(0xff336699)?
             settle_both(mut h, mut g)
             assert h.pixel(12 + 30, 12 + 30) == 0x336699
@@ -458,6 +466,7 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             settle_both(mut h, mut g)
             assert g.server.world.seat.buttons.is_empty()
             // The host's keyboard goes to another window with the key down.
+            g.server.painter.close()
             let (other, other_file) = h.guest(0xff102030)?
             settle_both(mut h, mut g)
             assert g.server.world.seat.keys.is_empty() && !g.server.quit
