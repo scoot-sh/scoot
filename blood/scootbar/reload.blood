@@ -34,11 +34,11 @@ pub fn open_font(path: str) -> scootkit.font.Text needs { std.sys.Env, std.sys.F
         let found = try { scootui.fonts.choose(scootui.fonts.Wish {}, { files => try opened(files.regular) })? } catch { scootui.fonts.None { why } => fail Stopped { why } }
         return found.font
     }
-    opened(path) catch { scootui.draw.font.Unusable { why } => fail Stopped { why } }
+    scootkit.font.Text.of(path) catch { scootkit.font.Unusable { why } => fail Stopped { why: "cannot use the font ${path}: ${why}" } }
 }
 
 priv fn opened(path: str) -> scootkit.font.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
-    scootkit.font.Text.open([path.clone()]) catch { scootkit.font.Unusable { why } => fail scootui.draw.font.Unusable { why } }
+    scootkit.font.Text.of(path) catch { scootkit.font.Unusable { why } => fail scootui.draw.font.Unusable { why } }
 }
 
 /// Reads the config again and lives by it. Refused, nothing changes.
