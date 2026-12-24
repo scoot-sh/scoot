@@ -581,6 +581,34 @@ fn lock_blocks_probe_matches_flock_state() {
 }
 
 #[test]
+fn a_free_lock_is_unlocked_while_another_descriptor_of_it_is_open() {
+    // A child being spawned on another thread holds a copy of every
+    // descriptor until its `exec`, and an `flock` lives as long as any copy
+    // does. A probe that only closed its own would leave the lock held, and
+    // the bind after it would move on to the next name.
+    let _serial = serial();
+    let dir = tempfile::tempdir().expect("a temp runtime dir");
+    let lock_path = dir.path().join("free.lock");
+    std::fs::write(&lock_path, b"").expect("an unlocked lock file");
+    let mut copy = None;
+    assert!(
+        !lock_blocks_probe_opening(&lock_path, |path| {
+            let file = std::fs::File::open(path)?;
+            copy = Some(file.try_clone()?);
+            Ok(file)
+        }),
+        "the lock is free"
+    );
+    assert!(copy.is_some(), "setup: the second descriptor is open");
+    let again = std::fs::File::open(&lock_path).expect("a second open");
+    assert_eq!(
+        unsafe { libc::flock(again.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0,
+        "the probe left its lock held"
+    );
+}
+
+#[test]
 fn thirty_two_live_sockets_refuse() {
     // Every name live: the bind fails loudly instead of stealing one. 32
     // listeners is cheap; all are held to the end of the test.
