@@ -145,11 +145,9 @@ pub struct Pops {
     priv areas: Vec<scootbar.region.Area> = []
     priv brush: scootbar.sheet_paint.Brush = scootbar.sheet_paint.Brush.new()
     priv nums: u32 = 0
-    /// When each kind of complaint was last made, and how many since.
-    pub said: [(u64, u64); 4]
 }
 
-pub fn Pops.new(delay_ms: i64) -> Pops { Pops { hover: scootbar.tip.Hover { delay_ms }, said: [(0, 0); 4] } }
+pub fn Pops.new(delay_ms: i64) -> Pops { Pops { hover: scootbar.tip.Hover { delay_ms } } }
 
 pub fn Pops.at(p: Pops, kind: Kind) -> Option<u64> { p.all.find_index { x => x.order.kind == kind } }
 

@@ -2,19 +2,9 @@
 /// there. `pops.blood` has the surfaces.
 namespace scootbar.bar
 
-enum Fault { Action, Draw, Tip, Open }
-
-fn Fault.at(f: Fault) -> u64 { match f { .Action => 0, .Draw => 1, .Tip => 2, .Open => 3 } }
-
 /// Says `why` something failed, each kind once a second at most.
-fn Bar.grumble(mut b: Bar, fault: Fault, why: str) needs { std.sys.Clock, std.os.Libc } {
-    let (now, i) = (std.sys.Clock.now(), fault.at())
-    let (last, unsaid) = b.pops.said[i]
-    if last > 0 && now < last + 1_000_000_000 {
-        b.pops.said[i] = (last, unsaid + 1)
-        return
-    }
-    b.pops.said[i] = (now, 0)
+fn Bar.grumble(mut b: Bar, fault: scootbar.faults.Fault, why: str) needs { std.sys.Clock, std.os.Libc } {
+    let .Some(unsaid) = b.faults.tell(fault, std.sys.Clock.now()) else { return }
     let more = if unsaid > 0 { " (${unsaid} more since)" } else { "" }
     std.os.write_stderr(std.bytes.of_str("scootbar: ${why}${more}\n"))
 }
@@ -131,7 +121,7 @@ priv fn Bar.use_row(mut b: Bar, used: scootbar.sheet_hand.Used) needs { std.sys.
     let .Some(n) = b.find(b.pops.all[i].order.output) else { return }
     let why = b.act(n, m, used.deed.name(), used.arg, 1)
     b.pops.stale = true
-    if why != "" { b.grumble(.Action, "${used.deed.name()} on the ${b.config.name(m)} module's popup: ${why}") }
+    if why != "" { b.grumble(.Row, "${used.deed.name()} on the ${b.config.name(m)} module's popup: ${why}") }
     if used.closes { b.pops.close_all(mut b.link) }
 }
 

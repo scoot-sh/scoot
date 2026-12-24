@@ -32,9 +32,7 @@ pub struct Bar {
     items: Vec<scootbar.layout.Item> = []
     line: Vec<u8> = []
     reply: Vec<u8> = []
-    /// When an action's failure was last told of, and how many since.
-    grumbled: Option<u64> = .None
-    unsaid: u64 = 0
+    faults: scootbar.faults.Faults = scootbar.faults.Faults.new()
     waits: scootkit.turn.Turn<scootbar.modules.Source> = scootkit.turn.Turn.new()
     options: Options
     config: scootbar.config.Config
