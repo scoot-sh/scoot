@@ -33,16 +33,13 @@ fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (o
 
 /// The settings to start with. Only a file that was asked for by name and
 /// cannot be read is a reason not to start: this may be somebody's desktop.
-pub fn first_options(given: str) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
-    let path = given.clone()
-    if given.is_empty() {
-        let .Some(p) = config_path() else { return scoot.options.Options {} }
-        path = p
-    }
+pub fn first_options(given: Option<str>) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
+    let asked: Option<str> = if given is .Some(_) { given.clone() } else { config_path() }
+    let .Some(path) = asked else { return scoot.options.Options {} }
     try { read_options(path)? } catch {
         std.os.Errno { code } => {
             let why = spoken(code)
-            if !given.is_empty() { fail no("could not read config file `${path}`: ${why}") }
+            if given is .Some(_) { fail no("could not read config file `${path}`: ${why}") }
             if code != std.os.ENOENT { std.sys.Stdio.eprintln("scoot: could not read config file `${path}`: ${why}; using the defaults") }
             scoot.options.Options {}
         }

@@ -12,7 +12,7 @@ pub struct Args {
     pub outputs: u64 = 1
     pub socket: str = ""
     /// The settings, instead of the usual file.
-    pub config: str = ""
+    pub config: Option<str> = .None
     pub renderer: Option<scoot.renderer.Request> = .None
     pub command: Vec<str> = []
 }
@@ -55,7 +55,7 @@ pub fn parse(args: [str]) -> Option<Args> fails { Wrong } {
             }
             "--gpu" => { o.card = value }
             "--socket" => { o.socket = value }
-            "--config" => { o.config = value }
+            "--config" => { o.config = .Some(value) }
             "--mode" => {
                 o.mode = size(value)
                 if o.mode is .None { fail Wrong { why: "invalid --mode: `${value}`" } }
