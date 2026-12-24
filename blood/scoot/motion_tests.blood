@@ -44,6 +44,14 @@ test "a window slides from where it was and stops where it belongs" {
     assert m.step(250 * MS) && m.is_still() && !m.step(251 * MS)
 }
 
+test "a window that is told to stay where it just passes has arrived" {
+    let m = moving(.Linear)
+    m.lay(0, 500, .None, false)
+    m.lay(0, 200, .Some((500, 0)), false)
+    m.lay(75 * MS, 350, .Some((200, 0)), false)
+    assert m.is_still() && m.off(7, 1) == (0, 0)
+}
+
 test "a workspace comes from the side it is on, all its windows at once" {
     let m = moving(.Linear)
     m.lay(0, 0, .None, false)

@@ -7,7 +7,9 @@ const FRONT: u32 = REGISTRY + 32
 const VEILS: u32 = REGISTRY + 33
 const DRIFTS: u32 = REGISTRY + 34
 const HOLDS: u32 = REGISTRY + 35
+const DIALOGS: u32 = REGISTRY + 36
 const GAMMAS: u32 = REGISTRY + 38
+const HEADS: u32 = REGISTRY + 39
 
 /// Two windows of one client; the second has the keyboard. The first's
 /// surface.
@@ -56,6 +58,12 @@ test "a token of who was just used brings a window forward, for a while" {
     let first = pair(mut e)
     e.w.idle.now += STROKE_LIFE
     assert !forward(mut e, last_stroke(e.w), first, 0)
+    // Another client's stroke is none of its own.
+    let e = up()
+    let first = pair(mut e)
+    let serial = last_stroke(e.w)
+    for i in 0..e.w.keyed.len() { e.w.keyed[i].client = e.g.c + 1 }
+    assert !forward(mut e, serial, first, 0)
 }
 
 test "tokens do not pile up, and no two are alike" {
@@ -95,6 +103,13 @@ test "one color comes to the same in every depth" {
     e.w.scene(0, mut pieces)
     let p = pieces[pieces.len() - 1]
     assert p.color == 0x80008000 && p.alpha && p.solid.is_empty()
+    // Without its modifier it shows wholly, from the next commit on.
+    scoot.ask.wp_alpha_modifier_surface_v1_destroy(mut e.g.out, v)
+    scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+    assert e.go() == ""
+    pieces.clear()
+    e.w.scene(0, mut pieces)
+    assert pieces[pieces.len() - 1].color == 0xff00ff00
 }
 
 test "a frame that was seen is told of with its time, and by whom" {
@@ -157,6 +172,79 @@ test "a held pointer stands where it is and still says where the hand went" {
     let _ = e.w.act(.FocusWorkspace { dir: .Down })
     e.w.settle()
     assert e.g.hear(mut e.w) == "" && e.g.times(l, 1) == 1 && !e.w.seat.pointer.is_some()
+}
+
+test "a hold for once ends when the pointer goes, one for good comes back with it" {
+    for (lifetime, again) in [(1u32, 0u64), (2, 1)] {
+        let e = up()
+        let at = e.w.windows[0].slot
+        let (x, y) = (at.x0.to_f64() + 20.0, at.y0.to_f64() + 20.0)
+        e.w.point(1, x, y)
+        let l = e.g.fresh()
+        scoot.ask.zwp_pointer_constraints_v1_lock_pointer(mut e.g.out, HOLDS, l, e.s, POINTER, 0, lifetime)
+        assert e.go() == "" && e.g.times(l, 0) == 1
+        let _ = e.w.act(.FocusWorkspace { dir: .Down })
+        assert e.go() == "" && !e.w.seat.pointer.is_some()
+        let _ = e.w.act(.FocusWorkspace { dir: .Up })
+        e.w.settle()
+        e.w.point(2, x, y)
+        assert e.g.hear(mut e.w) == "" && e.w.seat.pointer.is_some() && e.g.times(l, 0) == again
+    }
+}
+
+test "a relative pointer has the sped-up way first and the hand's own after it" {
+    let e = up()
+    let at = e.w.windows[0].slot
+    let (x, y) = (at.x0.to_f64() + 20.0, at.y0.to_f64() + 20.0)
+    e.w.point(1, x, y)
+    let d = e.g.fresh()
+    scoot.ask.zwp_relative_pointer_manager_v1_get_relative_pointer(mut e.g.out, DRIFTS, d, POINTER)
+    assert e.go() == ""
+    e.w.nudge(2, x + 5.0, y + 3.0, [5.0, 3.0, 2.0, 1.0])
+    let bytes = e.w.clients[e.g.c].out.bytes.clone()
+    let at: u64 = 0
+    while word(bytes, at) != d { at += (word(bytes, at + 4) >> 16).to_u64() }
+    // Microseconds, then 24.8 fixed point.
+    assert word(bytes, at + 12) == 2000 && word(bytes, at + 16) == 5 * 256 && word(bytes, at + 20) == 3 * 256 && word(bytes, at + 24) == 2 * 256 && word(bytes, at + 28) == 256
+}
+
+test "a dialog is modal until its object goes" {
+    let e = up()
+    let d = e.g.fresh()
+    scoot.ask.xdg_wm_dialog_v1_get_xdg_dialog(mut e.g.out, DIALOGS, d, e.top)
+    scoot.ask.xdg_dialog_v1_set_modal(mut e.g.out, d)
+    assert e.go() == "" && e.w.windows[0].modal
+    scoot.ask.xdg_dialog_v1_destroy(mut e.g.out, d)
+    assert e.go() == "" && !e.w.windows[0].modal && e.w.windows[0].dialog == 0
+}
+
+priv fn measures() needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    for (n, good) in [(0u64, false), (1535, false), (1536, true), (1537, false)] {
+        let fd = scoot.sys.Sys.memfd_create(c"ramp", 1)?
+        if n > 0 { let _ = std.os.Libc.write(fd, Vec.zeroed_u8(n))? }
+        assert scoot.sys.holds(fd, 1536) == good
+        scoot.sys.close(fd)
+    }
+}
+
+test "a gamma table is as long as it says, neither shorter nor longer" {
+    provide { scoot.sys.Sys, std.os.Libc } { measures() catch { _ => assert false } }
+}
+
+test "who watches the outputs has a new number for each change, and one answer to a plan" {
+    let e = up()
+    let before = e.w.arrangements
+    let _ = e.w.add_output("right", 200, 100, WHOLE, .None)
+    e.w.settle()
+    assert e.g.hear(mut e.w) == "" && e.w.arrangements == before + 1 && e.g.heard.contains((HEADS, 1, before + 1))
+    let plan = e.g.fresh()
+    scoot.ask.zwlr_output_manager_v1_create_configuration(mut e.g.out, HEADS, plan, before + 1)
+    scoot.ask.zwlr_output_configuration_v1_test(mut e.g.out, plan)
+    e.g.say(mut e.w)
+    assert e.g.hear(mut e.w) == "" && fault(e.w) == "" && e.g.times(plan, 1) == 1 && !e.w.clients[e.g.c].failed
+    scoot.ask.zwlr_output_configuration_v1_apply(mut e.g.out, plan)
+    e.g.say(mut e.w)
+    assert e.w.clients[e.g.c].failed
 }
 
 @budget(max_heap_allocs: 0)

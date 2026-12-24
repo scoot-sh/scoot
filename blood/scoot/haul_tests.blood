@@ -91,6 +91,31 @@ test "a hold ends with its window, its output's size and the lock" {
     }
 }
 
+test "pulled at its top left a window grows as the hand goes away from it" {
+    let e = over(5.0, 5.0)
+    let at = e.w.windows[0].slot
+    e.w.button(1, 0x111, true)
+    let _ = e.go()
+    e.w.point(2, e.w.seat.x - 20.0, e.w.seat.y - 30.0)
+    assert e.go() == "" && e.w.windows[0].told is .Some(t) && t.size.w == at.width() + 20 && t.size.h == at.height() + 30
+}
+
+test "a client moves its window by its own press and by nobody else's" {
+    let e = over(50.0, 20.0)
+    e.w.seat.mods = [0, 0, 0, 0]
+    e.w.button(1, FIRST_BUTTON, true)
+    let _ = e.go()
+    let serial = e.w.seat.press
+    e.w.seat.press_client = e.g.c + 1
+    e.w.haul_by_client(e.g.c, 0, serial, .None)
+    assert e.w.seat.haul is .None
+    e.w.seat.press_client = e.g.c
+    e.w.haul_by_client(e.g.c, 0, serial + 1, .None)
+    assert e.w.seat.haul is .None
+    e.w.haul_by_client(e.g.c, 0, serial, .None)
+    assert e.w.seat.haul is .Some(_)
+}
+
 /// As xdg_toplevel numbers them.
 priv fn numbered(e: scoot_core.Edges) -> u32 { (if e.top { 1 } else { 0 }) + (if e.bottom { 2 } else { 0 }) + (if e.left { 4 } else { 0 }) + (if e.right { 8 } else { 0 }) }
 

@@ -42,6 +42,14 @@ test "a window that draws its own frame casts a shadow only where its corners ar
     assert e.go() == "" && count(e.w, 16, 24) == 8
 }
 
+test "a window without focus has a frame of its own width, or else the same" {
+    let e = up()
+    e.w.set_look(Look { ring: 4, ring_idle: .Some(1) })
+    assert e.w.frame_of(true).1 == 4 && e.w.frame_of(false).1 == 1
+    e.w.set_look(Look { ring: 4 })
+    assert e.w.frame_of(false).1 == 4
+}
+
 test "who draws the frame is the client's choice when the settings say so" {
     let e = stage()
     e.w.set_look(Look { bare_windows: false })
