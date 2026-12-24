@@ -11,6 +11,18 @@ pub struct Look {
     pub active: u32 = 0xff6ba6fa
     pub idle: u32 = 0xff595961
     pub background: u32 = 0xff141419
+    /// The colors of both frames as they were given.
+    pub own: [u32; 2] = [0xff6ba6fa, 0xff595961]
+    /// How far the frame in focus turns to the color of its app, and how much
+    /// it glows; both from 0 to 1.
+    pub tint: f32 = 0.0
+    pub glow: f32 = 0.0
+    pub shadow: scoot.shade.Style = .None
+    /// In logical pixels; 0 leaves windows square.
+    pub radius: i64 = 0
+    pub profile: scoot.corner.Profile = .Circular
+    /// Windows are told to draw no frame, whatever they would rather have.
+    pub bare_windows: bool = true
 }
 
 /// Two frames share a gap, so neither may be wider than half of it.
@@ -25,6 +37,8 @@ pub fn Look.fit(mut l: Look, most: i64, mut notes: Vec<str>) {
 pub fn World.set_look(mut w: World, look: Look) {
     if look == w.look { return }
     w.look = look
+    // Shadows and glows lie on the outputs like windows do.
+    w.moved = true
     w.changed = true
 }
 

@@ -9,6 +9,12 @@ fn Options.style(mut o: Options, key: str, number: f64, word: str, yes: bool) ->
         "animation.enabled" => { o.motion.on = yes }
         "animation.duration_ms" => { o.motion.length = std.f64.to_u64(number) * 1_000_000 }
         "animation.easing" => { o.motion.easing = match word { "linear" => .Linear, "spring" => .Spring, _ => .EaseOut } }
+        "appearance.focus_ring_app_tint" => { o.look.tint = number.to_f32() }
+        "appearance.focus_ring_glow" => { o.look.glow = number.to_f32() }
+        "appearance.window_shadow" => { o.look.shadow = match word { "soft" => .Soft, "deep" => .Deep, "glow" => .Glow, _ => .None } }
+        "appearance.corner_radius" => { o.look.radius = std.f64.to_i64(number) }
+        "appearance.corner_profile" => { o.look.profile = if word == "continuous" { .Continuous } else { .Circular } }
+        "appearance.prefer_no_csd" => { o.look.bare_windows = yes }
         _ => return false
     }
     true
@@ -17,6 +23,12 @@ fn Options.style(mut o: Options, key: str, number: f64, word: str, yes: bool) ->
 namespace scoot.server
 
 fn Server.take_style(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
+    let _ = r.did(o.look.tint != was.look.tint, "appearance.focus_ring_app_tint")
+    let _ = r.did(o.look.glow != was.look.glow, "appearance.focus_ring_glow")
+    let _ = r.did(o.look.shadow != was.look.shadow, "appearance.window_shadow")
+    let _ = r.did(o.look.radius != was.look.radius, "appearance.corner_radius")
+    let _ = r.did(o.look.profile != was.look.profile, "appearance.corner_profile")
+    let _ = r.did(o.look.bare_windows != was.look.bare_windows, "appearance.prefer_no_csd")
     let _ = r.did(o.motion.on != was.motion.on, "animation.enabled")
     let _ = r.did(o.motion.length != was.motion.length, "animation.duration_ms")
     let _ = r.did(o.motion.easing != was.motion.easing, "animation.easing")

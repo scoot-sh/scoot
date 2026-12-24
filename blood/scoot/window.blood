@@ -9,6 +9,8 @@ pub struct Window {
     pub surface: u32
     pub toplevel: u32
     pub decoration: u32 = 0
+    /// Who draws its frame: 0 is not settled, 1 the client, 2 we do.
+    pub mode: u32 = 0
     pub title: Vec<u8> = []
     pub app: Vec<u8> = []
     pub icon: Vec<u8> = []
@@ -337,7 +339,7 @@ priv fn configure(mut w: World, i: u64, now: Told) {
     if w.windows[i].told is .None {
         scoot.xdg_toplevel.send_configure_bounds(mut w.clients[c].out, to, 0, 0)
         scoot.xdg_toplevel.send_wm_capabilities(mut w.clients[c].out, to, [1u32, 2, 3, 4])
-        if decoration != 0 { w.tell_decoration(c, decoration) }
+        if decoration != 0 { w.tell_decoration(c, decoration, w.windows[i].mode) }
     }
     let states: [u32; 8] = [0; 8]
     let n: u64 = 0
@@ -360,7 +362,8 @@ pub fn World.close_politely(mut w: World, i: u64) {
     scoot.xdg_toplevel.send_close(mut w.clients[c].out, to)
 }
 
-// Decorations: the compositor's, whatever a client would rather have.
+// Decorations: the compositor's, whatever a client would rather have, unless
+// the settings let it choose.
 
 pub fn World.get_decoration(mut w: World, c: u32, manager: u32, id: u32, s: u32) {
     let .Some(i) = w.window_of(c, s) else { return }
@@ -368,11 +371,12 @@ pub fn World.get_decoration(mut w: World, c: u32, manager: u32, id: u32, s: u32)
     if w.clients[c].surfaces[s].buffer != NONE { w.fail(c, manager, scoot.zxdg_toplevel_decoration_v1.ERROR_UNCONFIGURED_BUFFER, "it has a buffer already"); return }
     w.claim(c, id, .ZxdgToplevelDecorationV1, 1, s)
     w.windows[i].decoration = id
+    w.windows[i].mode = if w.look.bare_windows { 2 } else { 0 }
 }
 
-pub fn World.tell_decoration(mut w: World, c: u32, id: u32) {
+pub fn World.tell_decoration(mut w: World, c: u32, id: u32, mode: u32) {
     let to = w.to(c, id)
-    scoot.zxdg_toplevel_decoration_v1.send_configure(mut w.clients[c].out, to, scoot.zxdg_toplevel_decoration_v1.MODE_SERVER_SIDE)
+    scoot.zxdg_toplevel_decoration_v1.send_configure(mut w.clients[c].out, to, if mode == 2 { scoot.zxdg_toplevel_decoration_v1.MODE_SERVER_SIDE } else { scoot.zxdg_toplevel_decoration_v1.MODE_CLIENT_SIDE })
 }
 
 pub fn World.decoration_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zxdg_toplevel_decoration_v1.Request) {
@@ -382,15 +386,18 @@ pub fn World.decoration_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.
             w.retire(c, id)
             if at is .Some(i) { w.windows[i].decoration = 0 }
         }
-        .SetMode { mode } => if mode == 0 || mode > 2 { w.fail(c, id, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE, "no such mode") } else { answer_mode(mut w, c, id, at) }
-        .UnsetMode => answer_mode(mut w, c, id, at)
+        .SetMode { mode } => if mode == 0 || mode > 2 { w.fail(c, id, scoot.zxdg_toplevel_decoration_v1.ERROR_INVALID_MODE, "no such mode") } else { answer_mode(mut w, c, id, at, mode) }
+        .UnsetMode => answer_mode(mut w, c, id, at, 0)
     }
 }
 
-priv fn answer_mode(mut w: World, c: u32, id: u32, at: Option<u64>) {
+priv fn answer_mode(mut w: World, c: u32, id: u32, at: Option<u64>, wish: u32) {
     let .Some(i) = at else { return }
+    let mode: u32 = if w.look.bare_windows { 2 } else { wish }
+    // Who draws the frame decides what lies under the corners.
+    if mode != w.windows[i].mode { w.windows[i].mode = mode; w.moved = true }
     if w.windows[i].told is .None { return }
-    w.tell_decoration(c, id)
+    w.tell_decoration(c, id, mode)
     w.windows[i].owed = true
     w.owing = true
 }

@@ -13,7 +13,7 @@ priv fn drawn(w: World) -> Vec<(i64, i64, u32)> {
 priv fn rings(w: World) -> Vec<i64> {
     let (pieces, all): (Vec<Piece>, Vec<i64>) = ([], [])
     w.scene(0, mut pieces)
-    for p in pieces { if !p.spot.is_some() && p.key & 7 == 0 { all.push(p.whole.x0) } }
+    for p in pieces { if !p.spot.is_some() && p.key & 63 == 0 { all.push(p.whole.x0) } }
     all
 }
 

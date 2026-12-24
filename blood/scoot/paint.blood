@@ -17,6 +17,7 @@ pub struct Painter {
     priv next: Vec<u8> = []
     /// A row as it is before it is laid over the frame.
     priv line: Vec<u8> = []
+    priv runs: Vec<scoot.corner.Run> = []
     /// By place in `sys`' range; one of size 0 is free.
     priv maps: Vec<scoot.sys.Map> = []
     pub frames: u64 = 0
@@ -72,7 +73,7 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
         p.face(w, o)
         p.plan.next(mut w, o)
         p.deep = p.plan.deep()
-        for i in 0..p.plan.damage.n { p.redraw(mut w, p.plan.damage.rects[i]) }
+        for i in 0..p.plan.parts.len() { p.redraw(mut w, p.plan.parts[i]) }
         p.plan.drawn()
     }
     p.frames += 1
@@ -86,11 +87,9 @@ priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.
         let piece = p.plan.pieces[i]
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
+        if piece.art != 0 { if w.art.find(piece.art) is .Some(k) { p.lay_art(w.art.images[k], piece, part) }; continue }
         if !piece.spot.is_some() { if piece.color >> 24 == 255 { fill(mut p.frame, p.width, part, piece.color) } else { tint(mut p.frame, p.width, part, piece.color) }; continue }
-        if p.blit(piece, part) {
-            if p.deep && !piece.alpha { p.thicken(part) }
-            continue
-        }
+        if if piece.round.radius > 0 { p.cut(w.art, piece, part) } else { p.show(piece, part) } { continue }
         fill(mut p.frame, p.width, part, p.plan.ground)
         let c = piece.spot.client
         let buffer = w.clients[c].surfaces[piece.spot.surface].id
@@ -163,7 +162,7 @@ fn Painter.thicken(mut p: Painter, r: scoot.world.Rect) {
 }
 
 /// A color that lets some of what is under it through.
-priv fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
+fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
     for y in r.y0..r.y1 {
         for x in r.x0..r.x1 {
             let at = ((y * width + x) * 4).to_u64()

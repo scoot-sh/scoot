@@ -5,7 +5,51 @@ namespace scoot.world
 /// Whether its pixels need more than copying or mixing.
 pub fn Piece.is_worn(p: Piece) -> bool { p.weight < 255 }
 
+/// The piece as it is drawn where only so many 64ths of it are to show.
+/// Nothing where none is.
+pub fn Piece.at_level(p: Piece, level: u32) -> Option<Piece> {
+    if level == 64 { return .Some(p) }
+    // As pixman has it: what has no alpha is there or is not.
+    if p.bare { return if level >= 32 { .Some(p) } else { .None } }
+    let weight = weight_of(p.shows * (level.to_f32() / 64.0f32))
+    if weight == 0 { .None } else { .Some(Piece { weight, alpha: true, ..p }) }
+}
+
 namespace scoot.paint
+
+fn Painter.show(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+    if !p.blit(piece, part) { return false }
+    if p.deep && !piece.alpha { p.thicken(part) }
+    true
+}
+
+/// Draws a piece whose corners are cut.
+fn Painter.cut(mut p: Painter, art: scoot.art.Art, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
+    let k = piece.round
+    let .Some(m) = art.masks.find_index({ m => m.radius == k.radius && m.beyond == 0 && m.profile == k.profile }) else { return p.show(piece, part) }
+    k.runs(art.masks[m], part, mut p.runs)
+    for i in 0..p.runs.len() {
+        let run = p.runs[i]
+        if piece.at_level(run.level) is .Some(q) { if !p.show(q, run.part) { return false } }
+    }
+    true
+}
+
+/// Lays one of our own pictures over the frame. One a single pixel wide or
+/// high goes on like that as far as it is to reach.
+fn Painter.lay_art(mut p: Painter, image: scoot.art.Image, piece: scoot.world.Piece, part: scoot.world.Rect) {
+    for y in part.y0..part.y1 {
+        let row = if image.h == 1 { 0 } else { y - piece.whole.y0 }
+        if image.w == 1 && piece.whole.width() > 1 {
+            let color = std.bytes.load_u32_le(image.pixels, (row * 4).to_u64())
+            if color != 0 { tint(mut p.frame, p.width, scoot.world.Rect { y0: y, y1: y + 1, ..part }, color) }
+            continue
+        }
+        let from = ((row * image.w + part.x0 - piece.whole.x0) * 4).to_u64()
+        let (at, bytes) = (((y * p.width + part.x0) * 4).to_u64(), (part.width() * 4).to_u64())
+        mix(image.pixels.view_range(from, from + bytes), mut p.frame.slice_mut(at, at + bytes))
+    }
+}
 
 /// Lays `line`, which has row `y` of `part` as the client drew it, over the
 /// frame.

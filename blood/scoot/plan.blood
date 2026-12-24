@@ -6,6 +6,8 @@ pub struct Plan {
     /// Bottom first.
     pub pieces: Vec<scoot.world.Piece> = []
     pub damage: scoot.world.Damage = scoot.world.Damage {}
+    /// The same, cut into parts that are drawn one by one.
+    pub parts: Vec<scoot.world.Rect> = []
     /// The color where nothing is, premultiplied.
     pub ground: u32 = 0
     /// What was drawn last.
@@ -24,13 +26,17 @@ const MOST_SCREENS: i64 = 64
 
 /// Works out the next frame of output `o`. Draw it, then say `drawn`.
 pub fn Plan.next(mut p: Plan, mut w: scoot.world.World, o: u64) {
-    w.scene(o, mut p.pieces)
+    let art = std.mem.replace(mut w.art, scoot.art.Art.new())
+    w.compose(o, mut p.pieces, mut art)
+    if w.look.radius == 0 && w.look.glow <= 0.0f32 && w.look.shadow is .None { art.clear() }
+    w.art = art
     let (width, height) = (w.outputs[o].width, w.outputs[o].height)
     // Without whoever that was; the next frame, after it is gone, is whole
     // again.
     if !p.affordable(mut w, width * height * MOST_SCREENS) { w.changed = true }
     p.damage.clear()
     p.changes(mut w)
+    p.parts.clear()
     // The first frame of all paints the ground: it is not 0.
     if p.fresh || p.ground != w.ground() {
         p.ground = w.ground()
@@ -38,6 +44,33 @@ pub fn Plan.next(mut p: Plan, mut w: scoot.world.World, o: u64) {
         p.damage.add(scoot.world.Rect.sized(0, 0, width, height))
     }
     if p.damage.n > 0 { w.outputs[o].version += 1 }
+    for i in 0..p.damage.n { p.split(p.damage.rects[i]) }
+}
+
+/// Splitting for less than this costs more than it saves.
+const WORTH: i64 = 4096
+const MOST_PARTS: u64 = 64
+
+/// Adds `r` to `parts`, cut along what is solid, so that nothing is drawn
+/// only to be covered.
+priv fn Plan.split(mut p: Plan, r: scoot.world.Rect) {
+    let at = p.parts.len()
+    p.parts.push(r)
+    while at < p.parts.len() {
+        let r = p.parts[at]
+        at += 1
+        if p.parts.len() > MOST_PARTS { continue }
+        let i = p.pieces.len()
+        while i > 0 {
+            i -= 1
+            let s = p.pieces[i].solid.both(r)
+            if s.is_empty() || s.area() < WORTH { continue }
+            p.parts[at - 1] = s
+            // Above and below it, then beside it.
+            for rest in [scoot.world.Rect { y1: s.y0, ..r }, scoot.world.Rect { y0: s.y1, ..r }, scoot.world.Rect { x1: s.x0, y0: s.y0, y1: s.y1, ..r }, scoot.world.Rect { x0: s.x1, y0: s.y0, y1: s.y1, ..r }] { if !rest.is_empty() { p.parts.push(rest) } }
+            break
+        }
+    }
 }
 
 /// Whether how much of the ground shows through the frame counts, so solid
@@ -63,13 +96,13 @@ pub fn Plan.first(p: Plan, r: scoot.world.Rect) -> Option<u64> {
 priv fn Plan.affordable(mut p: Plan, mut w: scoot.world.World, most: i64) -> bool {
     p.blended.clear()
     for _ in 0..w.clients.len() { p.blended.push(0) }
-    for piece in p.pieces { if piece.alpha { p.blended[piece.spot.client] += piece.seen.area() } }
+    for piece in p.pieces { if piece.alpha && piece.art == 0 { p.blended[piece.spot.client] += piece.seen.area() } }
     let fine = true
     for c in 0..p.blended.len() {
         if p.blended[c] <= most { continue }
         fine = false
         w.fail(c.to_u32(), 1, scoot.wl_display.ERROR_NO_MEMORY, "too much to draw")
-        p.pieces.retain { piece => piece.spot.client.to_u64() != c }
+        p.pieces.retain { piece => !piece.spot.is_some() || piece.spot.client.to_u64() != c }
     }
     fine
 }

@@ -18,6 +18,7 @@ priv struct Skin {
 pub struct Gpu {
     pub glass: scoot_gl.Glass
     priv skins: Vec<Skin> = []
+    priv runs: Vec<scoot.corner.Run> = []
     /// Pixels copied to the GPU so far.
     pub copied: u64 = 0
 }
@@ -36,10 +37,8 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
     p.deep = p.plan.deep()
     let why = g.dress(p.plan)
     if why.is_empty() {
-        for i in 0..p.plan.damage.n {
-            g.redraw(mut p, mut w, p.plan.damage.rects[i])
-            g.glass.take(area(p.plan.damage.rects[i]), mut p.frame)
-        }
+        for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
+        for i in 0..p.plan.damage.n { g.glass.take(area(p.plan.damage.rects[i]), mut p.frame) }
         why = g.glass.fault()
     }
     if !why.is_empty() {
@@ -67,10 +66,11 @@ pub fn Gpu.back(mut g: Gpu, mut p: scoot.paint.Painter, w: scoot.world.World) ->
 priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Driver } {
     for i in 0..g.skins.len() { g.skins[i].used = false }
     for piece in plan.pieces {
-        if !piece.spot.is_some() { continue }
+        if !piece.spot.is_some() && piece.art == 0 { continue }
         if piece.width > g.glass.most || piece.height > g.glass.most { return "a window is larger than the GPU can draw" }
         let k = g.skin_of(piece)
         g.skins[k].used = true
+        if piece.art != 0 { continue }
         g.skins[k].news = g.skins[k].version != piece.version
         if !g.skins[k].news { continue }
         g.skins[k].version = piece.version
@@ -87,16 +87,19 @@ priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Dri
     ""
 }
 
+/// Whose texture shows it: the surface's, or that of one of our pictures.
+priv fn key_of(p: scoot.world.Piece) -> u64 { if p.art != 0 { 1 << 63 | p.art } else { p.key } }
+
 priv fn Gpu.skin_of(mut g: Gpu, piece: scoot.world.Piece) -> u64 needs { scoot_gl.Driver } {
     let i: u64 = 0
-    while i < g.skins.len() && g.skins[i].key != piece.key { i += 1 }
+    while i < g.skins.len() && g.skins[i].key != key_of(piece) { i += 1 }
     if i < g.skins.len() {
         if g.skins[i].texture.w == piece.width && g.skins[i].texture.h == piece.height { return i }
         g.glass.drop(g.skins[i].texture)
-        g.skins[i] = Skin { key: piece.key, texture: g.glass.texture(piece.width, piece.height) }
+        g.skins[i] = Skin { key: key_of(piece), texture: g.glass.texture(piece.width, piece.height) }
         return i
     }
-    g.skins.push(Skin { key: piece.key, texture: g.glass.texture(piece.width, piece.height) })
+    g.skins.push(Skin { key: key_of(piece), texture: g.glass.texture(piece.width, piece.height) })
     i
 }
 
@@ -152,23 +155,55 @@ priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.Wo
         let piece = p.plan.pieces[i]
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
-        if !piece.spot.is_some() {
+        if !piece.spot.is_some() && piece.art == 0 {
             if i >= (first ?? 0) { if piece.color >> 24 == 255 { g.glass.fill(area(part), piece.color) } else { g.glass.tint(area(part), piece.color) } }
             continue
         }
         let k: u64 = 0
-        while k < g.skins.len() && g.skins[k].key != piece.key { k += 1 }
+        while k < g.skins.len() && g.skins[k].key != key_of(piece) { k += 1 }
         if i < (first ?? 0) {
             // Its news stay in the client's memory, under what covers it.
             if g.skins[k].news { g.skins[k].have = scoot.world.Rect {} }
             continue
         }
-        if g.bring(mut p, k, piece, source(piece, part)) { g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) }); continue }
+        if piece.art != 0 {
+            g.bring_art(w.art, k, piece)
+            g.show(p, k, piece, part)
+            continue
+        }
+        if g.bring(mut p, k, piece, source(piece, part)) {
+            if piece.round.radius > 0 { g.cut(p, w.art, k, piece, part) } else { g.show(p, k, piece, part) }
+            continue
+        }
         g.glass.fill(area(part), p.plan.ground)
         let c = piece.spot.client
         w.fail(c, w.clients[c].surfaces[piece.spot.surface].id, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
     }
     p.pixels += r.area().to_u64()
+}
+
+priv fn Gpu.show(mut g: Gpu, p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
+    g.glass.show(g.skins[k].texture, area(part), scoot_gl.Look { solid: p.deep && !piece.alpha || piece.is_worn() && piece.bare, ..look(piece) })
+}
+
+/// As `Painter.cut`.
+priv fn Gpu.cut(mut g: Gpu, p: scoot.paint.Painter, art: scoot.art.Art, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot_gl.Driver } {
+    let c = piece.round
+    let .Some(m) = art.masks.find_index({ m => m.radius == c.radius && m.beyond == 0 && m.profile == c.profile }) else { g.show(p, k, piece, part); return }
+    c.runs(art.masks[m], part, mut g.runs)
+    for i in 0..g.runs.len() {
+        let run = g.runs[i]
+        if piece.at_level(run.level) is .Some(q) { g.show(p, k, q, run.part) }
+    }
+}
+
+/// One of our own pictures never changes: it is copied once.
+priv fn Gpu.bring_art(mut g: Gpu, art: scoot.art.Art, k: u64, piece: scoot.world.Piece) needs { scoot.sys.Sys, scoot_gl.Driver } {
+    if !g.skins[k].have.is_empty() { return }
+    let .Some(i) = art.find(piece.art) else { return }
+    let all = scoot.world.Rect.sized(0, 0, piece.width, piece.height)
+    g.glass.put(g.skins[k].texture, area(all), scoot.sys.address_of(art.images[i].pixels), piece.stride)
+    g.skins[k].have = all
 }
 
 /// Sees that the texture has `part` of the buffer. False when the client's
