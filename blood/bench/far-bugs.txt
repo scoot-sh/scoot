@@ -1,0 +1,169 @@
+# Bugs to plant in blood/scoot for virtual input, one at a time:
+#   BUGS=far-bugs.txt compositor-plant.sh WORK_DIR
+<<<< grip.blood
+let news = !g.is_held(what)
+====
+let news = true
+>>>>
+<<<< grip.blood
+if g.held_by(by, at) is .Some(_) { return false }
+====
+if false { return false }
+>>>>
+<<<< grip.blood
+if g.is_held(what) { .None } else { .Some(what) }
+====
+.Some(what)
+>>>>
+<<<< grip.blood
+let all = by is .Hand && what is .Button(_)
+====
+let all = false
+>>>>
+<<<< grip.blood
+let all = by is .Hand && what is .Button(_)
+====
+let all = by is .Hand
+>>>>
+<<<< far.blood
+if w.guard.is_shut() { return }
+    let .Pointer
+====
+let .Pointer
+>>>>
+<<<< far.blood
+.Key { key, state, .. } => if !w.guard.is_shut() {
+====
+.Key { key, state, .. } => if true {
+>>>>
+<<<< far.blood
+.Keymap { format, fd, size } => w.did(c, i, .Keymap { format, fd: scoot.wire.number(fd), size })
+====
+.Keymap { format, fd, size } => if w.guard.is_shut() { w.closing.push(scoot.wire.number(fd)) } else { w.did(c, i, .Keymap { format, fd: scoot.wire.number(fd), size }) }
+>>>>
+<<<< far.blood
+if axis > 1 { w.fail(
+====
+if axis > 2 { w.fail(
+>>>>
+<<<< far.blood
+if axis_source > scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT
+====
+if axis_source > 4
+>>>>
+<<<< far.blood
+std.num.max(all.1 - 1, all.0).to_f64())
+====
+all.1.to_f64())
+>>>>
+<<<< far.blood
+std.num.min(x, extent).to_f64()
+====
+x.to_f64()
+>>>>
+<<<< far.blood
+if w.clients[c].fars.len() >= MAX_FARS
+====
+if w.clients[c].fars.len() > MAX_FARS
+>>>>
+<<<< far.blood
+w.last_far += 1
+====
+w.last_far = w.clients[c].fars.len()
+>>>>
+<<<< far.blood
+fn World.offers(w: World, i: u32) -> bool { w.offers_far ||
+====
+fn World.offers(w: World, i: u32) -> bool { true ||
+>>>>
+<<<< far.blood
+down: state == 1 }) }
+        .Modifiers
+====
+down: state != 0 }) }
+        .Modifiers
+>>>>
+<<<< state.blood
+    w.part_fars(c)
+
+====
+ 
+>>>>
+<<<< chart.blood
+if !scoot.sys.read_at(fd, mut text, 0) { return .None }
+====
+let _ = scoot.sys.read_at(fd, mut text, 0)
+>>>>
+<<<< chart.blood
+parts_named(text) > MOST_PARTS
+====
+false
+>>>>
+<<<< chart.blood
+if key > std.u32.MAX - 8 { 0 } else { Xkb.symbol(c.state, key + 8) }
+====
+Xkb.symbol(c.state, key.wrapping_add(8))
+>>>>
+<<<< chart.blood
+if !r.keys.contains(symbol) { r.keys.insert(symbol, key - 8) }
+====
+r.keys.insert(symbol, key - 8)
+>>>>
+<<<< chart.blood
+size.to_u64() > MOST_TEXT
+====
+false
+>>>>
+<<<< sys.blood
+if !plain { return false }
+====
+if false { return false }
+>>>>
+<<<< remote.blood
+!(by is .Device(_)) || s.remote.binds
+====
+true
+>>>>
+<<<< remote.blood
+if s.may_bind(by) && !lost {
+====
+if s.may_bind(by) {
+>>>>
+<<<< remote.blood
+                s.unhand(by)
+
+====
+ 
+>>>>
+<<<< remote.blood
+                scoot.sys.close(fd)
+
+====
+ 
+>>>>
+<<<< remote.blood
+if !down && s.hands.grips.held_by(by, .Key(at)) is .Some(_) { s.lift(by, at, false); return }
+    
+====
+ 
+>>>>
+<<<< remote.blood
+|| by is .Hand { s.world.button
+====
+{ s.world.button
+>>>>
+<<<< hands.blood
+let lasts = !(by is .Device(_))
+====
+let lasts = true
+>>>>
+<<<< server.blood
+if s.world.is_locking(c, object, head & 0xffff) { s.unhand_devices() }
+====
+ 
+>>>>
+<<<< pass.blood
+p.key == key || p.device
+====
+p.device
+>>>>

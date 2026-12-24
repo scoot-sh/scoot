@@ -290,7 +290,7 @@ class World:
         try: self.proc.wait(5)
         except subprocess.TimeoutExpired: self.proc.kill(); self.proc.wait(); self.lines.append('and would not end')
         self.err.close()
-        self.said = open(self.dir + '/err').read()
+        self.said = open(self.dir + '/err', errors='replace').read()
         shutil.rmtree(self.dir, ignore_errors=True)
         return self.lines
 

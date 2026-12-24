@@ -206,7 +206,7 @@ test "a descriptor that is no keymap costs nothing and stops nobody" {
         let before = open_files()
         let text = std.bytes.of_str(MAP)
         // Longer than the file, longer than any keymap, and nothing.
-        for size in [MAP.len().to_u32() + 1, 65_536, 1 << 21, std.u32.MAX, 0] { f.map(mut r, K, text, size)? }
+        for size in [MAP.len().to_u32() + 1, 65_536, 1 << 19, std.u32.MAX, 0] { f.map(mut r, K, text, size)? }
         // Sockets, folders and devices are no files.
         let (a, b) = scoot.sys.pair()?
         f.give(mut r, K, 1, a, 100)
