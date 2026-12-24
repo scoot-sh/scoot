@@ -195,8 +195,10 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
     let caps = scootui.draw.field.says_caps(card)
     p.called.clear()
     p.called.push_str(card.name)
-    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || caps != p.caps || p.hint != card.hint }
-    if p.hint != card.hint { p.hint = card.hint.clone() }
+    // Set while something else has its row, it is still to come.
+    let hint = if scootui.draw.field.has_hint(card) { card.hint.clone() } else { "" }
+    let changes = Changes { person: !p.name.view_of().eq(p.called), field: typed, row: said || caps != p.caps || p.hint != hint }
+    if p.hint != hint { p.hint = hint }
     let label = scootui.draw.field.label(card)
     // A label is on the rows of both the person and the field.
     if card.known != p.known || label != p.label || label != "" && (changes.person || changes.field) { changes = ALL }

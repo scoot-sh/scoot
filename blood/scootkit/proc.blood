@@ -94,10 +94,13 @@ pub fn converse(argv: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.
 
 /// Starts `argv` to outlive this process: in a session of its own, at the
 /// root, reading and printing nothing. Its errors go where the app's do.
-pub fn detach(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], true)? }
+pub fn detach(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { detach_without(argv, [])? }
+
+/// The same, and it does not get the environment's `names`.
+pub fn detach_without(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], true, names)? }
 
 /// `fed` is what it reads from, or -1; `files` it has too; `apart` has it outlive this process.
-priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], apart: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], apart: bool, without: [str] = []) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }
     let c = Child {}
     let ends: [u8; 8] = [0; 8]
@@ -110,7 +113,7 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ap
     }
     let env = Words {}
     // Of two of a name most programs see the first.
-    for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) { env.add(e) } }
+    for e in std.os.environ_bytes() { if !extra.any({ x => same_name(e, std.bytes.of_str(x)) }) && !without.any({ x => same_name(e, std.bytes.of_str("${x}=")) }) { env.add(e) } }
     for e in extra { env.add(std.bytes.of_str(e)) }
     env.seal()
     let args = words(argv)

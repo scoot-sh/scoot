@@ -10,7 +10,7 @@ pub fn far(x: f32, y: f32) -> f32 {
     (x * x + y * y).sqrt().to_f32()
 }
 
-priv fn segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+pub fn segment(x: f32, y: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1)
     let len = dx * dx + dy * dy
     let t: f32 = if len > 0.0 { std.f32.clamp(((x - a.0) * dx + (y - a.1) * dy) / len, 0.0, 1.0) } else { 0.0 }
@@ -43,7 +43,7 @@ priv fn Icon.distance(i: Icon, x: f32, y: f32) -> f32 {
 }
 
 /// How much of a pixel `d` from a line's middle the line covers.
-priv fn covered(d: f32, half: f32) -> u32 { scootui.draw.layer.level(half - d + 0.5) }
+pub fn covered(d: f32, half: f32) -> u32 { scootui.draw.layer.level(half - d + 0.5) }
 
 /// Draws `icon`, `side` pixels wide at `scale`.
 pub fn Icon.draw(icon: Icon, mut on: scootui.draw.layer.Layer, x: i64, y: i64, side: i64, scale: f32, ink: scootui.draw.layer.Ink) {

@@ -1,0 +1,205 @@
+/// The row that names who signs in, where the card has its avatar otherwise,
+/// and the list that opens from it.
+namespace greet
+
+/// The most a name takes, and the rows' height, before scaling.
+const NAME_ROOM: i64 = 256
+const MENU_ROW: i64 = 48
+priv const GAP: i64 = 12
+
+/// The room for words in a row of the list.
+fn menu_room(p: scootui.draw.control.Paint, width: i64, chosen: bool) -> i64 {
+    scootui.draw.geom.less(width, 2 * p.px(10) + p.px(32) + p.px(GAP) + (if chosen { p.px(16) + p.px(GAP) } else { 0 }))
+}
+
+/// The rows of a list, without the space around them.
+fn inside_of(p: scootui.draw.control.Paint, menu: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect {
+    let by = p.px(6)
+    scootui.draw.geom.Rect { x: menu.x + by, y: menu.y + by, w: menu.w - 2 * by, h: menu.h - 2 * by }
+}
+
+priv fn title_run(p: scootui.draw.control.Paint) -> scootui.draw.text.Run { scootui.draw.text.Run { em: p.px(20).to_f32(), weight: 500 } }
+priv fn line_run(p: scootui.draw.control.Paint) -> scootui.draw.text.Run { scootui.draw.text.Run { em: p.px(12).to_f32(), weight: 400 } }
+
+/// Finds the row's place for whom it names now; whether the window has to be
+/// told.
+fn Greeter.place_people(mut g: Greeter) -> bool {
+    let .Some(p) = g.trim.row_paint.take() else { return false }
+    let (x, y) = (g.trim.anchor[0], g.trim.anchor[1])
+    let (pad, d) = (p.px(4), p.px(40))
+    let who = g.controls.person
+    let wide = g.kit.text.measure(std.bytes.of_str(if who < g.trim.called.len() { g.trim.called[who].title } else { OTHER }), title_run(p))
+    if who < g.trim.called.len() { wide = std.num.max(wide, g.kit.text.measure(std.bytes.of_str(g.trim.called[who].shown), line_run(p))) }
+    wide = std.num.min(wide, p.px(NAME_ROOM))
+    let row = scootui.draw.geom.Rect { x: scootui.draw.geom.less(x, pad), y: scootui.draw.geom.less(y, pad), w: pad + d + 3 * p.px(GAP) + wide + p.px(16), h: d + 2 * pad }
+    let rows = std.num.min(g.controls.people.rows, g.trim.called.len() + 1).to_i64()
+    let menu = scootui.draw.geom.Rect { x, y: y + d + p.px(GAP), w: p.px(360), h: 2 * p.px(6) + rows * p.px(MENU_ROW) }
+    g.trim.row_at = row
+    g.trim.menu_at = menu
+    let all = scootui.draw.geom.NONE
+    if g.controls.has_people {
+        let widest = row
+        widest.w += p.px(NAME_ROOM) - wide
+        all = grown(widest, scootui.draw.control.reach(p.scale)).union(under(p, menu))
+        // The list's room below is taken only while it is open; its corner stays.
+        if g.controls.open != .People { all.h = grown(widest, scootui.draw.control.reach(p.scale)).bottom() - all.y }
+    }
+    g.trim.row_paint = .Some(move p)
+    lay(mut g.shell, mut g.trim.people, on_whole(all, g.trim.scale, g.trim.parent_size), g.trim.scale)
+}
+
+/// All that the list and its shadow touch.
+priv fn under(p: scootui.draw.control.Paint, menu: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { grown(menu, [p.px(32), p.px(32) - p.px(12), p.px(32), p.px(32) + p.px(12)]) }
+
+/// Out to whole pixels of the window's, and not past its edges.
+fn on_whole(r: scootui.draw.geom.Rect, scale: i64, size: [i64; 2]) -> scootui.draw.geom.Rect { if r.is_empty() { r } else { r.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: size[0], h: size[1] }).aligned(scale, size[0], size[1]) } }
+
+/// Empties the layer to a veil's size.
+fn Trim.blank(mut t: Trim, r: scootui.draw.geom.Rect) {
+    t.layer.width = r.w
+    t.layer.height = r.h
+    t.layer.pixels.clear()
+    t.layer.pixels.resize_u8((r.w * r.h * 4).to_u64(), 0)
+}
+
+/// Hands the layer to a veil's window.
+fn Greeter.hand_over(mut g: Greeter, id: u32) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    if g.shell.open(id, g.trim.layer.all(), false)? is .Some(r) {
+        let across = g.trim.layer.width
+        g.shell.put(id, r, g.trim.layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
+        g.shell.show(id)
+    }
+}
+
+fn Greeter.show_people(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    g.trim.people.stale = false
+    let rect = g.trim.people.rect
+    if rect.is_empty() { return }
+    let .Some(p) = g.trim.row_paint.take() else { return }
+    g.trim.blank(rect)
+    g.paint_row(p, rect)
+    if g.controls.open == .People { g.paint_menu(p, rect) }
+    g.trim.row_paint = .Some(move p)
+    g.hand_over(g.trim.people.id)?
+}
+
+priv fn moved(r: scootui.draw.geom.Rect, from: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: r.x - from.x, y: r.y - from.y, w: r.w, h: r.h } }
+
+/// Draws words in one line of `room` pixels, cut if they are longer.
+fn Greeter.words(mut g: Greeter, said: str, run: scootui.draw.text.Run, x: i64, baseline: i64, room: i64, ink: scootkit.tile.Color) {
+    let words = std.bytes.of_str(said)
+    g.trim.words.clear()
+    if g.kit.text.measure(words, run) <= room { g.trim.words.push_bytes(words) } else { g.kit.text.cut(words, run, room, mut g.trim.words) }
+    g.kit.text.draw(mut g.trim.layer, g.trim.words, run, 0.0, x, baseline, scootui.draw.layer.solid(ink), scootui.draw.geom.Rect { x, y: 0, w: room, h: g.trim.layer.height })
+}
+
+/// The disc of person `i`, whose picture is read when it is first seen.
+priv fn Greeter.paint_face(mut g: Greeter, p: scootui.draw.control.Paint, i: u64, at: scootui.draw.geom.Rect, large: bool) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let a = match g.trim.faces[i].avatar.take() {
+        .Some(a) => a
+        .None => {
+            let person = g.roster.people[i].clone()
+            let a = scootui.draw.avatar.Avatar.new(person.login, person.name)
+            let fault = scootui.draw.decode.face_in(g.roster.faces(), person.login, mut a)
+            if fault != "" { warn("${person.login}: avatar: ${fault}; showing the initials") }
+            a
+        }
+    }
+    let held = if large { g.trim.faces[i].large.take() } else { g.trim.faces[i].small.take() }
+    let d = match held { .Some(d) => d, .None => scootui.draw.avatar.Disc.new(a, p.look, p.dark, at.w, p.scale) }
+    d.paint(mut g.trim.layer, mut g.kit.text, p.look, p.dark, a, at)
+    if large { g.trim.faces[i].large = .Some(move d) } else { g.trim.faces[i].small = .Some(move d) }
+    g.trim.faces[i].avatar = .Some(move a)
+}
+
+/// The disc of nobody yet, with a cross on it.
+priv fn Greeter.paint_plus(mut g: Greeter, p: scootui.draw.control.Paint, at: scootui.draw.geom.Rect, large: bool) {
+    let body = scootui.draw.layer.rounded(at, at.w / 2)
+    if large {
+        p.shade(mut g.trim.layer, p.shadow, body)
+        g.trim.layer.fill(body, scootui.draw.layer.Ink { color: p.look.surface, alpha: p.alpha() })
+    }
+    p.line(mut g.trim.layer, body, false)
+    let side = p.px(if large { 18 } else { 16 }).to_f32()
+    let off = (at.w.to_f32() - side) / 2.0
+    scootui.draw.glyph.Glyph.Plus.draw(mut g.trim.layer, at.x.to_f32() + off, at.y.to_f32() + off, side, 1.75 * p.scale, scootui.draw.layer.solid(p.look.foreground))
+}
+
+priv fn Greeter.paint_row(mut g: Greeter, p: scootui.draw.control.Paint, from: scootui.draw.geom.Rect) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let (x, y) = (g.trim.anchor[0] - from.x, g.trim.anchor[1] - from.y)
+    let d = p.px(40)
+    let face = scootui.draw.geom.Rect { x, y, w: d, h: d }
+    let who = g.controls.person
+    let (title, line) = if who < g.trim.called.len() { (g.trim.called[who].title.clone(), g.trim.called[who].shown.clone()) } else { (OTHER.clone(), "") }
+    if who < g.trim.called.len() { g.paint_face(p, who, face, true) } else { g.paint_plus(p, face, true) }
+    let left = x + d + p.px(GAP)
+    let (run, sub) = (title_run(p), line_run(p))
+    let (first, second) = (p.px(24), p.px(15))
+    let top = y + scootui.draw.geom.less(d, first + second) / 2
+    g.words(title, run, left, if line == "" { y + g.kit.text.baseline(run.em, d) } else { top + g.kit.text.baseline(run.em, first) }, p.px(NAME_ROOM), p.look.foreground)
+    if line != "" { g.words(line, sub, left, top + first + g.kit.text.baseline(sub.em, second), p.px(NAME_ROOM), p.look.foreground) }
+    let row = moved(g.trim.row_at, from)
+    let side = p.px(16)
+    let glyph: scootui.draw.glyph.Glyph = if g.controls.open == .People && p.look.motion != .Still { .ChevronUp } else { .Chevron }
+    glyph.draw(mut g.trim.layer, (row.right() - p.px(GAP) - side).to_f32(), (y + scootui.draw.geom.less(d, side) / 2).to_f32(), side.to_f32(), 1.7 * p.scale, scootui.draw.layer.Ink { color: p.look.foreground, alpha: 179 })
+    if g.controls.at == .People && g.controls.ring { p.ring(mut g.trim.layer, scootui.draw.layer.rounded(row, row.h / 2), scootui.draw.layer.Ink { color: p.look.surface, alpha: 0 }) }
+}
+
+priv fn Greeter.paint_menu(mut g: Greeter, p: scootui.draw.control.Paint, from: scootui.draw.geom.Rect) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let menu = moved(g.trim.menu_at, from)
+    // Nothing of the card shines through its names.
+    g.trim.layer.fill(scootui.draw.layer.rounded(menu, p.px(8)), scootui.draw.layer.solid(p.look.background))
+    let body = scootui.draw.layer.rounded(menu, p.px(8) + p.px(6))
+    p.shade(mut g.trim.layer, p.raised(32, 12, p.px(8) + p.px(6)), body)
+    p.plate(mut g.trim.layer, body, p.look.surface, p.alpha(), false)
+    let list = inside_of(p, menu)
+    let l = g.controls.people
+    let fade = std.num.min(p.px(24), list.h / 2)
+    let band = (list.w * 4).to_u64()
+    // Rows go pale where the list goes on.
+    g.trim.saved.clear()
+    let whole = g.trim.layer.all().meet(list) == list
+    if whole { for end: i64 in 0..2 { for j in 0..fade {
+        let at = (((if end == 0 { list.y } else { list.bottom() - fade }) + j) * g.trim.layer.width + list.x).to_u64() * 4
+        g.trim.saved.push_bytes(g.trim.layer.pixels.view_of()[at..at + band])
+    } } }
+    for i in l.first..l.end() { g.paint_menu_row(p, i, scootui.draw.geom.Rect { x: list.x, y: list.y + (i - l.first).to_i64() * p.px(MENU_ROW), w: list.w, h: p.px(MENU_ROW) }) }
+    // On an output too small for it some hangs over the edge, and nothing fades.
+    if !whole { return }
+    for end: i64 in 0..2 {
+        if if end == 0 { l.first == 0 } else { l.end() == l.count } { continue }
+        for j in 0..fade {
+            let at = (((if end == 0 { list.y } else { list.bottom() - fade }) + j) * g.trim.layer.width + list.x).to_u64() * 4
+            let near = if end == 0 { j } else { fade - 1 - j }
+            let keep = std.f32.clamp(((near.to_f32() + 0.5) / fade.to_f32() * 255.0).round(), 0.0, 255.0).to_u32()
+            let under = ((end * fade + j).to_u64()) * band
+            for k in 0..band { g.trim.layer.pixels[at + k] = ((g.trim.layer.pixels[at + k].to_u32() * keep + g.trim.saved[under + k].to_u32() * (255 - keep) + 127) / 255).to_u8() }
+        }
+    }
+}
+
+priv fn Greeter.paint_menu_row(mut g: Greeter, p: scootui.draw.control.Paint, i: u64, row: scootui.draw.geom.Rect) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let chosen = i == g.controls.person
+    let fill = scootui.draw.geom.mix(p.look.surface, p.look.foreground, if chosen { scootui.draw.control.SELECTED } else { scootui.draw.control.HOVER })
+    let lit = chosen || i == g.controls.people.chosen
+    if lit { g.trim.layer.fill(scootui.draw.layer.rounded(row, p.px(8)), scootui.draw.layer.solid(fill)) }
+    let (pad, d) = (p.px(10), p.px(32))
+    let face = scootui.draw.geom.Rect { x: row.x + pad, y: row.y + scootui.draw.geom.less(row.h, d) / 2, w: d, h: d }
+    let known = i < g.trim.called.len()
+    if known { g.paint_face(p, i, face, false) } else { g.paint_plus(p, face, false) }
+    if chosen {
+        let side = p.px(16)
+        scootui.draw.glyph.Glyph.Check.draw(mut g.trim.layer, (row.right() - pad - side).to_f32(), (row.y + scootui.draw.geom.less(row.h, side) / 2).to_f32(), side.to_f32(), 1.8 * p.scale, scootui.draw.layer.solid(p.look.accent))
+    }
+    let left = face.right() + p.px(GAP)
+    let room = menu_room(p, row.w, chosen)
+    let (title, line) = if known { (g.trim.called[i].title.clone(), g.trim.called[i].shown.clone()) } else { (OTHER.clone(), "") }
+    let (run, sub) = (scootui.draw.text.Run { em: p.px(15).to_f32(), weight: 500 }, line_run(p))
+    let (first, second) = (p.px(18), p.px(15))
+    let top = row.y + scootui.draw.geom.less(row.h, if line == "" { first } else { first + second }) / 2
+    g.words(title, run, left, top + g.kit.text.baseline(run.em, first), room, p.look.foreground)
+    if line == "" { return }
+    let light = scootui.draw.geom.Light.new()
+    let dim = if p.look.high_contrast || lit && scootui.draw.geom.contrast(light.of(p.look.dim), light.of(fill)) < 4.5 { p.look.foreground } else { p.look.dim }
+    g.words(line, sub, left, top + first + g.kit.text.baseline(sub.em, second), room, dim)
+}

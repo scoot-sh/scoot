@@ -22,7 +22,7 @@ priv const FACES: str = "/var/lib/AccountsService/icons"
 
 priv fn Limit.decode(l: Limit, bytes: [u8], jpeg: bool) -> image.Image fails { Refused } {
     let caps = image.Caps { max_pixels: l.pixels }
-    let .Some(head) = image.probe(bytes, caps) else { fail Refused { why: "not a picture this reads" } }
+    let .Some(head) = image.probe(bytes, caps) else { fail Refused { why: "not a PNG or a JPEG" } }
     match head.format {
         .Png => ()
         .Jpeg if jpeg => ()

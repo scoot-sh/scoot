@@ -1,0 +1,313 @@
+/// Where Suspend, Restart and Shut down stand in a corner of the screen, with
+/// the button that names the session, the question each of them asks, and what
+/// is said when one is refused.
+///
+/// Everything is laid out from the corner itself, far from 0 so that nothing is
+/// cut, and moved to its place on the window last. A screen that is too small
+/// loses, in this order: the buttons' names, the question's words, the session,
+/// and at the end all of it; the card keeps its place.
+namespace greet
+
+priv const FAR: i64 = 1_048_576
+/// From the edges of the output, before scaling.
+const INSET: i64 = 24
+priv const BETWEEN: i64 = 12
+
+/// What the words take at one scale, with nothing cut.
+@derive(Copy, Eq, Show)
+struct Widths {
+    tips: [i64; 3]
+    asks: [i64; 3]
+    does: [i64; 3]
+    cancel: i64
+    /// The longest name of a session.
+    name: i64
+    /// The height of a line of what was refused.
+    line: i64
+}
+
+/// Where the session's button stands: before the others, or on a line of its own.
+@derive(Copy, Eq, Show)
+enum Slot { Before, Alone }
+
+@derive(Copy)
+struct Corner {
+    scale: f32
+    w: Widths
+    /// The output, and how far the corner is from its edges.
+    width: i64
+    height: i64
+    inset: i64
+    /// The card is at the right, so all this is at the left.
+    left: bool
+    /// At the top, and what opens opens downward.
+    top: bool = false
+    names: bool = true
+    /// The question has only its buttons.
+    short: bool = false
+    slot: Slot = .Before
+    /// Room for the session's name on its button, and in the list.
+    chip: i64 = 0
+    listed: i64 = 0
+    shown: bool = false
+    chip_shown: bool = false
+    /// What was refused has no room here, or this much.
+    on_card: bool = false
+    refused: i64 = 0
+}
+
+@derive(Copy, Eq)
+struct Question {
+    capsule: scootui.draw.geom.Rect
+    words: i64
+    cancel: scootui.draw.geom.Rect
+    sure: scootui.draw.geom.Rect
+}
+
+fn Corner.px(c: Corner, n: i64) -> i64 { scootui.draw.shape.Pixels { scale: c.scale }.of(n) }
+
+priv fn Corner.button(c: Corner, i: u64) -> scootui.draw.geom.Rect {
+    let side = c.px(scootui.draw.control.SIDE)
+    scootui.draw.geom.Rect { x: FAR - side - (side + c.px(BETWEEN)) * (2 - i.to_i64()), y: FAR - side, w: side, h: side }
+}
+
+priv fn Corner.name(c: Corner, i: u64, from: i64) -> scootui.draw.geom.Rect { scootui.draw.control.tip(c.scale, c.w.tips[i], c.button(i), !c.top, (from, FAR)) }
+
+fn grown(r: scootui.draw.geom.Rect, by: [i64; 4]) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: r.x - by[0], y: r.y - by[1], w: r.w + by[0] + by[2], h: r.h + by[1] + by[3] } }
+
+fn Corner.grow(c: Corner, r: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { grown(r, scootui.draw.control.reach(c.scale)) }
+
+/// All a button may touch, with its name wherever that goes.
+priv fn Corner.button_reach(c: Corner, i: u64) -> scootui.draw.geom.Rect {
+    let r = c.grow(c.button(i))
+    if c.names { r.union(c.grow(c.name(i, 0))).union(c.grow(c.name(i, c.button(0).x))) } else { r }
+}
+
+priv fn Corner.row_reach(c: Corner) -> scootui.draw.geom.Rect { c.button_reach(0).union(c.button_reach(1)).union(c.button_reach(2)) }
+
+priv fn Corner.question(c: Corner, i: u64) -> Question {
+    let (pad, high) = (c.px(4), c.px(scootui.draw.control.SIDE))
+    let (lead, words, after): (i64, i64, i64) = if c.short { (pad, 0, 0) } else { (c.px(18), c.w.asks[i], c.px(10) + pad) }
+    let h = high + 2 * pad
+    let w = std.num.max(lead + words + after + c.w.cancel + pad + c.w.does[i] + pad, h)
+    let (x, y) = (FAR - w, FAR - h)
+    let cancel = x + lead + words + after
+    Question {
+        capsule: scootui.draw.geom.Rect { x, y, w, h },
+        words: x + lead,
+        cancel: scootui.draw.geom.Rect { x: cancel, y: y + pad, w: c.w.cancel, h: high },
+        sure: scootui.draw.geom.Rect { x: cancel + c.w.cancel + pad, y: y + pad, w: c.w.does[i], h: high },
+    }
+}
+
+/// All that any question may touch, and where the longest begins.
+priv fn Corner.questions(c: Corner) -> (scootui.draw.geom.Rect, i64) {
+    let (all, start) = (scootui.draw.geom.NONE, FAR)
+    for i: u64 in 0..3 {
+        let q = c.question(i)
+        all = all.union(c.grow(q.capsule)).union(c.grow(q.cancel)).union(c.grow(q.sure))
+        start = std.num.min(start, q.capsule.x)
+    }
+    (all, start)
+}
+
+/// The room on the session's button besides its name.
+priv fn Corner.chip_box(c: Corner) -> i64 { c.px(18) + c.px(6) + 2 * c.px(14) }
+
+fn Corner.chip_width(c: Corner, name: i64, live: bool) -> i64 {
+    std.num.max(c.px(18) + std.num.min(name, c.chip) + (if live { c.px(6) + c.px(14) } else { 0 }) + c.px(14), c.px(scootui.draw.control.SIDE))
+}
+
+priv fn Corner.chip_at(c: Corner, w: i64) -> scootui.draw.geom.Rect {
+    let (first, h) = (c.button(0), c.px(scootui.draw.control.SIDE))
+    if c.slot == .Before { return scootui.draw.geom.Rect { x: first.x - c.px(BETWEEN) - w, y: first.y, w, h } }
+    let row = c.row_reach()
+    scootui.draw.geom.Rect { x: if c.left { first.x } else { FAR - w }, y: if c.top { row.bottom() + c.px(BETWEEN) } else { row.y - c.px(BETWEEN) - h }, w, h }
+}
+
+/// Gives the session's name what `chip` pixels leave, and those in the list
+/// what `list` do.
+priv fn Corner.give(mut c: Corner, chip: i64, list: i64) {
+    let (most, around) = (c.px(360), scootui.draw.control.reach(c.scale))
+    let shadow = 2 * c.px(24)
+    c.listed = std.num.min(scootui.draw.geom.less(list, 2 * c.px(8) + 2 * c.px(10) + c.px(10) + c.px(14) + shadow), most)
+    let under = scootui.draw.geom.less(list, shadow + c.chip_box())
+    c.chip = std.num.min(std.num.min(scootui.draw.geom.less(chip, c.chip_box() + around[0] + around[2]), most), std.num.min(under, c.w.name))
+}
+
+/// Where the corner is on the window, up and down.
+priv fn Corner.anchor(c: Corner) -> i64 { if c.top { c.inset + c.px(scootui.draw.control.SIDE) } else { c.height - c.inset } }
+
+/// `r` on the window, when what is there begins at `start` and is `lifted`.
+priv fn Corner.on_window(c: Corner, r: scootui.draw.geom.Rect, start: i64, lifted: i64) -> scootui.draw.geom.Rect {
+    scootui.draw.geom.Rect { x: if c.left { r.x - start + c.inset } else { r.x - FAR + c.width - c.inset }, y: r.y - FAR + c.anchor() - lifted, w: r.w, h: r.h }
+}
+
+/// Whether something, without its shadow, would be on the card's words.
+priv fn Corner.hits(c: Corner, card: Option<scootui.draw.geom.Rect>, r: scootui.draw.geom.Rect) -> bool {
+    let .Some(k) = card else { return false }
+    let by = scootui.draw.control.reach(c.scale)
+    let apart = c.px(INSET)
+    r.x + by[0] < k.right() + apart && k.x - apart < r.right() - by[2] && r.y + by[1] < k.bottom() && k.y < r.bottom() - by[3]
+}
+
+priv fn Corner.has(c: Corner, r: scootui.draw.geom.Rect) -> bool { r.x >= 0 && r.y >= 0 && r.right() <= c.width && r.bottom() <= c.height }
+
+/// How wide a line of buttons at `line` may be beside the card.
+priv fn Corner.free(c: Corner, card: Option<scootui.draw.geom.Rect>, line: i64) -> i64 {
+    let (room, h) = (scootui.draw.geom.less(c.width, 2 * c.inset), c.px(scootui.draw.control.SIDE))
+    if line < 0 || line + h > c.height { return 0 }
+    let .Some(k) = card else { return room }
+    if k.bottom() <= line || k.y >= line + h { return room }
+    let apart = c.px(INSET)
+    std.num.min(std.num.max(if c.left { k.x - apart - c.inset } else { c.width - c.inset - k.right() - apart }, 0), room)
+}
+
+/// The least the session's button may have, and all it can use.
+priv fn Corner.chip_reach(c: Corner) -> (scootui.draw.geom.Rect, i64) {
+    let r = c.chip_at(c.chip + c.chip_box())
+    (c.grow(r), std.num.min(r.x, c.button(0).x))
+}
+
+priv fn Corner.chip_fits(c: Corner, card: Option<scootui.draw.geom.Rect>) -> bool {
+    let (r, start) = c.chip_reach()
+    let w = c.on_window(r, start, 0)
+    !c.hits(card, w) && w.y >= 0 && w.bottom() <= c.height
+}
+
+/// Whether the session at its place moves the buttons' names onto the card.
+priv fn Corner.pushes(c: Corner, card: Option<scootui.draw.geom.Rect>) -> bool { c.names && c.chip_fits(card) && c.hits(card, c.on_window(c.row_reach(), c.chip_reach().1, 0)) }
+
+/// How far what was refused in two lines lifts the rest.
+fn Corner.lift(c: Corner, lines: i64) -> i64 { if lines == 0 { 0 } else { c.px(8) + c.w.line * lines } }
+
+/// Finds the place for everything, off the `card`'s words. `chip`: there is a
+/// session to name.
+fn Corner.lay(mut c: Corner, card: Option<scootui.draw.geom.Rect>, chip: bool) {
+    let first = c.button(0).x
+    if c.hits(card, c.on_window(c.row_reach(), first, 0)) { c.names = false }
+    c.shown = !c.hits(card, c.on_window(c.row_reach(), first, 0))
+    for short in [false, true] {
+        c.short = short
+        let (all, start) = c.questions()
+        let w = c.on_window(all, start, 0)
+        if !c.hits(card, w) && c.has(w) { break }
+        if short { c.shown = false }
+    }
+    c.chip_shown = chip && c.shown && c.place_chip(card)
+    if c.chip_shown && c.pushes(card) { c.names = false }
+    let start = if c.chip_shown { c.chip_reach().1 } else { first }
+    let lifted = c.lift(2)
+    c.refused = std.num.min(c.px(400), c.free(card, c.height - c.inset - (lifted - c.px(8))))
+    let (row, (asks, asks_start)) = (c.on_window(c.row_reach(), start, lifted), c.questions())
+    let asks = c.on_window(asks, asks_start, lifted)
+    c.on_card = c.top || c.refused < c.px(160) || c.hits(card, row) || row.y < 0 || c.hits(card, asks) || asks.y < 0 || c.chip_shown && c.hits(card, c.on_window(c.chip_reach().0, start, lifted))
+}
+
+/// Before the buttons if its name fits there, else where there is more room.
+priv fn Corner.place_chip(mut c: Corner, card: Option<scootui.draw.geom.Rect>) -> bool {
+    let room = scootui.draw.geom.less(c.width, 2 * c.inset)
+    let line = c.chip_at(1).y - FAR + c.anchor()
+    let beside = scootui.draw.geom.less(c.free(card, line), FAR - c.button(0).x + c.px(BETWEEN))
+    c.give(0, room)
+    let least = c.chip_reach().0.w
+    c.give(room, room)
+    let whole = c.chip_reach().0.w
+    c.slot = .Alone
+    let above = c.free(card, c.chip_at(1).y - FAR + c.anchor())
+    if whole > beside && above > beside && above >= least { c.give(above, room) } else {
+        c.slot = .Before
+        if beside < least { return false }
+        c.give(beside, if c.left { room } else { beside })
+        if above >= least && c.pushes(card) {
+            let before = c
+            c.slot = .Alone
+            c.give(above, room)
+            if !c.chip_fits(card) || c.pushes(card) { c = before }
+        }
+    }
+    if c.chip_fits(card) { return true }
+    c.slot = .Before
+    false
+}
+
+/// How good the outcome is: 3 has everything.
+fn Corner.worth(c: Corner, chip: bool) -> u32 {
+    if !c.shown { 0 } else if chip && !c.chip_shown { 1 } else if c.names && !c.short { 3 } else { 2 }
+}
+
+/// The session's button is the last one Tab comes to.
+fn Corner.chip_last(c: Corner) -> bool { c.chip_shown && c.top && c.slot == .Alone }
+
+/// What there is to see, on the window.
+@derive(Copy)
+struct Spots {
+    buttons: [scootui.draw.geom.Rect; 3]
+    names: [scootui.draw.geom.Rect; 3]
+    /// Empty without a session to name.
+    chip: scootui.draw.geom.Rect
+    question: Option<(Power, Question)>
+    /// The corner.
+    right: i64
+    bottom: i64
+}
+
+/// `chip` is the width of the session's button, 0 for none.
+fn Corner.spots(c: Corner, chip: i64, asks: Option<Power>, lines: i64) -> Spots {
+    let first = c.button(0).x
+    let lead = if chip > 0 && asks is .None { c.chip_at(chip) } else { scootui.draw.geom.NONE }
+    let start = first
+    if !lead.is_empty() { start = std.num.min(start, lead.x) }
+    if asks is .Some(p) { start = std.num.min(start, c.question(p.at()).capsule.x) }
+    let origin = c.on_window(scootui.draw.geom.Rect { x: FAR, y: FAR, w: 0, h: 0 }, start, if c.top { 0 } else { c.lift(lines) })
+    let from = if lead.is_empty() || c.slot == .Alone { first } else { lead.x }
+    let s = Spots { buttons: [scootui.draw.geom.NONE; 3], names: [scootui.draw.geom.NONE; 3], chip: scootui.draw.geom.NONE, question: .None, right: origin.x, bottom: origin.y }
+    for i: u64 in 0..3 {
+        s.buttons[i] = s.moved(c.button(i))
+        s.names[i] = s.moved(c.name(i, from))
+    }
+    if !lead.is_empty() { s.chip = s.moved(lead) }
+    if asks is .Some(p) {
+        let q = c.question(p.at())
+        s.question = .Some((p, Question { capsule: s.moved(q.capsule), words: q.words - FAR + s.right, cancel: s.moved(q.cancel), sure: s.moved(q.sure) }))
+    }
+    s
+}
+
+priv fn Spots.moved(s: Spots, r: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: r.x - FAR + s.right, y: r.y - FAR + s.bottom, w: r.w, h: r.h } }
+
+/// All that anything here may ever touch, on the window.
+fn Corner.bounds(c: Corner) -> scootui.draw.geom.Rect {
+    if !c.shown { return scootui.draw.geom.NONE }
+    let all = scootui.draw.geom.NONE
+    let (asks, asks_start) = c.questions()
+    for lifted in [0i64, if c.on_card { 0 } else { c.lift(2) }] {
+        all = all.union(c.on_window(c.row_reach(), c.button(0).x, lifted)).union(c.on_window(asks, asks_start, lifted))
+        if c.chip_shown {
+            let (r, start) = c.chip_reach()
+            all = all.union(c.on_window(r, start, lifted)).union(c.on_window(c.row_reach(), start, lifted))
+        }
+    }
+    if !c.on_card { all = all.union(c.on_window(scootui.draw.geom.Rect { x: FAR - c.refused, y: FAR - c.lift(2), w: c.refused, h: c.lift(2) }, c.button(0).x, 0)) }
+    all.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: c.width, h: c.height })
+}
+
+/// How many sessions a list has room for that opens from `chip`.
+fn Corner.rows_within(c: Corner, chip: scootui.draw.geom.Rect) -> u64 {
+    let space = scootui.draw.geom.less(if c.top { c.height - chip.bottom() } else { chip.y }, c.inset)
+    let fixed = c.px(8) + 2 * c.px(8) + c.px(24) - c.px(8)
+    std.num.max((scootui.draw.geom.less(space, fixed) + c.px(2)) / (c.px(32) + c.px(2)), 1).to_u64()
+}
+
+/// The list of `rows` sessions, the widest `wide`, that opened from `chip`.
+fn Corner.list_at(c: Corner, chip: scootui.draw.geom.Rect, rows: i64, wide: i64) -> scootui.draw.geom.Rect {
+    let pad = c.px(8)
+    let (w, h) = (std.num.max(wide + 2 * pad, chip.w), 2 * pad + rows * c.px(32) + (rows - 1) * c.px(2))
+    scootui.draw.geom.Rect { x: if c.left { chip.x } else { chip.right() - w }, y: if c.top { chip.bottom() + c.px(8) } else { chip.y - c.px(8) - h }, w, h }
+}
+
+/// Row `k` of the list at `list`.
+fn Corner.list_row(c: Corner, list: scootui.draw.geom.Rect, k: i64) -> scootui.draw.geom.Rect {
+    let pad = c.px(8)
+    scootui.draw.geom.Rect { x: list.x + pad, y: list.y + pad + k * (c.px(32) + c.px(2)), w: list.w - 2 * pad, h: c.px(32) }
+}

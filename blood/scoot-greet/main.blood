@@ -4,7 +4,7 @@ namespace greet
 priv const PATIENCE: u64 = 5_000
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
-    provide { scootkit.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb } {
         try {
             match command(std.os.args())? {
                 .Help => scootkit.base.print(HELP)

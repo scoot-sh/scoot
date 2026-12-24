@@ -42,6 +42,9 @@ pub fn Shell.veil(mut sh: Shell, parent: u32) -> u32 {
     id
 }
 
+/// Commits a window as it is: its parts take the places they were given.
+pub fn Shell.settle(mut sh: Shell, id: u32) { sh.wire.call(id, 6) }
+
 fn pong(mut sh: Shell, serial: u32) {
     sh.wire.begin(sh.have.window_base, 3)
     sh.wire.uint(serial)

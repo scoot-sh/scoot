@@ -1,0 +1,264 @@
+/// Suspend, Restart and Shut down as they are done: by the machine's own command
+/// for it, or by logind, which is asked beforehand what it would do.
+namespace greet
+
+priv const LOGIND: str = "org.freedesktop.login1"
+priv const LOGIND_PATH: str = "/org/freedesktop/login1"
+priv const MANAGER: str = "org.freedesktop.login1.Manager"
+/// logind's answers are short.
+priv const MOST_SAID: u64 = 65_536
+/// An answer is not waited for longer, and one is asked for again after `STALE`.
+priv const PATIENT: u64 = 30_000
+priv const STALE: u64 = 60_000
+/// A command that runs longer is ended.
+priv const TOO_SLOW: u64 = 60_000
+
+fn Power.deed(p: Power) -> str { match p { .Suspend => "Suspend", .Restart => "Reboot", .ShutDown => "PowerOff" } }
+
+priv fn Power.key(p: Power) -> str { match p { .Suspend => "suspend-command", .Restart => "reboot-command", .ShutDown => "poweroff-command" } }
+
+/// Why it was not done.
+@derive(Copy, Eq, Show)
+enum Refusal { Blocked, Forbidden, Failed, Broken, Hung }
+
+/// By the name of the error logind gave.
+fn refusal_of(error: str) -> Refusal {
+    if error.contains("Inhibit") { return .Blocked }
+    if error.ends_with(".InteractiveAuthorizationRequired") || error.ends_with(".AccessDenied") || error.ends_with(".AuthFailed") { return .Forbidden }
+    .Failed
+}
+
+fn Power.refused(p: Power, why: Refusal) -> str {
+    let verb = match p { .Suspend => "suspend", .Restart => "restart", .ShutDown => "shut down" }
+    match why {
+        .Blocked => "Can't ${verb} right now. Another session is blocking it."
+        .Forbidden => "Can't ${verb} from the login screen on this system."
+        .Failed => "Can't ${verb} right now. Try again."
+        .Broken => "Can't ${verb}: its command failed."
+        .Hung => "Can't ${verb}: its command did not finish."
+    }
+}
+
+/// What is known of logind and asked of it. Calls are told apart by number: 0 to
+/// 2 ask whether it would, 3 to 5 have it do so.
+@derive(Eq, Hash)
+struct Manager {
+    would: [bool; 3] = [false; 3]
+    waits: [bool; 6] = [false; 6]
+    /// When it was last asked whether it would.
+    asked: Option<u64> = .None
+}
+
+/// What came for a call.
+@derive(Eq)
+enum Verdict {
+    /// What there is to a question, or nothing, which is all there is to a deed.
+    Yes(str)
+    No(str)
+}
+
+/// What to do when an answer to a deed came.
+@derive(Eq)
+enum Outcome { Nothing, Done, Refused(Power, str), Senseless(Power) }
+
+/// The calls to make now to know what it would do.
+fn Manager.ask(mut m: Manager, now: u64) -> [bool; 3] {
+    let calls = [false; 3]
+    if m.asked is .Some(at) && now < at + STALE { return calls }
+    m.asked = .Some(now)
+    for i: u64 in 0..3 { if !m.waits[i] { calls[i] = true; m.waits[i] = true } }
+    calls
+}
+
+fn Manager.answered(mut m: Manager, token: u64, what: Verdict) -> Outcome {
+    if token >= 6 || !m.waits[token] { return .Nothing }
+    m.waits[token] = false
+    if token < 3 {
+        m.would[token] = what is .Yes(word) && (word == "yes" || word == "challenge")
+        return .Nothing
+    }
+    let p = POWERS[token - 3]
+    match what {
+        .Yes("") => .Done
+        .Yes(_) | .No("") => .Senseless(p)
+        .No(error) => .Refused(p, error.clone())
+    }
+}
+
+/// The bus went, and all that was known with it.
+fn Manager.gone(mut m: Manager) { m = Manager {} }
+
+priv struct Errand { child: scootkit.proc.Child, since: u64, killed: bool = false }
+
+struct Powers {
+    commands: [Vec<str>; 3]
+    manager: Manager = Manager {}
+    /// None before `begin`, then one.
+    link: Vec<dbus.Link> = []
+    priv told: bool = false
+    priv errands: [Option<Errand>; 3] = [.None, .None, .None]
+    /// What is said of the last one that was not done, "" for nothing.
+    refused: str = ""
+}
+
+fn Powers.new(s: Settings) -> Powers { Powers { commands: [s.suspend.clone(), s.reboot.clone(), s.poweroff.clone()] } }
+
+/// Whether its button does anything.
+fn Powers.offers(p: Powers, what: Power) -> bool { p.commands[what.at()].len() > 0 || p.manager.would[what.at()] }
+
+fn Powers.is_busy(p: Powers, what: Power) -> bool { p.errands[what.at()] is .Some(_) || p.manager.waits[what.at() + 3] }
+
+/// Looks for logind: once the screen is there, which does not wait for it.
+fn Powers.begin(mut p: Powers) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    if p.link.len() > 0 { return }
+    p.link.push(dbus.Link.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), MOST_SAID))
+    p.tell()
+}
+
+/// Says once that there is no bus, until there is.
+priv fn Powers.tell(mut p: Powers) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    if p.link.len() == 0 { return }
+    let absent = p.link[0].socket < 0
+    if absent && !p.told { warn("power: no system bus (${p.link[0].why}); waiting for one") }
+    p.told = absent
+}
+
+priv fn Powers.is_live(p: Powers) -> bool { p.link.len() > 0 && p.link[0].conn.live() }
+
+/// Asks what logind would do, if that is not known or was long ago.
+fn Powers.refresh(mut p: Powers, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    if !p.is_live() { return }
+    let calls = p.manager.ask(now)
+    for i: u64 in 0..3 { if calls[i] && !p.call(i) { let _ = p.manager.answered(i, .No("")) } }
+    p.flush()
+}
+
+priv fn Powers.call(mut p: Powers, token: u64) -> bool {
+    if p.link.len() == 0 { return false }
+    let deed = token >= 3
+    let member = if deed { POWERS[token - 3].deed() } else { "Can${POWERS[token].deed()}" }
+    p.link[0].conn.now = dbus.sys.now_ms()
+    p.link[0].conn.call(LOGIND, LOGIND_PATH, MANAGER, member, if deed { "b" } else { "" }, .Some(token))
+    // Nobody is there to give it a password.
+    if deed { p.link[0].conn.out.bool(false) }
+    p.link[0].conn.end()
+}
+
+priv fn Powers.flush(mut p: Powers) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    if p.link.len() == 0 { return }
+    if p.link[0].finish() { p.manager.gone() }
+    p.tell()
+}
+
+/// Acts on what came from the bus.
+fn Powers.ready(mut p: Powers, part: dbus.Part, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    let came: Vec<(u64, Verdict)> = []
+    let fresh = false
+    if p.link.len() == 0 { return }
+    p.link[0].ready(.Some(part))
+    while p.link[0].conn.next() is .Some(e) {
+        match e.what {
+            .Ready => fresh = true
+            .Reply => came.push((e.token, said(p.link[0].conn, e)))
+            .Failed => came.push((e.token, .No(error_of(p.link[0].conn, e))))
+            .Lost => came.push((e.token, .No("")))
+            .LostSome | .Signal | .Call => {}
+        }
+    }
+    for (token, what) in came { p.heard(token, what) }
+    p.flush()
+    if fresh { p.refresh(now) }
+}
+
+/// The one word of an answer; a deed has none, and anything else is no answer.
+priv fn said(c: dbus.Conn, e: dbus.Event) -> Verdict {
+    let body = e.m.body.of(c.input)
+    if e.token >= 3 { return if e.m.signature.of(c.input).len() == 0 && body.len() == 0 { .Yes("") } else { .No("") } }
+    if !c.is(e.m.signature, "s") { return .No("") }
+    let r = dbus.Reader.new()
+    let word = r.text(body)
+    if r.done(body) { .Yes(std.text.from_utf8_lossy(word.of(body))) } else { .No("") }
+}
+
+priv fn error_of(c: dbus.Conn, e: dbus.Event) -> str {
+    let name: Vec<u8> = []
+    for b in e.m.error.of(c.input) { if name.len() < 128 && b >= 0x20 && b < 0x7f { name.push(b) } }
+    std.text.from_utf8_lossy(name)
+}
+
+priv fn Powers.heard(mut p: Powers, token: u64, what: Verdict) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    match p.manager.answered(token, what) {
+        .Nothing | .Done => {}
+        .Refused(power, error) => {
+            warn("power: logind refused ${power.deed()}: ${error}")
+            p.refused = power.refused(refusal_of(error))
+        }
+        .Senseless(power) => {
+            warn("power: logind gave no usable answer to ${power.deed()}")
+            p.refused = power.refused(.Failed)
+        }
+    }
+}
+
+/// What a command of the machine's has no business with.
+priv const OURS: [str; 5] = ["GREETD_SOCK", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SCOOTGREET_ALIVE_FD", "SCOOTGREET_TEST_HANG"]
+
+/// Does it, after both yeses.
+fn Powers.perform(mut p: Powers, what: Power, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    p.refused = ""
+    if p.is_busy(what) { return }
+    if p.commands[what.at()].len() > 0 {
+        let why = try {
+            let child = scootkit.proc.detach_without(p.commands[what.at()], OURS)?
+            p.errands[what.at()] = .Some(Errand { child, since: now })
+            ""
+        } catch { std.os.Errno { code } => worded(std.os.Errno { code }) }
+        if why != "" { p.broke_off(what, "${p.commands[what.at()][0]}: ${why}") }
+        return
+    }
+    p.manager.waits[what.at() + 3] = true
+    if p.is_live() && p.call(what.at() + 3) { return p.flush() }
+    p.manager.waits[what.at() + 3] = false
+    warn("power: no logind to call ${what.deed()} on")
+    p.refused = what.refused(.Failed)
+}
+
+priv fn Powers.broke_off(mut p: Powers, what: Power, why: str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    warn("power: the ${what.key()} command: ${why}")
+    p.refused = what.refused(.Broken)
+}
+
+/// The descriptor that says command `i` ended, or -1.
+fn Powers.errand(p: Powers, i: u64) -> i32 { if p.errands[i] is .Some(e) { e.child.ended } else { -1 } }
+
+fn Powers.wakes(p: Powers) -> Option<u64> {
+    let next: Option<u64> = .None
+    for i: u64 in 0..3 { if p.errands[i] is .Some(e) && !e.killed { next = sooner(next, e.since + TOO_SLOW) } }
+    if p.is_live() && p.link[0].conn.waiting_calls() > 0 { next = sooner(next, dbus.sys.now_ms() + PATIENT) }
+    next
+}
+
+/// Lets go of commands that ended, and of what takes too long.
+fn Powers.tick(mut p: Powers, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    for what in POWERS {
+        let .Some(e) = p.errands[what.at()].take() else { continue }
+        if !e.killed && now >= e.since + TOO_SLOW {
+            let _ = scootkit.sys.Sys.kill(0 - e.child.pid, 9) ?? 0
+            e.killed = true
+        }
+        match e.child.over(false) {
+            .None => p.errands[what.at()] = .Some(move e)
+            .Some(_) if e.killed => {
+                warn("power: the ${what.key()} command ran past 60 s and was killed")
+                p.refused = what.refused(.Hung)
+            }
+            .Some(0) => {}
+            .Some(status) => p.broke_off(what, scootkit.proc.how(status))
+        }
+    }
+    if p.link.len() == 0 || now < PATIENT { return }
+    p.link[0].conn.now = now
+    while p.link[0].conn.give_up(now - PATIENT) is .Some(token) { if token < 6 { p.manager.waits[token] = false } }
+}
+
+fn Powers.close(mut p: Powers) needs { std.os.Libc } { for l in mut p.link { l.close() } }

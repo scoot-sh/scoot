@@ -42,9 +42,12 @@ pub fn Field.paint_label(mut f: Field, mut on: scootui.draw.layer.Layer, mut tex
     f.paint_line(mut on, mut text, look, words, scootui.draw.text.Run { em: f.shape.px(13).to_f32(), weight: 500 }, x, scootui.draw.geom.less(y, f.shape.px(8) + line), line)
 }
 
+/// Nothing else has the place of the hint about the layout.
+fn has_hint(card: scootui.draw.card.Card) -> bool { card.hint != "" && card.state is .Idle | .Typing | .Disabled }
+
 /// Paints the hint about the layout where nothing else has its place.
 pub fn Field.paint_hint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) {
-    if card.hint == "" || share == .Last || !(card.state is .Idle | .Typing | .Disabled) { return }
+    if !has_hint(card) || share == .Last { return }
     let (_, top) = f.rows(card, share, y)
     f.paint_line(mut on, mut text, look, card.hint, scootui.draw.text.Run { em: f.shape.px(14).to_f32(), weight: 450 }, x, top, f.shape.px(20))
 }

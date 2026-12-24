@@ -57,16 +57,25 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
 priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
-    for v in g.covers { if v.screen is .None || v.owes.card { owed = true } }
-    if owed { g.compose(now / MILLI) }
-    let holder = g.holder()
     for i in 0..g.covers.len() {
         if g.covers[i].screen is .None { g.fit(i) }
+        if g.covers[i].owes.card { owed = true }
+    }
+    let holder = g.holder()
+    let with_card = g.covers.find_index(|v| v.output == holder)
+    if with_card is .Some(i) { g.trim_onto(i) }
+    if owed {
+        g.compose(now / MILLI)
+        // Another question may have moved the card.
+        if with_card is .Some(i) && g.trim.moved { g.trim_onto(i); g.compose(now / MILLI) }
+    }
+    for i in 0..g.covers.len() {
         for p: u64 in 0..2 { g.present_part(i, p, holder == g.covers[i].output, now)? }
         if g.covers[i].whole { g.present_ground(i)? }
     }
+    if with_card is .Some(i) { g.trim_up(i)? }
 }
 
 /// What the card says now.
@@ -84,7 +93,9 @@ priv fn Greeter.compose(mut g: Greeter, now: u64) {
     g.card.mask = g.flow.mask()
     g.card.caps_lock = g.shell.keyboard.caps()
     g.card.focused = g.controls.at == .Field
+    let label = g.labelled()
     g.card.prompt = g.flow.prompt()
+    if label != g.labelled() { g.trim.moved = true }
     if g.card.layout != layout && layout != "" { g.hint_ends = 0 }
     g.card.layout = layout.clone()
     if layout != "" && g.card.focused && g.hint_ends == 0 { g.hint_ends = now + HINT_MS }
@@ -99,7 +110,8 @@ priv fn Greeter.compose(mut g: Greeter, now: u64) {
 }
 
 /// What the row says while the card has nothing to.
-priv fn Greeter.quiet_row(g: Greeter) -> scootui.draw.card.Row {
+priv fn Greeter.quiet_row(mut g: Greeter) -> scootui.draw.card.Row {
+    if g.refused_on_card() { return .Line { kind: .Error, text: g.powers.refused.clone() } }
     if g.trouble != "" { return .Line { kind: .Warning, text: g.trouble.clone() } }
     if g.shell.keyboard.num() { return .Line { kind: .Hint, text: "Num Lock is on" } }
     if g.card.mask.chars > 0 || g.card.layout != "" || g.lists_people() && g.flow.chosen() != "" { return .Empty }
@@ -137,6 +149,7 @@ priv fn Greeter.fit(mut g: Greeter, i: u64) {
         g.covers[i].unshown[p] = scootui.draw.geom.Rect { x: 0, y: 0, w: screen.bands[p].rect.w, h: screen.bands[p].rect.h }
     }
     g.covers[i].screen = .Some(move screen)
+    if g.trim.parent == g.covers[i].surface { g.trim.moved = true }
     g.covers[i].whole = true
     g.covers[i].owes = scootui.draw.screen.Owes { clock: true, card: true }
 }
