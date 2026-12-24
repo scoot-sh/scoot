@@ -34,18 +34,21 @@ pub fn is_modifier(key: u32) -> bool {
 namespace scoot.server
 
 /// Does what `i` says.
-pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Unsafe } {
+pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Unsafe } { s.sense(.Hand, i) }
+
+/// The same, for whoever did it.
+fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) needs { Machine, std.Unsafe } {
     let now = std.perf.now_ns()
     let time = millis(now)
     match i {
-        .Key { key, down } => s.press(key, down)
+        .Key { key, down } => if down { s.strike(by, key, key) } else { s.lift(by, key, false) }
         // A letter that is down was typed elsewhere.
-        .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { s.press(k, true) } }
+        .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { s.strike(by, k, k) } }
         .LetGo => s.let_go()
         .Point { x, y } => s.world.point(time, x, y)
         .Move { dx, dy, raw_x, raw_y } => s.world.nudge(time, s.world.seat.x + dx, s.world.seat.y + dy, [dx, dy, raw_x, raw_y])
-        .Button { button, down } => s.world.button(time, button, down)
-        .Wheel { wheel } => s.spin(wheel)
+        .Button { button, down } => s.push(by, button, down)
+        .Wheel { wheel } => s.spin(by, wheel)
         .Shown => {
             if std.mem.replace(mut s.veiled, false) { s.world.guard.shown() }
             if s.pace.shown() {

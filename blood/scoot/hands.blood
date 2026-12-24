@@ -6,9 +6,10 @@ namespace scoot.server
 priv struct Taken { key: u32, app: str, name: str }
 
 /// A binding that goes on while its key is held.
-priv struct Again { key: u32, action: ipc.Action, due: u64 }
+priv struct Again { by: scoot.grip.Source, key: u32, action: ipc.Action, due: u64 }
 
 pub struct Hands {
+    grips: scoot.grip.Grips = scoot.grip.Grips.new()
     /// Keys held whose press no client saw, nor will see the release.
     priv kept: Vec<u32> = []
     /// The same for shortcuts, whose programs are told.
@@ -31,22 +32,8 @@ pub fn Hands.rest(mut h: Hands) {
     h.steps.rest(1)
 }
 
-pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Unsafe } {
-    if down && s.tty is .Some(_) && s.leaves(key) { return }
-    let now = std.perf.now_ns()
-    // Also a key no client hears of is somebody's.
-    s.world.touch()
-    let told = s.keyboard.press(key, down)
-    let mods = s.keyboard.held()
-    let ours = if down { s.grabbed(key, s.keyboard.alone(key), mods, now) } else { s.freed(key, now) }
-    if !ours { s.world.key(millis(now), key, down) }
-    s.world.set_mods(told)
-    if s.cycle.released(mods) { s.commit(.None) ?? () }
-}
-
 /// A key that was pressed and let go of; true when no client saw it pressed.
-priv fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit.sys.Sys } {
-    if s.hands.again is .Some(a) && a.key == key { s.hands.again = .None }
+fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit.sys.Sys } {
     if s.hands.kept.contains(key) {
         s.hands.kept.retain { k => k != key }
         return true
@@ -57,12 +44,14 @@ priv fn Server.freed(mut s: Server, key: u32, now: u64) -> bool needs { scootkit
     true
 }
 
-priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { Machine, std.Unsafe } {
-    if s.hands.kept.contains(key) { return true }
+/// A key went down; true when that is not for a client.
+fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, mods: u32, now: u64) -> bool needs { Machine, std.Unsafe } {
+    // Who is far away may vanish with a key down, and a binding must not go on.
+    let lasts = !(by is .Device(_))
     if s.cycle.is_open() && s.steer(symbol, mods, now) is .Some(step) {
         s.hands.kept.push(key)
         // A held Tab goes on, whatever its binding says.
-        if step is .Step { next } && s.cycle.is_open() { s.hands.again = .Some(Again { key, due: now + DELAY_NS, action: .Switcher { step: if next { .Next } else { .Prev }, window: .None } }) }
+        if lasts && step is .Step { next } && s.cycle.is_open() { s.hands.again = .Some(Again { by, key, due: now + DELAY_NS, action: .Switcher { step: if next { .Next } else { .Prev }, window: .None } }) }
         return true
     }
     if s.binds.find(mods, .Key { symbol }) is .Some(i) {
@@ -71,7 +60,7 @@ priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64
         s.hands.kept.push(key)
         s.perform(action, mods)
         let goes_on = if action is .Switcher { step, .. } { step is .Next | .Prev && s.cycle.is_open() } else { repeat && scoot.bind.repeats(action) }
-        if goes_on { s.hands.again = .Some(Again { key, action, due: now + DELAY_NS }) }
+        if lasts && goes_on { s.hands.again = .Some(Again { by, key, action, due: now + DELAY_NS }) }
         return true
     }
     if s.world.guard.is_shut() { return false }
@@ -164,24 +153,23 @@ pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsaf
 }
 
 /// The same for one frame of a real wheel.
-pub fn Server.spin(mut s: Server, wheel: scoot.wheel.Wheel) needs { Machine, std.Unsafe } {
+pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Wheel) needs { Machine, std.Unsafe } {
     let now = std.perf.now_ns()
     let left = wheel
-    for axis in 0..2 {
+    if s.may_bind(by) { for axis in 0..2 {
         let t = wheel.turns[1 - axis]
         let by = (t.by ?? 0).to_f64() / 256.0
         if (by != 0.0 || t.fine != 0) && s.bound_scroll(axis, by, t.fine.to_i64(), now) { left.turns[1 - axis] = scoot.wheel.Turn {} }
-    }
+    } }
     s.world.stir()
     if left.turns != [scoot.wheel.Turn {}; 2] { s.world.roll(millis(now), left) }
 }
 
-/// The keyboard went elsewhere: nothing is down any more.
+/// The keyboard went elsewhere: nothing is down any more. With another
+/// terminal in front, no virtual device goes on either.
 pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
-    let all = s.world.seat.keys.clone()
-    for k in s.hands.kept { all.push(k) }
-    for t in s.hands.taken { all.push(t.key) }
-    for k in all { s.press(k, false) }
+    while s.hands.grips.key_of(.Hand) is .Some(k) { s.lift(.Hand, k, false) }
+    if s.tty is .Some(_) { s.unhand_devices() }
 }
 
 // The switcher, with the windows it goes through.

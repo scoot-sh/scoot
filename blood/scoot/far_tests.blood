@@ -1,0 +1,149 @@
+/// Clients that are pointers and keyboards, as far as the protocol goes.
+namespace scoot.world
+
+const FARS: u32 = REGISTRY + FAR_POINTERS
+const TYPERS: u32 = REGISTRY + FAR_KEYBOARDS
+
+priv struct Remote { e: Stage, p: u32, k: u32 }
+
+priv fn remote() -> Remote {
+    let e = up()
+    let (p, k) = (e.g.fresh(), e.g.fresh() + 1)
+    scoot.ask.zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut e.g.out, FARS, SEAT, p)
+    scoot.ask.zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(mut e.g.out, TYPERS, SEAT, k)
+    assert e.go() == "" && e.w.deeds.is_empty()
+    Remote { e, p, k }
+}
+
+test "what one does waits in its order" {
+    let r = remote()
+    scoot.ask.zwlr_virtual_pointer_v1_motion(mut r.e.g.out, r.p, 1, 640, -256)
+    scoot.ask.zwp_virtual_keyboard_v1_key(mut r.e.g.out, r.k, 1, 30, 1)
+    scoot.ask.zwlr_virtual_pointer_v1_button(mut r.e.g.out, r.p, 1, 0x110, 1)
+    scoot.ask.zwlr_virtual_pointer_v1_button(mut r.e.g.out, r.p, 1, 0x113, 1)
+    scoot.ask.zwp_virtual_keyboard_v1_modifiers(mut r.e.g.out, r.k, 1, 2, 3, 4)
+    scoot.ask.zwp_virtual_keyboard_v1_destroy(mut r.e.g.out, r.k)
+    assert r.e.go() == "" && r.e.w.deeds.len() == 5
+    let d = r.e.w.deeds.clone()
+    assert d[0].does is .Move { dx, dy } && dx == 2.5 && dy == -1.0
+    assert d[1].does is .Key { key: 30, down: true } && d[2].does is .Button { button: 0x110, down: true }
+    assert d[3].does is .Mods(m) && m == [1, 2, 3, 4] && d[4].does is .Leave
+    assert d[1].device == d[4].device && d[0].device != d[1].device && r.e.w.clients[0].fars.len() == 1
+}
+
+test "no two devices ever have one number, and a client that goes leaves with each of its own" {
+    let r = remote()
+    let first = r.e.w.last_far
+    for _ in 0..3 {
+        let id = r.e.g.fresh()
+        scoot.ask.zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut r.e.g.out, FARS, 0, id)
+        scoot.ask.zwlr_virtual_pointer_v1_destroy(mut r.e.g.out, id)
+        assert r.e.go() == ""
+    }
+    assert r.e.w.last_far == first + 3
+    r.e.w.deeds.clear()
+    r.e.w.part(0)
+    assert r.e.w.deeds.len() == 2 && r.e.w.deeds[0].does is .Leave && r.e.w.deeds[1].does is .Leave && r.e.w.deeds[0].device != r.e.w.deeds[1].device
+}
+
+test "a client has only so many of them" {
+    let r = remote()
+    for _ in 2..MAX_FARS {
+        scoot.ask.zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut r.e.g.out, FARS, 0, r.e.g.fresh())
+        assert r.e.go() == ""
+    }
+    scoot.ask.zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut r.e.g.out, FARS, 0, r.e.g.fresh())
+    assert r.e.verdict() == (1, scoot.wl_display.ERROR_NO_MEMORY)
+}
+
+test "an axis and a source there is not are errors, unless the session is locked" {
+    for n in 0..4 {
+        for shut in [false, true] {
+            let r = remote()
+            if shut { let _ = r.e.w.guard.ask(scoot.guard.Keeper { client: 9, id: 9 }, 0) }
+            match n {
+                0 => scoot.ask.zwlr_virtual_pointer_v1_axis(mut r.e.g.out, r.p, 1, 2, 5)
+                1 => scoot.ask.zwlr_virtual_pointer_v1_axis_stop(mut r.e.g.out, r.p, 1, 2)
+                2 => scoot.ask.zwlr_virtual_pointer_v1_axis_discrete(mut r.e.g.out, r.p, 1, 2, 5, 1)
+                _ => scoot.ask.zwlr_virtual_pointer_v1_axis_source(mut r.e.g.out, r.p, 4)
+            }
+            assert r.e.verdict() == (if shut { (0, 0) } else { (r.p, if n == 3 { 1 } else { 0 }) }) && r.e.w.deeds.is_empty()
+        }
+    }
+}
+
+test "behind a lock nothing is done but to take a keymap and to leave" {
+    let r = remote()
+    scoot.ask.zwlr_virtual_pointer_v1_axis(mut r.e.g.out, r.p, 1, 0, 256)
+    assert r.e.go() == ""
+    r.e.w.still_wheels()
+    let _ = r.e.w.guard.ask(scoot.guard.Keeper { client: 9, id: 9 }, 0)
+    scoot.ask.zwlr_virtual_pointer_v1_motion(mut r.e.g.out, r.p, 1, 1, 1)
+    scoot.ask.zwlr_virtual_pointer_v1_motion_absolute(mut r.e.g.out, r.p, 1, 1, 1, 1, 1)
+    scoot.ask.zwlr_virtual_pointer_v1_button(mut r.e.g.out, r.p, 1, 0x110, 1)
+    scoot.ask.zwlr_virtual_pointer_v1_axis(mut r.e.g.out, r.p, 1, 0, 256)
+    scoot.ask.zwlr_virtual_pointer_v1_frame(mut r.e.g.out, r.p)
+    scoot.ask.zwp_virtual_keyboard_v1_key(mut r.e.g.out, r.k, 1, 30, 1)
+    scoot.ask.zwp_virtual_keyboard_v1_modifiers(mut r.e.g.out, r.k, 1, 0, 0, 0)
+    r.e.g.say(mut r.e.w)
+    assert r.e.w.deeds.is_empty()
+    let _ = r.e.w.guard.open(scoot.guard.Keeper { client: 9, id: 9 })
+    r.e.w.guard = scoot.guard.Guard.new()
+    // And what it scrolled there is not remembered either.
+    scoot.ask.zwlr_virtual_pointer_v1_frame(mut r.e.g.out, r.p)
+    r.e.g.say(mut r.e.w)
+    assert r.e.w.deeds.is_empty()
+}
+
+test "a place is on the output that was named, and always on the desktop" {
+    verify.property(seed: 9, trials: 4000) { mut t =>
+        let wide = t.int_span(1, 9000)
+        let from = t.int_span(-9000, 9000)
+        let all = (from - t.int_span(0, 500), from + wide + t.int_span(0, 500))
+        let (x, extent) = (t.draw<u32>(), if t.bool() { t.draw<u32>() } else { t.uint_span(0, 3).to_u32() })
+        let at = placed(x, extent, (from, from + wide), all)
+        let end = placed(std.u32.MAX, std.num.max(extent, 1), (from, from + wide), all)
+        at >= from.to_f64() && at <= end && at <= (all.1 - 1).to_f64() && (extent != 0 || at == from.to_f64()) && end == std.num.min(from + wide, all.1 - 1).to_f64()
+    }
+}
+
+test "nobody finds them where they are not offered" {
+    let w = World.new(400, 300)
+    let c = w.join(1)
+    w.announce(c, 2)
+    assert !says_virtual(w.clients[c].out.bytes)
+    for name in [FAR_POINTERS, FAR_KEYBOARDS] {
+        let v = World.new(400, 300)
+        let d = v.join(1)
+        v.claim(d, 2, .WlRegistry, 1, NONE)
+        let (own, version, _) = global(name)
+        v.bind(d, 2, name, std.bytes.of_str(own), version, 3)
+        assert v.clients[d].failed
+    }
+    // Outputs that come later have numbers of their own.
+    assert w.output_called(FAR_POINTERS) == 0 && w.output_called(FAR_KEYBOARDS) == 0
+}
+
+priv fn says_virtual(bytes: Vec<u8>) -> bool {
+    for i in 0..bytes.len().saturating_sub(7) { if bytes.view_range(i, i + 7).eq("virtual") { return true } }
+    false
+}
+
+test "keys an input method gives back go to the application, once each" {
+    let w = up()
+    w.w.ime = Ime { client: w.g.c, id: 1, grab: 1 }
+    assert w.w.is_passing(w.g.c) && !w.w.is_passing(w.g.c + 1)
+    // The application may be another client in earnest; here it is the same.
+    w.w.pass_key(1, 5, 30, 30)
+    w.w.pass_key(1, 5, 30, 30)
+    w.w.pass_key(1, 6, 31, 30)
+    w.w.pass_key(1, 6, 32, 48)
+    assert w.w.ime.passed.len() == 2 && !w.w.passed(1, 6, 31) && w.w.passed(1, 5, 30) && !w.w.passed(1, 5, 30)
+    w.w.pass_key(1, 5, 30, 30)
+    w.w.unpass(.Some(5))
+    assert w.w.ime.passed.len() == 1
+    w.w.unpass(.None)
+    assert w.w.ime.passed.is_empty() && w.g.hear(mut w.w) == ""
+    // Down and up for each: 30 twice, 48 once.
+    assert w.g.times(KEYBOARD, 3) == 6
+}

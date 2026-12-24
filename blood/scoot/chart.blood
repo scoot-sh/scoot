@@ -1,0 +1,100 @@
+/// The keymap a virtual keyboard brings, and which key of ours gives the same
+/// symbol: clients have only our keymap, so a German z typed from afar is the
+/// key that has z here.
+namespace scoot.keys
+
+/// Resolved keymaps are 60 to 200 KB; what is larger is no keymap.
+const MOST_TEXT: u64 = 1 << 20
+/// Each part an include names is a file to read and parse.
+const MOST_PARTS: u64 = 64
+
+/// Whoever has one drops it.
+@derive(Copy)
+pub struct Chart { priv state: std.ffi.Ptr<u8> }
+
+/// The keymap in the first `size` bytes of the file; nothing if they are not
+/// all there or are no keymap. It is copied, never mapped: the client may cut
+/// the file at any time.
+pub fn Chart.read(fd: i32, size: u32) -> Option<Chart> needs { Xkb, scoot.sys.Sys, std.sys.Fs } {
+    if size == 0 || size.to_u64() > MOST_TEXT || !scoot.sys.is_at_hand(fd) { return .None }
+    let text: Vec<u8> = Vec.zeroed_u8(size.to_u64())
+    if !scoot.sys.read_at(fd, mut text, 0) { return .None }
+    Chart.of(text)
+}
+
+pub fn Chart.of(text: [u8]) -> Option<Chart> needs { Xkb } {
+    if text.len() == 0 || parts_named(text) > MOST_PARTS { return .None }
+    let context = Xkb.context(0)
+    if context.is_null() { return .None }
+    // Its opinion of a stranger's keymap is nothing for our log.
+    Xkb.log_level(context, 0)
+    let made = Xkb.keymap_of(context, text, std.ffi.CSize.from_u64(text.len()), 1, 0)
+    Xkb.drop_context(context)
+    let .Some(map) = made else { return .None }
+    let state = Xkb.state(map)
+    Xkb.drop_keymap(map)
+    if state.is_null() { .None } else { .Some(Chart { state }) }
+}
+
+pub fn Chart.drop(c: Chart) needs { Xkb } { Xkb.drop_state(c.state) }
+
+/// What the key gives as the modifiers are now; 0 is nothing.
+pub fn Chart.symbol(c: Chart, key: u32) -> u32 needs { Xkb } { if key > std.u32.MAX - 8 { 0 } else { Xkb.symbol(c.state, key + 8) } }
+
+/// Depressed, latched and locked modifiers, and the layout.
+pub fn Chart.hold(c: Chart, m: [u32; 4]) needs { Xkb } { let _ = Xkb.update_mask(c.state, m[0], m[1], m[2], 0, 0, m[3]) }
+
+/// How many parts all the includes in a keymap name: `include "pc+us"` is
+/// two. Too many is a way to keep us reading files.
+fn parts_named(text: [u8]) -> u64 {
+    let word = b"include"
+    let (n, i): (u64, u64) = (0, 0)
+    while i + word.len() <= text.len() {
+        if text[i] != 105 && text[i] != 73 || !is_word(text, i, word) { i += 1; continue }
+        i += word.len()
+        n += 1
+        while i < text.len() && text[i] != 34 && text[i] != 59 { i += 1 }
+        if i == text.len() || text[i] == 59 { continue }
+        i += 1
+        while i < text.len() && text[i] != 34 {
+            // + | ^
+            if text[i] == 43 || text[i] == 124 || text[i] == 94 { n += 1 }
+            i += 1
+        }
+    }
+    n
+}
+
+/// Whether `word` is at `i`, in letters of any size.
+priv fn is_word(text: [u8], i: u64, word: [u8]) -> bool {
+    for k in 0..word.len() { if text[i + k] | 32 != word[k] { return false } }
+    true
+}
+
+/// The lowest key of our keymap for each symbol, on any level of the layout in
+/// use.
+pub struct Reach { priv layout: Option<u32> = .None, priv keys: Map<u32, u32> = Map.new() }
+
+/// The key that gives `symbol`, alone or with others held.
+pub fn Keyboard.key_for(mut k: Keyboard, symbol: u32) -> Option<u32> needs { Xkb } {
+    let layout = Xkb.layout(k.state, 128)
+    if k.reach.layout != .Some(layout) { k.reach = Reach.of(Xkb.keymap_in(k.state), layout) }
+    k.reach.keys.lookup(symbol)
+}
+
+priv fn Reach.of(map: std.ffi.Ptr<u8>, layout: u32) -> Reach needs { Xkb } {
+    let r = Reach { layout: .Some(layout) }
+    for key in Xkb.first_key(map)..Xkb.last_key(map) + 1 {
+        for level in 0u32..Xkb.levels(map, key, layout) {
+            let at: [u8; 8] = [0; 8]
+            let n = Xkb.symbols(map, key, layout, level, mut at)
+            for i in 0u64..std.num.max(n, 0).to_u64() {
+                let one: [u8; 4] = [0; 4]
+                let _ = Xkb.copy(mut one, std.bytes.load_u64_le(at, 0) + i * 4, std.ffi.CSize.from_u64(4))
+                let symbol = std.bytes.load_u32_le(one, 0)
+                if !r.keys.contains(symbol) { r.keys.insert(symbol, key - 8) }
+            }
+        }
+    }
+    r
+}

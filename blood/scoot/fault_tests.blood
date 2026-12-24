@@ -118,6 +118,7 @@ priv fn object_fault(w: World, c: u64) -> str {
             .ZwpConfinedPointerV1 => k.tethers.count({ x => x.id == id && !x.locked }) == 1
             .XdgDialogV1 => if w.window_of(c.to_u32(), o.slot) is .Some(i) { w.windows[i].dialog == id } else { true }
             .ZwlrGammaControlV1 => k.gammas.count({ x => x.id == id }) == 1
+            .ZwlrVirtualPointerV1 | .ZwpVirtualKeyboardV1 => k.fars.count({ x => x.id == id }) == 1
             .ZwlrOutputManagerV1 => k.chiefs.count({ x => x.id == id }) == 1
             _ => true
         }

@@ -10,6 +10,7 @@ pub extern service Sys {
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate"
     fn fcntl(fd: i32, command: i32, ...arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
     fn pread(fd: i32, mut into: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread"
+    fn fstatfs(fd: i32, @ptr mut into: [u8]) -> i32 fails { std.os.Errno } = "fstatfs"
     fn pwrite(fd: i32, from: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
@@ -216,6 +217,35 @@ pub fn Map.place(m: Map, offset: u64, n: u64) -> Option<u64> { if offset > m.siz
 pub fn still_has(fd: i32, last: u64) -> bool needs { Sys } {
     let one: [u8; 1] = [0]
     (Sys.pread(fd, mut one, last.to_i64()) ?? 0) == 1
+}
+
+/// Fills `into` from the file. False when it is not that long.
+pub fn read_at(fd: i32, mut into: Vec<u8>, offset: u64) -> bool needs { Sys } {
+    let at: u64 = 0
+    while at < into.len() {
+        let n = Sys.pread(fd, mut into.slice_mut(at, into.len()), (offset + at).to_i64()) ?? 0
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
+}
+
+/// File systems that answer by themselves: tmpfs, ext, btrfs, xfs, overlay,
+/// f2fs, bcachefs, zfs.
+const AT_HAND: [u64; 8] = [0x0102_1994, 0xef53, 0x9123_683e, 0x5846_5342, 0x794c_7630, 0xf2f5_2010, 0xca45_1a4e, 0x2fc1_2fc1]
+
+/// Whether reading `fd` cannot make us wait for another program: a plain
+/// file, and not one served by a user's process or over a network.
+pub fn is_at_hand(fd: i32) -> bool needs { Sys, std.sys.Fs } {
+    let file = std.os.from_raw(fd)
+    let plain = try { std.sys.Fs.stat_fd(file)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    let _ = std.os.into_raw(move file)
+    if !plain { return false }
+    let about: [u8; 256] = [0; 256]
+    if (Sys.fstatfs(fd, mut about) ?? -1) != 0 { return false }
+    let kind = std.bytes.load_u64_le(about, 0) & 0xffff_ffff
+    for k in AT_HAND { if k == kind { return true } }
+    false
 }
 
 /// Writes all of `from` into the file, or says that it cannot be.

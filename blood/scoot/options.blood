@@ -48,6 +48,7 @@ pub struct Options {
     /// Seconds without input until the session locks; 0 is never.
     pub idle: u64 = 0
     pub reduce_transparency: bool = false
+    pub remote: scoot.server.Remote = scoot.server.Remote {}
     /// [binds] as it stands; `scoot.bind` reads it.
     pub binds: Vec<toml.Entry> = []
     pub shortcuts: Vec<Shortcut> = []
@@ -108,8 +109,6 @@ priv fn coming() -> Vec<Coming> { [
     Coming { key: "tty.gpu", kind: .Text, usual: "\"\"" },
     Coming { key: "xwayland.enabled", kind: .Flag, usual: "false" },
     Coming { key: "xwayland.fractional", kind: .Word { of: "sharp light" }, usual: "\"sharp\"" },
-    Coming { key: "virtual_input.enabled", kind: .Flag, usual: "false" },
-    Coming { key: "virtual_input.binds", kind: .Flag, usual: "false" },
     Coming { key: "animation.enabled", kind: .Flag, usual: "false" },
     Coming { key: "animation.duration_ms", kind: .Whole { from: 0, to: 500 }, usual: "150" },
     Coming { key: "animation.easing", kind: .Word { of: "ease-out linear spring" }, usual: "\"ease-out\"" },
@@ -199,6 +198,8 @@ priv fn Options.set(mut o: Options, key: str, v: toml.Value) fails { Refused } {
             }
         }
         "accessibility.reduce-transparency" => { o.reduce_transparency = flag(key, v)? }
+        "virtual_input.enabled" => { o.remote.enabled = flag(key, v)? }
+        "virtual_input.binds" => { o.remote.binds = flag(key, v)? }
         "floating.auto" => { o.rules.auto = flag(key, v)? }
         "scroll.step" => {
             let n: f64 = match v { .Float { v: x } => x, .Int { v: x } => x.to_f64(), _ => std.f64.NAN }

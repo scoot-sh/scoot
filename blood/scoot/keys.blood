@@ -4,9 +4,20 @@ namespace scoot.keys
 
 pub extern service Xkb {
     fn context(flags: i32) -> std.ffi.Ptr<u8> = "xkb_context_new"
-    fn keymap(context: std.ffi.Ptr<u8>, names: u64, flags: i32) -> std.ffi.Ptr<u8> = "xkb_keymap_new_from_names"
+    fn keymap(context: std.ffi.Ptr<u8>, names: u64, flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_keymap_new_from_names"
     fn keymap_text(map: std.ffi.Ptr<u8>, format: i32) -> std.ffi.CStr = "xkb_keymap_get_as_string"
     fn state(map: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "xkb_state_new"
+    fn keymap_of(context: std.ffi.Ptr<u8>, @ptr text: [u8], size: std.ffi.CSize, format: i32, flags: i32) -> Option<std.ffi.Ptr<u8>> = "xkb_keymap_new_from_buffer"
+    fn drop_keymap(map: std.ffi.Ptr<u8>) = "xkb_keymap_unref"
+    fn keymap_in(state: std.ffi.Ptr<u8>) -> std.ffi.Ptr<u8> = "xkb_state_get_keymap"
+    fn first_key(map: std.ffi.Ptr<u8>) -> u32 = "xkb_keymap_min_keycode"
+    fn last_key(map: std.ffi.Ptr<u8>) -> u32 = "xkb_keymap_max_keycode"
+    fn levels(map: std.ffi.Ptr<u8>, key: u32, layout: u32) -> u32 = "xkb_keymap_num_levels_for_key"
+    /// Writes the address of what it found.
+    fn symbols(map: std.ffi.Ptr<u8>, key: u32, layout: u32, level: u32, @ptr mut at: [u8]) -> i32 = "xkb_keymap_key_get_syms_by_level"
+    fn copy(@ptr mut into: [u8], from: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
+    fn log_level(context: std.ffi.Ptr<u8>, level: i32) = "xkb_context_set_log_level"
+    fn update_mask(state: std.ffi.Ptr<u8>, down: u32, latched: u32, locked: u32, layout_down: u32, layout_latched: u32, layout_locked: u32) -> u32 = "xkb_state_update_mask"
     fn drop_state(state: std.ffi.Ptr<u8>) = "xkb_state_unref"
     fn drop_context(context: std.ffi.Ptr<u8>) = "xkb_context_unref"
     fn update_key(state: std.ffi.Ptr<u8>, key: u32, direction: i32) -> u32 = "xkb_state_update_key"
@@ -35,6 +46,7 @@ pub struct Keyboard {
     /// What each key gives alone, and with shift.
     priv plain: Vec<u32> = []
     priv shifted: Vec<u32> = []
+    priv reach: Reach = Reach {}
 }
 
 pub struct NoKeymap {}
@@ -43,9 +55,9 @@ pub struct NoKeymap {}
 pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
     let context = Xkb.context(0)
     if context.is_null() { fail NoKeymap {} }
-    let map = Xkb.keymap(context, 0, 0)
+    let made = Xkb.keymap(context, 0, 0)
     Xkb.drop_context(context)
-    if map.is_null() { fail NoKeymap {} }
+    let .Some(map) = made else { fail NoKeymap {} }
     let text = Xkb.keymap_text(map, 1).to_str() ?? ""
     let state = Xkb.state(map)
     let scratch = Xkb.state(map)

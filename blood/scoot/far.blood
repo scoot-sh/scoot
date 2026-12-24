@@ -1,0 +1,126 @@
+/// Virtual devices: a client that is a pointer (zwlr_virtual_pointer) or a
+/// keyboard (zwp_virtual_keyboard), such as a VNC server. What one does is
+/// left in `deeds` for the server, which has the keymaps and the bindings and
+/// does it before the next request is looked at.
+namespace scoot.world
+
+@derive(Copy)
+pub struct Far { pub id: u32, pub device: u64, what: FarKind }
+
+@derive(Copy)
+enum FarKind {
+    /// The output that `motion_absolute` is about, 0 for all of them, and the
+    /// scrolling since the last frame.
+    Pointer { output: u64, wheel: scoot.wheel.Wheel }
+    Keyboard
+}
+
+@derive(Copy)
+pub enum Does {
+    Point { x: f64, y: f64 }
+    Move { dx: f64, dy: f64 }
+    Button { button: u32, down: bool }
+    Roll(scoot.wheel.Wheel)
+    /// By the device's own numbers.
+    Key { key: u32, down: bool }
+    Mods([u32; 4])
+    /// The descriptor is the server's to close.
+    Keymap { format: u32, fd: i32, size: u32 }
+    /// The device is gone.
+    Leave
+}
+
+@derive(Copy)
+pub struct Deed { pub device: u64, pub client: u32, pub object: u32, pub does: Does }
+
+const MAX_FARS: u64 = 64
+
+/// Whether a client finds global `i`: these two only when the settings say so.
+fn World.offers(w: World, i: u32) -> bool { w.offers_far || i != FAR_POINTERS && i != FAR_KEYBOARDS }
+
+pub fn World.get_far_pointer(mut w: World, c: u32, id: u32, version: u32, output: u64) { w.add_far(c, id, .ZwlrVirtualPointerV1, version, .Pointer { output, wheel: scoot.wheel.Wheel {} }) }
+
+pub fn World.get_far_keyboard(mut w: World, c: u32, id: u32, version: u32) { w.add_far(c, id, .ZwpVirtualKeyboardV1, version, .Keyboard) }
+
+priv fn World.add_far(mut w: World, c: u32, id: u32, kind: scoot.wire.Kind, version: u32, what: FarKind) {
+    if w.clients[c].fars.len() >= MAX_FARS { w.full(c, "virtual devices"); return }
+    w.claim(c, id, kind, version, NONE)
+    w.last_far += 1
+    w.clients[c].fars.push(Far { id, device: w.last_far, what })
+}
+
+priv fn World.far_of(w: World, c: u32, id: u32) -> Option<u64> { w.clients[c].fars.find_index({ x => x.id == id }) }
+
+priv fn World.did(mut w: World, c: u32, i: u64, does: Does) {
+    let x = w.clients[c].fars[i]
+    w.deeds.push(Deed { device: x.device, client: c, object: x.id, does })
+}
+
+priv fn World.drop_far(mut w: World, c: u32, id: u32, i: u64) {
+    w.did(c, i, .Leave)
+    let _ = w.clients[c].fars.try_remove(i)
+    w.retire(c, id)
+}
+
+/// Client `c` is going, and its devices with it.
+fn World.part_fars(mut w: World, c: u32) { for i in 0..w.clients[c].fars.len() { w.did(c, i, .Leave) } }
+
+/// Half a turn of a wheel from before the lock is not finished after it.
+pub fn World.still_wheels(mut w: World) {
+    for c in 0..w.clients.len() { for i in 0..w.clients[c].fars.len() { if w.clients[c].fars[i].what is .Pointer { output, .. } { w.clients[c].fars[i].what = .Pointer { output, wheel: scoot.wheel.Wheel {} } } } }
+}
+
+/// Whether this request, `lock`, is about to shut the session.
+pub fn World.is_locking(w: World, c: u32, object: u32, opcode: u32) -> bool { opcode == 1 && !w.guard.is_shut() && w.clients[c].table.get(object).kind is .ExtSessionLockManagerV1 }
+
+pub fn World.far_pointer_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_virtual_pointer_v1.Request) {
+    let .Some(i) = w.far_of(c, id) else { return }
+    if r is .Destroy { w.drop_far(c, id, i); return }
+    // Who is far away never gets through the lock, not even with the password.
+    if w.guard.is_shut() { return }
+    let .Pointer { output, wheel: so_far } = w.clients[c].fars[i].what else { return }
+    let wheel = so_far
+    match r {
+        .Destroy => {}
+        .Motion { dx, dy, .. } => w.did(c, i, .Move { dx: dx.to_f64() / 256.0, dy: dy.to_f64() / 256.0 })
+        .MotionAbsolute { x, y, x_extent, y_extent, .. } => {
+            let all = w.desktop()
+            let on = if w.output_at(output) is .Some(o) { w.lies(o) } else { all }
+            w.did(c, i, .Point { x: placed(x, x_extent, (on.x0, on.x1), (all.x0, all.x1)), y: placed(y, y_extent, (on.y0, on.y1), (all.y0, all.y1)) })
+        }
+        // One without a name here is nothing.
+        .Button { button, state, .. } => if scoot.input.is_button(button) { w.did(c, i, .Button { button, down: state == 1 }) }
+        .Axis { axis, value, .. } => if w.has_axis(c, id, axis) { wheel.moved(axis, value) }
+        .AxisDiscrete { axis, value, discrete, .. } => if w.has_axis(c, id, axis) {
+            wheel.moved(axis, value)
+            wheel.clicked(axis, discrete)
+        }
+        .AxisStop { axis, .. } => if w.has_axis(c, id, axis) { wheel.stopped(axis) }
+        .AxisSource { axis_source } => if axis_source > scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT { w.fail(c, id, scoot.zwlr_virtual_pointer_v1.ERROR_INVALID_AXIS_SOURCE, "no such axis source") } else { wheel.from(axis_source) }
+        .Frame => if wheel.take() is .Some(all) { w.did(c, i, .Roll(all)) }
+    }
+    w.clients[c].fars[i].what = .Pointer { output, wheel }
+}
+
+priv fn World.has_axis(mut w: World, c: u32, id: u32, axis: u32) -> bool {
+    if axis > 1 { w.fail(c, id, scoot.zwlr_virtual_pointer_v1.ERROR_INVALID_AXIS, "no such axis") }
+    axis <= 1
+}
+
+/// Where `x` of `extent` is between two edges, and still in `all`. Of no
+/// extent only the beginning is there.
+priv fn placed(x: u32, extent: u32, edges: (i64, i64), all: (i64, i64)) -> f64 {
+    let part = if extent == 0 { 0.0 } else { std.num.min(x, extent).to_f64() / extent.to_f64() }
+    std.num.clamp(edges.0.to_f64() + part * (edges.1 - edges.0).to_f64(), all.0.to_f64(), std.num.max(all.1 - 1, all.0).to_f64())
+}
+
+pub fn World.far_keyboard_request(mut w: World, c: u32, id: u32, r: scoot.zwp_virtual_keyboard_v1.Request) {
+    let .Some(i) = w.far_of(c, id) else { return }
+    match r {
+        .Destroy => w.drop_far(c, id, i)
+        // Harmless, and the next key may come after the lock.
+        .Keymap { format, fd, size } => w.did(c, i, .Keymap { format, fd: scoot.wire.number(fd), size })
+        .Key { key, state, .. } => if !w.guard.is_shut() { w.did(c, i, .Key { key, down: state == 1 }) }
+        .Modifiers { mods_depressed, mods_latched, mods_locked, group } => if !w.guard.is_shut() { w.did(c, i, .Mods([mods_depressed, mods_latched, mods_locked, group])) }
+    }
+}

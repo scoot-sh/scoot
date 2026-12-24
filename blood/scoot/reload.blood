@@ -74,6 +74,8 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     for l in o.later { if !scoot.options.is_for_start(l.key) { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") } }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
+    s.remote = o.remote
+    s.world.offers_far = o.remote.enabled
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") { std.sys.Stdio.eprintln("scoot: config: ${x}") } }
     for n in 2..outputs + 1 { s.plug("headless-${n}") }
     let middle = s.world.lies(0)
@@ -122,6 +124,8 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
         for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }
         s.desk.publish(.GlobalShortcut, .ShortcutsChanged)
     }
+    if o.remote.enabled != s.remote.enabled { r.refused.push("virtual_input.enabled (takes effect on restart: the virtual-pointer and virtual-keyboard globals are advertised once at startup)") }
+    if o.remote.binds != s.remote.binds { r.refused.push("virtual_input.binds (takes effect on restart: the virtual-keyboard bind gate is fixed at startup with the virtual-input globals)") }
     // Back to what this scoot does anyway.
     for l in was.later { if !o.later.any({ x => x.key == l.key }) { r.applied.push(l.key.clone()) } }
     for l in o.later { if !was.later.contains(l) { r.refused.push(if scoot.options.is_for_start(l.key) { "${l.key} (takes effect on restart)" } else { "${l.key} (this scoot cannot do it yet)" }) } }
