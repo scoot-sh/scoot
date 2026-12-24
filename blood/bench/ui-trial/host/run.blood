@@ -1,0 +1,32 @@
+namespace scoot_host
+
+/// Where the panel goes, and how large it is, in the app's pixels.
+pub struct Panel { pub name: str, pub width: f32, pub height: f32, pub theme: ui.tokens.Theme = .Dark }
+
+/// Runs an app in a layer surface until it quits or is closed: its `draw` and
+/// `on` are those of `ui.Window.run_with`. `before` may keep pictures.
+@inline
+pub fn run<S, Msg: std.Clone + std.Storable>(
+    panel: Panel,
+    mut state: S,
+    before: |mut S, mut Painter| -> (),
+    draw: |S, mut ui.View<Msg>| -> () from { draw },
+    on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { on },
+) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost, scootkit.font.Unusable } {
+    let host = Host.open(panel)?
+    let scene = ui.Scene.new<Msg>(panel.width, panel.height)
+    before(mut state, mut host.painter)
+    scene.rebase_clock(std.sys.Clock.now())
+    let _ = scene.step_with(state, mut host.painter, host.ruler, draw)
+    loop {
+        if host.input() is .Some(e) {
+            scene.input_with(mut state, e, draw, on)
+            if !host.inputs.is_empty() && !scene.quit { continue }
+        }
+        if scene.quit || host.over { break }
+        let _ = scene.step_with(state, mut host.painter, host.ruler, draw)
+        host.show()?
+        host.wait(scene.wants_frame_now(), scene.next_deadline_ns())?
+    }
+    host.close()?
+}

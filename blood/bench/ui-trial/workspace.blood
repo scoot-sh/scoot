@@ -1,0 +1,1 @@
+Workspace { members: ["kit/scootkit", "kit/scootui", "items", "panel", "host", "cpu", "hand"] }

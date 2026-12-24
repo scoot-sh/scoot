@@ -1,0 +1,7 @@
+/// Way B: pkg/ui's engine, drawn on the CPU by our own host.
+Package {
+    name: "cpu"
+    entry: "cpu.main"
+    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "recv", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "xkb_*", "mlock", "madvise"] }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "panel", source: .Path { path: "../panel" }, allow_ffi: true }, Dep { name: "items", source: .Path { path: "../items" } }, Dep { name: "scoot_host", source: .Path { path: "../host" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../kit/scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../kit/scootui" }, allow_ffi: true }]
+}

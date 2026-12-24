@@ -1,0 +1,24 @@
+namespace items
+
+test "typing narrows the rows and starts at the best" {
+    let it = Items.new()
+    assert it.found.len() == 200
+    it.step(50)
+    it.search("imvi")
+    assert it.names[it.found[0]] == "Image Viewer" && it.chosen == 0 && it.first == 0
+    it.search("zzzz")
+    it.step(1)
+    assert it.found.len() == 0 && it.chosen == 0
+}
+
+test "the chosen row stays in sight" {
+    let it = Items.new()
+    it.step(8)
+    assert it.first == 1
+    it.choose(1000)
+    assert it.chosen == 199 && it.first == 192
+    it.scroll(100)
+    assert it.first == 192
+    it.scroll(-500)
+    assert it.first == 0
+}
