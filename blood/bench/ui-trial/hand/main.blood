@@ -113,7 +113,8 @@ priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut out: Vec<
     let changed = if opening { a.canvas.all() } else { a.stale }
     a.stale = scootui.draw.geom.NONE
     let owed = sh.open(id, changed, a.began is .None)?
-    let p = scootui.draw.ease.out(progress)
+    // Never quite gone, as the other panels, so that all are first seen alike.
+    let p = std.f32.max(scootui.draw.ease.out(progress), 0.01)
     if owed is .Some(r) {
         a.look.dress(a.canvas, r, p, mut out)
         sh.put(id, r, out, 0, (r.w * 4).to_u64())

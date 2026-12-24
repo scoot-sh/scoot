@@ -107,7 +107,6 @@ priv fn corner(x: i64, y: i64, w: i64, h: i64, radius: i64) -> u32 {
 test "the corners are cut and the middle is whole" {
     let l = Look { text: scootui.draw.text.Text.none() }
     let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(640 * 448 * 4), width: 640, height: 448 }
-    l.paint(mut on, items.Items.new(), [], on.all())
     let out: Vec<u8> = []
     l.dress(on, on.all(), 1.0, mut out)
     assert std.bytes.load_u32_le(out, 0) == 0
