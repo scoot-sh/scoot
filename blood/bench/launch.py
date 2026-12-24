@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""launch.py RUST BLOOD [ROUNDS] [SEED]: gives both launchers the same desktop
+"""launch.py RUST BLOOD [ROUNDS|fold] [SEED]: gives both launchers the same desktop
 files, histories, texts, arguments and configs, whole and damaged at random, and
 compares what they print, on both streams, and how they exit. Rust against
 itself is the control. All in a folder of its own, and nothing is started:
@@ -7,7 +7,7 @@ itself is the control. All in a folder of its own, and nothing is started:
 import os, random, shutil, subprocess, sys, tempfile, time
 
 rust, blood = sys.argv[1:3]
-rounds = int(sys.argv[3]) if len(sys.argv) > 3 else 200
+rounds = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != "fold" else 200
 R = random.Random(int(sys.argv[4]) if len(sys.argv) > 4 else 1)
 top = tempfile.mkdtemp(prefix="blood-launch-cmp-")
 B = chr(92)
@@ -91,6 +91,19 @@ def commands():
     there = ["a", "a.desktop", "b", "foo", "kde-a", "org.x.Y", "é", "n1", "n2.desktop"]
     never = ["", "x\ny", "none", "zz" + "\"'" + B, "q" * 1025, "q" * 200, "é" * 200]
     return [["--list"], ["--list", "--all", "--json"], ["--list", "--all", "--lenient"]] + [["--query", q()] + R.choice([[], ["--all"], ["--json", "--all"]]) for _ in range(6)] + [["--run-id", R.choice(there + never), "--action", R.choice(["never", "", "b\x07"])], ["--run-id", R.choice(never)]]
+def folding():
+    """Every letter that has another case, looked for by itself and by its others."""
+    root = top + "/fold"; base = root + "/home/applications"; os.makedirs(base)
+    chars = [c for c in map(chr, range(0x80, 0x110000)) if not 0xd800 <= ord(c) < 0xe000 and (c.lower() != c or c.upper() != c or c.casefold() != c)]
+    for c in chars: open("%s/%x.desktop" % (base, ord(c)), "w").write("[Desktop Entry]\nType=Application\nName=x%s\nExec=y\n" % c)
+    env = {"PATH": "", "HOME": root, "XDG_DATA_HOME": root + "/home", "XDG_DATA_DIRS": "/none", "XDG_STATE_HOME": root}
+    asked = sorted({q for c in chars for q in (c, c.lower(), c.upper())}); bad = []
+    for q in asked:
+        # The Rust one may keep its index: the files stay as they are.
+        r = [subprocess.run([p, "--query", q], env=dict(env, XDG_CACHE_HOME=root + "/cache"), capture_output=True).stdout for p in (rust, blood)]
+        if r[0] != r[1]: bad.append(q)
+    print("%d letters, %d queries: %d differ %s" % (len(chars), len(asked), len(bad), ["%x" % ord(q[0]) for q in bad[:20]]))
+    return bool(bad)
 def main():
     bad = {"control": 0, "blood": 0}; runs = 0; kinds = {}
     for n in range(rounds):
@@ -119,6 +132,6 @@ def main():
         subprocess.run(["chmod", "-R", "u+rwx", root]); shutil.rmtree(root)
     print("%d runs: rust differs from rust %d times, blood from rust %d %s" % (runs, bad["control"], bad["blood"], kinds))
     return bad["blood"] > 0
-try: code = main()
+try: code = folding() if sys.argv[3:4] == ["fold"] else main()
 finally: subprocess.run(["chmod", "-R", "u+rwx", top]); shutil.rmtree(top, ignore_errors=True)
 sys.exit(code)

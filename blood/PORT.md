@@ -51,7 +51,9 @@ scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 Step 4 so far: scootnotify's daemon, bus service, rules and popup layout are done
 (`NOTIFY.md`); its drawing and the center wait for the shared widgets. The lock
 is done but for the screen reader and font lookup (`UI.md`), and its password
-helper has never met real PAM. `scootctl msg` is done; `look` waits for
+helper has never met real PAM. scootlaunch reads, ranks and lists programs, but
+starts none and has no panel (`UI-TRIAL.md`, which also says how apps are drawn).
+`scootctl msg` is done; `look` waits for
 `scoot-look` (`CTL.md`).
 
 ## scootbar's modules
