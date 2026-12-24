@@ -157,6 +157,21 @@ if ($only ne 'cost') {
         kill 'INT', $p;
         over($p, 5) . " $where";
     });
+    # Each picture of a screen that changes is the one after the last, not one
+    # that a buffer still held.
+    for my $program ($rust, $blood) {
+        my $p = start("$dir/film", "$dir/err", { WAYLAND_DISPLAY => $name }, $program, 'record');
+        sleep 0.5;
+        for (1 .. 3) { over(start("$dir/out", "$dir/e2", { SCOOT_SOCKET => $socket }, $host, 'msg', 'action', 'toggle-fullscreen'), 5); sleep 0.4 }
+        kill 'INT', $p;
+        over($p, 5);
+        my $size = 15 + 640 * 400 * 3;
+        my $film = slurp("$dir/film");
+        my $black = grep { substr($film, $_ * $size + 15, $size - 15) !~ /[^\0]/ } 0 .. length($film) / $size - 1;
+        my ($fresh) = slurp("$dir/err") =~ /(\d+) fresh/;
+        my $now = record($rust, $name, 0.3)->{pictures}[-1];
+        check('a screen that changes: ' . ($program eq $rust ? 'Rust' : 'Blood'), $fresh > 3 && !$black && substr($film, -$size) eq $now, "$fresh fresh, $black black, the last is " . (substr($film, -$size) eq $now ? 'right' : 'an old one'));
+    }
     # An output that gets another size, and a compositor that dies.
     for my $end (qw(size death)) {
         both("the end by $end", sub {
