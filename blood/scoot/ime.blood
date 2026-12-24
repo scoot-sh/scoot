@@ -279,7 +279,7 @@ fn World.part_ime(mut w: World, c: u32) {
 /// under its grab, and its going up. A key that went down before belongs to
 /// who saw that.
 fn World.grab_key(mut w: World, time: u32, key: u32, down: bool) -> bool {
-    if w.ime.grab == 0 || w.guard.is_shut() { return false }
+    if w.ime.grab == 0 || down && w.guard.is_shut() { return false }
     if down { w.ime.keys.push(key) } else if w.ime.keys.contains(key) { w.ime.keys.retain { k => k != key } } else { return false }
     let to = w.to(w.ime.client, w.ime.grab)
     let serial = w.next_serial()

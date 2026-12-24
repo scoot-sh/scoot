@@ -190,6 +190,29 @@ test "neither end can drown the other" {
     assert !d.e.w.clients[d.e.g.c].out.over && d.e.g.hear(mut d.e.w) == ""
 }
 
+test "behind a lock an input method hears nothing but the end of what it held" {
+    let d = composing()
+    d.turn_on()
+    let grab = d.m.fresh()
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, d.method, grab)
+    assert d.go() == ""
+    d.e.w.key(1, 30, true)
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32]
+    let l = greet(mut d.e.w, 61)
+    let input = l.fresh()
+    scoot.ask.zwp_text_input_manager_v3_get_text_input(mut l.out, TEXTS, input, SEAT)
+    l.say(mut d.e.w)
+    let _ = l.locks(mut d.e.w)
+    assert d.go() == "" && d.e.w.seat.keyboard.client == l.c && l.hear(mut d.e.w) == "" && l.times(input, 0) == 0
+    d.e.w.key(2, 31, true)
+    d.e.w.key(3, 31, false)
+    d.e.w.key(4, 30, false)
+    d.e.w.set_mods([1, 0, 0, 0])
+    assert l.hear(mut d.e.w) == "" && l.times(KEYBOARD, 3) == 2
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32] && d.go() == ""
+    d.e.w.tidings.clear()
+}
+
 /// An input method and those it types for, for the model of the whole.
 fn usual_typing(mut p: Play, mut g: Guest, mut t: std.Tape) {
     let (inputs, methods) = (g.ids(.ZwpTextInputV3), g.ids(.ZwpInputMethodV2))

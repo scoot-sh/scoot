@@ -42,7 +42,6 @@ pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
     w.seat.buttons.clear()
     w.seat.press_client = NONE
     w.seat.cursor = ARROW
-    w.ime.keys.clear()
     w.moved = true
 }
 

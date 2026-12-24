@@ -89,16 +89,15 @@ build, and a software GPU is a loss for both.
 
 ## Still shaped like Rust, or missing
 
-- One screen. More of them need `World` to have more than one output, which is
-  another part of the port. Clients are told that the output is called "headless"
+- One screen. `World` has several outputs by now; what `--tty` needs for them is in
+  `SESSION.md`. Clients are told that the output is called "headless"
   even on a real one, and `scoot msg outputs` says so too.
 - `--nested`: no touchpad gestures, no dma-bufs to the host.
 - `--tty`: legacy KMS only, no hardware pointer, no touch, tablet, gestures or
-  libinput settings (tap to click, natural scrolling), no screen power, no keyboard
-  shortcuts except Ctrl+Alt+F1 to F12.
-- Options Rust has and this one refuses: `--outputs`, `--config`, `--xwayland`,
-  `--private-look`. There is no config file, so `--renderer` comes from the flag or
-  `SCOOT_RENDERER`.
+  libinput settings (tap to click, natural scrolling), no screen power: an output that
+  is off keeps its last picture.
+- Options Rust has and this one refuses: `--xwayland`, `--private-look`,
+  `--print-default-config`.
 - A host that stops reading could stall a nested scoot; two buffers bound what waits
   to a few hundred bytes, so it was not seen.
 - Descriptors and buffers are plain numbers. Linear values would make a forgotten

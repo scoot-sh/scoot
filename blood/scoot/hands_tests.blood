@@ -147,3 +147,46 @@ test "in any order of keys, none stays down with the client or with us" {
         r.close()
     } }
 }
+
+priv fn click(by: i32) -> scoot.wheel.Wheel {
+    let w = scoot.wheel.Wheel { source: .Some(0) }
+    w.moved(0, by * 15 * 256)
+    w.clicked(0, by)
+    w
+}
+
+priv fn full(r: Room) -> bool { r.house.server.world.layout.fullscreen_on(scoot_core.OutputId { n: 1 }) is .Some(_) }
+
+test "a wheel does what is bound to it, and rolls the client else" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\nscroll-down = \"toggle-fullscreen\"\n")?
+        r.house.server.spin(click(1))
+        assert full(r)
+        r.house.server.spin(click(-1))
+        assert full(r)
+        r.house.server.spin(click(1))
+        assert !full(r)
+        // Half a click is not one yet.
+        let half = scoot.wheel.Wheel { source: .Some(0) }
+        half.moved(0, 15 * 128)
+        half.stepped(0, 60)
+        r.house.server.spin(half)
+        assert !full(r)
+        r.house.server.spin(half)
+        assert full(r)
+        r.close()
+    } }
+}
+
+test "when the keyboard goes elsewhere nothing stays down" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\nq = { action = \"cycle-column-width\", repeat = true }\n")?
+        for k in [scoot.keys.SUPER, X] { r.house.server.press(k, true) }
+        r.house.server.press(scoot.keys.SUPER, false)
+        r.house.server.press(Q, true)
+        let _ = r.heard()
+        r.house.server.let_go()
+        assert r.heard() == 1 && r.house.server.world.seat.keys.is_empty() && r.house.server.hands.kept.is_empty() && r.house.server.hands.due() is .None && r.house.server.world.seat.mods[0] == 0
+        r.close()
+    } }
+}
