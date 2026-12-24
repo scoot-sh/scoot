@@ -2,7 +2,8 @@
 """A compositor as a window of a host that is written down here, so that the
 host can say anything: gestures in any order, and any answer to a GPU's buffers.
     nested-host.py RUST_SCOOT BLOOD_SCOOT [NAME...]
-Gestures: what a client inside hears, by Rust, Blood and Rust again.
+Gestures: what a client inside hears, by Rust, Blood and Rust again; with - for
+Rust only that nothing breaks.
 Buffers (Blood alone, on the GPU at $CARD_NODE or /dev/dri/renderD128): what is
 attached, and that no host brings it down."""
 import array, importlib.util, os, random, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
@@ -75,6 +76,7 @@ class Host(threading.Thread):
         elif name == 'sync': self.tell(a[0], 'done', 0); del self.things[a[0]]; self.tell(1, 'delete_id', a[0])
         elif name == 'bind' and self.things[a[1]] == 'wl_seat': self.tell(a[1], 'capabilities', 1)
         elif name == 'get_default_feedback' and self.offer: self.offer(self, a[0])
+        elif name == 'get_hold_gesture' and self.kinds.get('zwp_pointer_gestures_v1', 9) < 3: self.error = 'a hold of a host that has none'
         elif name == 'attach': self.pending = a[0]
         elif name == 'frame': self.calls.append(a[0])
         elif name == 'commit':
@@ -200,12 +202,12 @@ def buffers(name):
 
 def gestures(version):
     got = []
-    for scoot in (RUST, BLOOD, RUST):
+    for scoot in (RUST, BLOOD, RUST) if RUST != '-' else (BLOOD,) * 3:
         w = Inside(scoot, gestures=version)
         try: fingers(w)
         except Exception as e: w.lines.append(f'the scene broke: {type(e).__name__} {e}')
         got.append([l for l in w.end() if not any(talk.re.search(p, l) for p, _ in w.knows)])
-    a, b, c = got; ok = (b == a or b == c) and not any('broke' in l for l in a + b); print(f"gestures of version {version} | {len(a)} lines | {'the same' if ok else 'DIFFERENT'} | control {'the same' if a == c else 'DIFFERENT'}", flush=True)
+    a, b, c = got; ok = (b == a or b == c) and not any('broke' in l for l in a + b) and 'host: None' in b; print(f"gestures of version {version} | {len(a)} lines | {'the same' if ok else 'DIFFERENT'} | control {'the same' if a == c else 'DIFFERENT'}", flush=True)
     if not ok:
         import difflib; print('\n'.join('     ' + l for l in list(difflib.unified_diff(a, b, 'rust', 'blood', lineterm='', n=1))[:60]))
     if os.environ.get('SHOW'): print('\n'.join(b))

@@ -120,7 +120,7 @@ test "a part's commits come with those of what it belongs to" {
     // The window waits for its part.
     let c = slot_of(b.e.w, b.e.g, child)
     assert b.e.w.clients[0].line.len() == 2 && b.e.w.clients[0].surfaces[c].buffer == NONE
-    assert b.e.w.asks[0].until is .Drawn { fd } && fd == 61
+    assert b.e.w.asks[0].until is .Drawn { fds } && fds == [61i32, -1, -1, -1]
     b.e.w.arrived(b.e.w.asks[0].key)
     assert b.on_show() == 0 && b.e.w.clients[0].line.is_empty() && b.e.w.clients[0].surfaces[c].buffer != NONE
     // And a part's next waits for a window's that is held back.
@@ -132,6 +132,22 @@ test "a part's commits come with those of what it belongs to" {
     assert !b.e.w.clients[0].surfaces[c].held
     b.e.w.arrived(b.e.w.asks[0].key)
     assert b.on_show() != 0 && b.e.w.clients[0].surfaces[c].held
+}
+
+test "a picture of two planes waits for both files" {
+    let b = bench()
+    b.e.w.watches_images = true
+    let (x, two) = (b.e.g.fresh(), b.e.g.fresh() + 1)
+    scoot.ask.zwp_linux_dmabuf_v1_create_params(mut b.e.g.out, IMAGES, x)
+    for i in 0u32..2 { scoot.ask.zwp_linux_buffer_params_v1_add(mut b.e.g.out, x, 70 + i.to_i32(), i, 0, 200, 0, 0) }
+    b.e.g.say(mut b.e.w)
+    scoot.ask.zwp_linux_buffer_params_v1_create_immed(mut b.e.g.out, x, two, 100, 100, PLANAR, 0)
+    b.e.g.say(mut b.e.w)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.asks.len() == 1
+    assert b.e.w.asks[0].until == (scoot.world.Until.Drawn { fds: [70, 71, -1, -1] })
 }
 
 test "whoever goes gives everything back" {

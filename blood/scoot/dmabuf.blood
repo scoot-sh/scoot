@@ -82,6 +82,13 @@ pub struct Image {
     pub size: i64 = 0
 }
 
+/// What each of its planes lies in; -1 for a plane that it has not.
+pub fn Image.files(m: Image) -> [i32; 4] {
+    let out: [i32; 4] = [-1; 4]
+    for i in 0..PLANES { if m.planes[i].there { out[i] = m.planes[i].fd } }
+    out
+}
+
 /// Of one client: descriptors it may have us keep, and those of them in
 /// buffers it has not finished. As the Rust compositor has it.
 pub const MAX_KEPT: u32 = 512
