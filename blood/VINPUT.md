@@ -17,32 +17,41 @@ as in Rust. All of it ran headless; a real keyboard or mouse beside a virtual on
 - **Real programs** (`bench/far-tools.sh`): a VNC client through wayvnc, then wtype and wlrctl,
   type, click, drag and scroll into foot. 12 steps, 293 bytes out of the terminal and the picture the
   VNC client sees are the same in Rust and Blood, and in Rust twice.
-- **Every event** (`bench/compositor-talk.py`): @SCENES@ The 21 new scenes cover offers, motion,
+- **Every event** (`bench/compositor-talk.py`): 69 scenes, 68 the same. `hotplug` is not,
+  as the Rust release build has no way to plug an output in for a test. The 21 new scenes cover offers, motion,
   buttons, wheels, wrong requests, keymaps, keys held by several, bindings on and off, the switcher,
   the lock, outputs that go, reload, idleness and input methods. What differs on purpose is printed
   with "but", and is below.
 - **Who holds what**: `pkg/verify` walks every order in which a hand and two devices press, let go and
   vanish. A thing is down exactly as long as somebody holds it, and clients are told once.
 - **Hostile keymaps** (`bench/far-hostile.py`, and in the tests): too long, cut short, pipes, sockets,
-  devices, folders, 260 KB of includes, 300 damaged ones. Blood lives through all. @HOSTILE@
+  devices, folders, 260 KB of includes, 300 damaged ones. Blood lives through all. The
+  slowest keeps everybody waiting for 45 ms (12,000 kinds of keys), and 300 damaged ones 2 ms at most.
 - **No memory** is taken to move the pointer, press a key or turn the wheel from afar
   (`@budget(max_heap_allocs: 0)`), and no descriptor stays open.
-- **@TESTS@ tests** in `scoot/`, 25 of them new. **32 planted bugs** (`far-bugs.txt`): 25 were noticed
+- **375 tests** in `scoot/`, 25 of them new. **32 planted bugs** (`far-bugs.txt`): 25 were noticed
   at first. Six gaps got tests, one turned out to be needless code, which is gone; another bug took its
-  place in the list. All 32 are noticed.
+  place in the list. All 32 are
+  noticed. That was before X11 and the table of settings were merged; they were not planted again.
+- **Settings** (`bench/compositor-config.pl`): 187 files, 0 differ, now without an exception for
+  `[virtual_input]`.
 
 ## What it costs
 
-@LOAD@ Processor time of the compositor for one, in microseconds, medians of 5 (`bench/far-cost.py`):
+Load 12. Processor time of the compositor for one, in microseconds, medians of 5 (`bench/far-cost.py`):
 
 | | Rust | Blood |
 | --- | --- | --- |
-@COST@
+| Pointer move | 5.3 | 3.3 |
+| Key | 4.0 | 2.3 |
+| Wheel click | 5.4 | 4.2 |
+| New keymap | 1,411 | 1,364 |
+| Memory after all that (PSS) | 12.8 MB | 11.5 MB |
 | Build from nothing | 132 s (known, not measured again) | 34 s, 208 MB of cache |
 | Build after an edit | about 91 s (the same) | 6 s |
 
 The builds were timed once, at a load of 22, before X11 was merged. **No win:** a new keymap costs
-the same or a little more here. Both spend that time in libxkbcommon.
+about the same (three runs: 9% more, 3% more, 3% less). Both spend that time in libxkbcommon.
 
 ## What Blood made better
 
@@ -63,7 +72,6 @@ the same or a little more here. Both spend that time in libxkbcommon.
   devices is the client's end.
 - Keys an input method gives back reach the application. In Rust they go back to the input method.
 - When a device goes, clients are not told again that no modifier is down.
-- The file's refusal at a reload has the same words, but for the parser's own.
 
 ## Bugs found in Rust
 
@@ -72,7 +80,7 @@ Seen in both programs side by side:
 2. A device presses a key, brings another keymap, lets go: the key stays down until the device is gone.
 3. While the control socket holds a button, a device's click presses it again and lifts it.
 4. An input method's own keyboard types into its own grab, so its keys never reach the application.
-5. 260 KB of includes stop everything for @STALL@.
+5. 260 KB of includes stop everything for 0.8 seconds.
 
 Both have this one, as clients only ever get the compositor's keymap: `wtype Hello` types `hello`.
 A symbol finds its key, but shift is not pressed for it. A VNC client presses shift itself and is fine.
@@ -80,5 +88,6 @@ A symbol finds its key, but shift is not pressed for it. A VNC client presses sh
 ## Still shaped like Rust or missing
 
 - That last one: Blood follows Rust until Rust is fixed.
-- `bench/compositor-talk.py` differs in `hotplug` only, as the Rust release build has no way to plug
-  an output in for a test.
+- When a device goes with several keys down, Rust lets go of them in an order by chance. A scene with
+  two such keys (`far_no_binds`) can therefore differ now and then, as Rust does from itself.
+- No setting is `.Missing` any more, so that word and `Options.later` could go.

@@ -133,7 +133,7 @@ def far_keys(w):
     f.k.key(1, 30, 1); f.k.key(1, 30, 7); f.sync(); w.look('no such state is up')
     for k in (0, 240, 247, 248, 700, 0xfffffff7, 0xfffffff8, 0xffffffff): _tap(f, k)
     w.look('keys that are none'); _tap(f, 1, 14, 15, 28, 57, 103, 111, 113, 172); w.look('keys that are no letters')
-    f.k.key(1, 30, 1); f.k.key(1, SHIFT, 1); f.sync(); w.look('held'); f.k.destroy(); f.sync(); w.look('and gone')
+    f.k.key(1, SHIFT, 1); f.sync(); w.look('held, one: of two Rust lets go in any order'); f.k.destroy(); f.sync(); w.look('and gone')
     f.k = f.keyboards.create_virtual_keyboard(f.seat); _give(f.k, _map()); f.k.key(1, 48, 1); f.sync(); w.look('b'); f.sock.close(); w.clients.remove(f); time.sleep(.1); w.look('b is up')
 far_keys.config = ON
 
