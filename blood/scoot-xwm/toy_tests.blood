@@ -120,7 +120,8 @@ fn Toy.map(mut t: Toy, id: u32, by_wm: bool) {
     let .Some(i) = t.find(id) else { return }
     if t.panes[i].mapped { return }
     let (parent, loose) = (t.panes[i].parent, t.panes[i].loose)
-    if !by_wm && !loose && t.find(parent) is .Some(p) && t.panes[p].mask & REDIRECT != 0 {
+    let above = t.find(parent) ?? 0
+    if !by_wm && !loose && t.panes[above].mask & REDIRECT != 0 {
         t.event(parent, REDIRECT, 20, 0, [parent, id])
         return
     }

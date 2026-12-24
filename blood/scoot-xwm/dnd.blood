@@ -45,7 +45,7 @@ pub struct Over {
     pub last: u64 = 0
 }
 
-@derive(Eq, Hash)
+@derive(Copy, Eq, Hash)
 pub struct Dnd {
     pub over: Option<Over> = .None
     priv round: u32 = 0

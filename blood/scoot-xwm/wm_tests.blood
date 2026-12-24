@@ -62,7 +62,7 @@ test "what a window says of itself is there when it is granted" {
     t.map(APP, false)
     t.run()
     assert t.broken == "" && framed(t, APP)
-    let .Some(x) = t.w.window(APP) else { return }
+    let x = t.w.windows[0]
     assert x.facts.app() == "XTerm" && x.facts.instance == "xterm" && x.facts.title() == "café €"
     assert x.facts.fixed() && x.facts.placed && x.facts.special && x.facts.parent == OTHER && x.facts.sane()
     assert x.facts.model() == .Told && x.facts.deletes && x.facts.startup == "token-7" && x.facts.pid == 1002

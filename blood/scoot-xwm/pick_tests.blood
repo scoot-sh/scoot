@@ -86,7 +86,8 @@ test "a copy out of X is whole, however it is sent" {
         let all = bytes_of(n)
         let id = t.w.paste(CLIPBOARD, "text/html")
         t.run()
-        let .Some(r) = request_to(mut t, OWNER) else { return t.fault("not asked") }
+        let r = request_to(mut t, OWNER) ?? []
+    assert r.len() == 6
         assert r[4] == t.atom("text/html")
         t.put(r[2], r[5], r[4], 8, all)
         answer(mut t, r, r[5])
@@ -100,7 +101,8 @@ test "a copy out of X may come in parts" {
     let t = owning(["text/html"])
     let id = t.w.paste(CLIPBOARD, "text/html")
     t.run()
-    let .Some(r) = request_to(mut t, OWNER) else { return }
+    let r = request_to(mut t, OWNER) ?? []
+    assert r.len() == 6
     t.put_words(r[2], r[5], t.atom("INCR"), [100])
     answer(mut t, r, r[5])
     let (got, all): (Vec<u8>, Vec<u8>) = ([], [])
@@ -118,7 +120,8 @@ test "an owner that has nothing, says nothing or is no longer the owner ends its
     let t = owning(["text/html"])
     let id = t.w.paste(CLIPBOARD, "text/html")
     t.run()
-    let .Some(r) = request_to(mut t, OWNER) else { return }
+    let r = request_to(mut t, OWNER) ?? []
+    assert r.len() == 6
     answer(mut t, r, 0)
     t.run()
     assert t.news.contains(.Ended(id))
@@ -223,7 +226,8 @@ test "a copy into X is whole, in one piece or in many" {
         let all = bytes_of(n)
         wish(mut t, target, "")
         t.run()
-        let .Some(News.Send(id)) = t.news.try_pop() else { return t.fault("nothing to send") }
+        let id = if t.news.try_pop() is .Some(News.Send(n)) { n } else { 0 }
+        assert id != 0
         assert t.w.picks.outgoing[0].mime == mime
         let got: Vec<u8> = []
         let at: u64 = 0
