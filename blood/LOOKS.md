@@ -102,19 +102,25 @@ crate `scootctl` with what it needs, without linking a program.
 | Release build after an edit | 26-28 s | 5.3-5.9 s |
 | Tests, clean | 85 s (156) | 12 s (28), after the release build |
 | Tests after an edit | 17.5 s | 4.2-4.3 s |
-| Wallpaper: a frame of a fade, drawing only | 11.6 ms | 0.9 ms |
+| Frames shown in a 2 s transition (traced) | 48-50 | 113-119 |
+| Processor for an 8 s fade, kernel included | 510-590 ms | 490-530 ms |
+| ... and an 8 s wipe | 340-380 ms | 690-800 ms |
+| Processor for a 2 s fade | 110-180 ms | 160-250 ms |
+| The drawing code alone, a frame (`bg-ways.sh`): fade | 11.6 ms | 0.9 ms |
 | ... wipe, bloom, curtain, dawn | 0.8, 2.0, 1.2, 2.9 ms | 0.5, 1.0, 0.9, 1.3 ms |
-| Processor for a 2 s fade | 110-180 ms at about 30 frames/s | 160-250 ms at about 56 |
 | Large PNG shown (best of 6; processor) | 99-101 ms; 100-102 | 85-91 ms; 92-100 |
 | Memory (PSS), nothing shown | 1.92-1.96 MiB | 2.02-2.07 MiB |
 | Memory (PSS) in a transition | 22.8-23.4 MiB | 25.4-25.8 MiB |
 
-A frame of a fade now costs a twelfth of Rust's; the whole transition still costs
-up to twice as much because it shows twice the frames. Whole rows are now mixed
-at once and written straight into the shared memory, where each frame used to be
-mixed in the child's own and copied.
+Blood shows about 58 frames a second, Rust 25 to 30. So in the running daemon a
+frame of a fade costs about half of Rust's, and one of a wipe about the same.
+(Rust's daemon plays a fade faster than its drawing code alone suggests, so
+that row does not show what a user pays.) Whole rows are now mixed at once and
+written straight into the shared memory, where each frame used to be mixed in
+the child's own and copied.
 
-**Where Blood does not win:** processor for a whole transition (more frames),
+**Where Blood does not win:** processor for a whole wipe or a short fade (more
+frames; at Rust's rate it would be level or ahead),
 memory with nothing shown (0.1 MiB) and in a transition (2.5 MiB: more
 of its shared memory is in use, 24.3 against 20.3 MB), and the size of
 `scootctl`, 2.95 MB, which does not compare: Rust's is inside the compositor.

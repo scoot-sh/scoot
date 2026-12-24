@@ -62,7 +62,7 @@ VM with other work on it (load 5 to 9), 1920x1080. Ranges are over runs.
 | PNG 2600x1500 (load 2) | 99-101 ms | 85-91 ms |
 | 200 queries, processes included | 0.8-1.1 s | 0.55-1.9 s |
 | Processor, idle | 0 | 0 |
-| Processor, 2 s fade | 110-180 ms at about 30 frames/s | 160-250 ms at about 56 |
+| Processor, 2 s fade | 110-180 ms at 25-30 frames/s | 160-250 ms at about 58 |
 | Clean build, debug | 50 s | 12 s |
 | Clean build, release | 124 s | 13 s, scoot-look 20 s more |
 | Release rebuild after an edit | 71-73 s | 2.6 s |
@@ -75,7 +75,7 @@ cache outside the store was not emptied.
 
 **Where Blood does not win:** memory while idle before anything is shown and
 during a transition, and processor time for a whole transition: twice the
-frames, each cheaper than Rust's, cost up to twice as much.
+frames, each as cheap as Rust's or cheaper, cost up to twice as much.
 
 ## What Blood made better
 
