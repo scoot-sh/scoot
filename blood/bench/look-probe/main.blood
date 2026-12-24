@@ -88,7 +88,7 @@ priv fn answer(a: [str]) -> str needs { std.sys.Fs } {
         }
         "over" => {
             let bytes = std.sys.Fs.read_regular_bounded(a[1], 1 << 20) ?? std.bytes.Bytes.new()
-            let sources = scoot_look.discover([(a[4].clone(), .Shipped)]).sources()
+            let sources = scoot_look.discover([(a[4].clone(), .User)]).sources()
             let base = try { scoot_look.resolve(sources, a[3])? } catch { scoot_look.Bad { at, why } => return "no base ${at}: ${why}" }
             let dark: Option<bool> = if a[2] == "dark" { .Some(true) } else if a[2] == "light" { .Some(false) } else { .None }
             let drawn = try { scoot_look.read_ppm(bytes)?.draw(dark) } catch { scoot_look.Bad { why, .. } => return why }

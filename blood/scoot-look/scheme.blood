@@ -70,7 +70,8 @@ priv fn scalar(s: str, line: u64) -> Option<str> fails { Bad } {
     let mark = s.byte(0)
     if mark == '\'' || mark == '"' {
         let end: u64 = 1
-        while end < s.len() && s.byte(end) != mark { end += if s.byte(end) == '\\' && mark == '"' { 2 } else { 1 } }
+        // In single quotes a quote is written twice.
+        while end < s.len() && (s.byte(end) != mark || (mark == '\'' && end + 1 < s.len() && s.byte(end + 1) == mark)) { end += if s.byte(end) == mark || (s.byte(end) == '\\' && mark == '"') { 2 } else { 1 } }
         if end >= s.len() { fail wrong_line(line, "unterminated quote") }
         let tail: view str = trimmed(s[end + 1..s.len()])
         if tail != "" && !tail.starts_with("#") { fail wrong_line(line, "text after the quoted value") }

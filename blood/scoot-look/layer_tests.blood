@@ -1,0 +1,75 @@
+/// What a running app is told of a look, and what it makes of a broken one.
+namespace scoot_look
+
+priv fn at(settings: Vec<Setting>, key: str) -> str {
+    for s in settings { if s.key == key { return if s.value is .Str { v } { v.clone() } else { "set" } } }
+    ""
+}
+
+test "every app reads all of its own file, whatever the look" {
+    let sources: Map<str, Source> = Map.new()
+    sources.insert("plain", Source { t: sheet_of(PLAIN), origin: .User })
+    let l = resolve(sources, "plain")?
+    let i = Inputs { wallpaper: "/w/a.png", popup: true, ui_font: "/f/Inter.ttf" }
+    for (reader, text) in [(Reader.Bar, l.bar(i)), (.Notifications, l.notify(i)), (.Launcher, l.launch(i)), (.Login, l.greet(i))] {
+        let .Ready { settings, notes } = reader.settings(std.bytes.of_str(text)) else { fail Bad { at: reader.file(), why: "not read" } }
+        assert std.text.join(notes, "; ") == ""
+        assert settings.len() > 8 && at(settings, "colors.background") == "#101014"
+    }
+}
+
+test "the bar takes a file whole, the others leave out what is wrong" {
+    let text = b"font-size = 12\nradius = 900\nmystery = 1\n[colors]\naccent = \"#00ff00\"\ndim = \"green\"\n[later]\na = 1\n"
+    for reader in [Reader.Notifications, .Launcher, .Login] {
+        let .Ready { settings, notes } = reader.settings(text) else { assert false }
+        assert settings.len() == 2 && notes.len() == 4 && at(settings, "colors.accent") == "#00ff00"
+    }
+    assert Reader.Bar.settings(text) is .Broken { .. }
+    for bad in ["[bar]\nheight = 30\n", "[bar]\nfont = \"Inter\"\n", "[bar]\nfallback-fonts = [\"/a\", \"/b\", \"/c\"]\n", "[colors]\nhairline = \"red\"\n", "a = \n", "\0"] {
+        assert Reader.Bar.settings(std.bytes.of_str(bad)) is .Broken { .. }
+    }
+    assert Reader.Bar.settings(b"[bar]\nfont = \"/a.ttf\"\nfallback-fonts = [\"/b.ttf\"]\n[colors]\nhairline = \"#ffffff10\"\n") is .Ready { settings: s, .. } && s.len() == 3
+}
+
+test "the user's own settings win, and their accent brings its hover" {
+    let .Ready { settings, .. } = Reader.Bar.settings(b"[colors]\naccent = \"#00ff00\"\nhover = \"#00ee00\"\ndim = \"#777777\"\n") else { assert false }
+    let left = under(settings, { key => key == "colors.accent" })
+    assert left.len() == 1 && left[0].key == "colors.dim"
+}
+
+test "no look, a look that went away and a broken one are told apart" {
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("scoot-layer")?
+        defer std.test.TempDir.close_quiet(move temp)
+        let dir = temp.path()
+        assert Reader.Bar.follow(dir) is .Absent
+        point(dir, LINK, std.path.join(dir, "made"))?
+        assert Reader.Bar.follow(dir) is .Dangling
+        std.sys.Fs.make_dir_all(std.path.join(dir, "made"))?
+        assert Reader.Bar.follow(dir) is .Dangling
+        write_whole(std.path.join(dir, "made"), "bar.toml", b"[colors]\naccent = \"#00ff00\"\n")?
+        assert Reader.Bar.follow(dir) is .Ready { settings, .. } && settings.len() == 1
+        write_whole(std.path.join(dir, "made"), "bar.toml", b"[colors")?
+        assert Reader.Bar.follow(dir) is .Broken { .. }
+        std.sys.Fs.remove(std.path.join(dir, "made/bar.toml"))?
+        std.sys.Fs.make_dir_all(std.path.join(dir, "made/bar.toml"))?
+        assert Reader.Bar.follow(dir) is .Broken { .. }
+    }
+}
+
+test "looks are found in order, the first of a name winning, and each oddity is told" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        let put = "/u/plain /u/other /s/plain /s/broken /s/empty /s/.stage /s/moved"
+        for d in put.split(" ") { std.sys.Fs.make_dir_all(d)? }
+        for (d, text) in [("/u/plain", PLAIN.clone()), ("/s/plain", PLAIN.clone()), ("/s/.stage", PLAIN.clone()), ("/s/moved", PLAIN.clone()), ("/s/broken", "schema = "), ("/u/other", PLAIN.replace("\"plain\"", "\"other\""))] {
+            std.sys.Fs.write("${d}/look.toml", std.bytes.of_str(text))?
+        }
+        std.sys.Fs.symlink("/u/other", "/s/other")?
+        std.sys.Fs.symlink("/gone", "/s/gone")?
+        let c = discover([("/u", .User), ("/none", .Installed), ("/u", .Declared), ("/s", .Shipped)])
+        assert c.entries.len() == 2 && c.at("plain") == .Some(1) && c.entries[1].origin == .User && c.at("moved") is .None
+        // The same look by another way is not hidden by itself.
+        assert c.shadowed.len() == 1 && c.shadowed[0] == ("plain", "/s/plain")
+        assert c.notes.len() == 4 && c.sources().len() == 2
+    }
+}

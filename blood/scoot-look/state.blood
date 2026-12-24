@@ -188,6 +188,8 @@ pub fn point(folder: str, name: str, to: str) needs { std.sys.Fs } fails { Bad }
     let link = std.path.join(folder, name)
     let (pid, n) = std.sys.Fs.temp_seed(name)
     let next = std.path.join(folder, ".${name}.tmp.${pid}-${n}")
+    // One a power cut left behind may have the same name.
+    let _ = std.sys.Fs.remove(next) ?? ()
     try {
         std.sys.Fs.symlink(to, next)?
         std.sys.Fs.rename(next, link)?

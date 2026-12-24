@@ -1,0 +1,107 @@
+/// Looks made from pictures and from base16 schemes. bench/look-make.pl holds
+/// them against Rust's by the thousand; here are the rules that must hold.
+namespace scoot_look
+
+/// Bands of color with some noise: like a picture, and small.
+priv fn scene(mut t: std.Tape, colors: u64, noise: u64) -> Picture {
+    let (w, h) = (4 + t.pick(28), 4 + t.pick(28))
+    let of: Vec<u8> = []
+    for _ in 0..colors * 3 { of.push(t.pick(256).to_u8()) }
+    let px: Vec<u8> = []
+    for y in 0..h {
+        for x in 0..w {
+            let c = (x * colors / w + y * 3 / h) % colors
+            for i in 0..3u64 { px.push(std.num.min(of[c * 3 + i].to_u64() + t.pick(noise + 1), 255).to_u8()) }
+        }
+    }
+    let p = try { Picture.new(w.to_u32(), h.to_u32(), move px)? } catch { Bad { .. } => Picture { w: 1, h: 1, rgb: [0, 0, 0] } }
+    p
+}
+
+test "any picture makes a look that can be read, dark or light" {
+    verify.property(seed: 11, trials: 250) { mut t =>
+        let colors = 1 + t.pick(9)
+        let noise = t.pick(20)
+        let p = scene(mut t, colors, noise)
+        let none: Map<str, Source> = Map.new()
+        for dark in [Option.Some(true), .Some(false), .None] {
+            let d = p.draw(dark)
+            if dark is .Some(want) && d.dark != want { return false }
+            if d.roles.foreground.contrast_with(d.roles.background) < 7.0 { return false }
+            if proof_read(d.toml(Making { name: "mine", source: "p.png" }, none), none) is .Err(_) { return false }
+        }
+        true
+    }
+}
+
+priv fn Rgb.contrast_with(a: Rgb, b: Rgb) -> f64 { contrast(a, b) }
+
+test "a picture over a base keeps the base's words and its own colors" {
+    let sources: Map<str, Source> = Map.new()
+    sources.insert("plain", Source { t: sheet_of(PLAIN), origin: .User })
+    let base = resolve(sources, "plain")?
+    let px: Vec<u8> = []
+    for i in 0..256u64 { for v in [if i < 128 { 20u8 } else { 30 }, 30, if i % 16 < 8 { 60u8 } else { 200 }] { px.push(v) } }
+    let d = Picture.new(16, 16, px)?.draw(.None)
+    let text = d.toml(Making { name: "mine", source: "p.png", image: "wallpaper.png", base: .Some(base.clone()) }, sources)
+    assert proof_read(text, sources) is .Ok(_)
+    assert text.contains("extends = \"plain\"") && !text.contains("[fonts]") && text.contains("image = \"wallpaper.png\"")
+    // What the base gave its accent to follows the accent.
+    assert base.recolored("colors.x", base.color("accent"), d.roles) == d.roles.accent
+    assert base.recolored("background", base.color("background"), d.roles) == d.roles.background
+}
+
+test "a pixel map is taken only whole and in bounds" {
+    assert read_ppm(b"P6\n1 1\n255\nabc")?.rgb.len() == 3
+    for bad in ["", "P5\n1 1\n255\nabc", "P6\n1 1\n254\nabc", "P6\n1 1\n255\nab", "P6\n1 1\n255\nabcd", "P6\n0 1\n255\n", "P6\n257 1\n255\n", "P6 1 1 255", "P6\n1\n255\nabc", "P61 1 255 abc"] {
+        assert (try read_ppm(std.bytes.of_str(bad))).ok() is .None
+    }
+}
+
+priv const SCHEME: str = """
+scheme: "Ocean Night" # a comment
+author: 'O''Hara'
+variant: dark
+palette:
+  base00: "#101420"
+  base01: "#181c28"
+  base02: "#2a3040"
+  base03: "#7a8296"
+  base04: "#9aa2b6"
+  base05: "#d8def0"
+  base06: "#e8ecf8"
+  base07: "#ffffff"
+  base08: "#ff6b7a"
+  base09: "#ffa060"
+  base0A: "#ffd070"
+  base0B: "#80d890"
+  base0C: "#70d0e0"
+  base0D: "#70a8ff"
+  base0E: "#c090ff"
+  base0F: "#d08060"
+"""
+
+test "a scheme becomes a look of its own name, and says what is wrong with it" {
+    let as = ImportAs { name: "", extends: "", stem: "file" }
+    let text = import_base16(std.bytes.of_str(SCHEME), as)?
+    assert text.contains("name = \"ocean-night\"") && text.contains("O'Hara") && text.contains("background = \"#101420\"") && text.contains("polarity = \"dark\"")
+    assert read(std.bytes.of_str(text)) is .Ok(_)
+    let named = import_base16(std.bytes.of_str(SCHEME), ImportAs { name: "mine", extends: "linen", stem: "" })?
+    assert named.contains("name = \"mine\"") && named.contains("extends = \"linen\"")
+    for (from, to) in [("base0F", "base0f0"), ("#101420", "#10142"), ("palette:", "palette"), ("  base05: ", "  base05 "), ("Ocean Night\"", "Ocean Night")] {
+        assert (try import_base16(std.bytes.of_str(SCHEME.replace(from, to)), as)).ok() is .None
+    }
+}
+
+test "damage to a scheme never gives a look that is not one" {
+    verify.property(seed: 6, trials: 1500) { mut t =>
+        try {
+            let text = import_base16(bent(mut t, SCHEME), ImportAs { name: "", extends: "", stem: "s" })?
+            read(std.bytes.of_str(text)) is .Ok(_)
+        } catch { Bad { why, .. } => why != "" }
+    }
+}
+
+test "a name is made of what a name may hold" {
+    assert slug("Ocean  Night!") == "ocean-night" && slug("--") == "" && slug("\u{c9}t\u{e9} 2") == "t-2"
+}

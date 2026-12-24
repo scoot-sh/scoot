@@ -52,7 +52,7 @@ sub yaml {
         if (ref $x) { next unless %$x; $out .= "$in$key:" . pick("", " ", " # below") . pick("\n", "\n", "\r\n") . yaml($x, $in . pick("  ", " ", "    ")); next }
         my $q = $x;
         my $how = rand;
-        if ($q =~ /^#/ || $q eq "") { $q = "\"$q\"" } elsif ($how < .3) { $q =~ s/'/''/g; $q = "'$q'" } elsif ($how < .7) { $q =~ s/(["\\])/\\$1/g; $q = "\"$q\"" }
+        if ($q =~ /^#/ || $q eq "") { $q = "\"$q\"" } elsif ($how < .3 && $q !~ /'/) { $q = "'$q'" } elsif ($how < .7) { $q =~ s/(["\\])/\\$1/g; $q = "\"$q\"" }
         $out .= "$in$key:" . pick(" ", " ", "  ", "\t") . $q . pick("", "", " ", " # why", "\t# why") . pick("\n", "\n", "\r\n");
     }
     return $out;

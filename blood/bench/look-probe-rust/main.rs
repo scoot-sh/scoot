@@ -74,7 +74,7 @@ fn answer(a: &[String]) -> String {
         }
         "over" => {
             let image = scoot_look::from_image::parse_ppm(&std::fs::read(&a[1]).unwrap()).unwrap();
-            let sources = catalog::discover_ordered(&[(a[4].clone().into(), Origin::Shipped)]).sources();
+            let sources = catalog::discover_ordered(&[(a[4].clone().into(), Origin::User)]).sources();
             let look = match scoot_look::resolve(&sources, &a[3]) { Ok(l) => l, Err(e) => return format!("no base {e}") };
             let base = scoot_look::from_image::Base { name: &a[3], look: &look, sources: &sources };
             let emit = scoot_look::from_image::Emit { name: "mine", image: (a[5] != "").then_some(a[5].as_str()), source: "x.png", base: Some(base) };
