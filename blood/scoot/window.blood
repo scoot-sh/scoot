@@ -22,6 +22,8 @@ pub struct Window {
     pub parent: u64 = 0
     /// `New` until its first commit; then it may be told a size.
     pub phase: Phase = .New
+    /// Whether it floats was settled.
+    pub decided: bool = false
     /// Owed a configure even when nothing changed.
     pub owed: bool = false
     pub told: Option<Told> = .None
@@ -271,6 +273,7 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
     } else if has && w.windows[i].phase is .Asked {
         w.windows[i].phase = .Shown
         w.moved = true
+        if !w.windows[i].decided { decide(mut w, i) }
     }
     // The size it took for the one it was asked: the layout learns from it.
     if has && w.clients[c].surfaces[s].acked != w.clients[c].surfaces[s].drawn {

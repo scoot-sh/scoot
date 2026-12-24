@@ -1,0 +1,100 @@
+/// The switcher in random orders, next to a list that is simply worked out.
+namespace scoot.switcher
+
+test "whatever is opened, stepped and closed, the choice is a window that is there" {
+    verify.property(seed: 3, trials: 3000) { mut t =>
+        let c = Cycle.new()
+        let (all, now, turns): (Vec<u64>, u64, u64) = ([], 0, 0)
+        let fine = true
+        for _ in 0..t.pick(20) {
+            now += t.pick(3) * 100_000_000
+            let by: By = if t.pick(2) == 0 { .Socket } else { .Keys { hold: 8 } }
+            match t.pick(6) {
+                0 | 1 => {
+                    if !c.is_open() {
+                        all.clear()
+                        for i in 0..t.pick(5) { all.push(10 + i) }
+                        let focused: Option<u64> = if t.pick(3) == 0 { .None } else { .Some(10) }
+                        let next = t.pick(2) == 0
+                        if c.open(all, focused, next, by, now) != (all.len() > 0) { fine = false }
+                        if all.len() > 0 {
+                            turns += 1
+                            let expected = if !next { all.len() - 1 } else if focused is .Some(_) && all.len() > 1 { 1 } else { 0 }
+                            if c.chosen != expected || c.visible != (by is .Socket) { fine = false }
+                        }
+                    } else {
+                        let was = c.chosen
+                        c.step(true, by, now)
+                        c.step(false, by, now)
+                        if c.chosen != was { fine = false }
+                        c.step(true, by, now)
+                        if c.chosen != (was + 1) % all.len() { fine = false }
+                    }
+                }
+                2 => {
+                    let id = 10 + t.pick(5)
+                    let (had, chosen) = (all.contains(id) && c.is_open(), c.id())
+                    if c.lose(id) != had { fine = false }
+                    all.retain { x => x != id }
+                    // Another window's end does not change the choice.
+                    if c.is_open() && chosen != .Some(id) && c.id() != chosen { fine = false }
+                }
+                3 => {
+                    let expected = c.id()
+                    if c.close() != expected { fine = false }
+                }
+                4 => if c.due is .Some(at) { let seen = c.ring(); if seen != (c.by is .Keys { .. }) { fine = false }; if !seen { let _ = c.close() }; now = std.num.max(now, at) }
+                _ => {
+                    let id = 10 + t.pick(5)
+                    if c.choose(id) != (c.is_open() && all.contains(id)) { fine = false }
+                }
+            }
+            if c.is_open() {
+                if c.chosen >= c.windows.len() || !c.windows.view_of().eq(all.view_of()) { fine = false }
+                // Seen, or about to be; over the socket it always ends.
+                if c.due is .None && (!c.visible || c.by is .Socket) { fine = false }
+            } else if c.visible || c.due is .Some(_) || c.released(0) { fine = false }
+            if c.turn != turns { fine = false }
+        }
+        fine
+    }
+}
+
+test "letting go of the keys that opened it ends it, and only that" {
+    let c = Cycle.new()
+    assert !c.released(0) && c.open([5, 6], .Some(5), true, .Keys { hold: 12 }, 0) && c.id() == .Some(6)
+    assert !c.released(12) && !c.released(4) && !c.released(9) && c.released(1) && c.released(0)
+    c.step(true, .Socket, 0)
+    assert !c.released(0) && c.visible
+}
+
+test "a held list never grows past what a screen shows" {
+    let c = Cycle.new()
+    let many: Vec<u64> = []
+    for i in 0u64..1000 { many.push(i) }
+    assert c.open(many, .None, false, .Socket, 0) && c.windows.len() == 64 && c.chosen == 63
+}
+
+test "keys mean what they say" {
+    assert press(0xff09, false) == .Step { next: true } && press(0xff09, true) == .Step { next: false } && press(0xfe20, true) == .Step { next: false }
+    assert press(0xff53, true) == .Step { next: true } && press(0xff52, false) == .Step { next: false }
+    assert press(0xff0d, false) == .Commit && press(0xff1b, false) == .Cancel && press(0xffeb, false) == .Modifier && press(0x61, false) == .Other
+}
+
+test "a program that cannot stay up is not started for ever" {
+    let second: u64 = 1_000_000_000
+    let a = Artist.new()
+    assert a.wanted(false, 0)
+    a.pid = 7
+    assert !a.wanted(true, 100 * second)
+    // It ended long after it began.
+    assert a.wanted(false, 100 * second)
+    a.pid = 8
+    assert !a.wanted(false, 101 * second) && a.wanted(false, 102 * second)
+    a.pid = 9
+    assert a.wanted(false, 105 * second)
+    a.pid = 10
+    assert !a.wanted(false, 108 * second) && !a.wanted(false, 900 * second)
+    a.forgive()
+    assert a.wanted(false, 901 * second)
+}

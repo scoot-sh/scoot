@@ -120,6 +120,7 @@ pub fn shown(mods: u32, symbol: u32) -> str needs { Xkb } {
     if mods & M_SHIFT != 0 { out.push("shift+") }
     if mods & M_CTRL != 0 { out.push("ctrl+") }
     if mods & M_ALT != 0 { out.push("alt+") }
+    if symbol == 0 { return out }
     let name: [u8; 64] = [0; 64]
     let n = Xkb.symbol_name(symbol, mut name, std.ffi.CSize.from_u64(64))
     if n > 0 { out.push(std.text.from_utf8_lossy(name[0..std.num.min(n.to_u64(), 63)])) }
@@ -135,6 +136,16 @@ pub fn Keyboard.typing(k: Keyboard, c: u32) -> Option<Chord> needs { Xkb } {
     let chord = Chord { key: key.to_u32() }
     chord.hold(SHIFT)
     .Some(chord)
+}
+
+/// The symbol a key gives with nothing held; 0 is none.
+pub fn Keyboard.alone(k: Keyboard, key: u32) -> u32 { if key.to_u64() < k.plain.len() { k.plain[key] } else { 0 } }
+
+/// The modifiers in effect, as bindings count them.
+pub fn Keyboard.held(k: Keyboard) -> u32 needs { Xkb } {
+    // XKB's own bits: Shift, Control, Mod1 and Mod4.
+    let all = Xkb.mods(k.state, 8)
+    (if all & 1 != 0 { M_SHIFT } else { 0 }) | (if all & 4 != 0 { M_CTRL } else { 0 }) | (if all & 8 != 0 { M_ALT } else { 0 }) | (if all & 64 != 0 { M_SUPER } else { 0 })
 }
 
 /// Notes a key going down or up and returns what clients are told of the

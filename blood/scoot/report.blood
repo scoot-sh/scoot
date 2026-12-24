@@ -70,3 +70,32 @@ pub fn workspaces(w: scoot.world.World) -> Option<ipc.Response> {
     let .Some(active) = w.layout.workspace_window_counts(scoot.world.OUTPUT, mut counts) else { return .None }
     .Some(.Workspaces(ipc.WorkspaceSnapshot { output: 1, name: NAME, active, counts }))
 }
+
+const TITLE: u64 = 256
+
+/// The switcher as it is; `whole` with its windows.
+pub fn switcher(w: scoot.world.World, c: scoot.switcher.Cycle, whole: bool) -> ipc.Response {
+    let s = ipc.SwitcherState { cycle: c.turn, open: c.is_open(), visible: c.visible }
+    if !c.is_open() { return .Switcher(s) }
+    s.selected = .Some(c.chosen)
+    s.selected_id = c.id()
+    if !whole { return .Switcher(s) }
+    s.output = .Some(1)
+    s.output_name = .Some(NAME)
+    let all: Vec<ipc.SwitcherWindow> = []
+    for id in c.windows {
+        let it = scoot_core.WindowId { n: id }
+        let x = ipc.SwitcherWindow { id, output: 1, floating: w.layout.is_floating(it), fullscreen: w.layout.is_fullscreen(it), ring: scoot.options.hex(w.look.active) }
+        if w.window_at(id) is .Some(i) {
+            x.app_id = text(w.windows[i].app)
+            let n = std.num.min(w.windows[i].title.len(), TITLE)
+            while n < w.windows[i].title.len() && n > 0 && w.windows[i].title[n] & 0xc0 == 0x80 { n -= 1 }
+            x.title = std.text.from_utf8_lossy(w.windows[i].title.view_range(0, n))
+        }
+        if w.layout.window_workspace(it) is .Some(place) { x.workspace = place.1 }
+        if w.layout.window_column(it) is .Some(place) { x.column = place.0; x.columns = place.1 }
+        all.push(x)
+    }
+    s.windows = .Some(all)
+    .Switcher(s)
+}

@@ -1,0 +1,27 @@
+namespace scoot.wheel
+
+test "clicks and small turns come to the same number of steps" {
+    let w = Wheel.new()
+    assert w.turn(1, 120.0, true, 120.0, false, 0) == 1 && w.turn(1, 240.0, true, 120.0, false, 1) == 2
+    // A fine wheel: a step when it has come far enough.
+    for i in 0..3u64 { assert w.turn(1, 30.0, true, 120.0, false, 2 + i) == 0 }
+    assert w.turn(1, 30.0, true, 120.0, false, 6) == 1
+    // The axes do not add up.
+    assert w.turn(0, 60.0, true, 120.0, false, 7) == 0 && w.turn(1, 60.0, true, 120.0, false, 7) == 0
+}
+
+test "a pause, a turn back or another device starts over" {
+    let w = Wheel.new()
+    assert w.turn(1, 100.0, true, 120.0, false, 0) == 0 && w.turn(1, 100.0, true, 120.0, false, REST_NS + 1) == 0
+    assert w.turn(1, 30.0, true, 120.0, false, REST_NS + 2) == 1
+    assert w.turn(1, -115.0, true, 120.0, false, REST_NS + 3) == 0 && w.turn(1, -5.0, true, 120.0, false, REST_NS + 4) == 1
+    assert w.turn(1, 100.0, true, 120.0, false, REST_NS + 5) == 0 && w.turn(1, 59.0, false, 60.0, false, REST_NS + 6) == 0
+    w.rest(1)
+    assert w.turn(1, 59.0, false, 60.0, false, REST_NS + 7) == 0
+}
+
+test "no event goes on for ever" {
+    let w = Wheel.new()
+    assert w.turn(1, 1.0e300, false, 1.0, false, 0) == 8 && w.turn(1, 1200.0, true, 120.0, true, 1) == 1
+    assert w.turn(1, std.f64.NAN, true, 120.0, false, 2) == 0 && w.turn(1, std.f64.INFINITY, true, 120.0, false, 2) == 0
+}

@@ -810,7 +810,7 @@ test "a window that draws its own frame has the ring's color in its corners, oth
         let pieces: Vec<Piece> = []
         w.scene(mut pieces)
         let corners: u64 = 0
-        for p in pieces { if p.color == ACTIVE && p.whole.width() == 24 && p.whole.height() == 24 { corners += 1 } }
+        for p in pieces { if p.color == w.look.active && p.whole.width() == 24 && p.whole.height() == 24 { corners += 1 } }
         assert corners == if asks { 0 } else { 4 }
     }
 }

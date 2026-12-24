@@ -6,6 +6,8 @@ pub struct Painter {
     pub frame: Vec<u8>
     pub width: i64
     pub height: i64
+    /// The color where nothing is.
+    priv ground: u32 = 0
     priv pieces: Vec<scoot.world.Piece> = []
     /// What the frame shows.
     priv shown: Vec<scoot.world.Piece> = []
@@ -21,9 +23,8 @@ pub struct Painter {
 }
 
 pub fn Painter.new(width: i64, height: i64) -> Painter {
-    let p = Painter { frame: Vec.zeroed_u8((width * height * 4).to_u64()), width, height }
-    fill(mut p.frame, width, scoot.world.Rect.sized(0, 0, width, height), scoot.world.BACKGROUND)
-    p
+    // The first frame paints the ground: it is not 0.
+    Painter { frame: Vec.zeroed_u8((width * height * 4).to_u64()), width, height }
 }
 
 /// How many screens' worth of see-through surfaces one client may pile up.
@@ -65,6 +66,10 @@ priv fn Painter.affordable(mut p: Painter, mut w: scoot.world.World) -> bool {
 /// Where the new pieces differ from what is shown.
 priv fn Painter.changes(mut p: Painter, mut w: scoot.world.World) -> scoot.world.Damage {
     let d = scoot.world.Damage {}
+    if p.ground != w.look.background {
+        p.ground = w.look.background
+        d.add(scoot.world.Rect.sized(0, 0, p.width, p.height))
+    }
     let (n, m) = (p.pieces.len(), p.shown.len())
     // Most of the time nothing came, went or moved: only what lies between
     // the first and the last difference has to be drawn anew.
@@ -83,14 +88,14 @@ priv fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.
     let first: u64 = 0
     let bare = true
     for i in 0..p.pieces.len() { if p.pieces[i].solid.covers(r) { first = i; bare = false } }
-    if bare { fill(mut p.frame, p.width, r, scoot.world.BACKGROUND) }
+    if bare { fill(mut p.frame, p.width, r, p.ground) }
     for i in first..p.pieces.len() {
         let piece = p.pieces[i]
         let part = piece.seen.both(r)
         if part.is_empty() { continue }
-        if !piece.spot.is_some() { fill(mut p.frame, p.width, part, piece.color); continue }
+        if !piece.spot.is_some() { if piece.color >> 24 == 255 { fill(mut p.frame, p.width, part, piece.color) } else { tint(mut p.frame, p.width, part, piece.color) }; continue }
         if p.blit(piece, part) { continue }
-        fill(mut p.frame, p.width, part, scoot.world.BACKGROUND)
+        fill(mut p.frame, p.width, part, p.ground)
         let c = piece.spot.client
         let buffer = w.clients[c].surfaces[piece.spot.surface].id
         w.fail(c, buffer, scoot.wl_shm.ERROR_INVALID_FD, "the pool is shorter than it said")
@@ -149,6 +154,17 @@ priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
         while at < end {
             frame.put_u32_le(at, color)
             at += 4
+        }
+    }
+}
+
+/// A color that lets some of what is under it through.
+priv fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
+    for y in r.y0..r.y1 {
+        for x in r.x0..r.x1 {
+            let at = ((y * width + x) * 4).to_u64()
+            let under = std.bytes.load_u32_le(frame, at)
+            frame.put_u32_le(at, over(color, under))
         }
     }
 }

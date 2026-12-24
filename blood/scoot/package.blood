@@ -6,6 +6,6 @@ Package {
         symbols: ["bind", "chmod", "timerfd_create", "timerfd_settime", "pwrite", "inotify_init1", "inotify_add_watch", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "send", "memmove", "sendmsg", "recvmsg", "memfd_create", "ftruncate", "fcntl", "pread", "poll", "prctl", "setrlimit", "getrlimit", "mmap", "munmap", "memcpy", "sigaction", "_exit", "getsockopt", "socketpair", "sigprocmask", "signalfd", "scoot_sigbus", "xkb_*"]
         linux: Link { libs: ["xkbcommon"] }
     }
-    deps: [Dep { name: "scoot_core", source: .Path { path: "../scoot-core" } }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_ipc", source: .Path { path: "../scoot-ipc" }, allow_ffi: true }]
+    deps: [Dep { name: "scoot_core", source: .Path { path: "../scoot-core" } }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scoot_ipc", source: .Path { path: "../scoot-ipc" }, allow_ffi: true }, Dep { name: "scootctl", source: .Path { path: "../scootctl" }, allow_ffi: true }, Dep { name: "toml", source: .Blood }]
     test_deps: [Dep { name: "image", source: .Blood }, Dep { name: "verify", source: .Blood }]
 }

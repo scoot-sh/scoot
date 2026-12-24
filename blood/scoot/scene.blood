@@ -38,13 +38,8 @@ pub fn Piece.stands(a: Piece, b: Piece) -> bool {
 /// Pixel for pixel, with nothing to work out.
 pub fn Piece.is_plain(p: Piece) -> bool { p.transform == 0 && p.from.width() == p.whole.width() && p.from.height() == p.whole.height() }
 
-const RING: i64 = 3
 /// Wider than any toolkit rounds its corners.
 const CORNER: i64 = 24
-/// The colors the Rust compositor's default look comes to in 8 bits.
-pub const ACTIVE: u32 = 0xff6ba6fa
-pub const INACTIVE: u32 = 0xff595961
-pub const BACKGROUND: u32 = 0xff141419
 
 priv fn World.pixels(w: World, x: f64) -> f64 { x * (w.scale.to_f64() / 120.0) }
 
@@ -66,7 +61,10 @@ priv fn World.screen(w: World) -> Rect { Rect.sized(0, 0, w.width, w.height) }
 priv fn add_ring(w: World, r: Root, mut out: Vec<Piece>) {
     let a = r.around
     let all = w.logical()
-    let color = if r.kind is .ActiveRing { ACTIVE } else { INACTIVE }
+    let active = r.kind is .ActiveRing
+    let color = if active { w.look.active } else { w.look.idle }
+    let ring = if active { w.look.ring } else { w.look.ring_idle ?? w.look.ring }
+    if ring == 0 { return }
     // A window that draws its own frame may round its corners: what shows
     // through there is the ring's color, not the background.
     if r.frames_itself {
@@ -75,10 +73,10 @@ priv fn add_ring(w: World, r: Root, mut out: Vec<Piece>) {
         for i in 0..4 { add_fill(w, r.shell << 3 | 4 | i, corners[i], color, mut out) }
     }
     let sides = [
-        Rect.sized(a.x0 - RING, a.y0 - RING, a.width() + 2 * RING, RING),
-        Rect.sized(a.x0 - RING, a.y1, a.width() + 2 * RING, RING),
-        Rect.sized(a.x0 - RING, a.y0, RING, a.height()),
-        Rect.sized(a.x1, a.y0, RING, a.height()),
+        Rect.sized(a.x0 - ring, a.y0 - ring, a.width() + 2 * ring, ring),
+        Rect.sized(a.x0 - ring, a.y1, a.width() + 2 * ring, ring),
+        Rect.sized(a.x0 - ring, a.y0, ring, a.height()),
+        Rect.sized(a.x1, a.y0, ring, a.height()),
     ]
     for i in 0..4 {
         add_fill(w, r.shell << 3 | i, sides[i].both(Rect.sized(0, 0, all.w, all.h)), color, mut out)
@@ -90,7 +88,7 @@ priv fn add_fill(w: World, key: u64, r: Rect, color: u32, mut out: Vec<Piece>) {
     if r.is_empty() { return }
     let whole = Rect.sized(round(w.pixels(r.x0.to_f64())), round(w.pixels(r.y0.to_f64())), round(w.pixels(r.width().to_f64())), round(w.pixels(r.height().to_f64())))
     let seen = whole.both(w.screen())
-    if !seen.is_empty() { out.push(Piece { key: 1 << 63 | key, color, whole, seen, solid: seen }) }
+    if !seen.is_empty() { out.push(Piece { key: 1 << 63 | key, color, whole, seen, solid: if color >> 24 == 255 { seen } else { Rect {} } }) }
 }
 
 /// A surface whose corner is at (`x`, `y`), with all under it. No deeper than

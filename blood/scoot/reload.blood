@@ -1,0 +1,234 @@
+/// The config file, at the start and again on every reload.
+namespace scoot.server
+
+const MAX_FILE: u64 = 1 << 20
+
+/// Where the config is when nobody says.
+pub fn config_path() -> Option<str> needs { std.sys.Env } {
+    let base = std.os.env("XDG_CONFIG_HOME") ?? ""
+    if !base.is_empty() { return .Some("${base}/scoot/config.toml") }
+    let home = std.os.env("HOME") ?? ""
+    if home.is_empty() { .None } else { .Some("${home}/.config/scoot/config.toml") }
+}
+
+/// The whole of a regular file, bounded. Opened without blocking, so a FIFO
+/// cannot hold the desktop.
+priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+    defer std.os.close_quiet(move fd)
+    let regular = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if !regular { fail no("not a regular file") }
+    let bytes: Vec<u8> = []
+    while bytes.read_from_fd_upto(fd, 8192)? > 0 { if bytes.len() > MAX_FILE { fail no("larger than the ${MAX_FILE} bytes a config file may be") } }
+    bytes
+}
+
+priv fn read_options(path: str) -> scoot.options.Options needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, Refused } {
+    let bytes = read_file(path)?
+    if !std.bytes.is_valid_utf8(bytes) { fail no("the file is not UTF-8") }
+    try { scoot.options.parse(bytes)? } catch { scoot.options.Refused { why } => fail Refused { why } }
+}
+
+/// The settings to start with. Only a file that was asked for by name and
+/// cannot be read is a reason not to start: this may be somebody's desktop.
+pub fn first_options(given: str) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
+    let path = given.clone()
+    if given.is_empty() {
+        let .Some(p) = config_path() else { return scoot.options.Options {} }
+        path = p
+    }
+    try { read_options(path)? } catch {
+        std.os.Errno { code } => {
+            let why = std.os.Errno.message(std.os.Errno { code })
+            if !given.is_empty() { fail no("could not read config file `${path}`: ${why}") }
+            if code != std.os.ENOENT { std.sys.Stdio.eprintln("scoot: could not read config file `${path}`: ${why}; using the defaults") }
+            scoot.options.Options {}
+        }
+        Refused { why } => {
+            std.sys.Stdio.eprintln("scoot: could not use config file `${path}`: ${why}; using the defaults")
+            scoot.options.Options {}
+        }
+    }
+}
+
+/// What a reload came to.
+priv struct Report { applied: Vec<str> = [], refused: Vec<str> = [] }
+
+priv fn Report.did(mut r: Report, changed: bool, key: str) -> bool {
+    if changed { r.applied.push(key.clone()) }
+    changed
+}
+
+/// Takes the settings the session begins with.
+pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<str>) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+    s.path = path.clone()
+    for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
+    for l in o.later { std.sys.Stdio.eprintln("scoot: config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
+    s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { std.sys.Stdio.eprintln("scoot: the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
+    let first = std.mem.replace(mut o.autostart, [])
+    let _ = s.take_options(move o)
+    for a in first { s.perform(a, 0) }
+    s.options.autostart = first
+}
+
+/// Puts the settings to use and says which were not what they are now.
+priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Report needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+    let r = Report {}
+    let was = std.mem.replace(mut s.options, scoot.options.Options {})
+    // The layout has the last word on what it can use.
+    let had = s.world.layout_now()
+    s.world.set_layout(o.layout.clone())
+    let has = s.world.layout_now()
+    let _ = r.did(has.gap != had.gap, "layout.gap")
+    let _ = r.did(has.column_widths != had.column_widths, "layout.column_widths")
+    let _ = r.did(has.default_column_width != had.default_column_width, "layout.default_column_width")
+    let _ = r.did(o.look.ring != was.look.ring, "appearance.focus_ring_width")
+    let _ = r.did(o.look.ring_idle != was.look.ring_idle, "appearance.focus_ring_inactive_width")
+    let _ = r.did(o.look.active != was.look.active, "appearance.focus_ring_active_color")
+    let _ = r.did(o.look.idle != was.look.idle, "appearance.focus_ring_inactive_color")
+    let _ = r.did(o.look.background != was.look.background, "appearance.background_color")
+    s.world.set_look(o.look)
+    s.take_outputs(was, o, mut r)
+    s.take_autostart(was, mut o, mut r)
+    let _ = r.did(o.rules.auto != was.rules.auto, "floating.auto")
+    let _ = r.did(o.rules.all != was.rules.all, "window_rule")
+    for x in o.skipped_rules { r.refused.push("${x}: skipped as unusable") }
+    s.world.set_rules(o.rules)
+    s.take_binds(o, mut r)
+    if r.did(o.reduce_transparency != was.reduce_transparency, "accessibility.reduce-transparency") { s.desk.publish(.Accessibility, .Accessibility { reduce_transparency: o.reduce_transparency }) }
+    let _ = r.did(o.toasts != was.toasts, "toast")
+    s.toasts = o.toasts
+    if r.did(o.step != was.step, "scroll.step") { s.hands.rest() }
+    s.artist.forgive()
+    if o.bad_scope is .Some(name) {
+        o.scope = was.scope
+        r.refused.push("switcher.scope (`${name}` is not one of all, workspace or output; kept ${was.scope.name()})")
+    } else { let _ = r.did(o.scope != was.scope, "switcher.scope") }
+    let _ = r.did(o.switcher != was.switcher, "switcher.command")
+    let _ = r.did(o.lock != was.lock, "lock.command")
+    let _ = r.did(o.idle != was.idle, "lock.idle_timeout")
+    if o.shortcuts != was.shortcuts || o.bad_shortcuts != was.bad_shortcuts {
+        r.applied.push("global_shortcuts")
+        for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }
+        s.desk.publish(.GlobalShortcut, .ShortcutsChanged)
+    }
+    // Back to what this scoot does anyway.
+    for l in was.later { if !o.later.any({ x => x.key == l.key }) { r.applied.push(l.key.clone()) } }
+    for l in o.later { if !was.later.contains(l) { r.refused.push("${l.key} (this scoot cannot do it yet)") } }
+    s.options = o
+    r
+}
+
+/// The keys the config gives a shortcut.
+priv fn grab_of(keys: str) -> Option<scoot.shortcut.Grab> needs { scoot.keys.Xkb } {
+    if keys.trim().is_empty() || keys.trim() == "none" { return .None }
+    try { scoot.keys.grab(ipc.KeyCombo.parse(keys)?) } catch { ipc.Wrong { .. } => .None }
+}
+
+fn Server.config_grab(s: Server, app: str, name: str) -> Option<scoot.shortcut.Grab> needs { scoot.keys.Xkb } {
+    for x in s.options.shortcuts { if x.app == app && x.name == name { return grab_of(x.keys) } }
+    .None
+}
+
+/// The scale the config gives an output.
+fn scale_in(o: scoot.options.Options, name: str) -> i64 {
+    for x in o.outputs { if x.name == name && x.scale is .Some(k) { return k } }
+    o.scale
+}
+
+priv fn Server.take_outputs(mut s: Server, was: scoot.options.Options, o: scoot.options.Options, mut r: Report) {
+    let _ = r.did(o.scale != was.scale, "output.scale")
+    let names: Vec<str> = []
+    for x in was.outputs { names.push(x.name.clone()) }
+    for x in o.outputs { if !names.contains(x.name) { names.push(x.name.clone()) } }
+    names.sort()
+    let blank = scoot.options.Output { name: "" }
+    let listed = false
+    for name in names {
+        let old = was.outputs.find_index({ x => x.name == name })
+        let new = o.outputs.find_index({ x => x.name == name })
+        let a = if old is .Some(i) { was.outputs[i].clone() } else { blank.clone() }
+        let b = if new is .Some(i) { o.outputs[i].clone() } else { blank.clone() }
+        if r.did(a.scale != b.scale, "outputs.${name}.scale") && name == "headless" { listed = true }
+        if a.mode != b.mode { r.refused.push("outputs.${name}.mode (this scoot cannot change an output's size yet)") }
+        if a.position != b.position { r.refused.push("outputs.${name}.position (this scoot has one output so far)") }
+    }
+    // What was asked for over the socket holds until the file is read again.
+    let to = scale_in(o, "headless")
+    if s.asked_scale is .Some(k) && k != to && !listed { r.applied.push("outputs.headless.scale") }
+    s.asked_scale = .None
+    s.world.set_scale(to)
+}
+
+/// Only commands that were not in the file before are run.
+priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+    let before = was.autostart.clone()
+    let (kept, late): (Vec<ipc.Action>, Vec<str>) = ([], [])
+    let ran = false
+    for a in o.autostart {
+        if before.find_index({ x => x == a }) is .Some(i) {
+            let _ = before.try_remove(i)
+        } else if a is .Spawn { command } {
+            let why = s.start(command)
+            if !why.is_empty() { late.push("autostart.commands (${scoot.bind.written(a)} failed to start; still pending, retried on the next reload)"); continue }
+            ran = true
+        } else { late.push("autostart.commands (${scoot.bind.written(a)} is not a spawn entry; only new spawn entries run on reload)") }
+        kept.push(a.clone())
+    }
+    let _ = r.did(ran, "autostart.commands")
+    for x in late { r.refused.push(x.clone()) }
+    o.autostart = kept
+}
+
+priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report) needs { scoot.keys.Xkb, std.sys.Stdio } {
+    let new = scoot.bind.Table.built_in() catch { scoot.bind.Refused { .. } => scoot.bind.Table.empty() }
+    let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
+    new.apply(o.binds, mut skipped, mut notes)
+    for x in skipped { std.sys.Stdio.eprintln("scoot: config: [binds] ${x.bind} is skipped: ${x.reason}") }
+    for x in notes { std.sys.Stdio.eprintln("scoot: config: ${x}") }
+    if !r.did(!new.same(s.binds) || skipped != s.skipped, "binds") { return }
+    s.binds = new
+    s.skipped = skipped
+    s.hands.rest()
+}
+
+/// Reads the config again. A file that cannot be used changes nothing.
+fn Server.reload(mut s: Server) -> ipc.Response needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
+    let .Some(path) = s.path.clone() else {
+        s.remark("Reload failed: no config file could be resolved")
+        fail no("refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config")
+    }
+    let o = try { read_options(path)? } catch {
+        std.os.Errno { code } => fail s.unread(path, "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})")
+        Refused { why } => fail s.unread(path, why)
+    }
+    for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }
+    let r = s.take_options(move o)
+    s.world.settle()
+    if r.refused.len() > 0 { s.remark("Reload: ${r.refused[0]}") }
+    .Reloaded(ipc.Reloaded { applied: r.applied, refused: r.refused })
+}
+
+priv fn Server.unread(mut s: Server, path: str, why: str) -> Refused needs { std.sys.Stdio, scootkit.sys.Sys } {
+    let all = "could not reload config file `${path}`: ${why}; keeping the running config"
+    std.sys.Stdio.eprintln("scoot: ${all}")
+    s.remark("Reload failed: ${all}")
+    Refused { why: all }
+}
+
+/// A toast about a reload.
+fn Server.remark(mut s: Server, line: str) needs { scootkit.sys.Sys } {
+    if !s.toasts.allows("reload") { return }
+    let toast = s.toasts.compose("reload", .Some(line.clone()), .None, .None, false) catch { scoot.toast.Refused { .. } => return }
+    s.desk.publish(.Toast, .Toast(toast))
+}
+
+/// Where a look's own settings would be; this scoot reads none yet.
+fn has_look() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let base = std.os.env("SCOOT_LOOK_STATE") ?? ""
+    if base.is_empty() {
+        let state = std.os.env("XDG_STATE_HOME") ?? ""
+        base = if state.is_empty() { "${std.os.env("HOME") ?? ""}/.local/state/scoot" } else { "${state}/scoot" }
+    }
+    std.sys.Fs.exists("${base}/look/scoot.toml") ?? false
+}

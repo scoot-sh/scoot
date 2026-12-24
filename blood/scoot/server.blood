@@ -33,6 +33,19 @@ pub struct Server {
     priv told: Vec<str> = []
     pub toasts: scoot.toast.Settings = scoot.toast.Settings {}
     pub shortcuts: scoot.shortcut.Book = scoot.shortcut.Book.new()
+    // From the config.
+    priv options: scoot.options.Options = scoot.options.Options {}
+    priv path: Option<str> = .None
+    priv binds: scoot.bind.Table = scoot.bind.Table.empty()
+    priv skipped: Vec<ipc.SkippedBind> = []
+    /// The scale the socket asked for, until the next reload.
+    priv asked_scale: Option<i64> = .None
+    priv hands: Hands = Hands.new()
+    priv cycle: scoot.switcher.Cycle = scoot.switcher.Cycle.new()
+    /// The program that draws the switcher.
+    priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()
+    /// The locker started last, and when.
+    priv locker: Option<(i32, u64)> = .None
     pub quit: bool = false
 }
 
@@ -76,13 +89,17 @@ pub enum Source {
     Still
     /// Descriptors ran out: try the listener again.
     Again
+    /// A held key does its thing again.
+    Repeat
+    /// The switcher shows itself, or gives up.
+    Cycle
     /// Commands that end are let go of now and then.
     Reap
 }
 
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `stop` can be read.
-pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
@@ -98,12 +115,20 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
             .Door => s.desk.accept()
             .Caller(id) => s.desk.hear(id)
-            .Frame | .Still | .Again | .Reap => {}
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Reap => {}
         }
     }
-    while turn.due(std.perf.now_ns()) is .Some(who) { if who is .Reap { reap(mut s.children) } }
+    while turn.due(std.perf.now_ns()) is .Some(who) {
+        match who {
+            .Reap => reap(mut s.children)
+            .Repeat => s.go_on()
+            .Cycle => s.ring_cycle()
+            _ => {}
+        }
+    }
     // Requests after what clients said, so an answer is of the newest state.
     s.world.settle()
+    s.mind_cycle()
     s.serve()
     s.tick()
     stopped
@@ -118,6 +143,8 @@ priv fn Server.watch(s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32,
     if s.world.changed || s.world.ticking { turn.wake(.Frame, s.drawn_ns + FRAME_NS) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
     turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
+    if s.hands.due() is .Some(at) { turn.wake(.Repeat, at) }
+    if s.cycle.due is .Some(at) { turn.wake(.Cycle, at) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 

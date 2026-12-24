@@ -2,7 +2,7 @@
 namespace scoot
 
 const USAGE: str = """
-    usage: scoot --headless [--width N] [--height N] [--socket PATH] [-- COMMAND...]
+    usage: scoot --headless [--width N] [--height N] [--socket PATH] [--config PATH] [-- COMMAND...]
 
     Runs a Wayland compositor without a screen. Clients find it at
     $$XDG_RUNTIME_DIR/wayland-N, the first N that is free; `scoot msg` talks to it at
@@ -10,11 +10,12 @@ const USAGE: str = """
 
       --width N     1 to 65535 pixels (default 1600)
       --height N    1 to 65535 pixels (default 1000)
+      --config PATH the settings, instead of $$XDG_CONFIG_HOME/scoot/config.toml
       -- COMMAND    run once it is up, with WAYLAND_DISPLAY set
 
     """
 
-struct Options { width: u64 = 1600, height: u64 = 1000, socket: str = "", command: Vec<str> = [] }
+struct Options { width: u64 = 1600, height: u64 = 1000, socket: str = "", config: str = "", command: Vec<str> = [] }
 
 struct Wrong { why: str }
 
@@ -35,6 +36,10 @@ fn options(args: [str]) -> Options fails { Wrong } {
             "--socket" => {
                 if value.is_empty() { fail Wrong { why: "--socket needs a path" } }
                 o.socket = value
+            }
+            "--config" => {
+                if value.is_empty() { fail Wrong { why: "--config needs a path" } }
+                o.config = value
             }
             _ => fail Wrong { why: "unknown option ${args[i]}" }
         }
@@ -100,6 +105,7 @@ fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, std.os
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
+    let settings = server.first_options(o.config)?
     let stop = sys.stop_signals()?
     let front = display(dir)?
     let desk = try { desk.Desk.open(socket)? } catch {
@@ -111,6 +117,7 @@ fn run(o: Options) needs { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, std.os
     let told: Vec<str> = ["WAYLAND_DISPLAY=${front.name}", "SCOOT_SOCKET=${socket}"]
     let s = server.Server.open(front.listener, move desk, move told, o.width.to_i64(), o.height.to_i64())?
     std.sys.Stdio.eprintln("scoot: WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
+    s.begin(move settings, if o.config.is_empty() { server.config_path() } else { .Some(o.config.clone()) })
     if o.command.len() > 0 {
         let why = s.start(o.command)
         if !why.is_empty() { std.sys.Stdio.eprintln("scoot: ${why}") }

@@ -163,6 +163,8 @@ pub struct World {
     pub width: i64
     pub height: i64
     pub scale: i64 = WHOLE
+    pub look: Look = Look {}
+    priv rules: scoot.rules.Rules = scoot.rules.Rules {}
     pub powered: bool = true
     pub clients: Vec<Client> = []
     // Each in the order of its ids.

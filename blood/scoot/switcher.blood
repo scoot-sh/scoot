@@ -1,0 +1,134 @@
+/// The window switcher: which windows it goes through, which is chosen, when
+/// it is seen and when it is over. Drawing it is another program's part.
+namespace scoot.switcher
+
+const MOST: u64 = 64
+/// A quick tap changes windows without showing anything.
+const SHOW_NS: u64 = 130_000_000
+/// Opened over the socket, it closes when nobody asks for more.
+const IDLE_NS: u64 = 10_000_000_000
+
+@derive(Copy, Eq)
+pub enum By {
+    /// Open for as long as one of these modifiers is held.
+    Keys { hold: u32 }
+    Socket
+}
+
+pub struct Cycle {
+    /// By id, the last used first; empty while it is closed.
+    pub windows: Vec<u64> = []
+    pub chosen: u64 = 0
+    /// Counts the times it was opened.
+    pub turn: u64 = 0
+    pub visible: bool = false
+    pub by: By = .Socket
+    /// When it shows itself, or gives up.
+    pub due: Option<u64> = .None
+}
+
+pub fn Cycle.new() -> Cycle { Cycle {} }
+
+pub fn Cycle.is_open(c: Cycle) -> bool { !c.windows.is_empty() }
+
+pub fn Cycle.id(c: Cycle) -> Option<u64> { if c.is_open() { .Some(c.windows[c.chosen]) } else { .None } }
+
+/// Opens on the window before the one in use; false when there is none.
+pub fn Cycle.open(mut c: Cycle, all: [u64], focused: Option<u64>, next: bool, by: By, now: u64) -> bool {
+    c.windows.clear()
+    for id in all { if c.windows.len() < MOST { c.windows.push(id) } }
+    if c.windows.is_empty() { return false }
+    c.chosen = if !next { c.windows.len() - 1 } else if c.windows.len() > 1 && focused == .Some(c.windows[0]) { 1 } else { 0 }
+    c.turn += 1
+    c.by = by
+    c.visible = by is .Socket
+    c.due = .Some(now + (if c.visible { IDLE_NS } else { SHOW_NS }))
+    true
+}
+
+pub fn Cycle.step(mut c: Cycle, next: bool, by: By, now: u64) {
+    if !c.is_open() { return }
+    let n = c.windows.len()
+    c.chosen = (c.chosen + (if next { 1 } else { n - 1 })) % n
+    if by is .Socket {
+        c.visible = true
+        c.due = .Some(now + IDLE_NS)
+    } else if c.visible { c.due = .None }
+    c.by = by
+}
+
+pub fn Cycle.choose(mut c: Cycle, id: u64) -> bool {
+    let .Some(i) = c.windows.find_index({ x => x == id }) else { return false }
+    c.chosen = i
+    true
+}
+
+/// A window is gone. True when it was one of these; there may be none left.
+pub fn Cycle.lose(mut c: Cycle, id: u64) -> bool {
+    let .Some(i) = c.windows.find_index({ x => x == id }) else { return false }
+    let _ = c.windows.try_remove(i)
+    if c.windows.is_empty() { c.shut(); return true }
+    if i < c.chosen { c.chosen -= 1 }
+    c.chosen = std.num.min(c.chosen, c.windows.len() - 1)
+    true
+}
+
+/// Closes it and says which window was chosen.
+pub fn Cycle.close(mut c: Cycle) -> Option<u64> {
+    let id = c.id()
+    c.shut()
+    id
+}
+
+priv fn Cycle.shut(mut c: Cycle) {
+    c.windows.clear()
+    c.chosen = 0
+    c.visible = false
+    c.due = .None
+}
+
+/// Its time came: true when it is to be seen now, false when it is over.
+pub fn Cycle.ring(mut c: Cycle) -> bool {
+    c.due = .None
+    if c.by is .Socket { return false }
+    c.visible = true
+    true
+}
+
+/// Whether the keys that opened it were let go.
+pub fn Cycle.released(c: Cycle, mods: u32) -> bool { c.is_open() && c.by is .Keys { hold } && mods & hold == 0 }
+
+/// What a key means while it is open.
+@derive(Copy, Eq, Show)
+pub enum Press { Step { next: bool }, Commit, Cancel, Modifier, Other }
+
+pub fn press(symbol: u32, shift: bool) -> Press {
+    match symbol {
+        0xff09 | 0xfe20 => .Step { next: !shift }
+        0xff53 | 0xff54 | 0xff98 | 0xff99 => .Step { next: true }
+        0xff51 | 0xff52 | 0xff96 | 0xff97 => .Step { next: false }
+        0xff0d | 0xff8d => .Commit
+        0xff1b => .Cancel
+        _ => if symbol >= 0xffe1 && symbol <= 0xffee || symbol >= 0xfe01 && symbol <= 0xfe13 || symbol == 0xff7e || symbol == 0xff7f { .Modifier } else { .Other }
+    }
+}
+
+/// When to start the program that draws it. One that keeps ending at once is
+/// left alone until the next reload.
+pub struct Artist { pub pid: i32 = 0, priv started: Option<u64> = .None, priv early: u32 = 0 }
+
+pub fn Artist.new() -> Artist { Artist {} }
+
+/// The config was read anew: it may be another program now.
+pub fn Artist.forgive(mut a: Artist) { a.early = 0 }
+
+pub fn Artist.wanted(mut a: Artist, running: bool, now: u64) -> bool {
+    if a.pid != 0 {
+        if running { return false }
+        a.pid = 0
+        a.early = if a.started is .Some(at) && now.saturating_sub(at) < 10_000_000_000 { a.early + 1 } else { 0 }
+    }
+    if a.early >= 3 || a.started is .Some(at) && now.saturating_sub(at) < 2_000_000_000 { return false }
+    a.started = .Some(now)
+    true
+}

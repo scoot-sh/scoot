@@ -1,0 +1,58 @@
+/// The config file: what is taken, what is noted, what is refused.
+namespace scoot.options
+
+priv fn refusal(text: str) -> str { try { let _ = parse(std.bytes.of_str(text))?; "" } catch { Refused { why } => why } }
+
+test "an empty file is the defaults" {
+    let o = parse(b"")?
+    assert o.look == scoot.world.Look {} && o.layout.gap == 12 && o.scale == 120 && o.rules.auto && o.step == 60.0
+    assert o.notes.is_empty() && o.later.is_empty() && o.lock.len() == 1 && o.switcher.len() == 2
+}
+
+test "settings are read, and brought into range with a note" {
+    let o = parse(b"[layout]\ngap = 8\n[appearance]\nfocus_ring_width = 9\nfocus_ring_active_color = \"#ff000080\"\nbackground_color = \"#10203040\"\n[output]\nscale = 1.33\n[scroll]\nstep = 0.5\n[lock]\ncommand = \"a  b\"\nidle_timeout = 100000\n")?
+    assert o.layout.gap == 8 && o.look.ring == 4 && o.look.active == 0x8080_0000 && o.look.background == 0xff04_080c
+    assert o.scale == 160 && o.step == 1.0 && o.lock.len() == 2 && o.lock[1] == "b" && o.idle == 86_400
+    assert o.notes.len() == 3
+}
+
+test "nothing is ignored in silence" {
+    let o = parse(b"[appearance]\ncorner_radius = 12\ncursor_size = 1\n[animation]\nenabled = true\nduration_ms = 150\n[wallpaper]\nimage = \"x\"\n")?
+    let keys: Vec<str> = []
+    for l in o.later { keys.push(l.key.clone()) }
+    // What asks for the usual asks for nothing.
+    assert scootctl.joined(keys, " ") == "appearance.corner_radius appearance.cursor_size animation.enabled wallpaper.image"
+    assert o.later[1].value == "4" && o.notes.len() == 1
+}
+
+test "what is wrong refuses the file and says where" {
+    assert refusal("[laoyut]") == "unknown field `laoyut`" && refusal("[layout]\ngab = 1") == "unknown field `layout.gab`"
+    assert refusal("[layout]\ngap = \"5\"") == "`layout.gap` takes a whole number, not \"5\""
+    assert refusal("[[outputs]]\nscale = 2.0") == "missing field `name` in [[outputs]] #1"
+    assert refusal("a = ").starts_with("line 1, column ")
+    assert refusal("[animation]\nduration_ms = -1") != "" && refusal("[appearance]\ncursor_size = -1") == "" && refusal("[appearance]\ncursor_size = 5000000000") != ""
+}
+
+test "colors" {
+    assert color("#6ba6fa") == .Some(0xff6b_a6fa) && color("#6BA6FAff") == .Some(0xff6b_a6fa) && color("#ffffff00") == .Some(0)
+    for bad in ["", "#", "red", "#12345", "#1234567", "#12345g", "6ba6fa0", "#é2345"] { assert color(bad) is .None }
+    assert hex(0xff6b_a6fa) == "#6ba6fa" && hex(0xff00_0009) == "#000009"
+}
+
+test "no damage to a file does more than refuse it" {
+    let good = std.bytes.of_str("[layout]\ngap = 8\ncolumn_widths = [0.5, 1]\n[appearance]\nfocus_ring_active_color = \"#ff0000\"\ncursor_size = 20\n[[outputs]]\nname = \"a\"\nscale = 1.5\nposition = [1, 2]\nmode = \"5x6\"\n[[window_rule]]\nmatch_title = \"*x\"\nsize = [3, 4]\n[binds]\n\"super+x\" = { action = \"close\", repeat = true }\n[toast]\nduration = 900\n[lock]\nidle_timeout = 5\n")
+    verify.property(seed: 8, trials: 20_000) { mut t =>
+        let text = good.clone()
+        for _ in 0..1 + t.pick(4) {
+            let i = t.pick(text.len())
+            match t.pick(3) {
+                0 => { text[i] = t.pick(256).to_u8() }
+                1 => { let _ = text.try_remove(i) }
+                _ => { text[i] = std.bytes.of_str("[]{}=\",.#\n -9e")[t.pick(14)] }
+            }
+        }
+        let o = parse(text) catch { Refused { why } => return !why.is_empty() }
+        // Whatever it says, it can be used.
+        o.look.ring >= 0 && o.look.ring <= 5000 && o.scale >= 60 && o.scale <= 480 && o.step >= 1.0 && o.lock.len() > 0 && o.idle <= 86_400
+    }
+}

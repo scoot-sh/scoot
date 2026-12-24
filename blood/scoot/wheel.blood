@@ -1,0 +1,28 @@
+/// Turning scrolling into steps for the keys that are bound to it.
+namespace scoot.wheel
+
+/// A pause that long starts a step over.
+const REST_NS: u64 = 300_000_000
+/// However far one event goes.
+const MOST: i64 = 8
+
+/// What is left over of each axis: across, then down. A wheel counts in
+/// 120ths of a click, anything else in pixels.
+pub struct Wheel { priv left: [f64; 2] = [0.0, 0.0], priv clicks: [bool; 2] = [false, false], priv last: [u64; 2] = [0, 0] }
+
+pub fn Wheel.new() -> Wheel { Wheel {} }
+
+pub fn Wheel.rest(mut w: Wheel, axis: u64) { w.left[axis] = 0.0 }
+
+/// How many steps of `step` this makes with what was left. Turning back
+/// starts anew; an action that happens `once` has one step an event.
+pub fn Wheel.turn(mut w: Wheel, axis: u64, by: f64, clicks: bool, step: f64, once: bool, now: u64) -> i64 {
+    if !by.is_finite() || by == 0.0 { return 0 }
+    if now.saturating_sub(w.last[axis]) > REST_NS || w.clicks[axis] != clicks || w.left[axis] * by < 0.0 { w.left[axis] = 0.0 }
+    w.last[axis] = now
+    w.clicks[axis] = clicks
+    let all = w.left[axis] + by
+    let whole = std.f64.floor(std.f64.abs(all) / step)
+    w.left[axis] = all - whole * step * (if all < 0.0 { -1.0 } else { 1.0 })
+    std.num.min(std.f64.to_i64(std.num.min(whole, 1.0e6)), if once { 1 } else { MOST })
+}

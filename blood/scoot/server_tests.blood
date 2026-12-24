@@ -12,14 +12,14 @@ priv fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, 
     House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.sealed(b"x")?, dir }
 }
 
-priv fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+fn House.run(mut h: House) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
     for _ in 0..5 {
         h.server.drawn_ns = 0
         let _ = h.server.turn(mut h.turn, h.ready)
     }
 }
 
-priv fn House.close(move h: House) needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } {
+fn House.close(move h: House) needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } {
     h.server.close()
     scoot.sys.close(h.ready)
     std.sys.Fs.remove_tree(h.dir) ?? ()
@@ -29,7 +29,7 @@ priv fn House.close(move h: House) needs { scoot.sys.Sys, std.os.Libc, std.sys.F
 priv fn open_files() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/proc/self/fd")?.len() } catch { std.sys.IoError { .. } => 0 } }
 
 /// The client's end of a socket whose other end the server has.
-priv fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+fn House.call(mut h: House) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
     let (ours, theirs) = scoot.sys.pair()?
     let _ = h.server.take(theirs)
     ours
@@ -74,7 +74,7 @@ priv fn pool(color: u32) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std
 }
 
 /// A window that is up: the client's socket and its pool.
-priv fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn House.guest(mut h: House, color: u32) -> (i32, i32) needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
     let fd = h.call()?
     let file = pool(color)?
     let s = script()
@@ -116,7 +116,7 @@ priv fn heard(fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
 }
 
 /// Nothing of anyone is left, and the next client is served as ever.
-priv fn House.is_clean(mut h: House, before: u64) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn House.is_clean(mut h: House, before: u64) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
     h.run()
     let why = scoot.world.fault(h.server.world)
     if !why.is_empty() { return why }
@@ -345,7 +345,7 @@ test "a client that wants every pool there is leaves some for others" {
 }
 
 /// One line to the control socket, and the answer.
-priv fn House.asks(mut h: House, line: str) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn House.asks(mut h: House, line: str) -> str needs { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } fails { std.os.Errno } {
     let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/ipc")?)
     let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
     let m = scoot.sys.Message.new()
