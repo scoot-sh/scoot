@@ -1,8 +1,8 @@
 # Sourced by the lock's scripts: a headless scoot of their own, in folders of
 # their own. Nothing here may reach the session of who runs it.
 # SCOOT names another compositor than the Rust one, which is still who asks.
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 S=${SCOOT:-$HOME/bar-rust-target/release/scoot}
-FONT=${FONT:-/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf}
 
 # session WIDTH HEIGHT OUTPUTS
 session() {
@@ -21,6 +21,9 @@ session() {
   export WAYLAND_DISPLAY
   mine || exit 9
 }
+
+# there PROGRAM...: two that cannot start look the same, and prove nothing.
+there() { local p; for p in "$@"; do [ -x "$p" ] || { echo "no program $p: not run" >&2; exit 9; }; done; }
 
 # Asked before every start of a locker: is this the private session?
 mine() {

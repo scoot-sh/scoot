@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""wear-plants.py BLOOD_DIR [TEXT]: puts one bug after the other into a COPY of
-blood/ and sees whether the tests of that package notice. Run with blood on PATH.
-Every bug is built from nothing: Blood 0.0.22 may give back old code when an edit
-only swaps two things, which would hide a bug or keep the one before it."""
-import os, shutil, subprocess, sys, tempfile
-top = os.path.abspath(sys.argv[1]); only = sys.argv[2] if len(sys.argv) > 2 else ''
+"""wear-plants.py BLOOD_DIR [TEXT]: puts each bug into a copy of blood/ of its own
+and sees whether the tests of that package notice. Run with blood on PATH. JOBS says
+how many at once, ROOM where their copies go. Every bug is built from nothing, by
+scripts/blood-fresh, and every package once without one."""
+import concurrent.futures, os, shutil, subprocess, sys, tempfile
+top = os.path.abspath(sys.argv[1]); FRESH = os.environ.get('FRESH') or top + '/../scripts/blood-fresh'; only = sys.argv[2] if len(sys.argv) > 2 else ''
 C, L, G, B = 'scootctl/looks/', 'scoot-look/', 'scootlaunch/looks/', 'scootbar/'
 PLANTS = [
   (C + 'parcel.blood', 'members.len() > 4 * MOST_FILES', 'members.len() > 4000 * MOST_FILES', 'no room is kept for folders: a flood of them'),
@@ -30,6 +30,12 @@ PLANTS = [
   (B + 'fade.blood', 'dim: w.color(4), urgent: w.color(5)', 'dim: w.color(5), urgent: w.color(4)', 'two colors change places while they fade'),
   (B + 'worn.blood', 'options.retain { o => o.key != option && o.key != drawn }', 'options.retain { o => o.key != option }', "the built-in bar's drawing stays beside a look's glyph"),
   (B + 'worn.blood', 'has(root, key) || has(root, "${key}-path") || has(root, "${key}-image")', 'has(root, key)', "a look's glyph joins the user's picture"),
+  (B + 'modules.blood', '    m.volume.settings = c.volume.clone()\n', '', "the sound keeps the last look's icon"),
+  (B + 'modules.blood', '    m.look_at_scripts(c)\n}\n\npriv fn Modules.runs', '    m.open(c)\n}\n\npriv fn Modules.runs', 'a look starts the modules anew'),
+  (B + 'sheet_paint.blood', '(below >> (k * 8).to_u32() & 0xff) * (255 - card[3])', '(below >> (k * 8).to_u32() & 0xff) * 0', 'the shadow is cut out of the corners'),
+  (B + 'pops.blood', 'o.left != was.left || o.anchor.y', 'o.anchor.y', 'a popup stays when the bar moves along its surface'),
+  (B + 'pops.blood', '|| o.anchor.y != was.anchor.y ||', '||', 'a popup stays when the bar moves down its surface'),
+  (B + 'screen.blood', 'o.width > 0 && [height, ends] != o.asked', 'o.width > 0 && height != o.asked[0]', 'a popup does not wait for a bar that gets narrower'),
   ('scootkit/timing.blood', 't.kind != .None && t.ms > 0', 't.kind != .None', 'motion of no length'),
   ('scootkit/timing.blood', 'elapsed >= t.ms.to_u64()', 'elapsed > t.ms.to_u64()', 'motion is over one step late'),
   (G + 'model.blood', 'if k == 0 { card } else if k <= card { k - 1 } else { k }', 'if k == 0 { card } else if k < card { k - 1 } else { k }', 'a wallpaper is offered twice and one not at all'),
@@ -44,21 +50,36 @@ PLANTS = [
   (G + 'behind.blood', '|| name.contains("/")', '', 'a picture outside the folder is shown'),
   (G + 'inks.blood', 'std.num.clamp(floor, FROSTED, 255)', 'FROSTED', 'the pane lets through more than words can stand'),
 ]
-caught = lived = unfit = 0
-for path, old, new, what, *more in PLANTS:
-    if only not in path + ' ' + what: continue
-    p = f'{top}/{path}'; was = open(p).read()
-    if was.count(old) < 1: print(f'gone    {path}: {what}'); unfit += 1; continue
-    try:
-        open(p, 'w').write(was.replace(old, new, 1))
-        new_home = tempfile.mkdtemp(prefix='plant-', dir=os.path.dirname(top)); clean = dict(os.environ, HOME=new_home, BLOOD_DB=new_home + '/db')
-        subprocess.run(['blood', 'pkg', 'fetch'], cwd=top, env=clean, capture_output=True)
-        r = subprocess.run(['blood', 'test', '.', '--timeout', '30'], cwd=f'{top}/{path.split("/")[0]}', env=clean, capture_output=True, text=True, timeout=900); said = r.stdout + r.stderr
-    finally: open(p, 'w').write(was); shutil.rmtree(new_home, ignore_errors=True)
-    lines = said.splitlines(); by = [l.split(' (depth')[0] for l, n in zip(lines, lines[1:]) if n.startswith('  fail')]
-    if 'refused=0' not in said and not by: unfit += 1; print(f'unfit   {path}: {what}\n' + '\n'.join(l for l in lines if 'refused' in l)[:400])
-    elif by: caught += 1; print(f'caught  {path}: {what} -- {by[0]}')
-    elif r.returncode: caught += 1; print(f'caught  {path}: {what} (hangs or dies)')
-    else: lived += 1; print(f'LIVED   {path}: {what}')
-    sys.stdout.flush()
-print(f'{caught} caught, {lived} lived, {unfit} do not fit')
+
+def plant(p):
+    path, old, new, what = p
+    package = path.split('/')[0]
+    # Short, as sockets of the tests lie in there: their paths end at 107 bytes.
+    with tempfile.TemporaryDirectory(prefix='p', dir=os.environ.get('ROOM')) as room:
+        shutil.copytree(top, room + '/blood', ignore=shutil.ignore_patterns('.blood'))
+        name = f'{room}/blood/{path}'; was = open(name).read()
+        if was.count(old) < 1: return 'gone', what, path
+        open(name, 'w').write(was.replace(old, new, 1))
+        try: r = subprocess.run([FRESH, 'blood', 'test', '.', '--timeout', '30'], cwd=f'{room}/blood/{package}', env=dict(os.environ, TMPDIR=os.environ.get('ROOM') or '/tmp'), capture_output=True, text=True, timeout=1500)
+        except subprocess.TimeoutExpired: return 'caught', what, 'hangs'
+    said = r.stdout + r.stderr; lines = said.splitlines()
+    by = [l.split(' (depth')[0] for l, n in zip(lines, lines[1:]) if n.startswith('  fail')]
+    by = [b for b in by if b not in fails.get(package, [])]
+    if not old and by: return 'BROKEN', package, by
+    if by: return 'caught', what, by[0]
+    if 'refused=0' not in said: return 'unfit', what, '\n'.join(l for l in lines if 'refused' in l)[:400]
+    return ('caught', what, 'hangs or dies') if r.returncode else ('LIVED', what, path)
+
+
+# A test that fails without a bug, too, sees none.
+fails = {}
+todo = [p for p in PLANTS if only in p[0] + ' ' + p[3]]
+clean = {p[0].split('/')[0]: (p[0], '', '', 'no bug') for p in todo}
+with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('JOBS', '1'))) as pool:
+    for package, (end, _, by) in zip(clean, list(pool.map(plant, clean.values()))):
+        if end == 'BROKEN': fails[package] = by
+        print(f"{'passes' if end == 'LIVED' else end}  {package} without a bug{'' if end == 'LIVED' else ': ' + str(by)}", flush=True)
+    ends = []
+    for p, (end, what, by) in zip(todo, pool.map(plant, todo)):
+        ends.append(end); print(f'{end:7} {p[0]}: {what} -- {by}', flush=True)
+print(f"{ends.count('caught')} caught, {ends.count('LIVED')} lived, {len(ends) - ends.count('caught') - ends.count('LIVED')} do not fit")

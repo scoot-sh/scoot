@@ -42,6 +42,7 @@ pub fn Bar.dress(mut b: Bar, n: u64) {
     let stand = b.screens[n].stand
     let layer = b.screens[n].layer
     let beyond = b.screens[n].beyond(b.config.look)
+    b.screens[n].ask(stand.height + beyond.top + beyond.bottom, stand.margin[1] + stand.margin[3] - beyond.left - beyond.right)
     // Its edge, left and right.
     b.link.wire.begin(layer, 1)
     b.link.wire.uint((if stand.bottom { 2 } else { 1 }) | 4 | 8)
@@ -81,6 +82,7 @@ pub fn Bar.unsurface(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys }
     b.screens[n].fraction = 0
     b.screens[n].preferred = 0
     b.screens[n].width = 0
+    b.screens[n].waits = false
     b.screens[n].clicks.clear()
     b.screens[n].solid.clear()
     b.screens[n].seen = scootbar.screen.Shown {}

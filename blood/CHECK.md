@@ -50,3 +50,17 @@ new `BLOOD_DB` and an empty `HOME`.
 On the same day a settings file that was a link to `/dev/zero` made the Rust compositor read until
 the VM had no memory left (Blood refuses the file). Run such tests under `ulimit -v` or
 `systemd-run --user -p MemoryMax=2G`: others work on the same machine.
+
+## Typing at a running lock screen
+
+Run by the lead on `0670d2d5e`, built from nothing, with pretended checkers and made-up
+passwords; neither PAM nor a real session was used.
+
+- `lock-parity.sh`: 85 pictures. 84 are the same. The other one was taken against a Rust
+  program from before the screen reader's key; with a new one `reader` is the same too, but for
+  the words about two faults in `lock.toml`. `picture` and `tornlook` differ in such words as well.
+- `lock-faults.sh`, with either checker: all hold. The session stays shut when the checker or the
+  locker is killed, and no password is seen in a log, a command line or by another program.
+- `lock-auto.sh`: the two compositors lock and open alike.
+- These scripts compared programs that were not there, and `lock-auto.sh` called that "same".
+  They now refuse to run (`there` in `lock-session.sh`). Build `lock-probe-rust` anew first.

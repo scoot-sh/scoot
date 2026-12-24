@@ -26,10 +26,10 @@ if c.page.u32(60) != 1 || n == 0
 if n == 0
 >>>>
 <<<< tty.blood
-for i in 0..t.heads.len() { t.heads[i].monitor.sleep() }
-                t.seat.settle()
+                    t.heads[i].monitor.sleep()
+                    t.heads[i].reckon()
 ====
-t.seat.settle()
+                    t.heads[i].reckon()
 >>>>
 <<<< tty.blood
 // Whatever was plugged meanwhile, nobody told.
@@ -38,7 +38,7 @@ t.seat.settle()
 
 >>>>
 <<<< tty.blood
-                t.card.dark(h.way.controller)
+                h.go_dark(mut t.card)
 ====
 
 >>>>
@@ -69,7 +69,7 @@ if t.uevents >= 0 { scoot.sys.close(t.uevents) }
 if t.uevents >= 0 { scoot.sys.close(t.uevents) }
 >>>>
 <<<< head.blood
-        card.dark(h.way.controller)
+        h.go_dark(mut card)
         h.size
 ====
         h.size

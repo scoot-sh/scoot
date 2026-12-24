@@ -1,12 +1,11 @@
 /// Which font is found, in folders made for it.
 namespace scootui.fonts
 
-const HAVE: str = scootui.draw.screen_tests.FONT
 const LARGE: scootui.draw.text.Run = scootui.draw.text.Run { em: 96.0, weight: 300, display: true }
 
 /// Copies of a font that is there, under names of our own.
-priv fn fonts(dir: str, names: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let font = std.sys.Fs.read(HAVE)?
+priv fn fonts(dir: str, names: [str]) needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { std.sys.IoError } {
+    let font = std.sys.Fs.read(scootui.test_fonts.dejavu())?
     for n in names {
         let path = "${dir}/${n}"
         std.sys.Fs.make_dir_all(std.path.parent(path) ?? dir)?
@@ -82,10 +81,10 @@ test "without a wish and without fontconfig the user's own folder will do" {
 
 test "the clock is drawn in its own font, the words are not" {
     provide { std.sys.Host, std.os.Libc } {
-            let (own, _) = screen(Wish { given: HAVE }, true)?
+            let (own, _) = screen(Wish { given: scootui.test_fonts.dejavu() }, true)?
             let words = scootui.draw.text.Run { em: 15.0, weight: 400 }
             let before = (own.measure(b"Hello 10:24", words), own.measure(b"10:24", LARGE))
-            let other = "${scootui.draw.cff.FONTS}/truetype/JetBrainsMono-Regular.ttf"
+            let other = scootui.test_fonts.mono()
             own.clock_in(scootui.draw.text.Files { regular: other.clone() }, 300)?
             assert own.measure(b"Hello 10:24", words) == before.0 && own.measure(b"10:24", LARGE) != before.1
             let (alone, _) = screen(Wish { given: other }, true)?
@@ -97,17 +96,17 @@ test "a font behind draws what the first lacks, and must load" {
     provide { std.sys.Host, std.os.Libc } {
         std.r#test.with_temp_dir("fonts") { d =>
             std.sys.write_text("${d}/bad.ttf", "no font")?
-            let mono = "${scootui.draw.cff.FONTS}/truetype/JetBrainsMono-Regular.ttf"
+            let mono = scootui.test_fonts.mono()
             // A box drawing sign with a bend: the first of the two has it not.
             let words = scootui.draw.text.Run { em: 20.0, weight: 400 }
-            let (alone, _) = open(Wish { given: HAVE })?
-            let (both, said) = open(Wish { given: HAVE, behind: [mono.clone()] })?
+            let (alone, _) = open(Wish { given: scootui.test_fonts.dejavu() })?
+            let (both, said) = open(Wish { given: scootui.test_fonts.dejavu(), behind: [mono.clone()] })?
             let (other, _) = open(Wish { given: mono })?
             let sign: u32 = 0xe0b0
             assert said == "" && !alone.knows(sign) && other.knows(sign)
             assert both.advance(sign, words) == other.advance(sign, words) && both.advance('a', words) == alone.advance('a', words)
             for t in [alone, both, other] { t.close() }
-            let why = try { let _ = open(Wish { given: HAVE, behind: ["${d}/bad.ttf"] })?; "" } catch { None { why } => why }
+            let why = try { let _ = open(Wish { given: scootui.test_fonts.dejavu(), behind: ["${d}/bad.ttf"] })?; "" } catch { None { why } => why }
             assert why.starts_with("cannot use the fallback font ${d}/bad.ttf: ")
         }?
     }

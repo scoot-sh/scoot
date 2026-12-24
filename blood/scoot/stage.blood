@@ -74,7 +74,7 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
     s.world.settle()
     s.world.advance(now)
     if s.world.changed { s.paint() }
-    if s.world.any_due() { s.recall() }
+    if s.world.any_due() { s.recall() } else { s.let_go_of_frames(now) }
     s.painter.shoot(mut s.world, mut s.shapes)
     let .Some(t) = s.tty.take() else { return }
     for i in 0..t.heads.len() {
@@ -112,8 +112,21 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
 fn Server.recall(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
     let on = if s.gpu is .Some(g) { !g.screens.is_empty() } else { false }
     if !on { return }
+    s.recalled = std.perf.now_ns()
     for o in 0..s.world.outputs.len() { s.painter.face(s.world, o); s.recall_one() }
 }
+
+/// Lets go of all that when nobody has asked for a while.
+fn Server.let_go_of_frames(mut s: Server, now: u64) needs { scoot_gl.Driver } {
+    if s.recalled == 0 || now < s.recalled + KEPT_NS { return }
+    s.recalled = 0
+    let .Some(g) = s.gpu.take() else { return }
+    g.let_go(mut s.painter, s.world)
+    s.gpu = .Some(g)
+}
+
+/// How long frames stay in memory after somebody looked at them there.
+priv const KEPT_NS: u64 = 3_000_000_000
 
 /// The same for the output that the painter faces.
 priv fn Server.recall_one(mut s: Server) needs { scoot.sys.Sys, scoot_gl.Driver, std.sys.Stdio } {
@@ -138,7 +151,7 @@ fn Server.lit(mut s: Server, output: u64, at: u64, now: u64) {
 }
 
 /// Lights an output or puts it out, the screen too.
-fn Server.shine(mut s: Server, id: u64, on: bool) needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+fn Server.shine(mut s: Server, id: u64, on: bool) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     if s.world.output_at(id) is .None { return }
     s.world.power_output(id, on)
     let .Some(t) = s.tty.take() else { return }
@@ -147,7 +160,7 @@ fn Server.shine(mut s: Server, id: u64, on: bool) needs { scoot.drm.Kernel, scoo
 }
 
 /// Tells the screens what was drawn on each.
-fn Server.tell_screens(mut s: Server, mut t: scoot.tty.Tty) { for i in 0..t.heads.len() { if s.world.output_at(t.heads[i].output) is .Some(o) && s.world.is_drawn(o) { t.heads[i].monitor.drew(s.painter.damage_of(t.heads[i].output)) } } }
+fn Server.tell_screens(mut s: Server, mut t: scoot.tty.Tty) { for i in 0..t.heads.len() { if s.world.output_at(t.heads[i].output) is .Some(o) && s.world.is_drawn(o) { let d = s.painter.damage_of(t.heads[i].output); t.heads[i].monitor.drew(d); t.heads[i].news.append(d) } } }
 
 /// Takes other sizes for the screens, and answers for those named in `changed`.
 fn Server.take_modes(mut s: Server, o: scoot.options.Options, changed: [str], mut r: Report) needs { Machine, std.Unsafe } {

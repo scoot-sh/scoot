@@ -1,7 +1,7 @@
 <<<< route.blood
-if over is .Some(shape) && hand != .Within && r.refused
+if w.over is .Some(shape) && hand != .Within && r.refused
 ====
-if over is .Some(shape) && r.refused
+if w.over is .Some(shape) && r.refused
 >>>>
 <<<< route.blood
 .Drawn { hand: .Over, .. } => r.rides = false
@@ -39,11 +39,11 @@ if fence >= 0 && k.of[10] != 0
 if fence > 99999
 >>>>
 <<<< drm_planes.blood
-    let all = c.listed(0, c.page.u32(8))
-    let p = Pair { named: c.cap(0x10) == 1 }
+(ROOM / 4).to_u32(), 0])? } catch { std.os.Errno { .. } => return [] }
+    c.listed(0, c.page.u32(8))
 ====
-    let p = Pair { named: c.cap(0x10) == 1 }
-    let all = c.listed(0, c.page.u32(8))
+(ROOM / 4).to_u32(), 0])? } catch { std.os.Errno { .. } => return [] }
+    c.listed(0, c.page.u32(12))
 >>>>
 <<<< lane.blood
 l.hand ^= 1
@@ -55,24 +55,23 @@ l.across == c.width && l.has == c.pixels
 ====
 l.across == c.width
 >>>>
-<<<< lane.blood
-d.add(l.within)
-            d.add(area)
+<<<< feed.blood
+news.add(f.within); news.add(area)
 ====
-d.add(area)
+news.add(area)
 >>>>
 <<<< lane.blood
-w.lend(x.key); l.loans.push(x.key)
+w.lend(x.key); l.feed.took(c, x.key)
 ====
 
 >>>>
-<<<< lane.blood
-while l.loans.len() > h.monitor.guests()
+<<<< feed.blood
+if f.loans.len() > m.guests()
 ====
-while l.loans.len() > 9
+if f.loans.len() > 9
 >>>>
 <<<< lane.blood
-if !x.gone || l.loans.contains(x.key) { continue }
+if !x.gone || l.feed.lends(x.key) { continue }
 ====
 if !x.gone { continue }
 >>>>
@@ -88,9 +87,9 @@ to_x: at.x - hot.x, to_y: at.y - hot.y
 to_x: at.x, to_y: at.y
 >>>>
 <<<< lane.blood
-if l.route.refuse(give, code) { h.monitor.rest(); continue }
+if l.feed.route.refuse(give, code) { h.monitor.rest(); continue }
 ====
-let _ = l.route.refuse(give, code)
+let _ = l.feed.route.refuse(give, code)
 >>>>
 <<<< lane.blood
 h.monitor = h.monitor.anew(whole(h.way))
@@ -111,7 +110,7 @@ if moved { h.monitor.nudge() }
 
 >>>>
 <<<< lane.blood
-l.route.close(); say
+l.feed.route.close(); say
 ====
 say
 >>>>

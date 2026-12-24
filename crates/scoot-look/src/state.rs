@@ -901,11 +901,20 @@ pub fn seed_private(user_dir: &Path, private_dir: &Path) -> Result<Vec<String>, 
 }
 
 /// The `<state>/look.lock` hold: every writer (`apply`, `sync`, the `--for`
-/// revert) takes one, so two swaps serialize instead of interleaving. The
-/// kernel releases the `flock` with the file: dropping this is unlocking.
+/// revert) takes one, so two swaps serialize instead of interleaving.
+/// Dropping it unlocks before closing: closing alone would leave the lock
+/// held while a child being spawned still has its copy of the fd.
 #[derive(Debug)]
 pub struct StateLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for StateLock {
+    fn drop(&mut self) {
+        // Nothing to do about a failure; the close that follows still
+        // releases the lock once every copy is gone.
+        let _ = rustix::fs::flock(&self.file, rustix::fs::FlockOperation::Unlock);
+    }
 }
 
 /// Takes the exclusive `<state>/look.lock`, waiting up to `wait` for a
@@ -943,7 +952,7 @@ pub fn acquire_lock(dir: &Path, wait: Duration) -> Result<StateLock, String> {
     let deadline = Instant::now() + wait;
     loop {
         match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => return Ok(StateLock { _file: file }),
+            Ok(()) => return Ok(StateLock { file }),
             Err(_) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }

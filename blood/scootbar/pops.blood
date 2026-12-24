@@ -40,6 +40,8 @@ pub struct Order {
     pub layer: u32
     /// Where on that it comes from, in logical pixels.
     pub anchor: scootbar.region.Area
+    /// How far that surface reaches out to the left of the bar.
+    pub left: i64 = 0
     pub bottom: bool
     /// In 120ths; `fine` if a viewport fits the pixels to the surface.
     pub scale: i64
@@ -145,11 +147,9 @@ pub struct Pops {
     priv areas: Vec<scootbar.region.Area> = []
     priv brush: scootbar.sheet_paint.Brush = scootbar.sheet_paint.Brush.new()
     priv nums: u32 = 0
-    /// When each kind of complaint was last made, and how many since.
-    pub said: [(u64, u64); 4]
 }
 
-pub fn Pops.new(delay_ms: i64) -> Pops { Pops { hover: scootbar.tip.Hover { delay_ms }, said: [(0, 0); 4] } }
+pub fn Pops.new(delay_ms: i64) -> Pops { Pops { hover: scootbar.tip.Hover { delay_ms } } }
 
 pub fn Pops.at(p: Pops, kind: Kind) -> Option<u64> { p.all.find_index { x => x.order.kind == kind } }
 
@@ -398,6 +398,10 @@ priv fn Pop.take(mut x: Pop, mut sheet: scootbar.sheet.Sheet, plan: scootbar.she
     x.hand.keep(x.sheet, x.canvas.plan)
     x.dirty = true
 }
+
+/// Whether the bar lies elsewhere on its surface than when `was` was opened, and so
+/// that is out of place. A module may move along the bar: a popup stays.
+pub fn Order.shifted(o: Order, was: Order) -> bool { o.left != was.left || o.anchor.y != was.anchor.y || o.anchor.height != was.anchor.height }
 
 /// Dresses it as `o` says, with `spare` on it. False if that takes a new surface.
 pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, mut t: scootbar.letters.Letters) -> bool needs { scootkit.sys.Sys } {

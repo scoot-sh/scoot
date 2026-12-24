@@ -1,9 +1,9 @@
 /// The settings the bar runs by, and how it takes on new ones.
 namespace scootbar.bar
 
-/// What the command line says; empty is unsaid.
+/// What the command line says.
 pub struct Options {
-    pub config: str = ""
+    pub config: Option<str> = .None
     pub given: Vec<scootbar.flags.Given> = []
 }
 
@@ -55,16 +55,20 @@ pub fn open_font(c: scootbar.config.Config) -> scootbar.letters.Letters needs { 
 /// changes.
 pub fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
     let fresh = scootbar.config.again(b.options.config, b.basis) catch { scootbar.config.Refused { why } => fail Stopped { why } }
-    b.adopt(fresh, .None)?
+    b.adopt(fresh, .All, .None)?
 }
 
 /// Reads the look alone again; its colors take `fade` to come.
 pub fn Bar.reload_look(mut b: Bar, fade: Option<scootkit.ease.Fade>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
     let fresh = scootbar.config.relook(b.basis) catch { scootbar.config.Refused { why } => fail Stopped { why } }
-    b.adopt(fresh, fade)?
+    b.adopt(fresh, .Look, fade)?
 }
 
-priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, fade: Option<scootkit.ease.Fade>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
+/// What was read again.
+@derive(Copy, Eq)
+priv enum Scope { All, Look }
+
+priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, scope: Scope, fade: Option<scootkit.ease.Fade>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
     amend(mut fresh, b.options, if b.config.stand.follow_gap { b.config.stand.margin[0] } else { scootbar.style.GAP }) catch { scootbar.flags.Usage { why } => fail Stopped { why } }
     let config = fresh.config.clone()
     if config.font != b.config.font || config.font_weight != b.config.font_weight || config.behind != b.config.behind {
@@ -74,19 +78,19 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, fade: Option<sc
     }
     // Nothing is refused from here on.
     b.basis = fresh.basis.clone()
-    // A module left out may be there by now.
-    let style = b.modules.missing.empty() && config.only_style(b.config)
+    // A look gives no module other work. A config may, and one left out may be
+    // there by now.
+    let style = scope == .Look || b.modules.missing.empty() && config.only_style(b.config)
     let same = style || b.modules.missing.empty() && config.same_work(b.config)
     let shown = b.config.look.theme()
-    let beyond: Vec<scootbar.chrome.Room> = []
-    for o in b.screens { beyond.push(o.beyond(b.config.look)) }
     b.config = config
     // With no bar to be seen there is nobody to fade for.
     let first = b.glide.turn(shown, b.config.look.theme(), if b.hidden { .None } else { fade }, std.sys.Clock.now())
     b.config.look.wear(first)
     if same {
         b.painter.follow(b.config)
-        b.modules.look_at_looks(b.config)
+        b.modules.wear(b.config)
+        b.pace.changed(true)
     } else {
         b.open_modules()
         b.modules.tick(b.config)
@@ -102,11 +106,7 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, fade: Option<sc
         b.screens[n].now.layout += 1
         b.screens[n].dirty = true
         let stand = b.screens[n].stand
-        // The letters' size moves no surface.
-        old.font_size = stand.font_size
         if !b.screens[n].chosen || stand.layer != old.layer || stand.bottom != old.bottom { b.unsurface(n) }
-        // A popup hangs off a surface that stays as it is.
-        if stand != old || b.screens[n].beyond(b.config.look) != beyond[n] { b.pops.leave(mut b.link, b.screens[n].id) }
         if b.screens[n].surface != 0 { b.dress(n) } else if b.started { b.surface(n) }
     }
     b.pace_fade()

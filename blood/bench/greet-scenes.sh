@@ -110,7 +110,6 @@ thinks() { step "${P1}pause\t1200\n" thinks; }
 fontless() { grep -v font-file $T/etc/greet.toml > $T/x; mv $T/x $T/etc/greet.toml; export FONTCONFIG_FILE=$T/fonts.conf XDG_DATA_HOME=$T/none; printf '<fontconfig><dir>%s</dir></fontconfig>\n' "$1" > $T/fonts.conf; pam "$P1"; greetd; start; snap $2; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
 fonts() { begin; fontless "$(dirname $FONT)" found; begin; fontless $T/none missing; }
 # The look's own font and the clock's: folders with files of their own names.
-JET=${JET:-/nix/store/jr5nxaizb6lgcfjp8v6324p82nvjyxxm-jetbrains-mono-2.304/share/fonts/truetype}
 lettered() { local name=$1; shift; begin ${SIZE:-1280 800}; [ -z "${SCALE:-}" ] || m output-scale 1 $SCALE > /dev/null; local F=$T/data/fonts; mkdir -p $F/a $F/b
   cp $FONT $F/a/Words.ttf; cp $JET/JetBrainsMono-Regular.ttf $F/b/Big-Regular.ttf; cp $JET/JetBrainsMono-Light.ttf $F/b/Big-Light.ttf; cp "$JET/JetBrainsMono[wght].ttf" "$F/b/Vary[wght].ttf"; cp $JET/JetBrainsMono-Regular.ttf $F/a/Part-Regular.ttf; cp $JET/JetBrainsMono-Bold.ttf $F/b/Part-Bold.ttf; echo no > $F/a/Broken.ttf
   sed -i "s,^font-file.*,," $T/etc/greet.toml; for l in "$@"; do printf '%s\n' "${l//@/$F}" >> $T/etc/greet.toml; done

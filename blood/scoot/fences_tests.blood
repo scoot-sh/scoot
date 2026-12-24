@@ -165,3 +165,29 @@ test "a point is not reached before the drawing that it waits for" {
         scoot.sys.close(vgem)
     } }
 }
+
+test "a picture of several files waits for the last of them, in any order" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        // Pipes, which are "drawn" once something is written.
+        for order in [[0u64, 1], [1, 0]] {
+            let all: Vec<(i32, i32)> = []
+            for _ in 0..2 {
+                let ends: [u8; 8] = [0; 8]
+                let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+                all.push((std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32()))
+            }
+            // The first lies in two planes.
+            h.server.world.asks.push(scoot.world.Ask { key: 77, until: .Drawn { fds: [all[0].0, all[1].0, all[0].0, -1] } })
+            h.run()
+            for i in 0..2 {
+                assert h.server.fences.waits.len() == 1 && h.server.fences.waits[0].key == 77
+                let _ = std.os.Libc.write(all[order[i]].1, b"x")?
+                h.run()
+            }
+            assert h.server.fences.waits.is_empty() && h.server.world.asks.is_empty()
+            for x in all { scoot.sys.close(x.0); scoot.sys.close(x.1) }
+        }
+        h.close()
+    } }
+}

@@ -65,5 +65,8 @@ pub fn Swap.refused(mut s: Swap, i: u64) {
 /// Shows the frame again though nothing changed: the display forgot it.
 pub fn Swap.again(mut s: Swap) { s.owed = true }
 
+/// All are held: none is there yet. `back` says when each is.
+pub fn Swap.hold(mut s: Swap) { for i in 0..s.slots.len() { s.slots[i].held = true } }
+
 /// The display holds none any more, whatever it was told.
 pub fn Swap.all_back(mut s: Swap) { for i in 0..s.slots.len() { s.slots[i].held = false } }

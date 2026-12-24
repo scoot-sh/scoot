@@ -13,7 +13,10 @@ use crate::config::Config;
 use crate::model::dnd::Dnd;
 use crate::model::store::{IdFile, Store};
 
-use super::{Feed, MODULE_ID, Outcome, Receipt, State, parse_reply, payload, scan_names, set_line};
+use super::{
+    Feed, MODULE_ID, Outcome, Receipt, Redial, State, TEST_DEADLINE, parse_reply, payload,
+    scan_names, set_line,
+};
 
 fn now() -> Instant {
     Instant::now()
@@ -191,6 +194,13 @@ fn scan_names_matches_whole_names_only() {
     // An unframed buffer answers true: a needless dial costs less
     // than a missed bar.
     assert!(scan_names(&[0u8; 4], b"scootbar-wayland-0.sock"));
+    // A queue that overflowed, as the kernel reports it: no name, and
+    // possibly ours among what it dropped.
+    let mut overflow = Vec::new();
+    overflow.extend_from_slice(&(-1i32).to_ne_bytes());
+    overflow.extend_from_slice(&0x4000u32.to_ne_bytes());
+    overflow.extend_from_slice(&[0u8; 8]);
+    assert!(scan_names(&overflow, b"scootbar-wayland-0.sock"));
 }
 
 /// One inotify event for `name` (cookie 0, no mask semantics needed).
@@ -225,8 +235,8 @@ enum Answer {
     Immediate,
     /// Every connection waits this long first (a slow-but-healthy bar).
     Delayed(Duration),
-    /// Only the first connection waits (a transient stall under load).
-    FirstDelayed(Duration),
+    /// Only the first connection gets no reply (a transient stall).
+    FirstSilent,
     /// No connection ever gets a reply (a stuck bar): each is held
     /// open to the deadline. The thread is never joined (it exits by
     /// itself at the cap, and every nextest test is its own process).
@@ -252,16 +262,11 @@ impl FakeBar {
         Self::serve_on(listener, reply, expect, Answer::Delayed(delay))
     }
 
-    /// Like `serve`, but only the first reply waits (`first_delay`):
+    /// Like `serve`, but the first connection is held and never answered:
     /// a transient stall, then a healthy bar.
-    fn serve_flaky(
-        socket: std::path::PathBuf,
-        reply: &'static str,
-        expect: usize,
-        first_delay: Duration,
-    ) -> Self {
+    fn serve_flaky(socket: std::path::PathBuf, reply: &'static str, expect: usize) -> Self {
         let listener = UnixListener::bind(&socket).expect("the fake bar binds");
-        Self::serve_on(listener, reply, expect, Answer::FirstDelayed(first_delay))
+        Self::serve_on(listener, reply, expect, Answer::FirstSilent)
     }
 
     /// Binds `socket` and holds every connection open without ever
@@ -305,6 +310,7 @@ fn serve_loop(
     listener.set_nonblocking(true).expect("nonblocking");
     let start = Instant::now();
     let mut served = 0;
+    let mut unanswered = Vec::new();
     while served < expect && start.elapsed() < Duration::from_secs(10) {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -324,8 +330,11 @@ fn serve_loop(
                 match answer {
                     Answer::Immediate => {}
                     Answer::Delayed(delay) => std::thread::sleep(delay),
-                    Answer::FirstDelayed(delay) if served == 1 => std::thread::sleep(delay),
-                    Answer::FirstDelayed(_) => {}
+                    Answer::FirstSilent if served == 1 => {
+                        unanswered.push(stream);
+                        continue;
+                    }
+                    Answer::FirstSilent => {}
                     Answer::Silent => {
                         // Hold the connection open without answering, in
                         // short sleeps so the thread still exits at the
@@ -389,6 +398,20 @@ fn scratch_socket(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         tempfile::TempDir::with_prefix(format!("scootnotify-feed-{tag}")).expect("a scratch dir");
     let socket = dir.path().join("scootbar-test.sock");
     (dir, socket)
+}
+
+/// Makes every later dial of `listener`'s socket refuse, as a killed bar's
+/// does. Dropping it is not enough under `cargo test`: a child another test
+/// is spawning holds a copy of every fd between its fork and its exec, and
+/// the socket would go on accepting through that copy. `shutdown` acts on
+/// the socket itself, so it covers every copy.
+fn shut_down(listener: &UnixListener) {
+    rustix::net::shutdown(listener, rustix::net::Shutdown::Both).expect("the listener shuts down");
+}
+
+/// Leaves a socket file at `socket` that refuses every dial.
+fn stale_socket(socket: &std::path::Path) {
+    shut_down(&UnixListener::bind(socket).expect("the stale file binds"));
 }
 
 #[test]
@@ -574,8 +597,10 @@ fn not_placed_logs_once_and_counts_as_placed() {
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
-    assert!(feed.sync(&store).is_none(), "the start never blocks");
-    let lines = drive(&mut feed, &store, Duration::from_secs(5));
+    // The line comes from `sync` when the reply is already there, else from a
+    // later turn.
+    let mut lines: Vec<String> = feed.sync(&store).into_iter().collect();
+    lines.extend(drive(&mut feed, &store, Duration::from_secs(5)));
     assert_eq!(lines.len(), 1, "the guidance goes out once: {lines:?}");
     assert!(lines[0].contains("no notifications module"), "{}", lines[0]);
     assert!(!feed.owed(), "not-placed is placed: no watch, no owed send");
@@ -600,8 +625,8 @@ fn other_refusals_settle_until_the_next_change() {
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
-    assert!(feed.sync(&store).is_none(), "the start never blocks");
-    let lines = drive(&mut feed, &store, Duration::from_secs(5));
+    let mut lines: Vec<String> = feed.sync(&store).into_iter().collect();
+    lines.extend(drive(&mut feed, &store, Duration::from_secs(5)));
     assert_eq!(lines.len(), 1, "a refused push says why: {lines:?}");
     assert!(lines[0].contains("boom"), "{}", lines[0]);
     assert!(
@@ -645,7 +670,7 @@ fn a_bar_started_later_catches_up_on_the_watch() {
 
 #[test]
 fn slow_but_healthy_bar_converges_without_a_new_change() {
-    // Each reply waits 300 ms, inside the test deadline, so the first attempt
+    // Each reply waits 300 ms, inside the deadline, so the first attempt
     // converges with no new change and no re-dial.
     let (_dir, socket) = scratch_socket("slowbar");
     let bar = FakeBar::serve_delayed(
@@ -669,22 +694,17 @@ fn slow_but_healthy_bar_converges_without_a_new_change() {
 
 #[test]
 fn transient_timeout_retries_while_reachable() {
-    // Only the first reply stalls past the test deadline (700 ms):
-    // that attempt fails owed, and the bounded re-dial converges
-    // without a new change. One line for the change; the re-dial is
-    // silent.
+    // The first attempt is never answered and runs out its deadline: it
+    // fails owed, and the bounded re-dial converges without a new change.
+    // One line for the change; the re-dial is silent.
     let (_dir, socket) = scratch_socket("flakybar");
-    let bar = FakeBar::serve_flaky(
-        socket.clone(),
-        "{\"type\":\"ok\"}\n",
-        2,
-        Duration::from_millis(700),
-    );
+    let bar = FakeBar::serve_flaky(socket.clone(), "{\"type\":\"ok\"}\n", 2);
     let mut store = store();
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
     assert!(feed.sync(&store).is_none(), "the start never blocks");
+    expire(&mut feed);
     let lines = drive(&mut feed, &store, Duration::from_secs(10));
     assert_eq!(lines.len(), 1, "one line per failed change: {lines:?}");
     assert!(lines[0].contains("cannot reach the bar"), "{}", lines[0]);
@@ -708,6 +728,8 @@ fn silent_bar_parks_owed_then_recovers_on_rebind() {
     let _silent = FakeBar::serve_silent(socket.clone(), 1);
     let mut store = store();
     let mut feed = Feed::for_test(socket.clone(), "", "");
+    // Nothing answers, so a short deadline only makes each attempt expire sooner.
+    feed.push_deadline = Duration::from_millis(100);
     feed.baseline(&store);
     shown(&mut store, ":1.1", "a");
     assert!(feed.sync(&store).is_none(), "the start never blocks");
@@ -728,6 +750,7 @@ fn silent_bar_parks_owed_then_recovers_on_rebind() {
     // retries, and the bar shows the change with no new one.
     std::fs::remove_file(&socket).expect("the stale socket unlinks");
     let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    feed.push_deadline = TEST_DEADLINE;
     wait_readable(&mut feed);
     assert!(feed.retry(&store).is_none());
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
@@ -742,11 +765,8 @@ fn silent_bar_parks_owed_then_recovers_on_rebind() {
 fn refused_socket_retries_bounded_then_parks() {
     // A socket file with nobody listening (a stale bar): every dial refuses,
     // the bounded retries pass, then the spell parks owed on the watch.
-    // A refused Unix connect can surface as ECONNRESET instead of ECONNREFUSED;
-    // `dial` maps both to `Dial::Stale`, so the test accepts both wordings.
     let (_dir, socket) = scratch_socket("stalebar");
-    let stale = UnixListener::bind(&socket).expect("the stale file binds");
-    std::mem::drop(stale);
+    stale_socket(&socket);
     let mut store = store();
     let mut feed = Feed::for_test(socket, "", "");
     feed.baseline(&store);
@@ -755,8 +775,8 @@ fn refused_socket_retries_bounded_then_parks() {
     let lines = drive(&mut feed, &store, Duration::from_secs(10));
     assert_eq!(lines.len(), 1, "one line per failed change: {lines:?}");
     assert!(
-        lines[0].contains("connection refused") || lines[0].contains("Connection reset by peer"),
-        "a refused socket retries (refused or reset): {}",
+        lines[0].contains("connection refused"),
+        "a refused socket retries: {}",
         lines[0]
     );
     assert!(feed.owed(), "the stale socket parks owed");
@@ -1262,7 +1282,8 @@ fn a_push_the_bar_cannot_take_forgets_where_the_bell_was() {
     for gone in ["killed", "absent"] {
         let (_dir, socket) = scratch_socket(gone);
         let listener = UnixListener::bind(&socket).expect("the fake bar binds");
-        let thread = answer_each(listener, &[LAYOUT_REPLY]);
+        let shared = listener.try_clone().expect("the listener clones");
+        let thread = answer_each(shared, &[LAYOUT_REPLY]);
         let mut store = store();
         let mut feed = Feed::for_test(socket.clone(), "", "");
         feed.baseline(&store);
@@ -1271,6 +1292,7 @@ fn a_push_the_bar_cannot_take_forgets_where_the_bell_was() {
         thread.join().unwrap();
         assert_eq!(feed.bells().0.len(), 1, "{gone}: bells first");
         let before = feed.bells().1;
+        shut_down(&listener);
         if gone == "absent" {
             std::fs::remove_file(&socket).unwrap();
         }
@@ -1323,9 +1345,9 @@ fn conversation_bar(
             match listener.accept() {
                 Ok((stream, _)) => {
                     served += 1;
-                    // Short enough that a connection waiting for a second
-                    // request after the reply does not stall the join.
-                    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                    // The feed closes once it has its answers; this only
+                    // bounds one that does not.
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                     let mut reader = BufReader::new(&stream);
                     let mut lines = Vec::new();
                     loop {
@@ -1475,8 +1497,7 @@ fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
     // the grace re-dial is scheduled. The open must keep the debt and the
     // grace; the bind over the stale file then places the count.
     let (_dir, socket) = scratch_socket("owed-open-stale");
-    let stale = UnixListener::bind(&socket).expect("the stale file binds");
-    std::mem::drop(stale);
+    stale_socket(&socket);
     let mut store = store();
     let mut feed = Feed::for_test(socket.clone(), "", "");
     feed.baseline(&store);
@@ -1488,7 +1509,11 @@ fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
     assert!(feed.owed());
     feed.ask_layout(&store);
     assert!(feed.owed(), "refused: still owed");
-    assert!(feed.poll_fd().is_some(), "the watch stays armed");
+    assert!(feed.watch.is_some(), "the watch stays armed");
+    assert!(
+        feed.poll_fd().is_none(),
+        "and unread until the grace is over"
+    );
     std::fs::remove_file(&socket).expect("the stale socket unlinks");
     let (recorded, thread) = conversation_bar(&socket, 1);
     assert!(drive(&mut feed, &store, Duration::from_secs(5)).is_empty());
@@ -1496,4 +1521,257 @@ fn a_keyboard_open_after_a_refused_dial_keeps_the_owed_push() {
     thread.join().expect("the bar thread joins");
     let connections = recorded.lock().expect("recorded locks").clone();
     assert_one_push_then_layout(&connections, 1);
+}
+
+/// Runs the feed the way the daemon's loop does: polls what the feed names,
+/// bounded by its own timeout, and tells `service` the watch fired only when
+/// the watch was in that poll and spoke. Returns once `done` holds, or panics
+/// when nothing is left that could wake the daemon.
+fn daemon_turns(feed: &mut Feed, store: &Store, done: impl Fn(&Feed) -> bool) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let start = Instant::now();
+    while !done(feed) {
+        assert!(start.elapsed() < Duration::from_secs(10), "never done");
+        let due = feed.poll_timeout();
+        // With no timeout the daemon sleeps on the fds alone: wait long
+        // enough for a bar's reply, then call it asleep for good.
+        let wait = due.unwrap_or(Duration::from_secs(2));
+        let spec = Timespec {
+            tv_sec: wait.as_secs() as _,
+            tv_nsec: wait.subsec_nanos() as _,
+        };
+        let (spoke, watch_fired) = {
+            let mut fds = Vec::new();
+            if let Some((push, interest)) = feed.pending_poll() {
+                fds.push(PollFd::from_borrowed_fd(push, interest));
+            }
+            let watch_at = feed.poll_fd().map(|watch| {
+                fds.push(PollFd::from_borrowed_fd(watch, PollFlags::IN));
+                fds.len() - 1
+            });
+            let ready = poll(&mut fds, Some(&spec)).expect("the poll");
+            (
+                ready > 0,
+                watch_at.is_some_and(|at| !fds[at].revents().is_empty()),
+            )
+        };
+        assert!(
+            spoke || due.is_some(),
+            "the daemon sleeps for good: owed={} in flight={}",
+            feed.owed(),
+            feed.pending_poll().is_some()
+        );
+        feed.service(store, watch_fired);
+    }
+}
+
+/// Whether the push landed and nothing is left to do.
+fn placed(feed: &Feed) -> bool {
+    !feed.owed() && feed.pending_poll().is_none() && feed.poll_timeout().is_none()
+}
+
+/// Whether the last re-dial's timer is what the feed waits on: every counted
+/// attempt has gone out.
+fn last_wait(feed: &Feed) -> bool {
+    feed.retries == feed.retry_cap && matches!(feed.redial, Some(Redial::Retry(_)))
+}
+
+#[test]
+fn a_bar_restarted_during_the_last_re_dial_wait_is_dialed() {
+    let (_dir, socket) = scratch_socket("lastwait");
+    stale_socket(&socket);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(
+        feed.sync(&store).is_none(),
+        "a refused dial starts the grace"
+    );
+    daemon_turns(&mut feed, &store, last_wait);
+    std::fs::remove_file(&socket).expect("the stale socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+/// Runs the in-flight attempt out of time now.
+fn expire(feed: &mut Feed) {
+    feed.pending.as_mut().expect("a push is in flight").deadline = Instant::now();
+}
+
+#[test]
+fn a_bar_restarted_while_the_last_re_dial_is_in_flight_is_dialed() {
+    // The old bar is wedged, and the new one binds while the last attempt at
+    // the old one is still unanswered. That attempt then ends either way: the
+    // old bar is killed, or the deadline runs out.
+    for ending in ["killed", "timed out"] {
+        let (_dir, socket) = scratch_socket("lastpush");
+        let wedged = UnixListener::bind(&socket).expect("the wedged bar binds");
+        let mut store = store();
+        let mut feed = Feed::for_test(socket.clone(), "", "");
+        feed.baseline(&store);
+        shown(&mut store, ":1.1", "a");
+        assert!(feed.sync(&store).is_none(), "the start never blocks");
+        for attempt in 1..=feed.retry_cap {
+            expire(&mut feed);
+            daemon_turns(&mut feed, &store, |feed| {
+                feed.retries == attempt && feed.pending.is_some()
+            });
+        }
+        std::fs::remove_file(&socket).expect("the old socket unlinks");
+        let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+        if ending == "killed" {
+            // The newest connection waiting on it is the last attempt's.
+            for _ in 0..feed.retry_cap {
+                wedged.accept().expect("an earlier attempt connected");
+            }
+            let (last, _) = wedged.accept().expect("the last attempt connected");
+            last.shutdown(std::net::Shutdown::Both)
+                .expect("the connection closes");
+        } else {
+            expire(&mut feed);
+        }
+        daemon_turns(&mut feed, &store, placed);
+        assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1, "{ending}");
+    }
+}
+
+#[test]
+fn a_refused_socket_is_re_dialed_on_the_timer() {
+    // A socket bound but not yet listening refuses, and `listen` raises no
+    // watch event: only a timed re-dial can reach this bar.
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+    let (_dir, socket) = scratch_socket("latelisten");
+    let fd = rustix::net::socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .expect("a socket");
+    let address = SocketAddrUnix::new(&socket).expect("the path fits");
+    rustix::net::bind(&fd, &address).expect("the slow bar binds");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(
+        feed.sync(&store).is_none(),
+        "a refused dial starts the grace"
+    );
+    daemon_turns(&mut feed, &store, |feed| {
+        matches!(feed.redial, Some(Redial::Retry(_)))
+    });
+    rustix::net::listen(&fd, 8).expect("the slow bar listens");
+    let bar = FakeBar::serve_on(
+        UnixListener::from(fd),
+        "{\"type\":\"ok\"}\n",
+        1,
+        Answer::Immediate,
+    );
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+/// An owed push in flight to a bar that has not answered yet, the watch
+/// armed behind it. Returns that bar's listener, for the test to answer.
+fn owed_push_in_flight(
+    socket: &std::path::Path,
+    store: &mut Store,
+    feed: &mut Feed,
+) -> UnixListener {
+    feed.baseline(store);
+    shown(store, ":1.1", "a");
+    assert!(feed.sync(store).is_some(), "nothing listens yet");
+    let old = UnixListener::bind(socket).expect("the first bar binds");
+    wait_readable(feed);
+    assert!(feed.service(store, true).is_none());
+    assert!(feed.pending_poll().is_some(), "the owed push is in flight");
+    old
+}
+
+/// Takes the one push waiting on `listener` and answers it `ok`.
+fn answer_ok(listener: &UnixListener) {
+    let (stream, _) = listener.accept().expect("the push connected");
+    let mut line = String::new();
+    BufReader::new(&stream)
+        .read_line(&mut line)
+        .expect("the push reads");
+    (&stream)
+        .write_all(b"{\"type\":\"ok\"}\n")
+        .expect("the answer goes out");
+}
+
+#[test]
+fn a_bar_replaced_while_the_old_one_answers_gets_the_count() {
+    // Replaced twice while the push waits: the count goes to the newest.
+    let (_dir, socket) = scratch_socket("replaced");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
+    std::fs::remove_file(&socket).expect("the first socket unlinks");
+    stale_socket(&socket);
+    std::fs::remove_file(&socket).expect("the second socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+    assert!(feed.watch.is_none(), "the watch retires with the debt");
+}
+
+#[test]
+fn a_replacement_lost_to_a_watch_overflow_gets_the_count() {
+    let (dir, socket) = scratch_socket("overflow");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
+    // Fill the watch's queue past its limit, so the kernel drops the new
+    // bar's event and says only that it dropped something. Two names by
+    // turns: an event equal to the one before it is merged into it.
+    let limit: usize = std::fs::read_to_string("/proc/sys/fs/inotify/max_queued_events")
+        .expect("the queue limit reads")
+        .trim()
+        .parse()
+        .expect("the queue limit is a number");
+    let names = [dir.path().join("a"), dir.path().join("b")];
+    for turn in 0..=limit {
+        let name = &names[turn % 2];
+        let _ = std::fs::remove_file(name);
+        std::fs::File::create(name).expect("an unrelated file");
+    }
+    std::fs::remove_file(&socket).expect("the first socket unlinks");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+#[test]
+fn an_unrelated_file_during_a_push_costs_no_second_one() {
+    let (dir, socket) = scratch_socket("unrelated");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
+    std::fs::File::create(dir.path().join("other")).expect("an unrelated file");
+    assert!(feed.poll_fd().is_none(), "the watch waits for the push");
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert!(feed.watch.is_none(), "the watch retires with the debt");
+}
+
+#[test]
+fn a_bar_published_before_the_watch_is_armed_is_dialed() {
+    // The dial found no socket, and the bar bound before the watch could
+    // see it: no event will ever say so.
+    let (_dir, socket) = scratch_socket("unarmed");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    let bar = FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1);
+    feed.owed = true;
+    feed.watch_for_absent_bar(&socket);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
 }

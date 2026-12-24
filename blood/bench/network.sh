@@ -3,9 +3,9 @@
 # network namespace, so nothing of the machine's is touched. WiFi has no
 # stand-in there; the tests of nets.blood play the kernel for that.
 set -u
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 [ "$(id -u)" = 0 ] || exec unshare -Urn bash $0 "$@"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-FONT=/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf
 RUST=~/bar-rust-target/release/scootbar-twelve; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml

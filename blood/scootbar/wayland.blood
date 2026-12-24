@@ -85,6 +85,7 @@ priv fn Bar.layer_event(mut b: Bar, n: u64, e: scootkit.wire.Event) needs { std.
         b.link.wire.end()
         b.screens[n].width = std.num.min(b.link.wire.word(e, 1), 65_535).to_i64()
         b.screens[n].height = std.num.min(b.link.wire.word(e, 2), 1024).to_i64()
+        b.screens[n].waits = false
         b.screens[n].seen = scootbar.screen.Shown {}
         b.screens[n].dirty = true
         return

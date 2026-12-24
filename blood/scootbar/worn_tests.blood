@@ -62,8 +62,10 @@ test "a fixed layer is read from beside the config, and what is amiss says so" {
         defer { std.sys.Fs.remove_tree(h.folder) ?? () }
         let config = "${h.folder}/bar.toml"
         std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#010101'")?
+        // An empty path is one that names no file, not the usual one.
+        assert (try { let _ = start(.Some(""))?; "" } catch { Refused { why } => why }) == ": No such file or directory"
         // A bar starts without a look that cannot be read, and says so.
-        let f = start(config)?
+        let f = start(.Some(config.clone()))?
         assert f.notes.len() == 1 && f.notes[0].contains("worn/bar.toml") && !f.basis.worn
         assert bad_look(f.basis).contains("worn/bar.toml") 
         std.sys.Fs.write("${h.folder}/worn/bar.toml", b"[colors]\ndim = '#020202'\nurgent = '#030303'\n[bar]\nfont = '/none.ttf'")?
@@ -73,7 +75,7 @@ test "a fixed layer is read from beside the config, and what is amiss says so" {
         assert plain.config.font == "" && plain.config.look.urgent.r == 3 && plain.notes[0].contains("(gone)") && !plain.lent_font()
         // What the user wrote since waits for a whole reload.
         std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#050505'")?
-        assert relook(g.basis)?.config.look.dim.r == 1 && again(config, g.basis)?.config.look.dim.r == 5
+        assert relook(g.basis)?.config.look.dim.r == 1 && again(.Some(config.clone()), g.basis)?.config.look.dim.r == 5
         for bad in ["left = ['clock']", "[bar]\nheight = 3", "[colors]\ndim = 'red'", "[clock]\nformat = 'x'", "x ="] {
             std.sys.Fs.write("${h.folder}/worn/bar.toml", std.bytes.of_str(bad))?
             assert bad_look(g.basis).starts_with("look layer") && bad_again(config, g.basis).starts_with("look layer")
@@ -92,6 +94,6 @@ priv fn bad_look(b: Basis) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc }
 } catch { Refused { why } => why } }
 
 priv fn bad_again(config: str, b: Basis) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } { try {
-    let _ = again(config, b)?
+    let _ = again(.Some(config.clone()), b)?
     ""
 } catch { Refused { why } => why } }

@@ -1441,7 +1441,8 @@ struct Woke {
 /// deadline it could not hold bounds the timeout), the Wayland fd (when
 /// there is one),
 /// the bar feed's in-flight push and socket watch (a push only while
-/// one is owed, the watch only while a send is owed), the
+/// one is owed, the watch only while a send is owed and no push or
+/// re-dial waits), the
 /// control listener (unless it is resting after a failed accept)
 /// and its clients, and the rule-exec pidfds, with a timeout only while
 /// a stalled peer's deadline, an exec child without a pidfd, the
@@ -1516,9 +1517,9 @@ fn poll_turn(
     if pending.is_some() {
         fds.push(PollFd::new(&pending_fd, pending_interest));
     }
-    // The feed's socket watch, only while a send is owed: a bar
-    // started later wakes this poll once, and an idle daemon holds no
-    // watch at all.
+    // The feed's socket watch, only while a send is owed and nothing
+    // else waits: a bar started later wakes this poll once, and an idle
+    // daemon holds no watch at all.
     let feed_fd = feed.poll_fd().unwrap_or(bus);
     let feed_at = if feed.poll_fd().is_some() {
         fds.push(PollFd::new(&feed_fd, PollFlags::IN));

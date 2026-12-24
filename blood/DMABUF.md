@@ -69,7 +69,7 @@ does more (XWayland and several protocols are still missing here).
 - A picture turned upside down (`Y_INVERT`) is shown the right way up by both renderers.
 - On the GPU a descriptor that is no dma-buf is refused, and 76 formats are offered, not 57.
 - Rows that lie (a stride shorter than the row, or a last row beyond the end) are refused.
-- A picture that is not drawn yet waits, whether or not explicit sync is used; Rust shows it
+- A picture that is not drawn yet waits, all of its planes, whether or not explicit sync is used; Rust shows it
   half drawn on the GPU and stops everybody on the CPU.
 - Descriptors: each client has a share, counted with what the driver keeps.
 
@@ -82,8 +82,8 @@ does more (XWayland and several protocols are still missing here).
 
 ## Still shaped like Rust, or missing
 
-- With two outputs of which the GPU serves one, the CPU draws, and YUV shows as background.
-- Overlay planes, and captures into dma-bufs (Rust has none of the latter).
+- With the CPU renderer YUV shows as background.
+- Captures into dma-bufs (Rust has none either).
 - **Never tried**: a dma-buf of a real GPU, with tiled layouts, a real driver's fences,
   caches that are not coherent. `weston-simple-dmabuf-egl` was not to be had, and Mesa's GLES
   clients fall back to shared memory without a GPU, with both compositors.

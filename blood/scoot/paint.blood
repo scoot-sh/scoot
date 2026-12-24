@@ -44,6 +44,13 @@ pub fn Painter.resize(mut p: Painter, width: i64, height: i64) {
     p.plan.forget()
 }
 
+/// Lets go of the frame in memory, which is all to be caught up on when somebody
+/// asks for it: nothing is behind the new one until it is written.
+pub fn Painter.let_go(mut p: Painter) {
+    p.frame = Vec.zeroed_u8((p.width * p.height * 4).to_u64())
+    p.plan.lag.add(scoot.world.Rect.sized(0, 0, p.width, p.height))
+}
+
 /// Turns to output `o`: `frame` and `plan` are its own from now on.
 pub fn Painter.face(mut p: Painter, w: scoot.world.World, o: u64) {
     let (id, width, height) = (w.outputs[o].id, w.outputs[o].width, w.outputs[o].height)

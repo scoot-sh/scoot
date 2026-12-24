@@ -3,6 +3,8 @@
 # that host with keys and a pointer, and leaves pictures and words in OUT.
 #
 #   nested-run.sh SCOOT_BINARY OUT_DIR
+# HOST=scoot HOST_RENDERER=gpu RENDERER=gpu: another host, and who draws there
+# and here.
 set -u
 scoot=$1 out=$2
 rust=${RUST:-$HOME/bar-rust-target/release/scoot}
@@ -17,9 +19,9 @@ finish() { for p in "${mine[@]}"; do kill "$p" 2> /dev/null; done; wait 2> /dev/
 trap finish EXIT
 H=$XDG_RUNTIME_DIR/host.sock I=$XDG_RUNTIME_DIR/in.sock
 up() { for _ in $(seq 200); do timeout 5 "$rust" msg version > /dev/null 2>&1 && return; sleep .02; done; echo "never up: $SCOOT_SOCKET"; exit 1; }
-SCOOT_RENDERER=cpu "$rust" --headless --width 1280 --height 800 --socket "$H" > "$out/host.log" 2>&1 & mine+=($!)
+SCOOT_RENDERER=${HOST_RENDERER:-cpu} "${HOST:-$rust}" --headless --width 1280 --height 800 --socket "$H" > "$out/host.log" 2>&1 & mine+=($!)
 SCOOT_SOCKET=$H up
-WAYLAND_DISPLAY=wayland-1 "$scoot" --nested --width 700 --height 400 --socket "$I" > "$out/log" 2>&1 & mine+=($!); pid=$!
+SCOOT_RENDERER=${RENDERER:-auto} WAYLAND_DISPLAY=wayland-1 "$scoot" --nested --width 700 --height 400 --socket "$I" > "$out/log" 2>&1 & mine+=($!); pid=$!
 SCOOT_SOCKET=$I up
 host() { SCOOT_SOCKET=$H timeout 10 "$rust" msg "$@"; }
 inside() { SCOOT_SOCKET=$I timeout 10 "$rust" msg "$@"; }

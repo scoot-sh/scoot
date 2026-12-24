@@ -237,3 +237,23 @@ test "words for a terminal hold nothing that cannot be seen" {
     assert seen("é".repeat(256)) == "é".repeat(256)
     assert seen("é".repeat(257)) == "${"é".repeat(256)}…"
 }
+
+test "an answer's memory is whole pages of its own, whatever the kernel's page is" {
+    for size in [4096u64, 16_384, 65_536] {
+        for at in [0u64, 16, 4096, 12_304, 16_384, 61_440, 65_535, 65_536, 1_000_016] {
+            let from = to_page(at)
+            assert (at + from) % size == 0 && PAGE % size == 0
+            // The page that the kernel is told of ends within the room.
+            assert from + PAGE <= PAGE * 2
+        }
+    }
+}
+
+test "the kernel protects an answer" {
+    provide { scootkit.sys.Sys, Kernel } {
+        let a = Answer.new()
+        let (locked, undumped, unforked) = (a.locked, a.undumped, a.unforked)
+        a.close()
+        assert locked && undumped && unforked
+    }
+}

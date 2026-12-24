@@ -7,26 +7,26 @@ namespace scoot.tty
 priv struct Plate { target: scoot_gl.Target, frame: u32, modifier: u64 }
 
 /// A client's buffer as this screen knows it; frame 0 is one it cannot read.
+/// `fills` and `floats`: alone on the screen, and on the plane above ours.
 @derive(Copy)
-priv struct Guest { key: u64, frame: u32, shape: scoot.route.Shape, gone: bool = false }
+priv struct Guest { key: u64, frame: u32, shape: scoot.route.Shape, fills: bool = false, floats: bool = false, gone: bool = false }
+
+/// Refusals of windows on a plane of their own before no more are tried.
+priv const SINKS: u8 = 4
 
 pub struct Lane {
-    pub route: scoot.route.Route
+    pub feed: scoot.feed.Feed
     pair: scoot.drm.Pair
     /// Layouts for buffers of our own, best first; the route says which.
     priv ladder: Vec<Vec<u64>>
     priv kind: u8 = 0
     plates: Vec<Plate> = []
     guests: Vec<Guest> = []
-    /// What of the clients' the screen reads or is about to, oldest first.
-    loans: Vec<u64> = []
     /// The pointer's buffers, which of them is in use, and the picture in it.
     priv hands: Vec<scoot.drm.Dumb> = []
     priv hand: u64 = 0
     priv has: Vec<u8> = []
     priv across: i64 = 0
-    /// Where the plates have a pointer of their own.
-    priv within: scoot.world.Rect = scoot.world.Rect {}
     priv change: scoot.planes.Change = scoot.planes.Change {}
     priv sheet: Vec<u8> = []
     /// What was said of it last, and when.
@@ -37,14 +37,14 @@ pub struct Lane {
 bundle Screen = { scoot_gl.Driver, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio }
 
 /// Buffers for the head that the GPU draws in, if card and driver agree on any.
-fn Head.pave(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu) -> bool needs { Screen } {
-    let .Some(pair) = card.pair(h.way.controller) else { return false }
+fn Head.pave(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, taken: [u32]) -> bool needs { Screen } {
+    let .Some(pair) = card.pair(h.way.controller, taken) else { return false }
     let ladder = scoot.planes.ladder(scoot.planes.layouts(pair.reads, scoot_gl.SOLID), g.glass.drawable(scoot_gl.SOLID))
-    let l = Lane { route: scoot.route.Route.new(ladder.len().to_u8(), pair.side != 0), pair: move pair, ladder: move ladder }
+    let l = Lane { feed: scoot.feed.Feed.new(scoot.route.Route.new(ladder.len().to_u8(), pair.side != 0, if pair.mid.plane != 0 { SINKS } else { 0 })), pair: move pair, ladder: move ladder }
     while !l.fill(h.way, mut card, mut g) {
         l.strip(mut h.spent, mut h.old)
-        let _ = l.route.refuse(.Drawn { hand: .Away, kind: l.kind }, std.os.EINVAL)
-        if !l.route.is_gpu() { return false }
+        let _ = l.feed.route.refuse(.Drawn { hand: .Away, kind: l.kind }, std.os.EINVAL)
+        if !l.feed.route.is_gpu() { return false }
         l.kind += 1
     }
     // Memory is what it falls back to, and has buffers again then.
@@ -64,6 +64,7 @@ priv fn Lane.fill(mut l: Lane, way: scoot.drm.Way, mut card: scoot.drm.Card, mut
     g.maker = .Some(m)
     let whole = made.len() == 2
     l.plates = made
+    l.feed.anew()
     whole
 }
 
@@ -75,12 +76,22 @@ priv fn plate(way: scoot.drm.Way, layouts: [u64], named: bool, mut m: scoot_gl.M
     for i in 0..s.n { planes.push((fd, s.parts[i].offset, s.parts[i].stride)) }
     let target: Option<scoot_gl.Target> = if fd >= 0 { g.glass.target(scoot_gl.Picture { code: scoot_gl.SOLID, modifier: s.modifier, w, h, planes }) } else { .None }
     if fd >= 0 { scoot.sys.close(fd) }
-    let frame = if target is .Some(_) { try { card.frame_of(s, scoot_gl.SOLID, named)?.frame } catch { std.os.Errno { .. } => 0 } } else { 0 }
+    let frame = if target is .Some(_) { try { framed(mut card, m, s, scoot_gl.SOLID, named)?.frame } catch { std.os.Errno { .. } => 0 } } else { 0 }
     m.free(s)
     let .Some(t) = target else { return .None }
     if frame != 0 { return .Some(Plate { target: t, frame, modifier: s.modifier }) }
     g.glass.untarget(t)
     .None
+}
+
+priv fn framed(mut card: scoot.drm.Card, m: scoot_gl.Maker, s: scoot_gl.Slab, code: u32, named: bool) -> scoot.drm.Dumb needs { Screen } fails { std.os.Errno } {
+    if !card.apart { return card.frame_of(s, code, named)? }
+    let fd = m.descriptor(s)
+    if fd < 0 { fail std.os.Errno { code: std.os.EINVAL } }
+    let (made, why): (scoot.drm.Dumb, i32) = try { (card.frame_from(s, code, named, fd)?, 0) } catch { std.os.Errno { code: e } => (scoot.drm.Dumb {}, e) }
+    scoot.sys.close(fd)
+    if why != 0 { fail std.os.Errno { code: why } }
+    made
 }
 
 /// Takes the plates off. The screen may still read their frames, and only who
@@ -96,7 +107,7 @@ fn Head.leave_lane(mut h: Head) {
     l.strip(mut h.spent, mut h.old)
     for x in l.guests { if x.frame != 0 { h.old.push(scoot.drm.Dumb { frame: x.frame }) } }
     for d in l.hands { h.old.push(d) }
-    for key in l.loans { h.returned.push(key) }
+    for key in l.feed.end() { h.returned.push(key) }
 }
 
 /// Back to buffers in memory, on a screen that is set anew.
@@ -109,17 +120,26 @@ fn Head.unpave(mut h: Head, mut card: scoot.drm.Card) needs { Screen } {
     h.buffers = pair(mut card, h.way) catch { std.os.Errno { code } => { say("no buffers for ${h.name}: ${spelled(code)}"); h.monitor.sleep(); [scoot.drm.Dumb {}; 2] } }
 }
 
-/// What a client's image is to this screen.
-priv fn Lane.guest(mut l: Lane, key: u64, p: scoot.world.Piece, way: scoot.drm.Way, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu) -> Option<Guest> needs { Screen } {
-    if l.guests.find_index({ x => x.key == key }) is .Some(i) { let x = l.guests[i]; return if x.frame == 0 { .None } else { .Some(Guest { shape: scoot.route.Shape { x: p.from.x0, y: p.from.y0, across: p.from.width(), down: p.from.height(), ..x.shape }, ..x }) } }
+/// What the client's image in `p` is to this screen, of which `from` is shown.
+priv fn Lane.guest(mut l: Lane, p: scoot.world.Piece, from: scoot.world.Rect, wide: i64, high: i64, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu) -> Option<Guest> needs { Screen } {
+    let key = p.image
+    if l.guests.find_index({ x => x.key == key }) is .Some(i) { let x = l.guests[i]; return if x.frame == 0 { .None } else { .Some(Guest { shape: scoot.route.Shape { x: from.x0, y: from.y0, across: from.width(), down: from.height(), ..x.shape }, ..x }) } }
     let .Some(picture) = g.picture_of(key) else { return .None }
     let code = solid_code(picture.code)
-    let x = Guest { key, frame: 0, shape: scoot.route.Shape { code, modifier: picture.modifier, w: picture.w, h: picture.h, across: p.from.width(), down: p.from.height() } }
+    // Some planes above ours read only what can be see-through (Apple's). A
+    // buffer that cannot fill the screen may go there as it is: what is not
+    // solid of it never gets so far.
+    if (picture.w < wide || picture.h < high) && l.pair.mid.plane != 0 && scoot.planes.layouts(l.pair.mid_reads, code).is_empty() { code = picture.code }
+    let x = Guest { key, frame: 0, shape: scoot.route.Shape { code, modifier: picture.modifier, w: picture.w, h: picture.h, across: 0, down: 0 } }
     // A layout that nobody named could be read as another.
-    if picture.modifier != scoot_gl.IMPLIED && scoot.planes.layouts(l.pair.reads, code).contains(picture.modifier) && (l.pair.named || picture.modifier == scoot.planes.LINEAR) {
+    if picture.modifier != scoot_gl.IMPLIED {
+        x.fills = scoot.planes.layouts(l.pair.reads, code).contains(picture.modifier)
+        x.floats = l.pair.mid.plane != 0 && scoot.planes.layouts(l.pair.mid_reads, code).contains(picture.modifier)
+    }
+    if (x.fills || x.floats) && (l.pair.named || picture.modifier == scoot.planes.LINEAR) {
         if g.maker.take() is .Some(m) {
             if m.adopt(picture) is .Some(s) {
-                x.frame = try { card.frame_of(s, code, l.pair.named)?.frame } catch { std.os.Errno { .. } => 0 }
+                x.frame = try { framed(mut card, m, s, code, l.pair.named)?.frame } catch { std.os.Errno { .. } => 0 }
                 m.free(s)
             }
             g.maker = .Some(m)
@@ -127,7 +147,7 @@ priv fn Lane.guest(mut l: Lane, key: u64, p: scoot.world.Piece, way: scoot.drm.W
     }
     l.guests.push(x)
     if x.frame == 0 { return .None }
-    l.guest(key, p, way, mut card, mut g)
+    l.guest(p, from, wide, high, mut card, mut g)
 }
 
 /// The same without what is see-through: XR24 for AR24, BX30 for BA30.
@@ -147,7 +167,7 @@ priv fn Lane.sweep(mut l: Lane, mut card: scoot.drm.Card) needs { scoot.drm.Kern
     while i > 0 {
         i -= 1
         let x = l.guests[i]
-        if !x.gone || l.loans.contains(x.key) { continue }
+        if !x.gone || l.feed.lends(x.key) { continue }
         if x.frame != 0 { card.free(scoot.drm.Dumb { frame: x.frame }) }
         let _ = l.guests.try_remove(i)
     }
@@ -156,9 +176,9 @@ priv fn Lane.sweep(mut l: Lane, mut card: scoot.drm.Card) needs { scoot.drm.Kern
 /// Takes note of what the screen no longer reads.
 fn Head.settle_loans(mut h: Head, mut card: scoot.drm.Card) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let .Some(l) = h.lane.take() else { return }
-    let before = l.loans.len()
-    while l.loans.len() > h.monitor.guests() { if l.loans.try_remove(0) is .Some(key) { h.returned.push(key) } }
-    if l.loans.len() != before { l.sweep(mut card) }
+    let any = false
+    while l.feed.returned(h.monitor) is .Some(key) { h.returned.push(key); any = true }
+    if any { l.sweep(mut card) }
     h.lane = .Some(l)
 }
 
@@ -195,7 +215,7 @@ fn Head.give(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut 
     if tip is .Some(_) { p.deal(mut w, mut shapes) }
     let .Some(l) = h.lane.take() else { return .Nothing }
     let gave = h.try_ways(mut l, mut card, mut g, mut p, mut w, tip, now)
-    if l.route.is_gpu() { h.lane = .Some(l); return gave }
+    if l.feed.route.is_gpu() { h.lane = .Some(l); return gave }
     h.lane = .Some(l)
     say("${h.name} takes nothing that the GPU drew; its frames go through memory from now on")
     h.unpave(mut card)
@@ -204,55 +224,70 @@ fn Head.give(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut 
 
 priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, tip: Option<scoot.world.Tip>, now: u64) -> Gave needs { Screen } {
     let side = l.pair.side.to_i64()
-    let small = tip is .Some(_) && p.card.width <= side && p.card.height <= side && l.dress_hand(mut card, p.card)
     let (width, height) = h.size()
-    while l.route.is_gpu() {
-        let guest: Option<Guest> = if h.monitor.is_lit() && scoot.route.cover(p.plan.shown, width, height, w.guard.is_shut()) is .One { piece } { l.guest(p.plan.shown[piece].image, p.plan.shown[piece], h.way, mut card, mut g) } else { .None }
-        let give = l.route.next(if guest is .Some(x) { .Some(x.shape) } else { .None }, tip is .Some(_), small)
+    let small = tip is .Some(at) && p.card.width <= side && p.card.height <= side && (!l.pair.borrowed || is_enough(at, p.card.hot, side, width, height)) && l.dress_hand(mut card, p.card)
+    let (over, above): (Option<Guest>, Option<Guest>) = (.None, .None)
+    let place = scoot.world.Rect {}
+    let locked = w.guard.is_shut()
+    if h.monitor.is_lit() {
+        if scoot.route.cover(p.plan.shown, width, height, locked) is .One { piece } { over = l.guest(p.plan.shown[piece], p.plan.shown[piece].from, width, height, mut card, mut g) }
+        // What was set in the old way might not be put out with a plane on it.
+        if l.pair.mid.plane != 0 && h.levers is .Some(_) && l.feed.pick(p.plan.shown, locked, h.news) is .Some(i) {
+            let x = p.plan.shown[i]
+            place = x.seen
+            above = l.guest(x, scoot.world.Rect.sized(x.from.x0 + place.x0 - x.whole.x0, x.from.y0 + place.y0 - x.whole.y0, place.width(), place.height()), width, height, mut card, mut g)
+        }
+    }
+    h.news.clear()
+    let wish = scoot.route.Wish {
+        over: if over is .Some(x) && x.fills { .Some(x.shape) } else { .None }
+        above: if above is .Some(x) && x.floats { .Some(scoot.route.Ride { shape: x.shape, x: place.x0, y: place.y0 }) } else { .None }
+        tip: if tip is .Some(_) { h.hand.at() } else { scoot.world.Rect {} }
+        small
+    }
+    while l.feed.route.is_gpu() {
+        let give = l.feed.route.next(wish)
         let hand: scoot.route.Hand = match give {
             .Client { hand, .. } => hand
-            .Drawn { hand, kind } => {
+            .Drawn { hand, kind, .. } => {
                 if kind != l.kind {
                     l.strip(mut h.spent, mut h.old)
                     l.kind = kind
-                    if !l.fill(h.way, mut card, mut g) { let _ = l.route.refuse(give, std.os.EINVAL); continue }
+                    if !l.fill(h.way, mut card, mut g) { let _ = l.feed.route.refuse(.Drawn { hand, kind, above: .None }, std.os.EINVAL); continue }
                     h.monitor = h.monitor.anew(whole(h.way))
                 }
                 hand
             }
             .Memory => return .Nothing
         }
-        // The plates have a pointer where it was, or shall have one.
-        let area = if hand is .Within { h.hand.at() } else { scoot.world.Rect {} }
-        if !(give is .Client { .. }) && (area != l.within || hand is .Within) {
-            let d = scoot.world.Damage {}
-            d.add(l.within)
-            d.add(area)
-            h.monitor.drew(d)
-            l.within = area
+        let guest: Option<Guest> = match give {
+            .Client { .. } => over
+            .Drawn { above: .Some(_), .. } => above
+            _ => .None
         }
-        let .Some(c) = (if give is .Client { .. } { h.monitor.host() } else { h.monitor.next() }) else { return .Nothing }
+        let .Some(c) = l.feed.next(mut h.monitor, give, h.hand.at()) else { return .Nothing }
         let (frame, fence): (u32, i32) = (0, -1)
-        if guest is .Some(x) && give is .Client { .. } { frame = x.frame } else {
+        if give is .Client { .. } { if guest is .Some(x) { frame = x.frame } } else {
             frame = l.plates[c.buffer].frame
             if c.stale.n > 0 {
                 let why = g.draw_on(mut p, mut w, l.plates[c.buffer].target, c.stale, if hand is .Within { tip } else { .None })
-                if !why.is_empty() { h.monitor.refused(c); l.route.close(); say("the GPU failed: ${why}"); return .Nothing }
+                if !why.is_empty() { h.monitor.refused(c); l.feed.route.close(); say("the GPU failed: ${why}"); return .Nothing }
                 if g.glass.send(c.how is .Light || l.pair.big.of[10] == 0) is .Under { fence: f } { fence = f }
                 if fence < 0 { g.keep_fence(-1) }
             }
         }
-        let code = h.commit(mut l, mut card, c, frame, fence, give, tip, p.card.hot)
+        let code = h.commit(mut l, mut card, c, frame, if give is .Drawn { .. } && guest is .Some(x) { x.frame } else { 0 }, fence, give, tip, p.card.hot)
         if fence >= 0 { if code == 0 { g.keep_fence(fence) } else { scoot.sys.close(fence) } }
         if code != 0 {
             h.monitor.refused(c)
             // Another way at once; else as when memory is refused.
-            if l.route.refuse(give, code) { h.monitor.rest(); continue }
+            if l.feed.route.refuse(give, code) { h.monitor.rest(); continue }
             h.rests = now + REST_NS
             return .Refused { code }
         }
-        if guest is .Some(x) && give is .Client { .. } { w.lend(x.key); l.loans.push(x.key) }
+        if guest is .Some(x) { w.lend(x.key); l.feed.took(c, x.key) }
         l.tell(h.name, give, now)
+        h.count(if give is .Client { .. } { 1 } else { 0 })
         let gave = h.gave(mut card, c, now)
         // That was the screen alone; the pointer comes, or goes, with the next.
         if gave is .Shown && l.pair.small.plane != 0 { h.monitor.nudge() }
@@ -261,8 +296,14 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
     .Nothing
 }
 
+/// Whether so much of the pointer's plane is on the screen that no card minds.
+priv fn is_enough(at: scoot.world.Tip, hot: scoot.world.Tip, side: i64, width: i64, height: i64) -> bool {
+    let seen = scoot.world.Rect.sized(at.x - hot.x, at.y - hot.y, side, side).both(scoot.world.Rect.sized(0, 0, width, height))
+    seen.width() >= scoot.planes.LEAST && seen.height() >= scoot.planes.LEAST
+}
+
 /// Asks the card for it. 0, or why not.
-priv fn Head.commit(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, c: scoot.monitor.Commit, frame: u32, fence: i32, give: scoot.route.Give, tip: Option<scoot.world.Tip>, hot: scoot.world.Tip) -> i32 needs { scoot.drm.Kernel, scootkit.sys.Sys } {
+priv fn Head.commit(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, c: scoot.monitor.Commit, frame: u32, above: u32, fence: i32, give: scoot.route.Give, tip: Option<scoot.world.Tip>, hot: scoot.world.Tip) -> i32 needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
     let (width, height) = h.size()
     let (part, hand): (scoot.route.Shape, scoot.route.Hand) = match give {
         .Client { shape, hand } => (shape, hand)
@@ -271,10 +312,14 @@ priv fn Head.commit(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, c: scoot
     }
     try {
         match c.how {
-            .Light => card.light(h.way, scoot.drm.Dumb { frame })?
+            .Light => h.set(mut card, scoot.drm.Dumb { frame })?
             .Flip { number } => {
                 l.change.clear()
                 l.change.set(l.pair.big, h.way.controller, .Some(scoot.planes.Shown { frame, x: part.x, y: part.y, w: part.across, h: part.down, to_w: width, to_h: height }), fence)
+                if l.pair.mid.plane != 0 {
+                    let on: Option<scoot.planes.Shown> = if give is .Drawn { above: .Some(r), .. } { .Some(scoot.planes.Shown { frame: above, x: r.shape.x, y: r.shape.y, w: r.shape.across, h: r.shape.down, to_x: r.x, to_y: r.y, to_w: r.shape.across, to_h: r.shape.down }) } else { .None }
+                    l.change.set(l.pair.mid, h.way.controller, on, -1)
+                }
                 if l.pair.small.plane != 0 {
                     let side = l.pair.side.to_i64()
                     let on: Option<scoot.planes.Shown> = if hand is .Over && tip is .Some(at) { .Some(scoot.planes.Shown { frame: l.hands[l.hand].frame, w: side, h: side, to_x: at.x - hot.x, to_y: at.y - hot.y, to_w: side, to_h: side }) } else { .None }
@@ -290,7 +335,7 @@ priv fn Head.commit(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, c: scoot
 /// Says which way the frames go when that changes, though not all the time.
 priv fn Lane.tell(mut l: Lane, name: str, give: scoot.route.Give, now: u64) needs { std.sys.Stdio } {
     // The way is compared and not the words, as this is asked with each frame.
-    if l.said is .Some(last) && (last == give || now - l.said_at < 1_000_000_000) { return }
+    if l.said is .Some(last) && (last.is_like(give) || now - l.said_at < 1_000_000_000) { return }
     l.said = .Some(give)
     l.said_at = now
     let kind = match give {
@@ -299,11 +344,12 @@ priv fn Lane.tell(mut l: Lane, name: str, give: scoot.route.Give, now: u64) need
         .Memory => "memory"
     }
     let hand = match give {
-        .Client { hand: .Over, .. } | .Drawn { hand: .Over, .. } => ", the pointer on its own plane"
+        .Client { hand: .Over, .. } | .Drawn { hand: .Over, .. } => if l.pair.borrowed { ", the pointer on its own plane, an overlay" } else { ", the pointer on its own plane" }
         .Drawn { hand: .Within, .. } => ", the pointer drawn in"
         _ => ""
     }
-    say("${name} shows ${kind}${hand}")
+    let window = if give is .Drawn { above: .Some(r), .. } { ", a window on its own plane, ${spelled_code(r.shape.code)} ${r.shape.across}x${r.shape.down}" } else { "" }
+    say("${name} shows ${kind}${window}${hand}")
 }
 
 priv fn spelled_code(code: u32) -> str { let four: [u8; 4] = [0; 4]; std.bytes.store_u32_le_slice(mut four, 0, code); std.text.from_utf8_lossy(four) }
@@ -314,4 +360,26 @@ priv fn layout_name(m: u64) -> str {
     let out = "0x"
     for i in 0u64..16 { let k = m >> (60 - i * 4) & 15; out = "${out}${"0123456789abcdef"[k..k + 1]}" }
     out
+}
+
+/// The seat goes. Who has the screen next may not know of the planes that a
+/// client's window or the pointer is on, and they would lie over all they show. By now the card
+/// obeys them and not us, but what is on the plane is ours to take away: the
+/// kernel then turns the plane off. False when it is too early: it would wait
+/// for a flip under way, which a GPU that hangs could hold up for long.
+fn Head.clear_the_way(mut h: Head, mut card: scoot.drm.Card) -> bool needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let .Some(l) = h.lane.take() else { return true }
+    let hand = l.pair.borrowed && !l.hands.is_empty()
+    let now = !(l.feed.is_above() || hand) || !h.monitor.is_asked() || scoot.sys.is_readable_within(card.fd, 50)
+    if now && l.feed.is_above() {
+        // They get others when they are shown again.
+        for x in l.guests { if x.frame != 0 { card.free(scoot.drm.Dumb { frame: x.frame }) } }
+        l.guests.clear()
+    }
+    if now && hand {
+        for d in l.hands { card.free(d) }
+        l.hands.clear()
+    }
+    h.lane = .Some(l)
+    now
 }

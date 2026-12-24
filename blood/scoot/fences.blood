@@ -4,7 +4,7 @@ namespace scoot.server
 
 /// Something to become readable. `ours`: made for this, and closed after it.
 @derive(Copy)
-priv struct Wait { key: u64, fd: i32, ours: bool }
+priv struct Wait { key: u64, fd: i32, ours: bool, until: scoot.world.Until }
 
 pub struct Fences {
     /// Where timelines are kept; negative without.
@@ -48,11 +48,16 @@ fn Server.mind_fences(mut s: Server) needs { scoot.sys.Sys, std.os.Libc, std.sys
         let x = s.world.asks[s.world.asks.len() - 1]
         s.world.asks.truncate(s.world.asks.len() - 1)
         match x.until {
-            .Drawn { fd } => if scoot.sys.is_drawn(fd) { s.world.arrived(x.key) } else { s.fences.waits.push(Wait { key: x.key, fd, ours: false }) }
+            // For one file at a time: the rest is asked about once it is drawn, and
+            // a file that holds two planes is then drawn for both.
+            .Drawn { fds } => match first_undrawn(fds) {
+                .None => s.world.arrived(x.key)
+                .Some(fd) => s.fences.waits.push(Wait { key: x.key, fd, ours: false, until: x.until })
+            }
             .Reached { handle, value } => {
                 if scoot.sys.has_reached(s.fences.device, handle, value) { s.world.arrived(x.key); continue }
                 let fd = scoot.sys.wait_for(s.fences.device, handle, value)
-                if fd >= 0 { s.fences.waits.push(Wait { key: x.key, fd, ours: true }); continue }
+                if fd >= 0 { s.fences.waits.push(Wait { key: x.key, fd, ours: true, until: x.until }); continue }
                 if !s.fences.warned { std.sys.Stdio.eprintln("scoot: cannot wait for a client's GPU; its windows may show frames half drawn") }
                 s.fences.warned = true
                 s.world.arrived(x.key)
@@ -85,9 +90,17 @@ priv fn Server.take_wait(mut s: Server, key: u64) -> bool needs { std.os.Libc } 
 
 /// It became readable.
 fn Server.pass(mut s: Server, key: u64) needs { scoot.sys.Sys, std.os.Libc, std.sys.Stdio } {
-    if !s.take_wait(key) { return }
-    s.world.arrived(key)
+    let .Some(i) = s.fences.waits.find_index({ x => x.key == key }) else { return }
+    let until = s.fences.waits[i].until
+    let _ = s.take_wait(key)
+    // One file of several says nothing about the others.
+    if until is .Drawn { .. } { s.world.asks.push(scoot.world.Ask { key, until }) } else { s.world.arrived(key) }
     s.mind_fences()
+}
+
+priv fn first_undrawn(fds: [i32; 4]) -> Option<i32> needs { scoot.sys.Sys } {
+    for fd in fds { if fd >= 0 && !scoot.sys.is_drawn(fd) { return .Some(fd) } }
+    .None
 }
 
 fn Server.watch_fences(s: Server, mut turn: scootkit.turn.Turn<Source>) { for x in s.fences.waits { turn.on(x.fd, scootkit.turn.IN, .Fence(x.key)) } }

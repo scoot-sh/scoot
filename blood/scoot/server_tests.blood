@@ -439,7 +439,7 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             let fd = h.call()?
             let n = scoot.nested.start(fd, 150, 90)?
             h.run()
-            n.meet()?
+            n.meet(false)?
             g.server.nested = .Some(n)
             settle_both(mut h, mut g)
             // The host's one column, less what surrounds it.

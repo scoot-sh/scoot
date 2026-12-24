@@ -1,0 +1,12 @@
+namespace scootbar.faults
+
+test "each kind of fault is told once a second, and a fast one hides no other" {
+    let f = Faults {}
+    for kind in [Fault.Action, .Row, .Draw, .Tip, .Open] { assert f.tell(kind, 7) == .Some(0) && f.tell(kind, 8) is .None }
+    // One that comes with every notch, beside one that comes once.
+    for i in 0..50u64 { assert f.tell(.Action, 9 + i) is .None }
+    assert f.tell(.Tip, PAUSE + 6) is .None
+    assert f.tell(.Tip, PAUSE + 7) == .Some(2)
+    assert f.tell(.Action, PAUSE + 7) == .Some(51)
+    assert f.tell(.Action, PAUSE * 2 + 7) == .Some(0) && f.tell(.Open, PAUSE * 9) == .Some(1)
+}

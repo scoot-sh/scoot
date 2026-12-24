@@ -35,6 +35,9 @@ pub struct Server {
     priv deaf_until: u64 = 0
     priv commits: u64 = 0
     priv last_commit_ns: u64 = 0
+    /// When frames that the GPU gave a screen were last wanted in memory, if they
+    /// still are there.
+    recalled: u64 = 0
     /// Commands started here, until they end.
     priv children: Vec<scootkit.proc.Child> = []
     /// What they are told of us.
@@ -282,6 +285,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     s.world.advance(now)
     let tells = s.world.changed || s.world.ticking
     if s.world.changed { s.paint() }
+    if s.world.any_due() { s.recall() } else { s.let_go_of_frames(now) }
     s.painter.shoot(mut s.world, mut s.shapes)
     let waits = s.show(now)
     if s.pace.sent(now, waits) && tells {
@@ -293,7 +297,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
 /// Whether a frame has a reason and somewhere to go.
 priv fn Server.wants(mut s: Server) -> bool needs { std.sys.Fs } {
     let news = s.world.changed || s.world.ticking || s.world.any_due() || s.world.animates()
-    if s.nested is .Some(n) { return n.window.due() || n.window.up && (news || s.swap.ready()) }
+    if s.nested is .Some(n) { return n.window.due() || n.is_refused() || n.window.up && (news || s.swap.ready()) }
     news
 }
 
