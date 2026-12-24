@@ -51,7 +51,7 @@ pub struct Glow {
     pub radius: i64
 }
 
-priv fn dev(value: f32, scale: f32) -> i64 { std.f32.clamp((value * scale).round(), 0.0, 1000000.0).to_i64() }
+fn dev(value: f32, scale: f32) -> i64 { std.f32.clamp((value * scale).round(), 0.0, 1000000.0).to_i64() }
 
 /// Lays logical pixels out in device pixels.
 @derive(Copy)
@@ -70,11 +70,20 @@ priv fn clock_ink(clock: f32) -> f32 {
 }
 
 pub fn Place.new(width: i64, height: i64, scale: i64, side: scootui.draw.look.Side) -> Place {
-    let s = std.num.clamp(scale, 1, 16).to_f32()
+    placed(width, height, std.num.clamp(scale, 1, 16).to_f32(), side).on_screen()
+}
+
+/// Where all would stand if there were room.
+fn placed(width: i64, height: i64, s: f32, side: scootui.draw.look.Side) -> Place {
     let (w, h) = (width.to_f32() / s, height.to_f32() / s)
     let p = if side != .Center && h > 0.0 && w / h >= 1.25 { beside(w, h, s, side) } else { stacked(w, h, s) }
     p.width = width
     p.height = height
+    p
+}
+
+fn Place.on_screen(move p: Place) -> Place {
+    let (width, height) = (p.width, p.height)
     p.clock = p.clock.clip(width, height)
     p.column = p.column.clip(width, height)
     p.card.rect = p.card.rect.clip(width, height)

@@ -1,0 +1,207 @@
+/// `scootgreet session`: runs the login screen under cage and watches it, so that
+/// one that cannot draw, crashes or hangs ends in a text login and not in a dead
+/// console. It draws nothing and reads no answer.
+///
+/// Nothing outlives its parent. greetd signals only the script that starts this:
+/// the kernel ends this with the script, and cage with this.
+namespace greet
+
+/// How long a killed login screen may take to go, and a disk to take a line,
+/// before the text login comes anyway.
+priv const SOON: i32 = 2_000
+priv const STARTUP: u64 = 15_000
+const DIARY: str = "write-log"
+const HULL: str = "run-cage"
+
+fn supervise(w: Watched) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, Kernel } {
+    std.sys.Process.ignore_sigpipe()
+    // There is no secret here. What counts is that cage and the screen take over
+    // that they leave no core.
+    try { refuse_dumps()? } catch { std.os.Errno { code } => w.tell("could not keep this program out of dumps (${worded(std.os.Errno { code })}); going on") }
+    let _ = scootkit.sys.Sys.prctl(1, 15, 0, 0, 0) ?? 0
+    // It may have gone before that was asked, and greetd have started another.
+    if w.parent != 0 && scootkit.sys.Sys.getppid() != w.parent {
+        let why = "process ${w.parent}, named by --parent, is gone or did not start this directly"
+        w.tell(why)
+        w.note(why)
+        return FAILED
+    }
+    let startup = w.startup()
+    let path = std.os.env("GREETD_SOCK") ?? ""
+    let (why, more) = ("GREETD_SOCK is not set", "")
+    if path != "" {
+        // What the last screen left half done would stand in the way of the next.
+        let stale = cancel_over(path)
+        if stale != "" { w.tell("cancelling a stale login: ${stale}") }
+        let stream = journal(w.journal)
+        if stream >= 0 {
+            more = " (the login screen's own messages: journalctl -b -t scootgreet)"
+            std.os.fcntl_nonblocking(stream, false) ?? ()
+        }
+        why = w.screen(stream, startup)
+        if why == "" { return STARTED }
+        let _ = cancel_over(path)
+    }
+    w.tell("${why}; text login follows${more}")
+    w.note(why)
+    FAILED
+}
+
+/// To the console, where the text login shows it, and the journal.
+priv fn Watched.tell(w: Watched, text: str) needs { std.os.Libc, dbus.sys.Sys } {
+    let line = "scootgreet: ${text}\n"
+    std.os.write_stderr(std.bytes.of_str(line))
+    to_journal(w.journal, line)
+}
+
+/// To the file that says why there were text logins.
+priv fn Watched.note(w: Watched, why: str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let c = scootkit.proc.start(["/proc/self/exe", DIARY, w.log.clone(), "scootgreet session: ${why}"], [], false) catch { std.os.Errno { .. } => return }
+    if c.ended >= 0 && wait(c.ended, SOON) { let _ = c.over(false) }
+}
+
+/// How long the first picture may take, in ms. The rest of the file is the
+/// screen's.
+priv fn Watched.startup(w: Watched) -> u64 needs { std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+    let why = try {
+        let (bytes, more) = read_file(w.config, MAX_SETTINGS)?
+        if more { "larger than 64 KiB" } else {
+            match startup_of(bytes) {
+                .Ok(ms) => return ms
+                .Err(why) => why
+            }
+        }
+    } catch {
+        std.os.Errno { code } => {
+            if code == std.os.ENOENT { return STARTUP }
+            worded(std.os.Errno { code })
+        }
+        NotAFile { .. } => "not a file"
+    }
+    w.tell("${w.config}: ${why}; using ${STARTUP / 1000} s for startup-timeout")
+    STARTUP
+}
+
+fn startup_of(text: [u8]) -> std.Result<u64, str> {
+    let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, msg, .. } => return .Err("not TOML: line ${line}: ${msg}") }
+    let .Table { entries } = root else { return .Ok(STARTUP) }
+    for e in entries {
+        if e.key != "startup-timeout" { continue }
+        if e.value is .Int { v } && v >= 1 && v <= 600 { return .Ok(v.to_u64() * 1000) }
+        return .Err("startup-timeout must be a whole number of seconds from 1 to 600")
+    }
+    .Ok(STARTUP)
+}
+
+/// Runs cage and the login screen in it until someone signed in or it has failed:
+/// why, or "". Nothing of it still runs then. `stream` is closed.
+priv fn Watched.screen(w: Watched, stream: i32, startup: u64) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    defer dbus.sys.close(stream)
+    let greeter = if w.greeter != "" { w.greeter.clone() } else {
+        std.sys.Fs.read_link("/proc/self/exe") catch { std.sys.IoError { .. } => return "the login screen did not start: this program's own file is not known" }
+    }
+    // Only for a clear reason: the exec that follows finds out for itself.
+    for program in [w.cage.clone(), greeter.clone()] {
+        let why = unrunnable(program)
+        if why != "" { return "cannot run ${program}: ${why}" }
+    }
+    let ends: [u8; 8] = [0; 8]
+    let cage = try {
+        let _ = scootkit.sys.Sys.pipe2(mut ends, 0x80000)?
+        let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        defer dbus.sys.close(theirs)
+        std.os.fcntl_nonblocking(ours, true)?
+        let extra: Vec<str> = ["${ALIVE}=${scootkit.proc.HELD}"]
+        if stream >= 0 { extra.push("JOURNAL_STREAM=${stream_of(stream)}") }
+        scootkit.proc.host(["/proc/self/exe", HULL, "${scootkit.sys.Sys.getpid()}", w.cage.clone(), greeter.clone(), w.config.clone()], extra, ["JOURNAL_STREAM"], theirs, stream)?
+    } catch {
+        std.os.Errno { code } => {
+            dbus.sys.close(std.bytes.load_u32_le(ends, 0).to_i32())
+            return "the login screen did not start: ${worded(std.os.Errno { code })}"
+        }
+    }
+    let signs = std.bytes.load_u32_le(ends, 0).to_i32()
+    let end = watch(mut cage, signs, startup)
+    dbus.sys.close(signs)
+    // A process stuck in a driver cannot be killed, and is not waited for.
+    if cage.pid > 0 {
+        cage.end()
+        if cage.ended < 0 || wait(cage.ended, SOON) { let _ = cage.over(false) }
+    }
+    end
+}
+
+/// Why this user cannot run it, or "".
+priv fn unrunnable(path: str) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let name = std.bytes.of_str(path)
+    name.push_byte(0)
+    try {
+        let _ = scootkit.sys.Sys.access(name, 0)?
+        // Through links, which a program's name often is. O_PATH opens nothing.
+        let file = std.os.open(path, 0x20_0000 | std.os.O_CLOEXEC, 0)?
+        let regular = try { std.sys.Fs.stat_fd(file)?.kind is .File } catch { std.sys.IoError { .. } => false }
+        std.os.close_quiet(move file)
+        if !regular { return "not a file" }
+        let _ = scootkit.sys.Sys.access(name, 1)?
+        ""
+    } catch { std.os.Errno { code } => worded(std.os.Errno { code }) }
+}
+
+/// Watches cage to its end or until it is overdue: why there is no login, or "".
+priv fn watch(mut cage: scootkit.proc.Child, signs: i32, startup: u64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    if cage.ended < 0 { return "cannot watch the login screen: the kernel gives no descriptor for it" }
+    // A clock that stands still while the machine sleeps: a laptop that is shut at
+    // the login screen is not taken for a hung one.
+    let v = Vigil.new(startup, now())
+    let open = true
+    let w = scootkit.sys.Waits.new()
+    loop {
+        w.clear()
+        let end = w.add(cage.ended, 1)
+        // A closed pipe is ready for ever: it is left out.
+        if open { let _ = w.add(signs, 1) }
+        w.wait(std.num.min(v.until.saturating_sub(now()) + 1, 60_000).to_i32())
+        // The end is looked at before the pipe is read: what the screen wrote
+        // before it went is there by then.
+        let ended = w.ready(end) != 0
+        if open { open = v.hear(signs) }
+        if ended {
+            // What cage left running, while its number is still its own.
+            cage.end()
+            return v.gone(cage.over(true) ?? 0).why()
+        }
+        if v.late(now()) is .Some(e) { return e.why() }
+    }
+}
+
+/// Reads what is there, and no more than a pipe holds: a screen that writes
+/// without a pause does not hold this up. False once the pipe is closed.
+priv fn Vigil.hear(mut v: Vigil, signs: i32) -> bool needs { std.os.Libc } {
+    let bytes: [u8; 4096] = [0; 4096]
+    for _ in 0..16 {
+        let n: i64 = try { std.os.Libc.read(signs, mut bytes)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                return code == std.os.EAGAIN
+            }
+        }
+        if n <= 0 { return false }
+        v.heard(bytes[0..n.to_u64()], now())
+    }
+    true
+}
+
+/// Becomes cage, which ends when the supervisor does. Returns only when it cannot:
+/// the exit status.
+fn become_cage(h: Hull) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let why = try {
+        let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0)?
+        if scootkit.sys.Sys.getppid() != h.parent { "the supervisor is gone" } else {
+            // Another screen may be gone to, no frames, and one output: cage else
+            // lays one window over all of them.
+            worded(std.os.Errno { code: scootkit.proc.become(h.cage, [h.cage.clone(), "-s", "-d", "-m", "last", "--", h.greeter.clone(), "greet", "--config", h.config.clone()]) })
+        }
+    } catch { std.os.Errno { code } => worded(std.os.Errno { code }) }
+    say(.Error, "starting ${h.cage}: ${why}")
+    127
+}

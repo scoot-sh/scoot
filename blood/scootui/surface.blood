@@ -3,7 +3,7 @@
 namespace scootui.shell
 
 @derive(Copy)
-priv struct Buffer {
+struct Buffer {
     id: u32
     shared: scootkit.sys.Shared
     /// The compositor may still read it.
@@ -15,9 +15,9 @@ priv struct Buffer {
 }
 
 @derive(Copy, Eq)
-priv enum Role { Lock, Layer, Part }
+enum Role { Lock, Layer, Toplevel, Part }
 
-priv struct Surface {
+struct Surface {
     id: u32
     role: Role
     /// The role's object.
@@ -26,6 +26,11 @@ priv struct Surface {
     output: u32
     viewport: u32 = 0
     fractional: u32 = 0
+    /// A toplevel's second object, and the size it was last asked to have.
+    toplevel: u32 = 0
+    asked: [i64; 2] = [0; 2]
+    /// What is under it shows through.
+    clear: bool = false
     /// As the compositor gave it, before scaling; 0 until it did.
     width: i64 = 0
     height: i64 = 0
@@ -88,7 +93,7 @@ pub fn Shell.unlock(mut sh: Shell) {
     sh.lock = 0
 }
 
-priv fn surface(mut sh: Shell, role: Role, output: u32) -> u64 {
+fn surface(mut sh: Shell, role: Role, output: u32) -> u64 {
     let id = object(mut sh, .Surface)
     sh.wire.begin(sh.have.compositor, 0)
     sh.wire.uint(id)
@@ -220,6 +225,7 @@ pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     let .Some(n) = sh.find(id) else { return }
     end_object(mut sh, sh.surfaces[n].fractional, 0)
     end_object(mut sh, sh.surfaces[n].viewport, 0)
+    end_object(mut sh, sh.surfaces[n].toplevel, 0)
     end_object(mut sh, sh.surfaces[n].part, if sh.surfaces[n].role == .Layer { 7 } else { 0 })
     end_object(mut sh, id, 0)
     for i in 0..sh.surfaces[n].buffers.len() {
@@ -246,8 +252,14 @@ priv fn configured(mut sh: Shell, id: u32, role: u32, ack: u32, e: scootkit.wire
     sh.wire.begin(role, ack)
     sh.wire.uint(sh.wire.word(e, 0))
     sh.wire.end()
-    sh.surfaces[n].width = std.num.min(sh.wire.word(e, 1), LONGEST).to_i64()
-    sh.surfaces[n].height = std.num.min(sh.wire.word(e, 2), LONGEST).to_i64()
+    granted(mut sh, n, std.num.min(sh.wire.word(e, 1), LONGEST).to_i64(), std.num.min(sh.wire.word(e, 2), LONGEST).to_i64())
+}
+
+/// A surface has this size now.
+fn granted(mut sh: Shell, n: u64, width: i64, height: i64) {
+    let id = sh.surfaces[n].id
+    sh.surfaces[n].width = width
+    sh.surfaces[n].height = height
     let was = sh.surfaces[n].device
     rescale(mut sh, n)
     // A picture must answer it, also when nothing changed.
@@ -271,7 +283,7 @@ priv fn fraction(mut sh: Shell, id: u32, scale120: u32) {
 }
 
 /// Works out the size in device pixels again.
-priv fn rescale(mut sh: Shell, n: u64) {
+fn rescale(mut sh: Shell, n: u64) {
     if sh.surfaces[n].role == .Part { return }
     let output = sh.surfaces[n].output
     let whole: i64 = if sh.surfaces[n].preferred > 0 { sh.surfaces[n].preferred } else if sh.outputs.find_index(|o| o.id == output) is .Some(i) { sh.outputs[i].scale } else { 1 }
@@ -376,7 +388,7 @@ priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc
     sh.wire.int(device.h)
     sh.wire.int(device.w * 4)
     // XRGB, or ARGB where what is behind may shine through.
-    sh.wire.uint(if sh.surfaces[n].role == .Layer { 0 } else { 1 })
+    sh.wire.uint(if sh.surfaces[n].role == .Layer || sh.surfaces[n].clear { 0 } else { 1 })
     sh.wire.end()
     end_object(mut sh, pool, 1)
     sh.surfaces[n].buffers.push(Buffer { id, shared, spent: once, owes: scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h } })

@@ -192,6 +192,9 @@ pub fn Talk.lost(mut t: Talk) -> Step {
     }
 }
 
+/// Whether the session was asked for, and greetd has not answered.
+pub fn Talk.is_starting(t: Talk) -> bool { t.state == .Starting }
+
 /// Makes a login that is over, or did not begin, ready for `user`; false when it
 /// is neither. The wait stays: another name is no way around it.
 pub fn Talk.restart(mut t: Talk, user: str) -> bool {

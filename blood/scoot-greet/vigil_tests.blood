@@ -1,0 +1,101 @@
+namespace greet
+
+/// Every order in which a screen can write, end and be late. What the vigil says
+/// is checked against what truly happened.
+priv struct Hall {}
+
+@derive(Copy, Eq, Hash)
+priv struct Night {
+    v: Vigil
+    now: u64 = 0
+    /// What truly happened: whether greetd took a session, when the last sign
+    /// that counts came, and whether there was one.
+    signed: bool = false
+    last: u64 = 0
+    seen: bool = false
+    end: Option<End> = .None
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Sound { Beat, Signed, Both, Ended(i32), Look, Sleep(u64) }
+
+impl verify.Model<Night, Sound> for Hall {
+    fn init(m: Hall, mut out: Vec<Night>) { out.push(Night { v: Vigil.new(10_000, 0) }) }
+    fn actions(m: Hall, s: Night, mut out: Vec<Sound>) {
+        if s.end is .Some(_) || s.now > 110_000 { return }
+        for a in [Sound.Beat, .Signed, .Both, .Ended(0), .Ended(9), .Ended(256), .Look, .Sleep(2_000), .Sleep(10_000), .Sleep(44_000)] { out.push(a) }
+    }
+    fn step(m: Hall, s: Night, a: Sound) -> Option<Night> {
+        let n = s
+        match a {
+            .Beat | .Signed | .Both => {
+                n.v.heard(std.bytes.of_str(if a is .Beat { "+" } else if a is .Signed { "S" } else { "++S+" }), s.now)
+                if !s.signed { n.last = s.now }
+                n.seen = true
+                n.signed = s.signed || !(a is .Beat)
+            }
+            .Ended(status) => { n.end = .Some(s.v.gone(status)) }
+            .Look => { n.end = s.v.late(s.now) }
+            .Sleep(ms) => { n.now += ms }
+        }
+        .Some(n)
+    }
+    fn check(_m: Hall, s: Night, mut broken: Vec<verify.FailureId>) {
+        let limit: u64 = if s.signed { 4_000 } else if s.seen { 90_000 } else { 10_000 }
+        let late = s.now >= s.last + limit
+        let right = match s.end {
+            .None => s.v.late(s.now) is .Some(_) == late
+            .Some(.SignedIn) => s.signed
+            .Some(.Gone(_)) => !s.signed
+            .Some(.Never(ms)) => !s.seen && ms == 10_000 && late
+            .Some(.Quiet) => s.seen && !s.signed && late
+        }
+        if !right { broken.push(verify.FailureId.invariant("it ends for what happened, in its time", .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Sound> for Hall {
+    fn action_name(_m: Hall, a: Sound) -> str { "${a}" }
+}
+
+test "a login ends well, whatever comes after it, and nothing else does" {
+    let found = verify.spec<Hall, Night, Sound>(Hall {}).try_explore(name: "vigil")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 1_000
+}
+
+priv fn ms_of(text: str) -> u64 { match startup_of(std.bytes.of_str(text)) { .Ok(ms) => ms, .Err(_) => 0 } }
+priv fn why_of(text: str) -> str { match startup_of(std.bytes.of_str(text)) { .Ok(_) => "", .Err(why) => why } }
+
+test "each end has its words" {
+    assert End.SignedIn.why() == "" && End.Quiet.why() == "the login screen gave no sign of life for 90 s"
+    assert End.Never(15_000).why() == "no first frame within 15 s"
+    assert End.Gone(9).why() == "cage was killed by signal 9" && End.Gone(139).why() == "cage was killed by signal 11"
+    assert End.Gone(0).why() == "the login screen closed without a login"
+    assert End.Gone(3 << 8).why() == "the login screen exited with status 3" && End.Gone(128 << 8).why() == "the login screen exited with status 128"
+    assert End.Gone(134 << 8).why() == "the login screen exited with status 134 (signal 6)"
+    assert End.Gone(192 << 8).why() == "the login screen exited with status 192 (signal 64)" && End.Gone(193 << 8).why() == "the login screen exited with status 193"
+}
+
+test "the time for the first picture" {
+    assert ms_of("") == 15_000 && ms_of("startup-timeout = 1") == 1_000 && ms_of("x = 2\nstartup-timeout = 600\n") == 600_000
+    for bad in ["0", "601", "-1", "2.0", "\"9\"", "true", "[1]"] { assert why_of("startup-timeout = ${bad}").starts_with("startup-timeout must be") }
+    assert why_of("startup-timeout =").starts_with("not TOML: ")
+    // Another table's key of that name is not this one.
+    assert ms_of("[power]\nstartup-timeout = 3") == 15_000
+}
+
+test "the last 64 lines are kept" {
+    let text = ""
+    for i in 1..=64 { text.push("line ${i}\n") }
+    assert last_lines(std.bytes.of_str(text)) == 0 && last_lines(b"") == 0 && last_lines(b"\n") == 0
+    text.push("line 65\n")
+    assert last_lines(std.bytes.of_str(text)) == 7
+    text.push("no end")
+    assert last_lines(std.bytes.of_str(text)) == 14
+}

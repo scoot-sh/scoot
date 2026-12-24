@@ -1,0 +1,43 @@
+/// The connection to greetd: whole messages out, and what came in put together
+/// piece by piece.
+namespace greet
+
+/// Bytes of a message that is not whole yet.
+pub struct Inbox { priv d: Vec<u8> = [] }
+
+pub enum Got {
+    More
+    Reply(Reply)
+    /// Nothing more comes, and why.
+    Lost(str)
+}
+
+/// Reads once. What belongs to the next message stays where it is.
+pub fn Inbox.take(mut i: Inbox, fd: i32, flags: i32) -> Got needs { scootkit.sys.Sys } {
+    let chunk: [u8; 4096] = [0; 4096]
+    let need = HEADER
+    if i.d.len() >= HEADER { need += length(i.d) ?? 0 }
+    if i.d.len() < need {
+        let most = std.num.min(need - i.d.len(), 4096)
+        let got: i64 = try { scootkit.sys.Sys.recv(fd, mut chunk[0..most], flags)? } catch {
+            std.os.Errno { code } => return if code == std.os.EINTR || code == std.os.EAGAIN { .More } else { .Lost("greetd socket: ${worded(std.os.Errno { code })}") }
+        }
+        if got == 0 { return .Lost(if i.d.len() == 0 { "greetd closed the connection" } else { "greetd's connection ended inside a frame" }) }
+        i.d.push_bytes(chunk[0..got.to_u64()])
+        if i.d.len() < HEADER { return .More }
+        let n = length(i.d) ?? { return .Lost("greetd sent a ${std.bytes.load_u32_le(i.d, 0)}-byte frame, over the ${MAX_FRAME}-byte limit") }
+        if i.d.len() < HEADER + n { return .More }
+    }
+    let r = read(i.d[HEADER..]) ?? { return .Lost("greetd sent a malformed frame") }
+    i.d.clear()
+    .Reply(r)
+}
+
+/// Sends all of `bytes`; what went wrong, or "".
+pub fn send(fd: i32, bytes: [u8], flags: i32) -> str needs { scootkit.sys.Sys } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        try { at += scootkit.sys.Sys.send(fd, bytes[at..], scootkit.sys.MSG_NOSIGNAL | flags)?.to_u64() } catch { std.os.Errno { code } => if code != std.os.EINTR { return "greetd socket: ${worded(std.os.Errno { code })}" } }
+    }
+    ""
+}

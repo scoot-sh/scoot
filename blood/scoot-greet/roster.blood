@@ -1,0 +1,80 @@
+/// Who can sign in and into what, whom the screen names first, and what is
+/// remembered of it.
+namespace greet
+
+/// Where a test has its passwd file, its pictures and what is remembered.
+priv const TEST_ROOT: str = "SCOOTGREET_TEST_ROOT"
+
+pub struct Roster {
+    pub people: Vec<Person> = []
+    pub sessions: Sessions = Sessions {}
+    pub memory: Memory = Memory {}
+    pub plan: Plan
+    /// The person named at once: only theirs is a picture on the card.
+    pub first: str = ""
+    pub title: str = ""
+    /// The session picked by hand, and for whom; "" is whoever comes.
+    priv picked: Option<u64> = .None
+    priv picked_for: str = ""
+    priv root: str
+}
+
+pub fn Roster.load(s: Settings, mut notes: Vec<str>) -> Roster needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let root = std.os.env(TEST_ROOT) ?? ""
+    let people: Vec<Person> = if s.user_list { read_people(root, mut notes) } else { [] }
+    let programs = (std.os.env("PATH") ?? "").split(":")
+    let sessions = list_sessions(data_dirs(std.os.env("XDG_DATA_DIRS") ?? ""), scootkit.entry.Locale.of_env(), programs, mut notes)
+    let (memory, note) = try { recall("${root}${STATE}")? } catch { Useless { why } => (Memory {}, why) }
+    if note != "" { notes.push(note) }
+    let r = Roster { people, sessions, memory, plan: Plan { offer: .Nothing("") }, root }
+    r.plan = plan(r.people, r.sessions, r.memory, s, mut notes)
+    if r.plan.first is .Some(i) {
+        r.first = r.people[i].login.clone()
+        r.title = shown_name(r.people[i])
+    }
+    r
+}
+
+priv const STATE: str = "/var/lib/scootgreet/state"
+
+pub fn Roster.faces(r: Roster) -> str { "${r.root}/var/lib/AccountsService/icons" }
+
+/// The full name, if there is anything of it to be seen.
+pub fn shown_name(p: Person) -> str {
+    let name = fit(p.name, scootui.draw.bound.NAME)
+    if bare(name) == "" { fit(p.login, scootui.draw.bound.NAME) } else { name }
+}
+
+/// A session was picked while `who` was to sign in, "" for nobody yet.
+pub fn Roster.pick(mut r: Roster, i: u64, who: str) {
+    r.picked = .Some(i)
+    r.picked_for = who.clone()
+}
+
+/// What `who` gets.
+pub fn Roster.offer(r: Roster, who: str, s: Settings) -> Offer {
+    if r.picked is .Some(i) { if r.picked_for == "" || r.picked_for == who { return .Session(i) } }
+    if who == "" { r.plan.offer.clone() } else { r.plan.offer_for(who, r.sessions, r.memory, s) }
+}
+
+/// Has the talk start what its user gets.
+pub fn Roster.equip(r: Roster, mut t: Talk, s: Settings) {
+    match r.offer(t.user, s) {
+        .Session(i) => {
+            t.cmd = r.sessions.all[i].cmd.clone()
+            t.env = r.sessions.all[i].env.clone()
+        }
+        .Command(line) => {
+            t.cmd = line.clone()
+            t.env = []
+        }
+        .Nothing(_) => {}
+    }
+}
+
+/// `login` signed in; what went wrong with writing that down, or "".
+pub fn Roster.note(r: Roster, login: str, s: Settings) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    let session = if r.offer(login, s) is .Session(i) { r.sessions.all[i].id.clone() } else { "" }
+    let news = News { login: login.clone(), session, listed: r.people.any({ p => p.login == login }), hidden: !s.user_list }
+    try { remember("${r.root}${STATE}", news)? } catch { Useless { why } => "${why}; the login is not remembered" }
+}

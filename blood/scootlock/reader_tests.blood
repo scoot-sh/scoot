@@ -1,0 +1,84 @@
+namespace scootlock.reader
+
+/// The keys, a process that ends when it likes, and time in steps of a second.
+priv struct Desk {}
+
+@derive(Copy, Eq, Hash)
+priv struct Now {
+    r: Reader
+    now: u64 = 0
+    /// What runs in truth, since when it is told to go, and whether it was killed.
+    runs: bool = false
+    told: Option<u64> = .None
+    killed: bool = false
+    /// One is to be there in the end.
+    wanted: bool = false
+    good: bool = true
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Act { Press(bool), End, Second }
+
+impl verify.Model<Now, Act> for Desk {
+    fn init(m: Desk, mut out: Vec<Now>) { out.push(Now { r: Reader.new() }) }
+    fn actions(m: Desk, s: Now, mut out: Vec<Act>) {
+        if s.now > 6_000_000_000 { return }
+        for a in [Act.Press(false), .Press(true), .Second] { out.push(a) }
+        if s.runs { out.push(.End) }
+    }
+    fn step(m: Desk, s: Now, a: Act) -> Option<Now> {
+        let n = s
+        match a {
+            .Press(heard) => match n.r.press(heard, s.now) {
+                .Start => { n.good = !s.runs; n.runs = true; n.wanted = true }
+                .Stop => { n.good = s.runs && s.told is .None; n.told = .Some(s.now); n.wanted = false }
+                .Wait => { n.good = s.told is .Some(_) && !s.wanted; n.wanted = true }
+                .Forgo => { n.good = s.told is .Some(_) && s.wanted; n.wanted = false }
+                .Decline => { n.good = heard && !s.runs }
+            }
+            .End => {
+                n.runs = false; n.told = .None; n.killed = false
+                let next = n.r.over(s.now)
+                n.good = next == (s.wanted && s.told is .Some(_))
+                n.wanted = next
+                n.runs = next
+            }
+            .Second => {
+                n.now += 1_000_000_000
+                let kill = n.r.tick(n.now)
+                let due = if s.told is .Some(at) { !s.killed && n.now >= at + PATIENCE } else { false }
+                n.good = kill == due
+                if kill { n.killed = true }
+            }
+        }
+        .Some(n)
+    }
+    fn check(_m: Desk, s: Now, mut broken: Vec<verify.FailureId>) {
+        let waits = if s.told is .Some(at) && !s.killed { s.r.wakes() == .Some(at + PATIENCE) } else { s.r.wakes() is .None }
+        if !s.good || !waits { broken.push(verify.FailureId.invariant("one at the most, and it goes", .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Act> for Desk {
+    fn action_name(_m: Desk, a: Act) -> str { "${a}" }
+}
+
+test "the keys in every order: one reader at the most, and it goes when it is told" {
+    let found = verify.spec<Desk, Now, Act>(Desk {}).try_explore(name: "reader")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 200
+}
+
+test "one that just went is not taken for another's" {
+    let r = Reader.new()
+    assert r.press(true, 0) == .Decline && r.press(false, 0) == .Start && r.press(true, 1) == .Stop
+    assert !r.over(10) && r.press(true, 9 + LINGER) == .Start
+    let later = Reader.new()
+    let _ = later.press(false, 0)
+    assert !later.over(10) && later.press(true, 10 + LINGER) == .Decline
+}

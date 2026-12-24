@@ -10,8 +10,9 @@ from popup_scenes import SCENES
 DIR, RUST, BLOOD, SCOOT = sys.argv[1:5]
 ONLY = sys.argv[5:]
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRATCH = "/tmp/blood-popups-try"
-FONT = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
+SCRATCH = tempfile.mkdtemp(prefix="blood-popups-try-")
+atexit.register(shutil.rmtree, SCRATCH, True)
+FONT = os.environ.get("FONT") or sys.exit("FONT must name a .ttf file, such as DejaVuSans.ttf")
 STARTED = []
 
 
