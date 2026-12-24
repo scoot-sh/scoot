@@ -93,6 +93,8 @@ pub extern service Driver {
     fn gbm_make(fp: u64, device: u64, w: u32, h: u32, format: u32, flags: u32) -> u64
     @indirect
     fn gbm_make_with(fp: u64, device: u64, w: u32, h: u32, format: u32, @ptr layouts: [u8], n: u32, flags: u32) -> u64
+    @indirect
+    fn gbm_adopt(fp: u64, device: u64, kind: u32, @ptr what: [u8], flags: u32) -> u64
     /// Of a device or a buffer: it is given back.
     @indirect
     fn gbm_done(fp: u64, what: u64)

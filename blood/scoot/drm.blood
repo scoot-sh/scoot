@@ -89,7 +89,7 @@ pub struct Card { pub fd: i32, page: Page, pub controllers: Vec<u32> = [] }
 pub fn Card.new(fd: i32) -> Card needs { scoot.sys.Sys } fails { std.os.Errno } { Card { fd, page: Page.new(PAGE)? } }
 
 /// Asks with `words` as the request's structure; the answer is in the page.
-priv fn Card.ask(mut c: Card, request: u64, words: [u32]) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+fn Card.ask(mut c: Card, request: u64, words: [u32]) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
     let bytes: Vec<u8> = []
     for w in words { bytes.push_u32_le(w) }
     c.page.put(0, bytes)
@@ -99,12 +99,12 @@ priv fn Card.ask(mut c: Card, request: u64, words: [u32]) needs { Kernel, scootk
 }
 
 /// Where list `i` goes, as the two halves of its address.
-priv fn Card.list(c: Card, i: u64) -> (u32, u32) {
+fn Card.list(c: Card, i: u64) -> (u32, u32) {
     let at = c.page.at + LISTS + i * ROOM
     ((at & 0xffff_ffff).to_u32(), (at >> 32).to_u32())
 }
 
-priv fn Card.listed(c: Card, i: u64, n: u32) -> Vec<u32> needs { scoot.sys.Sys } {
+fn Card.listed(c: Card, i: u64, n: u32) -> Vec<u32> needs { scoot.sys.Sys } {
     let all: Vec<u32> = []
     // What does not fit the kernel leaves out altogether.
     if n.to_u64() > ROOM / 4 { return all }
@@ -179,11 +179,12 @@ pub fn Card.driver(mut c: Card) -> str needs { Kernel, scoot.sys.Sys, scootkit.s
     std.text.from_utf8_lossy(name)
 }
 
-pub fn Card.buffer(mut c: Card, width: u32, height: u32) -> Dumb needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+/// `depth` 32 keeps what is see-through.
+pub fn Card.buffer(mut c: Card, width: u32, height: u32, depth: u32 = 24) -> Dumb needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
     c.ask(CREATE_DUMB, [height, width, 32, 0, 0, 0, 0, 0])?
     let d = Dumb { handle: c.page.u32(16), pitch: c.page.u32(20), size: c.page.u32(24).to_u64() | c.page.u32(28).to_u64() << 32 }
     try {
-        c.ask(ADD_FB, [0, width, height, d.pitch, 32, 24, d.handle])?
+        c.ask(ADD_FB, [0, width, height, d.pitch, 32, depth, d.handle])?
         d.frame = c.page.u32(0)
         c.ask(MAP_DUMB, [d.handle, 0, 0, 0])?
         let offset = c.page.u32(8).to_u64() | c.page.u32(12).to_u64() << 32

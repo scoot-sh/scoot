@@ -1,0 +1,132 @@
+/// What the kernel offers beyond one buffer for the whole screen: planes with
+/// layouts of their own, set together in one change.
+namespace scoot.drm
+
+const GET_CAP: u64 = 0xc010_640c
+const SET_CAP: u64 = 0x4010_640d
+const PLANES: u64 = 0xc010_64b5
+const PLANE: u64 = 0xc020_64b6
+const PROPERTIES: u64 = 0xc020_64b9
+const BLOB: u64 = 0xc010_64ac
+const ADD_FB2: u64 = 0xc068_64b8
+const ATOMIC: u64 = 0xc038_64bc
+
+/// The planes of one controller that are used here.
+pub struct Pair {
+    /// What fills the screen.
+    pub big: scoot.planes.Keys = scoot.planes.Keys {}
+    /// What the pointer is on, and how wide and high that is; 0 without one.
+    pub small: scoot.planes.Keys = scoot.planes.Keys {}
+    pub side: u32 = 0
+    /// Its `IN_FORMATS`; empty when the kernel does not say.
+    pub reads: Vec<u8> = []
+    /// Buffers can be handed in with their layout.
+    pub named: bool = false
+}
+
+/// The planes for the `nth` controller, if the card changes them together.
+pub fn Card.pair(mut c: Card, controller: u32) -> Option<Pair> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let nth = (c.controllers.find_index({ x => x == controller }) ?? return .None).to_u32()
+    // All planes, and changes of several at once.
+    try {
+        c.ask(SET_CAP, [2, 0, 1, 0])?
+        c.ask(SET_CAP, [3, 0, 1, 0])?
+        let a = c.list(0)
+        c.ask(PLANES, [a.0, a.1, (ROOM / 4).to_u32(), 0])?
+    } catch { std.os.Errno { .. } => return .None }
+    let p = Pair { named: c.cap(0x10) == 1 }
+    let mains: u32 = 0
+    let sure = false
+    for id in c.listed(0, c.page.u32(8)) {
+        try { c.ask(PLANE, [id, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => continue }
+        let (now, reaches) = (c.page.u32(4), c.page.u32(12))
+        if reaches >> nth & 1 == 0 { continue }
+        let (keys, kind, blob) = c.keys_of(id)
+        if !keys.is_whole() { continue }
+        if kind == 2 && p.small.plane == 0 { p.small = keys }
+        if kind != 1 { continue }
+        // The one that is in use there, or else of several that reach it the
+        // one in the same place as the controller.
+        if now == controller || !sure && (p.big.plane == 0 || mains == nth) { p.big = keys; p.reads = if blob == 0 { [] } else { c.blob(blob) }; sure = now == controller }
+        mains += 1
+    }
+    if p.big.plane == 0 { return .None }
+    if p.small.plane != 0 { p.side = std.num.min(c.cap(8), c.cap(9)); if p.side < 16 || p.side > 1024 { p.side = 0 } }
+    .Some(p)
+}
+
+priv fn Card.cap(mut c: Card, what: u32) -> u32 needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    try { c.ask(GET_CAP, [what, 0, 0, 0])? } catch { std.os.Errno { .. } => return 0 }
+    c.page.u32(8)
+}
+
+/// The numbers of a plane's properties, what kind of plane it is, and the
+/// number of its list of layouts.
+priv fn Card.keys_of(mut c: Card, plane: u32) -> (scoot.planes.Keys, u32, u32) needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let k = scoot.planes.Keys { plane }
+    let (names, values) = (c.list(1), c.list(2))
+    // What a plane is among the kernel's objects.
+    try { c.ask(PROPERTIES, [names.0, names.1, values.0, values.1, (ROOM / 8).to_u32(), plane, 0xeeee_eeee, 0])? } catch { std.os.Errno { .. } => return (k, 0, 0) }
+    let n = c.page.u32(16)
+    if n.to_u64() > ROOM / 8 { return (k, 0, 0) }
+    let (all, kind, blob): (Vec<(u32, u32)>, u32, u32) = ([], 0, 0)
+    for i in 0..n.to_u64() { all.push((c.page.u32(LISTS + ROOM + i * 4), c.page.u32(LISTS + 2 * ROOM + i * 8))) }
+    for (id, value) in all {
+        try { c.ask(PROPERTY, [0, 0, 0, 0, id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])? } catch { std.os.Errno { .. } => continue }
+        let bytes: [u8; 32] = [0; 32]
+        c.page.get(24, mut bytes)
+        let name = std.text.from_utf8_lossy(bytes).split("\0")[0]
+        if name == "type" { kind = value }
+        if name == "IN_FORMATS" { blob = value }
+        for i in 0..scoot.planes.NAMES.len() { if name == scoot.planes.NAMES[i] { k.of[i] = id } }
+    }
+    (k, kind, blob)
+}
+
+priv fn Card.blob(mut c: Card, id: u32) -> Vec<u8> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let a = c.list(1)
+    // First how long it is, as only that much is given.
+    try {
+        c.ask(BLOB, [id, 0, 0, 0])?
+        let n = c.page.u32(4)
+        if n.to_u64() > ROOM { return [] }
+        c.ask(BLOB, [id, n, a.0, a.1])?
+        let all = Vec.zeroed_u8(n.to_u64())
+        c.page.get(LISTS + ROOM, mut all)
+        all
+    } catch { std.os.Errno { .. } => [] }
+}
+
+/// What the screen calls a buffer that the GPU drew. It keeps the memory from
+/// then on, whoever made it lets go.
+pub fn Card.frame_of(mut c: Card, s: scoot_gl.Slab, code: u32, named: bool) -> Dumb needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } fails { std.os.Errno } {
+    let words: [u32; 26] = [0; 26]
+    words[1] = s.w.to_u32()
+    words[2] = s.h.to_u32()
+    words[3] = code
+    let says = named && s.modifier != scoot_gl.IMPLIED
+    words[4] = if says { 2 } else { 0 }
+    for i in 0..s.n {
+        words[5 + i] = s.parts[i].handle
+        words[9 + i] = s.parts[i].stride
+        words[13 + i] = s.parts[i].offset
+        if says {
+            words[18 + i * 2] = (s.modifier & 0xffff_ffff).to_u32()
+            words[19 + i * 2] = (s.modifier >> 32).to_u32()
+        }
+    }
+    c.ask(ADD_FB2, words)?
+    Dumb { frame: c.page.u32(0) }
+}
+
+/// Asks for all of a change at the next refresh, which is then told as after
+/// `flip`. Nothing of it happens when it is refused.
+pub fn Card.change(mut c: Card, w: Way, x: scoot.planes.Change, number: u32) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
+    c.page.put(LISTS, x.planes)
+    c.page.put(LISTS + ROOM, x.counts)
+    c.page.put(LISTS + 2 * ROOM, x.keys)
+    c.page.put(LISTS + 3 * ROOM, x.values)
+    let (a, b, k, v) = (c.list(0), c.list(1), c.list(2), c.list(3))
+    // To be told, and not to wait.
+    c.ask(ATOMIC, [0x201, x.n, a.0, a.1, b.0, b.1, k.0, k.1, v.0, v.1, 0, 0, number, w.connector])?
+}

@@ -25,7 +25,7 @@ pub struct Painter {
     pub deep: bool = false
     // For the pointer: its pieces, its picture, and what it was drawn over.
     priv marks: Vec<scoot.world.Piece> = []
-    priv card: Card = Card {}
+    pub card: Card = Card {}
     priv under: Vec<u8> = []
     pub pixels: u64 = 0
     pub spent_ns: u64 = 0

@@ -10,8 +10,10 @@ pub struct Plan {
     pub parts: Vec<scoot.world.Rect> = []
     /// The color where nothing is, premultiplied.
     pub ground: u32 = 0
+    /// Of what was drawn on a screen alone, the parts that memory lacks.
+    pub lag: scoot.world.Damage = scoot.world.Damage {}
     /// What was drawn last.
-    priv shown: Vec<scoot.world.Piece> = []
+    pub shown: Vec<scoot.world.Piece> = []
     /// Nothing drawn before counts: the frame is new.
     priv fresh: bool = false
     /// How much each client has blended in this frame.
@@ -83,7 +85,17 @@ pub fn Plan.drawn(mut p: Plan) {
 }
 
 /// The next frame is drawn from nothing.
-pub fn Plan.forget(mut p: Plan) { p.fresh = true }
+pub fn Plan.forget(mut p: Plan) { p.fresh = true; p.lag.clear() }
+
+/// Turns back to the frame that was drawn last, to draw parts of it again;
+/// and forth.
+pub fn Plan.turn(mut p: Plan) { std.mem.swap(mut p.pieces, mut p.shown) }
+
+/// Makes `parts` what of the frame is in `d`.
+pub fn Plan.cut(mut p: Plan, d: scoot.world.Damage) {
+    p.parts.clear()
+    for i in 0..d.n { p.split(d.rects[i]) }
+}
 
 /// Where drawing `r` may begin: nothing under a solid piece that covers it all
 /// needs it. `.None` when the background shows.

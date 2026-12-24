@@ -6,7 +6,7 @@ struct House { server: Server, turn: scootkit.turn.Turn<Source>, ready: i32, dir
 /// A server without a listener: clients are handed to it.
 fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("scoot-server")?)
-    let desk = scoot.desk.Desk.open("${dir}/ipc")?
+    let desk = try { scoot.desk.Desk.open("${dir}/ipc")? } catch { scootkit.control.Unusable { why } => { dbg(why.clone()); fail scootkit.control.Unusable { why } } }
     let server = Server.open(-1, move desk, [], 200, 100)?
     // Always readable, so a turn never waits.
     House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.sealed(b"x")?, dir }

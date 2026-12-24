@@ -11,6 +11,9 @@ pub enum How {
     Flip { number: u32 }
 }
 
+/// The number of a buffer that is a client's and not in `swap`.
+pub const GUEST: u64 = 255
+
 @derive(Copy)
 pub struct Commit { pub buffer: u64, pub stale: scoot.world.Damage, pub how: How }
 
@@ -68,6 +71,20 @@ pub fn Monitor.next(mut m: Monitor) -> Option<Commit> {
     if !m.lit { return .Some(Commit { buffer, stale, how: .Light }) }
     .Some(Commit { buffer, stale, how: .Flip { number: m.number.wrapping_add(1) } })
 }
+
+/// As `next`, for a client's own buffer in the place of ours. A screen that
+/// must be set anew takes only ours.
+pub fn Monitor.host(mut m: Monitor) -> Option<Commit> {
+    if !m.lit || !m.awake || m.flies is .Some(_) || m.refusals > TRIES || !m.swap.owed { return .None }
+    m.swap.passed()
+    .Some(Commit { buffer: GUEST, stale: scoot.world.Damage {}, how: .Flip { number: m.number.wrapping_add(1) } })
+}
+
+/// How many clients' buffers the screen reads or is about to.
+pub fn Monitor.guests(m: Monitor) -> u64 { (if m.shows == .Some(GUEST) { 1 } else { 0 }) + (if m.flies == .Some(GUEST) { 1 } else { 0 }) }
+
+/// Something about the screen is new that is not in the frame.
+pub fn Monitor.nudge(mut m: Monitor) { m.swap.again(); m.rest() }
 
 /// True when the frame is shown already.
 pub fn Monitor.took(mut m: Monitor, c: Commit) -> bool {

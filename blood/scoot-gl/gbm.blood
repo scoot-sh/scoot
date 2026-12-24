@@ -19,6 +19,8 @@ priv struct Workshop {
     stride: u64 = 0
     modifier: u64 = 0
     descriptor: u64 = 0
+    /// Of somebody's buffer; 0 when the library is too old.
+    adopt: u64 = 0
 }
 
 pub struct Maker { priv calls: Workshop, priv device: u64 }
@@ -53,6 +55,7 @@ pub fn Maker.open(card: i32) -> Maker needs { Loader, Driver, std.Unsafe } fails
         stride: symbol_at(l, c"gbm_bo_get_stride_for_plane")
         modifier: symbol_at(l, c"gbm_bo_get_modifier")
         descriptor: symbol_at(l, c"gbm_bo_get_fd")
+        adopt: symbol_at(l, c"gbm_bo_import")
     }
     for f in [calls.create_device, calls.destroy_device, calls.create, calls.destroy, calls.planes, calls.handle, calls.offset, calls.stride, calls.modifier, calls.descriptor] { if f == 0 { fail NoGpu { why: "libgbm is too old" } } }
     let device = Driver.gbm_open(calls.create_device, card)
@@ -72,14 +75,48 @@ pub fn Maker.make(mut m: Maker, w: i64, h: i64, layouts: [u64]) -> Option<Slab> 
         for l in layouts { all.push_u64_le(l) }
         at = Driver.gbm_make_with(m.calls.create_with, m.device, w.to_u32(), h.to_u32(), SOLID, all, layouts.len().to_u32(), flags)
     }
+    if at == 0 { .None } else { .Some(m.told(at, w, h)) }
+}
+
+/// Somebody's buffer, as the card knows it. The library counts the handles it
+/// shares with others, which the kernel does not.
+pub fn Maker.adopt(mut m: Maker, p: Picture) -> Option<Slab> needs { Driver } {
+    if m.calls.adopt == 0 || p.planes.is_empty() || p.planes.len() > 4 { return .None }
+    let words: [u32; 18] = [0; 18]
+    words[0] = p.w.to_u32()
+    words[1] = p.h.to_u32()
+    words[2] = p.code
+    words[3] = p.planes.len().to_u32()
+    for i in 0..4 {
+        words[4 + i] = 0xffff_ffff
+        if i >= p.planes.len() { continue }
+        words[4 + i] = p.planes[i].0.to_u32()
+        words[8 + i] = p.planes[i].2
+        words[12 + i] = p.planes[i].1
+    }
+    words[16] = (p.modifier & 0xffff_ffff).to_u32()
+    words[17] = (p.modifier >> 32).to_u32()
+    let all: Vec<u8> = []
+    for x in words { all.push_u32_le(x) }
+    // GBM_BO_IMPORT_FD_MODIFIER, to be shown.
+    let at = Driver.gbm_adopt(m.calls.adopt, m.device, 0x5504, all, 1)
     if at == 0 { return .None }
+    let s = m.told(at, p.w, p.h)
+    // Shown in another layout it would be noise.
+    if s.modifier == p.modifier && s.n == p.planes.len() { return .Some(s) }
+    m.free(s)
+    .None
+}
+
+/// What the library says of a buffer.
+priv fn Maker.told(m: Maker, at: u64, w: i64, h: i64) -> Slab needs { Driver } {
     let s = Slab { at, w, h, modifier: Driver.gbm_layout(m.calls.modifier, at), n: std.num.clamp(Driver.gbm_number(m.calls.planes, at), 0, 4).to_u64() }
     for i in 0..s.n {
         let k = i.to_i32()
         // A union of which the kernel's number is the first four bytes.
         s.parts[i] = Part { handle: (Driver.gbm_handle(m.calls.handle, at, k) & 0xffff_ffff).to_u32(), offset: Driver.gbm_part(m.calls.offset, at, k), stride: Driver.gbm_part(m.calls.stride, at, k) }
     }
-    .Some(s)
+    s
 }
 
 /// A descriptor of its memory, for the caller to close; negative when there is

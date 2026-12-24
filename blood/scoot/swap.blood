@@ -49,6 +49,10 @@ pub fn Swap.take(mut s: Swap) -> Option<(u64, scoot.world.Damage)> {
     .None
 }
 
+/// The display is given something that is none of these. The frame counts as
+/// shown, and each buffer still knows what it lacks.
+pub fn Swap.passed(mut s: Swap) { s.owed = false }
+
 /// The display is done with it.
 pub fn Swap.back(mut s: Swap, i: u64) { if i < s.slots.len() { s.slots[i].held = false } }
 

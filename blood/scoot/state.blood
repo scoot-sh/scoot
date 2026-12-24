@@ -322,6 +322,8 @@ pub struct World {
     /// Images that are gone, for who has textures of them.
     pub unused: Vec<u64> = []
     pub last_image: u64 = 0
+    /// What screens read of clients' memory.
+    loans: Vec<Loan> = []
     /// Whether clients may name points in time, and whether a dma-buf is only
     /// shown once the kernel says that it is drawn.
     pub explicit: bool = false
@@ -406,6 +408,7 @@ pub fn World.part(mut w: World, c: u32) {
     for p in 0..w.clients[c].pools.len() { if w.clients[c].pools[p].fd >= 0 { w.let_fd_go(c, w.clients[c].pools[p].fd, 1) } }
     w.drop_images(c)
     w.drop_sync(c)
+    w.forget_loans(c)
     // Never sent, so still ours.
     for p in w.clients[c].out.passed { if p.given { w.closing.push(p.fd) } }
     let had: Vec<Pick> = []

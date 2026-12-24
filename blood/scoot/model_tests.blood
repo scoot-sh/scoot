@@ -5,6 +5,8 @@
 namespace scoot.world
 
 struct Play {
+    /// The images that screens read themselves.
+    lent: Vec<u64> = []
     w: World
     guests: Vec<Guest> = []
     /// Descriptors handed over so far; each has a number of its own.
@@ -397,6 +399,13 @@ priv fn synced(mut p: Play, mut g: Guest, s: u32, mut t: std.Tape) {
 priv fn outside(mut p: Play, mut t: std.Tape) {
     p.time += 7
     p.w.idle.now += 7_000_000
+    // A screen takes some client's own buffer, and gives one back.
+    if t.pick(3) == 0 {
+        let all: Vec<u64> = []
+        for k in p.w.clients { for s in k.surfaces { if s.buffer != NONE && k.buffers[s.buffer].image != NONE { all.push(k.images[k.buffers[s.buffer].image].key) } } }
+        if !all.is_empty() && p.lent.len() < 4 { let key = all[t.pick(all.len())]; p.w.lend(key); p.lent.push(key) }
+    }
+    if t.pick(4) == 0 && !p.lent.is_empty() { if p.lent.try_remove(t.pick(p.lent.len())) is .Some(key) { p.w.unlend(key) } }
     // A frame is drawn, now and then.
     if t.pick(3) == 0 { p.w.settle(); expose(mut p.w, t.pick(5) + 1, Extent { w: 8 + t.pick(2).to_i64(), h: 8 }) }
     if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }

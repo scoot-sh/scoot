@@ -308,3 +308,30 @@ test "a point to be told of is kept with the buffer it came with" {
     b.says()
     assert b.on_show() == 0 && b.e.w.signals.len() == 1 && b.e.w.signals[0].1 == 9
 }
+
+test "a buffer that screens read goes back when the last of them is done, and so does its point" {
+    let b = bench()
+    b.shows(b.one, 5, 1)
+    b.e.w.arrived(b.e.w.asks[0].key)
+    let key = b.on_show()
+    let done = b.e.w.clients[0].timelines[1].handle
+    b.e.w.lend(key)
+    b.e.w.lend(key)
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    assert b.on_show() == 0 && b.e.w.signals.is_empty() && !b.e.g.released.contains(b.one)
+    b.e.w.unlend(key)
+    assert b.on_show() == 0 && b.e.w.signals.is_empty() && !b.e.g.released.contains(b.one)
+    b.e.w.unlend(key)
+    assert b.on_show() == 0 && b.e.w.signals == [(done, 1u64)] && b.e.g.released == [b.one]
+    // Once too often, and for a client that has left.
+    b.e.w.unlend(key)
+    b.shows(b.two, 5, 2)
+    b.e.w.arrived(b.e.w.asks[b.e.w.asks.len() - 1].key)
+    let other = b.on_show()
+    b.e.w.lend(other)
+    b.e.w.part(b.e.g.c)
+    b.e.w.unlend(other)
+    assert fault(b.e.w) == ""
+}

@@ -1,0 +1,46 @@
+/// Clients' buffers that a screen reads itself. Their clients get them back when
+/// it no longer does, however long ago they were replaced.
+namespace scoot.world
+
+/// One buffer on one screen. `points`: what its client is to be told then.
+priv struct Loan { image: u64, client: u32, buffer: u32, points: Vec<Point> = [] }
+
+/// A screen is about to read image `key`. It says so once for each time that
+/// it will say `unlend`.
+pub fn World.lend(mut w: World, key: u64) {
+    let .Some((c, b)) = w.holder(key) else { return }
+    w.clients[c].buffers[b].shown += 1
+    w.loans.push(Loan { image: key, client: c, buffer: b })
+}
+
+/// The screen reads something else now. Of a client that left there is
+/// nothing to give back to.
+pub fn World.unlend(mut w: World, key: u64) {
+    let .Some(i) = w.loans.find_index({ x => x.image == key }) else { return }
+    let .Some(x) = w.loans.try_remove(i) else { return }
+    // Another screen may still read it.
+    if w.loans.find_index({ y => y.image == key }) is .Some(k) { w.loans[k].points.append_copy(x.points) } else { for p in x.points { w.spend(x.client, .Some(p), true) } }
+    w.let_go(x.client, x.buffer)
+}
+
+/// A surface is done with buffer `b` and with the point that says so; the
+/// point waits if a screen is not.
+fn World.part_with(mut w: World, c: u32, b: u32, p: Option<Point>) {
+    if p is .Some(point) && b != NONE && w.loans.find_index({ x => x.client == c && x.buffer == b }) is .Some(i) { w.loans[i].points.push(point) } else { w.spend(c, p, true) }
+    w.let_go(c, b)
+}
+
+/// The client is gone.
+fn World.forget_loans(mut w: World, c: u32) { w.loans.retain { x => x.client != c } }
+
+/// Whose image it is, and in which of its buffers.
+priv fn World.holder(w: World, key: u64) -> Option<(u32, u32)> {
+    for c in 0..w.clients.len() {
+        if !w.clients[c].live { continue }
+        for b in 0..w.clients[c].buffers.len() {
+            let m = w.clients[c].buffers[b].image
+            if m != NONE && (w.clients[c].buffers[b].object || w.clients[c].buffers[b].shown > 0) && w.clients[c].images[m].key == key { return .Some((c.to_u32(), b.to_u32())) }
+        }
+    }
+    .None
+}

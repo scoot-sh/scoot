@@ -152,8 +152,7 @@ fn World.enact(mut w: World, c: u32, s: u32, change: Change) {
     if w.is_synced(c, s) {
         if change.buffer is .Some(_) {
             let (old, point) = (cached_buffer(w.clients[c].surfaces[s]), cached_release(w.clients[c].surfaces[s]))
-            w.let_go(c, old)
-            w.spend(c, point, true)
+            w.part_with(c, old, point)
         }
         if !change.feedback.is_empty() { supersede(mut w, c, s, true) }
         w.clients[c].surfaces[s].cached.absorb(change)
@@ -215,8 +214,7 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
         let point = w.clients[c].surfaces[s].release
         w.clients[c].surfaces[s].buffer = b
         w.clients[c].surfaces[s].release = change.release
-        w.let_go(c, old)
-        w.spend(c, point, true)
+        w.part_with(c, old, point)
     }
     if !viewport_fits(mut w, c, s) { return }
     let now = w.clients[c].surfaces[s].buffer
@@ -289,8 +287,7 @@ pub fn World.release_content(mut w: World, c: u32, s: u32) {
     let (old, point) = (w.clients[c].surfaces[s].buffer, w.clients[c].surfaces[s].release)
     w.clients[c].surfaces[s].buffer = NONE
     w.clients[c].surfaces[s].release = .None
-    w.let_go(c, old)
-    w.spend(c, point, true)
+    w.part_with(c, old, point)
     w.moved = true
 }
 
@@ -305,10 +302,8 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content, gone.explicit] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
     for id in gone.inhibitors { w.clients[c].table.set_slot(id, NONE) }
     w.release_idle(gone.inhibitors.len().to_u32())
-    w.let_go(c, gone.buffer)
-    w.let_go(c, gone.cached.brings())
-    w.spend(c, gone.release, true)
-    w.spend(c, gone.cached.release, true)
+    w.part_with(c, gone.buffer, gone.release)
+    w.part_with(c, gone.cached.brings(), gone.cached.release)
     drop_callbacks(mut w, c, gone.callbacks)
     drop_callbacks(mut w, c, gone.pending.callbacks)
     drop_callbacks(mut w, c, gone.cached.callbacks)

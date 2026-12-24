@@ -16,15 +16,21 @@ priv struct Skin {
 }
 
 /// A picture that a client's GPU drew, shown without a copy.
-priv struct Shared { key: u64, texture: scoot_gl.Texture, version: u64 = 0 }
+priv struct Shared { key: u64, picture: scoot_gl.Picture, texture: scoot_gl.Texture, version: u64 = 0 }
 
 pub struct Gpu {
     pub glass: scoot_gl.Glass
-    priv skins: Vec<Skin> = []
+    skins: Vec<Skin> = []
     priv images: Vec<Shared> = []
     priv runs: Vec<scoot.corner.Run> = []
     /// The canvas'.
     priv size: (i64, i64)
+    /// Makes what a screen can show, where that can be had.
+    pub maker: Option<scoot_gl.Maker> = .None
+    /// The outputs whose frames go to a screen from here. Memory lags behind.
+    pub screens: Vec<u64> = []
+    /// The pointer as the last screen had it drawn in.
+    priv hand: scoot_gl.Texture = scoot_gl.Texture.none()
     /// Pixels copied to the GPU so far.
     pub copied: u64 = 0
 }
@@ -40,11 +46,14 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
     let from = std.perf.now_ns()
     w.changed = false
     for i in 0..g.skins.len() { g.skins[i].used = false }
-    let why = g.fit(w)
+    let why = ""
     for o in 0..w.outputs.len() {
         if !w.is_drawn(o) || !why.is_empty() { continue }
         p.face(w, o)
         p.plan.next(mut w, o)
+        if g.screens.contains(w.outputs[o].id) { g.put_off(mut p); continue }
+        why = g.fit(w)
+        if !why.is_empty() { continue }
         p.deep = p.plan.deep()
         why = g.dress(p.plan)
         if !why.is_empty() { continue }
@@ -65,7 +74,7 @@ pub fn Gpu.draw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World
 }
 
 /// Makes the canvas as large as the largest output.
-priv fn Gpu.fit(mut g: Gpu, w: scoot.world.World) -> str needs { scoot_gl.Driver } {
+fn Gpu.fit(mut g: Gpu, w: scoot.world.World) -> str needs { scoot_gl.Driver } {
     let (width, height): (i64, i64) = (0, 0)
     for o in w.outputs { width = std.num.max(width, o.width); height = std.num.max(height, o.height) }
     if g.size == (width, height) { return "" }
@@ -73,7 +82,7 @@ priv fn Gpu.fit(mut g: Gpu, w: scoot.world.World) -> str needs { scoot_gl.Driver
 }
 
 /// Finds each surface its texture.
-priv fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Driver } {
+fn Gpu.dress(mut g: Gpu, plan: scoot.plan.Plan) -> str needs { scoot_gl.Driver } {
     for piece in plan.pieces {
         if !piece.spot.is_some() && piece.art == 0 || piece.flat is .Some(_) { continue }
         if piece.image != 0 { g.look_again(piece); continue }
@@ -102,7 +111,7 @@ priv fn Gpu.undress(mut g: Gpu) needs { scoot_gl.Driver } {
 }
 
 /// Whose texture shows it: the surface's, or that of one of our pictures.
-priv fn key_of(p: scoot.world.Piece) -> u64 { if p.art != 0 { 1 << 63 | p.art } else { p.key } }
+fn key_of(p: scoot.world.Piece) -> u64 { if p.art != 0 { 1 << 63 | p.art } else { p.key } }
 
 priv fn Gpu.skin_of(mut g: Gpu, piece: scoot.world.Piece) -> u64 needs { scoot_gl.Driver } {
     let i: u64 = 0
@@ -162,7 +171,7 @@ priv fn look(piece: scoot.world.Piece) -> scoot_gl.Look {
     l
 }
 
-priv fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys, scoot_gl.Driver } {
+fn Gpu.redraw(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys, scoot_gl.Driver } {
     let first = p.plan.first(r)
     if first is .None { g.glass.fill(area(r), p.plan.ground) }
     for i in 0..p.plan.pieces.len() {
@@ -260,9 +269,16 @@ pub fn Gpu.answers(g: Gpu) -> Vec<scoot.world.Answer> {
 pub fn Gpu.take_in(mut g: Gpu, key: u64, t: scoot.world.Trial) -> bool needs { scoot_gl.Driver } {
     let planes: Vec<(i32, u32, u32)> = []
     for p in t.planes { if p.there { planes.push((scoot.wire.number(p.fd), p.offset, p.stride)) } }
-    let .Some(texture) = g.glass.import(scoot_gl.Picture { code: t.code, modifier: t.modifier, w: t.width, h: t.height, flipped: t.flipped, planes }) else { return false }
-    g.images.push(Shared { key, texture })
+    let picture = scoot_gl.Picture { code: t.code, modifier: t.modifier, w: t.width, h: t.height, flipped: t.flipped, planes }
+    let .Some(texture) = g.glass.import(picture) else { return false }
+    g.images.push(Shared { key, picture, texture })
     true
+}
+
+/// What image `key` is in memory. Its descriptors stay the world's.
+pub fn Gpu.picture_of(g: Gpu, key: u64) -> Option<scoot_gl.Picture> {
+    let .Some(i) = g.images.find_index({ x => x.key == key }) else { return .None }
+    .Some(g.images[i].picture.clone())
 }
 
 pub fn Gpu.forget(mut g: Gpu, key: u64) needs { scoot_gl.Driver } {
@@ -289,5 +305,7 @@ pub fn Gpu.close(mut g: Gpu) needs { scoot_gl.Driver } {
     g.skins.clear()
     for x in g.images { g.glass.drop(x.texture) }
     g.images.clear()
+    g.glass.drop(g.hand)
     g.glass.close()
+    if g.maker.take() is .Some(m) { m.close() }
 }

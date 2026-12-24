@@ -1,0 +1,71 @@
+/// Frames that go to a screen as the GPU drew them. A plan is made once; each
+/// buffer is then given what it lacks of it, when its turn comes. Memory is one
+/// more such buffer, for who asks to see the frame.
+namespace scoot.glass
+
+/// The card that shows what is drawn is the one that the GPU's buffers are
+/// made on. `card` stays the caller's.
+pub fn Gpu.open_on(card: i32) -> Gpu needs { scoot_gl.Loader, scoot_gl.Driver, std.Unsafe } fails { scoot_gl.NoGpu } {
+    let m = scoot_gl.Maker.open(card)?
+    // Only pictures of the screens need a canvas.
+    let glass = try { scoot_gl.Glass.open_for(m, 1, 1)? } catch { scoot_gl.NoGpu { why } => { m.close(); fail scoot_gl.NoGpu { why } } }
+    Gpu { glass, size: (1, 1), maker: .Some(m) }
+}
+
+/// Leaves the frame of the output that `p` faces to its screen.
+fn Gpu.put_off(mut g: Gpu, mut p: scoot.paint.Painter) {
+    p.deep = p.plan.deep()
+    p.plan.lag.append(p.plan.damage)
+    // Their textures are wanted, though not now.
+    for piece in p.plan.pieces { if g.skins.find_index({ s => s.key == key_of(piece) }) is .Some(k) { g.skins[k].used = true } }
+    p.plan.drawn()
+}
+
+/// Draws `stale` of the last frame in `to`, with the pointer when `tip` says
+/// where. What went wrong, or nothing.
+pub fn Gpu.draw_on(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World, to: scoot_gl.Target, stale: scoot.world.Damage, tip: Option<scoot.world.Tip>) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
+    p.plan.turn()
+    let why = g.dress(p.plan)
+    if why.is_empty() {
+        g.glass.aim(.Some(to))
+        p.plan.cut(stale)
+        for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
+        if tip is .Some(at) { g.lay_hand(p, at) }
+        g.glass.aim(.None)
+        why = g.glass.fault()
+    }
+    p.plan.turn()
+    why
+}
+
+priv fn Gpu.lay_hand(mut g: Gpu, p: scoot.paint.Painter, tip: scoot.world.Tip) needs { scoot.sys.Sys, scoot_gl.Driver } {
+    let (w, h) = (p.card.width, p.card.height)
+    if w == 0 || h == 0 { return }
+    let (left, top) = (tip.x - p.card.hot.x, tip.y - p.card.hot.y)
+    let part = scoot.world.Rect.sized(left, top, w, h).both(scoot.world.Rect.sized(0, 0, p.width, p.height))
+    if part.is_empty() { return }
+    if g.hand.w != w || g.hand.h != h {
+        g.glass.drop(g.hand)
+        g.hand = g.glass.texture(w, h)
+    }
+    g.glass.put(g.hand, area(scoot.world.Rect.sized(0, 0, w, h)), scoot.sys.address_of(p.card.pixels), w * 4)
+    g.glass.show(g.hand, area(part), scoot_gl.Look { left, top, last_x: w - 1, last_y: h - 1, alpha: true })
+}
+
+/// Brings memory up to date with the frame of the output that `p` faces.
+pub fn Gpu.catch_up(mut g: Gpu, mut p: scoot.paint.Painter, mut w: scoot.world.World) -> str needs { scoot.sys.Sys, scoot_gl.Driver } {
+    if p.plan.lag.n == 0 { return "" }
+    let why = g.fit(w)
+    if !why.is_empty() { return why }
+    p.plan.turn()
+    why = g.dress(p.plan)
+    if why.is_empty() {
+        p.plan.cut(p.plan.lag)
+        for i in 0..p.plan.parts.len() { g.redraw(mut p, mut w, p.plan.parts[i]) }
+        for i in 0..p.plan.lag.n { g.glass.take(area(p.plan.lag.rects[i]), p.width, mut p.frame) }
+        why = g.glass.fault()
+    }
+    p.plan.turn()
+    p.plan.lag.clear()
+    why
+}

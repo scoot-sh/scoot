@@ -18,7 +18,7 @@ priv struct Kernel {
 priv struct Room { m: Monitor, k: Kernel, flips: u8 = 0, wrong: str = "" }
 
 @derive(Copy, std.Show)
-priv enum Act { Draw, Give, Refuse, Refresh, Read, Drop, Leave, Return, Replug, Wait }
+priv enum Act { Draw, Give, Refuse, Host, Deny, Refresh, Read, Drop, Leave, Return, Replug, Wait }
 
 @derive(Copy)
 priv struct Cable { most: u8 }
@@ -28,7 +28,7 @@ priv const ALL: scoot.world.Rect = scoot.world.Rect { x1: 4, y1: 4 }
 impl verify.Model<Room, Act> for Cable {
     fn init(_m: Cable, mut out: Vec<Room>) { out.push(Room { m: Monitor.new(ALL), k: Kernel {} }) }
 
-    fn actions(_m: Cable, _s: Room, mut out: Vec<Act>) { for a in [Act.Draw, Act.Give, Act.Refuse, Act.Refresh, Act.Read, Act.Drop, Act.Leave, Act.Return, Act.Replug, Act.Wait] { out.push(a) } }
+    fn actions(_m: Cable, _s: Room, mut out: Vec<Act>) { for a in [Act.Draw, Act.Give, Act.Refuse, Act.Host, Act.Deny, Act.Refresh, Act.Read, Act.Drop, Act.Leave, Act.Return, Act.Replug, Act.Wait] { out.push(a) } }
 
     fn step(m: Cable, from: Room, a: Act) -> Option<Room> {
         let s = from.clone()
@@ -63,6 +63,16 @@ impl verify.Model<Room, Act> for Cable {
                     }
                 }
                 if s.m.took(c) != (c.how is .Light) { s.wrong = "said shown too early" }
+            }
+            // A client's buffer, taken or not.
+            .Host | .Deny => {
+                if s.flips >= m.most { return .None }
+                let .Some(c) = s.m.host() else { return .None }
+                if !s.k.ours || s.k.strange || s.k.waits is .Some(_) { s.wrong = "hosted when no flip can be" }
+                if a is .Deny { s.m.refused(c); return .Some(s) }
+                if c.how is .Flip { number } { s.k.waits = .Some((number, c.buffer)) }
+                s.flips += 1
+                if s.m.took(c) { s.wrong = "said shown too early" }
             }
             .Refresh => {
                 let .Some(w) = s.k.waits else { return .None }
@@ -101,6 +111,8 @@ impl verify.Model<Room, Act> for Cable {
 
     fn check(_m: Cable, s: Room, mut broken: Vec<verify.FailureId>) {
         if !s.wrong.is_empty() { broken.push(verify.FailureId.invariant(s.wrong, .Custom("screen"))) }
+        // A client gets its buffer back only when no screen reads it.
+        if s.k.ours && !s.k.strange && s.k.reads == GUEST && s.k.answers.is_empty() && s.m.guests() == 0 { broken.push(verify.FailureId.invariant("a buffer on the screen is given back", .Custom("loan"))) }
         // A frame that is owed gets there: something is always left to happen.
         let still = s.k.waits is .None && s.k.answers.is_empty()
         if s.k.ours && still && s.m.flies is .None && s.m.swap.owed && s.m.refusals <= TRIES && !s.m.ready() { broken.push(verify.FailureId.invariant("the screen is stuck", .Custom("stuck"))) }
@@ -120,7 +132,7 @@ test "a screen is only asked what it can do, whatever it answers and whoever tak
     }
     found.verdict.assert_proved()
     // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 779
+    assert found.space.states_len() == 1159
 }
 
 test "a refused frame is tried again three times, then when there is news" {

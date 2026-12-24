@@ -44,9 +44,9 @@ pub fn Glass.aim(mut g: Glass, to: Option<Target>) needs { Driver } {
     Driver.set4(g.calls.viewport, 0, 0, w.to_u32(), h.to_u32())
 }
 
-/// Sends off what was drawn.
-pub fn Glass.send(mut g: Glass) -> Sent needs { Driver } {
-    if g.fences.create != 0 {
+/// Sends off what was drawn. `wait`: whoever takes it cannot take a fence.
+pub fn Glass.send(mut g: Glass, wait: bool = false) -> Sent needs { Driver } {
+    if g.fences.create != 0 && !wait {
         // EGL_SYNC_NATIVE_FENCE_ANDROID. It gets its descriptor when flushed.
         let sync = Driver.fence(g.fences.create, g.display, 0x3144, 0)
         if sync != 0 {

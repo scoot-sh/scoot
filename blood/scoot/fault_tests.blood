@@ -39,7 +39,7 @@ pub fn fault(w: World) -> str {
         }
     }
     held.sort()
-    for i in 1..held.len() { if held[i] == held[i - 1] { return "a descriptor with two owners" } }
+    for i in 1..held.len() { if held[i] >= 0 && held[i] == held[i - 1] { return "a descriptor with two owners" } }
     for why in [shell_fault(w), seat_fault(w)] { if !why.is_empty() { return why.clone() } }
     ""
 }
@@ -66,6 +66,7 @@ priv fn memory_fault(w: World, c: u64) -> str {
             if s.pending.brings().to_u64() == b && !k.buffers[b].object { return "a pending buffer that is gone" }
         }
         for h in k.line { if h.change.brings().to_u64() == b { n += 1 } }
+        for x in w.loans { if x.client.to_u64() == c && x.buffer.to_u64() == b { n += 1; if k.buffers[b].image == NONE || k.images[k.buffers[b].image].key != x.image { return "a screen reads another image than was lent" } } }
         if n != k.buffers[b].shown { return "a buffer's count of surfaces" }
         if n > 0 && k.buffers[b].pool != NONE && k.pools[k.buffers[b].pool].fd < 0 { return "a shown buffer without memory" }
     }
@@ -161,6 +162,7 @@ priv fn line_fault(w: World, c: u32) -> str {
         let n: u32 = 0
         for s in k.surfaces { for p in [s.release, s.pending.acquire, s.pending.release, s.cached.acquire, s.cached.release] { if p is .Some(x) && x.timeline == t { n += 1 } } }
         for h in k.line { for p in [h.change.acquire, h.change.release] { if p is .Some(x) && x.timeline == t { n += 1 } } }
+        for y in w.loans { if y.client.to_u64() == c { for x in y.points { if x.timeline == t { n += 1 } } } }
         if n != k.timelines[t].uses { return "a timeline's count of points" }
         if k.timelines[t].handle != 0 && n == 0 && !k.timelines[t].object { return "a timeline nobody needs" }
     }
