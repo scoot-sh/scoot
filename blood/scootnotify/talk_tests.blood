@@ -1,0 +1,128 @@
+/// What the tests of the service share: calls as the bus passes them on, and
+/// what was sent back, read again.
+namespace scootnotify
+
+/// Every process was started by the one before it.
+pub layer Kin.Line: Kin { fn parent(pid: u32) -> Option<u32> { if pid > 0 { .Some(pid - 1) } else { .None } } }
+
+pub struct Talk {
+    pub s: Service = Service {}
+    pub c: dbus.Conn
+    pub serial: u32 = 100
+}
+
+/// What the service sent to the bus.
+@derive(Eq, Show)
+pub enum Sent {
+    Id { to: str, answers: u32, id: u32 }
+    Done { to: str, answers: u32 }
+    Refused { to: str, answers: u32, error: str }
+    Closed { id: u32, reason: u32 }
+    Invoked { id: u32, action: str }
+    Token { id: u32, token: str }
+    /// It asks whose process a name is, in a call with this serial.
+    Whose { serial: u32, name: str }
+    Other
+}
+
+pub fn passed_on(kind: u8, serial: u32, flags: u8, from: str, answers: u32, path: str, interface: str, name: str, signature: str, body: [u8]) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.most = MAX_CALL + 1000
+    w.begin(dbus.Head { kind, flags, serial, path, interface, member: name, error: "", answers, to: from, signature })
+    // The writer has no sender to write, only a receiver: field 6, not 7.
+    let at = w.out.view_of().find(0, w.out.len(), b"\x06\x01s\x00")
+    if at < w.out.len() { w.out[at] = 7 }
+    w.raw(body)
+    let _ = w.end()
+    w.out
+}
+
+pub fn talk() -> Talk {
+    let c = dbus.Conn.new()
+    c.allow(MAX_CALL)
+    let _ = c.feed(b"DATA\r\n") && c.next() is .None
+    let _ = c.feed(b"OK 0123\r\n") && c.next() is .None
+    let w = dbus.Writer.new()
+    w.text(":1.0")
+    let _ = c.feed(passed_on(dbus.RETURN, 1, 0, dbus.BUS, 1, "", "", "", "s", w.out))
+    let _ = c.next()
+    c.out.clear()
+    Talk { c }
+}
+
+/// Has `from` call the service, and returns the call's serial.
+pub fn Talk.call(mut t: Talk, from: str, name: str, signature: str, body: [u8], mute: bool, now: Now) -> u32 needs { Zone, Kin } {
+    t.serial += 1
+    t.bus(passed_on(dbus.CALL, t.serial, if mute { 1 } else { 0 }, from, 0, PATH, NAME, name, signature, body), now)
+    t.serial
+}
+
+pub fn Talk.bus(mut t: Talk, bytes: [u8], now: Now) needs { Zone, Kin } {
+    let _ = t.c.feed(bytes)
+    while t.c.next() is .Some(e) { t.s.hear(mut t.c, e, now) }
+}
+
+/// The body of a Notify with one action, "x".
+pub fn body(app: str, replaces: u32, summary: str, expire: i32, urgency: u8) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.text(app)
+    w.u32(replaces)
+    w.text("")
+    w.text(summary)
+    w.text("")
+    let list = w.array(4)
+    w.text("x")
+    w.text("Open")
+    w.close(list)
+    let hints = w.array(8)
+    w.entry("urgency", "y")
+    w.u8(urgency)
+    w.leave()
+    w.close(hints)
+    w.i32(expire)
+    w.out
+}
+
+pub fn number_body(n: u32) -> Vec<u8> {
+    let w = dbus.Writer.new()
+    w.u32(n)
+    w.out
+}
+
+/// The bus says whose process the call with `serial` asked for.
+pub fn Talk.tell_pid(mut t: Talk, serial: u32, pid: u32) needs { Zone, Kin } {
+    t.serial += 1
+    t.bus(passed_on(dbus.RETURN, t.serial, 0, dbus.BUS, serial, "", "", "", "u", number_body(pid)), Now { at: 0, wall: 0 })
+}
+
+/// Takes what was sent since the last time.
+pub fn Talk.sent(mut t: Talk) -> Vec<Sent> {
+    let all: Vec<Sent> = []
+    let d = t.c.out.out.clone()
+    t.c.out.clear()
+    let at: u64 = 0
+    while at < d.len() {
+        let one = d.view_range(at, d.len())
+        let len = dbus.message_len(one).to_u64()
+        let .Some(m) = dbus.parse(one[0..len], false) else { return [.Other] }
+        all.push(read_sent(one[0..len], m))
+        at += len
+    }
+    all
+}
+
+priv fn read_sent(d: [u8], m: dbus.Message) -> Sent {
+    let b = m.body.of(d)
+    let r = dbus.Reader.new()
+    let to = std.text.from_utf8_lossy(m.destination.of(d))
+    let name = m.member.of(d)
+    if m.kind == dbus.RETURN && m.signature.of(d).eq("u") { return .Id { to, answers: m.answers, id: r.u32(b) } }
+    if m.kind == dbus.RETURN && m.signature.of(d).len() == 0 { return .Done { to, answers: m.answers } }
+    if m.kind == dbus.ERROR { return .Refused { to, answers: m.answers, error: std.text.from_utf8_lossy(m.error.of(d)) } }
+    if name.eq("GetConnectionUnixProcessID") { return .Whose { serial: m.serial, name: std.text.from_utf8_lossy(r.text(b).of(b)) } }
+    let id = r.u32(b)
+    if name.eq("NotificationClosed") { return .Closed { id, reason: r.u32(b) } }
+    if name.eq("ActionInvoked") { return .Invoked { id, action: std.text.from_utf8_lossy(r.text(b).of(b)) } }
+    if name.eq("ActivationToken") { return .Token { id, token: std.text.from_utf8_lossy(r.text(b).of(b)) } }
+    .Other
+}

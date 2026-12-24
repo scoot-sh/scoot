@@ -1,0 +1,124 @@
+/// A Notify call from strangers: read as meant, cut to size, or refused whole.
+namespace scootnotify
+
+priv struct Hints { w: dbus.Writer, list: dbus.Open }
+
+/// A call up to its hints, which `sent` ends.
+priv fn begun(app: str, icon: str, summary: str, text: str, actions: [str]) -> Hints {
+    let w = dbus.Writer.new()
+    w.most = MAX_CALL
+    w.text(app)
+    w.u32(4)
+    w.text(icon)
+    w.text(summary)
+    w.text(text)
+    let keys = w.array(4)
+    for a in actions { w.text(a) }
+    w.close(keys)
+    let list = w.array(8)
+    Hints { w, list }
+}
+
+priv fn Hints.sent(mut h: Hints, expire: i32) -> Vec<u8> {
+    h.w.close(h.list)
+    h.w.i32(expire)
+    h.w.out.clone()
+}
+
+priv fn Hints.text(mut h: Hints, key: str, value: str) {
+    h.w.entry(key, "s")
+    h.w.text(value)
+    h.w.leave()
+}
+
+priv fn Hints.image(mut h: Hints, key: str, width: i32, height: i32, pixels: [u8]) {
+    h.w.entry(key, "(iiibiiay)")
+    h.w.enter()
+    for n in [width, height, width * 4] { h.w.i32(n) }
+    h.w.bool(true)
+    h.w.i32(8)
+    h.w.i32(4)
+    h.w.bytes(pixels)
+    h.w.leave()
+    h.w.leave()
+}
+
+priv fn full() -> Vec<u8> {
+    let h = begun("Mail", "mail-unread", "Two\nlines", "<b>bold</b> &amp; plain", ["default", "Open", "del", "Delete"])
+    h.w.entry("urgency", "y")
+    h.w.u8(2)
+    h.w.leave()
+    h.text("category", "email.arrived")
+    h.text("desktop-entry", "org.example.Mail")
+    h.text("image-path", "/tmp/a.png")
+    h.text("x-nobody-knows", "it")
+    for key in ["transient", "resident"] {
+        h.w.entry(key, "b")
+        h.w.bool(true)
+        h.w.leave()
+    }
+    h.w.entry("value", "i")
+    h.w.i32(140)
+    h.w.leave()
+    h.sent(5000)
+}
+
+test "a call is read as it was meant" {
+    let a = read_notify(full()) ?? Arrival { note: Note { app: "refused" } }
+    assert a.note.app == "Mail" && a.replaces == 4 && a.expire == 5000 && a.transient && a.resident
+    assert a.note.summary == "Two\nlines" && a.note.body == "bold & plain" && a.note.runs.len() > 0
+    assert a.note.urgency == .Critical && a.note.category == "email.arrived" && a.note.entry == "org.example.Mail"
+    assert a.actions == [Action { key: "default", label: "Open" }, Action { key: "del", label: "Delete" }]
+    assert a.note.icon == Icon.Name("mail-unread") && a.note.image == Icon.Path("/tmp/a.png")
+    assert a.note.value == Option<u8>.Some(100)
+}
+
+test "hints of the wrong type are passed over" {
+    let h = begun("a", "", "", "", ["lonely"])
+    h.text("urgency", "2")
+    h.w.entry("category", "u")
+    h.w.u32(3)
+    h.w.leave()
+    let a = read_notify(h.sent(-1)) ?? Arrival { note: Note { app: "refused" } }
+    assert a.note.urgency == .Normal && a.note.category == "" && a.actions.len() == 0
+}
+
+test "everything has a longest length, and no character is cut in two" {
+    let long = ""
+    for _ in 0..3000 { long.push("aéx☃") }
+    let many: Vec<str> = []
+    for _ in 0..40 { many.push(long.clone()) }
+    let h = begun(long, long, long, long, many)
+    h.text("category", long)
+    let a = read_notify(h.sent(-1)) ?? Arrival { note: Note { app: "refused" } }
+    assert a.note.app.len() <= MAX_APP && a.note.app.len() > MAX_APP - 4
+    assert a.note.summary.len() <= MAX_SUMMARY && a.note.body.len() <= MAX_BODY && a.note.body.len() > MAX_BODY - 4
+    assert a.actions.len() == MAX_ACTIONS && a.actions[0].key.len() <= MAX_KEY && a.actions[0].label.len() <= MAX_LABEL
+    assert !a.note.app.contains("\u{fffd}") && !a.note.body.contains("\u{fffd}")
+}
+
+test "an image is taken only if its pixels are all there" {
+    let cases: Vec<(i32, i32, u64, bool)> = [(2, 2, 16, true), (2, 2, 15, false), (0, 2, 16, false), (-2, 2, 16, false), (2, 100_000, 16, false)]
+    for (width, height, bytes, good) in cases {
+        let h = begun("a", "", "", "", [])
+        h.image("image-data", width, height, Vec.zeroed_u8(bytes))
+        let a = read_notify(h.sent(-1)) ?? Arrival { note: Note { app: "refused" } }
+        assert (a.note.image is .Data(_)) == good
+    }
+}
+
+test "damage is refused or read as something within bounds" {
+    verify.property(seed: 9, trials: 20_000) { mut t =>
+        let d = if t.pick(2) == 0 { full() } else {
+            let h = begun("a", "i", "s", "b", ["k", "l"])
+            h.image("image_data", 3, 2, Vec.zeroed_u8(24))
+            h.sent(0)
+        }
+        for _ in 0..1 + t.pick(4) {
+            let at = t.pick(d.len())
+            if t.pick(4) == 0 { d.truncate(at + 1) } else { d[at] = t.pick(256).to_u8() }
+        }
+        let .Some(a) = read_notify(d) else { return true }
+        a.note.app.len() <= MAX_APP && a.note.body.len() <= MAX_BODY && a.actions.len() <= MAX_ACTIONS
+    }
+}

@@ -1,0 +1,202 @@
+/// The service as the bus and the control socket see it.
+namespace scootnotify
+
+priv const START: Now = Now { at: 1000, wall: 1_700_000_000_000 }
+
+priv fn asked(mut t: Talk, r: Request, now: Now) -> str needs { Zone } {
+    let o: Vec<u8> = []
+    if !t.s.answer(r, mut t.c, mut o, now) { return "not mine" }
+    o.to_str() ?? "not text"
+}
+
+test "a sender hears its id once its process is known, and later ones at once" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        let first = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", -1, 1), false, START)
+        let sent = t.sent()
+        assert sent.len() == 1 && sent[0] is .Whose { name, .. } && name == ":1.5"
+        let ask: u32 = if sent[0] is .Whose { serial, .. } { serial } else { 0 }
+        t.tell_pid(ask, 12)
+        assert t.sent() == [Sent.Id { to: ":1.5", answers: first, id: 1 }]
+        assert t.s.desk.cards[0].origin.view_of() == [12, 11, 10, 9, 8, 7, 6, 5]
+        let second = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "two", -1, 1), false, START)
+        assert t.sent() == [Sent.Id { to: ":1.5", answers: second, id: 2 }]
+        // It does not care, so it is not told.
+        let _ = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "three", -1, 1), true, START)
+        assert t.sent().len() == 0 && t.s.desk.cards.len() == 3
+    }
+}
+
+test "a bus that does not say whose a name is holds nobody up for long" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        t.c.now = 5000
+        let call = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", -1, 1), false, START)
+        let _ = t.sent()
+        t.c.now += PATIENCE - 1
+        t.s.hurry(mut t.c)
+        assert t.sent().len() == 0 && t.s.waits()
+        t.c.now += 1
+        t.s.hurry(mut t.c)
+        assert t.sent() == [Sent.Id { to: ":1.5", answers: call, id: 1 }] && !t.s.waits()
+    }
+}
+
+test "an id is told before anything else is said about it" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        let call = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", -1, 1), false, START)
+        let ask: u32 = if t.sent()[0] is .Whose { serial, .. } { serial } else { 0 }
+        assert asked(mut t, .Act { id: 1, action: "x" }, START) == "{\"type\":\"ok\"}\n"
+        assert t.sent() == [Sent.Id { to: ":1.5", answers: call, id: 1 }, .Invoked { id: 1, action: "x" }, .Closed { id: 1, reason: 2 }]
+        // Its process is still noted, but it is not answered twice.
+        t.tell_pid(ask, 3)
+        assert t.sent().len() == 0 && t.s.desk.past[0].id == 1
+    }
+}
+
+test "what cannot be answered is refused by name" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        let refusals: Vec<(str, str, Vec<u8>, str)> = [
+            ("Notify", "s", [], "InvalidArgs"),
+            ("Notify", "susssasa{sv}i", [0, 0, 0], "InvalidArgs"),
+            ("CloseNotification", "u", number_body(7), "Failed"),
+            ("CloseNotification", "", [], "InvalidArgs"),
+            ("GetCapabilities", "u", number_body(1), "InvalidArgs"),
+            ("GetServerInformation", "u", number_body(1), "InvalidArgs"),
+            ("Dance", "", [], "UnknownMethod"),
+        ]
+        for (name, sig, d, error) in refusals {
+            let serial = t.call(":1.5", name, sig, d, false, START)
+            assert t.sent() == [Sent.Refused { to: ":1.5", answers: serial, error: "org.freedesktop.DBus.Error.${error}" }]
+        }
+        t.bus(passed_on(dbus.CALL, 900, 0, ":1.5", 0, "/", NAME, "GetCapabilities", "", []), START)
+        assert t.sent() == [Sent.Refused { to: ":1.5", answers: 900, error: NO_OBJECT }]
+        t.bus(passed_on(dbus.CALL, 901, 0, ":1.5", 0, PATH, PEER, "GetMachineId", "", []), START)
+        assert t.sent() == [Sent.Refused { to: ":1.5", answers: 901, error: INVALID }]
+        t.bus(passed_on(dbus.CALL, 902, 0, ":1.5", 0, PATH, PEER, "Ping", "", []), START)
+        assert t.sent() == [Sent.Done { to: ":1.5", answers: 902 }]
+    }
+}
+
+test "only its sender, or its app under a new name, takes a notification back" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        let _ = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", -1, 1), true, START)
+        let _ = t.call(":1.6", "Notify", "susssasa{sv}i", body("chat", 0, "two", -1, 1), true, START)
+        let _ = t.sent()
+        let stranger = t.call(":1.6", "CloseNotification", "u", number_body(1), false, START)
+        assert t.sent() == [Sent.Refused { to: ":1.6", answers: stranger, error: FAILED }]
+        let owner = t.call(":1.5", "CloseNotification", "u", number_body(1), false, START)
+        assert t.sent() == [Sent.Done { to: ":1.5", answers: owner }, .Closed { id: 1, reason: 3 }]
+    }
+}
+
+test "subscribers hear of what they asked for, in words that parse" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        t.s.wanted = NOTIFY | CLOSE | INVOKE | DND
+        let _ = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "say \"hi\"", 5000, 2), true, START)
+        assert asked(mut t, .Dnd(.Some(.Toggle)), START) == "{\"type\":\"dnd\",\"dnd\":\"on\",\"source\":\"manual\",\"until\":null,\"schedule\":null}\n"
+        assert asked(mut t, .Act { id: 1, action: "x" }, START) == "{\"type\":\"ok\"}\n"
+        let lines: Vec<str> = []
+        for h in t.s.heard { lines.push(h.line.to_str() ?? "") }
+        assert lines.len() == 4
+        assert lines[0] == "{\"type\":\"notify\",\"notification\":{\"id\":1,\"app_name\":\"mail\",\"desktop_entry\":\"\",\"summary\":\"say \\\"hi\\\"\",\"body\":\"\",\"urgency\":\"critical\",\"category\":\"\",\"actions\":[{\"key\":\"x\",\"label\":\"Open\"}],\"created\":1700000000000,\"shown\":1700000000000,\"expires\":1700000005000,\"output\":null}}\n"
+        assert lines[1] == "{\"type\":\"dnd\",\"dnd\":\"on\",\"source\":\"manual\",\"until\":null}\n"
+        assert lines[2] == "{\"type\":\"invoke\",\"id\":1,\"action\":\"x\"}\n"
+        assert lines[3] == "{\"type\":\"close\",\"id\":1,\"reason\":\"dismissed\"}\n"
+    }
+}
+
+test "a request that names nothing says what is missing" {
+    provide { Zone.Utc, Kin.Line } {
+        let t = talk()
+        assert asked(mut t, .Dismiss(9), START).contains("unknown notification id 9")
+        assert asked(mut t, .Act { id: 9, action: "x" }, START).contains("unknown notification id 9")
+        assert asked(mut t, .Restore(.None), START).contains("history is empty: nothing to restore")
+        assert asked(mut t, .Clear(4), START).contains("unknown history entry 4")
+        assert asked(mut t, .ClearAll, START) == "{\"type\":\"cleared\",\"count\":0}\n"
+        assert asked(mut t, .Version, START) == "{\"type\":\"version\",\"protocol\":3,\"version\":\"${VERSION}\"}\n"
+        let _ = t.call(":1.5", "Notify", "susssasa{sv}i", body("mail", 0, "one", -1, 1), true, START)
+        assert asked(mut t, .Act { id: 1, action: "y" }, START).contains("notification 1 has no action `y`")
+        assert asked(mut t, .Dismiss(1), START) == "{\"type\":\"ok\"}\n"
+        assert asked(mut t, .ActPast { key: 1, action: "x" }, START).contains("is closed: its id was invalidated")
+        assert asked(mut t, .Restore(.Some(1)), START) == "{\"type\":\"restored\",\"id\":2}\n"
+        assert asked(mut t, .List, START) == "not mine"
+    }
+}
+
+/// What the senders know: which ids are theirs to hear of.
+priv struct Ear {
+    /// Notify calls not answered yet: whose, and the serial.
+    due: Vec<u32> = []
+    alive: Set<u32> = Set.new()
+    broke: str = ""
+}
+
+/// Every message the service sends, checked against what was asked.
+priv fn Ear.hear(mut w: Ear, sent: Vec<Sent>, mut asks: Vec<u32>) {
+    for m in sent {
+        match m {
+            .Whose { serial, .. } => asks.push(serial)
+            .Id { answers, id, .. } => {
+                if !w.due.contains(answers) { w.broke = "answered twice, or what was not asked" }
+                w.due.retain { d => d != answers }
+                let _ = w.alive.insert(id)
+            }
+            .Closed { id, reason } => {
+                if !w.alive.remove(id) { w.broke = "closed what its sender does not know, or twice" }
+                if reason < 1 || reason > 4 { w.broke = "no such reason" }
+            }
+            .Invoked { id, .. } => { if !w.alive.contains(id) { w.broke = "an action of what is gone" } }
+            .Refused { .. } | .Done { .. } => {}
+            _ => w.broke = "what is this"
+        }
+    }
+}
+
+test "in any order of calls, answers, clicks and time, senders hear one story" {
+    provide { Zone.Utc, Kin.Line } {
+        verify.property(seed: 5, trials: 1500) { mut t =>
+            let k = talk()
+            k.s.desk.limits.live = 1 + t.pick(3)
+            k.s.desk.limits.history = t.pick(4)
+            k.s.desk.limits.burst = 1000
+            k.c.now = 1000
+            let w = Ear {}
+            let asks: Vec<u32> = []
+            for _ in 0..50 {
+                let now = Now { at: k.c.now, wall: START.wall + k.c.now }
+                let who = ":1.${1 + t.pick(4)}"
+                let id = t.pick(k.s.desk.cards.len() + 4).to_u32()
+                let o: Vec<u8> = []
+                match t.pick(12) {
+                    0 | 1 | 2 => w.due.push(k.call(who, "Notify", "susssasa{sv}i", body(who, 0, "s", 300, t.pick(3).to_u8()), false, now))
+                    3 => w.due.push(k.call(who, "Notify", "susssasa{sv}i", body(who, id, "r", 300, 1), false, now))
+                    4 => { let _ = k.call(who, "CloseNotification", "u", number_body(id), t.pick(2) == 1, now) }
+                    5 => { if asks.try_remove(0) is .Some(serial) { k.tell_pid(serial, 9) } }
+                    6 => { let _ = k.s.answer(.Dismiss(id), mut k.c, mut o, now) }
+                    7 => { let _ = k.s.answer(.Act { id, action: "x" }, mut k.c, mut o, now) }
+                    8 => { let _ = k.s.answer(.Dnd(.Some(.Toggle)), mut k.c, mut o, now) }
+                    9 => { let _ = k.s.answer(.ActPast { key: id.to_u64(), action: "x" }, mut k.c, mut o, now) }
+                    10 => { let _ = k.s.answer(if t.pick(3) == 0 { .ClearAll } else { .Clear(id.to_u64()) }, mut k.c, mut o, now) }
+                    _ => {
+                        k.c.now += 60
+                        k.s.hurry(mut k.c)
+                        k.s.tick(mut k.c, Now { at: k.c.now, wall: START.wall + k.c.now })
+                    }
+                }
+                w.hear(k.sent(), mut asks)
+                if w.broke != "" { std.r#test.fail_msg(w.broke) }
+            }
+            // In the end each call has its answer.
+            k.c.now += PATIENCE
+            k.s.hurry(mut k.c)
+            w.hear(k.sent(), mut asks)
+            if w.due.len() > 0 { std.r#test.fail_msg("no answer") }
+            w.broke == ""
+        }
+    }
+}

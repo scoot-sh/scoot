@@ -198,10 +198,18 @@ pub fn Service.learn(mut s: Service, mut c: dbus.Conn, token: u64, pid: u32) nee
     for k in mut s.known { if k.kin is .Asked(t) && t == token { k.kin = .Told(chain.clone()) } }
 }
 
-/// Everything known from the last connection is void: names are given anew.
-pub fn Service.forget(mut s: Service) {
-    s.known.clear()
-    s.owed.clear()
+/// Acts on whatever the bus says.
+pub fn Service.hear(mut s: Service, mut c: dbus.Conn, e: dbus.Event, now: Now) needs { Zone, Kin } {
+    if e.what == .Call { return s.call(mut c, e, now) }
+    if e.token < WHOSE { return }
+    let r = dbus.Reader.new()
+    let pid = if e.what == .Reply && c.is(e.m.signature, "u") { r.u32(c.text(e.m.body)) } else { 0 }
+    s.learn(mut c, e.token, pid)
+}
+
+/// Lets no sender wait longer than it should.
+pub fn Service.hurry(mut s: Service, mut c: dbus.Conn) needs { Kin } {
+    while c.give_up(c.now + 1 - std.num.min(c.now + 1, PATIENCE)) is .Some(token) { s.learn(mut c, token, 0) }
 }
 
 /// Whether a sender waits for the bus to say whose it is.
