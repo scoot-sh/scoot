@@ -289,7 +289,7 @@ priv fn Bar.show_tip(mut b: Bar, spot: scootbar.tip.Spot) needs { std.sys.Env, s
             let order = b.order(n, .Some(spot.module), .Tip)?
             b.wrap_tip(n, order, spot.module)
             if b.pops.spare.rows.len() > 0 { return b.pops.open(mut b.link, order, std.mem.replace(mut b.pops.spare, scootbar.sheet.Sheet {}), mut b.painter.text, .None) }
-            why = "it has no text"
+            why = "`${b.config.name(spot.module)}` has no tooltip to show now"
         } catch { scootbar.pops.Unshown { why: said } => why = said }
     }
     b.pops.hover.spend(.None)

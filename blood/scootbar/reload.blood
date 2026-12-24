@@ -1,9 +1,9 @@
 /// The settings the bar runs by, and how it takes on new ones.
 namespace scootbar.bar
 
-/// What the command line says; empty is unsaid.
+/// What the command line says.
 pub struct Options {
-    pub config: str = ""
+    pub config: Option<str> = .None
     pub given: Vec<scootbar.flags.Given> = []
 }
 

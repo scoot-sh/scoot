@@ -5,7 +5,7 @@ priv fn said(line: str) -> str {
     try {
         match read(args)? {
             .Say(text) => "say ${text[..std.num.min(text.len(), 20)]}"
-            .Daemon(d) => "daemon ${d.given.len()} ${d.config} ${d.check}"
+            .Daemon(d) => "daemon ${d.given.len()} ${d.config ?? "-"} ${d.check}"
             .Msg(name, request) => "${name} ${request}"
         }
     } catch { scootbar.flags.Usage { why } => "!${why}" }
@@ -14,7 +14,8 @@ priv fn said(line: str) -> str {
 struct Case { given: str, answer: str }
 
 /// Each as the Rust bar answers it; bench/bar/words.sh asks both.
-const CASES: [Case; 51] = [
+const CASES: [Case; 52] = [
+    Case { given: "daemon --config=", answer: "daemon 0  false" },
     Case { given: "", answer: "!missing command (try --help)" },
     Case { given: "foo", answer: "!unknown command `foo` (try --help)" },
     Case { given: "deamon", answer: "!unexpected `deamon` for `scootbar` (did you mean `daemon`? see `scootbar --help`)" },
@@ -48,7 +49,7 @@ const CASES: [Case; 51] = [
     Case { given: "daemon --clock-format %-é", answer: "!`--clock-format %-é`: `%é` is not a specifier (see `scootbar daemon --help` for the list)" },
     Case { given: "daemon --clock-format %-%", answer: "!`--clock-format %-%`: `%%` is not a specifier (see `scootbar daemon --help` for the list)" },
     Case { given: "daemon --edge=bottom --outputs DP-1,eDP-1 --margin 08,4 --left= --config=/a=b --check", answer: "daemon 4 /a=b true" },
-    Case { given: "daemon --height 1024 --padding 0", answer: "daemon 2  false" },
+    Case { given: "daemon --height 1024 --padding 0", answer: "daemon 2 - false" },
     Case { given: "daemon --chek", answer: "!unexpected argument `--chek` for `daemon` (try `scootbar daemon --help`)" },
     Case { given: "daemon --clock-format \x7f", answer: "!`--clock-format \\u{7f}`: the format has a control character (a newline or a tab); the bar is one line" },
     Case { given: "msg invoke a b --output c --output d", answer: "!`--output` given twice (try `scootbar daemon --help`)" },
