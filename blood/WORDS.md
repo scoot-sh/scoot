@@ -22,7 +22,7 @@ with the Rust sources of the same day.
 |---|---|---|
 | 320,000 damaged and whole messages, Rust and Blood | `ctl/same.sh` | 0 differ |
 | 400,000 messages, the readers written by hand and the derived ones | `ctl/same.sh` | the same bytes |
-| 30,000 command lines of `scootbar` | `bar-words.pl` | 0 differ |
+| 35,000 command lines of `scootbar` | `bar-words.pl` | 0 differ |
 | 16 sets of files, flags and reloads, 32 pictures each | `bar-flags.pl` | 0 differ; Rust to itself 0 |
 | 167 texts of `scoot` | `scoot-texts.sh` | 0 differ |
 | 3,000 command lines of `scootctl` | `ctl/cli.pl` | 0 differ |
@@ -69,7 +69,7 @@ it is a program apart.
 | Tests after an edit | 2.8 / 7.1 s | 2.6 / 6.8 s | not measured |
 | A switch of workspace, processor time, median of 5 | 0.150 ms | 0.155 ms | 0.199 ms |
 | Memory (PSS) | 2.5 MB | 2.6 MB | 4.5 MB |
-| Program | 2,101 kB | 2,166 kB | 3,085 kB |
+| Program | 2,101 kB | 2,166 kB (2,232 kB with the search for fonts, merged since) | 3,085 kB |
 
 ## What Blood made better
 
@@ -82,7 +82,6 @@ it is a program apart.
 - `scootbar daemon --check` does not start the modules, so it lacks their "note:" lines.
 - Errors in JSON name the byte, not serde's line and column. The bar's file errors lack "(os error N)".
 - Command lines that are not UTF-8 are refused; Rust panics.
-- Fonts are looked for in fewer places than in Rust.
 
 ## Still shaped like Rust, or missing
 
@@ -100,7 +99,7 @@ Whichever was compiled first is used for both. Changed values and plain numbers 
 Seen because a planted bug was "missed" and the sources without it then failed.
 `bench/ctl/planted.pl` now gives each bug a HOME of its own. The other scripts that plant bugs
 do not, so what they call missed may have been caught. Until it is mended, build what is to be
-shipped with an empty HOME.
+shipped with an empty HOME. CI starts with none of that cache but `pkgs`.
 
 ## Found in Rust, not changed
 
