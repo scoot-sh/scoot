@@ -135,7 +135,7 @@ pub fn serve(start: Start) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys }
     b.words = words
     b.folders.push(Folder.open(.Lock, "${base}.lockscreen", mut b.words))
     b.folders.push(Folder.open(.Frost, "${base}.backdrop", mut b.words))
-    let signals = try { std.sys.Signals.open([.Term, .Int, .Hup])? } catch { _ => {
+    let signals = try { std.sys.Signals.open(scootkit.ends.asked())? } catch { _ => {
         b.server.release()
         fail refuse("cannot listen for signals")
     } }
