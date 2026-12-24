@@ -40,8 +40,8 @@ pub fn World.set_layout(mut w: World, move c: scoot_core.Config) {
 
 pub fn World.set_rules(mut w: World, r: scoot.rules.Rules) { w.rules = r.clone() }
 
-/// Whether a window floats is settled once, when it first has something to
-/// show: by then it has said what it is.
+/// Whether a window floats is settled once, at its first commit: by then it
+/// has said what it is, and was not told a size yet.
 priv fn decide(mut w: World, i: u64) {
     w.windows[i].decided = true
     let x: view Window = w.windows[i]

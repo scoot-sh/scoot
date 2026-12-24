@@ -333,7 +333,8 @@ pub fn color(said: str) -> Option<u32> {
         let (.Some(high), .Some(low)) = (digit(b[1 + 2 * i]), digit(b[2 + 2 * i])) else { return .None }
         c[i] = high * 16 + low
     }
-    for i in 0..3 { c[i] = (c[i] * c[3] + 127) / 255 }
+    // By way of 16 bits and cut off, as the Rust compositor's renderer does.
+    for i in 0..3 { c[i] = (c[i].to_u64() * c[3].to_u64() * 65_535 / 65_025 >> 8).to_u32() }
     .Some(c[3] << 24 | c[0] << 16 | c[1] << 8 | c[2])
 }
 

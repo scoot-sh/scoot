@@ -3,17 +3,19 @@
 # what it showed and said in OUT, for compositor-compare.sh.
 #
 #   compositor-run.sh SCOOT_BINARY OUT_DIR BAR_BINARY
+#
+# CONFIG names a config.toml for it.
 set -u
 scoot=$1 out=$2 bar=$3
 msg=${MSG:-$HOME/bar-rust-target/release/scoot}
 font=${FONT:-/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf}
 rm -rf "$out"; mkdir -p "$out"
-XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-compositor/run.XXXXXX); export XDG_RUNTIME_DIR
+XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-session-run.XXXXXX); export XDG_RUNTIME_DIR
 XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config; export XDG_CONFIG_HOME
 mkdir -p "$XDG_CONFIG_HOME/scoot" "$XDG_CONFIG_HOME/foot"
 # A clock that reads the same in every run.
 printf '[clock]\nformat = "%%Y"\n' > "$XDG_CONFIG_HOME/scoot/bar.toml"
-: > "$XDG_CONFIG_HOME/scoot/config.toml"
+cat "${CONFIG:-/dev/null}" > "$XDG_CONFIG_HOME/scoot/config.toml"
 printf 'font=DejaVu Sans Mono:size=11\n' > "$XDG_CONFIG_HOME/foot/foot.ini"
 export SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
 mine=()
@@ -34,7 +36,7 @@ step() {
     say screenshot --no-cursor --out "$out/$name.png" > /dev/null 2>> "$out/errors"
     say windows > "$out/$name.windows" 2>&1
 }
-term() { foot -T "$1" sh -c "printf '\033]2;%s\007' '$1'; for i in 1 2 3 4 5 6 7 8; do echo \"$1 line \$i: the quick brown fox\"; done; exec cat" > /dev/null 2> "$out/$1.err" & mine+=($!); still; }
+term() { foot -a "$1" -T "$1" sh -c "printf '\033]2;%s\007' '$1'; for i in 1 2 3 4 5 6 7 8; do echo \"$1 line \$i: the quick brown fox\"; done; exec cat" > /dev/null 2> "$out/$1.err" & mine+=($!); still; }
 term one
 step 01-one
 term two

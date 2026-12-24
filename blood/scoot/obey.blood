@@ -167,7 +167,7 @@ priv fn Server.typed(mut s: Server, text: str) needs { scoot.sys.Sys, scoot.keys
     }
 }
 
-priv fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) fails { Refused } {
+fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) fails { Refused } {
     let wanted = scale ?? scale_in(s.options, "headless").to_f64() / 120.0
     if !(wanted >= 0.5 && wanted <= 4.0) { fail no("refused: scale must be a number from 0.5 to 4 (the compositor's own range), not ${scoot.translate.spelled(wanted)}") }
     match output {

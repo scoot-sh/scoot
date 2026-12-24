@@ -29,6 +29,8 @@ priv fn read_options(path: str) -> scoot.options.Options needs { std.sys.Fs, std
     try { scoot.options.parse(bytes)? } catch { scoot.options.Refused { why } => fail Refused { why } }
 }
 
+priv fn spoken(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
+
 /// The settings to start with. Only a file that was asked for by name and
 /// cannot be read is a reason not to start: this may be somebody's desktop.
 pub fn first_options(given: str) -> scoot.options.Options needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { Refused } {
@@ -39,7 +41,7 @@ pub fn first_options(given: str) -> scoot.options.Options needs { std.sys.Env, s
     }
     try { read_options(path)? } catch {
         std.os.Errno { code } => {
-            let why = std.os.Errno.message(std.os.Errno { code })
+            let why = spoken(code)
             if !given.is_empty() { fail no("could not read config file `${path}`: ${why}") }
             if code != std.os.ENOENT { std.sys.Stdio.eprintln("scoot: could not read config file `${path}`: ${why}; using the defaults") }
             scoot.options.Options {}
@@ -199,7 +201,7 @@ fn Server.reload(mut s: Server) -> ipc.Response needs { scoot.sys.Sys, scoot.key
         fail no("refused: this session started with no resolvable config path (neither XDG_CONFIG_HOME nor HOME is set), so there is no file to reload; keeping the running config")
     }
     let o = try { read_options(path)? } catch {
-        std.os.Errno { code } => fail s.unread(path, "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})")
+        std.os.Errno { code } => fail s.unread(path, spoken(code))
         Refused { why } => fail s.unread(path, why)
     }
     for n in o.notes { std.sys.Stdio.eprintln("scoot: config: ${n}") }

@@ -266,15 +266,15 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
         w.windows[i].phase = .Asked
+        // Before it is told its first size.
+        if !w.windows[i].decided { decide(mut w, i) }
         w.windows[i].owed = true
         w.owing = true
         // It may have the keyboard from now on.
         w.moved = true
     } else if has && w.windows[i].phase is .Asked {
         w.windows[i].phase = .Shown
-        w.moved = true
-        if !w.windows[i].decided { decide(mut w, i) }
-    }
+        w.moved = true    }
     // The size it took for the one it was asked: the layout learns from it.
     if has && w.clients[c].surfaces[s].acked != w.clients[c].surfaces[s].drawn {
         w.clients[c].surfaces[s].drawn = w.clients[c].surfaces[s].acked

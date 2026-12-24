@@ -7,7 +7,9 @@
 #
 #   compositor-words.pl [--only REGEX] [--skip REGEX] RUST BLOOD FOOT [CONFIG]
 #
-# FLAGS holds more options for all three, such as "--outputs 2".
+# FLAGS holds more options for all three, such as "--outputs 2", and WORDS
+# names other lines than compositor-words.txt; compositor-keys.txt goes with
+# compositor-keys.toml.
 use strict;
 use warnings;
 use File::Temp qw(tempdir);
@@ -116,7 +118,7 @@ sub all { my $line = shift; return map { ask($_, $line, @_) } @side }
 
 # Two windows, one after the other, so their ids agree.
 for my $want (1, 2) {
-    for my $s (@side) { ask($s, $json->encode({ type => 'action', action => 'spawn', command => [$foot, '-T', "w$want"] })) }
+    for my $s (@side) { ask($s, $json->encode({ type => 'action', action => 'spawn', command => [$foot, '-a', "foot$want", '-T', "w$want"] })) }
     for my $s (@side) {
         for (1 .. 200) {
             my $said = ask($s, '{"type":"windows"}');
@@ -132,7 +134,7 @@ print {$_->{io}} "$all\n" for @ears;
 
 my ($lines, $wrong, $moving) = (0, 0, 0);
 my (%gap, @ours);
-open(my $list, '<', $0 =~ s/\.pl$/.txt/r) or die;
+open(my $list, '<', $ENV{WORDS} // $0 =~ s/\.pl$/.txt/r) or die;
 while (my $line = <$list>) {
     chomp $line;
     next if $line =~ /^#|^$/ || $line !~ /$only/ || $line =~ /$skip/;
