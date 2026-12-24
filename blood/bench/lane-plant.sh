@@ -11,14 +11,15 @@ export BLOOD_DB=$work/.blood
 look() { # What the first that notices says.
     cd "$work/scoot" || exit 1
     said=$(blood build . --dev -o "$work/scoot.out" 2>&1) || { echo "DOES NOT BUILD: $(grep -m1 rejected <<< "$said" | cut -c1-150)"; return; }
-    said=$(timeout 300 bash "$here/vkms-room.sh" blood test . -k scoot.route -k scoot.planes -k scoot.monitor -k scoot.tty -k "a point is not" -k "loan" --timeout 30 2>&1)
-    grep -q 'failed=0.*refused=0' <<< "$said" || { echo "noticed by a test: $(grep -m1 'fail cases\|^scoot' <<< "$said" | cut -c1-110)"; return; }
+    said=$(timeout 300 bash "$here/vkms-room.sh" blood test . -k scoot.route -k scoot.planes -k scoot.monitor -k scoot.tty -k "loan" --timeout 30 2>&1; blood test . -k "a point is not" --timeout 30 2>&1)
+    [ "$(grep -c 'failed=0.*refused=0' <<< "$said")" = 2 ] || { echo "noticed by a test: $(grep -m1 'fail cases\|^scoot' <<< "$said" | cut -c1-110)"; return; }
     said=$(ONLY="blood cpu,blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" full steps 2>&1) || { echo "noticed by a scene: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-110)"; return; }
     said=$(timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" leaks 2>&1) || { echo "noticed by the count: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-140)"; return; }
     said=$(timeout 400 python3 "$here/vkms-screens.py" - "$work/scoot.out" refusals 2>&1) || { echo "noticed when refused: $(grep -m1 'WRONG\|Error' <<< "$said" | cut -c1-110)"; return; }
     echo "NOT NOTICED"
 }
-[ "$first" != 1 ] || echo "as it is: $(look)"
+# With nothing planted nobody may notice anything.
+as=$(look); [ "$as" = "NOT NOTICED" ] || { echo "it is not well as it is: $as"; exit 1; }
 count=$(grep -c '^<<<< ' "$bugs")
 for n in $(seq "$first" $((last < count ? last : count))); do
     file=$(perl -e 'local $/; my ($n, $bugs, $src, $dst) = @ARGV;
