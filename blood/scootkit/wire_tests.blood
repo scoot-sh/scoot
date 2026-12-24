@@ -1,0 +1,173 @@
+namespace scootkit.wire
+
+/// Two ends of a socket that keeps what is sent at once apart, so that a test
+/// can count how often was sent.
+priv fn ends() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0; 8]
+    // SOCK_SEQPACKET, not blocking, closed on exec.
+    let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}
+
+/// A file that holds the number `n`.
+priv fn marked(n: u64) -> std.os.Fd needs { scootkit.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let file = scootkit.sys.memfd(1)?
+    let _ = scootkit.sys.pwrite(file.borrow().raw_fd(), [n.to_u8()], 0) ?? 0
+    file
+}
+
+priv fn mark_of(fd: i32) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    let into: Vec<u8> = []
+    let _ = into.read_at(fd, 0, 1)?
+    if into.len() == 1 { into[0].to_u64() } else { 999 }
+}
+
+test "however requests and descriptors are mixed, all come in order, no descriptor late, in as few messages as can be" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        verify.property(seed: 41, trials: 120) { mut t =>
+            try {
+                let (a, b) = ends()?
+                defer std.os.close_quiet(std.os.from_raw(a))
+                defer std.os.close_quiet(std.os.from_raw(b))
+                let w = Wire.new(a)
+                let theirs = scootkit.sys.Message.new()
+                theirs.keep()
+                let room: Vec<u8> = Vec.zeroed_u8(INPUT)
+                let marks: u64 = 0
+                for _ in 0..t.uint_span(1, 6) {
+                    // What is asked for in one turn, and where each descriptor belongs.
+                    let (asked, needs_by): (Vec<u8>, Vec<u64>) = ([], [])
+                    for _ in 0..t.pick(30) {
+                        let from = w.out.len()
+                        w.begin(t.uint_span(1, 90).to_u32(), t.pick(9).to_u32())
+                        for _ in 0..t.pick(5) { w.uint(t.pick(1000).to_u32()) }
+                        if t.pick(3) == 0 {
+                            needs_by.push(from)
+                            w.end_giving(move marked(marks + needs_by.len() - 1)?)
+                        } else { w.end() }
+                    }
+                    asked.push_bytes(w.out)
+                    w.flush()?
+                    let (got, had, sent): (u64, u64, u64) = (0, 0, 0)
+                    while got < asked.len() {
+                        let n = theirs.receive(b, mut room)?
+                        if n == 0 || got + n > asked.len() || !room.view_range(0, n).eq(asked.view_range(got, got + n)) { return false }
+                        sent += 1
+                        loop {
+                            let fd = theirs.descriptor()
+                            if fd < 0 { break }
+                            defer std.os.close_quiet(std.os.from_raw(fd))
+                            if mark_of(fd)? != marks + had { return false }
+                            had += 1
+                        }
+                        got += n
+                        // Whatever has come begins no request whose descriptor has not.
+                        for i in 0..needs_by.len() { if needs_by[i] < got && i >= had { return false } }
+                    }
+                    let most = scootkit.sys.MOST_PASSED
+                    let fewest = if asked.len() == 0 { 0 } else { std.num.max((needs_by.len() + most - 1) / most, 1) }
+                    if had != needs_by.len() || sent != fewest { return false }
+                    marks += had
+                    if marks > 200 { marks = 0 }
+                    if w.out.len() + w.passing.len() != 0 { return false }
+                }
+                true
+            } catch {
+                std.os.Errno { .. } => false
+                Lost { .. } => false
+            }
+        }
+    }
+}
+
+test "a lent descriptor is sent at once with what waited, and stays open" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = ends()?
+        defer std.os.close_quiet(std.os.from_raw(a))
+        defer std.os.close_quiet(std.os.from_raw(b))
+        let w = Wire.new(a)
+        let theirs = scootkit.sys.Message.new()
+        theirs.keep()
+        let room: Vec<u8> = Vec.zeroed_u8(INPUT)
+        w.call(3, 1)
+        w.begin(4, 0)
+        w.end_giving(move marked(7)?)
+        let lent = marked(8)?
+        defer std.os.close_quiet(move lent)
+        w.begin(5, 2)
+        w.end_with(lent.borrow().raw_fd())?
+        assert theirs.receive(b, mut room)? == 24
+        let (first, second) = (theirs.descriptor(), theirs.descriptor())
+        assert mark_of(first)? == 7 && mark_of(second)? == 8 && theirs.descriptor() == -1
+        for fd in [first, second] { std.os.close_quiet(std.os.from_raw(fd)) }
+        assert mark_of(lent.borrow().raw_fd())? == 8
+    }
+}
+
+test "a connection that is lost closes what was given to it" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = ends()?
+        defer std.os.close_quiet(std.os.from_raw(a))
+        std.os.close_quiet(std.os.from_raw(b))
+        let w = Wire.new(a)
+        w.begin(5, 2)
+        let file = marked(9)?
+        let raw = file.borrow().raw_fd()
+        w.end_giving(move file)
+        let why = try { w.flush()?; "" } catch { Lost { why } => why }
+        assert why == CLOSED && w.passing.len() == 0
+        // Closed: there is nothing left to read from.
+        assert (mark_of(raw) ?? 1000) == 1000
+    }
+}
+
+/// Takes in `want` bytes, a few at a time: how many of them were not `fill`, and
+/// how many descriptors came.
+priv fn slowly(fd: i32, want: u64, fill: u8) -> (u64, u64) needs { std.os.Libc, scootkit.sys.Sys } {
+    let mail = scootkit.sys.Message.new()
+    mail.keep()
+    let room: Vec<u8> = Vec.zeroed_u8(3000)
+    let (at, odd, came): (u64, u64, u64) = (0, 0, 0)
+    while at < want {
+        let ready = std.os.poll_batch(fd, 1)
+        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 3000) ?? 0) == 0 { return (want - at, came) }
+        let n = mail.receive(fd, mut room) ?? 0
+        for b in room.view_range(0, n) { if b != fill { odd += 1 } }
+        at += n
+        loop {
+            let got = mail.descriptor()
+            if got < 0 { break }
+            std.os.close_quiet(std.os.from_raw(got))
+            came += 1
+        }
+    }
+    (odd, came)
+}
+
+test "a socket that takes a part at a time gets each descriptor once" {
+    provide { std.os.Libc, scootkit.sys.Sys, std.tasks.PoolTasks } {
+        let both: [u8; 8] = [0; 8]
+        // SOCK_STREAM: what is sent runs together.
+        let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80800, 0, mut both)?
+        let (a, b) = (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+        defer std.os.close_quiet(std.os.from_raw(a))
+        defer std.os.close_quiet(std.os.from_raw(b))
+        let w = Wire.new(a)
+        // Far more than a socket holds, of one and the same byte.
+        for i: u64 in 0..3 {
+            w.start = w.out.len()
+            for _ in 0..200_000 { w.out.push_u32_le(0x07070707) }
+            w.passing.push(Passed { fd: std.os.into_raw(marked(i)?), at: w.start, whose: .Given })
+        }
+        let want = w.out.len()
+        let (odd, came): (u64, u64) = (99, 99)
+        scope {
+            let reader = fork { slowly(b, want, 7) }
+            w.flush() ?? ()
+            let (o, c) = std.tasks.Task.join_ok(move reader)
+            odd = o
+            came = c
+        }
+        assert odd == 0 && came == 3
+    }
+}

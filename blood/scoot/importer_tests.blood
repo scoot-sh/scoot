@@ -8,7 +8,7 @@ priv fn opening() -> scoot.wire.Out {
     scoot.ask.wl_display_get_registry(mut o, 1, 2)
     scoot.ask.wl_registry_bind(mut o, 2, 1, b"wl_compositor", 6, 3)
     scoot.ask.wl_registry_bind(mut o, 2, 3, b"xdg_wm_base", 7, 4)
-    scoot.ask.wl_registry_bind(mut o, 2, 40, b"zwp_linux_dmabuf_v1", 6, 5)
+    scoot.ask.wl_registry_bind(mut o, 2, 43, b"zwp_linux_dmabuf_v1", 6, 5)
     o
 }
 

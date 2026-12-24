@@ -971,6 +971,43 @@ pub fn wp_viewport_set_destination(mut out: scoot.wire.Out, of: u32, width: i32,
     out.end()
 }
 
+pub fn zwp_virtual_keyboard_v1_keymap(mut out: scoot.wire.Out, of: u32, format: u32, fd: i32, size: u32) {
+    out.begin(of, 0)
+    out.uint(format)
+    out.descriptor(fd)
+    out.uint(size)
+    out.end()
+}
+
+pub fn zwp_virtual_keyboard_v1_key(mut out: scoot.wire.Out, of: u32, time: u32, key: u32, state: u32) {
+    out.begin(of, 1)
+    out.uint(time)
+    out.uint(key)
+    out.uint(state)
+    out.end()
+}
+
+pub fn zwp_virtual_keyboard_v1_modifiers(mut out: scoot.wire.Out, of: u32, mods_depressed: u32, mods_latched: u32, mods_locked: u32, group: u32) {
+    out.begin(of, 2)
+    out.uint(mods_depressed)
+    out.uint(mods_latched)
+    out.uint(mods_locked)
+    out.uint(group)
+    out.end()
+}
+
+pub fn zwp_virtual_keyboard_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 3)
+    out.end()
+}
+
+pub fn zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(mut out: scoot.wire.Out, of: u32, seat: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(seat)
+    out.uint(id)
+    out.end()
+}
+
 pub fn wl_display_sync(mut out: scoot.wire.Out, of: u32, callback: u32) {
     out.begin(of, 0)
     out.uint(callback)
@@ -1764,6 +1801,92 @@ pub fn zwlr_output_power_v1_set_mode(mut out: scoot.wire.Out, of: u32, mode: u32
 
 pub fn zwlr_output_power_v1_destroy(mut out: scoot.wire.Out, of: u32) {
     out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_motion(mut out: scoot.wire.Out, of: u32, time: u32, dx: i32, dy: i32) {
+    out.begin(of, 0)
+    out.uint(time)
+    out.int(dx)
+    out.int(dy)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_motion_absolute(mut out: scoot.wire.Out, of: u32, time: u32, x: u32, y: u32, x_extent: u32, y_extent: u32) {
+    out.begin(of, 1)
+    out.uint(time)
+    out.uint(x)
+    out.uint(y)
+    out.uint(x_extent)
+    out.uint(y_extent)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_button(mut out: scoot.wire.Out, of: u32, time: u32, button: u32, state: u32) {
+    out.begin(of, 2)
+    out.uint(time)
+    out.uint(button)
+    out.uint(state)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_axis(mut out: scoot.wire.Out, of: u32, time: u32, axis: u32, value: i32) {
+    out.begin(of, 3)
+    out.uint(time)
+    out.uint(axis)
+    out.int(value)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_frame(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 4)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_axis_source(mut out: scoot.wire.Out, of: u32, axis_source: u32) {
+    out.begin(of, 5)
+    out.uint(axis_source)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_axis_stop(mut out: scoot.wire.Out, of: u32, time: u32, axis: u32) {
+    out.begin(of, 6)
+    out.uint(time)
+    out.uint(axis)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_axis_discrete(mut out: scoot.wire.Out, of: u32, time: u32, axis: u32, value: i32, discrete: i32) {
+    out.begin(of, 7)
+    out.uint(time)
+    out.uint(axis)
+    out.int(value)
+    out.int(discrete)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 8)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut out: scoot.wire.Out, of: u32, seat: u32, id: u32) {
+    out.begin(of, 0)
+    out.uint(seat)
+    out.uint(id)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_manager_v1_destroy(mut out: scoot.wire.Out, of: u32) {
+    out.begin(of, 1)
+    out.end()
+}
+
+pub fn zwlr_virtual_pointer_manager_v1_create_virtual_pointer_with_output(mut out: scoot.wire.Out, of: u32, seat: u32, output: u32, id: u32) {
+    out.begin(of, 2)
+    out.uint(seat)
+    out.uint(output)
+    out.uint(id)
     out.end()
 }
 
@@ -2566,6 +2689,17 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
             2 => .Some(Shape { since: 1, destroys: false, args: "ii", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             _ => .None
         }
+        .ZwpVirtualKeyboardV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uhu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwpVirtualKeyboardManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "on", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwpVirtualKeyboardV1 })
+            _ => .None
+        }
         .WlDisplay => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlCallback })
             1 => .Some(Shape { since: 1, destroys: false, args: "n", kinds: [.Nothing, .Nothing, .Nothing], makes: .WlRegistry })
@@ -2809,6 +2943,24 @@ pub fn shape(of: scoot.wire.Kind, opcode: u32) -> Option<Shape> {
         .ZwlrOutputPowerV1 => match opcode {
             0 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
             1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrVirtualPointerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "uff", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            1 => .Some(Shape { since: 1, destroys: false, args: "uuuuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 1, destroys: false, args: "uuu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            3 => .Some(Shape { since: 1, destroys: false, args: "uuf", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            4 => .Some(Shape { since: 1, destroys: false, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            5 => .Some(Shape { since: 1, destroys: false, args: "u", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            6 => .Some(Shape { since: 1, destroys: false, args: "uu", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            7 => .Some(Shape { since: 1, destroys: false, args: "uufi", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            8 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            _ => .None
+        }
+        .ZwlrVirtualPointerManagerV1 => match opcode {
+            0 => .Some(Shape { since: 1, destroys: false, args: "?on", kinds: [.WlSeat, .Nothing, .Nothing], makes: .ZwlrVirtualPointerV1 })
+            1 => .Some(Shape { since: 1, destroys: true, args: "", kinds: [.Nothing, .Nothing, .Nothing], makes: .Nothing })
+            2 => .Some(Shape { since: 2, destroys: false, args: "?o?on", kinds: [.WlSeat, .WlOutput, .Nothing], makes: .ZwlrVirtualPointerV1 })
             _ => .None
         }
         .XdgActivationV1 => match opcode {
@@ -3536,6 +3688,8 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .ZwpTextInputManagerV3 => { let _ = scoot.zwp_text_input_manager_v3.read(opcode, version, body, table, fds, mut n)? }
             .WpViewporter => { let _ = scoot.wp_viewporter.read(opcode, version, body, table, fds, mut n)? }
             .WpViewport => { let _ = scoot.wp_viewport.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpVirtualKeyboardV1 => { let _ = scoot.zwp_virtual_keyboard_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwpVirtualKeyboardManagerV1 => { let _ = scoot.zwp_virtual_keyboard_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .WlDisplay => { let _ = scoot.wl_display.read(opcode, version, body, table, fds, mut n)? }
             .WlRegistry => { let _ = scoot.wl_registry.read(opcode, version, body, table, fds, mut n)? }
             .WlCompositor => { let _ = scoot.wl_compositor.read(opcode, version, body, table, fds, mut n)? }
@@ -3575,6 +3729,8 @@ pub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: 
             .ZwlrOutputConfigurationHeadV1 => { let _ = scoot.zwlr_output_configuration_head_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrOutputPowerManagerV1 => { let _ = scoot.zwlr_output_power_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZwlrOutputPowerV1 => { let _ = scoot.zwlr_output_power_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrVirtualPointerV1 => { let _ = scoot.zwlr_virtual_pointer_v1.read(opcode, version, body, table, fds, mut n)? }
+            .ZwlrVirtualPointerManagerV1 => { let _ = scoot.zwlr_virtual_pointer_manager_v1.read(opcode, version, body, table, fds, mut n)? }
             .XdgActivationV1 => { let _ = scoot.xdg_activation_v1.read(opcode, version, body, table, fds, mut n)? }
             .XdgActivationTokenV1 => { let _ = scoot.xdg_activation_token_v1.read(opcode, version, body, table, fds, mut n)? }
             .ZxdgDecorationManagerV1 => { let _ = scoot.zxdg_decoration_manager_v1.read(opcode, version, body, table, fds, mut n)? }

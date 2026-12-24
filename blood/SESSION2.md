@@ -23,8 +23,7 @@ the default config come from the row.
 `[gestures]` and `[xwayland]` moved this way while their branches were merged: each
 `when: .Missing` became `.Now` or `.Start { because: … }`, each key got its arm, and
 `take_options` calls `r.section(was, mut o, "gestures")`. Their own parsing, limits and
-reload lines are gone. `[virtual_input]` is the last section that is `.Missing` and
-goes the same way. A flag that stands for a key: `settings.switch_on(.Xwayland)`.
+reload lines are gone. `[virtual_input]` went the same way, and nothing is `.Missing` now. A flag that stands for a key: `settings.switch_on(.Xwayland)`.
 
 ## What is proven, and how
 
@@ -92,7 +91,6 @@ all that was merged since.
 
 - `tty`, `screen` and `xserver` write to stderr past `log`, so `RUST_LOG=off` does not
   silence them. Their one `eprintln` each way becomes `scoot.log.warn`.
-- `[virtual_input]` has no effect yet, and the log and a reload say so.
 - `Options` still holds a field for each value beside the table's own list.
 - `scoot record` is not here.
 

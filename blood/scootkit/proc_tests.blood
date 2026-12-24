@@ -46,3 +46,15 @@ test "a part of shared memory is written where it lies, within its own bounds" {
         all.unmap()
     }
 }
+
+priv fn link(pid: str, n: u32) -> str needs { std.sys.Fs } { std.sys.Fs.read_link("/proc/${pid}/fd/${n}") ?? "?" }
+
+test "a child that may speak prints where its parent does, and reads nothing" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = aloud(["sleep", "20"], ["SAID=yes"])?
+        let who = "${c.pid}"
+        assert link(who, 0) == "/dev/null"
+        for n in 1u32..3 { assert link(who, n) == link("self", n) && link(who, n) != "?" }
+        c.kill()
+    }
+}

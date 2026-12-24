@@ -62,11 +62,11 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
             return .Screenshot(ipc.Screenshot { width: s.world.outputs[o].width.to_u32(), height: s.world.outputs[o].height.to_u32(), png })
         }
         .PointerMove { x, y } => s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
-        .PointerButton { button, pressed } => s.world.button(time, scoot.translate.button(button), pressed)
+        .PointerButton { button, pressed } => s.push(.Hand, scoot.translate.button(button), pressed)
         .Click { x, y, button } => {
             s.world.point(time, scoot.translate.near(x), scoot.translate.near(y))
-            s.world.button(time, scoot.translate.button(button), true)
-            s.world.button(time, scoot.translate.button(button), false)
+            s.push(.Hand, scoot.translate.button(button), true)
+            s.push(.Hand, scoot.translate.button(button), false)
         }
         .Scroll { dx, dy } => s.scroll(scoot.translate.near(dx), scoot.translate.near(dy))
         .Key(combo) => {
@@ -191,9 +191,9 @@ fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) f
 
 /// Presses a key with its modifiers and lets go of them all.
 priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { Machine, std.Unsafe } {
-    for i in 0..c.n { s.press(c.held[i], true) }
-    s.press(c.key, true)
-    s.press(c.key, false)
-    for i in 0..c.n { s.press(c.held[c.n - 1 - i], false) }
+    for i in 0..c.n { s.strike(.Socket, c.held[i], c.held[i]) }
+    s.strike(.Socket, c.key, c.key)
+    s.lift(.Socket, c.key, false)
+    for i in 0..c.n { s.lift(.Socket, c.held[c.n - 1 - i], false) }
 }
 

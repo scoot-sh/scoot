@@ -3,7 +3,7 @@
 /// through `std.os`.
 namespace scootkit.sys
 
-pub extern service Sys {
+pub shareable extern service Sys {
     /// Called with a length of 0, for the address it returns: the one way to
     /// put a buffer's address in a `msghdr` without C of our own.
     fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
@@ -100,14 +100,29 @@ priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } 
 /// Sends `data`, with `passed` attached when it is a descriptor (>= 0).
 /// Returns the bytes taken.
 pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
-    let control_len: u64 = if passed >= 0 { 24 } else { 0 }
-    if passed >= 0 {
-        // struct cmsghdr { size_t len = 20; int level = SOL_SOCKET; int type = SCM_RIGHTS }
-        m.control.put_u64_le(0, 20)
+    let one: [i32; 1] = [passed]
+    let n: u64 = if passed >= 0 { 1 } else { 0 }
+    m.send_all(socket, data, one[..n])?
+}
+
+/// How many descriptors go along with one message at most. Far below what a
+/// compositor lets wait (28), so that two messages' worth may.
+pub const MOST_PASSED: u64 = 8
+
+/// Sends `data` with `passed` attached, at most `MOST_PASSED`. Returns the
+/// bytes taken; if that is any, all of `passed` went.
+pub fn Message.send_all(mut m: Message, socket: i32, data: [u8], passed: [i32]) -> u64 needs { Sys } fails { std.os.Errno } {
+    let n = passed.len()
+    assert n <= MOST_PASSED
+    // Room is counted in whole words of eight bytes.
+    let control_len: u64 = if n > 0 { 16 + (n + 1) / 2 * 8 } else { 0 }
+    if n > 0 {
+        // struct cmsghdr { size_t len; int level = SOL_SOCKET; int type = SCM_RIGHTS }
+        m.control.put_u64_le(0, 16 + n * 4)
         m.control.put_u32_le(8, 1)
         m.control.put_u32_le(12, 1)
-        m.control.put_u32_le(16, passed.to_u32())
-        m.control.put_u32_le(20, 0)
+        for i in 0..n { m.control.put_u32_le(16 + i * 4, passed[i].to_u32()) }
+        if n % 2 == 1 { m.control.put_u32_le(16 + n * 4, 0) }
     }
     m.aim(data, control_len)
     Sys.sendmsg(socket, m.header, MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()

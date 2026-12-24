@@ -467,8 +467,8 @@ pub const TEXTS: u32 = 28
 pub const TYPIST: u32 = 29
 pub const LOCKS: u32 = 30
 pub const LIGHTS: u32 = 31
-pub const IMAGES: u32 = 42
-pub const SYNCS: u32 = 43
+pub const IMAGES: u32 = REGISTRY + GPU_IMAGES
+pub const SYNCS: u32 = REGISTRY + GPU_POINTS
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2
@@ -516,6 +516,7 @@ pub fn greet(mut w: World, fd: i32) -> Guest {
     if w.menu.formats.is_empty() { w.menu = Menu.new([Format { code: XRGB, modifier: LINEAR }, Format { code: ARGB, modifier: LINEAR }, Format { code: ARGB, modifier: 5 }, Format { code: PLANAR, modifier: LINEAR }], 8, 0xe280) }
     w.gesturing = true
     let g = Guest { c: w.join(1) }
+    w.offers_far = true
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
     for i in 1u32..GLOBALS + 1 {
         let (name, version, _) = global(i)

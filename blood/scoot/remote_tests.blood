@@ -1,0 +1,349 @@
+/// Virtual devices through the whole server, from a client's bytes to what
+/// another client hears.
+namespace scoot.server
+
+const MAP: str = "xkb_keymap { xkb_keycodes { include \"evdev+aliases(qwerty)\" }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us+inet(evdev)\" }; };"
+const ON: str = "[virtual_input]\nenabled = true\n"
+const LEFT: u32 = 0x110
+
+/// A client with two pointers (4, 5) and two keyboards (6, 7).
+priv struct Far { fd: i32, out: scoot.wire.Out, message: scoot.sys.Message }
+
+priv fn Room.far(mut r: Room) -> Far needs { Machine, scoot.sys.Mine, std.Unsafe } fails { std.os.Errno } {
+    let f = Far { fd: r.house.call()?, out: scoot.wire.Out {}, message: scoot.sys.Message.new() }
+    scoot.ask.wl_display_get_registry(mut f.out, 1, 2)
+    scoot.ask.wl_registry_bind(mut f.out, 2, 14, b"wl_seat", 9, 3)
+    scoot.ask.wl_registry_bind(mut f.out, 2, 41, b"zwlr_virtual_pointer_manager_v1", 2, 4)
+    scoot.ask.wl_registry_bind(mut f.out, 2, 42, b"zwp_virtual_keyboard_manager_v1", 1, 5)
+    for id in [6u32, 7] { scoot.ask.zwlr_virtual_pointer_manager_v1_create_virtual_pointer(mut f.out, 4, 3, id) }
+    for id in [8u32, 9] { scoot.ask.zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(mut f.out, 5, 3, id) }
+    f.say(mut r)
+    for id in [8u32, 9] { f.map(mut r, id, std.bytes.of_str(MAP), MAP.len().to_u32())? }
+    f
+}
+
+priv const P: u32 = 6
+priv const Q2: u32 = 7
+priv const K: u32 = 8
+priv const K2: u32 = 9
+
+priv fn Far.say(mut f: Far, mut r: Room) needs { Machine, std.Unsafe } {
+    if !f.out.bytes.is_empty() { tell(mut f.message, f.fd, f.out.bytes, 0, -1) }
+    f.out.bytes.clear()
+    f.out.passed.clear()
+    r.house.run()
+}
+
+/// Gives keyboard `id` a keymap.
+priv fn Far.map(mut f: Far, mut r: Room, id: u32, text: [u8], size: u32) needs { Machine, scoot.sys.Mine, std.Unsafe } fails { std.os.Errno } {
+    let fd = scoot.sys.Sys.memfd_create(c"map", 1)?
+    let _ = std.os.Libc.write(fd, text)?
+    f.give(mut r, id, 1, fd, size)
+    scoot.sys.close(fd)
+}
+
+priv fn Far.give(mut f: Far, mut r: Room, id: u32, format: u32, fd: i32, size: u32) needs { Machine, std.Unsafe } {
+    scoot.ask.zwp_virtual_keyboard_v1_keymap(mut f.out, id, format, 0, size)
+    let bytes = f.out.bytes.clone()
+    f.out.bytes.clear()
+    f.out.passed.clear()
+    tell(mut f.message, f.fd, bytes, 0, fd)
+    r.house.run()
+}
+
+priv fn Far.key(mut f: Far, mut r: Room, id: u32, key: u32, down: bool) needs { Machine, std.Unsafe } {
+    scoot.ask.zwp_virtual_keyboard_v1_key(mut f.out, id, 1, key, if down { 1 } else { 0 })
+    f.say(mut r)
+}
+
+priv fn Far.button(mut f: Far, mut r: Room, id: u32, down: bool) needs { Machine, std.Unsafe } {
+    scoot.ask.zwlr_virtual_pointer_v1_button(mut f.out, id, 1, LEFT, if down { 1 } else { 0 })
+    f.say(mut r)
+}
+
+/// Nothing is down with anyone.
+priv fn Room.is_at_rest(r: Room) -> bool {
+    r.house.server.world.seat.keys.is_empty() && r.house.server.world.seat.buttons.is_empty() && r.house.server.world.seat.mods[0] == 0 && r.house.server.hands.grips.is_empty() && r.house.server.hands.kept.is_empty() && r.house.server.hands.taken.is_empty() && r.house.server.hands.due() is .None
+}
+
+test "whoever holds a key, it is down until the last lets go" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        r.house.server.press(X, true)
+        f.key(mut r, K, X, true)
+        f.key(mut r, K2, X, true)
+        assert r.heard() == 1
+        r.house.server.press(X, false)
+        f.key(mut r, K, X, false)
+        assert r.heard() == 0
+        // The last goes without a word.
+        scoot.sys.close(f.fd)
+        r.house.run()
+        assert r.heard() == 1 && r.is_at_rest() && r.house.server.benches.is_empty()
+        r.close()
+    } }
+}
+
+test "a key goes up as what it went down as" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        f.key(mut r, K, X, true)
+        // Its keymap is another one by now, where that key is nothing.
+        let text = "xkb_keymap { xkb_keycodes { <A> = 9; }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { key <A> { [ a ] }; }; };"
+        f.map(mut r, K, std.bytes.of_str(text), text.len().to_u32())?
+        f.key(mut r, K, 1, true)
+        assert r.house.server.world.seat.keys == [X, 30]
+        f.key(mut r, K, X, false)
+        assert r.house.server.world.seat.keys == [30]
+        f.key(mut r, K, 1, false)
+        assert r.is_at_rest() && r.heard() == 4
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "a mouse's click ends what a remote pointer holds, and not the other way around" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        r.house.server.feel(.Button { button: LEFT, down: true })
+        f.button(mut r, P, true)
+        f.button(mut r, P, false)
+        assert r.house.server.world.seat.buttons == [LEFT]
+        f.button(mut r, Q2, true)
+        r.house.server.feel(.Button { button: LEFT, down: false })
+        assert r.is_at_rest()
+        f.button(mut r, Q2, false)
+        assert r.is_at_rest()
+        // A script that forgot one: a click ends it.
+        assert r.house.asks("{\"type\":\"pointer_button\",\"button\":\"left\",\"pressed\":true}")?.starts_with("{\"type\":\"ok\"")
+        assert r.house.server.world.seat.buttons == [LEFT]
+        r.house.server.feel(.Button { button: LEFT, down: true })
+        r.house.server.feel(.Button { button: LEFT, down: false })
+        assert r.is_at_rest()
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "a binding pressed from afar is done once and never goes on" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        for may in [false, true] {
+            let r = room("${ON}binds = ${may}\n[binds]\nx = { action = \"toggle-fullscreen\", repeat = true }\n")?
+            let f = r.far()?
+            f.key(mut r, K, X, true)
+            assert full(r) == may && r.house.server.hands.due() is .None && r.heard() == (if may { 0 } else { 1 })
+            // Another who presses it too does nothing more.
+            r.house.server.press(X, true)
+            assert full(r) == may && r.house.server.hands.due() is .None
+            r.house.server.press(X, false)
+            scoot.sys.close(f.fd)
+            r.house.run()
+            assert r.is_at_rest() && r.heard() == (if may { 0 } else { 1 })
+            // From here it goes on, until it is let go here.
+            r.house.server.press(X, true)
+            let g = r.far()?
+            g.key(mut r, K, X, true)
+            assert r.house.server.hands.due() is .Some(_)
+            r.house.server.press(X, false)
+            assert r.house.server.hands.due() is .None
+            scoot.sys.close(g.fd)
+            r.close()
+        }
+    } }
+}
+
+test "the switcher is chosen from by who may, and by nobody who is gone" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        for gone in [false, true] {
+            let r = room("${ON}binds = true\n[switcher]\ncommand = []\n")?
+            let (_, file) = r.house.guest(0xff112233)?
+            scoot.sys.close(file)
+            let f = r.far()?
+            let before = r.house.server.world.focused()
+            f.key(mut r, K, scoot.keys.ALT, true)
+            f.key(mut r, K, TAB, true)
+            assert r.house.server.cycle.is_open()
+            if gone { scoot.sys.close(f.fd); r.house.run() } else { f.key(mut r, K, scoot.keys.ALT, false) }
+            assert !r.house.server.cycle.is_open() && (r.house.server.world.focused() == before) == gone
+            if !gone { scoot.sys.close(f.fd) }
+            r.close()
+        }
+    } }
+}
+
+test "a lock is not shut on a key, and none gets behind it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        let _ = r.heard()
+        f.key(mut r, K, X, true)
+        f.button(mut r, P, true)
+        scoot.ask.zwlr_virtual_pointer_v1_axis(mut f.out, P, 1, 0, 2560)
+        scoot.ask.wl_registry_bind(mut f.out, 2, 28, b"ext_session_lock_manager_v1", 1, 10)
+        scoot.ask.ext_session_lock_manager_v1_lock(mut f.out, 10, 11)
+        scoot.ask.zwp_virtual_keyboard_v1_key(mut f.out, K, 1, 30, 1)
+        f.say(mut r)
+        assert r.house.server.world.guard.is_shut() && r.is_at_rest() && r.heard() == 2
+        // The devices are the locker's own here; that changes nothing.
+        f.key(mut r, K, 30, true)
+        f.button(mut r, P, true)
+        assert r.is_at_rest()
+        // A keymap is for later, and the newest is last.
+        let whose = r.house.server.benches[0].device
+        f.map(mut r, K, std.bytes.of_str(MAP), MAP.len().to_u32())?
+        assert r.house.server.benches.len() == 2 && r.house.server.benches[1].device == whose
+        r.house.server.press(X, true)
+        assert r.house.server.world.seat.keys == [X]
+        r.house.server.press(X, false)
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "what an input method gives back goes down and up with the application alone" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        let _ = r.heard()
+        r.house.server.world.ime = scoot.world.Ime { client: 1, id: 10, grab: 10 }
+        for down in [true, false] {
+            f.key(mut r, K, X, down)
+            assert r.heard() == 1 && r.house.server.hands.grips.is_empty() && r.house.server.world.ime.passed.is_empty() == !down
+        }
+        r.house.server.world.ime = scoot.world.Ime {}
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "a descriptor that is no keymap costs nothing and stops nobody" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room(ON)?
+        let f = r.far()?
+        let before = open_files()
+        let text = std.bytes.of_str(MAP)
+        // Longer than the file, longer than any keymap, and nothing.
+        for size in [MAP.len().to_u32() + 1, 65_536, 1 << 19, std.u32.MAX, 0] { f.map(mut r, K, text, size)? }
+        // Sockets, folders and devices are no files.
+        let (a, b) = scoot.sys.pair()?
+        f.give(mut r, K, 1, a, 100)
+        for path in ["/dev/zero", "/dev/null", "/proc/self/maps", "/", "/sys/kernel/uevent_seqnum"] {
+            let fd = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
+            // Not even looked into: reading some takes forever.
+            assert !scoot.sys.is_at_hand(fd)
+            f.give(mut r, K, 1, fd, 100)
+            scoot.sys.close(fd)
+        }
+        scoot.sys.close(a)
+        scoot.sys.close(b)
+        // Another format, and random bytes.
+        let fd = scoot.sys.Sys.memfd_create(c"map", 1)?
+        let _ = std.os.Libc.write(fd, b"xkb_keymap {}")?
+        f.give(mut r, K, 0, fd, 13)
+        scoot.sys.close(fd)
+        assert open_files() == before && !r.house.server.world.clients[1].failed
+        f.key(mut r, K, X, true)
+        f.key(mut r, K, X, false)
+        assert r.is_at_rest() && r.heard() == 2
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}
+
+test "a file on the disk will do, whole or not at all" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let dir = std.r#test.TempDir.with_prefix("scoot-map")?
+        let path = "${std.r#test.TempDir.keep(move dir)}/map"
+        std.sys.Fs.write(path, std.bytes.of_str(MAP))?
+        let fd = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
+        assert scoot.keys.Chart.read(fd, MAP.len().to_u32() + 1) is .None
+        let .Some(c) = scoot.keys.Chart.read(fd, MAP.len().to_u32()) else { std.r#test.fail_msg("not read"); return }
+        assert c.symbol(30) == 0x61
+        c.drop()
+        scoot.sys.close(fd)
+        // As good, but too long.
+        let long = std.bytes.of_str(MAP)
+        while long.len() <= 1 << 19 { long.push(32) }
+        std.sys.Fs.write(path, long)?
+        let big = std.os.into_raw(std.os.open(path, std.os.O_RDONLY, 0)?)
+        assert scoot.keys.Chart.read(big, long.len().to_u32()) is .None && scoot.keys.Chart.read(big, 1 << 19) is .Some(_)
+        scoot.sys.close(big)
+    } }
+}
+
+test "whatever they all do, in any order, nothing stays down" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("${ON}binds = true\n[switcher]\ncommand = []\n[binds]\n\"super+x\" = { action = \"cycle-column-width\", repeat = true }\nq = \"toggle-floating\"\n")?
+        let keys = [scoot.keys.SUPER, scoot.keys.ALT, scoot.keys.SHIFT, TAB, X, ESCAPE, RETURN, Q]
+        let seed: u64 = 41
+        for _ in 0..60 {
+            let f = r.far()?
+            for _ in 0..40 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+                let (what, key, down) = ((seed >> 33) % 12, keys[(seed >> 40) % 8], seed >> 50 & 1 == 0)
+                match what {
+                    0 | 1 | 2 => r.house.server.press(key, down)
+                    3 | 4 | 5 => scoot.ask.zwp_virtual_keyboard_v1_key(mut f.out, K, 1, key, if down { 1 } else { 0 })
+                    6 | 7 => scoot.ask.zwp_virtual_keyboard_v1_key(mut f.out, K2, 1, key, if down { 1 } else { 0 })
+                    8 => r.house.server.feel(.Button { button: LEFT, down })
+                    9 => scoot.ask.zwlr_virtual_pointer_v1_button(mut f.out, P, 1, LEFT, if down { 1 } else { 0 })
+                    10 => { if r.house.server.hands.due() is .Some(_) { r.house.server.go_on() } }
+                    _ => r.house.server.let_go()
+                }
+                if seed >> 61 == 0 { f.say(mut r) }
+            }
+            r.house.server.let_go()
+            r.house.server.feel(.Button { button: LEFT, down: false })
+            if seed & 1 == 0 { f.say(mut r) }
+            scoot.sys.close(f.fd)
+            r.house.run()
+            assert r.is_at_rest() && r.house.server.benches.is_empty() && !(r.house.server.cycle.is_open() && r.house.server.cycle.by is .Keys { .. })
+            let _ = r.heard()
+        }
+        r.close()
+    } }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn drive(mut s: Server, moves: Vec<Vec<u8>>, mut fds: Vec<i32>) needs { Machine, std.Unsafe } {
+    for i in 0u64..198 {
+        // Object, then the opcode: the rest is the body.
+        let k = i % 6
+        s.world.request(1, std.bytes.load_u32_le(moves[k], 0), std.bytes.load_u32_le(moves[k], 4) & 0xffff, moves[k].view_range(8, moves[k].len()), mut fds)
+        s.oblige()
+        if i % 6 == 5 { s.world.clients[0].out.bytes.clear(); s.world.clients[1].out.bytes.clear() }
+    }
+}
+
+test "driving the pointer and the keys from afar takes no memory" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("${ON}binds = true\n")?
+        let f = r.far()?
+        f.key(mut r, K, X, true)
+        f.key(mut r, K, X, false)
+        f.button(mut r, P, true)
+        f.button(mut r, P, false)
+        let moves: Vec<Vec<u8>> = []
+        for i in 0..6 {
+            let o = scoot.wire.Out {}
+            match i {
+                0 => scoot.ask.zwlr_virtual_pointer_v1_motion_absolute(mut o, P, 1, 3, 4, 100, 100)
+                1 => scoot.ask.zwp_virtual_keyboard_v1_key(mut o, K, 1, X, 1)
+                2 => scoot.ask.zwlr_virtual_pointer_v1_motion(mut o, P, 1, 256, -256)
+                3 => scoot.ask.zwp_virtual_keyboard_v1_key(mut o, K, 1, X, 0)
+                4 => scoot.ask.zwlr_virtual_pointer_v1_axis_discrete(mut o, P, 1, 0, 3840, 1)
+                _ => scoot.ask.zwlr_virtual_pointer_v1_frame(mut o, P)
+            }
+            moves.push(o.bytes)
+        }
+        let fds: Vec<i32> = []
+        for _ in 0..12 { r.house.server.world.clients[0].out.bytes.push_u64_le(0); r.house.server.world.clients[0].out.bytes.push_u64_le(0) }
+        drive(mut r.house.server, moves, mut fds)
+        assert r.is_at_rest() && r.house.server.world.seat.x > 0.0
+        scoot.sys.close(f.fd)
+        r.close()
+    } }
+}

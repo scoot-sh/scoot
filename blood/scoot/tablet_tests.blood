@@ -150,10 +150,10 @@ test "how hard a pen is pressed stays in what the protocol has for it" {
 priv fn padded() -> (Stage, u32, u32) {
     let e = up()
     let (swipe, pinch) = (e.g.fresh(), 0u32)
-    scoot.ask.zwp_pointer_gestures_v1_get_swipe_gesture(mut e.g.out, REGISTRY + GLOBALS, swipe, POINTER)
+    scoot.ask.zwp_pointer_gestures_v1_get_swipe_gesture(mut e.g.out, REGISTRY + GESTURES, swipe, POINTER)
     e.g.say(mut e.w)
     pinch = e.g.fresh()
-    scoot.ask.zwp_pointer_gestures_v1_get_pinch_gesture(mut e.g.out, REGISTRY + GLOBALS, pinch, POINTER)
+    scoot.ask.zwp_pointer_gestures_v1_get_pinch_gesture(mut e.g.out, REGISTRY + GESTURES, pinch, POINTER)
     e.w.point(1, 30.0, 30.0)
     assert e.go() == ""
     (e, swipe, pinch)
@@ -188,9 +188,9 @@ test "gestures are offered only when the config says so" {
     scoot.ask.wl_display_get_registry(mut g.out, 1, REGISTRY)
     let fds: Vec<i32> = []
     g.send(mut w, mut fds)
-    // No GPU, so none of its two either.
-    assert g.hear(mut w) == "" && g.heard.len() == GLOBALS.to_u64() - 3
-    scoot.ask.wl_registry_bind(mut g.out, REGISTRY, GLOBALS, b"zwp_pointer_gestures_v1", 1, REGISTRY + 1)
+    // No GPU, so none of its two; nor virtual devices, if not set.
+    assert g.hear(mut w) == "" && g.heard.len() == GLOBALS.to_u64() - 5
+    scoot.ask.wl_registry_bind(mut g.out, REGISTRY, GESTURES, b"zwp_pointer_gestures_v1", 1, REGISTRY + 1)
     g.send(mut w, mut fds)
     assert w.clients[c].failed
 }

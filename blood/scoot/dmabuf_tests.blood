@@ -20,7 +20,7 @@ priv struct Outcome { e: Stage, params: u32, buffer: u32, made: bool, failed: bo
 priv fn tried(t: Try, now: bool) -> Outcome {
     let e = stage()
     let m = e.g.fresh()
-    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 40, b"zwp_linux_dmabuf_v1", t.version, m)
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", t.version, m)
     e.g.say(mut e.w)
     let x = e.g.fresh()
     scoot.ask.zwp_linux_dmabuf_v1_create_params(mut e.g.out, m, x)
@@ -44,7 +44,7 @@ test "what a client may hand in, for every version" {
     let e = stage()
     for v in 1u32..7 {
         let m = e.g.fresh()
-        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 40, b"zwp_linux_dmabuf_v1", v, m)
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", v, m)
         assert e.go() == ""
         // Three formats, or four layouts of them, or nothing before it asks.
         assert (e.g.times(m, 0), e.g.times(m, 1)) == (if v < 3 { (3, 0) } else if v == 3 { (0, 4) } else { (0, 0) })
@@ -89,7 +89,7 @@ test "without formats the protocol is not there" {
     e.g.say(mut e.w)
     assert e.g.hear(mut e.w) == "" && e.g.times(r, 0) == GLOBALS.to_u64() - 1
     let m = e.g.fresh()
-    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 40, b"zwp_linux_dmabuf_v1", 6, m)
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", 6, m)
     assert e.verdict() == (REGISTRY, 0)
 }
 
@@ -292,6 +292,6 @@ test "old clients are told each format once" {
     let e = stage()
     e.w.menu = Menu { formats: [Format { code: XRGB, modifier: 5 }, Format { code: XRGB, modifier: LINEAR }, Format { code: XRGB, modifier: IMPLIED }, Format { code: ARGB, modifier: IMPLIED }] }
     let m = e.g.fresh()
-    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 40, b"zwp_linux_dmabuf_v1", 1, m)
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 43, b"zwp_linux_dmabuf_v1", 1, m)
     assert e.go() == "" && e.g.times(m, 0) == 2
 }

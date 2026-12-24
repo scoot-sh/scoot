@@ -24,7 +24,7 @@ priv fn waits(mut h: House, ready: i32, done: i32) -> i32 needs { Machine, std.U
     let fd = h.call()?
     let m = scoot.sys.Message.new()
     let all = opening()
-    scoot.ask.wl_registry_bind(mut all, 2, 41, b"wp_linux_drm_syncobj_manager_v1", 1, 6)
+    scoot.ask.wl_registry_bind(mut all, 2, 44, b"wp_linux_drm_syncobj_manager_v1", 1, 6)
     tell(mut m, fd, all.bytes, 0, -1)
     for (id, t) in [(7u32, ready), (8, done)] {
         let o = scoot.wire.Out {}
@@ -118,7 +118,7 @@ priv fn waits_not(mut h: House) -> Vec<u32> needs { Machine, std.Unsafe } fails 
     let fd = h.call()?
     let m = scoot.sys.Message.new()
     let all = opening()
-    scoot.ask.wl_registry_bind(mut all, 2, 41, b"wp_linux_drm_syncobj_manager_v1", 1, 6)
+    scoot.ask.wl_registry_bind(mut all, 2, 44, b"wp_linux_drm_syncobj_manager_v1", 1, 6)
     tell(mut m, fd, all.bytes, 0, -1)
     let file = scoot.sys.sealed_not(4096)?
     let o = scoot.wire.Out {}
