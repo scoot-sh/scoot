@@ -3,7 +3,7 @@
 namespace scootbg
 
 /// How many pixels a unit of the desktop takes.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Scale {
     Whole { n: u32 }
     /// In 120ths.
@@ -72,6 +72,7 @@ priv fn Scale.falls_short(k: Scale, s: Size, output: Size) -> bool {
 }
 
 /// What the compositor says of an output.
+@derive(Eq, Hash)
 pub struct Facts {
     pub name: Option<str> = .None
     pub about: Option<str> = .None
@@ -89,7 +90,7 @@ priv fn Facts.pixels(f: Facts) -> Option<Size> {
     .Some(if f.turn & 1 == 1 { Size { w: m.h, h: m.w } } else { m })
 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Surface {
     /// The output is still being told of.
     Waiting
@@ -115,7 +116,7 @@ pub fn Surface.name(s: Surface) -> str {
 
 /// What a surface shows. A picture goes by the number of its wish: the same
 /// file wished for again is read again.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Content {
     Plain { color: Color }
     Picture { made: u64 }
@@ -124,7 +125,7 @@ pub enum Content {
 }
 
 /// Content at a size.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct Drawn { pub content: Content, pub size: Size, pub scale: Scale }
 
 /// What to do next about an output.
@@ -139,6 +140,7 @@ pub enum Step {
 @derive(Copy, Eq)
 pub enum Progress { Done, Waiting, Failed }
 
+@derive(Eq, Hash)
 pub struct Screen {
     pub facts: Facts = Facts {}
     /// Told, but not all of it yet.

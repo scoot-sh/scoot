@@ -1,0 +1,43 @@
+/// The small copies for the lock screen and for panels.
+namespace scootbg
+
+test "a copy keeps the shape and is no longer than asked" {
+    assert copy_size(Size { w: 1920, h: 1080 }, 320) == Size { w: 320, h: 180 }
+    assert copy_size(Size { w: 333, h: 777 }, 480) == Size { w: 206, h: 480 }
+    assert copy_size(Size { w: 100, h: 50 }, 320) == Size { w: 100, h: 50 }
+    assert copy_size(Size { w: 60000, h: 3 }, 320) == Size { w: 320, h: 1 }
+}
+
+test "each pixel of a copy is the mean of those it stands for" {
+    let from = Size { w: 23, h: 9 }
+    let to = Size { w: 7, h: 4 }
+    let px = made_up(from)
+    let got = averaged(px, from, to)
+    for y in 0..4u64 { for x in 0..7u64 { for channel in 0..3u64 {
+        let (sum, n): (u64, u64) = (0, 0)
+        for j in y * 9 / 4..(y + 1) * 9 / 4 { for i in x * 23 / 7..(x + 1) * 23 / 7 {
+            sum += px[(j * 23 + i) * 4 + 2 - channel].to_u64()
+            n += 1
+        } }
+        assert got[(y * 7 + x) * 3 + channel].to_u64() == (sum + n / 2) / n
+    } } }
+}
+
+test "the copies are the ones Rust made" {
+    let size = Size { w: 700, h: 400 }
+    let px = made_up(size)
+    let png = image.decode(lock_copy(px, size), image.Caps { max_pixels: 1 << 20 }) catch { _ => image.Image { w: 0, h: 0, pixels: [] } }
+    assert png.w == 320 && png.h == 183
+    let all = "${sum_of(png.pixels)} ${sum_of(frost_copy(px, size))}"
+    if all != "8ebba56743ca 9c5a7db44584" { std.r#test.fail_msg(all) }
+}
+
+test "a color's copies are that color" {
+    let c = Color { r: 200, g: 100, b: 3 }
+    let size = Size { w: 640, h: 360 }
+    let bgra = even(Color { r: c.b, g: c.g, b: c.r }, size)
+    assert lock_plain(c, size).view_of().eq(lock_copy(bgra, size))
+    let frost = frost_copy(bgra, size)
+    for i in 0..frost.len() { assert frost[i] == c.pixel()[i % 4] }
+    assert frost_head(Size { w: 258, h: 3 }, Size { w: 1, h: 2 }).view_of().eq(b"SCBD\x01\x00\x00\x00\x02\x01\x00\x00\x03\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00")
+}

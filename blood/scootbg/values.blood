@@ -2,7 +2,7 @@
 /// picture is placed, scaled and brought in.
 namespace scootbg
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct Color {
     pub r: u8 = 0
     pub g: u8 = 0
@@ -106,7 +106,7 @@ pub struct Style {
 }
 
 /// How a new wallpaper comes in.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub enum Kind { None, Fade, Wipe, Grow, Bloom, Curtain, Dawn, Dusk }
 
 pub const KINDS: [Kind; 8] = [.None, .Fade, .Wipe, .Grow, .Bloom, .Curtain, .Dawn, .Dusk]

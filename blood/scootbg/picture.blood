@@ -4,7 +4,7 @@ namespace scootbg
 @derive(Copy, Eq)
 pub struct Area { pub x: u32, pub y: u32, pub w: u32, pub h: u32 }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, Hash)
 pub struct Size { pub w: u32, pub h: u32 }
 
 /// The part of the picture that shows, how large it is drawn, and where.

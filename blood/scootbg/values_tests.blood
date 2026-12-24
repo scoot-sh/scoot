@@ -1,0 +1,37 @@
+/// The words and numbers that people write.
+namespace scootbg
+
+test "a color is # and six digits" {
+    assert read_color("#0aFf10") is .Ok(c) && c == Color { r: 10, g: 255, b: 16 }
+    for bad in ["", "#", "0aff10", "#0aff1", "#0aff100", "#0aff1g", "#+aff10", "#éff1"] { assert read_color(bad) is .Err(_) }
+    verify.property(seed: 61, trials: 300) { mut t =>
+        let c = any_color(mut t)
+        read_color(c.text()) is .Ok(same) && same == c
+    }
+}
+
+test "numbers are plain digits within bounds" {
+    assert read_digits("0", 5) == .Some(0) && read_digits("005", 5) == .Some(5) && read_digits("6", 5) == .None
+    for bad in ["", "+1", "-1", " 1", "1.0", "4294967296", "99999999999999999999999"] { assert read_digits(bad, std.u32.MAX) == .None }
+    assert read_digits("4294967295", std.u32.MAX) == .Some(std.u32.MAX)
+    assert read_angle("45") == .Some(45.0) && read_angle("nan") == .None && read_angle("inf") == .None && read_angle("") == .None
+    assert read_spot("0.25,1") == .Some(Spot { x: 0.25, y: 1.0 }) && read_spot("1.1,0") == .None && read_spot("0.5") == .None && read_spot("a,b") == .None
+}
+
+test "a pace is whole minutes, up to a week" {
+    assert read_pace("1m") is .Ok(a) && a == 60
+    assert read_pace("7d") is .Ok(b) && b == 604800
+    assert read_pace("7200s") is .Ok(c) && c == 7200
+    for bad in ["", "m", "1", "1w", "59s", "90s", "8d", "169h", "99999999999999999999d", "-1m"] { assert read_pace(bad) is .Err(_) }
+}
+
+test "every name reads back" {
+    for m in MODES { assert read_mode(m.name()) == .Some(m) }
+    for f in FILTERS { assert read_filter(f.name()) == .Some(f) }
+    assert read_mode("Fill") == .None && read_filter("lanczos") == .None && read_kind("slide") == .None && read_easing("ease") == .None
+}
+
+test "a profile's name can be a file's" {
+    assert profile_problem("work-2_b") is .None
+    for bad in ["", ".", "..", "a/b", ".hidden", "a b", "é"] { assert profile_problem(bad) is .Some(_) }
+}

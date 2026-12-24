@@ -1,0 +1,78 @@
+/// What the tests of this package share: made-up pictures, wishes and damage.
+namespace scootbg
+
+pub fn any_color(mut t: std.Tape) -> Color { Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() } }
+
+pub fn any_word(mut t: std.Tape) -> str {
+    let some: [str; 7] = ["1", "web", "a b", "100%", "é\u{301}", "\"q\\", "x\ty"]
+    some[t.pick(7)].clone()
+}
+
+pub fn any_style(mut t: std.Tape) -> Style {
+    let modes: [str; 5] = ["fill", "fit", "center", "stretch", "tile"]
+    let filters: [str; 4] = ["nearest", "bilinear", "catmull-rom", "lanczos3"]
+    Style { mode: read_mode(modes[t.pick(5)]) ?? .Fill, filter: read_filter(filters[t.pick(4)]) ?? .Lanczos3, fill: any_color(mut t) }
+}
+
+pub fn any_entrance(mut t: std.Tape) -> Entrance {
+    let kinds: [Kind; 8] = [.None, .Fade, .Wipe, .Grow, .Bloom, .Curtain, .Dawn, .Dusk]
+    let e = Entrance { kind: kinds[t.pick(8)] }
+    if e.kind == .None { return AT_ONCE }
+    e.ms = t.pick(10001).to_u32()
+    e.easing = [Easing.Linear, .EaseIn, .EaseOut, .EaseInOut][t.pick(4)]
+    e.angle = t.pick(3600).to_f64() / 10.0
+    // Only a bloom finds its own place.
+    e.spot = if e.kind == .Bloom { .None } else { .Some(Spot { x: t.pick(101).to_f64() / 100.0, y: t.pick(101).to_f64() / 100.0 }) }
+    if t.pick(2) == 0 { e.feather = .Some(t.pick(500).to_u32()) }
+    if t.pick(2) == 0 { e.glow = .Some(any_color(mut t)) }
+    e
+}
+
+pub fn any_show(mut t: std.Tape) -> Show {
+    if t.pick(2) == 0 { return .Plain { color: any_color(mut t) } }
+    let p = Picture { path: "/p/${any_word(mut t)}", style: any_style(mut t) }
+    if t.pick(3) == 0 {
+        p.remote = .Some(Remote { url: "https://h/${any_word(mut t)}", sha: if t.pick(2) == 0 { .None } else { .Some(hex_of(std.crypto.sha256(b"x"))) } })
+    }
+    .Picture { picture: p }
+}
+
+/// A picture with slopes, edges and noise, always the same.
+pub fn made_up(size: Size) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let seed: u32 = 12345
+    for y in 0..size.h { for x in 0..size.w {
+        seed = (seed.to_u64() * 1103515245 + 12345 & 0x7fffffff).to_u32()
+        out.push((x * 255 / size.w).to_u8())
+        out.push(if (x / 7 + y / 5) % 2 == 0 { 230 } else { 20 })
+        out.push((seed >> 16 & 255).to_u8())
+        out.push(255)
+    } }
+    out
+}
+
+/// A picture of one color.
+pub fn even(c: Color, size: Size) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..size.w.to_u64() * size.h.to_u64() { out.push_bytes([c.r, c.g, c.b, 255]) }
+    out
+}
+
+pub fn sum_of(bytes: [u8]) -> str { hex_of(std.crypto.sha256(bytes))[0..12].clone() }
+
+/// `raw` with some bytes changed, dropped or put in.
+pub fn damaged(mut t: std.Tape, raw: [u8]) -> Vec<u8> {
+    let d = raw.to_vec()
+    let marks = b"{}[]\":,\\ %\n\x00\xff019-.eau/"
+    for _ in 0..t.pick(4) + 1 {
+        if d.len() == 0 { return d }
+        let at = t.pick(d.len())
+        match t.pick(4) {
+            0 => d[at] = marks[t.pick(marks.len())]
+            1 => { let _ = d.remove(at) ?? 0 }
+            2 => { let _ = d.insert(at, marks[t.pick(marks.len())]) ?? () }
+            _ => d[at] = t.pick(256).to_u8()
+        }
+    }
+    d
+}

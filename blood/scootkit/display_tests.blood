@@ -1,0 +1,76 @@
+/// The objects of a Wayland connection, against a compositor of a few bytes.
+namespace scootkit.display
+
+@derive(Copy, Eq)
+enum Thing { Registry, Done, Seat, Theirs }
+
+/// An event as a compositor sends it, of whole words.
+priv fn event(object: u32, opcode: u32, words: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_u32_le(object)
+    out.push_u32_le(((8 + words.len() * 4).to_u32() << 16) | opcode)
+    for w in words { out.push_u32_le(w) }
+    out
+}
+
+test "an id is only used again once the compositor has let go of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (ours, theirs) = scootkit.sys.pair() catch { _ => { std.r#test.fail_msg("no sockets"); return } }
+        let d: Display<Thing> = Display.on(ours)
+        assert d.registry(.Registry) == 2 && d.sync(.Done) == 3 && d.id(.Seat) == 4
+        assert d.what(4) == .Some(.Seat) && d.what(0) == .None && d.what(1) == .None && d.what(99) == .None
+        d.destroy(4, 1)
+        assert d.what(4) == .None && d.id(.Seat) == 5
+        d.destroy(0, 1)
+        // Events of the dead one are passed over; its end sets the id free.
+        let said = event(4, 0, [7])
+        said.push_bytes(event(3, 0, [9]))
+        said.push_bytes(event(1, 1, [4]))
+        said.push_bytes(event(1, 1, [77]))
+        said.push_bytes(event(5, 2, []))
+        let _ = std.os.write_raw_all(theirs, said) catch { _ => () }
+        let seen: Vec<Thing> = []
+        let ok = try {
+            d.wire.fill()?
+            while d.next()? is .Some((what, e)) {
+                seen.push(what)
+                if what == .Done { assert d.wire.word(e, 0) == 9 }
+            }
+            true
+        } catch { _ => false }
+        assert ok && seen.len() == 2 && seen[0] == .Done && seen[1] == .Seat
+        assert d.id(.Seat) == 4 && d.id(.Seat) == 6
+        std.os.close_quiet(std.os.from_raw(ours))
+        std.os.close_quiet(std.os.from_raw(theirs))
+    }
+}
+
+test "objects the compositor makes are known until they are gone" {
+    let d: Display<Thing> = Display.on(-1)
+    d.adopt(0xff000002, .Theirs)
+    assert d.what(0xff000002) == .Some(.Theirs) && d.what(0xff000001) == .None && d.what(0xffffffff) == .None
+    // One no compositor would make is not taken.
+    d.adopt(0xffffffff, .Theirs)
+    d.adopt(2, .Theirs)
+    assert d.what(0xffffffff) == .None && d.what(2) == .None
+    d.gone(0xff000002)
+    d.gone(0xff00ffff)
+    assert d.what(0xff000002) == .None
+}
+
+test "a compositor's refusal ends the connection, and says why" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (ours, theirs) = scootkit.sys.pair() catch { _ => { std.r#test.fail_msg("no sockets"); return } }
+        let d: Display<Thing> = Display.on(ours)
+        // The object, a code, and "bad" with its NUL.
+        let _ = std.os.write_raw_all(theirs, event(1, 0, [2, 3, 4, 0x00646162])) catch { _ => () }
+        let why = try {
+            d.wire.fill()?
+            let _ = d.next()?
+            ""
+        } catch { scootkit.wire.Lost { why } => why.clone() }
+        assert why == "the compositor refused a request: bad"
+        std.os.close_quiet(std.os.from_raw(ours))
+        std.os.close_quiet(std.os.from_raw(theirs))
+    }
+}

@@ -1,0 +1,61 @@
+/// What time of day it is by the clock on the wall, and which picture that is.
+namespace scootbg
+
+const USUAL: [u32; 4] = [360, 480, 1080, 1200]
+/// Clocks go an hour ahead here, and back a hundred days later.
+const AHEAD: i64 = 20000 * 86400 + 3600
+const BACK: i64 = AHEAD + 100 * 86400
+
+priv fn abroad(t: i64) -> i64 { if t >= AHEAD && t < BACK { 7200 } else { 3600 } }
+
+test "the hours follow each other through a day" {
+    let day: i64 = 19000 * 86400
+    let cases: [(i64, Hour, i64); 6] = [(0, .Night, 21600), (21599, .Night, 21600), (21600, .Dawn, 28800), (28800, .Day, 64800), (64800, .Dusk, 72000), (72000, .Night, 86400 + 21600)]
+    for (at, hour, next) in cases {
+        let (is, then) = hour_at(USUAL, day + at, { _ => 0 })
+        assert is == hour && then == day + next
+    }
+    let (early, _) = hour_at(USUAL, -86400 * 3 + 21600, { _ => 0 })
+    assert early == .Dawn
+}
+
+test "the next hour is the first moment another one holds, also when clocks change" {
+    verify.property(seed: 21, trials: 600) { mut t =>
+        let near = [AHEAD, BACK, 20050 * 86400][t.pick(3)]
+        let now = near - 2 * 86400 + t.pick(4 * 86400).to_i64()
+        let hours: [u32; 4] = [0, 0, 0, 0]
+        for i in 0..4u64 { hours[i] = (i * 300 + t.pick(290)).to_u32() }
+        let (is, next) = hour_at(hours, now, { x => abroad(x) })
+        let (after, _) = hour_at(hours, next, { x => abroad(x) })
+        let (before, same) = hour_at(hours, next - 1, { x => abroad(x) })
+        let between = now + t.pick((next - now).to_u64()).to_i64()
+        let (still, _) = hour_at(hours, between, { x => abroad(x) })
+        next > now && before == is && same == next && after != is && still == is
+    }
+}
+
+test "a time that is skipped comes when the clock jumps, one that comes twice comes first" {
+    // At AHEAD the clock goes from 02:00 to 03:00, at BACK from 03:00 to 02:00.
+    assert first_at(20000, 150, { x => abroad(x) }) == AHEAD
+    assert first_at(20100, 150, { x => abroad(x) }) == BACK - 1800
+    assert first_at(20000, 60, { x => abroad(x) }) == 20000 * 86400
+}
+
+priv fn section(text: str) -> Section needs { std.r#test.Asserts } { read_section(text) catch { Refused { why } => { std.r#test.fail_msg(why); Section { canonical: "", tables: [] } } } }
+
+test "the variant that names most is shown, and the hour counts for more" {
+    let s = section("{\"image\":\"/a\",\"scheme\":\"dark\",\"variant\":{\"a\":{\"image\":\"/1\",\"scheme\":\"dark\"},\"b\":{\"image\":\"/2\",\"time\":\"night\"},\"c\":{\"image\":\"/3\",\"time\":\"night\",\"scheme\":\"dark\"},\"d\":{\"image\":\"/4\",\"time\":\"day\"},\"e\":{\"image\":\"/5\",\"time\":\"day\",\"scheme\":\"light\"}}}")
+    assert s.variant(.Some(.Night)) == .Some(2) && s.variant(.Some(.Day)) == .Some(3) && s.variant(.Some(.Dusk)) == .Some(0) && s.variant(.None) == .Some(0)
+    s.dark = .None
+    assert s.variant(.Some(.Night)) == .Some(1) && s.variant(.Some(.Dawn)) == .None
+    assert s.owns("/a") && s.owns("/5") && !s.owns("/6")
+}
+
+test "an output gets the file for the shape nearest its own" {
+    let s = section("{\"image\":\"/w/sea.jpg\",\"aspects\":\"16:9,21:9,9:16\"}")
+    assert s.file_at("/w/sea.jpg", Size { w: 1920, h: 1080 }) == .None
+    assert s.file_at("/w/sea.jpg", Size { w: 3440, h: 1440 }) == .Some("/w/sea.21x9.jpg")
+    assert s.file_at("/w/sea.jpg", Size { w: 1080, h: 1920 }) == .Some("/w/sea.9x16.jpg")
+    assert s.file_at("/w/other.jpg", Size { w: 1080, h: 1920 }) == .None && s.file_at("/w/sea.jpg", Size { w: 0, h: 0 }) == .None
+    assert file_for("/w.d/sea", Aspect { w: 21, h: 9 }) == "/w.d/sea.21x9" && file_for("/w/.sea", Aspect { w: 1, h: 2 }) == "/w/.sea.1x2"
+}
