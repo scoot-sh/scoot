@@ -55,6 +55,18 @@ pkgs.testers.runNixOSTest {
     };
     virtualisation.memorySize = 2048;
     virtualisation.cores = 2;
+    # On a slow host greetd is quicker than the keyboard, and cage gives up
+    # without one (the text login follows, as it should).
+    systemd.services.greetd = {
+      wants = [ "systemd-udev-settle.service" ];
+      after = [ "systemd-udev-settle.service" ];
+    };
+    # The screen's own driver from the start: taking card0 over from the
+    # firmware's framebuffer while cage opens it ends in the text login too.
+    boot.initrd.kernelModules = [
+      "virtio_gpu"
+      "virtio_input"
+    ];
     # cage and scoot need a KMS device; the default one of an x86 VM has none.
     virtualisation.qemu.options = lib.mkIf pkgs.stdenv.hostPlatform.isx86_64 [
       "-vga none -device virtio-gpu-pci"
@@ -152,9 +164,9 @@ pkgs.testers.runNixOSTest {
             until("pgrep -x agreety")
 
         with subtest("no password in any log, nothing crashed"):
-            log = machine.succeed("journalctl -b -o cat --no-pager")
+            journal = machine.succeed("journalctl -b -o cat --no-pager")
             for secret in (PASSWORD, "wrong-battery"):
-                assert secret not in log, f"{secret} is in the journal"
+                assert secret not in journal, f"{secret} is in the journal"
             machine.fail("coredumpctl list --no-pager")
     finally:
         machine.execute("journalctl -b --no-pager -t scootgreet -t scoot-session -t greetd -t scoot -t scootlock -u greetd > /tmp/journal; journalctl -b --no-pager > /tmp/journal-all")
