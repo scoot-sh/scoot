@@ -1,0 +1,219 @@
+/// Shows the bar and foot the files made for them before anything uses these:
+/// a broken file would leave a session without its bar. An older bar or foot
+/// that does not know a part yet gets the file without it.
+namespace looks
+
+/// A part left out for the bar in use.
+pub enum Drop { Popup, Section { section: str, field: str } }
+
+/// `done` is what was done without it: validated, or rendered.
+pub fn Drop.note(d: Drop, done: str) -> str {
+    match d {
+        .Popup => "bar without `popup`: ${done} without popup-radius"
+        .Section { section, field } => "bar without `${section}`: ${done} without ${section} tokens (${field})"
+    }
+}
+
+/// Whether leaving it out is something new.
+priv fn Drop.apply(d: Drop, mut inputs: scoot_look.Inputs) -> bool {
+    match d {
+        .Popup => {
+            let had = inputs.popup
+            inputs.popup = false
+            had
+        }
+        .Section { section, .. } => {
+            if inputs.without.contains(section) { return false }
+            inputs.without.push(section.clone())
+            true
+        }
+    }
+}
+
+/// What to leave out so that a bar which refused `file` with `why` may take
+/// it. Its colors and its own section are never left out.
+pub fn drop_for(why: str, file: str) -> Option<Drop> {
+    let said = std.text.ascii_lower_str(why)
+    if said.contains("popup-radius") || (said.contains("popup") && said.contains("unknown field")) { return .Some(.Popup) }
+    let .Some(at) = scoot_look.find(why, "unknown field") else { return .None }
+    let parts = std.text.split_views(why[at..], "`")
+    if parts.len() < 3 || parts[1] == "" { return .None }
+    let field = parts[1].clone()
+    if field == "colors" || field == "bar" { return .None }
+    let table = toml.parse(file) ?? toml.Value.Bool { v: false }
+    let .Table { entries } = table else { return .None }
+    if line_in(why) is .Some(line) && section_at(file, line) is .Some(section) {
+        if section == "colors" || section == "bar" { return .None }
+        for e in entries { if e.key == section && (holds(e.value, field) || section == field) { return .Some(.Section { section: section.to_owned(), field }) } }
+        return .None
+    }
+    let names: Vec<str> = []
+    for e in entries { if e.key == field || (e.key != "colors" && e.key != "bar" && holds(e.value, field)) { names.push(e.key.clone()) } }
+    if names.len() == 0 { return .None }
+    names.sort()
+    .Some(.Section { section: if names.contains(field) { field.clone() } else { names[0].clone() }, field })
+}
+
+priv fn holds(v: toml.Value, field: str) -> bool {
+    let .Table { entries } = v else { return false }
+    entries.any({ e => e.key == field || holds(e.value, field) })
+}
+
+priv fn line_in(why: str) -> Option<u64> {
+    let .Some(at) = scoot_look.find(why, "line ") else { return .None }
+    let (from, end) = (at + 5, at + 5)
+    while end < why.len() && std.text.is_ascii_digit(why.byte(end)) { end += 1 }
+    if end == from || end == why.len() { return .None }
+    .Some(std.text.parse_u64(why[from..end]) ?? 0)
+}
+
+priv fn section_at(file: str, line: u64) -> Option<str> {
+    let out: Option<str> = .None
+    let n: u64 = 0
+    for raw in std.text.lines(file) {
+        n += 1
+        if n > line { break }
+        let l = raw.trim()
+        if !l.starts_with("[") { continue }
+        let .Some(end) = scoot_look.find(l, "]") else { continue }
+        let name = std.text.replace(l[1..end].trim(), "\"", "")
+        if name != "" { out = .Some(name) }
+    }
+    out
+}
+
+/// What the bar says when no font can be used, put for whoever changes looks.
+pub fn font_refusal(said: str) -> Option<str> {
+    for line in std.text.lines(said) {
+        let .Some(rest) = scootctl.after(line, "scootbar: ") else { continue }
+        if scootctl.after(rest, "cannot use the font ") is .Some(file) {
+            return .Some("the bar cannot use the font ${file}, and cannot start without one; if the look brings that file, replace it, or remove its `[fonts.files]` entry to use an installed font; otherwise uninstall it, then ${INSTALL_A_FONT}")
+        }
+        let .Some(more) = scootctl.after(rest, "no font: none of the usual font files is usable") else { continue }
+        let tried = if scoot_look.find(more, "); ") is .Some(at) { " (${more[at + 3..]})" } else { "" }
+        return .Some("no usable font file was found${tried}, and the bar cannot start without one; ${INSTALL_A_FONT}")
+    }
+    .None
+}
+
+/// Whether a program was there to ask.
+pub enum Answer { Fine, Unasked { note: str } }
+
+priv fn ask_bar(path: str) -> Answer needs { Helpers } fails { scootctl.Failed } {
+    let .Some(tool) = Helpers.find("scootbar") else { return .Unasked { note: "no `scootbar` found: bar fragment unchecked" } }
+    let ran = asked(tool, ["daemon", "--check", "--config", path.clone()])?
+    if ran.ok { return .Fine }
+    let said = cut(ran.err.trim(), 4096, "…[truncated]")
+    if font_refusal(said) is .Some(why) { fail no(why) }
+    fail no("bar fragment refused by scootbar daemon --check${if said == "" { "" } else { ": ${said}" }}")
+}
+
+priv fn ask_foot(path: str) -> Answer needs { Helpers } fails { scootctl.Failed } {
+    let .Some(tool) = Helpers.find("foot") else { return .Unasked { note: "no `foot` found: foot fragment unchecked" } }
+    let ran = asked(tool, ["--check-config", "--config", path.clone()])?
+    if ran.ok { return .Fine }
+    let said = cut(ran.err.trim(), 4096, "…[truncated]")
+    fail no("foot fragment refused by foot --check-config${if said == "" { "" } else { ": ${said}" }}")
+}
+
+/// A folder only this program sees, for as long as it asks.
+pub fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { scootctl.Failed } {
+    let root = std.sys.temp_dir()
+    sweep_scratch(root)
+    let (pid, n) = std.sys.Fs.temp_seed(tag)
+    let path = std.path.join(root, "scoot-look-${tag}.${pid}-${n}")
+    try { std.sys.Fs.create_dir_mode(path, 0o700)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${path}: ${kind.message()}") }
+    path
+}
+
+/// Removes what one that was killed left behind.
+priv fn sweep_scratch(root: str) needs { std.sys.Fs } {
+    if !is_folder("/proc/self") { return }
+    let all = try { std.sys.Fs.list(root)? } catch { std.sys.IoError { .. } => return }
+    for e in all {
+        if !(e.kind is .Dir) || !e.name.starts_with("scoot-look-") { continue }
+        let .Some(dot) = scoot_look.find(e.name, ".") else { continue }
+        let rest = e.name[dot + 1..].clone()
+        let pid = rest[0..scoot_look.find(rest, "-") ?? 0].clone()
+        if !scoot_look.all_digits(pid) || is_there("/proc/${pid}") { continue }
+        let _ = std.sys.Fs.remove_tree(std.path.join(root, e.name)) ?? ()
+    }
+}
+
+priv fn stage(path: str, what: str, text: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let _ = try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${what} ${path}: ${kind.message()}") }
+}
+
+/// Asks both, changing the inputs until they take the files. `done` goes
+/// into the notes; `session` has foot look at a session's own settings too.
+pub fn Draft.try_out(mut d: Draft, done: str, session: bool, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Helpers } fails { scootctl.Failed } {
+    if Helpers.find("scootbar") is .None && (d.look.foot() is .None || Helpers.find("foot") is .None) {
+        notes.push("no `scootbar` found: bar fragment unchecked")
+        if d.look.foot() is .Some(_) { notes.push("no `foot` found: foot fragment unchecked") }
+        return
+    }
+    let folder = scratch("trial")?
+    defer { let _ = std.sys.Fs.remove_tree(folder) ?? () }
+    d.try_bar(folder, done, mut notes)?
+    d.try_foot(folder, session, mut notes)?
+}
+
+/// One of them alone, for what is said of a look that both refuse.
+pub fn Draft.try_each(mut d: Draft, done: str, mut f: Findings) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Helpers } {
+    let folder = try { scratch("trial")? } catch { scootctl.Failed { why } => {
+        f.errors.push(why)
+        return
+    } }
+    defer { let _ = std.sys.Fs.remove_tree(folder) ?? () }
+    try { d.try_bar(folder, done, mut f.notes)? } catch { scootctl.Failed { why } => f.errors.push(why) }
+    try { d.try_foot(folder, true, mut f.notes)? } catch { scootctl.Failed { why } => f.errors.push(why) }
+}
+
+priv fn Draft.try_bar(mut d: Draft, folder: str, done: str, mut notes: Vec<str>) needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
+    let path = std.path.join(folder, "bar.toml")
+    let drops: Vec<Drop> = []
+    while true {
+        let file = d.look.bar(d.inputs)
+        stage(path, "the bar fragment", file)?
+        let refused = try {
+            if ask_bar(path)? is .Unasked { note } {
+                notes.push(note)
+                return
+            }
+            ""
+        } catch { scootctl.Failed { why } => why }
+        if refused == "" { break }
+        let .Some(drop) = drop_for(refused, file) else { fail no(refused) }
+        if !drop.apply(mut d.inputs) { fail no(refused) }
+        drops.push(drop)
+    }
+    for x in drops { notes.push(x.note(done)) }
+}
+
+priv fn Draft.try_foot(mut d: Draft, folder: str, session: bool, mut notes: Vec<str>) needs { std.sys.Fs, Helpers } fails { scootctl.Failed } {
+    let path = std.path.join(folder, "foot.ini")
+    let .Some(first) = d.look.foot_for(d.inputs) else { return }
+    stage(path, "the foot fragment", first)?
+    try {
+        if ask_foot(path)? is .Unasked { note } {
+            notes.push(note)
+            return
+        }
+    } catch { scootctl.Failed { why } => {
+        if d.inputs.old_foot || !(knows_no_themes(why) || cannot_check(why)) { fail no(why) }
+        // An older foot, which had one theme, and before that could not check.
+        d.inputs.old_foot = true
+        stage(path, "the foot fragment", d.look.foot_for(d.inputs) ?? "")?
+        try { let _ = ask_foot(path)? } catch { scootctl.Failed { why: again } => {
+            if !cannot_check(again) { fail no(again) }
+            notes.push(old_foot_note(why))
+            notes.push("foot has no --check-config: foot fragment unchecked")
+            return
+        } }
+        notes.push(old_foot_note(why))
+    } }
+    if !session { return }
+    let whole = std.path.join(folder, "foot-default.ini")
+    stage(whole, "foot's session default", d.foot_default() ?? "")?
+    try { let _ = ask_foot(whole)? } catch { scootctl.Failed { why } => fail no("foot's session default (${scoot_look.FOOT_DEFAULT}): ${why}") }
+}

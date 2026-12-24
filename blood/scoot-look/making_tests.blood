@@ -93,6 +93,16 @@ test "a scheme becomes a look of its own name, and says what is wrong with it" {
     }
 }
 
+test "a quoted name is read as YAML reads it, and a long one is refused" {
+    let as = ImportAs { name: "", extends: "", stem: "file" }
+    let odd = import_base16(std.bytes.of_str(SCHEME.replace("Ocean Night", "Ocean \\\"Big\\\" Night")), as)?
+    assert odd.contains("name = \"ocean-big-night\"")
+    let long = SCHEME.replace("Ocean Night", "a very long name for a scheme that is too long for a look")
+    assert (try import_base16(std.bytes.of_str(long), as)).ok() is .None
+    // But fine when one is given.
+    let _ = import_base16(std.bytes.of_str(long), ImportAs { name: "short", extends: "", stem: "" })?
+}
+
 test "damage to a scheme never gives a look that is not one" {
     verify.property(seed: 6, trials: 1500) { mut t =>
         try {
@@ -104,4 +114,35 @@ test "damage to a scheme never gives a look that is not one" {
 
 test "a name is made of what a name may hold" {
     assert slug("Ocean  Night!") == "ocean-night" && slug("--") == "" && slug("\u{c9}t\u{e9} 2") == "t-2"
+}
+
+// The marks are of what the Rust version writes for the same six pictures.
+test "six pictures give the looks they always gave" {
+    let marks: [str; 6] = ["1d7b76aace7be7f6", "24d5e6774d4a5bea", "dccf83db37a36049", "596be3e79f3949ae", "2880274d2d625403", "9e05d5bc648a7177"]
+    let none: Map<str, Source> = Map.new()
+    for k in 1..7u64 {
+        let px: Vec<u8> = []
+        for y in 0..30u64 { for x in 0..40u64 { for v in [x * k * 5, y * 8 + k * 40, (x + y) * 3 * k] { px.push((v % 256).to_u8()) } } }
+        let text = Picture.new(40, 30, px)?.draw(.None).toml(Making { name: "from-pixels", source: "p.ppm" }, none)
+        assert "${k} ${source_hash(std.bytes.of_str(text))}" == "${k} ${marks[k - 1]}"
+    }
+}
+
+// What the 400 were when all of look-make.pl's thousands were as in Rust.
+test "four hundred noisy pictures give the looks they always gave" {
+    let none: Map<str, Source> = Map.new()
+    let r = std.rand.seeded(11)
+    let all: Vec<u8> = []
+    for k in 0..400u64 {
+        let (hues, px): (Vec<u8>, Vec<u8>) = ([], [])
+        for _ in 0..3 + 3 * (k % 7) { hues.push((r.next() % 256).to_u8()) }
+        let n = hues.len() / 3
+        for i in 0..240u64 {
+            let h = (i / 40 + r.next() % 2) % n
+            for c in 0..3u64 { px.push(((hues[h * 3 + c].to_u64() * 7 + r.next() % 256) / 8).to_u8()) }
+        }
+        let dark: Option<bool> = if k % 3 == 0 { .None } else { .Some(k % 3 == 1) }
+        all.push_bytes(std.bytes.of_str(Picture.new(20, 12, px)?.draw(dark).toml(Making { name: "from-pixels", source: "p.ppm" }, none)))
+    }
+    assert source_hash(all) == "83d01eb303313f3d"
 }

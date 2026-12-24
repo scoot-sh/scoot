@@ -1,0 +1,271 @@
+/// `look list`, `look current`, `look show` and `look wiring`.
+namespace looks
+
+pub fn title(t: scoot_look.Sheet) -> str { (t.text("", "title") ?? "").to_owned() }
+
+pub fn mood(t: scoot_look.Sheet) -> str { (t.text("", "polarity") ?? "dark").to_owned() }
+
+pub fn list(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let names: Vec<str> = []
+    for e in c.entries { names.push(e.name.clone()) }
+    if a.has("--names") {
+        if a.json {
+            let o = Object {}
+            o.list("names", names)
+            let all = o.json()
+            return show(all[9..all.len() - 1])?
+        }
+        for n in names { line(n)? }
+        return
+    }
+    if a.json {
+        let (looks, hidden): (Vec<str>, Vec<str>) = ([], [])
+        for e in c.entries {
+            let o = Object {}
+            o.text("name", e.name)
+            o.text("title", title(e.t))
+            o.text("polarity", mood(e.t))
+            o.text("origin", e.origin.word())
+            o.text("source", e.folder)
+            looks.push(o.json())
+        }
+        for (name, folder) in c.shadowed {
+            let o = Object {}
+            o.text("name", name)
+            o.text("source", folder)
+            hidden.push(o.json())
+        }
+        let o = Object {}
+        o.raw("looks", array(looks))
+        o.raw("shadowed", array(hidden))
+        o.list("notes", c.notes)
+        return show(o.json())?
+    }
+    if c.entries.len() == 0 {
+        line("no looks found")?
+        line("set SCOOT_LOOKS_DIR to a looks/ directory, or `scoot look install` a handed-over tarball")?
+    }
+    for e in c.entries { line("${e.name}  ${title(e.t)} (${e.origin.word()}, ${mood(e.t)})")? }
+    for (name, folder) in c.shadowed { line("${name}  shadowed by an earlier catalog entry (${folder})")? }
+    tell_notes(c.notes)
+}
+
+pub fn state_of(a: Ask) -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(s) = scoot_look.state_folder(a.state) else { fail no("no state dir resolves: set --state, SCOOT_LOOK_STATE or HOME") }
+    s
+}
+
+/// What is chosen, or none; a broken record is not taken for none.
+pub fn chosen(state: str) -> Option<scoot_look.Record> needs { std.sys.Fs } fails { scootctl.Failed } {
+    match scoot_look.read_record(state) {
+        .Present { record } => .Some(record)
+        .Missing => .None
+        .Broken { why } => fail no("the recorded choice is corrupt: ${why}")
+    }
+}
+
+pub fn link_of(state: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_link(std.path.join(state, scoot_look.LINK))?) } catch { std.sys.IoError { .. } => .None } }
+
+pub fn current(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let state = state_of(a)?
+    let record = chosen(state)?
+    let link = link_of(state)
+    let (keys, notes): (Vec<str>, Vec<str>) = ([], [])
+    let same = match (record.clone(), link.clone()) { (.Some(r), .Some(to)) => to == r.rendered, (.None, .None) => true, _ => false }
+    if record.clone() is .Some(r) {
+        keys = shadowed(r.rendered, scoot_look.config_home(), mut notes)
+        if unreverted(state, r.generation) is .Some(n) { notes.push(n) }
+        if !same { notes.push("the link points at ${link.clone() ?? "(nothing)"} but look.json records ${r.rendered}: the next apply repairs it") }
+    } else if link is .Some(_) { notes.push("the link points somewhere with no recorded choice: the next apply repairs it") }
+    notes = once_each(notes)
+    if a.json {
+        let o = Object {}
+        if record is .Some(r) {
+            let on = Object {}
+            on.text("name", r.name)
+            on.text("rendered", r.rendered)
+            on.raw("generation", "${r.generation}")
+            on.maybe("chosen_by", r.by)
+            on.flag("toolkit", r.toolkit ?? true)
+            on.maybe("wallpaper", r.wallpaper)
+            o.raw("active", on.json())
+        } else { o.raw("active", "null") }
+        o.maybe("link", link)
+        o.flag("consistent", same)
+        o.list("shadowed", keys)
+        o.list("notes", notes)
+        return show(o.json())?
+    }
+    if record is .Some(r) {
+        line("${r.name} (generation ${r.generation})")?
+        if r.wallpaper is .Some(from) { line("wallpaper: ${from}'s")? }
+        line("rendered: ${r.rendered}")?
+    } else { line("no look applied yet")? }
+    tell_keys(keys)?
+    tell_notes(notes)
+}
+
+/// Whether a session of its own has this state, so that nothing of the desktop
+/// may change.
+pub fn is_private(state: str) -> bool needs { std.sys.Env } {
+    scoot_look.leaf_of(state).starts_with(scoot_look.PRIVATE) || std.sys.Env.var_non_empty("SCOOT_LOOK_STATE") == .Some(state.clone())
+}
+
+pub fn tell_keys(keys: Vec<str>) needs { std.os.Libc } fails { scootctl.Failed } { line(if keys.len() == 0 { "shadowed keys: none" } else { "shadowed keys: ${std.text.join(keys, ", ")}" })? }
+
+/// The look meant by a name, which may be one that was retired.
+pub fn meant(c: scoot_look.Catalog, name: str) -> str needs { std.sys.Stdio } {
+    let .Some(new) = c.instead(name) else { return name.clone() }
+    aside("note: ${scoot_look.retired_note(name, new)}")
+    new
+}
+
+priv fn json_of(v: toml.Value) -> str {
+    match v {
+        .Str { v: s } => scoot_look.json_text(s)
+        .Int { v: n } => "${n}"
+        .Float { v: x } => scoot_look.real_text(x)
+        .Bool { v: on } => "${on}"
+        .Array { items } => {
+            let all: Vec<str> = []
+            for i in items { all.push(json_of(i)) }
+            array(all)
+        }
+        _ => "null"
+    }
+}
+
+/// Some of a section's settings, null where the look says nothing.
+priv fn part(t: scoot_look.Sheet, section: str, names: str) -> str {
+    let o = Object {}
+    for key in names.split(" ") { o.raw(key, if t.get(section, key) is .Some(v) { json_of(v) } else { "null" }) }
+    o.json()
+}
+
+priv fn wallpaper_json(t: scoot_look.Sheet) -> str {
+    if !t.has("wallpaper", "") { return "null" }
+    let flat = part(t, "wallpaper", "aspects color duration-ms feather fill glow image mode position transition")
+    let variants = "null"
+    if t.has("wallpaper", "variant") {
+        let o = Object {}
+        for name in t.variants() { o.raw(name, part(t, "${scoot_look.VARIANT}${name}", "image scheme time")) }
+        variants = o.json()
+    }
+    "${flat[0..flat.len() - 1]},\"variant\":${variants}}"
+}
+
+pub fn describe(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let e = entry_of(c, meant(c, a.name))?
+    let d = Draft.of(c, e, false)?
+    let t = d.look.t.clone()
+    let (refused, warned) = d.unread()
+    if a.json {
+        let pairs: Vec<str> = []
+        for p in d.look.pairs(e.origin) {
+            let o = Object {}
+            o.text("name", p.name)
+            o.raw("ratio", scoot_look.real_text(p.ratio))
+            o.raw("threshold", scoot_look.real_text(p.least))
+            o.flag("refuses", p.refuses)
+            o.maybe("fix", if p.fix == "" { .None } else { .Some(p.fix.clone()) })
+            pairs.push(o.json())
+        }
+        let o = Object {}
+        o.text("name", d.name)
+        o.text("title", title(t))
+        o.text("description", t.text("", "description") ?? "")
+        o.text("polarity", mood(t))
+        o.text("origin", e.origin.word())
+        o.text("source", e.folder)
+        o.maybe("license", if t.text("", "license") is .Some(v) { .Some(v.to_owned()) } else { .None })
+        o.raw("credits", if t.get("", "credits") is .Some(v) { json_of(v) } else { "[]" })
+        o.raw("palette", part(t, "palette", "background foreground dim accent urgent surface hover focus border accent-fg selection selection-text match"))
+        o.raw("terminal", if t.get("terminal", "colors") is .Some(v) { json_of(v) } else { "null" })
+        o.raw("fonts", part(t, "fonts", "ui sans mono size popup-size app-size terminal-size"))
+        o.raw("opacity", part(t, "opacity", "bar popups terminal"))
+        o.raw("shape", part(t, "shape", "radius ring-width ring-inactive-width"))
+        o.raw("effects", part(t, "effects", "shadow fill motion motion-duration-ms motion-bounce backdrop backdrop-tint backdrop-blur"))
+        o.raw("cursor", part(t, "cursor", "theme size accent"))
+        o.raw("wallpaper", wallpaper_json(t))
+        o.text("icons", d.look.text("icons", "theme"))
+        o.raw("night", if t.whole("night", "temperature") is .Some(k) { "${k}" } else { "null" })
+        o.maybe("extends", if e.t.text("", "extends") is .Some(v) { .Some(v.to_owned()) } else { .None })
+        o.raw("contrast", array(pairs))
+        o.list("warnings", warned)
+        o.list("refusals", refused)
+        return show(o.json())?
+    }
+    line("${d.name} — ${title(t)}")?
+    let about = (t.text("", "description") ?? "").to_owned()
+    if about != "" { line(about)? }
+    line("polarity ${mood(t)}, origin ${e.origin.word()}, source ${e.folder}")?
+    line("palette: ${inks(d.look, "background foreground dim accent urgent")}")?
+    line("         ${inks(d.look, "surface hover focus border accent-fg")}")?
+    line("         ${inks(d.look, "selection selection-text match")}")?
+    line("fonts: ${word(t, "fonts", "ui")} / ${word(t, "fonts", "sans")} / ${word(t, "fonts", "mono")} (${word(t, "fonts", "size")}pt, popup ${word(t, "fonts", "popup-size")}pt, app ${word(t, "fonts", "app-size")}pt, terminal ${word(t, "fonts", "terminal-size")}pt)")?
+    line("shape: radius ${word(t, "shape", "radius")} ring ${word(t, "shape", "ring-width")} inactive ${word(t, "shape", "ring-inactive-width")}; opacity: bar ${word(t, "opacity", "bar")} popups ${word(t, "opacity", "popups")} terminal ${word(t, "opacity", "terminal")}")?
+    if any_of(t, "shadow fill") { line("effects: shadow ${word(t, "effects", "shadow")} fill ${word(t, "effects", "fill")}")? }
+    if any_of(t, "motion motion-duration-ms motion-bounce") { line("motion: ${word(t, "effects", "motion")} ${word(t, "effects", "motion-duration-ms")} ms bounce ${word(t, "effects", "motion-bounce")}")? }
+    if any_of(t, "backdrop backdrop-tint backdrop-blur") { line("backdrop: ${word(t, "effects", "backdrop")} tint ${word(t, "effects", "backdrop-tint")} blur ${word(t, "effects", "backdrop-blur")}")? }
+    let night = if t.whole("night", "temperature") is .Some(k) { "Some(${k})" } else { "None" }
+    line("cursor: ${word(t, "cursor", "theme")} ${word(t, "cursor", "size")} accent ${word(t, "cursor", "accent")}; icons ${word(t, "icons", "theme")}; night ${night}")?
+    let paper = if !t.has("wallpaper", "") { "none" } else { (t.text("wallpaper", "image") ?? (t.text("wallpaper", "color") ?? "(none)")).to_owned() }
+    line("wallpaper: ${paper}")?
+    for w in warned { line("contrast warning: ${w}")? }
+    for r in refused { line("contrast refusal: ${r}")? }
+    tell_notes(c.notes)
+}
+
+priv fn inks(l: scoot_look.Look, names: str) -> str {
+    let all: Vec<str> = []
+    for n in names.split(" ") { all.push("${n} ${l.ink(n)}") }
+    std.text.join(all, " ")
+}
+
+priv fn any_of(t: scoot_look.Sheet, names: str) -> bool {
+    for n in names.split(" ") { if t.has("effects", n) { return true } }
+    false
+}
+
+/// A setting for reading; a dash where there is none.
+priv fn word(t: scoot_look.Sheet, section: str, key: str) -> str {
+    match t.get(section, key) {
+        .Some(.Str { v }) => v.clone()
+        .Some(.Float { v }) => scoot_look.plain_text(v)
+        .Some(v) => json_of(v)
+        .None => "-"
+    }
+}
+
+pub fn tell_wiring(a: Ask) needs { std.sys.Host, std.os.Libc } fails { scootctl.Failed } {
+    let state = state_of(a)?
+    let .Some(r) = chosen(state)? else { fail no("no look applied yet: `scoot look apply NAME` records a choice first") }
+    let .Some(rendered) = link_of(state) else { fail no("the look link is missing: `scoot look apply ${r.name}` repairs it") }
+    let notes: Vec<str> = []
+    if is_private(state) { notes.push("private look state (headless or --private-look): paths point at the session copy, not the desktop") }
+    let wires = wiring(state, rendered)
+    if a.json {
+        let on = Object {}
+        on.text("name", r.name)
+        on.text("rendered", r.rendered)
+        on.raw("generation", "${r.generation}")
+        let items: Vec<str> = []
+        for w in wires {
+            let o = Object {}
+            o.text("app", w.app)
+            o.text("status", w.status)
+            o.text("detail", w.detail)
+            items.push(o.json())
+        }
+        let o = Object {}
+        o.raw("active", on.json())
+        o.raw("items", array(items))
+        o.list("notes", notes)
+        return show(o.json())?
+    }
+    line("active look: ${r.name} (generation ${r.generation})")?
+    for w in wires { line("${w.app}: ${w.status} (${w.detail})")? }
+    tell_notes(notes)
+}

@@ -1,0 +1,32 @@
+# file :: what is there ==> the bug planted in its place. look-plants.pl puts
+# each into a copy and runs the tests of its package.
+scoot-look/state.blood :: f.commit_durable(.Stable)? ==> f.commit()?
+scoot-look/state.blood :: std.sys.AtomicFile.create(std.path.join(folder, name), 0o600) ==> std.sys.AtomicFile.create(std.path.join(folder, name), 0o644)
+scoot-look/state.blood :: let _ = std.sys.Fs.remove(next) ?? ()\n    try ==> try
+scoot-look/state.blood :: if now == r.rendered { return .Right } ==> if now != "" { return .Right }
+scoot-look/state.blood :: if std.sys.Clock.now() >= end { ==> if false {
+scoot-look/state.blood :: (inherited != "" && d == inherited) ==> (inherited != "" && d == ours)
+scoot-look/state.blood :: if env("SCOOT_LOOK_STATE") is .Some(d) { return .Some(d) } ==> 
+scoot-look/state.blood :: put_settings(mut out, "dconf-adopted", r.adopted) ==> put_settings(mut out, "dconf-adopted", r.before)
+scoot-look/sun.blood :: + 4.0 * p.longitude() ==> - 4.0 * p.longitude()
+scoot-look/sun.blood :: while high - low > 1 { ==> while high - low > 2 {
+scoot-look/sun.blood :: if m.month <= 2 { m.year - 1 } ==> if m.month < 2 { m.year - 1 }
+scoot-look/shift.blood :: (own > 0.0) != (ground > 0.0) ==> (own > 0.0) == (ground > 0.0)
+scoot-look/shift.blood :: if new >= old { w.to } ==> if new < old { w.to }
+scoot-look/shift.blood :: if t <= 0.0 || t >= 1.0 { ==> if t < 0.0 || t > 1.0 {
+scoot-look/layer.blood :: return .Absent } ==> return .Dangling }
+scoot-look/layer.blood :: if r == .Bar { return .Broken { why: "${key}: ${why}" } } ==> 
+scoot-look/layer.blood :: || (s.key == "colors.hover" && users("colors.accent")) ==> 
+scoot-look/layer.blood :: if items.len() > 2 { ==> if items.len() > 3 {
+scoot-look/catalog.blood :: if whole == "" || seen.contains(whole) ==> if whole == ""
+scoot-look/catalog.blood :: if c.entries[i].home != home { ==> {
+scoot-look/catalog.blood :: if !e.name.starts_with(".") && ==> if
+scoot-look/catalog.blood :: if check_folder(t, name) is .Some(b) { fail ==> if false { let b = Bad { at: "", why: "" }; fail
+scoot-look/clusters.blood :: if y < share_of(h, 4) { 4 } ==> if y <= share_of(h, 4) { 4 }
+scoot-look/clusters.blood :: while 2 * (below + at[middle]) < total { ==> while 2 * (below + at[middle]) <= total {
+scoot-look/roles.blood :: contrast(ink, background) >= 7.0 ==> contrast(ink, background) >= 6.0
+scoot-look/roles.blood :: hue_delta(a.h, hue).abs() >= 30.0 ==> hue_delta(a.h, hue).abs() >= 10.0
+scoot-look/roles.blood :: if best.abs() <= 50.0 { ==> if best.abs() <= 80.0 {
+scoot-look/scheme.blood :: escaped = false\n        } else ==> } else
+scoot-look/base16.blood :: if slug.len() > 32 { ==> if slug.len() > 64 {
+scoot-look/from_picture.blood :: if r.at(name) is .Some(new) && base.color(name) == old { return new } ==> 

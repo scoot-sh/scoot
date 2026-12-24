@@ -1,0 +1,81 @@
+/// A look being tried for a while: what it goes back to unless it is kept.
+namespace looks
+
+@derive(Eq)
+pub struct Pending {
+    /// None goes back to having no look.
+    pub back_to: Option<str>
+    pub wallpaper: Option<str> = .None
+    /// The change that began it; any later one ends the trial.
+    pub since: u64
+}
+
+pub enum FoundPending { Missing, Broken { why: str }, Present { pending: Pending, id: str } }
+
+/// Why the last trial could not go back.
+pub const UNREVERTED: str = "look-preview-failed.json"
+pub const MOST_WHY: u64 = 400
+
+pub fn Pending.json(p: Pending, id: str) -> str {
+    let o = Object {}
+    o.maybe("revert-to", p.back_to)
+    if p.wallpaper is .Some(w) { o.text("revert-wallpaper", w) }
+    o.raw("from-generation", "${p.since}")
+    o.text("id", id)
+    o.json()
+}
+
+priv fn a_name(v: std.json.Value, key: str) -> Option<str> fails { scoot_look.Bad } {
+    match v.get_view(key) {
+        .None => .None
+        .Some(.Null) => .None
+        .Some(.Str { value }) if scoot_look.is_name(value) => .Some(value.clone())
+        .Some(.Str { value }) if key == "revert-to" => fail scoot_look.Bad { at: key.clone(), why: "${scoot_look.PREVIEW}: `revert-to` must match [a-z0-9-]{1,32}, not `${value}`" }
+        _ => fail scoot_look.Bad { at: key.clone(), why: "${scoot_look.PREVIEW}: `${key}` must be a look name or null" }
+    }
+}
+
+pub fn read_pending(folder: str) -> FoundPending needs { std.sys.Fs } {
+    let path = std.path.join(folder, scoot_look.PREVIEW)
+    let bytes = try { std.sys.Fs.read_regular_bounded_nofollow(path, scoot_look.MAX_FILE)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .Missing
+        std.sys.IoError { kind, .. } => return .Broken { why: "${scoot_look.PREVIEW}: ${scoot_look.unread(path, kind)}" }
+    }
+    try {
+        let v = std.json.Value.parse_bytes(bytes)?
+        let .Some(n) = v.get_view("from-generation") else { return .Broken { why: "${scoot_look.PREVIEW}: missing `from-generation`" } }
+        let .Some(since) = n.as_u64() else { return .Broken { why: "${scoot_look.PREVIEW}: missing `from-generation`" } }
+        let pending = Pending { back_to: a_name(v, "revert-to")?, wallpaper: a_name(v, "revert-wallpaper")?, since }
+        let id = if v.get_view("id") is .Some(.Str { value }) && is_id(value) { value.clone() } else { "" }
+        .Present { pending, id }
+    } catch {
+        std.json.Bad { at, expected, .. } => .Broken { why: "${scoot_look.PREVIEW}: invalid JSON: expected ${expected} at byte ${at}" }
+        scoot_look.Bad { why, .. } => .Broken { why }
+    }
+}
+
+priv fn is_id(s: str) -> bool { s != "" && s.len() <= 32 && std.bytes.of_str(s).all({ b => std.text.is_ascii_alnum(b) }) }
+
+pub fn Pending.write(p: Pending, folder: str) needs { std.sys.Fs, std.sys.Random } fails { scoot_look.Bad } {
+    let word: Vec<u8> = try { std.sys.Random.bytes(8)? } catch { std.os.Errno { .. } => b"01234567".to_vec() }
+    scoot_look.write_whole(folder, scoot_look.PREVIEW, std.bytes.of_str(p.json(std.enc.hex_str(word))))?
+}
+
+pub fn forget(folder: str, name: str) needs { std.sys.Fs } { let _ = std.sys.Fs.remove(std.path.join(folder, name)) ?? () }
+
+/// The mark of the trial that is on, if it began with this change.
+pub fn pending_id(folder: str, since: u64) -> str needs { std.sys.Fs } {
+    match read_pending(folder) { .Present { pending, id } if pending.since == since => id, _ => "" }
+}
+
+/// Said by `look current` while a look stays that should have gone.
+pub fn unreverted(folder: str, live: u64) -> Option<str> needs { std.sys.Fs } {
+    let v = try { std.json.Value.parse_bytes(scoot_look.read_plain(std.path.join(folder, UNREVERTED))?)? } catch { std.json.Bad { .. } => return .None, scoot_look.Bad { .. } => return .None }
+    let id = pending_id(folder, live)
+    if id == "" { return .None }
+    if !(v.get_view("preview-id") is .Some(.Str { value }) && value == id) { return .None }
+    let .Some(.Str { value }) = v.get_view("message") else { return .None }
+    let plain = ""
+    for c in value.chars() { if !scoot_look.is_control(c) { plain.push_scalar(c) } }
+    .Some("the timed preview did not revert: ${cut(plain, MOST_WHY, "…")}")
+}

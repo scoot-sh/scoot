@@ -1,0 +1,152 @@
+/// Rendered looks, kept under the user's cache so that going back to one costs
+/// nothing. A folder is named after everything that went into it, just as the
+/// Rust scoot names it: both can use the other's.
+namespace looks
+
+/// Goes up when a look renders to something else.
+const RENDERS: u32 = 20
+/// How many are kept that nothing uses.
+const KEPT: u64 = 4
+const DAY: i64 = 86_400_000_000_000
+
+pub fn store_folder() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(cache) = scoot_look.cache_home() else { fail no("no home resolves: set XDG_CACHE_HOME or HOME") }
+    std.path.join(cache, "scoot/rendered")
+}
+
+priv fn put_file(mut to: Vec<u8>, name: str, bytes: [u8]) {
+    put(mut to, name)
+    to.push_bytes(bytes)
+    to.push(0)
+}
+
+/// When a file last changed, as it goes into the name.
+priv fn changed(path: str) -> str needs { std.sys.Fs } {
+    let ns = try { std.num.max(std.sys.Fs.stat(path)?.modified.ns, 0) } catch { std.sys.IoError { .. } => return "" }
+    "${ns / 1_000_000_000}.${ns % 1_000_000_000}"
+}
+
+pub fn Draft.key(d: Draft) -> str needs { std.sys.Fs } {
+    let b: Vec<u8> = []
+    b.push_u32_le(RENDERS)
+    b.push(0)
+    for e in d.chain { put_file(mut b, e.name, e.bytes) }
+    for f in d.ready { put_file(mut b, f.name, f.bytes) }
+    for f in d.targets { put_file(mut b, f.name, f.bytes) }
+    let i = d.inputs.clone()
+    put(mut b, i.wallpaper)
+    put(mut b, i.ui_font)
+    if d.worn != "" { put_file(mut b, "wallpaper-from", std.bytes.of_str(d.worn)) }
+    if i.scoot_image != "" { put_file(mut b, "scoot-image", std.bytes.of_str(i.scoot_image)) }
+    if i.subject is .Some(side) {
+        put(mut b, "wallpaper-composition")
+        b.push(match side { .Left => 0, .Right => 1, .Center => 2 })
+    }
+    for on in [i.popup, i.no_cursor, d.has_mono, i.old_foot] { b.push(if on { 1 } else { 0 }) }
+    b.push(match d.origin { .Shipped => 0, .Declared => 1, .User => 2, .Installed => 3 })
+    b.push(if d.trust { 1 } else { 0 })
+    let without = i.without.clone()
+    without.sort()
+    for s in without { put(mut b, s) }
+    b.push(0)
+    for path in [i.wallpaper, i.ui_font] { if path != "" { put(mut b, changed(path)) } }
+    scoot_look.source_hash(b)
+}
+
+/// Whether a folder holds this look, whole.
+priv fn complete(folder: str, name: str, files: Vec<scoot_look.File>) -> bool needs { std.sys.Fs } {
+    let record = try { std.json.Value.parse_bytes(scoot_look.read_plain(std.path.join(folder, "render.json"))?)? } catch { scoot_look.Bad { .. } => return false, std.json.Bad { .. } => return false }
+    if !(record.get_view("name") is .Some(.Str { value }) && value == name) { return false }
+    files.all({ f => is_file(std.path.join(folder, f.name)) })
+}
+
+/// The folder with the rendered look, made now unless it is there already.
+pub fn Draft.render(d: Draft, store: str, mut notes: Vec<str>) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
+    let files = d.files(true)?
+    let target = std.path.join(store, "${d.name}-${d.key()}")
+    if is_folder(target) {
+        if complete(target, d.name, files) {
+            notes.push("reusing cached render ${target}")
+            return target
+        }
+        try { std.sys.Fs.remove_tree(target)? } catch { std.sys.IoError { kind, .. } => fail no("cannot clear ${target}: ${kind.message()}") }
+    }
+    try { std.sys.Fs.make_dir_all(store)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${store}: ${kind.message()}") }
+    let (pid, n) = std.sys.Fs.temp_seed(d.name)
+    let next = std.path.join(store, ".${d.name}.tmp.${pid}-${n}")
+    try {
+        std.sys.Fs.make_dir_all(next)?
+        write_files(next, files)?
+        std.sys.Fs.rename(next, target)?
+    } catch { std.sys.IoError { kind, .. } => {
+        let _ = std.sys.Fs.remove_tree(next) ?? ()
+        // Another may have made it at the same moment.
+        if complete(target, d.name, files) {
+            notes.push("reusing cached render ${target}")
+            return target
+        }
+        fail no("cannot render into ${target}: ${kind.message()}")
+    } }
+    target
+}
+
+/// Every file on the disk before anything points at the folder.
+priv fn write_files(folder: str, files: Vec<scoot_look.File>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let made: Vec<str> = [folder.clone()]
+    for f in files {
+        let path = std.path.join(folder, f.name)
+        let home = path[0..scoot_look.rfind(path, "/") ?? 0].clone()
+        if !made.contains(home) {
+            std.sys.Fs.make_dir_all(home)?
+            made.push(home)
+        }
+        let fd = std.sys.Fs.open(path, .CreateNew)?
+        defer std.sys.Fs.close_quiet(fd)
+        std.sys.Fs.write_all(fd, f.bytes)?
+        std.sys.Fs.sync(fd, .Stable)?
+    }
+}
+
+/// The folders that sessions on this machine show now.
+pub fn shown_folders(state: Option<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let states: Vec<str> = []
+    if state is .Some(s) { states.push(s.clone()) }
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(runtime) {
+        let all = try { std.sys.Fs.list(runtime)? } catch { std.sys.IoError { .. } => [] }
+        for e in all { if e.name.starts_with(scoot_look.PRIVATE) { states.push(std.path.join(runtime, e.name)) } }
+    }
+    let out: Vec<str> = []
+    for s in states {
+        let to = std.sys.Fs.read_link(std.path.join(s, scoot_look.LINK)) ?? ""
+        if to.starts_with("/") { out.push(to) }
+    }
+    out
+}
+
+priv fn is_render(name: str) -> bool {
+    let .Some(at) = scoot_look.rfind(name, "-") else { return false }
+    name.len() - at == 17 && scoot_look.is_name(name[0..at]) && std.bytes.of_str(name[at + 1..]).all({ b => std.text.is_ascii_hexdigit(b) })
+}
+
+/// Removes all but the newest few that no one shows, and what a power cut left.
+pub fn prune(store: str, keep: Vec<str>, now: i64, mut notes: Vec<str>) needs { std.sys.Fs } {
+    let old: Vec<(str, i64)> = []
+    let all = try { std.sys.Fs.list(store)? } catch { std.sys.IoError { .. } => return }
+    for e in all {
+        let path = std.path.join(store, e.name)
+        if !is_folder(path) { continue }
+        let at = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
+        if e.name.starts_with(".") {
+            let .Some(end) = scoot_look.rfind(e.name, ".tmp.") else { continue }
+            if end > 0 && scoot_look.is_name(e.name[1..end]) && now - at > DAY { let _ = std.sys.Fs.remove_tree(path) ?? () }
+        } else if is_render(e.name) && !keep.contains(path) { old.push((path, at)) }
+    }
+    old.sort_by({ a, b => if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { .Equal } })
+    for i in KEPT..old.len() {
+        let path = old[i].0.clone()
+        try {
+            std.sys.Fs.remove_tree(path)?
+            notes.push("pruned cached render ${path}")
+        } catch { std.sys.IoError { kind, .. } => notes.push("cannot prune ${path}: ${kind.message()}: left alone") }
+    }
+}

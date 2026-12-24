@@ -66,7 +66,7 @@ test "looks are found in order, the first of a name winning, and each oddity is 
         }
         std.sys.Fs.symlink("/u/other", "/s/other")?
         std.sys.Fs.symlink("/gone", "/s/gone")?
-        let c = discover([("/u", .User), ("/none", .Installed), ("/u", .Declared), ("/s", .Shipped)])
+        let c = discover([("/u", .User), ("/none", .Installed), ("/u", .Declared), ("/s", .Shipped), ("/s", .Declared)])
         assert c.entries.len() == 2 && c.at("plain") == .Some(1) && c.entries[1].origin == .User && c.at("moved") is .None
         // The same look by another way is not hidden by itself.
         assert c.shadowed.len() == 1 && c.shadowed[0] == ("plain", "/s/plain")

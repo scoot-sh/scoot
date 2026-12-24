@@ -1,0 +1,17 @@
+/// Every look command, by its name.
+namespace looks
+
+/// Runs one whose words were found right; false for one that is not here yet.
+pub fn run(words: [str]) -> bool needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+    let a = Ask.of(words)
+    match a.verb {
+        "list" => list(a)?
+        "current" => current(a)?
+        "show" => describe(a)?
+        "validate" => validate(a)?
+        "build" => build(a)?
+        "wiring" => tell_wiring(a)?
+        _ => return false
+    }
+    true
+}

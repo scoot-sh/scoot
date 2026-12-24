@@ -1,0 +1,111 @@
+/// The other programs a look asks: whether a font is there, whether the bar and
+/// foot take what was made for them, and to read their settings again.
+namespace looks
+
+pub struct Ran {
+    pub ok: bool
+    /// How it ended, when not well.
+    pub end: str = ""
+    pub out: str = ""
+    pub err: str = ""
+}
+
+pub enum Unrun {
+    NotStarted { kind: std.sys.IoKind }
+    Late { seconds: u64 }
+    /// It printed past all reason.
+    Endless
+}
+
+pub const MOST_OUTPUT: u64 = 65_536
+pub const PATIENCE: u64 = 30
+
+pub service Helpers {
+    /// Beside this program, else on the PATH.
+    fn find(name: str) -> Option<str> from {}
+    fn on_path(name: str) -> Option<str> from {}
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> from {}
+    /// Starts one that outlives this program.
+    fn leave(program: str, args: Vec<str>) -> Option<str> from {}
+    fn signal(pid: u64, number: i32) -> Option<str> from {}
+}
+
+pub layer Programs: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    fn find(name: str) -> Option<str> {
+        let me = std.sys.Process.self_path() ?? ""
+        if scoot_look.rfind(me, "/") is .Some(at) {
+            let beside = "${me[0..at]}/${name}"
+            if is_file(beside) { return .Some(beside) }
+        }
+        on_the_path(name)
+    }
+    fn on_path(name: str) -> Option<str> { on_the_path(name) }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> {
+        let c = std.sys.command(program)
+        for a in args { std.sys.arg(mut c, a) }
+        std.sys.timeout(mut c, seconds * 1_000_000_000)
+        let got = try { std.sys.run_bytes(c, MOST_OUTPUT)? } catch { std.sys.IoError { kind, .. } => return .Err(.NotStarted { kind }) }
+        if got.spawn is .Some(e) { return .Err(.NotStarted { kind: e.kind }) }
+        if got.timed_out { return .Err(.Late { seconds }) }
+        if got.truncated { return .Err(.Endless) }
+        let (ok, end) = match got.status {
+            .Code { code } => (code == 0, "exit status: ${code}")
+            .Signal { number } => (false, "signal: ${number}")
+            .Unknown => (false, "an unknown end")
+        }
+        .Ok(Ran { ok, end, out: std.text.from_utf8_lossy(got.stdout), err: std.text.from_utf8_lossy(got.stderr) })
+    }
+    fn leave(program: str, args: Vec<str>) -> Option<str> {
+        let c = std.sys.command(program)
+        for a in args { std.sys.arg(mut c, a) }
+        let how = std.sys.SpawnOptions.piped()
+        how.stdin = .Null
+        how.stdout = .Null
+        how.stderr = .Null
+        how.detached = true
+        let child = try { std.sys.spawn_io(c, how)? } catch { std.sys.IoError { kind, .. } => return .Some(kind.message()) }
+        match child.detach() {
+            .Ok(_) => .None
+            .Err(e) => {
+                let std.sys.IoDetachError { child, error } = e
+                child.abort()
+                .Some(error.kind.message())
+            }
+        }
+    }
+    fn signal(pid: u64, number: i32) -> Option<str> {
+        try {
+            std.sys.Process.kill(pid, number)?
+            .None
+        } catch { std.os.Errno { code } => if code == std.os.ESRCH { .None } else { .Some(ipc.os_error(code)) } }
+    }
+}
+
+priv fn on_the_path(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    for d in std.path.split_paths(std.sys.Env.var("PATH") ?? "") {
+        let at = std.path.join(d, name)
+        let there = try { !(std.sys.Fs.lstat(at)?.kind is .Dir) } catch { std.sys.IoError { .. } => false }
+        if there { return .Some(at) }
+    }
+    .None
+}
+
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => false } }
+
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
+
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.len >= 0 } catch { std.sys.IoError { .. } => false } }
+
+/// Runs a helper that is known to be there, for the time any of them gets.
+pub fn asked(program: str, args: Vec<str>) -> Ran needs { Helpers } fails { scootctl.Failed } {
+    match Helpers.run(program, args, PATIENCE) {
+        .Ok(r) => r.clone()
+        .Err(.NotStarted { kind }) => fail no("cannot run `${program}`: ${kind.message()}")
+        .Err(.Late { seconds }) => fail no("`${program}` timed out after ${seconds}s and was killed")
+        .Err(.Endless) => fail no("`${program}` wrote past ${MOST_OUTPUT} bytes of output: truncated and killed")
+    }
+}
+
+pub fn no(move why: str) -> scootctl.Failed { scootctl.Failed { why } }
+
+pub fn first_line(text: str) -> str { std.text.split_views(text, "\n")[0].trim().clone() }

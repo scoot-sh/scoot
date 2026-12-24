@@ -1,0 +1,113 @@
+/// The files a person has made for programs scoot does not know, one folder
+/// each under `scoot/look-targets`.
+namespace looks
+
+pub struct Target { pub def: scoot_look.Target, pub template: str }
+
+pub fn read_targets(config: Option<str>) -> Vec<Target> needs { std.sys.Fs } fails { scootctl.Failed } {
+    let out: Vec<Target> = []
+    let .Some(home) = config else { return out }
+    let root = std.path.join(home, "scoot/look-targets")
+    let names = try { std.sys.Fs.list(root)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return out
+        std.sys.IoError { kind, .. } => fail no("cannot list ${root}: ${kind.message()}")
+    }
+    names.sort_by({ a, b => std.text.cmp(a.name, b.name) })
+    for e in names {
+        let path = std.path.join(root, e.name)
+        if e.kind is .Symlink { path = whole_path(path)? } else if !(e.kind is .Dir) { continue }
+        if !is_folder(path) { continue }
+        out.push(read_one(path, e.name, home)?)
+    }
+    out.sort_by({ a, b => std.text.cmp(a.def.name, b.def.name) })
+    for i in 0..out.len() {
+        for j in 0..i {
+            let .Some(how) = clash(out[j].def.output, out[i].def.output) else { continue }
+            fail no("target `${out[i].def.name}` ${how}: `${out[i].def.output}` against `${out[j].def.output}` (target `${out[j].def.name}`)")
+        }
+    }
+    out
+}
+
+/// Whether two outputs cannot both be there, on a disk that may not tell
+/// capital letters from small ones.
+pub fn clash(a: str, b: str) -> Option<str> {
+    let (x, y) = (std.text.ascii_lower_str(a), std.text.ascii_lower_str(b))
+    if x == y { return .Some("writes the same output as another target") }
+    if x.starts_with("${y}/") || y.starts_with("${x}/") { return .Some("writes an output that is a file where another target needs a directory (or the reverse)") }
+    .None
+}
+
+priv fn plain_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { scootctl.Failed } {
+    let bytes = try { scoot_look.read_plain(path)? } catch { scoot_look.Bad { at, why } => fail no("${at}: ${why}") }
+    if bytes.len() > scoot_look.MAX_FILE { fail no("refused: ${path} is larger than ${scoot_look.MAX_FILE} bytes") }
+    bytes
+}
+
+priv fn read_one(folder: str, name: str, home: str) -> Target needs { std.sys.Fs } fails { scootctl.Failed } {
+    let manifest = std.path.join(folder, "target.toml")
+    let bytes = try { plain_file(manifest)? } catch { scootctl.Failed { why } => fail no("target `${name}`: cannot read ${manifest}: ${why}") }
+    let def = match scoot_look.read_target(bytes) {
+        .Ok(t) => t
+        .Err(bad) => {
+            let all: Vec<str> = []
+            for b in bad { all.push(b.text()) }
+            fail no("target `${name}`: invalid target.toml: ${std.text.join(all, "; ")}")
+        }
+    }
+    if def.name != name { fail no("target `${name}`: invalid target.toml: name: target `${def.name}` does not match its directory `${name}`") }
+    try { check_output(home, def.output)? } catch { scootctl.Failed { why } => fail no("target `${name}`: invalid output `${def.output}`: ${why}") }
+    let path = std.path.join(folder, def.template)
+    let text = try { plain_file(path)? } catch { scootctl.Failed { why } => fail no("target `${name}`: cannot read ${path}: ${why}") }
+    let template = try { std.bytes.to_str(text)? } catch { std.Malformed { .. } => fail no("target `${name}`: template is not valid UTF-8") }
+    Target { def, template }
+}
+
+/// No part of the way to an output may be a link.
+priv fn check_output(home: str, output: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    let path = whole_path(home)?
+    for part in output.split("/") {
+        path = std.path.join(path, part)
+        let link = try { std.sys.Fs.lstat(path)?.kind is .Symlink } catch {
+            std.sys.IoError { kind: .NotFound, .. } => return
+            std.sys.IoError { kind, .. } => fail no("cannot inspect ${path}: ${kind.message()}")
+        }
+        if link { fail no("${path} is a symlink: refusing to render through it") }
+    }
+}
+
+pub fn filled(targets: Vec<Target>, look: scoot_look.Look) -> Vec<scoot_look.File> fails { scootctl.Failed } {
+    let out: Vec<scoot_look.File> = []
+    for t in targets {
+        let text = try { look.fill(t.def.name, t.template)? } catch { scoot_look.Bad { why, .. } => fail no("target `${t.def.name}`: cannot render: ${why}") }
+        out.push(scoot_look.File { name: t.def.output.clone(), bytes: std.bytes.of_str(text) })
+    }
+    out.sort_by({ a, b => std.text.cmp(a.name, b.name) })
+    out
+}
+
+/// Has each program read its file again. One that cannot changes nothing.
+pub fn reload_targets(targets: Vec<Target>, mut done: Vec<str>, mut notes: Vec<str>) needs { Helpers } {
+    for t in targets {
+        if t.def.reload.len() == 0 { continue }
+        let program = t.def.reload[0].clone()
+        let args: Vec<str> = []
+        for i in 1..t.def.reload.len() { args.push(t.def.reload[i].clone()) }
+        let why = match Helpers.run(program, args, t.def.wait.to_u64()) {
+            .Ok(r) => {
+                let said = cut(r.err.trim(), 256, "…[truncated]")
+                if r.ok {
+                    done.push("target ${t.def.name}")
+                    if said != "" { notes.push("target `${t.def.name}`: reload wrote to stderr: ${said}") }
+                    continue
+                }
+                "reload exited with ${r.end}${if said == "" { "" } else { ": ${said}" }}: the swap stands"
+            }
+            .Err(.NotStarted { kind: .NotFound }) => "reload `${program}` not run: the app is not installed (${std.sys.IoKind.NotFound.message()}): left alone"
+            .Err(.NotStarted { kind }) => "reload `${program}` not run: ${kind.message()}"
+            .Err(.Late { seconds }) => "reload `${program}` timed out after ${seconds}s and was killed: the swap stands"
+            .Err(.Endless) => "reload `${program}` wrote past ${MOST_OUTPUT} bytes: output truncated and killed: the swap stands"
+        }
+        notes.push("target `${t.def.name}`: ${why}")
+    }
+}
