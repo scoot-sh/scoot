@@ -219,11 +219,11 @@ pub fn meaning(status: i32) -> str {
     if code == 127 { ", command not found" } else if code == 126 { ", not executable" } else if code == 125 { ", the command's own or the guard's: any line above says why" } else { "" }
 }
 
-/// Turns this process into `argv`. Returns only when it cannot: the error.
-pub fn become(argv: [str]) -> i32 needs { std.os.Libc, scootkit.sys.Sys } {
+/// Turns this process into `file`, which sees `argv`. Returns only when it cannot: the error.
+pub fn become(file: str, argv: [str]) -> i32 needs { std.os.Libc, scootkit.sys.Sys } {
     scootkit.sys.any_pages()
     let all = words(argv)
-    let program = std.bytes.of_str(argv[0])
+    let program = std.bytes.of_str(file)
     program.push_byte(0)
     try { scootkit.sys.Sys.execvp(program, all.raw)? } catch { std.os.Errno { code } => code }
 }
@@ -239,7 +239,7 @@ pub fn guard(args: [str]) -> u8 needs { std.os.Libc, scootkit.sys.Sys } {
     let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
     // It may have gone before that was asked.
     if scootkit.sys.Sys.getppid().to_i64() != bar { return 1 }
-    let code = become(args[1..])
+    let code = become(args[1], args[1..])
     if code == std.os.ENOENT { return 127 }
     if code == std.os.EACCES { return 126 }
     std.os.write_stderr(std.bytes.of_str("scoot: cannot run `${args[1]}`: ${std.os.Errno.message(std.os.Errno { code })}\n"))

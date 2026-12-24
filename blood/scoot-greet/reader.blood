@@ -55,7 +55,7 @@ fn become_reader(parent: i32, argv: [str]) -> u8 needs { std.sys.Env, std.sys.Fs
     try { let _ = scootkit.sys.Sys.prctl(1, TERM.to_u64(), 0, 0, 0)? } catch { std.os.Errno { code } => warn("screen reader: it may outlive the login screen (${worded(std.os.Errno { code })})") }
     if scootkit.sys.Sys.getppid() != parent { return 1 }
     if argv.len() == 0 { return 127 }
-    let code = scootkit.proc.become(argv)
+    let code = scootkit.proc.become(argv[0], argv)
     warn("screen reader: starting ${argv[0]}: ${worded(std.os.Errno { code })}")
     127
 }

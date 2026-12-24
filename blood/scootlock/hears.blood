@@ -1,0 +1,95 @@
+/// What a screen reader is told of the lock screen. A password is a number of
+/// characters there and no more, and every key is one of it.
+namespace scootlock.hears
+
+priv const APP: u16 = 0
+priv const WINDOW: u16 = 1
+priv const CLOCK: u16 = 2
+priv const NAME: u16 = 3
+priv const FIELD: u16 = 4
+priv const CAPS: u16 = 5
+priv const LAYOUT: u16 = 6
+priv const STATUS: u16 = 7
+priv const NODES: u64 = 8
+
+pub const RUNNING: str = "A screen reader is already running."
+pub const CANNOT_START: str = "The screen reader could not start."
+
+pub struct Hears {
+    /// The way to a screen reader: one, once the lock was seen.
+    pub way: Vec<dbus.a11y.Bridge> = []
+    spoken: dbus.a11y.Spoken = dbus.a11y.Spoken.new()
+    words: Vec<u8> = []
+}
+
+pub fn Hears.new() -> Hears { Hears {} }
+
+pub fn Hears.begin(mut h: Hears) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
+    if h.way.len() > 0 { return }
+    let app = dbus.a11y.App { toolkit: "scootlock", version: scootkit.version.VERSION.clone(), locale: scootui.keyboard.locale() }
+    h.way.push(dbus.a11y.Bridge.open(dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", std.os.env("XDG_RUNTIME_DIR") ?? ""), NODES, app))
+}
+
+pub fn Hears.ready(mut h: Hears, part: dbus.Part) needs { std.os.Libc, dbus.sys.Sys } { if h.way.len() > 0 { h.way[0].turn(part == .Socket, part == .Watch, part == .Timer) } }
+
+/// When there is something to say though nothing came, in milliseconds.
+pub fn Hears.wakes(h: Hears) -> Option<u64> { if h.way.len() > 0 { h.way[0].screen.due(dbus.sys.now_ms()) } else { .None } }
+
+pub fn Hears.close(mut h: Hears) needs { std.os.Libc } { for w in mut h.way { w.close() } }
+
+/// Whether anyone listens.
+pub fn Hears.heard(h: Hears) -> bool { h.way.len() > 0 && h.way[0].screen.listening() }
+
+pub fn Hears.key(mut h: Hears, k: scootui.shell.Struck) {
+    if h.way.len() > 0 { h.way[0].key(dbus.a11y.Key { pressed: k.down, keysym: k.keysym, code: k.code + 8, modifiers: k.modifiers }, true) }
+}
+
+/// Said whatever else is; `on_row` as if the row under the field said it.
+pub fn Hears.say(mut h: Hears, text: str, on_row: bool) { if h.way.len() > 0 { h.way[0].screen.announce(if on_row { STATUS } else { FIELD }, text, .Polite) } }
+
+/// Tells who listens what the screen shows, and says what is wrong with the way
+/// there, once.
+pub fn Hears.tell(mut h: Hears, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, bound: scootui.draw.bound.Bound) -> str needs { std.os.Libc, dbus.sys.Sys } {
+    if h.way.len() == 0 { return "" }
+    if h.way[0].screen.wanted() {
+        let tone = scootui.draw.aloud.row(card.row, bound, mut h.words)
+        table(mut h.way[0].screen.next, card, clock, types, h.words, tone.hint)
+        if tone.hint { h.words.clear() }
+        h.spoken.row(mut h.way[0].screen, STATUS, h.words, tone.urgent, tone.counts)
+        h.spoken.caps(mut h.way[0].screen, CAPS, card.caps_lock)
+        h.way[0].commit()
+    }
+    h.way[0].finish()
+    match h.way[0].trouble() {
+        .None => ""
+        .Absent(why) => "screen reader: no session bus (${why}); waiting for one"
+        .Off(why) => "screen reader: off, ${why}: a screen reader cannot read this screen"
+    }
+}
+
+fn table(mut t: dbus.a11y.Tree, card: scootui.draw.card.Card, clock: scootui.draw.clock.Clock, types: bool, row: [u8], hint: bool) {
+    let none: [u8] = b""
+    t.put(APP, dbus.a11y.APPLICATION_ROLE, dbus.a11y.NO_PARENT, true, 0)
+    t.set_name(APP, "scootlock")
+    t.put(WINDOW, dbus.a11y.FRAME, APP, true, dbus.a11y.ACTIVE | dbus.a11y.USABLE)
+    t.set_name(WINDOW, "Lock screen")
+    t.put(CLOCK, dbus.a11y.LABEL, WINDOW, clock.time.len() > 0, dbus.a11y.USABLE)
+    t.set_name(CLOCK, clock.time)
+    if clock.date.len() > 0 { t.add_name(CLOCK, ", "); t.add_name(CLOCK, clock.date) }
+    t.put(NAME, dbus.a11y.HEADING, WINDOW, card.name != "", dbus.a11y.USABLE)
+    t.set_name(NAME, card.name)
+    let states = dbus.a11y.FOCUSABLE | dbus.a11y.FOCUSED | dbus.a11y.SINGLE_LINE | dbus.a11y.USABLE
+    if types { states |= dbus.a11y.EDITABLE }
+    if card.state == .Checking { states |= dbus.a11y.BUSY }
+    t.put(FIELD, dbus.a11y.PASSWORD_TEXT, WINDOW, true, states)
+    t.set_name(FIELD, "Password")
+    t.set_masked(FIELD, card.mask.chars, card.mask.caret, card.mask.all)
+    t.set_about(FIELD, if hint { row } else { none })
+    t.put(CAPS, dbus.a11y.LABEL, WINDOW, card.caps_lock, dbus.a11y.USABLE)
+    t.set_name(CAPS, dbus.a11y.CAPS_LOCK_ON)
+    t.put(LAYOUT, dbus.a11y.LABEL, WINDOW, card.layout != "", dbus.a11y.USABLE)
+    t.set_name(LAYOUT, if card.layout != "" { "Keyboard layout " } else { "" })
+    t.add_name(LAYOUT, card.layout)
+    t.put(STATUS, dbus.a11y.STATUS_BAR, WINDOW, !hint && row.len() > 0, dbus.a11y.USABLE)
+    t.set_name(STATUS, if hint { none } else { row })
+}

@@ -1,0 +1,117 @@
+/// The program between the locker and its screen reader: reads which one it is,
+/// leaves the locker's unit so as to outlive it, and becomes it. The locker
+/// itself reads no such file and waits for no bus.
+namespace scootlock.stage
+
+pub const NAME: str = "run-screen-reader"
+/// What it prints when there should be a reader and there is none.
+pub const FAILED: u8 = '!'
+
+const MAX_FILE: u64 = 65_536
+priv const SCOPE_MS: u64 = 500
+
+struct Settings {
+    /// Whether the keys do anything; if nothing says so, when it is installed.
+    key: Option<bool> = .None
+    command: Vec<str>
+}
+
+/// `lock.toml`, and what is wrong with it: then all of it is as if not there.
+fn Settings.read(text: [u8]) -> Settings fails { Useless } {
+    let s = Settings { command: ["orca"] }
+    let root = try { toml.parse_bytes(text)? } catch { toml.Error { line, msg, .. } => fail Useless { why: "line ${line}: ${msg}" } }
+    let .Table { entries } = root else { return s }
+    for e in entries {
+        if e.key != "screen-reader" { fail Useless { why: "unknown field `${scootkit.entry.clean(e.key)}`, expected `screen-reader`" } }
+        let .Table { entries } = e.value else { fail Useless { why: "`screen-reader` must be a table, [screen-reader]" } }
+        for k in entries {
+            match k.key {
+                "key" => if k.value is .Bool { v } { s.key = .Some(v) } else { fail Useless { why: "`screen-reader.key` must be true or false" } }
+                "command" => s.command = words(k.value)?
+                _ => fail Useless { why: "unknown field `${scootkit.entry.clean(k.key)}`, expected `key` or `command`" }
+            }
+        }
+    }
+    s
+}
+
+struct Useless { why: str }
+
+priv fn words(value: toml.Value) -> Vec<str> fails { Useless } {
+    let out: Vec<str> = []
+    if value is .Array { items } {
+        for item in items { if item is .Str { v } && !v.contains("\0") { out.push(v.clone()) } else { fail Useless { why: "`screen-reader.command` must be a list of words, like [\"orca\"]" } } }
+    }
+    if out.len() == 0 || out[0] == "" { fail Useless { why: "`screen-reader.command` must name a program first, like [\"orca\"]" } }
+    out
+}
+
+priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
+
+priv fn load() -> Settings needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let base = std.os.env("XDG_CONFIG_HOME") ?? ""
+    if !base.starts_with("/") {
+        let home = std.os.env("HOME") ?? ""
+        if !home.starts_with("/") { return Settings { command: ["orca"] } }
+        base = "${home}/.config"
+    }
+    let path = "${base}/scoot/lock.toml"
+    let why = try { return Settings.read(std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec())? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => ""
+        std.sys.IoError { .. } => "not a readable file of at most ${MAX_FILE} bytes"
+        Useless { why } => why
+    }
+    if why != "" { warn("${path}: ${why}; using the defaults") }
+    Settings { command: ["orca"] }
+}
+
+/// The file to run for `program`, or "".
+priv fn found(program: str) -> str needs { std.sys.Env, std.sys.Fs, scootkit.sys.Sys } {
+    if program.contains("/") { return if scootkit.entry.is_program(program) { program.clone() } else { "" } }
+    for dir in (std.os.env("PATH") ?? "").split(":") { if dir.starts_with("/") && scootkit.entry.is_program("${dir}/${program}") { return "${dir}/${program}" } }
+    ""
+}
+
+/// Returns only when nothing is to run, or cannot.
+pub fn run() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    // The reader prints to the locker's log; what it has as its output is the
+    // way to say that it failed.
+    let report = std.os.Libc.fcntl(1, 1030, 3i32) ?? -1
+    std.os.close_quiet(std.os.from_raw(1))
+    let _ = std.os.Libc.fcntl(2, 0, 1i32) ?? -1
+    let s = load()
+    let program = s.command[0].clone()
+    if s.key == .Some(false) {
+        warn("screen reader: Super+Alt+S is turned off (screen-reader.key = false)")
+        return 0
+    }
+    let file = found(program)
+    if file == "" {
+        let shown = scootkit.entry.clean(program)
+        if s.key is .None {
+            warn("screen reader: `${shown}` is not installed; Super+Alt+S does nothing")
+            return 0
+        }
+        warn("screen reader: `${shown}` is not installed (not on PATH)")
+        return failed(report)
+    }
+    own_scope()
+    let code = scootkit.proc.become(file, s.command)
+    warn("screen reader: starting ${file}: ${std.os.Errno.message(std.os.Errno { code })} (os error ${code})")
+    failed(report)
+}
+
+priv fn failed(report: i32) -> u8 needs { std.os.Libc } {
+    if report >= 0 { let _ = std.os.Libc.write(report, [FAILED]) ?? 0 }
+    1
+}
+
+priv fn own_scope() needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+    let pid = scootkit.sys.Sys.getpid()
+    let bus = dbus.session_bus(std.os.env("DBUS_SESSION_BUS_ADDRESS") ?? "", std.os.env("XDG_RUNTIME_DIR") ?? "")
+    let why = try {
+        dbus.move_to_scope(bus, "app-scootlock-screenreader-${pid}.scope", pid.to_u32(), "scootlock screen reader", "app.slice", SCOPE_MS)?
+        ""
+    } catch { dbus.Unanswered { why } => why }
+    if why != "" { warn("screen reader: not moved into a scope of its own (${why}); it ends with whatever started the lock screen") }
+}
