@@ -9,26 +9,26 @@ scootlock	scootlock/core.blood	if l.checking() { l.stage = .Failed { since: now 
 scootlock	scootlock/core.blood	return if was == .Asked { .Refused } else { .Taken }	return .Refused	a lock taken away is called refused
 scootlock	scootlock/core.blood	                l.filled = false\n                return .Forget	                return .Forget	a forgotten password still counts
 scootlock	scootlock/covers.blood	if lit is .Some(_) { lit } else { c.among(false) }	lit	all outputs dark: no card
-scootlock	scootlock/covers.blood	if !o.sized { continue }		the card goes where there is no size
+scootlock	scootlock/covers.blood	if !o.sized { continue }	-	the card goes where there is no size
 scootlock	scootlock/covers.blood	if !o.shown { return	if o.shown { return	ready is said too early
 scootlock	scootlock/checker.blood	'Y' if asked && rest.len() == 0	'Y' if rest.len() == 0	a yes without a question
 scootlock	scootlock/checker.blood	'Y' if asked && rest.len() == 0	'Y' if asked	any packet with a Y first
 scootlock	scootlock/checker.blood	    line.clear()\n    if sent	    if sent	the password stays after it was asked
-scootlock	scootlock/checker.blood	if heard is .Broken(_) { c.stop() }		a broken checker is kept
+scootlock	scootlock/checker.blood	if heard is .Broken(_) { c.stop() }	-	a broken checker is kept
 scootlock	scootlock/backdrop.blood	.ReadNonBlockNoFollow	.ReadNonBlock	a link is followed
 scootui	scootui/line.blood	scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.max))	scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.len / 2))	half of the password is wiped
-scootui	scootui/line.blood	    scootkit.sys.wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))\n		a cut leaves the tail in memory
+scootui	scootui/line.blood	    scootkit.sys.wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))\n	-	a cut leaves the tail in memory
 scootui	scootui/line.blood	if l.len + n > l.max { return put }	if l.len + n > l.max + 1 { return put }	one byte too many
 scootui	scootui/line.blood	if l.kind == .Secret { 0 } else { l.word_left() }	l.word_left()	the caret tells where words start
 scootui	scootui/repeat.blood	(now - h.at) / step + 1	1	late repeats pile up
 scootui	scootui/repeat.blood	if h.code == code { r.held = .None }	r.held = .None	any key up stops the repeat
 scootui	scootui/surface.blood	.buffers[i].busy = true	.buffers[i].busy = false	a buffer in use is drawn into
 scootui	scootui/surface.blood	.owes.union(dirty)	.owes.meet(dirty)	the other buffer misses a change
-scootui	scootui/surface.blood	    sh.surfaces[n].frame = frame\n		frames are not waited for
-scootui	scootui/surface.blood	    sh.wire.begin(role, ack)\n    sh.wire.uint(sh.wire.word(e, 0))\n    sh.wire.end()\n		a configure is not answered
-scootui	scootui/seat.blood	            sh.wire.scrub()\n		a key stays in the socket buffer
+scootui	scootui/surface.blood	    sh.surfaces[n].frame = frame\n	-	frames are not waited for
+scootui	scootui/surface.blood	    sh.wire.begin(role, ack)\n    sh.wire.uint(sh.wire.word(e, 0))\n    sh.wire.end()\n	-	a configure is not answered
+scootui	scootui/seat.blood	            sh.wire.scrub()\n	-	a key stays in the socket buffer
 scootui	scootui/seat.blood	        2 => unfocus(mut sh)\n	        2 => {}\n	a key repeats after the focus is gone
-bench/lock-check	scootpam/pam.blood	    talk[0] = 0\n		the password is given after the account check
-bench/lock-check	scootpam/pam.blood	                discard(answers, n.to_u64())\n		answers leak when one is refused
+bench/lock-check	scootpam/pam.blood	    talk[0] = 0\n	-	the password is given after the account check
+bench/lock-check	scootpam/pam.blood	            discard(answers, n.to_u64())\n	-	answers leak when one is refused
 bench/lock-check	scootpam/pam.blood	if known != 0 {	if known == AUTH_ERR {	only one error is an error
 bench/lock-check	scootpam/pam.blood	Pam.authenticate(pam, 1)	Pam.authenticate(pam, 0)	empty passwords are allowed

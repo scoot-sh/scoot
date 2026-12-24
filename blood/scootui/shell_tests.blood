@@ -36,6 +36,8 @@ priv struct Seen {
     /// What was configured last, and what was acknowledged.
     asked: Asked = Asked {}
     agreed: Asked = Asked {}
+    /// It was told something since its last picture, and may answer at once.
+    told: bool = true
 }
 
 priv struct Compositor {
@@ -88,6 +90,7 @@ priv fn Compositor.configure(mut c: Compositor, n: u64, w: i64, h: i64) {
     c.serial += 1
     let serial = c.serial
     c.surfaces[n].asked = Asked { serial, w, h }
+    c.surfaces[n].told = true
     let role = c.surfaces[n].role
     c.say(role, 0, [serial, w.to_u32(), h.to_u32()])
 }
@@ -118,6 +121,8 @@ priv fn Compositor.commit(mut c: Compositor, id: u32) needs { std.os.Libc } {
     c.held[k].then = pixels
     if c.what(c.surfaces[n].role) == "lock surface" {
         let agreed = c.surfaces[n].agreed
+        if c.surfaces[n].frames.len() > 1 && !c.surfaces[n].told { c.wrong = "a picture before the last one was taken" }
+        c.surfaces[n].told = false
         if agreed.serial == 0 { c.wrong = "a picture before the first size" }
         if w != agreed.w * c.surfaces[n].scale || h != agreed.h * c.surfaces[n].scale { c.wrong = "a picture of the wrong size" }
     }
@@ -313,7 +318,7 @@ priv fn play(mine: i32, theirs: i32, mut t: std.Tape) -> str needs { std.os.Libc
                 if calm || n == 1 { c.frame(1, true) }
             }
             if what == 2 { c.configure(0, 1 + t.pick(12).to_i64(), 1 + t.pick(9).to_i64()) }
-            if what == 3 { c.say(c.surfaces[0].id, 2, [1 + t.pick(3).to_u32()]) }
+            if what == 3 { c.surfaces[0].told = true; c.say(c.surfaces[0].id, 2, [1 + t.pick(3).to_u32()]) }
         }
         c.flush()
         sh.read() catch { Lost { why } => return why }

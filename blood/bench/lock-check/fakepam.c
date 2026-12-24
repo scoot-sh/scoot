@@ -1,4 +1,5 @@
 /* A pretended PAM. The made-up password picks what its "modules" do. */
+#include <malloc.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -45,6 +46,11 @@ int pam_authenticate(void *h, int flags) {
     struct message a = {1, "P"}, b = {2, "Q"}; const struct message *p[2] = {&a, &b}; struct reply *r = (void *)1;
     code = now.conv.ask(2, p, &r, now.conv.data);
     if (code != 19 || r) fake_broken++;
+    /* What was refused is given back, too. */
+    b.style = 9;
+    size_t before = mallinfo2().uordblks;
+    for (int i = 0; i < 500; i++) now.conv.ask(2, p, &r, now.conv.data);
+    if (mallinfo2().uordblks > before + 500 * 16) fake_broken++;
     p[1] = 0; r = (void *)1;
     if (now.conv.ask(2, p, &r, now.conv.data) != 19 || r) fake_broken++;
     if (now.conv.ask(33, p, &r, now.conv.data) != 19 || now.conv.ask(0, p, &r, now.conv.data) != 19 || now.conv.ask(-1, p, &r, now.conv.data) != 19) fake_broken++;

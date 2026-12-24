@@ -288,3 +288,16 @@ test "what is shown while it checks, waits and rests" {
     let _ = l.step(.Typed { filled: false }, at(24_100))
     assert !l.may_again(at(24_100))
 }
+
+test "a checker that dies ends no wait" {
+    let l = Lock.new()
+    let _ = l.step(.Granted, 0)
+    for i: u64 in 0..3 {
+        let _ = l.step(.Typed { filled: true }, i)
+        let _ = l.step(.Enter, i)
+        let _ = l.step(.Answer(.No { wrong: true }), i)
+    }
+    assert l.shown(3) == .Lockout { seconds: 2 }
+    let _ = l.step(.Broke, 3)
+    assert l.shown(3) == .Lockout { seconds: 2 }
+}
