@@ -1,0 +1,87 @@
+/// Drawing straight into a buffer that a screen shows.
+namespace scoot_gl
+
+/// A picture to draw in, in place of the canvas.
+@derive(Copy)
+pub struct Target { priv texture: Texture = Texture {}, priv frame: u32 = 0 }
+
+/// How drawing ends: a descriptor to wait for, which is the caller's to close,
+/// or it has ended already.
+@derive(Copy, Eq, Show)
+pub enum Sent { Done, Under { fence: i32 } }
+
+/// The layouts of `code` that can be drawn in.
+pub fn Glass.drawable(g: Glass, code: u32) -> Vec<u64> { [l.modifier for l in g.layouts if l.code == code && !l.outside && l.modifier != IMPLIED] }
+
+pub fn Glass.target(mut g: Glass, p: Picture) -> Option<Target> needs { Driver } {
+    let .Some(t) = g.import(p) else { return .None }
+    if t.outside { g.drop(t); return .None }
+    let name: [u8; 4] = [0; 4]
+    Driver.make(g.calls.make_framebuffers, 1, mut name)
+    let to = Target { texture: t, frame: std.bytes.load_u32_le(name, 0) }
+    Driver.set2(g.calls.bind_framebuffer, FRAMEBUFFER, to.frame)
+    Driver.set5(g.calls.framebuffer_texture, FRAMEBUFFER, 0x8ce0, TEXTURE, t.name, 0)
+    let whole = Driver.ask1(g.calls.framebuffer_status, FRAMEBUFFER) == 0x8cd5
+    g.aim(.None)
+    if whole { return .Some(to) }
+    g.untarget(to)
+    let _ = Driver.ask(g.calls.get_error)
+    .None
+}
+
+pub fn Glass.untarget(mut g: Glass, t: Target) needs { Driver } {
+    if t.frame == 0 { return }
+    let name: [u8; 4] = [0; 4]
+    std.bytes.store_u32_le_slice(mut name, 0, t.frame)
+    Driver.unmake(g.fences.unmake, 1, name)
+    g.drop(t.texture)
+}
+
+/// Where all is drawn from now on; the canvas for `.None`.
+pub fn Glass.aim(mut g: Glass, to: Option<Target>) needs { Driver } {
+    let (frame, w, h) = if to is .Some(t) { (t.frame, t.texture.w, t.texture.h) } else { (g.base, g.canvas.w, g.canvas.h) }
+    Driver.set2(g.calls.bind_framebuffer, FRAMEBUFFER, frame)
+    Driver.set4(g.calls.viewport, 0, 0, w.to_u32(), h.to_u32())
+}
+
+/// Sends off what was drawn.
+pub fn Glass.send(mut g: Glass) -> Sent needs { Driver } {
+    if g.fences.create != 0 {
+        // EGL_SYNC_NATIVE_FENCE_ANDROID. It gets its descriptor when flushed.
+        let sync = Driver.fence(g.fences.create, g.display, 0x3144, 0)
+        if sync != 0 {
+            Driver.run(g.fences.flush)
+            let fence = Driver.fence_descriptor(g.fences.descriptor, g.display, sync)
+            let _ = Driver.destroy(g.fences.destroy, g.display, sync)
+            if fence >= 0 { return .Under { fence } }
+        }
+        let _ = Driver.ask(g.calls.egl_error)
+    }
+    Driver.run(g.fences.finish)
+    .Done
+}
+
+/// What only drawing for a screen needs; the first three are 0 without fences.
+@derive(Copy)
+struct Fences { create: u64 = 0, destroy: u64 = 0, descriptor: u64 = 0, flush: u64 = 0, finish: u64 = 0, unmake: u64 = 0 }
+
+fn Glass.find_fences(mut g: Glass, extensions: str) needs { Driver } fails { NoGpu } {
+    let f = Fences {
+        flush: Driver.proc_address(g.calls.proc_address, c"glFlush")
+        finish: Driver.proc_address(g.calls.proc_address, c"glFinish")
+        unmake: Driver.proc_address(g.calls.proc_address, c"glDeleteFramebuffers")
+    }
+    if f.flush == 0 || f.finish == 0 || f.unmake == 0 { fail NoGpu { why: "the driver lacks glFinish" } }
+    g.fences = f
+    if !extensions.split(" ").contains("EGL_ANDROID_native_fence_sync") { return }
+    f.create = Driver.proc_address(g.calls.proc_address, c"eglCreateSyncKHR")
+    f.destroy = Driver.proc_address(g.calls.proc_address, c"eglDestroySyncKHR")
+    f.descriptor = Driver.proc_address(g.calls.proc_address, c"eglDupNativeFenceFDANDROID")
+    if f.create != 0 && f.destroy != 0 && f.descriptor != 0 { g.fences = f }
+}
+
+/// As `Glass.open`, on the card that the maker's buffers are for.
+pub fn Glass.open_for(m: Maker, w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
+    // EGL_PLATFORM_GBM_KHR.
+    Glass.open_on(0x31d7, m.native(), w, h)?
+}

@@ -65,7 +65,10 @@ pub struct Glass {
     pub layouts: Vec<Layout> = []
     /// Its render node's name, if it has one.
     pub node: str = ""
-    priv canvas: Texture = Texture {}
+    canvas: Texture = Texture {}
+    /// The frame that draws in the canvas.
+    base: u32 = 0
+    fences: Fences = Fences {}
     /// What the driver calls itself.
     pub name: str
     /// The longest side of a texture, and of the picture.
@@ -160,11 +163,15 @@ const PIXEL: str = """
 
 /// A picture with nothing in it yet, on the GPU that EGL picks.
 pub fn Glass.open(w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
-    let calls = Calls.load()?
     // EGL_PLATFORM_SURFACELESS_MESA: no window and no screen, a render node
     // at most.
-    let display = Driver.display(calls.get_platform_display, 0x31dd, 0, 0)
-    if display == 0 { fail NoGpu { why: "EGL has no display without a screen" } }
+    Glass.open_on(0x31dd, 0, w, h)?
+}
+
+fn Glass.open_on(platform: u32, native: u64, w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
+    let calls = Calls.load()?
+    let display = Driver.display(calls.get_platform_display, platform, native, 0)
+    if display == 0 { fail NoGpu { why: "EGL has no display ${if native == 0 { "without a screen" } else { "for this card" }}" } }
     if Driver.initialize(calls.initialize, display, 0, 0) == 0 { fail NoGpu { why: "EGL would not start (error ${Driver.ask(calls.egl_error)})" } }
     if Driver.ask1(calls.bind_api, 0x30a0) == 0 { fail NoGpu { why: "EGL knows no OpenGL ES" } }
     // Version 3.0, with no configuration: nothing is drawn to a window.
@@ -196,13 +203,15 @@ priv fn Glass.prepare(mut g: Glass) needs { Loader, Driver } fails { NoGpu } {
     let extensions = said(Driver.describe(g.calls.query_string, g.display, 0x3055))
     g.find_imports(extensions, can)
     g.find_node(extensions)
+    g.find_fences(extensions)?
     // Without it, pictures of several planes are refused.
     if can.contains("GL_OES_EGL_image_external_essl3") { g.outside = g.brush(OUTSIDE_IN)? }
     g.inside = g.brush(INSIDE)?
     Driver.set1(g.calls.use_program, g.inside.program)
     // The one picture is texture unit 0, as it is from the start.
     Driver.make(g.calls.make_framebuffers, 1, mut n)
-    Driver.set2(g.calls.bind_framebuffer, FRAMEBUFFER, std.bytes.load_u32_le(n, 0))
+    g.base = std.bytes.load_u32_le(n, 0)
+    Driver.set2(g.calls.bind_framebuffer, FRAMEBUFFER, g.base)
     // GL_SCISSOR_TEST. Colors come multiplied by their alpha.
     Driver.set1(g.calls.enable, 0x0c11)
     Driver.set2(g.calls.blend, 1, 0x0303)
@@ -269,11 +278,11 @@ pub fn Glass.resize(mut g: Glass, w: i64, h: i64) needs { Driver } fails { NoGpu
     if w > g.most || h > g.most { fail NoGpu { why: "${w}x${h} is larger than the GPU can draw (${g.most})" } }
     g.drop(g.canvas)
     g.canvas = g.texture_of(w, h, 0x8058, RGBA)
+    g.aim(.None)
     // GL_COLOR_ATTACHMENT0; GL_FRAMEBUFFER_COMPLETE.
     Driver.set5(g.calls.framebuffer_texture, FRAMEBUFFER, 0x8ce0, TEXTURE, g.canvas.name, 0)
     let status = Driver.ask1(g.calls.framebuffer_status, FRAMEBUFFER)
     if status != 0x8cd5 { fail NoGpu { why: "the GPU cannot draw a picture of ${w}x${h} (${status})" } }
-    Driver.set4(g.calls.viewport, 0, 0, w.to_u32(), h.to_u32())
 }
 
 /// An empty texture for a client's pixels.

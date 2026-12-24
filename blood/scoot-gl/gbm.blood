@@ -1,0 +1,98 @@
+/// Buffers that both a GPU can draw in and a screen can show, made by libgbm on
+/// the screen's own card. Like the rest it is looked up, not linked.
+namespace scoot_gl
+
+/// Colors as a screen takes them, whatever is in the fourth byte.
+pub const SOLID: u32 = 0x3432_5258
+
+@derive(Copy)
+priv struct Workshop {
+    create_device: u64 = 0
+    destroy_device: u64 = 0
+    create: u64 = 0
+    /// Of layouts by name; 0 when the library is too old.
+    create_with: u64 = 0
+    destroy: u64 = 0
+    planes: u64 = 0
+    handle: u64 = 0
+    offset: u64 = 0
+    stride: u64 = 0
+    modifier: u64 = 0
+    descriptor: u64 = 0
+}
+
+pub struct Maker { priv calls: Workshop, priv device: u64 }
+
+/// One plane: the card's number for its memory, and how it lies there.
+@derive(Copy, Eq, Show)
+pub struct Part { pub handle: u32 = 0, pub offset: u32 = 0, pub stride: u32 = 0 }
+
+/// One buffer. Its handles are the card's, and go with it.
+@derive(Copy)
+pub struct Slab {
+    priv at: u64 = 0
+    pub w: i64 = 0
+    pub h: i64 = 0
+    pub modifier: u64 = IMPLIED
+    pub parts: [Part; 4] = [Part {}; 4]
+    pub n: u64 = 0
+}
+
+pub fn Maker.open(card: i32) -> Maker needs { Loader, Driver, std.Unsafe } fails { NoGpu } {
+    let l = library_at(c"libgbm.so.1")
+    if l == 0 { fail NoGpu { why: "no libgbm.so.1" } }
+    let calls = Workshop {
+        create_device: symbol_at(l, c"gbm_create_device")
+        destroy_device: symbol_at(l, c"gbm_device_destroy")
+        create: symbol_at(l, c"gbm_bo_create")
+        create_with: symbol_at(l, c"gbm_bo_create_with_modifiers2")
+        destroy: symbol_at(l, c"gbm_bo_destroy")
+        planes: symbol_at(l, c"gbm_bo_get_plane_count")
+        handle: symbol_at(l, c"gbm_bo_get_handle_for_plane")
+        offset: symbol_at(l, c"gbm_bo_get_offset")
+        stride: symbol_at(l, c"gbm_bo_get_stride_for_plane")
+        modifier: symbol_at(l, c"gbm_bo_get_modifier")
+        descriptor: symbol_at(l, c"gbm_bo_get_fd")
+    }
+    for f in [calls.create_device, calls.destroy_device, calls.create, calls.destroy, calls.planes, calls.handle, calls.offset, calls.stride, calls.modifier, calls.descriptor] { if f == 0 { fail NoGpu { why: "libgbm is too old" } } }
+    let device = Driver.gbm_open(calls.create_device, card)
+    if device == 0 { fail NoGpu { why: "the card makes no buffers for a GPU" } }
+    Maker { calls, device }
+}
+
+/// A buffer in one of these layouts, or in the driver's own choice when there
+/// are none.
+pub fn Maker.make(mut m: Maker, w: i64, h: i64, layouts: [u64]) -> Option<Slab> needs { Driver } {
+    // To be shown, and drawn in by the GPU.
+    let flags: u32 = 1 | 4
+    let at: u64 = 0
+    if layouts.is_empty() { at = Driver.gbm_make(m.calls.create, m.device, w.to_u32(), h.to_u32(), SOLID, flags) } else {
+        if m.calls.create_with == 0 { return .None }
+        let all: Vec<u8> = []
+        for l in layouts { all.push_u64_le(l) }
+        at = Driver.gbm_make_with(m.calls.create_with, m.device, w.to_u32(), h.to_u32(), SOLID, all, layouts.len().to_u32(), flags)
+    }
+    if at == 0 { return .None }
+    let s = Slab { at, w, h, modifier: Driver.gbm_layout(m.calls.modifier, at), n: std.num.clamp(Driver.gbm_number(m.calls.planes, at), 0, 4).to_u64() }
+    for i in 0..s.n {
+        let k = i.to_i32()
+        // A union of which the kernel's number is the first four bytes.
+        s.parts[i] = Part { handle: (Driver.gbm_handle(m.calls.handle, at, k) & 0xffff_ffff).to_u32(), offset: Driver.gbm_part(m.calls.offset, at, k), stride: Driver.gbm_part(m.calls.stride, at, k) }
+    }
+    .Some(s)
+}
+
+/// A descriptor of its memory, for the caller to close; negative when there is
+/// none.
+pub fn Maker.descriptor(m: Maker, s: Slab) -> i32 needs { Driver } { Driver.gbm_descriptor(m.calls.descriptor, s.at) }
+
+pub fn Maker.free(mut m: Maker, s: Slab) needs { Driver } { if s.at != 0 { Driver.gbm_done(m.calls.destroy, s.at) } }
+
+/// After the glass that draws for it, and all it made.
+pub fn Maker.close(mut m: Maker) needs { Driver } {
+    if m.device != 0 { Driver.gbm_done(m.calls.destroy_device, m.device) }
+    m.device = 0
+}
+
+/// What EGL is told to draw for.
+fn Maker.native(m: Maker) -> u64 { m.device }
