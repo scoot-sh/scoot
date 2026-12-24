@@ -123,7 +123,7 @@ priv fn encoded(v: f64) -> u8 {
     std.f64.clamp((y * 255.0 + 0.5).floor(), 0.0, 255.0).to_u8()
 }
 
-priv fn luminance(c: scootkit.tile.Color) -> f64 {
+pub fn luminance(c: scootkit.tile.Color) -> f64 {
     let weights: [f64; 3] = [0.2126, 0.7152, 0.0722]
     let bytes: [u8; 3] = [c.r, c.g, c.b]
     let sum: f64 = 0.0

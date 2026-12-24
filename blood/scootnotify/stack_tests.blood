@@ -4,7 +4,7 @@ namespace scootnotify
 struct Typed {}
 
 impl Letters for Typed {
-    fn step(_l: Typed, c: u32, em: f32, style: Style) -> f32 { if c == 0x2026 { em } else if style.bold { em * 0.75 } else { em / 2.0 } }
+    fn step(mut _l: Typed, c: u32, em: f32, style: Style, _heavy: i64) -> f32 { if c == 0x2026 { em } else if style.bold { em * 0.75 } else { em / 2.0 } }
     fn above(_l: Typed, em: f32) -> f32 { em }
     fn below(_l: Typed, em: f32) -> f32 { em / 4.0 }
     fn has(_l: Typed, _c: u32) -> bool { true }
@@ -13,7 +13,7 @@ impl Letters for Typed {
 /// What the rows show, with | after each.
 priv fn broken(text: str, room: i64, most: u64) -> str {
     let out: Vec<Row> = []
-    rows(Typed {}, text, [], Setting { em: 10.0, room, most }, mut out)
+    rows(mut Typed {}, text, [], Setting { em: 10.0, room, most }, mut out)
     let all = ""
     for r in out {
         all.push(text[r.from..r.to])
@@ -40,7 +40,7 @@ test "rows break at spaces, in words too long, and where the sender did" {
         let got = broken(text, room, most)
         if got != want { std.r#test.fail_msg("${text}: ${got}, not ${want}") }
     }
-    assert cut_to(Typed {}, "one two", 10.0, 35) == "one two" && cut_to(Typed {}, "one two", 10.0, 34) == "one …" && cut_to(Typed {}, "one", 10.0, 9) == ""
+    assert cut_to(mut Typed {}, "one two", 10.0, 35) == "one two" && cut_to(mut Typed {}, "one two", 10.0, 34) == "one …" && cut_to(mut Typed {}, "one", 10.0, 9) == ""
 }
 
 test "an age turns into a time after an hour, and that into a date the next day" {
@@ -112,7 +112,7 @@ test "whatever is on the cards, nothing overlaps, sticks out or is forgotten" {
                 cards.push(Card { id: i.to_u32() + 1, note: n, sender: "", actions, ms: .None, created: t.pick(9_000_000) })
             }
             let d = Dress { width: 300 + t.pick(500).to_i64(), border: t.pick(4).to_i64(), visible: 1 + t.pick(5), body_lines: 1 + t.pick(6), deck: t.pick(2) == 0, pill: t.pick(3) == 0, dot: t.pick(2) == 0, left: t.pick(2) == 0 }
-            let why = faults(stack(cards, d, Typed {}, 9_000_000), cards, d)
+            let why = faults(stack(cards, d, mut Typed {}, 9_000_000), cards, d)
             if why != "" { std.r#test.fail_msg(why) }
             why == ""
         }
@@ -123,7 +123,7 @@ test "a deck keeps every critical card in sight and the newest other one" {
     provide { Zone.Utc } {
         let cards: Vec<Card> = []
         for (id, urgency) in [(1u32, Urgency.Critical), (2, .Normal), (3, .Normal), (4, .Critical), (5, .Normal)] { cards.push(Card { id, note: Note { app: "a", urgency }, sender: "", ms: .None, created: 0 }) }
-        let s = stack(cards, Dress { deck: true, visible: 9 }, Typed {}, 0)
+        let s = stack(cards, Dress { deck: true, visible: 9 }, mut Typed {}, 0)
         let ids: Vec<u32> = []
         for c in s.cards { ids.push(c.id) }
         assert ids == [4, 1, 5] && s.hidden == 2 && s.sheets.len() == 2

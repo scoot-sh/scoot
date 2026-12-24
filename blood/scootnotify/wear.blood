@@ -1,0 +1,118 @@
+/// The colors of each card, worked out when the cards change and not while they
+/// are drawn.
+namespace scootnotify
+
+pub struct Wear {
+    pub ring: scootkit.tile.Color
+    pub fill: scootui.draw.layer.Grade
+    /// The same under the pointer.
+    pub lifted: scootui.draw.layer.Grade
+    /// The app's color, and the ink that reads on it.
+    pub accent: scootkit.tile.Color
+    pub ink: scootkit.tile.Color
+    pub wash: bool
+    pub primary: scootkit.tile.Color
+    pub primary_on: scootkit.tile.Color
+    pub hover: scootkit.tile.Color
+    pub body: scootkit.tile.Color
+    pub tether: scootkit.tile.Color
+    pub glow: scootkit.tile.Color
+    /// How bright the lit top edge is.
+    pub edge: u32
+    /// What a tile without a picture says.
+    pub letter: str
+}
+
+/// A look with the app colors that suit it.
+pub struct Closet {
+    pub look: Look
+    priv apps: scootkit.hue.Palette
+}
+
+pub const WASH: u32 = 56
+priv const DARK: f64 = 0.2
+priv const EDGE: u32 = 22
+
+pub fn Closet.new(move look: Look) -> Closet {
+    let apps = scootkit.hue.Palette.new(look.surface, look.foreground)
+    Closet { look: move look, apps }
+}
+
+/// How far a wash goes into a card of this width.
+pub fn wash_reach(width: i64) -> i64 { width * 58 / 100 }
+
+/// How much of the wash there is `x` into the card.
+pub fn wash_at(x: i64, width: i64) -> u32 {
+    let reach = std.num.max(wash_reach(width), 1)
+    if x >= reach { 0 } else { (WASH.to_i64() * (reach - x) / reach).to_u32() }
+}
+
+pub fn Look.is_light(l: Look) -> bool { scootkit.hue.luminance(l.surface) >= DARK }
+
+pub fn Closet.fill(c: Closet) -> scootui.draw.layer.Grade {
+    let s = c.look.surface
+    if !c.look.gradient { return scootui.draw.layer.flat(s) }
+    if scootkit.hue.luminance(s) < 0.5 { scootui.draw.layer.Grade { top: scootui.draw.geom.mix(s, scootui.draw.geom.rgb(255, 255, 255), 26), bottom: s } }
+    else { scootui.draw.layer.Grade { top: s, bottom: scootui.draw.geom.mix(s, scootui.draw.geom.rgb(0, 0, 0), 20) } }
+}
+
+/// What reads better on `fill`.
+pub fn Look.ink_on(l: Look, fill: scootkit.tile.Color) -> scootkit.tile.Color {
+    if scootkit.hue.contrast(l.foreground, fill) >= scootkit.hue.contrast(l.surface, fill) { l.foreground } else { l.surface }
+}
+
+pub fn Closet.accent(c: Closet, n: Note) -> scootkit.tile.Color {
+    if n.urgency == .Critical { return c.look.urgent }
+    let h = if c.look.app_accent { n.hue() } else { scootkit.hue.NONE }
+    if h == scootkit.hue.NONE { c.look.accent } else { c.apps.of(h) }
+}
+
+/// The colors of a card whose text begins `text_x` into its fill.
+pub fn Closet.wear(c: Closet, n: Note, text_x: i64, width: i64) -> Wear {
+    let l = c.look
+    let accent = c.accent(n)
+    let fill = c.fill()
+    let hover = l.hover ?? Tint { color: l.foreground, alpha: HOVER }
+    let lifted = scootui.draw.layer.Grade { top: scootui.draw.geom.mix(fill.top, l.foreground, hover.alpha / 2), bottom: scootui.draw.geom.mix(fill.bottom, l.foreground, hover.alpha / 2) }
+    let washed = if l.app_accent { wash_at(text_x, width) } else { 0 }
+    let reads = l.reads(l.surface) && l.reads_on(fill, accent, washed)
+    if l.frosted {
+        for g in [fill, lifted] { reads = reads && l.reads_on(scootui.draw.layer.Grade { top: l.through(g.top), bottom: l.through(g.bottom) }, accent, washed) }
+    }
+    let chosen = (l.selected ?? Tint { color: l.foreground, alpha: SELECTED }).alpha
+    Wear {
+        ring: if n.urgency == .Critical { l.urgent } else { l.over(l.hairline, HAIRLINE) },
+        fill, lifted, accent,
+        ink: l.ink_on(accent),
+        wash: l.app_accent,
+        primary: scootui.draw.geom.mix(l.surface, accent, chosen),
+        primary_on: scootui.draw.geom.mix(l.surface, accent, std.num.min(chosen + hover.alpha, 255)),
+        hover: l.over(l.hover, HOVER),
+        body: if reads { l.dim } else { l.foreground },
+        tether: l.over(.None, PRESSED),
+        glow: match n.urgency { .Low => l.border, .Normal => l.focus, .Critical => l.urgent },
+        edge: if l.is_light() { 0 } else { EDGE },
+        letter: if n.urgency == .Critical { "!" } else { letter_of(n.app) },
+    }
+}
+
+priv fn Look.reads(l: Look, on: scootkit.tile.Color) -> bool { scootkit.hue.contrast(l.dim, on) >= READS }
+
+/// Whether the dim ink reads at both ends of a fill and where the wash is.
+priv fn Look.reads_on(l: Look, g: scootui.draw.layer.Grade, wash: scootkit.tile.Color, share: u32) -> bool { l.reads(g.top) && l.reads(g.bottom) && l.reads(scootui.draw.geom.mix(g.top, wash, share)) }
+
+pub fn letter_of(app: str) -> str {
+    let at: u64 = 0
+    while at < app.len() {
+        let here = at
+        let _ = scootkit.text.next_char(app, mut at)
+        for c in app[here..at].chars() {
+            if std.text.is_alphanumeric(c) {
+                let out: Vec<u8> = []
+                scootkit.text.push_char(mut out, std.text.upper_char(c))
+                return std.text.from_utf8_lossy(out)
+            }
+        }
+    }
+    "•"
+}

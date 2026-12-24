@@ -1,10 +1,9 @@
 /// A font's letters as the rows measure them.
 namespace scootnotify
 
-/// One font so far: bold and italic letters are as wide as plain ones.
-impl Letters for scootkit.font.Text {
-    fn step(l: scootkit.font.Text, c: u32, em: f32, _style: Style) -> f32 { l.advance(c, em) }
-    fn above(l: scootkit.font.Text, em: f32) -> f32 { l.ascent(em) }
-    fn below(l: scootkit.font.Text, em: f32) -> f32 { l.descent(em) }
-    fn has(l: scootkit.font.Text, c: u32) -> bool { scootkit.font.Text.has(l, c) }
+impl Letters for scootui.draw.text.Text {
+    fn step(mut l: scootui.draw.text.Text, c: u32, em: f32, style: Style, heavy: i64) -> f32 { l.advance(c, scootui.draw.text.Run { em, weight: if style.bold { heavy } else { 400 }, italic: style.italic }) }
+    fn above(l: scootui.draw.text.Text, em: f32) -> f32 { scootui.draw.text.Text.above(l, em) }
+    fn below(l: scootui.draw.text.Text, em: f32) -> f32 { scootui.draw.text.Text.below(l, em) }
+    fn has(l: scootui.draw.text.Text, c: u32) -> bool { l.knows(c) }
 }

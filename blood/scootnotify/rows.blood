@@ -4,7 +4,8 @@ namespace scootnotify
 
 /// What letters measure, in pixels at a size.
 pub trait Letters {
-    fn step(l: Self, c: u32, em: f32, style: Style) -> f32
+    /// Bold letters are `heavy`.
+    fn step(mut l: Self, c: u32, em: f32, style: Style, heavy: i64) -> f32
     /// How far they reach above and below the line they stand on.
     fn above(l: Self, em: f32) -> f32
     fn below(l: Self, em: f32) -> f32
@@ -29,11 +30,13 @@ pub struct Setting {
     pub most: u64 = 1
     /// More room after every letter.
     pub track: f32 = 0.0
+    /// The weight of bold letters.
+    pub heavy: i64 = 700
 }
 
 /// The rows of `text`, at most `s.most`. Lines the sender broke stay broken,
 /// empty ones are left out, and only the first may begin with spaces.
-pub fn rows<L: Letters>(l: L, text: [u8], runs: [Run], s: Setting, mut out: Vec<Row>) {
+pub fn rows<L: Letters>(mut l: L, text: [u8], runs: [Run], s: Setting, mut out: Vec<Row>) {
     out.clear()
     let start: u64 = 0
     let any = false
@@ -46,14 +49,14 @@ pub fn rows<L: Letters>(l: L, text: [u8], runs: [Run], s: Setting, mut out: Vec<
         any = any || at < to
         while at < to {
             if out.len() >= s.most { return }
-            let (next, over) = row_end(l, text[..to], runs, at, s)
+            let (next, over) = row_end(mut l, text[..to], runs, at, s)
             if over && all_gaps(text[at..next]) {
                 at = if next > at { next } else { at + 1 }
                 while at < to && gap(text[at]) { at += 1 }
                 continue
             }
             let more = over || !all_blank(text[end..])
-            out.push(if more && out.len() + 1 == s.most { shortened(l, text, runs, at, next, s) } else { Row { from: at, to: next } })
+            out.push(if more && out.len() + 1 == s.most { shortened(mut l, text, runs, at, next, s) } else { Row { from: at, to: next } })
             at = next
             while at < to && gap(text[at]) { at += 1 }
         }
@@ -93,9 +96,9 @@ pub fn style_at(runs: [Run], mut k: u64, at: u64) -> Style {
 }
 
 /// Controls take no room, and a tab is a space.
-priv fn width<L: Letters>(l: L, c: u32, style: Style, s: Setting) -> f32 {
+priv fn width<L: Letters>(mut l: L, c: u32, style: Style, s: Setting) -> f32 {
     if c >= 0x80 && c < 0xa0 { return 0.0 }
-    l.step(if c == '\t' { ' ' } else { c }, s.em, style) + s.track
+    l.step(if c == '\t' { ' ' } else { c }, s.em, style, s.heavy) + s.track
 }
 
 /// Chinese, Japanese and Korean break after any character.
@@ -103,14 +106,14 @@ priv fn breaks_after(c: u32) -> bool { c >= 0x2e80 && c <= 0x9fff || c >= 0xac00
 
 /// Where the row that starts at `from` ends: at the last space that fits, or
 /// in the word if that alone is too long. True if there was too much.
-priv fn row_end<L: Letters>(l: L, text: [u8], runs: [Run], from: u64, s: Setting) -> (u64, bool) {
+priv fn row_end<L: Letters>(mut l: L, text: [u8], runs: [Run], from: u64, s: Setting) -> (u64, bool) {
     let pen: f32 = 0.0
     let good: Option<u64> = .None
     let (at, k): (u64, u64) = (from, 0)
     while at < text.len() {
         let here = at
         let c = scootkit.text.next_char(text, mut at)
-        pen += width(l, c, style_at(runs, mut k, here), s)
+        pen += width(mut l, c, style_at(runs, mut k, here), s)
         if pen.round() > s.room.to_f32() { return (good ?? (if here == from { at } else { here }), true) }
         if c == ' ' || c == '\t' { good = .Some(here) } else if breaks_after(c) { good = .Some(at) }
     }
@@ -118,12 +121,12 @@ priv fn row_end<L: Letters>(l: L, text: [u8], runs: [Run], from: u64, s: Setting
 }
 
 /// The row from `from` to `to` with room made for dots.
-priv fn shortened<L: Letters>(l: L, text: [u8], runs: [Run], from: u64, to: u64, s: Setting) -> Row {
+priv fn shortened<L: Letters>(mut l: L, text: [u8], runs: [Run], from: u64, to: u64, s: Setting) -> Row {
     // The widest dots of any style in the row.
-    let dots = l.step(DOTS, s.em, Style {}).ceil()
+    let dots = l.step(DOTS, s.em, Style {}, s.heavy).ceil()
     let (at, k): (u64, u64) = (from, 0)
     while at < to {
-        dots = std.f32.max(dots, l.step(DOTS, s.em, style_at(runs, mut k, at)).ceil())
+        dots = std.f32.max(dots, l.step(DOTS, s.em, style_at(runs, mut k, at), s.heavy).ceil())
         at = if k < runs.len() { runs[k].from } else { to }
     }
     let room = s.room.to_f32() - dots - std.f32.max(s.track, 0.0).ceil()
@@ -136,33 +139,33 @@ priv fn shortened<L: Letters>(l: L, text: [u8], runs: [Run], from: u64, to: u64,
         let here = at
         let c = scootkit.text.next_char(text, mut at)
         style = style_at(runs, mut k, here)
-        pen += width(l, c, style, s)
+        pen += width(mut l, c, style, s)
         if pen.round() > room { return Row { from, to: here, dots: .Some(style) } }
     }
     Row { from, to, dots: .Some(style) }
 }
 
 /// The room `text` takes on one line, rounded up.
-pub fn measure<L: Letters>(l: L, text: [u8], em: f32) -> i64 {
+pub fn measure<L: Letters>(mut l: L, text: [u8], em: f32) -> i64 {
     let pen: f32 = 0.0
     let at: u64 = 0
-    while at < text.len() { pen += plain(l, scootkit.text.next_char(text, mut at), em) }
+    while at < text.len() { pen += plain(mut l, scootkit.text.next_char(text, mut at), em) }
     pen.ceil().to_i64()
 }
 
 /// On a line of its own no control shows, not even a tab.
-priv fn plain<L: Letters>(l: L, c: u32, em: f32) -> f32 { if c < 0x20 || c >= 0x7f && c < 0xa0 { 0.0 } else { l.step(c, em, Style {}) } }
+priv fn plain<L: Letters>(mut l: L, c: u32, em: f32) -> f32 { if c < 0x20 || c >= 0x7f && c < 0xa0 { 0.0 } else { l.step(c, em, Style {}, 700) } }
 
 /// As much of `text` as fits on one line, with dots if that is not all.
-pub fn cut_to<L: Letters>(l: L, text: str, em: f32, room: i64) -> str {
-    if measure(l, text, em) <= room { return text.clone() }
-    let left = room - l.step(DOTS, em, Style {}).ceil().to_i64()
+pub fn cut_to<L: Letters>(mut l: L, text: str, em: f32, room: i64) -> str {
+    if measure(mut l, text, em) <= room { return text.clone() }
+    let left = room - l.step(DOTS, em, Style {}, 700).ceil().to_i64()
     if left < 0 { return "" }
     let pen: f32 = 0.0
     let at: u64 = 0
     while at < text.len() {
         let here = at
-        pen += plain(l, scootkit.text.next_char(text, mut at), em)
+        pen += plain(mut l, scootkit.text.next_char(text, mut at), em)
         if pen.round() > left.to_f32() { return "${text[..here]}…" }
     }
     "${text}…"
