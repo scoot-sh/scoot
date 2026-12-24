@@ -89,7 +89,7 @@ pub fn World.output_under(w: World, x: f64, y: f64) -> Option<u64> {
 pub fn World.here(w: World) -> u64 { w.output_under(w.seat.x, w.seat.y) ?? 0 }
 
 /// Whether a window covers the output.
-fn World.is_covered(w: World, id: u64) -> bool { w.layout.fullscreen_on(core_id(id)) is .Some(_) }
+fn World.is_filled(w: World, id: u64) -> bool { w.layout.fullscreen_on(core_id(id)) is .Some(_) }
 
 /// Keeps the pointer where outputs are.
 fn World.hold_pointer(mut w: World) {
@@ -265,6 +265,8 @@ pub fn World.power_output(mut w: World, id: u64, on: bool) {
     let .Some(o) = w.output_at(id) else { return }
     if w.outputs[o].powered == on { return }
     w.outputs[o].powered = on
+    // The lock's keyboard is where there is light.
+    if w.guard.is_shut() { w.moved = true }
     if on {
         // Whoever waited for a frame meanwhile may have it now.
         w.changed = true
@@ -392,6 +394,7 @@ fn World.scale_for(w: World, c: u32, s: u32) -> i64 {
             .Subsurface => w.clients[c].surfaces[at].parent
             .Popup => if w.popup_of(c, at) is .Some(i) { w.popups[i].parent } else { NONE }
             .Toplevel => { if w.window_of(c, at) is .Some(i) && w.output_at(w.windows[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
+            .Lock => { if w.pane_of(c, at) is .Some(i) && w.output_at(w.panes[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
             .Layer => { if w.layer_of(c, at) is .Some(i) && w.output_at(w.layers[i].output) is .Some(o) { return w.outputs[o].scale }; NONE }
             _ => NONE
         }

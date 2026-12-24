@@ -94,6 +94,7 @@ priv fn object_fault(w: World, c: u64) -> str {
             .ExtImageCopyCaptureSessionV1 => k.lenses[o.slot].id == id
             .ExtImageCopyCaptureCursorSessionV1 => k.lenses[o.slot].own == id && k.lenses[o.slot].pointer
             .ExtImageCopyCaptureFrameV1 => k.films[o.slot].id == id
+            .ExtSessionLockSurfaceV1 => if o.slot == NONE { true } else if w.pane_of(c.to_u32(), o.slot) is .Some(i) { w.panes[i].object == id } else { true }
             .ExtIdleNotificationV1 => k.watchers.any({ x => x.id == id })
             .ZwpTextInputV3 => k.inputs.count({ x => x.id == id }) == 1
             .ZwpIdleInhibitorV1 => !on || k.surfaces[o.slot].inhibitors.contains(id)
@@ -158,6 +159,15 @@ priv fn shell_fault(w: World) -> str {
     let known = w.layout.windows()
     if known.len() != w.windows.len() { return "the layout has other windows" }
     for id in known { if w.window_at(id.n) is .None { return "the layout has another window" } }
+    for i in 0..w.panes.len() {
+        let x: view Pane = w.panes[i]
+        if !(w.guard.keeper is .Some(k) && k.client == x.client) { return "a lock surface of nobody" }
+        if w.clients[x.client].failed { continue }
+        if !w.clients[x.client].surfaces[x.surface].live || !(w.clients[x.client].surfaces[x.surface].role is .Lock) || w.clients[x.client].table.get(x.object).slot != x.surface { return "a lock surface that is gone" }
+        for j in 0..i { if w.panes[j].output == x.output && w.panes[j].client == x.client { return "two lock surfaces on an output" } }
+    }
+    if w.guard.keeper is .Some(k) && !w.clients[k.client].failed && !(w.clients[k.client].table.get(k.id).kind is .ExtSessionLockV1) { return "a lock held by nothing" }
+    if w.guard.is_shut() && w.seat.clicked != 0 { return "a click went behind the lock" }
     for i in 0..w.popups.len() {
         let x: view Popup = w.popups[i]
         if i > 0 && w.popups[i - 1].id >= x.id { return "popups out of order" }
@@ -196,7 +206,7 @@ priv fn seat_fault(w: World) -> str {
     for c in 0..w.clients.len() {
         if w.clients[c].failed { continue }
         for x in w.clients[c].inputs {
-            let there = w.ime.id != 0 && w.seat.keyboard.client.to_u64() == c
+            let there = w.ime.id != 0 && w.seat.keyboard.client.to_u64() == c && !w.in_pane(w.seat.keyboard.client, w.seat.keyboard.surface)
             if x.inside != (if there { w.clients[c].surfaces[w.seat.keyboard.surface].id } else { 0 }) { return "a text input told another surface" }
         }
     }
@@ -218,6 +228,11 @@ priv fn seat_fault(w: World) -> str {
 pub fn unsettled(w: World) -> str {
     if w.moved || w.relayout || w.owing || w.relisted { return "still something to settle" }
     if w.seat.keyboard != keyboard_owner(w) { return "the keyboard is elsewhere" }
+    if w.guard.is_shut() {
+        for r in w.stack { if !(r.kind is .Pane) || !(w.guard.keeper is .Some(k) && k.client == r.spot.client) { return "something of the session behind a lock" } }
+        for spot in [w.seat.keyboard, w.seat.pointer] { if spot.is_some() && !(w.guard.keeper is .Some(k) && k.client == spot.client) { return "someone else has the input of a lock" } }
+        for p in w.panes { if p.phase is .Shown && !w.stack.any({ r => r.spot.client == p.client && r.spot.surface == p.surface }) { return "a lock surface that is not shown" } }
+    } else if w.stack.any({ r => r.kind is .Pane }) || !w.panes.is_empty() { return "a lock's surface without a lock" }
     let active: u64 = 0
     for r in w.stack {
         if r.kind is .ActiveRing { active += 1 }
@@ -233,7 +248,7 @@ pub fn unsettled(w: World) -> str {
     }
     if w.rescaled { return "a scale still to be told" }
     for x in w.windows { if w.layout.window_workspace(scoot_core.WindowId { n: x.id }) is .Some(place) && place.0.n != x.output { return "a window on another output than the layout has it" } }
-    for r in w.stack { if w.is_covered(r.output) && r.kind is .Layer && w.layer_at(r.shell) is .Some(i) && w.layers[i].now.level == 2 { return "a bar over a fullscreen window" } }
+    for r in w.stack { if w.is_filled(r.output) && r.kind is .Layer && w.layer_at(r.shell) is .Some(i) && w.layers[i].now.level == 2 { return "a bar over a fullscreen window" } }
     ""
 }
 

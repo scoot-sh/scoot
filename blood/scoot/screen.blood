@@ -89,14 +89,19 @@ fn Server.show(mut s: Server, now: u64) -> bool needs { Machine, std.Unsafe } {
         let busy = !t.monitor.ready() && t.monitor.swap.owed
         s.tty = .Some(t)
         return match gave {
-            .Waits => true
-            .Shown => false
+            .Waits => { s.veiled = s.world.is_covered(); true }
+            .Shown => { s.world.guard.shown(); false }
             .Nothing => busy
         }
     }
-    if !(s.nested is .Some(_)) || !s.swap.owed { return false }
+    if !(s.nested is .Some(_)) { s.world.guard.shown(); return false }
+    if !s.swap.owed { return false }
     let .Some(n) = s.nested.take() else { return false }
-    if s.swap.take() is .Some((i, stale)) { n.show(s.painter.frame, i, stale) }
+    if s.swap.take() is .Some((i, stale)) {
+        n.show(s.painter.frame, i, stale)
+        // The host has it, and shows nothing older after this.
+        s.world.guard.shown()
+    }
     s.nested = .Some(n)
     true
 }
@@ -119,6 +124,7 @@ fn Server.paint(mut s: Server) needs { Machine, std.Unsafe } {
 
 /// Whoever shows the frame should know what is new in it.
 fn Server.drew(mut s: Server) {
+    s.world.covered()
     let .Some(t) = s.tty.take() else { s.swap.drew(s.painter.plan.damage); return }
     t.monitor.drew(s.painter.plan.damage)
     s.tty = .Some(t)

@@ -36,7 +36,7 @@ const MAX_TYPE: u64 = 16_384
 
 fn no(why: str) -> Refused { Refused { why: why.clone() } }
 
-priv fn ok() -> ipc.Response { .Ok { locked: false } }
+const SHUT: str = "refused: the session is locked; window-management actions are not available until the lock client unlocks it (injected keyboard and pointer input still works, and reaches only the lock screen)"
 
 /// Does one request and says how it went.
 priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
@@ -46,8 +46,11 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Outputs => { return scoot.report.outputs(s.world) }
         .Windows => { return scoot.report.windows(s.world) }
         .Keyboard => { return .Keyboard(ipc.KeyboardLayout { name: s.keyboard.name.clone(), index: s.world.seat.mods[3] }) }
-        .Locked => { return .Locked { locked: false } }
-        .Action(action) => s.act(action, .Socket)?
+        .Locked => { return .Locked { locked: s.world.guard.is_shut() } }
+        .Action(action) => {
+            if s.world.guard.is_shut() && !(action is .Lock) { fail no(SHUT) }
+            s.act(action, .Socket)?
+        }
         .Screenshot { output, cursor } => {
             let id = output ?? s.world.outputs[0].id
             let .Some(o) = s.world.output_at(id) else { fail no("output ${id} cannot be captured: this session has no such output") }
@@ -74,12 +77,12 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
             if output is .Some(id) && s.world.output_at(id) is .None { fail no("no such output: ${id}") }
             for o in 0..s.world.outputs.len() {
                 let id = s.world.outputs[o].id
-                if output is .None || output == .Some(id) { s.world.power_output(id, powered) }
+                if output is .None || output == .Some(id) { s.power(id, powered) }
             }
         }
         .Toast { source, message, value, max, muted } => {
             let toast = try { s.toasts.compose(source, message, value, max, muted)? } catch { scoot.toast.Refused { why } => fail Refused { why } }
-            if !s.toasts.allows(source) { return ok() }
+            if !s.toasts.allows(source) { return .Ok { locked: s.world.guard.is_shut() } }
             if !s.desk.wanted(.Toast) { return .Warning { message: "no toast subscriber is running; nothing was shown" } }
             s.desk.publish(.Toast, .Toast(toast.clone()))
             return .Toast(toast)
@@ -116,7 +119,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         // `Desk.takes` has these.
         .WaitIdle { .. } | .Subscribe(_) => {}
     }
-    ok()
+    .Ok { locked: s.world.guard.is_shut() }
 }
 
 priv fn Server.shortcuts_changed(mut s: Server) -> ipc.Response needs { scootkit.sys.Sys } {

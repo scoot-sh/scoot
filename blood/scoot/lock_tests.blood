@@ -1,0 +1,228 @@
+/// The lock as clients see it.
+namespace scoot.world
+
+/// Locks as real lockers do: a surface for every output it knows.
+fn Guest.locks(mut g: Guest, mut w: World) -> u32 {
+    let id = g.fresh()
+    scoot.ask.ext_session_lock_manager_v1_lock(mut g.out, LOCKS, id)
+    g.say(mut w)
+    for screen in g.ids(.WlOutput) { let _ = g.pane(mut w, id, screen) }
+    id
+}
+
+/// A surface of lock `id` on `screen`: the surface and its object.
+fn Guest.pane(mut g: Guest, mut w: World, id: u32, screen: u32) -> (u32, u32) {
+    let s = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut w)
+    let p = g.fresh()
+    scoot.ask.ext_session_lock_v1_get_lock_surface(mut g.out, id, p, s, screen)
+    g.say(mut w)
+    (s, p)
+}
+
+/// Answers the last configure of lock surface `p`, with a picture as large.
+fn Guest.fills(mut g: Guest, mut w: World, p: u32, buffer: u32) {
+    let slot = slot_of(w, g, p)
+    if slot == NONE || w.clients[g.c].surfaces[slot].asked.is_empty() { return }
+    let asked = w.clients[g.c].surfaces[slot].asked[w.clients[g.c].surfaces[slot].asked.len() - 1]
+    let s = w.clients[g.c].surfaces[slot].id
+    let v = w.clients[g.c].surfaces[slot].viewport
+    if v == 0 { v = g.fresh(); scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, s) }
+    scoot.ask.wp_viewport_set_destination(mut g.out, v, asked.w.to_i32(), asked.h.to_i32())
+    scoot.ask.ext_session_lock_surface_v1_ack_configure(mut g.out, p, asked.serial)
+    scoot.ask.wl_surface_attach(mut g.out, s, buffer, 0, 0)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    g.say(mut w)
+}
+
+/// The outputs are drawn, the screens show it, and the locker may hear.
+fn World.shows(mut w: World) {
+    w.settle()
+    w.covered()
+    w.guard.shown()
+    w.mind_guard()
+}
+
+/// For the model of the whole: locks, draws, unlocks, or goes away.
+fn usual_locking(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    let locks = g.ids(.ExtSessionLockV1)
+    match t.pick(6) {
+        0 => if locks.len() < 2 && g.ids(.WlSurface).len() < 8 { let _ = g.locks(mut p.w) }
+        1 | 2 | 3 => { let buffers = g.ids(.WlBuffer); if !buffers.is_empty() { for x in g.ids(.ExtSessionLockSurfaceV1) { if t.pick(4) != 0 { g.fills(mut p.w, x, buffers[t.pick(buffers.len())]) } } } }
+        _ => for id in locks {
+            if g.locked.contains(id) { scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut g.out, id) } else if t.pick(4) == 0 { scoot.ask.ext_session_lock_v1_destroy(mut g.out, id) }
+        }
+    }
+}
+
+test "a lock hides all, tells its owner once, and only its owner opens it" {
+    let e = up()
+    e.w.point(1, 50.0, 50.0)
+    assert e.go() == "" && e.w.seat.pointer.is_some()
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    assert e.go() == "" && l.hear(mut e.w) == "" && e.w.stack.is_empty() && e.w.ground() == DARK && !e.w.seat.pointer.is_some()
+    assert e.w.seat.keyboard.client == l.c && l.times(id, 0) == 0 && !e.w.is_covered()
+    // The window heard that it lost the keyboard, not that it left the screen.
+    assert e.g.inside.is_empty() && e.g.shown == [(e.s, SCREEN)]
+    let p = l.ids(.ExtSessionLockSurfaceV1)[0]
+    l.fills(mut e.w, p, BIG)
+    assert e.go() == "" && e.w.stack.len() == 1 && e.w.stack[0].kind is .Pane
+    e.w.shows()
+    assert l.hear(mut e.w) == "" && l.times(id, 0) == 1 && l.times(id, 1) == 0 && e.w.is_covered()
+    e.w.shows()
+    assert l.hear(mut e.w) == "" && l.times(id, 0) == 0
+    e.w.point(2, 60.0, 60.0)
+    assert e.w.seat.pointer.client == l.c
+    // Another is refused, and its surfaces show nothing.
+    let second = e.g.locks(mut e.w)
+    assert e.go() == "" && e.g.times(second, 1) == 1 && e.g.times(second, 0) == 0 && e.w.panes.len() == 1
+    scoot.ask.ext_session_lock_v1_destroy(mut e.g.out, second)
+    assert e.go() == "" && e.w.guard.is_shut()
+    scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, id)
+    l.say(mut e.w)
+    assert e.go() == "" && l.hear(mut e.w) == "" && !e.w.guard.is_shut() && e.w.stack.len() == 2 && e.w.seat.keyboard.client == e.g.c && e.w.ticking
+    e.w.tidings.clear()
+}
+
+test "a locker that dies leaves the session shut, red, and to the next" {
+    let e = up()
+    for confirmed in [false, true] {
+        let fd = if confirmed { 70i32 } else { 60 }
+        let l = greet(mut e.w, fd)
+        let _ = l.locks(mut e.w)
+        if confirmed { e.w.shows() }
+        e.w.part(l.c)
+        assert e.go() == "" && e.w.guard.is_abandoned() && e.w.ground() == ALONE && e.w.stack.is_empty() && !e.w.seat.keyboard.is_some()
+        if confirmed { e.w.shows() }
+        assert e.w.guard.is_abandoned()
+        let next = greet(mut e.w, fd + 1)
+        let id = next.locks(mut e.w)
+        assert next.hear(mut e.w) == "" && next.times(id, 0) == (if confirmed { 1 } else { 0 }) && e.w.ground() == DARK
+        e.w.shows()
+        let _ = next.hear(mut e.w)
+        scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut next.out, id)
+        next.say(mut e.w)
+        assert !e.w.guard.is_shut() && next.hear(mut e.w) == "" && e.go() == ""
+        e.w.part(next.c)
+    }
+    e.w.tidings.clear()
+}
+
+test "a locker that breaks the rules is sent off, and the session stays shut" {
+    for what in 0u32..11 {
+        let e = up()
+        let id = e.g.locks(mut e.w)
+        let p = e.g.ids(.ExtSessionLockSurfaceV1)[0]
+        let s = e.w.clients[e.g.c].surfaces[slot_of(e.w, e.g, p)].id
+        let bare = e.surface()
+        let new = e.g.fresh()
+        let right = (id, 0u32)
+        match what {
+            0 => { e.w.shows(); scoot.ask.ext_session_lock_v1_destroy(mut e.g.out, id) }
+            1 => { scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut e.g.out, id); right = (id, 1) }
+            2 => { scoot.ask.ext_session_lock_v1_get_lock_surface(mut e.g.out, id, new, e.s, SCREEN); right = (id, 2) }
+            3 => { scoot.ask.ext_session_lock_v1_get_lock_surface(mut e.g.out, id, new, bare, SCREEN); right = (id, 3) }
+            4 => { scoot.ask.ext_session_lock_surface_v1_destroy(mut e.g.out, p); scoot.ask.wl_surface_attach(mut e.g.out, bare, BIG, 0, 0); scoot.ask.ext_session_lock_v1_get_lock_surface(mut e.g.out, id, new, bare, SCREEN); right = (id, 4) }
+            5 => { scoot.ask.wl_surface_commit(mut e.g.out, s); right = (p, 0) }
+            6 => { e.g.fills(mut e.w, p, BIG); scoot.ask.wl_surface_attach(mut e.g.out, s, 0, 0, 0); scoot.ask.wl_surface_commit(mut e.g.out, s); right = (p, 1) }
+            7 => { scoot.ask.ext_session_lock_surface_v1_ack_configure(mut e.g.out, p, last_asked(e.w, e.g, s)); scoot.ask.wl_surface_attach(mut e.g.out, s, BIG, 0, 0); scoot.ask.wl_surface_commit(mut e.g.out, s); right = (p, 2) }
+            8 => { scoot.ask.ext_session_lock_surface_v1_ack_configure(mut e.g.out, p, 12345); right = (p, 3) }
+            9 => { scoot.ask.ext_session_lock_v1_get_lock_surface(mut e.g.out, id, new, s, SCREEN); right = (id, 3) }
+            // The lock surface first, then the lock: that is as it should be,
+            // and locks all the same.
+            _ => { scoot.ask.ext_session_lock_surface_v1_destroy(mut e.g.out, p); scoot.ask.ext_session_lock_v1_destroy(mut e.g.out, id); right = (0, 0) }
+        }
+        let got = e.verdict()
+        if got != right { std.r#test.fail_msg("${what}: ${got.0} ${got.1}, not ${right.0} ${right.1}") }
+        assert e.w.guard.is_shut()
+        e.w.part(e.g.c)
+        e.w.settle()
+        assert e.w.guard.is_abandoned() && fault(e.w) == ""
+        e.w.tidings.clear()
+    }
+}
+
+test "lock surfaces follow their outputs, and one that goes is not waited for" {
+    let e = stage()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[e.g.plugged.len() - 1].1, b"wl_output", 4, screen)
+    assert e.go() == ""
+    let id = e.g.locks(mut e.w)
+    assert e.go() == "" && e.w.panes.len() == 2
+    let all = e.g.ids(.ExtSessionLockSurfaceV1)
+    e.g.fills(mut e.w, all[0], BIG)
+    // The other has nothing to show yet.
+    e.w.shows()
+    assert e.g.hear(mut e.w) == "" && e.g.times(id, 0) == 0
+    e.w.resize_output(two, 300, 90)
+    assert e.go() == "" && e.g.times(all[1], 0) == 1
+    assert e.w.remove_output(two)
+    e.w.shows()
+    assert e.g.hear(mut e.w) == "" && e.g.times(id, 0) == 1 && e.w.panes.any({ p => p.phase is .Over })
+    // What was asked of it before it went is still no mistake.
+    e.g.fills(mut e.w, all[1], BIG)
+    assert e.go() == "" && !e.w.clients[e.g.c].failed && e.w.stack.len() == 1
+    e.w.tidings.clear()
+}
+
+test "the keyboard is where there is light" {
+    let e = stage()
+    let two = e.w.add_output("two", 200, 100, WHOLE, .None)
+    assert e.go() == ""
+    let screen = e.g.fresh()
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, e.g.plugged[e.g.plugged.len() - 1].1, b"wl_output", 4, screen)
+    assert e.go() == ""
+    let _ = e.g.locks(mut e.w)
+    assert e.go() == ""
+    let (first, second) = (e.w.panes[0].surface, e.w.panes[1].surface)
+    assert e.w.seat.keyboard.surface == first
+    // Until it is locked the pointer says where; then it stays.
+    e.w.point(1, 450.0, 10.0)
+    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    e.w.point(1, 50.0, 10.0)
+    e.w.idle.now += scoot.guard.PATIENCE_NS
+    e.w.shows()
+    e.w.point(1, 450.0, 10.0)
+    assert e.go() == "" && e.w.guard.state is .Closed && e.w.seat.keyboard.surface == first
+    e.w.power_output(1, false)
+    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    // It stays where someone types.
+    e.w.power_output(1, true)
+    assert e.go() == "" && e.w.seat.keyboard.surface == second
+    e.w.power_output(two, false)
+    assert e.go() == "" && e.w.seat.keyboard.surface == first
+    e.w.power_output(1, false)
+    assert e.go() == "" && e.w.seat.keyboard.surface == first && unsettled(e.w) == ""
+    e.w.tidings.clear()
+}
+
+test "the session locks itself once nobody was there for long enough" {
+    let e = up()
+    let second: u64 = 1_000_000_000
+    e.w.lock_after(5)
+    assert e.w.rests() == .Some(5 * second)
+    e.w.idle.now = 3 * second
+    e.w.point(1, 10.0, 10.0)
+    assert e.w.rests() == .Some(8 * second)
+    e.w.idle.now = 8 * second
+    e.w.rest()
+    assert e.w.idle.calls && e.w.rests() is .None
+    e.w.idle.calls = false
+    // Shut, it does not count; open, it starts anew.
+    let id = e.g.locks(mut e.w)
+    e.w.idle.now = 9 * second
+    e.w.point(2, 20.0, 20.0)
+    assert e.w.rests() is .None
+    e.w.shows()
+    assert e.g.hear(mut e.w) == ""
+    e.w.idle.now = 20 * second
+    scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut e.g.out, id)
+    assert e.go() == "" && e.w.rests() == .Some(25 * second)
+    e.w.lock_after(0)
+    assert e.w.rests() is .None
+    e.w.tidings.clear()
+}

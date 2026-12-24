@@ -64,7 +64,9 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
     let from = std.perf.now_ns()
     w.changed = false
     for o in 0..w.outputs.len() {
-        if !w.outputs[o].powered { continue }
+        // Behind a lock also one that is off, so it comes on without a glimpse
+        // of the session.
+        if !w.outputs[o].powered && !w.guard.is_shut() { continue }
         p.face(w, o)
         p.plan.next(mut w, o)
         p.deep = p.plan.deep()

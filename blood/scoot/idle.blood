@@ -21,6 +21,9 @@ pub struct Idle {
     /// Surfaces' inhibitors, and when the last one went.
     pub held: u32 = 0
     pub freed: u64 = 0
+    /// When to lock the session, and that it is time.
+    own: Option<Watcher> = .None
+    pub calls: bool = false
     /// Someone was told that nobody is there.
     told: bool = false
 }
@@ -48,13 +51,18 @@ fn Watcher.due(x: Watcher, i: Idle) -> Option<u64> {
 
 /// When `rest` has something to say next.
 pub fn World.rests(w: World) -> Option<u64> {
-    let first: Option<u64> = .None
+    let first: Option<u64> = if w.idle.own is .Some(x) && !w.guard.is_shut() { x.due(w.idle) } else { .None }
     for c in w.clients { for x in c.watchers { if x.due(w.idle) is .Some(at) && (first is .None || first is .Some(f) && at < f) { first = .Some(at) } } }
     first
 }
 
 /// Tells those whose time is up.
 pub fn World.rest(mut w: World) {
+    if w.idle.own is .Some(x) && !w.guard.is_shut() && x.due(w.idle) is .Some(at) && at <= w.idle.now {
+        w.idle.own = .Some(Watcher { idle: true, ..x })
+        w.idle.told = true
+        w.idle.calls = true
+    }
     for c in 0..w.clients.len() {
         for i in 0..w.clients[c].watchers.len() {
             let .Some(at) = w.clients[c].watchers[i].due(w.idle) else { continue }
@@ -76,6 +84,7 @@ pub fn World.touch(mut w: World) {
 }
 
 fn wake(mut w: World, all: bool) {
+    if w.idle.own is .Some(x) && all { w.idle.own = .Some(Watcher { idle: false, ..x }) }
     for c in 0..w.clients.len() {
         for i in 0..w.clients[c].watchers.len() {
             let x: view Watcher = w.clients[c].watchers[i]
@@ -86,6 +95,15 @@ fn wake(mut w: World, all: bool) {
         }
     }
 }
+
+/// After how many seconds without anyone the session locks itself; 0 is
+/// never.
+pub fn World.lock_after(mut w: World, seconds: u64) {
+    w.idle.own = if seconds == 0 { .None } else { .Some(Watcher { id: 0, after: seconds * 1_000_000_000, always: false, from: w.idle.now }) }
+}
+
+/// The session is open again.
+fn World.count_again(mut w: World) { if w.idle.own is .Some(x) { w.idle.own = .Some(Watcher { from: w.idle.now, idle: false, ..x }) } }
 
 // What holds it back: a surface with an inhibitor, seen or not.
 

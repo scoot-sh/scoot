@@ -32,8 +32,8 @@ pub fn Plan.next(mut p: Plan, mut w: scoot.world.World, o: u64) {
     p.damage.clear()
     p.changes(mut w)
     // The first frame of all paints the ground: it is not 0.
-    if p.fresh || p.ground != w.look.background {
-        p.ground = w.look.background
+    if p.fresh || p.ground != w.ground() {
+        p.ground = w.ground()
         p.damage.clear()
         p.damage.add(scoot.world.Rect.sized(0, 0, width, height))
     }

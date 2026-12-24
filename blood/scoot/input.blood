@@ -46,7 +46,10 @@ pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Uns
         .Move { dx, dy } => s.world.point(time, s.world.seat.x + dx, s.world.seat.y + dy)
         .Button { button, down } => s.world.button(time, button, down)
         .Wheel { wheel } => s.spin(wheel)
-        .Shown => if s.pace.shown() { s.world.presented(time) }
+        .Shown => {
+            if std.mem.replace(mut s.veiled, false) { s.world.guard.shown() }
+            if s.pace.shown() { s.world.presented(time) }
+        }
         .Returned { buffer } => s.swap.back(buffer)
         .Close => { s.quit = true }
     }

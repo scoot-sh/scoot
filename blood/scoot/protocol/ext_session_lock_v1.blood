@@ -1,0 +1,99 @@
+// Made from xml/ext-session-lock-v1.xml by blood/scoot-protocols/make.sh. Do not edit.
+
+namespace scoot.ext_session_lock_manager_v1
+
+pub const VERSION: u32 = 1
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    Lock { id: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .Lock { id: m.fresh(body, table)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+namespace scoot.ext_session_lock_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_INVALID_DESTROY: u32 = 0
+pub const ERROR_INVALID_UNLOCK: u32 = 1
+pub const ERROR_ROLE: u32 = 2
+pub const ERROR_DUPLICATE_OUTPUT: u32 = 3
+pub const ERROR_ALREADY_CONSTRUCTED: u32 = 4
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    GetLockSurface { id: u32, surface: scoot.wire.Ref, output: scoot.wire.Ref }
+    UnlockAndDestroy
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .GetLockSurface { id: m.fresh(body, table)?, surface: m.object(body, table, .WlSurface)?, output: m.object(body, table, .WlOutput)? }
+        2 => .UnlockAndDestroy
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_locked(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 0)
+    out.end()
+}
+
+pub fn send_finished(mut out: scoot.wire.Out, to: scoot.wire.To) {
+    out.begin(to.id, 1)
+    out.end()
+}
+
+namespace scoot.ext_session_lock_surface_v1
+
+pub const VERSION: u32 = 1
+pub const ERROR_COMMIT_BEFORE_FIRST_ACK: u32 = 0
+pub const ERROR_NULL_BUFFER: u32 = 1
+pub const ERROR_DIMENSIONS_MISMATCH: u32 = 2
+pub const ERROR_INVALID_SERIAL: u32 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Request {
+    Destroy
+    AckConfigure { serial: u32 }
+}
+
+pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>, mut taken: u64) -> Request fails { scoot.wire.Bad } {
+    let m = scoot.wire.Cursor {}
+    let _ = version
+    let r: Request = match opcode {
+        0 => .Destroy
+        1 => .AckConfigure { serial: m.uint(body)? }
+        _ => fail .NoSuchRequest
+    }
+    m.end(body)?
+    taken = m.fds
+    r
+}
+
+pub fn send_configure(mut out: scoot.wire.Out, to: scoot.wire.To, serial: u32, width: u32, height: u32) {
+    out.begin(to.id, 0)
+    out.uint(serial)
+    out.uint(width)
+    out.uint(height)
+    out.end()
+}

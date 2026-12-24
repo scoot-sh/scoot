@@ -1,6 +1,6 @@
 """The scenes for compositor-talk.py. Each gets a World and writes down what its
 clients hear with w.look()."""
-import os
+import json, os, time
 
 
 def _pipe(): return os.pipe()
@@ -567,3 +567,125 @@ def hotplug(w):
     w.replug('+'); w.look('back'); _where(w)
     w.replug('-'); w.replug('-'); w.look('the last stays'); _where(w)
 hotplug.env = {'SCOOT_TEST_HOTPLUG': '1'}
+
+
+def _locker(w, name):
+    c = w.client(name); c.compositor = c.bind('wl_compositor'); c.shm = c.bind('wl_shm'); c.view = c.bind('wp_viewporter')
+    c.outs = [c.registry.bind(n, 'wl_output', 4) for n in c.outputs]; c.locks = c.bind('ext_session_lock_manager_v1')
+    c.seat = c.bind('wl_seat'); c.keys = c.seat.get_keyboard(); c.hand = c.seat.get_pointer()
+    c.sync(); c.log.clear()
+    return c
+
+
+def _panes(w, c, lock, color=0xff2040a0, size=None):
+    """A surface of the lock on each output, drawn."""
+    both = []
+    for o in c.outs: s = c.compositor.create_surface(); s.pane = lock.get_lock_surface(s, o); both.append(s)
+    c.sync()
+    for i, s in enumerate(both):
+        p = s.pane; n, width, height = c.last.get((p.label, 'configure'), (0, 100, 100))
+        if n: p.ack_configure(n)
+        s.attach(c.buffer(*(size or (width, height)), color + i * 0x3000), 0, 0); s.commit(); c.last_pane = s
+    c.sync()
+
+
+def _known_lock(w):
+    w.known(r'xdg_(surface|toplevel)\d+.configure\(', 'Rust tells some states twice, or tells one that another follows at once')
+    w.known(r'^(locker|next|second|a scaled|destroy|without|nothing|ack)[ \w]*: (wl_surface\d+.(enter|leave)|wl_pointer1.frame)', 'Rust does not tell lock surfaces that they are on an output')
+    w.known(r'wl_pointer\d+.motion\(t, (200, 200|300, 300|640, 400)', 'Rust tells the pointer\'s place again after commits')
+    w.known(r'preferred_buffer_scale', 'the scale comes a little earlier')
+    w.known(r'^(app|bar): wl_(keyboard|pointer)\d+.(modifiers|frame)', 'modifiers and frames come in another number')
+    w.known(r'wl_shm1', 'formats come in any order')
+
+
+def _state(w, what):
+    w.look(what); w.note('locked', w.ask(type='locked')); w.shot('picture'); 
+
+
+def lock(w):
+    """Locks, is refused, types, and unlocks."""
+    _known_lock(w)
+    a = w.client('app'); a.seat = a.bind('wl_seat'); a.keys = a.seat.get_keyboard(); a.hand = a.seat.get_pointer()
+    s = a.window('one'); w.move(200, 200); _state(w, 'open')
+    c = _locker(w, 'locker'); l = c.locks.lock(); w.look('asked'); w.note('locked', w.ask(type='locked')); w.shot('blank')
+    _panes(w, c, l); _state(w, 'drawn')
+    w.key('a'); w.move(300, 300); w.button(True); w.button(False); w.look('typed')
+    for words in (('focus-column', 'left'), ('toggle-fullscreen',), ('lock',)): w.act(*words)
+    w.note('windows', w.ask(type='windows')); _state(w, 'refused')
+    t = a.compositor.create_surface(); x = a.shell.get_xdg_surface(t); top = x.get_toplevel(); t.commit(); w.look('a window behind it')
+    x.ack_configure(a.value(x.label, 'configure')); t.attach(a.buffer(300, 200, 0xffff0000), 0, 0); t.commit(); _state(w, 'it draws')
+    d = _locker(w, 'second'); k = d.locks.lock(); w.look('a second'); w.known('^second: (cut off|wl_display)', 'Rust sends off a refused locker that draws'); _panes(w, d, k); _state(w, 'it draws in vain')
+    k.destroy(); _state(w, 'and goes')
+    l.unlock_and_destroy(); _state(w, 'open again')
+    w.act('focus-column', 'left'); _state(w, 'at work')
+
+
+def lock_abandoned(w):
+    """A locker that dies, at each stage; others that take its place."""
+    _known_lock(w)
+    a = w.client('app'); a.window('one'); w.move(200, 200); w.look('up')
+    for stage in ('asked', 'drawn'):
+        c = _locker(w, 'locker ' + stage); l = c.locks.lock(); c.sync()
+        if stage == 'drawn': _panes(w, c, l)
+        w.look(stage); c.sock.close(); w.clients.remove(c); time.sleep(.1); _state(w, 'dead')
+        w.act('focus-column', 'left'); w.key('a'); w.look('nobody there')
+        d = _locker(w, 'next ' + stage); k = d.locks.lock(); w.look('next'); _panes(w, d, k, 0xff108030); _state(w, 'next drawn')
+        if stage == 'asked': k.unlock_and_destroy(); _state(w, 'open')
+        else: d.last_pane.pane.destroy(); w.known('next drawn: wl_(buffer1.release|keyboard1.leave|pointer1.leave)', 'Rust leaves the keyboard on a lock surface that was destroyed'); _state(w, 'without its surface'); k.unlock_and_destroy(); _state(w, 'open')
+
+
+def lock_two(w):
+    """Two outputs, of which one goes dark, and one changes its scale."""
+    _known_lock(w); _known_many(w)
+    w.known(r'wl_output\d.(mode|geometry|scale|done)', 'Rust tells all of every output again when the scale of one changes')
+    a = w.client('app'); a.window('one'); c = _locker(w, 'locker'); l = c.locks.lock(); w.look('asked')
+    _panes(w, c, l); w.look('drawn'); w.note('locked', w.ask(type='locked'))
+    pictures = lambda: [w.note(f'picture {i}', _pixels(w.ask(type='screenshot', output=i, cursor=False))) for i in (1, 2)]
+    pictures(); w.key('a'); w.look('typed'); w.move(1500, 300); w.look('there'); w.key('b'); w.look('typed there')
+    w.note('off', w.ask(type='output_power', output=1, powered=False)); w.look('off'); w.key('c'); w.look('typed in the light')
+    w.note('on', w.ask(type='output_power', output=1, powered=True)); w.look('on'); pictures()
+    w.note('scale', w.ask(type='output_scale', output=2, scale=1.5)); w.look('scale')
+    w.known('wl_surface4, (220, 300|146.664, 200)', 'a rescale leaves the pointer on its pixel')
+    l.unlock_and_destroy(); w.look('open'); w.note('locked', w.ask(type='locked')); pictures()
+    l = c.locks.lock(); _panes(w, c, l); w.look('again, with another scale'); pictures()
+lock_two.flags = ('--outputs', '2')
+
+
+def lock_errors(w):
+    """Every rule a locker can break; the session stays shut each time."""
+    _known_lock(w)
+    def attempt(name, f):
+        c = _locker(w, name); l = c.locks.lock(); s = c.compositor.create_surface(); p = l.get_lock_surface(s, c.outs[0]); c.sync()
+        serial, width, height = c.last.get((p.label, 'configure'), (0, 1, 1))
+        try: f(c, l, s, p, serial, width, height)
+        except Exception as e: c.log.append(str(type(e)))
+        _state(w, name); c.sock.close(); w.clients.remove(c); time.sleep(.05)
+    fill = lambda c, s, w, h: (s.attach(c.buffer(w, h, 0xff00ff00), 0, 0), s.commit())
+    attempt('destroy while locked', lambda c, l, s, p, n, w_, h: (p.ack_configure(n), fill(c, s, w_, h), c.sync(), w.still(), l.destroy()))
+    attempt('commit before ack', lambda c, l, s, p, n, w_, h: s.commit())
+    attempt('buffer before ack', lambda c, l, s, p, n, w_, h: fill(c, s, w_, h))
+    attempt('another size', lambda c, l, s, p, n, w_, h: (p.ack_configure(n), fill(c, s, 10, 10)))
+    attempt('nothing', lambda c, l, s, p, n, w_, h: (p.ack_configure(n), fill(c, s, w_, h), c.sync(), w.still(), s.attach(None, 0, 0), s.commit()))
+    attempt('no such serial', lambda c, l, s, p, n, w_, h: p.ack_configure(n + 1000))
+    attempt('two on an output', lambda c, l, s, p, n, w_, h: l.get_lock_surface(c.compositor.create_surface(), c.outs[0]))
+    attempt('a role twice', lambda c, l, s, p, n, w_, h: l.get_lock_surface(s, c.outs[0]))
+    attempt('with a buffer', lambda c, l, s, p, n, w_, h: (lambda t: (fill(c, t, 9, 9), l.get_lock_surface(t, c.outs[0])))(c.compositor.create_surface()))
+    attempt('a scaled buffer', lambda c, l, s, p, n, w_, h: (p.ack_configure(n), s.set_buffer_scale(2), fill(c, s, w_ * 2, h * 2)))
+    attempt('ack twice', lambda c, l, s, p, n, w_, h: (p.ack_configure(n), p.ack_configure(n)))
+    attempt('a role of a window', lambda c, l, s, p, n, w_, h: c.bind('xdg_wm_base').get_xdg_surface(s).get_toplevel())
+    c = _locker(w, 'too early'); l = c.locks.lock(); l.unlock_and_destroy(); _state(w, 'unlock at once')
+
+
+def lock_events(w):
+    """What the control socket says, and captures of a locked session."""
+    import socket as so
+    _known_lock(w)
+    x = so.socket(so.AF_UNIX); x.connect(w.dir + '/s'); f = x.makefile('rw'); f.write(json.dumps({'type': 'subscribe', 'events': ['lock']}) + '\n'); f.flush()
+    a = w.client('app'); a.window('one'); c = _locker(w, 'locker'); l = c.locks.lock(); w.still(); _panes(w, c, l); w.still()
+    w.note('window', w.ask(type='focused_window') if False else ''); l.unlock_and_destroy(); w.still()
+    m = c.locks.lock(); w.still(); c.sock.close(); w.clients.remove(c); time.sleep(.1)
+    d = _locker(w, 'next'); k = d.locks.lock(); w.still(); d.sync(); k.unlock_and_destroy(); d.sync(); w.still(); w.look('end')
+    x.settimeout(.5)
+    try:
+        while True: w.note('event', f.readline().strip())
+    except Exception: pass

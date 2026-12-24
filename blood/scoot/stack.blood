@@ -25,7 +25,7 @@ pub struct Root {
 }
 
 @derive(Copy, Eq, Show)
-pub enum RootKind { Window, Layer, Popup, Ring, ActiveRing }
+pub enum RootKind { Window, Layer, Popup, Ring, ActiveRing, Pane }
 
 /// The bounds of a surface and all under it, in its own coordinates. No
 /// deeper than `MAX_DEPTH`.
@@ -72,6 +72,11 @@ priv fn measure(mut w: World) {
 /// Puts down what is on the outputs, bottom to top.
 priv fn restack(mut w: World) {
     w.stack.clear()
+    if w.guard.is_shut() {
+        w.stack_panes()
+        tell_entered(mut w)
+        return
+    }
     for level in 0u32..2 { stack_layers(mut w, level) }
     // Rings lie under all tiled windows, each floating one's just under it.
     for p in 0..w.arrangement.placements.len() { if !w.arrangement.placements[p].floating { stack_ring(mut w, p) } }
@@ -103,7 +108,7 @@ priv fn stack_layers(mut w: World, level: u32) {
     for i in 0..w.layers.len() {
         if !(w.layers[i].phase is .Shown) || w.layers[i].now.level != level { continue }
         // A window that covers the output hides its bars.
-        if level == 2 && w.is_covered(w.layers[i].output) { continue }
+        if level == 2 && w.is_filled(w.layers[i].output) { continue }
         let l: view Layer = w.layers[i]
         let root = Root { spot: Spot { client: l.client, surface: l.surface }, shell: l.id, on_layer: true, output: l.output, kind: .Layer, x: l.place.x0, y: l.place.y0 }
         w.stack.push(root)
@@ -132,6 +137,8 @@ priv fn tell_entered(mut w: World) {
             let on = if w.clients[c].surfaces[s].seen == w.stackings { w.clients[c].surfaces[s].sighted } else { 0 }
             let was = w.clients[c].surfaces[s].entered
             if on == was { continue }
+            // What the lock hides has not gone anywhere.
+            if on == 0 && w.guard.is_shut() && w.output_at(was) is .Some(_) && !w.in_pane(c.to_u32(), s.to_u32()) { continue }
             w.clients[c].surfaces[s].entered = on
             if on != 0 && w.output_at(on) is .Some(o) { w.tell_scale(c.to_u32(), s.to_u32(), w.outputs[o].scale) }
             // It may have waited, unseen, for a frame.
@@ -226,6 +233,7 @@ pub fn World.settle(mut w: World) {
     // Learning a window's size can move the others, which are then told
     // theirs; what they answer is another batch's.
     if w.moved {
+        w.arrange_panes()
         arrange_layers(mut w)
         measure(mut w)
     }
@@ -261,7 +269,8 @@ pub fn World.presented(mut w: World, time: u32) {
     let kept: u64 = 0
     for i in 0..w.waiting.len() {
         let spot = w.waiting[i]
-        let on = w.is_lit(w.clients[spot.client].surfaces[spot.surface].entered) || w.seat.cursor is .Surface { spot: own, .. } && own == spot
+        let hidden = w.guard.is_shut() && w.clients[spot.client].surfaces[spot.surface].seen != w.stackings
+        let on = !hidden && w.is_lit(w.clients[spot.client].surfaces[spot.surface].entered) || w.seat.cursor is .Surface { spot: own, .. } && own == spot
         if !on {
             w.waiting[kept] = spot
             kept += 1

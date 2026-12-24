@@ -24,7 +24,7 @@ pub struct Buffer {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor, Icon, Composer }
+pub enum Role { Bare, Toplevel, Popup, Subsurface, Layer, Cursor, Icon, Composer, Lock }
 
 /// The part of a buffer a viewport shows, in 256ths of a surface pixel.
 @derive(Copy, Eq)
@@ -180,7 +180,7 @@ pub struct World {
     /// Those that went, and the names workspaces from there go by.
     gone: Vec<Gone> = []
     origins: Vec<(u64, str)> = []
-    /// Who watches outputs on the control socket is to hear this.
+    /// Who watches outputs or the lock on the control socket is to hear this.
     pub tidings: Vec<ipc.Response> = []
     pub look: Look = Look {}
     priv rules: scoot.rules.Rules = scoot.rules.Rules {}
@@ -189,6 +189,9 @@ pub struct World {
     pub windows: Vec<Window> = []
     pub popups: Vec<Popup> = []
     pub layers: Vec<Layer> = []
+    /// The locker's surfaces.
+    pub panes: Vec<Pane> = []
+    pub guard: scoot.guard.Guard = scoot.guard.Guard.new()
     pub layout: scoot_core.World
     pub arrangement: scoot_core.Arrangement = scoot_core.Arrangement {}
     priv scratch: scoot_core.Scratch
@@ -302,6 +305,8 @@ pub fn World.part(mut w: World, c: u32) {
     }
     w.popups.retain { p => p.client != c }
     w.layers.retain { l => l.client != c }
+    w.panes.retain { p => p.client != c }
+    if w.guard.keeper is .Some(k) && k.client == c { w.lose_keeper(k) }
     if w.layer_at(w.seat.clicked) is .None { w.seat.clicked = 0 }
     w.waiting.retain { s => s.client != c }
     // The pointer may move before the world settles.

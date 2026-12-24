@@ -224,7 +224,7 @@ pub fn World.exclusive_layer(w: World) -> Option<u64> {
 
 priv fn exclusive_on(w: World, o: u64) -> Option<u64> {
     let id = w.outputs[o].id
-    let lowest: u32 = if w.is_covered(id) { 3 } else { 2 }
+    let lowest: u32 = if w.is_filled(id) { 3 } else { 2 }
     let level: u32 = 3
     while level >= lowest {
         let i = w.layers.len()

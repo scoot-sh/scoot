@@ -62,6 +62,13 @@ pub struct Server {
     priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()
     /// The locker started last, and when.
     priv locker: Option<(i32, u64)> = .None
+    /// The lock's changes that were seen to; see `mind_lock`.
+    priv lock_turns: u64 = 0
+    /// The screen will say when it shows a frame with nothing of the session.
+    priv veiled: bool = false
+    /// Outputs that go off once the session is locked, or then.
+    priv dark: Vec<u64> = []
+    priv dark_until: u64 = 0
     pub quit: bool = false
     /// The window it is drawn in, when there is one.
     pub nested: Option<scoot.nested.Nested> = .None
@@ -128,6 +135,10 @@ pub enum Source {
     Rest
     /// The pointer hides, and someone is to see that.
     Hide
+    /// The locker has waited long enough to hear that the session is locked.
+    Lock
+    /// The outputs that wait for the lock go off without it.
+    Dark
     /// Commands that end are let go of now and then.
     Reap
 }
@@ -139,7 +150,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
-    if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(.Output, x) } }
+    if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(if x is .LockChanged { .. } { .Lock } else { .Output }, x) } }
     s.desk.tell(s.world)
     let now = std.perf.now_ns()
     s.watch(mut turn, stop, now)
@@ -157,9 +168,10 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Reap => {}
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap => {}
         }
     }
+    s.mind_lock()
     if hosted { s.hear_host() }
     if s.tty is .Some(_) { s.touch(ready) }
     while turn.due(std.perf.now_ns()) is .Some(who) {
@@ -167,7 +179,10 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Reap => reap(mut s.children)
             .Repeat => s.go_on()
             .Cycle => s.ring_cycle()
-            .Rest => s.world.rest()
+            .Rest => {
+                s.world.rest()
+                if std.mem.replace(mut s.world.idle.calls, false) { s.lock() catch { Refused { .. } => {} } }
+            }
             _ => {}
         }
     }
@@ -176,6 +191,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.mind_cycle()
     s.serve()
     s.tick()
+    s.mind_guard()
     s.tell_host()
     stopped
 }
@@ -199,6 +215,8 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     if s.cycle.due is .Some(at) { turn.wake(.Cycle, at) }
     if s.world.rests() is .Some(at) { turn.wake(.Rest, at) }
     if s.world.hides(s.tty is .Some(_)) is .Some(at) { turn.wake(.Hide, at) }
+    if s.world.guard.due() is .Some(at) { turn.wake(.Lock, at) }
+    if s.dark.len() > 0 { turn.wake(.Dark, std.num.min(s.dark_until, now + 100_000_000)) }
     if s.children.len() > 0 { turn.wake(.Reap, now + 1_000_000_000) }
 }
 

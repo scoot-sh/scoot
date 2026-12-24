@@ -113,7 +113,7 @@ priv fn Server.take_options(mut s: Server, move o: scoot.options.Options) -> Rep
     } else { let _ = r.did(o.scope != was.scope, "switcher.scope") }
     let _ = r.did(o.switcher != was.switcher, "switcher.command")
     let _ = r.did(o.lock != was.lock, "lock.command")
-    let _ = r.did(o.idle != was.idle, "lock.idle_timeout")
+    if r.did(o.idle != was.idle, "lock.idle_timeout") { s.world.lock_after(o.idle) }
     if o.shortcuts != was.shortcuts || o.bad_shortcuts != was.bad_shortcuts {
         r.applied.push("global_shortcuts")
         for x in o.shortcuts { let _ = s.shortcuts.bind(x.app, x.name, grab_of(x.keys)) }
@@ -157,10 +157,13 @@ fn Server.config_grab(s: Server, app: str, name: str) -> Option<scoot.shortcut.G
 priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: scoot.options.Options, mut r: Report) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     let before = was.autostart.clone()
     let (kept, late): (Vec<ipc.Action>, Vec<str>) = ([], [])
-    let ran = false
+    let (ran, shut) = (false, false)
     for a in o.autostart {
         if before.find_index({ x => x == a }) is .Some(i) {
             let _ = before.try_remove(i)
+        } else if s.world.guard.is_shut() {
+            shut = true
+            continue
         } else if a is .Spawn { command } {
             let why = s.start(command)
             if !why.is_empty() { late.push("autostart.commands (${scoot.bind.written(a)} failed to start; still pending, retried on the next reload)"); continue }
@@ -169,6 +172,11 @@ priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: 
         kept.push(a.clone())
     }
     let _ = r.did(ran, "autostart.commands")
+    if shut || s.world.guard.is_shut() {
+        if shut { r.refused.push("autostart.commands (skipped while locked: pending entries are decided on the first unlocked reload)") }
+        o.autostart = was.autostart.clone()
+        return
+    }
     for x in late { r.refused.push(x.clone()) }
     o.autostart = kept
 }

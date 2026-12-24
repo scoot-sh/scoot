@@ -66,6 +66,7 @@ priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64
         return true
     }
     if s.binds.find(mods, .Key { symbol }) is .Some(i) {
+        if !s.may_fire(i) { return false }
         let (action, repeat) = (s.binds.at(i).action.clone(), s.binds.at(i).repeat)
         s.hands.kept.push(key)
         s.perform(action, mods)
@@ -73,11 +74,23 @@ priv fn Server.grabbed(mut s: Server, key: u32, symbol: u32, mods: u32, now: u64
         if goes_on { s.hands.again = .Some(Again { key, action, due: now + DELAY_NS }) }
         return true
     }
+    if s.world.guard.is_shut() { return false }
     let .Some(i) = s.shortcuts.hit(mods, symbol) else { return false }
     let (app, name) = s.shortcuts.named(i)
     s.desk.publish(.GlobalShortcut, .ShortcutActivated(ipc.ShortcutEvent { app_id: app.clone(), shortcut_id: name.clone(), timestamp_ms: millis(now) }))
     s.hands.taken.push(Taken { key, app, name })
     true
+}
+
+/// Behind a lock only commands that say so are run, and another locker once
+/// the first is gone. All other keys are the locker's.
+priv fn Server.may_fire(s: Server, i: u64) -> bool {
+    if !s.world.guard.is_shut() { return true }
+    match s.binds.at(i).action {
+        .Spawn { .. } => s.binds.at(i).when_locked
+        .Lock => s.world.guard.is_abandoned()
+        _ => false
+    }
 }
 
 /// Does what a binding says; nobody waits for the answer, so a failure is
@@ -133,6 +146,7 @@ priv fn Server.bound_scroll(mut s: Server, axis: u64, by: f64, clicks: i64, now:
     let toward: scoot.bind.Toward = if axis == 0 { if forth { .Right } else { .Left } } else if forth { .Down } else { .Up }
     let mods = s.keyboard.held()
     let .Some(i) = s.binds.find(mods, .Scroll { toward }) else { s.hands.steps.rest(axis); return false }
+    if !s.may_fire(i) { return false }
     let action = s.binds.at(i).action.clone()
     let once = !scoot.bind.repeats(action)
     let n = if clicks != 0 { s.hands.steps.turn(axis, clicks.to_f64(), true, 120.0, once, now) } else { s.hands.steps.turn(axis, by, false, s.options.step, once, now) }
@@ -233,20 +247,6 @@ priv fn Server.call_artist(mut s: Server, now: u64) needs { std.os.Libc, std.sys
 }
 
 // What only scoot itself can do.
-
-/// Starts the locker, unless one is still starting.
-fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
-    let now = std.perf.now_ns()
-    reap(mut s.children)
-    if s.locker is .Some((pid, since)) && now - since < 10_000_000_000 && s.children.any({ c => c.pid == pid }) { return }
-    let command = s.options.lock.clone()
-    let why = s.start(command)
-    if !why.is_empty() {
-        std.sys.Stdio.eprintln("scoot: ${why}")
-        fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
-    }
-    s.locker = .Some((s.children[s.children.len() - 1].pid, now))
-}
 
 const GUIDE: str = "scoot msg binds | if command -v less >/dev/null 2>&1; then less; else cat; printf '%s' 'press Enter to close: '; read _ < /dev/tty; fi"
 

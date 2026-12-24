@@ -287,6 +287,12 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             let _ = scoot.zwp_input_method_keyboard_grab_v2.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
             w.drop_grab(c, id)
         }
+        .ExtSessionLockManagerV1 => match scoot.ext_session_lock_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .Lock { id: new } => w.lock(c, new, v)
+            .Destroy => w.retire(c, id)
+        }
+        .ExtSessionLockV1 => w.lock_request(c, id, scoot.ext_session_lock_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ExtSessionLockSurfaceV1 => w.pane_request(c, id, s, scoot.ext_session_lock_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         // Never made: we announce nothing that has them.
         .ExtForeignToplevelImageCaptureSourceManagerV1 | .WlCallback | .WlTouch | .WlShell | .WlShellSurface | .WlFixes | .ZwpTabletToolV2 | .ZwpTabletV2 | .ZwpTabletPadV2 | .ZwpTabletPadGroupV2 | .ZwpTabletPadRingV2 | .ZwpTabletPadStripV2 | .ZwpTabletPadDialV2 => fail scoot.wire.Bad.NoSuchRequest
     }

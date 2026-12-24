@@ -120,10 +120,11 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
 /// Who should have the keyboard: a layer surface that insists, an open menu,
 /// a layer surface that was clicked, or the window in focus.
 priv fn keyboard_owner(w: World) -> Spot {
+    if w.guard.is_shut() { return w.pane_owner() }
     if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     if w.menu() is .Some(i) && w.popups[i].phase is .Shown { return Spot { client: w.popups[i].client, surface: w.popups[i].surface } }
     if w.seat.clicked != 0 && w.layer_at(w.seat.clicked) is .Some(i) {
-        let hidden = w.layers[i].now.level == 2 && w.is_covered(w.layers[i].output)
+        let hidden = w.layers[i].now.level == 2 && w.is_filled(w.layers[i].output)
         if w.layers[i].phase is .Shown && !hidden { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     }
     if w.focused() is .Some(i) && !(w.windows[i].phase is .New) { return Spot { client: w.windows[i].client, surface: w.windows[i].surface } }
@@ -154,7 +155,7 @@ pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
 pub fn World.set_mods(mut w: World, m: [u32; 4]) {
     if m == w.seat.mods { return }
     w.seat.mods = m
-    if w.ime.grab != 0 { w.grab_mods(w.ime.client, w.ime.grab) } else { w.say_mods() }
+    if w.ime.grab != 0 && !w.guard.is_shut() { w.grab_mods(w.ime.client, w.ime.grab) } else { w.say_mods() }
 }
 
 /// Tells the client with the keyboard.
@@ -196,7 +197,7 @@ priv fn enter_pointer(mut w: World, c: u32, id: u32, serial: u32) {
 priv fn aim(mut w: World) -> Spot {
     let .Some(h) = w.under(w.seat.x, w.seat.y, .All) else { return Spot {} }
     // With a menu up only its client has the pointer.
-    if w.menu() is .Some(i) && h.spot.client != w.popups[i].client { return Spot {} }
+    if !w.guard.is_shut() && w.menu() is .Some(i) && h.spot.client != w.popups[i].client { return Spot {} }
     w.seat.origin_x = h.x.to_f64()
     w.seat.origin_y = h.y.to_f64()
     h.spot
@@ -235,6 +236,8 @@ priv fn refocus_pointer(mut w: World) -> bool {
 /// Puts the pointer at a place, in logical pixels.
 pub fn World.point(mut w: World, time: u32, x: f64, y: f64) {
     w.stir()
+    // The locker's keyboard may go to where the pointer is now.
+    if w.guard.state is .Closing { w.moved = true }
     w.seat.x = x
     w.seat.y = y
     w.hold_pointer()
@@ -278,6 +281,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
 /// The first button going down gives what is under it the keyboard, and
 /// closes a menu it is outside of.
 priv fn click(mut w: World) {
+    if w.guard.is_shut() { return }
     let hit = w.under(w.seat.x, w.seat.y, .All)
     if w.menu() is .Some(i) {
         if hit is .Some(h) && h.spot.client == w.popups[i].client && h.popup { return }

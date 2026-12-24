@@ -160,6 +160,14 @@ pub fn World.stop_drag(mut w: World) {
     w.seat.drag = .Some(Drag { client: NONE })
 }
 
+/// The session locks: nothing is dragged behind that.
+fn World.end_drag(mut w: World) {
+    let .Some(d) = w.seat.drag else { return }
+    let _ = leave_drag(mut w, d)
+    w.cancel(d.from)
+    w.seat.drag = .None
+}
+
 /// The button was let go.
 pub fn World.drop_drag(mut w: World) {
     let .Some(d) = w.seat.drag else { return }

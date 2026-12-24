@@ -13,6 +13,8 @@ struct Play {
     /// Nobody touches the cables.
     fixed: bool = false
     broken: str = ""
+    /// The session was locked after the last step.
+    shut: bool = false
     /// Whether clients say all that they changed.
     honest: bool = false
 }
@@ -100,6 +102,11 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
             let n = w.clients[g.c].surfaces[s].asked.len()
             if n == 0 { .None } else { .Some(w.clients[g.c].surfaces[s].asked[t.pick(n)].serial) }
         }
+        (.ExtSessionLockSurfaceV1, 1) => {
+            if s == NONE { return .None }
+            let n = w.clients[g.c].surfaces[s].asked.len()
+            if n == 0 { .None } else { .Some(w.clients[g.c].surfaces[s].asked[t.pick(n)].serial) }
+        }
         (.XdgPopup, 1) => .Some(w.clients[g.c].recent[t.pick(3)])
         (.WlShm, 0) => .Some(48_000)
         (.WlShmPool, 2) => .Some(w.clients[g.c].pools[s].size.to_u32() + t.pick(2).to_u32() * 4096)
@@ -131,7 +138,8 @@ priv fn some_screen(g: Guest, mut t: std.Tape) -> u32 {
 priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
     let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
     let surfaces = g.ids(.WlSurface)
-    match t.pick(24) {
+    match t.pick(26) {
+        24 | 25 => usual_locking(mut p, mut g, mut t)
         23 => {
             // Binds an output, or lets go of one, or goes where one is.
             let (screens, tops) = (g.ids(.WlOutput), g.ids(.XdgToplevel))
@@ -327,6 +335,10 @@ priv fn outside(mut p: Play, mut t: std.Tape) {
     // A frame is drawn, now and then.
     if t.pick(3) == 0 { p.w.settle(); expose(mut p.w, t.pick(5) + 1, Extent { w: 8 + t.pick(2).to_i64(), h: 8 }) }
     if p.w.rests() is .Some(at) && at <= p.w.idle.now { p.w.rest() }
+    if t.pick(3) == 0 { p.w.settle(); p.w.covered() }
+    if t.pick(3) == 0 { p.w.guard.shown() }
+    if t.pick(100) == 0 { p.w.idle.now += scoot.guard.PATIENCE_NS }
+    p.w.mind_guard()
     match t.pick(14) {
         12 | 13 => if !p.fixed { replug(mut p, mut t) }
         0 | 1 | 2 => {
@@ -391,6 +403,11 @@ priv fn action(mut t: std.Tape, most: u64) -> scoot_core.Action {
 /// Everything there is to check after a step; empty when all is well.
 priv fn judged(mut p: Play) -> str {
     let why = if p.broken.is_empty() { fault(p.w) } else { p.broken.clone() }
+    // Only a client that was told it holds the lock opens it, by asking.
+    let asked = false
+    for i in 0..p.guests.len() { if std.mem.replace(mut p.guests[i].opened, false) { asked = true } }
+    if p.shut && !p.w.guard.is_shut() && !asked { return "the session opened by itself" }
+    p.shut = p.w.guard.is_shut()
     if !why.is_empty() { return why }
     for i in 0..p.guests.len() {
         why = p.guests[i].hear(mut p.w)
@@ -451,7 +468,7 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
     for g in p.guests { p.w.part(g.c) }
     p.w.settle()
     if p.w.picks != [Pick {}; 2] || p.w.seat.drag is .Some(_) { dbg("a clipboard stayed behind"); return false }
-    let kept = p.w.windows.len() + p.w.popups.len() + p.w.layers.len() + p.w.stack.len() + p.w.waiting.len()
+    let kept = p.w.windows.len() + p.w.popups.len() + p.w.layers.len() + p.w.panes.len() + p.w.stack.len() + p.w.waiting.len()
     if kept > 0 || p.w.pools > 0 || p.w.seat.keyboard.is_some() || p.w.seat.pointer.is_some() { dbg("something stayed behind"); return false }
     let closed: u64 = 0
     for fd in p.w.closing { if fd > 0 { closed += 1 } }

@@ -36,6 +36,10 @@ pub struct Guest {
     /// Input methods that are on, and the keys down under a grab.
     typing: Vec<u32> = []
     held: Vec<u32> = []
+    /// Locks it was told it holds, and whether it has opened one of those
+    /// since last asked.
+    locked: Vec<u32> = []
+    opened: bool = false
     /// The outputs there are, by the registry, and what it knows of those it
     /// bound.
     plugged: Vec<(u32, u32)> = []
@@ -101,6 +105,7 @@ fn Guest.make(mut g: Guest, id: u32, kind: scoot.wire.Kind, version: u32) {
 fn Guest.note(mut g: Guest, w: World, object: u32, opcode: u32, body: [u8]) {
     let of = g.object(object)
     let .Some(shape) = scoot.ask.shape(of.kind, opcode) else { return }
+    if of.kind is .ExtSessionLockV1 && opcode == 2 && g.locked.contains(object) { g.opened = true }
     if of.kind is .WlRegistry {
         let name = word(body, 0)
         // Who has not heard yet may ask for what has just gone.
@@ -134,6 +139,7 @@ fn Guest.drop(mut g: Guest, id: u32) {
     g.inside.retain { x => x.0 != id && x.1 != id }
     g.shown.retain { x => x.0 != id && x.1 != id }
     g.told.retain { x => x.0 != id }
+    without(mut g.locked, id)
     g.spaces.retain { x => x.id != id }
     g.tops.retain { x => x.id != id }
     g.clips.retain { x => x.0 != id }
@@ -270,6 +276,7 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             g.plugged.retain { k => k != (object, x[0]) }
         }
         (.WlOutput, _) => {
+            if g.is_spent(object) { return "" }
             let .Some(i) = g.screens.find_index({ k => k.id == object }) else { return "an output it does not know" }
             if opcode == 0 { g.screens[i].x = x[0].to_i32().to_i64(); g.screens[i].y = x[1].to_i32().to_i64() }
             if opcode == 1 { g.screens[i].w = x[1].to_i64(); g.screens[i].h = x[2].to_i64() }
@@ -297,6 +304,8 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { if g.is_spent(if kind is .ZwpTextInputV3 { x[0] } else { x[1] }) { return "" }; return "out of where it was not" }
             g.inside.retain { k => k.0 != object }
         }
+        (.ExtSessionLockV1, 0) => { if !put(mut g.locked, object, true) { return "locked twice" } }
+        (.ExtSessionLockV1, _) => if g.locked.contains(object) { return "a lock that ended while it held" }
         (.ZwpInputMethodV2, 0) => {
             // Again for the one that is on already: all is new.
             if !g.typing.contains(object) { g.typing.push(object) }
@@ -427,6 +436,7 @@ pub const ALBUM: u32 = 26
 pub const CAMERA: u32 = 27
 pub const TEXTS: u32 = 28
 pub const TYPIST: u32 = 29
+pub const LOCKS: u32 = 30
 pub const KEYBOARD: u32 = REGISTRY + GLOBALS + 1
 pub const POINTER: u32 = KEYBOARD + 1
 pub const POOL: u32 = KEYBOARD + 2

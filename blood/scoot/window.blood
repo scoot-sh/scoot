@@ -210,7 +210,7 @@ priv fn rename(mut w: World, i: u64) {
 
 /// The window with the keyboard goes to the output it wants to cover.
 fn World.go_to(mut w: World, i: u64, output: scoot.wire.Ref) {
-    if output.id == 0 || w.output_at(output.slot.to_u64()) is .None { return }
+    if w.guard.is_shut() || output.id == 0 || w.output_at(output.slot.to_u64()) is .None { return }
     let to = core_id(output.slot.to_u64())
     if w.layout.focused_window() != .Some(scoot_core.WindowId { n: w.windows[i].id }) || w.layout.focused_output() == .Some(to) { return }
     let _ = w.layout.handle_action(.MoveFocusedWindowToOutput(to))
@@ -245,12 +245,13 @@ priv fn is_early(x: Surface) -> bool { x.pending.brings() != NONE && x.acked is 
 /// Whether the shells let a commit of `s` through.
 pub fn World.shell_allows(mut w: World, c: u32, s: u32) -> bool {
     let xdg = w.clients[c].surfaces[s].xdg
-    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && is_early(w.clients[c].surfaces[s]) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) }
+    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && is_early(w.clients[c].surfaces[s]) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) } else if w.clients[c].surfaces[s].role is .Lock { w.pane_allows(c, s) }
     !w.clients[c].failed
 }
 
 /// The shell's part of a commit that has just taken effect.
 pub fn World.shell_commit(mut w: World, c: u32, s: u32) {
+    if w.clients[c].surfaces[s].role is .Lock { w.pane_commit(c, s); return }
     if w.clients[c].surfaces[s].shell == 0 { return }
     if w.clients[c].surfaces[s].next_geometry != w.clients[c].surfaces[s].geometry {
         w.clients[c].surfaces[s].geometry = w.clients[c].surfaces[s].next_geometry

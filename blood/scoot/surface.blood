@@ -280,6 +280,10 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     // Its client knows that it is gone.
     if w.seat.keyboard == spot { w.leave_inputs(c, false) }
     if w.ime.popup == spot { w.ime.popup = Spot {} }
+    if w.pane_of(c, s) is .Some(i) {
+        w.clients[c].table.set_slot(w.panes[i].object, NONE)
+        let _ = w.panes.try_remove(i)
+    }
     w.seat.forget(spot)
     w.moved = true
 }

@@ -1,7 +1,7 @@
 /// What a client finds when it connects.
 namespace scoot.world
 
-const GLOBALS: u32 = 27
+const GLOBALS: u32 = 28
 /// The first output's number; others come after all else.
 const FIRST_OUTPUT: u32 = 15
 
@@ -33,7 +33,8 @@ priv fn global(i: u32) -> (str, u32, scoot.wire.Kind) {
         24 => ("ext_output_image_capture_source_manager_v1", 1, .ExtOutputImageCaptureSourceManagerV1)
         25 => ("ext_image_copy_capture_manager_v1", 1, .ExtImageCopyCaptureManagerV1)
         26 => ("zwp_text_input_manager_v3", 1, .ZwpTextInputManagerV3)
-        _ => ("zwp_input_method_manager_v2", 1, .ZwpInputMethodManagerV2)
+        27 => ("zwp_input_method_manager_v2", 1, .ZwpInputMethodManagerV2)
+        _ => ("ext_session_lock_manager_v1", 1, .ExtSessionLockManagerV1)
     }
 }
 
