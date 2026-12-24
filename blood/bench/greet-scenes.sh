@@ -8,9 +8,9 @@ set -u
 [ -e /run/dbus/system_bus_socket ] && mount -t tmpfs none /run/dbus
 [ ! -e /run/dbus/system_bus_socket ] || { echo "cannot hide the real bus: not going on" >&2; exit 9; }
 cd "$(dirname "$0")"; . ./lock-session.sh; HERE=$PWD
-# The helpers, built here when they are missing. A build ends in one rename, so
-# that several of these scripts may start at once.
-helper() { [ -x ../.blood/$1 ] || { (cd $1 && blood build --release -o ../../.blood/$1.$$) > /dev/null && mv ../.blood/$1.$$ ../.blood/$1; } || { echo "cannot build $1: not going on" >&2; exit 9; }; realpath ../.blood/$1; }
+# The helpers, built here when they are missing, one at a time: several of these
+# scripts may start at once, and a later build of one store ends the earlier.
+helper() { [ -x ../.blood/$1 ] || (flock 9; [ -x ../.blood/$1 ] || { (cd $1 && blood build --release -o ../../.blood/$1.$$) > /dev/null && mv ../.blood/$1.$$ ../.blood/$1; }) 9> ../.blood/helpers.lock || { echo "cannot build $1: not going on" >&2; exit 9; }; realpath ../.blood/$1; }
 mkdir -p ../.blood; PROBE=${PROBE:-$(helper dbus-probe)} && EARS=${EARS:-$(helper a11y-probe)} && [ -x "$PROBE" ] && [ -x "$EARS" ] || { echo "a helper is missing: not going on" >&2; exit 9; }
 P=$(realpath $1); D=$2; shift 2; mkdir -p $D; D=$(realpath $D)
 snap() { shot $D/$SCENE-$1.png "${@:2}"; }
@@ -109,6 +109,16 @@ thinks() { step "${P1}pause\t1200\n" thinks; }
 # Fonts only fontconfig knows of, and none at all: the screen comes up without text.
 fontless() { grep -v font-file $T/etc/greet.toml > $T/x; mv $T/x $T/etc/greet.toml; export FONTCONFIG_FILE=$T/fonts.conf XDG_DATA_HOME=$T/none; printf '<fontconfig><dir>%s</dir></fontconfig>\n' "$1" > $T/fonts.conf; pam "$P1"; greetd; start; snap $2; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
 fonts() { begin; fontless "$(dirname $FONT)" found; begin; fontless $T/none missing; }
+# The look's own font and the clock's: folders with files of their own names.
+JET=${JET:-/nix/store/jr5nxaizb6lgcfjp8v6324p82nvjyxxm-jetbrains-mono-2.304/share/fonts/truetype}
+lettered() { local name=$1; shift; begin ${SIZE:-1280 800}; [ -z "${SCALE:-}" ] || m output-scale 1 $SCALE > /dev/null; local F=$T/data/fonts; mkdir -p $F/a $F/b
+  cp $FONT $F/a/Words.ttf; cp $JET/JetBrainsMono-Regular.ttf $F/b/Big-Regular.ttf; cp $JET/JetBrainsMono-Light.ttf $F/b/Big-Light.ttf; cp "$JET/JetBrainsMono[wght].ttf" "$F/b/Vary[wght].ttf"; cp $JET/JetBrainsMono-Regular.ttf $F/a/Part-Regular.ttf; cp $JET/JetBrainsMono-Bold.ttf $F/b/Part-Bold.ttf; echo no > $F/a/Broken.ttf
+  sed -i "s,^font-file.*,," $T/etc/greet.toml; for l in "$@"; do printf '%s\n' "${l//@/$F}" >> $T/etc/greet.toml; done
+  export FONTCONFIG_FILE=$T/none XDG_DATA_HOME=$T/none; pam "$P1"; greetd; start; snap $name; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
+letters() { lettered plain 'font = "Words"'; lettered static 'font = "Words"' 'display-font = "Big"'; lettered vary 'font = "Words"' 'display-font = "Vary"'; lettered part 'font = "Part"' 'display-font = "Words"'
+  lettered nowhere 'font = "Words"' 'display-font = "Nowhere"'; lettered broken 'font = "Words"' 'display-font = "Broken"'; lettered lost 'font = "Lost"' 'display-font = "Big"'
+  lettered badfile 'font-file = "@/a/Broken.ttf"' 'font = "Words"' 'display-font = "Big"'; lettered both 'font-file = "@/b/Big-Regular.ttf"' 'font = "Words"' 'display-font = "Vary"'
+  SIZE="1500 900" SCALE=1.5 lettered half 'font = "Words"' 'display-font = "Vary"'; SIZE="1600 1000" SCALE=2 lettered double 'font = "Words"' 'display-font = "Big"'; }
 outputs() { begin 1000 700 3; pam "$P1"; greetd; start; for i in 1 2 3; do snap rest$i --output $i; done; m output-power 1 off > /dev/null; sleep .6; for i in 2 3; do snap dark$i --output $i; done; say hush; sleep .3; snap typed --output 2; m output-power 1 on > /dev/null; sleep .6; for i in 1 2 3; do snap lit$i --output $i; done
   for i in 1 2 3; do m output-power $i off > /dev/null; done; sleep .4; for i in 3 1 2; do m output-power $i on > /dev/null; done; sleep .6; for i in 1 2 3; do snap again$i --output $i; done; say -1; key Return; finish; }
 named() { begin 1000 700 2; set_ 'output = "headless-2"'; pam "$P1"; greetd; start; for i in 1 2; do snap $i --output $i; done; m output-power 2 off > /dev/null; sleep .6; snap away --output 1; say hush-1; key Return; finish; }
@@ -137,5 +147,5 @@ storm() { begin 1280 800 2; perl $HERE/greet-storm.pl $SEED $T; greetd; start
   m output-power all on > /dev/null; sleep .3
   if kill -0 $L 2> /dev/null; then echo "up to the end"; timeout 5 $M msg windows | grep -c '"id"' | sed 's/^/windows /'; kill $L; wait $L 2> /dev/null; echo "ended $?"; else wait $L; echo "left $?"; fi; grep -i "crash\|backtrace\|panic" $T/log && echo CRASHED; grep -c hush $T/log | sed 's/^/secrets /'; cut -c1-300 $T/log; L=; close; kill $G; }
 
-ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader whole hung struck hangups thinks fonts outputs named"
+ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader whole hung struck hangups thinks fonts letters outputs named"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done
