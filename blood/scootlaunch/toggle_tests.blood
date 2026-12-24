@@ -2,8 +2,9 @@ namespace scootlaunch.toggle
 
 test "the second closes the first, and the next has the display to itself" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        std.r#test.with_temp_dir("toggle") { d =>
-            let path = "${d}/scootlaunch-w.sock"
+        std.r#test.with_temp_dir("t") { d =>
+            // Short: `blood test` has a long folder of its own, and a socket's path ends at 107.
+            let path = "${d}/w.sock"
             let .Some(first) = claim(path)? else { assert false; return }
             assert !first.closed()
             assert claim(path)? is .None

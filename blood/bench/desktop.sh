@@ -2,7 +2,8 @@
 # The whole desktop at once, headless and with no settings: the
 # compositor, two terminals, the bar, the wallpaper and the launcher. Leaves a
 # picture of each step and every program's log in OUT. It sees no D-Bus.
-# SCOOT names another compositor to run them in.
+# SCOOT names another compositor to run them in. The bar shows the time: to
+# compare two runs, make them in one minute.
 #   desktop.sh DIR_AND_PREFIX OUT      programs: DIR_AND_PREFIXscoot, ...scootbar, ...
 set -u
 at=$1 out=$2 scoot=${SCOOT:-${1}scoot}
