@@ -1139,9 +1139,82 @@ def storm(seed):
     return run
 
 
+def wild(seed):
+    def run():
+        dice = random.Random(seed)
+        sizes = ["", "", 'mode = "800x600"\n', 'mode = "1024x768"\n', 'mode = "5x5"\n']
+
+        def config():
+            text = moving(dice.choice([0, 80, 400])) if dice.random() < .6 else "[layout]\ngap = " + str(dice.choice([0, 7, 40])) + "\n"
+            for name in ("DP-1", "HDMI-A-1", "eDP-1"):
+                if dice.random() < .6:
+                    text += f'[[outputs]]\nname = "{name}"\nscale = {dice.choice([1, 1.25, 1.5, 2])}\n' + dice.choice(sizes) + dice.choice(["", "", f"position = [{dice.randrange(-3000, 3000)}, {dice.randrange(-900, 900)}]\n"])
+            return text + (f'[lock]\ncommand = ["{os.environ["LOCKER"]}"]\n' if os.environ.get("LOCKER") else "")
+        r = Room(SCOOT, config=config(), connectors=[edp(plugged=dice.random() < .5), dp("1280x720* 1024x768 800x600"), hdmi("1024x768@75* 800x600", plugged=dice.random() < .5)])
+        yield r
+        m, n = r.machine, 0
+        is_locked = lambda: (r.said("locked") or {}).get("locked")
+        for step in range(60):
+            what = dice.randrange(14)
+            c = dice.choice(m.connectors)
+            if what == 0:
+                r.configure(config())
+                r.msg("reload")
+            elif what == 1 and r.outputs():
+                r.msg("output-scale", dice.choice(r.outputs())["id"], dice.choice(["0.5", "1", "1.3", "2", "4", "reset"]))
+            elif what in (2, 3) and len(r.others) < 6:
+                n += 1
+                r.others.append(r.box("env", "WAYLAND_DISPLAY=wayland-1", "foot", "-a", f"w{n}", "sh", "-c", dice.choice(["exec cat", "while :; do echo $((n+=1)); sleep 0.01; done"])))
+            elif what == 4 and r.others:
+                r.kill(r.others.pop(dice.randrange(len(r.others))))
+            elif what == 5:
+                m.unplug(c.name) if c.plugged else m.plug(c.name)
+            elif what == 6:
+                if m.active:
+                    m.away()
+                    r.until(lambda: not m.owed, "it lets go", 3)
+                else:
+                    m.back()
+            elif what == 7 and os.environ.get("LOCKER") and dice.random() < .4:
+                r.msg("action", "lock")
+            elif what in (8, 9, 10):
+                r.msg("action", *dice.choice([("focus-workspace", "down"), ("focus-workspace", "up"), ("focus-column", "left"), ("move-column", "right"), ("toggle-floating",), ("toggle-fullscreen",), ("toggle-maximize",), ("move-window-to-output-right",), ("focus-output-left",), ("consume-or-expel", "left"), ("cycle-column-width",), ("move-window-to-workspace", "down"), ("switcher", "next"), ("switcher", "commit")]))
+            elif what == 11:
+                r.msg("output-power", dice.choice(["all"] + [o["id"] for o in r.outputs()]), dice.choice(["on", "off"]))
+            elif what == 12:
+                m.feel(dice.choice([800, 801, 801, 802]), 3, (dice.uniform(-300, 300), dice.uniform(-90, 90), 1.0, 0), (3, 0))
+            else:
+                m.move(dice.uniform(-900, 900), dice.uniform(-500, 500))
+                m.click()
+            need(not r.dead(), f"it died at step {step}")
+            time.sleep(dice.choice([0, 0.01, 0.05]))
+        if not m.active:
+            m.back()
+        if not any(c.plugged for c in m.connectors):
+            m.plug("eDP-1")
+        m.feel(802, 3, i=(3, 0))
+        r.msg("output-power", "all", "on")
+        time.sleep(1)
+        print(f"     {n} windows opened, {len(r.windows())} are left on {len(r.outputs())} screens" + (", locked" if is_locked() else ""))
+        if is_locked():
+            # Whoever locked it is no window: the locker is killed, and it stays shut.
+            r.still_pictures(by_name=False)
+            return
+        r.kill_others()
+        time.sleep(1.2)
+        r.still_pictures(by_name=False)
+        r.foot("last")
+        r.still_pictures(by_name=False)
+        lit = [c for c in m.connectors if c.plugged]
+        need(len(r.outputs()) == len(lit), f"{len(r.outputs())} outputs for {len(lit)} screens")
+    run.__doc__ = f"Settings, windows, locks and plugs, by the dice {seed}."
+    return run
+
+
 for n in range(int(os.environ.get("STORMS", 6))):
-    NOT_RUST[f"storm{n}"] = "it has scenes in it that Rust does in another way"
-    SCENES[f"storm{n}"] = storm(n)
+    for kind, make in (("storm", storm), ("wild", wild)):
+        NOT_RUST[f"{kind}{n}"] = "it has scenes in it that Rust does in another way"
+        SCENES[f"{kind}{n}"] = make(n)
 
 
 def play(name):
@@ -1195,7 +1268,7 @@ if __name__ == "__main__":
         print(f"{'FAIL' if why else 'ok  '} {name} {time.monotonic() - since:.1f} s {why}", flush=True)
     if RUST and not words[1:]:
         for name, why in NOT_RUST.items():
-            if not name.startswith("storm"):
+            if not name.startswith(("storm", "wild")):
                 print(f"left out: {name}: {why}")
     print(f"{len(chosen) - bad} of {len(chosen)} scenes")
     sys.exit(bad > 0)
