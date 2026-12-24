@@ -41,7 +41,7 @@ priv fn entry(text: str) -> str {
     let bytes: Vec<u8> = []
     bytes.push_str("[Desktop Entry]\n${text}")
     try {
-        let .Some(s) = session("id", bytes, scootkit.entry.Locale.parse("de_DE"), true)? else { return "hidden" }
+        let .Some(s) = session("id", entry_of(bytes)?, scootkit.entry.Locale.parse("de_DE"), true)? else { return "hidden" }
         "${s.name}|${s.cmd}|${std.text.join(s.env, " ")}"
     } catch { Useless { why } => why.clone() }
 }
@@ -80,7 +80,7 @@ test "the first file with a name is that session, for good or ill" {
         put(root, "a/wayland-sessions/a.desktop", "${ok}A")
         put(root, "a/wayland-sessions/gone.desktop", "[Desktop Entry]\nHidden=true")
         put(root, "a/wayland-sessions/bad.desktop", "Exec=x")
-        put(root, "a/wayland-sessions/try.desktop", "${ok}T\nTryExec=no-such-program")
+        put(root, "a/wayland-sessions/try.desktop", "${ok}T\nTryExec=no-such-program\nDesktopNames=a:b")
         put(root, "a/wayland-sessions/note.txt", "x")
         for id in ["b", "gone", "bad", "try", "c"] { put(root, "b/wayland-sessions/${id}.desktop", "${ok}Second") }
         put(root, "b/wayland-sessions/dir.desktop/x", "")

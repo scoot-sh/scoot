@@ -11,7 +11,7 @@ pub fn is_lockout(text: [u8]) -> bool {
     let from: u64 = 0
     while from < all.len() {
         let end = all.find_byte(from, all.len(), '\n')
-        if fills(text, all[from..end]) { return true }
+        if fills(text, LOCKOUTS[from..end]) { return true }
         from = end + 1
     }
     false
@@ -19,11 +19,13 @@ pub fn is_lockout(text: [u8]) -> bool {
 
 /// Whether `text` has all that `template` has between its conversions, in order.
 /// What stands for them is not looked at.
-priv fn fills(text: [u8], template: [u8]) -> bool {
+priv fn fills(text: [u8], words: str) -> bool {
+    let template: [u8] = words
     let (at, i) = (0u64, 0u64)
     while i < template.len() {
         let end = template.find_byte(i, template.len(), '%')
-        let piece = std.bytes.trim_ascii(template[i..end])
+        // Some languages have a space there that does not break.
+        let piece: [u8] = bare(words[i..end])
         if piece.len() > 0 {
             let found = find(text, at, piece)
             if found == text.len() { return false }

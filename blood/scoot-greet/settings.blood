@@ -53,7 +53,7 @@ priv fn Settings.set(mut s: Settings, key: str, value: toml.Value, mut notes: Ve
         "startup-timeout" => {}
         "output" => if value is .Str { v } && fits(v, MAX_OUTPUT) { s.output = v.clone() } else { notes.push("`output` must be an output's name") }
         "session" => if value is .Str { v } && is_session_name(v) { s.session = v.clone() } else { notes.push("`session` must be a session's name, like \"scoot\"") }
-        "fallback-session" => if value is .Str { v } && fits(v, MAX_COMMAND) && v.trim() != "" { s.fallback = v.trim() } else { notes.push("`fallback-session` must be a command, like \"scoot-session\"") }
+        "fallback-session" => if value is .Str { v } && fits(v, MAX_COMMAND) && bare(v) != "" { s.fallback = bare(v) } else { notes.push("`fallback-session` must be a command, like \"scoot-session\"") }
         "text-scale" => {
             let n = match value { .Int { v } => v.to_f64(), .Float { v } => v, _ => 0.0 }
             if n >= 1.0 && n <= 2.0 { s.text_scale = n } else { notes.push("`text-scale` must be a number from 1 to 2") }

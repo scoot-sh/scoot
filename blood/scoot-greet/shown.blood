@@ -41,3 +41,18 @@ pub fn seen(text: str) -> str {
 
 /// The bytes `c` takes.
 priv fn width(c: u32) -> u64 { if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x1_0000 { 3 } else { 4 } }
+
+/// `text` without the space around it, that of any script: std's `trim` knows
+/// ASCII's only.
+pub fn bare(text: str) -> str {
+    let (from, to, at) = (text.len(), 0u64, 0u64)
+    for c in text.chars() {
+        let end = at + width(c)
+        if !std.text.is_whitespace(c) {
+            if to == 0 { from = at }
+            to = end
+        }
+        at = end
+    }
+    if to == 0 { "" } else { text[from..to].clone() }
+}

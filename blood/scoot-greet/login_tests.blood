@@ -217,6 +217,10 @@ test "damaged frames do no harm" {
     }
 }
 
+test "space of any script goes from both ends, and none from between" {
+    for (raw, want) in [("", ""), (" \t ", ""), ("\u{2009}é b\u{a0}\u{3000}", "é b"), ("x", "x")] { assert bare(raw) == want }
+}
+
 test "words for a terminal hold nothing that cannot be seen" {
     for (raw, want) in [("  Password:\t", "Password:"), ("a\u{1b}[31mb", "a[31mb"), ("\u{202e}abc \u{200b}", "abc"), ("a b\nc", "a bc"), ("", ""), ("x\u{e0041}y", "xy")] { assert seen(raw) == want }
     assert seen("é".repeat(256)) == "é".repeat(256)

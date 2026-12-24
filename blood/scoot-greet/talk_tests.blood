@@ -240,7 +240,7 @@ test "a refusal says how long to wait, and whether another try makes sense" {
 }
 
 test "words of a locked account are known in every language PAM speaks" {
-    for text in ["The account is locked due to 3 failed logins.", "(10 minutes left to unlock)", "Account Temporary Locked (12 seconds left)", "5 のログイン失敗の理由で アカウントはロックされました"] { assert is_lockout(text) }
+    for text in ["The account is locked due to 3 failed logins.", "(10 minutes left to unlock)", "Account Temporary Locked (12 seconds left)", "(POZOSTAłO 7MIN DO ODBLOKOWANIA)", "5 のログイン失敗の理由で アカウントはロックされました"] { assert is_lockout(text) }
     for text in ["", "Password: ", "Place your finger on the reader", "Last login: Tue", "5"] { assert !is_lockout(text) }
     let all: [u8] = LOCKOUTS
     let n: u64 = 0

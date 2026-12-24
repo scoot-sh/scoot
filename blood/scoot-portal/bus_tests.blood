@@ -116,3 +116,28 @@ test "a press goes to every session of its app and to no other" {
     d.pressed("org.a", "x", 5, true, mut out)
     assert out == [Deed.Pressed { session: "/1", id: "x", at: 5, down: true }, Deed.Pressed { session: "/3", id: "x", at: 5, down: true }]
 }
+
+test "a bind whose session is another's by then is refused, and gives back what it had" {
+    let d = Desk {}
+    let out: Vec<Deed> = []
+    let (ann, bob) = (Caller { name: ":1.1", serial: 7 }, Caller { name: ":1.2", serial: 1 })
+    d.called(ann.clone(), .Create { request: "/r", session: "/s", app: "org.a" }, mut out)
+    d.called(ann.clone(), .Bind { request: "/r", session: "/s", wishes: [Wish { id: "x" }] }, mut out)
+    d.opened(mut out)
+    d.called(ann.clone(), .Close { path: "/s" }, mut out)
+    d.called(bob.clone(), .Create { request: "/r", session: "/s", app: "org.a" }, mut out)
+    out.clear()
+    d.rows([Row { app: "org.a", id: "x" }], mut out)
+    assert out == [Deed.Refused { to: ann, why: "no such session" }, Deed.Ask(.Unregister { app: "org.a", id: "x" })]
+}
+
+test "requests that nobody closes are forgotten in the end" {
+    let d = Desk {}
+    let out: Vec<Deed> = []
+    let me = Caller { name: ":1.1", serial: 7 }
+    for i in 0..8193 { d.called(me.clone(), .Create { request: "/r/${i}", session: "/s", app: "org.a" }, mut out) }
+    out.clear()
+    d.called(me.clone(), .Close { path: "/r/0" }, mut out)
+    d.called(me.clone(), .Close { path: "/r/8192" }, mut out)
+    assert out == [Deed.Unknown(me.clone()), Deed.Done(me)]
+}

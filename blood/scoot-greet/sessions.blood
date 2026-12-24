@@ -49,15 +49,18 @@ pub fn data_dirs(value: str) -> Vec<str> {
     if dirs.len() == 0 { ["/usr/local/share", "/usr/share"] } else { dirs }
 }
 
-/// The session an entry describes; none when it says that it is not there.
-/// `listed` is one for people to pick from, which may be kept off the list.
-pub fn session(id: str, bytes: Vec<u8>, locale: Option<scootkit.entry.Locale>, listed: bool) -> Option<Session> fails { Useless } {
-    let e = try { scootkit.entry.Entry.parse(bytes)? } catch {
+priv fn entry_of(bytes: Vec<u8>) -> scootkit.entry.Entry fails { Useless } {
+    try { scootkit.entry.Entry.parse(bytes)? } catch {
         scootkit.entry.Broken.NotText => fail Useless { why: "not UTF-8" }
         scootkit.entry.Broken.LongLine(n) => fail Useless { why: "line ${n} is too long" }
         scootkit.entry.Broken.ManyGroups => fail Useless { why: "too many groups" }
         scootkit.entry.Broken.NoEntry => fail Useless { why: "the first group is not [Desktop Entry]" }
     }
+}
+
+/// The session an entry describes; none when it says that it is not there.
+/// `listed` is one for people to pick from, which may be kept off the list.
+pub fn session(id: str, e: scootkit.entry.Entry, locale: Option<scootkit.entry.Locale>, listed: bool) -> Option<Session> fails { Useless } {
     for key in ["Hidden", "NoDisplay"] {
         if (listed || key == "Hidden") && scootkit.entry.truth(e.raw(ENTRY, key) ?? "") == .Some(true) { return .None }
     }
@@ -65,12 +68,12 @@ pub fn session(id: str, bytes: Vec<u8>, locale: Option<scootkit.entry.Locale>, l
     // The reader cuts a long value, and half a command is another one.
     if raw.len() + 4 > scootkit.entry.MAX_VALUE { fail Useless { why: "Exec is too long to be sure it is whole" } }
     let exec = (try scootkit.entry.unescape(raw)).ok() ?? { fail Useless { why: "an unknown escape in Exec" } }
-    if exec.trim() == "" { fail Useless { why: "an empty Exec" } }
+    if bare(exec) == "" { fail Useless { why: "an empty Exec" } }
     if scootkit.entry.clean(exec) != exec { fail Useless { why: "a control character in Exec" } }
     let cmd = without_codes(exec)?
     let desktops: Vec<str> = []
     for d in (e.raw(ENTRY, "DesktopNames") ?? "").split(";") {
-        let name = d.trim()
+        let name = bare(d)
         if name == "" { continue }
         for c in name.chars() {
             if c == ':' || c == '\\' || c == '=' || std.text.is_whitespace(c) || c < 0x20 || c >= 0x7f && c < 0xa0 { fail Useless { why: "an unusable name in DesktopNames" } }
@@ -78,7 +81,7 @@ pub fn session(id: str, bytes: Vec<u8>, locale: Option<scootkit.entry.Locale>, l
         desktops.push(name)
     }
     if desktops.len() == 0 { desktops.push(id.clone()) }
-    let name = scootkit.entry.clean(e.localized("Name", locale) ?? "").trim()
+    let name = bare(scootkit.entry.clean(e.localized("Name", locale) ?? ""))
     let env: Vec<str> = ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=${desktops[0]}", "XDG_CURRENT_DESKTOP=${std.text.join(desktops, ":")}"]
     .Some(Session { id: id.clone(), name: if name == "" { id.clone() } else { name }, cmd, env })
 }
@@ -115,7 +118,7 @@ pub fn find_session(id: str, dirs: [str]) -> Session needs { std.sys.Fs, std.os.
             }
             Useless { why } => fail Useless { why: "${path}: ${why}" }
         }
-        let found = try { session(id, bytes, .None, false)? } catch { Useless { why } => fail Useless { why: "${path}: ${why}" } }
+        let found = try { session(id, entry_of(bytes)?, .None, false)? } catch { Useless { why } => fail Useless { why: "${path}: ${why}" } }
         return found ?? { fail Useless { why: "${path}: the entry is Hidden" } }
     }
     fail Useless { why: "no such session; looked for ${std.text.join(searched, ", ")}" }
@@ -147,10 +150,10 @@ pub fn list_sessions(dirs: [str], locale: Option<scootkit.entry.Locale>, program
             taken.push(id.clone())
             let path = "${dir}/${id}.desktop"
             try {
-                let bytes = read_entry(path)?
-                if session(id, bytes.clone(), locale, true)? is .Some(found) {
-                    if runs(bytes, programs) { s.all.push(found) }
-                }
+                let e = entry_of(read_entry(path)?)?
+                // One whose program is not there is not for this machine, whatever else.
+                if !scootkit.entry.runs(e.raw(ENTRY, "TryExec") ?? "", programs) { continue }
+                if session(id, e, locale, true)? is .Some(found) { s.all.push(found) }
             } catch {
                 std.os.Errno { code } => notes.push("${path}: ${worded(std.os.Errno { code })}")
                 Useless { why } => notes.push("${path}: ${why}")
@@ -158,13 +161,6 @@ pub fn list_sessions(dirs: [str], locale: Option<scootkit.entry.Locale>, program
         }
     }
     s
-}
-
-/// Whether what it needs to run is there.
-priv fn runs(bytes: Vec<u8>, programs: [str]) -> bool needs { std.sys.Fs, scootkit.sys.Sys } {
-    let e = (try scootkit.entry.Entry.parse(bytes)).ok() ?? { return false }
-    let .Some(program) = e.raw(ENTRY, "TryExec") else { return true }
-    scootkit.entry.runs(program, programs)
 }
 
 priv fn names(dir: str, mut notes: Vec<str>) -> Vec<str> needs { std.os.Libc } {
