@@ -47,8 +47,8 @@ Step 5 has no Smithay to stand on. A small nested compositor
 alone, so it can be done, in this order: generated protocol code, a headless
 scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU. Done
-up to `--nested`; `--tty` is written and was never run, and the GPU was only tried in
-software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
+up to `--tty`, which has only met a pretended machine (`SEAT.md`), and the GPU was only
+tried in software (`SCREENS.md`, `GPU.md`). Settings, bindings, the clipboard, input methods,
 capture, several outputs and the lock run headless (`SESSION.md`), and so do motion,
 looks and ten smaller protocols (`MOTION.md`).
 
@@ -66,19 +66,20 @@ a look with `scoot_look.Follower` (`LOOKS.md`), which none does yet.
 |---|---|
 | workspaces | done |
 | clock | done |
-| volume, microphone | done; no popup |
+| volume, microphone | done |
 | battery | done, tested on fake files only |
 | window-title | done |
 | minimap | done |
 | brightness | done, tested on made-up files only |
-| network | done; WiFi tested on made-up kernel messages only; no popup |
+| network | done; WiFi tested on made-up kernel messages only |
 | exec, push, button | done |
 | bell | done |
-| power | done, against a pretended logind only; no popup |
+| power | done, against a pretended logind only |
 | looks | its data is there (`scoot_look.Picker`, `LOOKS.md`); the module is to do |
-| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no popups, so no tray menus; no SVG icon |
+| tray, media, bluetooth | done, against pretended programs only (`BAR-DBUS.md`); no SVG icon |
 
-Also to do: color fades, tooltips, popups, toasts, look layers, font fallback and
+Popups, tooltips, tray menus and toasts are done (`POPUPS.md`), but for the looks popup.
+Also to do: color fades, look layers, font fallback and
 weight, the `daemon` flags, flake wiring, CI path filter, docs. The bar's shape, what
 is proven of it and what it costs: `BAR.md`.
 

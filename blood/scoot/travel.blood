@@ -3,6 +3,7 @@ namespace scoot.world
 
 fn World.travel(mut w: World) {
     w.motion.begin(w.idle.now, !w.guard.is_shut())
+    if std.mem.replace(mut w.freed, .None) is .Some((id, x)) { w.motion.free(if w.window_at(id) is .Some(i) { w.windows[i].slot.x0 - x } else { 0 }) }
     for o in 0..w.outputs.len() {
         let id = w.outputs[o].id
         let .Some(now) = w.layout.workspaces(core_id(id)) else { continue }
@@ -26,7 +27,10 @@ priv fn Window.moves(x: Window) -> bool { x.visible && !x.floating && !x.fullscr
 /// It is `now`, and a frame is about to be drawn.
 pub fn World.advance(mut w: World, now: u64) {
     w.idle.now = now
+    let settling = w.motion.settling()
     if w.motion.step(now) { w.changed = true }
+    // What was only drawn for the columns to come by is out of view again.
+    if w.motion.settling() != settling { restack(mut w) }
     w.wash_on(now)
 }
 
@@ -36,6 +40,7 @@ pub fn World.set_motion(mut w: World, s: scoot.motion.Settings) {
     // What is on its way arrives as it set out, unless nothing moves any more.
     if !s.on || s.length == 0 {
         if !w.motion.is_still() { w.changed = true }
+        if w.motion.settling() > 0 { w.moved = true }
         w.motion.stop()
     }
 }

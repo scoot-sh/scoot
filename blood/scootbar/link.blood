@@ -22,6 +22,7 @@ pub enum Kind {
     Windows
     /// The window list, once told to stop: until it says so, it still tells.
     Leaving
+    Pop(scootbar.pops.Part)
     Other
 }
 
@@ -33,6 +34,8 @@ pub struct Object {
 }
 
 pub struct Link {
+    /// What popups come from, once offered: bound when the first opens.
+    pub shell_name: Option<u32> = .None
     pub wire: scootkit.wire.Wire
     priv objects: Vec<Object>
     priv free: Vec<u32> = []
@@ -107,7 +110,7 @@ pub fn Link.bind(mut l: Link, e: scootkit.wire.Event, kind: Kind, version: u32) 
     l.bind_as(l.wire.word(e, 0), interface.view_range(0, std.num.max(interface.len(), 1) - 1), std.num.min(offered, version), kind)
 }
 
-priv fn Link.bind_as(mut l: Link, name: u32, interface: [u8], version: u32, kind: Kind) -> u32 {
+fn Link.bind_as(mut l: Link, name: u32, interface: [u8], version: u32, kind: Kind) -> u32 {
     let id = l.id(kind, 0)
     l.wire.begin(l.registry, 0)
     l.wire.uint(name)

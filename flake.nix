@@ -956,6 +956,10 @@
           blood = pkgs.mkShell {
             inputsFrom = [ default ];
             nativeBuildInputs = [ (pkgs.callPackage ./nix/blood.nix { }) ];
+            # Blood never empties the cache that all checkouts share.
+            shellHook = ''
+              blood cache prune --max-gb 1 > /dev/null 2>&1 || true
+            '';
           };
         }
         # Only what Blood's programs and their tests take, for CI's blood job:

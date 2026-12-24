@@ -21,7 +21,7 @@ key() { for k in "$@"; do m key "$k" > /dev/null; done; }
 begin() {
   session "${1:-1280}" "${2:-800}" "${3:-1}"
   T=$XDG_RUNTIME_DIR/t; mkdir -p $T/root/etc $T/root/var/lib/scootgreet $T/root/var/lib/AccountsService/icons $T/data/wayland-sessions $T/etc/look
-  printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:Ann Example,,,:/home/user:/bin/sh\n' > $T/root/etc/passwd
+  printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:Ann Example,,,:/people/ann:/bin/sh\n' > $T/root/etc/passwd
   entry scoot Scoot; : > $T/etc/greet.toml; [ -z "${LOOK:-}" ] || cp "$LOOK" $T/etc/look/greet.toml
   printf 'font-file = "%s"\n' $FONT > $T/etc/greet.toml
   export SCOOTGREET_TEST_ROOT=$T/root XDG_DATA_DIRS=$T/data GREETD_SOCK=$T/greetd.sock
@@ -61,7 +61,7 @@ lights() { begin; pam "$P1"; greetd; start; key Num_Lock; sleep .4; snap num; ke
 
 # The people, the sessions and the power row. A click is at window pixels.
 click() { m pointer click $1 $2 > /dev/null; }
-many() { printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:Ann Example,,,:/home/user:/bin/sh\nbob:x:1001:100::/home/bob:/bin/sh\ncarl:x:1002:100:Carl:/home/user:/bin/sh\ncarla:x:1003:100:Carl:/home/user:/bin/sh\ndora:x:1004:100:Dora With A Very Long Name That Has No End At All:/home/user:/bin/sh\neve:x:1005:100:Eve:/home/user:/bin/sh\n' > $T/root/etc/passwd; }
+many() { printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:Ann Example,,,:/people/ann:/bin/sh\nbob:x:1001:100::/people/bob:/bin/sh\ncarl:x:1002:100:Carl:/people/carl:/bin/sh\ncarla:x:1003:100:Carl:/people/carla:/bin/sh\ndora:x:1004:100:Dora With A Very Long Name That Has No End At All:/people/dora:/bin/sh\neve:x:1005:100:Eve:/people/eve:/bin/sh\n' > $T/root/etc/passwd; }
 people() { begin ${PEOPLE:-1280 1200}; many; magick -size 90x90 gradient:'#40d080'-'#602030' PNG24:$T/root/var/lib/AccountsService/icons/bob; pam "$P1"; greetd; start; snap rest; key shift+Tab; sleep .3; snap ring; key Return; sleep .3; snap open; key Down Down; sleep .3; snap down; key End; sleep .3; snap end; key c; sleep .3; snap letter; key Return; sleep .5; snap carl; key shift+Tab Return End Return; sleep .4; snap other; say dora; key Return; sleep .4; say hush-1; key Return; finish; }
 rows() { begin 1280 1000; many; pam "$P1"; greetd; start; click 150 786; sleep .4; snap open; m pointer move 200 900 > /dev/null; sleep .3; snap hover; m pointer scroll 0 40 > /dev/null; sleep .3; snap wheel; click 200 900; sleep .5; snap picked; click 150 786; sleep .3; click 900 200; sleep .3; snap shut; key Escape; say hush-1; key Return; finish; }
 sessions() { begin; entry sway Sway; entry long "A Session With Quite A Long Name Indeed"; pam "$P1"; greetd; start; snap rest; key Tab; sleep .3; snap ring; key Return; sleep .3; snap open; key Down; sleep .3; snap down; key Return; sleep .3; snap chosen; say hush-1; key Return; finish; }

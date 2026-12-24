@@ -45,7 +45,7 @@ All of it is off or invisible until settings, a look or a client ask for it, as 
 - **Planted bugs** (`BUGS=motion-bugs.txt bench/compositor-plant.sh DIR`, full paths): 34.
   **At first 13 went unnoticed.** Ten new tests and two longer ones close them; then
   each of the 13 was noticed.
-- 265 tests pass.
+- 306 tests pass, with those for the screens (`SEAT.md`).
 
 **Not proven:** a color fade halfway is tested alone, not against Rust. Super-drag could
 not be compared, as Rust's control socket cannot hold a modifier. Nothing here ran on a
@@ -94,8 +94,7 @@ work was allowed. So "builds faster than Rust" is not shown here.
 - **The compositor does not start the wallpaper daemon** or hand it a look's
   `[wallpaper]`. It checks the section and uses its fade; `look_apply` does not list
   "wallpaper" as Rust does.
-- On a real screen gamma is refused (`failed`), and output management can be read, not
-  changed: every plan fails.
+- Output management can be read, not changed: every plan fails, as in Rust.
 - XWayland was not part of this.
 - What decoration mode a window has after it hides and shows again was not compared.
 
