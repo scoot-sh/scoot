@@ -58,9 +58,9 @@ t.astray = .None
 
 >>>>
 <<<< head.blood
-if heads[i].way.connector == connector && heads[i].monitor.landed(number)
+if heads[i].way.connector != l.connector || !heads[i].monitor.landed(l.number)
 ====
-if heads[i].monitor.landed(number)
+if !heads[i].monitor.landed(l.number)
 >>>>
 <<<< tty.blood
 if t.uevents >= 0 { scoot.sys.close(t.uevents) }
@@ -69,9 +69,10 @@ if t.uevents >= 0 { scoot.sys.close(t.uevents) }
 if t.uevents >= 0 { scoot.sys.close(t.uevents) }
 >>>>
 <<<< head.blood
-    if way.controller != h.way.controller { card.dark(h.way.controller) }
+        card.dark(h.way.controller)
+        h.size
 ====
-
+        h.size
 >>>>
 <<<< head.blood
     for d in h.buffers { h.old.push(d) }
@@ -134,9 +135,9 @@ Libs.real_of(s.calls.ay, p, desk.width().to_u32())
 .Tip { down: Libs.number(s.more.tip, p) == 0 }
 >>>>
 <<<< gesture.blood
-s.by = stretch(s.x, s.low, s.high, s.give)
+s.by = stretch(s.from + s.x, s.low, s.high, s.give)
 ====
-s.by = s.x
+s.by = s.from + s.x
 >>>>
 <<<< tablet.blood
         lift(mut w, p, w.idle_ms())

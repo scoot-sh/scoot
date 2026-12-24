@@ -45,7 +45,7 @@ All of it is off or invisible until settings, a look or a client ask for it, as 
 - **Planted bugs** (`BUGS=motion-bugs.txt bench/compositor-plant.sh DIR`, full paths): 34.
   **At first 13 went unnoticed.** Ten new tests and two longer ones close them; then
   each of the 13 was noticed.
-- 265 tests pass.
+- 306 tests pass, with those for the screens (`SEAT.md`).
 
 **Not proven:** a color fade halfway is tested alone, not against Rust. Super-drag could
 not be compared, as Rust's control socket cannot hold a modifier. Nothing here ran on a

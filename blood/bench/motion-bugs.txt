@@ -8,9 +8,9 @@
 
 >>>>
 <<<< motion.blood
-Slide { from: seen, to, clock, kept: true, ..s }
+from: seen, to, clock, kept: true, ..s }
 ====
-Slide { from: s.to, to, clock, kept: true, ..s }
+from: s.to, to, clock, kept: true, ..s }
 >>>>
 <<<< motion.blood
 let from = if workspace > before { width } else { 0 - width }
@@ -150,9 +150,9 @@ fixed(by[2]), fixed(by[3]), fixed(by[0]), fixed(by[1])
 
 >>>>
 <<<< gamma.blood
-        if got == 0 { return at == n }
+            if at != n { return .None }
 ====
-        if got == 0 { return at <= n }
+            if at > n { return .None }
 >>>>
 <<<< heads.blood
 if !counted { counted = true; w.arrangements
