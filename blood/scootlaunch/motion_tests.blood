@@ -1,0 +1,80 @@
+namespace scootlaunch.motion
+
+const MS: u64 = 1_000_000
+
+priv fn moving(kind: scootkit.timing.Kind, ms: u32, bounce: f64) -> Motion { Motion.new(scootkit.timing.Timing { kind, ms, bounce }) }
+
+test "without a motion it is there at once, goes at once and nothing slides" {
+    let both = [moving(.None, 200, 1.0), moving(.Spring, 0, 1.0)]
+    for m in mut both {
+        m.come(5)
+        assert m.pose(5) == Pose {} && !m.moving(5) && !m.go(6) && !m.going() && m.mark(.Some(2), 5, 20, true, 7) is .None
+    }
+}
+
+test "it comes from a little smaller and unseen, and ends as itself" {
+    let m = moving(.EaseOut, 200, 1.0)
+    m.come(1000)
+    m.come(1000 + 50 * MS)
+    assert m.pose(1000) == Pose { scale: 0.96, alpha: 0 } && m.moving(1000)
+    let half = m.pose(1000 + 100 * MS)
+    assert half.alpha == 223 && half.scale > 0.994 && half.scale < 0.996
+    assert m.pose(1000 + 200 * MS) == Pose {} && !m.moving(1000 + 200 * MS)
+}
+
+test "only a spring grows past its size, and nothing leaves with a bounce" {
+    let m = moving(.Spring, 100, 1.0)
+    m.come(0)
+    let most: f32 = 0.0
+    for t: u64 in 0..100 { most = std.f32.max(most, m.pose(t * MS).scale) }
+    assert most > 1.003 && most < 1.005
+    assert m.go(200 * MS)
+    let last = m.pose(200 * MS)
+    for t: u64 in 200..301 {
+        let p = m.pose(t * MS)
+        assert p.scale <= last.scale && p.alpha <= last.alpha && p.scale >= 0.9699
+        last = p
+    }
+    assert last.alpha == 0 && m.gone(300 * MS) && !m.gone(299 * MS) && !m.moving(300 * MS)
+}
+
+test "told to go while it comes, it goes from where it is" {
+    let m = moving(.EaseOut, 100, 1.0)
+    m.come(0)
+    let there = m.pose(20 * MS)
+    assert m.go(20 * MS) && m.pose(20 * MS) == there && there.alpha < 255
+    // Asked twice, it goes once.
+    assert m.go(60 * MS) && m.gone(120 * MS)
+}
+
+test "the mark slides, turns round where it is, and is at once in another list" {
+    let m = moving(.EaseOut, 100, 1.0)
+    m.come(0)
+    assert m.mark(.Some(0), 5, 20, true, 200 * MS) == .Some(Mark { at: 0, row: 0 })
+    assert m.mark(.Some(2), 5, 20, true, 200 * MS) == .Some(Mark { at: 0, row: 0 }) && m.moving(200 * MS)
+    let mid = m.mark(.Some(2), 5, 20, true, 230 * MS) ?? Mark { at: -1, row: -1 }
+    assert mid.at > 20 && mid.at < 40
+    assert m.mark(.Some(0), 5, 20, true, 230 * MS) == .Some(mid)
+    assert m.mark(.Some(4), 5, 20, false, 231 * MS) == .Some(Mark { at: 80, row: 4 }) && !m.moving(231 * MS)
+    assert m.mark(.None, 5, 20, true, 232 * MS) is .None && m.mark(.Some(9), 5, 20, true, 233 * MS) is .None
+}
+
+test "whatever is chosen and whenever, the mark stays on the list and comes to rest on its row" {
+    verify.property(seed: 5, trials: 3000) { mut t =>
+        let m = moving(if t.pick(2) == 0 { .EaseOut } else { .Spring }, t.pick(300).to_u32() + 1, 1.0)
+        let (rows, high, now) = (t.pick(12).to_i64() + 1, t.pick(60).to_i64() + 1, t.pick(1000) * MS)
+        m.come(now)
+        for _ in 0..12 {
+            let row = t.pick(rows.to_u64()).to_i64()
+            now += t.pick(200) * MS
+            let .Some(a) = m.mark(.Some(row), rows, high, t.pick(4) != 0, now) else { return false }
+            if a.at < 0 || a.at > (rows - 1) * high || a.row < 0 || a.row >= rows { return false }
+            let end = now + 400 * MS
+            if t.pick(3) == 0 {
+                if m.mark(.Some(row), rows, high, true, end) != .Some(Mark { at: row * high, row }) || m.moving(end) { return false }
+                now = end
+            }
+        }
+        true
+    }
+}

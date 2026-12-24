@@ -1,5 +1,6 @@
 /// Paints the panel part by part, and only the parts that look different from
-/// what is on screen.
+/// what is on screen. A look may put a shadow under it, for which the surface has
+/// room around the panel, and have it move, for which it is kept as a picture.
 namespace scootlaunch.draw
 
 /// How a panel that lists plain lines says what it is for.
@@ -20,12 +21,29 @@ pub struct Panel {
     pub error: str = ""
     priv skin: scootui.draw.panel.Skin
     priv pictures: scootlaunch.picture.Pictures
-    /// The height asked for, in the app's own pixels.
+    /// The size asked for, in the app's own pixels.
+    priv broad: i64
     priv tall: i64
     priv size: scootui.shell.Size = scootui.shell.Size { width: 0, height: 0, scale120: 120 }
     priv layout: scootlaunch.layout.Layout
+    /// Where on the surface it is, and the room it may take there.
+    priv at: scootui.draw.geom.Rect = scootui.draw.geom.NONE
     /// The rows it is as high as now.
     priv shown: i64 = 0
+    pub motion: scootlaunch.motion.Motion
+    priv stage: scootui.draw.stage.Stage = scootui.draw.stage.Stage.new()
+    /// The last pose it was shown in.
+    priv posed: scootlaunch.motion.Pose = scootlaunch.motion.Pose {}
+    /// What marks the chosen row, where that slides.
+    priv mark: Option<scootlaunch.motion.Mark> = .None
+    /// Of what was typed when it last slid.
+    priv typed: u64 = 0
+    /// The shadow for corners of `cast_radius`, as wide as the surface.
+    priv cast: Option<scootui.draw.layer.Shadow> = .None
+    priv cast_radius: i64 = -1
+    priv under: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+    /// What is painted anew and not on screen yet.
+    priv stale: scootui.draw.geom.Rect = scootui.draw.geom.NONE
     /// One part at a time is painted here, as wide as the panel.
     priv band: scootui.draw.layer.Layer = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
     /// What each part looks like on screen, and is to look like; 0 is unknown.
@@ -35,40 +53,68 @@ pub struct Panel {
     /// The words in hand, and a line with its tabs as spaces.
     priv said: Vec<u8> = []
     priv plain: Vec<u8> = []
-    /// The height the pointer was told of.
-    priv told: i64 = -1
+    /// Where the pointer was told that the panel is.
+    priv told: Option<scootui.draw.geom.Rect> = .None
 }
 
-pub fn Panel.new(move ui: scootlaunch.ui.Ui, move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, kind: scootlaunch.layout.Kind, rows: i64, tall: i64, hint: str) -> Panel needs { std.sys.Env } {
+pub fn Panel.new(move ui: scootlaunch.ui.Ui, move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, kind: scootlaunch.layout.Kind, rows: i64, broad: i64, tall: i64, hint: str) -> Panel needs { std.sys.Env } {
     let layout = scootlaunch.layout.at(kind, look.font_size, look.radius, 120, tall, rows)
     let (skin, pictures) = (look.skin(), scootlaunch.picture.Pictures.new(look.icon_theme))
-    Panel { ui: move ui, look: move look, kind, text: move text, rows, hint: hint.clone(), skin, pictures: move pictures, tall, layout }
+    let motion = scootlaunch.motion.Motion.new(look.motion)
+    Panel { ui: move ui, look: move look, kind, text: move text, rows, hint: hint.clone(), skin, pictures: move pictures, broad, tall, layout, motion }
+}
+
+/// The room a shadow takes at each side, and above and below. It is the same on
+/// both sides, as the compositor puts the surface's middle where the panel's is to
+/// be. No shadow falls sideways or up.
+pub fn room(look: scootlaunch.look.Look) -> (i64, i64) {
+    if look.shadow is .Some(s) { (s.blur.to_i64(), s.blur.to_i64() + s.y.to_i64()) } else { (0, 0) }
 }
 
 pub fn Panel.resize(mut p: Panel, size: scootui.shell.Size) {
     if size != p.size {
         p.size = size
         p.layout = scootlaunch.layout.at(p.kind, p.look.font_size, p.look.radius, size.scale120, p.tall, p.rows)
-        p.band.width = size.width
+        let full = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+        let (width, height) = (std.num.min(scootlaunch.layout.scaled(p.broad, size.scale120), size.width), std.num.min(scootlaunch.layout.scaled(p.tall, size.scale120), size.height))
+        // On a small screen the shadow gives way, not the panel.
+        let (wide, high) = room(p.look)
+        let x = std.num.min(scootlaunch.layout.scaled(std.num.min(wide, scootui.draw.geom.less(own(size.width, size.scale120), p.broad) / 2), size.scale120), size.width - width)
+        let y = std.num.min(scootlaunch.layout.scaled(std.num.min(high, scootui.draw.geom.less(own(size.height, size.scale120), p.tall) / 2), size.scale120), size.height - height)
+        p.at = scootui.draw.geom.Rect { x, y, w: width, h: height }
+        if p.plain() { p.at = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height } }
+        p.band.width = p.at.w
+        p.under.width = full.w
+        p.cast_radius = -1
+        if p.motion.timing.moves() { p.stage.fit(size.width, size.height) }
     }
     p.was.clear()
 }
+
+/// Neither shadow nor motion.
+priv fn Panel.plain(p: Panel) -> bool { p.look.shadow is .None && !p.motion.timing.moves() }
+
+/// A length in device pixels in the app's own.
+priv fn own(length: i64, scale120: i64) -> i64 { (length * 120 + scale120 / 2) / scale120 }
 
 /// How many rows high the panel is to be.
 priv fn Panel.high(p: Panel) -> i64 { if p.kind == .Bare { p.rows } else { scootlaunch.layout.shown(p.ui.list.count, p.rows) } }
 
 priv fn Panel.frame(p: Panel) -> scootui.draw.panel.Frame {
     let height = if p.shown < p.rows { p.layout.height(p.shown) } else { scootlaunch.layout.scaled(p.tall, p.size.scale120) }
-    scootui.draw.panel.Frame { width: p.size.width, height: std.num.min(height, p.size.height), border: p.layout.border, radius: scootlaunch.layout.scaled(p.look.radius, p.size.scale120) }
+    scootui.draw.panel.Frame { width: p.at.w, height: std.num.min(height, p.at.h), border: p.layout.border, radius: scootlaunch.layout.scaled(p.look.radius, p.size.scale120) }
 }
 
 /// Whether the panel itself is at `y` of the app's own pixels.
-pub fn Panel.reaches(p: Panel, y: i64) -> bool { y * p.size.scale120 < p.frame().height * 120 }
+pub fn Panel.reaches(p: Panel, y: i64) -> bool {
+    let into = y - own(p.at.y, p.size.scale120)
+    into >= 0 && into * p.size.scale120 < p.frame().height * 120
+}
 
 /// The row of the list at `y`.
 pub fn Panel.row_at(p: Panel, y: i64) -> Option<u64> {
     if p.error != "" { return .None }
-    if p.layout.row_at(p.size.scale120, y, p.ui.list.end() - p.ui.list.first) is .Some(r) { .Some(p.ui.list.first + r) } else { .None }
+    if p.layout.row_at(p.size.scale120, y - own(p.at.y, p.size.scale120), p.ui.list.end() - p.ui.list.first) is .Some(r) { .Some(p.ui.list.first + r) } else { .None }
 }
 
 priv fn mix(h: u64, x: u64) -> u64 { (h ^ x).wrapping_mul(0x100000001b3) }
@@ -84,12 +130,24 @@ const SEED: u64 = 0xcbf29ce484222325
 /// What is said in place of the rows.
 priv fn Panel.note(p: Panel) -> view str from { p } { if p.error == "" && p.ui.list.count == 0 { p.nothing } else { p.error } }
 
-/// Works out what every part is to look like.
-fn Panel.plan(mut p: Panel) {
+/// Sends the mark to the chosen row; it slides there while the list is the same.
+priv fn Panel.follow(mut p: Panel, now: u64) {
+    if p.kind == .Bare || p.note() != "" { p.mark = .None; return }
+    let typed = mix_all(SEED, p.ui.line.view())
+    let l = p.ui.list
+    let row: Option<i64> = if l.count > 0 && l.chosen >= l.first && l.chosen < l.end() { .Some((l.chosen - l.first).to_i64()) } else { .None }
+    p.mark = p.motion.mark(row, (l.end() - l.first).to_i64(), p.layout.row_h, typed == p.typed, now)
+    p.typed = typed
+}
+
+/// Works out what every part is to look like at `now`.
+fn Panel.plan(mut p: Panel, now: u64) {
+    p.follow(now)
     let high = p.high()
     if high != p.shown { p.shown = high; p.was.clear() }
     p.now.clear()
     let m = p.ui.line.mask()
+    p.now.push(1)
     p.now.push(1)
     p.now.push(mix(mix(mix_all(SEED, p.ui.line.view()), m.caret), if m.all { 1 } else { 0 }) | 1)
     p.now.push(1)
@@ -99,7 +157,8 @@ fn Panel.plan(mut p: Panel) {
         let row = p.ui.list.first + i
         if noted { if i == 0 { h = mix(mix_all(SEED, std.bytes.of_str(p.note())), if p.error != "" { 2 } else { 3 }) } }
         else if row < p.ui.list.end() {
-            h = mix(mix(SEED, p.ui.at(row).0), if row == p.ui.list.chosen { 5 } else { 7 })
+            h = mix(mix(SEED, p.ui.at(row).0), if p.lit(i) { 5 } else { 7 })
+            if p.mark is .Some(m) && p.marked(i, m) is .Some(y) { h = mix(mix(h, (y + p.layout.row_h).to_u64()), p.ui.at(p.ui.list.first + m.row.to_u64()).0) }
             p.ui.marks(row, mut p.marks)
             for (a, b) in p.marks { h = mix(mix(h, a), b) }
         }
@@ -108,48 +167,129 @@ fn Panel.plan(mut p: Panel) {
     p.now.push(1)
 }
 
-fn Panel.part(p: Panel, i: u64) -> scootlaunch.layout.Part {
-    if i == 0 { .Top } else if i == 1 { .Field } else if i == 2 { .Gap } else if i == p.now.len() - 1 { .Bottom } else { .Row(i.to_i64() - 3) }
+/// Whether row `i` of those in sight has the ink of the chosen one.
+priv fn Panel.lit(p: Panel, i: u64) -> bool { if p.mark is .Some(m) { i.to_i64() == m.row } else { p.ui.list.first + i == p.ui.list.chosen } }
+
+/// How far below the top of row `i` the mark begins, where it is in that row.
+priv fn Panel.marked(p: Panel, i: u64, m: scootlaunch.motion.Mark) -> Option<i64> {
+    let y = m.at - i.to_i64() * p.layout.row_h
+    if y > 0 - p.layout.row_h && y < p.layout.row_h { .Some(y) } else { .None }
 }
 
+/// Part 0 is what is above the panel.
+fn Panel.part(p: Panel, i: u64) -> Option<scootlaunch.layout.Part> {
+    if i == 0 { return .None }
+    .Some(if i == 1 { .Top } else if i == 2 { .Field } else if i == 3 { .Gap } else if i == p.now.len() - 1 { .Bottom } else { .Row(i.to_i64() - 4) })
+}
+
+/// The rows of the surface that a part takes, whole.
 fn Panel.place(p: Panel, i: u64) -> scootui.draw.geom.Rect {
-    let (y, h) = p.layout.part(p.part(i), p.shown, p.size.height)
-    scootui.draw.geom.Rect { x: 0, y, w: p.size.width, h }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: p.size.width, h: p.size.height })
+    let (y, h) = if p.part(i) is .Some(part) { p.layout.part(part, p.shown, p.size.height - p.at.y) } else { (0 - p.at.y, p.at.y) }
+    scootui.draw.geom.Rect { x: 0, y: p.at.y + y, w: p.size.width, h }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: p.size.width, h: p.size.height })
 }
 
-/// Paints what changed and shows it; what the compositor is not ready for
-/// waits for the next call.
-pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+/// Paints what changed and shows it as it is at `now`; what the compositor is not
+/// ready for waits for the next call.
+pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     if p.size.width == 0 || !sh.may(id) { return }
-    p.plan()
-    let stale = scootui.draw.geom.NONE
-    for i in 0..p.now.len() { if i >= p.was.len() || p.was[i] != p.now[i] { stale = stale.union(p.place(i)) } }
-    if stale.is_empty() { return }
-    let .Some(owed) = sh.open(id, stale, false)? else { return }
-    for i in 0..p.now.len() {
-        let at = p.place(i)
-        if at.is_empty() || at.meet(owed).is_empty() { continue }
-        p.paint(p.part(i), at)
-        sh.put(id, at, p.band.pixels, 0, (at.w * 4).to_u64())
+    p.motion.come(now)
+    p.renew(now)
+    let pose = p.motion.pose(now)
+    let still = pose == scootlaunch.motion.Pose {}
+    if !still || p.posed != pose { p.stale = scootui.draw.geom.Rect { x: 0, y: 0, w: p.size.width, h: p.size.height } }
+    if p.stale.is_empty() { return }
+    let .Some(owed) = sh.open(id, p.stale, false)? else { return }
+    if !p.motion.timing.moves() {
+        for i in 0..p.now.len() {
+            let at = p.place(i)
+            if at.is_empty() || at.meet(owed).is_empty() { continue }
+            p.paint(i, at)
+            sh.put(id, at, p.strip().pixels, 0, (at.w * 4).to_u64())
+        }
+    } else if still {
+        let row = (p.size.width * 4).to_u64()
+        sh.put(id, owed, p.stage.scene.pixels, owed.y.to_u64() * row + (owed.x * 4).to_u64(), row)
+    } else {
+        let y: i64 = 0
+        while y < p.size.height {
+            let rows = std.num.min(scootui.draw.stage.ROWS, p.size.height - y)
+            p.stage.pose(y, rows, pose.scale, pose.alpha)
+            sh.put(id, scootui.draw.geom.Rect { x: 0, y, w: p.size.width, h: rows }, p.stage.shown.pixels, 0, (p.size.width * 4).to_u64())
+            y += rows
+        }
     }
-    // Clicks beside a panel that is shorter now are not ours.
-    let height = p.frame().height
-    if height != p.told {
-        let own = std.num.min((height * 120 + p.size.scale120 - 1) / p.size.scale120, p.tall)
-        if p.shown < p.rows { sh.touchable(id, .Some(scootui.draw.geom.Rect { x: 0, y: 0, w: (p.size.width * 120 + p.size.scale120 / 2) / p.size.scale120, h: own })) } else if p.told >= 0 { sh.touchable(id, .None) }
-        p.told = height
+    let touch = p.touch()
+    if touch != p.told && !(p.told is .None && touch is .Some(t) && t.w == own(p.size.width, p.size.scale120) && t.h >= own(p.size.height, p.size.scale120)) {
+        sh.touchable(id, touch)
+        p.told = touch
     }
     sh.show(id)
+    p.posed = pose
+    p.stale = scootui.draw.geom.NONE
+}
+
+/// Where clicks are the panel's: not in its shadow, not below it when it is
+/// shorter now, and nowhere once it is going.
+priv fn Panel.touch(p: Panel) -> Option<scootui.draw.geom.Rect> {
+    if p.motion.going() { return .Some(scootui.draw.geom.NONE) }
+    let s = p.size.scale120
+    let height = std.num.min((p.frame().height * 120 + s - 1) / s, p.tall)
+    .Some(scootui.draw.geom.Rect { x: own(p.at.x, s), y: own(p.at.y, s), w: own(p.at.w, s), h: height })
+}
+
+/// Finds what is to look different, and paints it if the panel is kept.
+fn Panel.renew(mut p: Panel, now: u64) needs { std.sys.Fs, std.os.Libc } {
+    p.plan(now)
+    for i in 0..p.now.len() {
+        if i < p.was.len() && p.was[i] == p.now[i] { continue }
+        let at = p.place(i)
+        if at.is_empty() { continue }
+        p.stale = p.stale.union(at)
+        if p.motion.timing.moves() {
+            p.paint(i, at)
+            if p.at.w == p.size.width { p.stage.keep(p.band, at.y) } else { p.stage.keep(p.under, at.y) }
+        }
+    }
     p.was.clear()
     for h in p.now { p.was.push(h) }
 }
 
-/// Paints one part into the band.
-fn Panel.paint(mut p: Panel, part: scootlaunch.layout.Part, at: scootui.draw.geom.Rect) needs { std.sys.Fs, std.os.Libc } {
-    let size = (at.w * at.h * 4).to_u64()
-    if p.band.pixels.len() < size { p.band.pixels = Vec.zeroed_u8(size) }
-    p.band.height = at.h
-    scootui.draw.panel.ground(mut p.band, p.frame(), at.y, p.skin)
+/// Where `paint` leaves a part, as wide as the surface.
+priv fn Panel.strip(p: Panel) -> view scootui.draw.layer.Layer from { p } { if p.at.w == p.size.width { p.band } else { p.under } }
+
+priv fn sized(mut l: scootui.draw.layer.Layer, height: i64) {
+    let size = (l.width * height * 4).to_u64()
+    if l.pixels.len() < size { l.pixels = Vec.zeroed_u8(size) }
+    l.height = height
+}
+
+/// Paints one part, the shadow under it.
+fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys.Fs, std.os.Libc } {
+    if p.part(i) is .Some(part) { p.paint_part(part, at.y - p.at.y, at.h) }
+    if p.at.w == p.size.width { return }
+    sized(mut p.under, at.h)
+    for y in 0..at.h { p.under.set(0, p.under.width, y, 0) }
+    p.shade(at.y)
+    if p.part(i) is .Some(_) { scootui.draw.stage.over(mut p.under, p.band, p.at.x) }
+}
+
+/// Lays the shadow on a strip that begins at row `top`.
+priv fn Panel.shade(mut p: Panel, top: i64) {
+    let .Some(s) = p.look.shadow else { return }
+    let f = p.frame()
+    let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: p.at.x, y: p.at.y - top, w: f.width, h: f.height }, f.radius)
+    if r.radius != p.cast_radius {
+        let k = p.size.scale120
+        p.cast = .Some(scootui.draw.layer.Shadow.new(scootlaunch.layout.scaled(s.blur.to_i64(), k), scootlaunch.layout.scaled(s.y.to_i64(), k), s.alpha.to_u32(), r.radius))
+        p.cast_radius = r.radius
+    }
+    if p.cast is .Some(c) { p.under.shadow(c, r, scootui.draw.layer.solid(if p.look.glows { p.look.focus } else { scootui.draw.geom.rgb(0, 0, 0) })) }
+}
+
+/// Paints one part of the panel into the band, from row `top` of the panel on.
+priv fn Panel.paint_part(mut p: Panel, part: scootlaunch.layout.Part, top: i64, high: i64) needs { std.sys.Fs, std.os.Libc } {
+    sized(mut p.band, high)
+    scootui.draw.panel.ground(mut p.band, p.frame(), top, p.skin)
     match part {
         .Field => p.field()
         .Row(i) => {
@@ -161,7 +301,7 @@ fn Panel.paint(mut p: Panel, part: scootlaunch.layout.Part, at: scootui.draw.geo
 }
 
 priv fn Panel.field(mut p: Panel) needs { std.os.Libc } {
-    let slot = scootui.draw.panel.Slot { rect: p.layout.bar(p.size.width, 0), em: p.layout.em, radius: p.layout.radius }
+    let slot = scootui.draw.panel.Slot { rect: p.layout.bar(p.at.w, 0), em: p.layout.em, radius: p.layout.radius }
     if p.prompt is .Some(said) {
         p.said.clear()
         p.said.push_str(said.text)
@@ -188,21 +328,35 @@ priv fn Panel.slot(p: Panel, row: scootui.draw.geom.Rect) -> scootui.draw.panel.
 
 priv fn Panel.say(mut p: Panel, note: str) needs { std.os.Libc } {
     p.text.learn(std.bytes.of_str(note), p.skin.weight)
-    let slot = p.slot(p.layout.bar(p.size.width, 0))
+    let slot = p.slot(p.layout.bar(p.at.w, 0))
     scootui.draw.panel.words(mut p.band, mut p.text, slot, std.bytes.of_str(note), if p.error != "" { p.look.urgent } else { p.look.dim }, p.skin.weight)
+}
+
+/// The color of the app an entry is of, where rows show it.
+priv fn Panel.color_of(mut p: Panel, e: u64) -> Option<scootkit.tile.Color> { if p.kind == .Rich && p.look.app_accent { p.pictures.color(p.look, p.ui.hue(e)) } else { .None } }
+
+/// Marks the chosen row, washed with the color of its app.
+priv fn Panel.highlight(mut p: Panel, bar: scootui.draw.geom.Rect, own: Option<scootkit.tile.Color>) {
+    let shape = scootui.draw.layer.rounded(bar, p.layout.radius)
+    p.band.fill(shape, scootui.draw.layer.solid(p.skin.selection))
+    let .Some(c) = own else { return }
+    let alpha = scootui.draw.panel.wash(p.skin, c, bar.w, p.layout.text_x(bar) - bar.x)
+    if alpha > 0 { p.band.fade(shape, scootui.draw.layer.Ink { color: c, alpha }, scootui.draw.panel.wash_reach(bar.w)) }
 }
 
 priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Fs, std.os.Libc } {
     if row >= p.ui.list.end() { return }
     let e = p.ui.at(row).0
-    let chosen = row == p.ui.list.chosen
-    let bar = p.layout.bar(p.size.width, 0)
-    if chosen { p.band.fill(scootui.draw.layer.rounded(bar, p.layout.radius), scootui.draw.layer.solid(p.skin.selection)) }
-    let own: Option<scootkit.tile.Color> = if p.kind == .Rich && p.look.app_accent { p.pictures.color(p.look, p.ui.hue(e)) } else { .None }
-    if chosen && own is .Some(c) {
-        let alpha = scootui.draw.panel.wash(p.skin, c, bar.w, p.layout.text_x(bar) - bar.x)
-        if alpha > 0 { p.band.fade(scootui.draw.layer.rounded(bar, p.layout.radius), scootui.draw.layer.Ink { color: c, alpha }, scootui.draw.panel.wash_reach(bar.w)) }
-    }
+    let chosen = p.lit(row - p.ui.list.first)
+    let bar = p.layout.bar(p.at.w, 0)
+    let own = p.color_of(e)
+    if p.mark is .Some(m) {
+        if p.marked(row - p.ui.list.first, m) is .Some(y) {
+            bar.y = y
+            p.highlight(bar, p.color_of(p.ui.at(p.ui.list.first + m.row.to_u64()).0))
+            bar.y = 0
+        }
+    } else if chosen { p.highlight(bar, own) }
     p.ui.marks(row, mut p.marks)
     p.said.clear()
     p.said.push_str(p.ui.entries[e].name)

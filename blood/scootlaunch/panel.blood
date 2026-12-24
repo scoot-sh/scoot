@@ -3,7 +3,7 @@
 namespace scootlaunch.panel
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Toggle, Error, Asking }
+priv enum Source { Wire, Repeat, Toggle, Error, Asking, Frame }
 
 /// How it ends.
 @derive(Copy, Eq)
@@ -22,6 +22,10 @@ priv const PATIENCE_MS: i32 = 10_000
 priv const TOKEN_NS: u64 = 200_000_000
 /// How long an error stays in the panel.
 priv const ERROR_NS: u64 = 2_000_000_000
+/// How soon to look again where a frame changed nothing.
+priv const FRAME_NS: u64 = 8_000_000
+/// What a fade may take beyond its time.
+priv const SLACK_NS: u64 = 100_000_000
 priv const LEFT: u32 = 272
 
 pub struct No { pub why: str }
@@ -52,7 +56,7 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, s
             claim = scootlaunch.toggle.claim(scootlaunch.toggle.path()?)?
             if claim is .None { return 0 }
         }
-        let code = run(a, lines, claim)?
+        let code = run(a, lines, mut claim)?
         if claim is .Some(c) { c.release() }
         return code
     } catch {
@@ -65,7 +69,7 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Host, std.os.Libc, s
     1
 }
 
-priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
     let kind = a.command()
     let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
     if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
@@ -110,16 +114,18 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, claim: Option<scootlaunch
     }
     let bare = kind is .Some(.Dmenu)
     let (width, height) = scootlaunch.layout.wanted(if bare { .Bare } else { .Rich }, look.font_size, look.radius, config.width_em, rows)
-    let id = appear(mut sh, width, height)?
+    let (beside, above) = scootlaunch.draw.room(look)
+    let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
     let now = std.sys.Clock.wall().ns.to_u64() / 1_000_000_000
     let ui = scootlaunch.ui.Ui.new(move entries, past, now, rows, of, move line)
     let (text, note) = scootui.fonts.open(scootui.fonts.Wish { given: a.value(.Font) ?? config.font, file: look.font_file.clone(), family: look.font_family.clone(), weight: look.weight })?
     if note != "" { scootlaunch.start.warn(note) }
     let prompt: Option<scootlaunch.draw.Prompt> = if bare { .Some(scootlaunch.draw.Prompt { text: a.value(.PromptOnly) ?? a.value(.Prompt) ?? "> ", color: if scootlaunch.look.color(a, .PromptColor) is .Some((c, _)) { c } else { look.foreground } }) } else { .None }
-    let app = App { kind, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, height, hint) }
+    let app = App { kind, state: places.state.clone(), panel: scootlaunch.draw.Panel.new(move ui, move look, move text, if bare { .Bare } else { .Rich }, rows, width, height, hint) }
     app.panel.nothing = if bare { "" } else { nothing }
     app.panel.prompt = move prompt
     app.drive(mut sh, id, claim)?
+    app.leave(mut sh, id, mut claim)
     // The panel goes before anything else is done, so that the focus is free.
     sh.close(id)
     match app.end {
@@ -173,9 +179,13 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
     // Until it has a size this is for the compositor to be slow.
     turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
     while a.end == .Not {
-        a.panel.show(mut sh, id)?
+        let now = std.sys.Clock.now()
+        a.panel.show(mut sh, id, now)?
         sh.flush()?
         turn.clear()
+        turn.still(.Frame)
+        // A frame that was like the last brings no word of the next.
+        if a.panel.motion.moving(now) && sh.may(id) { turn.wake(.Frame, now + FRAME_NS) }
         turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
         if claim is .Some(c) { turn.on(c.listener, scootkit.turn.IN, .Toggle) }
         turn.still(.Repeat)
@@ -185,7 +195,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
             match who {
                 .Wire => sh.read()?
                 .Toggle => if claim is .Some(c) && c.closed() { a.end = .Gone(1); return }
-                .Repeat | .Error | .Asking => {}
+                .Repeat | .Error | .Asking | .Frame => {}
             }
         }
         while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
@@ -198,10 +208,38 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
                     if sh.size(id) is .None { fail No { why: "the surface never configured" } }
                     a.start("", mut turn)
                 }
-                .Wire | .Toggle => {}
+                .Wire | .Toggle | .Frame => {}
             }
         }
     }
+}
+
+/// Has the panel fade out, if the look moves it: a picture by then, with the
+/// keyboard and the pointer given back and room for the next one. A script that
+/// waits for a line is not kept waiting.
+priv fn App.leave(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut claim: Option<scootlaunch.toggle.Claim>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    let now = std.sys.Clock.now()
+    if a.kind is .Some(.Dmenu) || sh.size(id) is .None || !a.panel.motion.go(now) { return }
+    if claim is .Some(c) { c.release() }
+    claim = .None
+    sh.ungrab(id)
+    // Not longer, however slow the compositor is.
+    let end = now + a.panel.motion.timing.ms.to_u64() * 1_000_000 + SLACK_NS
+    let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    try {
+        while !a.panel.motion.gone(now) && now < end && sh.size(id) is .Some(_) {
+            a.panel.show(mut sh, id, now)?
+            sh.flush()?
+            turn.clear()
+            turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+            turn.wake(.Frame, if sh.may(id) { now + FRAME_NS } else { end })
+            turn.wait(now)
+            while turn.next() is .Some(_) { sh.read()? }
+            while sh.next()? is .Some(news) { if news is .Sized(_) && sh.size(id) is .Some(s) { a.panel.resize(s) } }
+            now = std.sys.Clock.now()
+            while turn.due(now) is .Some(_) {}
+        }
+    } catch { scootui.shell.Lost { .. } => {} }
 }
 
 priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
