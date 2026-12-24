@@ -1,5 +1,5 @@
 ---
-name: scoot-blood
+name: find-blood-skill
 description: Start here for any Blood (.blood) work in scoot. Finds the Blood toolchain and the guide that matches it, and gives scoot's own rules. Use when a task touches blood/, a .blood file, package.blood or workspace.blood, or asks to port a scoot app to Blood.
 ---
 
@@ -12,7 +12,7 @@ guide of the installed version first.
 
 Run this from anywhere in the repository:
 
-    sh "$(git rev-parse --show-toplevel)/blood/skill/find-skill"
+    sh "$(git rev-parse --show-toplevel)/.claude/skills/find-blood-skill/find-skill"
 
 It prints the version and the folder of its skill. If it finds no toolchain, it
 says how to get one. Never copy the skill into the repository.

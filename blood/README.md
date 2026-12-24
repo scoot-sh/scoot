@@ -6,9 +6,9 @@ scoot and its apps, written again in [Blood](https://github.com/anomalyco/blood)
 ## Start
 
 Read the guide of the installed Blood first: `blood guide`, or the skill that
-comes with it. `sh blood/skill/find-skill` says where that is. It belongs to one
-version of Blood, so it is not copied here. Agents start from
-`blood/skill/SKILL.md`.
+comes with it. That belongs to one version of Blood, so it is not copied here;
+`sh .claude/skills/find-blood-skill/find-skill` says where it is. Agents start from
+the skill `find-blood-skill`.
 
 Run tests from inside a package, such as `scootbar/`:
 

@@ -10,7 +10,7 @@ if [ -z "$bin" ]; then
 fi
 version=$("$bin" --version | cut -d' ' -f2)
 echo "blood $version: $bin"
-wanted=$(sed -n 's/^  version = "\(.*\)";$/\1/p' "$(dirname "$0")/../../nix/blood.nix" 2> /dev/null)
+wanted=$(sed -n 's/^  version = "\(.*\)";$/\1/p' "$(dirname "$0")/../../../nix/blood.nix" 2> /dev/null)
 [ -z "$wanted" ] || [ "$version" = "$wanted" ] || echo "note: this repository uses $wanted (nix/blood.nix)"
 for dir in "$(dirname "$bin")/../share/blood/skill" "$HOME/.blood/default/share/skill"; do
   [ -f "$dir/SKILL.md" ] || continue
