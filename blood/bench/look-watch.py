@@ -71,7 +71,7 @@ def run(name, side, exe):
             t0 = time.time()
             if i: step(d)
             size, still, first = seen, time.time(), None
-            while time.time() - still < (1.2 if first or i else 2.5) and time.time() - t0 < 30:
+            while time.time() - still < (1.5 if first else 5) and time.time() - t0 < 30:
                 n = os.path.getsize(f'{home}/log')
                 if n != size: size, still = n, time.time(); first = first or still - t0
                 time.sleep(.01)

@@ -1,0 +1,186 @@
+/// Taking in what others made: tar files, addresses, listings and targets.
+namespace looks
+
+priv const PLAIN: str = "schema = 1\nname = \"gift\"\n"
+
+/// One file's blocks, as any tar would write them.
+priv fn block(name: str, kind: u8, size: u64, data: [u8]) -> Vec<u8> {
+    let h: Vec<u8> = []
+    for _i in 0..512 { h.push(0) }
+    for i in 0..name.len() { h[i] = name.byte(i) }
+    let digits = std.bytes.of_str("0000644\x000000000\x000000000\x00${octal(size)}\x0000000000000\x00        ")
+    for i in 0..digits.len() { h[100 + i] = digits[i] }
+    h[156] = kind
+    let magic = b"ustar\x0000"
+    for i in 0..magic.len() { h[257 + i] = magic[i] }
+    let sum: u64 = 0
+    for b in h { sum += b.to_u64() }
+    let text = std.bytes.of_str(octal(sum)[5..].clone())
+    for i in 0..6 { h[148 + i] = text[i] }
+    h[154] = 0
+    h.push_bytes(data)
+    while h.len() % 512 != 0 { h.push(0) }
+    h
+}
+
+/// Eleven digits.
+priv fn octal(n: u64) -> str {
+    let out = ""
+    let left = n
+    for _i in 0..11 {
+        out = "${left & 7}${out}"
+        left = left >> 3
+    }
+    out
+}
+
+priv fn packed(members: Vec<(str, u8)>) -> Vec<u8> {
+    let out = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
+    for (name, kind) in members { out.append_cloned(if kind == '0' { block(name, kind, 3, b"abc") } else { block(name, kind, 0, []) }) }
+    for _i in 0..1024 { out.push(0) }
+    out
+}
+
+/// The names that came in, or why none did.
+priv fn taken(bytes: [u8]) -> str {
+    let p = try { Parcel.unpack(bytes, "x.tar")? } catch { scootctl.Failed { why } => return why }
+    let names: Vec<str> = []
+    for f in p.files { names.push(f.name.clone()) }
+    std.text.join(names, " ")
+}
+
+test "a tar file gives its files and nothing that climbs, points or runs" {
+    assert taken(packed([])) == "look.toml"
+    assert taken(packed([("./fonts/", '5'), ("fonts/a.ttf", '0'), ("preview.png", '0')])) == "fonts/a.ttf look.toml preview.png"
+    for name in ["../evil.png", "/evil.png", "fonts/../../a.ttf", "fonts\\..\\..\\a.ttf", "..\\evil.png", "fonts//a.ttf", "run.sh", "src/a.png", "look.toml", "./look.toml"] {
+        assert taken(packed([(name.clone(), '0')])).starts_with("refused: ")
+    }
+    let kinds: Vec<u8> = ['1', '2', '3', '4', '6']
+    for kind in kinds { assert taken(packed([("preview.png", kind)])).ends_with("installed looks carry regular files only") }
+    for folder in ["src/", "../x/", "/x/"] { assert taken(packed([(folder.clone(), '5')])).contains("is not a directory a look uses") }
+}
+
+test "one more file than there is room for refuses them all" {
+    let many: Vec<(str, u8)> = []
+    for i in 0..63u64 { many.push(("p${i}.png", '0')) }
+    assert taken(packed(many)).starts_with("look.toml p0.png")
+    many.push(("p63.png", '0'))
+    assert taken(packed(many)) == "refused: more than 64 files: p63.png does not fit"
+}
+
+test "a file that claims to be huge is refused before it is read" {
+    let b = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
+    b.append_cloned(block("fonts/a.ttf", '0', 40 << 20, b"x"))
+    assert taken(b) == "refused: fonts/a.ttf is ${40u64 << 20} bytes (over the 33554432 byte cap)"
+}
+
+test "a tar file cut short is refused, one that only lacks its end is not" {
+    let whole = packed([("preview.png", '0')])
+    let n = whole.len() - 1024
+    assert taken(whole[..n]) == "look.toml preview.png"
+    for cut in [n - 1, n - 512, n - 700, 1024 + 300, 512, 600] { assert taken(whole[..cut]).starts_with("cannot read the tarball") }
+    assert taken(b"\x1f\x8b rest").contains("gzip")
+    assert taken([]).contains("not a tarball")
+}
+
+test "no damage gets a file in that a look does not use" {
+    let good = packed([("fonts/", '5'), ("fonts/a.ttf", '0'), ("preview.png", '0'), ("LICENSE", '0')])
+    let took: u64 = 0
+    let t = std.rand.seeded(11)
+    for _i in 0..4000 {
+        let b = good.clone()
+        for _j in 0..1 + t.below(3) {
+            let h = t.below(5) * 1024
+            let at = match t.below(5) { 0 => t.below(100), 1 => 124 + t.below(12), 2 => 156, 3 => 157 + t.below(100), _ => 345 + t.below(155) }
+            if h + 512 > b.len() { continue }
+            b[h + at] = match t.below(10) { 0 => 0, 1 => '/', 2 => '.', 3 => '\\', 4 => '1', 5 => '2', 6 => '5', 7 => 0x80, 8 => 0xff, _ => t.below(256).to_u8() }
+            // Its sum made right again, or little would come through.
+            let sum: u64 = 0
+            for k in 0..512u64 { sum += if k >= 148 && k < 156 { 32 } else { b[h + k].to_u64() } }
+            let text = std.bytes.of_str(octal(sum)[5..].clone())
+            for k in 0..6u64 { b[h + 148 + k] = text[k] }
+        }
+        if t.below(8) == 0 { b.truncate(t.below(b.len())) }
+        let p = try { Parcel.unpack(b, "x")? } catch { scootctl.Failed { .. } => continue }
+        took += 1
+        let names: Vec<str> = []
+        for f in p.files {
+            assert belongs(f.name) && scoot_look.path_problem(f.name) is .None && !names.contains(f.name)
+            assert f.bytes.len() <= cap(f.name)
+            names.push(f.name.clone())
+        }
+    }
+    // Or this would prove nothing.
+    assert took > 200
+}
+
+test "only an address of the open web is fetched from" {
+    for a in ["1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "100.63.1.1", "100.128.0.1", "192.167.1.1", "192.1.0.1", "169.253.1.1", "198.17.0.1", "198.20.0.1", "223.255.255.255", "2606:4700::1111", "2a00::1", "::ffff:1.1.1.1", "2001:4860::1"] { assert is_public(a) }
+    for a in ["0.0.0.0", "10.1.2.3", "127.0.0.1", "172.16.0.1", "172.31.9.9", "192.168.1.1", "169.254.169.254", "100.64.0.1", "100.127.1.1", "192.0.0.1", "192.0.2.1", "198.18.0.1", "198.19.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "240.0.0.1", "255.255.255.255", "::", "::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "2001::1", "2001:db8::1", "2002:7f00:1::", "", "x"] { assert !is_public(a) }
+}
+
+test "a word is a repository only by a plain https or ssh address" {
+    for u in ["https://h/x", "https://h.test:8443/a/b.git", "ssh://git@h/x", "ssh://a_b-c.d@h:22/x"] { assert source_of(u)? is .Repository { .. } }
+    for p in ["/a:b", "./a:b", "../x", "a/b:c", "x", ""] { assert source_of(p)? is .Path }
+    for w in ["-x", "a:b", "ext::sh -c x", "git@h:x/y", "http://h/x", "file:///x", "https://h", "https://h//", "https://u@h/x", "ssh://u:p@h/x", "ssh://-oProxyCommand=x@h/x", "https://-h/x", "https://.h/x", "https://[::1]/x", "https://h:0/x", "https://h:65536/x", "https://h:000001/x", "https://h/x?y", "https://h/x#y", "https://h/x y", "https://h/x\ny", "https://h/x\\y"] {
+        let refused = try { let _ = source_of(w)?; false } catch { scootctl.Failed { why } => why.starts_with("refused: ") }
+        assert refused
+    }
+    assert shown_url("ssh://me@h:22/x@y") == "ssh://h:22/x@y"
+}
+
+const ID: str = "1111111111111111111111111111111111111111"
+
+priv fn listed(line: str) -> str {
+    try {
+        let all = read_listing(std.bytes.of_str(line))?
+        "${all.len()}"
+    } catch { scootctl.Failed { why } => why }
+}
+
+test "of a repository only plain files of a look are read" {
+    assert listed("100644 blob ${ID}      12\tlook.toml\x00100755 blob ${ID} 3\tpreview.png\0") == "2"
+    assert listed("") == "0"
+    assert listed("120000 blob ${ID} 3\tpreview.png\0") == "refused: preview.png is a symlink: ${ONLY}"
+    assert listed("160000 commit ${ID} -\tsub\0") == "refused: sub is a submodule: ${ONLY}"
+    for bad in ["100644 blob ${ID} 3\tMakefile\0", "100644 blob ${ID} 3\t../a.png\0", "100644 blob ${ID} 3\ta\nb.png\0", "100644 blob --upload 3\tlook.toml\0", "100644 blob ${ID} x\tlook.toml\0", "100644 blob ${ID} 3 look.toml\0", "100644 blob\tlook.toml\0"] { assert listed(bad) != "1" }
+}
+
+test "what git says is told by its beginning and its end" {
+    assert git_said(b"a\n\nb\x1b[31m\n") == "a; b?[31m"
+    assert git_said(b"1\n2\n3\n4\n5\n6\n7\n8\n") == "1; 2; 3; ...; 6; 7; 8"
+}
+
+test "the review of a target hides nothing" {
+    let t = Offered { def: scoot_look.Target { name: "t", output: "t.conf", template: "x", reload: ["sh", "-c", "a \"b\"\n\\"] }, manifest: [], template: "a\x1b[8mb\n\n\tc" }
+    let said = t.review()
+    assert said.contains("  RELOAD:   sh -c \"a \\\"b\\\"\\u{a}\\\\\" (runs after every swap, up to 30s)\n")
+    assert said.ends_with("  | a\\u{1b}[8mb\n  | \n  | \tc\n  ----\n")
+    for c in [0x200bu32, 0x202e, 0x2066, 0xfeff, 0x3164, 0x115f, 0xad, 0x7f, 0x85, 0xe0041] {
+        let s = ""
+        s.push_scalar(std.text.Char(c))
+        assert spelled(s) == escaped(c)
+    }
+    assert escaped(0) == "\\u{0}" && escaped(0x202e) == "\\u{202e}"
+}
+
+/// What inotify tells of one happening, with a name of `name` bytes.
+priv fn one(mask: u32, name: u32) -> Vec<u8> {
+    let b: Vec<u8> = []
+    for n in [1u32, mask, 0, name] { for shift in [0u32, 8, 16, 24] { b.push((n >> shift & 0xff).to_u8()) } }
+    for _i in 0..name { b.push('x') }
+    b
+}
+
+test "a save is a file written to its end or moved in" {
+    assert read_notes([]) == .Nothing
+    assert read_notes(one(0x8, 16)) == .Saved && read_notes(one(0x80, 0)) == .Saved && read_notes(one(0x4000, 0)) == .Saved
+    assert read_notes(one(0x2, 16)) == .Nothing
+    for gone in [0x400u32, 0x800, 0x8000] {
+        let both = one(0x8, 32)
+        both.append_cloned(one(gone, 0))
+        assert read_notes(both) == .Gone
+    }
+    // A record cut off is left alone.
+    assert read_notes(one(0x8, 16)[..15]) == .Nothing
+}

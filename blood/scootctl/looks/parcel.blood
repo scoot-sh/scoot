@@ -122,6 +122,8 @@ pub fn Parcel.unpack(bytes: [u8], path: str) -> Parcel fails { scootctl.Failed }
         // Some leave out the empty blocks that end a tar file.
         tar.Error.Truncated { .. } => if inside || bytes.len() % 512 != 0 { fail no("cannot read the tarball: it ends too soon") }
         tar.Error.UnsupportedType { at, .. } => fail no("refused: ${name_at(bytes, at)} is not a regular file: ${ONLY}")
+        // Without this line the next would hide what was refused above.
+        scootctl.Failed { why } => fail no(why)
         _ => fail no("cannot read the tarball: it is damaged")
     }
     let p = Parcel {}
