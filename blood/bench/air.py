@@ -55,11 +55,12 @@ def ask(s, family, command, attrs=b"", version=1):
             data = data[(size + 3) & ~3 :]
 
 
-def make_radio():
+def radio(command, name):
+    """Makes (4) or removes (5) the radio called `name`, in this namespace."""
     s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 16)
     s.bind((0, 0))
     family = struct.unpack("<H", ask(s, 16, 3, attr(2, b"MAC80211_HWSIM\0"))[1])[0]
-    ask(s, family, 4)
+    ask(s, family, command, attr(17, name.encode() + b"\0"))
 
 
 def pid_of(name):
@@ -117,18 +118,21 @@ def scan(flush=False):
         sys.exit("air: no scan was to be had")
 
 
+def radio_in(ns, command, i, **k):
+    run("ip", "netns", "exec", ns, sys.executable, os.path.abspath(__file__), "radio", str(command), f"air{i}", **k)
+
+
 def up():
     os.makedirs(AIR)
     for ns in (HERE, THERE):
         run("ip", "netns", "add", ns)
         run("ip", "-n", ns, "link", "set", "lo", "up")
     # All before any is moved, or a name would be given twice.
-    for _ in range(len(NETS) + 1):
-        here(sys.executable, os.path.abspath(__file__), "radio")
+    for i in range(len(NETS) + 1):
+        radio_in(HERE, 4, i)
     for i, (name, channel, secret) in enumerate(NETS):
         card = f"wlan{i + 1}"
-        phy = here("cat", f"/sys/class/net/{card}/phy80211/name").strip()
-        here("iw", "phy", phy, "set", "netns", "name", THERE)
+        here("iw", "phy", f"air{i + 1}", "set", "netns", "name", THERE)
         lock = f"wpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase={secret}\n" if secret else ""
         open(f"{AIR}/point{i}.conf", "w").write(f"interface={card}\ndriver=nl80211\nssid={name}\nhw_mode=g\nchannel={channel}\n{lock}")
         point(i)
@@ -177,6 +181,14 @@ def join(name):
 def down():
     for name in ("station", "point0", "point1", "point2"):
         end(name)
+    # The radios first and one by one. Left to go with their namespaces while the
+    # module goes, too, they leave a folder in /sys that no new radio gets past
+    # until the machine starts anew.
+    for i in range(len(NETS) + 1):
+        for ns in (HERE, THERE):
+            radio_in(ns, 5, i, check=False)
+    if not until(lambda: not os.path.exists("/sys/devices/virtual/mac80211_hwsim"), 5):
+        print("air: radios are left")
     for ns in (HERE, THERE):
         run("ip", "netns", "del", ns, check=False)
     subprocess.run(["rm", "-rf", AIR])
@@ -188,7 +200,9 @@ if what == "gone":
     scan(flush=True)
 elif what == "password":
     open(AIR + "/password", "w").write(NETS[0][2] if sys.argv[2] == "right" else "not-the-secret")
+elif what == "radio":
+    radio(int(sys.argv[2]), sys.argv[3])
 elif what == "join":
     join(sys.argv[2])
 else:
-    {"up": up, "fresh": fresh, "scan": scan, "leave": leave, "down": down, "radio": make_radio}[what]()
+    {"up": up, "fresh": fresh, "scan": scan, "leave": leave, "down": down}[what]()

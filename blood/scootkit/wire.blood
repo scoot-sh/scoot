@@ -124,6 +124,7 @@ pub fn Wire.flush(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fails { L
     } catch { Lost { why } => .Some(why) }
     for p in w.passing { if p.whose == .Given { std.os.close_quiet(std.os.from_raw(p.fd)) } }
     w.passing.clear()
+    w.along.clear()
     if lost is .Some(why) { fail Lost { why } }
     w.out.clear()
 }
@@ -132,7 +133,7 @@ priv fn Wire.write_all(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fail
     let (at, done): (u64, u64) = (0, 0)
     while at < w.out.len() {
         let (to, n) = stretch(w.passing, done, w.out.len())
-        w.along.clear()
+        // Empty: each stretch before went, and took its own along.
         for i in done..done + n { w.along.push(w.passing[i].fd) }
         w.write_out(at, to)?
         at = to

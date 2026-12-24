@@ -62,7 +62,6 @@ PLANTS = [
     (W, "{ passing[done + n].at } else { length }", "{ length } else { length }"),
     (W, "if p.whose == .Given { std", "if true { std"),
     (W, "if p.whose == .Given { std", "if false { std"),
-    (W, "        w.along.clear()\n        for i", "        for i"),
     (W, "            w.along.clear()\n        } else", "        } else"),
     (W, "        done += n\n", ""),
     (W, "whose: .Lent })\n    w.flush()?", "whose: .Lent })"),

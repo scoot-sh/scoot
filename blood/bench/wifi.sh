@@ -7,9 +7,11 @@ set -eu
 at=$(cd "$(dirname "$0")"; pwd)
 command -v iw hostapd wpa_supplicant > /dev/null || exec nix shell nixpkgs#iw nixpkgs#hostapd nixpkgs#wpa_supplicant nixpkgs#python3 -c "$0" "$@"
 if grep -q '^mac80211_hwsim ' /proc/modules; then echo "someone uses mac80211_hwsim already"; exit 1; fi
+[ ! -e /sys/devices/virtual/mac80211_hwsim ] || { echo "radios of an earlier run were not removed: this needs a restart of the machine"; exit 1; }
 root() { sudo -n env PATH="$PATH" "$@"; }
 air() { root python3 "$at/air.py" "$@"; }
-end() { air down || true; root modprobe -r mac80211_hwsim; }
+# The module stays if a radio does: see air.py.
+end() { air down || true; [ -e /sys/devices/virtual/mac80211_hwsim ] || root modprobe -r mac80211_hwsim; }
 trap end EXIT
 root modprobe mac80211_hwsim radios=0
 air up
