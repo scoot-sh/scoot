@@ -383,6 +383,14 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
             .Destroy => w.retire(c, id)
         }
         .ZwlrGammaControlV1 => w.gamma_request(c, id, scoot.zwlr_gamma_control_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwlrVirtualPointerManagerV1 => match scoot.zwlr_virtual_pointer_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {
+            .CreateVirtualPointer { id: new, .. } => w.get_far_pointer(c, new, v, 0)
+            .CreateVirtualPointerWithOutput { output, id: new, .. } => w.get_far_pointer(c, new, v, if output.id == 0 { 0 } else { output.slot.to_u64() })
+            .Destroy => w.retire(c, id)
+        }
+        .ZwlrVirtualPointerV1 => w.far_pointer_request(c, id, scoot.zwlr_virtual_pointer_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwpVirtualKeyboardManagerV1 => match scoot.zwp_virtual_keyboard_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? { .CreateVirtualKeyboard { id: new, .. } => w.get_far_keyboard(c, new, v) }
+        .ZwpVirtualKeyboardV1 => w.far_keyboard_request(c, id, scoot.zwp_virtual_keyboard_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwlrOutputManagerV1 => w.chief_request(c, id, v, scoot.zwlr_output_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwlrOutputHeadV1 => {
             let _ = scoot.zwlr_output_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?

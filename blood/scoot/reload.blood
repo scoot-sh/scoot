@@ -110,6 +110,8 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
     for l in o.later { scoot.log.warn("config: ${l.key} = ${l.value} has no effect: this scoot cannot do it yet") }
     s.binds = scoot.bind.Table.built_in() catch { scoot.bind.Refused { why } => { scoot.log.error("the built-in bindings: ${why}"); scoot.bind.Table.empty() } }
     let first = std.mem.replace(mut o.autostart, [])
+    s.remote = o.remote
+    s.world.offers_far = o.remote.enabled
     s.world.gesturing = o.client_gestures
     if o.xwayland { s.open_x() }
     for x in s.take_options(move o, .None).refused { if x.starts_with("output") || x.starts_with("wallpaper") { scoot.log.warn("config: ${x}") } }

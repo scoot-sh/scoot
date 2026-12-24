@@ -22,8 +22,7 @@ test "nothing is ignored in silence" {
     let keys: Vec<str> = []
     for l in o.later { keys.push(l.key.clone()) }
     // What asks for the usual asks for nothing.
-    assert scootctl.joined(keys, " ") == "virtual_input.enabled"
-    assert o.later[0].value == "true" && o.notes.is_empty()
+    assert keys.is_empty() && o.notes.is_empty() && o.remote == scoot.server.Remote { enabled: true }
 }
 
 test "X programs run when asked for, and a wrong word leaves them sharp" {

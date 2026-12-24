@@ -33,6 +33,8 @@ pub struct Ime {
     /// Its hold on the keyboard, 0 for none, and the keys pressed under it.
     pub grab: u32 = 0
     pub keys: Vec<u32> = []
+    /// Keys it gave back that are down.
+    pub passed: Vec<Passed> = []
     /// The text input that is on, whoever's.
     pub writer: u32 = NONE
     pub writing: u32 = 0
@@ -246,6 +248,7 @@ priv fn World.has_reader(w: World) -> bool { w.ime.writer != NONE && w.clients[w
 /// The input method went.
 fn World.end_input_method(mut w: World) {
     let had = w.ime.grab != 0
+    w.unpass(.None)
     w.ime = Ime {}
     let at = w.seat.keyboard
     if w.has_id(at) { w.leave_inputs(at.client, true) }
@@ -264,6 +267,7 @@ pub fn World.drop_input_popup(mut w: World, c: u32, id: u32) {
 pub fn World.drop_grab(mut w: World, c: u32, id: u32) {
     w.retire(c, id)
     if w.ime.client != c || w.ime.grab != id { return }
+    w.unpass(.None)
     w.ime.grab = 0
     w.ime.keys.clear()
     // The one with the keyboard heard nothing of them meanwhile.

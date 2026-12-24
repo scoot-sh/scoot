@@ -102,6 +102,8 @@ priv fn enter_keyboard(mut w: World, c: u32, id: u32) {
 priv fn focus_keyboard(mut w: World, next: Spot) {
     let old = w.seat.keyboard
     if old == next { return }
+    // All keys are up for who loses it.
+    w.ime.passed.clear()
     if w.has_id(old) {
         w.leave_inputs(old.client, true)
         let (c, surface) = (old.client, w.clients[old.client].surfaces[old.surface].id)
@@ -144,7 +146,11 @@ pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
     let held = w.seat.keys.contains(key)
     if held == down { return }
     if down { w.seat.keys.push(key) } else { w.seat.keys.retain { k => k != key } }
-    if w.grab_key(time, key, down) { return }
+    if !w.grab_key(time, key, down) { w.say_key(time, key, down) }
+}
+
+/// Tells the client with the keyboard.
+fn World.say_key(mut w: World, time: u32, key: u32, down: bool) {
     let c = w.seat.keyboard.client
     if c == NONE { return }
     let state = if down { scoot.wl_keyboard.KEY_STATE_PRESSED } else { scoot.wl_keyboard.KEY_STATE_RELEASED }
@@ -165,8 +171,10 @@ pub fn World.set_mods(mut w: World, m: [u32; 4]) {
 }
 
 /// Tells the client with the keyboard.
-fn World.say_mods(mut w: World) {
-    let (c, m) = (w.seat.keyboard.client, w.seat.mods)
+fn World.say_mods(mut w: World) { w.say_these(w.seat.mods) }
+
+fn World.say_these(mut w: World, m: [u32; 4]) {
+    let c = w.seat.keyboard.client
     if c == NONE { return }
     for i in 0..w.clients[c].keyboards.len() {
         let to = w.to(c, w.clients[c].keyboards[i])
