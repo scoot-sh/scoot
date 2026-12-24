@@ -96,7 +96,8 @@ def told(nth):
 print('ready', flush=True)
 for line in sys.stdin:
     out = line.split()[1]; screens = []
-    for crtc in sorted({p['CRTC_ID'] for p in planes()}):
+    # Without its first plane a screen is dark.
+    for crtc in sorted({p['CRTC_ID'] for p in planes() if p['type'] == 1}):
         same = False; nth = len(screens)
         for _ in range(20):
             before = [p for p in planes() if p['CRTC_ID'] == crtc]; W, H = next((p['CRTC_W'], p['CRTC_H']) for p in before if p['type'] == 1)

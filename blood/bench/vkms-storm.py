@@ -132,7 +132,7 @@ def away(w, p, then=lambda: None, other=True, back=True):
     w.tell_seat('away'); then(); w.go_on(); w.until('it does not let go of the seat', lambda: w.tell_seat('acked') == 'yes'); w.fence_over(1)
     def clear():
         try: return not any(q['type'] == 0 for q in w.screen()[1]['planes'])
-        except ValueError: return True  # Nothing is on.
+        except (ValueError, IndexError): return True  # Nothing is on.
     w.until("a window's plane stays over whoever has the screen next", clear, 1)
     if other: w.tell_seat('other'); time.sleep(0.05); w.tell_seat('leave')
     if back: w.tell_seat('back')
