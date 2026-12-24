@@ -45,6 +45,13 @@ priv fn plain_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { scootctl.F
 }
 
 priv fn read_one(folder: str, name: str, home: str) -> Target needs { std.sys.Fs } fails { scootctl.Failed } {
+    let (def, _) = read_def(folder, name)?
+    check_place(def, home)?
+    Target { template: read_template(folder, def)?, def }
+}
+
+/// What `target.toml` says, and its text.
+pub fn read_def(folder: str, name: str) -> (scoot_look.Target, Vec<u8>) needs { std.sys.Fs } fails { scootctl.Failed } {
     let manifest = std.path.join(folder, "target.toml")
     let bytes = try { plain_file(manifest)? } catch { scootctl.Failed { why } => fail no("target `${name}`: cannot read ${manifest}: ${why}") }
     let def = match scoot_look.read_target(bytes) {
@@ -56,11 +63,17 @@ priv fn read_one(folder: str, name: str, home: str) -> Target needs { std.sys.Fs
         }
     }
     if def.name != name { fail no("target `${name}`: invalid target.toml: name: target `${def.name}` does not match its directory `${name}`") }
-    try { check_output(home, def.output)? } catch { scootctl.Failed { why } => fail no("target `${name}`: invalid output `${def.output}`: ${why}") }
+    (def, bytes)
+}
+
+pub fn check_place(def: scoot_look.Target, home: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try { check_output(home, def.output)? } catch { scootctl.Failed { why } => fail no("target `${def.name}`: invalid output `${def.output}`: ${why}") }
+}
+
+pub fn read_template(folder: str, def: scoot_look.Target) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
     let path = std.path.join(folder, def.template)
-    let text = try { plain_file(path)? } catch { scootctl.Failed { why } => fail no("target `${name}`: cannot read ${path}: ${why}") }
-    let template = try { std.bytes.to_str(text)? } catch { std.Malformed { .. } => fail no("target `${name}`: template is not valid UTF-8") }
-    Target { def, template }
+    let text = try { plain_file(path)? } catch { scootctl.Failed { why } => fail no("target `${def.name}`: cannot read ${path}: ${why}") }
+    try { std.bytes.to_str(text)? } catch { std.Malformed { .. } => fail no("target `${def.name}`: template is not valid UTF-8") }
 }
 
 /// No part of the way to an output may be a link.

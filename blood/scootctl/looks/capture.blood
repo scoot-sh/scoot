@@ -1,0 +1,117 @@
+/// `look preview --capture`: a picture of a desktop that wears the look, taken in
+/// a session of its own that shows nothing, knows nothing of the user's, and is
+/// gone with all its files when the picture is there.
+namespace looks
+
+const TICK: std.time.Duration = std.time.Duration { ns: 100_000_000 }
+
+pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin) needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    let to = a.value("--out") ?? std.path.join(folder, "preview.png")
+    let root = scratch("preview")?
+    let got: Result<ipc.Screenshot, str> = try { .Ok(pictured(a, name, folder, origin, root)?) } catch { scootctl.Failed { why } => .Err(why) }
+    let _ = std.sys.Fs.remove_tree(root) ?? ()
+    let shot = match got { .Ok(s) => s.clone(), .Err(why) => fail no(why.clone()) }
+    let home = std.path.parent(to) ?? ""
+    if home != "" { try { std.sys.Fs.make_dir_all(home)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${home}: ${kind.message()}") } }
+    try { std.sys.Fs.write(to, shot.png.clone())? } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${to}: ${kind.message()}") }
+    if !a.json { return line("preview: ${to} (${shot.width}x${shot.height}, ${shot.png.len()} bytes)")? }
+    let o = Object {}
+    o.text("name", name)
+    o.text("preview", to)
+    o.raw("width", "${shot.width}")
+    o.raw("height", "${shot.height}")
+    o.raw("bytes", "${shot.png.len()}")
+    show(o.json())?
+}
+
+priv fn pictured(a: Ask, name: str, folder: str, origin: scoot_look.Origin, root: str) -> ipc.Screenshot needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let entry = match read_folder(folder, origin, c)? {
+        .Wrong { errors } => fail no(std.text.join(errors, "; "))
+        .Look { entry } => entry.clone()
+    }
+    let told = examine(c, entry, false, .None)?
+    if told.errors.len() > 0 { fail no(std.text.join(told.errors, "; ")) }
+    let rendered = std.path.join(root, "rendered")
+    let f = Findings {}
+    build_into(c, entry, false, .None, rendered, mut f)?
+    let state = std.path.join(root, "state/scoot")
+    let run = std.path.join(root, "run")
+    try {
+        for part in ["state/scoot", "config", "cache", "home"] { std.sys.Fs.make_dir_all(std.path.join(root, part))? }
+        std.sys.Fs.create_dir_mode(run, 0o700)?
+    } catch { std.sys.IoError { kind, .. } => fail no("cannot create a place for the session in ${root}: ${kind.message()}") }
+    let r = scoot_look.Record { name: name.clone(), rendered: rendered.clone(), generation: 1, by: .Some("preview"), declared: .None, wallpaper: .None }
+    try {
+        r.write(state)?
+        scoot_look.point(state, scoot_look.LINK, rendered)?
+    } catch { scoot_look.Bad { at, why } => fail no("cannot seed ${state}: ${at}: ${why}") }
+    session(a, root, run)?
+}
+
+/// Runs the session until it has answered with its picture.
+priv fn session(a: Ask, root: str, run: str) -> ipc.Screenshot needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    let me = std.sys.Process.self_path() ?? ""
+    let found: Option<str> = if scoot_look.leaf_of(me) == "scoot" { .Some(me) } else { Helpers.find("scoot") }
+    let .Some(scoot) = found else { fail no("cannot start a headless session: no `scoot` beside this program or on PATH") }
+    let socket = std.path.join(run, "scoot.sock")
+    let log = std.path.join(root, "headless.log")
+    let c = std.sys.command(scoot)
+    let width = "${a.number("--width") ?? 1600}"
+    let height = "${a.number("--height") ?? 1000}"
+    for word in ["--headless", "--outputs", "1", "--width", width, "--height", height, "--socket", socket.clone(), "--", "sleep", "120"] { std.sys.arg(mut c, word) }
+    let own: Vec<(str, str)> = [("XDG_STATE_HOME", "state"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "run"), ("HOME", "home")]
+    let env: Vec<str> = ["DBUS_SESSION_BUS_ADDRESS=disabled:"]
+    for (key, value) in std.sys.Env.vars() {
+        if own.any({ o => o.0 == key }) || scoot_look.is_word("DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY SCOOT_SOCKET SCOOT_LOOK_STATE SCOOT_LOOKS_DIR", key) { continue }
+        env.push("${key}=${value}")
+    }
+    for (key, part) in own { env.push("${key}=${std.path.join(root, part)}") }
+    c.env = .Some(env)
+    let how = std.sys.SpawnOptions.piped()
+    how.stdin = .Null
+    how.stdout = .Null
+    how.stderr = .File { path: log.clone() }
+    // What it starts goes with it.
+    how.own_group = true
+    let child = try { std.sys.spawn_io(c, how)? } catch { std.sys.IoError { kind, .. } => fail no("cannot start a headless session: ${kind.message()}") }
+    let until = std.sys.Clock.now() + (a.number("--timeout") ?? 60) * 1_000_000_000
+    let got: Result<ipc.Screenshot, str> = loop {
+        let why = match first_picture(socket, until) {
+            .Ok(s) => break .Ok(s.clone())
+            .Err(why) => why.clone()
+        }
+        let over = try { child.try_wait()? is .Some(_) } catch { std.sys.IoError { .. } => true }
+        if over { break .Err("the headless session exited during startup (${why}); log:\n${last_lines(log)}") }
+        if std.sys.Clock.now() >= until { break .Err("the headless session never answered (${why}); log:\n${last_lines(log)}") }
+        std.sys.Clock.sleep(TICK)
+    }
+    child.abort()
+    match got {
+        .Err(why) => fail no(why.clone())
+        .Ok(s) => {
+            if !s.png.view_of().starts_with([137, 80, 78, 71, 13, 10, 26, 10]) { fail no("the session answered with ${s.png.len()} bytes, not a PNG (log:\n${last_lines(log)})") }
+            s.clone()
+        }
+    }
+}
+
+priv fn first_picture(socket: str, until: u64) -> Result<ipc.Screenshot, str> needs { std.os.Libc, std.sys.Clock, ipc.Wire } {
+    let c = try { ipc.Client.connect(std.bytes.of_str(socket), .Some(until))? } catch { ipc.Lost { why, .. } => return .Err("no session yet: ${why}") }
+    let reply: Option<ipc.Response> = try { .Some(c.request(.Screenshot { output: .None, cursor: .None })?) } catch { ipc.Lost { .. } => .None }
+    c.close()
+    match reply {
+        .Some(.Screenshot(s)) => .Ok(s.clone())
+        .Some(.Error { message }) => .Err(message.clone())
+        .Some(other) => .Err("unexpected reply: ${ipc.encode_response(other)}")
+        .None => .Err("no session yet: it did not answer")
+    }
+}
+
+priv fn last_lines(path: str) -> str needs { std.sys.Fs } {
+    let all = std.text.lines(std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? []))
+    let from = if all.len() > 20 { all.len() - 20 } else { 0 }
+    let out: Vec<str> = []
+    for i in from..all.len() { out.push(all[i].clone()) }
+    std.text.join(out, "\n")
+}

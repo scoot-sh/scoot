@@ -60,7 +60,7 @@ pub fn hold_state(state: str) -> scoot_look.Lock needs { std.sys.Fs, std.sys.Clo
 }
 
 /// The last change, once the link is made to agree with it.
-priv fn last_change(state: str, verb: str, mut notes: Vec<str>) -> Option<scoot_look.Record> needs { std.sys.Fs } fails { scootctl.Failed } {
+pub fn last_change(state: str, verb: str, mut notes: Vec<str>) -> Option<scoot_look.Record> needs { std.sys.Fs } fails { scootctl.Failed } {
     match scoot_look.read_record(state) {
         .Missing => .None
         .Broken { why } => fail no("cannot ${verb}: the recorded choice is corrupt (${why}): fix or remove ${std.path.join(state, scoot_look.RECORD)}")
@@ -145,11 +145,17 @@ pub fn finish_finding(mut d: Draft, w: Wish, fonts: bool, mut f: Findings) needs
     if f.errors.len() > 0 { fail no("cannot ${w.verb} `${d.name}`: ${std.text.join(f.errors, "; ")}") }
 }
 
-/// The folder of the look as the bar and foot will take it.
-pub fn settle(mut d: Draft, targets: Vec<Target>, store: str, mut r: Report) -> str needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+/// Has the look as the bar and foot will take it; what they said comes back.
+pub fn Draft.fit(mut d: Draft, targets: Vec<Target>, mut r: Report) -> Vec<str> needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
     d.gather(targets, "render", mut r.notes)?
     let said: Vec<str> = []
     try { d.try_out("rendered", true, mut said)? } catch { scootctl.Failed { why } => fail no(if why.starts_with("foot's") || why.starts_with("foot fragment") { why } else { "cannot apply `${d.name}`: ${why}" }) }
+    said
+}
+
+/// The folder of that look.
+pub fn settle(mut d: Draft, targets: Vec<Target>, store: str, mut r: Report) -> str needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    let said = d.fit(targets, mut r)?
     let rendered = d.render(store, mut r.notes)?
     r.notes.append_cloned(said)
     rendered
