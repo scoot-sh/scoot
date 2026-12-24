@@ -342,6 +342,7 @@ priv fn Bar.redress(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.os.Libc,
     if b.pops.at(.Tip) is .Some(i) && b.pops.hover.state is .Shown(spot) && b.find(spot.output) is .Some(n) {
         let order = b.order(n, .Some(spot.module), .Tip) catch { scootbar.pops.Unshown { .. } => return b.pops.close(mut b.link, .Tip) }
         b.wrap_tip(n, order, spot.module)
-        if !b.pops.redress(mut b.link, i, order, b.painter.text) { b.show_tip(spot) }
+        // A tooltip goes along with its module; a popup stays where it was opened.
+        if order.anchor != b.pops.all[i].order.anchor || !b.pops.redress(mut b.link, i, order, b.painter.text) { b.show_tip(spot) }
     }
 }

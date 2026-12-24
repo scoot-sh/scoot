@@ -60,6 +60,8 @@ pub fn Bar.reload(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, st
         b.screens[n].now.layout += 1
         b.screens[n].dirty = true
         let stand = b.screens[n].stand
+        // The letters' size moves no surface.
+        old.font_size = stand.font_size
         if !b.screens[n].chosen || stand.layer != old.layer || stand.bottom != old.bottom { b.unsurface(n) }
         // A popup hangs off a surface that stays as it is.
         if stand != old || b.screens[n].beyond(b.config.look) != beyond[n] { b.pops.leave(mut b.link, b.screens[n].id) }

@@ -404,7 +404,7 @@ pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, t:
     let plan = o.plan(p.spare, t)
     let (asks, size, was) = (o.asks(plan), p.all[i].size, p.all[i].order)
     let canvas = o.canvas(plan, size)
-    if o.layer != was.layer || o.anchor != was.anchor || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
+    if o.layer != was.layer || o.scale != was.scale || o.bottom != was.bottom || o.room() != was.room() || asks.0 > size.0 || asks.1 > size.1 || (canvas.radius > 0) != (p.all[i].canvas.radius > 0) { return false }
     let clear = p.all[i].clear()
     if o.dress.timing != was.dress.timing { p.all[i].life = .New }
     p.all[i].order = o

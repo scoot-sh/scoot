@@ -1,0 +1,67 @@
+/// Joining a network from its popup, by a command that writes down what it is given.
+namespace scootbar.network
+
+priv fn air(names: [str]) -> Vec<scootbar.netlink.Heard> {
+    let out: Vec<scootbar.netlink.Heard> = []
+    for n in names { out.push(scootbar.netlink.Heard { ssid: std.bytes.of_str(n), signal: .None, ours: false }) }
+    out
+}
+
+priv fn wait(c: scootkit.proc.Child) needs { std.os.Libc } {
+    let fds = std.os.poll_batch(c.ended, 1)
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000) ?? 0
+}
+
+test "the network picked is the one that was shown, whatever came since" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/blood-popups-join-${std.sys.Clock.now()}"
+        defer std.sys.Fs.remove(path) ?? ()
+        let s = Settings { connect: ["sh", "-c", "printf %s \"$1\" > ${path}", "sh"] }
+        let w = Network.off()
+        w.nets.heard = air(["One", "", "Two `; $(x) names"])
+        let rows = scootbar.sheet.Sheet {}
+        // Nothing was shown: there is nothing to pick.
+        assert w.join(s, 0) == "no such network"
+        w.sheet(s, mut rows)
+        assert rows.rows.len() == 2
+        w.nets.heard = air(["Three", "Two `; $(x) names", "One"])
+        assert w.join(s, 2) == "no such network" && w.join(s, -1) == "no such network"
+        assert w.join(s, 1) == ""
+        wait(w.joining)
+        w.joined()
+        assert w.joining.pid == 0
+        assert (std.sys.Fs.read(path)?.to_str() ?? "") == "Two `; $(x) names"
+        w.nets.heard = air(["Three"])
+        assert w.join(s, 1) == "that network is no longer seen; open the list again"
+        w.nets.heard = air(["Two `; $(x) names"])
+        assert w.join(Settings { connect: [] }, 1) == "no connect command configured"
+        assert w.join(Settings { connect: ["/nonexistent"] }, 1) == "cannot start the connect command"
+    }
+}
+
+test "a second network ends the wait for the first" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = Settings { connect: ["sh", "-c", "exec sleep 30", "sh"] }
+        let w = Network.off()
+        w.nets.heard = air(["One", "Two"])
+        let rows = scootbar.sheet.Sheet {}
+        w.sheet(s, mut rows)
+        assert w.join(s, 0) == ""
+        let first = w.joining.pid
+        assert w.join(s, 1) == "" && w.joining.pid != first && first > 0
+        w.close()
+        assert w.joining.pid == 0
+    }
+}
+
+test "names are kept to themselves if so set, and to as many as fit" {
+    let w = Network.off()
+    let names: Vec<str> = []
+    for i in 0..30 { names.push("net${i}") }
+    w.nets.heard = air(names)
+    let rows = scootbar.sheet.Sheet {}
+    w.sheet(Settings { show_ssid: false }, mut rows)
+    assert rows.rows.len() == 0
+    w.sheet(Settings {}, mut rows)
+    assert rows.rows.len() == 16 && w.picks.len() == 16
+}

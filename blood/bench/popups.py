@@ -192,9 +192,29 @@ def stop_some():
 
 
 def main():
-    os.makedirs(SCRATCH, exist_ok=True)
     shutil.rmtree(DIR, ignore_errors=True)
     os.makedirs(DIR)
+    on_a_screen(every_scene)
+
+
+def every_scene():
+    for scale in os.environ.get("SCALES", "1 1.5 2").split():
+        scoot("output-scale", "1", scale)
+        time.sleep(0.4)
+        for name, scene in SCENES.items():
+            if ONLY and name not in ONLY:
+                continue
+            for bar in os.environ.get("BARS", "rust blood again").split():
+                r = Run(bar, scale, name)
+                try:
+                    scene(r)
+                finally:
+                    r.end()
+
+
+def on_a_screen(what):
+    """Does `what` beside a compositor of our own."""
+    os.makedirs(SCRATCH, exist_ok=True)
     run = tempfile.mkdtemp(prefix="scoot-", dir=SCRATCH)
     os.environ.update(XDG_RUNTIME_DIR=run, XDG_CONFIG_HOME=run + "/none", SCOOT_SOCKET=run + "/ipc.sock")
     for k in ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "WAYLAND_DISPLAY"):
@@ -204,18 +224,7 @@ def main():
     time.sleep(1.5)
     os.environ["WAYLAND_DISPLAY"] = [f for f in os.listdir(run) if re.fullmatch(r"wayland-\d+", f)][0]
     try:
-        for scale in os.environ.get("SCALES", "1 1.5 2").split():
-            scoot("output-scale", "1", scale)
-            time.sleep(0.4)
-            for name, scene in SCENES.items():
-                if ONLY and name not in ONLY:
-                    continue
-                for bar in os.environ.get("BARS", "rust blood again").split():
-                    r = Run(bar, scale, name)
-                    try:
-                        scene(r)
-                    finally:
-                        r.end()
+        what()
     finally:
         screen.terminate()
         screen.wait()
@@ -223,8 +232,8 @@ def main():
 
 
 def pixels(a, b):
-    p = subprocess.run(f"magick {a} {b} -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'", shell=True, capture_output=True, text=True)
-    return int(p.stdout or -1)
+    p = subprocess.run(["magick", "compare", "-metric", "AE", a, b, "null:"], capture_output=True, text=True)
+    return int(float((p.stderr.split() or ["-1"])[0]))
 
 
 def compare():
@@ -251,5 +260,6 @@ def compare():
         print(f"{other}: {shots} screenshots, {bad} differ; {texts} texts, {odd} differ", flush=True)
 
 
-main()
-compare()
+if __name__ == "__main__":
+    main()
+    compare()

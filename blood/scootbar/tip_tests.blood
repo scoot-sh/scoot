@@ -53,3 +53,52 @@ test "none shows when they are off" {
     let spot = Spot { output: 1, module: .Clock }
     assert h.look(.Some(spot), false, 0) == .Nothing && h.look(.Some(spot), false, 1 << 60) == .Nothing && h.due() is .None
 }
+
+/// What `tip` must come to where `most` letters fit on a line and all are as wide.
+priv fn wrapped(tip: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.split(tip, "\n") {
+        let rest = std.text.trim(part).clone()
+        while rest != "" {
+            if out.len() == 6 {
+                let last = out[5].clone()
+                out[5] = "${last[..std.num.min(last.len(), most - 1)]}\u{2026}"
+                return out
+            }
+            let end = std.num.min(rest.len(), most)
+            if rest.len() > most { for i in 1..most { if rest[i..i + 1] == " " { end = i } } }
+            out.push(rest[..end].clone())
+            rest = std.text.trim(rest[end..]).clone()
+        }
+    }
+    out
+}
+
+test "a tooltip breaks at spaces, within words that are too long, and ends in dots" {
+    provide { std.sys.Host, std.os.Libc } {
+        let path = "/tmp/blood-popups-tip-${std.sys.Clock.now()}.ttf"
+        std.sys.Fs.write(path, scootbar.painter.squares())?
+        let text = scootkit.font.Text.open([path.clone()])?
+        std.sys.Fs.remove(path)?
+        let (cut, broken) = (false, false)
+        let t = std.tape.fresh(9)
+        for _ in 0..1500 {
+            let tip = ""
+            for _ in 0..t.pick(70) { tip.push(match t.pick(9) { 0 | 1 => " ", 2 => if t.pick(3) == 0 { "\n" } else { "x" }, _ => "ab" }) }
+            let most = t.uint_span(2, 20)
+            let s = scootbar.sheet.Sheet {}
+            // Each letter is six pixels wide.
+            wrap(std.bytes.of_str(tip), text, 10.0, most.to_i64() * 6 + 3, mut s)
+            let all = wrapped(tip, most)
+            assert s.rows.len() == all.len()
+            for i in 0..all.len() {
+                // The space a line was broken at may stay at its end, unseen.
+                assert std.text.trim(s.text(i).to_str() ?? "?") == std.text.trim(all[i])
+                if all[i].ends_with("\u{2026}") { cut = true }
+            }
+            broken = broken || all.len() > 2
+        }
+        text.close()
+        assert cut && broken
+    }
+}
