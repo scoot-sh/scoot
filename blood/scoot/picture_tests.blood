@@ -249,3 +249,20 @@ test "a warm frame takes no memory" {
         scoot.sys.close(fd)
     }
 }
+
+test "a frame made from nothing is followed by one of what changed" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let colors: Vec<u32> = []
+        for i in 0u32..48 { colors.push(0xff112233) }
+        let (w, fd) = wall(colors, 8, 0, .None)?
+        let p = scoot.paint.Painter.new(8, 6)
+        p.draw(mut w)
+        p.plan.forget()
+        p.draw(mut w)
+        assert p.plan.damage.n == 1 && p.plan.damage.rects[0].area() == 48
+        p.draw(mut w)
+        assert p.plan.damage.n == 0
+        p.close()
+        scoot.sys.close(fd)
+    }
+}

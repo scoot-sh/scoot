@@ -99,9 +99,9 @@ else if (t == 5) p = p.yx;
 else if (t == 5) p = q.yx;
 >>>>
 <<<< ../scoot-gl/glass.blood
-if ((turn.y & 1) == 0) c.a = 255;
+if look.alpha { g.calls.enable } else { g.calls.disable }
 ====
-
+g.calls.enable
 >>>>
 <<<< monitor.blood
 if number != m.number { return false }

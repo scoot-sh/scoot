@@ -6,7 +6,6 @@ namespace scoot.world
 priv fn apart(a: Vec<u8>, b: Vec<u8>, width: u64) -> (u64, str) {
     let (most, place): (u64, u64) = (0, 0)
     for i in 0..a.len() {
-        if i % 4 == 3 { continue }
         let d = if a[i] > b[i] { a[i] - b[i] } else { b[i] - a[i] }
         if d.to_u64() > most { most = d.to_u64(); place = i }
     }
@@ -134,6 +133,25 @@ test "what changed out of sight is new when it comes back" {
             guest.say(mut w)
             assert "${both_draw(mut g, mut p, mut w)}${g.copied - before}" == "0"
             assert !w.clients[0].failed
+            g.close()
+            scoot.sys.close(fd)
+        }
+    }
+}
+
+test "a file cut short is its client's fault on the GPU too" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        provide { scoot_gl.Loader, scoot_gl.Driver } {
+            if !gpu_allowed() { return }
+            let g = try { scoot.glass.Gpu.open(8, 6)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } }
+            let colors: Vec<u32> = []
+            for i in 0u32..48 { colors.push(0xff112233) }
+            let (w, fd) = wall(colors, 8, 0, .None)?
+            let _ = scoot.sys.Sys.ftruncate(fd, 100)?
+            let p = scoot.paint.Painter.new(8, 6)
+            p.plan.forget()
+            assert g.draw(mut p, mut w) == "" && w.clients[0].failed
+            p.close()
             g.close()
             scoot.sys.close(fd)
         }

@@ -91,7 +91,7 @@ const PIXEL: str = """
     void main() {
         ivec2 at = ivec2(gl_FragCoord.xy) - corner;
         ivec4 c;
-        if ((turn.y & 2) != 0) {
+        if (turn.y == 1) {
             c = pixel(at + walk.xy);
         } else {
             ivec2 v = walk.xy + at * walk.zw;
@@ -101,7 +101,6 @@ const PIXEL: str = """
             c = (pixel(p) * (a.x * a.y) + pixel(p + ivec2(1, 0)) * (b.x * a.y)
                 + pixel(p + ivec2(0, 1)) * (a.x * b.y) + pixel(p + ivec2(1, 1)) * (b.x * b.y)) >> 16;
         }
-        if ((turn.y & 1) == 0) c.a = 255;
         color = vec4(c) / 255.0;
     }
     """
@@ -257,9 +256,8 @@ pub fn Glass.show(mut g: Glass, t: Texture, a: Area, look: Look) needs { Driver 
     Driver.set3(g.calls.uniform2, g.places[0], bits(look.left), bits(look.top))
     Driver.set5(g.calls.uniform4, g.places[1], bits(look.start_x), bits(look.start_y), bits(look.step_x), bits(look.step_y))
     Driver.set5(g.calls.uniform4, g.places[2], bits(look.last_x), bits(look.last_y), bits(look.from_x), bits(look.from_y))
-    let alpha: u32 = if look.alpha { 1 } else { 0 }
-    let plain: u32 = if look.plain { 2 } else { 0 }
-    Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), alpha | plain)
+    let plain: u32 = if look.plain { 1 } else { 0 }
+    Driver.set3(g.calls.uniform2, g.places[3], look.transform.to_u32(), plain)
     // GL_TRIANGLES.
     Driver.set3(g.calls.draw_arrays, 4, 0, 3)
 }

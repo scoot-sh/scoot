@@ -611,6 +611,31 @@ test "keys, modifiers and the wheel go where they should" {
     assert e.g.hear(mut e.w) == "" && e.g.times(p, 8) == 1 && e.g.times(p, 4) == 1 && e.g.times(p, 9) == 0
 }
 
+test "a wheel's frame reaches each pointer in the words of its version" {
+    let e = up()
+    e.w.point(1, 40.0, 40.0)
+    // A pointer of each version that has other words.
+    let all: Vec<(u32, Vec<u32>)> = [(5, [6, 8, 4, 4, 7, 5]), (7, [6, 8, 4, 4, 7, 5]), (8, [6, 9, 4, 4, 7, 5]), (9, [6, 10, 9, 4, 10, 4, 7, 5])]
+    let pointers: Vec<u32> = []
+    for one in all {
+        let seat = e.g.fresh()
+        scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, 14, b"wl_seat", one.0, seat)
+        e.g.say(mut e.w)
+        let p = e.g.fresh()
+        scoot.ask.wl_seat_get_pointer(mut e.g.out, seat, p)
+        e.g.say(mut e.w)
+        pointers.push(p)
+    }
+    let _ = e.g.hear(mut e.w)
+    // Two clicks across, and down a little and let go: across comes first.
+    e.w.roll(9, scoot.wheel.Wheel { source: .Some(1), turns: [scoot.wheel.Turn { by: .Some(256), stop: true }, scoot.wheel.Turn { by: .Some(512), fine: 240 }] })
+    assert e.g.hear(mut e.w) == ""
+    for i in 0..all.len() {
+        let said = e.g.heard.filter { k => k.0 == pointers[i] }.map { k => k.1 }
+        assert said == all[i].1
+    }
+}
+
 test "a client's own pointer picture is only for its own windows" {
     let e = up()
     let s = e.surface()
