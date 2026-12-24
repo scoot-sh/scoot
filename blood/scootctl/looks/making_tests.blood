@@ -1,0 +1,92 @@
+/// Looks a person makes: saved out of their configs, written whole, packed.
+namespace looks
+
+const COLORS: [str; 5] = ["\"#102030\"", "\"#AbCdEf\"", "\"red\"", "\"#1234567\"", "7"]
+const NUMBERS: [str; 4] = ["3", "0", "\"x\"", "1.5"]
+const WORDS: [str; 5] = ["\"Mocu\"", "\"a \\\"b\\\" \\\\ c\"", "\"none\"", "4", "\"é\""]
+
+priv fn config(mut r: std.rand.Rng, section: str, keys: str, values: [str]) -> str {
+    let out = "[${section}]\n"
+    for k in keys.split(" ") { if r.next() % 3 > 0 { out.push("${k} = ${values[r.next() % values.len()]}\n") } }
+    out
+}
+
+test "whatever the configs say, what is saved of them is a look" {
+    let r = std.rand.seeded(5)
+    for _ in 0..3000 {
+        let bar = toml.parse(config(mut r, "colors", ROLES, COLORS))?
+        let words = "${config(mut r, "appearance", "focus_ring_active_color focus_ring_inactive_color background_color cursor_color", COLORS)}${config(mut r, "x", "y", NUMBERS)}"
+        let own = toml.parse(words)?
+        let k = Kept.of(.Some(own.clone()), .Some(bar))?
+        let text = k.toml("kept", "linen")
+        let .Ok(t) = scoot_look.read(std.bytes.of_str(text)) else {
+            assert "a look" == text
+            return
+        }
+        assert t.text("", "extends") == .Some("linen")
+        // The desktop's own ring color is the one the look has.
+        if own.get_table("appearance") is .Some(a) && a.get_str("focus_ring_active_color") is .Some(c) && scoot_look.is_color(c) {
+            assert t.text("palette", "focus") == .Some(c) && t.text("apps.scoot", "appearance.focus_ring_active_color") == .Some(c)
+        }
+    }
+}
+
+test "words and numbers are kept as they were, or left out" {
+    let r = std.rand.seeded(6)
+    for _ in 0..500 {
+        let own = toml.parse("${config(mut r, "appearance", "cursor_theme", WORDS)}corner_radius = ${NUMBERS[r.next() % 4]}\n")?
+        let .Some(a) = own.get_table("appearance") else { continue }
+        let back = toml.parse(Kept.of(.Some(own.clone()), .None)?.toml("kept", "linen"))?
+        let theme: Option<str> = if back.get_table("cursor") is .Some(c) { c.get_str("theme") } else { .None }
+        assert theme == a.get_str("cursor_theme")
+        let radius: Option<i64> = if back.get_table("shape") is .Some(s) { s.get_int("radius") } else { .None }
+        assert radius == a.get_int("corner_radius")
+    }
+    let bad = toml.parse("[appearance]\ncursor_theme = \"a\\nb\"\n")?
+    assert try { Kept.of(.Some(bad), .None)?.sections().len() > 9 } catch { scootctl.Failed { why } => why.contains("control characters") }
+}
+
+test "only what a look uses is packed" {
+    for good in ["look.toml", "README.md", "LICENSE", "LICENSE.txt", "LICENSE-MIT", "COPYING", "COPYING.x", "a.png", "B.JPG", "preview.png", "fonts/a.ttf", "fonts/B.OTF", "apps/foot.ini", "apps/nvim.lua"] { assert "${good} ${belongs(good)}" == "${good} true" }
+    for bad in ["", "x", "a.ttf", "look.toml/x", "fonts/a.png", "fonts/x/a.ttf", "apps/x", "apps/", "foot.ini", "../a.png", "/a.png", "sub/a.png", "a.png/", ".png/x", "LICENSES"] { assert "${bad} ${belongs(bad)}" == "${bad} false" }
+}
+
+priv fn two() -> Vec<scoot_look.File> { [scoot_look.File { name: "wall.png", bytes: std.bytes.of_str("picture") }, scoot_look.File { name: "look.toml", bytes: std.bytes.of_str("look") }] }
+
+layer Publishing: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Clock } {
+    fn setup() fails { std.sys.IoError } {
+        std.sys.Fs.make_dir_all("/d/looks")?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/d"))?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("/"))?
+    }
+    fn run() fails { std.sys.IoError } { try { publish("/d/looks/new", two())? } catch { scootctl.Failed { .. } => fail std.sys.IoError { kind: .Invalid, path: "/d" } } }
+    fn verify() -> bool fails { std.sys.IoError } {
+        if !is_there("/d/looks/new") { return true }
+        std.sys.Fs.read("/d/looks/new/look.toml")? == std.bytes.of_str("look") && std.sys.Fs.read("/d/looks/new/wall.png")? == std.bytes.of_str("picture")
+    }
+}
+
+test "a new look is there whole or not at all, whenever the power goes" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Clock.Test, Publishing } {
+        let s = std.sim.sim_fs_cut_sweep()?
+        let (at, before) = s.first_bad()
+        assert "${s.baseline()} ${s.passed()} at ${at} ${before}" == "true true at 0 false"
+        assert s.edges() >= 8
+    }
+}
+
+test "a new look takes nobody's place and leaves nothing behind" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Clock.Test } {
+        std.sys.Fs.make_dir_all("/d/looks/old")?
+        std.sys.Fs.write("/d/looks/old/x", std.bytes.of_str("mine"))?
+        assert try {
+            publish("/d/looks/old", two())?
+            false
+        } catch { scootctl.Failed { why } => why.contains("already exists") || why.contains("cannot move") }
+        publish("/d/looks/new", two())?
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list("/d/looks")? { names.push(e.name.clone()) }
+        names.sort()
+        assert names == ["new", "old"] && std.sys.Fs.read("/d/looks/old/x")? == std.bytes.of_str("mine")
+    }
+}

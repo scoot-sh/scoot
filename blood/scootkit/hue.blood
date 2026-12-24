@@ -55,6 +55,7 @@ pub fn of(app: [u8]) -> u32 {
     let (lo, hi) = key(app)
     if lo == hi { return NONE }
     for (name, hue) in KNOWN { if alike(app[lo..hi], std.bytes.of_str(name)) { return hue } }
+    while hi > lo && blank(app[hi - 1]) { hi -= 1 }
     let hash: u32 = 0x811c9dc5
     for i in lo..hi { hash = (hash ^ lower(app[i]).to_u32()).wrapping_mul(0x01000193) }
     hash = (hash ^ hash >> 16).wrapping_mul(0x85ebca6b)

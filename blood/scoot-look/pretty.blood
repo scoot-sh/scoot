@@ -1,5 +1,5 @@
 /// JSON for reading.
-namespace scootctl
+namespace scoot_look
 
 /// `json`, which has no spaces, over many lines, two spaces a level. What is
 /// empty stays on its line.

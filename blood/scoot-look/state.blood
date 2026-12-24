@@ -1,0 +1,301 @@
+/// The folder that holds the chosen look: `look.json` says what is chosen, the
+/// link `look` points at its rendered files. The record is the truth, written
+/// first and whole; the link follows it and is mended from it.
+namespace scoot_look
+
+pub const RECORD: str = "look.json"
+pub const LINK: str = "look"
+pub const LOCK: str = "look.lock"
+pub const PREVIEW: str = "look-preview.json"
+/// Folders of sessions that end start with this, so nothing else is removed.
+pub const PRIVATE: str = "scoot-look-"
+
+/// Desktop settings a look writes for other toolkits, in the record's order.
+pub const TOOLKIT_KEYS: [str; 6] = ["color-scheme", "cursor-size", "cursor-theme", "font-name", "gtk-theme", "icon-theme"]
+
+/// A value for some of the `TOOLKIT_KEYS`.
+@derive(Eq)
+pub struct Settings { pub at: [Option<str>; 6] = [.None, .None, .None, .None, .None, .None] }
+
+priv fn setting(key: str) -> Option<u64> {
+    for i in 0..6u64 { if TOOLKIT_KEYS[i] == key { return .Some(i) } }
+    .None
+}
+
+pub fn Settings.get(s: Settings, key: str) -> Option<str> { if setting(key) is .Some(i) { s.at[i].clone() } else { .None } }
+
+pub fn Settings.set(mut s: Settings, key: str, value: Option<str>) { if setting(key) is .Some(i) { s.at[i] = value.clone() } }
+
+pub fn Settings.empty(s: Settings) -> bool {
+    for v in s.at { if v is .Some(_) { return false } }
+    true
+}
+
+@derive(Eq)
+pub struct Record {
+    pub name: str
+    pub rendered: str
+    /// One more with every change, so a late writer sees it is late.
+    pub generation: u64
+    pub by: Option<str> = .None
+    pub declared: Option<str> = .None
+    pub toolkit: Option<bool> = .None
+    /// The look whose wallpaper is worn instead of this one's.
+    pub wallpaper: Option<str> = .None
+    /// What was written, what stood there before, and what was the user's own.
+    pub wrote: Settings = Settings {}
+    pub before: Settings = Settings {}
+    pub adopted: Settings = Settings {}
+}
+
+pub enum Found { Missing, Broken { why: str }, Present { record: Record } }
+
+pub fn Record.json(r: Record) -> str {
+    let out = "{"
+    if r.by is .Some(v) { out.push("\"chosen-by\":${json_text(v)},") }
+    put_settings(mut out, "dconf", r.wrote)
+    put_settings(mut out, "dconf-adopted", r.adopted)
+    put_settings(mut out, "dconf-orig", r.before)
+    if r.declared is .Some(v) { out.push("\"declared-default\":${json_text(v)},") }
+    out.push("\"generation\":${r.generation},\"name\":${json_text(r.name)},\"rendered\":${json_text(r.rendered)}")
+    if r.toolkit is .Some(on) { out.push(",\"toolkit\":${on}") }
+    if r.wallpaper is .Some(v) { out.push(",\"wallpaper\":${json_text(v)}") }
+    out.push("}")
+    out
+}
+
+pub fn json_text(s: str) -> str { std.json.Value.Str { value: s.clone() }.encode() }
+
+priv fn put_settings(mut out: str, name: str, s: Settings) {
+    if s.empty() { return }
+    out.push("\"${name}\":{")
+    let first = true
+    for i in 0..6u64 {
+        let .Some(v) = s.at[i] else { continue }
+        if !first { out.push(",") }
+        first = false
+        out.push("\"${TOOLKIT_KEYS[i]}\":${json_text(v)}")
+    }
+    out.push("},")
+}
+
+priv fn broken(why: str) -> Bad { Bad { at: RECORD.clone(), why: why.clone() } }
+
+/// The members of an object the record knows; the others are passed over.
+const MEMBERS: str = "name rendered generation chosen-by declared-default toolkit dconf dconf-orig dconf-adopted wallpaper color-scheme color-scheme-orig"
+
+pub fn read_record_text(bytes: [u8]) -> Record fails { Bad } {
+    if !std.bytes.is_valid_utf8(bytes) { fail broken("stream did not contain valid UTF-8") }
+    let v = try { std.json.Value.parse_bytes(bytes)? } catch { std.json.Bad { at, expected, .. } => fail broken("invalid JSON: expected ${expected} at byte ${at}") }
+    let .Object { keys, .. } = v else { fail broken("invalid JSON: expected an object") }
+    for i in 0..keys.len() { for j in 0..i { if keys[i] == keys[j] && is_word(MEMBERS, keys[i]) { fail broken("invalid JSON: duplicate field `${keys[i]}`") } } }
+    let name = a_string(v, "name")? ?? ""
+    if v.get_view("name") is .None || (v.get_view("name") is .Some(x) && x.is_null()) { fail broken("missing `name`") }
+    if !is_name(name) { fail broken("`name` must match [a-z0-9-]{1,32}, not `${name}`") }
+    let generation = whole(v, "generation")?
+    let toolkit: Option<bool> = match v.get_view("toolkit") { .None => .None, .Some(.Null) => .None, .Some(.Bool { value }) => .Some(value), _ => fail broken("invalid JSON: `toolkit` takes true or false") }
+    let (wrote, before, adopted) = (settings(v, "dconf")?, settings(v, "dconf-orig")?, settings(v, "dconf-adopted")?)
+    let .Some(rendered) = a_string(v, "rendered")? else { fail broken("missing `rendered`") }
+    if rendered == "" || rendered.len() > 4096 { fail broken("`rendered` is a path of 1 to 4096 bytes") }
+    if has_control(rendered) { fail broken("`rendered` must not contain control characters") }
+    if !rendered.starts_with("/") { fail broken("`rendered` must be an absolute path, not `${rendered}`") }
+    for part in std.text.split_views(rendered, "/") { if part == ".." { fail broken("`rendered` must not contain `..`: `${rendered}`") } }
+    let .Some(count) = generation else { fail broken("missing `generation`") }
+    let (by, declared, wallpaper) = (a_line(v, "chosen-by")?, a_look(v, "declared-default")?, a_look(v, "wallpaper")?)
+    // Records from before there was more than one key.
+    for (key, into_wrote) in [("color-scheme", true), ("color-scheme-orig", false)] {
+        let .Some(old) = a_line(v, key)? else { continue }
+        if into_wrote { if wrote.at[0] is .None { wrote.at[0] = .Some(old) } } else if before.at[0] is .None { before.at[0] = .Some(old) }
+    }
+    Record { name, rendered, generation: count, by, declared, toolkit, wallpaper, wrote, before, adopted }
+}
+
+priv fn a_string(v: std.json.Value, key: str) -> Option<str> fails { Bad } {
+    match v.get_view(key) { .None => .None, .Some(.Null) => .None, .Some(.Str { value }) => .Some(value.clone()), _ => fail broken("invalid JSON: `${key}` takes a string") }
+}
+
+priv fn whole(v: std.json.Value, key: str) -> Option<u64> fails { Bad } {
+    match v.get_view(key) {
+        .None => .None
+        .Some(.Null) => .None
+        .Some(n) => {
+            let .Some(x) = n.as_u64() else { fail broken("invalid JSON: `${key}` takes a whole number") }
+            .Some(x)
+        }
+    }
+}
+
+priv fn a_line(v: std.json.Value, key: str) -> Option<str> fails { Bad } {
+    let s = a_string(v, key)?
+    if s is .Some(t) && line_problem(t, 64) is .Some(_) { fail broken("`${key}` must be plain text of at most 64 bytes") }
+    s
+}
+
+priv fn a_look(v: std.json.Value, key: str) -> Option<str> fails { Bad } {
+    let s = a_string(v, key)?
+    if s is .Some(t) && !is_name(t) { fail broken("`${key}` must match [a-z0-9-]{1,32}, not `${t}`") }
+    s
+}
+
+priv fn settings(v: std.json.Value, key: str) -> Settings fails { Bad } {
+    let out = Settings {}
+    let .Some(m) = v.get_view(key) else { return out }
+    if m.is_null() { return out }
+    let .Object { keys, values } = m else { fail broken("invalid JSON: `${key}` takes an object") }
+    for i in 0..keys.len() {
+        let .Str { value } = values[i] else { fail broken("invalid JSON: `${key}` takes strings") }
+        let .Some(at) = setting(keys[i]) else { fail broken("`${key}` names an unknown toolkit key `${keys[i]}`") }
+        if line_problem(value, 128) is .Some(_) { fail broken("`${key}` value for `${keys[i]}` must be plain text of at most 128 bytes") }
+        out.at[at] = .Some(value.clone())
+    }
+    out
+}
+
+/// The chosen look. A pipe or a link in its place is broken, not waited for.
+pub fn read_record(folder: str) -> Found needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read_regular_bounded_nofollow(std.path.join(folder, RECORD), MAX_FILE)? } catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .Missing
+        std.sys.IoError { kind, .. } => return .Broken { why: "${RECORD}: ${unread(std.path.join(folder, RECORD), kind)}" }
+    }
+    try { .Present { record: read_record_text(bytes)? } } catch { Bad { why, .. } => .Broken { why: "${RECORD}: ${why}" } }
+}
+
+/// Why a file was not read: a big one and a pipe are refused with one word.
+pub fn unread(path: str, kind: std.sys.IoKind) -> str needs { std.sys.Fs } {
+    if !(kind is .Invalid) && !(kind is .IsDir) { return kind.message() }
+    let plain = try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => return kind.message() }
+    if plain { "larger than ${MAX_FILE} bytes: refusing to read it" } else { "not a regular file: refusing to read it" }
+}
+
+pub fn Record.write(r: Record, folder: str) needs { std.sys.Fs } fails { Bad } { write_whole(folder, RECORD, std.bytes.of_str(r.json()))? }
+
+/// Writes a file so that a reader, or a crash, finds the old one or the new
+/// one and never a part. Only its owner can read it.
+pub fn write_whole(folder: str, name: str, bytes: [u8]) needs { std.sys.Fs } fails { Bad } {
+    if name == "" || name.contains("/") || name.contains("\0") || name == "." || name == ".." { fail Bad { at: "refusing to write outside the state dir", why: "`${name}`" } }
+    try {
+        let f = std.sys.AtomicFile.create(std.path.join(folder, name), 0o600)?
+        try { f.write_all(bytes)? } catch { std.sys.IoError { kind, path } => {
+            f.abort()
+            fail std.sys.IoError { kind, path }
+        } }
+        f.commit_durable(.Stable)?
+    } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot write ${name}", why: kind.message() } }
+}
+
+/// Points a link at `to` in one step.
+pub fn point(folder: str, name: str, to: str) needs { std.sys.Fs } fails { Bad } {
+    let link = std.path.join(folder, name)
+    let (pid, n) = std.sys.Fs.temp_seed(name)
+    let next = std.path.join(folder, ".${name}.tmp.${pid}-${n}")
+    // One a power cut left behind may have the same name.
+    let _ = std.sys.Fs.remove(next) ?? ()
+    try {
+        std.sys.Fs.symlink(to, next)?
+        std.sys.Fs.rename(next, link)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            let _ = std.sys.Fs.remove(next) ?? ()
+            fail Bad { at: "cannot point ${link} at ${to}", why: kind.message() }
+        }
+    }
+    try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))? } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot sync ${folder}", why: kind.message() } }
+}
+
+pub enum Mended { Right, Healed { say: str }, Left { say: str } }
+
+/// Makes the link agree with the record; without one it is left alone.
+pub fn mend_link(folder: str) -> Mended needs { std.sys.Fs } fails { Bad } {
+    let link = std.path.join(folder, LINK)
+    let r = match read_record(folder) {
+        .Missing => return .Left { say: "no ${RECORD}: leaving ${link} alone" }
+        .Broken { why } => return .Left { say: "${why}: leaving ${link} alone" }
+        .Present { record } => record
+    }
+    let now = std.sys.Fs.read_link(link) ?? ""
+    if now == r.rendered { return .Right }
+    point(folder, LINK, r.rendered)?
+    .Healed { say: "repointed ${link} at ${r.rendered}" }
+}
+
+/// Holds the state folder for one writer until it is given back or the
+/// program ends.
+pub linear struct Lock { fd: std.os.Fd }
+
+pub const HELD: str = "another writer holds it"
+
+pub fn hold(folder: str, wait_ms: u64) -> Lock needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let path = std.path.join(folder, LOCK)
+    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600)? } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot open ${path}", why: kind.message() } }
+    let plain = try { std.sys.Fs.stat_fd(fd)?.kind is .File } catch { std.sys.IoError { .. } => false }
+    if !plain {
+        std.sys.Fs.close_quiet(fd)
+        fail Bad { at: "cannot lock ${path}", why: "not a regular file, refusing to lock it" }
+    }
+    let end = std.sys.Clock.now() + wait_ms * 1_000_000
+    while true {
+        let got = try {
+            std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if got { break }
+        if std.sys.Clock.now() >= end {
+            std.sys.Fs.close_quiet(fd)
+            fail Bad { at: "cannot lock ${path}", why: "${HELD}" }
+        }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    Lock { fd }
+}
+
+pub fn Lock.release(move l: Lock) needs { std.sys.Fs } {
+    let Lock { fd } = l
+    std.sys.Fs.close_quiet(fd)
+}
+
+// Which folders.
+
+priv fn env(name: str) -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty(name) }
+
+/// A folder of the user's: the one a variable names, else one under home.
+priv fn own(variable: str, below: str) -> Option<str> needs { std.sys.Env } {
+    if env(variable) is .Some(d) { return .Some(d) }
+    if env("HOME") is .Some(h) { return .Some(std.path.join(h, below)) }
+    .None
+}
+
+pub fn data_home() -> Option<str> needs { std.sys.Env } { own("XDG_DATA_HOME", ".local/share") }
+
+pub fn cache_home() -> Option<str> needs { std.sys.Env } { own("XDG_CACHE_HOME", ".cache") }
+
+pub fn config_home() -> Option<str> needs { std.sys.Env } { own("XDG_CONFIG_HOME", ".config") }
+
+/// Where the state is: as told, as the session says, else the user's own.
+pub fn state_folder(told: Option<str>) -> Option<str> needs { std.sys.Env } {
+    if told is .Some(d) { return .Some(d.clone()) }
+    if env("SCOOT_LOOK_STATE") is .Some(d) { return .Some(d) }
+    if own("XDG_STATE_HOME", ".local/state") is .Some(d) { return .Some(std.path.join(d, "scoot")) }
+    .None
+}
+
+/// Whether two paths are written for one folder: `/a/` is `/a`.
+priv fn same_folder(a: str, b: str) -> bool {
+    if a.starts_with("/") != b.starts_with("/") { return false }
+    let (x, y): (Vec<str>, Vec<str>) = ([], [])
+    for p in a.split("/") { if p != "" && p != "." { x.push(p.clone()) } }
+    for p in b.split("/") { if p != "" && p != "." { y.push(p.clone()) } }
+    x == y
+}
+
+/// `XDG_CONFIG_DIRS` for the programs of a session: the look's own settings
+/// first, then what was there. None when the folder cannot stand in the list.
+pub fn config_dirs(folder: str, now: str, inherited: str) -> Option<(str, str)> {
+    let ours = std.path.join(folder, "look/xdg")
+    if ours.contains(":") { return .None }
+    let out = ours.clone()
+    for d in (if now == "" { "/etc/xdg" } else { now }).split(":") {
+        if d == "" || same_folder(d, ours) || (inherited != "" && d == inherited) { continue }
+        out.push(":${d}")
+    }
+    .Some((out, ours))
+}

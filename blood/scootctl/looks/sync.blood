@@ -1,0 +1,217 @@
+/// `look sync`: after the machine's setup changed, follow what it declares,
+/// and otherwise keep what the person chose, freshly rendered.
+namespace looks
+
+/// What the setup and the last choice come to.
+pub enum Verdict {
+    /// Everything is as it should be.
+    Rest
+    Wear { name: str }
+    /// No look at all.
+    Bare
+}
+
+/// `declared`: none without a declaration, and none inside it for no look.
+pub fn verdict(last: Option<scoot_look.Record>, declared: Option<Option<str>>, c: scoot_look.Catalog, mut notes: Vec<str>) -> Verdict {
+    let named: Option<str> = if declared is .Some(d) { d.clone() } else { .None }
+    let .Some(old) = last else {
+        if named is .Some(n) {
+            notes.push("no recorded choice: starting on the declared default `${n}`")
+            return .Wear { name: n }
+        }
+        notes.push(if declared is .None { "no declared default and no recorded choice: nothing to do" } else { "the declared default is null and no choice is recorded: nothing to do" })
+        return .Rest
+    }
+    let moved = c.instead(old.name)
+    if declared is .None && moved is .None {
+        notes.push("no declared default: keeping the live choice `${old.name}`")
+        return .Rest
+    }
+    if declared is .Some(_) && differs(old, named) {
+        if named is .Some(n) {
+            notes.push("the declared default changed to `${n}`: the declaration wins")
+            return .Wear { name: n }
+        }
+        notes.push("the declared default is null: removing the layer")
+        return .Bare
+    }
+    if moved is .Some(new) {
+        notes.push(scoot_look.retired_note(old.name, new))
+        return .Wear { name: new }
+    }
+    if c.at(old.name) is .None {
+        let gone = "the live choice `${old.name}` is no longer in the catalog"
+        if named is .Some(n) {
+            notes.push("${gone}: falling back to `${n}`")
+            return .Wear { name: n }
+        }
+        notes.push("${gone}: removing the layer")
+        return .Bare
+    }
+    notes.push("keeping the live choice `${old.name}`: re-resolving it through the new catalog")
+    .Wear { name: old.name.clone() }
+}
+
+/// Whether the setup declares something else than at the last change. That a
+/// declared look was renamed since is no new declaration.
+priv fn differs(old: scoot_look.Record, named: Option<str>) -> bool {
+    let .Some(before) = old.declared else { return true }
+    let new = scoot_look.replacement(before)
+    if named == (if new is .Some(_) { new.clone() } else { old.declared.clone() }) { return false }
+    if named == .Some(before.clone()) { return false }
+    !(new is .Some(_) && old.name != before)
+}
+
+/// A ready render that came with the machine's setup, if it is of this look
+/// as it is now and the bar and foot take it.
+priv fn came_rendered(d: Draft, mut notes: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Env, Helpers } {
+    let home = if std.sys.Env.var_non_empty("HOME") is .Some(h) { std.path.join(h, ".local/share") } else { scoot_look.data_home() ?? "" }
+    let note: Option<str> = .None
+    for root in [home, "/run/current-system/sw/share"] {
+        if root == "" { continue }
+        let folder = std.path.join(root, "scoot/rendered/${d.name}")
+        if !is_folder(folder) { continue }
+        let bad = unfit(d, folder)
+        if bad == "" {
+            if note is .Some(n) { notes.push(n) }
+            return .Some(folder)
+        }
+        note = .Some("catalog render at ${folder}: ${bad}: rendering fresh")
+    }
+    if note is .Some(n) { notes.push(n) }
+    .None
+}
+
+priv fn unfit(d: Draft, folder: str) -> str needs { std.sys.Fs, Helpers } {
+    let v = try { std.json.Value.parse_bytes(scoot_look.read_plain(std.path.join(folder, "render.json"))?)? } catch {
+        scoot_look.Bad { why, .. } => return "cannot read render.json: ${why}"
+        std.json.Bad { at, expected, .. } => return "render.json: expected ${expected} at byte ${at}"
+    }
+    if !(v.get_view("name") is .Some(.Str { value }) && value == d.name) { return "render.json names another look" }
+    if !(v.get_view("source_hash") is .Some(.Str { value }) && value == d.hash()) { return "render.json source hash differs" }
+    for f in ["scoot.toml", "bar.toml", "greet.toml", "launch.toml", "notify.toml"] { if !is_file(std.path.join(folder, f)) { return "${f} is missing" } }
+    try {
+        let _ = ask_bar(std.path.join(folder, "bar.toml"))?
+        for f in ["foot.ini", scoot_look.FOOT_DEFAULT] { if is_file(std.path.join(folder, f)) { let _ = ask_foot(std.path.join(folder, f))? } }
+    } catch { scootctl.Failed { why } => return why }
+    ""
+}
+
+pub fn sync(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    let said = read_declared()?
+    let declared: Option<Option<str>> = if said is .Some(d) { .Some(d.look.clone()) } else { .None }
+    let named: Option<str> = if declared is .Some(n) { n.clone() } else { .None }
+    let target = named.clone() ?? "(no declared default)"
+    let c = scoot_look.discover(scoot_look.look_folders())
+    let at = desk(a)?
+    let lock = try { hold_state(at.state)? } catch { Busy { why } => fail no(why), _ => ? }
+    let got: Result<Report, Undone> = try { .Ok(sync_held(c, declared, a.has("--no-toolkit"), at)?) } catch {
+        scootctl.Failed { why } => .Err(Undone { why })
+        Undone { why, back_to, wrong } => .Err(Undone { why, back_to, wrong })
+    }
+    lock.release()
+    let r = match got {
+        .Ok(r) => r.clone()
+        .Err(u) => {
+            if a.json { show(undone_object(target, u))? }
+            fail no(u.text())
+        }
+    }
+    let notes = at.notes.clone()
+    notes.append_cloned(r.notes)
+    if a.json {
+        let o = change_object(r, r.skipped, notes)
+        o.text("target", target)
+        o.flag("removed", r.removed)
+        return show(o.json())?
+    }
+    if r.removed {
+        line("removed: ${r.name}")?
+        for s in r.skipped { aside("skipped: ${s}") }
+        return tell_notes(notes)
+    }
+    line("applied: ${r.name}")?
+    tell_change(r, r.skipped, notes)?
+}
+
+priv fn sync_held(c: scoot_look.Catalog, declared: Option<Option<str>>, no_toolkit: bool, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+    let r = Report {}
+    let w = Wish { by: "sync", verb: "sync", toolkit: !no_toolkit }
+    let named: Option<str> = if declared is .Some(n) { n.clone() } else { .None }
+    let own = owners(true)
+    let last = last_change(at.state, "sync", mut r.notes)?
+    let name = match verdict(last, declared, c, mut r.notes) {
+        .Rest => {
+            if last is .Some(l) { rest_on(l, mut r) }
+            return r
+        }
+        .Bare => {
+            if last is .Some(l) { undress(l, named, own, w, at, mut r)? }
+            return r
+        }
+        .Wear { name } => name.clone()
+    }
+    if c.instead(name) is .Some(new) {
+        r.notes.push(scoot_look.retired_note(name, new))
+        name = new
+    }
+    if c.at(name) is .None && named == .Some(name.clone()) {
+        let all = available(c)
+        fail no("the declared default `${name}` is not in the catalog (${if all == "" { NO_LOOKS } else { all }})")
+    }
+    let d = begin(c, name, w, mut r)?
+    let f = Findings {}
+    finish_finding(mut d, w, !own.skips.fonts, mut f)?
+    let worn = paper_of(last, name)
+    if worn is .Some(from) {
+        try { d.wear(c, from, mut f)? } catch { scootctl.Failed { why } => {
+            r.notes.push("${why}: `${name}` wears its own wallpaper again")
+            worn = .None
+        } }
+    }
+    if own.skips.cursor {
+        d.inputs.no_cursor = true
+        r.notes.push("the cursor target is off: rendering without the cursor keys")
+    }
+    if own.skips.fonts { r.notes.push("the fonts target is off: resolving no font, rendering without the bar font") }
+    r.notes.append_cloned(f.notes)
+    let targets = try { read_targets(scoot_look.config_home())? } catch { scootctl.Failed { why } => fail no("cannot sync `${name}`: ${why}") }
+    let plain = targets.len() == 0 && !own.skips.cursor && !own.skips.fonts && worn is .None && !d.inputs.old_foot
+    if targets.len() > 0 { r.notes.push("user targets configured: rendering fresh instead of the catalog render") }
+    let ready: Option<str> = if plain { came_rendered(d, mut r.notes) } else { .None }
+    if ready is .Some(folder) { r.notes.push("using the catalog render at ${folder}") }
+    r.notes.append_cloned(f.details)
+    let rendered = if ready is .Some(folder) { folder } else { settle(mut d, targets, at.store, mut r)? }
+    if last is .Some(l) && l.name == name && l.declared == named && same_place(l.rendered, rendered) {
+        r.notes.push("`${name}` is already active: no reload")
+        rest_on(l, mut r)
+        r.wallpaper = worn
+        return r
+    }
+    change(d, w, last, rendered, worn, named, own, targets, at, mut r)?
+    r
+}
+
+priv fn rest_on(l: scoot_look.Record, mut r: Report) {
+    r.name = l.name.clone()
+    r.wallpaper = l.wallpaper.clone()
+    r.rendered = l.rendered.clone()
+    r.generation = l.generation
+}
+
+priv fn same_place(a: str, b: str) -> bool needs { std.sys.Fs } { try { whole_path(a)? == whole_path(b)? } catch { scootctl.Failed { .. } => false } }
+
+/// Takes the look away from everyone.
+priv fn undress(last: scoot_look.Record, named: Option<str>, own: Owners, w: Wish, at: Desk, mut r: Report) needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+    remove(at.state, last, at.to, mut r)?
+    if w.toolkit {
+        let old = last.clone()
+        restore_settings(at.state, mut old, own.claims, mut r.notes)
+    } else { r.notes.push("toolkit writes off for this swap (--no-toolkit)") }
+    forget(at.state, scoot_look.RECORD)
+    r.notes.push("look layer removed: the declared default is null")
+    tidy(at, [], mut r)
+    r.removed = true
+    r.name = last.name.clone()
+    r.generation = last.generation + 1
+}

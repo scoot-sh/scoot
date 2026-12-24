@@ -1,0 +1,121 @@
+/// Programs that are not scoot's and can take a new look while they run.
+namespace looks
+
+const NO_UNIT: [str; 11] = ["not found", "no such", "unknown unit", "failed to get unit", "not loaded", "system has not been booted", "not been booted", "unit not found", "could not find", "does not exist", "not exist"]
+
+/// Calls a method on the user's bus, but starts no one for it.
+priv fn call(name: str, path: str, method: [str]) -> Ran needs { Helpers } fails { scootctl.Failed } {
+    let .Some(tool) = Helpers.on_path("busctl") else { fail no("no `busctl` on PATH") }
+    let args: Vec<str> = ["--user", "--auto-start=no", "call", name.clone(), path.clone()]
+    for m in method { args.push(m.clone()) }
+    asked(tool, args)?
+}
+
+priv fn reload_mako() needs { Helpers } fails { scootctl.Failed } {
+    if Helpers.on_path("busctl") is .Some(_) {
+        let ran = call("org.freedesktop.Notifications", "/fr/emersion/Mako", ["fr.emersion.Mako", "Reload"])?
+        if ran.ok { return }
+        let why = short(first_line(ran.err))
+        fail no("`busctl` Reload call failed (mako not running?)${if why == "" { "" } else { ": ${why}" }}")
+    }
+    let .Some(tool) = Helpers.on_path("makoctl") else { fail no("no `makoctl` on PATH") }
+    if !asked(tool, ["reload"])?.ok { fail no("`makoctl reload` failed (mako not running?)") }
+}
+
+/// At most 160 letters.
+priv fn short(text: str) -> str {
+    let (out, n): (str, u64) = ("", 0)
+    for c in text.chars() {
+        if n == 160 { return "${out}…" }
+        out.push_scalar(c)
+        n += 1
+    }
+    out
+}
+
+/// Restarts a unit if it runs; false when there is none.
+priv fn restart(unit: str) -> bool needs { Helpers } fails { scootctl.Failed } {
+    let .Some(tool) = Helpers.on_path("systemctl") else { fail no("no `systemctl` on PATH") }
+    let ran = asked(tool, ["--user", "try-restart", unit.clone()])?
+    if ran.ok { return true }
+    let why = short(first_line(ran.err))
+    let said = std.text.ascii_lower_str("${why} ${ran.out}")
+    for w in NO_UNIT { if said.contains(w) { return false } }
+    fail no("`systemctl --user try-restart ${unit}` failed${if why == "" { "" } else { ": ${why}" }}")
+}
+
+pub fn tell_programs(state: str, l: scoot_look.Look, mut done: Vec<str>, mut notes: Vec<str>) needs { std.sys.Env, Helpers, Peers } {
+    if is_private(state) {
+        notes.push("private look state (headless or --private-look): third-party daemons left alone")
+        return
+    }
+    // Only one of the two can have the notifications.
+    let mako = try {
+        reload_mako()?
+        true
+    } catch { scootctl.Failed { why } => {
+        notes.push("mako not reloaded: ${why}")
+        false
+    } }
+    if mako { done.push("mako") } else {
+        match Peers.notifications() {
+            .Took { .. } => done.push("scootnotify")
+            .Nobody { why } => notes.push("scootnotify not reloaded: ${why}")
+            .Refused { why } => notes.push("scootnotify not reloaded: ${why}")
+            .Unsure { why } => notes.push("scootnotify not reloaded: ${why}")
+        }
+    }
+    try {
+        if !call("org.fcitx.Fcitx5", "/controller", ["org.fcitx.Fcitx.Controller1", "ReloadAddonConfig", "s", "classicui"])?.ok { fail no("fcitx5 `ReloadAddonConfig` failed (fcitx5 not running?)") }
+        done.push("fcitx5")
+    } catch { scootctl.Failed { why } => notes.push("fcitx5 not reloaded: ${why}") }
+    try { if restart("scoot-osd")? { done.push("scoot-osd unit") } } catch { scootctl.Failed { why } => notes.push("wob not restarted: ${why}") }
+    let .Some(kelvin) = l.t.whole("night", "temperature") else {
+        notes.push("the look names no night temperature: nightlight left alone")
+        return
+    }
+    try { if restart("scoot-nightlight")? { done.push("scoot-nightlight unit (${kelvin}K)") } } catch { scootctl.Failed { why } => notes.push("nightlight not restarted (look wants ${kelvin}K): ${why}") }
+}
+
+/// Programs in a terminal that read their theme again on a signal.
+priv struct Themed { app: str, program: str, file: str, signal: i32, hint: str }
+
+const SIGUSR1: i32 = 10
+const SIGUSR2: i32 = 12
+const THEMED: [Themed; 4] = [
+    Themed { app: "helix", program: "hx", file: "apps/helix.toml", signal: SIGUSR1, hint: "new hx windows follow the look once {config}/helix/themes/scoot-look.toml points at {file} with theme = \"scoot-look\" in config.toml" },
+    Themed { app: "btop", program: "btop", file: "apps/btop.theme", signal: SIGUSR2, hint: "new btop runs follow the look once {config}/btop/themes/scoot-look.theme points at {file} with color_theme = \"scoot-look\" in btop.conf" },
+    Themed { app: "starship", program: "", file: "apps/starship.toml", signal: 0, hint: "the next prompt reads the look once STARSHIP_CONFIG or {config}/starship.toml points at {file}" },
+    Themed { app: "nvim", program: "", file: "apps/nvim.lua", signal: 0, hint: "running nvim follows the look live once {config}/nvim/colors/scoot-look.lua points at {file} with `:colorscheme scoot-look` selecting it" },
+]
+
+/// `spared`: those the person asked to leave alone.
+pub fn tell_terminals(state: str, rendered: str, spared: Vec<str>, mut done: Vec<str>, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Env, Helpers } {
+    if is_private(state) {
+        notes.push("private look state (headless or --private-look): terminal leaves left alone")
+        return
+    }
+    let config = scoot_look.config_home() ?? "~/.config"
+    for t in THEMED {
+        if !is_file(std.path.join(rendered, t.file)) { continue }
+        if spared.contains(t.app) { notes.push("${t.app} left alone for this swap (--no-${t.app})") } else if t.program != "" {
+            let (told, bad): (u64, Vec<str>) = (0, [])
+            for pid in Helpers.running(t.program) { if Helpers.signal(pid, t.signal) is .Some(why) { bad.push("pid ${pid}: ${why}") } else { told += 1 } }
+            if bad.len() > 0 { notes.push("${t.app} not reloaded: ${std.text.join(bad, "; ")}") }
+            else if told == 0 { notes.push("${t.app} not reloaded: no ${t.program} running") }
+            else { done.push(t.app.clone()) }
+        }
+        let file = std.path.join(state, "look/${t.file}")
+        notes.push("${t.app}: ${std.text.replace(std.text.replace(t.hint, "{config}", config), "{file}", file)}")
+    }
+}
+
+/// How new terminals come to the look's colors.
+pub fn foot_note(state: str, l: scoot_look.Look) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if l.foot() is .None { return .None }
+    let file = std.path.join(state, "look/foot.ini")
+    let own = if scoot_look.config_home() is .Some(home) { std.path.join(home, "foot/foot.ini") } else { "" }
+    if own != "" && includes(own, "look/foot.ini") { return .Some("foot: new terminals read the look's colors; running terminals keep their palette until restart") }
+    if own == "" || !is_there(own) { return .Some("foot: new terminals in a scoot session take the look's colors, font and padding (you have no foot.ini; a foot.ini of your own that includes `${file}` keeps the colors); running terminals keep their palette until restart") }
+    .Some("foot: new terminals follow the look once foot.ini includes `${file}`; running terminals keep their palette until restart")
+}

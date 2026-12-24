@@ -1,0 +1,15 @@
+/// What a look's word for a window's shadow means in pixels.
+namespace scoot_look
+
+@derive(Copy, Eq)
+pub struct Shadow { pub x: i32, pub y: i32, pub blur: u32, pub alpha: u8 }
+
+/// None for `none` and for words no look can hold.
+pub fn shadow(word: str) -> Option<Shadow> {
+    match word {
+        "soft" => .Some(Shadow { x: 0, y: 4, blur: 12, alpha: 92 })
+        "deep" => .Some(Shadow { x: 0, y: 10, blur: 28, alpha: 140 })
+        "glow" => .Some(Shadow { x: 0, y: 0, blur: 16, alpha: 130 })
+        _ => .None
+    }
+}

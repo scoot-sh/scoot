@@ -1,0 +1,120 @@
+/// The looks there are: the user's own, installed ones, those the system
+/// declares and those that came with scoot, the first of each name winning.
+namespace scoot_look
+
+pub struct Entry {
+    pub name: str
+    /// Its folder, links followed, and the folder its `look.toml` is really in.
+    pub folder: str
+    pub home: str
+    pub origin: Origin
+    pub t: Sheet
+    pub bytes: Vec<u8>
+}
+
+pub struct Catalog {
+    pub entries: Vec<Entry> = []
+    /// Looks hidden by one of the same name before them, and where they are.
+    pub shadowed: Vec<(str, str)> = []
+    pub notes: Vec<str> = []
+}
+
+pub fn Catalog.at(c: Catalog, name: str) -> Option<u64> {
+    for i in 0..c.entries.len() { if c.entries[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// The look that took over from a retired one of this name, if no look has it.
+pub fn Catalog.instead(c: Catalog, name: str) -> Option<str> {
+    if c.at(name) is .Some(_) { return .None }
+    let .Some(new) = replacement(name) else { return .None }
+    if c.at(new) is .Some(_) { .Some(new) } else { .None }
+}
+
+/// What looks can extend.
+pub fn Catalog.sources(c: Catalog) -> Map<str, Source> {
+    let out: Map<str, Source> = Map.new()
+    for e in c.entries { out.insert(e.name.clone(), Source { t: e.t.clone(), origin: e.origin }) }
+    out
+}
+
+/// Where scoot's own looks may be.
+pub fn shipped_folders() -> Vec<str> needs { std.sys.Env, std.sys.Process } {
+    let out: Vec<str> = []
+    if std.sys.Env.var_non_empty("SCOOT_LOOKS_DIR") is .Some(d) { out.push(d) }
+    let me = std.sys.Process.self_path() ?? ""
+    if rfind(me, "/") is .Some(bin) && rfind(me[0..bin], "/") is .Some(top) { out.push("${me[0..top]}/share/scoot/looks") }
+    out.push("/usr/local/share/scoot/looks")
+    out.push("/usr/share/scoot/looks")
+    out
+}
+
+/// Every folder of looks in the order they are searched.
+pub fn look_folders() -> Vec<(str, Origin)> needs { std.sys.Env, std.sys.Process } {
+    let out: Vec<(str, Origin)> = []
+    if data_home() is .Some(d) {
+        out.push((std.path.join(d, "scoot/user-looks"), .User))
+        out.push((std.path.join(d, "scoot/installed-looks"), .Installed))
+    }
+    if std.sys.Env.var_non_empty("HOME") is .Some(h) { out.push((std.path.join(h, ".local/share/scoot/looks"), .Declared)) }
+    out.push(("/run/current-system/sw/share/scoot/looks", .Declared))
+    for d in shipped_folders() { out.push((d.clone(), .Shipped)) }
+    out
+}
+
+pub fn discover(folders: Vec<(str, Origin)>) -> Catalog needs { std.sys.Fs } {
+    let c = Catalog {}
+    let seen: Vec<str> = []
+    for (folder, origin) in folders {
+        let whole = std.path.resolve(folder) ?? ""
+        if whole == "" || seen.contains(whole) { continue }
+        seen.push(whole.clone())
+        c.scan(whole, origin)
+    }
+    c
+}
+
+priv fn Catalog.scan(mut c: Catalog, folder: str, origin: Origin) needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    let all = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { .. } => return }
+    for e in all { if !e.name.starts_with(".") && (e.kind is .Dir || e.kind is .Symlink) { names.push(e.name.clone()) } }
+    names.sort()
+    for name in names {
+        let path = std.path.join(folder, name)
+        let whole = try { std.path.resolve(path)? } catch {
+            std.sys.IoError { kind, .. } => {
+                c.notes.push("skipping ${path}: cannot resolve it: ${kind.message()}")
+                continue
+            }
+        }
+        let there = try { std.sys.Fs.stat(whole)? } catch {
+            std.sys.IoError { kind, .. } => {
+                c.notes.push("skipping ${path}: cannot resolve it: ${kind.message()}")
+                continue
+            }
+        }
+        if !(there.kind is .Dir) { continue }
+        try { c.add(name, whole, origin)? } catch { Bad { at, why } => c.notes.push("skipping ${at}: ${why}") }
+    }
+}
+
+priv fn Catalog.add(mut c: Catalog, name: str, folder: str, origin: Origin) needs { std.sys.Fs } fails { Bad } {
+    let file = std.path.join(folder, "look.toml")
+    let real = std.path.resolve(file) ?? file.clone()
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(real, MAX_FILE)?) } catch { std.sys.IoError { kind, .. } => fail Bad { at: name.clone(), why: "cannot read ${real}: ${unread(real, kind)}" } }
+    let t = match read(bytes) {
+        .Ok(t) => t
+        .Err(bad) => fail Bad { at: name.clone(), why: "invalid look.toml: ${bad[0].text()}" }
+    }
+    if check_folder(t, name) is .Some(b) { fail Bad { at: name.clone(), why: b.text() } }
+    let bad: Vec<Bad> = []
+    check_origin(t, origin, mut bad)
+    for b in bad { c.notes.push("skipping ${name}: invalid for origin ${origin.word()}: ${b.text()}") }
+    if bad.len() > 0 { return }
+    let home = real[0..rfind(real, "/") ?? 0].clone()
+    if c.at(name) is .Some(i) {
+        if c.entries[i].home != home { c.shadowed.push((name.clone(), folder.clone())) }
+        return
+    }
+    c.entries.push(Entry { name: name.clone(), folder: folder.clone(), home, origin, t, bytes })
+}

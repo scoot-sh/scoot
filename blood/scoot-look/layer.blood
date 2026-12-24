@@ -1,0 +1,124 @@
+/// What the chosen look says to one running app: the settings in the app's
+/// own file below `look`, each checked, ready to lay under the user's own.
+///
+/// An app reads it at the start, and again when it is told to
+/// (`reload-look`). Only `Ready` changes a running app; whatever else comes
+/// back, it goes on as it was and says why.
+namespace scoot_look
+
+@derive(Copy, Eq, Show)
+pub enum Reader { Bar, Notifications, Launcher, Login }
+
+/// One setting by its whole name, such as `colors.accent`.
+pub struct Setting { pub key: str, pub value: toml.Value }
+
+pub enum Layer {
+    /// No look is worn.
+    Absent
+    /// The link is there and what it points at is not.
+    Dangling
+    /// Nothing in it is to be used.
+    Broken { why: str }
+    /// `notes` says which of its settings were left out.
+    Ready { settings: Vec<Setting>, notes: Vec<str> }
+}
+
+pub fn Reader.app(r: Reader) -> str { match r { .Bar => "scootbar", .Notifications => "scootnotify", .Launcher => "scootlaunch", .Login => "scootgreet" } }
+
+pub fn Reader.file(r: Reader) -> str { match r { .Bar => "bar.toml", .Notifications => "notify.toml", .Launcher => "launch.toml", .Login => "greet.toml" } }
+
+/// Where the app's file is in a state folder.
+pub fn Reader.path(r: Reader, state: str) -> str { std.path.join(std.path.join(state, LINK), r.file()) }
+
+/// The file a look in `state` has for the app.
+pub fn Reader.follow(r: Reader, state: str) -> Layer needs { std.sys.Fs } {
+    let path = r.path(state)
+    try { r.settings(std.sys.Fs.read_regular_bounded(path, MAX_FILE)?) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => {
+            let _ = try { std.sys.Fs.read_link(std.path.join(state, LINK))? } catch { std.sys.IoError { .. } => return .Absent }
+            .Dangling
+        }
+        std.sys.IoError { kind, .. } => .Broken { why: "cannot read ${path}: ${unread(path, kind)}" }
+    }
+}
+
+/// The settings that hold in the text of such a file. The bar takes a file
+/// whole or not at all; the others leave out what is wrong.
+pub fn Reader.settings(r: Reader, bytes: [u8]) -> Layer {
+    let root = try { parsed(bytes, r.file())? } catch { Bad { why, .. } => return .Broken { why: "does not parse (${why})" } }
+    let .Table { entries } = root else { return .Broken { why: "not a TOML table" } }
+    let settings: Vec<Setting> = []
+    let notes: Vec<str> = []
+    for e in entries {
+        if e.value is .Table { entries: inner } {
+            if !is_word("colors icons card title", e.key) && r != .Bar {
+                notes.push("`${e.key}` is not a look key: skipped")
+                continue
+            }
+            for i in inner {
+                let key = "${e.key}.${i.key}"
+                if r.why_not(key, i.value) is .Some(why) {
+                    if r == .Bar { return .Broken { why: "${key}: ${why}" } }
+                    notes.push("`${key}` refused (${why}): value ignored")
+                } else {
+                    settings.push(Setting { key, value: i.value.clone() })
+                }
+            }
+            continue
+        }
+        if r == .Bar { return .Broken { why: "key `${e.key}` is not a look key" } }
+        if r.why_not(e.key, e.value) is .Some(why) {
+            notes.push("`${e.key}` refused (${why}): value ignored")
+        } else {
+            settings.push(Setting { key: e.key.clone(), value: e.value.clone() })
+        }
+    }
+    .Ready { settings, notes }
+}
+
+/// What scoot itself writes into these files and no look can name.
+priv fn Reader.why_not(r: Reader, key: str, v: toml.Value) -> Option<str> {
+    let rule: Option<Rule> = match r {
+        .Bar => {
+            if key == "bar.font" { return file_problem(v) }
+            if key == "bar.fallback-fonts" { return files_problem(v) }
+            if is_word("colors.state-hover colors.state-pressed colors.state-selected colors.hairline colors.highlight", key) { .Some(.Tint) } else { .None }
+        }
+        .Notifications => if is_word("colors.state-hover colors.state-selected colors.hairline", key) { .Some(.Tint) } else { .None }
+        .Launcher => .None
+        .Login => {
+            if key == "text-side" { .Some(.OneOf { of: SIDES.clone() }) }
+            else if key == "display-font" { .Some(.Family) }
+            else if key == "motion" { .Some(.OneOf { of: MOTIONS.clone() }) }
+            else if key == "motion-bounce" { .Some(UNIT.clone()) }
+            else { .None }
+        }
+    }
+    if key == "font-file" && r != .Bar { return file_problem(v) }
+    if rule is .Some(own) { own.problem(v) } else { app_problem(r.app(), key, v) }
+}
+
+priv fn file_problem(v: toml.Value) -> Option<str> {
+    let .Str { v: s } = v else { return .Some("must be a path string") }
+    if s == "" || s.len() > 4096 { return .Some("must be 1 to 4096 bytes") }
+    if !s.starts_with("/") { return .Some("must be an absolute path") }
+    if has_control(s) { .Some("must not contain control characters") } else { .None }
+}
+
+priv fn files_problem(v: toml.Value) -> Option<str> {
+    let .Array { items } = v else { return .Some("takes at most 2 font files") }
+    if items.len() > 2 { return .Some("takes at most 2 font files") }
+    for i in items { if file_problem(i) is .Some(why) { return .Some(why) } }
+    .None
+}
+
+/// What is left once the user's own settings have their say: theirs win. The
+/// bar's hover color goes with the accent, so it goes when they set that.
+pub fn under(move settings: Vec<Setting>, users: |str| -> bool) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    for s in settings {
+        if users(s.key) || (s.key == "colors.hover" && users("colors.accent")) { continue }
+        out.push(Setting { key: s.key.clone(), value: s.value.clone() })
+    }
+    out
+}

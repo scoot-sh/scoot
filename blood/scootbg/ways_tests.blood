@@ -19,16 +19,14 @@ test "a way in starts with the old, ends with the new, and never goes back" {
     assert Entrance { kind: .Fade, ms: 0 }.at(0) == 1.0
 }
 
-test "a fade is each byte its part of the way" {
-    let (old, new) = (made_up(Size { w: 21, h: 1 }), even(Color { r: 255, g: 0, b: 77 }, Size { w: 21, h: 1 }))
-    let out = std.Vec.zeroed_u8(84)
-    for step in 0..257u64 {
-        let part = step * 256
-        fade_row(part.to_f64() / 65536.0, old, new, mut out.view_of_mut())
-        for i in 0..84u64 {
-            let (a, b) = (old[i].to_i64(), new[i].to_i64())
-            assert out[i].to_i64() == (a * 65536 + (b - a) * part.to_i64() + 32768) >> 16
-        }
+test "a fade goes from none to all of the new in steps too fine to see" {
+    assert fade_part(0.0) == 0 && fade_part(1.0) == scootkit.mix.WHOLE
+    for i in 0..4097 {
+        let at = i.to_f64() / 4096.0
+        let part = fade_part(at)
+        assert part % 256 == 0
+        let off = part.to_f64() / 65536.0 - at
+        assert off <= 1.0 / 512.0 && off >= -1.0 / 512.0
     }
 }
 

@@ -188,6 +188,28 @@ pub fn Shared.put(s: Shared, at: u64, data: [u8]) needs { Sys } {
     let _ = Sys.memcpy(s.at + at, data)
 }
 
+/// Writes to shared memory straight from the processor: what is worked out for
+/// it needs no row of its own to be copied from. Only a program's `main` can
+/// provide it, with `Straight.Live` and `std.Unsafe`.
+pub service Straight {
+    /// Puts eight pixels at `at`, which must be inside.
+    fn put_eight(out: Shared, at: u64, pixels: simd<u16, 16>);
+}
+
+pub layer Straight.Live: Straight needs { std.Unsafe } {
+    fn put_eight(out: Shared, at: u64, pixels: simd<u16, 16>) {
+        assert out.fits(at, 32)
+        let to = out.at + at
+        if to & 31 == 0 {
+            std.ffi.MutPtr.from_raw<simd<u16, 16>>(to).write(pixels)
+            return
+        }
+        let bytes: [u8; 32] = [0; 32]
+        std.simd.u16x16.store(pixels, mut bytes, 0)
+        for i in 0..32u64 { std.ffi.MutPtr.from_raw<u8>(to + i).write(bytes[i]) }
+    }
+}
+
 /// Gives the memory back. Nothing may be put in any copy of `s` after this.
 pub fn Shared.unmap(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.munmap(s.at, std.ffi.CSize.from_u64(s.size)) } }
 

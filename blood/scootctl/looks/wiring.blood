@@ -1,0 +1,95 @@
+/// Whether each program that can follow the look is set up to do so.
+namespace looks
+
+pub struct Wire { pub app: str, pub status: str, pub detail: str }
+
+/// Whether a config of the user's includes a file of the look's.
+pub fn includes(path: str, what: str) -> bool needs { std.sys.Fs } {
+    let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch { std.sys.IoError { .. } => return false }
+    let text = try { std.bytes.to_str(bytes)? } catch { std.Malformed { .. } => return false }
+    for raw in std.text.lines(text) {
+        let .Some(rest) = scootctl.after(raw.trim(), "include") else { continue }
+        if (rest == "" || rest.starts_with("=") || rest.starts_with(" ") || rest.starts_with("\t")) && rest.contains(what) { return true }
+    }
+    false
+}
+
+/// A program that takes the look once a file of its own names it.
+priv struct Follower {
+    app: str
+    /// Its file of the look, and what a look without it lacks.
+    file: str
+    lacks: str
+    /// Its own file, and what that says once set up.
+    own: str
+    set: str
+    /// What to do; {file} and {own} stand for the paths.
+    todo: str
+    homeless: str
+}
+
+const FOLLOWERS: [Follower; 5] = [
+    Follower { app: "foot", file: "foot.ini", lacks: "the look has no [terminal] hues", own: "foot/foot.ini", set: "{own} includes the look fragment", todo: "add `include={file}` to {own}", homeless: "then add `include={file}` to foot.ini" },
+    Follower { app: "mako", file: "mako", lacks: "the look names no notification colors", own: "mako/config", set: "{own} includes the look fragment", todo: "add `include={file}` to {own}, then `makoctl reload`", homeless: "then add `include={file}` to mako/config" },
+    Follower { app: "helix", file: "apps/helix.toml", lacks: "the look carries no Helix theme", own: "helix/themes/scoot-look.toml", set: "{own} exists (theme = \"scoot-look\" in config.toml)", todo: "point {own} at {file} with theme = \"scoot-look\" in config.toml", homeless: "then point the theme at {file}" },
+    Follower { app: "btop", file: "apps/btop.theme", lacks: "the look carries no btop theme", own: "btop/themes/scoot-look.theme", set: "{own} exists (color_theme = \"scoot-look\" in btop.conf)", todo: "point {own} at {file} with color_theme = \"scoot-look\" in btop.conf", homeless: "then point the theme at {file}" },
+    Follower { app: "nvim", file: "apps/nvim.lua", lacks: "the look carries no Neovim colorscheme", own: "nvim/colors/scoot-look.lua", set: "{own} exists (`:colorscheme scoot-look` selects it)", todo: "link {own} at {file} and run `:colorscheme scoot-look` to select it", homeless: "then link the colorscheme at {file}" },
+]
+
+priv fn say(text: str, file: str, own: str) -> str { std.text.replace(std.text.replace(text, "{file}", file), "{own}", own) }
+
+priv fn follower(name: str, link: str, rendered: str, config: Option<str>) -> Wire needs { std.sys.Fs } {
+    let app = name.clone()
+    for f in FOLLOWERS {
+        if f.app != name { continue }
+        if !is_file(std.path.join(rendered, f.file)) { return Wire { app, status: "absent", detail: f.lacks.clone() } }
+        let file = std.path.join(link, f.file)
+        let .Some(home) = config else { return Wire { app, status: "missing", detail: "no config home resolves (set XDG_CONFIG_HOME or HOME), ${say(f.homeless, file, "")}" } }
+        let own = std.path.join(home, f.own)
+        let set = if f.set.contains("includes") { includes(own, "look/${f.file}") } else { is_file(own) }
+        return Wire { app, status: if set { "wired" } else { "missing" }, detail: say(if set { f.set } else { f.todo }, file, own) }
+    }
+    Wire { app, status: "absent", detail: "" }
+}
+
+priv fn hand(app: str, there: bool, lacks: str, todo: str) -> Wire { Wire { app: app.clone(), status: if there { "manual" } else { "absent" }, detail: if there { todo.clone() } else { lacks.clone() } } }
+
+priv fn starship(link: str, rendered: str, config: Option<str>) -> Wire needs { std.sys.Fs, std.sys.Env } {
+    let app = "starship"
+    if !is_file(std.path.join(rendered, "apps/starship.toml")) { return Wire { app, status: "absent", detail: "the look carries no starship config" } }
+    let file = std.path.join(link, "apps/starship.toml")
+    if std.sys.Env.var_non_empty("STARSHIP_CONFIG") is .Some(own) { return Wire { app, status: "wired", detail: "STARSHIP_CONFIG points at ${own}" } }
+    let .Some(home) = config else { return Wire { app, status: "missing", detail: "point STARSHIP_CONFIG or ~/.config/starship.toml at ${file}" } }
+    let own = std.path.join(home, "starship.toml")
+    if is_file(own) { Wire { app, status: "wired", detail: "${own} exists" } } else { Wire { app, status: "missing", detail: "point STARSHIP_CONFIG or ${own} at ${file}" } }
+}
+
+priv fn fcitx(link: str, rendered: str) -> Wire needs { std.sys.Fs, std.sys.Env } {
+    let app = "fcitx5"
+    if !is_file(std.path.join(rendered, "fcitx5/theme.conf")) { return Wire { app, status: "absent", detail: "the look names no input-method theme" } }
+    let file = std.path.join(link, "fcitx5/theme.conf")
+    let .Some(home) = scoot_look.data_home() else { return Wire { app, status: "missing", detail: "no data home resolves (set XDG_DATA_HOME or HOME), then link the theme at ${file}" } }
+    let own = std.path.join(home, "fcitx5/themes/scoot-look/theme.conf")
+    if is_file(own) { Wire { app, status: "wired", detail: "${own} exists (keep Theme=scoot-look in classicui.conf)" } }
+    else { Wire { app, status: "missing", detail: "link ${file} at ${own} and keep Theme=scoot-look in classicui.conf" } }
+}
+
+pub fn wiring(state: str, rendered: str) -> Vec<Wire> needs { std.sys.Fs, std.sys.Env } {
+    let link = std.path.join(state, scoot_look.LINK)
+    let config = scoot_look.config_home()
+    let out: Vec<Wire> = []
+    out.push(follower("foot", link, rendered, config))
+    out.push(follower("mako", link, rendered, config))
+    out.push(hand("wob", is_file(std.path.join(rendered, "wob.ini")), "the look names no OSD colors", "run `wob -c ${link}/wob.ini` (it holds no state; the unit restarts into the new colors)"))
+    out.push(fcitx(link, rendered))
+    out.push(hand("nightlight", true, "", "read `${link}/nightlight` (`temperature=` in Kelvin) in your warmer's startup"))
+    out.push(follower("helix", link, rendered, config))
+    out.push(follower("btop", link, rendered, config))
+    out.push(starship(link, rendered, config))
+    out.push(follower("nvim", link, rendered, config))
+    let flags = "flags=$$(awk '/^\\[colors\\]/{s=1;next} /^\\[/{s=0} s&&/=/ {k=$$0;sub(/=.*/,\"\",k);v=$$0;sub(/[^=]*=/,\"\",v); printf \" --\"k\"-color=\"v}' ${link}/fuzzel.ini); fuzzel $$flags"
+    out.push(hand("fuzzel", is_file(std.path.join(rendered, "fuzzel.ini")), "the look names no launcher colors", "pass the look's seven colors as flags: `${flags}`"))
+    let locker = if config is .Some(home) { std.path.join(home, "swaylock/config") } else { "~/.config/swaylock/config" }
+    out.push(hand("swaylock", is_file(std.path.join(rendered, "swaylock")), "the look names no locker colors", "merge the look's lines first, yours after: `cat ${link}/swaylock ${locker} > \"$$XDG_RUNTIME_DIR/scoot-swaylock-config\"; swaylock -C \"$$XDG_RUNTIME_DIR/scoot-swaylock-config\"`"))
+    out
+}

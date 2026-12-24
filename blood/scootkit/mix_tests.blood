@@ -1,0 +1,38 @@
+namespace scootkit.mix
+
+/// Many pairs of bytes at every place of a step, and a row that is no whole
+/// number of steps, at a place that is and one that is not a multiple of 32.
+test "a mixed byte is the nearest to its part of the way" {
+    let (old, new): (Vec<u8>, Vec<u8>) = ([], [])
+    for i in 0..523u64 {
+        old.push(((i * 197) & 255).to_u8())
+        new.push(((i * 89 + i / 256 * 31) & 255).to_u8())
+    }
+    old[0] = 0
+    new[0] = 255
+    old[33] = 255
+    new[33] = 0
+    old[34] = 255
+    new[34] = 255
+    let parts: Vec<u32> = [0, 1, 255, 257, 32767, 32768, 32769, 65279, 65281, 65535, WHOLE]
+    for k in 0..256u32 { parts.push(k * 256) }
+    for k in 0..90u32 { parts.push(k * 727) }
+    provide { std.Unsafe, std.os.Libc, scootkit.sys.Sys } { provide { scootkit.sys.Straight.Live } {
+        let file = scootkit.sys.memfd(1024)?
+        defer std.os.close_quiet(move file)
+        let out = scootkit.sys.Shared.map(file.borrow().raw_fd(), 1024)?
+        defer out.unmap()
+        let back = std.Vec.zeroed_u8(1024)
+        for at in [0u64, 32, 500] { for part in parts {
+            mix_warm(part, old, new, out, at)
+            assert (std.os.Libc.pread(file.borrow().raw_fd(), mut back, 0) ?? 0) == 1024
+            for i in 0..523u64 {
+                let (a, b, p) = (old[i].to_u64(), new[i].to_u64(), part.to_u64())
+                assert back[at + i].to_u64() == (a * (65536 - p) + b * p + 32768) / 65536
+            }
+        } }
+    } }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn mix_warm(part: u32, old: [u8], new: [u8], out: scootkit.sys.Shared, at: u64) needs { scootkit.sys.Sys, scootkit.sys.Straight } { row(part, old, new, out, at) }

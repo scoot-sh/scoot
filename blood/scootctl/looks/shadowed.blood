@@ -1,0 +1,50 @@
+/// Which of a look's settings the person's own config overrides.
+namespace looks
+
+priv fn keys(v: [toml.Entry], before: str, mut out: Vec<str>) {
+    for e in v {
+        let key = if before == "" { e.key.clone() } else { "${before}.${e.key}" }
+        match e.value {
+            .Table { entries } => keys(entries, key, mut out)
+            .Array { items } => for i in 0..items.len() { if items[i] is .Table { entries } { keys(entries, "${key}.${i}", mut out) } else { out.push(key.clone()) } }
+            _ => out.push(key)
+        }
+    }
+}
+
+/// `one_wallpaper`: a single setting of the user's hides the look's whole wallpaper.
+pub fn overlap(users: toml.Value, looks: toml.Value, one_wallpaper: bool, mut out: Vec<str>) {
+    let .Table { entries: u } = users else { return }
+    let .Table { entries: l } = looks else { return }
+    let (mine, its): (Vec<str>, Vec<str>) = ([], [])
+    keys(u, "", mut mine)
+    keys(l, "", mut its)
+    for k in mine {
+        if !its.contains(k) { continue }
+        out.push(if one_wallpaper && (k == "wallpaper" || k.starts_with("wallpaper.")) { "wallpaper" } else { k.clone() })
+    }
+}
+
+pub fn shadowed(rendered: str, config: Option<str>, mut notes: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let .Some(home) = config else { return out }
+    for (own, file) in [("scoot/config.toml", "scoot.toml"), ("scoot/bar.toml", "bar.toml")] {
+        let path = std.path.join(home, own)
+        let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, scoot_look.MAX_FILE)?) } catch {
+            std.sys.IoError { kind: .NotFound, .. } => continue
+            std.sys.IoError { kind, .. } => {
+                notes.push("cannot read ${path}: ${scoot_look.unread(path, kind)}: shadowed keys unchecked there")
+                continue
+            }
+        }
+        let users = try { toml.parse_bytes(bytes)? } catch { toml.Error { line, msg, .. } => {
+            notes.push("cannot parse ${path}: line ${line}: ${msg}: shadowed keys unchecked there")
+            continue
+        } }
+        let looks = try { toml.parse_bytes(scoot_look.read_plain(std.path.join(rendered, file))?)? } catch { toml.Error { .. } => continue, scoot_look.Bad { .. } => continue }
+        overlap(users, looks, file == "scoot.toml", mut out)
+    }
+    out.sort()
+    out.dedup()
+    out
+}

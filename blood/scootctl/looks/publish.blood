@@ -1,0 +1,82 @@
+/// A new look of the person's own: written out of sight and moved to its place
+/// whole, so that nothing ever finds half of one.
+namespace looks
+
+pub fn own_looks() -> str needs { std.sys.Env } fails { scootctl.Failed } {
+    let .Some(data) = scoot_look.data_home() else { fail no("no home resolves: set XDG_DATA_HOME or HOME") }
+    std.path.join(data, "scoot/user-looks")
+}
+
+/// Where a look named `name` will be, if nothing is there yet.
+pub fn new_place(name: str, c: scoot_look.Catalog) -> str needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
+    if c.at(name) is .Some(_) { fail no("`${name}` is already a look: pick another name (nothing was written)") }
+    let to = std.path.join(own_looks()?, name)
+    let there = try { std.sys.Fs.lstat(to)?.len >= 0 } catch { std.sys.IoError { .. } => false }
+    if there { fail no("`${to}` already exists: pick another name (nothing was written)") }
+    to
+}
+
+/// No look's name begins with a dot, so nobody takes what is in here for one.
+const STAGE: str = ".staging-"
+const HOUR: i64 = 3_600_000_000_000
+
+/// A folder to make `to` in, which holds one of the same name.
+pub fn staging(to: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { scootctl.Failed } {
+    let home = std.path.parent(to) ?? "/"
+    try { std.sys.Fs.make_dir_all(home)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${home}: ${kind.message()}") }
+    sweep(home, std.sys.Clock.wall().ns)
+    let (pid, n) = std.sys.Fs.temp_seed(to)
+    let out = std.path.join(home, "${STAGE}${pid}-${n}")
+    let inner = std.path.join(out, scoot_look.leaf_of(to).to_owned())
+    try { std.sys.Fs.make_dir_all(inner)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${inner}: ${kind.message()}") }
+    out
+}
+
+/// What a power cut left behind.
+priv fn sweep(home: str, now: i64) needs { std.sys.Fs } {
+    let all = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { .. } => return }
+    for e in all {
+        if !e.name.starts_with(STAGE) { continue }
+        let path = std.path.join(home, e.name)
+        let old = try { now - std.sys.Fs.lstat(path)?.modified.ns > HOUR } catch { std.sys.IoError { .. } => false }
+        if old { let _ = std.sys.Fs.remove_tree(path) ?? () }
+    }
+}
+
+pub fn write_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try {
+        let fd = std.sys.Fs.open(path, .CreateNew)?
+        defer std.sys.Fs.close_quiet(fd)
+        std.sys.Fs.write_all(fd, bytes)?
+        std.sys.Fs.sync(fd, .Stable)?
+    } catch { std.sys.IoError { kind, .. } => fail no("cannot write ${path}: ${kind.message()}") }
+}
+
+/// A folder is never moved over another that holds anything.
+pub fn move_in(staged: str, to: str) needs { std.sys.Fs } fails { scootctl.Failed } {
+    try {
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.join(staged, scoot_look.leaf_of(to).to_owned())))?
+        std.sys.Fs.rename(std.path.join(staged, scoot_look.leaf_of(to).to_owned()), to)?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.parent(to) ?? "/"))?
+    } catch {
+        std.sys.IoError { kind: .Exists, .. } => fail no("`${to}` already exists: pick another name (nothing was written)")
+        std.sys.IoError { kind, .. } => fail no("cannot move ${staged} to ${to}: ${kind.message()}")
+    }
+}
+
+pub fn publish(to: str, files: Vec<scoot_look.File>) needs { std.sys.Fs, std.sys.Clock } fails { scootctl.Failed } {
+    let staged = staging(to)?
+    defer std.sys.Fs.remove_tree(staged) ?? ()
+    for f in files { write_new("${staged}/${scoot_look.leaf_of(to)}/${f.name}", f.bytes)? }
+    move_in(staged, to)?
+}
+
+/// Checks a look of the person's as `look validate` would.
+pub fn check_new(folder: str, c: scoot_look.Catalog) -> Findings needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    match read_folder(folder, .User, c)? {
+        .Wrong { errors } => Findings { errors: errors.clone() }
+        .Look { entry } => examine(c, entry, false, .None)?
+    }
+}
+
+pub fn how_to_go_on(at: str) needs { std.sys.Stdio } { aside("note: edit ${at}/look.toml, then `scoot look watch ${at}` to try it live") }

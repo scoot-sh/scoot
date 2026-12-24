@@ -1,0 +1,192 @@
+/// The systemd units that change the look by themselves: at set hours, with the
+/// sun, or as the desktop turns light or dark. What is asked for is kept in
+/// them and nowhere else, so they are read back as well as written.
+namespace looks
+
+pub const SERVICE: str = "scoot-look-auto.service"
+pub const TIMER: str = "scoot-look-auto.timer"
+pub const PATH: str = "scoot-look-auto.path"
+/// The next sunrise or sunset, set anew at each change.
+pub const NEXT: str = "scoot-look-auto-next.timer"
+const BY_AUTO: str = "Managed by scoot look auto"
+const BY_HAND: str = "the service file was edited by hand (its ExecStart= is not ours)"
+
+pub enum When {
+    /// Minutes since midnight at which each side begins.
+    Hours { light: u64, dark: u64 }
+    Sun { place: scoot_look.Place }
+    Desktop
+}
+
+pub struct Plan {
+    pub light: str
+    pub dark: str
+    pub on: When
+    pub exe: str = ""
+    pub state: Option<str> = .None
+    /// The file whose change tells of the desktop's.
+    pub watch: str = ""
+}
+
+pub fn Plan.side(p: Plan, day: bool) -> str { if day { p.light.clone() } else { p.dark.clone() } }
+
+/// The unit that sets it off, and the one it must not stand beside.
+pub fn Plan.unit(p: Plan) -> (str, str) { if p.on is .Desktop { (PATH, TIMER) } else { (TIMER, PATH) } }
+
+/// HH:MM in minutes, both with two digits.
+pub fn minutes(text: str) -> Option<u64> {
+    if text.len() != 5 || text.byte(2) != ':' { return .None }
+    for i in [0u64, 1, 3, 4] { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+    let (hour, minute) = (std.text.parse_u64(text[0..2]) ?? 99, std.text.parse_u64(text[3..]) ?? 99)
+    if hour < 24 && minute < 60 { .Some(hour * 60 + minute) } else { .None }
+}
+
+pub fn hour_text(m: u64) -> str {
+    let (h, min) = (m / 60, m % 60)
+    "${if h < 10 { "0" } else { "" }}${h}:${if min < 10 { "0" } else { "" }}${min}"
+}
+
+/// Whether the light hours are on; they may go over midnight.
+pub fn is_light(light: u64, dark: u64, now: u64) -> bool {
+    let day: u64 = 1440
+    (now + day - light) % day < (dark + day - light) % day
+}
+
+/// A plan from its words, all of them as they are given to `look auto`.
+pub fn Plan.of(light: str, dark: str, hours: Option<str>, place: Option<(str, str)>) -> Option<Plan> {
+    if !scoot_look.is_name(light) || !scoot_look.is_name(dark) || light == dark { return .None }
+    let on: When = .Desktop
+    if hours is .Some(h) {
+        if h.len() != 11 || h.byte(5) != '/' { return .None }
+        let (.Some(a), .Some(b)) = (minutes(h[0..5]), minutes(h[6..])) else { return .None }
+        if a == b { return .None }
+        on = .Hours { light: a, dark: b }
+    } else if place is .Some(at) {
+        let (lat, lon) = at
+        let .Some(p) = scoot_look.Place.parse(lat, lon) else { return .None }
+        on = .Sun { place: p }
+    }
+    .Some(Plan { light: light.clone(), dark: dark.clone(), on })
+}
+
+/// A path as a unit's command line takes it.
+priv fn quoted_path(path: str) -> str fails { scootctl.Failed } {
+    if !path.starts_with("/") { fail no("`${path}` is not an absolute path: the unit would run it from systemd's directory") }
+    if scoot_look.has_control(path) { fail no("`${path}` has a control character: a unit file cannot name it") }
+    let out = path.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%").replace("$$", "$$$$")
+    "\"${out}\""
+}
+
+/// The path at the start of such a line, and what follows it.
+priv fn unquoted_path(text: str) -> Option<(str, str)> {
+    if !text.starts_with("\"") { return .None }
+    let out: Vec<u8> = []
+    let i: u64 = 1
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '"' { return .Some((std.text.from_utf8_lossy(out), text[i + 1..].clone())) }
+        if b == '\\' || b == '%' || b == '$' {
+            i += 1
+            if i == text.len() { return .None }
+            let next = text.byte(i)
+            if !(next == b || (b == '\\' && next == '"')) { return .None }
+            b = next
+        }
+        out.push(b)
+        i += 1
+    }
+    .None
+}
+
+pub fn Plan.command(p: Plan) -> str fails { scootctl.Failed } {
+    for bad in ["\"", "'", "\\", "$$"] {
+        if p.exe.contains(bad) { fail no("systemd cannot run an executable at a path containing `${bad}` (${p.exe}): install or link scoot at a plain path (such as ~/.local/bin/scoot) and run `scoot look auto` from there") }
+    }
+    let state = if p.state is .Some(s) { " --state ${quoted_path(s)?}" } else { "" }
+    let on = match p.on {
+        .Hours { light, dark } => "--schedule ${hour_text(light)}/${hour_text(dark)}"
+        .Sun { place } => "--sun --latitude ${place.latitude_text()} --longitude ${place.longitude_text()}"
+        .Desktop => "--follow-portal"
+    }
+    "${quoted_path(p.exe)?} look${state} _auto-fire --light ${p.light} --dark ${p.dark} ${on}"
+}
+
+const HEAD: str = "# Managed by scoot look auto. Do not edit: `scoot look auto --off` removes it, `scoot look auto` rewrites it.\n[Unit]\nDescription=scoot look: "
+
+pub fn Plan.service(p: Plan) -> str fails { scootctl.Failed } {
+    let what = match p.on {
+        .Hours { .. } => "the schedule says is due\n"
+        .Sun { .. } => "the sun says is due\n"
+        .Desktop => "the desktop's light/dark setting asks for\nStartLimitIntervalSec=0\n"
+    }
+    "${HEAD}switch to the look ${what}\n[Service]\nType=oneshot\nExecStart=${p.command()?}\n"
+}
+
+/// The unit that sets the service off.
+pub fn Plan.trigger(p: Plan) -> str fails { scootctl.Failed } {
+    match p.on {
+        .Hours { light, dark } => {
+            let (a, b) = (hour_text(light), hour_text(dark))
+            timer("light and dark schedule (${a}/${b})", "OnCalendar=*-*-* ${a}:00\nOnCalendar=*-*-* ${b}:00\n")
+        }
+        .Sun { .. } => timer("arm the next sunrise or sunset switch", "OnStartupSec=30s\nOnCalendar=*-*-* 00:05:00\n")
+        .Desktop => {
+            // Checked, but the value stands without quotes here.
+            let _ = quoted_path(p.watch)?
+            "${HEAD}follow the desktop's light/dark setting\n\n[Path]\nPathChanged=${p.watch.replace("%", "%%")}\nUnit=${SERVICE}\n\n[Install]\nWantedBy=paths.target\n"
+        }
+    }
+}
+
+priv fn timer(what: str, times: str) -> str { "${HEAD}${what}\n\n[Timer]\n${times}Persistent=true\nAccuracySec=1s\nUnit=${SERVICE}\n\n[Install]\nWantedBy=timers.target\n" }
+
+pub fn next_timer(when: str) -> str {
+    "# ${BY_AUTO}. Rewritten by each run; `scoot look auto --off` removes it.\n[Unit]\nDescription=scoot look: the next sunrise or sunset\n\n[Timer]\nOnCalendar=${when}\nAccuracySec=1s\nRemainAfterElapse=no\nUnit=${SERVICE}\n"
+}
+
+pub fn is_our_unit(unit: str) -> bool {
+    let first = std.text.split_views(unit, "\n")[0]
+    first.starts_with("#") && first.contains(BY_AUTO)
+}
+
+/// The file a path unit watches, if it names just one.
+pub fn read_watch(unit: str) -> str {
+    let found: Vec<str> = []
+    for l in std.text.lines(unit) { if scootctl.after(l, "PathChanged=") is .Some(p) { found.push(p.replace("%%", "%")) } }
+    if found.len() == 1 { found[0].clone() } else { "" }
+}
+
+/// The plan a service was written for.
+pub fn read_service(unit: str) -> Result<Plan, str> {
+    let line = ""
+    for l in std.text.lines(unit) { if line == "" && scootctl.after(l, "ExecStart=") is .Some(c) { line = c.clone() } }
+    if read_command(line) is .Some(p) { .Ok(p) } else { .Err(BY_HAND.clone()) }
+}
+
+priv fn read_command(line: str) -> Option<Plan> {
+    let .Some(start) = unquoted_path(line) else { return .None }
+    let (exe, rest) = start
+    let .Some(tail) = scootctl.after(rest, " look ") else { return .None }
+    let left = tail.clone()
+    let state: Option<str> = .None
+    if scootctl.after(left, "--state ") is .Some(more) {
+        let .Some(got) = unquoted_path(more) else { return .None }
+        let (folder, end) = got
+        if !end.starts_with(" ") { return .None }
+        state = .Some(folder)
+        left = end[1..].clone()
+    }
+    let w = left.split(" ")
+    if w.len() < 6 || w[0] != "_auto-fire" || w[1] != "--light" || w[3] != "--dark" { return .None }
+    let hours: Option<str> = .None
+    let place: Option<(str, str)> = .None
+    if w.len() == 7 && w[5] == "--schedule" { hours = .Some(w[6].clone()) }
+    else if w.len() == 10 && w[5] == "--sun" && w[6] == "--latitude" && w[8] == "--longitude" { place = .Some((w[7].clone(), w[9].clone())) }
+    else if w.len() != 6 || w[5] != "--follow-portal" { return .None }
+    let .Some(p) = Plan.of(w[2], w[4], hours, place) else { return .None }
+    // A place of more digits than are written was not written here.
+    if p.on is .Sun { place: at } && (at.latitude_text() != w[7] || at.longitude_text() != w[9]) { return .None }
+    p.exe = exe
+    p.state = state
+    .Some(p)
+}

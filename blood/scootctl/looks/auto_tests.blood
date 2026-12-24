@@ -1,0 +1,76 @@
+/// The units of `look auto`: what is written of any plan is that plan again,
+/// and the hours have no gap.
+namespace looks
+
+priv fn plans() -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    for hours in ["07:00/19:30", "19:30/07:00", "00:00/23:59", "23:59/00:00"] { if Plan.of("dawn", "moonrise", .Some(hours.clone()), .None) is .Some(p) { out.push(p.clone()) } }
+    for at in [("51.5074", "-0.1278"), ("-90", "180"), ("0", "0"), ("0.000001", "-179.999999")] { if Plan.of("dawn", "moonrise", .None, .Some((at.0.clone(), at.1.clone()))) is .Some(p) { out.push(p.clone()) } }
+    if Plan.of("dawn", "moonrise", .None, .None) is .Some(p) { out.push(p.clone()) }
+    out
+}
+
+test "what a unit says is read back as it was meant" {
+    let all = plans()
+    assert all.len() == 9
+    let n: u64 = 0
+    for plan in all { for exe in ["/usr/bin/scoot", "/opt/my scoot/50%/scoot"] { for state in ["", "/s", "/tmp/st%ate", "/a \"b\"/\\c$$d$$$$/e'f"] {
+        let p = plan.clone()
+        p.exe = exe.clone()
+        if state != "" { p.state = .Some(state.clone()) }
+        let text = p.service()?
+        assert is_our_unit(text)
+        let back = match read_service(text) {
+            .Ok(b) => b.clone()
+            .Err(_) => {
+                assert "unread" == text
+                return
+            }
+        }
+        assert back.service()? == text
+        assert back.exe == exe && back.state == p.state
+        // Any word more, less or changed is somebody's own doing.
+        for (old, new) in [(" look ", " look  "), ("--light dawn", "--light moonrise"), ("--dark", "--darker"), ("ExecStart=\"", "ExecStart="), ("_auto-fire", "_auto-fire x"), ("ExecStart", "Exec")] { assert read_service(text.replace(old, new)) is .Err(_) }
+        n += 1
+    } } }
+    assert n == 72
+    let far = plans()[4].clone()
+    far.exe = "/s"
+    assert read_service(far.service()?.replace("51.5074", "51.50740001")) is .Err(_)
+}
+
+test "a unit names no path that systemd would read as another" {
+    for bad in ["scoot", "", "/a\"b", "/a'b", "/a\\b", "/a$$b", "/a\nb"] {
+        let p = plans()[0].clone()
+        p.exe = bad.clone()
+        assert (try { p.service()? } catch { scootctl.Failed { .. } => "refused" }) == "refused"
+    }
+    let p = plans()[8].clone()
+    p.watch = "/a/50% b"
+    assert read_watch(p.trigger()?) == "/a/50% b"
+    p.watch = "a"
+    assert (try { p.trigger()? } catch { scootctl.Failed { .. } => "refused" }) == "refused"
+    assert !is_our_unit("[Unit]\n# Managed by scoot look auto\n")
+}
+
+test "each minute of the day is light or dark, and turns at the two hours" {
+    for (light, dark) in [(420u64, 1170u64), (1170, 420), (0, 1439), (1439, 0), (5, 6)] {
+        let turns: Vec<u64> = []
+        for m in 0..1440u64 {
+            assert minutes(hour_text(m)) == .Some(m)
+            if is_light(light, dark, m) != is_light(light, dark, (m + 1439) % 1440) { turns.push(m) }
+        }
+        assert turns.len() == 2 && turns.contains(light) && turns.contains(dark)
+        assert is_light(light, dark, light) && !is_light(light, dark, dark)
+    }
+    for bad in ["7:00", "24:00", "07:60", "07-00", "0a:00", "07:000", "+7:00", ""] { assert minutes(bad) is .None }
+    for bad in ["07:00", "07:00/07:00", "07:00/19:00/", "07:00-19:00"] { assert Plan.of("a", "b", .Some(bad.clone()), .None) is .None }
+    assert Plan.of("a", "a", .None, .None) is .None && Plan.of("A", "b", .None, .None) is .None && Plan.of("a", "b", .None, .Some(("91", "0"))) is .None
+}
+
+test "what the picker says is a pick only if it is one" {
+    assert read_pick("\n \n{\"kept\":{\"look\":\"linen\",\"wallpaper\":\"mine\"}}\nmore") is .Some(.Kept { look, paper }) && look == "linen" && paper == .Some("mine")
+    assert read_pick("{\"cancelled\":true}") is .Some(.Cancelled)
+    assert read_pick("{\"toggled\":true}") is .Some(.Toggled)
+    for bad in ["", "linen", "{}", "{\"cancelled\":false}", "{\"kept\":{\"look\":\"../x\"}}", "{\"kept\":{\"look\":\"a\",\"wallpaper\":\"A B\"}}", "{\"kept\":{\"look\":\"a\",\"wallpaper\":1}}"] { assert read_pick(bad) is .None }
+}

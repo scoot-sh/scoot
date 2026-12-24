@@ -1,0 +1,70 @@
+/// An app that follows the look, whatever comes when.
+namespace scoot_look
+
+priv fn wears(colors: Vec<Paint>) -> str {
+    let out = ""
+    for p in colors { out.push("${p.color.hex()}/${p.alpha} ") }
+    out
+}
+
+priv fn started(state: str) -> Follower {
+    Follower.new(.Bar, state, ["colors.background", "colors.foreground", "colors.accent", "colors.hairline"], [paint("#101010") ?? Paint { color: BLACK }, paint("#eeeeee") ?? Paint { color: BLACK }, paint("#ff8800") ?? Paint { color: BLACK }, paint("#ffffff20") ?? Paint { color: BLACK }])
+}
+
+const PLAIN_WEAR: str = "#101010/255 #eeeeee/255 #ff8800/255 #ffffff/32 "
+
+test "an app takes a look whole, keeps the user's own, and stands when there is none" {
+    provide { std.sys.Host } {
+        let temp = std.test.TempDir.with_prefix("scoot-follow")?
+        defer std.test.TempDir.close_quiet(move temp)
+        let dir = temp.path()
+        let look = std.path.join(dir, "made")
+        std.sys.Fs.make_dir_all(look)?
+        let f = started(dir)
+        assert f.follow({ key => key == "colors.accent" }) is .Stands { .. }
+        point(dir, LINK, look)?
+        assert f.follow({ key => key == "colors.accent" }) is .Stands { .. }
+        write_whole(look, "bar.toml", b"[colors]\nbackground = \"#f0f0f0\"\naccent = \"#00ff00\"\nhairline = \"#00000080\"\n[bar]\nfont = \"/a.ttf\"\n")?
+        assert f.follow({ key => key == "colors.accent" }) is .Taken { rest, .. } && rest.len() == 1 && rest[0].key == "bar.font"
+        assert f.moving() && wears(f.colors()) == PLAIN_WEAR
+        assert f.step(1.0) && !f.moving() && !f.step(0.5)
+        assert wears(f.colors()) == "#f0f0f0/255 #eeeeee/255 #ff8800/255 #000000/128 "
+        // The same again is nothing to draw.
+        assert f.follow({ key => key == "colors.accent" }) is .Taken { .. } && !f.moving()
+        // A broken one is not half taken.
+        write_whole(look, "bar.toml", b"[colors]\nbackground = \"#000000\"\naccent = \"green\"\n")?
+        assert f.follow({ key => key == "colors.accent" }) is .Stands { .. } && !f.moving()
+        // What a look leaves unsaid is as it was without one.
+        write_whole(look, "bar.toml", b"[colors]\ndim = \"#777777\"\n")?
+        assert f.follow({ key => key == "colors.accent" }) is .Taken { rest, .. } && rest.len() == 1
+        assert f.step(1.0) && wears(f.colors()) == PLAIN_WEAR
+    }
+}
+
+test "looks that come one on the other never jump, and the last one stays" {
+    verify.property(seed: 9, trials: 300) { mut t =>
+        let f = started("/s")
+        let last = PLAIN_WEAR.clone()
+        for _ in 0..12u64 {
+            if t.pick(3) == 0 {
+                let text = "[colors]\n"
+                last = ""
+                for (key, spare) in [("background", ""), ("foreground", ""), ("accent", ""), ("hairline", "40")] {
+                    let ink = "#${byte_text(t.pick(256))}${byte_text(t.pick(256))}${byte_text(t.pick(256))}"
+                    text.push("${key} = \"${ink}${spare}\"\n")
+                    last.push("${ink}/${if spare == "" { "255" } else { "64" }} ")
+                }
+                let before = wears(f.colors())
+                if !(f.take(Reader.Bar.settings(std.bytes.of_str(text)), { key => false }) is .Taken { .. }) { return false }
+                if wears(f.colors()) != before { return false }
+            } else { let _ = f.step(t.pick(100).to_f64() / 100.0) }
+        }
+        let _ = f.step(1.0)
+        !f.moving() && wears(f.colors()) == last
+    }
+}
+
+priv fn byte_text(n: u64) -> str {
+    let digits = "0123456789abcdef"
+    "${digits[n / 16..n / 16 + 1]}${digits[n % 16..n % 16 + 1]}"
+}

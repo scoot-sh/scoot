@@ -1,0 +1,53 @@
+/// Every file a look becomes, for whoever puts them somewhere.
+namespace scoot_look
+
+pub struct File { pub name: str, pub bytes: Vec<u8> }
+
+/// Where a session's own foot.ini lies among a look's files.
+pub const FOOT_DEFAULT: str = "xdg/foot/foot.ini"
+
+pub fn Look.foot_for(l: Look, inputs: Inputs) -> Option<str> { if inputs.old_foot { l.foot_old() } else { l.foot() } }
+
+/// All a look renders. `hash` marks the look.toml it came from.
+pub fn Look.files(l: Look, inputs: Inputs, hash: str) -> Vec<File> fails { Bad } {
+    let all: Vec<(str, str)> = [
+        ("scoot.toml", l.scoot(inputs)?),
+        ("bar.toml", l.bar(inputs)), ("fuzzel.ini", l.fuzzel()), ("swaylock", l.swaylock()), ("greet.toml", l.greet(inputs)),
+        ("launch.toml", l.launch(inputs)), ("notify.toml", l.notify(inputs)), ("render.json", l.record(hash, inputs)),
+        ("gtk/gtk-3.0.css", l.gtk3()), ("gtk/gtk-4.0.css", l.gtk4()), ("qt/scoot-look.conf", l.qt_colors()),
+        ("mako", l.mako()), ("wob.ini", l.wob()), ("fcitx5/theme.conf", l.fcitx()),
+    ]
+    if l.foot_for(inputs) is .Some(text) { all.push(("foot.ini", text)) }
+    if l.night() is .Some(text) { all.push(("nightlight", text)) }
+    let out: Vec<File> = []
+    for (name, text) in all { out.push(File { name: name.clone(), bytes: std.bytes.of_str(text) }) }
+    out
+}
+
+/// The ready-made themes a look carries, the nearest folder's of each. A
+/// stranger's are left out unless trusted, and then the notes show them whole.
+pub fn ready_made(folders: [str], name: str, origin: Origin, trust: bool, mut notes: Vec<str>) -> Vec<File> needs { std.sys.Fs } fails { Bad } {
+    if origin == .Installed && !trust {
+        let left: Vec<str> = []
+        for leaf in LEAVES {
+            let there = false
+            for f in folders { if (try { locate(f, leaf)? is .Some(_) } catch { Bad { .. } => true }) { there = true } }
+            if there { left.push(leaf.clone()) }
+        }
+        left.sort()
+        if left.len() > 0 { notes.push("dropping ${std.text.join(left, ", ")}: `${name}` is an installed look (pass --trust to keep them)") }
+        return []
+    }
+    let out: Vec<File> = []
+    for leaf in LEAVES {
+        for f in folders {
+            let .Some(path) = locate(f, leaf)? else { continue }
+            let bytes = read_plain(path)?
+            if leaf_problem(leaf, bytes) is .Some(why) { fail Bad { at: leaf.clone(), why } }
+            if origin == .Installed { notes.push("trusted static leaf ${leaf} (${bytes.len()} bytes):\n${std.text.from_utf8_lossy(bytes)}") }
+            out.push(File { name: leaf.clone(), bytes })
+            break
+        }
+    }
+    out
+}

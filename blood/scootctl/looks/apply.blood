@@ -1,0 +1,206 @@
+/// `look apply`: finds, checks and renders a look, then has the desktop wear
+/// it. `look sync` goes the same way with what the machine's setup declares.
+namespace looks
+
+/// The change was meant for a look that is no longer worn.
+pub struct Overtaken { pub why: str }
+
+/// Another change is under way.
+pub struct Busy { pub why: str }
+
+pub enum Paper { Keep, Own, From { name: str } }
+
+/// How a change is wanted.
+pub struct Wish {
+    /// Who asks, for the record; and what it is called when refused.
+    pub by: str = "apply"
+    pub verb: str = "apply"
+    pub trust: bool = false
+    pub paper: Paper = .Keep
+    pub toolkit: bool = true
+    pub daemons: bool = true
+    pub spared: Vec<str> = []
+    pub trial: bool = false
+    /// Only while this change is the last.
+    pub since: Option<u64> = .None
+}
+
+/// Where looks are kept and who shows them.
+pub struct Desk {
+    pub state: str
+    pub store: str
+    pub to: Audience
+    /// Folders some session shows, which no change may remove.
+    pub shown: Vec<str>
+    /// About the bars that were looked for.
+    pub notes: Vec<str>
+}
+
+const WAIT_MS: u64 = 10_000
+
+priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { scootctl.Failed } {
+    std.path.normalize(if path.starts_with("/") { path.clone() } else { std.path.join(whole_path(".")?, path) })
+}
+
+pub fn desk(a: Ask) -> Desk needs { std.sys.Host } fails { scootctl.Failed } {
+    let store = absolute(store_folder()?)?
+    let state = absolute(state_of(a)?)?
+    let notes: Vec<str> = []
+    let bars = running_bars(user_id(), mut notes)
+    Desk { state, store, to: Audience { socket: a.socket.clone(), bars }, shown: shown_folders(scoot_look.state_folder(.None)), notes }
+}
+
+/// Holds the state folder for the whole of a change.
+pub fn hold_state(state: str) -> scoot_look.Lock needs { std.sys.Fs, std.sys.Clock } fails { scootctl.Failed, Busy } {
+    try { std.sys.Fs.make_dir_all(state)? } catch { std.sys.IoError { kind, .. } => fail no("cannot use state dir ${state}: ${kind.message()}") }
+    try { scoot_look.hold(state, WAIT_MS)? } catch { scoot_look.Bad { at, why } => {
+        if why == scoot_look.HELD { fail Busy { why: "${at}: ${why}" } }
+        fail no("${at}: ${why}")
+    } }
+}
+
+/// The last change, once the link is made to agree with it.
+priv fn last_change(state: str, verb: str, mut notes: Vec<str>) -> Option<scoot_look.Record> needs { std.sys.Fs } fails { scootctl.Failed } {
+    match scoot_look.read_record(state) {
+        .Missing => .None
+        .Broken { why } => fail no("cannot ${verb}: the recorded choice is corrupt (${why}): fix or remove ${std.path.join(state, scoot_look.RECORD)}")
+        .Present { record } => {
+            if (try { scoot_look.mend_link(state)? } catch { scoot_look.Bad { at, why } => fail no("${at}: ${why}") }) is .Healed { say } { notes.push(say.clone()) }
+            .Some(record)
+        }
+    }
+}
+
+/// Applies a look that a person or a program chose.
+pub fn apply_look(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken, Busy } {
+    let lock = hold_state(at.state)?
+    let out: Result<Report, Ended> = try { .Ok(apply_held(c, asked_for, w, at)?) } catch {
+        scootctl.Failed { why } => .Err(Ended.No { why })
+        Undone { why, back_to, wrong } => .Err(Ended.Back { how: Undone { why, back_to, wrong } })
+        Overtaken { why } => .Err(Ended.Late { why })
+    }
+    lock.release()
+    match out {
+        .Ok(r) => r.clone()
+        .Err(.No { why }) => fail no(why.clone())
+        .Err(.Back { how }) => fail how.clone()
+        .Err(.Late { why }) => fail Overtaken { why: why.clone() }
+    }
+}
+
+/// How a change ended that did not end well; carried past the lock.
+pub enum Ended { No { why: str }, Back { how: Undone }, Late { why: str } }
+
+priv fn apply_held(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken } {
+    let r = Report {}
+    let name = asked_for.clone()
+    if c.instead(asked_for) is .Some(new) {
+        r.notes.push(scoot_look.retired_note(asked_for, new))
+        name = new
+    }
+    let last = last_change(at.state, w.verb, mut r.notes)?
+    if w.since is .Some(want) {
+        let now = if last is .Some(l) { "${l.generation}" } else { "nothing" }
+        if now != "${want}" { fail Overtaken { why: "preview superseded: the choice moved past generation ${want} (now ${now}): not reverting" } }
+    }
+    let worn: Option<str> = match w.paper {
+        .Own => .None
+        .From { name: from } => if from == name { .None } else { .Some(from.clone()) }
+        .Keep => paper_of(last, name)
+    }
+    let own = owners(false)
+    let d = begin(c, name, w, mut r)?
+    let f = Findings {}
+    finish_finding(mut d, w, true, mut f)?
+    if worn is .Some(from) {
+        try { d.wear(c, from, mut f)? } catch { scootctl.Failed { why } => fail no("cannot apply `${name}`: ${why}") }
+    }
+    r.notes.append_cloned(f.notes)
+    r.notes.append_cloned(f.details)
+    let targets = try { read_targets(scoot_look.config_home())? } catch { scootctl.Failed { why } => fail no("cannot render ${name}: ${why}") }
+    let rendered = settle(mut d, targets, at.store, mut r)?
+    let declared: Option<str> = if last is .Some(l) { l.declared.clone() } else { .None }
+    change(d, w, last, rendered, worn, declared, own, targets, at, mut r)?
+    r
+}
+
+/// The wallpaper a look goes on wearing.
+pub fn paper_of(last: Option<scoot_look.Record>, name: str) -> Option<str> {
+    let .Some(l) = last else { return .None }
+    if l.name != name || l.wallpaper == .Some(name.clone()) { .None } else { l.wallpaper.clone() }
+}
+
+/// The look itself, if its colors can be read.
+pub fn begin(c: scoot_look.Catalog, name: str, w: Wish, mut r: Report) -> Draft fails { scootctl.Failed } {
+    let d = Draft.named(c, name, w.trust)?
+    d.retired(c, mut r.notes)
+    let (refused, warned) = d.unread()
+    if refused.len() > 0 { fail no("cannot ${w.verb} `${name}`: ${std.text.join(refused, "; ")}") }
+    for x in warned { r.notes.push("contrast: ${x}") }
+    d
+}
+
+pub fn finish_finding(mut d: Draft, w: Wish, fonts: bool, mut f: Findings) needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
+    d.find_out(fonts, mut f)
+    if f.errors.len() > 0 { fail no("cannot ${w.verb} `${d.name}`: ${std.text.join(f.errors, "; ")}") }
+}
+
+/// The folder of the look as the bar and foot will take it.
+pub fn settle(mut d: Draft, targets: Vec<Target>, store: str, mut r: Report) -> str needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+    d.gather(targets, "render", mut r.notes)?
+    let said: Vec<str> = []
+    try { d.try_out("rendered", true, mut said)? } catch { scootctl.Failed { why } => fail no(if why.starts_with("foot's") || why.starts_with("foot fragment") { why } else { "cannot apply `${d.name}`: ${why}" }) }
+    let rendered = d.render(store, mut r.notes)?
+    r.notes.append_cloned(said)
+    rendered
+}
+
+/// The change itself, and all that hangs on it.
+pub fn change(d: Draft, w: Wish, last: Option<scoot_look.Record>, rendered: str, worn: Option<str>, declared: Option<str>, own: Owners, targets: Vec<Target>, at: Desk, mut r: Report) needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+    let next = scoot_look.Record { name: d.name.clone(), rendered: rendered.clone(), generation: 1, by: .Some(w.by.clone()), declared: declared.clone(), wallpaper: worn.clone() }
+    let trial: Option<Pending> = .None
+    if last is .Some(l) {
+        next.generation = l.generation + 1
+        next.toolkit = l.toolkit
+        next.wrote = l.wrote.clone()
+        next.before = l.before.clone()
+        next.adopted = l.adopted.clone()
+    }
+    if w.trial { trial = .Some(Pending { back_to: if last is .Some(l) { .Some(l.name.clone()) } else { .None }, wallpaper: if last is .Some(l) { l.wallpaper.clone() } else { .None }, since: next.generation }) }
+    let compositor = swap(at.state, last, next, at.to, trial, mut r)?
+    // From here on the look is worn; what does not follow is only told.
+    if !w.toolkit { r.notes.push("toolkit step off for this ${if w.by == "sync" { "swap" } else { "apply" }} (--no-toolkit)") } else {
+        let before = next.clone()
+        write_settings(at.state, mut next, d.look, own, mut r.notes)
+        if next != before { try { next.write(at.state)? } catch { scoot_look.Bad { at: what, why } => r.notes.push("cannot record the toolkit state: ${what}: ${why}: the look applied, the record lags") } }
+        write_toolkit_files(at.state, next, d.look, scoot_look.config_home(), own, mut r.notes)
+    }
+    if w.daemons { tell_programs(at.state, d.look, mut r.reloaded, mut r.notes) }
+    tell_terminals(at.state, rendered, w.spared, mut r.reloaded, mut r.notes)
+    if w.daemons { reload_targets(targets, mut r.reloaded, mut r.notes) }
+    if foot_note(at.state, d.look) is .Some(note) { r.notes.push(note) }
+    if !compositor {
+        r.shadowed.append_cloned(shadowed(rendered, scoot_look.config_home(), mut r.notes))
+        r.notes.push("compositor not running: shadowed keys read from the config files, not the live session")
+    }
+    let keep: Vec<str> = [rendered.clone()]
+    if last is .Some(l) { keep.push(l.rendered.clone()) }
+    tidy(at, keep, mut r)
+    r.name = d.name.clone()
+    r.wallpaper = worn.clone()
+    r.rendered = rendered.clone()
+    r.generation = next.generation
+    r.pending = trial
+}
+
+pub fn tidy(at: Desk, move keep: Vec<str>, mut r: Report) needs { std.sys.Fs, std.sys.Clock } {
+    r.shadowed.sort()
+    r.shadowed.dedup()
+    r.invalid.sort()
+    r.invalid.dedup()
+    keep.append_cloned(at.shown)
+    prune(at.store, keep, std.sys.Clock.wall().ns, mut r.notes)
+}
+
+/// Who runs this, by the number the system knows them by.
+pub fn user_id() -> u32 needs { std.sys.Fs } { if status_of("self") is .Some(s) { s.user } else { 0 } }
