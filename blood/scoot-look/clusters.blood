@@ -1,0 +1,159 @@
+/// The few colors a picture is made of. Everything is in whole numbers, so the
+/// same picture gives the same colors on every machine.
+namespace scoot_look
+
+pub const SIDE_MAX: u32 = 256
+const COLORS: u64 = 8
+const ROUNDS: u64 = 12
+
+/// Ten-thousandths of an Oklab axis.
+pub const PARTS: f64 = 10000.0
+
+/// One pixel, and how much it counts.
+@derive(Copy, Eq)
+pub struct Dot { pub at: [i32; 3], pub weight: i32 }
+
+@derive(Copy, Eq)
+pub struct Cluster { pub at: [i32; 3], pub weight: i64 }
+
+/// `percent` of `n`, at least one.
+pub fn share_of(n: u32, percent: u32) -> u32 { std.num.max((n * percent + 99) / 100, 1) }
+
+/// The bar lies over the top rows and text is read there, so they count four
+/// times; the other edges frame every window and count twice.
+pub fn weight_at(x: u32, y: u32, w: u32, h: u32) -> i32 {
+    let (side, foot) = (share_of(w, 3), share_of(h, 3))
+    if y < share_of(h, 4) { 4 }
+    else if x < side || x + side >= w || y + foot >= h { 2 }
+    else { 1 }
+}
+
+/// The nearest whole number, halves upward.
+priv fn mean_of(sum: i64, weight: i64) -> i32 {
+    let (over, under) = (2 * sum + weight, 2 * weight)
+    let q = over / under
+    (if over % under < 0 { q - 1 } else { q }).to_i32()
+}
+
+/// A share of the dots, in the picture's order.
+priv struct Heap { dots: Vec<Dot>, axis: u64, score: i64 }
+
+priv fn heap(move dots: Vec<Dot>) -> Heap {
+    let low: [i32; 3] = [std.i32.MAX; 3]
+    let high: [i32; 3] = [std.i32.MIN; 3]
+    let total: i64 = 0
+    for d in dots {
+        total += d.weight.to_i64()
+        for i in 0..3u64 {
+            low[i] = std.num.min(low[i], d.at[i])
+            high[i] = std.num.max(high[i], d.at[i])
+        }
+    }
+    let axis: u64 = 0
+    if dots.len() < 2 { return Heap { dots, axis, score: 0 } }
+    for i in 1..3u64 { if high[i] - low[i] > high[axis] - low[axis] { axis = i } }
+    Heap { dots, axis, score: (high[axis] - low[axis]).to_i64() * total }
+}
+
+/// Cuts a heap on its widest axis where half its weight lies on each side.
+/// Equal values are told apart by the picture's order. `h` keeps the low side.
+priv fn Heap.cut(mut h: Heap) -> Heap {
+    let (axis, low, high) = (h.axis, std.i32.MAX, std.i32.MIN)
+    let total: i64 = 0
+    for d in h.dots {
+        low = std.num.min(low, d.at[axis])
+        high = std.num.max(high, d.at[axis])
+        total += d.weight.to_i64()
+    }
+    let at: Vec<i64> = Vec.filled((high - low).to_u64() + 1, 0)
+    for d in h.dots { at[(d.at[axis] - low).to_u64()] += d.weight.to_i64() }
+    let (middle, below): (u64, i64) = (0, 0)
+    while 2 * (below + at[middle]) < total {
+        below += at[middle]
+        middle += 1
+    }
+    let edge = low + middle.to_i32()
+    let (under, over): (Vec<Dot>, Vec<Dot>) = ([], [])
+    let last: Option<u64> = .None
+    for d in h.dots {
+        let v = d.at[axis]
+        if v < edge || (v == edge && 2 * below < total) {
+            if v == edge {
+                below += d.weight.to_i64()
+                last = .Some(under.len())
+            }
+            under.push(d)
+        } else { over.push(d) }
+    }
+    // The heaviest dot of all may be the last: it then stands alone above.
+    if over.len() == 0 && last is .Some(i) { over.push(under.remove(i) ?? h.dots[0]) }
+    h = heap(under)
+    heap(over)
+}
+
+@overflow(wrap)
+priv fn nearest(centers: [[i32; 3]], at: [i32; 3]) -> u64 {
+    let (best, least): (u64, i32) = (0, std.i32.MAX)
+    for i in 0..centers.len() {
+        let c = centers[i]
+        let (x, y, z) = (at[0] - c[0], at[1] - c[1], at[2] - c[2])
+        let d = x * x + y * y + z * z
+        if d < least {
+            least = d
+            best = i
+        }
+    }
+    best
+}
+
+priv struct Sum { of: [i64; 3], weight: i64 }
+
+priv fn sums(dots: Vec<Dot>, centers: [[i32; 3]]) -> Vec<Sum> {
+    let out: Vec<Sum> = []
+    for _ in centers { out.push(Sum { of: [0; 3], weight: 0 }) }
+    for d in dots {
+        let i = if centers.len() == 1 { 0 } else { nearest(centers, d.at) }
+        let w = d.weight.to_i64()
+        for k in 0..3u64 { out[i].of[k] += w * d.at[k].to_i64() }
+        out[i].weight += w
+    }
+    out
+}
+
+priv fn Sum.center(s: Sum) -> [i32; 3] { [mean_of(s.of[0], s.weight), mean_of(s.of[1], s.weight), mean_of(s.of[2], s.weight)] }
+
+/// At most eight colors, the heaviest first: the picture is halved where its
+/// colors spread the most, then every dot moves to its nearest color.
+pub fn clusters(move dots: Vec<Dot>) -> Vec<Cluster> {
+    if dots.len() == 0 { return [] }
+    let centers: Vec<[i32; 3]> = []
+    {
+        let heaps: Vec<Heap> = [heap(dots.clone())]
+        while heaps.len() < COLORS {
+            let pick: u64 = 0
+            for i in 1..heaps.len() { if heaps[i].score > heaps[pick].score { pick = i } }
+            if heaps[pick].score == 0 { break }
+            let over = heaps[pick].cut()
+            heaps.push(over)
+        }
+        for h in heaps { centers.push(sums(h.dots, [[0; 3]])[0].center()) }
+    }
+    let found = sums(dots, centers)
+    for round in 0..ROUNDS {
+        let moved = false
+        for i in 0..centers.len() {
+            if found[i].weight == 0 { continue }
+            let to = found[i].center()
+            if to != centers[i] {
+                centers[i] = to
+                moved = true
+            }
+        }
+        if !moved || round + 1 == ROUNDS { break }
+        found = sums(dots, centers)
+    }
+    let out: Vec<Cluster> = []
+    for i in 0..centers.len() { if found[i].weight > 0 { out.push(Cluster { at: centers[i], weight: found[i].weight }) } }
+    out.sort_by_key { c => (-c.weight, c.at[0], c.at[1], c.at[2]) }
+    out
+}

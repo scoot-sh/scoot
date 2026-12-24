@@ -108,6 +108,8 @@ priv fn run(args: Vec<str>) needs { std.sys.Host } fails { Stop } {
         "validate" => validate(a)?
         "build" => if a.out == "" { fail .Usage } else { build(a)? }
         "contrast" => tell_contrast(a)?
+        "import-base16" => import(a)?
+        "from-pixels" => from_pixels(a)?
         _ => fail .Usage
     }
 }
@@ -352,4 +354,58 @@ priv fn tell_contrast(a: Asked) needs { std.sys.Host } fails { Stop } {
     }
     out.push("]}\n")
     say(out)
+}
+
+/// The file's name without its last ending.
+priv fn stem(path: str) -> str {
+    let leaf: view str = leaf_of(path)
+    let end = rfind(leaf, ".") ?? 0
+    if end == 0 { leaf.to_owned() } else { leaf[0..end].clone() }
+}
+
+/// What a path is called; empty for one that only says here or above.
+priv fn last_name(path: str) -> str {
+    let p = path.clone()
+    while p.len() > 1 && (p.ends_with("/") || p.ends_with("/.")) { p = p[0..p.len() - 1].clone() }
+    let name: view str = leaf_of(p)
+    if name == "." || name == ".." { "" } else { name.to_owned() }
+}
+
+priv fn import(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let bytes = try { read_plain(a.from)? } catch { Bad { at, why } => fail .Failed { say: "${at}: ${why}" } }
+    let text = try { import_base16(bytes, ImportAs { name: a.name.clone(), extends: a.extends.clone(), stem: stem(a.from) })? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    let t = match read(std.bytes.of_str(text)) {
+        .Ok(t) => t
+        .Err(bad) => {
+            complain(bad, "")
+            fail .Quiet
+        }
+    }
+    let bad: Vec<Bad> = []
+    check_origin(t, a.origin, mut bad)
+    complain(bad, "")
+    let ok = bad.len() == 0
+    if a.extends == "" && !judge(t, a.origin) { ok = false }
+    if !ok { fail .Quiet }
+    if a.out == "" { return say(text) }
+    let name = (t.text("", "name") ?? "").to_owned()
+    let folder = last_name(a.out)
+    if folder != "" && folder != name { fail .Failed { say: "error: look `${name}` does not match directory `${folder}`: the name check expects them to match" } }
+    let _ = try { std.sys.Fs.make_dir_all(a.out)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${a.out}: ${kind.message()}" } }
+    put_file(a.out, "look.toml", std.bytes.of_str(text))?
+    say("imported ${a.from} -> ${std.path.join(a.out, "look.toml")}\n")
+}
+
+priv fn from_pixels(a: Asked) needs { std.sys.Host } fails { Stop } {
+    let name = if a.name == "" { "from-pixels" } else { a.name.clone() }
+    if !is_name(name) { fail .Failed { say: "error: `${name}` is not a look name ([a-z0-9-]{1,32})" } }
+    let bytes = try { read_plain(a.from)? } catch { Bad { at, why } => fail .Failed { say: "error: ${at}: ${why}" } }
+    if bytes.len() > PPM_MAX { fail .Failed { say: "error: ${a.from} is ${bytes.len()} bytes: a pixel map of at most 256x256 is at most ${PPM_MAX}" } }
+    let drawn = try { read_ppm(bytes)?.draw(a.dark) } catch { Bad { why, .. } => fail .Failed { say: "error: ${why}" } }
+    let none: Map<str, Source> = Map.new()
+    let text = drawn.toml(Making { name, source: leaf_of(a.from).to_owned() }, none)
+    match proof_read(text, none) {
+        .Err(why) => fail .Failed { say: "error: ${unfit(.None, why)}" }
+        .Ok(warnings) => say(if a.toml { text } else { "${drawn.json(warnings)}\n" })
+    }
 }
