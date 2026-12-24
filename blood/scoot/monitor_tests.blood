@@ -94,7 +94,6 @@ impl verify.Model<Room, Act> for Cable {
             .Wait => {
                 if s.k.waits is .Some(_) || s.m.flies is .None || !s.k.answers.is_empty() { return .None }
                 s.m.overdue()
-                s.k.reads = 9
             }
         }
         .Some(s)
@@ -121,7 +120,7 @@ test "a screen is only asked what it can do, whatever it answers and whoever tak
     }
     found.verdict.assert_proved()
     // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 812
+    assert found.space.states_len() == 779
 }
 
 test "a refused frame is tried again three times, then when there is news" {

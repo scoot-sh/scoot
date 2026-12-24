@@ -144,9 +144,7 @@ pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Lib
         let got: i64 = try { std.os.Libc.read(t.card.fd, mut news)? } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { -1 } else { 0 } }
         let at: u64 = 0
         if got > 0 {
-            while scoot.drm.next_shown(news[..got.to_u64()], mut at) is .Some((number, connector)) {
-                for i in 0..t.heads.len() { if t.heads[i].way.connector == connector && t.heads[i].monitor.landed(number) { t.lit |= 1u32 << i.to_u32() } }
-            }
+            while scoot.drm.next_shown(news[..got.to_u64()], mut at) is .Some((number, connector)) { t.lit |= answer(mut t.heads, number, connector) }
         } else if got == 0 { t.give_up() }
         if t.lit != 0 { return t.next() }
     }

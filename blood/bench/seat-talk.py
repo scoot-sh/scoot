@@ -264,17 +264,18 @@ def run(scoot, scene):
     return lines + wrong, w.knows
 
 
-bad = 0
-for n in sys.argv[3:] or SCENES:
-    (a, _), (b, knows), (c, _) = (run(s, SCENES[n]) for s in (sys.argv[1], sys.argv[2], sys.argv[1]))
-    ok = b in (a, c)
-    bad += not ok
-    print(f"{'same' if ok else 'DIFFERENT'}  {n}: {len(a)} lines{'' if a == c else ' (Rust differs from itself)'}", flush=True)
-    for _, why in knows:
-        print(f"      but {why}")
-    if os.environ.get("SHOW"):
-        print("\n".join("    " + l[:220] for l in a))
-    if not ok:
-        print("\n".join("    " + l[:220] for l in difflib.unified_diff(a, b, "rust", "blood", lineterm="", n=3)))
-print(f"{bad} different")
-sys.exit(bad > 0)
+if __name__ == "__main__":
+    bad = 0
+    for n in sys.argv[3:] or SCENES:
+        (a, _), (b, knows), (c, _) = (run(s, SCENES[n]) for s in (sys.argv[1], sys.argv[2], sys.argv[1]))
+        ok = b in (a, c)
+        bad += not ok
+        print(f"{'same' if ok else 'DIFFERENT'}  {n}: {len(a)} lines{'' if a == c else ' (Rust differs from itself)'}", flush=True)
+        for _, why in knows:
+            print(f"      but {why}")
+        if os.environ.get("SHOW"):
+            print("\n".join("    " + l[:220] for l in a))
+        if not ok:
+            print("\n".join("    " + l[:220] for l in difflib.unified_diff(a, b, "rust", "blood", lineterm="", n=3)))
+    print(f"{bad} different")
+    sys.exit(bad > 0)

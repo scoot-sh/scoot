@@ -46,6 +46,9 @@ class Connector:
         self.reaches = reaches
         # What the kernel last read from the screen.
         self.known, self.said = [], plugged
+        # An old plug that cannot tell whether a screen is on it: the kernel
+        # then offers sizes all the same.
+        self.doubtful = False
         self.crtc = None
         self.on = True
 
@@ -181,6 +184,9 @@ class Machine:
                     answer = self.answer(line, op, a, b, c, data[24:])
                     ret, fd = answer if isinstance(answer, tuple) else (answer or 0, None)
                     code = 0
+                except OSError:
+                    # Killed in the middle of its question.
+                    break
                 except Refused as r:
                     ret, code = -1, r.code
                     self.refused.append((NAMES.get(b & 0xff, "?") if op == IOCTL else op, r.code))
@@ -529,7 +535,7 @@ class Machine:
         if n_modes == 0 and self.master:
             # Asks the screen itself.
             c.said = c.plugged
-            c.known = c.modes if c.plugged else []
+            c.known = c.modes if c.plugged or c.doubtful else []
             self.probes = getattr(self, "probes", 0) + 1
         if c.known and n_modes >= len(c.known):
             self.put(line, to[1], b"".join(m.packed() for m in c.known))
@@ -539,7 +545,7 @@ class Machine:
             self.put(line, to[3] + 8 * k, struct.pack("<Q", v))
         if n_encoders >= 1:
             self.put(line, to[0], struct.pack("<I", c.encoder))
-        struct.pack_into("<12I", d, 32, len(c.known), len(props), 1, c.encoder if c.crtc else 0, c.id, KINDS[c.kind], c.n, 1 if c.said else 2, 600 if c.said else 0, 340 if c.said else 0, 1, 0)
+        struct.pack_into("<12I", d, 32, len(c.known), len(props), 1, c.encoder if c.crtc else 0, c.id, KINDS[c.kind], c.n, 1 if c.said else 3 if c.doubtful else 2, 600 if c.said else 0, 340 if c.said else 0, 1, 0)
 
     def do_getcrtc(self, line, d):
         c = self.of(self.crtcs, struct.unpack_from("<I", d, 12)[0], "controller")
@@ -890,13 +896,15 @@ class Machine:
         """The same connector with other sizes, as a virtual machine's window has them."""
         self.plug(name, new)
 
-    def vanish(self):
+    def vanish(self, quietly=False):
         with self.lock:
             self.dead = True
             self.note("the card is gone")
             for c in self.crtcs:
                 c.active = False
-            self.tell("remove", ())
+                self.unwatch(c)
+            if not quietly:
+                self.tell("remove", ())
 
     def feel(self, kind, device, v=(), i=()):
         v, i = list(v) + [0.0] * (16 - len(v)), list(i) + [0] * (8 - len(i))

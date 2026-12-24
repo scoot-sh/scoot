@@ -215,3 +215,34 @@ test "pulled columns are drawn beside their place, also those out of view, and c
 }
 
 priv fn windows_drawn(w: World) -> u64 { let n: u64 = 0; for r in w.stack { if r.kind is .Window { n += 1 } }; n }
+
+@budget(max_heap_allocs: 0)
+fn warm_pen(mut w: World, x: f64) {
+    w.pen(1, PEN, x, 30.0, .Moved { axes: scoot.pen.Axes { which: scoot.pen.PRESSURE | scoot.pen.TILT, pressure: 0.5 } })
+    for c in 0..w.clients.len() { w.clients[c].out.bytes.clear() }
+}
+
+test "a pen that writes takes no memory" {
+    let (e, _) = drawing()
+    near(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    assert e.go() == ""
+    // The first ones make the queues as long as they get.
+    for i in 0u64..2 {
+        e.w.pen(3, PEN, 31.0 + i.to_f64(), 30.0, .Moved { axes: scoot.pen.Axes { which: scoot.pen.PRESSURE | scoot.pen.TILT, pressure: 0.5 } })
+        for c in 0..e.w.clients.len() { e.w.clients[c].out.bytes.clear() }
+    }
+    for i in 0u64..8 { warm_pen(mut e.w, 40.0 + i.to_f64()) }
+}
+
+test "a pen that is pulled away while it writes comes back in the air" {
+    let (e, _) = drawing()
+    near(mut e, PEN, 30.0, 30.0)
+    e.w.pen(2, PEN, 30.0, 30.0, .Tip { down: true })
+    e.w.pen(3, PEN, 30.0, 30.0, .Away)
+    near(mut e, PEN, 30.0, 30.0)
+    let _ = e.go()
+    // It leaves what it is over, as nothing holds it there.
+    e.w.pen(4, PEN, 390.0, 290.0, .Moved { axes: scoot.pen.Axes {} })
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [7, 18]
+}

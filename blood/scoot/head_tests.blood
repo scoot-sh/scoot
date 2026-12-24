@@ -1,0 +1,23 @@
+namespace scoot.tty
+
+priv fn driven(connector: u32) -> Head {
+    let way = scoot.drm.Way { connector, controller: connector + 1, width: 20, height: 10, mode: [] }
+    Head { name: "X-${connector}", monitor: scoot.monitor.Monitor.new(whole(way)), way, buffers: [scoot.drm.Dumb {}; 2], switch: 0 }
+}
+
+/// Shows it a frame, as if a card had taken it.
+priv fn give(mut h: Head) {
+    let d = scoot.world.Damage {}
+    d.add(scoot.world.Rect.sized(0, 0, 5, 5))
+    h.monitor.drew(d)
+    if h.monitor.next() is .Some(c) { let _ = h.monitor.took(c) }
+}
+
+test "an answer is for the screen it came from, whatever its number" {
+    let heads: Vec<Head> = [driven(70), driven(82)]
+    for _ in 0..2 { for i in 0..2 { give(mut heads[i]) } }
+    assert answer(mut heads, 1, 82) == 2
+    assert answer(mut heads, 1, 82) == 0
+    assert answer(mut heads, 1, 94) == 0
+    assert answer(mut heads, 1, 70) == 1
+}

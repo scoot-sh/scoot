@@ -45,6 +45,15 @@ pub fn Head.due(h: Head, news: bool) -> Option<u64> {
     if h.monitor.queues() { .Some(h.since + scoot.monitor.LOST_NS) } else { .None }
 }
 
+/// The connector's screen has taken flip `number`. Bit `i` is the head whose
+/// last frame that was.
+fn answer(mut heads: Vec<Head>, number: u32, connector: u32) -> u32 {
+    let shown: u32 = 0
+    // Each counts its own flips, so the number alone could be another's.
+    for i in 0..heads.len() { if heads[i].way.connector == connector && heads[i].monitor.landed(number) { shown |= 1u32 << i.to_u32() } }
+    shown
+}
+
 /// The last frame is on the screen.
 pub fn Head.landed(mut h: Head) { h.covered = h.veiled }
 

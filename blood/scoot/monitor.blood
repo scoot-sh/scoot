@@ -100,9 +100,13 @@ pub fn Monitor.landed(mut m: Monitor, number: u32) -> bool {
 
 /// The answer to the last flip will not come.
 pub fn Monitor.overdue(mut m: Monitor) {
-    if m.flies is .None { return }
-    // Which of the two it reads nobody knows, so it is set anew, with either.
-    m.forget()
+    let .Some(new) = m.flies else { return }
+    // The kernel took the flip, so after this long that is what it reads. It
+    // is set anew all the same, as it may never answer again.
+    if m.shows is .Some(old) { m.swap.back(old) }
+    m.shows = .Some(new)
+    m.flies = .None
+    m.relight()
 }
 
 /// The seat went to someone else.

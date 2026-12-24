@@ -9,13 +9,17 @@ With --rust the scenes that Rust is known to do in another way are left out.
 KEEP=1 keeps the folders with the logs.
 """
 import array
+import importlib.util
 import os
 import random
+import shutil
 import signal
 import sys
+import tempfile
 import time
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "standin"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE + "/standin")
 from machine import Connector, modes
 from room import Failed, Room
 
@@ -77,8 +81,11 @@ def typed(r, name, codes=(30, 48, 46), text="abc"):
 
 @scene
 def start(r=None):
-    r = Room(SCOOT)
+    old = Connector(56, "VGA", 1, 7, modes("1024x768"), False)
+    old.doubtful = True
+    r = Room(SCOOT, connectors=[dp(), old])
     yield r
+    # What may be there is not.
     need(names(r) == ["DP-1"], f"outputs {names(r)}")
     r.same("DP-1")
     typed(r, "one")
@@ -131,6 +138,8 @@ def two():
     # Each at its own speed: neither waits for the other.
     print(f"     {a} and {b} frames in two seconds at 60 and 30 Hz")
     need((RUST or a >= 70) and a <= 125 and 30 <= b <= 63, f"{a} and {b} frames")
+    # One screen's answer taken for the other's shows as a flip too early.
+    need(not any("a flip is under way" in l for l in r.machine.log), "a flip was asked for while another was under way")
     r.still_pictures()
 
 
@@ -219,6 +228,7 @@ def plugs():
     r.machine.unplug("eDP-1")
     r.until(lambda: names(r) == ["DP-1"], "only the second is left")
     r.still_pictures()
+    need(RUST or not getattr(r.machine, "dark", 0), "a buffer was pulled from under a screen that read it")
 
 
 @scene
@@ -241,6 +251,23 @@ def pulled_out():
     r.until(lambda: r.outputs()[0]["rect"]["width"] == 1024, "it goes on at the other")
     r.same("HDMI-A-1", r.outputs()[0]["id"])
     need(len(r.windows()) == 2, "a window was lost")
+
+
+@scene
+def other_wire():
+    """The next screen's connector cannot use the last one's controller, which
+    then must not go on by itself."""
+    r = Room(SCOOT, connectors=[dp(reaches=1), hdmi(plugged=False, reaches=2)])
+    yield r
+    r.foot("one")
+    first = r.machine.connector("DP-1").crtc
+    r.machine.unplug("DP-1")
+    time.sleep(0.1)
+    r.machine.plug("HDMI-A-1")
+    r.until(lambda: r.outputs()[0]["rect"]["width"] == 1024, "it goes on at the other")
+    r.same("HDMI-A-1", r.outputs()[0]["id"])
+    r.until(lambda: not first.active, "the first controller rests")
+    need(RUST or not getattr(r.machine, "dark", 0), "a buffer was pulled from under a screen that read it")
 
 
 @scene
@@ -362,6 +389,20 @@ def card_gone():
     need(r.said("version") is not None and not r.dead(), "it does not answer any more")
 
 
+@blood_only("it was not tried")
+def card_gone_unheard():
+    """No event says so, as in a container: the card's own answers do."""
+    r = Room(SCOOT)
+    yield r
+    r.foot("one", "while :; do echo $((n+=1)); sleep 0.01; done")
+    r.machine.vanish(quietly=True)
+    r.until(lambda: "is gone" in r.log(), "it notices")
+    before = ticks(r)
+    time.sleep(1)
+    need(ticks(r) - before < 25, f"it uses {ticks(r) - before} % of a processor")
+    need(r.said("version") is not None and len(r.windows()) == 1, "the session went with the card")
+
+
 @scene
 def no_buffers():
     """No memory for a second screen: the first goes on."""
@@ -414,6 +455,8 @@ def power():
     r.msg("output-power", "all", "on")
     r.still_pictures()
     need(all(o["powered"] for o in r.outputs()), "they do not say so")
+    # Setting a mode turned the switch here, which not every driver does.
+    need(all(any(f"{c.name} is switched on" in l for l in r.machine.log) for c in r.machine.connectors), "a switch was not turned")
 
 
 @scene
@@ -558,6 +601,38 @@ def touchpad():
     r.still_pictures()
 
 
+def focused(r):
+    return next((w["app_id"] for w in r.windows() if w["focused"]), None)
+
+
+@scene
+def pen():
+    """A pen's tip is a click, also on another screen; a swipe that is taken back is none."""
+    r = Room(SCOOT, connectors=[dp(), hdmi()])
+    yield r
+    m = r.machine
+    r.foot("left")
+    m.point(0.999, 0.05)
+    m.click()
+    r.foot("right")
+    m.pen(601, 0.2, 0.5)
+    m.pen(600, 0.21, 0.5)
+    r.still()
+    need(focused(r) == "right", "a pen in the air took the keyboard")
+    m.pen(602, 0.21, 0.5, tip=1)
+    r.until(lambda: focused(r) == "left", "the tip clicks")
+    m.pen(602, 0.21, 0.5)
+    m.pen(601, 0.21, 0.5, near=0)
+    r.foot("more")
+    r.until(lambda: focused(r) == "more", "the new window has the keyboard")
+    m.swipe(3, [(300, 0)] * 3, cancel=True, wait=0.15)
+    r.still_pictures()
+    need(focused(r) == "more", "a swipe that was taken back did something")
+    m.swipe(3, [(300, 0)] * 3, wait=0.15)
+    r.until(lambda: focused(r) == "left", "a whole one goes to the column beside")
+    r.still_pictures()
+
+
 @scene
 def locked():
     """Behind the lock nothing of a window is ever shown, whatever happens to the screens."""
@@ -613,6 +688,36 @@ def locked():
     r.until(lambda: all(m.picture(c.name) is not None for c in m.connectors), "all are lit")
 
 
+@scene
+def locked_late():
+    """Who locks the session hears so once the screens show it, not once it is drawn."""
+    spec = importlib.util.spec_from_file_location("seat_talk", HERE + "/seat-talk.py")
+    talk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(talk)
+    w = talk.World(SCOOT, "")
+    yield w.room
+
+    def lock():
+        c = w.client("locker")
+        since = time.monotonic()
+        c.lock = c.bind("ext_session_lock_manager_v1").lock()
+        while ("ext_session_lock_v1", "locked") not in c.last and time.monotonic() < since + 4:
+            c.hear(0.05)
+        took = time.monotonic() - since
+        c.lock.unlock_and_destroy()
+        c.sync()
+        return took
+    soon = lock()
+    need(soon < 0.4, f"it took {soon:.2f} s")
+    w.room.foot("busy", "while :; do echo $((n+=1)); sleep 0.004; done")
+    w.machine.stuck = True
+    time.sleep(0.05)
+    late = lock()
+    w.machine.stuck = False
+    need(0.4 < late < 3, f"with a screen that does not answer it took {late:.2f} s")
+    time.sleep(1.2)
+
+
 @blood_only("its GPU pictures differ by 1 of 255 here and there")
 def gpu():
     """Drawn by the GPU, two screens of two sizes and scales show what the CPU draws."""
@@ -656,6 +761,27 @@ def gpu():
             n = sum(x[j:j + 3] != y[j:j + 3] for j in range(0, len(x), 4))
             need(n == 0, f"step {i}, screen {k}: {n} pixels differ")
     print(f"     {len(seen[0])} steps, no pixel differs")
+
+
+@blood_only("the script is the same for both")
+def tried():
+    """seat-try.sh, for real machines, ends scoot in time and tells what it saw."""
+    with tempfile.TemporaryDirectory(prefix="blood-seat-") as d:
+        wrap = d + "/wrap"
+        # Its own folder of programs, as /run is not in the box.
+        tools = ":".join(os.path.dirname(os.path.realpath(shutil.which(t))) for t in ("ls", "grep", "tar", "gzip", "sed"))
+        with open(wrap, "w") as f:
+            f.write(f'#!/bin/sh\nshift\nexport PATH=$PATH:{tools}\nOUT=$XDG_RUNTIME_DIR/try exec bash {d}/seat-try.sh {SCOOT} 5 "$@"\n')
+        os.chmod(wrap, 0o755)
+        shutil.copy(HERE + "/seat-try.sh", d)
+        r = Room(wrap)
+        yield r
+        r.until(r.dead, "its time is over", 15)
+        read = lambda name: open(f"{r.dir}/run/try/{name}").read()
+        need("ended with 124" in read("facts"), read("facts"))
+        need("scoot: on DP-1" in read("log"), read("log"))
+        need(read("grows").count("Pss") >= 1 and "ticks" in read("grows"), read("grows"))
+        need(os.path.getsize(r.dir + "/run/try.tar.gz") > 200, "no archive")
 
 
 def storm(seed):
@@ -735,10 +861,16 @@ def play(name):
     r = None
     try:
         steps = SCENES[name]()
-        r = next(steps)
+        r = next(steps, None)
+        if not r:
+            return ""
         for _ in steps:
             pass
         if r.process and not r.dead():
+            # Two for each screen, and none forgotten when it got others.
+            most = lambda: 2 * max(1, len(r.outputs()))
+            if not RUST:
+                r.until(lambda: len(r.machine.buffers) <= most(), f"no buffer is forgotten: {len(r.machine.buffers)} for {len(r.outputs())} outputs", 3)
             code = r.stop()
             r.until(lambda: getattr(r.machine, "exited", None), "the machine knows that it ended")
             need(code == 0 or RUST and code == 143, f"it ended with {code}")
@@ -770,6 +902,9 @@ if __name__ == "__main__":
         since = time.monotonic()
         why = play(name)
         bad += why != ""
+        if why and os.environ.get("FIRST_BAD"):
+            print("FAIL", name, why)
+            break
         print(f"{'FAIL' if why else 'ok  '} {name} {time.monotonic() - since:.1f} s {why}", flush=True)
     if RUST and not words[1:]:
         for name, why in NOT_RUST.items():

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compares the numbers in scoot/drm.blood and scoot/seatd.blood with the C
+# Compares the numbers in scoot/drm.blood and scoot/{seatd,devices}.blood with the C
 # headers, by a program that opens nothing. Needs cc and the headers' folders:
 #   kms-layout.sh LIBDRM_DEV LIBINPUT_DEV LIBSEAT_DEV LIBUDEV_DEV
 set -euo pipefail
@@ -56,6 +56,22 @@ IS(LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE, 401); IS(LIBINPUT_EVENT_POINTER_BUTTO
 IS(LIBINPUT_EVENT_POINTER_AXIS, 403); IS(LIBINPUT_EVENT_POINTER_SCROLL_WHEEL, 404);
 IS(LIBINPUT_EVENT_POINTER_SCROLL_FINGER, 405); IS(LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS, 406);
 IS(LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL, 0); IS(LIBINPUT_KEY_STATE_PRESSED, 1);
+IS(DRM_IOCTL_MODE_GETPROPERTY, 0xc04064aa); IS(DRM_IOCTL_MODE_SETPROPERTY, 0xc01064ab);
+AT(drm_mode_get_connector, props_ptr, 16); AT(drm_mode_get_connector, prop_values_ptr, 24);
+AT(drm_mode_get_property, prop_id, 16); AT(drm_mode_get_property, name, 24);
+AT(drm_mode_connector_set_property, value, 0); AT(drm_mode_connector_set_property, prop_id, 8); AT(drm_mode_connector_set_property, connector_id, 12);
+IS(DRM_MODE_DPMS_ON, 0); IS(DRM_MODE_DPMS_OFF, 3);
+IS(LIBINPUT_DEVICE_CAP_KEYBOARD, 0); IS(LIBINPUT_DEVICE_CAP_TABLET_TOOL, 3);
+IS(LIBINPUT_EVENT_DEVICE_ADDED, 1); IS(LIBINPUT_EVENT_DEVICE_REMOVED, 2);
+IS(LIBINPUT_EVENT_TABLET_TOOL_AXIS, 600); IS(LIBINPUT_EVENT_TABLET_TOOL_PROXIMITY, 601);
+IS(LIBINPUT_EVENT_TABLET_TOOL_TIP, 602); IS(LIBINPUT_EVENT_TABLET_TOOL_BUTTON, 603);
+IS(LIBINPUT_EVENT_GESTURE_SWIPE_BEGIN, 800); IS(LIBINPUT_EVENT_GESTURE_SWIPE_UPDATE, 801); IS(LIBINPUT_EVENT_GESTURE_SWIPE_END, 802);
+IS(LIBINPUT_EVENT_GESTURE_PINCH_BEGIN, 803); IS(LIBINPUT_EVENT_GESTURE_PINCH_UPDATE, 804); IS(LIBINPUT_EVENT_GESTURE_PINCH_END, 805);
+IS(LIBINPUT_EVENT_GESTURE_HOLD_BEGIN, 806); IS(LIBINPUT_EVENT_GESTURE_HOLD_END, 807);
+IS(LIBINPUT_LED_NUM_LOCK, 1); IS(LIBINPUT_LED_CAPS_LOCK, 2); IS(LIBINPUT_LED_SCROLL_LOCK, 4);
+IS(LIBINPUT_TABLET_TOOL_PROXIMITY_STATE_IN, 1); IS(LIBINPUT_TABLET_TOOL_TIP_DOWN, 1); IS(LIBINPUT_BUTTON_STATE_PRESSED, 1);
+IS(LIBINPUT_TABLET_TOOL_TYPE_PEN, 1); IS(LIBINPUT_TABLET_TOOL_TYPE_ERASER, 2); IS(LIBINPUT_TABLET_TOOL_TYPE_BRUSH, 3);
+IS(LIBINPUT_TABLET_TOOL_TYPE_PENCIL, 4); IS(LIBINPUT_TABLET_TOOL_TYPE_AIRBRUSH, 5); IS(LIBINPUT_TABLET_TOOL_TYPE_MOUSE, 6); IS(LIBINPUT_TABLET_TOOL_TYPE_LENS, 7);
 IS(BTN_LEFT, 0x110); IS(BTN_MIDDLE, 0x112); IS(BTN_FORWARD, 0x115); IS(BTN_BACK, 0x116);
 // The functions called by address have to keep these shapes.
 void *(*context)(const struct libinput_interface *, void *, struct udev *) = (void *(*)(const struct libinput_interface *, void *, struct udev *))libinput_udev_create_context;
@@ -66,6 +82,27 @@ int (*disable)(struct libseat *) = libseat_disable_seat;
 int (*dispatch)(struct libseat *, int) = libseat_dispatch;
 int (*session)(struct libseat *, int) = libseat_switch_session;
 double (*x)(struct libinput_event_pointer *, uint32_t) = libinput_event_pointer_get_absolute_x_transformed;
+int (*lit)(struct libinput_device *, enum libinput_device_capability) = libinput_device_has_capability;
+void (*lights)(struct libinput_device *, enum libinput_led) = libinput_device_led_update;
+struct udev_device *(*node)(struct libinput_device *) = libinput_device_get_udev_device;
+unsigned (*vendor)(struct libinput_device *) = libinput_device_get_id_vendor;
+unsigned (*product)(struct libinput_device *) = libinput_device_get_id_product;
+uint64_t (*usec)(struct libinput_event_gesture *) = libinput_event_gesture_get_time_usec;
+int (*fingers)(struct libinput_event_gesture *) = libinput_event_gesture_get_finger_count;
+int (*cancelled)(struct libinput_event_gesture *) = libinput_event_gesture_get_cancelled;
+double (*dx)(struct libinput_event_gesture *) = libinput_event_gesture_get_dx;
+double (*scale)(struct libinput_event_gesture *) = libinput_event_gesture_get_scale;
+double (*turn)(struct libinput_event_gesture *) = libinput_event_gesture_get_angle_delta;
+struct libinput_tablet_tool *(*tool)(struct libinput_event_tablet_tool *) = libinput_event_tablet_tool_get_tool;
+double (*tx)(struct libinput_event_tablet_tool *, uint32_t) = libinput_event_tablet_tool_get_x_transformed;
+int (*tilts)(struct libinput_tablet_tool *) = libinput_tablet_tool_has_tilt;
+int (*tilted)(struct libinput_event_tablet_tool *) = libinput_event_tablet_tool_tilt_x_has_changed;
+double (*tilt)(struct libinput_event_tablet_tool *) = libinput_event_tablet_tool_get_tilt_x;
+double (*slider)(struct libinput_event_tablet_tool *) = libinput_event_tablet_tool_get_slider_position;
+int (*clicks)(struct libinput_event_tablet_tool *) = libinput_event_tablet_tool_get_wheel_delta_discrete;
+uint32_t (*tablet_button)(struct libinput_event_tablet_tool *) = libinput_event_tablet_tool_get_button;
+uint64_t (*serial)(struct libinput_tablet_tool *) = libinput_tablet_tool_get_serial;
+uint64_t (*tool_id)(struct libinput_tablet_tool *) = libinput_tablet_tool_get_tool_id;
 double (*v)(struct libinput_event_pointer *, enum libinput_pointer_axis) = libinput_event_pointer_get_scroll_value_v120;
 C
 cc -std=gnu11 -Wall -Werror=incompatible-pointer-types -fsyntax-only -I"$1/include" -I"$1/include/libdrm" -I"$2/include" -I"$3/include" -I"$4/include" "$tmp/a.c"
