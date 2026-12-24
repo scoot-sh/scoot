@@ -6,6 +6,8 @@
 # you ship or rely on.
 set -euo pipefail
 [ $# -gt 0 ] || { sed -n '2,6s/^# //p' "$0" >&2; exit 2; }
+# Tests put sockets there, whose paths have 107 bytes at most.
+export TMPDIR=/tmp
 fresh=$(mktemp -d)
 trap 'rm -rf "$fresh"' EXIT
 mkdir -p "$fresh/.cache/blood"

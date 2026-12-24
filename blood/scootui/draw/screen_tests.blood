@@ -2,10 +2,8 @@
 /// the same, byte for byte (bench/lock-pixels-rust).
 namespace scootui.draw.screen_tests
 
-const FONT: str = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
-
-fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
-    let text = scootui.draw.text.Text.open(FONT, true)?
+fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scootui.draw.font.Unusable } {
+    let text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
     scootui.draw.screen.Kit.new(look, move text, "steve", "Steve Yackey")
 }
 

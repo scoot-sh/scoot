@@ -63,7 +63,6 @@ nonsense = 1
 [colors]
 accent = "#zzz"'; }
 # The look's own font and the clock's, in folders with names of our own.
-JET=${JET:-/nix/store/jr5nxaizb6lgcfjp8v6324p82nvjyxxm-jetbrains-mono-2.304/share/fonts/truetype}
 lettered() { local name=$1; shift; begin ${SIZE:-1280 800}; [ -z "${SCALE:-}" ] || m output-scale 1 $SCALE > /dev/null; local F=$XDG_CONFIG_HOME/data/fonts; mkdir -p $F/a $F/b
   cp $FONT $F/a/Words.ttf; cp $JET/JetBrainsMono-Regular.ttf $F/b/Big-Regular.ttf; cp $JET/JetBrainsMono-Light.ttf $F/b/Big-Light.ttf; cp "$JET/JetBrainsMono[wght].ttf" "$F/b/Vary[wght].ttf"; cp $JET/JetBrainsMono-Regular.ttf $F/a/Part-Regular.ttf; cp $JET/JetBrainsMono-Bold.ttf $F/b/Part-Bold.ttf; echo no > $F/a/Broken.ttf
   for l in "$@"; do printf '%s\n' "${l//@/$F}"; done > $XDG_STATE_HOME/scoot/look/greet.toml

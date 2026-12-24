@@ -10,7 +10,10 @@ from bus_scenes import SCENES
 DIR, RUST, BLOOD, SCOOT = sys.argv[1:5]
 ONLY = sys.argv[5:]
 SCRATCH = "/tmp/blood-dbusbar"
-FONT = "/nix/store/1l3xh21vqgaivni9jf4gn0v1yyvnnmff-dejavu-fonts-minimal-2.37/share/fonts/truetype/DejaVuSans.ttf"
+# bench/fonts.sh says what that is.
+FONT = os.environ.get("SCOOT_TEST_FONTS", "") + "/dejavu/DejaVuSans.ttf"
+if not os.path.isfile(FONT):
+    sys.exit("no " + FONT + ": run this inside `nix develop .#blood-ci`, which sets SCOOT_TEST_FONTS")
 
 CONFIG = """
 left = ["workspaces"]

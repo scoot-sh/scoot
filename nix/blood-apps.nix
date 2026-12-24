@@ -21,6 +21,9 @@
   seatd,
   systemdLibs,
   xwayland,
+  dejavu_fonts,
+  jetbrains-mono,
+  runCommand,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
   blood ? callPackage ./blood.nix { },
@@ -241,9 +244,18 @@ let
         mainProgram = binaryOf output;
       };
     };
+  # The fonts that tests and blood/bench draw with (scootui/test_fonts.blood,
+  # bench/fonts.sh). Both shells name the folder in SCOOT_TEST_FONTS.
+  testFonts = runCommand "scoot-test-fonts" { } ''
+    mkdir -p $out/dejavu $out/jetbrains-mono
+    cp ${dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf $out/dejavu/
+    cp ${jetbrains-mono}/share/fonts/truetype/JetBrainsMono-{Regular,Light,Bold}.ttf \
+      "${jetbrains-mono}/share/fonts/truetype/JetBrainsMono[wght].ttf" \
+      ${jetbrains-mono}/share/fonts/opentype/JetBrainsMono-Regular.otf $out/jetbrains-mono/
+  '';
 in
 {
-  inherit all;
+  inherit all testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];
@@ -255,6 +267,7 @@ in
       libxkbcommon
       linux-pam
     ];
+    SCOOT_TEST_FONTS = testFonts;
     # The tests' sockets lie here, and a socket's path has 107 bytes at most:
     # `nix develop` makes a folder of its own that is too long for some.
     shellHook = "export TMPDIR=/tmp";
