@@ -2,7 +2,7 @@ namespace scootui.draw.cff
 
 priv const RUN: scootui.draw.text.Run = scootui.draw.text.Run { em: 40.0, weight: 400 }
 
-fn picture(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> {
+fn picture(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> needs { std.os.Libc } {
     let l = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(600 * 60 * 4), width: 600, height: 60 }
     t.draw(mut l, std.bytes.of_str(words), RUN, 0.0, 4, 45, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
     move l.pixels
@@ -15,7 +15,6 @@ test "letters look as they do from TrueType outlines" {
         for words in ["Hamburgefonstiv", "0123456789 @&%#", "\u{e9}\u{fc}\u{df}\u{416}\u{3a9}\u{2026}"] {
             let a = scootui.draw.text.Text.open(scootui.test_fonts.mono(), true)?
             let b = scootui.draw.text.Text.lean(scootui.test_fonts.mono_otf(), [400])?
-            b.learn(std.bytes.of_str(words), 400)
             let (p, q) = (picture(mut a, words), picture(mut b, words))
             let (ink, off, most) = (0u64, 0u64, 0u64)
             for i in 0..p.len() / 4 {
@@ -26,9 +25,12 @@ test "letters look as they do from TrueType outlines" {
                 most = std.num.max(most, d)
             }
             assert ink > 100_000 && off * 50 < ink && most < 80
-            // Read whole, it is the same as read bit by bit.
-            let c = scootui.draw.text.Text.open(scootui.test_fonts.mono_otf(), true)?
-            assert picture(mut c, words).view_of().eq(q.view_of())
+            // Read whole, as from a file that may change, it is the same.
+            std.r#test.with_temp_dir("whole") { d =>
+                std.sys.Fs.write("${d}/f.otf", std.sys.Fs.read(scootui.test_fonts.mono_otf())?)?
+                let c = scootui.draw.text.Text.lean("${d}/f.otf", [400])?
+                assert c.files[0].shelf is .None && picture(mut c, words).view_of().eq(q.view_of())
+            }?
         }
     }
 }
@@ -55,7 +57,7 @@ fn drawn(program: [u8]) -> scootui.draw.outline.Shape {
     let c = Cff { glyphs: NO_LIST, global: NO_LIST }
     let pen = scootui.draw.outline.Pen.new()
     pen.empty()
-    if c.draw(0, program, mut pen) { pen.bounds(1.0, 1.0) } else if pen.is_full() { .Refused } else { .Blank }
+    if c.draw(0, program, [], mut pen) { pen.bounds(1.0, 1.0) } else if pen.is_full() { .Refused } else { .Blank }
 }
 
 test "every way to say a number, a line and a curve" {
@@ -82,7 +84,7 @@ test "every way to say a number, a line and a curve" {
 }
 
 test "a program that never gets anywhere is given up, and is no blank" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         // Numbers that are thrown away, and lines to and fro.
         for step in [[139u8, 1].to_vec(), [239u8, 6, 39, 6].to_vec()] {
             let program = [239u8, 139, 21].to_vec()
@@ -90,7 +92,7 @@ test "a program that never gets anywhere is given up, and is no blank" {
             program.push_byte(14)
             assert drawn(program) == .Refused
             // The same as a letter of a font.
-            let f = scootui.draw.font.File.read(scootui.test_fonts.mono_otf())?
+            let f = scootui.draw.font.File.open(scootui.test_fonts.mono_otf())?
             f.shelf = .Some(scootui.draw.font.Shelf { file: -1, glyf: 0 })
             f.have.insert(1, scootui.draw.font.Table { at: f.data.len(), len: program.len() })
             f.data.push_bytes(program.view_of())

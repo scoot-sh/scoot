@@ -53,7 +53,6 @@ priv fn put_over(path: str, bytes: [u8]) needs { std.os.Libc } fails { std.os.Er
 
 priv fn drawn(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> needs { std.os.Libc } {
     let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
-    t.learn(std.bytes.of_str(words), 400)
     t.draw(mut on, std.bytes.of_str(words), scootui.draw.text.Run { em: 15.0, weight: 400 }, 0.0, 4, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
     on.pixels.clone()
 }

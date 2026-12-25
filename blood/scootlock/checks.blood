@@ -34,7 +34,7 @@ fn fault(checker: [str], pam: [str]) -> str needs { std.sys.Env, std.sys.Fs, std
 }
 
 /// Why it would draw no text; or "". It locks and opens all the same.
-fn silent(font: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+fn silent(font: str) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     try { let _ = scootui.draw.look.Look.load().look.letters(font)?; "" } catch { scootui.fonts.None { why } => why }
 }
 

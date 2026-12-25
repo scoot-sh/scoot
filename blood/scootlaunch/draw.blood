@@ -190,7 +190,7 @@ fn Panel.place(p: Panel, i: u64) -> scootui.draw.geom.Rect {
 
 /// Paints what changed and shows it as it is at `now`; what the compositor is not
 /// ready for waits for the next call.
-pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     if p.size.width == 0 || !sh.may(id) { return }
     p.motion.come(now)
     p.renew(now)
@@ -240,7 +240,7 @@ priv fn Panel.touch(p: Panel) -> Option<scootui.draw.geom.Rect> {
 }
 
 /// Finds what is to look different, and paints it if the panel is kept.
-fn Panel.renew(mut p: Panel, now: u64) needs { std.sys.Fs, std.os.Libc } {
+fn Panel.renew(mut p: Panel, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     p.plan(now)
     for i in 0..p.now.len() {
         if i < p.was.len() && p.was[i] == p.now[i] { continue }
@@ -270,8 +270,11 @@ priv fn sized(mut l: scootui.draw.layer.Layer, height: i64) {
 }
 
 /// Paints one part, the shadow under it.
-fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys.Fs, std.os.Libc } {
-    if p.part(i) is .Some(part) { p.paint_part(part, at.y - p.at.y, at.h) }
+fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+    if p.part(i) is .Some(part) {
+        p.paint_part(part, at.y - p.at.y, at.h)
+        while scootui.spare.mend(mut p.text) { p.paint_part(part, at.y - p.at.y, at.h) }
+    }
     if p.alone() { return }
     sized(mut p.under, at.h)
     for y in 0..at.h { p.under.set(0, p.under.width, y, 0) }
@@ -311,20 +314,17 @@ priv fn Panel.field(mut p: Panel) needs { std.os.Libc } {
     if p.prompt is .Some(said) {
         p.said.clear()
         p.said.push_str(said.text)
-        p.text.learn(p.said, p.skin.weight)
         scootui.draw.panel.words(mut p.band, mut p.text, slot, p.said, said.color, p.skin.weight)
         let by = p.text.measure(p.said, scootui.draw.text.Run { em: slot.em, weight: p.skin.weight })
         slot.rect.x += by
         slot.rect.w = scootui.draw.geom.less(slot.rect.w, by)
     }
     if p.ui.line.is_secret() {
-        p.text.learn(b"*", p.skin.weight)
         scootui.draw.panel.secret(mut p.band, mut p.text, slot, p.ui.line.mask(), p.skin)
         return
     }
     p.said.clear()
     p.said.push_str(p.hint)
-    if p.ui.line.is_empty() { p.text.learn(p.said, p.skin.weight) } else { p.text.learn(p.ui.line.view(), p.skin.weight) }
     scootui.draw.panel.field(mut p.band, mut p.text, slot, p.ui.line, p.said, p.skin)
 }
 
@@ -333,7 +333,6 @@ priv fn Panel.slot(p: Panel, row: scootui.draw.geom.Rect) -> scootui.draw.panel.
 }
 
 priv fn Panel.say(mut p: Panel, note: str) needs { std.os.Libc } {
-    p.text.learn(std.bytes.of_str(note), p.skin.weight)
     let slot = p.slot(p.layout.bar(p.at.w, 0))
     scootui.draw.panel.words(mut p.band, mut p.text, slot, std.bytes.of_str(note), if p.error != "" { p.look.urgent } else { p.look.dim }, p.skin.weight)
 }
@@ -368,10 +367,8 @@ priv fn Panel.row(mut p: Panel, row: u64) needs { std.sys.Fs, std.os.Libc } {
     p.said.push_str(p.ui.entries[e].name)
     if p.kind == .Bare && p.said.view_of().find_byte(0, p.said.len(), 9) < p.said.len() {
         scootlaunch.lines.expand(p.said, mut p.marks, mut p.plain)
-        p.text.learn(p.plain, p.skin.weight)
         return scootui.draw.panel.row(mut p.band, mut p.text, p.slot(bar), p.plain, p.marks, chosen, p.skin)
     }
-    p.text.learn(p.said, p.skin.weight)
     scootui.draw.panel.row(mut p.band, mut p.text, p.slot(bar), p.said, p.marks, chosen, p.skin)
     if p.kind == .Bare { return }
     let other = if chosen { (p.look.background, p.skin.selection) } else { (p.look.accent, p.skin.on_accent) }

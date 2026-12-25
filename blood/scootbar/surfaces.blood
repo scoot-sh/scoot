@@ -117,6 +117,12 @@ pub fn Bar.draw_all(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys, std.sys.E
     for n in 0..b.screens.len() { if b.screens[n].dirty && b.screens[n].width > 0 { b.draw(n)? } }
 }
 
+/// Has all that shows be drawn anew, by the letters as they are now.
+pub fn Bar.reletter(mut b: Bar) {
+    for o in mut b.screens { o.now.layout += 1; o.dirty = true }
+    b.pops.undressed = true
+}
+
 /// Measures the modules and places them. What moved is painted again; a change
 /// of the ground they are on is a new layout, for which all is.
 priv fn Bar.place(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys } {
@@ -182,6 +188,7 @@ priv fn Bar.paint(mut b: Bar, n: u64, slot: u64, span: scootkit.tile.Span) needs
 
 priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } fails { Stopped, scootkit.wire.Lost } {
     b.place(n)
+    while b.painter.text.mend() { b.place(n); b.reletter() }
     b.light_up(n)
     let now = b.screens[n].now
     let seen = b.screens[n].seen

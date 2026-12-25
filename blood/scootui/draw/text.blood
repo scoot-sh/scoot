@@ -26,6 +26,8 @@ priv struct Face {
     digit: Letter
     /// Of a font that only stands in for letters the first one lacks.
     behind: bool = false
+    /// Found by `spare`, not named by anybody.
+    spare: bool = false
 }
 
 /// A glyph, and the face that has it.
@@ -62,6 +64,16 @@ pub struct Text {
     known: Vec<Known>
     glyphs: Vec<Glyph>
     coverage: Vec<u8>
+    /// Letters that no font here has: those to be looked for in other files, and
+    /// those that nobody had. `spare.mend` moves them on.
+    wanting: Vec<u32> = []
+    lost: Vec<u32> = []
+    /// How many searches found nothing, counted since when; and how many fonts that were
+    /// found are open. `found` is all that ever were.
+    searches: u64 = 0
+    since: u64 = 0
+    spares: u64 = 0
+    found: Vec<Source> = []
     /// Whether a box had to stand for a letter, and whether that was told.
     boxed: bool = false
     told: bool = false
@@ -76,6 +88,7 @@ const WANTED: [i64; 4] = [400, 450, 500, 600]
 const MAX_GLYPHS: u64 = 512
 const MAX_COVERAGE: u64 = 4_194_304
 const KNOWN: u64 = 256
+const MAX_WANTING: u64 = 64
 
 const WGHT: u64 = 0x77676874
 priv const OPSZ: u64 = 0x6f70737a
@@ -101,49 +114,68 @@ pub struct Files {
 }
 
 /// Opens the font at `path`. `dark` says what the clock's weight will be.
-pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } { Text.screen(Files { regular: path.clone() }, dark)? }
+pub fn Text.open(path: str, dark: bool) -> Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } { Text.screen(Files { regular: path.clone() }, dark)? }
 
-pub fn Text.screen(files: Files, dark: bool) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+pub fn Text.screen(files: Files, dark: bool) -> Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let t = Text.of(files, WANTED)?
-    if t.files[0].axis(OPSZ) is .Some(size) {
-        t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size))
-        t.faces[t.faces.len() - 1].digit = t.widest(t.faces.len() - 1)
-    }
+    if t.files[0].axis(OPSZ) is .Some(size) { t.add(0, time_weight(dark), t.files[0].axis(WGHT), .Some(size)) } else if !t.add_member(files.regular, time_weight(dark), false) { return t }
+    t.faces[t.faces.len() - 1].digit = t.widest(t.faces.len() - 1)
     t
 }
 
-/// Opens the font at `path` in as many of the weights `wanted` as it has.
-pub fn Text.in_weights(path: str, wanted: [i64]) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } { Text.of(Files { regular: path.clone() }, wanted)? }
+/// Adds the font nearest to `weight` from a file of several: the italic, or the
+/// one for large sizes. False when it has none.
+priv fn Text.add_member(mut t: Text, path: str, weight: i64, italic: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let all = scootui.draw.collection.members(path)
+    all.retain({ m => m.italic == italic && m.display != italic })
+    if all.len() == 0 { return false }
+    let m = all[nearest(weight, all.map({ m => m.weight }))]
+    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(path, m.start, false)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+    let .Some(f) = file else { return false }
+    t.files.push(move f)
+    t.add(t.files.len() - 1, m.weight, .None, .None)
+    let last = t.faces.len() - 1
+    t.faces[last].display = !italic
+    t.faces[last].italic = italic
+    true
+}
 
-pub fn Text.of(files: Files, wanted: [i64]) -> Text needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+/// Opens the font at `path` in as many of the weights `wanted` as it has.
+pub fn Text.in_weights(path: str, wanted: [i64]) -> Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } { Text.of(Files { regular: path.clone() }, wanted)? }
+
+pub fn Text.of(files: Files, wanted: [i64]) -> Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let t = Text.none()
-    t.files.push(scootui.draw.font.File.read(files.regular)?)
+    t.files.push(scootui.draw.font.File.open(files.regular)?)
     if !t.add_weights(wanted) { t.add_siblings(files, wanted) }
     t.ready()
     t
 }
 
-/// Opens only the font at `path`, in the weights `wanted` if it has them, and
-/// leaves its outlines in the file: `learn` the words before drawing them.
+/// Opens only the font at `path`, in the weights `wanted` if it has them.
 pub fn Text.lean(path: str, wanted: [i64]) -> Text needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let t = Text.none()
-    t.files.push(scootui.draw.font.File.lean(path)?)
+    t.files.push(scootui.draw.font.File.open(path)?)
     let _ = t.add_weights(wanted)
     t.ready()
     t
 }
 
-/// Fetches the outlines that `words` need. Nothing the second time.
-pub fn Text.learn(mut t: Text, words: [u8], weight: i64) needs { std.os.Libc } {
-    if !t.is_open() { return }
-    let (face, _) = t.pick(Run { em: 1.0, weight })
-    let at: u64 = 0
-    while at < words.len() {
-        let c = scootkit.text.next_char(words, mut at)
-        if is_control(c) { continue }
-        let letter = t.find(c, face).letter
-        t.files[t.faces[letter.face].file].fetch(letter.id)
-    }
+/// Opens the one font nearest to `weight` of the family whose regular one is at
+/// `path`.
+pub fn Text.one(path: str, weight: i64) -> Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    let t = Text.lean(path, [weight])?
+    if weight == REGULAR || t.varies() { return t }
+    let (weights, sources) = beside(Files { regular: path.clone() })
+    let i = nearest(weight, weights)
+    if i == 0 { return t }
+    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(sources[i].path, sources[i].start, false)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+    let .Some(f) = file else { return t }
+    t.close()
+    let other = Text.none()
+    other.files.push(move f)
+    other.add(0, weights[i], .None, .None)
+    other.ready()
+    other
 }
 
 /// Adds the first file at each weight; false for one that has just its own.
@@ -171,30 +203,37 @@ pub fn time_weight(dark: bool) -> i64 { if dark { 300 } else { 400 } }
 /// Whether the font has its weights in one file.
 pub fn Text.varies(t: Text) -> bool { t.is_open() && t.files[0].axis(WGHT) is .Some(_) }
 
-/// The file beside `path` that comes nearest to `weight`, by their names.
-pub fn sibling(path: str, weight: i64) -> str needs { std.sys.Fs } {
-    let (weights, paths) = beside(Files { regular: path.clone() })
-    paths[nearest(weight, weights)].clone()
+/// Where a font of the family is: a file, and where in it the font begins.
+@derive(Eq)
+struct Source {
+    path: str
+    start: u64 = 0
 }
 
-/// The family's upright weights and their files, the regular one first.
-fn beside(files: Files) -> (Vec<i64>, Vec<str>) needs { std.sys.Fs } {
-    let (weights, paths): (Vec<i64>, Vec<str>) = ([REGULAR], [files.regular.clone()])
+/// The family's upright weights and where they are, the regular one first.
+fn beside(files: Files) -> (Vec<i64>, Vec<Source>) needs { std.sys.Fs, std.os.Libc } {
+    let (weights, sources): (Vec<i64>, Vec<Source>) = ([REGULAR], [Source { path: files.regular.clone() }])
+    for m in scootui.draw.collection.members(files.regular) {
+        if m.italic || m.display { continue }
+        weights.push(m.weight)
+        sources.push(Source { path: files.regular.clone(), start: m.start })
+    }
+    if weights.len() > 1 { return (weights, sources) }
     if stem(files.regular) is .Some((base, tail)) {
         for named in NAMES {
             if weights[weights.len() - 1] == named.0 { continue }
             let file = "$base-${named.1}$tail"
             if try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false } {
                 weights.push(named.0)
-                paths.push(file)
+                sources.push(Source { path: file })
             }
         }
     }
     if files.bold != "" && !weights.contains(BOLD) {
         weights.push(BOLD)
-        paths.push(files.bold.clone())
+        sources.push(Source { path: files.bold.clone() })
     }
-    (weights, paths)
+    (weights, sources)
 }
 
 priv fn Text.has(t: Text, weight: i64) -> bool {
@@ -222,32 +261,26 @@ priv const NAMES: [(i64, str); 13] = [
 ]
 
 /// Adds the other weights wanted from files named as this one is.
-priv fn Text.add_siblings(mut t: Text, files: Files, wanted: [i64]) needs { std.sys.Fs } {
-    for (weight, path) in t.siblings(files, wanted) {
-        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(path)?) } catch { scootui.draw.font.Unusable { .. } => .None }
-        if move file is .Some(f) { t.add_sibling(move f, weight) }
-    }
-}
-
-/// The weights wanted that it lacks, and the files that have them.
-fn Text.siblings(t: Text, files: Files, wanted: [i64]) -> Vec<(i64, str)> needs { std.sys.Fs } {
-    let (weights, paths) = beside(files)
-    let out: Vec<(i64, str)> = []
+priv fn Text.add_siblings(mut t: Text, files: Files, wanted: [i64]) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let (weights, sources) = beside(files)
     for want in wanted {
         let i = nearest(want, weights)
-        if !t.has(weights[i]) && !out.any({ o => o.0 == weights[i] }) { out.push((weights[i], paths[i].clone())) }
+        if t.has(weights[i]) { continue }
+        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(sources[i].path, sources[i].start, false)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+        if move file is .Some(f) {
+            t.files.push(move f)
+            t.add(t.files.len() - 1, weights[i], .None, .None)
+        }
     }
-    out
 }
 
-fn Text.add_sibling(mut t: Text, move f: scootui.draw.font.File, weight: i64) {
-    t.files.push(move f)
-    t.add(t.files.len() - 1, weight, .None, .None)
-}
-
-/// The file beside `path` with its italic nearest to the regular weight, and that weight.
-fn italic_beside(path: str) -> Option<(i64, str)> needs { std.sys.Fs } {
-    let .Some((base, tail)) = stem(path) else { return .None }
+/// Adds the italic of the font at `path`, once, if it lies in the same file or beside it. Without one
+/// italic letters are upright ones that lean.
+pub fn Text.add_italic(mut t: Text, path: str) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if t.slanted || !t.is_open() { return }
+    t.slanted = true
+    if t.add_member(path, REGULAR, true) { return }
+    let .Some((base, tail)) = stem(path) else { return }
     let (weights, paths): (Vec<i64>, Vec<str>) = ([], [])
     for named in ITALICS {
         if weights.len() > 0 && weights[weights.len() - 1] == named.0 { continue }
@@ -257,9 +290,15 @@ fn italic_beside(path: str) -> Option<(i64, str)> needs { std.sys.Fs } {
             paths.push(file)
         }
     }
-    if weights.len() == 0 { return .None }
+    if weights.len() == 0 { return }
     let i = nearest(REGULAR, weights)
-    .Some((weights[i], paths[i].clone()))
+    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open(paths[i])?) } catch { scootui.draw.font.Unusable { .. } => .None }
+    if move file is .Some(f) {
+        t.files.push(move f)
+        let last = t.files.len() - 1
+        t.add(last, if t.files[last].axis(WGHT) is .Some(_) { REGULAR } else { weights[i] }, t.files[last].axis(WGHT), .None)
+        t.faces[t.faces.len() - 1].italic = true
+    }
 }
 
 priv const ITALICS: [(i64, str); 14] = [
@@ -302,7 +341,7 @@ priv fn stem(path: str) -> Option<(str, str)> {
 
 /// How far `have` is from `want` as CSS picks weights: the first number is
 /// which way it would rather look.
-priv fn rank(want: i64, have: i64) -> i64 {
+fn rank(want: i64, have: i64) -> i64 {
     let far: i64 = 10_000
     if want >= 400 && want <= 500 { return if have >= want && have <= 500 { have - want } else if have < want { far + want - have } else { 2 * far + have - want } }
     if want < 400 { return if have <= want { want - have } else { far + have - want } }
@@ -350,7 +389,8 @@ priv fn Text.find(mut t: Text, c: u32, face: u64) -> Known {
     if known.c == c && known.face == face { return known }
     let letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) }
     if letter.id == 0 { letter = Letter { face: 0, id: t.files[0].glyph(c) } }
-    if letter.id == 0 { letter = t.stand_in(c) }
+    if letter.id == 0 { letter = t.stand_in(c, face) }
+    if letter.id == 0 && t.wanting.len() < MAX_WANTING && scootui.spare.is_sought(c) && !t.wanting.contains(c) && !t.lost.contains(c) { t.wanting.push(c) }
     let found = Known { c, face, letter, advance: t.units(letter) }
     t.known[slot] = found
     found
@@ -484,7 +524,7 @@ pub fn Text.cut(mut t: Text, words: [u8], run: Run, room: i64, mut out: Vec<u8>)
 }
 
 /// Draws `words` from `x` along `baseline`, where they are inside `clip`.
-pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run: Run, tracking: f32, x: i64, baseline: i64, ink: scootui.draw.layer.Ink, clip: scootui.draw.geom.Rect) {
+pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run: Run, tracking: f32, x: i64, baseline: i64, ink: scootui.draw.layer.Ink, clip: scootui.draw.geom.Rect) needs { std.os.Libc } {
     if ink.alpha == 0 || clip.is_empty() || !t.is_open() { return }
     let set = t.set(run)
     let pen = x.to_f32()
@@ -501,12 +541,13 @@ pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run
     }
 }
 
-/// The glyph at `em` pixels, rasterized on first use; `.None` for a blank one.
-fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
+/// The glyph at `em` pixels, read from its file and rasterized on first use;
+/// `.None` for a blank one.
+fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> needs { std.os.Libc } {
     for g in t.glyphs { if g.letter == letter && g.em == em { return if g.bounds.width == 0 { .None } else { .Some(g) } } }
     let factor = t.factor(letter.face, em)
     let file = t.faces[letter.face].file
-    if t.files[file].lacks(letter.id) { return .None }
+    t.files[file].fetch(letter.id)
     let read = t.pen.read(t.files[file], letter.id, t.faces[letter.face].coords, factor, factor)
     if read == .Refused {
         read = t.pen.frame(t.files[file].units, t.files[file].advance(letter.id), factor, factor)

@@ -37,7 +37,7 @@ test "any part of the cards and of the center is as it is in the whole" {
             let shades = [Shade.Soft, .Deep, .Glow, .None]
             let look = Look { shade: shades[t.pick(4)] }
             look.settle()
-            let text = scootui.draw.text.Text.family(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none()
+            let text = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none()
             assert text.is_open()
             let b = Brush.new(move text)
             let f = scootui.frost.Frost.none()
@@ -91,7 +91,7 @@ test "painting again costs no memory" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Zone.Utc } {
         let look = Look { shade: .Deep }
         look.settle()
-        let b = Brush.new(scootui.draw.text.Text.family(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none())
+        let b = Brush.new(scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400, 600, 700]) ?? scootui.draw.text.Text.none())
         assert b.text.is_open()
         let f = scootui.frost.Frost.none()
         let (scene, closet) = show_of(look, mut b)

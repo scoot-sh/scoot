@@ -455,7 +455,9 @@ test "only a surface that is drawn once, in whole rows, is written by a call" {
 }
 
 test "a cover shows its ground and both its parts, over sizes and cards that change" {
-    provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys, scootui.keyboard.Xkb } { std.r#test.with_temp_dir("fonts") { d =>
+        std.sys.Fs.make_dir_all("${d}/.local/share/fonts")?
+        std.sys.Fs.write("${d}/.local/share/fonts/Spare.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
         let (mine, theirs) = std.os.unix_pair_nonblocking()?
         defer std.os.close_quiet(move mine)
         defer std.os.close_quiet(move theirs)
@@ -467,7 +469,7 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
         let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
         defer sh.keyboard.close()
         sh.lock()
-        let kit = scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?, "ada", "Ada")
+        let kit = scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.mono(), true)?, "ada", "Ada")
         let clock = scootui.draw.clock.Clock.new()
         let card = scootui.draw.card.Card { name: "Ada", state: .Idle, mask: secret.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true }
         let surface = sh.cover(sh.outputs[0].id)
@@ -486,9 +488,14 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
             while sh.next()? is .Some(what) {
                 if what is .Sized(id) { if sh.size(id) is .Some(s) { cover.lay(mut sh, scootui.draw.screen.Screen.fit(s.width, s.height, 1, mut kit, .None), 1) } }
             }
-            if step > 17 && step < 23 { card.name = if step % 2 == 0 { "Grace" } else { "Ada" }; cover.owes.card = true }
+            if step > 17 && step < 23 { card.name = if step == 22 { "Ա Ada" } else if step % 2 == 0 { "Grace" } else { "Ada" }; cover.owes.card = true }
             if step > 5 && step < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
-            let _ = cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
+            // Its last letters come from another font, which the machine has here.
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                let _ = cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
+            }
             if cover.whole { cover.ground(mut sh, .None, mut strip)? }
             if step % 12 != 11 { continue }
             sh.flush()?
@@ -503,6 +510,12 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
                 if screen.bands[p].layer.pixels.len() == 0 { let _ = screen.paint(p, scootui.draw.screen.Owes { clock: true, card: true }, mut kit, clock, .Some(card), 1000 * step) }
                 if !screen.bands[p].rect.is_empty() { assert c.surfaces[p + 1].picture.view_of().eq(screen.bands[p].layer.pixels) }
             }
+            screen.recard()
+            for p: u64 in 0..2 {
+                let _ = screen.paint(p, scootui.draw.screen.Owes { clock: true, card: true }, mut kit, clock, .Some(card), 1000 * step)
+                if !screen.bands[p].rect.is_empty() { assert c.surfaces[p + 1].picture.view_of().eq(screen.bands[p].layer.pixels) }
+            }
+            assert kit.text.spares == step / 12
             cover.screen = .Some(move screen)
             assert !cover.whole && !cover.owes.card && !cover.owes.clock
         }
@@ -512,7 +525,7 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
         c.obey()
         c.flush()
         assert c.held.len() == 0 && c.wrong == ""
-    }
+    }? }
 }
 
 test "a picture's file is closed once, and never one that got its number" {

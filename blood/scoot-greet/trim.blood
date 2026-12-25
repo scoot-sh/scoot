@@ -149,8 +149,11 @@ fn Greeter.trim_up(mut g: Greeter, i: u64) needs { secret.line.Pages, std.sys.En
     }
     // The buttons come once the rest was seen: nothing waits for logind.
     let placed = false
-    if g.trim.people.stale { placed = g.place_people() }
-    if g.covers[i].seen && g.trim.corner.stale { placed = g.place_corner() || placed }
+    loop {
+        if g.trim.people.stale { placed = g.place_people() || placed }
+        if g.covers[i].seen && g.trim.corner.stale { placed = g.place_corner() || placed }
+        if !scootui.spare.mend(mut g.kit.text) { break }
+    }
     // A veil goes to its place with the window's next picture.
     if placed { g.shell.settle(surface) }
     if g.trim.people.stale && g.shell.may(g.trim.people.id) { g.show_people()? }

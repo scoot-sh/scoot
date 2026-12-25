@@ -2,7 +2,7 @@
 /// the same, byte for byte (bench/lock-pixels-rust).
 namespace scootui.draw.screen_tests
 
-fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scootui.draw.font.Unusable } {
+fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
     scootui.draw.screen.Kit.new(look, move text, "steve", "Steve Yackey")
 }
@@ -30,13 +30,13 @@ fn sum(bytes: Vec<u8>) -> u64 {
 }
 
 /// Two bands' checksums after both are painted at `now`.
-fn shown(mut s: scootui.draw.screen.Screen, mut k: scootui.draw.screen.Kit, card: scootui.draw.card.Card, now: u64) -> (u64, u64) {
+fn shown(mut s: scootui.draw.screen.Screen, mut k: scootui.draw.screen.Kit, card: scootui.draw.card.Card, now: u64) -> (u64, u64) needs { std.os.Libc } {
     for which: u64 in 0..2 { let _ = s.paint(which, BOTH, mut k, noon(), .Some(card), now) }
     (sum(s.bands[0].layer.pixels), sum(s.bands[1].layer.pixels))
 }
 
 test "the frames are the Rust program's" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.default())?
         let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
         let whole: Vec<u8> = []
@@ -96,7 +96,7 @@ fn stir(mut t: std.Tape, mut card: scootui.draw.card.Card) {
 // What is painted apart must be what painting all of it gives; what changed
 // must be in the damage; and with nothing to wake for, nothing may change.
 test "painting only what changed shows what painting everything would" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.default())?
         assert prove.flaw(verify.check(seed: 31, trials: 25) { mut t =>
             let (w, h) = [(1000i64, 700i64), (500, 800)][t.pick(2)]
@@ -131,7 +131,7 @@ test "painting only what changed shows what painting everything would" {
 }
 
 test "without a card or a font the screen still stands, and wakes nobody" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.default())?
         let s = scootui.draw.screen.Screen.fit(1000, 700, 1, mut k, .None)
         let ground = s.bands[1].layer.pixels.clone()
@@ -155,7 +155,7 @@ test "without a card or a font the screen still stands, and wakes nobody" {
 
 // What makes a key cheap: it leaves the name and the message alone.
 test "a key repaints the field and nothing about it" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.default())?
         let s = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
         let (card, place) = (idle(), s.bands[1].place.card)
@@ -188,14 +188,14 @@ fn count(left: u64) -> str {
 }
 
 @budget(max_heap_allocs: 0)
-fn again(mut s: scootui.draw.screen.Screen, which: u64, owes: scootui.draw.screen.Owes, mut k: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: scootui.draw.card.Card, now: u64) {
+fn again(mut s: scootui.draw.screen.Screen, which: u64, owes: scootui.draw.screen.Owes, mut k: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: scootui.draw.card.Card, now: u64) needs { std.os.Libc } {
     let _ = s.paint(which, owes, mut k, clock, .Some(card), now)
 }
 
 @budget(max_heap_allocs: 0)
 fn tick(mut c: scootui.draw.clock.Clock, minute: u8) -> bool { c.set(scootui.draw.clock.Local { hour: 12, minute, weekday: 3, month: 9, day: 28 }, .H24) }
 
-fn warm(width: i64, height: i64, move k: scootui.draw.screen.Kit) {
+fn warm(width: i64, height: i64, move k: scootui.draw.screen.Kit) needs { std.os.Libc } {
     let s = scootui.draw.screen.Screen.fit(width, height, 1, mut k, .None)
     let (c, card) = (noon(), idle())
     card.state = .Typing
@@ -218,7 +218,7 @@ fn warm(width: i64, height: i64, move k: scootui.draw.screen.Kit) {
 }
 
 test "a key and a new minute take no memory" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for size in [(1280i64, 720i64), (500, 800)] { warm(size.0, size.1, kit(scootui.draw.look.Look.default())?) }
     }
 }
@@ -253,7 +253,7 @@ test "a login that is no file name reads no file" {
 // The glow is laid four pixels at a time, the last few one by one; whichever
 // way the frame is cut, it is the same frame.
 test "strips and any part of them are one frame" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let k = kit(scootui.draw.look.Look.default())?
         let png = try { image.png_encode(waves(90, 70))? } catch { _ => [] }
         for picture in [Option<scootui.draw.picture.Picture>.None, .Some(scootui.draw.decode.backdrop(png)?)] {
@@ -269,7 +269,7 @@ test "strips and any part of them are one frame" {
 }
 
 test "a clock that was let go comes back with the next minute, and the card stays" {
-    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
+    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys, std.os.Libc } {
         let k = kit(scootui.draw.look.Look.default())?
         let png = try { image.png_encode(waves(90, 70))? } catch { _ => [] }
         for picture in [Option<scootui.draw.picture.Picture>.None, .Some(scootui.draw.decode.backdrop(png)?)] {

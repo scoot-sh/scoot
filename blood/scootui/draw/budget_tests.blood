@@ -164,28 +164,29 @@ test "a glyph is drawn whole or not at all, as a model of its parts has it" {
 fn ink(l: scootui.draw.layer.Layer, x: u64, y: u64) -> u8 { l.pixels[(y * 60 + x) * 4] }
 
 test "a letter beyond the budget is a box, which is told once" {
-    let t = scootui.draw.text.Text.none()
-    t.files.push(scootui.draw.font.File.parse(font(laughs(6, 100), 0)) ?? { assert false; return })
-    t.add(0, 400, .None, .None)
-    t.ready()
-    let run = scootui.draw.text.Run { em: 40.0, weight: 400 }
-    let l = scootui.draw.layer.blank(60, 60)
-    assert t.trouble() == ""
-    t.draw(mut l, b"a", run, 0.0, 5, 45, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
-    // A frame: ink at its side, none in its middle.
-    assert ink(l, 8, 30) > 200 && ink(l, 17, 30) == 0 && ink(l, 17, 18) > 200 && ink(l, 40, 30) == 0
-    assert t.trouble() != "" && t.trouble() == ""
+    provide { std.os.Libc } {
+        let t = scootui.draw.text.Text.none()
+        t.files.push(scootui.draw.font.File.parse(font(laughs(6, 100), 0)) ?? { assert false; return })
+        t.add(0, 400, .None, .None)
+        t.ready()
+        let run = scootui.draw.text.Run { em: 40.0, weight: 400 }
+        let l = scootui.draw.layer.blank(60, 60)
+        assert t.trouble() == ""
+        t.draw(mut l, b"a", run, 0.0, 5, 45, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
+        // A frame: ink at its side, none in its middle.
+        assert ink(l, 8, 30) > 200 && ink(l, 17, 30) == 0 && ink(l, 17, 18) > 200 && ink(l, 40, 30) == 0
+        assert t.trouble() != "" && t.trouble() == ""
+    }
 }
 
-test "a font whose letters are too much is refused, read whole or bit by bit" {
+test "a font whose letters are too much is refused" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("bombs") { d =>
             for glyphs in [laughs(7, 10), laughs(6, 100), laughs(5000, 1), after_none([simple(60_000)])] {
                 let path = "${d}/f.ttf"
                 std.sys.Fs.write_atomic(path, font(glyphs, 0))?
-                let whole = try { let _ = scootui.draw.font.File.read(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
-                let lean = try { let _ = scootui.draw.font.File.lean(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
-                assert whole.starts_with("drawing its letters") && lean == whole
+                let said = try { let _ = scootui.draw.font.File.open(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
+                assert said.starts_with("drawing its letters")
             }
         }?
     }
@@ -221,7 +222,7 @@ test "a glyph too large to fetch keeps nothing, and its parts can still be had" 
 test "every glyph of the fonts at hand is within the budget" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono(), scootui.test_fonts.at("jetbrains-mono/JetBrainsMono[wght].ttf")] {
-            let f = scootui.draw.font.File.read(path)?
+            let f = scootui.draw.font.File.parse(std.sys.Fs.read(path)?.view_of().to_vec())?
             for id in 0..7000u64 { assert allows(f, id) }
         }
     }
@@ -244,7 +245,7 @@ test "tables that are the whole file, each, are not read" {
             for tag in [0x68656164u64, 0x6c6f6361, 0x67766172, 0x686d7478, 0x68686561, 0x6d617870, 0x48564152, 0x4d564152, 0x61766172, 0x66766172, 0x4f532f32, 0x636d6170] { u32(mut out, tag); u32(mut out, 0); u32(mut out, 0); u32(mut out, 100_000) }
             while out.len() < 100_000 { out.push_byte(0) }
             std.sys.Fs.write_atomic("${d}/f.ttf", out)?
-            let said = try { let _ = scootui.draw.font.File.lean("${d}/f.ttf")?; "" } catch { scootui.draw.font.Unusable { why } => why }
+            let said = try { let _ = scootui.draw.font.File.open("${d}/f.ttf")?; "" } catch { scootui.draw.font.Unusable { why } => why }
             assert said == "its tables are larger than the file"
         }?
     }

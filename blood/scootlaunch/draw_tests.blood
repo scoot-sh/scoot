@@ -12,7 +12,7 @@ fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> 
 }
 
 /// Every part as it is now, one below the other.
-fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
+fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     let out: Vec<u8> = []
     p.plan(0)
     for i in 0..p.now.len() {
@@ -25,7 +25,7 @@ fn Panel.whole(mut p: Panel) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } {
 }
 
 @budget(max_heap_allocs: 0)
-fn again(mut p: Panel, k: u32) needs { std.sys.Fs, std.os.Libc } {
+fn again(mut p: Panel, k: u32) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     let _ = p.ui.key(k, false, b"")
     p.plan(0)
     for i in 1..p.now.len() { p.paint(i, p.place(i)) }
@@ -71,5 +71,23 @@ test "whatever is pressed, a part that is not repainted would look as before" {
                 true
             }) == ""
         }
+    }
+}
+
+test "a name that the font has not the letters for is drawn with another at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            std.sys.Fs.make_dir_all("${d}/.local/share/fonts")?
+            std.sys.Fs.write("${d}/.local/share/fonts/Spare.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
+            let (p, named) = (panel(.Rich, ["Ա", "Ab"], .Entries)?, panel(.Rich, ["Ա", "Ab"], .Entries)?)
+            p.text = scootui.draw.text.Text.lean(scootui.test_fonts.mono(), [400])?
+            named.text = scootui.draw.text.Text.lean(scootui.test_fonts.mono(), [400])?
+            named.text.behind_too(scootui.test_fonts.dejavu(), 0)?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                assert p.whole() == named.whole() && p.text.spares == 1
+            }
+        }?
     }
 }

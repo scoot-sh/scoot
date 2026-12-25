@@ -348,6 +348,7 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
     let tones: Vec<Tone> = []
     for g in groups { tones.push(s.closet.tone(desk.past, g, fit.width - 2 * (fit.border + BETWEEN))) }
     let next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, kept, status, hours, fit, mut s.brush.text, wall)
+    while scootui.spare.mend(mut s.brush.text) { next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, kept, status, hours, fit, mut s.brush.text, wall) }
     s.pane.view.drawer.fresh = move kept
     if s.enrol(desk.past, groups) { s.pane.dirty = EVERYTHING }
     if next == s.pane.view.drawer.panel { return s.size_center(now) }

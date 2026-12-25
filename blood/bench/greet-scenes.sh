@@ -156,5 +156,9 @@ storm() { begin 1280 800 2; perl $HERE/greet-storm.pl $SEED $T; greetd; start
   m output-power all on > /dev/null; sleep .3
   if kill -0 $L 2> /dev/null; then echo "up to the end"; timeout 5 $M msg windows | grep -c '"id"' | sed 's/^/windows /'; kill $L; wait $L 2> /dev/null; echo "ended $?"; else wait $L; echo "left $?"; fi; grep -i "crash\|backtrace\|panic" $T/log && echo CRASHED; grep -c hush $T/log | sed 's/^/secrets /'; cut -c1-300 $T/log; L=; close; kill $G; }
 
+# Names that FONT has no letters for, with WIDE, a font that has, in a usual folder.
+wide() { begin; mkdir -p $T/data/fonts; ln -s $WIDE $T/data/fonts/; printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:漢字,,,:/people/ann:/bin/sh\nbob:x:1001:100:かな,,,:/people/bob:/bin/sh\n' > $T/root/etc/passwd
+  entry wide 한글; pam "$P1"; greetd; start; snap rest; key shift+Tab Return; sleep .4; snap open; finish; }
+
 ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader whole hung struck hangups thinks fonts letters outputs named"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done

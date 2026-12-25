@@ -24,6 +24,10 @@ pub fn none() -> Letters { Letters { text: scootui.draw.text.Text.none(), weight
 /// What there is to say, once, of letters that were too much to draw.
 pub fn Letters.trouble(mut l: Letters) -> str { l.text.trouble() }
 
+/// Finds fonts for the letters that these lack. True when what was measured and
+/// drawn is to be done anew.
+pub fn Letters.mend(mut l: Letters) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } { scootui.spare.mend(mut l.text) }
+
 pub fn Letters.is_open(l: Letters) -> bool { l.text.is_open() }
 
 /// Whether a font file is another by now.

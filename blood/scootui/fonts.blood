@@ -72,7 +72,7 @@ pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.s
 }
 
 /// Opens a password screen's font, with the clock's own beside it.
-pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
     let c = choose(w, { files => try scootui.draw.text.Text.screen(files, dark) })?
     if c.clock.clone() is .Some(files) {
         c.font.clock_in(files, scootui.draw.text.time_weight(dark)) catch { scootui.draw.font.Unusable { why } => c.notes.push("the look's display font `${w.clock}`: ${files.regular}: ${why}") }
@@ -149,11 +149,7 @@ priv fn is_folder(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_
 /// that has the weight.
 priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     if w.bold { return scootui.draw.text.Text.of(files, [w.weight, 700])? }
-    let t = scootui.draw.text.Text.lean(files.regular, [w.weight])?
-    if w.weight == 400 || t.varies() { return t }
-    let other = scootui.draw.text.sibling(files.regular, w.weight)
-    if other == files.regular { return t }
-    scootui.draw.text.Text.lean(other, [w.weight]) catch { scootui.draw.font.Unusable { .. } => t }
+    scootui.draw.text.Text.one(files.regular, w.weight)?
 }
 
 priv fn Folders.find(mut f: Folders, name: str) -> Option<scootui.draw.text.Files> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
@@ -187,6 +183,30 @@ priv fn Folders.rest(mut f: Folders) -> [str] from { f } needs { std.sys.Env, st
         for d in scootui.fontconfig.folders() { if d.starts_with("/") && !f.usual.contains(d) && !f.more.contains(d) && is_folder(d) { f.more.push(d.clone()) } }
     }
     f.more
+}
+
+/// Every font file in the folders of fonts, the user's first.
+pub fn every() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let folders = Folders {}
+    let (out, left): (Vec<str>, u64) = ([], MAX_ENTRIES)
+    for d in folders.list() { gather(d, 0, mut left, mut out) }
+    for d in folders.rest() { gather(d, 0, mut left, mut out) }
+    out
+}
+
+fn gather(folder: str, depth: u64, mut left: u64, mut out: Vec<str>) needs { std.os.Libc } {
+    let inside = std.os.list_dir(folder) catch { std.os.Errno { .. } => return }
+    for e in inside {
+        if left == 0 { return }
+        left -= 1
+        let path = "${folder}/${e.name}"
+        if is_font(e.name) { out.push(path) } else if e.kind == .Dir || e.kind == .Symlink && is_folder(path) { if depth < MAX_DEPTH { gather(path, depth + 1, mut left, mut out) } }
+    }
+}
+
+fn is_font(name: str) -> bool {
+    let small = squash(std.bytes.of_str(name))
+    name.contains(".") && ["ttf", "otf", "ttc", "otc"].any({ end => std.bytes.ends_with(small, std.bytes.of_str(end)) })
 }
 
 /// A name's letters and digits, small.

@@ -12,6 +12,7 @@ for (`PARITY.md`, which also lists what is otherwise on purpose). Neither versio
 | The login test (`nix/blood-vm-test.nix`) and the distributions' packages are in no CI job | a runner with KVM; the table in `DISTRO.md` |
 | Signing, a package repository, a release job; openSUSE | |
 | Real hardware: `HARDWARE.md` lists what to try | somebody with the machines |
+| Emoji in color, to do after the PR: a box, or one color where a font has an outline. Rust draws a box too, or nothing where the bar's `fallback-fonts` names Noto Color Emoji (seen live). It takes `CBDT`, `sbix` and `COLR` in `scootui/draw`, and `spare` that no longer passes such fonts over | |
 | `blood lint` in CI: the tree has many old warnings | |
 
 ## Rust's crates and where they went

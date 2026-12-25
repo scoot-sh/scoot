@@ -31,7 +31,6 @@ pub fn Pictures.put(mut p: Pictures, mut on: scootui.draw.layer.Layer, mut text:
     }
     let (fill, ink) = if own is .Some(c) { (c, if scootkit.hue.contrast(look.foreground, c) >= scootkit.hue.contrast(look.surface, c) { look.foreground } else { look.surface }) } else { other }
     initial(name, mut p.letter)
-    text.learn(p.letter, look.weight)
     scootui.draw.panel.tile(mut on, mut text, at, p.letter, fill, ink, look.weight)
 }
 

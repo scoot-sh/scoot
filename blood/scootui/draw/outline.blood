@@ -104,7 +104,7 @@ pub fn Pen.read(mut p: Pen, f: scootui.draw.font.File, id: u64, coords: [i64], a
     p.empty()
     if f.cff is .Some(c) {
         let d = f.outline(id)
-        if d.len == 0 || !c.draw(id, f.data[d.at..d.at + d.len], mut p) { return if p.is_full() { .Refused } else { .Blank } }
+        if d.len == 0 || !c.draw(id, f.data[d.at..d.at + d.len], coords, mut p) { return if p.is_full() { .Refused } else { .Blank } }
     } else if scootui.draw.budget.allows(f, id) { p.glyph(f, id, coords, PLAIN, 0) } else { return .Refused }
     p.bounds(across, down)
 }
