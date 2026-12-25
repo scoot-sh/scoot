@@ -1236,7 +1236,7 @@ class ClassifyStepTest(unittest.TestCase):
     @staticmethod
     def classify_script():
         body = jobs()["changes"]
-        script = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
+        script = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n((?:^          [^\n]*\n|^\n)+)",
                            body).group(1)
         return "\n".join(line[10:] for line in script.splitlines())
 
@@ -1251,6 +1251,17 @@ class ClassifyStepTest(unittest.TestCase):
         out = subprocess.run(["shellcheck", "-s", "bash", "-S", "error", "-"], input=script,
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_these_tests_run_on_every_change_and_no_job_waits_for_them(self):
+        body = jobs()["repo-rules"]
+        for script in ("test_check_ci_filters.py", "check-ci-filters.py"):
+            self.assertRegex(body, rf"(?m)^          python3 scripts/{re.escape(script)}$")
+            self.assertNotRegex(jobs()["changes"], rf"python3 scripts/{re.escape(script)}")
+        self.assertIsNone(cf.job_if(body))
+        self.assertNotIn("continue-on-error", body)
+        self.assertIn("      - repo-rules\n", jobs()["ci-ok"])
+        self.assertEqual([n for n, b in jobs().items() if n != "ci-ok"
+                          and re.search(r"(?m)^    needs:.*\brepo-rules\b|^      - repo-rules$", b)], [])
 
     @classmethod
     def run_step(cls, edit, event="pull_request"):
@@ -1374,7 +1385,7 @@ class WorkflowJobsTest(unittest.TestCase):
             git("add", "-A")
             git("commit", "-q", "-m", "change")
             body = cf.jobs(head_text)["changes"]
-            step = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n(.*?)(?=^      - )",
+            step = re.search(r"(?ms)^      - name: Classify the change\n.*?^        run: \|\n((?:^          [^\n]*\n|^\n)+)",
                              body).group(1)
             script = "\n".join(line[10:] for line in step.splitlines())
             out = tmp / "out"

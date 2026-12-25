@@ -140,9 +140,10 @@ side so a run costs the longest job, not the sum:
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
   cache read-only and add the live-compositor runs.
-- The `changes` job runs its own filter tests
+- `repo-rules` runs the `changes` job's filter tests
   (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
-  so the filters cannot rot. An unknown path runs everything. CI's own
+  so the filters cannot rot. Not `changes` itself: every job waits for
+  that one, and the tests take most of a minute. An unknown path runs everything. CI's own
   check scripts and their tests, and `.claude/`, run nothing beyond the
   always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
   that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
