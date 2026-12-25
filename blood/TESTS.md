@@ -84,9 +84,9 @@ Look here first when a test fails on a slow machine and passes on yours.
 
 | Test file | What it waits for | Its limit |
 |---|---|---|
-| `scoot/alone`, `locker`, `logind` | a locker that ends | 60 s |
+| `scoot/alone`, `locker`, `logind` | a locker that ends; the time itself is set | 60 s |
 | `scoot/paper`, `server` | a stand-in's file; a still screen of 40 ms | 60 s |
-| `scoot/trial` | a program that never answers, 100 ms | 60 s |
+| `scoot/trial` | a program that never answers, 100 ms at least | 60 s |
 | `scoot/record` | a full pipe, 30 ms | none above |
 | `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
 | `scoot/rules` | that a bad pattern ends | 30 s |
