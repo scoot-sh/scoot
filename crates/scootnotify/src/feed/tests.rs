@@ -14,8 +14,8 @@ use crate::model::dnd::Dnd;
 use crate::model::store::{IdFile, Store};
 
 use super::{
-    Feed, MODULE_ID, Outcome, Receipt, Redial, State, TEST_DEADLINE, parse_reply, payload,
-    scan_names, set_line,
+    BellSpot, Dialed, Feed, MODULE_ID, Outcome, Receipt, Redial, State, TEST_DEADLINE, parse_reply,
+    payload, scan_names, set_line,
 };
 
 fn now() -> Instant {
@@ -1691,8 +1691,9 @@ fn owed_push_in_flight(
     old
 }
 
-/// Takes the one push waiting on `listener` and answers it `ok`.
-fn answer_ok(listener: &UnixListener) {
+/// Takes the one push waiting on `listener`, answers it `ok` and returns
+/// the connection.
+fn answer_ok(listener: &UnixListener) -> std::os::unix::net::UnixStream {
     let (stream, _) = listener.accept().expect("the push connected");
     let mut line = String::new();
     BufReader::new(&stream)
@@ -1701,6 +1702,7 @@ fn answer_ok(listener: &UnixListener) {
     (&stream)
         .write_all(b"{\"type\":\"ok\"}\n")
         .expect("the answer goes out");
+    stream
 }
 
 #[test]
@@ -1721,14 +1723,16 @@ fn a_bar_replaced_while_the_old_one_answers_gets_the_count() {
 }
 
 #[test]
-fn a_replacement_lost_to_a_watch_overflow_gets_the_count() {
+fn a_bar_published_into_an_overflowed_watch_is_dialed() {
     let (dir, socket) = scratch_socket("overflow");
     let mut store = store();
     let mut feed = Feed::for_test(socket.clone(), "", "");
-    let old = owed_push_in_flight(&socket, &mut store, &mut feed);
-    // Fill the watch's queue past its limit, so the kernel drops the new
-    // bar's event and says only that it dropped something. Two names by
-    // turns: an event equal to the one before it is merged into it.
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing listens yet");
+    // Fill the watch's queue past its limit, so the kernel drops the bar's
+    // event and says only that it dropped something. Two names by turns: an
+    // event equal to the one before it is merged into it.
     let limit: usize = std::fs::read_to_string("/proc/sys/fs/inotify/max_queued_events")
         .expect("the queue limit reads")
         .trim()
@@ -1740,9 +1744,7 @@ fn a_replacement_lost_to_a_watch_overflow_gets_the_count() {
         let _ = std::fs::remove_file(name);
         std::fs::File::create(name).expect("an unrelated file");
     }
-    std::fs::remove_file(&socket).expect("the first socket unlinks");
     let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
-    answer_ok(&old);
     daemon_turns(&mut feed, &store, placed);
     assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
 }
@@ -1774,4 +1776,358 @@ fn a_bar_published_before_the_watch_is_armed_is_dialed() {
     feed.watch_for_absent_bar(&socket);
     daemon_turns(&mut feed, &store, placed);
     assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+#[test]
+fn a_bar_swapped_in_while_a_settled_push_waits_gets_the_count() {
+    // Nothing is owed, so no watch is armed: only the socket itself can say
+    // that the bar which answered is no longer the one published.
+    for moment in [
+        "before the answer",
+        "gone at the answer",
+        "in the layout read",
+    ] {
+        let (_dir, socket) = scratch_socket("swapped");
+        let old = UnixListener::bind(&socket).expect("the first bar binds");
+        let mut store = store();
+        let mut feed = Feed::for_test(socket.clone(), "", "");
+        feed.baseline(&store);
+        shown(&mut store, ":1.1", "a");
+        assert!(feed.sync(&store).is_none(), "the start never blocks");
+        assert!(feed.watch.is_none(), "{moment}: settled, so unwatched");
+        let publish = || {
+            let _ = std::fs::remove_file(&socket);
+            FakeBar::serve(socket.clone(), "{\"type\":\"ok\"}\n", 1)
+        };
+        let bar = match moment {
+            "before the answer" => {
+                let bar = publish();
+                answer_ok(&old);
+                bar
+            }
+            "gone at the answer" => {
+                std::fs::remove_file(&socket).expect("the first socket unlinks");
+                answer_ok(&old);
+                daemon_turns(&mut feed, &store, |feed| {
+                    feed.owed() && feed.watch.is_some() && feed.pending.is_none()
+                });
+                publish()
+            }
+            _ => {
+                let answered = answer_ok(&old);
+                daemon_turns(&mut feed, &store, |feed| {
+                    feed.pending.as_ref().is_some_and(|push| push.layout)
+                });
+                let bar = publish();
+                answered
+                    .shutdown(std::net::Shutdown::Both)
+                    .expect("the first bar closes");
+                bar
+            }
+        };
+        daemon_turns(&mut feed, &store, placed);
+        assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1, "{moment}");
+    }
+}
+
+#[test]
+fn a_bar_found_replaced_has_its_own_re_dials() {
+    // An earlier spell spent every re-dial before its bar came. A bar found
+    // to have replaced that one, by a later ask, is not owed less for it.
+    let (_dir, socket) = scratch_socket("ownredials");
+    stale_socket(&socket);
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(
+        feed.sync(&store).is_none(),
+        "a refused dial starts the grace"
+    );
+    daemon_turns(&mut feed, &store, |feed| {
+        feed.pending.is_none() && feed.redial.is_none()
+    });
+    std::fs::remove_file(&socket).expect("the stale socket unlinks");
+    let second = UnixListener::bind(&socket).expect("the second bar binds");
+    daemon_turns(&mut feed, &store, |feed| feed.pending.is_some());
+    answer_ok(&second)
+        .shutdown(std::net::Shutdown::Both)
+        .expect("the connection closes");
+    daemon_turns(&mut feed, &store, placed);
+    // A keyboard open asks the second bar, which is replaced before it says.
+    feed.ask_layout(&store);
+    let (asked, _) = second.accept().expect("the ask connected");
+    std::fs::remove_file(&socket).expect("the second socket unlinks");
+    let third = UnixListener::bind(&socket).expect("the third bar binds");
+    asked
+        .shutdown(std::net::Shutdown::Both)
+        .expect("the connection closes");
+    daemon_turns(&mut feed, &store, |feed| feed.redial.is_some());
+    daemon_turns(&mut feed, &store, |feed| feed.pending.is_some());
+    // The third bar drops the first attempt at it.
+    let (dropped, _) = third.accept().expect("the push connected");
+    dropped
+        .shutdown(std::net::Shutdown::Both)
+        .expect("the connection closes");
+    daemon_turns(&mut feed, &store, |feed| feed.redial.is_some());
+    daemon_turns(&mut feed, &store, |feed| feed.pending.is_some());
+    answer_ok(&third);
+    daemon_turns(&mut feed, &store, placed);
+}
+
+#[test]
+fn an_unrelated_file_dials_nothing_while_a_count_is_owed() {
+    // A bar that never answers, parked owed with a minimap mark it has not
+    // taken either: every dial at it shows up in its backlog.
+    let (dir, socket) = scratch_socket("flood");
+    let silent = UnixListener::bind(&socket).expect("the silent bar binds");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.push_deadline = Duration::from_millis(100);
+    feed.highlight(Some(12), Some(200));
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_none(), "the start never blocks");
+    drive(&mut feed, &store, Duration::from_secs(10));
+    assert!(feed.owed(), "parked owed");
+    silent.set_nonblocking(true).expect("nonblocking");
+    while silent.accept().is_ok() {}
+    std::fs::File::create(dir.path().join("other")).expect("an unrelated file");
+    wait_readable(&mut feed);
+    assert!(feed.service(&store, true).is_none());
+    assert_eq!(
+        silent.accept().map(drop).map_err(|error| error.kind()),
+        Err(std::io::ErrorKind::WouldBlock),
+        "no push and no mark for a file that is not the bar's socket"
+    );
+    assert!(feed.pending_poll().is_none());
+    assert!(feed.poll_timeout().is_none());
+}
+
+#[test]
+fn a_dangling_link_at_the_socket_path_is_looked_at_once() {
+    // Something is at the path and the dial finds nothing: the look behind a
+    // newly armed watch dials once more, and never again, or the loop spins.
+    let (dir, socket) = scratch_socket("dangling");
+    std::os::unix::fs::symlink(dir.path().join("nothing"), &socket).expect("the link");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing there to dial");
+    assert!(feed.poll_timeout().is_some(), "one look");
+    feed.service(&store, false);
+    assert!(feed.poll_timeout().is_none(), "then the watch alone");
+}
+
+#[test]
+fn a_recreated_runtime_dir_is_watched_again() {
+    let (dir, _) = scratch_socket("runtime");
+    let runtime = dir.path().join("runtime");
+    std::fs::create_dir(&runtime).expect("the runtime dir");
+    // The daemon's own control socket is bound in the runtime dir: the
+    // kernel keeps a removed directory alive for it, and the watch on that
+    // directory is never told anything again.
+    let _control = UnixListener::bind(runtime.join("scootnotify-test.sock")).expect("control");
+    let socket = runtime.join("scootbar-test.sock");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing listens yet");
+    std::fs::remove_dir_all(&runtime).expect("the runtime dir goes");
+    std::fs::create_dir(&runtime).expect("the runtime dir is back");
+    // Nothing wakes the daemon for this: the next change does.
+    shown(&mut store, ":1.2", "b");
+    assert!(feed.sync(&store).is_some(), "still nothing listens");
+    let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 2);
+}
+
+#[test]
+fn a_dialed_socket_is_replaced_only_once_its_file_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, socket) = scratch_socket("dialed");
+    let bar = UnixListener::bind(&socket).expect("the bar binds");
+    let (dialed, _client) = Dialed::dial(socket.clone(), |path| {
+        std::os::unix::net::UnixStream::connect(path).expect("a dial")
+    });
+    // Being dialed and accepted leaves the file alone: were it not so, every
+    // push would read as replaced and go out again.
+    bar.accept().expect("accepted");
+    assert!(!dialed.replaced());
+    // A new socket can reuse the old one's inode, so the change time counts.
+    // The kernel stamps it from a coarse clock: let that tick.
+    std::thread::sleep(Duration::from_millis(50));
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o700))
+        .expect("the mode changes");
+    assert!(dialed.replaced());
+}
+
+#[test]
+fn a_bar_published_while_dialing_reads_as_replaced() {
+    let (_dir, socket) = scratch_socket("whiledialing");
+    let _old = UnixListener::bind(&socket).expect("the first bar binds");
+    let (dialed, _) = Dialed::dial(socket.clone(), |path| {
+        let client = std::os::unix::net::UnixStream::connect(path).expect("a dial");
+        std::fs::remove_file(path).expect("the first socket unlinks");
+        (
+            client,
+            UnixListener::bind(path).expect("the second bar binds"),
+        )
+    });
+    assert!(dialed.replaced(), "the client is on the first bar");
+}
+
+/// Takes the one request waiting on `listener`, answers it `reply` and
+/// returns the connection.
+fn answer(listener: &UnixListener, reply: &str) -> std::os::unix::net::UnixStream {
+    let (stream, _) = listener.accept().expect("the request connected");
+    let mut line = String::new();
+    BufReader::new(&stream)
+        .read_line(&mut line)
+        .expect("the request reads");
+    (&stream)
+        .write_all(reply.as_bytes())
+        .expect("the answer goes out");
+    stream
+}
+
+fn a_bell() -> Vec<BellSpot> {
+    vec![BellSpot {
+        output: None,
+        origin: (0, 0),
+        size: None,
+        bar: (0, 0, 100, 30),
+        bell: (80, 0, 20, 30),
+    }]
+}
+
+#[test]
+fn a_bar_swapped_in_gets_the_count_whatever_the_old_one_answers() {
+    // Each of these settles a push. None of them settles it for the bar that
+    // has taken the answering one's place.
+    let replies = [
+        "{\"type\":\"ok\"}\n",
+        "{\"type\":\"error\",\"message\":\"module `notifications` is not placed\"}\n",
+        "{\"type\":\"error\",\"message\":\"boom\"}\n",
+    ];
+    for reply in replies {
+        let (_dir, socket) = scratch_socket("anyreply");
+        let old = UnixListener::bind(&socket).expect("the first bar binds");
+        let mut store = store();
+        let mut feed = Feed::for_test(socket.clone(), "", "");
+        feed.baseline(&store);
+        shown(&mut store, ":1.1", "a");
+        assert!(feed.sync(&store).is_none(), "the start never blocks");
+        feed.set_bells(a_bell());
+        std::fs::remove_file(&socket).expect("the first socket unlinks");
+        let bar = FakeBar::serve(socket, "{\"type\":\"ok\"}\n", 1);
+        // Held open: the first bar says nothing more, so nothing but its one
+        // answer can show that it was replaced.
+        let _answered = answer(&old, reply);
+        daemon_turns(&mut feed, &store, |feed| {
+            feed.pending.as_ref().is_none_or(|push| push.layout)
+        });
+        assert!(feed.redial.is_some(), "still owed, at once: {reply}");
+        assert!(feed.bells().0.is_empty(), "the old bell is gone: {reply}");
+        daemon_turns(&mut feed, &store, placed);
+        assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1, "{reply}");
+    }
+}
+
+#[test]
+fn a_replaced_bar_is_not_believed_about_its_bell() {
+    let (_dir, socket) = scratch_socket("oldbell");
+    let old = UnixListener::bind(&socket).expect("the first bar binds");
+    let store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.baseline(&store);
+    feed.ask_layout(&store);
+    feed.set_bells(a_bell());
+    std::fs::remove_file(&socket).expect("the first socket unlinks");
+    let _new = UnixListener::bind(&socket).expect("the second bar binds");
+    let _answered = answer(&old, &format!("{LAYOUT_REPLY}\n"));
+    daemon_turns(&mut feed, &store, |feed| feed.pending.is_none());
+    assert!(
+        feed.bells().0.is_empty(),
+        "neither the old bell nor its answer"
+    );
+    assert!(feed.owed(), "the new bar is owed the count");
+}
+
+#[test]
+fn a_bar_swapped_in_behind_a_link_gets_the_count() {
+    // The path is a link: what counts is the socket it leads to.
+    let (dir, socket) = scratch_socket("linked");
+    let real = dir.path().join("real.sock");
+    std::os::unix::fs::symlink(&real, &socket).expect("the link");
+    let old = UnixListener::bind(&real).expect("the first bar binds");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket, "", "");
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_none(), "the start never blocks");
+    std::fs::remove_file(&real).expect("the first socket unlinks");
+    let bar = FakeBar::serve(real, "{\"type\":\"ok\"}\n", 1);
+    answer_ok(&old);
+    daemon_turns(&mut feed, &store, placed);
+    assert_eq!(bar.requests_until(1)[0]["value"]["count"], 1);
+}
+
+#[test]
+fn a_wanted_mark_goes_when_the_bar_appears_without_waiting_for_the_push() {
+    // The bar is back and slow to answer the count: the mark does not wait
+    // for that answer.
+    let (_dir, socket) = scratch_socket("earlymark");
+    let mut store = store();
+    let mut feed = Feed::for_test(socket.clone(), "", "");
+    feed.highlight(Some(12), Some(200));
+    feed.baseline(&store);
+    shown(&mut store, ":1.1", "a");
+    assert!(feed.sync(&store).is_some(), "nothing listens yet");
+    let bar = UnixListener::bind(&socket).expect("the bar binds");
+    wait_readable(&mut feed);
+    assert!(feed.service(&store, true).is_none());
+    bar.set_nonblocking(true).expect("nonblocking");
+    let mut requests = Vec::new();
+    while let Ok((stream, _)) = bar.accept() {
+        stream.set_nonblocking(false).expect("blocking");
+        let mut line = String::new();
+        BufReader::new(&stream)
+            .read_line(&mut line)
+            .expect("a line");
+        let request: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        requests.push(request["type"].clone());
+    }
+    assert_eq!(requests, ["set", "highlight-window"]);
+}
+
+#[test]
+fn a_bar_that_takes_no_count_is_still_sent_the_mark_again() {
+    // It answered, so it is up: a mark that went to an earlier bar goes again.
+    let replies = [
+        "{\"type\":\"error\",\"message\":\"module `notifications` is not placed\"}\n",
+        "{\"type\":\"error\",\"message\":\"boom\"}\n",
+    ];
+    for reply in replies {
+        let (_dir, socket) = scratch_socket("remark");
+        let bar = UnixListener::bind(&socket).expect("the bar binds");
+        let mut store = store();
+        let mut feed = Feed::for_test(socket, "", "");
+        feed.highlight(Some(12), Some(200));
+        let _first_mark = bar.accept().expect("the mark connected");
+        feed.baseline(&store);
+        shown(&mut store, ":1.1", "a");
+        assert!(feed.sync(&store).is_none(), "the start never blocks");
+        let _answered = answer(&bar, reply);
+        daemon_turns(&mut feed, &store, placed);
+        bar.set_nonblocking(true).expect("nonblocking");
+        let (mark, _) = bar.accept().expect("the mark goes again");
+        mark.set_nonblocking(false).expect("blocking");
+        let mut line = String::new();
+        BufReader::new(&mark).read_line(&mut line).expect("a line");
+        assert!(line.contains("highlight-window"), "{reply}: {line}");
+    }
 }

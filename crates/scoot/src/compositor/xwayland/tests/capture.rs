@@ -14,7 +14,7 @@
 
 use scoot_core::OutputId;
 
-use super::live::{BLUE, BLUE_BGRA, CANVAS, RED, RED_BGRA, live, live_on};
+use super::live::{BLUE, BLUE_BGRA, CANVAS, RED, RED_BGRA, live, live_on, override_redirect_drawn};
 use super::peer::{Ack, CaptureStep, Step};
 use super::x11::{Props, eventually};
 use crate::compositor::test_support::contains;
@@ -30,11 +30,7 @@ fn map_window_and_menu(live: &mut super::live::Live, menu_x: i16) {
     menu.override_redirect = true;
     let menu = live.x.map(&menu);
     eventually(&mut live.fixture, "the menu drawn", |fixture| {
-        fixture
-            .state
-            .x11_unmanaged
-            .iter()
-            .any(|known| known.window_id() == menu && known.wl_surface().is_some())
+        override_redirect_drawn(&fixture.state, menu)
     });
     live.drain();
 }
