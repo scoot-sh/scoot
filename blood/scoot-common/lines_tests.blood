@@ -1,4 +1,4 @@
-namespace ipc
+namespace common.lines
 
 test "however a stream is cut, its lines are the same" {
     let pieces = ["\n", "a", "bc", "\n\n", "longer than one read\n", ""]
@@ -6,7 +6,7 @@ test "however a stream is cut, its lines are the same" {
         let stream: Vec<u8> = []
         for _ in 0..t.pick(9) { stream.push_str(pieces[t.pick(pieces.len())]) }
         let whole = std.text.from_utf8_lossy(stream)
-        let l = Lines {}
+        let l = Lines.new(1000)
         let got = ""
         let at: u64 = 0
         while at < stream.len() {
@@ -30,7 +30,7 @@ fn pass(mut l: Lines, bytes: [u8]) -> u64 {
 }
 
 test "warm lines take no memory" {
-    let l = Lines {}
+    let l = Lines.new(1000)
     let line = b"{\"type\":\"workspaces\",\"output\":1,\"name\":\"DP-1\",\"active\":0,\"counts\":[1]}\nand a half"
     // Until it holds a line and the half before it.
     for _ in 0..3 {
@@ -38,4 +38,10 @@ test "warm lines take no memory" {
         while l.next() is .Some(_) {}
     }
     assert pass(mut l, line) == line.len() - 1
+}
+
+test "a line longer than all reason is refused, however it comes" {
+    let l = Lines.new(8)
+    assert l.feed(b"1234567") && !l.feed(b"89")
+    assert l.feed(b"\n") && l.next() is .Some(_) && l.feed(b"12345678") && !l.feed(b"9")
 }

@@ -13,10 +13,6 @@ test "a number has no exponent and no idle zero" {
     assert plain(-1.5e-7) == "-0.00000015"
 }
 
-test "a slip of the pen is seen through, a guess is not made" {
-    let names: [str; 3] = ["daemon", "query", "version"]
-    assert suggest("qurey", names) == .Some("query") && suggest("deamon", names) == .Some("daemon")
-    assert suggest("versoin", names) == .Some("version")
-    assert suggest("--bogus", names) == .None && suggest("query", names) == .None
-    assert distance("kitten", "sitting") == 3 && distance("", "abc") == 3 && distance("abc", "") == 3
+test "text from outside shows what a terminal would act on, and what nobody sees" {
+    for (text, want) in [("plain é", "plain é"), ("a\nb\rc\td\0", "a\\nb\\rc\\td\\0"), ("\"'\\", "\\\"\\'\\\\"), ("\x1b[31m\x01\x7f\u{85}", "\\u{1b}[31m\\u{1}\\u{7f}\\u{85}"), ("a\u{202e}b\u{200b}", "a\\u{202e}b\\u{200b}")] { assert escaped(text) == want }
 }

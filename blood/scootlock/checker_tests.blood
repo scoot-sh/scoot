@@ -27,11 +27,11 @@ priv fn await_word(mut c: Checker) -> Option<Said> needs { std.os.Libc, scootkit
 }
 
 test "a checker that dies is gone, never a yes" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
         let c = script("exit 0")
         assert c.start() == ""
         assert await_word(mut c) is .Some(.Broken(_)) && c.socket == -1
-        let line = scootui.line.Line.plain(20)
+        let line = secret.line.Line.plain(20)
         let _ = line.insert(b"made up")
         assert !c.ask(mut line) && line.is_empty()
         // Killed with an answer due.
@@ -50,11 +50,11 @@ test "a checker that dies is gone, never a yes" {
 }
 
 test "the password reaches the checker, whole and once" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
         // Says yes to the right packet only; it speaks through its input.
         let c = script("got=$$(dd bs=2000 count=1 2>/dev/null); if [ \"$$got\" = 'Pmade up' ]; then printf Y >&0; else printf N >&0; fi; sleep 5")
         assert c.start() == ""
-        let line = scootui.line.Line.plain(20)
+        let line = secret.line.Line.plain(20)
         let _ = line.insert(b"made up")
         assert c.ask(mut line)
         // One question at a time.

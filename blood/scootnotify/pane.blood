@@ -90,24 +90,24 @@ pub fn Screen.dress_center(mut s: Screen) {
     s.pane.stale = true
 }
 
-pub fn Screen.close_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+pub fn Screen.close_center(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if s.pane.surface == 0 { return }
     s.sh.close(s.pane.surface)
     s.gone_center()
 }
 
-priv fn Screen.drop_veil(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.drop_veil(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let old = std.mem.replace(mut s.pane.veil, scootui.draw.layer.blank(0, 0))
     scootui.draw.release.layer(move old)
 }
 
-priv fn Screen.drop_whole(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.drop_whole(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let old = std.mem.replace(mut s.pane.whole, scootui.draw.layer.blank(0, 0))
     scootui.draw.release.layer(move old)
 }
 
 /// The surface is gone: gives the memory back.
-priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.pane.surface = 0
     s.pane.view.drawer.shut()
     s.pane.view.glide.stop()
@@ -126,7 +126,7 @@ priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, scootui.line
 
 /// Opens it, or closes it. A click on the bell first closes it by taking the
 /// keyboard: then it stays closed.
-pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if s.pane.surface != 0 {
         s.close_center()
         return ""
@@ -136,7 +136,7 @@ pub fn Screen.toggle_center(mut s: Screen, ask: CenterAsk, now: u64) -> str need
     if recent { "" } else { s.open_center(ask) }
 }
 
-priv fn Screen.drop_center(mut s: Screen, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.drop_center(mut s: Screen, now: u64) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.pane.dropped = .Some(now)
     s.close_center()
 }
@@ -187,7 +187,7 @@ pub fn Screen.set_bells(mut s: Screen, bells: [BellSpot]) {
 }
 
 /// Takes in news of the center's surface. True if it is of nobody else's.
-pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     let id = s.pane.surface
     if id == 0 { return false }
     match news {
@@ -405,7 +405,7 @@ priv fn Pane.enters(mut p: Pane, now: u64) -> (i64, u32) {
 }
 
 /// Draws what is due, if the compositor is ready for it.
-pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { scootui.shell.Lost } {
     let id = s.pane.surface
     if id == 0 || s.pane.probing || s.pane.place.width == 0 { return }
     if s.pane.waits is .Some(until) { if now < until { return } }
@@ -450,7 +450,7 @@ pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Li
 }
 
 /// Paints `area` of the surface: on it, or into the picture that is kept.
-priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: Lens, now: u64) needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: Lens, now: u64) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.stand_center()
     let window = s.pane.view.drawer.panel.window
     let edges: [i64; 2] = [lens.row(window.y), lens.row(window.bottom())]

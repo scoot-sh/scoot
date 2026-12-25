@@ -109,7 +109,7 @@ priv fn lay_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 test "a surface that grows has more read, and one that shrinks nothing" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
         std.r#test.with_temp_dir("frost") { root =>
             let f = Frost.none()
             f.runtime = root.clone()
@@ -144,7 +144,7 @@ test "a surface that grows has more read, and one that shrinks nothing" {
 }
 
 test "a wallpaper that comes, changes and goes is seen, and held only while it is needed" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
         std.r#test.with_temp_dir("frost") { root =>
             let f = Frost.none()
             f.runtime = root.clone()

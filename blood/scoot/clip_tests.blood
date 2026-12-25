@@ -121,6 +121,35 @@ test "a clipboard manager sees and sets both selections from the back" {
     assert d.w.clients[0].failed
 }
 
+test "each protocol's words reach the selection they name" {
+    let d = desk()
+    let (old, primary) = (d.guests[0].fresh(), d.guests[1].fresh())
+    scoot.ask.zwlr_data_control_manager_v1_get_data_device(mut d.guests[0].out, OLD_MANAGER, old, SEAT)
+    d.guests[0].say(mut d.w)
+    let new = d.guests[0].fresh()
+    scoot.ask.ext_data_control_manager_v1_get_data_device(mut d.guests[0].out, MANAGER, new, SEAT)
+    scoot.ask.zwp_primary_selection_device_manager_v1_get_device(mut d.guests[1].out, PRIMARY, primary, SEAT)
+    assert d.go() == ""
+    for step: u64 in 0..5 {
+        let (i, s): (u64, u32) = if step == 4 { (1, d.guests[1].fresh()) } else { (0, d.guests[0].fresh()) }
+        if step < 2 { scoot.ask.zwlr_data_control_manager_v1_create_data_source(mut d.guests[0].out, OLD_MANAGER, s) }
+        else if step < 4 { scoot.ask.ext_data_control_manager_v1_create_data_source(mut d.guests[0].out, MANAGER, s) }
+        else { scoot.ask.zwp_primary_selection_device_manager_v1_create_source(mut d.guests[1].out, PRIMARY, s) }
+        d.guests[i].say(mut d.w)
+        let before = (d.w.picks[0], d.w.picks[1])
+        match step {
+            0 => scoot.ask.zwlr_data_control_device_v1_set_selection(mut d.guests[0].out, old, s)
+            1 => scoot.ask.zwlr_data_control_device_v1_set_primary_selection(mut d.guests[0].out, old, s)
+            2 => scoot.ask.ext_data_control_device_v1_set_selection(mut d.guests[0].out, new, s)
+            3 => scoot.ask.ext_data_control_device_v1_set_primary_selection(mut d.guests[0].out, new, s)
+            _ => scoot.ask.zwp_primary_selection_device_v1_set_selection(mut d.guests[1].out, primary, s, 1)
+        }
+        assert d.go() == "" && !d.w.clients[0].failed && !d.w.clients[1].failed
+        assert (before.0 != d.w.picks[0]) == (step == 0 || step == 2)
+        assert (before.1 != d.w.picks[1]) == (step == 1 || step > 2)
+    }
+}
+
 test "the first version of the old protocol knows no primary selection" { assert !hears(.ZwlrDataControlDeviceV1, 1, 1) && hears(.ZwlrDataControlDeviceV1, 2, 1) && hears(.ZwlrDataControlDeviceV1, 1, 0) }
 
 test "a client that does not read is told only of the last copy" {

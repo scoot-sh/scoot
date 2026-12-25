@@ -4,7 +4,7 @@ namespace lock_probe
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let args = std.os.args()
-    provide { scootkit.sys.Sys, dbus.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, secret.person.Calls, secret.line.Pages, scootui.keyboard.Xkb } {
         if args.len() == 1 && args[0] == scootlock.stage.NAME { return scootlock.stage.run() }
         if args.len() == 1 && args[0] == "check" { return check() }
         match scootlock.cli.parse(args) {
@@ -18,8 +18,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     }
 }
 
-priv fn check() -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages } {
-    let j = scootlock.judge.Judge.new()
+priv fn check() -> u8 needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages } {
+    let j = secret.judge.Judge.new()
     while j.next() {
         let secret = std.text.from_utf8_lossy(j.password())
         match secret {

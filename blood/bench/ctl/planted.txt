@@ -23,12 +23,12 @@ scoot-ipc/codec.blood	max_depth: 127	max_depth: 128
 scoot-ipc/codec.blood	max_depth: 127	max_depth: 126
 scoot-ipc/codec.blood	while from > 0 && line[from] & 0xc0 == 0x80 { from -= 1 }	
 scoot-ipc/codec.blood	surrogates: .Reject	surrogates: .Replace
-scoot-ipc/help.blood	if !(least is .Some(l) && l <= d) {	if !(least is .Some(l) && l < d) {
-scoot-ipc/help.blood	longest / 4 + 1, 3)	longest / 3 + 1, 3)
-scoot-ipc/help.blood	d < longest { .Some	true { .Some
-scoot-ipc/lines.blood	        l.seen -= l.from\n	
-scoot-ipc/lines.blood	    l.seen = l.from\n    .Some(line)	    .Some(line)
-scoot-ipc/lines.blood	if l.from == l.have.len() { return .None }	
+scoot-common/words.blood	if d < least {	if d <= least {
+scoot-common/words.blood	longest / 4 + 1, 3)	longest / 3 + 1, 3)
+scoot-common/words.blood	least < longest { .Some	true { .Some
+scoot-common/lines.blood	        l.seen -= l.from\n	
+scoot-common/lines.blood	    l.seen = l.from\n    .Some(line)	    .Some(line)
+scoot-common/lines.blood	if l.from == l.have.len() { return .None }	
 scoot-ipc/client.blood	path.len() >= 108	path.len() >= 107
 scoot-ipc/client.blood	MSG_NOSIGNAL | MSG_DONTWAIT	MSG_DONTWAIT
 scoot-ipc/client.blood	MSG_NOSIGNAL | MSG_DONTWAIT	MSG_NOSIGNAL
@@ -64,7 +64,7 @@ scootctl/locking.blood	&& locked { .Locked }	{ .Locked }
 scootctl/request_docs.blood	screenshot	screenshoot
 scootctl/action_docs.blood	column	colum
 scootctl/look_text.blood	--trust	--trst
-scoot-ipc/lines.blood	if rest + bytes.len() > MAX_LINE	if rest + bytes.len() > 100_000
+scoot-common/lines.blood	if rest + bytes.len() > l.max	if rest + bytes.len() > 100_000
 scoot-ipc/derive.blood	if big && out.len() > 0 { out.push_byte('_') }	if big { out.push_byte('_') }
 scoot-ipc/derive.blood	!std.meta.attr_bool(f.attrs, "null")?	true
 scoot-ipc/derive.blood	} else { std.meta.attr_bool(f.attrs, "omit_empty")? }	} else { false }

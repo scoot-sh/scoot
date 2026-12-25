@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 # Plants the bugs of planted.txt one at a time in a copy of the workspace and
-# runs the tests of scoot-ipc and scootctl: each bug must make one fail.
+# runs the tests of the packages below: each bug must make one fail.
 # A line there is a file, the text and what to put in its place, between tabs.
 #
 # With $PLANTED (another list) and $TESTS (packages) it does so for those.
@@ -28,7 +28,7 @@ $last = @bugs if !$last || $last > @bugs;
 
 # A busy machine makes a slow test fail, which is no catch: give it longer.
 my $seconds = $ENV{TEST_SECONDS} // 10;
-my $packages = $ENV{TESTS} // 'scoot-ipc scootctl scoot-look';
+my $packages = $ENV{TESTS} // 'scoot-common scoot-ipc scootctl scoot-look';
 
 sub slurp { open(my $f, '<:raw', $_[0]) or die "$_[0]: $!"; local $/; return <$f> }
 sub spit { open(my $f, '>:raw', $_[0]) or die $!; print $f $_[1]; close $f }

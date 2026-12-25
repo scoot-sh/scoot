@@ -148,7 +148,7 @@ fn Stage.line(mut s: Stage, w: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fai
             s.card.state = state(w[1])
             s.card.elapsed_ms = number(w[2]).to_u64()
         }
-        "mask" => s.card.mask = scootui.line.Mask { chars: number(w[1]).to_u64(), caret: number(w[2]).to_u64(), all: w[3] == "1" }
+        "mask" => s.card.mask = secret.line.Mask { chars: number(w[1]).to_u64(), caret: number(w[2]).to_u64(), all: w[3] == "1" }
         "caps" => s.card.caps_lock = w[1] == "1"
         "layout" => s.card.layout = if w[1] == "-" { "" } else { w[1].clone() }
         "row" => s.card.row = row(w)
@@ -187,7 +187,7 @@ fn run(args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails 
         font: "-",
         picture: .None,
         clock: scootui.draw.clock.Clock.new(),
-        card: scootui.draw.card.Card { name: "steve", state: .Idle, mask: scootui.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
+        card: scootui.draw.card.Card { name: "steve", state: .Idle, mask: secret.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
         has_card: true,
         screens: [],
         out: [],

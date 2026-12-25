@@ -5,18 +5,16 @@ priv const HINT_USERNAME: str = "Type your username to sign in"
 priv const HINT_BACK: str = "Press Escape to use another username"
 /// How long the hint about the layout stands.
 priv const HINT_MS: u64 = 4000
-/// Rows of the ground made at a time.
-priv const ROWS: i64 = 64
 
 /// The output with the card: the one the settings name, then the keyboard's, then
 /// the first.
 fn Greeter.holder(g: Greeter) -> u32 {
     let (focused, first): (u32, u32) = (0, 0)
     for c in g.covers {
-        if c.output == g.focus { focused = c.output }
-        if g.shell.size(c.surface) is .None { continue }
-        if g.settings.output != "" && g.shell.outputs.any({ o => o.id == c.output && o.name == g.settings.output }) { return c.output }
-        if first == 0 { first = c.output }
+        if c.on.output == g.focus { focused = c.on.output }
+        if g.shell.size(c.on.surface) is .None { continue }
+        if g.settings.output != "" && g.shell.outputs.any({ o => o.id == c.on.output && o.name == g.settings.output }) { return c.on.output }
+        if first == 0 { first = c.on.output }
     }
     if focused != 0 { focused } else { first }
 }
@@ -27,10 +25,10 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
     let sizes: Vec<(i64, i64)> = []
     let waits = false
     for c in g.covers {
-        let .Some(s) = g.shell.size(c.surface) else { continue }
+        let .Some(s) = g.shell.size(c.on.surface) else { continue }
         if sizes.contains((s.width, s.height)) { continue }
         sizes.push((s.width, s.height))
-        if c.seen && c.screen is .Some(_) && g.wall(s.width, s.height) is .None { waits = true }
+        if c.seen && c.on.screen is .Some(_) && g.wall(s.width, s.height) is .None { waits = true }
     }
     if !waits { return }
     let path = g.settings.wallpaper.clone()
@@ -51,7 +49,7 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
         if g.trouble == "" { g.trouble = troubled("the wallpaper: ${path}: ${why}") }
         return g.recard()
     }
-    for v in mut g.covers { v.screen = .None }
+    for v in mut g.covers { v.on.screen = .None }
 }
 
 priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
@@ -60,11 +58,11 @@ priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.wal
 fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
     for i in 0..g.covers.len() {
-        if g.covers[i].screen is .None { g.fit(i) }
-        if g.covers[i].owes.card { owed = true }
+        if g.covers[i].on.screen is .None { g.fit(i) }
+        if g.covers[i].on.owes.card { owed = true }
     }
     let holder = g.holder()
-    let with_card = g.covers.find_index(|v| v.output == holder)
+    let with_card = g.covers.find_index(|v| v.on.output == holder)
     if with_card is .Some(i) { g.trim_onto(i) }
     if owed {
         g.compose(now / MILLI)
@@ -72,8 +70,13 @@ fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, st
         if with_card is .Some(i) && g.trim.moved { g.trim_onto(i); g.compose(now / MILLI) }
     }
     for i in 0..g.covers.len() {
-        for p: u64 in 0..2 { g.present_part(i, p, holder == g.covers[i].output, now)? }
-        if g.covers[i].whole { g.present_ground(i)? }
+        let card: Option<view scootui.draw.card.Card> = if holder == g.covers[i].on.output { .Some(g.card) } else { .None }
+        if g.covers[i].on.present(mut g.shell, mut g.kit, g.clock, card, now / MILLI)? is .Some(ms) {
+            let at = now + ms * MILLI
+            // The hint about the layout may go sooner than anything moves.
+            g.turn.wake(.Paint, if g.card.hint != "" { std.num.min(at, g.hint_ends * MILLI) } else { at })
+        }
+        if g.covers[i].on.whole { g.present_ground(i)? }
     }
     if with_card is .Some(i) { g.trim_up(i)? }
 }
@@ -131,75 +134,24 @@ priv fn Greeter.put_face_on(mut g: Greeter) {
     g.faced = whose
     g.kit.avatar = if g.is_first() && g.face is .Some(a) { a.clone() } else { scootui.draw.avatar.Avatar.new(g.flow.title(), "") }
     for i in 0..g.covers.len() {
-        if g.covers[i].screen.take() is .Some(screen) {
+        if g.covers[i].on.screen.take() is .Some(screen) {
             screen.meet(g.kit)
-            g.covers[i].screen = .Some(move screen)
+            g.covers[i].on.screen = .Some(move screen)
         }
     }
 }
 
 /// Lays output `i` out for its size, if it has one.
 priv fn Greeter.fit(mut g: Greeter, i: u64) {
-    let .Some(size) = g.shell.size(g.covers[i].surface) else { return }
+    let .Some(size) = g.shell.size(g.covers[i].on.surface) else { return }
     let scale = size.scale120 / 120
     let (place, drawn) = scootui.draw.place.Place.fitted(size.width, size.height, scale, g.settings.text_scale.to_f32(), g.kit.look.side)
     let screen = if g.wall(size.width, size.height) is .Some(w) { scootui.draw.screen.Screen.on(move place, scale, drawn, mut g.kit, g.walls[w].picture) } else { scootui.draw.screen.Screen.on(move place, scale, drawn, mut g.kit, .None) }
-    for p: u64 in 0..2 {
-        g.shell.place(g.covers[i].parts[p], screen.bands[p].rect, scale)
-        g.covers[i].unshown[p] = scootui.draw.geom.Rect { x: 0, y: 0, w: screen.bands[p].rect.w, h: screen.bands[p].rect.h }
-    }
-    g.covers[i].screen = .Some(move screen)
-    if g.trim.parent == g.covers[i].surface { g.trim.moved = true }
-    g.covers[i].whole = true
-    g.covers[i].owes = scootui.draw.screen.Owes { clock: true, card: true }
+    g.covers[i].on.lay(mut g.shell, move screen, scale)
+    if g.trim.parent == g.covers[i].on.surface { g.trim.moved = true }
 }
 
-priv fn Greeter.present_part(mut g: Greeter, i: u64, p: u64, has_card: bool, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
-    let part = g.covers[i].parts[p]
-    if !g.shell.may(part) { return }
-    let .Some(screen) = g.covers[i].screen.take() else { return }
-    let owes = g.covers[i].owes
-    let holds = screen.bands[p].holds
-    if owes.clock && holds.clock || owes.card && holds.card {
-        let card: Option<view scootui.draw.card.Card> = if has_card { .Some(g.card) } else { .None }
-        let painted = screen.paint(p, owes, mut g.kit, g.clock, card, now / MILLI)
-        g.covers[i].unshown[p] = g.covers[i].unshown[p].union(painted.damage)
-        if holds.clock { g.covers[i].owes.clock = false }
-        if holds.card { g.covers[i].owes.card = false }
-        if painted.wake is .Some(ms) {
-            let at = now + std.num.max(ms, 1) * MILLI
-            // The hint about the layout may go sooner than anything moves.
-            g.turn.wake(.Paint, if g.card.hint != "" { std.num.min(at, g.hint_ends * MILLI) } else { at })
-        }
-    }
-    let changed = g.covers[i].unshown[p]
-    if !changed.is_empty() {
-        if g.shell.open(part, changed, false)? is .Some(r) {
-            let across = screen.bands[p].rect.w
-            g.shell.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
-            g.shell.show(part)
-            g.covers[i].unshown[p] = scootui.draw.geom.NONE
-        }
-    }
-    g.covers[i].screen = .Some(move screen)
-}
-
-/// Draws the ground, in strips straight into the compositor's memory.
 priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
-    let surface = g.covers[i].surface
-    let .Some(size) = g.shell.size(surface) else { return }
-    if g.shell.open(surface, scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }, true)? is .None { return }
-    let wall = g.wall(size.width, size.height)
-    if g.covers[i].screen is .Some(screen) {
-        let y: i64 = 0
-        while y < size.height {
-            let to = std.num.min(y + ROWS, size.height)
-            g.strip.clear()
-            if wall is .Some(w) { screen.strip(g.walls[w].picture, y, to, mut g.strip) } else { screen.strip(.None, y, to, mut g.strip) }
-            g.shell.put(surface, scootui.draw.geom.Rect { x: 0, y, w: size.width, h: to - y }, g.strip, 0, (size.width * 4).to_u64())
-            y = to
-        }
-    }
-    g.shell.show(surface)
-    g.covers[i].whole = false
+    let .Some(size) = g.shell.size(g.covers[i].on.surface) else { return }
+    if g.wall(size.width, size.height) is .Some(w) { g.covers[i].on.ground(mut g.shell, g.walls[w].picture, mut g.strip)? } else { g.covers[i].on.ground(mut g.shell, .None, mut g.strip)? }
 }

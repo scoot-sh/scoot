@@ -50,12 +50,12 @@ priv fn unexpected(command: str, what: str) -> Refused { refuse("unexpected argu
 
 /// A word `command` has no use for, with the one that may have been meant.
 fn stray(command: str, what: str, known: [str]) -> Refused {
-    if scootkit.words.suggest(what, known) is .Some(s) { return refuse("unexpected `${what}` for `${command}` (did you mean `${s}`? see `scootbg ${command} --help`)") }
+    if common.words.suggest(what, known) is .Some(s) { return refuse("unexpected `${what}` for `${command}` (did you mean `${s}`? see `scootbg ${command} --help`)") }
     unexpected(command, what)
 }
 
 priv fn unknown(command: str, what: str, known: [str]) -> Refused {
-    if scootkit.words.suggest(what, known) is .Some(s) { return refuse("unexpected `${what}` for `${command}` (did you mean `${s}`? see `scootbg --help`)") }
+    if common.words.suggest(what, known) is .Some(s) { return refuse("unexpected `${what}` for `${command}` (did you mean `${s}`? see `scootbg --help`)") }
     refuse("unknown command `${what}` (try --help)")
 }
 

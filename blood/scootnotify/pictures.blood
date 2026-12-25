@@ -65,7 +65,7 @@ priv fn is_awaited(cards: [Art], groups: [Emblem], number: u64) -> bool { cards.
 priv fn keep_awaited(mut f: Finder, cards: [Art], groups: [Emblem]) { f.keep({ n => is_awaited(cards, groups, n) }) }
 
 /// Has the reader go on.
-pub fn Screen.ask_reader(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.ask_reader(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     keep_awaited(mut s.reader.finder, s.scene.art, s.pane.view.emblems)
     let lost: Vec<u64> = []
     let said = s.reader.pump(s.closet.look.icons, now, mut lost)
@@ -74,21 +74,21 @@ pub fn Screen.ask_reader(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.F
 }
 
 /// Puts up the pictures that came.
-pub fn Screen.hear_reader(mut s: Screen) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.hear_reader(mut s: Screen) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     let came: Vec<(u64, Option<scootui.draw.layer.Picture>)> = []
     s.reader.hear(mut came)
     for (n, p) in move came { s.hang(n, move p) }
 }
 
 /// Lets the reader go; it is started again for the next picture.
-pub fn Screen.rest_reader(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Fs, scootui.line.Pages } {
+pub fn Screen.rest_reader(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Fs, secret.line.Pages } {
     let lost: Vec<u64> = []
     s.reader.leave(mut lost)
     for n in lost { s.hang(n, .None) }
 }
 
 /// Picture `number` is `p`: has what waited for it drawn anew.
-priv fn Screen.hang(mut s: Screen, number: u64, move p: Option<scootui.draw.layer.Picture>) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.hang(mut s: Screen, number: u64, move p: Option<scootui.draw.layer.Picture>) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     for i in 0..s.scene.art.len() {
         let id = s.scene.art[i].id
         if s.scene.art[i].tile_by.awaits == number {

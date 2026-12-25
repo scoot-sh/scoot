@@ -326,29 +326,6 @@ priv fn quiet_hours(from: Option<str>, to: Option<str>) -> Option<Hours> fails {
 }
 
 priv fn time(key: str, value: str) -> i64 fails { Refused } {
-    if minutes(value) is .Some(m) { return m }
-    refuse("${key} is `${escaped(value)}`: it takes a 24-hour time, HH:MM (00:00 to 23:59)")?
+    if common.words.minutes(value) is .Some(m) { return m.to_i64() }
+    refuse("${key} is `${scootkit.words.escaped(value)}`: it takes a 24-hour time, HH:MM (00:00 to 23:59)")?
 }
-
-/// Text from outside, safe to print: controls, quotes and backslashes show as
-/// escapes.
-pub fn escaped(text: [u8]) -> str {
-    let out: Vec<u8> = []
-    let at: u64 = 0
-    while at < text.len() {
-        let c = scootkit.text.next_char(text, mut at)
-        if c == 10 { out.push_str("\\n") } else if c == 13 { out.push_str("\\r") } else if c == 9 { out.push_str("\\t") } else if c == 0 { out.push_str("\\0") }
-        else if c < 0x20 || c >= 0x7f && c < 0xa0 {
-            out.push_str("\\u{")
-            if c >= 16 { out.push_byte(hex(c / 16)) }
-            out.push_byte(hex(c % 16))
-            out.push_byte('}')
-        } else {
-            if c == '"' || c == '\'' || c == '\\' { out.push_byte('\\') }
-            scootkit.text.push_char(mut out, c)
-        }
-    }
-    std.text.from_utf8_lossy(out)
-}
-
-priv fn hex(n: u32) -> u8 { if n < 10 { '0' + n.to_u8() } else { 'a' + n.to_u8() - 10 } }

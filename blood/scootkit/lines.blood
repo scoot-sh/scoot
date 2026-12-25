@@ -8,10 +8,7 @@ const MAX_LINE: u64 = 16_777_216
 pub struct Lines {
     /// -1 when there is no connection.
     pub fd: i32 = -1
-    priv have: Vec<u8> = []
-    /// Where the next line starts, and how far no line's end was found.
-    priv at: u64 = 0
-    priv seen: u64 = 0
+    priv have: common.lines.Lines = common.lines.Lines.new(MAX_LINE)
     priv out: Vec<u8> = []
 }
 
@@ -27,10 +24,8 @@ pub fn Lines.dial(mut l: Lines, path: str) -> bool needs { std.os.Libc } {
 pub fn Lines.close(mut l: Lines) needs { std.os.Libc } {
     if l.fd >= 0 { std.os.close_quiet(std.os.from_raw(l.fd)) }
     l.fd = -1
-    l.have.clear()
+    l.have = common.lines.Lines.new(MAX_LINE)
     l.out.clear()
-    l.at = 0
-    l.seen = 0
 }
 
 /// Puts `line`, which ends in a newline, in what `flush` sends.
@@ -53,33 +48,20 @@ pub fn Lines.flush(mut l: Lines) -> bool needs { scootkit.sys.Sys } {
     true
 }
 
-/// Reads once, when there is something; false if the other side is gone. Take
-/// every `next` first.
+/// Reads once, when there is something; false if the other side is gone, or
+/// sends a line without end.
 pub fn Lines.fill(mut l: Lines) -> bool needs { std.os.Libc } {
-    let rest = l.have.len() - l.at
-    l.have.copy_within(0, l.at, rest)
-    l.have.truncate(rest)
-    l.seen -= l.at
-    l.at = 0
     let chunk: [u8; 4096] = [0; 4096]
     let got: i64 = try { std.os.Libc.read(l.fd, mut chunk)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
     if got == 0 - std.os.EAGAIN.to_i64() || got == 0 - std.os.EINTR.to_i64() { return true }
     if got <= 0 { return false }
-    l.have.push_bytes(chunk[0..got.to_u64()])
-    l.have.len() <= MAX_LINE
+    l.have.feed(chunk[0..got.to_u64()])
 }
 
 /// The next whole line, without its end.
 pub fn Lines.next(mut l: Lines) -> Option<[u8]> from { l } {
-    let end = l.have.view_of().find_byte(l.seen, l.have.len(), '\n')
-    if end == l.have.len() {
-        l.seen = end
-        return .None
-    }
-    let from = l.at
-    l.at = end + 1
-    l.seen = end + 1
-    .Some(l.have.view_range(from, end))
+    let .Some(at) = l.have.next() else { return .None }
+    .Some(l.have.of(at))
 }
 
 test "lines come whole, however they were cut" {
