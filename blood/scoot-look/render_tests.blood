@@ -141,6 +141,14 @@ test "a template gets each token as asked, a target's own first" {
         } catch { Bad { .. } => true }
         assert refused
     }
+    let why = try { l.fill("x", "{{ | rgb }}")? } catch { Bad { why, .. } => why }
+    assert why.starts_with("empty token")
+}
+
+test "a shadow is as wide and dark as its word says" {
+    // The Rust crate's numbers.
+    for (word, want) in [("soft", (0i32, 4i32, 12u32, 92u8)), ("deep", (0, 10, 28, 140)), ("glow", (0, 0, 16, 130))] { assert shadow(word) is .Some(s) && (s.x, s.y, s.blur, s.alpha) == want }
+    assert shadow("none") is .None && shadow("Soft") is .None
 }
 
 test "a target names files that stay under the config folder" {

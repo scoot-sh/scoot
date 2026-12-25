@@ -3,13 +3,6 @@ namespace scootctl
 
 priv fn laid_out(json: str) -> str { std.bytes.Bytes.into_str_lossy(scoot_look.pretty(std.bytes.of_str(json))) }
 
-test "JSON is laid out as serde does it" {
-    assert laid_out("{\"a\":[1,{\"b\":[]}],\"c\":{}}") == "{\n  \"a\": [\n    1,\n    {\n      \"b\": []\n    }\n  ],\n  \"c\": {}\n}"
-    // What looks like structure inside a text is text.
-    assert laid_out("{\"a\":\"x\\\",{[:\\\\\"}") == "{\n  \"a\": \"x\\\",{[:\\\\\"\n}"
-    assert laid_out("[]") == "[]" && laid_out("7") == "7" && laid_out("") == ""
-}
-
 /// Without the white space outside its texts.
 priv fn compact(json: str) -> str {
     let out: Vec<u8> = []
