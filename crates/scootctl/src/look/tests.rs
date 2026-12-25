@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use scoot_look::Origin;
 
-use super::{Command, ImageBase, Look, NewSource, parse_look};
+use super::{Command, ImageBase, Look, NewSource, cycle, parse_look};
 use crate::cli::Error;
 use scoot_look::schema::Polarity;
 
@@ -1066,4 +1066,40 @@ fn apply_takes_a_wallpaper_look_or_own() {
     ] {
         assert!(parsed(words).is_err(), "{words:?} refuses");
     }
+}
+
+/// A reverter that cannot start takes only its own preview file with it:
+/// one a newer apply armed meanwhile stays pending.
+#[test]
+fn a_reverter_that_cannot_start_leaves_a_newer_preview_armed() {
+    let state = tempfile::tempdir().expect("a scratch dir");
+    let newer = cycle::Preview {
+        revert_to: Some("look-a".to_owned()),
+        revert_wallpaper: None,
+        from_generation: 2,
+    };
+    cycle::write_preview(state.path(), &newer).expect("a preview file");
+    // No argument can carry a NUL, so the reverter's spawn fails.
+    let look = Look {
+        command: Command::Current,
+        state: Some(state.path().to_owned()),
+        socket: Some(PathBuf::from("no\0socket")),
+        json: false,
+    };
+    // The timer that fails to start is an older swap's.
+    let refused = super::arm_preview_timer(&look, 1, 30).expect_err("no reverter");
+    assert!(
+        refused.contains("the preview timer never started"),
+        "{refused}"
+    );
+    assert_eq!(
+        cycle::read_preview(state.path()),
+        cycle::PreviewRead::Present(newer)
+    );
+    // Its own preview does go.
+    super::arm_preview_timer(&look, 2, 30).expect_err("no reverter");
+    assert_eq!(
+        cycle::read_preview(state.path()),
+        cycle::PreviewRead::Missing
+    );
 }
