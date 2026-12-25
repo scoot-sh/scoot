@@ -3,7 +3,7 @@
 namespace scootbar.sheet_paint
 
 /// The most bytes of pixels held at once.
-const BAND: i64 = 49_152
+const BAND: i64 = 16_384
 
 /// What a popup is drawn with. Lengths are the config's own. Whoever has other
 /// colors than the bar's settings fills one of these.
@@ -91,18 +91,19 @@ pub struct Brush {
 
 pub fn Brush.new() -> Brush { Brush {} }
 
-/// Paints `rows` of the surface, the card at `y`, into `shared`, a strip in `tile`
-/// at a time.
-pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
+/// Paints `rows` of the surface, the card at `y`, into `file`, a strip in `tile`
+/// at a time. False if there is no room.
+pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, file: i32) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let most = std.num.max(BAND / (c.width * 4), 1)
     let lo = rows.lo
     while lo < rows.hi {
         let hi = std.num.min(lo + most, rows.hi)
         tile.aim(scootkit.tile.Span { lo: 0, hi: c.width }, hi - lo)
         b.band(mut t, mut tile, d, c, s, h, y, lo)
-        shared.put((lo * c.width * 4).to_u64(), tile.pixels)
+        if (scootkit.sys.pwrite(file, tile.pixels, (lo * c.width * 4).to_u64()) ?? 0) != tile.pixels.len() { return false }
         lo = hi
     }
+    true
 }
 
 /// One band, its first row at row `from` of the surface.

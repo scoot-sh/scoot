@@ -69,7 +69,8 @@ priv fn Shown.row(s: Shown, t: Shown, i: u64) -> bool {
 @derive(Copy)
 priv struct Buffer {
     id: u32 = 0
-    shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
+    /// Its pixels, to write to.
+    file: i32 = -1
     busy: bool = false
     shown: Shown = Shown {}
 }
@@ -280,7 +281,7 @@ priv fn Pop.forget(mut x: Pop, mut l: scootbar.link.Link) needs { scootkit.sys.S
     for b in mut x.buffers {
         if b.id != 0 {
             l.drop(b.id, 0)
-            b.shared.unmap()
+            scootkit.sys.close(b.file)
         }
         b = Buffer {}
     }
@@ -455,14 +456,16 @@ priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: V
     let slot: u64 = if !x.buffers[0].busy { 0 } else if !x.buffers[1].busy { 1 } else { return true }
     let c = x.canvas
     if x.buffers[slot].id == 0 {
-        let (id, shared) = l.canvas(.Pop(.Buffer), x.num, c.width, c.height, if x.clear() { 0 } else { 1 })?
+        let (id, file) = l.paper(.Pop(.Buffer), x.num, c.width, c.height, if x.clear() { 0 } else { 1 })?
         if id == 0 { return false }
-        x.buffers[slot] = Buffer { id, shared }
+        x.buffers[slot] = Buffer { id, file }
     }
     let b = x.buffers[slot]
-    if b.shown.whole(x.now) { brush.paint(mut t, mut tile, x.order.dress, c, x.sheet, x.hand, x.now.y, scootkit.tile.Span { lo: 0, hi: c.height }, b.shared) } else {
-        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) && x.visible(k) { brush.paint(mut t, mut tile, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.shared) } }
+    let drawn = true
+    if b.shown.whole(x.now) { drawn = brush.paint(mut t, mut tile, x.order.dress, c, x.sheet, x.hand, x.now.y, scootkit.tile.Span { lo: 0, hi: c.height }, b.file) } else {
+        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) && x.visible(k) { drawn = drawn && brush.paint(mut t, mut tile, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.file) } }
     }
+    if !drawn { return false }
     l.wire.begin(x.surface, 1)
     for word in [b.id, 0, 0] { l.wire.uint(word) }
     l.wire.end()

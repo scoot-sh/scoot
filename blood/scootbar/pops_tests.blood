@@ -418,21 +418,20 @@ priv fn Stage.shown(mut s: Stage, mut p: Pops, rows: u64, now: u64) needs { std.
     s.settle(mut p)?
 }
 
-/// How many shared files this process has mapped.
-priv fn mapped() -> u64 needs { std.sys.Fs } {
+/// How many files this process has open.
+priv fn opened() -> u64 needs { std.os.Libc } {
     let n: u64 = 0
-    for line in std.text.split((std.sys.Fs.read("/proc/self/maps") ?? []).to_str() ?? "", "\n") { if line.contains("memfd:") { n += 1 } }
+    for fd in 0..1024i32 { if (std.os.Libc.fcntl(fd, 1, 0i32) ?? -1) >= 0 { n += 1 } }
     n
 }
 
-test "closing gives the memory back, and one that grew needs another surface" {
+test "closing gives the files back, and one that grew needs another surface" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let before = mapped()
-        for i in 0..20u64 {
+        let before = opened()
+        for _ in 0..20u64 {
             let s = stage(LOOK)?
             let p = Pops.new(500)
             s.shown(mut p, 3, 1)?
-            assert i > 0 || mapped() > before
             let o = p.all[0].order
             for (rows, fits) in [(2u64, true), (3, true), (4, false)] {
                 p.spare = scootbar.sheet.Sheet {}
@@ -440,10 +439,11 @@ test "closing gives the memory back, and one that grew needs another surface" {
                 assert p.redress(mut s.link, 0, o, mut s.text) == fits
             }
             p.close_all(mut s.link)
+            s.settle(mut p)?
             s.close()
         }
         // Other tests may have some of their own meanwhile.
-        assert mapped() < before + 15
+        assert opened() < before + 15
     }
 }
 
@@ -564,17 +564,27 @@ test "what is drawn row by row is what would be drawn whole" {
                 let size = (c.width * c.height * 4).to_u64()
                 let fd = scootkit.sys.memfd(size)?
                 defer std.os.close_quiet(move fd)
-                let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
-                brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+                assert brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, fd.borrow().raw_fd())
                 let (a, b): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(size), Vec.zeroed_u8(size))
                 assert std.os.Libc.pread(fd.borrow().raw_fd(), mut a, 0)? == size.to_i64() && std.os.Libc.pread(file, mut b, 0)? == size.to_i64()
-                whole.unmap()
                 assert a == b
                 compared += 1
             }
             assert compared > 10
             s.close()
         }
+    }
+}
+
+test "a popup that finds no room to draw in says so" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage(LOOK)?
+        let p = Pops.new(500)
+        s.shown(mut p, 3, 1)?
+        let c = p.all[0].canvas
+        let brush = scootbar.sheet_paint.Brush.new()
+        assert !brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, -1)
+        s.close()
     }
 }
 
@@ -591,12 +601,10 @@ test "a shadow goes on under round corners, and without one they are clear" {
             let size = (c.width * c.height * 4).to_u64()
             let fd = scootkit.sys.memfd(size)?
             defer std.os.close_quiet(move fd)
-            let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
             let brush = scootbar.sheet_paint.Brush.new()
-            brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+            assert brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, fd.borrow().raw_fd())
             let got: Vec<u8> = Vec.zeroed_u8(size)
             assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
-            whole.unmap()
             for x in [0i64, c.plan.width - 1] { for y in [0i64, c.plan.height - 1] {
                 assert (much(got, c, x, y) > 0) == shaded
                 // No step between the corner and what is beside it.
@@ -645,11 +653,9 @@ test "a popup looks as it always did" {
                 let size = (c.width * c.height * 4).to_u64()
                 let fd = scootkit.sys.memfd(size)?
                 defer std.os.close_quiet(move fd)
-                let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
-                brush.paint(mut s.text, mut s.tile, dress, c, sheet, hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+                assert brush.paint(mut s.text, mut s.tile, dress, c, sheet, hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, fd.borrow().raw_fd())
                 let got: Vec<u8> = Vec.zeroed_u8(size)
                 assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
-                whole.unmap()
                 n = scootbar.painter.mark(scootbar.painter.mark(n, [(c.width & 255).to_u8(), (c.height & 255).to_u8()]), got)
             }
             marks.push(" ${n}")
