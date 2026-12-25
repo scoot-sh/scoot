@@ -26,6 +26,21 @@ pub fn Layer.fill_graded(mut l: Layer, r: Rounded, g: Grade, alpha: u32) {
     }
 }
 
+/// Lays `ink` over the shape, but where `inner`, a smaller one inside it that hides
+/// all below it, is laid next: only its bent rows let something through.
+pub fn Layer.rim(mut l: Layer, r: Rounded, inner: Rounded, ink: Ink) {
+    let (top, bottom) = (inner.rect.y + inner.radius, inner.rect.bottom() - inner.radius)
+    if inner.rect.is_empty() || top >= bottom { return l.fill(r, ink) }
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        let bent = r.bent(y)
+        l.ends(r, y, bent, ink)
+        if y < top || y >= bottom { l.run(r.rect.x + bent, r.rect.right() - bent, y, ink) } else {
+            l.run(r.rect.x + bent, inner.rect.x, y, ink)
+            l.run(inner.rect.right(), r.rect.right() - bent, y, ink)
+        }
+    }
+}
+
 /// A mark `width` wide down the left side, cut by the shape's corners.
 pub fn Layer.side(mut l: Layer, r: Rounded, width: i64, ink: Ink) {
     let width = std.num.min(width, r.rect.w)

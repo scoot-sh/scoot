@@ -8,7 +8,7 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
 BLUR, FROST, RIM, ENTRY, LAY, SAMPLE, LAYER, FILES, KEPT = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood", "scootui/draw/layer.blood", "scootlaunch/files.blood", "scootlaunch/kept.blood"
 BAKE, SCREEN, KEYS, SOFT = "scootui/draw/bake.blood", "scootui/draw/screen.blood", "scootui/keyboard.blood", "scootui/draw/soft.blood"
-TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood"}
+TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood"}
 BUGS = [
     ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
     ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
@@ -80,7 +80,10 @@ BUGS = [
     ("soft-hole", SOFT, "l.thrown(s, r.rect, v, y, hole.1, l.width", "l.thrown(s, r.rect, v, y, hole.1 + 1, l.width"),
     ("soft-drop", SOFT, "bottom - 1 - y), r.covered(y))\n        l.thrown(s, r.rect", "bottom - y), r.covered(y))\n        l.thrown(s, r.rect"),
     ("fade-piece", SOFT, "from + i.to_i64(), steps", "i.to_i64(), steps"),
+    ("fade-far-corner", SOFT, "|| from + i.to_i64() >= r.rect.w - r.radius ", ""),
     ("fade-corner", SOFT, "if r.bent(y) != 0 {", "if false {"),
+    ("rim-bent", "scootui/draw/pieces.blood", "if y < top || y >= bottom {", "if false {"),
+    ("rim-side", "scootui/draw/pieces.blood", "l.run(inner.rect.right(), r.rect.right() - bent, y, ink)", "l.run(inner.rect.right() + 1, r.rect.right() - bent, y, ink)"),
     ("stamp-clip", SOFT, "+ seen.x - x).to_u64()", ").to_u64()"),
     ("keys-still-sparing", KEYS, "    k.sparing = false\n", "    k.sparing = true\n"),
 ]

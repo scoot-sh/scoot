@@ -17,7 +17,7 @@ pub fn Look.knob(l: Look, on: bool) -> scootkit.tile.Color {
 }
 
 /// The colors of a group in a block `width` wide.
-pub fn Closet.tone(c: Closet, past: [Entry], g: Group, width: i64) -> Tone {
+pub fn Closet.tone(mut c: Closet, past: [Entry], g: Group, width: i64) -> Tone {
     let l = c.look
     // An app is known by its desktop entry, if any of its notes names one.
     let app = g.app.clone()

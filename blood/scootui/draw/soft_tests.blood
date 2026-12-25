@@ -82,3 +82,21 @@ test "a strength of a strength is to the nearest whole step" {
         for k: u32 in 0..259 { let want = of(k % 256, most); assert std.bytes.load_u32_le(a.pixels, k.to_u64() * 4) == want * 0x101_0101 }
     }
 }
+
+test "a rim under what hides its middle is as good as all of it" {
+    verify.property(seed: 3, trials: 600) { mut t =>
+        let (a, b) = (blank(60, 40), blank(60, 40))
+        for k in 0..a.pixels.len() / 4 { a.pixels.put_u32_le(k * 4, 0xff00_0000 | t.pick(1 << 24).to_u32()) }
+        b.pixels = a.pixels.clone()
+        let r = rounded(scootui.draw.geom.Rect { x: t.pick(50).to_i64() - 10, y: t.pick(40).to_i64() - 10, w: 1 + t.pick(60).to_i64(), h: 1 + t.pick(45).to_i64() }, t.pick(18).to_i64())
+        let inner = r.inset(1 + t.pick(4).to_i64())
+        let ink = Ink { color: scootui.draw.geom.rgb(200, 10, 90), alpha: [255u32, t.pick(256).to_u32()][t.pick(2)] }
+        a.rim(r, inner, ink)
+        b.fill(r, ink)
+        let over = solid(scootui.draw.geom.rgb(3, 200, 77))
+        a.fill(inner, over)
+        b.fill(inner, over)
+        assert a.pixels == b.pixels
+        true
+    }
+}

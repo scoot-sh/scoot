@@ -144,7 +144,10 @@ pub fn Layer.fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
         for i in 0..n { even[i] = strength_at(ink.alpha, from + i.to_i64(), steps, share).to_u8() }
         for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
             let row = even
-            if r.bent(y) != 0 { for i in 0..n { row[i] = of(row[i].to_u32(), r.cover(x + i.to_i64(), y)).to_u8() } }
+            // Only the corners' own columns can be cut.
+            if r.bent(y) != 0 {
+                for i in 0..n { if from + i.to_i64() < r.radius || from + i.to_i64() >= r.rect.w - r.radius { row[i] = of(row[i].to_u32(), r.cover(x + i.to_i64(), y)).to_u8() } }
+            }
             l.tint(x, y, row[0..n], false, .Over(solid(ink.color)))
         }
         from += PIECE
