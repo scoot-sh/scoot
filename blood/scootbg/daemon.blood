@@ -34,7 +34,7 @@ pub enum Kind_ {
 }
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Rest, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Rest, Stalled, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -184,6 +184,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
         if b.slides is .Some(s) { turn.wake(.Slide, s.due) }
         for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
         for h in b.heads { if h.play is .Some(p) { turn.on(p.child.out, scootkit.turn.IN, .Playing { head: h.id }) } }
+        if b.server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
         if b.started {
             turn.on(b.server.listening(), scootkit.turn.IN, .Listener)
             for i in 0..b.server.len() {
@@ -214,7 +215,7 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
                 .Playing { head } => if b.at(head) is .Some(n) { b.playing(n) }
                 .Client { i } => b.server.receive(i)
                 .Listener => b.server.accept()
-                .Rest | .Slide => {}
+                .Rest | .Slide | .Stalled => {}
             }
         }
         while turn.due(std.sys.Clock.now()) is .Some(who) { if who == .Slide { b.turn_slide(std.sys.Clock.now()) } else { b.server.rested() } }

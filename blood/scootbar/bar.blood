@@ -109,8 +109,9 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
 
 /// Names all there is to wait for. Clients come after the modules: a request
 /// may reload the config, and with it replace them.
-priv fn Bar.listen(mut b: Bar) {
+priv fn Bar.listen(mut b: Bar) needs { std.sys.Clock, std.os.Libc } {
     b.waits.clear()
+    if b.server.sweep(std.sys.Clock.now()) is .Some(at) { b.waits.wake(.Stalled, at) } else { b.waits.still(.Stalled) }
     b.waits.on(b.link.wire.socket, scootkit.turn.IN, .Wire)
     b.modules.listen(mut b.waits)
     for i in 0..b.server.len() {
@@ -136,7 +137,7 @@ priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std
         .Fade => b.fade()
         .Titles => if b.pace.armed { b.pace.rang() }
         // Nothing but to look, which every turn does.
-        .Pops => {}
+        .Pops | .Stalled => {}
         .Client(i) => b.serve(i)
         .Door => b.server.accept()
     }

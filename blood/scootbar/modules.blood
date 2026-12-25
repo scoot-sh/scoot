@@ -38,6 +38,8 @@ pub enum Source {
     Fade
     /// A tooltip is due, or a toast's time is up.
     Pops
+    /// Some client of the socket reads nothing.
+    Stalled
     Client(u64)
     /// Somebody wants to become a client.
     Door

@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Scoot, Frost, Source, SourceTime }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -366,6 +366,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     turn.clear()
     turn.on(h.link.socket, h.link.wants(), .Bus)
     turn.on(h.server.listening(), scootkit.turn.IN, .Door)
+    if h.server.sweep(std.perf.now_ns()) is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }
     for i in 0..h.server.len() {
         let want = h.server.interest(i)
         turn.on(want.fd, want.events, .Client(i))
@@ -416,7 +417,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
         .Bar => h.hear_bar()
         .BarWatch => { if h.appeared() { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast => {}
+        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled => {}
         .Screen => h.listening = true
         .Rest => h.server.rested()
         .Scoot => h.hear_scoot()

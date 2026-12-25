@@ -241,12 +241,12 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     stopped
 }
 
-priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Fs, scoot.seatd.Libs } {
+priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
     turn.clear()
     turn.on(stop, scootkit.turn.IN, .Stop)
     if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
     for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
-    s.desk.watch(mut turn)
+    s.desk.watch(mut turn, now)
     s.watch_fences(mut turn)
     s.watch_x(mut turn)
     if s.tap >= 0 { turn.on(s.tap, scootkit.turn.IN, .Tap) }
