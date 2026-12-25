@@ -222,3 +222,48 @@ start = std.bytes.load_u32_be(head, 12).to_u64()
 start = 0
 >>>>
 
+<<<< scootui/icons.blood
+ || which.contains(f) { continue }
+====
+ { continue }
+>>>>
+
+<<<< scootui/icons.blood
+if told.len() == MAX_FOLDERS { break }
+====
+if told.len() > MAX_FOLDERS { break }
+>>>>
+
+<<<< scootui/icons.blood
+if n < 1 || n > 1024 { n = 0 }
+====
+if n < 1 || n > 1024 { return }
+>>>>
+
+<<<< scootui/icons.blood
+if is_name(name) && !t.inherits.any({ n => n == name })
+====
+if is_name(name)
+>>>>
+
+<<<< scootui/icons.blood
+if t.inherits.len() == MAX_THEMES { break }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+if parents.len() == MAX_THEMES { break }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+for i in first..t.shelves.len() { if !which
+====
+for i in 0..t.shelves.len() { if !which
+>>>>
+
+<<<< scootui/draw/theme.blood
+                    parents.reverse()
+
+====
+>>>>

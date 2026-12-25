@@ -15,7 +15,7 @@ raw.to - raw.from >= MAX_LINE
 >>>>
 
 <<<< scootkit/entry.blood
-if e.find(group, hash, e.bytes(name), []) is .Some(_) { return
+if old is .Some(_) { return
 ====
 if group > 99 { return
 >>>>
@@ -215,3 +215,51 @@ if done.contains(top) { continue }
         let fd = std.os.open(join(cache, KEPT), std.os.O_RDONLY
 >>>>
 
+<<<< scootkit/entry.blood
+if e.looks > MAX_LOOKS { fail .Tangled }
+====
+if false { fail .Tangled }
+>>>>
+
+<<<< scootkit/entry.blood
+    e.table.clear()
+    e.looks = 0
+====
+    e.looks = 0
+>>>>
+
+<<<< scootkit/entry.blood
+    e.looks = 0
+
+====
+>>>>
+
+<<<< scootkit/entry.blood
+        from = 0
+
+====
+>>>>
+
+<<<< scootkit/entry.blood
+while e.table[at] != 0 { at = (at + 1) % e.table.len() }
+====
+if e.table[at] != 0 { at = (at + 1) % e.table.len() }
+>>>>
+
+<<<< scootkit/entry.blood
+if e.keys.len() * 2 > e.table.len() {
+====
+if e.keys.len() > e.table.len() {
+>>>>
+
+<<<< scootkit/entry.blood
+>> 32) % size
+====
+>> 62) % size
+>>>>
+
+<<<< scootlaunch/files.blood
+        all += n
+
+====
+>>>>

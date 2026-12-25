@@ -69,7 +69,7 @@ test "an entry that was kept is the same, and only for its file and mark" {
 priv fn there(path: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.stat(path)?; true } catch { std.sys.IoError { .. } => false } }
 
 priv fn seen(p: Places, began: i64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
-    let ix = index_at(p, began)
+    let ix = index_at(p, began, MAX_ALL)
     let out = ""
     for e in ix.entries { out.push("${whole(e)}\n") }
     for n in ix.notes { out.push("|${n}") }
@@ -145,7 +145,7 @@ test "few files are read, and nothing is kept" {
         std.r#test.with_temp_dir("launch") { d =>
             std.sys.Fs.create_dir("${d}/applications")?
             for i in 0..20u64 { put("${d}/applications/${i}.desktop", "Name ${i}")? }
-            let ix = index_at(Places { data: [d.clone()], cache: "${d}/cache" }, std.sys.Clock.wall().ns + 60_000_000_000)
+            let ix = index_at(Places { data: [d.clone()], cache: "${d}/cache" }, std.sys.Clock.wall().ns + 60_000_000_000, MAX_ALL)
             assert ix.entries.len() == 20 && !there("${d}/cache")
         }?
     }
