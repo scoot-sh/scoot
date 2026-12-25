@@ -301,3 +301,92 @@ if name == "hicolor" { t.room = MAX_PLACES }
 
 ====
 >>>>
+
+<<<< scootlaunch/draw.blood
+        if p.motion.timing.moves() { p.stage.fit(size.width, size.height) }
+    }
+    p.was.clear()
+====
+        if p.motion.timing.moves() { p.stage.fit(size.width, size.height) }
+    }
+>>>>
+
+<<<< scootlaunch/draw.blood
+    if l.pixels.len() < size { l.pixels
+====
+    if l.pixels.len() == 0 { l.pixels
+>>>>
+
+<<<< scootlaunch/draw.blood
+if !still || p.posed != pose {
+====
+if !still {
+>>>>
+
+<<<< scootlaunch/draw.blood
+if p.lit(i) { 5 } else { 7 }
+====
+5
+>>>>
+
+<<<< scootlaunch/draw.blood
+mix(mix_all(SEED, p.ui.line.view()), m.caret)
+====
+mix_all(SEED, p.ui.line.view())
+>>>>
+
+<<<< scootlaunch/draw.blood
+for (a, b) in p.marks { h = mix(mix(h, a), b) }
+====
+
+>>>>
+
+<<<< scootlaunch/switcher.blood
+if a.stale == .Nothing { a.was = was }
+====
+a.was = was
+>>>>
+
+<<<< scootlaunch/switcher.blood
+ && a.range == range && a.stale
+====
+ && a.stale
+>>>>
+
+<<<< scootlaunch/switcher.blood
+ && a.stale != .All && a.id != 0
+====
+ && a.id != 0
+>>>>
+
+<<<< scootlaunch/switcher.blood
+if a.band.pixels.len() < bytes {
+====
+if a.band.pixels.len() == 0 {
+>>>>
+
+<<<< scootlaunch/switcher.blood
+{ a.waits = false; a.stale = .All }
+====
+{ a.waits = false }
+>>>>
+
+<<<< scootlaunch/looks/paint.blood
+    p.strip.clear()
+====
+
+>>>>
+
+<<<< scootlaunch/looks/paint.blood
+h: p.px(g.top) + p.px(g.tall) - p.px(PAD) } }
+====
+h: p.px(g.top) + p.px(g.tall) - p.px(PAD) - p.px(ROW) } }
+>>>>
+
+<<<< scootlaunch/looks/picker.blood
+{ a.p.fresh = true; a.dirty = true }
+}
+====
+{ a.dirty = true }
+}
+>>>>

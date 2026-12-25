@@ -1,0 +1,199 @@
+/// However fast the switcher is opened, stepped through and let go, and whatever
+/// happens to the screens meanwhile: it lives, no compositor could object, and at
+/// rest every pixel is as one shows it that opened just now.
+namespace scootlaunch.switcher
+
+/// What scoot says of its switcher.
+priv struct Told {
+    cycle: u64 = 0
+    open: bool = false
+    visible: bool = false
+    windows: Vec<ipc.SwitcherWindow> = []
+    selected: u64 = 0
+    output: str = ""
+}
+
+/// `all` tells the windows too, as when it opens or they change.
+priv fn Told.says(t: Told, all: bool) -> ipc.SwitcherState {
+    ipc.SwitcherState { cycle: t.cycle, open: t.open, visible: t.visible, windows: if all { .Some(t.windows.clone()) } else { .None }, selected: .Some(t.selected), selected_id: if t.selected < t.windows.len() { .Some(t.windows[t.selected].id) } else { .None }, output_name: if t.output == "" { .None } else { .Some(t.output.clone()) } }
+}
+
+priv struct Rig {
+    app: App
+    look: str
+    sh: scootui.shell.Shell
+    c: scootui.pretend.Compositor
+    ends: (i32, i32)
+}
+
+priv fn rig(name: str, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost } {
+    c.start()
+    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?
+    let look = if name == "" { scootlaunch.look.Look {} } else { scootlaunch.look.parse(std.bytes.of_str(scootui.test_looks.at(name)?.launch(scoot_look.Inputs {}))).look }
+    let app = App.new(look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, false)
+    let r = Rig { app, look: name.clone(), sh, c, ends }
+    let _ = r.rest()?
+    r
+}
+
+priv fn Rig.close(mut r: Rig) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    r.app.hide(mut r.sh)
+    r.app.text.close()
+    r.c.end()
+    std.os.close_quiet(std.os.from_raw(r.ends.0))
+    std.os.close_quiet(std.os.from_raw(r.ends.1))
+}
+
+/// What `drive` does when it wakes.
+priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
+    r.sh.read()?
+    while r.sh.next()? is .Some(news) { r.app.see(news, mut r.sh, "/nowhere") }
+    r.app.show(mut r.sh)?
+    r.sh.flush()?
+    r.c.obey()
+}
+
+priv fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
+    let still: u64 = 0
+    for _ in 0..100 {
+        r.c.serve()
+        r.turn()?
+        still = if r.c.is_quiet() && r.app.stale == .Nothing { still + 1 } else { 0 }
+        if still > 2 { return true }
+    }
+    false
+}
+
+priv const TITLES: [str; 4] = ["One", "A window whose title is longer than any card is wide", "Zwölf Boxkämpfer", ""]
+priv const APPS: [str; 4] = ["foot", "org.mozilla.firefox", "", "zed"]
+
+priv fn windows(mut t: std.Tape) -> Vec<ipc.SwitcherWindow> {
+    let all: Vec<ipc.SwitcherWindow> = []
+    for i in 0..[1u64, 2, 3, 5, 9, 20][t.pick(6)] {
+        let columns = 1 + t.pick(7)
+        all.push(ipc.SwitcherWindow { id: 1 + i, app_id: APPS[t.pick(4)].clone(), title: TITLES[t.pick(4)].clone(), output: 0, workspace: t.pick(12), column: if t.pick(4) == 0 { .None } else { .Some(t.pick(columns)) }, columns, floating: t.pick(4) == 0 })
+    }
+    all
+}
+
+priv fn Rig.happen(mut r: Rig, mut told: Told, mut t: std.Tape) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
+    match t.pick(16) {
+        0 | 1 | 2 => {
+            if r.c.outputs.len() == 0 { return "nothing" }
+            // A round ends before the next begins.
+            if told.open { told.open = false; told.visible = false; r.app.hear(told.says(false), mut r.sh) }
+            told.cycle += 1
+            told.open = true
+            told.visible = t.pick(3) != 0
+            told.windows = windows(mut t)
+            told.selected = t.pick(told.windows.len())
+            told.output = r.c.outputs[t.pick(r.c.outputs.len())].name.clone()
+            r.app.hear(told.says(true), mut r.sh)
+            "it opens"
+        }
+        3 | 4 | 5 | 6 | 7 | 8 => {
+            if !told.open { return "nothing" }
+            told.visible = true
+            for _ in 0..1 + t.pick(3) {
+                told.selected = (told.selected + 1 + t.pick(told.windows.len())) % told.windows.len()
+                r.app.hear(told.says(false), mut r.sh)
+            }
+            "a step"
+        }
+        9 => {
+            if !told.open { return "nothing" }
+            told.windows = windows(mut t)
+            told.selected = t.pick(told.windows.len())
+            r.app.hear(told.says(true), mut r.sh)
+            "other windows"
+        }
+        10 => {
+            told.open = false
+            told.visible = false
+            r.app.hear(told.says(false), mut r.sh)
+            "it closes"
+        }
+        11 => { if r.c.faces.len() > 0 { r.c.point(if t.pick(4) == 0 { 0 } else { r.c.faces[0].id }, t.pick(700).to_i64(), t.pick(180).to_i64()) }; "point" }
+        12 => { r.c.button(0x110, true); r.c.button(0x110, false); "press" }
+        13 | 14 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        _ => { if r.c.outputs.len() > 1 || r.c.outputs.len() == 1 && t.pick(3) == 0 {
+            let i = t.pick(r.c.outputs.len())
+            // The round goes with the output it is on.
+            if told.open && r.c.outputs[i].name == told.output { told.open = false; told.visible = false; r.app.hear(told.says(false), mut r.sh) }
+            r.c.pull(i, t.pick(2) == 0)
+            "an output goes"
+        } else { r.c.plug_more(); let _ = r.rest()?; "an output comes" } }
+    }
+}
+
+/// What is wrong with the picture of `r`, which is at rest; "" if nothing.
+priv fn Rig.compare(mut r: Rig, told: Told) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let f = rig(r.look, r.c.like(ends.1), ends)?
+    f.app.hear(told.says(true), mut f.sh)
+    let why = if !f.rest()? { "the fresh one does not come to rest" } else { f.c.wrong.clone() }
+    if why == "" {
+        why = match (r.c.face("scootlaunch-switcher"), f.c.face("scootlaunch-switcher")) {
+            (.None, .None) => ""
+            (.Some(a), .Some(b)) => {
+                let d = scootui.pretend.differ("scootlaunch-switcher", r.c.faces[a], f.c.faces[b])
+                if d != "" {
+                    r.c.faces[a].keep("switcher-was")
+                    f.c.faces[b].keep("switcher-fresh")
+                }
+                d
+            }
+            (.Some(_), .None) => "it is there and should not be"
+            _ => "it is not there"
+        }
+    }
+    f.close()
+    why
+}
+
+priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno } {
+    try { blow(seed, steps, mut tale)? } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", _ => ? }
+}
+
+priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, scootui.shell.Lost } {
+    let t = std.tape.fresh(seed)
+    let ends = scootkit.sys.pair()?
+    let r = rig(["afterglow", "linen", ""][seed % 3], scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+    let told = Told {}
+    tale.push("look ${r.look}, scale ${r.c.scale}")
+    for step in 0..steps {
+        let what = r.happen(mut told, mut t)?
+        tale.push(what.clone())
+        for _ in 0..t.pick(4) {
+            r.c.play(mut t)
+            r.turn()?
+        }
+        let why = r.c.wrong.clone()
+        if why == "" && step % 6 == 5 {
+            tale.push("at rest: ${told.selected} of ${told.windows.len()}, ${told.visible}")
+            why = if !r.rest()? { "it does not come to rest" } else if r.c.wrong != "" { r.c.wrong.clone() } else { r.compare(told)? }
+        }
+        if why != "" { r.close(); return why }
+    }
+    r.close()
+    ""
+}
+
+test "however it is stepped through, at rest every pixel is a fresh switcher's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        std.r#test.with_temp_dir("storm") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+                let plays = scootui.pretend.plays([7u64, 9, 18, 34, 70])
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("scootlaunch-switcher", seed)
+                    let why = storm(seed, plays.steps, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        std.r#test.fail_msg("STORM=${seed}: ${why}")
+                    }
+                }
+            }
+        }?
+    }
+}

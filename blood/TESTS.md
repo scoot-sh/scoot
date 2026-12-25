@@ -34,7 +34,7 @@ caused it.
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
-| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, this as many as you like. It prints the number of one that fails, and `STORM=NUMBER` plays it again |
+| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. What it finds is fixed and joins the few. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
 
 CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
@@ -47,7 +47,8 @@ The planted bugs take hours, so machines share it. This is part 1 of 8, from the
     nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
 
 That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
-`git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Nothing else is needed:
+`git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Tests that draw in the shipped looks read `../looks`;
+if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that folder, or they fail with "no look". Nothing else is needed:
 
 - `ROOM` is a folder for its copies, `/dev/shm` if there is one. In three minutes a job for `scoot`,
   the largest package, was at 1.6 GB there and 2.3 GB of memory; one for `scootnotify` at 0.4 and 0.8.
