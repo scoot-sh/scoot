@@ -323,6 +323,7 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
         if guest is .Some(x) { w.lend(x.key); l.feed.took(c, x.key) }
         l.tell(h.name, give, now)
         h.count(if give is .Client { .. } { 1 } else { 0 })
+        h.direct = if guest is .Some(x) { x.key } else { 0 }
         let gave = h.gave(mut card, c, now)
         // That was the screen alone; the pointer comes, or goes, with the next.
         if gave is .Shown && l.pair.small.plane != 0 { h.monitor.nudge() }

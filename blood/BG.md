@@ -94,7 +94,7 @@ frames, each as cheap as Rust's or cheaper, cost up to twice as much.
 - A workspace that was cleared and set again is listed last. Rust keeps every
   cleared one for ever, and so its place.
 - Wording of TOML, JSON and decoder errors; a failed download is said once for
-  each output; 12 connections at a time, not 16.
+  each output; 16 connections at a time.
 
 ## Still missing
 

@@ -5,11 +5,11 @@ namespace scoot_look
 /// The whole of a regular file. A link is refused, and a pipe or a device
 /// cannot hold the reader, for a look may come from anyone.
 pub fn read_plain(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Bad } {
-    let kind = try { std.sys.Fs.lstat(path)?.kind } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot stat ${path}", why: kind.message() } }
+    let kind = try { std.sys.Fs.lstat(path)?.kind } catch { std.sys.IoError { kind, .. } => fail Bad { at: "cannot stat ${path}", why: told(kind) } }
     if kind is .Symlink { fail Bad { at: "refused", why: "${path} is a symlink" } }
     if !(kind is .File) { fail Bad { at: "refused", why: "${path} is not a regular file" } }
     try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded_nofollow(path, 16_777_216)?) } catch {
-        std.sys.IoError { kind, .. } => fail Bad { at: "cannot read ${path}", why: kind.message() }
+        std.sys.IoError { kind, .. } => fail Bad { at: "cannot read ${path}", why: told(kind) }
     }
 }
 
@@ -23,7 +23,7 @@ pub fn locate(folder: str, rel: str) -> Option<str> needs { std.sys.Fs } fails {
         let kind = try { std.sys.Fs.lstat(path)?.kind } catch {
             std.sys.IoError { kind: .NotFound, .. } => return .None
             std.sys.IoError { kind: .NotDir, .. } => return .None
-            std.sys.IoError { kind, .. } => fail Bad { at: "cannot stat ${path}", why: kind.message() }
+            std.sys.IoError { kind, .. } => fail Bad { at: "cannot stat ${path}", why: told(kind) }
         }
         if kind is .Symlink { fail Bad { at: "refused", why: "${path} is a symlink" } }
         if i + 1 < parts.len() && !(kind is .Dir) { return .None }

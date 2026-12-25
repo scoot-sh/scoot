@@ -245,6 +245,17 @@ pub fn World.cover(mut w: World, i: u64, move event: scoot_core.Event) {
     w.relisted = true
 }
 
+/// A window that shows nothing covers nothing, and comes back as a column:
+/// the protocol has it forget its states.
+priv fn uncover(mut w: World, i: u64) {
+    let id = scoot_core.WindowId { n: w.windows[i].id }
+    if !w.layout.is_fullscreen(id) && !w.layout.is_maximized(id) { return }
+    let _ = w.layout.handle_event(.FullscreenRequested { id, fullscreen: false })
+    let _ = w.layout.handle_event(.MaximizeRequested { id, maximized: false })
+    w.relayout = true
+    w.relisted = true
+}
+
 /// The size limits and parent the layout should know.
 fn tell_layout(mut w: World, i: u64) {
     let room = w.usable(w.output_at(w.windows[i].output) ?? w.here()).inset(w.layout.config().gap)
@@ -299,6 +310,7 @@ priv fn window_commit(mut w: World, c: u32, s: u32) {
         w.windows[i].phase = .New
         w.windows[i].told = .None
         w.windows[i].learned = .None
+        uncover(mut w, i)
         w.start_over(c, s)
     } else if w.windows[i].phase is .New {
         w.windows[i].phase = .Asked

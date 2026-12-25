@@ -1,0 +1,34 @@
+scootnotify/finder.blood	number: n, .. } && n == number)	number: n, .. } && n != 0)
+scootnotify/finder.blood	if f.helper != .None { f.helper = .Ends }	f.helper = .None
+scootnotify/finder.blood	{ q => waits(q.0) }	{ q => waits(q.0) || q.0 != 0 }
+scootnotify/reader.blood	 || t.len() != HEAD + (side * side * 4).to_u64()	
+scootnotify/reader.blood	            for n in lost { out.push((n, .None)) }~~	
+scootnotify/reader.blood	&& now >= at {	&& now < at {
+scootnotify/slip.blood	(s.awaits != 0 || has ||	(has ||
+scootnotify/slip.blood	return if has { .Drop } else { .Nothing }	return .Nothing
+scootnotify/slip.blood	|| !(icon is .Path(_)))	|| !(icon is .Name(_)))
+scootui/draw/still.blood	 && mode & 0o222 == 0	
+scootui/draw/still.blood	is_ro(words[5]) || 	
+scootui/draw/font.blood	(tag == GLYF || tag == CFF) }	tag == GLYF }
+scootui/draw/font.blood	f.path != "" && scootui.draw.still.Stamp.at(f.path) != f.stamp	f.path != "" && scootui.draw.still.Stamp.at(f.path) == f.stamp
+scootui/draw/font.blood	let stays = scootui.draw.still.stays(file, about)	let stays = true
+scootbar/reload.blood	if scootbar.outputs.all_places(c).len() == 0 { return (scootbar.letters.none(), "") }	
+scootbar/letters.blood	{ if l.is_open() { l.text.line(em).ceil().to_i64() } else { 0 } }	{ if l.is_open() { l.text.line(em).ceil().to_i64() } else { 1 } }
+scootbar/screen.blood	if f == .Fresh { .Closed } else { .GivenUp }	if f != .GivenUp { .Closed } else { .GivenUp }
+scootbar/screen.blood	f == .Fresh || f == .Again }	f != .GivenUp }
+scootbar/lacks.blood	else if !o.fractions {	else if !o.fractions && !o.viewports {
+scootbar/lacks.blood	!o.spaces && c.placed(.Workspaces)	!o.spaces
+scootbar/lacks.blood	.Battery | .Power => c.look.tip_delay > 0	.Battery | .Power => true
+scootkit/art.blood	if commands > MAX_COMMANDS	if commands >= MAX_COMMANDS
+scootkit/control.blood	s.conns.find_index({ c => c.kinds == 0 }) ?? 0	0
+scootkit/control.blood	if s.conns[oldest].kinds != 0 { let _	if s.conns[oldest].kinds == 0 { let _
+scootbg/room.blood	if from != to && 	if 
+scootbg/room.blood	std.num.max(std.num.max(from.w, from.h), std.num.max(to.w, to.h)) > MAX_SCALED	std.num.max(to.w, to.h) > MAX_SCALED
+scootbg/room.blood	at == 0 || at == 0xffff_ffff_ffff_ffff	at == 0
+scootbg/decode.blood	head.w.to_u64() * head.h.to_u64() * 4~~}	head.w.to_u64() * head.h.to_u64()~~}
+scoot/trim.blood	    if hue == scootkit.hue.NONE { return .None }~~    let c = l.own	    let c = l.own
+scoot/report.blood	w.look.tint_for(w.windows[i].app) ?? w.look.own[0]	w.look.own[0]
+scoot-look/words.blood	.NotDir => std.os.ENOTDIR	.NotDir => std.os.ENOENT
+scoot-look/spot.blood	let line: u64 = 1	let line: u64 = 0
+scoot-look/spot.blood	if inner is .Some(_) { return inner }	
+scootlock/lock.blood	if why.starts_with("no Wayland compositor") { why.clone() } else	if why == "" { why.clone() } else

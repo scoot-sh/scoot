@@ -96,6 +96,12 @@ pub fn Table.same(t: Table, o: Table) -> bool {
 /// Whether holding the key may do it again.
 pub fn repeats(a: ipc.Action) -> bool { !(a is .Quit | .CloseFocused | .ShowKeymap) }
 
+/// F1 to F12 with Ctrl and Alt go to another terminal under `--tty`. They are
+/// the way out, so no binding takes their place.
+priv fn terminal(mods: u32, on: Trigger) -> bool { mods == (scoot.keys.M_CTRL | scoot.keys.M_ALT) && on is .Key { symbol } && symbol >= F1 && symbol < F1 + 12 }
+
+const F1: u32 = 0xffbe
+
 // Reading them.
 
 /// What the words after `scoot msg action` ask for.
@@ -172,8 +178,9 @@ priv fn entry(keys: str, value: toml.Value, mut notes: Vec<str>) -> Entry needs 
 }
 
 /// Puts the config's bindings over those in `t`. What is left out is
-/// `skipped`, with the reason; what is odd but works, in `notes`.
-pub fn Table.apply(mut t: Table, given: [toml.Entry], mut skipped: Vec<ipc.SkippedBind>, mut notes: Vec<str>) needs { scoot.keys.Xkb } {
+/// `skipped`, with the reason; what is odd but works, in `notes`. `on_screen`:
+/// this is `--tty`, with terminals to go to.
+pub fn Table.apply(mut t: Table, given: [toml.Entry], on_screen: bool, mut skipped: Vec<ipc.SkippedBind>, mut notes: Vec<str>) needs { scoot.keys.Xkb } {
     let read: Vec<Entry> = []
     for g in given {
         try { read.push(entry(g.key, g.value, mut notes)?) } catch { Refused { why } => skipped.push(ipc.SkippedBind { bind: g.key.clone(), value: scoot.options.spelled(g.value), reason: why }) }
@@ -185,6 +192,8 @@ pub fn Table.apply(mut t: Table, given: [toml.Entry], mut skipped: Vec<ipc.Skipp
         if others.len() > 0 {
             others.sort()
             why = "resolves to the same key combination as ${scootctl.joined(others, ", ")}; none of the group applies -- remove all but one"
+        } else if on_screen && terminal(read[i].mods, read[i].on) {
+            if read[i].action is .Some(_) { notes.push("[binds] ${read[i].keys}: --tty's switch to another terminal is on these keys and must always work as the way out, so this binding is not used") } else { why = "this combo is one of --tty's VT-switch bindings, which are always enforced and cannot be unbound" }
         } else if read[i].action is .Some(a) {
             t.put(Bind { mods: read[i].mods, on: read[i].on, action: a.clone(), repeat: read[i].repeat, when_locked: read[i].when_locked })
         } else if !t.remove(read[i].mods, read[i].on) {
@@ -208,8 +217,8 @@ fn shown(mods: u32, on: Trigger) -> str needs { scoot.keys.Xkb } {
 }
 
 /// What `scoot msg binds` says: the built-in ones that still stand, the
-/// config's, and those it took away.
-pub fn Table.list(t: Table, skipped: Vec<ipc.SkippedBind>) -> ipc.Response needs { scoot.keys.Xkb } {
+/// config's, `--tty`'s own, and those the config took away.
+pub fn Table.list(t: Table, skipped: Vec<ipc.SkippedBind>, on_screen: bool) -> ipc.Response needs { scoot.keys.Xkb } {
     let old = Table.built_in() catch { Refused { .. } => return .Error { message: "the built-in bindings cannot be read" } }
     let kept: Vec<ipc.BindRow> = []
     let new: Vec<ipc.BindRow> = []
@@ -222,6 +231,7 @@ pub fn Table.list(t: Table, skipped: Vec<ipc.SkippedBind>) -> ipc.Response needs
     }
     new.sort_by { a, b => a.combo.cmp(b.combo) }
     for r in new { kept.push(r.clone()) }
+    if on_screen { for i in 0u32..12 { kept.push(ipc.BindRow { combo: shown(scoot.keys.M_CTRL | scoot.keys.M_ALT, .Key { symbol: F1 + i }), action: "change-vt ${i + 1}", source: "session (VT switch)", repeat: false, allow_when_locked: false }) } }
     for b in old.all {
         if t.find(b.mods, b.on) is .Some(_) { continue }
         kept.push(ipc.BindRow { combo: shown(b.mods, b.on), action: written(b.action), source: "config (unbinds default: ${written(b.action)})", repeat: false, allow_when_locked: false })

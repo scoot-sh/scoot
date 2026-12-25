@@ -1,0 +1,51 @@
+namespace scoot.gauge
+
+test "a client needs 128 to be left, a caller 16" {
+    let g = Gauge.new(1024)
+    assert g.has(FOR_CLIENTS)
+    g.counted(.Some(896), 0, 0)
+    assert g.has(FOR_CLIENTS)
+    g.opened()
+    assert !g.has(FOR_CLIENTS) && g.has(FOR_CALLERS)
+    g.counted(.Some(1008), 0, 0)
+    assert g.has(FOR_CALLERS)
+    g.opened()
+    assert !g.has(FOR_CALLERS)
+    // More than there may be, after the limit was lowered.
+    g.counted(.Some(5000), 0, 0)
+    assert !g.has(FOR_CALLERS)
+}
+
+test "nobody is turned away where little is known, or little is there" {
+    let g = Gauge.new(1024)
+    g.counted(.None, 0, 0)
+    g.opened()
+    assert g.has(FOR_CLIENTS)
+    let small = Gauge.new(511)
+    small.counted(.Some(510), 0, 0)
+    assert small.has(FOR_CLIENTS)
+}
+
+test "a count is good for longer the longer it took" {
+    let g = Gauge.new(1024)
+    assert g.is_stale(0)
+    for (used, took, good) in [(257u64, 3_600u64, 1_000_000u64), (256, 3_600, 100_000_000), (257, 634_000, 12_680_000), (257, 90_000_000, 250_000_000), (1, 90_000_000, 250_000_000)] {
+        g.counted(.Some(used), 7, took)
+        assert !g.is_stale(6 + good) && g.is_stale(7 + good)
+    }
+}
+
+test "it finds the descriptors that are open" { provide { std.sys.Host, std.os.Libc } {
+    let g = Gauge.new(1024)
+    g.look(0)
+    let few = g.used ?? 0
+    assert few >= 3 && few < 900
+    let held: Vec<i32> = []
+    for _ in 0..40 { held.push(std.os.into_raw(std.os.open("/dev/null", 0x80000, 0)?)) }
+    // The old count is still good, then it is not.
+    g.look(1)
+    assert g.used == .Some(few)
+    g.look(std.perf.now_ns() + LATE_NS)
+    assert g.used == .Some(few + 40)
+    for fd in held { std.os.close_quiet(std.os.from_raw(fd)) }
+} }

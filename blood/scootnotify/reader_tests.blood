@@ -1,0 +1,87 @@
+/// What the daemon and its helper say to each other.
+namespace scootnotify
+
+test "a question comes over as it was put, and a garbled one asks for nothing" {
+    let o: Vec<u8> = []
+    for icon in [Icon.None, .Name("mail"), .Path("/a b/c.png")] {
+        o.clear()
+        put_query(mut o, 7, Wanted { icon: icon.clone(), entry: "org.a", side: 72 }, "Some Theme")
+        let (n, w, theme) = query_in(o)
+        assert n == 7 && w == Wanted { icon: icon.clone(), entry: "org.a", side: 72 } && theme == "Some Theme"
+    }
+    for bad in ["", "7", "7 72 n\0a", "7 72\0a\0b\0c", "7 72 n\0a\0b\0c\0d"] { assert query_in(std.bytes.of_str(bad)).1 == Wanted {} }
+    let (_, huge, _) = query_in(std.bytes.of_str("7 99999 p\0/a\0\0"))
+    assert huge.side == 180
+}
+
+test "a picture comes over whole or not at all" {
+    let o: Vec<u8> = []
+    let pixels: Vec<u8> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    put_answer(mut o, 9, .Some(scootui.draw.layer.Picture { side: 2, pixels: pixels.clone() }))
+    assert answer_in(o) is .Some((9, .Some(p))) && p.side == 2 && p.pixels.view_of().eq(pixels)
+    assert answer_in(o[0..o.len() - 1]) is .Some((9, .None)) && answer_in(o[0..11]) is .None
+    put_answer(mut o, 9, .None)
+    assert o.len() == 12 && answer_in(o) is .Some((9, .None))
+    // The largest picture there is fits.
+    let most: Vec<u8> = Vec.zeroed_u8(180 * 180 * 4)
+    put_answer(mut o, 1, .Some(scootui.draw.layer.Picture { side: 180, pixels: most }))
+    assert o.len() == MOST
+}
+
+test "the helper answers every question in turn, and ends when the daemon closes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let ends: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80000, 0, mut ends)?
+        let (ours, theirs) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+        defer std.os.close_quiet(std.os.from_raw(theirs))
+        let o: Vec<u8> = []
+        for n in 1..4 {
+            o.clear()
+            put_query(mut o, n, Wanted { icon: .Path("/nowhere/${n}.png"), side: 72 }, "")
+            let _ = scootkit.sys.Sys.send(ours, o, scootkit.sys.MSG_NOSIGNAL)?
+        }
+        // To the helper an empty packet reads like the end of the daemon.
+        let _ = scootkit.sys.Sys.send(ours, o[0..0], scootkit.sys.MSG_NOSIGNAL)?
+        answer_all(theirs)
+        let told: Vec<u8> = Vec.zeroed_u8(64)
+        for n in 1..4 {
+            let got = scootkit.sys.Sys.recv(ours, mut told, scootkit.sys.MSG_DONTWAIT)?
+            assert answer_in(told[0..got.to_u64()]) is .Some((m, .None)) && m == n
+        }
+        std.os.close_quiet(std.os.from_raw(ours))
+    }
+}
+
+/// A daemon's end with one picture asked for, and the helper's, which is nobody.
+priv fn deaf() -> (Reader, i32) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let ends: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80000, 0, mut ends)?
+    let r = Reader { socket: std.bytes.load_u32_le(ends, 0).to_i32() }
+    r.finder.started()
+    let _ = r.finder.ask(Wanted { icon: .Name("a"), side: 72 })
+    (move r, std.bytes.load_u32_le(ends, 4).to_i32())
+}
+
+test "a picture that takes too long is given up, and said, and not before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (r, theirs) = deaf()?
+        defer std.os.close_quiet(std.os.from_raw(theirs))
+        let lost: Vec<u64> = []
+        assert r.pump("", 5, mut lost) == "" && r.pump("", 4 + PICTURE_PATIENCE, mut lost) == "" && lost.len() == 0
+        assert r.pump("", 5 + PICTURE_PATIENCE, mut lost) == "note: an icon was not read within 20 s; its card goes without"
+        assert lost == [1] && r.socket < 0 && r.finder.next() == .Nothing
+    }
+}
+
+test "a helper that ends takes the picture it was at with it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (r, theirs) = deaf()?
+        let (lost, came): (Vec<u64>, Vec<(u64, Option<scootui.draw.layer.Picture>)>) = ([], [])
+        let _ = r.pump("", 5, mut lost)
+        r.hear(mut came)
+        assert came.len() == 0 && r.socket >= 0
+        std.os.close_quiet(std.os.from_raw(theirs))
+        r.hear(mut came)
+        assert came.len() == 1 && came[0].0 == 1 && came[0].1 is .None && r.socket < 0 && lost.len() == 0
+    }
+}

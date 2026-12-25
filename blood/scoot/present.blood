@@ -10,6 +10,8 @@ pub struct Flash {
     pub vsync: bool = false
     /// Nanoseconds from one refresh to the next.
     pub refresh: u32 = REFRESH_NS
+    /// The client's image that the display read itself, by its key, or 0.
+    pub direct: u64 = 0
 }
 
 /// Between two frames of an output that nobody's display sets the pace of.
@@ -29,6 +31,13 @@ fn World.discard(mut w: World, c: u32, ids: Vec<u32>) {
     }
 }
 
+/// The key of the image that surface `s` shows, 0 when that is in memory.
+fn World.image_of(w: World, c: u32, s: u32) -> u64 {
+    let b = w.clients[c].surfaces[s].buffer
+    if b == NONE || w.clients[c].buffers[b].image == NONE { return 0 }
+    w.clients[c].images[w.clients[c].buffers[b].image].key
+}
+
 /// What surface `s` shows by now was on the output.
 fn World.tell_shown(mut w: World, c: u32, s: u32) {
     if w.clients[c].surfaces[s].feedback.is_empty() { return }
@@ -37,10 +46,13 @@ fn World.tell_shown(mut w: World, c: u32, s: u32) {
     let output = if entered != 0 { entered } else { w.outputs[w.here()].id }
     let (seconds, rest) = (w.flash.at / 1_000_000_000, (w.flash.at % 1_000_000_000).to_u32())
     let flags = if w.flash.vsync { scoot.wp_presentation_feedback.KIND_VSYNC } else { 0 }
+    if w.flash.direct != 0 && w.image_of(c, s) == w.flash.direct { flags |= scoot.wp_presentation_feedback.KIND_ZERO_COPY }
+    // Without a display there are no refreshes to count, and it has to be 0.
+    let count: u64 = if w.flash.vsync && w.output_at(output) is .Some(o) { w.outputs[o].shown } else { 0 }
     for id in ids {
         let to = w.to(c, id)
         for k in 0..w.clients[c].outputs.len() { if w.clients[c].outputs[k].output == output { scoot.wp_presentation_feedback.send_sync_output(mut w.clients[c].out, to, w.clients[c].outputs[k].id) } }
-        scoot.wp_presentation_feedback.send_presented(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), rest, w.flash.refresh, 0, 0, flags)
+        scoot.wp_presentation_feedback.send_presented(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), rest, w.flash.refresh, (count >> 32).to_u32(), (count & 0xffff_ffff).to_u32(), flags)
         w.retire(c, id)
     }
     // Its memory serves the next frame.

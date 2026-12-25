@@ -71,30 +71,5 @@ priv fn is_word(text: [u8], i: u64, word: [u8]) -> bool {
     true
 }
 
-/// The lowest key of our keymap for each symbol, on any level of the layout in
-/// use.
-pub struct Reach { priv layout: Option<u32> = .None, priv keys: Map<u32, u32> = Map.new() }
-
-/// The key that gives `symbol`, alone or with others held.
-pub fn Keyboard.key_for(mut k: Keyboard, symbol: u32) -> Option<u32> needs { Xkb } {
-    let layout = Xkb.layout(k.state, 128)
-    if k.reach.layout != .Some(layout) { k.reach = Reach.of(Xkb.keymap_in(k.state), layout) }
-    k.reach.keys.lookup(symbol)
-}
-
-priv fn Reach.of(map: u64, layout: u32) -> Reach needs { Xkb } {
-    let r = Reach { layout: .Some(layout) }
-    for key in Xkb.first_key(map)..Xkb.last_key(map) + 1 {
-        for level in 0u32..Xkb.levels(map, key, layout) {
-            let at: [u8; 8] = [0; 8]
-            let n = Xkb.symbols(map, key, layout, level, mut at)
-            for i in 0u64..std.num.max(n, 0).to_u64() {
-                let one: [u8; 4] = [0; 4]
-                let _ = Xkb.copy(mut one, std.bytes.load_u64_le(at, 0) + i * 4, std.ffi.CSize.from_u64(4))
-                let symbol = std.bytes.load_u32_le(one, 0)
-                if !r.keys.contains(symbol) { r.keys.insert(symbol, key - 8) }
-            }
-        }
-    }
-    r
-}
+/// The key that gives `symbol` on the layout in use, alone or with others held.
+pub fn Keyboard.key_for(mut k: Keyboard, symbol: u32) -> Option<u32> needs { Xkb } { k.sheets[k.layout].key_for(symbol) }
