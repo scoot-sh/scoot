@@ -121,6 +121,8 @@ test "the keys are those a person would press" {
             if (t.first.key, t.first.n, e.key, e.n) != (x.1, x.2, 18, x.3) { std.r#test.fail_msg("${x.0}: ${t.first.key} ${t.first.n} ${e.key} ${e.n}") }
         }
         assert de.typing('z')?.first.key == 21 && de.typing(10)?.first.key == 28 && de.typing(13)?.first.key == 28 && de.typing(9)?.first.key == 15
+        // Of the two ways to a circumflex by itself the first: twice, not with a space.
+        assert de.typing('^')?.second is .Some(e) && e.key == 40
         let us = board("us")?
         for c in [0xe9u32, 0x4e2d, 0, 27] { assert (try { let _ = us.typing(c)?; false } catch { Untypable.NoKey => true, Untypable.OnlyLocks => false }) || c == 27 }
         // The French digits need Shift, and Caps Lock is never pressed.
