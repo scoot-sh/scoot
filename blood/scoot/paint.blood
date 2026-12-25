@@ -19,7 +19,11 @@ pub struct Painter {
     lower: Mixed = Mixed {}
     priv band: Vec<u8> = []
     priv band_at: i64 = -1
-    /// While a pile is drawn: up to where each client's file was read.
+    /// Which of the plan's pictures those are of, and for which columns.
+    priv ready: Option<(u64, scoot.world.Rect, i64, i64)> = .None
+    /// The size of a band.
+    near: i64 = NEAR
+    /// While it is drawn in bands: up to where each client's file was read.
     priv piling: bool = false
     priv ends: Vec<(i32, i64)> = []
     /// A row as it is before it is laid over the frame.
@@ -105,16 +109,21 @@ pub fn Painter.draw(mut p: Painter, mut w: scoot.world.World) needs { scoot.sys.
     p.spent_ns += std.perf.now_ns() - from
 }
 
-/// So many pictures on top of each other are drawn a band at a time, of so many bytes:
-/// it stays in the processor's cache from the first to the last.
-priv const PILE: u64 = 4
+/// What shows through is drawn a band at a time, of so many bytes: it stays in the
+/// processor's cache from the ground to the last picture.
 priv const NEAR: i64 = 192 * 1024
 
 fn Painter.redraw_all(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
-    let deep: u64 = 0
-    for piece in p.plan.pieces { if (piece.alpha || piece.is_worn()) && piece.seen.both(r).area() * 2 > r.area() { deep += 1 } }
-    if deep < PILE { p.redraw(mut w, r); return }
-    let rows = std.num.max(NEAR / std.num.max(r.width() * 4, 1), 16)
+    // The client may have drawn since.
+    p.ready = .None
+    let rows = std.num.max(p.near / std.num.max(r.width() * 4, 1), 1)
+    let through = false
+    for piece in p.plan.pieces {
+        if (piece.alpha || piece.is_worn()) && piece.seen.both(r).area() * 2 > r.area() { through = true }
+        // One on its side is read so many rows at a time.
+        if piece.transform % 2 == 1 { rows = std.num.max(rows, 4 * BAND) }
+    }
+    if !through || r.height() <= rows { p.redraw(mut w, r); return }
     p.piling = true
     p.ends.clear()
     let y = r.y0
@@ -197,7 +206,7 @@ pub fn Painter.can_read(mut p: Painter, fd: i32, size: i64) -> bool needs { scoo
 
 /// Whether the client's file still reaches past `last`. A dma-buf cannot
 /// shrink.
-/// In a pile it is asked once, at the end.
+/// Of what is drawn in bands it is asked once, at the end.
 fn Painter.holds(mut p: Painter, piece: scoot.world.Piece, last: i64) -> bool needs { scoot.sys.Sys } {
     if piece.image != 0 { return true }
     if !p.piling { return scoot.sys.still_has(piece.fd, last.to_u64()) }
@@ -318,7 +327,14 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
     let line = ((last - first + 1) * 4).to_u64()
     let wide = (part.width() * 4).to_u64()
     if p.row.len() < line { p.row.resize_u8(line, 0) }
-    p.band_at = -1
+    // What the band above left ready is of use, when no other picture came between.
+    let mine: Option<(u64, scoot.world.Rect, i64, i64)> = .Some((piece.key, piece.whole, part.x0, part.x1))
+    if p.ready != mine {
+        p.upper.row = -1
+        p.lower.row = -1
+        p.band_at = -1
+    }
+    p.ready = mine
     // One pixel for one, as a turned screen has it: there is nothing to mix.
     let even = step_x == 65536 && step_y == 65536 && from_x >= 0 && (from_x >> 16) + part.width() <= w
     if !even {
@@ -399,9 +415,11 @@ priv fn Painter.read_row(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.
         let step = if count > 1 { (scoot.world.turned_point(first + 1, top, piece.transform, w - 1, h - 1).1 - a.1) * piece.stride } else { 0 }
         let x: i64 = 0
         while x < count {
-            if !map.read(mut one[0..bytes], (from + x * step).to_u64()) { return .None }
-            if x + 1 < count && !map.read(mut two[0..bytes], (from + (x + 1) * step).to_u64()) { return .None }
-            let to = (x * 4).to_u64()
+            // The client's rows from the first to the last, which the processor foresees.
+            let left = if step < 0 { (count - 1) / 2 * 2 - x } else { x }
+            if !map.read(mut one[0..bytes], (from + left * step).to_u64()) { return .None }
+            if left + 1 < count && !map.read(mut two[0..bytes], (from + (left + 1) * step).to_u64()) { return .None }
+            let to = (left * 4).to_u64()
             columns(one[0..(even * 4).to_u64()], two[0..(even * 4).to_u64()], mut p.band.slice_mut(to, (even - 1).to_u64() * pitch + to + 8), pitch, back)
             x += 2
         }

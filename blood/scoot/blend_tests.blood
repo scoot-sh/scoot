@@ -163,22 +163,44 @@ test "a buffer that is turned, cropped and stretched is mixed from the right pix
     }
 }
 
-test "a pile drawn band by band is the pile drawn at once" {
+test "what is drawn band by band is what is drawn at once" {
     provide { std.os.Libc, scoot.sys.Sys } {
-        let w = scoot.world.World.new(1500, 110)
-        let (p, q) = (Painter.new(1500, 110), Painter.new(1500, 110))
         let t = std.tape.fresh(5)
-        for i in 0u64..9 {
-            // Each covers most of it, and none begins or ends where another does.
-            let whole = scoot.world.Rect { x0: t.pick(90).to_i64(), y0: t.pick(9).to_i64(), x1: 1400 + t.pick(100).to_i64(), y1: 100 + t.pick(10).to_i64() }
-            let piece = scoot.world.Piece { key: i, whole, seen: whole, color: 0x40000000 | t.pick(1 << 22).to_u32(), alpha: true }
-            p.plan.pieces.push(piece)
-            q.plan.pieces.push(piece)
+        for _ in 0..40 {
+            let w = scoot.world.World.new(300, 300)
+            let (p, q) = (Painter.new(300, 300), Painter.new(300, 300))
+            p.near = 300 * 4 * (1 + t.pick(40).to_i64())
+            q.near = 1 << 30
+            let pixels = some_row(mut t, 80 * 90)
+            let fd = scoot.sys.Sys.memfd_create(c"bands", 1)?
+            let _ = std.os.Libc.write(fd, pixels)?
+            for i in 0..1 + t.pick(6) {
+                let whole = scoot.world.Rect { x0: t.pick(9).to_i64(), y0: t.pick(50).to_i64(), x1: 290 + t.pick(30).to_i64(), y1: 250 + t.pick(90).to_i64() }
+                let seen = whole.both(scoot.world.Rect.sized(0, 0, 300, 300))
+                let piece = scoot.world.Piece { key: i + 1, whole, seen, color: 0x40000000 | t.pick(1 << 22).to_u32(), alpha: true }
+                if t.pick(4) != 0 {
+                    // Of a client: turned and stretched, and often alone.
+                    piece.spot = scoot.world.Spot { client: 0, surface: 0 }
+                    piece.fd = fd
+                    piece.size = pixels.len().to_i64()
+                    piece.stride = 320
+                    piece.width = 80
+                    piece.height = 90
+                    piece.from = scoot.world.Rect { x0: t.pick(9).to_i64(), y0: t.pick(9).to_i64(), x1: 71 + t.pick(9).to_i64(), y1: 81 + t.pick(9).to_i64() }
+                    piece.transform = t.pick(8).to_i32()
+                }
+                p.plan.pieces.push(piece)
+                q.plan.pieces.push(piece)
+            }
+            let all = scoot.world.Rect { x0: 3, y0: 1, x1: 299, y1: 300 }
+            p.redraw_all(mut w, all)
+            // Both map at the same place.
+            p.close()
+            q.redraw_all(mut w, all)
+            q.close()
+            assert p.frame == q.frame
+            assert p.pixels == q.pixels
+            scoot.sys.close(fd)
         }
-        let all = scoot.world.Rect { x0: 3, y0: 1, x1: 1499, y1: 110 }
-        p.redraw_all(mut w, all)
-        q.redraw(mut w, all)
-        assert p.frame == q.frame
-        assert p.pixels == q.pixels
     }
 }
