@@ -405,6 +405,47 @@ test "a warm frame allocates nothing" {
     }
 }
 
+/// Whether the first picture of a surface was put in mapped memory; it must be what is shown.
+priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, Lost } {
+    let (mine, theirs) = std.os.unix_pair_nonblocking()?
+    defer std.os.close_quiet(move mine)
+    defer std.os.close_quiet(move theirs)
+    let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+    c.wire.keep()
+    for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+    c.say(3, 0, [0])
+    c.flush()
+    let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+    defer sh.keyboard.close()
+    sh.lock()
+    let id = sh.cover(sh.outputs[0].id)
+    for _ in 0..9 {
+        sh.flush()?
+        c.obey()
+        c.flush()
+        sh.read()?
+        while sh.next()? is .Some(_) {}
+        let .Some(size) = sh.size(id) else { continue }
+        let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+        let pixels = Vec.zeroed_u8((size.width * size.height * 4).to_u64())
+        for i in 0..pixels.len() { pixels[i] = (i % 251).to_u8() }
+        assert sh.open(id, all, once)? is .Some(_)
+        sh.put(id, all, pixels, 0, (size.width * 4).to_u64())
+        let mapped = sh.surfaces[0].buffers[0].shared.mapped()
+        sh.show(id)
+        sh.flush()?
+        c.obey()
+        assert c.wrong == "" && c.surfaces[0].picture == pixels
+        return mapped
+    }
+    assert false
+    false
+}
+
+test "only a surface that is drawn once is written by a call" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { assert !first_mapped(true)? && first_mapped(false)? }
+}
+
 test "a cover shows its ground and both its parts, over sizes and cards that change" {
     provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys, scootui.keyboard.Xkb } {
         let (mine, theirs) = std.os.unix_pair_nonblocking()?

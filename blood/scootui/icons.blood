@@ -8,6 +8,11 @@ const MAX_PNG: u64 = 8 << 20
 const MAX_SVG: u64 = 512 * 1024
 const MAX_THEMES: u64 = 16
 const MAX_FOLDERS: u64 = 1024
+/// Folders that are there, of a theme and those it builds on together, and how many
+/// may be asked for; hicolor has as many of its own, so that no theme can crowd it out.
+/// An icon that is nowhere is looked for in each, twice.
+const MAX_PLACES: u64 = 2048
+const MAX_TRIES: u64 = 8192
 /// What is kept before it is all let go.
 const MAX_KEPT: u64 = 64
 const MAX_BYTES: u64 = 1 << 20
@@ -121,6 +126,8 @@ pub struct Icons {
     /// The folders of the theme and of those it builds on, in the order they
     /// are looked in; read when first needed.
     folders: Vec<Folder> = []
+    room: u64 = 0
+    tries: u64 = 0
     read: bool = false
     kept: Map<str, Vec<u8>> = Map.new()
     bytes: u64 = 0
@@ -188,6 +195,8 @@ const ENDS: [str; 2] = [".png", ".svg"]
 /// there: a theme names hundreds that are not.
 priv fn Icons.look(mut i: Icons) needs { std.sys.Fs, std.os.Libc } {
     i.read = true
+    i.room = MAX_PLACES
+    i.tries = MAX_TRIES
     let todo: Vec<str> = [i.theme.clone()]
     let been: Vec<str> = []
     while been.len() < MAX_THEMES && todo.try_pop() is .Some(name) {
@@ -199,7 +208,8 @@ priv fn Icons.look(mut i: Icons) needs { std.sys.Fs, std.os.Libc } {
     if !been.contains("hicolor") { let _ = i.add("hicolor") }
 }
 
-priv fn Icons.add(mut i: Icons, name: str) -> Theme needs { std.sys.Fs, std.os.Libc } {
+fn Icons.add(mut i: Icons, name: str) -> Theme needs { std.sys.Fs, std.os.Libc } {
+    if name == "hicolor" { i.room = MAX_PLACES; i.tries = MAX_TRIES }
     let t: Option<Theme> = .None
     let roots: Vec<str> = []
     if is_name(name) { for b in i.bases {
@@ -212,16 +222,31 @@ priv fn Icons.add(mut i: Icons, name: str) -> Theme needs { std.sys.Fs, std.os.L
     } }
     let found = t ?? Theme {}
     for root in roots {
-        let inside = std.os.list_dir(root) catch { std.os.Errno { .. } => continue }
+        if !is_folder(root) { continue }
+        // Those of one size stand together, and most sizes are not there.
+        let (size, there) = ("", false)
         for f in found.folders {
-            let top = (std.text.split(f.path, "/")[0]).clone()
-            if !inside.any({ e => e.name == top }) { continue }
+            if i.room == 0 || i.tries < 2 { return found }
+            let whole: [u8] = f.path
+            let end = whole.find_byte(0, whole.len(), '/')
+            if end < f.path.len() {
+                if f.path[..end] != size {
+                    size = f.path[..end].clone()
+                    there = is_folder("${root}/${size}")
+                    i.tries -= 1
+                }
+                if !there { continue }
+            }
             let path = "${root}/${f.path}"
-            let there = try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false }
-            if there { i.folders.push(Folder { path, sizes: f.sizes }) }
+            i.tries -= 1
+            if is_folder(path) { i.folders.push(Folder { path, sizes: f.sizes }); i.room -= 1 }
         }
     }
     found
+}
+
+priv fn is_folder(path: str) -> bool needs { std.os.Libc } {
+    try { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?).kind == .Dir } catch { std.os.Errno { .. } => false }
 }
 
 /// The picture in a file, fitted. None when there is no such file; empty when

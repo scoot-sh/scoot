@@ -209,3 +209,14 @@ Pam.authenticate(pam, 1)
 Pam.authenticate(pam, 0)
 >>>>
 
+<<<< scootui/surface.blood  # all is mapped
+if b.spent && at.w == across
+====
+if false && at.w == across
+>>>>
+
+<<<< scootui/surface.blood  # what is drawn again is written by calls
+if b.spent && at.w == across
+====
+if at.w == across
+>>>>
