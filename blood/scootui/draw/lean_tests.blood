@@ -15,9 +15,9 @@ test "a lean font measures and draws as the whole one, once it has learned the w
             let b = a.clone()
             let blank = a.clone()
             whole.draw(mut a, bytes, run, 0.0, 4, 20, ink, a.all())
-            // Not learned: nothing is drawn, and that is not remembered.
+            // Not learned: it lacks what is no small letter or digit, and that is not remembered.
             lean.draw(mut b, bytes, run, 0.0, 4, 20, ink, b.all())
-            assert b.pixels.view_of().eq(blank.pixels.view_of()) || words == ""  || words.starts_with("\u{c5}") || words.starts_with("\u{4e00}")
+            assert !b.pixels.view_of().eq(a.pixels.view_of()) || words == ""
             lean.learn(bytes, 400)
             b = blank.clone()
             lean.draw(mut b, bytes, run, 0.0, 4, 20, ink, b.all())

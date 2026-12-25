@@ -335,7 +335,8 @@ priv fn Cff.run(c: Cff, code: [u8], local: List, depth: u64, mut r: Run, mut pen
     let at: u64 = 0
     while at < code.len() && !r.over {
         r.steps += 1
-        if r.steps > MAX_STEPS || pen.is_full() { return false }
+        if r.steps > MAX_STEPS { pen.give_up() }
+        if pen.is_full() { return false }
         let op = code[at]
         at += 1
         if op >= 32 || op == 28 {
