@@ -193,6 +193,10 @@ logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gi
 | Tray | 361, 297 (13) | 339, 272 (12) | 121, 68 (18, win) | 82, 61 (17, win) |
 | Tooltip | 332, 225 (18, win) | 295, 212 (15, win) | 74, 44 (35 of 40, win) | |
 | Toast | 214, 214 (10) | 184, 155 (16, win) | 96, 48 (37 of 40, win) | |
+| Networks | 377, 216 (18, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
+| Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
+
+The last two rows are of another run, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
 
 Where there is no system bus, three runs of 16 rounds: the first popup 254 and 287, 230 and 224, 309 and 229 (less in
 30 of 48: not proven); the same again 171 and 146, 173 and 145, 201 and 166 (39 of 48, win).
@@ -212,7 +216,7 @@ The bar's first popup was a loss, 510 us against 389 with 48 page faults against
 
 Not to be told apart: the bar's first toast (214 us both); its first popup where there is no system bus; the tray's
 menu, the second opening of the power menu and the closing of the volume, all lower but not proven; opening the
-switcher (5 of 9). Not timed: the list of networks, which needs made-up radios (`bench/wifi.sh`). The
+switcher (5 of 9). The
 notifications start sooner than Rust's, and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
