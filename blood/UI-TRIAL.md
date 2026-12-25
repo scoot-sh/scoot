@@ -80,7 +80,7 @@ A program that does nothing is 133 KB and builds in about 1 s.
 |---|---|---|
 | `image` | in use | keep: PNG and JPEG |
 | `toml` | in use | keep |
-| `svg` | +328 KB, builds in 7 s, 9 to 12 µs for a 24 px icon | use it for the image icons still missing; `scootkit.art` stays for the built-in ones |
+| `svg` | +328 KB, builds in 7 s, 9 to 12 µs for a 24 px icon | not used any more: no clips, masks, filters or round gradients. `scoot-svg` draws icons (`LAUNCH.md`); `scootkit.art` stays for the built-in ones |
 | `motion` | +66 KB, 33 ns a pose | use it when springs get options; the table in `scootui.draw.ease` holds Rust's own curve |
 | `fuzzy` | +131 KB, 25 to 32 ns a name | not for the launcher: it orders matches otherwise than Rust |
 | `color` | no size seen (worked out by the compiler) | not for config: takes `#rrggbb`, not `rrggbbaa` |

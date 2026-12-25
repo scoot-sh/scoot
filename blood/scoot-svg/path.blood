@@ -64,23 +64,30 @@ fn Pen.close(mut p: Pen) {
     p.now = p.first
 }
 
+/// The first and last bit of a curve that has a stroke is a line of its own, so that
+/// caps and corners have the direction of the curve and not of a longer line.
+const TIP: f64 = 0.0001
+
 fn Pen.curve_to(mut p: Pen, a: Dot, b: Dot, d: Dot) {
     p.down()
     let o = p.now
     // How far the curve strays from evenly spaced steps bounds how far lines are off.
     let far = std.f64.max(length(o.x - 2.0 * a.x + b.x, o.y - 2.0 * a.y + b.y), length(a.x - 2.0 * b.x + d.x, a.y - 2.0 * b.y + d.y))
     let steps = (0.75 * far / p.grain).sqrt()
+    let bent = false
     if p.half > 0.0 {
         let turn = angle(a.x - o.x, a.y - o.y, b.x - a.x, b.y - a.y) + angle(b.x - a.x, b.y - a.y, d.x - b.x, d.y - b.y)
         steps = std.f64.max(steps, turn / bend(p.half, p.grain))
+        bent = turn > 0.01
     }
     let n = std.f64.clamp(steps.ceil(), 1.0, 200.0).to_u64()
     let (cx, cy): (f64, f64) = (3.0 * (a.x - o.x), 3.0 * (a.y - o.y))
     let (bx, by): (f64, f64) = (3.0 * (b.x - a.x) - cx, 3.0 * (b.y - a.y) - cy)
     let (ax, ay): (f64, f64) = (d.x - o.x - cx - bx, d.y - o.y - cy - by)
     let one = 1.0 / n.to_f64()
-    for i in 1..n {
-        let t = i.to_f64() * one
+    for i in 0..=n {
+        if (i == 0 || i == n) && !bent { continue }
+        let t = std.f64.clamp(i.to_f64() * one, TIP, 1.0 - TIP)
         p.knots.push(Knot { x: ((ax * t + bx) * t + cx) * t + o.x, y: ((ay * t + by) * t + cy) * t + o.y, soft: true })
     }
     p.knots.push(Knot { x: d.x, y: d.y })

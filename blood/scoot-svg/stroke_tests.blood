@@ -29,6 +29,14 @@ test "a closed line has no ends" {
     assert about(area_of("<circle cx='5' cy='5' r='3' fill='none' stroke='red' stroke-width='2'/>"), 37.7, 0.1)
 }
 
+test "a line that turns straight back has round ends if its corners are round" {
+    let round = "stroke='red' stroke-width='2' fill='none' stroke-linejoin='round'"
+    for d in ["M2 5H8z", "M8 5H2z", "M5 2V8z", "M5 8V2z", "M2 3L8 7z"] {
+        let far = if d == "M2 3L8 7z" { 7.211 } else { 6.0 }
+        assert about(area_of("<path ${round} d='${d}'/>"), far * 2.0 + 3.14, 0.06)
+    }
+}
+
 test "a line may turn back, cross itself, or be a point" {
     assert about(area_of("<path stroke='red' stroke-width='2' fill='none' d='M2 5H8H2'/>"), 12.0, 0.05)
     assert about(area_of("<path stroke='red' stroke-width='2' fill='none' d='M2 2L8 8M8 2L2 8'/>"), 29.9, 0.1)
@@ -39,8 +47,18 @@ test "a line may turn back, cross itself, or be a point" {
 }
 
 test "a bend tighter than the line is wide has no hole" {
-    let s = shot("<path transform='scale(.4545454545)' stroke='red' stroke-width='2' fill='none' d='M6 6h7c0 0 3 .2 3 2.95 0 2.75-3 3.05-3 3.05h-7'/>", 88)
-    for y in 46..51 { for x in 46..56 { assert s.at(x, y) == RED } }
+    let round = "stroke='red' fill='none' stroke-linejoin='round' stroke-linecap='round' transform='scale(.41666667)'"
+    let s = shot("<path ${round} stroke-width='8.99' d='M13.248 10.05C10.993 8.852 5.676 6.424 16.685 8.999'/>", 64)
+    assert s.alpha(15, 23) > 200 && s.alpha(15, 24) > 200
+    let t = shot("<path ${round} stroke-width='8.608' d='M12.396 7.052C12.604 5.379 12.394 18.699 17.087 14.747'/>", 64)
+    assert t.alpha(42, 12) > 200 && t.alpha(43, 14) > 200
+}
+
+test "a curve ends at a right angle to where it goes" {
+    let s = shot("<path stroke='red' stroke-width='3' fill='none' d='M5 2c0 3 2 5 4 5'/>", 40)
+    // An eighth of a pixel is one of the lines that are looked at.
+    for x in 14..26 { assert s.alpha(x, 7) < 40 && s.alpha(x, 8) > 245 }
+    for y in 22..34 { assert s.alpha(35, y) > 245 && s.alpha(36, y) < 40 }
 }
 
 test "dashes start where they are told" {

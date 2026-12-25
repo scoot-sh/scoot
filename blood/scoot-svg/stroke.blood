@@ -107,7 +107,12 @@ priv fn Nib.turn(nib: Nib, left: Side, right: Side, p: Dot, a: Dot, b: Dot, soft
     inner.line(off(p, oa, -1.0), p, mut out)
     inner.line(p, off(p, ob, -1.0), mut out)
     let join: Join = if soft { .Round } else { nib.join }
-    if join == .Round { nib.arc(outer, p, oa, ob, std.f64.atan2(cross, dot), mut out); return }
+    if join == .Round {
+        // A line that turns straight back goes round on the outside too, whatever the sign of zero.
+        let by = std.f64.abs(std.f64.atan2(cross, dot))
+        nib.arc(outer, p, oa, ob, if turns { by } else { -by }, mut out)
+        return
+    }
     if join == .Miter && 2.0 <= nib.miter * nib.miter * (1.0 + dot) && dot > -0.9999 {
         let tip = Dot { x: p.x + (oa.x + ob.x) / (1.0 + dot), y: p.y + (oa.y + ob.y) / (1.0 + dot) }
         outer.line(off(p, oa, 1.0), tip, mut out)
