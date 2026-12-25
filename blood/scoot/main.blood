@@ -57,32 +57,6 @@ fn recorded(words: [str]) -> u8 needs { sys.Sys, scootkit.sys.Sys, std.sys.Host,
     code
 }
 
-fn answers(path: str) -> bool needs { std.os.Libc } {
-    try {
-        std.os.close_quiet(std.os.unix_connect_nonblocking(path)?)
-        true
-    } catch { std.os.Errno { code } => code == std.os.EAGAIN || code == std.os.EINPROGRESS }
-}
-
-struct Display { name: str, path: str, listener: i32, lock: i32 }
-
-/// The first free `wayland-N`, held by its lock file as libwayland does.
-fn display(dir: str) -> Display needs { std.os.Libc, std.sys.Env } fails { server.Refused, std.os.Errno } {
-    // Inside another compositor its name is not ours to take, nor is one
-    // that someone who keeps no lock listens on.
-    let host = std.os.env("WAYLAND_DISPLAY") ?? ""
-    for n in 1..33 {
-        let path = "${dir}/wayland-${n}"
-        if host == path || host == "wayland-${n}" { continue }
-        let lock = try { std.os.into_raw(std.os.lock_file("${path}.lock")?) } catch { std.os.Errno { code } => if code == std.os.EAGAIN { continue } else { fail std.os.Errno { code } } }
-        if answers(path) { sys.close(lock); continue }
-        // Whoever left it there is gone.
-        std.os.unlink_quiet(path)
-        return Display { name: "wayland-${n}", path, listener: std.os.into_raw(std.os.unix_listen(path, 64)?), lock }
-    }
-    fail server.Refused { why: "wayland-1 to wayland-32 are all taken" }
-}
-
 /// Who was asked to draw, and where that was said.
 fn asked(o: args.Args, settings: options.Options) -> (renderer.Request, str) needs { std.sys.Env, std.sys.Stdio } {
     let file: Option<renderer.Request> = if settings.at_start(.Backend) is .Some(word) { renderer.Request.of(word) } else { .None }
@@ -202,14 +176,15 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let gpu = gpu(o, request, source, width, height, mut screen, host)?
     if screen.take() is .Some(t) { t.tell(gpu is .Some(_)); screen = .Some(t) }
     let stop = signal.catch_all()?
-    let front = display(dir)?
+    let front = name.take(dir, std.os.env("WAYLAND_DISPLAY") ?? "")?
     let desk = try { desk.Desk.open(socket)? } catch {
         scootkit.control.Unusable { why } => {
-            std.os.unlink_quiet(front.path)
+            front.hide()
+            front.leave()
             fail scootkit.control.Unusable { why }
         }
     }
-    let told: Vec<str> = ["WAYLAND_DISPLAY=${front.name}", "SCOOT_SOCKET=${socket}"]
+    let told: Vec<str> = ["WAYLAND_DISPLAY=${front.word}", "SCOOT_SOCKET=${socket}"]
     for x in session.told(std.os.env("XDG_SESSION_TYPE") ?? "", std.os.env("XDG_SESSION_DESKTOP") ?? "") { told.push(x.clone()) }
     if tap >= 0 { told.push("${server.PLUG}=") }
     let s = server.Server.open(front.listener, move desk, move told, width, height)?
@@ -225,22 +200,21 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     s.nested = move host
     s.worn = worn
     if o.xwayland { settings.switch_on(.Xwayland) }
-    s.settle_state(own_state, dir, front.name)
+    s.settle_state(own_state, dir, front.word)
     s.tty = move screen
-    log.info("WAYLAND_DISPLAY=${front.name} SCOOT_SOCKET=${socket}")
+    log.info("WAYLAND_DISPLAY=${front.word} SCOOT_SOCKET=${socket}")
     s.begin(move settings, if o.config is .Some(_) { o.config.clone() } else { server.config_path() }, if o.what == .Headless { o.outputs } else { 1 })
     if o.command.len() > 0 {
         let why = s.start(o.command)
         if !why.is_empty() { log.warn("${why}") }
     }
-    log.info("scoot is up wayland=${front.name} ipc=${socket} renderer=${if s.gpu is .Some(_) { "gpu" } else { "cpu" }}")
+    log.info("scoot is up wayland=${front.word} ipc=${socket} renderer=${if s.gpu is .Some(_) { "gpu" } else { "cpu" }}")
     let turn = scootkit.turn.Turn.new<server.Source>()
     while !s.quit { if s.turn(mut turn, stop) { break } }
-    std.os.unlink_quiet(front.path)
+    front.hide()
     let lost = s.lost.clone()
     s.leave_state()
     s.close()
-    std.os.unlink_quiet("${front.path}.lock")
-    sys.close(front.lock)
+    front.leave()
     if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "lost the connection to the host compositor; stopping the session: ${lost}" } } }
 }
