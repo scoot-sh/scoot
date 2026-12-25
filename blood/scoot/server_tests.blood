@@ -4,7 +4,7 @@ namespace scoot.server
 struct House { server: Server, turn: scootkit.turn.Turn<Source>, ready: i32, dir: str }
 
 /// A server without a listener: clients are handed to it.
-fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+fn house() -> House needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // A socket in it has 107 bytes for its whole path.
     let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
