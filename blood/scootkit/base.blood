@@ -27,6 +27,14 @@ pub fn keep_std() needs { std.os.Libc } {
     }
 }
 
+/// What whoever started us left open past those three goes to nobody that we
+/// start. Not for a program that is to hand such a one on, as scootgreet does
+/// between its own processes.
+pub fn keep_own() needs { scootkit.sys.Sys } {
+    // CLOSE_RANGE_CLOEXEC, which no kernel before 5.11 has.
+    let _ = scootkit.sys.Sys.close_range(3, 0xffff_ffff, 4) ?? 0
+}
+
 /// What D-Bus calls this machine; empty if it has no name.
 pub fn machine_id() -> str needs { std.sys.Fs } {
     for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {

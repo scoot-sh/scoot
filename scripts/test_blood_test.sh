@@ -35,6 +35,10 @@ try() {
     fi
 }
 try "every test runs, wherever it stands" 0 5
+# Started with descriptors that are not its own, it gives them to no test.
+printf 'namespace scoot\n\ntest "open" { provide { std.sys.Host } { for n in [7u64, 142] { assert !(std.sys.Fs.exists("/proc/self/fd/${n}") ?? true) } } }\n' >scoot/open_tests.blood
+try "what it was started with stays out" 0 6 7</dev/null 142</dev/null
+rm scoot/open_tests.blood
 try "with an option too" 0 5 --timeout 60
 try "one half" 0 3 --half 1 --timeout 60
 try "the other half has all the rest" 0 2 --half 2 --timeout 60

@@ -118,13 +118,15 @@ pub fn Daemon.apply(mut b: Daemon, conn: u64, profile: str, s: Section) needs { 
         b.heads[n].screen.wish(made)
         if changed { b.heads[n].entrance = .Some(s.entrance(b.heads[n].screen.facts.name.clone())) }
     }
-    if lost.len() == 0 {
-        b.waiters.push(Waiter { conn, made })
-        return
-    }
+    b.waiters.push(Waiter { conn, made, except: all_but(lost) })
+}
+
+/// What an answer says of the pictures that are not there; empty if all are.
+priv fn all_but(lost: [str]) -> str {
+    if lost.len() == 0 { return "" }
     let list = ""
     for i in 0..lost.len() { list.push("${if i == 0 { "" } else { "; " }}${lost[i]}") }
-    fail refuse("the section was applied, except: ${list}; there, the compositor's own background shows until the file is back (it stays saved)")
+    "the section was applied, except: ${list}; there, the compositor's own background shows until the file is back (it stays saved)"
 }
 
 /// Shows again what the section asks for and was missing, if it is back.

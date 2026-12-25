@@ -168,12 +168,15 @@ let
     # With an lld in sight Blood links for that one, and `cc` has GNU ld. An lld
     # from outside would not start in here either, so none is to be seen.
     IFS=:
-    for dir in $PATH /usr/lib/llvm-*/bin; do
+    for dir in $PATH /usr/bin /usr/local/bin /usr/lib/llvm-*/bin; do
       for lld in "$dir"/ld.lld*; do
         [ ! -f "$lld" ] || binds+=(--ro-bind /dev/null "$(${coreutils}/bin/readlink -e "$lld")")
       done
     done
     unset IFS
+    # On NixOS nobody can write to the store, and our programs trust a font there
+    # to stay as it is. Elsewhere only Nix itself does: the same is true in here.
+    [ -w /nix/store ] || binds+=(--ro-bind /nix/store /nix/store)
     exec ${bubblewrap}/bin/bwrap "${"$"}{binds[@]}" \
       --dev-bind /dev /dev --proc /proc \
       --symlink ${libc}/lib/${loader} ${fhsLoader} \
