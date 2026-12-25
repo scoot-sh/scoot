@@ -543,7 +543,7 @@ priv fn House.reload(mut h: House, look: bool, t: Now) needs { std.sys.Env, std.
     }
     if h.screen.len() > 0 {
         let gap = if look { h.screen[0].gap } else { scootkit.control.layout_gap() ?? h.screen[0].gap }
-        h.screen[0].follow(c, .Some(d.look), gap)
+        h.screen[0].follow(c, .Some(d.look), gap, std.perf.now_ns())
     }
     done(mut h.said)
     if look { h.said.clear(); h.said.push_str("{\"type\":\"ok\",\"scope\":\"look\"}\n") }
