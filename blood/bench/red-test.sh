@@ -26,7 +26,7 @@ fi
 PROGRAMS=$(realpath "$PROGRAMS"); RUST=$(realpath "${RUST:-$PROGRAMS}"); OUT=${OUT:-$(mktemp -d)}
 rm -rf "$OUT"/{well,idle,at}; mkdir -p "$OUT"/{well,idle}; OUT=$(realpath "$OUT")
 # What they test may be a tool of this folder, or Blood itself.
-for p in "$PROGRAMS"/* "$PWD"/{plants,leaves.py,stopped.py,pretended.sh} "$PWD"/../{link,label}.sh "$(command -v blood)"; do [ ! -e "$p" ] || ln -s "$p" "$OUT/well/"; done
+for p in "$PROGRAMS"/* "$PWD"/{plants,leaves.py,stopped.py,pretended.sh,outside-numbers.py} "$PWD"/../{link,label}.sh "$(command -v blood)"; do [ ! -e "$p" ] || ln -s "$p" "$OUT/well/"; done
 for p in "$OUT/well"/* "$RUST"/*; do p=$(basename "$p"); [ -e "$OUT/idle/$p" ] || install -m 755 stand-in.py "$OUT/idle/$p"; done
 # Some start it with no PATH to find Python by.
 for p in "$OUT/idle"/*; do [ -L "$p" ] || sed -i "1s,.*,#!$(type -P python3)," "$p"; done
