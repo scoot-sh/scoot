@@ -445,6 +445,7 @@ priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Lib
     if s.surface == 0 {
         s.frost.survey()
         s.surface = s.sh.layer(s.output(), wish)
+        s.sh.recycle(s.surface)
         s.waits = .Some(std.perf.now_ns() + SETTLE * 100)
     } else {
         s.sh.dress(s.surface, wish)

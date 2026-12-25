@@ -28,8 +28,8 @@ pub struct Band {
     pub rect: scootui.draw.geom.Rect
     pub holds: Owes
     pub layer: scootui.draw.layer.Layer
-    /// What is under the words where there is a picture, in `kept`. The look's own
-    /// color is made again where it is needed.
+    /// What is under the words in `kept`: all of the band where there is a picture, else
+    /// the field and its row once they changed. The rest is made again when it is needed.
     ground: Vec<u8>
     kept: scootui.draw.geom.Rect
     place: scootui.draw.place.Place
@@ -147,6 +147,14 @@ pub fn Screen.strip(s: Screen, picture: Option<scootui.draw.picture.Picture>, fr
     s.bake.fill(picture, scootui.draw.geom.Rect { x: 0, y: from, w: s.place.width, h: to - from }, mut out)
 }
 
+/// Keeps the ground of the field and its row: a key moves them for a dozen frames.
+priv fn Band.keep(mut b: Band, bake: scootui.draw.bake.Bake) {
+    if b.ground.len() > 0 || bake.glow is .None { return }
+    let r = b.place.card.reach.union(b.place.card.message.rect).clip(b.rect.w, b.rect.h)
+    b.kept = r
+    bake.fill(.None, scootui.draw.geom.Rect { x: b.rect.x + r.x, y: b.rect.y + r.y, w: r.w, h: r.h }, mut b.ground)
+}
+
 /// Puts the ground back in `rect` and adds it to `damage`.
 priv fn Band.uncover(mut b: Band, bake: scootui.draw.bake.Bake, rect: scootui.draw.geom.Rect, mut damage: scootui.draw.geom.Rect) {
     let r = rect.clip(b.rect.w, b.rect.h)
@@ -190,6 +198,7 @@ priv fn Band.paint(mut b: Band, mut pieces: Pieces, bake: scootui.draw.bake.Bake
                 changes = ALL
                 b.uncover(bake, place.rect, mut damage)
             } else {
+                if changes.field || changes.row { b.keep(bake) }
                 if changes.person { b.uncover(bake, place.person, mut damage) }
                 if changes.field { b.uncover(bake, place.reach, mut damage) }
                 if changes.row { b.uncover(bake, place.message.rect, mut damage) }

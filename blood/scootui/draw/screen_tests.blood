@@ -207,7 +207,10 @@ fn warm(width: i64, height: i64, move k: scootui.draw.screen.Kit) {
         let _ = c.set(scootui.draw.clock.Local { hour: 12, minute: m, weekday: 3, month: 9, day: 28 }, .H24)
         let _ = s.paint(0, BOTH, mut k, c, .Some(card), 0)
     }
-    for i: u64 in 1..30 {
+    // The first key has the ground under the field kept.
+    card.mask = secret.line.Mask { chars: 1, caret: 1, all: false }
+    let _ = s.paint(if s.bands[1].rect.is_empty() { 0 } else { 1 }, CARD, mut k, c, .Some(card), 0)
+    for i: u64 in 2..30 {
         card.mask = secret.line.Mask { chars: i, caret: i, all: false }
         again(mut s, if s.bands[1].rect.is_empty() { 0 } else { 1 }, CARD, mut k, c, card, i * 30)
     }
@@ -292,6 +295,37 @@ test "a clock that was let go comes back with the next minute, and the card stay
                     assert !apart || a.bands[1].layer.pixels.len() > 0
                 }
             }
+        }
+    }
+}
+
+test "the ground kept for the keys is the ground, and only from the first key on" {
+    provide { std.sys.Host } {
+        for look in [scootui.draw.look.Look.default(), scootui.draw.look.Look { side: .Center, ..scootui.draw.look.Look.default() }] {
+            let (k, l) = (kit(look)?, kit(look)?)
+            let a = scootui.draw.screen.Screen.fit(1280, 720, 1, mut k, .None)
+            let b = scootui.draw.screen.Screen.fit(1280, 720, 1, mut l, .None)
+            let at = if a.bands[0].holds.card { 0u64 } else { 1 }
+            let card = idle()
+            card.row = .Line { kind: .Hint, text: "Type your password to unlock" }
+            let _ = shown(mut a, mut k, card, 0)
+            let _ = shown(mut b, mut l, card, 0)
+            assert a.bands[at].ground.len() == 0
+            for step: u64 in 0..60 {
+                if step % 6 == 0 {
+                    card.state = .Typing
+                    card.mask = secret.line.Mask { chars: step / 6 + 1, caret: step / 6 + 1, all: false }
+                    card.row = if step % 12 == 0 { .Empty } else { .Line { kind: .Error, text: "That did not work" } }
+                    card.caps_lock = step > 30
+                }
+                // This one has to make all of it again.
+                b.bands[at].ground = []
+                b.bands[at].kept = scootui.draw.geom.NONE
+                let one = a.paint(at, CARD, mut k, noon(), .Some(card), 100 + step * 16)
+                let two = b.paint(at, CARD, mut l, noon(), .Some(card), 100 + step * 16)
+                assert one == two && a.bands[at].layer.pixels == b.bands[at].layer.pixels
+            }
+            assert a.bands[at].ground.len() > 0 && a.bands[at].ground.len() < a.bands[at].layer.pixels.len()
         }
     }
 }

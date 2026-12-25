@@ -5,8 +5,9 @@ namespace scootui.shell
 @derive(Copy)
 struct Buffer {
     id: u32
-    /// The memory's file, until the compositor alone has it.
+    /// The memory's file, until the compositor alone has it, and how long it is.
     file: i32
+    size: u64
     /// Mapped from the first picture on: a call for each part of a picture costs
     /// more than the copy. One that is drawn once is not, where whole rows change:
     /// that spares a fault and a wipe for each of its pages.
@@ -54,6 +55,11 @@ struct Surface {
     /// The scale is to be said with the next picture.
     unsaid: bool = true
     seen: bool = false
+    /// The file of a picture that was drawn once is written over by a later one.
+    recycles: bool = false
+    /// Such a file that nothing shows, and how long it is.
+    spare: i32 = -1
+    spare_size: u64 = 0
 }
 
 /// Buffers a surface is drawn in by turns. A third one only when a slow
@@ -225,6 +231,10 @@ pub fn Shell.place(mut sh: Shell, id: u32, place: scootui.draw.geom.Rect, scale:
     sh.wire.end()
 }
 
+/// For a surface that is drawn once again and again: new memory for each picture costs
+/// as much as writing it. It keeps one picture more than is shown, until it is closed.
+pub fn Shell.recycle(mut sh: Shell, id: u32) { if sh.find(id) is .Some(n) { sh.surfaces[n].recycles = true } }
+
 /// Ends a surface. Its parts must have been closed before.
 pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     let .Some(n) = sh.find(id) else { return }
@@ -237,6 +247,7 @@ pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
         end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
         let_go(mut sh, n, i)
     }
+    if sh.surfaces[n].spare >= 0 { scootkit.sys.close(sh.surfaces[n].spare) }
     let _ = sh.surfaces.try_remove(n)
     left(mut sh, id)
     if sh.focus == id { sh.focus = 0 }
@@ -363,9 +374,31 @@ priv fn tidy(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
         let b = sh.surfaces[n].buffers[i]
         if !b.spent || b.busy { continue }
         end_object(mut sh, b.id, 0)
+        if sh.surfaces[n].recycles && b.file >= 0 && b.size > sh.surfaces[n].spare_size { put_by(mut sh, n, i) }
         let_go(mut sh, n, i)
         let _ = sh.surfaces[n].buffers.try_remove(i)
     }
+}
+
+/// Keeps the file of a buffer that nothing shows, in place of a shorter one.
+priv fn put_by(mut sh: Shell, n: u64, i: u64) needs { scootkit.sys.Sys } {
+    if sh.surfaces[n].spare >= 0 { scootkit.sys.close(sh.surfaces[n].spare) }
+    sh.surfaces[n].spare = sh.surfaces[n].buffers[i].file
+    sh.surfaces[n].spare_size = sh.surfaces[n].buffers[i].size
+    sh.surfaces[n].buffers[i].file = -1
+}
+
+/// A file of at least `size` bytes, and how long it is: the one put by, unless it is far
+/// too long. It only ever grows: the compositor may still have it mapped.
+priv fn room(mut sh: Shell, n: u64, size: u64) -> (i32, u64) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let (spare, long) = (sh.surfaces[n].spare, sh.surfaces[n].spare_size)
+    if spare < 0 { return (std.os.into_raw(scootkit.sys.memfd(size)?), size) }
+    sh.surfaces[n].spare = -1
+    sh.surfaces[n].spare_size = 0
+    if long >= size && long / 2 <= size { return (spare, long) }
+    if long < size && scootkit.sys.lengthen(spare, size) { return (spare, size) }
+    scootkit.sys.close(spare)
+    (std.os.into_raw(scootkit.sys.memfd(size)?), size)
 }
 
 /// This side is done with a buffer's memory.
@@ -380,7 +413,7 @@ priv fn let_go(mut sh: Shell, n: u64, i: u64) needs { scootkit.sys.Sys } {
 priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc, scootkit.sys.Sys } fails { Lost } {
     let device = sh.surfaces[n].device
     let size = (device.w * device.h * 4).to_u64()
-    let file = try { std.os.into_raw(scootkit.sys.memfd(size)?) } catch {
+    let (file, long) = try { room(mut sh, n, size)? } catch {
         std.os.Errno { code } => fail Lost { why: "no memory to draw in (error ${code})" }
     }
     // The compositor gets a descriptor of its own, close-on-exec.
@@ -406,7 +439,7 @@ priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc
     sh.wire.uint(if sh.surfaces[n].role == .Layer || sh.surfaces[n].clear { 0 } else { 1 })
     sh.wire.end()
     end_object(mut sh, pool, 1)
-    sh.surfaces[n].buffers.push(Buffer { id, file, spent: once, owes: scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h } })
+    sh.surfaces[n].buffers.push(Buffer { id, file, size: long, spent: once, owes: scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h } })
     sh.surfaces[n].buffers.len() - 1
 }
 
@@ -445,8 +478,11 @@ pub fn Shell.show(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     sh.surfaces[n].buffers[i].owes = scootui.draw.geom.NONE
     sh.surfaces[n].buffers[i].busy = true
     if sh.surfaces[n].buffers[i].spent {
-        // Drawn once: from here on it is the compositor's memory alone.
-        let_go(mut sh, n, i)
+        // Drawn once: from here on it is the compositor's memory, alone or until it gives it back.
+        if sh.surfaces[n].recycles {
+            sh.surfaces[n].buffers[i].shared.unmap()
+            sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+        } else { let_go(mut sh, n, i) }
     }
     if sh.surfaces[n].unsaid { say_scale(mut sh, n) }
     sh.wire.begin(id, 1)
