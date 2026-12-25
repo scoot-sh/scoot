@@ -51,7 +51,7 @@ verdict bg-daemon.sh: bash bg-daemon.sh $HOST/scoot $OLD/scootbg $IT/scootbg bg-
 verdict bg-pictures.sh: bash bg-pictures.sh $OLD/scootbg $IT/scootbg 2
 verdict bg-room.py: python3 bg-room.py $PROGRAMS/scoot $IT/scootbg
 verdict bg-storm.py: python3 bg-storm.py $PROGRAMS/scoot $IT/scootbg 1 3
-needs bg-ways.sh (nix and the Rust sources in TREE): bash bg-ways.sh $TREE $AT 40
+needs bg-ways.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash bg-ways.sh $TREE $AT 40
 # [the lock]
 verdict lock-parity.sh: SCOOT=$HOST/scoot OUT=$AT/out bash lock-parity.sh $OLD/lock-probe $IT/lock-probe idle typed
 verdict lock-hosts.sh: OUT=$AT/out bash lock-hosts.sh $PROGRAMS/lock-probe $OLD/scoot $IT/scoot idle typed
@@ -92,7 +92,7 @@ verdict stalled.py: python3 stalled.py $IT/scoot
 verdict typing-signs.py: python3 typing-signs.py $IT/scoot
 needs compositor-fence.py (vgem and root): CARD=$VGEM bash no-card.sh python3 $HERE/compositor-fence.py $OLD/scoot $IT/scoot /tmp/blood-fence-card
 needs compositor-video.sh (GStreamer in GSTBIN and GSTPLUG): bash no-card.sh bash $HERE/compositor-video.sh $IT/scoot
-needs cursor-shapes.sh (nix and the Rust sources in TREE): bash cursor-shapes.sh $TREE $AT/out
+needs cursor-shapes.sh (nix and the Rust sources in TREE): PATH=$IT:$BARE bash cursor-shapes.sh $TREE $AT/out
 needs far-tools.sh (nix, for wayvnc, wtype and wlrctl): bash far-tools.sh $OLD/scoot $IT/scoot
 needs gpu-absent.py (a compiler and Mesa): bash no-card.sh python3 $HERE/gpu-absent.py $OLD/scoot $IT/scoot
 needs gpu-outputs.py (REFUSE_SO and a GPU): bash no-card.sh python3 $HERE/gpu-outputs.py $OLD/scoot $IT/scoot
