@@ -18,6 +18,8 @@
   blood,
   # Debian's word for the architecture: arm64 or amd64.
   arch,
+  # What to say to the linker about the order of functions (nix/blood-apps.nix).
+  orderFlags ? "",
 }:
 let
   # Files on this server stay, those of the mirrors go with each update.
@@ -105,7 +107,7 @@ in
     if [ "$word" = -c ]; then exec ${blood.cc}/libexec/clang "''${own[@]}" "$@"; fi
   done
   exec ${blood.cc}/libexec/clang "''${own[@]}" --ld-path=${llvmPackages.lld}/bin/ld.lld \
-    -Wl,-dynamic-linker=${loader} "$@"
+    -Wl,-dynamic-linker=${loader} ${orderFlags} "$@"
 '').overrideAttrs
   (_: {
     passthru = {
