@@ -236,6 +236,7 @@ priv struct Stage {
     link: scootbar.link.Link
     c: Compositor
     text: scootbar.letters.Letters
+    tile: scootkit.tile.Tile
     order: Order
 }
 
@@ -269,7 +270,7 @@ priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sy
     link.shell_name = .Some(77)
     let config = scootbar.config.parse(std.bytes.of_str("left = ['clock']\n[clock]\nformat = 'x'\n${look}"))?
     let order = Order { kind: .Menu, output: 9, layer, anchor: scootbar.region.Area { x: 10, y: 0, width: 40, height: 32 }, bottom: false, scale: 180, fine: true, letters: 14, dress: scootbar.sheet_paint.Dress.of(config.look, false) }
-    Stage { link, c, text, order }
+    Stage { link, c, text, tile: scootkit.tile.Tile.new(), order }
 }
 
 priv fn Stage.close(mut s: Stage) needs { std.os.Libc } {
@@ -377,7 +378,7 @@ test "whatever is opened, drawn, changed and closed in whatever order, no compos
                         }
                         _ => s.play(mut p, mut t)?
                     }
-                    assert p.draw(mut s.link, mut s.text, now)? is .None
+                    assert p.draw(mut s.link, mut s.text, mut s.tile, now)? is .None
                     s.settle(mut p)?
                     assert s.c.wrong == ""
                     // What is seen through is drawn with an alpha, and only that.
@@ -413,7 +414,7 @@ priv fn Stage.shown(mut s: Stage, mut p: Pops, rows: u64, now: u64) needs { std.
     p.open(mut s.link, s.order, move sheet, mut s.text, .None)
     s.settle(mut p)?
     let _ = s.say(mut p, s.c.faces[0].role, 0, [1])?
-    let _ = p.draw(mut s.link, mut s.text, now)?
+    let _ = p.draw(mut s.link, mut s.text, mut s.tile, now)?
     s.settle(mut p)?
 }
 
@@ -472,7 +473,7 @@ test "one that does not move is drawn once, and one that does until it is there"
                     let _ = s.say(mut p, frame, 0, [0])?
                     s.c.end(frame)
                 }
-                let _ = p.draw(mut s.link, mut s.text, now)?
+                let _ = p.draw(mut s.link, mut s.text, mut s.tile, now)?
                 s.settle(mut p)?
             }
             assert s.c.wrong == "" && s.c.faces[0].pictures <= most && (most == 1 || s.c.faces[0].pictures > 5)
@@ -492,18 +493,18 @@ test "a frame that comes late still ends at its place" {
         assert p.all[0].seen.y != p.all[0].canvas.y
         s.release(mut p)?
         let _ = s.say(mut p, s.c.faces[0].frames[0], 0, [0])?
-        let _ = p.draw(mut s.link, mut s.text, 2_000_000_000)?
+        let _ = p.draw(mut s.link, mut s.text, mut s.tile, 2_000_000_000)?
         assert p.all[0].seen.y == p.all[0].canvas.y
         s.close()
     }
 }
 
 @budget(max_heap_allocs: 0)
-fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+fn hover(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     let hand = p.all[0].hand
     hand.step(p.all[0].sheet, p.all[0].canvas.plan, if i % 5 < 3 { .Down } else { .Up })
     p.all[0].handle(hand)
-    let _ = p.draw(mut l, mut t, 1)?
+    let _ = p.draw(mut l, mut t, mut tile, 1)?
 }
 
 test "a row lit in a warm popup takes no memory, and only its rows are sent" {
@@ -518,8 +519,8 @@ test "a row lit in a warm popup takes no memory, and only its rows are sent" {
                 let hand = p.all[0].hand
                 hand.step(p.all[0].sheet, p.all[0].canvas.plan, if i % 5 < 3 { .Down } else { .Up })
                 p.all[0].handle(hand)
-                let _ = p.draw(mut s.link, mut s.text, 1)?
-            } else { hover(mut p, mut s.link, mut s.text, i)? }
+                let _ = p.draw(mut s.link, mut s.text, mut s.tile, 1)?
+            } else { hover(mut p, mut s.link, mut s.text, mut s.tile, i)? }
             s.settle(mut p)?
             assert s.c.wrong == ""
         }
@@ -554,7 +555,7 @@ test "what is drawn row by row is what would be drawn whole" {
                     _ => { let _ = hand.move_to(p.all[0].sheet, p.all[0].canvas.plan, x, y) }
                 }
                 p.all[0].handle(hand)
-                let _ = p.draw(mut s.link, mut s.text, 1)?
+                let _ = p.draw(mut s.link, mut s.text, mut s.tile, 1)?
                 s.settle(mut p)?
                 if s.c.busy.is_empty() { continue }
                 let shown = s.c.busy[s.c.busy.len() - 1]
@@ -564,7 +565,7 @@ test "what is drawn row by row is what would be drawn whole" {
                 let fd = scootkit.sys.memfd(size)?
                 defer std.os.close_quiet(move fd)
                 let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
-                brush.paint(mut s.text, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+                brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
                 let (a, b): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(size), Vec.zeroed_u8(size))
                 assert std.os.Libc.pread(fd.borrow().raw_fd(), mut a, 0)? == size.to_i64() && std.os.Libc.pread(file, mut b, 0)? == size.to_i64()
                 whole.unmap()
@@ -592,7 +593,7 @@ test "a shadow goes on under round corners, and without one they are clear" {
             defer std.os.close_quiet(move fd)
             let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
             let brush = scootbar.sheet_paint.Brush.new()
-            brush.paint(mut s.text, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+            brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
             let got: Vec<u8> = Vec.zeroed_u8(size)
             assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
             whole.unmap()
@@ -645,7 +646,7 @@ test "a popup looks as it always did" {
                 let fd = scootkit.sys.memfd(size)?
                 defer std.os.close_quiet(move fd)
                 let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
-                brush.paint(mut s.text, dress, c, sheet, hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+                brush.paint(mut s.text, mut s.tile, dress, c, sheet, hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
                 let got: Vec<u8> = Vec.zeroed_u8(size)
                 assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
                 whole.unmap()

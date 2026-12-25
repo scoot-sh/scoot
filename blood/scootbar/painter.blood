@@ -4,7 +4,8 @@ namespace scootbar.painter
 
 pub struct Painter {
     pub text: scootbar.letters.Letters
-    priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
+    /// Popups are painted in it as well: it is there, and warm.
+    pub tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
     priv hues: scootkit.hue.Palette
     /// The config's drawings, each kept as last drawn.
     priv arts: scootbar.drawings.Drawings

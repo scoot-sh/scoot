@@ -84,7 +84,6 @@ pub fn Canvas.strip(c: Canvas, i: u64, y: i64, scroll: i64) -> scootkit.tile.Spa
 }
 
 pub struct Brush {
-    priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
     priv line: Vec<u8> = []
     /// The shadow in the squares of round corners.
     priv under: Vec<u32> = []
@@ -92,44 +91,45 @@ pub struct Brush {
 
 pub fn Brush.new() -> Brush { Brush {} }
 
-/// Paints `rows` of the surface, the card at `y`, into `shared`.
-pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
+/// Paints `rows` of the surface, the card at `y`, into `shared`, a strip in `tile`
+/// at a time.
+pub fn Brush.paint(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, rows: scootkit.tile.Span, shared: scootkit.sys.Shared) needs { std.os.Libc, scootkit.sys.Sys } {
     let most = std.num.max(BAND / (c.width * 4), 1)
     let lo = rows.lo
     while lo < rows.hi {
         let hi = std.num.min(lo + most, rows.hi)
-        b.tile.aim(scootkit.tile.Span { lo: 0, hi: c.width }, hi - lo)
-        b.band(mut t, d, c, s, h, y, lo)
-        shared.put((lo * c.width * 4).to_u64(), b.tile.pixels)
+        tile.aim(scootkit.tile.Span { lo: 0, hi: c.width }, hi - lo)
+        b.band(mut t, mut tile, d, c, s, h, y, lo)
+        shared.put((lo * c.width * 4).to_u64(), tile.pixels)
         lo = hi
     }
 }
 
 /// One band, its first row at row `from` of the surface.
-priv fn Brush.band(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
+priv fn Brush.band(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, y: i64, from: i64) needs { std.os.Libc } {
     let p = c.plan
     let across = scootkit.tile.Span { lo: c.x, hi: c.x + p.width }
     let card = scootkit.depth.card(across, scootkit.tile.Span { lo: y - from, hi: y - from + p.height }, c.radius)
-    scootkit.depth.clear(mut b.tile)
-    scootkit.depth.shadow(mut b.tile, card, c.cast, d.shade)
-    keep_corners(b.tile, card, mut b.under)
-    scootkit.depth.lay(mut b.tile, card, d.fill, d.alpha)
-    scootkit.depth.outline(mut b.tile, card, p.frame, d.hairline.color, d.hairline.alpha)
-    scootkit.depth.edge_light(mut b.tile, card, p.frame, d.highlight.color, d.highlight.alpha)
+    scootkit.depth.clear(mut tile)
+    scootkit.depth.shadow(mut tile, card, c.cast, d.shade)
+    keep_corners(tile, card, mut b.under)
+    scootkit.depth.lay(mut tile, card, d.fill, d.alpha)
+    scootkit.depth.outline(mut tile, card, p.frame, d.hairline.color, d.hairline.alpha)
+    scootkit.depth.edge_light(mut tile, card, p.frame, d.highlight.color, d.highlight.alpha)
     for i in 0..s.rows.len() {
         let top = y + p.top(i) - h.scroll
         // Out of sight, or not in this band.
-        if top + p.tall <= y || top >= y + p.height || top + p.tall <= from || top >= from + b.tile.height { continue }
-        b.row(mut t, d, c, s, h, i, y, top, from)
+        if top + p.tall <= y || top >= y + p.height || top + p.tall <= from || top >= from + tile.height { continue }
+        b.row(mut t, mut tile, d, c, s, h, i, y, top, from)
     }
-    trim(mut b.tile, card, p.frame, d, b.under)
+    trim(mut tile, card, p.frame, d, b.under)
 }
 
-priv fn Brush.row(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
+priv fn Brush.row(mut b: Brush, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, s: scootbar.sheet.Sheet, h: scootbar.sheet_hand.Hand, i: u64, y: i64, top: i64, from: i64) needs { std.os.Libc } {
     let (p, row) = (c.plan, s.rows[i])
     let lo = c.x + p.frame + p.pad
     let clip = scootkit.tile.Span { lo, hi: std.num.max(c.x + p.width - p.frame - p.pad, lo) }
-    if row.does is .Slide { value, most } { return b.slider(d, c, p.knob(h.value(i, value), most), top, from) }
+    if row.does is .Slide { value, most } { return slide(mut tile, d, c, p.knob(h.value(i, value), most), top, from) }
     if row.presses() {
         // The first and last rows in sight may be cut.
         let (above, below) = (std.num.max(top, y) + p.frame, top + p.tall - p.frame)
@@ -137,19 +137,19 @@ priv fn Brush.row(mut b: Brush, mut t: scootbar.letters.Letters, d: Dress, c: Ca
         let wide = scootkit.tile.Span { lo: std.num.max(clip.lo - reach, c.x + p.frame), hi: std.num.min(clip.hi + reach, c.x + p.width - p.frame) }
         let shape = scootkit.depth.card(wide, scootkit.tile.Span { lo: above - from, hi: below - from }, 8 * p.frame)
         let on: Option<scootbar.chrome.Tint> = if h.pressed() == Option<u64>.Some(i) { .Some(d.pressed) } else if row.face == .Chosen { .Some(d.selected) } else if h.on == Option<u64>.Some(i) { .Some(d.hover) } else { .None }
-        if row.face == .Danger { scootkit.depth.lay(mut b.tile, shape, scootkit.depth.even(d.urgent), PRESSED) }
-        if on is .Some(tint) { scootkit.depth.lay(mut b.tile, shape, scootkit.depth.even(tint.color), tint.alpha) }
+        if row.face == .Danger { scootkit.depth.lay(mut tile, shape, scootkit.depth.even(d.urgent), PRESSED) }
+        if on is .Some(tint) { scootkit.depth.lay(mut tile, shape, scootkit.depth.even(tint.color), tint.alpha) }
     }
     let (em, room) = (c.em(), clip.hi - clip.lo)
     let color = if row.face == .Chosen { d.accent } else { d.foreground }
     let baseline = top - from + t.baseline(p.tall, em)
-    if t.measure(s.text(i), em, false) <= room { return t.draw(mut b.tile, s.text(i), em, clip.lo, baseline, false, color, clip) }
+    if t.measure(s.text(i), em, false) <= room { return t.draw(mut tile, s.text(i), em, clip.lo, baseline, false, color, clip) }
     t.cut(s.text(i), em, room, mut b.line)
-    t.draw(mut b.tile, b.line, em, clip.lo, baseline, false, color, clip)
+    t.draw(mut tile, b.line, em, clip.lo, baseline, false, color, clip)
 }
 
 /// A rail, filled up to the knob at `at`.
-priv fn Brush.slider(mut b: Brush, d: Dress, c: Canvas, at: i64, top: i64, from: i64) {
+priv fn slide(mut tile: scootkit.tile.Tile, d: Dress, c: Canvas, at: i64, top: i64, from: i64) {
     let track = c.plan.track()
     if track.hi <= track.lo { return }
     let (lo, hi) = (std.num.max(top, 0), std.num.max(top + c.plan.tall, 0))
@@ -157,10 +157,10 @@ priv fn Brush.slider(mut b: Brush, d: Dress, c: Canvas, at: i64, top: i64, from:
     let thick = std.num.max(knob / 3, 2)
     let middle = lo + (hi - lo) / 2 - from
     let rail = scootkit.tile.Span { lo: middle - thick / 2, hi: middle - thick / 2 + thick }
-    b.tile.pill(scootkit.tile.Span { lo: c.x + track.lo, hi: c.x + track.hi }, rail, thick / 2, d.dim)
-    b.tile.pill(scootkit.tile.Span { lo: c.x + track.lo, hi: c.x + at }, rail, thick / 2, d.accent)
+    tile.pill(scootkit.tile.Span { lo: c.x + track.lo, hi: c.x + track.hi }, rail, thick / 2, d.dim)
+    tile.pill(scootkit.tile.Span { lo: c.x + track.lo, hi: c.x + at }, rail, thick / 2, d.accent)
     let left = c.x + at - knob / 2
-    b.tile.pill(scootkit.tile.Span { lo: left, hi: left + knob }, scootkit.tile.Span { lo: middle - knob / 2, hi: middle - knob / 2 + knob }, knob / 2, d.foreground)
+    tile.pill(scootkit.tile.Span { lo: left, hi: left + knob }, scootkit.tile.Span { lo: middle - knob / 2, hi: middle - knob / 2 + knob }, knob / 2, d.foreground)
 }
 
 /// Column `i` of the `2 * c.radius` that the squares of a row's two corners have.

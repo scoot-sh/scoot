@@ -419,18 +419,18 @@ pub fn Pops.redress(mut p: Pops, mut l: scootbar.link.Link, i: u64, o: Order, mu
     true
 }
 
-/// Draws each that would look different, at `now`. Returns the one there is no
+/// Draws each that would look different, at `now`, by way of `tile`. Returns the one there is no
 /// memory for.
-pub fn Pops.draw(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, now: u64) -> Option<Kind> needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+pub fn Pops.draw(mut p: Pops, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, now: u64) -> Option<Kind> needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     for i in 0..p.all.len() {
         if !p.all[i].dirty || !p.all[i].ready { continue }
-        if !p.all[i].draw(mut p.brush, mut p.areas, mut l, mut t, now)? { return .Some(p.all[i].order.kind) }
+        if !p.all[i].draw(mut p.brush, mut p.areas, mut l, mut t, mut tile, now)? { return .Some(p.all[i].order.kind) }
     }
     .None
 }
 
 /// False if there is no memory to draw in.
-priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: Vec<scootbar.region.Area>, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: Vec<scootbar.region.Area>, mut l: scootbar.link.Link, mut t: scootbar.letters.Letters, mut tile: scootkit.tile.Tile, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
     let timing = x.order.dress.timing
     x.life = x.life.at(timing, now)
     x.now.hand = x.hand
@@ -460,8 +460,8 @@ priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: V
         x.buffers[slot] = Buffer { id, shared }
     }
     let b = x.buffers[slot]
-    if b.shown.whole(x.now) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, scootkit.tile.Span { lo: 0, hi: c.height }, b.shared) } else {
-        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) && x.visible(k) { brush.paint(mut t, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.shared) } }
+    if b.shown.whole(x.now) { brush.paint(mut t, mut tile, x.order.dress, c, x.sheet, x.hand, x.now.y, scootkit.tile.Span { lo: 0, hi: c.height }, b.shared) } else {
+        for k in 0..x.sheet.rows.len() { if b.shown.row(x.now, k) && x.visible(k) { brush.paint(mut t, mut tile, x.order.dress, c, x.sheet, x.hand, x.now.y, c.strip(k, x.now.y, x.hand.scroll), b.shared) } }
     }
     l.wire.begin(x.surface, 1)
     for word in [b.id, 0, 0] { l.wire.uint(word) }
