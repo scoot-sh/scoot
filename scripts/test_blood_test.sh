@@ -49,6 +49,7 @@ try "a name that no test has" 1 0 -k nobody
 # Only a pass from nothing is noted, and only for what it was made of.
 try "a pass that is not from nothing" 0 5
 try "is not relied on" 0 5
+if grep -q 'cached=[1-9]' "$dir/out"; then echo "ok: but Blood keeps its verdicts, though each run has a folder of its own"; else bad=1; echo "FAILED: Blood kept no verdict"; cat "$dir/out"; fi
 BLOOD_FRESH=1 try "a pass from nothing" 0 5
 try "is relied on" 0 0
 try "but not for a name" 0 1 -k late

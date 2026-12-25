@@ -121,8 +121,10 @@ use the kernel, files, processes or C, or something that only looks impure:
 | The real files | `std.sys.MemFs` |
 | Reading a PNG with `pkg/image` | Nothing: such a test runs each time |
 
-Blood also drops every verdict when a variable whose name begins with `BLOOD_`
-has another value than last time, so give none a value that changes by the run.
+At your desk, say it the same way each time. With another value of any `BLOOD_*`
+variable or of `CC`, which another Nix shell may set, or with another `--timeout`, Blood
+runs every test anew; go back, and the old verdicts hold again. Another `TMPDIR`,
+`PATH` or `SHELL` changes nothing.
 
 Do not make product code slower for this. A sort that a frame goes through is
 measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
