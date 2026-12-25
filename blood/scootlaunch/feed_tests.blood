@@ -9,14 +9,12 @@ priv fn pair() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
     (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
 }
 
-priv fn feed(socket: i32) -> Feed { Feed { lines: common.lines.Lines.new(ipc.MAX_LINE), doc: std.json.Doc.new(), socket } }
-
 test "messages come whole whatever the pieces, and what cannot be read is passed over" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         assert prove.flaw(verify.check(seed: 4, trials: 200) { mut t =>
             let (ours, theirs) = pair() catch { std.os.Errno { .. } => return false }
             defer std.os.close_quiet(std.os.from_raw(ours))
-            let f = feed(ours)
+            let f = over(ours)
             let (all, good) = ("", 0u64)
             for _ in 0..t.pick(12) {
                 match t.pick(5) {
@@ -55,7 +53,7 @@ test "scoot agrees, refuses, says something else, goes or keeps silent" {
         ] {
             let (ours, theirs) = pair()?
             let _ = scootkit.sys.Sys.send(theirs, std.bytes.of_str(says), 0)?
-            let f = feed(ours)
+            let f = over(ours)
             // An answer is there already: only silence is waited for.
             let wait: u64 = if says == "" { 50_000_000 } else { 20_000_000_000 }
             let said = try { f.ask(std.sys.Clock.now() + wait)?; "" } catch { No { why } => why }
@@ -69,7 +67,7 @@ test "scoot agrees, refuses, says something else, goes or keeps silent" {
         }
         let (ours, theirs) = pair()?
         std.os.close_quiet(std.os.from_raw(theirs))
-        let f = feed(ours)
+        let f = over(ours)
         assert (try { f.ask(std.sys.Clock.now() + 20_000_000_000)?; "" } catch { No { why } => why }) == "Broken pipe (os error 32)"
         std.os.close_quiet(std.os.from_raw(ours))
         assert (try { let _ = follow("/nowhere")?; "" } catch { No { why } => why }) == "No such file or directory (os error 2)"

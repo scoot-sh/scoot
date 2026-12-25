@@ -307,9 +307,9 @@ for v in mut l.views { v.on.owes.card = true }
 >>>>
 
 <<<< scootui/draw/screen.blood
-b.ground, from
+b.ground, at,
 ====
-b.ground, 0 * from
+b.ground, 0 * at,
 >>>>
 
 <<<< scootlock/lock.blood

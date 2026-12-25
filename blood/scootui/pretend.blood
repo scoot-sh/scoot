@@ -97,7 +97,7 @@ pub struct Face {
     closed: bool = false
     /// Where it takes the pointer, everywhere if that is none; and where from the
     /// next commit on.
-    priv area: Option<Vec<scootui.draw.geom.Rect>> = .None
+    pub area: Option<Vec<scootui.draw.geom.Rect>> = .None
     next: Option<Option<Vec<scootui.draw.geom.Rect>>> = .None
 }
 
@@ -654,6 +654,7 @@ pub fn Compositor.away(mut c: Compositor, on: bool) { if c.idle != 0 { c.say(c.i
 pub fn differ(name: str, a: Face, b: Face) -> str {
     if a.wish != b.wish { return "${name} wants to be ${a.wish}, a fresh one ${b.wish}" }
     if a.width != b.width || a.height != b.height { return "${name} is ${a.width} by ${a.height}, a fresh one ${b.width} by ${b.height}" }
+    if a.reach() != b.reach() { return "${name} takes the pointer at ${a.reach()}, a fresh one at ${b.reach()}" }
     if same(a.picture, b.picture) { return "" }
     let (n, first): (u64, Option<u64>) = (0, .None)
     for i in 0..a.picture.len() / 4 {
@@ -663,6 +664,17 @@ pub fn differ(name: str, a: Face, b: Face) -> str {
     }
     let at = (first ?? 0).to_i64()
     "${name} has ${n} other pixels, the first at ${at % a.width}, ${at / a.width} of ${a.width} by ${a.height}"
+}
+
+/// Where it takes the pointer; what covers all of it is said as nothing is.
+priv fn Face.reach(f: Face) -> str {
+    let .Some(all) = f.area else { return "all of it" }
+    let said = ""
+    for r in all {
+        if r.x <= 0 && r.y <= 0 && r.right() >= f.given_width && r.bottom() >= f.given_height { return "all of it" }
+        if !r.is_empty() { said = "${said} ${r.x},${r.y} ${r.w}x${r.h}" }
+    }
+    if said == "" { "nothing" } else { said }
 }
 
 /// Which storms a test plays, and how many things happen in each.

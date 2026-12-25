@@ -390,3 +390,14 @@ h: p.px(g.top) + p.px(g.tall) - p.px(PAD) - p.px(ROW) } }
 { a.dirty = true }
 }
 >>>>
+
+<<<< scootlaunch/looks/paint.blood  # old sample worn @storm 16
+    if p.worn_of.0 == card || p.worn_of.1 == card { p.worn = .None }
+====
+>>>>
+
+<<<< scootlaunch/looks/paint.blood  # another desk @storm 215
+p.worn_of != (card, of) || l.width
+====
+l.width
+>>>>

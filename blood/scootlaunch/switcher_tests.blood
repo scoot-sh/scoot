@@ -40,3 +40,60 @@ test "a switcher that has closed keeps no picture" {
         assert a.band.pixels.len() == 0 && !seen.any({ b => b == 7 })
     }
 }
+
+/// A switcher, its display and both ends of that.
+priv fn shown(ends: (i32, i32)) -> (App, scootui.shell.Shell, scootui.pretend.Compositor) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, std.r#test.Asserts } fails { scootui.draw.font.Unusable, scootui.shell.Lost } {
+    let c = scootui.pretend.Compositor.new(ends.1, 120)
+    c.start()
+    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.none())?
+    (App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false), move sh, move c)
+}
+
+test "an output of twice the scale has room for half the cards" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
+        let ends = scootkit.sys.pair()?
+        let (a, sh, c) = shown(ends)?
+        let windows: Vec<ipc.SwitcherWindow> = []
+        for i in 0..40u64 { windows.push(ipc.SwitcherWindow { id: 1 + i, app_id: "", title: "", output: 0, workspace: 0, column: .None, columns: 1, floating: false }) }
+        let _ = a.cards.take(ipc.SwitcherState { cycle: 1, open: true, visible: true, windows: .Some(windows), output_name: .Some("one") }, [])
+        sh.outputs[0].name = "one"
+        sh.outputs[0].width = 1000
+        for scale in [1i64, 2] {
+            sh.outputs[0].scale = scale
+            a.place(mut sh)
+            assert a.range.to - a.range.from == scootlaunch.cards.room(1000 / scale) && a.width <= 1000 / scale
+        }
+        a.text.close()
+        c.end()
+        std.os.close_quiet(std.os.from_raw(ends.0))
+        std.os.close_quiet(std.os.from_raw(ends.1))
+    }
+}
+
+test "it ends with scoot, open or not" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        let ends = scootkit.sys.pair()?
+        let (a, sh, c) = shown(ends)?
+        // A stream, whose end can be read.
+        let told: [u8; 8] = [0; 8]
+        let _ = scootkit.sys.Sys.socketpair(1, 1 | 0x80000, 0, mut told)?
+        std.os.close_quiet(std.os.from_raw(std.bytes.load_u32_le(told, 4).to_i32()))
+        let feed = scootlaunch.feed.over(std.bytes.load_u32_le(told, 0).to_i32())
+        a.drive(mut sh, mut feed, "/nowhere")?
+        assert feed.ended()
+        a.text.close()
+        c.end()
+        for e in [ends.0, ends.1, feed.socket] { std.os.close_quiet(std.os.from_raw(e)) }
+    }
+}
+
+test "a second one on the same display leaves at once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
+        std.r#test.with_temp_dir("alone") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?.set("WAYLAND_DISPLAY", "none")?.set("SCOOT_SOCKET", "${dir}/none")?) } {
+                assert alone()
+                assert open(scootlaunch.args.Args {}) == 0
+            }
+        }?
+    }
+}
