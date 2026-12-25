@@ -154,6 +154,6 @@ pub fn clusters(move dots: Vec<Dot>) -> Vec<Cluster> {
     }
     let out: Vec<Cluster> = []
     for i in 0..centers.len() { if found[i].weight > 0 { out.push(Cluster { at: centers[i], weight: found[i].weight }) } }
-    out.sort_by_key { c => (-c.weight, c.at[0], c.at[1], c.at[2]) }
+    out.sort_by({ a, b => std.Ord.cmp((-a.weight, a.at[0], a.at[1], a.at[2]), (-b.weight, b.at[0], b.at[1], b.at[2])) })
     out
 }
