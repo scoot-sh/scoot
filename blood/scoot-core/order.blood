@@ -10,6 +10,7 @@ namespace scoot_core
 /// Working space of `drawing_order`, by place in the stack.
 @derive(Default)
 priv struct Order {
+    /// Sorted, and only filled for more than `FEW` windows.
     by_id: Vec<(WindowId, u64)> = []
     parent: Vec<Option<u64>> = []
     level: Vec<u64> = []
@@ -18,9 +19,16 @@ priv struct Order {
     dialog: Vec<bool> = []
     visit: Vec<Visit> = []
     path: Vec<u64> = []
-    /// (level, depth, place), sorted: the drawing order.
-    keys: Vec<(u64, u64, u64)> = []
+    /// Level, depth and place in one number each, sorted: the drawing order.
+    keys: Vec<u64> = []
 }
+
+/// None of the three is more than the number of floating windows.
+const PLACE_BITS: u64 = 21
+priv fn keyed_place(key: u64) -> u64 { key & (1 << PLACE_BITS) - 1 }
+
+/// Among so few windows, looking at each is faster than sorting them.
+const FEW: u64 = 16
 
 @derive(Copy, Eq)
 priv enum Visit { New, Open, Done }
@@ -76,7 +84,7 @@ priv fn place_floating(w: World, o: Output, ws: Workspace, active: bool, v: Veil
     drawing_order(w.windows, ws, v.under, mut s)
     let above = false
     for k in s.keys {
-        let i = k.2
+        let i = keyed_place(k)
         let id = ws.floating[i]
         place_float(w, o, id, active && shows(w.windows, v, id, i, s.dialog[i], above), mut out)
         if v.shown == Option<u64>.Some(i) { above = true }
@@ -126,10 +134,12 @@ priv fn drawing_order(all: Map<WindowId, Window>, ws: Workspace, under: Option<W
     s.dialog.clear()
     s.visit.clear()
     s.keys.clear()
-    for i in 0..n { s.by_id.push((ws.floating[i], i)) }
-    s.by_id.sort_unstable_by({ a, b => std.Ord.cmp(a, b) })
+    if n > FEW {
+        for i in 0..n { s.by_id.push((ws.floating[i], i)) }
+        common.order.sort_short(mut s.by_id)
+    }
     for i in 0..n {
-        let parent: Option<u64> = if parent_of(all, ws.floating[i]) is .Some(id) { place_in(s.by_id, id) } else { .None }
+        let parent: Option<u64> = if parent_of(all, ws.floating[i]) is .Some(id) { if n > FEW { place_in(s.by_id, id) } else { index_of(ws.floating, id) } } else { .None }
         s.parent.push(if parent == Option<u64>.Some(i) { .None } else { parent })
         s.level.push(0)
         s.depth.push(0)
@@ -167,8 +177,8 @@ priv fn drawing_order(all: Map<WindowId, Window>, ws: Workspace, under: Option<W
         let above = s.level[c] + 1
         for i in 0..n { if i != c && s.dialog[i] { s.level[i] = std.num.max(s.level[i], above) } }
     }
-    for i in 0..n { s.keys.push((s.level[i], s.depth[i], i)) }
-    s.keys.sort_unstable_by({ a, b => std.Ord.cmp(a, b) })
+    for i in 0..n { s.keys.push((s.level[i] << PLACE_BITS | s.depth[i]) << PLACE_BITS | i) }
+    common.order.sort_short(mut s.keys)
 }
 
 priv fn place_float(w: World, o: Output, id: WindowId, shown: bool, mut out: Vec<Placement>) {

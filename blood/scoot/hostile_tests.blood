@@ -1,0 +1,113 @@
+/// Clients that say the most extreme things the protocol lets them: they get a
+/// picture or an error, and nobody else notices.
+namespace scoot.world
+
+/// An empty file, a pool of which can have `bytes`.
+priv fn blank(bytes: u64) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let fd = scoot.sys.Sys.memfd_create(c"blank", 1)?
+    let _ = std.os.Libc.write(fd, Vec.zeroed_u8(bytes))?
+    fd
+}
+
+/// A synchronized subsurface of `parent` with a viewport: the three ids.
+priv fn viewed(mut g: Guest, mut w: World, parent: u32) -> (u32, u32, u32) {
+    let s = g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut w)
+    let sub = g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, parent)
+    g.say(mut w)
+    let v = g.fresh()
+    scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, s)
+    g.say(mut w)
+    (s, sub, v)
+}
+
+test "a surface as large as can be asked for is drawn at every scale" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        for scale in [60i64, 120, 150, 180, 240, 360, 480] {
+            let fd = blank(48_000)?
+            let w = World.new(400, 300)
+            w.set_scale(1, scale)
+            let g = greet(mut w, fd)
+            let (s, x, _) = g.open(mut w)
+            g.show(mut w, s, x, BIG)
+            let (child, sub, v) = viewed(mut g, mut w, s)
+            scoot.ask.wl_subsurface_set_desync(mut g.out, sub)
+            scoot.ask.wp_viewport_set_destination(mut g.out, v, std.i32.MAX, std.i32.MAX)
+            scoot.ask.wl_surface_attach(mut g.out, child, BIG, 0, 0)
+            scoot.ask.wl_surface_commit(mut g.out, child)
+            scoot.ask.wl_surface_commit(mut g.out, s)
+            let p = scoot.paint.Painter.new(400, 300)
+            for _ in 0..2 {
+                g.say(mut w)
+                w.settle()
+                p.draw(mut w)
+                scoot.ask.wl_surface_damage(mut g.out, child, 0, 0, std.i32.MAX, std.i32.MAX)
+                scoot.ask.wl_surface_damage_buffer(mut g.out, child, 0, 0, std.i32.MAX, std.i32.MAX)
+                scoot.ask.wl_surface_commit(mut g.out, child)
+            }
+            g.say(mut w)
+            w.settle()
+            let pieces: Vec<Piece> = []
+            w.scene(0, mut pieces)
+            let (seen, all) = (false, Damage {})
+            for q in pieces { if q.spot == (Spot { client: g.c, surface: slot_of(w, g, child) }) { seen = true; w.take_damage(q, mut all); assert all.n == 1 && all.rects[0] == q.seen } }
+            assert seen && !w.clients[g.c].failed && fault(w) == ""
+            p.close()
+            scoot.sys.close(fd)
+        }
+    }
+}
+
+test "a viewport that goes before its new buffer comes leaves nothing to draw" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        for transform in 0..8 { for sized in [false, true] {
+            let fd = blank(1_440_000)?
+            let w = World.new(400, 300)
+            let g = greet(mut w, fd)
+            let (s, x, _) = g.open(mut w)
+            g.show(mut w, s, x, BIG)
+            let (child, _, v) = viewed(mut g, mut w, s)
+            scoot.ask.wl_shm_pool_resize(mut g.out, POOL, 1_440_000)
+            let large = g.fresh()
+            scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, large, 0, 600, 600, 2400, 0)
+            g.say(mut w)
+            let small = g.fresh()
+            scoot.ask.wl_shm_pool_create_buffer(mut g.out, POOL, small, 0, 300, 300, 1200, 0)
+            scoot.ask.wp_viewport_set_source(mut g.out, v, 310 * 256, 400 * 256, 100 * 256, 90 * 256)
+            if sized { scoot.ask.wp_viewport_set_destination(mut g.out, v, 50, 70) }
+            scoot.ask.wl_surface_set_buffer_transform(mut g.out, child, transform.to_i32())
+            scoot.ask.wl_surface_attach(mut g.out, child, large, 0, 0)
+            scoot.ask.wl_surface_commit(mut g.out, child)
+            scoot.ask.wl_surface_commit(mut g.out, s)
+            g.say(mut w)
+            w.settle()
+            let p = scoot.paint.Painter.new(400, 300)
+            p.draw(mut w)
+            let mine = Spot { client: g.c, surface: slot_of(w, g, child) }
+            let pieces: Vec<Piece> = []
+            w.scene(0, mut pieces)
+            assert pieces.count({ q => q.spot == mine }) == 1
+            scoot.ask.wl_surface_attach(mut g.out, child, small, 0, 0)
+            scoot.ask.wl_surface_damage(mut g.out, child, 0, 0, 9999, 9999)
+            scoot.ask.wl_surface_commit(mut g.out, child)
+            scoot.ask.wp_viewport_destroy(mut g.out, v)
+            scoot.ask.wl_surface_commit(mut g.out, s)
+            g.say(mut w)
+            w.settle()
+            w.scene(0, mut pieces)
+            assert pieces.count({ q => q.spot == mine }) == 0
+            p.draw(mut w)
+            // Its next commit is without the viewport.
+            scoot.ask.wl_surface_commit(mut g.out, child)
+            scoot.ask.wl_surface_commit(mut g.out, s)
+            g.say(mut w)
+            w.settle()
+            p.draw(mut w)
+            assert w.size(g.c, mine.surface) == (Extent { w: 300, h: 300 }) && !w.clients[g.c].failed && fault(w) == ""
+            p.close()
+            scoot.sys.close(fd)
+        } }
+    }
+}

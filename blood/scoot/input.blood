@@ -45,7 +45,7 @@ pub fn Server.feel(mut s: Server, i: scoot.input.Input) needs { Machine, std.Uns
 
 /// The same, for whoever did it.
 fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) needs { Machine, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     let time = millis(now)
     match i {
         .Key { key, down } => if down { let _ = s.strike(by, key, key) } else { s.lift(by, key, false) }

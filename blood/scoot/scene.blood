@@ -122,6 +122,7 @@ pub fn World.compose(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.A
         add_tree(w, o, r.spot.client, r.spot.surface, x.to_f64(), y.to_f64(), wear, mut out)
         if wear.round.radius > 0 { add_fringe(w, o, r, wear.round, mut out, mut art) }
     }
+    if w.plight.len() > 0 && w.guard.is_abandoned() { add_plight(w, o, mut out, mut art) }
 }
 
 fn World.screen(w: World, o: u64) -> Rect { Rect.sized(0, 0, w.outputs[o].width, w.outputs[o].height) }
@@ -155,6 +156,9 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -
     let transform = w.clients[c].surfaces[s].transform
     let pool = if b.pool == NONE { Pool {} } else { w.clients[c].pools[b.pool] }
     let image = if b.image == NONE { Image {} } else { w.clients[c].images[b.image] }
+    let from = source_of(w, c, s, b)
+    // A viewport that is gone may have left a source outside a newer buffer.
+    if from.is_empty() { return .None }
     let bare_color = b.pool == NONE && b.image == NONE
     let solid = if weight < 255 { Rect {} } else if b.alpha { solid_part(w, o, c, s, whole, size).both(seen) } else { seen }
     let alpha = weight < 255 || b.alpha && !solid.covers(seen)
@@ -167,7 +171,7 @@ priv fn piece_of(w: World, o: u64, c: u32, s: u32, x: f64, y: f64, wear: Wear) -
         version: w.clients[c].surfaces[s].version
         whole
         seen
-        from: source_of(w, c, s, b)
+        from
         transform
         solid
         pool: b.pool

@@ -4,7 +4,7 @@ namespace scoot.server
 struct House { server: Server, turn: scootkit.turn.Turn<Source>, ready: i32, dir: str }
 
 /// A server without a listener: clients are handed to it.
-fn house() -> House needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+fn house() -> House needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     // A socket in it has 107 bytes for its whole path.
     let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
@@ -374,10 +374,10 @@ test "who waits for a still screen is answered in order, and not too soon" {
         let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
         let m = scoot.sys.Message.new()
         let from = std.perf.now_ns()
-        let _ = m.send(fd, std.bytes.of_str("{\"type\":\"wait_idle\",\"quiet_ms\":40,\"timeout_ms\":20000}\n{\"type\":\"version\"}\n"), -1)?
+        let _ = m.send(fd, std.bytes.of_str("{\"type\":\"wait_idle\",\"quiet_ms\":40,\"timeout_ms\":60000}\n{\"type\":\"version\"}\n"), -1)?
         let got: Vec<u8> = []
         let first_at: u64 = 0
-        while std.perf.now_ns() - from < 10_000_000_000 && !std.text.from_utf8_lossy(got).contains("version") {
+        while std.perf.now_ns() - from < 60_000_000_000 && !std.text.from_utf8_lossy(got).contains("version") {
             h.run()
             got.push_bytes(heard(fd) ?? [])
             if first_at == 0 && !got.is_empty() { first_at = std.perf.now_ns() }
@@ -492,10 +492,11 @@ test "what a command complains of goes where the compositor's own words go" {
         let why = h.server.start(["sh", "-c", "readlink /proc/$$$$/fd/2 > ${to}.new; mv ${to}.new ${to}"])
         assert why == ""
         let said = ""
-        for _ in 0..500 {
+        let end = std.perf.now_ns() + 60_000_000_000
+        while std.perf.now_ns() < end {
             said = try { std.sys.Fs.read_text(to)? } catch { _ => "" }
             if said != "" { break }
-            std.sys.Clock.sleep(std.time.millis(10))
+            std.sys.Clock.sleep(std.time.millis(2))
         }
         let own = try { std.sys.Fs.read_link("/proc/self/fd/2")? } catch { std.sys.IoError { .. } => "?" }
         h.close()

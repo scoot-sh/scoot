@@ -1,0 +1,102 @@
+/// What is laid in many strengths at once is what the pixels are one by one: the
+/// painters here are the plain ones, which only the tests keep.
+namespace scootui.draw.layer
+
+priv fn alpha_at(s: Shadow, u: i64, v: i64) -> u32 {
+    if u < 0 - s.blur || v < 0 - s.blur { return 0 }
+    if u < s.radius && v < s.radius { return s.corner[((u + s.blur) * (s.radius + s.blur) + v + s.blur).to_u64()].to_u32() }
+    s.edge[(std.num.min(std.num.min(u, v), s.blur) + s.blur).to_u64()].to_u32()
+}
+
+priv fn plain_shadow(mut l: Layer, s: Shadow, r: Rounded, ink: Ink) {
+    for y in 0..l.height {
+        let (v, hole) = (std.num.min(y - r.rect.y - s.drop, r.rect.bottom() + s.drop - 1 - y), r.covered(y))
+        for x in 0..l.width { if x < hole.0 || x >= hole.1 { l.blend(x, y, ink.color, of(alpha_at(s, std.num.min(x - r.rect.x, r.rect.right() - 1 - x), v), ink.alpha)) } }
+    }
+}
+
+priv fn plain_halo(mut l: Layer, s: Shadow, r: Rounded, c: scootkit.tile.Color) {
+    for y in 0..l.height {
+        let (v, hole) = (std.num.min(y - r.rect.y, r.rect.bottom() - 1 - y), r.covered(y))
+        for x in 0..l.width {
+            if x >= hole.0 && x < hole.1 { continue }
+            let a = alpha_at(s, std.num.min(x - r.rect.x, r.rect.right() - 1 - x), v)
+            l.lay(x, y, of(c.b.to_u32(), a) | of(c.g.to_u32(), a) << 8 | of(c.r.to_u32(), a) << 16 | a << 24)
+        }
+    }
+}
+
+priv fn plain_fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
+    let reach = std.num.min(reach, r.rect.w)
+    if reach <= 0 { return }
+    let steps = (2 * reach).to_u64()
+    for y in r.rect.y..r.rect.bottom() { for i in 0..reach { l.blend(r.rect.x + i, y, ink.color, of(strength_at(ink.alpha, i, steps, (1u64 << 32) / steps), r.cover(r.rect.x + i, y))) } }
+}
+
+priv fn plain_stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink: Ink, clip: scootui.draw.geom.Rect) {
+    for i in 0..coverage.len() {
+        let (px, py) = (x + i.to_i64() % width, y + i.to_i64() / width)
+        if clip.holds(px, py) { l.blend(px, py, ink.color, of(coverage[i].to_u32(), ink.alpha)) }
+    }
+}
+
+test "soft edges, light and letters are what their pixels are one by one" {
+    assert prove.flaw(verify.check(seed: 11, trials: 1500) { mut t =>
+        let (wide, high) = (1 + t.pick(150).to_i64(), 1 + t.pick(50).to_i64())
+        let (a, b) = (blank(wide, high), blank(wide, high))
+        // On nothing, on one color, and on pixels that let some through.
+        let on = t.pick(3)
+        for k in 0..a.pixels.len() / 4 {
+            let alpha = t.pick(256).to_u32()
+            a.pixels.put_u32_le(k * 4, if on == 0 { 0 } else if on == 1 { 0xff20_4060 } else { alpha << 24 | of(t.pick(256).to_u32(), alpha) << 16 | of(t.pick(256).to_u32(), alpha) << 8 | of(t.pick(256).to_u32(), alpha) })
+        }
+        b.pixels = a.pixels.clone()
+        let color = scootui.draw.geom.rgb(t.pick(256).to_u8(), t.pick(256).to_u8(), t.pick(256).to_u8())
+        let ink = Ink { color, alpha: [255u32, 255, 0, 1, 254, t.pick(256).to_u32()][t.pick(6)] }
+        // Small boxes too, whose sides meet, and some that lie outside in part.
+        let box = scootui.draw.geom.Rect { x: t.pick(170).to_i64() - 20, y: t.pick(60).to_i64() - 10, w: 1 + t.pick(if t.pick(2) == 0 { 12 } else { 200 }).to_i64(), h: 1 + t.pick(50).to_i64() }
+        let r = rounded(box, t.pick(20).to_i64())
+        let s = Shadow.new(1 + t.pick(30).to_i64(), t.pick(12).to_i64() - 3, [92u32, 140, 255, t.pick(256).to_u32()][t.pick(4)], r.radius)
+        match t.pick(4) {
+            0 => { a.shadow(s, r, ink); plain_shadow(mut b, s, r, ink) }
+            1 => { a.halo(s, r, color); plain_halo(mut b, s, r, color) }
+            2 => { let reach = t.pick(220).to_i64(); a.fade(r, ink, reach); plain_fade(mut b, r, ink, reach) }
+            _ => {
+                let (n, bytes): (i64, Vec<u8>) = (1 + t.pick(30).to_i64(), [])
+                for _ in 0..n.to_u64() * (1 + t.pick(20)) { bytes.push([0u8, 0, 255, t.pick(256).to_u8()][t.pick(4)]) }
+                a.stamp(bytes, n, box.x, box.y, ink, r.rect)
+                plain_stamp(mut b, bytes, n, box.x, box.y, ink, r.rect)
+            }
+        }
+        assert a.pixels == b.pixels
+        true
+    }) == ""
+}
+
+// Every strength of every strength, over every channel: the four lanes and the single one.
+test "a strength of a strength is to the nearest whole step" {
+    for most: u32 in 0..256 {
+        let (a, bytes): (Layer, Vec<u8>) = (blank(259, 1), [])
+        for k: u32 in 0..259 { bytes.push((k % 256).to_u8()) }
+        a.stamp(bytes, 259, 0, 0, Ink { color: scootui.draw.geom.rgb(255, 255, 255), alpha: most }, a.all())
+        for k: u32 in 0..259 { let want = of(k % 256, most); assert std.bytes.load_u32_le(a.pixels, k.to_u64() * 4) == want * 0x101_0101 }
+    }
+}
+
+test "a rim under what hides its middle is as good as all of it" {
+    assert prove.flaw(verify.check(seed: 3, trials: 600) { mut t =>
+        let (a, b) = (blank(60, 40), blank(60, 40))
+        for k in 0..a.pixels.len() / 4 { a.pixels.put_u32_le(k * 4, 0xff00_0000 | t.pick(1 << 24).to_u32()) }
+        b.pixels = a.pixels.clone()
+        let r = rounded(scootui.draw.geom.Rect { x: t.pick(50).to_i64() - 10, y: t.pick(40).to_i64() - 10, w: 1 + t.pick(60).to_i64(), h: 1 + t.pick(45).to_i64() }, t.pick(18).to_i64())
+        let inner = r.inset(1 + t.pick(4).to_i64())
+        let ink = Ink { color: scootui.draw.geom.rgb(200, 10, 90), alpha: [255u32, t.pick(256).to_u32()][t.pick(2)] }
+        a.rim(r, inner, ink)
+        b.fill(r, ink)
+        let over = solid(scootui.draw.geom.rgb(3, 200, 77))
+        a.fill(inner, over)
+        b.fill(inner, over)
+        assert a.pixels == b.pixels
+        true
+    }) == ""
+}

@@ -13,6 +13,8 @@ pub struct Options {
 
 pub enum Order {
     Lock(Options)
+    /// Say whether that would work, and lock nothing.
+    Check(Options)
     Help
     Version
     /// What is wrong with it.
@@ -23,6 +25,7 @@ pub const HELP: str = """
     scootlock: lock the session until the user's password is accepted.
 
     Usage: scootlock [--font PATH] [--ready-fd FD] [--output NAME]
+           scootlock --check [--font PATH]
            scootlock --help | --version
 
     Locks every output through ext-session-lock-v1 at once and checks the
@@ -42,23 +45,30 @@ pub const HELP: str = """
                       that name (or it is unplugged or its screen is off),
                       the field is on the output with the keyboard, else
                       the first lit output.
+      --check         Lock nothing: try the password checker, look for the
+                      PAM service, and say what would keep scootlock from
+                      working. Without a font it works, but shows no text:
+                      that is a warning. No password is asked for
       --help          Print this help
       --version       Print the version
 
-    Exit status: 0 unlocked; 1 did not lock (stopped before asking for the
-    lock); 2 bad command line; 3 another locker holds the lock;
-    4 stopped after asking for the lock (the session stays locked).
+    Exit status: 0 unlocked, or --check found that it works; 1 did not lock
+    (stopped before asking for the lock), or would not; 2 bad command line;
+    3 another locker holds the lock; 4 stopped after asking for the lock (the
+    session stays locked).
     """
 
 pub fn parse(args: [str]) -> Order {
     let o = Options {}
     let (fonts, outputs): (u32, u32) = (0, 0)
+    let checks = false
     let i: u64 = 0
     while i < args.len() {
         let arg = args[i].clone()
         i += 1
         if arg == "--help" || arg == "-h" { return .Help }
         if arg == "--version" || arg == "-V" { return .Version }
+        if arg == "--check" { checks = true; continue }
         let (name, joined) = split(arg)
         let value = joined.clone()
         if value is .None && (name == "--font" || name == "--ready-fd" || name == "--output") && i < args.len() {
@@ -85,7 +95,7 @@ pub fn parse(args: [str]) -> Order {
             o.output = output.clone()
         } else { return .Wrong("unknown argument `${scootkit.words.escaped(arg)}` (try --help)") }
     }
-    .Lock(o)
+    if checks { .Check(o) } else { .Lock(o) }
 }
 
 priv struct Bad { why: str }

@@ -1,0 +1,239 @@
+/// logind as scoot sees it, with a bus and a logind played by the test over a
+/// socket of its own.
+namespace scoot.logind
+
+priv const HE: str = ":1.4"
+
+/// The other end: what it was asked, and what it says.
+priv struct Bus { listener: i32, fd: i32 = -1, message: scoot.sys.Message, serial: u32 = 100, asked: Vec<(str, u32)> = [] }
+
+priv fn Bus.write(mut b: Bus, bytes: [u8], passed: i32) needs { scoot.sys.Sys } { let _ = b.message.send(b.fd, bytes, passed) ?? 0 }
+
+/// Reads what was said, and notes the calls in it.
+priv fn Bus.hear(mut b: Bus) -> Vec<u8> needs { std.os.Libc } {
+    let d: Vec<u8> = Vec.zeroed_u8(16_384)
+    let n = std.os.Libc.read(b.fd, mut d) ?? 0
+    d.truncate(std.num.max(n, 0).to_u64())
+    let at: u64 = 0
+    while at < d.len() && dbus.message_len(d[at..]) > 0 {
+        let whole = d[at..at + dbus.message_len(d[at..]).to_u64()]
+        if dbus.parse(whole, false) is .Some(m) { b.asked.push((std.text.from_utf8_lossy(m.member.of(whole)), m.serial)) }
+        at += whole.len()
+    }
+    d
+}
+
+/// The number of the last call of `member`, which is forgotten; 0 for none.
+priv fn Bus.call(mut b: Bus, member: str) -> u32 {
+    let .Some(i) = b.asked.find_index({ x => x.0 == member }) else { return 0 }
+    let n = b.asked[i].1
+    let _ = b.asked.try_remove(i)
+    n
+}
+
+/// Sends one message; `w` holds its body.
+priv fn Bus.say(mut b: Bus, kind: u8, from: str, answers: u32, path: str, interface: str, member: str, signature: str, w: dbus.Writer, passed: i32) needs { scoot.sys.Sys } {
+    let o = dbus.Writer.new()
+    b.serial += 1
+    o.begin(dbus.Head { kind, serial: b.serial, path, interface, member, error: if kind == dbus.ERROR { "a.b.No" } else { "" }, answers, to: from, signature })
+    // It writes a receiver, field 6; from a bus comes a sender, 7.
+    let at = o.out.view_of().find(0, o.out.len(), b"\x06\x01s\x00")
+    o.out[at] = 7
+    o.raw(w.out)
+    let _ = o.end()
+    // Field 9 says how many descriptors come along: where the signature's own
+    // field is, so only an answer that is one descriptor has it.
+    if passed >= 0 {
+        let held = b"l\x02\0\x01\x04\0\0\0\x09\0\0\0\x17\0\0\0\x05\x01u\0NNNN\x09\x01u\0\x01\0\0\0\x08\x01g\0\x01h\0\0\0\0\0\0".to_vec()
+        std.bytes.store_u32_le_slice(mut held, 20, answers)
+        b.write(held, passed)
+        return
+    }
+    b.write(o.out, -1)
+}
+
+priv fn words(all: [str]) -> dbus.Writer { let w = dbus.Writer.new(); for x in all { w.text(x) }; w }
+
+priv struct Play { house: scoot.server.House, l: Logind, b: Bus }
+
+priv fn Play.turn(mut p: Play) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
+    for _ in 0..3 {
+        p.l.mind(mut p.house.server)
+        p.house.run()
+        p.l.mind(mut p.house.server)
+    }
+    let _ = p.b.hear()
+}
+
+/// scoot with its bus, let in, and logind there.
+priv fn play(config: str) -> Play needs { scoot.server.Machine, scoot.sys.Mine, dbus.sys.Sys, std.Unsafe } fails { scoot.server.Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let house = scoot.server.house()?
+    house.server.begin(try { scoot.options.parse(std.bytes.of_str(config))? } catch { scoot.options.Refused { why } => fail scoot.server.Refused { why } }, .None, 1)
+    let path = "${house.dir}/bus"
+    let listener = std.os.into_raw(std.os.unix_listen(path, 4)?)
+    let l = Logind.open(.Path(std.bytes.of_str(path)), "7", 42)
+    let p = Play { house, l, b: Bus { listener, message: scoot.sys.Message.new() } }
+    let door = std.os.from_raw(listener)
+    p.b.fd = try { std.os.into_raw(std.os.unix_accept(door)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move door)
+    let _ = std.os.Libc.fcntl(p.b.fd, 4, 0x800) ?? 0
+    for x in ["DATA\r\n", "OK 12\r\n", "AGREE_UNIX_FD\r\n"] {
+        let _ = p.b.hear()
+        p.b.write(std.bytes.of_str(x), -1)
+        p.turn()
+    }
+    // `Hello` came right after a line.
+    p.b.say(dbus.RETURN, dbus.BUS, 1, "", "", "", "s", words([":1.7"]), -1)
+    p.turn()
+    p.b.say(dbus.RETURN, dbus.BUS, p.b.call("GetNameOwner"), "", "", "", "s", words([HE]), -1)
+    p.turn()
+    p
+}
+
+priv fn Play.answers(mut p: Play, member: str, signature: str, w: dbus.Writer) -> bool needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
+    let n = p.b.call(member)
+    if n == 0 { return false }
+    p.b.say(dbus.RETURN, HE, n, "", "", "", signature, w, -1)
+    p.turn()
+    true
+}
+
+/// logind gives a delay; the end that tells when it is let go of.
+priv fn Play.delays(mut p: Play) -> i32 needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } fails { std.os.Errno } {
+    let n = p.b.call("Inhibit")
+    if n == 0 { return -1 }
+    let (ours, theirs) = scoot.sys.pair()?
+    p.b.say(dbus.RETURN, HE, n, "", "", "", "h", dbus.Writer.new(), theirs)
+    scoot.sys.close(theirs)
+    p.turn()
+    ours
+}
+
+/// Whether the machine still has to wait.
+priv fn waits(fd: i32) -> bool needs { std.os.Libc } { let d: [u8; 1] = [0]; (std.os.Libc.read(fd, mut d) ?? -1) != 0 }
+
+priv fn Play.sleeps(mut p: Play, from: str, falls: bool) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
+    let w = dbus.Writer.new()
+    w.bool(falls)
+    p.b.say(dbus.SIGNAL, from, 0, PATH, MANAGER, "PrepareForSleep", "b", w, -1)
+    p.turn()
+}
+
+priv fn Play.close(move p: Play) needs { scoot.server.Machine, std.Unsafe } {
+    p.l.close()
+    scoot.sys.close(p.b.fd)
+    scoot.sys.close(p.b.listener)
+    p.house.close()
+}
+
+priv fn Play.locks(mut p: Play, path: str, from: str) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
+    p.b.say(dbus.SIGNAL, from, 0, path, SESSION, "Lock", "", dbus.Writer.new(), -1)
+    p.turn()
+}
+
+test "the machine sleeps when the session is locked, and each night anew" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
+        scoot.server.later(scoot.server.NOON)
+        let files = scoot.server.open_files()
+        let p = play("[lock]\ncommand = [\"/bin/sh\", \"-c\", \"exit 1\"]\n")?
+        let limit = dbus.Writer.new()
+        limit.variant("t")
+        limit.u64(8_000_000)
+        assert p.answers("Get", "v", limit) && p.l.sleep.most == 8_000_000_000
+        let delay = p.delays()?
+        assert delay >= 0 && waits(delay) && p.house.server.alarm is .None
+        // Whoever else says so is not believed.
+        p.sleeps(":1.9", true)
+        assert !p.l.sleep.falls()
+        p.sleeps(HE, true)
+        assert p.l.sleep.falls() && p.house.server.alarm is .Some(_) && p.b.call("ListInhibitors") != 0
+        // Nobody else locks, and our locker fails: locked all the same.
+        scoot.server.later(scoot.sleep.ASKING_NS - 1)
+        p.turn()
+        assert waits(delay) && p.house.server.locker_pid == 0
+        scoot.server.later(1)
+        p.turn()
+        scoot.server.over(p.house.server.locker_pid)
+        p.turn()
+        assert !waits(delay) && p.house.server.world.guard.state is .Closed && p.house.server.world.guard.is_abandoned()
+        assert p.house.server.alarm is .None && p.b.call("Inhibit") == 0
+        p.sleeps(HE, false)
+        let again = p.delays()?
+        assert again >= 0 && waits(again) && !p.l.sleep.falls()
+        // Another logind has not given that delay.
+        p.b.say(dbus.SIGNAL, dbus.BUS, 0, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", words([NAME, HE, ""]), -1)
+        p.turn()
+        assert !waits(again)
+        p.b.say(dbus.SIGNAL, dbus.BUS, 0, dbus.BUS_PATH, dbus.BUS, "NameOwnerChanged", "sss", words([NAME, "", ":1.8"]), -1)
+        p.turn()
+        assert p.b.call("Inhibit") != 0
+        scoot.sys.close(delay)
+        scoot.sys.close(again)
+        p.close()
+        assert scoot.server.open_files() <= files
+    } } }
+}
+
+test "without a locker, or where it is not wanted, no machine is delayed" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } {
+        for config in ["[lock]\ncommand = [\"/nowhere/at/all\"]\n", "[lock]\ncommand = []\n", "[lock]\ncommand = [\"/bin/sh\"]\nbefore_sleep = false\n", "[lock]\ncommand = [\"no-such-locker-anywhere\"]\n"] {
+            let p = play(config)?
+            assert p.b.call("Inhibit") == 0 && p.b.call("Get") != 0
+            p.sleeps(HE, true)
+            assert !p.house.server.world.guard.is_shut() && p.house.server.children.is_empty() && p.house.server.alarm is .None
+            p.close()
+        }
+    } }
+}
+
+test "a lock asked for elsewhere has the keys go to nobody at once" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
+        scoot.server.later(scoot.server.NOON)
+        let p = play("")?
+        // Not known by its number, it is by our process.
+        let n = p.b.call("GetSession")
+        p.b.say(dbus.ERROR, HE, n, "", "", "", "", dbus.Writer.new(), -1)
+        p.turn()
+        assert n != 0 && p.answers("GetSessionByPID", "o", words(["/s/_37"]))
+        // Another session's, and one that logind did not send.
+        p.locks("/s/_38", HE)
+        p.locks("/s/_37", ":1.9")
+        assert !p.house.server.awaits_lock()
+        p.locks("/s/_37", HE)
+        assert p.house.server.awaits_lock() && p.house.server.children.is_empty()
+        // Once it is locked, and open again, keys are keys.
+        p.house.server.shut("")
+        p.turn()
+        assert p.house.server.hushed_until == 0
+        p.close()
+    } } }
+}
+
+priv fn of(type: str, n: u64) -> Option<u64> { let w = dbus.Writer.new(); w.variant(type); w.u64(n); limit(b"v", w.out) }
+
+test "logind's limit is taken within reason" {
+    assert of("t", 5_000_000) == .Some(5_000_000_000) && of("t", 0) == .Some(LEAST_NS) && of("t", 0xffff_ffff_ffff_ffff) == .Some(MOST_NS)
+    assert of("x", 5_000_000) is .None && limit(b"t", b"\0\0\0\0\0\0\0\0") is .None && limit(b"v", b"\x01t\0") is .None && limit(b"v", b"") is .None
+}
+
+priv fn list(rows: Vec<(str, str, u32, u32)>) -> bool {
+    let w = dbus.Writer.new()
+    let a = w.array(8)
+    for (what, how, user, by) in rows {
+        w.enter()
+        for x in [what.clone(), "someone", "why", how.clone()] { w.text(x) }
+        w.u32(user)
+        w.u32(by)
+        w.leave()
+    }
+    w.close(a)
+    another(b"a(ssssuu)", w.out, 42)
+}
+
+test "who else locks is told by our own row" {
+    let us = ("sleep", "delay", 1000u32, 42u32)
+    assert !list([]) && !list([us.clone()]) && list([us.clone(), ("sleep", "delay", 1000, 50)]) && list([("shutdown:sleep", "delay", 1000, 50), us.clone()])
+    // Another's, one that forbids, one for something else; without our row nobody knows.
+    assert !list([us.clone(), ("sleep", "delay", 0, 50), ("sleep", "block", 1000, 51), ("handle-lid-switch", "delay", 1000, 52)]) && !list([("sleep", "delay", 1000, 50)])
+    assert !another(b"as", b"\0\0\0\0", 42) && !another(b"a(ssssuu)", b"\xff\0\0\0", 42)
+}

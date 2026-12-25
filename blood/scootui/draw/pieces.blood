@@ -26,26 +26,27 @@ pub fn Layer.fill_graded(mut l: Layer, r: Rounded, g: Grade, alpha: u32) {
     }
 }
 
+/// Lays `ink` over the shape, but where `inner`, a smaller one inside it that hides
+/// all below it, is laid next: only its bent rows let something through.
+pub fn Layer.rim(mut l: Layer, r: Rounded, inner: Rounded, ink: Ink) {
+    let (top, bottom) = (inner.rect.y + inner.radius, inner.rect.bottom() - inner.radius)
+    if inner.rect.is_empty() || top >= bottom { return l.fill(r, ink) }
+    for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+        let bent = r.bent(y)
+        l.ends(r, y, bent, ink)
+        if y < top || y >= bottom { l.run(r.rect.x + bent, r.rect.right() - bent, y, ink) } else {
+            l.run(r.rect.x + bent, inner.rect.x, y, ink)
+            l.run(inner.rect.right(), r.rect.right() - bent, y, ink)
+        }
+    }
+}
+
 /// A mark `width` wide down the left side, cut by the shape's corners.
 pub fn Layer.side(mut l: Layer, r: Rounded, width: i64, ink: Ink) {
     let width = std.num.min(width, r.rect.w)
     for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
         if r.bent(y) == 0 { l.run(r.rect.x, r.rect.x + width, y, ink) } else {
             for x in r.rect.x..r.rect.x + width { l.blend(x, y, ink.color, of(ink.alpha, r.cover(x, y))) }
-        }
-    }
-}
-
-/// The light a shape gives off, painted around it but not under it.
-pub fn Layer.halo(mut l: Layer, s: Shadow, r: Rounded, reach: i64, color: scootkit.tile.Color) {
-    let box = r.rect
-    for y in std.num.max(box.y - reach, 0)..std.num.min(box.bottom() + reach, l.height) {
-        let v = std.num.min(y - box.y, box.bottom() - 1 - y)
-        let hole = r.covered(y)
-        for x in std.num.max(box.x - reach, 0)..std.num.min(box.right() + reach, l.width) {
-            if x >= hole.0 && x < hole.1 { continue }
-            let a = s.at(std.num.min(x - box.x, box.right() - 1 - x), v)
-            if a != 0 { l.lay(x, y, of(color.b.to_u32(), a) | of(color.g.to_u32(), a) << 8 | of(color.r.to_u32(), a) << 16 | a << 24) }
         }
     }
 }
@@ -58,7 +59,7 @@ pub fn Layer.lay(mut l: Layer, x: i64, y: i64, pixel: u32) {
 }
 
 /// `pixel + under * (255 - alpha) / 255`, to the nearest, in every channel.
-priv fn laid(under: u32, pixel: u32) -> u32 {
+fn laid(under: u32, pixel: u32) -> u32 {
     let keep = 255 - (pixel >> 24)
     if keep == 255 { return under }
     if keep == 0 { return pixel }
@@ -121,7 +122,7 @@ pub fn Layer.cut_picture(mut l: Layer, p: Picture, x: i64, y: i64, radius: i64) 
     }
 }
 
-priv fn dimmed(pixel: u32, share: u32) -> u32 {
+fn dimmed(pixel: u32, share: u32) -> u32 {
     of(pixel & 0xff, share) | of(pixel >> 8 & 0xff, share) << 8 | of(pixel >> 16 & 0xff, share) << 16 | of(pixel >> 24, share) << 24
 }
 

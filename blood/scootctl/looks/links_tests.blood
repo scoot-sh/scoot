@@ -1,0 +1,42 @@
+/// What the setup of the machine puts in the config folders is links into the
+/// store.
+namespace looks
+
+test "what the setup declares is read through links" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/home/user")
+        for d in ["/home/user/scoot", "/store"] { std.sys.Fs.make_dir_all(d)? }
+        for (name, text) in [("look-default", "linen\n"), ("look-nix-claims", "color-scheme\n"), ("look-stylix-targets", "gtk\n"), ("look-nix-targets", "cursor\n")] {
+            std.sys.Fs.write("/store/${name}", std.bytes.of_str(text))?
+            std.sys.Fs.symlink("/store/${name}", "/home/user/scoot/${name}")?
+        }
+        assert read_declared()? is .Some(d) && d.look == .Some("linen") && d.claims == ["color-scheme"]
+        let own = owners(true)
+        assert own.claims == ["color-scheme"] && own.stylix == ["gtk"] && own.skips.cursor && !own.skips.fonts
+        // One that leads nowhere is none.
+        std.sys.Fs.remove("/store/look-default")?
+        assert read_declared()? is .None
+    }
+}
+
+test "a link is what it leads to, but is not removed as a folder" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/f", b"x")?
+        for (to, link) in [("/d", "/to-d"), ("/f", "/to-f"), ("/none", "/to-none")] { std.sys.Fs.symlink(to, link)? }
+        assert is_folder("/to-d") && !is_file("/to-d") && is_file("/to-f") && !is_folder("/to-f") && !is_file("/to-none") && !is_folder("/to-none")
+        assert is_own_folder("/d") && !is_own_folder("/to-d") && !is_own_folder("/none")
+    }
+}
+
+test "what a killed one left is swept away, and nothing else" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        // `/proc/self` is a link.
+        for d in ["/proc/7", "/t/scoot-look-trial.7-1", "/t/scoot-look-trial.8-1", "/t/scoot-look-trial.x-1", "/t/scoot-look-trial", "/t/other.8-1", "/kept"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.symlink("7", "/proc/self")?
+        std.sys.Fs.symlink("/kept", "/t/scoot-look-trial.8-2")?
+        sweep_scratch("/t")
+        assert !is_there("/t/scoot-look-trial.8-1") && is_there("/kept")
+        for d in ["scoot-look-trial.7-1", "scoot-look-trial.x-1", "scoot-look-trial", "other.8-1", "scoot-look-trial.8-2"] { assert is_there("/t/${d}") }
+    }
+}

@@ -13,7 +13,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
                 std.sys.Stdio.eprintln("scootlock: ${why}")
                 2
             }
-            .Help | .Version => 0
+            .Check(_) | .Help | .Version => 0
         }
     }
 }

@@ -32,8 +32,10 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed twice from start to end, the second time
-on the code of that time, linked with the GNU linker; with lld it has not run yet. One round needs 45 MB of disk beyond what the build has.
+crashes in the journal. It takes seven pictures. It passed twice from start to end, on earlier
+code linked with the GNU linker. With lld it ran once, on 928f0c9a9, and did all of this, then failed at its last
+check, for crashes: `cage` had aborted in the first seconds, before the machine had a keyboard. The check now counts from the
+restart that follows; it has not run since. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 It found these, all put right:
 
@@ -76,11 +78,11 @@ Rust's times were measured before, by others, and not taken again (132 s: `PORT.
 | scoot | 5,115,176 | 11,439,584 | 399 MB, of which Xwayland's is 389 |
 | scootbar | 2,516,568 | 3,543,976 | 72 MB |
 | scootbg | 1,974,104 | 2,102,200 | 85 MB |
-| scootgreet | 2,098,520 | 2,118,744 | 72 MB |
-| scootlaunch | 3,295,128 | 3,347,464 | 73 MB |
-| scootlock | 1,949,784, **larger** | 1,725,424 | 97 MB |
-| scootnotify | 2,061,848 | 2,364,400 | 72 MB |
-| scoot-look | 1,232,600 | 1,315,640 | 51 MB |
+| scootgreet | 2,104,792 | 2,118,744 | 72 MB |
+| scootlaunch | 3,030,256 (the other systems' package) | 3,347,464 | 73 MB |
+| scootlock | 1,958,424, **larger** | 1,725,424 | 97 MB |
+| scootnotify | 2,059,736 | 2,364,400 | 72 MB |
+| scoot-look | 1,232,344 | 1,315,640 | 51 MB |
 | portal | 331,608 | 791,496 | 50 MB |
 
 The Rust binaries are the release builds of eb2856898, not its Nix packages. Rust's closures were not

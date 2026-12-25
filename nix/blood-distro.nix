@@ -136,6 +136,13 @@ let
       rpm = "cage";
       arch = "cage";
     };
+    # The table that says what a dead key and a letter make. Without it such a
+    # password cannot be typed. libxkbcommon reads it and does not ask for it.
+    compose = {
+      deb = "libx11-data";
+      rpm = "libX11-common";
+      arch = "libx11";
+    };
     # Its user service waits for the bus of the user's systemd.
     bus = {
       deb = "dbus-user-session";
@@ -186,6 +193,7 @@ let
         egl
         gles
         xwayland
+        compose
         foot
         (ours "scootlaunch")
         (ours "scootlock")
@@ -218,6 +226,7 @@ let
     scootlaunch = {
       needs = [ from.xkbcommon ];
       wants = [
+        from.compose
         from.font
         from.foot
       ];
@@ -225,6 +234,7 @@ let
     scootnotify = {
       needs = [ from.xkbcommon ];
       wants = [
+        from.compose
         from.font
         from.bus
       ];
@@ -237,6 +247,7 @@ let
     scootlock = {
       needs = [
         from.xkbcommon
+        from.compose
         from.pam
       ];
       wants = [ from.font ];
@@ -253,6 +264,7 @@ let
     scootgreet = {
       needs = with from; [
         xkbcommon
+        compose
         greetd
         agreety
         cage
@@ -370,6 +382,7 @@ let
     let
       cc = callPackage ./blood-portable-cc.nix {
         inherit (apps.all) blood;
+        inherit (apps) orderFlags;
         inherit arch;
       };
       built = binariesFor arch cc;
@@ -471,6 +484,13 @@ let
           for so in $has; do case " $3 " in *" $so "*) ;; *) wrong "$1: $2 uses $so, which the package does not bring" ;; esac; done
         }
         used_by() { for so in $2; do case " $(echo $used) " in *" $so "*) ;; *) wrong "$1 brings $so, which it does not use" ;; esac; done; }
+        composes() { # PACKAGE yes|no PROGRAMS...
+          local package=$1 brings=$2 reads=no program; shift 2
+          for program in "$@"; do
+            if [[ $(readelf --dyn-syms -W "$program") == *xkb_compose_table_new_from_locale* ]]; then reads=yes; fi
+          done
+          [ $reads = $brings ] || wrong "$package reads the table of dead keys: $reads, brings it: $brings"
+        }
         starts() { # PACKAGE NAME FILES...
           local package=$1 name=$2; shift 2
           grep -qaF -- "$name" "$@" || wrong "$package brings $name, which it does not start"
@@ -528,6 +548,9 @@ let
                 holds ${package} ${b.name} "${libraries}"
               '') mine}
               used_by ${package} "${libraries}"
+              composes ${package} ${if lib.elem from.compose all then "yes" else "no"} ${
+                lib.concatMapStringsSep " " (b: "${built}/bin/${b.name}") mine
+              }
               ${lib.concatMapStrings (x: ''
                 starts ${package} ${x.run} ${toString places}
               '') (lib.filter (x: x ? run) all)}

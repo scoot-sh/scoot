@@ -3,8 +3,10 @@
 //! connection, and the Wayland [`peer`](super::peer) as client 0.
 
 use scoot_core::{Placement, WindowId};
+use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::Window;
 use smithay::wayland::xdg_activation::XdgActivationToken;
+use smithay::xwayland::X11Surface;
 use x11rb::protocol::xproto::Window as XWindow;
 
 use super::peer::{Ack, Step, peer};
@@ -162,6 +164,26 @@ fn live_built(test: &str, appearance: Appearance, outputs: i32, shape: Shape) ->
     })
 }
 
+/// Whether XWayland has committed a buffer for `x11`. Its `wl_surface` does not
+/// say so: XWayland commits that pairing by itself, with no buffer, and until
+/// one follows, `bbox()` answers `last_configure` and the window draws
+/// nothing and has no input region -- a press on it reaches nobody.
+pub(super) fn has_buffer(x11: &X11Surface) -> bool {
+    x11.wl_surface().is_some_and(|surface| {
+        with_renderer_surface_state(&surface, |state| state.surface_size())
+            .flatten()
+            .is_some()
+    })
+}
+
+/// Whether override-redirect window `xid` is on the draw list with a buffer.
+pub(super) fn override_redirect_drawn(state: &State, xid: XWindow) -> bool {
+    state
+        .x11_unmanaged
+        .iter()
+        .any(|known| known.window_id() == xid && has_buffer(known))
+}
+
 /// The core id of the managed window with X id `xid`.
 pub(super) fn id_of_xid(state: &State, xid: XWindow) -> Option<WindowId> {
     state
@@ -191,8 +213,7 @@ impl Live {
                         .window(id)
                         .and_then(Window::x11_surface)
                         .is_some_and(|x11| {
-                            x11.wl_surface().is_some()
-                                && x11.bbox().size == x11.last_configure().size
+                            has_buffer(x11) && x11.bbox().size == x11.last_configure().size
                         })
                 })
             },

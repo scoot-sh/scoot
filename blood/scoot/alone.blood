@@ -1,0 +1,59 @@
+/// The session is shut and nobody is there to open it: scoot starts lockers
+/// until one is, and the screens say what is wrong.
+namespace scoot.server
+
+/// Keeps at it; in each turn.
+fn Server.mind_alone(mut s: Server) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+    let alone = s.world.guard.is_abandoned()
+    if !alone && !s.relock.on { return }
+    let now = std.sys.Clock.now()
+    if !alone {
+        let _ = s.relock.next(false, .None, now)
+        s.world.tell_plight([])
+        return
+    }
+    if !s.relock.on {
+        s.asked_why = false
+        // How the last one ended, if that can be known yet.
+        s.bury()
+    }
+    // Back from another terminal, where it may have been put right.
+    let here = if s.tty is .Some(t) { t.is_awake() } else { true }
+    if here && !s.was_here { s.relock.nudge(now) }
+    s.was_here = here
+    // A service of the user's manager is not told, but what is shown is ours.
+    if here && s.own_terminal == 0 && s.tty is .Some(_) {
+        let n = std.num.parse_i64(std.os.env("XDG_VTNR") ?? "") ?? 0
+        s.own_terminal = if n > 0 && n <= 12 { n.to_u32() } else { scoot.monitor.shown_terminal(std.sys.Fs.read_text("/sys/class/tty/tty0/active") ?? "") ?? 0 }
+    }
+    let busy = s.locker_busy(now)
+    if s.relock.next(true, busy, now) { s.start_another() }
+    // One that fails says why to whoever tries it, once.
+    if !s.lock_fault.is_empty() && !s.asked_why && s.trial.child.pid == 0 && can_say(s.options.lock) {
+        s.asked_why = true
+        s.try_locker(now)
+    }
+    let why = if s.trial.fit is .Fails(why) { why.clone() } else { s.lock_fault.clone() }
+    s.world.tell_plight(scoot.plight.words(if s.options.lock.is_empty() { "" } else { s.options.lock[0] }, why, can_say(s.options.lock), if s.tty is .Some(_) { .Some(s.own_terminal) } else { .None }))
+}
+
+/// Until when the locker that was started last may take, if it runs still.
+priv fn Server.locker_busy(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some((_, since)) = s.locker else { return .None }
+    if now < since + STARTS_NS && s.locker_runs() { .Some(since + STARTS_NS) } else { .None }
+}
+
+priv fn Server.start_another(mut s: Server) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+    // One that hangs would be one more each time.
+    if s.locker is .Some((pid, _)) { for c in s.children { if c.pid == pid { s.lock_fault = "`${s.options_of_lock()}` did not lock the session within ${STARTS_NS / 1_000_000_000} s."; c.end() } } }
+    s.locker = .None
+    s.lock() catch { Refused { why } => { s.lock_fault = why } }
+}
+
+fn Server.options_of_lock(s: Server) -> str { scootctl.joined(s.options.lock, " ") }
+
+/// Somebody may be there, or things may have changed: a locker is tried soon.
+pub fn Server.nudge_locker(mut s: Server) needs { std.sys.Clock } { s.relock.nudge(std.sys.Clock.now()) }
+
+/// When `mind_alone` has something to do.
+fn Server.alone_until(s: Server) -> Option<u64> { if s.world.guard.is_abandoned() && !s.relock.on { .Some(0) } else { s.relock.wakes() } }

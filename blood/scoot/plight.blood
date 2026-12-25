@@ -1,0 +1,61 @@
+/// What a locked screen says while no locker is there: what is wrong, and how
+/// to get out.
+namespace scoot.plight
+
+/// No line is longer; that many letters are easily read across a screen.
+const COLUMNS: i64 = 72
+
+/// Where the session is: on terminal `.Some(n)`, 0 when that is not known, or
+/// in a window or nowhere.
+pub fn words(program: str, why: str, checks: bool, terminal: Option<u32>) -> Vec<str> {
+    let out: Vec<str> = ["THIS SESSION IS LOCKED, AND ITS LOCK SCREEN IS NOT RUNNING.", "", "What is wrong: ${plain(if why.is_empty() { "the lock screen has stopped." } else { why })}"]
+    let parts = std.text.split(program, "/")
+    if program.is_empty() { out.push("There is no lock program: `command` in [lock] of the settings is empty.") } else { out.push("scoot keeps trying to start `${plain(parts[parts.len() - 1])}`. Press a key to try again now.") }
+    out.push("")
+    out.push("If it does not come:")
+    let own = terminal ?? 0
+    out.push(if terminal is .Some(_) { "1. Press Ctrl+Alt+F${if own == 3 { 4u32 } else { 3 }} for another terminal, and log in there." } else { "1. Open a terminal outside this session." })
+    out.push(if checks { "2. Run `${plain(program)} --check`: it says what is wrong. Put that right." } else { "2. Put the lock program right, or set another `command` in [lock] of the settings and run `scoot msg reload`." })
+    out.push(if terminal is .None { "3. Come back here: the lock screen starts by itself." } else if own == 0 { "3. Come back with Ctrl+Alt+F1, F2 or F7: the lock screen starts by itself." } else { "3. Come back with Ctrl+Alt+F${own}: the lock screen starts by itself." })
+    out
+}
+
+/// One short line of what the letters can show: it may come from a program.
+fn plain(s: str) -> str {
+    let out: Vec<u8> = []
+    for c in std.bytes.of_str(s) {
+        if out.len() >= 200 { break }
+        out.push_byte(if c < ' ' { b" "[0] } else if c > '~' { b"?"[0] } else { c })
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// How they lie on an output: lines, and how large a dot is. Large enough to
+/// be read from a chair, and all on it if there is any way.
+pub struct Sheet { pub lines: Vec<str>, pub dot: i64, pub width: i64, pub height: i64 }
+
+pub fn Sheet.of(words: [str], width: i64, height: i64) -> Sheet {
+    let columns = std.num.clamp(width / scoot.letters.WIDE - 2, 1, COLUMNS)
+    let lines: Vec<str> = []
+    for w in words { fold(w, columns.to_u64(), mut lines) }
+    let (wide, high): (i64, i64) = (0, lines.len().to_i64() * scoot.letters.HIGH)
+    for l in lines { wide = std.num.max(wide, l.len().to_i64() * scoot.letters.WIDE) }
+    let dot = std.num.max(std.num.min(width / (wide + 4 * scoot.letters.WIDE), height / (high + 2 * scoot.letters.HIGH)), 1)
+    Sheet { lines, dot, width: wide * dot, height: high * dot }
+}
+
+/// Breaks at spaces; a word that is longer than a line is cut.
+priv fn fold(s: str, columns: u64, mut out: Vec<str>) {
+    let line = ""
+    for w in std.text.split(s, " ") {
+        let word = w.clone()
+        if !line.is_empty() && line.len() + 1 + word.len() > columns { out.push(std.mem.replace(mut line, "")) }
+        while word.len() > columns {
+            out.push(word[0..columns].clone())
+            word = word[columns..].clone()
+        }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    out.push(line)
+}

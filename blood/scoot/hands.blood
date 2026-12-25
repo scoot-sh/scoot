@@ -101,7 +101,7 @@ fn Server.go_on(mut s: Server) needs { Machine, std.Unsafe } {
         let by = s.cycle.by
         s.turn_cycle(step is .Next, by)
     } else { s.perform(a.action, 0) }
-    s.hands.again = .Some(Again { due: std.perf.now_ns() + EVERY_NS, ..a })
+    s.hands.again = .Some(Again { due: std.sys.Clock.now() + EVERY_NS, ..a })
 }
 
 /// A key while the switcher is open; nothing when it is not the switcher's.
@@ -156,7 +156,7 @@ priv fn Server.step_bind(mut s: Server, i: u64, axis: u64, by: f64, clicks: i64,
 /// Scrolls by `dx` and `dy` pixels: a direction that is bound does that
 /// instead.
 pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     let by = [dx, dy]
     for axis in 0..2 {
         let clicks = scoot.world.round(by[axis] * scoot.world.PER_PIXEL)
@@ -167,7 +167,7 @@ pub fn Server.scroll(mut s: Server, dx: f64, dy: f64) needs { Machine, std.Unsaf
 
 /// The same for one frame of a real wheel.
 pub fn Server.spin(mut s: Server, by: scoot.grip.Source, wheel: scoot.wheel.Wheel) needs { Machine, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     let left = wheel
     let fingers = wheel.source == .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER)
     if s.may_bind(by) { for axis in 0..2 {
@@ -197,7 +197,7 @@ pub fn Server.let_go(mut s: Server) needs { Machine, std.Unsafe } {
 // The switcher, with the windows it goes through.
 
 fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { Machine, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     if s.cycle.is_open() {
         s.cycle.step(next, by, now)
         s.say_cycle(false)
@@ -286,7 +286,14 @@ fn Server.guide(s: Server) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     words
 }
 
-priv fn on_path(name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
-    for dir in std.text.split(std.os.env("PATH") ?? "", ":") { if !dir.is_empty() && (std.sys.Fs.exists("${dir}/${name}") ?? false) { return true } }
-    false
+priv fn on_path(name: str) -> bool needs { std.sys.Env, std.sys.Fs } { path_of(name) is .Some(_) }
+
+/// Where the program `name` is.
+fn path_of(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if name.contains("/") { return if std.sys.Fs.exists(name) ?? false { .Some(name.clone()) } else { .None } }
+    for dir in std.text.split(std.os.env("PATH") ?? "", ":") {
+        let path = "${dir}/${name}"
+        if !dir.is_empty() && (std.sys.Fs.exists(path) ?? false) { return .Some(path) }
+    }
+    .None
 }

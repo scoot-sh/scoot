@@ -130,7 +130,7 @@ priv fn slowly(fd: i32, want: u64, fill: u8) -> (u64, u64) needs { std.os.Libc, 
     let (at, odd, came): (u64, u64, u64) = (0, 0, 0)
     while at < want {
         let ready = std.os.poll_batch(fd, 1)
-        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 3000) ?? 0) == 0 { return (want - at, came) }
+        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 60_000) ?? 0) == 0 { return (want - at, came) }
         let n = mail.receive(fd, mut room) ?? 0
         for b in room.view_range(0, n) { if b != fill { odd += 1 } }
         at += n

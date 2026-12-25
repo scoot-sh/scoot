@@ -77,6 +77,9 @@ weak | grep . | sort -u >/tmp/weak
 [ "$(wc -l </tmp/weak)" -ge 10 ] || wrong "only $(wc -l </tmp/weak) recommendations"
 while read -r name; do case $name in *-blood) case " ${names[*]} " in *" $name "*) ok ;; *) wrong "nobody has $name" ;; esac ;; *) want "$name is unknown here" has "$name" ;; esac; done </tmp/weak
 
+# By itself, before others bring it: without the table of dead keys a password with an accent cannot be typed.
+want "the lock by itself" add /p/scootlock-blood*
+want "the lock does not bring the table of dead keys" test -s /usr/share/X11/locale/en_US.UTF-8/Compose
 # shellcheck disable=SC2086
 quiet add /p/*.* $more
 for name in "${names[@]}"; do want "$name is not installed" installed "$name"; done
