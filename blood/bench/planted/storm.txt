@@ -3,13 +3,13 @@
 <<<< scoot/xwindow.blood
 (e[0].to_i64() + e[1].to_i64())
 ====
-(e[0] + e[1]).to_i64()
+((e[0] + e[1]).to_i64())
 >>>>
 
 <<<< scoot/xwindow.blood
 (e[2].to_i64() + e[3].to_i64())
 ====
-(e[2] + e[3]).to_i64()
+((e[2] + e[3]).to_i64())
 >>>>
 
 <<<< scoot/state.blood
