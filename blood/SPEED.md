@@ -222,7 +222,7 @@ earlier with the whole machine, not in turns.
 | The same after an edit in the bar | not measured yet | 1.8 |
 
 The two suites are not of the same size: the first two rows are how long one waits to hear that all is well, not the cost
-of a test. Three of Rust's tests failed on this machine, for want of icons and of a registry on the bus.
+of a test. Three of Rust's tests failed on this machine; why was not looked into.
 
 An edit costs a second only with a store for each program, as `scripts/blood-build` has it: ten programs built in one
 store drive each other out of it, and the same edit took 27 to 49 s.
