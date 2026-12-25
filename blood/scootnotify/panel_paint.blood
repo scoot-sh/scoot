@@ -5,9 +5,9 @@ namespace scootnotify
 /// An app's picture for its group's tile.
 pub struct Emblem {
     pub app: str
-    /// The entry it is of.
-    pub from: u64 = 0
     pub picture: Option<scootui.draw.layer.Picture> = .None
+    /// What it was looked for by.
+    pub by: Slip = Slip {}
 }
 
 /// The center as it is drawn.

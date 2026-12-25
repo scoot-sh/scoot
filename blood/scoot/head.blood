@@ -53,6 +53,8 @@ pub struct Head {
     told: bool = false
     /// Frames it took: from the GPU, a client's own buffer, from memory.
     given: [u64; 3] = [0; 3]
+    /// The client's image in the last of those, by its key, or 0.
+    pub direct: u64 = 0
 }
 
 /// How long a screen that refuses everything is left alone.
@@ -212,6 +214,7 @@ fn Head.show(mut h: Head, mut card: scoot.drm.Card, frame: [u8], now: u64) -> Ga
         return .Refused { code }
     } }
     h.count(2)
+    h.direct = 0
     h.gave(mut card, c, now)
 }
 

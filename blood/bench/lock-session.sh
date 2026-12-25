@@ -22,6 +22,22 @@ session() {
   mine || exit 9
 }
 
+# passwords DO: for each of passwords.txt, DO NAME PASSWORD KEY... in the place of a scene
+# that calls `begin` itself, by which the layout, the locale and the table are there.
+passwords() {
+  local name layout variant locale own password keys
+  while IFS=$'\t' read -r -u 8 name layout variant locale own password keys; do
+    case $name in \#*) continue;; esac
+    [ -n "$keys" ] || { echo "passwords.txt: $name has no keys: not going on" >&2; exit 9; }
+    export XKB_DEFAULT_LAYOUT=$layout XKB_DEFAULT_VARIANT=${variant#-} XKB_DEFAULT_OPTIONS=compose:ralt; OWN=${own#-}
+    [ $locale = - ] || LOCALE=$locale
+    "$1" $name "$password" $keys
+    unset LOCALE OWN XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS
+  done 8< passwords.txt
+}
+# own_table: gives the person of this session the table that passwords.txt names.
+own_table() { [ -z "$OWN" ] || printf %b "$OWN" > $XDG_CONFIG_HOME/XCompose; }
+
 # there PROGRAM...: two that cannot start look the same, and prove nothing.
 there() { local p; for p in "$@"; do [ -x "$p" ] || { echo "no program $p: not run" >&2; exit 9; }; done; }
 

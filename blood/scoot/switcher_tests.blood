@@ -94,7 +94,10 @@ test "a program that cannot stay up is not started for ever" {
     a.pid = 9
     assert a.wanted(false, 105 * second)
     a.pid = 10
-    assert !a.wanted(false, 108 * second) && !a.wanted(false, 900 * second)
+    assert !a.gave_up && !a.wanted(false, 108 * second) && a.gave_up
+    // Said once.
+    a.gave_up = false
+    assert !a.wanted(false, 900 * second) && !a.gave_up
     a.forgive()
     assert a.wanted(false, 901 * second)
 }

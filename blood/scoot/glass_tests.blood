@@ -75,6 +75,28 @@ priv fn both_draw(mut g: scoot.glass.Gpu, mut p: scoot.paint.Painter, mut w: Wor
     if d.0 == 0 { "" } else { d.1 }
 }
 
+test "a frame in memory that was given back is fetched whole when it is wanted again" {
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
+        provide { scoot_gl.Loader, scoot_gl.Driver } {
+            if !gpu_allowed() { return }
+            let g = try { scoot.glass.Gpu.open(8, 6)? } catch { scoot_gl.NoGpu { why } => { std.r#test.fail_msg(why); return } }
+            let colors: Vec<u32> = []
+            for i in 0u32..48 { colors.push(0xff203040 + i) }
+            let (w, fd) = wall(colors, 8, 0, .None)?
+            let p = scoot.paint.Painter.new(8, 6)
+            p.plan.forget()
+            assert both_draw(mut g, mut p, mut w) == ""
+            let shown = p.frame.clone()
+            g.screens.push(w.outputs[0].id)
+            g.let_go(mut p, w)
+            assert g.catch_up(mut p, mut w) == "" && p.frame == shown
+            p.close()
+            g.close()
+            scoot.sys.close(fd)
+        }
+    }
+}
+
 test "what changed out of sight is new when it comes back" {
     provide { std.Unsafe, std.sys.Host, std.os.Libc, scoot.sys.Sys } {
         provide { scoot_gl.Loader, scoot_gl.Driver } {

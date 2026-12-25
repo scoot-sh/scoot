@@ -12,6 +12,8 @@ pub struct Guest {
     out: scoot.wire.Out = scoot.wire.Out {}
     /// (keyboard or pointer, surface) for each that is inside a surface.
     inside: Vec<(u32, u32)> = []
+    /// The keys that were down when the keyboard last came.
+    pressed: Vec<u8> = []
     /// (surface, output) for each that is on it.
     shown: Vec<(u32, u32)> = []
     released: Vec<u32> = []
@@ -315,6 +317,7 @@ fn Guest.mean(mut g: Guest, object: u32, kind: scoot.wire.Kind, opcode: u32, x: 
             if g.is_spent(surface) { return "" }
             if g.inside.any({ k => k.0 == object }) { return "in two surfaces" }
             g.inside.push((object, surface))
+            if kind is .WlKeyboard { g.pressed = own_bytes(text) }
         }
         (.WlKeyboard, 2) | (.WlPointer, 1) | (.ZwpTextInputV3, 1) => {
             if !g.inside.contains((object, if kind is .ZwpTextInputV3 { x[0] } else { x[1] })) { if g.is_spent(if kind is .ZwpTextInputV3 { x[0] } else { x[1] }) { return "" }; return "out of where it was not" }

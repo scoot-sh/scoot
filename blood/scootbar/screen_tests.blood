@@ -88,3 +88,16 @@ test "a bar waits for the size it asked for, if that is another" {
     o.ask(40, 12)
     assert o.waits
 }
+
+test "a bar that is closed is made again once, and after hiding afresh" {
+    let f = Fate.Fresh
+    assert f.may()
+    f = f.closed()
+    // Not before the compositor has had a word: the output may be going.
+    assert f == .Closed && !f.may()
+    f = .Again
+    assert f.may()
+    f = f.closed()
+    assert f == .GivenUp && !f.may() && f.closed() == .GivenUp
+    assert Screen.new(1, 1, 4).label_of() == "an unnamed output"
+}

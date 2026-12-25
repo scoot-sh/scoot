@@ -151,9 +151,6 @@ connections, 4 subscribers and lines of 64 KB (Rust: 1 MB).
    animation and the other protocols (`MOTION.md`) are done.
 3. The GPU renderer beside the CPU one, on a real GPU (`GPU.md`).
 
-`spike-compositor` is covered by this package, except for its `pread` way of
-reading buffers. It can go once somebody else has looked at this.
-
 ## Found on the Rust side
 
 None is fixed. The first two were seen live.
@@ -181,7 +178,8 @@ None is fixed. The first two were seen live.
 
 ## Truncated shared memory
 
-Three ways, measured on one 6.4 MB frame (three rounds):
+Three ways, measured on one 6.4 MB frame (three rounds) in the first trial of a compositor. That trial
+(`spike-compositor`, `spike-ffi`) is gone; Git has it up to 2ce5d16ca.
 
 | Way | Time | Crash? |
 | --- | --- | --- |
@@ -189,18 +187,18 @@ Three ways, measured on one 6.4 MB frame (three rounds):
 | `memcpy` from a mapping | 0.24 to 0.35 ms | SIGBUS |
 | the same, with a SIGBUS handler | as above, plus one 1-byte `pread` per drawn part | survives |
 
-Both map, with a handler written in Blood (`@c_fn(signal_safe: true)`): it
+`scoot` maps, with a handler written in Blood (`@c_fn(signal_safe: true)`): it
 puts a zero page where the fault was, the copy ends, and one `pread` of the last
 byte then tells whether the client cut its file. That client gets a protocol
-error. `SPIKE_PREAD=1` selects `pread` in the spike, for comparison.
+error.
 
-The spike's handler repairs any missing-page fault. The one in `scoot` checks that the
-address is in a client's pool, and otherwise lets the process end. In both, only memory files are accepted as
-pools, so shared memory backed by a disk file is refused, unlike in scoot.
+The handler checks that the address is in a client's pool, and otherwise lets the process
+end. Only memory files are accepted as pools, so shared memory backed by a disk file is
+refused, unlike in Rust's scoot.
 
 ## What the rest needs
 
-*Ran* means `spike-ffi` or the spike did it. *Read* means checked in headers and in
+*Ran* means the trial did it. *Read* means checked in headers and in
 Smithay's source, not run: the trial never opened `/dev/dri` or an input device.
 
 | Need | From Blood | Checked |

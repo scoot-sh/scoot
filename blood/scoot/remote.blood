@@ -15,19 +15,31 @@ pub struct Remote {
 fn Server.may_bind(s: Server, by: scoot.grip.Source) -> bool { !(by is .Device(_)) || s.remote.binds }
 
 /// A key of a real keyboard.
-pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Unsafe } { if down { s.strike(.Hand, key, key) } else { s.lift(.Hand, key, false) } }
+pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Unsafe } { if down { let _ = s.strike(.Hand, key, key) } else { s.lift(.Hand, key, false) } }
 
-/// `by` presses its key `at`, which is `key` here.
-fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) needs { Machine, std.Unsafe } {
+/// `by` presses its key `at`, which is `key` here; true when scoot took it for
+/// itself.
+fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) -> bool needs { Machine, std.Unsafe } {
     let may = s.may_bind(by)
-    if may && s.tty is .Some(_) && s.leaves(key) { return }
+    if may && s.tty is .Some(_) && s.leaves(key) { return true }
     let now = std.perf.now_ns()
     // Also a key no client hears of is somebody's.
     s.world.touch()
-    if !s.hands.grips.down(by, .Key(at), .Key(key)) { return }
+    if !s.hands.grips.down(by, .Key(at), .Key(key)) { return false }
     let told = s.turn_key(key, true)
-    let ours = may && s.grabbed(by, key, s.keyboard.alone(key), s.keyboard.held(), now)
+    let mods = s.keyboard.held()
+    let ours = may && s.grabbed(by, key, s.known_as(key, mods), mods, now)
     s.tell_key(now, key, true, ours, told)
+    ours
+}
+
+/// What bindings know the key by: what it gives alone on the layout in use. One
+/// of another script that nothing is bound to goes by the first layout with
+/// Latin letters, or a Russian keyboard would have no bindings.
+priv fn Server.known_as(s: Server, key: u32, mods: u32) -> u32 {
+    let symbol = s.keyboard.alone(key)
+    if !scoot.keys.is_foreign(symbol) || s.binds.find(mods, .Key { symbol }) is .Some(_) { return symbol }
+    s.keyboard.latin(key) ?? symbol
 }
 
 /// `by` lets go of its key `at`. `lost`: because the device is gone, or may
@@ -43,13 +55,15 @@ fn Server.lift(mut s: Server, by: scoot.grip.Source, at: u32, lost: bool) needs 
     s.tell_key(now, key, false, ours, told)
     if !s.cycle.released(s.keyboard.held()) { return }
     // Who is gone chose nothing, nor who may not.
-    if s.may_bind(by) && !lost { s.commit(.None) ?? () } else { s.shut_cycle(.None) }
+    if s.may_bind(by) && !lost { s.commit(.None, .Keys { hold: 0 }) ?? () } else { s.shut_cycle(.None) }
 }
 
 /// The keyboard as it is with the key down or up, its lamps too; the modifiers
 /// for clients.
 priv fn Server.turn_key(mut s: Server, key: u32, down: bool) -> [u32; 4] needs { Machine, std.Unsafe } {
+    let was = s.world.seat.mods[3]
     let told = s.keyboard.press(key, down)
+    if told[3] != was && s.desk.wanted(.Keyboard) { s.desk.publish(.Keyboard, .KeyboardChanged(s.keyboard.in_use())) }
     if s.tty.take() is .Some(t) { t.light(s.keyboard.lights()); s.tty = .Some(t) }
     told
 }
@@ -142,5 +156,5 @@ priv fn Server.far_key(mut s: Server, d: scoot.world.Deed, at: u32, down: bool) 
     if !down && s.world.passed(millis(std.perf.now_ns()), d.device, at) { return }
     // What has no key here cannot be said to anyone.
     let .Some(key) = s.keyboard.key_for(chart.symbol(at)) else { return }
-    if !down { s.world.touch() } else if s.world.is_passing(d.client) { s.world.pass_key(millis(std.perf.now_ns()), d.device, at, key) } else { s.strike(by, at, key) }
+    if !down { s.world.touch() } else if s.world.is_passing(d.client) { s.world.pass_key(millis(std.perf.now_ns()), d.device, at, key) } else { let _ = s.strike(by, at, key) }
 }

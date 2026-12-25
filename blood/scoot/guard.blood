@@ -35,8 +35,9 @@ pub fn Guard.new() -> Guard { Guard {} }
 @derive(Copy, Eq, Show)
 pub enum Answer { Refused, Waits, Locked }
 
-/// A screen that does not say what it shows, or a locker that draws nothing,
-/// is not waited for any longer than this.
+/// A screen that does not say what it shows is not waited for any longer than
+/// this. A locker that has not drawn yet is: it is told that it is responsible
+/// for what is seen.
 pub const PATIENCE_NS: u64 = 1_000_000_000
 
 pub fn Guard.is_shut(g: Guard) -> bool { !(g.state is .Open) }
@@ -87,14 +88,15 @@ pub fn Guard.covers(g: Guard, outputs: [u64]) -> bool {
 /// What was drawn is on the screens now.
 pub fn Guard.shown(mut g: Guard) { if g.state is .Closing { g.out = true } }
 
-/// When `close` waits for nothing but the drawing.
-pub fn Guard.due(g: Guard) -> Option<u64> { if g.state is .Closing { .Some(g.since + PATIENCE_NS) } else { .None } }
+/// When `close` stops waiting for the screens. Never while the locker has yet
+/// to draw (`draws`): time changes nothing then.
+pub fn Guard.due(g: Guard, draws: bool) -> Option<u64> { if g.state is .Closing && !draws { .Some(g.since + PATIENCE_NS) } else { .None } }
 
 /// Whether the keeper may hear now that the session is locked; true once.
-/// `draws`: it is still at its own pictures.
+/// `draws`: it is still at its own pictures, for a screen that is on.
 pub fn Guard.close(mut g: Guard, outputs: [u64], draws: bool, now: u64) -> bool {
-    if !(g.state is .Closing) || !g.covers(outputs) { return false }
-    if (!g.out || draws) && now < g.since + PATIENCE_NS { return false }
+    if !(g.state is .Closing) || draws || !g.covers(outputs) { return false }
+    if !g.out && now < g.since + PATIENCE_NS { return false }
     g.state = .Closed
     g.covered.clear()
     true

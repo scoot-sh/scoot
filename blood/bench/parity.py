@@ -32,7 +32,7 @@ def proof(word):
     return [n for n, t in texts.items() if ("_tests.blood" in n or n.startswith("bench/")) and n != "bench/parity.py" and word in t and whole.search(t)]
 def named(word):
     whole = re.compile(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])")
-    return [n for n, t in texts.items() if n.endswith(".blood") and "_tests.blood" not in n and not n.startswith(("bench/", "spike")) and word in t and whole.search(t)]
+    return [n for n, t in texts.items() if n.endswith(".blood") and "_tests.blood" not in n and not n.startswith("bench/") and word in t and whole.search(t)]
 
 tally, bad = {}, 0
 def row(kind, item, fault, word=None):
@@ -162,8 +162,8 @@ def answers(asks):
             out.append(d.decode(errors="replace").strip()); s.close()
         return out
     return go
-KEYS = ['{"type":"keyboard"}'] + ['{"type":"type","text":"%s"}' % c for c in ["a", "A", "@", "€", "{", "é", "ê", "ñ", "中"]] + ['{"type":"key","keys":"%s"}' % k for k in ["shift+1", "at", "z", "Caps_Lock"]] + ['{"type":"keyboard"}', '{"type":"type","text":"zü"}', '{"type":"key","keys":"udiaeresis"}']
-for layout in ["us", "de", "us,de"]:
+KEYS = ['{"type":"keyboard"}'] + ['{"type":"type","text":"%s"}' % c for c in ["a", "A", "@", "€", "{", "é", "ê", "ñ", "中"]] + ['{"type":"key","keys":"%s"}' % k for k in ["shift+1", "at", "z", "Caps_Lock", "ISO_Next_Group"]] + ['{"type":"keyboard"}', '{"type":"type","text":"zü"}', '{"type":"type","text":"@é"}', '{"type":"type","text":"жЁ"}', '{"type":"key","keys":"udiaeresis"}', '{"type":"key","keys":"ctrl+z"}', '{"type":"key","keys":"Cyrillic_zhe"}']
+for layout in ["us", "de", "us,de", "us,ru"]:
     env.update(XKB_DEFAULT_LAYOUT=layout, XKB_DEFAULT_OPTIONS="grp:caps_toggle"); f = top + "/config.toml"; pathlib.Path(f).write_text("")
     r, b = scoot(rust, f, answers(KEYS))[0], scoot(folder, f, answers(KEYS))[0]
     for ask_, x, y in zip(KEYS, r, b): row("keyboard request", layout + " " + ask_, "" if x == y else "%s, Rust %s" % (y[:150], x[:150]))

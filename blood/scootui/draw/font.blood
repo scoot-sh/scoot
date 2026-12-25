@@ -33,6 +33,9 @@ pub struct File {
     /// Where outlines are read as they are wanted, for a font opened so; those
     /// that were lie after everything else in `data`.
     shelf: Option<Shelf> = .None
+    /// The file it was opened from, for a font opened so, and how that was then.
+    path: str = ""
+    stamp: scootui.draw.still.Stamp = scootui.draw.still.Stamp {}
     /// The ones read, by glyph.
     have: Map<u64, Table> = Map.new()
     /// The outlines of a font that has no TrueType ones.
@@ -131,11 +134,13 @@ priv fn is_font(magic: u64) -> bool { magic == 0x00010000 || magic == 0x74727565
 priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 0x68686561, 0x6d617870, 0x48564152, 0x4d564152, 0x61766172, 0x66766172, 0x4f532f32, 0x636d6170]
 
 /// Opens the font at `path` but leaves its outlines there: `fetch` a glyph
-/// before it is drawn. A megabyte of font so costs some tens of kilobytes.
+/// before it is drawn. A megabyte of font so costs some tens of kilobytes. From a
+/// file that may be written over the outlines are read at once.
 /// What it fails with does not name the path.
 pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
     try {
-        let s = std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?)
+        let about = std.os.stat_bytes(std.bytes.of_str(path))?
+        let s = std.sys.stat_meta(about)
         let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
         errdefer std.os.close_quiet(std.os.from_raw(file))
         if s.kind != .File { fail Unusable { why: "not a regular file" } }
@@ -155,10 +160,13 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         let count = std.bytes.load_u16_be(head, 4).to_u64()
         let all: Vec<u8> = []
         let _ = all.read_at(file, start + 12, count * 16)?
+        let stays = scootui.draw.still.stays(file, about)
         // A font of its own is put together, of what is wanted.
-        let data = Vec.with_capacity<u8>(65536)
+        let size = 12 + MOST_TABLES * 16
+        for i in 0..all.len() / 16 { if is_wanted(std.bytes.load_u32_be(all, i * 16).to_u64(), stays) { size += std.bytes.load_u32_be(all, i * 16 + 12).to_u64() } }
+        let data = Vec.with_capacity<u8>(std.num.min(size, s.len + 4096))
         data.push_bytes(head.view_of())
-        for _ in 0..WANTED.len() * 16 { data.push_byte(0) }
+        for _ in 0..MOST_TABLES * 16 { data.push_byte(0) }
         let (glyf, cff, n) = (Table { at: 0, len: 0 }, Table { at: 0, len: 0 }, 0u64)
         for i in 0..all.len() / 16 {
             let tag = std.bytes.load_u32_be(all, i * 16).to_u64()
@@ -166,7 +174,7 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
             if t.at + t.len > s.len { continue }
             if tag == GLYF && glyf.len == 0 { glyf = t }
             if tag == CFF && cff.len == 0 { cff = t }
-            if n == WANTED.len() || !WANTED.any({ w => w == tag }) { continue }
+            if n == MOST_TABLES || !is_wanted(tag, stays) { continue }
             let part: Vec<u8> = []
             let _ = part.read_at(file, t.at, t.len)?
             if part.len() != t.len { continue }
@@ -178,6 +186,14 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         }
         data[4] = 0
         data[5] = n.to_u8()
+        let stamp = scootui.draw.still.Stamp.of(about)
+        if !stays {
+            let f = File.parse(move data)?
+            std.os.close_quiet(std.os.from_raw(file))
+            f.path = path.clone()
+            f.stamp = stamp
+            return f
+        }
         let outlines: Option<scootui.draw.cff.Cff> = if glyf.len > 0 || cff.len == 0 { .None } else { scootui.draw.cff.open { at, len =>
             let part: Vec<u8> = []
             if at < cff.len { let _ = part.read_at(file, cff.at + at, std.num.min(len, cff.len - at)) ?? 0 }
@@ -185,6 +201,8 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         } }
         let f = File.of(move data, .Some(glyf), move outlines)?
         f.shelf = .Some(Shelf { file, glyf: if f.cff is .Some(_) { cff.at } else { glyf.at } })
+        f.path = path.clone()
+        f.stamp = stamp
         f
     } catch {
         std.os.Errno { code } => fail Unusable { why: "${std.os.Errno.message(std.os.Errno { code })} (os error $code)" }
@@ -194,6 +212,13 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
 
 priv const GLYF: u64 = 0x676c7966
 priv const CFF: u64 = 0x43464620
+priv const MOST_TABLES: u64 = 14
+
+/// Whether table `tag` is held in memory; the outlines are if the file may change.
+priv fn is_wanted(tag: u64, stays: bool) -> bool { WANTED.any({ w => w == tag }) || !stays && (tag == GLYF || tag == CFF) }
+
+/// Whether the file it was opened from is another by now, or gone.
+pub fn File.turned(f: File) -> bool needs { std.os.Libc } { f.path != "" && scootui.draw.still.Stamp.at(f.path) != f.stamp }
 
 priv fn put_u32(mut into: Vec<u8>, at: u64, v: u64) { for i in 0..4u64 { into[at + i] = (v >> (24 - i.to_u32() * 8) & 0xff).to_u8() } }
 

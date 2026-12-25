@@ -48,9 +48,9 @@ fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) need
     let now = std.perf.now_ns()
     let time = millis(now)
     match i {
-        .Key { key, down } => if down { s.strike(by, key, key) } else { s.lift(by, key, false) }
+        .Key { key, down } => if down { let _ = s.strike(by, key, key) } else { s.lift(by, key, false) }
         // A letter that is down was typed elsewhere.
-        .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { s.strike(by, k, k) } }
+        .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { let _ = s.strike(by, k, k) } }
         .LetGo => { s.stop_swipe(); s.let_go() }
         .Point { x, y } => s.world.point(time, x, y)
         .Move { dx, dy, raw_x, raw_y } => s.world.nudge(time, s.world.seat.x + dx, s.world.seat.y + dy, [dx, dy, raw_x, raw_y])

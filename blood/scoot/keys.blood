@@ -27,9 +27,21 @@ pub extern service Xkb {
     fn symbol_of(character: u32) -> u32 = "xkb_utf32_to_keysym"
     fn mods(state: u64, which: i32) -> u32 = "xkb_state_serialize_mods"
     fn layout(state: u64, which: i32) -> u32 = "xkb_state_serialize_layout"
-    fn layout_name(map: u64, layout: u32) -> std.ffi.CStr = "xkb_keymap_layout_get_name"
+    fn layout_name(map: u64, layout: u32) -> Option<std.ffi.CStr> = "xkb_keymap_layout_get_name"
     fn is_lit(state: u64, name: std.ffi.CStr) -> i32 = "xkb_state_led_name_is_active"
     fn symbol_name(symbol: u32, @ptr mut into: [u8], size: std.ffi.CSize) -> i32 = "xkb_keysym_get_name"
+    fn layouts(map: u64) -> u32 = "xkb_keymap_num_layouts"
+    /// The modifiers that lead to a level, each way a mask.
+    fn masks(map: u64, key: u32, layout: u32, level: u32, @ptr mut into: [u32], size: std.ffi.CSize) -> std.ffi.CSize = "xkb_keymap_key_get_mods_for_level"
+    fn character(symbol: u32) -> u32 = "xkb_keysym_to_utf32"
+    fn table(context: u64, @ptr locale: [u8], flags: i32) -> u64 = "xkb_compose_table_new_from_locale"
+    fn drop_table(table: u64) = "xkb_compose_table_unref"
+    fn composer(table: u64, flags: i32) -> u64 = "xkb_compose_state_new"
+    fn drop_composer(state: u64) = "xkb_compose_state_unref"
+    fn feed(state: u64, symbol: u32) -> i32 = "xkb_compose_state_feed"
+    fn forget(state: u64) = "xkb_compose_state_reset"
+    fn progress(state: u64) -> i32 = "xkb_compose_state_get_status"
+    fn composed(state: u64) -> u32 = "xkb_compose_state_get_one_sym"
 }
 
 // By their evdev numbers. XKB adds 8.
@@ -38,17 +50,13 @@ pub const SHIFT: u32 = 42
 pub const ALT: u32 = 56
 pub const SUPER: u32 = 125
 
-const KEYS: u32 = 248
-
 pub struct Keyboard {
     priv state: u64
     pub text: str
-    /// What the layout in use is called.
-    pub name: str
-    /// What each key gives alone, and with shift.
-    priv plain: Vec<u32> = []
-    priv shifted: Vec<u32> = []
-    priv reach: Reach = Reach {}
+    /// One for each layout.
+    priv sheets: Vec<Sheet> = []
+    /// The one in use.
+    priv layout: u32 = 0
 }
 
 pub struct NoKeymap {}
@@ -59,28 +67,23 @@ pub fn Keyboard.open() -> Keyboard needs { Xkb } fails { NoKeymap } {
     if context == 0 { fail NoKeymap {} }
     let map = Xkb.keymap(context, 0, 0)
     Xkb.drop_context(context)
+    Keyboard.on(map)?
+}
+
+fn Keyboard.on(map: u64) -> Keyboard needs { Xkb } fails { NoKeymap } {
     if map == 0 { fail NoKeymap {} }
     let text = Xkb.keymap_text(map, 1).to_str() ?? ""
     let state = Xkb.state(map)
-    let scratch = Xkb.state(map)
-    if state == 0 || scratch == 0 || text.is_empty() { fail NoKeymap {} }
-    let k = Keyboard { state, text, name: Xkb.layout_name(map, 0).to_str() ?? "" }
-    for key in 0..KEYS { k.plain.push(Xkb.symbol(scratch, key + 8)) }
-    let _ = Xkb.update_key(scratch, SHIFT + 8, 1)
-    for key in 0..KEYS { k.shifted.push(Xkb.symbol(scratch, key + 8)) }
-    Xkb.drop_state(scratch)
+    // The state keeps it.
+    Xkb.drop_keymap(map)
+    if state == 0 || text.is_empty() { fail NoKeymap {} }
+    let k = Keyboard { state, text }
+    for i in 0..std.num.max(Xkb.layouts(map), 1) { k.sheets.push(Sheet.of(map, i)) }
     k
 }
 
-/// What to press: up to four modifiers, then the key.
-@derive(Copy)
-pub struct Chord { pub held: [u32; 4] = [0; 4], pub n: u64 = 0, pub key: u32 = 0 }
-
-priv fn Chord.hold(mut c: Chord, key: u32) {
-    for i in 0..c.n { if c.held[i] == key { return } }
-    c.held[c.n] = key
-    c.n += 1
-}
+/// The layout in use, by its name and number.
+pub fn Keyboard.in_use(k: Keyboard) -> ipc.KeyboardLayout { ipc.KeyboardLayout { name: k.sheets[k.layout].name.clone(), index: k.layout } }
 
 pub struct NoSuchKey { pub why: str }
 
@@ -93,19 +96,27 @@ pub fn symbol(name: str) -> u32 needs { Xkb } {
     if exact != 0 { exact } else { Xkb.symbol_named(bytes, 1) }
 }
 
-/// The key of that name as it is with nothing held, and what is held with it.
-pub fn Keyboard.chord(k: Keyboard, combo: ipc.KeyCombo) -> Chord needs { Xkb } fails { NoSuchKey } {
-    let c = Chord {}
-    for m in combo.modifiers { c.hold(match m { .Ctrl => CTRL, .Shift => SHIFT, .Alt => ALT, .Super => SUPER }) }
+/// The key of that name on the layout in use, as it is with nothing held, and
+/// what is held with it.
+pub fn Keyboard.chord(mut k: Keyboard, combo: ipc.KeyCombo) -> Chord needs { Xkb } fails { NoSuchKey } {
     let wanted = symbol(combo.key)
     if wanted == 0 { fail NoSuchKey { why: "unknown key `${combo.key}`" } }
-    if k.plain.find_index({ s => s == wanted }) is .Some(key) {
-        c.key = key.to_u32()
-        return c
+    let .Some(key) = k.sheets[k.layout].plain.find_index({ s => s == wanted }) else {
+        if k.key_for(wanted) is .Some(_) { fail NoSuchKey { why: "`${combo.key}` is not on this layout's unmodified level, and `key` holds only the modifiers you name, so pressing it would type a different character; name the unmodified key and its modifiers instead (`shift+1`, not `exclam`), or use `type`, which works the modifiers out from the layout" } }
+        fail NoSuchKey { why: "no key for `${combo.key}` in this layout" }
     }
-    if k.shifted.contains(wanted) { fail NoSuchKey { why: "`${combo.key}` is not on this layout's unmodified level, and `key` holds only the modifiers you name, so pressing it would type a different character; name the unmodified key and its modifiers instead (`shift+1`, not `exclam`), or use `type`, which works the modifiers out from the layout" } }
-    fail NoSuchKey { why: "no key for `${combo.key}` in this layout" }
+    let c = Chord { key: key.to_u32() }
+    if combo.modifiers.is_empty() { return c }
+    let holders = k.sheets[k.layout].holders()
+    for m in combo.modifiers {
+        let .Some(held) = holders.key(bit_of(m)) else { fail NoSuchKey { why: "no key for `${m.name()}` in this layout" } }
+        c.hold(held)
+    }
+    c
 }
+
+/// XKB's own numbers of Shift, Control, Mod1 and Mod4.
+priv fn bit_of(m: ipc.Modifier) -> u64 { match m { .Shift => 0, .Ctrl => 2, .Alt => 3, .Super => 6 } }
 
 /// The modifiers as bits, whichever of the two keys holds them.
 pub const M_SHIFT: u32 = 1
@@ -141,19 +152,40 @@ pub fn shown(mods: u32, symbol: u32) -> str needs { Xkb } {
     out
 }
 
-/// What types `c`.
-pub fn Keyboard.typing(k: Keyboard, c: u32) -> Option<Chord> needs { Xkb } {
-    let symbol: u32 = if c == 10 || c == 13 { 0xff0d } else if c == 9 { 0xff09 } else { Xkb.symbol_of(c) }
-    if symbol == 0 { return .None }
-    if k.plain.find_index({ s => s == symbol }) is .Some(key) { return .Some(Chord { key: key.to_u32() }) }
-    let .Some(key) = k.shifted.find_index({ s => s == symbol }) else { return .None }
-    let chord = Chord { key: key.to_u32() }
-    chord.hold(SHIFT)
-    .Some(chord)
+/// What types one sign: a key, or a dead one and the key after it.
+@derive(Copy)
+pub struct Typed { pub first: Chord, pub second: Option<Chord> = .None }
+
+pub enum Untypable {
+    /// The layout in use does not have it.
+    NoKey
+    /// It is behind a modifier that keys lock or latch, but none holds.
+    OnlyLocks
 }
 
-/// The symbol a key gives with nothing held; 0 is none.
-pub fn Keyboard.alone(k: Keyboard, key: u32) -> u32 { if key.to_u64() < k.plain.len() { k.plain[key] } else { 0 } }
+/// What types `c` on the layout in use.
+pub fn Keyboard.typing(mut k: Keyboard, c: u32) -> Typed needs { Xkb, std.sys.Env } fails { Untypable } {
+    let symbol: u32 = if c == 10 || c == 13 { 0xff0d } else if c == 9 { 0xff09 } else { Xkb.symbol_of(c) }
+    if symbol == 0 { fail Untypable.NoKey }
+    k.sheets[k.layout].typing(symbol, c)?
+}
+
+/// How accents are put together is read again when it is next needed.
+pub fn Keyboard.refresh(mut k: Keyboard) { for s in mut k.sheets { s.forget_pairs() } }
+
+/// The symbol a key gives with nothing held, on the layout in use; 0 is none.
+pub fn Keyboard.alone(k: Keyboard, key: u32) -> u32 { k.sheets[k.layout].alone(key) }
+
+/// What the key gives on the first layout that has a Latin sign there.
+pub fn Keyboard.latin(k: Keyboard, key: u32) -> Option<u32> {
+    for s in k.sheets { let x = s.alone(key); if x > 0x20 && x < 0x7f { return .Some(x) } }
+    .None
+}
+
+/// Whether the symbol belongs to another script than the Latin: Kana, Arabic,
+/// Cyrillic, Greek, Hebrew, Thai or Hangul by their old numbers, or a sign of
+/// Unicode from Greek on.
+pub fn is_foreign(symbol: u32) -> bool { symbol >= 0x400 && symbol < 0x800 || symbol >= 0xc00 && symbol < 0x1000 || symbol >= 0x100_0370 && symbol < 0x111_0000 }
 
 /// The modifiers in effect, as bindings count them.
 pub fn Keyboard.held(k: Keyboard) -> u32 needs { Xkb } {
@@ -172,5 +204,6 @@ pub fn Keyboard.lights(k: Keyboard) -> i32 needs { Xkb } {
 /// modifiers.
 pub fn Keyboard.press(mut k: Keyboard, key: u32, down: bool) -> [u32; 4] needs { Xkb } {
     let _ = Xkb.update_key(k.state, key + 8, if down { 1 } else { 0 })
-    [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), Xkb.layout(k.state, 128)]
+    k.layout = std.num.min(Xkb.layout(k.state, 128), k.sheets.len().to_u32() - 1)
+    [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), k.layout]
 }

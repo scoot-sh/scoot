@@ -394,6 +394,12 @@ pub fn Flow.tick(mut f: Flow, now: u64) {
     }
 }
 
+/// The machine slept: half an answer is not there any more when it wakes.
+pub fn Flow.slept(mut f: Flow) {
+    f.wipe()
+    f.key_at = .None
+}
+
 /// When `tick` has something to do, or the card reads differently.
 pub fn Flow.wakes(f: Flow, now: u64) -> Option<u64> {
     let first = f.forget_at()

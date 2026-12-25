@@ -1,0 +1,29 @@
+namespace scootbg
+
+priv fn told(from: Size, to: Size) -> str {
+    try { may_scale(from, to)?; "" } catch { Undrawn { why } => why.says() }
+}
+
+test "a side longer than 65536 is scaled neither from nor to" {
+    let screen = Size { w: 1920, h: 1080 }
+    assert told(Size { w: 65_536, h: 1 }, screen) == "" && told(screen, Size { w: 1, h: 65_536 }) == ""
+    assert told(Size { w: 65_537, h: 1 }, screen) == "cannot scale 65537x1 pixels to 1920x1080: scootbg scales no side longer than 65536 pixels (--mode center or tile shows it, and fill usually does)"
+    assert told(Size { w: 1, h: 65_537 }, screen) != ""
+    assert told(screen, Size { w: 65_537, h: 9 }).ends_with("(--mode center or tile shows it)")
+    // Nothing is scaled where the sizes are the same.
+    assert told(Size { w: 70_000, h: 1 }, Size { w: 70_000, h: 1 }) == ""
+}
+
+test "room that is not there is told by its size" {
+    provide { scootkit.sys.Sys } {
+        find_room(4096, "")?
+        find_room(0, "")?
+        let why = try { find_room(1 << 62, " for its pixels")?; "" } catch { Undrawn { why } => why.says() }
+        assert why == "out of memory: cannot allocate 4611686018427387904 bytes for its pixels"
+    }
+}
+
+test "a picture needs four bytes a pixel, by what its first bytes say" {
+    let file = image.png_encode(image.Image { w: 30, h: 20, pixels: Vec.zeroed_u8(30 * 20 * 4) })?
+    assert room_for(file) == 2400 && room_for(b"no picture") == 0
+}

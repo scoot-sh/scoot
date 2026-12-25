@@ -1,0 +1,90 @@
+/// How deep a client may nest things, in which order it takes them away, and
+/// how many lists it may have.
+namespace scoot.world
+
+/// A popup that hangs off the xdg_surface `parent`: its xdg_surface and itself.
+priv fn Stage.hang(mut e: Stage, parent: u32) -> (u32, u32) {
+    let (s, q) = (e.surface(), e.g.fresh())
+    scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
+    scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 9, 9)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 0, 0, 1, 1)
+    e.g.say(mut e.w)
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    let menu = e.g.fresh()
+    scoot.ask.xdg_surface_get_popup(mut e.g.out, x, menu, parent, q)
+    scoot.ask.xdg_positioner_destroy(mut e.g.out, q)
+    e.g.say(mut e.w)
+    (x, menu)
+}
+
+test "subsurfaces nest 64 deep, and no deeper" {
+    let e = up()
+    let on = e.s
+    for level in 1u64..66 {
+        let s = e.surface()
+        let sub = e.g.fresh()
+        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, on)
+        if level == 65 { assert e.verdict() == (SUBCOMPOSITOR, scoot.wl_subcompositor.ERROR_BAD_PARENT) } else { assert e.go() == "" && !e.w.clients[0].failed }
+        on = s
+    }
+}
+
+test "popups nest 64 deep, and no deeper" {
+    let e = up()
+    let on = e.x
+    for level in 1u64..66 {
+        let (x, _) = e.hang(on)
+        if level == 65 { assert e.verdict() == (x, scoot.xdg_wm_base.ERROR_INVALID_POPUP_PARENT) } else { assert e.go() == "" && !e.w.clients[0].failed }
+        on = x
+    }
+}
+
+test "popups are taken away from the top, and a wrong order is an error" {
+    let e = up()
+    let (x, menu) = e.hang(e.x)
+    let (_, over) = e.hang(x)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, over)
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    assert e.go() == "" && !e.w.clients[0].failed && e.w.popups.is_empty()
+    let f = up()
+    let (x, menu) = f.hang(f.x)
+    let _ = f.hang(x)
+    scoot.ask.xdg_popup_destroy(mut f.g.out, menu)
+    assert f.verdict() == (x, scoot.xdg_wm_base.ERROR_NOT_THE_TOPMOST_POPUP)
+}
+
+/// Binds the global `name`; the new object.
+priv fn Stage.take(mut e: Stage, name: str, version: u32) -> u32 {
+    let id = e.g.fresh()
+    let at: u32 = 0
+    for k in 1u32..GLOBALS + 1 { if global(k).0 == name { at = k } }
+    scoot.ask.wl_registry_bind(mut e.g.out, REGISTRY, at, std.bytes.of_str(name), version, id)
+    id
+}
+
+test "a client has eight lists of all kinds, and hears that the ninth is over" {
+    // What says that each is over, and whether the object goes with that.
+    let kinds: [(str, u32, u32, bool)] = [("ext_workspace_manager_v1", 1, 3, true), ("ext_foreign_toplevel_list_v1", 1, 1, false), ("zwlr_foreign_toplevel_manager_v1", 3, 1, true), ("zwlr_output_manager_v1", 4, 2, true)]
+    for (name, version, over, gone) in kinds {
+        let e = up()
+        // The guest has some of its own.
+        while e.w.has_list_left(0) { let _ = e.take("ext_foreign_toplevel_list_v1", 1); assert e.go() == "" }
+        let held = e.w.clients[0].watches.len() + e.w.clients[0].boards.len() + e.w.clients[0].chiefs.len()
+        assert held == 8
+        let id = e.take(name, version)
+        assert e.go() == "" && e.g.times(id, over) == 1 && !e.w.clients[0].failed && !e.w.has_list_left(0)
+        assert gone == (e.w.clients[0].table.get(id).kind is .Nothing)
+        assert e.w.clients[0].watches.len() + e.w.clients[0].boards.len() + e.w.clients[0].chiefs.len() == 8
+    }
+}
+
+test "a list that was stopped makes room for the next" {
+    let e = up()
+    let last: u32 = 0
+    while e.w.has_list_left(0) { last = e.take("ext_foreign_toplevel_list_v1", 1); assert e.go() == "" }
+    scoot.ask.ext_foreign_toplevel_list_v1_stop(mut e.g.out, last)
+    let id = e.take("ext_foreign_toplevel_list_v1", 1)
+    assert e.go() == "" && e.g.times(last, 1) == 1 && e.g.times(id, 1) == 0 && e.g.times(id, 0) == 1
+}

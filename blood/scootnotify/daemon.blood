@@ -17,7 +17,7 @@ pub layer Zone.Here: Zone needs { std.sys.Clock } {
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Scoot, Frost, Source, SourceTime }
+priv enum Who { Bus, Wall, Door, Client(u64), Rule(u64), Bar, BarWatch, BarTime, Card, Hurry, Rest, Screen, Redraw, Center, Toast, Stalled, Scoot, Frost, Source, SourceTime, Icons, IconsTime }
 
 /// Commands of rules running at once.
 priv const MAX_RUNNING: u64 = 4
@@ -174,6 +174,7 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
         h.listening = false
         h.screen[0].sh.read()?
     }
+    h.screen[0].hear_reader()
     let wishes: Vec<Wish> = []
     h.screen[0].hear(ns, mut wishes)?
     for w in wishes { h.grant(w, t) }
@@ -191,6 +192,7 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
         let (fresh, gone) = (std.mem.take(mut h.s.fresh), std.mem.take(mut h.s.gone))
         h.screen[0].refresh(h.s.desk, fresh, gone, ns, t.wall)
     }
+    h.screen[0].ask_reader(ns)
     h.screen[0].draw(ns)?
     h.screen[0].draw_toast(ns)?
     h.screen[0].cool(ns)
@@ -366,6 +368,7 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
     turn.clear()
     turn.on(h.link.socket, h.link.wants(), .Bus)
     turn.on(h.server.listening(), scootkit.turn.IN, .Door)
+    if h.server.sweep(std.perf.now_ns()) is .Some(ns) { turn.wake(.Stalled, ns) } else { turn.still(.Stalled) }
     for i in 0..h.server.len() {
         let want = h.server.interest(i)
         turn.on(want.fd, want.events, .Client(i))
@@ -381,6 +384,9 @@ priv fn House.expect(mut h: House, mut turn: scootkit.turn.Turn<Who>) needs { st
         if h.screen[0].toast_wakes(std.perf.now_ns()) is .Some(ns) { turn.wake(.Toast, ns) } else { turn.still(.Toast) }
         if h.told.len() > 0 { turn.on(h.told[0].socket(), scootkit.turn.IN, .Scoot) }
         turn.on(h.screen[0].frost.socket(), scootkit.turn.IN, .Frost)
+        turn.on(h.screen[0].reader.socket(), scootkit.turn.IN, .Icons)
+        turn.on(h.screen[0].reader.ended(), scootkit.turn.IN, .Icons)
+        if h.screen[0].reader.finder.due() is .Some(at) { turn.wake(.IconsTime, at) } else { turn.still(.IconsTime) }
         if h.seeking.len() > 0 {
             turn.on(h.seeking[0].socket(), scootkit.turn.IN, .Source)
             turn.wake(.SourceTime, h.sought)
@@ -401,7 +407,7 @@ priv fn alarm(mut turn: scootkit.turn.Turn<Who>, who: Who, at: Option<u64>) { if
 
 priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } {
     // Whoever spoke may have changed the history, but for the screen itself.
-    if who != .Screen && who != .Redraw && who != .Center && who != .Toast { h.touched = true }
+    if who != .Screen && who != .Redraw && who != .Center && who != .Toast && who != .Icons { h.touched = true }
     match who {
         .Bus => h.link.turn(true, false, false)
         .Door => h.server.accept()
@@ -416,7 +422,7 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
         .Bar => h.hear_bar()
         .BarWatch => { if h.appeared() { h.feed.appeared() } }
         // What these are for is done as the turn settles.
-        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast => {}
+        .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
         .Rest => h.server.rested()
         .Scoot => h.hear_scoot()

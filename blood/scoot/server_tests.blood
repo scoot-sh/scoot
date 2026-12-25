@@ -249,7 +249,12 @@ test "impossible sizes, stray descriptors and pipes end only their client" {
         let fd = h.call()?
         let sync = scoot.wire.Out {}
         scoot.ask.wl_display_sync(mut sync, 1, 2)
+        assert h.server.most_loose >= 128 && h.server.most_loose <= 1024
+        h.server.most_loose = 40
         for _ in 0..40 { tell(mut m, fd, sync.bytes, 0, file); h.run() }
+        assert heard(fd) != .None
+        tell(mut m, fd, sync.bytes, 0, file)
+        h.run()
         assert heard(fd) == .None
         scoot.sys.close(fd)
         scoot.sys.close(file)

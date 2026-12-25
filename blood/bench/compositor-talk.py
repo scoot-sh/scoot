@@ -314,9 +314,9 @@ def furthest(a, b):
 
 
 def main():
-    import difflib, compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes
+    import difflib, compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes
     rust, blood = sys.argv[1:3]
-    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_') and f.__code__.co_argcount == 1}
+    scenes = {n: f for m in (compositor_scenes, compositor_motion_scenes, compositor_dmabuf_scenes, compositor_remote_scenes, compositor_desk_scenes) for n, f in vars(m).items() if callable(f) and getattr(f, '__module__', '') == m.__name__ and not n.startswith('_') and f.__code__.co_argcount == 1}
     bad = 0
     for n in sys.argv[3:] or scenes:
         (a, _, _), pa = run(rust, scenes[n]), run.shots

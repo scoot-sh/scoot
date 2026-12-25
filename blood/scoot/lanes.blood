@@ -5,6 +5,9 @@ namespace scoot.tty
 /// seat's goes when the card is taken anew. Negative when there is none.
 pub fn Tty.card_file(t: Tty) -> i32 needs { scoot.sys.Sys } { scoot.sys.Sys.fcntl(t.card.fd, 1030, 3) ?? -1 }
 
+/// "card1".
+pub fn Tty.card_name(t: Tty) -> str { if t.path.starts_with("/dev/dri/") { t.path[9..].clone() } else { t.path.clone() } }
+
 pub fn Tty.driver(mut t: Tty) -> str needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys } { t.card.driver() }
 
 /// Gives those a lane that can have one, and tells the GPU which they are.

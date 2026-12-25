@@ -1,0 +1,133 @@
+/// Whatever the disk, the helper and the cards do, and in whatever order: one
+/// helper at a time, and every picture that is still waited for comes or is given
+/// up.
+namespace scootnotify
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Turnup { Ask, Forget, Pump, Fail, Answer, Stranger, Late, Break, Gone, Rest }
+
+@derive(Eq, Hash)
+priv struct Desk2 {
+    f: Finder = Finder {}
+    /// The numbers that somebody waits for.
+    waits: Vec<u64> = []
+    /// Helpers there are, and what the one that is not ending reads.
+    alive: u32 = 0
+    reads: u64 = 0
+    at: u64 = 1
+    steps: u32 = 0
+    broke: str = ""
+}
+
+priv fn Desk2.end(mut w: Desk2, number: u64) {
+    if w.waits.find_index({ n => n == number }) is .Some(i) { let _ = w.waits.try_remove(i) }
+}
+
+priv fn Desk2.step(mut w: Desk2, act: Turnup) {
+    w.steps += 1
+    match act {
+        .Ask => {
+            let n = w.f.ask(Wanted { icon: .Name("a"), side: 72 })
+            if n == 0 || w.waits.contains(n) { w.broke = "a number that is not its own" }
+            w.waits.push(n)
+        }
+        .Forget => {
+            let _ = w.waits.try_remove(0)
+            let still = w.waits.clone()
+            w.f.keep({ n => still.contains(n) })
+        }
+        .Pump => match w.f.next() {
+            .Nothing => {}
+            .Start => {
+                w.alive += 1
+                w.f.started()
+            }
+            .Send => {
+                if w.reads != 0 { w.broke = "two at once" }
+                w.reads = if w.f.first() is .Some(q) { q.0 } else { 0 }
+                if w.reads == 0 { w.broke = "nothing to send" }
+                w.f.sent(w.at)
+            }
+        }
+        .Fail => { if w.f.next() == .Start && w.f.drop_first() is .Some(n) { w.end(n) } }
+        .Answer => { if w.reads != 0 {
+            if !w.f.came(w.reads) { w.broke = "an answer is refused" }
+            w.end(w.reads)
+            w.reads = 0
+        } }
+        .Stranger => { if w.f.came(99) || w.f.came(0) { w.broke = "an answer to nothing is taken" } }
+        .Late => { if w.f.due() is .Some(at) {
+            if w.reads == 0 || at <= w.at { w.broke = "it is late with nothing" }
+            w.at = at
+            w.lose()
+        } }
+        .Break => { if w.alive > 0 { w.lose() } }
+        .Gone => { if w.alive > 0 && w.f.ends() {
+            w.alive -= 1
+            w.f.ended()
+        } }
+        .Rest => w.lose()
+    }
+    if w.alive > 1 { w.broke = "two helpers" }
+    if w.f.runs() && w.alive == 0 { w.broke = "it counts on a helper that is not there" }
+    if (w.f.due() is .Some(_)) != (w.reads != 0) { w.broke = "nobody looks at the clock" }
+}
+
+/// The helper is told to end, by whatever.
+priv fn Desk2.lose(mut w: Desk2) {
+    let lost = w.f.leave() ?? 0
+    if lost != w.reads { w.broke = "it does not know what was lost" }
+    w.end(lost)
+    w.reads = 0
+}
+
+/// From here on all is well: is everybody served?
+priv fn Desk2.mended(w: Desk2) -> str {
+    let s = w.clone()
+    for _ in 0..24 { s.step(if s.reads != 0 { .Answer } else if s.f.ends() { .Gone } else { .Pump }) }
+    if s.broke != "" { return s.broke }
+    if s.waits.len() > 0 { return "somebody waits for ever" }
+    if s.f.next() != .Nothing || s.f.due() is .Some(_) { return "it never rests" }
+    ""
+}
+
+@derive(Copy)
+priv struct Reading { depth: u32 }
+
+impl verify.Model<Desk2, Turnup> for Reading {
+    fn init(_m: Reading, mut out: Vec<Desk2>) { out.push(Desk2 {}) }
+    fn actions(m: Reading, w: Desk2, mut out: Vec<Turnup>) {
+        if w.steps >= m.depth || w.broke != "" { return }
+        for a in [Turnup.Ask, .Forget, .Pump, .Fail, .Answer, .Stranger, .Late, .Break, .Gone, .Rest] { out.push(a) }
+    }
+    fn step(_m: Reading, s: Desk2, a: Turnup) -> Option<Desk2> {
+        let w = s.clone()
+        w.step(a)
+        .Some(w)
+    }
+    fn check(_m: Reading, w: Desk2, mut broken: Vec<verify.FailureId>) {
+        let why = if w.broke != "" { w.broke.clone() } else { w.mended() }
+        if why != "" { broken.push(verify.FailureId.invariant(why, .Custom("wrong"))) }
+    }
+}
+
+impl verify.Named<Turnup> for Reading { fn action_name(_m: Reading, a: Turnup) -> str { "${a}" } }
+
+test "in every order of eight things that happen, each picture comes or is given up, by one helper at a time" {
+    let found = verify.spec<Reading, Desk2, Turnup>(Reading { depth: 8 }).try_explore(name: "finder")
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path = ""
+        for s in steps { path.push("\n${s}") }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+}
+
+test "a picture that nobody waits for any more is not read" {
+    let f = Finder {}
+    let (a, b) = (f.ask(Wanted { icon: .Name("a"), side: 72 }), f.ask(Wanted { icon: .Name("b"), side: 72 }))
+    f.keep({ n => n == b })
+    assert f.first() is .Some(q) && q.0 == b && a != b
+    f.keep({ n => n == 0 })
+    assert f.first() is .None && f.next() == .Nothing
+}
