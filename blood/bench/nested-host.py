@@ -189,12 +189,16 @@ def buffers(name):
         if len(h.of.get('wl_buffer', [])) > 2: wrong.append(f"{len(h.of['wl_buffer'])} buffers are left")
         if len(h.of.get('zwp_linux_buffer_params_v1', [])): wrong.append('params are left')
         for i in range(20): h.size(700 + i, 400); w.still(2)
+        # A keyboard's maps come with descriptors that nobody asked for.
+        h.named('wl_seat', 'capabilities', 3); w.still(); maps = os.memfd_create('map'); os.write(maps, bytes(64)); [h.named('wl_keyboard', 'keymap', 1, 64, fds=[maps]) for _ in range(30)]; os.close(maps); w.still()
+        if not h.of.get('wl_keyboard'): wrong.append('it has no keyboard')
         time.sleep(0.8 if 'late' in name else 0.1); w.still(); more = len(os.listdir(f'/proc/{w.proc.pid}/fd'))
         if more > fds + 1: wrong.append(f'descriptors grew from {fds} to {more}')
     except (OSError, RuntimeError, TimeoutError, KeyError, ValueError) as e: wrong.append(repr(e))
     if h.error: wrong.append(h.error)
     said = w.end()[-1]
     if said != 'the compositor is up': wrong.append(said)
+    if want and {'GPU': 'nested: presenting to the host by dma-buf (no read-back)', 'memory': 'nested: presenting to the host by read-back into wl_shm'}[want] not in w.said: wrong.append('the log does not say how the host is given frames')
     print(f"a host that {name} | {h.shown.count('GPU')} from the GPU, {h.shown.count('memory')} from memory | {time.time() - began:.1f} s | {'WRONG: ' + '; '.join(wrong) if wrong else 'right'}", flush=True)
     if wrong or os.environ.get('SHOW'): print('\n'.join('     ' + l for l in w.said.splitlines()[-10:]))
     return bool(wrong)

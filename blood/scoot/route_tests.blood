@@ -106,6 +106,15 @@ test "only one whole, solid, straight buffer is shown as it is" {
     for (pieces, what) in cases { assert cover(pieces, 100, 50, false) == what && cover(pieces, 100, 50, true) == .Locked }
 }
 
+test "the buffer that fills the screen is known below others" {
+    let w = window()
+    let above = scoot.world.Piece { key: 2, whole: scoot.world.Rect.sized(5, 5, 9, 9), seen: scoot.world.Rect.sized(5, 5, 9, 9) }
+    assert filler([above, w], 100, 50, false) == .Some(1) && filler([w, above], 100, 50, false) == .Some(0) && filler([w, w, above], 100, 50, false) == .Some(1)
+    assert filler([w], 100, 50, true) is .None && filler([above], 100, 50, false) is .None && filler([], 100, 50, false) is .None
+    // One that shows what is below fills nothing; one in memory fills it for all.
+    assert filler([w, scoot.world.Piece { solid: above.whole, ..w }], 100, 50, false) == .Some(0) && filler([w, scoot.world.Piece { image: 0, ..w }], 100, 50, false) is .None
+}
+
 priv fn ride(n: i64, x: i64) -> Ride { Ride { shape: Shape { x, ..shape(n) }, x, y: 0 } }
 
 test "a window that is refused a plane is drawn, others are tried until it is enough" {

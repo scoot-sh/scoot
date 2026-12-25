@@ -1,0 +1,152 @@
+/// What is kept between starts is never seen: every start finds what one that has
+/// nothing kept finds.
+namespace scootlaunch.files
+
+priv fn words(mut t: std.Tape) -> str { ["", "a", "Ein Wort", "\u{1f600}é", "x;y\n\t"][t.pick(5)].clone() }
+priv fn some(mut t: std.Tape) -> Vec<str> { let out: Vec<str> = []; for _ in 0..t.pick(4) { out.push(words(mut t)) }; out }
+
+priv fn any_entry(mut t: std.Tape, path: str) -> scootlaunch.entry.Entry {
+    let e = scootlaunch.entry.Entry { id: "i", name: words(mut t), path: path.clone(), generic: words(mut t), comment: words(mut t), keywords: some(mut t), icon: words(mut t), exec: some(mut t), terminal: t.pick(2) == 0, bus: t.pick(2) == 0, workdir: words(mut t), window: words(mut t) }
+    e.hidden = match t.pick(5) { 0 => .None, 1 => .Some(.NoDisplay), 2 => .Some(.OnlyShowIn), 3 => .Some(.NotShowIn), _ => .Some(.TryExec) }
+    for _ in 0..t.pick(3) { e.actions.push(scootlaunch.entry.Action { id: words(mut t), name: words(mut t), exec: some(mut t) }) }
+    e
+}
+
+priv fn whole(e: scootlaunch.entry.Entry) -> str {
+    let out: Vec<u8> = []
+    e.json(mut out)
+    for a in e.actions { out.push_str("${a.exec}") }
+    "${std.text.from_utf8_lossy(out)} ${e.workdir} ${e.window}"
+}
+
+test "an entry that was kept is the same, and only for its file and mark" {
+    assert prove.flaw(verify.check(seed: 3, trials: 300) { mut t =>
+        let first = scootlaunch.kept.Kept.of([], "x")
+        let all: Vec<(scootlaunch.kept.Mark, scootlaunch.entry.Entry)> = []
+        for i in 0..1 + t.pick(5) {
+            let m = scootlaunch.kept.Mark { dev: t.pick(3), inode: t.pick(1 << 40), size: t.pick(9), modified: 0 - t.pick(1 << 40).to_i64(), changed: t.pick(1 << 60).to_i64() }
+            let e = any_entry(mut t, "/a/${i}.desktop")
+            first.keep(m, e)
+            all.push((m, move e))
+        }
+        let .Some(bytes) = first.bytes() else { assert false }
+        let again = scootlaunch.kept.Kept.of(bytes.clone(), "x")
+        // One is new, and what was found is kept once more.
+        let third = scootlaunch.kept.Kept.of(bytes.clone(), "x")
+        for a in all { assert third.find(a.1.path, a.0, "i") is .Some(_) }
+        third.keep(all[0].0, any_entry(mut t, "/b"))
+        let .Some(more) = third.bytes() else { assert false }
+        let fourth = scootlaunch.kept.Kept.of(move more, "x")
+        for a in all { assert fourth.find(a.1.path, a.0, "i") is .Some(_) }
+        assert fourth.find("/b", all[0].0, "i") is .Some(_)
+        // Some of the files went, and one changed.
+        let changed = t.pick(all.len())
+        for i in 0..all.len() {
+            if t.pick(4) == 0 { continue }
+            let (m, e) = (all[i].0, all[i].1.clone())
+            assert again.find("/a/new", m, "i") is .None
+            if i == changed {
+                match t.pick(5) { 0 => { m.dev += 1 }, 1 => { m.inode += 1 }, 2 => { m.size += 1 }, 3 => { m.modified += 1 }, _ => { m.changed += 1 } }
+                assert again.find(e.path, m, "i") is .None
+                continue
+            }
+            let .Some(got) = again.find(e.path, m, "i") else { assert false }
+            assert whole(got) == whole(e)
+        }
+        assert again.bytes() is .None
+        // Not what was written, or not about the same.
+        let bad = bytes.clone()
+        let at = t.pick(bad.len())
+        bad[at] = bad[at] ^ (1 + t.pick(255)).to_u8()
+        if t.pick(2) == 0 { bad.truncate(at) }
+        let (broken, other) = (scootlaunch.kept.Kept.of(move bad, "x"), scootlaunch.kept.Kept.of(move bytes, "y"))
+        assert broken.find(all[0].1.path, all[0].0, "i") is .None
+        assert other.find(all[0].1.path, all[0].0, "i") is .None
+        true
+    }) == ""
+}
+
+priv fn there(path: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.stat(path)?; true } catch { std.sys.IoError { .. } => false } }
+
+priv fn seen(p: Places, began: i64) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let ix = index_at(p, began)
+    let out = ""
+    for e in ix.entries { out.push("${whole(e)}\n") }
+    for n in ix.notes { out.push("|${n}") }
+    out
+}
+
+test "a start that has something kept finds what one without it finds" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            let apps = "${d}/applications"
+            std.sys.Fs.create_dir(apps)?
+            for i in 0..scootlaunch.kept.WORTH + 20 { put("${apps}/${i}.desktop", "Name ${i}")? }
+            std.sys.Fs.write("${apps}/hangs.desktop", std.bytes.of_str("[Desktop Entry]\nType=Application\nName=Hangs\nExec=x\nTryExec=${d}/tool\n"))?
+            // One command that only a lenient reading takes, and one of which it tells something.
+            std.sys.Fs.write("${apps}/quoted.desktop", b"[Desktop Entry]\nType=Application\nName=Quoted\nExec=x 'a b'\n")?
+            std.sys.Fs.write("${apps}/noted.desktop", b"[Desktop Entry]\nType=Application\nName=Noted\nExec=x\nActions=gone;\n")?
+            std.sys.Fs.write("${apps}/none.desktop", b"[Desktop Entry]\nType=Link\n")?
+            std.os.symlink("/proc/self/exe", "${d}/tool")?
+            let bare = Places { data: [d.clone()] }
+            bare.taste.lenient = true
+            let p = Places { data: [d.clone()], cache: "${d}/cache" }
+            p.taste.lenient = true
+            let file = "${d}/cache/scootlaunch/entries"
+            // Just made: any of them may change yet without a sign of it.
+            let now = std.sys.Clock.wall().ns
+            assert seen(p, now) == seen(bare, now)
+            assert !there(file)
+            let later = now + 60_000_000_000
+            assert seen(p, later) == seen(bare, later)
+            let size = std.sys.Fs.stat(file)?.len
+            assert size > 20_000
+            let before = seen(p, later)
+            assert before == seen(bare, later) && !before.contains("\"hidden\":\"TryExec\"")
+            // An edit of the same length that hides its time, one that went, one that came.
+            let was = std.sys.Fs.stat("${apps}/7.desktop")?
+            let text = std.sys.Fs.read("${apps}/7.desktop")?
+            {
+                let fd = std.os.open("${apps}/7.desktop", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?
+                defer std.os.close_quiet(move fd)
+                std.os.write_all(fd, std.bytes.of_str(std.text.from_utf8_lossy(text).replace("Name 7", "Eman 7")))?
+            }
+            std.sys.Fs.set_times("${apps}/7.desktop", .Omit, .At { value: was.modified })?
+            let now7 = std.sys.Fs.stat("${apps}/7.desktop")?
+            assert now7.inode == was.inode && now7.len == was.len
+            assert now7.modified.ns == was.modified.ns
+            assert now7.changed.ns > was.changed.ns
+            std.sys.Fs.remove("${apps}/9.desktop")?
+            put("${apps}/new.desktop", "New")?
+            std.sys.Fs.remove("${d}/tool")?
+            let after = seen(p, later)
+            assert after == seen(bare, later)
+            assert after.contains("Eman 7") && after.contains("\"hidden\":\"TryExec\"") && after.contains("none.desktop: not Type=Application")
+            // Another language or desktop, and what is left of a file.
+            p.taste.lenient = false
+            bare.taste.lenient = false
+            assert seen(p, later) == seen(bare, later)
+            let bytes = std.sys.Fs.read(file)?
+            for n in [0u64, 7, 20, bytes.len() / 2, bytes.len() - 1] {
+                std.sys.Fs.write(file, bytes[..n].to_vec())?
+                assert seen(p, later) == seen(bare, later)
+                assert std.sys.Fs.read(file)?.len() == bytes.len()
+            }
+            // More went than are passed over: all is read and kept again.
+            for i in 0..100u64 { std.sys.Fs.remove("${apps}/1${10 + i % 90}.desktop") ?? () }
+            assert seen(p, later) == seen(bare, later)
+            assert seen(p, later) == seen(bare, later)
+        }?
+    }
+}
+
+test "few files are read, and nothing is kept" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            std.sys.Fs.create_dir("${d}/applications")?
+            for i in 0..20u64 { put("${d}/applications/${i}.desktop", "Name ${i}")? }
+            let ix = index_at(Places { data: [d.clone()], cache: "${d}/cache" }, std.sys.Clock.wall().ns + 60_000_000_000)
+            assert ix.entries.len() == 20 && !there("${d}/cache")
+        }?
+    }
+}

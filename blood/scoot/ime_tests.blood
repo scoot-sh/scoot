@@ -213,6 +213,71 @@ test "behind a lock an input method hears nothing but the end of what it held" {
     d.e.w.tidings.clear()
 }
 
+test "locking ends the composing at once, and unlocking gives it back" {
+    let d = composing()
+    let s = d.m.fresh()
+    scoot.ask.wl_compositor_create_surface(mut d.m.out, COMPOSITOR, s)
+    d.m.say(mut d.e.w)
+    scoot.ask.zwp_input_method_v2_get_input_popup_surface(mut d.m.out, d.method, d.m.fresh(), s)
+    scoot.ask.wl_surface_attach(mut d.m.out, s, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut d.m.out, s)
+    d.m.say(mut d.e.w)
+    d.turn_on()
+    let grab = d.m.fresh()
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, d.method, grab)
+    scoot.ask.zwp_input_method_v2_set_preedit_string(mut d.m.out, d.method, b"half", 0, 4)
+    scoot.ask.zwp_input_method_v2_commit(mut d.m.out, d.method, 1)
+    assert d.go() == "" && d.go() == "" && d.e.w.stack.any({ r => r.spot.client == d.m.c })
+    let l = greet(mut d.e.w, 61)
+    let id = l.locks(mut d.e.w)
+    // Nothing was settled since. It does not stop, and that is of no use.
+    scoot.ask.zwp_input_method_v2_commit_string(mut d.m.out, d.method, b"secret")
+    scoot.ask.zwp_input_method_v2_set_preedit_string(mut d.m.out, d.method, b"more", 0, 4)
+    scoot.ask.zwp_input_method_v2_commit(mut d.m.out, d.method, 1)
+    d.m.say(mut d.e.w)
+    d.e.w.key(1, 30, true)
+    d.e.w.key(2, 30, false)
+    assert d.e.g.hear(mut d.e.w) == ""
+    assert said(d.e.g, d.input) == [1u32]
+    assert said(d.e.g, KEYBOARD) == [2u32]
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab).is_empty() && said(d.m, d.method) == [1u32, 5]
+    assert d.go() == "" && !d.e.w.stack.any({ r => r.spot.client == d.m.c })
+    // Another layout is chosen on the lock, and stays.
+    d.e.w.set_mods([0, 0, 0, 1])
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab).is_empty()
+    d.e.w.shows()
+    scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, id)
+    l.say(mut d.e.w)
+    assert !d.e.w.guard.is_shut() && d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [2u32]
+    d.e.w.settle()
+    assert d.e.w.seat.mods[3] == 1 && d.e.g.hear(mut d.e.w) == "" && said(d.e.g, d.input) == [0u32] && d.go() == ""
+    d.turn_on()
+    d.e.w.key(3, 31, true)
+    assert d.m.hear(mut d.e.w) == "" && said(d.m, grab) == [1u32]
+    d.e.w.key(4, 31, false)
+    scoot.ask.zwp_input_method_v2_commit_string(mut d.m.out, d.method, b"again")
+    d.m.say(mut d.e.w)
+    assert d.e.g.hear(mut d.e.w) == "" && said(d.e.g, d.input).contains(3) && d.go() == ""
+    d.e.w.tidings.clear()
+}
+
+test "an input method that dies behind the lock leaves the keys to the lock" {
+    let d = composing()
+    d.turn_on()
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut d.m.out, d.method, d.m.fresh())
+    d.m.say(mut d.e.w)
+    d.e.w.key(1, 30, true)
+    let l = greet(mut d.e.w, 61)
+    let _ = l.locks(mut d.e.w)
+    assert d.go() == "" && l.hear(mut d.e.w) == ""
+    d.e.w.part(d.m.c)
+    d.e.w.key(2, 30, false)
+    d.e.w.key(3, 31, true)
+    d.e.w.key(4, 31, false)
+    assert l.hear(mut d.e.w) == "" && l.times(KEYBOARD, 3) == 2 && d.e.w.seat.keyboard.client == l.c && fault(d.e.w) == ""
+    d.e.w.tidings.clear()
+}
+
 /// An input method and those it types for, for the model of the whole.
 fn usual_typing(mut p: Play, mut g: Guest, mut t: std.Tape) {
     let (inputs, methods) = (g.ids(.ZwpTextInputV3), g.ids(.ZwpInputMethodV2))

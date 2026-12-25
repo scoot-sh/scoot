@@ -171,6 +171,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
     for i in 0..w.layers.len() { if w.layers[i].output == id { w.close_layer(i) } }
     w.end_haul()
     w.stop_lenses(id)
+    w.unsteer_all(id)
     w.fail_switches(id)
     w.fail_gamma(id)
     let had: Vec<(u64, u64)> = []

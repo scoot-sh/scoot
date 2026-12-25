@@ -1,0 +1,9 @@
+namespace scoot.drm
+
+test "what keeps deep colors off is said, piece by piece" {
+    let whole = Deep { metadata: true, spaces: .Some(["Default", "BT2020_RGB"]), bits: .Some((8, 16)), ten: true }
+    assert whole.lacks().is_empty() && whole.line("DP-1") == "drm: hdr probe: connector exposes everything HDR output needs; HDR stays off (output is 8-bit SDR) connector=DP-1 hdr_output_metadata=true colorspace=Default,BT2020_RGB max_bpc=8..16 ten_bit_plane=true"
+    assert Deep {}.lacks().len() == 4
+    let poor = Deep { metadata: true, spaces: .Some(["Default"]), bits: .Some((6, 8)), ten: true }
+    assert poor.line("eDP-1").ends_with("ten_bit_plane=true missing=Colorspace offers no BT2020 value; max bpc tops out at 8 (needs 10)")
+}

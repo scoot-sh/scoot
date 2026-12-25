@@ -119,6 +119,20 @@ pub fn cover(pieces: [scoot.world.Piece], width: i64, height: i64, locked: bool)
     .Nothing
 }
 
+/// The client's buffer that fills an output of this size, whatever is over it
+/// for now: the one that could be all that the screen reads.
+pub fn filler(pieces: [scoot.world.Piece], width: i64, height: i64, locked: bool) -> Option<u64> {
+    let whole = scoot.world.Rect.sized(0, 0, width, height)
+    let i = if locked { 0 } else { pieces.len() }
+    while i > 0 {
+        i -= 1
+        let p = pieces[i]
+        if !p.seen.covers(whole) || !p.solid.covers(whole) { continue }
+        return if p.whole == whole && cover(pieces[i..i + 1], width, height, false) is .One { .. } { .Some(i) } else { .None }
+    }
+    .None
+}
+
 /// Whether piece `i` can lie on a plane above ours: a client's own buffer,
 /// solid, straight, of the size it is shown at, and nothing over it. Any doubt
 /// means that it is drawn.

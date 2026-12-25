@@ -32,7 +32,18 @@ pub struct Lane {
     /// What was said of it last, and when.
     priv said: Option<scoot.route.Give> = .None
     priv said_at: u64 = 0
+    /// What of the clients' table the planes read, once that was asked, and
+    /// layouts that the card refused all the same.
+    priv takes: Option<(Vec<u8>, Vec<u8>)> = .None
+    priv lost: Vec<u64> = []
+    /// Which window may go above ours, and since when.
+    priv likely: u64 = 0
+    priv likely_since: u64 = 0
 }
+
+/// A window is told of the plane above ours once it has suited that so long: in
+/// between two layouts many do for a frame.
+const PLAYS_NS: u64 = 500_000_000
 
 bundle Screen = { scoot_gl.Driver, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio }
 
@@ -144,10 +155,30 @@ priv fn Lane.guest(mut l: Lane, p: scoot.world.Piece, from: scoot.world.Rect, wi
             }
             g.maker = .Some(m)
         }
+        if x.frame == 0 && picture.modifier != scoot.planes.LINEAR && !l.lost.contains(picture.modifier) { l.lost.push(picture.modifier); l.takes = .None }
     }
     l.guests.push(x)
     if x.frame == 0 { return .None }
     l.guest(p, from, wide, high, mut card, mut g)
+}
+
+/// Tells the windows that would suit the screen what it could read.
+priv fn Lane.steer(mut l: Lane, mut w: scoot.world.World, output: u64, pieces: [scoot.world.Piece], whole: Option<u64>, part: Option<u64>, now: u64) {
+    if l.takes is .None {
+        let above: Vec<u8> = if l.pair.mid.plane != 0 { scoot.world.steered(w.menu.formats, l.pair.mid_reads, l.pair.named, true, l.lost) } else { [] }
+        l.takes = .Some((scoot.world.steered(w.menu.formats, l.pair.reads, l.pair.named, false, l.lost), above))
+    }
+    let .Some((fills, floats)) = l.takes else { return }
+    told(mut w, output, .Whole, pieces, whole, fills, now)
+    // Nobody sees what lies below that one.
+    if whole is .Some(_) { w.unsteer(output, .Above); l.likely = 0; return }
+    let key = if part is .Some(k) { pieces[k].key } else { 0 }
+    if l.likely != key { l.likely = key; l.likely_since = now }
+    told(mut w, output, .Above, pieces, if now.saturating_sub(l.likely_since) < PLAYS_NS { .None } else { part }, floats, now)
+}
+
+priv fn told(mut w: scoot.world.World, output: u64, side: scoot.world.Side, pieces: [scoot.world.Piece], i: Option<u64>, lines: [u8], now: u64) {
+    if i is .Some(k) { w.steer(output, side, pieces[k].spot, pieces[k].key, lines, now) } else { w.steer(output, side, scoot.world.Spot {}, 0, [], now) }
 }
 
 /// The same without what is see-through: XR24 for AR24, BX30 for BA30.
@@ -219,6 +250,7 @@ fn Head.give(mut h: Head, mut card: scoot.drm.Card, mut g: scoot.glass.Gpu, mut 
     h.lane = .Some(l)
     say("${h.name} takes nothing that the GPU drew; its frames go through memory from now on")
     h.unpave(mut card)
+    w.unsteer_all(h.output)
     .Nothing
 }
 
@@ -228,17 +260,20 @@ priv fn Head.try_ways(mut h: Head, mut l: Lane, mut card: scoot.drm.Card, mut g:
     let small = tip is .Some(at) && p.card.width <= side && p.card.height <= side && (!l.pair.borrowed || is_enough(at, p.card.hot, side, width, height)) && l.dress_hand(mut card, p.card)
     let (over, above): (Option<Guest>, Option<Guest>) = (.None, .None)
     let place = scoot.world.Rect {}
+    let part: Option<u64> = .None
     let locked = w.guard.is_shut()
     if h.monitor.is_lit() {
         if scoot.route.cover(p.plan.shown, width, height, locked) is .One { piece } { over = l.guest(p.plan.shown[piece], p.plan.shown[piece].from, width, height, mut card, mut g) }
         // What was set in the old way might not be put out with a plane on it.
         if l.pair.mid.plane != 0 && h.levers is .Some(_) && l.feed.pick(p.plan.shown, locked, h.news) is .Some(i) {
+            part = .Some(i)
             let x = p.plan.shown[i]
             place = x.seen
             above = l.guest(x, scoot.world.Rect.sized(x.from.x0 + place.x0 - x.whole.x0, x.from.y0 + place.y0 - x.whole.y0, place.width(), place.height()), width, height, mut card, mut g)
         }
     }
     h.news.clear()
+    if h.monitor.is_lit() { l.steer(mut w, h.output, p.plan.shown, scoot.route.filler(p.plan.shown, width, height, locked), part, now) }
     let wish = scoot.route.Wish {
         over: if over is .Some(x) && x.fills { .Some(x.shape) } else { .None }
         above: if above is .Some(x) && x.floats { .Some(scoot.route.Ride { shape: x.shape, x: place.x0, y: place.y0 }) } else { .None }
