@@ -7,6 +7,7 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
             the same size, so a run of both would not be the same work
   programs  every program, released as it is shipped
   desk      the bar's tests alone, with all that makes an edit quick; Blood runs them too
+  bar       the same, and Rust runs its own as well, far from the buses and the session of this machine
 
   nothing   with nothing kept but what was downloaded
   same      again, without a change
@@ -61,8 +62,11 @@ def programs():
     return out
 RUST_PROGRAMS = ["scoot", "scootbar", "scootbg", "scootlaunch", "scootnotify", "scootlock", "scootgreet", "scoot-look", "scoot-globalshortcuts-portal"]
 def commands(who, what):
-    if what == "desk":
-        if who == "rust": return [(["cargo", "nextest", "run", "-p", "scootbar", "--no-run"], RUST, dict(rust_env, CARGO_INCREMENTAL="1", CARGO_TARGET_DIR=TARGET + "-desk"))]
+    if what in ("desk", "bar"):
+        if who == "rust":
+            run = tempfile.mkdtemp(prefix="blood-times-"); far = {k: v for k, v in rust_env.items() if k not in ("WAYLAND_DISPLAY", "SCOOT_SOCKET", "DISPLAY")}
+            far.update(CARGO_INCREMENTAL="1", CARGO_TARGET_DIR=TARGET + "-desk", XDG_RUNTIME_DIR=run, DBUS_SESSION_BUS_ADDRESS="unix:path=" + run + "/no", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + run + "/no")
+            return [(["cargo", "nextest", "run", "-p", "scootbar", "--no-fail-fast"] + (["--no-run"] if what == "desk" else []), RUST, far)]
         return [(["blood", "test", "scootbar", "--timeout", "60"], BLOOD + "/blood", dict(blood_env(), BLOOD_DB=STORE + "/desk"))]
     if who == "rust":
         if what == "tests": return [(["cargo", "nextest", "run", "--workspace", "--no-run"], RUST, rust_env)]
@@ -80,9 +84,9 @@ def step(who, what, after):
     elif after != "same": change(who, after)
     todo = commands(who, what)
     if left is not None: todo = [c for c in todo if c[0] in left]
-    # Blood's programs do not wait for one another: three side by side, as the package builds them.
+    # One after the other, as the package builds them: Blood 0.0.22 gives one store to one build.
     while todo:
-        some, todo = todo[:3], todo[3:]; at, was = time.time(), used(); running, ended = [], []
+        some, todo = todo[:1], todo[1:]; at, was = time.time(), used(); running, ended = [], []
         for argv, where, env in some:
             log = tempfile.TemporaryFile("w+"); running.append((subprocess.Popen(["timeout", str(max(1, int(LIMIT + began - at))), *argv], cwd=where, env=env, stdout=log, stderr=log), log, argv))
         for p, log, argv in running:
