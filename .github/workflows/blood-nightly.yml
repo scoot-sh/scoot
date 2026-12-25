@@ -154,6 +154,11 @@ jobs:
           OUT="$RUNNER_TEMP/storm" AT_ONCE=4 nix develop .#blood-ci --command \
             nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl --command \
             bash blood/bench/greet-storm.sh "$greet" "${SEED}000" "${SEED}119"
+      - name: Whatever happens on the desktop in whatever order, 1000 storms for each app
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: nix develop .#blood-ci --command bash blood/bench/order-storms.sh "${SEED}000" 1000
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees

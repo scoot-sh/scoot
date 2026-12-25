@@ -44,6 +44,8 @@ pub struct Screen {
     band: scootui.draw.layer.Layer
     surface: u32 = 0
     place: Place
+    /// The corner it was put in.
+    corner: Option<Corner> = .None
     /// It has not said yet that it is so large.
     waits: Option<u64> = .None
     scale: i64 = 120
@@ -56,7 +58,9 @@ pub struct Screen {
     /// The cards in the last picture, until the compositor took it.
     showing: Vec<u32> = []
     taken: Vec<scootui.draw.geom.Rect> = []
-    /// The compositor ended the surface: not again before something changes.
+    /// How many surfaces in a row the compositor ended before it gave them a size.
+    turned_away: u32 = 0
+    /// It ends each one, or there is no output: not again before something changes.
     refused: bool = false
     /// The cards are to be laid out again.
     pub stale: bool = false
@@ -81,6 +85,8 @@ priv const BAND: i64 = 96
 priv const SETTLE: u64 = 100_000_000
 priv const TOKEN: u64 = 200_000_000
 priv const MAX_CLICKS: u64 = 8
+/// So many surfaces may be ended before they have a size.
+priv const AGAIN: u32 = 3
 /// How long what drawing needs is kept after the last card.
 priv const COOLING: u64 = 5_000_000_000
 /// The most of its font that is kept when nothing shows.
@@ -91,8 +97,13 @@ priv const RELABEL_AFTER: u64 = 100
 priv const RELABEL_LEAST: u64 = 250
 
 pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
+    let socket = scootui.shell.connect() catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
+    Screen.on(socket, c, move look, font, gap)?
+}
+
+/// The same with the compositor at the other end of `socket`.
+pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
     let sh = try {
-        let socket = scootui.shell.connect()?
         scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true, codes: true }, scootui.keyboard.Keyboard.none())?
     } catch { scootui.shell.Lost { why } => fail Blind { why: "no compositor (${why}): headless" } }
     if !sh.can_draw() || !sh.can_layer() { fail Blind { why: "no layer surface to draw on: headless" } }
@@ -138,7 +149,7 @@ priv fn Screen.put_by(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, secr
 }
 
 /// New settings, or a new look.
-pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     s.c = c.clone()
     s.gap = gap
     if look is .Some(l) {
@@ -167,7 +178,7 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
     s.stale = true
     s.refused = false
     s.dress_center()
-    s.dress_toast()
+    s.dress_toast(now)
 }
 
 /// What follows from settings and look together.
@@ -180,6 +191,8 @@ priv fn Screen.dress(mut s: Screen) {
     s.moves = Moves.new(s.closet.look, s.c.corner, s.scene.radius)
     s.moves.landed = move landed
     s.moves.room = s.closet.look.shade.room()
+    // What was on its way is where it belongs at once.
+    s.dirty = EVERYTHING
 }
 
 priv fn Screen.wear_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
@@ -213,6 +226,7 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
         }
         .Sized(id) => {
             if id != s.surface { return }
+            s.turned_away = 0
             s.waits = .None
             s.dirty = EVERYTHING
             if s.sh.size(id) is .Some(size) && size.scale120 != s.scale {
@@ -227,7 +241,10 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
         .Closed(id) => {
             if id != s.surface { return }
             s.surface = 0
-            s.refused = true
+            // Its output may have gone, and been told as gone already.
+            s.turned_away += 1
+            s.refused = s.turned_away > AGAIN || s.sh.outputs.len() == 0
+            s.stale = !s.refused
             s.forget_surface()
         }
         .Pointer { surface, x, y } => {
@@ -344,8 +361,15 @@ pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Som
 /// `gone` those that went.
 pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     s.stale = false
-    if desk.cards.len() == 0 && s.surface == 0 { return }
-    if fresh.len() > 0 { s.refused = false }
+    if desk.cards.len() == 0 && s.surface == 0 {
+        // They went while there was no output.
+        if s.scene.stack.cards.len() > 0 { s.hide() }
+        return
+    }
+    if fresh.len() > 0 {
+        s.refused = false
+        s.turned_away = 0
+    }
     if desk.cards.len() > 0 {
         try { s.letters()? } catch { scootui.draw.font.Unusable { why } => {
             if !s.warned { s.warnings.push("cannot draw the cards, no font (${why}); they wait for one") }
@@ -377,7 +401,7 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         for m in s.moves.movers { s.paint_mover(m.picture, m.id) }
     } else if fresh.len() > 0 { for m in s.moves.movers { s.paint_mover(m.picture, m.id) } }
     s.scene.touch = s.sh.can_touch()
-    s.settle()
+    s.settle(now)
     s.point(now)
 }
 
@@ -397,7 +421,7 @@ priv fn Screen.worn(s: Screen) -> Dress {
 
 /// Sets the cards moving from where they were.
 priv fn Screen.turn(mut s: Screen, next: Stack, now: u64, gone: [(u32, Reason)]) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
-    if !s.moves.on() || s.surface == 0 && next.cards.len() == 0 { return }
+    if !s.moves.on() || s.refused || s.surface == 0 && next.cards.len() == 0 { return }
     s.moves.settle(now)
     s.moves.bell = s.bell(s.place.width, s.place.height)
     let height = s.moves.height
@@ -429,7 +453,7 @@ pub fn Screen.margins(s: Screen) -> [i64; 4] {
 }
 
 /// Has the surface be there, as large as the cards need, or not at all.
-priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+priv fn Screen.settle(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     let empty = s.scene.stack.cards.len() == 0
     if empty && !s.moves.active() { return s.hide() }
     let room = s.moves.room
@@ -438,7 +462,7 @@ priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Lib
     // The last card leaves at the width it had.
     let width = if empty { s.place.width } else { s.scene.stack.width + room[1] + room[3] }
     let want = Place { width, height: height + room[0] + room[2], margin: s.margins() }
-    if s.surface != 0 && want == s.place { return }
+    if s.surface != 0 && want == s.place && s.corner == .Some(s.c.corner) { return }
     if s.surface == 0 && (s.refused || empty) { return }
     let at = s.c.corner
     let wish = s.cards_wish(want)
@@ -446,14 +470,15 @@ priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Lib
         s.frost.survey()
         s.surface = s.sh.layer(s.output(), wish)
         s.sh.recycle(s.surface)
-        s.waits = .Some(std.perf.now_ns() + SETTLE * 100)
+        s.waits = .Some(now + SETTLE * 100)
     } else {
         s.sh.dress(s.surface, wish)
-        if want.width != s.place.width || want.height != s.place.height { s.waits = .Some(std.perf.now_ns() + SETTLE) }
+        if want.width != s.place.width || want.height != s.place.height { s.waits = .Some(now + SETTLE) }
     }
     // At the bottom it grows upward, away from a pointer that keeps still.
     if s.surface != 0 && at.edge == .Bottom { s.grip.slide(want.height - s.place.height) }
     s.place = want
+    s.corner = .Some(at)
     s.dirty = EVERYTHING
 }
 
@@ -558,7 +583,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
             }
             if !s.moves.active() { s.dirty = EVERYTHING }
         }
-        s.settle()
+        s.settle(now)
         if s.surface == 0 || s.waits is .Some(_) { return }
         if s.grip.at is .Some(_) { s.point(now) }
     }

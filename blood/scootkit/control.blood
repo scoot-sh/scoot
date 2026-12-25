@@ -287,6 +287,13 @@ pub fn Server.subscribe(mut s: Server, i: u64, kinds: u32) -> bool {
 /// Queues `text`, a whole line, for client `i`.
 pub fn Server.reply(mut s: Server, i: u64, text: [u8]) { s.conns[i].out.push_bytes(text) }
 
+/// Queues `text` as `reply` does, for a `flush` soon: the answers to what came together
+/// go out together. Sends at once when there is much.
+pub fn Server.pile(mut s: Server, i: u64, text: [u8]) needs { scootkit.sys.Sys } {
+    s.reply(i, text)
+    if s.conns[i].out.len() - s.conns[i].sent >= SOFT { s.flush(i) }
+}
+
 /// Sends what client `i` will take now.
 pub fn Server.flush(mut s: Server, i: u64) needs { scootkit.sys.Sys } {
     while s.conns[i].sent < s.conns[i].out.len() {
@@ -316,13 +323,15 @@ pub fn Server.settle(mut s: Server, i: u64) { if s.conns[i].ended && !s.behind(i
 /// Whether anyone subscribed to `kind`.
 pub fn Server.wanted(s: Server, kind: u32) -> bool { s.conns.any { c => c.kinds & kind != 0 } }
 
-/// Sends `text` to every subscriber of `kind`. Nothing is kept for one that
-/// does not read: it is dropped, and knows to ask again.
+/// Sends `text` to every subscriber of `kind`. One that leaves more than
+/// `limits.behind` unread is dropped, and knows to ask again.
 pub fn Server.publish(mut s: Server, kind: u32, text: [u8]) needs { scootkit.sys.Sys } {
     for i in 0..s.conns.len() {
         if s.conns[i].kinds & kind == 0 || s.conns[i].dead { continue }
+        let full = s.behind(i)
         s.reply(i, text)
-        s.flush(i)
+        // A full socket is tried again when `poll` says so, or before its reader is dropped.
+        if !full || s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.flush(i) }
         if s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.conns[i].dead = true }
     }
 }

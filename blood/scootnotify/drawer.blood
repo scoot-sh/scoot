@@ -152,7 +152,14 @@ pub fn Drawer.marks(d: Drawer, t: Target) -> Rect {
         return Rect { x: r.x - RIM, y: r.y - RIM, w: r.w + 2 * RIM, h: r.h + 2 * RIM }
     }
     let .Some(i) = p.rows.find_index({ r => r.targets.any({ o => o.0 == t }) }) else { return Rect { x: 0, y: 0, w: 0, h: 0 } }
-    p.rows[i].rect.moved(0, p.window.y - d.scroll)
+    let r = p.rows[i].rect
+    // A cross may stick out of a low row.
+    for (o, on) in p.rows[i].targets {
+        if o != t { continue }
+        let (x, y) = (std.num.min(r.x, on.x), std.num.min(r.y, on.y))
+        r = Rect { x, y, w: std.num.max(r.x + r.w, on.x + on.w) - x, h: std.num.max(r.bottom(), on.bottom()) - y }
+    }
+    r.moved(0, p.window.y - d.scroll)
 }
 
 /// How wide the mark around the switch is.
