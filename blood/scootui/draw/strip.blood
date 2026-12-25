@@ -4,7 +4,7 @@ namespace scootui.draw.text
 
 /// Has the font at `path` draw the letters that all before it lack. It fails
 /// without naming the path.
-pub fn Text.behind(mut t: Text, path: str) needs { std.os.Libc } fails { scootui.draw.font.Unusable } {
+pub fn Text.behind(mut t: Text, path: str) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     t.files.push(scootui.draw.font.File.lean(path)?)
     let file = t.files.len() - 1
     t.add(file, REGULAR, t.files[file].axis(WGHT), .None)

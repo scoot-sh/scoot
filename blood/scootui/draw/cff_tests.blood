@@ -11,7 +11,7 @@ fn picture(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> {
 /// The same letters as drawn from the font's other kind of outlines: they
 /// differ by a hair where one kind of curve stands for the other.
 test "letters look as they do from TrueType outlines" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for words in ["Hamburgefonstiv", "0123456789 @&%#", "\u{e9}\u{fc}\u{df}\u{416}\u{3a9}\u{2026}"] {
             let a = scootui.draw.text.Text.open(scootui.test_fonts.mono(), true)?
             let b = scootui.draw.text.Text.lean(scootui.test_fonts.mono_otf(), [400])?
@@ -34,7 +34,7 @@ test "letters look as they do from TrueType outlines" {
 }
 
 test "a damaged font draws something or nothing" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let good = std.sys.Fs.read_regular_bounded(scootui.test_fonts.mono_otf(), 1 << 24)?
         let whole = scootui.draw.font.File.parse(good.view_of().to_vec())?
         let (from, to) = (whole.glyf.at, whole.glyf.at + whole.glyf.len)

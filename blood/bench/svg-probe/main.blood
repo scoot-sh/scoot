@@ -1,6 +1,7 @@
 /// `svg-probe SIDE[,SIDE..] ROUNDS OUT` reads names of files, one a line. It writes the
 /// pixels of all to OUT, unless that is `-`, and a line for each: name, side,
-/// nanoseconds of the fastest round, and `ok` or why not.
+/// nanoseconds of the fastest round, and `ok` or why not; with OUT `work` or `memory`,
+/// what it took of its budget instead of the time.
 namespace svg_probe
 
 priv fn run() needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, std.Overflow, std.os.Errno } {
@@ -16,18 +17,19 @@ priv fn run() needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, std
             let side = std.num.parse_u64(part)?
             let best: u64 = std.u64.MAX
             let said = "ok"
+            let cost = scootsvg.Cost {}
             for _ in 0..rounds {
                 let from = std.perf.now_ns()
-                let got = scootsvg.draw(file, side) catch { scootsvg.Bad { why } => { said = why; [] } }
-                best = std.num.min(best, std.perf.now_ns() - from)
+                let got = scootsvg.draw_counted(file, side, mut cost) catch { scootsvg.Bad { why } => { said = why; [] } }
+                best = if a[2] == "work" { cost.work } else if a[2] == "memory" { cost.memory } else { std.num.min(best, std.perf.now_ns() - from) }
                 if got.len() == 0 { got = Vec.filled(side * side * 4, 0) }
-                if a[2] != "-" && best < std.u64.MAX { pixels.push_bytes(got); break }
+                if a[2] != "-" && a[2] != "work" && a[2] != "memory" && best < std.u64.MAX { pixels.push_bytes(got); break }
             }
             lines.push_str("$name $side $best $said\n")
         }
         if pixels.len() > 1 << 24 { std.sys.Stdio.write_out([])? }
     }
-    if a[2] != "-" { std.sys.Fs.write(a[2], std.bytes.Bytes.into_vec(pixels))? }
+    if a[2] != "-" && a[2] != "work" && a[2] != "memory" { std.sys.Fs.write(a[2], std.bytes.Bytes.into_vec(pixels))? }
     std.sys.Stdio.write_out(lines)?
 }
 
