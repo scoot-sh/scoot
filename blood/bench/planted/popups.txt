@@ -423,3 +423,15 @@ let straight = scootkit.tile.Span { lo: std.num.min(c.x.lo + c.radius / 2, c.x.h
 ====
         for shared in to[0..1] { shared.put(
 >>>>
+
+<<<< scootbar/surfaces.blood  # the bar's second buffer stays empty
+        let to = all[0..if both { 2 } else { 1 }]
+====
+        let to = all[0..1]
+>>>>
+
+<<<< scootbar/surfaces.blood  # nobody knows that the second buffer has the picture
+    if both { b.screens[n].buffers[spare].shown = now }
+
+====
+>>>>
