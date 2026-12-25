@@ -110,7 +110,8 @@ all others from sending. Such a refusal is no closed connection (`scootkit/post`
 limit, and nothing we start ever sees that one. If it is still refused, an app waits up to 5 s; scoot tries that client again
 after 20 ms and serves the others.
 
-`bench/lock-in.py` has 64 processes take it all, and then locks. It and `bench/in-flight.py` run only through
+`bench/lock-in.py` has 64 processes take it all, and then locks. `bench/sleep-full.py` lets the machine fall asleep instead,
+with a pretended logind: the session is locked before the delay is let go of, also when the locker never says a word. They and `bench/in-flight.py` run only through
 `bench/as-other.sh`, as a user that nobody is: as yours they would keep your own programs from sending.
 
 ### Turns on the control socket
