@@ -1,0 +1,8 @@
+namespace scoot.help
+
+test "the help for programs has every part that the help for people names" {
+    let said = json()
+    for part in ["about", "backends", "binary", "client", "config_sections", "look", "record", "schema_version"] { assert said.contains("\n  \"${part}\": ") }
+    for c in scootctl.LOOK_COMMANDS { assert said.contains("\"${c}\"") }
+    for t in scoot.settings.titles() { assert said.contains("\"${t}\"") }
+}
