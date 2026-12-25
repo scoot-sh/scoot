@@ -74,7 +74,7 @@ f.path != "" && scootui.draw.still.Stamp.at(f.path) == f.stamp
 >>>>
 
 <<<< scootui/draw/font.blood
-let stays = scootui.draw.still.stays(file, about)
+let stays = scootui.draw.still.stays(file, about) || spare
 ====
 let stays = true
 >>>>

@@ -9,6 +9,7 @@ the outputs, surfaces, scales, frame pacing, keyboard and pointer; the app reads
 |---|---|
 | `keyboard`, `repeat`, `list` | keymaps, dead keys, Caps Lock; key repeat; a list's selection |
 | `fonts`, `fontconfig` | the one font finder: by option, file, family, then the usual ones |
+| `spare` | letters that an app's font lacks, from the machine's other fonts |
 | `icons` | icon themes; SVG by `scoot-svg` |
 | `cover` | what the lock and the login screen put on each output, and which part of it is owed |
 | `frost`, `frost_watch` | the wallpaper daemon's blurred pictures behind a surface |
@@ -17,6 +18,12 @@ the outputs, surfaces, scales, frame pacing, keyboard and pointer; the app reads
 Fonts: TrueType and CFF, plain or variable (CFF2), alone or several in a file, whose other weights, italic and cut for large sizes
 are found by their names inside. Only letters put together of two, which old CFF fonts have, are not drawn. Outlines are read as
 letters are drawn when nobody can write the file (a Nix store), else all at once.
+
+**Letters the font lacks.** Rust draws a box for them unless the bar's `fallback-fonts` names a font. Here the first such letter
+has `spare` look through the machine's font folders, by name (a plain sans first; for Chinese, Japanese and Korean a CJK
+font, in the form that `LC_ALL`, `LC_CTYPE` or `LANG` asks for), and what was drawn with a box is drawn again. `fallback-fonts` goes first. A text takes on 4 fonts at the most, and gives up after 16 searches that found nothing;
+one through 1,000 files takes some 4 ms. Pictures in color are not drawn. `bench/spare-letters.py` sees it in the bar, the launcher and the
+notifications, the scene `wide` of `bench/greet-scenes.sh` at the login.
 
 **Fonts made to be too much.** A font may come with a look, and the lock draws with it. Glyphs name other glyphs, so 864 bytes
 can ask for ten million, and variations move every point thousands of times. So `draw/budget` counts a glyph's parts, points and

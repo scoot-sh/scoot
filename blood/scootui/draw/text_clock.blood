@@ -13,7 +13,7 @@ pub fn Text.clock_in(mut t: Text, files: Files, weight: i64) needs { std.sys.Fs,
         let (weights, sources) = beside(files)
         let i = nearest(weight, weights)
         at = weights[i]
-        if i > 0 { match try scootui.draw.font.File.open_at(sources[i].path, sources[i].start) { .Ok(other) => f = other, .Err(_) => at = REGULAR } }
+        if i > 0 { match try scootui.draw.font.File.open_at(sources[i].path, sources[i].start, false) { .Ok(other) => f = other, .Err(_) => at = REGULAR } }
     }
     t.faces.retain({ f => !f.display })
     t.files.push(move f)

@@ -63,8 +63,6 @@ pub struct Lines {
 
 const MAX_FILE: u64 = 67_108_864
 const MAX_AXES: u64 = 32
-/// The most character maps looked at.
-priv const MAX_MAPS: u64 = 32
 
 pub fn File.u8(f: File, at: u64) -> u8 { if at < f.data.len() { f.data[at] } else { 0 } }
 
@@ -121,7 +119,7 @@ priv fn File.of(move data: Vec<u8>, glyf: Option<Table>, move cff: Option<scootu
         if f.cff is .None { fail Unusable { why: "it has no outlines" } }
     }
     if head.len == 0 || f.units < 16.0 || f.advances == 0 { fail Unusable { why: "it has no measures" } }
-    f.find_maps()
+    f.maps = scootui.draw.cmap.maps(f.data, f.table(0x636d6170).at)
     if f.maps.len() == 0 { fail Unusable { why: "it has no Unicode character map" } }
     f
 }
@@ -137,11 +135,12 @@ priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 
 /// letters are drawn: a megabyte of font so costs some tens of kilobytes. From a
 /// file that may be written over the outlines are read at once. A pipe in its
 /// place neither blocks nor is read. What it fails with does not name the path.
-pub fn File.open(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } { File.open_at(path, 0)? }
+pub fn File.open(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } { File.open_at(path, 0, false)? }
 
 /// The same for the font that begins at `place` of a file with several; 0 is the
-/// first of them.
-pub fn File.open_at(path: str, place: u64) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
+/// first of them. `spare` says that it only stands in for another, and may be left
+/// in its file more easily.
+pub fn File.open_at(path: str, place: u64, spare: bool) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
     try {
         let about = std.os.stat_bytes(std.bytes.of_str(path))?
         let s = std.sys.stat_meta(about)
@@ -163,7 +162,7 @@ pub fn File.open_at(path: str, place: u64) -> File needs { std.os.Libc, scootkit
         let count = std.bytes.load_u16_be(head, 4).to_u64()
         let all: Vec<u8> = []
         let _ = all.read_at(file, start + 12, count * 16)?
-        let stays = scootui.draw.still.stays(file, about)
+        let stays = scootui.draw.still.stays(file, about) || spare && scootui.draw.still.is_kept(about)
         // A font of its own is put together, of what is wanted.
         let size = 12 + MOST_TABLES * 16
         for i in 0..all.len() / 16 { if is_wanted(std.bytes.load_u32_be(all, i * 16).to_u64(), stays) { size += std.bytes.load_u32_be(all, i * 16 + 12).to_u64() } }
@@ -302,56 +301,8 @@ priv fn File.table(f: File, tag: u64) -> Table {
     Table { at: 0, len: 0 }
 }
 
-priv fn File.find_maps(mut f: File) {
-    let cmap = f.table(0x636d6170)
-    for i in 0..f.u16(cmap.at + 2) {
-        let entry = cmap.at + 4 + i * 8
-        let (platform, encoding) = (f.u16(entry), f.u16(entry + 2))
-        let map = cmap.at + f.u32(entry + 4)
-        let format = f.u16(map)
-        let unicode = platform == 0 || platform == 3 && (encoding == 1 || encoding == 10)
-        if unicode && (format == 4 || format == 12) && f.maps.len() < MAX_MAPS { f.maps.push(map) }
-    }
-}
-
 /// The glyph drawn for `c`; 0 when the font has none.
-pub fn File.glyph(f: File, c: u32) -> u64 {
-    for map in f.maps {
-        let id = if f.u16(map) == 12 { f.grouped(map, c.to_u64()) } else { f.segmented(map, c.to_u64()) }
-        if id != 0 { return id }
-    }
-    0
-}
-
-priv fn File.grouped(f: File, map: u64, c: u64) -> u64 {
-    let (lo, hi): (u64, u64) = (0, f.u32(map + 12))
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        let at = map + 16 + mid * 12
-        if c < f.u32(at) { hi = mid } else if c > f.u32(at + 4) { lo = mid + 1 } else { return (f.u32(at + 8) + c - f.u32(at)) & 0xffff }
-    }
-    0
-}
-
-priv fn File.segmented(f: File, map: u64, c: u64) -> u64 {
-    if c > 0xffff { return 0 }
-    let twice = f.u16(map + 6) & 0xfffe
-    let (lo, hi): (u64, u64) = (0, twice / 2)
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if f.u16(map + 14 + mid * 2) < c { lo = mid + 1 } else { hi = mid }
-    }
-    if lo * 2 >= twice { return 0 }
-    let at = map + 16 + twice + lo * 2
-    let start = f.u16(at)
-    if start > c { return 0 }
-    let delta = f.u16(at + twice)
-    let slot = at + twice * 2
-    let range = f.u16(slot)
-    if range == 0 { return (c + delta) & 0xffff }
-    let id = f.u16(slot + range + 2 * (c - start))
-    if id == 0 { 0 } else { (id + delta) & 0xffff }
-}
+pub fn File.glyph(f: File, c: u32) -> u64 { scootui.draw.cmap.glyph(f.data, f.maps, c) }
 
 /// Where the outline of glyph `id` is in `data`; empty for a blank one.
 pub fn File.outline(f: File, id: u64) -> Table {

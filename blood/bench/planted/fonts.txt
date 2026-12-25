@@ -155,3 +155,83 @@ true })
         }
         if !room
 >>>>
+
+<<<< scootui/spare.blood
+{ n += 16 }
+====
+{ n += 0 }
+>>>>
+
+<<<< scootui/spare.blood
+{ n += 2 }
+====
+{ n += 0 }
+>>>>
+
+<<<< scootui/spare.blood
+t.wanting.len() == 0 { return false }
+====
+t.wanting.len() < 2 { return false }
+>>>>
+
+<<<< scootui/spare.blood
+else { t.searches += 1 }
+====
+else { t.searches += 0 }
+>>>>
+
+<<<< scootui/spare.blood
+{ t.lost.push(c) }
+====
+{ }
+>>>>
+
+<<<< scootui/spare.blood
+if COLORED.any({ c => c == tag }) { return false }
+====
+>>>>
+
+<<<< scootui/spare.blood
+c >= 0xe000 && c <= 0xf8ff || 
+====
+>>>>
+
+<<<< scootui/draw/collection.blood
+.view_of().ends_with(wide) { return start }
+====
+.len() > 0 { return start }
+>>>>
+
+<<<< scootui/draw/strip.blood
+if weight != REGULAR && axis is .None { break }
+====
+if weight != REGULAR { break }
+>>>>
+
+<<<< scootui/draw/strip.blood
+{ best = .Some(Letter { face: i, id: b.id }) }
+====
+{ }
+>>>>
+
+<<<< scootui/draw/text.blood
+ && !t.lost.contains(c)
+====
+>>>>
+
+<<<< scootui/cover.blood
+                screen.recard()
+====
+>>>>
+
+<<<< scootui/fonts.blood
+{ gather(path, depth + 1, mut left, mut out) }
+====
+{ }
+>>>>
+
+<<<< scootlaunch/draw.blood
+while scootui.spare.mend(mut p.text) { p.paint_part
+====
+while false { p.paint_part
+>>>>

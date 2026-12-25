@@ -103,3 +103,14 @@ test "a damaged collection names no fonts, or some" {
         }) == ""
     }
 }
+
+priv fn place(b: [u8], end: str) -> u64 { scootui.draw.collection.ending(|at, len| b[std.num.min(at, b.len())..std.num.min(at + len, b.len())].to_vec(), end) }
+
+test "a language finds its own font in a collection, or the first" {
+    provide { std.sys.Host } {
+        let regular = scootui.test_fonts.mono()
+        let b = collected([Part { path: regular.clone(), family: "Wide JP", weight: 400 }, Part { path: regular.clone(), family: "Wide SC", weight: 400 }, Part { path: regular.clone(), family: "Wide TC", weight: 400 }])?
+        for (end, i) in [(" SC", 1u64), (" TC", 2), (" JP", 0), ("", 0), (" KR", 0)] { assert place(b, end) == std.bytes.load_u32_be(b, 12 + i * 4).to_u64() }
+        assert place(std.sys.Fs.read(regular)?, " SC") == 0
+    }
+}

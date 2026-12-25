@@ -334,7 +334,10 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         s.warned = false
     }
     if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.regular) }
-    let stack = stack(desk.cards, s.worn(), mut s.brush.text, wall)
+    // The layout measures every letter that is painted.
+    let laid = stack(desk.cards, s.worn(), mut s.brush.text, wall)
+    while scootui.spare.mend(mut s.brush.text) { laid = stack(desk.cards, s.worn(), mut s.brush.text, wall) }
+    let stack = move laid
     let (wear, said): (Vec<Wear>, Vec<Said>) = ([], [])
     for c in stack.cards {
         let .Some(i) = desk.card(c.id) else { continue }

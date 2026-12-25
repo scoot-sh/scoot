@@ -12,15 +12,34 @@ pub fn Text.behind(mut t: Text, path: str) needs { std.os.Libc, scootkit.sys.Sys
     t.ready()
 }
 
-/// The glyph for `c` in the first font behind that has one, else the first
-/// font's sign for a letter it lacks.
-fn Text.stand_in(t: Text, c: u32) -> Letter {
-    for face in 1..t.faces.len() {
-        if !t.faces[face].behind { continue }
-        let id = t.files[t.faces[face].file].glyph(c)
-        if id != 0 { return Letter { face, id } }
+/// Has the font at `place` of the file at `path` do so too, in bold as well if it
+/// varies.
+pub fn Text.behind_too(mut t: Text, path: str, place: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    t.files.push(scootui.draw.font.File.open_at(path, place, true)?)
+    let file = t.files.len() - 1
+    let axis = t.files[file].axis(WGHT)
+    for weight in [REGULAR, BOLD] {
+        if weight != REGULAR && axis is .None { break }
+        t.add(file, weight, axis, .None)
+        t.faces[t.faces.len() - 1].behind = true
     }
-    Letter { face: 0, id: 0 }
+    t.ready()
+}
+
+/// The glyph for `c` in the first font behind that has one, in the weight nearest
+/// to that of `face`, else the first font's sign for a letter it lacks.
+fn Text.stand_in(t: Text, c: u32, face: u64) -> Letter {
+    let best: Option<Letter> = .None
+    for i in 1..t.faces.len() {
+        if !t.faces[i].behind { continue }
+        if best is .Some(b) {
+            if t.faces[i].file == t.faces[b.face].file && rank(t.faces[face].weight, t.faces[i].weight) < rank(t.faces[face].weight, t.faces[b.face].weight) { best = .Some(Letter { face: i, id: b.id }) }
+            continue
+        }
+        let id = t.files[t.faces[i].file].glyph(c)
+        if id != 0 { best = .Some(Letter { face: i, id }) }
+    }
+    best ?? Letter { face: 0, id: 0 }
 }
 
 /// Whether one of its files, opened to be left in place, is another by now.

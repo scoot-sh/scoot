@@ -61,15 +61,33 @@ fn find(read: |u64, u64| -> Vec<u8>, mut out: Vec<Member>) {
     }
 }
 
+/// Where in the file the font begins whose family's name ends as `end`; the first
+/// one's place if none does.
+pub fn ending(read: |u64, u64| -> Vec<u8>, end: str) -> u64 {
+    let head = read(0, 12)
+    if head.len() < 12 || std.bytes.load_u32_be(head, 0) != TTCF { return 0 }
+    let starts = read(12, std.num.min(std.bytes.load_u32_be(head, 8).to_u64(), MAX_FONTS) * 4)
+    if starts.len() < 4 { return 0 }
+    let wide: Vec<u8> = []
+    for c in std.bytes.of_str(end) { wide.push_byte(0); wide.push_byte(c) }
+    if end != "" {
+        for i in 0..starts.len() / 4 {
+            let start = std.bytes.load_u32_be(starts, i * 4).to_u64()
+            if family_of(read, tables(read, start)).view_of().ends_with(wide) { return start }
+        }
+    }
+    std.bytes.load_u32_be(starts, 0).to_u64()
+}
+
 /// The list of a font's tables.
-priv fn tables(read: |u64, u64| -> Vec<u8>, start: u64) -> Vec<u8> {
+pub fn tables(read: |u64, u64| -> Vec<u8>, start: u64) -> Vec<u8> {
     let head = read(start, 12)
     if head.len() < 12 { return head }
     read(start + 12, std.bytes.load_u16_be(head, 4).to_u64() * 16)
 }
 
 /// As much as `most` of one of them.
-priv fn table(read: |u64, u64| -> Vec<u8>, entries: [u8], tag: u32, most: u64) -> Vec<u8> {
+pub fn table(read: |u64, u64| -> Vec<u8>, entries: [u8], tag: u32, most: u64) -> Vec<u8> {
     for i in 0..entries.len() / 16 {
         if std.bytes.load_u32_be(entries, i * 16) == tag { return read(std.bytes.load_u32_be(entries, i * 16 + 8).to_u64(), std.num.min(std.bytes.load_u32_be(entries, i * 16 + 12).to_u64(), most)) }
     }

@@ -76,9 +76,12 @@ fn Greeter.show_people(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.L
     let rect = g.trim.people.rect
     if rect.is_empty() { return }
     let .Some(p) = g.trim.row_paint.take() else { return }
-    g.trim.blank(rect)
-    g.paint_row(p, rect)
-    if g.controls.open == .People { g.paint_menu(p, rect) }
+    loop {
+        g.trim.blank(rect)
+        g.paint_row(p, rect)
+        if g.controls.open == .People { g.paint_menu(p, rect) }
+        if !scootui.spare.mend(mut g.kit.text) { break }
+    }
     g.trim.row_paint = .Some(move p)
     g.hand_over(g.trim.people.id)?
 }

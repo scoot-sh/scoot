@@ -93,6 +93,12 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         if b.started && !b.stop {
             b.draw_all()?
             b.pump()?
+            // What only the painting or a popup asked for.
+            while b.painter.text.mend() {
+                b.reletter()
+                b.draw_all()?
+                b.pump()?
+            }
         }
         b.server.reap()
     }

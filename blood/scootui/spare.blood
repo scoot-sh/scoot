@@ -1,0 +1,126 @@
+/// Letters that the font of an app lacks, from the other fonts of the machine:
+/// a title in Japanese is no row of boxes where a font for it is installed.
+/// Nothing is looked for until such a letter is to be drawn.
+namespace scootui.spare
+
+/// The most searches of one text that end with nothing, letters it remembers to be
+/// nowhere, and fonts that stand in for its own.
+const MAX_SEARCHES: u64 = 16
+const MAX_LOST: u64 = 256
+const MAX_SPARES: u64 = 4
+/// The most files looked into in a search, and of one for its letters.
+const MAX_FILES: u64 = 1024
+const MAX_MAP: u64 = 1 << 20
+
+const CMAP: u32 = 0x636d6170
+/// Fonts of pictures in color, which are no use here.
+const COLORED: [u32; 3] = [0x434f4c52, 0x43424454, 0x73626978]
+const OUTLINES: [u32; 3] = [0x676c7966, 0x43464620, 0x43464632]
+
+/// Whether a box for `c` is worth a search: not for what is never seen, nor for the
+/// places that every font of icons fills as it likes.
+pub fn is_sought(c: u32) -> bool {
+    !(c <= 0x20 || c >= 0x7f && c <= 0xa0 || c >= 0x200b && c <= 0x200f || c >= 0x2028 && c <= 0x202f || c >= 0x2060 && c <= 0x206f || c >= 0xe000 && c <= 0xf8ff || c >= 0xfe00 && c <= 0xfe0f || c == 0xfeff || c >= 0xfff0 && c <= 0xffff || c >= 0xe0000)
+}
+
+/// Whether `c` is of the scripts that share one kind of font: Chinese, Japanese, Korean.
+fn is_wide(c: u32) -> bool { c >= 0x1100 && c < 0x1200 || c >= 0x2e80 && c < 0xa4d0 || c >= 0xa960 && c < 0xa980 || c >= 0xac00 && c < 0xd800 || c >= 0xf900 && c < 0xfb00 || c >= 0xfe30 && c < 0xfe50 || c >= 0xff00 && c < 0xfff0 || c >= 0x20000 && c < 0x32000 }
+
+/// How the fonts for a language of those are called, of the languages that write one letter
+/// in different ways; "" for no matter.
+fn tongue(locale: str) -> str {
+    if locale.starts_with("zh_TW") { "TC" } else if locale.starts_with("zh_HK") || locale.starts_with("zh_MO") { "HK" } else if locale.starts_with("zh") { "SC" } else if locale.starts_with("ko") { "KR" } else if locale.starts_with("ja") { "JP" } else { "" }
+}
+
+/// Which file is looked into sooner, by its name: the smaller number. A plain
+/// face before a bold or a narrow one, sans before serif, and for the wide scripts
+/// those named for them all, that of the language first.
+fn rank(path: str, wide: bool, tongue: str) -> u64 {
+    let (at, bytes) = (0u64, std.bytes.of_str(path))
+    for i in 0..bytes.len() { if bytes[i] == '/' { at = i + 1 } }
+    let name = scootui.fonts.squash(bytes[at..])
+    let n: u64 = 0
+    if wide && !has(name, "cjk") { n += 16 }
+    if ["bold", "italic", "oblique", "light", "thin", "black", "heavy", "medium", "condensed"].any({ w => has(name, w) }) { n += 8 }
+    if has(name, "mono") { n += 4 }
+    if wide && tongue != "" && !has(name, "cjk${tongue}") { n += 2 }
+    if has(name, "serif") { n += 1 }
+    n
+}
+
+priv fn has(name: [u8], what: str) -> bool { std.bytes.find(name, 0, name.len(), scootui.fonts.squash(std.bytes.of_str(what))) < name.len() }
+
+/// Finds fonts for the letters that `t` was asked for and has not. True when there
+/// is one more: what was measured or drawn with `t` is to be done anew. Nothing to
+/// find costs nothing.
+pub fn mend(mut t: scootui.draw.text.Text) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if t.wanting.len() == 0 { return false }
+    if t.searches >= MAX_SEARCHES || t.spares >= MAX_SPARES { t.wanting.clear(); return false }
+    // What was read of other files is given back: a search is seldom.
+    defer { let _ = std.mem.trim_heap() }
+    let locale = ""
+    for name in ["LC_ALL", "LC_CTYPE", "LANG"] { if locale == "" { locale = std.os.env(name) ?? "" } }
+    search(mut t, scootui.fonts.every(), tongue(locale))
+}
+
+/// The same among `files`.
+fn search(mut t: scootui.draw.text.Text, files: Vec<str>, tongue: str) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let (all, found) = (std.mem.take(mut t.wanting), false)
+    for wide in [true, false] {
+        let left: Vec<u32> = []
+        for c in all { if is_wide(c) == wide { left.push(c) } }
+        if left.len() == 0 { continue }
+        // Of equal ones the folders' order holds.
+        let order: Vec<u64> = []
+        for i in 0..files.len() { order.push(rank(files[i], wide, tongue) << 32 | i) }
+        order.sort()
+        let more = false
+        for k in 0..std.num.min(order.len(), MAX_FILES) {
+            if left.len() == 0 || t.spares >= MAX_SPARES { break }
+            let path = files[order[k] & 0xffffffff].clone()
+            let .Some((place, map)) = map_of(path, if wide { tongue } else { "" }) else { continue }
+            let maps = scootui.draw.cmap.maps(map, 0)
+            if !left.any({ c => scootui.draw.cmap.glyph(map, maps, c) != 0 }) { continue }
+            t.behind_too(path, place) catch { scootui.draw.font.Unusable { .. } => continue }
+            left.retain({ c => scootui.draw.cmap.glyph(map, maps, c) == 0 })
+            t.spares += 1
+            more = true
+        }
+        if more { found = true } else { t.searches += 1 }
+        for c in left { if t.lost.len() < MAX_LOST { t.lost.push(c) } }
+    }
+    found
+}
+
+/// The character maps of the font in the file at `path`, and where in it the font
+/// begins: of several the one for `tongue`. None for a font of no use.
+priv fn map_of(path: str, tongue: str) -> Option<(u64, Vec<u8>)> needs { std.os.Libc } {
+    let file = try { std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?) } catch { std.os.Errno { .. } => return .None }
+    defer std.os.close_quiet(std.os.from_raw(file))
+    within(tongue, |at, len| {
+        let part: Vec<u8> = []
+        let _ = part.read_at(file, at, len) ?? 0
+        part
+    })
+}
+
+/// The same, where `read` gives a piece of the file, less at its end.
+fn within(tongue: str, read: |u64, u64| -> Vec<u8>) -> Option<(u64, Vec<u8>)> {
+    let place = scootui.draw.collection.ending(read, if tongue == "" { "" } else { " ${tongue}" })
+    let entries = scootui.draw.collection.tables(read, place)
+    if !is_of_use(entries) { return .None }
+    let maps = scootui.draw.collection.table(read, entries, CMAP, MAX_MAP)
+    .Some((place, maps))
+}
+
+/// Whether a font with the tables of this list has letters to draw in one color.
+priv fn is_of_use(entries: [u8]) -> bool {
+    let (map, drawn) = (false, false)
+    for i in 0..entries.len() / 16 {
+        let tag = std.bytes.load_u32_be(entries, i * 16)
+        if tag == CMAP { map = true }
+        if COLORED.any({ c => c == tag }) { return false }
+        if OUTLINES.any({ c => c == tag }) { drawn = true }
+    }
+    map && drawn
+}

@@ -23,7 +23,7 @@ pub fn Toaster.new() -> Toaster { Toaster { size: (0, 0) } }
 pub fn Toaster.shows(t: Toaster) -> bool { t.surface != 0 }
 
 /// Shows `toast`; says why it cannot.
-pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "no toast surface: no font (${why})" }
     if s.sh.outputs.len() == 0 { return "no toast surface: the compositor has no output" }
     s.toaster.stay = .In(now)
@@ -36,8 +36,9 @@ pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std
 }
 
 /// Has the toast's surface be as the look has it.
-priv fn Screen.lay_toast(mut s: Screen, now: u64) {
+priv fn Screen.lay_toast(mut s: Screen, now: u64) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Env, std.sys.Fs } {
     let shape = s.toaster.toast[0].lay(s.closet.look, mut s.brush.text)
+    while scootui.spare.mend(mut s.brush.text) { shape = s.toaster.toast[0].lay(s.closet.look, mut s.brush.text) }
     let room = s.closet.look.shade.room()
     s.toaster.size = (shape.w + room[1] + room[3], shape.h + room[0] + room[2])
     s.toaster.shape = [move shape]

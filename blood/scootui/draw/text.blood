@@ -62,6 +62,13 @@ pub struct Text {
     known: Vec<Known>
     glyphs: Vec<Glyph>
     coverage: Vec<u8>
+    /// Letters that no font here has: those to be looked for in other files, and
+    /// those that nobody had. `spare.mend` moves them on.
+    wanting: Vec<u32> = []
+    lost: Vec<u32> = []
+    /// How many searches found nothing, and how many fonts were found.
+    searches: u64 = 0
+    spares: u64 = 0
     /// Whether a box had to stand for a letter, and whether that was told.
     boxed: bool = false
     told: bool = false
@@ -74,6 +81,7 @@ const WANTED: [i64; 4] = [400, 450, 500, 600]
 const MAX_GLYPHS: u64 = 512
 const MAX_COVERAGE: u64 = 4_194_304
 const KNOWN: u64 = 256
+const MAX_WANTING: u64 = 64
 
 const WGHT: u64 = 0x77676874
 priv const OPSZ: u64 = 0x6f70737a
@@ -115,7 +123,7 @@ priv fn Text.add_member(mut t: Text, path: str, weight: i64, italic: bool) -> bo
     all.retain({ m => m.italic == italic && m.display != italic })
     if all.len() == 0 { return false }
     let m = all[nearest(weight, all.map({ m => m.weight }))]
-    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(path, m.start)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(path, m.start, false)?) } catch { scootui.draw.font.Unusable { .. } => .None }
     let .Some(f) = file else { return false }
     t.files.push(move f)
     t.add(t.files.len() - 1, m.weight, .None, .None)
@@ -153,7 +161,7 @@ pub fn Text.one(path: str, weight: i64) -> Text needs { std.sys.Fs, std.os.Libc,
     let (weights, sources) = beside(Files { regular: path.clone() })
     let i = nearest(weight, weights)
     if i == 0 { return t }
-    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(sources[i].path, sources[i].start)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(sources[i].path, sources[i].start, false)?) } catch { scootui.draw.font.Unusable { .. } => .None }
     let .Some(f) = file else { return t }
     t.close()
     let other = Text.none()
@@ -251,7 +259,7 @@ priv fn Text.add_siblings(mut t: Text, files: Files, wanted: [i64]) needs { std.
     for want in wanted {
         let i = nearest(want, weights)
         if t.has(weights[i]) { continue }
-        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(sources[i].path, sources[i].start)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.open_at(sources[i].path, sources[i].start, false)?) } catch { scootui.draw.font.Unusable { .. } => .None }
         if move file is .Some(f) {
             t.files.push(move f)
             t.add(t.files.len() - 1, weights[i], .None, .None)
@@ -324,7 +332,7 @@ priv fn stem(path: str) -> Option<(str, str)> {
 
 /// How far `have` is from `want` as CSS picks weights: the first number is
 /// which way it would rather look.
-priv fn rank(want: i64, have: i64) -> i64 {
+fn rank(want: i64, have: i64) -> i64 {
     let far: i64 = 10_000
     if want >= 400 && want <= 500 { return if have >= want && have <= 500 { have - want } else if have < want { far + want - have } else { 2 * far + have - want } }
     if want < 400 { return if have <= want { want - have } else { far + have - want } }
@@ -372,7 +380,8 @@ priv fn Text.find(mut t: Text, c: u32, face: u64) -> Known {
     if known.c == c && known.face == face { return known }
     let letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) }
     if letter.id == 0 { letter = Letter { face: 0, id: t.files[0].glyph(c) } }
-    if letter.id == 0 { letter = t.stand_in(c) }
+    if letter.id == 0 { letter = t.stand_in(c, face) }
+    if letter.id == 0 && t.wanting.len() < MAX_WANTING && scootui.spare.is_sought(c) && !t.wanting.contains(c) && !t.lost.contains(c) { t.wanting.push(c) }
     let found = Known { c, face, letter, advance: t.units(letter) }
     t.known[slot] = found
     found

@@ -168,6 +168,13 @@ pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: 
     s.bands[which].paint(mut s.card, s.bake, s.inks, owes, mut kit, clock, card, now_ms)
 }
 
+/// Has the next `paint` do all of the card anew, by the letters as they are then.
+pub fn Screen.recard(mut s: Screen) {
+    for b in mut s.bands { b.carded = false }
+    s.card.field.forget()
+    s.card.message.forget()
+}
+
 priv fn Band.paint(mut b: Band, mut pieces: Pieces, bake: scootui.draw.bake.Bake, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted needs { std.os.Libc } {
     let todo = Owes { clock: owes.clock && b.holds.clock, card: owes.card && b.holds.card }
     // Where the two overlap, neither can be painted without the other.

@@ -185,6 +185,30 @@ priv fn Folders.rest(mut f: Folders) -> [str] from { f } needs { std.sys.Env, st
     f.more
 }
 
+/// Every font file in the folders of fonts, the user's first.
+pub fn every() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let folders = Folders {}
+    let (out, left): (Vec<str>, u64) = ([], MAX_ENTRIES)
+    for d in folders.list() { gather(d, 0, mut left, mut out) }
+    for d in folders.rest() { gather(d, 0, mut left, mut out) }
+    out
+}
+
+fn gather(folder: str, depth: u64, mut left: u64, mut out: Vec<str>) needs { std.os.Libc } {
+    let inside = std.os.list_dir(folder) catch { std.os.Errno { .. } => return }
+    for e in inside {
+        if left == 0 { return }
+        left -= 1
+        let path = "${folder}/${e.name}"
+        if is_font(e.name) { out.push(path) } else if e.kind == .Dir || e.kind == .Symlink && is_folder(path) { if depth < MAX_DEPTH { gather(path, depth + 1, mut left, mut out) } }
+    }
+}
+
+fn is_font(name: str) -> bool {
+    let small = squash(std.bytes.of_str(name))
+    name.contains(".") && ["ttf", "otf", "ttc", "otc"].any({ end => std.bytes.ends_with(small, std.bytes.of_str(end)) })
+}
+
 /// A name's letters and digits, small.
 fn squash(name: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
