@@ -442,4 +442,15 @@ return std.bytes.load_u32_be(entries, i * 16) == tag
 priv const POPULATE_WRITE: i32 = 23
 ====
 priv const POPULATE_WRITE: i32 = 0
+
+<<<< scootui/draw/pieces.blood
+{ l.width == width && l.pixels.len() >=
+====
+{ l.pixels.len() >=
+>>>>
+
+<<<< scootui/draw/pieces.blood
+>= (width * rows * 4).to_u64() }
+====
+>= (width * l.height * 4).to_u64() }
 >>>>

@@ -141,7 +141,6 @@ priv fn whole_steps(width: i64) -> u64 { ((width * 4).to_u64() + STEP - 1) / STE
 /// Makes room for `width` pixels, up to a whole step.
 fn Mixed.fit(mut m: Mixed, width: i64) {
     let n = whole_steps(width)
-    m.row = -1
     if m.even.len() < n {
         m.even.resize_u8(n, 0)
         m.odd.resize_u8(n, 0)
@@ -156,6 +155,7 @@ priv fn pixel_at(src: [u8], at: i64) -> u32 { std.bytes.load_u32_le(src, at.to_u
 /// Past the ends of `src` its last pixels go on.
 @budget(max_heap_allocs: 0) @overflow(wrap)
 fn Mixed.fill(mut m: Mixed, src: [u8], width: i64, start: i64, step: i64) {
+    m.row = -1
     let most = (src.len() / 4).to_i64() - 1
     let n = whole_steps(width)
     let s = step.to_u32()
@@ -231,13 +231,15 @@ fn lay_mixed(upper: Mixed, lower: Mixed, part: u64, mut dst: [u8], alpha: bool) 
 /// the top or, for `back`, from the bottom. There is an even number of pixels in each.
 @budget(max_heap_allocs: 0) @overflow(wrap)
 fn columns(one: [u8], two: [u8], mut out: [u8], pitch: u64, back: bool) {
-    let (at, by) = if back { (out.len() - 8, 0 - pitch) } else { (0u64, pitch) }
-    let i: u64 = 0
+    // Memory is always gone through downward: upward costs twice the time.
+    let (at, i) = (0u64, 0u64)
     while i < one.len() {
-        let (a, b) = (std.bytes.load_u64_le(one, i), std.bytes.load_u64_le(two, i))
-        std.bytes.store_u64_le_slice(mut out, at, a & 0xffffffff | b << 32)
-        std.bytes.store_u64_le_slice(mut out, at + by, a >> 32 | b & 0xffffffff_00000000)
-        at += 2 * by
+        let from = if back { one.len() - 8 - i } else { i }
+        let (a, b) = (std.bytes.load_u64_le(one, from), std.bytes.load_u64_le(two, from))
+        let (low, high) = (a & 0xffffffff | b << 32, a >> 32 | b & 0xffffffff_00000000)
+        std.bytes.store_u64_le_slice(mut out, at, if back { high } else { low })
+        std.bytes.store_u64_le_slice(mut out, at + pitch, if back { low } else { high })
+        at += 2 * pitch
         i += 8
     }
 }

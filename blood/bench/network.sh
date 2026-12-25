@@ -6,7 +6,7 @@ set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 [ "$(id -u)" = 0 ] || exec unshare -Urn bash $0 "$@"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-RUST=~/bar-rust-target/release/scootbar-twelve; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot
+RUST=${RUST:-~/bar-rust-target/release/scootbar-twelve}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml
 ip link set lo up

@@ -578,7 +578,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     s.dirty = scootui.draw.geom.NONE
     let lens = s.lens()
     let most = std.num.min(BAND, owed.h)
-    if s.band.width != owed.w || s.band.pixels.len() < (owed.w * most * 4).to_u64() {
+    if !s.band.holds(owed.w, most) {
         s.drop_band()
         s.band = s.spares.take(owed.w, most)
     }

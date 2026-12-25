@@ -1,0 +1,79 @@
+/// Every client's socket behind one descriptor, so a turn with one client that
+/// speaks costs the same beside six as beside six thousand.
+///
+/// A connection goes by its place. What was ready may be gone by its turn, and its
+/// place another's, so whoever reads must bear that there is nothing.
+namespace scoot.crowd
+
+pub const IN: u32 = 1
+pub const OUT: u32 = 4
+/// Something to read, or the other end is gone.
+pub const HEARD: u32 = 0x19
+
+/// As many are told of at once; the kernel lets the others go first next time.
+const MOST: u64 = 256
+
+const ADD: i32 = 1
+const REMOVE: i32 = 2
+const CHANGE: i32 = 3
+
+@derive(Copy, Eq, Show)
+pub struct Ready { pub place: u32, pub how: u32 }
+
+pub struct Crowd {
+    /// Wait for this one.
+    pub fd: i32 = -1
+    /// Where the key is in a `struct epoll_event`, and how large that is: x86-64
+    /// alone has it packed.
+    priv at: u64 = 8
+    priv size: u64 = 16
+    priv events: Vec<u8> = []
+    priv one: Vec<u8> = []
+    priv count: u64 = 0
+    priv read: u64 = 0
+}
+
+pub fn Crowd.open() -> Crowd needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let c = Crowd { fd: scoot.sys.Sys.epoll_create1(0x80000)?, events: Vec.zeroed_u8(MOST * 16), one: Vec.zeroed_u8(16) }
+    // One that is ready at once tells where the kernel looks for the key.
+    let probe = scoot.sys.Sys.eventfd(1, 0x80800) catch { std.os.Errno { code } => { scoot.sys.close(c.fd); fail std.os.Errno { code } } }
+    defer scoot.sys.close(probe)
+    c.one.put_u32_le(0, IN)
+    for i in 1u32..4 { c.one.put_u32_le(i.to_u64() * 4, i) }
+    let n = try { let _ = scoot.sys.Sys.epoll_ctl(c.fd, ADD, probe, c.one)?; scoot.sys.Sys.epoll_wait(c.fd, mut c.events, 1, 0)? } catch { std.os.Errno { code } => { scoot.sys.close(c.fd); fail std.os.Errno { code } } }
+    if n == 1 && std.bytes.load_u32_le(c.events, 4) == 1 { c.at = 4; c.size = 12 }
+    let _ = scoot.sys.Sys.epoll_ctl(c.fd, REMOVE, probe, c.one)?
+    c
+}
+
+pub fn Crowd.close(mut c: Crowd) needs { std.os.Libc } { scoot.sys.close(std.mem.replace(mut c.fd, -1)) }
+
+priv fn Crowd.tell(mut c: Crowd, what: i32, fd: i32, place: u32, out: bool) -> bool needs { scoot.sys.Sys } {
+    c.one.put_u32_le(0, if out { IN | OUT } else { IN })
+    c.one.put_u32_le(c.at, place)
+    c.one.put_u32_le(c.at + 4, 0)
+    (scoot.sys.Sys.epoll_ctl(c.fd, what, fd, c.one) ?? -1) == 0
+}
+
+/// Listens to `fd` too. False when the system will not have it.
+pub fn Crowd.add(mut c: Crowd, fd: i32, place: u32) -> bool needs { scoot.sys.Sys } { c.tell(ADD, fd, place, false) }
+
+/// Whether it is also to be told when `fd` has room to write.
+pub fn Crowd.awaits_room(mut c: Crowd, fd: i32, place: u32, out: bool) needs { scoot.sys.Sys } { let _ = c.tell(CHANGE, fd, place, out) }
+
+/// Before it is closed: where another process has it as well, the kernel would
+/// go on telling of it.
+pub fn Crowd.remove(mut c: Crowd, fd: i32) needs { scoot.sys.Sys } { let _ = c.tell(REMOVE, fd, 0, false) }
+
+/// Asks who is ready, without waiting.
+pub fn Crowd.look(mut c: Crowd) needs { scoot.sys.Sys } {
+    c.read = 0
+    c.count = std.num.max(scoot.sys.Sys.epoll_wait(c.fd, mut c.events, MOST.to_i32(), 0) ?? 0, 0).to_u64()
+}
+
+pub fn Crowd.next(mut c: Crowd) -> Option<Ready> {
+    if c.read >= c.count { return .None }
+    let from = c.read * c.size
+    c.read += 1
+    .Some(Ready { place: std.bytes.load_u32_le(c.events, from + c.at), how: std.bytes.load_u32_le(c.events, from) })
+}
