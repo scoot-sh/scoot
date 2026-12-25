@@ -234,3 +234,22 @@ test "the answers to what came together go out together, when the turn ends or t
         h.close()
     }
 }
+
+test "a subscriber hears of an output once for each change, however many outputs there are" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        let w = scoot.world.World.new(400, 300)
+        let _ = w.add_output("two", 400, 300, 120, .None)
+        let _ = h.desk.takes(h.desk.server.id(0), .Subscribe([.Workspace, .Columns]))
+        for turn in 1u64..6 {
+            // Something changed that no subscriber hears of.
+            w.news += 1
+            h.desk.tell(w)
+            h.desk.server.flush(0)
+            let lines = h.read(0).split("\n").len() - 1
+            // The columns of both, to begin with.
+            assert h.desk.told.len() == 2 && lines == (if turn == 1 { 2 } else { 0 })
+        }
+        h.close()
+    }
+}

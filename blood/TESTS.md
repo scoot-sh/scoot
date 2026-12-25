@@ -82,10 +82,24 @@ tests were written for them, and the best are planted for good in `bench/planted
 | `scoot-look` | 40 | 14 | 10 | 2 change only the words of a refusal; a contrast of exactly 3; 1 makes no difference |
 | `scootpam` | 36 | 14 | 8 | 5 make no difference; what happens without memory |
 | `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
+| `scoot` | 40 | 15 | 10 | 3 show only on a card or a GPU: pictures and planes not given back; 1 only asks the seat once more; 1 makes no difference |
+| `scootbg` | 38 | 20 | 8 | 10 between the daemon, the compositor and its own processes; 2 make no difference |
+| `scootlock` | 40 | 29 | | to be read |
+| `scootlaunch` | 39 | 23 | | to be read; 1 more takes memory without end, so no test can judge it |
+| `scootui`, its own tests | 40 | 21 | | to be read, and to be tried on the tests of its users |
+| `scootbar` | 40 | 20 | | to be read |
+| `scootnotify` | 39 | 20 | | to be read |
+| `scoot-greet` | 40 | 19 | | to be read |
 | `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
 | `scoot-gl`, what needs no GPU | 15 | 7 | 4 | 3 make no difference |
 | `scoot-dbus` | 40 | 6 | 3 | 3 make no difference |
 | `scoot-ipc` | 34 | 2 | 1 | 1 only wakes up more often |
+
+What the share means for who uses scoot: where 10 of 40 such slips live, about one in four small mistakes in that package's
+code gets past its tests, and only the scripts in `bench/`, a review or the user would notice it (40 draws tell this to
+within about 14 in 100 either way).
+
+`bench/mutants PACKAGE --lot 40 --seed 2 --but FIRST-LOT` draws anew, and `bench/plants LOT --own --quick` judges it.
 
 "Makes no difference" is what reading the code says, not a proof. The generator of `scoot-protocols` is held against what is
 checked in, so a file in `scoot/protocol/` that was edited by hand, or not made anew, fails its test too.
@@ -99,6 +113,10 @@ had lived before. Each draw was judged before anything was written for it, so th
 | second, with tests of whole commands | 38 | 14 |
 | third | 39 | 15 |
 | fourth | 40 | 9 |
+
+The machine ran out of memory while the third and fourth draws were judged, and the runner of that day took a test that was
+killed for one that saw the bug. Each bug that had counted as seen was judged again with the tests of today: all are seen
+by a test that fails by itself.
 
 ## Whole commands of `scoot look`
 

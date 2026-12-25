@@ -35,6 +35,17 @@ priv fn Daemon.wish(mut b: Daemon, move workspace: Option<str>, move show: Optio
     let _ = b.choices.put(Wish { workspace, show, made })
 }
 
+test "a variant whose picture is not there is told of, and the base shows" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        b.section = .Some(try { read_section("{\"image\":\"/base\",\"variant\":{\"a\":{\"image\":\"/not/there\",\"time\":\"dawn\"},\"b\":{\"image\":\"/not/there\",\"time\":\"day\"},\"c\":{\"image\":\"/not/there\",\"time\":\"dusk\"},\"d\":{\"image\":\"/not/there\",\"time\":\"night\"}}}")? } catch { Refused { why } => { std.r#test.fail_msg(why); return } })
+        // Whatever the hour.
+        assert b.chosen() == .Some("/base")
+        assert b.words.any({ x => x.contains("is not a file; showing the base image instead") })
+    }? }
+}
+
 test "a way in goes on while its end is wished for, and ends with that wish" {
     // What is wished for while blue comes in; whether a frame of it is on the screen.
     for (wish, begun, goes_on) in [(Option<Color>.Some(BLUE), false, true), (.Some(BLUE), true, true), (.Some(RED), false, false), (.Some(RED), true, false), (.Some(BLACK), true, false), (.None, true, false)] {
