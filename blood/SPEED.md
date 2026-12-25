@@ -175,13 +175,40 @@ layers kept from the last motion, so the daemon wakes once, as before. The wash 
 row above where the ground is the same. What is left is mostly the copy of the picture into its file (22%), which Rust does not
 make: it draws in the file itself.
 
-Tried in the bar as well, asking for a popup's whole buffer at once: no row gained, so it is not there.
+Timed again on the merged code, the fourth to the sixth card together: 1,943 us against 1,678 and 1,879 against
+1,643, less in 29 of 32.
+
+Tried in the bar as well, asking for a popup's or the bar's own whole buffer at once: no row gained, so it is
+not there.
+
+## The popups of the bar, 2026-12-25
+
+`bench/popup-kinds.py`, 12 rounds, each kind in a bar that has shown none yet, beside a played sound server,
+logind and tray. Microseconds, Rust and then Blood.
+
+| | The first | The second | Closed or gone | From row to row |
+|---|---|---|---|---|
+| Volume | 253, 231 (6 of 12) | 193, 160 (9) | 148, 116 (7) | 86, 37 (12, win) |
+| Power | 511, 396 (10, win) | 186, 202 (6) | 159, 202 (5) | 83, 70 (11, win) |
+| Tray | 377, 310 (9) | 355, 320 (7) | 121, 62 (11, win) | 81, 71 (7) |
+| Tooltip | 346, 254 (11, win) | 286, 223 (8) | 73, 46 (23 of 24, win) | |
+| Toast | 257, 236 (8) | 194, 184 (9) | 106, 50 (22 of 24, win) | |
+
+The bar's first popup was a loss, 510 us against 389 with 48 page faults against 24. It has 4 now:
+
+- The list in `order/` was traced without any popup, so the code of the first lay in 12 places of 64 KB. The bar
+  held 2,650 KB after it, and now 1,850 (Rust: 4,900).
+- A popup is painted in the bar's own strip, 16 KB at a time and not 48.
+- It is written to its file, which is not mapped: what is drawn once or twice does not pay for 22 faults.
+- Letters are laid by rows, and two channels of a pixel are mixed at once.
+- What a popup shows was read twice when it was the first thing to happen to the bar.
 
 ## Still open
 
-A loss, probably: the bar's first popup after its start, 510 us against 389 (less in 4 of 16, and in 3 of 12
-before that), with 48 page faults against 24. The same popup again is level (263 us each). Not to be told
-apart: opening the switcher (5 of 9) and the notifier's cards from the fourth on. The
+Not to be told apart: the bar's first popup where there is no system bus (Rust 335 us, Blood 302; then 303 and 299;
+less in 17 of 32), and the same popup again, which may be a small loss (Rust 207 us, Blood 225; then 215 and 235;
+less in 12 of 32); most first and second openings in the table above; opening the switcher (5 of 9). Closing the
+power menu may cost more (5 of 12): the bar makes its own second buffer then. Not timed: the list of networks. The
 notifications start sooner than Rust's, and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
@@ -264,6 +291,7 @@ At rest every one of them uses no processor time, in both languages.
 |---|---|
 | `speed.py` | Every program against Rust's, in turns: time, memory, sizes. `STARTS=1` only starts, `COLD=1` with nothing in the page cache |
 | `greet-cost.sh` | The same for the login screen |
+| `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
 | `launch-index.sh` | The launcher's start with 2,000 programs |
 | `launch-kept.py` | Changes desktop files at random between starts and compares each start with one that kept nothing |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Notification cards over a wallpaper that changes: pictures, and time |

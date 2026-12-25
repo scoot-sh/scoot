@@ -8,6 +8,7 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
 cp "$script" "$dir/scripts/"
+mkdir "$dir/looks" && echo a >"$dir/looks/a"
 cd "$dir/blood"
 export BLOOD_DB=$dir/stores TMPDIR=$dir
 echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
@@ -45,6 +46,31 @@ try "the other half has all the rest" 0 2 --half 2 --timeout 60
 try "a half that is not there" 1 0 --half 3
 try "one name" 0 1 -k late
 try "a name that no test has" 1 0 -k nobody
+# Only a pass from nothing is noted, and only for what it was made of.
+try "a pass that is not from nothing" 0 5
+try "is not relied on" 0 5
+BLOOD_FRESH=1 try "a pass from nothing" 0 5
+try "is relied on" 0 0
+try "but not for a name" 0 1 -k late
+BLOOD_FRESH=1 try "nor by a run from nothing" 0 5
+STORM=3 try "nor in another environment" 0 5
+echo 'pub fn three() -> u64 { 3 }' >>new/new_tests.blood
+try "one package was edited" 0 1
+try "and again, as that pass was not from nothing" 0 1
+echo 'Package { name: "new", deps: [Dep { name: "empty", source: .Path { path: "../empty" } }] }' >new/package.blood
+BLOOD_FRESH=1 try "it uses another" 0 5
+echo '// more' >>empty/empty.blood
+try "and that one was edited" 0 1
+echo '// more' >>scoot/number.blood
+try "an edit of scoot" 0 4
+BLOOD_FRESH=1 try "all from nothing" 0 5
+echo b >"$dir/looks/a"
+try "a look was edited" 0 5
+echo 'test "wrong" { assert 1u64 == 3 }' >>scootbar/bar_tests.blood
+BLOOD_FRESH=1 try "one fails from nothing" 1 5
+try "and is not noted, but the others are" 1 1
+printf 'namespace bar\n\ntest "bar" { assert 1u64 + 1 == 2 }\n' >scootbar/bar_tests.blood
+rm -rf .blood
 cp scoot/a_tests.blood "$dir/keep"
 echo 'test "wrong" { assert two() == 3 }' >>scoot/a_tests.blood
 try "a test that fails" 1 5 --timeout 60

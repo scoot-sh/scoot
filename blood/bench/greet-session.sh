@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # greet-session.sh BLOOD RUST: `scootgreet session` of both, side by side, with a
-# cage, a greetd and a journald that are made up. No screen is needed.
+# cage, a greetd and a journald that are made up. No screen is needed. Why a file is
+# no TOML each says in the words of its own reader: that is not compared.
 set -u
 blood=$(realpath $1); rust=$(realpath $2); here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d); cd $dir; trap 'rm -rf $dir' EXIT; failed=0
@@ -14,7 +15,7 @@ END
 # A cage: notes what it got, and does what the case says.
 cat > cage <<'END'
 #!/usr/bin/env bash
-{ printf '%s|' "$@"; echo; echo "alive on $SCOOTGREET_ALIVE_FD is $(readlink /proc/$$/fd/$SCOOTGREET_ALIVE_FD | sed 's/[0-9]*//g')"; echo "stdin $(readlink /proc/$$/fd/0)"; ls /proc/$$/fd | grep -v 255 | wc -l
+{ printf '%s|' "$@"; echo; echo "alive on $SCOOTGREET_ALIVE_FD is $(readlink /proc/$$/fd/$SCOOTGREET_ALIVE_FD | sed 's/[0-9]*//g')"; echo "stdin $(readlink /proc/$$/fd/0)"; held=(/proc/$$/fd/*); echo ${#held[@]}
   read -r a b c d e f < /proc/$$/stat; [ $a = $e ] && echo leads; [ "${JOURNAL_STREAM:-none}" = "$(stat -Lc %d:%i /proc/$$/fd/2)" ] && echo journal || echo "stream ${JOURNAL_STREAM:-none}"
   grep -h 'core file' /proc/$$/limits; pwd; } >> $CASE/cage.said
 echo "cage is here" >&2; echo "<6>a line of news" >&2
@@ -22,7 +23,7 @@ sign() { printf "$1" >&$SCOOTGREET_ALIVE_FD; }
 sleep 300 & echo $! > $CASE/left; echo $$ > $CASE/cage.pid
 . $CASE/do
 END
-chmod +x cage; ln -s $(type -P true) true; ln -s nowhere dangling; mkdir folder; : > plain
+chmod +x cage; ln -s $(type -P true) true; ln -s nowhere dangling; mkdir folder; : > plain; echo '#!/no/such/shell' > nonsense; chmod +x nonsense
 printf 'startup-timeout = 1\n' > one.toml; printf 'startup-timeout = 0\n' > zero.toml; printf 'a = \n' > bad.toml; head -c 70000 /dev/zero | tr '\0' '#' > big.toml; printf '\377' > odd.toml; mkfifo pipe.toml
 gone() { for _ in $(seq 100); do kill -0 $1 2>/dev/null || return 0; grep -q ') Z' /proc/$1/stat 2>/dev/null && return 0; sleep .02; done; return 1; }
 # one NAME DO ARGS...: plays the case with $bin; HOW changes the world around it.
@@ -40,7 +41,7 @@ one() {
     [ $name != deaf ] || [ $((c1 - c0)) -lt 40 ] || echo "BUSY"
     if [ -f $CASE/left ]; then gone $(cat $CASE/left) && echo "nothing left" || { echo "LEFT BEHIND"; kill -9 $(cat $CASE/left); }; fi
     sleep .1; [ -z "$J" ] || { kill $J; wait $J 2>/dev/null; }; [ -z "$G" ] || { kill $G; wait $G 2>/dev/null; }
-    for f in console asked cage.said log journal.got.0 journal.got.1 journal.got.2; do [ -f $CASE/$f ] && sed "s/^/$f: /" $CASE/$f; done; } 2>&1 | sed "s,$CASE,CASE,g; s,$dir,DIR,g; s/^log: 20[0-9T:-]*Z/log: DATE/" > $CASE/all
+    for f in console asked cage.said log journal.got.0 journal.got.1 journal.got.2; do [ -f $CASE/$f ] && sed "s/^/$f: /" $CASE/$f; done; } 2>&1 | sed "s,$CASE,CASE,g; s,$dir,DIR,g; s/^log: 20[0-9T:-]*Z/log: DATE/; s/\(odd\|bad\)\.toml: .*; using/\1.toml: WHY; using/" > $CASE/all
 }
 all() {
   one accepted 'sign +; sign S; exit 0'
@@ -52,11 +53,14 @@ all() {
   CONFIG=$dir/one.toml one flood 'while :; do printf "%04096d" 0; done >&$SCOOTGREET_ALIVE_FD & sleep 2; exit 7'
   CONFIG=$dir/one.toml one alone 'trap "" TERM HUP INT; sign +; sleep 2; exit 5'
   for c in zero bad big odd pipe; do CONFIG=$dir/$c.toml one config-$c 'exit 3'; done; CONFIG=$dir/folder one config-folder 'exit 3'
-  CAGE=$dir/nothing one cage-none ''; CAGE=$dir/folder one cage-folder ''; CAGE=$dir/plain one cage-plain ''; CAGE=$dir/dangling one cage-link ''; GREETER=$dir/plain one greeter-plain ''
+  CAGE=$dir/nothing one cage-none ''; CAGE=$dir/folder one cage-folder ''; CAGE=$dir/plain one cage-plain ''; CAGE=$dir/dangling one cage-link ''; GREETER=$dir/plain one greeter-plain ''; CAGE=$dir/nonsense one cage-nonsense ''
   HOW=nosock one no-socket ''; HOW=nogreetd one no-greetd 'sign S'; HOW=nojournal one no-journal 'exit 3'
   PAM='on\tcancel\thang\n' one greetd-silent 'sign S'; PAM='on\tcancel\tlong\n' one greetd-odd 'sign S'
   PAM='on\tcancel\t{"type":"error","error_type":"error","description":"no"}\n' one greetd-refuses 'sign S'
   one stranger '' --parent 1; one child 'exit 3' --parent 999999
+  # A line has its level when stderr is the journal's stream, and only then.
+  for s in journal other; do export CASE=$dir/$who/greet-$s; mkdir -p $CASE; : > $CASE/err; local id=$(stat -c %d:%i $CASE/err); [ $s = journal ] || id=1:1
+    { JOURNAL_STREAM=$id WAYLAND_DISPLAY=$CASE/none timeout 9 $bin greet --config $dir/no.toml 2> $CASE/err; echo "exit $?"; cat $CASE/err; } | sed "s,$CASE,CASE,g; s,$dir,DIR,g" > $CASE/all; done
   seq 200 | sed 's/^/old line /' > $who.log; LOGGED=$dir/$who.log one log-long 'exit 3'
   { head -c 80000 /dev/zero | tr '\0' x; echo; seq 3; } > $who.log; LOGGED=$dir/$who.log one log-wide 'exit 3'
   ln -s $who.nowhere $who.link; LOG=$dir/$who.link one log-link 'exit 3'; [ ! -e $who.nowhere ] || echo "written through a link" >> $who/log-link/all; LOG=$dir/folder one log-folder 'exit 3'; LOG=$dir/pipe.toml one log-pipe 'exit 3'; LOG=$dir/none/x one log-nowhere 'exit 3'

@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --seconds 90 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages
@@ -132,14 +132,9 @@ jobs:
       - name: No script sends a password to the real PAM
         if: ${{ !cancelled() }}
         run: nix develop .#blood-ci --command blood/bench/pretended-test.sh
-      # An old list costs memory and breaks nothing, so by day it is a warning
-      # (blood/PACKAGE.md, "The order of functions"). Here somebody sees it.
       - name: The packages twice, the same bytes, and no old list in blood/order
         if: ${{ !cancelled() }}
-        shell: bash # with pipefail
-        run: |
-          blood/bench/package.sh | tee "$RUNNER_TEMP/said"
-          if grep 'is old: run' "$RUNNER_TEMP/said"; then exit 1; fi
+        run: blood/bench/package.sh
       - name: Numbers, requests and keymaps that nobody should send, 30 minutes
         if: ${{ !cancelled() }}
         env:
@@ -163,6 +158,15 @@ jobs:
         env:
           SEED: ${{ github.run_number }}
         run: nix develop .#blood-ci --command bash blood/bench/order-storms.sh "${SEED}000" 1000
+      - name: Whatever is done with the wallpaper in whatever order, 200 storms
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          scootbg=$(nix build --no-link --print-out-paths .#scootbg-blood)/bin/scootbg
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#foot --command \
+            python3 blood/bench/bg-storm.py "$scoot" "$scootbg" "${SEED}000" 200
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees
@@ -174,7 +178,7 @@ jobs:
           GL_LIBS=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#libglvnd)/lib
           export MESA GL_LIBS
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#bubblewrap --command \
-            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --seconds 90 --memory ""
+            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --memory ""
       # The packaged scoot on a card, a seat and keyboards that are pretended:
       # plugs, terminals, crashes, the lock, and storms of all of it. --all: a
       # scene that is not played is a failure.

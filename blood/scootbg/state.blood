@@ -12,7 +12,7 @@ const MAX_FINGERPRINT: u64 = 256
 pub struct Kept {
     pub profile: Option<str> = .None
     pub fingerprint: Option<str> = .None
-    /// For every output first, then for one, then for the workspaces.
+    /// The earliest first.
     pub wishes: Vec<Wish> = []
     /// What was wrong with it, a line each.
     pub notes: Vec<str> = []
@@ -78,11 +78,14 @@ priv fn write_wish(mut out: Vec<u8>, w: Wish) {
     out.push_byte('\n')
 }
 
+priv struct Written { made: u64, text: Vec<u8> }
+
 /// What did not go into the file, which holds only so much.
 @derive(Copy, Eq)
 pub struct Left { pub all: bool = false, pub outputs: u64 = 0, pub workspaces: u64 = 0 }
 
-/// The file's text. What does not fit is dropped from `c` as well, the
+/// The file's text: a line for each wish, the earliest first, as the later of two
+/// counts also after a start. What does not fit is dropped from `c` as well, the
 /// oldest first.
 pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (Vec<u8>, Left) {
     let sorted = c.wishes.clone()
@@ -99,11 +102,11 @@ pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (V
     } }
     // The header's line, whichever version it says.
     let used = head.len() + MAGIC.len() + 3
-    let lines: Vec<Vec<u8>> = []
+    let lines: Vec<Written> = []
     let newest = false
     let gone: Vec<u64> = []
     for turn in 0..3 {
-        let kept: Vec<Vec<u8>> = []
+        let kept: u64 = 0
         let full = false
         for back in 0..sorted.len() {
             let i = sorted.len() - 1 - back
@@ -111,7 +114,7 @@ pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (V
             if kind != turn || sorted[i].empty() { continue }
             let line: Vec<u8> = []
             write_wish(mut line, sorted[i])
-            full = full || used + line.len() > MAX_STATE || kept.len() == (if turn == 1 { MAX_OUTPUTS } else { MAX_WORKSPACES })
+            full = full || used + line.len() > MAX_STATE || kept == (if turn == 1 { MAX_OUTPUTS } else { MAX_WORKSPACES })
             if full {
                 if turn == 0 { left.all = true } else {
                     if turn == 1 { left.outputs += 1 } else { left.workspaces += 1 }
@@ -121,14 +124,15 @@ pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (V
             }
             used += line.len()
             if turn == 2 && needs_newest(sorted[i].entrance) { newest = true }
-            kept.push(line)
+            kept += 1
+            lines.push(Written { made: sorted[i].made, text: line })
         }
-        while kept.try_pop() is .Some(line) { lines.push(line) }
     }
     if gone.len() > 0 { c.wishes.retain({ w => !gone.contains(w.made) }) }
     let out = std.bytes.of_str("${MAGIC} ${if newest { NEWEST } else { PLAIN }}\n")
     out.push_bytes(head)
-    for line in lines { out.push_bytes(line) }
+    lines.sort_by_key({ l => l.made })
+    for line in lines { out.push_bytes(line.text) }
     (out, left)
 }
 
@@ -276,7 +280,8 @@ priv fn Kept.line(mut k: Kept, line: [u8]) fails { Skipped } {
     } else { w.show = show_in(f.view_of()[at..n])? }
     let same = k.wishes.find_index({ o => o.same_place(w) })
     if same is .Some(i) {
-        k.wishes[i] = w
+        let _ = k.wishes.try_remove(i)
+        k.wishes.push(w)
         fail second(if key == "all" { "`all` line" } else if key == "output" { "line for this output" } else { "line for this workspace" })
     }
     let space = w.workspace is .Some(_)
@@ -329,8 +334,5 @@ pub fn read_state(bytes: [u8]) -> Kept {
         if line.len() == 0 { continue }
         k.line(line) catch { Skipped { why, .. } => k.notes.push("line ${number}: ${why}") }
     }
-    let ordered: Vec<Wish> = []
-    for turn in 0..3 { for w in k.wishes { if w.rank() == turn { ordered.push(w.clone()) } } }
-    k.wishes = ordered
     k
 }

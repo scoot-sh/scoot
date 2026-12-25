@@ -8,6 +8,8 @@ struct Play {
     /// The images that screens read themselves.
     lent: Vec<u64> = []
     w: World
+    /// Kept from one picture to the next, as a painter does: to draw every corner anew took nine tenths of the time.
+    art: scoot.art.Art = scoot.art.Art.new()
     guests: Vec<Guest> = []
     /// Descriptors handed over so far; each has a number of its own.
     fds: i32 = 100
@@ -578,7 +580,7 @@ priv fn calm(mut p: Play) -> str {
     if why.is_empty() { why = unsettled(p.w) }
     if !why.is_empty() { return why }
     for g in p.guests { let wrong = misinformed(p.w, g); if !wrong.is_empty() { return wrong } }
-    why = undrawable(mut p.w)
+    why = undrawable(mut p.w, mut p.art)
     if !why.is_empty() { return why }
     // Settled is settled: nothing more is said.
     p.w.moved = true
@@ -594,11 +596,11 @@ priv fn calm(mut p: Play) -> str {
 }
 
 /// Works out every output's picture, as a painter would.
-priv fn undrawable(mut w: World) -> str {
+priv fn undrawable(mut w: World, mut art: scoot.art.Art) -> str {
     let pieces: Vec<Piece> = []
     let screen: Damage = Damage {}
     for o in 0..w.outputs.len() {
-        w.scene(o, mut pieces)
+        w.compose(o, mut pieces, mut art)
         for q in pieces {
             // Rings and shadows are no surface's.
             if !q.spot.is_some() { continue }

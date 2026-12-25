@@ -35,7 +35,8 @@ greetd() { perl $HERE/greetd.pl $GREETD_SOCK $T/pam $T/asked & G=$!; until [ -S 
 pam() { printf "$1" > $T/pam; }
 start() { mine || exit 9; case $DBUS_SYSTEM_BUS_ADDRESS in unix:path=$T/*) ;; *) echo "not a private bus" >&2; exit 9;; esac
   $P greet --config $T/etc/greet.toml 2> $T/log & L=$!; sleep 1.2; }
-words() { sed "s,$XDG_RUNTIME_DIR,RUN,g; s,$XDG_CONFIG_HOME,CFG,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
+# Why a bus cannot be had, each says in its own words.
+words() { sed "s,$XDG_RUNTIME_DIR,RUN,g; s,$XDG_CONFIG_HOME,CFG,g; s/ bus (.*); waiting/ bus (WHY); waiting/" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
 finish() { ended; words; [ ! -f $T/calls ] || sed "s/^/logind: /" $T/calls; [ -z "$G" ] || { kill $G; wait $G 2> /dev/null; }; close; }
 P1='secret\tPassword:\thush-1\n'
 
@@ -89,12 +90,19 @@ logind() { begin; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/bus; answers yes n
   answer Reboot silence; press 2; snap waits; unbus; sleep .5; snap gone; answers yes nothing; bus; sleep 1.5; snap back; press 3; unbus; key Escape; say hush-1; key Return; finish; }
 
 # A bus with a reader that listens, and prints what it hears.
-listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; $EARS listen > $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
+listens() { export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/ears; dbus-daemon --session --nofork --address=$DBUS_SESSION_BUS_ADDRESS 2> /dev/null & EP=$!; until [ -S $T/ears ]; do sleep .02; done; : > $T/heard; $EARS listen >> $T/heard & HP=$!; until grep -qs ready $T/heard; do sleep .02; done; }
+# Until nothing was heard for half a second, so that a busy machine tells a step whole.
+hush() { local was= now=; for _ in 1 2 3 4 5 6 7 8 9 10; do sleep .5; now=$(wc -c < $T/heard); [ "$now" != "$was" ] || break; was=$now; done; }
 mark() { echo "-- $1" >> $T/heard; }
 walk() { $EARS walk "$(sed -n "s/^app //p" $T/heard)" 114 | sort -k2,2n -s > $D/$SCENE-$1.walk; }
-unlisten() { sed "s/^/heard: /" $T/heard; kill $EP; wait $EP $HP 2> /dev/null; }
+# A hint that goes and comes back while greetd thinks is heard or not, as fast as the machine
+# is: only the last of each step counts. After "end" the login screen itself goes.
+steady() { awk 'function flush() { if (hint != "" && hint != told) print hint; if (hint != "") told = hint; hint = "" }
+  /^-- end/ { exit } /^-- / { flush(); next } /accessible-description/ { hint = $0; next } { print } END { flush() }' $T/heard; }
+# The bus goes last: which half of the link a login screen misses first is a matter of luck.
+unlisten() { kill $EP; wait $EP $HP 2> /dev/null; }
 heard() { begin 1280 1200; many; entry sway Sway; printf '[power]\nsuspend-command = ["/bin/false"]\nreboot-command = ["/bin/true"]\n' >> $T/etc/greet.toml; listens; pam "$P1"; greetd; start; walk rest
-  for step in shift+Tab Return Down e Escape Tab "say hush" BackSpace Home ctrl+a "say no" Return Caps_Lock Caps_Lock Tab Return Down Return Tab Return Tab "wait" Return shift+Tab Escape Escape "say bob" Return; do mark "$step"; case $step in say*) say "${step#say }";; wait) sleep .5;; *) key $step;; esac; sleep .5; done; walk late; sleep 1.5; say hush-1; key Return; ended; unlisten; finish; }
+  for step in shift+Tab Return Down e Escape Tab "say hush" BackSpace Home ctrl+a "say no" Return Caps_Lock Caps_Lock Tab Return Down Return Tab Return Tab "wait" Return shift+Tab Escape Escape "say bob" Return; do mark "$step"; case $step in say*) say "${step#say }";; wait) sleep .5;; *) key $step;; esac; hush; done; walk late; sleep 1.5; say hush-1; hush; mark end; key Return; ended; steady | sed "s/^/heard: /"; finish; unlisten; }
 reads() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/bin/sh", "-c", "echo reader is up in $PWD, greetd ${GREETD_SOCK-not told}; exec sleep 60.%s"]\n' $$ >> $T/etc/greet.toml; pam "$P1"; greetd; start; chord() { m key super+alt+s > /dev/null; sleep .4; }; chord; chord; say s; pgrep -c -f "^sleep 60.$$"; say -1; key Escape; say ann; key Return; sleep .3; say hush-1; key Return; finish; sleep .2; pgrep -c -f "^sleep 60.$$"; }
 noreader() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/no/such/reader"]\n' >> $T/etc/greet.toml; pam "$P1"; greetd; start; m key super+alt+s > /dev/null; sleep .3; say hush-1; key Return; finish; }
 
@@ -107,7 +115,18 @@ hung() { begin; set_ 'startup-timeout = 2'; pam "$P1"; greetd; export SCOOTGREET
 struck() { begin; pam "$P1"; greetd; caged; kill -KILL $(ps -o pid= --ppid $L); ended; diary; words; L=; close; kill $G; }
 # greetd goes, says nonsense or falls silent at each step of the talk.
 step() { begin; pam "$1"; greetd; start; snap $2-first; say hush-1; key Return; sleep .6; snap $2-then; [ -z "${3:-}" ] || { kill $G; wait $G 2> /dev/null; rm -f $GREETD_SOCK; sleep .4; snap $2-dead; pam "$P1"; greetd; sleep 2.4; snap $2-back; say hush-1; key Return; }; finish; }
-hangups() { step 'hang\n' create; step "${P1}hang\n" answer; step "${P1}on\tstart\thang\n" started; step "${P1}deny\non\tcancel\thang\n" refused; step 'raw\tlong\n' long; step 'raw\tnot json\n' odd; step 'raw\t{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}\n' dance; step 'break\tno way\n' broken; step "${P1}on\tstart\t{\"type\":\"error\",\"error_type\":\"error\",\"description\":\"no\"}\n" unstarted; step "${P1}hold\n" silent dead; }
+hangups() { step 'hang\n' create; step "${P1}hang\n" answer; step "${P1}deny\non\tcancel\thang\n" refused; step 'raw\tlong\n' long; step 'raw\tnot json\n' odd; step 'raw\t{"type":"auth_message","auth_message_type":"dance","auth_message":"?"}\n' dance; step 'break\tno way\n' broken; step "${P1}on\tstart\t{\"type\":\"error\",\"error_type\":\"error\",\"description\":\"no\"}\n" unstarted; step "${P1}hold\n" silent dead; }
+# At rest it sleeps, whatever is open, and a greetd that talks nonsense leaves no file behind.
+# The fewest within a second: each try has one open for a moment.
+files() { for _ in 1 2 3 4 5 6 7 8 9 10; do ls /proc/$L/fd | wc -l; sleep .1; done | sort -n | head -1; }
+spent() { awk '{ print $14 + $15 }' /proc/$L/stat; }
+turns() { awk '/ctxt/ { n += $2 } END { print n }' /proc/$L/status; }
+still() { sleep .6; local c=$(spent) n=$(turns); sleep 1; c=$(($(spent) - c)); n=$(($(turns) - n)); [ $c -lt 5 ] && [ $n -lt 30 ] && echo "$1: sleeps" || echo "$1: BUSY"; }
+quiet() { begin; many; entry sway Sway; pam 'raw\tnot json\n'; greetd; start; local had=$(files) now= left="FILES LEFT"
+  # A leak grows all the time; what a slow start opens late does not.
+  for _ in 1 2 3; do sleep 2; now=$(files); [ $now -gt $had ] || left="no file left"; had=$now; done; echo "$left"
+  kill $G; wait $G 2> /dev/null; rm -f $GREETD_SOCK; pam "$P1"; greetd; sleep 2.4; still shut; key Tab Return; still sessions; key Escape; key shift+Tab Return; still people; key Return; sleep .4; say hush-1; key Return; finish; }
+starts() { step "${P1}on\tstart\thang\n" started; }
 thinks() { step "${P1}pause\t1200\n" thinks; }
 # Fonts only fontconfig knows of, and none at all: the screen comes up without text.
 fontless() { grep -v font-file $T/etc/greet.toml > $T/x; mv $T/x $T/etc/greet.toml; export FONTCONFIG_FILE=$T/fonts.conf XDG_DATA_HOME=$T/none; printf '<fontconfig><dir>%s</dir></fontconfig>\n' "$1" > $T/fonts.conf; pam "$P1"; greetd; start; snap $2; say hush-1; key Return; finish; unset FONTCONFIG_FILE XDG_DATA_HOME; }
@@ -160,5 +179,5 @@ storm() { begin 1280 800 2; perl $HERE/greet-storm.pl $SEED $T; greetd; start
 wide() { begin; mkdir -p $T/data/fonts; ln -s $WIDE $T/data/fonts/; printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:漢字,,,:/people/ann:/bin/sh\nbob:x:1001:100:かな,,,:/people/bob:/bin/sh\n' > $T/root/etc/passwd
   entry wide 한글; pam "$P1"; greetd; start; snap rest; key shift+Tab Return; sleep .4; snap open; finish; }
 
-ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader whole hung struck hangups thinks fonts letters outputs named"
+ALL="plain typed long otp back gone none badset large contrast half double sizes wall photo badwall face layouts lights people rows sessions crowd corner mouse bigger middling logind heard reads noreader whole hung struck hangups starts quiet thinks fonts letters outputs named"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done
