@@ -69,6 +69,7 @@ test "a bus that comes is called, one that goes is called again, and one that ke
         for i in 0..3 {
             b.accepts()?
             b.lets_in(mut l)?
+            assert l.dials == 2 + i
             let before = l.conn.now
             std.sys.Clock.sleep(std.time.millis(3))
             l.ready(.None)

@@ -48,6 +48,9 @@ pub fn Turn.on<W: std.Copy + std.Eq>(mut t: Turn<W>, fd: i32, events: i16, who: 
     t.names.push(who.clone())
 }
 
+/// Whether there is no descriptor to wait for.
+pub fn Turn.is_empty<W: std.Copy + std.Eq>(t: Turn<W>) -> bool { t.names.is_empty() }
+
 /// Has `due` name `who` once, from `at` on, in nanoseconds; an earlier wish of
 /// the same name is forgotten.
 pub fn Turn.wake<W: std.Copy + std.Eq>(mut t: Turn<W>, who: W, at: u64) {

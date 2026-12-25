@@ -123,8 +123,12 @@ goes on. One who hangs up while he waits is let go at once.
 
 ### Who is heard
 
-All clients' sockets are behind one epoll descriptor (`crowd`), so a turn costs the same beside 5 and 1000 connections; the few
-other descriptors are polled. A connection goes by its place. What was ready may be cut off in the same turn and its place
+All clients' sockets are behind one epoll descriptor (`crowd`), so a turn costs the same beside 5 and 1000 connections. What
+else is waited for is kept in it too (`Server.keep`): the server names it all in every turn, in the same order, and the system
+is only asked when a name, descriptor or `stamp` is another. An answer then takes three calls: wait, read, write. **Who opens
+something anew under the same name changes its `stamp`:** a bus or a card may go and come back within a turn, with the same
+number. What is there for a moment, such as a fence, goes to `turn` and makes that one a `poll`, and so is all that is kept
+while more than 256 clients are ready, so that a key does not wait for them. A connection goes by its place. What was ready may be cut off in the same turn and its place
 taken: then the new one is read once for nothing. A socket that the kernel will not add (it has a limit by user) is polled by
 itself. `bench/crowd-cost.py` measures it.
 
