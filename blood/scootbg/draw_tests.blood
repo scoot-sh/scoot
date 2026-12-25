@@ -139,3 +139,18 @@ test "no damage to a picture's file breaks the reading of it" {
         }
     }) == ""
 }
+
+test "a pixel that lets a little through is laid over the color, wherever it stands" {
+    let fill = Color { r: 10, g: 250, b: 90 }
+    for where in 0..11u64 { for a in [0u8, 1, 127, 128, 254] {
+        let px = even(Color { r: 200, g: 30, b: 7 }, Size { w: 11, h: 1 })
+        px[where * 4 + 3] = a
+        let file = image.png_encode(image.Image { w: 11, h: 1, pixels: px.clone() }) catch { _ => [] }
+        let b = read_bitmap(file, fill)?
+        for i in 0..11u64 { for c in 0..3u64 {
+            let under = [fill.r, fill.g, fill.b][c]
+            let (over, part) = (px[i * 4 + c].to_u64(), px[i * 4 + 3].to_u64())
+            assert b.px[i * 4 + c].to_u64() == (over * part + under.to_u64() * (255 - part) + 127) / 255
+        } }
+    } }
+}
