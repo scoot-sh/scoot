@@ -1,7 +1,8 @@
 # Is all of the Rust scoot in Blood?
 
-Taken from the Rust source of eb2856898 and the pages of `site/` at 08f1caf65, not from the notes beside
-this file. Three ways, each with its own weakness:
+It holds for main up to d82fd926c (#1429): the tables were taken from the Rust source of eb2856898 and the
+pages of `site/` at 08f1caf65, and what changed after that is under "Rust's changes since". None of it was
+taken from the notes beside this file. Three ways, each with its own weakness:
 
 1. `bench/parity.py` asks both programs, name by name: every command and help page, every key of every
    settings file with a wrong value, every Wayland global with its version, a list of keyboard requests on
@@ -47,6 +48,8 @@ registers and asks in one turn is answered from the table of before.
 
 **Otherwise on purpose**: on a layout of another script (Russian, Greek) a key that is bound to nothing there
 does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
+A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
+nobody can reach from then on (seen live with two `--headless`).
 
 ## Asked of both programs
 
@@ -67,15 +70,26 @@ does what it does on the first Latin layout of the session, so the built-in bind
 By name only, in the source: 29 IPC requests, 36 actions, 10 events, 31 answers, 40 environment
 variables, 43 D-Bus and app names. All are there.
 
-## Rust's fixes since
+## Rust's changes since
 
-| Fix | In Blood | Proof |
+Every commit of main from eb2856898 up to d82fd926c (#1429) was held against Blood by a test or by a run of
+both programs, but for #1420 and #1422, which only change how Rust's own tests start children. The tables below are still those of eb2856898: none of these commits adds
+an option or a word.
+
+| Change | In Blood | Proof |
 |---|---|---|
 | #1421 the feed finds a bar that starts again | the same fault, fixed | `scootnotify/feed_tests.blood` |
-| #1423 locks are undone before they are closed | cannot happen: `posix_spawn` holds the starter up until the new program runs, and by then the copy of the lock is closed | read |
-| #1424 the bar's socket through a swap and a folder made anew | the same fault, fixed | `bench/notify-swap.py` |
-| #1425 the state lock through the whole end of a timed preview | the same fault, fixed | `scootctl/looks/swap_tests.blood` "nobody gets a word in between the look at a trial and its end" |
-| #1426 the same as #1423 for the Wayland socket | cannot happen, as #1423 | read |
+| #1423 locks are undone before they are closed | not undone either, fixed. Never seen to do harm: in 50,000 starts of a program no lock outlived its close | with a copy of the lock's file held open: `scootctl/looks/hold_tests.blood`, `scootkit/claim_tests.blood` |
+| #1424 the bar's socket through a swap and a folder made anew | the same fault, fixed. Then also through a link to the socket, and one call instead of five while the folder is busy | `bench/notify-swap.py`; `scootnotify/feed_tests.blood` "a bar in the place of another has tries of its own" |
+| #1425 the state lock through the whole end of a timed preview | the same fault, fixed. A trial whose end could not be started also took away the mark of a newer one | `scootctl/looks/swap_tests.blood`; `bench/look-hold.py` |
+| #1426 the same as #1423 for the Wayland socket | not undone either, fixed. Two could also hold one name if its owner left in between; Rust has that check | `scoot/name_tests.blood` |
+| #1427 test: a window at rest stays asleep when the clock is set | no such fault; the check was missing | `bench/idle.py` |
+| #1428 test: where a timed preview looks at its mark | the check was missing | `scootctl/looks/swap_tests.blood` "a trial that begins while an older one waits to end stays on", "a trial whose end cannot be started takes only its own mark away" |
+| #1429 test: an X window before its first buffer | no such fault; the check was missing | `scoot/xwindow_tests.blood` "an X window with a surface and nothing drawn on it is neither seen nor clicked" |
+
+Found on the way, seen live: `scootctl look` took a link for no file at all. NixOS puts links in the config
+folders, so there the declared look, its claims and the wiring went unseen. Fixed:
+`scootctl/looks/links_tests.blood`.
 
 ## The compositor
 
