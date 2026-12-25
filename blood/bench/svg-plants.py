@@ -39,6 +39,7 @@ PLANTS = [
   (S + 'draw.blood', 'let cuts = s.cut && w.mode != .Measure', 'let cuts = false', 'a symbol is not cut'),
   (S + 'draw.blood', 'own = f.sheet.style(f.doc, t, s,', 'own = f.sheet.style(f.doc, t, Style {},', 'a symbol without the style of its place'),
   (S + 'draw.blood', 'size.x = size.y * v.w / v.h', 'size.x = size.y', 'a file with a height only'),
+  (S + 'filter.blood', 'within(-(-space.x - space.w).floor(), w.edges.w)', 'within(space.x + space.w, w.edges.w)', 'a filter loses its last column'),
   (S + 'filter.blood', 'if last.light { steps.turn(mut last.px, false) }', '', 'a filter stays in light'),
   (S + 'filter.blood', 'let light = s.light && tag != .Flood', 'let light = s.light', 'a flood is taken for light'),
   (S + 'filter.blood', 'mean(room, mut line, n, half - 1, half)', 'mean(room, mut line, n, half, half - 1)', 'a wide blur moves'),

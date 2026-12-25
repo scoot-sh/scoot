@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""typing.py SCOOT...: what a client gets when text is typed for it, on many keyboards.
+"""typing-signs.py SCOOT...: what a client gets when text is typed for it, on many keyboards.
 
 Each scoot runs headless with a foot of its own in folders that go away again.
 Every sign is typed by itself with "scoot msg type" and compared with what

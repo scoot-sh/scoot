@@ -60,6 +60,20 @@ test "a filter ends at its edges" {
     assert user.covered() == 160.0
 }
 
+test "a pixel that a filter covers in part is not lost" {
+    let bar = "<filter id='f' x='0' y='0' width='1' height='1'><feOffset/></filter><rect x='3.3' y='1' width='2.4' height='8'"
+    assert shot("${bar} filter='url(#f)'/>", 10).px == shot("${bar}/>", 10).px
+    // Beyond the picture there is nothing to filter.
+    let out = "<filter id='f' filterUnits='userSpaceOnUse' x='20' y='0' width='5' height='5'><feFlood/></filter><rect width='5' height='5' filter='url(#f)'/>"
+    assert shot(out, 10).covered() == 0.0
+}
+
+test "many small filters are little work in a large picture" {
+    let s = "<filter id='f'><feGaussianBlur stdDeviation='.1'/></filter>"
+    for _ in 0..60 { s.push("<rect x='4' y='4' width='1' height='1' filter='url(#f)'/>") }
+    assert shot(s, 512).alpha(230, 230) == 255
+}
+
 test "light is reckoned with unless the filter says otherwise" {
     let half = "<rect width='10' height='10' fill='#808080' filter='url(#f)'/>"
     let steps = "<feComposite operator='arithmetic' in='SourceGraphic' in2='SourceGraphic' k2='.5' k3='0'/><feColorMatrix values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 2 0'/>"
