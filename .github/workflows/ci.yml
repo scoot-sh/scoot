@@ -686,7 +686,7 @@ jobs:
                 # The programs written in Blood: no crate, page or VM of the
                 # Rust ones reads them, so the blood job is all they run.
                 # After `*.md`: their documents run nothing.
-                blood/* | scripts/update-blood | scripts/test_update_blood.py)
+                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh)
                   blood=true ;;
                 # What builds them, and the font check that both bars pass;
                 # nix-check formats and evaluates these.
@@ -4360,6 +4360,7 @@ jobs:
         run: |
           blood pkg fetch
           blood check
+          ../scripts/test_blood_test.sh
           blood test --timeout 20
 
       # Built once, looked at (no compiler inside), and each program started.
