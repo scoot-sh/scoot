@@ -88,7 +88,7 @@ def show(keys):
     if frames:
         print("\n### Frames\n\n| ms a frame | Rust | Blood | Less in | |\n|---|---|---|---|---|")
         for _, what, r, b, v, count in frames: print("| %s | %s | %s | %s | %s |" % (what, r, b, count, v))
-    size = lambda folder, names: sum(os.path.getsize(folder + "/" + n) for n in names) / 1024
+    size = lambda folder, names: sum(map(os.path.getsize, {os.path.realpath(folder + "/" + n) for n in names})) / 1024
     print("\n### Sizes\n\n| KB | Rust | Blood | |\n|---|---|---|---|")
     for label, one, others in FILES:
         try: r, b = size(RUST, [one]), size(BLOOD, others)
