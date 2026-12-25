@@ -984,7 +984,7 @@ class NixCheckBuildsTest(unittest.TestCase):
         # the units' arm loses nix_flake (without the arm they would reach
         # the catch-all, which runs everything).
         for arm, new in (("                crates/scootlock/Cargo.toml)\n                  scootlock=true\n                  nix_flake=true ;;\n", ""),
-                         ("                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true\n                  nix_flake=true ;;\n",
+                         ("                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true\n                  nix_flake=true\n                  blood_ship=true ;;\n",
                           "                resources/scoot-session | resources/systemd/*)\n                  greeter_vm=true\n                  session=true ;;\n")):
             self.assertIn(arm, planted)
             planted = planted.replace(arm, new)
@@ -2266,6 +2266,24 @@ const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
         self.assertIn("looks/afterglow/look.toml", probes)
         self.assertTrue(any(p.startswith("looks/afterglow/wallpaper.") for p in probes), probes)
         self.assertEqual(cf.expand(ROOT, Path("looks/afterglow/look.toml")), ["looks/afterglow/look.toml"])
+
+    def test_what_blood_s_packages_bring_runs_their_jobs(self):
+        reads = {path for _nix, path in cf.blood_package_reads(ROOT)}
+        self.assertLessEqual({"resources/scoot-session", "NOTICE", "crates/scootgreet/scripts",
+                              "packaging/deb/scoot.desktop", "packaging/arch/scootbar/bar.toml.example"}, reads)
+        # A folder with a name counts by what is taken from it, and whole when
+        # that cannot be told.
+        self.assertFalse(reads & {"packaging", "resources"}, reads)
+        at = "nix/blood-planted.nix"
+        for text, want in (('  site = ../site;\n  a = "${site}/package.json";\n', "site/package.json"),
+                           ('  site = ../site;\n  a = "${site}/package.json" + site;\n', "site/astro.config.mjs")):
+            errors = new_errors(files={at: text})
+            self.assertTrue(any(f"{want} needs blood_ship=true ({at}" in e for e in errors), errors)
+        self.assertEqual(new_errors(files={at: "  # ../site\n"}), [])
+        cut = CI_YML.replace("                  nix_flake=true\n                  blood_ship=true ;;\n                scripts/scoot-session-test.sh)",
+                             "                  nix_flake=true ;;\n                scripts/scoot-session-test.sh)")
+        self.assertNotEqual(cut, CI_YML)
+        self.assertTrue(any("resources/scoot-session needs blood_ship=true" in e for e in new_errors(cut)))
 
     def test_what_blood_s_tests_read_beside_blood_runs_the_blood_job(self):
         at = 'let path = "${std.sys.Env.var("LOOKS") ?? "../looks"}/${name}/look.toml"'

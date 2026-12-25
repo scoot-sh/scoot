@@ -375,7 +375,7 @@ jobs:
   #                                           and shellcheck).
   #   scripts/promo-packages               -> promo, and scoot: nix/promo.nix
   #                                           reads it in `nix flake check`.
-  #   packaging/scootgreet/*                 -> nothing here but repo-rules,
+  #   packaging/scootgreet/*                 -> blood-ship, and repo-rules,
   #                                           which runs on every change
   #                                           and tests the script filler
   #                                           the deb, rpm and Arch
@@ -387,6 +387,9 @@ jobs:
   #                                           container workflows own
   #                                           theirs. A deb-only change
   #                                           runs there and nowhere else.
+  #     but what Blood's packages bring     -> blood-ship: the services, the
+  #                                           portal and the desktop file,
+  #                                           and each system's *.toml.example
   #     except its Cargo.toml               -> scoot too, for the flake's
   #     read of its description, as scootbg's
   #   crates/scootbg-mem/                  -> scoot, scootbg, scootbar, scootlaunch,
@@ -846,8 +849,16 @@ jobs:
                   scootlaunch=true ;;
                 # The session entry each package installs: scootgreet's
                 # session tests parse all three. Before the packaging arms.
-                packaging/arch/scoot/scoot.desktop | packaging/deb/scoot.desktop | packaging/rpm/scoot.desktop)
+                # The packages of the programs in Blood bring the deb one, the
+                # user services beside it and the scripts for greetd below
+                # (nix/blood-distro.nix; check-ci-filters.py derives which).
+                packaging/deb/scoot.desktop)
+                  scootgreet=true
+                  blood_ship=true ;;
+                packaging/arch/scoot/scoot.desktop | packaging/rpm/scoot.desktop)
                   scootgreet=true ;;
+                packaging/deb/*.service | packaging/deb/*.portal | packaging/*.toml.example)
+                  blood_ship=true ;;
                 # The Arch PKGBUILDs and their README: the Arch container
                 # workflow (arch.yml) owns them, so a change there alone
                 # runs nothing here.
@@ -859,8 +870,10 @@ jobs:
                 # What the scootgreet packages install for greetd, shared
                 # by deb, rpm and Arch: its tests run in repo-rules, which
                 # runs on every change, and the container workflows run
-                # it, so a change there alone runs nothing else here.
-                packaging/scootgreet/*) ;;
+                # it, so a change there alone runs nothing else here but
+                # Blood's packages.
+                packaging/scootgreet/*)
+                  blood_ship=true ;;
                 # The release tooling: release.yml's lint job owns it
                 # (actionlint over the release workflows, the tools'
                 # tests), so a change there alone runs nothing here.
@@ -877,10 +890,12 @@ jobs:
                 # launcher and the units are nix-check's too: the flake
                 # installs them and nix/tests.nix reads them back. And the
                 # greeter's VMs': the desktop module they import reads them.
+                # Blood's packages bring them too.
                 resources/scoot-session | resources/systemd/*)
                   greeter_vm=true
                   session=true
-                  nix_flake=true ;;
+                  nix_flake=true
+                  blood_ship=true ;;
                 scripts/scoot-session-test.sh)
                   session=true ;;
                 # The RPM specs and their support files: the Fedora and
@@ -1150,8 +1165,10 @@ jobs:
                   lab=true ;;
                 # The scripts greetd starts (the greeter and the text
                 # login): nix-check too, whose scootgreet-modules check runs
-                # them against stand-ins.
+                # them against stand-ins, and the packages of the programs in
+                # Blood, which bring them.
                 crates/scootgreet/scripts/*)
+                  blood_ship=true
                   unsafe_gate_tests=true
                   greeter_vm=true
                   scootgreet=true

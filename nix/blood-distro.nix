@@ -169,12 +169,6 @@ let
     file_info.mode = 493; # 0755
   };
   unit = src: text "/usr/lib/systemd/user/${baseNameOf src}" src;
-  # Files that name the font package differ between the distributions.
-  arched = name: file: {
-    deb = packaging + "/deb/${file}";
-    rpm = packaging + "/rpm/${file}";
-    arch = packaging + "/arch/${name}/${file}";
-  };
 
   # needs: it does not do its work without. wants: installed along unless the
   # user says no (on Arch, which has no such thing, named to them). likes: named.
@@ -218,7 +212,15 @@ let
       ];
       files = format: doc: [
         (unit "${packaging}/deb/scootbar.service")
-        (text "${doc}/bar.toml.example" "${(arched "scootbar" "bar.toml.example").${format}}")
+        # Its font package has another name in each.
+        (text "${doc}/bar.toml.example"
+          {
+            deb = "${packaging}/deb/bar.toml.example";
+            rpm = "${packaging}/rpm/bar.toml.example";
+            arch = "${packaging}/arch/scootbar/bar.toml.example";
+          }
+          .${format}
+        )
       ];
     };
     scootbg.wants = [ from.curl ];
@@ -240,7 +242,15 @@ let
       files = format: doc: [
         (unit "${packaging}/deb/scootnotify.service")
         (text "/usr/share/dbus-1/services/org.freedesktop.Notifications.service" "${packaging}/deb/org.freedesktop.Notifications.service")
-        (text "${doc}/notify.toml.example" "${(arched "scootnotify" "notify.toml.example").${format}}")
+        # Its font package has another name in each.
+        (text "${doc}/notify.toml.example"
+          {
+            deb = "${packaging}/deb/notify.toml.example";
+            rpm = "${packaging}/rpm/notify.toml.example";
+            arch = "${packaging}/arch/scootnotify/notify.toml.example";
+          }
+          .${format}
+        )
       ];
     };
     scootlock = {
