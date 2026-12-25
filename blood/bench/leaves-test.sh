@@ -19,6 +19,8 @@ for sig in TERM INT HUP; do
     kill -$sig $p; wait $p; ok "told to stop with $sig" $? $((128 + $(kill -l $sig)))
     ok "what is left after $sig" "$(gone "$dir/$sig")" gone
 done
+# An orphan that ended is gone at once, not when the command ends.
+ok "an orphan that ended" "$("$leaves" bash -c '(sleep .2 & echo $! > "$0"); p=$(cat "$0"); sleep 1; [ -e /proc/$p ] && echo there || echo gone' "$dir/orphan")" gone
 "$leaves" bash -c 'kill -9 $$'; ok "a command that was killed" $? 137
 "$leaves" "$dir/none" 2>/dev/null; ok "no such program" $? 127
 ok "another's program" "$(kill -0 $other && echo there)" there

@@ -78,6 +78,8 @@ priv enum Trial { Near, Far, Looks, Rest }
 priv fn try_all(what: Trial) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost, std.sys.IoError, std.Malformed } {
     std.r#test.with_temp_dir("hover") { dir =>
         provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+            // The cards are of frosted glass: what is behind them shows where they are.
+            scootui.pretend.paper(1)?
             for x in all_cases() {
                 let r = begin(x)?
                 let why = match what { .Near => r.held(x, false)?, .Far => r.held(x, true)?, .Looks => r.looks(x)?, .Rest => r.rests(x)? }
