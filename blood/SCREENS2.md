@@ -46,7 +46,7 @@ The log says which way is in use, and at the end how many frames went each way (
 - **Two outputs** with `--renderer gpu`: both are drawn by the GPU, 0 pixels differ from the CPU's.
 - **Under a host** (`nested-host.py`): 20 kinds of host, one that refuses, answers late or never, or
   goes. In a real one (`nested-compare.sh`) pictures and all 44 answers are Rust's.
-- **Hostile clients** on the planes (`vkms-hostile.py`): 4 seeds, nobody else notices.
+- **Hostile clients** on the planes (`vkms-hostile.py`): 12 storms, half of them with a card that refuses; nobody else notices.
 - **Headless** as before: 35 of 35 pictures and 66 of 66 answers as in Rust.
 - **Libraries that are missing or never answer** (`gpu-absent.py`): on a terminal the CPU's picture is there after 0.1 s,
   or 2.1 s when a library is silent; without a screen `--renderer gpu` is refused.
