@@ -87,7 +87,10 @@ class Room:
                 raise Failed("it ended at once: " + self.log() + "\n".join(self.machine.log))
 
     def pid(self):
-        """The program's own number, inside setsid and bwrap."""
+        """The program's own number, inside setsid and bwrap. A Nix package's
+        bin/scoot is a wrapper that turns into .scoot-wrapped beside it."""
+        at, name = os.path.split(os.path.realpath(self.scoot))
+        its = (f"{at}/{name}", f"{at}/.{name}-wrapped")
         def children(p):
             try:
                 return [int(x) for x in open(f"/proc/{p}/task/{p}/children").read().split()]
@@ -97,7 +100,7 @@ class Room:
         while todo:
             p = todo.pop()
             try:
-                if os.readlink(f"/proc/{p}/exe") == os.path.realpath(self.scoot):
+                if os.readlink(f"/proc/{p}/exe") in its:
                     return p
             except OSError:
                 pass
@@ -242,6 +245,8 @@ class Room:
         p = self.pid()
         if p:
             os.kill(p, signal.SIGTERM)
+        elif not self.dead():
+            raise Failed("it runs, but no process of it was found to end")
         try:
             return self.process.wait(5)
         except subprocess.TimeoutExpired:

@@ -153,15 +153,15 @@ c - '0' < 10 || c == '-' || c == ' '
 >>>>
 
 <<<< scootui/draw/lay.blood  # lay-solid
-reduce_min(p) < 0xff00_0000
+a & b & SOLID != SOLID
 ====
-reduce_min(p) < 0xf000_0000
+a & SOLID != SOLID
 >>>>
 
 <<<< scootui/draw/lay.blood  # lay-nothing
-reduce_max(under) != 0
+std.bytes.load_u64_le(l.pixels, d + i) | std.bytes.load_u64_le(l.pixels, d + i + 8) != 0
 ====
-reduce_max(under) > 0xff00_0000
+std.bytes.load_u64_le(l.pixels, d + i) != 0
 >>>>
 
 <<<< scootui/draw/layer.blood  # run-stale

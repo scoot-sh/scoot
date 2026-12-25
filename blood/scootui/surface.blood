@@ -14,7 +14,7 @@ struct Buffer {
     busy: bool = false
     /// Of another size or shown only once: ended when it is given back.
     spent: bool = false
-    /// How many pictures were begun in it.
+    /// How many pictures were begun in it, counted to one more than `FEW`.
     drawn: u32 = 0
     /// Where it is behind what the surface shows.
     owes: scootui.draw.geom.Rect
@@ -343,7 +343,7 @@ pub fn Shell.open(mut sh: Shell, id: u32, changed: scootui.draw.geom.Rect, once:
     let dirty = changed.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h })
     for k in 0..sh.surfaces[n].buffers.len() { sh.surfaces[n].buffers[k].owes = sh.surfaces[n].buffers[k].owes.union(dirty) }
     sh.surfaces[n].drawing = .Some(i)
-    sh.surfaces[n].buffers[i].drawn += 1
+    if sh.surfaces[n].buffers[i].drawn <= FEW { sh.surfaces[n].buffers[i].drawn += 1 }
     sh.surfaces[n].changes = dirty
     .Some(sh.surfaces[n].buffers[i].owes)
 }
