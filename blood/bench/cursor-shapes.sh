@@ -17,5 +17,6 @@ END
 (cd "$here/cursor-shapes" && blood build --release -o "$dir/blood")
 echo "rust:  $("$dir/rust" "$dir/rust.raw")"
 echo "blood: $("$dir/blood" "$dir/blood.raw")"
+[ -s "$dir/rust.raw" ] && [ "$(stat -c %s "$dir/rust.raw")" = "$(stat -c %s "$dir/blood.raw")" ] || { echo "they drew other sizes, or nothing"; exit 1; }
 ls -l "$dir"/*.raw | awk '{print $5, $9}'
-cmp -l "$dir/rust.raw" "$dir/blood.raw" | awk '{ a = strtonum("0" $2); b = strtonum("0" $3); d = a > b ? a - b : b - a; n++; if (d > m) m = d } END { print n + 0, "bytes differ, by at most", m + 0 }'
+cmp -l "$dir/rust.raw" "$dir/blood.raw" | awk '{ a = strtonum("0" $2); b = strtonum("0" $3); d = a > b ? a - b : b - a; n++; if (d > m) m = d } END { print n + 0, "bytes differ, by at most", m + 0; exit n > 0 }'

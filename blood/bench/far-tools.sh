@@ -7,7 +7,7 @@ set -u
 [ -n "${INSIDE:-}" ] || exec env INSIDE=1 nix shell nixpkgs#wayvnc nixpkgs#wtype nixpkgs#wlrctl nixpkgs#foot nixpkgs#python3Packages.vncdotool nixpkgs#python3 -c bash "$0" "$@"
 here=$(cd "$(dirname "$0")" && pwd)
 rust=$1 blood=$2 out=$(mktemp -d /tmp/blood-vinput-tools.XXXXXX)
-[ -x "$rust" ] && [ -x "$blood" ] || { echo "no such program"; exit 1; }
+[ -x "$rust" ] && [ -x "$blood" ] || { echo "no such program: not run"; exit 9; }
 pids=()
 trap 'kill "${pids[@]}" 2> /dev/null; rm -rf "$out"' EXIT
 play() ( # NAME SCOOT

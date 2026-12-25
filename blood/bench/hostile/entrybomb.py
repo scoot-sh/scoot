@@ -10,9 +10,10 @@ def keys(size):
     for k in itertools.chain.from_iterable(map(''.join, itertools.product(letters, repeat=r)) for r in (1, 2, 3)):
         if n + len(k) + 2 > size: return ''.join(out)
         out.append(k + '=\n'); n += len(k) + 2
-def read(size, seconds):
+def read(size, seconds, fine):
     with open(HERE + '/f', 'w') as f: f.write(keys(size))
-    r = limits.Ran([sys.argv[1], 'entry', HERE + '/f']); return r.faults(seconds, 100, (0,)), r
-limits.case('a .desktop file of 64 KB', lambda: read(65536, .02))
-limits.case('an icon index of 256 KB', lambda: read(262144, .1))
+    r = limits.Ran([sys.argv[1], 'entry', HERE + '/f']); return r.faults(seconds, 100, (0,)) + ([] if r.said.startswith(fine) else ['it did not read it']), r
+limits.case('a .desktop file of 64 KB', lambda: read(65536, .02, 'notes '))
+# One of so many names may be refused.
+limits.case('an icon index of 256 KB', lambda: read(262144, .1, ('notes ', 'no entry')))
 limits.finish()
