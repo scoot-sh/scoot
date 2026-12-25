@@ -2,7 +2,7 @@
 # Random messages, whole and spoiled, through both codecs.
 # usage: codec.sh SEEDS COUNT (needs $PROBE_RUST and $PROBE_BLOOD, the two probes)
 set -eu
-dir=$(mktemp -d /tmp/blood-ctl/codec.XXXXXX)
+dir=$(mktemp -d /tmp/blood-ctl-codec.XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 seed=1
 while [ "$seed" -le "$1" ]; do

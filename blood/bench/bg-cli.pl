@@ -32,7 +32,10 @@ sub run {
         %ENV = (%env, %$more); delete $ENV{$_} for grep { !defined $ENV{$_} } keys %ENV;
         open STDOUT, '>&', $w; open STDERR, '>', $err; exec { $bin } 'scootbg', @args; exit 99;
     }
-    close $w; local $/; my $out = <$r> // ''; waitpid $pid, 0; my $code = $?;
+    # Only what ends is asked here.
+    my $late = 0; local $SIG{ALRM} = sub { $late = 1; kill 'KILL', $pid }; alarm 10;
+    close $w; local $/; my $out = <$r> // ''; waitpid $pid, 0; my $code = $?; alarm 0;
+    if ($late) { print "BAD: $bin does not end when it is asked: @args\n"; kill 'TERM', $daemon; chdir '/'; exit 1 }
     open my $e, '<', $err; my $told = <$e> // ''; my $asked = ''; if (open my $l, '<', $log) { $asked = <$l> // '' } unlink $err;
     $told =~ s/ \(os error \d+\)//g; $told =~ s/(invalid \[wallpaper\] section|apply-config: ).*( \(try)/$1...$2/s;
     if (@args && $args[0] =~ /version|-V/i) { $out =~ s/scootbg \S+/scootbg V/ }
@@ -46,7 +49,9 @@ sub compare {
     my @names = qw(status stdout stderr request);
     my @bad = grep { $a[$_] ne $b[$_] } 0 .. 3;
     if (!@bad) { $same++; return }
-    $differ++; return if $differ > ($ENV{SHOW} // 12);
+    $differ++;
+    if ($differ > 200) { print "200 differ: that is enough\n"; kill 'TERM', $daemon; chdir '/'; exit 1 }
+    return if $differ > ($ENV{SHOW} // 12);
     print "DIFFER ", join(' ', map { "'" . s/'/'\\''/gr . "'" } @args), "\n";
     for (@bad) {
         my $i = 0; $i++ while $i < length($a[$_]) && substr($a[$_], $i, 1) eq substr($b[$_], $i, 1); $i = $i > 60 ? $i - 60 : 0;
@@ -93,4 +98,5 @@ compare({}, @$_) for ['daemon', '--profile'], ['daemon', '--profile', ''], ['dae
     ['sample-image'], ['sample-image', '--max'], ['sample-image', '--max', '0', 'a.png'], ['sample-image', '--max=1025', 'a.png'], ['sample-image', '--max', '+12', 'gone'], ['sample-image', 'gone', '--max', 'x'], ['sample-image', "\xff"];
 kill 'TERM', $daemon; waitpid $daemon, 0; chdir '/';
 print "$same same, $differ not ($good accepted, seed $seed)\n";
+if (!$good || $good == $same) { print "all lines end alike: proves nothing\n"; exit($differ ? 1 : 75) }
 exit($differ ? 1 : 0);

@@ -105,7 +105,7 @@ def folding():
     print("%d letters, %d queries: %d differ %s" % (len(chars), len(asked), len(bad), ["%x" % ord(q[0]) for q in bad[:20]]))
     return bool(bad)
 def main():
-    bad = {"control": 0, "blood": 0}; runs = 0; kinds = {}
+    bad = {"control": 0, "blood": 0}; runs = 0; kinds = {}; ends = set()
     for n in range(rounds):
         if shutil.disk_usage(top).free < 1500 << 20: sys.exit("under 1500 MB free: stopped")
         root = "%s/%d" % (top, n); os.makedirs(root); files(root); history(root)
@@ -117,7 +117,7 @@ def main():
         cases += [["--check", "--config", R.choice([root + "/c.toml"] * 8 + ["/nope", "/"])]]
         for args in cases:
             a, b, c = run(rust, args, env), run(rust, args, env), run(blood, args, env)
-            runs += 1
+            runs += 1; ends.add(a[0])
             # What is said of a bad config is each parser's own.
             cut = lambda r: (r[0], r[1], r[2].split(b"config refused")[0]) if args[0] == "--check" else (r[0], re.sub(rb"^scootlaunch \d+\.\d+\.\d+(\n?)\Z", rb"scootlaunch VERSION\1", r[1]), r[2])
             bad["control"] += a != b
@@ -131,6 +131,7 @@ def main():
                             if l != m: print("  rust ", l[:400], "\n  blood", m[:400]); break
         subprocess.run(["chmod", "-R", "u+rwx", root]); shutil.rmtree(root)
     print("%d runs: rust differs from rust %d times, blood from rust %d %s" % (runs, bad["control"], bad["blood"], kinds))
+    if len(ends) < 2: print("all of them end alike: proves nothing"); return 1 if bad["blood"] else 75
     return bad["blood"] > 0
 try: code = folding() if sys.argv[3:4] == ["fold"] else main()
 finally: subprocess.run(["chmod", "-R", "u+rwx", top]); shutil.rmtree(top, ignore_errors=True)
