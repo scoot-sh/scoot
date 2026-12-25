@@ -140,13 +140,14 @@ jobs:
         run: |
           blood/bench/package.sh | tee "$RUNNER_TEMP/said"
           if grep 'is old: run' "$RUNNER_TEMP/said"; then exit 1; fi
-      - name: Numbers and keymaps that nobody should send, 20 minutes
+      - name: Numbers, requests and keymaps that nobody should send, 30 minutes
         if: ${{ !cancelled() }}
         env:
           SEED: ${{ github.run_number }}
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
           python3 blood/bench/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
+          python3 blood/bench/request-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
           python3 blood/bench/far-hostile.py "$scoot" 20000
       - name: Whatever happens at the login screen, 120 seeds
         if: ${{ !cancelled() }}

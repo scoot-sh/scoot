@@ -158,6 +158,11 @@ client: even a function that C calls ends the process. So a trap must not be rea
 send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
 prints a seed; `bench/plants hostile` plants the bugs.
 
+`bench/request-storm.py` is the other half: every request of every protocol, the one tried least first, also on what events
+bring. It says at its end which it never got taken: chance aside, what a tablet's own objects are asked (`tablet_tests` does that),
+touch, which we refuse, and the timelines of a GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in
+`number-storm.py --x`.
+
 **`bench/numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
 unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a
 number that nothing compared, and rows of a part that may be empty. What holds all the same says so in a mark, `// Bounded: why`,
