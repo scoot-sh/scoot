@@ -401,3 +401,8 @@ p.worn_of != (card, of) || l.width
 ====
 l.width
 >>>>
+
+<<<< scootlaunch/draw.blood  # a panel that is the whole surface has a shadow in its corners
+    if f.width == p.size.width && f.height == p.size.height { return }
+====
+>>>>
