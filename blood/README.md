@@ -39,6 +39,11 @@ such as `scootbar/`:
     blood test . --timeout 120
     blood build scootbar.main --release -o /tmp/scootbar
 
+`scripts/blood-build` builds all programs as they are shipped, or those it is given, such as
+`scripts/blood-build scootbar`, into `.blood/programs/bin/`: from nothing in about a minute, after
+an edit in a second or two. It is for your desk: what you ship, measure or report is built from
+nothing, as for tests (see below). What it keeps takes 2.2 GB for all of them.
+
 `bench/plants [LIST...]` plants the bugs of `bench/planted/` one at a time and tells which test
 notices each; `bench/plants --check` only sees that each still fits the code, in a second. A change
 that moves such a line moves the bug along with it. `bench/mutants PACKAGE` makes new ones where none lies.
@@ -59,7 +64,9 @@ compared with had no popups. Rust against itself is the control in each comparis
 ## What the skill does not tell you
 
 - Set `BLOOD_DB` to one folder for all packages of a copy. Without it each package
-  keeps a store of its own, 100 to 280 MB. `blood cache prune --max-gb 1` trims
+  keeps a store of its own, 100 to 280 MB. But two programs that are built in turns
+  in one store drive each other out, and each edit then costs half a minute: build them
+  with `scripts/blood-build`, which keeps a store for each. `blood cache prune --max-gb 1` trims
   the cache in `~/.cache/blood`, which nothing else does.
 - A package that uses one with FFI needs `allow_ffi: true` in its `Dep`, and the
   same symbols in its own `package.blood`. Without the first, the error speaks
