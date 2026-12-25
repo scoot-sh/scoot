@@ -1,7 +1,7 @@
 // order PROGRAM ARGS: becomes PROGRAM, while a helper beside it notes which of its
 // functions run, each once, in the order of their first call. ORDER_FNS lists where in the
 // program they start (hex, one a line); each that ran is added to ORDER_OUT. For bench/order.py.
-// 64-bit ARM only: the names are the same on every processor.
+// 64-bit ARM only: nearly all names are the same on x86.
 #define _GNU_SOURCE
 #include <elf.h>
 #include <errno.h>

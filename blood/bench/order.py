@@ -5,10 +5,12 @@ their first call. The linker lays them side by side (nix/blood-apps.nix), so a p
 that rests has less of itself in memory: the kernel maps 64 KB around every page touched.
 
 SYMBOLS_DIR holds the programs built with "blood build --release --symbols" and, as
-lock-check, bench/lock-check. The actions are those of speed.py, the switcher and text login
-of memory-parts.py, and the login screen of greet-scenes.sh. FONT and LOOKS as there. Needs cc, on
-64-bit ARM; the names are the same on every processor. Run it under "unshare -rm": the login
-and the lock hide their memory from their own user, and greet-scenes.sh hides the system's bus. A name that is gone does no harm."""
+lock-check, bench/lock-check. The actions are those of speed.py, the switcher and text
+login of memory-parts.py, and the login screen of greet-scenes.sh; FONT and LOOKS as
+there. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of the
+portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
+their own user, and greet-scenes.sh hides the system's bus. A name that is gone is passed
+over; each such function may cost 64 KB again."""
 import os, re, shutil, subprocess, sys, tempfile
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
