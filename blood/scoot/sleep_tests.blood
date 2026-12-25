@@ -148,14 +148,7 @@ impl verify.Model<Bed, Act> for Bedroom {
 impl verify.Named<Act> for Bedroom { fn action_name(_m: Bedroom, a: Act) -> str { "${a}" } }
 
 test "in any order, the machine sleeps only when nothing is to be seen, and is never kept up" {
-    let found = verify.spec<Bedroom, Bed, Act>(Bedroom {}).try_explore(name: "sleep", max_states: .Some(900_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1000
+    assert prove.walked(prove.walk<Bedroom, Bed, Act>(Bedroom {})) == "42626 states"
 }
 
 const OPEN: Seen = Seen { shut: false, closed: false, alone: false }

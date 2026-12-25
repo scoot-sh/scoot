@@ -418,12 +418,12 @@ test "no damage to a request harms the server" {
         let good = ["{\"type\":\"toast\",\"source\":\"x\",\"message\":\"y\",\"value\":4,\"max\":5}", "{\"type\":\"action\",\"action\":\"resize_floating\",\"id\":1,\"width\":300,\"height\":200}",
             "{\"type\":\"click\",\"x\":1.5,\"y\":2,\"button\":\"left\"}", "{\"type\":\"key\",\"combo\":{\"modifiers\":[\"super\"],\"key\":\"a\"}}", "{\"type\":\"shortcut_register\",\"app_id\":\"a\",\"shortcut_id\":\"b\"}"]
         let marks: Vec<u8> = std.bytes.of_str("\"{}[]:,0-9e\\x")
-        verify.property(seed: 11, trials: 600) { mut t =>
+        assert prove.flaw(verify.check(seed: 11, trials: 600) { mut t =>
             let line = std.bytes.of_str(good[t.pick(5)])
             for _ in 0..1 + t.pick(4) { if t.pick(3) == 0 { line.truncate(t.pick(line.len() + 1)); line.push_byte(125) } else { line[t.pick(line.len())] = marks[t.pick(marks.len())] } }
             let said = h.asks(std.text.from_utf8_lossy(line)) ?? "no answer"
             said.starts_with("{\"type\":")
-        }
+        }) == ""
         h.close()
     } }
 }

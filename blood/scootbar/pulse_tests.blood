@@ -349,25 +349,19 @@ impl verify.Named<Act> for Desk {
     fn action_name(_m: Desk, a: Act) -> str { "${a}" }
 }
 
-/// Walks every state `m` can reach.
-fn assert_always(m: Desk) needs { std.r#test.Asserts } {
-    let found = verify.spec<Desk, World, Act>(m.clone()).try_explore(name: "volume")
-    if found.verdict is .Violated { id, witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg("${id.op}:${path}")
-    }
-    found.verdict.assert_proved()
+/// What walking through every state found.
+fn walked(m: Desk) -> str {
+    prove.walked(prove.walk<Desk, World, Act>(m))
 }
 
-test "every order of clicks, replies and others' changes ends right" { assert_always(Desk { mutes: true }) }
+test "every order of clicks, replies and others' changes ends right" { assert walked(Desk { mutes: true }) == "14623 states" }
 
-test "every order of clicks, unplugging and switching devices ends right" { assert_always(Desk { moves: true }) }
+test "every order of clicks, unplugging and switching devices ends right" { assert walked(Desk { moves: true }) == "32967 states" }
 
 test "the model notices a wish that is lost, sent twice, sent astray or never ended" {
     for slip in [Slip.Resend, .Forget, .Astray, .Linger] {
-        let found = verify.spec<Desk, World, Act>(Desk { moves: slip == .Astray, slip }).try_explore(name: "volume")
-        verify.breaks("${slip}", found.verdict, verify.BreakOptions {}).assert_caught()
+        let found = prove.walk<Desk, World, Act>(Desk { moves: slip == .Astray, slip })
+        assert verify.breaks("${slip}", found, verify.BreakOptions {}) is .Caught { .. }
     }
 }
 
@@ -385,7 +379,7 @@ test "a click counts from the last wish for that device, and from no other's" {
 }
 
 test "no bytes from a server crash it" {
-    verify.property(seed: 7, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 7, trials: 3000) { mut t =>
         let v = Talk { source: false, step: 5, most: 100 }
         v.start(Vec.filled<u8>(256, 0))
         for _ in 0..t.uint_span(1, 8) {
@@ -402,5 +396,5 @@ test "no bytes from a server crash it" {
             let _ = v.act("raise", .None, 1)
         }
         v.device.channels <= 32 && v.device.name.len() <= 128 && v.device.description.len() <= 128
-    }
+    }) == ""
 }

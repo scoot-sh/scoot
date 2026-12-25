@@ -33,7 +33,7 @@ priv fn is_cut(part: scootui.draw.layer.Layer, whole: scootui.draw.layer.Layer, 
 
 test "any part of the cards and of the center is as it is in the whole" {
     provide { std.sys.Host, Zone.Utc } {
-        verify.property(seed: 13, trials: 60) { mut t =>
+        assert prove.flaw(verify.check(seed: 13, trials: 60) { mut t =>
             let shades = [Shade.Soft, .Deep, .Glow, .None]
             let look = Look { shade: shades[t.pick(4)] }
             look.settle()
@@ -74,7 +74,7 @@ test "any part of the cards and of the center is as it is in the whole" {
                 if !is_cut(part, all, x, y) { std.r#test.fail_msg("center at ${scale}, shade ${look.shade}: ${pw} by ${ph} from ${x}, ${y}") }
             }
             true
-        }
+        }) == ""
     }
 }
 

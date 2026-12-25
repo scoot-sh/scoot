@@ -23,16 +23,23 @@ test "every drawing is read to its end and has a place to point with" {
     for bad in ["1 2", "M1", "M1 2 3", "m0 0 L", "m0 0c1 1", "m0 0a1 1 0 2 0 1 1", "m0 0q1 1 1 1", "M..", "-"] { assert !o.path(std.bytes.of_str(bad), 0.1) }
 }
 
-test "a shape keeps its place at every size" {
+/// One drawing in four, so that they are drawn side by side.
+priv fn misplaced(first: u64) -> str {
     for size in 1i64..70 {
         for which in 0..DRAWINGS.len() {
+            if which % 4 != first { continue }
             let p = draw(which, size, 0xfffcfcfc)
             let row = (size * 4).to_u64()
-            assert p.pixels.len() == row * size.to_u64() && p.hot_x < size && p.hot_y < size
-            if size < 8 { assert p.hot_x == size / 2 }
+            if p.pixels.len() != row * size.to_u64() || p.hot_x >= size || p.hot_y >= size || size < 8 && p.hot_x != size / 2 { return "drawing ${which} at ${size}" }
         }
     }
+    ""
 }
+
+test "a shape keeps its place at every size, first quarter" { assert misplaced(0) == "" }
+test "a shape keeps its place at every size, second quarter" { assert misplaced(1) == "" }
+test "a shape keeps its place at every size, third quarter" { assert misplaced(2) == "" }
+test "a shape keeps its place at every size, last quarter" { assert misplaced(3) == "" }
 
 test "the pictures are the Rust compositor's" {
     // From bench/cursor-shapes.sh, where both were the same.

@@ -267,24 +267,23 @@ priv fn told(path: [Act]) -> str {
     out
 }
 
-/// Every order there is, until nothing new comes.
-priv fn assert_right(m: Small, states: u64) needs { std.r#test.Asserts } {
-    let found = verify.spec<Small, World, Act>(m.clone()).try_explore(name: "desk")
-    if found.verdict is .Violated { id, witness, .. } && witness is .Trace { steps, .. } { std.r#test.fail_msg("${id.text()}:${told(steps)}") }
-    found.verdict.assert_proved()
-    assert found.space.states_len() == states
+/// What every order there is, until nothing new comes, found.
+priv fn walked(m: Small) -> str {
+    let found = prove.walk<Small, World, Act>(m)
+    if found is .Violated { id, witness, .. } && witness is .Trace { steps, .. } { return "${id.text()}:${told(steps)}" }
+    prove.walked(found)
 }
 
 impl verify.Named<Act> for Small {
     fn action_name(_m: Small, a: Act) -> str { "${a}" }
 }
 
-test "every order with one session and a call at a time" { assert_right(Small { sessions: 1, binds: 3, owed: 1 }, 11618) }
+test "every order with one session and a call at a time" { assert walked(Small { sessions: 1, binds: 3, owed: 1 }) == "11618 states" }
 
-test "every order with two sessions of one app and a call at a time" { assert_right(Small { sessions: 2, binds: 1, owed: 1 }, 9440) }
+test "every order with two sessions of one app and a call at a time" { assert walked(Small { sessions: 2, binds: 1, owed: 1 }) == "9440 states" }
 
 test "long stories of four sessions, two apps and many calls" {
-    verify.property(seed: 11, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 1500) { mut t =>
         let w = World {}
         let path: Vec<Act> = []
         for _ in 0..60 {
@@ -307,5 +306,5 @@ test "long stories of four sessions, two apps and many calls" {
             if why != "" { std.r#test.fail_msg("${why}:${told(path)}") }
         }
         true
-    }
+    }) == ""
 }

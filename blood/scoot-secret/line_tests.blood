@@ -109,23 +109,24 @@ priv fn agree(mut l: Line, secret: bool, mut t: std.Tape) -> bool {
 }
 
 test "a line does what a list of characters would" {
-    verify.property(seed: 3, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 3000) { mut t =>
         let l = Line.plain(12)
         agree(mut l, false, mut t)
-    }
+    }) == ""
 }
 
 test "a password's does too, and has no words" {
-    verify.property(seed: 4, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 4, trials: 3000) { mut t =>
         let l = Line { kind: .Secret, ..Line.plain(12) }
         agree(mut l, true, mut t)
-    }
+    }) == ""
 }
 
 test "a password's memory is its own page and is wiped" {
     provide { Pages, scootkit.sys.Sys } {
         let (l, _) = Line.secret()
-        assert (scootkit.sys.address_of(l.memory()) - HEAD) % 4096 == 0
+        let page = scootkit.sys.page_size()
+        assert (scootkit.sys.address_of(l.memory()) - HEAD) % page == 0 && l.bytes.len() == page * 2
         for _ in 0..MAX_SECRET { assert l.insert(b"x") }
         assert !l.insert(b"x") && l.mask().chars == MAX_SECRET
         l.clear()
@@ -154,7 +155,7 @@ test "typing allocates nothing" {
 }
 
 test "random bytes are taken without harm" {
-    verify.property(seed: 5, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
         let l = Line.plain(16)
         for _ in 0..12 {
             let noise: Vec<u8> = []
@@ -165,5 +166,5 @@ test "random bytes are taken without harm" {
             if l.view().len() > 16 || m.caret > m.chars { return false }
         }
         true
-    }
+    }) == ""
 }

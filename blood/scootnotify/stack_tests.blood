@@ -97,7 +97,7 @@ priv fn faults(s: Stack, cards: [Card], d: Dress) -> str {
 
 test "whatever is on the cards, nothing overlaps, sticks out or is forgotten" {
     provide { Zone.Utc } {
-        verify.property(seed: 11, trials: 3000) { mut t =>
+        assert prove.flaw(verify.check(seed: 11, trials: 3000) { mut t =>
             let cards: Vec<Card> = []
             let words = ["", "a", "some words here", "incomprehensibilities of all kinds\nand sizes", "x\n\ny"]
             for i in 0..t.pick(6) {
@@ -115,7 +115,7 @@ test "whatever is on the cards, nothing overlaps, sticks out or is forgotten" {
             let why = faults(stack(cards, d, mut Typed {}, 9_000_000), cards, d)
             if why != "" { std.r#test.fail_msg(why) }
             why == ""
-        }
+        }) == ""
     }
 }
 

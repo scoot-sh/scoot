@@ -94,18 +94,12 @@ impl verify.Model<Desk, Act> for Evening {
 
 impl verify.Named<Act> for Evening { fn action_name(_m: Evening, a: Act) -> str { "${a}" } }
 
-priv fn walked(m: Evening) -> u64 needs { std.r#test.Asserts } {
-    let found = verify.spec<Evening, Desk, Act>(m).try_explore(name: "handover", max_states: .Some(3_000_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    found.space.states_len()
+/// What walking through every state found.
+priv fn walked(m: Evening) -> str {
+    prove.walked(prove.walk<Evening, Desk, Act>(m))
 }
 
-test "the newest wallpaper is the one that stays, and everybody who waits is answered once" { assert walked(Evening { sections: 3 }) > 1000 }
+test "the newest wallpaper is the one that stays, and everybody who waits is answered once" { assert walked(Evening { sections: 3 }) == "45892 states" }
 
 test "a run is waited for as long as its wallpaper takes, and a caller less" {
     let h = Handover {}

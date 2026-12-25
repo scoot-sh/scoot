@@ -98,7 +98,7 @@ test "behind a lock nothing is done but to take a keymap and to leave" {
 }
 
 test "a place is on the output that was named, and always on the desktop" {
-    verify.property(seed: 9, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 4000) { mut t =>
         let wide = t.int_span(1, 9000)
         let from = t.int_span(-9000, 9000)
         let all = (from - t.int_span(0, 500), from + wide + t.int_span(0, 500))
@@ -106,7 +106,7 @@ test "a place is on the output that was named, and always on the desktop" {
         let at = placed(x, extent, (from, from + wide), all)
         let end = placed(std.u32.MAX, std.num.max(extent, 1), (from, from + wide), all)
         at >= from.to_f64() && at <= end && at <= (all.1 - 1).to_f64() && (extent != 0 || at == from.to_f64()) && end == std.num.min(from + wide, all.1 - 1).to_f64()
-    }
+    }) == ""
 }
 
 test "nobody finds them where they are not offered" {

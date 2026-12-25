@@ -18,12 +18,12 @@ test "what a program says is one short line that can be shown" {
 
 test "all of it is on every output that has room, and large on a large one" {
     let all = words("scootlock", "x".repeat(300), true, .Some(1))
-    verify.property(seed: 3, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 400) { mut t =>
         let (width, height) = (t.pick(8000).to_i64() + 1, t.pick(5000).to_i64() + 1)
         let s = Sheet.of(all, width, height)
         let fits = s.dot >= 1 && s.width > 0 && s.height == s.lines.len().to_i64() * scoot.letters.HIGH * s.dot
         fits && (width < 60 || s.width <= width) && (width < 640 || height < 400 || s.height <= height)
-    }
+    }) == ""
     assert Sheet.of(all, 1920, 1080).dot >= 3 && Sheet.of(all, 3840, 2160).dot >= 6 && Sheet.of(all, 640, 400).dot == 1
     for l in Sheet.of(all, 1920, 1080).lines { assert l.len() <= 72 }
 }

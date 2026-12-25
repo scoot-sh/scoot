@@ -28,7 +28,7 @@ test "a picture is read only where scootbg would put one" {
 
 test "no damage to the index names a file elsewhere" {
     let whole = std.bytes.of_str("DP-1\t/r/l/a.png\nDP-2\t/r/l/b.png\n")
-    verify.property(seed: 77, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 77, trials: 5000) { mut t =>
         let bytes: Vec<u8> = []
         bytes.push_bytes(whole)
         for _ in 0..1 + t.pick(6) { let at = t.pick(bytes.len()); bytes[at] = if t.pick(2) == 0 { whole[t.pick(whole.len())] } else { t.pick(256).to_u8() } }
@@ -36,5 +36,5 @@ test "no damage to the index names a file elsewhere" {
         if found == "" { return true }
         let name = found[5..].clone()
         found.starts_with("/r/l/") && !name.starts_with(".") && name.split("/").len() == 1 && found.ends_with(".png")
-    }
+    }) == ""
 }

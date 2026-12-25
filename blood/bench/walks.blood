@@ -1,0 +1,23 @@
+
+/// In a copy that bench/walks.sh makes: every walk is done by verify too, and
+/// counts for nothing unless both say the same.
+pub fn walk<M: verify.Model<S, A> + std.Clone, S: std.Clone + std.Eq + std.Hash, A: std.Clone>(m: M, how: Walk = Walk {}) -> verify.Proof<A> {
+    let ours = walk_ours<M, S, A>(m, how)
+    let theirs = verify.spec<M, S, A>(m.clone()).try_explore(name: "", deadlock: how.stuck, max_states: .Some(how.most)).verdict
+    let (a, b) = (said(ours), said(theirs))
+    if a != b {
+        let _ = dbg("walks: ours ${a}, verify's ${b}")
+        return .Unknown { reason: .Internal, detail: "ours ${a}, verify's ${b}" }
+    }
+    let _ = dbg("walks: both ${a}")
+    ours
+}
+
+priv fn said<A>(p: verify.Proof<A>) -> str {
+    match p {
+        .Proved { stats } => if stats is .Graph { states, edges, .. } { "${states} states and ${edges} steps" } else { "?" }
+        .Violated { id, witness, .. } => if witness is .Trace { steps, .. } { "${id.op} ${id.kind.text()} after ${steps.len()} steps" } else { "?" }
+        .Bounded { .. } => "gave up"
+        _ => "?"
+    }
+}

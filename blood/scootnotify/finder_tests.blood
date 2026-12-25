@@ -114,13 +114,7 @@ impl verify.Model<Desk2, Turnup> for Reading {
 impl verify.Named<Turnup> for Reading { fn action_name(_m: Reading, a: Turnup) -> str { "${a}" } }
 
 test "in every order of eight things that happen, each picture comes or is given up, by one helper at a time" {
-    let found = verify.spec<Reading, Desk2, Turnup>(Reading { depth: 8 }).try_explore(name: "finder")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path = ""
-        for s in steps { path.push("\n${s}") }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
+    assert prove.walked(prove.walk<Reading, Desk2, Turnup>(Reading { depth: 8 })) == "304 states"
 }
 
 test "a picture that nobody waits for any more is not read" {

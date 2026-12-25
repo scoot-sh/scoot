@@ -40,7 +40,7 @@ test "what is wrong changes nothing" {
 }
 
 test "whatever comes in, what is shown is short, clean and whole" {
-    verify.property(seed: 11, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 3000) { mut t =>
         let line = t.bytes(600)
         if t.pick(2) == 0 { for i in 0..line.len() { line[i] = if line[i] < 128 { ' ' } else { 'e' } } }
         let v = scootbar.view.View {}
@@ -49,5 +49,5 @@ test "whatever comes in, what is shown is short, clean and whole" {
         let n = v.text.len()
         let clean = !v.text.any({ c => c < 32 || c == 127 }) && (n == 0 || v.text[0] != ' ' && v.text[n - 1] != ' ')
         n <= scootkit.text.MAX_TEXT && clean && valid(v.text) && (json || why == "")
-    }
+    }) == ""
 }

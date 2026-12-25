@@ -2,7 +2,7 @@ namespace common.lines
 
 test "however a stream is cut, its lines are the same" {
     let pieces = ["\n", "a", "bc", "\n\n", "longer than one read\n", ""]
-    verify.property(seed: 2, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 2, trials: 20_000) { mut t =>
         let stream: Vec<u8> = []
         for _ in 0..t.pick(9) { stream.push_str(pieces[t.pick(pieces.len())]) }
         let whole = std.text.from_utf8_lossy(stream)
@@ -19,7 +19,7 @@ test "however a stream is cut, its lines are the same" {
         while l.next() is .Some(s) { got.push("${std.text.from_utf8_lossy(l.of(s))}\n") }
         if l.last() is .Some(s) { got.push(std.text.from_utf8_lossy(l.of(s))) }
         got == whole && l.last() is .None && l.next() is .None
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)

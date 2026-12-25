@@ -58,7 +58,7 @@ test "a long title is cut between characters, and windows are bounded" {
 }
 
 test "any title is shown soon, focus at once, and titles at most ten times a second" {
-    verify.property(seed: 8, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 3000) { mut t =>
         let p = Pace {}
         let now: u64 = t.pick(1000)
         let ring: Option<u64> = .None
@@ -97,5 +97,5 @@ test "any title is shown soon, focus at once, and titles at most ten times a sec
             }
         }
         true
-    }
+    }) == ""
 }

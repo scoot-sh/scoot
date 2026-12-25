@@ -4,10 +4,10 @@ namespace scootbg
 test "a color is # and six digits" {
     assert read_color("#0aFf10") is .Ok(c) && c == Color { r: 10, g: 255, b: 16 }
     for bad in ["", "#", "0aff10", "#0aff1", "#0aff100", "#0aff1g", "#+aff10", "#éff1"] { assert read_color(bad) is .Err(_) }
-    verify.property(seed: 61, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 61, trials: 300) { mut t =>
         let c = any_color(mut t)
         read_color(c.text()) is .Ok(same) && same == c
-    }
+    }) == ""
 }
 
 test "numbers are plain digits within bounds" {

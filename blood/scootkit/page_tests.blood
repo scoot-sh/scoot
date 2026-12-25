@@ -1,0 +1,13 @@
+namespace scootkit.sys
+
+test "a page is as large as the kernel says, and the largest there is when it says nonsense" {
+    for size in [4096u64, 16_384, 65_536] { assert page_of(size) == size }
+    for told in [0u64, 1, 2048, 5000, 12_288, 131_072] { assert page_of(told) == LARGEST_PAGE }
+    provide { Sys } { assert page_size() == page_of(Sys.getauxval(6)) }
+}
+
+test "the next page starts where a page starts, and less than one further" {
+    for page in [4096u64, 16_384, 65_536] {
+        for at in [0u64, 16, 4096, 12_304, 65_535, 65_536, 1_000_016] { assert (at + to_page(at, page)) % page == 0 && to_page(at, page) < page }
+    }
+}

@@ -65,14 +65,7 @@ impl verify.Named<Event> for Bus {
 }
 
 test "logind in every order: what it said last counts, and only what it was asked" {
-    let found = verify.spec<Bus, Call, Event>(Bus {}).try_explore(name: "logind")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() == 48
+    assert prove.walked(prove.walk<Bus, Call, Event>(Bus {})) == "48 states"
 }
 
 test "each refusal has its words" {

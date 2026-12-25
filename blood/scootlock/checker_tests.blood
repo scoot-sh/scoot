@@ -8,13 +8,13 @@ test "only a yes that was asked for is a yes" {
     assert understand(b"Y", false) is .Broken(_) && understand(b"YY", true) is .Broken(_) && understand(b"Nbad", false) is .Broken(_)
     assert understand(b"Nbad", true) is .No { wrong: true, .. } && understand(b"Xold", true) is .No { wrong: false, .. }
     assert understand(b"R", false) is .Ready && understand(b"Ihi", true) is .Note(_)
-    verify.property(seed: 12, trials: 20000) { mut t =>
+    assert prove.flaw(verify.check(seed: 12, trials: 20000) { mut t =>
         let packet: Vec<u8> = []
         for _ in 0..1 + t.pick(4) { packet.push_byte(if t.pick(2) == 0 { b"YNXIRP"[t.pick(6)] } else { t.pick(256).to_u8() }) }
         let asked = t.pick(2) == 0
         let yes = understand(packet, asked) is .Yes(_)
         yes == (asked && packet.view_of().eq(b"Y"))
-    }
+    }) == ""
 }
 
 /// A checker as a shell script: what it does with what it reads.

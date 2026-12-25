@@ -20,7 +20,10 @@ test "each start is counted, in turn, and a held history is left alone" {
         names.sort_by { a, b => std.text.cmp(a, b) }
         assert names == ["history", "history.lock"]
         let held = std.os.lock_file("${dir}/history.lock")?
-        assert !remember(state, "b", 9)
+        provide { std.sys.Clock.Test } {
+            assert !remember(state, "b", 9)
+            assert std.sys.Clock.now() == HISTORY_MS * 1_000_000
+        }
         std.os.close_quiet(move held)
         assert remember(state, "b", 9) && count(state, "b") == "b\t3\t9"
         assert !remember("", "b", 9) && !remember("/proc/nope", "b", 9) && !remember(state, "a\nb", 9)

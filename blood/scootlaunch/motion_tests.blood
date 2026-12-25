@@ -60,7 +60,7 @@ test "the mark slides, turns round where it is, and is at once in another list" 
 }
 
 test "whatever is chosen and whenever, the mark stays on the list and comes to rest on its row" {
-    verify.property(seed: 5, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
         let m = moving(if t.pick(2) == 0 { .EaseOut } else { .Spring }, t.pick(300).to_u32() + 1, 1.0)
         let (rows, high, now) = (t.pick(12).to_i64() + 1, t.pick(60).to_i64() + 1, t.pick(1000) * MS)
         m.come(now)
@@ -76,5 +76,5 @@ test "whatever is chosen and whenever, the mark stays on the list and comes to r
             }
         }
         true
-    }
+    }) == ""
 }

@@ -3,7 +3,7 @@ namespace scootlaunch.cards
 priv fn window(id: u64, app: str, title: str) -> ipc.SwitcherWindow { ipc.SwitcherWindow { id, app_id: app.clone(), title: title.clone(), output: 0, workspace: 0, columns: 1 } }
 
 test "whatever scoot tells, what is shown is what it last said" {
-    verify.property(seed: 31, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 4000) { mut t =>
         let c = Cards {}
         // What scoot itself holds.
         let (cycle, shown) = (0u64, false)
@@ -33,7 +33,7 @@ test "whatever scoot tells, what is shown is what it last said" {
             if c.chosen != at { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "as many cards as there is room for, the chosen one among them and the row full" {

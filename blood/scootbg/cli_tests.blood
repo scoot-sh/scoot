@@ -42,11 +42,11 @@ test "the words mean what they say" {
 test "no words break it" {
     let pool = ["set", "clear", "query", "daemon", "apply-config", "check-image", "sample-image", "--output", "--workspace", "--mode", "fit", "--fill", "#112233", "#12", "--transition", "wipe", "--every", "1m", "/tmp", "http://h/x", "--sha256", "--profile", "{}", "--help", "--json", "--shuffle", "--no-animate", "--max", "9", "--", "--angle", "nan", "é", "--glow"]
     provide { std.sys.Host, std.os.Libc } {
-        verify.property(seed: 91, trials: 5000) { mut t =>
+        assert prove.flaw(verify.check(seed: 91, trials: 5000) { mut t =>
             let line = ""
             for _ in 0..t.pick(7) { line.push(" ${pool[t.pick(pool.len())]}") }
             asked(line) != "no: "
-        }
+        }) == ""
     }
 }
 

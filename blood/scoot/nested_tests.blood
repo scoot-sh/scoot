@@ -68,15 +68,7 @@ impl verify.Named<Word> for Talk {
 }
 
 test "the window becomes what the host said last, whatever it said between" {
-    let found = verify.spec<Talk, Told, Word>(Talk {}).try_explore(name: "window")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 76
+    assert prove.walked(prove.walk<Talk, Told, Word>(Talk {})) == "76 states"
 }
 
 test "sizes no output can have are not taken" {

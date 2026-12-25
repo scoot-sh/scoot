@@ -18,7 +18,7 @@ test "a shadow is half as strong on its edge, gone a blur outside, full a blur i
 }
 
 test "a shadow is the same painted whole, in strips or in bands" {
-    verify.property(seed: 21, trials: 60) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 60) { mut t =>
         let (lo, top) = (t.pick(30).to_i64(), t.pick(30).to_i64())
         let c = box(lo, lo + t.uint_span(1, 60).to_i64(), top, top + t.uint_span(1, 40).to_i64(), t.pick(20).to_i64())
         let cast = Cast { down: t.pick(21).to_i64() - 10, blur: t.pick(20).to_i64(), alpha: t.pick(256).to_u32() }
@@ -32,7 +32,7 @@ test "a shadow is the same painted whole, in strips or in bands" {
         shadow(mut part, box(c.x.lo, c.x.hi, c.y.lo - from, c.y.hi - from, c.radius), cast, RED)
         for y in from..80i64 { for x in left..90i64 { if part.pixel(x, y - from) != whole.pixel(x, y) { return false } } }
         true
-    }
+    }) == ""
 }
 
 test "a shadow stays off what its card covers whole" {
@@ -109,7 +109,7 @@ test "a warm ground takes no memory" {
 }
 
 test "a card and its line are what each of their pixels says" {
-    verify.property(seed: 33, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 33, trials: 400) { mut t =>
         // On what was there: one color, stripes, or a pixel here and there.
         let under = scootkit.tile.Tile.new()
         let left = t.pick(20).to_i64()
@@ -132,5 +132,5 @@ test "a card and its line are what each of their pixels says" {
             for y in 0..50i64 { for x in left..70 { if c.covers(x, y) > hole.covers(x, y) { slow.blend(x, y, share(c.covers(x, y) - hole.covers(x, y), strong), WHITE) } } }
         }
         fast.pixels == slow.pixels
-    }
+    }) == ""
 }

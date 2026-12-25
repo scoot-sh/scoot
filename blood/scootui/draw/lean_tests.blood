@@ -54,3 +54,14 @@ test "of several fonts in one file it is the first" {
         }?
     }
 }
+
+test "learning a few hundred letters does not move what the font has" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let f = scootui.draw.font.File.lean(scootui.test_fonts.dejavu())?
+        let (at, len) = (scootkit.sys.address_of(f.data), f.data.len())
+        // What comes after it in the heap, so that it could not grow where it is.
+        let next = Vec.zeroed_u8(100_000)
+        for id in 36..336u64 { f.fetch(id) }
+        assert f.data.len() > len + 16_000 && scootkit.sys.address_of(f.data) == at && next.len() == 100_000
+    }
+}

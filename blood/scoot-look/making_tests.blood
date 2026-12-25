@@ -19,7 +19,7 @@ priv fn scene(mut t: std.Tape, colors: u64, noise: u64) -> Picture {
 }
 
 test "any picture makes a look that can be read, dark or light" {
-    verify.property(seed: 11, trials: 250) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 250) { mut t =>
         let colors = 1 + t.pick(9)
         let noise = t.pick(20)
         let p = scene(mut t, colors, noise)
@@ -31,7 +31,7 @@ test "any picture makes a look that can be read, dark or light" {
             if proof_read(d.toml(Making { name: "mine", source: "p.png" }, none), none) is .Err(_) { return false }
         }
         true
-    }
+    }) == ""
 }
 
 priv fn Rgb.contrast_with(a: Rgb, b: Rgb) -> f64 { contrast(a, b) }
@@ -108,12 +108,12 @@ test "a quoted name is read as YAML reads it, and a long one is refused" {
 }
 
 test "damage to a scheme never gives a look that is not one" {
-    verify.property(seed: 6, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 1500) { mut t =>
         try {
             let text = import_base16(bent(mut t, SCHEME), ImportAs { name: "", extends: "", stem: "s" })?
             read(std.bytes.of_str(text)) is .Ok(_)
         } catch { Bad { why, .. } => why != "" }
-    }
+    }) == ""
 }
 
 test "a name is made of what a name may hold" {

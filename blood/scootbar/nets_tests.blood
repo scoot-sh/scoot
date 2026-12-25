@@ -421,7 +421,7 @@ priv fn truth(r: [Real]) -> str {
 }
 
 test "whatever happens to links, it says what is so" {
-    verify.property(seed: 41, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 41, trials: 1500) { mut t =>
         let real: [Real; 3] = [Real {}; 3]
         let n = Nets {}
         for _ in 0..t.uint_span(1, 30) {
@@ -460,11 +460,11 @@ test "whatever happens to links, it says what is so" {
             if says != truth(real) { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "a flood of damaged messages is taken in without harm" {
-    verify.property(seed: 43, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 43, trials: 3000) { mut t =>
         let n = wifi()
         let out: Vec<u8> = []
         for _ in 0..t.uint_span(1, 12) {
@@ -485,7 +485,7 @@ test "a flood of damaged messages is taken in without harm" {
             if n.shown() is .Some(i) && i >= n.faces.len() { return false }
         }
         n.faces.len() <= MAX_FACES && n.heard.len() <= MAX_HEARD && n.wifi.waiting.len() <= MAX_FACES * 3 + 1
-    }
+    }) == ""
 }
 
 test "questions are those the kernel understands" {

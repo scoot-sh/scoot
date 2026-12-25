@@ -202,25 +202,18 @@ impl verify.Named<Act> for Desk {
     fn action_name(_m: Desk, a: Act) -> str { "${a}" }
 }
 
-priv fn assert_right(m: Desk, states: u64) needs { std.r#test.Asserts } {
-    let found = verify.spec<Desk, World, Act>(m.clone()).try_explore(name: "lock")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    if found.space.states_len() != states { std.r#test.fail_msg("${found.space.states_len()} states") }
+/// What walking through every state found.
+priv fn walked(m: Desk) -> str {
+    prove.walked(prove.walk<Desk, World, Act>(m))
 }
 
-test "every order of keys, answers, deaths and time: only a yes opens it" { assert_right(Desk { outputs: false }, 806) }
+test "every order of keys, answers, deaths and time: only a yes opens it" { assert walked(Desk { outputs: false }) == "806 states" }
 
-test "outputs that come and go change nothing of that" { assert_right(Desk { outputs: true }, 429) }
+test "outputs that come and go change nothing of that" { assert walked(Desk { outputs: true }) == "429 states" }
 
 /// The same with real durations and many wrong answers, at random.
 test "long evenings of guessing" {
-    verify.property(seed: 77, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 77, trials: 3000) { mut t =>
         let l = Lock {}
         let now = START
         let _ = l.step(.Granted, now)
@@ -254,7 +247,7 @@ test "long evenings of guessing" {
             if l.next(now) is .Some(at) { if at < now && !(l.idle == .Some(at)) { return false } }
         }
         true
-    }
+    }) == ""
 }
 
 priv fn at(ms: u64) -> u64 { START + ms * 1_000_000 }

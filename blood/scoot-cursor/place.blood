@@ -56,7 +56,7 @@ fn edges(art: Art, across: bool, ends: bool) -> Vec<f64> {
         }
     }
     if ends && lo <= hi { out.push(lo); out.push(hi) }
-    std.slice.sort_f64(mut out)
+    out.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
     let kept: Vec<f64> = []
     for u in out { if kept.len() == 0 || (u - kept[kept.len() - 1]).abs() >= NEAR { kept.push(u) } }
     kept

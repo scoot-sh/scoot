@@ -62,7 +62,7 @@ impl verify.Model<Scene, Event> for All {
     }
 }
 
-test "whatever happens to the X server, there is one at most and none is waited for without end" { let _ = verify.spec<All, Scene, Event>(All {}).explore(name: "xlife", max_states: .Some(200_000)) }
+test "whatever happens to the X server, there is one at most and none is waited for without end" { assert prove.counted(prove.walk<All, Scene, Event>(All {})) == "473 states" }
 
 test "one that lasted is started again however often it dies" {
     let l = Life { phase: .Asleep }

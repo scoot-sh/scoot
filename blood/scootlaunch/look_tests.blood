@@ -23,11 +23,11 @@ test "a value that will not do is told of, and the rest counts" {
 
 test "damage is no more than notes" {
     let good = std.bytes.of_str("font = \"Inter\"\nradius = 3\nopacity = 0.5\n[colors]\nfocus = \"#070707\"\n[icons]\ntheme = \"x\"\n")
-    verify.property(seed: 3, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 20_000) { mut t =>
         let b: Vec<u8> = []
         b.push_bytes(good)
         for _ in 0..t.pick(4) + 1 { let at = t.pick(b.len()); b[at] = t.pick(256).to_u8() }
         let l = parse(b[..t.pick(b.len() + 1)])
         l.look.radius >= 0 && l.look.radius <= 64 && l.look.opacity >= 0.0 && l.look.opacity <= 1.0
-    }
+    }) == ""
 }

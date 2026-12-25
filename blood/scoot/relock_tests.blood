@@ -121,14 +121,7 @@ impl verify.Model<Siege, Act> for Order {
 impl verify.Named<Act> for Order { fn action_name(_m: Order, a: Act) -> str { "${a}" } }
 
 test "whatever failed before, a locker that works gets the session, and nothing else opens it" {
-    let found = verify.spec<Order, Siege, Act>(Order {}).try_explore(name: "relock", max_states: .Some(900_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1000
+    assert prove.walked(prove.walk<Order, Siege, Act>(Order {})) == "95687 states"
 }
 
 test "it is tried at once, then less and less often, and a key asks for one now" {

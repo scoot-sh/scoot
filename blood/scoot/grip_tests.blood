@@ -82,12 +82,5 @@ priv fn rank(w: What) -> u32 { match w { .Key(k) => k, .Button(b) => 100 + b } }
 impl verify.Named<Act> for Hands { fn action_name(_m: Hands, a: Act) -> str { "${a}" } }
 
 test "a thing is down as long as somebody holds it, and clients are told once" {
-    let found = verify.spec<Hands, Desk, Act>(Hands {}).try_explore(name: "grips", max_states: .Some(400_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1000
+    assert prove.walked(prove.walk<Hands, Desk, Act>(Hands {})) == "109601 states"
 }

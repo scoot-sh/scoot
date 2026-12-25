@@ -35,7 +35,7 @@ const SIDES: [scootui.draw.look.Side; 3] = [.Left, .Right, .Center]
 
 // The parts of the card are painted apart from one another.
 test "whatever the size, all is on the screen and the card's parts never overlap" {
-    verify.property(seed: 2, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 2, trials: 3000) { mut t =>
         let scale = t.uint_span(1, 4).to_i64()
         let (w, h) = (t.uint_span(320, 2600).to_i64() * scale, t.uint_span(480, 1700).to_i64() * scale)
         let p = scootui.draw.place.Place.new(w, h, scale, SIDES[t.pick(3)])
@@ -44,7 +44,7 @@ test "whatever the size, all is on the screen and the card's parts never overlap
         let c = p.card
         let (person, reach, row) = (c.person.clip(w, h), c.reach.clip(w, h), c.message.rect.clip(w, h))
         person.meet(reach).is_empty() && reach.meet(row).is_empty() && person.meet(row).is_empty() && c.rect.union(person).union(reach).union(row) == c.rect && screen.union(p.clock) == screen && screen.union(c.rect) == screen && p.clock.union(p.time_ink()) == p.clock
-    }
+    }) == ""
 }
 
 fn side(w: i64, h: i64, s: scootui.draw.look.Side) -> scootui.draw.look.Side { scootui.draw.place.Place.new(w, h, 1, s).side }
