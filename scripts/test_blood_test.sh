@@ -93,9 +93,16 @@ if [ -r /proc/self/environ ]; then
     run=$!
     for _ in $(seq 600); do [ "$(turning)" = 0 ] || break; sleep 0.1; done
     [ "$(turning)" != 0 ] || { bad=1; echo "FAILED: the test for ever never began"; }
+    at=$(grep -hszoE "^TMPDIR=$dir/[^/]*/" /proc/[0-9]*/environ | tr '\0' '\n' | head -1 || true); at=${at#TMPDIR="$dir"/}
+    # At seven letters, a test with a socket failed in one run of four: its path was too long.
+    if [ ${#at} -le 4 ]; then echo "ok: the folder of the tests is short"; else bad=1; echo "FAILED: the folder of the tests is $at"; fi
+    # Another's folder, whose name begins as this one's.
+    env -i TMPDIR="$dir/${at%/}x" "$(command -v sleep)" 60 &
+    other=$!
     kill $run
     wait $run || true
     left=$(turning)
+    if kill $other 2>/dev/null; then echo "ok: another's program is left alone"; else bad=1; echo "FAILED: another's program was ended"; fi
     if [ "$left" = 0 ]; then echo "ok: a run that is cut off leaves nothing"; else bad=1; echo "FAILED: a run that is cut off leaves $left running"; fi
 fi
 rm scoot/*.blood scootbar/*_tests.blood new/*_tests.blood
