@@ -80,7 +80,31 @@ test "every way to say a number, a line and a curve" {
         let got = drawn(program)
         assert got is .Drawn(b) && (b.width, b.height) == size || size.1 == 1 && got == .Blank
     }
+    // A width stands before the first numbers of all, and nowhere else.
+    assert drawn([140u8, 139, 139, 1, 239, 139, 21, 239, 6, 239, 7, 14]) is .Drawn(_) && drawn([139u8, 139, 1, 140, 239, 139, 21, 239, 6, 239, 7, 14]) == .Blank
     for program in [[14u8].to_vec(), [239u8, 139, 21, 239, 6].to_vec(), [239u8, 6, 14].to_vec(), [239u8, 139, 21, 2, 14].to_vec(), [139u8, 10, 14].to_vec(), [28u8, 1].to_vec(), [139u8, 139, 139, 139, 14].to_vec()] { assert drawn(program) == .Blank }
+}
+
+test "every way a dictionary says a number" {
+    for (dict, want) in [
+        ([139u8, 17].to_vec(), (0i64, 0i64)), ([32u8, 17].to_vec(), (0, -107)), ([246u8, 17].to_vec(), (0, 107)),
+        ([247u8, 0, 17].to_vec(), (0, 108)), ([250u8, 255, 17].to_vec(), (0, 1131)), ([251u8, 0, 17].to_vec(), (0, -108)), ([254u8, 255, 17].to_vec(), (0, -1131)),
+        ([28u8, 127, 255, 17].to_vec(), (0, 32767)), ([28u8, 128, 0, 17].to_vec(), (0, -32768)),
+        ([29u8, 127, 255, 255, 255, 17].to_vec(), (0, 2147483647)), ([29u8, 128, 0, 0, 0, 17].to_vec(), (0, -2147483648)),
+        // The last two count, and none of those before another operator.
+        ([140u8, 141, 17].to_vec(), (1, 2)), ([140u8, 141, 142, 17].to_vec(), (2, 3)), ([140u8, 141, 16, 17].to_vec(), (0, 0)), ([140u8, 141, 16, 142, 17].to_vec(), (0, 3)),
+        // An operator of two bytes is another than either.
+        ([140u8, 12, 17, 141, 17].to_vec(), (0, 2)),
+        // A broken number ends in either half of a byte, and is taken for nothing.
+        ([140u8, 30, 0x12, 0x3f, 17].to_vec(), (1, 0)), ([140u8, 30, 0x1a, 0xf1, 17].to_vec(), (1, 0)), ([140u8, 30, 0xff, 141, 17].to_vec(), (0, 2)),
+    ] { assert said(dict, 17) == .Some(want) }
+    assert said([140u8, 141, 12, 36], 1236) == .Some((1, 2)) && said([140u8, 12, 36, 142, 17], 17) == .Some((0, 3))
+    for dict in [Vec.zeroed_u8(0), [140u8].to_vec(), [12u8].to_vec(), [28u8, 1].to_vec(), [29u8, 1, 2, 3].to_vec(), [247u8].to_vec(), [30u8, 0x11].to_vec(), [140u8, 18].to_vec()] { assert said(dict, 17) is .None }
+}
+
+test "a program is as long as 65,535 bytes" {
+    let c = Cff { glyphs: List { at: 0, count: 1, size: 3, body: 9, end: 0 }, global: NO_LIST }
+    for (told, want) in [([0u8, 0, 1, 1, 0, 0].to_vec(), (10u64, 65535u64)), ([0u8, 0, 1, 1, 0, 1].to_vec(), (0, 0)), ([0u8, 0, 2, 0, 0, 3].to_vec(), (11, 1)), ([0u8, 0, 2, 0, 0, 2].to_vec(), (0, 0)), ([0u8, 0, 0, 0, 0, 2].to_vec(), (0, 0)), ([0u8, 0, 1, 0, 0].to_vec(), (0, 0))] { assert c.span(told) == want }
 }
 
 test "a program that never gets anywhere is given up, and is no blank" {

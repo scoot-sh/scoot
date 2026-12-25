@@ -38,6 +38,34 @@ test "values are read with what their entities stand for" {
     assert d.get(0, .Stroke) is .None
 }
 
+test "names begin with every letter, and end where they end" {
+    for t in ["<svg Zoom='1'/>", "<svg Az='1'/>", "<svg z='1'/>", "<svg a-Z.9='1'/>", "<svg _='1' \u{e9}='1'/>"] { assert why(t) == "" }
+    for t in ["<svg 9='1'/>", "<svg -a='1'/>", "<svg [='1'/>"] { assert why(t) == "a name is missing" }
+}
+
+test "names are put in order, a shorter one before what goes on from it" {
+    let t = b"abxxxa zab"
+    let (long, short, same) = (Span { at: 0, end: 2 }, Span { at: 5, end: 6 }, Span { at: 8, end: 10 })
+    assert order(t, long, short) == .Greater && order(t, short, long) == .Less && order(t, long, same) == .Equal
+}
+
+test "an end is found though it begins like what is before it" {
+    assert seek(b"--->", 0, 4, b"-->")? == 1 && seek(b"]]]]>x", 0, 6, b"]]>")? == 2
+    assert (try seek(b"--->", 0, 3, b"-->")).ok() is .None
+    assert why("<svg><!-- a ---></svg>") == ""
+}
+
+test "a value written anew is paid for with twice its length" {
+    let d = read(std.bytes.of_str("<svg id='&lt;b'/>"))?
+    let from = Span { at: 9, end: 14 }
+    assert d.of(from).eq(b"&lt;b")
+    let cost = Budget.make(1000, 10)
+    let anew = d.decode(from, mut cost)?
+    assert d.of(anew).eq(b"<b") && cost.held() == 10
+    let little = Budget.make(1000, 9)
+    assert (try d.decode(from, mut little)).ok() is .None
+}
+
 test "a link counts whatever its namespace is called, a plain one first" {
     for t in ["<svg href='#a'/>", "<svg xlink:href='#a'/>", "<svg q:href='#a'/>", "<svg xlink:href='#b' href='#a'/>", "<svg href='#a' xlink:href='#b'/>"] {
         let d = read(std.bytes.of_str(t))?

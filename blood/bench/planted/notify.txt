@@ -518,3 +518,8 @@ s.refused = s.turned_away > AGAIN || s.sh.outputs.len() == 0
 ====
 s.refused = true
 >>>>
+
+<<<< scootnotify/screen.blood  # clicks not given back
+    s.retake = true
+====
+>>>>

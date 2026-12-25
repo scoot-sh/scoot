@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --part "$PART/8" --jobs 2 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages

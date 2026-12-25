@@ -201,6 +201,9 @@ test "a glyph too large to fetch keeps nothing, and its parts can still be had" 
             let glyphs = after_none([simple(4), simple(5), times(2, MAX_PARTS + 1), move long, times(8, 1), simple(16_000), simple(16_000)])
             for i in 0..MAX_DEPTH { glyphs.push(made_of([2, 9 + i])) }
             glyphs.push(simple(3))
+            // As many parts as there may be.
+            let most = glyphs.len()
+            glyphs.push(times(2, MAX_PARTS))
             std.sys.Fs.write_atomic(path, font(glyphs, 0))?
             // Only a file that stays as it is gives its outlines one by one.
             let f = scootui.draw.font.File.parse(std.sys.Fs.read(path)?.view_of().to_vec())?
@@ -214,6 +217,11 @@ test "a glyph too large to fetch keeps nothing, and its parts can still be had" 
             }
             f.fetch(2)
             assert f.data.len() > had && allows(f, 2)
+            // As deep as it may be, down to the last part.
+            f.fetch(9)
+            assert allows(f, 9) && f.outline(9).len > 0 && f.outline(most - 1).len > 0
+            f.fetch(most)
+            assert allows(f, most) && f.outline(most).len > 0
             f.close()
         }?
     }
