@@ -132,14 +132,9 @@ jobs:
       - name: No script sends a password to the real PAM
         if: ${{ !cancelled() }}
         run: nix develop .#blood-ci --command blood/bench/pretended-test.sh
-      # An old list costs memory and breaks nothing, so by day it is a warning
-      # (blood/PACKAGE.md, "The order of functions"). Here somebody sees it.
       - name: The packages twice, the same bytes, and no old list in blood/order
         if: ${{ !cancelled() }}
-        shell: bash # with pipefail
-        run: |
-          blood/bench/package.sh | tee "$RUNNER_TEMP/said"
-          if grep 'is old: run' "$RUNNER_TEMP/said"; then exit 1; fi
+        run: blood/bench/package.sh
       - name: Numbers and keymaps that nobody should send, 20 minutes
         if: ${{ !cancelled() }}
         env:

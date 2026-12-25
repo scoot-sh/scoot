@@ -262,6 +262,7 @@ struct Stage {
     link: scootbar.link.Link
     c: Compositor
     text: scootbar.letters.Letters
+    tile: scootkit.tile.Tile
     order: Order
 }
 
@@ -296,7 +297,7 @@ fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys
     // A shipped look by its name, or the lines of one.
     let config = scootbar.config.parse(std.bytes.of_str(if look != "" && !look.contains("[") { scootui.test_looks.at(look)?.bar(scoot_look.Inputs {}) } else { "left = ['clock']\n[clock]\nformat = 'x'\n${look}" }))?
     let order = Order { kind: .Menu, output: 9, layer, anchor: scootbar.region.Area { x: 10, y: 0, width: 40, height: 32 }, bottom: false, scale: 180, fine: true, letters: 14, dress: scootbar.sheet_paint.Dress.of(config.look, false) }
-    Stage { link, c, text, order }
+    Stage { link, c, text, tile: scootkit.tile.Tile.new(), order }
 }
 
 fn Stage.close(mut s: Stage) needs { std.os.Libc } {
