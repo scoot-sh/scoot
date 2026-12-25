@@ -324,6 +324,8 @@ pub fn World.popup_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_p
     let .Some(i) = w.popup_of(c, s) else { return }
     match r {
         .Destroy => {
+            // Under its number in xdg_wm_base, on what is left of the popup.
+            if w.popups.any({ x => x.client == c && x.parent == s }) { w.fail(c, w.clients[c].surfaces[s].xdg, scoot.xdg_wm_base.ERROR_NOT_THE_TOPMOST_POPUP, "a popup hangs off it still"); return }
             w.retire(c, id)
             let _ = w.popups.try_remove(i)
             w.clients[c].surfaces[s].shell = 0

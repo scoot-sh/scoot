@@ -368,7 +368,8 @@ pub fn World.get_subsurface(mut w: World, c: u32, factory: u32, id: u32, s: u32,
         w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_SURFACE, "the surface has a role")
         return
     }
-    let depth: u64 = 1
+    // Its own level: a window's subsurface is on the first.
+    let depth: u64 = 0
     let at = parent
     while at != NONE {
         if at == s { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT, "a surface cannot be its own parent"); return }

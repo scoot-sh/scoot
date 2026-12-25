@@ -46,6 +46,14 @@ pub struct Handle {
     pub stamp: u64 = 0
 }
 
+/// Whether client `c` may have one more list of workspaces, windows or
+/// outputs. All kinds count together, as each list costs an object for every
+/// thing on it. One too many is told that it is over; the client lives on, as
+/// a bar does without its window titles.
+fn World.has_list_left(w: World, c: u32) -> bool {
+    w.clients[c].boards.len() + w.clients[c].chiefs.len() + w.clients[c].watches.count({ x => !x.stopped }) < MAX_LISTENERS
+}
+
 pub fn World.tell_lists(mut w: World) {
     for c in 0..w.clients.len() {
         if !w.clients[c].live || w.clients[c].failed { continue }
@@ -57,7 +65,13 @@ pub fn World.tell_lists(mut w: World) {
 // Workspaces.
 
 pub fn World.open_board(mut w: World, c: u32, id: u32) {
-    if w.clients[c].boards.len() >= MAX_LISTENERS { w.full(c, "workspace managers"); return }
+    if !w.has_list_left(c) {
+        let to = w.to(c, id)
+        scoot.ext_workspace_manager_v1.send_done(mut w.clients[c].out, to)
+        scoot.ext_workspace_manager_v1.send_finished(mut w.clients[c].out, to)
+        w.retire(c, id)
+        return
+    }
     w.clients[c].boards.push(Board { manager: id })
     tell_board(mut w, c, w.clients[c].boards.len() - 1)
 }
@@ -232,7 +246,14 @@ pub fn World.workspace_request(mut w: World, c: u32, id: u32, r: scoot.ext_works
 // Windows.
 
 pub fn World.open_watch(mut w: World, c: u32, id: u32, acts: bool) {
-    if w.clients[c].watches.len() >= MAX_LISTENERS { w.full(c, "window lists"); return }
+    // Those that are over still tell of the windows they knew.
+    if w.clients[c].watches.len() >= MAX_LISTENERS * MAX_LISTENERS { w.full(c, "window lists"); return }
+    if !w.has_list_left(c) {
+        let to = w.to(c, id)
+        // The plain list is the client's to destroy.
+        if acts { scoot.zwlr_foreign_toplevel_manager_v1.send_finished(mut w.clients[c].out, to); w.retire(c, id) } else { scoot.ext_foreign_toplevel_list_v1.send_finished(mut w.clients[c].out, to) }
+        return
+    }
     w.clients[c].watches.push(Watch { manager: id, acts })
     tell_watch(mut w, c, w.clients[c].watches.len() - 1)
 }

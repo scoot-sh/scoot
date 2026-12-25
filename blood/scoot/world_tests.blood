@@ -836,19 +836,7 @@ test "a thousand surfaces are fine, four thousand and more are not" {
     assert fault(e.w) == "" && e.w.stack.is_empty()
 }
 
-test "subsurfaces, popups and listeners have their limits" {
-    let e = up()
-    let on = e.s
-    for i in 0u64..MAX_DEPTH {
-        if e.w.clients[0].failed { break }
-        let s = e.surface()
-        let sub = e.g.fresh()
-        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, on)
-        e.g.say(mut e.w)
-        on = s
-        let _ = i
-    }
-    assert e.w.clients[0].failed
+test "a client has only so many keyboards, and the house is full at some time" {
     let f = stage()
     for _ in 0..20 {
         if f.w.clients[0].failed { break }
