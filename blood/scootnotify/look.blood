@@ -124,12 +124,18 @@ pub fn read_look(dir: str) -> Option<Dressed> needs { std.sys.Fs } fails { Unrea
         .Absent | .Dangling => .None
         .Broken { why } => fail Unread { why: if why.starts_with("cannot read ") { why.clone() } else { "${path} ${why}" } }
         .Ready { settings, notes } => {
-            let d = Dressed { look: Look {} }
+            let d = Dressed { look: look_of(settings) }
             for n in notes { d.notes.push("${path}: ${n}") }
-            for s in settings { d.look.set(s) }
             .Some(d)
         }
     }
+}
+
+/// The look that these settings make, before it is settled.
+pub fn look_of(settings: [scoot_look.Setting]) -> Look {
+    let l = Look {}
+    for s in settings { l.set(s) }
+    l
 }
 
 /// The look that settings ask for, the user's own keys at `path` over it. At the

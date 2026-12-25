@@ -20,8 +20,9 @@ or no test ran.
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
+| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, this as many as you like. It prints the number of one that fails, and `STORM=NUMBER` plays it again |
 
-CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh` and `hostile/run.sh` take minutes:
+CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
     blood/bench/walks.sh
     blood/bench/hostile/run.sh BIN                     # everything
