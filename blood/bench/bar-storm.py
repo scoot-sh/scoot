@@ -24,7 +24,7 @@ os.environ.setdefault("LOOKS", HERE + "/../../looks")
 if "SCOOT_TEST_FONTS" in os.environ:
     os.environ.setdefault("FONT", os.environ["SCOOT_TEST_FONTS"] + "/dejavu/DejaVuSans.ttf")
 os.environ.update(WEAR=SCOOT, SCREEN="--outputs 2")
-sys.argv = ["popups.py", OUT, "", BAR, SCOOT]
+sys.argv = ["popups.py", OUT, BAR, BAR, SCOOT]
 import popups
 from bus_scenes import KEEPER, PLAYER, MP, WATCHER, HERE as ITEM_AT, player, track
 from fakebus import V
