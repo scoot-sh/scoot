@@ -292,3 +292,32 @@ test "a bar looks as it always did" {
         assert marks == " 16057632198801856175 3052755663302876201 16841199235008792554 6826361737650773046 1915355901262576979 17643482527821327247"
     }
 }
+
+test "two buffers painted at once get the same picture, and all of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        for look in LOOKS {
+            let s = stage(look)?
+            whole(mut s)
+            let size = (400 * (s.screen.device_height + s.screen.room.top + s.screen.room.bottom) * 4).to_u64()
+            let files: Vec<std.os.Fd> = []
+            for _ in 0..3 { files.push(scootkit.sys.memfd(size)?) }
+            let maps: Vec<scootkit.sys.Shared> = []
+            for f in files { maps.push(scootkit.sys.Shared.map(f.borrow().raw_fd(), size)?) }
+            let all = scootkit.tile.Span { lo: 0, hi: 400 }
+            for to in [maps[0..2], maps[2..3]] {
+                s.painter.paint(s.screen, all, to, mut s.mods, s.config)
+                s.painter.surround(s.screen, all, to, s.config.look)
+            }
+            let seen: Vec<Vec<u8>> = []
+            for f in files {
+                let one = Vec.zeroed_u8(size)
+                assert (std.os.Libc.pread(f.borrow().raw_fd(), mut one, 0) ?? 0) == size.to_i64()
+                seen.push(move one)
+            }
+            assert seen[0] == seen[2] && seen[1] == seen[2] && seen[2].any({ b => b != 0 })
+            for m in maps { m.unmap() }
+            while files.try_pop() is .Some(f) { std.os.close_quiet(move f) }
+            s.shared.unmap()
+        }
+    }
+}

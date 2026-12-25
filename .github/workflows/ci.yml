@@ -4418,7 +4418,7 @@ jobs:
         run: |
           python3 blood/bench/names.py
           python3 blood/bench/plants --check
-          python3 blood/bench/numbers.py
+          python3 blood/bench/outside-numbers.py
           bash blood/bench/numbers-test.sh
           python3 scripts/test_update_blood.py
           blood/bench/version.sh

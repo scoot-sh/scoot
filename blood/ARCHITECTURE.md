@@ -163,7 +163,7 @@ bring. It says at its end which it never got taken: chance aside, what a tablet'
 touch, which we refuse, and the timelines of a GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in
 `number-storm.py --x`.
 
-**`bench/numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
+**`bench/outside-numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
 unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a
 number that nothing compared, and rows of a part that may be empty. What holds all the same says so in a mark, `// Bounded: why`,
 on its line or above its function; a mark that is for nothing is refused too. It is no proof. Of the 84 functions in which the
