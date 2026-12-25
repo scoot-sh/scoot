@@ -41,7 +41,7 @@ std.num.clamp(x, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32()
 
 <<<< scoot/travel.blood
     restack(mut w)
-    let _ = refocus_pointer(mut w)
+    let _ = refocus_pointer(mut w, false)
 ====
     restack(mut w)
 >>>>
@@ -198,4 +198,10 @@ pub fn is_passing(code: i32) -> bool {
         if at == from { return true }
 ====
         if pid == from { return true }
+>>>>
+
+<<<< scoot/berth.blood
+    if !s.gauge.is_short() && s.desk.admit() { s.gauge.opened(); return }
+====
+    if !s.gauge.is_short() { s.desk.accept(false); s.gauge.opened(); return }
 >>>>

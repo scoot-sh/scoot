@@ -18,7 +18,9 @@ top = tempfile.mkdtemp(prefix="blood-order-")
 def part(name, end, *argv):
     """A bench's own scenes, without its rounds."""
     file = HERE + "/" + name; space = {"__file__": file, "__name__": name}; kept, sys.argv = sys.argv, [name, RUST, top, "1", *argv]
-    try: exec(compile(open(file).read().split(end)[0], file, "exec"), space)
+    scenes, found, _ = open(file).read().partition(end)
+    if not found: sys.exit("%s has no \"%s\", where its rounds begin" % (name, end))
+    try: exec(compile(scenes, file, "exec"), space)
     finally: sys.argv = kept
     return space
 def wrap(name):
@@ -32,7 +34,7 @@ def wrap(name):
     return names
 try:
     subprocess.run(["cc", "-O2", "-o", top + "/order", HERE + "/order.c"], check=True)
-    speed, parts = part("speed.py", "ALL = collections"), part("memory-parts.py", "seen = {}")
+    speed, parts = part("speed.py", "ALL = collections"), part("memory-parts.py", "save = os.environ")
     speed["OTHER"].clear(); speed["PICTURES"] = top; speed["png"](top + "/1.png", 7); speed["png"](top + "/2.png", 5)
     def quiet(scene, desk):
         w = parts["World"](desk)

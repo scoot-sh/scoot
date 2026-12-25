@@ -10,6 +10,7 @@ import glob, os, re, resource, shutil, struct, subprocess, sys, tempfile, time
 
 if len(sys.argv) not in (2, 4): sys.exit(__doc__)
 PROBE = os.path.realpath(sys.argv[1]); LOCK, SCOOT = [os.path.realpath(p) for p in sys.argv[2:]] or (None, None)
+if LOCK and subprocess.run([os.path.dirname(os.path.realpath(__file__)) + "/pretended.sh", LOCK]).returncode: sys.exit(9)
 
 def simple(points=3, reach=900):
     # On the curve, to and fro.

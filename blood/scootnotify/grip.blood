@@ -39,7 +39,11 @@ priv struct Press {
 }
 
 pub struct Grip {
+    /// Where a press lands.
     pub at: Option<(i64, i64)> = .None
+    /// A hand moved it there, or a finger is there: cards light up, wait and fan
+    /// out. One that came to a pointer at rest does not, and has its time.
+    pub hovers: bool = false
     priv x: f64 = 0.0
     priv press: Option<Press> = .None
 }
@@ -76,12 +80,20 @@ pub fn Grip.over(g: Grip, s: Stack, m: Moves, now: u64) -> Hit {
         }
         return .Card { id: c.id, part }
     }
-    if !m.active() && s.pill is .Some(p) { if on(p.rect, x, y) { return .Pill } }
+    if !m.active() && s.pill is .Some(p) { if on(p.rect, x, y - m.shift(s.height)) { return .Pill } }
     .Nothing
+}
+
+/// The stack came to where it rests, at `x`, `y`.
+pub fn Grip.came(mut g: Grip, x: f64, y: f64) {
+    g.leave()
+    g.at = .Some((x.floor().to_i64(), y.floor().to_i64()))
+    g.x = x
 }
 
 /// It is at `x`, `y`. While the cards move nothing is pulled.
 pub fn Grip.move_to(mut g: Grip, x: f64, y: f64, time: u32, moving: bool) {
+    g.hovers = true
     g.at = .Some((x.floor().to_i64(), y.floor().to_i64()))
     g.x = x
     if std.mem.take(mut g.press) is .Some(p) {
@@ -98,6 +110,7 @@ pub fn Grip.slide(mut g: Grip, by: i64) { if g.at is .Some((x, y)) { g.at = .Som
 
 pub fn Grip.leave(mut g: Grip) {
     g.at = .None
+    g.hovers = false
     g.press = .None
 }
 

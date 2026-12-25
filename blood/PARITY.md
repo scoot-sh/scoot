@@ -36,7 +36,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
 
-A run on a real x86-64 machine, and a CI job for the packages of `DISTRO.md`: `GAPS.md`, P7.
+A run on a real x86-64 machine with a screen: `GAPS.md`.
 
 **Pages that are wrong for both**: a click opens the bar's looks popup only with a binding
 (`modules.md`); `scootbar msg set` checks the length of a bare text only; `scootnotify` draws no links in the
@@ -88,6 +88,7 @@ an option or a word.
 | #1427 test: a window at rest stays asleep when the clock is set | no such fault; the check was missing | `bench/idle.py` |
 | #1428 test: where a timed preview looks at its mark | the check was missing | `scootctl/looks/swap_tests.blood` "a trial that begins while an older one waits to end stays on", "a trial whose end cannot be started takes only its own mark away" |
 | #1429 test: an X window before its first buffer | no such fault; the check was missing | `scoot/xwindow_tests.blood` "an X window with a surface and nothing drawn on it is neither seen nor clicked" |
+| #1430, still open (fbf154c13), the apps' half: what comes to a pointer at rest is not pointed at | came with `enter` before, as in Rust; now from the first motion on. Cards that a hand is on keep the height and the pixel under it when others go, so their time does not run on; a press lands with or without a motion | `scootnotify/hover_tests.blood`, both edges, list and deck, with motion and without; `scootui/seat_tests.blood`; `scootbar/tip_tests.blood`, `pointer_tests.blood`; `scoot-greet/controls_tests.blood`; `bench/at-rest.py` plays bar, cards and launcher |
 
 Found on the way, seen live: `scootctl look` took a link for no file at all. NixOS puts links in the config
 folders, so there the declared look, its claims and the wiring went unseen. Fixed:
@@ -199,6 +200,7 @@ folders, so there the declared look, its claims and the wiring went unseen. Fixe
 | protocols: Input methods | scoot/ime.blood | scoot/ime_tests.blood "text goes from the input method to the text input that is on"; scoot/ime_tests.blood "a grab takes the keys, and each goes up where it went down"; scoot/ime_tests.blood "its popup lies under the line, or over it, and always on the output" (on the lock screen: refused on purpose) |
 | protocols: Output scaling | scoot/outputs.blood (tell_scale, describe) | scoot/world_tests.blood "a fractional scale is told in 120ths, and rounded up for the rest"; scoot/world_tests.blood "a surface hears the scale when it is made and when the whole number changes"; scoot/reload_tests.blood "a scale from the socket lasts until the file is read again" |
 | protocols: Single-pixel buffers | scoot/buffer.blood | scoot/wishes_tests.blood "one color comes to the same in every depth"; bench/compositor_motion_scenes.py scene `one_color` |
+| protocols: The pointer follows what is on the screen (#1430) | scoot/seat.blood (refocus_pointer, catch_up_pointer, World.rest_at); scoot/stack.blood (World.settle); scoot/tether.blood (stays_confined) | scoot/rest_tests.blood, all; scoot/xwindow_tests.blood "a dialog or menu of X that comes to a resting pointer, or moves there, has the next press"; scoot/sync_tests.blood "a commit that was waited for takes the resting pointer along when it is there, not before"; bench/planted/rest.txt; bench/rest-cost.py |
 | protocols: Pointer scrolling | scoot/wheel.blood (roll); scoot/steps.blood | scoot/world_tests.blood "a wheel's frame reaches each pointer in the words of its version"; scoot/steps_tests.blood "clicks and small turns come to the same number of steps" |
 | protocols: Relative pointer and pointer constraints | scoot/tether.blood | scoot/wishes_tests.blood "a held pointer stands where it is and still says where the hand went"; scoot/wishes_tests.blood "a hold for once ends when the pointer goes, one for good comes back with it"; bench/compositor_motion_scenes.py scene `tethers` |
 | protocols: Drawing tablets | scoot/tablet.blood | scoot/tablet_tests.blood "a pen comes, writes, is lifted and goes"; scoot/tablet_tests.blood "a pen that is on a window says how the pointer looks, with the right serial"; bench/seat-talk.py scene `pens` |

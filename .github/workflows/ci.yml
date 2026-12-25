@@ -375,7 +375,7 @@ jobs:
   #                                           and shellcheck).
   #   scripts/promo-packages               -> promo, and scoot: nix/promo.nix
   #                                           reads it in `nix flake check`.
-  #   packaging/scootgreet/*                 -> nothing here but repo-rules,
+  #   packaging/scootgreet/*                 -> blood-ship, and repo-rules,
   #                                           which runs on every change
   #                                           and tests the script filler
   #                                           the deb, rpm and Arch
@@ -387,6 +387,9 @@ jobs:
   #                                           container workflows own
   #                                           theirs. A deb-only change
   #                                           runs there and nowhere else.
+  #     but what Blood's packages bring     -> blood-ship: the services, the
+  #                                           portal and the desktop file,
+  #                                           and each system's *.toml.example
   #     except its Cargo.toml               -> scoot too, for the flake's
   #     read of its description, as scootbg's
   #   crates/scootbg-mem/                  -> scoot, scootbg, scootbar, scootlaunch,
@@ -422,8 +425,10 @@ jobs:
   # workflow that never starts leaves the check waiting forever. Every
   # output starts `true` and is only lowered by a successful diff, and the
   # jobs skip only on an explicit `false`, so a failed classification runs
-  # everything. Pushes to main, the nightly schedule and dispatches always
-  # run everything.
+  # everything. The nightly schedule and dispatches always run everything,
+  # and so do pushes to main, but for the programs in Blood: a push that
+  # changes nothing of theirs (against what main was before it) starts none
+  # of their jobs. The queue ran them for the change that did.
   changes:
     name: Changed paths
     runs-on: ubuntu-latest
@@ -464,6 +469,8 @@ jobs:
           # A merge-queue group can hold several PRs, so its head's first
           # parent is not the base: diff against the group's base instead.
           MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          # What main was before a push.
+          BEFORE: ${{ github.event.before }}
         run: |
           # An empty base skips the diff, so everything runs: a failed fetch in
           # the queue must never fall back to HEAD^1, which there is only the
@@ -474,6 +481,8 @@ jobs:
             base=HEAD^1
           elif [ "$EVENT" = merge_group ] && [ -n "$MQ_BASE" ] && git fetch --no-tags --depth=1 origin "$MQ_BASE"; then
             base=$MQ_BASE
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && git fetch --no-tags --depth=1 origin "$BEFORE"; then
+            base=$BEFORE
           fi
           scoot=true
           scoot_goldens=true
@@ -498,6 +507,10 @@ jobs:
           blood_ship=true
           if [ -n "$base" ] && changed=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$changed" ]; then
             printf 'Changed:\n%s\n' "$changed"
+            blood=false
+            blood_ship=false
+            # A push to main runs all else whatever it changed.
+            if [ "$EVENT" != push ]; then
             scoot=false
             scoot_goldens=false
             scootbg=false
@@ -517,8 +530,7 @@ jobs:
             promo=false
             nix_flake=false
             unsafe_gate_tests=false
-            blood=false
-            blood_ship=false
+            fi
             # Cargo.lock: the crates whose locked dependency graph holds a
             # changed package or anything it depends on (its new version
             # can ask other features of those; scripts/ci-lock-packages,
@@ -812,9 +824,9 @@ jobs:
                 # the feature-matrix script's tests.
                 scripts/pre-push | scripts/test_pre_push.py | scripts/test_clippy_features.py) ;;
                 scripts/pre-push-claude-hook | scripts/pre-push-claude-hook.py | scripts/test_pre_push_claude_hook.py) ;;
-                # CI's own checks and their tests: the changes job runs the
-                # filter check, the Cargo.lock reader and their tests on
-                # every event, repo-rules the
+                # CI's own checks and their tests: the ci-filters job runs the
+                # filter check and its tests, and the changes job the
+                # Cargo.lock reader, on every event, repo-rules the
                 # repo rules (which import rust_source), rust_source's tests
                 # and the pre-push tests on every event, and pr-title the
                 # title check and its tests on every pull request and queue
@@ -837,8 +849,16 @@ jobs:
                   scootlaunch=true ;;
                 # The session entry each package installs: scootgreet's
                 # session tests parse all three. Before the packaging arms.
-                packaging/arch/scoot/scoot.desktop | packaging/deb/scoot.desktop | packaging/rpm/scoot.desktop)
+                # The packages of the programs in Blood bring the deb one, the
+                # user services beside it and the scripts for greetd below
+                # (nix/blood-distro.nix; check-ci-filters.py derives which).
+                packaging/deb/scoot.desktop)
+                  scootgreet=true
+                  blood_ship=true ;;
+                packaging/arch/scoot/scoot.desktop | packaging/rpm/scoot.desktop)
                   scootgreet=true ;;
+                packaging/deb/*.service | packaging/deb/*.portal | packaging/*.toml.example)
+                  blood_ship=true ;;
                 # The Arch PKGBUILDs and their README: the Arch container
                 # workflow (arch.yml) owns them, so a change there alone
                 # runs nothing here.
@@ -850,8 +870,10 @@ jobs:
                 # What the scootgreet packages install for greetd, shared
                 # by deb, rpm and Arch: its tests run in repo-rules, which
                 # runs on every change, and the container workflows run
-                # it, so a change there alone runs nothing else here.
-                packaging/scootgreet/*) ;;
+                # it, so a change there alone runs nothing else here but
+                # Blood's packages.
+                packaging/scootgreet/*)
+                  blood_ship=true ;;
                 # The release tooling: release.yml's lint job owns it
                 # (actionlint over the release workflows, the tools'
                 # tests), so a change there alone runs nothing here.
@@ -868,10 +890,12 @@ jobs:
                 # launcher and the units are nix-check's too: the flake
                 # installs them and nix/tests.nix reads them back. And the
                 # greeter's VMs': the desktop module they import reads them.
+                # Blood's packages bring them too.
                 resources/scoot-session | resources/systemd/*)
                   greeter_vm=true
                   session=true
-                  nix_flake=true ;;
+                  nix_flake=true
+                  blood_ship=true ;;
                 scripts/scoot-session-test.sh)
                   session=true ;;
                 # The RPM specs and their support files: the Fedora and
@@ -1141,8 +1165,10 @@ jobs:
                   lab=true ;;
                 # The scripts greetd starts (the greeter and the text
                 # login): nix-check too, whose scootgreet-modules check runs
-                # them against stand-ins.
+                # them against stand-ins, and the packages of the programs in
+                # Blood, which bring them.
                 crates/scootgreet/scripts/*)
+                  blood_ship=true
                   unsafe_gate_tests=true
                   greeter_vm=true
                   scootgreet=true
@@ -1420,13 +1446,14 @@ jobs:
           # that part. Every other event (main, nightly, dispatch) runs it
           # beside linux, so the job itself is exercised before a bar-only
           # pull request depends on it.
-          if [ -n "$base" ] && [ "$scoot" = true ]; then
+          if [ -n "$base" ] && [ "$EVENT" != push ] && [ "$scoot" = true ]; then
             scoot_goldens=false
           fi
           # Blood's packages, its login VM and its storms take longer than an
           # answer to a push may: a pull request runs them only for what
-          # they are made of, the merge queue for any change of the programs.
-          if [ "$EVENT" = merge_group ] && [ "$blood" = true ]; then
+          # they are made of, the merge queue and main for any change of the
+          # programs.
+          if [ "$EVENT" != pull_request ] && [ "$blood" = true ]; then
             blood_ship=true
           fi
           # linux lints the whole workspace (`cargo fmt --all`, `cargo clippy
@@ -1496,6 +1523,23 @@ jobs:
       - name: The check's own tests
         run: python3 scripts/test_check_release_plz_crates.py
 
+  # The `changes` job's filter and its tests, which take a minute: beside
+  # `changes`, for which every other job waits, and beside repo-rules. On
+  # every change, as their answer hangs on nearly every file: they read all
+  # Rust and Blood sources, manifests, Nix files, scripts and workflows, and
+  # look whether each path that those name is there. ci-ok needs this job,
+  # so a filter that rots stops the merge.
+  ci-filters:
+    name: CI filters
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: The classify filter's own tests (no silent rot)
+        run: |
+          python3 scripts/test_check_ci_filters.py
+          python3 scripts/check-ci-filters.py
+
   # The repository's mechanical rules (scripts/check-repo-rules, which
   # lists them): spelling, no names after issue numbers, one nixpkgs pin,
   # ci-ok's dependency list, the pnpm deps pins' lockfile records, and more. A few
@@ -1518,12 +1562,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check the repository's rules
         run: scripts/check-repo-rules
-      # Here and not in `changes`, for which every other job waits: ci-ok
-      # needs both, so a filter that rots still stops the merge.
-      - name: The classify filter's own tests (no silent rot)
-        run: |
-          python3 scripts/test_check_ci_filters.py
-          python3 scripts/check-ci-filters.py
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
       - name: The tests of the Rust-masking helper it shares with check-ci-filters
@@ -1604,15 +1642,17 @@ jobs:
           # Untrusted input: only ever in env, never in `run:`.
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git log -1 --format=%B HEAD | scripts/check-repo-rules --skip-ci-text
           else
+            # From git: GitHub's API lists no more than 250 commits of a pull
+            # request. Commits alone, no files of theirs.
+            git fetch -q --no-tags --unshallow --filter=tree:0 origin "$GITHUB_SHA"
+            echo "reading the title, the body and $(git rev-list --count HEAD^1..HEAD^2) commits"
             {
               printf '%s\n%s\n' "$TITLE" "$BODY"
-              gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" --jq '.[].commit.message'
+              git log --format=%B HEAD^1..HEAD^2
             } | scripts/check-repo-rules --skip-ci-text
           fi
 
@@ -4563,6 +4603,7 @@ jobs:
     needs:
       - changes
       - release-plz-crates
+      - ci-filters
       - repo-rules
       - pr-title
       - promo

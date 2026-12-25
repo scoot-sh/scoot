@@ -73,7 +73,13 @@ pub struct Face {
     priv agreed: u32 = 0
     priv entered: bool = false
     priv closed: bool = false
+    /// Where it takes the pointer, everywhere if that is none; and where from the
+    /// next commit on.
+    priv area: Option<Vec<scootui.draw.geom.Rect>> = .None
+    priv next: Option<Option<Vec<scootui.draw.geom.Rect>>> = .None
 }
+
+priv struct Region { id: u32, places: Vec<scootui.draw.geom.Rect> = [] }
 
 pub struct Compositor {
     wire: scootkit.wire.Wire
@@ -85,6 +91,7 @@ pub struct Compositor {
     pub wrong: str = ""
     held: Vec<Held> = []
     pools: Vec<(u32, i32)> = []
+    regions: Vec<Region> = []
     fractions: Vec<(u32, u32)> = []
     tokens: Vec<u32> = []
     idle: u32 = 0
@@ -93,6 +100,20 @@ pub struct Compositor {
     /// The surfaces under the pointer and with the keyboard.
     pub over: u32 = 0
     pub focus: u32 = 0
+    /// The modifiers held and locked.
+    held_keys: u32 = 0
+    locked_keys: u32 = 0
+    /// The key that is down; 0 is none.
+    down: u32 = 0
+    /// The pointer rests on the screen: a surface that takes no input there any more
+    /// is told that it left, and one that it was moved on where it is once that moves
+    /// under it. Else it stays wherever a test puts it.
+    pub rests: bool = false
+    /// Where on `over` it is; from the lower edge if that is the one that stays.
+    hand_x: i64 = 0
+    hand_y: i64 = 0
+    told: i64 = 0
+    moved: bool = false
     serial: u32 = 1
     time: u32 = 1
     came: u32 = OUTPUTS
@@ -133,13 +154,13 @@ priv fn Compositor.offer(mut c: Compositor, number: u32, name: str, version: u32
     c.wire.end()
 }
 
-priv fn Compositor.say(mut c: Compositor, object: u32, opcode: u32, words: [u32]) {
+fn Compositor.say(mut c: Compositor, object: u32, opcode: u32, words: [u32]) {
     c.wire.begin(object, opcode)
     for w in words { c.wire.uint(w) }
     c.wire.end()
 }
 
-priv fn Compositor.fail(mut c: Compositor, why: str) { if c.wrong == "" { c.wrong = why.clone() } }
+fn Compositor.fail(mut c: Compositor, why: str) { if c.wrong == "" { c.wrong = why.clone() } }
 
 pub fn Compositor.flush(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } { c.wire.flush() catch { scootkit.wire.Lost { why } => c.fail(why) } }
 
@@ -176,6 +197,13 @@ pub fn Compositor.plug(mut c: Compositor, name: str, width: i64, height: i64) {
 pub fn Compositor.plug_in(mut c: Compositor, name: str, width: i64, height: i64) {
     c.plug(name, width, height)
     c.offer(c.came, "wl_output", 4)
+}
+
+/// One more output, by the first name that is free.
+pub fn Compositor.plug_more(mut c: Compositor) {
+    for (name, w, h) in [("one", 640i64, 480i64), ("two", 900, 600), ("three", 640, 480)] {
+        if !c.outputs.any({ o => o.name == name }) { return c.plug_in(name, w, h) }
+    }
 }
 
 /// Output `i` goes, and what is on it: told before the output or after it, as
@@ -215,7 +243,7 @@ pub fn Compositor.obey(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys 
     }
 }
 
-priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { std.os.Libc } {
+priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
     let w: [u32; 6] = [0; 6]
     for i: u64 in 0..6 { w[i] = c.wire.word(e, i) }
     let id = e.object
@@ -230,8 +258,16 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Compositor => if e.opcode == 0 {
             c.made(w[0], .Surface)
             c.faces.push(Face { id: w[0] })
-        } else { c.made(w[0], .Region) }
-        .Region => if e.opcode == 0 { c.freed(id) }
+        } else {
+            c.made(w[0], .Region)
+            c.regions.push(Region { id: w[0] })
+        }
+        .Region => if e.opcode == 0 {
+            c.regions.retain({ r => r.id != id })
+            c.freed(id)
+        } else if e.opcode == 1 {
+            for r in mut c.regions { if r.id == id { r.places.push(scootui.draw.geom.Rect { x: w[0].to_i32().to_i64(), y: w[1].to_i32().to_i64(), w: w[2].to_i32().to_i64(), h: w[3].to_i32().to_i64() }) } }
+        }
         .Shm => {
             c.made(w[0], .Pool)
             let fd = c.wire.descriptor()
@@ -271,7 +307,7 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Surface => c.surface(id, e.opcode, w)
         .Seat => match e.opcode {
             0 => { c.made(w[0], .Pointer); c.pointer = w[0] }
-            1 => { c.made(w[0], .Keyboard); c.keyboard = w[0] }
+            1 => { c.made(w[0], .Keyboard); c.keyboard = w[0]; c.tell_keys(w[0]) }
             2 => c.made(w[0], .Touch)
             _ => c.freed(id)
         }
@@ -353,10 +389,32 @@ priv fn Compositor.surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6])
         }
         1 => { c.faces[n].attached = .Some(w[0]) }
         3 => { c.made(w[0], .Frame); c.faces[n].frames.push(w[0]) }
-        6 => c.commit(n)
+        5 => {
+            let area: Option<Vec<scootui.draw.geom.Rect>> = .None
+            for r in c.regions { if r.id == w[0] { area = .Some(r.places.clone()) } }
+            c.faces[n].next = .Some(area)
+        }
+        6 => {
+            c.commit(n)
+            if std.mem.take(mut c.faces[n].next) is .Some(a) { c.faces[n].area = a }
+            if c.rests && c.over == id { c.stays(n) }
+        }
         9 => { c.faces[n].damage = c.faces[n].damage.union(scootui.draw.geom.Rect { x: w[0].to_i64(), y: w[1].to_i64(), w: w[2].to_i64(), h: w[3].to_i64() }) }
         _ => {}
     }
+}
+
+/// The rows that count from its lower edge begin here.
+priv fn Compositor.foot(c: Compositor, n: u64) -> i64 { if c.faces[n].wish.anchor & 1 == 0 && c.faces[n].wish.anchor & 2 != 0 { c.faces[n].height * 120 / c.scale } else { 0 } }
+
+/// The pointer is on surface `n`, which may have changed: is it still?
+priv fn Compositor.stays(mut c: Compositor, n: u64) {
+    let (x, y) = (c.hand_x, c.hand_y + c.foot(n))
+    let on = c.faces[n].width > 0
+    if c.faces[n].area is .Some(a) { if !a.any({ r => r.holds(x, y) }) { on = false } }
+    if !on { return c.point(0, 0, 0) }
+    if y == c.told || !c.moved { return }
+    c.point(c.over, x, y)
 }
 
 /// The size that a layer surface gets for what it wished.
@@ -485,6 +543,12 @@ pub fn Compositor.point(mut c: Compositor, id: u32, x: i64, y: i64) {
     if c.pointer == 0 { return }
     c.serial += 1
     c.time += 8
+    if c.faces.find_index({ f => f.id == id }) is .Some(n) {
+        c.hand_x = x
+        c.hand_y = y - c.foot(n)
+        c.told = y
+    }
+    c.moved = id == c.over
     let (px, py) = ((x * 256).to_i32().to_u32(), (y * 256).to_i32().to_u32())
     if id == c.over { if id != 0 { c.say(c.pointer, 2, [c.time, px, py]); c.say(c.pointer, 5, []) }; return }
     if c.over != 0 { c.say(c.pointer, 1, [c.serial, c.over]) }
@@ -508,39 +572,42 @@ pub fn Compositor.wheel(mut c: Compositor, by: i64) {
     c.say(c.pointer, 5, [])
 }
 
-/// The keyboard goes to surface `id`; 0 is elsewhere.
-pub fn Compositor.focus_on(mut c: Compositor, id: u32) {
-    if c.keyboard == 0 || id == c.focus { return }
-    c.serial += 1
-    if c.focus != 0 { c.say(c.keyboard, 2, [c.serial, c.focus]) }
-    if id != 0 { c.say(c.keyboard, 1, [c.serial, id, 0]) }
-    c.focus = id
-}
-
-/// A key is struck, by the kernel's number.
-pub fn Compositor.key(mut c: Compositor, code: u32) {
-    if c.keyboard == 0 || c.focus == 0 { return }
-    for state in [1u32, 0] {
-        c.serial += 1
-        c.time += 8
-        c.say(c.keyboard, 3, [c.serial, c.time, code, state])
-    }
-}
-
 /// The user goes away, or comes back.
 pub fn Compositor.away(mut c: Compositor, on: bool) { if c.idle != 0 { c.say(c.idle, if on { 0 } else { 1 }, []) } }
 
-/// Which storms a test plays: these few, each of which found a bug once, or with
-/// STORM=N that one alone, with STORM=N-M all from the one to the other.
-pub fn seeds(few: [u64]) -> Vec<u64> needs { std.sys.Env } {
+/// How surface `name` of an app that lived through a storm is unlike a fresh one's;
+/// "" if it is not.
+pub fn differ(name: str, a: Face, b: Face) -> str {
+    if a.wish != b.wish { return "${name} wants to be ${a.wish}, a fresh one ${b.wish}" }
+    if a.width != b.width || a.height != b.height { return "${name} is ${a.width} by ${a.height}, a fresh one ${b.width} by ${b.height}" }
+    if same(a.picture, b.picture) { return "" }
+    let (n, first): (u64, Option<u64>) = (0, .None)
+    for i in 0..a.picture.len() / 4 {
+        if std.bytes.load_u32_le(a.picture, i * 4) == std.bytes.load_u32_le(b.picture, i * 4) { continue }
+        n += 1
+        if first is .None { first = .Some(i) }
+    }
+    let at = (first ?? 0).to_i64()
+    "${name} has ${n} other pixels, the first at ${at % a.width}, ${at / a.width} of ${a.width} by ${a.height}"
+}
+
+/// Which storms a test plays, and how many things happen in each.
+pub struct Plays { pub seeds: Vec<u64>, pub steps: u64 }
+
+/// These few of `short` steps, each chosen for a bug that it finds; no others, so
+/// that a test fails for what was changed and nothing else. The nightly plays those
+/// that nobody has seen. With STORM=N that one alone, with STORM=N-M all from the one to the
+/// other, both of 60 steps, or of STORM_STEPS: they begin as the short ones do.
+pub fn plays(few: [u64], short: u64 = 12) -> Plays needs { std.sys.Env } {
     let said = std.sys.Env.var("STORM") ?? ""
-    if said == "" { return few.to_vec() }
+    let p = Plays { seeds: few.to_vec(), steps: std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? (if said == "" { short } else { 60 }) }
+    if said == "" { return p }
+    p.seeds.clear()
     let ends = said.split("-")
     let from = std.text.parse_u64(ends[0]) ?? 0
     let to = if ends.len() < 2 { from } else { std.text.parse_u64(ends[1]) ?? from }
-    let all: Vec<u64> = []
-    for seed in from..std.num.max(to, from) + 1 { all.push(seed) }
-    all
+    for seed in from..std.num.max(to, from) + 1 { p.seeds.push(seed) }
+    p
 }
 
 /// Names the storm that begins: a crash says nothing itself. Only a test that

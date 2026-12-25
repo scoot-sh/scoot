@@ -35,6 +35,9 @@ pub fn Spares.put(mut s: Spares, move l: scootui.draw.layer.Layer) needs { std.s
     s.until = .Some(0)
 }
 
+/// The wait begins anew: a picture was shown.
+pub fn Spares.stay(mut s: Spares) { s.until = .Some(0) }
+
 /// Gives back what nobody came for.
 pub fn Spares.air(mut s: Spares, now: u64) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let .Some(until) = s.until else { return }

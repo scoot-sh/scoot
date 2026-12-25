@@ -27,14 +27,13 @@ test "64 callers that read nothing lose their places after ten seconds, and nobo
         for i in 0..MOST { d.server.reply(i, Vec.zeroed_u8(1 << 20)); d.server.flush(i) }
         let late = d.call(path, false)?
         assert drink(late, 4096).contains("refused: scoot serves at most 64 ipc connections")
-        let turn = scootkit.turn.Turn.new<scoot.server.Source>()
-        d.watch(mut turn, 100 * S)
+        d.mind(100 * S)
         assert d.due(100 * S, 0) == 110 * S && d.server.len() == MOST
         // The first of them reads some; the others go.
         assert drink(calls[0], 1 << 18).len() > 0
         d.server.flush(0)
-        d.watch(mut turn, 109 * S)
-        d.watch(mut turn, 110 * S)
+        d.mind(109 * S)
+        d.mind(110 * S)
         assert d.server.len() == 1 && d.due(110 * S, 0) == 119 * S
         let next = d.call(path, false)?
         assert d.server.len() == 2 && drink(next, 4096) == ""

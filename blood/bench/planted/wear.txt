@@ -273,3 +273,81 @@ std.num.clamp(floor, FROSTED, 255)
 FROSTED
 >>>>
 
+<<<< scootui/surface.blood  # a file that was put by stays open
+    drop_spare(mut sh, n)
+    let _ = sh.surfaces.try_remove(n)
+====
+    let _ = sh.surfaces.try_remove(n)
+>>>>
+
+<<<< scootui/surface.blood  # a larger picture gets a file that is too short
+if long < size && scootkit.sys.lengthen(spare, size)
+====
+if long < size
+>>>>
+
+<<<< scootui/surface.blood  # a picture is drawn over while it is shown
+            sh.surfaces[n].buffers[i].shared.unmap()
+
+====
+            put_by(mut sh, n, i)
+
+>>>>
+
+<<<< scootui/surface.blood  # no file is used again
+if sh.surfaces[n].airs && b.file >= 0 &&
+====
+if false && b.file >= 0 &&
+>>>>
+
+<<<< scootui/surface.blood  # the file of a longer picture is put by, and then closed as well
+    sh.surfaces[n].buffers[i].file = -1
+}
+
+/// A file of at least
+====
+}
+
+/// A file of at least
+>>>>
+
+<<<< scootui/draw/screen.blood  # the ground kept for the keys is of another place
+let (x, y) = (b.rect.x + r.x, b.rect.y + r.y)
+====
+let (x, y) = (b.rect.x + r.x, b.rect.y)
+>>>>
+
+<<<< scootui/draw/screen.blood  # no ground is kept for the keys
+                if changes.field || changes.row { b.keep(bake) }
+====
+>>>>
+
+<<<< scootui/draw/soft.blood  # a row of the wash is taken for the one before whatever it lies on
+if last is .Some((color, done)) && ground == Option<u32>.Some(color) {
+====
+if last is .Some((color, done)) && (ground == Option<u32>.Some(color) || true) {
+>>>>
+
+<<<< scootui/draw/soft.blood  # a ground of two colors is taken for one of one
+        if std.bytes.load_u64_le(l.pixels, at) != two { return .None }
+====
+>>>>
+
+<<<< scootui/draw/soft.blood  # the last pixel of an odd row is not looked at
+    if at < end && std.bytes.load_u32_le(l.pixels, at) != first { .None } else { .Some(first) }
+====
+    .Some(first)
+>>>>
+
+<<<< scootui/surface.blood  # a file that comes back after the wait is kept
+if sh.surfaces[n].airs && b.file >= 0 && b.size
+====
+if sh.surfaces[n].recycles && b.file >= 0 && b.size
+>>>>
+
+<<<< scootui/surface.blood  # the wait gives nothing back
+    sh.surfaces[n].airs = false
+    drop_spare(mut sh, n)
+====
+    sh.surfaces[n].airs = false
+>>>>

@@ -6,7 +6,7 @@ S=${SCOOT:-$HOME/bar-rust-target/release/scoot}
 
 # session WIDTH HEIGHT OUTPUTS
 session() {
-  unset WAYLAND_DISPLAY SCOOT_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY
+  unset WAYLAND_DISPLAY SCOOT_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY GREETD_SOCK
   export XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-ui-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/blood-ui-cfg.XXXX)
   export XDG_STATE_HOME=$XDG_CONFIG_HOME/state HOME=$XDG_CONFIG_HOME LANG=${LOCALE:-C.UTF-8} TZ=UTC
   mkdir -p $XDG_CONFIG_HOME/scoot $XDG_STATE_HOME/scoot/look; : > $XDG_CONFIG_HOME/scoot/config.toml
@@ -41,17 +41,25 @@ own_table() { [ -z "$OWN" ] || printf %b "$OWN" > $XDG_CONFIG_HOME/XCompose; }
 # there PROGRAM...: two that cannot start look the same, and prove nothing.
 there() { local p; for p in "$@"; do [ -x "$p" ] || { echo "no program $p: not run" >&2; exit 9; }; done; }
 
-# Asked before every start of a locker: is this the private session?
+# pretended LOCKER...: goes on only if these could never ask the machine's PAM.
+BESIDE=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+pretended() { "$BESIDE/pretended.sh" "$@" || exit 9; }
+
+# Asked before every start of a locker or a login screen: is this the private session, and
+# is the greetd that is asked, once there is one, our greetd.pl?
 mine() {
   case "$XDG_RUNTIME_DIR" in /tmp/blood-ui-run.*) ;; *) echo "not a private session: not locking" >&2; return 1;; esac
   case "$WAYLAND_DISPLAY" in wayland-*) ;; *) echo "no display of our own: not locking" >&2; return 1;; esac
+  if [ -n "${GREETD_SOCK:-}" ]; then
+    case "$GREETD_SOCK" in *..*) false;; "$XDG_RUNTIME_DIR"/*) ;; *) false;; esac && { [ ! -e "$GREETD_SOCK" ] || perl "$BESIDE/greetd.pl" ask "$GREETD_SOCK"; } || { echo "$GREETD_SOCK is not a greetd.pl of this session: not run, it could ask the real PAM" >&2; return 1; }
+  fi
   [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] && kill -0 $SP
 }
 
 # lock PROGRAM [ARGUMENT...]: starts a locker; its pid is in L.
 # BARE leaves the choice of the font to it.
 lock() {
-  mine || exit 9
+  mine || exit 9; pretended "$1"
   { if [ -n "${BARE:-}" ]; then exec "$@"; else exec "$@" --font $FONT; fi; } > $XDG_RUNTIME_DIR/lock.log 2>&1 &
   L=$!
 }

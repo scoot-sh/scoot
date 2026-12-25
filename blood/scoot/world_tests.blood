@@ -579,7 +579,7 @@ test "a fullscreen window covers the bar, which loses the keyboard" {
 test "the pointer goes to what is under it, in its own coordinates" {
     let e = up()
     e.w.point(5, 40.0, 50.5)
-    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 0) == 1 && e.g.times(POINTER, 2) == 0
+    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 0) == 1 && e.g.times(POINTER, 2) == 1
     e.w.point(6, 41.0, 50.5)
     assert e.g.hear(mut e.w) == "" && e.g.heard[0] == (POINTER, 2, 6)
     // Over the ring there is nobody.
@@ -609,7 +609,7 @@ test "a held button keeps the pointer with its window" {
     e.w.button(2, 0x110, true)
     e.w.button(2, 0x110, true)
     e.w.point(3, 5.0, 5.0)
-    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 3) == 1 && e.g.times(POINTER, 1) == 0 && e.g.times(POINTER, 2) == 1
+    assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 3) == 1 && e.g.times(POINTER, 1) == 0 && e.g.times(POINTER, 2) == 2
     e.w.button(4, 0x110, false)
     assert e.g.hear(mut e.w) == "" && e.g.times(POINTER, 3) == 1 && e.g.times(POINTER, 1) == 1
     e.w.button(5, 0x110, false)

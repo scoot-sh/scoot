@@ -10,8 +10,8 @@ fn house() -> House needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
     // What it starts finds no desktop.
     let server = Server.open(-1, move desk, ["WAYLAND_DISPLAY=none", "XDG_RUNTIME_DIR=${dir}"], 200, 100)?
-    // Always readable, so a turn never waits.
-    House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.sealed(b"x")?, dir }
+    // Readable for four thousand million turns, so that none waits.
+    House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.Sys.eventfd(4_000_000_000, 0x80801)?, dir }
 }
 
 fn House.run(mut h: House) needs { Machine, std.Unsafe } {
@@ -448,6 +448,7 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             let n = scoot.nested.start(fd, 150, 90)?
             h.run()
             n.meet(false)?
+            h.server.world.point(1, 0.0, 0.0)
             g.server.nested = .Some(n)
             settle_both(mut h, mut g)
             // The host's one column, less what surrounds it.
@@ -460,8 +461,13 @@ test "scoot in scoot: pixels go out, keys and the pointer come in, and it can en
             settle_both(mut h, mut g)
             assert h.pixel(12 + 30, 12 + 30) == 0x336699
             let _ = heard(guest)
+            // The host says that its pointer is here, not that a hand moved it.
+            h.server.world.rest_at(50.0, 50.0)
+            settle_both(mut h, mut g)
+            assert g.server.world.seat.pointer.is_some() && g.server.world.seat.x > 1.0 && !g.server.world.seat.hovers
             h.server.world.point(5, 50.0, 50.0)
             settle_both(mut h, mut g)
+            assert g.server.world.seat.hovers
             h.server.press(30, true)
             settle_both(mut h, mut g)
             assert g.server.world.seat.keys == [30] && g.server.world.seat.x > 1.0

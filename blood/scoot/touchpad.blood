@@ -69,6 +69,7 @@ pub fn World.drop_pad(mut w: World, c: u32, id: u32) {
 /// Passes a gesture on to who has the pointer. Nobody hears of an end, or of
 /// what is between, who did not hear of the beginning.
 pub fn World.gesture(mut w: World, time: u32, what: scoot.gesture.What, step: scoot.gesture.Step) {
+    if step is .Begin { .. } { w.catch_up_pointer() }
     let at = w.seat.pointer
     if !w.has_id(at) { return }
     let c = at.client

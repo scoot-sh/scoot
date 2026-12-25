@@ -1,0 +1,94 @@
+/// The keyboard of a pretended compositor: a small US layout, a few keys with
+/// Shift, Ctrl and Caps Lock.
+namespace scootui.pretend
+
+/// The keys there are, by the kernel's numbers, and what they give, with Shift too.
+priv const KEYS: [(u32, str); 26] = [
+    (1, "Escape"), (14, "BackSpace"), (15, "Tab, ISO_Left_Tab"), (16, "q, Q"), (18, "e, E"), (23, "i, I"), (24, "o, O"), (25, "p, P"), (28, "Return"), (30, "a, A"), (35, "h, H"), (36, "j, J"), (37, "k, K"),
+    (38, "l, L"), (44, "z, Z"), (49, "n, N"), (57, "space"), (102, "Home"), (103, "Up"), (104, "Prior"), (105, "Left"), (106, "Right"), (107, "End"), (108, "Down"), (109, "Next"), (111, "Delete"),
+]
+priv const MODIFIERS: [(u32, str, str); 3] = [(42, "Shift_L", "Shift"), (29, "Control_L", "Control"), (58, "Caps_Lock", "Lock")]
+
+/// What `hold` takes.
+pub const NONE: u32 = 0
+pub const SHIFT: u32 = 1
+pub const CTRL: u32 = 4
+
+priv fn keymap() -> str {
+    let (codes, symbols) = ("", "")
+    for (code, gives) in KEYS {
+        codes = "${codes}<K${code}> = ${code + 8};\n"
+        symbols = "${symbols}key <K${code}> { [ ${gives} ] };\n"
+    }
+    for (code, gives, what) in MODIFIERS {
+        codes = "${codes}<K${code}> = ${code + 8};\n"
+        symbols = "${symbols}key <K${code}> { [ ${gives} ] };\nmodifier_map ${what} { <K${code}> };\n"
+    }
+    let types = "type \"ONE_LEVEL\" { modifiers = none; level_name[Level1] = \"Any\"; };\ntype \"TWO_LEVEL\" { modifiers = Shift; map[Shift] = Level2; level_name[Level1] = \"Base\"; level_name[Level2] = \"Shift\"; };\ntype \"ALPHABETIC\" { modifiers = Shift+Lock; map[Shift] = Level2; map[Lock] = Level2; level_name[Level1] = \"Base\"; level_name[Level2] = \"Caps\"; };\n"
+    "xkb_keymap {\nxkb_keycodes \"few\" { minimum = 8; maximum = 255;\n${codes}};\nxkb_types \"few\" {\n${types}};\nxkb_compatibility \"few\" { interpret Any+AnyOf(all) { action = SetMods(modifiers=modMapMods); }; };\nxkb_symbols \"few\" { name[Group1] = \"English (US)\";\n${symbols}};\n};\n"
+}
+
+/// Hands the keymap to keyboard `id`, and how soon a held key repeats.
+fn Compositor.tell_keys(mut c: Compositor, id: u32) needs { std.os.Libc, scootkit.sys.Sys } {
+    let text = std.bytes.of_str("${keymap()}\0")
+    let raw = std.os.into_raw(scootkit.sys.memfd(text.len()) catch { std.os.Errno { .. } => return c.fail("no memory for the keymap") })
+    let _ = scootkit.sys.pwrite(raw, text, 0) ?? 0
+    c.wire.begin(id, 0)
+    c.wire.uint(1)
+    c.wire.uint(text.len().to_u32())
+    c.wire.end_with(raw) catch { scootkit.wire.Lost { why } => c.fail(why) }
+    std.os.close_quiet(std.os.from_raw(raw))
+    c.say(id, 5, [25, 300])
+}
+
+/// The keyboard goes to surface `id`; 0 is elsewhere.
+pub fn Compositor.focus_on(mut c: Compositor, id: u32) {
+    if c.keyboard == 0 || id == c.focus { return }
+    c.serial += 1
+    if c.focus != 0 { c.say(c.keyboard, 2, [c.serial, c.focus]) }
+    if id != 0 {
+        c.say(c.keyboard, 1, [c.serial, id, 0])
+        c.say(c.keyboard, 4, [c.serial, c.held_keys, 0, c.locked_keys, 0])
+    }
+    c.focus = id
+}
+
+/// A key is struck, by the kernel's number.
+pub fn Compositor.key(mut c: Compositor, code: u32) {
+    c.press(code, true)
+    c.press(code, false)
+}
+
+/// A key goes down or up; one that is down repeats.
+pub fn Compositor.press(mut c: Compositor, code: u32, down: bool) {
+    if c.keyboard == 0 || c.focus == 0 { return }
+    c.down = if down { code } else { 0 }
+    c.serial += 1
+    c.time += 8
+    c.say(c.keyboard, 3, [c.serial, c.time, code, if down { 1 } else { 0 }])
+}
+
+/// The user's hands leave the keys.
+pub fn Compositor.let_go(mut c: Compositor) {
+    if c.down != 0 { c.press(c.down, false) }
+    c.hold(NONE)
+}
+
+/// From now on these modifiers are held.
+pub fn Compositor.hold(mut c: Compositor, held: u32) {
+    if held == c.held_keys { return }
+    c.held_keys = held
+    c.tell_modifiers()
+}
+
+/// Caps Lock goes on or off.
+pub fn Compositor.lock_caps(mut c: Compositor, on: bool) {
+    c.locked_keys = if on { 2 } else { 0 }
+    c.tell_modifiers()
+}
+
+priv fn Compositor.tell_modifiers(mut c: Compositor) {
+    if c.keyboard == 0 || c.focus == 0 { return }
+    c.serial += 1
+    c.say(c.keyboard, 4, [c.serial, c.held_keys, 0, c.locked_keys, 0])
+}

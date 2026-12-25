@@ -287,7 +287,7 @@ for k in 0..(end - x).to_u64() - 1 { out
 >>>>
 
 <<<< scootui/draw/screen.blood  # ground-not-kept
-if b.ground.len() == 0 {
+if r.meet(b.kept) != r {
 ====
 if false {
 >>>>
@@ -472,9 +472,11 @@ to + y * length)
 >>>>
 
 <<<< scootui/surface.blood  # rows-kept
-sh.surfaces[n].buffers[i].file = -1
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = -1
 ====
-sh.surfaces[n].buffers[i].file = b.file
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = b.file
 >>>>
 
 <<<< scootnotify/spares.blood  # spare-dirty
@@ -746,4 +748,28 @@ let line: [u8; 24] = [0; 24]
 
 ====
 
+>>>>
+
+<<<< scootui/cover.blood  # card-wakes-while-out
+{ if c.free(sh) { c.moves } else { .None } }
+====
+{ c.moves }
+>>>>
+
+<<<< scootui/cover.blood  # card-stirs-while-out
+at <= ms && c.free(sh)
+====
+at <= ms
+>>>>
+
+<<<< scootui/cover.blood  # card-stirs-early
+at <= ms && c.free(sh)
+====
+c.free(sh)
+>>>>
+
+<<<< scootui/cover.blood  # card-moves-kept
+{ .Some(ms + std.num.max(wait, 1)) } else { .None }
+====
+{ .Some(ms + std.num.max(wait, 1)) } else { c.moves }
 >>>>

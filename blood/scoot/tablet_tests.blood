@@ -41,7 +41,7 @@ test "a pen comes, writes, is lifted and goes" {
     hover(mut e, PEN, 30.0, 30.0)
     // Its kind, serial, number, six things it can, all of it; then in, how
     // hard, where, and that is that.
-    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [0, 1, 2, 3, 3, 3, 3, 3, 3, 4, 6, 11, 10, 18] && heard(e, .WlPointer) == [0, 5]
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [0, 1, 2, 3, 3, 3, 3, 3, 3, 4, 6, 11, 10, 18] && heard(e, .WlPointer) == [0, 5, 2, 5]
     e.w.pen(2, PEN, 31.0, 30.0, .Tip { down: true })
     assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [8, 18] && heard(e, .WlPointer) == [2, 5, 3, 5]
     // Down stays down, wherever it goes.

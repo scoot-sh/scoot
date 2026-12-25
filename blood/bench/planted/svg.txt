@@ -433,7 +433,7 @@ if false { w.only_in
 >>>>
 
 <<<< scootlaunch/panel.blood  # the first key waits for the keymap
-if looks > 1 && sh.owes_keymap()
+if a.looks > 1 && sh.owes_keymap()
 ====
 if false
 >>>>

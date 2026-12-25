@@ -4,7 +4,7 @@ namespace greet
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
+enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Hint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
 
 /// One output's window and the two parts of it that change.
 struct View {
@@ -259,7 +259,7 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
                 g.powers_changed()
             }
             .Ears(part) => g.hears.ready(part)
-            .Repeat | .Rules | .Paint | .Alive => {}
+            .Repeat | .Rules | .Paint | .Hint | .Alive => {}
         }
     }
     loop {
@@ -275,9 +275,9 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
                 g.flow.tick(t)
                 g.work(mut answer, t)
             }
-            .Paint => g.recard()
+            .Hint => g.recard()
             .Alive => g.sign()
-            .Wire | .Greetd | .Clock | .Bus(_) | .Errand | .Ears(_) => {}
+            .Paint | .Wire | .Greetd | .Clock | .Bus(_) | .Errand | .Ears(_) => {}
         }
     }
 }
@@ -319,14 +319,14 @@ priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answe
             g.work(mut answer, now)
         }
         .Lights => g.recard()
-        .Pointer { surface, x, y } => {
+        .Pointer { surface, x, y, moved } => {
             g.pointer = if surface == g.trim.parent { .Some((x * g.trim.scale / 256, y * g.trim.scale / 256)) } else { .None }
-            g.point()
+            g.point(moved)
         }
         .PointerLeft => {
             g.pointer = .None
             g.controls.pressed = .None
-            g.point()
+            g.point(true)
         }
         .Button { button: LEFT, down } => {
             let now = ms()
@@ -501,9 +501,9 @@ priv const LEFT: u32 = 0x110
 
 priv fn Greeter.under_pointer(g: Greeter) -> Option<Spot> { if g.pointer is .Some((x, y)) { g.spot(x, y) } else { .None } }
 
-priv fn Greeter.point(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+priv fn Greeter.point(mut g: Greeter, moved: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
     let spot = g.under_pointer()
-    let _ = g.controls.point(spot)
+    let _ = g.controls.point(spot, moved)
     if spot is .Some(.Button(_)) { g.powers.refresh(ms()) }
 }
 

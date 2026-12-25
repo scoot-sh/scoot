@@ -7,6 +7,8 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     provide { scootkit.sys.Sys, dbus.sys.Sys, secret.person.Calls, secret.line.Pages, scootui.keyboard.Xkb } {
         if args.len() == 1 && args[0] == scootlock.stage.NAME { return scootlock.stage.run() }
         if args.len() == 1 && args[0] == "check" { return check() }
+        // For bench/pretended.sh: `check` below is all that is ever asked.
+        if args.len() == 1 && args[0] == "--pretended" { std.sys.Stdio.write_out("pretended checker\n") ?? (); return 0 }
         match scootlock.cli.parse(args) {
             .Lock(options) => scootlock.lock.run(options, ["/proc/self/exe", "check"])
             .Wrong(why) => {

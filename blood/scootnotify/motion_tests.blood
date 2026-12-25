@@ -149,3 +149,44 @@ test "of many cards that fly at once the first are in the bell early, none is lo
     m.stop()
     assert m.landed == ids
 }
+
+test "a stack that comes to the pointer is not pointed at, but takes its press" {
+    let s = pile([1, 2], [100])
+    let still = Moves.new(Look { curve: .None }, Corner {}, 14)
+    let g = Grip {}
+    g.came(150.7, 20.2)
+    assert !g.hovers && g.at == .Some((150, 20))
+    let hit = g.over(s, still, 0)
+    assert hit == .Card { id: 1, part: .Body } && g.down(LEFT, hit, 9, 0) is .None && said_by(g.up(LEFT, s, 0)) == " on 1 by 9"
+    assert !g.hovers
+    g.move_to(151.0, 20.0, 1, false)
+    assert g.hovers
+    // It left and came back, or another surface did.
+    g.came(150.0, 20.0)
+    assert !g.hovers && g.at is .Some(_)
+    g.move_to(151.0, 20.0, 1, false)
+    g.leave()
+    assert !g.hovers && g.at is .None
+}
+
+test "a stack that got shorter under a hand stays as high, and one at the bottom stays down" {
+    for bottom in [false, true] {
+        let m = Moves.new(Look { curve: .None }, Corner { edge: if bottom { .Bottom } else { .Top } }, 14)
+        let s = pile([1, 2], [100])
+        m.height = s.height
+        assert m.needs() == 0 && m.shift(s.height) == 0
+        m.kept = m.height
+        let less = pile([2], [100])
+        less.pill = .Some(Pill { rect: Rect { x: 200, y: 112, w: 100, h: 26 }, more: "+1", y: 0 })
+        less.height = 138
+        assert m.needs() == s.height && m.shift(less.height) == (if bottom { s.height - less.height } else { 0 })
+        // What is seen of the card that stays is where a press finds it.
+        let g = Grip {}
+        g.move_to(150.0, (m.shift(less.height) + 20).to_f64(), 0, false)
+        assert g.over(less, m, 0) is .Card { id: 2, .. }
+        g.move_to(250.0, (m.shift(less.height) + 114).to_f64(), 0, false)
+        assert g.over(less, m, 0) == .Pill
+        g.move_to(150.0, (if bottom { 20 } else { s.height - 5 }).to_f64(), 0, false)
+        assert g.over(less, m, 0) == .Nothing
+    }
+}

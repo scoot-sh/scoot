@@ -27,9 +27,11 @@ pub fn Spare.lend(mut x: Spare, kept: u64 = 0) needs { std.os.Libc } { while x.f
 /// Lets in who waits at the control socket. What only the lock may have is not
 /// for them; the rest is, when nothing else is left.
 fn Server.open_door(mut s: Server) needs { Machine } {
+    s.gauge.look(s.world.idle.now)
+    // Mostly there are plenty, and the reserve stays as it is.
+    if !s.gauge.is_short() && s.desk.admit() { s.gauge.opened(); return }
     let gives = s.spare.left() > FOR_LOCK
     s.spare.lend(FOR_LOCK)
-    s.gauge.look(s.world.idle.now)
     let few = !gives && !s.gauge.has(scoot.gauge.FOR_CALLERS)
     if few { scoot.log.warn("refused an ipc connection: file-descriptor pressure") }
     s.desk.accept(few)

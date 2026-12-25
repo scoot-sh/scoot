@@ -131,6 +131,17 @@ pub fn Layer.stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink
 /// How many columns are worked out at once.
 priv const PIECE: i64 = 64
 
+/// The one pixel that bytes `from..end` repeat, if they do.
+priv fn Layer.even(l: Layer, from: u64, end: u64) -> Option<u32> {
+    let first = std.bytes.load_u32_le(l.pixels, from)
+    let (at, two) = (from, first.to_u64() << 32 | first.to_u64())
+    while at + 8 <= end {
+        if std.bytes.load_u64_le(l.pixels, at) != two { return .None }
+        at += 8
+    }
+    if at < end && std.bytes.load_u32_le(l.pixels, at) != first { .None } else { .Some(first) }
+}
+
 /// Lays `ink` over the shape's first `reach` columns, less and less of it.
 pub fn Layer.fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
     let reach = std.num.min(reach, r.rect.w)
@@ -142,7 +153,20 @@ pub fn Layer.fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
         let n = std.num.min(reach - from, PIECE).to_u64()
         let (even, x): ([u8; 64], i64) = ([0; 64], r.rect.x + from)
         for i in 0..n { even[i] = strength_at(ink.alpha, from + i.to_i64(), steps, share).to_u8() }
+        // Most rows lie on one color, the one of the row before, and look as that does.
+        let (inside, last): (bool, Option<(u32, u64)>) = (x >= 0 && x + n.to_i64() <= l.width, .None)
         for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+            if inside && r.bent(y) == 0 {
+                let at = ((y * l.width + x) * 4).to_u64()
+                let ground = l.even(at, at + n * 4)
+                if last is .Some((color, done)) && ground == Option<u32>.Some(color) {
+                    l.pixels.copy_within(at, done, n * 4)
+                    continue
+                }
+                last = if ground is .Some(color) { .Some((color, at)) } else { .None }
+                l.tint(x, y, even[0..n], false, .Over(solid(ink.color)))
+                continue
+            }
             let row = even
             // Only the corners' own columns can be cut.
             if r.bent(y) != 0 {
