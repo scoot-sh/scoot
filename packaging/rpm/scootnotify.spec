@@ -14,7 +14,7 @@
 # here unchanged (the same release tarball, under the same name).
 
 Name:           scootnotify
-Version:        0.9.0
+Version:        0.9.1
 Release:        1%{?dist}
 # No -debuginfo/-debugsource subpackages: see scoot.spec.
 %global         debug_package %{nil}
@@ -81,6 +81,9 @@ cd source
 %doc source/packaging/rpm/notify.toml.example
 
 %changelog
+* Fri Dec 25 2026 scoot-sh <packages@scoot.sh> - 0.9.1-1
+- Built from the v0.9.1 release tag.
+
 * Mon Dec 21 2026 scoot-sh <packages@scoot.sh> - 0.9.0-1
 - Built from the v0.9.0 release tag.
 

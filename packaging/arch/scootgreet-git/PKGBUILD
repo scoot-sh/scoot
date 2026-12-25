@@ -5,7 +5,7 @@
 # `scootgreet`: install one or the other, never both.
 
 pkgname=scootgreet-git
-pkgver=0.9.0.r0.g0000000
+pkgver=0.9.1.r0.g0000000
 pkgrel=1
 pkgdesc='Login screen for greetd, with a text login behind it (git)'
 arch=('x86_64' 'aarch64')
