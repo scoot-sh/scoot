@@ -19,17 +19,14 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
         fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
     }
     scoot.log.info("locking with `${scootctl.joined(command, " ")}`")
-    s.locker = .Some((s.children[s.children.len() - 1].pid, now))
+    s.locker_pid = s.children[s.children.len() - 1].pid
+    s.locker = .Some((s.locker_pid, now))
     s.locker_broke = false
 }
 
 /// Whether the settings want the session locked before the machine sleeps, and
-/// there is something to lock it with.
-pub fn Server.locks_before_sleep(s: Server) -> bool needs { std.sys.Env, std.sys.Fs } {
-    if !s.options.before_sleep || s.options.lock.is_empty() { return false }
-    let name = s.options.lock[0]
-    if name.contains("/") { std.sys.Fs.exists(name) ?? false } else { on_path(name) }
-}
+/// as far as is known there is something to lock it with and to open it again.
+pub fn Server.locks_before_sleep(s: Server) -> bool { s.options.before_sleep && s.trial.fit is .Fits && s.trial.of == s.options.lock }
 
 pub fn Server.lock_command(s: Server) -> Vec<str> { s.options.lock.clone() }
 
@@ -48,10 +45,11 @@ pub fn Server.locker_failed(mut s: Server) -> bool needs { std.os.Libc, scootkit
     s.locker_broke
 }
 
-/// Locks the session with no locker to open it: the screens say so, and the
-/// key for the lock starts one.
-pub fn Server.shut(mut s: Server) {
+/// Locks the session with no locker to open it: the screens say `why`, and
+/// lockers are started until one is there.
+pub fn Server.shut(mut s: Server, why: str) {
     s.world.idle.now = std.perf.now_ns()
+    s.lock_fault = why.clone()
     s.world.shut()
 }
 
@@ -59,7 +57,7 @@ pub fn Server.shut(mut s: Server) {
 /// as with a locker of our own, but not for ever.
 pub fn Server.hush(mut s: Server) { if !s.world.guard.is_shut() { s.hushed_until = std.perf.now_ns() + HUSH_NS } }
 
-priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     s.bury()
     let .Some((pid, _)) = s.locker else { return false }
     s.children.any({ c => c.pid == pid })
@@ -76,7 +74,7 @@ fn Server.awaits_lock(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.S
 
 /// Ends what goes on over the session once it locks, before anything else is
 /// typed.
-fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.sys.Sys, scoot.drm.Kernel } {
+fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys, scoot.sys.Sys, scoot.drm.Kernel } {
     if s.dark.len() > 0 && !s.world.guard.is_shut() && (std.perf.now_ns() >= s.dark_until || !s.locker_runs()) {
         scoot.log.warn("the session did not lock; its outputs go off without that")
         s.go_dark()
@@ -86,8 +84,16 @@ fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Std
     s.hands.rest()
     s.shut_cycle(.None)
     s.hushed_until = 0
-    if !s.world.guard.is_shut() { return }
-    s.locker = .None
+    if !s.world.guard.is_shut() {
+        // It was opened, so whatever failed before may be well again.
+        if s.trial.fit is .Fails(_) { s.look_at_locker(true, std.perf.now_ns()) }
+        return
+    }
+    // One that is only slow is still ours to wait for.
+    if !s.world.guard.is_abandoned() {
+        s.locker = .None
+        s.lock_fault = ""
+    }
     s.go_dark()
 }
 

@@ -88,7 +88,7 @@ class Desk:
             f.write(f"[lock]\ncommand = [{', '.join(repr(x) for x in locker)}]\n{more}")
         if bus:
             self.bus_up()
-        self.env = dict(PATH=os.environ["PATH"], HOME=self.dir, XDG_RUNTIME_DIR=self.dir, LANG="C.UTF-8", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + self.bus)
+        self.env = dict(PATH=os.environ["PATH"], HOME=self.dir, XDG_RUNTIME_DIR=self.dir, LANG="C.UTF-8", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + self.bus, DBUS_SESSION_BUS_ADDRESS="unix:path=" + self.bus)
         if sets:
             self.env["SCOOT_TEST_LOGIND"] = "1"
         self.log = open(self.dir + "/log", "w+")
@@ -111,15 +111,22 @@ class Desk:
         if os.path.exists(self.bus):
             os.unlink(self.bus)
 
-    def locked(self):
+    def ask(self, what):
         s = socket.socket(socket.AF_UNIX)
         s.connect(self.dir + "/ipc")
-        s.sendall(b'{"type":"locked"}\n')
+        s.sendall(what.encode() + b"\n")
         d = b""
         while not d.endswith(b"\n"):
             d += s.recv(4096)
         s.close()
-        return b"true" in d
+        return d
+
+    def locked(self):
+        return b"true" in self.ask('{"type":"locked"}')
+
+    def is_kept(self):
+        """Whether a locker of ours has the session: it says so itself."""
+        return self.locked() and any(os.path.exists(f"{self.dir}/kept.{x}") for x in self.children())
 
     def children(self):
         with open(f"/proc/{self.p.pid}/task/{self.p.pid}/children") as f:
@@ -164,6 +171,8 @@ def locker():
                 word = d[16 : 16 + n]
                 if word == b"ext_session_lock_manager_v1\0":
                     s.sendall(struct.pack("<IHHII", 2, 0, 24 + len(word), number, n) + word + struct.pack("<II", 1, 3) + struct.pack("<IHHI", 3, 1, 12, 4))
+            if who == 4 and what == 0:
+                open(f"{os.environ['XDG_RUNTIME_DIR']}/kept.{os.getpid()}", "w").close()
             if who == 4 and what == 1:
                 return 3
             d = d[size:]
@@ -267,6 +276,126 @@ def neighbour(scoot):
     d.close()
 
 
+class Scootlock:
+    """A `scootlock` of our own making, which does what `does` says when it is
+    started and what `check` says when it is tried."""
+
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(prefix="blood-locker.")
+        self.path = self.dir + "/scootlock"
+        self.does, self.check = "", ""
+        with open(self.path, "w") as f:
+            f.write(f"""#!/bin/sh
+echo "$1" >> {self.dir}/ran
+[ "$1" = --check ] && {{ . {self.dir}/check; exit 0; }}
+. {self.dir}/does
+exec {" ".join(LOCKER)}
+""")
+        os.chmod(self.path, 0o755)
+        self.set("", "")
+
+    def set(self, does=None, check=None):
+        for name, text in (("does", does), ("check", check)):
+            if text is not None:
+                with open(self.dir + "/" + name + ".new", "w") as f:
+                    f.write(text + "\n")
+                os.rename(self.dir + "/" + name + ".new", self.dir + "/" + name)
+
+    def ran(self):
+        """How often it was started to lock."""
+        if not os.path.exists(self.dir + "/ran"):
+            return 0
+        with open(self.dir + "/ran") as f:
+            return sum(x != "--check\n" for x in f)
+
+    def close(self):
+        shutil.rmtree(self.dir)
+
+
+def broken(scoot):
+    """A locker that does not work is found out while the user is there."""
+    s = Scootlock()
+    s.set("exit 1", "echo 'scootlock: the password checker does not work'; exit 1")
+    d = Desk(scoot, [s.path])
+    notes = []
+    n = Conn(d.bus, lambda path, interface, member, args, sender: (notes.append(args), ("u", (1,)))[1])
+    n.own("org.freedesktop.Notifications")
+    l = Logind(d.bus)
+    check("a locker that does not work: it is said, once", until(lambda: "the password checker does not work" in d.said()) and d.said().count("cannot lock the session") == 1)
+    check("... and the user hears why", until(lambda: notes) and "the password checker does not work" in notes[0][4], notes and notes[0][3])
+    took = l.sleep()
+    check("... nothing is held, and the session stays open", not l.pipes and not d.locked() and took < 0.1 and s.ran() == 0)
+    l.falls(False)
+    s.set("", "")
+    d.p.send_signal(signal.SIGHUP)
+    check("put right and read again: a delay is held", ready(l))
+    took = l.sleep()
+    check("... and the session is locked before it sleeps", d.locked() and s.ran() == 1 and took < 2, f"{took * 1000:.0f} ms")
+    n.close()
+    l.close()
+    d.close()
+    s.close()
+
+
+def red(scoot):
+    """A locker that worked when it was tried, and then does not."""
+    for name, does in [("fails", "exit 1"), ("hangs", "exec sleep 60"), ("locks and dies", f"{' '.join(LOCKER)} & sleep .3; kill -9 $!; exit 1")]:
+        s = Scootlock()
+        s.set(does)
+        d = Desk(scoot, [s.path])
+        l = Logind(d.bus, 2)
+        ready(l)
+        l.sleep()
+        check(f"a locker that {name}: shut", d.locked())
+        l.falls(False)
+        time.sleep(4)
+        n = s.ran()
+        check("... it is tried again, but not all the time", (1 if name == "hangs" else 3) <= n <= 5 and d.locked(), f"{n} starts in 4 s")
+        s.set("")
+        start = time.monotonic()
+        up = until(lambda: s.ran() > n and d.is_kept(), 13)
+        check("... and one that works comes by itself", up and d.locked(), f"{time.monotonic() - start:.1f} s")
+        if up:
+            time.sleep(0.2)
+            for pid in d.children():
+                os.kill(pid, signal.SIGUSR1)
+            check("... which opens it", until(lambda: not d.locked(), 1))
+        l.close()
+        d.close()
+        s.close()
+    s = Scootlock()
+    d = Desk(scoot, [s.path])
+    l = Logind(d.bus)
+    ready(l)
+    d.ask('{"type":"action","action":"lock"}')
+    check("locked by hand", until(d.is_kept))
+    os.kill(d.children()[0], signal.SIGKILL)
+    start = time.monotonic()
+    check("a locker that is killed: another comes at once, and it was never open", until(lambda: s.ran() == 2 and d.is_kept()) and d.locked(), f"{(time.monotonic() - start) * 1000:.0f} ms")
+    # From here on only somebody who is there makes it sooner.
+    s.set("exit 1")
+    os.kill(d.children()[0], signal.SIGKILL)
+    time.sleep(8)
+    n, before = s.ran(), d.spent()
+    time.sleep(3)
+    after = d.spent()
+    check("red: at rest", after[1] - before[1] <= 6 and after[0] - before[0] <= 1, f"{after[0] - before[0]} ticks, woken {after[1] - before[1]} times in 3 s, {n} starts so far")
+    s.set("")
+    start = time.monotonic()
+    l.falls(False)
+    check("it wakes: a locker comes at once", until(d.is_kept, 1), f"{(time.monotonic() - start) * 1000:.0f} ms")
+    s.set("exit 1")
+    os.kill(d.children()[0], signal.SIGKILL)
+    time.sleep(8)
+    s.set("")
+    start = time.monotonic()
+    d.ask('{"type":"key","keys":"a"}')
+    check("a key is pressed: a locker comes at once", until(d.is_kept, 1), f"{(time.monotonic() - start) * 1000:.0f} ms")
+    l.close()
+    check("scoot ends well", d.close() == 0)
+    s.close()
+
+
 def losses(scoot):
     d = Desk(scoot, LOCKER, bus=False)
     before = d.spent()
@@ -326,7 +455,7 @@ if __name__ == "__main__":
     nights(scoot, LOCKER)
     if sys.argv[2:]:
         nights(scoot, sys.argv[2:])
-    for f in (failing, unwanted, neighbour, losses, strangers):
+    for f in (failing, unwanted, broken, red, neighbour, losses, strangers):
         f(scoot)
     print("all as it should be" if not bad else f"{bad} WRONG")
     sys.exit(bad != 0)

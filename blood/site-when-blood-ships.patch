@@ -1,7 +1,7 @@
 Edits to site/ that are true only once the programs in Blood are what people get. Apply then, with: git apply blood/site-when-blood-ships.patch
 
 diff --git a/site/src/content/docs/desktop/idle-lock.md b/site/src/content/docs/desktop/idle-lock.md
-index dbe1c11cd..2ba9b6093 100644
+index dbe1c11cd..06289571b 100644
 --- a/site/src/content/docs/desktop/idle-lock.md
 +++ b/site/src/content/docs/desktop/idle-lock.md
 @@ -48,9 +48,10 @@ The lock paths wait until scootlock reports the lock up (its
@@ -30,8 +30,19 @@ index dbe1c11cd..2ba9b6093 100644
  `loginctl lock-session`.
  
  `Super+Escape` then runs scoot's own `lock`, which starts `scootlock`. If
+@@ -197,8 +199,8 @@ message.
+ > the service is not enough: see [Home-manager on another
+ > distro](#home-manager-on-another-distro). A running scootlock reads it at the next
+ > attempt. A running swaylock reads PAM only at launch: kill it
+-> (`pkill -x swaylock`); the session stays locked behind a red screen,
+-> and the next lock reads the new service. Check Caps Lock too; the
++> (`pkill -x swaylock`); the session stays locked, and scoot starts
++> its `[lock] command`, which reads the new service. Check Caps Lock too; the
+ > lock screen shows it.
+ 
+ - *Screens never dim or power off.* Check `systemctl --user status
 diff --git a/site/src/content/docs/scoot/configure.md b/site/src/content/docs/scoot/configure.md
-index f65d372cd..b8f650b57 100644
+index f65d372cd..b62e3ddc1 100644
 --- a/site/src/content/docs/scoot/configure.md
 +++ b/site/src/content/docs/scoot/configure.md
 @@ -142,6 +142,7 @@ entry (`quit` included) is refused by name.
@@ -51,7 +62,7 @@ index f65d372cd..b8f650b57 100644
  
  - `Super+Escape` (the `lock` [action](../msg/actions.md)) and `scoot msg
    lock`. `scoot msg lock --wait` returns once the session is locked.
-@@ -164,6 +165,22 @@ Three things run the command:
+@@ -164,11 +165,35 @@ Three things run the command:
    seconds, the screen switches off anyway, unlocked, and the log says why.
    While it waits, `scoot msg outputs` still reports it on. Switching off
    one screen of several locks nothing.
@@ -60,11 +71,19 @@ index f65d372cd..b8f650b57 100644
 +  daemon; if you run one that locks before sleep, such as swayidle, scoot
 +  leaves it a second to do so first.
 +
++scoot tries the locker first, so that you do not wake to a session nobody can
++open. When a `--tty` session starts, when the settings are read again and when
++the machine wakes, it runs `scootlock --check`, which locks nothing. It does so
++too, within a minute or so, when scootlock or its PAM service has changed. If
++the check fails, you get a notification with the reason, and the session is
++**not** locked before sleep until that is put right. Another locker, such as
++swaylock, cannot be tried this way: lock with it once by hand before you rely
++on it.
++
 +logind waits for its `InhibitDelayMaxSec`, 5 seconds by default. If the
-+locker fails, or needs more than 70% of that, scoot locks the session itself:
-+the screens turn red, and after waking `Super+Escape` starts the locker. Fix a
-+`command` that fails before you rely on this: until a locker runs, nothing
-+unlocks the session. The log names the command and says what happened. For a
++locker fails all the same, or needs more than 70% of that, scoot locks the
++session itself, the screens turn red, and it
++[keeps starting the locker](../scootlock/index.md#if-scootlock-crashes). For a
 +locker that is slow, raise the limit in `/etc/systemd/logind.conf`.
 +
 +From the moment a lock is asked for until the session is locked, keys you type
@@ -73,8 +92,16 @@ index f65d372cd..b8f650b57 100644
 +exits, or after 3 seconds. Your keybindings still work.
  
  Nothing runs while the session is already locked, or while the locker scoot
- started in the last 10 seconds has not locked yet. If the locker crashes
-@@ -431,6 +448,7 @@ scale = 1.0
+-started in the last 10 seconds has not locked yet. If the locker crashes
+-and the screen turns red, `Super+Escape` or `scoot msg lock` starts it
+-again to take the lock over.
++started in the last 10 seconds has not locked yet. If the locker crashes,
++the screen turns red and scoot
++[starts it again](../scootlock/index.md#if-scootlock-crashes) by itself.
+ 
+ `command` must be the locker itself, staying up until it has locked: a
+ launcher that exits at once, such as `loginctl lock-session` or a command
+@@ -431,6 +456,7 @@ scale = 1.0
  # The locker Super+Escape and `scoot msg lock` run. Live on reload.
  # command = "scootlock"
  # idle_timeout = 600            # seconds without input; 0 (the default) is off
@@ -83,7 +110,7 @@ index f65d372cd..b8f650b57 100644
  # [gestures]
  # Multi-finger touchpad swipes. Live on reload.
 diff --git a/site/src/content/docs/scoot/protocols.md b/site/src/content/docs/scoot/protocols.md
-index 448ac2bb3..4ebcae18e 100644
+index 448ac2bb3..63141ebfe 100644
 --- a/site/src/content/docs/scoot/protocols.md
 +++ b/site/src/content/docs/scoot/protocols.md
 @@ -768,7 +768,8 @@ session with the compositor enforcing it.
@@ -96,7 +123,23 @@ index 448ac2bb3..4ebcae18e 100644
  - **Keybindings don't fire**, except `Ctrl+Alt+F1`..`F12` on `--tty` (the
    other VT has its own login) and `spawn` binds flagged `allow_when_locked`
    ([the bind grammar](./keybindings.md#the-bind-grammar)), so volume,
-@@ -918,8 +919,11 @@ will be disabled".
+@@ -781,10 +782,11 @@ session with the compositor enforcing it.
+ - **Ordinary clients get no frame callbacks**, so they stop drawing.
+ 
+ **If the lock client dies, the session stays locked.** The screen turns
+-**solid red**, so you can tell a crashed locker from one showing black. Run a
+-locker again and it takes over; unlock with it. `Super+Escape` or `scoot msg
+-lock` runs the [`[lock] command`](./configure.md#lock) for that. The same holds for a locker
+-that gives up without dying.
++**red** with a few words on what is wrong, and scoot runs the
++[`[lock] command`](./configure.md#lock) until a locker takes over: at once,
++then after growing waits up to a minute, and when a key is pressed. Any locker
++may take over; unlock with it. The same holds for a locker that gives up
++without dying.
+ 
+ **What is *not* guaranteed:**
+ 
+@@ -918,8 +920,11 @@ will be disabled".
  
  The focused text field follows keyboard focus, so it works in a layer
  surface's search field too. The input method's candidate window follows the
@@ -127,7 +170,7 @@ index 5f1ed55a3..7a531aab0 100644
    then twice as long each time, up to 16 s.
  - While the machine waits for your finger on a fingerprint reader, the
 diff --git a/site/src/content/docs/scootlock/index.md b/site/src/content/docs/scootlock/index.md
-index 6a6fa40b3..2e6d3c728 100644
+index 6a6fa40b3..ad925bbd9 100644
 --- a/site/src/content/docs/scootlock/index.md
 +++ b/site/src/content/docs/scootlock/index.md
 @@ -70,7 +70,11 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
@@ -166,4 +209,54 @@ index 6a6fa40b3..2e6d3c728 100644
 +  `XKB_DEFAULT_OPTIONS`) before you lock.
  
  ## Screen readers
+ 
+@@ -221,6 +231,7 @@ Limits:
+ | `--font PATH` | Draw text with this font file instead of the look's |
+ | `--output NAME` | Show the field on the output named NAME (as `scoot msg outputs` lists it), whichever output has the keyboard. If no output has that name, or it is unplugged or its screen is off, the field goes to the output with the keyboard, or else the first lit output, and comes back when NAME does |
+ | `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
++| `--check` | Lock nothing. Start the password checker, look for the PAM service and the font, and print what would keep scootlock from working. It asks for no password. scoot runs this before it [locks at sleep](../scoot/configure.md#lock) |
+ | `--help` | Print help |
+ | `--version` | Print the version |
+ 
+@@ -231,27 +242,30 @@ is checked.
+ 
+ | Status | Meaning |
+ |---|---|
+-| 0 | Unlocked: PAM accepted the password |
+-| 1 | Did not lock: scootlock stopped before asking the compositor for the lock (no compositor, no lock protocol, no account). The session is as it was |
++| 0 | Unlocked: PAM accepted the password. With `--check`: nothing is wrong |
++| 1 | With `--check`: something is wrong. Else it did not lock: scootlock stopped before asking the compositor for the lock (no compositor, no lock protocol, no account). The session is as it was |
+ | 2 | Bad command line. Nothing was locked |
+ | 3 | Another locker already holds the lock |
+-| 4 | Stopped after asking for the lock, without unlocking. The session stays locked: run scootlock again to unlock (see [If scootlock crashes](#if-scootlock-crashes)) |
++| 4 | Stopped after asking for the lock, without unlocking. The session stays locked, and scoot starts scootlock again (see [If scootlock crashes](#if-scootlock-crashes)) |
+ 
+ A scootlock killed by a signal (SIGTERM, SIGKILL) has no status of its
+ own; the session stays locked then too.
+ 
+ ## If scootlock crashes
+ 
+-The session stays locked. scoot paints the screen red so you can tell a
+-crashed locker from a lock screen. Switch to a text console
+-(Ctrl+Alt+F2), log in, and run scootlock again on the same display:
++The session stays locked, and scoot starts your
++[`[lock] command`](../scoot/configure.md#lock) again: at once, then after 1, 2,
++4 and more seconds, up to once a minute. Pressing a key, waking the machine or
++coming back from another console starts it right away. Until one is up the
++screen is red, and says what is wrong and what to do.
+ 
+-```sh
+-WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) scootlock
+-```
++If none comes up:
+ 
+-The new scootlock takes over the lock. Switch back (usually Ctrl+Alt+F1 or
+-F7) and unlock.
++1. Switch to a text console (Ctrl+Alt+F3) and log in.
++2. Run `scootlock --check`. It locks nothing and prints what is wrong. The
++   usual cause is a missing PAM service.
++3. Put that right and switch back (usually Ctrl+Alt+F1). The lock screen comes
++   up by itself.
+ 
+ ## Limits
  

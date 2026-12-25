@@ -195,7 +195,7 @@ test "a lock asked for elsewhere has the keys go to nobody at once" {
         p.locks("/s/_37", HE)
         assert p.house.server.awaits_lock() && p.house.server.children.is_empty()
         // Once it is locked, and open again, keys are keys.
-        p.house.server.shut()
+        p.house.server.shut("")
         p.turn()
         assert p.house.server.hushed_until == 0
         p.close()

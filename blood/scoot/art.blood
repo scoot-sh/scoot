@@ -14,6 +14,8 @@ pub enum Sketch {
     Fringe { radius: i64, profile: scoot.corner.Profile }
     Shade { radius: i64, profile: scoot.corner.Profile, scale: i64, style: scoot.shade.Style, side: scoot.shade.Side }
     Glow { radius: i64, scale: i64, strength: f32, reach: i64, side: scoot.shade.Side }
+    /// The lines last given to `words`, which `turn` tells from others.
+    Words { turn: u64, dot: i64, w: i64, h: i64 }
 }
 
 /// Which corner, or which side: 1 is mirrored left to right, 2 top to bottom.
@@ -32,6 +34,7 @@ pub struct Image {
 pub struct Art {
     pub images: Vec<Image> = []
     pub masks: Vec<scoot.corner.Mask> = []
+    priv lines: Vec<str> = []
     priv frame: u64 = 0
     priv last: u64 = 0
 }
@@ -95,6 +98,15 @@ pub fn Art.image(mut a: Art, s: Sketch, flip: u32, color: u32) -> u64 {
     at
 }
 
+/// A sheet of words as a picture.
+pub fn Art.words(mut a: Art, sheet: scoot.plight.Sheet, turn: u64, color: u32) -> u64 {
+    a.lines = sheet.lines.clone()
+    a.image(.Words { turn, dot: sheet.dot, w: sheet.width, h: sheet.height }, 0, color)
+}
+
+/// They are large, and seldom needed.
+pub fn Art.forget_words(mut a: Art) { a.images.retain { i => !(i.of is .Words { .. }) } }
+
 /// No window has a frame that needs any.
 pub fn Art.clear(mut a: Art) {
     if a.images.len() > 0 { a.images = [] }
@@ -105,6 +117,7 @@ priv fn size_of(s: Sketch, flip: u32) -> (i64, i64) {
     match s {
         .Frame { w, h, .. } => (w, h)
         .Fringe { radius, .. } => (radius, radius)
+        .Words { w, h, .. } => (w, h)
         .Shade { radius, scale, style, side, .. } => scoot.shade.Cast.new(style, scale, radius).size(side, flip)
         .Glow { radius, reach, side, .. } => match side { .Corner => (radius + reach, radius + reach), .Across => (1, reach), .Along => (reach, 1) }
     }
@@ -120,6 +133,11 @@ priv fn Art.paint(mut a: Art, at: u64, s: Sketch, flip: u32, color: u32, w: i64,
         .Fringe { radius, profile } => {
             let m = a.mask(radius, 0, profile)
             for y in 0..h { for x in a.masks[m].any(y)..w { a.put(at, w, h, x, y, right, low, share_of(color, 255 - a.masks[m].covered(x, y))) } }
+        }
+        .Words { dot, .. } => for y in 0..h {
+            let line = std.bytes.of_str(a.lines[(y / (dot * scoot.letters.HIGH)).to_u64()])
+            let (row, wide) = (y / dot % scoot.letters.HIGH, dot * scoot.letters.WIDE)
+            for x in 0..std.num.min(w, line.len().to_i64() * wide) { if scoot.letters.is_lit(line[(x / wide).to_u64()], x / dot % scoot.letters.WIDE, row) { a.put(at, w, h, x, y, false, false, color) } }
         }
         .Shade { radius, profile, scale, style, side } => {
             let cast = scoot.shade.Cast.new(style, scale, radius)

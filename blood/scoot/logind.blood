@@ -60,10 +60,9 @@ pub fn Logind.mind(mut l: Logind, mut s: scoot.server.Server) needs { scoot.serv
     let now = std.perf.now_ns()
     for i in 0..3 { if std.mem.replace(mut s.heard[i], false) { l.link.ready(.Some(l.link.sources()[i].2)) } }
     while l.link.conn.next() is .Some(e) { l.hear(e, mut s, now) }
-    if l.reading != s.readings {
-        l.reading = s.readings
-        l.sleep.wanted = s.locks_before_sleep()
-    }
+    // Not while the night falls: it is too late to find out more.
+    if !l.sleep.falls() { s.look_at_locker(std.mem.replace(mut l.reading, s.readings) != s.readings, now) }
+    l.sleep.wanted = s.locks_before_sleep()
     if l.sleep.falls() && s.locker_failed() { l.sleep.hear(.Failed, now) }
     // Each deed is done once, so this ends.
     while true {
@@ -80,8 +79,8 @@ pub fn Logind.mind(mut l: Logind, mut s: scoot.server.Server) needs { scoot.serv
                 let what = scootctl.joined(s.lock_command(), " ")
                 if late {
                     scoot.log.warn("sleep: `${what}` did not lock the session within ${l.sleep.patience() / 1_000_000} ms (logind waits ${l.sleep.most / 1_000_000} ms, its InhibitDelayMaxSec); locked without it")
-                } else { scoot.log.warn("sleep: `${what}` failed; the session is locked without it, and the lock key starts another") }
-                s.shut()
+                } else { scoot.log.warn("sleep: `${what}` failed; the session is locked without it, and scoot keeps starting another") }
+                s.shut(if late { "`${what}` was too slow to lock the session before the machine slept." } else { "`${what}` failed when the machine was about to sleep." })
             }
         }
     }
@@ -188,8 +187,8 @@ priv fn Logind.told(mut l: Logind, e: dbus.Event, signed: [u8], body: [u8], mut 
         let r = dbus.Reader.new()
         let falls = r.bool(body)
         if !r.done(body) { return }
-        // What was installed or removed since the settings were read.
-        if !falls { l.sleep.wanted = s.locks_before_sleep() }
+        // Something may have been installed or removed since.
+        if !falls { s.look_at_locker(true, now); s.nudge_locker() }
         l.sleep.hear(if falls { .Falls } else { .Woke }, now)
         if !falls || !l.sleep.falls() { return }
         l.link.conn.call(NAME, PATH, MANAGER, "ListInhibitors", "", .Some(HOLDERS))

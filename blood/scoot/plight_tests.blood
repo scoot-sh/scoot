@@ -1,0 +1,29 @@
+namespace scoot.plight
+
+test "it says what is wrong and how to get out, by the keys that work there" {
+    let all = scootctl.joined(words("scootlock", "the password checker does not work", true, .Some(1)), "\n")
+    for part in ["LOCKED", "the password checker does not work", "Ctrl+Alt+F3", "`scootlock --check`", "Come back with Ctrl+Alt+F1:"] { assert all.contains(part) }
+    // Not to the terminal it is on.
+    assert scootctl.joined(words("scootlock", "", true, .Some(3)), "\n").contains("Ctrl+Alt+F4 for another")
+    assert scootctl.joined(words("scootlock", "", true, .Some(0)), "\n").contains("F1, F2 or F7")
+    let window = scootctl.joined(words("swaylock", "", false, .None), "\n")
+    assert !window.contains("Ctrl+Alt") && !window.contains("--check") && window.contains("scoot msg reload") && window.contains("has stopped")
+    assert scootctl.joined(words("", "", false, .None), "\n").contains("There is no lock program")
+}
+
+test "what a program says is one short line that can be shown" {
+    assert plain("a\nb\tc é\x1b[1m") == "a b c ?? [1m"
+    assert plain("x".repeat(5000)).len() == 200
+}
+
+test "all of it is on every output that has room, and large on a large one" {
+    let all = words("scootlock", "x".repeat(300), true, .Some(1))
+    verify.property(seed: 3, trials: 400) { mut t =>
+        let (width, height) = (t.pick(8000).to_i64() + 1, t.pick(5000).to_i64() + 1)
+        let s = Sheet.of(all, width, height)
+        let fits = s.dot >= 1 && s.width > 0 && s.height == s.lines.len().to_i64() * scoot.letters.HIGH * s.dot
+        fits && (width < 60 || s.width <= width) && (width < 640 || height < 400 || s.height <= height)
+    }
+    assert Sheet.of(all, 1920, 1080).dot >= 3 && Sheet.of(all, 3840, 2160).dot >= 6 && Sheet.of(all, 640, 400).dot == 1
+    for l in Sheet.of(all, 1920, 1080).lines { assert l.len() <= 72 }
+}

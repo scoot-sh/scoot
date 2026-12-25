@@ -57,6 +57,14 @@ priv fn add_art(w: World, o: u64, key: u64, i: u64, whole: Rect, mut out: Vec<Pi
     out.push(Piece { key, art: id, whole, seen, from: Rect.sized(0, 0, wide, high), width: wide, height: high, stride: wide * 4, alpha: true })
 }
 
+/// What is wrong, in the middle of the output.
+fn add_plight(w: World, o: u64, mut out: Vec<Piece>, mut art: scoot.art.Art) {
+    let sheet = scoot.plight.Sheet.of(w.plight, w.outputs[o].width, w.outputs[o].height)
+    let place = Rect.sized((w.outputs[o].width - sheet.width) / 2, std.num.max((w.outputs[o].height - sheet.height) / 2, 0), sheet.width, sheet.height)
+    let at = art.words(sheet, w.plight_turn, 0xffff_ffff)
+    add_art(w, o, key_for(0, 62), at, place, mut out, art)
+}
+
 /// One color all over `whole`, which is in the output's pixels.
 priv fn add_color(w: World, o: u64, key: u64, whole: Rect, color: u32, mut out: Vec<Piece>) {
     let seen = whole.both(w.screen(o))

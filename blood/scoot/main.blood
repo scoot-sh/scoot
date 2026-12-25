@@ -14,6 +14,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         } })
     }
     if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Loader, scoot_gl.Driver } { trial.run() } } }
+    if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         return provide { looks.Programs, looks.Notes, ipc.Wire } { scootctl.halves(given) }
@@ -239,6 +240,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     // screens has to do with its sleep, or a test.
     let bus: Vec<logind.Logind> = []
     if o.what == .Tty || !(std.os.env(logind.TEST) ?? "").is_empty() {
+        s.notifies = true
         bus.push(logind.Logind.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), std.os.env("XDG_SESSION_ID") ?? "", scootkit.sys.Sys.getpid()))
     }
     while !s.quit {
