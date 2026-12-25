@@ -53,7 +53,7 @@ priv fn Bundle.take(mut b: Bundle, root: str, part: str) needs { std.sys.Fs } fa
     }
 }
 
-priv fn Bundle.add(mut b: Bundle, rel: str, path: str) needs { std.sys.Fs } {
+pub fn Bundle.add(mut b: Bundle, rel: str, path: str) needs { std.sys.Fs } {
     let most = cap(rel)
     let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded_nofollow(path, most)?) } catch { std.sys.IoError { kind, .. } => {
         let size = try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => 0 }

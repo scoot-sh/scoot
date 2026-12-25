@@ -84,7 +84,7 @@ test "looks put on one after the other are counted, shown and written down" {
             n += 1
             assert "${r.name} ${r.generation} ${if r.name == "" { std.text.join(r.notes, "; ") } else { "" }}" == "${name} ${n} "
             // Both bars and the compositor name the same key.
-            assert r.shadowed == ["gap"]
+            assert r.shadowed == ["gap", "ring"]
             assert scoot_look.read_record("/s") is .Present { record } && record.name == name && record.generation == n && record.rendered == r.rendered
             for who in ["c", "1", "2"] { assert text_of("/${who}-shows") == r.rendered }
             for f in ["scoot.toml", "bar.toml"] { assert is_file("${r.rendered}/${f}") }

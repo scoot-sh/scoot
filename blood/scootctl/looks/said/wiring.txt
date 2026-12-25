@@ -1,0 +1,135 @@
+< mkdir -p me/data/scoot/user-looks/mine/apps; printf 'schema = 1\nname = "mine"\nextends = "one"\n[terminal]\ncolors = ["#25222b", "#f0846c", "#a7c98a", "#f2b35c", "#a9a3ff", "#e0a3f0", "#8fd0c4", "#d8d6d0", "#605b68", "#f6a088", "#bddb9f", "#f7c77f", "#c2bdff", "#ecbaf7", "#a7e0d5", "#f7f5f0"]\n' > me/data/scoot/user-looks/mine/look.toml; cd me/data/scoot/user-looks/mine/apps; echo '"ui.background" = {}' > helix.toml; echo 'theme[main_bg]="#101014"' > btop.theme; echo 'format = "x"' > starship.toml; echo "vim.g.colors_name = 'scoot-look'" > nvim.lua
+$ validate mine
+valid: mine
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `foot` found: foot fragment unchecked
+$ apply mine --no-toolkit
+applied: mine
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `foot` found: foot fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: helix not reloaded: no hx running
+! note: helix: new hx windows follow the look once @/me/config/helix/themes/scoot-look.toml points at @/state/scoot/look/apps/helix.toml with theme = "scoot-look" in config.toml
+! note: btop not reloaded: no btop running
+! note: btop: new btop runs follow the look once @/me/config/btop/themes/scoot-look.theme points at @/state/scoot/look/apps/btop.theme with color_theme = "scoot-look" in btop.conf
+! note: starship: the next prompt reads the look once STARSHIP_CONFIG or @/me/config/starship.toml points at @/state/scoot/look/apps/starship.toml
+! note: nvim: running nvim follows the look live once @/me/config/nvim/colors/scoot-look.lua points at @/state/scoot/look/apps/nvim.lua with `:colorscheme scoot-look` selecting it
+! note: foot: new terminals in a scoot session take the look's colors, font and padding (you have no foot.ini; a foot.ini of your own that includes `@/state/scoot/look/foot.ini` keeps the colors); running terminals keep their palette until restart
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ wiring
+active look: mine (generation 1)
+foot: missing (add `include=@/state/scoot/look/foot.ini` to @/me/config/foot/foot.ini)
+mako: missing (add `include=@/state/scoot/look/mako` to @/me/config/mako/config, then `makoctl reload`)
+wob: manual (run `wob -c @/state/scoot/look/wob.ini` (it holds no state; the unit restarts into the new colors))
+fcitx5: missing (link @/state/scoot/look/fcitx5/theme.conf at @/me/data/fcitx5/themes/scoot-look/theme.conf and keep Theme=scoot-look in classicui.conf)
+nightlight: manual (read `@/state/scoot/look/nightlight` (`temperature=` in Kelvin) in your warmer's startup)
+helix: missing (point @/me/config/helix/themes/scoot-look.toml at @/state/scoot/look/apps/helix.toml with theme = "scoot-look" in config.toml)
+btop: missing (point @/me/config/btop/themes/scoot-look.theme at @/state/scoot/look/apps/btop.theme with color_theme = "scoot-look" in btop.conf)
+starship: missing (point STARSHIP_CONFIG or @/me/config/starship.toml at @/state/scoot/look/apps/starship.toml)
+nvim: missing (link @/me/config/nvim/colors/scoot-look.lua at @/state/scoot/look/apps/nvim.lua and run `:colorscheme scoot-look` to select it)
+fuzzel: manual (pass the look's seven colors as flags: `flags=$(awk '/^\[colors\]/{s=1;next} /^\[/{s=0} s&&/=/ {k=$0;sub(/=.*/,"",k);v=$0;sub(/[^=]*=/,"",v); printf " --"k"-color="v}' @/state/scoot/look/fuzzel.ini); fuzzel $flags`)
+swaylock: manual (merge the look's lines first, yours after: `cat @/state/scoot/look/swaylock @/me/config/swaylock/config > "$XDG_RUNTIME_DIR/scoot-swaylock-config"; swaylock -C "$XDG_RUNTIME_DIR/scoot-swaylock-config"`)
+< cd me/config; mkdir -p foot mako; for s in foot.ini mako; do :; done; echo "include = $OLDPWD/state/scoot/look/foot.ini" > foot/foot.ini; echo 'included=look/mako' > mako/config
+$ wiring
+active look: mine (generation 1)
+foot: wired (@/me/config/foot/foot.ini includes the look fragment)
+mako: missing (add `include=@/state/scoot/look/mako` to @/me/config/mako/config, then `makoctl reload`)
+wob: manual (run `wob -c @/state/scoot/look/wob.ini` (it holds no state; the unit restarts into the new colors))
+fcitx5: missing (link @/state/scoot/look/fcitx5/theme.conf at @/me/data/fcitx5/themes/scoot-look/theme.conf and keep Theme=scoot-look in classicui.conf)
+nightlight: manual (read `@/state/scoot/look/nightlight` (`temperature=` in Kelvin) in your warmer's startup)
+helix: missing (point @/me/config/helix/themes/scoot-look.toml at @/state/scoot/look/apps/helix.toml with theme = "scoot-look" in config.toml)
+btop: missing (point @/me/config/btop/themes/scoot-look.theme at @/state/scoot/look/apps/btop.theme with color_theme = "scoot-look" in btop.conf)
+starship: missing (point STARSHIP_CONFIG or @/me/config/starship.toml at @/state/scoot/look/apps/starship.toml)
+nvim: missing (link @/me/config/nvim/colors/scoot-look.lua at @/state/scoot/look/apps/nvim.lua and run `:colorscheme scoot-look` to select it)
+fuzzel: manual (pass the look's seven colors as flags: `flags=$(awk '/^\[colors\]/{s=1;next} /^\[/{s=0} s&&/=/ {k=$0;sub(/=.*/,"",k);v=$0;sub(/[^=]*=/,"",v); printf " --"k"-color="v}' @/state/scoot/look/fuzzel.ini); fuzzel $flags`)
+swaylock: manual (merge the look's lines first, yours after: `cat @/state/scoot/look/swaylock @/me/config/swaylock/config > "$XDG_RUNTIME_DIR/scoot-swaylock-config"; swaylock -C "$XDG_RUNTIME_DIR/scoot-swaylock-config"`)
+< cd me/config; mkdir -p helix/themes btop/themes nvim/colors ../data/fcitx5/themes/scoot-look; printf '# a\n  include=~/x/look/mako\n' > mako/config; touch starship.toml helix/themes/scoot-look.toml btop/themes/scoot-look.theme nvim/colors/scoot-look.lua ../data/fcitx5/themes/scoot-look/theme.conf
+$ wiring
+active look: mine (generation 1)
+foot: wired (@/me/config/foot/foot.ini includes the look fragment)
+mako: wired (@/me/config/mako/config includes the look fragment)
+wob: manual (run `wob -c @/state/scoot/look/wob.ini` (it holds no state; the unit restarts into the new colors))
+fcitx5: wired (@/me/data/fcitx5/themes/scoot-look/theme.conf exists (keep Theme=scoot-look in classicui.conf))
+nightlight: manual (read `@/state/scoot/look/nightlight` (`temperature=` in Kelvin) in your warmer's startup)
+helix: wired (@/me/config/helix/themes/scoot-look.toml exists (theme = "scoot-look" in config.toml))
+btop: wired (@/me/config/btop/themes/scoot-look.theme exists (color_theme = "scoot-look" in btop.conf))
+starship: wired (@/me/config/starship.toml exists)
+nvim: wired (@/me/config/nvim/colors/scoot-look.lua exists (`:colorscheme scoot-look` selects it))
+fuzzel: manual (pass the look's seven colors as flags: `flags=$(awk '/^\[colors\]/{s=1;next} /^\[/{s=0} s&&/=/ {k=$0;sub(/=.*/,"",k);v=$0;sub(/[^=]*=/,"",v); printf " --"k"-color="v}' @/state/scoot/look/fuzzel.ini); fuzzel $flags`)
+swaylock: manual (merge the look's lines first, yours after: `cat @/state/scoot/look/swaylock @/me/config/swaylock/config > "$XDG_RUNTIME_DIR/scoot-swaylock-config"; swaylock -C "$XDG_RUNTIME_DIR/scoot-swaylock-config"`)
+$ wiring --json
+{
+  "active": {
+    "generation": 1,
+    "name": "mine",
+    "rendered": "@/cache/scoot/rendered/mine-KEY"
+  },
+  "items": [
+    {
+      "app": "foot",
+      "detail": "@/me/config/foot/foot.ini includes the look fragment",
+      "status": "wired"
+    },
+    {
+      "app": "mako",
+      "detail": "@/me/config/mako/config includes the look fragment",
+      "status": "wired"
+    },
+    {
+      "app": "wob",
+      "detail": "run `wob -c @/state/scoot/look/wob.ini` (it holds no state; the unit restarts into the new colors)",
+      "status": "manual"
+    },
+    {
+      "app": "fcitx5",
+      "detail": "@/me/data/fcitx5/themes/scoot-look/theme.conf exists (keep Theme=scoot-look in classicui.conf)",
+      "status": "wired"
+    },
+    {
+      "app": "nightlight",
+      "detail": "read `@/state/scoot/look/nightlight` (`temperature=` in Kelvin) in your warmer's startup",
+      "status": "manual"
+    },
+    {
+      "app": "helix",
+      "detail": "@/me/config/helix/themes/scoot-look.toml exists (theme = \"scoot-look\" in config.toml)",
+      "status": "wired"
+    },
+    {
+      "app": "btop",
+      "detail": "@/me/config/btop/themes/scoot-look.theme exists (color_theme = \"scoot-look\" in btop.conf)",
+      "status": "wired"
+    },
+    {
+      "app": "starship",
+      "detail": "@/me/config/starship.toml exists",
+      "status": "wired"
+    },
+    {
+      "app": "nvim",
+      "detail": "@/me/config/nvim/colors/scoot-look.lua exists (`:colorscheme scoot-look` selects it)",
+      "status": "wired"
+    },
+    {
+      "app": "fuzzel",
+      "detail": "pass the look's seven colors as flags: `flags=$(awk '/^\\[colors\\]/{s=1;next} /^\\[/{s=0} s&&/=/ {k=$0;sub(/=.*/,\"\",k);v=$0;sub(/[^=]*=/,\"\",v); printf \" --\"k\"-color=\"v}' @/state/scoot/look/fuzzel.ini); fuzzel $flags`",
+      "status": "manual"
+    },
+    {
+      "app": "swaylock",
+      "detail": "merge the look's lines first, yours after: `cat @/state/scoot/look/swaylock @/me/config/swaylock/config > \"$XDG_RUNTIME_DIR/scoot-swaylock-config\"; swaylock -C \"$XDG_RUNTIME_DIR/scoot-swaylock-config\"`",
+      "status": "manual"
+    }
+  ],
+  "notes": []
+}

@@ -1,0 +1,78 @@
+$ save early
+! scoot: cannot save `early` with no live look: `scoot look apply` one first, then the save extends it
+= 1
+$ apply one --no-toolkit --no-leaves
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ export one --out @/one.tar
+exported: @/one.tar
+$ export one --out @/one.tar --json
+{
+  "exported": "one",
+  "files": [
+    "one/look.toml"
+  ],
+  "notes": [],
+  "tarball": "@/one.tar"
+}
+$ install @/one.tar
+! scoot: refused: `one` is already a shipped look: an installed look may not take the name of a shipped, declared or user-authored look
+= 1
+$ preview one
+preview: @/looks/one/preview.png
+! note: no preview yet: `scoot look preview one --capture` makes one
+$ preview --json
+{
+  "exists": false,
+  "name": "one",
+  "preview": "@/looks/one/preview.png"
+}
+$ preview @/looks
+! scoot: cannot preview `@/looks`: cannot stat @/looks/look.toml: No such file or directory (os error 2)
+= 1
+$ new mine --from one
+created: @/me/data/scoot/user-looks/mine
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: edit @/me/data/scoot/user-looks/mine/look.toml, then `scoot look watch @/me/data/scoot/user-looks/mine` to try it live
+$ new other --from day --json
+{
+  "created": "@/me/data/scoot/user-looks/other",
+  "errors": [],
+  "extends": "day",
+  "name": "other",
+  "notes": [
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked"
+  ],
+  "valid": true,
+  "warnings": []
+}
+$ new mine --from one
+! scoot: `mine` is already a look: pick another name (nothing was written)
+= 1
+$ save own
+saved: @/me/data/scoot/user-looks/own
+extends: one
+! note: edit @/me/data/scoot/user-looks/own/look.toml, then `scoot look watch @/me/data/scoot/user-looks/own` to try it live
+$ save own2 --json
+{
+  "dir": "@/me/data/scoot/user-looks/own2",
+  "extends": "one",
+  "notes": [],
+  "saved": "own2",
+  "tokens": [
+    "shape"
+  ]
+}
+$ preview mine
+preview: @/me/data/scoot/user-looks/mine/preview.png
+! note: no preview yet: `scoot look preview mine --capture` makes one

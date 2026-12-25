@@ -11,6 +11,12 @@
 ====
 >>>>
 
+<<<< scootctl/looks/auto.blood  # turn_off
+    else if left.len() == 0 && !stopped { lines.push("auto switching is off: nothing to remove") }
+====
+    else if left.len() == 0 || !stopped { lines.push("auto switching is off: nothing to remove") }
+>>>>
+
 <<<< scootctl/looks/auto.blood  # tell_plan
     lines.push("auto switching: on")
     p.tell(mut o)
@@ -18,9 +24,42 @@
     lines.push("auto switching: on")
 >>>>
 
+<<<< scootctl/looks/capture.blood  # capture
+    if !a.json { return line("preview: ${to} (${shot.width}x${shot.height}, ${shot.png.len()} bytes)")? }
+====
+>>>>
+
+<<<< scootctl/looks/capture.blood  # pictured
+    let r = scoot_look.Record { name: name.clone(), rendered: rendered.clone(), generation: 1, by: .Some("preview"), declared: .None, wallpaper: .None }
+====
+    let r = scoot_look.Record { name: name.clone(), rendered: rendered.clone(), generation: 2, by: .Some("preview"), declared: .None, wallpaper: .None }
+>>>>
+
+<<<< scootctl/looks/capture.blood  # session
+            if !s.png.view_of().starts_with([137, 80, 78, 71, 13, 10, 26, 10]) { fail no("the session answered with ${s.png.len()} bytes, not a PNG (log:\n${last_lines(log)})") }
+====
+            if !s.png.view_of().starts_with([137, 80, 78, 71, 14, 10, 26, 10]) { fail no("the session answered with ${s.png.len()} bytes, not a PNG (log:\n${last_lines(log)})") }
+>>>>
+
 <<<< scootctl/looks/choose.blood  # keep_held
     forget(state, UNREVERTED)
 ====
+>>>>
+
+<<<< scootctl/looks/choose.blood  # toolkit
+        o.maybe("color_scheme", r.wrote.get("color-scheme"))
+====
+>>>>
+
+<<<< scootctl/looks/export.blood  # export
+        o.list("files", names)
+====
+>>>>
+
+<<<< scootctl/looks/pick.blood  # preview
+    if !there { aside("note: no preview yet: `scoot look preview ${name} --capture` makes one") }
+====
+    if there { aside("note: no preview yet: `scoot look preview ${name} --capture` makes one") }
 >>>>
 
 <<<< scootctl/looks/save.blood  # save
@@ -59,6 +98,97 @@
 
 <<<< scootctl/looks/watch.blood  # seen
             n += 1
+====
+>>>>
+
+<<<< scootctl/looks/watch.blood  # tell_save
+            if r.shadowed.len() > 0 { line("shadowed keys: ${std.text.join(r.shadowed, ", ")}")? }
+====
+            if r.shadowed.len() > 1 { line("shadowed keys: ${std.text.join(r.shadowed, ", ")}")? }
+>>>>
+
+<<<< scootctl/looks/export.blood  # Bundle.add
+        b.total += bytes.len()
+====
+>>>>
+
+<<<< scootctl/looks/install.blood  # land
+    for f in p.files { if trust || !f.name.starts_with("apps/") { files.push(f.clone()) } }
+====
+    for f in p.files { if trust && !f.name.starts_with("apps/") { files.push(f.clone()) } }
+>>>>
+
+<<<< scootctl/looks/revert.blood  # tell_stuck
+    announce(UNDONE_TITLE, "${short}. ${next}")
+====
+>>>>
+
+<<<< scootctl/looks/trial.blood  # ask_foot
+    let ran = asked(tool, ["--check-config", "--config", path.clone()])?
+    if ran.ok { return .Fine }
+====
+    let ran = asked(tool, ["--check-config", "--config", path.clone()])?
+>>>>
+
+<<<< scootctl/looks/peers.blood  # notify_socket
+    if path.len() > 107 { fail no("the scootnotify socket path is longer than a Unix socket allows (107 bytes): ${path}") }
+====
+>>>>
+
+<<<< scootctl/looks/repository.blood  # guard
+    std.sys.arg(mut c, "--no-replace-objects")
+====
+>>>>
+
+<<<< scootctl/look.blood  # build
+            once(mut out, value, word)?
+        } else if word == "--trust" {
+            trust = true
+        } else if target is .None {
+            no_flag(word)?
+====
+            once(mut out, value, word)?
+        } else if word == "--trust" {
+            trust = true
+        } else if target is .None {
+>>>>
+
+<<<< scootctl/looks/apply.blood  # tidy
+    r.shadowed.sort()
+====
+>>>>
+
+<<<< scootctl/looks/capture.blood  # pictured
+        scoot_look.point(state, scoot_look.LINK, rendered)?
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.find_wallpaper
+            f.errors.push(why)
+====
+>>>>
+
+<<<< scootctl/looks/repository.blood  # plain
+    for c in text.chars() {
+        n += 1
+====
+    for c in text.chars() {
+>>>>
+
+<<<< scootctl/looks/repository.blood  # read_listing
+        if out.len() > MOST_FILES { fail no("refused: more than ${MOST_FILES} files: ${shown} does not fit") }
+====
+>>>>
+
+<<<< scootctl/looks/show.blood  # list
+    for (name, folder) in c.shadowed { line("${name}  shadowed by an earlier catalog entry (${folder})")? }
+    tell_notes(c.notes)
+====
+    for (name, folder) in c.shadowed { line("${name}  shadowed by an earlier catalog entry (${folder})")? }
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # restore_one
+        notes.push("${key} already unset: nothing to restore")
 ====
 >>>>
 

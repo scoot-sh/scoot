@@ -1,0 +1,404 @@
+$ current
+no look applied yet
+shadowed keys: none
+$ current --json
+{
+  "active": null,
+  "consistent": true,
+  "link": null,
+  "notes": [],
+  "shadowed": []
+}
+$ toolkit
+! scoot: no look applied yet: toolkit state lives in look.json (`apply --no-toolkit` skips the first write)
+= 1
+$ wiring
+! scoot: no look applied yet: `scoot look apply NAME` records a choice first
+= 1
+$ apply one
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ apply one --json
+{
+  "applied": "one",
+  "generation": 2,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "no `fc-match` on PATH: font files unchecked",
+    "reusing cached render @/cache/scoot/rendered/one-KEY",
+    "no `scootbar` found: bar fragment unchecked",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "wob not restarted: no `systemctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "preview": null,
+  "reloaded": [],
+  "rendered": "@/cache/scoot/rendered/one-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "wallpaper": null
+}
+$ apply two --wallpaper one
+! scoot: cannot apply `two`: --wallpaper: `one` has no wallpaper to wear
+= 1
+$ apply one --no-toolkit --no-leaves
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ current
+one (generation 3)
+rendered: @/cache/scoot/rendered/one-KEY
+shadowed keys: appearance.focus_ring_width
+$ current --json
+{
+  "active": {
+    "chosen_by": "apply",
+    "generation": 3,
+    "name": "one",
+    "rendered": "@/cache/scoot/rendered/one-KEY",
+    "toolkit": true,
+    "wallpaper": null
+  },
+  "consistent": true,
+  "link": "@/cache/scoot/rendered/one-KEY",
+  "notes": [],
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ]
+}
+$ toolkit
+toolkit writes: on
+no toolkit keys written yet
+$ toolkit --json
+{
+  "color_scheme": null,
+  "keys": {},
+  "toolkit": true
+}
+$ toolkit off
+toolkit writes: off
+no toolkit keys written yet
+! note: no `dconf` on PATH: toolkit keys left alone
+$ toolkit off --json
+{
+  "color_scheme": null,
+  "keys": {},
+  "toolkit": false
+}
+! note: no `dconf` on PATH: toolkit keys left alone
+$ toolkit on
+toolkit writes: on
+no toolkit keys written yet
+$ show one
+one — A look
+d
+polarity dark, origin shipped, source @/looks/one
+palette: background #101014 foreground #f0f0f0 dim #a8a8b4 accent #ff8844 urgent #ff7777
+         surface #202028 hover #ff8844 focus #ff8844 border #a8a8b4 accent-fg #101014
+         selection #ff8844 selection-text #101014 match #ff8844
+fonts: Inter / Inter / Mono (10.5pt, popup 10.5pt, app 12pt, terminal 10.5pt)
+shape: radius 0 ring 2 inactive 2; opacity: bar 1 popups 1 terminal 1
+cursor: Mocu 24 accent #ff8844; icons Adwaita; night None
+wallpaper: none
+$ show day --json
+{
+  "contrast": [
+    {
+      "fix": null,
+      "name": "foreground/background",
+      "ratio": 17.30382999367867,
+      "refuses": true,
+      "threshold": 4.5
+    },
+    {
+      "fix": null,
+      "name": "accent-fg/accent",
+      "ratio": 8.178327335568659,
+      "refuses": true,
+      "threshold": 4.5
+    },
+    {
+      "fix": null,
+      "name": "accent/background",
+      "ratio": 8.178327335568659,
+      "refuses": true,
+      "threshold": 3.0
+    },
+    {
+      "fix": null,
+      "name": "focus/background",
+      "ratio": 8.178327335568659,
+      "refuses": true,
+      "threshold": 3.0
+    },
+    {
+      "fix": null,
+      "name": "dim/background",
+      "ratio": 7.279914852394648,
+      "refuses": false,
+      "threshold": 3.0
+    },
+    {
+      "fix": null,
+      "name": "dim/surface",
+      "ratio": 7.986384765529676,
+      "refuses": false,
+      "threshold": 4.5
+    },
+    {
+      "fix": null,
+      "name": "border/background",
+      "ratio": 7.279914852394648,
+      "refuses": false,
+      "threshold": 3.0
+    },
+    {
+      "fix": null,
+      "name": "urgent/background",
+      "ratio": 7.39175553875471,
+      "refuses": false,
+      "threshold": 3.0
+    }
+  ],
+  "credits": [],
+  "cursor": {
+    "accent": "#803000",
+    "size": 24,
+    "theme": "Mocu"
+  },
+  "description": "d",
+  "effects": {
+    "backdrop": null,
+    "backdrop-blur": null,
+    "backdrop-tint": null,
+    "fill": null,
+    "motion": null,
+    "motion-bounce": null,
+    "motion-duration-ms": null,
+    "shadow": null
+  },
+  "extends": null,
+  "fonts": {
+    "app-size": 12.0,
+    "mono": "Mono",
+    "popup-size": 10.5,
+    "sans": "Inter",
+    "size": 10.5,
+    "terminal-size": 10.5,
+    "ui": "Inter"
+  },
+  "icons": "Adwaita",
+  "license": "MIT",
+  "name": "day",
+  "night": null,
+  "opacity": {
+    "bar": 1.0,
+    "popups": 1.0,
+    "terminal": 1.0
+  },
+  "origin": "shipped",
+  "palette": {
+    "accent": "#803000",
+    "accent-fg": "#f4f4f8",
+    "background": "#f4f4f8",
+    "border": "#505058",
+    "dim": "#505058",
+    "focus": "#803000",
+    "foreground": "#101014",
+    "hover": "#803000",
+    "match": "#803000",
+    "selection": "#803000",
+    "selection-text": "#f4f4f8",
+    "surface": "#ffffff",
+    "urgent": "#a01020"
+  },
+  "polarity": "light",
+  "refusals": [],
+  "shape": {
+    "radius": 0,
+    "ring-inactive-width": 2,
+    "ring-width": 2
+  },
+  "source": "@/looks/day",
+  "terminal": null,
+  "title": "A look",
+  "wallpaper": null,
+  "warnings": []
+}
+$ validate one
+valid: one
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+$ validate one --json
+{
+  "errors": [],
+  "notes": [
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked"
+  ],
+  "target": "one",
+  "valid": true,
+  "warnings": []
+}
+$ build one --out @/built
+built one -> @/built
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+$ build one --out @/built2 --json
+{
+  "name": "one",
+  "notes": [
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked"
+  ],
+  "out": "@/built2",
+  "source": "one",
+  "warnings": []
+}
+$ wiring
+active look: one (generation 3)
+foot: absent (the look has no [terminal] hues)
+mako: missing (add `include=@/state/scoot/look/mako` to @/me/config/mako/config, then `makoctl reload`)
+wob: manual (run `wob -c @/state/scoot/look/wob.ini` (it holds no state; the unit restarts into the new colors))
+fcitx5: missing (link @/state/scoot/look/fcitx5/theme.conf at @/me/data/fcitx5/themes/scoot-look/theme.conf and keep Theme=scoot-look in classicui.conf)
+nightlight: manual (read `@/state/scoot/look/nightlight` (`temperature=` in Kelvin) in your warmer's startup)
+helix: absent (the look carries no Helix theme)
+btop: absent (the look carries no btop theme)
+starship: absent (the look carries no starship config)
+nvim: absent (the look carries no Neovim colorscheme)
+fuzzel: manual (pass the look's seven colors as flags: `flags=$(awk '/^\[colors\]/{s=1;next} /^\[/{s=0} s&&/=/ {k=$0;sub(/=.*/,"",k);v=$0;sub(/[^=]*=/,"",v); printf " --"k"-color="v}' @/state/scoot/look/fuzzel.ini); fuzzel $flags`)
+swaylock: manual (merge the look's lines first, yours after: `cat @/state/scoot/look/swaylock @/me/config/swaylock/config > "$XDG_RUNTIME_DIR/scoot-swaylock-config"; swaylock -C "$XDG_RUNTIME_DIR/scoot-swaylock-config"`)
+$ wiring --json
+{
+  "active": {
+    "generation": 3,
+    "name": "one",
+    "rendered": "@/cache/scoot/rendered/one-KEY"
+  },
+  "items": [
+    {
+      "app": "foot",
+      "detail": "the look has no [terminal] hues",
+      "status": "absent"
+    },
+    {
+      "app": "mako",
+      "detail": "add `include=@/state/scoot/look/mako` to @/me/config/mako/config, then `makoctl reload`",
+      "status": "missing"
+    },
+    {
+      "app": "wob",
+      "detail": "run `wob -c @/state/scoot/look/wob.ini` (it holds no state; the unit restarts into the new colors)",
+      "status": "manual"
+    },
+    {
+      "app": "fcitx5",
+      "detail": "link @/state/scoot/look/fcitx5/theme.conf at @/me/data/fcitx5/themes/scoot-look/theme.conf and keep Theme=scoot-look in classicui.conf",
+      "status": "missing"
+    },
+    {
+      "app": "nightlight",
+      "detail": "read `@/state/scoot/look/nightlight` (`temperature=` in Kelvin) in your warmer's startup",
+      "status": "manual"
+    },
+    {
+      "app": "helix",
+      "detail": "the look carries no Helix theme",
+      "status": "absent"
+    },
+    {
+      "app": "btop",
+      "detail": "the look carries no btop theme",
+      "status": "absent"
+    },
+    {
+      "app": "starship",
+      "detail": "the look carries no starship config",
+      "status": "absent"
+    },
+    {
+      "app": "nvim",
+      "detail": "the look carries no Neovim colorscheme",
+      "status": "absent"
+    },
+    {
+      "app": "fuzzel",
+      "detail": "pass the look's seven colors as flags: `flags=$(awk '/^\\[colors\\]/{s=1;next} /^\\[/{s=0} s&&/=/ {k=$0;sub(/=.*/,\"\",k);v=$0;sub(/[^=]*=/,\"\",v); printf \" --\"k\"-color=\"v}' @/state/scoot/look/fuzzel.ini); fuzzel $flags`",
+      "status": "manual"
+    },
+    {
+      "app": "swaylock",
+      "detail": "merge the look's lines first, yours after: `cat @/state/scoot/look/swaylock @/me/config/swaylock/config > \"$XDG_RUNTIME_DIR/scoot-swaylock-config\"; swaylock -C \"$XDG_RUNTIME_DIR/scoot-swaylock-config\"`",
+      "status": "manual"
+    }
+  ],
+  "notes": []
+}
+$ sync
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: the declared default changed to `one`: the declaration wins
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ sync --json
+{
+  "applied": "one",
+  "generation": 4,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "keeping the live choice `one`: re-resolving it through the new catalog",
+    "no `fc-match` on PATH: font files unchecked",
+    "reusing cached render @/cache/scoot/rendered/one-KEY",
+    "no `scootbar` found: bar fragment unchecked",
+    "`one` is already active: no reload"
+  ],
+  "reloaded": [],
+  "removed": false,
+  "rendered": "@/cache/scoot/rendered/one-KEY",
+  "shadowed": [],
+  "skipped": [],
+  "target": "one"
+}

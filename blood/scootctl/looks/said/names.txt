@@ -1,0 +1,160 @@
+$ list
+day  A look (shipped, light)
+one  A look (shipped, dark)
+two  A look (shipped, dark)
+$ list --names
+day
+one
+two
+$ list --names --json
+[
+  "day",
+  "one",
+  "two"
+]
+$ list --json
+{
+  "looks": [
+    {
+      "name": "day",
+      "origin": "shipped",
+      "polarity": "light",
+      "source": "@/looks/day",
+      "title": "A look"
+    },
+    {
+      "name": "one",
+      "origin": "shipped",
+      "polarity": "dark",
+      "source": "@/looks/one",
+      "title": "A look"
+    },
+    {
+      "name": "two",
+      "origin": "shipped",
+      "polarity": "dark",
+      "source": "@/looks/two",
+      "title": "A look"
+    }
+  ],
+  "notes": [],
+  "shadowed": []
+}
+< mkdir -p looks/broken me/data/scoot/user-looks/one; echo x > looks/broken/look.toml; sed 's/A look/Mine/' looks/one/look.toml > me/data/scoot/user-looks/one/look.toml
+$ list
+one  Mine (user, dark)
+day  A look (shipped, light)
+two  A look (shipped, dark)
+one  shadowed by an earlier catalog entry (@/looks/one)
+! note: skipping broken: invalid look.toml: look.toml: line 1: expected '=' after a key
+$ list --json
+{
+  "looks": [
+    {
+      "name": "one",
+      "origin": "user",
+      "polarity": "dark",
+      "source": "@/me/data/scoot/user-looks/one",
+      "title": "Mine"
+    },
+    {
+      "name": "day",
+      "origin": "shipped",
+      "polarity": "light",
+      "source": "@/looks/day",
+      "title": "A look"
+    },
+    {
+      "name": "two",
+      "origin": "shipped",
+      "polarity": "dark",
+      "source": "@/looks/two",
+      "title": "A look"
+    }
+  ],
+  "notes": [
+    "skipping broken: invalid look.toml: look.toml: line 1: expected '=' after a key"
+  ],
+  "shadowed": [
+    {
+      "name": "one",
+      "source": "@/looks/one"
+    }
+  ]
+}
+< rm -r looks/broken me/data/scoot/user-looks/one
+$ apply nope
+! scoot: unknown look `nope` (available: day, one, two)
+= 1
+$ apply nope --json
+{
+  "applied": false,
+  "error": "unknown look `nope` (available: day, one, two)",
+  "rollback_errors": [],
+  "rolled_back_to": null,
+  "target": "nope"
+}
+! scoot: unknown look `nope` (available: day, one, two)
+= 1
+$ next --json
+{
+  "applied": "day",
+  "generation": 1,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "wrote gtk-3.0/gtk.css",
+    "wrote gtk-4.0/gtk.css",
+    "wrote gtk-3.0/settings.ini",
+    "wrote gtk-4.0/settings.ini",
+    "wrote qt6ct/qt6ct.conf",
+    "wrote fontconfig/conf.d/10-scoot-look.conf",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "wob not restarted: no `systemctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "reloaded": [],
+  "rendered": "@/cache/scoot/rendered/day-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ]
+}
+$ prev
+applied: two
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ export nope
+! scoot: unknown look `nope` (available: day, one, two)
+= 1
+$ build --nope
+! scoot: unknown argument `--nope` (try --help)
+= 2
+$ build one
+! scoot: missing a directory after --out (try --help)
+= 2
+$ show
+! scoot: missing a look name (try --help)
+= 2

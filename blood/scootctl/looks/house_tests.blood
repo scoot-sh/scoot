@@ -1,0 +1,158 @@
+/// A place where a test runs whole commands, from their words to what they
+/// print: folders, a PATH and an environment of its own, so that nothing of the
+/// person's is read, started or changed.
+namespace looks
+
+pub extern service Setting {
+    fn setenv(@ptr name: [u8], @ptr value: [u8], over: i32) -> i32 fails { std.os.Errno } = "setenv"
+    fn dup(fd: i32) -> i32 fails { std.os.Errno } = "dup"
+    fn dup2(fd: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2"
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod"
+}
+
+/// The real thing, but the person's own programs are neither seen nor signaled.
+layer Alone: Helpers needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    fn find(name: str) -> Option<str> { on_the_path(name) }
+    fn on_path(name: str) -> Option<str> { on_the_path(name) }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> { provide { Programs } { Helpers.run(program, args, seconds) } }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { provide { Programs } { Helpers.fetch(program, args, seconds, most) } }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { provide { Programs } { Helpers.choose(program, args, told, input) } }
+    /// Only written down: the test does itself what it would do later.
+    fn leave(program: str, args: Vec<str>) -> Option<str> {
+        let told = std.path.join(std.path.parent(std.sys.Env.var("HOME") ?? "") ?? "", "told")
+        std.sys.Fs.write(told, std.bytes.of_str("${std.sys.Fs.read_text(told) ?? ""}left alone: ${std.text.join(args, " ")}\n")) ?? ()
+        .None
+    }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Vec<u64> { [] }
+}
+
+fn cname(text: str) -> Vec<u8> {
+    let b = std.bytes.of_str(text)
+    b.push(0)
+    b
+}
+
+/// `dir` is `whole` by a short name, for the path of a socket has 107 bytes.
+struct House { dir: str, whole: str }
+
+/// Three looks, `day` a light one, and a config that says one thing itself.
+fn house() -> House needs { std.sys.Host, std.os.Libc, Setting } fails { std.sys.IoError, std.os.Errno } {
+    let whole = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("h")?)
+    let fd = std.os.into_raw(std.os.open(whole, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+    let h = House { dir: "/proc/${std.sys.Process.pid()}/fd/${fd}", whole }
+    for (name, at) in [("HOME", "me"), ("PATH", "bin"), ("TMPDIR", "tmp"), ("XDG_RUNTIME_DIR", "run"), ("XDG_CONFIG_HOME", "me/config"), ("XDG_DATA_HOME", "me/data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("SCOOT_LOOKS_DIR", "looks")] {
+        std.sys.Fs.make_dir_all("${h.dir}/${at}")?
+        let _ = Setting.setenv(cname(name), cname("${h.dir}/${at}"), 1)?
+    }
+    for (name, value) in [("DBUS_SESSION_BUS_ADDRESS", "disabled:"), ("SCOOT_SOCKET", ""), ("SCOOT_LOOK_STATE", ""), ("WAYLAND_DISPLAY", "")] { let _ = Setting.setenv(cname(name), cname(value), 1)? }
+    for name in ["one", "two", "day"] {
+        let text = LOOK.replace("NAME", name)
+        if name == "day" { text = text.replace("dark", "light").replace("101014", "f4f4f8").replace("f0f0f0", "101014").replace("a8a8b4", "505058").replace("ff8844", "803000").replace("ff7777", "a01020").replace("202028", "ffffff") }
+        h.put("looks/${name}/look.toml", text)?
+    }
+    h.put("me/config/scoot/config.toml", "[appearance]\nfocus_ring_width = 5\n")?
+    // Else the machine's own setup would be asked.
+    for (name, says) in [("default", "one\n"), ("nix-targets", ""), ("stylix-targets", "")] { h.put("me/config/scoot/look-${name}", says)? }
+    h
+}
+
+fn House.put(h: House, at: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent("${h.dir}/${at}") ?? "")?
+    std.sys.Fs.write("${h.dir}/${at}", std.bytes.of_str(text))?
+}
+
+/// A file, with what differs from run to run made the same.
+fn House.get(h: House, at: str) -> str needs { std.sys.Fs, std.sys.Process } { h.plain(std.sys.Fs.read_text("${h.dir}/${at}") ?? "") }
+
+fn House.plain(h: House, said: str) -> str needs { std.sys.Process } {
+    let text = said.replace(h.dir, "@").replace(h.whole, "@").replace(std.sys.Process.self_path() ?? "-", "SCOOT")
+    let out = ""
+    let from: u64 = 0
+    // The mark that a render's name ends in.
+    for i in 0..text.len() {
+        if i < from || text.byte(i) != '-' || i + 17 > text.len() { continue }
+        let key = true
+        for k in i + 1..i + 17 { if !std.text.is_ascii_digit(text.byte(k)) && !(text.byte(k) >= 'a' && text.byte(k) <= 'f') { key = false } }
+        if !key { continue }
+        out.push("${text[from..i]}-KEY")
+        from = i + 17
+    }
+    out.push(text[from..])
+    // And the numbers in that of a folder for a moment.
+    let parts = std.text.split(out, ".${std.sys.Process.pid()}-")
+    let tidy = parts[0].clone()
+    for p in parts[1..] {
+        let digits: u64 = 0
+        while digits < p.len() && std.text.is_ascii_digit(p.byte(digits)) { digits += 1 }
+        tidy.push(".N${p[digits..]}")
+    }
+    tidy
+}
+
+/// A program on the PATH: it writes down how it was called and does `does`.
+/// What the shell cannot do by itself is on the system's PATH, for it alone.
+fn House.program(h: House, name: str, does: str) needs { std.sys.Fs, Setting } fails { std.sys.IoError, std.os.Errno } {
+    h.put("bin/${name}", "#!/bin/sh\nPATH=/run/current-system/sw/bin:/usr/bin:/bin; cd ${h.dir}\necho \"$${0##*/} $$*\" >> told\n${does}\n")?
+    let _ = Setting.chmod(cname("${h.dir}/bin/${name}"), 0o700)?
+}
+
+/// What `scoot look WORDS`, or `scoot msg ...`, prints, what it prints as an error, each line after
+/// "! ", and how it ends, if not well.
+fn House.look(h: House, words: str) -> str needs { std.sys.Host, std.os.Libc, Setting, Notes, Helpers, ipc.Wire } {
+    let args: Vec<str> = if words.starts_with(" msg") { [] } else { ["look"] }
+    for w in words.split(" ") { if w != "" { args.push(w.replace("@/", "${h.dir}/")) } }
+    let kept: Vec<i32> = []
+    for (fd, name) in [(1i32, "out"), (2, "err")] {
+        kept.push(Setting.dup(fd) ?? -1)
+        let file = std.os.Libc.open("${h.dir}/${name}", std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC, 0o600u32) ?? -1
+        let _ = Setting.dup2(file, fd) ?? -1
+        std.os.close_quiet(std.os.from_raw(file))
+    }
+    let code = scootctl.halves(args)
+    for i in 0..2u64 {
+        let _ = Setting.dup2(kept[i], i.to_i32() + 1) ?? -1
+        std.os.close_quiet(std.os.from_raw(kept[i]))
+    }
+    let out = h.get("out")
+    for l in std.text.lines(h.get("err")) { out.push("! ${l}\n") }
+    if code != 0 { out.push("= ${code}\n") }
+    out
+}
+
+/// Plays `said/NAME.txt` and holds what comes against what stands there. A line
+/// "$$ WORDS" is a command of `look`, "? FILE" shows a file of the house and
+/// empties it, "% NAME DOES" puts a program on the PATH, and "< WORDS" is for the
+/// shell, in the house.
+fn House.play(h: House, name: str) needs { std.sys.Host, std.os.Libc, Setting, Notes, Helpers, ipc.Wire, std.test.Asserts } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    let near = "scootctl/looks/said/${name}.txt"
+    let all = std.sys.Fs.read_text(if std.sys.Fs.exists(near)? { near } else { "../${near}" })?
+    let (step, want, wrong) = ("", "", "")
+    let lines = std.text.lines(all)
+    lines.push("$$")
+    for l in lines {
+        if !l.starts_with("$$") && !l.starts_with("? ") && !l.starts_with("% ") && !l.starts_with("< ") {
+            want.push("${l}\n")
+            continue
+        }
+        if step != "" {
+            let got = ""
+            if step.starts_with("$$") { got = h.look(step[1..].clone()) } else if step.starts_with("?") {
+                got = h.get(step[2..])
+                h.put(step[2..], "")?
+            } else if step.starts_with("<") {
+                got = match Helpers.run("/bin/sh", ["-c", "export LC_ALL=C PATH=/run/current-system/sw/bin:/usr/bin:/bin; cd ${h.dir}; exec 2>&1; ${step[2..]}"], 20) {
+                    .Ok(r) => h.plain(r.out)
+                    .Err(_) => "it did not run\n"
+                }
+            } else {
+                let at = step.find_from(" ", 2) ?? step.len()
+                h.program(step[2..at], if at < step.len() { step[at + 1..].clone() } else { "" })?
+            }
+            if got != want { wrong.push("${step}\n${got}") }
+        }
+        step = l.clone()
+        want = ""
+    }
+    if wrong != "" { std.r#test.fail_msg("${near} says otherwise; now it is\n${wrong}") }
+}

@@ -1,0 +1,170 @@
+% notify-send
+$ apply one --no-leaves
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ apply two --for 5
+applied: two
+preview: reverts to one in 5s (`scoot look apply --keep` keeps it)
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: updated gtk-3.0/settings.ini
+! note: updated gtk-4.0/settings.ini
+! note: updated qt6ct/qt6ct.conf
+! note: updated fontconfig/conf.d/10-scoot-look.conf
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! note: preview: reverts in 5s (`scoot look apply --keep` keeps it)
+$ current
+two (generation 2)
+rendered: @/cache/scoot/rendered/two-KEY
+shadowed keys: appearance.focus_ring_width
+$ _preview-revert --from 2 --after 0
+reverted to one
+$ current
+one (generation 3)
+rendered: @/cache/scoot/rendered/one-KEY
+shadowed keys: appearance.focus_ring_width
+$ apply two --for 5 --json
+{
+  "applied": "two",
+  "generation": 4,
+  "invalid": [],
+  "notes": [
+    "no running bars found: skipped",
+    "no `fc-match` on PATH: font files unchecked",
+    "reusing cached render @/cache/scoot/rendered/two-KEY",
+    "no `scootbar` found: bar fragment unchecked",
+    "no `dconf` on PATH: toolkit keys left alone",
+    "updated gtk-3.0/settings.ini",
+    "updated gtk-4.0/settings.ini",
+    "updated qt6ct/qt6ct.conf",
+    "updated fontconfig/conf.d/10-scoot-look.conf",
+    "mako not reloaded: no `makoctl` on PATH",
+    "scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped",
+    "fcitx5 not reloaded: no `busctl` on PATH",
+    "wob not restarted: no `systemctl` on PATH",
+    "the look names no night temperature: nightlight left alone",
+    "compositor not running: shadowed keys read from the config files, not the live session"
+  ],
+  "preview": {
+    "from_generation": 4,
+    "revert_to": "one",
+    "revert_wallpaper": null
+  },
+  "reloaded": [],
+  "rendered": "@/cache/scoot/rendered/two-KEY",
+  "shadowed": [
+    "appearance.focus_ring_width"
+  ],
+  "skipped": [
+    "compositor: no compositor answers: No such file or directory (os error 2)"
+  ],
+  "wallpaper": null
+}
+! note: preview: reverts in 5s (`scoot look apply --keep` keeps it)
+$ apply --keep
+kept: two
+$ apply --keep
+! scoot: no timed preview is pending
+= 1
+$ apply one --for 5 --no-toolkit
+applied: one
+preview: reverts to two in 5s (`scoot look apply --keep` keeps it)
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! note: preview: reverts in 5s (`scoot look apply --keep` keeps it)
+$ apply one --keep --no-toolkit
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/one-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! note: kept one: the pending preview is cancelled
+$ apply two --for 5
+applied: two
+preview: reverts to one in 5s (`scoot look apply --keep` keeps it)
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: reusing cached render @/cache/scoot/rendered/two-KEY
+! note: no `scootbar` found: bar fragment unchecked
+! note: no `dconf` on PATH: toolkit keys left alone
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+! note: preview: reverts in 5s (`scoot look apply --keep` keeps it)
+< mv looks/one gone
+$ _preview-revert --from 7 --after 0
+! scoot: the preview could not revert: unknown look `one` (available: day, two)
+= 1
+$ current
+two (generation 7)
+rendered: @/cache/scoot/rendered/two-KEY
+shadowed keys: appearance.focus_ring_width
+! note: the timed preview did not revert: unknown look `one` (available: day, two)
+$ _preview-revert --from 3 --after 0
+< cut -c1-170 told
+notify-send --app-name=scoot look: applied one skipped: compositor: no compositor answers: No such file or directory (os error 2); no running bars found: skipped; no `fc-
+notify-send --app-name=scoot look: applied two skipped: compositor: no compositor answers: No such file or directory (os error 2); no running bars found: skipped; no `fc-
+left alone: look --state @/state/scoot _preview-revert --from 2 --after 5
+notify-send --app-name=scoot look: applied two skipped: compositor: no compositor answers: No such file or directory (os error 2); no running bars found: skipped; no `fc-
+left alone: look --state @/state/scoot _preview-revert --from 4 --after 5
+notify-send --app-name=scoot look: applied one skipped: compositor: no compositor answers: No such file or directory (os error 2); no running bars found: skipped; no `fc-
+left alone: look --state @/state/scoot _preview-revert --from 5 --after 5
+notify-send --app-name=scoot look: applied one skipped: compositor: no compositor answers: No such file or directory (os error 2); no running bars found: skipped; no `fc-
+notify-send --app-name=scoot look: applied two skipped: compositor: no compositor answers: No such file or directory (os error 2); no running bars found: skipped; no `fc-
+left alone: look --state @/state/scoot _preview-revert --from 7 --after 5
+notify-send --app-name=scoot look: the preview did not revert unknown look `one` (available: day, two). two stays: `scoot look apply --keep` keeps it, or apply another lo
+$ apply two --only-if-generation 3
+! scoot: preview superseded: the choice moved past generation 3 (now 7): not reverting
+= 1
+< ls state/scoot
+look
+look-preview-failed.json
+look-preview.json
+look.json
+look.lock
