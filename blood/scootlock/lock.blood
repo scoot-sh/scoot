@@ -220,12 +220,11 @@ priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.
                 l.tell(.Time, late)
                 l.recard()
             }
-            .Paint => l.recard()
             .Aid => if l.aid.tick(late) {
                 warn("screen reader: still running 2 s after it was asked to stop; killing it")
                 l.signal(9)
             }
-            .Ready | .Wire | .Checker | .Clock | .Ears(_) | .Reader | .Report => {}
+            .Paint | .Ready | .Wire | .Checker | .Clock | .Ears(_) | .Reader | .Report => {}
         }
     }
 }
@@ -475,6 +474,8 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 
 /// Brings every output up to date, as far as each may be drawn on now.
 priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let ms = (now - l.started) / 1_000_000
+    for v in mut l.views { v.on.stir(l.shell, ms) }
     let owed = false
     for v in l.views { if v.on.screen is .None || v.on.owes.card { owed = true } }
     if owed { l.compose(now) }
@@ -482,9 +483,12 @@ priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.s
     for i in 0..l.views.len() {
         if l.views[i].on.screen is .None { l.fit(i) }
         let card: Option<view scootui.draw.card.Card> = if holder == l.views[i].on.output { .Some(l.card) } else { .None }
-        if l.views[i].on.present(mut l.shell, mut l.kit, l.clock, card, (now - l.started) / 1_000_000)? is .Some(ms) { l.turn.wake(.Paint, now + ms * 1_000_000) }
+        l.views[i].on.present(mut l.shell, mut l.kit, l.clock, card, ms)?
         if l.views[i].on.whole { l.views[i].on.ground(mut l.shell, l.views[i].picture.take(), mut l.strip)? }
     }
+    let next: Option<u64> = .None
+    for v in l.views { if v.on.wakes(l.shell) is .Some(at) { next = .Some(std.num.min(next ?? at, at)) } }
+    if next is .Some(at) { l.turn.wake(.Paint, l.started + at * 1_000_000) } else { l.turn.still(.Paint) }
 }
 
 /// Lays output `i` out for its size, if it has one.

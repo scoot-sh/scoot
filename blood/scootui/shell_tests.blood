@@ -488,7 +488,7 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
             }
             if step > 17 && step < 23 { card.name = if step % 2 == 0 { "Grace" } else { "Ada" }; cover.owes.card = true }
             if step > 5 && step < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
-            let _ = cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
+            cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
             if cover.whole { cover.ground(mut sh, .None, mut strip)? }
             if step % 12 != 11 { continue }
             sh.flush()?
@@ -512,6 +512,73 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
         c.obey()
         c.flush()
         assert c.held.len() == 0 && c.wrong == ""
+    }
+}
+
+test "a card that moves is painted again when it is time and its last picture was taken" {
+    provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+        c.wire.keep()
+        for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+        c.say(3, 0, [0])
+        c.flush()
+        let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        sh.lock()
+        let kit = scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?, "ada", "Ada")
+        let clock = scootui.draw.clock.Clock.new()
+        let card = scootui.draw.card.Card { name: "Ada", state: .Idle, mask: secret.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false }
+        let surface = sh.cover(sh.outputs[0].id)
+        let cover = scootui.cover.Cover.new(mut sh, sh.outputs[0].id, surface)
+        let strip: Vec<u8> = []
+        let (moved, ended): (u64, u64) = (0, 0)
+        for step: u64 in 0..200 {
+            let ms = 1000 + 8 * step
+            sh.flush()?
+            c.obey()
+            if step == 2 { c.configure(0, 1000, 700) }
+            c.flush()
+            sh.read()?
+            while sh.next()? is .Some(what) {
+                if what is .Sized(id) { if sh.size(id) is .Some(s) { cover.lay(mut sh, scootui.draw.screen.Screen.fit(s.width, s.height, 1, mut kit, .None), 1) } }
+            }
+            // The pictures before are out: whatever the time, there is nothing to do.
+            if step > 10 {
+                cover.stir(sh, ms + 100_000)
+                assert cover.wakes(sh) is .None && !cover.owes.card
+            }
+            for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
+            for n: u64 in 0..3 { c.frame(n, true) }
+            c.flush()
+            sh.read()?
+            while sh.next()? is .Some(_) {}
+            if step == 20 {
+                assert cover.wakes(sh) is .None
+                card.mask = secret.line.Mask { chars: 1, caret: 1, all: false }
+                cover.owes.card = true
+            }
+            if cover.wakes(sh) is .Some(at) {
+                moved += 1
+                ended = step
+                cover.stir(sh, at - 1)
+                assert !cover.owes.card
+                cover.stir(sh, at)
+                assert cover.owes.card
+            } else if step > 10 && step != 20 { cover.owes.clock = true }
+            cover.present(mut sh, mut kit, clock, .Some(card), ms)?
+            if cover.whole { cover.ground(mut sh, .None, mut strip)? }
+        }
+        // It came to rest long before the end.
+        assert moved > 3 && ended > 20 && ended < 150
+        cover.close(mut sh)
+        sh.unlock()
+        sh.flush()?
+        c.obey()
+        c.flush()
+        assert c.wrong == ""
     }
 }
 

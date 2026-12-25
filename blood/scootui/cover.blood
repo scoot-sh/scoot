@@ -15,6 +15,8 @@ pub struct Cover {
     /// The ground is to be drawn anew.
     pub whole: bool = false
     pub owes: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
+    /// When something on the card moves next.
+    priv moves: Option<u64> = .None
     /// Painted, but not shown yet.
     priv unshown: [scootui.draw.geom.Rect; 2] = [scootui.draw.geom.NONE; 2]
 }
@@ -38,14 +40,30 @@ pub fn Cover.lay(mut c: Cover, mut sh: scootui.shell.Shell, move screen: scootui
     c.screen = .Some(move screen)
     c.whole = true
     c.owes = scootui.draw.screen.Owes { clock: true, card: true }
+    c.moves = .None
 }
 
+/// Whether the card may be painted now. While the compositor has the picture before,
+/// its answer is what to wait for: a timer would only wake us for nothing.
+priv fn Cover.free(c: Cover, sh: scootui.shell.Shell) -> bool {
+    let .Some(screen) = c.screen else { return false }
+    for p: u64 in 0..2 { if screen.bands[p].holds.card && sh.may(c.parts[p]) { return true } }
+    false
+}
+
+/// Owes the card anew when something on it moves by now.
+pub fn Cover.stir(mut c: Cover, sh: scootui.shell.Shell, ms: u64) {
+    if c.moves is .Some(at) && at <= ms && c.free(sh) { c.owes.card = true }
+}
+
+/// When to come back for what moves; none where nothing does, or while the compositor
+/// is to answer first.
+pub fn Cover.wakes(c: Cover, sh: scootui.shell.Shell) -> Option<u64> { if c.free(sh) { c.moves } else { .None } }
+
 /// Brings the parts that change up to date, as far as each may be drawn on now.
-/// Says in how many milliseconds something on them moves next. `card` is none
-/// where another output has it.
-pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) -> Option<u64> needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
-    let .Some(screen) = c.screen.take() else { return .None }
-    let next: Option<u64> = .None
+/// `card` is none where another output has it.
+pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let .Some(screen) = c.screen.take() else { return }
     for p: u64 in 0..2 {
         let part = c.parts[p]
         if !sh.may(part) { continue }
@@ -55,8 +73,10 @@ pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui
             let painted = screen.paint(p, owes, mut kit, clock, card, ms)
             c.unshown[p] = c.unshown[p].union(painted.damage)
             if holds.clock { c.owes.clock = false }
-            if holds.card { c.owes.card = false }
-            if painted.wake is .Some(wait) { next = .Some(std.num.max(wait, 1)) }
+            if holds.card {
+                c.owes.card = false
+                c.moves = if painted.wake is .Some(wait) { .Some(ms + std.num.max(wait, 1)) } else { .None }
+            }
         }
         let changed = c.unshown[p]
         if changed.is_empty() { continue }
@@ -69,7 +89,6 @@ pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui
         }
     }
     c.screen = .Some(move screen)
-    next
 }
 
 /// Draws the ground, in strips straight into the compositor's memory. `strip` is

@@ -4,7 +4,7 @@ namespace greet
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
+enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Hint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
 
 /// One output's window and the two parts of it that change.
 struct View {
@@ -259,7 +259,7 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
                 g.powers_changed()
             }
             .Ears(part) => g.hears.ready(part)
-            .Repeat | .Rules | .Paint | .Alive => {}
+            .Repeat | .Rules | .Paint | .Hint | .Alive => {}
         }
     }
     loop {
@@ -275,9 +275,9 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
                 g.flow.tick(t)
                 g.work(mut answer, t)
             }
-            .Paint => g.recard()
+            .Hint => g.recard()
             .Alive => g.sign()
-            .Wire | .Greetd | .Clock | .Bus(_) | .Errand | .Ears(_) => {}
+            .Paint | .Wire | .Greetd | .Clock | .Bus(_) | .Errand | .Ears(_) => {}
         }
     }
 }

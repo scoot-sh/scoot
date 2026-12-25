@@ -763,3 +763,27 @@ let line: [u8; 24] = [0; 24]
 ====
 
 >>>>
+
+<<<< scootui/cover.blood  # card-wakes-while-out
+{ if c.free(sh) { c.moves } else { .None } }
+====
+{ c.moves }
+>>>>
+
+<<<< scootui/cover.blood  # card-stirs-while-out
+at <= ms && c.free(sh)
+====
+at <= ms
+>>>>
+
+<<<< scootui/cover.blood  # card-stirs-early
+at <= ms && c.free(sh)
+====
+c.free(sh)
+>>>>
+
+<<<< scootui/cover.blood  # card-moves-kept
+{ .Some(ms + std.num.max(wait, 1)) } else { .None }
+====
+{ .Some(ms + std.num.max(wait, 1)) } else { c.moves }
+>>>>
