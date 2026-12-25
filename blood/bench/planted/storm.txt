@@ -1,0 +1,31 @@
+# What bench/number-storm.py found by way of X (scoot/xwindow, scoot/buffer, scoot/sys).
+
+<<<< scoot/xwindow.blood
+(e[0].to_i64() + e[1].to_i64())
+====
+(e[0] + e[1]).to_i64()
+>>>>
+
+<<<< scoot/xwindow.blood
+(e[2].to_i64() + e[3].to_i64())
+====
+(e[2] + e[3]).to_i64()
+>>>>
+
+<<<< scoot/state.blood
+(1 << 31) - 1
+====
+1 << 29
+>>>>
+
+<<<< scoot/sys.blood
+>= 0x2900_0000_0000
+====
+>= 0x2240_0000_0000
+>>>>
+
+<<<< scoot/sys.blood
+const PLACE: u64 = 1 << 31
+====
+const PLACE: u64 = 1 << 30
+>>>>

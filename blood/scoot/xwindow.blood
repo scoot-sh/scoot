@@ -311,7 +311,7 @@ fn World.measure_x(mut w: World, i: u64) {
     let .Some(k) = w.x.wm.window(w.windows[i].x) else { return }
     let (now, e) = (k.told ?? k.at, k.facts.extents)
     let size = x_size(w, now.w, now.h)
-    let took = Extent { w: size.w.to_i64() - w.from_x((e[0] + e[1]).to_i64()), h: size.h.to_i64() - w.from_x((e[2] + e[3]).to_i64()) }
+    let took = Extent { w: size.w.to_i64() - w.from_x(e[0].to_i64() + e[1].to_i64()), h: size.h.to_i64() - w.from_x(e[2].to_i64() + e[3].to_i64()) }
     if took.w <= 0 || took.h <= 0 { took = Extent { w: size.w.to_i64(), h: size.h.to_i64() } }
     let round: u32 = if floats { 1 } else { 0 }
     if w.windows[i].learned == .Some((round, took)) { return }
