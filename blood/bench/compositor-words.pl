@@ -162,4 +162,7 @@ if (!$same->(0, 1)) {
 print "$lines lines: $wrong wrong, $moving where Rust differs from itself\n";
 for my $n (0, 1) { my $e = "$side[$n]{dir}/scoot.err"; print $n ? 'blood' : 'rust', " is ", (kill(0, $pids[$n]) ? "up" : "GONE"), "\n" }
 if ($ENV{LOGS}) { print "--- ", ('rust', 'blood')[$_], "\n", log_of($side[$_]), "\n" for 0, 1 }
-exit($wrong ? 1 : 0);
+# What the subscribers heard counts too, unless Rust's two heard different things; so does who died.
+my $bad = $wrong || (!$same->(0, 1) && $same->(0, 2)) || !kill(0, $pids[1]);
+if (!$bad && (!$lines || !grep(/"type"/, @{ $heard[0] }) || !kill(0, $pids[0]))) { print "nothing was asked or heard: proves nothing\n"; exit 75 }
+exit($bad ? 1 : 0);

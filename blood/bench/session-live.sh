@@ -3,9 +3,15 @@
 # and printed, so that two can be compared: what its programs are told of the
 # desktop, what a change of look says and hands to the program that shows the
 # wallpaper, how long a reload waits for it, and what RUST_LOG leaves.
-#   session-live.sh SCOOT LOOKS > a; session-live.sh OTHER LOOKS > b; diff a b
+#   session-live.sh RUST BLOOD LOOKS      compares them
+#   session-live.sh SCOOT LOOKS           prints what one says
 # LOOKS is a folder with the looks afterglow and linen.
 set -u
+if [ $# = 3 ]; then
+    . "$(dirname "$(realpath "$0")")/verdict.sh"; there "$1" "$2"; all=$(mktemp -d /tmp/s2.XXXXXX)
+    for one in "rust $1" "again $1" "blood $2"; do bash "$0" "${one#* }" "$3" > "$all/${one%% *}-said" 2>&1; done
+    alike "$all" 0; code=$?; grep -q '^== a look$' "$all/rust-said" || [ $code = 1 ] || { echo "Rust's did not play it to the end: proves nothing"; code=75; }; rm -rf "$all"; exit $code
+fi
 scoot=$(command -v "$1") || { echo "no $1" >&2; exit 2; }
 export SCOOT_LOOKS_DIR=$2
 top=$(mktemp -d /tmp/s2.XXXXXX) pid=
@@ -22,7 +28,7 @@ END
 chmod +x "$top/bin/scootbg"
 start() { # what it is started with
     "$@" "$scoot" --headless --width 320 --height 200 --socket "$top/ipc" > "$top/log" 2>&1 & pid=$!
-    for _ in $(seq 200); do [ -S "$top/ipc" ] && "$scoot" msg version > /dev/null 2>&1 && return; sleep 0.05; done
+    for _ in $(seq 100); do [ -S "$top/ipc" ] && "$scoot" msg version 2> /dev/null | grep -q '"version"' && return; sleep 0.05; done
     echo "it does not start" >&2; cat "$top/log" >&2; exit 2
 }
 stop() { kill $pid; wait $pid 2>/dev/null; pid=; rm -f "$top/ipc"; }
