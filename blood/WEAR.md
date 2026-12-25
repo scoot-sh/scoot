@@ -140,7 +140,7 @@ on demand made it cheaper than Rust, for every bar and card.
   and closes an open popup, as in Rust. To try only the missing one would be better.
 - `Bar.adopt` has no unit test of its own; the scene `kept` and `wear-live.sh` run it.
   They found that a look which turns the title's dot off did not do so at once.
-- SVG icons differ a little (`LAUNCH.md`). Messages keep Rust's words.
+- Messages keep Rust's words. SVG icons differ from Rust's at their edges (`LAUNCH.md`).
 - `install` from the real web was never tried: only a server on this machine.
 - Nothing ran on a real screen, with a GPU, or in the user's session.
 

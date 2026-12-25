@@ -57,6 +57,19 @@ test "a walk finds what verify's own finds, by the same steps" {
     assert fine > 50 && broken > 50 && stuck > 50
 }
 
+/// A state whose hash says only whether it is odd.
+@derive(Copy, Eq)
+priv struct Vague { n: u64 }
+impl std.Hash for Vague { fn hash(v: Vague) -> u64 { v.n & 1 } }
+priv struct Ring { size: u64 }
+impl verify.Model<Vague, u64> for Ring {
+    fn init(_m: Ring, mut out: Vec<Vague>) { out.push(Vague { n: 0 }) }
+    fn actions(_m: Ring, _s: Vague, mut out: Vec<u64>) { out.push(1); out.push(5) }
+    fn step(m: Ring, s: Vague, a: u64) -> Option<Vague> { .Some(Vague { n: (s.n + a) % m.size }) }
+}
+
+test "states whose hashes are alike are told apart" { assert walked(walk<Ring, Vague, u64>(Ring { size: 60 })) == "60 states" }
+
 test "only a walk through every state has no gap" {
     let fine = Count { to: 9, wrong: 99 }
     assert gap(walk(fine)) == "" && walked(walk(fine)) == "10 states" && counted(walk(fine)) == "10 states"

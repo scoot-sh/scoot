@@ -24,6 +24,8 @@
   dejavu_fonts,
   jetbrains-mono,
   runCommand,
+  writeShellScriptBin,
+  llvmPackages,
   # The repository's version; the build writes it into scootkit/version.blood.
   version,
   blood ? callPackage ./blood.nix { },
@@ -158,7 +160,7 @@ let
     dontInstall = true;
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-Dyippw74UmOfbIK1ExhYl5bHFbAzcMB+xSl3BpftQM4=";
+    outputHash = "sha256-Ldh9S6D7Be05cYM3PHOcOPgOGuUV/jXnmf9J5yPdtRE=";
   };
 
   all = stdenv.mkDerivation {
@@ -180,6 +182,10 @@ let
       # place to look for libraries.
       NIX_NO_SELF_RPATH = "1";
       BLOOD_PKG_CACHE = packages;
+      # lld joins equal strings and pads less: 65 to 393 kB a program.
+      BLOOD_CC = "${writeShellScriptBin "clang" ''
+        exec ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld "$@"
+      ''}/bin/clang";
     }
     // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
     buildPhase = ''

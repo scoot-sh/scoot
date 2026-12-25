@@ -1,0 +1,79 @@
+/// Pictures that lie in the file itself: PNG in base64. Nothing else is looked for.
+namespace scootsvg
+
+const HEAD: str = "data:image/png;base64,"
+/// The most pixels such a picture may have.
+const MOST_PIXELS: u64 = 1_048_576
+
+fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Bad } {
+    if !s.seen { return }
+    let .Some(h) = f.doc.get(n, .Href) else { return }
+    let t = trim(f.doc.of(h))
+    if !t.starts_with(std.bytes.of_str(HEAD)) { return }
+    w.toil(t.len())?
+    let code: Vec<u8> = Vec.with_capacity(t.len())
+    for c in t[HEAD.len()..t.len()] { if !blank(c) { code.push(c) } }
+    let file = std.enc.base64_decode_vec(code, .Standard) catch { std.Malformed { .. } => return }
+    let caps = image.Caps { max_pixels: MOST_PIXELS }
+    let p = image.png_decode(file, caps, .Libpng) catch { _ => return }
+    let (across, down): (u64, u64) = (p.w.to_u64(), p.h.to_u64())
+    if across == 0 || down == 0 || across * down > MOST_PIXELS { return }
+    w.toil(across * down * 4)?
+    let real = Area { x: 0.0, y: 0.0, w: p.w.to_f64(), h: p.h.to_f64() }
+    let wide = f.doc.size(n, .Width, s.font)
+    let high = f.doc.size(n, .Height, s.font)
+    let place = Area { x: w.x(f.doc, n, .X, s), y: w.y(f.doc, n, .Y, s), w: real.w, h: real.h }
+    if wide is .Some(v) { place.w = v.of(w.wide); if high is .None { place.h = place.w * real.h / real.w } }
+    if high is .Some(v) { place.h = v.of(w.high); if wide is .None { place.w = place.h * real.w / real.h } }
+    if !(place.w > 0.0 && place.h > 0.0) { return }
+    let lies = fit(real, place, f.doc.of(f.doc.get(n, .PreserveAspectRatio) ?? Span {}))
+    // Only what lies in its place is shown.
+    let (x0, y0): (f64, f64) = (std.f64.max(lies.e, place.x), std.f64.max(lies.f, place.y))
+    let (x1, y1): (f64, f64) = (std.f64.min(lies.e + real.w * lies.a, place.x + place.w), std.f64.min(lies.f + real.h * lies.d, place.y + place.h))
+    w.pen.clear()
+    w.pen.rect(x0, y0, x1 - x0, y1 - y0, 0.0, 0.0)
+    if w.mode == .Measure { w.measure(m); return }
+    let to = m.on(lies)
+    // So many pixels become one that a mean of them is taken first.
+    let less = std.f64.clamp((1.0 / std.f64.max(to.scale(), 0.001)).floor(), 1.0, 1024.0).to_u64()
+    let .Some(back) = to.on(Matrix { a: less.to_f64(), d: less.to_f64() }).back() else { return }
+    let ink = Ink { to: back, wide: (across + less - 1) / less, tall: (down + less - 1) / less }
+    let alpha = byte(s.alpha)
+    for y in 0..ink.tall {
+        for x in 0..ink.wide {
+            let sum: [u32; 4] = [0; 4]
+            for v in y * less..std.num.min((y + 1) * less, down) {
+                for u in x * less..std.num.min((x + 1) * less, across) {
+                    let i = (v * across + u) * 4
+                    let a = p.pixels[i + 3].to_u32()
+                    sum[0] += a
+                    for k in 0..3 { sum[k + 1] += p.pixels[i + k].to_u32() * a / 255 }
+                }
+            }
+            let many = (less * less).to_u32()
+            for k in 0..4 { sum[k] = (sum[k] + many / 2) / many }
+            ink.colors.push(dim(sum[0] << 24 | sum[1] << 16 | sum[2] << 8 | sum[3], alpha))
+        }
+    }
+    w.enclose(m)
+    let at = w.layers.len() - 1
+    w.edges.fill(false, if w.mode == .Clip { Ink { plain: 0xffffffff } } else { ink }, mut w.layers[at], mut w.work)
+}
+
+/// The color of a picture between the middles of its pixels.
+fn Ink.pixel(ink: Ink, x: f64, y: f64) -> u32 {
+    let u = (std.f64.clamp(x - 0.5, 0.0, (ink.wide - 1).to_f64()) * 256.0).to_u64()
+    let v = (std.f64.clamp(y - 0.5, 0.0, (ink.tall - 1).to_f64()) * 256.0).to_u64()
+    let (x0, y0): (u64, u64) = (u >> 8, v >> 8)
+    let (x1, y1): (u64, u64) = (std.num.min(x0 + 1, ink.wide - 1), std.num.min(y0 + 1, ink.tall - 1))
+    let (fx, fy): (u32, u32) = ((u & 255).to_u32(), (v & 255).to_u32())
+    let top = between(ink.colors[y0 * ink.wide + x0], ink.colors[y0 * ink.wide + x1], fx)
+    between(top, between(ink.colors[y1 * ink.wide + x0], ink.colors[y1 * ink.wide + x1], fx), fy)
+}
+
+/// `k` of 256 of the way from one color to another.
+priv fn between(a: u32, b: u32, k: u32) -> u32 {
+    let rb = (a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k + 0x800080
+    let ag = (a >> 8 & 0xff00ff) * (256 - k) + (b >> 8 & 0xff00ff) * k + 0x800080
+    rb >> 8 & 0xff00ff | ag & 0xff00ff00
+}

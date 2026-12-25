@@ -1,0 +1,6 @@
+/// Draws the SVG files of icon themes: what they use of the format, nothing they link to, and no more work or memory than a limit.
+Package {
+    name: "scoot_svg"
+    deps: [Dep { name: "image", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
+}
