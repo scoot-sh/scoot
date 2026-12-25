@@ -480,10 +480,12 @@ priv fn Server.flush_all(mut s: Server) -> bool needs { Machine, std.Unsafe } {
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
-        // It kept us waiting with a selection, and has room now.
-        if !gone && s.world.clients[i].owed {
+        // It kept us waiting, and has room now. As long as it takes all, nothing
+        // else would wake us for the rest.
+        while !gone && s.world.has_more(i.to_u32()) {
             s.world.serve(i.to_u32())
             gone = !s.flush(i)
+            if s.lines[i].stuck { break }
         }
         if gone || s.world.clients[i].failed { s.hang_up(i); any = true }
     }

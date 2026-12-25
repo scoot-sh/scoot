@@ -32,6 +32,8 @@ pub struct Watch {
     pub handles: Vec<Handle> = []
     /// The newest window it was told of, so one it let go of stays gone.
     pub shown: u64 = 0
+    /// The handle that is next when it has room again.
+    pub turn: u64 = 0
 }
 
 @derive(Copy, Eq)
@@ -57,9 +59,32 @@ fn World.has_list_left(w: World, c: u32) -> bool {
 pub fn World.tell_lists(mut w: World) {
     for c in 0..w.clients.len() {
         if !w.clients[c].live || w.clients[c].failed { continue }
-        for b in 0..w.clients[c].boards.len() { tell_board(mut w, c.to_u32(), b) }
-        for k in 0..w.clients[c].watches.len() { tell_watch(mut w, c.to_u32(), k) }
+        w.tell_client(c.to_u32())
     }
+}
+
+/// Tells `c` how things are now, as far as it keeps up. What changed twice in
+/// the meantime it hears once, so others cannot bury it.
+fn World.tell_client(mut w: World, c: u32) {
+    w.clients[c].untold = false
+    for b in 0..w.clients[c].boards.len() {
+        if w.is_full(c) { return }
+        tell_board(mut w, c, b)
+    }
+    let count = w.clients[c].watches.len()
+    for _ in 0..count {
+        let k = w.clients[c].next_watch % count
+        w.clients[c].next_watch = k + 1
+        tell_watch(mut w, c, k)
+        if w.clients[c].untold { return }
+    }
+}
+
+/// Whether `c` has enough to read; the rest is kept for later.
+priv fn World.is_full(mut w: World, c: u32) -> bool {
+    if w.clients[c].out.bytes.len() <= ROOM { return false }
+    w.clients[c].untold = true
+    true
 }
 
 // Workspaces.
@@ -277,9 +302,21 @@ priv fn tell_watch(mut w: World, c: u32, k: u64) {
     }
     let last = if i > 0 { w.clients[c].watches[k].handles[i - 1].window } else { 0 }
     if !w.clients[c].watches[k].stopped {
-        for n in 0..w.windows.len() { if w.windows[n].id > last && w.windows[n].id > w.clients[c].watches[k].shown { add_handle(mut w, c, k, n) } }
+        for n in 0..w.windows.len() {
+            if w.windows[n].id <= last || w.windows[n].id <= w.clients[c].watches[k].shown { continue }
+            if w.is_full(c) { return }
+            add_handle(mut w, c, k, n)
+        }
     }
-    for n in 0..w.clients[c].watches[k].handles.len() { tell_handle(mut w, c, k, n) }
+    // On from where it was full, or the first windows would be all it hears of.
+    let count = w.clients[c].watches[k].handles.len()
+    for _ in 0..count {
+        if w.is_full(c) { return }
+        let n = w.clients[c].watches[k].turn % count
+        tell_handle(mut w, c, k, n)
+        w.clients[c].watches[k].turn = n + 1
+    }
+    w.clients[c].watches[k].turn = 0
 }
 
 priv fn close_handle(mut w: World, c: u32, id: u32, acts: bool) {

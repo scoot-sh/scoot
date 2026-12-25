@@ -50,7 +50,7 @@ const MAX_DEVICES: u64 = 32
 const MAX_WEIGHT: u64 = 1 << 16
 /// Offers wait while the client has more than this to read: nobody's
 /// clipboard can cut off another.
-const ROOM: u64 = scoot.wire.MOST / 4
+pub const ROOM: u64 = scoot.wire.MOST / 4
 /// Descriptors waiting for one client.
 const MAX_PASSED: u64 = 64
 
@@ -177,8 +177,16 @@ pub fn World.offer_all(mut w: World, c: u32) {
     w.serve(c)
 }
 
-/// Sends the selections `c` was not told of yet, as far as it keeps up.
+/// Whether `c` is to hear more once it has read what it was sent.
+pub fn World.has_more(w: World, c: u32) -> bool { !w.clients[c].failed && (w.clients[c].owed || w.clients[c].untold) }
+
+/// Tells `c` what it was not told of yet, as far as it keeps up.
 pub fn World.serve(mut w: World, c: u32) {
+    if w.clients[c].untold && !w.clients[c].failed { w.tell_client(c) }
+    w.serve_picks(c)
+}
+
+priv fn World.serve_picks(mut w: World, c: u32) {
     if !w.clients[c].owed || w.clients[c].failed { return }
     for which in 0u64..2 {
         for k in 0..w.clients[c].devices.len() {
