@@ -99,17 +99,19 @@ Look here first when a test fails on a slow machine and passes on yours.
 
 ## Times
 
-On the test machine (12 cores of an Apple M5 Pro, in a VM; the tests had nine), nothing
-else running but a load of 2 to 9 left by what ran before. One run each, except the edits,
-which are the slower of two.
+On the test machine (12 cores of an Apple M5 Pro, in a VM; the tests had nine). No
+other work was let in, but the load was 7 to 11 from what ran before. One run each,
+for an edit the slower of two. The left column is one `blood test` of all packages
+at 928f0c9a9, with 1797 tests; the right one has 1883.
 
-| | One `blood test` before | `scripts/blood-test` |
+| | `blood test` | `scripts/blood-test` |
 |---|---|---|
-| From nothing | 62.3 s | 35.4 s |
-| Again, nothing changed | 36.7 s | 5.2 s |
-| After an edit in `scootctl` | 16.2 s | 5.7 s |
-| After an edit in `scootui`, which much uses | 16.2 s | 5.6 s |
-| After an edit in `scoot` | 16.0 s | 5.4 s |
+| With `scripts/blood-fresh`: nothing kept anywhere | not measured | 50.6 s |
+| An empty store, but what is in `~/.cache/blood` | 62.3 s | 32.3 s |
+| Again, nothing changed | 36.7 s | 5.5 s |
+| After an edit in `scootctl` | not measured | 6.1 s |
+| After an edit in `scootui`, which much uses | not measured | 5.8 s |
+| After an edit in `scoot` | not measured | 6.5 s |
 
-The edits were measured as 16 s with six groups; what an edit cost with one
-`blood test` was not measured. Most of the 5 s are the tests that run each time.
+Most of the last four are the tests that run each time. While others use the machine
+an edit costs about 10 s.
