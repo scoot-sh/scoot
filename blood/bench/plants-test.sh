@@ -155,7 +155,7 @@ says hangs "caught by time: maths.steps end"
 # A turn that ends in the middle of one.
 echo "== plants, cut off"
 ROOM=$dir/room TURN="timeout 25" bench/plants --own --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$dir/out" 2>&1 || true
-says hangs "NOT RUN: the tests take longer than a turn"
+says hangs "NOT RUN: the tests take longer than 3 turns"
 left "a turn that is over"
 # A scene plays the program; one that fails without a bug too says nothing.
 fails() {
