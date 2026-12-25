@@ -144,6 +144,8 @@ test "a program ends where it ends, and says no width" {
     assert ink([239u8, 139, 21, 239, 6, 239, 7]) == ink([239u8, 139, 21, 239, 6, 239, 7, 39, 39, 5])
     assert alone([239u8, 139, 21, 239, 6, 239, 7, 239, 139, 21, 239, 6, 239, 7], 0) == .Some((100, 300, 200))
     assert alone([140u8, 239, 139, 21, 239, 6, 239, 7], 0) is .None
+    // A routine that is not there, of the font's own and of all.
+    for op in [10u8, 29] { assert alone([239u8, 139, 21, 239, 6, 239, 7, 139, op], 0) is .None }
     // What ends a glyph or a routine in CFF is an error here, and a blend is one there.
     for op in [11u8, 14] { assert alone([239u8, 139, 21, 239, 6, 239, 7, op], 0) is .None }
     let old = Cff { glyphs: NO_LIST, global: NO_LIST }

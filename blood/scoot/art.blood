@@ -123,6 +123,7 @@ priv fn size_of(s: Sketch, flip: u32) -> (i64, i64) {
     }
 }
 
+// Bounded: coverage is a byte, and a dot is a pixel at least.
 priv fn Art.paint(mut a: Art, at: u64, s: Sketch, flip: u32, color: u32, w: i64, h: i64) {
     let (right, low) = (flip & 1 != 0, flip & 2 != 0)
     match s {
@@ -164,6 +165,7 @@ priv fn frame_at(inner: scoot.corner.Mask, outer: scoot.corner.Mask, color: u32,
 }
 
 /// So many 255ths of a color.
+/// Bounded: a byte times a byte.
 pub fn share_of(color: u32, part: u32) -> u32 {
     if part == 255 { return color }
     let out: u32 = 0

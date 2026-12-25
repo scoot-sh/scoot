@@ -69,6 +69,8 @@ test "every way to say a number, a line and a curve" {
         ([139u8, 239, 139, 21, 239, 139, 139, 239, 5, 14].to_vec(), (100, 100)),
         ([239u8, 139, 21, 28, 1, 244, 28, 255, 156, 5, 14].to_vec(), (500, 100)),
         ([239u8, 139, 21, 247, 0, 251, 0, 5, 14].to_vec(), (108, 108)),
+        ([239u8, 139, 21, 250, 255, 249, 1, 5, 14].to_vec(), (1131, 621)),
+        ([239u8, 139, 21, 254, 255, 252, 2, 5, 14].to_vec(), (1131, 366)),
         ([239u8, 139, 21, 255, 0, 100, 0, 0, 255, 255, 156, 0, 0, 5, 14].to_vec(), (100, 100)),
         ([239u8, 139, 21, 239, 239, 139, 239, 27, 14].to_vec(), (300, 1)),
         ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 8, 14].to_vec(), (30, 30)),
@@ -83,6 +85,107 @@ test "every way to say a number, a line and a curve" {
     // A width stands before the first numbers of all, and nowhere else.
     assert drawn([140u8, 139, 139, 1, 239, 139, 21, 239, 6, 239, 7, 14]) is .Drawn(_) && drawn([139u8, 139, 1, 140, 239, 139, 21, 239, 6, 239, 7, 14]) == .Blank
     for program in [[14u8].to_vec(), [239u8, 139, 21, 239, 6].to_vec(), [239u8, 6, 14].to_vec(), [239u8, 139, 21, 2, 14].to_vec(), [139u8, 10, 14].to_vec(), [28u8, 1].to_vec(), [139u8, 139, 139, 139, 14].to_vec()] { assert drawn(program) == .Blank }
+}
+
+/// The pixels of a program told by its steps: small numbers, then what is done with
+/// them. Empty if it is not drawn whole.
+priv fn traced(steps: [(Vec<i64>, [u8; 2])]) -> Vec<u8> {
+    let program = [239u8, 139, 21].to_vec()
+    for s in steps {
+        for v in s.0 { program.push_byte((v + 139).to_u8()) }
+        program.push_byte(s.1[0])
+        if s.1[0] == 12 { program.push_byte(s.1[1]) }
+    }
+    // So that there is much inside of it.
+    program.push_bytes([139u8, 39, 5, 14])
+    let c = Cff { glyphs: NO_LIST, global: NO_LIST }
+    let (pen, out): (scootui.draw.outline.Pen, Vec<u8>) = (scootui.draw.outline.Pen.new(), [])
+    pen.empty()
+    if c.draw(0, program, [], mut pen) && pen.bounds(1.0, 1.0) is .Drawn(b) { pen.fill(b, 1.0, 1.0, mut out) }
+    out
+}
+
+test "curves that are told in a shorter way are the same curves" {
+    for (short, long) in [
+        // Two that are nearly a line, told in four ways.
+        (([10i64, 21, 32, 43, 24, 15, 36].to_vec(), [12u8, 34]), [[10i64, 0, 21, 32, 43, 0].to_vec(), [24i64, 0, 15, -32, 36, 0].to_vec()]),
+        (([10i64, 21, 32, 43, 24, 15, 36, 17, 28, 39, 50, 11, 99].to_vec(), [12u8, 35]), [[10i64, 21, 32, 43, 24, 15].to_vec(), [36i64, 17, 28, 39, 50, 11].to_vec()]),
+        (([10i64, 21, 32, 43, 24, 15, 36, 17, 28].to_vec(), [12u8, 36]), [[10i64, 21, 32, 43, 24, 0].to_vec(), [15i64, 0, 36, 17, 28, -81].to_vec()]),
+        // Further to the side than up, and the other way.
+        (([10i64, 21, 32, 13, 44, 5, 36, 17, 28, 9, 50].to_vec(), [12u8, 37]), [[10i64, 21, 32, 13, 44, 5].to_vec(), [36i64, 17, 28, 9, 50, -65].to_vec()]),
+        (([10i64, 41, 2, 33, 14, 25, 6, 37, 8, 29, 50].to_vec(), [12u8, 37]), [[10i64, 41, 2, 33, 14, 25].to_vec(), [6i64, 37, 8, 29, -40, 50].to_vec()]),
+        // They start level and end upright, or the other way, by turns; the last may lean.
+        (([40i64, 21, 32, 43, 54, 15, 36, 27].to_vec(), [31u8, 0]), [[40i64, 0, 21, 32, 0, 43].to_vec(), [0i64, 54, 15, 36, 27, 0].to_vec()]),
+        (([40i64, 21, 32, 43, 54, 15, 36, 27, 8].to_vec(), [30u8, 0]), [[0i64, 40, 21, 32, 43, 0].to_vec(), [54i64, 0, 15, 36, 8, 27].to_vec()]),
+        // All level, or all upright; a first number moves them aside.
+        (([9i64, 40, 21, 32, 43, 54, 15, 36, 27].to_vec(), [27u8, 0]), [[40i64, 9, 21, 32, 43, 0].to_vec(), [54i64, 0, 15, 36, 27, 0].to_vec()]),
+        (([9i64, 40, 21, 32, 43, 54, 15, 36, 27].to_vec(), [26u8, 0]), [[9i64, 40, 21, 32, 0, 43].to_vec(), [0i64, 54, 15, 36, 0, 27].to_vec()]),
+    ] {
+        let plain: Vec<(Vec<i64>, [u8; 2])> = []
+        for d in long { plain.push((d.clone(), [8u8, 0])) }
+        let (a, b) = (traced([(short.0.clone(), short.1)]), traced(plain))
+        assert a.len() > 1000 && a == b
+    }
+    // Lines and curves in one step.
+    let (curve, line) = ([10i64, 21, 32, 43, 24, 15].to_vec(), [33i64, 44].to_vec())
+    let two = traced([(curve.clone(), [8u8, 0]), (line.clone(), [5u8, 0])])
+    assert two.len() > 1000 && two == traced([([10i64, 21, 32, 43, 24, 15, 33, 44].to_vec(), [24u8, 0])])
+    let turned = traced([(line, [5u8, 0]), (curve, [8u8, 0])])
+    assert turned.len() > 1000 && turned == traced([([33i64, 44, 10, 21, 32, 43, 24, 15].to_vec(), [25u8, 0])]) && turned != two
+}
+
+test "a step with too few numbers, or too many, is damage" {
+    for (op, fits) in [([5u8, 0], [2u64, 4, 6, 8, 10, 12, 14].to_vec()), ([8u8, 0], [6u64, 12].to_vec()), ([24u8, 0], [8u64, 14].to_vec()), ([25u8, 0], [8u64, 10, 12, 14].to_vec()), ([26u8, 0], [4u64, 5, 8, 9, 12, 13].to_vec()), ([27u8, 0], [4u64, 5, 8, 9, 12, 13].to_vec()), ([30u8, 0], [4u64, 5, 8, 9, 12, 13].to_vec()), ([31u8, 0], [4u64, 5, 8, 9, 12, 13].to_vec()), ([12u8, 34], [7u64].to_vec()), ([12u8, 35], [13u64].to_vec()), ([12u8, 36], [9u64].to_vec()), ([12u8, 37], [11u64].to_vec()), ([12u8, 38], Vec.new())] {
+        for n in 2..15u64 {
+            let numbers: Vec<i64> = []
+            for i in 0..n { numbers.push(20 + i.to_i64() * 3) }
+            assert (op, n, traced([(numbers, op)]).len() > 0) == (op, n, fits.any({ k => k == n }))
+        }
+    }
+    // No number at all is as many as some take, and draws nothing.
+    for op in [24u8, 25, 30, 31] { assert traced([(Vec.new(), [op, 0])]).len() == 0 }
+    // Before the end one may stand, not two.
+    assert drawn([239u8, 139, 21, 239, 6, 239, 7, 139, 14]) is .Drawn(_) && drawn([239u8, 139, 21, 239, 6, 239, 7, 139, 139, 14]) == .Blank
+}
+
+test "nothing is drawn before the pen is put down" {
+    for (count, op) in [(2u64, 5u8), (1, 6), (1, 7), (6, 8), (8, 24), (8, 25), (4, 26), (4, 27), (4, 30), (4, 31)] {
+        let program: Vec<u8> = []
+        for i in 0..count { program.push_byte((150 + i * 7).to_u8()) }
+        program.push_byte(op)
+        program.push_bytes([239u8, 139, 21, 239, 6, 239, 7, 14])
+        assert drawn(program) == .Blank
+    }
+}
+
+test "a routine is what lies between two places of its list" {
+    let c = Cff { data: [1u8, 3, 5, 91, 92, 93, 94], glyphs: NO_LIST, global: NO_LIST }
+    let l = List { at: 0, count: 2, size: 1, body: 2, end: 7 }
+    assert c.routine(l, 0) is .Some(a) && a.eq([91u8, 92]) && c.routine(l, 1) is .Some(b) && b.eq([93u8, 94])
+    assert c.routine(l, -1) is .None && c.routine(l, 2) is .None
+    // What follows the list looks like a routine too.
+    assert c.routine(List { at: 0, count: 1, size: 1, body: 2, end: 7 }, 1) is .None
+    // Up to the last byte, of the list and of what is in it.
+    c.data = [1u8, 1, 1]
+    assert c.routine(List { at: 0, count: 2, size: 1, body: 0, end: 3 }, 1) is .Some(e) && e.len() == 0
+    for data in [[0u8, 2, 5, 9, 9, 9, 9].to_vec(), [3u8, 1, 5, 9, 9, 9, 9].to_vec(), [1u8, 6, 5, 9, 9, 9, 9].to_vec(), [1u8].to_vec()] {
+        c.data = data.clone()
+        assert c.routine(l, 0) is .None
+    }
+}
+
+test "which stems count is told by a bit for each" {
+    for (stems, bytes) in [(1u64, 1u64), (8, 1), (9, 2), (16, 2), (17, 3)] {
+        for op in [19u8, 20] {
+            let program: Vec<u8> = []
+            for _ in 0..stems * 2 { program.push_byte(139) }
+            program.push_byte(op)
+            // Taken for steps they would end it.
+            for _ in 0..bytes { program.push_byte(14) }
+            program.push_bytes([239u8, 139, 21, 239, 6, 239, 7, 14])
+            assert drawn(program) is .Drawn(b) && (b.width, b.height) == (100, 100)
+        }
+    }
 }
 
 test "every way a dictionary says a number" {

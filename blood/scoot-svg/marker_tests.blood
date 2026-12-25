@@ -39,6 +39,8 @@ test "a marker is turned as the line runs" {
     assert at("90", "M5 5H9", "start") == "B35 R45" && at("90deg", "M5 5H9", "start") == "B35 R45" && at("100grad", "M5 5H9", "start") == "B35 R45" && at(".25turn", "M5 5H9", "start") == "B35 R45"
     // At a corner in the middle of both ways: from up to down goes across.
     assert at("auto", "M5 1V5V1", "mid") == "B43 R44"
+    // From side to side goes down, whichever came first.
+    assert at("auto", "M1 5H5H1", "mid") == "B35 R45" && at("auto", "M9 5H5H9", "mid") == "B35 R45"
     // Pieces without length have no direction, a curve that of its handles.
     assert at("auto", "M5 5L5 5V9", "start") == "B35 R45"
     assert at("auto", "M5 5C5 6 6 9 9 9", "start") == "B35 R45"
@@ -101,4 +103,9 @@ test "a drawing in a picture is drawn, whichever way it is written down" {
         assert filled.at(5, 5) == RED && filled.at(6, 4) == 0 && filled.at(8, 4) == 0
     }
     for link in ["data:image/svg+xml;base64,&amp;", "data:image/svg+xml", "data:image/svg+xml,nonsense", "data:image/svg+xml,%3Csvg/>"] { assert shot("<image href=\"${link}\" width='6' height='6'/><rect width='1' height='1'/>", 10).covered() == 1.0 }
+}
+
+test "a marker is cut smoothly, though what is in it has hard edges" {
+    let s = shot("<marker id='m' markerUnits='userSpaceOnUse' markerWidth='2.25' markerHeight='2'><rect width='5' height='5' fill='red' shape-rendering='crispEdges'/></marker><path d='M4 4H9' fill='none' marker-start='url(#m)'/>", 10)
+    assert s.alpha(5, 5) == 255 && s.alpha(6, 5) == 64 && s.alpha(7, 5) == 0
 }

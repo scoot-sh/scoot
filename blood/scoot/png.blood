@@ -5,6 +5,7 @@ namespace scoot.png
 
 struct Bits { out: Vec<u8>, word: u64 = 0, n: u64 = 0 }
 
+// Bounded: fewer than 8 bits wait, and a code has 48 at most.
 @inline @overflow(wrap)
 priv fn Bits.put(mut b: Bits, code: u32, n: u64) {
     b.word = b.word | code.to_u64() << b.n
@@ -25,6 +26,7 @@ priv fn Bits.end(mut b: Bits) {
 }
 
 /// The lowest `n` bits of `x`, the other way around.
+/// Bounded: `n` is 8 at most.
 priv fn flipped(x: u32, n: u32) -> u32 {
     let r: u32 = 0
     for i in 0..n { r = r << 1 | x >> i & 1 }
@@ -35,6 +37,7 @@ priv fn flipped(x: u32, n: u32) -> u32 {
 /// extra bits. The bits in the low half, how many above.
 struct Codes { bytes: Vec<u32>, lengths: Vec<u32> }
 
+// Bounded: nothing from outside: a table that deflate's rules fill.
 priv fn codes() -> Codes {
     let c = Codes { bytes: [], lengths: [0, 0, 0] }
     for x in 0u32..256 { c.bytes.push(if x < 144 { 8 << 16 | flipped(0x30 + x, 8) } else { 9 << 16 | flipped(0x190 + x - 144, 9) }) }
@@ -60,6 +63,7 @@ priv fn codes() -> Codes {
 }
 
 /// How far back a match reaches, as deflate writes it.
+/// Bounded: 5 or more here, so its highest bit is the third at least.
 priv fn distance(far: u32) -> (u32, u64) {
     if far < 5 { return (flipped(far - 1, 5), 5) }
     let top: u32 = 31

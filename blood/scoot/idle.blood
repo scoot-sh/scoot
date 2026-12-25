@@ -124,6 +124,7 @@ pub fn World.drop_inhibitor(mut w: World, c: u32, id: u32, s: u32) {
 }
 
 /// `n` inhibitors went.
+/// Bounded: each was counted when it came.
 fn World.release_idle(mut w: World, n: u32) {
     if n == 0 { return }
     w.idle.held -= n

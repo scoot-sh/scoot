@@ -34,6 +34,7 @@ const MAX_TOKENS: u64 = 64
 pub fn Tokens.sealed(seal: std.crypto.SipKey) -> Tokens { Tokens { seal } }
 
 /// Client `client` was told of a key or button with this serial.
+/// Bounded: a ring of a fixed length.
 pub fn Tokens.struck(mut t: Tokens, client: u32, serial: u32, now: u64) {
     t.strokes[t.next] = Stroke { serial, client, at: now }
     t.next = (t.next + 1) % t.strokes.len()
