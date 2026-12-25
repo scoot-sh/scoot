@@ -141,6 +141,7 @@ fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Optio
     for x in o.skipped_rules { r.refused.push("${x}: skipped as unusable") }
     s.world.set_rules(o.rules)
     s.take_binds(o, mut r)
+    s.keyboard.refresh()
     if r.section(was, mut o, "accessibility") { s.desk.publish(.Accessibility, .Accessibility { reduce_transparency: o.reduce_transparency }) }
     let _ = r.section(was, mut o, "toast")
     s.toasts = o.toasts

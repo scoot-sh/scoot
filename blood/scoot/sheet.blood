@@ -1,0 +1,145 @@
+/// One layout of a keymap: what its keys give, and how each sign is had.
+namespace scoot.keys
+
+pub struct Sheet {
+    priv map: u64
+    priv layout: u32
+    pub name: str
+    /// What each key gives with nothing held.
+    pub plain: Vec<u32>
+    /// Read at the first need; most layouts never are.
+    priv signs: Signs = Signs {}
+    priv is_read: bool = false
+}
+
+/// Everything on every level.
+priv struct Signs {
+    holders: Holders = Holders {}
+    /// The lowest key for each symbol, whatever is held with it.
+    keys: Map<u32, u32> = Map.new()
+    /// The symbols in the order of the keys, each once.
+    all: Vec<u32> = []
+    /// Those that can be typed with one key.
+    strokes: Map<u32, Stroke> = Map.new()
+    /// And with two, by the sign. Read when one is first asked for.
+    pairs: Map<u32, Pair> = Map.new()
+    paired: bool = false
+}
+
+/// Symbols: a dead key's, and that of the one after it.
+@derive(Copy, Eq, Show)
+struct Pair { dead: u32, base: u32 }
+
+fn Sheet.of(map: u64, layout: u32) -> Sheet needs { Xkb } {
+    // One of the user's own may have no name.
+    let name = match Xkb.layout_name(map, layout) { .Some(x) => x.to_str() ?? "", .None => "" }
+    let s = Sheet { map, layout, name, plain: [] }
+    for key in 0..Xkb.last_key(map).saturating_sub(7) {
+        let (one, n) = symbols_at(map, key, layout, 0)
+        s.plain.push(if n > 0 { one[0] } else { 0 })
+    }
+    s
+}
+
+pub fn Sheet.alone(s: Sheet, key: u32) -> u32 { if key.to_u64() < s.plain.len() { s.plain[key] } else { 0 } }
+
+/// The symbols of a key on one level, and how many: hardly ever more than one,
+/// and of more than four the first four.
+priv fn symbols_at(map: u64, key: u32, layout: u32, level: u32) -> ([u32; 4], u64) needs { Xkb } {
+    let (at, bytes, found): ([u8; 8], [u8; 16], [u32; 4]) = ([0; 8], [0; 16], [0; 4])
+    let n = std.num.min(std.num.max(Xkb.symbols(map, key + 8, layout, level, mut at), 0).to_u64(), 4)
+    if n == 0 { return (found, 0) }
+    let _ = Xkb.copy(mut bytes, std.bytes.load_u64_le(at, 0), std.ffi.CSize.from_u64(n * 4))
+    for i in 0..n { found[i] = std.bytes.load_u32_le(bytes, i * 4) }
+    (found, n)
+}
+
+/// Presses every key by itself and sees which modifier it holds, if one: layouts
+/// have them in different places, and only the keymap knows where.
+priv fn holders_of(map: u64, layout: u32) -> Holders needs { Xkb } {
+    let h = Holders {}
+    let state = Xkb.state(map)
+    for code in Xkb.first_key(map)..Xkb.last_key(map) + 1 {
+        if state == 0 { return h }
+        // What a key does is another thing on each layout.
+        let _ = Xkb.update_mask(state, 0, 0, 0, 0, 0, layout)
+        let _ = Xkb.update_key(state, code, 1)
+        let (down, stays) = (Xkb.mods(state, 1), Xkb.mods(state, 2) | Xkb.mods(state, 4))
+        let _ = Xkb.update_key(state, code, 0)
+        if Xkb.mods(state, 8) != 0 || Xkb.layout(state, 128) != layout {
+            // It locked or latched something, or changed the layout.
+            Xkb.drop_state(state)
+            state = Xkb.state(map)
+            continue
+        }
+        if stays == 0 && down.popcount() == 1 && code >= 8 { h.found(down.trailing_zeros().to_u64(), code - 8) }
+    }
+    if state != 0 { Xkb.drop_state(state) }
+    h
+}
+
+priv fn Signs.of(map: u64, layout: u32) -> Signs needs { Xkb } {
+    let s = Signs { holders: holders_of(map, layout) }
+    let ways: [u32; 32] = [0; 32]
+    for key in 0..Xkb.last_key(map).saturating_sub(7) {
+        for level in 0..Xkb.levels(map, key + 8, layout) {
+            let (found, n) = symbols_at(map, key, layout, level)
+            if n == 0 { continue }
+            for i in 0..n { if found[i] != 0 && !s.keys.contains(found[i]) { s.keys.insert(found[i], key); s.all.push(found[i]) } }
+            // A key that gives two at once types neither.
+            if n > 1 || found[0] == 0 || s.strokes.contains(found[0]) { continue }
+            let many = std.num.min(Xkb.masks(map, key + 8, layout, level, mut ways, std.ffi.CSize.from_u64(32)).to_u64(), 32)
+            if s.holders.cheapest(ways[0..many]) is .Some(mask) { s.strokes.insert(found[0], Stroke { key, mask }) }
+        }
+    }
+    // Some signs have two numbers, and the layout may use the other one. Those of
+    // the keypad only where nothing else has them, and only as they are without
+    // Num Lock.
+    for pad in [false, true] {
+        for x in s.all {
+            if (x >= 0xff80 && x <= 0xffbd) != pad { continue }
+            let .Some(way) = s.strokes.lookup(x) else { continue }
+            if pad && way.mask != 0 { continue }
+            let c = Xkb.character(x)
+            let usual = if c < 0x20 { 0 } else { Xkb.symbol_of(c) }
+            if usual != 0 && !s.strokes.contains(usual) { s.strokes.insert(usual, way) }
+        }
+    }
+    s
+}
+
+priv fn Sheet.read(mut s: Sheet) needs { Xkb } {
+    if s.is_read { return }
+    s.signs = Signs.of(s.map, s.layout)
+    s.is_read = true
+}
+
+pub fn Sheet.holders(mut s: Sheet) -> Holders needs { Xkb } {
+    s.read()
+    s.signs.holders
+}
+
+/// The table for accents may be the user's own file, and be another by now.
+fn Sheet.forget_pairs(mut s: Sheet) {
+    s.signs.pairs = Map.new()
+    s.signs.paired = false
+}
+
+/// The lowest key that has the symbol on any level.
+pub fn Sheet.key_for(mut s: Sheet, symbol: u32) -> Option<u32> needs { Xkb } {
+    s.read()
+    s.signs.keys.lookup(symbol)
+}
+
+/// What types the symbol, or else `c`, whose symbol it is.
+fn Sheet.typing(mut s: Sheet, symbol: u32, c: u32) -> Typed needs { Xkb, std.sys.Env } fails { Untypable } {
+    s.read()
+    if s.signs.strokes.lookup(symbol) is .Some(way) { return Typed { first: s.signs.holders.chord(way) } }
+    if !s.signs.paired {
+        s.signs.pairs = pairs_of(s.signs.all, s.signs.strokes)
+        s.signs.paired = true
+    }
+    if s.signs.pairs.lookup(c) is .Some(p) && s.signs.strokes.lookup(p.dead) is .Some(dead) && s.signs.strokes.lookup(p.base) is .Some(base) { return Typed { first: s.signs.holders.chord(dead), second: .Some(s.signs.holders.chord(base)) } }
+    if s.signs.keys.contains(symbol) { fail Untypable.OnlyLocks }
+    fail Untypable.NoKey
+}

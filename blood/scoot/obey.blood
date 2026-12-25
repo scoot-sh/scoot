@@ -46,7 +46,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Version => { return .Version { version: scootkit.version.VERSION, protocol: ipc.PROTOCOL_VERSION } }
         .Outputs => { return scoot.report.outputs(s.world, if s.tty is .Some(t) { t.is_awake() } else { true }) }
         .Windows => { return scoot.report.windows(s.world) }
-        .Keyboard => { return .Keyboard(ipc.KeyboardLayout { name: s.keyboard.name.clone(), index: s.world.seat.mods[3] }) }
+        .Keyboard => { return .Keyboard(s.keyboard.in_use()) }
         .Locked => { return .Locked { locked: s.world.guard.is_shut() } }
         .Action(action) => {
             if s.world.guard.is_shut() && !(action is .Lock) { fail no(SHUT) }
@@ -72,7 +72,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .Key(combo) => {
             let chord = try { s.keyboard.chord(combo)? } catch { scoot.keys.NoSuchKey { why } => fail Refused { why } }
             s.left = .None
-            s.play(chord)
+            let _ = s.play(chord)
             if s.after_leaving()? is .Some(answer) { return answer }
         }
         .Type(text) => s.typed(text)?
@@ -165,13 +165,20 @@ priv fn Server.typed(mut s: Server, text: str) needs { Machine, std.Unsafe } fai
     for _ in text.chars() { n += 1 }
     if n > MAX_TYPE { fail no("refused: `type` carries at most ${MAX_TYPE} characters per request (this one has ${n}), because each character becomes key events typed synchronously on the event-loop thread. Split the text across several `type` requests") }
     for c in text.chars() {
-        let .Some(chord) = s.keyboard.typing(c) else {
-            let named = ""
-            std.text.push_char(mut named, c)
-            fail no("no key for `${named}` in this layout")
+        let keys = try { s.keyboard.typing(c)? } catch {
+            scoot.keys.Untypable.NoKey => fail no("no key for `${spelled(c)}` in this layout")
+            scoot.keys.Untypable.OnlyLocks => fail no("`${spelled(c)}` needs a modifier this layout only locks or latches")
         }
-        s.play(chord)
+        let ours = s.play(keys.first)
+        if keys.second is .Some(more) { ours = s.play(more) || ours }
+        if ours { scoot.log.warn("a keybinding took `${spelled(c)}` out of the text that was typed") }
     }
+}
+
+priv fn spelled(c: std.text.Char) -> str {
+    let s = ""
+    std.text.push_char(mut s, c)
+    s
 }
 
 fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) fails { Refused } {
@@ -189,11 +196,13 @@ fn Server.rescale(mut s: Server, output: ipc.OutputTarget, scale: Option<f64>) f
     s.world.settle()
 }
 
-/// Presses a key with its modifiers and lets go of them all.
-priv fn Server.play(mut s: Server, c: scoot.keys.Chord) needs { Machine, std.Unsafe } {
-    for i in 0..c.n { s.strike(.Socket, c.held[i], c.held[i]) }
-    s.strike(.Socket, c.key, c.key)
+/// Presses a key with its modifiers and lets go of them all; true when a binding
+/// took one of them.
+priv fn Server.play(mut s: Server, c: scoot.keys.Chord) -> bool needs { Machine, std.Unsafe } {
+    let ours = false
+    for i in 0..c.n { ours = s.strike(.Socket, c.held[i], c.held[i]) || ours }
+    ours = s.strike(.Socket, c.key, c.key) || ours
     s.lift(.Socket, c.key, false)
     for i in 0..c.n { s.lift(.Socket, c.held[c.n - 1 - i], false) }
+    ours
 }
-

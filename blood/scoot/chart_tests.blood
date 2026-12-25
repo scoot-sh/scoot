@@ -33,7 +33,7 @@ test "a symbol is the lowest key that has it on any level" {
         // An umlaut, and nothing at all.
         for x in [0xe4u32, 0, std.u32.MAX] { assert k.key_for(x) is .None }
         // None is lower, whatever the level.
-        for key in 0u32..KEYS { let s = k.alone(key); if s != 0 { assert (k.key_for(s) ?? 999) <= key } }
+        for key in 0u32..248 { let s = k.alone(key); if s != 0 { assert (k.key_for(s) ?? 999) <= key } }
     }
 }
 

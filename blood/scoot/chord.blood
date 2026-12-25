@@ -1,0 +1,51 @@
+/// Which keys to hold so that a key gives what is wanted of it. Only rules: what
+/// a keyboard has is read in `sheet.blood`.
+namespace scoot.keys
+
+/// XKB's own modifiers: Shift, Lock, Control and Mod1 to Mod5. All others are
+/// made of these.
+const REAL: u64 = 8
+
+/// What to press: the keys to hold, then the key.
+@derive(Copy, Eq, Show)
+pub struct Chord { pub held: [u32; 8] = [0; 8], pub n: u64 = 0, pub key: u32 = 0 }
+
+fn Chord.hold(mut c: Chord, key: u32) {
+    for i in 0..c.n { if c.held[i] == key { return } }
+    if c.n == REAL { return }
+    c.held[c.n] = key
+    c.n += 1
+}
+
+/// One sign: a key, and the modifiers it has it with.
+@derive(Copy, Eq, Show)
+pub struct Stroke { pub key: u32, pub mask: u32 }
+
+/// The key that holds each of XKB's modifiers down; 0 where none does. One that
+/// locks or latches is none: it would stay after it is let go.
+@derive(Copy, Eq, Show)
+pub struct Holders { priv keys: [u32; 8] = [0; 8] }
+
+/// The first key of two for one modifier is the one that is used.
+fn Holders.found(mut h: Holders, bit: u64, key: u32) { if bit < REAL && h.keys[bit] == 0 { h.keys[bit] = key } }
+
+pub fn Holders.key(h: Holders, bit: u64) -> Option<u32> { if bit < REAL && h.keys[bit] != 0 { .Some(h.keys[bit]) } else { .None } }
+
+pub fn Holders.can(h: Holders, mask: u32) -> bool {
+    if mask >> REAL.to_u32() != 0 { return false }
+    for bit in 0..REAL { if mask >> bit.to_u32() & 1 != 0 && h.keys[bit] == 0 { return false } }
+    true
+}
+
+/// Of the ways to one level the one with the fewest keys to hold.
+pub fn Holders.cheapest(h: Holders, masks: [u32]) -> Option<u32> {
+    let best: Option<u32> = .None
+    for m in masks { if h.can(m) && (best is .None || m.popcount() < (best ?? 0).popcount()) { best = .Some(m) } }
+    best
+}
+
+pub fn Holders.chord(h: Holders, s: Stroke) -> Chord {
+    let c = Chord { key: s.key }
+    for bit in 0..REAL { if s.mask >> bit.to_u32() & 1 != 0 { c.hold(h.keys[bit]) } }
+    c
+}
