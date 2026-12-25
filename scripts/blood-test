@@ -34,8 +34,22 @@ cd "$(dirname "$0")/../blood"
 stores=${BLOOD_DB:-$PWD/.blood/tests}
 out=$(mktemp -d)
 pids=()
-trap 'rm -rf "$out"' EXIT
-trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
+# A test that never ends outlives a blood that is cut off, and turns for hours. Blood
+# clears the environment of most tests, but tells each where its files go: in a folder
+# that is only this run's, so what still names it at the end is ended. Without /proc, on
+# a Mac, nothing is found. The name is short, as tests put sockets there.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/bXXXXX")
+end_left() {
+    local left
+    for _ in 1 2 3; do
+        left=$(grep -lszF "TMPDIR=$tmp" /proc/[0-9]*/environ | tr -dc '0-9\n' || true)
+        [ -n "$left" ] || return 0
+        # shellcheck disable=SC2086 # Numbers.
+        kill -9 $left 2>/dev/null || true
+    done
+}
+trap 'end_left; rm -rf "$out" "$tmp"' EXIT
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM HUP
 
 # Blood also checks a package again, whatever was edited, when its run is with one
 # of which every verdict was kept: those that keep all of theirs are `kept`. The
@@ -166,7 +180,7 @@ run() {
     case $name in scoot-1 | scoot-2 | kept) [ "$half" != 2 ] || return 0 ;; *) [ "$half" != 1 ] || return 0 ;; esac
     names+=("$name")
     while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
-    { t=$SECONDS; r=0; BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
+    { t=$SECONDS; r=0; TMPDIR=$tmp BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
     pids+=($!)
 }
 run scoot-1 ${first[@]+"${first[@]}"} "$@"

@@ -111,7 +111,7 @@ jobs:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/nix-installer-action@v23
@@ -167,6 +167,15 @@ jobs:
           scootbg=$(nix build --no-link --print-out-paths .#scootbg-blood)/bin/scootbg
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#foot --command \
             python3 blood/bench/bg-storm.py "$scoot" "$scootbg" "${SEED}000" 200
+      - name: Whatever is done with the bar in whatever order, 100 storms
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          bar=$(nix build --no-link --print-out-paths .#scootbar-blood)/bin/scootbar
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#perl --command \
+            python3 blood/bench/bar-storm.py "$scoot" "$bar" "${SEED}000" 100
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees

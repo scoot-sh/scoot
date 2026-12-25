@@ -49,6 +49,7 @@ try "a name that no test has" 1 0 -k nobody
 # Only a pass from nothing is noted, and only for what it was made of.
 try "a pass that is not from nothing" 0 5
 try "is not relied on" 0 5
+if grep -q 'cached=[1-9]' "$dir/out"; then echo "ok: but Blood keeps its verdicts, though each run has a folder of its own"; else bad=1; echo "FAILED: Blood kept no verdict"; cat "$dir/out"; fi
 BLOOD_FRESH=1 try "a pass from nothing" 0 5
 try "is relied on" 0 0
 try "but not for a name" 0 1 -k late
@@ -82,6 +83,21 @@ echo 'fn broken() -> u64 { nobody() }' >>scoot/number.blood
 try "code that does not compile" 1 0
 try "code that does not compile, with an option" 1 0 --timeout 60
 try "code that does not compile, with a name" 1 0 -k late
+# A test that never ends, when the run is cut off: nothing of it runs on.
+cp "$dir/keep" scoot/a_tests.blood
+printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
+echo 'test "for ever" { let n = two(); while n > 1 { n = 2 + n % 2 } }' >>scoot/a_tests.blood
+turning() { { grep -lszF "TMPDIR=$dir/" /proc/[0-9]*/environ || true; } | sed 's/environ$/exe/' | xargs -r readlink | grep -c '/[a-z]*\.bin' || true; }
+if [ -r /proc/self/environ ]; then
+    ../scripts/blood-test >"$dir/out" 2>&1 &
+    run=$!
+    for _ in $(seq 600); do [ "$(turning)" = 0 ] || break; sleep 0.1; done
+    [ "$(turning)" != 0 ] || { bad=1; echo "FAILED: the test for ever never began"; }
+    kill $run
+    wait $run || true
+    left=$(turning)
+    if [ "$left" = 0 ]; then echo "ok: a run that is cut off leaves nothing"; else bad=1; echo "FAILED: a run that is cut off leaves $left running"; fi
+fi
 rm scoot/*.blood scootbar/*_tests.blood new/*_tests.blood
 echo 'Package { name: "scoot" }' >scoot/package.blood
 try "no test at all" 1 0

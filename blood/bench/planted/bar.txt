@@ -180,3 +180,15 @@ s.0 == n
 .Microphone => c.volume.art = art
 >>>>
 
+
+<<<< scootbar/volume.blood  # a sound server that does not listen yet is never tried again
+let there = code == std.os.ECONNREFUSED || code == std.os.EAGAIN
+====
+let there = code == std.os.EAGAIN
+>>>>
+
+<<<< scootbar/volume.blood  # the socket of a dead sound server is tried for ever
+|| v.pause >= LAST_PAUSE { 0 }
+====
+{ 0 }
+>>>>
