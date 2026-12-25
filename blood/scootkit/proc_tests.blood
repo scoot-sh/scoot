@@ -83,7 +83,7 @@ test "a child gets this process's environment, less what is left out and with wh
         for l in std.text.lines(said) { if l.starts_with("HOME=") || l.starts_with("NEW=") { n += 1 } }
         let path = std.os.env("PATH") ?? ""
         assert n == 2 && said.contains("NEW=1\n") && said.contains("HOME=/x\n") && path != "" && said.contains("PATH=${path}\n")
-        let note = "/tmp/scootkit-proc-${std.sys.Clock.wall().ns}"
+        let note = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("env")?)}/note"
         for apart in [true, false] {
             let argv: [str; 3] = ["sh", "-c", "echo \"$${HOME-gone} $${PATH:+there}\" > ${note}"]
             let d = if apart { detach_without(argv, ["HOME", "HOM"])? } else { attend(argv, ["HOME"])? }

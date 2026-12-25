@@ -2,7 +2,7 @@
 /// names, a slideshow's directory.
 namespace scootbg
 
-priv fn a_place(name: str) -> str needs { scootkit.sys.Sys } { "/tmp/blood-bg-test-${scootkit.sys.Sys.getpid()}-${name}" }
+priv fn a_place() -> str needs { std.sys.Host } fails { std.sys.IoError } { "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("bg")?)}/place" }
 
 priv fn read_it(file: str) -> str needs { std.os.Libc } {
     let bytes = std.bytes.Bytes.new()
@@ -12,7 +12,7 @@ priv fn read_it(file: str) -> str needs { std.os.Libc } {
 
 test "a file is written whole, in a directory of its user's own" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let place = a_place("whole")
+        let place = a_place()?
         let file = "${place}/a/b"
         let _ = try write_whole(file, b"one")
         assert read_it(file) == "one"
@@ -25,14 +25,12 @@ test "a file is written whole, in a directory of its user's own" {
         // What cannot be put in its place is not left lying about.
         assert (try write_whole("${place}/a", b"x")) is .Err(_)
         let left = std.os.list_dir(place) catch { _ => [] }
-        assert left.len() == 1
-        let _ = try std.os.remove_all(place)
-    }
+        assert left.len() == 1    }
 }
 
 test "the index names the copies that are there, and only those" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let place = a_place("copies")
+        let place = a_place()?
         let words: Vec<str> = []
         let f = Folder.open(.Lock, place, mut words)
         let red = Origin { content: .Plain { color: Color { r: 255, g: 0, b: 0 } } }

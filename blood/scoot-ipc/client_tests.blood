@@ -4,10 +4,9 @@ namespace ipc
 /// A client and the other end of its connection, whose listener has gone.
 struct Pair { client: Client, peer: i32 }
 
-priv fn pair(ms: Option<u64>) -> Pair needs { std.sys.Host, std.os.Libc } fails { std.os.Errno, Lost } {
-    let path = "/tmp/scoot-ipc-test-${std.sys.Clock.wall().ns}.sock"
+priv fn pair(ms: Option<u64>) -> Pair needs { std.sys.Host, std.os.Libc } fails { std.os.Errno, std.sys.IoError, Lost } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s"
     let listener = std.os.unix_listen(path, 4)?
-    defer std.os.unlink_quiet(path)
     defer std.os.close_quiet(move listener)
     let deadline: Option<u64> = if ms is .Some(n) { .Some(std.sys.Clock.now() + n * 1_000_000) } else { .None }
     // The kernel completes a connection before anyone accepts it.

@@ -5,12 +5,12 @@ namespace scoot.desk
 const MS: u64 = 1_000_000
 const HI: str = "{\"type\":\"version\"}\n"
 
-priv struct Hall { desk: Desk, path: str, calls: Vec<i32> }
+priv struct Hall { desk: Desk, calls: Vec<i32> }
 
 /// A desk with `n` callers.
-priv fn hall(n: u64) -> Hall needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
-    let path = "/tmp/scoot-turns-${std.sys.Clock.wall().ns}.sock"
-    let h = Hall { desk: Desk.open(path)?, path: path.clone(), calls: [] }
+priv fn hall(n: u64) -> Hall needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+    let h = Hall { desk: Desk.open(path)?, calls: [] }
     for _ in 0..n {
         let fd = std.os.into_raw(std.os.unix_connect(path)?)
         std.os.fcntl_nonblocking(fd, true)?
@@ -51,7 +51,6 @@ priv fn Hall.stirs(mut h: Hall, now: u64) -> bool needs { std.os.Libc, scootkit.
 priv fn Hall.close(mut h: Hall) needs { std.os.Libc } {
     for fd in h.calls { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
     h.desk.close()
-    std.os.unlink_quiet(h.path.replace(".sock", ".lock"))
 }
 
 test "who asks for much gives way after his time, and goes on in the next round" {
