@@ -115,4 +115,6 @@ pub fn Fade.of_wallpaper(transition: Option<str>, duration: Option<str>, easing:
 pub fn Fade.ms(f: Fade) -> u32 { f.ms }
 
 /// How far along it is `elapsed` nanoseconds in: 1 once it is over.
-pub fn Fade.at(f: Fade, elapsed: u64) -> f64 { f.curve.at(progress(elapsed, 0, f.ms.to_u64() * 1_000_000)) }
+pub fn Fade.at(f: Fade, elapsed: u64) -> f64 {
+    f.curve.at(progress(elapsed, 0, f.ms.to_u64() * 1_000_000))
+}
