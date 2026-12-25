@@ -103,6 +103,7 @@ pkgs.testers.runNixOSTest {
         machine.fail("pgrep -x agreety")
 
 
+    began = 0
     try:
         with subtest("greetd shows Blood's login screen"):
             if ${if slow then "True" else "False"}:
@@ -110,6 +111,8 @@ pkgs.testers.runNixOSTest {
                 machine.succeed("udevadm settle -t 300; test -e /dev/dri/card0")
                 # Without KVM greetd is up before its keyboard and screen are, and the
                 # text login has taken over, as it should: a fresh start for it.
+                # What cage left behind when it ended for want of them is not counted.
+                began = int(machine.succeed("systemctl stop greetd; sleep 5; date +%s"))
                 machine.succeed("systemctl restart greetd")
             greeter_up()
             machine.succeed("readlink /proc/$(pgrep -u greeter -f '" + GREET + "' | head -1)/exe | grep scoot-blood")
@@ -189,7 +192,7 @@ pkgs.testers.runNixOSTest {
             journal = machine.succeed("journalctl -b -o cat --no-pager")
             for secret in (PASSWORD, "wrong-battery"):
                 assert secret not in journal, f"{secret} is in the journal"
-            machine.fail("coredumpctl list --no-pager")
+            machine.fail(f"coredumpctl list --no-pager --since=@{began}")
     except Exception:
         machine.screenshot("failed-here")
         raise
