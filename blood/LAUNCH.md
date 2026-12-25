@@ -60,7 +60,7 @@ program's own.
 | Private dirty memory | 1.04 MB | 1.03 MB |
 | Switcher: open | 1.0 to 1.2 ms | 0.8 to 1.4 ms |
 | Switcher: step | 0.5 to 0.7 ms | 0.6 to 0.9 ms |
-| Switcher: memory waiting, open, closed again | 2.3, 3.0, 2.7 MB | 2.6, 3.3, 3.1 MB |
+| Switcher: memory waiting, open, closed again (2026-12-25) | 1.4, 1.7, 1.5 MB | 2.7, 3.2, 3.0 MB |
 | Release build from nothing, after an edit | 20.9 s, 3.8 s | 212 to 231 s, 111 to 184 s |
 | Tests from nothing, after an edit | 12.4 s, 4.4 s | 306 s, 105 s |
 | Program | 2.4 MB | 3.3 MB |
