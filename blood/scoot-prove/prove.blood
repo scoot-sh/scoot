@@ -38,7 +38,7 @@ pub struct Walk {
     /// Whether a state that nothing leads out of is wrong.
     pub stuck: bool = false,
     /// Give up at so many states.
-    pub most: u64 = 4_000_000,
+    pub most: u64 = 1_000_000,
 }
 
 /// Every state of `m`, the nearest first, until one is wrong or none is new. It

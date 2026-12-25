@@ -150,7 +150,10 @@ test "a login is remembered over what others wrote meanwhile, and over nothing u
         // Another screen holds the directory and hangs.
         let other = std.os.into_raw(std.os.open(dir.path(), std.os.O_RDONLY, 0)?)
         let _ = std.os.Libc.flock(other, 2)?
-        assert (try remember(path, News { login: "bob", session: "x", listed: true, hidden: false })).err() is .Some(_)
+        provide { std.sys.Clock.Test } {
+            assert (try remember(path, News { login: "bob", session: "x", listed: true, hidden: false })).err() is .Some(_)
+            assert std.sys.Clock.now() == 990_000_000
+        }
         std.os.close_quiet(std.os.from_raw(other))
         assert recall(path)?.0.last_user == "ann"
     }

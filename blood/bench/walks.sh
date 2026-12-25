@@ -3,7 +3,7 @@
 # (scoot-prove's), once more by verify's own, in a copy. Prints what both found
 # for each, and fails if they ever differ: in the states, in the steps between
 # them, or in what is wrong and how far away. Run it after a change of
-# scoot-prove, of a model, or of Blood. It takes about two minutes.
+# scoot-prove, of a model, or of Blood. It takes about a minute and a half.
 set -euo pipefail
 blood=$(cd "$(dirname "$0")/.." && pwd)
 copy=$(mktemp -d)
