@@ -438,6 +438,7 @@ pub const LOCK_KEPT: u32 = 64
 pub fn World.join(mut w: World, pid: i32) -> u32 { w.admit(pid, false) }
 
 /// The same, and whether it is the locker that scoot started.
+/// Bounded: 1024 clients at most.
 pub fn World.admit(mut w: World, pid: i32, locker: bool) -> u32 {
     let c: u64 = 0
     while c < w.clients.len() && w.clients[c].live { c += 1 }
@@ -448,6 +449,7 @@ pub fn World.admit(mut w: World, pid: i32, locker: bool) -> u32 {
 }
 
 /// Forgets a client and all it had.
+/// Bounded: a client has 65,536 objects at most.
 pub fn World.part(mut w: World, c: u32) {
     if !w.clients[c].live { return }
     w.clients[c].failed = true

@@ -190,9 +190,9 @@ if false { w.drop_change(c, h.change) } else {
 >>>>
 
 <<<< scoot/sync.blood
-if w.clients[c].line.len() == MAX_HELD {
+if w.clients[c].line.len() >= w.held_for(c) {
 ====
-if w.clients[c].line.len() > MAX_HELD {
+if w.clients[c].line.len() > w.held_for(c) {
 >>>>
 
 <<<< scoot/surface.blood

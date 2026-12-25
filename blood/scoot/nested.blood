@@ -144,6 +144,7 @@ priv fn Nested.about_ids(mut n: Nested, e: scootkit.wire.Event) fails { scootkit
 /// A string of the host's, without the NUL it ends with.
 priv fn plain(s: [u8]) -> str { std.text.from_utf8_lossy(if s.len() > 0 { s[..s.len() - 1] } else { s }) }
 
+// Bounded: one was just added.
 fn Nested.fresh(mut n: Nested) -> u32 {
     if n.free.len() > 0 { return n.free.pop() ?? 0 }
     n.next_id += 1
@@ -297,6 +298,7 @@ fn Nested.drop_buffers(mut n: Nested) needs { scootkit.sys.Sys } {
 }
 
 /// Brings buffer `i`, which is right but for `stale`, up to `frame`.
+/// Bounded: damage keeps no empty parts.
 pub fn Nested.put(mut n: Nested, frame: [u8], i: u64, stale: scoot.world.Damage) needs { scootkit.sys.Sys } {
     let row = (n.window.width * 4).to_u64()
     let start = i * row * n.window.height.to_u64()

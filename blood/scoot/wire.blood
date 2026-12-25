@@ -69,6 +69,7 @@ pub fn Table.set_slot(mut t: Table, id: u32, slot: u32) {
 }
 
 /// A new object of the server's making; 0 when there are too many.
+/// Bounded: 65,536 objects at most.
 pub fn Table.make(mut t: Table, object: Object) -> u32 {
     if t.free.try_pop() is .Some(at) {
         t.made[at] = object
@@ -86,6 +87,7 @@ pub fn Table.remove(mut t: Table, id: u32) {
 }
 
 /// The ids in use; for tests.
+/// Bounded: 65,536 objects at most.
 pub fn Table.used(t: Table) -> Vec<u32> {
     let out: Vec<u32> = []
     for i in 0..t.own.len() { if !(t.own[i].kind is .Nothing) { out.push(i.to_u32()) } }
@@ -97,6 +99,7 @@ pub fn Table.used(t: Table) -> Vec<u32> {
 @derive(Copy)
 pub struct Cursor { pub at: u64 = 0, pub fds: u64 = 0 }
 
+// Bounded: `at` never passes the end.
 pub fn Cursor.uint(mut c: Cursor, body: [u8]) -> u32 fails { Bad } {
     if body.len() - c.at < 4 { fail .Malformed }
     let x = std.bytes.load_u32_le(body, c.at)
@@ -115,6 +118,7 @@ pub fn Cursor.int(mut c: Cursor, body: [u8]) -> i32 fails { Bad } { std.num.clam
 /// The same as it was sent: a count of bytes or a fixed-point number, in 256ths.
 pub fn Cursor.bits(mut c: Cursor, body: [u8]) -> i32 fails { Bad } { c.uint(body)?.to_i32() }
 
+// Bounded: `at` never passes the end.
 pub fn Cursor.array(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
     let len = c.uint(body)?.to_u64()
     let padded = (len + 3) / 4 * 4
@@ -132,6 +136,7 @@ pub fn Cursor.text(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
 }
 
 /// Null reads as empty.
+/// Bounded: `at` never passes the end.
 pub fn Cursor.maybe_text(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
     if body.len() - c.at >= 4 && std.bytes.load_u32_le(body, c.at) == 0 {
         c.at += 4
@@ -162,6 +167,7 @@ pub fn Cursor.object(mut c: Cursor, body: [u8], table: Table, kind: Kind) -> Ref
 
 /// The descriptor itself stays in `fds`: the caller takes it out once the
 /// whole request is good.
+/// Bounded: one was just added.
 pub fn Cursor.descriptor(mut c: Cursor, fds: Vec<i32>) -> i32 fails { Bad } {
     if c.fds >= fds.len() { fail .NoDescriptor }
     c.fds += 1
@@ -177,9 +183,11 @@ pub struct Passed { pub at: u64, pub fd: i32, pub given: bool = false }
 
 /// A descriptor that came from a client and is not shared memory: we may hand
 /// it on, but never read, write or map it. See `sys.Message.receive`.
+/// Bounded: a descriptor is 0 or more.
 pub fn foreign(fd: i32) -> i32 { -2 - fd }
 
 /// The number itself, whichever kind it is.
+/// Bounded: below -1 here.
 pub fn number(fd: i32) -> i32 { if fd < -1 { -2 - fd } else { fd } }
 
 /// What a client is still to be sent.
@@ -211,6 +219,7 @@ pub fn Out.uint(mut o: Out, x: u32) { o.bytes.push_u32_le(x) }
 
 pub fn Out.int(mut o: Out, x: i32) { o.bytes.push_u32_le(x.to_u32()) }
 
+// Bounded: a message is 65,535 bytes at most.
 pub fn Out.text(mut o: Out, s: [u8]) {
     o.bytes.push_u32_le(s.len().to_u32() + 1)
     o.bytes.push_bytes(s)
@@ -221,11 +230,13 @@ pub fn Out.text(mut o: Out, s: [u8]) {
 /// Nothing at all is a null string.
 pub fn Out.maybe_text(mut o: Out, s: [u8]) { if s.is_empty() { o.bytes.push_u32_le(0) } else { o.text(s) } }
 
+// Bounded: a message is 65,535 bytes at most.
 pub fn Out.words(mut o: Out, xs: [u32]) {
     o.bytes.push_u32_le(xs.len().to_u32() * 4)
     for x in xs { o.bytes.push_u32_le(x) }
 }
 
+// Bounded: `start` is where this message began.
 pub fn Out.array(mut o: Out, xs: [u8]) {
     o.bytes.push_u32_le(xs.len().to_u32())
     o.bytes.push_bytes(xs)
@@ -243,6 +254,7 @@ pub fn Out.give(mut o: Out, fd: i32) -> bool {
     true
 }
 
+// Bounded: `start` is where this message began.
 pub fn Out.end(mut o: Out) {
     if o.last {
         o.bytes.truncate(o.start)

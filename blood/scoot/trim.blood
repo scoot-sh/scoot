@@ -180,6 +180,7 @@ fn add_glow(w: World, o: u64, r: Root, mut out: Vec<Piece>, mut art: scoot.art.A
 
 /// A straight color with its alpha multiplied in, rounded: what pictures are
 /// painted with.
+/// Bounded: a byte times a byte times two.
 pub fn painted(c: u32) -> u32 {
     let (a, out) = (c >> 24, c & 0xff00_0000)
     for i in 0u32..3 { out |= ((c >> i * 8 & 255) * a * 2 + 255) / 510 << i * 8 }

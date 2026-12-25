@@ -174,3 +174,20 @@ test "each window of the switcher comes with the frame it would have" {
     let .Some(all) = s.windows else { std.r#test.fail_msg("no windows"); return }
     assert all[0].ring == scoot.options.hex(c) && all[0].ring != scoot.options.hex(e.w.look.own[0])
 }
+
+test "corners as round as can be said are no larger than the output" {
+    for floats in [false, true] {
+        let e = up()
+        if floats { let _ = e.w.act(.ToggleFloating) }
+        e.w.set_look(Look { ring: 5, radius: 2_147_483_647, ..fine() })
+        scoot.ask.xdg_surface_set_window_geometry(mut e.g.out, e.x, -268_435_456, -268_435_456, 2_147_483_647, 2_147_483_647)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == ""
+        let plan = scoot.plan.Plan.new()
+        plan.next(mut e.w, 0)
+        let o = e.w.outputs[0]
+        assert e.w.art.images.len() == 12 && e.w.art.masks.len() == 2
+        for m in e.w.art.masks { assert m.radius * 2 <= o.height }
+        for i in e.w.art.images { assert i.w <= o.width && i.h <= o.height }
+    }
+}

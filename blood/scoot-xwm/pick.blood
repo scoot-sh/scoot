@@ -362,6 +362,7 @@ priv fn read_piece(mut w: Wm, i: u64) {
     expect(mut w, w.picks.incoming[i].id, .Pick(.Piece))
 }
 
+// Bounded: a property is shorter than 2^30 words, and `from` starts anew with each.
 priv fn piece(mut w: Wm, id: u32, b: [u8]) {
     let .Some(i) = w.picks.incoming.find_index({ x => x.id == id }) else { return }
     if !(w.picks.incoming[i].step is .Reading) { return }
@@ -473,6 +474,7 @@ priv fn name_types(mut w: Wm, k: u64) {
     if n == 0 { all_offered_named(mut w, k) }
 }
 
+// Bounded: `unnamed` counts down from the number of types.
 priv fn offered_named(mut w: Wm, k: u64, round: u32, atom: u32) {
     if w.picks.picks[k].round != round || w.picks.picks[k].unnamed == 0 { return }
     let i = w.picks.picks[k].types.len() - w.picks.picks[k].unnamed

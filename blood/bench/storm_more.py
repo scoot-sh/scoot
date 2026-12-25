@@ -108,6 +108,7 @@ class Rowdy:
     def state(x, s): x.tell(s, '_NET_WM_STATE', [x.r.randint(0, 3), x.d.intern_atom('_NET_WM_STATE_' + x.r.choice(('FULLSCREEN', 'MAXIMIZED_HORZ', 'MODAL', 'HIDDEN'))), 0, 1, 0])
     def turn(x, s): x.r.choice((s.map, s.map, s.unmap))()
     def draw(x, s): s.fill_rectangle(s.create_gc(foreground=x.r.getrandbits(24)), x.at(), x.at(), *x.size())
+    def grab(x, s): x.r.choice((lambda: s.grab_keyboard(x.r.random() < .5, 1, 1, 0), lambda: x.d.ungrab_keyboard(0)))()
     def end(x, s): x.all.remove(s); s.destroy()
 
     def step(x):
@@ -115,7 +116,7 @@ class Rowdy:
         def go():
             for _ in range(x.r.randint(1, 8)):
                 if len(x.all) < 2 or x.r.random() < .1 and len(x.all) < 9: x.open(); continue
-                f = x.r.choices((x.hints, x.place, x.asks, x.edges, x.haul, x.state, x.turn, x.draw, x.end), (4, 9, 5, 5, 2, 2, 3, 4, 1))[0]; f(x.r.choice(x.all))
+                f = x.r.choices((x.hints, x.place, x.asks, x.edges, x.haul, x.state, x.turn, x.draw, x.end, x.grab), (4, 9, 5, 5, 2, 2, 3, 4, 1, 1))[0]; f(x.r.choice(x.all))
             del x.done[:-300]; x.d.sync()
             while x.d.pending_events(): x.d.next_event()
         x.quick(go)

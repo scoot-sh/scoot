@@ -103,6 +103,7 @@ priv fn show_tablet(mut w: World, c: u32, s: u64, t: u64) {
     scoot.zwp_tablet_v2.send_done(mut w.clients[c].out, to)
 }
 
+// Bounded: the protocol's own few.
 priv fn show_pen(mut w: World, c: u32, s: u64, p: u64) {
     let seat = w.to(c, w.clients[c].slates[s].id)
     if seat.id == 0 { return }
