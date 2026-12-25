@@ -205,8 +205,8 @@ The bar's first popup was a loss, 510 us against 389 with 48 page faults against
 
 ## Still open
 
-Not to be told apart: the bar's first popup where there is no system bus (335 us against 302 and 303 against 299,
-less in 17 of 32), and the same popup again, which may be a small loss (207 us against 225 and 215 against 235,
+Not to be told apart: the bar's first popup where there is no system bus (Rust 335 us, Blood 302; then 303 and 299;
+less in 17 of 32), and the same popup again, which may be a small loss (Rust 207 us, Blood 225; then 215 and 235;
 less in 12 of 32); most first and second openings in the table above; opening the switcher (5 of 9). Closing the
 power menu may cost more (5 of 12): the bar makes its own second buffer then. Not timed: the list of networks. The
 notifications start sooner than Rust's, and each of the eight packaged programs is smaller
