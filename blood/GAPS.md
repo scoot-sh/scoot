@@ -45,9 +45,8 @@ looked for by equal lines and by functions of one name with much the same words.
 | `scootnotify/pane.blood:191` `Screen.center_hears`, `scoot/obey.blood:43` `Server.obey`, `scoot-cursor/outline.blood:76` `Outline.path` | 80 | |
 | `scootctl/looks/new.blood:95` `draw_look` | 78 | |
 
-**Largest files**: `scoot-greet/flow` 808, `scoot-xwm/wm` 745, `scootui/draw/outline` 737,
-`scootnotify/screen` 725, `scootnotify/daemon` 713, `scootbg/help` 665 (text), `scootnotify/pane` 623,
-`scoot-xwm/pick` 583, `scootbar/minimap` 561, `scootlock/lock` 503. Of tests: `scoot/world_tests` 1,024 (the
+**Largest files**: `scootnotify/daemon` 742, `scootui/draw/outline` 737, `scootnotify/screen` 712, `scoot-greet/flow` 687,
+`scootbg/help` 665 (text), `scootnotify/pane` 595, `scoot-xwm/pick` 583, `scoot/server` 569, `scoot/xwindow` 553. Of tests: `scoot/world_tests` 1,024 (the
 3,757 of `scoot/protocol/ask_tests` are generated). `scoot` is one package of 23,462 lines, more than
 `scootbar` (15,141) and `scootui` (10,220): two packages were
 tried and cost more after an edit (f2a481eed).

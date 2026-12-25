@@ -4349,8 +4349,9 @@ jobs:
           path: ~/.cache/blood/pkgs
           key: blood-pkgs-${{ hashFiles('nix/blood.nix', 'blood/package.lock') }}
 
-      - name: scripts/update-blood's and blood/label.sh's tests
+      - name: scripts/update-blood's and blood/label.sh's tests, and names of scripts
         run: |
+          python3 blood/bench/names.py
           python3 scripts/test_update_blood.py
           blood/bench/version.sh
 

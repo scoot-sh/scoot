@@ -20,6 +20,7 @@ hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that 
 Run it:
 
     blood/bench/package.sh           # build twice, compare, versions, closures; --once builds once
+    blood/bench/order-test.sh        # that old lists are counted; package.sh runs it too
     blood/bench/version.sh           # what a build is called
     blood/bench/package-plants.py    # the planted bugs
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
@@ -51,6 +52,34 @@ once more when the devices are there.
   user namespaces for that.
 - The CI job starts only for `blood/` and the files that build it.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
+
+## The order of functions
+
+The kernel maps 64 KB around every page of a program that is touched. A start runs a tenth of the
+functions, but they lay all over the file, so nearly all of it was in memory. The linker now lays
+those that a program runs at its start and in its common actions side by side, in the order of their
+first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix` hands them to lld.
+
+    blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
+
+- **When to run it again:** when the build says so, before each release, and after a change to what a start or
+  a frame runs. Each build counts the names of a list that are not in the program (`link.sh`) and warns
+  above 1 of 100; `package.sh` repeats that, and on GitHub it becomes a warning of the job.
+- **The warning comes late.** It sees functions that were renamed or removed, not new ones. Lists that
+  were older by one merge, which changed how things are drawn, had 4 of 870 names gone for the launcher (no warning)
+  and 13 of 685 for the notifications. They cost 131 to 513 KB in the switcher and 445 KB in the notifications.
+- **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
+  a tenth of the launcher's names taken out, half of the gain was gone.
+- **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
+  were in both had another hash, since their types had changed.
+- **On x86** the names of functions are the same: at most 4 of a list's are gone there. Only what the compiler
+  makes for a type is called otherwise, so it is not counted. Memory on x86 was not measured.
+- Two builds still give the same bytes. The size changes by less than 1 kB.
+- **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
+  and starts and keys are not to be told apart. Blood 0.0.22 also passes over a profile without a word when
+  `BLOOD_CC` is set, as it is here.
+
+What it gives in memory: `SPEED.md`.
 
 ## Which processors
 

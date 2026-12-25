@@ -149,9 +149,10 @@ let
     let
       list = root + "/order/${name}.txt";
     in
-    lib.optionalString (builtins.pathExists list) "BLOOD_ORDER=${list} ";
-  # For the C compiler's wrapper, when it links.
-  orderFlags = "\${BLOOD_ORDER:+-Wl,--symbol-ordering-file=$BLOOD_ORDER -Wl,--no-warn-symbol-ordering}";
+    lib.optionalString (builtins.pathExists list) "BLOOD_ORDER=${list} BLOOD_ORDER_SAID=$ordered/${name} ";
+  # What links, given the C compiler and its words: it takes the list and counts
+  # the names in it that are gone.
+  link = "${stdenv.shell} ${root + "/link.sh"}";
 
   # Blood's own packages, as package.lock pins them: fetched once and checked by
   # Blood against the lock, then by Nix against this hash, which
@@ -197,13 +198,11 @@ let
       NIX_NO_SELF_RPATH = "1";
       BLOOD_PKG_CACHE = packages;
       # lld joins equal strings and pads less: 65 to 393 kB a program.
-      # BLOOD_ORDER: see `order` above. A name that is gone is passed over.
       BLOOD_CC = "${writeShellScriptBin "clang" ''
         for word in "$@"; do
           if [ "$word" = -c ]; then exec ${blood.cc}/bin/clang "$@"; fi
         done
-        exec ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld \
-          ${orderFlags} "$@"
+        exec ${link} ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld "$@"
       ''}/bin/clang";
     }
     // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
@@ -219,10 +218,12 @@ let
           linux-pam
         ]
       }
-      mkdir -p $HOME built
+      ordered=$TMPDIR/ordered
+      mkdir -p $HOME built $ordered
       ${lib.concatMapStringsSep "\n" (
         b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
       ) binaries}
+      ${link} --told $ordered
       runHook postBuild
     '';
     installPhase = ''
@@ -290,7 +291,7 @@ in
 {
   # The table and what follows from it, for ./blood-distro.nix.
   inherit all programs binaries;
-  inherit orderFlags testFonts;
+  inherit link testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];

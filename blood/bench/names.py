@@ -5,7 +5,7 @@ import glob, os, re, subprocess, sys
 
 top = os.path.realpath(os.path.dirname(os.path.abspath(__file__)) + "/../..")
 files = subprocess.run(["git", "-C", top, "ls-files", "--cached", "--others", "--exclude-standard", "blood", "nix", "scripts", ".github/workflows/ci.yml"], capture_output=True, text=True, check=True).stdout.split()
-SCRIPT = re.compile(r"(?<![\w/-])(?:\.\./)?(?:blood/)?(bench/[\w./-]*\w\*?)")
+SCRIPT = re.compile(r"(?<![\w/-])(?:\.\.?/)?(?:blood/)?(bench/[\w./-]*\w\*?)")
 PAGE = re.compile(r"(?<![\w/.-])(?:\.\./|blood/)?([A-Z][A-Z-]+\.md)\b")
 # Pages of the repository, a skill or another project.
 OTHERS = {"README.md", "CLAUDE.md", "LOOKS.md", "SKILL.md", "HANDOFF.md", "OUTLINE.md"}
@@ -17,7 +17,8 @@ for f in files:
     except UnicodeDecodeError: continue
     for n, line in enumerate(text.split("\n"), 1):
         named = [("blood/" + m[1], m[1]) for m in SCRIPT.finditer(line)]
-        if f.startswith("blood/"): named += [("blood/" + m[1], m[1]) for m in PAGE.finditer(line) if m[1] not in OTHERS]
+        if f.startswith("blood/"): named += [("blood/" + m[1], m[1]) for m in PAGE.finditer(line) if m[1] not in OTHERS]  # A folder that a build makes is not in git.
+        named = [n for n in named if "/.blood/" not in n[0]]
         for where, name in named:
             if not glob.glob(top + "/" + where) and "git show" not in line:
                 print(f"{f}:{n}: there is no {name}"); lost = 1
