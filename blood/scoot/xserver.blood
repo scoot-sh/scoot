@@ -85,7 +85,7 @@ priv fn can_run(name: str) -> bool needs { std.sys.Env, scootkit.sys.Sys } {
 /// Takes the first free display, so that programs started from now on find it.
 fn Server.open_x(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     if !can_run("Xwayland") {
-        std.sys.Stdio.eprintln("scoot: could not start the Xwayland server (`Xwayland` must be on PATH and executable): no such program; continuing Wayland-only")
+        std.sys.Stdio.eprintln("scoot: could not start the Xwayland server (`Xwayland` must be on PATH and executable): no such program in ${std.os.env("PATH") ?? "(no PATH)"}; continuing Wayland-only")
         return
     }
     make_x_folder()
@@ -210,7 +210,7 @@ priv fn Server.bring_down(mut s: Server, order: scoot.xlife.Order, was_ready: bo
         s.children.push(std.mem.replace(mut s.xserver.child, scootkit.proc.Child.none()))
     }
     let more = if order is .EndForGood { "the session continues Wayland-only" } else { "the next X program starts it again" }
-    if was_ready { std.sys.Stdio.eprintln("scoot: XWayland connection lost (${why}); ${more}") } else { std.sys.Stdio.eprintln("scoot: XWayland exited before it was ready (${why}); ${more}") }
+    if was_ready { scoot.log.warn("Xwayland disconnected: XWayland connection lost (${why}); ${more}") } else { std.sys.Stdio.eprintln("scoot: XWayland exited before it was ready (${why}); ${more}") }
     if order is .EndForGood { s.shut_x_doors() }
 }
 

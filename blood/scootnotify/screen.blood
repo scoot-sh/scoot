@@ -35,7 +35,8 @@ pub struct Screen {
     /// Its files, looked for once: the letters go when nothing shows.
     found: scootui.draw.text.Files
     brush: Brush
-    themes: Option<(scootui.draw.theme.Themes, u64)> = .None
+    /// Who reads the icons.
+    pub reader: Reader = Reader {}
     pub scene: Scene
     pub moves: Moves
     pub grip: Grip = Grip {}
@@ -69,6 +70,7 @@ pub struct Screen {
     /// Nothing is shown any more; what drawing needs is given back then.
     cools: Option<u64> = .None
     warned: bool = false
+    lost_output: bool = false
     pub warnings: Vec<str> = []
 }
 
@@ -77,8 +79,6 @@ priv const BAND: i64 = 96
 priv const SETTLE: u64 = 100_000_000
 priv const TOKEN: u64 = 200_000_000
 priv const MAX_CLICKS: u64 = 8
-/// Icons may have been installed since the themes were read.
-priv const THEMES_LAST: u64 = 60_000_000_000
 /// How long what drawing needs is kept after the last card.
 priv const COOLING: u64 = 5_000_000_000
 /// Until a motion that shows nothing now is looked at again.
@@ -123,12 +123,10 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
     if look is .Some(l) {
         let other = l.font != s.closet.look.font || l.font_file != s.closet.look.font_file || l.title_weight != s.closet.look.title_weight
         s.closet = Closet.new(l.clone())
-        s.themes = .None
-        if other {
-            try {
-                s.found = font_for(s.font, l, mut s.warnings)?
-                s.brush = Brush.new(scootui.draw.text.Text.none())
-            } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") }
+        if other { try { s.found = font_for(s.font, l, mut s.warnings)? } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") } }
+        // Even by the same name it may be another font by now.
+        if s.brush.text.is_open() {
+            try { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, l.title_weight, 700])?) } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
         }
     }
     s.brush.fresh()
@@ -136,8 +134,9 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
     s.wear_frost()
     s.frost.survey()
     s.watch()
-    // Pictures may come from other themes.
-    s.scene.art.clear()
+    // Pictures may come from other themes, or from the same with more in them.
+    s.rest_reader()
+    s.renew_cards()
     s.stale = true
     s.refused = false
     s.dress_center()
@@ -194,8 +193,7 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
                 s.brush.fresh()
                 s.sprites.clear()
                 s.moves.stop()
-                // Pictures of another size.
-                s.scene.art.clear()
+                s.renew_cards()
                 s.stale = true
             }
         }
@@ -339,7 +337,7 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         said.push(Said { id: c.id, body: n.body.clone(), runs: n.runs.clone(), value: (n.value ?? 0).to_i64() })
     }
     let changed = stack != s.scene.stack || wear != s.scene.wear || said != s.scene.said
-    if s.portray(desk, stack, fresh, now) || changed { s.dirty = EVERYTHING }
+    if s.portray(desk, stack, fresh) || changed { s.dirty = EVERYTHING }
     if changed {
         s.turn(stack, now, gone)
         s.scene.stack = move stack
@@ -361,12 +359,6 @@ pub fn Screen.letters(mut s: Screen) needs { std.sys.Fs } fails { scootui.draw.f
     if !s.brush.text.is_open() { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, s.closet.look.title_weight, 700])?) }
 }
 
-/// Reads the icon themes, if that is not done or long ago.
-pub fn Screen.read_themes(mut s: Screen, now: u64) needs { std.sys.Fs, std.sys.Env } {
-    if s.themes is .Some((_, at)) && now - std.num.min(at, now) > THEMES_LAST { s.themes = .None }
-    if s.themes is .None { s.themes = .Some((scootui.draw.theme.Themes.read(s.closet.look.icons), now)) }
-}
-
 priv fn Screen.worn(s: Screen) -> Dress {
     let l = s.closet.look
     Dress {
@@ -374,24 +366,6 @@ priv fn Screen.worn(s: Screen) -> Dress {
         relative: s.c.relative, twelve: s.c.twelve_hours, left: s.c.corner.left, deck: s.c.deck && s.grip.at is .None, pill: l.pill, dot: l.mark == .Dot,
         track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map,
     }
-}
-
-/// Loads the pictures of cards that lack them. True if there is a new one.
-priv fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32], now: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
-    let old = std.mem.take(mut s.scene.art)
-    let news = false
-    for c in stack.cards {
-        let had = if fresh.any({ id => id == c.id }) { Option<u64>.None } else { old.find_index({ a => a.id == c.id }) }
-        if had is .Some(k) {
-            if old.try_remove(k) is .Some(a) { s.scene.art.push(a) }
-            continue
-        }
-        let .Some(i) = desk.card(c.id) else { continue }
-        if by_name(desk.cards[i].note) { s.read_themes(now) }
-        s.scene.art.push(if s.themes is .Some((t, _)) { portray(c.id, desk.cards[i].note, t, s.scale) } else { portray(c.id, desk.cards[i].note, scootui.draw.theme.Themes.none(), s.scale) })
-        news = true
-    }
-    news
 }
 
 /// Sets the cards moving from where they were.
@@ -464,8 +438,9 @@ pub fn Screen.cards_wish(s: Screen, p: Place) -> scootui.shell.Layer {
 priv fn Screen.output(mut s: Screen) -> u32 {
     let .Some(name) = s.c.output else { return 0 }
     for o in s.sh.outputs { if o.name == name { return o.id } }
-    if !s.warned { s.warnings.push("output \"${name}\" is gone; showing on the compositor's choice") }
-    s.warned = true
+    // Once a run: it would come with every stack.
+    if !s.lost_output { s.warnings.push("output \"${name}\" is gone; showing on the compositor's choice") }
+    s.lost_output = true
     0
 }
 
@@ -501,19 +476,20 @@ pub fn Screen.drop_band(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, sec
 pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { return }
     s.drop_band()
-    if s.brush.text.is_open() || s.themes is .Some(_) { s.cools = .Some(0) }
+    if s.brush.text.is_open() || s.reader.finder.runs() { s.cools = .Some(0) }
 }
 
 /// Notifications come in groups: the font and its letters are kept a little
 /// while, and not for good.
-pub fn Screen.cool(mut s: Screen, now: u64) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
+pub fn Screen.cool(mut s: Screen, now: u64) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     let .Some(at) = s.cools else { return }
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { s.cools = .None } else if at == 0 { s.cools = .Some(now + COOLING) } else if now >= at {
         s.cools = .None
         let old = std.mem.replace(mut s.brush.text, scootui.draw.text.Text.none())
         scootui.draw.release.text(move old)
         s.brush = Brush.new(scootui.draw.text.Text.none())
-        s.themes = .None
+        s.pane.view.emblems = []
+        s.rest_reader()
     }
 }
 
@@ -659,6 +635,12 @@ priv fn Screen.covers(s: Screen, k: u64, lens: Lens, x: i64, y: i64, p: Pose) ->
     let (left, top) = (lens.x + lens.px(x) + lens.px(p.x), lens.y + lens.px(y) + lens.px(p.y))
     // Shrunk around its middle, it is never outside itself.
     scootui.draw.geom.Rect { x: left, y: top, w, h }.meet(EVERYTHING)
+}
+
+/// Has card `id` drawn anew, on its way or in its place.
+pub fn Screen.repaint(mut s: Screen, id: u32) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
+    if s.scene.stack.cards.find_index({ c => c.id == id }) is .Some(i) { s.redraw(s.scene.stack.cards[i].rect) }
+    for m in s.moves.movers { if m.id == id { s.paint_mover(m.picture, id) } }
 }
 
 /// Draws the picture of a card of the stack that is on its way.

@@ -49,7 +49,7 @@ fn Server.mind_guard(mut s: Server) needs { Machine, std.Unsafe } {
     // The screens are someone else's, or off: drawn now, this is what they get
     // first.
     let asleep = if s.tty is .Some(t) { !t.heads.any({ h => h.monitor.awake }) } else { false }
-    if asleep || s.world.guard.due() is .Some(at) && at <= s.world.idle.now {
+    if asleep || s.world.guard_due() is .Some(at) && at <= s.world.idle.now {
         s.world.settle()
         if s.world.changed { s.paint() }
         if asleep { s.world.guard.shown() }

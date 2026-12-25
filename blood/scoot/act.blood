@@ -3,7 +3,6 @@ namespace scoot.world
 
 /// Does `action`; what is not the layout's to do comes back.
 pub fn World.act(mut w: World, move action: scoot_core.Action) -> Option<scoot_core.Effect> {
-    if moves_focus(action) { w.seat.clicked = 0 }
     // A window told to cover the output, or not to, always hears of it.
     let told: u64 = match action {
         .SetFullscreen { id, .. } => id.n
@@ -22,7 +21,14 @@ pub fn World.act(mut w: World, move action: scoot_core.Action) -> Option<scoot_c
     .Some(asked)
 }
 
-/// A clicked bar gives the keyboard back to the windows.
+/// A program that moves the focus means the windows, so a panel that has the
+/// keyboard because it was clicked gives it back. Keys that do so leave it there:
+/// whoever types into the panel still sees it.
+pub fn World.spend_click(mut w: World, action: scoot_core.Action) {
+    if !moves_focus(action) || action is .FocusWindowId { id } && w.window_at(id.n) is .None { return }
+    w.seat.clicked = 0
+}
+
 priv fn moves_focus(a: scoot_core.Action) -> bool {
     a is .FocusColumn { .. } | .FocusWindow { .. } | .FocusWindowId { .. } | .FocusWorkspace { .. } | .FocusWorkspaceIndex { .. } | .FocusOutputWorkspaceIndex { .. } | .FocusOutput { .. } | .FocusOutputIndex { .. } | .FocusOutputDirection { .. } | .ScrollViewToColumn { .. } | .ToggleFloatingFocus
 }

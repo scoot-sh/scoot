@@ -83,13 +83,13 @@ priv fn Catalog.scan(mut c: Catalog, folder: str, origin: Origin) needs { std.sy
         let path = std.path.join(folder, name)
         let whole = try { std.path.resolve(path)? } catch {
             std.sys.IoError { kind, .. } => {
-                c.notes.push("skipping ${path}: cannot resolve it: ${kind.message()}")
+                c.notes.push("skipping ${path}: cannot resolve it: ${told(kind)}")
                 continue
             }
         }
         let there = try { std.sys.Fs.stat(whole)? } catch {
             std.sys.IoError { kind, .. } => {
-                c.notes.push("skipping ${path}: cannot resolve it: ${kind.message()}")
+                c.notes.push("skipping ${path}: cannot resolve it: ${told(kind)}")
                 continue
             }
         }

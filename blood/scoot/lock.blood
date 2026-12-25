@@ -200,15 +200,25 @@ pub fn World.is_covered(w: World) -> bool {
     w.guard.state is .Closed || w.guard.covers(all)
 }
 
+/// Whether the locker has a surface on a screen that is on, and nothing on it
+/// yet. One screen that stays dark for a moment longer is no harm; with several
+/// the locker comes up on all at once.
+priv fn World.locker_draws(w: World) -> bool {
+    if w.outputs.len() < 2 { return false }
+    for p in w.panes { if p.phase is .Asked && w.output_at(p.output) is .Some(o) && w.outputs[o].powered { return true } }
+    false
+}
+
+/// When the locker is to hear that the session is locked, whatever the screens
+/// say.
+pub fn World.guard_due(w: World) -> Option<u64> { w.guard.due(w.locker_draws()) }
+
 /// Tells the locker that the session is locked, once it is.
 pub fn World.mind_guard(mut w: World) {
     if !(w.guard.state is .Closing) { return }
     let all: Vec<u64> = []
     for o in w.outputs { all.push(o.id) }
-    // One screen that stays dark for a moment longer is no harm; with several
-    // the locker comes up on all at once.
-    let draws = all.len() > 1 && w.panes.any({ p => p.phase is .Asked })
-    if !w.guard.close(all, draws, w.idle.now) { return }
+    if !w.guard.close(all, w.locker_draws(), w.idle.now) { return }
     let .Some(k) = w.guard.keeper else { return }
     let to = w.to(k.client, k.id)
     scoot.ext_session_lock_v1.send_locked(mut w.clients[k.client].out, to)

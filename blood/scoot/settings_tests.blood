@@ -65,7 +65,7 @@ test "the printed file is the defaults, and with every line of it taken up still
         let t = scoot.bind.Table.built_in()?
         let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
         let same = scoot.bind.Table.built_in()?
-        same.apply(o.binds, mut skipped, mut notes)
+        same.apply(o.binds, false, mut skipped, mut notes)
         assert o.binds.len() == t.len() && skipped.is_empty() && notes.is_empty() && same.same(t)
     }
 }

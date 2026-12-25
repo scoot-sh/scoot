@@ -1,0 +1,25 @@
+namespace scootbar.lacks
+
+priv fn said(o: Offered, toml: str) -> str {
+    let c = scootbar.config.parse(std.bytes.of_str(toml)) catch { scootbar.config.Refused { why } => return why }
+    let out = ""
+    for n in notes(o, c, scootbar.outputs.all_places(c)) { out = if out == "" { n.clone() } else { "${out}|${n}" } }
+    out
+}
+
+test "only what somebody misses is noted" {
+    let clock = "left = ['clock']\n"
+    assert said(Offered {}, clock) == ""
+    assert said(Offered { spaces: false, windows: false, seat: false }, clock) == ""
+    assert said(Offered { viewports: false, fractions: false }, clock) == "the compositor has no wp_viewporter; the bar is drawn at the integer scale and scaled down on fractionally scaled outputs"
+    assert said(Offered { fractions: false }, clock).starts_with("the compositor has no wp_fractional_scale_manager_v1; the bar ")
+    let all = said(Offered { spaces: false, windows: false, seat: false }, "left = ['workspaces', 'window-title']\n")
+    assert all == "the compositor has no ext_workspace_manager_v1; the workspaces module is left out|the compositor has no zwlr_foreign_toplevel_manager_v1; the window-title module is left out|the compositor has no wl_seat; clicks, scrolls and hover do nothing"
+}
+
+test "a pointer is missed where there is something to point at" {
+    let bare = Offered { seat: false }
+    assert said(bare, "left = ['clock']\n[clock]\non-click = ['true']\n") != ""
+    assert said(bare, "left = ['battery']\n") != "" && said(bare, "left = ['battery']\n[bar]\ntooltip-delay = 0\n") == ""
+    assert said(bare, "left = ['volume']\n[bar]\ntooltip-delay = 0\n") != ""
+}
