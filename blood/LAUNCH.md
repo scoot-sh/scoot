@@ -131,15 +131,15 @@ is 2.1 of 255 off on average; it was 8 before.
 
 | Side | Rust, median and slowest | Blood | Memory over an empty drawing, Rust | Blood |
 |---|---|---|---:|---:|
-| 16 | 90, 360 µs | 31, 200 µs | 680 KB | 0 KB |
-| 24 | 110, 460 | 35, 226 | 688 | 0 |
-| 32 | 120, 440 | 41, 233 | 772 | 128 |
-| 48 | 110, 530 | 41, 225 | 640 | 128 |
-| 64 | 130, 530 | 49, 288 | 640 | 128 |
-| 96 | 160, 750 | 75, 333 | 632 | 128 |
-| 128 | 240, 880 | 117, 445 | 768 | 256 |
+| 16 | 120, 460 µs | 32, 190 µs | 688 KB | 48 KB |
+| 24 | 130, 420 | 37, 227 | 560 | 60 |
+| 32 | 140, 500 | 42, 237 | 560 | 64 |
+| 48 | 150, 670 | 49, 252 | 688 | 128 |
+| 64 | 160, 550 | 57, 264 | 560 | 128 |
+| 96 | 210, 790 | 86, 361 | 560 | 64 |
+| 128 | 220, 940 | 109, 427 | 688 | 256 |
 
-No icon is slower at any size. In 10 of the 2,457 cases Blood takes up to 128 KB more
+No icon is slower at any size. In 48 of the 2,457 cases Blood takes up to 136 KB more
 over its empty drawing than Rust; the whole process is always smaller (an empty drawing
 is 1.9 MB against 4 to 4.2 MB). Rust is resvg's program here, not the launcher.
 
