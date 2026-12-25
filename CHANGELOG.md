@@ -17,6 +17,25 @@ release, entries were dated.
 
 ## Unreleased
 
+## [0.9.1](https://github.com/scoot-sh/scoot/compare/v0.9.0...v0.9.1) - 2026-12-25
+
+### scoot
+
+- fixed: unlock a probed wayland lock before closing it ([#1426](https://github.com/scoot-sh/scoot/pull/1426))
+
+### scootctl
+
+- fixed: hold the state lock across a timed preview's whole revert ([#1425](https://github.com/scoot-sh/scoot/pull/1425))
+
+### scootnotify
+
+- fixed: dial a bar that restarts while the feed waits ([#1421](https://github.com/scoot-sh/scoot/pull/1421))
+- fixed: follow the bar's socket through a swap, and dial only for it ([#1424](https://github.com/scoot-sh/scoot/pull/1424))
+
+### scootui,scootbg,scoot-look
+
+- fixed: unlock flocks before closing them ([#1423](https://github.com/scoot-sh/scoot/pull/1423))
+
 ## [0.9.0](https://github.com/scoot-sh/scoot/compare/v0.8.1...v0.9.0) - 2026-12-21
 
 ### lab,scootbg,scoot,scoot-look,scootctl,scoot-rt,scootnotify
