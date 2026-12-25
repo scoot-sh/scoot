@@ -654,22 +654,16 @@ priv fn base_name(path: [u8]) -> [u8] from { path } {
     path[at..]
 }
 
-/// Writes the end of the block whole, under another name first.
-priv fn House.write_ids(mut h: House) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+/// Writes the end of the block whole. Nothing waits for the disk: the file is
+/// of this session, and gone with it.
+priv fn House.write_ids(mut h: House) needs { std.sys.Fs } {
     h.s.desk.ids.owed = false
     if h.ids == "" { return }
-    let dir = std.path.parent(h.ids) ?? "/"
-    let staged = "${dir}/.scootnotify-ids-${scootkit.sys.Sys.getpid()}.tmp"
     try {
-        std.sys.write_text(staged, "${h.s.desk.ids.end}\n")?
-        let name = std.bytes.of_str(staged)
-        name.push_byte(0)
-        let _ = scootkit.sys.Sys.chmod(name, 0o600)?
-        let _ = std.os.Libc.rename(staged, h.ids)?
-    } catch {
-        std.sys.IoError { .. } => {}
-        std.os.Errno { .. } => {}
-    }
+        let f = std.sys.AtomicFile.create(h.ids, 0o600)?
+        try { f.write_all(std.bytes.of_str("${h.s.desk.ids.end}\n"))? } catch { std.sys.IoError { .. } => return f.abort() }
+        f.commit()?
+    } catch { std.sys.IoError { .. } => {} }
 }
 
 /// Connects to the session bus and takes the name; never from another.
