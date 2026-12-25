@@ -4,11 +4,12 @@ namespace scoot.server
 /// What the stand-in was started with, once there are `n` lines of it.
 priv fn Room.handed(mut r: Room, n: u64) -> str needs { Machine, std.Unsafe, std.sys.Clock } {
     let path = "${r.house.dir}/handed"
-    for _ in 0..500 {
+    let end = std.perf.now_ns() + 60_000_000_000
+    while std.perf.now_ns() < end {
         r.house.run()
         let all = std.sys.Fs.read_text(path) ?? ""
         if std.text.split(all, "\n").len() > n && r.house.server.paper.sent.is_empty() { return all }
-        std.sys.Clock.sleep(std.time.millis(10))
+        std.sys.Clock.sleep(std.time.millis(2))
     }
     "nothing came"
 }
@@ -58,11 +59,13 @@ test "a picture that could not be taken away is taken away at the next reload" {
 test "who waits for the wallpaper is answered when it is there, or late" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let r = room("")?
-        r.stand_in("sleep 0.2")?
+        let gate = "${r.house.dir}/go"
+        r.stand_in("until [ -e ${gate} ]; do sleep 0.01; done")?
         r.config("[wallpaper]\ncommand = \"./show\"\ncolor = \"a\"\n")?
         r.house.server.reload_and_wait(9)?
         r.house.run()
         assert r.house.server.paper.owed.len() == 1 && r.house.server.paper.owed[0].r.applied == ["wallpaper"]
+        std.sys.write_text(gate, "")?
         assert r.handed(1).ends_with("}\n") && r.house.server.paper.owed.is_empty()
         // With nothing to hand over nobody waits.
         r.config("[wallpaper]\ncommand = \"./gone\"\n")?

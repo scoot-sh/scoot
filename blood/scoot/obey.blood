@@ -24,7 +24,7 @@ pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
             if kinds & scoot.translate.bit(.Accessibility) != 0 { s.desk.answer(from, .Accessibility { reduce_transparency: s.options.reduce_transparency }) }
         }
     }
-    s.desk.finish(std.perf.now_ns(), s.last_commit_ns)
+    s.desk.finish(std.sys.Clock.now(), s.last_commit_ns)
     if !s.shortcuts.is_empty() {
         let book = std.mem.replace(mut s.shortcuts, scoot.shortcut.Book.new())
         let gone = book.keep({ id => s.desk.has(id) })
@@ -41,7 +41,7 @@ const SHUT: str = "refused: the session is locked; window-management actions are
 
 /// Does one request and says how it went.
 priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response needs { Machine, std.Unsafe } fails { Refused } {
-    let time = millis(std.perf.now_ns())
+    let time = millis(std.sys.Clock.now())
     match r {
         .Version => { return .Version { version: scootkit.version.VERSION, protocol: ipc.PROTOCOL_VERSION } }
         .Outputs => { return scoot.report.outputs(s.world, if s.tty is .Some(t) { t.is_awake() } else { true }) }

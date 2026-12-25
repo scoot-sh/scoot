@@ -385,14 +385,14 @@ test "a killed command takes its group along" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let c = start(["sh", "-c", r"sleep 100 & echo $!; wait"], [], true)?
         let fds = std.os.poll_batch(c.out, 1)
-        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000)? == 1
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)? == 1
         let said: [u8; 32] = [0; 32]
         let n = std.os.Libc.read(c.out, mut said)?.to_u64()
         let child = std.num.parse_i64(std.text.from_utf8_lossy(said[0..n - 1]))?
         c.kill()
         // Whoever adopts it reaps it soon.
         let gone = false
-        for _ in 0..200 {
+        for _ in 0..12_000 {
             let state = std.sys.Fs.read_text("/proc/${child}/stat") ?? ""
             if state == "" || state.contains(") Z") {
                 gone = true

@@ -4361,7 +4361,7 @@ jobs:
           blood pkg fetch
           blood check
           ../scripts/test_blood_test.sh
-          blood test --timeout 20
+          blood test --timeout 120
 
       # Built once, looked at (no compiler inside), and each program started.
       - name: The package

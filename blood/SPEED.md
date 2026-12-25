@@ -99,25 +99,45 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 | Written by it | 2,380 KB | 2,556 KB | not to be told apart, 4 of 9 |
 | Most | 17,044 KB | 15,640 KB | win, 8 of 9 |
 
-## Still open
+## Memory, with functions in order: 2026-12-25
 
-Every row here is a loss, or was one when last measured.
+What a program runs lies side by side in it now (`PACKAGE.md`, "The order of functions"). These are the
+programs of the package at 816c8b448, against Rust's of 2026-12-24. Kilobytes, medians of 9 rounds (login
+screen 10), on a machine shared with other work. Blood had less in every round of every row.
 
 | | Rust | Blood |
 |---|---|---|
-| Notifications, start | 1.3 ms | 1.5 ms |
-| Notifications, one card (9 rounds, no sign test) | 0.8 ms | 1.1 ms |
-| Wallpaper, memory at rest | 1,910 KB | 2,161 KB |
-| Launcher, memory at the end | 4,359 KB | 4,458 KB |
-| Switcher, open: time / memory (one run, machine busy) | 471 us / 2,236 KB | 581 us / 2,492 KB |
-| Switcher, memory at rest (one run) | 3,018 KB | 3,495 KB |
-| Size of the lock (with its checker 0.20 MB more) | 1,725 KB | 2,101 KB |
-| Size of the login screen, `--opt s` | 2,119 KB | 2,297 KB |
-| Size of the wallpaper, `--opt 2` | 2,102 KB | 2,166 KB |
-| Size of the launcher | 3,347 KB | 3,477 KB |
+| Compositor: at rest / one window / at the end | 18,896 / 21,686 / 42,100 | 10,324 / 12,601 / 15,094 |
+| Bar | 4,703 | 1,889 |
+| Wallpaper: a color / a picture | 1,914 / 6,771 | 916 / 1,108 |
+| Launcher: at rest / at the end | 3,953 / 4,242 | 1,673 / 2,055 |
+| Switcher: waits / open / closed again | 2,727 / 3,203 / 3,057 | 1,350 / 1,722 / 1,472 |
+| Notifications: at rest / with cards | 2,566 / 3,518 | 1,226 / 2,221 |
+| Portal | 884 | 334 |
+| Lock | 16,588 | 8,200 |
+| Login screen | 10,132 | 3,682 |
+| Text login | 1,461 | 869 |
 
-Sizes are of builds on vm2; the packages, built for any machine, are smaller. Not
-measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
+What the order alone gives, the same code linked without and with it at 59b3b9c55, 20 rounds: launcher 3,534 to
+2,034, bar 3,230 to 1,960, wallpaper 1,962 to 909, lock 10,016 to 8,612. No start and no key got slower by the
+sign test. The bar is quicker when a window opens (17 of 20) and when the workspace changes (15 of 20).
+
+What else made it less, before the order: a password's memory is two real pages and not two of 64 KB,
+the switcher gives its picture back when it closes, and a font keeps room for its letters.
+
+What is left in the switcher (`bench/memory-parts.py`): 712 KB of program text, 412 KB of its constants,
+140 KB of heap. The screen reader's probe holds 624 KB against 506; the difference is program text, for
+the probe is no package and has no list.
+
+## Still open
+
+| | Rust | Blood |
+|---|---|---|
+| Launcher, a key (Blood quicker in 1 of 9 rounds) | 317 us | 371 us |
+
+Not to be told apart now: a notification's card (4 of 9), opening the switcher (5 of 9). The
+notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
+than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
 ## What is proven, and how
 

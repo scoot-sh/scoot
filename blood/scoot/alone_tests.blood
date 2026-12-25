@@ -25,22 +25,44 @@ priv fn ran(dir: str) -> (u64, u64) needs { std.sys.Host } {
     (locks, checks)
 }
 
-/// Turns until `what`, for a while.
-priv fn Room.until(mut r: Room, what: |Server| -> bool) -> bool needs { Machine, std.Unsafe } {
-    let end = std.perf.now_ns() + 5_000_000_000
-    while std.perf.now_ns() < end { if what(r.house.server) { return true }; r.house.run() }
-    false
+/// Moves the server's clock, which stands still otherwise: however long a
+/// program takes to start or to end, for the server no time goes by.
+fn later(ns: u64) needs { std.sys.Clock.TestControl } { std.sys.Clock.Test.advance(std.time.Duration { ns: ns.to_i64() }) }
+
+/// Long after the machine started, as a session is.
+const NOON: u64 = 43_200_000_000_000
+
+/// Waits until a process we started is over, without burying it.
+fn over(pid: i32) needs { std.os.Libc, scootkit.sys.Sys } {
+    let fd = scootkit.sys.Sys.pidfd_open(pid, 0) ?? return
+    let waits = scootkit.sys.Waits.new()
+    let done = false
+    while !done {
+        waits.clear()
+        let _ = waits.add(fd, 1)
+        waits.wait(-1)
+        done = waits.ready(0) != 0
+    }
+    scoot.sys.close(fd)
+}
+
+/// The locker that is tried says what it has to say, and is heard; it may have
+/// been before.
+priv fn Room.tried(mut r: Room) needs { Machine, std.Unsafe } {
+    if r.house.server.trial.child.pid != 0 { over(r.house.server.trial.child.pid) }
+    r.house.run()
 }
 
 test "a locker is tried before it is relied on, and again when it or the settings change" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } { provide { std.sys.Clock.Test } {
+        later(NOON)
         let dir = locker("trial", "echo 'scootlock: the checker is gone'; exit 1")?
         let r = room("[lock]\ncommand = [\"${dir}/scootlock\", \"--font\", \"a b\"]\n")?
-        let now = std.perf.now_ns()
+        let now = std.sys.Clock.now()
         r.house.server.look_at_locker(true, now)
         assert !r.house.server.locks_before_sleep()
-        assert r.until { s => s.trial.fit is .Fails(_) }
-        if r.house.server.trial.fit is .Fails(why) { assert why == "the checker is gone" }
+        r.tried()
+        assert r.house.server.trial.fit == .Fails("the checker is gone")
         assert !r.house.server.locks_before_sleep() && !r.house.server.world.guard.is_shut() && r.house.server.children.is_empty()
         // The same files a while later are the same locker; mended ones are not.
         r.house.server.look_at_locker(false, now + 2 * LOOKS_NS)
@@ -49,7 +71,8 @@ test "a locker is tried before it is relied on, and again when it or the setting
         r.house.server.look_at_locker(false, now + 2 * LOOKS_NS + 1)
         assert r.house.server.trial.child.pid == 0
         r.house.server.look_at_locker(false, now + 4 * LOOKS_NS)
-        assert r.until { s => s.trial.fit is .Fits } && r.house.server.locks_before_sleep()
+        r.tried()
+        assert r.house.server.trial.fit is .Fits && r.house.server.locks_before_sleep()
         // One that is well is not tried again for nothing.
         r.house.server.look_at_locker(true, now)
         assert r.house.server.trial.child.pid == 0 && ran(dir) == (2, 0)
@@ -58,11 +81,15 @@ test "a locker is tried before it is relied on, and again when it or the setting
         assert !r.house.server.locks_before_sleep()
         does(dir, "sleep 60")?
         r.house.server.look_at_locker(true, now)
-        r.house.server.trial.until = 0
-        assert r.until { s => s.trial.fit is .Fails(_) }
-        // It is gone, and buried by the clock.
-        let end = std.perf.now_ns() + 5_000_000_000
-        while !r.house.server.children.is_empty() && std.perf.now_ns() < end { r.house.server.bury() }
+        later(TRIAL_NS - 1)
+        r.house.run()
+        assert r.house.server.trial.child.pid != 0 && r.house.server.trial.fit is .Unknown
+        later(1)
+        r.house.run()
+        assert r.house.server.trial.fit is .Fails(_) && r.house.server.children.len() == 1
+        // It is gone, and nobody had to wait for that.
+        over(r.house.server.children[0].pid)
+        r.house.server.bury()
         assert r.house.server.children.is_empty()
         // Not ours to try, not there, and not wanted.
         r.house.server.options.lock = ["sleep", "1"]
@@ -76,41 +103,47 @@ test "a locker is tried before it is relied on, and again when it or the setting
         assert r.house.server.trial.fit is .Unknown && !r.house.server.locks_before_sleep()
         std.sys.Fs.remove_tree(dir)?
         r.close()
-    } }
+    } } }
 }
 
 test "a locker that shows no text is relied on, and what it warns of is passed on once" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } { provide { std.sys.Clock.Test } {
+        later(NOON)
         let dir = locker("mute", "")?
         does(dir, "cat ${dir}/says")?
         std.sys.write_text("${dir}/says", "scootlock: ready to lock\nscootlock: warning: no font\n")?
         let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
-        let now = std.perf.now_ns()
+        let now = std.sys.Clock.now()
         r.house.server.look_at_locker(true, now)
-        assert r.until { s => s.trial.fit is .Fits }
+        r.tried()
+        assert r.house.server.trial.fit is .Fits
         assert r.house.server.locks_before_sleep() && r.house.server.trial.warned == "no font" && r.house.server.trial.told == ""
         // It is asked again when something happens, and relied on meanwhile.
         std.sys.write_text("${dir}/says", "scootlock: ready to lock\n")?
         r.house.server.look_at_locker(true, now)
         assert r.house.server.trial.child.pid != 0 && r.house.server.locks_before_sleep()
-        assert r.until { s => s.trial.child.pid == 0 } && r.house.server.locks_before_sleep() && r.house.server.trial.warned == ""
+        r.tried()
+        assert r.house.server.trial.child.pid == 0 && r.house.server.locks_before_sleep() && r.house.server.trial.warned == ""
         r.house.server.look_at_locker(true, now)
         assert r.house.server.trial.child.pid == 0
         std.sys.Fs.remove_tree(dir)?
         r.close()
-    } }
+    } } }
 }
 
 test "without a locker the screen says why, and one is started until one is there" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } { provide { std.sys.Clock.Test } {
+        later(NOON)
         let dir = locker("red", "echo 'scootlock: the checker is gone'; exit 1")?
         let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
         // Frames with round corners keep their pictures from one to the next.
         r.house.server.world.look.radius = 8
         r.house.server.shut("it was too slow")
-        assert r.until { s => s.trial.fit is .Fails(_) }
         r.house.run()
-        assert r.house.server.world.guard.is_abandoned() && ran(dir) == (1, 1)
+        let first = r.house.server.locker_pid
+        over(first)
+        r.tried()
+        assert r.house.server.trial.fit is .Fails(_) && r.house.server.world.guard.is_abandoned() && ran(dir) == (1, 1)
         assert scootctl.joined(r.house.server.world.plight, "\n").contains("the checker is gone")
         // White on red, and only that.
         let (white, other): (u64, u64) = (0, 0)
@@ -120,11 +153,17 @@ test "without a locker the screen says why, and one is started until one is ther
         }
         assert white > 1000 && other == 0
         // A key asks for the next one now, but not one for each key.
-        let end = std.perf.now_ns() + 5_000_000_000
-        while ran(dir).0 < 2 && std.perf.now_ns() < end { r.tap(X); r.house.run() }
-        assert ran(dir).0 == 2 && ran(dir).1 == 1 && r.heard() == 0
+        for _ in 0..3 { r.tap(X); r.house.run() }
+        later(scoot.relock.GAP_NS - 1)
+        r.house.run()
+        assert r.house.server.locker_pid == first
+        later(1)
+        for _ in 0..3 { r.house.run(); r.tap(X) }
+        over(r.house.server.locker_pid)
+        r.house.run()
+        assert ran(dir) == (2, 1) && r.heard() == 0
         // Also when the next one is far off.
-        let _ = r.house.server.relock.next(true, .None, std.perf.now_ns() + 3600 * STARTS_NS)
+        let _ = r.house.server.relock.next(true, .None, std.sys.Clock.now() + 3600 * STARTS_NS)
         let far = r.house.server.alone_until() ?? 0
         r.tap(X)
         assert far > 0 && (r.house.server.alone_until() ?? far) < far
@@ -134,20 +173,24 @@ test "without a locker the screen says why, and one is started until one is ther
         assert !r.house.server.world.art.images.any({ i => i.of is .Words { .. } })
         r.house.run()
         assert std.bytes.load_u32_le(r.house.server.painter.frame, 0) == 0xff00_0000
-        let n = ran(dir).0
+        let last = r.house.server.locker_pid
+        later(7200 * STARTS_NS)
         r.house.run()
-        assert ran(dir).0 == n
+        assert r.house.server.locker_pid == last && ran(dir) == (2, 1)
         // Opened again, the one that failed is tried anew.
         does(dir, "exit 0")?
         r.says(unlocks())
-        assert !r.house.server.world.guard.is_shut() && r.until { s => s.trial.fit is .Fits }
+        assert !r.house.server.world.guard.is_shut()
+        r.tried()
+        assert r.house.server.trial.fit is .Fits
         std.sys.Fs.remove_tree(dir)?
         r.close()
-    } }
+    } } }
 }
 
 test "a locker that hangs is ended before the next, and one that is slow is waited for" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } { provide { std.sys.Clock.Test } {
+        later(NOON)
         let r = room("[lock]\ncommand = [\"sleep\", \"60\"]\n")?
         r.house.server.lock()?
         let first = r.house.server.locker_pid
@@ -155,11 +198,13 @@ test "a locker that hangs is ended before the next, and one that is slow is wait
         r.house.run()
         r.tap(X)
         assert r.house.server.locker_pid == first && r.house.server.children.len() == 1 && r.house.server.alone_until() is .Some(_)
-        if r.house.server.locker is .Some((pid, since)) { r.house.server.locker = .Some((pid, since - STARTS_NS)) }
+        later(STARTS_NS)
         r.house.run()
         assert r.house.server.locker_pid != first
-        assert r.until { s => s.children.len() == 1 } && r.house.server.children[0].pid != first && r.house.server.children.len() == 1
+        over(first)
+        r.house.run()
+        assert r.house.server.children.len() == 1 && r.house.server.children[0].pid == r.house.server.locker_pid
         assert scootctl.joined(r.house.server.world.plight, "\n").contains("did not lock the session within 10 s")
         r.close()
-    } }
+    } } }
 }

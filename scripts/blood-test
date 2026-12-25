@@ -20,7 +20,10 @@ pids=()
 trap 'rm -rf "$out"' EXIT
 trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
 
-# The last group is all that no other names, so a new package is in it.
+# Blood also checks a package again, whatever was edited, when its run is with one
+# of which every verdict was kept: those that keep all of theirs are `kept`. The
+# last group is all that no other names, so a new package is in it.
+kept="scoot-common scoot-dbus scoot-portal scoot-protocols scoot-xwm"
 bar="scootbar"
 apps="scootctl scootbg scootkit scoot-look scoot-svg"
 ui="scootui scootlock scoot-greet scootlaunch scootnotify"
@@ -29,7 +32,7 @@ is_test='^(@.* )?test "'
 for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
     # Blood looks long for what might test a package that has no tests.
     grep -rqE "$is_test" "$p" --include='*.blood' || continue
-    case " scoot $bar $ui $apps " in *" $p "*) ;; *) rest="$rest $p" ;; esac
+    case " scoot $bar $ui $apps $kept " in *" $p "*) ;; *) rest="$rest $p" ;; esac
 done
 # A group whose packages are not in the workspace, or have no tests, is left out.
 here() {
@@ -45,11 +48,16 @@ if command -v nproc >/dev/null; then cores=$(nproc); fi
 export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + 5) / 6))}
 names=()
 options=$#
+# A group takes up to 1.2 GB when it starts from nothing. Too many at once, and the
+# kernel ends one of them, or somebody else's program.
+most=9
+if [ -r /proc/meminfo ]; then most=$(awk '/^MemAvailable/ {n = int($2 / 1300000); print n < 1 ? 1 : n}' /proc/meminfo); fi
 run() {
     local name=$1
     shift
     [ $# -gt "$options" ] || return 0
     names+=("$name")
+    while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
     { t=$SECONDS; r=0; BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
     pids+=($!)
 }
@@ -60,6 +68,7 @@ run scoot-2 ${second[@]+"${second[@]}"} "$@"
     run bar $(here $bar) "$@"
     run ui $(here $ui) "$@"
     run apps $(here $apps) "$@"
+    run kept $(here $kept) "$@"
     run rest $rest "$@"
 }
 # With `-k`, a group may have no test of that name while another has one.
@@ -76,6 +85,10 @@ for name in "${names[@]}"; do
     elif [ $named = 0 ] || [ $r -ne 2 ] || grep -q rejected "$out/$name" || ! grep -q ': no matching tests$' "$out/$name"; then
         bad=1
         cat "$out/$name"
+        failed=${failed:-$(mktemp -d "${TMPDIR:-/tmp}/blood-test-failed.XXXXXX")}
+        cp "$out/$name" "$failed/"
+        echo "$name failed with $r; what it said is kept in $failed/$name"
+        if [ $r -gt 128 ]; then echo "$name was ended by signal $((r - 128)), no verdict of a test: 9 is mostly the kernel, out of memory"; fi
     fi
     echo "$name, $(cat "$out/$name.s") s: $(grep 'picked=' "$out/$name" | tail -1)"
 done

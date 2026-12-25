@@ -109,7 +109,7 @@ priv fn Desk.at(d: Desk, from: u64) -> Option<u64> {
 
 pub fn Desk.has(d: Desk, from: u64) -> bool { d.at(from) is .Some(_) }
 
-pub fn Desk.takes(mut d: Desk, from: u64, r: ipc.Request) -> Taken {
+pub fn Desk.takes(mut d: Desk, from: u64, r: ipc.Request) -> Taken needs { std.sys.Clock } {
     let .Some(i) = d.at(from) else { return .Later }
     if d.server.subscribed(i) { return refusal("this connection is subscribed to events and serves no requests; open another connection for requests") }
     match r {
@@ -125,7 +125,7 @@ pub fn Desk.takes(mut d: Desk, from: u64, r: ipc.Request) -> Taken {
             .Now(.Subscribed(events.clone()))
         }
         .WaitIdle { quiet_ms, timeout_ms } => {
-            let now = std.perf.now_ns()
+            let now = std.sys.Clock.now()
             d.waiters.push(Waiter { from, since_ns: now, quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1_000_000, until_ns: now + std.num.min(timeout_ms, LONGEST_WAIT_MS) * 1_000_000 })
             .Later
         }
