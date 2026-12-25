@@ -302,9 +302,9 @@ def beneath(scoot):
     for k in range(20): d._show(s, bs[k % 4]); c.sync(); w.still(20)
     over = [q for q in w.screen()[1]['planes'] if q['type'] == 0]
     if over:
-        # Of the lower one only a part that lies below all of it.
+        # Of the lower one a part that lies below all of it, and one that is seen, so that there is a frame.
         at = next(x for x in w.ask(type='windows')['windows'] if x.get('app_id') == 'a'); g = at.get('rect') or at.get('geometry'); x, y = over[0]['CRTC_X'] + 40, over[0]['CRTC_Y'] + 40
-        b = a.buffer(900, 700, 0xff10d0f0); low.attach(b, 0, 0); low.damage_buffer(x - g['x'], y - g['y'], 60, 60); low.commit(); a.sync(); w.still()
+        b = a.buffer(900, 700, 0xff10d0f0); low.attach(b, 0, 0); low.damage_buffer(x - g['x'], y - g['y'], 60, 60); low.damage_buffer(0, 0, 9, 9); low.commit(); a.sync(); w.still()
         for k in range(4): d._show(s, bs[k]); c.sync(); w.still(20)
         s.top.destroy(); s.xdg.destroy(); s.destroy(); c.sync(); w.still(200); p = w.screen()[0]; i = ((y + 10) * W + x + 10) * 3
         if p[i:i + 3] != b'\x10\xd0\xf0': wrong.append(f'below it is {p[i:i + 3].hex()}')
