@@ -93,6 +93,12 @@ test "caps, the chords and the layout are told" {
         let one = with("us", "")
         defer one.close()
         assert one.layout() == "" && !one.modifiers(0, 0, 0, 1)
+        // A layout without Latin letters is told though there is no other.
+        for (layout, said) in [("ru", "Russian"), ("gr", "Greek"), ("il", "Hebrew"), ("de", ""), ("fr", "")] {
+            let k = with(layout, "")
+            defer k.close()
+            assert k.layout() == said
+        }
     }
 }
 

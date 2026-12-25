@@ -1,0 +1,102 @@
+Edits to site/ that are true only once the programs in Blood are what people get. Apply then, with: git apply blood/site-when-blood-ships.patch
+
+diff --git a/site/src/content/docs/scoot/configure.md b/site/src/content/docs/scoot/configure.md
+index f65d372cd..08d18d82f 100644
+--- a/site/src/content/docs/scoot/configure.md
++++ b/site/src/content/docs/scoot/configure.md
+@@ -165,6 +165,10 @@ Three things run the command:
+   While it waits, `scoot msg outputs` still reports it on. Switching off
+   one screen of several locks nothing.
+ 
++From then until the session is locked, keys you type go to no window, so a
++password typed too early is not sent in a chat. That ends when the locker
++exits, or after 3 seconds. Your keybindings still work.
++
+ Nothing runs while the session is already locked, or while the locker scoot
+ started in the last 10 seconds has not locked yet. If the locker crashes
+ and the screen turns red, `Super+Escape` or `scoot msg lock` starts it
+diff --git a/site/src/content/docs/scoot/protocols.md b/site/src/content/docs/scoot/protocols.md
+index 448ac2bb3..4ebcae18e 100644
+--- a/site/src/content/docs/scoot/protocols.md
++++ b/site/src/content/docs/scoot/protocols.md
+@@ -768,7 +768,8 @@ session with the compositor enforcing it.
+   surfaces (`overlay` included), no focus ring. A screenshot reads the same.
+ - **Only the lock surface receives input.** Focus moves to it the instant
+   the lock is requested, and any open menu's grab is dropped, so a password
+-  typed at the lock screen never reaches a window.
++  typed at the lock screen never reaches a window. A key held while the
++  session locks or unlocks types nothing on the other side.
+ - **Keybindings don't fire**, except `Ctrl+Alt+F1`..`F12` on `--tty` (the
+   other VT has its own login) and `spawn` binds flagged `allow_when_locked`
+   ([the bind grammar](./keybindings.md#the-bind-grammar)), so volume,
+@@ -918,8 +919,11 @@ will be disabled".
+ 
+ The focused text field follows keyboard focus, so it works in a layer
+ surface's search field too. The input method's candidate window follows the
+-text cursor and works on the lock screen's password field. An input method
+-can grab the keyboard and type into the focused client, and there is no
++text cursor. While the session is locked no input method runs: it hears no
++keys and shows no window, and a password goes only to the lock screen
++([what to type a password with](../scootlock/index.md#use-it)). Composing
++ends when the session locks, and works again once it is unlocked. An input
++method can grab the keyboard and type into the focused client, and there is no
+ client filter (see the trust model at the top). See
+ [Input method](../desktop/input-method.md) for setting one up.
+ 
+diff --git a/site/src/content/docs/scootgreet/screen.md b/site/src/content/docs/scootgreet/screen.md
+index 5f1ed55a3..7a531aab0 100644
+--- a/site/src/content/docs/scootgreet/screen.md
++++ b/site/src/content/docs/scootgreet/screen.md
+@@ -224,7 +224,10 @@ switch back.
+   shown, stays in the field when nothing after it is (the list sits
+   above), and never sends a password. Shift+Tab goes the other way.
+ - **Caps Lock** shows as an arrow in the field and a line under it. The
+-  layout shows in the field when you have more than one.
++  layout shows in the field when you have more than one, or when your only
++  one has no Latin letters. Your layout switch keys work here. Input
++  methods do not, so list a layout that can type your username and password
++  (`ru,us`, not `ru` alone).
+ - After a wrong password the screen waits before the next try: 1 s at first,
+   then twice as long each time, up to 16 s.
+ - While the machine waits for your finger on a fingerprint reader, the
+diff --git a/site/src/content/docs/scootlock/index.md b/site/src/content/docs/scootlock/index.md
+index 6a6fa40b3..2e6d3c728 100644
+--- a/site/src/content/docs/scootlock/index.md
++++ b/site/src/content/docs/scootlock/index.md
+@@ -70,7 +70,11 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
+ 
+ - Type your password and press Enter. Escape or Ctrl+U clears the field.
+ - Every keyboard layout works, including dead keys and Compose. The field
+-  shows Caps Lock, and the active layout when you have more than one.
++  shows Caps Lock, and the active layout when you have more than one or
++  when your only one has no Latin letters.
++- Your own layout switch keys (`grp:alt_shift_toggle` in
++  `XKB_DEFAULT_OPTIONS`, say) work here too. The layout you choose stays
++  after you unlock.
+ - The field is on the output `--output NAME` names. Without it, or when
+   that output is not there, is unplugged, or has its screen off, the
+   field is on the output with keyboard focus (on scoot, the output under
+@@ -81,7 +85,8 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
+   scootlock learns which screens are off through
+   `wlr-output-power-management`; on a compositor without it, a named
+   output whose screen is off keeps the field, and typing still unlocks.
+-- A half-typed password is cleared after 10 seconds without a key.
++- A half-typed password is cleared after 10 seconds without a key, and
++  when the machine wakes from sleep.
+ - Messages from PAM (for example pam_faillock's "The account is locked
+   due to 3 failed logins") stay on screen after the attempt fails, wrapped
+   to two lines.
+@@ -91,7 +96,12 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
+   it ends.
+   Restarting scootlock resets this count; `pam_faillock`, if your system
+   uses it, is the limit that persists.
+-- An input method never sees the password: scootlock does not use one.
++- An input method never sees the password: scootlock does not use one, and
++  scoot turns off a running one while the session is locked. So a password
++  can hold only what your keyboard layouts type, dead keys and Compose
++  included. If your only layout has no Latin letters and your password does,
++  add one beside it (`XKB_DEFAULT_LAYOUT=ru,us` with a switch key in
++  `XKB_DEFAULT_OPTIONS`) before you lock.
+ 
+ ## Screen readers
+ 

@@ -1,0 +1,14 @@
+namespace scootkit.sys
+
+test "a timer that ran out was not cancelled" {
+    provide { std.os.Libc, Sys } {
+        let t = std.os.into_raw(timer()?)
+        arm(t, 1)?
+        assert !was_cancelled(t)
+        // Nothing to read yet.
+        arm(t, std.i64.MAX / 2_000_000_000)?
+        assert !was_cancelled(t)
+        assert is_cancel(125) && !is_cancel(std.os.EINTR)
+        std.os.close_quiet(std.os.from_raw(t))
+    }
+}
