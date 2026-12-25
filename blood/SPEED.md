@@ -69,7 +69,7 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 
 ## The launcher, 2026-12-25, built as the package is at 470125198
 
-`bench/launch-cost.py`, processor time, 200 programs. A start is from exec to the first picture that is
+`bench/app-cost.py launcher`, processor time, 200 programs. A start is from exec to the first picture that is
 handed to the compositor; until rest is all that is used in the second after it too, the keymap included.
 
 | | Rust | Blood | |
