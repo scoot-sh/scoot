@@ -106,15 +106,16 @@ pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen ne
 }
 
 /// The font to draw with: the one given, or the look's.
-priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { Blind } {
+priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Blind } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
     let c = scootui.fonts.choose(wish, { files => try usable(files.regular) }) catch { scootui.fonts.None { why } => fail Blind { why } }
     if c.said() != "" { said.push(c.said()) }
     c.files.clone()
 }
 
-/// Whether there are letters in it. They are not kept.
-priv fn usable(path: str) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
+/// Whether there are letters in it. They are not kept, so the outlines, most of
+/// the file, are not even read.
+priv fn usable(path: str) needs { std.os.Libc } fails { scootui.draw.font.Unusable } { scootui.draw.font.File.lean(path)?.close() }
 
 /// New settings, or a new look.
 pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
