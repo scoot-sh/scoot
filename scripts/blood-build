@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# blood-build [PROGRAM...]: the programs of scoot as they are shipped, or those named, such
+# as `scootbar`, side by side, into blood/.blood/programs/bin/.
+#
+# Each has a folder of its own for what Blood keeps. Blood 0.0.22 finds in a folder only
+# what its last build needed: ten programs that share one drive each other out, and an
+# edit in the bar then builds all ten again for half a minute, not for a second.
+#
+# FOR YOUR DESK ONLY: 0.0.22 can keep old code after an edit (scripts/blood-fresh says when),
+# and a folder for each program does not change that. What is shipped, measured or
+# reported is built from nothing: the Nix package, whose programs also have their functions
+# in order and so hold less memory (blood/PACKAGE.md), or
+# `scripts/blood-fresh scripts/blood-build`, which leaves them where BLOOD_PROGRAMS says.
+#
+# The folders take 2.2 GB for all programs, and about 1 MB more with each edit. It
+# says how much at the end; blood/.blood/programs/ can be deleted at any time.
+set -euo pipefail
+case ${1-} in -h | --help) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+cd "$(dirname "$0")/../blood"
+to=${BLOOD_DB:-$PWD/.blood}/programs
+bin=${BLOOD_PROGRAMS:-$to/bin}
+mkdir -p "$bin" "$to/log"
+
+# The table of the package: a name, where it starts, and how it is optimized.
+table() {
+    awk -F'"' '
+        function tell() { if (entry != "") print name, entry, opt; for (n in also) print n, also[n], opt; entry = ""; split("", also) }
+        /^  binaryOf/ { tell(); exit }
+        /^    [a-z]+ = \{/ { tell(); split($0, w, " "); name = w[1]; opt = 3 }
+        /^      entry = / { entry = $2 }
+        /^      opt = / { opt = $2 }
+        /^      binary = / { name = $2 }
+        /^      also\./ { split($0, w, /[. ]+/); also[w[3]] = $2 }
+    ' ../nix/blood-apps.nix
+}
+names=() entries=() opts=()
+while read -r name entry opt; do
+    if [ $# -gt 0 ]; then case " $* " in *" $name "*) ;; *) continue ;; esac fi
+    names+=("$name") entries+=("$entry") opts+=("$opt")
+done < <(table)
+if [ ${#names[@]} -eq 0 ] || { [ $# -gt 0 ] && [ ${#names[@]} -ne $# ]; }; then
+    echo "blood-build: I know $(table | cut -d' ' -f1 | tr '\n' ' ')" >&2
+    exit 2
+fi
+
+build() {
+    local s=$SECONDS r=0
+    BLOOD_DB=$to/kept-${names[$1]} blood build "${entries[$1]}" --release --opt "${opts[$1]}" -o "$bin/${names[$1]}" >"$to/log/${names[$1]}" 2>&1 || r=$?
+    [ $r = 0 ] || cat "$to/log/${names[$1]}"
+    echo "${names[$1]}: $([ $r = 0 ] && echo built || echo "failed with $r"), $((SECONDS - s)) s"
+    return $r
+}
+# Most of the code is shared, so a program that was never built begins with what
+# another one keeps. Only what a whole build left is copied.
+from= first=
+for name in $(table | cut -d' ' -f1); do if [ -e "$to/kept-$name/.whole" ]; then from=$name; break; fi; done
+bad=0
+if [ -z "$from" ]; then
+    rm -rf "$to/kept-${names[0]}"
+    build 0 || exit 1
+    from=${names[0]} first=0
+    touch "$to/kept-$from/.whole"
+fi
+# Up to 1.2 GB each. Too many at once, and the kernel ends one of them.
+most=9
+if [ -r /proc/meminfo ]; then most=$(awk '/^MemAvailable/ {n = int($2 / 1300000); print n < 1 ? 1 : n}' /proc/meminfo); fi
+pids=() who=()
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
+for i in "${!names[@]}"; do
+    [ "$i" != "$first" ] || continue
+    kept=$to/kept-${names[$i]}
+    if [ ! -e "$kept/.whole" ]; then rm -rf "$kept" "$kept.part"; cp -r "$to/kept-$from" "$kept.part"; rm "$kept.part/.whole"; mv "$kept.part" "$kept"; fi
+done
+for i in "${!names[@]}"; do
+    [ "$i" != "$first" ] || continue
+    while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
+    build "$i" &
+    pids+=($!) who+=("${names[$i]}")
+done
+for i in "${!pids[@]}"; do
+    if wait "${pids[$i]}"; then touch "$to/kept-${who[$i]}/.whole"; else bad=1; fi
+done
+echo "in $bin; what Blood keeps for the next time takes $(du -sm "$to" | cut -f1) MB"
+exit $bad

@@ -30,6 +30,7 @@ caused it.
 | `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
+| `scripts/test_blood_build.sh` | `blood-build` builds what an edit changed, in every program, and fails when it should |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |

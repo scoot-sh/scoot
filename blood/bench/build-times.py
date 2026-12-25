@@ -6,6 +6,7 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
   tests     Rust only BUILDS its tests; Blood builds and runs its own. The two suites are not of
             the same size, so a run of both would not be the same work
   programs  every program, released as it is shipped
+  fast      the same, with Rust set to build quickly: less optimized, in 256 parts, keeping what helps an edit
   desk      the bar's tests alone, with all that makes an edit quick; Blood runs them too
   bar       the same, and Rust runs its own as well, far from the buses and the session of this machine
   suite     as tests, and Rust runs all of its own, as far away
@@ -13,10 +14,12 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
   nothing   with nothing kept but what was downloaded
   same      again, without a change
   leaf      after an edit in a function of the bar's clock
+  scoot     after an edit in the compositor's clock for frames
   shared    after an edit in the easing curves that programs share (scootui, scootkit)
 
 An edit is code that cannot be left out, another one each time. "nothing" comes first. After
-LIMIT seconds (185) it ends with 75: given again it goes on, and the parts are added up. What was
+LIMIT seconds (185) it ends with 75: given again it goes on, and the parts are added up. A part of Rust that
+takes longer than that alone, as its compositor for release does, never ends: raise LIMIT. What was
 half done is done twice, which adds a little to whom it takes longer. Rust's sources and TARGET (its
 folder) are changed: 3 GB, as Rust's CI does it, without the files for faster edits, which make it
 6.7 GB. "desk-leaf" has them: only the bar's tests, after a first edit that is not counted. Run it in Rust's dev shell with blood on PATH; BLOOD_CC, the linker."""
@@ -46,6 +49,8 @@ def blood_env():
 EDITS = {
     ("rust", "leaf"): ("crates/scootbar/src/modules/clock/format.rs", "    pub fn at(t: i64, local: Local) -> Self {\n", "        if t == -%d { return Self::at(0, local); }\n"),
     ("rust", "shared"): ("crates/scootui/src/motion.rs", "    pub fn new(curve: Curve, duration_ms: u32, bounce: f32) -> Self {\n", "        if duration_ms == %d { return Self::NONE; }\n"),
+    ("rust", "scoot"): ("crates/scoot/src/compositor/frame_grid.rs", "fn offset(index: u64) -> Duration {\n", "    if index == %d { return Duration::ZERO; }\n"),
+    ("blood", "scoot"): ("blood/scoot/pace.blood", "pub fn next_beat(now: u64) -> u64 {\n", "    if now == %d { return 0 }\n"),
     ("blood", "leaf"): ("blood/scootbar/clock.blood", "pub fn Clock.at(now: i64, offset: i64, move letters: str, period: i64) -> Clock {\n", "    let now = if now == -%d { 0 } else { now }\n"),
     ("blood", "shared"): ("blood/scootkit/ease.blood", "pub fn Fade.new(ms: u32, curve: Curve) -> Option<Fade> {\n", "    if ms == %d { return .None }\n"),
 }
@@ -54,13 +59,6 @@ def change(who, after):
     text = open(path).read(); text = re.sub(re.escape(line) + re.escape(more).replace("%d", r"\d+"), lambda _: line, text)
     if text.count(line) != 1: sys.exit("nowhere to edit in " + path)
     open(path, "w").write(text.replace(line, line + more % (3_000_000_000 + int(time.time() * 10) % 1_000_000_000)))
-def programs():
-    """What the package builds, from nix/blood-apps.nix."""
-    text = open(BLOOD + "/nix/blood-apps.nix").read(); out = []
-    for part in re.split(r"\n    (?=[a-z]+ = \{)", text.split("binaryOf")[0])[1:]:
-        entry = re.search(r'entry = "([^"]+)"', part)
-        if entry: opt = re.search(r'\bopt = "(\w)"', part); out.append((entry[1], opt[1] if opt else "3"))
-    return out
 RUST_PROGRAMS = ["scoot", "scootbar", "scootbg", "scootlaunch", "scootnotify", "scootlock", "scootgreet", "scoot-look", "scoot-globalshortcuts-portal"]
 def commands(who, what):
     if what in ("desk", "bar", "suite") and (who, what) != ("blood", "suite"):
@@ -72,9 +70,13 @@ def commands(who, what):
         return [(["blood", "test", "scootbar", "--timeout", "60"], BLOOD + "/blood", dict(blood_env(), BLOOD_DB=STORE + "/desk"))]
     if who == "rust":
         if what == "tests": return [(["cargo", "nextest", "run", "--workspace", "--no-run"], RUST, rust_env)]
-        return [(["cargo", "build", "--release"] + [x for p in RUST_PROGRAMS for x in ("-p", p)], RUST, rust_env)]
+        profile, env = ["--release"], rust_env
+        if what == "fast":
+            profile, env = ["--profile", "fast-release"], dict(rust_env, CARGO_INCREMENTAL="1")
+            for word in ('inherits="release"', "opt-level=2", "codegen-units=256", "lto=false", "incremental=true"): profile += ["--config", "profile.fast-release." + word]
+        return [(["cargo", "build"] + profile + [x for p in RUST_PROGRAMS for x in ("-p", p)], RUST, env)]
     if what in ("tests", "suite"): return [([BLOOD + "/scripts/blood-test", "--timeout", "60"], BLOOD, blood_env())]
-    return [(["blood", "build", entry, "--release", "--opt", opt, "-o", STORE + "/built-" + entry], BLOOD + "/blood", blood_env()) for entry, opt in programs()]
+    return [([BLOOD + "/scripts/blood-build"], BLOOD, dict(blood_env(), BLOOD_DB=STORE + "/store"))]
 def used(): u = resource.getrusage(resource.RUSAGE_CHILDREN); return u.ru_utime + u.ru_stime
 def step(who, what, after):
     name = "%s %s-%s" % (who, what, after); half = SAVE + ".half"; began = time.time()
@@ -86,7 +88,6 @@ def step(who, what, after):
     elif after != "same": change(who, after)
     todo = commands(who, what)
     if left is not None: todo = [c for c in todo if c[0] in left]
-    # One after the other, as the package builds them: Blood 0.0.22 gives one store to one build.
     while todo:
         some, todo = todo[:1], todo[1:]; at, was = time.time(), used(); running, ended = [], []
         for argv, where, env in some:

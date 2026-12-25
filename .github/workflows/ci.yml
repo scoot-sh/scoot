@@ -720,7 +720,7 @@ jobs:
                 blood/link.sh | blood/label.sh | blood/order/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
-                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh)
+                blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh)
                   blood=true ;;
                 # What builds them, and the font check that both bars pass;
                 # nix-check formats and evaluates these.
@@ -4471,6 +4471,11 @@ jobs:
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         shell: nix develop .#blood-ci --command bash -euo pipefail {0}
         run: scripts/test_blood_test.sh
+
+      - name: blood-build builds what was edited, and fails when it should
+        if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
+        shell: nix develop .#blood-ci --command bash -euo pipefail {0}
+        run: scripts/test_blood_build.sh
 
       - name: Save Blood's downloads
         if: ${{ !cancelled() && matrix.half == 1 && github.ref == 'refs/heads/main' && steps.blood-pkgs.outputs.cache-hit != 'true' }}
