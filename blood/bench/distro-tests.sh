@@ -39,14 +39,18 @@ echo "$(uname -m), $(blood --version | head -1)"; blood pkg fetch >/tmp/fetch 2>
 bad=0
 for p in "$@"; do
     s=$SECONDS; (cd "$p"; timeout "$PATIENCE" blood test . --timeout 300) >/tmp/out 2>&1 || bad=1
-    # The names of those that failed.
+    cp /tmp/out "/kept/$p.log"
+    # The names of those that failed; what they said is in STORE/kept-*/.
     grep "^  rerun: " /tmp/out | sed "s/^  rerun: blood test /  failed: /; s/ --engine.*//" || true
     echo "$p: $(tail -1 /tmp/out | cut -c1-300) ($((SECONDS - s)) s)"
 done
 exit $bad
 E
-tar -C "$root/blood" --exclude .blood -cf "$work/src.tar" .; mkdir "$work/src" -p "$store/kept-$ARCH"; tar -C "$work/src" -xf "$work/src.tar"
+tar -C "$root/blood" --exclude .blood --exclude '*.md' -cf "$work/src.tar" .; mkdir "$work/src"; tar -C "$work/src" -xf "$work/src.tar"
+# Only for the very same sources: Blood 0.0.22 takes old code for new after some edits (cache-order.sh).
+same=$(cd "$work/src"; find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
+kept=$store/kept-$ARCH-$same; mkdir -p "$kept"
 fonts=${SCOOT_TEST_FONTS:-$(nix develop --option accept-flake-config false "path:$root#blood-ci" -c printenv SCOOT_TEST_FONTS 2>/dev/null)}
 [ -f "$fonts/dejavu/DejaVuSans.ttf" ] || { echo "no fonts for the tests: set SCOOT_TEST_FONTS (bench/fonts.sh)" >&2; exit 2; }
-start "$ARCH" "${LIMIT:-7200}" -e PATIENCE="${PATIENCE:-1500}" -e BLOOD_JOBS="${BLOOD_JOBS:-4}" -v "$work/src:/src:ro" -v "$store/kept-$ARCH:/kept" \
+start "$ARCH" "${LIMIT:-7200}" -e PATIENCE="${PATIENCE:-1500}" -e BLOOD_JOBS="${BLOOD_JOBS:-4}" -v "$work/src:/src:ro" -v "$kept:/kept" \
     -v "$work/inside.sh:/inside.sh:ro" -v "$fonts:/fonts:ro" -e SCOOT_TEST_FONTS=/fonts "$ready" bash /inside.sh "$@"

@@ -105,7 +105,9 @@ def main():
             if kind == "build":
                 return True, ""
             good, said = run(["blood/bench/distro.sh", f"{tmp}/packages", f"{tmp}/out", kind], 1200)
-            return good, next((l for l in said.splitlines() if l.startswith(("FAILED ", "DESKTOP"))), said[-300:])
+            # "the desktop" is said of a whole script; which part of it failed comes after.
+            why = [l for l in said.splitlines() if l.startswith(("FAILED ", "DESKTOP"))]
+            return good, " / ".join(why[:3]) or said[-300:]
 
         kinds = {p[4] for p in plants}
         if "tests" in kinds and not shutil.which("blood"):
@@ -129,7 +131,7 @@ def main():
             file.write_text(before.replace(old, new, 1))
             good, why = passes(kind)
             file.write_text(before)
-            print(f"MISSED    {name}" if good else f"caught    {name}: {why.strip()[:160]}", flush=True)
+            print(f"MISSED    {name}" if good else f"caught    {name}: {why.strip()[:200]}", flush=True)
             if good:
                 missed.append(name)
     for name in left:
