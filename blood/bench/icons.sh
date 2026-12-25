@@ -5,7 +5,10 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-RUST=${RUST:-~/bar-rust-target/release/scootbar}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
+RUST=${RUST:?a scootbar}; BLOOD=${BLOOD:?the other scootbar}; S=${SCOOT:?scoot}
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/verdict.sh"; there "$RUST" "$BLOOD" "$S"
+# Rust's has pictures only when it is built with them.
+! grep -qa 'this one has no PNG decoder' "$RUST" || { echo "$RUST is built without icon-image: proves nothing"; exit 75; }
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml; P=$XDG_RUNTIME_DIR
 magick -size 64x64 radial-gradient:red-blue $P/round.png
@@ -29,7 +32,7 @@ case_of() { case $1 in
 for scale in 1 1.5; do $S msg output-scale 1 $scale > /dev/null; sleep .4; for case in paths pictures glyph; do for bar in rust blood again; do
   B=$([ $bar = blood ] && echo $BLOOD || echo $RUST); case_of $case > $C
   $B daemon --font $FONT > $DIR/$bar-$case-$scale.log 2>&1 & BP=$!; sleep .8
-  $S msg screenshot --no-cursor --out $DIR/$bar-$case-$scale.png > /dev/null 2>&1; $B msg layout > $DIR/$bar-$case-$scale.said; $B msg kill > /dev/null; wait $BP
+  $S msg screenshot --no-cursor --out $DIR/$bar-$case-$scale.png > /dev/null 2>&1; $B msg layout > $DIR/$bar-$case-$scale.said; $B msg kill > /dev/null; gone $BP
 done; done; done
 kill $SP
 for bar in rust blood again; do B=$([ $bar = blood ] && echo $BLOOD || echo $RUST); while IFS= read -r line; do
@@ -52,8 +55,9 @@ for bar in rust blood again; do B=$([ $bar = blood ] && echo $BLOOD || echo $RUS
 [button.a]\nicon-image = "$P/text.png"
 [button.a]\nicon-image = "$P/cut.png"
 [network]\nicon-vpn = "x"\nicon-vpn-path = "M0 0H4V4z"
-[bell.a]\nicon-path = "M0 0H4V4z"
 EOF
-done
-cd $DIR; for with in again blood; do n=0; bad=0; for f in rust-*; do o=$with-${f#rust-}; case $f in *.png) n=$((n+1)); r=$(magick $f $o -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'); [ "$r" = 0 ] || { bad=$((bad+1)); m=$(magick $f $o -compose difference -composite -format '%[fx:maxima*255]' info:); echo "$with: ${f#rust-}: $r pixels differ, by up to $m"; } ;; *) cmp -s $f $o || { echo "$with: ${f#rust-} differs"; diff $f $o | cut -c1-300 | head -60; } ;; esac; done; echo "$with: $n screenshots, $bad differ"; done
+# Refused by both, each in its own words.
+printf '[bell.a]\nicon-path = "M0 0H4V4z"\n' > $C; $B daemon --check 2>&1 < /dev/null | grep -o icon-path | head -1 >> $DIR/$bar-refused.said; done
+DIFF=60 alike $DIR 6; said=$?
 rm -rf $P $XDG_CONFIG_HOME
+exit $said

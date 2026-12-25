@@ -27,13 +27,15 @@ sub run {
     }
     waitpid $pid, 0;
     my $status = $? >> 8;
-    die "a program hung or did not start (@words)\n" if $status == 124 || $status == 99 || $status == 127;
+    print("a program hung or did not start (@words): not run\n"), exit 1 if $status == 124 || $status == 99 || $status == 127;
     my @said = map { open my $f, '<', "$dir/$_" or die; local $/; my $t = <$f> // ''; $t =~ s/\Q$program\E/PROGRAM/g; $t } qw(out err);
     $said[0] =~ s/^scootgreet \d\S*/scootgreet VERSION/;
     return ($status, @said);
 }
 
 my ($wrong, %status) = (0);
+# EVERY=N tries each Nth of the pairs only.
+my ($turn, $every) = (0, $ENV{EVERY} // 1);
 sub same {
     my @words = @_;
     push @words, '--parent', '1' if @words && $words[0] eq 'session';
@@ -43,6 +45,7 @@ sub same {
     return if join("\0", @a) eq join("\0", @b);
     $wrong++;
     print "WRONG @{[map { qq(<$_>) } @words]}\n  rust:  @a\n  blood: @b\n" if $wrong <= 8;
+    die "20 are wrong: that is enough\n" if $wrong == 20;
 }
 
 my @flags = qw(--user --session --answers-fd --max-attempts --cage --greeter --config --log --journal --parent --help -h --password --pin --otpx --usr --logs -x -- --);
@@ -52,7 +55,7 @@ my @commands = qw(login login login session session session greet greet);
 same(@$_) for [], ['--help'], ['-h'], ['-V'], ['--version'], ['--help', 'x'], ['logn'], ['--user=x'], ['--password=x'], [''], ["\xff"];
 for my $c (qw(login session greet)) {
     same($c);
-    for my $f (@flags) { same($c, $f); for my $v (@values) { same($c, "$f=$v"); same($c, $f, $v); same($c, '--user', 'a', $f, $v, "$f=$v") } }
+    for my $f (@flags) { same($c, $f); for my $v (@values) { next if $turn++ % $every; same($c, "$f=$v"); same($c, $f, $v); same($c, '--user', 'a', $f, $v, "$f=$v") } }
 }
 for (1 .. $count) {
     my @words = $commands[rand @commands];
@@ -65,4 +68,5 @@ for (1 .. $count) {
 }
 my $all = 0; $all += $_ for values %status;
 print "$all command lines (exit ", join(', ', map { "$_: $status{$_}" } sort keys %status), "): $wrong wrong\n";
+if (keys %status < 2) { print "all lines end alike: proves nothing\n"; exit($wrong ? 1 : 75) }
 exit($wrong ? 1 : 0);

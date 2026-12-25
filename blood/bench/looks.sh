@@ -5,7 +5,8 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; shift; mkdir -p $DIR; rm -rf $DIR/*
-RUST=${RUST:-~/bar-rust-target/release/scootbar}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
+RUST=${RUST:?a scootbar}; BLOOD=${BLOOD:?the other scootbar}; S=${SCOOT:?scoot}
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/verdict.sh"; there "$RUST" "$BLOOD" "$S"
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml
 export RAN=$XDG_RUNTIME_DIR/ran
@@ -51,21 +52,22 @@ for scale in 1 1.5; do for id in 1 2; do $S msg output-scale $id $scale > /dev/n
   B=$([ $bar = blood ] && echo $BLOOD || echo $RUST); T=$DIR/$bar-$case-$scale; case_of $case > $C; : > $RAN
   shot() { sleep .3; for id in 1 2; do $S msg screenshot --output $id --no-cursor --out $T-$1-$id.png > /dev/null 2>&1; done; }
   ask() { echo "- $*" >> $T.said; $B msg "$@" >> $T.said 2>&1; echo $? >> $T.said; }
-  $S msg pointer move 350 100 > /dev/null; $S msg action workspace 1 > /dev/null 2>&1
+  hand 350 100 > /dev/null; $S msg action workspace 1 > /dev/null 2>&1
   TZ=$([ $case = zone ] && echo America/New_York || echo UTC) $B daemon --font $FONT > $T.log 2>&1 & BP=$!; sleep .7; shot first; ask layout; ask query
   $S msg action workspace 2 > /dev/null 2>&1; shot second
   X=$($B msg layout | tr '{' '\n' | grep '"id":"one"' | head -1 | grep -o '"x":[0-9]*' | cut -d: -f2); Y=$($B msg layout | tr '{' '\n' | grep '"id":"one"' | head -1 | grep -o '"y":[0-9]*' | cut -d: -f2); H=$($B msg layout | tr '{' '\n' | grep '"id":"one"' | head -1 | grep -o '"height":[0-9]*' | cut -d: -f2)
   if [ -n "$X" ]; then
-    $S msg pointer move $((X+6)) $((Y+5)) > /dev/null; shot lit
+    hand $((X+6)) $((Y+5)) > /dev/null; shot lit
     # On it, on its last row, and just above and below the bar.
     for y in $((Y+5)) $((Y+H-1)) $((Y-3)) $((Y+H+2)); do [ $y -lt 0 ] || $S msg pointer click $((X+6)) $y > /dev/null 2>&1; sleep .12; echo "$((y-Y)) $(wc -l < $RAN)" >> $T.clicks; done
     # A dot or a number, and the corners of the first bar.
     W=$($B msg layout | tr '{' '\n' | grep '"id":"workspaces"' | head -1 | grep -o '"x":[0-9]*' | cut -d: -f2)
     $S msg pointer click $((W+12)) $((Y+H/2)) > /dev/null 2>&1; shot switched
-    $S msg pointer move $((W+12)) $((Y+H/2)) > /dev/null; shot on-spaces
+    hand $((W+12)) $((Y+H/2)) > /dev/null; shot on-spaces
   fi
-  $B msg kill > /dev/null; wait $BP
+  $B msg kill > /dev/null; gone $BP
 done; done; done
 kill $SP
-cd $DIR; for with in again blood; do n=0; bad=0; for f in rust-*; do o=$with-${f#rust-}; case $f in *.png) n=$((n+1)); r=$(magick $f $o -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'); [ "$r" = 0 ] || { bad=$((bad+1)); m=$(magick $f $o -compose difference -composite -format '%[fx:maxima*255]' info:); echo "$with: ${f#rust-}: $r pixels differ, by up to $m"; } ;; *) cmp -s $f $o || { echo "$with: ${f#rust-} differs"; diff $f $o | cut -c1-300 | head -8; } ;; esac; done; echo "$with: $n screenshots, $bad differ"; done
+DIFF=8 alike $DIR 40; said=$?
 rm -rf $XDG_RUNTIME_DIR $XDG_CONFIG_HOME
+exit $said
