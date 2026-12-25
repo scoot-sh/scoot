@@ -89,6 +89,28 @@ measured. The packages are linked with lld, which saves 65 to 393 kB a program a
 CI: 5 to 7 minutes when nothing is cached, an estimate from the numbers above; it never ran on
 GitHub. It starts only for `blood/` and the files that build it.
 
+## The order of functions
+
+The kernel maps 64 KB around every page of a program that is touched. A start runs a tenth of the
+functions, but they lay all over the file, so nearly all of it was in memory. The linker now lays
+those that a program runs at its start and in its common actions side by side, in the order of their
+first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix` hands them to lld.
+
+    blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
+
+- **When to run it again:** after a release or a large change. A name that is gone is passed over. Each
+  function of a start that the list lacks may cost 64 KB: with a tenth of the launcher's names taken
+  out, half of the gain was gone.
+- **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
+  were in both had another hash, since their types had changed.
+- **On x86** nearly all names are the same (124 of the portal's 134). Its memory was not measured.
+- Two builds still give the same bytes. The size changes by less than 1 kB.
+- **A profile (`--pgo`) gives less**, for the launcher 3233 KB where the order gives 2042 (20 of 20 rounds),
+  and starts and keys are not to be told apart. Blood 0.0.22 also passes over a profile without a word when
+  `BLOOD_CC` is set, as it is here.
+
+What it gives in memory: `SPEED.md`.
+
 ## Which processors
 
 `BLOOD_CPU` decides. Blood's own default asks for more than Rust's build does:

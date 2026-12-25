@@ -99,6 +99,36 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 | Written by it | 2,380 KB | 2,556 KB | not to be told apart, 4 of 9 |
 | Most | 17,044 KB | 15,640 KB | win, 8 of 9 |
 
+## Memory, with functions in order: 2026-12-25
+
+What a program runs lies side by side in it now (`PACKAGE.md`, "The order of functions"). Built at
+59b3b9c55 with lld and the levels of the packages. Kilobytes at rest, medians; "all" means that the
+ordered program had less in every round. Rust was compared in other rounds.
+
+| | Rust | Blood before | Blood in order | Rounds against Rust, against before |
+|---|---|---|---|---|
+| Wallpaper | 1,897 | 1,962 | 909 | all 9, all 20 |
+| Wallpaper, with a picture | 6,754 | 2,086 | 1,094 | all 9, 19 of 20 |
+| Launcher | 4,080 | 3,534 | 2,034 | all 13, all 20 |
+| Launcher, at the end | 4,368 | 4,200 | 2,692 | all 13, all 20 |
+| Switcher: waits / open / closed again | 2,714 / 3,174 / 3,027 | 2,871 / 3,237 / 2,987 | 1,375 / 1,805 / 1,555 | 9 rounds, medians only; 39 of 40 |
+| Bar | 4,576 | 3,230 | 1,960 | all 7, all 20 |
+| Notifications | 2,466 | 2,072 | 983 | all 7, all 36 |
+| Portal | 2,912 | 456 | 393 | all 7, all 8 |
+| Lock | 16,608 | 10,016 | 8,612 | all 7, all 20 |
+| Text login | 1,505 | 2,041 | 1,017 | 9 rounds, medians only; 56 of 60 |
+
+No start, key, picture, card or question got slower by the sign test. Nearest to it is the lock's start: 11.6 ms
+before, 11.7 ms now, less in only 6 of 20 rounds. The bar
+is quicker when a window opens (17 of 20) and when the workspace changes (15 of 20).
+
+What else made it less, before the order: a password's memory is two real pages and not two of 64 KB,
+the switcher gives its picture back when it closes, and a font keeps room for its letters.
+
+What is left in the switcher (`bench/memory-parts.py`): 596 KB of program text, 480 KB of its constants,
+116 KB of heap. The screen reader's probe holds 624 KB against 506; the difference is program text, for
+the probe is no package and has no list.
+
 ## Still open
 
 Every row here is a loss, or was one when last measured.
@@ -107,10 +137,7 @@ Every row here is a loss, or was one when last measured.
 |---|---|---|
 | Notifications, start | 1.3 ms | 1.5 ms |
 | Notifications, one card (9 rounds, no sign test) | 0.8 ms | 1.1 ms |
-| Wallpaper, memory at rest | 1,910 KB | 2,161 KB |
-| Launcher, memory at the end | 4,359 KB | 4,458 KB |
-| Switcher, open: time / memory (one run, machine busy) | 471 us / 2,236 KB | 581 us / 2,492 KB |
-| Switcher, memory at rest (one run) | 3,018 KB | 3,495 KB |
+| Switcher, open: time (one run, machine busy) | 471 us | 581 us |
 | Size of the lock (with its checker 0.20 MB more) | 1,725 KB | 2,101 KB |
 | Size of the login screen, `--opt s` | 2,119 KB | 2,297 KB |
 | Size of the wallpaper, `--opt 2` | 2,102 KB | 2,166 KB |
