@@ -251,3 +251,9 @@ say(.Error, "starting ${h.cage}: ${why}")
 ====
 
 >>>>
+
+<<<< scoot-greet/powers.blood  # the end of a wait for logind moves on with every turn
+next = sooner(next, since + PATIENT + 1)
+====
+next = sooner(next, std.num.max(since, dbus.sys.now_ms()) + PATIENT + 1)
+>>>>

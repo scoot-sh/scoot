@@ -234,7 +234,8 @@ fn Powers.errand(p: Powers, i: u64) -> i32 { if p.errands[i] is .Some(e) { e.chi
 fn Powers.wakes(p: Powers) -> Option<u64> {
     let next: Option<u64> = .None
     for i: u64 in 0..3 { if p.errands[i] is .Some(e) && !e.killed { next = sooner(next, e.since + TOO_SLOW) } }
-    if p.is_live() && p.link[0].conn.waiting_calls() > 0 { next = sooner(next, dbus.sys.now_ms() + PATIENT) }
+    // Counted from the call: the loop turns more often than that.
+    if p.is_live() && p.link[0].conn.oldest_call() is .Some(since) { next = sooner(next, since + PATIENT + 1) }
     next
 }
 
