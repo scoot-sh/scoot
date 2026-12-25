@@ -18,6 +18,12 @@ test "a buffer that was used is handed out wiped, and goes when its time is over
         assert s.kept.len() == 1 && s.until == .Some(1000 + AIRING)
         s.air(1000 + AIRING)
         assert s.kept.len() == 0 && s.until == .None
+        // Without a buffer it waits as well, once.
+        s.stay()
+        s.air(5000)
+        assert s.until == .Some(5000 + AIRING)
+        s.air(5000 + AIRING)
+        assert s.until == .None
     }
 }
 
