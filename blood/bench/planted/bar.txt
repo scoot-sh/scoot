@@ -1,3 +1,22 @@
+<<<< scootbar/modules.blood  # a wake each minute for a clock that nobody sees
+    if !c.placed(.Clock) { return }
+
+====
+
+>>>>
+
+<<<< scootbar/modules.blood  # the timer that a reload left set
+    if m.runs(.Clock) { waits.on(
+====
+    if true { waits.on(
+>>>>
+
+<<<< scootkit/control.blood  # a door that stays shut
+if now >= s.rests { s.rested() } else { next = .Some(s.rests) }
+====
+if now < s.rests { next = .Some(s.rests) }
+>>>>
+
 <<<< scootbar/region.blood
 while y + rows < r && cut(r, y + rows) == by
 ====

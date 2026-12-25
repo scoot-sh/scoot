@@ -207,7 +207,8 @@ pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus
 pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
     let read = scootkit.turn.IN
     if std.mem.take(mut m.flash) is .Some(at) { waits.wake(.Module(.Flash), at) }
-    waits.on(m.timer, read, .Module(.Clock))
+    // It may still be set from before a reload that took the clock away.
+    if m.runs(.Clock) { waits.on(m.timer, read, .Module(.Clock)) }
     for i in 0..m.scripts.len() {
         let (words, end) = m.scripts[i].fds()
         waits.on(words, read, .Module(.Script(i)))
@@ -278,8 +279,10 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
     }
 }
 
-/// Reads the clock.
+/// Reads the clock and sets its timer. With no clock on any output nothing is: the bar
+/// then sleeps on.
 pub fn Modules.tick(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, scootkit.sys.Sys } {
+    if !c.placed(.Clock) { return }
     m.view.clear()
     scootbar.clock.Clock.read(m.timer, c.format, m.home).write(c.format, mut m.view.text)
     m.view.tabular = true

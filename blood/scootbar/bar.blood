@@ -128,8 +128,6 @@ priv fn Bar.hear(mut b: Bar, who: scootbar.modules.Source, how: u32) needs { std
         .Module(part) => {
             b.modules.hear(part, how, b.config)
             b.pops.stale = true
-            // A minute is long enough to try for clients again.
-            if part == .Clock { b.server.rested() }
         }
         .Fade => b.fade()
         .Titles => if b.pace.armed { b.pace.rang() }
