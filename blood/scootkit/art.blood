@@ -402,6 +402,26 @@ test "a square is its area, however it is written" {
     }
 }
 
+test "each size of each icon is drawn for itself" {
+    let a = Arts.new()
+    let (one, two) = (a.add("M0 0H24V24H0Z")?, a.add("M0 0H12V24H0Z")?)
+    let first = a.mask(one, 24)
+    let sizes: [(u32, i64, u64); 5] = [(one, 12, 144), (two, 24, 288), (two, 12, 72), (one, 24, 576), (one, 12, 144)]
+    for (art, side, full) in sizes {
+        let at = a.mask(art, side)
+        let sum: u64 = 0
+        for i in 0..(side * side).to_u64() { if a.coverage[at + i] == 255 { sum += 1 } }
+        assert sum == full
+    }
+    assert a.masks.len() == 4 && a.mask(one, 24) == first
+}
+
+test "after an arc its end is where the next command starts" {
+    // The lower half of a circle, down its middle and back.
+    let got = covered("M4 12a8 8 0 0 0 16 0v-8h-16z")?
+    assert got > 227.5 && got < 229.5
+}
+
 test "a hole drawn the other way is not filled" {
     let got = covered("M0 0H20V20H0zM5 5V15H15V5z")?
     assert got > 299.9 && got < 300.1
