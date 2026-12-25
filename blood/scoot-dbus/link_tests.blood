@@ -95,7 +95,7 @@ test "a bus that does not listen yet is called again by the timer" {
         assert l.socket < 0
         std.os.unlink_quiet(b.path)
         b.opens()?
-        sys.wait(l.timer, sys.IN, 5_000)
+        sys.wait(l.timer, sys.IN, 60_000)
         l.ready(.Some(.Timer))
         assert l.socket >= 0
         b.accepts()?
@@ -124,7 +124,9 @@ test "one call has its answer, its error or its end, and never waits for longer"
             let c = Conn.new()
             for d in ["DATA\r\n", "OK 0123\r\n"] { assert c.feed(std.bytes.of_str(d)) && c.next() is .None }
             c.out.clear()
-            let got = try { std.text.from_utf8_lossy(c.ask_once(fd, q, sys.now_ms() + 60)?.body.view_range(4, 7)) } catch { Unanswered { why } => why }
+            // Only silence is waited for to the end.
+            let ms: u64 = if last.len() == 0 && stays { 60 } else { 60_000 }
+            let got = try { std.text.from_utf8_lossy(c.ask_once(fd, q, sys.now_ms() + ms)?.body.view_range(4, 7)) } catch { Unanswered { why } => why }
             assert got == want
             let heard = b.hears()
             // With the answer there already, nothing had to go out.

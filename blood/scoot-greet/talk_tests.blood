@@ -196,8 +196,11 @@ fn Greetd.reply(mut g: Greetd, turn: Turn) -> Option<Reply> {
     .Some(reply)
 }
 
-test "one session at the most, and nothing left behind, whatever happens" {
+test "one session at the most, and nothing left behind, whatever happens at one try" {
     assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 1 })) == "508466 states"
+}
+
+test "nor is there more than one session or anything left behind after two tries" {
     assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 2 })) == "902822 states"
 }
 
