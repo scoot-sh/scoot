@@ -52,6 +52,7 @@ pub shareable extern service Sys {
     fn getauxval(what: u64) -> u64 = "getauxval"
     fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
     fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
+    fn close_range(first: u32, last: u32, flags: i32) -> i32 fails { std.os.Errno } = "close_range"
     fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
     fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"
 }
