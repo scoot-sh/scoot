@@ -135,7 +135,7 @@ fn Greeter.trim_onto(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, st
 }
 
 /// Brings all of it up to date over cover `i`.
-fn Greeter.trim_up(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.trim_up(mut g: Greeter, i: u64) needs { scootui.line.Pages, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let surface = g.covers[i].surface
     if g.covers[i].whole || g.trim.parent != surface || g.trim.fit is .None { return }
     let changed = if g.trim.drawn is .Some(d) { d != g.controls || g.trim.said != g.powers.refused } else { true }
@@ -158,6 +158,7 @@ fn Greeter.trim_up(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.
         if g.trim.corner.stale && g.shell.may(g.trim.corner.id) { g.show_corner()? }
         if g.trim.list.stale && g.shell.may(g.trim.list.id) { g.show_list()? }
     }
+    if g.trim.layer.pixels.len() > 0 { scootui.draw.release.bytes(std.mem.take(mut g.trim.layer.pixels)) }
 }
 
 /// Says what is asked for the record: this turns machines off.

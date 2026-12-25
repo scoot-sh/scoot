@@ -57,7 +57,7 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
 priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, scootui.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
     for i in 0..g.covers.len() {
         if g.covers[i].screen is .None { g.fit(i) }
@@ -76,6 +76,8 @@ fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, st
         if g.covers[i].whole { g.present_ground(i)? }
     }
     if with_card is .Some(i) { g.trim_up(i)? }
+    // What the start needed is given back once, when nobody waits for it any more.
+    if !g.settled && g.covers.len() > 0 && g.covers.all({ c => c.seen && !c.whole }) && !g.trim.corner.stale { g.settled = true; let _ = std.mem.trim_heap() }
 }
 
 /// What the card says now.
@@ -154,7 +156,7 @@ priv fn Greeter.fit(mut g: Greeter, i: u64) {
     g.covers[i].owes = scootui.draw.screen.Owes { clock: true, card: true }
 }
 
-priv fn Greeter.present_part(mut g: Greeter, i: u64, p: u64, has_card: bool, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Greeter.present_part(mut g: Greeter, i: u64, p: u64, has_card: bool, now: u64) needs { std.sys.Fs, scootui.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let part = g.covers[i].parts[p]
     if !g.shell.may(part) { return }
     let .Some(screen) = g.covers[i].screen.take() else { return }
@@ -179,13 +181,14 @@ priv fn Greeter.present_part(mut g: Greeter, i: u64, p: u64, has_card: bool, now
             g.shell.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
             g.shell.show(part)
             g.covers[i].unshown[p] = scootui.draw.geom.NONE
+            screen.rest(p)
         }
     }
     g.covers[i].screen = .Some(move screen)
 }
 
 /// Draws the ground, in strips straight into the compositor's memory.
-priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.sys.Fs, scootui.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let surface = g.covers[i].surface
     let .Some(size) = g.shell.size(surface) else { return }
     if g.shell.open(surface, scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }, true)? is .None { return }
@@ -200,6 +203,7 @@ priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.os.Libc, scoo
             y = to
         }
     }
+    scootui.draw.release.bytes(std.mem.take(mut g.strip))
     g.shell.show(surface)
     g.covers[i].whole = false
 }

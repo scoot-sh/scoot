@@ -84,7 +84,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     let locale = scootui.keyboard.locale()
     let shell = try {
         let socket = scootui.shell.connect()?
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.new(locale))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
     } catch { scootui.shell.Lost { why } => { warn(why); return NOT_LOCKED } }
     if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }
     if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
@@ -182,7 +182,7 @@ priv fn Locker.heed(mut l: Locker, output: u32) {
 /// The card is to be painted again, wherever it is.
 priv fn Locker.recard(mut l: Locker) { for v in mut l.views { v.owes.card = true } }
 
-priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     if l.rules.next(now) is .Some(at) { l.turn.wake(.Rules, at) } else { l.turn.still(.Rules) }
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
@@ -484,7 +484,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 priv const ROWS: i64 = 64
 
 /// Brings every output up to date, as far as each may be drawn on now.
-priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Locker.present(mut l: Locker, now: u64) needs { scootui.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
     for v in l.views { if v.screen is .None || v.owes.card { owed = true } }
     if owed { l.compose(now) }
@@ -522,7 +522,7 @@ priv fn Locker.picture(l: Locker, output: u32) -> Option<scootui.draw.picture.Pi
     found.picture
 }
 
-priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: u64) needs { std.sys.Fs, scootui.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let part = l.views[i].parts[p]
     if !l.shell.may(part) { return }
     let .Some(screen) = l.views[i].screen.take() else { return }
@@ -543,13 +543,14 @@ priv fn Locker.present_part(mut l: Locker, i: u64, p: u64, has_card: bool, now: 
             l.shell.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
             l.shell.show(part)
             l.views[i].unshown[p] = scootui.draw.geom.NONE
+            screen.rest(p)
         }
     }
     l.views[i].screen = .Some(move screen)
 }
 
 /// Draws the ground, in strips straight into the compositor's memory.
-priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.sys.Fs, scootui.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let surface = l.views[i].surface
     let .Some(size) = l.shell.size(surface) else { return }
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
@@ -565,6 +566,7 @@ priv fn Locker.present_ground(mut l: Locker, i: u64) needs { std.os.Libc, scootk
             y = to
         }
     }
+    scootui.draw.release.bytes(std.mem.take(mut l.strip))
     l.shell.show(surface)
     l.views[i].whole = false
 }
