@@ -63,7 +63,8 @@ The log says which way is in use, and at the end how many frames went each way:
 - A popup of an input method stands beside the caret, only while somebody types. Keys it gives back reach the application.
 - `reload --wait-wallpaper` leaves the connection open. The log is `scoot: TEXT` on stderr; `RUST_LOG` chooses the levels.
 - A window that is resized hears the next size when it has taken the last. States are told once.
-- The client under the pointer hears at once when what was above it goes.
+- What comes under a resting pointer has it at once, as in Rust, also when a `wl_subsurface` goes without a commit. Inside
+  another compositor the host's `enter` is no motion of the hand: hover starts with the first motion after it.
 - Presentation times are the screen's own. SIGTERM ends it with 0 and leaves no socket, lock or folder.
 - 76 dma-buf formats, not 57; rows that lie are refused, and so is what is no dma-buf.
 - `_NET_ACTIVE_WINDOW` is written when the focus is given, names end after 512 bytes, and the X window manager is "scoot".

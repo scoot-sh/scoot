@@ -294,7 +294,7 @@ pub fn World.settle(mut w: World) {
         // An input method stops with whom it wrote for, and its popup goes.
         if w.moved { w.moved = false; restack(mut w) }
         w.astray = false
-        let _ = refocus_pointer(mut w)
+        let _ = refocus_pointer(mut w, false)
     }
     w.mind_rest()
     if w.relisted || moved {

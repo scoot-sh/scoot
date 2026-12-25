@@ -150,10 +150,20 @@ fn World.reach(w: World, x: f64, y: f64) -> Reach {
     if t.locked { return .Held }
     let (from_x, from_y) = (w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y)
     if !inside(t, from_x, from_y) { return .Free }
+    // Something came over it: the way there is free.
+    if !(w.under(w.seat.x, w.seat.y, .All) is .Some(h) && h.spot == at) { return .Free }
     // Along an edge it goes on in the other direction.
     let to_x = if inside(t, x - w.seat.origin_x, from_y) { x } else { w.seat.x }
     let to_y = if inside(t, from_x, y - w.seat.origin_y) { y } else { w.seat.y }
     if w.under(to_x, to_y, .All) is .Some(h) && h.spot == at { .To { x: to_x, y: to_y } } else { .Held }
+}
+
+/// Whether the pointer is confined to a window that a panel or a menu came over:
+/// it stays there until a hand moves it. Another window takes it.
+fn World.stays_confined(w: World) -> bool {
+    let at = w.seat.pointer
+    if !w.has_id(at) || w.guard.is_shut() || w.tether_at(at, true) is .None || w.clients[at.client].surfaces[at.surface].seen != w.stackings { return false }
+    !(w.under(w.seat.x, w.seat.y, .All) is .Some(h) && h.spot == at) && w.under(w.seat.x, w.seat.y, .Windows) is .Some(h) && h.spot == at
 }
 
 fn World.drift_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_relative_pointer_manager_v1.Request) {

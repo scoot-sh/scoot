@@ -149,10 +149,39 @@ drawn whole is now asked for with one `madvise`, not page by page.
 Both programs have a new list in `order/`: with the old one the notifier took 500 KB more at rest. Not timed:
 the first card in a font too large to stay open.
 
+## The keys on the lock and the login screen, and the later cards, 2026-12-25
+
+The same way, 80 rounds.
+
+| | Rust | Blood | |
+|---|---|---|---|
+| Lock, the first key | 1,190 us | 716 us | win, 75 of 80 |
+| Lock, the second | 944 us | 581 us | win, 68 of 80 |
+| Lock, those after | 980 us | 590 us | win, 80 of 80 |
+| Lock, memory at rest | 14,572 KB | 6,652 KB | win, 80 of 80 |
+| Login, the first key | 1,159 us | 735 us | win, 69 of 80 |
+| Login, the second | 1,030 us | 625 us | win, 67 of 80 |
+| Login, those after | 1,030 us | 606 us | win, 80 of 80 |
+| Login, memory at rest | 8,729 KB | 4,500 KB | win, 80 of 80 |
+
+A key cost no fault, no read and no allocation, but 44% of its time went into working out the lit ground under
+the field again. Now that ground is kept from the first key on: about 200 KB more, and nothing of what is
+typed is in it. What the lock wipes is as before.
+
+Each still picture of the cards went into a new file of 574 KB, and a sixth of the time was the kernel finding
+pages for it. Now the file that the compositor gave back is drawn in again. So one more file of that size is
+kept for a second after each; it is not mapped, and the memory numbers here do not count it. It goes with the
+layers kept from the last motion, so the daemon wakes once, as before. The wash of a card is copied from the
+row above where the ground is the same. What is left is mostly the copy of the picture into its file (22%), which Rust does not
+make: it draws in the file itself.
+
+Tried in the bar as well, asking for a popup's whole buffer at once: no row gained, so it is not there.
+
 ## Still open
 
-Not to be told apart: opening the switcher (5 of 9), the notifier's cards from the fourth on, and the first two
-keys on the lock (26 and 17 of 40) and the login screen (20 and 22 of 40). The
+A loss, probably: the bar's first popup after its start, 510 us against 389 (less in 4 of 16, and in 3 of 12
+before that), with 48 page faults against 24. The same popup again is level (263 us each). Not to be told
+apart: opening the switcher (5 of 9) and the notifier's cards from the fourth on. The
 notifications start sooner than Rust's, and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 

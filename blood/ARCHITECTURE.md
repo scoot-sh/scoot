@@ -132,6 +132,16 @@ while more than 256 clients are ready, so that a key does not wait for them. A c
 taken: then the new one is read once for nothing. A socket that the kernel will not add (it has a limit by user) is polled by
 itself. `bench/crowd-cost.py` measures it.
 
+### Who has the pointer
+
+`World.settle` finds what is under the pointer once a round, and only when the shape of what is there changed (`World.moved`):
+not for a picture that is only another, nor for an input region that says the same again. So nothing can go round and round,
+and nobody's idle time ends. What comes to a resting pointer is told `enter` alone; a hand that moves onto it is `enter` and
+`motion`, since programs take a motion for the user's. When a surface moves under a pointer that rests, its client hears of it
+at once if a hand was on it (`Seat.hovers`), else before the next button, turn of the wheel or gesture (`Seat.behind`,
+`catch_up_pointer`). A button that is down, or on its way down, keeps the pointer where it is, also over nothing; a window that
+confines it keeps it under a panel or menu until a hand moves. `bench/rest-cost.py` measures it.
+
 ### Numbers from clients
 
 **Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that

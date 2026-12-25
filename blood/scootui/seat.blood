@@ -155,7 +155,7 @@ priv fn pointer_event(mut sh: Shell, e: scootkit.wire.Event) {
                 sh.wire.uint(1)
                 sh.wire.end()
             }
-            moved(mut sh, e, 2)
+            pointed(mut sh, e, 2, false)
         }
         1 => {
             if sh.over != 0 { sh.news.push(.PointerLeft) }
@@ -163,7 +163,7 @@ priv fn pointer_event(mut sh: Shell, e: scootkit.wire.Event) {
         }
         2 => {
             sh.asks.at = sh.wire.word(e, 0)
-            moved(mut sh, e, 1)
+            pointed(mut sh, e, 1, true)
         }
         3 => {
             let down = sh.wire.word(e, 3) == 1
@@ -188,6 +188,6 @@ priv fn pointer_event(mut sh: Shell, e: scootkit.wire.Event) {
 
 priv fn signed(sh: Shell, e: scootkit.wire.Event, n: u64) -> i64 { sh.wire.word(e, n).to_i32().to_i64() }
 
-priv fn moved(mut sh: Shell, e: scootkit.wire.Event, n: u64) {
-    if sh.over != 0 { sh.news.push(.Pointer { surface: sh.over, x: signed(sh, e, n), y: signed(sh, e, n + 1) }) }
+priv fn pointed(mut sh: Shell, e: scootkit.wire.Event, n: u64, moved: bool) {
+    if sh.over != 0 { sh.news.push(.Pointer { surface: sh.over, x: signed(sh, e, n), y: signed(sh, e, n + 1), moved }) }
 }

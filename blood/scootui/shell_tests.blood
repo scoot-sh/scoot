@@ -243,6 +243,8 @@ priv struct Drawing {
     h: i64 = 0
     pixels: Vec<u8> = []
     dirty: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    /// Whether the next picture is the only one for a while.
+    once: bool = false
 }
 
 priv fn Drawing.fit(mut d: Drawing, w: i64, h: i64) {
@@ -264,7 +266,7 @@ priv fn Drawing.scribble(mut d: Drawing, mut t: std.Tape) {
 /// Shows it if it may be; whether it was.
 priv fn Drawing.present(mut d: Drawing, mut sh: Shell) -> bool needs { std.os.Libc, scootkit.sys.Sys, std.test.Asserts } {
     if d.dirty.is_empty() { return false }
-    let owed = sh.open(d.id, d.dirty, false) catch { Lost { why } => { std.r#test.fail_msg(why); return false } }
+    let owed = sh.open(d.id, d.dirty, d.once) catch { Lost { why } => { std.r#test.fail_msg(why); return false } }
     let .Some(r) = owed else { return false }
     sh.put(d.id, r, d.pixels, ((r.y * d.w + r.x) * 4).to_u64(), (d.w * 4).to_u64())
     sh.show(d.id)
@@ -291,6 +293,8 @@ priv fn play(mine: i32, theirs: i32, mut t: std.Tape) -> str needs { std.os.Libc
     sh.lock()
     let main = Drawing { id: sh.cover(sh.outputs[0].id) }
     let part = Drawing { id: sh.part(main.id) }
+    if t.pick(2) == 0 { sh.recycle(main.id) }
+    let often = t.pick(4)
     let shown = false
     let numbers: u64 = 0
     let steps: u64 = 40
@@ -337,6 +341,7 @@ priv fn play(mine: i32, theirs: i32, mut t: std.Tape) -> str needs { std.os.Libc
             if what is .Shown(id) { if shown || id != main.id { return "shown twice, or a part" } else { shown = true } }
         }
         if !calm { for _ in 0..t.pick(3) { if t.pick(2) == 0 { main.scribble(mut t) } else { part.scribble(mut t) } } }
+        main.once = t.pick(4) < often
         let _ = part.present(mut sh)
         let _ = main.present(mut sh)
     }
@@ -629,5 +634,81 @@ test "a picture's file is closed once, and never one that got its number" {
         assert other == was
         sh.close(d.id)
         assert (std.os.Libc.fcntl(other, 1, 0i32) ?? -1) >= 0
+    }
+}
+
+/// How it ends: with a file put by, after a wait, or with one that comes back after the wait.
+@derive(Copy, Eq)
+priv enum End { Kept, Aired, Late }
+
+/// The files that a surface's pictures were in, drawn once each at these sizes, and how
+/// many are open at the end. Each must be what is shown.
+priv fn files(sizes: [i64], recycles: bool, end: End) -> (Vec<i32>, u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, std.sys.IoError, Lost } {
+    let (mine, theirs) = std.os.unix_pair_nonblocking()?
+    defer std.os.close_quiet(move mine)
+    defer std.os.close_quiet(move theirs)
+    let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+    c.wire.keep()
+    for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+    c.say(3, 0, [0])
+    c.flush()
+    let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+    defer sh.keyboard.close()
+    sh.lock()
+    let id = sh.cover(sh.outputs[0].id)
+    if recycles { sh.recycle(id) }
+    let used: Vec<i32> = []
+    sh.flush()?
+    c.obey()
+    let before = std.sys.Fs.list("/proc/self/fd")?.len()
+    for step in 0..sizes.len() {
+        let h = sizes[step]
+        c.configure(0, 40, h)
+        for k in 0..c.held.len() { if c.held[k].busy && k + 1 < c.held.len() { c.release(k) } }
+        c.flush()
+        sh.read()?
+        while sh.next()? is .Some(_) {}
+        let .Some(size) = sh.size(id) else { continue }
+        let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
+        let pixels = Vec.zeroed_u8((size.width * size.height * 4).to_u64())
+        for i in 0..pixels.len() { pixels[i] = ((i + step) % 251).to_u8() }
+        assert sh.open(id, all, true)? is .Some(_)
+        let last = sh.surfaces[0].buffers.len() - 1
+        used.push(sh.surfaces[0].buffers[last].file)
+        sh.put(id, all, pixels, 0, (size.width * 4).to_u64())
+        assert !sh.surfaces[0].buffers[last].shared.mapped()
+        sh.show(id)
+        sh.flush()?
+        c.obey()
+        assert c.wrong == "" && c.surfaces[0].picture == pixels
+    }
+    if end == .Late { sh.air(id) }
+    for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
+    c.flush()
+    sh.read()?
+    while sh.next()? is .Some(_) {}
+    assert (sh.surfaces[0].spare >= 0) == (recycles && end != .Late)
+    if end == .Aired {
+        let open = std.sys.Fs.list("/proc/self/fd")?.len()
+        sh.air(id)
+        assert sh.surfaces[0].spare < 0 && std.sys.Fs.list("/proc/self/fd")?.len() + (if recycles { 1 } else { 0 }) == open
+    }
+    sh.close(id)
+    sh.flush()?
+    c.obey()
+    assert c.held.len() == 0
+    let after = std.sys.Fs.list("/proc/self/fd")?.len()
+    assert after == before
+    (used, sh.surfaces.len())
+}
+
+test "a surface that says so draws in what the compositor gave back, also when it grew" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let _ = files([20, 30, 20], false, .Aired)?
+        for end in [End.Kept, End.Late] { let _ = files([20, 30, 20], true, end)? }
+        let (used, _) = files([20, 30, 40, 40, 40, 40, 5, 40], true, .Aired)?
+        assert used.len() == 8
+        // Two files by turns, from the third picture on.
+        for i in 2..6u64 { assert used[i] == used[i - 2] && used[i] != used[i - 1] }
     }
 }

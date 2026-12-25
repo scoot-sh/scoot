@@ -18,6 +18,11 @@ pub fn add(r: scootui.draw.geom.Rect, radius: i64, mut out: Vec<scootui.draw.geo
     }
 }
 
+/// Adds the pixel at `x`, `y` of a surface that is `whole`, unless something has it.
+pub fn add_pixel(x: i64, y: i64, whole: scootui.draw.geom.Rect, mut out: Vec<scootui.draw.geom.Rect>) {
+    if whole.holds(x, y) && !out.any({ r => r.holds(x, y) }) { out.push(scootui.draw.geom.Rect { x, y, w: 1, h: 1 }) }
+}
+
 /// The columns that the corner leaves out of row `y`.
 priv fn cut(radius: i64, y: i64) -> i64 {
     let r = radius.to_f64()
@@ -39,5 +44,14 @@ test "a shape's rows cover it once" {
         } }
         assert times == (if y >= 5 && y < 35 { 1 } else { 0 })
         if y >= 11 && y < 29 { assert wide == 20 }
+    }
+}
+
+test "a pixel is added where nothing is, and on the surface" {
+    let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: 30, h: 40 }
+    let out: Vec<scootui.draw.geom.Rect> = [scootui.draw.geom.Rect { x: 0, y: 0, w: 30, h: 10 }]
+    for (x, y, n) in [(5i64, 9i64, 1u64), (5, 10, 2), (5, 10, 2), (29, 39, 3), (30, 39, 3), (29, 40, 3), (-1, 20, 3), (3, -1, 3)] {
+        add_pixel(x, y, whole, mut out)
+        assert out.len() == n
     }
 }

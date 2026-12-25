@@ -287,7 +287,7 @@ for k in 0..(end - x).to_u64() - 1 { out
 >>>>
 
 <<<< scootui/draw/screen.blood  # ground-not-kept
-if b.ground.len() == 0 {
+if r.meet(b.kept) != r {
 ====
 if false {
 >>>>
@@ -472,9 +472,11 @@ to + y * length)
 >>>>
 
 <<<< scootui/surface.blood  # rows-kept
-sh.surfaces[n].buffers[i].file = -1
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = -1
 ====
-sh.surfaces[n].buffers[i].file = b.file
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = b.file
 >>>>
 
 <<<< scootnotify/spares.blood  # spare-dirty

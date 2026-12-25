@@ -11,7 +11,7 @@ pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clo
     match e.opcode {
         0 => b.pointer.enter(b.link.wire.word(e, 1), fixed(b.link.wire.word(e, 2)))
         1 => b.pointer.enter(0, b.pointer.at)
-        2 => b.pointer.at = fixed(b.link.wire.word(e, 1))
+        2 => b.pointer.move_to(fixed(b.link.wire.word(e, 1)))
         3 => {
             let (button, down) = (b.link.wire.word(e, 2), b.link.wire.word(e, 3) == 1)
             if down {
@@ -54,7 +54,7 @@ fn Bar.under(b: Bar) -> Option<scootbar.module.Module> { if b.pointed() is .Some
 /// Tints what the pointer is on, if the config binds something to it.
 pub fn Bar.light_up(mut b: Bar, n: u64) {
     let lit: Option<scootbar.module.Module> = .None
-    if b.pointed() == Option<u64>.Some(n) && b.under() is .Some(m) && b.config.tinted(m) { lit = .Some(m) }
+    if b.pointer.moved && b.pointed() == Option<u64>.Some(n) && b.under() is .Some(m) && b.config.tinted(m) { lit = .Some(m) }
     if lit == b.screens[n].now.lit { return }
     b.screens[n].now.lit = lit
     b.screens[n].dirty = true
