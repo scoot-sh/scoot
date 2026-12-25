@@ -283,7 +283,7 @@ pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds:
         1 => .SetCustomMode { width: m.int(body)?, height: m.int(body)?, refresh: m.int(body)? }
         2 => .SetPosition { x: m.int(body)?, y: m.int(body)? }
         3 => .SetTransform { transform: m.int(body)? }
-        4 => .SetScale { scale: m.int(body)? }
+        4 => .SetScale { scale: m.bits(body)? }
         5 => .SetAdaptiveSync { state: m.uint(body)? }
         _ => fail .NoSuchRequest
     }

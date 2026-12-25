@@ -15,8 +15,11 @@ pub fn Pictures.new(theme: str) -> Pictures needs { std.sys.Env } { Pictures { i
 /// The color of a hue on this look's ground, if apps have theirs.
 pub fn Pictures.color(mut p: Pictures, look: scootlaunch.look.Look, hue: u32) -> Option<scootkit.tile.Color> {
     if hue == scootkit.hue.NONE || !look.app_accent { return .None }
-    if p.palette is .None { p.palette = .Some(scootkit.hue.Palette.new(look.surface, look.foreground)) }
-    if p.palette is .Some(all) { .Some(all.of(hue)) } else { .None }
+    if p.palette is .None { p.palette = .Some(scootkit.hue.Palette.later(look.surface, look.foreground)) }
+    let .Some(all) = p.palette else { return .None }
+    let color = all.take(hue)
+    p.palette = .Some(all)
+    .Some(color)
 }
 
 /// Paints the icon, or the tile for `name`: in the app's `own` color, else in

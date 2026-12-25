@@ -1,12 +1,67 @@
 # What hostile clients must not reach: numbers as large as the protocol has.
 
-<<<< scoot/surface.blood
-.Some(Extent { w: std.num.clamp(width.to_i64() / k, 1, LARGEST), h: std.num.clamp(height.to_i64() / k, 1, LARGEST) })
+<<<< scoot/wire.blood
+{ std.num.clamp(c.bits(body)?, 0 - FAR, FAR) }
 ====
-.Some(Extent { w: std.num.max(width.to_i64() / k, 1), h: std.num.max(height.to_i64() / k, 1) })
+{ c.bits(body)? }
 >>>>
 
 <<<< scoot/scene.blood
     if from.is_empty() { return .None }
 ====
+>>>>
+
+<<<< scoot/surface.blood
+    if !viewport_fits(mut w, c, s, change) { w.part_with(c, change.brings(), change.release); return }
+====
+    let _ = viewport_fits(mut w, c, s, change)
+>>>>
+
+<<<< scoot/popup.blood
+std.num.clamp(x, 0 - LARGEST, LARGEST).to_i32()
+====
+std.num.clamp(x, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32()
+>>>>
+
+# Found by the same clients: what is under the pointer changes before the world settles.
+
+<<<< scoot/lock.blood
+    focus_keyboard(mut w, keyboard_owner(w))
+    w.recall()
+====
+    focus_keyboard(mut w, keyboard_owner(w))
+>>>>
+
+<<<< scoot/lock.blood
+    w.moved = true
+    w.recall()
+====
+    w.moved = true
+>>>>
+
+<<<< scoot/travel.blood
+    restack(mut w)
+    let _ = refocus_pointer(mut w)
+====
+    restack(mut w)
+>>>>
+
+# And two that cut off who did nothing wrong, or let through who did.
+
+<<<< scoot/cursor.blood
+        let whole = p.show(piece, part)
+====
+        let whole = p.blit(piece, part)
+>>>>
+
+<<<< scoot/window.blood
+(w.clients[c].surfaces[s].acked is .None || w.will_unmap(c, s))
+====
+w.clients[c].surfaces[s].acked is .None
+>>>>
+
+<<<< scoot/sync.blood
+            if shows && b == NONE { return true }
+====
+            if b == NONE { return true }
 >>>>

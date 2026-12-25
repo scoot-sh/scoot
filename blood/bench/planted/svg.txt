@@ -99,31 +99,24 @@ if false {}
 
 <<<< scoot-svg/path.blood  # after closing the pen stays where it was
     p.now = p.first
-
 ====
 >>>>
 
 <<<< scoot-svg/fill.blood  # evenodd is nonzero
-if odd { wind & 1 != 0 } else { wind != 0 }
-                if was
+let was = if odd { wind & 1 != 0 } else
 ====
-wind != 0
-                if was
+let was = if false { wind & 1 != 0 } else
 >>>>
 
 <<<< scoot-svg/fill.blood  # edges are off by a part of a pixel
-sign * part
-
++= turn * (256 - part)
 ====
-0
-
++= turn * 256
 >>>>
 
 <<<< scoot-svg/fill.blood  # a row leaves traces in the next
-e.change[x] = 0
-            e.cover
+                e.change[x] = 0
 ====
-e.cover
 >>>>
 
 <<<< scoot-svg/ink.blood  # reflect is repeat
@@ -188,10 +181,97 @@ if w.busy.contains(t) || t <= n && f.doc.nodes[t].end > n { return }
 ====
 >>>>
 
-<<<< scoot-svg/draw.blood  # work without end
-if w.work > MOST_WORK
+<<<< scoot-svg/budget.blood  # work without end
+if much > b.most - b.work { b.work = b.most; fail
 ====
-if false
+if false { fail
+>>>>
+
+<<<< scoot-svg/budget.blood  # memory without end
+if bytes > b.room - b.held { b.work = b.most; fail
+====
+if false { fail
+>>>>
+
+<<<< scoot-svg/budget.blood  # a drawing goes on that ran out of memory
+{ b.work = b.most; fail Bad { why: "too much memory" } }
+====
+{ fail Bad { why: "too much memory" } }
+>>>>
+
+<<<< scoot-svg/budget.blood  # the most memory is told wrong
+if b.held > b.top { b.top = b.held }
+====
+b.top = b.held + 1
+>>>>
+
+<<<< scoot-svg/doc.blood  # looking up an id costs nothing
+cost.toil(40 + 15 * (6 + id.end - id.at))?
+====
+>>>>
+
+<<<< scoot-svg/doc.blood  # ids are looked through one by one
+{ lo = mid + 1 } else { hi = mid }
+====
+{ lo = lo + 1 } else { hi = mid }
+>>>>
+
+<<<< scoot-svg/stroke.blood  # an offset is not taken round
+let phase = from - (from / round).floor() * round
+====
+let phase = from
+>>>>
+
+<<<< scoot-svg/stroke.blood  # an offset that is no number
+if !(phase > 0.0 && phase < round) { phase = 0.0 }
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # edges take no memory
+cost.hold(SOME * EDGE)?
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # lines cost nothing
+cost.toil(work)?
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # edges that cross keep their order
+if x < last { same = false }
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # an edge does not end
+e.until = std.num.min(e.until, g.to)
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # the second edge does not end
+for l in e.live { e.until = std.num.min(e.until, l.to) }
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # a row is full to its end
+if by != 0 {
+====
+if by > 0 {
+>>>>
+
+<<<< scoot-svg/path.blood  # knots take no memory
+cost.hold(SOME_KNOTS * KNOT)?
+====
+>>>>
+
+<<<< scoot-svg/style.blood  # a long word in a style sheet counts as one
+cost.toil(40 + (a.value.end - a.value.at) * 6)?
+====
+cost.toil(1)?
+>>>>
+
+<<<< scoot-svg/style.blood  # a style costs nothing
+cost.toil(300)?
+====
 >>>>
 
 <<<< scoot-svg/draw.blood  # groups in a clip path
@@ -201,7 +281,7 @@ true { w.node
 >>>>
 
 <<<< scoot-svg/draw.blood  # a clip path that is clipped itself
-if f.doc.find(s.clip, .Clip) is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
+if f.doc.find(s.clip, .Clip, mut w.cost)? is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
 ====
 >>>>
 
@@ -221,6 +301,12 @@ own = f.sheet.style(f.doc, t, Style {},
 size.x = size.y * v.w / v.h
 ====
 size.x = size.y
+>>>>
+
+<<<< scoot-svg/filter.blood  # a filter loses its last column
+within(-(-space.x - space.w).floor(), w.edges.w)
+====
+within(space.x + space.w, w.edges.w)
 >>>>
 
 <<<< scoot-svg/filter.blood  # a filter stays in light
@@ -258,8 +344,114 @@ std.f64.min(lies.f + real.h * lies.d, place.y + place.h)
 lies.f + real.h * lies.d
 >>>>
 
-<<<< scoot-svg/filter.blood  # a filter loses its last column
-within(-(-space.x - space.w).floor(), w.edges.w)
+<<<< scoot-svg/tile.blood  # a pattern starts at the corner
+-r.x, -r.y
 ====
-within(space.x + space.w, w.edges.w)
+0.0, 0.0
+>>>>
+
+<<<< scoot-svg/tile.blood  # what is in a pattern has the units of the drawing
+else if box {
+====
+else if false {
+>>>>
+
+<<<< scoot-svg/tile.blood  # a pattern in itself
+if w.busy.contains(n) { return .None }
+====
+>>>>
+
+<<<< scoot-svg/tile.blood  # a seam between tiles
+(first + 1) % many
+====
+std.num.min(first + 1, many - 1)
+>>>>
+
+<<<< scoot-svg/tile.blood  # patterns in patterns cost nothing
+w.cost = t.cost
+====
+>>>>
+
+<<<< scoot-svg/marker.blood  # auto-start-reverse is auto
+if first { c.turn + PI }
+====
+if false { c.turn + PI }
+>>>>
+
+<<<< scoot-svg/marker.blood  # a marker is not cut
+if s.cut { w.only_in(seen
+====
+if s.cut { w.only_in(Area { x: -99.0, y: -99.0, w: 999.0, h: 999.0 }
+>>>>
+
+<<<< scoot-svg/marker.blood  # the first corner is one between
+all[1..all.len() - 1]
+====
+all[0..all.len() - 1]
+>>>>
+
+<<<< scoot-svg/marker.blood  # a marker in itself
+if w.busy.contains(n) { return }
+====
+>>>>
+
+<<<< scoot-svg/marker.blood  # markers are always as wide as the line
+{ 1.0 } else { width }
+====
+{ width } else { width }
+>>>>
+
+<<<< scoot-svg/draw.blood  # markers are seen through a half clear line
+&& !both && !s.marked()
+====
+&& !both
+>>>>
+
+<<<< scoot-svg/draw.blood  # nothing is drawn over markers
+if s.order[2] != .Markers { w.trace
+====
+if false { w.trace
+>>>>
+
+<<<< scoot-svg/style.blood  # paint-order loses a part
+out[k] = out[k - 1]; k -= 1
+====
+k -= 1
+>>>>
+
+<<<< scoot-svg/path.blood  # no marker where a line goes on from a closed part
+p.lift()
+    p.moved = true
+====
+p.lift()
+>>>>
+
+<<<< scoot-svg/picture.blood  # a drawing is larger than its place
+if slice { w.only_in
+====
+if false { w.only_in
+>>>>
+
+<<<< scootlaunch/panel.blood  # the first key waits for the keymap
+if looks > 1 && sh.owes_keymap()
+====
+if false
+>>>>
+
+<<<< scootlaunch/looks/picker.blood  # the first key waits for the keymap in the gallery
+sh.owes_keymap() && sh.may(id)
+====
+false
+>>>>
+
+<<<< scootlaunch/files.blood  # a file too large is read
+if n > MAX_FILE { why
+====
+if n > MAX_FILE + 9999 { why
+>>>>
+
+<<<< scootkit/sys.blood  # which mounts are read-only
+72) & 1
+====
+72) & 2
 >>>>

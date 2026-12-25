@@ -8,8 +8,9 @@ trap 'rm -rf "$work"' EXIT
 # Built outside the workspace: there, a broken file among those it makes would
 # keep it from being built.
 mkdir "$work/gen" "$work/out"
-cp main.blood parse.blood print.blood "$work/gen/"
-# What only its tests need is not there.
+cp ./*.blood "$work/gen/"
+# Its tests need the workspace, and what only they need is not there.
+rm "$work"/gen/*_tests.blood
 grep -v '^    test_deps:' package.blood > "$work/gen/package.blood"
 (export BLOOD_DB="$work/store"; cd "$work/gen" && blood pkg lock && blood build scoot_protocols.main -o ../run) > "$work/said" 2>&1 || { cat "$work/said" >&2; exit 1; }
 "$work/run" xml "$work/out"

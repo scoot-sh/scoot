@@ -31,10 +31,14 @@ priv fn fields_of(a: Arg) -> str {
     "${name}: ${kind}"
 }
 
-priv fn read_of(a: Arg) -> str {
+/// Shared memory is counted in bytes; every other whole number is a size, a place
+/// or a distance.
+priv fn whole_of(a: Arg, interface: str) -> str { if a.kind == "fixed" || interface == "wl_shm" || interface == "wl_shm_pool" { "bits(body)" } else { "int(body)" } }
+
+priv fn read_of(a: Arg, interface: str) -> str {
     let name = safe(a.name)
     if is_untyped_new(a) { return "${name}_interface: m.text(body)?, ${name}_version: m.uint(body)?, ${name}: m.fresh(body, table)?" }
-    let read = if a.kind == "object" { "${if a.nullable { "maybe" } else { "object" }}(body, table, .${camel(a.interface)})" } else if a.kind == "new_id" { "fresh(body, table)" } else if a.kind == "string" { if a.nullable { "maybe_text(body)" } else { "text(body)" } } else if a.kind == "array" { "array(body)" } else if a.kind == "fd" { "descriptor(fds)" } else if a.kind == "uint" { "uint(body)" } else { "int(body)" }
+    let read = if a.kind == "object" { "${if a.nullable { "maybe" } else { "object" }}(body, table, .${camel(a.interface)})" } else if a.kind == "new_id" { "fresh(body, table)" } else if a.kind == "string" { if a.nullable { "maybe_text(body)" } else { "text(body)" } } else if a.kind == "array" { "array(body)" } else if a.kind == "fd" { "descriptor(fds)" } else if a.kind == "uint" { "uint(body)" } else { whole_of(a, interface) }
     "${name}: m.${read}?"
 }
 
@@ -73,7 +77,7 @@ priv fn push_requests(mut out: str, i: Interface) {
     for n in 0..i.requests.len() {
         let r: view Message = i.requests[n]
         out.push("        ${n} => .${camel(r.name)}")
-        if !r.args.is_empty() { out.push(" { ${std.text.join(r.args.map { a => read_of(a) }, ", ")} }") }
+        if !r.args.is_empty() { out.push(" { ${std.text.join(r.args.map { a => read_of(a, i.name) }, ", ")} }") }
         out.push("\n")
     }
     out.push("        _ => fail .NoSuchRequest\n    }\n    m.end(body)?\n    taken = m.fds\n    r\n}\n")

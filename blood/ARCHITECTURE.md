@@ -98,6 +98,21 @@ what is owed, sleep until a `Source` wakes it, hear, answer callers, draw if a f
 
 The login screen is the same card with greetd in the checker's place (`scoot-greet/flow`).
 
+### Numbers from clients
+
+**Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
+`scoot-protocols` makes, so no handler can forget it. Two of those multiplied, times any scale, fit in 64 bits, and a few added
+fit in 32; a test works out the largest of each. Fixed-point numbers and sizes of shared memory come as they were sent, since
+their products have room. The control socket's places and sizes have the same bound, and X size hints X's own.
+
+**What a commit brings is judged together**, before any of it counts: a source that is not in the buffer refuses the whole
+commit. If its viewport is gone there is nobody to blame, and the surface is not drawn.
+
+**A trap ends the session.** Bounds and arithmetic are checked, so a mistake traps, and Blood 0.0.22 cannot hold a trap to one
+client: even a function that C calls ends the process. So a trap must not be reached. `model_tests` has clients that mostly
+send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
+prints a seed; `bench/plants hostile` plants the bugs.
+
 ## Adding something
 
 The first two lists were followed with a made-up app and protocol at f918661c2; the others are read from the code.

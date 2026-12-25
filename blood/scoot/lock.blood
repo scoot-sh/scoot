@@ -62,8 +62,9 @@ priv fn World.close_off(mut w: World, news: bool) {
     w.moved = true
     if news { w.cross_keys() }
     // At once: the next key, or what an input method composed, may be a
-    // password already.
+    // password already, and a press now would keep the pointer where it was.
     focus_keyboard(mut w, keyboard_owner(w))
+    w.recall()
 }
 
 pub fn World.lock_request(mut w: World, c: u32, id: u32, r: scoot.ext_session_lock_v1.Request) {
@@ -98,6 +99,7 @@ fn World.lose_keeper(mut w: World, who: scoot.guard.Keeper) {
     w.guard.lose(who)
     w.panes.clear()
     w.moved = true
+    w.recall()
 }
 
 fn World.get_pane(mut w: World, c: u32, lock: u32, id: u32, s: u32, output: u64) {

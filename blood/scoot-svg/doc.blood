@@ -35,14 +35,14 @@ struct Doc {
     text: Vec<u8>
     nodes: Vec<Node> = []
     attrs: Vec<Attr> = []
-    /// Elements that have an id, in the order of those.
+    /// Elements that something may refer to, in the order of their ids and kinds.
     ids: Vec<Named> = []
     sheets: Vec<Span> = []
     entities: Vec<Entity> = []
 }
 
 @derive(Copy)
-struct Named { id: Span, node: u64 }
+struct Named { id: Span, kind: Kind, node: u64 }
 
 /// An entity that the file declares, and what it stands for.
 @derive(Copy)
@@ -58,26 +58,25 @@ fn Doc.get(d: Doc, node: u64, key: Key) -> Option<Span> {
 }
 
 /// The element of a kind that has this id. Icons use one twice, and mean the last.
-fn Doc.find(d: Doc, id: Span, kind: Kind) -> Option<u64> {
+fn Doc.find(d: Doc, id: Span, kind: Kind, mut cost: Budget) -> Option<u64> fails { Bad } {
     if id.empty() { return .None }
+    // Fifteen steps halve the most elements a file may have.
+    cost.toil(40 + 15 * (6 + id.end - id.at))?
     let (lo, hi): (u64, u64) = (0, d.ids.len())
     while lo < hi {
         let mid = (lo + hi) / 2
-        if order(d.text, d.ids[mid].id, id) is .Less { lo = mid + 1 } else { hi = mid }
+        if order(d.text, d.ids[mid].id, id).then(d.ids[mid].kind.cmp(kind)) is .Less { lo = mid + 1 } else { hi = mid }
     }
-    while lo < d.ids.len() && order(d.text, d.ids[lo].id, id) is .Equal {
-        if kind.fits(d.nodes[d.ids[lo].node].tag) { return .Some(d.ids[lo].node) }
-        lo += 1
-    }
-    .None
+    if lo < d.ids.len() && d.ids[lo].kind == kind && d.of(d.ids[lo].id).eq(d.of(id)) { .Some(d.ids[lo].node) } else { .None }
 }
 
 /// What a reference wants to find.
-@derive(Copy, Eq)
-enum Kind { Drawn, Gradient, Clip, Mask, Filter }
+@derive(Copy, Eq, Ord)
+enum Kind { Drawn, Gradient, Pattern, Marker, Clip, Mask, Filter }
 
-priv fn Kind.fits(k: Kind, t: Tag) -> bool {
-    match k { .Drawn => t.drawn() || t == .Symbol, .Gradient => t == .Linear || t == .Radial, .Clip => t == .ClipPath, .Mask => t == .Mask, .Filter => t == .Filter }
+priv fn Tag.kind(t: Tag) -> Option<Kind> {
+    if t.drawn() || t == .Symbol { return .Some(.Drawn) }
+    match t { .Linear | .Radial => .Some(.Gradient), .Pattern => .Some(.Pattern), .Marker => .Some(.Marker), .ClipPath => .Some(.Clip), .Mask => .Some(.Mask), .Filter => .Some(.Filter), _ => .None }
 }
 
 priv fn order(t: [u8], a: Span, b: Span) -> Ordering {
@@ -109,8 +108,14 @@ priv fn seek(t: [u8], at: u64, end: u64, what: [u8]) -> u64 fails { Bad } {
 @derive(Copy)
 priv struct Open { node: Option<u64>, name: Span }
 
-fn Doc.read(move text: Vec<u8>) -> Doc fails { Bad } {
+/// What the lists of a file take for each element, attribute and id.
+priv const NODE: u64 = 128
+priv const ATTR: u64 = 64
+
+fn Doc.read(move text: Vec<u8>, mut cost: Budget) -> Doc fails { Bad } {
     if text.len() > MOST_TEXT { fail Bad { why: "too long" } }
+    cost.toil(1000 + text.len() * 6)?
+    cost.hold(text.len())?
     if !std.bytes.is_valid_utf8(text) { fail Bad { why: "not UTF-8" } }
     let end = text.len()
     let d = Doc { text }
@@ -168,12 +173,14 @@ fn Doc.read(move text: Vec<u8>) -> Doc fails { Bad } {
         if d.nodes.len() == 0 && tag != .Svg { fail Bad { why: "not an SVG file" } }
         let known = foreign == 0 && tag != .Foreign
         let from = d.attrs.len()
-        at = d.attributes(full.end, end, known)?
+        at = d.attributes(full.end, end, known, mut cost)?
         let closed = d.text[at] == '/'
         at += if closed { 2 } else { 1 }
         let node: Option<u64> = .None
         if known {
             if d.nodes.len() >= MOST_NODES { fail Bad { why: "too many elements" } }
+            cost.toil(100)?
+            cost.hold(NODE)?
             node = .Some(d.nodes.len())
             d.nodes.push(Node { tag, name, attrs: from, attrs_end: d.attrs.len(), end: d.nodes.len() + 1 })
         }
@@ -184,8 +191,13 @@ fn Doc.read(move text: Vec<u8>) -> Doc fails { Bad } {
     }
     if !ended { fail Bad { why: "it ends too early" } }
     let ids: Vec<Named> = []
-    for n in 0..d.nodes.len() { if d.get(n, .Id) is .Some(id) && !id.empty() { ids.push(Named { id, node: n }) } }
-    ids.sort_by { a, b => order(d.text, a.id, b.id).then(b.node.cmp(a.node)) }
+    let long: u64 = 0
+    for n in 0..d.nodes.len() {
+        let .Some(kind) = d.nodes[n].tag.kind() else { continue }
+        if d.get(n, .Id) is .Some(id) && !id.empty() { ids.push(Named { id, kind, node: n }); long += 10 + id.end - id.at }
+    }
+    cost.toil(long * 30)?
+    ids.sort_by { a, b => order(d.text, a.id, b.id).then(a.kind.cmp(b.kind)).then(b.node.cmp(a.node)) }
     d.ids = ids
     d
 }
@@ -214,7 +226,7 @@ priv fn Doc.name(d: Doc, at: u64, end: u64) -> Span fails { Bad } {
 }
 
 /// Reads up to the end of the tag, `>` or `/>`, and says where that is.
-priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool) -> u64 fails { Bad } {
+priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool, mut cost: Budget) -> u64 fails { Bad } {
     let at = from
     let first = d.attrs.len()
     while true {
@@ -242,7 +254,9 @@ priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool) -> u64 fail
         let there: Option<u64> = .None
         for i in first..d.attrs.len() { if d.attrs[i].key == key { there = .Some(i) } }
         if there is .Some(_) && key != .Href { fail Bad { why: "an attribute is there twice" } }
-        let read = if coded { d.decode(value)? } else { value }
+        cost.toil(100)?
+        cost.hold(ATTR)?
+        let read = if coded { d.decode(value, mut cost)? } else { value }
         // A plain `href` counts before one with a namespace.
         if there is .Some(i) { if !far { d.attrs[i].value = read } } else { d.attrs.push(Attr { key, value: read }) }
     }
@@ -250,8 +264,10 @@ priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool) -> u64 fail
 }
 
 /// Writes a value anew behind the text, with what its entities stand for.
-priv fn Doc.decode(mut d: Doc, s: Span) -> Span fails { Bad } {
+priv fn Doc.decode(mut d: Doc, s: Span, mut cost: Budget) -> Span fails { Bad } {
     let from = d.text.len()
+    cost.toil((s.end - s.at) * 4)?
+    cost.hold((s.end - s.at) * 2)?
     let i = s.at
     while i < s.end {
         let c = d.text[i]
@@ -264,10 +280,13 @@ priv fn Doc.decode(mut d: Doc, s: Span) -> Span fails { Bad } {
         let one: u8 = if has(d.text, name.at, b"#") { '?' } else { match std.text.from_utf8_lossy(d.of(name)) { "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', _ => 0 } }
         if one != 0 { d.text.push(one); continue }
         let found = false
+        cost.toil(d.entities.len() * (8 + name.end - name.at))?
         for e in 0..d.entities.len() {
             if !d.of(d.entities[e].name).eq(d.of(name)) { continue }
             let v = d.entities[e].value
             if d.text.len() + (v.end - v.at) > MOST_TEXT { fail Bad { why: "its entities are too long" } }
+            cost.toil((v.end - v.at) * 4)?
+            cost.hold((v.end - v.at) * 2)?
             for k in v.at..v.end { let c = d.text[k]; d.text.push(c) }
             found = true
             break

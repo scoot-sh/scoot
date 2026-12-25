@@ -377,6 +377,31 @@ test "names, sizes and owners reach the window list" {
     assert b.run() == "" && b.w.windows[b.window(main)].title.view_of().eq("new")
 }
 
+test "an X window may say the largest numbers there are" {
+    let edges: Vec<u32> = [0x7fff_ffff, 0x8000_0000, 0xffff_ffff, 0, 32_767, 32_768]
+    for scale in [120i64, 480] { for n in edges { for m in edges {
+        let b = two_servers(scale)
+        let i = b.make(false)
+        b.t.put_words(b.seen[i].x, 40, 41, [1 | 16 | 32, n, m, n, m, n, m, m, n, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        b.show(i)
+        assert b.run() == ""
+        b.pair(i)
+        b.say_serial(i)
+        b.draw(i, BIG)
+        assert b.run() == "" && b.w.windows.len() == 1
+        let _ = b.w.act(.ToggleFloating)
+        assert b.run() == ""
+        // Its shadow, which may be more than any window has.
+        b.number(i, "_GTK_FRAME_EXTENTS", [n, m, n, m])
+        // The latter are taken away. Below 0 counts as none.
+        let wide = std.num.max(n.to_i32(), m.to_i32()) > 32_767
+        assert b.run() == (if wide { "0 windows in the layout" } else { "" }) && b.w.windows.is_empty() == wide
+        if wide { continue }
+        let _ = b.w.act(.ToggleFloating)
+        assert b.run() == ""
+    } } }
+}
+
 test "an X window takes the focus only of nothing, of its own program, or for a token" {
     for way in 0..8 {
         let b = two_servers(120)

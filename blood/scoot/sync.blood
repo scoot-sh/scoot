@@ -186,6 +186,20 @@ fn World.waits_behind(w: World, c: u32, n: u64, s: u32) -> bool {
     false
 }
 
+/// Does a commit in line take away what the surface shows by then? What it was
+/// told and acknowledged goes with that.
+fn World.will_unmap(w: World, c: u32, s: u32) -> bool {
+    let shows = w.clients[c].surfaces[s].buffer != NONE
+    for h in w.clients[c].line {
+        if h.surface != s || h.shell != w.clients[c].surfaces[s].shell { continue }
+        if h.change.buffer is .Some(b) {
+            if shows && b == NONE { return true }
+            shows = b != NONE
+        }
+    }
+    false
+}
+
 /// What was asked for by `key` is so, or will never be known.
 pub fn World.arrived(mut w: World, key: u64) {
     for c in 0u32..w.clients.len().to_u32() {
