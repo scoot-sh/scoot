@@ -216,6 +216,8 @@ test "a client whose file is too short for its pile of surfaces is found out" {
             // Half of its two pixels.
             if cut { let _ = scoot.sys.Sys.ftruncate(fd, 4)? }
             let p = scoot.paint.Painter.new(8, 6)
+            // Two rows at a time.
+            p.near = 64
             p.draw(mut w)
             assert w.clients[0].failed == cut
             p.close()

@@ -1,0 +1,55 @@
+# Who is ready, told by one descriptor (scoot/crowd).
+
+<<<< scoot/crowd.blood
+    c.one.put_u32_le(c.at, place)
+====
+    c.one.put_u32_le(c.at, 1)
+>>>>
+
+<<<< scoot/crowd.blood
+    c.one.put_u32_le(0, if out { IN | OUT } else { IN })
+====
+    c.one.put_u32_le(0, IN)
+>>>>
+
+<<<< scoot/crowd.blood
+if out { IN | OUT } else { IN })
+====
+if out { IN | OUT } else { IN | OUT })
+>>>>
+
+<<<< scoot/crowd.blood
+needs { scoot.sys.Sys } { let _ = c.tell(REMOVE, fd, 0, false) }
+====
+needs { scoot.sys.Sys } {}
+>>>>
+
+<<<< scoot/crowd.blood
+    let from = c.read * c.size
+====
+    let from = 0
+>>>>
+
+<<<< scoot/crowd.blood
+== 1 { c.at = 4; c.size = 12 }
+====
+== 0 { c.at = 4; c.size = 12 }
+>>>>
+
+<<<< scoot/server.blood
+    if stuck != s.lines[i].stuck && !s.lines[i].apart { s.crowd
+====
+    if false { s.crowd
+>>>>
+
+<<<< scoot/server.blood
+    if !s.crowd.add(fd, c) { s.lines[c].apart = true; s.apart += 1 }
+====
+    let _ = s.crowd.add(fd, c)
+>>>>
+
+<<<< scoot/server.blood
+    if s.lines[i].apart { s.apart -= 1 } else {
+====
+    if s.lines[i].apart {} else {
+>>>>

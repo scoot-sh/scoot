@@ -25,6 +25,9 @@ pub extern service Sys {
     fn poll(@ptr mut all: [u8], n: u64, ms: i32) -> i32 fails { std.os.Errno } = "poll"
     fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
     fn eventfd(from: u32, flags: i32) -> i32 fails { std.os.Errno } = "eventfd"
+    fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
+    fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "epoll_ctl"
+    fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait"
 }
 
 /// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts).

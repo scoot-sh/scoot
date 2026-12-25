@@ -1,0 +1,141 @@
+namespace scoot.crowd
+
+/// A connection: our end, the other's, which one it is, and what it said that
+/// was not heard yet.
+priv struct Peer { ours: i32 = -1, theirs: i32 = -1, which: u32 = 0, said: u64 = 0, wants: bool = false }
+
+priv fn Peer.is_there(p: Peer) -> bool { p.ours >= 0 }
+
+/// Clients that come, speak and are cut off, also by what another says in the
+/// same turn, while their places and descriptors go to others at once.
+priv fn party(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let t = std.tape.fresh(seed)
+    let crowd = Crowd.open()?
+    let all: Vec<Peer> = []
+    for _ in 0..12 { all.push(Peer {}) }
+    let last: u32 = 0
+    let why = ""
+    let chunk: [u8; 64] = [0; 64]
+    for step in 0..120 {
+        for _ in 0..t.pick(6) {
+            let i = t.pick(all.len())
+            if !all[i].is_there() {
+                let (ours, theirs) = scoot.sys.pair()?
+                last += 1
+                all[i] = Peer { ours, theirs, which: last }
+                if !crowd.add(ours, i.to_u32()) { why = "not taken in" }
+                continue
+            }
+            match t.pick(4) {
+                0 => { all[i].wants = !all[i].wants; crowd.awaits_room(all[i].ours, i.to_u32(), all[i].wants) }
+                _ => { let _ = std.os.Libc.write(all[i].theirs, b"x")?; all[i].said += 1 }
+            }
+        }
+        crowd.look()
+        let rooms: Vec<u32> = []
+        let replaced: Vec<u64> = []
+        while crowd.next() is .Some(r) {
+            let i = r.place.to_u64()
+            // Somebody before it in this turn may have had it cut off.
+            if !all[i].is_there() { continue }
+            if r.how & OUT != 0 { rooms.push(all[i].which) }
+            if r.how & HEARD == 0 { continue }
+            let n = std.os.Libc.read(all[i].ours, mut chunk) ?? -1
+            if n < 1 && all[i].said == 0 && replaced.contains(i) { continue }
+            if n < 1 || n.to_u64() != all[i].said { why = "seed ${seed}, step ${step}: heard ${n} of ${all[i].said}" }
+            all[i].said = 0
+            if t.pick(3) != 0 { continue }
+            // What it said ends another, whose place is taken at once.
+            let k = t.pick(all.len())
+            if !all[k].is_there() { continue }
+            crowd.remove(all[k].ours)
+            scoot.sys.close(all[k].ours)
+            scoot.sys.close(all[k].theirs)
+            all[k] = Peer {}
+            replaced.push(k)
+            if t.bool() {
+                let (ours, theirs) = scoot.sys.pair()?
+                last += 1
+                all[k] = Peer { ours, theirs, which: last }
+                if !crowd.add(ours, k.to_u32()) { why = "not taken in" }
+            }
+        }
+        for i in 0..all.len() {
+            // One that came during this turn is heard in the next.
+            if all[i].said > 0 { why = "seed ${seed}, step ${step}: one was not heard" }
+            if all[i].wants && !rooms.contains(all[i].which) { why = "seed ${seed}, step ${step}: room, and not told" }
+            if !all[i].wants && rooms.contains(all[i].which) && !replaced.contains(i) { why = "seed ${seed}, step ${step}: told of room unasked" }
+        }
+        if !why.is_empty() { break }
+    }
+    for p in all { scoot.sys.close(p.ours); scoot.sys.close(p.theirs) }
+    crowd.close()
+    why
+}
+
+test "whoever speaks is heard in the same turn, whoever else is cut off in it" { provide { scoot.sys.Sys, std.os.Libc } { for seed in 0u64..60 { assert party(seed)? == "" } } }
+
+test "who hangs up is told of, also when another process has the socket too" {
+    provide { scoot.sys.Sys, std.os.Libc } {
+        let c = Crowd.open()?
+        let (ours, theirs) = scoot.sys.pair()?
+        assert c.add(ours, 3) && !c.add(ours, 3)
+        c.look()
+        assert c.next() is .None
+        scoot.sys.close(theirs)
+        c.look()
+        assert c.next() is .Some(r) && r.place == 3 && r.how & HEARD != 0 && c.next() is .None
+        let twin = std.os.Libc.fcntl(ours, 1030, 0)?
+        c.remove(ours)
+        scoot.sys.close(ours)
+        c.look()
+        assert c.next() is .None
+        scoot.sys.close(twin)
+        c.close()
+    }
+}
+
+test "more than fit at once all have their turn" {
+    provide { scoot.sys.Sys, std.os.Libc } {
+        let c = Crowd.open()?
+        let ends: Vec<i32> = []
+        let heard: Vec<bool> = []
+        for i in 0u32..400 {
+            let (ours, theirs) = scoot.sys.pair()?
+            let _ = std.os.Libc.write(theirs, b"x")?
+            assert c.add(ours, i)
+            ends.push(ours)
+            ends.push(theirs)
+            heard.push(false)
+        }
+        // Nobody reads, so all stay ready.
+        for _ in 0..2 { c.look(); while c.next() is .Some(r) { heard[r.place] = true } }
+        assert !heard.contains(false)
+        for fd in ends { scoot.sys.close(fd) }
+        c.close()
+    }
+}
+
+/// How many are ready, a hundred turns long.
+@budget(max_heap_allocs: 0)
+priv fn turns(mut c: Crowd, fd: i32) -> u64 needs { scoot.sys.Sys } {
+    let n: u64 = 0
+    for i in 0..100 {
+        c.awaits_room(fd, 1, i % 2 == 0)
+        c.look()
+        while c.next() is .Some(r) { n += r.how.popcount().to_u64() }
+    }
+    n
+}
+
+test "a turn takes no memory" {
+    provide { scoot.sys.Sys, std.os.Libc } {
+        let c = Crowd.open()?
+        let (ours, theirs) = scoot.sys.pair()?
+        let _ = std.os.Libc.write(theirs, b"x")?
+        // To be read a hundred times, with room each other time.
+        assert c.add(ours, 1) && turns(mut c, ours) == 150
+        for fd in [ours, theirs] { scoot.sys.close(fd) }
+        c.close()
+    }
+}
