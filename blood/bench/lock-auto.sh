@@ -4,7 +4,7 @@
 # again over a locker that died; which bindings work behind the lock. The two
 # must say the same.
 cd "$(dirname "$0")"
-. ./lock-session.sh; there "$1" "$2" "$3"
+. ./lock-session.sh; there "$1" "$2" "$3"; pretended "$1"
 P=$1; W=$(mktemp -d /tmp/blood-session-auto.XXXX)
 play() {
   . ./lock-session.sh

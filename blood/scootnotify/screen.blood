@@ -208,7 +208,7 @@ priv fn Screen.watch(mut s: Screen) {
 pub fn Screen.is_up(s: Screen) -> bool { s.surface != 0 }
 
 /// Whether time stands still for the cards: someone is at them, or away.
-pub fn Screen.holds(s: Screen) -> bool { s.grip.at is .Some(_) || s.sh.away() }
+pub fn Screen.holds(s: Screen) -> bool { s.grip.hovers || s.sh.away() }
 
 /// Takes in what the compositor said.
 pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { scootui.shell.Lost } {
@@ -248,18 +248,18 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
             s.stale = !s.refused
             s.forget_surface()
         }
-        .Pointer { surface, x, y } => {
-            let was = s.grip.at is .Some(_)
+        .Pointer { surface, x, y, moved } => {
+            let was = s.grip.hovers
             if surface != s.surface || surface == 0 { s.grip.leave() } else {
                 let (px, py) = (x.to_f64() / 256.0 - s.moves.room[3].to_f64(), y.to_f64() / 256.0 - s.moves.room[0].to_f64())
-                s.grip.move_to(px, py, s.sh.stamp(), s.moves.active())
+                if moved { s.grip.move_to(px, py, s.sh.stamp(), s.moves.active()) } else { s.grip.came(px, py) }
             }
             s.came_or_went(was)
             if s.grip.drag() is .Some(_) { s.drag(s.grip.drag()) }
             s.point(now)
         }
         .PointerLeft => {
-            let was = s.grip.at is .Some(_)
+            let was = s.grip.hovers
             s.grip.leave()
             s.drag(.None)
             s.came_or_went(was)
@@ -268,7 +268,7 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
         .Button { button, down } => {
             if s.surface == 0 || s.grip.at is .None { return }
             s.point(now)
-            let wish = if down { s.grip.down(button, s.scene.hover, s.sh.pressed(), s.sh.stamp()) } else { s.grip.up(button, s.scene.stack, s.sh.stamp()) }
+            let wish = if down { s.grip.down(button, s.grip.over(s.scene.stack, s.moves, now), s.sh.pressed(), s.sh.stamp()) } else { s.grip.up(button, s.scene.stack, s.sh.stamp()) }
             if !down { s.drag(.None) }
             if wish is .Some(w) {
                 if w is .Click { id, key, serial } { s.queue(.Act { id, key: key.clone(), token: "" }, s.surface, serial) } else { wishes.push(w.clone()) }
@@ -282,12 +282,16 @@ priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wish
 
 pub const EVERYTHING: scootui.draw.geom.Rect = scootui.draw.geom.Rect { x: 0, y: 0, w: 32767, h: 32767 }
 
-/// A deck opens under the pointer.
-priv fn Screen.came_or_went(mut s: Screen, was: bool) { if s.c.deck && was != (s.grip.at is .Some(_)) { s.stale = true } }
+/// A deck opens under the pointer, and the height is kept until it goes.
+priv fn Screen.came_or_went(mut s: Screen, was: bool) {
+    if was == s.grip.hovers { return }
+    s.moves.kept = if was { 0 } else { s.moves.height }
+    if s.c.deck || was && s.moves.height > s.scene.stack.height { s.stale = true }
+}
 
 /// Marks what is under the pointer.
 priv fn Screen.point(mut s: Screen, now: u64) {
-    let hit = s.grip.over(s.scene.stack, s.moves, now)
+    let hit = if s.grip.hovers { s.grip.over(s.scene.stack, s.moves, now) } else { Hit.Nothing }
     if hit == s.scene.hover { return }
     s.touch_up(s.scene.hover)
     s.scene.hover = hit
@@ -322,7 +326,7 @@ priv fn Screen.drag(mut s: Screen, to: Option<(u32, i64)>) {
 /// From the stack to the surface.
 priv fn Screen.lens(s: Screen) -> Lens {
     let l = Lens { scale: s.scale, left: s.moves.room[3], top: s.moves.room[0] }
-    if s.c.corner.edge == .Bottom && s.moves.active() { l.y = std.num.max(l.px(s.place.height) - l.px(s.scene.stack.height + s.moves.room[0] + s.moves.room[2]), 0) }
+    if s.c.corner.edge == .Bottom { l.y = std.num.max(l.px(s.place.height) - l.px(s.scene.stack.height + s.moves.room[0] + s.moves.room[2]), 0) }
     l
 }
 
@@ -418,7 +422,7 @@ priv fn Screen.worn(s: Screen) -> Dress {
     let l = s.closet.look
     Dress {
         em: l.font_size.to_f32(), width: s.c.width.to_i64(), border: s.scene.border, radius: s.scene.radius, visible: s.c.visible, body_lines: s.c.body_lines,
-        relative: s.c.relative, twelve: s.c.twelve_hours, left: s.c.corner.left, deck: s.c.deck && s.grip.at is .None, pill: l.pill, dot: l.mark == .Dot,
+        relative: s.c.relative, twelve: s.c.twelve_hours, left: s.c.corner.left, deck: s.c.deck && !s.grip.hovers, pill: l.pill, dot: l.mark == .Dot,
         track: l.title_spacing.to_f32(), heavy: l.title_weight, map: s.map,
     }
 }
@@ -463,6 +467,7 @@ priv fn Screen.settle(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, 
     let room = s.moves.room
     let height = std.num.max(std.num.max(s.scene.stack.height, s.moves.needs()), 1)
     s.moves.height = height
+    if s.grip.hovers { s.moves.kept = height }
     // The last card leaves at the width it had.
     let width = if empty { s.place.width } else { s.scene.stack.width + room[1] + room[3] }
     let want = Place { width, height: height + room[0] + room[2], margin: s.margins() }
@@ -473,6 +478,7 @@ priv fn Screen.settle(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, 
     if s.surface == 0 {
         s.frost.survey()
         s.surface = s.sh.layer(s.output(), wish)
+        s.sh.recycle(s.surface)
         s.waits = .Some(now + SETTLE * 100)
     } else {
         s.sh.dress(s.surface, wish)
@@ -540,6 +546,8 @@ pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, s
 /// while, and not for good.
 pub fn Screen.cool(mut s: Screen, now: u64) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.spares.air(now)
+    // One wait for both, so that nothing wakes twice.
+    if s.spares.until is .None { s.sh.air(s.surface) }
     let .Some(at) = s.cools else { return }
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { s.cools = .None } else if at == 0 { s.cools = .Some(now + COOLING) } else if now >= at {
         s.cools = .None
@@ -558,6 +566,7 @@ priv fn Screen.forget_surface(mut s: Screen) needs { scootkit.sys.Sys, secret.li
     s.waits = .None
     s.swept = scootui.draw.geom.NONE
     s.grip.leave()
+    s.moves.kept = 0
     s.scene.hover = .Nothing
     s.scene.drag = .None
 }
@@ -633,6 +642,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     if !s.moves.active() {
         s.drop_sprites()
         if s.grip.at is .None { s.spares.put(std.mem.replace(mut s.band, scootui.draw.layer.blank(0, 0))) }
+        s.spares.stay()
     }
 }
 
@@ -740,7 +750,7 @@ priv fn Screen.take_clicks(mut s: Screen, now: u64) {
     let room = s.moves.room
     let st = s.scene.stack
     let down = room[0] + s.moves.shift(st.height)
-    if s.c.deck && s.grip.at is .Some(_) && st.cards.len() > 0 { areas.push(scootui.draw.geom.Rect { x: room[3], y: down, w: st.width, h: st.height }) } else {
+    if s.c.deck && s.grip.hovers && st.cards.len() > 0 { areas.push(scootui.draw.geom.Rect { x: room[3], y: down, w: st.width, h: st.height }) } else {
         for c in st.cards {
             let p = s.moves.pose(c.id, now) ?? AT_REST
             let h = c.rect.h - p.trim
@@ -757,6 +767,9 @@ priv fn Screen.take_clicks(mut s: Screen, now: u64) {
     }
     let whole = scootui.draw.geom.Rect { x: 0, y: 0, w: s.place.width, h: s.place.height }
     for r in mut areas { r = r.meet(whole) }
+    // Between two cards, or past the last of a stack that got shorter, the pointer
+    // stays on it until it is moved.
+    if s.grip.hovers && s.grip.at is .Some((x, y)) { scootui.draw.area.add_pixel(x + room[3], y + room[0], whole, mut areas) }
     if areas == s.taken { return }
     s.sh.takes(s.surface, areas)
     s.taken = move areas

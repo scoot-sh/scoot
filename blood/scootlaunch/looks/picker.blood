@@ -4,10 +4,10 @@
 namespace scootlaunch.looks
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience, Stalled, Idle }
+enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience, Stalled, Idle }
 
 @derive(Copy, Eq)
-priv enum End { Not, Keep, Cancel, Failed }
+enum End { Not, Keep, Cancel, Failed }
 
 priv const PATIENCE: u64 = 2_000_000_000
 /// When to look for the new wallpaper's picture after a look was applied:
@@ -17,7 +17,7 @@ priv const WATCH: u32 = 1
 priv const LEFT: u32 = 272
 priv const NOTCH: i64 = 120
 
-priv struct App {
+struct App {
     m: Model
     p: Painter
     /// What the reader asked for, which lies over every look.
@@ -116,10 +116,10 @@ priv fn run(a: scootlaunch.args.Args, mut server: scootkit.control.Server) -> u8
     app.finish(mut server)
 }
 
-priv fn wish(given: str, l: scootlaunch.look.Look) -> scootui.fonts.Wish { scootui.fonts.Wish { given: given.clone(), file: l.font_file.clone(), family: l.font_family.clone(), weight: l.weight, bold: true } }
+fn wish(given: str, l: scootlaunch.look.Look) -> scootui.fonts.Wish { scootui.fonts.Wish { given: given.clone(), file: l.font_file.clone(), family: l.font_family.clone(), weight: l.weight, bold: true } }
 
 /// It takes the keyboard; `anchor` 13 is the top with both sides, 15 all of it.
-priv fn layer(height: i64, anchor: u32) -> scootui.shell.Layer { scootui.shell.Layer { name: "scootlaunch", layer: 3, anchor, width: 0, height, margin: if anchor == 13 { [GAP, 0, 0, 0] } else { [0; 4] }, keyboard: 1 } }
+fn layer(height: i64, anchor: u32) -> scootui.shell.Layer { scootui.shell.Layer { name: "scootlaunch", layer: 3, anchor, width: 0, height, margin: if anchor == 13 { [GAP, 0, 0, 0] } else { [0; 4] }, keyboard: 1 } }
 
 priv fn App.out(a: App, sh: scootui.shell.Shell) -> Option<u64> {
     let o = a.output ?? (if sh.outputs.len() == 1 { sh.outputs[0].id } else { 0 })
@@ -135,7 +135,7 @@ priv fn App.shape(a: App, sh: scootui.shell.Shell) -> (i64, i64) {
 }
 
 /// Lays it out anew.
-priv fn App.settle(mut a: App, sh: scootui.shell.Shell) {
+fn App.settle(mut a: App, sh: scootui.shell.Shell) {
     if a.free.0 == 0 { return }
     let (wide, high) = a.shape(sh)
     a.place = .Some(Place.new(Room { width: a.free.0 - 2 * GAP, wide, high, most: a.free.1 - 2 * GAP, shown: a.m.shown.len().to_i64(), focus: a.m.focus.to_i64(), walls: a.m.walls().to_i64(), wall: a.m.wall.to_i64() }))
@@ -155,59 +155,69 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: 
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     turn.wake(.Patience, std.sys.Clock.now() + PATIENCE)
     while a.end == .Not {
-        a.show(mut sh, id)?
-        a.tell(sh, id, mut server)
-        sh.flush()?
-        turn.clear()
-        turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
-        turn.on(server.listener, scootkit.turn.IN, .Listen)
-        if server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
-        for i in 0..server.len() { turn.on(server.interest(i).fd, server.interest(i).events, .Client(server.id(i))) }
-        if a.sampler.socket() >= 0 { turn.on(a.sampler.socket(), scootkit.turn.IN, .Sample) }
-        if a.trials.socket() >= 0 { turn.on(a.trials.socket(), scootkit.turn.IN, .Trial) }
-        for (who, at) in [(Source.Repeat, sh.wakes()), (.Sample, if a.sampler.socket() < 0 && !a.sampler.idle() { .Some(0) } else { a.sampler.until() }), (.Trial, a.trials.until()), (.Settle, if a.trials.busy() { .None } else { a.wish.at() }), (.Again, if a.again.len() > 0 { .Some(a.again[0]) } else { .None })] {
-            turn.still(who)
-            if at is .Some(t) { turn.wake(who, t) }
-        }
-        // Once the picker is on screen, so that the first key does not wait.
-        turn.still(.Idle)
-        if sh.owes_keymap() && sh.may(id) { turn.wake(.Idle, std.sys.Clock.now()) }
-        let idle = true
+        a.before(mut sh, id, mut server, mut turn)?
         turn.wait(std.sys.Clock.now())
-        while turn.next() is .Some((who, _)) {
-            idle = false
-            match who {
-                .Wire => sh.read()?
-                .Listen => server.accept()
-                .Client(n) => a.serve(n, sh, id, mut server)
-                .Sample => a.sample()
-                .Trial => a.tried(sh)
-                _ => {}
-            }
+        a.after(mut sh, id, mut server, mut turn)?
+    }
+}
+
+/// Draws, tells those who watch, and says in `turn` what to wait for.
+fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    a.show(mut sh, id)?
+    a.tell(sh, id, mut server)
+    sh.flush()?
+    turn.clear()
+    turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+    turn.on(server.listener, scootkit.turn.IN, .Listen)
+    if server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
+    for i in 0..server.len() { turn.on(server.interest(i).fd, server.interest(i).events, .Client(server.id(i))) }
+    if a.sampler.socket() >= 0 { turn.on(a.sampler.socket(), scootkit.turn.IN, .Sample) }
+    if a.trials.socket() >= 0 { turn.on(a.trials.socket(), scootkit.turn.IN, .Trial) }
+    for (who, at) in [(Source.Repeat, sh.wakes()), (.Sample, if a.sampler.socket() < 0 && !a.sampler.idle() { .Some(0) } else { a.sampler.until() }), (.Trial, a.trials.until()), (.Settle, if a.trials.busy() { .None } else { a.wish.at() }), (.Again, if a.again.len() > 0 { .Some(a.again[0]) } else { .None })] {
+        turn.still(who)
+        if at is .Some(t) { turn.wake(who, t) }
+    }
+    // Once the picker is on screen, so that the first key does not wait.
+    turn.still(.Idle)
+    if sh.owes_keymap() && sh.may(id) { turn.wake(.Idle, std.sys.Clock.now()) }
+}
+
+/// Acts on what came, and on what is due.
+fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: scootkit.control.Server, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    let idle = true
+    while turn.next() is .Some((who, _)) {
+        idle = false
+        match who {
+            .Wire => sh.read()?
+            .Listen => server.accept()
+            .Client(n) => a.serve(n, sh, id, mut server)
+            .Sample => a.sample()
+            .Trial => a.tried(sh)
+            _ => {}
         }
-        server.reap()
-        while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id) }
-        let now = std.sys.Clock.now()
-        while a.end == .Not && turn.due(now) is .Some(who) {
-            match who {
-                .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id) }
-                .Sample => a.sample()
-                .Trial => a.tried(sh)
-                .Settle => if !a.trials.busy() && a.wish.due(now) is .Some(c) {
-                    a.trials.start(c, false, now) catch { No { why } => { a.error = .Some(why) } }
-                    a.changed = true
-                }
-                .Again => {
-                    let _ = a.again.remove(0) ?? 0
-                    a.look_behind(sh)
-                }
-                .Idle => if idle { sh.learn_keymap() }
-                .Patience => if a.free.0 == 0 {
-                    scootlaunch.start.warn("the compositor never configured the picker")
-                    a.end = .Failed
-                }
-                _ => {}
+    }
+    server.reap()
+    while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id) }
+    let now = std.sys.Clock.now()
+    while a.end == .Not && turn.due(now) is .Some(who) {
+        match who {
+            .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id) }
+            .Sample => a.sample()
+            .Trial => a.tried(sh)
+            .Settle => if !a.trials.busy() && a.wish.due(now) is .Some(c) {
+                a.trials.start(c, false, now) catch { No { why } => { a.error = .Some(why) } }
+                a.changed = true
             }
+            .Again => {
+                let _ = a.again.remove(0) ?? 0
+                a.look_behind(sh)
+            }
+            .Idle => if idle { sh.learn_keymap() }
+            .Patience => if a.free.0 == 0 {
+                scootlaunch.start.warn("the compositor never configured the picker")
+                a.end = .Failed
+            }
+            _ => {}
         }
     }
 }
@@ -395,7 +405,7 @@ priv fn App.serve(mut a: App, client: u64, sh: scootui.shell.Shell, id: u32, mut
     if server.find(client) is .Some(i) { server.flush(i); server.settle(i) }
 }
 
-priv fn App.act(mut a: App, ask: Ask, sh: scootui.shell.Shell) needs { std.sys.Clock } fails { No } {
+fn App.act(mut a: App, ask: Ask, sh: scootui.shell.Shell) needs { std.sys.Clock } fails { No } {
     match ask {
         .State | .Watch => return
         .Cancel => { a.end = .Cancel; return }

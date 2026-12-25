@@ -56,6 +56,7 @@ priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.wal
 
 /// Brings every output up to date, as far as each may be drawn on now.
 fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    for v in mut g.covers { v.on.stir(g.shell, now / MILLI) }
     let owed = false
     for i in 0..g.covers.len() {
         if g.covers[i].on.screen is .None { g.fit(i) }
@@ -71,14 +72,13 @@ fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, se
     }
     for i in 0..g.covers.len() {
         let card: Option<view scootui.draw.card.Card> = if holder == g.covers[i].on.output { .Some(g.card) } else { .None }
-        if g.covers[i].on.present(mut g.shell, mut g.kit, g.clock, card, now / MILLI)? is .Some(ms) {
-            let at = now + ms * MILLI
-            // The hint about the layout may go sooner than anything moves.
-            g.turn.wake(.Paint, if g.card.hint != "" { std.num.min(at, g.hint_ends * MILLI) } else { at })
-        }
+        g.covers[i].on.present(mut g.shell, mut g.kit, g.clock, card, now / MILLI)?
         if g.covers[i].on.whole { g.present_ground(i)? }
     }
     if with_card is .Some(i) { g.trim_up(i)? }
+    let next: Option<u64> = .None
+    for v in g.covers { if v.on.wakes(g.shell) is .Some(at) { next = .Some(std.num.min(next ?? at, at)) } }
+    if next is .Some(at) { g.turn.wake(.Paint, at * MILLI) } else { g.turn.still(.Paint) }
     // What the start needed is given back once, when nobody waits for it any more.
     if !g.settled && g.covers.len() > 0 && g.covers.all({ c => c.seen && !c.on.whole }) && !g.trim.corner.stale { g.settled = true; let _ = std.mem.trim_heap() }
 }
@@ -105,7 +105,7 @@ priv fn Greeter.compose(mut g: Greeter, now: u64) {
     g.card.layout = layout.clone()
     if layout != "" && g.card.focused && g.hint_ends == 0 { g.hint_ends = now + HINT_MS }
     g.card.hint = if layout == "" || now >= g.hint_ends { "" } else if g.switch == "" { "Layout: ${layout}" } else { "Layout: ${layout} · ${g.switch} to switch" }
-    if g.card.hint != "" { g.turn.wake(.Paint, g.hint_ends * MILLI) }
+    if g.card.hint != "" { g.turn.wake(.Hint, g.hint_ends * MILLI) } else { g.turn.still(.Hint) }
     // What does not show is not taken from where it lies.
     g.card.echoes = g.flow.field() != .Hidden
     g.card.echo.clear()

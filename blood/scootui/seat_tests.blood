@@ -37,6 +37,8 @@ priv fn news(mut sh: scootui.shell.Shell) -> str needs { std.os.Libc, std.sys.Cl
                     .Key { held, .. } => "${all} ${std.text.from_utf8_lossy(sh.keyboard.typed())}${if held { "+" } else { "" }}"
                     .Focus(id) => "${all} focus:${id}"
                     .Lights => "${all} lights"
+                    .Pointer { surface, x, moved, .. } => "${all} ${if moved { "to" } else { "under" }}:${surface}@${x / 256}"
+                    .PointerLeft => "${all} left"
                     _ => all
                 }
             }
@@ -135,5 +137,33 @@ test "a keymap that waits is read in time by whoever comes first" {
             assert news(mut sh) == " lights" && sh.owes_keymap()
             sh.learn_keymap()
         }
+    }
+}
+
+test "a surface that comes to the pointer is told apart from a hand that moves it there" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Xkb, Names } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let p = Peer { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()) }
+        p.wire.begin(2, 0)
+        p.wire.uint(1)
+        p.wire.text(b"wl_seat")
+        p.wire.uint(10)
+        p.wire.end()
+        p.say(3, 0, [0])
+        let sh = scootui.shell.Shell.new(mine.borrow().raw_fd(), scootui.shell.Wants { pointer: true, touch: true }, Keyboard.none())?
+        // The seat is object 4, its pointer 5, its touch 6.
+        p.say(4, 0, [1])
+        p.say(5, 0, [1, 77, 20 * 256, 0])
+        p.say(5, 5, [])
+        assert news(mut sh) == " under:77@20"
+        p.say(5, 2, [1, 21 * 256, 0])
+        p.say(5, 1, [2, 77])
+        assert news(mut sh) == " to:77@21 left"
+        p.say(4, 0, [5])
+        // A finger is always there on purpose.
+        p.say(6, 0, [3, 9, 77, 0, 30 * 256, 0])
+        assert news(mut sh) == " to:77@30"
     }
 }

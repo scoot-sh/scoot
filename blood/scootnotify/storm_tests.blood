@@ -8,14 +8,14 @@ priv const DAWN: u64 = 5_000_000_000
 priv const MS: u64 = 1_000_000
 
 /// A daemon's screen with a compositor, without a bus.
-priv struct Rig {
-    talk: Talk
-    screen: Screen
-    c: scootui.pretend.Compositor
-    config: Config
+pub struct Rig {
+    pub talk: Talk
+    pub screen: Screen
+    pub c: scootui.pretend.Compositor
+    pub config: Config
     look: str
-    gap: i64 = 12
-    ns: u64 = DAWN
+    pub gap: i64 = 12
+    pub ns: u64 = DAWN
     /// How it was opened last.
     ask: CenterAsk = CenterAsk {}
     touched: bool = false
@@ -24,9 +24,9 @@ priv struct Rig {
     ends: (i32, i32)
 }
 
-priv fn Rig.now(r: Rig) -> Now { Now { at: r.ns / MS, wall: 1_700_000_000_000 + r.ns / MS } }
+pub fn Rig.now(r: Rig) -> Now { Now { at: r.ns / MS, wall: 1_700_000_000_000 + r.ns / MS } }
 
-priv fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+pub fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
     if name == "" { return Look {} }
     let text = scootui.test_looks.at(name)?.notify(scoot_look.Inputs {})
     let .Ready { settings, .. } = scoot_look.Reader.Notifications.settings(std.bytes.of_str(text)) else { return Look {} }
@@ -38,7 +38,7 @@ priv fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asse
     l
 }
 
-priv fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), move talk: Talk, config: Config, ns: u64) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno } {
+pub fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), move talk: Talk, config: Config, ns: u64) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno } {
     c.start()
     let screen = Screen.on(ends.0, config, worn(look)?, scootui.test_fonts.dejavu(), 12)?
     screen.sh.flush() ?? ()
@@ -48,8 +48,9 @@ priv fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), mov
     Rig { talk, screen, c, config: config.clone(), look: look.clone(), ns, ends }
 }
 
-priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     for f in r.c.faces { r.screen.sh.close(f.id) }
+    r.screen.brush.text.close()
     // It watches for a wallpaper as long as it is frosted.
     let _ = r.screen.frost.wear(scootui.frost.Style {})
     r.c.end()
@@ -58,7 +59,7 @@ priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys,
 }
 
 /// What the daemon does each time it wakes, as House.show has it.
-priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } fails { scootui.shell.Lost } {
+pub fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } fails { scootui.shell.Lost } {
     let t = r.now()
     r.talk.s.tick(mut r.talk.c, t)
     r.screen.sh.read()?
@@ -144,7 +145,7 @@ priv fn Rig.some_face(r: Rig, mut t: std.Tape) -> u32 { if r.c.faces.len() == 0 
 priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad } {
     let now = r.now()
     r.touched = true
-    match t.pick(26) {
+    match t.pick(28) {
         0 | 1 | 2 | 3 => { r.talk.s.post(arrival(mut t), mut r.talk.c, now); "a notification" }
         4 => { if t.pick(2) == 0 { r.talk.s.desk.dismiss_all(); r.talk.s.tell(mut r.talk.c, now) }; "dismiss all" }
         5 => {
@@ -179,7 +180,10 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
         14 => { r.c.wheel(t.pick(960).to_i64() - 480); "scroll" }
         15 => {
             if r.c.face("scootnotify-center") is .Some(f) { r.c.focus_on(r.c.faces[f].id) }
+            r.c.hold(if t.pick(5) == 0 { scootui.pretend.SHIFT } else { scootui.pretend.NONE })
             for _ in 0..1 + t.pick(3) { r.c.key([15u32, 28, 103, 108, 105, 106, 111, 57][t.pick(8)]) }
+            if t.pick(8) == 0 { r.c.press(108, true); return "a key held" }
+            r.c.hold(scootui.pretend.NONE)
             "keys"
         }
         16 => { if t.pick(3) == 0 { r.c.focus_on(0) } else { r.c.away(t.pick(2) == 0) }; "away" }
@@ -190,13 +194,19 @@ priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std
         }
         18 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
         19 => {
-            if r.c.outputs.len() > 1 || r.c.outputs.len() == 1 && t.pick(2) == 0 { r.c.pull(t.pick(r.c.outputs.len()), t.pick(2) == 0); "an output goes" } else { r.c.plug_in("two", 900, 600); "an output comes" }
+            if r.c.outputs.len() > 1 || r.c.outputs.len() == 1 && t.pick(2) == 0 { r.c.pull(t.pick(r.c.outputs.len()), t.pick(2) == 0); "an output goes" } else { r.c.plug_more(); "an output comes" }
         }
         20 => {
             let _ = r.screen.pop(Toast { source: "volume", message: SAID[t.pick(4)].clone(), full: if t.pick(2) == 0 { .Some(t.pick(101).to_i64()) } else { .None }, corner: Corner { edge: if t.pick(2) == 0 { .Top } else { .Bottom }, left: t.pick(2) == 0 }, ms: 1 + t.pick(1500) }, r.ns)
             "a toast"
         }
         21 => { scootui.pretend.paper(t.pick(3)) ?? (); "another wallpaper" }
+        26 => { r.talk.s.quiet.choose(t.pick(2) == 0, (now.wall / 1000).to_i64()); r.talk.s.tell(mut r.talk.c, now); "do not disturb, or do" }
+        27 => {
+            if t.pick(4) == 0 { let _ = r.talk.s.desk.clear_all(.None) } else { let _ = r.talk.s.desk.restore(.None, now) }
+            r.talk.s.tell(mut r.talk.c, now)
+            "bring back or forget"
+        }
         22 => { r.screen.reduce(t.pick(3) == 0); "less transparency or more" }
         _ => {
             let bar = Rect { x: 0, y: 0, w: 640, h: 32 }
@@ -225,11 +235,12 @@ priv fn settings_of(mut t: std.Tape) -> Config {
 
 /// Lets everything come to rest, the user's hands off it.
 priv fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } fails { scootui.shell.Lost } {
+    r.c.let_go()
     r.c.button(0x110, false)
     r.c.button(0x111, false)
     r.c.point(0, 0, 0)
     r.c.away(false)
-    if r.c.outputs.len() == 0 { r.c.plug_in("three", 640, 480) }
+    if r.c.outputs.len() == 0 { r.c.plug_more() }
     let still: u64 = 0
     for _ in 0..1500 {
         r.ns += if still == 0 { 16 } else { 100 } * MS
@@ -277,7 +288,7 @@ priv fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.os.Libc, scootk
         why = match (r.c.face(name), f.c.face(name)) {
             (.None, .None) => ""
             (.Some(a), .Some(b)) => {
-                let d = differ(name, r.c.faces[a], f.c.faces[b])
+                let d = scootui.pretend.differ(name, r.c.faces[a], f.c.faces[b])
                 if d != "" {
                     r.c.faces[a].keep("${name}-was")
                     f.c.faces[b].keep("${name}-fresh")
@@ -298,22 +309,7 @@ priv fn Screen.state(s: Screen) -> str {
     "surface ${s.surface}, refused ${s.refused}, stale ${s.stale}, outputs ${s.sh.outputs.len()}, stack ${st.width} by ${st.height}, cards ${st.cards.len()}, hidden ${st.hidden}, deck ${s.c.deck}, pointer ${s.grip.at}, moving ${s.moves.active()}, needs ${s.moves.needs()}, place ${s.place.width} by ${s.place.height}, scale ${s.scale}; center scroll ${s.pane.view.drawer.scroll}, mark ${s.pane.view.drawer.nav.at}, hover ${s.pane.view.drawer.hover}, panel ${s.pane.view.drawer.panel.width} by ${s.pane.view.drawer.panel.height}, most ${s.pane.most}, hold ${s.pane.hold}"
 }
 
-priv fn differ(name: str, a: scootui.pretend.Face, b: scootui.pretend.Face) -> str {
-    if a.wish != b.wish { return "${name} wants to be ${a.wish}, a fresh one ${b.wish}" }
-    if a.width != b.width || a.height != b.height { return "${name} is ${a.width} by ${a.height}, a fresh one ${b.width} by ${b.height}" }
-    if scootui.pretend.same(a.picture, b.picture) { return "" }
-    let (n, first): (u64, Option<u64>) = (0, .None)
-    for i in 0..a.picture.len() / 4 {
-        if std.bytes.load_u32_le(a.picture, i * 4) == std.bytes.load_u32_le(b.picture, i * 4) { continue }
-        n += 1
-        if first is .None { first = .Some(i) }
-    }
-    let at = (first ?? 0).to_i64()
-    "${name} has ${n} other pixels, the first at ${at % a.width}, ${at / a.width} of ${a.width} by ${a.height}"
-}
-
-/// One storm; what went wrong, or "".
-/// The same, where an end of the connection is one more thing that went wrong.
+/// One storm; what went wrong, or "". An end of the connection is one such thing.
 priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno } {
     try { blow(seed, steps, mut tale)? } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", _ => ? }
 }
@@ -354,15 +350,56 @@ test "whatever comes in whatever order, at rest every pixel is a fresh daemon's"
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
         std.r#test.with_temp_dir("storm") { dir =>
             provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
-                for seed in scootui.pretend.seeds([0u64, 6, 10, 41, 62, 89, 96, 141]) {
+                let plays = scootui.pretend.plays([4u64, 7, 42, 198, 438, 477, 874])
+                for seed in plays.seeds {
                     let tale: Vec<str> = []
                     scootui.pretend.says("scootnotify", seed)
                     scootui.pretend.paper(seed % 3)?
-                    let why = storm(seed, 60, mut tale)?
+                    let why = storm(seed, plays.steps, mut tale)?
                     if why != "" {
                         for line in tale { std.sys.Stdio.eprintln(line) }
                         std.r#test.fail_msg("STORM=${seed}: ${why}")
                     }
+                }
+            }
+        }?
+    }
+}
+
+/// `count` cards, none of which goes by itself.
+priv fn Rig.post(mut r: Rig, count: u64) needs { std.sys.Host } {
+    for i in 0..count { r.talk.s.post(Arrival { note: Note { app: "app ${i}", summary: "Number ${i}", body: SAID[2].repeat(3) }, expire: 0 }, mut r.talk.c, r.now()) }
+}
+
+// What random orders seldom come upon.
+test "cards and center take up what an output and the settings leave them" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
+        std.r#test.with_temp_dir("storm") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+                for before in [false, true] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig("", scootui.pretend.Compositor.new(ends.1, 120), ends, talk(), Config {}, DAWN)?
+                    r.post(20)
+                    assert r.rest()? && r.compare()? == ""
+                    r.c.plug_more()
+                    assert r.rest()?
+                    r.c.pull(0, before)
+                    assert r.rest()? && r.c.face("scootnotify") is .Some(_)
+                    r.talk.s.desk.dismiss_all()
+                    r.talk.s.tell(mut r.talk.c, r.now())
+                    let _ = r.screen.open_center(r.ask)
+                    assert r.rest()? && r.compare()? == ""
+                    // As high as there is room.
+                    assert r.screen.pane.view.drawer.panel.height > 500
+                    r.config.margin = .Some(40)
+                    r.screen.follow(r.config, .Some(Look {}), r.gap, r.ns)
+                    assert r.rest()? && r.compare()? == ""
+                    let bell = BellSpot { output: .Some("two"), origin: (0, 0), size: .Some((900, 600)), bar: Rect { x: 0, y: 0, w: 900, h: 32 }, bell: Rect { x: 500, y: 4, w: 24, h: 24 } }
+                    for bells in [[bell].to_vec(), []] {
+                        r.screen.set_bells(bells)
+                        assert r.rest()? && r.compare()? == ""
+                    }
+                    r.close()
                 }
             }
         }?

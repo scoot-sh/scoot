@@ -221,6 +221,14 @@ pub fn memfd(size: u64) -> std.os.Fd needs { Sys, std.os.Libc } fails { std.os.E
     fd
 }
 
+/// Makes a file longer that is only lent here; whether it is.
+pub fn lengthen(file: i32, size: u64) -> bool needs { std.os.Libc } {
+    let fd = std.os.from_raw(file)
+    let done = try { std.os.ftruncate(mut fd, size)?; true } catch { std.os.Errno { .. } => false }
+    let _ = std.os.into_raw(move fd)
+    done
+}
+
 /// Memory shared with the compositor. Only `put` writes to it, and only
 /// inside it.
 @derive(Copy)

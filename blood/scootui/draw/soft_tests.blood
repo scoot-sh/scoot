@@ -44,12 +44,17 @@ test "soft edges, light and letters are what their pixels are one by one" {
     assert prove.flaw(verify.check(seed: 11, trials: 1500) { mut t =>
         let (wide, high) = (1 + t.pick(150).to_i64(), 1 + t.pick(50).to_i64())
         let (a, b) = (blank(wide, high), blank(wide, high))
-        // On nothing, on one color, and on pixels that let some through.
-        let on = t.pick(3)
-        for k in 0..a.pixels.len() / 4 {
+        // On nothing, on one color, on pixels that let some through, and on rows of one
+        // color each, some with a pixel of another, as a card's are.
+        let on = t.pick(4)
+        let shades: [u32; 2] = [0xff20_4060, 0xff21_4060]
+        if on == 3 { for y in 0..high.to_u64() {
+            let (shade, odd) = (shades[t.pick(4) / 3], t.pick(3 * wide.to_u64()))
+            for x in 0..wide.to_u64() { a.pixels.put_u32_le((y * wide.to_u64() + x) * 4, if x == odd { 0xff80_1020 } else { shade }) }
+        } } else { for k in 0..a.pixels.len() / 4 {
             let alpha = t.pick(256).to_u32()
             a.pixels.put_u32_le(k * 4, if on == 0 { 0 } else if on == 1 { 0xff20_4060 } else { alpha << 24 | of(t.pick(256).to_u32(), alpha) << 16 | of(t.pick(256).to_u32(), alpha) << 8 | of(t.pick(256).to_u32(), alpha) })
-        }
+        } }
         b.pixels = a.pixels.clone()
         let color = scootui.draw.geom.rgb(t.pick(256).to_u8(), t.pick(256).to_u8(), t.pick(256).to_u8())
         let ink = Ink { color, alpha: [255u32, 255, 0, 1, 254, t.pick(256).to_u32()][t.pick(6)] }
