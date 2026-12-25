@@ -89,13 +89,11 @@ Rust itself has no shell completions and no man pages.
 
 ## Still shaped like Rust
 
-Against the guide of Blood 0.0.22. By what it would save, most first. Only 3 and 14 are left:
-4, 7, 11, 12, 15 and the rest of 13 are done, in `SHAPES.md`, which also says what of 4 and 12 was
-not worth it.
+Against the guide of Blood 0.0.22. Only 14 is left: 3, 4, 7, 11, 12, 13 and 15 are done, in
+`SHAPES.md`, which also says what of them was not worth it.
 
 | # | Place | What | Better |
 |---|---|---|---|
-| 3 | `scoot/request.blood:25` | One function of 352 lines sends every request on, and 318 places in 43 files take the whole `World` to change | A function for each protocol, and parts that own their state, as `guard` and `motion` do. Then a model needs only its part |
 | 14 | `bench/compositor-plant.sh` and the lists beside it | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
 
 `fixed_gamma` (`scoot/state.blood:266`), a flag from the rim to the core, is gone in `seat`
@@ -110,7 +108,6 @@ looked for by equal lines and by functions of one name with much the same words.
 
 | Function | Lines | |
 |---|---|---|
-| `scoot/request.blood:25` `act` | 416 | row 3 above; the one that matters |
 | `scootctl/request_docs.blood:14` `Verb.doc` | 154 | text, a `match` over the verbs |
 | `scoot-xwm/toy.blood:288` `Toy.serve_one` | 147 | a pretended X server; no test file since `scoot`'s tests use it too |
 | `scootnotify/request.blood:141` `read_request`, `scoot-core/replay.blood:98` `say_world` | 84 | |
@@ -120,32 +117,13 @@ looked for by equal lines and by functions of one name with much the same words.
 
 **Largest files**: `scoot-greet/flow` 808, `scoot-xwm/wm` 745, `scootui/draw/outline` 737,
 `scootnotify/screen` 725, `scootnotify/daemon` 713, `scootbg/help` 665 (text), `scootnotify/pane` 623,
-`scoot-xwm/pick` 583, `scootlock/lock` 570, `scootbar/minimap` 561. Of tests: `scoot/world_tests` 1,018 (the
+`scoot-xwm/pick` 583, `scootbar/minimap` 561, `scootlock/lock` 503. Of tests: `scoot/world_tests` 1,024 (the
 3,757 of `scoot/protocol/ask_tests` are generated). `scoot` is one package of 23,462 lines, more than
-`scootbar` (15,064) and `scootui` (10,306): an edit anywhere checks it all.
-
-**Packages that ask for more than they use**
-
-| Package | Asks for | Uses |
-|---|---|---|
-| `scootpam`, `scootlock-check` | all of `scootlock` and `scootui`, so fonts, pictures and svg stand beside the password | `scootui.line.Pages`, `scootlock.judge`, `.system` and one message. Those want a small package |
-| `scootnotify` | `image` | nothing |
-| 13 packages | much the same list of some 30 C functions, copied from `scootkit` | their own few; what `allow_ffi` needs of it is to be tried |
+`scootbar` (15,141) and `scootui` (10,220): an edit anywhere checks it all.
 
 **Code that exists twice**
 
 | What | Where |
 |---|---|
 | The first trial of a compositor, 3,034 lines with tests, and `spike-ffi` | `spike-compositor`: `sys`, `geometry`, `surface`, `paint`, `server`, `keys` are older copies of `scoot`'s. Both can go, once nobody wants the `pread` comparison of `COMPOSITOR.md` |
-| Messages with descriptors: `Message.aim`, `send`, `receive`, `pair` | `scoot/sys`, `scootkit/sys` |
-| How a picture gets to the screen: `present`, `fit`, `present_part`, `present_ground` | `scootlock/lock:487`, `scoot-greet/present:60` |
-| `Hears`, the screen reader's ear | `scootlock/hears`, `scoot-greet/hears` |
-| `suggest`, "did you mean" | `scoot-ipc/help:11`, `scootkit/words:109` |
-| `linear`, Oklab to light, to the last digit | `scoot-look/color:100`, `scootkit/hue:130`; much of it in `scootui/draw/avatar:122` |
-| `minutes`, reading HH:MM | `scoot-zone/zone:130`, `scootctl/looks/units:39`, `scootnotify/hours:27`, `scoot/wallpaper:159` |
-| `escaped`, text without control characters | `scootlock/cli:125`, `scootnotify/config:335` |
-| `Lines`, a stream cut into lines | `scoot-ipc/lines`, `scootkit/lines` |
-| `connect` to the display | `scootbar/bar:76`, `scootui/shell:180`, `scootkit/display:36` |
-| `machine_id`, and `print` | `scootnotify/daemon:646`, `scoot-portal/main:191`; `scootnotify/main:23`, `scootkit/base:6` |
-| `wear`, a look put on | `scootlaunch/look:67`, `scootui/draw/look:93`, `scootnotify/look:168` |
-| Easing curves | `scootkit/ease`, `scootbg/easing` |
+| Messages with descriptors: how the control bytes are laid out, some 30 lines | `scoot/sys`, `scootkit/sys`. `scoot` looks at each descriptor before it takes it and has tests in which the kernel fails; `scootkit` closes what was not asked for |

@@ -9,6 +9,18 @@ pub const CLOSED: str = "the compositor closed the connection"
 /// The connection cannot go on.
 pub struct Lost { pub why: str }
 
+/// Connects to the compositor the environment names.
+pub fn dial() -> i32 needs { std.sys.Env, std.os.Libc } fails { Lost } {
+    let display = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
+    let path = if display.starts_with("/") { display.clone() } else {
+        let .Some(runtime) = std.sys.Env.var("XDG_RUNTIME_DIR") else { fail Lost { why: "XDG_RUNTIME_DIR is not set" } }
+        "${runtime}/${display}"
+    }
+    try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
+        std.os.Errno { .. } => fail Lost { why: "no Wayland compositor at ${path}" }
+    }
+}
+
 pub struct Wire {
     pub socket: i32
     priv out: Vec<u8>

@@ -12,8 +12,6 @@ priv const SPRING: i64 = 1774742400
 priv const AUTUMN: i64 = 1792886400
 
 test "a time of day is five characters" {
-    assert minutes("00:00") == .Some(0) && minutes("23:59") == .Some(1439) && minutes("07:30") == .Some(450)
-    for bad in ["24:00", "12:60", "7:30", "07:3", "07.30", "ab:cd", "", "07:300", "/0:00", "0::00"] { assert minutes(bad) is .None }
     let out: Vec<u8> = []
     push_minutes(mut out, 450)
     assert out.view_of().eq("07:30")

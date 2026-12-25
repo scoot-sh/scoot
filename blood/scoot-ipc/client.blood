@@ -12,13 +12,16 @@ pub extern service Wire {
 const MSG_NOSIGNAL: i32 = 0x4000
 const MSG_DONTWAIT: i32 = 0x40
 
+/// More than the picture of any screen takes.
+pub const MAX_LINE: u64 = 1 << 30
+
 /// Why there is no answer.
 pub struct Lost { pub why: str, pub late: bool = false }
 
 /// The descriptor is linear: a client that is not closed does not compile.
 pub struct Client {
     priv fd: std.os.Fd
-    priv lines: Lines
+    priv lines: common.lines.Lines
     /// Nothing waits past this moment, on the clock that only goes forward.
     priv deadline: Option<u64>
 }
@@ -31,7 +34,7 @@ pub fn Client.connect(path: [u8], deadline: Option<u64>) -> Client needs { std.o
     if path.len() >= 108 { fail Lost { why: "path must be shorter than SUN_LEN" } }
     let name = try { std.text.from_utf8_slice(path)? } catch { std.Malformed { .. } => fail Lost { why: "the socket's path is not UTF-8" } }
     let fd = try { std.os.unix_connect(name)? } catch { std.os.Errno { code } => fail Lost { why: os_error(code) } }
-    Client { fd, lines: Lines {}, deadline }
+    Client { fd, lines: common.lines.Lines.new(MAX_LINE), deadline }
 }
 
 /// Connects to the socket this process is told of.
@@ -96,7 +99,7 @@ pub fn Client.next_line(mut c: Client) -> Option<Vec<u8>> needs { std.os.Libc, s
     .Some(c.lines.of(at).to_vec())
 }
 
-priv fn Client.await_line(mut c: Client) -> Option<Span> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
+priv fn Client.await_line(mut c: Client) -> Option<common.lines.Span> needs { std.os.Libc, std.sys.Clock } fails { Lost } {
     let ended = false
     loop {
         if c.lines.next() is .Some(whole) { return .Some(whole) }

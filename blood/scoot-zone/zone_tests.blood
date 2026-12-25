@@ -71,12 +71,6 @@ test "another file in its place is another zone, and none leaves it" {
     }
 }
 
-test "times of day" {
-    let of = [("00:00", 0u32), ("23:59", 1439), ("07:05", 425)]
-    for (text, want) in of { assert minutes(text) == .Some(want) }
-    for bad in ["", "24:00", "12:60", "1:00", "12.00", "12:0x", "012:00", "é:00"] { assert minutes(bad) is .None }
-}
-
 test "a time of day comes once a day, however the clock jumps" {
     provide { std.sys.Host } {
         let z = named("EST5EDT,M3.2.0,M11.1.0")

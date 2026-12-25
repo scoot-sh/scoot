@@ -109,3 +109,18 @@ pub fn World.bind(mut w: World, c: u32, registry: u32, name: u32, interface: [u8
         _ => {}
     }
 }
+
+fn World.display_request(mut w: World, c: u32, r: scoot.wl_display.Request) {
+    match r {
+        .Sync { callback } => {
+            // Answered at once: requests are done in order. What follows from
+            // those before comes first, as clients wait for a configure this
+            // way, or to know that none is coming.
+            if w.moved || w.relayout || w.owing { w.settle() }
+            scoot.wl_callback.send_done(mut w.clients[c].out, scoot.wire.To { id: callback, version: 1 }, 0)
+            w.claim(c, callback, .WlCallback, 1, NONE)
+            w.retire(c, callback)
+        }
+        .GetRegistry { registry } => w.announce(c, registry)
+    }
+}

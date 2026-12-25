@@ -1,0 +1,61 @@
+namespace dbus
+
+priv fn called(member: str) -> Vec<u8> { Sent { kind: CALL, from: ":1.7", path: "/a", interface: "a.b", member: member.clone() }.bytes() }
+
+/// Waits for the answer to call 1 alone, and puts off what else comes.
+priv fn Conn.wait_for_one(mut c: Conn) -> bool {
+    while c.next() is .Some(e) {
+        if e.what == .Reply && e.token == 1 { return true }
+        c.later(e)
+    }
+    false
+}
+
+test "calls around the answer that is waited for are all heard, in order" {
+    // `before` calls come before the answer and `after` behind it, in pieces
+    // of any size, the last one cut in two by `again`.
+    for before in 0..4u64 { for after in 0..3u64 { for size in [1u64, 7, 64, 100_000] {
+        let c = signed_in()
+        assert c.request_name("org.x.Y", 4, 1)
+        let wire: Vec<u8> = []
+        let want = ""
+        for i in 0..before + after {
+            if i == before { wire.push_bytes(Sent { kind: RETURN, from: BUS, answers: 2, signature: "u", body: [1, 0, 0, 0] }.bytes()) }
+            wire.push_bytes(called("M${i}"))
+            want.push("call 0 M${i};")
+        }
+        if after == 0 { wire.push_bytes(Sent { kind: RETURN, from: BUS, answers: 2, signature: "u", body: [1, 0, 0, 0] }.bytes()) }
+        let from: u64 = 0
+        let granted = false
+        let heard = ""
+        while from < wire.len() {
+            let to = std.num.min(from + size, wire.len())
+            assert c.feed(wire.view_range(from, to))
+            from = to
+            if !granted {
+                granted = c.wait_for_one()
+                if !granted { continue }
+                c.again()
+            }
+            while c.next() is .Some(e) { heard.push("call ${e.token} ${std.text.from_utf8_lossy(c.text(e.m.member))};") }
+        }
+        assert granted && heard == want
+    } } }
+}
+
+test "no more is put off than one message may hold" {
+    let c = signed_in()
+    c.allow(65_536)
+    let n: u64 = 0
+    for i in 0..2000u64 {
+        assert c.feed(called("Many"))
+        let .Some(e) = c.next() else { break }
+        c.later(e)
+        n = i + 1
+    }
+    assert n == 2000 && c.skipped > 0
+    c.again()
+    let heard: u64 = 0
+    while c.next() is .Some(_) { heard += 1 }
+    assert heard + c.skipped == 2000 && heard > 100
+}

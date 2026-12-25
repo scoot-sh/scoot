@@ -13,6 +13,6 @@ pub fn invalid(what: str, value: str) -> Usage { Usage { why: "invalid ${what}: 
 /// An unknown word, with the one of `candidates` it is probably a typo of.
 /// `topic` is the help that lists them.
 pub fn hinted(kind: str, what: str, candidates: [str], topic: str) -> Usage {
-    let .Some(near) = ipc.suggest(what, candidates) else { return unknown(what) }
+    let .Some(near) = common.words.suggest(what, candidates) else { return unknown(what) }
     Usage { why: "unknown ${kind} `${what}` (did you mean `${near}`? see `${topic}`)" }
 }

@@ -61,3 +61,11 @@ pub fn World.miss_picture(mut w: World, c: u32, id: u32) {
     }
     if whose != 0 { w.fail(c, whose, scoot.xdg_toplevel_icon_v1.ERROR_NO_BUFFER, "its picture is gone before it") }
 }
+
+fn World.icon_manager_request(mut w: World, c: u32, id: u32, r: scoot.xdg_toplevel_icon_manager_v1.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .CreateIcon { id: new } => w.create_icon(c, new)
+        .SetIcon { toplevel, icon } => w.set_icon(c, toplevel.slot, icon)
+    }
+}

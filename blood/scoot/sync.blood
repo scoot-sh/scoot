@@ -254,3 +254,11 @@ fn World.drop_sync(mut w: World, c: u32) {
 }
 
 priv fn World.signal_quietly(mut w: World, c: u32, p: Option<Point>) { if p is .Some(x) { w.signals.push((w.clients[c].timelines[x.timeline].handle, x.value)) } }
+
+fn World.sync_manager_request(mut w: World, c: u32, id: u32, r: scoot.wp_linux_drm_syncobj_manager_v1.Request) {
+    match r {
+        .GetSurface { id: new, surface } => w.get_sync(c, id, new, surface.slot)
+        .ImportTimeline { id: new, fd } => { w.arrival = .Some(Arrival { client: c, manager: id, id: new, fd: scoot.wire.number(fd) }) }
+        .Destroy => w.retire(c, id)
+    }
+}

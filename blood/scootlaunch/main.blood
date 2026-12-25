@@ -10,7 +10,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.En
         words.push(word)
     }
     let ask = args.read(words) catch { args.Wrong { why } => { warn(why); return 2 } }
-    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, ipc.Wire } {
+    provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } {
         scootkit.sys.small_pages()
         match move ask {
             .Help => say(std.bytes.of_str("${help.HELP}\n"))

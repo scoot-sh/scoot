@@ -497,17 +497,16 @@ priv fn startup_of(w: World, x: u32) -> str { if w.x.wm.window(x) is .Some(k) { 
 
 priv fn redeem(mut w: World, x: u32) -> bool needs { Kin } {
     let (now, pid, name) = (w.idle.now, w.x_pid(x), startup_of(w, x))
-    if !name.is_empty() && w.token_named(std.bytes.of_str(name)) is .Some(i) && w.tokens[i].is_fresh(now) {
-        let t = w.tokens[i]
+    if !name.is_empty() && w.tokens.named(std.bytes.of_str(name), now) is .Some(t) {
         // While the command runs only it and its children may use it: then
         // it is known who they are.
         let good = t.pid == 0 || t.ended || descends(pid, t.pid)
-        if good { let _ = w.tokens.try_remove(i); return true }
+        if good { w.tokens.spend(t); return true }
         if pid != 0 && !w.x.refusals.any({ r => r.x == x && r.pid == t.pid }) { w.x.refusals.push(Refusal { x, pid: t.pid, at: now, turns: w.x.turns }) }
     }
     if pid == 0 { return false }
-    let .Some(i) = w.tokens.find_index({ t => t.pid == pid && !t.ended && t.is_fresh(now) }) else { return false }
-    let _ = w.tokens.try_remove(i)
+    let .Some(t) = w.tokens.of_command(pid, now) else { return false }
+    w.tokens.spend(t)
     true
 }
 
@@ -525,15 +524,30 @@ priv fn descends(pid: i32, above: i32) -> bool needs { Kin } {
 /// A command we started has ended. Whoever asked with its token before, and
 /// was refused for not being its child, may have been left behind by it.
 pub fn World.child_ended(mut w: World, pid: i32) {
-    let .Some(i) = w.tokens.find_index({ t => t.pid == pid && !t.ended }) else { return }
-    w.tokens[i].ended = true
+    let .Some(t) = w.tokens.ended(pid) else { return }
     let now = w.idle.now
     let .Some(r) = w.x.refusals.find_index({ r => r.pid == pid }) else { return }
     let first = w.x.refusals[r]
     w.x.refusals.retain { r => r.pid != pid }
     if w.guard.is_shut() { return }
     // The first to ask settles it, whether or not that still counts.
-    let good = w.tokens[i].is_fresh(now) && first.turns == w.x.turns && now <= first.at + GRACE
-    let _ = w.tokens.try_remove(i)
+    let good = t.is_fresh(now) && first.turns == w.x.turns && now <= first.at + GRACE
+    w.tokens.spend(t)
     if good && w.window_of_x(first.x) is .Some(k) { w.bring_forward(k) }
+}
+
+fn World.x_shell_request(mut w: World, c: u32, id: u32, r: scoot.xwayland_shell_v1.Request) {
+    match r {
+        .GetXwaylandSurface { id: new, surface } => w.get_x_surface(c, id, new, surface.slot)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+/// An X client may ask for every key. It is not told that it has them,
+/// for it has not.
+fn World.x_grab_manager_request(mut w: World, c: u32, id: u32, r: scoot.zwp_xwayland_keyboard_grab_manager_v1.Request) {
+    match r {
+        .GrabKeyboard { id: new, .. } => w.claim(c, new, .ZwpXwaylandKeyboardGrabV1, 1, NONE)
+        .Destroy => w.retire(c, id)
+    }
 }

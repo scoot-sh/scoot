@@ -760,6 +760,12 @@ test "a fractional scale is told in 120ths, and rounded up for the rest" {
     // 400 / 1.25 is 320, 300 / 1.75 is 171.4: up for windows, down for clients.
     e.w.set_scale(1, 210)
     assert e.w.logical(0).h == 172 && e.w.rounded(0).h == 171
+    // Once it is gone, the window may ask for another.
+    scoot.ask.wp_fractional_scale_v1_destroy(mut e.g.out, f)
+    assert e.go() == ""
+    let again = e.g.fresh()
+    scoot.ask.wp_fractional_scale_manager_v1_get_fractional_scale(mut e.g.out, FRACTIONS, again, e.s)
+    assert e.go() == "" && !e.w.clients[e.g.c].failed && e.g.heard.contains((again, 0, 210))
 }
 
 test "a dialog cannot be its own grandparent" {

@@ -262,7 +262,7 @@ priv fn seat_fault(w: World) -> str {
         } }
         for x in k.chiefs { for h in x.heads { if h.id != 0 && !(k.table.get(h.id).kind is .ZwlrOutputHeadV1) { return "an output's head that is gone" } } }
     }
-    if w.tokens.len() > MAX_TOKENS { return "too many tokens" }
+    if w.tokens.count() > 64 { return "too many tokens" }
     for p in w.picks { if p != (Pick {}) && !w.has_source(p) { return "a clipboard nobody can read" } }
     if w.seat.drag is .Some(d) {
         if d.client != NONE && !w.clients[d.client].live { return "a drag of nobody" }

@@ -36,19 +36,6 @@ test "the socket is the one named, or the usual one, and an empty name is none" 
     assert resolved(.None, .None) == "none" && resolved(.Some(""), .Some("")) == "none"
 }
 
-priv fn guess(word: str) -> str { suggest(word, ["windows", "window", "outputs", "key"]) ?? "none" }
-
-test "a near word is guessed, a far one is not" {
-    assert guess("windws") == "windows" && guess("outptus") == "outputs" && guess("kez") == "key"
-    // The first of the nearest, and never the word itself.
-    assert guess("windowz") == "windows" && guess("window") == "windows"
-    assert guess("zebra") == "none" && guess("") == "none" && guess("k") == "none" && guess("wndsoutp") == "none"
-    // One letter for another is no guess.
-    assert suggest("a", ["b"]) is .None
-    // Characters, not bytes.
-    assert (suggest("éé", ["éa"]) ?? "none") == "éa"
-}
-
 test "toast places are known by both spellings" {
     assert ToastPosition.parse("top_left") is .Some(.TopLeft) && ToastPosition.parse("bottom-right") is .Some(.BottomRight) && ToastPosition.parse("middle") is .None
 }
