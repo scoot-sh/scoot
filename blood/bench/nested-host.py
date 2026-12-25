@@ -219,6 +219,8 @@ def gestures(version):
 
 
 if __name__ == '__main__':
+    unknown = [n for n in NAMES if n not in HOSTS and n not in [f'gestures {v}' for v in (3, 2, 1, 0)]]
+    if unknown: sys.exit(f'no scene {unknown}: proves nothing')
     bad = 0
     for v in (3, 2, 1, 0):
         if not NAMES or f'gestures {v}' in NAMES: signal.alarm(90); bad += gestures(v)

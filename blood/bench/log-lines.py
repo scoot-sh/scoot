@@ -61,4 +61,7 @@ for case in (up, no_xwayland, switcher, host_lost, host_silent, minimap):
         finally: r.end()
     ok = said[0] == said[1] and said[0].startswith('says it'); bad += not ok
     print(f'{"ok " if ok else "BAD"} {case.__name__}: {said[1]}' + ('' if ok else f'\n    Rust: {said[0]}'), flush=True)
+    # Without a compositor the rest is only waiting.
+    if case is up and not said[0].startswith('says it'): sys.exit(75)
+    if case is up and not ok: sys.exit(1)
 sys.exit(bad > 0)

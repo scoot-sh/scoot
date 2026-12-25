@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# numbers-test.sh: what outside-numbers.py tells and what it lets through, on made-up code.
+# numbers-test.sh: what outside-numbers.py tells and what it lets through, on made-up code. NUMBERS: another one.
 set -u
 cd "$(dirname "$0")"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
-mkdir -p "$T/bench" "$T/scoot-xwm"; cp outside-numbers.py "$T/bench/"; git -C "$T" init -q
+mkdir -p "$T/bench" "$T/scoot-xwm"; cp "${NUMBERS:-outside-numbers.py}" "$T/bench/outside-numbers.py"; git -C "$T" init -q
 for p in scoot scoot-dbus scoot-gl scoot-cursor scoot-core scoot-ipc scoot-look scoot-common scootkit; do mkdir "$T/$p"; done
 # told NAME WANT CODE: WANT is what is said of it, rule by rule.
 told() {

@@ -6,6 +6,7 @@
 set -u
 BLOOD=$1 RUST=$2 DIR=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/verdict.sh"; there "$BLOOD" "$RUST"
 rm -rf "$DIR"; mkdir -p "$DIR/build/scoot/protocol"
 # The probe speaks with the compositor's own generated code.
 top=$(realpath "$HERE/.."); cp "$top"/scoot/{wire,sys}.blood "$HERE/compositor-probe/probe.blood" "$DIR/build/scoot/"
@@ -13,7 +14,7 @@ cp "$top"/scoot/protocol/*.blood "$DIR/build/scoot/protocol/"; cp -r "$top"/scoo
 mv "$DIR/build/scoot/protocol/ask_tests.blood" "$DIR/build/scoot/protocol/ask.blood"
 echo 'Workspace { members: ["scoot", "scootkit", "scoot-common"] }' > "$DIR/build/workspace.blood"
 sed -e 's/entry: "scoot.main"/entry: "scoot.probe.main"/' -e 's|^    deps: .*|    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }]|' -e '/test_deps: \[/d' "$top/scoot/package.blood" > "$DIR/build/scoot/package.blood"
-(cd "$DIR/build/scoot" && blood pkg lock > /dev/null && blood build scoot.probe.main -o "$DIR/probe") > "$DIR/build.log" 2>&1
+(cd "$DIR/build/scoot" && unset BLOOD_DB && blood pkg lock > /dev/null && blood build scoot.probe.main -o "$DIR/probe") > "$DIR/build.log" 2>&1
 [ -x "$DIR/probe" ] || { tail -30 "$DIR/build.log"; echo "the probe did not build"; exit 1; }
 
 shoot() { # who, binary
@@ -52,19 +53,20 @@ shoot() { # who, binary
 }
 shoot rust "$RUST"; shoot again "$RUST"; shoot blood "$BLOOD"
 
-printf '%-16s %10s %10s  %s\n' scene rust/rust rust/blood "events, windows"
+quiet=0
 for f in "$DIR"/rust/*.png; do
     n=$(basename "$f" .png)
-    a=$(magick compare -metric AE "$f" "$DIR/again/$n.png" null: 2>&1 | cut -d' ' -f1)
-    b=$(magick compare -metric AE "$f" "$DIR/blood/$n.png" null: 2>&1 | cut -d' ' -f1)
     said=""
     # Nothing heard is a scene that never ran, not one that agrees.
-    for who in rust again blood; do [ -s "$DIR/$who/$n.events" ] || said="$said NOTHING HEARD ($who)"; done
+    for who in rust again blood; do [ -s "$DIR/$who/$n.events" ] || { said="$said NOTHING HEARD ($who)"; quiet=1; }; done
     # Events as sets of different lines: how often a size is told, and in
     # which order surfaces enter, no two compositors share.
     for who in rust again blood; do sort -u "$DIR/$who/$n.events" > "$DIR/$who/$n.set"; done
     cmp -s "$DIR/rust/$n.set" "$DIR/again/$n.set" || said="$said (events differ from Rust to Rust)"
     said="$said $(comm -23 "$DIR/rust/$n.set" "$DIR/blood/$n.set" | wc -l) only Rust, $(comm -13 "$DIR/rust/$n.set" "$DIR/blood/$n.set" | wc -l) only Blood,"
-    cmp -s "$DIR/rust/$n.windows" "$DIR/blood/$n.windows" && said="$said same" || said="$said DIFFERENT"
-    printf '%-16s %10s %10s  %s\n' "$n" "$a" "$b" "$said"
+    printf '%-16s %s\n' "$n" "$said"
 done
+[ $quiet = 0 ] || exit 1
+# Rust shows the wrong part of a buffer that is both turned and viewed (RUST-BUGS.md, S31), and the
+# two round otherwise what is turned and stretched.
+NEAR=3 alike "$DIR" 18 '(\.events|\.set|\.err)$|^viewed-.*\.png$'

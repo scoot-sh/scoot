@@ -3,10 +3,11 @@
 # Blood one: every look below, taken up while windows are open, at every
 # scale, pixel by pixel. Also what each says of the change.
 #   frames.sh BLOOD_SCOOT RUST_SCOOT DIR [OTHER_BLOOD_RUN]
-# QUICK=1 leaves out the second Rust run. RENDERER=gpu adds that to the config of the Blood one.
+# QUICK=1 leaves out the second Rust run. SCALES: not all four. RENDERER=gpu adds that to the config of the Blood one.
 set -u
 blood=$1 rust=$2 dir=$3
-msg=$rust
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$blood" "$rust"
+msg=$rust scales=${SCALES:-1 1.25 1.5 2}
 rm -rf "$dir"; mkdir -p "$dir"
 looks=(
     'corner_radius = 12'
@@ -54,7 +55,7 @@ play() { # who, binary, more config
         i=$((i + 1)); n=$(printf %02d $i)
         printf '%b[appearance]\n%b\n' "$3" "$look" > "$XDG_CONFIG_HOME/scoot/config.toml"
         "$msg" msg reload > "$dir/$1/$n.said" 2>&1
-        for scale in 1 1.25 1.5 2; do
+        for scale in $scales; do
             "$msg" msg output-scale 1 $scale > /dev/null; still
             "$msg" msg screenshot --no-cursor --out "$dir/$1/$n-$scale.png" > /dev/null 2>&1
             # And with a tiled window in focus.
@@ -76,15 +77,5 @@ play() { # who, binary, more config
 }
 play rust "$rust" ''; [ -n "${QUICK:-}" ] || play again "$rust" ''
 play blood "$blood" "$([ "${RENDERER:-}" = gpu ] && printf '[renderer]\\nbackend = "gpu"\\n')"
-where() { magick "$1" "$2" -compose difference -composite -alpha off -format '%[fx:round(255*maxima)] %@' info: 2> /dev/null; }
-pixels() { compare -metric AE "$1" "$2" null: 2>&1 | awk '{print $1}'; }
-same=0 other=0 shaky=0
-for f in "$dir"/rust/*.png; do
-    n=$(basename "$f")
-    [ -z "${QUICK:-}" ] && [ "$(pixels "$f" "$dir/again/$n")" != 0 ] && { shaky=$((shaky + 1)); echo "rust differs from itself: $n"; }
-    d=$(pixels "$f" "$dir/blood/$n")
-    if [ "$d" = 0 ]; then same=$((same + 1)); else other=$((other + 1)); echo "$n: $d pixels, largest $(where "$f" "$dir/blood/$n")"; fi
-done
-echo "pictures: $same the same, $other different; Rust differs from itself in $shaky"
-for f in "$dir"/rust/*.said; do n=$(basename "$f"); diff -q "$f" "$dir/blood/$n" > /dev/null || { echo "says otherwise: $n"; diff "$f" "$dir/blood/$n" | head -6; }; done
 cat "$dir"/*/state | tr '\n' ' '
+alike "$dir" $((40 * $(wc -w <<< "$scales"))) '^log$'

@@ -183,12 +183,16 @@ def font(folder):
 SCENES = dict(font=font, lacks=lacks, fractions=fractions, closed=closed, burst=burst, bare=bare, dropped=dropped, told=told, keyboard=keyboard)
 if len(sys.argv) < 3: sys.exit(__doc__)
 rust, blood = map(os.path.realpath, sys.argv[1:3])
+bad = 0
 for name in sys.argv[3:] or SCENES:
     said = []
     for folder in (rust, blood):
         try: said.append(SCENES[name](folder))
-        except Exception as e: said.append(["%s: %s" % (type(e).__name__, e)])
+        except Exception as e: said.append(["%s: %s" % (type(e).__name__, e)]); bad += 1  # Two that fail alike are not the same.
     print("== %s: %s" % (name, "same" if said[0] == said[1] else "differs"), flush=True)
+    bad += said[0] != said[1]
+    if any(l.endswith(": {}") for l in said[0]): bad += 1; print("WRONG: Rust's answers nothing at all: proves nothing")
     if said[0] == said[1]: print("\n".join("   " + l for l in said[0]), flush=True)
     else:
         for who, lines in zip(("Rust ", "Blood"), said): print("\n".join(who + " | " + l for l in lines), flush=True)
+sys.exit(bad > 0)

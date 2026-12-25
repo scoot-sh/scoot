@@ -12,7 +12,7 @@ priv fn ask(who: str) -> Heard needs { std.sys.Fs } {
     match script[0..1] {
         "t" => {
             show_now(who)
-            .Took { of: ipc.Reloaded { applied: ["ring"], refused: [], shadowed: ["gap", "gap"], fade: .Some(ipc.LookFade { duration_ms: 9, easing: "linear" }) } }
+            .Took { of: ipc.Reloaded { applied: ["ring"], refused: [], shadowed: ["ring", "gap", "ring"], fade: .Some(ipc.LookFade { duration_ms: 9, easing: "linear" }) } }
         }
         "p" => {
             show_now(who)
@@ -93,6 +93,10 @@ test "all go to the new look or all go back, whatever anyone answers" {
                     assert scoot_look.read_record("/s") is .Present { record } && record == next_look()
                     assert link == "/r/abyss"
                     assert pending == trial
+                    // Who has it is said, and who was not there.
+                    let (told, missed): (Vec<str>, Vec<str>) = ([], [])
+                    for (who, letter) in [("compositor", c.clone()), ("bar 1", one.clone()), ("bar 2", two.clone())] { if letter == "t" { told.push(who.clone()) } else { missed.push(if who == "compositor" { "compositor: none" } else { "${who}: nothing listens: skipped" }) } }
+                    assert r.reloaded == told && r.skipped == missed
                     for (who, letter) in [("c", c.clone()), ("1", one.clone()), ("2", two.clone())] { if letter == "t" { assert text_of("/${who}-shows") == "/r/abyss" } }
                     // The fade goes from the compositor to the bars.
                     assert (text_of("/faded") == "yes") == (c == "t")
@@ -158,6 +162,20 @@ test "a look is taken away from all, or stays with all" {
             assert went == (takes(c) && takes(one))
             assert (std.sys.Fs.read_link("/s/look") ?? "none") == (if went { "none" } else { "/r/linen" })
             for (who, letter) in [("c", c.clone()), ("1", one.clone())] { if letter != "n" { assert text_of("/${who}-shows") == (if went { "none" } else { "/r/linen" }) } }
+        }
+    } }
+}
+
+test "a trial with no look before it ends, and who did not follow is told" {
+    for c in ["t", "n", "r", "u"] { for one in ["t", "n", "r", "u"] {
+        provide { std.sim.SimDisk(), std.sys.SimFs, Played } {
+            start(true)?
+            for (who, letter) in [("c", c.clone()), ("1", one.clone()), ("2", "t")] { put_text("/${who}", letter) }
+            let said = try { drop_look("/s", everyone())?; "" } catch { scootctl.Failed { why } => why }
+            let kept: Vec<str> = []
+            for (who, letter) in [("compositor", c.clone()), ("bar 1", one.clone())] { if !takes(letter) { kept.push("${who}: ${if letter == "r" { "no" } else { "silent" }}") } }
+            assert said == (if kept.len() == 0 { "" } else { "the choice cleared but some apps kept the old layer: ${std.text.join(kept, "; ")}" })
+            assert (std.sys.Fs.read_link("/s/look") ?? "none") == "none" && text_of("/asked") == "c12"
         }
     } }
 }

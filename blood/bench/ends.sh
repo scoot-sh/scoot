@@ -4,6 +4,7 @@
 # leaves, the processes it leaves, and whether what it said it did is on disk.
 # Each runs in a headless scoot and on a bus of its own.
 set -u; . "$(dirname "$(realpath "$0")")/notify-session.sh"
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there {"$1","$2"}/scoot{bar,bg,notify,launch}
 RUST=$(realpath $1) BLOOD=$(realpath $2); OUT=$(mktemp -d /tmp/blood-ends.XXXXXX)
 session 640 360 1; bus; D=
 magick -size 64x36 xc:red $HOME/red.png; magick -size 64x36 xc:blue $HOME/blue.png
@@ -37,7 +38,9 @@ bad=0
 for who in ${WHO:-scootbg scootbar scootnotify scootlaunch}; do
   for c in "TERM -" "INT -" "HUP -" "HUP HUP" "INT INT" "TERM+HUP+INT -"; do
     set -- $c; s=$(echo $1 | tr + ' ')
-    one $who "$s" $2 $RUST > $OUT/rust 2>&1; one $who "$s" $2 $BLOOD > $OUT/blood 2>&1
+    one $who "$s" $2 $RUST > $OUT/rust 2>&1
+    ! grep -qE "it never answered|it was not alive" $OUT/rust || { echo "Rust's $who did not start: proves nothing"; kill $BP; close; exit 75; }
+    one $who "$s" $2 $BLOOD > $OUT/blood 2>&1
     if cmp -s $OUT/rust $OUT/blood; then echo "same    $who $c: "$(cat $OUT/rust); else echo "DIFFERS $who $c: Rust: "$(cat $OUT/rust)" | Blood: "$(cat $OUT/blood); bad=$((bad+1)); fi
   done
 done

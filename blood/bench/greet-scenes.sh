@@ -100,8 +100,8 @@ walk() { $EARS walk "$(sed -n "s/^app //p" $T/heard)" 114 | sort -k2,2n -s > $D/
 steady() { awk 'function flush() { if (hint != "" && hint != told) print hint; if (hint != "") told = hint; hint = "" }
   /^-- end/ { exit } /^-- / { flush(); next } /accessible-description/ { hint = $0; next } { print } END { flush() }' $T/heard; }
 # The bus goes last: which half of the link a login screen misses first is a matter of luck.
-unlisten() { kill $EP; wait $EP $HP 2> /dev/null; }
-heard() { begin 1280 1200; many; entry sway Sway; printf '[power]\nsuspend-command = ["/bin/false"]\nreboot-command = ["/bin/true"]\n' >> $T/etc/greet.toml; listens; pam "$P1"; greetd; start; walk rest
+unlisten() { kill $EP; wait $EP 2> /dev/null; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 $HP 2> /dev/null || break; sleep .1; done; kill $HP 2> /dev/null; wait $HP 2> /dev/null; }
+heard() { begin 1280 1200; many; entry sway Sway; printf '[power]\nsuspend-command = ["/bin/false"]\nreboot-command = ["/bin/true"]\n' >> $T/etc/greet.toml; listens; pam "$P1"; greetd; start; kill -0 $L 2> /dev/null || { echo "NOTHING RUNS"; finish; unlisten; return; }; walk rest
   for step in shift+Tab Return Down e Escape Tab "say hush" BackSpace Home ctrl+a "say no" Return Caps_Lock Caps_Lock Tab Return Down Return Tab Return Tab "wait" Return shift+Tab Escape Escape "say bob" Return; do mark "$step"; case $step in say*) say "${step#say }";; wait) sleep .5;; *) key $step;; esac; hush; done; walk late; sleep 1.5; say hush-1; hush; mark end; key Return; ended; steady | sed "s/^/heard: /"; finish; unlisten; }
 reads() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/bin/sh", "-c", "echo reader is up in $PWD, greetd ${GREETD_SOCK-not told}; exec sleep 60.%s"]\n' $$ >> $T/etc/greet.toml; pam "$P1"; greetd; start; chord() { m key super+alt+s > /dev/null; sleep .4; }; chord; chord; say s; pgrep -c -f "^sleep 60.$$"; say -1; key Escape; say ann; key Return; sleep .3; say hush-1; key Return; finish; sleep .2; pgrep -c -f "^sleep 60.$$"; }
 noreader() { begin; printf '[screen-reader]\nstart = true\ncommand = ["/no/such/reader"]\n' >> $T/etc/greet.toml; pam "$P1"; greetd; start; m key super+alt+s > /dev/null; sleep .3; say hush-1; key Return; finish; }
@@ -173,7 +173,7 @@ memory() { begin; pam "secret\tPassword:\tmy-hush-4711\nhold\n"; greetd; start; 
 storm() { begin 1280 800 2; perl $HERE/greet-storm.pl $SEED $T; greetd; start
   while read -r deed; do kill -0 $L 2> /dev/null || break; if [ "$deed" = restart ]; then kill $G; wait $G 2> /dev/null; rm -f $GREETD_SOCK; sleep .2; greetd; else m $deed > /dev/null 2>&1; fi; sleep .04; done < $T/deeds
   m output-power all on > /dev/null; sleep .3
-  if kill -0 $L 2> /dev/null; then echo "up to the end"; timeout 5 $M msg windows | grep -c '"id"' | sed 's/^/windows /'; kill $L; wait $L 2> /dev/null; echo "ended $?"; else wait $L; echo "left $?"; fi; grep -i "crash\|backtrace\|panic" $T/log && echo CRASHED; grep -c hush $T/log | sed 's/^/secrets /'; cut -c1-300 $T/log; L=; close; kill $G; }
+  if kill -0 $L 2> /dev/null; then echo "up to the end"; timeout 5 $M msg windows | grep -c '"id"' | sed 's/^/windows /'; kill $L; wait $L 2> /dev/null; echo "ended $?"; else wait $L; s=$?; echo "left $s"; [ $s != 0 ] || grep -q start_session $T/asked || echo "GONE without a session"; fi; grep -i "crash\|backtrace\|panic" $T/log && echo CRASHED; grep -c hush $T/log | sed 's/^/secrets /'; cut -c1-300 $T/log; L=; close; kill $G; }
 
 # Names that FONT has no letters for, with WIDE, a font that has, in a usual folder.
 wide() { begin; mkdir -p $T/data/fonts; ln -s $WIDE $T/data/fonts/; printf 'root:x:0:0::/root:/bin/sh\nann:x:1000:100:漢字,,,:/people/ann:/bin/sh\nbob:x:1001:100:かな,,,:/people/bob:/bin/sh\n' > $T/root/etc/passwd

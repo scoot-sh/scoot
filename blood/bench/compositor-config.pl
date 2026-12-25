@@ -125,8 +125,9 @@ sub try_one {
 open(my $f, '<:raw', $cases) or die; local $/; my @cases = split /^==\n/m, <$f>; $/ = "\n";
 try_one($_, 1) for @cases;
 print "$n files: $taken taken, $shown handed over, $wrong wrong\n";
+my ($all, $good) = ($n, $taken);
 if ($damaged) {
-    ($n, $wrong, $taken) = (0, 0, 0);
+    ($n, $taken) = (0, 0);
     my @lines = map { split /^/m } @cases;
     for (1 .. $damaged) {
         my $text = $cases[rand @cases];
@@ -147,4 +148,6 @@ if ($damaged) {
     print "$n damaged files (seed $seed): $taken taken, $wrong wrong\n";
 }
 for my $i (0, 1) { print +('first', 'second')[$i], kill(0, $side[$i]{pid}) ? " is up\n" : " is DEAD\n" }
+$wrong++ if !kill(0, $side[1]{pid});
+if (!$wrong && (!$good || $good == $all || !$shown || !kill(0, $side[0]{pid}))) { print "not some taken and some refused, or nothing handed over: proves nothing\n"; exit 75 }
 exit($wrong > 0);

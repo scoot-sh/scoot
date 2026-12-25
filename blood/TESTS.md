@@ -75,7 +75,7 @@ tests were written for them, and the best are planted for good in `bench/planted
 
 | Package | Compile | Lived at first | Seen now | Left, and why |
 |---|---|---|---|---|
-| `scootctl` | 39 | 22 | 13 | 1 no longer compiles now that a test reaches it. 8 in commands that print or start programs (`auto` off, `capture`, `toolkit`, `export`, `pick`, `watch`): no test of the package sees them |
+| `scootctl` | 39 | 22 | 21 | 1 no longer compiles now that a test reaches it |
 | `scoot-protocols` | 40 | 15 | 12 | the exit code of `main`; 2 make no difference |
 | `scoot-portal` | 40 | 14 | 10 | 2 in `main`'s arguments, the warning of `serve`, a flag of the bus's timer |
 | `scoot-secret` | 40 | 14 | 10 | 2 were in a line that did nothing, now gone; a limit; 1 makes no difference |
@@ -89,6 +89,30 @@ tests were written for them, and the best are planted for good in `bench/planted
 
 "Makes no difference" is what reading the code says, not a proof. The generator of `scoot-protocols` is held against what is
 checked in, so a file in `scoot/protocol/` that was edited by hand, or not made anew, fails its test too.
+
+`scootctl` was by far the worst, so it was drawn from again, each time with new changes and after tests were written for what
+had lived before. Each draw was judged before anything was written for it, so the last is the measure.
+
+| Draw | Compile | Lived |
+|---|---|---|
+| first | 39 | 22 |
+| second, with tests of whole commands | 38 | 14 |
+| third | 39 | 15 |
+| fourth | 40 | 9 |
+
+## Whole commands of `scoot look`
+
+`scootctl/looks/said/*.txt` has them word for word, one scene in each file, and `House.play` in `house_tests.blood` plays it
+in a house of its own: folders, a `PATH`, a bus that answers nobody.
+
+| A line begins with | It |
+|---|---|
+| `$ ` | is a command. What it prints follows, errors after `! `, and `= 1` if it ends so |
+| `% NAME ` | puts a program on the `PATH`, in the words of a shell. It writes down how it was called in the file `told` |
+| `< ` | is for the shell, in the house: to put a file there, or show one |
+| `? ` | shows a file and empties it |
+
+`@/` is the house. When the words change on purpose, the failure prints how each step reads now: read it, then put it in the file.
 
 ## What tests share
 

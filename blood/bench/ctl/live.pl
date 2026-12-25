@@ -16,7 +16,7 @@ use Time::HiRes qw(time sleep);
 
 my $quick = @ARGV && $ARGV[0] eq '--quick' && shift @ARGV;
 my ($rust, $blood, $foot) = @ARGV;
-my $dir = tempdir('/tmp/blood-ctl/live.XXXXXX', CLEANUP => 1);
+my $dir = tempdir('/tmp/blood-ctl-live.XXXXXX', CLEANUP => 1);
 chmod 0700, $dir;
 my %env = (HOME => $dir, XDG_RUNTIME_DIR => $dir, PATH => '/none', SCOOT_SOCKET => "$dir/s");
 open(my $f, '>', "$dir/config.toml") or die;
@@ -260,4 +260,5 @@ for my $line ('version', 'subscribe lock', 'lock --wait') {
     my ($r, $n) = map { run($_, split / /, $line) } $rust, $blood;
     $wrong++, print "WRONG with no compositor: $line\n  $r->{code} $r->{err}  $n->{code} $n->{err}" if "$r->{code}$r->{out}$r->{err}" ne "$n->{code}$n->{out}$n->{err}";
 }
+if (!$wrong && !$events) { print "nobody heard anything: proves nothing\n"; exit 75 }
 exit($wrong ? 1 : 0);
