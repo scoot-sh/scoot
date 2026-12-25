@@ -80,7 +80,7 @@ test "every request is read when it is right, and only then" {
 }
 
 test "no bytes make a reader fall over" {
-    verify.property(seed: 31, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 3000) { mut t =>
         let all = kinds()
         let kind = all[t.pick(all.len())]
         let body: Vec<u8> = []
@@ -88,7 +88,7 @@ test "no bytes make a reader fall over" {
         for _ in 0..t.pick(4) { body.push_byte(t.pick(256).to_u8()) }
         let _ = scoot.ask.taken(kind, t.pick(24).to_u32(), 9, body, table([all[t.pick(all.len())], all[t.pick(all.len())], kind]), [])
         true
-    }
+    }) == ""
 }
 
 priv fn read(xs: [u8]) -> Option<Span> {

@@ -20,7 +20,7 @@ test "the hours follow each other through a day" {
 }
 
 test "the next hour is the first moment another one holds, also when clocks change" {
-    verify.property(seed: 21, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 600) { mut t =>
         let near = [AHEAD, BACK, 20050 * 86400][t.pick(3)]
         let now = near - 2 * 86400 + t.pick(4 * 86400).to_i64()
         let hours: [u32; 4] = [0, 0, 0, 0]
@@ -31,7 +31,7 @@ test "the next hour is the first moment another one holds, also when clocks chan
         let between = now + t.pick((next - now).to_u64()).to_i64()
         let (still, _) = hour_at(hours, between, { x => abroad(x) })
         next > now && before == is && same == next && after != is && still == is
-    }
+    }) == ""
 }
 
 test "a time that is skipped comes when the clock jumps, one that comes twice comes first" {

@@ -32,7 +32,7 @@ test "only layouts of our format on the host's own device count, in its order" {
 
 test "a damaged offer is read without a fault" {
     let rows = table([(XR, 7), (XR, 0)])
-    verify.property(seed: 5, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
         let o = Offer {}
         for _ in 0..12 {
             let b = if t.pick(2) == 0 { rows.clone() } else { number(1) }
@@ -41,7 +41,7 @@ test "a damaged offer is read without a fault" {
             o.hear(t.pick(8).to_u32(), b, XR)
         }
         o.layouts.len() <= 65_536
-    }
+    }) == ""
 }
 
 test "a device by its number and its file" {

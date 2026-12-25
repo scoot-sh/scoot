@@ -107,7 +107,7 @@ priv fn wrong(t: Toy) -> str {
 }
 
 test "whatever clients do, all agree in the end" {
-    verify.property(seed: 17, trials: 1500) { mut d =>
+    assert prove.flaw(verify.check(seed: 17, trials: 1500) { mut d =>
         let t = toy()
         for _ in 0..40 {
             match d.pick(5) {
@@ -124,11 +124,11 @@ test "whatever clients do, all agree in the end" {
         let why = wrong(t)
         d.show("why", why)
         why.is_empty()
-    }
+    }) == ""
 }
 
 test "a server that lies can end the window manager, and nothing else" {
-    verify.property(seed: 23, trials: 4000) { mut d =>
+    assert prove.flaw(verify.check(seed: 23, trials: 4000) { mut d =>
         let t = toy()
         for _ in 0..12 { anything(mut t, mut d) }
         t.flush()
@@ -158,16 +158,16 @@ test "a server that lies can end the window manager, and nothing else" {
         }
         // It keeps no more than it was sent, and asks no more than it must.
         t.w.windows.len() <= 24 && t.w.out.bytes.len() < 100_000 && t.w.heard.len() <= 300_000
-    }
+    }) == ""
 }
 
 test "a greeting of any bytes is refused or waited for" {
-    verify.property(seed: 29, trials: 5000) { mut d =>
+    assert prove.flaw(verify.check(seed: 29, trials: 5000) { mut d =>
         let w = Wm {}
         w.greet()
         w.hear(d.bytes(200))
         !(w.phase is .Ready)
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)

@@ -81,19 +81,9 @@ impl verify.Named<Act> for Glass {
 }
 
 test "a display never reads a buffer that is drawn in, nor an old picture" {
-    let states: Vec<u64> = []
-    for buffers in 1u64..4 {
-        let found = verify.spec<Glass, Show, Act>(Glass { buffers }).try_explore(name: "swap")
-        if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-            let path: str = ""
-            for a in steps { path = "${path} ${a}" }
-            std.r#test.fail_msg(path)
-        }
-        found.verdict.assert_proved()
-        states.push(found.space.states_len())
+    for (buffers, states) in [(1u64, 13u64), (2, 205), (3, 2629)] {
+        assert prove.walked(prove.walk<Glass, Show, Act>(Glass { buffers })) == "${states} states"
     }
-    // Fewer would mean that the test lost some of its orders.
-    assert "${states[0]} ${states[1]} ${states[2]}" == "13 205 2629"
 }
 
 test "frames keep the display's time, and go on without it" {

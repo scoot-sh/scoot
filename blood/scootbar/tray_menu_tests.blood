@@ -194,7 +194,7 @@ priv fn same(m: scootbar.tray_menu.Menu, want: [Sent]) -> bool {
 
 /// A program's menu changes at random, whole or a submenu at a time.
 test "whatever is sent, the rows are the program's" {
-    verify.property(seed: 81, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 81, trials: 1500) { mut t =>
         let m = scootbar.tray_menu.Menu { open: true }
         let want: Vec<Sent> = []
         let next: i32 = 1
@@ -239,7 +239,7 @@ test "whatever is sent, the rows are the program's" {
             if m.trail.len() > 0 && m.lines().len() == 0 && want.len() > 0 && m.trail.len() > 4 { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "only so many rows are held" {

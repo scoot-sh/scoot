@@ -24,7 +24,7 @@ priv fn mark_of(fd: i32) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
 
 test "however requests and descriptors are mixed, all come in order, no descriptor late, in as few messages as can be" {
     provide { std.os.Libc, scootkit.sys.Sys } {
-        verify.property(seed: 41, trials: 120) { mut t =>
+        assert prove.flaw(verify.check(seed: 41, trials: 120) { mut t =>
             try {
                 let (a, b) = ends()?
                 defer std.os.close_quiet(std.os.from_raw(a))
@@ -76,7 +76,7 @@ test "however requests and descriptors are mixed, all come in order, no descript
                 std.os.Errno { .. } => false
                 Lost { .. } => false
             }
-        }
+        }) == ""
     }
 }
 

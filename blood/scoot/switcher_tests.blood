@@ -2,7 +2,7 @@
 namespace scoot.switcher
 
 test "whatever is opened, stepped and closed, the choice is a window that is there" {
-    verify.property(seed: 3, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 3000) { mut t =>
         let c = Cycle.new()
         let (all, now, turns): (Vec<u64>, u64, u64) = ([], 0, 0)
         let fine = true
@@ -57,7 +57,7 @@ test "whatever is opened, stepped and closed, the choice is a window that is the
             if c.turn != turns { fine = false }
         }
         fine
-    }
+    }) == ""
 }
 
 test "letting go of the keys that opened it ends it, and only that" {

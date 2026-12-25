@@ -71,7 +71,7 @@ test "a choice holds until the quiet hours next change" {
 
 test "whatever the user does, do-not-disturb is what a fresh look says" {
     provide { Zone.Berlin } {
-        verify.property(seed: 3, trials: 300) { mut t =>
+        assert prove.flaw(verify.check(seed: 3, trials: 300) { mut t =>
             let q = Quiet {}
             let now = SPRING - DAY
             let chosen: Option<(bool, i64)> = .None
@@ -106,6 +106,6 @@ test "whatever the user does, do-not-disturb is what a fresh look says" {
                 held = held && q.status.on == want
             }
             held
-        }
+        }) == ""
     }
 }

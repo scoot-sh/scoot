@@ -54,7 +54,7 @@ test "a request that is wrong says why" {
 }
 
 test "a damaged request is refused or is another request, never a crash" {
-    verify.property(seed: 3, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 20_000) { mut t =>
         let all = asks()
         let line = all[t.pick(all.len())].line()
         for _ in 0..1 + t.pick(3) {
@@ -72,5 +72,5 @@ test "a damaged request is refused or is another request, never a crash" {
             let again = r.line()
             read_request(again.view_range(0, again.len() - 1))? == r
         } catch { Wrong { why } => why.len() > 0 }
-    }
+    }) == ""
 }

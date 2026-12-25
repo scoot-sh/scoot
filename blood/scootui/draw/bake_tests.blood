@@ -4,7 +4,7 @@ namespace scootui.draw.bake
 priv fn some_color(mut t: std.Tape) -> scootkit.tile.Color { scootui.draw.geom.rgb(t.pick(256).to_u8(), [0u8, 1, 16, 255, t.pick(256).to_u8()][t.pick(5)], t.pick(256).to_u8()) }
 
 test "a plain ground is lit as each of its pixels is, whatever the colors" {
-    verify.property(seed: 41, trials: 60) { mut t =>
+    assert prove.flaw(verify.check(seed: 41, trials: 60) { mut t =>
         let look = scootui.draw.look.Look.default()
         look.background = some_color(mut t)
         look.accent = some_color(mut t)
@@ -22,7 +22,7 @@ test "a plain ground is lit as each of its pixels is, whatever the colors" {
             for k in 0..12u64 { assert out[from + y.to_u64() * stride + (w * 4).to_u64() + k] == 7 }
         }
         true
-    }
+    }) == ""
 }
 
 test "a glow whose light falls just short of a half is rounded as each pixel is" {

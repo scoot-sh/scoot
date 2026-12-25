@@ -296,13 +296,15 @@ test "too long messages are stepped over, and who waits is told" {
 
 test "of a too long answer with unreadable fields only that one was is told" {
     let c = signed_in()
-    let head: Vec<u8> = b"l\x02\0\x01\0\0\x10\0\x01\0\0\0\0\0\x02\0".to_vec()
-    let _ = c.feed(head)
+    let _ = c.feed(b"l\x02\0\x01\0\0\x10\0\x01\0\0\0\0\0\x02\0")
     assert c.tale() == ""
-    let d = signed_in()
-    let _ = d.list_names(1)
-    let _ = d.feed(head)
-    assert d.tale() == "lost some 0 ;"
+    // An answer, a refusal, and a signal, which answers nothing.
+    for (head, tale) in [(b"l\x02\0\x01\0\0\x10\0\x01\0\0\0\0\0\x02\0".to_vec(), "lost some 0 ;"), (b"l\x03\0\x01\0\0\x10\0\x01\0\0\0\0\0\x02\0".to_vec(), "lost some 0 ;"), (b"l\x04\0\x01\0\0\x10\0\x01\0\0\0\0\0\x02\0".to_vec(), "")] {
+        let d = signed_in()
+        let _ = d.list_names(1)
+        let _ = d.feed(head)
+        assert d.tale() == tale
+    }
 }
 
 test "room is made for what will be read, not for what is announced" {

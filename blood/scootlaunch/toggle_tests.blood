@@ -39,10 +39,11 @@ test "what is in the way is not removed, and one who holds the lock and is silen
             assert std.sys.Fs.read_text(path)? == "mine"
             std.os.unlink_quiet(path)
             let held = std.os.lock_file("${d}/w.lock")?
-            let from = std.sys.Clock.now()
-            said = try { let _ = claim(path)?; "" } catch { No { why } => why }
-            assert said == "another opener holds ${d}/w.lock but no panel answered within 2s; refusing to yield silently"
-            assert std.sys.Clock.now() - from >= 2_000_000_000
+            provide { std.sys.Clock.Test } {
+                said = try { let _ = claim(path)?; "" } catch { No { why } => why }
+                assert said == "another opener holds ${d}/w.lock but no panel answered within 2s; refusing to yield silently"
+                assert std.sys.Clock.now() == 2_000_000_000
+            }
             std.os.close_quiet(move held)
         }?
     }

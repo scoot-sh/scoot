@@ -37,7 +37,7 @@ test "it sleeps until the first alarm and not a moment less" {
 
 // Against a list kept the slow way.
 test "every alarm rings once, in order, never early and never after it was called off" {
-    verify.property(seed: 3, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 2000) { mut t =>
         let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
         let set: [Option<u64>; 5] = [Option<u64>.None; 5]
         let now: u64 = 0
@@ -68,7 +68,7 @@ test "every alarm rings once, in order, never early and never after it was calle
             }
         }
         good
-    }
+    }) == ""
 }
 
 priv fn rounds(mut t: scootkit.turn.Turn<Who>) -> u64 {

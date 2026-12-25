@@ -15,7 +15,7 @@ test "what PAM says is made fit to show" {
 }
 
 test "nothing it is given makes it too long or shows a control character" {
-    verify.property(seed: 41, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 41, trials: 5000) { mut t =>
         let noise: Vec<u8> = []
         for _ in 0..t.pick(700) { noise.push_byte(if t.pick(3) == 0 { t.pick(256).to_u8() } else { 'a' }) }
         let out = std.bytes.of_str(message(noise))
@@ -26,5 +26,5 @@ test "nothing it is given makes it too long or shows a control character" {
             if c == 10 { lines += 1 } else if c < 0x20 || c >= 0x7f && c < 0xa0 { return false }
         }
         n <= 120 && lines <= 2 && out.len() <= 480
-    }
+    }) == ""
 }

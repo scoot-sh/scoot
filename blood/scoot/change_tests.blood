@@ -158,12 +158,5 @@ impl verify.Model<Room, Act> for Week {
 impl verify.Named<Act> for Week { fn action_name(_m: Week, a: Act) -> str { "${a}" } }
 
 test "a look for a while goes again unless another was chosen, and everybody who asked is answered once" {
-    let found = verify.spec<Week, Room, Act>(Week { asks: 3 }).try_explore(name: "change", max_states: .Some(2_000_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1000
+    assert prove.walked(prove.walk<Week, Room, Act>(Week { asks: 3 })) == "5709 states"
 }

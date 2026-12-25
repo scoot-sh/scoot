@@ -359,7 +359,7 @@ priv fn Real.says(r: Real) -> Says { Says { status: ["Stopped", "Paused", "Playi
 /// Players come, change, crash and pass their names on, while calls and
 /// answers are on their way; once all has arrived, all is known.
 test "whatever happens to players, it knows them in the end" {
-    verify.property(seed: 51, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 51, trials: 1500) { mut t =>
         let real: [Real; 3] = [Real {}; 3]
         let owners: u64 = 10
         let d = Desk { b: scootbar.fake.Bus.new(), m: Media.new() }
@@ -419,11 +419,11 @@ test "whatever happens to players, it knows them in the end" {
             if d.m.players[i].status.name() != ["stopped", "paused", "playing"][real[k].status] || !d.m.players[i].title.view_of().eq(std.bytes.of_str("t${real[k].title}")) { return false }
         }
         d.m.players.len() == alive && d.m.lookups.len() == 0 && d.m.due() is .None
-    }
+    }) == ""
 }
 
 test "a flood of damaged messages is taken in without harm" {
-    verify.property(seed: 52, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 52, trials: 1500) { mut t =>
         let d = desk()
         d.player("vlc", ":1.1", playing("one"))
         for _ in 0..t.uint_span(1, 8) {
@@ -441,7 +441,7 @@ test "a flood of damaged messages is taken in without harm" {
             if v.text.len() > 2 * MAX_FIELD + 3 { return false }
         }
         d.m.players.len() <= MAX_PLAYERS && d.b.c.live()
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)

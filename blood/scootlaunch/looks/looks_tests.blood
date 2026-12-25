@@ -11,7 +11,7 @@ priv fn sheet(name: str, title: str) -> Card {
 priv fn some_cards() -> Vec<Card> { [sheet("afterglow", "Afterglow"), sheet("linen", "Linen"), sheet("night", "Été Night"), sheet("nine", "K\"9")] }
 
 test "whatever is typed, pressed and asked, the focus is on what is shown" {
-    verify.property(seed: 21, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 600) { mut t =>
         let m = Model.new(some_cards(), .Some(Choice { look: "linen", paper: .Some("night") }))
         if m.choice() != Option.Some(Choice { look: "linen", paper: .Some("night") }) { return false }
         for _i in 0..t.pick(40) {
@@ -39,7 +39,7 @@ test "whatever is typed, pressed and asked, the focus is on what is shown" {
             }
         }
         true
-    }
+    }) == ""
 }
 
 priv fn in_order(text: str, wanted: str) -> bool {
@@ -78,7 +78,7 @@ test "every look wears its own wallpaper first, then each other's once" {
 }
 
 test "nothing is laid out past the pane and a click finds what is under it" {
-    verify.property(seed: 22, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 22, trials: 4000) { mut t =>
         let shown = t.pick(12).to_i64()
         let walls = if shown == 0 { 0 } else { shown + t.pick(3).to_i64() }
         let r = Room { width: t.pick(4000).to_i64(), wide: t.pick(5000).to_i64(), high: t.pick(5000).to_i64(), most: t.pick(1200).to_i64(), shown, focus: if shown == 0 { 0 } else { t.pick(shown.to_u64()).to_i64() }, walls, wall: if walls == 0 { 0 } else { t.pick(walls.to_u64()).to_i64() } }
@@ -102,7 +102,7 @@ test "nothing is laid out past the pane and a click finds what is under it" {
         let row = p.row(r.focus, p.first, r.wall)
         if row.is_empty() { return false }
         p.hit(row.x + row.w - 1, row.y + row.h - 1, shown, r.focus) == Option.Some((r.focus, Option.Some(r.wall)))
-    }
+    }) == ""
 }
 
 priv fn asked(line: str) -> str { try { let _ = read_ask(line)?; "" } catch { No { why } => why } }
@@ -132,7 +132,7 @@ test "whatever the names say, what an agent is told is JSON" {
 }
 
 test "only the newest look is tried, once, and not while it changes" {
-    verify.property(seed: 23, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 23, trials: 2000) { mut t =>
         let w = Wish {}
         let now: u64 = 1_000_000_000
         // What it should do, said plainly: when the last change came, and to what.
@@ -155,7 +155,7 @@ test "only the newest look is tried, once, and not while it changes" {
             if (w.at() is .None) != (last is .None) { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "a trial leaves the rest of the desktop alone, what is kept does not" {
@@ -180,11 +180,11 @@ test "a damaged pixel map is refused or has all its pixels" {
     assert s.w == 3 && s.h == 2 && s.rgb.len() == 18 && s.rgb[17] == 17
     assert read(good, 2) is .None
     for n in 0..good.len() { assert read(good[..n], 8) is .None }
-    verify.property(seed: 24, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 24, trials: 5000) { mut t =>
         let b = good.clone()
         for _i in 0..1 + t.pick(3) { b[t.pick(12)] = std.bytes.of_str("09 \n-\t P1")[t.pick(9)] }
         if read(b, 1024) is .Some(m) { m.w > 0 && m.h > 0 && m.w <= 1024 && m.h <= 1024 && m.rgb.len().to_i64() == m.w * m.h * 3 } else { true }
-    }
+    }) == ""
 }
 
 test "the picture behind is one the wallpaper program listed for that output" {
@@ -201,12 +201,12 @@ test "a pane whose words are only just clear lets less through" {
 }
 
 test "small print can be read on any look and over any wallpaper" {
-    verify.property(seed: 25, trials: 150) { mut t =>
+    assert prove.flaw(verify.check(seed: 25, trials: 150) { mut t =>
         let shade = scootkit.tile.Color { r: t.pick(256).to_u8(), g: t.pick(256).to_u8(), b: t.pick(256).to_u8() }
         let dark = scoot_look.contrast(rgb(shade), scoot_look.Rgb { r: 255, g: 255, b: 255 }) > 9.0
         let words = if dark { scootkit.tile.Color { r: 255, g: 255, b: 255 } } else { scootkit.tile.Color { r: 0, g: 0, b: 0 } }
         if scoot_look.contrast(rgb(shade), rgb(words)) < 9.0 { return true }
         let i = inks(shade, words, scootui.draw.geom.mix(shade, words, t.pick(200).to_u32()))
         i.tint >= 204 && i.tint <= 255 && reads(i.quiet, shade, words, i.field, i.tint) && scoot_look.worst_over(rgb(words), rgb(shade), i.tint.to_u8()).ratio >= 4.5
-    }
+    }) == ""
 }

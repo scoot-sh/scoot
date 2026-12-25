@@ -59,14 +59,7 @@ impl verify.Named<Sound> for Hall {
 }
 
 test "a login ends well, whatever comes after it, and nothing else does" {
-    let found = verify.spec<Hall, Night, Sound>(Hall {}).try_explore(name: "vigil")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1_000
+    assert prove.walked(prove.walk<Hall, Night, Sound>(Hall {})) == "12119 states"
 }
 
 priv fn ms_of(text: str) -> u64 { match startup_of(std.bytes.of_str(text)) { .Ok(ms) => ms, .Err(_) => 0 } }

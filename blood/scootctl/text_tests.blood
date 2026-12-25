@@ -24,11 +24,11 @@ priv fn compact(json: str) -> str {
 
 test "laying out changes nothing but white space" {
     let pieces = ["{\"a\":", "1}", "[", "]", "\"q\\\"\"", "{}", "[]", "true", ":", "\"{ ,\""]
-    verify.property(seed: 6, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 5000) { mut t =>
         let json = ""
         for _ in 0..t.pick(12) { json.push(pieces[t.pick(pieces.len())]) }
         compact(laid_out(json)) == json
-    }
+    }) == ""
 }
 
 priv fn bind(combo: str, action: str, source: str) -> ipc.BindRow { ipc.BindRow { combo: combo.clone(), action: action.clone(), source: source.clone(), repeat: false, allow_when_locked: false } }
