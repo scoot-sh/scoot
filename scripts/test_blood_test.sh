@@ -36,6 +36,9 @@ try() {
 }
 try "every test runs, wherever it stands" 0 5
 try "with an option too" 0 5 --timeout 60
+try "one half" 0 3 --half 1 --timeout 60
+try "the other half has all the rest" 0 2 --half 2 --timeout 60
+try "a half that is not there" 1 0 --half 3
 try "one name" 0 1 -k late
 try "a name that no test has" 1 0 -k nobody
 cp scoot/a_tests.blood "$dir/keep"

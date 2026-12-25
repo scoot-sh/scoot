@@ -1,0 +1,218 @@
+# What the programs in Blood (blood/) are held to at night, since it takes hours:
+# every planted bug, the walks by a second prover, long storms, and the packages
+# on every system. ci.yml has what a pull request, the merge queue and main run,
+# and its own nightly runs that once more.
+#
+# HOW A FAILED NIGHT IS SEEN: as with ci.yml's nightly, the run is red under
+# Actions and GitHub writes to whoever last changed the schedule. No issue is
+# opened. A red night stays the last word: the next one runs again, also when
+# nothing changed, until one is green.
+#
+# NOTHING THAT BLOOD COMPILED IS KEPT from one run to the next, no verdict either:
+# Blood 0.0.22 can take old code for new (blood/bench/cache-order.sh).
+#
+# By hand, on any branch: gh workflow run blood-nightly.yml --ref BRANCH
+name: blood nightly
+
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # A night after which nothing of Blood changed since the last green one would
+  # say the same again, for five hours of runners.
+  changed:
+    name: Changed since the last green night
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        # Whatever cannot be told runs everything.
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            last=$(gh run list --workflow blood-nightly.yml --branch main --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // empty' || true)
+            if [ -n "$last" ] && git fetch --no-tags --depth=1 origin "$last"; then
+              git diff --quiet "$last" HEAD -- blood nix packaging resources scripts flake.nix flake.lock .github/workflows/blood-nightly.yml && run=false
+            fi
+            echo "the last green night was at ${last:-no commit}"
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  # Do the tests notice each bug of blood/bench/planted? One that lives, or whose
+  # text is gone, makes its part red and is named there.
+  plants:
+    name: Planted bugs (${{ matrix.part }} of 8)
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      # ROOM: a runner's /dev/shm is half of its memory, which the compiler wants.
+      - name: Plant them
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          mkdir "$RUNNER_TEMP/room"
+          export ROOM="$RUNNER_TEMP/room"
+          nix develop .#blood-ci --command python3 blood/bench/plants --part "$PART/8" --jobs 2 --seconds 90 --memory ""
+
+  distro-plants:
+    name: Planted bugs of the deb and rpm packages
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Plant them
+        run: python3 blood/bench/distro-plants.py
+
+  walks-and-storms:
+    name: Walks, storms, age of the order lists
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Both provers find the same
+        run: nix develop .#blood-ci --command blood/bench/walks.sh
+      - name: The runner of planted bugs tells their ends apart
+        if: ${{ !cancelled() }}
+        run: nix develop .#blood-ci --command blood/bench/plants-test.sh
+      # An old list costs memory and breaks nothing, so by day it is a warning
+      # (blood/PACKAGE.md, "The order of functions"). Here somebody sees it.
+      - name: The packages twice, the same bytes, and no old list in blood/order
+        if: ${{ !cancelled() }}
+        shell: bash # with pipefail
+        run: |
+          blood/bench/package.sh | tee "$RUNNER_TEMP/said"
+          if grep 'is old: run' "$RUNNER_TEMP/said"; then exit 1; fi
+      - name: Numbers and keymaps that nobody should send, 20 minutes
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          python3 blood/bench/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
+          python3 blood/bench/far-hostile.py "$scoot" 20000
+      - name: Whatever happens at the login screen, 120 seeds
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          greet=$(nix build --no-link --print-out-paths .#scootgreet-blood)/bin/scootgreet
+          OUT="$RUNNER_TEMP/storm" AT_ONCE=4 nix develop .#blood-ci --command \
+            nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl --command \
+            bash blood/bench/greet-storm.sh "$greet" "${SEED}000" "${SEED}119"
+      # The packaged scoot on a card, a seat and keyboards that are pretended:
+      # plugs, terminals, crashes, the lock, and storms of all of it. Only the
+      # scene that wants a real render node is not played.
+      - name: scoot --tty from start to end on a pretended machine
+        if: ${{ !cancelled() }}
+        env:
+          QUIET: 1
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          headers=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#libinput.dev nixpkgs#seatd.dev nixpkgs#systemdLibs.dev)
+          mapfile -t folders <<<"$headers"
+          INCLUDES=$(printf -- '-I%s/include ' "${folders[@]}")
+          export INCLUDES
+          export STANDIN_SO="$RUNNER_TEMP/standin.so" MSG="$scoot/scoot" APPS="$scoot" LOCKER="$scoot/scootlock"
+          # shellcheck disable=SC2016
+          nix develop .#blood-ci --command \
+            nix shell --inputs-from . nixpkgs#gcc nixpkgs#foot nixpkgs#bubblewrap nixpkgs#util-linux nixpkgs#python3 --command bash -euo pipefail -c '
+              echo "<fontconfig><dir>$SCOOT_TEST_FONTS</dir><cachedir>$RUNNER_TEMP/fonts</cachedir></fontconfig>" >"$RUNNER_TEMP/fonts.conf"
+              export FONTCONFIG_FILE="$RUNNER_TEMP/fonts.conf"
+              blood/bench/standin/make.sh "$STANDIN_SO"
+              python3 blood/bench/seat.py "$MSG"'
+      - name: Locked before the machine sleeps, whatever logind does
+        if: ${{ !cancelled() }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          nix shell --inputs-from . nixpkgs#dbus --command python3 blood/bench/sleep.py "$scoot"
+
+  distro:
+    name: deb, rpm, arch on every system (${{ matrix.arch }})
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            deb: arm64
+            systems: debian12 debian13 fedora43
+          - arch: x86-64
+            runner: ubuntu-24.04
+            deb: amd64
+            systems: debian12 debian13 fedora43 arch
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      # Not Ubuntu 24.04: its Xwayland does not start without a graphics card
+      # (blood/DISTRO.md).
+      - name: Build, install, use, remove
+        env:
+          DEB: ${{ matrix.deb }}
+          SYSTEMS: ${{ matrix.systems }}
+        run: |
+          nix build -L --out-link result-distro ".#legacyPackages.$(uname -m)-linux.scoot-blood-distro.$DEB"
+          read -ra systems <<<"$SYSTEMS"
+          blood/bench/distro.sh result-distro distro-out "${systems[@]}"
+      - name: Keep what the systems said and showed
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: blood-distro-${{ matrix.arch }}
+          path: distro-out
+          if-no-files-found: ignore

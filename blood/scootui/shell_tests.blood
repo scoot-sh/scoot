@@ -405,7 +405,7 @@ test "a warm frame allocates nothing" {
     }
 }
 
-test "whole rows go to a new buffer's file, and to the memory of one used again" {
+test "whole rows go to a buffer's file twice, and to its memory from then on" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
         let (mine, theirs) = std.os.unix_pair_nonblocking()?
         defer std.os.close_quiet(move mine)
@@ -419,7 +419,8 @@ test "whole rows go to a new buffer's file, and to the memory of one used again"
         defer sh.keyboard.close()
         sh.lock()
         let d = Drawing { id: sh.cover(sh.outputs[0].id) }
-        let (first, again) = (0u64, 0u64)
+        let shown: Vec<u32> = []
+        let mapped: u64 = 0
         for _ in 0..8 {
             sh.flush()?
             c.obey()
@@ -429,15 +430,18 @@ test "whole rows go to a new buffer's file, and to the memory of one used again"
             sh.read()?
             while sh.next()? is .Some(what) { if what is .Sized(id) { if sh.size(id) is .Some(s) { d.fit(s.width, s.height) } } }
             if d.w == 0 { continue }
-            let known = sh.surfaces[0].buffers.len()
             d.dirty = scootui.draw.geom.Rect { x: 0, y: 0, w: d.w, h: d.h }
             assert d.present(mut sh)
             // The one just shown is the only one the compositor holds.
             let i = sh.surfaces[0].buffers.find_index({ b => b.busy }) ?? 99
-            assert sh.surfaces[0].buffers[i].shared.mapped() == (sh.surfaces[0].buffers.len() == known)
-            if sh.surfaces[0].buffers.len() == known { again += 1 } else { first += 1 }
+            let b = sh.surfaces[0].buffers[i]
+            shown.push(b.id)
+            let times: u64 = 0
+            for id in shown { if id == b.id { times += 1 } }
+            assert b.shared.mapped() == (times > 2)
+            if times > 2 { mapped += 1 }
         }
-        assert first > 0 && again > 0
+        assert mapped > 0
     }
 }
 

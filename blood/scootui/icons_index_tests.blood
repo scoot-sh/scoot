@@ -1,0 +1,31 @@
+namespace scootui.icons
+
+/// A budget is of steps, not of time: the same on every machine.
+@budget(max_steps: 400_000_000)
+priv fn cheap(text: str) -> Theme { theme(text) }
+
+priv fn filled(head: str, one: str) -> str { "${head}${one.repeat((MAX_INDEX - head.len()) / one.len())}" }
+
+test "no index of a theme takes long, whatever is in it" {
+    let long = "x".repeat(MAX_INDEX / 2)
+    let of = [
+        filled("[Icon Theme]\nDirectories=${long[..200]}\n[${long[..200]}]\n", "Size=1\n"), filled("[${long}]\n", "Size=1\n"),
+        filled("[Icon Theme]\nDirectories=", "a,"), filled("[Icon Theme]\n", "Directories=a\n"), filled("[Icon Theme]\nInherits=", "a,"),
+        filled("", "[a]\n"), filled("", "=\n"), filled("", "\n"), filled("[Icon Theme]\nDirectories=a\n", "[a]\nSize=2\n"),
+    ]
+    for text in of { assert text.len() <= MAX_INDEX; let t = cheap(text); assert t.folders.len() <= 1 && t.inherits.len() <= 1 }
+    // Every folder another one, each with its keys.
+    let (list, keys) = ("", "")
+    for i in 0..6000u64 { list.push("d${i},"); keys.push("[d${i}]\nSize=${i % 1024 + 1}\nType=Fixed\n") }
+    let all = cheap("[Icon Theme]\nDirectories=${list}\n${keys}")
+    assert all.folders.len() == MAX_FOLDERS && all.folders[MAX_FOLDERS - 1].path == "d1023" && all.folders[1000].sizes.size == 1001
+}
+
+test "a folder told twice is looked in once, and the last list counts" {
+    let t = theme("[Icon Theme]\nDirectories=z\nInherits=q\n[a]\nSize=16\nSize=0\n[Icon Theme]\nDirectories=a,b,a\nInherits=x,y,x\n[a]\nThreshold=3\nType=Threshold\n[b]\nSize=20\nSize=22\n")
+    assert t.folders.len() == 2 && t.inherits == ["x", "y"]
+    let many = ""
+    for i in 0..40u64 { many.push("t${i},") }
+    assert theme("[Icon Theme]\nInherits=${many}").inherits.len() == MAX_THEMES
+    assert t.folders[0].sizes == Sizes { size: 48, least: 45, most: 51, scalable: false } && t.folders[1].sizes.size == 22
+}

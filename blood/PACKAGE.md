@@ -11,7 +11,7 @@ How the programs in Blood are built, named, installed and checked. Packages for 
 | The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
 | The switch, off by default, for NixOS and home-manager | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
-| The CI job `blood`, its path filter and shell | `.github/workflows/ci.yml`, `nix develop .#blood-ci` |
+| CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
 | The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
 
 A package is built offline: Blood checks its dependencies against `package.lock`, Nix against the
@@ -50,8 +50,31 @@ once more when the devices are there.
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
   user namespaces for that.
-- The CI job starts only for `blood/` and the files that build it.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
+
+## CI
+
+A change here starts no Rust job, and a Rust change none of these.
+
+| When | Job | Does | Runner minutes, expected |
+|---|---|---|---|
+| each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 3 to 4 each, 12 to 14 in all |
+| merge queue, main; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 5 on arm64, 10 on x86-64 |
+| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 7 each |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), two builds with the same bytes, the age of the order lists, every system | about 6 hours |
+
+**These are estimates:** times on 4 cores of vm2, doubled, and a minute to set up. None of it has run on GitHub yet, and
+nothing has run on a real x86-64 processor. A pull request should have its answer in 4 to 5 minutes, one of them the `changes` job.
+
+- **The merge queue catches what a push does not:** a change of the programs meets the packages, the login machine and the
+  other systems there. A change of `packaging/` or `resources/` alone meets them on main.
+- **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
+  night until it is green.
+- **Cached: only Blood's downloads** (`~/.cache/blood/pkgs`), written on main. **Never** `BLOOD_DB`, `.blood` or a verdict: Blood
+  0.0.22 can take old code for new. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+- **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
+  it says that it skipped them.
+- No job has a secret, so a pull request from outside runs them all.
 
 ## The order of functions
 

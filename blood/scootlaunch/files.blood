@@ -4,6 +4,9 @@ namespace scootlaunch.files
 
 pub const MAX_ENTRIES: u64 = 4096
 pub const MAX_FILE: u64 = 64 * 1024
+/// Of all files together, but for those remembered from an earlier start: 4,096 files
+/// of 8 KB, which is long for one. It bounds how long a full folder can hold up a start.
+pub const MAX_ALL: u64 = 32 << 20
 /// Room for most of them.
 priv const USUAL: u64 = 4096
 pub const MAX_DEPTH: u64 = 8
@@ -96,10 +99,10 @@ priv fn Near.mark(mut n: Near, f: Named) -> scootlaunch.kept.Mark needs { std.os
     } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
 }
 
-pub fn index(p: Places) -> Index needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { index_at(p, std.sys.Clock.wall().ns) }
+pub fn index(p: Places) -> Index needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { index_at(p, std.sys.Clock.wall().ns, MAX_ALL) }
 
-/// The same, if it was `began` when that began.
-fn index_at(p: Places, began: i64) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
+/// The same, if it was `began` when that began, and with `most` bytes to read.
+fn index_at(p: Places, began: i64, most: u64) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
     let ix = Index {}
     let found: Vec<Named> = []
     let done: Vec<str> = []
@@ -117,6 +120,7 @@ fn index_at(p: Places, began: i64) -> Index needs { std.os.Libc, scootkit.sys.Sy
     let kept = if many { scootlaunch.kept.Kept.of(remembered(p.cache), about(p.taste)) } else { scootlaunch.kept.Kept.of([], "") }
     let near = Near {}
     defer near.leave()
+    let all: u64 = 0
     for f in found {
         if ix.entries.len() >= MAX_ENTRIES { ix.notes.push("${f.path}: past ${MAX_ENTRIES} entries, further files skipped"); break }
         if ids.contains(f.id) { ix.notes.push("${f.path}: id `${f.id}` already indexed, the first wins"); continue }
@@ -124,7 +128,9 @@ fn index_at(p: Places, began: i64) -> Index needs { std.os.Libc, scootkit.sys.Sy
         if many {
             if kept.find(f.path, near.mark(f), f.id) is .Some(e) { ix.entries.push(move e); continue }
         }
+        if all >= most { ix.notes.push("${f.path}: past ${most / 1024} KiB of entries, further files skipped"); break }
         let (n, mark) = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
+        all += n
         file.read(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
         let told = ix.notes.len()
         let made = scootlaunch.entry.make(file, f.id, f.path, p.taste, mut ix.notes, { try_exec => runs(try_exec, p.programs) })

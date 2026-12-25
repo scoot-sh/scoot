@@ -54,6 +54,7 @@ priv fn entry_of(bytes: Vec<u8>) -> scootkit.entry.Entry fails { Useless } {
         scootkit.entry.Broken.NotText => fail Useless { why: "not UTF-8" }
         scootkit.entry.Broken.LongLine(n) => fail Useless { why: "line ${n} is too long" }
         scootkit.entry.Broken.ManyGroups => fail Useless { why: "too many groups" }
+        scootkit.entry.Broken.Tangled => fail Useless { why: "too many keys alike" }
         scootkit.entry.Broken.NoEntry => fail Useless { why: "the first group is not [Desktop Entry]" }
     }
 }

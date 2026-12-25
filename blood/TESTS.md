@@ -15,12 +15,12 @@ or no test ran.
 | `scripts/blood-test` | Nothing you changed is seen to break a test. Verdicts are kept, and Blood 0.0.22 can keep a wrong one: after an edit that swaps two things of a kind, `g(a, b)` for `g(b, a)`, it runs the old code (`bench/cache-order.sh`). **For your desk only** |
 | `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
-| `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test. CI runs it |
+| `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 
-The last three are for the nightly run. The first takes minutes:
+CI runs all of these, the last three at night (`PACKAGE.md`, "CI"). By hand, the first takes minutes:
 
     blood/bench/walks.sh
 

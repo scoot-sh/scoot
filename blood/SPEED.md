@@ -67,18 +67,36 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 | Written by it | 2,380 KB | 2,556 KB | not to be told apart, 4 of 9 |
 | Most | 17,044 KB | 15,640 KB | win, 8 of 9 |
 
-## A key in the launcher
+## The launcher, 2026-12-25, built as the package is at 470125198
 
-It was a **loss** (317 against 371 us, quicker in 1 of 9 rounds): pictures of whole rows went through the
-kernel each time, which is the better way only for a buffer's first picture. A buffer used again is mapped now.
-Before and after: 301 to 259 us, quicker in 8 of 9 rounds. The price is memory once a key was typed: 2,013 to
-2,550 KB at the end and 3,676 to 4,748 KB at most, where Rust has 4,003 and 6,958.
+`bench/launch-cost.py`, processor time, 200 programs. A start is from exec to the first picture that is
+handed to the compositor; until rest is all that is used in the second after it too, the keymap included.
 
-Against Rust it is **not to be told apart**: 238 and 244 us, quicker in 4 of 12 rounds.
+| | Rust | Blood | |
+|---|---|---|---|
+| Start, in a session that runs | 2.84 ms | 1.62 ms | win, 47 of 48 |
+| The same on the clock | 4.01 ms | 2.79 ms | win, 44 of 48 |
+| Until rest | 2.85 ms | 2.24 ms | win, 40 of 48 |
+| Start, a new session each time | 2.21 ms | 1.31 ms | win, 39 of 40 |
+| Until rest | 2.23 ms | 1.84 ms | win, 36 of 40 |
+| The first key | 404 us | 353 us | win, 34 of 48 |
+| A key after it, mean of 23 | 264 us | 216 us | win, 43 of 48 |
+
+Keys were behind because each row was written to the shared picture with a call. With only that changed,
+40 rounds: calls alone 282 us a key against Rust's 269 (less in 17 of 40), mapped from a buffer's third
+picture 236 (35 of 40, what is shipped), from the first 210 (37 of 40), but then the first key is no win.
+
+Two tests of the start disagreed because one made its desktop files just before. Blood does not keep what
+it read of files younger than a moment, so it read all 200 again, and with the keymap in the sum the two were
+not to be told apart (19 of 45). With files 3 s old it wins in a new session too.
 
 ## Still open
 
-Not to be told apart now: a key in the launcher, a notification's card (4 of 9), opening the switcher (5 of 9). The
+| | Rust | Blood |
+|---|---|---|
+| Launcher, the second to the fifth key: a **loss**, less in 11 of 40 (19 of 48 in the later run). The two buffers are still written by calls there, or mapped for the first time. Mapped from the first picture on it is less in 33 of 40, and the first key in 24 of 40, which decides nothing | 259 us | 284 us |
+
+Not to be told apart now: a notification's card (4 of 9), opening the switcher (5 of 9). The
 notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 

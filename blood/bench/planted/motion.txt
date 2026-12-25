@@ -145,7 +145,7 @@ x.serial == serial
 >>>>
 
 <<<< scoot/tether.blood
-    if w.clients[c].tethers[i].once { w.clients[c].tethers[i].surface = NONE }
+    if w.clients[c].tethers[i].once { w.cut_tether(c, at.surface) }
 
 ====
 >>>>

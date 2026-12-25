@@ -70,12 +70,13 @@ if r.steps > MAX_STEPS { pen.give_up() }
 >>>>
 
 <<<< scootui/surface.blood
-if b.fresh && at.w == across
+if b.drawn <= FEW && at.w == across
 ====
 if at.w == across
 >>>>
 
 <<<< scootui/surface.blood
-    sh.surfaces[n].buffers[i].fresh = false
+if b.drawn <= FEW && at.w == across
 ====
+if b.drawn < FEW && at.w == across
 >>>>
