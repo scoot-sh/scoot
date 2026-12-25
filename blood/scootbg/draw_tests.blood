@@ -5,9 +5,21 @@ namespace scootbg
 const UPRIGHT: Lie = Lie {}
 
 priv fn drawn(b: Bitmap, s: Style, o: Size) -> Vec<u8> {
-    let out = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
-    assert draw_picture(b, s, o, mut out.view_of_mut())
-    out
+    let .Some(d) = Drawing.new(b, s, o) else { return [] }
+    let row = o.w.to_u64() * 4
+    let whole = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
+    d.rows(b, 0, mut whole.view_of_mut())
+    // However many rows are drawn at a time, it is the same picture.
+    for some in [1u32, 3, 16] {
+        let rows = d.at_once(b, some)
+        let (parts, top) = (std.Vec.zeroed_u8(whole.len()), 0u32)
+        while top < o.h {
+            d.rows(b, top, mut parts[top.to_u64() * row..std.num.min(top + rows, o.h).to_u64() * row])
+            top += rows
+        }
+        assert parts.view_of().eq(whole)
+    }
+    whole
 }
 
 test "a picture of one color stays that color, however it is drawn" {

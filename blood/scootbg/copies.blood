@@ -17,52 +17,79 @@ pub fn copy_size(s: Size, long: u32) -> Size {
 /// Where cell `i` of `n` begins among `all` pixels.
 priv fn cell_at(i: u64, n: u64, all: u64) -> u64 { i * all / n }
 
-/// The means of `px`, the pixels of an output of size `from`, at size `to`:
-/// red first, and nothing between pixels.
-@overflow(wrap)
-pub fn averaged(px: [u8], from: Size, to: Size) -> Vec<u8> {
-    let (w, h, tw, th) = (from.w.to_u64(), from.h.to_u64(), to.w.to_u64(), to.h.to_u64())
-    let out = Vec.with_capacity<u8>(tw * th * 3)
-    // Sums of the rows of a cell, 16 bits each: the bytes at even places and at odd.
-    let bytes = (w * 4 + 31) / 32 * 32
-    let (even, odd) = (Vec.zeroed_u8(bytes), Vec.zeroed_u8(bytes))
-    let (none, low, by) = (std.simd.u16x16.splat(0), std.simd.u16x16.splat(255), std.simd.u16x16.splat(8))
-    for y in 0..th {
-        let (top, end) = (cell_at(y, th, h), cell_at(y + 1, th, h))
+/// Brings an output's pixels down to means while they come, from the top, some
+/// rows at a time: red first, and nothing between pixels.
+pub struct Means {
+    priv from: Size
+    priv to: Size
+    /// The row of cells it is at, the next row it looks at, and how many it has.
+    priv y: u64
+    priv line: u64
+    priv rows: u64
+    /// Sums of the rows of a cell, 16 bits each: the bytes at even places and at odd.
+    priv even: Vec<u8>
+    priv odd: Vec<u8>
+    pub out: Vec<u8>
+}
+
+pub fn Means.new(from: Size, to: Size) -> Means {
+    let bytes = (from.w.to_u64() * 4 + 31) / 32 * 32
+    Means { from, to, y: 0, line: 0, rows: 0, even: Vec.zeroed_u8(bytes), odd: Vec.zeroed_u8(bytes), out: Vec.with_capacity<u8>(to.w.to_u64() * to.h.to_u64() * 3) }
+}
+
+/// Takes the rows from row `first` on, which follow those it was given before.
+@budget(max_heap_allocs: 0)
+pub fn Means.take(mut m: Means, px: [u8], first: u64) {
+    let (row, h, th) = (m.from.w.to_u64() * 4, m.from.h.to_u64(), m.to.h.to_u64())
+    let have = first + px.len() / row
+    while m.y < th {
+        let (top, end) = (cell_at(m.y, th, h), cell_at(m.y + 1, th, h))
         let step = std.num.max((end - top) / LOOKED_AT, 1)
-        let rows: u64 = 0
-        let line = top
-        while line < end {
-            let row = px[line * w * 4..(line + 1) * w * 4]
-            let i: u64 = 0
-            while i < bytes {
-                let last: [u8; 32] = [0; 32]
-                if i + 32 > row.len() { for k in 0..row.len() - i { last[k] = row[i + k] } }
-                let v = if i + 32 > row.len() { std.simd.u16x16.load(last, 0) } else { std.simd.u16x16.load(row, i) }
-                // The first row begins the sums anew.
-                let (e, o) = if rows == 0 { (none, none) } else { (std.simd.u16x16.load(even, i), std.simd.u16x16.load(odd, i)) }
-                std.simd.u16x16.store(e + (v & low), mut even, i)
-                std.simd.u16x16.store(o + (v >> by), mut odd, i)
-                i += 32
-            }
-            rows += 1
-            line += step
+        while m.line < end {
+            if m.line >= have { return }
+            m.add(px[(m.line - first) * row..(m.line - first + 1) * row])
+            m.line += step
         }
-        let from_x: u64 = 0
-        for x in 0..tw {
-            let to_x = cell_at(x + 1, tw, w)
-            let (outer, green) = (0u64, 0u64)
-            for k in from_x..to_x {
-                let two = std.bytes.load_u32_le(even, k * 4).to_u64()
-                outer += two & 0xffff | two >> 16 << 32
-                green += std.bytes.load_u16_le(odd, k * 4).to_u64()
-            }
-            let n = rows * (to_x - from_x)
-            for sum in [outer >> 32, green, outer & 0xffffffff] { out.push(((sum + n / 2) / n).to_u8()) }
-            from_x = to_x
-        }
+        m.finish()
+        m.y += 1
+        m.line = end
+        m.rows = 0
     }
-    out
+}
+
+@overflow(wrap)
+priv fn Means.add(mut m: Means, row: [u8]) {
+    let (none, low, by) = (std.simd.u16x16.splat(0), std.simd.u16x16.splat(255), std.simd.u16x16.splat(8))
+    let i: u64 = 0
+    while i < m.even.len() {
+        let last: [u8; 32] = [0; 32]
+        if i + 32 > row.len() { for k in 0..row.len() - i { last[k] = row[i + k] } }
+        let v = if i + 32 > row.len() { std.simd.u16x16.load(last, 0) } else { std.simd.u16x16.load(row, i) }
+        // The first row begins the sums anew.
+        let (e, o) = if m.rows == 0 { (none, none) } else { (std.simd.u16x16.load(m.even, i), std.simd.u16x16.load(m.odd, i)) }
+        std.simd.u16x16.store(e + (v & low), mut m.even, i)
+        std.simd.u16x16.store(o + (v >> by), mut m.odd, i)
+        i += 32
+    }
+    m.rows += 1
+}
+
+@overflow(wrap)
+priv fn Means.finish(mut m: Means) {
+    let (w, tw) = (m.from.w.to_u64(), m.to.w.to_u64())
+    let from_x: u64 = 0
+    for x in 0..tw {
+        let to_x = cell_at(x + 1, tw, w)
+        let (outer, green) = (0u64, 0u64)
+        for k in from_x..to_x {
+            let two = std.bytes.load_u32_le(m.even, k * 4).to_u64()
+            outer += two & 0xffff | two >> 16 << 32
+            green += std.bytes.load_u16_le(m.odd, k * 4).to_u64()
+        }
+        let n = m.rows * (to_x - from_x)
+        for sum in [outer >> 32, green, outer & 0xffffffff] { m.out.push(((sum + n / 2) / n).to_u8()) }
+        from_x = to_x
+    }
 }
 
 /// The lock screen's picture, as a PNG file.
@@ -75,11 +102,11 @@ priv fn lock_file(rgb: [u8], size: Size) -> Vec<u8> {
     image.png_encode(image.Image { w: size.w, h: size.h, pixels }) catch { _ => [] }
 }
 
-pub fn lock_copy(px: [u8], size: Size) -> Vec<u8> {
-    let to = copy_size(size, LOCK_SIDE)
-    let rgb = averaged(px, size, to)
-    scootkit.blur.soften(mut rgb, to.w.to_u64(), to.h.to_u64())
-    lock_file(rgb, to)
+pub fn lock_means(size: Size) -> Means { Means.new(size, copy_size(size, LOCK_SIDE)) }
+
+pub fn lock_copy(move m: Means) -> Vec<u8> {
+    scootkit.blur.soften(mut m.out, m.to.w.to_u64(), m.to.h.to_u64())
+    lock_file(m.out, m.to)
 }
 
 /// The same for a color, which the daemon writes itself: one bit for each
@@ -124,9 +151,10 @@ pub fn frost_head(logical: Size, own: Size) -> Vec<u8> {
 
 pub fn frost_size(size: Size) -> Size { copy_size(size, FROST_SIDE) }
 
-pub fn frost_copy(px: [u8], size: Size) -> Vec<u8> {
-    let rgb = averaged(px, size, frost_size(size))
-    let out = Vec.with_capacity<u8>(rgb.len() / 3 * 4)
-    for i in 0..rgb.len() / 3 { out.push_bytes([rgb[i * 3 + 2], rgb[i * 3 + 1], rgb[i * 3], 255]) }
+pub fn frost_means(size: Size) -> Means { Means.new(size, frost_size(size)) }
+
+pub fn frost_copy(m: Means) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(m.out.len() / 3 * 4)
+    for i in 0..m.out.len() / 3 { out.push_bytes([m.out[i * 3 + 2], m.out[i * 3 + 1], m.out[i * 3], 255]) }
     out
 }

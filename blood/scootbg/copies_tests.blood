@@ -1,6 +1,18 @@
 /// The small copies for the lock screen and for panels.
 namespace scootbg
 
+/// All rows of `px` taken in by `m`, a few at a time.
+priv fn taken(px: [u8], size: Size, some: u64, move m: Means) -> Means {
+    let (row, first) = (size.w.to_u64() * 4, 0u64)
+    while first < size.h.to_u64() {
+        m.take(px[first * row..std.num.min(first + some, size.h.to_u64()) * row], first)
+        first += some
+    }
+    m
+}
+priv fn lock_of(px: [u8], size: Size) -> Vec<u8> { lock_copy(taken(px, size, 16, lock_means(size))) }
+priv fn frost_of(px: [u8], size: Size) -> Vec<u8> { frost_copy(taken(px, size, 16, frost_means(size))) }
+
 test "a copy keeps the shape and is no longer than asked" {
     assert copy_size(Size { w: 1920, h: 1080 }, 320) == Size { w: 320, h: 180 }
     assert copy_size(Size { w: 333, h: 777 }, 480) == Size { w: 206, h: 480 }
@@ -14,7 +26,7 @@ test "each pixel of a copy is the mean of those it stands for" {
     let from = Size { w: 23, h: 9 }
     let to = Size { w: 7, h: 4 }
     let px = made_up(from)
-    let got = averaged(px, from, to)
+    for some in 1..10u64 { let got = taken(px, from, some, Means.new(from, to)).out
     for y in 0..4u64 { for x in 0..7u64 { for channel in 0..3u64 {
         let (sum, n): (u64, u64) = (0, 0)
         for j in y * 9 / 4..(y + 1) * 9 / 4 { for i in x * 23 / 7..(x + 1) * 23 / 7 {
@@ -22,14 +34,14 @@ test "each pixel of a copy is the mean of those it stands for" {
             n += 1
         } }
         assert got[(y * 7 + x) * 3 + channel].to_u64() == (sum + n / 2) / n
-    } } }
+    } } } }
 }
 
 test "a blur reaches as far as the width says" {
     let size = Size { w: 65, h: 10 }
     let px = even(BLACK, size)
     for y in 0..10u64 { for c in 0..3u64 { px[(y * 65 + 32) * 4 + c] = 255 } }
-    let seen = seen_in(lock_copy(px, size))
+    let seen = seen_in(lock_of(px, size))
     // Three passes of two pixels each way.
     assert seen.pixels[(5 * 65 + 38) * 4] > 0 && seen.pixels[(5 * 65 + 39) * 4] == 0
 }
@@ -37,9 +49,9 @@ test "a blur reaches as far as the width says" {
 test "the copies are the ones Rust made" {
     let size = Size { w: 700, h: 400 }
     let px = made_up(size)
-    let png = image.decode(lock_copy(px, size), image.Caps { max_pixels: 1 << 20 }) catch { _ => image.Image { w: 0, h: 0, pixels: [] } }
+    let png = image.decode(lock_of(px, size), image.Caps { max_pixels: 1 << 20 }) catch { _ => image.Image { w: 0, h: 0, pixels: [] } }
     assert png.w == 320 && png.h == 183
-    let all = "${sum_of(png.pixels)} ${sum_of(frost_copy(px, size))}"
+    let all = "${sum_of(png.pixels)} ${sum_of(frost_of(px, size))}"
     if all != "8ebba56743ca 9c5a7db44584" { std.r#test.fail_msg(all) }
 }
 
@@ -49,10 +61,10 @@ test "a color's copies are that color" {
     let bgra = even(Color { r: c.b, g: c.g, b: c.r }, size)
     for size in [size, Size { w: 7, h: 3 }, Size { w: 900, h: 900 }] {
         let of_plain = seen_in(lock_plain(c, size))
-        let of_drawn = seen_in(lock_copy(even(Color { r: c.b, g: c.g, b: c.r }, size), size))
+        let of_drawn = seen_in(lock_of(even(Color { r: c.b, g: c.g, b: c.r }, size), size))
         assert of_plain.w == of_drawn.w && of_plain.h == of_drawn.h && of_plain.w > 0 && of_plain.pixels.view_of().eq(of_drawn.pixels)
     }
-    let frost = frost_copy(bgra, size)
+    let frost = frost_of(bgra, size)
     for i in 0..frost.len() { assert frost[i] == c.pixel()[i % 4] }
     assert frost_head(Size { w: 258, h: 3 }, Size { w: 1, h: 2 }).view_of().eq(b"SCBD\x01\x00\x00\x00\x02\x01\x00\x00\x03\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00")
 }

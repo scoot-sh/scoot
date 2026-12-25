@@ -32,6 +32,9 @@ pub struct Art {
 
 /// The word that has scootbg draw rather than do as it is told.
 pub const DRAW: str = "--draw"
+/// How many rows are drawn at once: about 120 KB on a usual screen, which the
+/// processor keeps near while the small copies take theirs.
+const BAND: u32 = 16
 /// How many words follow it.
 pub const TOLD: u64 = 9
 
@@ -124,17 +127,31 @@ priv fn drawn_as_told(w: [str]) -> (Lengths, str) needs { std.sys.Clock, std.sys
     }
     let .Some(bytes) = pixels_of(size) else { return (Lengths {}, note) }
     if place_picture(style.mode, picture.lie.turned(picture.size), size) is .Some(p) { may_scale(Size { w: p.crop.w, h: p.crop.h }, p.size)? }
+    let .Some(d) = Drawing.new(picture, style, size) else { fail corrupt("the image has no pixels") }
+    // Some rows at a time: a second whole picture would cost as much time as its scaling.
+    let (rows, row) = (d.at_once(picture, BAND), size.w.to_u64() * 4)
     // The pixels and what is made on the way to the small copies.
-    find_room(bytes + bytes / 2, "")?
-    let out = std.Vec.zeroed_u8(bytes)
-    if !draw_picture(picture, style, size, mut out.view_of_mut()) { fail corrupt("the image has no pixels") }
-    let (frost, lock) = (frost_copy(out, size), lock_copy(out, size))
-    let at: u64 = 0
-    for part in [out.view_of(), frost.view_of(), lock.view_of()] {
-        let _ = scootkit.sys.pwrite(0, part, at) catch { std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } } }
-        at += part.len()
+    find_room(rows.to_u64() * row + bytes / 2, "")?
+    let out = std.Vec.zeroed_u8(rows.to_u64() * row)
+    let (frost, lock) = (frost_means(size), lock_means(size))
+    let top: u32 = 0
+    while top < size.h {
+        let n = std.num.min(rows, size.h - top).to_u64() * row
+        d.rows(picture, top, mut out[0..n])
+        frost.take(out[0..n], top.to_u64())
+        lock.take(out[0..n], top.to_u64())
+        put(out[0..n], top.to_u64() * row)?
+        top += rows
     }
+    let (frost, lock) = (frost_copy(frost), lock_copy(move lock))
+    put(frost, bytes)?
+    put(lock, bytes + frost.len())?
     (Lengths { frost: frost.len(), lock: lock.len() }, note)
+}
+
+/// Into the memory that is shown.
+priv fn put(part: [u8], at: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
+    let _ = scootkit.sys.pwrite(0, part, at) catch { std.os.Errno { code } => fail Undrawn { why: .Unreadable { why: trouble(code) } } }
 }
 
 priv fn read_whole(path: str, fill: Color, moving: bool) -> Bitmap needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
