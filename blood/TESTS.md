@@ -19,12 +19,15 @@ or no test ran.
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
+| `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
 
-CI runs all of these, the last three at night (`PACKAGE.md`, "CI"). By hand, the first takes minutes:
+CI runs all of these at night or before, but not `hostile/run.sh` yet (`PACKAGE.md`, "CI"). By hand, `walks.sh` and `hostile/run.sh` take minutes:
 
     blood/bench/walks.sh
+    blood/bench/hostile/run.sh BIN                     # everything
+    SEED=7 blood/bench/hostile/run.sh BIN control:looks svg  # some parts and cases
 
-The second takes hours, so machines share it. This is part 1 of 8, from the top of the repository:
+The planted bugs take hours, so machines share it. This is part 1 of 8, from the top of the repository:
 
     nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
 
