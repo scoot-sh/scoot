@@ -179,6 +179,7 @@ counts bg-cost.sh
 counts bg-pace.sh
 counts blend.py
 counts build-cost.sh
+counts build-rounds.sh
 counts build-times.py
 counts calls.sh
 counts compile-blood.sh

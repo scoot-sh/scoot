@@ -65,6 +65,7 @@ pub fn World.tell_lists(mut w: World) {
 
 /// Tells `c` how things are now, as far as it keeps up. What changed twice in
 /// the meantime it hears once, so others cannot bury it.
+/// Bounded: inside a loop over as many.
 fn World.tell_client(mut w: World, c: u32) {
     w.clients[c].untold = false
     for b in 0..w.clients[c].boards.len() {
@@ -205,6 +206,7 @@ priv fn drop_workspace(mut w: World, c: u32, b: u64, g: u64) {
     scoot.ext_workspace_handle_v1.send_removed(mut w.clients[c].out, to)
 }
 
+// Bounded: workspaces are few: `most_workspaces`.
 priv fn add_workspace(mut w: World, c: u32, b: u64, g: u64, active: u64) -> bool {
     let i = w.clients[c].boards[b].groups[g].handles.len()
     let id = w.clients[c].table.make(scoot.wire.Object { kind: .ExtWorkspaceHandleV1 })
@@ -292,6 +294,7 @@ priv fn state_of(w: World, i: u64) -> u32 {
 }
 
 /// Both lists are in the order of the windows' ids.
+/// Bounded: inside a loop over as many.
 priv fn tell_watch(mut w: World, c: u32, k: u64) {
     let i: u64 = 0
     while i < w.clients[c].watches[k].handles.len() {

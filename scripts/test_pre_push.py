@@ -376,7 +376,7 @@ class Gate(unittest.TestCase):
                 self.assertEqual(self.calls().count(test), int(runs))
 
     def blood_stubs(self):
-        for name in ("names.py", "plants"):
+        for name in ("names.py", "plants", "outside-numbers.py"):
             target = self.repo / "blood" / "bench" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("import os, sys\n"
@@ -395,7 +395,7 @@ class Gate(unittest.TestCase):
         self.assertIn("blood not found on PATH: Blood's tests did not run", result.stdout)
         self.assertIn("plants --check", self.calls())
         self.assertNotIn("blood-test ", self.calls())
-        for name in ("names.py", "plants"):
+        for name in ("names.py", "plants", "outside-numbers.py"):
             self.plant(name)
             self.assertEqual(self.gate().returncode, 1, name)
             (self.state / f"{name}.fail").unlink()

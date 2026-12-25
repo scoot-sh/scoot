@@ -363,3 +363,86 @@ let .Some(at) = c.store else { return false }
 ====
 let .Some(at) = c.store else { return true }
 >>>>
+
+<<<< scootui/draw/font.blood  # a map of widths begins a byte late
+        let entry = at + (if long { 6 } else { 4 }) + std.num.min(id, count - 1) * size
+====
+        let entry = at + (if long { 6 } else { 5 }) + std.num.min(id, count - 1) * size
+>>>>
+
+<<<< scootui/draw/font.blood  # the second row of changes lies before the first
+    let at = set + 6 + count * 2 + inner * (long + count) * wide
+====
+    let at = set + 6 + count * 2 - inner * (long + count) * wide
+>>>>
+
+<<<< scootui/draw/font.blood  # Windows' depth is read a byte late
+        descent: f.line(coords, f.i16(f.hhea.at + 6), 70, 0x68647363, 0 - f.i16(f.os2.at + 76), 0x68636c64),
+====
+        descent: f.line(coords, f.i16(f.hhea.at + 6), 70, 0x68647363, 0 - f.i16(f.os2.at + 77), 0x68636c64),
+>>>>
+
+<<<< scootui/draw/font.blood  # every font asks for its own lines
+    let asks = f.u16(f.os2.at) >= 4 && f.u16(f.os2.at + 62) & 128 != 0
+====
+    let asks = f.u16(f.os2.at) >= 4 && f.u16(f.os2.at + 62) & 128 != 1
+>>>>
+
+<<<< scootui/draw/font.blood  # a line moves the wrong way
+        if f.u32(at) == tag { return (value.to_f32() + f.delta(store, f.u16(at + 4), f.u16(at + 6), coords)).trunc() }
+====
+        if f.u32(at) == tag { return (value.to_f32() - f.delta(store, f.u16(at + 4), f.u16(at + 6), coords)).trunc() }
+>>>>
+
+<<<< scootui/draw/font.blood  # a font has at least 32 axes
+    if f.fvar.len == 0 { 0 } else { std.num.min(f.u16(f.fvar.at + 8), MAX_AXES) }
+====
+    if f.fvar.len == 0 { 0 } else { std.num.max(f.u16(f.fvar.at + 8), MAX_AXES) }
+>>>>
+
+<<<< scootui/draw/font.blood  # pairs of a correction are read backward
+    while i + 1 < count && value > f.i16(pairs + i * 4) { i += 1 }
+====
+    while i + 1 < count && value > f.i16(pairs - i * 4) { i += 1 }
+>>>>
+
+<<<< scootui/draw/font.blood  # half a step of a correction goes down
+    std.num.clamp(low + ((to - low) * (value - old) + span / 2) / span, -16384, 16384)
+====
+    std.num.clamp(low + ((to - low) * (value - old) + span / 3) / span, -16384, 16384)
+>>>>
+
+<<<< scootui/draw/cff.blood  # curves that turn may lack numbers
+        if r.n - i < 4 { return false }
+====
+>>>>
+
+<<<< scootui/draw/cff.blood  # the first half of a level bow ends elsewhere
+            let (ax, ay) = (r.x + s[5], r.y)
+====
+            let (ax, ay) = (r.x + s[6], r.y)
+>>>>
+
+<<<< scootui/draw/cff.blood  # nine stems fit in a byte
+            19 | 20 => { r.stem(); at += (r.stems + 7) / 8 }
+====
+            19 | 20 => { r.stem(); at += (r.stems + 7) / 9 }
+>>>>
+
+<<<< scootui/draw/cff.blood  # a routine that is not there is a glyph
+                let .Some(routine) = c.routine(all, r.stack[r.n].to_i64() + base) else { return false }
+====
+                let .Some(routine) = c.routine(all, r.stack[r.n].to_i64() + base) else { return true }
+>>>>
+
+<<<< scootui/draw/cff.blood  # a curve is drawn before the pen is down
+        if (op >= 5 && op <= 8 || op >= 24 && op <= 27 || op == 30 || op == 31 || op == 12) && !r.open { return false }
+====
+        if (op >= 5 && op <= 8 || op >= 25 && op <= 27 || op == 30 || op == 31 || op == 12) && !r.open { return false }
+>>>>
+
+<<<< scootui/draw/cff.blood  # a routine past the last is taken
+    if index < 0 || index.to_u64() >= l.count { return .None }
+====
+    if index < 0 && index.to_u64() >= l.count { return .None }
+>>>>

@@ -85,3 +85,19 @@ test "light is reckoned with unless the filter says otherwise" {
     assert about((shot("<filter id='f'>${twice}</filter>${half}", 4).at(2, 2) & 255).to_f64(), 176.0, 2.0)
     assert shot("<filter id='f' color-interpolation-filters='sRGB'>${twice}</filter>${half}", 4).at(2, 2) & 255 == 255
 }
+
+test "a wide blur is as wide as asked, in even and odd steps, and leaves a color as it is" {
+    // Three means of 4, 4 and 5 pixels, or of 5 each, around one pixel.
+    for (by, from, to) in [(".5", 15u64, 25u64), (".7", 14, 26)] {
+        let s = shot("<filter id='f' x='-20' y='0' width='41' height='1' color-interpolation-filters='sRGB'><feGaussianBlur stdDeviation='${by} 0'/></filter><rect x='5' y='5' width='.25' height='.25' fill='red' filter='url(#f)'/>", 40)
+        for x in 0..40 {
+            let p = s.at(x, 20)
+            assert (x, p > 0) == (x, x >= from && x <= to) && p >> 16 & 255 == p >> 24 && p & 0xffff == 0
+        }
+        for i in 1..6u64 { assert s.alpha(20 - i, 20) == s.alpha(20 + i, 20) && s.alpha(20 + i, 20) <= s.alpha(19 + i, 20) }
+    }
+}
+
+test "where there is nothing a matrix finds no color either" {
+    assert through("<feColorMatrix values='0 0 255 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1'/>", "").at(5, 20) == BLACK
+}

@@ -1,7 +1,12 @@
 /// The config file as it changes under a running server.
 namespace scoot.server
 
-fn Room.config(r: Room, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("${r.house.dir}/config.toml", std.bytes.of_str(text))? }
+fn Room.config(r: Room, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = "${r.house.dir}/config.toml"
+    // A new file: one that is emptied and written again, ext4 brings to the disk at once, in 5 ms.
+    std.sys.Fs.remove(file) ?? ()
+    std.sys.Fs.write(file, std.bytes.of_str(text))?
+}
 
 fn Room.reload(mut r: Room) -> str needs { Machine, std.Unsafe } {
     let said = r.house.server.reload() catch { Refused { why } => return why }

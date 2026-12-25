@@ -68,7 +68,7 @@ priv fn names(raw: str) -> str { let l = Locale.of(raw); if l.forms.len() == 0 {
 
 test "a locale names its keys from the closest on" {
     let of = [
-        ("de_DE.UTF-8@euro", "de_DE@euro de_DE de@euro de"), ("de_DE", "de_DE de"), ("sr@latin", "sr@latin sr"), ("de.UTF-8", "de"),
+        ("de_DE.UTF-8@euro", "de_DE@euro de_DE de@euro de"), ("de_DE", "de_DE de"), ("ast_ES", "ast_ES ast"), ("sr@latin", "sr@latin sr"), ("de.UTF-8", "de"),
         ("C", "none"), ("C.UTF-8", "none"), ("POSIX", "none"), ("", "none"), (".UTF-8", "none"), ("de_", "de_"), ("_DE", "_DE"), ("de@", "de"),
     ]
     for (raw, want) in of { assert names(raw) == want }

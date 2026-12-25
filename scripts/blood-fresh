@@ -15,4 +15,4 @@ mkdir -p "$fresh/.cache/blood"
 pkgs=${BLOOD_PKG_CACHE:-$HOME/.cache/blood/pkgs}
 [ -d "$pkgs" ] || { echo "blood-fresh: no packages in $pkgs: run \`blood pkg fetch\` in blood/ first" >&2; exit 2; }
 cp -R "$pkgs" "$fresh/.cache/blood/pkgs"
-HOME=$fresh BLOOD_DB=$fresh/store "$@"
+HOME=$fresh BLOOD_DB=$fresh/store BLOOD_FRESH=1 "$@"

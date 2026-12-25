@@ -36,6 +36,12 @@ test "the socket is the one named, or the usual one, and an empty name is none" 
     assert resolved(.None, .None) == "none" && resolved(.Some(""), .Some("")) == "none"
 }
 
+test "a wrong tag is placed behind it, but before one that is an array or an object" {
+    for (value, column) in [("7", 9u64), ("\"no\"", 12), ("[{}]", 8), ("{\"a\":1}", 8), ("{}", 8)] {
+        assert spot(std.bytes.of_str("{\"type\":${value},\"b\":2}"), "type", .Tag) == " at line 1 column ${column}"
+    }
+}
+
 test "a toast's bar is as full as its value says, and none where there is nothing to fill" {
     for (value, max, full) in [(Option<u32>.Some(30), Option<u32>.Some(60), 50u32), (.Some(0), .Some(5), 0), (.Some(7), .Some(5), 100), (.Some(0xffff_ffff), .Some(0xffff_ffff), 100), (.Some(1), .Some(0), 0), (.Some(1), .None, 0), (.None, .Some(1), 0)] {
         let t = Toast { source: "s", message: "m", value, max, position: .TopLeft, duration_ms: 1 }

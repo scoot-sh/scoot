@@ -5,3 +5,20 @@ test "a library that is not there is a reason to draw without it, not to end" {
     provide { Loader } { try { let _ = library(c"libnothing-of-the-kind.so.9", "it")? } catch { NoGpu { why } => { said = why } } }
     assert said == "no it"
 }
+
+test "a function that a driver lacks is named, and one that it has is found" {
+    // 0 is this program itself, with its C library.
+    let missing = ""
+    let found: u64 = 0
+    provide { Loader } {
+        try { found = find(0, c"strlen")? } catch { NoGpu { why } => { missing = why } }
+        assert found != 0 && missing == ""
+        try { let _ = find(0, c"glNothingOfTheKind")? } catch { NoGpu { why } => { missing = why } }
+    }
+    assert missing == "the driver lacks glNothingOfTheKind"
+}
+
+test "what a driver says is read up to its end, and nothing is no words" {
+    let words = b"llvmpipe\x00rest"
+    provide { Loader } { assert said(0) == "" && said(address_of(words)) == "llvmpipe" }
+}

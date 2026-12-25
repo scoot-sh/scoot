@@ -34,6 +34,7 @@ fn plain(s: str) -> str {
 /// be read from a chair, and all on it if there is any way.
 pub struct Sheet { pub lines: Vec<str>, pub dot: i64, pub width: i64, pub height: i64 }
 
+// Bounded: a letter is some pixels wide and high.
 pub fn Sheet.of(words: [str], width: i64, height: i64) -> Sheet {
     let columns = std.num.clamp(width / scoot.letters.WIDE - 2, 1, COLUMNS)
     let lines: Vec<str> = []

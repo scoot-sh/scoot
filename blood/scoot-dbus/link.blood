@@ -109,6 +109,7 @@ pub fn Link.turn(mut l: Link, socket: bool, watch: bool, timer: bool) needs { sy
 }
 
 /// Sends what was written. True if the connection was lost.
+/// Bounded: the clock does not go back.
 pub fn Link.finish(mut l: Link) -> bool needs { sys.Sys, std.os.Libc } {
     if l.socket < 0 { return false }
     sys.flush(l.socket, mut l.conn)

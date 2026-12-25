@@ -5,13 +5,13 @@ their first call. The linker lays them side by side (nix/blood-apps.nix), so a p
 that rests has less of itself in memory: the kernel maps 64 KB around every page touched.
 
 SYMBOLS_DIR holds the programs built with "blood build --release --symbols", and as
-scootlock-check a checker that asks no real PAM. The actions are those of speed.py, the
-switcher and text login of memory-parts.py, and the login screen of greet-scenes.sh; FONT
+scootlock-check a checker that asks no real PAM. The actions are those of speed.py, a popup and
+a tooltip of the bar, the switcher and text login of memory-parts.py, and the login screen of greet-scenes.sh; FONT
 and LOOKS as there. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of the
 portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
 their own user, and greet-scenes.sh hides the system's bus. A name that is gone is passed
 over; each such function may cost 64 KB again."""
-import os, re, shutil, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile, time
 if len(sys.argv) < 4: sys.exit(__doc__)
 HERE = os.path.dirname(os.path.realpath(__file__)); FROM, RUST, OUT = map(os.path.realpath, sys.argv[1:4]); wanted = sys.argv[4:]
 top = tempfile.mkdtemp(prefix="blood-order-")
@@ -45,10 +45,20 @@ try:
         speed["DIRS"]["rust"] = top
         try: speed["control"]("rust")
         finally: speed["DIRS"]["rust"] = RUST
+    def popups():
+        """The bar's own menu and a tooltip. No row is ever pressed: they end the session."""
+        w = speed["World"](bus=True); point = lambda *a: (w.msg("pointer", *map(str, a)), time.sleep(.3))
+        try:
+            w.start([speed["program"]("blood", "scootbar"), "daemon", "--font", speed["FONT"]]); time.sleep(2)
+            point("click", 1882, 26)
+            for y in 59, 86, 113, 140: point("move", 1780, y)
+            point("click", 1882, 26); point("click", 1882, 26); point("click", 1882, 26)
+            point("move", 1820, 26); time.sleep(1.5); point("move", 900, 600)
+        finally: w.close()
     DOES = {
         # Also as the client that "scoot msg" is.
         "scoot": [lambda: speed["scoot"]("blood"), client],
-        "scootbar": [lambda: speed["bar"]("blood")],
+        "scootbar": [lambda: speed["bar"]("blood"), popups],
         "scootbg": [lambda: speed["background"]("blood")],
         "scootlaunch": [lambda: speed["launcher"]("blood"), lambda: quiet("switcher", True), lambda: speed["gallery"]("blood")],
         "scootnotify": [lambda: speed["notify"]("blood")],

@@ -4,6 +4,9 @@
 # and compares every answer, query and screenshot; Rust runs twice, as the
 # control. A step is a line of words for scootbg, or:
 #   @scale OUTPUT SCALE | @action WORDS.. | @restart [WORDS..] | @sleep SECS | @state | @run COMMAND..
+# @state gives the lines by kind, as Rust writes them: Blood keeps the order of the
+# wishes, so after a @restart a plain set that came after a workspace's own still
+# covers it, which Rust forgets (RUST-BUGS.md, W8): that is no difference to mend.
 # KEEP=DIR keeps what was compared there. COPIES=1 compares the files for the
 # lock screen and the panels after every step too.
 S=$1; RUST=$2; BLOOD=$3; STEPS=$4; W=${5:-640}; H=${6:-360}
@@ -30,7 +33,7 @@ one() {
       @action) shift; $S msg action "$@" >> $T.said 2>&1; sleep .3 ;;
       @restart) shift; $P kill; gone $DP; echo "ended $?" >> $T.said; up "$@"; sleep .4 ;;
       @sleep) sleep $2 ;;
-      @state) sleep .1; cat $XDG_STATE_HOME/scootbg/* >> $T.said 2>&1; ls -l $XDG_STATE_HOME/scootbg | cut -c1-10 >> $T.said ;;
+      @state) sleep .1; for r in "^scootbg-state|^profile|^fingerprint" ^all "^output " ^workspace; do cat $XDG_STATE_HOME/scootbg/* 2>&1 | grep -E "$r" >> $T.said; done; ls -l $XDG_STATE_HOME/scootbg | cut -c1-10 >> $T.said ;;
       @run) shift; "$@" >> $T.said 2>&1 ;;
       *) $P "$@" >> $T.said 2>&1; echo "exit $?" >> $T.said ;;
     esac

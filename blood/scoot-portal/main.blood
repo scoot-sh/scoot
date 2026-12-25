@@ -24,7 +24,7 @@ const TOKEN_OWNER: u64 = 2
 const TOKEN_WATCH: u64 = 3
 
 @derive(Copy, Eq)
-priv enum Who {
+enum Who {
     Bus
     /// scoot's answers, and its events: a connection has either.
     Scoot
@@ -37,7 +37,7 @@ priv enum Who {
 }
 
 /// The program, and why it ends.
-priv struct Portal {
+struct Portal {
     desk: Desk = Desk {}
     bus: dbus.Link
     turn: scootkit.turn.Turn<Who>
@@ -89,7 +89,7 @@ priv fn serve() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.
     code
 }
 
-priv fn Portal.step(mut p: Portal) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+fn Portal.step(mut p: Portal) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     p.turn.clear()
     p.turn.on(p.bus.socket, p.bus.wants(), .Bus)
     p.turn.on(p.scoot.fd, p.scoot.wants(), .Scoot)
@@ -249,7 +249,7 @@ priv fn Portal.hear_events(mut p: Portal) needs { std.sys.Host, std.os.Libc, sco
 }
 
 /// Calls scoot for its events, or sets the time to try again.
-priv fn Portal.subscribe(mut p: Portal) needs { std.os.Libc, scootkit.sys.Sys } {
+fn Portal.subscribe(mut p: Portal) needs { std.os.Libc, scootkit.sys.Sys } {
     if p.events.dial(p.path) {
         p.events.say(SUBSCRIBE)
         if p.events.flush() { return }

@@ -207,11 +207,13 @@ priv fn close_x(mut w: World, x: u32) {
 }
 
 /// A size an X client gave, as the layout counts.
+/// Bounded: X's scale is 1 at least.
 priv fn x_size(w: World, wide: u32, high: u32) -> scoot_core.Size {
     let most = X_FAR / w.x.scale
     scoot_core.Size { w: narrow(std.num.clamp(w.from_x(wide.to_i64()), 1, most)), h: narrow(std.num.clamp(w.from_x(high.to_i64()), 1, most)) }
 }
 
+// Bounded: X's scale is 1 at least.
 priv fn x_coordinate(w: World, n: i64) -> i64 { std.num.clamp(w.from_x(n), (0 - X_FAR - 1) / w.x.scale, X_FAR / w.x.scale) }
 
 priv fn fits_somewhere(w: World, r: scoot_core.Rect) -> bool {
@@ -265,6 +267,7 @@ priv fn haul_x(mut w: World, i: u64, side: u32, button: u32) {
 }
 
 /// The number evdev has for X's button: the wheel's have none.
+/// Bounded: asked in the same line.
 priv fn x_button(n: u32) -> u32 { match n { 1 => 0x110, 2 => 0x112, 3 => 0x111, _ => if n >= 8 && n < 0x1000 { 0x113 + n - 8 } else { 0 } } }
 
 /// From the top left on, clockwise; 8 moves it.

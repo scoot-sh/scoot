@@ -232,6 +232,7 @@ pub fn Painter.close(mut p: Painter) needs { scoot.sys.Sys } {
     p.maps.clear()
 }
 
+// Bounded: parts of a frame's damage, which keeps no empty ones.
 priv fn fill(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
     let four: [u8; 16] = [0; 16]
     for i in 0..4 { std.bytes.store_u32_le_slice(mut four, i * 4, color) }
@@ -255,6 +256,7 @@ fn Painter.wash(mut p: Painter, part: scoot.world.Rect, color: u32) { if color >
 
 /// Makes the part solid: a client's buffer without alpha may have anything
 /// there.
+/// Bounded: a part of a frame's damage, which keeps no empty ones.
 fn Painter.thicken(mut p: Painter, r: scoot.world.Rect) {
     for y in r.y0..r.y1 {
         for x in r.x0..r.x1 { p.frame[((y * p.width + x) * 4 + 3).to_u64()] = 255 }
@@ -262,6 +264,7 @@ fn Painter.thicken(mut p: Painter, r: scoot.world.Rect) {
 }
 
 /// A color that lets some of what is under it through.
+/// Bounded: a part of a frame's damage, which keeps no empty ones.
 fn tint(mut frame: Vec<u8>, width: i64, r: scoot.world.Rect, color: u32) {
     for y in r.y0..r.y1 {
         let at = ((y * width + r.x0) * 4).to_u64()
@@ -311,6 +314,7 @@ pub fn walk(from: i64, count: i64, to: i64) -> (i64, i64) {
 
 /// Draws a piece whose pixels are not the output's: stretched, each is mixed from
 /// the four around it, or turned.
+/// Bounded: a part of a frame's damage, which keeps no empty ones.
 priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.Piece, part: scoot.world.Rect) -> bool needs { scoot.sys.Sys } {
     // The picture as it is seen upright. Of one that is not turned, the pixels past
     // what is shown are mixed in at its edges.

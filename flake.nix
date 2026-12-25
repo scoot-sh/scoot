@@ -33,11 +33,19 @@
   # lock gains exactly this one node. `devenv.yaml`/vm revs untouched.
   inputs.crane.url = "github:ipetkov/crane/32daa78aa882b7a43c508d1d5a5ad18a7968d731";
 
+  # Picks the tests that an edit can reach, for `nix develop .#blood` only.
+  # Pinned by rev like the others.
+  inputs.bloodtest = {
+    url = "github:steveyackey/bloodtest/37e0501074c5beaf70b82ee95f075fda66b47b77";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+
   outputs =
     {
       self,
       nixpkgs,
       crane,
+      bloodtest,
     }:
     let
       systems = [
@@ -955,7 +963,10 @@
           # it to a newer release.
           blood = pkgs.mkShell {
             inputsFrom = [ default ];
-            nativeBuildInputs = [ (pkgs.callPackage ./nix/blood.nix { }) ];
+            nativeBuildInputs = [
+              (pkgs.callPackage ./nix/blood.nix { })
+              bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default
+            ];
             SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
             # /tmp, as a socket's path has 107 bytes at most: nix develop's own
             # folder is too long for the tests'.

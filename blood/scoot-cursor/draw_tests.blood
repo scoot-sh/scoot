@@ -59,4 +59,21 @@ test "the pictures are the Rust compositor's" {
 
 test "a color gets the rim that shows it" {
     assert rim_of(0xfffcfcfc) == 0xff222222 && rim_of(0x80111111) == 0x80f9f9f9 && rim_of(0xff808080) == 0xff222222 && rim_of(0xffff0000) == 0xfff9f9f9
+    // Each needs two of its three parts to be light.
+    assert rim_of(0xffff8000) == 0xff222222 && rim_of(0xff00a0ff) == 0xff222222 && rim_of(0xff009000) == 0xfff9f9f9
+}
+
+test "three points enclose something and two do not" {
+    let o = Outline {}
+    assert o.path(b"M0 0L4 0L0 4ZM1 1L2 2ZM5 5L9 5L9 9L5 9Z", 0.1)
+    assert o.ends == [3, 7] && o.dots.len() == 7
+}
+
+test "a thick stroke stays inside the picture with its shadow" {
+    for size in [24i64, 48, 96, 256] {
+        let art = read("hot 1 1\npath 4 M0 0H24V24H0Z", size)
+        let p = place(art, size)
+        let wide = rim(4.0, size)
+        for a in [p.x, p.y] { assert a.map(0.0) >= wide - 0.001 && a.map(24.0) + wide + shadow_at(size) <= size.to_f64() + 0.001 }
+    }
 }

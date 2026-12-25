@@ -242,7 +242,8 @@ priv fn Reader_.hear(mut r: Reader_, now: Tree, d: [u8]) -> bool {
     let type = x.signature(b).of(b)
     let member = m.member.of(d)
     if type.eq("i") {
-        let _ = x.i32(b)
+        // Neither has a second number or a value.
+        if second != 0 || x.i32(b) != 0 { return false }
         if member.eq("TextCaretMoved") { r.t.nodes[i].text.caret = first.to_u32() }
         if member.eq("StateChanged") {
             for (bit, name) in SIGNALLED {
@@ -264,6 +265,7 @@ priv fn Reader_.hear(mut r: Reader_, now: Tree, d: [u8]) -> bool {
         if detail.eq("add") && now.index_in_parent(child) != first { return false }
     } else {
         let s = x.text(b).of(b)
+        if member.eq("PropertyChange") && (first != 0 || second != 0) { return false }
         if detail.eq("accessible-name") { set(mut r.t.nodes[i].name, s) }
         if detail.eq("accessible-description") { set(mut r.t.nodes[i].about, s) }
         if member.eq("TextChanged") {

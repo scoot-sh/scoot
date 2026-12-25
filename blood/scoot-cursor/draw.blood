@@ -118,6 +118,7 @@ fn paint(argb: u32) -> Paint {
     Paint { r: straight(argb >> 16 & 255, a), g: straight(argb >> 8 & 255, a), b: straight(argb & 255, a), a: a.to_f64() / 255.0 }
 }
 
+// Bounded: both are bytes, and nobody asks for one that lets everything through.
 fn straight(v: u32, a: u32) -> f64 { (v.to_f64() * a.to_f64() / 255.0).round() / a.to_f64() }
 
 /// How far from the first layer's fill; with `off`, from the shadow all of them
@@ -147,6 +148,7 @@ fn light(veils: [Veil], x: f64, y: f64) -> f64 {
 /// Looks at 16 points in a pixel (4 in large pictures): in the fill, on the
 /// stroke or outside. Where the pixel's middle is far from any edge that one
 /// point is enough.
+/// Bounded: colors are 0 to 255 each, and `taps` is written out below.
 fn fill_in(mut out: Picture, layers: [Layer], off: f64, veils: [Veil], inside: Paint, edge: Paint) {
     let taps: i64 = if out.width > 64 { 2 } else { 4 }
     let step = 1.0 / taps.to_f64()

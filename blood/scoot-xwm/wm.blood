@@ -101,6 +101,7 @@ pub fn Wm.lose(mut w: Wm, why: str) {
 
 /// An id for something new. They run out after two million, and those in use
 /// are then passed over.
+/// Bounded: below the mask, which is no more than the largest number.
 fn fresh(mut w: Wm) -> u32 {
     loop {
         w.ids = if w.ids >= w.mask { 1 } else { w.ids + 1 }
@@ -115,6 +116,7 @@ fn expect(mut w: Wm, key: u32, what: What) {
 
 /// Requests that get no answer say nothing of how far the server is, and the
 /// number that does is short: now and then one is asked for its answer.
+/// Bounded: no less than it is taken from.
 priv fn pulse(mut w: Wm) {
     let last = if w.asks.is_empty() { w.seen } else { w.asks[w.asks.len() - 1].seq }
     if w.phase is .Greeting | .Lost || w.out.sent - std.num.min(std.num.max(last, w.seen), w.out.sent) < 16_000 { return }
@@ -124,6 +126,7 @@ priv fn pulse(mut w: Wm) {
 }
 
 /// Takes in what the server wrote.
+/// Bounded: `at` steps over whole answers that are there.
 pub fn Wm.hear(mut w: Wm, bytes: [u8]) {
     w.heard.push_bytes(bytes)
     let b = std.mem.take(mut w.heard)
@@ -167,6 +170,7 @@ pub fn Wm.hear(mut w: Wm, bytes: [u8]) {
 }
 
 /// The number of the request the server is at, from its lower half.
+/// Bounded: `low` has 16 bits.
 priv fn reached(w: Wm, low: u32) -> u64 { w.seen + (low + 0x10000 - (w.seen & 0xffff).to_u32() & 0xffff).to_u64() }
 
 /// The ask that the answer or error numbered `low` is for. Those before it
@@ -197,7 +201,7 @@ priv fn hello(mut w: Wm, b: [u8]) {
     w.base = u32_at(b, 12)
     w.mask = u32_at(b, 16)
     let screen = 40 + (u16_at(b, 24).to_u64() + 3) / 4 * 4 + b[29].to_u64() * 8
-    if b[28] == 0 || b.len() < screen + 40 || w.mask < 0xffff || w.mask & w.mask + 1 != 0 { return w.lose("what it says of itself makes no sense") }
+    if b[28] == 0 || b.len() < screen + 40 || w.mask < 0xffff || w.mask & w.mask.wrapping_add(1) != 0 || w.base & w.mask != 0 { return w.lose("what it says of itself makes no sense") }
     w.root = u32_at(b, screen)
     w.colormap = u32_at(b, screen + 4)
     w.visual = u32_at(b, screen + 32)
@@ -268,6 +272,7 @@ pub fn Wm.set_scale(mut w: Wm, scale: u32) {
 }
 
 /// The settings toolkits follow, as the XSETTINGS specification packs them.
+/// Bounded: a scale is 4 at most.
 priv fn write_settings(mut w: Wm) {
     let all: Vec<(str, u32)> = []
     if w.scale != 1 || w.changes > 0 {

@@ -4,7 +4,8 @@ namespace scootbar.painter
 
 pub struct Painter {
     pub text: scootbar.letters.Letters
-    priv tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
+    /// Popups are painted in it as well: it is there, and warm.
+    pub tile: scootkit.tile.Tile = scootkit.tile.Tile.new()
     priv hues: scootkit.hue.Palette
     /// The config's drawings, each kept as last drawn.
     priv arts: scootbar.drawings.Drawings
@@ -108,22 +109,22 @@ priv fn Painter.ground(mut p: Painter, o: scootbar.screen.Screen, span: scootkit
     for x in o.lines { scootkit.depth.lay(mut p.tile, scootkit.depth.card(x, scootkit.tile.Span { lo: height / 4, hi: height - height / 4 }, 0), scootkit.depth.even(line.color), line.alpha) }
 }
 
-/// Copies the tile to `shared`, its first row at row `from` of the surface.
-priv fn Painter.send(p: Painter, o: scootbar.screen.Screen, from: i64, shared: scootkit.sys.Shared) needs { scootkit.sys.Sys } {
+/// Copies the tile to each of `to`, its first row at row `from` of the surface.
+priv fn Painter.send(p: Painter, o: scootbar.screen.Screen, from: i64, to: [scootkit.sys.Shared]) needs { scootkit.sys.Sys } {
     let span = p.tile.span
     let row = ((span.hi - span.lo) * 4).to_u64()
     for y in 0..p.tile.height.to_u64() {
         let start = (y + from.to_u64()) * o.device_width.to_u64() * 4 + span.lo.to_u64() * 4
-        shared.put(start, p.tile.pixels.view_range(y * row, y * row + row))
+        for shared in to { shared.put(start, p.tile.pixels.view_range(y * row, y * row + row)) }
     }
 }
 
 /// Paints the rows of `o` above and below its bar, which only a shadow reaches.
-pub fn Painter.surround(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, shared: scootkit.sys.Shared, look: scootbar.style.Look) needs { scootkit.sys.Sys } {
+pub fn Painter.surround(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, to: [scootkit.sys.Shared], look: scootbar.style.Look) needs { scootkit.sys.Sys } {
     for (from, rows) in [(0i64, o.room.top), (o.room.top + o.device_height, o.room.bottom)] {
         if rows == 0 { continue }
         p.ground(o, span, from, rows, look)
-        p.send(o, from, shared)
+        p.send(o, from, to)
     }
 }
 
@@ -132,8 +133,8 @@ priv fn ink(o: scootbar.screen.Screen, m: scootbar.module.Module, class: scootba
     if o.now.lit == Option<scootbar.module.Module>.Some(m) { look.hover ?? look.accent } else { look.ink(class) }
 }
 
-/// Paints `span` of `o` from nothing and copies it to `shared`.
-pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, shared: scootkit.sys.Shared, mut mods: scootbar.modules.Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
+/// Paints `span` of `o` from nothing and copies it to each of `to`.
+pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.tile.Span, to: [scootkit.sys.Shared], mut mods: scootbar.modules.Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
     if span.hi <= span.lo { return }
     let height = o.device_height
     p.ground(o, span, o.room.top, height, c.look)
@@ -146,7 +147,7 @@ pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.t
         if c.look.dress == .Chips { p.chip(o, o.places[i].module, at.place, c.look) }
         p.paint_module(o, o.places[i].module, at, mut mods, c)
     }
-    p.send(o, o.room.top, shared)
+    p.send(o, o.room.top, to)
 }
 
 priv fn Painter.chip(mut p: Painter, o: scootbar.screen.Screen, m: scootbar.module.Module, place: scootkit.tile.Span, look: scootbar.style.Look) {

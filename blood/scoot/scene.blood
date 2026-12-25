@@ -70,6 +70,7 @@ struct Wear {
 }
 
 /// As pixman counts it: 16 bits, of which it takes the upper 8.
+/// Bounded: a part of itself.
 pub fn weight_of(shows: f32) -> u32 {
     let n = std.f32.to_u32(std.f32.clamp(shows, 0.0f32, 1.0f32) * 65_536.0f32)
     n - (n >> 16) >> 8
@@ -265,6 +266,7 @@ pub fn World.take_damage(mut w: World, p: Piece, mut out: Damage) {
 
 /// `r`, a part of `from`, as the part of `to` it is drawn in, and a little
 /// more where pixels are mixed.
+/// Bounded: `r` lies in `from` and is not empty.
 priv fn stretched(r: Rect, from: Rect, to: Rect, mixed: bool) -> Rect {
     if r.is_empty() { return Rect {} }
     let (w, h) = (from.width(), from.height())

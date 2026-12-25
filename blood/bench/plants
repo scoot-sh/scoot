@@ -8,7 +8,7 @@ which `nix develop .#blood-ci` sets; but nothing for --check.
   --only TEXT  those with TEXT in their list, file, name or old text
   --part K/N   the Kth of N parts, for machines that share the work
   --jobs N     so many at once (2)
-  --seconds N  how long one test may take (30)
+  --seconds N  how long one test may take (120)
   --own        only the tests of the package itself count, not of those that use it
   --quick      with --own: "LIVED" is said without the run from an empty store
   --scenes     try the commands of a list ("by: ...") on what no test notices
@@ -32,9 +32,10 @@ own, and what the caller sets: $RUST, the folder of Rust's programs, and what th
 scripts named there ask for. It must fail, and pass without the bug, which is tried
 first; with 75 it says that something it needs is not there.
 
-Every end is told apart: "caught by TEST", "timed out", "does not compile", "does not
+Every end is told apart: "caught by TEST", "caught by time", "does not compile", "does not
 fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" are good;
-exit 1 if any other, 75 if some were not run. TURN is a command that waits for a place on
+exit 1 if any other, 75 if some were not run. When a test runs out of time, the same tests
+run again at once without the bug: "caught by time" is only what they then get through. TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
 
@@ -48,7 +49,7 @@ import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
 import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shlex, shutil, signal, subprocess, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
-GOOD = ("caught", "timed out", "left to")
+GOOD = ("caught", "caught by time", "left to")
 Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
 REJECTED = re.compile(r"\[\w+\] rejected ")
 ENTRY = re.compile(r"^<<<< (\S+)(?:  # (.*?))?(?: @(storm \d+|\S+))?\n(.*?)\n====\n(.*?)>>>>$", re.M | re.S)
@@ -80,6 +81,7 @@ def packages():
 
 
 class NotRun(Exception): pass
+class Cut(NotRun): pass
 
 
 class Memory:
@@ -89,8 +91,10 @@ class Memory:
         self.blood = subprocess.run(["blood", "-V"], capture_output=True, text=True).stdout
         if file and os.path.exists(file):
             for line in open(file):
-                try: key, how, by = json.loads(line); self.known[key] = (how, by)
-                except ValueError: pass  # Cut short.
+                try: key, how, by = json.loads(line)
+                except ValueError: continue  # Cut short.
+                # Said before it was tried without the bug: maybe only the machine was slow.
+                if how != "timed out": self.known[key] = (how, by)
 
     def sources(self, package):
         """Of a package and all that it is made of."""
@@ -160,7 +164,7 @@ def hand():
 class Room:
     """A copy of the sources, for one bug at a time, and the stores to start from."""
     def __init__(self, top, sources, seconds):
-        self.at, self.seconds, self.ready, self.played, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, 0, Place()
+        self.at, self.seconds, self.ready, self.played, self.cut, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, {}, 0, Place()
         shutil.copytree(sources, self.at + "/blood", symlinks=True)
         # Tests draw with the shipped looks, "../looks".
         if os.path.isdir(top + "/looks"): os.symlink(top + "/looks", self.at + "/looks")
@@ -178,20 +182,26 @@ class Room:
         shutil.copytree(kept, home + "/.cache/blood/pkgs", symlinks=True)
         return home
 
-    def tests(self, home, which, seconds=0, whole=False, more={}):
-        """(how it ended, by which test or why). whole: from an empty store, one after the other."""
+    def tests(self, home, which, seconds=0, whole=False, more={}, on=False):
+        """(how it ended, by which test or why). whole: from an empty store, one after the other.
+        more: what else is in the environment. on: more turns while each adds to the store."""
         if whole and len(which) > 1:
             how, by = "LIVED", "no test reaches it"
             for one in which:
-                ends = self.tests(home, [one], seconds, True, more)
+                ends = self.tests(home, [one], seconds, True, more, on)
+                if ends[0] == "timed out": self.slow = [one]
                 if ends[0] != "LIVED": return ends
                 by = by and ends[1]
             return how, by
-        for _ in range(3):
+        had = 0
+        for turn in range(20):
             how, by = self.test(home, which, seconds, whole, more)
             # A test that hangs is named; all of them hang on a machine that is too busy. What was built is kept.
             if (how, by) != ("timed out", ""): return how, by
-        raise NotRun("the tests take longer than a turn")
+            has = sum(len(files) for _, _, files in os.walk(home + "/db"))
+            if turn > 1 and not (on and has > had): break
+            had = has
+        raise Cut(f"the tests take longer than {turn + 1} turns")
 
     def test(self, home, which, seconds, whole, more):
         code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole, more=more)
@@ -216,8 +226,12 @@ class Room:
         if key not in self.ready:
             # One of the package itself, one of those that use it.
             while len(self.ready) > 1: shutil.rmtree(self.ready.pop(next(iter(self.ready)))[0], ignore_errors=True)
-            self.made += 1; home = self.home(f"clean{self.made}")
-            try: self.ready[key] = (home, *self.tests(home, which, 4 * self.seconds, True))
+            # One that was cut off goes on where it was: its sources are the same.
+            home = self.cut.pop(key, None)
+            if not home: self.made += 1; home = self.home(f"clean{self.made}")
+            while self.cut: shutil.rmtree(self.cut.popitem()[1], ignore_errors=True)
+            try: self.ready[key] = (home, *self.tests(home, which, whole=True, on=True))
+            except Cut: self.cut[key] = home; raise
             except NotRun: shutil.rmtree(home, ignore_errors=True); raise
         home, how, why = self.ready[key]
         if how != "LIVED":
@@ -231,14 +245,24 @@ class Room:
         clean = self.clean(which); shutil.copytree(clean, home, symlinks=True)
         with Changed(self, p):
             how, by = self.tests(home, which)
-            # A busy machine is slow too.
-            if how == "timed out": how, by = self.tests(home, which, 3 * self.seconds)
-        return how, by
+        return self.in_time(by, clean, which) if how == "timed out" else (how, by)
+
+    def in_time(self, by, store, which):
+        """A test ran out of time: whether the bug did it, or a machine that is too busy."""
+        home = f"{self.at}/again"; shutil.rmtree(home, ignore_errors=True)
+        if store: shutil.copytree(store, home, symlinks=True)
+        else: self.home("again")
+        try: how, why = self.tests(home, which, more={"BLOOD_NO_VERDICT_CACHE": "1"})
+        finally: shutil.rmtree(home, ignore_errors=True)
+        if how != "LIVED": raise NotRun(f"{by} ran out of time, and without the bug: {how} {why}")
+        return "caught by time", by
 
     def alone(self, p, which):
+        self.slow = which
         with Changed(self, p):
-            try: return self.tests(self.home("bug"), which, whole=True)
+            try: how, by = self.tests(self.home("bug"), which, whole=True)
             finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
+        return self.in_time(by, None, self.slow) if how == "timed out" else (how, by)
 
     def storm(self, p):
         """The storm that finds it, and first that the program without the bug lives through it."""
@@ -246,11 +270,15 @@ class Room:
         files = sorted(os.path.relpath(f, self.at + "/blood") for f in glob.glob(f"{self.at}/blood/{package}/**/*storm_tests.blood", recursive=True))
         if not files: raise NotRun(f"{package} has no storms")
         def play():
-            try: return self.tests(self.home("bug"), files, 4 * self.seconds, True, {"STORM": number})
+            try: return self.tests(self.home("bug"), files, 3 * self.seconds, True, {"STORM": number})
             finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
         how, by = play()
         if how != "LIVED" or by: raise NotRun(f"storm {number} without a bug: {how} {by}")
-        with Changed(self, p): return play()
+        with Changed(self, p): how, by = play()
+        if how != "timed out": return how, by
+        again = play()
+        if again != ("LIVED", ""): raise NotRun(f"{by} ran out of time, and without the bug: {' '.join(again)}")
+        return "caught by time", by
 
     def play(self, p, name):
         """The scenes of a bug with the program as the sources are now: (how it ended, why)."""
@@ -271,7 +299,12 @@ class Room:
         if key not in self.played: self.played[key] = self.play(p, "good")
         how, why = self.played[key]
         if how != "LIVED": raise NotRun(f"without a bug: {how} {why}")
-        with Changed(self, p): return self.play(p, "bug")
+        with Changed(self, p): how, by = self.play(p, "bug")
+        if how == "timed out":
+            how, why = self.play(p, "good")
+            if how != "LIVED": raise NotRun(f"{by} ran out of time, and without the bug: {how} {why}")
+            how = "caught by time"
+        return how, by
 
 
 class Changed:
@@ -308,7 +341,7 @@ def judge(room, p, users, a, memory):
 def main():
     a = argparse.ArgumentParser(usage=__doc__)
     a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true"); a.add_argument("--storms", action="store_true")
-    a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=30)
+    a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=120)
     a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]
     ends = collections.Counter(); wrong = []; lock = threading.Lock(); began = time.time()
