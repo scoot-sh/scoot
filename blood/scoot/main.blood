@@ -3,9 +3,16 @@ namespace scoot
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
-    let given = std.os.args()
     // A reader that has had enough is no reason to die.
     std.sys.Process.ignore_sigpipe()
+    let given: Vec<str> = []
+    for a in std.os.args_bytes() {
+        // Read wrongly, the name of a file would be that of another.
+        given.push(std.text.from_utf8_slice(a.view_of()) catch { std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("scoot: an argument is not UTF-8")
+            return 2
+        } })
+    }
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         return provide { looks.Programs, looks.Notes, ipc.Wire } { scootctl.halves(given) }
