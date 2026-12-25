@@ -29,7 +29,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M29 | Log lines that the pages quote: `drm: driving this device`, `drm: device unusable`, `seat takes one client at a time`, the HDR line, `the GLES renderer is up`, the format advert; `source=` and `no-egl` in `renderer chosen` | `scoot/src/compositor/tty/gpu.rs:359, render/policy.rs:133` | `scoot/main.blood, tty.blood` | S |
+| M29 | Log lines that the pages quote: `drm: driving this device`, the HDR line, `the GLES renderer is up`, the format advert; `source=` and `no-egl` in `renderer chosen` | `scoot/src/compositor/tty/gpu.rs:359, render/policy.rs:133` | `scoot/main.blood, tty.blood` | S |
 | M30 | Per-surface dma-buf feedback has no scanout tranche: every surface is told the same | `scoot/src/compositor/dmabuf/scanout.rs:192` | `scoot/dmabuf.blood:140` | M |
 
 ### C
@@ -96,7 +96,7 @@ variables, 43 D-Bus and app names. All are there.
 | backends: Gestures in a nested session | scoot/nested_fingers.blood, nested.blood | nested_fingers.blood "a gesture has a beginning, and an end even when the host forgets it"; bench/nested-host.py |
 | backends: Private look state | scoot/dress.blood settle_state, copy_state, leave_state | dress_tests "a session's own state is a copy that goes with it" |
 | backends: Which renderer draws the frames | scoot/renderer.blood resolve, choose, judge; main.blood asked, gpu, chosen; route.blood | renderer_tests "the flag beats the variable, and a bad variable stops nobody"; renderer_tests "without being asked, only a real GPU behind a real screen draws"; route_tests "whatever a screen refuses, there is another way, down to memory". M4, M5: none |
-| backends: Which DRM device `--tty` drives | scoot/tty.blood cards, Tty.open | bench/seat.py (nobody_there: no screen ends the start). args_tests "every option finds its place, and what follows -- is the command" and renderer_tests (an empty `gpu`); the warning about a rejected card: none (M29) |
+| backends: Which DRM device `--tty` drives | scoot/tty.blood cards, Tty.open | bench/seat.py (nobody_there: no screen ends the start). args_tests "every option finds its place, and what follows -- is the command" and renderer_tests (an empty `gpu`); the warning about a rejected card and what is said when none is left: refusal_tests, bench/seat.py (nobody_there, seat_taken, seat_taken_named) |
 | backends: HDR readiness in the `--tty` startup log | no line in the log | none (M29) |
 | backends: Hotplug, VT switching, captures | scoot/tty.blood Tty.next, arrange, give_up; connectors.blood replan; stage.blood match_screens, leaves; seatd.blood; report.blood outputs | connectors_tests "whatever is plugged and pulled, each screen has one head and there is always a head"; monitor_tests "a terminal is asked for only when that can work"; bench/seat.py (plugs, pulled_out, away_and_back, race_lost, seat_gone). report_tests "answers are whole whatever windows are called" (`live`); the exit code of 1 at the loss of the seat: none |
 | backends: Captures and the pointer | scoot/capture.blood | capture_tests "pictures come out as the frame is, with and without the pointer"; capture_tests "with the pointer on it, the pointer is news too" |
@@ -136,7 +136,7 @@ variables, 43 D-Bus and app names. All are there.
 | outputs: Moving across outputs | scoot-core world.blood | scoot-core/world_tests "going right walks the outputs by corner, left first and then top, and round again"; model_tests "a monitor unplugged and put back, whatever its windows did meanwhile" |
 | outputs: Arranging monitors | scoot/outputs.blood pack, restore | outputs_tests "outputs lie where the user wants them, the others to the right"; outputs_tests "an output that goes gives its windows to the next, and has them again when it is back" |
 | remote-desktop: whole page (no sections) | scoot/remote.blood, far.blood, grip.blood | remote_tests "a binding pressed from afar is done once and never goes on"; remote_tests "a lock is not shut on a key, and none gets behind it"; far_tests "nobody finds them where they are not offered"; far_tests "behind a lock nothing is done but to take a keymap and to leave"; bench/far-tools.sh |
-| troubleshooting: No picture | scoot/tty.blood Tty.open; seatd.blood; report.blood outputs | bench/seat.py (nobody_there). "seat takes one client at a time": none (M29) |
+| troubleshooting: No picture | scoot/tty.blood Tty.open; seatd.blood; report.blood outputs | bench/seat.py (nobody_there, seat_taken); refusal_tests "a seat that gives nothing is blamed itself, and no other card is advised" |
 | troubleshooting: Keys | scoot/bind.blood; hands.blood | bind_tests "two names for one key bind nothing, and say so"; hands_tests "a client sees neither end of a bound key, and both ends of any other" |
 | troubleshooting: Config | scoot/reload.blood | reload_tests "a reload changes what is on the screen, and a bad file nothing"; bench/compositor-config.pl |
 | troubleshooting: Windows and outputs | scoot/rules.blood; outputs.blood; remote.blood | rules_tests "later rules win, each for what it says"; outputs_tests "an output that goes gives its windows to the next, and has them again when it is back" |

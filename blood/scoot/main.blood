@@ -166,7 +166,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if o.what == .Tty {
         let named = settings.at_start(.Card)
         if o.card.is_empty() && named == .Some("") { fail server.Refused { why: "`[tty] gpu` is set but empty; name a DRM device (e.g. `gpu = \"/dev/dri/card1\"`) or remove the key" } }
-        let t = try { tty.Tty.open(if o.card.is_empty() { named ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
+        let t = try { tty.Tty.open(if !o.card.is_empty() { .Flag(o.card.clone()) } else if named is .Some(path) { .Setting(path.clone()) } else { .Nobody }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
             tty.NoScreen { why } => fail server.Refused { why }
             _ => ?
         }
