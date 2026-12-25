@@ -631,7 +631,8 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
         let part = lens
         part.x -= owed.x
         part.y -= owed.y + y
-        s.frost.from(owed.x, owed.y + y)
+        // It knows where the stack is, and the surface may be higher for a hand's sake.
+        s.frost.from(owed.x, owed.y + y - lens.y)
         s.paint(part, now)
         let rows = std.num.min(s.band.height, owed.h - y)
         s.sh.put(s.surface, scootui.draw.geom.Rect { x: owed.x, y: owed.y + y, w: owed.w, h: rows }, s.band.pixels, 0, (owed.w * 4).to_u64())
