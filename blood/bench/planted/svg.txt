@@ -486,3 +486,75 @@ return i }
     cost.hold((s.end - s.at) * 2)?
 ====
 >>>>
+
+<<<< scoot-svg/draw.blood  # what is pressed flat is drawn
+    if f.doc.get(n, .Transform) is .Some(t) && matrix(f.doc.of(t)) is .Some(own) { to = m.on(own) }
+    if to.back() is .None { return }
+====
+    if f.doc.get(n, .Transform) is .Some(t) && matrix(f.doc.of(t)) is .Some(own) { to = m.on(own) }
+>>>>
+
+<<<< scoot-svg/draw.blood  # the scale of what was measured stays
+    w.zoom = zoom
+====
+>>>>
+
+<<<< scoot-svg/draw.blood  # a mask without a size hides nothing
+    let .Some(space) = w.window(f, n, .MaskUnits, box, m) else { return false }
+====
+    let .Some(space) = w.window(f, n, .MaskUnits, box, m) else { return true }
+>>>>
+
+<<<< scoot-svg/draw.blood  # a gradient begins at the first corner
+        y0 = std.f64.min(y0, k.y)
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # a pixel between two edges in one place is covered
+        let level: u8 = 0
+====
+        let level: u8 = 1
+>>>>
+
+<<<< scoot-svg/filter.blood  # a wide blur is a step too narrow
+    let d = (sigma * 3.0 * (2.0 * PI).sqrt() / 4.0 + 0.5).floor().to_u64()
+====
+    let d = (sigma * 3.0 * (2.0 * PI).sqrt() / 4.0 - 0.5).floor().to_u64()
+>>>>
+
+<<<< scoot-svg/ink.blood  # a turned gradient is flat
+        gy += ink.to.b
+====
+>>>>
+
+<<<< scoot-svg/marker.blood  # a marker is cut hard
+    w.edges.hard = false
+====
+>>>>
+
+<<<< scoot-svg/path.blood  # a curve's turn is taken from the wrong side
+priv fn angle(ax: f64, ay: f64, bx: f64, by: f64) -> f64 { std.f64.abs(std.f64.atan2(ax * by - ay * bx, ax * bx + ay * by)) }
+====
+priv fn angle(ax: f64, ay: f64, bx: f64, by: f64) -> f64 { std.f64.abs(std.f64.atan2(ax * by - ay * bx, ax * bx - ay * by)) }
+>>>>
+
+<<<< scoot-svg/picture.blood  # pictures keep their memory
+    w.cost.back(held)
+====
+>>>>
+
+<<<< scoot-svg/stroke.blood  # a square cap is open
+            s.line(off(to, ahead, 1.0), to, mut out, mut cost)?
+====
+>>>>
+
+<<<< scoot-svg/style.blood  # a style is said of the next one too
+        own.clear()
+====
+>>>>
+
+<<<< scoot-svg/tile.blood  # a tile is as large as it likes
+    let most = std.num.min(4 * std.num.max(w.edges.w, w.edges.h), MOST_SIDE).to_f64()
+====
+    let most = std.num.max(4 * std.num.max(w.edges.w, w.edges.h), MOST_SIDE).to_f64()
+>>>>

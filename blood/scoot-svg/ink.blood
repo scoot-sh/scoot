@@ -60,8 +60,8 @@ priv fn Ink.at(ink: Ink, x: f64, y: f64) -> u32 {
             let c = px * px + py * py - ink.fr * ink.fr
             let d = b * b - a * c
             if d < 0.0 || !(a < 0.0) { return 0 }
+            // Its circle is never smaller than none: the one that is lies between both answers.
             t = (b - d.sqrt()) / a
-            if ink.fr + t * dr < 0.0 { return 0 }
         }
     }
     let part = match ink.spread {

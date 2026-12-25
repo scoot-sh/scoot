@@ -463,7 +463,7 @@ priv fn Cff.run(c: Cff, code: [u8], local: List, depth: u64, coords: [i64], mut 
     true
 }
 
-priv fn Cff.routine(c: Cff, l: List, index: i64) -> Option<[u8]> from { c } {
+fn Cff.routine(c: Cff, l: List, index: i64) -> Option<[u8]> from { c } {
     if index < 0 || index.to_u64() >= l.count { return .None }
     let at = l.at + index.to_u64() * l.size
     if at + l.size * 2 > c.data.len() { return .None }

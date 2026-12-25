@@ -376,7 +376,7 @@ pub fn File.advance_delta(f: File, id: u64, coords: [i64]) -> Option<f32> {
 pub fn File.has_advance_deltas(f: File) -> bool { f.hvar.len != 0 }
 
 /// One value of a variation store at `store`, for the axes at `coords`.
-priv fn File.delta(f: File, store: u64, outer: u64, inner: u64, coords: [i64]) -> f32 {
+fn File.delta(f: File, store: u64, outer: u64, inner: u64, coords: [i64]) -> f32 {
     if outer >= f.u16(store + 6) { return 0.0 }
     let regions = store + f.u32(store + 2)
     let set = store + f.u32(store + 8 + outer * 4)
@@ -458,8 +458,8 @@ priv fn File.mapped(f: File, axis: u64, value: i64) -> i64 {
     while i + 1 < count && value > f.i16(pairs + i * 4) { i += 1 }
     let (from, to) = (f.i16(pairs + i * 4), f.i16(pairs + i * 4 + 2))
     if i == 0 || value >= from { return std.num.clamp(value - from + to, -16384, 16384) }
+    // It lies between two that differ.
     let (old, low) = (f.i16(pairs + i * 4 - 4), f.i16(pairs + i * 4 - 2))
-    if old >= from { return low }
     let span = from - old
     std.num.clamp(low + ((to - low) * (value - old) + span / 2) / span, -16384, 16384)
 }

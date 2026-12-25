@@ -57,6 +57,20 @@ All checkouts share the machine code that Blood compiled, in `~/.cache/blood`; t
 shell cuts that to 1 GB each time it opens. A checkout's own `.blood` folders (about
 0.5 GB) can be deleted at any time: the next build takes seconds.
 
+That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
+only the tests that your edits can reach, in Rust, TypeScript, Python, Lean and TLA+:
+
+```sh
+bloodtest list                  # what would run, and why
+bloodtest crates/ lab/          # run it, below these folders only
+bloodtest list --since main     # what this branch can have broken
+```
+
+For `blood/` use `scripts/blood-test`: it also leaves out what did not change, and it
+knows of the kept verdicts of Blood 0.0.22 that can be wrong (`blood/TESTS.md`).
+Both are for your desk; CI decides by `ci.yml`'s own filter. A change to a look, a
+shell script or `flake.nix` makes bloodtest run everything.
+
 On Linux the shell also carries what `scripts/smoke-test.sh` drives (`foot`,
 `jq`, ImageMagick, `wayland-info`), sets `$XDG_RUNTIME_DIR` when the box has
 none (a container, a CI runner), sets `LANG=C.UTF-8` when no locale is set at

@@ -7,6 +7,7 @@ test "a line is as wide as it says, with its caps" {
     assert about(area_of("<line ${line}/>"), 12.0, 0.05)
     assert about(area_of("<line ${line} stroke-linecap='square'/>"), 16.0, 0.05)
     assert about(area_of("<line ${line} stroke-linecap='round'/>"), 15.14, 0.05)
+    for ends in ["x1='5' y1='2' x2='5' y2='8'", "x1='5' y1='8' x2='5' y2='2'"] { assert about(area_of("<line ${ends} stroke='red' stroke-width='2' stroke-linecap='square'/>"), 16.0, 0.05) }
     let s = shot("<line ${line} stroke-linecap='round'/>", 10)
     assert s.at(5, 4) == RED && s.at(5, 5) == RED && s.at(5, 3) == 0 && s.alpha(1, 4) > 100 && s.alpha(8, 5) > 100 && s.at(0, 4) == 0
 }
@@ -101,4 +102,19 @@ test "what is painted first lies below" {
 test "a stroke is stretched with what it goes round" {
     let s = shot("<g transform='scale(1 4)'><line x1='0' y1='1' x2='10' y2='1' stroke='red'/></g>", 10)
     for y in 0..10 { assert (s.at(5, y) == RED) == (y >= 2 && y < 6) }
+}
+
+test "a curve with a wide stroke has a line for each bit that it turns" {
+    // A tenth of a turn in radians for each line, and five knots for its ends.
+    for (a, b, d, want) in [(Dot { x: 4.0, y: 1.0 }, Dot { x: 4.0, y: 2.0 }, Dot { x: 5.0, y: 2.0 }, 37u64), (Dot { x: 4.0, y: 2.0 }, Dot { x: 4.0, y: 3.0 }, Dot { x: 5.0, y: 5.0 }, 18)] {
+        let p = Pen { half: 80.0 }
+        let cost = Budget.make(100_000, 100_000)
+        p.move_to(Dot { x: 3.0, y: 1.0 })
+        p.curve_to(a, b, d, mut cost)?
+        assert p.knots.len() == want
+    }
+}
+
+test "an arc without a width or a height is a line" {
+    for radii in ["4 0", "0 4", "0 0"] { assert shot("<path d='M1 1A${radii} 0 0 1 9 5V9H1Z'/>", 20).px == shot("<path d='M1 1L9 5V9H1Z'/>", 20).px }
 }
