@@ -200,7 +200,7 @@ priv fn Server.apply(s: Server, name: str, number: Option<u64>) -> scootkit.proc
 priv fn Server.change(mut s: Server, move e: scoot.change.Event, r: Option<ipc.Response>) needs { Machine } {
     let next: Option<scoot.change.Event> = .Some(e)
     while next.take() is .Some(x) {
-        for o in s.changes.hear(x, std.perf.now_ns()) {
+        for o in s.changes.hear(x, std.sys.Clock.now()) {
             match o {
                 .Start { name, only } => {
                     // Someone chose another in the meantime.
@@ -235,7 +235,7 @@ fn Server.mind_change(mut s: Server) needs { Machine } {
             s.change(.Ended { how }, .Some(r))
         } else { s.changer = .Some(w) }
     }
-    if s.changes.due() is .Some(at) && at <= std.perf.now_ns() { s.change(.Clock, .None) }
+    if s.changes.due() is .Some(at) && at <= std.sys.Clock.now() { s.change(.Clock, .None) }
 }
 
 /// Reads what the program has said so far, so that it never waits for us.
