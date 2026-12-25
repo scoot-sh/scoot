@@ -407,7 +407,7 @@ priv fn App.act(mut a: App, ask: Ask, sh: scootui.shell.Shell) needs { std.sys.C
 priv fn App.state(a: App, sh: scootui.shell.Shell, id: u32) -> str {
     let size = sh.given(id)
     state(a.m, a.place, Told {
-        open: a.end == .Not, shown: a.shown, keyboard: sh.has_keyboard(), output: if a.out(sh) is .Some(i) && sh.outputs[i].name != "" { .Some(sh.outputs[i].name.clone()) } else { .None },
+        open: a.end == .Not, shown: a.shown, keyboard: sh.hears_keys(), output: if a.out(sh) is .Some(i) && sh.outputs[i].name != "" { .Some(sh.outputs[i].name.clone()) } else { .None },
         size: if size.0 > 0 { .Some(size) } else { .None }, live: a.live, worn: a.wish.worn.clone(), trying: a.wish.at() is .Some(_) || a.trials.busy(), error: a.error.clone(),
         pending: a.p.pending(), drawn: a.shown && !a.dirty && a.p.drawn,
     })
