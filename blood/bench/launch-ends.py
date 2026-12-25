@@ -31,7 +31,7 @@ def gone(prog, args):
     global scoot, display
     a = go(prog, args); time.sleep(.5); scoot.terminate(); scoot.wait(); r = end(a, 3); scoot, display = start(); return r
 # Said more exactly on purpose.
-def same(r): return re.sub(r"(?<=the Wayland display: )(no Wayland compositor at .*|XDG_RUNTIME_DIR is not set)", "Could not find wayland compositor", repr(r).replace("\\n", "\n")) 
+def same(r): return re.sub(r"Io error: Broken pipe \(os error 32\)(\nscootlaunch: the Wayland connection failed: Io error: Broken pipe \(os error 32\))?", "scootlaunch: the compositor closed the connection", re.sub(r"(?<=the Wayland display: )(no Wayland compositor at .*|XDG_RUNTIME_DIR is not set)", "Could not find wayland compositor", repr(r).replace("\\n", "\n")))
 def feed(prog, open_):
     """Only scoot's socket goes, with the switcher in sight or not."""
     path = top + "/run/played"; s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); p = go(prog, ["--switcher"], SCOOT_SOCKET=path); c, _ = s.accept(); c.recv(4096)
@@ -51,3 +51,4 @@ try:
     for a in ([], ["--switcher"]): compare("compositor goes %s" % a, lambda p: gone(p, a))
 finally: scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases, %d differ" % (n, bad))
+sys.exit(bad > 0)

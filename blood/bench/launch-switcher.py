@@ -98,3 +98,4 @@ finally:
 print("%d cases, %d pictures; Rust against itself differs in %d cases, Blood in %d" % (n, shots, bad["again"], bad["blood"]))
 print("%-6s %8s %8s %9s %9s %9s %8s" % ("", "open us", "step us", "fresh KB", "open KB", "rest KB", "idle us"))
 for who, v in cost.items(): print("%-6s %8.0f %8.0f %9.0f %9.0f %9.0f %8.0f" % ((who,) + tuple(statistics.median(x) for x in zip(*v))))
+sys.exit(bad["blood"] > 0)
