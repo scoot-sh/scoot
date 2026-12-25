@@ -1,0 +1,94 @@
+/// The other end of a control socket: how one daemon asks another, or scoot.
+namespace scootkit.control
+
+/// A connection to a daemon, this bar's or the compositor's.
+pub struct Call {
+    priv fd: i32
+    priv have: Vec<u8>
+}
+
+pub fn Call.to(path: str, line: str) -> Call needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(path)?)
+    let c = Call { fd, have: [] }
+    let at: u64 = 0
+    let bytes = std.bytes.of_str(line)
+    // A request is far smaller than a socket's room.
+    while at < bytes.len() { at += scootkit.sys.Sys.send(fd, bytes.view_range(at, bytes.len()), scootkit.sys.MSG_NOSIGNAL)?.to_u64() }
+    c
+}
+
+/// The next line, waiting up to `wait` milliseconds between bytes (-1: for
+/// ever). `None` once the other side closed; a line cut short is not one.
+pub fn Call.next_line(mut c: Call, wait: i32) -> Option<str> needs { std.os.Libc } fails { std.os.Errno } {
+    let chunk: [u8; 4096] = [0; 4096]
+    loop {
+        if (c.have.find_index { b => b == '\n' }) is .Some(end) {
+            let line = c.have.view_range(0, end).to_str() ?? ""
+            let rest = c.have.len() - end - 1
+            c.have.copy_within(0, end + 1, rest)
+            c.have.truncate(rest)
+            return .Some(line)
+        }
+        if c.have.len() > 16_777_216 { fail std.os.Errno { code: std.os.EMSGSIZE } }
+        let fds = std.os.poll_batch(c.fd, 1)
+        if std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), wait)? == 0 { fail std.os.Errno { code: std.os.ETIMEDOUT } }
+        let got: i64 = try { std.os.Libc.read(c.fd, mut chunk)? } catch {
+            std.os.Errno { code } => {
+                if code != std.os.ECONNRESET && code != std.os.EAGAIN && code != std.os.EINTR { fail std.os.Errno { code } }
+                if code == std.os.ECONNRESET { 0 } else { -1 }
+            }
+        }
+        if got == 0 { return .None }
+        if got > 0 { c.have.push_bytes(chunk[0..got.to_u64()]) }
+    }
+}
+
+/// To wait for its answer with other things; then ask for a line with no wait.
+pub fn Call.socket(c: Call) -> i32 { c.fd }
+
+pub fn Call.cut_short(c: Call) -> bool { c.have.len() > 0 }
+
+pub fn Call.close(c: Call) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(c.fd)) }
+
+/// Where scoot listens.
+pub fn scoot_path() -> Option<str> needs { std.sys.Env } {
+    let path = std.os.env("SCOOT_SOCKET") ?? ""
+    if path != "" { return .Some(path) }
+    let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
+    if dir == "" { .None } else { .Some("${dir}/scoot.sock") }
+}
+
+/// Sends scoot one request. Returns why it did not take it.
+pub fn tell_scoot(path: str, line: str) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    let reply = try {
+        let call = Call.to(path, line)?
+        defer call.close()
+        call.next_line(250)?
+    } catch { std.os.Errno { code } => return std.os.Errno.message(std.os.Errno { code }) }
+    let .Some(said) = reply else { return "" }
+    let doc = try { std.json.Doc.parse(said)? } catch { std.json.Bad { .. } => return "" }
+    if !(doc.root().get("type") is .Some(kind) && kind.as_str() == Option<str>.Some("error")) { return "" }
+    let .Some(why) = doc.root().get("message") else { return "no reason given" }
+    why.as_str() ?? "no reason given"
+}
+
+/// The compositor's layout gap, when it is a scoot that answers in time.
+pub fn layout_gap() -> Option<i64> needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let .Some(path) = scoot_path() else { return .None }
+    let line = try {
+        let call = Call.to(path, "{\"type\":\"outputs\"}\n")?
+        defer call.close()
+        call.next_line(250)?
+    } catch { std.os.Errno { .. } => .None }
+    let .Some(reply) = line else { return .None }
+    gap_of(reply)
+}
+
+fn gap_of(reply: str) -> Option<i64> {
+    let doc = try { std.json.Doc.parse(reply)? } catch { std.json.Bad { .. } => return .None }
+    let .Some(outputs) = doc.root().get("outputs") else { return .None }
+    let .Some(first) = outputs.at(0) else { return .None }
+    let .Some(gap) = first.get("gap") else { return .None }
+    let .Some(n) = gap.as_u64() else { return .None }
+    .Some(std.num.min(n, 1024).to_i64())
+}

@@ -113,5 +113,10 @@ at 928f0c9a9, with 1797 tests; the right one has 1883.
 | After an edit in `scootui`, which much uses | not measured | 5.8 s |
 | After an edit in `scoot` | not measured | 6.5 s |
 
+**What the 50.6 s are.** The run takes 300 to 380 s of processor time (f918661c2, six runs), so nine cores need 35 to 42 s at
+the least: under 40 s there is hardly room, however it is divided. Of one half of `scoot`, 50 s by itself with two jobs, 18 s
+are checking, 14 s making machine code and 16 s the tests, most of that four walks of `feed` and one of `grip`. More jobs for the
+two halves were tried: no difference that the noise would let one see.
+
 Most of the last four are the tests that run each time. While others use the machine
 an edit costs about 10 s.

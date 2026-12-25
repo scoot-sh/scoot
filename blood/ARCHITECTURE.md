@@ -100,7 +100,7 @@ The login screen is the same card with greetd in the checker's place (`scoot-gre
 
 ## Adding something
 
-Each list was followed once from start to end at e1c2ab9c6, with a made-up app and protocol.
+The first two lists were followed with a made-up app and protocol at f918661c2; the others are read from the code.
 
 **An app or package**
 
@@ -116,8 +116,7 @@ Each list was followed once from start to end at e1c2ab9c6, with a made-up app a
    object, and the client's side for tests.
 2. `blood check` names the `match` in `scoot/request.blood`: a row for each interface.
 3. A file for what it does, with `fn World.NAME_request`; `scoot/flat.blood` is the shortest.
-4. A row in `global` of `scoot/globals.blood`, and `GLOBALS` one higher. **Nothing reminds you of this one**: without it no
-   client ever hears of the protocol.
+4. A row in `global` of `scoot/globals.blood`, and `GLOBALS` one higher: `globals_tests` fails until then.
 5. If an object keeps a place in the world: a row in `scoot/fault_tests.blood`, which looks through everything after each
    step of the random parties.
 
