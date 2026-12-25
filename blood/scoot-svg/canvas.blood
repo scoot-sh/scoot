@@ -83,6 +83,23 @@ fn Canvas.lay(mut c: Canvas, from: Canvas, alpha: u32) {
     c.touch(from.left, from.top, from.right, from.bottom)
 }
 
+/// A copy of what lies between these edges.
+fn Canvas.part(c: Canvas, l: u64, t: u64, r: u64, b: u64) -> Canvas {
+    let out = Canvas.make(r - l, b - t)
+    let (x0, x1): (u64, u64) = (std.num.max(c.left, l), std.num.min(c.right, r))
+    let (y0, y1): (u64, u64) = (std.num.max(c.top, t), std.num.min(c.bottom, b))
+    if x0 >= x1 || y0 >= y1 { return out }
+    for y in y0..y1 { for x in x0..x1 { out.px[(y - t) * out.w + x - l] = c.px[y * c.w + x] } }
+    out.touch(x0 - l, y0 - t, x1 - l, y1 - t)
+    out
+}
+
+/// Puts `from` into it, its corner at `l` and `t`, in place of what is there.
+fn Canvas.put(mut c: Canvas, from: Canvas, l: u64, t: u64) {
+    for y in from.top..from.bottom { for x in from.left..from.right { c.px[(y + t) * c.w + x + l] = from.px[y * from.w + x] } }
+    c.touch(from.left + l, from.top + t, from.right + l, from.bottom + t)
+}
+
 /// Keeps of it what `by` covers: by its alpha, or by how light it is.
 fn Canvas.cut(mut c: Canvas, by: Canvas, light: bool) {
     for y in c.top..c.bottom {
