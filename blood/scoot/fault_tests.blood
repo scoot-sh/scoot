@@ -132,8 +132,8 @@ priv fn object_fault(w: World, c: u64) -> str {
             .WpContentTypeV1 => !on || k.surfaces[o.slot].content == id
             .XdgActivationTokenV1 => k.wishes.count({ x => x.id == id }) == 1
             .ZwpRelativePointerV1 => times_in(k.drifts, id) == 1
-            .ZwpLockedPointerV1 => k.tethers.count({ x => x.id == id && x.locked }) == 1
-            .ZwpConfinedPointerV1 => k.tethers.count({ x => x.id == id && !x.locked }) == 1
+            .ZwpLockedPointerV1 => k.tethers[o.slot].id == id && k.tethers[o.slot].locked
+            .ZwpConfinedPointerV1 => k.tethers[o.slot].id == id && !k.tethers[o.slot].locked
             .XdgDialogV1 => if w.window_of(c.to_u32(), o.slot) is .Some(i) { w.windows[i].dialog == id } else { true }
             .ZwlrGammaControlV1 => k.gammas.count({ x => x.id == id }) == 1
             .ZwlrVirtualPointerV1 | .ZwpVirtualKeyboardV1 => k.fars.count({ x => x.id == id }) == 1
@@ -252,8 +252,9 @@ priv fn seat_fault(w: World) -> str {
             let t: view Tether = k.tethers[i]
             if t.surface != NONE && !k.surfaces[t.surface].live { return "the pointer held by a dead surface" }
             if t.active && w.seat.pointer != (Spot { client: c.to_u32(), surface: t.surface }) { return "the pointer held where it is not" }
-            for j in 0..i { if t.surface != NONE && k.tethers[j].surface == t.surface { return "the pointer held twice" } }
+            if t.surface != NONE && k.surfaces[t.surface].tether != i.to_u32() { return "a hold on the pointer its surface does not know of" }
         }
+        for s in 0u32..k.surfaces.len().to_u32() { let i = k.surfaces[s].tether; if i != NONE && (i.to_u64() >= k.tethers.len() || k.tethers[i].surface != s) { return "a surface that thinks it holds the pointer" } }
         for x in k.gammas { if x.output != 0 {
             if w.output_at(x.output) is .None { return "the colors of an output that is gone" }
             let n: u64 = 0

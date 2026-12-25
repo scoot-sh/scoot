@@ -197,6 +197,37 @@ test "a hold for once ends when the pointer goes, one for good comes back with i
     }
 }
 
+test "holds on many surfaces come and go in any order" {
+    for seed in 0u64..20 {
+        let t = std.tape.fresh(seed)
+        let e = up()
+        e.w.point(1, e.w.windows[0].slot.x0.to_f64() + 20.0, e.w.windows[0].slot.y0.to_f64() + 20.0)
+        let holds: Vec<(u32, u32)> = []
+        for _ in 0..60 {
+            let bare = e.g.ids(.WlSurface).filter({ s => !holds.any({ h => h.1 == s }) })
+            match t.pick(5) {
+                0 => scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, e.g.fresh())
+                1 | 2 => if !bare.is_empty() {
+                    let (l, s) = (e.g.fresh(), bare[t.pick(bare.len())])
+                    if t.bool() { scoot.ask.zwp_pointer_constraints_v1_lock_pointer(mut e.g.out, HOLDS, l, s, POINTER, 0, 2) } else { scoot.ask.zwp_pointer_constraints_v1_confine_pointer(mut e.g.out, HOLDS, l, s, POINTER, 0, 1) }
+                    holds.push((l, s))
+                }
+                3 => if !holds.is_empty() {
+                    let h = holds.remove(t.pick(holds.len()))?
+                    if e.g.kind(h.0) is .ZwpLockedPointerV1 { scoot.ask.zwp_locked_pointer_v1_destroy(mut e.g.out, h.0) } else { scoot.ask.zwp_confined_pointer_v1_destroy(mut e.g.out, h.0) }
+                }
+                _ => {
+                    // Not the window's own.
+                    let all = e.g.ids(.WlSurface)
+                    let s = all[t.pick(all.len())]
+                    if s != e.s { scoot.ask.wl_surface_destroy(mut e.g.out, s); holds.retain({ h => h.1 != s }) } else { scoot.ask.wl_surface_commit(mut e.g.out, s) }
+                }
+            }
+            assert e.go() == "" && !e.w.clients[0].failed
+        }
+    }
+}
+
 test "a relative pointer has the sped-up way first and the hand's own after it" {
     let e = up()
     let at = e.w.windows[0].slot
