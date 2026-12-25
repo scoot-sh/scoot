@@ -13,7 +13,9 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
     let now = std.perf.now_ns()
     if s.locker is .Some((_, since)) && now - since < STARTS_NS && s.locker_runs() { return }
     let command = s.options.lock.clone()
+    s.spare.lend()
     let why = s.start(command)
+    s.spare.hold()
     if !why.is_empty() {
         scoot.log.warn("${why}")
         fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
@@ -22,6 +24,7 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
     s.locker_pid = s.children[s.children.len() - 1].pid
     s.locker = .Some((s.locker_pid, now))
     s.locker_broke = false
+    s.deaf_until = 0
 }
 
 /// Whether the settings want the session locked before the machine sleeps, and

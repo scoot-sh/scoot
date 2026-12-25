@@ -59,3 +59,25 @@ test "with few descriptors left a caller hears why it is turned away" {
         std.os.unlink_quiet(path.replace(".sock", ".lock"))
     }
 }
+
+test "with no descriptor left, who waits at the door is not asked about at every turn" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scoot-desk-${std.sys.Clock.wall().ns}.sock"
+        let d = Desk.open(path)?
+        let fd = std.os.into_raw(std.os.unix_connect(path)?)
+        // The next would be higher than any we have.
+        let had = scootkit.sys.have_files(3)
+        d.accept(false)
+        let _ = scootkit.sys.have_files(had)
+        for now in [S, S + REST_NS - 1] {
+            d.finish(now, 0)
+            assert d.server.listening() < 0 && d.due(now, 0) == S + REST_NS
+        }
+        d.finish(S + REST_NS, 0)
+        assert d.server.listening() >= 0 && d.server.len() == 0
+        d.accept(false)
+        assert d.server.len() == 1
+        std.os.close_quiet(std.os.from_raw(fd))
+        d.close()
+    }
+}
