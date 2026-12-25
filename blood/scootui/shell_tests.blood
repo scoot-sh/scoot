@@ -590,6 +590,12 @@ priv fn files(sizes: [i64], recycles: bool) -> (Vec<i32>, u64) needs { std.os.Li
         c.obey()
         assert c.wrong == "" && c.surfaces[0].picture == pixels
     }
+    // The end comes while a file is put by.
+    for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
+    c.flush()
+    sh.read()?
+    while sh.next()? is .Some(_) {}
+    assert (sh.surfaces[0].spare >= 0) == recycles
     sh.close(id)
     sh.flush()?
     c.obey()
@@ -601,6 +607,7 @@ priv fn files(sizes: [i64], recycles: bool) -> (Vec<i32>, u64) needs { std.os.Li
 
 test "a surface that says so draws in what the compositor gave back, also when it grew" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let _ = files([20, 30, 20], false)?
         let (used, _) = files([20, 30, 40, 40, 40, 40, 5, 40], true)?
         assert used.len() == 8
         // Two files by turns, from the third picture on.

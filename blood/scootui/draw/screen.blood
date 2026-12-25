@@ -152,7 +152,8 @@ priv fn Band.keep(mut b: Band, bake: scootui.draw.bake.Bake) {
     if b.ground.len() > 0 || bake.glow is .None { return }
     let r = b.place.card.reach.union(b.place.card.message.rect).clip(b.rect.w, b.rect.h)
     b.kept = r
-    bake.fill(.None, scootui.draw.geom.Rect { x: b.rect.x + r.x, y: b.rect.y + r.y, w: r.w, h: r.h }, mut b.ground)
+    let (x, y) = (b.rect.x + r.x, b.rect.y + r.y)
+    bake.fill(.None, scootui.draw.geom.Rect { x, y, w: r.w, h: r.h }, mut b.ground)
 }
 
 /// Puts the ground back in `rect` and adds it to `damage`.

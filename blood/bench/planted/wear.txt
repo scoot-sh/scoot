@@ -273,3 +273,51 @@ std.num.clamp(floor, FROSTED, 255)
 FROSTED
 >>>>
 
+<<<< scootui/surface.blood  # a file that was put by stays open
+    if sh.surfaces[n].spare >= 0 { scootkit.sys.close(sh.surfaces[n].spare) }
+    let _ = sh.surfaces.try_remove(n)
+====
+    let _ = sh.surfaces.try_remove(n)
+>>>>
+
+<<<< scootui/surface.blood  # a larger picture gets a file that is too short
+if long < size && scootkit.sys.lengthen(spare, size)
+====
+if long < size
+>>>>
+
+<<<< scootui/surface.blood  # a picture is drawn over while it is shown
+            sh.surfaces[n].buffers[i].shared.unmap()
+
+====
+            put_by(mut sh, n, i)
+
+>>>>
+
+<<<< scootui/surface.blood  # no file is used again
+if sh.surfaces[n].recycles && b.file >= 0 &&
+====
+if false && b.file >= 0 &&
+>>>>
+
+<<<< scootui/surface.blood  # the file of a longer picture is put by, and then closed as well
+    sh.surfaces[n].buffers[i].file = -1
+}
+
+/// A file of at least
+====
+}
+
+/// A file of at least
+>>>>
+
+<<<< scootui/draw/screen.blood  # the ground kept for the keys is of another place
+let (x, y) = (b.rect.x + r.x, b.rect.y + r.y)
+====
+let (x, y) = (b.rect.x + r.x, b.rect.y)
+>>>>
+
+<<<< scootui/draw/screen.blood  # no ground is kept for the keys
+                if changes.field || changes.row { b.keep(bake) }
+====
+>>>>
