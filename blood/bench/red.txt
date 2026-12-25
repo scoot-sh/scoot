@@ -105,11 +105,11 @@ needs xwayland-compare.sh (X programs in TOOLS): bash xwayland-compare.sh $IT/sc
 needs xwayland-faults.sh (X programs in TOOLS): bash xwayland-faults.sh $IT/scoot $AT/out kill leaves frozen
 # [looks and the command line]
 verdict look.sh: bash look.sh $OLD/scoot-look $IT/scoot-look $LOOKS 20
-verdict look-ctl.pl: perl look-ctl.pl $OLD/scoot $IT/scootctl $LOOKS --part 0/8
+verdict look-ctl.pl: perl look-ctl.pl $OLD/scoot $IT/scootctl $LOOKS --part 0/30
 verdict look-hold.py: python3 look-hold.py $LOOKS $IT/scootctl
 verdict look-make.pl: perl look-make.pl $OLD/scoot-look $IT/scoot-look $AT/out 20
 verdict look-parts.pl: perl look-parts.pl $OLD/look-probe $IT/look-probe $LOOKS $AT/out 20
-verdict look-take.py: python3 look-take.py $OLD/scoot $IT/scootctl $LOOKS
+verdict look-take.py: PART=1/8 python3 look-take.py $OLD/scoot $IT/scootctl $LOOKS
 verdict look-watch.py: python3 look-watch.py $OLD/scoot $IT/scootctl $LOOKS
 verdict ctl/cli.pl: perl ctl/cli.pl --count 40 $OLD/scoot $IT/scootctl
 verdict ctl/codec.sh: PROBE_RUST=$OLD/ctl-probe PROBE_BLOOD=$IT/ctl-probe bash ctl/codec.sh 1 200

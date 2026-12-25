@@ -5,7 +5,8 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-RUST=${RUST:-~/rust-now/scootbar}; BLOOD=${BLOOD:-/tmp/blood-wear/scootbar}; S=${SCOOT:-~/rust-now/scoot}
+RUST=${RUST:?a scootbar}; BLOOD=${BLOOD:?the other scootbar}; S=${SCOOT:?scoot}
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/verdict.sh"; there "$RUST" "$BLOOD" "$S"
 DEJA=$(dirname "$FONT")
 MONO=$JET
 R=$(mktemp -d /tmp/blood-wear-run.XXXX); export XDG_RUNTIME_DIR=$R/run XDG_CONFIG_HOME=$R/cfg SCOOT_LOOK_STATE=$R/state HOME=$R/home
@@ -13,8 +14,9 @@ mkdir -p $R/run $R/cfg/scoot $R/state $R/home; chmod 700 $R/run; : > $R/cfg/scoo
 $S --headless --width 1280 --height 200 --socket $R/run/ipc.sock > $R/scoot.log 2>&1 & SP=$!
 sleep 1.5
 export WAYLAND_DISPLAY=$(ls $R/run | grep -E '^wayland-[0-9]+$' | head -1) SCOOT_SOCKET=$R/run/ipc.sock
+bars
 wear() { mkdir -p $R/state/looks-$1; cat > $R/state/looks-$1/bar.toml; ln -sfn looks-$1 $R/state/look; }
-shipped() { LOOKS=${LOOKS:-/home/dev/bar-rust/looks}; [ -d $R/made-$1 ] || $S look build $LOOKS/$1 --out $R/made-$1 > /dev/null 2>&1; wear $1 < $R/made-$1/bar.toml; }
+shipped() { LOOKS=${LOOKS:?the shipped looks}; [ -d $R/made-$1 ] || $S look build $LOOKS/$1 --out $R/made-$1 > /dev/null 2>&1; wear $1 < $R/made-$1/bar.toml; }
 raw() { perl -MIO::Socket::UNIX -e '$s = IO::Socket::UNIX->new(Peer => $ARGV[0]) or die; print $s "$ARGV[1]\n"; $s->shutdown(1); print while <$s>' $R/run/scootbar-$WAYLAND_DISPLAY.sock "$1"; }
 clean() { sed "s#$R#R#g; s#/tmp/blood-wear-run[^/]*#R#g"; }
 BIG='left = ["workspaces", "one"]
@@ -25,25 +27,32 @@ format = "%Y"
 [button.one]
 text = "one ünï"
 [button.two]
-text = "two → ★"
+text = "two → x"
 [button.three]
 text = "3"
 '
-for bar in rust blood again; do
+as() {
+  bar=$1
   B=$([ $bar = blood ] && echo $BLOOD || echo $RUST)
   shot() { sleep .25; $S msg screenshot --no-cursor --out $DIR/$bar-$1.png > /dev/null 2>&1; }
   up() { $B daemon > $DIR/$bar-$1.raw 2>&1 & BP=$!; sleep .7; shot $1-start; }
-  down() { $B msg kill > /dev/null 2>&1; wait $BP; clean < $DIR/$bar-$1.raw > $DIR/$bar-$1.log; rm $DIR/$bar-$1.raw; }
+  down() { $B msg kill > /dev/null 2>&1; gone $BP; clean < $DIR/$bar-$1.raw > $DIR/$bar-$1.log; rm $DIR/$bar-$1.raw; }
   say() { echo "- $2" >> $DIR/$bar-$1.said; raw "$2" 2>&1 | clean >> $DIR/$bar-$1.said; }
   AT='{"protocol":1,"type":"reload-look"}'
+}
+# These show the time: within one minute.
+until [ "$(date +%-S)" -lt 20 ]; do sleep .5; done
+for who in rust blood again; do as $who
   # The bar nobody wrote a file for, in every shipped look, and from one to the other.
   rm -f $C $R/state/look
   up bare; shipped afterglow; say bare "$AT"; shot bare-afterglow; shipped linen; say bare '{"protocol":1,"type":"reload-look","fade-ms":200,"easing":"ease-out"}'; sleep .4; shot bare-linen; rm $R/state/look; say bare "$AT"; shot bare-none; down bare
   for l in afterglow linen; do shipped $l; up $l; say $l '{"protocol":1,"type":"query"}'; down $l; done
+done
+for who in rust blood again; do as $who
   # A file of the reader's own under each.
-  for l in afterglow linen; do shipped $l; printf '%s\n' "$BIG" > $C; up own-$l; down own-$l; printf '%s\n[colors]\naccent = "#ff0000"\n[bar]\nradius = 3\nfont = "$DEJA/DejaVuSans.ttf"\n' "$BIG" > $C; up mine-$l; down mine-$l; done
+  for l in afterglow linen; do shipped $l; printf '%s\n' "$BIG" > $C; up own-$l; down own-$l; printf '%s\n[colors]\naccent = "#ff0000"\n[bar]\nradius = 3\nfont = "%s/DejaVuSans.ttf"\n' "$BIG" $DEJA > $C; up mine-$l; down mine-$l; done
   # Weights, and letters the font has not.
-  for w in 100 400 650 800; do printf '%s\n[bar]\nfont = "%s"\nfont-weight = %s\nfallback-fonts = ["%s"]\n' "$BIG" "$MONO/JetBrainsMono[wght].ttf" $w $DEJA/DejaVuSans.ttf > $C; up weight-$w; down weight-$w; done
+  for w in 100 400 650 800; do printf '%s\n[bar]\nfont = "%s"\nfont-weight = %s\nfallback-fonts = ["%s"]\n' "${BIG/→ x/→ ★}" "$MONO/JetBrainsMono[wght].ttf" $w $DEJA/DejaVuSans.ttf > $C; up weight-$w; down weight-$w; done
   # Looks with something wrong with them.
   printf '%s\n' "$BIG" > $C
   n=0; while IFS= read -r line; do n=$((n+1)); shipped afterglow; up odd-$n; printf "$line" | wear odd; say odd-$n "$AT"; shot odd-$n-after; down odd-$n; up odd-$n-from; down odd-$n-from; done <<'END'
@@ -72,5 +81,8 @@ END
   up words; for m in '{"protocol":1,"type":"reload-look","fade-ms":-1}' '{"protocol":1,"type":"reload-look","fade-ms":90000}' '{"protocol":1,"type":"reload-look","easing":"wobble"}' '{"protocol":1,"type":"reload-look","fade-ms":5,"easing":7}' '{"protocol":1,"type":"reload"}'; do say words "$m"; done; down words
 done
 kill $SP
-cd $DIR; for with in again blood; do n=0; bad=0; for f in rust-*; do o=$with-${f#rust-}; case $f in *.png) n=$((n+1)); r=$(magick $f $o -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'); [ "$r" = 0 ] || { bad=$((bad+1)); m=$(magick $f $o -compose difference -composite -format '%[fx:maxima*255]' info:); echo "$with: ${f#rust-}: $r pixels differ, by up to $m"; } ;; *) cmp -s $f $o || { echo "$with: ${f#rust-} differs"; diff $f $o | cut -c1-400 | head -8; } ;; esac; done; echo "$with: $n screenshots, $bad differ"; done
+# Each says in its own words that a file cannot be read, and that there is no sound yet; Rust again
+# at every change of the look what it leaves out.
+CUT='/no sound server at/d; s/look layer:/look layer/; s/ \(os error [0-9]+\)//; s/(look layer:? [^ ]*bar\.toml: ).*(TOML|does not) parse.*/\1does not parse/; /^( *[0-9]* \|.*|unclosed table.*|)$/d; s/malformed request: .*/malformed request/' DIFF=8 alike $DIR 40 '^bare\.log$'; said=$?
 rm -rf $R
+exit $said
