@@ -77,11 +77,11 @@ try:
         package = path.split("/")[0]
         r = subprocess.run(["timeout", "300", "blood", "test", *TESTS[path].split(), "--timeout", "60"], cwd=top + "/ws/" + package, env=env, capture_output=True, text=True)
         return r.returncode, r.stdout + r.stderr
-    for path in TESTS:
+    wanted = [b for b in BUGS if not sys.argv[1:] or b[0] in sys.argv[1:]]
+    for path in dict.fromkeys(b[1] for b in wanted):
         code, said = tests(path)
         if code: sys.exit("the tests of %s fail without a bug:\n%s" % (path, said[-1500:]))
-    for name, path, old, new in BUGS:
-        if sys.argv[1:] and name not in sys.argv[1:]: continue
+    for name, path, old, new in wanted:
         file = top + "/ws/" + path; good = open(file).read()
         if good.count(old) != 1: sys.exit("%s: its place is there %d times" % (name, good.count(old)))
         open(file, "w").write(good.replace(old, new)); code, said = tests(path); open(file, "w").write(good)
