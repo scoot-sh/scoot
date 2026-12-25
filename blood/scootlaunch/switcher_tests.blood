@@ -23,3 +23,20 @@ test "going through the cards takes no memory, and they cover the panel once" {
         }
     }
 }
+
+test "a switcher that has closed keeps no picture" {
+    provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys } {
+        let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false)
+        a.band = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(100_000), width: 100, height: 250 }
+        for i in 0..100_000u64 { a.band.pixels[i] = 7 }
+        let middle = scootkit.sys.address_of(a.band.pixels) + 50_000
+        // Read as a file, for it is nobody's memory by then.
+        let memory = std.os.into_raw(std.os.open("/proc/self/mem", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        let seen = Vec.with_capacity<u8>(64)
+        assert seen.read_at(memory, middle, 64)? == 64 && seen[0] == 7
+        seen.clear()
+        a.gone()
+        let _ = seen.read_at(memory, middle, 64) ?? 0
+        assert a.band.pixels.len() == 0 && !seen.any({ b => b == 7 })
+    }
+}

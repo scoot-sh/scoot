@@ -27,13 +27,11 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M29 | A log line that the pages quote: `seat takes one client at a time`; Log lines that the pages quote: `drm: driving this device`, the HDR line, `the GLES renderer is up`, the format advert; `source=` and `no-egl` in `renderer chosen` | `scoot/src/compositor/tty/gpu.rs:359, render/policy.rs:133` | `scoot/seatd.blood`; `scoot/main.blood, tty.blood` | S |
 
 ### C
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M34 | No index cache of the launcher, on purpose: a full read costs less than asking whether a cache is right. Only the page is untrue | `scootlaunch/src/index/cache.rs:45` | `scootlaunch/files.blood:1` | to decide |
 
 A run on a real x86-64 machine, and a CI job for the packages of `DISTRO.md`: `GAPS.md`, P7.
 
