@@ -90,14 +90,7 @@ impl verify.Named<Act> for Life {
 }
 
 test "whatever happens, it is asked when due, and only then" {
-    let found = verify.spec<Life, World, Act>(Life { until: 250 }).try_explore(name: "life")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 100
+    assert prove.walked(prove.walk<Life, World, Act>(Life { until: 250 })) == "147 states"
 }
 
 test "a token keeps what it is for and of whom" {

@@ -18,7 +18,7 @@ test "an index names files that are right in the folder" {
 test "whatever an index is damaged to, no other file is named" {
     let d = "/run/x.backdrop"
     let good = b"eDP-1\t/run/x.backdrop/output-3.bgra\nDP-2\t/run/x.backdrop/output-12.bgra\n"
-    verify.property(seed: 3, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 4000) { mut t =>
         let b = good.to_vec()
         for _ in 0..1 + t.pick(4) { b[t.pick(b.len())] = if t.pick(2) == 0 { t.pick(256).to_u8() } else { b"\t\n/.0"[t.pick(5)] } }
         for (name, file) in index_of(b, d) {
@@ -26,7 +26,7 @@ test "whatever an index is damaged to, no other file is named" {
             assert name != "" && file.starts_with("output-") && file.ends_with(".bgra") && f.len() > 12 && !f[7..f.len() - 5].any({ c => c < '0' || c > '9' })
         }
         true
-    }
+    }) == ""
 }
 
 priv fn ask(outputs: str) -> Option<Vec<(str, scootui.draw.frost.Area)>> { areas_of("{\"type\":\"outputs\",\"outputs\":[${outputs}]}") }

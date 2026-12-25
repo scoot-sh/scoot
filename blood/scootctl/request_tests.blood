@@ -68,7 +68,7 @@ test "a look's name is short and plain" {
 
 test "any words are a request or a refusal" {
     let some = ["action", "toast", "pointer", "screenshot", "subscribe", "shortcut-bind", "--output", "--out", "--value", "focus-workspace-index", "click", "1", "-1", "", "é", "lock", "--wait", "reset", "output-scale", "apply", "--for", "auto", "--light", "x"]
-    verify.property(seed: 4, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 4, trials: 20_000) { mut t =>
         let args: Vec<str> = []
         for _ in 0..t.pick(7) { args.push(some[t.pick(some.len())].clone()) }
         let looked = try { {
@@ -80,5 +80,5 @@ test "any words are a request or a refusal" {
             true
         } } catch { Usage { why } => why.len() > 0 }
         looked && asked
-    }
+    }) == ""
 }

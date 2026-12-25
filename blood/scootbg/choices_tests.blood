@@ -30,7 +30,7 @@ priv fn plainly(all: [Wish], output: Option<str>, active: Option<str>) -> u64 {
 }
 
 test "the latest wish counts, in whatever order wishes are done" {
-    verify.property(seed: 31, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 4000) { mut t =>
         let c = Choices {}
         let all: Vec<Wish> = []
         let numbers: Vec<u64> = []
@@ -55,7 +55,7 @@ test "the latest wish counts, in whatever order wishes are done" {
             ok = ok && (if a is .Some(k) { c.wishes[k].made } else { 0 }) == (if b is .Some(k) { tidy.wishes[k].made } else { 0 })
         }
         ok
-    }
+    }) == ""
 }
 
 test "a workspace keeps its place in the list, whatever is kept meanwhile" {

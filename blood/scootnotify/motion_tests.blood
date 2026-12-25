@@ -27,7 +27,7 @@ priv fn seen_at(m: Moves, bottom: bool, s: Stack, i: u64, now: u64) -> i64 { edg
 priv fn edge_of(bottom: bool, s: Stack, i: u64) -> i64 { s.cards[i].rect.y - (if bottom { s.height } else { 0 }) }
 
 test "no card jumps, all arrive, and the bell gets each card once" {
-    verify.property(seed: 41, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 41, trials: 3000) { mut t =>
         let look = Look { motion_ms: 200, curve: if t.pick(2) == 0 { .EaseOut } else { .Spring }, enter: .Fade, leave: .Slide }
         let bottom = t.pick(2) == 0
         let m = Moves.new(look, Corner { edge: if bottom { .Bottom } else { .Top }, left: t.pick(2) == 0 }, 14)
@@ -73,7 +73,7 @@ test "no card jumps, all arrive, and the bell gets each card once" {
         if m.active() || m.needs() != 0 { return false }
         for c in old.cards { if m.pose(c.id, now + LENGTH) is .Some(_) { return false } }
         flown == m.landed
-    }
+    }) == ""
 }
 
 test "a card comes and goes the way the look says" {

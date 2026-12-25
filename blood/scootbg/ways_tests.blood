@@ -32,7 +32,7 @@ test "a fade goes from none to all of the new in steps too fine to see" {
 
 test "a hard edge changes no pixel outside of what it says" {
     let (old, new) = (even(BLACK, EVEN), even(Color { r: 1, g: 1, b: 1 }, EVEN))
-    verify.property(seed: 71, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 71, trials: 300) { mut t =>
         let e = any_entrance(mut t)
         e.kind = if t.pick(2) == 0 { .Wipe } else { .Grow }
         if t.pick(2) == 0 { e.angle = (t.pick(4) * 90).to_f64() }
@@ -53,7 +53,7 @@ test "a hard edge changes no pixel outside of what it says" {
             }
         }
         ok
-    }
+    }) == ""
 }
 
 /// Draws the front at `now`, on top of itself at `since`.

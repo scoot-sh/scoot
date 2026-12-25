@@ -180,17 +180,15 @@ impl verify.Named<Do> for House { fn action_name(_m: House, a: Do) -> str { "${a
 
 test "three programs in any order: never two, never one out of reach, nobody's socket taken" {
     for way in [Way.Daemon, Way.Panel] {
-        let found = verify.spec<House, World, Do>(House { way, count: 3 }).try_explore(name: "claim", deadlock: true)
-        found.verdict.assert_proved()
         // Fewer would mean that the test lost some of its orders.
-        assert found.space.states_len() == if way == .Daemon { 750 } else { 11194 }
+        assert prove.walked(prove.walk<House, World, Do>(House { way, count: 3 }, stuck: true)) == if way == .Daemon { "750 states" } else { "11194 states" }
     }
 }
 
 test "each slip is caught" {
     for (way, slip) in [(Way.Daemon, Slip.NoLock), (.Panel, .NoLock), (.Daemon, .NoAsk), (.Panel, .NoAsk), (.Daemon, .NoLook), (.Panel, .NoLook), (.Daemon, .UnlinkLast), (.Panel, .UnlinkLast), (.Panel, .YieldToLock)] {
-        let found = verify.spec<House, World, Do>(House { way, count: 2, slip }).try_explore(name: "claim")
-        verify.breaks("${way} ${slip}", found.verdict, verify.BreakOptions {}).assert_caught()
+        let found = prove.walk<House, World, Do>(House { way, count: 2, slip })
+        assert verify.breaks("${way} ${slip}", found, verify.BreakOptions {}) is .Caught { .. }
     }
 }
 
@@ -252,7 +250,7 @@ test "the kernel does what the model says, on the way to every state of two prog
         for way in [Way.Daemon, Way.Panel] { for first in [Name.Nothing, Name.Dead, Name.Stranger, Name.File] {
             let m = House { way, count: 2, first: [first; 4] }
             let found = verify.spec<House, World, Do>(m).try_explore(name: "claim")
-            found.verdict.assert_proved()
+            assert prove.gap(found.verdict) == ""
             for i in 0..found.space.states_len() {
                 let acts = found.space.trace(std.arena.Ordinal.of(i))
                 let wrong = walked(m, first, acts, d)

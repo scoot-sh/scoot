@@ -54,7 +54,7 @@ priv fn broken_tree(w: World) -> Option<str> {
             }
         }
     }
-    held.sort_unstable()
+    held.sort_unstable_by({ a, b => a.cmp(b) })
     // Every window is in exactly one place: this also says none is in two columns.
     if held != w.windows() { return .Some("a window lost, or in two places") }
     if w.focused_window() is .None && w.outputs.any({ o => o.id == (w.focused_output() ?? o.id) && !ws_empty(o.workspaces[o.active]) }) { return .Some("no focus though a window is there to have it") }
@@ -80,7 +80,7 @@ priv fn ancestors(w: World, id: WindowId) -> Vec<WindowId> {
 
 priv fn broken_placements(w: World, a: Arrangement) -> Option<str> {
     let ids = a.placements.map { p => p.id }
-    ids.sort_unstable()
+    ids.sort_unstable_by({ a, b => a.cmp(b) })
     if ids != w.windows().filter({ id => index_of(w.unplaced, id) is .None }) { return .Some("a window arranged twice, or not at all") }
     if a.focused != w.focused_window() || a.focused_output != w.focused_output() { return .Some("the arrangement has another focus") }
     for i in 0..a.placements.len() {
@@ -169,15 +169,15 @@ priv fn holds(mut t: std.Tape, m: Mood, steps: u64) -> bool {
     true
 }
 
-test "the invariants hold through ordinary use" { verify.property(seed: 1, trials: 60) { mut t => holds(mut t, .Plain, 120) } }
+test "the invariants hold through ordinary use" { assert prove.flaw(verify.check(seed: 1, trials: 60) { mut t => holds(mut t, .Plain, 120) }) == "" }
 
-test "the invariants hold for absurd numbers" { verify.property(seed: 2, trials: 60) { mut t => holds(mut t, .Hostile, 80) } }
+test "the invariants hold for absurd numbers" { assert prove.flaw(verify.check(seed: 2, trials: 60) { mut t => holds(mut t, .Hostile, 80) }) == "" }
 
-test "the invariants hold for dialogs of dialogs, loops included" { verify.property(seed: 3, trials: 60) { mut t => holds(mut t, .Dialogs, 120) } }
+test "the invariants hold for dialogs of dialogs, loops included" { assert prove.flaw(verify.check(seed: 3, trials: 60) { mut t => holds(mut t, .Dialogs, 120) }) == "" }
 
-test "the invariants hold with one window or none" { verify.property(seed: 4, trials: 60) { mut t => holds(mut t, .Bare, 80) } }
+test "the invariants hold with one window or none" { assert prove.flaw(verify.check(seed: 4, trials: 60) { mut t => holds(mut t, .Bare, 80) }) == "" }
 
-test "the invariants hold while monitors come and go" { verify.property(seed: 5, trials: 60) { mut t => holds(mut t, .Replug, 120) } }
+test "the invariants hold while monitors come and go" { assert prove.flaw(verify.check(seed: 5, trials: 60) { mut t => holds(mut t, .Replug, 120) }) == "" }
 
 /// Everything on an output's workspaces, in order.
 priv fn contents(w: World, id: OutputId) -> str {
@@ -204,7 +204,7 @@ priv fn random_world(mut t: std.Tape, m: Mood, steps: u64) -> Session {
 }
 
 test "a monitor unplugged and put back has all it had, and the focus stays on its window" {
-    verify.property(seed: 6, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 400) { mut t =>
         let e = random_world(mut t, if t.pick(2) == 0 { .Replug } else { .Plain }, 60)
         if e.world.outputs.is_empty() { return true }
         let gone = e.world.outputs[t.pick(e.world.outputs.len())]
@@ -218,11 +218,11 @@ test "a monitor unplugged and put back has all it had, and the focus stays on it
         let _ = e.world.restore_output(back, record)
         // With the focus on an empty workspace there is none to bring back.
         contents(e.world, back) == before && (focus is .None || e.world.focused_window() == focus)
-    }
+    }) == ""
 }
 
 test "leaving fullscreen or maximized puts every window back where it was" {
-    verify.property(seed: 7, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 7, trials: 400) { mut t =>
         let e = random_world(mut t, .Plain, 60)
         let .Some(id) = e.world.focused_window() else { return true }
         if e.world.is_fullscreen(id) || e.world.is_maximized(id) { return true }
@@ -232,29 +232,29 @@ test "leaving fullscreen or maximized puts every window back where it was" {
         if !(e.world.is_fullscreen(id) || e.world.is_maximized(id)) { return false }
         let _ = e.world.handle_action(move toggle)
         e.world.arrange().placements == before.placements
-    }
+    }) == ""
 }
 
 test "arranging changes nothing, and what the scratch held does not matter" {
-    verify.property(seed: 8, trials: 100) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 100) { mut t =>
         let e = random_world(mut t, .Dialogs, 60)
         let other = random_world(mut t, .Dialogs, 40)
         let (a, s) = (Arrangement {}, Scratch {})
         other.world.arrange_into(mut a, mut s)
         e.world.arrange_into(mut a, mut s)
         a.placements == e.world.arrange().placements
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)
 priv fn arranged_again(w: World, mut a: Arrangement, mut s: Scratch) { w.arrange_into(mut a, mut s) }
 
 test "a frame allocates nothing once its buffers have grown" {
-    verify.property(seed: 9, trials: 60) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 60) { mut t =>
         let e = random_world(mut t, .Dialogs, 80)
         let (a, s) = (Arrangement {}, Scratch {})
         e.world.arrange_into(mut a, mut s)
         arranged_again(e.world, mut a, mut s)
         true
-    }
+    }) == ""
 }

@@ -17,16 +17,16 @@ url=https://github.com/anomalyco/blood/releases/download/v$version/blood-$versio
 archive=$(nix store prefetch-file --json --hash-type sha256 --expected-hash "$(nix hash convert --hash-algo sha256 --to sri "$sum")" "$url" | sed 's/.*"storePath":"\([^"]*\)".*/\1/')
 . "$here/distro-pod.sh"
 image=docker.io/library/debian:13-slim
-# Made once: the system with the compiler in it.
-ready=localhost/blood-tests-$ARCH:$version
-if ! pod image exists "$ready"; then
-    pod pull -q --arch "$ARCH" "$image" >/dev/null
-    cat >"$work/prepare.sh" <<'E'
+cat >"$work/prepare.sh" <<'E'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
-{ apt-get update; apt-get install -y --no-install-recommends clang lld libc6-dev libxkbcommon-dev libpam0g-dev git ca-certificates; apt-get clean; } >/tmp/apt 2>&1 || { tail /tmp/apt; exit 1; }
+{ apt-get update; apt-get install -y --no-install-recommends clang lld libc6-dev libxkbcommon-dev libx11-data libpam0g-dev git ca-certificates; apt-get clean; } >/tmp/apt 2>&1 || { tail /tmp/apt; exit 1; }
 mkdir /opt/blood; tar -xzf /blood.tar.gz -C /opt/blood
 E
+# Made once: the system with the compiler in it.
+ready=localhost/blood-tests-$ARCH:$version-$(sha256sum "$work/prepare.sh" | cut -c1-8)
+if ! pod image exists "$ready"; then
+    pod pull -q --arch "$ARCH" "$image" >/dev/null
     KEEP=blood-tests-$$ start "$ARCH" 1200 -v "$archive:/blood.tar.gz:ro" -v "$work/prepare.sh:/prepare.sh:ro" "$image" bash /prepare.sh
     pod commit -q "blood-tests-$$" "$ready" >/dev/null; pod rm "blood-tests-$$" >/dev/null
 fi

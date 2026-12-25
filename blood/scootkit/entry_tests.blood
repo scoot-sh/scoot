@@ -83,7 +83,7 @@ test "the closest translation that can be read is taken" {
 
 test "no damage to a file harms its reader" {
     let seed = "[Desktop Entry]\nName=A\nName[de_DE@x]=B\\s\nIcon=é;ü\\;\n[Desktop Action a]\nExec=foot -e\n#\n"
-    verify.property(seed: 3, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 20_000) { mut t =>
         let d = std.bytes.of_str(seed)
         for _ in 0..t.pick(6) + 1 {
             let at = t.pick(d.len())
@@ -103,7 +103,7 @@ test "no damage to a file harms its reader" {
             for n in e.notes { let _ = e.told(n); if n.line == 0 || n.line > 20 { return false } }
         }
         true
-    }
+    }) == ""
 }
 
 test "a program is a file one may run, on the path or by its own" {

@@ -11,7 +11,7 @@ priv fn plainly(p: [u8], t: [u8]) -> bool {
 }
 
 test "a pattern matches what the obvious way says" {
-    verify.property(seed: 11, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 4000) { mut t =>
         let letters = ["a", "b", "*", "?", "é", "*"]
         let (p, s) = ("", "")
         for _ in 0..t.pick(7) { p.push(letters[t.pick(6)]) }
@@ -19,7 +19,7 @@ test "a pattern matches what the obvious way says" {
         let g = Glob.new(p) catch { Refused { .. } => return false }
         let (a, b) = (std.bytes.of_str(p), std.bytes.of_str(s))
         g.matches(b) == plainly(a, b)
-    }
+    }) == ""
 }
 
 test "the worst pattern on the longest title is soon done" {

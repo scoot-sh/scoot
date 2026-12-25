@@ -144,7 +144,7 @@ test "pictures of old looks make room for new ones" {
 }
 
 test "what is drawn part by part is each pixel once" {
-    verify.property(seed: 5, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
         let plan = scoot.plan.Plan.new()
         for _ in 0..t.pick(6) {
             let r = Rect.sized(t.pick(300).to_i64(), t.pick(200).to_i64(), 1 + t.pick(300).to_i64(), 1 + t.pick(200).to_i64())
@@ -159,7 +159,7 @@ test "what is drawn part by part is each pixel once" {
             for k in 0..i { if !plan.parts[i].both(plan.parts[k]).is_empty() { return false } }
         }
         area == all.area()
-    }
+    }) == ""
 }
 
 test "each window of the switcher comes with the frame it would have" {

@@ -93,13 +93,13 @@ test "each module's actions are its own" {
 }
 
 test "any file of modules and bindings is taken or refused with a reason" {
-    verify.property(seed: 31, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 600) { mut t =>
         let d = scootbar.noise_tests.bent(mut t, OWN, "[]{}\"'=#.,-_0189abenox\n ")
         try {
             let c = parse(d)?
             c.places.len() <= scootbar.module.COUNT && c.customs.len() <= scootbar.custom.MAX && !c.binds.any({ b => b.does is .Run(argv) && argv.len() == 0 || b.module is .Custom(i) && i >= c.customs.len() })
         } catch { Refused { why } => why.len() > 0 }
-    }
+    }) == ""
 }
 
 test "a bell takes a margin and bindings, and nothing it would show" {

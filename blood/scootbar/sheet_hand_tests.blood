@@ -31,7 +31,7 @@ priv fn sound(h: Hand, s: scootbar.sheet.Sheet, p: scootbar.sheet_plan.Plan) -> 
 }
 
 test "whatever is done in whatever order, only rows there are lit, held or used" {
-    verify.property(seed: 7, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 7, trials: 2000) { mut t =>
         let s = some(mut t)
         let p = planned(s, if t.pick(2) == 0 { 0 } else { t.uint_span(20, 300).to_i64() })
         let h = Hand {}
@@ -70,11 +70,11 @@ test "whatever is done in whatever order, only rows there are lit, held or used"
         let plan = planned(next, p.height)
         h.keep(next, plan)
         sound(h, next, plan)
-    }
+    }) == ""
 }
 
 test "the keys go through every row that can be pressed, and bring it into sight" {
-    verify.property(seed: 9, trials: 500) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 500) { mut t =>
         let s = some(mut t)
         let p = planned(s, if t.pick(2) == 0 { 0 } else { t.uint_span(60, 300).to_i64() })
         let h = Hand {}
@@ -94,7 +94,7 @@ test "the keys go through every row that can be pressed, and bring it into sight
             h.step(s, p, .Up)
         }
         true
-    }
+    }) == ""
 }
 
 test "a knob follows the pointer from end to end, and says each value once" {

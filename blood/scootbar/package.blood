@@ -3,5 +3,5 @@ Package {
     entry: "scootbar.main"
     ffi: Ffi {}
     deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }, Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../scootui" }, allow_ffi: true }, Dep { name: "scoot_look", source: .Path { path: "../scoot-look" } }, Dep { name: "scoot_dbus", source: .Path { path: "../scoot-dbus" }, allow_ffi: true }, Dep { name: "zone", source: .Path { path: "../scoot-zone" }, caps: [.Fs, .Env] }, Dep { name: "image", source: .Blood }, Dep { name: "toml", source: .Blood }]
-    test_deps: [Dep { name: "verify", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }

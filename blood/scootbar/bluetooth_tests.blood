@@ -357,7 +357,7 @@ test "it is drawn at once when an adapter comes and goes" {
 /// BlueZ and its devices come, go and change while calls and answers are on
 /// their way; once all has arrived, all is known.
 test "whatever happens to BlueZ, it is known in the end" {
-    verify.property(seed: 61, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 61, trials: 1500) { mut t =>
         let paths = [HCI, HEAD, "/org/bluez/hci0/dev_BB"]
         let real: Vec<Option<Says>> = [.None, .None, .None]
         let owner: u64 = 0
@@ -447,11 +447,11 @@ test "whatever happens to BlueZ, it is known in the end" {
             if s.connected != .Some(d.m.devices[i].connected) || s.charge != d.m.devices[i].charge || s.name != .Some(scootbar.fake.text(d.m.devices[i].name)) { return false }
         }
         d.m.devices.len() == devices
-    }
+    }) == ""
 }
 
 test "a flood of damaged messages is taken in without harm" {
-    verify.property(seed: 62, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 62, trials: 1500) { mut t =>
         let d = with([(HCI, adapter(true)), (HEAD, charged("Head", 80))])
         for _ in 0..t.uint_span(1, 8) {
             let kind = t.pick(6)
@@ -477,7 +477,7 @@ test "a flood of damaged messages is taken in without harm" {
             for b in std.bytes.of_str(d.line()) { if b < 32 { return false } }
         }
         d.b.c.live()
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)

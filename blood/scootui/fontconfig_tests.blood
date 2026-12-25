@@ -16,12 +16,12 @@ test "folders and files are told in order, with their prefix" {
 
 test "damage is read without harm" {
     let good = std.bytes.of_str("<?xml?><!-- a --><dir prefix=\"xdg\">/a&#233;</dir><include ignore_missing='yes'>~/b</include><![CDATA[x]]>")
-    verify.property(seed: 14, trials: 40_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 14, trials: 40_000) { mut t =>
         let b: Vec<u8> = []
         b.push_bytes(good)
         for _ in 0..t.pick(5) { let at = t.pick(b.len()); b[at] = if t.pick(2) == 0 { b"<>&;#/'\"!-="[t.pick(11)] } else { t.pick(256).to_u8() } }
         told(b[..t.pick(b.len() + 1)]).len() <= 2
-    }
+    }) == ""
 }
 
 test "files are read once, in order, from where they say" {

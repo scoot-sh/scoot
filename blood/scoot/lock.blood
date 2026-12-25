@@ -22,6 +22,15 @@ const ALONE: u32 = 0xffff_0000
 /// The color where nothing is.
 pub fn World.ground(w: World) -> u32 { if !w.guard.is_shut() { w.look.background } else if w.guard.is_abandoned() { ALONE } else { DARK } }
 
+/// Has the screens say `lines` while nobody is there to open the session.
+pub fn World.tell_plight(mut w: World, lines: [str]) {
+    if w.plight.view_of() == lines { return }
+    w.plight = lines.to_vec()
+    w.plight_turn += 1
+    if lines.len() == 0 { w.art.forget_words() }
+    w.changed = true
+}
+
 fn World.pane_of(w: World, c: u32, s: u32) -> Option<u64> { w.panes.find_index({ p => p.client == c && p.surface == s }) }
 
 pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
@@ -33,6 +42,13 @@ pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
         .Locked => scoot.ext_session_lock_v1.send_locked(mut w.clients[c].out, to)
         .Waits => {}
     }
+    w.close_off(news)
+}
+
+/// Locks it with no locker there; see `Guard.shut`.
+pub fn World.shut(mut w: World) { if w.guard.shut(w.idle.now) { w.close_off(true) } }
+
+priv fn World.close_off(mut w: World, news: bool) {
     w.panes.clear()
     if news { w.tidings.push(.LockChanged { locked: true }) }
     // Nothing that was going on goes on behind the lock.

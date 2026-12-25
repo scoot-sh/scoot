@@ -19,25 +19,62 @@ fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, s
         fail Refused { why: "the lock command `${scootctl.joined(command, " ")}` did not start (is it installed and on PATH?); the compositor log has the error" }
     }
     scoot.log.info("locking with `${scootctl.joined(command, " ")}`")
-    s.locker = .Some((s.children[s.children.len() - 1].pid, now))
+    s.locker_pid = s.children[s.children.len() - 1].pid
+    s.locker = .Some((s.locker_pid, now))
+    s.locker_broke = false
 }
 
-priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+/// Whether the settings want the session locked before the machine sleeps, and
+/// as far as is known there is something to lock it with and to open it again.
+pub fn Server.locks_before_sleep(s: Server) -> bool { s.options.before_sleep && s.trial.fit is .Fits && s.trial.of == s.options.lock }
+
+pub fn Server.lock_command(s: Server) -> Vec<str> { s.options.lock.clone() }
+
+pub fn Server.lock_seen(s: Server) -> scoot.sleep.Seen {
+    let g: view scoot.guard.Guard = s.world.guard
+    scoot.sleep.Seen { shut: g.is_shut(), closed: g.state is .Closed, alone: g.is_abandoned() }
+}
+
+/// Whether the locker started here has yet to lock.
+pub fn Server.locker_starts(s: Server) -> bool { s.locker is .Some(_) }
+
+/// Whether it ended with an error instead. One that ends well has left the
+/// lock to another, as `loginctl lock-session` does.
+pub fn Server.locker_failed(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    s.bury()
+    s.locker_broke
+}
+
+/// Locks the session with no locker to open it: the screens say `why`, and
+/// lockers are started until one is there.
+pub fn Server.shut(mut s: Server, why: str) {
+    s.world.idle.now = std.perf.now_ns()
+    s.lock_fault = why.clone()
+    s.world.shut()
+}
+
+/// Somebody asked for the lock elsewhere: until it is there keys go to nobody,
+/// as with a locker of our own, but not for ever.
+pub fn Server.hush(mut s: Server) { if !s.world.guard.is_shut() { s.hushed_until = std.perf.now_ns() + HUSH_NS } }
+
+fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     s.bury()
     let .Some((pid, _)) = s.locker else { return false }
     s.children.any({ c => c.pid == pid })
 }
 
-/// Whether scoot started a locker that is about to lock. One that fails gives
+/// Whether the session is about to be locked: somebody asked for that, or scoot
+/// started a locker. One that fails gives
 /// the keys back as it ends, one that hangs after a while.
 fn Server.awaits_lock(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if std.perf.now_ns() < s.hushed_until { return true }
     let .Some((_, since)) = s.locker else { return false }
     std.perf.now_ns() - since < HUSH_NS && s.locker_runs()
 }
 
 /// Ends what goes on over the session once it locks, before anything else is
 /// typed.
-fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys, scoot.sys.Sys, scoot.drm.Kernel } {
+fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys, scoot.sys.Sys, scoot.drm.Kernel } {
     if s.dark.len() > 0 && !s.world.guard.is_shut() && (std.perf.now_ns() >= s.dark_until || !s.locker_runs()) {
         scoot.log.warn("the session did not lock; its outputs go off without that")
         s.go_dark()
@@ -46,8 +83,17 @@ fn Server.mind_lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Std
     s.lock_turns = s.world.guard.turns
     s.hands.rest()
     s.shut_cycle(.None)
-    if !s.world.guard.is_shut() { return }
-    s.locker = .None
+    s.hushed_until = 0
+    if !s.world.guard.is_shut() {
+        // It was opened, so whatever failed before may be well again.
+        if s.trial.fit is .Fails(_) { s.look_at_locker(true, std.perf.now_ns()) }
+        return
+    }
+    // One that is only slow is still ours to wait for.
+    if !s.world.guard.is_abandoned() {
+        s.locker = .None
+        s.lock_fault = ""
+    }
     s.go_dark()
 }
 

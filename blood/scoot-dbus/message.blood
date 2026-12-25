@@ -22,6 +22,8 @@ pub struct Message {
     pub serial: u32
     /// What this answers; 0 for nothing.
     pub answers: u32 = 0
+    /// How many descriptors belong to it.
+    pub files: u32 = 0
     pub path: Span = Span {}
     pub interface: Span = Span {}
     pub member: Span = Span {}
@@ -68,6 +70,9 @@ pub fn parse(d: [u8], headless: bool) -> Option<Message> {
         if code == 5 {
             if !short || type != 'u' && type != 'i' && type != 'b' { r.bad = true }
             m.answers = r.u32(d)
+        } else if code == 9 {
+            if !short || type != 'u' { r.bad = true }
+            m.files = r.u32(d)
         } else if code == 8 {
             if !short || type != 'g' { r.bad = true }
             m.signature = r.any_signature(d)

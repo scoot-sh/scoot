@@ -55,6 +55,7 @@ pub struct Options {
     pub lock: Vec<str> = []
     /// Seconds without input until the session locks; 0 is never.
     pub idle: u64 = 0
+    pub before_sleep: bool = true
     pub reduce_transparency: bool = false
     pub remote: scoot.server.Remote = scoot.server.Remote {}
     pub gestures: scoot.gesture.Rules = scoot.gesture.Rules {}
@@ -202,6 +203,7 @@ fn Options.put(mut o: Options, key: scoot.settings.Key, v: scoot.settings.Value)
         .SwitcherScope => { o.scope = match v.word() { "workspace" => .Workspace, "output" => .Output, _ => .All } }
         .SwitcherCommand => { o.switcher = v.words() }
         .LockCommand => { o.lock = v.words() }
+        .BeforeSleep => { o.before_sleep = v.on() }
         .IdleTimeout => { o.idle = v.whole().to_u64() }
         .Autostart => o.begin_with(v.words())
         .FloatingAuto => { o.rules.auto = v.on() }

@@ -1,0 +1,17 @@
+namespace scoot.herald
+
+test "the notification is what the specification asks for" {
+    let w = dbus.Writer.new()
+    compose(mut w, "a title", "a text")
+    let r = dbus.Reader.new()
+    let b = w.out.view_of()
+    assert !w.bad && r.text(b).of(b).eq(b"scoot") && r.u32(b) == 0 && r.text(b).of(b).eq(b"system-lock-screen") && r.text(b).of(b).eq(b"a title") && r.text(b).of(b).eq(b"a text")
+    let actions = r.array(b, 4)
+    assert !r.more(actions)
+    let hints = r.array(b, 8)
+    assert r.more(hints)
+    r.enter(b)
+    assert r.text(b).of(b).eq(b"urgency") && r.signature(b).of(b).eq(b"y") && r.u8(b) == 2
+    r.leave()
+    assert !r.more(hints) && r.i32(b) == 0 - 1 && r.done(b)
+}

@@ -56,6 +56,13 @@ pub fn Checker.start(mut c: Checker) -> str needs { std.sys.Env, std.os.Libc, sc
     }
 }
 
+/// Whether a fresh one says within `ms` that it is ready.
+pub fn Checker.answers(mut c: Checker, ms: i32) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let fds = std.os.poll_batch(c.socket, 1)
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), ms) ?? 0
+    c.hear() is .Some(.Ready)
+}
+
 /// Ends it, and waits until it has.
 pub fn Checker.stop(mut c: Checker) needs { std.os.Libc, scootkit.sys.Sys } {
     if c.socket >= 0 { std.os.close_quiet(std.os.from_raw(c.socket)) }

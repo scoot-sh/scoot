@@ -45,7 +45,7 @@ test "going through the rows takes no memory once their letters are known" {
 test "whatever is pressed, a part that is not repainted would look as before" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
-            verify.property(seed: 11, trials: 6) { mut t =>
+            assert prove.flaw(verify.check(seed: 11, trials: 6) { mut t =>
                 let p = panel(kind, ["Files", "Firefox", "Terminal", "Text\tEditor", "Fire", "Tetris", "X"], if kind == .Rich { .Entries } else { .Lines { only: false } }) catch { scootui.draw.font.Unusable { .. } => return false }
                 let looks: Map<u64, Vec<u8>> = Map.new()
                 for _ in 0..25 {
@@ -69,7 +69,7 @@ test "whatever is pressed, a part that is not repainted would look as before" {
                     }
                 }
                 true
-            }
+            }) == ""
         }
     }
 }

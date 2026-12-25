@@ -50,7 +50,7 @@ test "the look's shows unless the user says something of a wallpaper" {
 
 test "whatever it says, what is handed over is JSON of one line" {
     let good = std.bytes.of_str("image = \"a\"\nmode = \"\\t\"\n[output.\"x y\"]\ncolor = \"c\"\n[output.b.workspace.1]\nimage = \"~/q\"\n[times]\nday = \"07:00\"\n[variant.v]\nimage = \"/a\"\ntime = \"day\"\n")
-    verify.property(seed: 5, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 20_000) { mut t =>
         let text = good.clone()
         for _ in 0..1 + t.pick(3) { text[t.pick(text.len())] = std.bytes.of_str("[]{}=\",.#\n -9e~/\\")[t.pick(17)] }
         let root = toml.parse_bytes(text) catch { toml.Error { .. } => return true }
@@ -58,5 +58,5 @@ test "whatever it says, what is handed over is JSON of one line" {
         let j = s.job(Places { folder: .Some("/f"), home: "/h" }) catch { Unusable { why } => return !why.is_empty() }
         let back = std.json.Value.parse_bytes(std.bytes.of_str(j.json)) catch { std.json.Bad { .. } => return false }
         back.is_object() && !j.json.contains("\n")
-    }
+    }) == ""
 }
