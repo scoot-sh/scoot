@@ -42,11 +42,17 @@ case("open", []); case("bare", K("Right") + K("Down"), start=None); case("bare-k
 case("walk", K("Right", "Right", "Left", "Down", "Down", "Tab", "shift+Tab", "Up")); case("letters", K("ctrl+l", "ctrl+l", "ctrl+j", "ctrl+k", "ctrl+h")); case("ends", K("Left", "Left") + A("focus plain") + K("Right", "Right", "Right"))
 case("filter", T("made") + K("Right", "Down", "BackSpace") + T("qq") + K("BackSpace", "BackSpace", "Escape")); case("nothing", T("zz zz") + K("Down", "Right", "Return") + A("keep")); case("unicode", T("nï ") + A("query BÖR"))
 case("keep", K("Right"), end="keep"); case("keep-worn", K("Right", "Down"), end="keep"); case("return", K("Right", "Down", "Return"), end=None); case("escape", K("Right", "Escape"), end=None); case("close", K("Right"), end="close")
-case("asks", A("focus linen", "wallpaper made-0", "wallpaper own", "wallpaper nope", "focus nope", "focus BAD", "move left", "move down", "move sideways", "query made", "focus linen", "query ", "wat now", "", "keep it", "state"))
+# Each of these rests until the preview has come: apart they fit in a turn.
+case("asks-wallpaper", A("focus linen", "wallpaper made-0", "wallpaper own", "wallpaper nope"))
+case("asks-focus", A("wallpaper made-0", "focus nope", "focus BAD", "focus linen"))
+case("asks-move", A("focus linen", "move left", "move down", "move sideways"))
+case("asks-query", A("query made", "focus linen", "query ", "state"))
+case("asks-odd", A("query made", "wat now", "", "keep it", "state"))
 case("wheel", P("move", "640", "300") + P("scroll", "0", "15") + P("scroll", "0", "15") + P("scroll", "0", "-15")); case("click", P("click", "400", "200") + P("click", "640", "430"))
 case("click-keep", A("focus linen", "click-focus"), end=None); case("click-out", P("click", "640", "780"), end=None); case("click-edge", P("click", "4", "300"), end=None)
 case("light", K("Right"), start="linen"); case("font", K("Right"), args=("--font", FONT)); case("no-font", [], args=("--font", "/nope.ttf"), end=None); case("fails", [("break",)] + K("Right"), end="cancel"); case("fails-keep", [("break",)], end="keep")
 if only: C = [c for c in C if any(c[0] == o or o.endswith("*") and c[0].startswith(o[:-1]) for o in only)]
+if os.environ.get("PART"): k, m = map(int, os.environ["PART"].split("/")); C = C[k - 1::m]
 env = dict(os.environ); env.update(base); sock = top + "/run/ipc.sock"; log = open(top + "/scoot.log", "w")
 scoot = subprocess.Popen([S, "--headless", "--width", SIZE[0], "--height", SIZE[1], "--socket", sock], env=env, stdout=log, stderr=log)
 def msg(*a): return subprocess.run([S, "msg"] + list(a), env=dict(env, SCOOT_SOCKET=sock), capture_output=True, text=True)

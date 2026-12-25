@@ -399,3 +399,14 @@ if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64()
 if y < 0 || y > on.height { return }
 >>>>
 
+<<<< scootui/draw/pieces.blood
+{ l.width == width && l.pixels.len() >=
+====
+{ l.pixels.len() >=
+>>>>
+
+<<<< scootui/draw/pieces.blood
+>= (width * rows * 4).to_u64() }
+====
+>= (width * l.height * 4).to_u64() }
+>>>>

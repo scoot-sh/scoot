@@ -4,7 +4,7 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-RUST=~/bar-rust-target/release/scootbar-twelve; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot
+RUST=${RUST:-~/bar-rust-target/release/scootbar-twelve}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot $XDG_RUNTIME_DIR/bin; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml
 export RAN=$XDG_RUNTIME_DIR/ran
@@ -19,7 +19,7 @@ config() { case $1 in
   esac > $C; }
 tint() { if grep -q '^.colors' $C; then sed -i 's/#ffee00/#00ff00/' $C; else printf '\n[colors]\naccent = "#00ff00"\n' >> $C; fi; }
 VALUES='{"text":"3","count":3}|{"text":"DND","count":0,"dnd":true}|{"text":"DND 12","count":12,"dnd":true}|{"text":"4","class":"urgent"}|{"text":"150"}|"99"|"DND 7"|{"text":"7","count":"x","dnd":3}|{"count":2.0}|{"count":-4,"text":"6"}|{"count":18446744073709551615}|"18446744073709551616"|"+5"|"nonsense"|{"text":"1","tooltip":"other","icon":"x"}|[1]|{"class":"loud"}|{"count":5,"latest-hue":-3}|null'
-for scale in 1 1.5; do $S msg output-scale 1 $scale > /dev/null; sleep .4; for case in plain round small; do for bar in rust blood again; do
+for scale in ${SCALES:-1 1.5}; do $S msg output-scale 1 $scale > /dev/null; sleep .4; for case in ${CASES:-plain round small}; do for bar in rust blood again; do
   B=$([ $bar = blood ] && echo $BLOOD || echo $RUST); T=$DIR/$bar-$case-$scale; config $case; : > $RAN
   shot() { sleep .35; $S msg screenshot --no-cursor --out $T-$1.png > /dev/null 2>&1; }
   ask() { echo "- $*" >> $T.said; $B msg "$@" >> $T.said 2>&1; echo $? >> $T.said; }

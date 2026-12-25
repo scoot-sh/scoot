@@ -6,7 +6,7 @@ set -u
 [ "$(id -u)" = 0 ] || exec unshare -rm bash $0 "$@"
 mount -t tmpfs none /run/dbus && [ ! -e /run/dbus/system_bus_socket ] || { echo "cannot hide the real bus: not going on"; exit 1; }
 DIR=$1; mkdir -p $DIR; rm -rf $DIR/*
-RUST=${RUST:-$HOME/bar-rust-target/release/scootbar-thirteen}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot; PROBE=/tmp/dbus-probe-blood
+RUST=${RUST:-$HOME/bar-rust-target/release/scootbar-thirteen}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}; PROBE=${PROBE:-/tmp/dbus-probe-blood}
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml; C=$XDG_CONFIG_HOME/scoot/bar.toml
 A=$XDG_RUNTIME_DIR/answers; mkdir $A; BUS=$XDG_RUNTIME_DIR/bus; export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$BUS

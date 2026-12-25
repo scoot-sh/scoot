@@ -344,6 +344,7 @@ def capture(w):
     a, c = _capturer(w)
     w.known(r'c: ext_image_copy_capture_frame_v111.failed', 'Rust also answers a frame that was just destroyed')
     w.known(r'c: ext_image_copy_capture_session_v13.stopped', 'and tells a session that was just destroyed that it is over')
+    w.known(r'c: ext_image_copy_capture_frame_v1\d+.damage\(', 'Rust always says that all of it is new, Blood where it is')
     for paint in (0, 1):
         s = c.camera.create_session(c.source, paint)
         c.sync()

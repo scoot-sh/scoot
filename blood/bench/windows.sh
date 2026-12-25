@@ -5,7 +5,7 @@
 set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -f $DIR/*
-RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=~/bar-rust-target/release/scoot
+RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
 SYS=$(mktemp -d /tmp/ab-sys.XXXX); mkdir -p $SYS/backlight/panel $SYS/power_supply; L=$SYS/backlight/panel
 echo 509 > $L/max_brightness; mount --bind $SYS /sys/class || exit 1
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
