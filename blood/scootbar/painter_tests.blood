@@ -140,8 +140,8 @@ priv fn whole(mut s: Stage) needs { std.os.Libc, scootkit.sys.Sys } {
     let (line, _) = look.dress.line(look)
     scootbar.layout.lines(s.items, line, look.form == .Island && look.dress == .Lines, mut s.screen.lines)
     let all = scootkit.tile.Span { lo: 0, hi: 400 }
-    s.painter.paint(s.screen, all, s.shared, mut s.mods, s.config)
-    s.painter.surround(s.screen, all, s.shared, look)
+    s.painter.paint(s.screen, all, [s.shared], mut s.mods, s.config)
+    s.painter.surround(s.screen, all, [s.shared], look)
 }
 
 @budget(max_heap_allocs: 0)
@@ -163,11 +163,11 @@ test "a bar painted strip by strip is the bar" {
         for look in LOOKS {
             let s = stage(look)?
             whole(mut s)
-            s.painter.paint(s.screen, scootkit.tile.Span { lo: 0, hi: 400 }, s.shared, mut s.mods, s.config)
+            s.painter.paint(s.screen, scootkit.tile.Span { lo: 0, hi: 400 }, [s.shared], mut s.mods, s.config)
             let bar = s.painter.tile.clone()
             for lo in [0i64, 37, 74, 111, 148, 185, 222, 259, 296, 333, 370] {
                 let span = scootkit.tile.Span { lo, hi: std.num.min(lo + 37, 400) }
-                s.painter.paint(s.screen, span, s.shared, mut s.mods, s.config)
+                s.painter.paint(s.screen, span, [s.shared], mut s.mods, s.config)
                 for y in 0..28i64 { for x in span.lo..span.hi { assert s.painter.tile.pixel(x, y) == bar.pixel(x, y) } }
             }
             s.shared.unmap()
@@ -183,9 +183,9 @@ test "a module painted alone is what it is in the whole bar" {
             for i in 0..s.screen.places.len() {
                 let span = s.screen.items[i].span
                 let all = scootkit.tile.Span { lo: 0, hi: 400 }
-                s.painter.paint(s.screen, all, s.shared, mut s.mods, s.config)
+                s.painter.paint(s.screen, all, [s.shared], mut s.mods, s.config)
                 let bar = s.painter.tile.clone()
-                s.painter.paint(s.screen, span, s.shared, mut s.mods, s.config)
+                s.painter.paint(s.screen, span, [s.shared], mut s.mods, s.config)
                 assert span.hi > span.lo
                 let inked = false
                 for y in 0..28i64 {
@@ -213,7 +213,7 @@ test "a bar painted only where modules moved is the bar" {
             let s = stage(look)?
             whole(mut s)
             let all = scootkit.tile.Span { lo: 0, hi: 400 }
-            s.painter.paint(s.screen, all, s.shared, mut s.mods, s.config)
+            s.painter.paint(s.screen, all, [s.shared], mut s.mods, s.config)
             let image = Vec<u32>.filled(400 * 28, 0)
             keep(mut image, s.painter.tile)
             let natural: Vec<i64> = []
@@ -235,10 +235,10 @@ test "a bar painted only where modules moved is the bar" {
                         still += 1
                         continue
                     }
-                    s.painter.paint(s.screen, span, s.shared, mut s.mods, s.config)
+                    s.painter.paint(s.screen, span, [s.shared], mut s.mods, s.config)
                     keep(mut image, s.painter.tile)
                 }
-                s.painter.paint(s.screen, all, s.shared, mut s.mods, s.config)
+                s.painter.paint(s.screen, all, [s.shared], mut s.mods, s.config)
                 for y in 0..28i64 { for x in 0..400i64 { assert image[(y * 400 + x).to_u64()] == s.painter.tile.pixel(x, y) } }
             }
             // And it was not all painted every time.
@@ -281,7 +281,7 @@ test "a bar looks as it always did" {
                 for active in [Option<u64>.Some(0), .Some(2), .None] {
                     s.screen.active = active
                     whole(mut s)
-                    s.painter.paint(s.screen, scootkit.tile.Span { lo: 0, hi: 400 }, s.shared, mut s.mods, s.config)
+                    s.painter.paint(s.screen, scootkit.tile.Span { lo: 0, hi: 400 }, [s.shared], mut s.mods, s.config)
                     for i in s.items { n = mark(n, [(i.span.lo & 255).to_u8(), (i.span.hi & 255).to_u8()]) }
                     for y in 0..28i64 { for x in 0..400i64 { let p = s.painter.tile.pixel(x, y); n = mark(n, [(p & 255).to_u8(), (p >> 8 & 255).to_u8(), (p >> 16 & 255).to_u8(), (p >> 24).to_u8()]) } }
                 }

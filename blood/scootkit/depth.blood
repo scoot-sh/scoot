@@ -152,10 +152,15 @@ pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.t
 pub fn edge_light(mut t: scootkit.tile.Tile, around: Card, width: i64, color: scootkit.tile.Color, alpha: u32) {
     let c = around.within(width)
     if c.empty() || alpha == 0 { return }
-    for x in std.num.max(c.x.lo, t.span.lo)..std.num.min(c.x.hi, t.span.hi) {
-        let side = std.num.min(x - c.x.lo, c.x.hi - 1 - x)
-        let ramp = if side >= c.radius { 255 } else { std.num.min((side * 2 + 1) * 255 / (c.radius * 2), 255).to_u32() }
-        t.blend(x, c.y.lo, share(share(c.covers(x, c.y.lo), ramp), alpha), color)
+    if c.y.lo < 0 || c.y.lo >= t.height { return }
+    let straight = scootkit.tile.Span { lo: std.num.min(c.x.lo + c.radius, c.x.hi), hi: std.num.max(c.x.hi - c.radius, c.x.lo + c.radius) }
+    t.run(straight, c.y.lo, alpha, color)
+    for (lo, hi) in [(c.x.lo, straight.lo), (straight.hi, c.x.hi)] {
+        for x in std.num.max(lo, t.span.lo)..std.num.min(hi, t.span.hi) {
+            let side = std.num.min(x - c.x.lo, c.x.hi - 1 - x)
+            let ramp = std.num.min((side * 2 + 1) * 255 / (c.radius * 2), 255).to_u32()
+            t.blend(x, c.y.lo, share(share(c.covers(x, c.y.lo), ramp), alpha), color)
+        }
     }
 }
 
