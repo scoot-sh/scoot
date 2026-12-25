@@ -1716,7 +1716,8 @@ class NixFlakeOnlyTest(unittest.TestCase):
     FLAKE_ONLY = ("checks", "homeModules", "nixosModules")
     # The login VM of the programs in Blood: no job builds it.
     BLOOD_VMS = ("legacyPackages.x86_64-linux.scoot-blood-vm", "legacyPackages.aarch64-linux.scoot-blood-vm",
-                 "legacyPackages.aarch64-linux.scoot-blood-vm-slow")
+                 "legacyPackages.aarch64-linux.scoot-blood-vm-slow",
+                 "legacyPackages.x86_64-linux.scoot-blood-distro", "legacyPackages.aarch64-linux.scoot-blood-distro")
     # Readers outside nix/ and flake.nix: the output their job needs, or None
     # for code no CI job runs (and the reason that holds is checked below).
     READERS = {
