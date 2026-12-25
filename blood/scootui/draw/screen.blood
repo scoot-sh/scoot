@@ -28,8 +28,8 @@ pub struct Band {
     pub rect: scootui.draw.geom.Rect
     pub holds: Owes
     pub layer: scootui.draw.layer.Layer
-    /// What is under the words, in `kept`: everywhere if there is a picture, else
-    /// where every key paints. The rest is made again where it is needed.
+    /// What is under the words where there is a picture, in `kept`. The look's own
+    /// color is made again where it is needed.
     ground: Vec<u8>
     kept: scootui.draw.geom.Rect
     place: scootui.draw.place.Place
@@ -123,7 +123,7 @@ priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, 
     let (pixels, ground): (Vec<u8>, Vec<u8>) = ([], [])
     bake.fill(picture, rect, mut pixels)
     let (inside, whole) = (place.within(rect), scootui.draw.geom.Rect { x: 0, y: 0, w: rect.w, h: rect.h })
-    let kept = if picture is .Some(_) { whole } else if holds.card { inside.card.reach.meet(whole) } else { scootui.draw.geom.NONE }
+    let kept = if picture is .Some(_) { whole } else { scootui.draw.geom.NONE }
     bake.fill(picture, scootui.draw.geom.Rect { x: rect.x + kept.x, y: rect.y + kept.y, w: kept.w, h: kept.h }, mut ground)
     Band { rect, holds, kept, layer: scootui.draw.layer.Layer { pixels, width: rect.w, height: rect.h }, ground, place: inside, carded: false }
 }
