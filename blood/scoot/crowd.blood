@@ -1,5 +1,7 @@
 /// Every client's socket behind one descriptor, so a turn with one client that
-/// speaks costs the same beside six as beside six thousand.
+/// speaks costs the same beside six as beside six thousand. What else the server
+/// waits for is kept in it as well where it can be: when that is all, one call
+/// waits and tells.
 ///
 /// A connection goes by its place. What was ready may be gone by its turn, and its
 /// place another's, so whoever reads must bear that there is nothing.
@@ -13,6 +15,10 @@ pub const HEARD: u32 = 0x19
 /// As many are told of at once; the kernel lets the others go first next time.
 const MOST: u64 = 256
 
+/// The places from here on are of what is kept.
+priv const KEPT: u32 = 0xffff_f000
+priv const NOBODY: u32 = 0xffff_ffff
+
 const ADD: i32 = 1
 const REMOVE: i32 = 2
 const CHANGE: i32 = 3
@@ -20,7 +26,18 @@ const CHANGE: i32 = 3
 @derive(Copy, Eq, Show)
 pub struct Ready { pub place: u32, pub how: u32 }
 
-pub struct Crowd {
+/// Something kept: a name and a number of its owner's, by which one is told from
+/// the next that has the same descriptor.
+priv struct Kept<W: std.Copy> {
+    who: W
+    stamp: u64
+    fd: i32
+    events: i16
+    /// The system will not have it here.
+    apart: bool
+}
+
+pub struct Crowd<W: std.Copy> {
     /// Wait for this one.
     pub fd: i32 = -1
     /// Where the key is in a `struct epoll_event`, and how large that is: x86-64
@@ -29,12 +46,18 @@ pub struct Crowd {
     priv size: u64 = 16
     priv events: Vec<u8> = []
     priv one: Vec<u8> = []
+    /// In the order they are named in, each turn; `named` were so far.
+    priv kept: Vec<Kept<W>> = []
+    priv named: u64 = 0
+    /// Whose place each descriptor was given to last: a number that was closed is
+    /// soon another's, who must not be let go of in its stead.
+    priv owner: Vec<u32> = []
     priv count: u64 = 0
     priv read: u64 = 0
 }
 
-pub fn Crowd.open() -> Crowd needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
-    let c = Crowd { fd: scoot.sys.Sys.epoll_create1(0x80000)?, events: Vec.zeroed_u8(MOST * 16), one: Vec.zeroed_u8(16) }
+pub fn Crowd.open<W: std.Copy + std.Eq>() -> Crowd<W> needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let c = Crowd<W> { fd: scoot.sys.Sys.epoll_create1(0x80000)?, events: Vec.zeroed_u8(MOST * 16), one: Vec.zeroed_u8(16) }
     // One that is ready at once tells where the kernel looks for the key.
     let probe = scoot.sys.Sys.eventfd(1, 0x80800) catch { std.os.Errno { code } => { scoot.sys.close(c.fd); fail std.os.Errno { code } } }
     defer scoot.sys.close(probe)
@@ -46,32 +69,96 @@ pub fn Crowd.open() -> Crowd needs { scoot.sys.Sys, std.os.Libc } fails { std.os
     c
 }
 
-pub fn Crowd.close(mut c: Crowd) needs { std.os.Libc } { scoot.sys.close(std.mem.replace(mut c.fd, -1)) }
+pub fn Crowd.close<W: std.Copy + std.Eq>(mut c: Crowd<W>) needs { std.os.Libc } { scoot.sys.close(std.mem.replace(mut c.fd, -1)) }
 
-priv fn Crowd.tell(mut c: Crowd, what: i32, fd: i32, place: u32, out: bool) -> bool needs { scoot.sys.Sys } {
-    c.one.put_u32_le(0, if out { IN | OUT } else { IN })
+priv fn Crowd.tell<W: std.Copy + std.Eq>(mut c: Crowd<W>, what: i32, fd: i32, place: u32, events: u32) -> bool needs { scoot.sys.Sys } {
+    c.one.put_u32_le(0, events)
     c.one.put_u32_le(c.at, place)
     c.one.put_u32_le(c.at + 4, 0)
     (scoot.sys.Sys.epoll_ctl(c.fd, what, fd, c.one) ?? -1) == 0
 }
 
 /// Listens to `fd` too. False when the system will not have it.
-pub fn Crowd.add(mut c: Crowd, fd: i32, place: u32) -> bool needs { scoot.sys.Sys } { c.tell(ADD, fd, place, false) }
+pub fn Crowd.add<W: std.Copy + std.Eq>(mut c: Crowd<W>, fd: i32, place: u32) -> bool needs { scoot.sys.Sys } { c.takes(fd, place, IN) }
+
+priv fn Crowd.takes<W: std.Copy + std.Eq>(mut c: Crowd<W>, fd: i32, place: u32, events: u32) -> bool needs { scoot.sys.Sys } {
+    if !c.tell(ADD, fd, place, events) { return false }
+    while c.owner.len() <= fd.to_u64() { c.owner.push(NOBODY) }
+    c.owner[fd.to_u64()] = place
+    true
+}
 
 /// Whether it is also to be told when `fd` has room to write.
-pub fn Crowd.awaits_room(mut c: Crowd, fd: i32, place: u32, out: bool) needs { scoot.sys.Sys } { let _ = c.tell(CHANGE, fd, place, out) }
+pub fn Crowd.awaits_room<W: std.Copy + std.Eq>(mut c: Crowd<W>, fd: i32, place: u32, out: bool) needs { scoot.sys.Sys } { let _ = c.tell(CHANGE, fd, place, if out { IN | OUT } else { IN }) }
 
 /// Before it is closed: where another process has it as well, the kernel would
 /// go on telling of it.
-pub fn Crowd.remove(mut c: Crowd, fd: i32) needs { scoot.sys.Sys } { let _ = c.tell(REMOVE, fd, 0, false) }
-
-/// Asks who is ready, without waiting.
-pub fn Crowd.look(mut c: Crowd) needs { scoot.sys.Sys } {
-    c.read = 0
-    c.count = std.num.max(scoot.sys.Sys.epoll_wait(c.fd, mut c.events, MOST.to_i32(), 0) ?? 0, 0).to_u64()
+pub fn Crowd.remove<W: std.Copy + std.Eq>(mut c: Crowd<W>, fd: i32) needs { scoot.sys.Sys } {
+    let _ = c.tell(REMOVE, fd, 0, 0)
+    if fd.to_u64() < c.owner.len() { c.owner[fd.to_u64()] = NOBODY }
 }
 
-pub fn Crowd.next(mut c: Crowd) -> Option<Ready> {
+/// Before the first `keep` of a turn.
+pub fn Crowd.begin<W: std.Copy + std.Eq>(mut c: Crowd<W>) { c.named = 0 }
+
+/// Listens to `fd` (-1: to none) for `events` as `who`; false when it has to be
+/// polled apart. All are named again in every turn, and while they are the same,
+/// in the same order, nothing is asked of the system. An `fd` that was closed and
+/// opened anew needs another `who` or `stamp`.
+pub fn Crowd.keep<W: std.Copy + std.Eq>(mut c: Crowd<W>, who: W, stamp: u64, fd: i32, events: i16) -> bool needs { scoot.sys.Sys } {
+    if fd < 0 { return true }
+    let i = c.named
+    let place = KEPT + i.to_u32()
+    c.named += 1
+    if i < c.kept.len() && c.kept[i].who == who && c.kept[i].stamp == stamp && c.kept[i].fd == fd {
+        if c.kept[i].events != events {
+            c.kept[i].events = events
+            if !c.kept[i].apart { let _ = c.tell(CHANGE, fd, place, events.to_u32()) }
+        }
+        return !c.kept[i].apart
+    }
+    c.forget(i)
+    let apart = !c.takes(fd, place, events.to_u32())
+    c.kept.push(Kept { who, stamp, fd, events, apart })
+    !apart
+}
+
+/// After the last `keep` of a turn: who was not named is not listened to.
+pub fn Crowd.end<W: std.Copy + std.Eq>(mut c: Crowd<W>) needs { scoot.sys.Sys } { if c.named < c.kept.len() { c.forget(c.named) } }
+
+/// Lets go of those kept from the `from`th on.
+priv fn Crowd.forget<W: std.Copy + std.Eq>(mut c: Crowd<W>, from: u64) needs { scoot.sys.Sys } {
+    for i in from..c.kept.len() {
+        let fd = c.kept[i].fd
+        if !c.kept[i].apart && c.owner[fd.to_u64()] == KEPT + i.to_u32() { c.remove(fd) }
+    }
+    c.kept.truncate(from)
+}
+
+/// Whether more may be ready than was told of, so that what is kept has to be
+/// polled as well: a key must not wait for a thousand clients.
+pub fn Crowd.is_full<W: std.Copy + std.Eq>(c: Crowd<W>) -> bool { c.count == MOST }
+
+/// Asks who is ready, without waiting.
+pub fn Crowd.look<W: std.Copy + std.Eq>(mut c: Crowd<W>) needs { scoot.sys.Sys } { c.wait(0) }
+
+/// The same after `ms` at most, -1 for no end.
+pub fn Crowd.wait<W: std.Copy + std.Eq>(mut c: Crowd<W>, ms: i32) needs { scoot.sys.Sys } {
+    c.read = 0
+    // Interrupted: nobody is ready, and the next turn asks again.
+    c.count = std.num.max(scoot.sys.Sys.epoll_wait(c.fd, mut c.events, MOST.to_i32(), ms) ?? 0, 0).to_u64()
+}
+
+/// Forgets who was ready.
+pub fn Crowd.rest<W: std.Copy + std.Eq>(mut c: Crowd<W>) {
+    c.count = 0
+    c.read = 0
+}
+
+/// Whom `r` is of, when it is one of those kept.
+pub fn Crowd.who<W: std.Copy + std.Eq>(c: Crowd<W>, r: Ready) -> Option<W> { if r.place >= KEPT { .Some(c.kept[r.place - KEPT].who.clone()) } else { .None } }
+
+pub fn Crowd.next<W: std.Copy + std.Eq>(mut c: Crowd<W>) -> Option<Ready> {
     if c.read >= c.count { return .None }
     let from = c.read * c.size
     c.read += 1

@@ -6,6 +6,8 @@ pub struct Tty {
     seat: scoot.seatd.Seat
     path: str
     card: scoot.drm.Card
+    /// How often it was taken: it may come back under the same number.
+    pub takes: u64 = 0
     /// The first is the one that stays when all are unplugged.
     pub heads: Vec<Head> = []
     /// The heads are not what the world's outputs are: see `Server.match_screens`.
@@ -371,6 +373,7 @@ pub fn Tty.mend(mut t: Tty, now: u64) needs { scoot.seatd.Libs, scoot.seatd.Clos
         t.seat.give(t.card.fd)
     }
     t.card.fd = t.seat.take(t.path)
+    t.takes += 1
     if t.card.fd < 0 {
         // A seat that is just being taken away gives nothing: that is no lost card.
         t.card.fd = -1

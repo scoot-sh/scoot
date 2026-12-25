@@ -22,6 +22,7 @@ pub shareable extern service Sys {
     fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
     fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn accept4(fd: i32, @ptr from: Option<[u8]>, @ptr size: Option<[u8]>, flags: i32) -> i32 fails { std.os.Errno } = "accept4"
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn bind(fd: i32, @ptr address: [u8], n: u32) -> i32 fails { std.os.Errno } = "bind"
     fn socketpair(domain: i32, kind: i32, protocol: i32, @ptr mut pair: [u8]) -> i32 fails { std.os.Errno } = "socketpair"

@@ -10,8 +10,8 @@ fn house() -> House needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.
     let desk = scoot.desk.Desk.open("${dir}/ipc")?
     // What it starts finds no desktop.
     let server = Server.open(-1, move desk, ["WAYLAND_DISPLAY=none", "XDG_RUNTIME_DIR=${dir}"], 200, 100)?
-    // Always readable, so a turn never waits.
-    House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.sealed(b"x")?, dir }
+    // Readable for four thousand million turns, so that none waits.
+    House { server, turn: scootkit.turn.Turn.new<Source>(), ready: scoot.sys.Sys.eventfd(4_000_000_000, 0x80801)?, dir }
 }
 
 fn House.run(mut h: House) needs { Machine, std.Unsafe } {
