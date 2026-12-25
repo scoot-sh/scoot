@@ -165,6 +165,10 @@ Three things run the command:
   While it waits, `scoot msg outputs` still reports it on. Switching off
   one screen of several locks nothing.
 
+From then until the session is locked, keys you type go to no window, so a
+password typed too early is not sent in a chat. That ends when the locker
+exits, or after 3 seconds. Your keybindings still work.
+
 Nothing runs while the session is already locked, or while the locker scoot
 started in the last 10 seconds has not locked yet. If the locker crashes
 and the screen turns red, `Super+Escape` or `scoot msg lock` starts it

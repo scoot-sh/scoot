@@ -224,7 +224,10 @@ switch back.
   shown, stays in the field when nothing after it is (the list sits
   above), and never sends a password. Shift+Tab goes the other way.
 - **Caps Lock** shows as an arrow in the field and a line under it. The
-  layout shows in the field when you have more than one.
+  layout shows in the field when you have more than one, or when your only
+  one has no Latin letters. Your layout switch keys work here. Input
+  methods do not, so list a layout that can type your username and password
+  (`ru,us`, not `ru` alone).
 - After a wrong password the screen waits before the next try: 1 s at first,
   then twice as long each time, up to 16 s.
 - While the machine waits for your finger on a fingerprint reader, the
