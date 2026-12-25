@@ -102,7 +102,7 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 ## Memory, with functions in order: 2026-12-25
 
 What a program runs lies side by side in it now (`PACKAGE.md`, "The order of functions"). These are the
-programs of the package at 816c8b448, against Rust's of 2026-12-24. Kilobytes, medians of 9 rounds (login
+programs of the package at 816c8b448 (the launcher: later, 12 rounds), against Rust's of 2026-12-24. Kilobytes, medians of 9 rounds (login
 screen 10), on a machine shared with other work. Blood had less in every round of every row.
 
 | | Rust | Blood |
@@ -110,7 +110,7 @@ screen 10), on a machine shared with other work. Blood had less in every round o
 | Compositor: at rest / one window / at the end | 18,896 / 21,686 / 42,100 | 10,324 / 12,601 / 15,094 |
 | Bar | 4,703 | 1,889 |
 | Wallpaper: a color / a picture | 1,914 / 6,771 | 916 / 1,108 |
-| Launcher: at rest / at the end | 3,953 / 4,242 | 1,673 / 2,055 |
+| Launcher: at rest / at the end (with the quicker key, below) | 3,720 / 4,003 | 1,596 / 2,560 |
 | Switcher: waits / open / closed again | 2,727 / 3,203 / 3,057 | 1,350 / 1,722 / 1,472 |
 | Notifications: at rest / with cards | 2,566 / 3,518 | 1,226 / 2,221 |
 | Portal | 884 | 334 |
@@ -129,13 +129,18 @@ What is left in the switcher (`bench/memory-parts.py`): 712 KB of program text, 
 140 KB of heap. The screen reader's probe holds 624 KB against 506; the difference is program text, for
 the probe is no package and has no list.
 
+## A key in the launcher
+
+It was a **loss** (317 against 371 us, quicker in 1 of 9 rounds): pictures of whole rows went through the
+kernel each time, which is the better way only for a buffer's first picture. A buffer used again is mapped now.
+Before and after: 301 to 259 us, quicker in 8 of 9 rounds. The price is memory once a key was typed: 2,013 to
+2,550 KB at the end and 3,676 to 4,748 KB at most, where Rust has 4,003 and 6,958.
+
+Against Rust it is **not to be told apart**: 238 and 244 us, quicker in 4 of 12 rounds.
+
 ## Still open
 
-| | Rust | Blood |
-|---|---|---|
-| Launcher, a key (Blood quicker in 1 of 9 rounds) | 317 us | 371 us |
-
-Not to be told apart now: a notification's card (4 of 9), opening the switcher (5 of 9). The
+Not to be told apart now: a key in the launcher, a notification's card (4 of 9), opening the switcher (5 of 9). The
 notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 

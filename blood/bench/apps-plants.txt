@@ -56,3 +56,5 @@ scootui/draw/outline.blood	 || !p.is_short(b, across, down)
 scootui/draw/outline.blood	if p.is_full() { .Refused } else { .Blank }	.Blank
 scootui/draw/text.blood	        t.boxed = true~~	
 scootui/draw/cff.blood	if r.steps > MAX_STEPS { pen.give_up() }	
+scootui/surface.blood	if b.fresh && at.w == across	if at.w == across
+scootui/surface.blood	    sh.surfaces[n].buffers[i].fresh = false~~	

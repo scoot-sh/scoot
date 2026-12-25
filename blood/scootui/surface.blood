@@ -10,6 +10,9 @@ struct Buffer {
     /// Mapped only once a part of a row changes: whole rows go to the file at
     /// once, which spares a fault and a wipe for each page of a new buffer.
     shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
+    /// Never shown yet. Used again, it is mapped: it has its pages by then, and
+    /// writing them through the kernel costs more than laying them there.
+    fresh: bool = true
     /// The compositor may still read it.
     busy: bool = false
     /// Of another size or shown only once: ended when it is given back.
@@ -421,7 +424,7 @@ pub fn Shell.put(mut sh: Shell, id: u32, at: scootui.draw.geom.Rect, rows: [u8],
     let length = (at.w * 4).to_u64()
     let to = ((at.y * across + at.x) * 4).to_u64()
     if !b.shared.mapped() {
-        if at.w == across && stride == length {
+        if b.fresh && at.w == across && stride == length {
             let all = length * at.h.to_u64()
             if (scootkit.sys.pwrite(b.file, rows[skip..skip + all], to) ?? 0) == all { return }
         }
@@ -441,6 +444,7 @@ pub fn Shell.show(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     sh.surfaces[n].drawing = .None
     sh.surfaces[n].buffers[i].owes = scootui.draw.geom.NONE
     sh.surfaces[n].buffers[i].busy = true
+    sh.surfaces[n].buffers[i].fresh = false
     if sh.surfaces[n].buffers[i].spent {
         // Drawn once: from here on it is the compositor's memory alone.
         let_go(mut sh, n, i)
