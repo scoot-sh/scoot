@@ -22,17 +22,23 @@ RULES = [sys.executable, "scripts/check-repo-rules"]
 
 PLANTS = [
     # The CI job and what starts it.
-    ("a blood change runs nothing", CI, "test_update_blood.py)\n                  blood=true ;;",
-     "test_update_blood.py) ;;", FILTERS),
+    ("a blood change runs nothing", CI, "test_blood_test.sh)\n                  blood=true ;;",
+     "test_blood_test.sh) ;;", FILTERS),
     ("the compiler's pin does not run blood", CI, "nix/blood.nix | nix/blood-apps.nix |", "nix/blood-apps.nix |", FILTER_TESTS),
     ("blood's documents run the job", CI, "                *.md | docs/* | dev/*) ;;\n", "", FILTER_TESTS),
-    ("a blood change runs the compositor's jobs too", CI, "test_update_blood.py)\n                  blood=true",
-     "test_update_blood.py)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
+    ("a blood change runs the compositor's jobs too", CI, "test_blood_test.sh)\n                  blood=true",
+     "test_blood_test.sh)\n                  scoot=true\n                  blood=true", FILTER_TESTS),
     ("ci-ok does not wait for blood", CI, "      - portal\n      - blood\n", "      - portal\n", RULES),
     ("the job always runs", CI, "    if: ${{ !cancelled() && needs.changes.outputs.blood != 'false' }}\n", "", RULES),
     ("an unknown path leaves blood out", CI, "                  promo=true\n                  blood=true\n",
      "                  promo=true\n", FILTER_TESTS),
     ("the gate is not handed on", CI, '            echo "blood=$blood"\n', "", FILTER_TESTS),
+    ("a push to main always runs blood", CI, 'elif [ "$EVENT" = push ] &&', "elif false &&", FILTER_TESTS),
+    ("a push to main leaves Rust's jobs out", CI, 'if [ "$EVENT" != push ]; then\n            scoot=false',
+     "if true; then\n            scoot=false", FILTER_TESTS),
+    ("what greetd starts is packed and not tried", CI, "packaging/scootgreet/*)\n                  blood_ship=true ;;",
+     "packaging/scootgreet/*) ;;", FILTERS),
+    ("a protocol nobody credits", "NOTICE", "blood/scoot-protocols/xml/ holds", "blood/scoot-protocols/ holds", RULES),
     # What a build is called.
     ("a pre-release tag counts", "blood/label.sh", " --exclude 'v*-*'", "", LABEL),
     ("the version of a dependency counts", "blood/label.sh", ' | head -1)', ' | tail -1)', LABEL),
