@@ -250,6 +250,9 @@ pub fn hold(folder: str, wait_ms: u64) -> Lock needs { std.sys.Fs, std.sys.Clock
 
 pub fn Lock.release(move l: Lock) needs { std.sys.Fs } {
     let Lock { fd } = l
+    // A program that is just starting may still have a copy: closing ours would
+    // not end the hold.
+    std.sys.Fs.lock(fd, .Unlock) ?? ()
     std.sys.Fs.close_quiet(fd)
 }
 

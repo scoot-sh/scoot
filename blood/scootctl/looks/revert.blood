@@ -28,6 +28,15 @@ priv fn still_on(state: str, since: u64) -> Option<Pending> needs { std.sys.Fs }
     }
 }
 
+/// Forgets the trial that began with this change and will not end by itself. One
+/// that began since then keeps its mark; if the folder is never free, this one
+/// does too, for `--keep` or the next change.
+fn forget_trial(state: str, since: u64) needs { std.sys.Fs, std.sys.Clock } {
+    let lock = hold_state(state) catch { _ => return }
+    if read_pending(state) is .Present { pending, .. } && pending.since == since { forget(state, scoot_look.PREVIEW) }
+    lock.release()
+}
+
 /// Goes back once. One hold covers it, from the look whether the trial is still
 /// on to its end, so that who keeps the look or chooses another is heard before
 /// or after, never between.

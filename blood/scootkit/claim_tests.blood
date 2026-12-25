@@ -263,3 +263,19 @@ test "the kernel does what the model says, on the way to every state of two prog
         assert walks == 1750
     }
 }
+
+test "the lock is free once it is let go, whoever has a copy of it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-copy-${std.sys.Clock.wall().ns}.sock"
+        let (one, two) = (Held.none(path, ""), Held.none(path, ""))
+        assert one.act(.Lock) == .Done
+        // As a program has that was started and does not run yet. F_DUPFD.
+        let copy = std.os.Libc.fcntl(one.lock, 0, 0)?
+        assert two.act(.Lock) == .Held
+        one.release()
+        assert two.act(.Lock) == .Done
+        two.release()
+        std.os.close_quiet(std.os.from_raw(copy))
+        std.os.unlink_quiet(lock_path(path))
+    }
+}

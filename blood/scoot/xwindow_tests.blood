@@ -260,6 +260,31 @@ test "an X window and its surface find each other whichever comes first" {
     }
 }
 
+test "an X window with a surface and nothing drawn on it is neither seen nor clicked" {
+    let b = two_servers(120)
+    let under = b.open(false)
+    assert b.run() == ""
+    let menu = b.make(true)
+    b.show(menu)
+    assert b.run() == ""
+    b.pair(menu)
+    b.say_serial(menu)
+    // Xwayland commits the pair by itself: that is no picture.
+    b.w.point(1, 40.0, 30.0)
+    assert b.run() == "" && b.drawn() == 1 && b.w.seat.pointer.surface == b.slot(b.seen[under])
+    b.draw(menu, BIG)
+    assert b.run() == "" && b.drawn() == 2
+    b.w.point(2, 41.0, 30.0)
+    assert b.w.seat.pointer.surface == b.slot(b.seen[menu])
+    // Nor a window, that is alone on its column.
+    let next = b.make(false)
+    b.show(next)
+    assert b.run() == ""
+    b.pair(next)
+    b.say_serial(next)
+    assert b.run() == "" && !(b.w.windows[b.window(next)].phase is .Shown) && b.drawn() == 2
+}
+
 test "a surface that goes and comes again shows its window again" {
     let b = two_servers(120)
     let i = b.open(false)

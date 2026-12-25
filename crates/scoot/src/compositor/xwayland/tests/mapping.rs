@@ -5,7 +5,9 @@ use x11rb::connection::Connection as _;
 use x11rb::protocol::Event as XEvent;
 use x11rb::protocol::xproto::ConnectionExt as _;
 
-use super::live::{BLUE, BLUE_BGRA, CANVAS, RED, RED_BGRA, id_of_xid, live, live_with};
+use super::live::{
+    BLUE, BLUE_BGRA, CANVAS, RED, RED_BGRA, id_of_xid, live, live_with, override_redirect_drawn,
+};
 use super::peer::{Ack, Step};
 use super::x11::{Props, eventually};
 use crate::compositor::window_rules::{FloatingRules, WindowRuleConfig};
@@ -314,13 +316,7 @@ fn an_override_redirect_window_is_drawn_but_never_a_column() {
     eventually(
         &mut live.fixture,
         "the override-redirect window drawn",
-        |fixture| {
-            fixture
-                .state
-                .x11_unmanaged
-                .iter()
-                .any(|known| known.window_id() == overlay && known.wl_surface().is_some())
-        },
+        |fixture| override_redirect_drawn(&fixture.state, overlay),
     );
     assert!(
         id_of_xid(&live.fixture.state, overlay).is_none(),
