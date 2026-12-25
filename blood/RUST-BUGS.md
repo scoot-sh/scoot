@@ -186,7 +186,6 @@ in e1c2ab9c6, as `blood/*.md`.
 | L8 | The switcher shows fewer cards than there is room for at 1.5 | read | `switcher.rs` |
 | L9 | An empty `XDG_CONFIG_HOME` gives a path in the current folder | read | |
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
-| L11 | At 1.5 and 2 a panel that fills the screen has no shadow in its round corners | live | |
 
 ## scootnotify
 

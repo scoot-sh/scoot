@@ -49,7 +49,7 @@ more than its corners was listed:
 
 | Scene | Pictures at each | Differ | Because |
 |---|---|---|---|
-| panel | 271 | 0/2/2, and 13 at each | L11; the 13 L6 |
+| panel | 271 | 13 at each | L6 |
 | switcher | 62 | 0 | |
 | gallery, at 1 and 1.5 | 108 | 0 | |
 
