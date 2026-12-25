@@ -161,3 +161,10 @@ change.everywhere != w.clients[c].surfaces[s].everywhere ||
 ====
 .Some(.Point { x
 >>>>
+
+# A move to where it is already, or to where `enter` has just said it is, counts.
+<<<< scoot/seat.blood
+    if w.has_id(w.seat.pointer) { say_motion(mut w, time) }
+====
+    if w.has_id(w.seat.pointer) && w.spot_on() != (w.seat.told_x, w.seat.told_y) { say_motion(mut w, time) }
+>>>>
