@@ -38,8 +38,15 @@ fn Edges.make(w: u64, h: u64) -> Edges {
     Edges { w, h, heads: Vec.filled(h * FINE, NONE), change: Vec.filled(w + 2, 0), cover: Vec.filled(w, 0), top: h * FINE }
 }
 
+/// What an edge takes of memory, in lists that have grown to twice their length.
+priv const EDGE: u64 = 112
+
+/// What `make` takes.
+fn Edges.size(w: u64, h: u64) -> u64 { h * FINE * 4 + w * 5 }
+
 /// Takes the line from `p` to `q`, in pixels.
-fn Edges.add(mut e: Edges, p: Dot, q: Dot) {
+fn Edges.add(mut e: Edges, p: Dot, q: Dot, mut cost: Budget) fails { Bad } {
+    cost.toil(6)?
     if p.y == q.y { return }
     let up = q.y < p.y
     let (a, b): (Dot, Dot) = if up { (q, p) } else { (p, q) }
@@ -53,16 +60,16 @@ fn Edges.add(mut e: Edges, p: Dot, q: Dot) {
     let x = std.f64.clamp(a.x + (first + 0.5 - ya) * slope, -FAR, FAR)
     let one = ONE.to_f64()
     let (from, to): (u64, u64) = (first.to_u64(), last.to_u64())
+    cost.hold(EDGE)?
     e.all.push(Edge { x: (x * one).to_i64(), step: (std.f64.clamp(slope, -FAR, FAR) * one).to_i64(), to: to.to_u32(), next: e.heads[from], up })
     e.heads[from] = (e.all.len() - 1).to_u32()
     e.top = std.num.min(e.top, from)
     e.bottom = std.num.max(e.bottom, to)
 }
 
-fn Edges.many(e: Edges) -> u64 { e.all.len() }
-
 /// Starts anew, for a shape that is not filled after all too.
-fn Edges.clear(mut e: Edges) {
+fn Edges.clear(mut e: Edges, mut cost: Budget) {
+    cost.free(e.all.len() * EDGE)
     for y in e.top..e.bottom { e.heads[y] = NONE }
     e.all.clear()
     e.live.clear()
@@ -70,8 +77,9 @@ fn Edges.clear(mut e: Edges) {
     e.bottom = 0
 }
 
-/// Sorts by place. The order hardly changes from line to line, unless a file is made to be slow.
-priv fn sort(mut live: Vec<Live>) {
+/// Sorts by place, and says what that took. The order hardly changes from line to line,
+/// unless a file is made to be slow.
+priv fn sort(mut live: Vec<Live>) -> u64 {
     let moves: u64 = 0
     for i in 1..live.len() {
         let l = live[i]
@@ -82,28 +90,31 @@ priv fn sort(mut live: Vec<Live>) {
         moves += i - k
         if moves > 64 + 16 * live.len() {
             live.sort_by { a, b => a.x.cmp(b.x) }
-            return
+            return moves + 40 * live.len()
         }
     }
+    moves
 }
 
-/// Fills what the edges enclose and forgets them. `work` counts what it does.
-fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut work: u64) {
+/// Fills what the edges enclose and forgets them.
+fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut cost: Budget) fails { Bad } {
     let width = e.w.to_i64()
     let (left, right): (u64, u64) = (e.w, 0)
+    let each = ink.weight()
     for row in e.top / FINE..(e.bottom + FINE - 1) / FINE {
         let (lo, hi): (i64, i64) = (width, -1)
         for y in row * FINE..row * FINE + FINE {
             let n = e.heads[y]
             while n != NONE {
+                cost.toil(4)?
                 let g = e.all[n.to_u64()]
                 e.live.push(Live { x: g.x, step: g.step, to: g.to, up: g.up })
                 n = g.next
             }
             let count = e.live.len()
+            cost.toil(2 + count * 4)?
             if count == 0 { continue }
-            work += count
-            sort(mut e.live)
+            cost.toil(sort(mut e.live))?
             let wind: i64 = 0
             let kept: u64 = 0
             for i in 0..count {
@@ -138,12 +149,12 @@ fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut work: u64) 
         }
         for x in to..std.num.min(hi.to_u64() + 2, e.w + 2) { e.change[x] = 0 }
         if from < to {
+            cost.toil((to - from) * each)?
             ink.row(mut on, row, from, to, e.cover)
-            work += to - from
             if from < left { left = from }
             if to > right { right = to }
         }
     }
     on.touch(left, e.top / FINE, right, (e.bottom + FINE - 1) / FINE)
-    e.clear()
+    e.clear(mut cost)
 }

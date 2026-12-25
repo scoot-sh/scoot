@@ -22,6 +22,12 @@ struct Ink {
     fr: f64 = 0.0
 }
 
+/// What its colors take of memory. Who made it asked for that, and who fills with it gives it back.
+fn Ink.size(ink: Ink) -> u64 { ink.colors.len() * 4 }
+
+/// What a pixel of it costs.
+fn Ink.weight(ink: Ink) -> u64 { if ink.colors.len() == 0 { 2 } else if ink.round || ink.wide > 0 { 16 } else { 8 } }
+
 /// Lays the paint on a row, as strong as `cover` says.
 fn Ink.row(ink: Ink, mut on: Canvas, y: u64, from: u64, to: u64, cover: [u8]) {
     let at = y * on.w

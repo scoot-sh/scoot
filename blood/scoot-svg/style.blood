@@ -112,10 +112,11 @@ struct Sheet {
 
 const MOST_RULES: u64 = 2000
 
-fn Sheet.read(d: Doc) -> Sheet {
+fn Sheet.read(d: Doc, mut cost: Budget) -> Sheet fails { Bad } {
     let s = Sheet {}
     for part in d.sheets {
         let at = part.at
+        cost.toil((part.end - part.at) * 10)?
         let open: Vec<(Aim, Span)> = []
         let from = at
         while at < part.end {
@@ -128,13 +129,13 @@ fn Sheet.read(d: Doc) -> Sheet {
                 continue
             }
             if c == ',' || c == '{' {
-                if from < at && select(d, Span { at: from, end: at }) is .Some(k) { open.push(k) }
+                if from < at && select(d, Span { at: from, end: at }) is .Some(k) && open.len() < MOST_RULES { open.push(k) }
                 from = at + 1
             }
             if c == '{' {
                 let to = d.text.view_of().find_byte(at, part.end, '}')
                 let first = s.says.len()
-                if open.len() > 0 { d.said(Span { at: at + 1, end: to }, mut s.says) }
+                if open.len() > 0 { d.said(Span { at: at + 1, end: to }, mut s.says, mut cost)? }
                 for o in open { if s.rules.len() < MOST_RULES { s.rules.push(Rule { kind: o.0, name: o.1, from: first, to: s.says.len() }) } }
                 open.clear()
                 at = to
@@ -159,8 +160,12 @@ priv fn select(d: Doc, part: Span) -> Option<(Aim, Span)> {
     .Some((kind, s))
 }
 
+/// What a property takes of memory, in a list that has grown to twice its length.
+priv const SAID: u64 = 48
+
 /// The properties of `a: b; c: d`.
-priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>) {
+priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>, mut cost: Budget) fails { Bad } {
+    cost.toil((part.end - part.at) * 8)?
     let at = part.at
     while at < part.end {
         let end = d.text.view_of().find_byte(at, part.end, ';')
@@ -170,7 +175,7 @@ priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>) {
             let value = trim_span(d, Span { at: colon + 1, end })
             for i in value.at..value.end { if has(d.text, i, b"!important") { value = trim_span(d, Span { at: value.at, end: i }); break } }
             let key = Key.of(d.of(name))
-            if key != .Other { out.push(Attr { key, value }) }
+            if key != .Other { cost.hold(SAID)?; out.push(Attr { key, value }) }
         }
         at = end + 1
     }
@@ -183,33 +188,29 @@ fn trim_span(d: Doc, s: Span) -> Span {
     t
 }
 
-fn Sheet.style(sheet: Sheet, d: Doc, node: u64, over: Style, mut own: Vec<Attr>, mut work: u64) -> Style {
+fn Sheet.style(sheet: Sheet, d: Doc, node: u64, over: Style, mut own: Vec<Attr>, mut cost: Budget) -> Style fails { Bad } {
     let s = over.child()
     let n = d.nodes[node]
-    for i in n.attrs..n.attrs_end {
-        work += d.attrs[i].value.end - d.attrs[i].value.at
-        s.set(d, d.attrs[i], over)
-    }
+    cost.toil(300)?
+    for i in n.attrs..n.attrs_end { s.set(d, d.attrs[i], over, mut cost)? }
     if sheet.rules.len() > 0 {
         let id = d.get(node, .Id) ?? Span {}
         let class = d.get(node, .Class) ?? Span {}
-        work += sheet.rules.len() * (4 + (class.end - class.at) / 8)
+        cost.toil(sheet.rules.len() * (12 + (class.end - class.at) * 2))?
         for kind in [Aim.All, Aim.Name, Aim.Class, Aim.Id] {
             for r in sheet.rules {
                 if r.kind != kind { continue }
                 let name = d.of(r.name)
                 let mine = match kind { .All => true, .Name => d.of(n.name).eq(name), .Class => listed(d.of(class), name), .Id => d.of(id).eq(name) }
-                if mine {
-                    work += r.to - r.from
-                    for i in r.from..r.to { s.set(d, sheet.says[i], over) }
-                }
+                if mine { for i in r.from..r.to { s.set(d, sheet.says[i], over, mut cost)? } }
             }
         }
     }
     if d.get(node, .Style) is .Some(text) {
+        cost.free(own.len() * SAID)
         own.clear()
-        d.said(text, mut own)
-        for a in own { s.set(d, a, over) }
+        d.said(text, mut own, mut cost)?
+        for a in own { s.set(d, a, over, mut cost)? }
     }
     s
 }
@@ -227,7 +228,9 @@ priv fn listed(list: [u8], name: [u8]) -> bool {
 }
 
 /// Takes one property. What makes no sense changes nothing.
-priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style) {
+priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style, mut cost: Budget) fails { Bad } {
+    // It may be read again for what it measures, or as a link.
+    cost.toil(40 + (a.value.end - a.value.at) * 6)?
     let v = trim_span(d, a.value)
     let t = d.of(v)
     let inherit = t.eq(b"inherit")

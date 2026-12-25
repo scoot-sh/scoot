@@ -219,7 +219,10 @@ priv fn load(path: str, side: i64) -> Option<Vec<u8>> needs { std.sys.Fs, std.os
     if !(s.kind is .File) || s.len == 0 || s.len > most { return .None }
     let bytes: Vec<u8> = Vec.with_capacity(s.len)
     while bytes.len() <= most { if (bytes.read_from_fd_upto(fd, 65536) catch { std.os.Errno { .. } => return .Some([]) }) == 0 { break } }
-    let picture = if svg { drawing(bytes, side) } else { png(bytes, side) }
+    let picture = if svg {
+        // Whoever wants to know why an icon is a letter finds it in the log.
+        scootsvg.draw(bytes, std.num.max(side, 0).to_u64()) catch { scootsvg.Bad { why } => { std.os.write_stderr(std.bytes.of_str("icon ${path}: ${why}\n")); return .Some([]) } }
+    } else { png(bytes, side) }
     // Some themes have pictures of nothing.
     let i: u64 = 3
     while i < picture.len() { if picture[i] >= 24 { return .Some(move picture) }; i += 4 }

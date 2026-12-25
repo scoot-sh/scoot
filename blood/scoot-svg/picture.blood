@@ -13,24 +13,33 @@ fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) f
     let t = trim(f.doc.of(h))
     if t.starts_with(std.bytes.of_str(DRAWING)) { w.drawing(f, n, s, m, t, depth)?; return }
     if !t.starts_with(std.bytes.of_str(HEAD)) { return }
-    w.toil(t.len())?
-    let code: Vec<u8> = Vec.with_capacity(t.len())
-    for c in t[HEAD.len()..t.len()] { if !blank(c) { code.push(c) } }
-    let file = std.enc.base64_decode_vec(code, .Standard) catch { std.Malformed { .. } => return }
-    let caps = image.Caps { max_pixels: MOST_PIXELS }
-    let p = image.png_decode(file, caps, .Libpng) catch { _ => return }
-    let (across, down): (u64, u64) = (p.w.to_u64(), p.h.to_u64())
-    if across == 0 || down == 0 || across * down > MOST_PIXELS { return }
-    w.toil(across * down * 4)?
-    let real = Area { x: 0.0, y: 0.0, w: p.w.to_f64(), h: p.h.to_f64() }
+    w.toil(1000)?
+    let held = w.cost.held()
+    w.dots(f, n, s, m, t)?
+    w.cost.back(held)
+}
+
+/// Draws a PNG, whose link is `t`.
+priv fn Draw.dots(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, t: [u8]) fails { Bad } {
+    let code = t[HEAD.len()..t.len()]
+    // How large it is, is told near its start, and is asked for before it is read.
+    let start = unpack(some_of(code, 32), true)
+    if start.len() != 24 { return }
+    let (across, down): (u64, u64) = (std.bytes.load_u32_be(start, 16).to_u64(), std.bytes.load_u32_be(start, 20).to_u64())
+    if across == 0 || down == 0 || across > MOST_PIXELS || down > MOST_PIXELS || across * down > MOST_PIXELS { return }
+    let real = Area { x: 0.0, y: 0.0, w: across.to_f64(), h: down.to_f64() }
     let .Some(place) = w.place(f, n, s, real) else { return }
     let lies = fit(real, place, f.doc.of(f.doc.get(n, .PreserveAspectRatio) ?? Span {}))
     // Only what lies in its place is shown.
     let (x0, y0): (f64, f64) = (std.f64.max(lies.e, place.x), std.f64.max(lies.f, place.y))
     let (x1, y1): (f64, f64) = (std.f64.min(lies.e + real.w * lies.a, place.x + place.w), std.f64.min(lies.f + real.h * lies.d, place.y + place.h))
-    w.pen.clear()
-    w.pen.rect(x0, y0, x1 - x0, y1 - y0, 0.0, 0.0)
-    if w.mode == .Measure { w.measure(m); return }
+    w.pen.clear(mut w.cost)
+    w.pen.rect(x0, y0, x1 - x0, y1 - y0, 0.0, 0.0, mut w.cost)?
+    if w.mode == .Measure { w.measure(m)?; return }
+    w.toil(t.len() * 8 + across * down * 4)?
+    w.cost.hold(t.len() * 2 + across * down * 12)?
+    let p = image.png_decode(unpack(code, true), image.Caps { max_pixels: MOST_PIXELS }, .Libpng) catch { _ => return }
+    if p.w.to_u64() != across || p.h.to_u64() != down { return }
     let to = m.on(lies)
     // So many pixels become one that a mean of them is taken first.
     let less = std.f64.clamp((1.0 / std.f64.max(to.scale(), 0.001)).floor(), 1.0, 1024.0).to_u64()
@@ -42,10 +51,14 @@ fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) f
             let sum: [u32; 4] = [0; 4]
             for v in y * less..std.num.min((y + 1) * less, down) {
                 for u in x * less..std.num.min((x + 1) * less, across) {
-                    let i = (v * across + u) * 4
-                    let a = p.pixels[i + 3].to_u32()
+                    let c = std.bytes.load_u32_le(p.pixels, (v * across + u) * 4)
+                    let a = c >> 24
+                    if a == 0 { continue }
                     sum[0] += a
-                    for k in 0..3 { sum[k + 1] += p.pixels[i + k].to_u32() * a / 255 }
+                    if a == 255 { sum[1] += c & 255; sum[2] += c >> 8 & 255; sum[3] += c >> 16 & 255; continue }
+                    sum[1] += (c & 255) * a / 255
+                    sum[2] += (c >> 8 & 255) * a / 255
+                    sum[3] += (c >> 16 & 255) * a / 255
                 }
             }
             let many = (less * less).to_u32()
@@ -53,9 +66,9 @@ fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) f
             ink.colors.push(dim(sum[0] << 24 | sum[1] << 16 | sum[2] << 8 | sum[3], alpha))
         }
     }
-    w.enclose(m)
+    w.enclose(m)?
     let at = w.layers.len() - 1
-    w.edges.fill(false, if w.mode == .Clip { Ink { plain: 0xffffffff } } else { ink }, mut w.layers[at], mut w.work)
+    w.edges.fill(false, if w.mode == .Clip { Ink { plain: 0xffffffff } } else { ink }, mut w.layers[at], mut w.cost)?
 }
 
 /// Where the picture of element `n` goes that is as large as `real`.
@@ -73,25 +86,38 @@ priv fn Draw.drawing(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, link: [u
     if depth > MOST_DEPTH { fail Bad { why: "too deep" } }
     let comma = link.find_byte(0, link.len(), ',')
     if comma >= link.len() { return }
-    w.toil(link.len() * 4)?
+    w.toil(link.len() * 8)?
+    let held = w.cost.held()
+    w.cost.hold(link.len() * 2)?
     let text = unpack(link[comma + 1..link.len()], link[0..comma].ends_with(b";base64"))
-    let doc = Doc.read(move text) catch { Bad { .. } => return }
-    let sheet = Sheet.read(doc)
-    let g = File { doc, sheet }
+    let doc = Doc.read(move text, mut w.cost) catch { Bad { .. } => { w.cost.back(held); return } }
+    let sheet = Sheet.read(doc, mut w.cost)?
+    let taken = w.cost.held() - held
+    w.laid(f, n, s, m, File { doc, sheet }, depth)?
+    w.cost.free(taken)
+}
+
+/// Draws `g` as the picture of element `n` of `f`.
+priv fn Draw.laid(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, g: File, depth: u64) fails { Bad } {
     // What is named there is not what is named here.
-    let (busy, wide, high, mode) = (w.busy.clone(), w.wide, w.high, w.mode)
+    let (busy, wide, high, mode, zoom) = (w.busy.clone(), w.wide, w.high, w.mode, w.zoom)
+    let (low, high_end, measured) = (w.low, w.high_end, w.measured)
     w.busy.clear()
-    let own = g.sheet.style(g.doc, 0, Style {}, mut w.own, mut w.work)
+    let own = g.sheet.style(g.doc, 0, Style {}, mut w.own, mut w.cost)?
     let sizes = try w.sizes(g, own)
     w.busy = busy.clone()
     w.mode = mode
+    w.zoom = zoom
+    w.low = low
+    w.high_end = high_end
+    w.measured = measured
     let .Ok((view, size)) = sizes else { return }
     let real = Area { x: 0.0, y: 0.0, w: size.x, h: size.y }
     let .Some(place) = w.place(f, n, s, real) else { return }
     if w.mode == .Measure {
-        w.pen.clear()
-        w.pen.rect(place.x, place.y, place.w, place.h, 0.0, 0.0)
-        w.measure(m)
+        w.pen.clear(mut w.cost)
+        w.pen.rect(place.x, place.y, place.w, place.h, 0.0, 0.0, mut w.cost)?
+        w.measure(m)?
         return
     }
     let how = f.doc.of(f.doc.get(n, .PreserveAspectRatio) ?? Span {})
@@ -108,11 +134,18 @@ priv fn Draw.drawing(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, link: [u
         let at = w.layers.len() - 1
         let top = w.pop()
         w.layers[at - 1].lay(top, byte(s.alpha))
-        w.drop(top)
+        w.drop(top)?
     }
     w.busy = busy
     w.wide = wide
     w.high = high
+}
+
+/// The first `many` letters that count, which may stand among blanks.
+priv fn some_of(t: [u8], many: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in t { if out.len() == many { break }; if !blank(c) { out.push(c) } }
+    out
 }
 
 /// What a link holds: in base64, or with some letters as `%` and their number.

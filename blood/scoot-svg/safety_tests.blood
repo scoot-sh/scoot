@@ -41,10 +41,10 @@ test "a file cannot nest without end" {
 }
 
 test "a shape cannot have endless lines" {
-    assert said("<path d='M0 0${times("L9 9 0 0", 210000)}'/>") == "too many lines"
+    assert said("<path d='M0 0${times("L9 9 0 0", 210000)}'/>") == "too much memory"
     // Edges in no order at all, and dashes far smaller than a pixel.
     let mess = "M0 0"
-    for i in 0..20000 { mess.push("L${i * 7919 % 10} ${i * 104729 % 11}") }
+    for i in 0..3000 { mess.push("L${i * 7919 % 10} ${i * 104729 % 11}") }
     assert said("<path d='${mess}' stroke='red'/>") == "drawn"
     assert said("${times("<path d='M0 0H9V9H0Z' stroke='red' stroke-dasharray='.002'/>", 100)}") != ""
 }

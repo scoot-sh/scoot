@@ -96,13 +96,23 @@ Papirus (44,149):
 | filters: color matrix, blur, offset, flood, composite, blend | 45: 21, 28, 2, 2, 1, 1 |
 | a PNG inside | 5 |
 
-All of these are drawn, and merge and drop shadow. Left out: text (6 files), patterns,
-markers, `vector-effect` (6), other filters, other CSS selectors than `*`, a name, a class
-and an id, and JPEG or SVG inside.
+All of these are drawn, and merge and drop shadow. So are patterns, markers and an SVG
+in an `<image>`, which no theme uses but a program's own icon may. Text (6 files) is not:
+the Rust launcher loads no fonts for icons and shows none either. Left out:
+`vector-effect` (6), other filters, other CSS selectors than `*`, a name, a class and an
+id, and JPEG inside.
 
-**Icons are foreign files.** Nothing outside the file is read. A file may have 2 MB of
-text, 20,000 elements, 256 levels, 400,000 line ends, 24 layers and a fixed amount of
-work; past that it is refused and the launcher shows the letter. Tests feed it loops,
+**Icons are foreign files.** Nothing outside the file is read, and a file may have 512 KB
+in the launcher. One `Budget` per drawing counts work and memory. Every list that grows and
+every walk over one asks it first, and what is drawn in a pattern, a marker or an inner
+SVG spends the same budget. A file that asks for more is refused: the launcher shows the
+letter and writes one line, `icon PATH: too much work`, to its log.
+
+`bench/svg-hostile.py` draws 137 small files made to take long or much memory. At 16 and
+48 pixels none took more than 40 ms or 22 MB; at 256 pixels the slowest took 0.22 s,
+since Adwaita's `user-trash-full` takes 0.06 to 0.17 s there and has to be drawn. The heaviest real icon,
+Adwaita's `preferences-desktop-appearance-symbolic` (PNGs of 1024 by 800), takes 27 to 33 ms.
+Of 52,724 icons none is refused at any of nine sizes from 16 to 512. Tests feed it loops,
 bombs of `use` and entities, huge numbers and 4,000 damaged files.
 
 **Against Rust's drawing** (`bench/svg-icons.py`, resvg 0.50; the Rust launcher has
@@ -123,6 +133,12 @@ An icon counts as different with one pixel off by more than 48 of 255 away from 
   is the same as Rust's drawn large. Those showed what the themes did not: a filter that
   only just covers its shape lost the shape's edges, and thirty of them were too much work
   at 1024 pixels. Now a filter takes in whole pixels and works on nothing else.
+
+- Patterns, markers and drawings in drawings: 144 files made for it (`bench/svg-cases.py`),
+  at 48 and 96 pixels. Two rules differ, in 15 of them, where ours are the specification's: beside
+  a piece without length, and where a curve's first handle lies on its start, a marker
+  takes the direction of the line that is seen. The others differ by up to 8 pixels, at
+  edges, but for one half clear picture that Rust cuts off on one side.
 
 In the launcher itself (`bench/launch-icons.py`, 39 icons at three scales) the worst icon
 is 2.1 of 255 off on average; it was 8 before.
