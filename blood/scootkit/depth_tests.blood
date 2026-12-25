@@ -140,3 +140,26 @@ test "a card and its line are what each of their pixels says" {
         fast.pixels == slow.pixels
     }) == ""
 }
+
+test "light on an edge is what each of its pixels would get alone" {
+    assert prove.flaw(verify.check(seed: 22, trials: 200) { mut t =>
+        let (lo, top) = (t.pick(30).to_i64() - 5, t.pick(12).to_i64() - 3)
+        let c = box(lo, lo + t.uint_span(1, 60).to_i64(), top, top + t.uint_span(1, 30).to_i64(), t.pick(40).to_i64())
+        let (width, alpha) = (t.pick(3).to_i64(), t.pick(256).to_u32())
+        let span = scootkit.tile.Span { lo: t.pick(20).to_i64(), hi: 25 + t.pick(40).to_i64() }
+        let got = scootkit.tile.Tile.new()
+        got.aim(span, 10)
+        clear(mut got)
+        let want = got.clone()
+        edge_light(mut got, c, width, RED, alpha)
+        let inner = c.within(width)
+        if !inner.empty() && inner.y.lo >= 0 && inner.y.lo < 10 {
+            for x in std.num.max(inner.x.lo, span.lo)..std.num.min(inner.x.hi, span.hi) {
+                let side = std.num.min(x - inner.x.lo, inner.x.hi - 1 - x)
+                let ramp = if side >= inner.radius { 255 } else { std.num.min((side * 2 + 1) * 255 / (inner.radius * 2), 255).to_u32() }
+                want.blend(x, inner.y.lo, share(share(inner.covers(x, inner.y.lo), ramp), alpha), RED)
+            }
+        }
+        got.pixels == want.pixels
+    }) == ""
+}

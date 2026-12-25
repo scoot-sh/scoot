@@ -34,7 +34,7 @@ caused it.
 | `scripts/test_blood_build.sh` | `blood-build` builds what an edit changed, in every program, and fails when it should |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
-| `bench/numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
+| `bench/outside-numbers.py` | No arithmetic that a number from outside could make trap stands without a reason (`ARCHITECTURE.md`, "Numbers from clients"); `numbers-test.sh` tests it |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others, and leaves no test program running |
 | `bench/leaves-test.sh` | `bench/leaves.py COMMAND` ends all that the command left behind, and nothing else |
 | `bench/pretended-test.sh LOCKER...` | The scripts refuse a locker, and a login screen's greetd, that could reach the machine's PAM. LOCKER: the shipped ones, which must be refused |

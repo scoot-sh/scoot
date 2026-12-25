@@ -1,4 +1,4 @@
-# Numbers from outside that would end the session (see bench/numbers.py).
+# Numbers from outside that would end the session (see bench/outside-numbers.py).
 
 <<<< scoot-xwm/wm.blood
 w.mask & w.mask.wrapping_add(1) != 0
