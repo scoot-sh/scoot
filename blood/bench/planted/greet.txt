@@ -257,3 +257,68 @@ next = sooner(next, since + PATIENT + 1)
 ====
 next = sooner(next, std.num.max(since, dbus.sys.now_ms()) + PATIENT + 1)
 >>>>
+
+# What only an order of things shows (scoot-greet/storm_tests.blood).
+
+<<<< scoot-greet/trim.blood  # list of sessions not drawn again @storm 2
+        g.trim.list.stale = true
+====
+
+>>>>
+
+<<<< scoot-greet/trim.blood  # refusal not seen @storm 21
+ || g.trim.said != g.powers.refused
+====
+
+>>>>
+
+<<<< scoot-greet/present.blood  # places not found again
+    if g.trim.parent == g.covers[i].on.surface { g.trim.moved = true }
+====
+
+>>>>
+
+<<<< scoot-greet/greeter.blood  # half a message stays @storm 0
+    g.greetd = -1
+    g.inbox = Inbox {}
+====
+    g.greetd = -1
+>>>>
+
+<<<< scoot-greet/present.blood  # face not changed @storm 24
+            screen.meet(g.kit)
+====
+
+>>>>
+
+<<<< scoot-greet/flow.blood  # broken start taken for a login @storm 8
+        f.stage = .Done(.Unknown)
+====
+        f.stage = .Done(.Accepted)
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a new size not laid out
+v.on.screen = .None } }
+====
+v.on.owes.card = true } }
+>>>>
+
+<<<< scoot-greet/present.blood  # the question moves nothing @storm 2
+    if label != g.labelled() { g.trim.moved = true }
+====
+
+>>>>
+
+<<<< scootui/draw/screen.blood  # row under the field stays
+                if changes.row { b.uncover(bake, place.message.rect, mut damage) }
+====
+
+>>>>
+
+<<<< scootui/draw/screen.blood  # ground of an earlier field
+    b.kept = r
+    let (x, y) = (b.rect.x + r.x, b.rect.y + r.y)
+====
+    b.kept = r
+    let (x, y) = (b.rect.x + r.x, b.rect.y + r.y + 1)
+>>>>
