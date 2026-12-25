@@ -177,6 +177,8 @@ priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.
     l.present(now)?
     let trouble = l.hears.tell(l.card, l.clock, l.rules.types(), l.kit.says)
     if trouble != "" { warn(trouble) }
+    let boxes = l.kit.text.trouble()
+    if boxes != "" { warn("font: ${boxes}") }
     l.shell.flush()?
     l.turn.clear()
     l.turn.on(l.shell.wire.socket, scootkit.turn.IN, .Wire)

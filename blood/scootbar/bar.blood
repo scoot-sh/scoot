@@ -80,6 +80,8 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
     b.modules.tick(b.config)
     while !b.stop {
         b.spread()
+        let boxes = b.painter.text.trouble()
+        if boxes != "" { std.os.write_stderr(std.bytes.of_str("scootbar: ${boxes}\n")) }
         b.link.wire.flush()?
         b.listen()
         b.waits.wait(std.sys.Clock.now())

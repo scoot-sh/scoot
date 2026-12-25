@@ -181,6 +181,8 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
     while a.end == .Not {
         let now = std.sys.Clock.now()
         a.panel.show(mut sh, id, now)?
+        let boxes = a.panel.text.trouble()
+        if boxes != "" { scootlaunch.start.warn(boxes) }
         sh.flush()?
         turn.clear()
         turn.still(.Frame)

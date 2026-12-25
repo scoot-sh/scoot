@@ -62,6 +62,19 @@ from the one packet `Y` that answers a question it sent.
   first, each got a better test, now all are caught. Of 16 in the drawing 15 were
   caught; the last removed a condition that did nothing, now deleted.
 
+**Fonts made to be too much.** A font may come with a look, and the lock draws with it. Glyphs name other
+glyphs, so 864 bytes can ask for ten million, and variations move every point thousands of times. So
+`scootui/draw/budget.blood` counts a glyph's parts, points and moves from its headers before any is read:
+
+- A glyph beyond the budget is a box, and the app says so in one line of its log. A font whose small letters or
+  digits are beyond it is not taken, and the next is.
+- The budget is 256 parts, 16,384 points, 262,144 moves, 128 KB to fetch and 8 deep. The most in 744 faces
+  was 52, 4,261, 37,740, 11 KB and 5.
+- `bench/font-bombs.py` makes 14 such fonts: each is refused or drawn in under 10 ms of processor time. The real
+  `scootlock`, beside a checker that asks no PAM, locks with each, refuses a wrong password and takes the right one.
+- `bench/font-probe` draws every letter of a font: 177,794 letters of 81 files (DejaVu, Inter, JetBrains Mono, Noto CJK)
+  are the same to the pixel as before the budget. Nerd Fonts were not at hand.
+
 ## Measured
 
 In the shared VM under load, 2026-12-24, medians: 1920x1080, seven runs each in

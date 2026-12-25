@@ -223,6 +223,8 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
     if g.beat > 0 { g.turn.wake(.Alive, g.beat) } else { g.turn.still(.Alive) }
     g.paper()
     g.present(now)?
+    let boxes = g.kit.text.trouble()
+    if boxes != "" { warn("font: ${boxes}") }
     g.tell_reader()
     g.shell.flush()?
     g.turn.clear()

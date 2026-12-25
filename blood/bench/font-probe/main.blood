@@ -1,0 +1,62 @@
+namespace font_probe
+
+/// How a letter looks: FNV-1a over its pixels, and its width.
+@overflow(wrap)
+priv fn look(mut t: scootui.draw.text.Text, mut on: scootui.draw.layer.Layer, words: [u8], em: f32, weight: i64) -> u64 {
+    for i in 0..on.pixels.len() { on.pixels[i] = 0 }
+    let run = scootui.draw.text.Run { em, weight }
+    t.draw(mut on, words, run, 0.0, on.width / 4, on.height * 3 / 4, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
+    let h = 0xcbf29ce484222325u64 ^ t.measure(words, run).to_u64()
+    for i in 0..on.pixels.len() / 4 { h = (h ^ on.pixels[i * 4].to_u64()) * 0x100000001b3 }
+    h
+}
+
+/// The most memory it held so far, in KB.
+priv fn peak() -> str needs { std.os.Libc } {
+    let all: Vec<u8> = []
+    try {
+        let file = std.os.into_raw(std.os.open("/proc/self/status", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        let _ = all.read_at(file, 0, 8192)?
+    } catch { std.os.Errno { .. } => return "" }
+    for line in std.text.from_utf8_lossy(all).lines() { if line.starts_with("VmHWM:") { return line[6..line.len()].trim().clone() } }
+    ""
+}
+
+/// FONT is the file. WAY=whole reads all of it, else its outlines stay in the file.
+/// Without LETTERS it draws one word at two sizes; with it, every letter there is, and
+/// prints how each looks.
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let (path, whole) = (std.os.env("FONT") ?? "", (std.os.env("WAY") ?? "") == "whole")
+    let from = std.sys.Clock.now()
+    let t = try { if whole { scootui.draw.text.Text.of(scootui.draw.text.Files { regular: path }, [400, 700])? } else { scootui.draw.text.Text.lean(path, [400, 700])? } } catch {
+        scootui.draw.font.Unusable { why } => {
+            std.sys.Stdio.eprintln("refused in ${(std.sys.Clock.now() - from) / 1000} us, ${peak()}: ${why}")
+            return 0
+        }
+    }
+    if (std.os.env("LETTERS") ?? "") == "" {
+        let l = scootui.draw.layer.blank(400, 200)
+        for em in [15.0f32, 96.0] {
+            t.learn(b"ab", 400)
+            let _ = look(mut t, mut l, b"ab", em, 400)
+        }
+        std.sys.Stdio.eprintln("drawn in ${(std.sys.Clock.now() - from) / 1000} us, ${peak()}")
+        return 0
+    }
+    let l = scootui.draw.layer.blank(96, 64)
+    let out = std.bytes.Bytes.new()
+    for c: u32 in 0x20..0x110000 {
+        if c >= 0xd800 && c < 0xe000 || !t.knows(c) { continue }
+        let words: Vec<u8> = []
+        scootkit.text.push_char(mut words, c)
+        out.push_str("${c}")
+        for weight in [400i64, 700] {
+            t.learn(words, weight)
+            out.push_str(" ${look(mut t, mut l, words, 24.0, weight)}")
+        }
+        out.push_str("\n")
+        if out.len() > 60_000 { std.sys.Stdio.write_out(out) ?? (); out = std.bytes.Bytes.new() }
+    }
+    std.sys.Stdio.write_out(out) ?? ()
+    0
+}

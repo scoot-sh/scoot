@@ -158,8 +158,7 @@ is 1.9 MB against 4 to 4.2 MB). Rust is resvg's program here, not the launcher.
 - Starting through a systemd scope was checked against a played bus, never a real
   systemd. Not run on real hardware or in the user's session.
 - Fonts: no CFF2 (variable CFF), and no letters put together of two, which only old CFF
-  fonts have. Large CFF fonts made of several parts (Noto CJK) are read but none was at
-  hand to try.
+  fonts have.
 - Buttons are not in `scootui` yet: the launcher has none.
 - Limits, wording and measures are Rust's, since they can be seen.
 

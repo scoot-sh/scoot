@@ -21,6 +21,9 @@ pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.En
 /// None: for a bar that draws no letter.
 pub fn none() -> Letters { Letters { text: scootui.draw.text.Text.none(), weight: 400 } }
 
+/// What there is to say, once, of letters that were too much to draw.
+pub fn Letters.trouble(mut l: Letters) -> str { l.text.trouble() }
+
 pub fn Letters.is_open(l: Letters) -> bool { l.text.is_open() }
 
 /// Whether a font file is another by now.

@@ -43,3 +43,16 @@ scoot-greet/answer.blood	a.from = scootkit.sys.to_page(at, size)	a.from = 0
 scootlaunch/switcher.blood	scootui.draw.release.layer(std.mem.replace(mut a.band, scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }))	a.band = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
 scootui/draw/release.blood	let first = from + scootkit.sys.to_page(from, page)	let first = from / page * page
 scootui/draw/font.blood	 + if stays { LETTERS } else { 0 })	)
+scootui/draw/budget.blood	l.parts <= MAX_PARTS	l.parts < MAX_PARTS
+scootui/draw/budget.blood	l.moves += variations * (points + EACH)	l.moves += variations * points
+scootui/draw/budget.blood	    if !l.takes(own, variations) { return false }~~	
+scootui/draw/budget.blood	if d.at == BEYOND.at { return false }	
+scootui/draw/budget.blood	if r.bytes > MAX_BYTES { r.over = true }	
+scootui/draw/font.blood	for part in room.brought { let _ = f.have.remove(part) }	
+scootui/draw/font.blood	    f.data.truncate(start)~~	
+scootui/draw/font.blood	if data.len() + t.len > s.len + 4096 {	if false {
+scootui/draw/font.blood	        if depth > 0 { room.brought.push(id) }~~	
+scootui/draw/outline.blood	 || !p.is_short(b, across, down)	
+scootui/draw/outline.blood	if p.is_full() { .Refused } else { .Blank }	.Blank
+scootui/draw/text.blood	        t.boxed = true~~	
+scootui/draw/cff.blood	if r.steps > MAX_STEPS { pen.give_up() }	

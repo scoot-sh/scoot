@@ -62,6 +62,9 @@ pub struct Text {
     known: Vec<Known>
     glyphs: Vec<Glyph>
     coverage: Vec<u8>
+    /// Whether a box had to stand for a letter, and whether that was told.
+    boxed: bool = false
+    told: bool = false
 }
 
 const REGULAR: i64 = 400
@@ -79,6 +82,13 @@ priv const OPSZ: u64 = 0x6f70737a
 pub fn Text.none() -> Text { Text { files: [], faces: [], pen: scootui.draw.outline.Pen.new(), known: [], glyphs: [], coverage: [] } }
 
 pub fn Text.is_open(t: Text) -> bool { t.faces.len() > 0 }
+
+/// What there is to say, once, of letters that were too much to draw; "" for nothing.
+pub fn Text.trouble(mut t: Text) -> str {
+    if t.told || !t.boxed { return "" }
+    t.told = true
+    "some letters of the font take more work to draw than any should: boxes stand for them"
+}
 
 /// A family's files.
 @derive(Eq)
@@ -493,7 +503,11 @@ fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> {
     let file = t.faces[letter.face].file
     if t.files[file].lacks(letter.id) { return .None }
     let read = t.pen.read(t.files[file], letter.id, t.faces[letter.face].coords, factor, factor)
-    let bounds = read ?? scootui.draw.outline.Bounds { left: 0, top: 0, width: 0, height: 0 }
+    if read == .Refused {
+        read = t.pen.frame(t.files[file].units, t.files[file].advance(letter.id), factor, factor)
+        t.boxed = true
+    }
+    let bounds = if read is .Drawn(b) { b } else { scootui.draw.outline.Bounds { left: 0, top: 0, width: 0, height: 0 } }
     if t.glyphs.len() >= MAX_GLYPHS || t.coverage.len() + (bounds.width * bounds.height).to_u64() > MAX_COVERAGE {
         t.glyphs.clear()
         t.coverage.clear()
