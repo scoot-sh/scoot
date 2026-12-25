@@ -69,6 +69,7 @@ pub fn Layer.blend(mut l: Layer, x: i64, y: i64, color: scootkit.tile.Color, alp
 
 /// Lays `ink` over columns `from..to` of row `y`.
 pub fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
+    if ink.alpha == 255 { return l.set(from, to, y, 0xff000000 | halves(ink.color).rb | ink.color.g.to_u32() << 8) }
     let (from, to) = (std.num.max(from, 0), std.num.min(to, l.width))
     if from >= to || y < 0 || y >= l.height || ink.alpha == 0 { return }
     let at = ((y * l.width + from) * 4).to_u64()
@@ -76,13 +77,13 @@ pub fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
     if at + 16 <= end {
         let alpha = std.simd.u32x4.splat(ink.alpha)
         // Most of what is painted lies on one color: that is worked out once.
-        let last = std.simd.u32x4.load(l.pixels, at)
-        let made = h.over4(last, alpha)
+        let last = (std.bytes.load_u64_le(l.pixels, at), std.bytes.load_u64_le(l.pixels, at + 8))
+        let made = h.over4(std.simd.u32x4.load(l.pixels, at), alpha)
         while at + 16 <= end {
-            let under = std.simd.u32x4.load(l.pixels, at)
-            if std.simd.u32x4.reduce_max(under ^ last) != 0 {
+            let under = (std.bytes.load_u64_le(l.pixels, at), std.bytes.load_u64_le(l.pixels, at + 8))
+            if (under.0 ^ last.0 | under.1 ^ last.1) != 0 {
                 last = under
-                made = h.over4(under, alpha)
+                made = h.over4(std.simd.u32x4.load(l.pixels, at), alpha)
             }
             made.store(mut l.pixels, at)
             at += 16
