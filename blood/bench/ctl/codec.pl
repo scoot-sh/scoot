@@ -33,4 +33,5 @@ while (defined(my $in = readline $file[0])) {
     print "WRONG in: $in  rust:  $rust  blood: $blood" if ++$n{wrong} <= 12;
 }
 print join(', ', map { "$_ $n{$_}" } qw(lines taken digit range refused words syntax other wrong)), "\n";
+if (!$n{taken} || !$n{refused}) { print "not some taken and some refused: proves nothing\n"; exit($n{wrong} ? 1 : 75) }
 exit($n{wrong} ? 1 : 0);

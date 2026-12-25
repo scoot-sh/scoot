@@ -86,7 +86,7 @@ CASES = {
     "a stack of 514": lambda: programmed(START + number(1) * 514 + b"\5", regions=1),
     "every letter": lambda: font([b""] + [simple(16000)] * 60, chars=(65, 122)),
 }
-top = tempfile.mkdtemp(prefix="blood-fonts-"); bad = 0
+top = tempfile.mkdtemp(prefix="blood-fonts-"); bad = 0; drawn = refused = 0
 # Outlines stay in a file only if nobody can write it. As root of a namespace of its own
 # (`unshare -rm`) this makes such a place, for "lean"; else both read them all.
 kept = top
@@ -156,8 +156,10 @@ try:
             said, ms, kb = got; least.setdefault(way, kb)
             # The file itself is held up to three times while it is read.
             wrong = ms >= 20 or kb - least[way] - 3 * len(data) // 1024 >= 8192 or "ended with" in said; bad += wrong
+            drawn += name == "plain" and said.startswith("drawn"); refused += said.startswith("refused")
             print("%s %-30s %8d bytes %-5s %6.1f ms %6d KB more  %s" % ("WRONG" if wrong else "  ok ", name, len(data), way, ms, kb - least[way], said), flush=True)
         if LOCK: said = lock(path); wrong = not said.startswith("ok"); bad += wrong; print("%s %-30s the lock: %s" % ("WRONG" if wrong else "  ok ", name, said), flush=True)
+    if not drawn or not refused: bad += 1; print("BAD: it does not draw the plain font, or refuses none")
     print("%d wrong" % bad)
 finally:
     if kept != top: subprocess.run(["umount", kept])
