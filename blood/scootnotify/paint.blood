@@ -53,6 +53,9 @@ pub struct Art {
     pub id: u32
     pub tile: Option<scootui.draw.layer.Picture> = .None
     pub image: Option<scootui.draw.layer.Picture> = .None
+    /// What each was looked for by.
+    pub tile_by: Slip = Slip {}
+    pub image_by: Slip = Slip {}
 }
 
 /// What a card has to say. Its rows are bytes of this.

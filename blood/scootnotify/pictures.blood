@@ -1,0 +1,111 @@
+/// How the pictures of the cards and of the center's groups come to be there: each
+/// is asked for once and put up when it has been read.
+namespace scootnotify
+
+/// Sees to one picture; `stands` says that `entry` may stand in for it. True if it is another now.
+priv fn see_to(mut f: Finder, mut p: Option<scootui.draw.layer.Picture>, mut by: Slip, icon: Icon, entry: str, stands: bool, side: i64, again: bool) -> bool {
+    match by.turn(icon, if stands { entry } else { "" }, side, p is .Some(_), again) {
+        .Nothing => return false
+        .Drop => p = .None
+        .Pixels => { if icon is .Data(d) { p = scootui.draw.theme.fitted(d.rgba, d.width, d.height, side) } }
+        .Read(w) => {
+            by.awaits = f.ask(w.clone())
+            return false
+        }
+    }
+    true
+}
+
+/// Sees to the pictures of the cards; `fresh` are those that came or changed. True
+/// if there is a new one.
+pub fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32]) -> bool {
+    let old = std.mem.take(mut s.scene.art)
+    let news = false
+    for c in stack.cards {
+        let a = Art { id: c.id }
+        if old.find_index({ a => a.id == c.id }) is .Some(k) && old.try_remove(k) is .Some(had) { a = move had }
+        if desk.card(c.id) is .Some(i) {
+            let again = fresh.any({ id => id == c.id })
+            if see_to(mut s.reader.finder, mut a.tile, mut a.tile_by, desk.cards[i].note.icon, desk.cards[i].note.entry, stands_in(desk.cards[i].note.icon), tile_side(s.scale), again) { news = true }
+            if see_to(mut s.reader.finder, mut a.image, mut a.image_by, desk.cards[i].note.image, "", false, image_side(s.scale), again) { news = true }
+        }
+        s.scene.art.push(move a)
+    }
+    news
+}
+
+/// Has every picture be looked for again: the themes or the scale are others.
+pub fn Screen.renew_cards(mut s: Screen) {
+    for a in mut s.scene.art {
+        a.tile_by.renew()
+        a.image_by.renew()
+    }
+}
+
+pub fn Screen.renew_groups(mut s: Screen) { for e in mut s.pane.view.emblems { e.by.renew() } }
+
+/// Sees to the pictures of apps in the center. True if there is a new one.
+pub fn Screen.enrol(mut s: Screen, past: [Entry], groups: [Group]) -> bool {
+    let news = false
+    let side = tile_side(s.pane.scale)
+    for g in groups {
+        let k = s.pane.view.emblems.find_index({ e => e.app == g.app }) ?? s.pane.view.emblems.len()
+        if k == s.pane.view.emblems.len() { s.pane.view.emblems.push(Emblem { app: g.app.clone() }) }
+        let from = source_of(past, g)
+        let (icon, entry): (Icon, str) = if from is .Some(i) { (past[i].note.icon.clone(), past[i].note.entry.clone()) } else { (.None, "") }
+        if see_to(mut s.reader.finder, mut s.pane.view.emblems[k].picture, mut s.pane.view.emblems[k].by, icon, entry, !(icon is .Path(_)), side, false) { news = true }
+    }
+    if !s.pane.view.glide.active() { s.pane.view.emblems.retain({ e => groups.any({ g => g.app == e.app }) }) }
+    news
+}
+
+/// Whether anything still waits for picture `number`.
+priv fn is_awaited(cards: [Art], groups: [Emblem], number: u64) -> bool { cards.any({ a => a.tile_by.awaits == number || a.image_by.awaits == number }) || groups.any({ e => e.by.awaits == number }) }
+
+priv fn keep_awaited(mut f: Finder, cards: [Art], groups: [Emblem]) { f.keep({ n => is_awaited(cards, groups, n) }) }
+
+/// Has the reader go on.
+pub fn Screen.ask_reader(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    keep_awaited(mut s.reader.finder, s.scene.art, s.pane.view.emblems)
+    let lost: Vec<u64> = []
+    let said = s.reader.pump(s.closet.look.icons, now, mut lost)
+    if said != "" { s.warnings.push(said) }
+    for n in lost { s.hang(n, .None) }
+}
+
+/// Puts up the pictures that came.
+pub fn Screen.hear_reader(mut s: Screen) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    let came: Vec<(u64, Option<scootui.draw.layer.Picture>)> = []
+    s.reader.hear(mut came)
+    for (n, p) in move came { s.hang(n, move p) }
+}
+
+/// Lets the reader go; it is started again for the next picture.
+pub fn Screen.rest_reader(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, std.sys.Fs, scootui.line.Pages } {
+    let lost: Vec<u64> = []
+    s.reader.leave(mut lost)
+    for n in lost { s.hang(n, .None) }
+}
+
+/// Picture `number` is `p`: has what waited for it drawn anew.
+priv fn Screen.hang(mut s: Screen, number: u64, move p: Option<scootui.draw.layer.Picture>) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+    for i in 0..s.scene.art.len() {
+        let id = s.scene.art[i].id
+        if s.scene.art[i].tile_by.awaits == number {
+            s.scene.art[i].tile_by.awaits = 0
+            s.scene.art[i].tile = move p
+            return s.repaint(id)
+        }
+        if s.scene.art[i].image_by.awaits == number {
+            s.scene.art[i].image_by.awaits = 0
+            s.scene.art[i].image = move p
+            return s.repaint(id)
+        }
+    }
+    for e in mut s.pane.view.emblems { if e.by.awaits == number {
+        e.by.awaits = 0
+        e.picture = move p
+        s.pane.dirty = EVERYTHING
+        return
+    } }
+}

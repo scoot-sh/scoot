@@ -1,0 +1,162 @@
+/// The helper that reads pictures: this program again, on a socket. It ends with
+/// the daemon, whatever it is doing.
+namespace scootnotify
+
+/// The first word of the helper's command.
+pub const READER: str = "__icon-reader"
+
+/// The daemon's end.
+pub struct Reader {
+    pub finder: Finder = Finder {}
+    priv child: scootkit.proc.Child = scootkit.proc.Child {}
+    priv socket: i32 = -1
+}
+
+/// Readable when a picture came, and when the helper ended.
+pub fn Reader.socket(r: Reader) -> i32 { r.socket }
+pub fn Reader.ended(r: Reader) -> i32 { r.child.ended }
+
+/// Has the next picture be read, if one is due. `lost` gets the numbers that no
+/// picture will come for. Returns what there is to say.
+pub fn Reader.pump(mut r: Reader, theme: str, now: u64, mut lost: Vec<u64>) -> str needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    let said = ""
+    if r.finder.due() is .Some(at) && now >= at {
+        said = "note: an icon was not read within ${PICTURE_PATIENCE / 1_000_000_000} s; its card goes without"
+        r.leave(mut lost)
+    }
+    if r.finder.ends() && r.child.over(false) is .Some(_) { r.finder.ended() }
+    if r.finder.next() == .Start {
+        try {
+            r.start()?
+            r.finder.started()
+        } catch { std.os.Errno { code } => {
+            while r.finder.drop_first() is .Some(n) { lost.push(n) }
+            return "cannot start the icon reader (${std.os.Errno.message(std.os.Errno { code })}); cards go without icons"
+        } }
+    }
+    while r.finder.next() == .Send {
+        let line: Vec<u8> = []
+        if r.finder.first() is .Some(q) { put_query(mut line, q.0, q.1, theme) }
+        let code: i32 = try {
+            let _ = scootkit.sys.Sys.send(r.socket, line, scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT)?
+            0
+        } catch { std.os.Errno { code } => code }
+        if code == 0 { r.finder.sent(now) } else if code == std.os.EMSGSIZE { if r.finder.drop_first() is .Some(n) { lost.push(n) } } else {
+            // It ended by itself; the next turn starts another.
+            r.leave(mut lost)
+        }
+    }
+    said
+}
+
+priv fn Reader.start(mut r: Reader) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let ends: [u8; 8] = [0; 8]
+    // SOCK_SEQPACKET, closed on exec: a picture arrives whole.
+    let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80000, 0, mut ends)?
+    let (theirs, ours) = (std.bytes.load_u32_le(ends, 0).to_i32(), std.bytes.load_u32_le(ends, 4).to_i32())
+    defer std.os.close_quiet(std.os.from_raw(theirs))
+    errdefer std.os.close_quiet(std.os.from_raw(ours))
+    r.child = scootkit.proc.serve(["/proc/self/exe", READER, "${scootkit.sys.Sys.getpid()}"], theirs)?
+    r.socket = ours
+}
+
+/// Ends the helper and does not wait for that: it may hang on a disk.
+pub fn Reader.leave(mut r: Reader, mut lost: Vec<u64>) needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.finder.leave() is .Some(n) { lost.push(n) }
+    if r.socket < 0 { return }
+    std.os.close_quiet(std.os.from_raw(r.socket))
+    r.socket = -1
+    r.child.end()
+}
+
+/// Takes the pictures that came, each with its number.
+pub fn Reader.hear(mut r: Reader, mut out: Vec<(u64, Option<scootui.draw.layer.Picture>)>) needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.socket < 0 { return }
+    let told: Vec<u8> = []
+    let peeked: [u8; 1] = [0]
+    // MSG_PEEK: mostly nothing came, and room for a picture is not taken for that.
+    if (try scootkit.sys.Sys.recv(r.socket, mut peeked, scootkit.sys.MSG_DONTWAIT | 2)).err() is .Some(e) && e.code == std.os.EAGAIN { return }
+    told = Vec.zeroed_u8(MOST)
+    loop {
+        let got: i64 = try { scootkit.sys.Sys.recv(r.socket, mut told, scootkit.sys.MSG_DONTWAIT)? } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+        if got <= 0 {
+            // It ended: a picture may have been too much for it.
+            let lost: Vec<u64> = []
+            r.leave(mut lost)
+            for n in lost { out.push((n, .None)) }
+            return
+        }
+        let .Some((number, picture)) = answer_in(told[0..got.to_u64()]) else { continue }
+        if r.finder.came(number) { out.push((number, move picture)) }
+    }
+}
+
+/// The largest side there is one for, and the largest answer.
+priv const MAX_SIDE_READ: i64 = 180
+priv const HEAD: u64 = 12
+priv const MOST: u64 = 129_612
+
+/// A question: its number, the side, how the icon is named, then the icon, the
+/// theme and the entry, a NUL before each.
+priv fn put_query(mut o: Vec<u8>, number: u64, w: Wanted, theme: str) {
+    let (kind, name): (str, str) = match w.icon { .Name(n) => ("n", n.clone()), .Path(p) => ("p", p.clone()), _ => ("-", "") }
+    o.push_str("${number} ${w.side} ${kind}")
+    o.push_byte(0)
+    o.push_str(name)
+    o.push_byte(0)
+    o.push_str(theme)
+    o.push_byte(0)
+    o.push_str(w.entry)
+}
+
+/// The question in `t`. One that is garbled asks for nothing, but has its number.
+priv fn query_in(t: [u8]) -> (u64, Wanted, str) {
+    let parts = std.text.from_utf8_lossy(t).split("\0")
+    let head = parts[0].split(" ")
+    let number = std.num.parse_u64(head[0]) ?? 0
+    if parts.len() != 4 || head.len() != 3 { return (number, Wanted {}, "") }
+    let side = std.num.clamp(std.num.parse_i64(head[1]) ?? 0, 0, MAX_SIDE_READ)
+    let icon: Icon = if head[2] == "n" { .Name(parts[1].clone()) } else if head[2] == "p" { .Path(parts[1].clone()) } else { .None }
+    (number, Wanted { icon, entry: parts[3].clone(), side }, parts[2].clone())
+}
+
+priv fn put_answer(mut o: Vec<u8>, number: u64, p: Option<scootui.draw.layer.Picture>) {
+    o.clear()
+    o.push_u64_le(number)
+    if p is .Some(p) && p.side > 0 && p.side <= MAX_SIDE_READ {
+        o.push_u32_le(p.side.to_u32())
+        o.push_bytes(p.pixels)
+    } else { o.push_u32_le(0) }
+}
+
+priv fn answer_in(t: [u8]) -> Option<(u64, Option<scootui.draw.layer.Picture>)> {
+    if t.len() < HEAD { return .None }
+    let (number, side) = (std.bytes.load_u64_le(t, 0), std.bytes.load_u32_le(t, 8).to_i64())
+    if side == 0 || side > MAX_SIDE_READ || t.len() != HEAD + (side * side * 4).to_u64() { return .Some((number, .None)) }
+    .Some((number, .Some(scootui.draw.layer.Picture { side, pixels: t[HEAD..].to_vec() })))
+}
+
+/// The helper: reads what it is asked for until the daemon is gone.
+pub fn read_icons(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let daemon = if args.len() == 1 { std.num.parse_i64(args[0]) ?? 0 } else { 0 }
+    if daemon <= 0 { return 2 }
+    scootkit.sys.small_pages()
+    // PR_SET_PDEATHSIG, SIGKILL; it may have gone before that was asked.
+    let _ = scootkit.sys.Sys.prctl(1, 9, 0, 0, 0) ?? 0
+    if scootkit.sys.Sys.getppid().to_i64() != daemon { return 1 }
+    answer_all(0)
+    0
+}
+
+/// Answers on `socket` until its other end closes.
+priv fn answer_all(socket: i32) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    let kept: Option<(scootui.draw.theme.Themes, u64)> = .None
+    let (told, out): (Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(16384), [])
+    loop {
+        let got: i64 = try { scootkit.sys.Sys.recv(socket, mut told, 0)? } catch { std.os.Errno { code } => if code == std.os.EINTR { continue } else { 0 } }
+        if got <= 0 { return }
+        let (number, wanted, theme) = query_in(told[0..got.to_u64()])
+        put_answer(mut out, number, picture_of(wanted, theme, mut kept))
+        try { let _ = scootkit.sys.Sys.send(socket, out, scootkit.sys.MSG_NOSIGNAL)? } catch { std.os.Errno { .. } => return }
+    }
+}
