@@ -65,15 +65,16 @@ program's own.
 | Tests from nothing, after an edit | 12.4 s, 4.4 s | 306 s, 105 s |
 | Program | 2.4 MB | 3.3 MB |
 
-The switcher's opening is a tie: which is ahead changes from run to run. The first
-key costs about 0.9 ms more than the others, for the keymap is read only then.
+The switcher's opening is a tie: which is ahead changes from run to run.
 
 The trial's panel took 47 ms and 8 MB. What helped, for every app:
 
 - Fonts: outlines stay in the file until a letter is wanted (`Text.lean`).
 - The panel is painted one row at a time into one small buffer, not kept whole.
 - No huge pages for a small heap (`scootkit.sys.small_pages`).
-- The keymap is read at the first key, the compose table at the first dead key.
+- The keymap is read once the first picture is shown and nothing else waits, so neither
+  the start nor the first key pays for it. A key that comes earlier is kept and reads it.
+  The compose table is read at the first dead key.
 - Only the icons in sight are read, and icon folders that are not there are skipped.
 
 ## SVG icons

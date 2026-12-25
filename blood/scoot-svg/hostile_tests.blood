@@ -30,6 +30,15 @@ test "dashes end though their lengths are lost beside the offset" {
     }
 }
 
+test "dashes stay dashes at an offset without measure" {
+    let line = "<path d='M0 5h10' stroke='red' stroke-width='10' stroke-dasharray='.7'"
+    let whole = shot("<path d='M0 5h10' stroke='red' stroke-width='10'/>", 20).covered()
+    for v in ["1e300", "3e299", "-7e298", "123456789e200"] {
+        let part = shot("${line} stroke-dashoffset='${v}'/>", 20).covered() / whole
+        assert part > 0.4 && part < 0.6
+    }
+}
+
 test "dashes and round corners are counted as they are made" {
     assert ends("<path d='${times("M0 0h9", 3000)}' stroke='red' stroke-dasharray='.0005'/>") == "too much work"
     assert ends("<path d='M0 5${times("h9-9", 100000)}' fill='none' stroke='red' stroke-linejoin='round' stroke-width='1e4' transform='scale(1e3 1e-3)'/>") == "too much work"
@@ -104,4 +113,18 @@ test "looking up a name and working out a style are counted" {
     assert styled >= 300 + 500 * 6
     assert d.find(s.clip, .Clip, mut cost)? == .Some(1)
     assert cost.cost().work - styled >= 500 * 15
+}
+
+@budget(max_steps: 10_000)
+priv fn looked_up(d: Doc, id: Span, mut cost: Budget) -> Option<u64> fails { Bad } { d.find(id, .Clip, mut cost)? }
+
+test "a name is found among thousands in a few steps" {
+    let s = ""
+    for i in 0..5000 { s.push("<clipPath id='a${i}'/>") }
+    let start = Budget.make(100_000_000, 100_000_000)
+    let d = Doc.read(std.bytes.of_str("<svg>${s}<g clip-path='url(#a999)'/></svg>"), mut start)?
+    let sheet = Sheet.read(d, mut start)?
+    let own: Vec<Attr> = []
+    let g = sheet.style(d, 5001, Style {}, mut own, mut start)?
+    assert looked_up(d, g.clip, mut start)? == .Some(1000)
 }
