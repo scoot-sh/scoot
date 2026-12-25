@@ -150,7 +150,7 @@ s.turn.to_f64() * (std.f64.PI / 180.0)
 s.turn.to_f64()
 >>>>
 
-<<<< scootkit/art.blood
+<<<< scootkit/path.blood
 scan.blanks(d, i > 0)
 ====
 scan.blanks(d, false)

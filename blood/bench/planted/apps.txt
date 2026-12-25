@@ -120,7 +120,7 @@ else if !o.fractions && !o.viewports {
 .Battery | .Power => true
 >>>>
 
-<<<< scootkit/art.blood
+<<<< scootkit/path.blood
 if commands > MAX_COMMANDS
 ====
 if commands >= MAX_COMMANDS
