@@ -105,7 +105,7 @@ pub fn extra(command: str, argument: str) -> Usage { Usage { why: "unexpected ar
 /// Refuses `what`, naming the one of `known` that was likely meant, or else
 /// as `otherwise` says.
 pub fn hinted(command: str, what: str, known: [str], topic: str, otherwise: Usage) -> Usage {
-    let .Some(near) = scootkit.words.suggest(what, known) else { return Usage { why: otherwise.why.clone() } }
+    let .Some(near) = common.words.suggest(what, known) else { return Usage { why: otherwise.why.clone() } }
     Usage { why: "unexpected `${what}` for `${command}` (did you mean `${near}`? see `${topic}`)" }
 }
 

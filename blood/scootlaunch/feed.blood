@@ -5,7 +5,7 @@ pub struct No { pub why: str }
 
 pub struct Feed {
     pub socket: i32
-    priv lines: ipc.Lines
+    priv lines: common.lines.Lines
     priv doc: std.json.Doc
     priv over: bool = false
 }
@@ -16,7 +16,7 @@ priv const CLICK_NS: u64 = 500_000_000
 
 /// Asks for all news of the switcher.
 pub fn follow(path: str) -> Feed needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys } fails { No } {
-    let f = Feed { lines: ipc.Lines.new(), doc: std.json.Doc.new(), socket: std.os.into_raw(std.os.unix_connect(path) catch { std.os.Errno { code } => fail No { why: ipc.os_error(code) } }) }
+    let f = Feed { lines: common.lines.Lines.new(ipc.MAX_LINE), doc: std.json.Doc.new(), socket: std.os.into_raw(std.os.unix_connect(path) catch { std.os.Errno { code } => fail No { why: ipc.os_error(code) } }) }
     errdefer std.os.close_quiet(std.os.from_raw(f.socket))
     f.ask(std.sys.Clock.now() + AGREE_NS)?
     f

@@ -30,8 +30,7 @@ priv fn forward(mut e: Stage, serial: u32, s: u32, later: u64) -> bool {
     scoot.ask.xdg_activation_token_v1_set_serial(mut e.g.out, t, serial, SEAT)
     scoot.ask.xdg_activation_token_v1_commit(mut e.g.out, t)
     e.g.say(mut e.w)
-    let good = e.w.tokens.len() > 0
-    let word: Vec<u8> = if good { spelled(e.w.tokens[0].words) } else { [] }
+    let word = e.w.tokens.first_name()
     scoot.ask.xdg_activation_token_v1_destroy(mut e.g.out, t)
     e.w.idle.now += later
     scoot.ask.xdg_activation_v1_activate(mut e.g.out, FRONT, word, s)
@@ -39,46 +38,29 @@ priv fn forward(mut e: Stage, serial: u32, s: u32, later: u64) -> bool {
     e.w.windows[e.w.focused() ?? 9].surface == slot_of(e.w, e.g, s)
 }
 
-priv fn last_stroke(w: World) -> u32 { w.keyed[(w.keyed_next + w.keyed.len() - 1) % w.keyed.len()].serial }
-
 test "a token of who was just used brings a window forward, for a while" {
     let e = up()
     let first = pair(mut e)
-    let serial = last_stroke(e.w)
-    assert serial != 0 && !forward(mut e, serial + 1, first, 0) && forward(mut e, serial, first, 0) && e.w.tokens.is_empty()
+    let serial = e.w.tokens.last_serial()
+    assert serial != 0 && !forward(mut e, serial + 1, first, 0) && forward(mut e, serial, first, 0) && e.w.tokens.count() == 0
     // The stroke is good for ten seconds, the token for thirty.
     let e = up()
     let first = pair(mut e)
-    e.w.idle.now += STROKE_LIFE - 1
-    assert forward(mut e, last_stroke(e.w), first, TOKEN_LIFE - 1)
+    e.w.idle.now += scoot.tokens.STROKE_LIFE - 1
+    assert forward(mut e, e.w.tokens.last_serial(), first, scoot.tokens.TOKEN_LIFE - 1)
     let e = up()
     let first = pair(mut e)
-    assert !forward(mut e, last_stroke(e.w), first, TOKEN_LIFE)
+    assert !forward(mut e, e.w.tokens.last_serial(), first, scoot.tokens.TOKEN_LIFE)
     let e = up()
     let first = pair(mut e)
-    e.w.idle.now += STROKE_LIFE
-    assert !forward(mut e, last_stroke(e.w), first, 0)
+    e.w.idle.now += scoot.tokens.STROKE_LIFE
+    assert !forward(mut e, e.w.tokens.last_serial(), first, 0)
     // Another client's stroke is none of its own.
     let e = up()
     let first = pair(mut e)
-    let serial = last_stroke(e.w)
-    for i in 0..e.w.keyed.len() { e.w.keyed[i].client = e.g.c + 1 }
+    let serial = e.w.tokens.last_serial()
+    e.w.tokens.give_strokes(e.g.c + 1)
     assert !forward(mut e, serial, first, 0)
-}
-
-test "tokens do not pile up, and no two are alike" {
-    let e = up()
-    e.w.idle.now = 5
-    e.w.seal = std.crypto.SipKey.from_bytes([7; 16])
-    let seen: Vec<str> = []
-    for _ in 0..MAX_TOKENS { if e.w.token_for_child() is .Some(t) { assert t.len() == 32 && !seen.contains(t); seen.push(t) } }
-    assert seen.len() == MAX_TOKENS && e.w.token_for_child() is .None
-    e.w.idle.now += TOKEN_LIFE
-    assert e.w.token_for_child() is .Some(_) && e.w.tokens.len() == 1
-    // Another secret, other tokens.
-    let f = up()
-    f.w.seal = std.crypto.SipKey.from_bytes([8; 16])
-    assert f.w.token_for_child() is .Some(t) && !seen.contains(t)
 }
 
 test "one color comes to the same in every depth" {

@@ -105,3 +105,10 @@ pub fn World.destroy_buffer(mut w: World, c: u32, id: u32, b: u32) {
     w.miss_buffer(c, b)
     settle_buffer(mut w, c, b)
 }
+
+fn World.shm_request(mut w: World, c: u32, id: u32, r: scoot.wl_shm.Request) {
+    match r {
+        .CreatePool { id: new, fd, size } => w.create_pool(c, id, new, fd, size.to_i64())
+        .Release => w.retire(c, id)
+    }
+}

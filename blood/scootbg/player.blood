@@ -28,7 +28,7 @@ pub fn play_as_told(w: [str]) -> u8 needs { std.sys.Clock, std.os.Libc, scootkit
     if w.len() != 12 { return 1 }
     let sides = w[1].split("x")
     let size = Size { w: read_digits(sides[0], 65535) ?? 0, h: read_digits(sides[1], 65535) ?? 0 }
-    let e = Entrance { kind: read_kind(w[5]) ?? .None, ms: read_digits(w[6], MAX_DURATION) ?? 0, easing: read_easing(w[7]) ?? .Linear, angle: std.num.parse_f64(w[8]) ?? 0.0, spot: .None, feather: read_digits(w[10], MAX_FEATHER) }
+    let e = Entrance { kind: read_kind(w[5]) ?? .None, ms: read_digits(w[6], MAX_DURATION) ?? 0, easing: scootkit.ease.fade_curve(w[7]) ?? .Linear, angle: std.num.parse_f64(w[8]) ?? 0.0, spot: .None, feather: read_digits(w[10], MAX_FEATHER) }
     if read_spot(w[9]) is .Some(at) { e.spot = .Some(at) }
     if read_color(w[11]) is .Ok(c) { e.glow = .Some(c) }
     let start = std.num.parse_u64(w[4]) ?? 0

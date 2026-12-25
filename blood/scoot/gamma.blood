@@ -82,6 +82,13 @@ fn World.drop_ramps(mut w: World, c: u32) {
     for x in w.clients[c].gammas { if x.output != 0 { w.plain.push(x.output) } }
 }
 
+fn World.gamma_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwlr_gamma_control_manager_v1.Request) {
+    match r {
+        .GetGammaControl { id: new, output } => w.get_gamma(c, new, v, output.slot.to_u64())
+        .Destroy => w.retire(c, id)
+    }
+}
+
 namespace scoot.server
 
 /// Reads what gamma tables came in, and gives them to the screens. A pipe that

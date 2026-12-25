@@ -440,3 +440,15 @@ fn World.mind_scales(mut w: World) {
         for s in 0u32..w.clients[c].surfaces.len().to_u32() { if w.clients[c].surfaces[s].live { w.tell_scale(c, s, w.scale_for(c, s)) } }
     }
 }
+
+fn World.size_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zxdg_output_manager_v1.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .GetXdgOutput { id: new, output } => w.get_size(c, new, v, output)
+    }
+}
+
+fn World.drop_size(mut w: World, c: u32, id: u32) {
+    forget(mut w.clients[c].sizes, id)
+    w.retire(c, id)
+}

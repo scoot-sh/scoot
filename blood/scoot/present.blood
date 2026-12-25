@@ -59,3 +59,10 @@ fn World.tell_shown(mut w: World, c: u32, s: u32) {
     ids.clear()
     w.clients[c].surfaces[s].feedback = ids
 }
+
+fn World.presentation_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.wp_presentation.Request) {
+    match r {
+        .Feedback { surface, callback } => w.want_feedback(c, callback, v, surface.slot)
+        .Destroy => w.retire(c, id)
+    }
+}

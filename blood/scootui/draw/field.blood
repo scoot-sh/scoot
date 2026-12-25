@@ -21,7 +21,7 @@ priv struct Batch {
 @derive(Copy, Eq)
 priv struct Seen {
     state: scootui.draw.card.State
-    mask: scootui.line.Mask
+    mask: secret.line.Mask
     end: End
     shake: i64
     still: bool

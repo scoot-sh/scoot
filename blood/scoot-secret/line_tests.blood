@@ -1,5 +1,5 @@
 /// A line against the plainest model of one: a list of characters.
-namespace scootui.line
+namespace secret.line
 
 priv const CHARS: [str; 8] = ["a", "Z", " ", "é", "€", "𝄞", "_", "-"]
 
@@ -75,14 +75,14 @@ priv fn Model.act(mut m: Model, secret: bool, what: u64, bytes: u64, max: u64) {
 
 priv fn Line.act(mut l: Line, what: u64) {
     match what {
-        0 => { let _ = l.key(scootui.keysyms.BACKSPACE, false, b"\x08") }
-        1 => { let _ = l.key(scootui.keysyms.DELETE, false, b"\x7f") }
-        2 => { let _ = l.key(scootui.keysyms.LEFT, false, b"") }
-        3 => { let _ = l.key(scootui.keysyms.RIGHT, false, b"") }
-        4 => { let _ = l.key(scootui.keysyms.HOME, false, b"") }
-        5 => { let _ = l.key(scootui.keysyms.END, false, b"") }
-        6 => { let _ = l.key(scootui.keysyms.LEFT, true, b"") }
-        7 => { let _ = l.key(scootui.keysyms.RIGHT, true, b"") }
+        0 => { let _ = l.key(scootkit.keysyms.BACKSPACE, false, b"\x08") }
+        1 => { let _ = l.key(scootkit.keysyms.DELETE, false, b"\x7f") }
+        2 => { let _ = l.key(scootkit.keysyms.LEFT, false, b"") }
+        3 => { let _ = l.key(scootkit.keysyms.RIGHT, false, b"") }
+        4 => { let _ = l.key(scootkit.keysyms.HOME, false, b"") }
+        5 => { let _ = l.key(scootkit.keysyms.END, false, b"") }
+        6 => { let _ = l.key(scootkit.keysyms.LEFT, true, b"") }
+        7 => { let _ = l.key(scootkit.keysyms.RIGHT, true, b"") }
         8 => { let _ = l.key(23, true, b"\x17") }
         9 => { let _ = l.key('U', true, b"") }
         10 => { let _ = l.key('a', true, b"") }

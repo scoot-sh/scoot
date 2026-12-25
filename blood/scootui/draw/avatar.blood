@@ -91,46 +91,13 @@ pub fn Avatar.tile(a: Avatar, look: scootui.draw.look.Look) -> Tile {
         let k = (step + 1) / 2 * (if step % 2 == 1 { -1 } else { 1 }) * (if dark { -1 } else { 1 })
         let l = (if dark { 0.76 } else { 0.5 }) + k.to_f64() / 100.0
         if l < 0.3 || l > 0.92 { continue }
-        let fill = oklch(l, 0.12, a.hue.to_f64())
+        let fill = scootkit.hue.oklch(l, 0.12, a.hue.to_f64())
         if scootui.draw.geom.contrast(paper, light.of(fill)) >= 4.5 { return Tile { fill, ink: look.background } }
         if first is .None { first = .Some(fill) }
     }
     let .Some(fill) = first else { return Tile { fill: look.foreground, ink: look.background } }
     let on = light.of(fill)
     Tile { fill, ink: if scootui.draw.geom.contrast(ink, on) > scootui.draw.geom.contrast(paper, on) { look.foreground } else { look.background } }
-}
-
-/// A color by lightness, chroma and hue, its chroma cut to what a screen has.
-priv fn oklch(l: f64, chroma: f64, hue: f64) -> scootkit.tile.Color {
-    let turn = hue * std.f64.PI / 180.0
-    let (x, y) = (std.f64.cos(turn), std.f64.sin(turn))
-    let rgb = linear(l, chroma * x, chroma * y)
-    if !shows(rgb) {
-        let (lo, hi) = (0.0f64, chroma)
-        for _ in 0..24 {
-            let mid = (lo + hi) / 2.0
-            if shows(linear(l, mid * x, mid * y)) { lo = mid } else { hi = mid }
-        }
-        rgb = linear(l, lo * x, lo * y)
-    }
-    scootui.draw.geom.rgb(encoded(rgb.0), encoded(rgb.1), encoded(rgb.2))
-}
-
-priv fn shows(c: (f64, f64, f64)) -> bool { std.f64.min(std.f64.min(c.0, c.1), c.2) >= -0.0001 && std.f64.max(std.f64.max(c.0, c.1), c.2) <= 1.0 + 0.0001 }
-
-/// Oklab to linear red, green and blue.
-priv fn linear(light: f64, a: f64, b: f64) -> (f64, f64, f64) {
-    let l = light + 0.3963377774 * a + 0.2158037573 * b
-    let m = light - 0.1055613458 * a - 0.0638541728 * b
-    let s = light - 0.0894841775 * a - 1.291485548 * b
-    let (l, m, s) = (l * l * l, m * m * m, s * s * s)
-    (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
-}
-
-priv fn encoded(v: f64) -> u8 {
-    let v = std.f64.clamp(v, 0.0, 1.0)
-    let e = if v <= 0.0031308 { 12.92 * v } else { 1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055 }
-    std.f64.clamp((e * 255.0 + 0.5).floor(), 0.0, 255.0).to_u8()
 }
 
 /// An avatar made ready for one screen.

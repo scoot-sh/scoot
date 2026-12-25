@@ -38,7 +38,7 @@ pub fn Screen.look_behind(mut s: Screen) {
 }
 
 /// The wallpaper changed, maybe.
-pub fn Screen.see_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } { if s.frost.hear() { s.look_behind() } }
+pub fn Screen.see_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } { if s.frost.hear() { s.look_behind() } }
 
 /// The user wants less transparency, or no longer.
 pub fn Screen.reduce(mut s: Screen, on: bool) {
@@ -48,4 +48,4 @@ pub fn Screen.reduce(mut s: Screen, on: bool) {
 }
 
 /// Gives the wallpaper back once there is nothing over it.
-pub fn Screen.thaw(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } { if s.surface == 0 && s.pane.surface == 0 && s.frost.holds() { s.frost.release() } }
+pub fn Screen.thaw(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } { if s.surface == 0 && s.pane.surface == 0 && s.frost.holds() { s.frost.release() } }

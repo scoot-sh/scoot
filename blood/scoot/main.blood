@@ -194,7 +194,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     s.gpu = gpu
     s.offer_images()
     s.offer_card_points()
-    s.world.seal = std.crypto.SipKey.random()?
+    s.world.tokens = scoot.tokens.Tokens.sealed(std.crypto.SipKey.random()?)
     s.tap = tap
     if screen is .Some(t) { s.world.outputs[0].name = t.heads[0].name.clone() }
     s.nested = move host

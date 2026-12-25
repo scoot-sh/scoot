@@ -258,7 +258,7 @@ priv fn Controls.goes(mut c: Controls, down: bool) -> Act {
     .Nothing
 }
 
-priv fn step(mut l: scootui.list.List, down: bool) { let _ = l.key(if down { scootui.keysyms.DOWN } else { scootui.keysyms.UP }, false) }
+priv fn step(mut l: scootui.list.List, down: bool) { let _ = l.key(if down { scootkit.keysyms.DOWN } else { scootkit.keysyms.UP }, false) }
 
 priv fn Controls.show_people(mut c: Controls) {
     c.people.choose(c.person)

@@ -52,7 +52,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let (fresh, text) = beginning(options)?
     tell(fresh.notes)
     let config = fresh.config.clone()
-    let socket = connect()?
+    let socket = scootkit.wire.dial() catch { scootkit.wire.Lost { why } => fail Stopped { why } }
     let timer = std.os.into_raw(scootkit.sys.timer()?)
     let server = try { scootkit.control.Server.claim("scootbar", scootkit.control.socket_path("scootbar")?)? } catch {
         scootkit.control.Unusable { why } => fail Stopped { why }
@@ -69,21 +69,6 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     b.server.release()
     b.modules.close()
     if ended is .Some(why) { fail Stopped { why: why.clone() } }
-}
-
-priv fn connect() -> i32 needs { std.sys.Env, std.os.Libc } fails { Stopped } {
-    let display = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
-    let path = if display.starts_with("/") {
-        display.clone()
-    } else {
-        let runtime = try { std.os.env("XDG_RUNTIME_DIR")? } catch {
-            std.NotFound { .. } => fail Stopped { why: "XDG_RUNTIME_DIR is not set" }
-        }
-        "${runtime}/${display}"
-    }
-    try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
-        std.os.Errno { .. } => fail Stopped { why: "no Wayland compositor at ${path}" }
-    }
 }
 
 /// The loop: asleep in `poll` but for the compositor, the modules and clients.

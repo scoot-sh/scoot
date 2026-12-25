@@ -122,8 +122,8 @@ fn Greeter.untrim(mut g: Greeter) needs { scootkit.sys.Sys } {
 
 /// Has it lie over cover `i`, which has the card, and finds its places.
 fn Greeter.trim_onto(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
-    if g.covers[i].screen is .None || !g.kit.text.is_open() { return }
-    let surface = g.covers[i].surface
+    if g.covers[i].on.screen is .None || !g.kit.text.is_open() { return }
+    let surface = g.covers[i].on.surface
     if g.trim.parent != surface {
         g.untrim()
         g.trim.parent = surface
@@ -136,8 +136,8 @@ fn Greeter.trim_onto(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, st
 
 /// Brings all of it up to date over cover `i`.
 fn Greeter.trim_up(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
-    let surface = g.covers[i].surface
-    if g.covers[i].whole || g.trim.parent != surface || g.trim.fit is .None { return }
+    let surface = g.covers[i].on.surface
+    if g.covers[i].on.whole || g.trim.parent != surface || g.trim.fit is .None { return }
     let changed = if g.trim.drawn is .Some(d) { d != g.controls || g.trim.said != g.powers.refused } else { true }
     if changed {
         g.tell_question()
@@ -182,10 +182,10 @@ fn lay(mut sh: scootui.shell.Shell, mut v: Veil, rect: scootui.draw.geom.Rect, s
 priv fn Greeter.find_places(mut g: Greeter, i: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     g.trim.moved = false
     g.trim.drawn = .None
-    let .Some(size) = g.shell.size(g.covers[i].surface) else { return }
-    let .Some(screen) = g.covers[i].screen.take() else { return }
+    let .Some(size) = g.shell.size(g.covers[i].on.surface) else { return }
+    let .Some(screen) = g.covers[i].on.screen.take() else { return }
     let place = screen.place
-    g.covers[i].screen = .Some(move screen)
+    g.covers[i].on.screen = .Some(move screen)
     let scale = std.num.max(size.scale120 / 120, 1)
     g.trim.scale = scale
     g.trim.parent_size = [size.width, size.height]

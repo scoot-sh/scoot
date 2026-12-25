@@ -97,17 +97,7 @@ pub fn lab_of(r: f64, g: f64, b: f64) -> Lab {
 
 pub fn Rgb.lab(c: Rgb) -> Lab { lab_of(linear_of(c.r.to_f64() / 255.0), linear_of(c.g.to_f64() / 255.0), linear_of(c.b.to_f64() / 255.0)) }
 
-pub fn Lab.linear(c: Lab) -> [f64; 3] {
-    let x = c.l + 0.3963377774 * c.a + 0.2158037573 * c.b
-    let y = c.l - 0.1055613458 * c.a - 0.0638541728 * c.b
-    let z = c.l - 0.0894841775 * c.a - 1.291485548 * c.b
-    let (x3, y3, z3) = (x * x * x, y * y * y, z * z * z)
-    [
-        4.0767416621 * x3 - 3.3077115913 * y3 + 0.2309699292 * z3,
-        -1.2684380046 * x3 + 2.6097574011 * y3 - 0.3413193965 * z3,
-        -0.0041960863 * x3 - 0.7034186147 * y3 + 1.707614701 * z3,
-    ]
-}
+pub fn Lab.linear(c: Lab) -> [f64; 3] { common.color.linear(c.l, c.a, c.b) }
 
 priv fn within(v: [f64; 3], slack: f64) -> bool {
     for x in v { if !(x >= -slack && x <= 1.0 + slack) { return false } }

@@ -178,14 +178,7 @@ pub struct Shell {
 
 /// The compositor the environment names.
 pub fn connect() -> i32 needs { std.sys.Env, std.os.Libc } fails { Lost } {
-    let display = std.os.env("WAYLAND_DISPLAY") ?? "wayland-0"
-    let path = if display.starts_with("/") { display.clone() } else {
-        let .Some(runtime) = std.sys.Env.var("XDG_RUNTIME_DIR") else { fail Lost { why: "XDG_RUNTIME_DIR is not set" } }
-        "${runtime}/${display}"
-    }
-    try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
-        std.os.Errno { .. } => fail Lost { why: "no Wayland compositor at ${path}" }
-    }
+    scootkit.wire.dial() catch { scootkit.wire.Lost { why } => fail Lost { why } }
 }
 
 /// Talks over `socket` and waits until the compositor has named all it has.

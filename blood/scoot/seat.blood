@@ -160,7 +160,7 @@ fn World.say_key(mut w: World, time: u32, key: u32, down: bool) {
         let serial = w.next_serial()
         scoot.wl_keyboard.send_key(mut w.clients[c].out, to, serial, time, key, state)
         w.sent_input(c, serial)
-        w.note_stroke(c, serial)
+        w.tokens.struck(c, serial, w.idle.now)
     }
 }
 
@@ -309,7 +309,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
             scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
         }
         w.sent_input(at.client, serial)
-        w.note_stroke(at.client, serial)
+        w.tokens.struck(at.client, serial, w.idle.now)
         if first { w.seat.press = serial; w.seat.press_client = at.client; w.seat.press_x = w.seat.x; w.seat.press_y = w.seat.y; w.press_x(at) }
     }
     if w.seat.buttons.is_empty() { if w.seat.drag is .Some(d) && d.x { w.x_drag_let_go(d) } else { w.drop_drag() } }
@@ -388,4 +388,44 @@ pub fn World.set_cursor(mut w: World, c: u32, pointer: u32, serial: u32, surface
     if surface.id != 0 { let scale = w.outputs[w.here()].scale; w.tell_scale(c, surface.slot, scale) }
     let k = w.zoom(c)
     w.seat.cursor = if surface.id == 0 { .Hidden } else { .Surface { spot: Spot { client: c, surface: surface.slot }, x: x.to_i64() / k, y: y.to_i64() / k } }
+}
+
+fn World.seat_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.wl_seat.Request) {
+    match r {
+        .GetPointer { id: new } => w.get_pointer(c, new, v)
+        .GetKeyboard { id: new } => w.get_keyboard(c, new, v)
+        .GetTouch { .. } => w.fail(c, id, scoot.wl_seat.ERROR_MISSING_CAPABILITY, "the seat has no touch screen")
+        .Release => w.retire(c, id)
+    }
+}
+
+fn World.pointer_request(mut w: World, c: u32, id: u32, r: scoot.wl_pointer.Request) {
+    match r {
+        .SetCursor { serial, surface, hotspot_x, hotspot_y } => w.set_cursor(c, id, serial, surface, hotspot_x, hotspot_y)
+        .Release => {
+            forget(mut w.clients[c].pointers, id)
+            w.retire(c, id)
+        }
+    }
+}
+
+fn World.shape_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.wp_cursor_shape_manager_v1.Request) {
+    match r {
+        .GetPointer { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
+        .GetTabletToolV2 { cursor_shape_device: new, .. } => w.claim(c, new, .WpCursorShapeDeviceV1, v, NONE)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.shape_request(mut w: World, c: u32, id: u32, r: scoot.wp_cursor_shape_device_v1.Request) {
+    match r {
+        .SetShape { serial, shape } => w.set_shape(c, serial, shape)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+/// Client `c` has done with a keyboard.
+fn World.drop_keyboard(mut w: World, c: u32, id: u32) {
+    forget(mut w.clients[c].keyboards, id)
+    w.retire(c, id)
 }

@@ -432,3 +432,19 @@ priv fn answer_mode(mut w: World, c: u32, id: u32, at: Option<u64>, wish: Framer
     w.windows[i].owed = true
     w.owing = true
 }
+
+fn World.shell_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.xdg_wm_base.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .CreatePositioner { id: new } => w.create_positioner(c, new, v)
+        .GetXdgSurface { id: new, surface } => w.get_xdg_surface(c, id, new, surface.slot)
+        .Pong { .. } => {}
+    }
+}
+
+fn World.decoration_manager_request(mut w: World, c: u32, id: u32, r: scoot.zxdg_decoration_manager_v1.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .GetToplevelDecoration { id: new, toplevel } => w.get_decoration(c, id, new, toplevel.slot)
+    }
+}

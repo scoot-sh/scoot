@@ -353,3 +353,33 @@ pub fn World.film_ready(mut w: World, c: u32, i: u32, size: Extent) {
     scoot.ext_image_copy_capture_frame_v1.send_presentation_time(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), (at % 1_000_000_000).to_u32())
     scoot.ext_image_copy_capture_frame_v1.send_ready(mut w.clients[c].out, to)
 }
+
+fn World.capture_source_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.ext_output_image_capture_source_manager_v1.Request) {
+    match r {
+        // A source's place is its output.
+        .CreateSource { source: new, output } => w.claim(c, new, .ExtImageCaptureSourceV1, v, output.slot)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.capture_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.ext_image_copy_capture_manager_v1.Request) {
+    match r {
+        .CreateSession { session: new, source, options } => w.open_lens(c, id, new, v, source.slot.to_u64(), false, options == scoot.ext_image_copy_capture_manager_v1.OPTIONS_PAINT_CURSORS)
+        .CreatePointerCursorSession { session: new, source, .. } => w.open_lens(c, id, new, v, source.slot.to_u64(), true, false)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.capture_session_request(mut w: World, c: u32, id: u32, s: u32, v: u32, r: scoot.ext_image_copy_capture_session_v1.Request) {
+    match r {
+        .CreateFrame { frame: new } => w.create_film(c, id, s, new, v)
+        .Destroy => w.drop_lens(c, id, s)
+    }
+}
+
+fn World.cursor_session_request(mut w: World, c: u32, id: u32, s: u32, v: u32, r: scoot.ext_image_copy_capture_cursor_session_v1.Request) {
+    match r {
+        .Destroy => w.drop_lens(c, id, s)
+        .GetCaptureSession { session: new } => w.open_pointer_session(c, id, s, new, v)
+    }
+}

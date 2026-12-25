@@ -338,14 +338,14 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.She
 /// What a key does; whether the focus or the filter is another now.
 priv fn App.key(mut a: App, keysym: u32, k: scootui.keyboard.Keyboard) -> bool {
     match keysym {
-        scootui.keysyms.LEFT => return a.m.aside(-1)
-        scootui.keysyms.RIGHT => return a.m.aside(1)
-        scootui.keysyms.UP | scootui.keysyms.LEFT_TAB => return a.m.down(-1)
-        scootui.keysyms.DOWN => return a.m.down(1)
-        scootui.keysyms.TAB => return a.m.down(if k.shift() { -1 } else { 1 })
-        scootui.keysyms.BACKSPACE => return a.m.erase()
-        scootui.keysyms.RETURN | scootui.keysyms.KP_ENTER => { if a.m.choice() is .Some(_) { a.end = .Keep }; return false }
-        scootui.keysyms.ESCAPE => {
+        scootkit.keysyms.LEFT => return a.m.aside(-1)
+        scootkit.keysyms.RIGHT => return a.m.aside(1)
+        scootkit.keysyms.UP | scootkit.keysyms.LEFT_TAB => return a.m.down(-1)
+        scootkit.keysyms.DOWN => return a.m.down(1)
+        scootkit.keysyms.TAB => return a.m.down(if k.shift() { -1 } else { 1 })
+        scootkit.keysyms.BACKSPACE => return a.m.erase()
+        scootkit.keysyms.RETURN | scootkit.keysyms.KP_ENTER => { if a.m.choice() is .Some(_) { a.end = .Keep }; return false }
+        scootkit.keysyms.ESCAPE => {
             if a.m.query.len() == 0 { a.end = .Cancel; return false }
             a.m.ask("")
             return true
