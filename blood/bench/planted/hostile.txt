@@ -45,3 +45,61 @@ std.num.clamp(x, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32()
 ====
     restack(mut w)
 >>>>
+
+# And two that cut off who did nothing wrong, or let through who did.
+
+<<<< scoot/cursor.blood
+        let whole = p.show(piece, part)
+====
+        let whole = p.blit(piece, part)
+>>>>
+
+<<<< scoot/window.blood
+(w.clients[c].surfaces[s].acked is .None || w.will_unmap(c, s))
+====
+w.clients[c].surfaces[s].acked is .None
+>>>>
+
+<<<< scoot/sync.blood
+            if shows && b == NONE { return true }
+====
+            if b == NONE { return true }
+>>>>
+
+# Others' titles and holds.
+
+<<<< scoot/lists.blood
+    if w.clients[c].out.bytes.len() <= ROOM { return false }
+====
+    if w.clients[c].out.bytes.len() <= 1 << 30 { return false }
+>>>>
+
+<<<< scoot/lists.blood
+        w.clients[c].watches[k].turn = n + 1
+====
+>>>>
+
+<<<< scoot/lists.blood
+        w.clients[c].next_watch = k + 1
+====
+>>>>
+
+<<<< scoot/clip.blood
+    if w.clients[c].untold && !w.clients[c].failed { w.tell_client(c) }
+====
+>>>>
+
+<<<< scoot/tether.blood
+        if last.surface != NONE { w.clients[c].surfaces[last.surface].tether = i }
+====
+>>>>
+
+<<<< scoot/tether.blood
+        w.clients[c].table.set_slot(last.id, i)
+====
+>>>>
+
+<<<< scoot/surface.blood
+    w.cut_tether(c, s)
+====
+>>>>

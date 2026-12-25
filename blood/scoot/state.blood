@@ -109,6 +109,8 @@ pub struct Surface {
     pub veil: u32 = 0
     pub content: u32 = 0
     pub explicit: u32 = 0
+    /// The place of what holds the pointer to it, in `Client.tethers`.
+    pub tether: u32 = NONE
     /// What to reach when `buffer` is let go of.
     pub release: Option<Point> = .None
     pub xdg: u32 = 0
@@ -188,6 +190,10 @@ pub struct Client {
     pub films: Vec<Film> = []
     /// Some device is owed a selection.
     pub owed: bool = false
+    /// The same of its lists of workspaces and windows.
+    pub untold: bool = false
+    /// The list of windows it hears from next.
+    pub next_watch: u64 = 0
     pub boards: Vec<Board> = []
     pub watches: Vec<Watch> = []
     pub inputs: Vec<TextInput> = []

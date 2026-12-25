@@ -309,6 +309,7 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     w.drop_asks(c, s)
     leave_parent(mut w, c, s)
     w.drop_x_surface(c, s)
+    w.cut_tether(c, s)
     let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
     for i in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[i].parent == s { w.clients[c].surfaces[i].parent = NONE } }
     for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content, gone.explicit, gone.guest] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
@@ -320,7 +321,6 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     drop_callbacks(mut w, c, gone.pending.callbacks)
     drop_callbacks(mut w, c, gone.cached.callbacks)
     for ids in [gone.feedback, gone.cached.feedback, gone.pending.feedback] { w.discard(c, ids) }
-    w.cut_tether(c, s)
     if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
     let spot = Spot { client: c, surface: s }
     // Its client knows that it is gone.
