@@ -10,7 +10,7 @@ priv fn Peer.is_there(p: Peer) -> bool { p.ours >= 0 }
 /// same turn, while their places and descriptors go to others at once.
 priv fn party(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
     let t = std.tape.fresh(seed)
-    let crowd = Crowd.open()?
+    let crowd = Crowd<u32>.open()?
     let all: Vec<Peer> = []
     for _ in 0..12 { all.push(Peer {}) }
     let last: u32 = 0
@@ -77,7 +77,7 @@ test "whoever speaks is heard in the same turn, whoever else is cut off in it" {
 
 test "who hangs up is told of, also when another process has the socket too" {
     provide { scoot.sys.Sys, std.os.Libc } {
-        let c = Crowd.open()?
+        let c = Crowd<u32>.open()?
         let (ours, theirs) = scoot.sys.pair()?
         assert c.add(ours, 3) && !c.add(ours, 3)
         c.look()
@@ -97,7 +97,7 @@ test "who hangs up is told of, also when another process has the socket too" {
 
 test "more than fit at once all have their turn" {
     provide { scoot.sys.Sys, std.os.Libc } {
-        let c = Crowd.open()?
+        let c = Crowd<u32>.open()?
         let ends: Vec<i32> = []
         let heard: Vec<bool> = []
         for i in 0u32..400 {
@@ -118,7 +118,7 @@ test "more than fit at once all have their turn" {
 
 /// How many are ready, a hundred turns long.
 @budget(max_heap_allocs: 0)
-priv fn turns(mut c: Crowd, fd: i32) -> u64 needs { scoot.sys.Sys } {
+priv fn turns(mut c: Crowd<u32>, fd: i32) -> u64 needs { scoot.sys.Sys } {
     let n: u64 = 0
     for i in 0..100 {
         c.awaits_room(fd, 1, i % 2 == 0)
@@ -130,12 +130,127 @@ priv fn turns(mut c: Crowd, fd: i32) -> u64 needs { scoot.sys.Sys } {
 
 test "a turn takes no memory" {
     provide { scoot.sys.Sys, std.os.Libc } {
-        let c = Crowd.open()?
+        let c = Crowd<u32>.open()?
         let (ours, theirs) = scoot.sys.pair()?
         let _ = std.os.Libc.write(theirs, b"x")?
         // To be read a hundred times, with room each other time.
         assert c.add(ours, 1) && turns(mut c, ours) == 150
         for fd in [ours, theirs] { scoot.sys.close(fd) }
+        c.close()
+    }
+}
+
+/// Something the server waits for beside its clients: both ends, the number it had
+/// last, how often it came back under that, and what was said to it.
+priv struct Thing { ours: i32 = -1, theirs: i32 = -1, was: i32 = -1, stamp: u64 = 0, said: bool = false, named: bool = true, out: bool = false }
+
+priv fn Thing.open(mut x: Thing) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let (ours, theirs) = scoot.sys.pair()?
+    x = Thing { ours, theirs, was: ours, stamp: if ours == x.was { x.stamp + 1 } else { x.stamp }, named: x.named }
+}
+
+priv fn Thing.close(mut x: Thing) needs { std.os.Libc } {
+    scoot.sys.close(x.ours)
+    scoot.sys.close(x.theirs)
+    x.ours = -1
+    x.said = false
+}
+
+/// Things that go and come back under the number they had, or whose number a
+/// client gets, all between two turns.
+priv fn changes(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let t = std.tape.fresh(seed)
+    let crowd = Crowd<u32>.open()?
+    let things: Vec<Thing> = []
+    for _ in 0..5 { let x = Thing {}; x.open()?; things.push(x) }
+    let clients: Vec<Thing> = []
+    let why = ""
+    let chunk: [u8; 64] = [0; 64]
+    for step in 0..150 {
+        for _ in 0..t.pick(5) {
+            let i = t.pick(5)
+            match t.pick(7) {
+                0 => if things[i].ours >= 0 { things[i].close() }
+                1 => { if things[i].ours >= 0 { things[i].close() }; things[i].open()? }
+                2 => { things[i].named = !things[i].named }
+                3 => { things[i].out = !things[i].out }
+                4 => {
+                    // The lowest number that is free: often the one just given back.
+                    if things[i].ours >= 0 && t.bool() { things[i].close() }
+                    let x = Thing {}
+                    x.open()?
+                    if !crowd.add(x.ours, clients.len().to_u32()) { why = "not taken in" }
+                    clients.push(x)
+                }
+                5 => if clients.len() > 0 && clients[clients.len() - 1].ours >= 0 {
+                    let last = clients.len() - 1
+                    crowd.remove(clients[last].ours)
+                    clients[last].close()
+                    if t.bool() && things[i].ours < 0 { things[i].open()? }
+                }
+                _ => if things[i].ours >= 0 { let _ = std.os.Libc.write(things[i].theirs, b"x")?; things[i].said = true }
+            }
+        }
+        for x in mut clients { if x.ours >= 0 && t.pick(4) == 0 { let _ = std.os.Libc.write(x.theirs, b"x")?; x.said = true } }
+        crowd.begin()
+        for i in 0..5 {
+            let x = things[i]
+            if !crowd.keep(i.to_u32(), x.stamp, if x.named { x.ours } else { -1 }, if x.out { 5 } else { 1 }) { why = "not kept" }
+        }
+        crowd.end()
+        crowd.look()
+        let told: [u32; 5] = [0; 5]
+        while crowd.next() is .Some(r) {
+            if crowd.who(r) is .Some(who) { told[who] = r.how; continue }
+            let i = r.place.to_u64()
+            if !clients[i].said { why = "seed ${seed}, step ${step}: a client that said nothing" }
+            let _ = std.os.Libc.read(clients[i].ours, mut chunk) ?? 0
+            clients[i].said = false
+        }
+        for i in 0..5 {
+            let x = things[i]
+            let due: u32 = if !x.named || x.ours < 0 { 0 } else { (if x.said { IN } else { 0 }) | (if x.out { OUT } else { 0 }) }
+            if told[i] != due { why = "seed ${seed}, step ${step}: ${i} has ${due}, told ${told[i]}" }
+            if told[i] & IN != 0 { let _ = std.os.Libc.read(x.ours, mut chunk) ?? 0; things[i].said = false }
+        }
+        for x in clients { if x.said { why = "seed ${seed}, step ${step}: a client was not heard" } }
+        if !why.is_empty() { break }
+    }
+    for x in mut things { if x.ours >= 0 { x.close() } }
+    for x in mut clients { if x.ours >= 0 { x.close() } }
+    crowd.close()
+    why
+}
+
+test "what is kept is told of by its name, whoever had its number before" { provide { scoot.sys.Sys, std.os.Libc } { for seed in 0u64..60 { assert changes(seed)? == "" } } }
+
+/// The same three things in a hundred turns.
+@budget(max_heap_allocs: 0)
+priv fn keeps(mut c: Crowd<u32>, fds: [i32; 3]) -> u64 needs { scoot.sys.Sys } {
+    let n: u64 = 0
+    for _ in 0..100 {
+        c.begin()
+        for i in 0..3 { if c.keep(i.to_u32(), 0, fds[i], 1) { n += 1 } }
+        c.end()
+        c.look()
+        while c.next() is .Some(r) { if c.who(r) == Option<u32>.Some(1) { n += 1000 } }
+    }
+    n
+}
+
+test "what stays is not asked for again, and what the system will not have is said to be apart" {
+    provide { scoot.sys.Sys, std.os.Libc } {
+        let c = Crowd<u32>.open()?
+        let (ours, theirs) = scoot.sys.pair()?
+        // A file in memory is one that cannot be waited for.
+        let file = scoot.sys.sealed(b"x")?
+        c.begin()
+        let _ = c.keep(0, 0, theirs, 1)
+        let _ = c.keep(1, 0, ours, 1)
+        assert !c.keep(2, 0, file, 1)
+        let _ = std.os.Libc.write(theirs, b"x")?
+        assert keeps(mut c, [theirs, ours, file]) == 100_200
+        for fd in [ours, theirs, file] { scoot.sys.close(fd) }
         c.close()
     }
 }

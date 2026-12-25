@@ -243,16 +243,17 @@ fn Server.close_x(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
     s.shut_x_doors()
 }
 
-fn Server.watch_x(mut s: Server, mut turn: scootkit.turn.Turn<Source>) {
+fn Server.watch_x(mut s: Server, mut turn: scootkit.turn.Turn<Source>) needs { scoot.sys.Sys } {
     if s.xserver.life.phase is .Shut { return }
     if !s.xserver.is_up() {
-        for fd in s.xserver.doors { turn.on(fd, scootkit.turn.IN, .X(.Knock)) }
+        for fd in s.xserver.doors { s.keep(mut turn, .X(.Knock), fd) }
         return
     }
-    turn.on(s.xserver.child.ended, scootkit.turn.IN, .X(.Ended))
+    let run = s.xserver.child.pid.to_u64()
+    s.keep(mut turn, .X(.Ended), s.xserver.child.ended, run)
     if s.xserver.life.deadline() is .Some(at) { turn.wake(.X(.Late), at) }
     if s.xserver.ready >= 0 { turn.on(s.xserver.ready, scootkit.turn.IN, .X(.Ready)); return }
-    turn.on(s.xserver.wire, if s.xserver.stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .X(.Wire))
+    s.keep(mut turn, .X(.Wire), s.xserver.wire, run, if s.xserver.stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN })
     for f in s.xserver.flows {
         // Even with nothing to write, word comes when the reader leaves.
         if f.from_x { turn.on(f.fd, if s.world.x.wm.piece(f.id).is_empty() { 0 } else { scootkit.turn.OUT }, .X(.Flow(f.id))) } else if s.world.x.wm.has_room(f.id) { turn.on(f.fd, scootkit.turn.IN, .X(.Flow(f.id))) }

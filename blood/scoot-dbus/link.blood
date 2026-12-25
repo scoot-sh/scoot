@@ -16,6 +16,9 @@ pub struct Link {
     priv address: Address
     priv most: u64
     priv files: bool = false
+    /// How often the bus was called. A new connection may have the last one's
+    /// descriptor: with this, whoever polls can tell.
+    pub dials: u64 = 0
     priv plan: Plan = Plan { watched: false }
     priv since: u64 = 0
 }
@@ -50,6 +53,7 @@ pub fn Link.close(mut l: Link) needs { std.os.Libc } {
 pub fn Link.wants(l: Link) -> i16 { if l.conn.out.out.len() > 0 { sys.IN | sys.OUT } else { sys.IN } }
 
 priv fn Link.dial(mut l: Link) needs { sys.Sys, std.os.Libc } {
+    l.dials += 1
     // First the watch: a bus that appears in between is not missed.
     if l.watch < 0 { if l.address is .Path(path) { l.watch = sys.watch(directory(path)) } }
     l.plan.watched = l.watch >= 0

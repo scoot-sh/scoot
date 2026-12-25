@@ -175,24 +175,25 @@ pub fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc 
 /// is not subscribed.
 ///
 /// With a `refusal` nobody gets in, and hears that.
-pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scootkit.sys.Sys } { let _ = s.admit(refusal, false) }
+
+/// The same for one who has descriptors to let go of, with `spares`: false when
+/// there is none for somebody who waits, and nobody was made to go for that.
+pub fn Server.admit(mut s: Server, refusal: str, spares: bool) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     for _ in 0..s.limits.conns {
-        let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
-        let len = std.os.SockLen { len: 128 }
-        let fd: i32 = try { std.os.Libc.accept(s.listener, mut from, mut len)? } catch {
+        // Closed in what is started, and never waited for.
+        let fd: i32 = try { scootkit.sys.Sys.accept4(s.listener, .None, .None, 0x80800)? } catch {
             std.os.Errno { code } => {
-                if code != std.os.EMFILE && code != std.os.ENFILE && code != std.os.ENOMEM && code != std.os.ENOBUFS { return }
+                if code != std.os.EMFILE && code != std.os.ENFILE && code != std.os.ENOMEM && code != std.os.ENOBUFS { return true }
                 // This is also said with nobody at the door.
-                if !is_readable(s.listener) { return }
+                if !is_readable(s.listener) { return true }
+                if spares { return false }
                 // Someone must go for the new one to come in.
                 if s.evict() { continue }
                 s.tired = true
-                return
+                return true
             }
         }
-        // F_SETFD, FD_CLOEXEC.
-        let _ = std.os.Libc.fcntl(fd, 2, 1) ?? 0
-        std.os.fcntl_nonblocking(fd, true) ?? ()
         let why = if !refusal.is_empty() { refusal } else if s.conns.len() >= s.limits.conns { s.limits.full } else { "" }
         if !why.is_empty() {
             let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(why)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
@@ -203,6 +204,7 @@ pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scoo
         s.came += 1
         s.conns.push(Conn { fd, id: s.came })
     }
+    true
 }
 
 priv fn is_readable(fd: i32) -> bool needs { std.os.Libc } {

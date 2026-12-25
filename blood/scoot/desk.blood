@@ -68,14 +68,11 @@ pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sy
 
 pub fn Desk.close(mut d: Desk) needs { std.os.Libc } { d.server.release() }
 
-pub fn Desk.watch(mut d: Desk, mut turn: scootkit.turn.Turn<scoot.server.Source>, now: u64) needs { std.os.Libc } {
-    d.stalled = d.server.sweep(now)
-    turn.on(d.server.listening(), scootkit.turn.IN, .Door)
-    for i in 0..d.server.len() {
-        let p = d.server.interest(i, d.waits_for(d.server.id(i)))
-        turn.on(p.fd, p.events, .Caller(d.server.id(i)))
-    }
-}
+/// Lets go of who takes nothing; before each turn, and before `wants`.
+pub fn Desk.mind(mut d: Desk, now: u64) needs { std.os.Libc } { d.stalled = d.server.sweep(now) }
+
+/// What to wait for of the `i`th caller.
+pub fn Desk.wants(d: Desk, i: u64) -> std.os.PollFd { d.server.interest(i, d.waits_for(d.server.id(i))) }
 
 /// When `finish` has something to do next.
 pub fn Desk.due(d: Desk, now: u64, last_commit: u64) -> u64 {
@@ -89,6 +86,9 @@ pub fn Desk.due(d: Desk, now: u64, last_commit: u64) -> u64 {
 
 /// `few`: hardly any descriptors are left, so nobody gets in.
 pub fn Desk.accept(mut d: Desk, few: bool) needs { std.os.Libc, scootkit.sys.Sys } { d.server.accept(if few { FEW } else { "" }) }
+
+/// The same while there seem to be enough descriptors; false when there are not.
+pub fn Desk.admit(mut d: Desk) -> bool needs { std.os.Libc, scootkit.sys.Sys } { d.server.admit("", true) }
 
 const FEW: str = "refused: scoot is under file-descriptor pressure (fewer than ${scoot.gauge.FOR_CALLERS} fds free); retry in a moment -- this connection cost nothing, and pressure lifts as soon as whoever is holding fds lets go"
 

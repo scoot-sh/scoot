@@ -53,6 +53,12 @@ test "with every place, pool and descriptor taken, the locker still draws" {
             // Nor is anybody at the control socket kept out who may ask for the lock.
             scoot.sys.close(greedy.pop() ?? -1)
             assert h.asks("{\"type\":\"locked\"}")?.contains("locked") && h.server.spare.left() == SPARES
+            // Also when the last count, still good, says that there are plenty.
+            scoot.sys.close(greedy.pop() ?? -1)
+            h.server.gauge.used = .Some(10)
+            h.server.gauge.stale = std.u64.MAX
+            assert h.asks("{\"type\":\"locked\"}")?.contains("locked") && h.server.spare.left() == SPARES
+            h.server.gauge = scoot.gauge.Gauge.new(limit)
             assert h.server.world.clients.len() == 65 && h.server.world.clients[64].locker
             let m = scoot.sys.Message.new()
             let s = script()

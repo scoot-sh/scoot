@@ -91,6 +91,7 @@ pub fn Logind.mind(mut l: Logind, mut s: scoot.server.Server) needs { scoot.serv
     if l.link.finish() { l.lost(now) }
     let all = l.link.sources()
     for i in 0..3 { s.ears[i] = (all[i].0, all[i].1) }
+    s.ears_stamp = l.link.dials
     s.alarm = l.sleep.wakes()
     // A locker that ends says so to nobody, and there is no time to lose.
     if s.alarm is .Some(at) && s.locker_starts() { s.alarm = .Some(std.num.min(at, now + 50_000_000)) }
