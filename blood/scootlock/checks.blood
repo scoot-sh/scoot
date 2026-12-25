@@ -6,12 +6,12 @@ namespace scootlock.checks
 /// Where PAM looks for a service, the first that has it.
 pub const PAM: [str; 3] = ["/etc/pam.d", "/usr/lib/pam.d", "/usr/etc/pam.d"]
 /// A checker that needs longer to say that it is ready is of no use.
-const READY_MS: i32 = 3000
+pub const READY_MS: i32 = 3000
 
 /// Says what is wrong as one line, or that nothing is. A second line warns of what
 /// it can do without.
-pub fn run(options: scootlock.cli.Options, checker: [str], pam: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
-    let why = fault(checker, pam)
+pub fn run(options: scootlock.cli.Options, checker: [str], pam: [str], ms: i32) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
+    let why = fault(checker, pam, ms)
     std.sys.Stdio.write_out(words(why, if why.is_empty() { silent(options.font) } else { "" })) ?? ()
     if why.is_empty() { scootlock.lock.UNLOCKED } else { scootlock.lock.NOT_LOCKED }
 }
@@ -22,13 +22,13 @@ fn words(why: str, silent: str) -> str {
 }
 
 /// What would keep it from locking, or from opening again; or "".
-fn fault(checker: [str], pam: [str]) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
+fn fault(checker: [str], pam: [str], ms: i32) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
     try { let _ = secret.person.Person.find()? } catch { secret.person.Nobody { why } => return why }
     if !serves(pam) { return "PAM has no service `scootlock` (/etc/pam.d/scootlock; on NixOS security.pam.services.scootlock = {}), so no password would be accepted" }
     let judge = scootlock.checker.Checker.new(checker)
     let why = judge.start()
     if !why.is_empty() { return "cannot start the password checker: ${why}" }
-    let well = judge.answers(READY_MS)
+    let well = judge.answers(ms)
     judge.stop()
     if well { "" } else { "the password checker does not work" }
 }

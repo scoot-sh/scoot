@@ -129,7 +129,10 @@ measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
   `bench/lock-check`, now 0.05 s. A package without tests named to
   `blood test` costs the same.
 - **Cut a long test in parts** that stand in for it exactly. Tests of one package
-  run side by side, one test does not.
+  run side by side, one test does not. Blood's own limit is 30 s, and a test of 14 s took 45 s
+  while others used the machine.
+- **Begin a clock before what it measures.** "At least 60 ms" fails when the machine stops between the start of the
+  wait and the first look at the clock.
 
 ## Why seven groups
 
@@ -147,7 +150,8 @@ run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, whe
 
 ## Tests that need real time or a real program
 
-Look here first when a test fails on a slow machine and passes on yours.
+Look here first when a test fails on a slow machine and passes on yours. `scripts/blood-test` gives each test 120 s, or
+what `--timeout` says. `blood test` by itself gives 30 s, and so does `bench/plants`, which then says "timed out".
 
 | Test file | What it waits for | Its limit |
 |---|---|---|
@@ -158,9 +162,11 @@ Look here first when a test fails on a slow machine and passes on yours.
 | `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
 | `scoot/rules` | that a bad pattern ends | 30 s |
 | `scoot-ipc/client` | silence, 60 and 100 ms | 60 s |
-| `scootbar/exec`, `network_join` | a script | 10 s, 60 s |
+| `scootbar/exec`, `network_join` | a script | 60 s |
 | `scootlock/checker` | a script as the checker | 60 s |
-| `scootlock/checks` | the same, by the locker's own limit | 3 s |
+| `scootlock/checks` | the same. The locker itself gives it 3 s | 60 s |
+| `scoot-greet/powers` | a command that ends | 60 s |
+| `scoot-dbus/link` | silence, 60 ms; a timer; an answer that is there | 60 s |
 | `scootlaunch/feed` | silence, 50 ms | 20 s |
 | `scootkit/proc`, `wire`, `program`, `host` | a script, a socket | 60 s, or its end |
 

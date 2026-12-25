@@ -90,7 +90,9 @@ test "a child gets this process's environment, less what is left out and with wh
             assert d.out == -1
             if !apart { assert d.over(true) == .Some(0) && d.over(true) is .None && d.ended == -1 }
             let found = ""
-            for _ in 0..400 {
+            // Nothing tells when one that is on its own is done.
+            let end = std.sys.Clock.now() + 60_000_000_000
+            while std.sys.Clock.now() < end {
                 found = std.sys.Fs.read_text(note) ?? ""
                 if found != "" { break }
                 std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })
