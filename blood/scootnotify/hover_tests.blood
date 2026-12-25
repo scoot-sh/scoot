@@ -43,7 +43,7 @@ priv fn Rig.pass(mut r: Rig, ms: u64) needs { std.sys.Host, std.os.Libc, scootki
     }
 }
 
-priv fn Rig.post(mut r: Rig, many: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scootui.shell.Lost } {
+priv fn Rig.letters(mut r: Rig, many: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scootui.shell.Lost } {
     for i in 0..many { r.talk.s.post(Arrival { note: Note { app: "mail", summary: "Letter ${i}", body: "Words" }, expire: TIME }, mut r.talk.c, r.now()) }
     r.pass(496)?
 }
@@ -89,7 +89,7 @@ priv fn try_all(what: Trial) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys
 }
 
 priv fn Rig.held(mut r: Rig, x: Case, far: bool) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost } {
-    r.post(3)?
+    r.letters(3)?
     let id = r.surface()
     r.hand_to(r.card(x.bottom, false))
     r.pass(496)?
@@ -122,7 +122,7 @@ priv fn Rig.held(mut r: Rig, x: Case, far: bool) -> str needs { std.sys.Host, st
 
 priv fn Rig.looks(mut r: Rig, x: Case) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost } {
     if x.deck { return "" }
-    r.post(3)?
+    r.letters(3)?
     r.hand_to(r.card(x.bottom, true))
     r.pass(96)?
     r.dismiss_there()
@@ -138,30 +138,30 @@ priv fn Rig.looks(mut r: Rig, x: Case) -> str needs { std.sys.Host, std.os.Libc,
 }
 
 priv fn Rig.rests(mut r: Rig, x: Case) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost } {
-    r.post(1)?
+    r.letters(1)?
     let at = r.card(x.bottom, false)
     let low = r.c.faces[r.c.face("scootnotify") ?? 0].height
     r.c.point(r.surface(), at.0, at.1)
-    r.post(2)?
+    r.letters(2)?
     if r.screen.holds() || r.screen.over() is .Some(_) { return "it takes a pointer at rest for a hand" }
     if x.deck && r.screen.scene.stack.cards.len() != 1 { return "the deck fans out" }
     // In a deck each has its time once it is seen.
     r.pass(4800)?
     if r.cards() != 0 { return "${r.cards()} cards stay for good" }
-    r.post(1)?
+    r.letters(1)?
     r.c.point(r.surface(), at.0, at.1)
     r.dismiss_there()
     r.pass(200)?
     if r.cards() != 0 || r.screen.holds() { return "the press did not land" }
     // A hand on a high stack that goes at once: the next has nothing of it.
-    r.post(3)?
+    r.letters(3)?
     r.hand_to(r.card(x.bottom, false))
     r.pass(496)?
     r.c.button(MIDDLE, true)
     r.c.button(MIDDLE, false)
     r.pass(1504)?
     if r.surface() != 0 || r.screen.holds() { return "a hand is left on nothing" }
-    r.post(1)?
+    r.letters(1)?
     if r.c.faces[r.c.face("scootnotify") ?? 0].height != low { return "the height of the stack before is kept" }
     ""
 }
