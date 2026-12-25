@@ -407,6 +407,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwpLinuxBufferParamsV1 => w.params_request(c, id, s, scoot.zwp_linux_buffer_params_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwpLinuxDmabufFeedbackV1 => {
             let _ = scoot.zwp_linux_dmabuf_feedback_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?
+            w.clients[c].asks.retain { x => x.0 != id }
             w.retire(c, id)
         }
         .WpLinuxDrmSyncobjManagerV1 => match scoot.wp_linux_drm_syncobj_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? {

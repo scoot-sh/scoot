@@ -29,7 +29,7 @@ fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
     let .Some(n) = s.nested.take() else { return }
     let size = n.window.turn()
     if n.is_refused() {
-        std.sys.Stdio.eprintln("scoot: the host refused a buffer; frames go through memory from now on")
+        copies("the host refused a buffer")
         if s.gpu.take() is .Some(g) { n.leave_gpu(mut g); g.screens.clear(); s.gpu = .Some(g) }
         if size is .None { size = .Some((n.window.width, n.window.height)) }
     }
@@ -51,14 +51,16 @@ fn Server.fit(mut s: Server) needs { Machine, std.Unsafe } {
     s.nested = .Some(n)
 }
 
+priv fn copies(why: str) needs { std.sys.Env, std.sys.Stdio } { scoot.log.warn("nested: presenting to the host by read-back into wl_shm from now on, for the rest of the session reason=${why}") }
+
 /// Buffers of the GPU's, if there is one and the host takes them.
 priv fn Server.build_straight(mut s: Server, mut n: scoot.nested.Nested, width: i64, height: i64) -> bool needs { Machine, std.Unsafe } fails { scootkit.wire.Lost } {
     let .Some(g) = s.gpu.take() else { return false }
     let had = n.is_straight()
     let lost = ""
     let whole = try { n.build_straight(width, height, mut g)? } catch { scootkit.wire.Lost { why } => { lost = why; false } }
-    if had && !whole { n.leave_gpu(mut g); std.sys.Stdio.eprintln("scoot: the GPU makes no buffers of ${width} by ${height}; frames go through memory from now on") }
-    if whole && !had { std.sys.Stdio.eprintln("scoot: the host is handed buffers that the GPU draws") }
+    if had && !whole { n.leave_gpu(mut g); copies("the GPU makes no buffers of ${width} by ${height}") }
+    if whole && !had { scoot.log.info("nested: presenting to the host by dma-buf (no read-back)") }
     g.screens.clear()
     if whole { g.screens.push(s.world.outputs[0].id) }
     s.gpu = .Some(g)
@@ -127,6 +129,7 @@ fn Server.lose_gpu(mut s: Server, move g: scoot.glass.Gpu, why: str) needs { Mac
 
 /// The GPU draws no more; the screens go on from memory.
 fn Server.let_gpu_go(mut s: Server, move g: scoot.glass.Gpu) needs { Machine } {
+    for i in 0..s.world.outputs.len() { s.world.unsteer_all(s.world.outputs[i].id) }
     if s.tty.take() is .Some(t) { t.unpave(); t.tidy(mut g, mut s.world); s.tty = .Some(t) }
     if s.nested.take() is .Some(n) {
         if n.is_straight() {

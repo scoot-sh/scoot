@@ -61,10 +61,10 @@ kept = [int(n) for n in re.findall('matrices kept: (\\d+)', said)]; check('of th
 both, _ = night(BLOOD, '1'); heard = [l for n, x in both if isinstance(x, list) for l in x]
 check('a table and a matrix: never both', 'table' in heard and not any(l.startswith('matrix ') and l != 'matrix none' for l in heard) and not any(n == 'WRONG' for n, _ in both), str([x for n, x in both if n == 'WRONG'] or ''))
 for how in ('gpu', 'cpu'):
-    for k in range(8):
+    for k in range(9):  # The last time whatever is tried.
         w = stage(BLOOD, None, how); wrong = ''
         try:
-            by = s.Shm(w); s.ready(w, [], by, 'drawn'); w.tell_seat('away'); w.until('it does not let go', lambda: w.tell_seat('acked') == 'yes'); w.no.map[:512] = bytes(512); w.no.n = 0; w.no.add(s.v.CHANGE, [22, 95, 16, 13][k % 4], 1 + k // 4, k // 4 if k > 3 else 0); w.tell_seat('back'); time.sleep(0.4); s.right(w, [], by, 'drawn')
+            by = s.Shm(w); s.ready(w, [], by, 'drawn'); w.tell_seat('away'); w.until('it does not let go', lambda: w.tell_seat('acked') == 'yes'); w.no.map[:512] = bytes(512); w.no.n = 0; w.no.add(s.v.CHANGE, [22, 95, 16, 13][k % 4], [1, 2, 1 << 20][k // 4], [0, 1, 0][k // 4]); w.tell_seat('back'); time.sleep(0.4); s.right(w, [], by, 'drawn')
         except (s.Wrong, OSError, ValueError, RuntimeError) as e: wrong = repr(e)
         code, said = w.ends(); check(f'{how}, setting it is refused {k}', not wrong and code == 0, wrong)
         if wrong: print(said[-900:])

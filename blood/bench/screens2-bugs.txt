@@ -212,3 +212,25 @@ box.covers(have) || box.area() > have.area()
 ====
 true
 >>>>
+<<<< trial.blood
+        if now >= until { return false }
+====
+>>>>
+<<<< steer.blood
+    if key != but && w.mark_of(key) != before { w.tell_layouts(old.spot, key) }
+====
+>>>>
+<<<< dmabuf.blood
+to, scoot.zwp_linux_dmabuf_feedback_v1.TRANCHE_FLAGS_SCANOUT)
+====
+to, 0)
+>>>>
+<<<< main.blood
+if request is .Gpu && what != .Tty {
+====
+if request is .Gpu {
+>>>>
+<<<< lane.blood
+if whole is .Some(_) { w.unsteer(output, .Above); l.likely = 0; return }
+====
+>>>>

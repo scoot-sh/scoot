@@ -159,6 +159,8 @@ pub struct Client {
     pub buffers: Vec<Buffer> = []
     pub images: Vec<Image> = []
     pub params: Vec<Params> = []
+    /// Who asked which layouts suit a surface, and the surface.
+    pub asks: Vec<(u32, u32)> = []
     /// Descriptors of its pools and planes that we keep, and those of planes
     /// without a buffer.
     pub kept: u32 = 0
@@ -308,6 +310,9 @@ pub struct World {
     pub ramps: Vec<Ramp> = []
     /// Outputs whose colors are nobody's any more.
     pub plain: Vec<u64> = []
+    /// Windows that a screen could read as they are.
+    pub steers: Vec<Steer> = []
+    pub last_steer: u64 = 0
     /// Counts changes of the outputs, for who manages them.
     pub arrangements: u32 = 1
     /// Surfaces that wait for a frame.

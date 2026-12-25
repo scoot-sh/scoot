@@ -25,7 +25,7 @@ look() { # What the first that notices says.
     # Of the caches only the packages stay, and the key they are signed with.
     rm -rf "$HOME" "$BLOOD_DB"/k2* "$BLOOD_DB"/test-runs; mkdir -p "$HOME/.cache/blood"; cp -r "$real/.cache/blood/pkgs" "$real/.cache/blood/plan.key" "$HOME/.cache/blood/"; cd "$work/scoot" || exit 1
     said=$(blood build . --dev -o "$work/scoot.out" 2>&1) || { echo "DOES NOT BUILD: $( (grep -m1 rejected <<< "$said" || tail -2 <<< "$said") | cut -c1-250)"; return; }
-    ! on tests || said=$(timeout 300 blood test . -k scoot.feed -k scoot.route -k scoot.planes -k scoot.monitor -k scoot.offer -k scoot.nested -k scoot.tty -k scoot.glass --timeout 60 2>&1)
+    ! on tests || said=$(timeout 300 blood test . --timeout 60 2>&1)
     ! on tests || ! fails "a test" "$said" || return
     ! on pictures || said=$(unset CARD; timeout 100 bash "$here/no-card.sh" blood test . -k "scoot.world.the GPU" -k scoot.world.what --timeout 60 2>&1)
     ! on pictures || ! fails "a picture's test" "$said" || return
@@ -36,6 +36,8 @@ look() { # What the first that notices says.
         echo "NOT NOTICED"; return
     fi
     ! on hosts || said=$(timeout 200 python3 "$here/nested-host.py" - "$work/scoot.out" 2>&1) || { echo "noticed by a host: $(first_wrong "$said")"; return; }
+    ! on hosts || said=$(timeout 100 python3 "$here/gpu-absent.py" - "$work/scoot.out" "no libEGL" "as it is" 2>&1) || { echo "noticed without a GPU: $(first_wrong "$said")"; return; }
+    ! on hosts || said=$(timeout 100 python3 "$here/vkms-steer.py" "${RS:--}" "$work/scoot.out" 2>&1) || { echo "noticed by what windows are told: $(first_wrong "$said")"; return; }
     ! on colors || said=$(timeout 200 python3 "$here/vkms-colors.py" "$work/scoot.out" 2>&1) || { echo "noticed by the colors: $(first_wrong "$said")"; return; }
     ! on scenes || said=$(ONLY="blood cpu,blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" full steps 2>&1) || { echo "noticed by a scene: $(first_wrong "$said")"; return; }
     ! on refusals || said=$(CASE=none timeout 200 python3 "$here/vkms-screens.py" - "$work/scoot.out" refusals 2>&1) || { echo "noticed when refused: $(first_wrong "$said")"; return; }
