@@ -365,3 +365,19 @@ m.control.put_u64_le(0, 20)
 16 + n / 2 * 8
 >>>>
 
+<<<< scootbar/pops.blood
+    if !same { x.now.look += 1 }
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+    p.all[i].now.look += 1
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+ || sheet.rows[k].face != x.sheet.rows[k].face
+====
+>>>>
