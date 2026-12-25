@@ -121,7 +121,7 @@ fn Painter.redraw_all(mut p: Painter, mut w: scoot.world.World, r: scoot.world.R
     for piece in p.plan.pieces {
         if (piece.alpha || piece.is_worn()) && piece.seen.both(r).area() * 2 > r.area() { through = true }
         // One on its side is read so many rows at a time.
-        if piece.transform % 2 == 1 { rows = std.num.max(rows, 4 * BAND) }
+        if piece.transform % 2 == 1 { rows = std.num.max(rows, 2 * BAND) }
     }
     if !through || r.height() <= rows { p.redraw(mut w, r); return }
     p.piling = true
@@ -380,7 +380,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
 
 /// Rows of a buffer that lies on its side made upright at once: each of its own rows
 /// is a column of them.
-priv const BAND: i64 = 32
+priv const BAND: i64 = 128
 
 /// Has row `y` of the picture, upright and `w` by `h`, `line` bytes from column
 /// `first` on, in `p.row` or, for one on its side, in `p.band` at the place it says.
@@ -408,7 +408,7 @@ priv fn Painter.read_row(mut p: Painter, map: scoot.sys.Map, piece: scoot.world.
     let pitch = (line + 7) / 8 * 8
     if p.band_at != top {
         if p.band.len() < pitch * BAND.to_u64() { p.band.resize_u8(pitch * BAND.to_u64(), 0) }
-        let (one, two): ([u8; 128], [u8; 128]) = ([0; 128], [0; 128])
+        let (one, two): ([u8; 512], [u8; 512]) = ([0; 512], [0; 512])
         let bytes = (rows * 4).to_u64()
         // From one column to the next is a row of the buffer, down or up.
         let from = begin + a.1 * piece.stride + std.num.min(a.0, b.0) * 4
