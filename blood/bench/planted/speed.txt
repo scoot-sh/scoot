@@ -183,9 +183,9 @@ reduce_max(under) > 0xff00_0000
 >>>>
 
 <<<< scootlaunch/files.blood  # load-too-long
-if n == bytes.len() { why = "larger
+if n > MAX_FILE { why = "larger
 ====
-if n > bytes.len() { why = "larger
+if n > MAX_FILE + 1 { why = "larger
 >>>>
 
 <<<< scootlaunch/files.blood  # kept-try-exec
@@ -245,7 +245,7 @@ let _ = r.same(k.old, path)
 >>>>
 
 <<<< scootlaunch/kept.blood  # kept-lost
-            k.new.push_bytes(k.old[at..end])
+    k.new.push_bytes(k.old[k.from..k.to])
 
 ====
 >>>>
