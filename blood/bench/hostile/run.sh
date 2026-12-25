@@ -5,10 +5,10 @@
 # the nightly run and takes about a quarter of an hour.
 #
 #   TEXT          only the cases with it in their name (svg: at its start); more with ","
-#   SEED          of the two that try at random (printed; else drawn)
-#   SECONDS_EACH  how long each of those runs (wild 100, svgfuzz 60)
+#   SEED          of the three that try at random (printed; else drawn)
+#   SECONDS_EACH  how long each of those runs (wild 100, the others 60)
 #   KEEP          where they keep what fails (/tmp/hostile-kept)
-#   ICONS         folders of real icons for svgfuzz
+#   ICONS, FONTS  folders of real ones for svgfuzz and fontfuzz
 #
 # Run it inside `nix develop .#blood-ci`. The two probes are built if BIN has none.
 set -u
@@ -18,7 +18,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 export PYTHONDONTWRITEBYTECODE=1 SEED=${SEED:-$((RANDOM * 32768 + RANDOM))} TMPDIR=/tmp
 # A session of the caller's is not to be touched.
 unset WAYLAND_DISPLAY DISPLAY SCOOT_SOCKET DBUS_SESSION_BUS_ADDRESS
-all=(wire control wild bus look font picture entry svg svgfuzz)
+all=(wire control wild bus look font fontfuzz picture entry svg svgfuzz)
 [ $# -gt 0 ] || set -- "${all[@]}"
 
 missing=0
@@ -31,7 +31,7 @@ for part; do
     wire | control | wild) need scoot ;;
     bus) need scoot scootnotify scootbar; tool dbus-daemon; [ -f "${SCOOT_TEST_FONTS:-}/dejavu/DejaVuSans.ttf" ] || { echo "SCOOT_TEST_FONTS is not set" >&2; missing=1; } ;;
     look) need scootctl scootbg ;;
-    font | picture | entry) probes+=(hostile-probe:bench/hostile/probe) ;;
+    font | fontfuzz | picture | entry) probes+=(hostile-probe:bench/hostile/probe) ;;
     svg | svgfuzz) probes+=(svg-probe:bench/svg-probe); type -P time >/dev/null || { echo "the program time is not on PATH" >&2; missing=1; } ;;
     *) echo "no part ${part%%:*}: there are ${all[*]}" >&2; missing=1 ;;
     esac
@@ -68,6 +68,7 @@ for p; do
     bus) part bus 600 busbomb "$bin/scoot" "$bin/scootnotify" "$bin/scootbar" ;;
     look) part look 600 lookbomb "$bin/scootctl" "$here/../../../looks" ;;
     font) part font 300 fontbomb "$bin/hostile-probe" ;;
+    fontfuzz) part fontfuzz $((${SECONDS_EACH:-60} + 100)) fontfuzz "$bin/hostile-probe" ;;
     picture) part picture 600 picbomb "$bin/hostile-probe" ;;
     entry) part entry 60 entrybomb "$bin/hostile-probe" ;;
     svg) part svg 900 ../svg-hostile "$room" "$bin/svg-probe" 16,48,256 "$only" ;;

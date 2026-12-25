@@ -21,7 +21,7 @@ or no test ran.
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
 
-CI runs all of these at night or before, but not `hostile/run.sh` yet (`PACKAGE.md`, "CI"). By hand, `walks.sh` and `hostile/run.sh` take minutes:
+CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh` and `hostile/run.sh` take minutes:
 
     blood/bench/walks.sh
     blood/bench/hostile/run.sh BIN                     # everything

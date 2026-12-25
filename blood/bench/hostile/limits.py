@@ -11,6 +11,10 @@ SEED = int(os.environ.get('SEED') or 1)
 counts = {'ok': 0, 'BAD': 0}
 
 
+# Who is stopped cleans up too.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+
+
 class Slow(str):
     """A fault that a busy machine may have made."""
 

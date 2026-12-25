@@ -45,7 +45,7 @@ def read(name, way):
     data = CASES[name](); f = HERE + '/font.ttf'
     with open(f, 'wb') as out: out.write(data)
     r = limits.Ran([sys.argv[1], way, f]); faults = r.faults(1, 300, (0,))
-    if name == 'plain' and ', ink 0' in r.said: faults.append('no letter was drawn')
+    if name == 'plain' and ', ink 0,' in r.said: faults.append('no letter was drawn')
     return faults, f'{len(data)} bytes, {r}'
 for name in CASES:
     for way in ('lean', 'whole'): limits.case(f'{name} ({way})', lambda: read(name, way))
