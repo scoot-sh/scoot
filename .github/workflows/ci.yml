@@ -4410,13 +4410,16 @@ jobs:
       - uses: actions/checkout@v7
 
       # What takes seconds and is the same on every machine: names of scripts
-      # and pages that are gone, planted bugs whose text is gone, and the tests
-      # of blood/'s own tools.
+      # and pages that are gone, planted bugs whose text is gone, arithmetic
+      # that a number from outside could make trap, and the tests of blood/'s
+      # own tools.
       - name: Names, planted bugs and tools
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         run: |
           python3 blood/bench/names.py
           python3 blood/bench/plants --check
+          python3 blood/bench/numbers.py
+          bash blood/bench/numbers-test.sh
           python3 scripts/test_update_blood.py
           blood/bench/version.sh
           bash blood/bench/order-test.sh

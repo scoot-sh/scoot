@@ -145,10 +145,10 @@ confines it keeps it under a panel or menu until a hand moves. `bench/rest-cost.
 
 ### Numbers from clients
 
-**Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
+**Every signed whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
 `scoot-protocols` makes, so no handler can forget it. Two of those multiplied, times any scale, fit in 64 bits, and a few added
-fit in 32; a test works out the largest of each. Fixed-point numbers and sizes of shared memory come as they were sent, since
-their products have room. The control socket's places and sizes have the same bound, and X size hints X's own.
+fit in 32; a test works out the largest of each. All others come as they were sent, any 32 bits: unsigned ones (keys, serials,
+layer and buffer sizes, axes), fixed-point ones and sizes of shared memory. Make those 64 bits wide before you add or multiply. The control socket's places and sizes have the same bound, and X size hints X's own.
 
 **What a commit brings is judged together**, before any of it counts: a source that is not in the buffer refuses the whole
 commit. If its viewport is gone there is nobody to blame, and the surface is not drawn.
@@ -157,6 +157,13 @@ commit. If its viewport is gone there is nobody to blame, and the surface is not
 client: even a function that C calls ends the process. So a trap must not be reached. `model_tests` has clients that mostly
 send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
 prints a seed; `bench/plants hostile` plants the bugs.
+
+**`bench/numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
+unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a
+number that nothing compared, and rows of a part that may be empty. What holds all the same says so in a mark, `// Bounded: why`,
+on its line or above its function; a mark that is for nothing is refused too. It is no proof. Of the 84 functions in which the
+compiler (`blood build --emit ir`, then `clang -O3`) keeps a check of narrow sums, shifts or divisions it knows 79. Sums in 64
+bits it does not ask about: with 2^28 as the largest factor they have room, and they were read one by one.
 
 ## Adding something
 

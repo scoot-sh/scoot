@@ -326,6 +326,7 @@ pub struct Edit {
 /// there are only the counts and the caret: what came stands before it, what
 /// went stood after it. All of a selected text replaced by as many characters
 /// says nothing.
+/// Bounded: head and tail do not overlap, so they are no more than either text.
 pub fn edit(old: Text, new: Text) -> Edit {
     let (was, is_) = (old.chars, new.chars)
     if old.kind != new.kind { return Edit { gone: was, came: is_ } }
@@ -371,6 +372,7 @@ priv fn place(d: [u8], n: u32) -> u64 {
 }
 
 /// Characters `from..from + n`, as far as there are, into `out`.
+/// Bounded: `start` is at most `chars`.
 pub fn Text.push(t: Text, mut out: Vec<u8>, from: u32, n: u32) {
     let start = std.num.min(from, t.chars)
     let many = std.num.min(n, t.chars - start)

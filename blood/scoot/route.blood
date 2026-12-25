@@ -78,6 +78,7 @@ pub fn Route.close(mut r: Route) { r.kind = r.kinds }
 
 /// The screen would not have `g`. True when the same frame can be tried in
 /// another way at once.
+/// Bounded: only what the GPU drew is refused, and `kind` is below `kinds` then.
 pub fn Route.refuse(mut r: Route, g: Give, code: i32) -> bool {
     if !is_about_the_picture(code) { return false }
     match g {

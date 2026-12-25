@@ -166,6 +166,7 @@ fn World.pane_allows(mut w: World, c: u32, s: u32) {
 priv fn next_buffer(x: Surface) -> Option<u32> { x.pending.buffer }
 
 /// The size it has once its commit counts and it shows `b`.
+/// Bounded: a scale below 1 is refused when it is asked for.
 priv fn coming(x: Surface, b: Buffer) -> Extent {
     let given = x.pending.size ?? x.size
     if given is .Some(e) { return e }
@@ -192,6 +193,7 @@ fn World.stack_panes(mut w: World) {
 /// Who has the keyboard then: the one that has it, until lock surfaces or
 /// lights come or go; then the one where the pointer is, else the first. One
 /// on an output that is off only when none is on.
+/// Bounded: 1 to 7.
 fn World.pane_owner(w: World) -> Spot {
     let here = w.outputs[w.here()].id
     let (best, rank): (Spot, u32) = (Spot {}, 0)
