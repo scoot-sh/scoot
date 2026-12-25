@@ -24,7 +24,7 @@ Run tests from inside a package, such as `scootbar/`:
     blood test . --timeout 20
     blood build scootbar.main --release -o /tmp/scootbar
 
-`PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the
+`DISTRO.md` has the packages for Debian, Ubuntu, Fedora and Arch. `PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the
 login test in a machine of its own, and the CI job.
 
 After changing a package's dependencies, run `blood pkg lock` in this folder.

@@ -19,8 +19,8 @@ Rust places are under `crates/`, Blood's under `blood/`.
 | Compositor | 0 | 0 |
 | Bar | 0 | 0 |
 | Launcher, notifications, lock, login, `scoot look` | 0 | 0 |
-| Packaging and checks | 0 | 2 |
-| **Together (2 rows)** | **0** | **2** |
+| Packaging and checks | 0 | 1 |
+| **Together (1 row)** | **0** | **1** |
 
 What is there by name but does otherwise: `PARITY.md`. Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -57,12 +57,12 @@ with the real thing (from notes): Orca, xdg-desktop-portal, any real GPU driver.
 ## Packaging and checks
 
 Nix packages, the switch in the modules, the version and the CI job are there: `PACKAGE.md`.
+So are packages for Debian, Ubuntu, Fedora and Arch, for arm64 and x86-64: `DISTRO.md`.
 Rust itself has no shell completions and no man pages.
 
 | # | What is missing | Rust | Blood place | Size | What waits for it |
 |---|---|---|---|---|---|
-| P5 | Debian, Fedora and Arch packages. A build must happen on the oldest system it is for: Nix's asks for glibc 2.38 | `packaging/deb/build-deb.sh`, `packaging/rpm/scoot.spec`, `packaging/arch/` | same | M | everyone without Nix |
-| P7 | x86-64 was evaluated, never built or run, and the login test (`nix/blood-vm-test.nix`) runs by hand, in no CI job | `.github/workflows/ci.yml` (`greeter_vm`) | same | S | a machine with KVM |
+| P7 | x86-64 ran only under qemu-user (`DISTRO.md`), never on a real machine. The login test (`nix/blood-vm-test.nix`) runs by hand, and nothing builds the distributions' packages: both in no CI job | `.github/workflows/ci.yml` (`greeter_vm`), `deb.yml`, `rpm.yml`, `arch.yml` | same | S | a real x86-64 machine with KVM |
 
 ## Crates
 
