@@ -41,7 +41,6 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
 | M17 | `scoot msg binds` lacks the terminal switches of `--tty`, and nothing warns of a binding on the same keys | `scoot/src/compositor/binds.rs:40` | `scoot/bind.blood:212` | S |
-| M23 | `subscribe` never gets the line `dropped`, in the bar and the notification daemon, and the clients do not know it | `scootbar/src/control/client.rs:272` | `scootbar/msg.blood:200` | S |
 | M24 | `scootnotify`: 12 connections, not 16, and no end after 30 s for who stops reading | `scootui/src/control/mod.rs:86` | `scootkit/control.blood:11` | S |
 | M25 | `scootlaunch --looks-msg state` says `keyboard: true` before the panel has the keyboard: an agent may type too early | `scootlaunch/src/looks/view.rs:66` | `scootui/asks.blood:220` | S |
 | M26 | No limit of 65,536 pixels a side when a wallpaper is scaled; too little memory is told as "drawing it ended early", and `draw_failed` stays false | `scootbg/src/image/scale.rs:48` | `scootbg/scale.blood:55` | S |
@@ -234,7 +233,7 @@ variables, 43 D-Bus and app names. All are there.
 | cli: The config file | config_parse.blood `parse`, `tree`; config_modules.blood `Config.set` | scootbar/config_tests.blood "every key lands where it should"; scootbar/config_tests.blood "a bad file names its key"; bench/parity.py |
 | cli: `--check`: validate without running | reload.blood `check`, `beginning` | bench/bar-words.pl (config, flags and exit status only; `bench/wire-tap.py` bare (that the modules are started, and what they say)) |
 | cli: `scootbar msg` | msg.blood `request`, `talk`; request.blood `read`; answers.blood `Bar.answer` | scootbar/msg.blood "the words become the protocol's line"; scootbar/request_tests.blood "each request is read for what it is"; bench/bar-words.pl |
-| cli: The agent interface | report.blood `Bar.query`, `Bar.write_layout`, `Bar.tell`; answers.blood `Bar.invoke`, `Bar.subscribe` | bench/parity.sh; bench/windows.sh; bench/bus-modules.py; none for the exit on a `dropped` line (missing, above) |
+| cli: The agent interface | report.blood `Bar.query`, `Bar.write_layout`, `Bar.tell`; answers.blood `Bar.invoke`, `Bar.subscribe` | bench/parity.sh; bench/windows.sh; bench/bus-modules.py; bench/wire-tap.py told, dropped; scootkit/control.blood "where all are subscribed the oldest goes, and is told" |
 | cli: Edge cases | bar.blood `run`, `connect`; surfaces.blood `Bar.size`; scootkit/control.blood, scootkit/claim.blood | scootkit/control.blood "a claimed socket answers, refuses a second daemon, and is gone after"; scootkit/claim_tests.blood "three programs in any order: never two, never one out of reach, nobody's socket taken"; bench/ends.sh; none for margins wider than the output |
 | cli: Exit status | main.blood `main`, `ended` | bench/bar-words.pl; bench/ends.sh; bench/wire-tap.py bare ("no usable font (with a module placed)") |
 | configure: The built-in default | default.blood `built_in` | scootbar/config_tests.blood "an empty file is the plain bar, not the built-in one"; scootbar/worn_tests.blood "the built-in bar is a file like any other" |
@@ -312,7 +311,7 @@ variables, 43 D-Bus and app names. All are there.
 | scootnotify/cli.md: The control socket | scootkit/control.blood Server.accept, subscribe, publish (12 connections, no 30 s limit: differs) | `scootkit/control.blood`: "a full house drops its oldest client that is not subscribed" (checks Blood's own number); refusal of a 5th subscriber and the 30 s: none |
 | scootnotify/cli.md: The JSON view | scootnotify/say.blood say_card | `bench/notify.sh`; `scootnotify/service_tests.blood`: "subscribers hear of what they asked for, in words that parse" |
 | scootnotify/cli.md: History entries | scootnotify/say.blood say_entry; client.blood entry_lines | `bench/notify.sh` |
-| scootnotify/cli.md: Troubleshooting | as the sections above; the `dropped` line is never sent | `bench/notify.sh`; dropped subscriber: none |
+| scootnotify/cli.md: Troubleshooting | as the sections above | `bench/notify.sh`; `bench/wire-tap.py` told |
 | scootnotify/configure.md: Placement | scootnotify/screen.blood Screen.output, Screen.margins; config.blood Config.set | `bench/notify-look.sh`; `output` that is gone and its warning: none |
 | scootnotify/configure.md: Timeouts and urgency | scootnotify/desk.blood Limits.stay, Desk.pause, Desk.expire; screen.blood Screen.watch, Screen.holds | `scootnotify/desk_tests.blood`: "a card stays as long as it asks, within limits, and closes in the order of time"; "time that stands still is not lost"; idle and lock feeding the pause: none |
 | scootnotify/configure.md: Limits | scootnotify/desk.blood Desk.allow, Desk.make_room | `scootnotify/desk_tests.blood`: "a sender in a hurry is slowed down, and only that one"; "the oldest makes way, a critical one only among its like" |
