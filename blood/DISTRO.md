@@ -31,7 +31,7 @@ Units, D-Bus files, session entry and login files are those of `packaging/` and 
 
 ## Proven
 
-In a clean system each (rootless containers), `bench/distro.sh` installs all nine, checks every
+In a clean system each (rootless containers), `bench/distro.sh` installs the lock by itself, then all nine, checks every
 dependency's name, every `--version`, units, examples and login files, then starts a desktop as an
 ordinary user: `scoot --headless` with foot and the bar, typing by `scoot msg`, an X program, the wallpaper,
 the launcher, and the lock with that system's own PAM (a wrong password refused, the right one
@@ -40,23 +40,23 @@ the seat. The Rust name cannot be installed beside it. Nothing is left after rem
 
 | System | glibc | arm64 | x86-64, under qemu |
 |---|---|---|---|
-| Debian 12 | 2.36 | 75 of 75 checks | 75 of 75 |
-| Ubuntu 24.04 | 2.39 | 75 of 75 | not run |
-| Debian 13 | 2.41 | 75 of 75 | not run |
-| Fedora 43 | 2.42 | 75 of 75 | not run |
-| Arch | 2.44 | no such image | 74 of 74 |
+| Debian 12 | 2.36 | 78 of 78 checks | 78 of 78 |
+| Ubuntu 24.04 | 2.39 | 78 of 78 | not run |
+| Debian 13 | 2.41 | 78 of 78 | not run |
+| Fedora 43 | 2.42 | 78 of 78 | not run |
+| Arch | 2.44 | no such image | 77 of 77 |
 
-All on dd82d36f9. The pictures of the desktop, the launcher and the lock were looked at for all six.
+All on 928f0c9a9 with the dead keys' table added. One run of Debian 12 for x86-64 ended after 60 s with an error of podman that was not kept; two more passed. The pictures of the desktop, the launcher and the lock were looked at for all six.
 
 **The tests as x86-64 programs**, compiled by the x86-64 Blood compiler, all of it under qemu-user in Debian 13
-(`bench/distro-tests.sh`): 1548 of 1566 pass. The 18 others say nothing about our programs:
+(`bench/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
 
 - 4 of `scoot` need `/dev/udmabuf`, which a container does not have. They fail on arm64 in a container too.
 - 14 (5 in `scoot`, 5 in `scootkit`, 3 in `scootbar`, 1 in `scootlock`) meet the emulator. Each cause was shown by a
   small program: `posix_spawn` of a program that does not exist reports success, and returns before the child has
   its process group; `/proc/self/maps` opens as a memfd; `/proc/PID/stat` has 0 for the session.
 
-**Planted bugs**: 28 of 28 caught (`bench/distro-plants.py`): a dependency left out, a wrong loader,
+**Planted bugs**: 30 of 30 caught, each once, over several states of the code (`bench/distro-plants.py`): a dependency left out, a wrong loader,
 a unit that is missing, a script that cannot start, files left behind, and so on.
 
 **What x86-64 under qemu-user proves**: that the programs link, start, talk to each other and draw the
@@ -100,11 +100,11 @@ now has a level for each program; two of the three are smaller for it. Sizes in 
 | | `3` | `2` | `s` | Rust | Taken |
 |---|---|---|---|---|---|
 | `scootbg` | 2111 | 1964, now 1972 | 1748 | 2102 | `2`: `s` reads PNGs slower |
-| `scootgreet` | 2522 | 2357 | 2088, now 2100 | 2119 | `s`: a key 176 us against 177, start 10.1 ms against 10.2 |
-| `scootlock` | 1963, now 1950 | 1831 | 1640 | 1725 | `3`, **still larger than Rust's** |
+| `scootgreet` | 2522 | 2357 | 2088, now 2106 | 2119 | `s`: a key 176 us against 177, start 10.1 ms against 10.2 |
+| `scootlock` | 1963, now 1958 | 1831 | 1640 | 1725 | `3`, **still larger than Rust's** |
 
-The other six were smaller already (kB, Blood and Rust): `scoot` 5066 and 11440, `scootbar` 2517 and 3544, `scootlaunch`
-3294 and 3347, `scootnotify` 2062 and 2364, `scoot-look` 1233 and 1316, the portal 332 and 791; `scootlock-check` 169,
+The other six were smaller already (kB, Blood and Rust): `scoot` 5094 and 11440, `scootbar` 2517 and 3544, `scootlaunch`
+3230 and 3347, `scootnotify` 2060 and 2364, `scoot-look` 1232 and 1316, the portal 332 and 791; `scootlock-check` 169,
 which Rust has inside the lock. Rust's are the release builds of eb2856898.
 
 For the lock no level wins everywhere (medians of 8, CPU): start 12.6, 13.3 and 14.7 ms for `3`, `2` and `s`, Rust 14.5; a key
@@ -117,7 +117,7 @@ No job builds or tries these packages yet. What one needs, with times on vm2 (4 
 
 | Job | Runner | Does | Time here |
 |---|---|---|---|
-| packages, arm64 | `ubuntu-24.04-arm` | builds `.arm64`, then `distro.sh` with `debian12 ubuntu24 debian13 fedora43` | 104 s, then 54 to 93 s each |
+| packages, arm64 | `ubuntu-24.04-arm` | builds `.arm64`, then `distro.sh` with `debian12 ubuntu24 debian13 fedora43` | 104 s, then 44 to 93 s each |
 | packages, x86-64 | `ubuntu-24.04` | builds `.amd64`, then the same four and `arch`, without qemu | build the same; systems not known |
 | tests, x86-64 | `ubuntu-24.04` | `blood check` and `blood test`, as the `blood` job does on arm64 | not known; under qemu about 25 minutes |
 
@@ -129,7 +129,7 @@ No job builds or tries these packages yet. What one needs, with times on vm2 (4 
 - **Safe to cache**: Blood's downloads (`~/.cache/blood/pkgs`), the container images, and Nix's fixed downloads: the Debian files
   and the compiler, each checked by hash. **Never**: `BLOOD_DB` or `.blood`, nor `STORE/kept-*` of `distro-tests.sh`
   between commits. A Nix output of ours is built from an empty store, so one job may hand it to another of the same commit.
-- The planted bugs take 28 runs of up to 3 minutes: by hand, or at night.
+- The planted bugs take 30 runs of up to 3 minutes: by hand, or at night.
 
 ## What Blood made better
 
@@ -146,11 +146,15 @@ No job builds or tries these packages yet. What one needs, with times on vm2 (4 
 - `scoot-blood` needs `scootbg-blood` of exactly its version.
 - The Rust packages' `README.Debian` files are not in ours.
 
-## A bug found in Blood's programs, and fixed
+## Bugs found in Blood's programs and packages, and fixed
 
 **The first notification was lost** when the bus started `scootnotify` for it: the bus hands over that call
 before it grants the name, and the daemon threw it away. The sender waited in vain (3 of 3; Rust answers 3 of 3).
 Such calls are now put off and heard (`scoot-dbus/later.blood`).
+
+**With only the lock installed, no password with a dead key could be typed.** libxkbcommon reads the table that makes "é"
+of two keys from another package and does not ask for it: it was missing on Debian 12 and 13, Ubuntu and Fedora. The
+login screen had it only through cage. Both now name it, as do the other three programs that read it, and the build compares.
 
 ## Found in the Rust programs too, not fixed
 

@@ -76,11 +76,11 @@ Rust's times were measured before, by others, and not taken again (132 s: `PORT.
 | scoot | 5,115,176 | 11,439,584 | 399 MB, of which Xwayland's is 389 |
 | scootbar | 2,516,568 | 3,543,976 | 72 MB |
 | scootbg | 1,974,104 | 2,102,200 | 85 MB |
-| scootgreet | 2,098,520 | 2,118,744 | 72 MB |
-| scootlaunch | 3,295,128 | 3,347,464 | 73 MB |
-| scootlock | 1,949,784, **larger** | 1,725,424 | 97 MB |
-| scootnotify | 2,061,848 | 2,364,400 | 72 MB |
-| scoot-look | 1,232,600 | 1,315,640 | 51 MB |
+| scootgreet | 2,104,792 | 2,118,744 | 72 MB |
+| scootlaunch | 3,231,128 | 3,347,464 | 73 MB |
+| scootlock | 1,958,424, **larger** | 1,725,424 | 97 MB |
+| scootnotify | 2,059,736 | 2,364,400 | 72 MB |
+| scoot-look | 1,232,344 | 1,315,640 | 51 MB |
 | portal | 331,608 | 791,496 | 50 MB |
 
 The Rust binaries are the release builds of eb2856898, not its Nix packages. Rust's closures were not
