@@ -56,7 +56,7 @@ fn Server.take_wallpaper(mut s: Server, o: scoot.options.Options, mut r: Report)
 priv fn Server.hand(mut s: Server, e: scoot.handover.Event) needs { Machine } {
     let next: Option<scoot.handover.Event> = .Some(e)
     while next.take() is .Some(x) {
-        for o in s.paper.core.hear(x, std.perf.now_ns()) {
+        for o in s.paper.core.hear(x, std.sys.Clock.now()) {
             match o {
                 .Start { run } => {
                     let command = s.paper.job.command.clone()
@@ -89,7 +89,7 @@ fn Server.mind_wallpaper(mut s: Server) needs { Machine } {
         if status != 0 { scoot.log.warn("${s.paper.job.command} apply-config failed (${scootkit.proc.how(status)}); the section is tried again on the next reload") }
         s.hand(.Ended { run, well: status == 0 })
     }
-    if s.paper.core.due() is .Some(at) && at <= std.perf.now_ns() { s.hand(.Clock) }
+    if s.paper.core.due() is .Some(at) && at <= std.sys.Clock.now() { s.hand(.Clock) }
 }
 
 /// A reload whose answer waits until the wallpaper is handed over.

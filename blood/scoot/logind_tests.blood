@@ -132,7 +132,8 @@ priv fn Play.locks(mut p: Play, path: str, from: str) needs { scoot.server.Machi
 }
 
 test "the machine sleeps when the session is locked, and each night anew" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
+        scoot.server.later(scoot.server.NOON)
         let files = scoot.server.open_files()
         let p = play("[lock]\ncommand = [\"/bin/sh\", \"-c\", \"exit 1\"]\n")?
         let limit = dbus.Writer.new()
@@ -147,9 +148,14 @@ test "the machine sleeps when the session is locked, and each night anew" {
         p.sleeps(HE, true)
         assert p.l.sleep.falls() && p.house.server.alarm is .Some(_) && p.b.call("ListInhibitors") != 0
         // Nobody else locks, and our locker fails: locked all the same.
-        let end = std.perf.now_ns() + 5_000_000_000
-        while waits(delay) && std.perf.now_ns() < end { p.turn() }
-        assert std.perf.now_ns() < end && p.house.server.world.guard.state is .Closed && p.house.server.world.guard.is_abandoned()
+        scoot.server.later(scoot.sleep.ASKING_NS - 1)
+        p.turn()
+        assert waits(delay) && p.house.server.locker_pid == 0
+        scoot.server.later(1)
+        p.turn()
+        scoot.server.over(p.house.server.locker_pid)
+        p.turn()
+        assert !waits(delay) && p.house.server.world.guard.state is .Closed && p.house.server.world.guard.is_abandoned()
         assert p.house.server.alarm is .None && p.b.call("Inhibit") == 0
         p.sleeps(HE, false)
         let again = p.delays()?
@@ -165,7 +171,7 @@ test "the machine sleeps when the session is locked, and each night anew" {
         scoot.sys.close(again)
         p.close()
         assert scoot.server.open_files() <= files
-    } }
+    } } }
 }
 
 test "without a locker, or where it is not wanted, no machine is delayed" {
@@ -181,7 +187,8 @@ test "without a locker, or where it is not wanted, no machine is delayed" {
 }
 
 test "a lock asked for elsewhere has the keys go to nobody at once" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel, dbus.sys.Sys } { provide { std.sys.Clock.Test } {
+        scoot.server.later(scoot.server.NOON)
         let p = play("")?
         // Not known by its number, it is by our process.
         let n = p.b.call("GetSession")
@@ -199,7 +206,7 @@ test "a lock asked for elsewhere has the keys go to nobody at once" {
         p.turn()
         assert p.house.server.hushed_until == 0
         p.close()
-    } }
+    } } }
 }
 
 priv fn of(type: str, n: u64) -> Option<u64> { let w = dbus.Writer.new(); w.variant(type); w.u64(n); limit(b"v", w.out) }
