@@ -1,0 +1,37 @@
+/// What a press elsewhere closes.
+namespace scoot.world
+
+priv fn Stage.press_at(mut e: Stage, x: f64, y: f64) -> str {
+    e.w.point(1, x, y)
+    e.w.button(2, 0x110, true)
+    e.w.button(3, 0x110, false)
+    e.go()
+}
+
+test "a press beside the launcher asks it to close, one on it does not" {
+    for name in ["scootlaunch", "scootnotify-center"] {
+        let e = up()
+        let (s, l) = e.panel(3, 30, 0, 1, std.bytes.of_str(name))
+        assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+        assert e.press_at(20.0, 20.0) == "" && e.g.times(l, 1) == 0
+        // It keeps the keyboard until its client takes it away.
+        assert e.press_at(20.0, 105.0) == "" && e.g.times(l, 1) == 1 && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+        // That was on a window that has the panel's number.
+        assert e.w.seat.pointer.surface == e.slot() && e.w.layers[0].id == e.w.windows[0].id
+        // Any button counts, also with another one down.
+        e.w.button(4, 0x110, true)
+        assert e.go() == "" && e.g.times(l, 1) == 1
+        e.w.button(5, 0x111, true)
+        assert e.go() == "" && e.g.times(l, 1) == 1
+        e.w.button(6, 0x111, false)
+        assert e.go() == "" && e.g.times(l, 1) == 0
+    }
+}
+
+test "a press closes no other panel, and none that waits to be clicked" {
+    for (name, keyboard) in [("prompt", 1u32), ("scootlaunch", 2u32), ("scootlaunch", 0u32)] {
+        let e = up()
+        let (_, l) = e.panel(3, 30, 0, keyboard, std.bytes.of_str(name))
+        assert e.press_at(20.0, 20.0) == "" && e.press_at(200.0, 200.0) == "" && e.g.times(l, 1) == 0
+    }
+}

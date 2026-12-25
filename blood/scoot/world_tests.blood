@@ -409,10 +409,12 @@ test "a menu goes when its window does, and can be moved" {
 }
 
 /// A layer surface `size` high along the top, up if it may be.
-fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) {
+fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) { e.panel(level, height, zone, keyboard, b"bar") }
+
+fn Stage.panel(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32, name: [u8]) -> (u32, u32) {
     let s = e.surface()
     let l = e.g.fresh()
-    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, level, b"bar")
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, level, name)
     scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, l, 0, height)
     scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 13)
     scoot.ask.zwlr_layer_surface_v1_set_exclusive_zone(mut e.g.out, l, zone)

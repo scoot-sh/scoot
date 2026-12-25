@@ -28,6 +28,8 @@ pub struct Layer {
     pub phase: Phase = .New
     pub told: Option<Extent> = .None
     pub place: Rect = Rect {}
+    /// A press beside it closes it.
+    pub fleeting: bool = false
 }
 
 pub const MAX_LAYERS: u64 = 64
@@ -39,7 +41,7 @@ pub fn World.layer_of(w: World, c: u32, s: u32) -> Option<u64> {
     w.layer_at(w.clients[c].surfaces[s].shell)
 }
 
-pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u32, output: scoot.wire.Ref, level: u32) {
+pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u32, output: scoot.wire.Ref, level: u32, namespace_: [u8]) {
     if level > 3 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_INVALID_LAYER, "no such layer"); return }
     if !(w.clients[c].surfaces[s].role is .Bare | .Layer) || w.clients[c].surfaces[s].shell != 0 || w.clients[c].surfaces[s].xdg != 0 { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ROLE, "the surface has a role"); return }
     if has_buffer(w.clients[c].surfaces[s]) { w.fail(c, factory, scoot.zwlr_layer_shell_v1.ERROR_ALREADY_CONSTRUCTED, "the surface has a buffer"); return }
@@ -53,7 +55,7 @@ pub fn World.get_layer_surface(mut w: World, c: u32, factory: u32, id: u32, s: u
     let on = if output.id != 0 { w.output_at(output.slot.to_u64()) ?? w.here() } else { w.here() }
     let scale = w.outputs[on].scale
     w.tell_scale(c, s, scale)
-    w.layers.push(Layer { id: layer, client: c, surface: s, object: id, output: w.outputs[on].id, next: Wish { level }, now: Wish { level } })
+    w.layers.push(Layer { id: layer, client: c, surface: s, object: id, output: w.outputs[on].id, next: Wish { level }, now: Wish { level }, fleeting: is_fleeting(namespace_) })
 }
 
 priv fn has_buffer(x: Surface) -> bool { x.buffer != NONE || x.pending.brings() != NONE }

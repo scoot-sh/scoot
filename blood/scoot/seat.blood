@@ -290,6 +290,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     let first = down && w.seat.buttons.is_empty()
     if down {
         if first { click(mut w); w.seat.press_client = NONE }
+        w.press_beside_panel()
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
     if w.seat.haul is .Some(h) { if down || button == h.button { w.end_haul() }; return }

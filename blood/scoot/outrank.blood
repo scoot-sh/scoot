@@ -1,0 +1,19 @@
+/// Which panels go when the user presses elsewhere.
+namespace scoot.world
+
+/// Panels that are open for a moment, by namespace: scootlaunch's and
+/// scootnotify's list. Nothing in the protocol tells one from a locker or a
+/// password prompt, which no stray press may close.
+priv fn is_fleeting(namespace_: [u8]) -> bool { namespace_.eq(b"scootlaunch") || namespace_.eq(b"scootnotify-center") }
+
+/// A button goes down: the panel with the keyboard is asked to close, unless
+/// the press is on it or on a menu of its own. It stays until its client
+/// takes it away.
+fn World.press_beside_panel(mut w: World) {
+    if w.guard.is_shut() { return }
+    let .Some(k) = w.exclusive_layer() else { return }
+    if !w.layers[k].fleeting || w.under(w.seat.x, w.seat.y, .All) is .Some(h) && h.on_layer && h.shell == w.layers[k].id { return }
+    let c = w.layers[k].client
+    let to = w.to(c, w.layers[k].object)
+    scoot.zwlr_layer_surface_v1.send_closed(mut w.clients[c].out, to)
+}
