@@ -32,3 +32,14 @@ scoot-look/words.blood	.NotDir => std.os.ENOTDIR	.NotDir => std.os.ENOENT
 scoot-look/spot.blood	let line: u64 = 1	let line: u64 = 0
 scoot-look/spot.blood	if inner is .Some(_) { return inner }	
 scootlock/lock.blood	if why.starts_with("no Wayland compositor") { why.clone() } else	if why == "" { why.clone() } else
+scootkit/sys.blood	told <= LARGEST_PAGE && told.popcount() == 1	told.popcount() == 1
+scootkit/sys.blood	{ (page - at % page) % page }	{ page - at % page }
+scootkit/sys.blood	{ page_of(Sys.getauxval(6)) }	{ LARGEST_PAGE }
+scoot-secret/line.blood	let size = scootkit.sys.page_size()	let size = scootkit.sys.LARGEST_PAGE
+scoot-secret/line.blood	let start = address + scootkit.sys.to_page(address, size)	let start = address
+scoot-greet/answer.blood	{ (ROOM + page - 1) / page * page }	{ page }
+scoot-greet/answer.blood	let size = scootkit.sys.page_size()	let size = scootkit.sys.LARGEST_PAGE
+scoot-greet/answer.blood	a.from = scootkit.sys.to_page(at, size)	a.from = 0
+scootlaunch/switcher.blood	scootui.draw.release.layer(std.mem.replace(mut a.band, scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }))	a.band = scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }
+scootui/draw/release.blood	let first = from + scootkit.sys.to_page(from, page)	let first = from / page * page
+scootui/draw/font.blood	 + if stays { LETTERS } else { 0 })	)

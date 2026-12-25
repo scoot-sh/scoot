@@ -23,7 +23,9 @@ PLANTS = [
     # What the build holds against the programs.
     ("a library linked to is not named", NIX, "scootbar = {\n      needs = [ from.xkbcommon ];", "scootbar = {\n      needs = [ ];", "build"),
     ("a library opened by name is not named", NIX, "        egl\n        gles\n", "        egl\n", "build"),
-    ("PAM is not named", NIX, "        from.xkbcommon\n        from.pam\n", "        from.xkbcommon\n", "build"),
+    ("PAM is not named", NIX, "        from.compose\n        from.pam\n", "        from.compose\n", "build"),
+    ("the table of dead keys is not named", NIX, "        from.compose\n        from.pam\n", "        from.pam\n", "build"),
+    ("the table of dead keys is in another package", NIX, 'deb = "libx11-data";', 'deb = "xkb-data";', "debian12"),
     ("a library nobody uses is named", NIX, "scootbg.wants = [ from.curl ];", "scootbg.wants = [ from.curl from.pam ];", "build"),
     ("a library's number is old", NIX, '"libinput.so.10"', '"libinput.so.9"', "build"),
     ("a program nobody starts is named", NIX, 'run = "curl";', 'run = "wget";', "build"),

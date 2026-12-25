@@ -16,6 +16,8 @@ pub struct Plan {
     pub news: scoot.world.Damage = scoot.world.Damage {}
     /// What was drawn last.
     pub shown: Vec<scoot.world.Piece> = []
+    /// Where the frames before this one differed.
+    pub trail: scoot.trail.Trail = scoot.trail.Trail.new()
     /// Nothing drawn before counts: the frame is new.
     priv fresh: bool = false
     /// How much each client has blended in this frame.
@@ -47,7 +49,7 @@ pub fn Plan.next(mut p: Plan, mut w: scoot.world.World, o: u64) {
         p.damage.clear()
         p.damage.add(scoot.world.Rect.sized(0, 0, width, height))
     }
-    if p.damage.n > 0 { w.outputs[o].version += 1 }
+    if p.damage.n > 0 { w.outputs[o].version += 1; p.trail.add(w.outputs[o].version, p.damage) }
     for i in 0..p.damage.n { p.split(p.damage.rects[i]) }
 }
 

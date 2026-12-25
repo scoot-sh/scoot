@@ -9,8 +9,6 @@ pub extern service Pages {
     fn madvise(at: u64, n: std.ffi.CSize, advice: i32) -> i32 = "madvise"
 }
 
-/// The largest page any arm64 kernel uses.
-priv const PAGE: u64 = 65536
 priv const DONTDUMP: i32 = 16
 priv const WIPEONFORK: i32 = 18
 
@@ -47,10 +45,11 @@ pub fn Line.plain(max: u64) -> Line { Line { bytes: Vec.zeroed_u8(max + 1), at: 
 /// memory: "" when nothing.
 pub fn Line.secret() -> (Line, str) needs { Pages, scootkit.sys.Sys } {
     // A whole page of the heap to itself, wherever the heap put it.
-    let bytes = Vec.zeroed_u8(PAGE * 2)
+    let size = scootkit.sys.page_size()
+    let bytes = Vec.zeroed_u8(size * 2)
     let address = scootkit.sys.address_of(bytes)
-    let start = address + (PAGE - address % PAGE) % PAGE
-    let page = std.ffi.CSize.from_u64(PAGE)
+    let start = address + scootkit.sys.to_page(address, size)
+    let page = std.ffi.CSize.from_u64(size)
     let weak = ""
     if Pages.madvise(start, page, WIPEONFORK) != 0 { weak = "is not wiped in forked children (MADV_WIPEONFORK refused)" }
     if Pages.madvise(start, page, DONTDUMP) != 0 { weak = "cannot be left out of core dumps (MADV_DONTDUMP refused)" }

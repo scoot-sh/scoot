@@ -33,6 +33,12 @@ test "only what is new of a drawn part is copied, or all that was never there" {
     assert s.lacks && s.sum == 4000 && s.box == at(0, 40, 100, 40)
 }
 
+test "a texture remembers the larger of what it had and what it got" {
+    let half = at(0, 0, 100, 40)
+    assert remembered(half, at(0, 60, 10, 10)) == half && remembered(half, at(0, 20, 100, 60)) == at(0, 20, 100, 60)
+    assert remembered(half, half) == half && remembered(at(0, 0, 0, 0), at(5, 5, 1, 1)) == at(5, 5, 1, 1)
+}
+
 test "news that no part of the frame shows are not forgotten" {
     let news = list([at(0, 0, 10, 10), at(50, 50, 10, 10)])
     assert news.touches(at(9, 9, 5, 5)) && !news.touches(at(10, 0, 40, 60)) && !scoot.world.Damage {}.touches(at(0, 0, 9, 9))
