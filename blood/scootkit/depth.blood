@@ -152,6 +152,7 @@ pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.t
 pub fn edge_light(mut t: scootkit.tile.Tile, around: Card, width: i64, color: scootkit.tile.Color, alpha: u32) {
     let c = around.within(width)
     if c.empty() || alpha == 0 { return }
+    // Not in this band: the corners need not be worked out.
     if c.y.lo < 0 || c.y.lo >= t.height { return }
     let straight = scootkit.tile.Span { lo: std.num.min(c.x.lo + c.radius, c.x.hi), hi: std.num.max(c.x.hi - c.radius, c.x.lo + c.radius) }
     t.run(straight, c.y.lo, alpha, color)

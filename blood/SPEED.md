@@ -183,16 +183,19 @@ not there.
 
 ## The popups of the bar, 2026-12-25
 
-`bench/popup-kinds.py`, 12 rounds, each kind in a bar that has shown none yet, beside a played sound server,
-logind and tray. Microseconds, Rust and then Blood.
+`bench/popup-kinds.py`, 20 rounds, each kind in a bar that has shown none yet, beside a played sound server,
+logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gives p < 0.05.
 
 | | The first | The second | Closed or gone | From row to row |
 |---|---|---|---|---|
-| Volume | 253, 231 (6 of 12) | 193, 160 (9) | 148, 116 (7) | 86, 37 (12, win) |
-| Power | 511, 396 (10, win) | 186, 202 (6) | 159, 202 (5) | 83, 70 (11, win) |
-| Tray | 377, 310 (9) | 355, 320 (7) | 121, 62 (11, win) | 81, 71 (7) |
-| Tooltip | 346, 254 (11, win) | 286, 223 (8) | 73, 46 (23 of 24, win) | |
-| Toast | 257, 236 (8) | 194, 184 (9) | 106, 50 (22 of 24, win) | |
+| Volume | 252, 188 (15 of 20, win) | 200, 162 (15, win) | 150, 114 (14) | 79, 34 (20, win) |
+| Power | 467, 336 (18, win) | 208, 169 (13) | 171, 113 (16, win) | 93, 62 (20, win) |
+| Tray | 361, 297 (13) | 339, 272 (12) | 121, 68 (18, win) | 82, 61 (17, win) |
+| Tooltip | 332, 225 (18, win) | 295, 212 (15, win) | 74, 44 (35 of 40, win) | |
+| Toast | 214, 214 (10) | 184, 155 (16, win) | 96, 48 (37 of 40, win) | |
+
+Where there is no system bus, three runs of 16 rounds: the first popup 254 and 287, 230 and 224, 309 and 229 (less in
+30 of 48: not proven); the same again 171 and 146, 173 and 145, 201 and 166 (39 of 48, win).
 
 The bar's first popup was a loss, 510 us against 389 with 48 page faults against 24. It has 4 now:
 
@@ -202,13 +205,14 @@ The bar's first popup was a loss, 510 us against 389 with 48 page faults against
 - It is written to its file, which is not mapped: what is drawn once or twice does not pay for 22 faults.
 - Letters are laid by rows, and two channels of a pixel are mixed at once.
 - What a popup shows was read twice when it was the first thing to happen to the bar.
+- Its pool goes with its buffer. Ended at once, the pool made the compositor answer, and the bar woke for that alone.
+- The bar's first picture is written to both of its buffers. The second was made and painted when a popup closed.
 
 ## Still open
 
-Not to be told apart: the bar's first popup where there is no system bus (Rust 335 us, Blood 302; then 303 and 299;
-less in 17 of 32), and the same popup again, which may be a small loss (Rust 207 us, Blood 225; then 215 and 235;
-less in 12 of 32); most first and second openings in the table above; opening the switcher (5 of 9). Closing the
-power menu may cost more (5 of 12): the bar makes its own second buffer then. Not timed: the list of networks. The
+Not to be told apart: the bar's first toast (214 us both); its first popup where there is no system bus; the tray's
+menu, the second opening of the power menu and the closing of the volume, all lower but not proven; opening the
+switcher (5 of 9). Not timed: the list of networks, which needs made-up radios (`bench/wifi.sh`). The
 notifications start sooner than Rust's, and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 

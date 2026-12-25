@@ -418,13 +418,6 @@ let straight = scootkit.tile.Span { lo: std.num.min(c.x.lo + c.radius, c.x.hi)
 let straight = scootkit.tile.Span { lo: std.num.min(c.x.lo + c.radius / 2, c.x.hi)
 >>>>
 
-<<<< scootkit/depth.blood  # light above or below the tile
-    if c.y.lo < 0 || c.y.lo >= t.height { return }
-    let straight
-====
-    let straight
->>>>
-
 <<<< scootbar/painter.blood  # only the first of two buffers is written
         for shared in to { shared.put(
 ====
