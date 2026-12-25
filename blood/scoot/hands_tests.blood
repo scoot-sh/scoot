@@ -31,20 +31,37 @@ fn Room.heard(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(7, 3) 
 /// How often its pointer, object 13, was told of the wheel.
 priv fn Room.rolled(mut r: Room) -> u64 needs { Machine, std.Unsafe } { r.count(13, 4) }
 
+/// The window is up, with the pointer on it.
+priv fn Room.has_pointer(mut r: Room) needs { Machine, std.Unsafe } {
+    let o = scoot.wire.Out {}
+    let k = r.house.server.world.clients[0].surfaces[0].asked.len() - 1
+    scoot.ask.xdg_surface_ack_configure(mut o, 11, r.house.server.world.clients[0].surfaces[0].asked[k].serial)
+    scoot.ask.wl_surface_attach(mut o, 10, 9, 0, 0)
+    scoot.ask.wl_surface_commit(mut o, 10)
+    scoot.ask.wl_seat_get_pointer(mut o, 6, 13)
+    tell(mut r.message, r.guest, o.bytes, 0, -1)
+    let _ = r.heard()
+    r.house.server.world.point(1, 50.0, 50.0)
+    let _ = r.heard()
+}
+
 /// How many events of one kind came from an object.
-priv fn Room.count(mut r: Room, object: u32, opcode: u32) -> u64 needs { Machine, std.Unsafe } {
+priv fn Room.count(mut r: Room, object: u32, opcode: u32) -> u64 needs { Machine, std.Unsafe } { r.counts(object, [opcode, 99])[0] }
+
+/// The same for two kinds at once: what is read is gone.
+priv fn Room.counts(mut r: Room, object: u32, opcodes: [u32; 2]) -> [u64; 2] needs { Machine, std.Unsafe } {
     r.house.run()
     let bytes: Vec<u8> = Vec.zeroed_u8(1 << 16)
     let fds: Vec<i32> = []
     let n = r.message.receive(r.guest, mut bytes.slice_mut(0, bytes.len()), mut fds) ?? 0
     for fd in fds { scoot.sys.close(fd) }
-    let (at, keys): (u64, u64) = (0, 0)
+    let (at, found): (u64, [u64; 2]) = (0, [0, 0])
     while at + 8 <= n {
         let head = std.bytes.load_u32_le(bytes, at + 4)
-        if std.bytes.load_u32_le(bytes, at) == object && head & 0xffff == opcode { keys += 1 }
+        for i in 0..2 { if std.bytes.load_u32_le(bytes, at) == object && head & 0xffff == opcodes[i] { found[i] += 1 } }
         at += (head >> 16).to_u64()
     }
-    keys
+    found
 }
 
 fn Room.tap(mut r: Room, key: u32) needs { Machine, std.Unsafe } {
@@ -200,15 +217,7 @@ test "a wheel does what is bound to it, and rolls the client else" {
         r.house.server.spin(.Hand, half)
         assert full(r)
         // The client hears only of what was not bound.
-        let o = scoot.wire.Out {}
-        let k = r.house.server.world.clients[0].surfaces[0].asked.len() - 1
-        scoot.ask.xdg_surface_ack_configure(mut o, 11, r.house.server.world.clients[0].surfaces[0].asked[k].serial)
-        scoot.ask.wl_surface_attach(mut o, 10, 9, 0, 0)
-        scoot.ask.wl_surface_commit(mut o, 10)
-        scoot.ask.wl_seat_get_pointer(mut o, 6, 13)
-        tell(mut r.message, r.guest, o.bytes, 0, -1)
-        let _ = r.heard()
-        r.house.server.world.point(1, 50.0, 50.0)
+        r.has_pointer()
         r.house.server.spin(.Hand, click(-1))
         r.house.server.spin(.Hand, click(1))
         r.house.server.spin(.Hand, click(1))
@@ -226,6 +235,42 @@ test "when the keyboard goes elsewhere nothing stays down" {
         let _ = r.heard()
         r.house.server.let_go()
         assert r.heard() == 1 && r.house.server.world.seat.keys.is_empty() && r.house.server.hands.kept.is_empty() && r.house.server.hands.due() is .None && r.house.server.world.seat.mods[0] == 0
+        r.close()
+    } }
+}
+
+/// Two fingers moving down so many pixels, or lifted.
+priv fn fingers(by: i32) -> scoot.wheel.Wheel {
+    let w = scoot.wheel.Wheel { source: .Some(scoot.wl_pointer.AXIS_SOURCE_FINGER) }
+    if by == 0 { w.stopped(0) } else { w.moved(0, by * 256) }
+    w
+}
+
+test "a scroll of the fingers is taken whole or left whole, whatever the keys do" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[scroll]\nstep = 10\n[binds]\n\"super+scroll-down\" = \"toggle-fullscreen\"\n")?
+        r.has_pointer()
+        // Super is let go halfway: the client hears nothing of it, not even the end.
+        r.house.server.press(scoot.keys.SUPER, true)
+        r.house.server.spin(.Hand, fingers(10))
+        assert full(r)
+        r.house.server.press(scoot.keys.SUPER, false)
+        for by in [10i32, -10, 0] { r.house.server.spin(.Hand, fingers(by)) }
+        // wl_pointer.axis and axis_stop.
+        assert full(r) && r.counts(13, [4, 7]) == [0, 0]
+        // It goes down halfway: the client has all of it, and nothing is done.
+        r.house.server.spin(.Hand, fingers(10))
+        r.house.server.press(scoot.keys.SUPER, true)
+        r.house.server.spin(.Hand, fingers(10))
+        assert full(r)
+        // A click of a wheel meanwhile is another thing.
+        r.house.server.spin(.Hand, click(1))
+        assert !full(r)
+        r.house.server.spin(.Hand, fingers(0))
+        assert r.counts(13, [4, 7]) == [2, 1]
+        // And the next one is new.
+        r.house.server.spin(.Hand, fingers(10))
+        assert full(r) && r.rolled() == 0
         r.close()
     } }
 }
