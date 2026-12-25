@@ -22,7 +22,7 @@ screen 10), on a machine shared with other work. Blood had less in every round o
 | Compositor: at rest / one window / at the end | 18,896 / 21,686 / 42,100 | 10,324 / 12,601 / 15,094 |
 | Bar | 4,703 | 1,889 |
 | Wallpaper: a color / a picture | 1,914 / 6,771 | 916 / 1,108 |
-| Launcher: at rest / at the end (later, with the quicker key below; 12 rounds) | 3,720 / 4,003 | 1,596 / 2,560 |
+| Launcher: at rest / at the end | 3,953 / 4,242 | 1,673 / 2,055 |
 | Switcher: waits / open / closed again | 2,727 / 3,203 / 3,057 | 1,350 / 1,722 / 1,472 |
 | Notifications: at rest / with cards | 2,566 / 3,518 | 1,226 / 2,221 |
 | Portal | 884 | 334 |
