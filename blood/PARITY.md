@@ -41,7 +41,6 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
 | M17 | `scoot msg binds` lacks the terminal switches of `--tty`, and nothing warns of a binding on the same keys | `scoot/src/compositor/binds.rs:40` | `scoot/bind.blood:212` | S |
-| M19 | A bar that the compositor closes is made anew up to seven times without a word; Rust once, and says so | `scootui/src/outputs.rs:499` | `scootbar/wayland.blood:93` | S |
 | M20 | The bar says nothing at its start about protocols that are not there | `scootbar/src/daemon/mod.rs:227` | `scootbar/wayland.blood:144` | S |
 | M22 | Hide, show and toggle at once are done one by one, not as one change | `scootbar/src/daemon/respond.rs:223` | `scootbar/answers.blood:43` | S |
 | M23 | `subscribe` never gets the line `dropped`, in the bar and the notification daemon, and the clients do not know it | `scootbar/src/control/client.rs:272` | `scootbar/msg.blood:200` | S |

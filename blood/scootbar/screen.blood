@@ -26,6 +26,17 @@ pub struct Buffer {
     pub moved: scootbar.shift.Shift = scootbar.shift.Shift {}
 }
 
+/// What became of the bar's surface where the compositor closed it. It is made
+/// again once, after a word from the compositor: its output may be going too.
+/// Hidden or taken off the output by the config, the bar starts afresh.
+@derive(Copy, Eq, Hash, Show)
+pub enum Fate { Fresh, Closed, Again, GivenUp }
+
+pub fn Fate.closed(f: Fate) -> Fate { if f == .Fresh { .Closed } else { .GivenUp } }
+
+/// Whether a surface may be made.
+pub fn Fate.may(f: Fate) -> bool { f == .Fresh || f == .Again }
+
 pub struct Screen {
     pub id: u32
     pub name: u32
@@ -46,7 +57,7 @@ pub struct Screen {
     /// the compositor has answered another wish than the one before.
     pub asked: [i64; 2] = [0, 0]
     pub waits: bool = false
-    pub closed: u64 = 0
+    pub fate: Fate = .Fresh
     /// What the compositor says of the output itself.
     pub title: Vec<u8> = []
     pub x: i64 = 0
@@ -91,6 +102,9 @@ pub struct Screen {
 }
 
 pub fn Screen.new(id: u32, name: u32, version: u32) -> Screen { Screen { id, name, version } }
+
+/// What it is called when something is said of it.
+pub fn Screen.label_of(o: Screen) -> str { if o.title.len() == 0 { "an unnamed output" } else { "output \"${scootkit.words.escaped(o.title.to_str() ?? "")}\"" } }
 
 /// Its scale, in 120ths.
 pub fn Screen.scale120(o: Screen) -> i64 {

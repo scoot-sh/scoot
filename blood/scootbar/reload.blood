@@ -83,7 +83,8 @@ priv enum Scope { All, Look }
 priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, scope: Scope, fade: Option<scootkit.ease.Fade>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped } {
     amend(mut fresh, b.options, if b.config.stand.follow_gap { b.config.stand.margin[0] } else { scootbar.style.GAP }) catch { scootbar.flags.Usage { why } => fail Stopped { why } }
     let config = fresh.config.clone()
-    if !b.painter.text.is_open() || config.font != b.config.font || config.font_weight != b.config.font_weight || config.behind != b.config.behind {
+    // The same name may be another font by now.
+    if !b.painter.text.is_open() || config.font != b.config.font || config.font_weight != b.config.font_weight || config.behind != b.config.behind || b.painter.text.turned() {
         let (text, why) = font_for(config)
         // Modules that could not start need none either.
         let missing = b.modules.missing
