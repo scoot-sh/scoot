@@ -53,12 +53,21 @@ test "another answer has no windows" {
     assert (read_windows("{\"type\":\"windows\"}") ?? [Window { id: 1, app: "" }]).len() == 0
 }
 
+/// The number that the next file gets.
+priv fn next_file() -> i32 needs { std.os.Libc } {
+    let file = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { _ => return -1 })
+    std.os.close_quiet(std.os.from_raw(file))
+    file
+}
+
 test "the parent of a real process is found, whatever the process is called" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kin.Proc } {
         let me = scootkit.sys.Sys.getpid().to_u32()
+        let free = next_file()
         assert Kin.parent(me) == Option<u32>.Some(scootkit.sys.Sys.getppid().to_u32())
         // No process has so high a number.
         assert Kin.parent(0xffff_fff0) is .None
+        assert next_file() == free
         // It names itself after what follows a name, as long as names can be.
         let c = scootkit.proc.start(["sh", "-c", r"printf ') S 1 1) S 111)' > /proc/$$/comm && cat /proc/$$/comm && sleep 100; :"], [], true)?
         let fds = std.os.poll_batch(c.out, 1)
