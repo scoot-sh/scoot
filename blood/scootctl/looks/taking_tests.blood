@@ -58,7 +58,37 @@ test "a tar file gives its files and nothing that climbs, points or runs" {
     }
     let kinds: Vec<u8> = ['1', '2', '3', '4', '6']
     for kind in kinds { assert taken(packed([("preview.png", kind)])).ends_with("installed looks carry regular files only") }
+    // Its name is told, also one that fills its place in the header.
+    let long = "a"
+    while long.len() < 100 { long.push("b") }
+    for name in ["preview.png", long] { assert taken(packed([(name.clone(), '3')])) == "refused: ${name} is not a regular file: installed looks carry regular files only" }
     for folder in ["src/", "../x/", "/x/", "fonts//"] { assert taken(packed([(folder.clone(), '5')])).contains("is not a directory a look uses") }
+}
+
+/// The look and an image as somebody packs the folder they lie in.
+priv fn wrapped(first: str, second: str) -> str {
+    let b = block(first, '5', 0, [])
+    b.append_cloned(block("${first}look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN)))
+    b.append_cloned(block("${second}preview.png", '0', 3, b"abc"))
+    for _i in 0..1024 { b.push(0) }
+    taken(b)
+}
+
+test "a look may come in the one folder that all of it is in" {
+    assert wrapped("gift/", "gift/") == "look.toml preview.png"
+    assert wrapped("./gift/", "gift/") == "look.toml preview.png"
+    assert wrapped("gift/", "gift//") == "look.toml preview.png"
+    for (a, b) in [("gift/", "gifts/"), ("gift/", ""), ("a/", "b/"), ("gift/", "gift/gift/")] { assert wrapped(a, b).starts_with("refused: ") }
+}
+
+test "a tar file is read up to what all of a look may be" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        for (size, why) in [(MOST_BYTES + (4 << 20), "refused: /x.tar is not a tarball: "), (MOST_BYTES + (4 << 20) + 1, "refused: the look is larger than ${MOST_BYTES} bytes in total")] {
+            std.sys.Fs.write("/x.tar", Vec.filled<u8>(size, 0))?
+            let said = try { let _ = Parcel.of_tar("/x.tar")?; "" } catch { scootctl.Failed { why } => why }
+            assert said.starts_with(why)
+        }
+    }
 }
 
 test "a folder has no bytes and says that it is one" {
@@ -90,6 +120,10 @@ test "a file that claims to be huge is refused before it is read" {
     let b = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
     b.append_cloned(block("fonts/a.ttf", '0', 40 << 20, b"x"))
     assert taken(b) == "refused: fonts/a.ttf is ${40u64 << 20} bytes (over the 33554432 byte cap)"
+    // As large as may be, it is missed only for not being there.
+    let c = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
+    c.append_cloned(block("fonts/a.ttf", '0', MOST_IMAGE, b"x"))
+    assert taken(c) == "cannot read the tarball: it ends too soon"
 }
 
 test "a tar file cut short is refused, one that only lacks its end is not" {
@@ -97,7 +131,7 @@ test "a tar file cut short is refused, one that only lacks its end is not" {
     let n = whole.len() - 1024
     assert taken(whole[..n]) == "look.toml preview.png"
     for cut in [n - 1, n - 512, n - 700, 1024 + 300, 512, 600] { assert taken(whole[..cut]).starts_with("cannot read the tarball") }
-    assert taken(b"\x1f\x8b rest").contains("gzip")
+    assert taken(b"\x1f\x8b rest").contains("gzip") && taken(b"\x1f\x8b").contains("gzip")
     assert taken([]).contains("not a tarball")
 }
 
@@ -133,7 +167,7 @@ test "no damage gets a file in that a look does not use" {
 }
 
 test "only an address of the open web is fetched from" {
-    for a in ["1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "100.63.1.1", "100.128.0.1", "192.167.1.1", "192.1.0.1", "169.253.1.1", "198.17.0.1", "198.20.0.1", "223.255.255.255", "2606:4700::1111", "2a00::1", "::ffff:1.1.1.1", "2001:4860::1"] { assert is_public(a) }
+    for a in ["1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "100.63.1.1", "100.128.0.1", "192.167.1.1", "192.1.0.1", "169.253.1.1", "198.17.0.1", "198.20.0.1", "223.255.255.255", "2606:4700::1111", "2a00::1", "::ffff:1.1.1.1", "::ffff:8.10.1.1", "203.1.0.1", "8.0.0.1", "198.17.51.1", "99.64.1.1", "2001:4860::1"] { assert is_public(a) }
     for a in ["0.0.0.0", "10.1.2.3", "127.0.0.1", "172.16.0.1", "172.31.9.9", "192.168.1.1", "169.254.169.254", "100.64.0.1", "100.127.1.1", "192.0.0.1", "192.0.2.1", "198.18.0.1", "198.19.0.1", "198.51.100.1", "203.0.113.1", "224.0.0.1", "240.0.0.1", "255.255.255.255", "::", "::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "::7f00:1", "64:ff9b::7f00:1", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "2001::1", "2001:db8::1", "2002:7f00:1::", "", "x"] { assert !is_public(a) }
 }
 

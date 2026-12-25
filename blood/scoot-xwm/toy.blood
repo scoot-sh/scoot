@@ -20,6 +20,7 @@ pub struct Pane {
     pub mapped: bool = false
     pub loose: bool = false
     pub clicks_only: bool = false
+    pub visual: u32 = 0x21
     /// What the window manager wants to hear of it.
     pub mask: u32 = 0
     pub props: Vec<Prop4> = []
@@ -332,7 +333,7 @@ pub fn Toy.serve_one(mut t: Toy) {
         } else { t.error(3) }
         3 => if t.find(id) is .Some(i) {
             let p = std.mem.replace(mut t.panes[i], Pane { id: 0, parent: 0 })
-            t.reply(0, [0x21, if p.clicks_only { 2u32 } else { 1u32 }, 0, 0, flag(p.mapped) << 16 | flag(p.loose) << 24, 0x20], Vec.filled<u8>(12, 0))
+            t.reply(0, [p.visual, if p.clicks_only { 2u32 } else { 1u32 }, 0, 0, flag(p.mapped) << 16 | flag(p.loose) << 24, 0x20], Vec.filled<u8>(12, 0))
             t.panes[i] = p
         } else { t.error(3) }
         4 => if t.find(id) is .Some(_) { t.destroy(id) } else { t.error(3) }
