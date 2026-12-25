@@ -100,5 +100,6 @@ def main():
         if w.said.strip(): print('\n'.join('   | ' + l[:160] for l in w.said.strip().splitlines()[-4:]))
     sys.exit(0 if locked and not said.startswith('True') else 1)
 
-if args[0] == '--locker': locker(args[1])
-else: main()
+if __name__ == '__main__':
+    if args[0] == '--locker': locker(args[1])
+    else: main()
