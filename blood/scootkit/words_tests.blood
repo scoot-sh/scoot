@@ -16,3 +16,7 @@ test "a number has no exponent and no idle zero" {
 test "text from outside shows what a terminal would act on, and what nobody sees" {
     for (text, want) in [("plain é", "plain é"), ("a\nb\rc\td\0", "a\\nb\\rc\\td\\0"), ("\"'\\", "\\\"\\'\\\\"), ("\x1b[31m\x01\x7f\u{85}", "\\u{1b}[31m\\u{1}\\u{7f}\\u{85}"), ("a\u{202e}b\u{200b}", "a\\u{202e}b\\u{200b}")] { assert escaped(text) == want }
 }
+
+test "the last of several is found" {
+    assert rfind("a/bc/d", "/") == .Some(4) && rfind("aaa", "aa") == .Some(1) && rfind("abc", "/") is .None && rfind("", "a") is .None
+}

@@ -334,3 +334,18 @@ test "the icon follows the level, and full and charging win" {
         assert v.icon == want
     }
 }
+
+test "a full battery without an icon of its own has its level's, and nothing said is no event" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bat") { root =>
+            put(root, "BAT0", "Battery", "100", "Full")?
+            let .Some(b) = Battery.open(root, false, -1) else { std.r#test.fail_msg("no battery"); return }
+            let v = scootbar.view.View {}
+            for (full, want) in [(0u32, 5u32), (9, 9)] {
+                b.show(Settings { full, icons: [1, 2, 3, 4, 5] }, mut v)
+                assert v.icon == want && v.tip.view_of().eq(b"Full 100%")
+            }
+            b.close()
+        }?
+    }
+}

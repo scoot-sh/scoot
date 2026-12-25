@@ -55,6 +55,13 @@ CASES = {
     "every letter": lambda: font([b""] + [simple(16000)] * 60, chars=(65, 122)),
 }
 top = tempfile.mkdtemp(prefix="blood-fonts-"); bad = 0
+# Outlines stay in a file only if nobody can write it. As root of a namespace of its own
+# (`unshare -rm`) this makes such a place; else "lean" reads them all as well.
+kept = top
+if os.geteuid() == 0:
+    if open("/proc/self/uid_map").read().split() == ["0", "0", "4294967295"]: sys.exit("root of the machine itself: not going on")
+    kept = top + "/kept"; os.mkdir(kept); os.mkdir(top + "/fonts")
+    subprocess.run(["mount", "--bind", top + "/fonts", kept], check=True); subprocess.run(["mount", "-o", "remount,bind,ro", kept], check=True)
 def probe(path, way):
     """Its words, milliseconds of its own time and the most memory, which it says itself, or None if it had to be stopped."""
     limit = lambda: resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
@@ -107,9 +114,12 @@ def lock(path):
 try:
     least = {}
     for name, make in CASES.items():
-        path = top + "/font.ttf"; data = make(); open(path, "wb").write(data)
+        path = top + ("/fonts" if kept != top else "") + "/font.ttf"; data = make()
+        if os.path.exists(path): os.remove(path)
+        with open(path, "wb") as f: f.write(data)
+        os.chmod(path, 0o444)
         for way in ("lean", "whole"):
-            got = min((probe(path, way) for _ in range(3)), key=lambda g: g[1] if g else 1e9)
+            got = min((probe(kept + "/font.ttf" if way == "lean" else path, way) for _ in range(3)), key=lambda g: g[1] if g else 1e9)
             if not got: print("WRONG %-30s %8d bytes %-5s over 20 s" % (name, len(data), way)); bad += 1; continue
             said, ms, kb = got; least.setdefault(way, kb)
             # The file itself is held up to three times while it is read.
@@ -117,5 +127,7 @@ try:
             print("%s %-30s %8d bytes %-5s %6.1f ms %6d KB more  %s" % ("WRONG" if wrong else "  ok ", name, len(data), way, ms, kb - least[way], said), flush=True)
         if LOCK: said = lock(path); wrong = not said.startswith("ok"); bad += wrong; print("%s %-30s the lock: %s" % ("WRONG" if wrong else "  ok ", name, said), flush=True)
     print("%d wrong" % bad)
-finally: shutil.rmtree(top, ignore_errors=True)
+finally:
+    if kept != top: subprocess.run(["umount", kept])
+    shutil.rmtree(top, ignore_errors=True)
 sys.exit(bad > 0)

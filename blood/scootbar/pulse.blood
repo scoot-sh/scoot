@@ -385,7 +385,7 @@ priv fn Talk.request(mut v: Talk, command: u32, expect: Expect) {
     v.waiting = .Some(expect)
 }
 
-priv fn Talk.event(mut v: Talk, event: u32, index: u32) -> bool {
+fn Talk.event(mut v: Talk, event: u32, index: u32) -> bool {
     let kind = event & 0xf0
     let about = event & 0x0f
     if kind != 0 && kind != 0x10 && kind != 0x20 { return false }

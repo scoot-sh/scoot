@@ -1,4 +1,4 @@
-/// Clients that stop reading, and how long they may hold a place.
+/// The control socket, both ends of it: who gets in, who is let go, and clients that stop reading.
 namespace scootkit.control
 
 const S: u64 = 1_000_000_000
@@ -57,6 +57,18 @@ test "a client that takes nothing for too long goes, and one that reads slowly s
     }
 }
 
+test "a server that is out of files looks away from the door until it has rested" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits {})?
+        let door = r.server.listening()
+        r.server.tired = true
+        assert door >= 0 && r.server.listening() == -1
+        r.server.rested()
+        assert r.server.listening() == door
+        r.close()
+    }
+}
+
 test "a queue that emptied and filled again is new" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let r = room(move Limits { patience: 10 * S })?
@@ -96,5 +108,91 @@ test "whoever only waits for an answer does not keep poll awake, nor fills the m
         assert r.server.next_line(1, mut line) && r.server.interest(1).fd < 0
         c.close()
         r.close()
+    }
+}
+
+test "the display names the socket, whatever it holds" {
+    assert display_name("") == "wayland-0" && display_name("/run/x/wayland-7") == "wayland-7"
+    assert display_name("a b/c d") == "c_d" && display_name("/run/") == ""
+}
+
+test "the gap is the first output's" {
+    assert gap_of("{\"type\":\"outputs\",\"outputs\":[{\"gap\":9},{\"gap\":3}]}") is .Some(9)
+    assert gap_of("{\"outputs\":[]}") is .None && gap_of("nonsense") is .None && gap_of("[]") is .None
+    assert gap_of("{\"outputs\":[{\"gap\":-2}]}") is .None
+}
+
+test "a claimed socket answers, refuses a second daemon, and is gone after" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        let again = try {
+            let _ = Server.claim("test", path)?
+            false
+        } catch { Unusable { .. } => true }
+        assert again
+        let call = Call.to(path, "one\ntwo\nthr")?
+        s.accept()
+        assert s.len() == 1
+        s.receive(0)
+        let line: Vec<u8> = []
+        assert s.next_line(0, mut line) && line.view_of().eq(b"one")
+        s.reply(0, b"yes\n")
+        assert s.next_line(0, mut line) && line.view_of().eq(b"two")
+        assert !s.next_line(0, mut line)
+        s.flush(0)
+        assert call.next_line(1000)? == Option<str>.Some("yes")
+        assert s.subscribe(0, 1) && s.wanted(1) && !s.wanted(2)
+        s.publish(2, b"no\n")
+        s.publish(1, b"event\n")
+        assert call.next_line(1000)? == Option<str>.Some("event")
+        // A subscriber that never reads is dropped, not waited for.
+        let big: Vec<u8> = Vec.zeroed_u8(1_000_000)
+        for _ in 0..8 { s.publish(1, big) }
+        s.reap()
+        assert s.len() == 0
+        call.close()
+        s.release()
+        assert !std.sys.Fs.exists(path)?
+    }
+}
+
+test "where all are subscribed the oldest goes, and is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        assert !s.evict()
+        let (first, second, third) = (Call.to(path, "")?, Call.to(path, "")?, Call.to(path, "")?)
+        s.accept()
+        assert s.subscribe(0, 1) && s.subscribe(2, 1)
+        // Who is not subscribed goes first, without a word.
+        assert s.evict() && s.len() == 2 && second.next_line(1000)? is .None
+        assert s.evict() && s.len() == 1
+        assert first.next_line(1000)? == .Some(DROPPED.clone()) && first.next_line(1000)? is .None
+        s.publish(1, b"event\n")
+        assert third.next_line(1000)? == .Some("event")
+        s.release()
+    }
+}
+
+test "a full house drops its oldest client that is not subscribed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        let first = Call.to(path, "")?
+        let second = Call.to(path, "")?
+        s.accept()
+        assert s.subscribe(0, 1)
+        for _ in 0..MAX_CONNS - 1 {
+            let _ = Call.to(path, "")?
+            s.accept()
+        }
+        assert s.len() == MAX_CONNS && s.subscribed(0)
+        assert second.next_line(1000)? is .None
+        first.close()
+        s.release()
     }
 }

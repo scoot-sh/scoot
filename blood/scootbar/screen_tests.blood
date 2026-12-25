@@ -35,6 +35,10 @@ test "the scale is the finest the compositor named, within bounds" {
     // A fraction behind the output's own whole scale is not in yet.
     o.scale = 3
     assert o.scale120() == 360
+    o.fraction = 240
+    assert o.scale120() == 360
+    o.fraction = 241
+    assert o.scale120() == 241
     o.fraction = 100_000
     assert o.scale120() == 1920
     o.fraction = 0
@@ -100,4 +104,39 @@ test "a bar that is closed is made again once, and after hiding afresh" {
     f = f.closed()
     assert f == .GivenUp && !f.may() && f.closed() == .GivenUp
     assert Screen.new(1, 1, 4).label_of() == "an unnamed output"
+}
+
+test "device pixels and logical ones" {
+    let o = some()
+    o.mode = [2880, 1800]
+    o.fraction = 180
+    assert o.extent() == (1920, 1200)
+    o.turned = true
+    assert o.extent() == (1200, 1920)
+    o.mode = [1001, 1001]
+    assert o.extent() == (668, 668)
+    o.fraction = 0
+    o.scale = 2
+    assert o.extent() == (500, 500)
+    o.width = 500
+    o.items.push(scootbar.layout.Item { section: .Left, width: 0, marked: false })
+    o.items[0].span = scootkit.tile.Span { lo: 901, hi: 951 }
+    assert o.logical(0) == (450, 476)
+    o.items[0].span = scootkit.tile.Span { lo: 1001, hi: 1300 }
+    assert o.logical(0) == (500, 500)
+    o.device_height = 40
+    o.room.top = 3
+    o.room.bottom = 5
+    assert o.rows() == 48
+}
+
+test "a mark before a module that could not start stands before the next, and no other" {
+    let c = scootbar.config.parse(std.bytes.of_str("left = ['clock', '|', 'volume', 'tray', 'media']")) ?? scootbar.config.built_in()
+    let missing = scootbar.module.Set.none()
+    missing.add(.Volume)
+    let o = some()
+    o.settle(c, missing)
+    assert [i.marked for i in o.items] == [false, true, false]
+    o.settle(c, scootbar.module.Set.none())
+    assert [i.marked for i in o.items] == [false, true, false, false]
 }

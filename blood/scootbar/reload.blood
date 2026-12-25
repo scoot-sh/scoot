@@ -52,13 +52,13 @@ pub fn check(options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 pub fn tell(notes: [str]) needs { std.os.Libc } { for n in notes { std.os.write_stderr(std.bytes.of_str("scootbar: note: ${n}\n")) } }
 
-pub fn open_font(c: scootbar.config.Config) -> scootbar.letters.Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { Stopped } {
+pub fn open_font(c: scootbar.config.Config) -> scootbar.letters.Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { Stopped } {
     scootbar.letters.open(c.font, c.font_weight, c.behind) catch { scootui.fonts.None { why } => fail Stopped { why } }
 }
 
 /// The font for what `c` places, or why there is none. A bar of no modules draws no
 /// letter and opens none.
-priv fn font_for(c: scootbar.config.Config) -> (scootbar.letters.Letters, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+priv fn font_for(c: scootbar.config.Config) -> (scootbar.letters.Letters, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if scootbar.outputs.all_places(c).len() == 0 { return (scootbar.letters.none(), "") }
     try { (open_font(c)?, "") } catch { Stopped { why } => (scootbar.letters.none(), why) }
 }

@@ -143,3 +143,59 @@ test "it says why scoot cannot be reached" {
         m.close()
     }
 }
+
+test "every part of a strip is news by itself, and all of it is kept" {
+    provide { std.os.Libc } {
+        let m = Minimap.off()
+        assert told(mut m, HELLO)
+        for (from, to) in [("\"workspace\":2", "\"workspace\":3"), ("\"focused\":1", "\"focused\":0"), ("\"view_x\":0", "\"view_x\":5"), ("\"view_width\":1000", "\"view_width\":900"), ("\"windows\":3", "\"windows\":2")] {
+            let before = m.stamp(b"DP-1")
+            assert told(mut m, HELLO.replace(from, to)) && m.stamp(b"DP-1") > before
+            let out: Vec<u8> = []
+            m.value(b"DP-1", mut out)
+            assert std.text.from_utf8_lossy(out).contains(to)
+            assert told(mut m, HELLO)
+        }
+        // One column too many is told, not drawn.
+        let many = "{\"type\":\"columns\",\"name\":\"DP-1\",\"workspace\":1,\"focused\":null,\"view_x\":0,\"view_width\":9,\"columns\":["
+        for i in 0..MAX_COLUMNS + 1 { many.push("${if i > 0 { "," } else { "" }}{\"x\":${i},\"width\":1,\"windows\":1,\"window\":1}") }
+        many.push("]}")
+        assert told(mut m, many)
+        let out: Vec<u8> = []
+        m.value(b"DP-1", mut out)
+        assert std.text.from_utf8_lossy(out).contains("\"truncated\":true")
+        // No column is hit where there is none; an empty line is nothing.
+        assert told(mut m, "{\"type\":\"columns\",\"name\":\"DP-1\",\"workspace\":1,\"focused\":null,\"view_x\":0,\"view_width\":9,\"columns\":[]}")
+        assert m.hit(Settings {}, b"DP-1", 20, 120) == 0 && told(mut m, "") && m.buf.len() == 0
+    }
+}
+
+test "the part on screen is outlined where it is" {
+    let s = Strip { view_x: 250, view_width: 500 }
+    for x in [0i64, 500] { s.columns.push(Column { x, width: 500, windows: 1, window: 1, hue: 0 }) }
+    let p = Plan {}
+    plan(s, Room { inner: 102, gap: 2, least: 3 }, mut p)
+    assert p.blocks.len() == 2 && p.blocks[0].width == 50 && p.blocks[1].x == 52 && (p.from, p.to) == (25, 77)
+}
+
+test "a word from scoot starts the waits anew" {
+    let r = Retry {}
+    for want in [1u64, 2, 4, 8, 16, 32, 60, 60] { assert r.later() == want * SECOND }
+    r.heard()
+    assert r.later() == SECOND
+}
+
+test "a block's corners are the capsule's less its rim" {
+    provide { std.os.Libc } {
+        let m = Minimap.off()
+        assert told(mut m, HELLO.replace("\"windows\":3", "\"windows\":1"))
+        let white = scootkit.tile.Color { r: 255, g: 255, b: 255 }
+        let ink = Ink { accent: white, plain: white, dim: scootkit.tile.Color { r: 0, g: 0, b: 0 }, hues: scootkit.hue.Palette.new(white, white) }
+        let tile = scootkit.tile.Tile.new()
+        tile.aim(scootkit.tile.Span { lo: 0, hi: 56 }, 24)
+        m.draw(Settings { app_colors: false }, b"DP-1", mut tile, 0, scootkit.tile.Span { lo: 0, hi: 24 }, 120, mut ink)
+        // Its second column has the focus: two pixels in, the corner is full.
+        let x = m.plan.blocks[1].x + 3
+        assert tile.pixel(x, 3) != 0xffffffff && tile.pixel(x + 2, 3) == 0xffffffff && tile.pixel(x, 5) == 0xffffffff
+    }
+}

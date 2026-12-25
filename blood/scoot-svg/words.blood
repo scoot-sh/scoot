@@ -2,12 +2,12 @@
 namespace scootsvg
 
 @derive(Copy, Eq)
-enum Tag { Svg, G, Link, Switch, Defs, Use, Symbol, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Linear, Radial, Stop, ClipPath, Mask, Filter, Style, Blur, Offset, Matrix, Flood, Merge, MergeNode, Composite, Blend, Shadow, Image, Other, Foreign }
+enum Tag { Svg, G, Link, Switch, Defs, Use, Symbol, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Linear, Radial, Stop, ClipPath, Mask, Filter, Style, Blur, Offset, Matrix, Flood, Merge, MergeNode, Composite, Blend, Shadow, Image, Pattern, Marker, Other, Foreign }
 
 /// Attributes and properties.
 @derive(Copy, Eq)
 enum Key {
-    Id, Class, Style, Href, X, Y, X1, Y1, X2, Y2, Cx, Cy, R, Rx, Ry, Fx, Fy, Fr, Width, Height, D, Points, ViewBox, PreserveAspectRatio, Transform, GradientTransform, GradientUnits, SpreadMethod, Offset, ClipPathUnits, MaskUnits, MaskContentUnits, FilterUnits, PrimitiveUnits, In, In2, Result, StdDeviation, Dx, Dy, Type, Values, Operator, Mode, K1, K2, K3, K4, MaskType, Fill, Stroke, Color, Opacity, FillOpacity, StrokeOpacity, FillRule, ClipRule, StrokeWidth, StrokeLinecap, StrokeLinejoin, StrokeMiterlimit, StrokeDasharray, StrokeDashoffset, ClipPath, Mask, Filter, Display, Visibility, Overflow, PaintOrder, StopColor, StopOpacity, FloodColor, FloodOpacity, ColorInterpolationFilters, FontSize, ShapeRendering, Other
+    Id, Class, Style, Href, X, Y, X1, Y1, X2, Y2, Cx, Cy, R, Rx, Ry, Fx, Fy, Fr, Width, Height, D, Points, ViewBox, PreserveAspectRatio, Transform, GradientTransform, GradientUnits, SpreadMethod, Offset, ClipPathUnits, MaskUnits, MaskContentUnits, FilterUnits, PrimitiveUnits, In, In2, Result, StdDeviation, Dx, Dy, Type, Values, Operator, Mode, K1, K2, K3, K4, MaskType, Fill, Stroke, Color, Opacity, FillOpacity, StrokeOpacity, FillRule, ClipRule, StrokeWidth, StrokeLinecap, StrokeLinejoin, StrokeMiterlimit, StrokeDasharray, StrokeDashoffset, ClipPath, Mask, Filter, Display, Visibility, Overflow, PaintOrder, StopColor, StopOpacity, FloodColor, FloodOpacity, ColorInterpolationFilters, FontSize, ShapeRendering, PatternUnits, PatternContentUnits, PatternTransform, Marker, MarkerStart, MarkerMid, MarkerEnd, MarkerWidth, MarkerHeight, MarkerUnits, RefX, RefY, Orient, Other
 }
 
 fn Tag.of(name: [u8]) -> Tag {
@@ -37,6 +37,7 @@ fn Tag.of(name: [u8]) -> Tag {
             if name.eq(b"symbol") { return .Symbol }
             if name.eq(b"circle") { return .Circle }
             if name.eq(b"filter") { return .Filter }
+            if name.eq(b"marker") { return .Marker }
         }
         7 => {
             if name.eq(b"ellipse") { return .Ellipse }
@@ -44,6 +45,7 @@ fn Tag.of(name: [u8]) -> Tag {
             if name.eq(b"feFlood") { return .Flood }
             if name.eq(b"feMerge") { return .Merge }
             if name.eq(b"feBlend") { return .Blend }
+            if name.eq(b"pattern") { return .Pattern }
         }
         8 => {
             if name.eq(b"polyline") { return .Polyline }
@@ -108,6 +110,8 @@ fn Key.of(name: [u8]) -> Key {
             if name.eq(b"mode") { return .Mode }
             if name.eq(b"fill") { return .Fill }
             if name.eq(b"mask") { return .Mask }
+            if name.eq(b"refX") { return .RefX }
+            if name.eq(b"refY") { return .RefY }
         }
         5 => {
             if name.eq(b"class") { return .Class }
@@ -123,6 +127,8 @@ fn Key.of(name: [u8]) -> Key {
             if name.eq(b"values") { return .Values }
             if name.eq(b"stroke") { return .Stroke }
             if name.eq(b"filter") { return .Filter }
+            if name.eq(b"marker") { return .Marker }
+            if name.eq(b"orient") { return .Orient }
         }
         7 => {
             if name.eq(b"viewBox") { return .ViewBox }
@@ -145,11 +151,15 @@ fn Key.of(name: [u8]) -> Key {
         10 => {
             if name.eq(b"visibility") { return .Visibility }
             if name.eq(b"stop-color") { return .StopColor }
+            if name.eq(b"marker-mid") { return .MarkerMid }
+            if name.eq(b"marker-end") { return .MarkerEnd }
         }
         11 => {
             if name.eq(b"filterUnits") { return .FilterUnits }
             if name.eq(b"paint-order") { return .PaintOrder }
             if name.eq(b"flood-color") { return .FloodColor }
+            if name.eq(b"markerWidth") { return .MarkerWidth }
+            if name.eq(b"markerUnits") { return .MarkerUnits }
         }
         12 => {
             if name.eq(b"spreadMethod") { return .SpreadMethod }
@@ -157,6 +167,9 @@ fn Key.of(name: [u8]) -> Key {
             if name.eq(b"fill-opacity") { return .FillOpacity }
             if name.eq(b"stroke-width") { return .StrokeWidth }
             if name.eq(b"stop-opacity") { return .StopOpacity }
+            if name.eq(b"patternUnits") { return .PatternUnits }
+            if name.eq(b"marker-start") { return .MarkerStart }
+            if name.eq(b"markerHeight") { return .MarkerHeight }
         }
         13 => {
             if name.eq(b"gradientUnits") { return .GradientUnits }
@@ -175,6 +188,7 @@ fn Key.of(name: [u8]) -> Key {
         16 => {
             if name.eq(b"maskContentUnits") { return .MaskContentUnits }
             if name.eq(b"stroke-dasharray") { return .StrokeDasharray }
+            if name.eq(b"patternTransform") { return .PatternTransform }
         }
         17 => {
             if name.eq(b"gradientTransform") { return .GradientTransform }
@@ -183,6 +197,7 @@ fn Key.of(name: [u8]) -> Key {
         }
         19 => {
             if name.eq(b"preserveAspectRatio") { return .PreserveAspectRatio }
+            if name.eq(b"patternContentUnits") { return .PatternContentUnits }
         }
         27 => {
             if name.eq(b"color-interpolation-filters") { return .ColorInterpolationFilters }

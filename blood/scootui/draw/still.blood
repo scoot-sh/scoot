@@ -18,38 +18,10 @@ pub fn Stamp.at(path: str) -> Stamp needs { std.os.Libc } { try { Stamp.of(std.o
 /// Whether `file` is root's, writable by nobody, and open on a read-only mount, as
 /// all of the Nix store is. The mount alone does not say it: the same file may be
 /// writable at another place. In a sandbox root goes by the number of nobody.
-pub fn stays(file: i32, s: std.sys.CStat) -> bool needs { std.os.Libc } {
-    is_roots(std.sys.stat_uid(s), std.sys.stat_meta(s).mode.to_u32()) && is_read_only(told("/proc/self/fdinfo/${file}"), told("/proc/self/mountinfo"))
+pub fn stays(file: i32, s: std.sys.CStat) -> bool needs { scootkit.sys.Sys } {
+    is_roots(std.sys.stat_uid(s), std.sys.stat_meta(s).mode.to_u32()) && scootkit.sys.is_read_only(file)
 }
 
 priv fn is_roots(owner: u32, mode: u32) -> bool { (owner == 0 || owner == NOBODY) && mode & 0o222 == 0 }
 
-priv fn told(path: str) -> str needs { std.os.Libc } {
-    let all: Vec<u8> = []
-    try {
-        let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
-        defer std.os.close_quiet(std.os.from_raw(file))
-        while all.len() < MOST && all.read_at(file, all.len(), 16384)? > 0 {}
-    } catch { std.os.Errno { .. } => return "" }
-    std.text.from_utf8_lossy(all)
-}
-
-priv const MOST: u64 = 1_048_576
 priv const NOBODY: u32 = 65534
-
-/// Whether the mount that `about`, a file's fdinfo, names is read-only by
-/// `mounts`: it, or the file system on it.
-fn is_read_only(about: str, mounts: str) -> bool {
-    let id = ""
-    for line in about.lines() { if line.starts_with("mnt_id:") { id = line[7..line.len()].trim() } }
-    if id == "" { return false }
-    for line in mounts.lines() {
-        if !line.starts_with("${id} ") { continue }
-        // ID PARENT DEVICE ROOT PLACE OPTIONS [TAGS...] - TYPE SOURCE OPTIONS
-        let words = line.split(" ")
-        return words.len() > 6 && (is_ro(words[5]) || is_ro(words[words.len() - 1]))
-    }
-    false
-}
-
-priv fn is_ro(options: str) -> bool { options == "ro" || options.starts_with("ro,") }

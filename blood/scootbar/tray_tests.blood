@@ -197,6 +197,8 @@ test "an item registers by its path or its name" {
     let q = d.b.taken("GetAll")
     d.b.reply(":1.6", q, "a{sv}", grey("two").all())
     d.turn()
+    // Signals and its menu are its owner's.
+    assert d.t.items[1].owner.view_of().eq(b":1.6")
     assert d.shows() == "2: one, two" && d.t.items[1].id.view_of().eq(b"org.x.App/StatusNotifierItem")
     // Again: read again, not twice there, not told again.
     d.registers(":1.5", "/a/b")
@@ -417,6 +419,11 @@ test "it takes over from a watcher that goes, and gives way to one that comes" {
     d.b.owner(WATCHER, scootbar.fake.US, ":1.9")
     d.turn()
     assert !d.t.keeping && d.b.calls.any({ c => c.member == "RegisterStatusNotifierHost" && c.to == ":1.9" }) && d.b.count("Get") == 1
+    // It is told of a host by our own name.
+    let w = dbus.Writer.new()
+    w.text(scootbar.fake.US)
+    let host = d.b.taken("RegisterStatusNotifierHost")
+    assert host.body.view_of().eq(w.out)
     let l = d.b.taken("Get")
     // Not from the watcher.
     d.b.reply(":1.9", l, "v", ids([]))

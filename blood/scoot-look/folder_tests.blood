@@ -17,3 +17,31 @@ test "a folder in the Nix store is named without its hash" {
 }
 
 test "a source's mark is FNV-1a" { assert source_hash(b"") == "cbf29ce484222325" && source_hash(b"a") == "af63dc4c8601ec8c" }
+
+test "a theme's size and its line ends are looked at" {
+    let long: Vec<u8> = b"# ".to_vec()
+    while long.len() < MAX_FILE { long.push('x') }
+    assert leaf_problem("apps/btop.theme", long) == .Some("no theme entries: only comments")
+    long.push('x')
+    assert leaf_problem("apps/btop.theme", long) == .Some("larger than ${MAX_FILE} bytes")
+    assert leaf_problem("apps/btop.theme", b"theme[a]=1\r\n") == .Some("carriage returns are refused in a line-based theme")
+}
+
+priv fn missing(s: Sheet, folder: str) -> str needs { std.sys.Fs } {
+    let bad: Vec<Bad> = []
+    check_pictures(s, folder, mut bad)
+    std.text.join([b.text() for b in bad], "; ")
+}
+
+test "every picture a look names must be there" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("scoot-pictures")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let s = sheet_of(PLAIN)
+        let gone = missing(s, dir.path())
+        for name in ["wall.webp", "late.webp", "wall.21x9.webp", "late.21x9.webp"] { assert gone.contains("`${name}` is missing") }
+        assert gone.starts_with("wallpaper.image: `wall.webp`")
+        for name in ["wall.webp", "late.webp", "wall.21x9.webp", "late.21x9.webp"] { std.sys.Fs.write(std.path.join(dir.path(), name), b"x".to_vec())? }
+        assert missing(s, dir.path()) == ""
+    }
+}

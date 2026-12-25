@@ -1,0 +1,37 @@
+namespace scootsvg
+
+@derive(Copy, Eq, Hash)
+priv struct Spent { b: Budget, work: u64 = 0, held: u64 = 0, over: bool = false, right: bool = true }
+
+@derive(Copy, Show)
+priv enum Ask { Toil(u64), Hold(u64), Free(u64) }
+
+/// All that can be asked of a small budget, the most a number can be among it.
+priv struct Purse { work: u64, room: u64 }
+
+impl verify.Model<Spent, Ask> for Purse {
+    fn init(m: Purse, mut out: Vec<Spent>) { out.push(Spent { b: Budget.make(m.work, m.room) }) }
+
+    fn actions(_m: Purse, _s: Spent, mut out: Vec<Ask>) { for n in [0u64, 1, 2, 5, std.u64.MAX] { out.push(.Toil(n)); out.push(.Hold(n)); out.push(.Free(n)) } }
+
+    fn step(m: Purse, s: Spent, a: Ask) -> Option<Spent> {
+        let n = s
+        let refused = try { match a { .Toil(k) => n.b.toil(k)?, .Hold(k) => n.b.hold(k)?, .Free(k) => n.b.free(k) }; false } catch { Bad { .. } => true }
+        // What was spent is remembered here beside it, and has to agree.
+        let fits = match a { .Toil(k) => !s.over && k <= m.work - s.work, .Hold(k) => k <= m.room - s.held, .Free(_) => true }
+        n.right = if a is .Toil(0) { true } else { refused != fits }
+        if fits { match a { .Toil(k) => n.work += k, .Hold(k) => n.held += k, .Free(k) => n.held -= std.num.min(k, n.held) } } else { n.over = true; n.work = m.work }
+        n.right = n.right && n.b.held() == n.held && n.held <= m.room && n.b.cost().work == n.work && n.b.cost().memory <= m.room
+        .Some(n)
+    }
+
+    fn check(_m: Purse, s: Spent, mut broken: Vec<verify.FailureId>) { if !s.right { broken.push(verify.FailureId.in_suite("", "purse", .Custom("it is right"))) } }
+}
+
+test "a budget is never overdrawn, whatever is asked, and stays spent" {
+    let said = prove.walked(prove.walk(Purse { work: 9, room: 7 }))
+    assert said.ends_with(" states") && said != "1 states"
+    let b = Budget.make(9, 7)
+    try { b.hold(8)? } catch { Bad { why } => assert why == "too much memory" }
+    try { b.toil(1)?; assert false } catch { Bad { why } => assert why == "too much work" }
+}

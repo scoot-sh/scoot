@@ -123,7 +123,7 @@ pub fn Text.of(files: Files, wanted: [i64]) -> Text needs { std.sys.Fs } fails {
 
 /// Opens only the font at `path`, in the weights `wanted` if it has them, and
 /// leaves its outlines in the file: `learn` the words before drawing them.
-pub fn Text.lean(path: str, wanted: [i64]) -> Text needs { std.os.Libc } fails { scootui.draw.font.Unusable } {
+pub fn Text.lean(path: str, wanted: [i64]) -> Text needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let t = Text.none()
     t.files.push(scootui.draw.font.File.lean(path)?)
     let _ = t.add_weights(wanted)

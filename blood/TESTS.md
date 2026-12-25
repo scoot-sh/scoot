@@ -18,11 +18,26 @@ or no test ran.
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test. CI runs it |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
+| `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 
-The last two take minutes and are for the nightly run:
+The last three are for the nightly run. The first takes minutes:
 
     blood/bench/walks.sh
-    blood/bench/plants prove      # those of scoot-prove; without a name, all lists
+
+The second takes hours, so machines share it. This is part 1 of 8, from the top of the repository:
+
+    nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
+
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
+`git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Nothing else is needed:
+
+- `ROOM` is a folder for its copies, `/dev/shm` if there is one. Each job wants 1.5 GB there and about 2 GB of memory.
+- `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
+  stopped goes on where it was, and the files of several machines can be put into one with `cat`.
+- It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
+  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  and each list says what that needs.
+- For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
 ## Which verdicts are kept
 
@@ -84,9 +99,9 @@ Look here first when a test fails on a slow machine and passes on yours.
 
 | Test file | What it waits for | Its limit |
 |---|---|---|
-| `scoot/alone`, `locker`, `logind` | a locker that ends | 60 s |
+| `scoot/alone`, `locker`, `logind` | a locker that ends; the time itself is set | 60 s |
 | `scoot/paper`, `server` | a stand-in's file; a still screen of 40 ms | 60 s |
-| `scoot/trial` | a program that never answers, 100 ms | 60 s |
+| `scoot/trial` | a program that never answers, 100 ms at least | 60 s |
 | `scoot/record` | a full pipe, 30 ms | none above |
 | `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
 | `scoot/rules` | that a bad pattern ends | 30 s |
@@ -112,6 +127,11 @@ at 928f0c9a9, with 1797 tests; the right one has 1883.
 | After an edit in `scootctl` | not measured | 6.1 s |
 | After an edit in `scootui`, which much uses | not measured | 5.8 s |
 | After an edit in `scoot` | not measured | 6.5 s |
+
+**What the 50.6 s are.** The run takes 300 to 380 s of processor time (f918661c2, six runs), so nine cores need 35 to 42 s at
+the least: under 40 s there is hardly room, however it is divided. Of one half of `scoot`, 50 s by itself with two jobs, 18 s
+are checking, 14 s making machine code and 16 s the tests, most of that four walks of `feed` and one of `grip`. More jobs for the
+two halves were tried: no difference that the noise would let one see.
 
 Most of the last four are the tests that run each time. While others use the machine
 an edit costs about 10 s.

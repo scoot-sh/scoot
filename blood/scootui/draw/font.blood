@@ -156,7 +156,7 @@ priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 
 /// before it is drawn, but for the small letters and digits. A megabyte of font so costs some tens of kilobytes. From a
 /// file that may be written over the outlines are read at once.
 /// What it fails with does not name the path.
-pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
+pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
     try {
         let about = std.os.stat_bytes(std.bytes.of_str(path))?
         let s = std.sys.stat_meta(about)
@@ -197,13 +197,12 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
             if n == MOST_TABLES || !is_wanted(tag, stays) { continue }
             // Tables may lie over each other, and be the whole file each.
             if data.len() + t.len > s.len + 4096 { fail Unusable { why: "its tables are larger than the file" } }
-            let part: Vec<u8> = []
-            let _ = part.read_at(file, t.at, t.len)?
-            if part.len() != t.len { continue }
+            let from = data.len()
+            let _ = data.read_at(file, t.at, t.len)?
+            if data.len() - from != t.len { data.truncate(from); continue }
             put_u32(mut data, 12 + n * 16, tag)
-            put_u32(mut data, 20 + n * 16, data.len())
+            put_u32(mut data, 20 + n * 16, from)
             put_u32(mut data, 24 + n * 16, t.len)
-            data.push_bytes(part.view_of())
             n += 1
         }
         data[4] = 0

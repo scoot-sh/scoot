@@ -32,13 +32,17 @@ pub struct Kept {
     priv old: Vec<u8> = []
     priv at: u64 = 0
     priv new: Vec<u8> = []
+    /// What of `old` was found and is not in `new` yet: it goes there only once
+    /// there is something to add.
+    priv from: u64 = 0
+    priv to: u64 = 0
     /// How many were made anew and are worth keeping.
     priv fresh: u64 = 0
 }
 
 /// Starts from what was kept, if it is whole and about the same.
 pub fn Kept.of(move old: Vec<u8>, about: str) -> Kept {
-    let k = Kept { new: Vec.with_capacity(old.len() + HEAD) }
+    let k = Kept {}
     k.new.push_str(MAGIC)
     k.new.push_u64_le(0)
     put(mut k.new, about)
@@ -62,7 +66,8 @@ pub fn Kept.find(mut k: Kept, path: str, mark: Mark, id: str) -> Option<scootlau
             let was = Mark { dev: r.long(k.old), inode: r.long(k.old), size: r.long(k.old), modified: r.long(k.old).cast_signed(), changed: r.long(k.old).cast_signed() }
             if was != mark { return .None }
             let e = r.entry(k.old, id, path)
-            k.new.push_bytes(k.old[at..end])
+            if at != k.to { k.catch_up(); k.from = at }
+            k.to = end
             return .Some(move e)
         }
         at = end
@@ -70,8 +75,14 @@ pub fn Kept.find(mut k: Kept, path: str, mark: Mark, id: str) -> Option<scootlau
     .None
 }
 
+priv fn Kept.catch_up(mut k: Kept) {
+    k.new.push_bytes(k.old[k.from..k.to])
+    k.from = k.to
+}
+
 /// Keeps what was made of a file.
 pub fn Kept.keep(mut k: Kept, mark: Mark, e: scootlaunch.entry.Entry) {
+    k.catch_up()
     let start = k.new.len()
     k.new.push_u32_le(0)
     put(mut k.new, e.path)
@@ -93,7 +104,9 @@ pub fn Kept.keep(mut k: Kept, mark: Mark, e: scootlaunch.entry.Entry) {
 
 /// What is to be kept for the next start, or nothing if that is there already.
 pub fn Kept.bytes(mut k: Kept) -> Option<Vec<u8>> {
-    if k.fresh == 0 || k.new.len() > MOST { return .None }
+    if k.fresh == 0 { return .None }
+    k.catch_up()
+    if k.new.len() > MOST { return .None }
     k.new.put_u64_le(8, std.hash.xxh64(k.new[HEAD..], 0))
     .Some(k.new.clone())
 }

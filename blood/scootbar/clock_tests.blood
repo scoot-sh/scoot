@@ -21,6 +21,8 @@ test "an offset moves the day, before 1970 too" {
 test "a zone off the minute moves the boundary with it" {
     let c = Clock.at(100, 30, "", 60)
     assert c.start == 90 && c.next == 150
+    let d = Clock.at(100, 20, "", 60)
+    assert d.start == 100 && d.next == 160
 }
 
 test "every specifier" {

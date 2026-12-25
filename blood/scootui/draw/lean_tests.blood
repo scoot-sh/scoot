@@ -2,7 +2,7 @@
 namespace scootui.draw.lean_tests
 
 test "a lean font measures and draws as the whole one, once it has learned the words" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let whole = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
         let lean = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
         let run = scootui.draw.text.Run { em: 15.0, weight: 400 }
@@ -27,7 +27,7 @@ test "a lean font measures and draws as the whole one, once it has learned the w
 }
 
 test "what is no font is refused with a reason" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for (path, why) in [("/dev/null", "not a regular file"), ("/nowhere", "No such file or directory (os error 2)"), ("/etc/passwd", "not a TrueType or OpenType font")] {
             let said = try { let _ = scootui.draw.font.File.lean(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
             assert said == why
@@ -36,7 +36,7 @@ test "what is no font is refused with a reason" {
 }
 
 test "of several fonts in one file it is the first" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
             let font = std.sys.Fs.read_regular_bounded(scootui.test_fonts.dejavu(), 1 << 24)?
             let all = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10".to_vec()

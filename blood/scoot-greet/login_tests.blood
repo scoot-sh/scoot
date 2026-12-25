@@ -209,7 +209,7 @@ test "a frame is what greetd says, or nothing" {
     assert read(r##"{"type":"auth_message","auth_message_type":"visible","auth_message":"Code"}"##)? == .Ask { echo: true, text: "Code" }
     assert read(r##"{"type":"auth_message","auth_message_type":"secret","auth_message":""}"##)? == .Ask { echo: false, text: "" }
     assert read(r##"{"type":"auth_message","auth_message_type":"error","auth_message":"No"}"##)? == .Tell { error: true, text: "No" }
-    for bad in ["", "{}", "[]", "null", r##"{"type":"success"}x"##, r##"{"type":"success"##, r##"{"type":"other"}"##, r##"{"type":"success","type":"error"}"##, r##"{"type":"error","error_type":"error"}"##, r##"{"type":"auth_message","auth_message_type":1,"auth_message":"x"}"##] {
+    for bad in ["", "{}", "[]", "null", r##"{"type":"success"}x"##, r##"{"type":"success"##, r##"{"type":"other"}"##, r##"{"type":"success","type":"error"}"##, r##"{"type":"error","error_type":"error"}"##, r##"{"type":"error","error_type":"a","error_type":"b","description":"x"}"##, r##"{"type":"auth_message","auth_message_type":1,"auth_message":"x"}"##] {
         assert (try read(bad)).err() is .Some(.Garbled)
     }
     // A character beyond the first 65,536 is two escapes: one alone is none.

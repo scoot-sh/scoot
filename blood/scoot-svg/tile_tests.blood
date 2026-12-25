@@ -1,0 +1,65 @@
+namespace scootsvg
+
+const TILE: str = "<rect width='1' height='2' fill='red'/><rect x='1' width='1' height='2' fill='blue'/>"
+
+test "a pattern repeats from where it starts, in the units it says" {
+    for (attrs, from) in [
+        ("patternUnits='userSpaceOnUse' width='2' height='2'", 0u64), ("patternUnits='userSpaceOnUse' x='1' y='5' width='2' height='2'", 1u64), ("patternUnits='userSpaceOnUse' x='-3' width='20%' height='2'", 1u64),
+        ("width='.2' height='.2'", 0u64), ("x='.1' width='20%' height='.2'", 1u64), ("patternUnits='userSpaceOnUse' width='2' height='2' patternTransform='translate(3)'", 1u64),
+    ] {
+        let s = shot("<pattern id='p' ${attrs}>${TILE}</pattern><rect width='10' height='10' fill='url(#p)'/>", 10)
+        for x in 0..10 { assert s.at(x, 3) == if (x + from) % 2 == 0 { RED } else { BLUE } }
+    }
+}
+
+test "what is in a pattern may have a view, or the units of the shape" {
+    let view = shot("<pattern id='p' patternUnits='userSpaceOnUse' width='4' height='4' viewBox='0 0 100 100'><rect width='50%' height='100' fill='red'/></pattern><rect width='10' height='10' fill='url(#p)'/>", 20)
+    assert view.at(1, 1) == RED && view.at(3, 1) == RED && view.at(4, 1) == 0 && view.at(8, 1) == RED && view.at(12, 9) == 0
+    let box = shot("<pattern id='p' width='.5' height='.5' patternContentUnits='objectBoundingBox'><rect width='.25' height='.25' fill='red'/></pattern><rect x='2' y='2' width='8' height='8' fill='url(#p)'/>", 10)
+    assert box.at(2, 2) == RED && box.at(3, 3) == RED && box.at(4, 2) == 0 && box.at(2, 4) == 0 && box.at(6, 6) == RED && box.at(1, 1) == 0
+}
+
+test "a pattern takes from another what it does not say" {
+    let s = shot("<pattern id='a' x='1' width='3' height='2' patternUnits='userSpaceOnUse' fill='blue'>${TILE}</pattern><pattern id='b' width='2' xlink:href='#a'/><rect width='10' height='10' fill='url(#b)'/>", 10)
+    assert s.at(0, 0) == BLUE && s.at(1, 0) == RED && s.at(2, 0) == BLUE && s.at(3, 0) == RED
+}
+
+test "a pattern is turned and made larger with the shape, and is as see-through" {
+    let s = shot("<pattern id='p' patternUnits='userSpaceOnUse' width='2' height='2'>${TILE}</pattern><g transform='rotate(90) scale(1 -1)'><rect width='10' height='10' fill='url(#p)' fill-opacity='.5' opacity='.5'/></g>", 10)
+    assert s.at(5, 0) == 0x40400000 && s.at(5, 1) == 0x40000040 && s.at(0, 2) == 0x40400000
+    let line = shot("<pattern id='p' patternUnits='userSpaceOnUse' width='2' height='2'>${TILE}</pattern><path d='M0 5H10' stroke='url(#p)' stroke-width='4' fill='none'/>", 10)
+    assert line.at(0, 4) == RED && line.at(1, 6) == BLUE && line.at(0, 2) == 0
+}
+
+test "between pixels a pattern is smooth, and has no seams" {
+    let s = shot("<pattern id='p' patternUnits='userSpaceOnUse' width='3.3' height='3.3' patternTransform='rotate(30)'><rect width='4' height='4' fill='red'/></pattern><rect width='10' height='10' fill='url(#p)'/>", 40)
+    for y in 0..40 { for x in 0..40 { assert s.at(x, y) == RED } }
+}
+
+test "a pattern that is none, or not there, leaves it to the other color" {
+    for p in ["<pattern id='p' width='.5' height='.5'/>", "<pattern id='p'>${TILE}</pattern>", "<pattern id='p' width='0' height='1'>${TILE}</pattern>", "<pattern id='p' width='1' height='1' patternTransform='scale(0)'>${TILE}</pattern>"] {
+        assert shot("${p}<rect width='10' height='10' fill='url(#p)'/>", 4).covered() == 0.0
+        assert shot("${p}<rect width='10' height='10' fill='url(#p) red'/>", 4).at(1, 1) == RED
+    }
+    assert shot("<rect width='10' height='10' fill='url(#p) red'/>", 4).at(1, 1) == RED
+    assert shot("<pattern id='p' width='1' height='1'><rect width='9' height='9' fill='url(#p)'/></pattern><rect width='10' height='10' fill='url(#p)'/>", 4).covered() == 0.0
+    // A view of no size is none.
+    assert shot("<pattern id='p' width='1' height='1' viewBox='0 0 0 1'><rect width='10' height='5' fill='red'/></pattern><rect width='10' height='10' fill='url(#p)'/>", 4).at(1, 1) == RED
+    // A line has no height that a share could be of.
+    assert shot("<pattern id='p' width='1' height='1'>${TILE}</pattern><path d='M0 5H10' stroke='url(#p)' stroke-width='4'/>", 10).covered() == 0.0
+}
+
+test "patterns in patterns end" {
+    let all = ""
+    for i in 1..40 { all.push("<pattern id='p${i}' width='1' height='1'><rect width='10' height='10' fill='url(#p${i - 1})'/><rect width='10' height='10' fill='url(#p${i - 1})'/></pattern>") }
+    let end = refusal("<svg viewBox='0 0 10 10'>${all}<rect width='10' height='10' fill='url(#p39)'/></svg>", 16)
+    assert end == "too many layers" || end == "too much work"
+}
+
+test "the last pixel of a tile runs into the first of the next" {
+    let ink = Ink { wide: 2, tall: 1, spread: .Repeat, colors: [0xffff0000, 0xff0000ff] }
+    for x in [0.0f64, 2.0, -4.0] {
+        let c = ink.tiled(x, 0.5)
+        assert (c >> 16 & 255) > 100 && (c & 255) > 100
+    }
+}

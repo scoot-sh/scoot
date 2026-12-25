@@ -25,7 +25,9 @@ priv fn peak() -> str needs { std.os.Libc } {
 /// FONT is the file. WAY=whole reads all of it, else its outlines stay in the file.
 /// Without LETTERS it draws one word at two sizes; with it, every letter there is, and
 /// prints how each looks.
-pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } { provide { scootkit.sys.Sys } { draw() } }
+
+priv fn draw() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     let (path, whole) = (std.os.env("FONT") ?? "", (std.os.env("WAY") ?? "") == "whole")
     let from = std.sys.Clock.now()
     let t = try { if whole { scootui.draw.text.Text.of(scootui.draw.text.Files { regular: path }, [400, 700])? } else { scootui.draw.text.Text.lean(path, [400, 700])? } } catch {

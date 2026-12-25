@@ -117,7 +117,7 @@ priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The socket's directory, or the runtime directory until that exists.
-priv fn Volume.nearest(v: Volume) -> str needs { std.sys.Fs } {
+fn Volume.nearest(v: Volume) -> str needs { std.sys.Fs } {
     let bytes = std.bytes.of_str(v.path)
     let end = bytes.len()
     while end > 0 && bytes[end - 1] != '/' { end -= 1 }

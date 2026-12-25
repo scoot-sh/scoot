@@ -185,9 +185,9 @@ if been.len() > 99 {
 >>>>
 
 <<<< scootlaunch/files.blood
-if n == bytes.len() { why = "larger
+if n > MAX_FILE { why = "larger
 ====
-if n + 1 == bytes.len() { why = "larger
+if n >= MAX_FILE { why = "larger
 >>>>
 
 <<<< scootlaunch/files.blood

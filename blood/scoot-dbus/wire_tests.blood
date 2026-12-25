@@ -58,6 +58,7 @@ test "addresses" {
     assert session_bus("unix:abstract=/tmp/a%2fb,guid=1", run) == .Abstract(std.bytes.of_str("/tmp/a/b"))
     assert session_bus("unix:abstract=one;unix:abstract=two", run) == .Abstract(std.bytes.of_str("one"))
     for s in ["autolaunch:", "tcp:host=localhost,port=1", "unix:path=", "unix:abstract=", "unix:abstract=a%00b", "garbage", ";"] { assert session_bus(s, run) == .Unusable }
+    assert session_bus("unix:abstract=x", run) == .Abstract(std.bytes.of_str("x"))
     assert session_bus("", run) == .Path(std.bytes.of_str("/run/bus"))
     assert system_bus("unix:path=/sock") == .Path(std.bytes.of_str("/sock"))
     for s in ["", "unix:abstract=x", "tcp:host=x"] { assert system_bus(s) == .Path(std.bytes.of_str(SYSTEM_BUS)) }
@@ -213,7 +214,8 @@ test "what the writer refuses is not sent, and the next message is" {
     w.begin(Head { kind: CALL, serial: 1, path: "/a", interface: "a.b", member: "Dropped", error: "", to: ":1.2", signature: "s" })
     w.text("odd length")
     w.begin(Head { kind: CALL, serial: 1, path: "/a", interface: "a.b", member: "C", error: "", to: ":1.2", signature: "" })
-    assert w.end() && w.out.len() == 2 * first.len()
+    // An end of nothing takes nothing away.
+    assert w.end() && !w.end() && w.out.len() == 2 * first.len()
     assert w.out.view_range(first.len(), w.out.len()).eq(first)
 }
 

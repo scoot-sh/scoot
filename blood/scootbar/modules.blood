@@ -142,7 +142,7 @@ priv fn Modules.leave_out(mut m: Modules, who: scootbar.module.Module, why: str)
 
 /// Starts the commands of the config's own modules, but for those still
 /// running since before a reload.
-priv fn Modules.open_scripts(mut m: Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
+fn Modules.open_scripts(mut m: Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
     for i in 0..c.customs.len() {
         let own = c.customs[i].clone()
         m.bells.push(scootbar.bell.Bell.new())

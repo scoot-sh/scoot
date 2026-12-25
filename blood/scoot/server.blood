@@ -399,7 +399,7 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }
 
-priv fn Server.accept(mut s: Server) needs { Machine } {
+priv fn Server.accept(mut s: Server) needs { Machine, std.Unsafe } {
     let listener = std.os.from_raw(s.listener)
     let fd = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
     let _ = std.os.into_raw(move listener)
@@ -414,6 +414,12 @@ priv fn Server.accept(mut s: Server) needs { Machine } {
         scoot.log.warn("out of file descriptors; shed a pending wayland connection")
         scoot.sys.close(fd)
         return
+    }
+    // One program with a thousand idle connections must not keep the lock out.
+    let idle = s.world.who_yields()
+    if idle != scoot.world.NONE {
+        scoot.log.warn("out of places for clients; dropped an idle connection of process ${s.world.clients[idle].pid}, which has the most")
+        s.hang_up(idle.to_u64())
     }
     let _ = s.take(fd)
 }
@@ -480,10 +486,12 @@ priv fn Server.flush_all(mut s: Server) -> bool needs { Machine, std.Unsafe } {
     for i in 0..s.lines.len() {
         if s.lines[i].fd < 0 || s.world.clients[i].out.bytes.len() == 0 { continue }
         let gone = !s.flush(i)
-        // It kept us waiting with a selection, and has room now.
-        if !gone && s.world.clients[i].owed {
+        // It kept us waiting, and has room now. As long as it takes all, nothing
+        // else would wake us for the rest.
+        while !gone && s.world.has_more(i.to_u32()) {
             s.world.serve(i.to_u32())
             gone = !s.flush(i)
+            if s.lines[i].stuck { break }
         }
         if gone || s.world.clients[i].failed { s.hang_up(i); any = true }
     }

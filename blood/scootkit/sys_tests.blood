@@ -12,3 +12,11 @@ test "a timer that ran out was not cancelled" {
         std.os.close_quiet(std.os.from_raw(t))
     }
 }
+
+test "a mount that only forbids to raise rights is not read-only" {
+    provide { std.os.Libc, Sys } {
+        let file = std.os.into_raw(std.os.open("/proc/self/stat", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        defer std.os.close_quiet(std.os.from_raw(file))
+        assert !is_read_only(file) && !is_read_only(-1)
+    }
+}

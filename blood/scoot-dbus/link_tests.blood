@@ -1,0 +1,138 @@
+/// A connection and a single call, over a real socket whose other end the test
+/// holds.
+namespace dbus
+
+priv struct Bus { path: str, door: i32 = -1, line: i32 = -1 }
+
+priv fn Bus.opens(mut b: Bus) needs { std.os.Libc } fails { std.os.Errno } { b.door = std.os.into_raw(std.os.unix_listen(b.path, 4)?) }
+
+/// Its file stays: whoever calls then is refused.
+priv fn Bus.shuts(mut b: Bus) needs { std.os.Libc } {
+    sys.close(b.door)
+    b.door = -1
+}
+
+priv fn Bus.hangs_up(mut b: Bus) needs { std.os.Libc } {
+    sys.close(b.line)
+    b.line = -1
+}
+
+/// Takes the call that waits.
+priv fn Bus.accepts(mut b: Bus) needs { std.os.Libc } fails { std.os.Errno } {
+    b.hangs_up()
+    let door = std.os.from_raw(b.door)
+    b.line = try { std.os.into_raw(std.os.unix_accept(door)?) } catch { std.os.Errno { .. } => -1 }
+    let _ = std.os.into_raw(move door)
+    // Not to wait for what does not come.
+    let _ = std.os.Libc.fcntl(b.line, 4, 0x800)?
+}
+
+priv fn Bus.hears(b: Bus) -> Vec<u8> needs { std.os.Libc } {
+    let got: Vec<u8> = Vec.zeroed_u8(4096)
+    let n = std.os.Libc.read(b.line, mut got) ?? 0
+    got.truncate(n.to_u64())
+    got
+}
+
+priv fn hello() -> Vec<u8> { Sent { kind: RETURN, from: BUS, answers: 1, signature: "s", body: body_text(US) }.bytes() }
+
+/// Lets `l` in, step by step.
+priv fn Bus.lets_in(b: Bus, mut l: Link) needs { std.os.Libc, sys.Sys } fails { std.os.Errno } {
+    for (heard, said) in [("\0AUTH EXTERNAL\r\n", "DATA\r\n"), ("DATA\r\n", "OK 0123\r\n")] {
+        assert b.hears().view_of().eq(heard)
+        std.os.write_raw_all(b.line, std.bytes.of_str(said))?
+        l.ready(.Some(.Socket))
+        assert l.conn.next() is .None && l.wants() == sys.IN | sys.OUT && !l.finish() && l.wants() == sys.IN
+    }
+    assert b.hears().view_of().starts_with(b"BEGIN\r\n")
+    std.os.write_raw_all(b.line, hello())?
+    l.ready(.Some(.Socket))
+    assert l.conn.next() is .Some(e) && e.what == .Ready && l.conn.live() && !l.finish()
+}
+
+priv fn folder() -> std.r#test.TempDir needs { std.sys.Host } fails { std.sys.IoError } { std.r#test.TempDir.with_prefix("scoot-bus")? }
+
+test "a bus that comes is called, one that goes is called again, and one that keeps going is left alone" {
+    provide { std.sys.Host, std.os.Libc, sys.Sys } {
+        let dir = folder()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let b = Bus { path: "${dir.path()}/bus" }
+        let l = Link.open(.Path(std.bytes.of_str(b.path)), 65_536)
+        assert l.socket < 0 && l.watch >= 0 && l.timer >= 0 && l.why == "no one listens there" && !l.finish()
+        // Another file is not the bus.
+        std.sys.Fs.write("${dir.path()}/other", b"x".to_vec())?
+        l.ready(.Some(.Watch))
+        assert l.socket < 0
+        b.opens()?
+        l.ready(.Some(.Watch))
+        assert l.socket >= 0
+        for i in 0..3 {
+            b.accepts()?
+            b.lets_in(mut l)?
+            let before = l.conn.now
+            std.sys.Clock.sleep(std.time.millis(3))
+            l.ready(.None)
+            assert l.conn.now > before
+            b.hangs_up()
+            l.ready(.Some(.Socket))
+            // It is there still, so it is called at once, but not for ever.
+            assert l.finish() && l.why == "the bus went away" && l.socket >= 0 == (i < 2)
+        }
+        l.close()
+        assert l.socket == -1 && l.timer == -1 && l.watch == -1 && !l.conn.live()
+    }
+}
+
+test "a bus that does not listen yet is called again by the timer" {
+    provide { std.sys.Host, std.os.Libc, sys.Sys } {
+        let dir = folder()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let b = Bus { path: "${dir.path()}/bus" }
+        b.opens()?
+        b.shuts()
+        let l = Link.open(.Path(std.bytes.of_str(b.path)), 65_536)
+        assert l.socket < 0
+        std.os.unlink_quiet(b.path)
+        b.opens()?
+        sys.wait(l.timer, sys.IN, 5_000)
+        l.ready(.Some(.Timer))
+        assert l.socket >= 0
+        b.accepts()?
+        b.lets_in(mut l)?
+        l.close()
+        b.hangs_up()
+        b.shuts()
+    }
+}
+
+test "one call has its answer, its error or its end, and never waits for longer" {
+    provide { std.sys.Host, std.os.Libc, sys.Sys } {
+        let dir = folder()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let b = Bus { path: "${dir.path()}/bus" }
+        b.opens()?
+        let q = Request { to: "a.b", path: "/a", interface: "a.b", member: "Get", signature: "s", body: body_text("x") }
+        let answer = Sent { kind: RETURN, from: ":1.9", answers: 2, signature: "s", body: body_text("yes") }.bytes()
+        let error = Sent { kind: ERROR, from: ":1.9", answers: 2, error: "a.b.No" }.bytes()
+        for (last, stays, want) in [(answer, true, "yes"), (error, true, "a.b.No"), (Vec<u8>.new(), true, "the bus did not answer in time"), (Vec<u8>.new(), false, "the bus went away")] {
+            let fd = sys.dial(.Path(std.bytes.of_str(b.path)))?
+            b.accepts()?
+            // All it will say to one that is half let in, before it is asked.
+            for d in [hello(), last.clone()] { std.os.write_raw_all(b.line, d)? }
+            if !stays { let _ = std.os.Libc.shutdown(b.line, 1)? }
+            let c = Conn.new()
+            for d in ["DATA\r\n", "OK 0123\r\n"] { assert c.feed(std.bytes.of_str(d)) && c.next() is .None }
+            c.out.clear()
+            let got = try { std.text.from_utf8_lossy(c.ask_once(fd, q, sys.now_ms() + 60)?.body.view_range(4, 7)) } catch { Unanswered { why } => why }
+            assert got == want
+            let heard = b.hears()
+            // With the answer there already, nothing had to go out.
+            if last.len() == 0 { assert parse(heard, false) is .Some(m) && m.serial == 2 && m.member.of(heard).eq(b"Get") && m.body.of(heard).eq(body_text("x")) }
+            sys.close(fd)
+        }
+        b.hangs_up()
+        b.shuts()
+        let none = try { call_once(.Path(std.bytes.of_str(b.path)), q, 60)?.body.len() } catch { Unanswered { why } => if why.starts_with("cannot reach the bus") { 77 } else { 78 } }
+        assert none == 77
+    }
+}

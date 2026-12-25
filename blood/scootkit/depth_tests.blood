@@ -77,12 +77,18 @@ test "a thin line goes around, and light along its top fades at the corners" {
 test "what was under a shape comes back" {
     let t = blank(30, 20)
     lay(mut t, box(0, 30, 0, 20, 0), slope(RED), 200)
-    let before = t.pixel(12, 7)
+    let (before, top) = (t.pixel(12, 7), t.pixel(12, 0))
     let rows: Vec<u32> = []
-    sample(t, 12, mut rows)
+    // Past an end it is the last column there is.
+    let columns: [(i64, i64); 3] = [(-5, 0), (99, 29), (12, 12)]
+    for (x, there) in columns {
+        t.pill(scootkit.tile.Span { lo: there, hi: there + 1 }, scootkit.tile.Span { lo: 18, hi: 19 }, 0, WHITE)
+        sample(t, x, mut rows)
+        assert rows.len() == 20 && rows[18] == 0xffffffff && rows[7] == t.pixel(there, 7)
+    }
     t.pill(scootkit.tile.Span { lo: 0, hi: 30 }, scootkit.tile.Span { lo: 0, hi: 20 }, 0, WHITE)
     put_back(mut t, box(5, 20, -2, 15, 3), rows)
-    assert t.pixel(12, 7) == before && t.pixel(2, 7) == 0xffffffff && t.pixel(12, 16) == 0xffffffff
+    assert t.pixel(12, 7) == before && t.pixel(12, 0) == top && top != 0xffffffff && t.pixel(2, 7) == 0xffffffff && t.pixel(12, 16) == 0xffffffff
 }
 
 /// All a bar's ground takes to paint again, once warm.

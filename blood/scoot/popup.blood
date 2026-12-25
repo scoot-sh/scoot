@@ -258,8 +258,9 @@ priv fn tell_place(mut w: World, i: u64, place: Rect, token: Option<u32>) {
     w.ask(c, s, Asked { serial, w: place.width(), h: place.height() })
 }
 
-/// What clients made of numbers near the ends of 32 bits stays inside them.
-pub fn narrow(x: i64) -> i32 { std.num.clamp(x, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32() }
+/// What was added up from clients' numbers is brought back to where a few more
+/// sums, in the layout or in another program, still fit in 32 bits.
+pub fn narrow(x: i64) -> i32 { std.num.clamp(x, 0 - LARGEST, LARGEST).to_i32() }
 
 pub fn World.popup_commit(mut w: World, c: u32, s: u32) {
     let .Some(i) = w.popup_of(c, s) else { return }
