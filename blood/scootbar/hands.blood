@@ -9,9 +9,9 @@ priv fn fixed(word: u32) -> i64 { word.to_i32().to_i64() >> 8 }
 pub fn Bar.pointer_event(mut b: Bar, e: scootkit.wire.Event) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     if b.pop_pointer(e) { return }
     match e.opcode {
-        0 => b.pointer.enter(b.link.wire.word(e, 1), fixed(b.link.wire.word(e, 2)))
-        1 => b.pointer.enter(0, b.pointer.at)
-        2 => b.pointer.move_to(fixed(b.link.wire.word(e, 1)))
+        0 => b.pointer.enter(b.link.wire.word(e, 1), fixed(b.link.wire.word(e, 2)), fixed(b.link.wire.word(e, 3)))
+        1 => b.pointer.enter(0, b.pointer.at, b.pointer.row)
+        2 => b.pointer.move_to(fixed(b.link.wire.word(e, 1)), fixed(b.link.wire.word(e, 2)))
         3 => {
             let (button, down) = (b.link.wire.word(e, 2), b.link.wire.word(e, 3) == 1)
             if down {
@@ -49,7 +49,7 @@ fn Bar.pointed(b: Bar) -> Option<u64> {
 }
 
 /// The module the pointer is on.
-fn Bar.under(b: Bar) -> Option<scootbar.module.Module> { if b.pointed() is .Some(n) { b.screens[n].under(b.pointer.at) } else { .None } }
+fn Bar.under(b: Bar) -> Option<scootbar.module.Module> { if b.pointed() is .Some(n) { b.screens[n].under(b.pointer.at, b.pointer.row) } else { .None } }
 
 /// Tints what the pointer is on, if the config binds something to it.
 pub fn Bar.light_up(mut b: Bar, n: u64) {

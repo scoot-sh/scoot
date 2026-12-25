@@ -150,8 +150,10 @@ pub fn Screen.settle(mut o: Screen, c: scootbar.config.Config, missing: scootbar
     for p in o.places { o.items.push(scootbar.layout.Item { section: p.section, width: 0, marked: p.marked }) }
 }
 
-/// The module `at`, in surface pixels.
-pub fn Screen.under(o: Screen, at: i64) -> Option<scootbar.module.Module> {
+/// The module `at` and `row`, in surface pixels. Off the bar there is none: whoever
+/// pulls away from a module before letting go clicks nothing.
+pub fn Screen.under(o: Screen, at: i64, row: i64) -> Option<scootbar.module.Module> {
+    if at < 0 || at >= o.width || row < 0 || row >= o.height { return .None }
     let x = o.device_at(at)
     for i in 0..o.places.len() { if x >= o.items[i].span.lo && x < o.items[i].span.hi { return .Some(o.places[i].module) } }
     .None

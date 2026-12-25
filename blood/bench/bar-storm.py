@@ -24,7 +24,7 @@ os.environ.setdefault("LOOKS", HERE + "/../../looks")
 if "SCOOT_TEST_FONTS" in os.environ:
     os.environ.setdefault("FONT", os.environ["SCOOT_TEST_FONTS"] + "/dejavu/DejaVuSans.ttf")
 os.environ.update(WEAR=SCOOT, SCREEN="--outputs 2")
-sys.argv = ["popups.py", OUT, "", BAR, SCOOT]
+sys.argv = ["popups.py", OUT, BAR, BAR, SCOOT]
 import popups
 from bus_scenes import KEEPER, PLAYER, MP, WATCHER, HERE as ITEM_AT, player, track
 from fakebus import V
@@ -219,9 +219,6 @@ class Storm:
             self.tell("settings", repr(self.settings), LISTS.index(self.lists))
             self.configure()
             self.ask("reload")
-            # Text that was pushed goes with a reload, as Rust's does.
-            if self.note is not None:
-                self.ask("set", "note", self.note)
         elif kind == "scale":
             self.scoot("output-scale", r.choice("12"), r.choice(["1", "1.25", "1.5", "2"]))
         elif kind == "space":
