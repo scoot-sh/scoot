@@ -111,7 +111,7 @@ priv fn Server.steer(mut s: Server, symbol: u32, mods: u32, now: u64) -> Option<
             let by: scoot.switcher.By = if s.cycle.by is .Socket && hold != 0 { .Keys { hold } } else { s.cycle.by }
             s.turn_cycle(next, by)
         }
-        .Commit => s.commit(.None) ?? ()
+        .Commit => s.commit(.None, .Keys { hold: 0 }) ?? ()
         .Cancel => s.shut_cycle(.None)
         .Modifier => { return .None }
         .Other => { s.shut_cycle(.None); return .None }
@@ -207,15 +207,15 @@ fn Server.turn_cycle(mut s: Server, next: bool, by: scoot.switcher.By) needs { M
         s.say_cycle(true)
     }
     // Nothing is held whose release could end it.
-    if by is .Keys { hold } && hold == 0 { s.commit(.None) ?? () }
+    if by is .Keys { hold } && hold == 0 { s.commit(.None, by) ?? () }
 }
 
-fn Server.commit(mut s: Server, window: Option<u64>) needs { Machine, std.Unsafe } fails { Refused } {
+fn Server.commit(mut s: Server, window: Option<u64>, by: scoot.switcher.By) needs { Machine, std.Unsafe } fails { Refused } {
     if !s.cycle.is_open() { fail no("no window switcher is open") }
     if window is .Some(id) && !s.cycle.choose(id) { fail no("window ${id} is not in the open switcher") }
     let .Some(id) = s.cycle.id() else { return }
     s.shut_cycle(.Some(id))
-    s.act(.FocusWindowId { id }, .Socket)?
+    s.act(.FocusWindowId { id }, by)?
 }
 
 fn Server.shut_cycle(mut s: Server, committed: Option<u64>) needs { scootkit.sys.Sys } {

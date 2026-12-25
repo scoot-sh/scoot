@@ -55,7 +55,7 @@ fn Server.lift(mut s: Server, by: scoot.grip.Source, at: u32, lost: bool) needs 
     s.tell_key(now, key, false, ours, told)
     if !s.cycle.released(s.keyboard.held()) { return }
     // Who is gone chose nothing, nor who may not.
-    if s.may_bind(by) && !lost { s.commit(.None) ?? () } else { s.shut_cycle(.None) }
+    if s.may_bind(by) && !lost { s.commit(.None, .Keys { hold: 0 }) ?? () } else { s.shut_cycle(.None) }
 }
 
 /// The keyboard as it is with the key down or up, its lamps too; the modifiers

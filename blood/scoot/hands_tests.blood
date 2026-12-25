@@ -274,3 +274,25 @@ test "a scroll of the fingers is taken whole or left whole, whatever the keys do
         r.close()
     } }
 }
+
+test "only a program's action takes the keyboard from a panel that was clicked" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = room("[binds]\nx = \"focus-column left\"\nq = \"focus-recent 0\"\n")?
+        r.has_pointer()
+        let moves: Vec<ipc.Action> = [.FocusColumn { direction: .Left }, .FocusRecent { n: 0 }, .FocusWindowId { id: 1 }]
+        for a in moves {
+            // As a click on a bar leaves it.
+            r.house.server.world.seat.clicked = 77
+            r.house.server.act(.FocusColumn { direction: .Left }, .Keys { hold: 0 })?
+            r.house.server.act(.FocusRecent { n: 0 }, .Keys { hold: 0 })?
+            r.house.server.act(.FocusRecent { n: 9 }, .Socket)?
+            r.house.server.act(.FocusWindowId { id: 99 }, .Socket)?
+            r.house.server.act(.ToggleFloating, .Socket)?
+            r.house.server.turn_cycle(true, .Keys { hold: 0 })
+            assert r.house.server.world.seat.clicked == 77
+            r.house.server.act(a.clone(), .Socket)?
+            assert r.house.server.world.seat.clicked == 0
+        }
+        r.close()
+    } }
+}

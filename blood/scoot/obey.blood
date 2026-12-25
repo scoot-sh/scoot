@@ -128,16 +128,24 @@ priv fn Server.shortcuts_changed(mut s: Server) -> ipc.Response needs { scootkit
 
 fn Server.act(mut s: Server, action: ipc.Action, by: scoot.switcher.By) needs { Machine, std.Unsafe } fails { Refused } {
     let effect: Option<scoot_core.Effect> = match scoot.translate.action(action) {
-        .Ok(a) => s.world.act(a.clone())
+        .Ok(a) => {
+            if by is .Socket { s.world.spend_click(a) }
+            s.world.act(a.clone())
+        }
         .Err(.FocusRecent { n }) => {
-            for i in 0..s.world.windows.len() { if s.world.rank(i) == n { let _ = s.world.act(.FocusWindowId { id: scoot_core.WindowId { n: s.world.windows[i].id } }); break } }
+            for i in 0..s.world.windows.len() { if s.world.rank(i) == n {
+                let there = scoot_core.Action.FocusWindowId { id: scoot_core.WindowId { n: s.world.windows[i].id } }
+                if by is .Socket { s.world.spend_click(there) }
+                let _ = s.world.act(there)
+                break
+            } }
             .None
         }
         .Err(.Switcher { step, window }) => {
             match step {
                 .Next => s.turn_cycle(true, by)
                 .Prev => s.turn_cycle(false, by)
-                .Commit => s.commit(window)?
+                .Commit => s.commit(window, by)?
                 .Cancel => s.shut_cycle(.None)
             }
             .None
