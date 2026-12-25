@@ -2,6 +2,6 @@
 Package {
     name: "hand"
     entry: "hand.main"
-    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "recv", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt", "xkb_*", "mlock", "madvise"] }
-    deps: [Dep { name: "items", source: .Path { path: "../items" } }, Dep { name: "scootkit", source: .Path { path: "../kit/scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../kit/scootui" }, allow_ffi: true }]
+    ffi: Ffi {}
+    deps: [Dep { name: "scoot_secret", source: .Path { path: "../kit/scoot-secret" }, allow_ffi: true }, Dep { name: "items", source: .Path { path: "../items" } }, Dep { name: "scootkit", source: .Path { path: "../kit/scootkit" }, allow_ffi: true }, Dep { name: "scootui", source: .Path { path: "../kit/scootui" }, allow_ffi: true }]
 }

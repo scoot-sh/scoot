@@ -85,7 +85,7 @@ pub fn Given.entrance(g: Given) -> Entrance fails { Wrong } {
         e.ms = ms
     }
     if g.get(.Easing) is .Some(text) {
-        let .Some(easing) = read_easing(text) else { fail Wrong { fault: .Bad { key: .Easing, text: text.clone() } } }
+        let .Some(easing) = scootkit.ease.fade_curve(text) else { fail Wrong { fault: .Bad { key: .Easing, text: text.clone() } } }
         e.easing = easing
     }
     // A curtain falls from the top unless told otherwise.

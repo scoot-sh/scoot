@@ -25,7 +25,7 @@ priv fn page() -> u64 needs { std.sys.Fs } {
 }
 
 /// Forgets a buffer.
-pub fn bytes(move old: Vec<u8>) needs { std.sys.Fs, scootui.line.Pages, scootkit.sys.Sys } {
+pub fn bytes(move old: Vec<u8>) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } {
     if old.len() < LEAST { return }
     let page = page()
     let from = scootkit.sys.address_of(old)
@@ -33,26 +33,26 @@ pub fn bytes(move old: Vec<u8>) needs { std.sys.Fs, scootui.line.Pages, scootkit
     let end = (from + old.len()) / page * page
     // Pages that are this buffer's alone read as zeros from here on, and nothing
     // reads them.
-    if end > first { let _ = scootui.line.Pages.madvise(first, std.ffi.CSize.from_u64(end - first), DONTNEED) }
+    if end > first { let _ = secret.line.Pages.madvise(first, std.ffi.CSize.from_u64(end - first), DONTNEED) }
     // A value ends at its last use, and an address is no use of it. Without this
     // the buffer would be the heap's again before its pages are wiped, and the
     // wipe would hit whatever the heap keeps there: that crashed.
     old.clear()
 }
 
-pub fn layer(move l: scootui.draw.layer.Layer) needs { std.sys.Fs, scootui.line.Pages, scootkit.sys.Sys } { bytes(move l.pixels) }
+pub fn layer(move l: scootui.draw.layer.Layer) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } { bytes(move l.pixels) }
 
 /// Forgets a font file.
-pub fn file(move f: scootui.draw.font.File) needs { std.sys.Fs, scootui.line.Pages, scootkit.sys.Sys } { bytes(move f.data) }
+pub fn file(move f: scootui.draw.font.File) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } { bytes(move f.data) }
 
 /// Forgets a text's fonts and letters.
-pub fn text(move t: scootui.draw.text.Text) needs { std.sys.Fs, scootui.line.Pages, scootkit.sys.Sys } {
+pub fn text(move t: scootui.draw.text.Text) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } {
     for f in move t.files { file(move f) }
     bytes(move t.coverage)
 }
 
 test "what is given back is gone, and what is beside it stays" {
-    provide { std.sys.Host, scootui.line.Pages, scootkit.sys.Sys } {
+    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
         let size = page()
         assert size >= 4096 && size <= LARGEST
         let all: Vec<Vec<u8>> = []

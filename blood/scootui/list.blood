@@ -44,15 +44,15 @@ pub fn List.key(mut l: List, keysym: u32, ctrl: bool) -> bool {
     if l.count == 0 { return false }
     let last = l.count - 1
     let to = match keysym {
-        scootui.keysyms.HOME => 0
-        scootui.keysyms.END => last
+        scootkit.keysyms.HOME => 0
+        scootkit.keysyms.END => last
         _ => {
-            let down = if ctrl { keysym == 'n' || keysym == 'N' || keysym == 14 } else { keysym == scootui.keysyms.DOWN }
-            let up = if ctrl { keysym == 'p' || keysym == 'P' || keysym == 16 } else { keysym == scootui.keysyms.UP }
+            let down = if ctrl { keysym == 'n' || keysym == 'N' || keysym == 14 } else { keysym == scootkit.keysyms.DOWN }
+            let up = if ctrl { keysym == 'p' || keysym == 'P' || keysym == 16 } else { keysym == scootkit.keysyms.UP }
             if down { if l.chosen == last { 0 } else { l.chosen + 1 } }
             else if up { if l.chosen == 0 { last } else { l.chosen - 1 } }
-            else if !ctrl && keysym == scootui.keysyms.PAGE_DOWN { l.chosen + l.rows }
-            else if !ctrl && keysym == scootui.keysyms.PAGE_UP { l.chosen - std.num.min(l.rows, l.chosen) }
+            else if !ctrl && keysym == scootkit.keysyms.PAGE_DOWN { l.chosen + l.rows }
+            else if !ctrl && keysym == scootkit.keysyms.PAGE_UP { l.chosen - std.num.min(l.rows, l.chosen) }
             else { return false }
         }
     }

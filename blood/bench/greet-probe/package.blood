@@ -2,6 +2,6 @@
 Package {
     name: "greet_probe"
     entry: "greet_probe.main"
-    ffi: Ffi { symbols: ["access"] }
+    ffi: Ffi {}
     deps: [Dep { name: "greet", source: .Path { path: "../../scoot-greet" }, allow_ffi: true }, Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }]
 }

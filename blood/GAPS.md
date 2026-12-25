@@ -117,32 +117,13 @@ looked for by equal lines and by functions of one name with much the same words.
 
 **Largest files**: `scoot-greet/flow` 808, `scoot-xwm/wm` 745, `scootui/draw/outline` 737,
 `scootnotify/screen` 725, `scootnotify/daemon` 713, `scootbg/help` 665 (text), `scootnotify/pane` 623,
-`scoot-xwm/pick` 583, `scootlock/lock` 570, `scootbar/minimap` 561. Of tests: `scoot/world_tests` 1,018 (the
+`scoot-xwm/pick` 583, `scootbar/minimap` 561, `scootlock/lock` 503. Of tests: `scoot/world_tests` 1,024 (the
 3,757 of `scoot/protocol/ask_tests` are generated). `scoot` is one package of 23,462 lines, more than
-`scootbar` (15,064) and `scootui` (10,306): an edit anywhere checks it all.
-
-**Packages that ask for more than they use**
-
-| Package | Asks for | Uses |
-|---|---|---|
-| `scootpam`, `scootlock-check` | all of `scootlock` and `scootui`, so fonts, pictures and svg stand beside the password | `scootui.line.Pages`, `scootlock.judge`, `.system` and one message. Those want a small package |
-| `scootnotify` | `image` | nothing |
-| 13 packages | much the same list of some 30 C functions, copied from `scootkit` | their own few; what `allow_ffi` needs of it is to be tried |
+`scootbar` (15,141) and `scootui` (10,220): an edit anywhere checks it all.
 
 **Code that exists twice**
 
 | What | Where |
 |---|---|
 | The first trial of a compositor, 3,034 lines with tests, and `spike-ffi` | `spike-compositor`: `sys`, `geometry`, `surface`, `paint`, `server`, `keys` are older copies of `scoot`'s. Both can go, once nobody wants the `pread` comparison of `COMPOSITOR.md` |
-| Messages with descriptors: `Message.aim`, `send`, `receive`, `pair` | `scoot/sys`, `scootkit/sys` |
-| How a picture gets to the screen: `present`, `fit`, `present_part`, `present_ground` | `scootlock/lock:487`, `scoot-greet/present:60` |
-| `Hears`, the screen reader's ear | `scootlock/hears`, `scoot-greet/hears` |
-| `suggest`, "did you mean" | `scoot-ipc/help:11`, `scootkit/words:109` |
-| `linear`, Oklab to light, to the last digit | `scoot-look/color:100`, `scootkit/hue:130`; much of it in `scootui/draw/avatar:122` |
-| `minutes`, reading HH:MM | `scoot-zone/zone:130`, `scootctl/looks/units:39`, `scootnotify/hours:27`, `scoot/wallpaper:159` |
-| `escaped`, text without control characters | `scootlock/cli:125`, `scootnotify/config:335` |
-| `Lines`, a stream cut into lines | `scoot-ipc/lines`, `scootkit/lines` |
-| `connect` to the display | `scootbar/bar:76`, `scootui/shell:180`, `scootkit/display:36` |
-| `machine_id`, and `print` | `scootnotify/daemon:646`, `scoot-portal/main:191`; `scootnotify/main:23`, `scootkit/base:6` |
-| `wear`, a look put on | `scootlaunch/look:67`, `scootui/draw/look:93`, `scootnotify/look:168` |
-| Easing curves | `scootkit/ease`, `scootbg/easing` |
+| Messages with descriptors: how the control bytes are laid out, some 30 lines | `scoot/sys`, `scootkit/sys`. `scoot` looks at each descriptor before it takes it and has tests in which the kernel fails; `scootkit` closes what was not asked for |

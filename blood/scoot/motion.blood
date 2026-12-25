@@ -15,30 +15,13 @@ pub struct Settings {
     pub easing: Easing = .EaseOut
 }
 
-/// Where a spring is at each 64th of its time: beyond its end, and back.
-const SPRING: [f32; 65] = [
-    0.0, 0.005722, 0.021877, 0.046999, 0.079705, 0.118695, 0.162760, 0.210781, 0.261736, 0.314691, 0.368808, 0.423338, 0.477619,
-    0.531074, 0.583206, 0.633594, 0.681888, 0.727804, 0.771121, 0.811673, 0.849347, 0.884074, 0.915828, 0.944619, 0.970489, 0.993507,
-    1.013767, 1.03138, 1.046476, 1.059194, 1.069685, 1.078105, 1.084615, 1.089376, 1.092551, 1.094299, 1.094775, 1.094131, 1.092513,
-    1.090057, 1.086895, 1.083148, 1.078931, 1.074349, 1.069498, 1.064465, 1.059329, 1.05416, 1.04902, 1.043964, 1.039037, 1.034279,
-    1.029722, 1.025393, 1.021312, 1.017495, 1.01395, 1.010686, 1.007703, 1.005001, 1.002576, 1.00042, 0.998524, 0.996878, 1.0,
-]
-
 /// How much of the way is behind it once `p` of the time is, both from 0 to 1.
 /// In 32 bits, as the Rust compositor counts: the pixels depend on it.
 pub fn Easing.at(e: Easing, p: f32) -> f32 {
     match e {
         .Linear => p
-        .EaseOut => {
-            let left = 1.0f32 - p
-            1.0f32 - left * left * left
-        }
-        .Spring => {
-            let x = p * 64.0f32
-            let low = std.num.min(std.f32.to_u64(x), 64)
-            let high = std.num.min(low + 1, 64)
-            SPRING[low] + (SPRING[high] - SPRING[low]) * (x - low.to_f32())
-        }
+        .EaseOut => common.curve.out32(p)
+        .Spring => common.curve.spring32(p)
     }
 }
 
