@@ -86,7 +86,7 @@ priv const UNSEEN: u64 = 16_000_000
 priv const RELABEL_AFTER: u64 = 100
 priv const RELABEL_LEAST: u64 = 250
 
-pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } fails { Blind } {
+pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { Blind } {
     let sh = try {
         let socket = scootui.shell.connect()?
         scootui.shell.Shell.new(socket, scootui.shell.Wants { layers: true, pointer: true, touch: true, activation: true, idle: true, codes: true }, scootui.keyboard.Keyboard.none())?
@@ -106,7 +106,7 @@ pub fn Screen.open(c: Config, move look: Look, font: str, gap: i64) -> Screen ne
 }
 
 /// The font to draw with: the one given, or the look's.
-priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { Blind } {
+priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.text.Files needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { Blind } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
     let c = scootui.fonts.choose(wish, { files => try usable(files.regular) }) catch { scootui.fonts.None { why } => fail Blind { why } }
     if c.said() != "" { said.push(c.said()) }
@@ -114,10 +114,10 @@ priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.tex
 }
 
 /// Whether there are letters in it. They are not kept.
-priv fn usable(path: str) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
+priv fn usable(path: str) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } fails { scootui.draw.font.Unusable } { scootui.draw.release.file(scootui.draw.font.File.read(path)?) }
 
 /// New settings, or a new look.
-pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     s.c = c.clone()
     s.gap = gap
     if look is .Some(l) {
@@ -156,7 +156,7 @@ priv fn Screen.dress(mut s: Screen) {
     s.moves.room = s.closet.look.shade.room()
 }
 
-priv fn Screen.wear_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.wear_frost(mut s: Screen) needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let said = s.frost.wear(s.closet.look.glass())
     if said != "" { s.warnings.push("note: ${said}") }
 }
@@ -171,12 +171,12 @@ pub fn Screen.is_up(s: Screen) -> bool { s.surface != 0 }
 pub fn Screen.holds(s: Screen) -> bool { s.grip.at is .Some(_) || s.sh.away() }
 
 /// Takes in what the compositor said.
-pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.hear(mut s: Screen, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { scootui.shell.Lost } {
     while s.sh.next()? is .Some(news) { s.heard(news, now, mut wishes) }
     s.answer_clicks(now, mut wishes)
 }
 
-priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.heard(mut s: Screen, news: scootui.shell.News, now: u64, mut wishes: Vec<Wish>) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if s.toaster_hears(news) || s.center_hears(news, now, mut wishes) { return }
     match news {
         .Output(_) | .OutputGone(_) => {
@@ -317,7 +317,7 @@ pub fn Screen.old(s: Screen, wall: u64) -> bool { if s.scene.stack.stale is .Som
 
 /// Lays the desk's cards out again. `fresh` are those that came or changed,
 /// `gone` those that went.
-pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, scootui.line.Pages } {
+pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reason)], now: u64, wall: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Zone, secret.line.Pages } {
     s.stale = false
     if desk.cards.len() == 0 && s.surface == 0 { return }
     if fresh.len() > 0 { s.refused = false }
@@ -395,7 +395,7 @@ priv fn Screen.portray(mut s: Screen, desk: Desk, stack: Stack, fresh: [u32], no
 }
 
 /// Sets the cards moving from where they were.
-priv fn Screen.turn(mut s: Screen, next: Stack, now: u64, gone: [(u32, Reason)]) needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.turn(mut s: Screen, next: Stack, now: u64, gone: [(u32, Reason)]) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if !s.moves.on() || s.surface == 0 && next.cards.len() == 0 { return }
     s.moves.settle(now)
     s.moves.bell = s.bell(s.place.width, s.place.height)
@@ -428,7 +428,7 @@ pub fn Screen.margins(s: Screen) -> [i64; 4] {
 }
 
 /// Has the surface be there, as large as the cards need, or not at all.
-priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.settle(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     let empty = s.scene.stack.cards.len() == 0
     if empty && !s.moves.active() { return s.hide() }
     let room = s.moves.room
@@ -470,7 +470,7 @@ priv fn Screen.output(mut s: Screen) -> u32 {
 }
 
 /// Takes everything down and gives the memory back.
-priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if s.surface != 0 { s.sh.close(s.surface) }
     s.surface = 0
     s.forget_surface()
@@ -483,22 +483,22 @@ priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages,
 }
 
 /// Pictures of cards that were on their way.
-priv fn Screen.drop_sprites(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.drop_sprites(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let old = std.mem.take(mut s.sprites)
     for p in move old { scootui.draw.release.layer(move p.layer) }
 }
 
-priv fn Screen.drop_sprite(mut s: Screen, i: u64) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+priv fn Screen.drop_sprite(mut s: Screen, i: u64) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     if s.sprites.try_remove(i) is .Some(p) { scootui.draw.release.layer(move p.layer) }
 }
 
-pub fn Screen.drop_band(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Screen.drop_band(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let old = std.mem.replace(mut s.band, scootui.draw.layer.blank(0, 0))
     scootui.draw.release.layer(move old)
 }
 
 /// Nothing may be shown any more: gives back what only drawing needs.
-pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { return }
     s.drop_band()
     if s.brush.text.is_open() || s.themes is .Some(_) { s.cools = .Some(0) }
@@ -506,7 +506,7 @@ pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, 
 
 /// Notifications come in groups: the font and its letters are kept a little
 /// while, and not for good.
-pub fn Screen.cool(mut s: Screen, now: u64) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+pub fn Screen.cool(mut s: Screen, now: u64) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     let .Some(at) = s.cools else { return }
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { s.cools = .None } else if at == 0 { s.cools = .Some(now + COOLING) } else if now >= at {
         s.cools = .None
@@ -517,7 +517,7 @@ pub fn Screen.cool(mut s: Screen, now: u64) needs { scootkit.sys.Sys, scootui.li
     }
 }
 
-priv fn Screen.forget_surface(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.forget_surface(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.moves.stop()
     s.drop_sprites()
     s.drop_band()
@@ -538,7 +538,7 @@ pub fn Screen.presented(mut s: Screen, mut out: Vec<u32>) {
 }
 
 /// Draws what is due, if the compositor is ready for it.
-pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { scootui.shell.Lost } {
     if s.surface == 0 { return }
     if s.waits is .Some(until) { if now < until { return } }
     if !s.sh.may(s.surface) { return }
@@ -662,13 +662,13 @@ priv fn Screen.covers(s: Screen, k: u64, lens: Lens, x: i64, y: i64, p: Pose) ->
 }
 
 /// Draws the picture of a card of the stack that is on its way.
-priv fn Screen.paint_mover(mut s: Screen, picture: u64, id: u32) needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.paint_mover(mut s: Screen, picture: u64, id: u32) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     let .Some(i) = s.scene.stack.cards.find_index({ c => c.id == id }) else { return }
     s.paint_sprite(picture, i)
 }
 
 /// Draws the picture of a card of the old stack.
-priv fn Screen.paint_leaver(mut s: Screen, picture: u64, id: u32) needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.paint_leaver(mut s: Screen, picture: u64, id: u32) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     let .Some(i) = s.scene.stack.cards.find_index({ c => c.id == id }) else { return }
     let hover = s.scene.hover
     s.scene.hover = .Nothing
@@ -676,7 +676,7 @@ priv fn Screen.paint_leaver(mut s: Screen, picture: u64, id: u32) needs { std.os
     s.scene.hover = hover
 }
 
-priv fn Screen.paint_sprite(mut s: Screen, picture: u64, i: u64) needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.paint_sprite(mut s: Screen, picture: u64, i: u64) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     let c = s.scene.stack.cards[i].rect
     let room = s.moves.room
     let lens = Lens { scale: s.scale, left: room[3], top: room[0] }

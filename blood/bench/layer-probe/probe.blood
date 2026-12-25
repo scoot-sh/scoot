@@ -37,7 +37,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keybo
                         sh.show(id)
                     }
                 }
-                .Key { keysym, .. } => if keysym == scootui.keysyms.ESCAPE {
+                .Key { keysym, .. } => if keysym == scootkit.keysyms.ESCAPE {
                     sh.close(panel)
                     sh.round_trip()?
                     return

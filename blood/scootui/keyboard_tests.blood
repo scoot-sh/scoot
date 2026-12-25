@@ -34,6 +34,19 @@ priv const SHIFT: u32 = 1
 priv const LOCK: u32 = 2
 priv const DEAD: [u8] = b"<dead_acute> <e> : \"\xc3\xa9\" U00E9\n<dead_acute> <dead_acute> : \"\xc2\xb4\" U00B4\n"
 
+test "the clock may have a locale of its own" {
+    provide { std.sys.Env.Test } {
+        assert locale_of("LC_TIME") == "C"
+        std.sys.Env.TestControl.set("LANG", "en_US.UTF-8")
+        assert locale_of("LC_TIME") == "en_US.UTF-8" && locale() == "en_US.UTF-8"
+        std.sys.Env.TestControl.set("LC_TIME", "de_DE.UTF-8")
+        std.sys.Env.TestControl.set("LC_CTYPE", "")
+        assert locale_of("LC_TIME") == "de_DE.UTF-8" && locale() == "en_US.UTF-8"
+        std.sys.Env.TestControl.set("LC_ALL", "C")
+        assert locale_of("LC_TIME") == "C"
+    }
+}
+
 test "keys mean what the layout says" {
     provide { Xkb, Names, scootkit.sys.Sys } {
         // Layout, variant, modifiers, group, evdev code, keysym (0: not looked at), text.

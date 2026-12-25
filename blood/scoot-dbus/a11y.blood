@@ -258,10 +258,11 @@ priv fn Screen.rejoin(mut s: Screen, mut c: dbus.Conn, here: bool) {
     if here { s.join(mut c) }
 }
 
-/// Someone asks about a node. While no one listens the table is not kept: the
-/// app writes one for this answer.
+/// Someone asks about a node. Until listeners know the table it is not kept: the
+/// app writes one for this answer. One who came just now has the last one, or
+/// none at all, answered otherwise.
 priv fn Screen.called(mut s: Screen, mut c: dbus.Conn, e: dbus.Event) {
-    if !s.listening() && s.embedded && s.held.len() < MAX_HELD {
+    if !s.told && s.embedded && s.held.len() < MAX_HELD {
         let call: Vec<u8> = []
         let cuts: [u64; 4] = [0; 4]
         let i: u64 = 0

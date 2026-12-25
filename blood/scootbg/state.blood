@@ -208,7 +208,7 @@ priv fn entrance_in(f: [Vec<u8>]) -> Entrance fails { Skipped } {
     if e.kind == .None { fail skip(no) }
     let .Some(ms_read) = read_digits(trailer(f[1], "duration")?, MAX_DURATION) else { fail skip(no) }
     e.ms = ms_read
-    let .Some(easing_read) = read_easing(trailer(f[2], "easing")?) else { fail skip(no) }
+    let .Some(easing_read) = scootkit.ease.fade_curve(trailer(f[2], "easing")?) else { fail skip(no) }
     e.easing = easing_read
     let .Some(angle_read) = read_angle(trailer(f[3], "angle")?) else { fail skip(no) }
     e.angle = angle_read

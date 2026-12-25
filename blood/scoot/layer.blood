@@ -236,3 +236,10 @@ priv fn exclusive_on(w: World, o: u64) -> Option<u64> {
     }
     .None
 }
+
+fn World.layer_shell_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_layer_shell_v1.Request) {
+    match r {
+        .GetLayerSurface { id: new, surface, output, layer_, .. } => w.get_layer_surface(c, id, new, surface.slot, output, layer_)
+        .Destroy => w.retire(c, id)
+    }
+}

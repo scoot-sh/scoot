@@ -33,7 +33,7 @@ pub enum Of {
 pub struct Ui {
     priv of: Of
     pub entries: Vec<scootlaunch.entry.Entry>
-    pub line: scootui.line.Line
+    pub line: secret.line.Line
     pub list: scootui.list.List = scootui.list.List {}
     priv table: scootlaunch.rank.Table
     priv finder: scootlaunch.rank.Finder = scootlaunch.rank.Finder.new()
@@ -50,7 +50,7 @@ pub struct Ui {
     priv hues: Vec<Option<u32>> = []
 }
 
-pub fn Ui.new(move entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64, rows: i64, of: Of, move line: scootui.line.Line) -> Ui {
+pub fn Ui.new(move entries: Vec<scootlaunch.entry.Entry>, past: scootlaunch.history.History, now: u64, rows: i64, of: Of, move line: secret.line.Line) -> Ui {
     let table = scootlaunch.rank.Table.of(entries, past, now)
     let u = Ui { of, entries: move entries, table: move table, line: move line }
     u.list.rows = rows.to_u64()
@@ -174,18 +174,18 @@ pub fn Ui.roll(mut u: Ui, by: i64) {
 
 priv fn Ui.act(mut u: Ui, keysym: u32, ctrl: bool, text: [u8]) -> Did {
     match keysym {
-        scootui.keysyms.ESCAPE => return .Cancel
-        scootui.keysyms.RETURN => {
+        scootkit.keysyms.ESCAPE => return .Cancel
+        scootkit.keysyms.RETURN => {
             if ctrl { return if u.line.is_empty() { .Nothing } else { .TakeTyped } }
             if u.list.at() is .Some(_) { return .Take }
             return if !u.line.is_empty() && (u.of == .Lines { only: false } || u.of == .Nothing { only: false }) { .TakeTyped } else { .Nothing }
         }
-        scootui.keysyms.TAB => { let _ = u.list.key(scootui.keysyms.DOWN, false); return .Changed }
-        scootui.keysyms.LEFT_TAB => { let _ = u.list.key(scootui.keysyms.UP, false); return .Changed }
+        scootkit.keysyms.TAB => { let _ = u.list.key(scootkit.keysyms.DOWN, false); return .Changed }
+        scootkit.keysyms.LEFT_TAB => { let _ = u.list.key(scootkit.keysyms.UP, false); return .Changed }
         _ => {}
     }
     // Those move the caret.
-    let lines = !ctrl && (keysym == scootui.keysyms.HOME || keysym == scootui.keysyms.END)
+    let lines = !ctrl && (keysym == scootkit.keysyms.HOME || keysym == scootkit.keysyms.END)
     if !lines && u.list.key(keysym, ctrl) { return .Changed }
     if !u.line.key(keysym, ctrl, text) { return .Nothing }
     u.search()

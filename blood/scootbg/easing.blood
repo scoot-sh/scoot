@@ -5,21 +5,6 @@ namespace scootbg
 /// A new frame is due this often, in milliseconds.
 pub const FRAME: u64 = 16
 
-pub fn Easing.at(e: Easing, t: f64) -> f64 {
-    let t = std.num.max(0.0, std.num.min(t, 1.0))
-    let left = 1.0 - t
-    match e {
-        .Linear => t
-        .EaseIn => t * t * t
-        .EaseOut => 1.0 - left * left * left
-        .EaseInOut => if t < 0.5 { 4.0 * t * t * t } else {
-            let rest = -2.0 * t + 2.0
-            1.0 - rest * rest * rest / 2.0
-        }
-        .Smooth => t * t * (3.0 - 2.0 * t)
-    }
-}
-
 /// How far it is after `ms`: 0 to 1, and 1 once it is over.
 pub fn Entrance.at(e: Entrance, ms: u64) -> f64 { if e.ms == 0 || ms >= e.steps() * FRAME { 1.0 } else { e.easing.at(ms.to_f64() / e.ms.to_f64()) } }
 

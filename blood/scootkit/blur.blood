@@ -1,64 +1,149 @@
 /// A soft blur, for pictures that lie behind something.
 namespace scootkit.blur
 
+/// The widest a mean may reach: the sum of so many bytes just fits 16 bits.
+pub const MOST: u64 = 128
+
 /// Blurs `w` by `h` pixels of three bytes, as wide as fits the picture's width.
 pub fn soften(mut rgb: Vec<u8>, w: u64, h: u64) { boxes(mut rgb, 3, w, h, std.num.max(w * 31 / 1000, 1)) }
 
-/// Blurs `w` by `h` pixels of `step` bytes: three passes of a running mean
-/// each way come close to a round blur. The edges go on as they end.
+/// Blurs `w` by `h` pixels of `step` bytes, four at most: three passes of a
+/// running mean each way come close to a round blur. The edges go on as they end,
+/// so a pixel depends on those up to three times `radius` away and on no other.
 pub fn boxes(mut px: Vec<u8>, step: u64, w: u64, h: u64, radius: u64) {
+    let radius = std.num.min(radius, MOST)
     if radius == 0 || w == 0 || h == 0 { return }
-    let line: Vec<u8> = Vec.with_capacity_u8(w)
-    // Only the rows that are still to leave the sum are kept as they were.
-    let kept: Vec<u8> = Vec.zeroed_u8((radius + 1) * w * step)
-    let sums: Vec<u32> = []
-    for _ in 0..w * step { sums.push(0) }
+    let mean = mean_over(radius)
+    let chunks = (w * step + 15) / 16
+    let line: Vec<u32> = Vec.filled(w * 4, 0u32)
+    // Only the rows that are still to leave the sums are kept as they were.
+    let kept: Vec<u8> = Vec.zeroed_u8((radius + 1) * chunks * 16)
+    let sums: Vec<u32> = Vec.filled(chunks * 8, 0u32)
     for _ in 0..3u64 {
-        for y in 0..h { for channel in 0..step { soften_line(mut px, y * w * step + channel, step, w, radius, mut line) } }
-        soften_columns(mut px, w * step, h, radius, mut kept, mut sums)
+        let y: u64 = 0
+        while y < h {
+            across(mut px, step, w, [y, std.num.min(y + 1, h - 1), std.num.min(y + 2, h - 1), std.num.min(y + 3, h - 1)], radius, mean, mut line)
+            y += 4
+        }
+        down(mut px, w * step, h, radius, mean, mut kept, mut sums)
     }
+}
+
+/// Sums of 16 bytes at a time. Each lane holds two, for the bytes that are not
+/// neighbors; what leaves is taken before what comes, so none ever goes over.
+@derive(Copy)
+priv struct Sums { even: simd<u32, 4>, odd: simd<u32, 4> }
+
+priv const PAIRS: u32 = 0x00ff_00ff
+
+priv fn Sums.none() -> Sums { Sums { even: std.simd.u32x4.splat(0), odd: std.simd.u32x4.splat(0) } }
+
+@inline(always)
+priv fn Sums.plus(s: Sums, v: simd<u32, 4>) -> Sums {
+    let pairs = std.simd.u32x4.splat(PAIRS)
+    Sums { even: s.even + (v & pairs), odd: s.odd + (v >> std.simd.u32x4.splat(8) & pairs) }
+}
+
+@inline(always)
+priv fn Sums.less(s: Sums, v: simd<u32, 4>) -> Sums {
+    let pairs = std.simd.u32x4.splat(PAIRS)
+    Sums { even: s.even - (v & pairs), odd: s.odd - (v >> std.simd.u32x4.splat(8) & pairs) }
 }
 
 /// A mean of `2 * radius + 1` bytes, to the nearest: dividing by a number this
-/// small is multiplying by its share of 2^32.
+/// small is multiplying by its share of 2^24, and that stays under 2^32.
 @derive(Copy)
-priv struct Mean { half: u32, share: u64 }
+priv struct Mean { half: u32, share: u32 }
 
-priv fn Mean.over(radius: u64) -> Mean {
-    let all = 2 * radius + 1
-    Mean { half: (all / 2).to_u32(), share: (1u64 << 32) / all + 1 }
+priv fn mean_over(radius: u64) -> Mean {
+    let all = (2 * radius + 1).to_u32()
+    Mean { half: all / 2, share: (1u32 << 24) / all + 1 }
 }
 
-priv fn Mean.of(m: Mean, sum: u32) -> u8 { ((sum + m.half).to_u64() * m.share >> 32).to_u8() }
+@inline(always)
+priv fn two(m: Mean, sums: simd<u32, 4>) -> simd<u32, 4> {
+    let (half, share, shift, sixteen) = (std.simd.u32x4.splat(m.half), std.simd.u32x4.splat(m.share), std.simd.u32x4.splat(24), std.simd.u32x4.splat(16))
+    let low = ((sums & std.simd.u32x4.splat(0xffff)) + half) * share >> shift
+    let high = ((sums >> sixteen) + half) * share >> shift
+    low | high << sixteen
+}
 
-priv fn soften_line(mut px: Vec<u8>, start: u64, step: u64, n: u64, radius: u64, mut line: Vec<u8>) {
-    line.clear()
-    for k in 0..n { line.push(px[start + k * step]) }
-    let mean = Mean.over(radius)
-    let sum: u32 = 0
-    for k in 0..2 * radius + 1 { sum += line[std.num.min(k - std.num.min(k, radius), n - 1)].to_u32() }
-    for k in 0..n {
-        px[start + k * step] = mean.of(sum)
-        sum = sum + line[std.num.min(k + radius + 1, n - 1)].to_u32() - line[k - std.num.min(k, radius)].to_u32()
+@inline(always)
+priv fn Mean.of(m: Mean, s: Sums) -> simd<u32, 4> { two(m, s.even) | two(m, s.odd) << std.simd.u32x4.splat(8) }
+
+/// Four rows at once, a pixel of each in a lane. Where fewer are left the last
+/// is done more than once, to the same end.
+priv fn across(mut px: Vec<u8>, step: u64, w: u64, rows: [u64; 4], radius: u64, mean: Mean, mut line: Vec<u32>) {
+    for r in 0u64..4 {
+        let start = rows[r] * w * step
+        for x in 0..w { line[x * 4 + r] = pixel(px, start + x * step, step) }
     }
+    let last = w - 1
+    let sums = Sums.none()
+    for k in 0..2 * radius + 1 { sums = sums.plus(std.simd.u32x4.load_slice(line, std.num.min(k - std.num.min(k, radius), last) * 4)) }
+    for x in 0..w {
+        let out = std.simd.u32x4.to_array(mean.of(sums))
+        for r in 0u64..4 { put(mut px, (rows[r] * w + x) * step, step, out[r]) }
+        sums = sums.less(std.simd.u32x4.load_slice(line, (x - std.num.min(x, radius)) * 4)).plus(std.simd.u32x4.load_slice(line, std.num.min(x + radius + 1, last) * 4))
+    }
+}
+
+@inline(always)
+priv fn pixel(px: [u8], at: u64, step: u64) -> u32 {
+    if step == 4 { return std.bytes.load_u32_le(px, at) }
+    let v: u32 = 0
+    for c in 0..step { v = v | px[at + c].to_u32() << (c * 8).to_u32() }
+    v
+}
+
+@inline(always)
+priv fn put(mut px: Vec<u8>, at: u64, step: u64, v: u32) {
+    if step == 4 { return px.put_u32_le(at, v) }
+    for c in 0..step { px[at + c] = (v >> (c * 8).to_u32() & 255).to_u8() }
 }
 
 /// All columns at once, a row after the other.
-priv fn soften_columns(mut px: Vec<u8>, stride: u64, h: u64, radius: u64, mut kept: Vec<u8>, mut sums: Vec<u32>) {
-    let mean = Mean.over(radius)
-    for i in 0..stride { sums[i] = 0 }
-    for k in 0..2 * radius + 1 {
-        let row = std.num.min(k - std.num.min(k, radius), h - 1) * stride
-        for i in 0..stride { sums[i] = sums[i] + px[row + i].to_u32() }
+priv fn down(mut px: Vec<u8>, stride: u64, h: u64, radius: u64, mean: Mean, mut kept: Vec<u8>, mut sums: Vec<u32>) {
+    let chunks = sums.len() / 8
+    for i in 0..chunks {
+        let s = Sums.none()
+        for k in 0..2 * radius + 1 { s = s.plus(sixteen(px, std.num.min(k - std.num.min(k, radius), h - 1) * stride, i, stride)) }
+        keep(mut sums, i, s)
     }
     for y in 0..h {
-        let (row, slot) = (y * stride, y % (radius + 1) * stride)
-        for i in 0..stride {
-            kept[slot + i] = px[row + i]
-            px[row + i] = mean.of(sums[i])
+        let (row, slot) = (y * stride, y % (radius + 1) * chunks * 16)
+        let (gone, next) = ((y - std.num.min(y, radius)) % (radius + 1) * chunks * 16, std.num.min(y + radius + 1, h - 1) * stride)
+        for i in 0..chunks {
+            // The last row is what comes when there is none after it: it is read
+            // before it is written.
+            sixteen(px, row, i, stride).store(mut kept, slot + i * 16)
+            let s = Sums { even: std.simd.u32x4.load_slice(sums, i * 8), odd: std.simd.u32x4.load_slice(sums, i * 8 + 4) }
+            let coming = sixteen(px, next, i, stride)
+            let out = mean.of(s)
+            if i * 16 + 16 <= stride { out.store(mut px, row + i * 16) } else {
+                let four = std.simd.u32x4.to_array(out)
+                for c in 0..stride - i * 16 { px[row + i * 16 + c] = (four[c / 4] >> (c % 4 * 8).to_u32() & 255).to_u8() }
+            }
+            keep(mut sums, i, s.less(std.simd.u32x4.load(kept, gone + i * 16)).plus(coming))
         }
-        if y + 1 == h { return }
-        let (gone, next) = ((y - std.num.min(y, radius)) % (radius + 1) * stride, std.num.min(y + radius + 1, h - 1) * stride)
-        for i in 0..stride { sums[i] = sums[i] + px[next + i].to_u32() - kept[gone + i].to_u32() }
     }
+}
+
+@inline(always)
+priv fn keep(mut sums: Vec<u32>, i: u64, s: Sums) {
+    s.even.store_slice(mut sums, i * 8)
+    s.odd.store_slice(mut sums, i * 8 + 4)
+}
+
+/// Bytes `i * 16` and on of the row at `row`, with nothing past its end.
+@inline(always)
+priv fn sixteen(px: [u8], row: u64, i: u64, stride: u64) -> simd<u32, 4> {
+    if i * 16 + 16 <= stride { std.simd.u32x4.load(px, row + i * 16) } else { rest(px[row + i * 16..row + stride]) }
+}
+
+@inline(never)
+priv fn rest(some: [u8]) -> simd<u32, 4> {
+    let four: [u32; 4] = [0; 4]
+    for c in 0..some.len() { four[c / 4] = four[c / 4] | some[c].to_u32() << (c % 4 * 8).to_u32() }
+    std.simd.u32x4.from_array(four)
 }

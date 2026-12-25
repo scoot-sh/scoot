@@ -55,6 +55,8 @@ pub struct Event {
     pub what: What
     pub token: u64 = 0
     pub m: Message = Message { kind: 0, flags: 0, serial: 0 }
+    /// Where its message begins in `input`.
+    priv from: u64 = 0
 }
 
 /// A call not answered yet; the slot is free when `serial` is 0.
@@ -78,6 +80,8 @@ pub struct Conn {
     /// What came and is not taken is `input[at..have]`.
     priv at: u64 = 0
     priv have: u64 = 0
+    /// The messages put off (`later`).
+    priv kept: Vec<u8> = []
     /// Longer messages are stepped over.
     pub most: u64 = 1_048_576
     /// How much of such a message is still to come or be dropped.
@@ -307,7 +311,7 @@ priv fn Conn.take(mut c: Conn, from: u64) -> Option<Event> {
         token = c.waiting[i].token
         what = if m.kind == ERROR { .Failed } else { .Reply }
     }
-    let e = Event { what, token, m: m.at(from) }
+    let e = Event { what, token, m: m.at(from), from }
     if c.stage == .Hello && (what == .Reply || what == .Failed) { return c.welcome(e) }
     .Some(e)
 }

@@ -34,17 +34,7 @@ pub fn Display.on<K: std.Copy>(socket: i32) -> Display<K> {
 
 /// Connects to `WAYLAND_DISPLAY`.
 pub fn Display.connect<K: std.Copy>() -> Display<K> needs { std.sys.Env, std.os.Libc } fails { scootkit.wire.Lost } {
-    let name = std.os.env("WAYLAND_DISPLAY") ?? ""
-    if name == "" { name = "wayland-0" }
-    let path = if name.starts_with("/") { name.clone() } else {
-        let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
-        if dir == "" { fail scootkit.wire.Lost { why: "XDG_RUNTIME_DIR is not set" } }
-        "${dir}/${name}"
-    }
-    let socket = try { std.os.into_raw(std.os.unix_connect(path)?) } catch {
-        std.os.Errno { .. } => fail scootkit.wire.Lost { why: "no Wayland compositor at ${path}" }
-    }
-    Display.on(socket)
+    Display.on(scootkit.wire.dial()?)
 }
 
 /// An id for a new object.

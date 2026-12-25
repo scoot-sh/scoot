@@ -200,6 +200,8 @@ test "an answer is never copied to the heap" {
     a.close()
 }
 
+priv fn read_description(text: str) -> Reply fails { Bad } { read("{\"type\":\"error\",\"error_type\":\"new\",\"description\":\"${text}\"}")? }
+
 test "a frame is what greetd says, or nothing" {
     assert read(r##"{"type":"success"}"##)? == .Success
     assert read(r##" {"x":[1,{"a":null}],"description":"b","error_type":"auth_error","type":"error"} "##)? == .Refused
@@ -210,6 +212,9 @@ test "a frame is what greetd says, or nothing" {
     for bad in ["", "{}", "[]", "null", r##"{"type":"success"}x"##, r##"{"type":"success"##, r##"{"type":"other"}"##, r##"{"type":"success","type":"error"}"##, r##"{"type":"error","error_type":"error"}"##, r##"{"type":"auth_message","auth_message_type":1,"auth_message":"x"}"##] {
         assert (try read(bad)).err() is .Some(.Garbled)
     }
+    // A character beyond the first 65,536 is two escapes: one alone is none.
+    assert read_description(r"a\ud83d\uDE00\\ud83d")? == .Broken("a😀\\ud83d")
+    for half in [r"\ud83d", r"\uDBFFx", r"\ude00", r"\ud83d\n", r"\ud83d\u0041", r"\ud83d\ud83d\ude00", r"\ud83d\\ude00"] { assert (try read_description(half)).err() is .Some(.Garbled) }
     assert (try length([1u8, 0, 1, 0])).err() is .Some(.Long(65_537))
 }
 

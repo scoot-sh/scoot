@@ -297,13 +297,7 @@ pub struct World {
     pub strokes: u64 = 0
     /// What was copied last, and what was selected last.
     pub picks: [Pick; 2] = [Pick {}; 2]
-    /// Activation tokens that are good, and what makes them hard to guess.
-    pub tokens: Vec<Token> = []
-    pub last_token: u64 = 0
-    pub seal: std.crypto.SipKey = std.crypto.SipKey.from_bytes([0; 16])
-    /// The last keys and buttons, whoever's.
-    pub keyed: [Stroke; 16] = [Stroke {}; 16]
-    pub keyed_next: u64 = 0
+    pub tokens: scoot.tokens.Tokens = scoot.tokens.Tokens.sealed(std.crypto.SipKey.from_bytes([0; 16]))
     pub flash: Flash = Flash {}
     pub ramps: Vec<Ramp> = []
     /// Outputs whose colors are nobody's any more.
@@ -355,10 +349,10 @@ pub struct World {
     /// Descriptors of clients that we keep: pools and planes.
     pub pools: u32 = 0
     pub most_pools: u32 = 512
+    pub most_clients: u32 = 64
 }
 
 // What one client may hold; the Rust compositor's numbers where it has one.
-pub const MAX_CLIENTS: u64 = 64
 pub const MAX_SURFACES: u64 = 4096
 pub const MAX_BUFFERS: u64 = 512
 pub const MAX_X_BUFFERS: u64 = 4096
@@ -396,7 +390,7 @@ pub fn World.next_shell(mut w: World) -> u64 {
 pub fn World.join(mut w: World, pid: i32) -> u32 {
     let c: u64 = 0
     while c < w.clients.len() && w.clients[c].live { c += 1 }
-    if c == MAX_CLIENTS { return NONE }
+    if c >= w.most_clients.to_u64() { return NONE }
     let new = Client { live: true, pid }
     if c == w.clients.len() { w.clients.push(move new) } else { w.clients[c] = new }
     c.to_u32()

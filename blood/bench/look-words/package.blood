@@ -2,6 +2,6 @@
 Package {
     name: "look_words"
     entry: "look_words.main"
-    ffi: Ffi { symbols: ["inotify_init1", "inotify_add_watch"] }
+    ffi: Ffi {}
     deps: [Dep { name: "scootctl", source: .Path { path: "../../scootctl" }, allow_ffi: true }, Dep { name: "scoot_look", source: .Path { path: "../../scoot-look" } }]
 }

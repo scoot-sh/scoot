@@ -360,9 +360,6 @@ priv fn Painter.lay_strip(mut p: Painter, g: Place) {
     let (skip, left, top) = (p.px(g.column), p.px(GAP) + p.px(PAD), p.px(g.top))
     for y in 0..std.num.min(p.strip.height, p.page.height - top) {
         let (from, to) = ((y * p.strip.width + skip) * 4, ((top + y) * p.page.width + left) * 4)
-        for i in 0..p.strip.width - 2 * skip {
-            let pixel = std.bytes.load_u32_le(p.strip.pixels, (from + i * 4).to_u64())
-            if pixel != 0 { p.page.over(to + i * 4, pixel, 255) }
-        }
+        p.page.lay_row(to, p.strip.pixels, from, p.strip.width - 2 * skip, 255)
     }
 }

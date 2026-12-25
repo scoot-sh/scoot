@@ -42,6 +42,8 @@ pub struct Server {
     priv children: Vec<scootkit.proc.Child> = []
     /// What they are told of us.
     priv told: Vec<str> = []
+    /// How many files we could open when we were started, and what we start can.
+    priv first_files: u64 = 0
     /// The pointer's shapes.
     pub shapes: scootcursor.Cursors
     pub xserver: Xserver = Xserver.none()
@@ -104,21 +106,25 @@ pub struct Refused { pub why: str }
 
 /// More than any one message; libwayland's own limit is 4096.
 const INPUT: u64 = 16_384
-/// Descriptors for all but pools: clients, sockets, what the system wants.
-const SPARE_FDS: u64 = 160
+/// Descriptors for all but clients and their pools: sockets, what the system
+/// wants.
+const SPARE_FDS: u64 = 96
 
-pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs } fails { Refused, std.os.Errno } {
-    let files = scoot.sys.prepare()
+pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
+    let (first, files) = scoot.sys.prepare()
     scoot.sys.survive_sigbus()?
     let keyboard = try { scoot.keys.Keyboard.open()? } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
     let text = std.bytes.of_str(keyboard.text)
     text.push_byte(0)
     let world = scoot.world.World.new(width, height)
-    world.most_pools = std.num.clamp(files.saturating_sub(SPARE_FDS), 16, scoot.sys.PLACES).to_u32()
+    // Every program with a window is a client: 64 are not many.
+    let clients = std.num.clamp(files / 4, 64, 1024)
+    world.most_clients = clients.to_u32()
+    world.most_pools = std.num.clamp(files.saturating_sub(SPARE_FDS + clients), 16, scoot.sys.PLACES).to_u32()
     world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
-    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -321,15 +327,15 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
     try {
         // It may bring its own window to the front.
         let told = s.told.clone()
-        if s.world.token_for_child() is .Some(token) {
+        if s.world.tokens.for_command(s.world.idle.now) is .Some(token) {
             told.push("XDG_ACTIVATION_TOKEN=${token}")
             told.push("DESKTOP_STARTUP_ID=${token}")
         }
-        let c = scootkit.proc.aloud(argv, told)?
+        let c = scootkit.proc.start_modest(argv, told, false, s.first_files)?
         // They are looked after by the clock. A session may start hundreds, and
         // the locker must always start.
         if c.ended >= 0 { scoot.sys.close(std.mem.replace(mut c.ended, -1)) }
-        s.world.token_is_for(c.pid)
+        s.world.tokens.started(c.pid)
         s.children.push(c)
         ""
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }

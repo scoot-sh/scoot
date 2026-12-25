@@ -75,6 +75,8 @@ pub struct Feed {
     /// The answer to that; none once the bar is gone.
     pub bells: Vec<BellSpot> = []
     priv wire: Wire = .Idle
+    /// Another bar came while this one was asked.
+    priv newer: bool = false
     /// It was refused a moment ago.
     priv again: bool = false
     priv tries: u32 = 0
@@ -122,8 +124,12 @@ pub fn Feed.received(mut f: Feed, hue: u32, seed: u64) {
     f.receipt = .Some(Receipt { number: f.last, hue })
 }
 
-/// Its socket appeared.
-pub fn Feed.appeared(mut f: Feed) { if f.wire is .Waiting { f.wire = .Idle } }
+/// Its socket appeared, or is another than the one that was called. One that
+/// rests looks again anyway.
+pub fn Feed.appeared(mut f: Feed) {
+    if f.wire is .Waiting { f.wire = .Idle }
+    if f.wire is .Asking { .. } { f.newer = true }
+}
 
 /// Whether to look out for its socket.
 pub fn Feed.watches(f: Feed) -> bool { f.wire is .Waiting || f.wire is .Resting(_) }
@@ -142,6 +148,7 @@ pub fn Feed.call(mut f: Feed, at: u64) -> Option<str> {
     let bells = f.owes || f.seeks
     if bells { o.push_str("{\"protocol\":1,\"type\":\"layout\"}\n") }
     f.wire = .Asking { until: at + PATIENT, value: f.owes, mark: f.owes_mark, bells }
+    f.newer = false
     f.owes = false
     f.owes_mark = false
     f.seeks = false
@@ -156,9 +163,11 @@ pub fn Feed.reached(mut f: Feed, how: Reached, at: u64) -> str {
             if !value {
                 if !mark { f.bells = read_bells(line) ?? [] }
                 f.wire = if mark && bells { .Asking { until, value, mark: false, bells } } else { .Idle }
+                f.follow()
                 return ""
             }
             f.wire = if mark || bells { .Asking { until, value: false, mark, bells } } else { .Idle }
+            f.follow()
             f.tries = 0
             f.again = false
             f.answer(line)
@@ -190,6 +199,14 @@ pub fn Feed.asking(f: Feed) -> bool { f.wire is .Asking { .. } }
 
 /// It answers no more: past its time.
 pub fn Feed.late(f: Feed, at: u64) -> bool { f.wire is .Asking { until, .. } && until <= at }
+
+/// All is told again to a bar that came while the one before it answered.
+priv fn Feed.follow(mut f: Feed) {
+    if !f.newer || f.wire != .Idle { return }
+    f.newer = false
+    let _ = f.fell(false, false, false)
+    f.wire = .Idle
+}
 
 /// What was sent is owed again; false if that is not worth another call.
 priv fn Feed.fell(mut f: Feed, value: bool, mark: bool, lost: bool) -> bool {

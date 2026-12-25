@@ -3,6 +3,6 @@
 Package {
     name: "small_probe"
     entry: "small_probe.main"
-    ffi: Ffi { symbols: ["access"] }
+    ffi: Ffi {}
     deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "zone", source: .Path { path: "../../scoot-zone" }, caps: [.Fs, .Env] }]
 }

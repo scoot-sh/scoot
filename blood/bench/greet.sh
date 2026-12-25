@@ -88,7 +88,7 @@ login --user ann --answers-fd 9
 login --user ann
 END
 for w in blood rust; do while read -r line; do echo "> $line"; "${!w}" $line </dev/null 7</ 8>/dev/null 9</dev/null 2>&1 && echo "exit 0" || echo "exit $?"
-    done <lines >cli.$w; GREETD_SOCK=$dir/nowhere "${!w}" login --user ann </dev/null >>cli.$w 2>&1 || echo "exit $?" >>cli.$w; done
+    done <lines >cli.$w; "${!w}" login --user $'an\xff' >>cli.$w 2>&1 || echo "exit $?" >>cli.$w; GREETD_SOCK=$dir/nowhere "${!w}" login --user ann </dev/null >>cli.$w 2>&1 || echo "exit $?" >>cli.$w; done
 # A build says its own version (label.sh).
 sed -i "s/^scootgreet [0-9].*/scootgreet VERSION/" cli.blood cli.rust
 same "$(wc -l <lines) command lines" cli.blood cli.rust
