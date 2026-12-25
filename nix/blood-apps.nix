@@ -13,6 +13,7 @@
   makeBinaryWrapper,
   mkShell,
   curl,
+  fetchurl,
   libgbm,
   libglvnd,
   libinput,
@@ -178,6 +179,42 @@ let
     outputHash = "sha256-Ldh9S6D7Be05cYM3PHOcOPgOGuUV/jXnmf9J5yPdtRE=";
   };
 
+  # What whoever gets a program must get with it: our license, what we took from
+  # others (../NOTICE), and the licenses of what is compiled in. One for all
+  # programs; blood/PACKAGE.md, "Licenses".
+  ofBlood =
+    name: hash:
+    fetchurl {
+      url = "https://raw.githubusercontent.com/anomalyco/blood/v${blood.version}/${name}";
+      inherit hash;
+    };
+  licenses =
+    assert lib.assertMsg (
+      blood.version == "0.0.22"
+    ) "nix/blood-apps.nix has the licenses of Blood 0.0.22: take those of ${blood.version}";
+    [
+      (ofBlood "LICENSE" "sha256-sf5pr+L2/giE78iTbatpu986MZs4KKll7hME+9amACE=")
+      (ofBlood "THIRD-PARTY-NOTICES.md" "sha256-wQNP+sTGwam8EfL6Px3eicxqt/+1FgFOEleRnkyRYmY=")
+      (ofBlood "UNICODE-LICENSE.txt" "sha256-56k7AJVlz85VkZo4FDesTbiD6dohJvoouR0ScyvFPZY=")
+    ];
+  notices = runCommand "scoot-blood-notices" { } ''
+    mkdir $out
+    cp ${../LICENSE} $out/LICENSE
+    cp ${../NOTICE} $out/NOTICE
+    line=------------------------------------------------------------
+    {
+      echo "The programs are compiled with Blood. Its runtime, its standard library and"
+      echo "its packages are inside them, under these licenses."
+      for text in ${toString licenses}; do printf '\n%s\n\n' $line; cat $text; done
+      printf '\n%s\n\n' $line
+      echo "The compositor's code for these Wayland protocols is made from their XML files."
+      for xml in ${root + "/scoot-protocols/xml"}/*.xml; do
+        printf '\n%s:\n' "$(basename $xml)"
+        sed -n '/<copyright>/,/<\/copyright>/{s/<[/]*copyright>//;p}' $xml
+      done
+    } >$out/THIRD-PARTY-LICENSES
+  '';
+
   all = stdenv.mkDerivation {
     pname = "scoot-blood";
     inherit version;
@@ -235,6 +272,10 @@ let
       ${lib.concatMapStringsSep "\n" (
         b: "ln -s ${placeholder b.output}/bin/${b.name} $out/bin/${b.name}"
       ) binaries}
+      for output in $out ${toString (map placeholder (lib.attrNames programs))}; do
+        mkdir -p $output/share/licenses
+        ln -s ${notices} $output/share/licenses/scoot-blood
+      done
       runHook postInstall
     '';
     postFixup = lib.concatStringsSep "\n" (
@@ -291,7 +332,7 @@ in
 {
   # The table and what follows from it, for ./blood-distro.nix.
   inherit all programs binaries;
-  inherit link testFonts;
+  inherit link notices testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];

@@ -5,6 +5,7 @@ import importlib.machinery
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -288,6 +289,19 @@ class RepoRules(unittest.TestCase):
     def test_a_blood_test_with_a_folder_of_its_own_passes(self):
         self.repo.write("blood/scoot/desk_tests.blood", 'let d = "${std.r#test.TempDir.keep(t)}/s"\nlet x = "/tmp/.X${n}-lock"\nlet p = "/tmp/a"\n')
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
+    def test_what_blood_took_from_others_is_credited(self):
+        mit = "<protocol><copyright>\n  Copyright 2024 A\n  Permission is hereby granted,\n  free of charge, to\n</copyright></protocol>\n"
+        self.repo.write("blood/a/x/new.xml", mit)
+        self.assert_fails("blood/a/x/new.xml: whose work is this?")
+        self.repo.write("NOTICE", "blood/a/x/ holds protocols.\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+        for text in ("<protocol/>\n", mit.replace("free of charge, to", "under the GPL")):
+            self.repo.write("blood/a/x/new.xml", text)
+            self.assert_fails("blood/a/x/new.xml: no <copyright>")
+        self.repo.write("blood/a/x/new.xml", mit)
+        self.repo.write("blood/a/icon.SVG", "<svg/>\n")
+        self.assert_fails("blood/a/icon.SVG: whose work is this?")
 
     def test_british_spelling_in_code_fails(self):
         self.repo.write("crates/scoot/src/paint.rs", f"// the background {BRITISH}\n")
@@ -1362,7 +1376,7 @@ class Forks(Case):
 
 
 class ConditionalCiJobs(Case):
-    """Every CI job but the three that must always run is gated by an `if:`."""
+    """Every CI job but the four that must always run is gated by an `if:`."""
 
     def test_a_job_with_no_if_fails(self):
         self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n    runs-on: ubuntu-latest\n  ci-ok:").replace("      - linux\n", "      - linux\n      - lint\n"))
@@ -1434,11 +1448,51 @@ class SkipCiText(unittest.TestCase):
 
     def test_ci_feeds_the_pr_title_body_and_commits_to_it_on_pull_requests(self):
         ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
-        self.assertIn("scripts/check-repo-rules --skip-ci-text", ci)
-        at = ci.index("scripts/check-repo-rules --skip-ci-text")
-        step = ci[at - 1200:at + 400]
-        for needle in ("github.event.pull_request.title", "github.event.pull_request.body", "/commits"):
-            self.assertIn(needle, step)
+        step = re.search(r"(?ms)^      - name: No skip-CI instruction.*?^        run: \|\n((?:          [^\n]*\n)+)", ci)
+        for needle in ("TITLE: ${{ github.event.pull_request.title }}", "BODY: ${{ github.event.pull_request.body }}"):
+            self.assertIn(needle, step.group(0))
+        script = "".join(line[10:] for line in step.group(1).splitlines(True))
+        token = SKIP_INSTRUCTIONS[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, clone = Path(tmp) / "origin", Path(tmp) / "clone"
+
+            def git(cwd, *args, text=None):
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd,
+                                      input=text, check=True, capture_output=True, text=True).stdout.strip()
+
+            def run(oldest, title="feat: a", body="", commits=2):
+                """The step on a pull request, as checkout leaves it."""
+                base = git(origin, "commit-tree", tree, text=f"old {token}\n")
+                head = git(origin, "commit-tree", tree, "-p", base, text=oldest)
+                for n in range(commits - 1):
+                    head = git(origin, "commit-tree", tree, "-p", head, text=f"commit {n}\n")
+                merge = git(origin, "commit-tree", tree, "-p", base, "-p", head, text="merge\n")
+                git(origin, "update-ref", "refs/pull/1/merge", merge)
+                shutil.rmtree(clone, ignore_errors=True)
+                git(tmp, "init", "-q", str(clone))
+                git(clone, "remote", "add", "origin", origin.as_uri())
+                git(clone, "fetch", "-q", "--depth=2", "origin", "refs/pull/1/merge")
+                git(clone, "checkout", "-q", "FETCH_HEAD")
+                env = {**os.environ, "GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": merge, "TITLE": title, "BODY": body}
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=clone, env=env, capture_output=True, text=True)
+
+            origin.mkdir()
+            git(origin, "init", "-q")
+            git(origin, "config", "uploadpack.allowFilter", "true")
+            git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+            (origin / "scripts").mkdir()
+            for name in ("check-repo-rules", "rust_source.py"):
+                shutil.copy2(SCRIPT.parent / name, origin / "scripts" / name)
+            git(origin, "add", "-A")
+            tree = git(origin, "write-tree")
+            good = run("first\n", commits=300)
+            self.assertEqual(good.returncode, 0, good.stdout + good.stderr)
+            self.assertIn("300 commits", good.stdout)
+            for what in ({"oldest": f"first {token}\n", "commits": 300}, {"oldest": "a\n", "title": f"feat: {token}"},
+                         {"oldest": "a\n", "body": f"x\n{token}\n"}):
+                bad = run(**what)
+                self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+                self.assertIn("a GitHub skip-CI instruction", bad.stdout)
 
 
 class LinkedAgentDocs(Case):

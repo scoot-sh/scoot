@@ -33,9 +33,8 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. With lld it ran once, on 928f0c9a9, did all of this, and failed at its last
-check, for crashes: `cage` had aborted in the first seconds, before the machine had a keyboard. The check now counts from the
-restart that follows; it has not run since. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
+crashes in the journal. It takes seven pictures. It passed on GitHub's x86-64 runner on 7bda1fe7f, in two minutes. It counts
+crashes from greetd's restart on: `cage` can abort in the first seconds, before the machine has a keyboard. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 When greetd starts before the kernel has a screen, cage ends and
 the text login takes over, as it is meant to. On this slow machine the test therefore starts greetd
@@ -47,6 +46,9 @@ once more when the devices are there.
 - Two builds of all programs give the same bytes, and no package holds the compiler or clang: `bench/package.sh` looks.
 - A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
   `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
+- **Licenses.** Each package, Nix's too, brings `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES`: those of Blood's runtime and
+  libraries, and of each Wayland protocol, taken from its XML file. `bench/package.sh` looks. Under Nix they lie in
+  `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
   user namespaces for that.
@@ -54,12 +56,15 @@ once more when the devices are there.
 
 ## CI
 
-A change here starts no Rust job, and a Rust change none of these.
+A change here starts no Rust job, and a Rust change none of these, on main neither. Three things outside `blood/` and
+`nix/blood*.nix` do: a shipped look (`looks/`), with which the tests draw, starts `blood`; what the packages bring from
+`resources/`, `packaging/` and `crates/scootgreet/scripts/` starts their two jobs; and what starts everything (`flake.lock`,
+`Cargo.toml`, `NOTICE`). `scripts/check-ci-filters.py` reads from the sources what that is.
 
 | When | Job | Does | Runner minutes |
 |---|---|---|---|
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
-| merge queue, main; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
+| merge queue and main, if something of Blood changed; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
 | the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
 | at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
@@ -68,7 +73,11 @@ minutes when runners are free, 10 seconds of them the `changes` job. Beside all 
 runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
 
 - **The merge queue catches what a push does not:** a change of the programs meets the packages, the login machine and the
-  other systems there. A change of `packaging/` or `resources/` alone meets them on main.
+  other systems there.
+- **A push to main** is compared with what main was before it. When that cannot be told, everything runs, as in `ci.yml`'s
+  own nightly.
+- **`nix-build.yml`** also runs for a change here alone. It builds no Rust package then: `blood/` is not part of their source,
+  so they come from the cache. It has to run, as it publishes the flake.
 - **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
   night until it is green.
 - **Cached: only Blood's downloads** (`~/.cache/blood/pkgs`), written on main. **Never** `BLOOD_DB`, `.blood` or a verdict: Blood

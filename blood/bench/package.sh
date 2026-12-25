@@ -27,6 +27,10 @@ for link in "$all"/bin/*; do
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}
     holds=$(command nix path-info -r "$package" 2>/dev/null)
     grep -E '/[a-z0-9]{32}-(blood-|clang|llvm-[0-9]|scoot-blood-packages)' <<<"$holds" && wrong "$name brings the compiler along"
+    # The licenses of what is compiled in: Blood's own, and each protocol's.
+    texts=$package/share/licenses/scoot-blood
+    cmp -s NOTICE "$texts/NOTICE" && cmp -s LICENSE "$texts/LICENSE" && grep -q 'UNICODE LICENSE' "$texts/THIRD-PARTY-LICENSES" || wrong "$name lacks its licenses"
+    for xml in blood/scoot-protocols/xml/*.xml; do grep -qx "$(basename "$xml"):" "$texts/THIRD-PARTY-LICENSES" || wrong "$name lacks the license of $(basename "$xml")"; done
     [ "$name" != scoot ] || grep -q -- '-xwayland-' <<<"$holds" || wrong "scoot does not bring Xwayland"
     size=$(command nix path-info -S "$package" 2>/dev/null | awk '{ printf "%.1f", $2 / 1e6 }')
     # A wrapper's own size says nothing.

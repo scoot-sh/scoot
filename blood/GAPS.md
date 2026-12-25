@@ -8,8 +8,8 @@ for (`PARITY.md`, which also lists what is otherwise on purpose). Neither versio
 
 | What | What waits for it |
 |---|---|
-| x86-64 ran only under qemu-user (`DISTRO.md`), never on a real machine | a real x86-64 machine |
-| The login test (`nix/blood-vm-test.nix`) and the distributions' packages are in no CI job | a runner with KVM; the table in `DISTRO.md` |
+| x86-64 ran on GitHub's runners (tests, packages, the login machine) and under qemu-user (`DISTRO.md`), never on a machine with a screen | a real x86-64 machine |
+| `blood-nightly.yml` has never run on GitHub | main: a schedule runs only from there |
 | Signing, a package repository, a release job; openSUSE | |
 | Real hardware: `HARDWARE.md` lists what to try | somebody with the machines |
 | Emoji in color, to do after the PR: a box, or one color where a font has an outline. Rust draws a box too, or nothing where the bar's `fallback-fonts` names Noto Color Emoji (seen live). It takes `CBDT`, `sbix` and `COLR` in `scootui/draw`, and `spare` that no longer passes such fonts over | |
