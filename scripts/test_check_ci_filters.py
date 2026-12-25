@@ -2259,7 +2259,7 @@ const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
         errors = new_errors(cut, files=blood)
         self.assertTrue(any("looks/linen/look.toml needs blood=true" in e for e in errors), errors)
         # The scenes of bench/ run in no job of a pull request.
-        scene = {"blood/bench/planted.blood": '"../lab/README.md"\n'}
+        scene = {"/".join(("blood", "bench", "planted.blood")): '"../lab/README.md"\n'}
         self.assertEqual(new_errors(files=scene), [])
         self.assertTrue(new_errors(files={"blood/scoot/planted.blood": '"../lab/README.md"\n'}))
 
