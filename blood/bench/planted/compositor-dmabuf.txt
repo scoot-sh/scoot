@@ -136,13 +136,13 @@ if !said.contains("\nexp_name:\t") { return .None }
 
 >>>>
 
-<<<< scoot-gl/images.blood
+<<<< scoot-gl/images.blood @gpu
 if p.modifier != IMPLIED && g.imports.named
 ====
 if false
 >>>>
 
-<<<< scoot-gl/images.blood
+<<<< scoot-gl/images.blood @gpu
 (0x3272 + k * 3, 0x3443
 ====
 (0x3272 + k * 2, 0x3443

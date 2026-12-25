@@ -40,7 +40,7 @@ and new fail a test that the bug itself passes? It did not: of 83 bugs drawn wit
 1224, all there were then that change more than a line among them, 72 were caught from the
 warm store, and --alone caught the same 72, each by the same test (2026-12-25)."""
 import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
-import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shlex, shutil, subprocess, tempfile, threading, time
+import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shlex, shutil, signal, subprocess, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
 GOOD = ("caught", "timed out", "left to")
@@ -224,7 +224,7 @@ class Room:
             for c in p.by:
                 code, said = self.place.run(["bash", "-c", c], self.at + "/blood", dict(os.environ, PROGRAM=program, SCENE=p.scene, PYTHON=sys.executable, HOME=home, BLOOD_DB=home + "/db"), True)
                 if code == 75: raise NotRun(c[:80])
-                if code: return "caught" if code != 124 else "timed out", f"{c}: " + " ".join(said.split())[-160:]
+                if code: return "caught" if code != 124 else "timed out", f"{p.scene or c[:80]}: " + " ".join(said.split())[-160:]
         return "LIVED", ""
 
 
@@ -280,9 +280,13 @@ def main():
     top = tempfile.mkdtemp(prefix="blood-plants-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True); memory = Memory(a.memory, sources)
+    # Who ends it waits for the bug at hand; then the copies go.
+    stop = threading.Event()
+    for s in (signal.SIGINT, signal.SIGTERM): signal.signal(s, lambda *_: stop.set())
     def work(some):
         room = Room(top, sources, a.seconds)
         for p in some:
+            if stop.is_set(): break
             since = time.time(); how, by = judge(room, p, [] if a.own else users.get(p.path.split("/")[0], []), a, memory); tell(p, how, by, time.time() - since)
         room.place.leave()
     jobs = min(a.jobs, len(fit)) or 1; shares = [fit[len(fit) * i // jobs:len(fit) * (i + 1) // jobs] for i in range(jobs)]
@@ -290,6 +294,7 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             for f in [pool.submit(work, s) for s in shares]: f.result()
     finally: shutil.rmtree(top, ignore_errors=True)
+    if stop.is_set(): print("stopped"); return 75
     if wrong: print("", *sorted(wrong), sep="\n")
     print(f"{sum(ends.values())} bugs in {time.time() - began:.0f} s: " + ", ".join(f"{v} {k}" for k, v in ends.most_common()))
     return 75 if ends["NOT RUN"] else 1 if wrong else 0

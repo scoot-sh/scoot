@@ -420,6 +420,9 @@ test "after an arc its end is where the next command starts" {
     // The lower half of a circle, down its middle and back.
     let got = covered("M4 12a8 8 0 0 0 16 0v-8h-16z")?
     assert got > 227.5 && got < 229.5
+    // And after a curve of one control point.
+    let hill = covered("M0 20Q12 0 24 12v8z")?
+    assert hill > 222.0 && hill < 226.0
 }
 
 test "a hole drawn the other way is not filled" {
