@@ -106,6 +106,14 @@ priv fn keymap(mut sh: Shell, format: u32, size: u64) needs { std.os.Libc, scoot
     sh.news.push(.Lights)
 }
 
+/// Whether there is a keymap that no key has had read yet: about as much work as
+/// everything else a small panel does to appear.
+pub fn Shell.owes_keymap(sh: Shell) -> bool { sh.unread.file >= 0 }
+
+/// Reads it before a key has to wait for it. For a moment in which there is nothing
+/// else to do.
+pub fn Shell.learn_keymap(mut sh: Shell) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { if sh.owes_keymap() { read_keymap(mut sh) } }
+
 priv fn read_keymap(mut sh: Shell) needs { std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
     let (format, size) = (sh.unread.format, sh.unread.size)
     let file = std.os.from_raw(sh.unread.file)

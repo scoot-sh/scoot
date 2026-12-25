@@ -1,6 +1,6 @@
 namespace scootlaunch.draw
 
-fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> Panel needs { std.sys.Host, std.os.Libc, std.r#test.Asserts } fails { scootui.draw.font.Unusable } {
+fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> Panel needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } fails { scootui.draw.font.Unusable } {
     let all: Vec<scootlaunch.entry.Entry> = []
     for n in names { all.push(scootlaunch.entry.Entry { id: "${n}.desktop", name: n.clone(), exec: ["x"] }) }
     let look = scootlaunch.look.Look {}
@@ -32,7 +32,7 @@ fn again(mut p: Panel, k: u32) needs { std.sys.Fs, std.os.Libc } {
 }
 
 test "going through the rows takes no memory once their letters are known" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
             let p = panel(kind, ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"], if kind == .Rich { .Entries } else { .Lines { only: false } })?
             for _ in 0..12 { let _ = p.ui.key(scootkit.keysyms.DOWN, false, b""); let _ = p.whole() }
@@ -43,7 +43,7 @@ test "going through the rows takes no memory once their letters are known" {
 
 /// A part that is told to be the same must look the same.
 test "whatever is pressed, a part that is not repainted would look as before" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
             verify.property(seed: 11, trials: 6) { mut t =>
                 let p = panel(kind, ["Files", "Firefox", "Terminal", "Text\tEditor", "Fire", "Tetris", "X"], if kind == .Rich { .Entries } else { .Lines { only: false } }) catch { scootui.draw.font.Unusable { .. } => return false }

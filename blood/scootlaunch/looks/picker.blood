@@ -4,7 +4,7 @@
 namespace scootlaunch.looks
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience, Stalled }
+priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience, Stalled, Idle }
 
 @derive(Copy, Eq)
 priv enum End { Not, Keep, Cancel, Failed }
@@ -169,8 +169,13 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: 
             turn.still(who)
             if at is .Some(t) { turn.wake(who, t) }
         }
+        // Once the picker is on screen, so that the first key does not wait.
+        turn.still(.Idle)
+        if sh.owes_keymap() && sh.may(id) { turn.wake(.Idle, std.sys.Clock.now()) }
+        let idle = true
         turn.wait(std.sys.Clock.now())
         while turn.next() is .Some((who, _)) {
+            idle = false
             match who {
                 .Wire => sh.read()?
                 .Listen => server.accept()
@@ -196,6 +201,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: 
                     let _ = a.again.remove(0) ?? 0
                     a.look_behind(sh)
                 }
+                .Idle => if idle { sh.learn_keymap() }
                 .Patience => if a.free.0 == 0 {
                     scootlaunch.start.warn("the compositor never configured the picker")
                     a.end = .Failed

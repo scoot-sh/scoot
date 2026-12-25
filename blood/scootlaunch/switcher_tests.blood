@@ -7,7 +7,7 @@ fn step(mut a: App, i: u64, size: scootui.shell.Size) needs { std.sys.Fs, std.os
 }
 
 test "going through the cards takes no memory, and they cover the panel once" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for scale in [120i64, 180, 240] {
             let a = App.new(scootlaunch.look.Look {}, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, false)
             let windows: Vec<ipc.SwitcherWindow> = []

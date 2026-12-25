@@ -21,7 +21,7 @@ test "a file's name says which face it is" {
 }
 
 test "a family is taken whole from the first folder that has it" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
             fonts(d, ["one/x/Fam-Bold.ttf", "two/b/z/Fam-Bold.ttf", "two/b/Fam-Regular.ttf", "two/a/Other.ttf", "three/Fam.ttf"])?
             let folders = ["${d}/none", "${d}/one", "${d}/two", "${d}/three"]
@@ -49,7 +49,7 @@ priv fn chosen(home: str, w: Wish) -> str needs { std.sys.Fs, std.os.Libc } {
 }
 
 test "the one given, the look's file, its family, a usual one: and why not" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
             fonts("${d}/fonts", ["Fam.ttf", "Big.ttf"])?
             std.sys.write_text("${d}/bad.ttf", "no font")?
@@ -65,7 +65,7 @@ test "the one given, the look's file, its family, a usual one: and why not" {
 }
 
 test "without a wish and without fontconfig the user's own folder will do" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
             fonts("${d}/.local/share/fonts", ["DejaVuSans.ttf"])?
             provide { std.sys.Env.Test } {
@@ -80,7 +80,7 @@ test "without a wish and without fontconfig the user's own folder will do" {
 }
 
 test "the clock is drawn in its own font, the words are not" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
             let (own, _) = screen(Wish { given: scootui.test_fonts.dejavu() }, true)?
             let words = scootui.draw.text.Run { em: 15.0, weight: 400 }
             let before = (own.measure(b"Hello 10:24", words), own.measure(b"10:24", LARGE))
@@ -93,7 +93,7 @@ test "the clock is drawn in its own font, the words are not" {
 }
 
 test "a font behind draws what the first lacks, and must load" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
             std.sys.write_text("${d}/bad.ttf", "no font")?
             let mono = scootui.test_fonts.mono()
