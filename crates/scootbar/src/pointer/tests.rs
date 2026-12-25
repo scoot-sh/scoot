@@ -540,3 +540,23 @@ fn the_warm_pointer_allocates_nothing() {
     });
     assert_eq!(allocations, 0);
 }
+
+/// An `enter` alone is a bar coming to a resting pointer: a press and a
+/// scroll land there, hover waits for a motion.
+#[test]
+fn hover_starts_with_a_motion_not_the_enter() {
+    let (mut pointer, a, _) = focused();
+    assert_eq!(pointer.hover_focus(), None, "nothing hovered on enter");
+    assert!(pointer.focus().is_some(), "a press still knows where it is");
+    notch(&mut pointer, true);
+    assert!(pointer.scroll_waiting(), "and so does a scroll");
+
+    pointer.motion(12.0, 5.0);
+    assert_eq!(pointer.hover_focus(), pointer.focus());
+    pointer.disarm();
+    assert!(pointer.hover_focus().is_some(), "a reload moves nothing");
+
+    pointer.leave();
+    pointer.enter(a, 12.0, 5.0);
+    assert_eq!(pointer.hover_focus(), None, "until the next motion");
+}

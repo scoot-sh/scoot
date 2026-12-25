@@ -953,6 +953,25 @@ Limits:
 buffer and scale it with `wp_viewporter`, instead of allocating memory for
 it. These buffers count against the 512-buffer limit but use no fds.
 
+## Pointer focus
+
+A click goes to the window you see. Pointer focus follows what is drawn under
+the pointer, also while the pointer rests: a window, popup or bar that
+appears there takes it, and so does whatever moves there when something closes
+or the layout scrolls. A held button or a locked pointer keeps it where it is
+until released. Keyboard focus is not affected, and no idle timer restarts.
+
+A surface that comes to a pointer that is not moving gets `enter` alone (and
+the one it leaves `leave`). Once you have moved on a surface, it gets
+`motion` whenever it moves or resizes under the resting pointer, as when a key
+moves a floating window; before that, it is told where the pointer is with the
+next button, scroll or gesture. A move you make into a surface sends it
+`enter` followed by `motion`.
+
+A layer surface or a menu drawn over a confined window leaves the confinement
+in place; the next motion answers it. Another window drawn over it takes the
+pointer, which ends the confinement.
+
 ## Pointer scrolling
 
 Scrolls reach clients as their source sent them: a touchpad as finger

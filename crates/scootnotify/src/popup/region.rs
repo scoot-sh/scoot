@@ -52,6 +52,28 @@ impl InputRegion {
     }
 }
 
+/// Appends the one pixel at `(x, y)`, unless `out` already covers it or it is
+/// off the `surface` (width, height).
+pub(super) fn push_pixel(x: i64, y: i64, surface: (u32, u32), out: &mut Vec<Rect>) {
+    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+        return;
+    };
+    if x >= surface.0 || y >= surface.1 {
+        return;
+    }
+    let covered = out.iter().any(|rect| {
+        x >= rect.x && x - rect.x < rect.width && y >= rect.y && y - rect.y < rect.height
+    });
+    if !covered {
+        out.push(Rect {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        });
+    }
+}
+
 /// Appends the rectangles of `card`'s outline where the layout put it,
 /// corners cut to `radius`.
 pub(super) fn push_at_rest(card: &Card, radius: u32, out: &mut Vec<Rect>) {

@@ -516,6 +516,7 @@ impl State {
     // the focused client at update rate for nothing.
 
     fn forward_swipe_begin(&mut self, fingers: u32, time: u32) {
+        self.send_held_back_position();
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };

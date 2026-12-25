@@ -31,12 +31,18 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use scoot_core::{Rect, Size};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry,
-    wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region,
+    wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
+use wayland_protocols::ext::idle_notify::v1::client::{
+    ext_idle_notification_v1, ext_idle_notifier_v1,
+};
 use wayland_protocols::ext::session_lock::v1::client::{
     ext_session_lock_manager_v1, ext_session_lock_v1,
+};
+use wayland_protocols::wp::pointer_constraints::zv1::client::{
+    zwp_confined_pointer_v1, zwp_pointer_constraints_v1,
 };
 use wayland_protocols::xdg::shell::client::xdg_positioner::{
     Anchor, ConstraintAdjustment, Gravity,
@@ -65,6 +71,7 @@ mod input;
 mod launcher_dismiss;
 mod layout;
 mod multi_output;
+mod pointer_follows_screen;
 mod popup;
 mod popup_serial;
 mod teardown;
@@ -227,6 +234,9 @@ enum Step {
     MapLayer { index: usize, color: [u8; 4] },
     /// `zwlr_layer_surface_v1.destroy` on the `index`-th layer surface.
     DestroyLayer { index: usize },
+    /// `zwlr_layer_surface_v1.destroy` alone on the `index`-th layer surface:
+    /// no commit and no `wl_surface.destroy` says it is gone.
+    DestroyLayerRole { index: usize },
     /// `wl_surface.destroy` on the `index`-th layer surface while keeping
     /// its `zwlr_layer_surface_v1` role object and the whole connection
     /// alive: the explicit form of the implicit-disconnect order where the
@@ -244,6 +254,49 @@ enum Step {
     /// `wl_surface`, the frame-callback proxies and the whole connection
     /// alive. What a compositor sends afterwards is the entire question.
     DismissLayer { index: usize },
+    /// `xdg_toplevel.destroy`, `xdg_surface.destroy` and
+    /// `wl_surface.destroy` on the `index`-th window: a client closing it.
+    DestroyWindow { index: usize },
+    /// Attach a null buffer to the `index`-th window and commit: the window
+    /// unmaps without going away.
+    UnmapWindow { index: usize },
+    /// Damage and commit the `index`-th window with the buffer it has: a
+    /// repaint that changes nothing about where anything is.
+    RepaintWindow { index: usize },
+    /// Watch the seat for idleness with a `timeout_ms` quiet period.
+    WatchIdle { timeout_ms: u32 },
+    /// Report how many `idled` and `resumed` events the watch has sent.
+    ReportIdle,
+    /// Report every `wl_pointer.button` so far: the surface it was for, and
+    /// how many motions had been received by then.
+    ReportButtons,
+    /// Report how many `wl_pointer.enter` and `leave` events have arrived.
+    ReportCrossings,
+    /// Commit a new `size` square buffer on the `index`-th window.
+    ResizeWindow { index: usize, size: i32 },
+    /// Give the `index`-th window an empty input region, or take it back.
+    WindowInput { index: usize, takes_input: bool },
+    /// A synchronized 20 square subsurface at the first window's top left,
+    /// over its pointer, applied by the window's commit.
+    AddSubsurface,
+    /// Move that subsurface to `(x, y)`, by the window's commit alone.
+    MoveSubsurface { x: i32, y: i32 },
+    /// Put a second subsurface of the same size and place under the first,
+    /// or, once there, raise it above, by the window's commit alone.
+    SwapSubsurfaces,
+    /// `set_window_geometry` at `(x, y)` on the first window, and commit.
+    WindowGeometry { x: i32, y: i32 },
+    /// Damage and commit the popup made last.
+    RepaintPopup,
+    /// `xdg_popup.reposition` the popup made last `x` to the right.
+    RepositionPopup { x: i32 },
+    /// `set_margin` with `top` on the `index`-th layer surface, and commit.
+    SetLayerMargin { index: usize, top: i32 },
+    /// Confine the pointer to the `index`-th window, until unconfined.
+    ConfineWindow { index: usize },
+    /// [`Step::MapPopup`] on the window, with an empty input region: the
+    /// popup is drawn but never takes the pointer, as a tooltip is.
+    MapPassthroughPopup { color: [u8; 4] },
     /// Report how many `done` events each requested frame callback has seen.
     ReportFrames,
     /// Report how many `zwlr_layer_surface_v1.closed` events each layer
@@ -298,6 +351,9 @@ enum Step {
     /// Destroy the popup [`Step::MapPopup`] made last: `xdg_popup.destroy` +
     /// `xdg_surface.destroy` + `wl_surface.destroy`.
     DestroyPopup,
+    /// `xdg_popup.destroy` alone on the popup made last: its `xdg_surface` and
+    /// `wl_surface` stay, and nothing is committed.
+    DestroyPopupRole,
     /// Destroy the mapped popup and map a grabbing replacement for it in
     /// the *same* client turn: the destroy and the new grab leave in one
     /// flush, the way a toolkit replacing its menu sends them, so the
@@ -408,6 +464,12 @@ enum Ack {
     Frames(Vec<u32>),
     /// [`Step::ReportLayerCloses`]'s answer: `closed` events per layer.
     LayerCloses(Vec<u32>),
+    /// [`Step::ReportIdle`]'s answer: `idled`, then `resumed`.
+    Idle(u32, u32),
+    /// [`Step::ReportButtons`]'s answer, oldest first.
+    Buttons(Vec<(Focused, usize)>),
+    /// [`Step::ReportCrossings`]'s answer: `enter`s, then `leave`s.
+    Crossings(u32, u32),
 }
 
 /// Which of the client's own surfaces a `wl_keyboard.enter` named, by the
@@ -485,6 +547,13 @@ struct TestClient {
     /// it entered. Cumulative like `keys` above: a test slices off the tail
     /// it drove itself.
     pointer_motions: Vec<(f64, f64)>,
+    /// Each `wl_pointer.button`: the surface entered at the time, and
+    /// `pointer_motions`' length.
+    buttons: Vec<(Option<wl_surface::WlSurface>, usize)>,
+    pointer_enters: u32,
+    pointer_leaves: u32,
+    subcompositor: Option<wl_subcompositor::WlSubcompositor>,
+    constraints: Option<zwp_pointer_constraints_v1::ZwpPointerConstraintsV1>,
     /// `ext_session_lock_manager_v1`, bound only so [`Step::LockSession`]
     /// can take a lock.
     lock_manager: Option<ext_session_lock_manager_v1::ExtSessionLockManagerV1>,
@@ -539,6 +608,10 @@ struct TestClient {
     layer_configures: Vec<u32>,
     /// `closed` events per layer surface -- the compositor asking for it to go.
     layer_closes: Vec<u32>,
+    /// `ext_idle_notifier_v1`, and what the [`Step::WatchIdle`] watch has sent.
+    idle_notifier: Option<ext_idle_notifier_v1::ExtIdleNotifierV1>,
+    idled: u32,
+    resumed: u32,
     /// The serial of each toplevel's latest unacked `xdg_surface.configure`,
     /// by creation order, `None` until its first one arrives.
     ///
@@ -581,6 +654,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {
                 client.compositor = Some(registry.bind(name, version.min(4), qh, ()))
             }
             "wl_shm" => client.shm = Some(registry.bind(name, version.min(1), qh, ())),
+            "wl_subcompositor" => {
+                client.subcompositor = Some(registry.bind(name, version.min(1), qh, ()));
+            }
+            "zwp_pointer_constraints_v1" => {
+                client.constraints = Some(registry.bind(name, version.min(1), qh, ()));
+            }
             "xdg_wm_base" => client.wm_base = Some(registry.bind(name, version.min(3), qh, ())),
             "zwlr_layer_shell_v1" => {
                 // 4, not 5: `on_demand` keyboard interactivity arrived in 4,
@@ -592,6 +671,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {
                 client
                     .outputs
                     .push(registry.bind(name, version.min(4), qh, ()));
+            }
+            "ext_idle_notifier_v1" => {
+                client.idle_notifier = Some(registry.bind(name, version.min(1), qh, ()));
             }
             "ext_session_lock_manager_v1" => {
                 client.lock_manager = Some(registry.bind(name, version.min(1), qh, ()));
@@ -648,8 +730,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for TestClient {
             } => {
                 client.pointer_focus = Some(surface);
                 client.last_pointer_enter_serial = Some(serial);
+                client.pointer_enters += 1;
             }
-            wl_pointer::Event::Leave { .. } => client.pointer_focus = None,
+            wl_pointer::Event::Leave { .. } => {
+                client.pointer_focus = None;
+                client.pointer_leaves += 1;
+            }
             wl_pointer::Event::Motion {
                 surface_x,
                 surface_y,
@@ -657,6 +743,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for TestClient {
             } => client.pointer_motions.push((surface_x, surface_y)),
             wl_pointer::Event::Button { serial, .. } => {
                 client.last_button_serial = Some(serial);
+                client
+                    .buttons
+                    .push((client.pointer_focus.clone(), client.pointer_motions.len()));
             }
             _ => {}
         }
@@ -812,6 +901,33 @@ wayland_client::delegate_noop!(TestClient: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(TestClient: ignore wl_buffer::WlBuffer);
 wayland_client::delegate_noop!(TestClient: ignore wl_output::WlOutput);
 wayland_client::delegate_noop!(TestClient: ignore xdg_toplevel::XdgToplevel);
+wayland_client::delegate_noop!(TestClient: ignore wl_subcompositor::WlSubcompositor);
+wayland_client::delegate_noop!(TestClient: ignore wl_subsurface::WlSubsurface);
+wayland_client::delegate_noop!(
+    TestClient: ignore zwp_pointer_constraints_v1::ZwpPointerConstraintsV1
+);
+wayland_client::delegate_noop!(
+    TestClient: ignore zwp_confined_pointer_v1::ZwpConfinedPointerV1
+);
+wayland_client::delegate_noop!(TestClient: ignore wl_region::WlRegion);
+wayland_client::delegate_noop!(TestClient: ignore ext_idle_notifier_v1::ExtIdleNotifierV1);
+
+impl Dispatch<ext_idle_notification_v1::ExtIdleNotificationV1, ()> for TestClient {
+    fn event(
+        client: &mut Self,
+        _: &ext_idle_notification_v1::ExtIdleNotificationV1,
+        event: ext_idle_notification_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            ext_idle_notification_v1::Event::Idled => client.idled += 1,
+            ext_idle_notification_v1::Event::Resumed => client.resumed += 1,
+            _ => {}
+        }
+    }
+}
 wayland_client::delegate_noop!(TestClient: ignore xdg_positioner::XdgPositioner);
 wayland_client::delegate_noop!(TestClient: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
 wayland_client::delegate_noop!(
@@ -899,6 +1015,7 @@ struct PopupLayout {
     gravity: Gravity,
     adjust: ConstraintAdjustment,
     reactive: bool,
+    takes_input: bool,
 }
 
 impl PopupLayout {
@@ -912,6 +1029,7 @@ impl PopupLayout {
             gravity: Gravity::None,
             adjust: ConstraintAdjustment::empty(),
             reactive: false,
+            takes_input: true,
         }
     }
 }
@@ -988,6 +1106,11 @@ fn map_popup(
     if let Some(serial) = grab {
         popup.grab(seat, serial);
     }
+    if !layout.takes_input {
+        let region = compositor.create_region(qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
+    }
     surface.commit();
     // Ten round trips is far more than the one a configure needs
     // when a compositor sends it: `MapWindow` above gets its
@@ -1029,6 +1152,28 @@ fn map_popup(
 
 /// Runs the client half: binds the globals, then executes whatever steps the
 /// test sends, acknowledging each one once the compositor has seen it.
+/// Which of the script's surfaces `surface` is.
+fn named(
+    surface: &wl_surface::WlSurface,
+    layers: &[(
+        wl_surface::WlSurface,
+        zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        LayerSpec,
+    )],
+    windows: &[wl_surface::WlSurface],
+    popups: &[wl_surface::WlSurface],
+) -> Focused {
+    if let Some(index) = layers.iter().position(|(s, ..)| s == surface) {
+        Focused::Layer(index)
+    } else if let Some(index) = windows.iter().position(|s| s == surface) {
+        Focused::Window(index)
+    } else if let Some(index) = popups.iter().position(|s| s == surface) {
+        Focused::Popup(index)
+    } else {
+        Focused::Other
+    }
+}
+
 fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> Result<(), String> {
     let conn = Connection::from_socket(stream).map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
@@ -1059,6 +1204,12 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
     // ...and the `wl_surface`s under them, which is what a
     // `wl_keyboard.enter` names.
     let mut windows: Vec<wl_surface::WlSurface> = Vec::new();
+    // ...and their `xdg_toplevel`s, for [`Step::DestroyWindow`].
+    let mut roles: Vec<xdg_toplevel::XdgToplevel> = Vec::new();
+    // [`Step::AddSubsurface`]'s role object, for [`Step::MoveSubsurface`].
+    let mut subsurface: Option<wl_subsurface::WlSubsurface> = None;
+    let mut first_subsurface: Option<wl_surface::WlSurface> = None;
+    let mut second_subsurface: Option<(wl_subsurface::WlSubsurface, wl_surface::WlSurface)> = None;
     // Popups [`Step::MapPopup`] left mapped: surface, `xdg_surface`,
     // `xdg_popup` and serial-slot index, so [`Step::DestroyPopup`] can tear
     // them down in order and [`Step::ReportPopupConfigures`] can count
@@ -1090,7 +1241,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 client.window_serials.push(None);
                 client.window_configures.push(0);
                 let xdg = wm_base.get_xdg_surface(&surface, &qh, SurfaceIndex(index));
-                let _toplevel = xdg.get_toplevel(&qh, ());
+                roles.push(xdg.get_toplevel(&qh, ()));
                 surface.commit();
                 // The compositor answers with a configure, which has to be
                 // acked before a buffer may be attached -- and which may
@@ -1168,6 +1319,10 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 layer.destroy();
                 surface.destroy();
             }
+            Step::DestroyLayerRole { index } => {
+                let (_, layer, _) = layers.get(*index).ok_or("no such layer surface")?;
+                layer.destroy();
+            }
             Step::DestroyLayerWlSurface { index } => {
                 let (surface, ..) = layers.get(*index).ok_or("no such layer surface")?;
                 surface.destroy();
@@ -1193,6 +1348,32 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
             Step::ReportFrames => {
                 outcome = Ack::Frames(client.frame_dones.clone());
             }
+            Step::DestroyWindow { index } => {
+                let index = *index;
+                roles.get(index).ok_or("no such window")?.destroy();
+                toplevels.get(index).ok_or("no such window")?.destroy();
+                windows.get(index).ok_or("no such window")?.destroy();
+            }
+            Step::UnmapWindow { index } => {
+                let surface = windows.get(*index).ok_or("no such window")?;
+                surface.attach(None, 0, 0);
+                surface.commit();
+            }
+            Step::RepaintWindow { index } => {
+                let surface = windows.get(*index).ok_or("no such window")?;
+                surface.damage(0, 0, WINDOW_BUFFER, WINDOW_BUFFER);
+                surface.commit();
+            }
+            Step::WatchIdle { timeout_ms } => {
+                let notifier = client
+                    .idle_notifier
+                    .clone()
+                    .ok_or("no ext_idle_notifier_v1 -- the global is missing")?;
+                // Kept by the server until the client goes; the proxy need
+                // not be.
+                notifier.get_idle_notification(*timeout_ms, &seat, &qh, ());
+            }
+            Step::ReportIdle => outcome = Ack::Idle(client.idled, client.resumed),
             Step::UnmapLayer { index } => {
                 let (surface, ..) = layers.get(*index).ok_or("no such layer surface")?;
                 surface.attach(None, 0, 0);
@@ -1326,6 +1507,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                         gravity: Gravity::BottomRight,
                         adjust: ConstraintAdjustment::SlideX,
                         reactive: true,
+                        takes_input: true,
                     },
                 )?;
             }
@@ -1353,6 +1535,10 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
             Step::DestroyPopup => {
                 destroy_popup(&mut popups)?;
             }
+            Step::DestroyPopupRole => {
+                let (_, _, popup, _) = popups.last().ok_or("no mapped popup to destroy")?;
+                popup.destroy();
+            }
             Step::ReportPopupConfigures => {
                 let (_, _, _, index) = popups.last().ok_or("no mapped popup to report")?;
                 outcome = Ack::PopupConfigures(
@@ -1369,17 +1555,153 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                 });
             }
             Step::ReportPointer => {
-                outcome = Ack::Pointer(client.pointer_focus.as_ref().map(|focused| {
-                    if let Some(index) = layers.iter().position(|(s, ..)| s == focused) {
-                        Focused::Layer(index)
-                    } else if let Some(index) = windows.iter().position(|s| s == focused) {
-                        Focused::Window(index)
-                    } else if let Some(index) = popup_surfaces.iter().position(|s| s == focused) {
-                        Focused::Popup(index)
-                    } else {
-                        Focused::Other
+                outcome = Ack::Pointer(
+                    client
+                        .pointer_focus
+                        .as_ref()
+                        .map(|surface| named(surface, &layers, &windows, &popup_surfaces)),
+                );
+            }
+            Step::ReportCrossings => {
+                outcome = Ack::Crossings(client.pointer_enters, client.pointer_leaves);
+            }
+            Step::ResizeWindow { index, size } => {
+                let surface = windows.get(*index).ok_or("no such window")?;
+                let buffer = solid_buffer(&shm, &qh, *size, *size, WINDOW_BGRA);
+                surface.attach(Some(&buffer), 0, 0);
+                surface.damage(0, 0, *size, *size);
+                surface.commit();
+            }
+            Step::WindowInput { index, takes_input } => {
+                let surface = windows.get(*index).ok_or("no such window")?;
+                if *takes_input {
+                    surface.set_input_region(None);
+                } else {
+                    let region = compositor.create_region(&qh, ());
+                    surface.set_input_region(Some(&region));
+                    region.destroy();
+                }
+                surface.commit();
+            }
+            Step::AddSubsurface => {
+                let parent = windows.first().ok_or("no window")?;
+                let subcompositor = client.subcompositor.clone().ok_or("no wl_subcompositor")?;
+                let surface = compositor.create_surface(&qh, ());
+                let role = subcompositor.get_subsurface(&surface, parent, &qh, ());
+                let buffer = solid_buffer(&shm, &qh, 30, 30, BAR_BGRA);
+                surface.attach(Some(&buffer), 0, 0);
+                surface.damage(0, 0, 30, 30);
+                surface.commit();
+                parent.commit();
+                first_subsurface = Some(surface);
+                subsurface = Some(role);
+            }
+            Step::SwapSubsurfaces => {
+                let parent = windows.first().ok_or("no window")?;
+                let first = first_subsurface.clone().ok_or("no subsurface")?;
+                match &second_subsurface {
+                    None => {
+                        let subcompositor =
+                            client.subcompositor.clone().ok_or("no wl_subcompositor")?;
+                        let surface = compositor.create_surface(&qh, ());
+                        let role = subcompositor.get_subsurface(&surface, parent, &qh, ());
+                        role.place_below(&first);
+                        let buffer = solid_buffer(&shm, &qh, 30, 30, BAR_BGRA);
+                        surface.attach(Some(&buffer), 0, 0);
+                        surface.damage(0, 0, 30, 30);
+                        surface.commit();
+                        second_subsurface = Some((role, surface));
                     }
-                }));
+                    Some((role, _)) => role.place_above(&first),
+                }
+                parent.commit();
+            }
+            Step::MoveSubsurface { x, y } => {
+                let role = subsurface.as_ref().ok_or("no subsurface")?;
+                role.set_position(*x, *y);
+                windows.first().ok_or("no window")?.commit();
+            }
+            Step::WindowGeometry { x, y } => {
+                let xdg = toplevels.first().ok_or("no window")?;
+                xdg.set_window_geometry(*x, *y, 20, 20);
+                windows.first().ok_or("no window")?.commit();
+            }
+            Step::RepaintPopup => {
+                let (surface, ..) = popups.last().ok_or("no mapped popup")?;
+                surface.damage(0, 0, 50, 50);
+                surface.commit();
+            }
+            Step::RepositionPopup { x } => {
+                let (surface, xdg, popup, index) = popups.last().ok_or("no mapped popup")?;
+                let index = *index;
+                let positioner = wm_base.create_positioner(&qh, ());
+                positioner.set_size(50, 50);
+                positioner.set_anchor_rect(*x, 0, 10, 10);
+                client.window_serials[index] = None;
+                popup.reposition(&positioner, 1);
+                let serial = wait_for(&mut queue, &mut client, "a popup configure", |client| {
+                    client.window_serials[index]
+                })?;
+                xdg.ack_configure(serial);
+                surface.commit();
+            }
+            Step::SetLayerMargin { index, top } => {
+                let (surface, layer, _) = layers.get(*index).ok_or("no such layer surface")?;
+                layer.set_margin(*top, 0, 0, 0);
+                surface.commit();
+            }
+            Step::ConfineWindow { index } => {
+                let constraints = client
+                    .constraints
+                    .clone()
+                    .ok_or("no zwp_pointer_constraints_v1")?;
+                let surface = windows.get(*index).ok_or("no such window")?;
+                let pointer = client.pointer.clone().ok_or("no wl_pointer")?;
+                constraints.confine_pointer(
+                    surface,
+                    &pointer,
+                    None,
+                    zwp_pointer_constraints_v1::Lifetime::Persistent,
+                    &qh,
+                    (),
+                );
+            }
+            Step::MapPassthroughPopup { color } => {
+                outcome = map_popup(
+                    &mut queue,
+                    &mut client,
+                    &qh,
+                    &compositor,
+                    &shm,
+                    &wm_base,
+                    &seat,
+                    &layers,
+                    &toplevels,
+                    &mut popups,
+                    &mut popup_surfaces,
+                    &mut frames,
+                    PopupParent::Window,
+                    *color,
+                    None,
+                    PopupLayout {
+                        takes_input: false,
+                        ..PopupLayout::plain()
+                    },
+                )?;
+            }
+            Step::ReportButtons => {
+                outcome = Ack::Buttons(
+                    client
+                        .buttons
+                        .iter()
+                        .map(|(surface, motions)| {
+                            let surface = surface.as_ref().map_or(Focused::Other, |surface| {
+                                named(surface, &layers, &windows, &popup_surfaces)
+                            });
+                            (surface, *motions)
+                        })
+                        .collect(),
+                );
             }
             Step::ReportLayerCloses => outcome = Ack::LayerCloses(client.layer_closes.clone()),
             Step::ReportPointerMotions => {
@@ -1557,6 +1879,11 @@ impl Fixture {
         self.state
             .pointer_button(scoot_ipc::PointerButton::Left, false);
         self.settle();
+    }
+
+    /// Where the core says the `index`th window goes.
+    fn window_at(&self, index: usize) -> Rect {
+        self.state.world.arrange().placements[index].rect
     }
 
     /// Where the core says the first window goes.

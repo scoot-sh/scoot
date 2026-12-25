@@ -67,6 +67,7 @@ use crate::compositor::test_support::{Harness, test_renderer};
 
 mod apply;
 mod columns;
+mod commit;
 mod dispatch;
 mod edge;
 mod flush;

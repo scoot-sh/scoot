@@ -45,11 +45,10 @@
 //!
 //! - **The pointer.** A dialog appears where the user just clicked, and
 //!   `wl_pointer.button` goes to the surface the pointer last *entered*, not
-//!   the one under it. [`State::refresh_floating_cover`] re-derives pointer
-//!   focus whenever what floats on screen changed, as
-//!   `fullscreen.rs`'s `refresh_fullscreen_cover` does for fullscreen.
+//!   the one under it. [`State::refresh_pointer_focus`] re-derives pointer
+//!   focus on every `apply()` and after the dialog's first buffer.
 
-use scoot_core::{Arrangement, Event, WindowId};
+use scoot_core::{Event, WindowId};
 use smithay::desktop::Window;
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::dialog::{ToplevelDialogHint, XdgDialogHandler};
@@ -132,36 +131,5 @@ impl State {
             };
             Some(rules.decide(&signals))
         })
-    }
-
-    /// Whether what floats on screen changed since the last `apply()`: a
-    /// floating window appearing, going, moving, resizing or being raised.
-    /// Folds every visible floating placement's id and rect, in stacking
-    /// order, into one number -- allocation-free, and a single pass over a
-    /// list `apply()` already walks.
-    pub(super) fn refresh_floating_cover(&mut self, arrangement: &Arrangement) -> bool {
-        let mut cover: u64 = 0;
-        for placement in arrangement
-            .placements
-            .iter()
-            .filter(|p| p.floating && p.visible)
-        {
-            let rect = placement.rect;
-            for word in [
-                placement.id.0,
-                placement.output.0,
-                u64::from(rect.x as u32),
-                u64::from(rect.y as u32),
-                u64::from(rect.w as u32),
-                u64::from(rect.h as u32),
-            ] {
-                // FNV-1a-style mixing, word at a time: order-sensitive, so a
-                // raise changes it, and cheap.
-                cover = (cover ^ word).wrapping_mul(0x0000_0100_0000_01B3);
-            }
-        }
-        let changed = cover != self.floating_cover;
-        self.floating_cover = cover;
-        changed
     }
 }

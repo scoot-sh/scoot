@@ -103,6 +103,8 @@ impl State {
         }
         self.announce_activity();
         self.note_pointer_activity();
+        // A pinch is about what is under the pointer now.
+        self.send_held_back_position();
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
@@ -170,6 +172,7 @@ impl State {
         }
         self.announce_activity();
         self.note_pointer_activity();
+        self.send_held_back_position();
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };

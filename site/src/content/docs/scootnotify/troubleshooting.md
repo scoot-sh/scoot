@@ -99,8 +99,8 @@ default). `transient` cards and cards a rule keeps out with
 > **Symptom:** a card never expires.
 
 Usually correct: critical cards never expire unless the sender passed a
-positive timeout, and `expire_timeout = 0` means never. The pointer on
-the stack pauses every card's clock, and so does input idling
+positive timeout, and `expire_timeout = 0` means never. A pointer you have
+moved onto the stack pauses every card's clock, and so does input idling
 (`pause_when_idle_secs`). The configured timeouts apply only to
 `expire_timeout = -1`. Check the sender's urgency and timeout before the
 config:

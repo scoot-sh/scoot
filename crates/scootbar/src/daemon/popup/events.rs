@@ -119,7 +119,9 @@ impl State {
                 open.pointer = (*surface_x, *surface_y);
                 // The bar's pointer is elsewhere: no hover, nothing armed.
                 self.input.leave();
-                self.popup_motion();
+                // No hover yet: the hovered row is the keyboard's selection
+                // too, and a popup that appears under a resting pointer
+                // must not choose the row under it.
                 true
             }
             wl_pointer::Event::Leave { surface, .. } => {
@@ -146,6 +148,8 @@ impl State {
                 ..
             } => {
                 if *button == BTN_LEFT {
+                    // A press with no motion before it still takes the row
+                    // under it: `Interaction::press` hovers what it presses.
                     self.popup_button(*state == wl_pointer::ButtonState::Pressed);
                 }
                 true

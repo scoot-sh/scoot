@@ -346,6 +346,8 @@ impl WlrLayerShellHandler for State {
         // most likely to have held the keyboard.
         self.refresh_keyboard_focus();
         self.request_render();
+        // Whatever it covered may now be under the pointer.
+        self.pointer_stale = true;
     }
 }
 

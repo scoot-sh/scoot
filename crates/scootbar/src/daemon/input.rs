@@ -14,6 +14,11 @@
 //! touch, and the keyboard only for a popup that grabbed, for as long as it
 //! is open (`daemon::popup`), so it never disturbs focus otherwise.
 //!
+//! **Hover follows motion.** An `enter` says where a press or a scroll
+//! lands; the tint and the tooltip wait for a `motion`, so a bar (or a
+//! popup) that appears under a resting pointer chooses nothing by itself.
+//! scoot sends a `motion` behind the `enter` of a move the user made.
+//!
 //! **Events cost almost nothing.** A motion stores two numbers; hover is
 //! worked out once per turn of the loop, when the output's scene is asked
 //! what to draw (`daemon::draw`), so a thousand motions a second are a

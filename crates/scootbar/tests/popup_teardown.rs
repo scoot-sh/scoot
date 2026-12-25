@@ -287,7 +287,10 @@ impl Rig {
             .wait_for(&mut self.bar.0, "the bar to take the pointer", |session| {
                 session.bar_stderr().contains(".get_pointer(").then_some(())
             });
+        // Twice, as a mouse moving on would: sway sends a surface the jump
+        // lands on an `enter` alone, and hover starts with a `motion`.
         pointer.move_to(shot.width / 2, HEIGHT / 2);
+        pointer.move_to(shot.width / 2 + 1, HEIGHT / 2);
         self.pointer = Some(pointer);
     }
 

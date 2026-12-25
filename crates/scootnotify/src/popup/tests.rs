@@ -225,7 +225,7 @@ fn hit_tests_buttons_before_bodies() {
         sheets: Vec::new(),
         relabel_ms: None,
     };
-    app.pointer_in = true;
+    (app.pointer_over, app.pointer_in) = (true, true);
     (app.pointer_x, app.pointer_y) = (20, 70);
     assert_eq!(app.hit(), Some(Hit::Card(7, Some(Part::Button(0)))));
     (app.pointer_x, app.pointer_y) = (340, 20);
@@ -238,7 +238,7 @@ fn hit_tests_buttons_before_bodies() {
     // In the gap below the card: nothing (it clicks through).
     (app.pointer_x, app.pointer_y) = (200, 150);
     assert_eq!(app.hit(), None);
-    app.pointer_in = false;
+    (app.pointer_over, app.pointer_in) = (false, false);
     (app.pointer_x, app.pointer_y) = (20, 70);
     assert_eq!(app.hit(), None);
 }
@@ -670,7 +670,7 @@ fn a_card_in_motion_is_hit_where_it_is_seen() {
     app.motion.settle(t0 + std::time::Duration::from_secs(5));
     app.motion.retarget(&before, &after, Instant::now());
     app.stack = after.clone();
-    app.pointer_in = true;
+    (app.pointer_over, app.pointer_in) = (true, true);
     // Card 1 is still drawn where it was (below its target); the point
     // the layout has it at is empty gap or the closing ghost, not it.
     let seen_y = i64::from(before.cards[1].rect.y);
@@ -930,7 +930,7 @@ fn app_with(actions: &[(&str, &str)]) -> App {
     let notes = [note];
     let live: Vec<&Notification> = notes.iter().collect();
     app.stack = layout::layout(&live, &app.config, &make_text(), 13.0, 2_000);
-    app.pointer_in = true;
+    (app.pointer_over, app.pointer_in) = (true, true);
     app
 }
 
@@ -1639,4 +1639,40 @@ fn a_shown_stack_asks_for_a_relabel_once_its_label_minute_comes() {
         !app.stack_state().asks(true, 90_000).relabel_due,
         "a stack with no surface asked to relabel"
     );
+}
+
+/// A card that appears under a resting pointer is entered, not pointed at:
+/// nothing pauses and nothing lights until the pointer moves. A press there
+/// still lands on what is under it.
+#[test]
+fn an_entered_stack_is_not_hovered_until_the_pointer_moves() {
+    let mut app = app_with(&[]);
+    (app.pointer_over, app.pointer_in) = (false, false);
+    let (x, y) = body_point(&app);
+    let hovered = |app: &App| {
+        app.pending
+            .iter()
+            .any(|event| matches!(event, Event::Hover(true)))
+    };
+
+    app.pointer_enter(true, x as f64, y as f64);
+    assert!(!hovered(&app), "the clocks keep running");
+    assert_eq!(app.hover, None, "nothing lights");
+
+    app.pointer_pressed(BTN_LEFT, 3, 0);
+    assert_eq!(
+        app.press.as_ref().map(|press| press.id),
+        Some(1),
+        "the press lands on the card"
+    );
+    app.pointer_released(BTN_LEFT, 0);
+    assert!(!hovered(&app), "a press is not a move either");
+
+    app.pointer_motion(x as f64, y as f64, 0);
+    assert!(hovered(&app), "a move is");
+    assert_eq!(app.hover, Some(Hit::Card(1, None)));
+
+    app.pointer_left();
+    app.pointer_enter(true, x as f64, y as f64);
+    assert_eq!(app.hover, None, "leaving ends it until the next move");
 }

@@ -308,7 +308,22 @@ pub struct App {
     named_output_warned: bool,
     button_serial: Option<u32>,
     token_done: Option<String>,
+    /// The pointer is on the stack: where a press lands.
+    pointer_over: bool,
+    /// The pointer has moved on the stack since it came: hovering, which
+    /// lights what is under it, pauses the clocks and fans a deck. An
+    /// `enter` alone is not that: a card that appears under a resting
+    /// pointer was not pointed at, and must still expire.
     pointer_in: bool,
+    /// The pointer's distance from the edge the stack is anchored to, in
+    /// logical pixels, as of its last enter or motion: what stays true
+    /// while the surface grows.
+    pointer_depth: i64,
+    /// The height the surface keeps while hovered (`0` otherwise): the
+    /// tallest it has been since. A stack that shrinks, or whose cards are
+    /// still sliding, must not leave the pointer: the compositor would take
+    /// the surface for left, and the clocks would run again.
+    held: u32,
     /// Whether the last `Hover` event said inside: the pointer or a touch
     /// is on the stack, which pauses every card's clock.
     hover_inside: bool,
@@ -599,7 +614,10 @@ impl App {
             named_output_warned: false,
             button_serial: None,
             token_done: None,
+            pointer_over: false,
             pointer_in: false,
+            pointer_depth: 0,
+            held: 0,
             hover_inside: false,
             press: None,
             fanned: false,
@@ -937,6 +955,7 @@ impl App {
         self.presented.clear();
         // The hover died with the surface: the daemon resumes the cards
         // (their pause was the pointer's, which is gone with the pixels).
+        self.pointer_over = false;
         self.set_pointer_in(false);
         self.hover = None;
         // No card can be hovered on a surface that is gone, so its row
@@ -966,16 +985,15 @@ impl App {
     /// not where the layout will put it: the pointer is mapped back through
     /// the card's pose first.
     fn hit(&self) -> Hover {
-        if !self.pointer_in && !self.touch_down {
+        if !self.pointer_over && !self.touch_down {
             return None;
         }
         let moving = self.motion.active();
         let now = moving.then(Instant::now);
-        let shift = if moving {
-            self.motion.shift(self.surface_height(), self.stack.height)
-        } else {
-            0
-        };
+        // How far a bottom-anchored surface taller than its layout draws
+        // everything below its layout place, in motion or held.
+        let shift = self.motion.shift(self.surface_height(), self.stack.height);
+        let at_rest = self.pointer_y.saturating_sub(i64::from(shift));
         let dragged = self
             .press
             .as_ref()
@@ -987,7 +1005,7 @@ impl App {
                     self.motion
                         .unproject(card, self.pointer_x, self.pointer_y, shift, now)
                 }
-                None => (self.pointer_x, self.pointer_y),
+                None => (self.pointer_x, at_rest),
             };
             // A dragged card is drawn where the finger put it: map the
             // pointer back through the same offset before hit-testing.
@@ -1010,12 +1028,17 @@ impl App {
         // The pill does not move with the cards: hit where the layout puts
         // it, and only while nothing is in motion.
         let pill = self.stack.pill.as_ref().filter(|_| !moving)?;
-        inside(pill.rect, self.pointer_x, self.pointer_y).then_some(Hit::Pill)
+        inside(pill.rect, self.pointer_x, at_rest).then_some(Hit::Pill)
     }
 
     /// Recomputes the hover from the pointer: the hover fills redraw.
+    /// Nothing is hovered until the pointer has moved (or a finger is down).
     fn rehover(&mut self) {
-        let hit = self.hit();
+        let hit = if self.pointer_in || self.touch_down {
+            self.hit()
+        } else {
+            None
+        };
         if hit != self.hover {
             self.hover = hit;
             self.dirty = true;
@@ -1031,7 +1054,19 @@ impl App {
             return;
         }
         self.pointer_in = inside;
+        self.held = if inside { self.surface_height() } else { 0 };
         self.refresh_inside();
+    }
+
+    /// Records where the pointer is, and how far that is from the anchored
+    /// edge (see `pointer_depth`).
+    fn pointer_at(&mut self, x: f64, y: f64) {
+        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        self.pointer_depth = if self.motion.bottom() {
+            i64::from(self.surface_height()).saturating_sub(self.pointer_y)
+        } else {
+            self.pointer_y
+        };
     }
 
     /// A touch went down or came up: it counts as inside like the pointer
@@ -1216,22 +1251,25 @@ impl App {
         if !self.touch_down {
             self.cancel_press();
         }
+        self.pointer_over = false;
         self.set_pointer_in(false);
         self.rehover();
+        // The height held for the pointer goes.
+        self.sync_content_size();
     }
 
     /// The pointer entered the stack (or another surface): record where,
-    /// and whether it is ours.
+    /// and whether it is ours. Not hovering yet (see `pointer_in`).
     fn pointer_enter(&mut self, ours: bool, x: f64, y: f64) {
-        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
-        self.set_pointer_in(ours);
-        self.rehover();
+        self.pointer_at(x, y);
+        self.pointer_over = ours;
     }
 
     /// The pointer moved. It drives a pointer press only: a finger's drag
     /// is not the mouse's to move.
     fn pointer_motion(&mut self, x: f64, y: f64, time: u32) {
-        (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        self.pointer_at(x, y);
+        self.set_pointer_in(self.pointer_over);
         if !self.press.as_ref().is_some_and(|press| press.touch) {
             self.press_moved(x, time);
         }
@@ -1448,13 +1486,23 @@ impl App {
         }
         Some(Size {
             width: self.stack.width,
-            height: self.stack.height.max(self.motion.hold()).max(1),
+            height: self
+                .stack
+                .height
+                .max(self.motion.hold())
+                .max(self.held)
+                .max(1),
         })
     }
 
     /// Follows [`wanted_size`](Self::wanted_size), redrawing when it moved.
     fn sync_content_size(&mut self) {
         let wanted = self.wanted_size();
+        if let Some(size) = wanted
+            && self.pointer_in
+        {
+            self.held = size.height;
+        }
         if wanted != self.content_size {
             self.content_size = wanted;
             self.dirty = true;
@@ -1573,14 +1621,13 @@ impl App {
             // The layout is logical pixels at every scale and the buffer is
             // the logical size times the scale: the paint maps one to the
             // other (`dev`), so the viewport shows it one to one.
-            // A surface still taller than its layout (the compositor has
-            // not yet honored the shrink) paints through the same path, so
-            // a bottom-anchored stack stays where it sits. The comparison
-            // is in logical pixels: the buffer's height is not the layout's.
+            // A surface taller than its layout (held while hovered, or the
+            // compositor has not yet honored a shrink) paints through the
+            // same path, so a bottom-anchored stack stays where it sits. The
+            // comparison is in logical pixels: the buffer's height is not the
+            // layout's.
             let close_always = self.touch_capable;
-            if self.motion.active()
-                || (self.motion.enabled() && frame.size.height != self.stack.height)
-            {
+            if self.motion.active() || frame.size.height != self.stack.height {
                 // Cards in flight composite from their layers; a layer
                 // repaints only when its card's hover changed.
                 let (config, look, urgencies, icons, shadow) = (
@@ -1719,16 +1766,25 @@ impl App {
             return;
         };
         let radius = self.look.card_radius(self.config.radius);
+        let height = self.surface_height();
+        let width = self.stack.width;
+        let shift = self.motion.shift(height, self.stack.height);
+        // The pixel under a hovering pointer, wherever the cards are: in a
+        // gap one is sliding across, or past the end of a stack that has
+        // just shrunk. It takes input until the pointer moves off it, so the
+        // stack stays hovered until the user leaves it.
+        let pointer = self.pointer_in.then(|| {
+            let y = if self.motion.bottom() {
+                i64::from(height).saturating_sub(self.pointer_depth)
+            } else {
+                self.pointer_depth
+            };
+            (self.pointer_x, y)
+        });
         let rects = self.region.begin();
         if self.motion.active() {
             // Where the cards are seen, not where the layout will put
             // them; a card leaving takes no input.
-            let height = self
-                .content_size
-                .or(self.configured_size)
-                .map_or(self.stack.height, |size| size.height);
-            let width = self.stack.width;
-            let shift = self.motion.shift(height, self.stack.height);
             let now = Instant::now();
             for card in &self.stack.cards {
                 self.motion
@@ -1742,6 +1798,13 @@ impl App {
             if let Some(pill) = &self.stack.pill {
                 region::push_shape(pill.rect, pill.rect.height / 2, rects);
             }
+            // A held surface draws them this much lower than their layout.
+            for rect in rects.iter_mut() {
+                rect.y = rect.y.saturating_add(shift);
+            }
+        }
+        if let Some((x, y)) = pointer {
+            region::push_pixel(x, y, (width, height), rects);
         }
         if !self.region.stale() {
             return;

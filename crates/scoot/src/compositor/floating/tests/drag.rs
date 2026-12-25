@@ -230,6 +230,29 @@ fn a_resize_drag_sends_a_new_size_only_once_the_last_is_answered() {
     hold(&mut fixture, SUPER, false);
 }
 
+/// A window appearing under the pointer mid-drag is not a motion of the drag:
+/// one that moved nothing would still give a resize a size to ask for.
+#[test]
+fn a_window_appearing_under_a_resize_drag_asks_for_no_size() {
+    let (mut fixture, dialog) = dialog_scene();
+    let before = fixture.placement(dialog).rect;
+    move_pointer(&mut fixture, before.right() - 3, before.bottom() - 3);
+    hold(&mut fixture, SUPER, true);
+    press(&mut fixture, PointerButton::Right);
+    fixture.done(Step::Draw { window: dialog });
+    let asked = fixture.placement(dialog).requested;
+
+    fixture.map(Spec::dialog_of(0));
+
+    assert_eq!(
+        fixture.placement(dialog).requested,
+        asked,
+        "the pointer has not moved since the drag began"
+    );
+    release(&mut fixture, PointerButton::Right);
+    hold(&mut fixture, SUPER, false);
+}
+
 #[test]
 fn without_the_modifier_a_press_on_a_floating_window_is_a_click() {
     let (mut fixture, dialog) = dialog_scene();

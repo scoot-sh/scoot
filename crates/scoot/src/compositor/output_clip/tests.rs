@@ -797,9 +797,20 @@ fn a_click_on_the_overhang_reaches_the_first_outputs_own_window() {
         Some(fixture.id(1)),
         "a click on the first output's window focused the other output's"
     );
-    fixture.click(CANVAS + 4, ROW);
+    // Held, not clicked: focusing the column scrolls it out from under the
+    // pointer, which the release then follows.
+    fixture
+        .state
+        .pointer_move(f64::from(CANVAS + 4), f64::from(ROW));
+    fixture
+        .state
+        .pointer_button(scoot_ipc::PointerButton::Left, true);
+    fixture.settle();
     assert_eq!(fixture.pointer(), Some(Entered::Window(left)));
     assert_eq!(fixture.state.focus, Some(fixture.id(left)));
+    fixture
+        .state
+        .pointer_button(scoot_ipc::PointerButton::Left, false);
 }
 
 #[test]

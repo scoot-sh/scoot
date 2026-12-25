@@ -717,7 +717,9 @@ most 32): a module action moves that many places, and an `exec` command
 runs once.
 
 **Hover.** A module with a binding is drawn in the `hover` color while
-the pointer is over it; one with no binding is not tinted. The workspaces
+the pointer is over it; one with no binding is not tinted. Hover starts when
+the pointer moves: a bar or popup that appears under a pointer that is not
+moving tints nothing and picks no row, and a click there still works. The workspaces
 module tints its active pill. Unset, `hover` follows a custom `accent`;
 setting it pins the tint.
 
@@ -779,8 +781,8 @@ popups too (see their sections).
 
 ## Tooltips
 
-A module's tooltip is shown in a small panel under the module after the
-pointer has rested on it for `bar.tooltip-delay` milliseconds, and gone
+A module's tooltip is shown in a small panel under the module after you move
+the pointer onto it and rest for `bar.tooltip-delay` milliseconds, and gone
 when the pointer leaves. A build without the `popup` Cargo feature has no
 tooltips and refuses the key.
 

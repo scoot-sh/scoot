@@ -90,6 +90,13 @@ impl Hover {
         matches!(self.state, State::Shown(_))
     }
 
+    /// Whether `key`'s tooltip is dismissed until the pointer leaves it: a
+    /// caller that reports no module for a pointer that has not moved still
+    /// has to report this one, or the dismissal is forgotten.
+    pub fn holds_off(&self, key: Key) -> bool {
+        self.state == State::Dismissed(key)
+    }
+
     /// Forgets everything and takes a new delay (a reload).
     pub fn reset(&mut self, delay: Duration) {
         *self = Self::new(delay);

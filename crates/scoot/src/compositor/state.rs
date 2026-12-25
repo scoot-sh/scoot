@@ -242,17 +242,35 @@ pub struct State {
     /// if focus moved since the window was refused (`xwayland/focus.rs`),
     /// because the user has since done something that decided focus.
     pub(super) focus_generation: u64,
-    /// Which window covered each output, by output index, as of the last
-    /// `apply()` -- `World::fullscreen_on` for every output, remembered only
-    /// so `apply()` can tell when it changed (see
-    /// `State::refresh_fullscreen_cover`). Updated in place, so it allocates
-    /// only when an output is added.
-    pub(super) fullscreen_covers: Vec<Option<WindowId>>,
-    /// A fingerprint of every visible floating window's id, stacking order
-    /// and rect as of the last `apply()`, so `apply()` can tell when what
-    /// floats under the pointer may have changed (see
-    /// `State::refresh_floating_cover`). A number, not a list: allocation-free.
-    pub(super) floating_cover: u64,
+    /// The hit the last delivered pointer motion carried: the surface and its
+    /// origin, or `None` for bare desktop. Smithay keeps no readable origin,
+    /// and `State::refresh_pointer_focus` needs one to tell a window that
+    /// moved under the pointer from one that did not.
+    pub(super) pointer_under: Option<(PointerFocus, Point<f64, Logical>)>,
+    /// The surface under the pointer moved without the pointer, and its client
+    /// has not been told the new position (see
+    /// `State::refresh_pointer_focus`). Cleared by any delivered motion.
+    pub(super) pointer_position_behind: bool,
+    /// The surface the pointer is on has been sent a `motion` since its
+    /// `enter`: the user is over it, so when it moves under a still pointer
+    /// it is told at once. One that came to the pointer is not (see
+    /// `State::refresh_pointer_focus`).
+    pub(super) pointer_hovered: bool,
+    /// Roots of the surface trees committed since the last check of the
+    /// pointer focus, one entry each; capacity is kept from dispatch to
+    /// dispatch.
+    pub(super) pointer_committed: Vec<WlSurface>,
+    /// How many times the check above re-ran the hit test, for the test that
+    /// a repaint does not.
+    #[cfg(test)]
+    pub(crate) pointer_rechecks: u32,
+    /// A button press is between choosing its window and reaching the client,
+    /// when `State::refresh_pointer_focus` must not move the pointer off it.
+    pub(super) delivering_press: bool,
+    /// A surface was destroyed, or something else no commit says, since the
+    /// pointer focus was last checked against the screen (see
+    /// `State::flush_stale_pointer_focus`).
+    pub(super) pointer_stale: bool,
     /// Toplevels created but not yet committed: the ones whose first commit
     /// is still to decide whether they float (see `floating.rs`). Almost
     /// always empty -- a client creates a toplevel and commits it in the same
@@ -1520,8 +1538,14 @@ impl State {
             decoration_bound: HashSet::new(),
             focus: None,
             focus_generation: 0,
-            fullscreen_covers: Vec::new(),
-            floating_cover: 0,
+            pointer_under: None,
+            pointer_stale: false,
+            pointer_position_behind: false,
+            pointer_hovered: false,
+            pointer_committed: Vec::new(),
+            #[cfg(test)]
+            pointer_rechecks: 0,
+            delivering_press: false,
             awaiting_map: Vec::new(),
             pending_window_commits: Vec::new(),
             #[cfg(test)]
@@ -1792,6 +1816,9 @@ impl State {
                     // recomputes showed it, just without the N-1 redundant
                     // ones in between.
                     state.flush_window_commits();
+                    // After the recomputes above, which the hit test reads: what these
+                    // requests mapped, unmapped or moved may now be under the pointer.
+                    state.flush_stale_pointer_focus();
                     // Flush replies (e.g. the initial registry globals) now rather than in
                     // `post_dispatch`: a client with no surface yet, like `wayland-info`, has
                     // nothing else to prompt a flush before its next read. Free when nothing

@@ -210,44 +210,6 @@ impl State {
         fullscreen_surface_in(&self.world, &self.windows, output)
     }
 
-    /// Re-derives pointer focus when what covers any output changed since
-    /// the last `apply()`.
-    ///
-    /// `wl_pointer.button` goes to whatever surface the pointer last
-    /// *entered*, not whatever is under it now (see
-    /// `State::refresh_pointer_focus`, which the lock transitions call for
-    /// the same reason). Entering fullscreen under a pointer resting on the
-    /// bar, or on a window the fullscreen one now covers, would otherwise
-    /// send the next click to a surface that is no longer drawn -- until
-    /// the mouse happened to move. Leaving is the mirror image.
-    ///
-    /// Called from every `apply()`; costs one `fullscreen_on` per output and
-    /// no allocation. Reports whether anything changed, which is nearly never:
-    /// `apply()` then synthesizes the motion (once, whichever of this and
-    /// `refresh_floating_cover` saw the change).
-    pub(super) fn refresh_fullscreen_cover(&mut self) -> bool {
-        let count = self.outputs.len();
-        // A slot only counts as changed when what covers it did: an output
-        // appearing with nothing on it, which is every output at startup,
-        // must not synthesize a pointer motion nothing asked for. An output
-        // that went away while covered did change what is on screen.
-        let mut changed = self
-            .fullscreen_covers
-            .get(count..)
-            .is_some_and(|gone| gone.iter().any(Option::is_some));
-        self.fullscreen_covers.resize(count, None);
-        for (index, (id, _)) in self.outputs.iter_with_ids().enumerate() {
-            let cover = self.world.fullscreen_on(id);
-            if let Some(slot) = self.fullscreen_covers.get_mut(index)
-                && *slot != cover
-            {
-                *slot = cover;
-                changed = true;
-            }
-        }
-        changed
-    }
-
     /// `xdg_toplevel.set_fullscreen` (`fullscreen: true`, with the client's
     /// optional output hint) or `unset_fullscreen` (`false`).
     ///

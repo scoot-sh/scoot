@@ -98,3 +98,108 @@ fn one_click_on_lock_runs_the_lock_command_through_its_shell() {
     let log = session.bar_stderr();
     assert!(!log.contains("error"), "{log}");
 }
+
+/// A menu that appears under a resting pointer (`invoke` opens one from a
+/// key) lights no row, so its selection is not whatever landed under the
+/// mouse. A press still takes the row pressed.
+#[test]
+fn a_menu_opened_under_a_resting_pointer_lights_no_row() {
+    let Some(session) = Session::scoot(&common::scootbar_bin(), "power-rest", 1, "") else {
+        return;
+    };
+    let locked = session.runtime_dir().join("locked");
+    let file = session.runtime_dir().join("bar.toml");
+    fs::write(
+        &file,
+        format!(
+            "[bar]\nheight = {HEIGHT}\nfont-size = 20\ntooltip-delay = 0\n\
+             [colors]\nbackground = \"{BAR}\"\nforeground = \"{FG}\"\n\
+             [power]\non-click = \"popup\"\nrows = [\"lock\", \"logout\"]\n\
+             lock-command = [\"/bin/sh\", \"-c\", \"echo ran >> '{}'\"]\n",
+            locked.display(),
+        ),
+    )
+    .unwrap();
+    let args = ["--config", file.to_str().unwrap(), "--center", "power"];
+    let mut bar = Reaper(session.bar_with_env(&args, &[]));
+    session.wait_for(&mut bar.0, "the power button shown", |session| {
+        let shot = session.scoot_screenshot(1);
+        (0..shot.width)
+            .any(|x| shot.at(x, BUTTON.1) == rgb(FG))
+            .then_some(())
+    });
+    let point = |(x, y): (u32, u32)| {
+        let reply = session.scoot_ipc(&format!(r#"{{"type":"pointer_move","x":{x},"y":{y}}}"#));
+        assert_eq!(reply["type"], "ok", "{reply}");
+    };
+    let toggle = || {
+        let output = session
+            .scootbar()
+            .args(["msg", "invoke", "power", "popup"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    // The menu's first row, once its entrance is over: a "nothing changes"
+    // wait, so a settled frame is read.
+    let row = |session: &Session, bar: &mut Reaper| {
+        session.wait_for(&mut bar.0, "the menu open", |session| {
+            (session.scoot_screenshot(1).at(BUTTON.0, HEIGHT + 2) == rgb(BAR)).then_some(())
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let shot = session.scoot_screenshot(1);
+        (FIRST_ROW.0 - 40..FIRST_ROW.0 + 40)
+            .flat_map(|x| (FIRST_ROW.1 - 6..FIRST_ROW.1 + 6).map(move |y| (x, y)))
+            .map(|(x, y)| shot.at(x, y))
+            .collect::<Vec<_>>()
+    };
+
+    point((200, 600));
+    toggle();
+    let unlit = row(&session, &mut bar);
+    toggle();
+    session.wait_for(&mut bar.0, "the menu closed", |session| {
+        (session.scoot_screenshot(1).at(BUTTON.0, HEIGHT + 2) != rgb(BAR)).then_some(())
+    });
+
+    point(FIRST_ROW);
+    toggle();
+    assert_eq!(row(&session, &mut bar), unlit, "a row lit by no motion");
+
+    // The first pixel of `unlit`, once it is something else.
+    let lit = |what: &str, bar: &mut Reaper| {
+        session.wait_for(&mut bar.0, what, |session| {
+            let shot = session.scoot_screenshot(1);
+            (shot.at(FIRST_ROW.0 - 40, FIRST_ROW.1 - 6) != unlit[0]).then_some(())
+        });
+    };
+    point((FIRST_ROW.0 + 1, FIRST_ROW.1));
+    lit("the row lit once moved", &mut bar);
+    assert!(!locked.exists(), "nothing ran");
+    toggle();
+    session.wait_for(&mut bar.0, "the menu closed again", |session| {
+        (session.scoot_screenshot(1).at(BUTTON.0, HEIGHT + 2) != rgb(BAR)).then_some(())
+    });
+
+    // A press with no motion before it takes the row under it: drawn pressed
+    // while held, run on release.
+    point(FIRST_ROW);
+    toggle();
+    assert_eq!(row(&session, &mut bar), unlit, "a row lit by no motion");
+    let button = |pressed: bool| {
+        let reply = session.scoot_ipc(&format!(
+            r#"{{"type":"pointer_button","button":"left","pressed":{pressed}}}"#
+        ));
+        assert_eq!(reply["type"], "ok", "{reply}");
+    };
+    button(true);
+    lit("the row drawn pressed", &mut bar);
+    button(false);
+    session.wait_for(&mut bar.0, "the lock command run", |_| {
+        fs::read_to_string(&locked)
+            .ok()
+            .filter(|ran| !ran.is_empty())
+    });
+    let log = session.bar_stderr();
+    assert!(!log.contains("error"), "{log}");
+}

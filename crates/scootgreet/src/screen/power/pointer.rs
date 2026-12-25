@@ -110,7 +110,10 @@ impl Power {
                     self.ask_if_stale(now);
                     self.hover();
                 }
-                self.moved()
+                // Not a move: a list opened by the keyboard under a resting
+                // pointer keeps the row the keyboard chose until the pointer
+                // moves. A press there still takes the row pressed.
+                None
             }
             wl_pointer::Event::Leave { .. } => {
                 if self.pointer.over == Over::Row {
