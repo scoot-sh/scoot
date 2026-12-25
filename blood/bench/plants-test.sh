@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Whether bench/plants tells each end of a planted bug from the others: once it said
+# "does not compile" where no test was found. A workspace of small packages, the
+# real `blood`, which must be on PATH. About a minute.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/blood"/{bench/planted,maths,user,quiet,bare} "$dir/room"
+cp "$here/plants" "$dir/blood/bench/"
+cd "$dir/blood"
+echo 'Workspace { members: ["maths", "user", "quiet", "bare"] }' >workspace.blood
+uses=', deps: [Dep { name: "maths", source: .Path { path: "../maths" } }]'
+echo 'Package { name: "maths" }' >maths/package.blood
+echo "Package { name: \"user\"$uses }" >user/package.blood
+echo "Package { name: \"quiet\"$uses }" >quiet/package.blood
+echo 'Package { name: "bare" }' >bare/package.blood
+cat >maths/maths.blood <<'END'
+namespace maths
+
+pub fn two() -> u64 { 2 }
+pub fn three() -> u64 { 3 }
+pub fn four() -> u64 { 4 }
+pub fn five() -> u64 { 5 }
+pub fn steps(n: u64) -> u64 {
+    let (i, s) = (0u64, 0u64)
+    while i < n { i += 1; s += 2 }
+    s
+}
+END
+printf 'namespace maths\n\ntest "two is two" { assert two() == 2 }\ntest "steps end" { assert steps(3) == 6 }\ntest "five is some" { assert five() > 0 }\n' >maths/maths_tests.blood
+printf 'namespace user\n\ntest "three from afar" { assert maths.three() == 3 }\n' >user/user_tests.blood
+printf 'namespace quiet\n\npub fn six() -> u64 { maths.two() + maths.four() }\n' >quiet/quiet.blood
+printf 'namespace bare\n\npub fn one() -> u64 { 1 }\n' >bare/bare.blood
+blood pkg lock --offline >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
+plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
+{
+    plant maths/maths.blood caught 'fn two() -> u64 { 2 }' 'fn two() -> u64 { 9 }'
+    plant maths/maths.blood far 'fn three() -> u64 { 3 }' 'fn three() -> u64 { 9 }'
+    plant maths/maths.blood unreached 'fn four() -> u64 { 4 }' 'fn four() -> u64 { 9 }'
+    plant maths/maths.blood lives 'fn five() -> u64 { 5 }' 'fn five() -> u64 { 6 }'
+    plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }'
+    plant maths/maths.blood hangs 'i += 1; s += 2' 's += 0'
+    plant maths/maths.blood nowhere 'fn seven()' 'fn eight()'
+    plant maths/maths.blood often ' -> u64' ' -> u32'
+    plant quiet/quiet.blood quiet 'maths.two() + maths.four()' 'maths.two()'
+    plant bare/bare.blood bare 'fn one() -> u64 { 1 }' 'fn one() -> u64 { 2 }'
+    plant bare/bare.blood barewrong 'fn one() -> u64 { 1 }' 'fn one() -> u64 { "1" }'
+} >bench/planted/all.txt
+
+bad=0
+# says TITLE WANTED: that the bug of this title ended so.
+says() {
+    if grep -qF "($1): $2" "$dir/out"; then echo "ok: $1: $2"; else
+        bad=1
+        echo "FAILED: $1: not $2, but: $(grep -F "($1)" "$dir/out" | head -1)"
+    fi
+}
+for how in "" --alone --own; do
+    echo "== plants $how"
+    status=0
+    # shellcheck disable=SC2086 # No word, or one.
+    ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 >"$dir/out" 2>&1 || status=$?
+    [ $status -eq 1 ] || { bad=1; echo "FAILED: exit $status"; cat "$dir/out"; }
+    says caught "caught by maths.two is two"
+    if [ "$how" = --own ]; then says far LIVED; else says far "caught by user.three from afar"; fi
+    says unreached "LIVED"
+    says lives "LIVED"
+    says wrong "does not compile"
+    says hangs "timed out: maths.steps end"
+    says nowhere "does not fit: its text is there 0 times"
+    says often "does not fit: its text is there 5 times"
+    says quiet "LIVED: no test reaches it"
+    says bare "LIVED: no test reaches it"
+done
+# A store of the sources that do not pass says nothing of a bug.
+sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
+status=0
+ROOM=$dir/room bench/plants --only caught --memory "" --seconds 3 >"$dir/out" 2>&1 || status=$?
+[ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
+says caught "NOT RUN: without a bug"
+exit $bad
