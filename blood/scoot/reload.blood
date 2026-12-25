@@ -217,7 +217,7 @@ priv fn Server.take_autostart(mut s: Server, was: scoot.options.Options, mut o: 
 priv fn Server.take_binds(mut s: Server, o: scoot.options.Options, mut r: Report) needs { scoot.keys.Xkb, std.sys.Env, std.sys.Stdio } {
     let new = scoot.bind.Table.built_in() catch { scoot.bind.Refused { .. } => scoot.bind.Table.empty() }
     let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
-    new.apply(o.binds, mut skipped, mut notes)
+    new.apply(o.binds, s.tty is .Some(_), mut skipped, mut notes)
     for x in skipped { scoot.log.warn("config: [binds] ${x.bind} is skipped: ${x.reason}") }
     for x in notes { scoot.log.warn("config: ${x}") }
     if !r.did(!new.same(s.binds) || skipped != s.skipped, "binds") { return }

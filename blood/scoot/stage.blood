@@ -188,6 +188,8 @@ const LEAVES: str = "requested a VT switch away from --tty (libseat does not gua
 fn Server.leaves(mut s: Server, key: u32) -> bool needs { Machine, std.Unsafe } {
     let (control, alt) = (s.world.seat.keys.contains(29) || s.world.seat.keys.contains(97), s.world.seat.keys.contains(56) || s.world.seat.keys.contains(100))
     if !control || !alt { return false }
+    // With Shift or Super too it is another binding, or the client's.
+    if s.world.seat.keys.any({ k => k == 42 || k == 54 || k == 125 || k == 126 }) { return false }
     let .Some(vt) = scoot.monitor.terminal(key) else { return false }
     let .Some(t) = s.tty.take() else { return false }
     s.left = .Some(t.switch_to(vt))

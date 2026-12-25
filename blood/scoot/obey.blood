@@ -114,7 +114,7 @@ priv fn Server.obey(mut s: Server, from: u64, r: ipc.Request) -> ipc.Response ne
         .ReloadLook => { return s.reload_look()? }
         .Looks => { return s.looks()? }
         .Switcher => { return scoot.report.switcher(s.world, s.cycle, true) }
-        .Binds => { return s.binds.list(s.skipped) }
+        .Binds => { return s.binds.list(s.skipped, s.tty is .Some(_)) }
         // `Desk.takes` and `Server.serve` have these.
         .WaitIdle { .. } | .Subscribe(_) | .LookApply { .. } | .ReloadWaitWallpaper => {}
     }
@@ -214,3 +214,4 @@ priv fn Server.play(mut s: Server, c: scoot.keys.Chord) -> bool needs { Machine,
     for i in 0..c.n { s.lift(.Socket, c.held[c.n - 1 - i], false) }
     ours
 }
+

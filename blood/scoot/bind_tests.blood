@@ -6,10 +6,12 @@ priv fn binds(text: str) -> Vec<toml.Entry> {
 }
 
 /// The table with these on top, and why some were left out.
-priv fn read(text: str) -> (Table, Vec<ipc.SkippedBind>, Vec<str>) needs { scoot.keys.Xkb } fails { Refused } {
+priv fn read(text: str) -> (Table, Vec<ipc.SkippedBind>, Vec<str>) needs { scoot.keys.Xkb } fails { Refused } { read_on(false, text)? }
+
+priv fn read_on(screen: bool, text: str) -> (Table, Vec<ipc.SkippedBind>, Vec<str>) needs { scoot.keys.Xkb } fails { Refused } {
     let t = Table.built_in()?
     let (skipped, notes): (Vec<ipc.SkippedBind>, Vec<str>) = ([], [])
-    t.apply(binds(text), mut skipped, mut notes)
+    t.apply(binds(text), screen, mut skipped, mut notes)
     (t, skipped, notes)
 }
 
@@ -28,7 +30,7 @@ test "the config's bindings go over the built-in ones" {
     provide { scoot.keys.Xkb } {
         let (t, skipped, _) = read("\"super+Return\" = \"spawn kitty\"\n\"super+q\" = \"none\"\n\"Super+X\" = \"close\"\n\"super+h\" = \"focus-column left\"\n")?
         assert skipped.is_empty() && t.len() == 52
-        let .Binds { bindings, .. } = t.list(skipped) else { assert false; return }
+        let .Binds { bindings, .. } = t.list(skipped, false) else { assert false; return }
         assert bindings.len() == 53 && bindings[0].combo == "super+h" && bindings[0].source == "default"
         assert bindings[50].combo == "super+Return" && bindings[50].source == "config (replaces default: spawn foot)"
         assert bindings[51].combo == "super+x" && bindings[51].source == "config"
@@ -53,6 +55,23 @@ test "flags count only where they mean something" {
         assert !t.at(at).repeat && t.at(at + 1).repeat && t.at(at + 1).when_locked && !t.at(at + 2).when_locked && !t.at(at + 3).repeat
         assert t.find(8, .Scroll { toward: .Up }) == .Some(at + 3) && t.find(8, .Scroll { toward: .Down }) is .None
         assert t.remove(8, .Scroll { toward: .Up }) && t.find(8, .Scroll { toward: .Up }) is .None && !t.remove(8, .Scroll { toward: .Up })
+    }
+}
+
+test "on a screen the keys to other terminals are listed, and nobody's to take" {
+    provide { scoot.keys.Xkb } {
+        let text = "\"ctrl+alt+F2\" = \"close\"\n\"alt+control+f12\" = \"none\"\n\"ctrl+alt+shift+F2\" = \"close\"\n\"ctrl+alt+F13\" = \"close\"\n"
+        let (t, skipped, notes) = read_on(true, text)?
+        assert t.len() == 54 && notes.len() == 1 && notes[0].contains("ctrl+alt+F2:") && skipped.len() == 1 && skipped[0].reason.contains("cannot be unbound")
+        let .Binds { bindings, .. } = t.list(skipped, true) else { assert false; return }
+        let ours = bindings.filter({ r => r.source == "session (VT switch)" })
+        assert ours.len() == 12 && ours[0].combo == "ctrl+alt+F1" && ours[0].action == "change-vt 1" && ours[11].combo == "ctrl+alt+F12" && ours[11].action == "change-vt 12"
+        assert bindings.count({ r => r.combo == "ctrl+alt+F2" }) == 1
+        // Without one they are keys like any other.
+        let (u, left, _) = read_on(false, text)?
+        assert u.len() == 55 && left.len() == 1 && left[0].reason.contains("unbinds nothing")
+        let .Binds { bindings, .. } = u.list(left, false) else { assert false; return }
+        assert !bindings.any({ r => r.source.starts_with("session") }) && bindings.any({ r => r.combo == "ctrl+alt+F2" && r.action == "close" })
     }
 }
 
