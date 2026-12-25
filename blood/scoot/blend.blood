@@ -60,16 +60,32 @@ priv fn over8(s: simd<u8, 32>, d: simd<u16, 16>) -> simd<u8, 32> {
 /// Lays `src` over `dst`. Where all is clear, or solid, nothing is worked out.
 @budget(max_heap_allocs: 0)
 fn mix(src: [u8], mut dst: [u8]) {
+    // Most of a window is one color, often over one color: then what came out is
+    // kept for as long as both go on.
+    let (last, known, again) = ((0u64, 0u64), false, std.simd.u8x32.splat(0))
     let i: u64 = 0
     while i + STEP <= dst.len() {
+        // Cut to their length first, which spares a check of every load below.
+        let (a, d) = (src[i..i + STEP], dst[i..i + STEP])
         // Mostly two pixels tell that there is no need to look at the others.
-        let two = std.bytes.load_u64_le(src, i)
-        if two == 0 && std.bytes.load_u64_le(src, i + 8) | std.bytes.load_u64_le(src, i + 16) | std.bytes.load_u64_le(src, i + 24) == 0 {
+        let (two, under) = (std.bytes.load_u64_le(a, 0), std.bytes.load_u64_le(d, 0))
+        if two == 0 && std.bytes.load_u64_le(a, 8) | std.bytes.load_u64_le(a, 16) | std.bytes.load_u64_le(a, 24) == 0 {
             i += STEP
             continue
         }
-        let s = std.simd.u8x32.load(src, i)
-        if two & SOLID == SOLID && std.bytes.load_u64_le(src, i + 8) & std.bytes.load_u64_le(src, i + 16) & std.bytes.load_u64_le(src, i + 24) & SOLID == SOLID { std.simd.u8x32.store(s, mut dst, i) } else { std.simd.u8x32.store(over8(s, std.simd.u16x16.load(dst, i)), mut dst, i) }
+        let s = std.simd.u8x32.load(a, 0)
+        if two != last.0 || under != last.1 {
+            last = (two, under)
+            known = false
+        } else if (std.bytes.load_u64_le(a, 8) ^ two) | (std.bytes.load_u64_le(a, 16) ^ two) | (std.bytes.load_u64_le(a, 24) ^ two) | (std.bytes.load_u64_le(d, 8) ^ under) | (std.bytes.load_u64_le(d, 16) ^ under) | (std.bytes.load_u64_le(d, 24) ^ under) == 0 {
+            if !known { again = over8(s, std.simd.u16x16.load(d, 0)) }
+            known = true
+            std.simd.u8x32.store(again, mut dst, i)
+            i += STEP
+            continue
+        }
+        let out = if two & SOLID == SOLID && std.bytes.load_u64_le(a, 8) & std.bytes.load_u64_le(a, 16) & std.bytes.load_u64_le(a, 24) & SOLID == SOLID { s } else { over8(s, std.simd.u16x16.load(d, 0)) }
+        std.simd.u8x32.store(out, mut dst, i)
         i += STEP
     }
     while i < dst.len() {

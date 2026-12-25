@@ -178,28 +178,49 @@ test "a stretched buffer keeps its corners and mixes between them" {
     }
 }
 
+/// A wall with `n` see-through surfaces of its client over it, all from one buffer.
+priv fn pile(n: u32) -> (World, i32) needs { scoot.sys.Sys, std.os.Libc } fails { std.os.Errno } {
+    let (w, fd) = wall([0x80000000, 0x80000000], 2, 0, .Some((8, 6)))?
+    let g = Guest { c: 0 }
+    for i in 0..n {
+        let (s, sub, view) = (NEXT + 4 + i * 3, NEXT + 5 + i * 3, NEXT + 6 + i * 3)
+        scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+        scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, NEXT)
+        scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, view, s)
+        scoot.ask.wp_viewport_set_destination(mut g.out, view, 8, 6)
+        scoot.ask.wl_surface_attach(mut g.out, s, NEXT + 2, 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, s)
+    }
+    scoot.ask.wl_surface_commit(mut g.out, NEXT)
+    g.say(mut w)
+    w.settle()
+    (w, fd)
+}
+
 test "a client that piles up see-through screens is stopped" {
     provide { std.os.Libc, scoot.sys.Sys } {
-        let (w, fd) = wall([0x80000000, 0x80000000], 2, 0, .Some((8, 6)))?
-        let g = Guest { c: 0 }
-        for i in 0u32..70 {
-            let (s, sub, view) = (NEXT + 4 + i * 3, NEXT + 5 + i * 3, NEXT + 6 + i * 3)
-            scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
-            scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, NEXT)
-            scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, view, s)
-            scoot.ask.wp_viewport_set_destination(mut g.out, view, 8, 6)
-            scoot.ask.wl_surface_attach(mut g.out, s, NEXT + 2, 0, 0)
-            scoot.ask.wl_surface_commit(mut g.out, s)
-        }
-        scoot.ask.wl_surface_commit(mut g.out, NEXT)
-        g.say(mut w)
-        w.settle()
+        let (w, fd) = pile(70)?
         assert !w.clients[0].failed
         let p = scoot.paint.Painter.new(8, 6)
         p.draw(mut w)
         assert w.clients[0].failed && w.changed
         p.close()
         scoot.sys.close(fd)
+    }
+}
+
+test "a client whose file is too short for its pile of surfaces is found out" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        for cut in [false, true] {
+            let (w, fd) = pile(9)?
+            // Half of its two pixels.
+            if cut { let _ = scoot.sys.Sys.ftruncate(fd, 4)? }
+            let p = scoot.paint.Painter.new(8, 6)
+            p.draw(mut w)
+            assert w.clients[0].failed == cut
+            p.close()
+            scoot.sys.close(fd)
+        }
     }
 }
 

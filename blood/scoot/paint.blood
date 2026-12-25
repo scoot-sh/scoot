@@ -19,6 +19,9 @@ pub struct Painter {
     lower: Mixed = Mixed {}
     priv band: Vec<u8> = []
     priv band_at: i64 = -1
+    /// While a pile is drawn: up to where each client's file was read.
+    priv piling: bool = false
+    priv ends: Vec<(i32, i64)> = []
     /// A row as it is before it is laid over the frame.
     priv line: Vec<u8> = []
     priv runs: Vec<scoot.corner.Run> = []
@@ -110,13 +113,19 @@ priv const NEAR: i64 = 192 * 1024
 fn Painter.redraw_all(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
     let deep: u64 = 0
     for piece in p.plan.pieces { if (piece.alpha || piece.is_worn()) && piece.seen.both(r).area() * 2 > r.area() { deep += 1 } }
-    let rows = if deep < PILE { r.height() } else { std.num.max(NEAR / std.num.max(r.width() * 4, 1), 16) }
+    if deep < PILE { p.redraw(mut w, r); return }
+    let rows = std.num.max(NEAR / std.num.max(r.width() * 4, 1), 16)
+    p.piling = true
+    p.ends.clear()
     let y = r.y0
     while y < r.y1 {
         let next = std.num.min(y + rows, r.y1)
         p.redraw(mut w, scoot.world.Rect { x0: r.x0, y0: y, x1: r.x1, y1: next })
         y = next
     }
+    p.piling = false
+    // One that was cut meanwhile is found, and its client told, by drawing piece by piece.
+    for (fd, last) in p.ends { if !scoot.sys.still_has(fd, last.to_u64()) { p.redraw(mut w, r); return } }
 }
 
 fn Painter.redraw(mut p: Painter, mut w: scoot.world.World, r: scoot.world.Rect) needs { scoot.sys.Sys } {
@@ -188,7 +197,14 @@ pub fn Painter.can_read(mut p: Painter, fd: i32, size: i64) -> bool needs { scoo
 
 /// Whether the client's file still reaches past `last`. A dma-buf cannot
 /// shrink.
-fn holds(piece: scoot.world.Piece, last: i64) -> bool needs { scoot.sys.Sys } { piece.image != 0 || scoot.sys.still_has(piece.fd, last.to_u64()) }
+/// In a pile it is asked once, at the end.
+fn Painter.holds(mut p: Painter, piece: scoot.world.Piece, last: i64) -> bool needs { scoot.sys.Sys } {
+    if piece.image != 0 { return true }
+    if !p.piling { return scoot.sys.still_has(piece.fd, last.to_u64()) }
+    for i in 0..p.ends.len() { if p.ends[i].0 == piece.fd { p.ends[i].1 = std.num.max(p.ends[i].1, last); return true } }
+    p.ends.push((piece.fd, last))
+    true
+}
 
 /// `fd` is about to be closed, and its number may come again.
 pub fn Painter.forget(mut p: Painter, fd: i32) needs { scoot.sys.Sys } {
@@ -257,7 +273,7 @@ fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
     if !piece.alpha && bytes.to_i64() == p.width * 4 && piece.stride == p.width * 4 {
         // Straight from the client's file into the frame, all at once.
         let (from, to) = ((part.y0 * p.width * 4).to_u64(), (part.y1 * p.width * 4).to_u64())
-        return map.read(mut p.frame.slice_mut(from, to), first.to_u64()) && holds(piece, last)
+        return map.read(mut p.frame.slice_mut(from, to), first.to_u64()) && p.holds(piece, last)
     }
     for y in 0..part.height() {
         let from = (first + y * piece.stride).to_u64()
@@ -274,7 +290,7 @@ fn Painter.blit(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
         if !map.read(mut p.row.slice_mut(0, bytes), from) { return false }
         mix(p.row.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
     }
-    holds(piece, last)
+    p.holds(piece, last)
 }
 
 /// A step along the buffer for each pixel of the output, and where the first
@@ -343,7 +359,7 @@ priv fn Painter.blend_scaled(mut p: Painter, map: scoot.sys.Map, piece: scoot.wo
             p.wear(piece, part, y)
         } else { lay_mixed(p.upper, p.lower, weight(v), mut p.frame.slice_mut(at, at + wide), piece.alpha) }
     }
-    if piece.transform == 0 { holds(piece, piece.offset + deepest * piece.stride + last * 4 + 3) } else { holds(piece, piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1) }
+    if piece.transform == 0 { p.holds(piece, piece.offset + deepest * piece.stride + last * 4 + 3) } else { p.holds(piece, piece.offset + (piece.from.y1 - 1) * piece.stride + piece.from.x1 * 4 - 1) }
 }
 
 /// Rows of a buffer that lies on its side made upright at once: each of its own rows

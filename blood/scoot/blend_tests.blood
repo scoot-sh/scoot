@@ -32,7 +32,7 @@ priv fn some_row(mut t: std.Tape, n: u64) -> Vec<u8> {
     let out: Vec<u8> = []
     while out.len() < n * 4 {
         let c = some_pixel(mut t)
-        for _ in 0..if t.bool() { 1 } else { 1 + t.pick(20) } { if out.len() < n * 4 { out.push_u32_le(c) } }
+        for _ in 0..if t.bool() { 1 } else { 1 + t.pick(60) } { if out.len() < n * 4 { out.push_u32_le(c) } }
     }
     out
 }
