@@ -61,6 +61,32 @@ test "a tar file gives its files and nothing that climbs, points or runs" {
     for folder in ["src/", "../x/", "/x/", "fonts//"] { assert taken(packed([(folder.clone(), '5')])).contains("is not a directory a look uses") }
 }
 
+/// The look and an image as somebody packs the folder they lie in.
+priv fn wrapped(first: str, second: str) -> str {
+    let b = block(first, '5', 0, [])
+    b.append_cloned(block("${first}look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN)))
+    b.append_cloned(block("${second}preview.png", '0', 3, b"abc"))
+    for _i in 0..1024 { b.push(0) }
+    taken(b)
+}
+
+test "a look may come in the one folder that all of it is in" {
+    assert wrapped("gift/", "gift/") == "look.toml preview.png"
+    assert wrapped("./gift/", "gift/") == "look.toml preview.png"
+    assert wrapped("gift/", "gift//") == "look.toml preview.png"
+    for (a, b) in [("gift/", "gifts/"), ("gift/", ""), ("a/", "b/"), ("gift/", "gift/gift/")] { assert wrapped(a, b).starts_with("refused: ") }
+}
+
+test "a tar file is read up to what all of a look may be" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        for (size, why) in [(MOST_BYTES + (4 << 20), "refused: /x.tar is not a tarball: "), (MOST_BYTES + (4 << 20) + 1, "refused: the look is larger than ${MOST_BYTES} bytes in total")] {
+            std.sys.Fs.write("/x.tar", Vec.filled<u8>(size, 0))?
+            let said = try { let _ = Parcel.of_tar("/x.tar")?; "" } catch { scootctl.Failed { why } => why }
+            assert said.starts_with(why)
+        }
+    }
+}
+
 test "a folder has no bytes and says that it is one" {
     let b = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
     b.append_cloned(block("fonts/", '5', 512, []))
@@ -90,6 +116,10 @@ test "a file that claims to be huge is refused before it is read" {
     let b = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
     b.append_cloned(block("fonts/a.ttf", '0', 40 << 20, b"x"))
     assert taken(b) == "refused: fonts/a.ttf is ${40u64 << 20} bytes (over the 33554432 byte cap)"
+    // As large as may be, it is missed only for not being there.
+    let c = block("look.toml", '0', PLAIN.len(), std.bytes.of_str(PLAIN))
+    c.append_cloned(block("fonts/a.ttf", '0', MOST_IMAGE, b"x"))
+    assert taken(c) == "cannot read the tarball: it ends too soon"
 }
 
 test "a tar file cut short is refused, one that only lacks its end is not" {
@@ -97,7 +127,7 @@ test "a tar file cut short is refused, one that only lacks its end is not" {
     let n = whole.len() - 1024
     assert taken(whole[..n]) == "look.toml preview.png"
     for cut in [n - 1, n - 512, n - 700, 1024 + 300, 512, 600] { assert taken(whole[..cut]).starts_with("cannot read the tarball") }
-    assert taken(b"\x1f\x8b rest").contains("gzip")
+    assert taken(b"\x1f\x8b rest").contains("gzip") && taken(b"\x1f\x8b").contains("gzip")
     assert taken([]).contains("not a tarball")
 }
 
