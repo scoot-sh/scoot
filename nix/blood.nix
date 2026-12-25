@@ -18,7 +18,9 @@
   patchelf,
   removeReferencesTo,
   bubblewrap,
+  cacert,
   coreutils,
+  gitMinimal,
   llvmPackages,
   zlib,
   libffi,
@@ -146,9 +148,12 @@ let
         $out/bin/clang probe.o -o probe && ./probe
       '';
 
-  # Everything stays where it is but for /lib and /lib64.
+  # Everything stays where it is but for /lib and /lib64. So a program of a
+  # system like Ubuntu finds no library in there but glibc's, and Blood would
+  # take /usr/bin/git before any on PATH.
   run = writeShellScript "blood" ''
-    export BLOOD_CC=${"$"}{BLOOD_CC:-${cc}/bin/clang}
+    export BLOOD_CC=${"$"}{BLOOD_CC:-${cc}/bin/clang} BLOOD_GIT=${"$"}{BLOOD_GIT:-${gitMinimal}/bin/git}
+    [ -e /etc/ssl/certs/ca-certificates.crt ] || export GIT_SSL_CAINFO=${"$"}{GIT_SSL_CAINFO:-${cacert}/etc/ssl/certs/ca-bundle.crt}
     binds=()
     for dir in /*; do
       case $dir in
@@ -160,6 +165,15 @@ let
            fi ;;
       esac
     done
+    # With an lld in sight Blood links for that one, and `cc` has GNU ld. An lld
+    # from outside would not start in here either, so none is to be seen.
+    IFS=:
+    for dir in $PATH /usr/lib/llvm-*/bin; do
+      for lld in "$dir"/ld.lld*; do
+        [ ! -f "$lld" ] || binds+=(--ro-bind /dev/null "$(${coreutils}/bin/readlink -e "$lld")")
+      done
+    done
+    unset IFS
     exec ${bubblewrap}/bin/bwrap "${"$"}{binds[@]}" \
       --dev-bind /dev /dev --proc /proc \
       --symlink ${libc}/lib/${loader} ${fhsLoader} \
