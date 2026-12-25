@@ -37,6 +37,20 @@ test "each pixel of a copy is the mean of those it stands for" {
     } } } }
 }
 
+test "of a tall cell every so many rows are looked at" {
+    // Cells of 21 rows, so each fifth from its top: 0, 5, 10, 15 and 20.
+    let (from, to) = (Size { w: 9, h: 42 }, Size { w: 9, h: 2 })
+    let px = made_up(from)
+    for some in [1u64, 7, 42] {
+        let got = taken(px, from, some, Means.new(from, to)).out
+        for y in 0..2u64 { for x in 0..9u64 { for channel in 0..3u64 {
+            let sum: u64 = 0
+            for k in 0..5u64 { sum += px[((y * 21 + k * 5) * 9 + x) * 4 + 2 - channel].to_u64() }
+            assert got[(y * 9 + x) * 3 + channel].to_u64() == (sum + 2) / 5
+        } } }
+    }
+}
+
 test "a blur reaches as far as the width says" {
     let size = Size { w: 65, h: 10 }
     let px = even(BLACK, size)
