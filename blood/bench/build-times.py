@@ -3,13 +3,13 @@
 and test all of scoot, in Rust and in Blood: on the clock, and in processor time, which other work
 on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood":
 
-  tests     Rust only BUILDS its tests; Blood builds and runs its own. The two suites are not of
-            the same size, so a run of both would not be the same work
+  tests     Rust only BUILDS its tests; Blood builds and runs its own
   programs  every program, released as it is shipped
   fast      the same, with Rust set to build quickly: less optimized, in 256 parts, keeping what helps an edit
   desk      the bar's tests alone, with all that makes an edit quick; Blood runs them too
   bar       the same, and Rust runs its own as well, far from the buses and the session of this machine
-  suite     as tests, and Rust runs all of its own, as far away
+  suite     as tests, and Rust runs all of its own, as far away. The suites are not of the same size:
+            it is how long one waits for "all is well"
 
   nothing   with nothing kept but what was downloaded
   same      again, without a change
@@ -22,7 +22,7 @@ LIMIT seconds (185) it ends with 75: given again it goes on, and the parts are a
 takes longer than that alone, as its compositor for release does, never ends: raise LIMIT. What was
 half done is done twice, which adds a little to whom it takes longer. Rust's sources and TARGET (its
 folder) are changed: 3 GB, as Rust's CI does it, without the files for faster edits, which make it
-6.7 GB. "desk-leaf" has them: only the bar's tests, after a first edit that is not counted. Run it in Rust's dev shell with blood on PATH; BLOOD_CC, the linker."""
+6.7 GB. "desk" and "bar" have them; their first run builds all and is kept as "bar-first". build-rounds.sh runs all rows. Run it in Rust's dev shell with blood on PATH; BLOOD_CC, the linker."""
 import ctypes, json, os, re, resource, shutil, statistics, subprocess, sys, tempfile, time
 if len(sys.argv) < 3: sys.exit(__doc__)
 def show(save):
@@ -79,13 +79,16 @@ def commands(who, what):
     return [([BLOOD + "/scripts/blood-build"], BLOOD, dict(blood_env(), BLOOD_DB=STORE + "/store"))]
 def used(): u = resource.getrusage(resource.RUSAGE_CHILDREN); return u.ru_utime + u.ru_stime
 def step(who, what, after):
+    whole = (TARGET + "-desk" if who == "rust" else STORE + "/desk") + "/.whole"
+    # The first builds all, whatever was edited.
+    if what in ("desk", "bar") and not os.path.exists(whole): change(who, after); after = "first"
     name = "%s %s-%s" % (who, what, after); half = SAVE + ".half"; began = time.time()
     wall, cpu, parts, left = 0, 0, 0, None
     if os.path.exists(half):
         was_name, wall, cpu, parts, left = json.load(open(half)); os.remove(half)
         if was_name != name: sys.exit("%s was only half done: go on with that, or delete %s" % (was_name, half))
     elif after == "nothing": shutil.rmtree(TARGET if who == "rust" else STORE, ignore_errors=True)
-    elif after != "same": change(who, after)
+    elif after not in ("same", "first"): change(who, after)
     todo = commands(who, what)
     if left is not None: todo = [c for c in todo if c[0] in left]
     while todo:
@@ -103,6 +106,7 @@ def step(who, what, after):
             json.dump([name, wall, cpu, parts + 1, ended + [c[0] for c in todo]], open(half, "w"))
             print("%s: not done after %.0f s; give the same command again" % (name, wall)); sys.exit(75)
     disk = int(subprocess.run(["du", "-sm", TARGET if who == "rust" else STORE], capture_output=True, text=True).stdout.split()[0]) if after == "nothing" else 0
+    if after == "first": open(whole, "w").close()
     kept = json.load(open(SAVE)) if os.path.exists(SAVE) else {}
     kept.setdefault(name, []).append([wall, cpu, parts, disk]); json.dump(kept, open(SAVE, "w"))
     print("%s: %.1f s, processor %.1f s%s%s" % (name, wall, cpu, ", in %d parts" % (parts + 1) if parts else "", ", %d MB on disk" % disk if disk else ""), flush=True)
