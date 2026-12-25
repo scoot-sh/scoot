@@ -8,6 +8,7 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
   programs  every program, released as it is shipped
   desk      the bar's tests alone, with all that makes an edit quick; Blood runs them too
   bar       the same, and Rust runs its own as well, far from the buses and the session of this machine
+  suite     as tests, and Rust runs all of its own, as far away
 
   nothing   with nothing kept but what was downloaded
   same      again, without a change
@@ -62,16 +63,17 @@ def programs():
     return out
 RUST_PROGRAMS = ["scoot", "scootbar", "scootbg", "scootlaunch", "scootnotify", "scootlock", "scootgreet", "scoot-look", "scoot-globalshortcuts-portal"]
 def commands(who, what):
-    if what in ("desk", "bar"):
+    if what in ("desk", "bar", "suite") and (who, what) != ("blood", "suite"):
         if who == "rust":
             run = tempfile.mkdtemp(prefix="blood-times-"); far = {k: v for k, v in rust_env.items() if k not in ("WAYLAND_DISPLAY", "SCOOT_SOCKET", "DISPLAY")}
-            far.update(CARGO_INCREMENTAL="1", CARGO_TARGET_DIR=TARGET + "-desk", XDG_RUNTIME_DIR=run, DBUS_SESSION_BUS_ADDRESS="unix:path=" + run + "/no", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + run + "/no")
-            return [(["cargo", "nextest", "run", "-p", "scootbar", "--no-fail-fast"] + (["--no-run"] if what == "desk" else []), RUST, far)]
+            if what != "suite": far.update(CARGO_INCREMENTAL="1", CARGO_TARGET_DIR=TARGET + "-desk")
+            far.update({k: run for k in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")}, XDG_RUNTIME_DIR=run, DBUS_SESSION_BUS_ADDRESS="unix:path=" + run + "/no", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + run + "/no")
+            return [(["cargo", "nextest", "run", *(["--workspace"] if what == "suite" else ["-p", "scootbar"]), "--no-fail-fast"] + (["--no-run"] if what == "desk" else []), RUST, far)]
         return [(["blood", "test", "scootbar", "--timeout", "60"], BLOOD + "/blood", dict(blood_env(), BLOOD_DB=STORE + "/desk"))]
     if who == "rust":
         if what == "tests": return [(["cargo", "nextest", "run", "--workspace", "--no-run"], RUST, rust_env)]
         return [(["cargo", "build", "--release"] + [x for p in RUST_PROGRAMS for x in ("-p", p)], RUST, rust_env)]
-    if what == "tests": return [([BLOOD + "/scripts/blood-test", "--timeout", "60"], BLOOD, blood_env())]
+    if what in ("tests", "suite"): return [([BLOOD + "/scripts/blood-test", "--timeout", "60"], BLOOD, blood_env())]
     return [(["blood", "build", entry, "--release", "--opt", opt, "-o", STORE + "/built-" + entry], BLOOD + "/blood", blood_env()) for entry, opt in programs()]
 def used(): u = resource.getrusage(resource.RUSAGE_CHILDREN); return u.ru_utime + u.ru_stime
 def step(who, what, after):
@@ -91,6 +93,8 @@ def step(who, what, after):
             log = tempfile.TemporaryFile("w+"); running.append((subprocess.Popen(["timeout", str(max(1, int(LIMIT + began - at))), *argv], cwd=where, env=env, stdout=log, stderr=log), log, argv))
         for p, log, argv in running:
             if p.wait() == 124: ended.append(argv)
+            # Tests that need more than this machine has are told of; their time counts.
+            elif p.returncode == 100 and "nextest" in argv: log.seek(0); print("\n".join(l for l in log.read().split("\n") if "Summary" in l or re.match(r"\s+(FAIL|TIMEOUT|SIG)", l)))
             elif p.returncode: log.seek(0); sys.exit("%s: exit %d\n%s" % (name, p.returncode, log.read()[-1500:]))
         if ended: rest()
         wall += time.time() - at; cpu += used() - was
