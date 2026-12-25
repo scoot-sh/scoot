@@ -27,3 +27,8 @@ test "a program starts in its folder, without what it must not see" {
         assert wrote(Program { argv: ["sh"], folder: "/no/such" }, path) == "error 2"
     }
 }
+
+test "a variable is known by its whole name" {
+    assert named(b"HOME=/x", "HOME") && named(b"HOME=", "HOME")
+    for other in ["HOME", "HOMES=/x", "HOM=/x", "", "XHOME=/x"] { assert !named(std.bytes.of_str(other), "HOME") }
+}

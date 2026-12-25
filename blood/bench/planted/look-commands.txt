@@ -1,0 +1,793 @@
+# What `look` prints, asks and leaves, in small bugs made by bench/mutants: most of it
+# only shows beside the Rust program. The scenes want RUST (a folder with its scoot)
+# and LOOKS; the name is of cases of look-ctl.pl with "_" for a space, or after "take-"
+# of look-take.py, or after "watch-" of look-watch.py.
+program: scootctl
+by: [ -n "$RUST" ] && [ -n "$LOOKS" ] || exit 75; case "$SCENE" in take-*) s=look-take.py;; watch-*) s=look-watch.py;; *) exec perl bench/look-ctl.pl $RUST/scoot $PROGRAM $LOOKS --only "${SCENE//_/ }";; esac; said=$(ONCE=1 $PYTHON bench/$s $RUST/scoot $PROGRAM $LOOKS "${SCENE#*-}"); echo "$said" | tail -3; echo "$said" | grep -q 'Blood in 0$'
+
+<<<< scootctl/looks/add_target.blood  # add_target @take-add-
+    if !trust { fail no("nothing added: these templates render into your desktop's config and any reload runs on every swap; read the review above and rerun with --trust to add them") }
+====
+>>>>
+
+<<<< scootctl/looks/add_target.blood  # read_offered @take-add-
+    spend(mut room, manifest.len(), name)?
+====
+>>>>
+
+<<<< scootctl/looks/add_target.blood  # spend @take-add-
+    if n > room { fail no("refused: the pack is larger than ${MOST_PACK} bytes (at target `${name}`)") }
+====
+    if n >= room { fail no("refused: the pack is larger than ${MOST_PACK} bytes (at target `${name}`)") }
+>>>>
+
+<<<< scootctl/looks/add_target.blood  # is_plain @take-add-
+    if c >= 0x2190 && c <= 0x23ff || c >= 0x2500 && c <= 0x27bf || c >= 0x3001 && c <= 0x303f { return true }
+====
+>>>>
+
+<<<< scootctl/looks/add_target.blood  # quoted_word @take-add-
+    if word != "" && std.bytes.of_str(word).all({ b => std.text.is_ascii_alnum(b) || "_./:=@%+,-".contains(std.text.from_utf8_lossy([b])) }) { return word.clone() }
+====
+>>>>
+
+<<<< scootctl/looks/add_target.blood  # pack_json @take-add-
+        o.text("template", t.template)
+====
+>>>>
+
+<<<< scootctl/looks/apply.blood  # hold_state
+        if why == scoot_look.HELD { fail Busy { why: "${at}: ${why}" } }
+====
+>>>>
+
+<<<< scootctl/looks/apply.blood  # begin @validate_dim
+    if refused.len() > 0 { fail no("cannot ${w.verb} `${name}`: ${std.text.join(refused, "; ")}") }
+====
+    if refused.len() > 1 { fail no("cannot ${w.verb} `${name}`: ${std.text.join(refused, "; ")}") }
+>>>>
+
+<<<< scootctl/looks/apply.blood  # finish_finding @only_then
+    if f.errors.len() > 0 { fail no("cannot ${w.verb} `${d.name}`: ${std.text.join(f.errors, "; ")}") }
+====
+    if f.errors.len() >= 0 { fail no("cannot ${w.verb} `${d.name}`: ${std.text.join(f.errors, "; ")}") }
+>>>>
+
+<<<< scootctl/looks/apply.blood  # Draft.fit @own_targets
+    d.gather(targets, "render", mut r.notes)?
+====
+>>>>
+
+<<<< scootctl/looks/apply.blood  # settle @apply_with_FOOT_old
+    r.notes.append_cloned(said)
+====
+>>>>
+
+<<<< scootctl/looks/apply.blood  # change @themed
+    tell_terminals(at.state, rendered, w.spared, mut r.reloaded, mut r.notes)
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # look_at @over_one
+    if kind is .Symlink { return .Foreign }
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # systemctl @auto_hours
+    if !r.ok { fail no("${said} failed (${r.end}): ${r.err.trim()}") }
+====
+    if r.ok { fail no("${said} failed (${r.end}): ${r.err.trim()}") }
+>>>>
+
+<<<< scootctl/looks/auto.blood  # retire @hours_after_sun
+    remove_unit(path)?
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # stable_path @auto_hours
+            if (std.path.resolve(at) ?? "") == whole { return at }
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # Plan.tell @auto_sun_in_JSON
+            o.text("trigger", "sun")
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # turn_on @hours_after_night
+    let retired = if running is .Some(r) { !(p.on is .Sun { .. }) && retire(r)? } else { false }
+====
+    let retired = if running is .Some(r) { !(p.on is .Sun { .. }) && retire(r)? } else { true }
+>>>>
+
+<<<< scootctl/looks/auto.blood  # turn_off @auto_hours_without
+    let live = ours.len() > 0 && manager_there()
+====
+    let live = ours.len() > 0 || manager_there()
+>>>>
+
+<<<< scootctl/looks/auto.blood  # now_unix @auto_sun
+priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+====
+priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000001 }
+>>>>
+
+<<<< scootctl/looks/auto.blood  # bring @auto_hours
+            wear(a, p.side(day))?
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # with_sun @auto_sun
+    aside("sun: ${if day { "up" } else { "down" }}, wants ${p.side(day)}; ${next}")
+====
+>>>>
+
+<<<< scootctl/looks/auto.blood  # tell_auto @auto_hours
+    if (unit == TIMER && has_timer) || (unit == PATH && has_path) { tell_unit(unit, mut o, mut lines, mut notes) }
+====
+    if (unit == TIMER || has_timer) || (unit == PATH && has_path) { tell_unit(unit, mut o, mut lines, mut notes) }
+>>>>
+
+<<<< scootctl/looks/auto.blood  # tell_plan @auto_hours
+    lines.push("auto switching: on")
+    p.tell(mut o)
+====
+    lines.push("auto switching: on")
+>>>>
+
+<<<< scootctl/looks/auto.blood  # tell_sun @auto_sun
+    lines.push("due now: ${shade(!day)} (${p.side(day)}); active: ${worn}")
+====
+>>>>
+
+<<<< scootctl/looks/built.blood  # below @a_build_over
+        let deeper = from != "" || e.name == "targets" || scoot_look.is_word(FOLDERS, e.name)
+====
+        let deeper = from != "" || e.name != "targets" || scoot_look.is_word(FOLDERS, e.name)
+>>>>
+
+<<<< scootctl/looks/built.blood  # check_out @a_build_over
+    below(out, "", mut all)?
+====
+>>>>
+
+<<<< scootctl/looks/built.blood  # put_all
+            w.commit_durable(.Stable)?
+====
+>>>>
+
+<<<< scootctl/looks/capture.blood  # capture
+    o.raw("bytes", "${shot.png.len()}")
+====
+>>>>
+
+<<<< scootctl/looks/capture.blood  # pictured
+    let told = examine(c, entry, false, .None)?
+====
+    let told = examine(c, entry, true, .None)?
+>>>>
+
+<<<< scootctl/looks/capture.blood  # session
+        if std.sys.Clock.now() >= until { break .Err("the headless session never answered (${why}); log:\n${last_lines(log)}") }
+====
+>>>>
+
+<<<< scootctl/looks/choose.blood  # change_object @own_config
+    o.list("shadowed", r.shadowed)
+====
+>>>>
+
+<<<< scootctl/looks/choose.blood  # undone_object @no_way_back
+    o.text("target", target)
+====
+>>>>
+
+<<<< scootctl/looks/choose.blood  # apply @a_trial_kept
+        o.raw("preview", if r.pending is .Some(_) { p.json() } else { "null" })
+        show(o.json())?
+====
+        o.raw("preview", if r.pending is .Some(_) { p.json() } else { "null" })
+>>>>
+
+<<<< scootctl/looks/choose.blood  # start_timer @a_trial_by
+        args.push(s.clone())
+====
+>>>>
+
+<<<< scootctl/looks/choose.blood  # keep @a_trial_kept
+                show(o.json())?
+====
+>>>>
+
+<<<< scootctl/looks/choose.blood  # in_turn @in_turn
+    for k in 1..count + 1 { out.push(names[(if step == .Next { first + k } else { first + n - k }) % n].clone()) }
+====
+    for k in 1..count + 1 { out.push(names[(if step == .Next { first - k } else { first + n - k }) % n].clone()) }
+>>>>
+
+<<<< scootctl/looks/choose.blood  # cycle @in_turn
+            line("applied: ${r.name}")?
+====
+>>>>
+
+<<<< scootctl/looks/declared.blood  # read_declared @sync
+    if first != "" && !scoot_look.is_name(first) { fail no("the declared default in ${path} is not a look name ([a-z0-9-]{1,32}): `${first}`") }
+====
+>>>>
+
+<<<< scootctl/looks/declared.blood  # owners @owned_by_nix
+        own.skips = Skips { cursor: off.contains("cursor"), fonts: off.contains("fonts") }
+====
+>>>>
+
+<<<< scootctl/looks/download.blood  # fetched
+    if !scoot_look.is_sha256(pin) { fail no("a URL wallpaper requires a sha256 pin of exactly 64 hex digits") }
+====
+>>>>
+
+<<<< scootctl/looks/download.blood  # checked_address
+    all.sort()
+====
+>>>>
+
+<<<< scootctl/looks/download.blood  # download
+    if end == "63" { fail no("the download is over the ${MOST_IMAGE} byte cap") }
+====
+>>>>
+
+<<<< scootctl/looks/download.blood  # judge
+    if size > MOST_IMAGE { fail no("the download is ${size} bytes (over the ${MOST_IMAGE} byte cap)") }
+====
+    if size >= MOST_IMAGE { fail no("the download is ${size} bytes (over the ${MOST_IMAGE} byte cap)") }
+>>>>
+
+<<<< scootctl/looks/download.blood  # is_public
+            a & 0xe000 == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b == 0 || b == 0x0db8))
+====
+>>>>
+
+<<<< scootctl/looks/download.blood  # public_four
+    if a == 172 && b & 0xf0 == 16 || a == 192 && b == 168 || a == 169 && b == 254 || a == 100 && b & 0xc0 == 64 { return false }
+====
+    if a == 172 || b & 0xf0 == 16 || a == 192 && b == 168 || a == 169 && b == 254 || a == 100 && b & 0xc0 == 64 { return false }
+>>>>
+
+<<<< scootctl/looks/draft.blood  # unknown_look @show_nobody
+    no(if all == "" { "unknown look `${name}`: ${NO_LOOKS}" } else { "unknown look `${name}` (${all})" })
+====
+    no(if all != "" { "unknown look `${name}`: ${NO_LOOKS}" } else { "unknown look `${name}` (${all})" })
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.of @validate_l
+        scoot_look.Bad { at, why } => fail no(if at == "extends" { why } else { "cannot resolve `${e.name}`: ${at}: ${why}" })
+====
+        scoot_look.Bad { at, why } => fail no(if at != "extends" { why } else { "cannot resolve `${e.name}`: ${at}: ${why}" })
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.find_out @validate_paper
+    d.inputs.wallpaper = d.find_wallpaper(mut f) ?? ""
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # font_file @validate_afterglow
+    let path = lines[0].trim()
+====
+    let path = lines[1].trim()
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.find_fonts
+                known.push((family.clone(), font.clone()))
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.find_wallpaper @validate_nopaper
+        f.errors.push("wallpaper `${image}`: ${why}")
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # image_kind
+    if head.starts_with(jpeg) { return .Some("JPEG") }
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # downloaded
+    if !scoot_look.is_sha256(want) { fail no("a URL wallpaper requires a sha256 pin of exactly 64 hex digits") }
+====
+    if scoot_look.is_sha256(want) { fail no("a URL wallpaper requires a sha256 pin of exactly 64 hex digits") }
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.find_own_image @validate_afterglow-too
+        f.details.push("[apps.scoot] wallpaper.image: ${d.inputs.scoot_image}")
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # Draft.wear @wallpapers
+    if !scoot_look.is_name(from) { fail no("`${from}` is not a look name ([a-z0-9-]{1,32})") }
+====
+    if scoot_look.is_name(from) { fail no("`${from}` is not a look name ([a-z0-9-]{1,32})") }
+>>>>
+
+<<<< scootctl/looks/draft.blood  # put
+    to.push_bytes(std.bytes.of_str(word))
+====
+>>>>
+
+<<<< scootctl/looks/draft.blood  # wear_paper @wallpapers
+    t.rows.retain { r => !(r.section == "wallpaper" || r.section.starts_with("wallpaper.")) || (r.section == "wallpaper" && scoot_look.is_word(PAPER_MOTION, r.key)) }
+====
+    t.rows.retain { r => !(r.section == "wallpaper" && r.section.starts_with("wallpaper.")) || (r.section == "wallpaper" && scoot_look.is_word(PAPER_MOTION, r.key)) }
+>>>>
+
+<<<< scootctl/looks/export.blood  # Bundle.take @export_
+            b.take(root, "${rel}/")?
+====
+>>>>
+
+<<<< scootctl/looks/export.blood  # Bundle.add @export_
+        b.notes.push(if size > most { "skipping ${rel}: refused: ${path} is larger than ${most} bytes" } else { "skipping ${rel}: cannot read ${path}: ${kind.message()}" })
+====
+        b.notes.push(if size >= most { "skipping ${rel}: refused: ${path} is larger than ${most} bytes" } else { "skipping ${rel}: cannot read ${path}: ${kind.message()}" })
+>>>>
+
+<<<< scootctl/looks/export.blood  # export @export_
+            w.write_entry(tar.Header.file("${name}/${f.name}", f.bytes.len()), f.bytes, mut packed)?
+====
+>>>>
+
+<<<< scootctl/looks/helpers.blood  # is_there @sync
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.len >= 0 } catch { std.sys.IoError { .. } => false } }
+====
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.len > 0 } catch { std.sys.IoError { .. } => false } }
+>>>>
+
+<<<< scootctl/looks/install.blood  # install @take-git-
+            aside("cloning ${shown_url(url)} (depth 1)")
+====
+>>>>
+
+<<<< scootctl/looks/install.blood  # land @take-git-
+        settle_in(files, t, stage, c, trust, mut done)?
+====
+>>>>
+
+<<<< scootctl/looks/install.blood  # settle_in @take-git-
+    if f.errors.len() > 0 { fail no("refused: ${std.text.join(f.errors, "; ")}") }
+====
+    if f.errors.len() > 1 { fail no("refused: ${std.text.join(f.errors, "; ")}") }
+>>>>
+
+<<<< scootctl/looks/judge.blood  # not_a_folder @not_a_folder
+    if is_there(target) { return "`${target}` is not a directory: ${verb} takes a directory or a catalog name" }
+====
+>>>>
+
+<<<< scootctl/looks/judge.blood  # own_name @as_user
+    if last != "" && last != "." && last != ".." { return last }
+====
+    if last == "" && last != "." && last != ".." { return last }
+>>>>
+
+<<<< scootctl/looks/judge.blood  # examine @validate_
+    if f.errors.len() > before || before > 0 { return f }
+====
+>>>>
+
+<<<< scootctl/looks/judge.blood  # validate @validate_d
+        o.list("errors", f.errors)
+        o.list("warnings", f.warnings)
+====
+        o.list("errors", f.errors)
+>>>>
+
+<<<< scootctl/looks/judge.blood  # build @not_a_folder
+        if !is_folder(of.target) { fail no(not_a_folder(of.target, "build")) }
+====
+        if is_folder(of.target) { fail no(not_a_folder(of.target, "build")) }
+>>>>
+
+<<<< scootctl/looks/leaves.blood  # reload_mako @daemons
+        if ran.ok { return }
+====
+>>>>
+
+<<<< scootctl/looks/leaves.blood  # tell_programs @daemons
+        done.push("fcitx5")
+====
+>>>>
+
+<<<< scootctl/looks/leaves.blood  # foot_note @own_config
+    if own != "" && includes(own, "look/foot.ini") { return .Some("foot: new terminals read the look's colors; running terminals keep their palette until restart") }
+====
+>>>>
+
+<<<< scootctl/looks/new.blood  # new_look @new_over
+    if f.errors.len() > 0 { fail no("invalid: ${name} (the directory stays: fix it and re-run)") }
+====
+    if f.errors.len() >= 0 { fail no("invalid: ${name} (the directory stays: fix it and re-run)") }
+>>>>
+
+<<<< scootctl/looks/new.blood  # draw_look @drawn
+        tell_notes(notes)
+        how_to_go_on(to)
+====
+        tell_notes(notes)
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # Parcel.admit
+    p.room(rel, size)?
+====
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # Parcel.take
+    p.total += bytes.len()
+====
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # read_single
+    if std.sys.stat_nlink(st) != 1 { fail no("refused: ${path} is a hard link: ${ONLY}") }
+====
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # shared_folder
+        if cut == 0 || one != "" && name[..cut + 1] != one { return "" }
+====
+        if cut == 0 || one != "" && name[..1 + cut + 1] != one { return "" }
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # name_at
+    std.text.from_utf8_lossy(bytes[at..at + end])
+====
+    std.text.from_utf8_lossy(bytes[at..at - end])
+>>>>
+
+<<<< scootctl/looks/peers.blood  # none_there @bar_stale
+priv fn none_there(why: str) -> bool { why == ipc.os_error(std.os.ENOENT) || why == ipc.os_error(std.os.ECONNREFUSED) }
+====
+priv fn none_there(why: str) -> bool { why == ipc.os_error(std.os.ENOENT) && why == ipc.os_error(std.os.ECONNREFUSED) }
+>>>>
+
+<<<< scootctl/looks/peers.blood  # ask_compositor @compositor_old
+        .Some(.Error { message }) => .Refused { why: if message.contains("unknown variant") && message.contains("reload") { OLD_COMPOSITOR.clone() } else { "the compositor refused the look reload: ${message}" } }
+====
+        .Some(.Error { message }) => .Refused { why: if message.contains("unknown variant") || message.contains("reload") { OLD_COMPOSITOR.clone() } else { "the compositor refused the look reload: ${message}" } }
+>>>>
+
+<<<< scootctl/looks/peers.blood  # read_reply @bar_old
+    if message.contains("unknown request") && who == "the bar" { return .Refused { why: "the running bar predates the look-scoped reload: restart it" } }
+====
+    if message.contains("unknown request") && who != "the bar" { return .Refused { why: "the running bar predates the look-scoped reload: restart it" } }
+>>>>
+
+<<<< scootctl/looks/peers.blood  # socket_word @a_display
+    for c in scoot_look.leaf_of(display).chars() { if c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '.' || c == '_' || c == '-') { out.push_scalar(c) } else { out.push("_") } }
+====
+    for c in scoot_look.leaf_of(display).chars() { if c < 128 && (std.text.is_ascii_alnum(c.to_u8()) && c == '.' || c == '_' || c == '-') { out.push_scalar(c) } else { out.push("_") } }
+>>>>
+
+<<<< scootctl/looks/peers.blood  # running_bars @daemons
+    if out.len() == 0 { notes.push("no running bars found: skipped") }
+====
+    if out.len() != 0 { notes.push("no running bars found: skipped") }
+>>>>
+
+<<<< scootctl/looks/pick.blood  # pick @pick_from
+    if c.entries.len() == 0 { fail no(NO_LOOKS.clone()) }
+====
+>>>>
+
+<<<< scootctl/looks/pick.blood  # display_answers @pick_from
+        let .Some(home) = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") else { return false }
+====
+        let .Some(home) = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") else { return true }
+>>>>
+
+<<<< scootctl/looks/pick.blood  # preview @preview
+        o.text("preview", picture)
+====
+>>>>
+
+<<<< scootctl/looks/repository.blood  # source_of @take-url-
+    if colon < (scoot_look.find(word, "/") ?? word.len()) { fail no("refused: `${plain(word[..colon], 40)}` is a git remote shorthand (host:path or a transport helper such as ext::): only https:// and ssh:// URLs install from git; spell a local path ./a:b") }
+====
+    if colon <= (scoot_look.find(word, "/") ?? word.len()) { fail no("refused: `${plain(word[..colon], 40)}` is a git remote shorthand (host:path or a transport helper such as ext::): only https:// and ssh:// URLs install from git; spell a local path ./a:b") }
+>>>>
+
+<<<< scootctl/looks/repository.blood  # is_host_byte @take-git-
+priv fn is_host_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '.' || b == '-' }
+====
+priv fn is_host_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) && b == '.' || b == '-' }
+>>>>
+
+<<<< scootctl/looks/repository.blood  # check_url @take-git-
+        if c > 0x20 && c < 0x7f && c != '\\' { continue }
+====
+        if c > 0x20 && c <= 0x7f && c != '\\' { continue }
+>>>>
+
+<<<< scootctl/looks/repository.blood  # is_sly @take-git-
+    c < 0x20 || c >= 0x7f && c < 0xa0 || c == 0xad || c == 0x61c || c == 0x180e || c >= 0x200b && c <= 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2060 && c <= 0x206f || c == 0xfeff || c >= 0xfff9 && c <= 0xfffb || c >= 0xe0000 && c <= 0xe007f
+====
+    c < 0x20 || c >= 0x7f && c <= 0xa0 || c == 0xad || c == 0x61c || c == 0x180e || c >= 0x200b && c <= 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2060 && c <= 0x206f || c == 0xfeff || c >= 0xfff9 && c <= 0xfffb || c >= 0xe0000 && c <= 0xe007f
+>>>>
+
+<<<< scootctl/looks/repository.blood  # check_version @take-git-
+    if a < 2 || a == 2 && b < 32 { fail no("git ${a}.${b} is too old: `scoot look install GIT-URL` needs git 2.32 or later (or clone the repository yourself and install the directory)") }
+====
+    if a < 2 || a == 2 && b <= 32 { fail no("git ${a}.${b} is too old: `scoot look install GIT-URL` needs git 2.32 or later (or clone the repository yourself and install the directory)") }
+>>>>
+
+<<<< scootctl/looks/repository.blood  # cloned @take-git-
+        p.take(f.rel, g.run([at.clone(), "cat-file", "blob", f.id.clone()], READ, cap(f.rel) + 1)?)?
+====
+>>>>
+
+<<<< scootctl/looks/repository.blood  # Git.run @take-git-
+        if !more { break }
+====
+        if more { break }
+>>>>
+
+<<<< scootctl/looks/repository.blood  # git_said @take-git-
+        if safe.trim() != "" { all.push(safe) }
+====
+        if safe.trim() == "" { all.push(safe) }
+>>>>
+
+<<<< scootctl/looks/revert.blood  # revert @a_trial_ended
+                    tries += 1
+====
+>>>>
+
+<<<< scootctl/looks/revert.blood  # back_object @a_trial_ended
+    o.maybe("reverted_to", name)
+====
+>>>>
+
+<<<< scootctl/looks/save.blood  # Kept.take_paper @save_paper_n
+            if image_kind(bytes) is .None { fail no("${no_good}: not a PNG, JPEG, GIF or WebP image") }
+====
+>>>>
+
+<<<< scootctl/looks/save.blood  # Kept.sections @save_one
+    for (name, some) in [("palette", k.palette.len() > 0), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0)] { if some { out.push(name.clone()) } }
+====
+    for (name, some) in [("palette", k.palette.len() > 1), ("shape", k.shape.len() > 0), ("cursor", k.cursor.len() > 0), ("wallpaper", k.paper.len() > 0)] { if some { out.push(name.clone()) } }
+>>>>
+
+<<<< scootctl/looks/save.blood  # save @save_one
+    tell_notes(k.notes)
+====
+>>>>
+
+<<<< scootctl/looks/saves.blood  # Saves.wait
+    let n = std.os.Libc.poll(mut one, std.ffi.CNfds.from_u64(1), ms) catch { std.os.Errno { code } => if code == std.os.EINTR { return .Nothing } else { fail std.os.Errno { code } } }
+====
+    let n = std.os.Libc.poll(mut one, std.ffi.CNfds.from_u64(1), ms) catch { std.os.Errno { code } => if code != std.os.EINTR { return .Nothing } else { fail std.os.Errno { code } } }
+>>>>
+
+<<<< scootctl/looks/saves.blood  # read_notes
+        if mask & LOST != 0 { return .Gone }
+====
+        if mask & LOST != 1 { return .Gone }
+>>>>
+
+<<<< scootctl/looks/show.blood  # list @no_looks
+        line("set SCOOT_LOOKS_DIR to a looks/ directory, or `scoot look install` a handed-over tarball")?
+====
+>>>>
+
+<<<< scootctl/looks/show.blood  # current @a_link_alone
+    tell_keys(keys)?
+    tell_notes(notes)
+====
+    tell_keys(keys)?
+>>>>
+
+<<<< scootctl/looks/show.blood  # wallpaper_json @show_
+    if !t.has("wallpaper", "") { return "null" }
+====
+>>>>
+
+<<<< scootctl/looks/show.blood  # describe @show_
+        o.maybe("license", if t.text("", "license") is .Some(v) { .Some(v.to_owned()) } else { .None })
+====
+>>>>
+
+<<<< scootctl/looks/store.blood  # put_file @apply_over
+    to.push(0)
+====
+>>>>
+
+<<<< scootctl/looks/store.blood  # Draft.key @apply_over
+    for path in [i.wallpaper, i.ui_font] { if path != "" { put(mut b, changed(path)) } }
+====
+    for path in [i.wallpaper, i.ui_font] { if path == "" { put(mut b, changed(path)) } }
+>>>>
+
+<<<< scootctl/looks/store.blood  # Draft.render @apply_over
+        // Another may have made it at the same moment.
+        if complete(target, d.name, files) {
+            notes.push("reusing cached render ${target}")
+====
+        // Another may have made it at the same moment.
+        if complete(target, d.name, files) {
+>>>>
+
+<<<< scootctl/looks/store.blood  # Draft.render_save @watch-shipped
+    if target == worn { target = "${target}-2" }
+    let (pid, n) = std.sys.Fs.temp_seed(d.name)
+    let next = std.path.join(store, ".${d.name}.tmp.${pid}-${n}")
+    try {
+        std.sys.Fs.make_dir_all(next)?
+====
+    if target == worn { target = "${target}-2" }
+    let (pid, n) = std.sys.Fs.temp_seed(d.name)
+    let next = std.path.join(store, ".${d.name}.tmp.${pid}-${n}")
+    try {
+>>>>
+
+<<<< scootctl/looks/sync.blood  # came_rendered @sync
+        note = .Some("catalog render at ${folder}: ${bad}: rendering fresh")
+====
+>>>>
+
+<<<< scootctl/looks/sync.blood  # sync @sync
+    lock.release()
+====
+>>>>
+
+<<<< scootctl/looks/sync.blood  # sync_held @sync
+    change(d, w, last, rendered, worn, named, own, targets, at, mut r)?
+====
+>>>>
+
+<<<< scootctl/looks/sync.blood  # undress @sync
+    forget(at.state, scoot_look.RECORD)
+====
+>>>>
+
+<<<< scootctl/looks/targets.blood  # check_output @targets
+        if link { fail no("${path} is a symlink: refusing to render through it") }
+====
+>>>>
+
+<<<< scootctl/looks/tell.blood  # show @validate_mine
+    out.push_byte('\n')
+====
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # quoted @keys_from
+    if value == "" || value.len() > 128 || value.contains("'") || scoot_look.has_control(value) { fail no("toolkit value is not a plain string: `${value}`") }
+====
+    if value == "" || value.len() > 128 && value.contains("'") || scoot_look.has_control(value) { fail no("toolkit value is not a plain string: `${value}`") }
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # write_settings @keys_from
+        if own.skips.cursor && key.starts_with("cursor-") {
+====
+        if own.skips.cursor || key.starts_with("cursor-") {
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # write_one @keys_from
+    r.wrote.set(key, .Some(want.clone()))
+====
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # restore_settings @keys_from
+    r.before = scoot_look.Settings {}
+====
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # is_ours @keys_from
+    let n: u64 = 0
+====
+    let n: u64 = 1
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # write_toolkit_files @files_of
+    let files = try { wanted_files(l, std.path.join(state, scoot_look.LINK), own.skips)? } catch { scootctl.Failed { why } => {
+        notes.push(why)
+====
+    let files = try { wanted_files(l, std.path.join(state, scoot_look.LINK), own.skips)? } catch { scootctl.Failed { why } => {
+>>>>
+
+<<<< scootctl/looks/toolkit.blood  # write_managed @files_of
+        word = "updated"
+====
+>>>>
+
+<<<< scootctl/looks/trial.blood  # line_in @helpers_
+    let (from, end) = (at + 5, at + 5)
+====
+    let (from, end) = (at + 5, at - 5)
+>>>>
+
+<<<< scootctl/looks/trial.blood  # section_at @helpers_
+        if n > line { break }
+====
+>>>>
+
+<<<< scootctl/looks/trial.blood  # ask_bar @helpers_
+    let ran = asked(tool, ["daemon", "--check", "--config", path.clone()])?
+    if ran.ok { return .Fine }
+    let said = cut(ran.err.trim(), 4096, "…[truncated]")
+====
+    let ran = asked(tool, ["daemon", "--check", "--config", path.clone()])?
+    if ran.ok { return .Fine }
+    let said = cut(ran.err.trim(), 4097, "…[truncated]")
+>>>>
+
+<<<< scootctl/looks/trial.blood  # scratch
+    sweep_scratch(root)
+====
+>>>>
+
+<<<< scootctl/looks/trial.blood  # Draft.try_out @helpers_
+        notes.push("no `scootbar` found: bar fragment unchecked")
+====
+>>>>
+
+<<<< scootctl/looks/trial.blood  # Draft.try_bar @helpers_
+        if !drop.apply(mut d.inputs) { fail no(refused) }
+====
+>>>>
+
+<<<< scootctl/looks/trial.blood  # Draft.try_foot @helpers_
+        if d.inputs.old_foot || !(knows_no_themes(why) || cannot_check(why)) { fail no(why) }
+====
+>>>>
+
+<<<< scootctl/looks/units.blood  # When.hours @auto_hours
+    if light == dark { .None } else { .Some(.Hours { light, dark }) }
+====
+    if light != dark { .None } else { .Some(.Hours { light, dark }) }
+>>>>
+
+<<<< scootctl/looks/units.blood  # unquoted_path @auto_hours
+        if b == '"' { return .Some((std.text.from_utf8_lossy(out), text[i + 1..].clone())) }
+====
+        if b == '"' { return .Some((std.text.from_utf8_lossy(out), text[i - 1..].clone())) }
+>>>>
+
+<<<< scootctl/looks/units.blood  # read_watch @auto_hours
+    if found.len() == 1 { found[0].clone() } else { "" }
+====
+    if found.len() != 1 { found[0].clone() } else { "" }
+>>>>
+
+<<<< scootctl/looks/watch.blood  # seen @watch-beside
+            if !(e.kind is .File) || n == MOST_SEEN { continue }
+====
+            if !(e.kind is .File) || n != MOST_SEEN { continue }
+>>>>
+
+<<<< scootctl/looks/watch.blood  # watch_look @watch-gone
+    if !is_folder(folder) { fail no("cannot watch ${from}: not a directory") }
+====
+    if is_folder(folder) { fail no("cannot watch ${from}: not a directory") }
+>>>>
+
+<<<< scootctl/looks/watch.blood  # save_held @watch-wrong-json
+    r.notes.append_cloned(said)
+====
+>>>>
+
+<<<< scootctl/looks/watch.blood  # saved_look @watch-wrong-json
+    scoot_look.check_origin(t, origin, mut bad)
+====
+>>>>
+
+<<<< scootctl/looks/watch.blood  # tell_save @watch-wrong-json
+            o.text("error", why)
+====
+>>>>
+
+<<<< scootctl/looks/wiring.blood  # includes @own_config
+        if (rest == "" || rest.starts_with("=") || rest.starts_with(" ") || rest.starts_with("\t")) && rest.contains(what) { return true }
+====
+>>>>
+
+<<<< scootctl/looks/wiring.blood  # follower @own_config
+        if f.app != name { continue }
+====
+>>>>

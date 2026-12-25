@@ -72,3 +72,32 @@ test "a child that may speak prints where its parent does, and reads nothing" {
         c.kill()
     }
 }
+
+test "a child gets this process's environment, less what is left out and with what is put in" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = start(["env"], ["HOME=/x", "NEW=1"], true)?
+        let said = all_of(c.out)
+        let _ = c.over(true)
+        c.shut()
+        let n: u64 = 0
+        for l in std.text.lines(said) { if l.starts_with("HOME=") || l.starts_with("NEW=") { n += 1 } }
+        let path = std.os.env("PATH") ?? ""
+        assert n == 2 && said.contains("NEW=1\n") && said.contains("HOME=/x\n") && path != "" && said.contains("PATH=${path}\n")
+        let note = "/tmp/scootkit-proc-${std.sys.Clock.wall().ns}"
+        for apart in [true, false] {
+            let argv: [str; 3] = ["sh", "-c", "echo \"$${HOME-gone} $${PATH:+there}\" > ${note}"]
+            let d = if apart { detach_without(argv, ["HOME", "HOM"])? } else { attend(argv, ["HOME"])? }
+            assert d.out == -1
+            if !apart { assert d.over(true) == .Some(0) && d.over(true) is .None && d.ended == -1 }
+            let found = ""
+            for _ in 0..400 {
+                found = std.sys.Fs.read_text(note) ?? ""
+                if found != "" { break }
+                std.sys.Clock.sleep(std.time.Duration { ns: 5_000_000 })
+            }
+            assert found == "gone there\n"
+            std.sys.Fs.remove(note)?
+        }
+        assert become("/etc/passwd", ["x"]) == std.os.EACCES && become("/no/such", ["x"]) == std.os.ENOENT
+    }
+}
