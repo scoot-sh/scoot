@@ -154,3 +154,141 @@ test "four hundred noisy pictures give the looks they always gave" {
 test "a name is made of any words" {
     for (words, name) in [("Ocean  Night!", "ocean-night"), ("İstanbul", "i-stanbul"), ("ÅÄÖ", ""), ("--A1--", "a1"), ("Ünder Öld", "nder-ld")] { assert slug(words) == name }
 }
+
+priv const WHOLE_SCHEME: str = r##"
+scheme: "Ocean = [Night]"
+author: "O'Hara \\ x"
+license: 'MIT "x"'
+variant: dark
+image: "wall.PNG"
+imageScalingMode: fit
+fonts:
+  sansSerif: Inter
+  monospace: Iosevka
+sizes:
+  desktop: 4
+  popups: 192
+  applications: "12.5"
+  terminal: 11
+opacity:
+  popups: 0
+  terminal: 1.0
+cursor:
+  name: Mocu
+  size: 256
+palette:
+  base00: "#0000ff"
+  base01: "#1103fe"
+  base02: "#2206fd"
+  base03: "#3309fc"
+  base04: "#440cfb"
+  base05: "#550ffa"
+  base06: "#6612f9"
+  base07: "#7715f8"
+  base08: "#8818f7"
+  base09: "#991bf6"
+  base0A: "#aa1ef5"
+  base0B: "#bb21f4"
+  base0C: "#cc24f3"
+  base0D: "#dd27f2"
+  base0E: "#ee2af1"
+  base0F: "#ff2df0"
+"##
+
+/// What Rust's `scoot-look import-base16` makes of it.
+priv const WHOLE_LOOK: str = """
+schema = 1
+name = "ocean-night"
+title = "Ocean - -Night-"
+description = "Base16 Ocean - -Night- by O'Hara - x, imported as a scoot look."
+polarity = "dark"
+license = "MIT -x-"
+credits = ["Base16 Ocean - -Night- by O'Hara - x."]
+
+[palette]
+background = "#0000ff"
+foreground = "#550ffa"
+dim = "#3309fc"
+accent = "#dd27f2"
+urgent = "#8818f7"
+surface = "#0000ff"
+hover = "#dd27f2"
+focus = "#dd27f2"
+border = "#3309fc"
+accent-fg = "#0000ff"
+selection = "#2206fd"
+selection-text = "#550ffa"
+match = "#aa1ef5"
+
+[terminal]
+colors = ["#0000ff", "#8818f7", "#bb21f4", "#aa1ef5", "#dd27f2", "#ee2af1", "#cc24f3", "#550ffa", "#3309fc", "#8818f7", "#bb21f4", "#aa1ef5", "#dd27f2", "#ee2af1", "#cc24f3", "#7715f8"]
+
+[fonts]
+ui = "Inter"
+sans = "Inter"
+mono = "Iosevka"
+size = 4.0
+popup-size = 192.0
+app-size = 12.5
+terminal-size = 11.0
+
+[opacity]
+popups = 0.0
+terminal = 1.0
+
+[shape]
+ring-width = 2
+
+[cursor]
+theme = "Mocu"
+size = 256
+
+[wallpaper]
+image = "wall.PNG"
+mode = "fit"
+
+"""
+
+test "every setting of a scheme has its place in the look, at the ends of what it may be" {
+    assert import_base16(std.bytes.of_str(WHOLE_SCHEME), ImportAs { name: "", extends: "", stem: "s" })? == WHOLE_LOOK
+    // What the look it is based on has is left to that.
+    let based = import_base16(std.bytes.of_str(WHOLE_SCHEME), ImportAs { name: "mine", extends: "linen", stem: "s" })?
+    assert based.contains("\nextends = \"linen\"\n") && based.contains("\n[fonts]\nui = \"Inter\"\n") && !based.contains("[terminal]") && !based.contains("[shape]")
+    for (from, to) in [("desktop: 4", "desktop: 3.9"), ("popups: 192", "popups: 192.1"), ("terminal: 1.0", "terminal: 1.1"), ("size: 256", "size: 257"), ("name: Mocu", "name: \"a\\nb\""), ("Mode: fit", "Mode: big")] {
+        assert (try import_base16(std.bytes.of_str(WHOLE_SCHEME.replace(from, to)), ImportAs {})).ok() is .None
+    }
+}
+
+test "of two colors as near the first is taken" {
+    assert nearest([[0, 0, 0], [2, 0, 0], [9, 9, 9]], [1, 0, 0]) == 0 && nearest([[0, 0, 0], [2, 0, 0], [9, 9, 9]], [8, 9, 9]) == 2
+}
+
+test "a strip's columns are judged apart" {
+    // Dark at the left and light at the right, then stripes one pixel wide.
+    let (slow, fast): (Vec<Dot>, Vec<Dot>) = ([], [])
+    for _ in 0..4 { for x in 0..16i32 {
+        slow.push(Dot { at: [if x < 8 { 0 } else { 10_000 }, 0, 0], weight: 1 })
+        fast.push(Dot { at: [if x % 2 == 0 { 0 } else { 10_000 }, 0, 0], weight: 1 })
+    } }
+    let (a, b) = (strip(slow, 16, 4), strip(fast, 16, 4))
+    assert a.rows == 1 && a.spread == 0.5 && a.local == 0.0 && !a.busy() && b.spread == 0.5 && b.local == 0.5 && b.busy()
+}
+
+test "a picture's cast and ground when there is little to go by" {
+    assert cast([], .None) == Lch { l: 0.0, c: 0.0, h: 0.0 } && ground([], true) == Lch { l: 0.5, c: 0.0, h: 0.0 }
+    // Of two as light the first is taken, and one that is less than a tenth never.
+    let all: Vec<Cluster> = [Cluster { at: [5000, 900, 0], weight: 50 }, Cluster { at: [5000, 0, 900], weight: 45 }, Cluster { at: [1, 0, 0], weight: 5 }, Cluster { at: [9999, 0, 0], weight: 5 }]
+    for dark in [true, false] { assert ground(all, dark) == all[0].lch() }
+}
+
+test "colors a base has for single apps are carried over, and a raised opacity with them" {
+    let text = PLAIN.replace("\"clock.icon\"", "\"bar.opacity\" = 0.3\n\"clock.icon\"").replace("font = \"Mono\"\n", "font = \"Mono\"\n\"colors.dim\" = \"#8a8a94\"\n")
+    let base = look_of(text)?
+    let px: Vec<u8> = []
+    for i in 0..256u64 { for v in [20u8, 30, if i % 16 < 8 { 60u8 } else { 200 }] { px.push(v) } }
+    let r = Picture.new(16, 16, px)?.draw(.None).roles
+    let accent = base.recolored("accent", rgb("#00ff00") ?? BLACK, r).hex()
+    let dim = base.recolored("dim", rgb("#8a8a94") ?? BLACK, r).hex()
+    assert base.carried_apps(r, .Some(0.75)) == "\n[apps.scootbar]\n\"colors.accent\" = \"${accent}\"\n\"bar.opacity\" = 0.75\n\n[apps.scootnotify]\n\"colors.dim\" = \"${dim}\"\n"
+    assert !base.carried_apps(r, .None).contains("opacity")
+}
