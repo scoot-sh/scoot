@@ -96,7 +96,7 @@ pub struct Server {
     /// Which process that was, also once it has locked.
     priv locker_pid: i32 = 0
     pub spare: Spare
-    priv crowd: scoot.crowd.Crowd
+    priv crowd: scoot.crowd.Crowd<Source>
     priv apart: u32 = 0
     trial: Trial = Trial.new()
     relock: scoot.relock.Relock = scoot.relock.Relock.new()
@@ -113,6 +113,8 @@ pub struct Server {
     /// What another part of the program waits for (`logind`): descriptors and
     /// for what, which of them can be read, and when it wants to be woken.
     pub ears: [(i32, i16); 3]
+    /// Another number once one of them was opened anew.
+    pub ears_stamp: u64 = 0
     pub heard: [bool; 3] = [false; 3]
     pub alarm: Option<u64> = .None
     /// Counts how often the settings were read.
@@ -236,31 +238,18 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.spare.hold()
     let now = std.sys.Clock.now()
     s.watch(mut turn, stop, now)
-    turn.wait(now)
+    let apart = s.crowd.is_full()
+    // Mostly there is nothing else to wait for, and one call does.
+    if turn.is_empty() { s.crowd.wait(turn.timeout(now)) } else {
+        s.crowd.rest()
+        turn.on(s.crowd.fd, scootkit.turn.IN, .Clients)
+        turn.wait(now)
+    }
     s.world.idle.now = std.sys.Clock.now()
-    let (stopped, hosted) = (false, false)
-    let ready: [bool; 4] = [false; 4]
-    while turn.next() is .Some((who, how)) {
-        match who {
-            .Stop => match scoot.signal.asked(stop) {
-                .Stop => { stopped = true }
-                // It says itself what went wrong.
-                .Reload => { let _ = try { s.reload()? } catch { Refused { .. } => .Ok { locked: false } } }
-                .Nothing => {}
-            }
-            .Listener => s.accept()
-            .Clients => s.hear_clients()
-            .Client(i) => if how & scoot.crowd.HEARD != 0 { s.hear(i) }
-            .Door => s.open_door()
-            .Caller(id) => s.desk.hear(id)
-            .Host => { hosted = true }
-            .Hardware(i) => { ready[i] = true }
-            .Tap => s.hear_plug()
-            .Fence(key) => s.pass(key)
-            .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Look | .Wallpaper => {}
-            .X(part) => s.hear_x(part, how)
-            .Ear(i) => { s.heard[i] = true }
-        }
+    let came = Came {}
+    while turn.next() is .Some((who, how)) { if who == .Clients { s.crowd.look() } else { s.meet(who, how, stop, mut came) } }
+    while s.crowd.next() is .Some(r) {
+        if s.crowd.who(r) is .Some(who) { if !apart { s.meet(who, r.how, stop, mut came) } } else { s.meet(.Client(r.place.to_u64()), r.how, stop, mut came) }
     }
     s.mind_ramps()
     if s.changes.due() is .Some(_) { s.mind_change() }
@@ -269,8 +258,8 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     if s.trial.child.pid != 0 { s.hear_trial() }
     s.mind_alone()
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
-    if hosted { s.hear_host() }
-    if s.tty is .Some(_) { s.touch(ready) }
+    if came.hosted { s.hear_host() }
+    if s.tty is .Some(_) { s.touch(came.ready) }
     while turn.due(std.sys.Clock.now()) is .Some(who) {
         match who {
             .Reap => s.bury()
@@ -292,26 +281,67 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.tick()
     s.mind_guard()
     s.tell_host()
-    stopped
+    came.stopped
 }
 
-priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
+/// What came in a turn and is seen to after what clients said.
+priv struct Came { stopped: bool = false, hosted: bool = false, ready: [bool; 4] = [false; 4] }
+
+/// `how` came of `who`.
+priv fn Server.meet(mut s: Server, who: Source, how: u32, stop: i32, mut came: Came) needs { Machine, std.Unsafe } {
+    match who {
+        .Client(i) => if how & scoot.crowd.HEARD != 0 { s.hear(i) }
+        .Stop => match scoot.signal.asked(stop) {
+            .Stop => { came.stopped = true }
+            // It says itself what went wrong.
+            .Reload => { let _ = try { s.reload()? } catch { Refused { .. } => .Ok { locked: false } } }
+            .Nothing => {}
+        }
+        .Listener => s.accept()
+        .Door => s.open_door()
+        .Caller(id) => s.desk.hear(id)
+        .Host => { came.hosted = true }
+        .Hardware(i) => { came.ready[i] = true }
+        .Tap => s.hear_plug()
+        .Fence(key) => s.pass(key)
+        .X(part) => s.hear_x(part, how)
+        .Ear(i) => { s.heard[i] = true }
+        .Clients | .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Look | .Wallpaper => {}
+    }
+}
+
+/// Waits for `fd` (-1: not now) as `who`, for as long as it is open. Where one goes
+/// and the next comes under the same name, `stamp` tells them apart: both may be
+/// within a turn, and have the same number. What is there for a moment only, a
+/// fence or a paste, goes into `turn` by itself.
+fn Server.keep(mut s: Server, mut turn: scootkit.turn.Turn<Source>, who: Source, fd: i32, stamp: u64 = 0, events: i16 = scootkit.turn.IN) needs { scoot.sys.Sys } {
+    if !s.crowd.keep(who, stamp, fd, events) || s.crowd.is_full() { turn.on(fd, events, who) }
+}
+
+priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32, now: u64) needs { scoot.sys.Sys, std.sys.Fs, std.os.Libc, scoot.seatd.Libs } {
     turn.clear()
-    turn.on(stop, scootkit.turn.IN, .Stop)
-    if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
-    turn.on(s.crowd.fd, scootkit.turn.IN, .Clients)
+    s.crowd.begin()
+    s.keep(mut turn, .Stop, stop)
+    s.keep(mut turn, .Listener, if s.deaf_until <= now { s.listener } else { -1 })
+    s.desk.mind(now)
+    s.keep(mut turn, .Door, s.desk.server.listening())
+    s.keep(mut turn, .Tap, s.tap)
     if s.apart > 0 { for i in 0..s.lines.len() { if s.lines[i].apart { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) } } }
-    s.desk.watch(mut turn, now)
     s.watch_fences(mut turn)
     s.watch_x(mut turn)
-    for i in 0..3 { turn.on(s.ears[i].0, s.ears[i].1, .Ear(i)) }
+    for i in 0..3 { s.keep(mut turn, .Ear(i), s.ears[i].0, s.ears_stamp, s.ears[i].1) }
     if s.alarm is .Some(at) { turn.wake(.Alarm, at) } else { turn.still(.Alarm) }
-    if s.tap >= 0 { turn.on(s.tap, scootkit.turn.IN, .Tap) }
-    if s.nested is .Some(n) { turn.on(n.wire.socket, scootkit.turn.IN, .Host) }
+    s.keep(mut turn, .Host, if s.nested is .Some(n) { n.wire.socket } else { -1 })
     if s.tty is .Some(t) {
         let all = t.descriptors()
-        for i in 0..4 { turn.on(all[i], scootkit.turn.IN, .Hardware(i)) }
+        for i in 0..4 { s.keep(mut turn, .Hardware(i), all[i], t.takes) }
     }
+    // Last, as these come and go.
+    for i in 0..s.desk.server.len() {
+        let p = s.desk.wants(i)
+        s.keep(mut turn, .Caller(s.desk.server.id(i)), p.fd, 0, p.events)
+    }
+    s.crowd.end()
     let frame: Option<u64> = if s.tty is .Some(_) { s.next_turn() } else if s.wants() { .Some(s.pace.due()) } else { .None }
     if frame is .Some(at) { turn.wake(.Frame, at) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
@@ -471,14 +501,6 @@ priv fn Server.seat(mut s: Server, fd: i32, locker: bool) -> u32 needs { scoot.s
     // How many may be in one is counted by user, too.
     if !s.crowd.add(fd, c) { s.lines[c].apart = true; s.apart += 1 }
     c
-}
-
-/// Hears every client that has something to say.
-priv fn Server.hear_clients(mut s: Server) needs { Machine, std.Unsafe } {
-    s.crowd.look()
-    while s.crowd.next() is .Some(r) {
-        if r.how & scoot.crowd.HEARD != 0 { s.hear(r.place.to_u64()) }
-    }
 }
 
 /// Whether descriptors run out, as far as is known.

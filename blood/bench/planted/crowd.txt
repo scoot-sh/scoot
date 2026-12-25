@@ -7,7 +7,7 @@
 >>>>
 
 <<<< scoot/crowd.blood
-    c.one.put_u32_le(0, if out { IN | OUT } else { IN })
+    c.one.put_u32_le(0, events)
 ====
     c.one.put_u32_le(0, IN)
 >>>>
@@ -19,9 +19,8 @@ if out { IN | OUT } else { IN | OUT })
 >>>>
 
 <<<< scoot/crowd.blood
-needs { scoot.sys.Sys } { let _ = c.tell(REMOVE, fd, 0, false) }
+    let _ = c.tell(REMOVE, fd, 0, 0)
 ====
-needs { scoot.sys.Sys } {}
 >>>>
 
 <<<< scoot/crowd.blood
@@ -52,4 +51,64 @@ needs { scoot.sys.Sys } {}
     if s.lines[i].apart { s.apart -= 1 } else {
 ====
     if s.lines[i].apart {} else {
+>>>>
+
+<<<< scoot/crowd.blood
+&& c.kept[i].stamp == stamp && c.kept[i].fd == fd {
+====
+&& c.kept[i].fd == fd {
+>>>>
+
+<<<< scoot/crowd.blood
+&& c.kept[i].stamp == stamp && c.kept[i].fd == fd {
+====
+&& c.kept[i].stamp == stamp {
+>>>>
+
+<<<< scoot/crowd.blood
+!c.kept[i].apart && c.owner[fd.to_u64()] == KEPT + i.to_u32() {
+====
+!c.kept[i].apart {
+>>>>
+
+<<<< scoot/crowd.blood
+{ if c.named < c.kept.len() { c.forget(c.named) } }
+====
+{}
+>>>>
+
+<<<< scoot/crowd.blood
+            if !c.kept[i].apart { let _ = c.tell(CHANGE, fd, place, events.to_u32()) }
+====
+
+>>>>
+
+<<<< scoot/crowd.blood
+-> bool { c.count == MOST }
+====
+-> bool { false }
+>>>>
+
+<<<< scoot/crowd.blood
+    c.kept.push(Kept { who, stamp, fd, events, apart })
+====
+    c.kept.push(Kept { who, stamp, fd, events, apart: false })
+>>>>
+
+<<<< scoot/server.blood
+if !s.crowd.keep(who, stamp, fd, events) || s.crowd.is_full() {
+====
+if !s.crowd.keep(who, stamp, fd, events) {
+>>>>
+
+<<<< scoot/server.blood
+if turn.is_empty() { s.crowd
+====
+if false { s.crowd
+>>>>
+
+<<<< scoot-dbus/link.blood
+    l.dials += 1
+====
+
 >>>>

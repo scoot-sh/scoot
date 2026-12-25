@@ -12,7 +12,6 @@
   stdenv,
   stdenvNoCC,
   callPackage,
-  fetchurl,
   binutils-unwrapped,
   file,
   libxkbcommon,
@@ -170,12 +169,6 @@ let
     file_info.mode = 493; # 0755
   };
   unit = src: text "/usr/lib/systemd/user/${baseNameOf src}" src;
-  # Files that name the font package differ between the distributions.
-  arched = name: file: {
-    deb = packaging + "/deb/${file}";
-    rpm = packaging + "/rpm/${file}";
-    arch = packaging + "/arch/${name}/${file}";
-  };
 
   # needs: it does not do its work without. wants: installed along unless the
   # user says no (on Arch, which has no such thing, named to them). likes: named.
@@ -219,7 +212,15 @@ let
       ];
       files = format: doc: [
         (unit "${packaging}/deb/scootbar.service")
-        (text "${doc}/bar.toml.example" "${(arched "scootbar" "bar.toml.example").${format}}")
+        # Its font package has another name in each.
+        (text "${doc}/bar.toml.example"
+          {
+            deb = "${packaging}/deb/bar.toml.example";
+            rpm = "${packaging}/rpm/bar.toml.example";
+            arch = "${packaging}/arch/scootbar/bar.toml.example";
+          }
+          .${format}
+        )
       ];
     };
     scootbg.wants = [ from.curl ];
@@ -241,7 +242,15 @@ let
       files = format: doc: [
         (unit "${packaging}/deb/scootnotify.service")
         (text "/usr/share/dbus-1/services/org.freedesktop.Notifications.service" "${packaging}/deb/org.freedesktop.Notifications.service")
-        (text "${doc}/notify.toml.example" "${(arched "scootnotify" "notify.toml.example").${format}}")
+        # Its font package has another name in each.
+        (text "${doc}/notify.toml.example"
+          {
+            deb = "${packaging}/deb/notify.toml.example";
+            rpm = "${packaging}/rpm/notify.toml.example";
+            arch = "${packaging}/arch/scootnotify/notify.toml.example";
+          }
+          .${format}
+        )
       ];
     };
     scootlock = {
@@ -359,24 +368,6 @@ let
     };
   };
 
-  blood =
-    version: name: hash:
-    fetchurl {
-      url = "https://raw.githubusercontent.com/anomalyco/blood/v${version}/${name}";
-      inherit hash;
-    };
-  # What is compiled into every program beside our own code: Blood's runtime,
-  # its standard library and packages, and what those took from others.
-  licenses =
-    assert lib.assertMsg (
-      apps.all.blood.version == "0.0.22"
-    ) "nix/blood-distro.nix has the licenses of Blood 0.0.22: take those of ${apps.all.blood.version}";
-    [
-      (blood "0.0.22" "LICENSE" "sha256-sf5pr+L2/giE78iTbatpu986MZs4KKll7hME+9amACE=")
-      (blood "0.0.22" "THIRD-PARTY-NOTICES.md" "sha256-wQNP+sTGwam8EfL6Px3eicxqt/+1FgFOEleRnkyRYmY=")
-      (blood "0.0.22" "UNICODE-LICENSE.txt" "sha256-56k7AJVlz85VkZo4FDesTbiD6dohJvoouR0ScyvFPZY=")
-    ];
-
   packagesFor =
     arch:
     let
@@ -437,8 +428,11 @@ let
               )
               ++ (p.files or (_: _: [ ])) format doc
               ++ [
-                (text "${f.licenses package}/NOTICE" "${../NOTICE}" // licenseType)
-                (text "${f.licenses package}/THIRD-PARTY-LICENSES" "made/THIRD-PARTY-LICENSES" // licenseType)
+                (text "${f.licenses package}/NOTICE" "${apps.notices}/NOTICE" // licenseType)
+                (
+                  text "${f.licenses package}/THIRD-PARTY-LICENSES" "${apps.notices}/THIRD-PARTY-LICENSES"
+                  // licenseType
+                )
               ]
               # rpm leaves a folder behind that no package says is its own.
               ++ lib.optionals (format == "rpm") (
@@ -454,7 +448,7 @@ let
                     (text "${doc}/changelog.Debian.gz" "made/${package}.changelog.gz")
                   ]
                 else
-                  [ (text "${f.licenses package}/LICENSE" "${../LICENSE}" // licenseType) ]
+                  [ (text "${f.licenses package}/LICENSE" "${apps.notices}/LICENSE" // licenseType) ]
               );
           }
         );
@@ -513,11 +507,6 @@ let
               --templates ${../crates/scootgreet/scripts} --session /usr/bin/scoot-session
           '') formats
         )}
-        {
-          echo "The programs are compiled with Blood. Its runtime, its standard library and"
-          echo "its packages are inside them, under these licenses."
-          for text in ${toString licenses}; do printf '\n%s\n\n' "------------------------------------------------------------"; cat $text; done
-        } >made/THIRD-PARTY-LICENSES
         {
           echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
           echo "Upstream-Name: scoot"
