@@ -286,7 +286,14 @@ fn Server.guide(s: Server) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     words
 }
 
-priv fn on_path(name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
-    for dir in std.text.split(std.os.env("PATH") ?? "", ":") { if !dir.is_empty() && (std.sys.Fs.exists("${dir}/${name}") ?? false) { return true } }
-    false
+priv fn on_path(name: str) -> bool needs { std.sys.Env, std.sys.Fs } { path_of(name) is .Some(_) }
+
+/// Where the program `name` is.
+fn path_of(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if name.contains("/") { return if std.sys.Fs.exists(name) ?? false { .Some(name.clone()) } else { .None } }
+    for dir in std.text.split(std.os.env("PATH") ?? "", ":") {
+        let path = "${dir}/${name}"
+        if !dir.is_empty() && (std.sys.Fs.exists(path) ?? false) { return .Some(path) }
+    }
+    .None
 }

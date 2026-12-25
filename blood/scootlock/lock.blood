@@ -81,7 +81,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }
     if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
     // A locked session that nothing can open is the worst this could do.
-    if !answers(mut judge) { warn("the password checker does not work; not locking"); return NOT_LOCKED }
+    if !judge.answers(5000) { warn("the password checker does not work; not locking"); return NOT_LOCKED }
     let l = Locker {
         shell,
         turn: scootkit.turn.Turn.new(),
@@ -119,13 +119,6 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     l.hears.close()
     l.checker.stop()
     code
-}
-
-/// Whether a fresh checker says that it is ready.
-priv fn answers(mut c: scootlock.checker.Checker) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    let fds = std.os.poll_batch(c.socket, 1)
-    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000) ?? 0
-    c.hear() is .Some(.Ready)
 }
 
 /// Loads what the screen is drawn with.

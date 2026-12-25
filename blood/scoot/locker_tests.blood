@@ -4,16 +4,16 @@ namespace scoot.server
 const LOCK: u32 = 14
 
 /// What a locker without pictures says.
-priv fn locks() -> Vec<u8> {
+fn locks() -> Vec<u8> {
     let o = scoot.wire.Out {}
     scoot.ask.wl_registry_bind(mut o, 2, 28, b"ext_session_lock_manager_v1", 1, 13)
     scoot.ask.ext_session_lock_manager_v1_lock(mut o, 13, LOCK)
     o.bytes
 }
 
-priv fn unlocks() -> Vec<u8> { let o = scoot.wire.Out {}; scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut o, LOCK); o.bytes }
+fn unlocks() -> Vec<u8> { let o = scoot.wire.Out {}; scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut o, LOCK); o.bytes }
 
-priv fn Room.says(mut r: Room, bytes: Vec<u8>) needs { Machine, std.Unsafe } {
+fn Room.says(mut r: Room, bytes: Vec<u8>) needs { Machine, std.Unsafe } {
     tell(mut r.message, r.guest, bytes, 0, -1)
     r.house.run()
 }
