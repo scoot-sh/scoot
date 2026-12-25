@@ -6,6 +6,10 @@ namespace scoot.world
 @derive(Copy, Eq, Hash)
 pub struct Rect { pub x0: i64 = 0, pub y0: i64 = 0, pub x1: i64 = 0, pub y1: i64 = 0 }
 
+/// No surface counts as larger. Two sizes multiplied, at the largest scale of an
+/// output, still fit in 64 bits.
+pub const LARGEST: i64 = 0x1000_0000
+
 pub fn Rect.sized(x: i64, y: i64, w: i64, h: i64) -> Rect { Rect { x0: x, y0: y, x1: x + w, y1: y + h } }
 
 pub fn Rect.is_empty(r: Rect) -> bool { r.x1 <= r.x0 || r.y1 <= r.y0 }

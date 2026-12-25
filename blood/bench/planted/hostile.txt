@@ -1,0 +1,12 @@
+# What hostile clients must not reach: numbers as large as the protocol has.
+
+<<<< scoot/surface.blood
+.Some(Extent { w: std.num.clamp(width.to_i64() / k, 1, LARGEST), h: std.num.clamp(height.to_i64() / k, 1, LARGEST) })
+====
+.Some(Extent { w: std.num.max(width.to_i64() / k, 1), h: std.num.max(height.to_i64() / k, 1) })
+>>>>
+
+<<<< scoot/scene.blood
+    if from.is_empty() { return .None }
+====
+>>>>
