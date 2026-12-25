@@ -246,10 +246,11 @@ def judge(room, p, users, a, memory):
     try:
         if a.alone: return memory.ask(memory.key(p, everybody, "alone"), alone)
         how, by = memory.ask(memory.key(p, own), lambda: room.meet(p, own)); near = by
-        if how == "LIVED": how, by = memory.ask(memory.key(p, everybody, "all"), widely)
         scenes = a.scenes
+        # What only a scene can see is not worth a run from an empty store.
+        if how == "LIVED" and p.scene and not scenes: return "left to", p.scene
+        if how == "LIVED": how, by = memory.ask(memory.key(p, everybody, "all"), widely)
         if how == "LIVED" and scenes and p.by: how, by = memory.ask(memory.key(p, [p.program or own[0]], "\n".join([p.scene, *p.by])), lambda: room.scenes(p))
-        if how == "LIVED" and p.scene and not scenes: how, by = "left to", p.scene
         return how, by
     except NotRun as e: return "NOT RUN", str(e)
 

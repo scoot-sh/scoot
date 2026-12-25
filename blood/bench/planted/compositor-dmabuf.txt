@@ -148,19 +148,19 @@ if false
 (0x3272 + k * 2, 0x3443
 >>>>
 
-<<<< scoot-gl/glass.blood
+<<<< scoot-gl/glass.blood @gpu
 if (t == 1) p = ivec2(p.y, q.x);
 ====
 if (t == 1) p = ivec2(q.y, p.x);
 >>>>
 
-<<<< scoot-gl/glass.blood
+<<<< scoot-gl/glass.blood @gpu
 p.y = turn.w - 1 - p.y;
 ====
 p.y = turn.w - p.y;
 >>>>
 
-<<<< scoot-gl/glass.blood
+<<<< scoot-gl/glass.blood @gpu
     if t.image != 0 { let _ = Driver.destroy(g.imports.destroy, g.display, t.image) }
 
 ====
