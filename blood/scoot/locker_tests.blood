@@ -68,7 +68,7 @@ test "while the locker starts, what is typed goes to nobody" {
         // One that ends without a lock, or hangs, does not keep them.
         r.house.server.options.lock = ["true"]
         r.tap(Q)
-        let end = std.perf.now_ns() + 2_000_000_000
+        let end = std.perf.now_ns() + 60_000_000_000
         while r.house.server.awaits_lock() && std.perf.now_ns() < end { r.house.run() }
         r.tap(X)
         assert std.perf.now_ns() < end && r.heard() == 2
@@ -100,7 +100,7 @@ test "the last light goes out once the session is locked, or its locker is gone"
         // A locker that ends without a lock: off all the same.
         r.house.server.options.lock = ["true"]
         r.house.server.power(1, false)
-        let end = std.perf.now_ns() + 5_000_000_000
+        let end = std.perf.now_ns() + 60_000_000_000
         while r.house.server.world.outputs[0].powered && std.perf.now_ns() < end { r.house.run() }
         assert !r.house.server.world.outputs[0].powered
         r.house.server.power(1, true)

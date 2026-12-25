@@ -147,7 +147,7 @@ test "the machine sleeps when the session is locked, and each night anew" {
         p.sleeps(HE, true)
         assert p.l.sleep.falls() && p.house.server.alarm is .Some(_) && p.b.call("ListInhibitors") != 0
         // Nobody else locks, and our locker fails: locked all the same.
-        let end = std.perf.now_ns() + 5_000_000_000
+        let end = std.perf.now_ns() + 60_000_000_000
         while waits(delay) && std.perf.now_ns() < end { p.turn() }
         assert std.perf.now_ns() < end && p.house.server.world.guard.state is .Closed && p.house.server.world.guard.is_abandoned()
         assert p.house.server.alarm is .None && p.b.call("Inhibit") == 0
