@@ -10,9 +10,16 @@ test "a battery that is low at the start did not get low" {
     }
 }
 
+/// Waits until `timer`, set for the past, has gone off: the kernel may take a moment.
+priv fn has_gone_off(timer: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(timer, 1)
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0) == 1
+}
+
 /// Whether the clock's timer would wake the bar now that it has gone off.
-priv fn rings(mut m: Modules) -> bool needs { std.sys.Host, scootkit.sys.Sys } {
+priv fn rings(mut m: Modules) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     scootkit.sys.arm(m.timer, 1) ?? ()
+    assert has_gone_off(m.timer)
     let waits: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     m.listen(mut waits)
     waits.wake(.Titles, 0)
@@ -28,12 +35,11 @@ test "the clock's timer wakes the bar while any output has a clock, and is not s
         let none = scootbar.config.parse(b"left = ['looks']\n")?
         for with in ["left = ['clock']\n", "left = ['looks']\n[output.B]\nright = ['clock']\n"] {
             m.reopen(none)
+            assert !rings(mut m)
             // Gone off, and still so after a tick: that set it to nothing new.
-            scootkit.sys.arm(m.timer, 1)?
             m.tick(none)
-            assert !m.news.has(.Clock) && !rings(mut m)
             let gone = std.os.poll_batch(m.timer, 1)
-            assert (std.os.Libc.poll(mut gone, std.ffi.CNfds.from_u64(1), 1000) ?? 0) == 1
+            assert !m.news.has(.Clock) && (std.os.Libc.poll(mut gone, std.ffi.CNfds.from_u64(1), 0) ?? 0) == 1
             let c = scootbar.config.parse(std.bytes.of_str(with))?
             c.format = "%Y"
             m.views[scootbar.module.Module.Clock.row()].clear()
