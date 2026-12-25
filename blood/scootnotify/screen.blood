@@ -70,6 +70,7 @@ pub struct Screen {
     /// Nothing is shown any more; what drawing needs is given back then.
     cools: Option<u64> = .None
     warned: bool = false
+    lost_output: bool = false
     pub warnings: Vec<str> = []
 }
 
@@ -437,8 +438,9 @@ pub fn Screen.cards_wish(s: Screen, p: Place) -> scootui.shell.Layer {
 priv fn Screen.output(mut s: Screen) -> u32 {
     let .Some(name) = s.c.output else { return 0 }
     for o in s.sh.outputs { if o.name == name { return o.id } }
-    if !s.warned { s.warnings.push("output \"${name}\" is gone; showing on the compositor's choice") }
-    s.warned = true
+    // Once a run: it would come with every stack.
+    if !s.lost_output { s.warnings.push("output \"${name}\" is gone; showing on the compositor's choice") }
+    s.lost_output = true
     0
 }
 
