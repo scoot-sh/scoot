@@ -28,7 +28,10 @@ pub struct Band {
     pub rect: scootui.draw.geom.Rect
     pub holds: Owes
     pub layer: scootui.draw.layer.Layer
+    /// What is under the words, in `kept`: everywhere if there is a picture, else
+    /// where every key paints. The rest is made again where it is needed.
     ground: Vec<u8>
+    kept: scootui.draw.geom.Rect
     place: scootui.draw.place.Place
     /// Whether the card is in `layer`.
     carded: bool
@@ -117,9 +120,12 @@ pub fn Screen.on(move place: scootui.draw.place.Place, scale: i64, drawn: f32, m
 }
 
 priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, holds: Owes, bake: scootui.draw.bake.Bake, picture: Option<scootui.draw.picture.Picture>) -> Band {
-    let ground: Vec<u8> = []
-    bake.fill(picture, rect, mut ground)
-    Band { rect, holds, layer: scootui.draw.layer.Layer { pixels: ground.clone(), width: rect.w, height: rect.h }, ground, place: place.within(rect), carded: false }
+    let (pixels, ground): (Vec<u8>, Vec<u8>) = ([], [])
+    bake.fill(picture, rect, mut pixels)
+    let (inside, whole) = (place.within(rect), scootui.draw.geom.Rect { x: 0, y: 0, w: rect.w, h: rect.h })
+    let kept = if picture is .Some(_) { whole } else if holds.card { inside.card.reach.meet(whole) } else { scootui.draw.geom.NONE }
+    bake.fill(picture, scootui.draw.geom.Rect { x: rect.x + kept.x, y: rect.y + kept.y, w: kept.w, h: kept.h }, mut ground)
+    Band { rect, holds, kept, layer: scootui.draw.layer.Layer { pixels, width: rect.w, height: rect.h }, ground, place: inside, carded: false }
 }
 
 /// The kit's avatar is another one now.
@@ -129,35 +135,51 @@ pub fn Screen.meet(mut s: Screen, kit: Kit) {
     s.card.name.push_byte(0)
 }
 
+/// Lets go of the clock's pixels until they change with the next minute: they are on
+/// the screen. The card's change with every key, and stay.
+pub fn Screen.rest(mut s: Screen, which: u64) needs { std.sys.Fs, scootui.line.Pages, scootkit.sys.Sys } {
+    if s.bands[which].holds.card || s.bands[which].layer.pixels.len() == 0 { return }
+    scootui.draw.release.bytes(std.mem.take(mut s.bands[which].layer.pixels))
+}
+
 /// Rows `from..to` of the frame under the bands, XRGB, into `out`.
 pub fn Screen.strip(s: Screen, picture: Option<scootui.draw.picture.Picture>, from: i64, to: i64, mut out: Vec<u8>) {
     s.bake.fill(picture, scootui.draw.geom.Rect { x: 0, y: from, w: s.place.width, h: to - from }, mut out)
 }
 
 /// Puts the ground back in `rect` and adds it to `damage`.
-priv fn Band.uncover(mut b: Band, rect: scootui.draw.geom.Rect, mut damage: scootui.draw.geom.Rect) {
+priv fn Band.uncover(mut b: Band, bake: scootui.draw.bake.Bake, rect: scootui.draw.geom.Rect, mut damage: scootui.draw.geom.Rect) {
     let r = rect.clip(b.rect.w, b.rect.h)
     if r.is_empty() { return }
     damage = damage.union(r)
+    if r.meet(b.kept) != r {
+        let here = scootui.draw.geom.Rect { x: b.rect.x + r.x, y: b.rect.y + r.y, w: r.w, h: r.h }
+        return bake.plain(here, mut b.layer.pixels, ((r.y * b.rect.w + r.x) * 4).to_u64(), (b.rect.w * 4).to_u64())
+    }
     for y in r.y..r.bottom() {
-        let at = ((y * b.rect.w + r.x) * 4).to_u64()
-        b.layer.pixels.copy_from_slice(at, b.ground, at, (r.w * 4).to_u64())
+        let (to, from) = (((y * b.rect.w + r.x) * 4).to_u64(), (((y - b.kept.y) * b.kept.w + r.x - b.kept.x) * 4).to_u64())
+        b.layer.pixels.copy_from_slice(to, b.ground, from, (r.w * 4).to_u64())
     }
 }
 
 /// Paints what `owes` names in band `which`, 0 or 1. Without a `card` its
 /// place shows the ground.
 pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now_ms: u64) -> Painted {
-    s.bands[which].paint(mut s.card, s.inks, owes, mut kit, clock, card, now_ms)
+    s.bands[which].paint(mut s.card, s.bake, s.inks, owes, mut kit, clock, card, now_ms)
 }
 
-priv fn Band.paint(mut b: Band, mut pieces: Pieces, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted {
+priv fn Band.paint(mut b: Band, mut pieces: Pieces, bake: scootui.draw.bake.Bake, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted {
     let todo = Owes { clock: owes.clock && b.holds.clock, card: owes.card && b.holds.card }
     // Where the two overlap, neither can be painted without the other.
     let together = (todo.clock || todo.card) && b.holds.clock && b.holds.card && !b.place.clock.meet(b.place.card.rect).is_empty()
     if together { todo = b.holds }
     let damage = scootui.draw.geom.NONE
-    if todo.clock { b.uncover(b.place.clock, mut damage) }
+    if b.layer.pixels.len() == 0 && !b.rect.is_empty() {
+        b.layer.pixels.resize_u8((b.rect.w * b.rect.h * 4).to_u64(), 0)
+        b.uncover(bake, b.layer.all(), mut damage)
+        damage = scootui.draw.geom.NONE
+    }
+    if todo.clock { b.uncover(bake, b.place.clock, mut damage) }
     let wake: Option<u64> = .None
     if todo.card {
         let place = b.place.card
@@ -166,18 +188,18 @@ priv fn Band.paint(mut b: Band, mut pieces: Pieces, inks: scootui.draw.bake.Inks
             wake = next
             if together || !b.carded || !kit.text.is_open() || changes == ALL {
                 changes = ALL
-                b.uncover(place.rect, mut damage)
+                b.uncover(bake, place.rect, mut damage)
             } else {
-                if changes.person { b.uncover(place.person, mut damage) }
-                if changes.field { b.uncover(place.reach, mut damage) }
-                if changes.row { b.uncover(place.message.rect, mut damage) }
+                if changes.person { b.uncover(bake, place.person, mut damage) }
+                if changes.field { b.uncover(bake, place.reach, mut damage) }
+                if changes.row { b.uncover(bake, place.message.rect, mut damage) }
             }
             if todo.clock { scootui.draw.words.clock(mut b.layer, mut kit.text, b.place, clock, inks, kit.look.foreground) }
             pieces.paint(mut b.layer, mut kit, inks.dark, place, c, changes, now)
             b.carded = true
             return Painted { damage, wake }
         }
-        b.uncover(place.rect, mut damage)
+        b.uncover(bake, place.rect, mut damage)
         b.carded = false
         pieces.field.forget()
         pieces.message.forget()

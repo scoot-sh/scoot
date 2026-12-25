@@ -267,3 +267,27 @@ test "strips and any part of them are one frame" {
         }
     }
 }
+
+test "a clock that was let go comes back with the next minute, and the card stays" {
+    provide { std.sys.Host, scootui.line.Pages, scootkit.sys.Sys } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let png = try { image.png_encode(waves(90, 70))? } catch { _ => [] }
+        for picture in [Option<scootui.draw.picture.Picture>.None, .Some(scootui.draw.decode.backdrop(png)?)] {
+            for (w, h) in [(1280i64, 720i64), (500, 800)] {
+                let (a, b, c) = (scootui.draw.screen.Screen.fit(w, h, 1, mut k, picture), scootui.draw.screen.Screen.fit(w, h, 1, mut k, picture), noon())
+                let apart = !a.bands[1].rect.is_empty()
+                for minute: u8 in 40..43 {
+                    let _ = c.set(scootui.draw.clock.Local { hour: 12, minute, weekday: 3, month: 9, day: 28 }, .H24)
+                    for which: u64 in 0..2 {
+                        let p = a.paint(which, BOTH, mut k, c, .Some(idle()), 0)
+                        let q = b.paint(which, BOTH, mut k, c, .Some(idle()), 0)
+                        assert p.damage == q.damage && a.bands[which].layer.pixels == b.bands[which].layer.pixels
+                        a.rest(which)
+                    }
+                    assert (a.bands[0].layer.pixels.len() == 0) == apart
+                    assert !apart || a.bands[1].layer.pixels.len() > 0
+                }
+            }
+        }
+    }
+}
