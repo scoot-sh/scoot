@@ -151,9 +151,10 @@ priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 10
 ====
 >>>>
 
-<<<< scootctl/looks/built.blood  # put_all
+<<<< scootctl/looks/built.blood  # put_all @a_build_over
             w.commit_durable(.Stable)?
 ====
+            w.abort()
 >>>>
 
 <<<< scootctl/looks/capture.blood  # capture
@@ -244,6 +245,7 @@ priv fn now_unix() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 10
 <<<< scootctl/looks/download.blood  # is_public
             a & 0xe000 == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b == 0 || b == 0x0db8))
 ====
+            true
 >>>>
 
 <<<< scootctl/looks/download.blood  # public_four
@@ -348,6 +350,7 @@ pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(
 <<<< scootctl/looks/install.blood  # land @take-git-
         settle_in(files, t, stage, c, trust, mut done)?
 ====
+        if files.len() == 0 { settle_in(files, t, stage, c, trust, mut done)? }
 >>>>
 
 <<<< scootctl/looks/install.blood  # settle_in @take-git-
@@ -628,11 +631,6 @@ priv fn is_host_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) && b == '.' || 
 
 <<<< scootctl/looks/sync.blood  # came_rendered @sync
         note = .Some("catalog render at ${folder}: ${bad}: rendering fresh")
-====
->>>>
-
-<<<< scootctl/looks/sync.blood  # sync @sync
-    lock.release()
 ====
 >>>>
 
