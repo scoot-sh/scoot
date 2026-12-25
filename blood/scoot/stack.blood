@@ -311,7 +311,7 @@ pub fn World.presented(mut w: World, time: u32) { w.presented_on(time, 0) }
 
 /// The same for those on output `output`, or on any when that is 0.
 pub fn World.presented_on(mut w: World, time: u32, output: u64) {
-    if w.flash.vsync && w.output_at(output) is .Some(o) { w.outputs[o].shown += 1 }
+    if w.output_at(output) is .Some(o) { w.outputs[o].shown += 1 }
     if !w.ticking { return }
     w.ticking = false
     let kept: u64 = 0

@@ -8,6 +8,23 @@ priv fn Stage.press_at(mut e: Stage, x: f64, y: f64) -> str {
     e.go()
 }
 
+test "a press on a bar is beside the launcher too" {
+    let e = up()
+    let (bar, _) = e.bar(2, 30, 30, 0)
+    let (_, l) = e.panel(3, 30, 0, 1, b"scootlaunch")
+    assert e.go() == "" && e.press_at(20.0, 10.0) == ""
+    assert e.w.seat.pointer.surface == slot_of(e.w, e.g, bar) && e.g.times(l, 1) == 1
+}
+
+test "a press on a locked screen closes nothing behind the lock" {
+    let e = up()
+    let (_, l) = e.panel(3, 30, 0, 1, b"scootlaunch")
+    assert e.go() == ""
+    e.w.guard.state = .Closed
+    e.w.moved = true
+    assert e.press_at(20.0, 105.0) == "" && e.g.times(l, 1) == 0
+}
+
 /// A menu of the layer surface `l`'s that asks for the input: its surface and
 /// itself.
 priv fn Stage.menu_on(mut e: Stage, l: u32) -> (u32, u32) {
