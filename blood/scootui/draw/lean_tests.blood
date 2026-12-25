@@ -65,3 +65,40 @@ test "learning a few hundred letters does not move what the font has" {
         assert f.data.len() > len + 16_000 && scootkit.sys.address_of(f.data) == at && next.len() == 100_000
     }
 }
+
+test "a font read by its parts has every letter of the whole one, in less room" {
+    provide { std.sys.Host, std.os.Libc } {
+        for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono(), scootui.test_fonts.mono_otf()] {
+            let all = std.sys.Fs.read_regular_bounded(path, 1 << 24)?.into_vec()
+            let size = all.len()
+            let (whole, f) = (scootui.draw.font.File.parse(move all)?, scootui.draw.font.File.read(path)?)
+            assert f.data.len() < size * 19 / 20 && f.glyphs == whole.glyphs && f.units == whole.units
+            for id in 0..f.glyphs {
+                let (a, b) = (f.outline(id), whole.outline(id))
+                assert f.data[a.at..a.at + a.len].eq(whole.data[b.at..b.at + b.len]) && f.advance(id) == whole.advance(id)
+            }
+            for c: u32 in 32..0x2200 { assert f.glyph(c) == whole.glyph(c) }
+        }
+    }
+}
+
+test "a font whose tables lie oddly is read whole" {
+    provide { std.sys.Host, std.os.Libc } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            let all = std.sys.Fs.read_regular_bounded(scootui.test_fonts.dejavu(), 1 << 24)?.into_vec()
+            let size = all.len()
+            let tables = std.bytes.load_u16_be(all, 4).to_u64()
+            // Two entries for one place: OS/2 lies where head does.
+            let (head, os2) = (0u64, 0u64)
+            for i in 0..tables { match std.bytes.load_u32_be(all, 12 + i * 16) { 0x68656164 => head = 12 + i * 16, 0x4f532f32 => os2 = 12 + i * 16, _ => {} } }
+            assert head > 0 && os2 > 0
+            for k in 8..16u64 { all[os2 + k] = all[head + k] }
+            std.sys.Fs.write_atomic("${d}/odd.ttf", all)?
+            assert scootui.draw.font.File.read("${d}/odd.ttf")?.data.len() == size
+            // One that ends past the file: read whole, it is not there.
+            for k in 12..16u64 { all[os2 + k] = 0x7f }
+            std.sys.Fs.write_atomic("${d}/far.ttf", all)?
+            assert scootui.draw.font.File.read("${d}/far.ttf")?.data.len() == size
+        }?
+    }
+}
