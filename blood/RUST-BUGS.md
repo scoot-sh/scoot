@@ -169,6 +169,8 @@ in e1c2ab9c6, as `blood/*.md`.
 | B14 | `scootbar msg invoke` without a module complains about `msg set`; two more hints name the wrong command | live | `cli` |
 | B15 | After a reload that brings another look, the bar forgets that the pointer rests on a module: no light, no hint | live | |
 | B16 | At the round ends of a clear bar some pixels are one level off: Blood has the exact blend | live | |
+| B17 | All programs with words: letters that the font lacks are boxes, though a font that has them is installed: with DejaVu and Noto CJK every title in Japanese is. Only the bar can be told of another | live | `scootui/src/text.rs` |
+| B18 | All programs with words: a variable CFF font of several parts is drawn with the routines of its first part, and the regions a part begins with are passed over. Noto CJK has neither | read | `ttf-parser` 0.25.1, `cff2.rs` |
 
 ## scootlaunch
 

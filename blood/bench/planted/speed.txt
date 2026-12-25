@@ -645,22 +645,6 @@ for (fd, last) in p.ends { if last < 0 {
 
 >>>>
 
-<<<< scootui/draw/font.blood  # font-odd
-if t.at < free { return .None }
-====
-if false { return .None }
->>>>
-
-<<<< scootui/draw/font.blood  # font-moved
-        size += t.len
-    }
-    let data
-====
-        size += t.len + 1
-    }
-    let data
->>>>
-
 <<<< scootbg/copies.blood  # copy-first-row
 if m.rows == 0 {
 ====

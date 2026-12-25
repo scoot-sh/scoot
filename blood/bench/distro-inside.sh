@@ -87,7 +87,7 @@ for name in "${names[@]}"; do files "$name" | grep -E 'NOTICE|THIRD-PARTY' | whi
 for name in "${names[@]}"; do files "$name"; done | sort -u >/tmp/files
 grep -c . /tmp/files >/dev/null || wrong "no files"
 
-for name in "${names[@]}"; do f=$(files "$name" | grep THIRD-PARTY); want "$name lacks a license of what is compiled in" sh -c 'grep -q "UNICODE LICENSE" "$1" && grep -q "Permission is hereby granted" "$1"' x "$f"; done
+for name in "${names[@]}"; do f=$(files "$name" | grep THIRD-PARTY); want "$name lacks a license of what is compiled in" sh -c 'grep -q "UNICODE LICENSE" "$1" && grep -q "^wayland.xml:" "$1" && grep -q "Kristian H" "$1"' x "$f"; done
 # Every file of the desktop that the Rust packages bring.
 for f in /packaging/deb/*.{service,desktop} /resources/scoot-portals.conf /resources/systemd/user/*; do grep -q "/${f##*/}$" /tmp/files && ok || wrong "nobody brings ${f##*/}"; done
 want "scoot's package lets scootbg's have another version" sh -c "case \"$(needs scoot-blood)\" in *'scootbg-blood'*'='*) ;; *) exit 1 ;; esac"

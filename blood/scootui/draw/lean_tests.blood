@@ -1,10 +1,14 @@
 /// A font whose outlines stay in the file until they are wanted.
 namespace scootui.draw.lean_tests
 
-test "a lean font measures and draws as the whole one, once it has learned the words" {
+test "a font read as its letters are drawn measures and draws as one read whole" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let whole = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
+        let whole = scootui.draw.text.Text.none()
+        whole.files.push(scootui.draw.font.File.parse(std.sys.Fs.read(scootui.test_fonts.dejavu())?.view_of().to_vec())?)
+        whole.add(0, 400, .None, .None)
+        whole.ready()
         let lean = scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?
+        assert lean.files[0].data.len() * 2 < whole.files[0].data.len()
         let run = scootui.draw.text.Run { em: 15.0, weight: 400 }
         let ink = scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255))
         // Letters made of others, some far down the file, and one it has not.
@@ -13,15 +17,9 @@ test "a lean font measures and draws as the whole one, once it has learned the w
             assert whole.measure(bytes, run) == lean.measure(bytes, run)
             let a = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
             let b = a.clone()
-            let blank = a.clone()
             whole.draw(mut a, bytes, run, 0.0, 4, 20, ink, a.all())
-            // Not learned: it lacks what is no small letter or digit, and that is not remembered.
             lean.draw(mut b, bytes, run, 0.0, 4, 20, ink, b.all())
-            assert !b.pixels.view_of().eq(a.pixels.view_of()) || words == ""
-            lean.learn(bytes, 400)
-            b = blank.clone()
-            lean.draw(mut b, bytes, run, 0.0, 4, 20, ink, b.all())
-            assert a.pixels.view_of().eq(b.pixels.view_of())
+            assert a.pixels.view_of().eq(b.pixels.view_of()) && a.pixels.any({ p => p > 0 }) == (words != "")
         }
     }
 }
@@ -29,7 +27,7 @@ test "a lean font measures and draws as the whole one, once it has learned the w
 test "what is no font is refused with a reason" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         for (path, why) in [("/dev/null", "not a regular file"), ("/nowhere", "No such file or directory (os error 2)"), ("/etc/passwd", "not a TrueType or OpenType font")] {
-            let said = try { let _ = scootui.draw.font.File.lean(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
+            let said = try { let _ = scootui.draw.font.File.open(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
             assert said == why
         }
     }
@@ -55,10 +53,14 @@ test "of several fonts in one file it is the first" {
     }
 }
 
-test "learning a few hundred letters does not move what the font has" {
+test "reading a few hundred letters does not move what the font has" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let f = scootui.draw.font.File.lean(scootui.test_fonts.dejavu())?
+        let f = scootui.draw.font.File.open(scootui.test_fonts.dejavu())?
         let (at, len) = (scootkit.sys.address_of(f.data), f.data.len())
+        // Nor did those it has from the start: the room is as large as it was made.
+        let first = len
+        for id in 0..f.glyphs { if !f.lacks(id) && f.outline(id).len > 0 { first = std.num.min(first, f.outline(id).at) } }
+        assert first < len && f.data.cap() >= first + 40_960 && f.data.cap() < first + 41_100
         // What comes after it in the heap, so that it could not grow where it is.
         let next = Vec.zeroed_u8(100_000)
         for id in 36..336u64 { f.fetch(id) }
@@ -66,49 +68,46 @@ test "learning a few hundred letters does not move what the font has" {
     }
 }
 
-test "a font read by its parts has every letter of the whole one, in less room" {
-    provide { std.sys.Host, std.os.Libc } {
-        for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono(), scootui.test_fonts.mono_otf()] {
-            let all = std.sys.Fs.read_regular_bounded(path, 1 << 24)?.into_vec()
-            let size = all.len()
-            let (whole, f) = (scootui.draw.font.File.parse(move all)?, scootui.draw.font.File.read(path)?)
-            assert f.data.len() < size * 19 / 20 && f.glyphs == whole.glyphs && f.units == whole.units
-            for id in 0..f.glyphs {
-                let (a, b) = (f.outline(id), whole.outline(id))
-                assert f.data[a.at..a.at + a.len].eq(whole.data[b.at..b.at + b.len]) && f.advance(id) == whole.advance(id)
+test "a font that may change is read with every letter, and without what is not used" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("whole") { d =>
+            for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono(), scootui.test_fonts.mono_otf()] {
+                let all = std.sys.Fs.read(path)?.view_of().to_vec()
+                let size = all.len()
+                std.sys.Fs.write("${d}/f.ttf", all)?
+                let (whole, f) = (scootui.draw.font.File.parse(move all)?, scootui.draw.font.File.open("${d}/f.ttf")?)
+                assert f.shelf is .None && f.data.len() < size * 19 / 20 && f.glyphs == whole.glyphs && f.units == whole.units
+                for id in 0..f.glyphs {
+                    let (a, b) = (f.outline(id), whole.outline(id))
+                    assert f.data[a.at..a.at + a.len].eq(whole.data[b.at..b.at + b.len]) && f.advance(id) == whole.advance(id)
+                }
+                for c: u32 in 32..0x2200 { assert f.glyph(c) == whole.glyph(c) }
             }
-            for c: u32 in 32..0x2200 { assert f.glyph(c) == whole.glyph(c) }
-        }
+        }?
     }
 }
 
-test "a font whose tables lie oddly is read whole" {
-    provide { std.sys.Host, std.os.Libc } {
+test "a table that ends past the file is not there" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("fonts") { d =>
-            let all = std.sys.Fs.read_regular_bounded(scootui.test_fonts.dejavu(), 1 << 24)?.into_vec()
-            let size = all.len()
-            let tables = std.bytes.load_u16_be(all, 4).to_u64()
-            // Two entries for one place: OS/2 lies where head does.
-            let (head, os2) = (0u64, 0u64)
-            for i in 0..tables { match std.bytes.load_u32_be(all, 12 + i * 16) { 0x68656164 => head = 12 + i * 16, 0x4f532f32 => os2 = 12 + i * 16, _ => {} } }
-            assert head > 0 && os2 > 0
-            for k in 8..16u64 { all[os2 + k] = all[head + k] }
-            std.sys.Fs.write_atomic("${d}/odd.ttf", all)?
-            assert scootui.draw.font.File.read("${d}/odd.ttf")?.data.len() == size
-            // One that ends past the file: read whole, it is not there.
-            for k in 12..16u64 { all[os2 + k] = 0x7f }
-            std.sys.Fs.write_atomic("${d}/far.ttf", all)?
-            assert scootui.draw.font.File.read("${d}/far.ttf")?.data.len() == size
+            let all = std.sys.Fs.read(scootui.test_fonts.dejavu())?.view_of().to_vec()
+            for i in 0..std.bytes.load_u16_be(all, 4).to_u64() { if std.bytes.load_u32_be(all, 12 + i * 16) == 0x4f532f32 { for k in 12..16u64 { all[12 + i * 16 + k] = 0x7f } } }
+            std.sys.Fs.write("${d}/far.ttf", all)?
+            assert scootui.draw.font.File.open("${d}/far.ttf")?.glyph('a') != 0
         }?
     }
 }
 
 test "a family writes as the whole fonts draw, and holds little of its files" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("family") { d =>
+        // Copies that may be written over are read whole.
+        std.sys.Fs.make_dir_all("${d}/dejavu")?
+        std.sys.Fs.make_dir_all("${d}/jetbrains-mono")?
+        for name in ["dejavu/DejaVuSans.ttf", "jetbrains-mono/JetBrainsMono-Regular.ttf", "jetbrains-mono/JetBrainsMono-Light.ttf", "jetbrains-mono/JetBrainsMono-Bold.ttf", "jetbrains-mono/JetBrainsMono[wght].ttf"] { std.sys.Fs.write("${d}/${name}", std.sys.Fs.read(scootui.test_fonts.at(name))?)? }
         // A file for each weight, and one for all of them.
         for name in ["dejavu/DejaVuSans.ttf", "jetbrains-mono/JetBrainsMono-Regular.ttf", "jetbrains-mono/JetBrainsMono[wght].ttf"] {
-            let files = scootui.draw.text.Files { regular: scootui.test_fonts.at(name) }
-            let (whole, lean) = (scootui.draw.text.Text.of(files, [400, 600, 700])?, scootui.draw.text.Text.family(files, [400, 600, 700])?)
+            let (whole, lean) = (scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/${name}" }, [400, 600, 700])?, scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.at(name) }, [400, 600, 700])?)
+            for i in 0..lean.faces.len() { assert !lean.faces[..i].any({ f => f.weight == lean.faces[i].weight }) }
             assert lean.faces.len() == whole.faces.len() && lean.held() * 3 < whole.held() * 2
             for weight in [400i64, 600, 700] { for words in ["Quartz 3/4", "\u{c5}ngstr\u{f6}m \u{1e69}", "\u{4e00}"] {
                 let (bytes, run) = (std.bytes.of_str(words), scootui.draw.text.Run { em: 15.0, weight, italic: weight == 600 })
@@ -117,19 +116,19 @@ test "a family writes as the whole fonts draw, and holds little of its files" {
                 let a = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
                 let b = a.clone()
                 whole.draw(mut a, bytes, run, 0.0, 4, 20, ink, a.all())
-                lean.write(mut b, bytes, run, 0.0, 4, 20, ink, b.all())
+                lean.draw(mut b, bytes, run, 0.0, 4, 20, ink, b.all())
                 assert a.pixels.view_of().eq(b.pixels.view_of()) && a.pixels.view_of().any({ p => p != 0 })
             } }
             lean.close()
         }
-    }
+    }? }
 }
 
 test "the italic is looked for once" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("italic") { d =>
             for name in ["Some.ttf", "Some-Italic.ttf"] { std.sys.Fs.write("${d}/${name}", std.sys.Fs.read(scootui.test_fonts.mono())?)? }
-            let t = scootui.draw.text.Text.family(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
+            let t = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
             for _ in 0..3 { t.add_italic("${d}/Some.ttf") }
             assert t.files.len() == 2 && t.faces.len() == 2 && t.faces[1].italic
             t.close()
@@ -142,8 +141,8 @@ test "only a font that is small in memory stays open, and is itself again after 
         std.r#test.with_temp_dir("light") { d =>
             // One that may be written over is read whole.
             std.sys.Fs.write("${d}/Some.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
-            let whole = scootui.draw.text.Text.family(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
-            let t = scootui.draw.text.Text.family(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400])?
+            let whole = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
+            let t = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400])?
             assert !whole.is_light(262_144) && whole.is_light(1 << 24) && t.is_light(262_144)
             std.sys.Fs.remove("${d}/Some.ttf")?
             assert !whole.is_light(1 << 24)
@@ -151,7 +150,7 @@ test "only a font that is small in memory stays open, and is itself again after 
             let pictures: Vec<Vec<u8>> = []
             for _ in 0..2 {
                 let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
-                t.write(mut on, b"Quartz", run, 0.0, 4, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
+                t.draw(mut on, b"Quartz", run, 0.0, 4, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
                 pictures.push(on.pixels.clone())
                 t.tidy()
                 assert t.glyphs.len() == 0 && t.coverage.len() == 0

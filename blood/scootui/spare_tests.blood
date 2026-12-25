@@ -1,0 +1,166 @@
+/// Letters that the font lacks, from the folders of a machine made for it.
+namespace scootui.spare
+
+/// Armenian, which JetBrains Mono has not and DejaVu has.
+priv const LETTER: u32 = 0x531
+priv const WORD: str = "Ա"
+priv const RUN: scootui.draw.text.Run = scootui.draw.text.Run { em: 20.0, weight: 400 }
+
+priv fn mono(weights: [i64]) -> scootui.draw.text.Text needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } fails { scootui.draw.font.Unusable } { scootui.draw.text.Text.lean(scootui.test_fonts.mono(), weights)? }
+
+priv fn best(names: [str], wide: bool, tongue: str) -> str {
+    let at: u64 = 0
+    for i in 1..names.len() { if rank(names[i], wide, tongue) < rank(names[at], wide, tongue) { at = i } }
+    names[at].clone()
+}
+
+test "a plain sans is looked into first, for the wide scripts one of all of them" {
+    assert best(["/a/Noto-Bold.ttf", "/bold/NotoSerif.ttf", "/a/NotoSansMono.ttf", "/a/NotoSans.ttf", "/a/NotoSans-Italic.ttf"], false, "") == "/a/NotoSans.ttf"
+    assert best(["/a/NotoSans.ttf", "/a/NotoSerifCJK.ttc", "/a/NotoSansCJK.ttc"], true, "") == "/a/NotoSansCJK.ttc"
+    assert best(["/a/NotoSansCJKjp-Regular.otf", "/a/NotoSansCJKsc-Bold.otf", "/a/NotoSansCJKsc-Regular.otf"], true, "SC") == "/a/NotoSansCJKsc-Regular.otf"
+    assert best(["/a/NotoSans.ttf", "/a/NotoSansCJKkr.otf"], false, "KR") == "/a/NotoSans.ttf"
+}
+
+test "a language says which of the wide fonts" {
+    for (locale, said) in [("zh_TW.UTF-8", "TC"), ("zh_HK", "HK"), ("zh_CN.UTF-8", "SC"), ("zh", "SC"), ("ko_KR.UTF-8", "KR"), ("ja_JP", "JP"), ("de_DE.UTF-8", ""), ("C", ""), ("", "")] { assert "${locale} ${tongue(locale)}" == "${locale} ${said}" }
+}
+
+test "signs that are never seen are not looked for" {
+    for c in [0x9u32, 0x20, 0x85, 0xa0, 0x200d, 0x2028, 0x2060, 0xe0b0, 0xfe0f, 0xfeff, 0xfffd, 0xe0041] { assert !is_sought(c) }
+    for c in [0x41u32, 0x531, 0x3042, 0x6f22, 0xd55c, 0x20000] { assert is_sought(c) }
+    for c in [0x3042u32, 0x6f22, 0xd55c, 0xff01, 0x20000] { assert is_wide(c) }
+    for c in [0x41u32, 0x531, 0x0e01, 0x1f600] { assert !is_wide(c) }
+}
+
+test "a letter comes from the machine's fonts, as if that font had been named" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            let folder = "${d}/.local/share/fonts/deep"
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.write_text("${folder}/Another.ttf", "no font")?
+            std.sys.write_text("${folder}/ReadMe.txt", "no font")?
+            std.sys.Fs.write("${folder}/Spare.TTF", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
+            let (t, named, alone) = (mono([400])?, mono([400])?, mono([400])?)
+            named.behind_too(scootui.test_fonts.dejavu(), 0)?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("HOME", d)
+                std.sys.Env.Test.set("FONTCONFIG_FILE", "/nowhere")
+                let files = scootui.fonts.every()
+                assert files.contains("${folder}/Spare.TTF") && !files.contains("${folder}/ReadMe.txt")
+                let _ = t.measure(b"plain words", RUN)
+                assert !mend(mut t) && t.searches == 0
+                assert t.measure(WORD, RUN) == alone.measure(WORD, RUN)
+                assert mend(mut t) && !mend(mut t)
+            }
+            assert t.measure(WORD, RUN) == named.measure(WORD, RUN) && t.advance(LETTER, RUN) != alone.advance(LETTER, RUN)
+            assert t.advance('a', RUN) == alone.advance('a', RUN)
+            assert t.spares == 1 && t.wanting.len() == 0 && t.lost.len() == 0
+        }?
+    }
+}
+
+test "what nobody has is looked for once, and not without end" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let t = scootui.draw.text.Text.lean(scootui.test_fonts.at("jetbrains-mono/JetBrainsMono[wght].ttf"), [400, 700])?
+        let files = [scootui.test_fonts.mono(), "/nowhere.ttf"]
+        let _ = t.advance(LETTER, RUN)
+        assert !search(mut t, files.to_vec(), "") && t.searches == 1 && t.lost.contains(LETTER)
+        // In bold it is a new letter, but not a new question.
+        let _ = t.advance(LETTER, scootui.draw.text.Run { em: 20.0, weight: 700 })
+        assert t.wanting.len() == 0
+        for i in 0..100u32 {
+            let _ = t.advance(LETTER + 1 + i, RUN)
+            if t.wanting.len() > 0 && t.searches < MAX_SEARCHES { assert !search(mut t, files.to_vec(), "") }
+        }
+        assert t.searches == MAX_SEARCHES && t.wanting.len() > 0
+        t.since = std.perf.now_ns()
+        provide { std.sys.Env.Test } { assert !mend(mut t) && t.wanting.len() == 0 }
+    }
+}
+
+test "what stood in is let go, and found again without a search" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        std.r#test.with_temp_dir("shed") { d =>
+            for (name, from) in [("Some.ttf", "Regular"), ("Some-Italic.ttf", "Bold")] { std.sys.Fs.write("${d}/${name}", std.sys.Fs.read(scootui.test_fonts.at("jetbrains-mono/JetBrainsMono-${from}.ttf"))?)? }
+            let t = scootui.draw.text.Text.lean("${d}/Some.ttf", [400])?
+            t.behind_too(scootui.test_fonts.dejavu(), 0)?
+            // The italic comes after what is let go.
+            t.add_italic("${d}/Some.ttf")
+            let slanted = scootui.draw.text.Run { em: 30.0, weight: 400, italic: true }
+            let (wide, before, plain) = (t.measure(WORD, RUN), drawn(mut t, slanted), drawn(mut t, RUN))
+            assert t.files.len() == 3 && before != plain
+            t.shed()
+            assert t.files.len() == 2 && t.spares == 0 && !t.faces.any({ f => f.behind })
+            assert drawn(mut t, slanted) == before && drawn(mut t, RUN) == plain
+            assert t.measure(WORD, RUN) != wide && t.wanting.len() == 1
+            provide { std.sys.Env.Test } { assert mend(mut t) && !mend(mut t) }
+            assert t.measure(WORD, RUN) == wide && t.spares == 1 && t.searches == 0 && t.since == 0
+            t.close()
+        }?
+    }
+}
+
+priv fn drawn(mut t: scootui.draw.text.Text, run: scootui.draw.text.Run) -> Vec<u8> needs { std.os.Libc } {
+    let l = scootui.draw.layer.blank(200, 50)
+    t.draw(mut l, b"Agf", run, 0.0, 4, 35, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
+    move l.pixels
+}
+
+test "after a minute what was in vain may be looked for again" {
+    let t = scootui.draw.text.Text.none()
+    t.since = 5
+    t.searches = MAX_SEARCHES
+    t.lost.push(LETTER)
+    renew(mut t, 4 + MINUTE)
+    assert t.searches == MAX_SEARCHES && t.lost.len() == 1
+    renew(mut t, 5 + MINUTE)
+    assert t.searches == 0 && t.lost.len() == 0 && t.since == 5 + MINUTE
+}
+
+test "a font that varies stands in at both weights" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = scootui.test_fonts.at("jetbrains-mono/JetBrainsMono[wght].ttf")
+        let t = scootui.draw.text.Text.lean(path, [400, 700])?
+        t.behind_too(path, 0)?
+        for weight in [400i64, 700] {
+            let .Some(own) = t.faces.find_index({ f => !f.behind && f.weight == weight }) else { assert false; return }
+            let spare = t.stand_in('a', own)
+            assert t.faces[spare.face].behind && t.faces[spare.face].weight == weight && spare.id != 0
+        }
+    }
+}
+
+/// A list of tables with these names.
+priv fn list(tags: [u32]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for t in tags {
+        for k in 0..4u32 { out.push_byte((t >> (24 - k * 8) & 0xff).to_u8()) }
+        for _ in 0..12 { out.push_byte(0) }
+    }
+    out
+}
+
+test "fonts of pictures, and those without letters, are passed over" {
+    assert is_of_use(list([CMAP, 0x676c7966])) && is_of_use(list([0x43464620, CMAP])) && is_of_use(list([0x43464632, CMAP]))
+    assert !is_of_use(list([CMAP])) && !is_of_use(list([0x676c7966])) && !is_of_use(list([CMAP, 0x43424454])) && !is_of_use([])
+    assert has_pictures(list([CMAP, 0x676c7966, 0x434f4c52])) && has_pictures(list([0x43424454])) && !has_pictures(list([CMAP, 0x676c7966])) && !has_pictures([])
+    // Named by hand it is no reason to have no bar.
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("color") { d =>
+            let all = std.sys.Fs.read(scootui.test_fonts.mono())?.view_of().to_vec()
+            // Its outlines are pictures now.
+            for i in 0..std.bytes.load_u16_be(all, 4).to_u64() { if std.bytes.load_u32_be(all, 12 + i * 16) == 0x676c7966 { for k in 0..4u64 { all[12 + i * 16 + k] = b"CBDT"[k] } } }
+            std.sys.Fs.write("${d}/Pictures.ttf", all)?
+            // Letters in color may have outlines too, which are not what they look like.
+            let both = std.sys.Fs.read(scootui.test_fonts.dejavu())?.view_of().to_vec()
+            for i in 0..std.bytes.load_u16_be(both, 4).to_u64() { if std.bytes.load_u32_be(both, 12 + i * 16) == 0x47535542 { for k in 0..4u64 { both[12 + i * 16 + k] = b"COLR"[k] } } }
+            std.sys.Fs.write("${d}/Both.ttf", both)?
+            let t = mono([400])?
+            let _ = t.advance(LETTER, RUN)
+            assert !search(mut t, ["${d}/Both.ttf"], "")
+            t.behind("${d}/Pictures.ttf")?
+            assert t.files.len() == 1 && t.faces.len() == 1
+            assert try { t.behind("/etc/passwd")?; false } catch { scootui.draw.font.Unusable { .. } => true }
+        }?
+    }
+}

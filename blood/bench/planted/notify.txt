@@ -411,12 +411,12 @@ if y < 0 || y > on.height { return }
 >= (width * l.height * 4).to_u64() }
 >>>>
 
-<<<< scootui/draw/lean.blood  # what was not needed before is not read
-        if t.files[file].lacks(letter.id) { t.files[file].fetch(letter.id) }
+<<<< scootui/draw/text.blood  # what was not needed before is not read
+    t.files[file].fetch(letter.id)
 ====
 >>>>
 
-<<<< scootui/draw/lean.blood  # the italic is read each time
+<<<< scootui/draw/text.blood  # the italic is read each time
     t.slanted = true
 ====
 >>>>
@@ -435,13 +435,14 @@ if y < 0 || y > on.height { return }
 
 <<<< scootui/draw/lean.blood  # the letters drawn are kept
     t.glyphs = []
+    scootui.draw.release.bytes(std.mem.take(mut t.coverage))
 ====
+    scootui.draw.release.bytes(std.mem.take(mut t.coverage))
 >>>>
 
 <<<< scootui/draw/text.blood  # a weight is added twice
-if !t.has(weights[i]) && !out.any({ o => o.0 == weights[i] })
+        if t.has(weights[i]) { continue }
 ====
-if true
 >>>>
 
 <<<< scootui/draw/font.blood  # only the first table is looked at

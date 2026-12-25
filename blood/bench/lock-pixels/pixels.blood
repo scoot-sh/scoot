@@ -16,7 +16,7 @@ struct Stage {
 }
 
 /// Opens the font again: which of its weights are wanted depends on the look.
-fn Stage.open_font(mut s: Stage) needs { std.sys.Fs, std.sys.Stdio } {
+fn Stage.open_font(mut s: Stage) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     let dark = scootui.draw.geom.Light.new().is_dark(s.kit.look.background)
     s.kit.text = if s.font == "-" { scootui.draw.text.Text.none() } else {
         try { scootui.draw.text.Text.open(s.font, dark)? } catch { scootui.draw.font.Unusable { why } => { std.sys.Stdio.eprintln(why); scootui.draw.text.Text.none() } }
@@ -25,7 +25,7 @@ fn Stage.open_font(mut s: Stage) needs { std.sys.Fs, std.sys.Stdio } {
 
 /// Times a line `rounds` times and prints the shortest: a bake with every row
 /// of the frame, or a paint. False for the lines that only set something.
-fn Stage.timed(mut s: Stage, w: Vec<str>, rounds: i64) -> bool needs { std.sys.Clock, std.sys.Stdio } {
+fn Stage.timed(mut s: Stage, w: Vec<str>, rounds: i64) -> bool needs { std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     if w[0] != "fit" && w[0] != "paint" { return false }
     let best = std.u64.MAX
     for _ in 0..rounds {
@@ -56,12 +56,12 @@ fn Stage.strips(mut s: Stage) {
     }
 }
 
-fn Stage.band(mut s: Stage, which: u64, w: Vec<str>) -> scootui.draw.screen.Painted {
+fn Stage.band(mut s: Stage, which: u64, w: Vec<str>) -> scootui.draw.screen.Painted needs { std.os.Libc } {
     let card: Option<view scootui.draw.card.Card> = if s.has_card { .Some(s.card) } else { .None }
     s.screens[0].paint(which, scootui.draw.screen.Owes { clock: w[2] == "1", card: w[3] == "1" }, mut s.kit, s.clock, card, number(w[1]).to_u64())
 }
 
-fn Stage.paint(mut s: Stage, w: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+fn Stage.paint(mut s: Stage, w: Vec<str>) needs { std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
     if s.screens.len() == 0 { return }
     for which: u64 in 0..2 {
         if s.screens[0].bands[which].rect.is_empty() { continue }
@@ -118,7 +118,7 @@ fn head(mut out: Vec<u8>, r: scootui.draw.geom.Rect, d: scootui.draw.geom.Rect, 
 
 fn give(bytes: Vec<u8>) needs { std.sys.Stdio } fails { std.sys.IoError } { let _ = std.sys.Stdio.write_out_or_broken_pipe(bytes)? }
 
-fn Stage.line(mut s: Stage, w: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn Stage.line(mut s: Stage, w: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError } {
     match w[0] {
         "look" => {
             s.kit.look = if w[1] == "-" { scootui.draw.look.Look.default() } else { scootui.draw.look.Look.parse(std.sys.Fs.read(w[1])?).look }
@@ -174,12 +174,12 @@ fn Stage.line(mut s: Stage, w: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fai
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Host } {
-    let ok = try { run(std.os.args())?; true } catch { std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot use $path"); false } }
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let ok = try { provide { scootkit.sys.Sys } { run(std.os.args())? }; true } catch { std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("cannot use $path"); false } }
     if ok { 0 } else { 1 }
 }
 
-fn run(args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+fn run(args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } fails { std.sys.IoError } {
     let script = std.sys.Fs.read(args[0])?
     let rounds: i64 = if args.len() > 1 { number(args[1]) } else { 0 }
     let s = Stage {

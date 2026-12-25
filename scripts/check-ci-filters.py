@@ -23,7 +23,8 @@ Nothing here is a hand-kept job list:
   A read in a test file must run the jobs that test the crate; any other
   read must run every job that builds it.
 - What Blood's sources (blood/, bar its bench/) name outside blood/, as
-  "../looks", must run the blood job.
+  "../looks", must run the blood job; what nix/blood*.nix take from outside,
+  as ../resources/scoot-session, the jobs of their packages.
 
 The real `case` block from ci.yml decides each probe path. Fail open
 (unknown path => everything) stays; this script only checks that required
@@ -806,6 +807,33 @@ def blood_reads(root):
     return reads
 
 
+# What their packages, and the machine that tries them, are made of beside blood/.
+_NIX_FOLDER = re.compile(r"(?m)^\s*(\w+) = (\.\./[\w./-]+);")
+
+
+def blood_package_reads(root):
+    """[(nix file, repo path)] that nix/blood*.nix take from outside nix/ and
+    blood/. A folder with a name (`resources = ../resources;`) counts by what is
+    taken from it, unless the name is used alone. Not the checks (*-tests.nix),
+    which nix-check evaluates."""
+    reads = []
+    for f in sorted(root.glob("nix/blood*.nix")):
+        if f.stem.endswith("-tests"):
+            continue
+        rel = f.relative_to(root).as_posix()
+        text = "\n".join(line for line in f.read_text().splitlines() if not line.lstrip().startswith("#"))
+        found = set(_NIX_PATH.findall(text))
+        for name, folder in _NIX_FOLDER.findall(text):
+            uses = re.findall(rf"(?<![\w./-]){name}(?![\w-])(?! =)(?:\}}(/[\w./-]+))?", text)
+            if uses and all(uses):
+                found = (found - {folder}) | {folder + use for use in uses}
+        for lit in sorted(found):
+            target = os.path.normpath(os.path.join("nix", lit))
+            if not target.startswith(("..", "blood", "nix")) and (root / target).exists():
+                reads.append((rel, target))
+    return reads
+
+
 # --- simulate the classify block --------------------------------------------
 # --- Cargo.lock ----------------------------------------------------------------
 # The classify step does not pass Cargo.lock to the case block: it swaps it
@@ -1013,6 +1041,8 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
     by_var = [(p, var, "hand probe") for p, var in HAND_PROBES]
     by_var += [(p, "blood", f"{src} reads {target}")
                for src, target in blood_reads(root) for p in expand(root, Path(target))]
+    by_var += [(p, "blood_ship", f"{src} packs {target}")
+               for src, target in blood_package_reads(root) for p in expand(root, Path(target))]
     got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, *_ in by_var])
     errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
     errors += _unsafe_gate_errors(root, ci_yml, all_jobs, outputs, dir_to_pkg, graph, dev)

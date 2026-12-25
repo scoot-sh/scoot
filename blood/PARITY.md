@@ -36,7 +36,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
 
-A run on a real x86-64 machine, and a CI job for the packages of `DISTRO.md`: `GAPS.md`, P7.
+A run on a real x86-64 machine with a screen: `GAPS.md`.
 
 **Pages that are wrong for both**: a click opens the bar's looks popup only with a binding
 (`modules.md`); `scootbar msg set` checks the length of a bare text only; `scootnotify` draws no links in the

@@ -169,7 +169,7 @@ priv fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shel
 }
 
 /// Paints what is to be painted, once the compositor is ready for it.
-priv fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     if a.id == 0 || a.stale == .Nothing || a.waits || !sh.may(a.id) { return }
     let .Some(size) = sh.size(a.id) else { return }
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }
@@ -180,6 +180,7 @@ priv fn App.show(mut a: App, mut sh: scootui.shell.Shell) needs { std.sys.Fs, st
         let at = a.strip(i, size)
         if at.meet(owed).is_empty() { continue }
         a.paint(i, at, size)
+        while scootui.spare.mend(mut a.text) { a.paint(i, at, size) }
         sh.put(a.id, at, a.band.pixels, 0, (at.w * 4).to_u64())
     }
     sh.show(a.id)
@@ -247,8 +248,6 @@ priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120:
     let top = picture.bottom() + px(10, scale120)
     a.words.clear()
     a.words.push_str(a.cards.all[i].title)
-    a.text.learn(a.words, a.look.weight)
-    a.text.learn(b"\xe2\x80\xa6", a.look.weight)
     let long = a.text.measure(a.words, run) > room.w
     if long {
         a.cut.clear()
@@ -269,7 +268,6 @@ priv fn App.paint_place(mut a: App, i: u64, at: scootui.draw.geom.Rect, top: i64
     a.words.clear()
     a.words.push_u64(a.cards.all[i].workspace + 1)
     let number: [u8] = a.words
-    a.text.learn(number, a.look.weight)
     let number_w = a.text.measure(number, run)
     let bars_w = n.to_i64() * w + (n.to_i64() - 1) * between
     let left = at.x + scootui.draw.geom.less(at.w, number_w + gap + bars_w) / 2

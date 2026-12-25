@@ -22,7 +22,9 @@ side so a run costs the longest job, not the sum:
   shapes. `check-ci-filters.py` derives what the checks build from
   `flake.nix` and fails on a file that must start the job and doesn't.
 - `blood`, `blood-packages` and `blood-distro` are all that a change in
-  `blood/` starts, and a Rust change starts none of them.
+  `blood/` starts, and a Rust change starts none of them, on main neither:
+  a push to main runs every other job, and these only for what the push
+  changed. The nightly runs them all.
   `blood/PACKAGE.md`, "CI", has what runs when, what each costs, and what
   may be cached. `blood-nightly.yml` runs what takes hours.
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
@@ -140,12 +142,13 @@ side so a run costs the longest job, not the sum:
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
   cache read-only and add the live-compositor runs.
-- `repo-rules` runs the `changes` job's filter tests
+- `ci-filters` runs the `changes` job's filter tests
   (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
   so the filters cannot rot. Not `changes` itself: every job waits for
-  that one, and the tests take most of a minute. An unknown path runs everything. CI's own
+  that one, and the tests take a minute. It is ungated, as they read nearly
+  every source, manifest, Nix file and workflow. An unknown path runs everything. CI's own
   check scripts and their tests, and `.claude/`, run nothing beyond the
-  always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
+  always-run `changes`, `ci-filters`, `repo-rules` and `pr-title` jobs, the only ones
   that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`
   reads them (`ScriptsReadByNoJobTest`). That no doc, workflow or lab
   file names the retired wallpaper bake is a repo rule

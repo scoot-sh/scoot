@@ -474,7 +474,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     let owed = false
     for v in l.views { if v.on.screen is .None || v.on.owes.card { owed = true } }
     if owed { l.compose(now) }

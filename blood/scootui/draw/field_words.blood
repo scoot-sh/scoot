@@ -9,7 +9,7 @@ pub fn label(card: scootui.draw.card.Card) -> str {
 
 /// Paints what is typed, as far as it fits, its end if all does not; where the
 /// caret goes, if it is in sight.
-fn paint_echo(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, caret: bool, left: i64, top: i64) -> Option<i64> {
+fn paint_echo(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, caret: bool, left: i64, top: i64) -> Option<i64> needs { std.os.Libc } {
     let run = scootui.draw.text.Run { em: shape.px(if shape.height == shape.px(44) { 15 } else { 16 }).to_f32(), weight: 400, tabular: true }
     let tracking = run.em * 0.02
     let line = card.echo.view_of()
@@ -37,7 +37,7 @@ fn paint_echo(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text
 }
 
 /// Paints the label over a field at `x`, `y`.
-pub fn Field.paint_label(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, words: str, x: i64, y: i64) {
+pub fn Field.paint_label(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, words: str, x: i64, y: i64) needs { std.os.Libc } {
     let line = f.shape.px(16)
     f.paint_line(mut on, mut text, look, words, scootui.draw.text.Run { em: f.shape.px(13).to_f32(), weight: 500 }, x, scootui.draw.geom.less(y, f.shape.px(8) + line), line)
 }
@@ -46,13 +46,13 @@ pub fn Field.paint_label(mut f: Field, mut on: scootui.draw.layer.Layer, mut tex
 fn has_hint(card: scootui.draw.card.Card) -> bool { card.hint != "" && card.state is .Idle | .Typing | .Disabled }
 
 /// Paints the hint about the layout where nothing else has its place.
-pub fn Field.paint_hint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) {
+pub fn Field.paint_hint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) needs { std.os.Libc } {
     if !has_hint(card) || share == .Last { return }
     let (_, top) = f.rows(card, share, y)
     f.paint_line(mut on, mut text, look, card.hint, scootui.draw.text.Run { em: f.shape.px(14).to_f32(), weight: 450 }, x, top, f.shape.px(20))
 }
 
-priv fn Field.paint_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, words: str, run: scootui.draw.text.Run, x: i64, y: i64, line: i64) {
+priv fn Field.paint_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, words: str, run: scootui.draw.text.Run, x: i64, y: i64, line: i64) needs { std.os.Libc } {
     let clip = scootui.draw.geom.Rect { x, y, w: f.shape.width, h: line }
     f.label.clear()
     if text.measure(words, run) <= clip.w { f.label.push_str(words) } else { text.cut(words, run, clip.w, mut f.label) }
