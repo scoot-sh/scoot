@@ -45,7 +45,12 @@ measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
 ## How to write a fast one
 
 - **Never sleep.** Set the clock, or wait for the thing itself (`poll` on the
-  socket) with a long limit. A sleep is slow at rest and too short under load.
+  socket). A sleep is slow at rest and too short under load.
+- **A limit is for a hang only:** 60 s, not 2. CI has two to four busy cores. A
+  script that must be seen half way waits for a file that the test makes, not for
+  `sleep 0.2`.
+- **Never ask that something took less than** a second. Ask that it took at least
+  its time, or that it ended at all.
 - **Walk a small world.** Two windows and one screen reach the states that a rule
   about two windows has. Before you make a world smaller, count its states and
   plant bugs in the rule; do both again after.
@@ -73,4 +78,38 @@ A new package needs no change: it is in `rest`. To see where the time of a
 run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, where
 `fresh` means that it was checked again.
 
-@@TIMES@@
+## Tests that need real time or a real program
+
+Look here first when a test fails on a slow machine and passes on yours.
+
+| Test file | What it waits for | Its limit |
+|---|---|---|
+| `scoot/alone`, `locker`, `logind` | a locker that ends | 60 s; `alone` 5 s |
+| `scoot/paper`, `server` | a stand-in's file; a still screen of 40 ms | 60 s |
+| `scoot/trial` | a program that never answers, 100 ms | 60 s |
+| `scoot/record` | a full pipe, 30 ms | none above |
+| `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
+| `scoot/rules` | that a bad pattern ends | 30 s |
+| `scoot-ipc/client` | silence, 60 and 100 ms | 60 s |
+| `scootbar/exec`, `network_join` | a script | 10 s, 60 s |
+| `scootlock/checker` | a script as the checker | 60 s |
+| `scootlock/checks` | the same, by the locker's own limit | 3 s |
+| `scootlaunch/feed` | silence, 50 ms | 20 s |
+| `scootkit/proc`, `wire`, `program`, `host` | a script, a socket | 60 s, or its end |
+
+## Times
+
+On the test machine (12 cores of an Apple M5 Pro, in a VM; the tests had nine), nothing
+else running but a load of 2 to 9 left by what ran before. One run each, except the edits,
+which are the slower of two.
+
+| | One `blood test` before | `scripts/blood-test` |
+|---|---|---|
+| From nothing | 62.3 s | 35.4 s |
+| Again, nothing changed | 36.7 s | 5.2 s |
+| After an edit in `scootctl` | 16.2 s | 5.7 s |
+| After an edit in `scootui`, which much uses | 16.2 s | 5.6 s |
+| After an edit in `scoot` | 16.0 s | 5.4 s |
+
+The edits were measured as 16 s with six groups; what an edit cost with one
+`blood test` was not measured. Most of the 5 s are the tests that run each time.
