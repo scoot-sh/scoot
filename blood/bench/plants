@@ -126,7 +126,11 @@ class Place:
     def __init__(self): self.hand = None
 
     def leave(self):
-        if self.hand: self.hand.stdin.close(); self.hand.wait(); self.hand = None
+        """Not killed: it first ends what it began."""
+        if not self.hand: return
+        try: self.hand.stdin.close()
+        except BrokenPipeError: pass
+        self.hand.wait(); self.hand = None
 
     def run(self, words, cwd, env, whole=False):
         """(exit code, what it said). whole: it may need all of a turn."""
@@ -142,12 +146,12 @@ class Place:
         except BrokenPipeError: said = ""
         if said.startswith("["): return json.loads(said)
         # The turn was over: another one, unless this had all of it.
-        self.hand.kill(); self.hand.wait(); self.hand = None
+        self.leave()
         return (124, "") if first else self.run(words, cwd, env, True)
 
 
 def run(words, cwd, env):
-    r = subprocess.run(words, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    r = subprocess.run([sys.executable, HERE + "/leaves.py", *words], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
     return r.returncode, r.stdout + r.stderr
 
 
