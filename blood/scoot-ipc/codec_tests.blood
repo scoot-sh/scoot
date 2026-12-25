@@ -23,7 +23,9 @@ test "an array is taken where serde takes one" { assert differing(ARRAYS) == [] 
 test "what Rust refuses is refused in its words" { assert differing(REFUSED) == [] }
 
 /// Answers of the Rust codec that the generated tables have no example of.
-const HARD: [Case; 9] = [
+const HARD: [Case; 11] = [
+    Case { given: "Q[\"locked\",1]", answer: "!invalid length 1, expected 0 elements in sequence" },
+    Case { given: "Q[\"locked\"]", answer: "={\"type\":\"locked\"}" },
     Case { given: "Q[\"pointer_move\",1,2,3]", answer: "!invalid length 3, expected 2 elements in sequence" },
     Case { given: "Q{\"type\":\"subscribe\",\"events\":[{\"lock\":{}}]}", answer: "={\"type\":\"subscribe\",\"events\":[\"lock\"]}" },
     Case { given: "Q{\"type\":\"subscribe\",\"events\":[{\"lock\":[]}]}", answer: "!invalid type: sequence, expected unit" },
@@ -124,7 +126,8 @@ test "a warm encoder takes no memory" {
     let click: Request = .Click { x: 1.5, y: 2.25, button: .Left }
     encode_response_into(mut out, columns)
     answer(mut out, columns, click)
-    assert out.len() > 0
+    // Whatever was in it before is gone.
+    assert std.bytes.Bytes.into_str_lossy(move out) == encode_request(click)
 }
 
 /// What the compositor does for each pointer request of an agent.

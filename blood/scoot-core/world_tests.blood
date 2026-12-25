@@ -101,5 +101,7 @@ test "what a window says of itself is kept, and read back" {
     assert w.window_info(WindowId { n: 2 }) is .None
     assert w.outputs() == [(OutputId { n: 1 }, rect(0, 0, 1000, 600))]
     assert w.workspace_origins(OutputId { n: 1 }) == Option<Vec<Option<u64>>>.Some([.None, .None])
+    // Past its workspaces, and on an output that is not there.
+    for (output, i) in [(1u64, 0u64), (1, 1), (1, 2), (1, std.u64.MAX), (9, 0)] { assert w.workspace_origin(OutputId { n: output }, i) is .None }
     assert w.config().gap == 10
 }

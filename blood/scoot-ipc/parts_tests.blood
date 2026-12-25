@@ -36,6 +36,14 @@ test "the socket is the one named, or the usual one, and an empty name is none" 
     assert resolved(.None, .None) == "none" && resolved(.Some(""), .Some("")) == "none"
 }
 
+test "a toast's bar is as full as its value says, and none where there is nothing to fill" {
+    for (value, max, full) in [(Option<u32>.Some(30), Option<u32>.Some(60), 50u32), (.Some(0), .Some(5), 0), (.Some(7), .Some(5), 100), (.Some(0xffff_ffff), .Some(0xffff_ffff), 100), (.Some(1), .Some(0), 0), (.Some(1), .None, 0), (.None, .Some(1), 0)] {
+        let t = Toast { source: "s", message: "m", value, max, position: .TopLeft, duration_ms: 1 }
+        assert t.percent() == full
+        assert t.bar() is .Some(_) == (value is .Some(_) && max is .Some(m) && m > 0)
+    }
+}
+
 test "toast places are known by both spellings" {
     assert ToastPosition.parse("top_left") is .Some(.TopLeft) && ToastPosition.parse("bottom-right") is .Some(.BottomRight) && ToastPosition.parse("middle") is .None
 }
