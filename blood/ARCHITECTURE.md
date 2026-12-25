@@ -98,6 +98,14 @@ what is owed, sleep until a `Source` wakes it, hear, answer callers, draw if a f
 
 The login screen is the same card with greetd in the checker's place (`scoot-greet/flow`).
 
+### Turns on the control socket
+
+`scoot/desk.blood` serves callers in rounds of 8 ms, and each caller for 2 ms of one, always one request at least. The next
+round begins with whoever is to come, after windows had their turn. Nothing is read from a caller while a line of his is
+still to be served, or while he waits for an answer (`wait_idle`, a change of look, a reload with its wallpaper): what he sends
+stays in his socket, and he can send no more once that is full. Rust closes the connection after such a wait; here it
+goes on. One who hangs up while he waits is let go at once.
+
 ### Numbers from clients
 
 **Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
