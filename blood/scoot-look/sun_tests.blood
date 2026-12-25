@@ -105,3 +105,14 @@ test "a step of a fade takes no memory" {
     steps(s, mut from)
     assert from[2].color.hex() == "#2e59b8"
 }
+
+test "a timer takes the years of four digits" {
+    let m = Moment { year: 9999, month: 1, day: 2, hour: 3, minute: 4, second: 5 }
+    assert m.calendar() == .Some("9999-01-02 03:04:05 UTC")
+    m.year = 10_000
+    assert m.calendar() is .None
+    m.year = 0
+    assert m.calendar() == .Some("0000-01-02 03:04:05 UTC")
+    m.year = -1
+    assert m.calendar() is .None
+}

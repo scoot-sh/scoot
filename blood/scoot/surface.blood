@@ -181,23 +181,26 @@ pub fn World.size(w: World, c: u32, s: u32) -> Extent {
 }
 
 /// The size of its buffer, turned and scaled.
-pub fn World.natural(w: World, c: u32, s: u32) -> Extent {
-    let b = w.clients[c].buffers[w.clients[c].surfaces[s].buffer]
-    let scale = w.clients[c].surfaces[s].scale
-    if w.clients[c].surfaces[s].transform % 2 == 1 { Extent { w: b.height / scale, h: b.width / scale } } else { Extent { w: b.width / scale, h: b.height / scale } }
-}
+pub fn World.natural(w: World, c: u32, s: u32) -> Extent { natural_of(w.clients[c].buffers[w.clients[c].surfaces[s].buffer], w.clients[c].surfaces[s].scale, w.clients[c].surfaces[s].transform) }
 
-/// A viewport must lie in the buffer it shows.
-priv fn viewport_fits(mut w: World, c: u32, s: u32) -> bool {
+priv fn natural_of(b: Buffer, scale: i64, transform: i32) -> Extent { if transform % 2 == 1 { Extent { w: b.height / scale, h: b.width / scale } } else { Extent { w: b.width / scale, h: b.height / scale } } }
+
+/// A viewport must lie in the buffer it shows. Asked of all that `change` brings
+/// together, before any of it counts.
+priv fn viewport_fits(mut w: World, c: u32, s: u32, change: Change) -> bool {
     let id = w.clients[c].surfaces[s].viewport
-    let .Some(k) = w.clients[c].surfaces[s].crop else { return true }
-    if id == 0 || w.clients[c].surfaces[s].buffer == NONE { return true }
-    let all = w.natural(c, s)
+    let crop = if change.crop is .Some(k) { k } else { w.clients[c].surfaces[s].crop }
+    let .Some(k) = crop else { return true }
+    let b = change.buffer ?? w.clients[c].surfaces[s].buffer
+    // Without the object there is nobody to blame: see `piece_of`.
+    if id == 0 || b == NONE { return true }
+    let all = natural_of(w.clients[c].buffers[b], change.scale ?? w.clients[c].surfaces[s].scale, change.transform ?? w.clients[c].surfaces[s].transform)
     if k.x + k.w > all.w * 256 || k.y + k.h > all.h * 256 {
         w.fail(c, id, scoot.wp_viewport.ERROR_OUT_OF_BUFFER, "the source is not all in the buffer")
         return false
     }
-    if w.clients[c].surfaces[s].size is .None && (k.w % 256 != 0 || k.h % 256 != 0) {
+    let size = if change.size is .Some(e) { e } else { w.clients[c].surfaces[s].size }
+    if size is .None && (k.w % 256 != 0 || k.h % 256 != 0) {
         w.fail(c, id, scoot.wp_viewport.ERROR_BAD_SIZE, "no destination, and the source is no whole size")
         return false
     }
@@ -206,6 +209,7 @@ priv fn viewport_fits(mut w: World, c: u32, s: u32) -> bool {
 
 /// Makes a change what the surface shows.
 priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
+    if !viewport_fits(mut w, c, s, change) { w.part_with(c, change.brings(), change.release); return }
     let before = w.size(c, s)
     let old = w.clients[c].surfaces[s].buffer
     if change.scale is .Some(n) { w.clients[c].surfaces[s].scale = n }
@@ -223,7 +227,6 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
         w.clients[c].surfaces[s].release = change.release
         w.part_with(c, old, point)
     }
-    if !viewport_fits(mut w, c, s) { return }
     let now = w.clients[c].surfaces[s].buffer
     if before != w.size(c, s) || (old == NONE) != (now == NONE) || change.reached { w.moved = true }
     if change.factor is .Some(f) && f != w.clients[c].surfaces[s].factor { w.clients[c].surfaces[s].factor = f; w.changed = true }
@@ -306,6 +309,7 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     w.drop_asks(c, s)
     leave_parent(mut w, c, s)
     w.drop_x_surface(c, s)
+    w.cut_tether(c, s)
     let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})
     for i in 0..w.clients[c].surfaces.len() { if w.clients[c].surfaces[i].parent == s { w.clients[c].surfaces[i].parent = NONE } }
     for id in [gone.sub, gone.viewport, gone.fraction, gone.veil, gone.content, gone.explicit, gone.guest] { if id != 0 { w.clients[c].table.set_slot(id, NONE) } }
@@ -317,7 +321,6 @@ priv fn drop_surface(mut w: World, c: u32, s: u32) {
     drop_callbacks(mut w, c, gone.pending.callbacks)
     drop_callbacks(mut w, c, gone.cached.callbacks)
     for ids in [gone.feedback, gone.cached.feedback, gone.pending.feedback] { w.discard(c, ids) }
-    w.cut_tether(c, s)
     if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
     let spot = Spot { client: c, surface: s }
     // Its client knows that it is gone.
@@ -467,7 +470,7 @@ pub fn World.viewport_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp
             if width == -1 && height == -1 { set_size(mut w.clients[c].surfaces[s].pending, .None); return }
             if width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such destination"); return }
             let k = w.zoom(c)
-            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: std.num.clamp(width.to_i64() / k, 1, LARGEST), h: std.num.clamp(height.to_i64() / k, 1, LARGEST) }))
+            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: std.num.max(width.to_i64() / k, 1), h: std.num.max(height.to_i64() / k, 1) }))
         }
     }
 }

@@ -39,6 +39,21 @@ test "dashes stay dashes at an offset without measure" {
     }
 }
 
+/// How many edges a line of ten makes, cut into dashes from there on.
+priv fn edges_from(from: f64) -> u64 fails { Bad } {
+    let (e, cost, some): (Edges, Budget, Vec<Knot>) = (Edges.make(16, 16), Budget.make(1_000_000, 1_000_000), [])
+    let nib = Nib { half: 5.0, cap: .Butt, join: .Miter, miter: 4.0, grain: 0.1 }
+    nib.dashed(Matrix {}, [Knot { x: 0.0, y: 5.0 }, Knot { x: 10.0, y: 5.0 }], false, [0.7, 0.7], from, mut some, mut e, mut cost)?
+    e.all.len()
+}
+
+test "an offset that takes away more than is left of it starts the dashes anew" {
+    let want = edges_from(0.0)?
+    assert want > 10
+    // By reckoning: far below nothing, and far above a round.
+    for from in [3.95963e21f64, 8.711037e18, 1.187863e23, 1.7421937e21, 3.2468037e22] { assert edges_from(from)? == want }
+}
+
 test "dashes and round corners are counted as they are made" {
     assert ends("<path d='${times("M0 0h9", 3000)}' stroke='red' stroke-dasharray='.0005'/>") == "too much work"
     assert ends("<path d='M0 5${times("h9-9", 100000)}' fill='none' stroke='red' stroke-linejoin='round' stroke-width='1e4' transform='scale(1e3 1e-3)'/>") == "too much work"

@@ -21,9 +21,12 @@ struct Play {
     honest: bool = false
 }
 
-/// How often clients break the rules.
+/// How often clients break the rules; `Far` keeps them, with numbers as large as
+/// there are.
 @derive(Copy, Eq)
-enum Manners { Good, Mixed, Bad }
+enum Manners { Good, Mixed, Bad, Far }
+
+const EDGES: [i32; 16] = [std.i32.MIN, -0x4000_0000, -0x1000_0001, -0x1000_0000, -65_537, -1, 0, 1, 127, 32_768, 65_536, 0x0fff_ffff, 0x1000_0000, 0x1000_0001, 0x4000_0000, std.i32.MAX]
 
 priv fn descriptor(mut p: Play) -> i32 {
     p.fds += 1
@@ -32,9 +35,13 @@ priv fn descriptor(mut p: Play) -> i32 {
 
 priv fn small(mut t: std.Tape) -> i32 { [0i32, 1, 2, 3, 5, 10, 20, 50, 100, 400][t.pick(10)] }
 
+/// A size, half the time the largest.
+priv fn large(mut t: std.Tape) -> i32 { if t.bool() { std.i32.MAX } else { EDGES[7 + t.pick(9)] } }
+
 /// Mostly ordinary numbers.
 priv fn number(mut t: std.Tape, m: Manners) -> i32 {
-    let odd = match m { .Good => 0, .Mixed => 4, .Bad => 25 }
+    if m is .Far && t.pick(4) != 0 { return if t.pick(3) == 0 { t.draw<i32>() } else { EDGES[t.pick(16)] } }
+    let odd = match m { .Good | .Far => 0, .Mixed => 4, .Bad => 25 }
     if t.pick(100) >= odd { small(mut t) } else { [-1i32, -256, -5, std.i32.MIN, std.i32.MAX, 65_536, 256, 7][t.pick(8)] }
 }
 
@@ -79,7 +86,7 @@ priv fn anything(mut p: Play, i: u64, mut t: std.Tape, m: Manners) -> bool {
                 let fd = if t.pick(20) == 0 { -1 } else { descriptor(mut p) }
                 fds.push(fd)
             }
-            _ => out.uint(sense(p.w, p.guests[i], id, kind, opcode, at, mut t) ?? number(mut t, m).to_u32())
+            _ => out.uint((if m is .Far && is_measure(kind, opcode) { Option<u32>.None } else { sense(p.w, p.guests[i], id, kind, opcode, at, mut t) }) ?? number(mut t, m).to_u32())
         }
         at += 1
         maybe = false
@@ -94,6 +101,9 @@ priv fn anything(mut p: Play, i: u64, mut t: std.Tape, m: Manners) -> bool {
     let _ = c
     true
 }
+
+/// Sizes, places and distances, which may be any.
+priv fn is_measure(kind: scoot.wire.Kind, opcode: u32) -> bool { match (kind, opcode) { (.WlSurface, 8) | (.XdgPositioner, 1) | (.XdgSurface, 3) | (.WpViewport, _) => true, _ => false } }
 
 /// Numbers that only make sense as what they are for.
 priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, at: u64, mut t: std.Tape) -> Option<u32> {
@@ -141,6 +151,69 @@ priv fn sense(w: World, g: Guest, id: u32, kind: scoot.wire.Kind, opcode: u32, a
 priv fn some_screen(g: Guest, mut t: std.Tape) -> u32 {
     let all = g.ids(.WlOutput)
     if all.is_empty() || t.pick(3) == 0 { 0 } else { all[t.pick(all.len())] }
+}
+
+/// One surface that is as large, as far cut or as damaged as can be asked for,
+/// and keeps to the rules: what it shows is in its buffer. Its viewport may go
+/// before what it is told counts.
+priv fn enlarge(mut p: Play, i: u64, mut t: std.Tape) {
+    let g = std.mem.replace(mut p.guests[i], Guest { c: 0 })
+    if g.ids(.WlSurface).is_empty() && g.kind(BIG) is .WlBuffer {
+        let (s, x, _) = g.open(mut p.w)
+        g.show(mut p.w, s, x, BIG)
+    } else if t.pick(3) == 0 { hang(mut p, mut g, mut t); g.say(mut p.w) }
+    let drawn: Vec<u32> = []
+    for s in g.ids(.WlSurface) { let k: view Surface = p.w.clients[g.c].surfaces[slot_of(p.w, g, s)]; if k.buffer != NONE && p.w.clients[g.c].buffers[k.buffer].image == NONE { drawn.push(s) } }
+    if !drawn.is_empty() {
+        let s = drawn[t.pick(drawn.len())]
+        let slot = slot_of(p.w, g, s)
+        let v = p.w.clients[g.c].surfaces[slot].viewport
+        if v == 0 {
+            v = g.fresh()
+            scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, s)
+            g.say(mut p.w)
+        }
+        match if p.w.is_synced(g.c, slot) && g.kind(BIG) is .WlBuffer && g.kind(SMALL) is .WlBuffer { t.pick(5) } else { 1 + t.pick(4) } {
+            0 => {
+                // The end of the large buffer, then the small one without it.
+                scoot.ask.wl_surface_set_buffer_transform(mut g.out, s, t.pick(8).to_i32())
+                scoot.ask.wl_surface_set_buffer_scale(mut g.out, s, 1)
+                scoot.ask.wl_surface_attach(mut g.out, s, BIG, 0, 0)
+                scoot.ask.wp_viewport_set_source(mut g.out, v, 60 * 256, 60 * 256, 20 * 256, 20 * 256)
+                scoot.ask.wl_surface_commit(mut g.out, s)
+                for x in g.ids(.WlSurface) { scoot.ask.wl_surface_commit(mut g.out, x) }
+                g.say(mut p.w)
+                // It takes back what is released before it shows that anew.
+                if p.broken.is_empty() { p.broken = g.hear(mut p.w) }
+                scoot.ask.wl_surface_attach(mut g.out, s, SMALL, 0, 0)
+                scoot.ask.wl_surface_commit(mut g.out, s)
+                scoot.ask.wp_viewport_destroy(mut g.out, v)
+            }
+            1 => scoot.ask.wp_viewport_set_source(mut g.out, v, -256, -256, -256, -256)
+            _ => scoot.ask.wp_viewport_set_destination(mut g.out, v, large(mut t), large(mut t))
+        }
+        for _ in 0..t.pick(3) { scoot.ask.wl_surface_damage(mut g.out, s, EDGES[t.pick(16)], EDGES[t.pick(16)], large(mut t), large(mut t)) }
+        scoot.ask.wl_surface_damage_buffer(mut g.out, s, 0, 0, large(mut t), large(mut t))
+        for x in g.ids(.WlSurface) { if x == s || t.bool() { scoot.ask.wl_surface_commit(mut g.out, x) } }
+    }
+    g.say(mut p.w)
+    p.guests[i] = g
+}
+
+/// A subsurface with something on it.
+priv fn hang(mut p: Play, mut g: Guest, mut t: std.Tape) {
+    let (surfaces, buffers) = (g.ids(.WlSurface), g.ids(.WlBuffer))
+    if surfaces.is_empty() || buffers.is_empty() || surfaces.len() >= 12 { return }
+    let (s, over) = (g.fresh(), surfaces[t.pick(surfaces.len())])
+    scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
+    g.say(mut p.w)
+    let sub = g.fresh()
+    scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, over)
+    scoot.ask.wl_subsurface_set_position(mut g.out, sub, small(mut t) - 10, small(mut t) - 10)
+    if t.bool() { scoot.ask.wl_subsurface_set_desync(mut g.out, sub) }
+    scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
+    scoot.ask.wl_surface_commit(mut g.out, s)
+    scoot.ask.wl_surface_commit(mut g.out, over)
 }
 
 /// What real clients do, in one go, so that windows, menus and bars come up.
@@ -230,20 +303,7 @@ priv fn usual(mut p: Play, i: u64, mut t: std.Tape) {
             }
         }
         9 => {
-            // A subsurface with something on it.
-            let buffers = g.ids(.WlBuffer)
-            if !surfaces.is_empty() && !buffers.is_empty() && surfaces.len() < 12 {
-                let (s, over) = (g.fresh(), surfaces[t.pick(surfaces.len())])
-                scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, s)
-                g.say(mut p.w)
-                let sub = g.fresh()
-                scoot.ask.wl_subcompositor_get_subsurface(mut g.out, SUBCOMPOSITOR, sub, s, over)
-                scoot.ask.wl_subsurface_set_position(mut g.out, sub, small(mut t) - 10, small(mut t) - 10)
-                if t.bool() { scoot.ask.wl_subsurface_set_desync(mut g.out, sub) }
-                scoot.ask.wl_surface_attach(mut g.out, s, buffers[t.pick(buffers.len())], 0, 0)
-                scoot.ask.wl_surface_commit(mut g.out, s)
-                scoot.ask.wl_surface_commit(mut g.out, over)
-            }
+            hang(mut p, mut g, mut t)
         }
         10 => {
             // Closes a window as toolkits do.
@@ -472,7 +532,7 @@ priv fn action(mut t: std.Tape, most: u64) -> scoot_core.Action {
     let id = scoot_core.WindowId { n: t.pick(most + 2) }
     let across: scoot_core.Horizontal = if t.bool() { .Left } else { .Right }
     let upright: scoot_core.Vertical = if t.bool() { .Up } else { .Down }
-    match t.pick(19) {
+    match t.pick(20) {
         16 => .FocusOutputDirection { dir: across }
         17 => .MoveWindowToOutputDirection { dir: across }
         18 => .MoveFocusedWindowToOutputIndex { index: t.pick(3) }
@@ -488,7 +548,8 @@ priv fn action(mut t: std.Tape, most: u64) -> scoot_core.Action {
         11 => .ToggleMaximize
         12 => .ToggleFloating
         13 => .SetFullscreen { id, fullscreen: t.bool() }
-        14 => .MoveFloating { id, x: small(mut t), y: small(mut t) }
+        14 => .MoveFloating { id, x: if t.pick(4) == 0 { EDGES[t.pick(16)] } else { small(mut t) }, y: small(mut t) }
+        15 => .ResizeFloating { id, size: scoot_core.Size { w: if t.pick(4) == 0 { EDGES[t.pick(16)] } else { small(mut t) }, h: small(mut t) }, edges: scoot_core.Edges { right: true, bottom: true } }
         _ => .CloseFocused
     }
 }
@@ -517,6 +578,8 @@ priv fn calm(mut p: Play) -> str {
     if why.is_empty() { why = unsettled(p.w) }
     if !why.is_empty() { return why }
     for g in p.guests { let wrong = misinformed(p.w, g); if !wrong.is_empty() { return wrong } }
+    why = undrawable(mut p.w)
+    if !why.is_empty() { return why }
     // Settled is settled: nothing more is said.
     p.w.moved = true
     p.w.relayout = true
@@ -530,10 +593,28 @@ priv fn calm(mut p: Play) -> str {
     ""
 }
 
+/// Works out every output's picture, as a painter would.
+priv fn undrawable(mut w: World) -> str {
+    let pieces: Vec<Piece> = []
+    let screen: Damage = Damage {}
+    for o in 0..w.outputs.len() {
+        w.scene(o, mut pieces)
+        for q in pieces {
+            // Rings and shadows are no surface's.
+            if !q.spot.is_some() { continue }
+            if q.from.is_empty() || !Rect.sized(0, 0, q.width, q.height).covers(q.from) { return "a piece of what is not in its buffer" }
+            if q.seen.is_empty() || !Rect.sized(0, 0, w.outputs[o].width, w.outputs[o].height).covers(q.seen) { return "a piece that is not on its output" }
+            w.take_damage(q, mut screen)
+        }
+    }
+    ""
+}
+
 priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
     let p = Play { w: World.new(400, 300) }
     p.w.keymap = 7
     p.w.watches_images = t.bool()
+    if m is .Far { p.w.set_scale(1, [120i64, 180, 360, 480][t.pick(4)]) }
     for i in 0..steps {
         // One has nothing left, or was shown out: another comes.
         for k in 0..p.guests.len() {
@@ -556,7 +637,9 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
             if p.broken.is_empty() { p.broken = p.guests[k].hear(mut p.w) }
         }
         let what = t.pick(10)
-        if what < 3 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
+        // Odd numbers end most clients, so there are fewer of them where the odd
+        // ones are the rule, for some to come to something.
+        if m is .Far && what < 3 { enlarge(mut p, k, mut t) } else if what < 3 || m is .Far && what < 7 && t.pick(5) != 0 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
         let why = judged(mut p)
         if why.is_empty() && t.pick(3) == 0 { why = calm(mut p) }
         if !why.is_empty() {
@@ -582,3 +665,5 @@ test "polite clients in any order leave nothing wrong" { assert prove.flaw(verif
 test "clients that break rules now and then leave nothing wrong" { assert prove.flaw(verify.check(seed: 2, trials: 150) { mut t => walk(mut t, .Mixed, 150) }) == "" }
 
 test "clients that ask for nonsense leave nothing wrong" { assert prove.flaw(verify.check(seed: 3, trials: 150) { mut t => walk(mut t, .Bad, 120) }) == "" }
+
+test "clients whose numbers are as large as there are leave nothing wrong" { assert prove.flaw(verify.check(seed: 4, trials: 150) { mut t => walk(mut t, .Far, 150) }) == "" }

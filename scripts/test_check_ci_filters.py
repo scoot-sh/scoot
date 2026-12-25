@@ -230,7 +230,7 @@ NOT_RUN = {
     "nix/blood-apps.nix": _ALL_BUT_BLOOD - {"nix_flake"},
     "nix/blood.nix": _ALL_BUT_BLOOD - {"nix_flake"},
     "nix/blood-vm-test.nix": (_ALL_BUT_BLOOD - {"nix_flake"}) | {"blood"},
-    "blood/PORT.md": _ALL_BUT_BLOOD | {"blood"},
+    "blood/ARCHITECTURE.md": _ALL_BUT_BLOOD | {"blood"},
     "crates/scoot/src/main.rs": {"blood"},
     "crates/scootbar/src/lib.rs": {"blood"},
     # the greeter's VM test: only the scootgreet-vm attribute calls it

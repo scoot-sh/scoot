@@ -210,9 +210,9 @@ x.to.0 += by
 >>>>
 
 <<<< scoot/travel.blood
-if w.motion.settling() != settling { restack(mut w) }
+if w.motion.settling() != settling { w.recall() }
 ====
-if w.motion.settling() > settling { restack(mut w) }
+if w.motion.settling() > settling { w.recall() }
 >>>>
 
 <<<< scoot/scene.blood

@@ -15,10 +15,10 @@ fn Painter.draw_cursor(mut p: Painter, mut w: scoot.world.World, mut shapes: sco
         let part = piece.seen.both(scoot.world.Rect.sized(0, 0, p.width, p.height))
         if part.is_empty() { continue }
         let told = piece.image != 0 && scoot.sys.start_reading(piece.fd)
-        let whole = p.blit(piece, part)
+        let whole = p.show(piece, part)
         if told { scoot.sys.stop_reading(piece.fd) }
         if !whole && piece.image != 0 { continue }
-        if !whole { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") } else if p.deep && !piece.alpha { p.thicken(part) }
+        if !whole { w.fail(piece.spot.client, 1, scoot.wl_display.ERROR_NO_MEMORY, "the pool is shorter than it said") }
     }
 }
 

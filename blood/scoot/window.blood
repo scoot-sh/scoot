@@ -270,12 +270,14 @@ fn tell_layout(mut w: World, i: u64) {
     w.relayout = true
 }
 
-priv fn is_early(x: Surface) -> bool { x.pending.brings() != NONE && x.acked is .None }
+/// Is a buffer about to be committed before the surface was told its size, or
+/// before it is told it anew because it unmaps?
+fn World.is_early(w: World, c: u32, s: u32) -> bool { w.clients[c].surfaces[s].pending.brings() != NONE && (w.clients[c].surfaces[s].acked is .None || w.will_unmap(c, s)) }
 
 /// Whether the shells let a commit of `s` through.
 pub fn World.shell_allows(mut w: World, c: u32, s: u32) -> bool {
     let xdg = w.clients[c].surfaces[s].xdg
-    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && is_early(w.clients[c].surfaces[s]) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) } else if w.clients[c].surfaces[s].role is .Lock { w.pane_allows(c, s) }
+    if xdg != 0 && w.clients[c].surfaces[s].shell == 0 { w.fail(c, xdg, scoot.xdg_surface.ERROR_NOT_CONSTRUCTED, "commit before the surface has a role") } else if xdg != 0 && w.is_early(c, s) { w.fail(c, xdg, scoot.xdg_surface.ERROR_UNCONFIGURED_BUFFER, "a buffer before the first configure was acknowledged") } else if w.clients[c].surfaces[s].role is .Layer { w.layer_allows(c, s) } else if w.clients[c].surfaces[s].role is .Lock { w.pane_allows(c, s) }
     !w.clients[c].failed
 }
 

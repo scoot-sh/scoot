@@ -80,6 +80,53 @@ test "a client has eight lists of all kinds, and hears that the ninth is over" {
     }
 }
 
+/// Gives each of `tops` a new title, as long as is kept.
+priv fn retitle(mut g: Guest, mut w: World, tops: Vec<u32>, n: u64) {
+    for t in tops {
+        let name: Vec<u8> = []
+        name.push_u64(n)
+        name.resize_u8(512, 'a')
+        scoot.ask.xdg_toplevel_set_title(mut g.out, t, name)
+        g.say(mut w)
+    }
+    w.settle()
+    let _ = g.hear(mut w)
+}
+
+test "whoever watches the windows hears the last title, however many there were" {
+    let w = World.new(800, 600)
+    let (bar, g) = (greet(mut w, 60), greet(mut w, 61))
+    let tops: Vec<u32> = []
+    for _ in 0..30 { tops.push(g.open(mut w).2) }
+    w.settle()
+    assert bar.hear(mut w) == "" && g.hear(mut w) == "" && misinformed(w, bar) == ""
+    // It does not read while 1.6 MB of titles come.
+    for n in 0u64..50 { retitle(mut g, mut w, tops, 100 + n) }
+    let out: view scoot.wire.Out = w.clients[bar.c].out
+    assert !out.over && out.bytes.len() < 400_000 && !w.clients[bar.c].failed && w.has_more(bar.c)
+    let rounds: u64 = 0
+    while w.has_more(bar.c) { assert bar.hear(mut w) == ""; w.serve(bar.c); rounds += 1; assert rounds < 9 }
+    assert bar.hear(mut w) == "" && misinformed(w, bar) == "" && fault(w) == ""
+}
+
+test "one that never has room for all of it hears of every window in turn" {
+    let w = World.new(800, 600)
+    let (bar, g) = (greet(mut w, 60), greet(mut w, 61))
+    let tops: Vec<u32> = []
+    for _ in 0..20 { tops.push(g.open(mut w).2) }
+    w.settle()
+    assert bar.hear(mut w) == ""
+    for n in 0u64..40 {
+        // Others left room for a few titles only.
+        w.clients[bar.c].out.bytes.resize_u8(ROOM - 6000, 0)
+        retitle(mut g, mut w, tops, 100 + n)
+        assert w.has_more(bar.c)
+        w.clients[bar.c].out.bytes.clear()
+    }
+    assert w.clients[bar.c].watches.len() == 2
+    for x in w.clients[bar.c].watches { for h in x.handles { assert w.windows[w.window_at(h.window) ?? 0].revision.wrapping_sub(h.revision) < 12 } }
+}
+
 test "a list that was stopped makes room for the next" {
     let e = up()
     let last: u32 = 0

@@ -55,7 +55,7 @@ pub fn Line.next(mut l: Line) -> Option<Ask> {
 pub fn Line.idle(l: Line) -> bool { l.busy is .None && l.waiting.len() == 0 }
 
 /// The answer to `seq` ended, badly or well.
-priv fn Line.over(mut l: Line, seq: u32, again: bool) {
+fn Line.over(mut l: Line, seq: u32, again: bool) {
     let .Some(a) = l.busy else { return }
     if seq != l.seq { return }
     l.busy = .None

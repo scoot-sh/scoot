@@ -9,7 +9,10 @@ priv fn window(id: u64) -> scoot_core.WindowId { scoot_core.WindowId { n: id } }
 
 priv fn output(id: u64) -> scoot_core.OutputId { scoot_core.OutputId { n: id } }
 
-priv fn length(n: u32) -> i32 { std.num.min(n, 0x7fff_ffff).to_i32() }
+/// As for any client's numbers; see `scoot.wire.FAR`.
+priv fn length(n: u32) -> i32 { std.num.min(n, scoot.wire.FAR.to_u32()).to_i32() }
+
+priv fn place(n: i32) -> i32 { std.num.clamp(n, 0 - scoot.wire.FAR, scoot.wire.FAR) }
 
 /// The layout's action, or the one that is not the layout's to do.
 pub fn action(a: ipc.Action) -> Result<scoot_core.Action, ipc.ShellAction> {
@@ -41,7 +44,7 @@ pub fn action(a: ipc.Action) -> Result<scoot_core.Action, ipc.ShellAction> {
         .ToggleFloating => .ToggleFloating
         .SetFloating { id, floating } => .SetFloating { id: window(id), floating }
         .ToggleFloatingFocus => .ToggleFloatingFocus
-        .MoveFloating { id, x, y } => .MoveFloating { id: window(id), x, y }
+        .MoveFloating { id, x, y } => .MoveFloating { id: window(id), x: place(x), y: place(y) }
         // By number, the top left corner stays.
         .ResizeFloating { id, width, height } => .ResizeFloating { id: window(id), size: scoot_core.Size { w: length(width), h: length(height) }, edges: scoot_core.Edges { right: true, bottom: true } }
         .CloseFocused => .CloseFocused

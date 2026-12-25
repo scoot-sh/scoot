@@ -245,7 +245,7 @@ let _ = r.same(k.old, path)
 >>>>
 
 <<<< scootlaunch/kept.blood  # kept-lost
-            k.new.push_bytes(k.old[at..end])
+    k.new.push_bytes(k.old[k.from..k.to])
 
 ====
 >>>>
