@@ -6,7 +6,13 @@ real is opened: it runs in a sandbox without /dev/dri, /dev/input and /run.
 
 STANDIN_SO is what standin/make.sh builds, MSG the Rust scoot whose 'msg' asks.
 With --rust the scenes that Rust is known to do in another way are left out.
-KEEP=1 keeps the folders with the logs.
+KEEP=1 keeps the folders with the logs. A scene that lacks what it needs is not
+played, which is said and counted apart; with --all that is a failure:
+  locked   LOCKER, a scootlock
+  desktop  APPS, a folder with scootbar, scootbg and scootlaunch
+  gpu      GPU_NODE, a render node, or without a GPU LIBGL_ALWAYS_SOFTWARE=1,
+           GBM_BACKENDS_PATH, Mesa's lib/gbm, and its 50_mesa.json as
+           __EGL_VENDOR_LIBRARY_FILENAMES
 """
 import array
 import importlib.util
@@ -21,7 +27,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE + "/standin")
 from machine import Connector, modes
-from room import Failed, Room, without_x
+from room import DRIVER, Failed, Room, without_x
 
 SCENES, NOT_RUST = {}, {}
 
@@ -36,6 +42,10 @@ def blood_only(why):
         NOT_RUST[f.__name__] = why
         return scene(f)
     return mark
+
+
+class NotPlayed(Exception):
+    pass
 
 
 def need(yes, what):
@@ -911,8 +921,7 @@ def locked():
     """Behind the lock nothing of a window is ever shown, whatever happens to the screens."""
     locker = os.environ.get("LOCKER")
     if not locker:
-        print("     LOCKER names no scootlock: not played")
-        return
+        raise NotPlayed("LOCKER names no scootlock")
     r = Room(SCOOT, config=f'[lock]\ncommand = ["{locker}"]\n', connectors=[dp(), hdmi(), edp(plugged=False)])
     yield r
     m = r.machine
@@ -994,9 +1003,8 @@ def locked_late():
 @blood_only("its GPU pictures differ by 1 of 255 here and there")
 def gpu():
     """Drawn by the GPU, two screens of two sizes and scales show what the CPU draws."""
-    if not os.environ.get("GPU_NODE"):
-        print("     GPU_NODE names no render node: not played")
-        return
+    if not DRIVER:
+        raise NotPlayed("GPU_NODE names no render node, __EGL_VENDOR_LIBRARY_FILENAMES no driver")
     seen = []
     for renderer in ("cpu", "gpu"):
         r = Room(SCOOT, args=["--renderer", renderer], config="[appearance]\ncorner_radius = 14\nwindow_shadow = \"deep\"\nfocus_ring_glow = 0.7\n[[outputs]]\nname = \"HDMI-A-1\"\nscale = 1.5\n", connectors=[dp(), hdmi("1366x768* 800x600")])
@@ -1025,7 +1033,7 @@ def gpu():
         m.plug("HDMI-A-1", "800x1200*")
         r.until(lambda: place(r, "HDMI-A-1")["rect"]["width"] < 600, "it has the other size")
         look()
-        need((renderer == "gpu") == ("GPU" in r.log() or "gpu" in r.log()), "who drew? " + r.log())
+        need(f"renderer={renderer}\n" in r.log(), "who drew? " + r.log())
         seen.append(shown)
         if renderer == "cpu":
             need(r.stop() == 0, "it does not end well")
@@ -1063,8 +1071,7 @@ def desktop():
     """The bar, the wallpaper, the launcher and foot together, with hands and plugs."""
     apps = os.environ.get("APPS")
     if not apps:
-        print("     APPS names no folder with scootbar, scootbg and scootlaunch: not played")
-        return
+        raise NotPlayed("APPS names no folder with scootbar, scootbg and scootlaunch")
     r = Room(SCOOT, connectors=[dp(), hdmi(plugged=False)])
     yield r
     m, at = r.machine, r.dir
@@ -1281,9 +1288,7 @@ def play(name):
     r = None
     try:
         steps = SCENES[name]()
-        r = next(steps, None)
-        if not r:
-            return ""
+        r = next(steps)
         for _ in steps:
             pass
         if r.process and not r.dead():
@@ -1300,6 +1305,8 @@ def play(name):
         need(r.machine.console, "the console is not back")
         need(not r.machine.wrong, "; ".join(dict.fromkeys(r.machine.wrong)))
         return ""
+    except NotPlayed:
+        raise
     except Exception as e:
         log = r.machine.log if r else []
         first = next((i for i, l in enumerate(log) if "WRONG" in l), None)
@@ -1316,12 +1323,16 @@ def play(name):
 words = [w for w in sys.argv[1:] if not w.startswith("--")]
 SCOOT, RUST = words[0], "--rust" in sys.argv
 if __name__ == "__main__":
-    bad = 0
+    good = bad = 0
     chosen = words[1:] or [n for n in SCENES if not (RUST and n in NOT_RUST)]
     for name in chosen:
         since = time.monotonic()
-        why = play(name)
-        bad += why != ""
+        try:
+            why = play(name)
+        except NotPlayed as e:
+            print(f"not played: {name}: {e}", flush=True)
+            continue
+        good, bad = good + (not why), bad + bool(why)
         if why and os.environ.get("FIRST_BAD"):
             print("FAIL", name, why)
             break
@@ -1330,5 +1341,6 @@ if __name__ == "__main__":
         for name, why in NOT_RUST.items():
             if not name.startswith(("storm", "wild")):
                 print(f"left out: {name}: {why}")
-    print(f"{len(chosen) - bad} of {len(chosen)} scenes")
-    sys.exit(bad > 0)
+    left = len(chosen) - good - bad
+    print(f"{good} of {len(chosen)} scenes passed, {bad} failed, {left} not played")
+    sys.exit(bad > 0 or "--all" in sys.argv and left > 0)

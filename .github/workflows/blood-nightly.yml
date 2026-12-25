@@ -76,6 +76,10 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
+      - name: Allow buffers as a GPU shares them, which scoot's tests make
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
       # ROOM: a runner's /dev/shm is half of its memory, which the compiler wants.
       - name: Plant them
         env:
@@ -116,6 +120,10 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
+      - name: Allow buffers as a GPU shares them, which scoot's tests make
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
       - name: Both provers find the same
         run: nix develop .#blood-ci --command blood/bench/walks.sh
       - name: The runner of planted bugs tells their ends apart
@@ -146,9 +154,21 @@ jobs:
           OUT="$RUNNER_TEMP/storm" AT_ONCE=4 nix develop .#blood-ci --command \
             nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl --command \
             bash blood/bench/greet-storm.sh "$greet" "${SEED}000" "${SEED}119"
+      # Mesa draws with the processor here, as a runner has no GPU. The tests that
+      # want OpenGL run once without a bug first, scoot's and scoot-gl's.
+      - name: The bugs that only a test with OpenGL sees
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir "$RUNNER_TEMP/room"
+          export ROOM="$RUNNER_TEMP/room"
+          MESA=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#mesa)
+          GL_LIBS=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#libglvnd)/lib
+          export MESA GL_LIBS
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#bubblewrap --command \
+            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --seconds 90 --memory ""
       # The packaged scoot on a card, a seat and keyboards that are pretended:
-      # plugs, terminals, crashes, the lock, and storms of all of it. Only the
-      # scene that wants a real render node is not played.
+      # plugs, terminals, crashes, the lock, and storms of all of it. --all: a
+      # scene that is not played is a failure.
       - name: scoot --tty from start to end on a pretended machine
         if: ${{ !cancelled() }}
         env:
@@ -159,6 +179,8 @@ jobs:
           mapfile -t folders <<<"$headers"
           INCLUDES=$(printf -- '-I%s/include ' "${folders[@]}")
           export INCLUDES
+          mesa=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#mesa)
+          export LIBGL_ALWAYS_SOFTWARE=1 GBM_BACKENDS_PATH="$mesa/lib/gbm" __EGL_VENDOR_LIBRARY_FILENAMES="$mesa/share/glvnd/egl_vendor.d/50_mesa.json"
           export STANDIN_SO="$RUNNER_TEMP/standin.so" MSG="$scoot/scoot" APPS="$scoot" LOCKER="$scoot/scootlock"
           # shellcheck disable=SC2016
           nix develop .#blood-ci --command \
@@ -166,7 +188,7 @@ jobs:
               echo "<fontconfig><dir>$SCOOT_TEST_FONTS</dir><cachedir>$RUNNER_TEMP/fonts</cachedir></fontconfig>" >"$RUNNER_TEMP/fonts.conf"
               export FONTCONFIG_FILE="$RUNNER_TEMP/fonts.conf"
               blood/bench/standin/make.sh "$STANDIN_SO"
-              python3 blood/bench/seat.py "$MSG"'
+              python3 blood/bench/seat.py "$MSG" --all'
       - name: Locked before the machine sleeps, whatever logind does
         if: ${{ !cancelled() }}
         run: |

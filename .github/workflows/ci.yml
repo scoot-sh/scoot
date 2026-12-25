@@ -4387,6 +4387,13 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
 
+      # Four of scoot's tests make buffers as a GPU shares them. Where they cannot,
+      # they fail; a runner leaves that to root.
+      - name: Allow /dev/udmabuf
+        run: |
+          [ -e /dev/udmabuf ] || sudo modprobe udmabuf
+          sudo chmod a+rw /dev/udmabuf
+
       # Only what it downloads. Never what it compiled or which tests passed:
       # Blood 0.0.22 takes old code for new after some edits, and then says that
       # a test passed which should fail (blood/bench/cache-order.sh).
