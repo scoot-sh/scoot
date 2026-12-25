@@ -1,0 +1,34 @@
+namespace scootnotify
+
+test "a buffer that was used is handed out wiped, and goes when its time is over" {
+    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
+        let s = Spares {}
+        let first = s.take(50, 40)
+        for i in 0..first.pixels.len() { first.pixels[i] = 7 }
+        s.put(move first)
+        let small = s.take(30, 20)
+        assert small.width == 30 && small.height == 20 && small.pixels == scootui.draw.layer.blank(30, 20).pixels
+        assert s.kept.len() == 0
+        for i in 0..small.pixels.len() { small.pixels[i] = 9 }
+        s.put(move small)
+        // The one that is there is too small for this.
+        assert s.take(31, 20).pixels == scootui.draw.layer.blank(31, 20).pixels && s.kept.len() == 1
+        s.air(1000)
+        s.air(1000 + AIRING - 1)
+        assert s.kept.len() == 1 && s.until == .Some(1000 + AIRING)
+        s.air(1000 + AIRING)
+        assert s.kept.len() == 0 && s.until == .None
+    }
+}
+
+test "no more is kept than a few cards need" {
+    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
+        let s = Spares {}
+        for _ in 0..9 { s.put(scootui.draw.layer.blank(400, 200)) }
+        let all: u64 = 0
+        for l in s.kept { all += l.pixels.len() }
+        assert s.kept.len() == 3 && all <= MOST_SPARE
+        s.empty()
+        assert s.kept.len() == 0 && s.until == .None
+    }
+}

@@ -69,6 +69,8 @@ pub struct Screen {
     pub toaster: Toaster
     /// Nothing is shown any more; what drawing needs is given back then.
     cools: Option<u64> = .None
+    /// What the last motion was drawn with.
+    spares: Spares = Spares {}
     warned: bool = false
     lost_output: bool = false
     pub warnings: Vec<str> = []
@@ -306,7 +308,7 @@ pub fn Screen.wakes(s: Screen, now: u64, wall: u64) -> Option<u64> {
     if s.surface != 0 && s.scene.stack.stale is .Some(at) {
         first = .Some(now + std.num.max(at + RELABEL_AFTER - std.num.min(at + RELABEL_AFTER, wall), RELABEL_LEAST) * 1_000_000)
     }
-    for at in [s.waits, s.cools] { if at is .Some(due) { first = .Some(std.num.min(first ?? due, due)) } }
+    for at in [s.waits, s.cools, s.spares.until] { if at is .Some(due) { first = .Some(std.num.min(first ?? due, due)) } }
     if s.clicks.len() > 0 && s.clicks[0].until > 0 { first = .Some(std.num.min(first ?? s.clicks[0].until, s.clicks[0].until)) }
     first
 }
@@ -461,11 +463,11 @@ priv fn Screen.hide(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, 
 /// Pictures of cards that were on their way.
 priv fn Screen.drop_sprites(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let old = std.mem.take(mut s.sprites)
-    for p in move old { scootui.draw.release.layer(move p.layer) }
+    for p in move old { s.spares.put(move p.layer) }
 }
 
 priv fn Screen.drop_sprite(mut s: Screen, i: u64) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
-    if s.sprites.try_remove(i) is .Some(p) { scootui.draw.release.layer(move p.layer) }
+    if s.sprites.try_remove(i) is .Some(p) { s.spares.put(move p.layer) }
 }
 
 pub fn Screen.drop_band(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
@@ -477,12 +479,14 @@ pub fn Screen.drop_band(mut s: Screen) needs { std.sys.Fs, scootkit.sys.Sys, sec
 pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { return }
     s.drop_band()
+    s.spares.empty()
     if s.brush.text.is_open() || s.reader.finder.runs() { s.cools = .Some(0) }
 }
 
 /// Notifications come in groups: the font and its letters are kept a little
 /// while, and not for good.
 pub fn Screen.cool(mut s: Screen, now: u64) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
+    s.spares.air(now)
     let .Some(at) = s.cools else { return }
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { s.cools = .None } else if at == 0 { s.cools = .Some(now + COOLING) } else if now >= at {
         s.cools = .None
@@ -554,7 +558,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     let most = std.num.min(BAND, owed.h)
     if s.band.width != owed.w || s.band.pixels.len() < (owed.w * most * 4).to_u64() {
         s.drop_band()
-        s.band = scootui.draw.layer.blank(owed.w, most)
+        s.band = s.spares.take(owed.w, most)
     }
     s.band.height = most
     s.stand_cards()
@@ -577,7 +581,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     for c in s.scene.stack.cards { s.showing.push(c.id) }
     if !s.moves.active() {
         s.drop_sprites()
-        if s.grip.at is .None { s.drop_band() }
+        if s.grip.at is .None { s.spares.put(std.mem.replace(mut s.band, scootui.draw.layer.blank(0, 0))) }
     }
 }
 
@@ -669,7 +673,7 @@ priv fn Screen.paint_sprite(mut s: Screen, picture: u64, i: u64) needs { std.os.
     lens.y = 0 - lens.px(c.y)
     let k = s.sprites.find_index({ p => p.picture == picture }) ?? s.sprites.len()
     s.drop_sprite(k)
-    let on = scootui.draw.layer.blank(w, h)
+    let on = s.spares.take(w, h)
     s.brush.shadow(mut on, s.scene, i, s.closet.look, lens)
     s.stand_cards()
     let there = Lens { scale: s.scale, left: room[3], top: room[0] }

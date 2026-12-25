@@ -8,7 +8,7 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
 BLUR, FROST, RIM, ENTRY, LAY, SAMPLE, LAYER, FILES, KEPT = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood", "scootui/draw/layer.blood", "scootlaunch/files.blood", "scootlaunch/kept.blood"
 BAKE, SCREEN, KEYS, SOFT = "scootui/draw/bake.blood", "scootui/draw/screen.blood", "scootui/keyboard.blood", "scootui/draw/soft.blood"
-TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood"}
+TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood", "scootui/surface.blood": "shell_tests.blood"}
 BUGS = [
     ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
     ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
@@ -82,6 +82,12 @@ BUGS = [
     ("fade-piece", SOFT, "from + i.to_i64(), steps", "i.to_i64(), steps"),
     ("fade-far-corner", SOFT, "|| from + i.to_i64() >= r.rect.w - r.radius ", ""),
     ("fade-corner", SOFT, "if r.bent(y) != 0 {", "if false {"),
+    ("rows-place", "scootui/surface.blood", "let to = ((at.y * across + at.x) * 4).to_u64()", "let to = (at.y * across * 4).to_u64()"),
+    ("rows-whole", "scootui/surface.blood", "if at.w == across && stride == length {", "if stride == length || at.w * 2 > across {"),
+    ("rows-kept", "scootui/surface.blood", "sh.surfaces[n].buffers[i].file = -1", "sh.surfaces[n].buffers[i].file = b.file"),
+    ("spare-dirty", "scootnotify/spares.blood", "old.pixels.clear()", "old.width = 0"),
+    ("spare-small", "scootnotify/spares.blood", "l.pixels.len() >= need", "l.pixels.len() > 0"),
+    ("spare-stays", "scootnotify/spares.blood", "else if now >= until { s.empty() }", "else if now >= until { s.until = .None }"),
     ("rim-bent", "scootui/draw/pieces.blood", "if y < top || y >= bottom {", "if false {"),
     ("rim-side", "scootui/draw/pieces.blood", "l.run(inner.rect.right(), r.rect.right() - bent, y, ink)", "l.run(inner.rect.right() + 1, r.rect.right() - bent, y, ink)"),
     ("stamp-clip", SOFT, "+ seen.x - x).to_u64()", ").to_u64()"),
