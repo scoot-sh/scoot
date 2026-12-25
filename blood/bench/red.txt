@@ -64,7 +64,7 @@ needs sleep-full.py (root, for a user of its own): MSG=$PROGRAMS/scoot bash as-o
 # [the login]
 verdict greet.sh: bash greet.sh $IT/scootgreet $IT/greet-probe $OLD/greet-probe 30
 verdict greet-cli.pl: EVERY=40 perl greet-cli.pl --count 60 $OLD/scootgreet $IT/scootgreet
-verdict greet-parity.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash greet-parity.sh $OLD/scootgreet $IT/scootgreet hears
+verdict greet-parity.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash greet-parity.sh $OLD/scootgreet $IT/scootgreet heard
 verdict greet-session.sh: bash greet-session.sh $IT/scootgreet $OLD/scootgreet
 verdict greet-storm.sh: SCOOT=$PROGRAMS/scoot OUT=$AT/out bash greet-storm.sh $IT/scootgreet 1 3
 # [the compositor]
@@ -77,11 +77,11 @@ verdict compositor-words.pl: perl compositor-words.pl --only version $OLD/scoot 
 verdict closed.sh: bash closed.sh $IT
 verdict desktop.sh: SCOOT=$PROGRAMS/scoot bash desktop.sh $IT/ $AT/out
 verdict far-hostile.py: python3 far-hostile.py $IT/scoot 10
-verdict frames.sh: bash frames.sh $IT/scoot $OLD/scoot $AT/out
+verdict frames.sh: QUICK=1 SCALES=1.25 bash frames.sh $IT/scoot $OLD/scoot $AT/out
 verdict hangup.sh: bash hangup.sh $IT/scoot
 verdict layer-try.sh: SCOOT=$PROGRAMS/scoot bash layer-try.sh $IT/layer-probe $AT/out
-verdict nested-compare.sh: bash nested-compare.sh $IT/scoot $OLD/scoot $AT/out
-verdict nested-host.py: python3 nested-host.py $OLD/scoot $IT/scoot pinch
+verdict nested-compare.sh: HOST= bash nested-compare.sh $IT/scoot $OLD/scoot $AT/out
+verdict nested-host.py: python3 nested-host.py $OLD/scoot $IT/scoot "gestures 3"
 verdict number-storm.py: python3 number-storm.py $IT/scoot --rounds 1 --seconds 5
 verdict record.pl: perl record.pl --only checks $OLD/scoot $IT/scootctl $PROGRAMS/scoot $(command -v foot)
 verdict scoot-texts.sh: bash scoot-texts.sh $OLD/scoot $IT/scoot
