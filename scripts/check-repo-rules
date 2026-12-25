@@ -60,6 +60,8 @@
   pnpm deps hash differs on aarch64 and Darwin.
 - A test in blood/ never makes up a name under /tmp from a clock or a process
   id: tests start in the same instant. It takes `std.r#test.TempDir`.
+- A protocol, picture, font or sound in blood/ lies in a folder that NOTICE
+  names, and a protocol has its license in it.
 
 With --skip-ci-text it checks text on stdin instead (a PR's title, body
 and commit messages): it fails on any of GitHub's skip-CI instructions,
@@ -186,6 +188,9 @@ RECORDED_RUNS = ("dev/benches/", "dev/benchmarks/")
 # A name of its own that a Blood test makes up. An X display's lock has to be
 # where every X server looks, so that one stands.
 BLOOD_TEST = re.compile(r"^blood/(?!bench/).*_tests\.blood$")
+# Files in blood/ that are seldom one's own: protocols, pictures, fonts, sounds.
+BLOOD_TAKEN = re.compile(r"^blood/.*\.(?:xml|svg|png|webp|jpe?g|gif|ico|ttf|otf|woff2?|wav|ogg|flac|mp3)$", re.IGNORECASE)
+PERMISSION = re.compile(r"Permission\s+(?:is\s+hereby\s+granted,\s+free\s+of\s+charge|to\s+use,\s+copy,\s+modify,\s+distribute,\s+and\s+sell)")
 MADE_UP_NAME = re.compile(r'"/(?:tmp|dev/shm)/(?!\.X\$)[^"]*\$\{')
 
 # "Compositor", never "window manager", where scoot says what it is.
@@ -759,6 +764,22 @@ def check_blood_test_names(root, paths):
                 yield f"{path}:{n}: a made-up name under /tmp, which two tests can share; use std.r#test.TempDir (blood/TESTS.md)"
 
 
+def check_blood_credits(root, paths):
+    """What blood/ took from others is in NOTICE by its folder, and a protocol
+    has its own license, which the packages carry (nix/blood-apps.nix)."""
+    notice = read_text(root, "NOTICE") or ""
+    for path in paths:
+        if not BLOOD_TAKEN.match(path):
+            continue
+        folder = path.rsplit("/", 1)[0] + "/"
+        if not re.search(rf"(?<![\w/.-]){re.escape(folder)}(?![\w.*-])", notice):
+            yield f"{path}: whose work is this? Name {folder} in NOTICE, with its license"
+        if path.endswith(".xml"):
+            told = re.search(r"<copyright>(.*?)</copyright>", read_text(root, path) or "", re.DOTALL)
+            if not told or not PERMISSION.search(told.group(1)):
+                yield f"{path}: no <copyright> with a license scoot may ship (MIT, or the X one like it)"
+
+
 def check_retired_bake(root, paths):
     for path in paths:
         in_docs = path.startswith("docs/") and path.endswith((".md", ".toml"))
@@ -1153,6 +1174,7 @@ def problems(root):
     yield from check_early_grep_pipes(root, paths)
     yield from check_window_manager(root, paths)
     yield from check_blood_test_names(root, paths)
+    yield from check_blood_credits(root, paths)
     yield from check_retired_bake(root, paths)
     yield from check_bare_issue_keys(root, paths)
     yield from check_core_platform(root, paths)

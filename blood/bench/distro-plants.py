@@ -42,7 +42,7 @@ PLANTS = [
      '        (text "/usr/share/dbus-1/services/org.freedesktop.Notifications.service" "${packaging}/deb/org.freedesktop.Notifications.service")\n',
      "", "debian12"),
     ("scoot.service starts a placeholder", NIX, "sed 's|@SCOOT_BIN@|/usr/bin/scoot|g'", "cat", "debian12"),
-    ("the licenses of what is compiled in are gone", NIX, "for text in ${toString licenses};", "for text in;", "debian12"),
+    ("the licenses of what is compiled in are gone", "nix/blood-apps.nix", "for text in ${toString licenses};", "for text in;", "debian12"),
     ("scootbg may be of another version", NIX, 'together = [ "scootbg" ];', "together = [ ];", "debian12"),
     ("the greeter's script cannot be started", NIX, '(program "/usr/bin/scootgreet-greeter" "made/greet-${format}/scootgreet-greeter")',
      '{ dst = "/usr/bin/scootgreet-greeter"; src = "made/greet-${format}/scootgreet-greeter"; file_info.mode = 420; }', "debian12"),

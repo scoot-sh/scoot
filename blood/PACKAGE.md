@@ -47,6 +47,9 @@ once more when the devices are there.
 - Two builds of all programs give the same bytes, and no package holds the compiler or clang: `bench/package.sh` looks.
 - A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
   `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
+- **Licenses.** Each package, Nix's too, brings `LICENSE`, `NOTICE` and `THIRD-PARTY-LICENSES`: those of Blood's runtime and
+  libraries, and of each Wayland protocol, taken from its XML file. `bench/package.sh` looks. Under Nix they lie in
+  `share/licenses/scoot-blood`; the Rust packages for Nix bring none.
 - An edit builds all programs again under Nix, where Rust's packages are built one by one.
 - The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
   user namespaces for that.

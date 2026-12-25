@@ -289,6 +289,19 @@ class RepoRules(unittest.TestCase):
         self.repo.write("blood/scoot/desk_tests.blood", 'let d = "${std.r#test.TempDir.keep(t)}/s"\nlet x = "/tmp/.X${n}-lock"\nlet p = "/tmp/a"\n')
         self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
 
+    def test_what_blood_took_from_others_is_credited(self):
+        mit = "<protocol><copyright>\n  Copyright 2024 A\n  Permission is hereby granted,\n  free of charge, to\n</copyright></protocol>\n"
+        self.repo.write("blood/a/x/new.xml", mit)
+        self.assert_fails("blood/a/x/new.xml: whose work is this?")
+        self.repo.write("NOTICE", "blood/a/x/ holds protocols.\n")
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+        for text in ("<protocol/>\n", mit.replace("free of charge, to", "under the GPL")):
+            self.repo.write("blood/a/x/new.xml", text)
+            self.assert_fails("blood/a/x/new.xml: no <copyright>")
+        self.repo.write("blood/a/x/new.xml", mit)
+        self.repo.write("blood/a/icon.SVG", "<svg/>\n")
+        self.assert_fails("blood/a/icon.SVG: whose work is this?")
+
     def test_british_spelling_in_code_fails(self):
         self.repo.write("crates/scoot/src/paint.rs", f"// the background {BRITISH}\n")
         self.assert_fails("crates/scoot/src/paint.rs:1")

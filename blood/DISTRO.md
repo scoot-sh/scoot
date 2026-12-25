@@ -108,5 +108,4 @@ device 0, and that Xwayland aborts. Debian 12's, Debian 13's and Fedora's do not
 - A real GPU, a seat of its own and a login were not tried on these systems.
 - That a program *started* by name is in the table is only checked one way: a new one that nobody wrote
   down is not noticed. For libraries it is checked both ways.
-- The Nix packages do not carry the licenses of Blood's runtime and libraries; these do.
 - When Blood moves to another release, the build asks for that release's licenses by hand.
