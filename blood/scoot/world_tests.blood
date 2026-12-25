@@ -865,6 +865,29 @@ test "a client has only so many keyboards, and the house is full at some time" {
     assert w.join(1) == 5
 }
 
+test "a full house takes room from who has the most, but no window" {
+    let w = World.new(100, 100)
+    let g = greet(mut w, 60)
+    let _ = g.open(mut w)
+    for i in 0i32..63 { assert w.who_yields() == NONE && w.join(100 + i % 8) != NONE }
+    // Eight programs have eight each at most: none has too many.
+    assert w.join(9) == NONE && w.who_yields() == NONE
+    w.part(20)
+    w.part(21)
+    assert w.join(105) == 20 && w.who_yields() == NONE && w.join(105) == 21
+    assert w.who_yields() != NONE && w.clients[w.who_yields()].pid == 105
+    // With a window on each, all of them stay.
+    let v = World.new(100, 100)
+    for i in 0..64 { let h = greet(mut v, 60); let s = h.fresh(); if i != 7 { scoot.ask.wl_compositor_create_surface(mut h.out, COMPOSITOR, s); h.say(mut v) } }
+    assert v.who_yields() == 7
+    v.part(7)
+    assert v.who_yields() == NONE
+    let h = greet(mut v, 60)
+    scoot.ask.wl_compositor_create_surface(mut h.out, COMPOSITOR, h.fresh())
+    h.say(mut v)
+    assert v.who_yields() == NONE && v.join(3) == NONE
+}
+
 test "a window that draws its own frame has the ring's color in its corners, others do not" {
     for asks in [true, false] {
         let w = World.new(400, 300)
