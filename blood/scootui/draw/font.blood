@@ -105,7 +105,8 @@ priv fn File.of(move data: Vec<u8>, glyf: Option<Table>, move cff: Option<scootu
     f.hmtx = f.table(0x686d7478)
     f.hhea = f.table(0x68686561)
     f.advances = f.u16(f.hhea.at + 34)
-    f.glyphs = f.u16(f.table(0x6d617870).at + 4)
+    let counts = f.table(0x6d617870)
+    f.glyphs = f.u16(counts.at + 4)
     f.hvar = f.table(0x48564152)
     f.mvar = f.table(0x4d564152)
     f.avar = f.table(0x61766172)
@@ -118,7 +119,8 @@ priv fn File.of(move data: Vec<u8>, glyf: Option<Table>, move cff: Option<scootu
         f.cff = if cff is .None && t.len > 0 { scootui.draw.cff.open(|at, len| f.data[t.at + std.num.min(at, t.len)..t.at + std.num.min(at + len, t.len)].to_vec()) } else { move cff }
         if f.cff is .None { fail Unusable { why: "it has no outlines" } }
     }
-    if head.len == 0 || f.units < 16.0 || f.advances == 0 { fail Unusable { why: "it has no measures" } }
+    // A table that is not there would be read where the file begins.
+    if head.len == 0 || f.hhea.len == 0 || counts.len == 0 || f.hmtx.len == 0 || f.units < 16.0 || f.advances == 0 { fail Unusable { why: "it has no measures" } }
     f.maps = scootui.draw.cmap.maps(f.data, f.table(0x636d6170).at)
     if f.maps.len() == 0 { fail Unusable { why: "it has no Unicode character map" } }
     f
@@ -173,13 +175,12 @@ pub fn File.open_at(path: str, place: u64, spare: bool) -> File needs { std.os.L
         let data = Vec.with_capacity<u8>(std.num.min(size, s.len + 4096) + if stays { LETTERS } else { 0 })
         data.push_bytes(head.view_of())
         for _ in 0..MOST_TABLES * 16 { data.push_byte(0) }
-        let (glyf, cff, n) = (Table { at: 0, len: 0 }, Table { at: 0, len: 0 }, 0u64)
+        let (glyf, cff) = outlines(all, s.len)
+        let n: u64 = 0
         for i in 0..all.len() / 16 {
             let tag = std.bytes.load_u32_be(all, i * 16).to_u64()
             let t = Table { at: std.bytes.load_u32_be(all, i * 16 + 8).to_u64(), len: std.bytes.load_u32_be(all, i * 16 + 12).to_u64() }
             if t.at + t.len > s.len { continue }
-            if tag == GLYF && glyf.len == 0 { glyf = t }
-            if (tag == CFF || tag == CFF2) && cff.len == 0 { cff = t }
             if n == MOST_TABLES || !is_wanted(tag, stays) { continue }
             // Tables may lie over each other, and be the whole file each.
             if data.len() + t.len > s.len + 4096 { fail Unusable { why: "its tables are larger than the file" } }
@@ -220,6 +221,20 @@ pub fn File.open_at(path: str, place: u64, spare: bool) -> File needs { std.os.L
     }
 }
 
+/// Where the outlines are by the `entries` of a font's list of tables: TrueType's, then
+/// those of CFF. What ends past `end` is not there.
+fn outlines(entries: [u8], end: u64) -> (Table, Table) {
+    let (glyf, cff) = (Table { at: 0, len: 0 }, Table { at: 0, len: 0 })
+    for i in 0..entries.len() / 16 {
+        let tag = std.bytes.load_u32_be(entries, i * 16).to_u64()
+        let t = Table { at: std.bytes.load_u32_be(entries, i * 16 + 8).to_u64(), len: std.bytes.load_u32_be(entries, i * 16 + 12).to_u64() }
+        if t.at + t.len > end { continue }
+        if tag == GLYF && glyf.len == 0 { glyf = t }
+        if (tag == CFF || tag == CFF2) && cff.len == 0 { cff = t }
+    }
+    (glyf, cff)
+}
+
 /// Whether the `entries` of a font's list of tables name `tag`.
 fn lists(entries: [u8], tag: u32) -> bool {
     for i in 0..entries.len() / 16 { if std.bytes.load_u32_be(entries, i * 16) == tag { return true } }
@@ -252,7 +267,6 @@ pub fn File.close(f: File) needs { std.os.Libc } { if f.shelf is .Some(s) { std.
 
 /// Gets the outline of glyph `id`, and of what it is made up of, from the file.
 pub fn File.fetch(mut f: File, id: u64) needs { std.os.Libc } {
-    if !f.lacks(id) { return }
     let start = f.data.len()
     let room = scootui.draw.budget.Room {}
     f.bring(id, 0, mut room)
