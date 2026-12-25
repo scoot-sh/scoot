@@ -390,3 +390,8 @@ h: p.px(g.top) + p.px(g.tall) - p.px(PAD) - p.px(ROW) } }
 { a.dirty = true }
 }
 >>>>
+
+<<<< scootlaunch/draw.blood  # a panel that is the whole surface has a shadow in its corners
+    if f.width == p.size.width && f.height == p.size.height { return }
+====
+>>>>
