@@ -68,6 +68,24 @@ pub fn have_files(most: u64) -> u64 needs { Sys } {
     before
 }
 
+/// `sendmsg`: the bytes taken, or an error's number below 0. The system counts
+/// all descriptors that are on their way between this user's programs against
+/// the limit of the one that sends, so any program can use up the usual 1024.
+/// Ours is then as high as it may be, for one more try alone: what we start must
+/// not get that, which may use `select` or close every number there is.
+pub fn post(socket: i32, header: [u8]) -> i64 needs { Sys } {
+    let sent = post_once(socket, header)
+    if sent != 0 - scootkit.post.ETOOMANYREFS.to_i64() { return sent }
+    let own = have_files(0xffff_ffff_ffff_ffff)
+    sent = post_once(socket, header)
+    if own > 0 { let _ = have_files(own) }
+    sent
+}
+
+priv fn post_once(socket: i32, header: [u8]) -> i64 needs { Sys } {
+    try { Sys.sendmsg(socket, header, MSG_NOSIGNAL | MSG_DONTWAIT)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
+}
+
 pub const MSG_NOSIGNAL: i32 = 0x4000
 pub const MSG_DONTWAIT: i32 = 0x40
 pub const MSG_CMSG_CLOEXEC: i32 = 0x40000000
@@ -154,7 +172,9 @@ pub fn Message.send_all(mut m: Message, socket: i32, data: [u8], passed: [i32]) 
         if n % 2 == 1 { m.control.put_u32_le(16 + n * 4, 0) }
     }
     m.aim(data, control_len)
-    Sys.sendmsg(socket, m.header, MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
+    let sent = post(socket, m.header)
+    if sent < 0 { fail std.os.Errno { code: (0 - sent).to_i32() } }
+    sent.to_u64()
 }
 
 /// Keeps descriptors that come from now on, for `Message.descriptor`, or no

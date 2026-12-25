@@ -1,0 +1,43 @@
+/// Sending a stretch of bytes to its end, whatever the socket and the system
+/// answer. A system that is short of something for now, which any program of the
+/// same user can bring about, has not closed the connection.
+namespace scootkit.post
+
+/// Too many descriptors are on their way between this user's programs.
+pub const ETOOMANYREFS: i32 = 109
+
+/// Whether nothing was sent, and the same may work in a while.
+pub fn is_passing(code: i32) -> bool { code == ETOOMANYREFS || code == std.os.ENOBUFS || code == std.os.ENOMEM }
+
+/// So long it is tried again without any of it being taken.
+pub const MOST_MS: i64 = 5000
+const LONGEST_MS: i64 = 50
+
+/// What to do: send what is left, wait until the socket has room, or that many
+/// milliseconds, or be done with it.
+@derive(Copy, Eq, Show)
+pub enum Next { Send, Room, Nap(i32), Done, Lost }
+
+/// The bytes from `at` to `to` are still to be sent.
+pub struct Post { pub at: u64, to: u64, waited: i64 = 0, nap: i64 = 1 }
+
+pub fn Post.new(from: u64, to: u64) -> Post { Post { at: from, to } }
+
+pub fn Post.start(p: Post) -> Next { if p.at < p.to { .Send } else { .Done } }
+
+/// After `sent` bytes went, or an error's number below 0 came back.
+pub fn Post.after(mut p: Post, sent: i64) -> Next {
+    if sent > 0 {
+        p.at += sent.to_u64()
+        p.waited = 0
+        p.nap = 1
+        return p.start()
+    }
+    if sent == 0 - std.os.EAGAIN.to_i64() { return .Room }
+    if sent == 0 - std.os.EINTR.to_i64() { return .Send }
+    if sent == 0 || !is_passing((0 - sent).to_i32()) || p.waited >= MOST_MS { return .Lost }
+    let nap = p.nap
+    p.waited += nap
+    p.nap = std.num.min(nap * 2, LONGEST_MS)
+    .Nap(nap.to_i32())
+}
