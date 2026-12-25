@@ -390,6 +390,12 @@ test "half an answer is forgotten, a name is not" {
     assert !d.f.hidden.is_empty()
     d.waits(2)
     assert d.f.hidden.is_empty()
+    // And when the machine slept, though no time seems to have passed.
+    d.types("pw")
+    d.f.slept()
+    assert d.f.hidden.is_empty() && !d.f.name.is_empty() && d.f.asks_password()
+    d.types("pw")
+    assert !d.f.hidden.is_empty()
 }
 
 test "a screen without a session takes nothing, and Escape leaves it" {

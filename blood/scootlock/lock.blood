@@ -215,8 +215,7 @@ priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.
             }
             .Checker => while l.checker.hear() is .Some(said) { l.said(said) }
             .Clock => {
-                let expired: [u8; 8] = [0; 8]
-                let _ = std.os.Libc.read(l.clock_timer, mut expired) ?? 0
+                if scootkit.sys.was_cancelled(l.clock_timer) { l.slept() }
                 l.tick()
             }
             .Ears(part) => l.hears.ready(part)
@@ -307,6 +306,14 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
     if !edited { return }
     l.tell(.Typed { filled: !l.line.is_empty() }, now)
     if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+    l.recard()
+}
+
+/// The machine slept, perhaps with half a password typed.
+priv fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if l.line.is_empty() { return }
+    l.line.clear()
+    l.tell(.Typed { filled: false }, std.sys.Clock.now())
     l.recard()
 }
 
