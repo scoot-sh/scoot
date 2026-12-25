@@ -105,6 +105,14 @@ pub fn Keyboard.sparing(locale: str, own: bool) -> Keyboard needs { Xkb } {
     Keyboard { context: Xkb.context(0), sparing: true, later: .At { locale: locale.clone(), any: own || locale.starts_with("am") } }
 }
 
+/// As `new`, but the dead keys are read as by `sparing`: for a screen that shows the
+/// state of Caps Lock, and so needs the keymap at once.
+pub fn Keyboard.waiting(locale: str, own: bool) -> Keyboard needs { Xkb } {
+    let k = Keyboard.sparing(locale, own)
+    k.sparing = false
+    k
+}
+
 /// Whether the user wrote a table of dead keys, where libxkbcommon looks.
 pub fn has_own_table() -> bool needs { std.sys.Env, std.sys.Fs } {
     if std.sys.Env.var("XCOMPOSEFILE") is .Some(_) { return true }
