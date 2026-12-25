@@ -23,28 +23,43 @@ priv fn cell_at(i: u64, n: u64, all: u64) -> u64 { i * all / n }
 pub fn averaged(px: [u8], from: Size, to: Size) -> Vec<u8> {
     let (w, h, tw, th) = (from.w.to_u64(), from.h.to_u64(), to.w.to_u64(), to.h.to_u64())
     let out = Vec.with_capacity<u8>(tw * th * 3)
-    let sums: Vec<simd<i32, 4>> = []
+    // Sums of the rows of a cell, 16 bits each: the bytes at even places and at odd.
+    let bytes = (w * 4 + 31) / 32 * 32
+    let (even, odd) = (Vec.zeroed_u8(bytes), Vec.zeroed_u8(bytes))
+    let (none, low, by) = (std.simd.u16x16.splat(0), std.simd.u16x16.splat(255), std.simd.u16x16.splat(8))
     for y in 0..th {
-        sums.clear()
-        for _ in 0..tw { sums.push(std.simd.i32x4.splat(0)) }
         let (top, end) = (cell_at(y, th, h), cell_at(y + 1, th, h))
         let step = std.num.max((end - top) / LOOKED_AT, 1)
         let rows: u64 = 0
         let line = top
         while line < end {
             let row = px[line * w * 4..(line + 1) * w * 4]
-            for x in 0..tw {
-                let sum = std.simd.i32x4.splat(0)
-                for k in cell_at(x, tw, w)..cell_at(x + 1, tw, w) { sum = sum + image.expand4(row, k * 4) }
-                sums[x] = sums[x] + sum
+            let i: u64 = 0
+            while i < bytes {
+                let last: [u8; 32] = [0; 32]
+                if i + 32 > row.len() { for k in 0..row.len() - i { last[k] = row[i + k] } }
+                let v = if i + 32 > row.len() { std.simd.u16x16.load(last, 0) } else { std.simd.u16x16.load(row, i) }
+                // The first row begins the sums anew.
+                let (e, o) = if rows == 0 { (none, none) } else { (std.simd.u16x16.load(even, i), std.simd.u16x16.load(odd, i)) }
+                std.simd.u16x16.store(e + (v & low), mut even, i)
+                std.simd.u16x16.store(o + (v >> by), mut odd, i)
+                i += 32
             }
             rows += 1
             line += step
         }
+        let from_x: u64 = 0
         for x in 0..tw {
-            let n = (rows * (cell_at(x + 1, tw, w) - cell_at(x, tw, w))).to_i32()
-            let s = std.simd.i32x4.to_array(sums[x])
-            for channel in [2u64, 1, 0] { out.push(((s[channel] + n / 2) / n).to_u8()) }
+            let to_x = cell_at(x + 1, tw, w)
+            let (outer, green) = (0u64, 0u64)
+            for k in from_x..to_x {
+                let two = std.bytes.load_u32_le(even, k * 4).to_u64()
+                outer += two & 0xffff | two >> 16 << 32
+                green += std.bytes.load_u16_le(odd, k * 4).to_u64()
+            }
+            let n = rows * (to_x - from_x)
+            for sum in [outer >> 32, green, outer & 0xffffffff] { out.push(((sum + n / 2) / n).to_u8()) }
+            from_x = to_x
         }
     }
     out

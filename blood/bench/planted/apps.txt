@@ -271,3 +271,15 @@ close_range(3, 0xffff_ffff, 4)
 ====
 close_range(900, 0xffff_ffff, 4)
 >>>>
+
+<<<< scootbg/apply.blood
+    if lost.len() == 0 { return "" }
+
+====
+>>>>
+
+<<<< scootbg/daemon.blood
+if w.except != "" { problem(w.except) } else { OK.to_vec() }
+====
+OK.to_vec()
+>>>>
