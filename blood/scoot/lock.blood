@@ -33,6 +33,13 @@ pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
         .Locked => scoot.ext_session_lock_v1.send_locked(mut w.clients[c].out, to)
         .Waits => {}
     }
+    w.close_off(news)
+}
+
+/// Locks it with no locker there; see `Guard.shut`.
+pub fn World.shut(mut w: World) { if w.guard.shut(w.idle.now) { w.close_off(true) } }
+
+priv fn World.close_off(mut w: World, news: bool) {
     w.panes.clear()
     if news { w.tidings.push(.LockChanged { locked: true }) }
     // Nothing that was going on goes on behind the lock.

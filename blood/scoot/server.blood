@@ -85,6 +85,17 @@ pub struct Server {
     priv artist: scoot.switcher.Artist = scoot.switcher.Artist.new()
     /// The locker started last, and when.
     priv locker: Option<(i32, u64)> = .None
+    /// It ended with an error.
+    priv locker_broke: bool = false
+    /// Keys go to nobody until then: the lock was asked for elsewhere.
+    priv hushed_until: u64 = 0
+    /// What another part of the program waits for (`logind`): descriptors and
+    /// for what, which of them can be read, and when it wants to be woken.
+    pub ears: [(i32, i16); 3]
+    pub heard: [bool; 3] = [false; 3]
+    pub alarm: Option<u64> = .None
+    /// Counts how often the settings were read.
+    pub readings: u64 = 0
     /// The lock's changes that were seen to; see `mind_lock`.
     priv lock_turns: u64 = 0
     /// Outputs that go off once the session is locked, or then.
@@ -127,7 +138,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
-    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    Server { world, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -151,6 +162,7 @@ pub enum Source {
     Tap
     /// The X server, or a program that wants one.
     X(Xpart)
+    Ear(u64)
     // Alarms.
     Frame
     /// Someone waited long enough for a still screen.
@@ -165,6 +177,8 @@ pub enum Source {
     Rest
     /// The pointer hides, and someone is to see that.
     Hide
+    /// See `Server.alarm`.
+    Alarm
     /// The locker has waited long enough to hear that the session is locked.
     Lock
     /// The outputs that wait for the lock go off without it.
@@ -215,8 +229,9 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
             .Fence(key) => s.pass(key)
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Dark | .Reap | .Look | .Wallpaper => {}
+            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alarm | .Dark | .Reap | .Look | .Wallpaper => {}
             .X(part) => s.hear_x(part, how)
+            .Ear(i) => { s.heard[i] = true }
         }
     }
     s.mind_ramps()
@@ -258,6 +273,8 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     s.desk.watch(mut turn, now)
     s.watch_fences(mut turn)
     s.watch_x(mut turn)
+    for i in 0..3 { turn.on(s.ears[i].0, s.ears[i].1, .Ear(i)) }
+    if s.alarm is .Some(at) { turn.wake(.Alarm, at) } else { turn.still(.Alarm) }
     if s.tap >= 0 { turn.on(s.tap, scootkit.turn.IN, .Tap) }
     if s.nested is .Some(n) { turn.on(n.wire.socket, scootkit.turn.IN, .Host) }
     if s.tty is .Some(t) {
@@ -329,7 +346,9 @@ fn Server.bury(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
     while i > 0 {
         i -= 1
         let pid = s.children[i].pid
-        if s.children[i].over(false) is .Some(_) {
+        if s.children[i].over(false) is .Some(status) {
+            // A shell that finds no such program ends with an error as well.
+            if s.locker is .Some((locker, _)) && locker == pid && status != 0 { s.locker_broke = true }
             let _ = s.children.try_remove(i)
             s.world.child_ended(pid)
         }
