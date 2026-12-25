@@ -274,7 +274,7 @@ FROSTED
 >>>>
 
 <<<< scootui/surface.blood  # a file that was put by stays open
-    if sh.surfaces[n].spare >= 0 { scootkit.sys.close(sh.surfaces[n].spare) }
+    drop_spare(mut sh, n)
     let _ = sh.surfaces.try_remove(n)
 ====
     let _ = sh.surfaces.try_remove(n)
@@ -295,7 +295,7 @@ if long < size
 >>>>
 
 <<<< scootui/surface.blood  # no file is used again
-if sh.surfaces[n].recycles && b.file >= 0 &&
+if sh.surfaces[n].airs && b.file >= 0 &&
 ====
 if false && b.file >= 0 &&
 >>>>
@@ -339,8 +339,15 @@ if last is .Some((color, done)) && (ground == Option<u32>.Some(color) || true) {
     .Some(first)
 >>>>
 
-<<<< scootnotify/origin.blood  # what the kernel says of a process is cut short
-        let line: [u8; 1024] = [0; 1024]
+<<<< scootui/surface.blood  # a file that comes back after the wait is kept
+if sh.surfaces[n].airs && b.file >= 0 && b.size
 ====
-        let line: [u8; 8] = [0; 8]
+if sh.surfaces[n].recycles && b.file >= 0 && b.size
+>>>>
+
+<<<< scootui/surface.blood  # the wait gives nothing back
+    sh.surfaces[n].airs = false
+    drop_spare(mut sh, n)
+====
+    sh.surfaces[n].airs = false
 >>>>

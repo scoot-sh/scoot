@@ -5,9 +5,21 @@ namespace scootbg
 const UPRIGHT: Lie = Lie {}
 
 priv fn drawn(b: Bitmap, s: Style, o: Size) -> Vec<u8> {
-    let out = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
-    assert draw_picture(b, s, o, mut out.view_of_mut())
-    out
+    let .Some(d) = Drawing.new(b, s, o) else { return [] }
+    let row = o.w.to_u64() * 4
+    let whole = std.Vec.zeroed_u8(pixels_of(o) ?? 0)
+    d.rows(b, 0, mut whole.view_of_mut())
+    // However many rows are drawn at a time, it is the same picture.
+    for some in [1u32, 3, 16] {
+        let rows = d.at_once(b, some)
+        let (parts, top) = (std.Vec.zeroed_u8(whole.len()), 0u32)
+        while top < o.h {
+            d.rows(b, top, mut parts[top.to_u64() * row..std.num.min(top + rows, o.h).to_u64() * row])
+            top += rows
+        }
+        assert parts.view_of().eq(whole)
+    }
+    whole
 }
 
 test "a picture of one color stays that color, however it is drawn" {
@@ -126,4 +138,19 @@ test "no damage to a picture's file breaks the reading of it" {
             .Err(e) => e.why.says() != ""
         }
     }) == ""
+}
+
+test "a pixel that lets a little through is laid over the color, wherever it stands" {
+    let fill = Color { r: 10, g: 250, b: 90 }
+    for where in 0..11u64 { for a in [0u8, 1, 127, 128, 254] {
+        let px = even(Color { r: 200, g: 30, b: 7 }, Size { w: 11, h: 1 })
+        px[where * 4 + 3] = a
+        let file = image.png_encode(image.Image { w: 11, h: 1, pixels: px.clone() }) catch { _ => [] }
+        let b = read_bitmap(file, fill)?
+        for i in 0..11u64 { for c in 0..3u64 {
+            let under = [fill.r, fill.g, fill.b][c]
+            let (over, part) = (px[i * 4 + c].to_u64(), px[i * 4 + 3].to_u64())
+            assert b.px[i * 4 + c].to_u64() == (over * part + under.to_u64() * (255 - part) + 127) / 255
+        } }
+    } }
 }

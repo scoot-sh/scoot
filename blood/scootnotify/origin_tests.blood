@@ -11,13 +11,6 @@ test "a process is followed back a few steps, and never around" {
     }
 }
 
-test "the kernel is asked who started a process, and knows nothing of one that is not there" {
-    provide { std.os.Libc, scootkit.sys.Sys, Kin.Proc } {
-        assert Kin.parent(scootkit.sys.Sys.getpid().to_u32()) == Option<u32>.Some(scootkit.sys.Sys.getppid().to_u32())
-        assert Kin.parent(0xffff_ffff) is .None
-    }
-}
-
 test "the parent is read past a name that looks like the rest of the line" {
     assert parent_in(b"12 (a) R 5 (b) S 34 12 12") == Option<u32>.Some(34)
     assert parent_in(b"12 (cat) S 1 12") == Option<u32>.Some(1)
@@ -58,4 +51,31 @@ test "a window is found by process first, then by name" {
 test "another answer has no windows" {
     for line in ["", "[]", "{\"type\":\"ok\"}", "{\"windows\":[]}"] { assert read_windows(line) is .None }
     assert (read_windows("{\"type\":\"windows\"}") ?? [Window { id: 1, app: "" }]).len() == 0
+}
+
+/// The number that the next file gets.
+priv fn next_file() -> i32 needs { std.os.Libc } {
+    let file = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { _ => return -1 })
+    std.os.close_quiet(std.os.from_raw(file))
+    file
+}
+
+test "the parent of a real process is found, whatever the process is called" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kin.Proc } {
+        let me = scootkit.sys.Sys.getpid().to_u32()
+        let free = next_file()
+        assert Kin.parent(me) == Option<u32>.Some(scootkit.sys.Sys.getppid().to_u32())
+        // No process has so high a number.
+        assert Kin.parent(0xffff_fff0) is .None
+        assert next_file() == free
+        // It names itself after what follows a name, as long as names can be.
+        let c = scootkit.proc.start(["sh", "-c", r"printf ') S 1 1) S 111)' > /proc/$$/comm && cat /proc/$$/comm && sleep 100; :"], [], true)?
+        let fds = std.os.poll_batch(c.out, 1)
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)? == 1
+        let said: [u8; 32] = [0; 32]
+        let n = std.os.Libc.read(c.out, mut said)?.to_u64()
+        let above = Kin.parent(c.pid.to_u32())
+        c.kill()
+        assert said[..n] == b") S 1 1) S 111)\n" && above == Option<u32>.Some(me)
+    }
 }

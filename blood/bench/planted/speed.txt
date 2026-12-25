@@ -286,12 +286,6 @@ for k in 0..(end - x).to_u64() { out
 for k in 0..(end - x).to_u64() - 1 { out
 >>>>
 
-<<<< scootui/draw/screen.blood  # ground-kept-place
-(y - b.kept.y) * b.kept.w
-====
-y * b.kept.w
->>>>
-
 <<<< scootui/draw/screen.blood  # ground-not-kept
 if r.meet(b.kept) != r {
 ====
@@ -348,3 +342,426 @@ k.later = .Done
 
 >>>>
 
+
+<<<< scootui/draw/lay.blood  # lay-solid-bits
+const SOLID: u64 = 0xff00_0000_ff00_0000
+====
+const SOLID: u64 = 0xfe00_0000_fe00_0000
+>>>>
+
+<<<< scootui/draw/lay.blood  # lay-empty
+if a | b != 0 {
+====
+if a != 0 {
+>>>>
+
+<<<< scootui/draw/layer.blood  # run-half-seen
+under.0 ^ last.0 | under.1 ^ last.1
+====
+under.0 ^ last.0
+>>>>
+
+<<<< scootui/draw/layer.blood  # run-solid-green
+ink.color.g.to_u32() << 8)
+====
+ink.color.b.to_u32() << 8)
+>>>>
+
+<<<< scootui/draw/layer.blood  # run-solid-alpha
+0xff000000 | halves(ink.color).rb
+====
+halves(ink.color).rb
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-lanes
+[24, 16, 8, 0]
+====
+[24, 8, 16, 0]
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-most
+if most != 255 {
+====
+if most > 255 {
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-tail-back
+if back { n - 1 - i }
+====
+if back { n - i - 2 }
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-light-keeps
+dimmed4(under, full - alpha)
+====
+dimmed4(under, full)
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-nearest
+a * b + std.simd.u32x4.splat(128)
+====
+a * b + std.simd.u32x4.splat(127)
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-corner-row
+(v + s.blur).to_u64() * n
+====
+v.to_u64() * n
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-rest
+(ramp, s.edge[deep].to_u32())
+====
+(ramp, s.edge[deep - 1].to_u32())
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-middle
+std.num.min(n, s.blur + box.w - half)
+====
+std.num.min(n, s.blur + half)
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-hole
+l.thrown(s, r.rect, v, y, hole.1, l.width
+====
+l.thrown(s, r.rect, v, y, hole.1 + 1, l.width
+>>>>
+
+<<<< scootui/draw/soft.blood  # soft-drop
+bottom - 1 - y), r.covered(y))
+        l.thrown(s, r.rect
+====
+bottom - y), r.covered(y))
+        l.thrown(s, r.rect
+>>>>
+
+<<<< scootui/draw/soft.blood  # fade-piece
+from + i.to_i64(), steps
+====
+i.to_i64(), steps
+>>>>
+
+<<<< scootui/draw/soft.blood  # fade-far-corner
+|| from + i.to_i64() >= r.rect.w - r.radius 
+====
+
+>>>>
+
+<<<< scootui/draw/soft.blood  # fade-corner
+if r.bent(y) != 0 {
+====
+if false {
+>>>>
+
+<<<< scootui/surface.blood  # rows-place
+let to = ((at.y * across + at.x) * 4).to_u64()
+====
+let to = (at.y * across * 4).to_u64()
+>>>>
+
+<<<< scootui/surface.blood  # rows-whole
+at.w == across && stride == length {
+====
+(stride == length || at.w * 2 > across) {
+>>>>
+
+<<<< scootui/surface.blood  # rows-mapped
+to + y * across.to_u64() * 4)
+====
+to + y * length)
+>>>>
+
+<<<< scootui/surface.blood  # rows-kept
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = -1
+====
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = b.file
+>>>>
+
+<<<< scootnotify/spares.blood  # spare-dirty
+old.pixels.clear()
+====
+old.width = 0
+>>>>
+
+<<<< scootnotify/spares.blood  # spare-small
+l.pixels.len() >= need
+====
+l.pixels.len() > 0
+>>>>
+
+<<<< scootnotify/spares.blood  # spare-stays
+else if now >= until { s.empty() }
+====
+else if now >= until { s.until = .None }
+>>>>
+
+<<<< scootui/draw/pieces.blood  # rim-bent
+if y < top || y >= bottom {
+====
+if false {
+>>>>
+
+<<<< scootui/draw/pieces.blood  # rim-side
+l.run(inner.rect.right(), r.rect.right() - bent, y, ink)
+====
+l.run(inner.rect.right() + 1, r.rect.right() - bent, y, ink)
+>>>>
+
+<<<< scootui/draw/soft.blood  # stamp-clip
++ seen.x - x).to_u64()
+====
+).to_u64()
+>>>>
+
+<<<< scoot/blend.blood  # blend-solid
+load_u64_le(a, 16) & std.bytes.load_u64_le(a, 24) & SOLID == SOLID
+====
+load_u64_le(a, 16) & SOLID == SOLID
+>>>>
+
+<<<< scoot/blend.blood  # blend-clear
+| std.bytes.load_u64_le(a, 16) | std.bytes.load_u64_le(a, 24) == 0
+====
+| std.bytes.load_u64_le(a, 16) == 0
+>>>>
+
+<<<< scoot/blend.blood  # blend-round
+std.simd.u16x16.splat(128), std.simd.u16x16.splat(8))
+    let even = (d
+====
+std.simd.u16x16.splat(127), std.simd.u16x16.splat(8))
+    let even = (d
+>>>>
+
+<<<< scoot/blend.blood  # blend-stops
+std.simd.u8x32.sat_add(s, bytes(share(d, left)))
+====
+bytes(halves(s) + share(d, left))
+>>>>
+
+<<<< scoot/blend.blood  # blend-weight
+splat(8) & std.simd.u32x8.splat(254)
+====
+splat(8) & std.simd.u32x8.splat(255)
+>>>>
+
+<<<< scoot/blend.blood  # blend-carry
+ + (((upper & low) * rest + (lower & low) * part) >> by)
+====
+
+>>>>
+
+<<<< scoot/blend.blood  # blend-flat-row
+upper.flat[i / STEP] is .Some(c) && lower.flat[i / STEP] == .Some(c)
+====
+upper.flat[i / STEP] is .Some(c)
+>>>>
+
+<<<< scoot/blend.blood  # blend-flat-end
+next[7] - at[0] < 16 && 
+====
+
+>>>>
+
+<<<< scoot/blend.blood  # blend-edge
+if at[0] < 0 || at[7] >= most {
+====
+if at[0] < 0 || at[7] > most {
+>>>>
+
+<<<< scoot/blend.blood  # blend-back
+if back { one.len() - 8 - i } else { i }
+====
+i
+>>>>
+
+<<<< scoot/paint.blood  # turn-band-kept
+    if p.band_at != top {
+====
+    if p.band_at < 0 {
+>>>>
+
+<<<< scoot/paint.blood  # turn-odd-rows
+if back { even - rows } else { 0 }
+====
+0
+>>>>
+
+<<<< scoot/paint.blood  # turn-kept-row
+{ std.mem.swap(mut p.upper, mut p.lower) }
+====
+{ }
+>>>>
+
+<<<< scoot/paint.blood  # turn-first-band
+- ahead, 0)
+====
+- ahead, 0 - BAND)
+>>>>
+
+<<<< scoot/paint.blood  # turn-not-even
+step_x == 65536 && step_y == 65536 &&
+====
+step_x == 65536 &&
+>>>>
+
+<<<< scoot/blend.blood  # blend-kept
+            known = false
+
+====
+
+>>>>
+
+<<<< scoot/blend.blood  # blend-kept-end
+(std.bytes.load_u64_le(d, 24) ^ under) == 0
+====
+(std.bytes.load_u64_le(d, 16) ^ under) == 0
+>>>>
+
+<<<< scoot/paint.blood  # pile-unasked
+for (fd, last) in p.ends { if !scoot.sys.still_has(fd, last.to_u64()) {
+====
+for (fd, last) in p.ends { if last < 0 {
+>>>>
+
+<<<< scoot/paint.blood  # pile-stays
+    p.piling = false
+
+====
+
+>>>>
+
+<<<< scoot/paint.blood  # ready-stale
+    if p.ready != mine {
+====
+    if p.ready is .None {
+>>>>
+
+<<<< scoot/paint.blood  # pile-gap
+        y = next
+
+====
+        y = next + 1
+
+>>>>
+
+<<<< scootui/draw/font.blood  # font-odd
+if t.at < free { return .None }
+====
+if false { return .None }
+>>>>
+
+<<<< scootui/draw/font.blood  # font-moved
+        size += t.len
+    }
+    let data
+====
+        size += t.len + 1
+    }
+    let data
+>>>>
+
+<<<< scootbg/copies.blood  # copy-first-row
+if m.rows == 0 {
+====
+if m.line == 0 {
+>>>>
+
+<<<< scootbg/copies.blood  # copy-column
+        from_x = to_x
+
+====
+        from_x = to_x + 1
+
+>>>>
+
+<<<< scootbg/copies.blood  # copy-rows-kept
+        m.rows = 0
+
+====
+        m.rows = 1
+
+>>>>
+
+<<<< scootbg/draw.blood  # draw-band-place
+y0 + at.h - top
+====
+y0 + at.h - top / 2
+>>>>
+
+<<<< scootbg/draw.blood  # draw-band-from
+(std.num.max(top, p.at.h) - p.at.h,
+====
+(std.num.max(top + 1, p.at.h) - p.at.h,
+>>>>
+
+<<<< scootbg/draw.blood  # draw-tiled-whole
+b.lie.swapped || d.place.tiled
+====
+b.lie.swapped
+>>>>
+
+<<<< scootbg/draw.blood  # draw-turned-whole
+b.lie.swapped || d.place.tiled
+====
+d.place.tiled
+>>>>
+
+<<<< scootbg/scale.blood  # draw-as-it-is
+if s.across is .None && s.down is .None {
+====
+if s.across is .None {
+>>>>
+
+<<<< scootbg/decode.blood  # read-solid
+0xff00_0000_ff00_0000
+====
+0x7f00_0000_ff00_0000
+>>>>
+
+<<<< scootbg/copies.blood  # copy-row-end
+for k in 0..some.len() { last[k]
+====
+for k in 0..some.len() - 4 { last[k]
+>>>>
+
+<<<< scootbg/copies.blood  # copy-cell-end
+while m.line + n * step < std.num.min(end, have)
+====
+while m.line + n * step < std.num.min(end + 1, have)
+>>>>
+
+<<<< scootbg/copies.blood  # copy-next-cell
+        m.line = end
+
+====
+        m.line = end + 1
+
+>>>>
+
+<<<< scootbg/copies.blood  # copy-share
+(1 << 40) / n + 1
+====
+(1 << 40) / n
+>>>>
+
+<<<< scootbg/copies.blood  # copy-row-skip
+let at = k * skip + i
+====
+let at = k * row + i
+>>>>
+
+<<<< scootnotify/origin.blood  # parent-short-read
+let line: [u8; 256] = [0; 256]
+====
+let line: [u8; 24] = [0; 24]
+>>>>
+
+<<<< scootnotify/origin.blood  # parent-left-open
+        std.os.close_quiet(std.os.from_raw(file))
+
+====
+
+>>>>

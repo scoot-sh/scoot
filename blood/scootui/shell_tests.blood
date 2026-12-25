@@ -410,8 +410,9 @@ test "a warm frame allocates nothing" {
     }
 }
 
-/// Whether the first picture of a surface was put in mapped memory; it must be what is shown.
-priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, Lost } {
+/// Whether the first picture of a surface was put in mapped memory, all at once or as two
+/// `halves` side by side; it must be what is shown.
+priv fn first_mapped(once: bool, halves: bool) -> bool needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, Lost } {
     let (mine, theirs) = std.os.unix_pair_nonblocking()?
     defer std.os.close_quiet(move mine)
     defer std.os.close_quiet(move theirs)
@@ -435,7 +436,14 @@ priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, sco
         let pixels = Vec.zeroed_u8((size.width * size.height * 4).to_u64())
         for i in 0..pixels.len() { pixels[i] = (i % 251).to_u8() }
         assert sh.open(id, all, once)? is .Some(_)
-        sh.put(id, all, pixels, 0, (size.width * 4).to_u64())
+        if halves {
+            let left = size.width / 2
+            for (x, w) in [(0i64, left), (left, size.width - left)] {
+                let part: Vec<u8> = []
+                for y in 0..size.height { part.push_bytes(pixels[((y * size.width + x) * 4).to_u64()..((y * size.width + x + w) * 4).to_u64()]) }
+                sh.put(id, scootui.draw.geom.Rect { x, y: 0, w, h: size.height }, part, 0, (w * 4).to_u64())
+            }
+        } else { sh.put(id, all, pixels, 0, (size.width * 4).to_u64()) }
         let mapped = sh.surfaces[0].buffers[0].shared.mapped()
         sh.show(id)
         sh.flush()?
@@ -447,8 +455,8 @@ priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, sco
     false
 }
 
-test "only a surface that is drawn once is written by a call" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { assert !first_mapped(true)? && first_mapped(false)? }
+test "only a surface that is drawn once, in whole rows, is written by a call" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { assert !first_mapped(true, false)? && first_mapped(false, false)? && first_mapped(true, true)? }
 }
 
 test "a cover shows its ground and both its parts, over sizes and cards that change" {
@@ -549,9 +557,13 @@ test "a picture's file is closed once, and never one that got its number" {
     }
 }
 
+/// How it ends: with a file put by, after a wait, or with one that comes back after the wait.
+@derive(Copy, Eq)
+priv enum End { Kept, Aired, Late }
+
 /// The files that a surface's pictures were in, drawn once each at these sizes, and how
 /// many are open at the end. Each must be what is shown.
-priv fn files(sizes: [i64], recycles: bool) -> (Vec<i32>, u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, std.sys.IoError, Lost } {
+priv fn files(sizes: [i64], recycles: bool, end: End) -> (Vec<i32>, u64) needs { std.os.Libc, std.sys.Fs, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, std.sys.IoError, Lost } {
     let (mine, theirs) = std.os.unix_pair_nonblocking()?
     defer std.os.close_quiet(move mine)
     defer std.os.close_quiet(move theirs)
@@ -590,12 +602,17 @@ priv fn files(sizes: [i64], recycles: bool) -> (Vec<i32>, u64) needs { std.os.Li
         c.obey()
         assert c.wrong == "" && c.surfaces[0].picture == pixels
     }
-    // The end comes while a file is put by.
+    if end == .Late { sh.air(id) }
     for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
     c.flush()
     sh.read()?
     while sh.next()? is .Some(_) {}
-    assert (sh.surfaces[0].spare >= 0) == recycles
+    assert (sh.surfaces[0].spare >= 0) == (recycles && end != .Late)
+    if end == .Aired {
+        let open = std.sys.Fs.list("/proc/self/fd")?.len()
+        sh.air(id)
+        assert sh.surfaces[0].spare < 0 && std.sys.Fs.list("/proc/self/fd")?.len() + (if recycles { 1 } else { 0 }) == open
+    }
     sh.close(id)
     sh.flush()?
     c.obey()
@@ -607,8 +624,9 @@ priv fn files(sizes: [i64], recycles: bool) -> (Vec<i32>, u64) needs { std.os.Li
 
 test "a surface that says so draws in what the compositor gave back, also when it grew" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
-        let _ = files([20, 30, 20], false)?
-        let (used, _) = files([20, 30, 40, 40, 40, 40, 5, 40], true)?
+        let _ = files([20, 30, 20], false, .Aired)?
+        for end in [End.Kept, End.Late] { let _ = files([20, 30, 20], true, end)? }
+        let (used, _) = files([20, 30, 40, 40, 40, 40, 5, 40], true, .Aired)?
         assert used.len() == 8
         // Two files by turns, from the third picture on.
         for i in 2..6u64 { assert used[i] == used[i - 2] && used[i] != used[i - 1] }

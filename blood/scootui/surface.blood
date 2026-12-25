@@ -57,6 +57,8 @@ struct Surface {
     seen: bool = false
     /// The file of a picture that was drawn once is written over by a later one.
     recycles: bool = false
+    /// Whether files that come back are still kept: from a picture until `air`.
+    airs: bool = false
     /// Such a file that nothing shows, and how long it is.
     spare: i32 = -1
     spare_size: u64 = 0
@@ -232,8 +234,22 @@ pub fn Shell.place(mut sh: Shell, id: u32, place: scootui.draw.geom.Rect, scale:
 }
 
 /// For a surface that is drawn once again and again: new memory for each picture costs
-/// as much as writing it. It keeps one picture more than is shown, until it is closed.
+/// as much as writing it. After each picture it keeps one more than is shown, until `air`.
 pub fn Shell.recycle(mut sh: Shell, id: u32) { if sh.find(id) is .Some(n) { sh.surfaces[n].recycles = true } }
+
+/// No picture came for a while: gives back the one that is not shown. One that the
+/// compositor still has goes as soon as it comes back.
+pub fn Shell.air(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
+    let .Some(n) = sh.find(id) else { return }
+    sh.surfaces[n].airs = false
+    drop_spare(mut sh, n)
+}
+
+priv fn drop_spare(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
+    if sh.surfaces[n].spare >= 0 { scootkit.sys.close(sh.surfaces[n].spare) }
+    sh.surfaces[n].spare = -1
+    sh.surfaces[n].spare_size = 0
+}
 
 /// Ends a surface. Its parts must have been closed before.
 pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
@@ -247,7 +263,7 @@ pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
         end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
         let_go(mut sh, n, i)
     }
-    if sh.surfaces[n].spare >= 0 { scootkit.sys.close(sh.surfaces[n].spare) }
+    drop_spare(mut sh, n)
     let _ = sh.surfaces.try_remove(n)
     left(mut sh, id)
     if sh.focus == id { sh.focus = 0 }
@@ -374,7 +390,7 @@ priv fn tidy(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
         let b = sh.surfaces[n].buffers[i]
         if !b.spent || b.busy { continue }
         end_object(mut sh, b.id, 0)
-        if sh.surfaces[n].recycles && b.file >= 0 && b.size > sh.surfaces[n].spare_size { put_by(mut sh, n, i) }
+        if sh.surfaces[n].airs && b.file >= 0 && b.size > sh.surfaces[n].spare_size { put_by(mut sh, n, i) }
         let_go(mut sh, n, i)
         let _ = sh.surfaces[n].buffers.try_remove(i)
     }
@@ -480,6 +496,7 @@ pub fn Shell.show(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     if sh.surfaces[n].buffers[i].spent {
         // Drawn once: from here on it is the compositor's memory, alone or until it gives it back.
         if sh.surfaces[n].recycles {
+            sh.surfaces[n].airs = true
             sh.surfaces[n].buffers[i].shared.unmap()
             sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
         } else { let_go(mut sh, n, i) }

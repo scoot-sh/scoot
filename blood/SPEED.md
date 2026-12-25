@@ -163,7 +163,6 @@ The same way, 80 rounds.
 | Login, the second | 1,030 us | 625 us | win, 67 of 80 |
 | Login, those after | 1,030 us | 606 us | win, 80 of 80 |
 | Login, memory at rest | 8,729 KB | 4,500 KB | win, 80 of 80 |
-@@CARDS@@
 
 A key cost no fault, no read and no allocation, but 44% of its time went into working out the lit ground under
 the field again. Now that ground is kept from the first key on: about 200 KB more, and nothing of what is
@@ -171,9 +170,9 @@ typed is in it. What the lock wipes is as before.
 
 Each still picture of the cards went into a new file of 574 KB, and a sixth of the time was the kernel finding
 pages for it. Now the file that the compositor gave back is drawn in again. So one more file of that size is
-kept while cards show; it is not mapped, and the memory numbers here do not count it. The wash of a card is
-copied from the row above where the ground is the same, and the kernel is asked once, not twice, for each
-parent of a sender. What is left is mostly the copy of the picture into its file (22%), which Rust does not
+kept for a second after each; it is not mapped, and the memory numbers here do not count it. It goes with the
+layers kept from the last motion, so the daemon wakes once, as before. The wash of a card is copied from the
+row above where the ground is the same. What is left is mostly the copy of the picture into its file (22%), which Rust does not
 make: it draws in the file itself.
 
 Tried in the bar as well, asking for a popup's whole buffer at once: no row gained, so it is not there.

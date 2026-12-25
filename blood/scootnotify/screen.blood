@@ -537,6 +537,8 @@ pub fn Screen.rest(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, s
 /// while, and not for good.
 pub fn Screen.cool(mut s: Screen, now: u64) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.spares.air(now)
+    // One wait for both, so that nothing wakes twice.
+    if s.spares.until is .None { s.sh.air(s.surface) }
     let .Some(at) = s.cools else { return }
     if s.surface != 0 || s.pane.surface != 0 || s.toaster.surface != 0 { s.cools = .None } else if at == 0 { s.cools = .Some(now + COOLING) } else if now >= at {
         s.cools = .None
@@ -630,6 +632,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     if !s.moves.active() {
         s.drop_sprites()
         if s.grip.at is .None { s.spares.put(std.mem.replace(mut s.band, scootui.draw.layer.blank(0, 0))) }
+        s.spares.stay()
     }
 }
 
