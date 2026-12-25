@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Whether bench/plants tells each end of a planted bug from the others: once it said
 # "does not compile" where no test was found. A workspace of small packages, the
-# real `blood`, which must be on PATH. About a minute.
+# real `blood`, which must be on PATH. A minute or three; QUICK=1: the
+# first part alone.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
@@ -76,7 +77,8 @@ says() {
         echo "FAILED: $1: not $2, but: $(grep -F "($1)" "$dir/out" | head -1)"
     fi
 }
-for how in "" --alone --own; do
+hows=("" --alone --own); [ -z "${QUICK:-}" ] || hows=("")
+for how in "${hows[@]}"; do
     echo "== plants $how"
     status=0
     # shellcheck disable=SC2086 # No word, or one.
@@ -95,6 +97,16 @@ for how in "" --alone --own; do
     says bare "LIVED: no test reaches it"
     left "plants $how"
 done
+# One that is killed, as for the memory it takes, was seen by no test.
+echo "== plants, a test killed"
+(for _ in $(seq 600); do pkill -KILL -s 0 -f '[.]blood-tmp-.*[.]bin' && exit; sleep .1; done) &
+killer=$!
+status=0
+ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
+kill $killer 2>/dev/null || true
+[ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
+says hangs "NOT RUN: maths.steps end was killed"
+[ -z "${QUICK:-}" ] || exit $bad
 # Turns that end before the tests without a bug do. The next goes on where they were, as
 # long as each adds something; after 3 that add nothing a bug is not run, and the next goes on.
 cat >"$dir/short" <<END
