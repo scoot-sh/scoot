@@ -428,6 +428,8 @@ pub fn Shell.put(mut sh: Shell, id: u32, at: scootui.draw.geom.Rect, rows: [u8],
         }
         b.shared = scootkit.sys.Shared.map(b.file, (across * sh.surfaces[n].device.h * 4).to_u64()) ?? scootkit.sys.UNSHARED
         sh.surfaces[n].buffers[i].shared = b.shared
+        // Nothing is in it yet, so all of it is written now.
+        if b.owes.w == across && b.owes.h == sh.surfaces[n].device.h { b.shared.fill() }
     }
     for y in 0..at.h.to_u64() {
         let (from, there) = (skip + y * stride, to + y * across.to_u64() * 4)

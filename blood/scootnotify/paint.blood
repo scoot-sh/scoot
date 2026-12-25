@@ -171,7 +171,7 @@ pub fn Scene.reach(s: Scene, l: Look, box: Rect, lens: Lens) -> scootui.draw.geo
 }
 
 /// Paints all but the cards on their way.
-pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens, pill_down: i64) {
+pub fn Brush.scene(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens, pill_down: i64) needs { std.os.Libc } {
     for i in 0..s.stack.cards.len() { if !s.away.contains(s.stack.cards[i].id) { b.shadow(mut on, s, i, l, s.drawn_aside(i, lens)) } }
     for i in 0..s.stack.sheets.len() { b.sheet(mut on, mut f, s, i, l, lens) }
     let held: Option<u64> = .None
@@ -221,7 +221,7 @@ priv fn solid(c: scootkit.tile.Color) -> scootui.draw.layer.Ink { scootui.draw.l
 
 priv fn face(em: f32, weight: i64) -> scootui.draw.text.Run { scootui.draw.text.Run { em, weight } }
 
-pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, i: u64, l: Look, lens: Lens) {
+pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, i: u64, l: Look, lens: Lens) needs { std.os.Libc } {
     let c = s.stack.cards[i]
     let w = s.wear[i]
     let whole = lens.rect(c.rect)
@@ -247,15 +247,15 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui
     if c.face is .Full { foot, .. } {
         let em = lens.em(foot_size(l.font_size.to_f32()))
         let (x, y) = (lens.column(c.rect.x + foot.x), lens.row(c.rect.y + foot.y))
-        if hovered && foot.go != "" { b.text.draw(mut on, foot.go, face(em, 400), 0.0, x, y, solid(l.foreground), on.all()) }
+        if hovered && foot.go != "" { b.text.write(mut on, foot.go, face(em, 400), 0.0, x, y, solid(l.foreground), on.all()) }
         else {
             let next = x + b.text.measure(foot.app, face(em, 400))
-            b.text.draw(mut on, foot.app, face(em, 400), 0.0, x, y, solid(w.body), on.all())
+            b.text.write(mut on, foot.app, face(em, 400), 0.0, x, y, solid(w.body), on.all())
             if c.time != "" {
                 b.words.clear()
                 b.words.push_str(" · ")
                 b.words.push_str(c.time)
-                b.text.draw(mut on, b.words, face(em, 400), 0.0, next, y, solid(w.body), on.all())
+                b.text.write(mut on, b.words, face(em, 400), 0.0, next, y, solid(w.body), on.all())
             }
         }
     }
@@ -284,7 +284,7 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui
         let run = face(lens.em(label_size(l.font_size.to_f32())), 400)
         let wide = b.text.measure(c.buttons[k].label, run)
         let y = box.y + b.text.baseline(run.em, box.h)
-        b.text.draw(mut on, c.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, y, solid(l.foreground), on.all())
+        b.text.write(mut on, c.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, y, solid(l.foreground), on.all())
     }
 }
 
@@ -300,14 +300,14 @@ priv struct Hand {
     ink: scootkit.tile.Color
 }
 
-pub fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) {
+pub fn Brush.block(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Block, card: Rect, text: [u8], runs: [Run], h: Hand, lens: Lens) needs { std.os.Libc } {
     for i in 0..t.rows.len() {
         b.row(mut on, t.rows[i], card.x + t.x, card.y + t.y + i.to_i64() * t.pitch, text, runs, h, lens)
     }
 }
 
 /// One row, from `x` on the line `y`.
-pub fn Brush.row(mut b: Brush, mut on: scootui.draw.layer.Layer, row: Row, x: i64, y: i64, text: [u8], runs: [Run], h: Hand, lens: Lens) {
+pub fn Brush.row(mut b: Brush, mut on: scootui.draw.layer.Layer, row: Row, x: i64, y: i64, text: [u8], runs: [Run], h: Hand, lens: Lens) needs { std.os.Libc } {
     let y = lens.row(y)
     // Nothing is as high or as deep as twice its size.
     if y < 0 - (h.em * 2.0).to_i64() || y - (h.em * 2.0).to_i64() > on.height { return }
@@ -330,11 +330,11 @@ pub fn Brush.row(mut b: Brush, mut on: scootui.draw.layer.Layer, row: Row, x: i6
 }
 
 /// Writes what is in `words` in one style; says how far that goes.
-priv fn Brush.piece(mut b: Brush, mut on: scootui.draw.layer.Layer, style: Style, h: Hand, x: i64, y: i64, lens: Lens) -> i64 {
+priv fn Brush.piece(mut b: Brush, mut on: scootui.draw.layer.Layer, style: Style, h: Hand, x: i64, y: i64, lens: Lens) -> i64 needs { std.os.Libc } {
     let run = scootui.draw.text.Run { em: h.em, weight: if style.bold { h.heavy } else { 400 }, italic: style.italic }
     let step = lens.thick(1)
     let strikes = if style.bold { strikes(b.text, run, h.strikes) } else { 1 }
-    for k in 0..strikes { b.text.draw(mut on, b.words, run, h.track, x + k * step, y, solid(h.ink), on.all()) }
+    for k in 0..strikes { b.text.write(mut on, b.words, run, h.track, x + k * step, y, solid(h.ink), on.all()) }
     let wide = b.text.measure(b.words, run) + (h.track * scootui.draw.text.count(b.words).to_f32()).round().to_i64() + (strikes - 1) * step
     if style.underline {
         for row in 0..step { on.run(x, x + wide, y + lens.px(2) + row, solid(h.ink)) }
@@ -351,7 +351,7 @@ pub fn strikes(t: scootui.draw.text.Text, run: scootui.draw.text.Run, wanted: i6
 
 priv fn Scene.has_tile(s: Scene, id: u32) -> bool { s.art.any { a => a.id == id && a.tile is .Some(_) } }
 
-priv fn Brush.tile(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, corner: i64, slot: scootui.draw.geom.Rect) {
+priv fn Brush.tile(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, corner: i64, slot: scootui.draw.geom.Rect) needs { std.os.Libc } {
     let c = s.stack.cards[i]
     let w = s.wear[i]
     if c.icon.w == TILE { b.glow(mut on, l, lens, corner, slot, w.accent) }
@@ -371,16 +371,16 @@ pub fn Brush.glow(mut b: Brush, mut on: scootui.draw.layer.Layer, l: Look, lens:
 }
 
 /// A bold letter in the middle of `box`.
-pub fn Brush.centred(mut b: Brush, mut on: scootui.draw.layer.Layer, letter: str, em: f32, box: scootui.draw.geom.Rect, ink: scootkit.tile.Color) {
+pub fn Brush.centred(mut b: Brush, mut on: scootui.draw.layer.Layer, letter: str, em: f32, box: scootui.draw.geom.Rect, ink: scootkit.tile.Color) needs { std.os.Libc } {
     let run = face(em, 700)
     let wide = b.text.measure(letter, run)
     let y = box.y + b.text.baseline(em, box.h)
-    b.text.draw(mut on, letter, run, 0.0, box.x + (box.w - wide) / 2, y, solid(ink), on.all())
+    b.text.write(mut on, letter, run, 0.0, box.x + (box.w - wide) / 2, y, solid(ink), on.all())
 }
 
 /// The mark of a critical card on its picture, cut out of it by a rim of the
 /// card's own color there.
-priv fn Brush.badge(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, p: Rect, fill: scootui.draw.layer.Grade) {
+priv fn Brush.badge(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i: u64, l: Look, lens: Lens, p: Rect, fill: scootui.draw.layer.Grade) needs { std.os.Libc } {
     let c = s.stack.cards[i]
     let w = s.wear[i]
     let down = std.num.min(p.y + p.h / 2, c.rect.h) * 255 / std.num.max(c.rect.h, 1)
@@ -405,7 +405,7 @@ priv fn progress(mut on: scootui.draw.layer.Layer, bar: scootui.draw.geom.Rect, 
     if done > 0 { on.fill(rounded(scootui.draw.geom.Rect { x: bar.x, y: bar.y, w: std.num.max(done, std.num.min(bar.h, bar.w)), h: bar.h }, bar.h / 2), solid(l.accent)) }
 }
 
-priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens, down: i64) {
+priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens, down: i64) needs { std.os.Libc } {
     let .Some(p) = s.stack.pill else { return }
     let r = lens.rect(p.rect.moved(0, down))
     if !on_band(on, r) { return }
@@ -413,6 +413,6 @@ priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootu
     let _ = ground(mut on, mut f, rounded(r, r.h / 2), lens.thick(std.num.min(s.border, 1)), l.over(l.hairline, HAIRLINE), scootui.draw.layer.flat(fill), l)
     let run = face(lens.em(foot_size(l.font_size.to_f32())), 400)
     let (x, y) = (lens.column(p.rect.x + PILL_PAD), lens.row(p.y + down))
-    b.text.draw(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())
-    b.text.draw(mut on, CLEAR_ALL, run, 0.0, x + b.text.measure(p.more, run), y, solid(l.foreground), on.all())
+    b.text.write(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())
+    b.text.write(mut on, CLEAR_ALL, run, 0.0, x + b.text.measure(p.more, run), y, solid(l.foreground), on.all())
 }

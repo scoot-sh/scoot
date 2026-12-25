@@ -58,7 +58,7 @@ pub fn Pane.new() -> Pane { Pane { view: View { drawer: Drawer.new() } } }
 pub fn Pane.is_open(p: Pane) -> bool { p.surface != 0 }
 
 /// Opens the center; says why it cannot.
-pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if s.pane.surface != 0 { return "" }
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "notification center: no font (${why})" }
     s.pane.edge = ask.edge ?? s.c.center.edge
