@@ -158,7 +158,7 @@ let
     dontInstall = true;
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-Dyippw74UmOfbIK1ExhYl5bHFbAzcMB+xSl3BpftQM4=";
+    outputHash = "sha256-Ldh9S6D7Be05cYM3PHOcOPgOGuUV/jXnmf9J5yPdtRE=";
   };
 
   all = stdenv.mkDerivation {
