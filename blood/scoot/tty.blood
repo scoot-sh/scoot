@@ -118,6 +118,7 @@ pub fn Tty.readable(mut t: Tty, ready: [bool; 4]) { t.ready = ready }
 pub fn Tty.light(mut t: Tty, lit: i32) needs { scoot.seatd.Libs } { t.seat.light(lit) }
 
 /// What happened next, of all that is in.
+/// Bounded: no more heads than controllers, and those are 32.
 pub fn Tty.next(mut t: Tty) -> Option<scoot.input.Input> needs { scoot.seatd.Libs, std.Unsafe, scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Stdio } {
     for i in 0..t.heads.len() {
         let bit = 1u32 << i.to_u32()
@@ -224,6 +225,7 @@ priv fn Tty.refused_of(t: Tty, f: scoot.drm.Found) -> Vec<u64> {
 priv fn Tty.mode_of(t: Tty, f: scoot.drm.Found) -> Option<u64> { scoot.monitor.choose(f.modes, t.wishes.of(f.name), t.refused_of(f)) }
 
 /// The controllers in use, but for those of head `besides`.
+/// Bounded: the kernel has 32 controllers a card at most.
 priv fn Tty.busy(t: Tty, besides: u64) -> u32 {
     let all: u32 = 0
     for i in 0..t.heads.len() { if i != besides && t.card.controllers.find_index({ c => c == t.heads[i].way.controller }) is .Some(k) { all |= 1u32 << k.to_u32() } }
@@ -231,6 +233,7 @@ priv fn Tty.busy(t: Tty, besides: u64) -> u32 {
 }
 
 /// Makes the heads follow what is plugged in.
+/// Bounded: the kernel has 32 controllers a card at most.
 priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {
     // Another screen may take what the last one there would not.
     t.refused.retain { x => found.any({ f => f.connector == x.0 }) }
@@ -292,6 +295,7 @@ priv fn Tty.arrange(mut t: Tty, move found: Vec<scoot.drm.Found>) needs { scoot.
     t.found = found
 }
 
+// Bounded: asked in the same line.
 priv fn mask(n: u64) -> u32 { if n >= 32 { 0xffff_ffff } else { (1u32 << n.to_u32()) - 1 } }
 
 priv fn Tty.turn_to(mut t: Tty, i: u64, f: scoot.drm.Found, k: u64, controller: u32) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Stdio } {

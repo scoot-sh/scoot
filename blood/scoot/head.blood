@@ -75,6 +75,7 @@ pub fn Head.due(h: Head, news: bool) -> Option<u64> {
 
 /// The connector's screen has taken flip `number`. Bit `i` is the head whose
 /// last frame that was.
+/// Bounded: no more heads than controllers, and those are 32.
 fn answer(mut heads: Vec<Head>, l: scoot.drm.Landing) -> u32 {
     let shown: u32 = 0
     // Each counts its own flips, so the number alone could be another's.

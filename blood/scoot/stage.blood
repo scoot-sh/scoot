@@ -64,6 +64,7 @@ fn Server.next_turn(mut s: Server) -> Option<u64> needs { std.sys.Fs } {
 
 /// Draws if the time has come for one of the screens, and gives each what is
 /// new on it, if it can take it. The others get it when they can.
+/// Bounded: no more heads than controllers, and those are 32.
 fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
     let turns: u32 = 0
     if s.tty.take() is .Some(t) {

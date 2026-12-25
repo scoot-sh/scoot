@@ -510,6 +510,7 @@ priv fn Server.is_short(mut s: Server) -> bool needs { std.sys.Fs } {
 }
 
 /// Reads once from client `i` and does every whole request that is in.
+/// Bounded: `at` steps over whole requests that are there.
 priv fn Server.hear(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     let c = i.to_u32()
     let have = s.lines[i].have

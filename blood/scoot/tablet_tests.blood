@@ -225,3 +225,23 @@ test "a pen that is pulled away while it writes comes back in the air" {
     e.w.pen(4, PEN, 390.0, 290.0, .Moved { axes: scoot.pen.Axes {} })
     assert e.go() == "" && heard(e, .ZwpTabletToolV2) == [7, 18]
 }
+
+test "a pen's picture may hang as far off as can be said" {
+    let (e, _) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    assert e.go() == ""
+    let tool = e.g.ids(.ZwpTabletToolV2)[0]
+    let picture = e.g.fresh()
+    scoot.ask.wl_compositor_create_surface(mut e.g.out, COMPOSITOR, picture)
+    scoot.ask.wl_surface_attach(mut e.g.out, picture, SMALL, 0, 0)
+    scoot.ask.wl_surface_commit(mut e.g.out, picture)
+    let serial = e.w.pens[0].entered
+    for (x, y) in [(std.i32.MIN, std.i32.MIN), (std.i32.MAX, std.i32.MAX), (std.i32.MIN, std.i32.MAX), (0, 0)] {
+        scoot.ask.zwp_tablet_tool_v2_set_cursor(mut e.g.out, tool, serial, picture, x, y)
+        assert e.go() == "" && e.w.seat.cursor is .Surface { x: far, .. } && far == std.num.clamp(x, 0 - scoot.wire.FAR, scoot.wire.FAR).to_i64()
+        let plan = scoot.plan.Plan.new()
+        plan.next(mut e.w, 0)
+        e.w.pen(2, PEN, 31.0, 30.0, .Moved { axes: scoot.pen.Axes {} })
+        plan.next(mut e.w, 0)
+    }
+}

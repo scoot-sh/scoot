@@ -42,6 +42,7 @@ priv fn fields_end(d: [u8]) -> u64 {
 
 /// The length of the message `d` starts with: 0 while that is not known yet,
 /// -1 if it is no message.
+/// Bounded: `fields_end` is 16 at least.
 pub fn message_len(d: [u8]) -> i64 {
     if d.len() < 16 { return 0 }
     if d[0] != 'l' && d[0] != 'B' || d[1] < CALL || d[1] > SIGNAL || d[3] != 1 { return -1 }

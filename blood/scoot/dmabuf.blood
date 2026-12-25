@@ -101,6 +101,7 @@ const FAIR: u32 = 128
 pub fn World.offers_images(w: World) -> bool { !w.menu.formats.is_empty() }
 
 /// Has a client got room for `n` more descriptors? Otherwise it is told so.
+/// Bounded: a request asks for four at most, and all together have no more than the process may open.
 pub fn World.may_keep(mut w: World, c: u32, n: u32) -> bool {
     let kept = w.clients[c].kept
     // The X server holds what all X programs have.
@@ -111,12 +112,14 @@ pub fn World.may_keep(mut w: World, c: u32, n: u32) -> bool {
     false
 }
 
+// Bounded: `may_keep` was asked.
 fn World.keep(mut w: World, c: u32, n: u32) {
     w.clients[c].kept += n
     w.pools += n
 }
 
 /// One descriptor less, which counted for `n`.
+/// Bounded: it was counted when it came.
 fn World.let_fd_go(mut w: World, c: u32, fd: i32, n: u32) {
     w.closing.push(scoot.wire.number(fd))
     w.clients[c].kept -= n
@@ -142,6 +145,7 @@ priv fn halves(device: u64) -> [u32; 2] { [(device & 0xffff_ffff).to_u32(), (dev
 
 /// What to draw in: first what a screen could read as it is, for a surface
 /// that suits one (see `steer`), then all.
+/// Bounded: the table is made here, of a few hundred.
 pub fn World.send_feedback(mut w: World, c: u32, id: u32) {
     let to = w.to(c, id)
     let device = halves(w.menu.device)
@@ -268,6 +272,7 @@ priv fn lies_in(p: Plane, height: u64, first: bool, holds: Option<u64>) -> bool 
 
 /// How much of the first plane's file the CPU reads for it, or 0 when it is
 /// nothing the CPU can read.
+/// Bounded: a height of 1 at least was asked for, and all of it fits in 64 bits.
 pub fn Trial.reach(t: Trial) -> u64 {
     if t.modifier != LINEAR || t.code != XRGB && t.code != ARGB || t.planes[1].there || t.planes[0].stride % 4 != 0 { return 0 }
     // Every row whole: a stride that lies would have us read what is beyond.

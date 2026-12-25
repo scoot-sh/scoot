@@ -30,6 +30,7 @@ fn Painter.shape_size(p: Painter, w: scoot.world.World) -> i64 { std.num.clamp(s
 
 /// Where `q` goes when its tip is at `x`, `y`, as large as a pointer of
 /// `size` pixels is: a theme may not have that size.
+/// Bounded: a picture's size is 1 at least.
 fn shape_box(q: scootcursor.Picture, size: i64, x: i64, y: i64) -> scoot.world.Rect {
     scoot.world.Rect.sized(x - q.hot_x * size / q.size, y - q.hot_y * size / q.size, std.num.max(q.width * size / q.size, 1), std.num.max(q.height * size / q.size, 1))
 }

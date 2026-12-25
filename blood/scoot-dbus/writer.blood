@@ -43,6 +43,7 @@ priv fn Writer.fits(mut w: Writer, n: u64) -> bool {
     !w.bad
 }
 
+// Bounded: `n` is 1, 2, 4 or 8, and a message starts before its end.
 priv fn Writer.align(mut w: Writer, n: u64) {
     let gap = (n - (w.out.len() - w.start) % n) % n
     if !w.fits(gap) { return }

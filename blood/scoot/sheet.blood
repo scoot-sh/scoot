@@ -45,6 +45,7 @@ pub fn Sheet.alone(s: Sheet, key: u32) -> u32 { if key.to_u64() < s.plain.len() 
 
 /// The symbols of a key on one level, and how many: hardly ever more than one,
 /// and of more than four the first four.
+/// Bounded: a key of the map, by its number less 8.
 priv fn symbols_at(map: u64, key: u32, layout: u32, level: u32) -> ([u32; 4], u64) needs { Xkb } {
     let (at, bytes, found): ([u8; 8], [u8; 16], [u32; 4]) = ([0; 8], [0; 16], [0; 4])
     let n = std.num.min(std.num.max(Xkb.symbols(map, key + 8, layout, level, mut at), 0).to_u64(), 4)
@@ -56,6 +57,7 @@ priv fn symbols_at(map: u64, key: u32, layout: u32, level: u32) -> ([u32; 4], u6
 
 /// Presses every key by itself and sees which modifier it holds, if one: layouts
 /// have them in different places, and only the keymap knows where.
+/// Bounded: only the user's own keymaps come here, whose last key is some hundreds.
 priv fn holders_of(map: u64, layout: u32) -> Holders needs { Xkb } {
     let h = Holders {}
     let state = Xkb.state(map)
@@ -78,6 +80,7 @@ priv fn holders_of(map: u64, layout: u32) -> Holders needs { Xkb } {
     h
 }
 
+// Bounded: a key of the map, by its number less 8.
 priv fn Signs.of(map: u64, layout: u32) -> Signs needs { Xkb } {
     let s = Signs { holders: holders_of(map, layout) }
     let ways: [u32; 32] = [0; 32]

@@ -64,3 +64,14 @@ test "a stroke may have a gradient too" {
     let s = shot("<linearGradient id='g'>${TWO}</linearGradient><path d='M0 4H10V6' fill='none' stroke='url(#g)' stroke-width='4'/>", 10)
     assert mixed(s, 2, 4, 0.25)
 }
+
+test "a round gradient may be turned" {
+    let s = shot("<radialGradient id='g' fx='.25' gradientTransform='matrix(0 1 1 0 0 0)'>${TWO}</radialGradient><rect width='10' height='10' fill='url(#g)'/>", 100)
+    assert mixed(s, 50, 25, 0.014) && mixed(s, 50, 62, 0.5) && mixed(s, 50, 12, 0.5)
+}
+
+test "ink costs by what a pixel of it takes" {
+    let two: Vec<u32> = [1, 2]
+    assert Ink { plain: 7 }.weight() == 2 && Ink { colors: two.clone() }.weight() == 8 && Ink { colors: two.clone(), round: true }.weight() == 16 && Ink { colors: two.clone(), wide: 2 }.weight() == 16
+    assert Ink { colors: [1] }.weight() == 8 && Ink { plain: 7 }.size() == 0 && Ink { colors: two }.size() == 8
+}

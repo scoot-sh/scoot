@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --seconds 90 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages
@@ -135,13 +135,14 @@ jobs:
       - name: The packages twice, the same bytes, and no old list in blood/order
         if: ${{ !cancelled() }}
         run: blood/bench/package.sh
-      - name: Numbers and keymaps that nobody should send, 20 minutes
+      - name: Numbers, requests and keymaps that nobody should send, 30 minutes
         if: ${{ !cancelled() }}
         env:
           SEED: ${{ github.run_number }}
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
           python3 blood/bench/number-storm.py "$scoot" --seconds 1200 --seed "${SEED}000000"
+          python3 blood/bench/request-storm.py "$scoot" --seconds 600 --seed "${SEED}000000"
           python3 blood/bench/far-hostile.py "$scoot" 20000
       - name: Whatever happens at the login screen, 120 seeds
         if: ${{ !cancelled() }}
@@ -177,7 +178,7 @@ jobs:
           GL_LIBS=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#libglvnd)/lib
           export MESA GL_LIBS
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#bubblewrap --command \
-            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --seconds 90 --memory ""
+            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --memory ""
       # The packaged scoot on a card, a seat and keyboards that are pretended:
       # plugs, terminals, crashes, the lock, and storms of all of it. --all: a
       # scene that is not played is a failure.

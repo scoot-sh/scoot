@@ -169,6 +169,7 @@ pub fn Conn.names(c: Conn, e: Event, interface: [u8], member: [u8]) -> bool {
 
 /// Where to read more into, once every event was taken; then say `arrived`.
 /// Empty when they were not and no more will be held.
+/// Bounded: `at` never passes `have`.
 pub fn Conn.room(mut c: Conn) -> Span {
     if c.at > 0 {
         c.input.copy_within(0, c.at, c.have - c.at)
@@ -211,6 +212,7 @@ pub fn Conn.blocked(mut c: Conn) {
 }
 
 /// What happened next; `None` when more must be read first.
+/// Bounded: `at` never passes `have`, and no more is dropped than is due.
 pub fn Conn.next(mut c: Conn) -> Option<Event> {
     c.leave()
     while c.stage != .Dead {
@@ -255,6 +257,7 @@ pub fn Conn.next(mut c: Conn) -> Option<Event> {
 priv fn Stage.signs_in(s: Stage) -> bool { s is .Auth | .Data | .Files }
 
 /// Acts on the bus's next line; false if it is not all there.
+/// Bounded: `at` never passes `have`.
 priv fn Conn.sign_in(mut c: Conn) -> bool {
     let end = c.input.view_of().find(c.at, c.have, b"\r\n")
     if end == c.have {
@@ -316,6 +319,7 @@ priv fn Conn.answered(mut c: Conn, m: Message, from: u64) -> Option<u64> {
 }
 
 /// Whether enough of a too long message is here to see what it answers.
+/// Bounded: `at` never passes `have`.
 priv fn Conn.too_long_known(c: Conn) -> bool {
     let fields = fields_end(c.input.view_range(c.at, c.have))
     fields > MAX_FIELDS || c.have - c.at >= fields

@@ -233,6 +233,24 @@ test "so many timelines, and so many commits that wait" {
     assert c.e.verdict() == (1, 2)
 }
 
+test "an X server has room for the timelines and commits of all X programs" {
+    let b = bench()
+    b.e.w.x.client = b.e.g.c
+    b.e.w.most_pools = 4096
+    for i in 0i32..300 {
+        scoot.ask.wp_linux_drm_syncobj_manager_v1_import_timeline(mut b.e.g.out, SYNCS, b.e.g.fresh(), 1000 + i * 16)
+        b.e.g.say(mut b.e.w)
+        assert !b.e.w.clients[0].failed
+    }
+    for i in 0u32..513 {
+        b.shows(if i % 2 == 0 { b.one } else { b.two }, 5 + i, 1000 + i)
+        assert b.e.w.clients[0].failed == (i == 512)
+    }
+    // Each may cost a descriptor, and where there are few it has no more than others.
+    b.e.w.most_pools = 400
+    assert b.e.w.held_for(b.e.g.c) == MAX_HELD && b.e.w.held_for(NONE) == MAX_HELD
+}
+
 test "what a window was when it committed is what counts" {
     let b = bench()
     scoot.ask.xdg_surface_set_window_geometry(mut b.e.g.out, b.x, 1, 2, 50, 50)
