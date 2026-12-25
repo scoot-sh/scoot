@@ -73,10 +73,20 @@ pub fn Layer.run(mut l: Layer, from: i64, to: i64, y: i64, ink: Ink) {
     if from >= to || y < 0 || y >= l.height || ink.alpha == 0 { return }
     let at = ((y * l.width + from) * 4).to_u64()
     let (h, end) = (halves(ink.color), at + ((to - from) * 4).to_u64())
-    let alpha = std.simd.u32x4.splat(ink.alpha)
-    while at + 16 <= end {
-        h.over4(std.simd.u32x4.load(l.pixels, at), alpha).store(mut l.pixels, at)
-        at += 16
+    if at + 16 <= end {
+        let alpha = std.simd.u32x4.splat(ink.alpha)
+        // Most of what is painted lies on one color: that is worked out once.
+        let last = std.simd.u32x4.load(l.pixels, at)
+        let made = h.over4(last, alpha)
+        while at + 16 <= end {
+            let under = std.simd.u32x4.load(l.pixels, at)
+            if std.simd.u32x4.reduce_max(under ^ last) != 0 {
+                last = under
+                made = h.over4(under, alpha)
+            }
+            made.store(mut l.pixels, at)
+            at += 16
+        }
     }
     while at < end {
         l.pixels.put_u32_le(at, h.over(std.bytes.load_u32_le(l.pixels, at), ink.alpha))

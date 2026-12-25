@@ -186,3 +186,17 @@ test "one with a table of the user's own reads it at the first key" {
         }
     }
 }
+
+test "a waiting keyboard knows Caps Lock before any key, and its dead keys later" {
+    provide { Xkb, Names, scootkit.sys.Sys } {
+        let k = Keyboard.waiting("en_US.UTF-8", false)
+        defer k.close()
+        assert !k.is_sparing() && k.learn(1, std.bytes.of_str(keymap("us,us", ",intl"))) is .None
+        let _ = k.modifiers(0, 0, LOCK, 1)
+        assert k.caps() && k.later != .Done
+        assert k.press(40, false) == 0xfe51 && k.later == .Done
+        let _ = k.modifiers(0, 0, 0, 1)
+        let _ = k.press(18, false)
+        assert k.typed().eq(std.bytes.of_str("é"))
+    }
+}

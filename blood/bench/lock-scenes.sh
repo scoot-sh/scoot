@@ -78,6 +78,12 @@ picture() { begin 1280 800 2; F=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.locksc
   start; for i in 1 2; do snap $i --output $i; done; try no; sleep .8; snap failed --output 1; try right; finish; }
 layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; start; snap us; key super+space; sleep .4; snap de; say z; key BackSpace; try right; finish; }
 
+# The passwords of passwords.txt: how many signs came is in the picture, and which ones
+# only the checker of bench/lock-probe knows. `opens` asks it, so that is Blood's alone.
+signs() { begin; own_table; start; echo "-- $1"; for K in "${@:3}"; do key $K; done; sleep .4; snap $1; [ -z "${OPENS:-}" ] || key Return; finish; }
+dead() { passwords signs; }
+opens() { OPENS=1; dead; OPENS=; }
+
 # A bus of its own with a reader that listens, and the keys that start one.
 # The one who listens, built when it is missing, one at a time: lock-parity.sh
 # plays three of these at once.
@@ -91,5 +97,5 @@ faults() { sed "s/^[^:]*: //" $XDG_RUNTIME_DIR/lock.log | grep "screen reader\|l
 reader() { for how in '' 'command = ["/bin/sh", "-c", "echo here in $PWD $0 $1 >&2; exec sleep 50.%s", "one", "two words"]' 'command = ["/bin/sh", "-c", "trap : TERM; while :; do sleep .1; done", "deaf%s"]' 'command = ["no-such-reader"]' 'command = ["no-such-reader"]\nkey = true' 'key = false' 'key = 3' 'command = []' 'nonsense = 1' '= ='; do
     begin; [ -z "$how" ] || printf "[screen-reader]\n$(echo "$how" | sed "s/%s/$$/")\n" > $XDG_CONFIG_HOME/scoot/lock.toml; start; chord .6; snap said$((N=${N:-0}+1)); echo "running $(pgrep -c -f "^sleep 50.$$|deaf$$")"; chord .5; chord .1; chord .1; chord 2.6; echo "running $(pgrep -c -f "^sleep 50.$$|deaf$$")"; try right; ended; echo "outlives $(pgrep -c -f "^sleep 50.$$|deaf$$")"; pkill -9 -f "^sleep 50.$$|deaf$$"; faults; L=; close; done; }
 
-ALL="basic edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook letters picture layouts heard reader"
+ALL="basic dead edit capslock lockout again expired noted slow idle scale2 sizes outputs named second killed ready gone wrongfd alone light still badlook tornlook letters picture layouts heard reader"
 for SCENE in ${*:-$ALL}; do $SCENE > $D/$SCENE.txt 2> $D/$SCENE.err; done
