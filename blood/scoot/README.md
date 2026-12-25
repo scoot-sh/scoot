@@ -50,6 +50,8 @@ The log says which way is in use, and at the end how many frames went each way:
 
 - **Shared memory that a client cuts short** ends that client: a handler for SIGBUS lays a zero page there, and a `pread` of
   the last byte tells. Only memory files are taken as pools.
+- **A pool may have any size** that the protocol can say, since Xwayland makes one for a window of any size and all X
+  programs go when it is cut off.
 - **A picture not drawn yet waits**, all of its planes, with or without explicit sync, and only its own client waits. Without
   a GPU the CPU maps a dma-buf; YUV then shows as background. Captures into dma-bufs are refused.
 - **A keymap from a client** is copied, never mapped: at most 512 KB, 64 included parts, a plain file on a local disk or in

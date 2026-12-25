@@ -286,6 +286,8 @@ fn Panel.paint(mut p: Panel, i: u64, at: scootui.draw.geom.Rect) needs { std.sys
 priv fn Panel.shade(mut p: Panel, top: i64) {
     let .Some(s) = p.look.shadow else { return }
     let f = p.frame()
+    // Where the panel is the whole surface nothing of a shadow is seen but in its corners.
+    if f.width == p.size.width && f.height == p.size.height { return }
     let r = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: p.at.x, y: p.at.y - top, w: f.width, h: f.height }, f.radius)
     if r.radius != p.cast_radius {
         let k = p.size.scale120

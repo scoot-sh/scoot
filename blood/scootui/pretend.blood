@@ -11,12 +11,13 @@
 namespace scootui.pretend
 
 @derive(Copy, Eq)
-priv enum Is { Free, Display, Registry, Compositor, Shm, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, Quiet }
+enum Is { Free, Display, Registry, Compositor, Shm, Subs, Sub, Locks, Lock, LockFace, Powers, Power, Times, Seen, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, Quiet }
 
 /// What it offers, by number from 1 on.
-priv const OFFERS: [(str, u32, Is); 10] = [
-    ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Quiet), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
+priv const OFFERS: [(str, u32, Is); 13] = [
+    ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Subs), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
     ("wp_cursor_shape_manager_v1", 1, .Shapes), ("xdg_activation_v1", 1, .Activation), ("ext_idle_notifier_v1", 2, .Idler), ("wl_seat", 10, .Seat),
+    ("ext_session_lock_manager_v1", 1, .Locks), ("zwlr_output_power_manager_v1", 1, .Powers), ("wp_presentation", 1, .Times),
 ]
 /// Outputs have numbers from here on.
 priv const OUTPUTS: u32 = 100
@@ -26,6 +27,8 @@ priv struct Held {
     file: i32
     width: i64
     height: i64
+    /// Its alpha means nothing.
+    solid: bool = false
     busy: bool = false
     /// What was in it when it was shown.
     then: Vec<u8> = []
@@ -35,9 +38,11 @@ pub struct Monitor {
     pub name: str
     pub width: i64
     pub height: i64
-    priv number: u32
-    /// The app's object for it.
-    priv object: u32 = 0
+    number: u32
+    /// The app's object for it, and the one that tells whether it is lit.
+    object: u32 = 0
+    power: u32 = 0
+    pub lit: bool = true
 }
 
 /// How a layer surface wants to be.
@@ -59,24 +64,41 @@ pub struct Face {
     pub picture: Vec<u8> = []
     pub pictures: u64 = 0
     pub wish: Wish = Wish {}
-    priv part: u32 = 0
+    /// It covers its output while the session is locked.
+    pub locks: bool = false
+    solid: bool = false
+    /// The surface that it is a part of, and where on it; `next_x` waits for
+    /// that one's next commit.
+    parent: u32 = 0
+    place: Option<(i64, i64)> = .None
+    next_x: i64 = 0
+    next_y: i64 = 0
+    /// Its pixels for each of the output's, and the sizes told but not agreed to.
+    factor: i64 = 1
+    told: Vec<(u32, i64, i64)> = []
+    /// The one agreed to.
+    due_width: i64 = 0
+    due_height: i64 = 0
+    part: u32 = 0
     priv fraction: u32 = 0
-    priv output: u32 = 0
-    priv attached: Option<u32> = .None
+    output: u32 = 0
+    attached: Option<u32> = .None
     priv damage: scootui.draw.geom.Rect = scootui.draw.geom.NONE
-    priv frames: Vec<u32> = []
+    frames: Vec<u32> = []
+    /// Who waits to hear that it was seen.
+    asks: Vec<u32> = []
     /// The size it was last given; `owed` one that is not told yet.
     priv given_width: i64 = 0
     priv given_height: i64 = 0
-    priv owed: bool = false
-    priv serial: u32 = 0
-    priv agreed: u32 = 0
+    owed: bool = false
+    serial: u32 = 0
+    agreed: u32 = 0
     priv entered: bool = false
-    priv closed: bool = false
+    closed: bool = false
     /// Where it takes the pointer, everywhere if that is none; and where from the
     /// next commit on.
-    priv area: Option<Vec<scootui.draw.geom.Rect>> = .None
-    priv next: Option<Option<Vec<scootui.draw.geom.Rect>>> = .None
+    pub area: Option<Vec<scootui.draw.geom.Rect>> = .None
+    next: Option<Option<Vec<scootui.draw.geom.Rect>>> = .None
 }
 
 priv struct Region { id: u32, places: Vec<scootui.draw.geom.Rect> = [] }
@@ -94,7 +116,15 @@ pub struct Compositor {
     regions: Vec<Region> = []
     fractions: Vec<(u32, u32)> = []
     tokens: Vec<u32> = []
+    /// The parts of surfaces: their objects, and whose.
+    subs: Vec<(u32, u32)> = []
     idle: u32 = 0
+    /// The lock, whether the app is to hear that it holds, and whether it did.
+    lock: u32 = 0
+    lock_owed: bool = false
+    pub locked: bool = false
+    /// The session was opened.
+    pub opened: bool = false
     pointer: u32 = 0
     keyboard: u32 = 0
     /// The surfaces under the pointer and with the keyboard.
@@ -117,6 +147,8 @@ pub struct Compositor {
     serial: u32 = 1
     time: u32 = 1
     came: u32 = OUTPUTS
+    /// The outputs' sizes are divided by it.
+    part: i64 = 1
     /// The outputs that it puts surfaces on by their names; others go on the first.
     pub homes: Vec<(str, str)> = []
 }
@@ -170,13 +202,13 @@ pub fn Compositor.end(mut c: Compositor) needs { std.os.Libc } {
     c.held.clear()
 }
 
-priv fn Compositor.made(mut c: Compositor, id: u32, what: Is) {
+fn Compositor.made(mut c: Compositor, id: u32, what: Is) {
     while c.things.len() <= id.to_u64() { c.things.push(.Free) }
     if c.things[id.to_u64()] != .Free { c.fail("${id} is used twice") }
     c.things[id.to_u64()] = what
 }
 
-priv fn Compositor.freed(mut c: Compositor, id: u32) {
+fn Compositor.freed(mut c: Compositor, id: u32) {
     c.things[id.to_u64()] = .Free
     c.say(1, 1, [id])
 }
@@ -184,7 +216,7 @@ priv fn Compositor.freed(mut c: Compositor, id: u32) {
 /// The surface of this name.
 pub fn Compositor.face(c: Compositor, name: str) -> Option<u64> { c.faces.find_index({ f => f.name == name }) }
 
-priv fn Compositor.of(c: Compositor, id: u32) -> u64 { c.faces.find_index({ f => f.id == id }) ?? 0 }
+fn Compositor.of(c: Compositor, id: u32) -> u64 { c.faces.find_index({ f => f.id == id }) ?? 0 }
 priv fn Compositor.layer(c: Compositor, part: u32) -> u64 { c.faces.find_index({ f => f.part == part }) ?? 0 }
 
 /// Another output comes.
@@ -199,10 +231,20 @@ pub fn Compositor.plug_in(mut c: Compositor, name: str, width: i64, height: i64)
     c.offer(c.came, "wl_output", 4)
 }
 
+/// Makes outputs smaller by `part`, those that come as well: an app that covers
+/// them has less to draw.
+pub fn Compositor.shrink(mut c: Compositor, part: i64) {
+    for o in mut c.outputs {
+        o.width = o.width * c.part / part
+        o.height = o.height * c.part / part
+    }
+    c.part = part
+}
+
 /// One more output, by the first name that is free.
 pub fn Compositor.plug_more(mut c: Compositor) {
     for (name, w, h) in [("one", 640i64, 480i64), ("two", 900, 600), ("three", 640, 480)] {
-        if !c.outputs.any({ o => o.name == name }) { return c.plug_in(name, w, h) }
+        if !c.outputs.any({ o => o.name == name }) { return c.plug_in(name, w / c.part, h / c.part) }
     }
 }
 
@@ -219,6 +261,8 @@ pub fn Compositor.pull(mut c: Compositor, i: u64, before: bool) {
 priv fn Compositor.close(mut c: Compositor, n: u64) {
     if c.faces[n].part == 0 || c.faces[n].closed { return }
     c.faces[n].closed = true
+    // Nobody tells a lock: it sees its output go.
+    if c.faces[n].locks { return }
     c.say(c.faces[n].part, 1, [])
 }
 
@@ -227,6 +271,7 @@ pub fn Compositor.rescale(mut c: Compositor, scale: i64) {
     if scale == c.scale { return }
     c.scale = scale
     for (id, _) in c.fractions { c.say(id, 0, [scale.to_u32()]) }
+    for f in 0..c.faces.len() { if c.faces[f].locks { c.prefer(f) } }
 }
 
 /// Acts on all that was asked. A read ends where a descriptor came along.
@@ -279,7 +324,7 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
             let file: i32 = -1
             for (p, fd) in c.pools { if p == id { file = fd } }
             if w[4] != w[2] * 4 { c.fail("a wrong stride") }
-            c.held.push(Held { id: w[0], file, width: w[2].to_i64(), height: w[3].to_i64() })
+            c.held.push(Held { id: w[0], file, width: w[2].to_i64(), height: w[3].to_i64(), solid: w[5] == 1 })
         } else if e.opcode == 1 {
             c.pools.retain({ p => p.0 != id })
             c.freed(id)
@@ -291,6 +336,14 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
             }
             c.freed(id)
         }
+        .Subs => if e.opcode == 1 { c.sub_made(w[0], w[1], w[2]) }
+        .Sub => c.sub_asked(id, e.opcode, w)
+        .Locks => if e.opcode == 1 { c.lock_made(w[0]) }
+        .Lock => c.lock_asked(id, e.opcode, w)
+        .LockFace => c.lock_face(id, e.opcode, w)
+        .Powers => if e.opcode == 0 { c.power_made(w[0], w[1]) }
+        .Power => if e.opcode == 1 { for o in mut c.outputs { if o.power == id { o.power = 0 } }; c.freed(id) }
+        .Times => if e.opcode == 1 { c.made(w[1], .Seen); let n = c.of(w[0]); c.faces[n].asks.push(w[1]) }
         .Layers => if e.opcode == 0 { c.layer_made(e, w[0], w[1], w[2]) }
         .Layer => c.dressed(id, e.opcode, w)
         .Viewporter => c.made(w[0], .Viewport)
@@ -388,6 +441,7 @@ priv fn Compositor.surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6])
             c.freed(id)
         }
         1 => { c.faces[n].attached = .Some(w[0]) }
+        8 => { c.faces[n].factor = w[0].to_i64() }
         3 => { c.made(w[0], .Frame); c.faces[n].frames.push(w[0]) }
         5 => {
             let area: Option<Vec<scootui.draw.geom.Rect>> = .None
@@ -426,14 +480,23 @@ priv fn Compositor.fits(c: Compositor, n: u64) -> (i64, i64) {
 }
 
 priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
+    c.settle_parts(c.faces[n].id)
     if c.faces[n].part != 0 && (c.faces[n].serial == 0 || c.fits(n) != (c.faces[n].given_width, c.faces[n].given_height)) { c.faces[n].owed = true }
     let .Some(b) = c.faces[n].attached else { return }
     c.faces[n].attached = .None
-    if b == 0 { c.faces[n].width = 0; c.faces[n].height = 0; return }
+    if b == 0 {
+        if c.faces[n].locks { c.fail("a lock surface without a picture") }
+        c.faces[n].width = 0
+        c.faces[n].height = 0
+        return
+    }
     if c.faces[n].agreed == 0 { return c.fail("a picture before the first size") }
     let .Some(k) = c.held.find_index({ h => h.id == b }) else { return c.fail("no such buffer") }
     if c.held[k].busy { c.fail("a buffer is shown that was not given back") }
     let (w, h) = (c.held[k].width, c.held[k].height)
+    let (due, factor) = ((c.faces[n].due_width, c.faces[n].due_height), c.faces[n].factor)
+    if c.faces[n].locks && (w != due.0 * factor || h != due.1 * factor) { c.fail("a lock surface of ${w} by ${h} at ${factor}, where ${due.0} by ${due.1} was agreed to") }
+    if w % factor != 0 || h % factor != 0 { c.fail("a picture of ${w} by ${h} at ${factor}") }
     let pixels = Vec.zeroed_u8((w * h * 4).to_u64())
     read_file(c.held[k].file, mut pixels)
     if w != c.faces[n].width || h != c.faces[n].height {
@@ -450,6 +513,7 @@ priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
     }
     c.faces[n].damage = scootui.draw.geom.NONE
     c.faces[n].pictures += 1
+    c.faces[n].solid = c.held[k].solid
     c.held[k].busy = true
     c.held[k].then = pixels
     c.enter(n)
@@ -496,16 +560,26 @@ priv fn Compositor.configure(mut c: Compositor, n: u64) {
     c.faces[n].given_height = h
     c.faces[n].serial = c.serial
     c.faces[n].owed = false
+    if c.faces[n].locks { c.faces[n].told.push((c.serial, w, h)) }
     c.say(c.faces[n].part, 0, [c.serial, w.to_u32(), h.to_u32()])
 }
 
 priv fn Compositor.frame(mut c: Compositor, n: u64) {
+    for f in std.mem.take(mut c.faces[n].asks) {
+        if c.faces[n].pictures > 0 { c.say(f, 1, [0, 0, 0, 0, 0, 0, 0]) } else { c.say(f, 2, []) }
+        c.freed(f)
+    }
     for f in std.mem.take(mut c.faces[n].frames) { c.say(f, 0, [c.time]); c.freed(f) }
 }
 
 /// Some of what is owed, or all of it.
 priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { std.os.Libc } {
     c.time += 1
+    if c.lock_owed && often(mut t, all, 4) {
+        c.lock_owed = false
+        c.locked = true
+        c.say(c.lock, 0, [])
+    }
     for n in 0..c.faces.len() {
         if c.faces[n].closed { continue }
         c.enter(n)
@@ -536,7 +610,7 @@ pub fn Compositor.serve(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys
 }
 
 /// Whether it owes nobody anything.
-pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.faces.any({ f => f.owed || f.frames.len() > 0 }) && c.tokens.len() == 0 }
+pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.lock_owed && !c.faces.any({ f => f.owed || f.frames.len() > 0 }) && c.tokens.len() == 0 }
 
 /// The pointer goes to a place of surface `id`, in its own pixels; 0 is nowhere.
 pub fn Compositor.point(mut c: Compositor, id: u32, x: i64, y: i64) {
@@ -580,6 +654,7 @@ pub fn Compositor.away(mut c: Compositor, on: bool) { if c.idle != 0 { c.say(c.i
 pub fn differ(name: str, a: Face, b: Face) -> str {
     if a.wish != b.wish { return "${name} wants to be ${a.wish}, a fresh one ${b.wish}" }
     if a.width != b.width || a.height != b.height { return "${name} is ${a.width} by ${a.height}, a fresh one ${b.width} by ${b.height}" }
+    if a.reach() != b.reach() { return "${name} takes the pointer at ${a.reach()}, a fresh one at ${b.reach()}" }
     if same(a.picture, b.picture) { return "" }
     let (n, first): (u64, Option<u64>) = (0, .None)
     for i in 0..a.picture.len() / 4 {
@@ -589,6 +664,17 @@ pub fn differ(name: str, a: Face, b: Face) -> str {
     }
     let at = (first ?? 0).to_i64()
     "${name} has ${n} other pixels, the first at ${at % a.width}, ${at / a.width} of ${a.width} by ${a.height}"
+}
+
+/// Where it takes the pointer; what covers all of it is said as nothing is.
+priv fn Face.reach(f: Face) -> str {
+    let .Some(all) = f.area else { return "all of it" }
+    let said = ""
+    for r in all {
+        if r.x <= 0 && r.y <= 0 && r.right() >= f.given_width && r.bottom() >= f.given_height { return "all of it" }
+        if !r.is_empty() { said = "${said} ${r.x},${r.y} ${r.w}x${r.h}" }
+    }
+    if said == "" { "nothing" } else { said }
 }
 
 /// Which storms a test plays, and how many things happen in each.
@@ -616,13 +702,16 @@ pub fn says(app: str, seed: u64) needs { std.sys.Stdio } { std.sys.Stdio.eprintl
 
 /// With STORM_PICTURES set to a folder, keeps there what surface `f` shows, as a PAM
 /// file that picture viewers read.
-pub fn Face.keep(f: Face, name: str) needs { std.sys.Env, std.sys.Fs } {
+pub fn Face.keep(f: Face, name: str) needs { std.sys.Env, std.sys.Fs } { keep_picture(name, f.width, f.height, f.picture) }
+
+/// The same for a picture of `width` by `height` pixels.
+pub fn keep_picture(name: str, width: i64, height: i64, picture: [u8]) needs { std.sys.Env, std.sys.Fs } {
     let dir = std.sys.Env.var("STORM_PICTURES") ?? ""
     if dir == "" { return }
     let out: Vec<u8> = []
-    let head = "P7\nWIDTH ${f.width}\nHEIGHT ${f.height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+    let head = "P7\nWIDTH ${width}\nHEIGHT ${height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
     for b in std.bytes.of_str(head) { out.push(b) }
-    for i in 0..f.picture.len() / 4 { for k in [2u64, 1, 0, 3] { out.push(f.picture[i * 4 + k]) } }
+    for i in 0..picture.len() / 4 { for k in [2u64, 1, 0, 3] { out.push(picture[i * 4 + k]) } }
     std.sys.Fs.write("${dir}/${name}.pam", out) ?? ()
 }
 

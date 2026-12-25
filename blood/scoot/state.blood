@@ -377,8 +377,10 @@ pub const MAX_SURFACES: u64 = 4096
 pub const MAX_BUFFERS: u64 = 512
 pub const MAX_X_BUFFERS: u64 = 4096
 pub const MAX_POOLS: u64 = 128
-/// The largest pool. Each has as much address space to itself; see `sys`.
-pub const MAX_POOL: i64 = 1 << 29
+/// The largest pool: as large as can be said. An X server makes one for a window
+/// of any size, and all X programs go when it is cut off. Each has as much
+/// address space to itself; see `sys`.
+pub const MAX_POOL: i64 = (1 << 31) - 1
 pub const MAX_DEPTH: u64 = 64
 /// Of each kind of object that hears of every change.
 pub const MAX_LISTENERS: u64 = 8

@@ -388,3 +388,20 @@ t.coverage[(row + from).to_u64()..(row + to).to_u64()]
 ====
 t.coverage[row.to_u64()..(row + to - from).to_u64()]
 >>>>
+
+<<<< scootbar/pops.blood
+    if !same { x.now.look += 1 }
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+    p.all[i].now.look += 1
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+ || sheet.rows[k].face != x.sheet.rows[k].face
+====
+>>>>

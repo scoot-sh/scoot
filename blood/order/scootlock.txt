@@ -209,7 +209,6 @@ blood$scootkit_scootkit.wire.Wire.after$048c3fb29b5ac05ff4410f8fe30805c0
 blood$scootui_scootui.shell.bind$add594a455294d4c1bb308db0e487629
 blood$scootkit_scootkit.wire.Wire.text$c139c6fd8c55e4c64884f4a7f4ef061c
 blood$scootui_scootui.shell.watch_power$b9fd1435e1425312f469e2f87a77aaad
-blood$std.rt.buf_grow_val_aligned$a17b9a2661b35ba2a7512bb800ae6f5b
 blood$scootui_scootui.shell.Shell.can_draw$b59a68144303188552b4dd4ca4d7322e
 blood$scootlock_scootlock.checker.Checker.answers$51d0bb856834668883c0ef1b7dbad5dd
 blood$scootlock_scootlock.checker.Checker.hear$f04bd4eff8581c777b3f40c8bb4afc5b
@@ -250,6 +249,7 @@ blood$scootui_scootui.shell.Shell.part$3918af6ead0b7209ac50603b19b0e9d4
 blood$scootui_scootui.shell.Shell.find$3a66b8d6f67b86bbade8b2a957bc9170
 blood$scootkit_scootkit.wire.Wire.call$4c94cc9595e8bb4f19a9f5ff43dcbc10
 blood$scootui_scootui.shell.end_object$09e676670b0e253c444ce9972543afd6
+blood$std.rt.buf_grow_val_aligned$a17b9a2661b35ba2a7512bb800ae6f5b
 blood$scootlock_scootlock.lock.Locker.heed$8c91e25805e294aecff8fdf6690d2e9d
 blood$scootlock_scootlock.lock.Locker.recard$7e12f0df6dc9d5db9c7029573cef251f
 blood$scootui_scootui.shell.Shell.flush$4ec8be8fa5fb551dcfe7bce4a3849afe
@@ -263,7 +263,6 @@ blood$std.rt.str_with_capacity_slow$6a7d3f99eacf0e08c41ae35de112a52e
 blood$std.sys.Fs.read_regular_bounded_aa253061f90a295248d6efb2d3a1ad7e$02a86a1f157cadfd128c41832abe3178
 blood$std.fs_read_regular_bounded_03b6d4fbb563c56821616795bb3214a420a6$0e3219baa5f4f75b4bf1a8d6a648c348
 blood$std.sys.SystemFs_2b6cb9f7a43baad22a7ea01797b6d01d912deed4182c786$ad9571620ae466d18a1b3e4874843ee7
-blood$std.fs_enter_blocking$ebfba1cea7a48ddf03af61866f4b9bfa
 blood$std.rt.enter_blocking$8031c6f452134338237bce72fdcf7520
 blood$std.sys.open_flags$43c12aac000d3a05707ae89c6243dab6
 blood$std.sys.io_of$f731668d895444c4771ec771153f8d46
@@ -527,6 +526,7 @@ blood$scootui_scootui.draw.geom.mix$71f56376394514f4bd37cfc9fdc6f91e
 blood$scootui_scootui.shell.Shell.may$05106ed1bd48bd96a425768efa76ee36
 blood$scootui_scootui.draw.screen.Screen.paint$c5c478f352edd1034821d654b5d4c14b
 blood$scootui_scootui.draw.screen.Band.uncover$edf9a914aa8791fcf62bc3829a211dde
+blood$scootui_scootui.draw.geom.Eq_for_Rect_aa2b5f10945a7b3741fddac1dc$6acec3eef154d780b86a8e1c6e9ab2b7
 blood$scootui_scootui.draw.words.clock$8d2c82fe38fd38e981ac430b98be28a6
 blood$scootui_scootui.draw.words.paint$7c7465ca742027bace170a6176ee42e1
 blood$scootui_scootui.draw.text.Text.baseline$d50d4be7d0cd3c5d9743d1c60b0b6d0a
@@ -565,6 +565,7 @@ blood$scootui_scootui.spare.mend_185f25213f7c2efdaaea2a5993b871c5eabbf$e00dbe0c6
 blood$scootui_scootui.shell.Shell.open$6524cc6196b6accb3982459ad302d752
 blood$scootui_scootui.shell.tidy$777d00b5a8481d345e2e670b40f1328b
 blood$scootui_scootui.shell.new_buffer$41031d3c7763de218eeb31a231bf9bdc
+blood$scootui_scootui.shell.room$e3f241851bdb77bb3a943cd93e241e6e
 blood$scootkit_scootkit.sys.memfd$32e5b8fe15fff750c4ed6f0f29158e8a
 blood$std.ffi.cstr_static$fa292abd581b296b66e0f00ef1c72db7
 blood$std.os.ftruncate$8efa4e716ed4e5015f37c99bdbef4680
@@ -626,6 +627,7 @@ blood$scootui_scootui.cover.Cover.ground_b68453cc120cb358784311dcdfc73$e23c5e0e6
 blood$scootui_scootui.draw.screen.Screen.strip$c47c635c12192423f2e20a168cf99dea
 blood$scootkit_scootkit.sys.pwrite$ad7f87f067ed903d4b60ad06f3113a83
 blood$scootui_scootui.shell.let_go$e77b71e73bf947c1a8b7023d2c7b06d9
+blood$scootkit_scootkit.sys.Shared.unmap$03b7eb834ec6655fd4f5c43b014ff690
 blood$scootlock_scootlock.lock.Locker.tell_686c32e4d36f4cadae51cc7178a$5da763f5c84651a2f4876e0f37f6f6b4
 blood$scootui_scootui.shell.keyboard_event_3ba7d566941b2c61d6921247c9f$bc3f69a0cdef0bc1f7a8a38052df2a66
 blood$scootui_scootui.shell.keymap$87e3499fa9b564b7bd97662662526e22
@@ -644,7 +646,6 @@ blood$scootui_scootui.repeat.Repeat.pace$ec89bab9350eb3a50911658928b917ab
 blood$scootui_scootui.keyboard.Keyboard.modifiers$9eaf4920fedd2f49b951d106a4a90a22
 blood$scootui_scootui.keyboard.Keyboard.caps$16276017c0027df736694b8f3eaa8bfb
 blood$scootui_scootui.keyboard.Keyboard.num$e90bc3d5874c157d524fc0b9c9ae86bf
-__blood_drop_t_Row_8404489b83777bcf6679a5e1611d4eff
 blood$scootui_scootui.shell.seen$d7dec74ccd6343c11929859db2fe4c42
 blood$scoot_dbus_dbus.session_bus$a3df7734a7a62af4b5d915c56dcf14f9
 blood$scoot_dbus_dbus.find_unix$e158e50d7c5c89b7de15f38a2b4102ad
@@ -653,7 +654,7 @@ blood$scoot_dbus_dbus.a11y.Tree.new$2f90859e5c8538ebe4c5ad39cc303231
 blood$scoot_dbus_dbus.Link.open$9e91e4b7931b24029e2b03d0b9a29a65
 blood$scoot_dbus_dbus.opened$b15d575e1c1cef4117f5444671c1dec3
 blood$scoot_dbus_dbus.Conn.new$791fb7e347c53846b2836d339e4b6a17
-blood$priv._own.49ca4bbd33117d774887a68af47fd659c1f001f5f6b8e7a4ecb97e$6db8ee7c84515034c2eb61bc7e704803
+blood$priv._own.fbec12a3abcf437a76a688d079fbfab98f07820066ff0fa772d124$0ae708a8be376a1cea25c7578172d707
 blood$scoot_dbus_dbus.Conn.leave$11f02963515abbdbdad0253c0d864c0d
 blood$scoot_dbus_dbus.sys.timer$c1bd82b2d12ce8c9b0c903116afa480f
 blood$scoot_dbus_dbus.Link.dial$141ff100a54ebe684520c1274a11dccc
@@ -666,6 +667,7 @@ blood$scoot_dbus_dbus.sys.ring$605651c4957a0721d0ddef984fdff5b2
 blood$scootui_scootui.shell.frame_done$371ea7687d08e89d1e0a13686b345923
 blood$scoot_dbus_dbus.sys.now_ms$e8a001e60d4492282733b9a1709f000a
 blood$scoot_dbus_dbus.a11y.Screen.due$a888dd94acb9df0667134eb52103fc14
+__blood_drop_t_Row_8404489b83777bcf6679a5e1611d4eff
 blood$scootui_scootui.draw.message.Message.take$d0972d655bc92ed86128dbdcbd4b91a8
 blood$scootui_scootui.draw.message.Message.show$949f004aad65d827580facc7947e0bdf
 blood$scootui_scootui.draw.message.Voice.weight$bda02a701691172a28e52d049ef6b3e4
@@ -675,6 +677,7 @@ blood$scootui_scootui.draw.text.Text.advance$44ec83626864606062ac59da31680285
 blood$scootui_scootui.draw.field.Eq_for_Seen_6999b2e06f76bc746bd4624a5$61cd7a926dbdc02394e4e44056327589
 blood$std.eq_other$7d7f84a74b4e64171452aaa086a57c7c
 blood$scootui_scootui.draw.message.Voice.first$9ded7174c8254b77423e20fa656fb980
+blood$std.Vec.copy_from_slice$b1671efa334147121139dcf7fd8b1c29
 blood$scootui_scootui.draw.shape.Shape.caret_x$77c0d074d8933ea0d09152d5af383364
 blood$scootui_scootui.draw.shape.Shape.dots$2344493b68d4bc04a0909bb3ffc93321
 blood$scootlock_scootlock.lock.warn$bfe09fea1363e14ed559cf114e7da6ba

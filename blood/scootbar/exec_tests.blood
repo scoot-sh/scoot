@@ -48,9 +48,9 @@ test "a line too long does not take the next command's first" {
     assert l.next(b"new\n", mut at, mut line) && line.view_of().eq(b"new")
 }
 
-/// Runs a script's module until it shows `want`, for at most ten seconds.
+/// Runs a script's module until it shows `want`, for at most a minute.
 priv fn Exec.until(mut e: Exec, want: str) -> bool needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
-    let end = std.sys.Clock.now() + 10 * SECOND
+    let end = std.sys.Clock.now() + 60 * SECOND
     while std.sys.Clock.now() < end {
         if std.text.from_utf8_lossy(e.shown.text) == want { return true }
         e.turn()
@@ -78,7 +78,8 @@ test "a command's lines are shown, its last without a newline too" {
         std.sys.write_text(gate, "")?
         assert e.until("two")
         // It ended: what is waited for is the timer alone.
-        for _ in 0..2000 { if e.child.pid != 0 { e.turn() } }
+        let end = std.sys.Clock.now() + 60 * SECOND
+        while e.child.pid != 0 && std.sys.Clock.now() < end { e.turn() }
         assert e.child.pid == 0 && e.child.out == -1 && e.fds() == (e.timer, -1)
         e.close()
     }

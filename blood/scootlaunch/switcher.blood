@@ -79,7 +79,7 @@ fn App.new(move look: scootlaunch.look.Look, move text: scootui.draw.text.Text, 
 }
 
 /// One of these is enough for a display. The lock is held to the end.
-priv fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
+fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     let name: Vec<u8> = []
     for c in std.bytes.of_str(std.os.env("WAYLAND_DISPLAY") ?? "wayland-0") { name.push(if std.text.is_ascii_alnum(c) { c } else { '-' }) }
@@ -87,7 +87,7 @@ priv fn alone() -> bool needs { std.sys.Env, std.os.Libc } {
     try { let _ = std.os.into_raw(std.os.lock_file(path)?); true } catch { std.os.Errno { .. } => false }
 }
 
-priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
+fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch.feed.Feed, socket: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, ipc.Wire } fails { scootui.shell.Lost } {
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     loop {
         while feed.next() is .Some(m) { if m is .Switcher(s) { a.hear(s, mut sh) } }
@@ -128,7 +128,7 @@ priv fn App.know_apps(mut a: App) needs { std.sys.Env, std.sys.Clock, std.os.Lib
 }
 
 /// Sees to a surface that has room for the cards.
-priv fn App.place(mut a: App, mut sh: scootui.shell.Shell) {
+fn App.place(mut a: App, mut sh: scootui.shell.Shell) {
     let (output, width) = (0u32, 32767i64)
     for o in sh.outputs { if a.cards.output != "" && o.name == a.cards.output { output = o.id; if o.width > 0 { width = o.width / o.scale } } }
     a.range = a.cards.range(scootlaunch.cards.room(width))

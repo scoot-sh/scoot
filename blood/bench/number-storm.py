@@ -2,7 +2,7 @@
 """number-storm.py SCOOT [--seed N] [--seconds N] [--renderer cpu|gpu] [--rounds N]
 [--scales 1,1.25,...]: clients that send numbers as large and as small as the protocol
 has, and random ones, in every request that takes a size, a place or a region, in any
-order and over every scale. SCOOT must outlive them all; one that breaks a rule of the
+order and over every scale; with --x also by way of X (it needs python-xlib). SCOOT must outlive them all; one that breaks a rule of the
 protocol is cut off, and another takes its place.
 
 Each round is a headless compositor of its own with a seed of its own, which is printed;
@@ -12,11 +12,12 @@ KEEP=FOLDER keeps the last requests before it went, and those of clients cut off
 import argparse, collections, importlib.util, json, os, random, re, select, socket, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ap = argparse.ArgumentParser(); ap.add_argument('scoot')
+ap = argparse.ArgumentParser(); ap.add_argument('scoot'); ap.add_argument('--x', action='store_true')
 for name, kind, usual in (('seed', int, None), ('seconds', float, 60), ('renderer', str, 'cpu'), ('rounds', int, 0), ('scales', str, '1,1.25,1.5,2,3,4'), ('steps', int, 400)): ap.add_argument('--' + name, type=kind, default=usual)
 opt = ap.parse_args()
 sys.path.insert(0, HERE); sys.argv = ['number-storm', opt.scoot]
 spec = importlib.util.spec_from_file_location('talk', HERE + '/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
+from storm_more import WANTS as MORE, More, Rowdy
 SCALES = [float(s) for s in opt.scales.split(',')]
 MIN, MAX = -2**31, 2**31 - 1
 ENDS = [0, 1, 2, 3, 7, 100, 255, 256, 257, 4096, 32767, 32768, 65535, 65536, 65537, 2**23 - 1, 2**24, 2**28 - 1, 2**28, 2**28 + 1, 2**29, 2**30, 2**30 + 1, MAX - 256, MAX - 1, MAX]
@@ -54,10 +55,10 @@ class Buf:
     def fileno(b): b.flush(); return b.sock.fileno()  # Who listens has said all.
 
 
-WANTS = ('wl_compositor', 'wl_subcompositor', 'wl_shm', 'xdg_wm_base', 'zwlr_layer_shell_v1', 'wp_viewporter', 'wl_seat', 'wp_alpha_modifier_v1', 'zwp_pointer_constraints_v1', 'wp_single_pixel_buffer_manager_v1', 'zwp_text_input_manager_v3', 'zwlr_virtual_pointer_manager_v1', 'zwlr_foreign_toplevel_manager_v1', 'wp_fractional_scale_manager_v1', 'wl_output', 'zwlr_screencopy_manager_v1', 'zwp_relative_pointer_manager_v1', 'zxdg_output_manager_v1', 'zwp_input_method_manager_v2')
+WANTS = ('wl_compositor', 'wl_subcompositor', 'wl_shm', 'xdg_wm_base', 'zwlr_layer_shell_v1', 'wp_viewporter', 'wl_seat', 'wp_alpha_modifier_v1', 'zwp_pointer_constraints_v1', 'wp_single_pixel_buffer_manager_v1', 'zwp_text_input_manager_v3', 'zwlr_virtual_pointer_manager_v1', 'zwlr_foreign_toplevel_manager_v1', 'wp_fractional_scale_manager_v1', 'wl_output', 'zwlr_screencopy_manager_v1', 'zwp_relative_pointer_manager_v1', 'zxdg_output_manager_v1', 'zwp_input_method_manager_v2', *MORE)
 
 
-class Hostile:
+class Hostile(More):
     def __init__(h, world, r, name):
         h.w, h.r, h.c, h.done = world, r, world.client(name), collections.deque(maxlen=600)
         c = h.c; h.g = {n: c.bind(n) for n in WANTS if n in c.globals}
@@ -248,7 +249,7 @@ class Hostile:
         h.c.sync()
 
     OF_SURFACE = ((attach, 8), (damage, 6), (commit, 14), (buffer_scale, 3), (transform, 3), (region, 4), (hint, 2), (view, 10), (fade, 2), (stale, 5))
-    ALONE = ((child, 4), (place_child, 7), (wishes, 5), (popup, 3), (move_popup, 3), (layer, 2), (change_layer, 4), (cursor, 3), (typing, 1), (point, 3))
+    ALONE = ((child, 4), (place_child, 7), (wishes, 5), (popup, 3), (move_popup, 3), (layer, 2), (change_layer, 4), (cursor, 3), (typing, 1), (point, 3)) + More.MORE
     def step(h):
         for _ in range(h.r.randint(1, 12)):
             if h.r.random() < .55:
@@ -275,10 +276,11 @@ def ending(world):
 def play(seed, until):
     """One compositor: how it ended ('' for well), requests, clients cut off."""
     r = Numbers(seed)
-    w = talk.World(opt.scoot, '[output]\nscale = %s\n' % r.choice(SCALES), ['--renderer', opt.renderer])
+    w = talk.World(opt.scoot, '[output]\nscale = %s\n' % r.choice(SCALES), ['--renderer', opt.renderer] + (['--xwayland', '--', 'sh', '-c', 'echo "$DISPLAY" > "$XDG_RUNTIME_DIR/display"'] if opt.x else []))
     global slowest
-    sent, off, why, all, last = 0, collections.Counter(), '', [], None
+    sent, off, why, all, last, x = 0, collections.Counter(), '', [], None, None
     try:
+        if opt.x: x = Rowdy(w, r)
         for step in range(opt.steps):
             if time.time() > until: break
             if len(all) < 3:
@@ -303,16 +305,26 @@ def play(seed, until):
                 if os.environ.get('KEEP') and off[reason] == 1: open(f"{os.environ['KEEP']}/cut-{seed}-{re.sub('[^a-z]+', '-', reason.lower())[:30]}.txt", 'w').write('\n'.join(h.done) + f'\n{e}')
                 h.c.sock.close(); w.clients.remove(h.c); all.remove(h)
             if w.proc.poll() is not None: break
+            if x and r.random() < .5:
+                try: x.step()
+                except TimeoutError as e: why = f'NO ANSWER: {e}'; break
+                except Exception as e:  # Xlib's own, when its server is gone.
+                    if 'Connection' not in type(e).__name__: raise
+                    # Whose fault: a rule that the compositor broke is one, a picture too large is none.
+                    time.sleep(.1); said = [l for l in open(w.dir + '/err').read().splitlines() if re.search('(?i)xwayland|wire|X11|X error|protocol|X server', l)]; off['X is gone: ' + (said[-1][:140] if said else 'not a word')] += 1
+                    if os.environ.get('KEEP'): open(f"{os.environ['KEEP']}/x-{seed}.txt", 'w').write('\n'.join(x.done) + '\n' + open(w.dir + '/err').read()[-3000:])
+                    x = None
             if step % 9 == 0: w.ask(type='pointer_move', x=r.uniform(0, 1280), y=r.uniform(0, 800))
             if step % 25 == 24: rescale(w, r.choice(SCALES))
             if step % 40 == 39: w.ask(type='screenshot', cursor=True)
     except (OSError, ValueError, json.JSONDecodeError) as e:
         time.sleep(.3)
         if w.proc.poll() is None: why = f'IT DID NOT ANSWER: {e!r}'
+    except BaseException: w.end(); raise
     time.sleep(.1)
     if w.proc.poll() is not None:
         why = f'THE COMPOSITOR IS GONE ({w.proc.returncode}): {ending(w)}'
-    if why and os.environ.get('KEEP') and last: open(f"{os.environ['KEEP']}/storm-{seed}.txt", 'w').write('\n'.join(last.done) + '\n' + why)
+    if why and os.environ.get('KEEP') and last: open(f"{os.environ['KEEP']}/storm-{seed}.txt", 'w').write('\n'.join([*last.done, *(x.done if x else [])]) + '\n' + why)
     w.end(); return why, sent, off
 
 

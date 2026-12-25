@@ -81,6 +81,8 @@ pub fn Compositor.hold(mut c: Compositor, held: u32) {
     c.tell_modifiers()
 }
 
+pub fn Compositor.caps(c: Compositor) -> bool { c.locked_keys != 0 }
+
 /// Caps Lock goes on or off.
 pub fn Compositor.lock_caps(mut c: Compositor, on: bool) {
     c.locked_keys = if on { 2 } else { 0 }

@@ -41,6 +41,25 @@ test "going through the rows takes no memory once their letters are known" {
     }
 }
 
+/// How dark the panel's first pixel is, outside its round corner, on a surface with `more` room around it.
+fn Panel.corner(mut p: Panel, more: i64) -> u8 needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, std.sys.Env } {
+    p.resize(scootui.shell.Size { width: p.broad + more, height: p.tall + more, scale120: 120 })
+    p.plan(0)
+    p.paint(1, p.place(1))
+    p.under.pixels[(p.at.x * 4 + 3).to_u64()]
+}
+
+test "a panel that is the whole surface casts no shadow into its own corners" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // Six programs, or the panel is lower than its surface.
+        let p = panel(.Rich, ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris"], .Entries)?
+        p.look.shadow = scoot_look.shadow("deep")
+        assert p.corner(80) > 0
+        assert p.corner(0) == 0
+        assert p.corner(80) > 0
+    }
+}
+
 /// A part that is told to be the same must look the same.
 test "whatever is pressed, a part that is not repainted would look as before" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {

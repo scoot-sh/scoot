@@ -28,6 +28,16 @@ impl verify.Model<Spent, Ask> for Purse {
     fn check(_m: Purse, s: Spent, mut broken: Vec<verify.FailureId>) { if !s.right { broken.push(verify.FailureId.in_suite("", "purse", .Custom("it is right"))) } }
 }
 
+test "memory given back goes down to what was held, and never up" {
+    let b = Budget.make(9, 7)
+    b.hold(5)?
+    b.back(6)
+    assert b.held() == 5
+    b.back(3)
+    assert b.held() == 3
+    b.hold(4)?
+}
+
 test "a budget is never overdrawn, whatever is asked, and stays spent" {
     let said = prove.walked(prove.walk(Purse { work: 9, room: 7 }))
     assert said.ends_with(" states") && said != "1 states"

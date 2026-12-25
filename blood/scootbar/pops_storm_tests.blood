@@ -1,0 +1,180 @@
+/// However popups, tooltips and toasts are opened, pointed at, filled, dressed and
+/// closed, and whatever the compositor does meanwhile: they live, no compositor could
+/// object, and at rest every pixel is as if each had been painted just now.
+namespace scootbar.pops
+
+priv const LOOKS: [str; 7] = ["afterglow", "linen", "", LOOK, "[bar]\nradius = 0\npopup-radius = 0\nopacity = 1", "[bar]\nmotion = 'spring'\nmotion-duration-ms = 50\nshadow = 'glow'", "[bar]\nfill = 'gradient'\npopup-radius = 25\nopacity = 0.5"]
+priv const MS: u64 = 1_000_000
+
+priv fn Kind.named(k: Kind) -> str { match k { .Menu => "the popup", .Tip => "the tooltip", .Toast => "the toast" } }
+
+/// Draws and has the compositor judge it; what is wrong, or "".
+priv fn Stage.drawn(mut s: Stage, mut p: Pops, now: u64) -> str needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    if p.draw(mut s.link, mut s.text, mut s.tile, now)? is .Some(_) { return "no memory to draw in" }
+    s.settle(mut p)?
+    if s.c.wrong != "" { return s.c.wrong.clone() }
+    // What is seen through is drawn with an alpha, and only that.
+    for x in p.all {
+        let .Some(f) = s.c.face(x.surface) else { continue }
+        if x.ready && !x.dirty && s.c.faces[f].shows != 0 && s.c.things[s.c.faces[f].shows.to_u64()] is .Buffer { clear, .. } { if clear != x.clear() { return "a buffer with an alpha for what is solid, or without for what is not" } }
+    }
+    ""
+}
+
+/// Lets everything come to rest.
+priv fn Stage.rest(mut s: Stage, mut p: Pops, mut now: u64) -> str needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let still: u64 = 0
+    for _ in 0..600 {
+        now += 16 * MS
+        for f in 0..s.c.faces.len() {
+            if s.c.faces[f].asked && !s.c.faces[f].acked && s.c.faces[f].popup != 0 {
+                let (popup, role) = (s.c.faces[f].popup, s.c.faces[f].role)
+                let _ = s.say(mut p, popup, 0, [0, 0, 0, 0])?
+                let _ = s.say(mut p, role, 0, [1])?
+            }
+            let frames = std.mem.take(mut s.c.faces[f].frames)
+            for frame in frames {
+                let _ = s.say(mut p, frame, 0, [0])?
+                s.c.end(frame)
+            }
+        }
+        while s.c.busy.try_pop() is .Some(buffer) { let _ = s.say(mut p, buffer, 0, [])? }
+        let why = s.drawn(mut p, now)?
+        if why != "" { return why }
+        if p.at(.Toast) is .Some(i) { if p.all[i].life == .Gone { p.close(mut s.link, .Toast) } }
+        s.settle(mut p)?
+        still = if p.all.any({ x => x.dirty || !x.ready || x.life.moves() }) || s.c.busy.len() > 0 { 0 } else { still + 1 }
+        if still > 1 { return "" }
+    }
+    "it does not come to rest"
+}
+
+/// What is wrong with what the screen shows of each, painted anew by a brush that
+/// never painted anything; "" if nothing.
+priv fn Stage.compare(mut s: Stage, p: Pops) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    for x in p.all {
+        let .Some(f) = s.c.face(x.surface) else { return "${x.order.kind.named()} has no surface" }
+        let c = x.canvas
+        if (c.width, c.height) != (s.c.faces[f].width, s.c.faces[f].height) { return "${x.order.kind.named()} is ${s.c.faces[f].width} by ${s.c.faces[f].height}, not ${c.width} by ${c.height}" }
+        let size = (c.width * c.height * 4).to_u64()
+        let fd = scootkit.sys.memfd(size)?
+        defer std.os.close_quiet(move fd)
+        let brush = scootbar.sheet_paint.Brush.new()
+        assert brush.paint(mut s.text, mut s.tile, x.order.dress, c, x.sheet, x.hand, std.num.min(c.y, c.height), scootkit.tile.Span { lo: 0, hi: c.height }, fd.borrow().raw_fd())
+        let fresh = Vec.zeroed_u8(size)
+        let _ = std.os.Libc.pread(fd.borrow().raw_fd(), mut fresh, 0)?
+        if fresh == s.c.faces[f].picture { continue }
+        scootui.pretend.keep_picture("popup-was", c.width, c.height, s.c.faces[f].picture)
+        scootui.pretend.keep_picture("popup-fresh", c.width, c.height, fresh)
+        let (n, first): (u64, Option<u64>) = (0, .None)
+        for i in 0..size / 4 { if std.bytes.load_u32_le(fresh, i * 4) != std.bytes.load_u32_le(s.c.faces[f].picture, i * 4) { n += 1; if first is .None { first = .Some(i) } } }
+        let at = (first ?? 0).to_i64()
+        return "${x.order.kind.named()} has ${n} other pixels, the first at ${at % c.width}, ${at / c.width} of ${c.width} by ${c.height}"
+    }
+    ""
+}
+
+/// Something happens; its name, or "!" and what is wrong.
+priv fn Stage.happen(mut s: Stage, mut p: Pops, mut t: std.Tape, now: u64) -> str needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let kinds: [Kind; 3] = [.Menu, .Tip, .Toast]
+    let kind = kinds[t.pick(3)]
+    let o = s.order
+    o.kind = kind
+    match t.pick(12) {
+        0 | 1 => {
+            if p.at(kind) is .Some(_) { return "nothing" }
+            p.open(mut s.link, o, some(mut t, t.uint_span(1, 6)), mut s.text, if kind == .Menu && t.pick(2) == 0 { .Some(5) } else { .None })
+            "open ${kind.named()}"
+        }
+        2 => { if t.pick(3) == 0 { p.close(mut s.link, kind) }; "close ${kind.named()}" }
+        3 => {
+            let .Some(i) = p.at(kind) else { return "nothing" }
+            p.spare = some(mut t, if t.pick(2) == 0 { p.all[i].sheet.rows.len() } else { t.uint_span(1, 6) })
+            if !p.refill(i, mut s.text) { p.close(mut s.link, kind) }
+            "refill ${kind.named()}"
+        }
+        4 | 5 | 6 => {
+            let .Some(i) = p.at(kind) else { return "nothing" }
+            let hand = p.all[i].hand
+            let (x, y) = (t.pick(300).to_i64(), t.pick(300).to_i64())
+            match t.pick(6) {
+                0 => hand.step(p.all[i].sheet, p.all[i].canvas.plan, .Up)
+                1 => hand.step(p.all[i].sheet, p.all[i].canvas.plan, .Down)
+                2 => { let _ = hand.press(p.all[i].sheet, p.all[i].canvas.plan, x, y) }
+                3 => hand.leave()
+                _ => { let _ = hand.move_to(p.all[i].sheet, p.all[i].canvas.plan, x, y) }
+            }
+            p.all[i].handle(hand)
+            "a hand on ${kind.named()}"
+        }
+        7 => {
+            let .Some(i) = p.at(kind) else { return "nothing" }
+            o.dress = s.order.dress
+            if t.pick(2) == 0 { o.dress.accent = scootkit.tile.Color { r: 1, g: 2, b: 3 } }
+            if t.pick(2) == 0 { o.dress.alpha = [255u32, 90][t.pick(2)] }
+            if t.pick(3) == 0 { o.dress.timing = scootkit.timing.Timing {} }
+            p.spare = some(mut t, t.uint_span(1, 6))
+            if !p.redress(mut s.link, i, o, mut s.text) { p.close(mut s.link, kind) }
+            "redress ${kind.named()}"
+        }
+        8 => {
+            let .Some(i) = p.at(.Toast) else { return "nothing" }
+            p.all[i].leave(now)
+            if p.all[i].life == .Gone { p.close(mut s.link, .Toast) }
+            "the toast leaves"
+        }
+        _ => { s.play(mut p, mut t)?; "" }
+    }
+}
+
+priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootbar.config.Refused, scootui.fonts.None, scootkit.wire.Lost, std.os.Errno, std.sys.IoError } {
+    let t = std.tape.fresh(seed)
+    let look = LOOKS[seed % 7]
+    let s = stage(look)?
+    let p = Pops.new(500)
+    p.typing = t.pick(2) == 0
+    p.seat_version = if t.pick(2) == 0 { 8 } else { 2 }
+    s.order.fine = t.pick(2) == 0
+    s.order.scale = if s.order.fine { [120i64, 150, 180, 240][t.pick(4)] } else { [120i64, 240][t.pick(2)] }
+    s.order.bottom = t.pick(2) == 0
+    tale.push("look ${look}, scale ${s.order.scale}, bottom ${s.order.bottom}")
+    let (now, why): (u64, str) = (1, "")
+    for step in 0..steps {
+        now += [0u64, 1, 8, 16, 16, 40, 100, 400][t.pick(8)] * MS
+        let what = s.happen(mut p, mut t, now)?
+        if what != "" { tale.push(what) }
+        why = s.drawn(mut p, now)?
+        if why == "" && step % 10 == 9 {
+            tale.push("at rest")
+            why = s.rest(mut p, mut now)?
+            if why == "" { why = s.compare(p)? }
+        }
+        if why != "" { break }
+    }
+    // Closed, nothing is left of any: here or there.
+    if why == "" {
+        p.close_all(mut s.link)
+        s.settle(mut p)?
+        why = s.c.wrong.clone()
+        if s.c.faces.len() != 0 || p.all.len() != 0 || p.all.cap() != 0 || p.spare.rows.cap() != 0 { why = "something is left of what was closed" }
+        // A seat before version 3 has no way to give a keyboard back.
+        for thing in s.c.things { if thing == .Region || (thing == .Keyboard && p.seat_version >= 3) || thing is .Buffer { .. } | .Pool { .. } | .Place { .. } | .Role { .. } | .Popup { .. } | .Viewport { .. } { why = "an object is left of what was closed" } }
+    }
+    s.close()
+    why
+}
+
+test "however popups are opened, drawn, changed and closed, at rest every pixel is as painted anew" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let plays = scootui.pretend.plays([0u64, 1, 2, 3, 4, 5, 7, 12, 644], 60)
+        for seed in plays.seeds {
+            let tale: Vec<str> = []
+            scootui.pretend.says("a popup", seed)
+            let why = storm(seed, plays.steps, mut tale)?
+            if why != "" {
+                for line in tale { std.sys.Stdio.eprintln(line) }
+                std.r#test.fail_msg("STORM=${seed}: ${why}")
+            }
+        }
+    }
+}

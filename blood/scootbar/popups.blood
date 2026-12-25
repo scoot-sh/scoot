@@ -193,7 +193,8 @@ fn Bar.pressed(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.o
     b.pointer.disarm()
     let .Some(n) = b.pointed() else { return }
     let why = b.open_popup(n, m, .Some(b.pops.serial))
-    if why != "" { b.grumble(.Open, "on-${trigger.name()} opening a popup: ${why}") }
+    // What it shows, and what the pointer is on, were read just now.
+    if why == "" { b.pops.stale = false } else { b.grumble(.Open, "on-${trigger.name()} opening a popup: ${why}") }
 }
 
 /// What the pointer is on has had its tooltip.

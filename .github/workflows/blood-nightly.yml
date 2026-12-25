@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --part "$PART/8" --jobs 2 --seconds 90 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --seconds 90 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages
@@ -157,6 +157,15 @@ jobs:
         env:
           SEED: ${{ github.run_number }}
         run: nix develop .#blood-ci --command bash blood/bench/order-storms.sh "${SEED}000" 1000
+      - name: Whatever is done with the wallpaper in whatever order, 200 storms
+        if: ${{ !cancelled() }}
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
+          scootbg=$(nix build --no-link --print-out-paths .#scootbg-blood)/bin/scootbg
+          nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#foot --command \
+            python3 blood/bench/bg-storm.py "$scoot" "$scootbg" "${SEED}000" 200
       # Mesa draws with the processor here, as a runner has no GPU. The tests that
       # want OpenGL run once without a bug first, scoot's and scoot-gl's.
       - name: The bugs that only a test with OpenGL sees
