@@ -26,8 +26,8 @@ caused it.
 
 | Command | What a pass says |
 |---|---|
-| `scripts/blood-test` | Nothing you changed is seen to break a test. Verdicts are kept, and Blood 0.0.22 can keep a wrong one: after an edit that swaps two things of a kind, `g(a, b)` for `g(b, a)`, it runs the old code (`bench/cache-order.sh`). **For your desk only** |
-| `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before. What is reported or merged rests on this, and CI starts from nothing too |
+| `scripts/blood-test` | Nothing you changed is seen to break a test. What passed from nothing and is as it was then is left out ("What is left out"). Of the rest, verdicts are kept, and Blood 0.0.22 can keep a wrong one: after an edit that swaps two things of a kind, `g(a, b)` for `g(b, a)`, it runs the old code (`bench/cache-order.sh`). **For your desk only** |
+| `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before, and nothing is left out. What is reported or merged rests on this, and CI starts from nothing too |
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
@@ -91,6 +91,18 @@ GPU in its own layouts. Run the tests of `scoot` and `scoot-gl` there with `no-c
 What is told to the driver about such memory needs neither: `scoot-gl/images_tests.blood`. The bugs of
 `bench/planted/screens2.txt` that name a scene want a card, real or `vkms`, and no night tries them.
 
+## What is left out
+
+After `scripts/blood-fresh scripts/blood-test`, `blood/.blood/proved` has a note for each package that passed: the hash of
+every file of the package, of all that it uses and of `looks/`, Blood itself, `PATH` and the variables that tests read, and
+what of `/etc` they open. `scripts/blood-test` leaves a package out while its note still holds, and says so. So:
+
+- Start from nothing once, after a merge for example. From then on an edit costs only the packages that it reaches.
+- Only a run from nothing writes a note. After a pass that Blood's old code may have spoiled, the package runs again each time.
+- `-k` and other options that choose tests leave nothing out.
+- A note does not know the kernel's state, the graphics card's or a service's. To run all: `rm -r blood/.blood/proved`.
+- A test that reads a file of another folder needs that folder in `made_of` of the script. By `strace`, none does.
+
 ## Which verdicts are kept
 
 Blood keeps the verdict of a test that is pure: the same code gives the same
@@ -144,6 +156,9 @@ measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
   that has others. Those are the group `kept`. If one of them gets a test that
   runs each time, move it to the list of none: the script puts it into `rest`.
 
+When only a part of a group has to run, each package of it runs alone, in a folder of its own: in the group's, Blood checks
+all that the part uses anew at each edit. An edit of `scootlaunch` took 9 to 10 s that way and 3 s alone.
+
 A new package needs no change: it is in `rest`. To see where the time of a
 run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, where
 `fresh` means that it was checked again.
@@ -172,24 +187,20 @@ what `--timeout` says, and `bench/plants` gives as much. `blood test` by itself 
 
 ## Times
 
-On the test machine (12 cores of an Apple M5 Pro, in a VM; the tests had nine). No
-other work was let in, but the load was 7 to 11 from what ran before. One run each,
-for an edit the slower of two. The left column is one `blood test` of all packages
-at 928f0c9a9, with 1797 tests; the right one has 1883.
+On the test machine (12 cores of an Apple M5 Pro, in a VM). From nothing: with the machine to itself, two runs at 2cf964ed8,
+begun at a load of 4. The others: with nine cores that other work shared, at a load of 26 to 33, so they are upper bounds;
+three runs each, for an edit without the first, which builds the package's folder.
 
-| | `blood test` | `scripts/blood-test` |
-|---|---|---|
-| With `scripts/blood-fresh`: nothing kept anywhere | not measured | 50.6 s |
-| An empty store, but what is in `~/.cache/blood` | 62.3 s | 32.3 s |
-| Again, nothing changed | 36.7 s | 5.5 s |
-| After an edit in `scootctl` | not measured | 6.1 s |
-| After an edit in `scootui`, which much uses | not measured | 5.8 s |
-| After an edit in `scoot` | not measured | 6.5 s |
+| `scripts/blood-test` | |
+|---|---|
+| With `scripts/blood-fresh`: nothing kept anywhere | 59.3 and 59.8 s |
+| Nothing changed since that | 1.4 to 2.0 s |
+| After an edit in `scootlaunch` | 3.2 and 4.7 s |
+| After an edit in `scootbar` | 4.1 s |
+| After an edit in `scoot` | 13.1 to 14.5 s |
+| After an edit in `scootctl`, which `scoot` uses | 13.7 and 14.7 s |
 
-**What the 50.6 s are.** The run takes 300 to 380 s of processor time (f918661c2, six runs), so nine cores need 35 to 42 s at
-the least: under 40 s there is hardly room, however it is divided. Of one half of `scoot`, 50 s by itself with two jobs, 18 s
-are checking, 14 s making machine code and 16 s the tests, most of that four walks of `feed` and one of `grip`. More jobs for the
-two halves were tried: no difference that the noise would let one see.
-
-Most of the last four are the tests that run each time. While others use the machine
-an edit costs about 10 s.
+**Where the time goes.** Before packages were left out, a run in which nothing had changed took 10.7 s at a load of 6, as long as
+one after an edit. By Blood's own trace two thirds were the 500 tests that run each time, most of the rest checking,
+making machine code and linking for them. Looking at the sources took 0.3 s, starting next to nothing. After an edit of
+`scoot` it is its 194 such tests, the longest of 3 s, and what Blood checks again.
