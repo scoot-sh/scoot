@@ -21,6 +21,10 @@ priv fn Heard.is(h: Heard, count: u64, dnd: bool, critical: bool) -> bool { h.be
 
 priv fn Heard.tip(h: Heard, opens: bool, hushes: bool) -> str {
     let v = scootbar.view.View {}
+    // What another module left in it goes.
+    v.text.push_str("old")
+    v.tip.push_str("old")
+    v.icon = 7
     h.bell.show(5, 6, opens, hushes, mut v)
     assert v.art == (if h.bell.state.dnd { 6 } else { 5 }) && v.text.len() == 0 && v.icon == 0
     assert v.class == (if h.bell.state.dnd { .Muted } else { .Normal })
@@ -145,4 +149,11 @@ test "whatever is said in whatever order, a flash is news, ends, and never outla
         }
         held
     }) == ""
+}
+
+test "a badge that stays over its icon asks for no room" {
+    let g = scootbar.bell.Badge.over(20, 4, 40)
+    g.left = 0
+    g.width = 20
+    assert g.room(20) == 0 && g.room(30) == 0 && g.room(19) == 1
 }

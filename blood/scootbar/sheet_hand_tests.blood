@@ -154,3 +154,14 @@ test "what the pointer and the keys do to a popup takes no memory" {
     play(mut h, s, planned(s, 100))
     assert h.on is .Some(0)
 }
+
+test "a pointer that leaves lets go of what it held" {
+    let t = std.tape.fresh(5)
+    let s = some(mut t)
+    s.clear()
+    s.press(.Drill, .Some(0), false, .Plain)
+    let (h, p) = (Hand {}, planned(s, 0))
+    assert h.press(s, p, 20, p.top(0) + 3) is .None && h.held == .Button(0) && h.on == Option<u64>.Some(0)
+    h.leave()
+    assert h.held == .Nothing && h.on is .None && h.release(s, p, 20, p.top(0) + 3) is .None
+}

@@ -99,3 +99,19 @@ test "any title is shown soon, focus at once, and titles at most ten times a sec
         true
     }) == ""
 }
+
+test "what a client is told of the focused window" {
+    let w = Windows.new()
+    let (out, scratch): (Vec<u8>, Vec<u8>) = ([], [])
+    w.value(3, mut out, mut scratch)
+    assert out.len() == 0 && w.opened(9)
+    w.title(9, b"a \"b\"\x00")
+    w.app(9, b"foot\x00")
+    w.entered(9, 3)
+    for (states, full) in [(0u32, "false"), (3, "true")] {
+        out.clear()
+        w.state(9, on([2u32, states]))
+        w.value(3, mut out, mut scratch)
+        assert out.to_str()? == ",\"value\":{\"app_id\":\"foot\",\"fullscreen\":${full},\"title\":\"a \\\"b\\\"\"}"
+    }
+}

@@ -41,6 +41,13 @@ test "each early end doubles the wait to a minute, and a long run resets it" {
     assert b.after(STABLE) == SECOND && b.after(0) == 2 * SECOND
 }
 
+test "a line too long does not take the next command's first" {
+    let (l, line, at): (Lines, Vec<u8>, u64) = (Lines.new(), [], 0)
+    assert !l.next(Vec.zeroed_u8(scootbar.payload.MAX + 1), mut at, mut line) && !l.last(mut line)
+    at = 0
+    assert l.next(b"new\n", mut at, mut line) && line.view_of().eq(b"new")
+}
+
 /// Runs a script's module until it shows `want`, for at most ten seconds.
 priv fn Exec.until(mut e: Exec, want: str) -> bool needs { std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let end = std.sys.Clock.now() + 10 * SECOND
@@ -82,7 +89,7 @@ test "one that writes without pause is read once a frame and killed when closed"
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let e = script("yes", false)
         assert e.until("y")
-        assert e.next_read >= e.started + FRAME
+        assert e.started > 0 && e.next_read >= e.started + FRAME
         let now = e.next_read - 1
         assert !e.ready(now) && e.held && e.fds() == (e.timer, e.child.ended)
         let pid = e.child.pid

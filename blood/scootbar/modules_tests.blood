@@ -9,3 +9,23 @@ test "a battery that is low at the start did not get low" {
         assert told == [false, false, false, false, true, false, false, true]
     }
 }
+
+test "what is sent to a module of the config's own is shown, and is news once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let c = scootbar.config.parse(std.bytes.of_str("left = ['said', 'bell']\n[push.said]\n[bell.bell]\n"))?
+        let m = Modules.new(-1)
+        m.open_scripts(c)
+        m.news = scootbar.module.Set.none()
+        for (i, text) in [(0u64, "3"), (1, "")] {
+            let doc = std.json.Doc.parse("{\"text\":\"3\"}")?
+            assert m.set(i, doc.root(), c) == "" && m.news.has(.Custom(i))
+            m.load(.Custom(i))
+            assert m.view.text.to_str()? == text && (i == 0 || m.bells[1].state.count == 3)
+            m.news = scootbar.module.Set.none()
+            assert m.set(i, doc.root(), c) == "" && !m.news.has(.Custom(i))
+        }
+        let bad = std.json.Doc.parse("{\"text\":3}")?
+        assert m.set(0, bad.root(), c) != ""
+        m.close()
+    }
+}

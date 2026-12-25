@@ -92,3 +92,14 @@ test "an icon may lie in its place or in the Nix store, nowhere else" {
     assert may_show("/a", "/a/x.png") && may_show("/", "/x.png") && may_show("/run/icons", "/nix/store/abc-icons/x.png")
     for at in ["", "/ab/x.png", "/a", "/srv/x.png", "/nix/storex/x.png", "/nix/x.png", "/srv/nix/store/x.png"] { assert !may_show("/a", at) }
 }
+
+test "icons are where XDG says" {
+    provide { std.sim.SimEnvStore(), std.sim.SimSysEnv } {
+        assert places() == ["/usr/local/share/icons", "/usr/share/icons", "/usr/share/pixmaps"]
+        std.sim.Env.set_var("HOME", "/h")
+        std.sim.Env.set_var("XDG_DATA_DIRS", "/a:b::/c")
+        assert places() == ["/h/.local/share/icons", "/a/icons", "/c/icons", "/usr/share/pixmaps"]
+        std.sim.Env.set_var("XDG_DATA_HOME", "/d")
+        assert places()[0] == "/d/icons"
+    }
+}
