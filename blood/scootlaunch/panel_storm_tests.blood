@@ -1,0 +1,243 @@
+/// Whatever is typed, clicked and scrolled, and whatever the compositor does
+/// meanwhile and in whatever order: the panel lives, no compositor could object,
+/// and once all is at rest every pixel is as a panel shows it that opened just now.
+namespace scootlaunch.panel
+
+priv const MS: u64 = 1_000_000
+
+/// What a launcher is opened with.
+priv struct Plan {
+    /// 0 lists programs, 1 lines, 2 lines and only those, 3 asks for a password.
+    kind: u64
+    look: str
+    rows: i64
+    count: u64
+}
+
+priv fn Plan.of(mut t: std.Tape, look: str) -> Plan { Plan { kind: [0u64, 0, 0, 1, 2, 3][t.pick(6)], look: look.clone(), rows: 1 + t.pick(8).to_i64(), count: [0u64, 1, 3, 12, 30][t.pick(5)] } }
+
+/// A panel with a compositor.
+priv struct Rig {
+    plan: Plan
+    app: App
+    sh: scootui.shell.Shell
+    id: u32
+    turn: scootkit.turn.Turn<Source>
+    c: scootui.pretend.Compositor
+    ends: (i32, i32)
+}
+
+priv fn worn(name: str) -> scootlaunch.look.Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+    if name == "" { return scootlaunch.look.Look {} }
+    let l = scootlaunch.look.parse(std.bytes.of_str(scootui.test_looks.at(name)?.launch(scoot_look.Inputs {}))).look
+    // The fonts of a look may not be here.
+    l.font_family = ""
+    l.font_file = ""
+    l
+}
+
+priv const NAMES: [str; 6] = ["Zqueeze", "Qz", "Zebra quiz of the zoo quarter that no panel is wide enough to show in one row, whatever its font", "Zürich Quartz", "Quizz\tzone", "Plain"]
+
+/// The panel as `run` makes it.
+priv fn rig(p: Plan, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, No } {
+    c.start()
+    let sh = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { layers: true, pointer: true, activation: true, patience_ms: 1000 }, scootui.keyboard.Keyboard.sparing("C", scootui.keyboard.has_own_table()))?
+    sh.flush()?
+    c.obey()
+    c.flush()
+    sh.read()?
+    while sh.next()? is .Some(_) {}
+    let entries: Vec<scootlaunch.entry.Entry> = []
+    for i in 0..p.count {
+        let e = scootlaunch.entry.Entry { id: if p.kind == 0 { "app${i}.desktop" } else { "" }, name: "${NAMES[i % 6]} ${i / 6}", exec: ["/nowhere/at/all"] }
+        entries.push(e)
+    }
+    let (look, bare) = (worn(p.look)?, p.kind != 0)
+    let rows = if p.kind == 3 { 0 } else { p.rows }
+    let of: scootlaunch.ui.Of = match p.kind { 0 => .Entries, 3 => .Nothing { only: false }, k => .Lines { only: k == 2 } }
+    let line = if p.kind == 3 { secret.line.Line.secret().0 } else { secret.line.Line.plain(scootlaunch.ui.MAX_TYPED) }
+    let kind: scootlaunch.layout.Kind = if bare { .Bare } else { .Rich }
+    let (width, height) = scootlaunch.layout.wanted(kind, look.font_size, look.radius, 24, rows)
+    let (beside, above) = scootlaunch.draw.room(look)
+    let id = appear(mut sh, width + 2 * beside, height + 2 * above)?
+    let ui = scootlaunch.ui.Ui.new(move entries, scootlaunch.history.History.new(), 0, rows, of, move line)
+    let app = App { kind: if bare { .Some(.Dmenu) } else { .None }, state: "", panel: scootlaunch.draw.Panel.new(move ui, look.clone(), scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [look.weight])?, kind, rows, width, height, if bare { "" } else { "Type to search" }) }
+    app.panel.nothing = if bare { "" } else { "No applications" }
+    if bare { app.panel.prompt = .Some(scootlaunch.draw.Prompt { text: "> ", color: app.panel.look.foreground }) }
+    Rig { plan: p.clone(), app, sh, id, turn: scootkit.turn.Turn.new(), c, ends }
+}
+
+priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
+    for f in r.c.faces { r.sh.close(f.id) }
+    r.app.panel.ui.line.clear()
+    r.app.panel.text.close()
+    r.sh.learn_keymap()
+    r.sh.keyboard.close()
+    r.c.end()
+    std.os.close_quiet(std.os.from_raw(r.ends.0))
+    std.os.close_quiet(std.os.from_raw(r.ends.1))
+}
+
+/// One turn of the loop, which finds something due at once and so never sleeps.
+priv fn Rig.pass(mut r: Rig) needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, No } {
+    r.app.before(mut r.sh, r.id, .None, mut r.turn)?
+    r.c.obey()
+    r.turn.wake(.Toggle, 0)
+    r.turn.wait(0)
+    r.app.after(mut r.sh, r.id, .None, mut r.turn)?
+}
+
+/// The time goes by; the panel turns as often as it asks to.
+priv fn Rig.wait(mut r: Rig, mut t: std.Tape, ms: u64) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, No } {
+    let left = ms
+    loop {
+        r.c.play(mut t)
+        r.pass()?
+        if r.c.wrong != "" { return r.c.wrong.clone() }
+        if r.app.end != .Not || left == 0 { return "" }
+        let by = std.num.min(left, 16)
+        left -= by
+        std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
+    }
+}
+
+/// Lets everything come to rest.
+priv fn Rig.rest(mut r: Rig) -> bool needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost, No } {
+    r.c.let_go()
+    let still: u64 = 0
+    for _ in 0..600 {
+        std.sys.Clock.Test.advance(std.time.millis(16))
+        r.c.serve()
+        let said = r.app.panel.error.clone()
+        r.pass()?
+        if r.app.end != .Not { return true }
+        still = if said != r.app.panel.error || r.app.panel.motion.moving(std.sys.Clock.now()) || r.app.job is .Some(_) || !r.c.is_quiet() { 0 } else { still + 1 }
+        if still > 3 { return true }
+    }
+    false
+}
+
+/// It goes, as `leave` has it; what is wrong, or "".
+priv fn Rig.leave(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } fails { scootui.shell.Lost } {
+    let now = std.sys.Clock.now()
+    if r.sh.size(r.id) is .Some(_) && r.app.kind is .None && r.app.panel.motion.go(now) {
+        r.sh.ungrab(r.id)
+        for _ in 0..r.app.panel.motion.timing.ms / 16 + 8 {
+            if r.app.panel.motion.gone(now) || r.sh.size(r.id) is .None { break }
+            r.app.panel.show(mut r.sh, r.id, now)?
+            r.sh.flush()?
+            r.c.obey()
+            if t.pick(8) == 0 { r.c.rescale([120i64, 180, 240][t.pick(3)]) }
+            r.c.play(mut t)
+            r.sh.read()?
+            r.app.fade(mut r.sh, r.id)?
+            std.sys.Clock.Test.advance(std.time.millis(16))
+            now = std.sys.Clock.now()
+        }
+        if !r.app.panel.motion.gone(now) && r.sh.size(r.id) is .Some(_) { return "it does not go" }
+    }
+    r.sh.close(r.id)
+    r.sh.flush()?
+    r.c.obey()
+    if r.c.wrong == "" && r.c.faces.len() > 0 { "it left a surface" } else { r.c.wrong.clone() }
+}
+
+priv const KEYS: [u32; 16] = [16, 44, 16, 44, 57, 14, 14, 108, 108, 103, 104, 109, 102, 107, 105, 15]
+
+priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str {
+    match t.pick(16) {
+        0 | 1 | 2 | 3 | 4 | 5 => {
+            r.c.focus_on(r.id)
+            r.c.hold([0u32, 0, 0, 0, scootui.pretend.SHIFT, scootui.pretend.CTRL][t.pick(6)])
+            for _ in 0..1 + t.pick(3) { r.c.key(KEYS[t.pick(16)]) }
+            if t.pick(8) == 0 { r.c.press(KEYS[t.pick(16)], true); return "keys, the last held" }
+            r.c.hold(scootui.pretend.NONE)
+            "keys"
+        }
+        6 | 7 | 8 => { r.c.point(if t.pick(6) == 0 { 0 } else { r.id }, t.pick(420).to_i64(), t.pick(420).to_i64()); "point" }
+        9 | 10 => { r.c.wheel(t.pick(960).to_i64() - 480); "scroll" }
+        11 | 12 => { r.c.button(if t.pick(4) == 0 { 0x111 } else { 0x110 }, true); r.c.button(0x110, false); "press" }
+        13 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        14 => { if t.pick(3) == 0 { r.c.focus_on(r.id); r.c.key([28u32, 28, 1][t.pick(3)]); "enter or escape" } else { r.c.focus_on(r.id); "focus" } }
+        _ => match t.pick(4) {
+            0 => { r.c.focus_on(0); "the focus goes" }
+            1 => { if r.c.outputs.len() > 0 { r.c.pull(0, t.pick(2) == 0) }; "the output goes" }
+            _ => { r.app.panel.error = if r.app.panel.error == "" { "It failed" } else { "" }; "an error" }
+        }
+    }
+}
+
+/// What is wrong with the picture of `r`, which is at rest; "" if nothing.
+priv fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, No, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let f = rig(r.plan, r.c.like(ends.1), ends)?
+    f.app.panel.error = r.app.panel.error.clone()
+    std.mem.swap(mut f.app.panel.ui, mut r.app.panel.ui)
+    let why = if !f.rest()? { "the fresh one does not come to rest" } else { f.c.wrong.clone() }
+    if why == "" {
+        why = match (r.c.face("scootlaunch"), f.c.face("scootlaunch")) {
+            (.Some(a), .Some(b)) => {
+                let d = scootui.pretend.differ("scootlaunch", r.c.faces[a], f.c.faces[b])
+                if d != "" {
+                    r.c.faces[a].keep("scootlaunch-was")
+                    f.c.faces[b].keep("scootlaunch-fresh")
+                }
+                d
+            }
+            _ => "a panel is not there"
+        }
+    }
+    std.mem.swap(mut f.app.panel.ui, mut r.app.panel.ui)
+    f.close()
+    why
+}
+
+priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno } {
+    try { blow(seed, steps, mut tale)? } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", No { why } => "it ended: ${why}", _ => ? }
+}
+
+priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, scootui.shell.Lost, No } {
+    let t = std.tape.fresh(seed)
+    let done: u64 = 0
+    while done < steps {
+        let plan = Plan.of(mut t, ["afterglow", "linen", ""][seed % 3])
+        let ends = scootkit.sys.pair()?
+        let r = rig(plan, scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)]), ends)?
+        tale.push("kind ${plan.kind}, look ${plan.look}, scale ${r.c.scale}, ${plan.count} in ${plan.rows} rows")
+        let why = ""
+        while why == "" && done < steps && r.app.end == .Not {
+            done += 1
+            tale.push(r.happen(mut t))
+            if t.pick(3) == 0 { continue }
+            let ms = [0u64, 1, 16, 16, 40, 100, 250, 400][t.pick(8)]
+            why = r.wait(mut t, ms)?
+            if done % 6 != 5 || why != "" || r.app.end != .Not { continue }
+            tale.push("at rest: typed ${std.text.from_utf8_lossy(r.app.panel.ui.line.view())}, ${r.app.panel.ui.list.chosen} of ${r.app.panel.ui.list.count}")
+            why = if !r.rest()? { "it does not come to rest" } else if r.app.end != .Not { "" } else { r.compare()? }
+            if r.c.wrong != "" { why = r.c.wrong.clone() }
+        }
+        if why == "" { why = r.leave(mut t)? }
+        r.close()
+        if why != "" { return why }
+    }
+    ""
+}
+
+test "whatever comes in whatever order, at rest every pixel is a fresh panel's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("storm") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let plays = scootui.pretend.plays([0u64, 4, 10, 21, 51, 81])
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("scootlaunch", seed)
+                    let why = storm(seed, plays.steps, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        std.r#test.fail_msg("STORM=${seed}: ${why}")
+                    }
+                }
+            }
+        }?
+    }
+}

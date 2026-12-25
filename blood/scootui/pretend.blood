@@ -93,6 +93,11 @@ pub struct Compositor {
     /// The surfaces under the pointer and with the keyboard.
     pub over: u32 = 0
     pub focus: u32 = 0
+    /// The modifiers held and locked.
+    held_keys: u32 = 0
+    locked_keys: u32 = 0
+    /// The key that is down; 0 is none.
+    down: u32 = 0
     serial: u32 = 1
     time: u32 = 1
     came: u32 = OUTPUTS
@@ -133,13 +138,13 @@ priv fn Compositor.offer(mut c: Compositor, number: u32, name: str, version: u32
     c.wire.end()
 }
 
-priv fn Compositor.say(mut c: Compositor, object: u32, opcode: u32, words: [u32]) {
+fn Compositor.say(mut c: Compositor, object: u32, opcode: u32, words: [u32]) {
     c.wire.begin(object, opcode)
     for w in words { c.wire.uint(w) }
     c.wire.end()
 }
 
-priv fn Compositor.fail(mut c: Compositor, why: str) { if c.wrong == "" { c.wrong = why.clone() } }
+fn Compositor.fail(mut c: Compositor, why: str) { if c.wrong == "" { c.wrong = why.clone() } }
 
 pub fn Compositor.flush(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } { c.wire.flush() catch { scootkit.wire.Lost { why } => c.fail(why) } }
 
@@ -176,6 +181,13 @@ pub fn Compositor.plug(mut c: Compositor, name: str, width: i64, height: i64) {
 pub fn Compositor.plug_in(mut c: Compositor, name: str, width: i64, height: i64) {
     c.plug(name, width, height)
     c.offer(c.came, "wl_output", 4)
+}
+
+/// One more output, by the first name that is free.
+pub fn Compositor.plug_more(mut c: Compositor) {
+    for (name, w, h) in [("one", 640i64, 480i64), ("two", 900, 600), ("three", 640, 480)] {
+        if !c.outputs.any({ o => o.name == name }) { return c.plug_in(name, w, h) }
+    }
 }
 
 /// Output `i` goes, and what is on it: told before the output or after it, as
@@ -215,7 +227,7 @@ pub fn Compositor.obey(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys 
     }
 }
 
-priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { std.os.Libc } {
+priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { std.os.Libc, scootkit.sys.Sys } {
     let w: [u32; 6] = [0; 6]
     for i: u64 in 0..6 { w[i] = c.wire.word(e, i) }
     let id = e.object
@@ -271,7 +283,7 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Surface => c.surface(id, e.opcode, w)
         .Seat => match e.opcode {
             0 => { c.made(w[0], .Pointer); c.pointer = w[0] }
-            1 => { c.made(w[0], .Keyboard); c.keyboard = w[0] }
+            1 => { c.made(w[0], .Keyboard); c.keyboard = w[0]; c.tell_keys(w[0]) }
             2 => c.made(w[0], .Touch)
             _ => c.freed(id)
         }
@@ -508,39 +520,42 @@ pub fn Compositor.wheel(mut c: Compositor, by: i64) {
     c.say(c.pointer, 5, [])
 }
 
-/// The keyboard goes to surface `id`; 0 is elsewhere.
-pub fn Compositor.focus_on(mut c: Compositor, id: u32) {
-    if c.keyboard == 0 || id == c.focus { return }
-    c.serial += 1
-    if c.focus != 0 { c.say(c.keyboard, 2, [c.serial, c.focus]) }
-    if id != 0 { c.say(c.keyboard, 1, [c.serial, id, 0]) }
-    c.focus = id
-}
-
-/// A key is struck, by the kernel's number.
-pub fn Compositor.key(mut c: Compositor, code: u32) {
-    if c.keyboard == 0 || c.focus == 0 { return }
-    for state in [1u32, 0] {
-        c.serial += 1
-        c.time += 8
-        c.say(c.keyboard, 3, [c.serial, c.time, code, state])
-    }
-}
-
 /// The user goes away, or comes back.
 pub fn Compositor.away(mut c: Compositor, on: bool) { if c.idle != 0 { c.say(c.idle, if on { 0 } else { 1 }, []) } }
 
-/// Which storms a test plays: these few, each of which found a bug once, or with
-/// STORM=N that one alone, with STORM=N-M all from the one to the other.
-pub fn seeds(few: [u64]) -> Vec<u64> needs { std.sys.Env } {
+/// How surface `name` of an app that lived through a storm is unlike a fresh one's;
+/// "" if it is not.
+pub fn differ(name: str, a: Face, b: Face) -> str {
+    if a.wish != b.wish { return "${name} wants to be ${a.wish}, a fresh one ${b.wish}" }
+    if a.width != b.width || a.height != b.height { return "${name} is ${a.width} by ${a.height}, a fresh one ${b.width} by ${b.height}" }
+    if same(a.picture, b.picture) { return "" }
+    let (n, first): (u64, Option<u64>) = (0, .None)
+    for i in 0..a.picture.len() / 4 {
+        if std.bytes.load_u32_le(a.picture, i * 4) == std.bytes.load_u32_le(b.picture, i * 4) { continue }
+        n += 1
+        if first is .None { first = .Some(i) }
+    }
+    let at = (first ?? 0).to_i64()
+    "${name} has ${n} other pixels, the first at ${at % a.width}, ${at / a.width} of ${a.width} by ${a.height}"
+}
+
+/// Which storms a test plays, and how many things happen in each.
+pub struct Plays { pub seeds: Vec<u64>, pub steps: u64 }
+
+/// These few of `short` steps, each chosen for a bug that it finds; no others, so
+/// that a test fails for what was changed and nothing else. The nightly plays those
+/// that nobody has seen. With STORM=N that one alone, with STORM=N-M all from the one to the
+/// other, both of 60 steps, or of STORM_STEPS: they begin as the short ones do.
+pub fn plays(few: [u64], short: u64 = 12) -> Plays needs { std.sys.Env } {
     let said = std.sys.Env.var("STORM") ?? ""
-    if said == "" { return few.to_vec() }
+    let p = Plays { seeds: few.to_vec(), steps: std.text.parse_u64(std.sys.Env.var("STORM_STEPS") ?? "") ?? (if said == "" { short } else { 60 }) }
+    if said == "" { return p }
+    p.seeds.clear()
     let ends = said.split("-")
     let from = std.text.parse_u64(ends[0]) ?? 0
     let to = if ends.len() < 2 { from } else { std.text.parse_u64(ends[1]) ?? from }
-    let all: Vec<u64> = []
-    for seed in from..std.num.max(to, from) + 1 { all.push(seed) }
-    all
+    for seed in from..std.num.max(to, from) + 1 { p.seeds.push(seed) }
+    p
 }
 
 /// Names the storm that begins: a crash says nothing itself. Only a test that

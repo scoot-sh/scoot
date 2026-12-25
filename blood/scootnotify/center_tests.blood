@@ -354,3 +354,18 @@ test "the gap closes once what left it is half gone, and few ghosts are kept" {
         assert g.ghosts.len() == 8
     }
 }
+
+test "the mark of a cross that sticks out of its row is marked with it" {
+    provide { Zone.Utc } {
+        let d = Drawer.new()
+        d.lay(laid([entry_of(1, "a")], mut d.order, [], Fit {}))
+        d.panel.window = Rect { x: 0, y: 100, w: 200, h: 200 }
+        d.scroll = 30
+        let row = Rect { x: 10, y: 20, w: 100, h: 16 }
+        let n = d.panel.rows.len() - 1
+        d.panel.rows[n].rect = row
+        d.panel.rows[n].targets = [(.Entry(1), row), (.Dismiss(1), Rect { x: 90, y: 16, w: 24, h: 24 })]
+        assert d.marks(.Dismiss(1)) == Rect { x: 10, y: 86, w: 104, h: 24 }
+        assert d.marks(.Entry(1)) == Rect { x: 10, y: 90, w: 100, h: 16 }
+    }
+}
