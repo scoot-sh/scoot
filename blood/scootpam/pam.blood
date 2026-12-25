@@ -40,12 +40,12 @@ pub enum Answer {
     No { wrong: bool, why: str }
 }
 
-/// Asks `service` whether `secret` is the password of `login`. What modules say
+/// Asks `service` whether `password` is the password of `login`. What modules say
 /// meanwhile goes to `socket` as notes. Blocks for as long as PAM does.
-pub fn check(service: str, login: str, secret: [u8], socket: i32) -> Answer needs { std.os.Libc, scootkit.sys.Sys, Pam, Memory } {
+pub fn check(service: str, login: str, password: [u8], socket: i32) -> Answer needs { std.os.Libc, scootkit.sys.Sys, Pam, Memory } {
     // What the conversation is told: where the password lies, and the socket.
     // C would take what is before a zero for all of it: then there is none.
-    let talk: [u64; 3] = [if holds_zero(secret) { 0 } else { scootkit.sys.address_of(secret) }, secret.len(), socket.to_u64()]
+    let talk: [u64; 3] = [if holds_zero(password) { 0 } else { scootkit.sys.address_of(password) }, password.len(), socket.to_u64()]
     // Blood leaves out what only C calls, so call it: with nothing to answer.
     let _: i32 = converse(0, .None, .None, .None)
     let conv: [u64; 2] = [Pam.converse().raw(), Pam.address(talk, talk, size(0)).raw()]
@@ -73,7 +73,7 @@ pub fn check(service: str, login: str, secret: [u8], socket: i32) -> Answer need
     // The password is spent: nothing from here on gets it.
     talk[0] = 0
     let refreshed = Pam.credentials(pam, 0x10)
-    if refreshed != 0 { std.os.write_stderr(std.bytes.of_str("scootlock: refreshing credentials failed (${scootlock.words.message(std.bytes.of_str(reason(pam, refreshed)))}); unlocking anyway, the password was accepted\n")) }
+    if refreshed != 0 { std.os.write_stderr(std.bytes.of_str("scootlock: refreshing credentials failed (${secret.words.message(std.bytes.of_str(reason(pam, refreshed)))}); unlocking anyway, the password was accepted\n")) }
     let _ = Pam.end(pam, 0)
     .Yes
 }
@@ -151,11 +151,11 @@ priv fn answer(message: u64, told: [u64], reply: u64) -> i32 needs { Memory, sco
         }
         // Shown while typed: not the password, and there is no one to ask.
         2 => {
-            scootlock.judge.tell(socket, 'I', b"A PAM module asked for something scootlock cannot answer")
+            secret.judge.tell(socket, 'I', b"A PAM module asked for something scootlock cannot answer")
             CONV_ERR
         }
         3 | 4 => {
-            if asked[1] != 0 { scootlock.judge.tell(socket, 'I', read(asked[1])) }
+            if asked[1] != 0 { secret.judge.tell(socket, 'I', read(asked[1])) }
             0
         }
         _ => CONV_ERR
@@ -175,11 +175,11 @@ priv fn discard(answers: u64, count: u64) needs { Memory } {
 }
 
 /// Answers the locker's questions until it goes away.
-pub fn serve(service: str) -> u8 needs { std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages, Pam, Memory } {
-    let person = try { scootlock.system.Person.find()? } catch { scootlock.system.Nobody { .. } => return 1 }
-    let judge = scootlock.judge.Judge.new()
+pub fn serve(service: str) -> u8 needs { std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages, Pam, Memory } {
+    let person = try { secret.person.Person.find()? } catch { secret.person.Nobody { .. } => return 1 }
+    let judge = secret.judge.Judge.new()
     while judge.next() {
-        match check(service, person.login, judge.password(), scootlock.judge.SOCKET) {
+        match check(service, person.login, judge.password(), secret.judge.SOCKET) {
             .Yes => judge.accept()
             .No { wrong, why } => judge.refuse(wrong, std.bytes.of_str(why))
         }

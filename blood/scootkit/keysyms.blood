@@ -1,5 +1,5 @@
 /// The keysyms apps act on, by their X11 numbers.
-namespace scootui.keysyms
+namespace scootkit.keysyms
 
 pub const RETURN: u32 = 0xff0d
 pub const KP_ENTER: u32 = 0xff8d

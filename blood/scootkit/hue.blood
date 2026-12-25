@@ -106,18 +106,18 @@ priv fn accent(hue: f64, ground: scootkit.tile.Color, ink: scootkit.tile.Color) 
     first ?? ink
 }
 
-/// The color in sRGB, its chroma lowered until it fits.
-priv fn oklch(l: f64, chroma: f64, hue: f64) -> scootkit.tile.Color {
+/// A color by lightness, chroma and hue, its chroma cut to what a screen has.
+pub fn oklch(l: f64, chroma: f64, hue: f64) -> scootkit.tile.Color {
     let turn = hue * 3.141592653589793 / 180.0
     let (a, b) = (turn.cos(), turn.sin())
-    let rgb = linear(l, chroma * a, chroma * b)
+    let rgb = common.color.linear(l, chroma * a, chroma * b)
     if !fits(rgb) {
         let (lo, hi): (f64, f64) = (0.0, chroma)
         for _ in 0..24 {
             let mid = (lo + hi) / 2.0
-            if fits(linear(l, mid * a, mid * b)) { lo = mid } else { hi = mid }
+            if fits(common.color.linear(l, mid * a, mid * b)) { lo = mid } else { hi = mid }
         }
-        rgb = linear(l, lo * a, lo * b)
+        rgb = common.color.linear(l, lo * a, lo * b)
     }
     scootkit.tile.Color { r: encoded(rgb[0]), g: encoded(rgb[1]), b: encoded(rgb[2]) }
 }
@@ -125,18 +125,6 @@ priv fn oklch(l: f64, chroma: f64, hue: f64) -> scootkit.tile.Color {
 priv fn fits(rgb: [f64; 3]) -> bool {
     for v in rgb { if v < -0.0001 || v > 1.0001 { return false } }
     true
-}
-
-priv fn linear(l: f64, a: f64, b: f64) -> [f64; 3] {
-    let x = l + 0.3963377774 * a + 0.2158037573 * b
-    let y = l - 0.1055613458 * a - 0.0638541728 * b
-    let z = l - 0.0894841775 * a - 1.291485548 * b
-    let (x3, y3, z3) = (x * x * x, y * y * y, z * z * z)
-    [
-        4.0767416621 * x3 - 3.3077115913 * y3 + 0.2309699292 * z3,
-        -1.2684380046 * x3 + 2.6097574011 * y3 - 0.3413193965 * z3,
-        -0.0041960863 * x3 - 0.7034186147 * y3 + 1.707614701 * z3,
-    ]
 }
 
 priv fn encoded(v: f64) -> u8 {

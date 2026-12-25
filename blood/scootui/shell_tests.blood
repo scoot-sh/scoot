@@ -404,3 +404,58 @@ test "a warm frame allocates nothing" {
         }
     }
 }
+
+test "a cover shows its ground and both its parts, over sizes and cards that change" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+        c.wire.keep()
+        for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+        c.say(3, 0, [0])
+        c.flush()
+        let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        sh.lock()
+        let kit = scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?, "ada", "Ada")
+        let clock = scootui.draw.clock.Clock.new()
+        let card = scootui.draw.card.Card { name: "Ada", state: .Idle, mask: secret.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: true }
+        let surface = sh.cover(sh.outputs[0].id)
+        let cover = scootui.cover.Cover.new(mut sh, sh.outputs[0].id, surface)
+        let strip: Vec<u8> = []
+        let sizes = [(1000i64, 700i64), (500, 800)]
+        for step: u64 in 0..24 {
+            sh.flush()?
+            c.obey()
+            if c.wrong != "" { std.r#test.fail_msg(c.wrong) }
+            if step % 12 == 2 { c.configure(0, sizes[step / 12].0, sizes[step / 12].1) }
+            for k in 0..c.held.len() { if c.held[k].busy { c.release(k) } }
+            for n: u64 in 0..3 { c.frame(n, true) }
+            c.flush()
+            sh.read()?
+            while sh.next()? is .Some(what) {
+                if what is .Sized(id) { if sh.size(id) is .Some(s) { cover.lay(mut sh, scootui.draw.screen.Screen.fit(s.width, s.height, 1, mut kit, .None), 1) } }
+            }
+            if step % 12 > 5 && step % 12 < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
+            let _ = cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
+            if cover.whole { cover.ground(mut sh, .None, mut strip)? }
+            if step % 12 != 11 { continue }
+            sh.flush()?
+            c.obey()
+            let .Some(screen) = cover.screen else { assert false; return }
+            let (w, h) = sizes[step / 12]
+            let ground: Vec<u8> = []
+            screen.strip(.None, 0, h, mut ground)
+            assert c.surfaces[0].width == w && c.surfaces[0].height == h && c.surfaces[0].picture.view_of().eq(ground)
+            for p: u64 in 0..2 { if !screen.bands[p].rect.is_empty() { assert c.surfaces[p + 1].picture.view_of().eq(screen.bands[p].layer.pixels) } }
+            assert !cover.whole && !cover.owes.card && !cover.owes.clock
+        }
+        cover.close(mut sh)
+        sh.unlock()
+        sh.flush()?
+        c.obey()
+        c.flush()
+        assert c.held.len() == 0 && c.wrong == ""
+    }
+}

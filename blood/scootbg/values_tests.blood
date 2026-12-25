@@ -28,7 +28,7 @@ test "a pace is whole minutes, up to a week" {
 test "every name reads back" {
     for m in MODES { assert read_mode(m.name()) == .Some(m) }
     for f in FILTERS { assert read_filter(f.name()) == .Some(f) }
-    assert read_mode("Fill") == .None && read_filter("lanczos") == .None && read_kind("slide") == .None && read_easing("ease") == .None
+    assert read_mode("Fill") == .None && read_filter("lanczos") == .None && read_kind("slide") == .None && scootkit.ease.fade_curve("ease") == .None
 }
 
 test "a profile's name can be a file's" {

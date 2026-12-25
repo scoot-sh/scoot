@@ -7,16 +7,8 @@ namespace greet
 enum Source { Wire, Greetd, Clock, Repeat, Rules, Paint, Alive, Bus(dbus.Part), Errand, Ears(dbus.Part) }
 
 /// One output's window and the two parts of it that change.
-struct Cover {
-    output: u32
-    surface: u32
-    parts: [u32; 2]
-    screen: Option<scootui.draw.screen.Screen> = .None
-    /// The ground is to be drawn anew.
-    whole: bool = false
-    owes: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
-    /// Painted, but not shown yet.
-    unshown: [scootui.draw.geom.Rect; 2] = [scootui.draw.geom.NONE; 2]
+struct View {
+    on: scootui.cover.Cover
     /// Something of it was seen.
     seen: bool = false
 }
@@ -28,7 +20,7 @@ struct Greeter {
     turn: scootkit.turn.Turn<Source>
     flow: Flow
     controls: Controls = Controls {}
-    covers: Vec<Cover> = []
+    covers: Vec<View> = []
     /// The output the keyboard is on; 0 is none.
     focus: u32 = 0
     path: str
@@ -72,7 +64,7 @@ struct Wall {
 
 fn warn(text: str) needs { std.os.Libc, std.sys.Env, std.sys.Fs } { say(.Warning, text) }
 
-pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.line.Pages, scootui.keyboard.Xkb, dbus.sys.Sys } fails { Useless } {
+pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Kernel, secret.line.Pages, scootui.keyboard.Xkb, dbus.sys.Sys } fails { Useless } {
     let alive = supervisor_line()
     if !stay_with_parent() { return FAILED }
     // For the supervisor's tests: a screen that never comes.
@@ -85,7 +77,7 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     let notes: Vec<str> = []
     let said: Vec<str> = []
     let (settings, look) = dressed(config, mut notes)
-    let (hidden, weak) = scootui.line.Line.secret()
+    let (hidden, weak) = secret.line.Line.secret()
     let answer = Answer.new()
     defer answer.close()
     if weak != "" || !(answer.locked && answer.undumped && answer.unforked) { warn("a typed password is not fully protected in memory; going on") }
@@ -105,7 +97,7 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     let (powers, trim) = (Powers.new(settings), Trim.of(roster))
     let g = Greeter {
         powers, trim, reader: Reader { command: settings.reader.clone(), starts: settings.reader_starts }, settings, roster, shell, turn: scootkit.turn.Turn.new(), flow, path, alive,
-        card: scootui.draw.card.Card { name: "", state: .Idle, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: look.motion == .Still },
+        card: scootui.draw.card.Card { name: "", state: .Idle, mask: secret.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: look.motion == .Still },
         kit: scootui.draw.screen.Kit.new(look, scootui.draw.text.Text.none(), "", ""),
         clock: scootui.draw.clock.Clock.new(),
         cycle: scootui.draw.clock.Cycle.of(locale),
@@ -200,7 +192,7 @@ priv fn Greeter.font_trouble(mut g: Greeter, note: str) needs { std.os.Libc, std
 priv fn Greeter.read_clock(mut g: Greeter) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read()
     scootkit.sys.arm(g.clock_timer, next) ?? ()
-    if g.clock.set(local, g.cycle) { for v in mut g.covers { v.owes.clock = true } }
+    if g.clock.set(local, g.cycle) { for v in mut g.covers { v.on.owes.clock = true } }
 }
 
 /// Now, in the milliseconds of `Flow` and `Controls`.
@@ -210,11 +202,11 @@ const MILLI: u64 = 1_000_000
 
 priv fn Greeter.cover(mut g: Greeter, output: u32) {
     let surface = g.shell.toplevel(output, "scootgreet")
-    g.covers.push(Cover { output, surface, parts: [g.shell.part(surface), g.shell.part(surface)] })
+    g.covers.push(View { on: scootui.cover.Cover.new(mut g.shell, output, surface) })
 }
 
 /// The card is to be painted again, wherever it is.
-fn Greeter.recard(mut g: Greeter) { for v in mut g.covers { v.owes.card = true } }
+fn Greeter.recard(mut g: Greeter) { for v in mut g.covers { v.on.owes.card = true } }
 
 priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
@@ -288,31 +280,30 @@ priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answe
     // Each key goes by what it was typed into.
     g.hand_on(g.flow.field() == .Hidden)
     match news {
-        .Output(id) => if g.covers.find_index(|v| v.output == id) is .None { g.cover(id) } else { g.recard() }
+        .Output(id) => if g.covers.find_index(|v| v.on.output == id) is .None { g.cover(id) } else { g.recard() }
         .OutputGone(id) => {
-            if g.covers.find_index(|v| v.output == id) is .Some(i) {
-                if g.trim.parent == g.covers[i].surface { g.untrim() }
-                for part in g.covers[i].parts { g.shell.close(part) }
-                g.shell.close(g.covers[i].surface)
+            if g.covers.find_index(|v| v.on.output == id) is .Some(i) {
+                if g.trim.parent == g.covers[i].on.surface { g.untrim() }
+                g.covers[i].on.close(mut g.shell)
                 let _ = g.covers.try_remove(i)
             }
             if g.focus == id { g.focus = 0 }
             g.recard()
         }
         .Sized(id) => {
-            for v in mut g.covers { if v.surface == id { v.screen = .None } }
+            for v in mut g.covers { if v.on.surface == id { v.on.screen = .None } }
             g.recard()
         }
-        .Shown(id) => for i in 0..g.covers.len() { if g.covers[i].surface == id {
+        .Shown(id) => for i in 0..g.covers.len() { if g.covers[i].on.surface == id {
             g.covers[i].seen = true
             if g.beat == 0 { g.sign() }
             g.powers.begin()
             g.hears.begin()
             g.reader.begin()
         } }
-        .Focus(id) => if g.covers.find_index(|v| v.surface == id) is .Some(i) {
-            if g.focus != g.covers[i].output {
-                g.focus = g.covers[i].output
+        .Focus(id) => if g.covers.find_index(|v| v.on.surface == id) is .Some(i) {
+            if g.focus != g.covers[i].on.output {
+                g.focus = g.covers[i].on.output
                 g.recard()
             }
         }
@@ -431,8 +422,8 @@ priv fn Greeter.key(mut g: Greeter, keysym: u32, held: bool, now: u64) needs { s
     let key = key_of(keysym, ctrl, typed, g.controls.open == .People)
     let on_field = g.controls.at == .Field
     if !on_field && !clears {
-        let edits = keysym == scootui.keysyms.BACKSPACE || keysym == scootui.keysyms.DELETE
-        let moves = g.flow.is_open() && (keysym == scootui.keysyms.LEFT || keysym == scootui.keysyms.RIGHT)
+        let edits = keysym == scootkit.keysyms.BACKSPACE || keysym == scootkit.keysyms.DELETE
+        let moves = g.flow.is_open() && (keysym == scootkit.keysyms.LEFT || keysym == scootkit.keysyms.RIGHT)
         // A Shift or a shortcut is nothing to go to the field for.
         if key == .Text && !(edits || moves || !ctrl && prints(typed)) { return }
     }
@@ -455,13 +446,13 @@ priv fn prints(typed: [u8]) -> bool { typed.len() > 0 && typed[0] >= 0x20 && typ
 
 priv fn key_of(keysym: u32, ctrl: bool, typed: [u8], letters: bool) -> Key {
     match keysym {
-        scootui.keysyms.RETURN | scootui.keysyms.KP_ENTER => .Enter
-        scootui.keysyms.ESCAPE => .Escape
-        scootui.keysyms.TAB => .Tab
-        scootui.keysyms.LEFT_TAB => .BackTab
-        scootui.keysyms.UP => .Up
-        scootui.keysyms.DOWN => .Down
-        scootui.keysyms.HOME | scootui.keysyms.END | scootui.keysyms.PAGE_UP | scootui.keysyms.PAGE_DOWN => .Page
+        scootkit.keysyms.RETURN | scootkit.keysyms.KP_ENTER => .Enter
+        scootkit.keysyms.ESCAPE => .Escape
+        scootkit.keysyms.TAB => .Tab
+        scootkit.keysyms.LEFT_TAB => .BackTab
+        scootkit.keysyms.UP => .Up
+        scootkit.keysyms.DOWN => .Down
+        scootkit.keysyms.HOME | scootkit.keysyms.END | scootkit.keysyms.PAGE_UP | scootkit.keysyms.PAGE_DOWN => .Page
         ' ' | 0xff80 if !ctrl => .Space
         _ => {
             let at: u64 = 0

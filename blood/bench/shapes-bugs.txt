@@ -39,3 +39,11 @@ scoot/tokens.blood	t.good[i].ended = true\n    .Some	.Some
 scoot/clip_requests.blood	.SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)\n        .Destroy => w.drop_device(c, id)\n    }\n}\n\nfn World.wlr_control_offer	.SetPrimarySelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)\n        .Destroy => w.drop_device(c, id)\n    }\n}\n\nfn World.wlr_control_offer
 scoot/touchpad.blood	w.get_pad(c, new, v, .Swipe)	w.get_pad(c, new, v, .Pinch)
 scoot/surface.blood	if s != NONE { w.clients[c].surfaces[s].fraction = 0 }	
+scootui/cover.blood	            if holds.card { c.owes.card = false }\n	
+scootui/cover.blood	((r.y * across + r.x) * 4).to_u64()	(r.y * across * 4).to_u64()
+scootui/cover.blood	    c.whole = true\n	
+scoot-common/words.blood	hour < 24 && minute < 60	hour <= 24 && minute < 60
+scoot-common/words.blood	if candidates[i] == input { continue }	
+scoot-common/curve.blood	let high = std.num.min(low + 1, 64)	let high = std.num.min(low + 2, 64)
+scootkit/words.blood	 || c >= 0x2028 && c <= 0x202e	
+scoot-secret/words.blood	|| c >= 0x202a && c <= 0x202e	

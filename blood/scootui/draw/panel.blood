@@ -128,7 +128,7 @@ priv fn behind(mut on: scootui.draw.layer.Layer, text: scootui.draw.text.Text, b
 
 /// The field with what is typed in it, and the ring that says so; `hint`
 /// while that is nothing.
-pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, line: scootui.line.Line, hint: [u8], s: Skin) {
+pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, line: secret.line.Line, hint: [u8], s: Skin) {
     let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
     let x = b.room().x
     if line.is_empty() { words(mut on, mut text, b, hint, s.dim, s.weight) } else if line.mask().all {
@@ -143,7 +143,7 @@ pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text,
 }
 
 /// The field with a password in it, of which only the length is shown.
-pub fn secret(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, m: scootui.line.Mask, s: Skin) {
+pub fn secret(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, m: secret.line.Mask, s: Skin) {
     let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
     let (x, step) = (b.room().x, text.advance('*', run))
     if m.all { behind(mut on, text, b, x, (m.chars.to_f32() * step).ceil().to_i64(), s.accent) }

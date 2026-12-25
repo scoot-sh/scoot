@@ -10,7 +10,7 @@ const EVEN: Size = Size { w: 98, h: 48 }
 priv fn xrgb(size: Size) -> Vec<u8> { made_up(size) }
 
 test "a way in starts with the old, ends with the new, and never goes back" {
-    for e in [Easing.Linear, .EaseIn, .EaseOut, .EaseInOut] {
+    for e in [scootkit.ease.Curve.Linear, .EaseIn, .EaseOut, .EaseInOut] {
         assert e.at(0.0) == 0.0 && e.at(1.0) == 1.0 && e.at(-1.0) == 0.0 && e.at(7.0) == 1.0
         for i in 0..100 { assert e.at(i.to_f64() / 100.0) <= e.at((i + 1).to_f64() / 100.0) }
     }
