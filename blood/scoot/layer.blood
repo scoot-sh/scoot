@@ -82,13 +82,11 @@ pub fn World.layer_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwlr_
     }
 }
 
-priv fn is_early_layer(x: Surface) -> bool { x.pending.brings() != NONE && x.acked is .None }
-
 /// Fails the client when its layer surface cannot take this commit.
 pub fn World.layer_allows(mut w: World, c: u32, s: u32) {
     let .Some(i) = w.layer_of(c, s) else { return }
     let (id, next) = (w.layers[i].object, w.layers[i].next)
-    if next.size.w == 0 && next.anchor & 12 != 12 || next.size.h == 0 && next.anchor & 3 != 3 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SIZE, "no size, and not anchored to both edges") } else if next.edge != 0 && next.anchor & next.edge == 0 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_EXCLUSIVE_EDGE, "not anchored to its exclusive edge") } else if is_early_layer(w.clients[c].surfaces[s]) { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SURFACE_STATE, "a buffer before the first configure was acknowledged") }
+    if next.size.w == 0 && next.anchor & 12 != 12 || next.size.h == 0 && next.anchor & 3 != 3 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SIZE, "no size, and not anchored to both edges") } else if next.edge != 0 && next.anchor & next.edge == 0 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_EXCLUSIVE_EDGE, "not anchored to its exclusive edge") } else if w.is_early(c, s) { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_SURFACE_STATE, "a buffer before the first configure was acknowledged") }
 }
 
 pub fn World.layer_commit(mut w: World, c: u32, s: u32) {
