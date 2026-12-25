@@ -4,10 +4,10 @@ functions that a program runs at its start and in its common actions, in the ord
 their first call. The linker lays them side by side (nix/blood-apps.nix), so a program
 that rests has less of itself in memory: the kernel maps 64 KB around every page touched.
 
-SYMBOLS_DIR holds the programs built with "blood build --release --symbols" and, as
-lock-check, bench/lock-check. The actions are those of speed.py, the switcher and text
-login of memory-parts.py, and the login screen of greet-scenes.sh; FONT and LOOKS as
-there. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of the
+SYMBOLS_DIR holds the programs built with "blood build --release --symbols", and as
+scootlock-check a checker that asks no real PAM. The actions are those of speed.py, the
+switcher and text login of memory-parts.py, and the login screen of greet-scenes.sh; FONT
+and LOOKS as there. Needs cc, on 64-bit ARM; on x86 nearly all names are the same (124 of the
 portal's 134). Run it under "unshare -rm": the login and the lock hide their memory from
 their own user, and greet-scenes.sh hides the system's bus. A name that is gone is passed
 over; each such function may cost 64 KB again."""
@@ -39,7 +39,6 @@ try:
         try: list(parts[scene](w, top))
         finally: w.close()
     def screen(name): subprocess.run(["bash", HERE + "/greet-scenes.sh", top + "/" + name, top + "/greet", "cost"], check=True)
-    def locked(name): speed["OTHER"]["blood"] = {"scootlock": name}; speed["lock"]("blood")
     def client():
         speed["DIRS"]["rust"] = top
         try: speed["control"]("rust")
@@ -52,17 +51,16 @@ try:
         "scootlaunch": [lambda: speed["launcher"]("blood"), lambda: quiet("switcher", True), lambda: speed["gallery"]("blood")],
         "scootnotify": [lambda: speed["notify"]("blood")],
         "scootgreet": [lambda: quiet("login", False), lambda: screen("scootgreet")],
-        # With a pretended PAM: no password of this machine is asked for.
-        "scootlock": [lambda: locked("lock-check")],
+        "scootlock": [lambda: speed["lock"]("blood")],
         "scoot-globalshortcuts-portal": [lambda: speed["portal"]("blood")],
     }
     os.makedirs(OUT, exist_ok=True)
     for name in wanted or DOES:
-        file = "lock-check" if name == "scootlock" else name; names = wrap(file)
+        names = wrap(name)
         # The looks popup starts scootbg by its name.
         if name == "scootlaunch" and not os.path.exists(top + "/scootbg"): os.symlink(RUST + "/scootbg", top + "/scootbg")
         for do in DOES[name]: do()
-        ran = list(dict.fromkeys(int(l, 16) for l in open(top + "/" + file + ".ran")))
+        ran = list(dict.fromkeys(int(l, 16) for l in open(top + "/" + name + ".ran")))
         lines = [n for at in ran for n in names[at] if not re.match(r"(_start|_init|_fini|call_weak_fn|frame_dummy|(de)?register_tm_clones|__do_global_dtors_aux)$", n)]
         open(OUT + "/" + name + ".txt", "w").write("\n".join(lines) + "\n")
         print("%s: %d of %d functions" % (name, len(ran), len(names)), flush=True)
