@@ -75,6 +75,8 @@ pub struct Exec {
     pub name: str = ""
     /// What it last said.
     pub shown: scootbar.view.View = scootbar.view.View {}
+    /// Somebody else said it, to a module of this kind.
+    pub told: Option<scootbar.custom.Kind> = .None
     priv fresh: scootbar.view.View = scootbar.view.View {}
     priv command: Vec<str> = []
     priv json: bool = false

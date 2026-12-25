@@ -58,6 +58,8 @@ def tried(scoot, kind, program, form):
         p = start(program, *words, "--font", FONT, WAYLAND_DISPLAY="wayland-1")
         time.sleep(2)
         if p.poll() is not None: sys.exit("%s ended: %s" % (program, open(top + "/said").read()[-600:]))
+        # A locker that never locked sleeps well.
+        if kind == "lock" and "true" not in subprocess.run([scoot, "msg", "locked"], env=env, capture_output=True, text=True).stdout: sys.exit("%s: not locked, so it proves nothing" % program)
         return at_rest(p.pid, 5)
     finally:
         for k in reversed(kids): k.kill(); k.wait()

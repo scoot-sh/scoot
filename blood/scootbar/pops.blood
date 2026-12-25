@@ -69,6 +69,7 @@ priv fn Shown.row(s: Shown, t: Shown, i: u64) -> bool {
 @derive(Copy)
 struct Buffer {
     id: u32 = 0
+    pool: u32 = 0
     /// Its pixels, to write to.
     file: i32 = -1
     busy: bool = false
@@ -272,8 +273,8 @@ pub fn Pops.close(mut p: Pops, mut l: scootbar.link.Link, kind: Kind) needs { sc
     if p.all.len() > 0 { return }
     p.all = []
     p.spare = scootbar.sheet.Sheet {}
-    p.areas = []
-    p.brush = scootbar.sheet_paint.Brush.new()
+    // Next to nothing, and the next one needs them again.
+    std.mem.swap(mut p.areas, mut x.clicks)
 }
 
 /// Lets its buffers go.
@@ -281,6 +282,7 @@ priv fn Pop.forget(mut x: Pop, mut l: scootbar.link.Link) needs { scootkit.sys.S
     for b in mut x.buffers {
         if b.id != 0 {
             l.drop(b.id, 0)
+            l.drop(b.pool, 1)
             scootkit.sys.close(b.file)
         }
         b = Buffer {}
@@ -456,9 +458,9 @@ priv fn Pop.draw(mut x: Pop, mut brush: scootbar.sheet_paint.Brush, mut areas: V
     let slot: u64 = if !x.buffers[0].busy { 0 } else if !x.buffers[1].busy { 1 } else { return true }
     let c = x.canvas
     if x.buffers[slot].id == 0 {
-        let (id, file) = l.paper(.Pop(.Buffer), x.num, c.width, c.height, if x.clear() { 0 } else { 1 })?
+        let (id, pool, file) = l.paper(.Pop(.Buffer), x.num, c.width, c.height, if x.clear() { 0 } else { 1 })?
         if id == 0 { return false }
-        x.buffers[slot] = Buffer { id, file }
+        x.buffers[slot] = Buffer { id, pool, file }
     }
     let b = x.buffers[slot]
     let drawn = true

@@ -7,7 +7,9 @@ against itself is the control. SCOOT, SCOOTBG and LOOKS name the compositor, the
 wallpaper daemon and the folder of shipped looks; KEEP a folder for pictures
 that differ."""
 import json, os, re, shutil, socket, subprocess, sys, tempfile, time, signal
+from verdict import judge, there
 rust, blood, only = sys.argv[1], sys.argv[2], sys.argv[3:]
+there(rust, blood)
 H = os.path.expanduser
 S = H(os.environ.get("SCOOT", "~/bar-rust-target/release/scoot")); BG = H(os.environ.get("SCOOTBG", "~/bar-rust-target/release/scootbg")); SHIPPED = H(os.environ.get("LOOKS", "~/bar-rust/looks"))
 KEEP = os.environ.get("KEEP"); SCALES = os.environ.get("SCALES", "1 1.5").split(); SIZE = os.environ.get("SIZE", "1280x800").split("x")
@@ -69,10 +71,13 @@ def ask(line):
         s.close(); return got.decode()
     except OSError: return ""
 def settled(p, end=12):
-    end = time.time() + end; got = ""
+    end = time.time() + end; mute = time.time() + 3; got = ""
     while time.time() < end and p.poll() is None:
         got = ask("state")
         if '"previewing":false' in got and '"thumbs_pending":0' in got and '"thumbs_drawn":true' in got: return got
+        # One that never says a word is not waited for.
+        if got: mute = end
+        if time.time() > mute: break
         time.sleep(.05)
     return got
 def mine(): return subprocess.run([BG, "kill"], env={**base, "WAYLAND_DISPLAY": display}, capture_output=True)
@@ -124,7 +129,7 @@ def differs(a, b):
     off = [i for i in range(0, len(a)) if a[i] != b[i]]
     xs = [i // 3 % W for i in off]; ys = [i // 3 // W for i in off]
     return "%d values by up to %d in %d..%d x %d..%d" % (len(off), max(abs(a[i] - b[i]) for i in off), min(xs), max(xs), min(ys), max(ys))
-bad = {"again": 0, "blood": 0}; n = shots = 0; W = int(SIZE[0]); SLOW = float(os.environ.get("SLOW", "3.2"))
+bad = {"again": [], "blood": []}; n = shots = 0; kinds = set(); W = int(SIZE[0]); SLOW = float(os.environ.get("SLOW", "3.2"))
 try:
     while not os.path.exists(sock): time.sleep(.05)
     time.sleep(.5); display = [f for f in os.listdir(top + "/run") if re.match(r"wayland-\d+$", f)][0]
@@ -133,7 +138,7 @@ try:
     for scale in SCALES:
         msg("output-scale", "1", scale); time.sleep(.4)
         for c in C:
-            n += 1; a = run("rust", rust, c); shots += len(a["pics"])
+            n += 1; a = run("rust", rust, c); shots += len(a["pics"]); kinds.update(map(hash, a["pics"]))
             if os.environ.get("TELL"): print(c[0], json.dumps({k: v for k, v in a.items() if k != "pics"}, indent=1)[:6000])
             for who, prog in (("again", rust), ("blood", blood)):
                 if who == "again" and os.environ.get("ONCE"): continue
@@ -153,7 +158,8 @@ try:
                             if l != r: j = next((j for j in range(min(len(l), len(r))) if l[j] != r[j]), min(len(l), len(r))) if isinstance(l, str) and isinstance(r, str) else 0; told.append("said %d: %r not %r" % (i, r[max(0, j - 60):j + 60], l[max(0, j - 60):j + 60]))
                         if len(a[k]) != len(x[k]): told.append("said %d not %d" % (len(x[k]), len(a[k])))
                     else: told.append("%s: %r not %r" % (k, x[k], a[k]))
-                if told: bad[who] += 1; print("%s %s at %s\n    %s" % (who, c[0], scale, "\n    ".join(t[:700] for t in told)), flush=True)
+                if told: bad[who].append(c[0] + " at " + scale); print("%s %s at %s\n    %s" % (who, c[0], scale, "\n    ".join(t[:700] for t in told)), flush=True)
 finally:
     mine(); scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
-print("%d cases with %d pictures; Rust against itself differs in %d, Blood in %d" % (n, shots, bad["again"], bad["blood"]))
+print("%d cases with %d pictures; Rust against itself differs in %d, Blood in %d" % (n, shots, len(bad["again"]), len(bad["blood"])))
+sys.exit(judge(n, bad["again"], bad["blood"], len(kinds) > 1))

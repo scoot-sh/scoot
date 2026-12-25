@@ -13,6 +13,8 @@ pub struct Pointer {
     /// The surface it is on, and where, in surface pixels.
     pub over: u32 = 0
     pub at: i64 = 0
+    /// How far below the surface's top: while a button is held it may be off the bar.
+    pub row: i64 = 0
     /// A hand moved it there. A bar that came to a pointer at rest is not
     /// pointed at: it lights nothing and tells no tip, but it can be clicked.
     pub moved: bool = false
@@ -30,9 +32,10 @@ pub struct Pointer {
 pub fn Pointer.new() -> Pointer { Pointer {} }
 
 /// It came onto `surface`, or left all of them: 0.
-pub fn Pointer.enter(mut p: Pointer, surface: u32, at: i64) {
+pub fn Pointer.enter(mut p: Pointer, surface: u32, at: i64, row: i64) {
     p.over = surface
     p.at = at
+    p.row = row
     p.moved = false
     // Whatever it was in the middle of is off.
     p.pressed = .None
@@ -42,8 +45,9 @@ pub fn Pointer.enter(mut p: Pointer, surface: u32, at: i64) {
     p.slide = 0
 }
 
-pub fn Pointer.move_to(mut p: Pointer, at: i64) {
+pub fn Pointer.move_to(mut p: Pointer, at: i64, row: i64) {
     p.at = at
+    p.row = row
     p.moved = true
 }
 

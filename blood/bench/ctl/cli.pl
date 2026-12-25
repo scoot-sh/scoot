@@ -23,7 +23,7 @@ GetOptions('seed=i' => \$seed, 'count=i' => \$count, 'look' => \$look) or die;
 my @program = map { [split / /] } @ARGV;
 srand($seed);
 $SIG{PIPE} = 'IGNORE';
-my $dir = tempdir('/tmp/blood-ctl/cli.XXXXXX', CLEANUP => 1);
+my $dir = tempdir('/tmp/blood-ctl-cli.XXXXXX', CLEANUP => 1);
 my $path = "$dir/s";
 my $server = IO::Socket::UNIX->new(Local => $path, Listen => 8) or die "listen: $!";
 
@@ -146,7 +146,7 @@ for my $n (1 .. $count) {
     next if !@off;
     my $cause = why($rust, $blood);
     if ($cause) { $known{$cause}++; next }
-    $wrong++;
+    $wrong++; last if $wrong == 20;
     next if $wrong > 15;
     print 'WRONG ', join(' ', map { "<$_>" } @words), "\n";
     print "  $_\n    rust:  ", substr($rust->{$_}, 0, 500), "\n    blood: ", substr($blood->{$_}, 0, 500), "\n" for @off;
@@ -154,4 +154,5 @@ for my $n (1 .. $count) {
 }
 print "$count command lines (exit ", join(', ', map { "$_: $codes{$_}" } sort keys %codes), "): $wrong wrong\n";
 print "  $known{$_}: $_\n" for sort keys %known;
+if (keys %codes < 2) { print "all lines end alike: proves nothing\n"; exit($wrong ? 1 : 75) }
 exit($wrong ? 1 : 0);

@@ -1,18 +1,33 @@
 #!/usr/bin/env bash
-# tick.sh: both bars side by side on their own scoots across a minute, then the Blood bar on sway.
-. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
-cd ~; S=~/bar-rust-target/release/scoot; P=()
-for bar in rust blood; do
-  export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX); mkdir -p $XDG_CONFIG_HOME/scoot; : > $XDG_CONFIG_HOME/scoot/config.toml
-  $S --headless --width 1280 --height 200 --socket $XDG_RUNTIME_DIR/ipc.sock >/dev/null 2>&1 & P+=($!); sleep 1.5; export WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1)
-  if [ $bar = rust ]; then ~/bar-rust-target/release/scootbar daemon --font $FONT >/dev/null 2>&1 & else /tmp/scootbar-blood daemon --font $FONT & fi; P+=($!); eval D_$bar=$XDG_RUNTIME_DIR
+# tick.sh RUST BLOOD SCOOT DIR: three bars, Rust's twice, each on a headless scoot of its own,
+# through quick switches of the workspace, two clicks and the end of a minute, compared.
+R=$(realpath "$1") B=$(realpath "$2") S=$(realpath "$3") D=$(realpath -m "$4")
+cd "$(dirname "$(realpath "$0")")" || exit 2; . ./fonts.sh; . ./verdict.sh; there "$R" "$B" "$S"
+rm -rf "$D"; mkdir -p "$D"; P=(); top=$(mktemp -d /tmp/blood-tick.XXXX); trap 'kill "${P[@]}" 2> /dev/null; wait 2> /dev/null; rm -rf "$top"' EXIT
+export XDG_CONFIG_HOME=$top/config DBUS_SESSION_BUS_ADDRESS=unix:path=$top/none DBUS_SYSTEM_BUS_ADDRESS=unix:path=$top/none; mkdir -p "$top/config/scoot"; : > "$top/config/scoot/config.toml"
+unset WAYLAND_DISPLAY SCOOT_SOCKET
+all="rust:$R again:$R blood:$B"
+for one in $all; do
+  export XDG_RUNTIME_DIR=$top/${one%%:*}; mkdir -m 700 "$XDG_RUNTIME_DIR"
+  "$S" --headless --width 1280 --height 200 --socket "$XDG_RUNTIME_DIR/ipc.sock" > /dev/null 2>&1 & P+=($!); soon test -S "$XDG_RUNTIME_DIR/ipc.sock"; soon test -S "$XDG_RUNTIME_DIR/wayland-1"
+  SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock WAYLAND_DISPLAY=wayland-1 "${one#*:}" daemon --font "$FONT" > "$top/${one%%:*}.log" 2>&1 & P+=($!)
+  # Below an empty workspace there is none.
+  WAYLAND_DISPLAY=wayland-1 foot -o cursor.blink=no sleep 200 > /dev/null 2>&1 & P+=($!)
 done
-while [ $(date +%-S) -gt 50 ] || [ $(date +%-S) -lt 3 ]; do sleep .5; done
-shot() { for bar in rust blood; do d=D_$bar; $S msg --socket ${!d}/ipc.sock screenshot --no-cursor --out /tmp/tick-$bar-$1.png >/dev/null 2>&1 || SCOOT_SOCKET=${!d}/ipc.sock $S msg screenshot --no-cursor --out /tmp/tick-$bar-$1.png >/dev/null; done; }
-shot a; while [ $(date +%-S) -gt 2 ]; do sleep .3; done; sleep .7; shot b
-echo "before: $(compare -metric AE /tmp/tick-rust-a.png /tmp/tick-blood-a.png null: 2>&1)  after: $(compare -metric AE /tmp/tick-rust-b.png /tmp/tick-blood-b.png null: 2>&1)  tick itself (must differ): $(compare -metric AE /tmp/tick-blood-a.png /tmp/tick-blood-b.png null: 2>&1)"
-kill ${P[@]}; sleep .5
-export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX); echo 'output * resolution 1280x200' > $XDG_RUNTIME_DIR/sway.conf
-WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c $XDG_RUNTIME_DIR/sway.conf >/tmp/ab-sway.log 2>&1 & Q=$!; sleep 2
-export WAYLAND_DISPLAY=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | head -1); /tmp/scootbar-blood daemon --font $FONT & B=$!; sleep 1; grim /tmp/ab-sway.png; kill -0 $B && echo sway: alive; kill $B $Q
-rm -rf /tmp/ab-run.* /tmp/ab-cfg.*
+m() { local one; for one in $all; do SCOOT_SOCKET=$top/${one%%:*}/ipc.sock timeout 10 "$S" msg "$@" > /dev/null 2>&1; done; }
+shot() { local one; for one in $all; do SCOOT_SOCKET=$top/${one%%:*}/ipc.sock timeout 10 "$S" msg screenshot --no-cursor --out "$D/${one%%:*}-$1.png" > /dev/null 2>&1; done; }
+quiet() { m wait-idle --quiet-ms 200 --timeout-ms 3000; }
+second() { date +%-S; }
+sleep 1.5
+while [ "$(second)" -gt 40 ]; do sleep .5; done
+m pointer move 600 150; quiet; shot 0-start
+m action focus-workspace down; quiet; shot 1-down
+m action focus-workspace up; quiet; shot 2-up
+for _ in 1 2 3 4 5 6 7; do m action focus-workspace down; m action focus-workspace up; done
+m action focus-workspace down; quiet; shot 3-quick
+m pointer click 35 26; m pointer move 600 150; quiet; shot 4-first
+m pointer click 57 26; m pointer move 600 150; quiet; shot 5-second
+now=$(date +%M); while [ "$(date +%M)" = "$now" ]; do sleep .3; done; sleep .7; shot 6-minute
+for one in $all; do cp "$top/${one%%:*}.log" "$D/${one%%:*}-log"; done
+seen "$D"/rust-{0-start,1-down,2-up,3-quick,4-first}.png "$D"/rust-{5-second,6-minute}.png || { echo "Rust's bar did not follow: proves nothing"; exit 75; }
+alike "$D" 7

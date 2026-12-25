@@ -36,7 +36,7 @@
   # Picks the tests that an edit can reach, for `nix develop .#blood` only.
   # Pinned by rev like the others.
   inputs.bloodtest = {
-    url = "github:steveyackey/bloodtest/37e0501074c5beaf70b82ee95f075fda66b47b77";
+    url = "github:steveyackey/bloodtest/bb3b54f978122dbbb89094d99cfb48d380950989";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
@@ -965,8 +965,11 @@
             inputsFrom = [ default ];
             nativeBuildInputs = [
               (pkgs.callPackage ./nix/blood.nix { })
-              bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default
-            ];
+            ]
+            # Its packages have the hash of a Mac, and another on Linux.
+            ++
+              pkgs.lib.optional pkgs.stdenv.hostPlatform.isDarwin
+                bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default;
             SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
             # /tmp, as a socket's path has 107 bytes at most: nix develop's own
             # folder is too long for the tests'.

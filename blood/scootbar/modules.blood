@@ -71,6 +71,7 @@ pub struct Modules {
     /// its order; and those a reload may leave running.
     pub scripts: Vec<scootbar.exec.Exec> = []
     priv kept: Vec<scootbar.exec.Exec> = []
+    priv kept_bells: Vec<scootbar.bell.Bell> = []
     /// One for each of the config's own modules; only the bells' are used.
     pub bells: Vec<scootbar.bell.Bell> = []
     /// When the first bell's flash ends, if that is not known to the loop.
@@ -141,22 +142,34 @@ priv fn Modules.leave_out(mut m: Modules, who: scootbar.module.Module, why: str)
 }
 
 /// Starts the commands of the config's own modules, but for those still
-/// running since before a reload.
+/// running since before a reload. What others said to a module stays, by its name.
 fn Modules.open_scripts(mut m: Modules, c: scootbar.config.Config) needs { std.os.Libc, scootkit.sys.Sys } {
     for i in 0..c.customs.len() {
         let own = c.customs[i].clone()
-        m.bells.push(scootbar.bell.Bell.new())
+        if m.kept.find_index({ e => e.name == own.name && e.told == Option<scootbar.custom.Kind>.Some(own.kind) }) is .Some(k) {
+            m.keep(k)
+            continue
+        }
         if own.kind != .Exec || !c.placed(.Custom(i)) { m.scripts.push(scootbar.exec.Exec.idle(own.name, own.text)) }
-        else if m.kept.find_index({ e => e.keeps(own.name, own.text, own.command, own.json) }) is .Some(k) { if m.kept.try_remove(k) is .Some(e) { m.scripts.push(e) } }
+        else if m.kept.find_index({ e => e.keeps(own.name, own.text, own.command, own.json) }) is .Some(k) { m.keep(k); continue }
         else { m.scripts.push(scootbar.exec.Exec.open(own.name, own.text, own.command, own.json, true)) }
+        m.bells.push(scootbar.bell.Bell.new())
     }
     for e in mut m.kept { e.close() }
     m.kept.clear()
+    m.kept_bells.clear()
+}
+
+/// Module `k` of those before the reload is the next one now, with its bell.
+priv fn Modules.keep(mut m: Modules, k: u64) {
+    if m.kept.try_remove(k) is .Some(e) { m.scripts.push(e) }
+    if m.kept_bells.try_remove(k) is .Some(b) { m.bells.push(b) }
 }
 
 /// Starts them again as `c` has them. Commands that stay the same run on.
 pub fn Modules.reopen(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
     m.kept = std.mem.take(mut m.scripts)
+    m.kept_bells = std.mem.take(mut m.bells)
     m.close()
     m.home = zone.Zone.open()
     let gone: [scootbar.buses.Who; 3] = [.Media, .Bluetooth, .Tray]
@@ -207,7 +220,8 @@ pub fn Modules.close(mut m: Modules) needs { std.os.Libc, scootkit.sys.Sys, dbus
 pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
     let read = scootkit.turn.IN
     if std.mem.take(mut m.flash) is .Some(at) { waits.wake(.Module(.Flash), at) }
-    waits.on(m.timer, read, .Module(.Clock))
+    // It may still be set from before a reload that took the clock away.
+    if m.runs(.Clock) { waits.on(m.timer, read, .Module(.Clock)) }
     for i in 0..m.scripts.len() {
         let (words, end) = m.scripts[i].fds()
         waits.on(words, read, .Module(.Script(i)))
@@ -278,8 +292,10 @@ pub fn Modules.hear(mut m: Modules, part: Part, how: u32, c: scootbar.config.Con
     }
 }
 
-/// Reads the clock.
+/// Reads the clock and sets its timer. With no clock on any output nothing is: the bar
+/// then sleeps on.
 pub fn Modules.tick(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, scootkit.sys.Sys } {
+    if !c.placed(.Clock) { return }
     m.view.clear()
     scootbar.clock.Clock.read(m.timer, c.format, m.home).write(c.format, mut m.view.text)
     m.view.tabular = true
@@ -377,6 +393,7 @@ pub fn Modules.set(mut m: Modules, i: u64, value: std.json.DocNode, c: scootbar.
     if bell { m.view.become(m.scripts[i].shown) }
     let wrong = scootbar.payload.read_node(value, mut m.scripts[i].shown)
     if wrong != "" { return wrong }
+    m.scripts[i].told = .Some(c.customs[i].kind)
     if bell {
         let _ = m.bells[i].hear(scootbar.bell.read(value, m.scripts[i].shown), m.view.same(m.scripts[i].shown), std.sys.Clock.now())
         m.time_flashes()

@@ -1,298 +1,318 @@
 # Where Blood is faster than Rust, and where not
 
-## How it was measured
+## In ten rows
 
-On vm2 (aarch64, 12 cores, NixOS), Rust and Blood in turns in one job, one timing job
-at a time on three cores kept for them. Time is processor time from the kernel's
-clock of the process and its helpers; the machine has no instruction counters.
-Memory is PSS with the program's own text counted whole. Rust is eb2856898, built
-for release.
-
-A row is a **win** or a **loss** when a sign test on the pairs says so (p < 0.05); else
-the two are **not to be told apart**.
-
-## Memory, with functions in order: 2026-12-25
-
-What a program runs lies side by side in it now (`PACKAGE.md`, "The order of functions"). These are the
-programs of the package at 816c8b448, against Rust's of 2026-12-24. Kilobytes, medians of 9 rounds (login
-screen 10), on a machine shared with other work. Blood had less in every round of every row.
+Blood at `62db4bf54` and Rust at `eb2856898`, 25 December 2026; how, and all the other rows, below.
 
 | | Rust | Blood |
 |---|---|---|
-| Compositor: at rest / one window / at the end | 18,896 / 21,686 / 42,100 | 10,324 / 12,601 / 15,094 |
-| Bar | 4,703 | 1,889 |
-| Wallpaper: a color / a picture | 1,914 / 6,771 | 916 / 1,108 |
-| Launcher: at rest / at the end | 3,953 / 4,242 | 1,673 / 2,055 |
-| Switcher: waits / open / closed again | 2,727 / 3,203 / 3,057 | 1,350 / 1,722 / 1,472 |
-| Notifications: at rest / with cards | 2,566 / 3,518 | 1,226 / 2,221 |
-| Portal | 884 | 334 |
-| Lock | 16,588 | 8,200 |
-| Login screen | 10,132 | 3,682 |
-| Text login | 1,461 | 869 |
+| The compositor starts | 14.9 ms | 4.7 ms |
+| A window opens | 2.4 ms | 1.2 ms |
+| A letter in a terminal | 508 us | 144 us |
+| A screenshot | 6.0 ms | 1.2 ms |
+| The launcher's first picture | 2.7 ms | 1.7 ms |
+| The lock's first picture | 8.7 ms | 6.1 ms |
+| Memory of the compositor with a window | 21.7 MB | 12.5 MB |
+| Memory of bar, wallpaper and notifications at rest | 9.3 MB | 3.9 MB |
+| Size of all programs | 26.8 MB | 18.2 MB |
+| All tests, built and run from nothing (one round) | 415 s | 112 s |
 
-What the order alone gives, the same code linked without and with it at 59b3b9c55, 20 rounds: launcher 3,534 to
-2,034, bar 3,230 to 1,960, wallpaper 1,962 to 909, lock 10,016 to 8,612. No start and no key got slower by the
-sign test. The bar is quicker when a window opens (17 of 20) and when the workspace changes (15 of 20).
+## How it was measured
 
-What else made it less, before the order: a password's memory is two real pages and not two of 64 KB,
-the switcher gives its picture back when it closes, and a font keeps room for its letters.
+On a virtual machine (aarch64, 12 cores, NixOS), on three cores that are kept for timings, one timing at a time; other work ran on
+the other nine. Rust and Blood take turns, and which goes first changes each round. Rust is `eb2856898`, built for
+release; Blood is the Nix package of `62db4bf54`. Time is processor time by the kernel's clock of the process and its
+helpers, unless a row says "by the clock". Memory is what the program holds with its own text counted whole.
 
-What is left in the switcher (`bench/memory-parts.py`): 712 KB of program text, 412 KB of its constants,
-140 KB of heap. The screen reader's probe holds 624 KB against 506; the difference is program text, for
-the probe is no package and has no list.
+A row is **won** or **lost** when a sign test on the pairs of rounds says so (p < 0.05); else it is **level**. The
+last column says in how many rounds Blood took less. The compositor beside 8 windows and beside connections is
+Blood's of `27cbdacc5`. Medians move with the load of the machine: compare the two
+columns of a row, not one row with another.
 
-## After the fixes: 2026-12-25
+## The table
 
-Starts, with everything in the page cache, processor time, 40 rounds each. The
-login screen is built at bc559c830; the others with the launcher's index (328bef291).
-
-| Start | Rust | Blood | |
-|---|---|---|---|
-| scoot | 14.9 ms | 4.8 ms | win, 40 of 40 |
-| Lock | 13.0 ms | 10.3 ms | win, 39 of 40 |
-| Login screen | 17.0 ms | 12.0 ms | win, 35 of 40 |
-| Portal | 1.4 ms | 0.7 ms | win, 34 of 40 |
-| Bar | 2.6 ms | 1.7 ms | win, 33 of 40 |
-| Launcher | 4.1 ms | 3.0 ms | win, 30 of 40 |
-| Wallpaper | 0.9 ms | 0.8 ms | win, 27 of 40 |
-| Notifications | 1.3 ms | 1.5 ms | **loss**, 11 of 40 |
-| Launcher with 2,000 programs, both indexes kept (`--opt s`) | 5,953 us | 4,866 us | least 5,252 and 4,377; no sign test yet |
-| Login screen, first picture on the clock | 25.5 ms | 20.7 ms | not to be told apart, 26 of 40 |
-
-The login screen's memory, 9 rounds, before the dead keys were put off:
-
-| | Rust | Blood | |
-|---|---|---|---|
-| In all | 9,454 KB | 5,983 KB | win, 9 of 9 |
-| Written by it | 2,380 KB | 2,556 KB | not to be told apart, 4 of 9 |
-| Most | 17,044 KB | 15,640 KB | win, 8 of 9 |
-
-## The launcher, 2026-12-25, built as the package is at 470125198
-
-`bench/app-cost.py launcher`, processor time, 200 programs. A start is from exec to the first picture that is
-handed to the compositor; until rest is all that is used in the second after it too, the keymap included.
-
-| | Rust | Blood | |
-|---|---|---|---|
-| Start, in a session that runs | 2.84 ms | 1.62 ms | win, 47 of 48 |
-| The same on the clock | 4.01 ms | 2.79 ms | win, 44 of 48 |
-| Until rest | 2.85 ms | 2.24 ms | win, 40 of 48 |
-| Start, a new session each time | 2.21 ms | 1.31 ms | win, 39 of 40 |
-| Until rest | 2.23 ms | 1.84 ms | win, 36 of 40 |
-| The first key | 404 us | 353 us | win, 34 of 48 |
-| A key after it, mean of 23 | 264 us | 216 us | win, 43 of 48 |
-
-Keys were behind because each row was written to the shared picture with a call. The table is of the rule
-"mapped from a buffer's third picture", which left the second to the fifth key behind. The next two sections
-have what is shipped now.
-
-Two tests of the start disagreed because one made its desktop files just before. Blood does not keep what
-it read of files younger than a moment, so it read all 200 again, and with the keymap in the sum the two were
-not to be told apart (19 of 45). With files 3 s old it wins in a new session too.
-
-## When a surface's memory is mapped, 2026-12-25
-
-`bench/app-cost.py`, processor time in us, 40 to 48 rounds, Rust and Blood in turns. "Third" maps a buffer at
-its third picture, "first" at its first, "kind" at its first unless the surface is drawn once. "Kind" is
-shipped. The launcher and the gallery have nothing that is drawn once, so for them it does what "first" does;
-it was not timed by itself there. In brackets: in how many rounds it was less than Rust.
-
-| | Rust | Third | First | Kind |
+| | | Rust | Blood | Less in |
 |---|---|---|---|---|
-| Launcher, start | 2,464 | 1,523 (46 of 48) | 1,731 (44) | |
-| Its first key | 362 | 332 (34) | 352 (30, not to be told apart) | |
-| The second to the fifth | 247 | 277 (13, **loss**) | 194 (37) | |
-| Those after | 254 | 209 (43) | 209 (36) | |
-| Its memory at rest | 3,905 KB | 2,745 KB (48) | 3,033 KB (48) | |
-| Lock, first picture | 8,057 | 6,041 (39 of 44) | 6,691 (36) | 6,185 (41) |
-| Its memory at rest | 16,598 KB | 6,084 KB (44) | 6,656 KB (44) | 6,660 KB (44) |
-| Login, first picture | 8,367 | 6,381 (42 of 44) | 6,973 (35) | 6,640 (40) |
-| Gallery, first picture | 8,070 | 4,361 (34 of 40) | 4,886 (34) | |
-| Its first step | 1,156 | 1,024 (24, not to be told apart) | 742 (36) | |
-| Notifications, the first card | 580 | 828 (3 of 40, **loss**) | 791 (5, **loss**) | 849 (3, **loss**) |
-| The second card | 782 | 460 (39) | 487 (37) | 488 (35) |
-| Those after | 632 | 531 (27) | 592 (29) | 532 (29) |
+| Compositor | start, ms | 16.5 | 5.01 | 12 of 12 |
+|  | memory, KB | 18,742 | 10,326 | 12 of 12 |
+|  | a window that opens, ms | 2.39 | 1.17 | 12 of 12 |
+|  | memory with a window, KB | 21,746 | 12,536 | 12 of 12 |
+|  | a move of the pointer, us | 162 | 112 | 12 of 12 |
+|  | a letter in a terminal, us | 508 | 144 | 12 of 12 |
+|  | a workspace switch, ms | 1.48 | 0.70 | 12 of 12 |
+|  | a screenshot, ms | 6.01 | 1.22 | 12 of 12 |
+|  | memory in the end, KB | 41,483 | 15,035 | 12 of 12 |
+|  | peak of resident memory, KB | 49,046 | 20,816 | 12 of 12 |
+|  | start, ms, files in memory | 14.9 | 4.69 | 40 of 40 |
+|  | start, ms, files on disk | 19.5 | 5.16 | 40 of 40 |
+| Bar | start, ms | 2.81 | 2.22 | 11 of 12 |
+|  | memory, KB | 4,778 | 1,854 | 12 of 12 |
+|  | a window that opens, us | 315 | 182 | 12 of 12 |
+|  | a workspace switch, us | 252 | 159 | 12 of 12 |
+|  | memory in the end, KB | 4,906 | 1,852 | 12 of 12 |
+|  | peak of resident memory, KB | 6,916 | 3,444 | 12 of 12 |
+|  | start, ms, files in memory | 2.74 | 2.00 | 39 of 40 |
+|  | start, ms, files on disk | 3.85 | 2.56 | 37 of 40 |
+| Wallpaper | start, ms | 1.11 | 0.78 | 10 of 12 |
+|  | memory, KB | 1,906 | 860 | 12 of 12 |
+|  | a color, ms | 1.12 | 0.61 | 12 of 12 |
+|  | a picture of 1920x1080, ms | 23.0 | 18.7 | 11 of 12 |
+|  | memory with a picture, KB | 6,962 | 1,044 | 12 of 12 |
+|  | memory in the end, KB | 6,962 | 1,046 | 12 of 12 |
+|  | peak of resident memory, KB | 26,998 | 2,492 | 12 of 12 |
+|  | start, ms, files in memory | 1.05 | 0.81 | 35 of 40 |
+|  | start, ms, files on disk | 1.44 | 0.98 | 39 of 40 |
+| scootctl | a question, ms | 2.94 | 0.79 | 12 of 12 |
+|  | a question, ms by the clock | 3.46 | 1.23 | 12 of 12 |
+|  | a move of the pointer, ms | 2.95 | 0.78 | 12 of 12 |
+|  | a move of the pointer, ms by the clock | 3.48 | 1.27 | 12 of 12 |
+| Launcher | start, ms, files on disk | 4.67 | 3.43 | 36 of 40 |
+| Gallery | start, ms, files on disk | 107 | 68.7 | 39 of 40 |
+| Lock | start, ms, files on disk | 15.5 | 9.72 | 38 of 40 |
+| Notifications | start, ms, files on disk | 2.45 | 1.72 | 33 of 40 |
+| Portal | start, ms | 1.11 | 0.60 | 11 of 12 |
+|  | memory, KB | 2,918 | 335 | 12 of 12 |
+|  | a question, us | 34.2 | 23.3 | 11 of 12 |
+|  | memory in the end, KB | 2,918 | 336 | 12 of 12 |
+|  | peak of resident memory, KB | 4,368 | 1,598 | 12 of 12 |
+|  | start, ms, files in memory | 0.94 | 0.59 | 39 of 40 |
+|  | start, ms, files on disk | 1.40 | 0.64 | 38 of 40 |
+| Switcher | fresh, KB | 2,682 | 1,212 | 40 of 40 |
+|  | fresh, us | 1,111 | 860 | 35 of 40 |
+|  | open, KB | 3,089 | 1,646 | 40 of 40 |
+|  | open, us | 502 | 435 | 29 of 40 |
+|  | at rest, KB | 2,944 | 1,392 | 40 of 40 |
+|  | at rest, us | 1,737 | 1,466 | 33 of 40 |
+| Text login | waits, KB | 1,444 | 824 | 116 of 120 |
+|  | waits, us | 1,078 | 931 | 76 of 120 |
+| Launcher | until the first picture, us | 2,724 | 1,664 | 40 of 40 |
+|  | the same by the clock, us | 3,688 | 2,549 | 39 of 40 |
+|  | until rest, us | 2,747 | 2,289 | 36 of 40 |
+|  | memory at rest, KB | 4,006 | 2,682 | 40 of 40 |
+|  | the first step, us | 446 | 363 | 28 of 40 |
+|  | the second, us | 252 | 185 | 37 of 40 |
+|  | the second to the fifth, us | 259 | 194 | 38 of 40 |
+|  | memory after, KB | 4,294 | 3,036 | 40 of 40 |
+|  | step 3 to 9, us | 264 | 207 | 38 of 40 |
+|  | step 10 to 16, us | 253 | 198 | 38 of 40 |
+|  | step 17 to 23, us | 261 | 197 | 38 of 40 |
+|  | step 24, us | 254 | 207 | 35 of 40 |
+| Gallery | until the first picture, us | 7,422 | 3,520 | 39 of 40 |
+|  | the same by the clock, us | 9,857 | 6,769 | 39 of 40 |
+|  | until rest, us | 11,341 | 8,296 | 39 of 40 |
+|  | memory at rest, KB | 18,702 | 13,990 | 40 of 40 |
+|  | the first step, us | 1,265 | 825 | 40 of 40 |
+|  | the second, us | 1,196 | 837 | 37 of 40 |
+|  | memory after, KB | 17,320 | 13,992 | 40 of 40 |
+|  | step 3, us | 1,226 | 827 | 38 of 40 |
+|  | step 4, us | 1,234 | 822 | 38 of 40 |
+|  | step 5, us | 1,281 | 821 | 37 of 40 |
+|  | step 6, us | 1,237 | 830 | 37 of 40 |
+| Notifications | until rest, us | 1,388 | 1,126 | 93 of 120 |
+|  | memory at rest, KB | 2,568 | 1,164 | 118 of 120 |
+|  | the first step, us | 701 | 512 | 109 of 120 |
+|  | the second, us | 959 | 500 | 116 of 120 |
+|  | memory after, KB | 3,430 | 1,484 | 120 of 120 |
+|  | step 3, us | 1,132 | 548 | 116 of 120 |
+|  | step 4, us | 588 | 518 | 76 of 120 |
+|  | step 5, us | 564 | 508 | 76 of 120 |
+|  | step 6, us | 577 | 522 | 85 of 120 |
+| Lock | until the first picture, us | 8,656 | 6,111 | 40 of 40 |
+|  | the same by the clock, us | 9,870 | 7,637 | 37 of 40 |
+|  | until rest, us | 14,104 | 9,168 | 40 of 40 |
+|  | memory at rest, KB | 16,612 | 5,960 | 40 of 40 |
+|  | the first step, us | 980 | 487 | 40 of 40 |
+|  | the second, us | 819 | 519 | 35 of 40 |
+|  | memory after, KB | 16,676 | 5,960 | 40 of 40 |
+|  | step 3 to 8, us | 830 | 437 | 39 of 40 |
+|  | step 9 to 14, us | 788 | 412 | 39 of 40 |
+|  | step 15 to 20, us | 828 | 434 | 40 of 40 |
+| Login screen | until the first picture, us | 8,234 | 6,167 | 38 of 40 |
+|  | the same by the clock, us | 9,417 | 7,136 | 38 of 40 |
+|  | until rest, us | 13,963 | 9,348 | 40 of 40 |
+|  | memory at rest, KB | 9,642 | 3,814 | 40 of 40 |
+|  | the first step, us | 1,107 | 597 | 38 of 40 |
+|  | the second, us | 828 | 477 | 38 of 40 |
+|  | memory after, KB | 9,642 | 3,814 | 40 of 40 |
+|  | step 3 to 8, us | 873 | 453 | 40 of 40 |
+|  | step 9 to 14, us | 820 | 478 | 39 of 40 |
+|  | step 15 to 20, us | 838 | 487 | 40 of 40 |
+| Launcher | first picture with 2,000 programs, us | 5,521 | 4,377 | 38 of 40 |
+|  | the same with no index kept, us | 18,640 | 10,193 | 40 of 40 |
+| Cards over a frosted wallpaper | the pointer goes to another card, us | 586 | 560 | 16 of 20 |
+|  | a new wallpaper, us | 2,090 | 1,257 | 19 of 20 |
+|  | a card comes and goes, us | 7,466 | 5,227 | 20 of 20 |
+| Compositor with 8 windows | a motion of the pointer, ns | 2,317 | 759 | 29 of 30 |
+|  | a commit that changes nothing, ns | 682 | 148 | 30 of 30 |
+|  | a step to the next column, ns | 6,972 | 2,125 | 30 of 30 |
+| Compositor with 5 connections that say nothing | an answer, us | 10.4 | 8.29 | 75 of 96 |
+|  | the same by the clock, us | 35.9 | 33.8 | 66 of 96 |
+|  | the slowest hundredth of answers by the clock, us | 266 | 248 | 57 of 96, level |
+|  | a window that draws at every frame, ms a second | 19.5 | 9.83 | 96 of 96 |
+|  | a question on a new connection, us | 25.8 | 21.1 | 68 of 96 |
 
-The bar draws into memory of its own: its program is the same, byte for byte, under all three.
+## The popups of the bar
 
-## The first card and the first key, 2026-12-25
-
-The same tool on the quiet cores, about 80 rounds, Rust and Blood in turns.
-
-| Notifications | Rust | Blood | |
-|---|---|---|---|
-| The first card | 585 us | 416 us | win, 72 of 81 |
-| The second | 721 us | 433 us | win, 75 of 81 |
-| The third | 889 us | 508 us | win, 79 of 81 |
-| The fourth to the sixth, each | 460 to 467 us | 457 to 481 us | not to be told apart, 33 to 36 of 81 |
-| The start, until rest | 1,122 us | 895 us | win, 67 of 81 |
-| Memory at rest | 2,436 KB | 1,167 KB | win, 81 of 81 |
-| Memory after the cards | 3,289 KB | 1,551 KB | win, 81 of 81 |
-
-| Launcher | Rust | Blood | |
-|---|---|---|---|
-| The first key | 340 us | 272 us | win, 69 of 80 |
-| The second to the fifth | 198 us | 153 us | win, 70 of 80 |
-| The start | 2,162 us | 1,347 us | win, 78 of 80 |
-| Until rest | 2,184 us | 1,944 us | win, 64 of 80 |
-| Memory at rest | 3,690 KB | 2,472 KB | win, 80 of 80 |
-
-The first card was a loss (849 us against 580) because Blood opened the font for it a second time and copied
-every outline. Between the call and the picture it read 617 KB and took 192 page faults; Rust reads 2 KB and
-takes 78. Now the font opened at the start stays open, with its outlines left in the file, and only the letters
-that are drawn are fetched: 3 KB and 47 faults. A font that would hold more than 256 KB is let go, as before,
-so its first card reads it again. After a rest the heap is about 70 KB larger than when every font was let go.
-
-A key's first picture needs a second buffer, for the compositor still shows the first. A new buffer that is
-drawn whole is now asked for with one `madvise`, not page by page.
-
-Both programs have a new list in `order/`: with the old one the notifier took 500 KB more at rest. Not timed:
-the first card in a font too large to stay open.
-
-## The keys on the lock and the login screen, and the later cards, 2026-12-25
-
-The same way, 80 rounds.
-
-| | Rust | Blood | |
-|---|---|---|---|
-| Lock, the first key | 1,190 us | 716 us | win, 75 of 80 |
-| Lock, the second | 944 us | 581 us | win, 68 of 80 |
-| Lock, those after | 980 us | 590 us | win, 80 of 80 |
-| Lock, memory at rest | 14,572 KB | 6,652 KB | win, 80 of 80 |
-| Login, the first key | 1,159 us | 735 us | win, 69 of 80 |
-| Login, the second | 1,030 us | 625 us | win, 67 of 80 |
-| Login, those after | 1,030 us | 606 us | win, 80 of 80 |
-| Login, memory at rest | 8,729 KB | 4,500 KB | win, 80 of 80 |
-
-A key cost no fault, no read and no allocation, but 44% of its time went into working out the lit ground under
-the field again. Now that ground is kept from the first key on: about 200 KB more, and nothing of what is
-typed is in it. What the lock wipes is as before.
-
-Each still picture of the cards went into a new file of 574 KB, and a sixth of the time was the kernel finding
-pages for it. Now the file that the compositor gave back is drawn in again. So one more file of that size is
-kept for a second after each; it is not mapped, and the memory numbers here do not count it. It goes with the
-layers kept from the last motion, so the daemon wakes once, as before. The wash of a card is copied from the
-row above where the ground is the same. What is left is mostly the copy of the picture into its file (22%), which Rust does not
-make: it draws in the file itself.
-
-Timed again on the merged code, the fourth to the sixth card together: 1,943 us against 1,678 and 1,879 against
-1,643, less in 29 of 32.
-
-Tried in the bar as well, asking for a popup's or the bar's own whole buffer at once: no row gained, so it is
-not there.
-
-## The popups of the bar, 2026-12-25
-
-`bench/popup-kinds.py`, 12 rounds, each kind in a bar that has shown none yet, beside a played sound server,
-logind and tray. Microseconds, Rust and then Blood.
+`bench/popup-kinds.py`, 20 rounds, each kind in a bar that has shown none yet, beside a played sound server,
+logind and tray. Microseconds, Rust and then Blood; "win" where the sign test gives p < 0.05.
 
 | | The first | The second | Closed or gone | From row to row |
 |---|---|---|---|---|
-| Volume | 253, 231 (6 of 12) | 193, 160 (9) | 148, 116 (7) | 86, 37 (12, win) |
-| Power | 511, 396 (10, win) | 186, 202 (6) | 159, 202 (5) | 83, 70 (11, win) |
-| Tray | 377, 310 (9) | 355, 320 (7) | 121, 62 (11, win) | 81, 71 (7) |
-| Tooltip | 346, 254 (11, win) | 286, 223 (8) | 73, 46 (23 of 24, win) | |
-| Toast | 257, 236 (8) | 194, 184 (9) | 106, 50 (22 of 24, win) | |
+| Volume | 252, 188 (15 of 20, win) | 200, 162 (15, win) | 150, 114 (14) | 79, 34 (20, win) |
+| Power | 467, 336 (18, win) | 208, 169 (13) | 171, 113 (16, win) | 93, 62 (20, win) |
+| Tray | 361, 297 (13) | 339, 272 (12) | 121, 68 (18, win) | 82, 61 (17, win) |
+| Tooltip | 332, 225 (18, win) | 295, 212 (15, win) | 74, 44 (35 of 40, win) | |
+| Toast | 214, 214 (10) | 184, 155 (16, win) | 96, 48 (37 of 40, win) | |
+| Networks | 377, 216 (18, win) | 265, 182 (15, win) | 175, 99 (15, win) | 146, 114 (17, win) |
+| Its tooltip | 400, 262 (19, win) | 342, 213 (16, win) | 75, 43 (30 of 40, win) | |
 
-The bar's first popup was a loss, 510 us against 389 with 48 page faults against 24. It has 4 now:
+The last two rows are of another run, with three made-up networks in the air: `KINDS=4 ROUNDS=5 bench/wifi.sh`.
 
-- The list in `order/` was traced without any popup, so the code of the first lay in 12 places of 64 KB. The bar
-  held 2,650 KB after it, and now 1,850 (Rust: 4,900).
-- A popup is painted in the bar's own strip, 16 KB at a time and not 48.
-- It is written to its file, which is not mapped: what is drawn once or twice does not pay for 22 faults.
-- Letters are laid by rows, and two channels of a pixel are mixed at once.
-- What a popup shows was read twice when it was the first thing to happen to the bar.
+Where there is no system bus, three runs of 16 rounds: the first popup 254 and 287, 230 and 224, 309 and 229 (less in
+30 of 48: not proven); the same again 171 and 146, 173 and 145, 201 and 166 (39 of 48, win).
 
-## Still open
+## Frames of the compositor
 
-Not to be told apart: the bar's first popup where there is no system bus (Rust 335 us, Blood 302; then 303 and 299;
-less in 17 of 32), and the same popup again, which may be a small loss (Rust 207 us, Blood 225; then 215 and 235;
-less in 12 of 32); most first and second openings in the table above; opening the switcher (5 of 9). Closing the
-power menu may cost more (5 of 12): the bar makes its own second buffer then. Not timed: the list of networks. The
-notifications start sooner than Rust's, and each of the eight packaged programs is smaller
-than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
+| ms a frame | Rust | Blood | Less in | |
+|---|---|---|---|---|
+| one | 0.62 | 0.52 | 19 of 20 | win |
+| three | 0.69 | 0.52 | 19 of 20 | win |
+| rounded | 0.66 | 0.53 | 20 of 20 | win |
+| faded | 0.68 | 0.57 | 20 of 20 | win |
+| at 125 | 1.12 | 1.00 | 18 of 20 | win |
+| at 150 | 1.09 | 0.92 | 20 of 20 | win |
+| at 200 | 1.01 | 0.81 | 20 of 20 | win |
+| stretched | 1.08 | 1.03 | 19 of 20 | win |
+| turned 90 | 1.22 | 0.94 | 20 of 20 | win |
+| turned 180 | 2.84 | 0.64 | 20 of 20 | win |
+| turned 270 | 1.51 | 1.04 | 20 of 20 | win |
+| film | 0.45 | 0.30 | 20 of 20 | win |
+| film stretched | 2.98 | 0.85 | 20 of 20 | win |
+| many | 0.68 | 0.52 | 19 of 20 | win |
+| dragged | 0.59 | 0.47 | 20 of 20 | win |
+| layers plain | 19.0 | 16.2 | 16 of 16 | win |
+| layers stretched | 72.3 | 55.8 | 14 of 16 | win |
+| layers turned | 85.0 | 70.4 | 14 of 16 | win |
 
-## Before the fixes: 2026-12-24, Blood at 9e0cbd150, 9 rounds
+"Stretched" is a window on a screen between two scales. In all of them the pictures of both are the same, byte for byte.
 
-Medians, with no sign test yet. Losses first.
+## Sizes
+
+| KB | Rust | Blood | |
+|---|---|---|---|
+| Compositor with scootctl | 11,171 | 5,187 | win |
+| Bar | 3,461 | 2,496 | win |
+| Wallpaper | 2,053 | 1,934 | win |
+| Launcher | 3,269 | 2,757 | win |
+| Lock with its checker | 1,685 | 1,530 | win |
+| Notifications | 2,309 | 2,133 | win |
+| Portal | 773 | 327 | win |
+| Login screen | 2,069 | 1,846 | win |
+
+## Building and testing
+
+**These are first numbers**: a series of rounds with Rust and Blood in turns (`build-rounds.sh`) follows on the last code.
+Seconds by the clock. Rows with a * are one round, in turns, on nine cores that others used too; the rest was taken earlier
+with the whole machine, not in turns.
 
 | | Rust | Blood |
 |---|---|---|
-| Launcher, start with 2,000 programs, Rust's index kept | 8.6 ms | 13.9 ms |
-| Login screen, memory it wrote | 3.4 MB | 4.3 MB |
-| Login screen, first picture (5 rounds) | 14.7 ms | 20.1 ms |
-| Login screen, start | 13.5 ms | 14.9 ms |
-| Login screen, size | 2.12 MB | 2.76 MB |
-| Lock, size (Blood's checker: 0.20 MB more) | 1.73 MB | 2.10 MB |
-| Lock, start | 15.3 ms | 15.8 ms |
-| Notifications, start | 2.3 ms | 3.9 ms |
-| Notifications, one card | 0.8 ms | 1.1 ms |
-| Bar, start | 4.9 ms | 5.7 ms |
-| Wallpaper, memory at rest | 1,910 KB | 2,161 KB |
-| Wallpaper, size | 2.10 MB | 2.36 MB |
-| Launcher, memory at the end | 4,359 KB | 4,458 KB |
-| Launcher, size | 3.35 MB | 3.48 MB |
-| scoot, start | 22.2 ms | 7.7 ms |
-| scoot, memory at rest / with a window / at the end | 17,416 / 20,166 / 40,661 KB | 13,311 / 15,350 / 15,898 KB |
-| scoot, window / workspace | 2.7 / 1.7 ms | 2.5 / 0.8 ms |
-| scoot, pointer / letter | 177 / 635 us | 126 / 200 us |
-| scoot, screenshot | 8.3 ms | 1.3 ms |
-| scoot, most memory / size | 49,276 / 11,171 KB | 19,760 / 5,187 KB |
-| scootctl, question / move | 3.3 / 3.0 ms | 0.9 / 0.9 ms |
-| Bar, memory / most | 4,591 / 6,908 KB | 2,939 / 4,532 KB |
-| Bar, window / workspace | 416 / 267 us | 248 / 182 us |
-| Bar, size | 3,461 KB | 2,563 KB |
-| Wallpaper, start | 1.8 ms | 1.8 ms |
-| Wallpaper, color / picture | 1.1 / 31.5 ms | 0.7 / 21.6 ms |
-| Wallpaper, memory with a picture / most | 6,770 / 17,996 KB | 2,220 / 3,672 KB |
-| Launcher, first start / start | 6.8 / 3.7 ms | 4.6 / 3.0 ms |
-| Launcher, memory / most | 3,891 / 6,960 KB | 3,799 / 6,676 KB |
-| Launcher, key | 318 us | 309 us |
-| Gallery, start with its helpers / without | 124 / 14.9 ms | 54.9 / 14.9 ms |
-| Gallery, memory / most | 19,492 / 24,388 KB | 15,596 / 20,444 KB |
-| Gallery, next look | 1.6 ms | 1.6 ms |
-| Lock, memory / most | 16,616 / 17,012 KB | 11,856 / 15,792 KB |
-| Lock, key | 663 us | 388 us |
-| Notifications, memory / with cards / most | 2,424 / 3,320 / 6,078 KB | 2,162 / 2,968 / 5,072 KB |
-| Notifications, center | 1.4 ms | 0.6 ms |
-| Notifications, size | 2,309 KB | 2,179 KB |
-| Portal, start / question | 1.2 ms / 44 us | 0.8 ms / 32 us |
-| Portal, memory / most / size | 2,920 / 4,370 / 773 KB | 452 / 1,716 / 387 KB |
-| New wallpaper under cards (3 rounds) | 2,386 us | 1,451 us |
-| Card moves / comes or goes (3 rounds) | 1,035 / 17,305 us | 980 / 13,516 us |
+| All tests built and run, from nothing * | 415 (11,257 tests) | 112 (2,172 tests) |
+| Again, without a change * | 311 | 22, for 601 of them run each time |
+| All tests, from nothing | 87 to build them, not run | 60 to build and run them |
+| After an edit in the bar | 8 to 9, not run | 10 to 12, run |
+| After an edit in what programs share | 21 to 26, not run | 11 to 22, run |
+| The bar's tests built and run after an edit in it * | 18.4 | 2.1 |
+| All programs as they ship, from nothing | the compositor alone is not done after 184 | 54 to 74 |
+| Rust set to build fast, Blood as it ships: from nothing * | 129 | 102 |
+| the same after an edit in the bar * | 2.0 | 1.4 |
+| after an edit in the compositor * | 10.4 | 1.4 |
+| after an edit in what programs share * | 2.5 | 2.7 |
 
-At rest every one of them uses no processor time, in both languages.
+- "Set to build fast" is less optimized, in 256 parts and with all that makes an edit quick: not a program one would ship.
+  Against it Blood has no lead after an edit in what programs share. That is open.
+- The two suites are not of the same size: their rows are how long one waits to hear that all is well, not the cost of a
+  test. Three of Rust's tests failed on this machine; why was not looked into.
+
+An edit costs a second only with a store for each program, as `scripts/blood-build` has it: ten programs built in one
+store drive each other out of it, and the same edit took 27 to 49 s.
 
 ## What is proven, and how
 
-- The launcher's kept index never shows a program that was removed or changed: 320
-  starts after random changes on whole programs gave the same as starts that kept
-  nothing. In one run of 80 such starts Rust's own index was out of date 44 times.
-- The login screen's glow comes from a table. All 8.6 billion cases of color, ink,
-  step, strength and dither were compared with the pixel's own sum, by a C program
-  with the same arithmetic; one of them differed and is now taken care of and tested.
-- The lock and the login screen read the table of dead keys at the first key that may
-  need it. `bench/passwords.txt` has 11 passwords (dead keys on three layouts, Compose,
-  a table of one's own, two damaged ones, Amharic, no locale). Both programs take all.
-- Pictures of the lock, the login screen, the launcher and notification cards are the
-  same as Rust's, but for what is listed below.
+- **The pictures are Rust's**, but for `PICTURES.md`: the wallpaper's (`bg-copies.sh`), the frames (`blend.py` compares each), the
+  cards over a wallpaper that changes (`notify-frost.sh`), the launcher (`launch-panel.py`), the lock and the login screen
+  (`lock-parity.sh`, `greet-parity.sh`).
+- **The table of the login screen's glow** gives what the sum of each pixel gives: a C program compared all 8.6 billion
+  cases of color, ink, step, strength and dither. One differed; it is handled, and tested.
+- **The launcher's kept index** never shows a program that was removed or changed: 320 starts after random changes were
+  the same as starts that kept nothing. In 80 such starts Rust's own index was out of date 44 times.
+- **Passwords with dead keys**: `passwords.txt` has 11, on three layouts, with Compose, damaged tables and Amharic. The lock and
+  the login screen take all, though they read the table only at the first key that needs it.
+- **The tests notice when it breaks**: `plants speed` plants 125 bugs in what was made faster, and a test fails for each.
+- **Warm paths take no memory** where a test with `@budget(max_heap_allocs: 0)` holds them.
 
-## Pictures that differ from Rust's
+## What Blood made better
 
-- `shadow-tight` of the launcher at scale 1.5: by 10 of 255 at most. It did so before
-  this work.
-- After logind goes away, Blood shows the caret again at once and Rust does not.
-- Not from this work: in `wear-live.sh` the toast "Look changed to" has another font,
-  size and corner than Rust's, and edges of popups and of the launcher differ.
+- **An effect in the type.** What draws needs no `Libc`, so every fast path runs in a test against the slow one, on random
+  pictures, with no compositor. Three ways of adding rows were tried and thrown away that way.
+- **`@budget`** turns "this path takes no memory" from a hope into a test that fails.
+- **Names that stay the same from build to build** let the linker lay what a start runs side by side (`PACKAGE.md`, "The order of
+  functions"). The kernel maps 64 KB around each page that is touched: the
+  same code took 1.0 to 1.5 MB less with the list than without, in each of the four programs that were compared.
+- **Tests that come back in seconds** after an edit, so each idea was measured instead of argued about.
+
+## What Blood made different
+
+| What | Shorter, safer or faster |
+|---|---|
+| The rows of a scaled wallpaper are added up together, and a ground is kept whole or not at all | shorter by a type; the peak is a tenth of Rust's |
+| A surface maps a buffer at its first picture, but one that is drawn once writes its rows with a call | faster: no page faults for a picture that is never drawn again |
+| The font of the first card stays open, with its outlines in the file | faster: 3 KB read for it, not 617 |
+| The sender of a notification is found with one read for each parent | faster, and safer: a name with brackets in it is read right |
+| The lock and the login screen wake for the next picture only when they may draw it | fewer wakes; the due time is one value, not a flag beside a timer |
+| The lit ground under a password is kept from the first key on; nothing of what is typed is in it | faster; what is wiped is as before |
+| The file of a card's picture that the compositor gave back is drawn in again | faster: the kernel need not find 574 KB for each. One more such file is kept for a second |
+| The table of dead keys is read at the first key that may need it | 1 MB less in a lock that waits |
+| A popup of the bar is painted in the bar's own strip and written to its file | faster: 4 page faults for the first popup, not 48 |
+| The checker that asks PAM is a process of its own | safer: when it dies, the session stays locked, and the lock asks another |
+
+Two rules came out of it. A buffer that is drawn whole is asked for with one `madvise`, not page by page. And a list of the
+order of functions is as old as the code: after a merge the notifier lacked 83 functions and held 0.8 MB more. Whoever
+merges last runs `order.sh`.
+
+## Still open
+
+- Level, not won: the rows without "win" in the table of the popups, and the slowest hundredth of answers beside five
+  connections that say nothing.
+- After an edit in what programs share, Rust set to build fast takes no longer than Blood (one round, 2.5 s and 2.7 s).
+
+## Still shaped like Rust, or missing
+
+- The cards are drawn in memory of their own and then copied into the file for the compositor; Rust draws in the file.
+  The copy is a fifth of what a card costs.
+- The programs are single threads, as Rust's are, but for scootbg's scaling.
+- Not measured: the GPU, other machines than this one, and real hardware.
+- The time of a start counts the kernel's part too, for which a program can do little: about half of the launcher's.
+
+## Found in Rust on the way
+
+They are in `RUST-BUGS.md`: L1, the launcher's index that can be out of date, is the one that this work met.
 
 ## The scripts
 
 | Script (`bench/`) | Does |
 |---|---|
-| `speed.py` | Every program against Rust's, in turns: time, memory, sizes. `STARTS=1` only starts, `COLD=1` with nothing in the page cache |
-| `greet-cost.sh` | The same for the login screen |
+| `all-speed.py` | The whole table of this page, in short turns that can stop and go on |
+| `speed.py` | Every program against Rust's: start, memory, use. `STARTS=1` only starts, `COLD=1` from the disk |
+| `app-cost.py` | Until the first picture and each step after it, for several builds at once |
+| `blend.py` | What a frame costs, and whether both draw the same |
+| `memory-parts.py` | Where the memory of the quietest programs lies |
+| `build-times.py`, `build-rounds.sh` | Building and testing: from nothing, after an edit, again; all rows in turns |
 | `popup-kinds.py` | Each kind of the bar's popups, its tooltip and its toast: first, second, closed, from row to row |
-| `launch-index.sh` | The launcher's start with 2,000 programs |
-| `launch-kept.py` | Changes desktop files at random between starts and compares each start with one that kept nothing |
-| `notify-frost.sh`, `notify-frost-cost.sh` | Notification cards over a wallpaper that changes: pictures, and time |
-| `plants speed` | Plants bugs in what was made faster; every one must make a test fail |
+| `crowd-cost.py`, `rest-cost.py` | The compositor beside connections that say nothing; a commit and a motion with 1 and 8 windows |
+| `order.sh` | Writes the order of functions again |
+| `launch-index.sh`, `launch-kept.py` | The launcher with 2,000 programs; its index after random changes |
+| `notify-frost.sh`, `notify-frost-cost.sh` | Cards over a wallpaper that changes: pictures, and time |
+| `bg-copies.sh` | The wallpaper's pictures beside Rust's |
+| `greet-cost.sh` | The login screen, from its first sign of life |
+| `plants speed` | Plants bugs in what was made faster |

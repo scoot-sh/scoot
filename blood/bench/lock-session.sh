@@ -67,7 +67,8 @@ lock() {
 }
 
 M=$HOME/bar-rust-target/release/scoot; [ -x "$M" ] || M=$S
-m() { $M msg "$@"; }
+# The pointer goes there as a hand moves it: what is only entered lights nothing.
+m() { case "${1:-} ${2:-}" in "pointer move" | "pointer click") $M msg pointer move $(($3 + 1)) "$4" > /dev/null ;; esac; $M msg "$@"; }
 locked() { m locked | tr -d ' \n'; }
 # A picture of a session whose program has ended compares well and proves nothing.
 shot() { [ -z "${L:-}" ] || kill -0 $L 2> /dev/null || echo "NOTHING RUNS at ${1##*/}"; m screenshot --no-cursor --out $1 "${@:2}" > /dev/null; }

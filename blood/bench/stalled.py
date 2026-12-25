@@ -31,7 +31,7 @@ def main():
         while not os.path.exists(d + '/s') and time.time() < end: time.sleep(.02)
         time.sleep(.5)
         waiting = call(); waiting.sendall(b'{"type":"wait_idle","quiet_ms":60000,"timeout_ms":60000}\n'); waiting.shutdown(socket.SHUT_WR)
-        a = ticks(p.pid); time.sleep(3); print(f'one that waits and has closed its end: {(ticks(p.pid) - a) / 3:.0f}% of a core')
+        a = ticks(p.pid); time.sleep(3); spins = (ticks(p.pid) - a) / 3; print(f'one that waits and has closed its end: {spins:.0f}% of a core')
         bad = []
         for _ in range(63):
             try:
@@ -44,6 +44,7 @@ def main():
         t = time.time() - start
         print(f'answered again after {t:.0f} s' if r == 'version' else f'still locked out after {t:.0f} s: {r}', f'({(ticks(p.pid) - a) / t:.1f}% of a core meanwhile)')
         print('alive' if p.poll() is None else 'GONE')
+        return p.poll() is None and r == 'version' and spins < 20
     finally:
         p.send_signal(signal.SIGTERM); p.wait(10); shutil.rmtree(d, ignore_errors=True)
-main()
+sys.exit(not main())

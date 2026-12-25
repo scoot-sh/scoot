@@ -39,6 +39,8 @@ test "closing gives the files back, and one that grew needs another surface" {
             }
             p.close_all(mut s.link)
             s.settle(mut p)?
+            // Nor is a pool left behind, that goes with its buffer.
+            assert s.c.wrong == "" && !s.c.things.any({ t => t is .Pool { .. } || t is .Buffer { .. } })
             s.close()
         }
         // Other tests may have some of their own meanwhile.

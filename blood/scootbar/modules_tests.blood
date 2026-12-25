@@ -10,6 +10,49 @@ test "a battery that is low at the start did not get low" {
     }
 }
 
+/// Waits until `timer`, set for the past, has gone off: the kernel may take a moment.
+priv fn has_gone_off(timer: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(timer, 1)
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0) == 1
+}
+
+/// Whether the clock's timer would wake the bar now that it has gone off.
+priv fn rings(mut m: Modules) -> bool needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    scootkit.sys.arm(m.timer, 1) ?? ()
+    assert has_gone_off(m.timer)
+    let waits: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
+    m.listen(mut waits)
+    waits.wake(.Titles, 0)
+    waits.wait(std.sys.Clock.now())
+    let first = waits.next()
+    assert first is .None || first == .Some((Source.Module(.Clock), 1))
+    first is .Some(_)
+}
+
+test "the clock's timer wakes the bar while any output has a clock, and is not set for one that has none" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let m = Modules.new(std.os.into_raw(scootkit.sys.timer()?))
+        let none = scootbar.config.parse(b"left = ['looks']\n")?
+        for with in ["left = ['clock']\n", "left = ['looks']\n[output.B]\nright = ['clock']\n"] {
+            m.reopen(none)
+            assert !rings(mut m)
+            // Gone off, and still so after a tick: that set it to nothing new.
+            m.tick(none)
+            let gone = std.os.poll_batch(m.timer, 1)
+            assert !m.news.has(.Clock) && (std.os.Libc.poll(mut gone, std.ffi.CNfds.from_u64(1), 0) ?? 0) == 1
+            let c = scootbar.config.parse(std.bytes.of_str(with))?
+            c.format = "%Y"
+            m.views[scootbar.module.Module.Clock.row()].clear()
+            m.reopen(c)
+            m.tick(c)
+            assert m.news.has(.Clock) && rings(mut m)
+            m.news = scootbar.module.Set.none()
+        }
+        std.os.close_quiet(std.os.from_raw(m.timer))
+        m.close()
+    }
+}
+
 test "what is sent to a module of the config's own is shown, and is news once" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
         let c = scootbar.config.parse(std.bytes.of_str("left = ['said', 'bell']\n[push.said]\n[bell.bell]\n"))?
@@ -26,6 +69,69 @@ test "what is sent to a module of the config's own is shown, and is news once" {
         }
         let bad = std.json.Doc.parse("{\"text\":3}")?
         assert m.set(0, bad.root(), c) != ""
+        m.close()
+    }
+}
+
+/// What module `name` says, after a reload to `bar`.
+priv fn after(mut m: Modules, bar: str, name: str) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { scootbar.config.Refused } {
+    let c = scootbar.config.parse(std.bytes.of_str(bar)) catch { scootbar.config.Refused { why } => return "refused: ${why}" }
+    m.reopen(c)
+    let i = c.customs.find_index({ x => x.name == name }) ?? 99
+    m.load(.Custom(i))
+    std.text.from_utf8_lossy(m.view.text)
+}
+
+test "what was said to a module outlives a reload, by its name and kind" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let first = "left = ['a', 'b', 'c', 'd']\n[push.a]\nplaceholder = 'was'\n[push.b]\nplaceholder = 'was'\n[bell.c]\n[push.d]\nplaceholder = 'was'\n"
+        let c = scootbar.config.parse(std.bytes.of_str(first))?
+        let m = Modules.new(-1)
+        m.open(c)
+        for (name, said) in [("a", "\"words\""), ("b", "null"), ("c", "{\"count\":3}")] {
+            let doc = std.json.Doc.parse(said)?
+            assert m.set(c.customs.find_index({ x => x.name == name }) ?? 99, doc.root(), c) == ""
+        }
+        // Others come before them, and another placeholder is only for the one that was told nothing.
+        let more = "left = ['z', 'a', 'b', 'c', 'd']\n[push.z]\nplaceholder = 'new'\n${first.replace("left = ['a', 'b', 'c', 'd']\n", "").replace("was", "new")}"
+        for (name, says) in [("a", "words"), ("b", ""), ("c", ""), ("d", "new"), ("z", "new")] { assert after(mut m, more, name)? == says }
+        assert m.bells.any({ b => b.state.count == 3 })
+        // Not placed for a while, it is still the same module.
+        assert after(mut m, more.replace("'a', ", ""), "a")? == "words"
+        // One that was gone, or was of another kind meanwhile, begins anew.
+        let without = "left = ['b']\n[push.b]\n"
+        assert after(mut m, without, "b")? == ""
+        assert after(mut m, more, "a")? == "new"
+        assert m.bells.all({ b => b.state.count == 0 })
+        let doc = std.json.Doc.parse("\"4\"")?
+        let now = scootbar.config.parse(std.bytes.of_str(more))?
+        assert m.set(now.customs.find_index({ x => x.name == "a" }) ?? 99, doc.root(), now) == ""
+        let bell = scootbar.config.parse(b"left = ['a']\n[bell.a]\n")?
+        m.reopen(bell)
+        assert m.bells.len() == 1 && m.bells[0].state.count == 0
+        assert after(mut m, "left = ['a']\n[push.a]\nplaceholder = 'new'\n", "a")? == "new"
+        m.close()
+    }
+}
+
+test "a command that runs on after a reload keeps its place beside what was said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let run = "[exec.run]\ncommand = ['sleep', '60']\n"
+        let c = scootbar.config.parse(std.bytes.of_str("left = ['run', 'bell']\n${run}[bell.bell]\n"))?
+        let m = Modules.new(-1)
+        m.open(c)
+        let fds = m.scripts.map({ e => e.fds() })
+        let doc = std.json.Doc.parse("5")?
+        let said = std.json.Doc.parse("{\"count\":5}")?
+        let at = c.customs.find_index({ x => x.kind == .Bell }) ?? 99
+        assert m.set(at, doc.root(), c) != "" && m.set(at, said.root(), c) == ""
+        let next = scootbar.config.parse(std.bytes.of_str("left = ['bell', 'run', 'x']\n[push.x]\n${run}[bell.bell]\n"))?
+        m.reopen(next)
+        for i in 0..next.customs.len() {
+            assert m.scripts[i].name == next.customs[i].name && m.bells[i].state.count == (if next.customs[i].kind == .Bell { 5 } else { 0 })
+            if next.customs[i].kind == .Exec { assert fds.contains(m.scripts[i].fds()) }
+        }
+        assert m.bells.len() == next.customs.len()
         m.close()
     }
 }

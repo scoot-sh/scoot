@@ -10,6 +10,7 @@ def png(path, w, h):
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", data) + part(b"IEND", b""))
 
 if len(sys.argv) < 3: sys.exit(__doc__)
+bad = 0
 scoot, programs = os.path.realpath(sys.argv[1]), [os.path.realpath(p) for p in sys.argv[2:]]
 pics = tempfile.mkdtemp(prefix="blood-apps3-pics")
 png(pics + "/wide.png", 70000, 4); png(pics + "/big.png", 12000, 12000); png(pics + "/good.png", 64, 36)
@@ -32,11 +33,14 @@ for program in programs:
             p = start([program, "daemon"], preexec_fn=(lambda: resource.setrlimit(resource.RLIMIT_AS, (limit, limit))) if limit else None)
             while "outputs" not in msg("query") and time.time() < end + 5: time.sleep(.05)
             print("-- %s, %s%s" % (picture, mode, ", %d MB" % (limit >> 20) if limit else "")); print("set: " + msg("set", pics + "/" + picture, "--mode", mode)); time.sleep(3 if limit else 1)
-            print("query: " + msg("query")); print("then: " + msg("set", pics + "/good.png")); time.sleep(.5)
-            print("lives: %s" % (p.poll() is None)); print("log: " + open(d + "/log").read().replace(pics, "P").strip(), flush=True)
+            print("query: " + msg("query")); then = msg("set", pics + "/good.png"); print("then: " + then); time.sleep(.5); shows = "good.png" in msg("query")
+            print("lives: %s" % (p.poll() is None))
+            if then or not shows or p.poll() is not None: bad += 1; print("WRONG: it does not show the next picture")
+            print("log: " + open(d + "/log").read().replace(pics, "P").strip(), flush=True)
         finally:
             for k in reversed(kids):
                 if k.poll() is None: k.kill()
                 k.wait()
             shutil.rmtree(d, ignore_errors=True)
 shutil.rmtree(pics)
+sys.exit(1 if bad else 0)

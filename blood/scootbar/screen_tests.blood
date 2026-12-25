@@ -140,3 +140,18 @@ test "a mark before a module that could not start stands before the next, and no
     o.settle(c, scootbar.module.Set.none())
     assert [i.marked for i in o.items] == [false, true, false, false]
 }
+
+test "a module is under the pointer only where the bar is, and nothing is once that was pulled off it" {
+    let c = scootbar.config.parse(std.bytes.of_str("left = ['clock', 'volume']\ncenter = []\nright = []")) ?? scootbar.config.built_in()
+    let o = some()
+    o.settle(c, scootbar.module.Set.none())
+    o.width = 100
+    o.height = 30
+    o.device_scale = 180
+    o.items[0].span = scootkit.tile.Span { lo: 0, hi: 60 }
+    o.items[1].span = scootkit.tile.Span { lo: 75, hi: 200 }
+    let on = Option<scootbar.module.Module>.Some(.Clock)
+    for (at, row) in [(0i64, 0i64), (39, 29)] { assert o.under(at, row) == on }
+    assert o.under(50, 7) == Option<scootbar.module.Module>.Some(.Volume) && o.under(99, 7) is .Some(_)
+    for (at, row) in [(45i64, 7i64), (100, 7), (-1, 7), (5, -1), (5, 30), (5, 400)] { assert o.under(at, row) is .None }
+}

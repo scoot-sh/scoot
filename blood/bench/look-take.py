@@ -4,10 +4,12 @@ Blood's, side by side: each gets a home of its own that starts the same, and
 the same helpers played by scripts, so nothing is ever fetched from anywhere.
 What they print, how they exit and every file they leave must be the same.
   look-take.py RUST_SCOOT BLOOD_SCOOTCTL LOOKS_DIR [TEXT]
-ONCE=1 leaves out Rust against itself; SHOW=1 prints what was said;
+PART=K/N plays every Nth of them. ONCE=1 leaves out Rust against itself; SHOW=1 prints what was said;
 DAMAGE=N gives each N damaged tar files as well."""
 import difflib, gzip, hashlib, io, os, random, re, shutil, stat, struct, subprocess, sys, tarfile, tempfile, zlib
+from verdict import judge, there
 RUST, BLOOD, LOOKS = map(os.path.abspath, sys.argv[1:4])
+there(RUST, BLOOD)
 ONLY = sys.argv[4] if len(sys.argv) > 4 else ''
 ONCE, SHOW, DAMAGE = os.environ.get('ONCE'), os.environ.get('SHOW'), int(os.environ.get('DAMAGE', '0'))
 TOP = tempfile.mkdtemp(prefix='blood-look-take.', dir='/tmp')
@@ -223,13 +225,16 @@ def differs(a, b):
     out = []
     for k, x, y in zip(('exit', 'out', 'err'), a, b):
         # What is wrong with a damaged tar has as many words as there are readers.
-        if x != y and not (k == 'err' and READER in x and READER in y): out.append(f'{k}\n    {x!r}\n    {y!r}'[:1500])
+        # Blood also asks how large a file says it is before it reads one that is cut off.
+        if x != y and not (k == 'err' and a[0] == b[0] != 0 and READER in x and (READER in y or ' byte cap)' in y)): out.append(f'{k}\n    {x!r}\n    {y!r}'[:1500])
     for p in sorted(set(a[3]) | set(b[3])):
         if p == 'log' and a[3].get(p) and b[3].get(p): out += [f'log: {l}' for l in difflib.unified_diff(*[x[3][p].decode().splitlines() for x in (a, b)], n=0, lineterm='') if a[3][p] != b[3][p]]
         elif a[3].get(p) != b[3].get(p): out.append(f'{p}: {str(a[3].get(p))[:300]} / {str(b[3].get(p))[:300]}')
     return out
 
-names = [n for n in cases if ONLY in n]; bad = {'rust': 0, 'blood': 0}; codes = {}; damage = {}
+names = [n for n in cases if ONLY in n]
+if os.environ.get('PART'): k, m = map(int, os.environ['PART'].split('/')); names = names[k - 1::m]
+bad = {'rust': [], 'blood': []}; codes = {}; damage = {}
 try:
     for n in names:
         want = once(n, 'a', RUST); codes[want[0]] = codes.get(want[0], 0) + 1
@@ -240,8 +245,10 @@ try:
                 how = 'same' if want[0] == got[0] and want[3] == got[3] else 'stricter' if got[0] else 'laxer'
                 damage[how] = damage.get(how, 0) + 1
                 if how != 'laxer': d = []
-            if d: bad[side] += 1; print(f'{n}: {side} differs: ' + '\n  '.join(d), flush=True)
+            if d: bad[side].append(n); print(f'{n}: {side} differs: ' + '\n  '.join(d), flush=True)
         if SHOW: print(n, *want[:3])
 finally: shutil.rmtree(TOP, ignore_errors=True)
 if damage: print('damaged tar files: ' + ', '.join(f'{v} {k}' for k, v in damage.items()))
-print(f'{len(names)} cases (Rust ended with {codes}); ' + ('' if ONCE else f'Rust against itself differs in {bad["rust"]}, ') + f'Blood in {bad["blood"]}')
+print(f'{len(names)} cases (Rust ended with {codes}); ' + ('' if ONCE else f'Rust against itself differs in {len(bad["rust"])}, ') + f'Blood in {len(bad["blood"])}')
+# Some are taken and some refused, or it does not look at them.
+sys.exit(judge(len(names), bad['rust'], bad['blood'], len(names) == 1 or len(codes) > 1))

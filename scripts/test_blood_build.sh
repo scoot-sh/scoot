@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Whether scripts/blood-build builds what the package's table says, builds again what an
+# edit changed, and fails when it should. A workspace of two small programs, the real
+# `blood`, which must be on PATH. About ten seconds.
+set -euo pipefail
+script=$(cd "$(dirname "$0")" && pwd)/blood-build
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/scripts" "$dir/nix" "$dir/blood"/{one,two,both}
+cp "$script" "$dir/scripts/"
+cd "$dir/blood"
+export BLOOD_DB=$dir/stores TMPDIR=$dir
+cat >../nix/blood-apps.nix <<'E'
+  programs = {
+    one = {
+      entry = "one.main";
+      description = "One";
+    };
+    second = {
+      entry = "two.main";
+      opt = "s";
+      binary = "the-second";
+      also.the-checker = "one.main";
+    };
+  };
+  binaryOf = name: name;
+E
+echo 'Workspace { members: ["one", "two", "both"] }' >workspace.blood
+echo 'Package { name: "both" }' >both/package.blood
+printf 'namespace both\n\npub fn word() -> str { "first" }\n' >both/word.blood
+for p in one two; do
+    echo "Package { name: \"$p\", deps: [Dep { name: \"both\", source: .Path { path: \"../both\" } }] }" >$p/package.blood
+    printf 'namespace %s\n\npub fn main() -> u8 needs { std.sys.Stdio } { std.sys.Stdio.write_out("%s ")  ?? (); std.sys.Stdio.write_out(both.word()) ?? (); 0 }\n' $p $p >$p/main.blood
+done
+
+bad=0
+# try WHAT WANTED_STATUS WANTED_WORDS [PROGRAM...]: what the three programs say together.
+try() {
+    local what=$1 status=$2 words=$3 got=0 said= p
+    shift 3
+    ../scripts/blood-build "$@" >"$dir/out" 2>&1 || got=$?
+    for p in one the-second the-checker; do [ ! -x "$dir/stores/programs/bin/$p" ] || said="$said$("$dir/stores/programs/bin/$p") "; done
+    if [ "$got $said" = "$status $words" ]; then echo "ok: $what"; else
+        bad=1
+        echo "FAILED: $what: status $got and '$said', not $status and '$words'"
+        cat "$dir/out"
+    fi
+}
+try "a name that is not there" 2 "" nobody
+try "one of them" 0 "one first " one
+try "all" 0 "one first two first one first "
+sed -i.old 's/first/later/' both/word.blood
+try "an edit, and one of them" 0 "one later two first one first " one
+try "the edit in all" 0 "one later two later one later "
+echo 'fn broken() -> u64 { nobody() }' >>two/main.blood
+sed -i.old 's/later/third/' both/word.blood
+# Blood checks the whole workspace, so none is built, and the old ones stay.
+try "code that does not compile" 1 "one later two later one later "
+grep -q nobody "$dir/out" || { bad=1; echo "FAILED: it does not say what is wrong"; }
+sed -i.old '/broken/d' two/main.blood
+try "mended" 0 "one third two third one third "
+exit $bad

@@ -3,7 +3,7 @@
 # whole and spoiled, they must print the same to the byte, refusals included.
 # usage: same.sh SEEDS COUNT OLD NEW (needs $PROBE_RUST, which makes the messages)
 set -eu
-dir=$(mktemp -d /tmp/blood-ctl/same.XXXXXX)
+dir=$(mktemp -d /tmp/blood-ctl-same.XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 seed=1
 while [ "$seed" -le "$1" ]; do

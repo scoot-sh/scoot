@@ -118,7 +118,7 @@ cases = {
     "bus hangs up": dict(entry=RUN, bus={"StartTransientUnit": "hang up"}), "scope odd": dict(entry=RUN, bus={"StartTransientUnit": "odd"}),
     "own folder": dict(entry=RUN + "Path=ROOT/work dir\n", bus=ok), "no such folder": dict(entry=RUN + "Path=/no/such\n", bus=ok), "relative folder": dict(entry=RUN + "Path=tmp\n", bus=ok),
     "home is no folder": dict(entry=RUN, bus=ok, env={"HOME": "/no/such"}), "home unset": dict(entry=RUN, bus=ok, unset=["HOME"]),
-    "no such program": dict(entry="Exec=/no/such/program x\n", bus=ok, runs=False), "no such program, no bus": dict(entry="Exec=/no/such/program x\n", runs=False, differs="err"),
+    "no such program": dict(entry="Exec=/no/such/program x\n", bus=ok, runs=False), "no such program, no bus": dict(entry="Exec=/no/such/program x\n", runs=False, differs=("err", "out")),
     "action": dict(entry=RUN + act, bus=ok, args=["--action", "new-win"]), "strange id": dict(id="a b-é_x", entry=RUN, bus=ok),
     "activated": dict(entry=RUN + "DBusActivatable=true\n", bus=ok, runs=False), "activated without Exec": dict(entry="DBusActivatable=true\n", bus=ok, runs=False),
     "action activated": dict(entry=RUN + "DBusActivatable=true\n" + act, bus=ok, args=["--action", "new-win"], runs=False),
@@ -139,9 +139,11 @@ def compare():
         if case.get("term"):
             case = dict(case, entry="Exec=ROOT/seen -c y\nTerminal=true\n", env={"PATH": top + "/bin"})
         a, b, c = (once(p, name, case) for p in (rust, rust, blood))
+        if not a["saw"] and name == "in its scope": sys.exit("Rust's starts nothing: proves nothing")
         for i, (x, y) in enumerate(((a, b), (a, c))):
             keys = [k for k in x if x[k] != y[k]]
-            if i and case.get("differs") in keys: keys.remove(case["differs"])
+            # Blood says why; that it failed, and how it ends, must be the same.
+            if i and case.get("differs") and b'"code":"launch-failed"' in y["out"]: keys = [k for k in keys if k not in case["differs"]]
             if keys:
                 bad[i] += 1; print("differs:" if i else "control differs:", name, *("\n   %s\n     rust  %s\n     other %s" % (k, x[k], y[k]) for k in keys))
     print("%d cases: rust differs from rust in %d, blood from rust in %d" % (len(cases), *bad))
@@ -177,7 +179,12 @@ def killed(prog, n=150):
     return torn, last, after, sorted(os.listdir(os.path.dirname(p)))
 try:
     bad = compare() + real_bus()
-    print("24 launchers at once count: rust %s, blood %s" % ([many(rust) for _ in range(3)], [many(blood) for _ in range(3)]))
-    for n, p in (("rust", rust), ("blood", blood)): print("150 killed while they run, %s: torn %d, counted %d, one more makes %d, left %s" % ((n,) + killed(p)))
+    counts = [many(blood) for _ in range(3)]; print("24 launchers at once count: rust %s, blood %s" % ([many(rust) for _ in range(3)], counts)); bad += counts != [24] * 3
+    left = {}
+    for n, p in (("rust", rust), ("blood", blood)):
+        torn, last, after, files = left[n] = killed(p); print("150 killed while they run, %s: torn %d, counted %d, one more makes %d, left %s" % (n, torn, last, after, files))
+    # What a killed one leaves behind has a name of its own, and the next one clears it away.
+    torn, last, after, files = left["blood"]
+    if torn or after != last + 1: bad += 1; print("WRONG: the history was torn, or one was not counted")
 finally: shutil.rmtree(top, ignore_errors=True)
 sys.exit(bad > 0)

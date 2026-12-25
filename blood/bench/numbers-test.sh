@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# numbers-test.sh: what numbers.py tells and what it lets through, on made-up code.
+# numbers-test.sh: what outside-numbers.py tells and what it lets through, on made-up code. NUMBERS: another one.
 set -u
 cd "$(dirname "$0")"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; bad=0
-mkdir -p "$T/bench" "$T/scoot-xwm"; cp numbers.py "$T/bench/"; git -C "$T" init -q
+mkdir -p "$T/bench" "$T/scoot-xwm"; cp "${NUMBERS:-outside-numbers.py}" "$T/bench/outside-numbers.py"; git -C "$T" init -q
 for p in scoot scoot-dbus scoot-gl scoot-cursor scoot-core scoot-ipc scoot-look scoot-common scootkit; do mkdir "$T/$p"; done
 # told NAME WANT CODE: WANT is what is said of it, rule by rule.
 told() {
     printf 'namespace xwm\n\npub struct Box4 { pub x: i32, pub w: u32, pub y0: i64, pub y1: i64 }\nenum Request { Put { at: u32 } }\nconst MOST: u32 = 4\n\n%s\n' "$3" >"$T/scoot-xwm/wire.blood"
-    local got; got=$(cd "$T" && python3 bench/numbers.py | sed -n 's/^[^:]*:[0-9]*: \([a-z]*\): .*/\1/p' | tr '\n' ' ')
+    local got; got=$(cd "$T" && python3 bench/outside-numbers.py | sed -n 's/^[^:]*:[0-9]*: \([a-z]*\): .*/\1/p' | tr '\n' ' ')
     [ "${got% }" = "$2" ] || { echo "FAILED $1: '${got% }', not '$2'"; bad=1; }
 }
 told "a sum in 32 bits" narrow 'fn f(b: Box4) -> i64 { (b.x + b.x).to_i64() }'
