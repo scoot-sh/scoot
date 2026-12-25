@@ -3,11 +3,15 @@
 # all each says and writes. Usage: look.sh RUST BLOOD LOOKS_DIR [RANDOM_LOOKS]
 # Two runs of the Rust one are the control. The wording of a TOML error is the
 # parser's own, so only the first words of those are compared.
-set -u
+set -u; . "$(dirname "$(realpath "$0")")/verdict.sh"; there "$1" "$2"
 rust=$1 blood=$2 looks=$(realpath "$3") random=${4:-200}
 work=$(mktemp -d /tmp/blood-bg-look.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 here=$(cd "$(dirname "$0")" && pwd)
+# One that says the same of a look and of nothing would take the whole time to say so.
+tells() { "$1" validate "$looks/afterglow" > /dev/null 2>&1 && ! "$1" validate /nowhere > /dev/null 2>&1; }
+tells "$rust" || { echo "Rust's takes a look that is not there, or refuses one that is: proves nothing"; exit 75; }
+tells "$blood" || { echo "BAD: Blood's takes a look that is not there, or refuses one that is"; exit 1; }
 same=0 differ=0
 # From a parser's error on, only that there was one. Ratios are compared to 13
 # digits: the last bits of a power differ between the two math libraries.
@@ -59,4 +63,5 @@ perl "$here/look-random.pl" "$looks" "$work/random" "$random" "${SEED:-1}"
 if [ -z "${NO_CONTROL:-}" ]; then other=$rust; run "Rust against itself"; fi
 other=$blood
 run "Rust against Blood"
+[ $good -gt 0 ] && [ $same -gt $good ] || { [ $differ = 0 ] || exit 1; echo "not some accepted and some refused: proves nothing"; exit 75; }
 [ $differ = 0 ]

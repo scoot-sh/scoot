@@ -110,7 +110,7 @@ sub run {
     return $all;
 }
 sub kept { my $s = shift; my $t = ""; for (sort glob "$work/$s/*/*") { open my $f, "<:raw", $_; local $/; $t .= substr($_, length "$work/$s") . "\n" . <$f> } $t }
-my (%why, %same, %good, %differ);
+my (%said, %why, %same, %good, %differ);
 for my $n (1 .. $count) {
     system "rm -rf '$work'/a '$work'/b"; mkdir "$work/a"; mkdir "$work/b";
     my ($what, @args, $bytes);
@@ -138,6 +138,7 @@ for my $n (1 .. $count) {
     unlink glob "'$work/*.*'";
     open my $f, ">:raw", $args[1] or die; print $f $bytes; close $f;
     my ($x, $y) = (run($rust, "a", @args), run($blood, "b", @args));
+    $said{$x} = 1;
     $x .= kept("a"); $y .= kept("b");
     $good{$what}++ if $x =~ /^exit 0/;
     $why{$1}++ if $ENV{WHY} && $x =~ /^(error: [^:]*: .{0,60})/m;
@@ -151,4 +152,6 @@ for my $n (1 .. $count) {
 }
 for (sort keys %{ { %same, %differ } }) { printf "%s: %d the same, %d not (%d accepted by Rust)\n", $_, $same{$_} // 0, $differ{$_} // 0, $good{$_} // 0 }
 print "$why{$_} $_\n" for sort { $why{$b} <=> $why{$a} } keys %why;
+if (!%differ && keys %said < 2) { print "Rust says one and the same of everything: proves nothing\n"; exit 75 }
+if (!%good) { print "Rust accepted none: proves nothing\n"; exit(%differ ? 1 : 75) }
 exit(%differ ? 1 : 0);

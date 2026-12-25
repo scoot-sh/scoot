@@ -6,7 +6,9 @@ that is worn then must be the same.
 ONCE=1 leaves out Rust against itself. Also told: how long from a save to the
 look being worn, and the processor time of a minute's tenth with nothing saved."""
 import collections, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+from verdict import judge, there
 RUST, BLOOD, LOOKS = map(os.path.abspath, sys.argv[1:4])
+there(RUST, BLOOD)
 ONLY = sys.argv[4] if len(sys.argv) > 4 else ''
 TOP = tempfile.mkdtemp(prefix='blood-look-watch.', dir='/tmp')
 TWICE = 'rendered watched save into HOME/cache/scoot/rendered/mine-watch'
@@ -89,16 +91,16 @@ def run(name, side, exe):
         shutil.rmtree(home, ignore_errors=True)
     return out, times, idle
 
-bad = {'rust': 0, 'blood': 0}; saves = 0
+bad = {'rust': [], 'blood': []}; saves = heard = 0
 try:
     for n in [n for n in CASES if ONLY in n]:
-        want, t1, i1 = run(n, 'a', RUST); saves += len(want)
+        want, t1, i1 = run(n, 'a', RUST); saves += len(want); heard += len(t1)
         for side, exe in [('blood', BLOOD)] if os.environ.get('ONCE') else [('rust', RUST), ('blood', BLOOD)]:
             got, t2, i2 = run(n, 'b', exe)
-            if len(want) != len(got): bad[side] += 1; print(f'{n}: {side} ended elsewhere: {len(want)} {len(got)}')
+            if len(want) != len(got): bad[side].append(n); print(f'{n}: {side} ended elsewhere: {len(want)} {len(got)}')
             for i, (x, y) in enumerate(zip(want, got)):
                 if x == y: continue
-                bad[side] += 1; print(f'{n} save {i}: {side} differs')
+                bad[side].append(f'{n} {i}'); print(f'{n} save {i}: {side} differs')
                 for l, o in zip((collections.Counter(x[0]) - collections.Counter(y[0])).elements(), list((collections.Counter(y[0]) - collections.Counter(x[0])).elements()) + [''] * 99):
                     j = next((j for j in range(min(len(l), len(o))) if l[j] != o[j]), 0); j = max(0, j - 80); print(f'   - {l[j:j + 260]}\n   + {o[j:j + 260]}')
                 for l in list((collections.Counter(y[0]) - collections.Counter(x[0])).elements())[sum((collections.Counter(x[0]) - collections.Counter(y[0])).values()):]: print('   + ' + l[:260])
@@ -108,4 +110,5 @@ try:
                 if x[2] != y[2]: print(f'   exit {x[2]} {y[2]}')
             if side == 'blood' and i1 is not None: print(f'{n}: save to worn, ms: Rust {[int(t * 1000) for t in t1]}, Blood {[int(t * 1000) for t in t2]}; processor in 6 s at rest, ms: Rust {i1}, Blood {i2}')
 finally: shutil.rmtree(TOP, ignore_errors=True)
-print(f'{saves} saves: ' + ('' if os.environ.get('ONCE') else f'Rust against itself differs in {bad["rust"]}, ') + f'Blood in {bad["blood"]}')
+print(f'{saves} saves: ' + ('' if os.environ.get('ONCE') else f'Rust against itself differs in {len(bad["rust"])}, ') + f'Blood in {len(bad["blood"])}')
+sys.exit(judge(saves, bad['rust'], bad['blood'], heard))

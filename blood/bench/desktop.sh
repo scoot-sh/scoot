@@ -7,6 +7,7 @@
 #   desktop.sh DIR_AND_PREFIX OUT      programs: DIR_AND_PREFIXscoot, ...scootbar, ...
 set -u
 at=$1 out=$2 scoot=${SCOOT:-${1}scoot}
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$scoot" "$at"{scoot,scootbg,scootbar,scootlaunch}
 rm -rf "$out"; mkdir -p "$out"
 XDG_RUNTIME_DIR=$(mktemp -d "${TMPDIR:-/tmp}/blood-desktop.XXXXXX") || exit 1; export XDG_RUNTIME_DIR
 export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config XDG_STATE_HOME=$XDG_RUNTIME_DIR/state XDG_CACHE_HOME=$XDG_RUNTIME_DIR/cache SCOOT_SOCKET=$XDG_RUNTIME_DIR/ipc.sock
@@ -38,4 +39,5 @@ for p in "${mine[@]}"; do
     i=$((i + 1))
 done > "$out/lives"
 kill "$pid"; wait "$pid"; echo "scoot ended with $?" >> "$out/lives"
+seen "$out"/{1-desktop,2-launcher,3-typed,4-closed,5-left}.png || gone=1
 exit $gone

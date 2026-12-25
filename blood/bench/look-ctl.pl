@@ -123,7 +123,7 @@ sub run {
 }
 
 my @cases; require "${here}look-ctl-cases.pl"; @cases = cases();
-my ($n, $bad, $steps, $k0) = (0, 0, 0, 0);
+my ($n, $bad, $steps, $k0, %ends) = (0, 0, 0, 0);
 @names = ('rust', $control ? 'rust again' : 'blood');
 for my $case (@cases) {
   my ($name, @steps) = @$case; next if $only ne '' && $name !~ /\Q$only\E/; next if $k0++ % $parts != $part; $n++;
@@ -135,10 +135,12 @@ for my $case (@cases) {
     my @r = map { run($_, { %$env }, $peers, @cmd) } @d; my @t = map { tree($_) } @d;
     # Rust also keeps what the bar and foot refused, so it has more to clear away.
     if ($r[0]{variants}) { $odd = 1 } if ($odd) { for my $r (@r) { $r->{$_} =~ s/^.*(?:pruned|reusing) cached render.*\n//gm for qw(stdout stderr log) } for my $t (@t) { delete $t->{$_} for grep { m{^W/cache/scoot} } keys %$t } }
+    $ends{$r[0]{exit}} = 1;
     for my $part (qw(exit stdout stderr log)) { next if $r[0]{$part} eq $r[1]{$part}; $wrong = 1; print "$name, step $k (@cmd): $part differs\n" . apart($r[0]{$part}, $r[1]{$part}) }
     my %all = (%{$t[0]}, %{$t[1]});
     for my $p (sort keys %all) { my ($x, $y) = map { $_->{$p} // 'nothing' } @t; next if $x eq $y; $wrong = 1; print "$name, step $k (@cmd): $p differs\n" . apart($x, $y) }
     if ($show) { print "-- $name, step $k: @cmd\n$r[0]{stdout}$r[0]{stderr}asked:\n$r[0]{log}(exit $r[0]{exit})\n" }
     last if $wrong }
   $bad += $wrong; }
-print "$n cases, $steps steps: " . ($n - $bad) . " the same, $bad not\n"; exit($bad ? 1 : 0);
+print "$n cases, $steps steps: " . ($n - $bad) . " the same, $bad not\n"; if (!$bad && $steps > 20 && keys %ends < 2) { print "all of them end alike: proves nothing\n"; exit 75 }
+exit($bad ? 1 : 0);
