@@ -101,50 +101,43 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 
 ## Memory, with functions in order: 2026-12-25
 
-What a program runs lies side by side in it now (`PACKAGE.md`, "The order of functions"). Built at
-59b3b9c55 with lld and the levels of the packages. Kilobytes at rest, medians; "all" means that the
-ordered program had less in every round. Rust was compared in other rounds.
+What a program runs lies side by side in it now (`PACKAGE.md`, "The order of functions"). These are the
+programs of the package at 816c8b448, against Rust's of 2026-12-24. Kilobytes, medians of 9 rounds (login
+screen 10), on a machine shared with other work. Blood had less in every round of every row.
 
-| | Rust | Blood before | Blood in order | Rounds against Rust, against before |
-|---|---|---|---|---|
-| Wallpaper | 1,897 | 1,962 | 909 | all 9, all 20 |
-| Wallpaper, with a picture | 6,754 | 2,086 | 1,094 | all 9, 19 of 20 |
-| Launcher | 4,080 | 3,534 | 2,034 | all 13, all 20 |
-| Launcher, at the end | 4,368 | 4,200 | 2,692 | all 13, all 20 |
-| Switcher: waits / open / closed again | 2,714 / 3,174 / 3,027 | 2,871 / 3,237 / 2,987 | 1,375 / 1,805 / 1,555 | 9 rounds, medians only; 39 of 40 |
-| Bar | 4,576 | 3,230 | 1,960 | all 7, all 20 |
-| Notifications | 2,466 | 2,072 | 983 | all 7, all 36 |
-| Portal | 2,912 | 456 | 393 | all 7, all 8 |
-| Lock | 16,608 | 10,016 | 8,612 | all 7, all 20 |
-| Text login | 1,505 | 2,041 | 1,017 | 9 rounds, medians only; 56 of 60 |
+| | Rust | Blood |
+|---|---|---|
+| Compositor: at rest / one window / at the end | 18,896 / 21,686 / 42,100 | 10,324 / 12,601 / 15,094 |
+| Bar | 4,703 | 1,889 |
+| Wallpaper: a color / a picture | 1,914 / 6,771 | 916 / 1,108 |
+| Launcher: at rest / at the end | 3,953 / 4,242 | 1,673 / 2,055 |
+| Switcher: waits / open / closed again | 2,727 / 3,203 / 3,057 | 1,350 / 1,722 / 1,472 |
+| Notifications: at rest / with cards | 2,566 / 3,518 | 1,226 / 2,221 |
+| Portal | 884 | 334 |
+| Lock | 16,588 | 8,200 |
+| Login screen | 10,132 | 3,682 |
+| Text login | 1,461 | 869 |
 
-No start, key, picture, card or question got slower by the sign test. Nearest to it is the lock's start: 11.6 ms
-before, 11.7 ms now, less in only 6 of 20 rounds. The bar
-is quicker when a window opens (17 of 20) and when the workspace changes (15 of 20).
+What the order alone gives, the same code linked without and with it at 59b3b9c55, 20 rounds: launcher 3,534 to
+2,034, bar 3,230 to 1,960, wallpaper 1,962 to 909, lock 10,016 to 8,612. No start and no key got slower by the
+sign test. The bar is quicker when a window opens (17 of 20) and when the workspace changes (15 of 20).
 
 What else made it less, before the order: a password's memory is two real pages and not two of 64 KB,
 the switcher gives its picture back when it closes, and a font keeps room for its letters.
 
-What is left in the switcher (`bench/memory-parts.py`): 596 KB of program text, 480 KB of its constants,
-116 KB of heap. The screen reader's probe holds 624 KB against 506; the difference is program text, for
+What is left in the switcher (`bench/memory-parts.py`): 712 KB of program text, 412 KB of its constants,
+140 KB of heap. The screen reader's probe holds 624 KB against 506; the difference is program text, for
 the probe is no package and has no list.
 
 ## Still open
 
-Every row here is a loss, or was one when last measured.
-
 | | Rust | Blood |
 |---|---|---|
-| Notifications, start | 1.3 ms | 1.5 ms |
-| Notifications, one card (9 rounds, no sign test) | 0.8 ms | 1.1 ms |
-| Switcher, open: time (one run, machine busy) | 471 us | 581 us |
-| Size of the lock (with its checker 0.20 MB more) | 1,725 KB | 2,101 KB |
-| Size of the login screen, `--opt s` | 2,119 KB | 2,297 KB |
-| Size of the wallpaper, `--opt 2` | 2,102 KB | 2,166 KB |
-| Size of the launcher | 3,347 KB | 3,477 KB |
+| Launcher, a key (Blood quicker in 1 of 9 rounds) | 317 us | 371 us |
 
-Sizes are of builds on vm2; the packages, built for any machine, are smaller. Not
-measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
+Not to be told apart now: a notification's card (4 of 9), opening the switcher (5 of 9). The
+notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
+than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
 ## What is proven, and how
 
