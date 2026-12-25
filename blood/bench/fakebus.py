@@ -264,7 +264,7 @@ class Thing(Conn):
     """A program with objects: {path: {interface: {property: V}}}."""
 
     def __init__(self, path, objects):
-        self.objects, self.silent, self.broken = objects, False, False
+        self.objects, self.silent, self.broken, self.menu = objects, False, False, None
         super().__init__(path, self.answer)
 
     def answer(self, path, interface, member, args, sender):
@@ -279,6 +279,8 @@ class Thing(Conn):
             return "a{sv}", (here[args[0]],)
         if member == "GetManagedObjects":
             return "a{oa{sa{sv}}}", (self.objects,)
+        if member == "GetLayout" and self.menu is None:
+            return "org.freedesktop.DBus.Error.UnknownObject"
         if member == "GetLayout":
             return "u(ia{sv}av)", (1, self.menu)
         return "", ()
