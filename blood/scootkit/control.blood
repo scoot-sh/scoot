@@ -144,9 +144,11 @@ pub fn Server.rested(mut s: Server) { s.tired = false }
 pub fn Server.listening(s: Server) -> i32 { if s.tired { -1 } else { s.listener } }
 
 /// What to poll client `i` for. Nothing (-1) when it only waits for an answer
-/// and has said all it will, or more than is kept: `poll` would not rest.
-pub fn Server.interest(s: Server, i: u64) -> std.os.PollFd {
+/// and has said all it will, or more than is kept: `poll` would not rest. From one
+/// that is `held` nothing is read; `poll` still tells when it hangs up.
+pub fn Server.interest(s: Server, i: u64, held: bool = false) -> std.os.PollFd {
     let waiting = s.behind(i)
+    if held && !waiting { return std.os.PollFd { fd: s.conns[i].fd, events: 0, revents: 0 } }
     let deaf = !waiting && (s.conns[i].ended || s.conns[i].input.len() > s.limits.line)
     std.os.PollFd { fd: if deaf { -1 } else { s.conns[i].fd }, events: if waiting { 4 } else { 1 }, revents: 0 }
 }
@@ -229,6 +231,20 @@ pub fn Server.receive(mut s: Server, i: u64) needs { std.os.Libc } {
     }
     if got > 0 { s.conns[i].input.push_bytes(chunk[0..got.to_u64()]) }
     if got == 0 { s.conns[i].ended = true }
+}
+
+/// Whether something that client `i` sent can be taken with `next_line`: a whole
+/// line, or all there is of one that sends no more.
+pub fn Server.has_line(s: Server, i: u64) -> bool {
+    let c = s.conns[i]
+    c.ended && c.input.len() > 0 || c.input.view_range(c.seen, c.input.len()).find_byte_opt('\n') is .Some(_)
+}
+
+/// Ends client `i` if it has hung up. One that only sends no more has not.
+pub fn Server.miss(mut s: Server, i: u64) needs { std.os.Libc } {
+    let fds = std.os.poll_batch(s.conns[i].fd, 0)
+    // Asked for nothing, it tells of nothing else.
+    if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) > 0 { s.conns[i].dead = true }
 }
 
 /// Takes client `i`'s next whole line into `line`, unless it is behind on

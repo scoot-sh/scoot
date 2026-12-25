@@ -1,9 +1,9 @@
 /// What the control socket asks for, done.
 namespace scoot.server
 
-/// Answers every request that is in.
+/// Answers the requests that are in, for as long as a round may take.
 pub fn Server.serve(mut s: Server) needs { Machine, std.Unsafe } {
-    while s.desk.next() is .Some(asked) {
+    while s.desk.next(std.sys.Clock.now()) is .Some(asked) {
         let from = asked.from
         let request = try { ipc.decode_request(asked.line)? } catch { ipc.Wrong { why, .. } => {
             s.desk.answer(from, .Error { message: why })

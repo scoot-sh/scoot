@@ -312,9 +312,9 @@ s.lines[i].fds.len() > 1000 * s.most_loose
 >>>>
 
 <<<< scoot/desk.blood
-if !d.waits_for(from) && d.server
+!d.waits_for(from) && d.server.next_line
 ====
-if d.server
+d.server.next_line
 >>>>
 
 <<<< scoot/desk.blood
