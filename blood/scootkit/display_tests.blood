@@ -46,8 +46,34 @@ test "an id is only used again once the compositor has let go of it" {
     }
 }
 
+test "what is bound is asked for by name, version and new id" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (ours, theirs) = scootkit.sys.pair() catch { _ => { std.r#test.fail_msg("no sockets"); return } }
+        let d: Display<Thing> = Display.on(ours)
+        assert d.bind_named(9, 7, b"abc", 4, .Seat) == 2
+        // Nothing is said of an object there never was.
+        d.destroy(0, 1)
+        d.destroy(2, 3)
+        d.wire.flush() ?? ()
+        let said: [u8; 64] = [0; 64]
+        let n = std.os.Libc.read(theirs, mut said)?.to_u64()
+        let want = event(9, 0, [7, 4, 0x00636261, 4, 2])
+        want.push_bytes(event(2, 3, []))
+        assert said[0..n].eq(want)
+        // The first id of all is let go of like any other.
+        let _ = std.os.write_raw_all(theirs, event(1, 1, [2])) catch { _ => () }
+        d.wire.fill() ?? ()
+        let none = try { d.next()? is .None } catch { _ => false }
+        assert none && d.id(.Seat) == 2
+        std.os.close_quiet(std.os.from_raw(ours))
+        std.os.close_quiet(std.os.from_raw(theirs))
+    }
+}
+
 test "objects the compositor makes are known until they are gone" {
     let d: Display<Thing> = Display.on(-1)
+    d.adopt(0xff000000, .Theirs)
+    assert d.what(0xff000000) == .Some(.Theirs)
     d.adopt(0xff000002, .Theirs)
     assert d.what(0xff000002) == .Some(.Theirs) && d.what(0xff000001) == .None && d.what(0xffffffff) == .None
     // One no compositor would make is not taken.

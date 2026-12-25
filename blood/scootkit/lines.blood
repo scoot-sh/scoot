@@ -87,3 +87,27 @@ test "lines come whole, however they were cut" {
         assert l.fd == -1
     }
 }
+
+test "what the other side does not take yet waits, and who is gone is noticed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = std.os.unix_pair()?
+        let (theirs, l) = (std.os.into_raw(move a), Lines { fd: std.os.into_raw(move b) })
+        std.os.fcntl_nonblocking(l.fd, true)?
+        l.say("x")
+        assert l.wants() == 5 && l.flush() && l.wants() == 1
+        for _ in 0..1_000_000 { l.say("line\n") }
+        assert l.flush() && l.wants() == 5
+        let took: u64 = 0
+        let cup: Vec<u8> = Vec.zeroed_u8(1 << 20)
+        while l.wants() == 5 && took < 10_000_000 {
+            took += std.os.Libc.read(theirs, mut cup)?.to_u64()
+            assert l.flush()
+        }
+        assert l.fill()
+        std.os.close_quiet(std.os.from_raw(theirs))
+        assert !l.fill()
+        l.say("x")
+        assert !l.flush()
+        l.close()
+    }
+}

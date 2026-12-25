@@ -101,23 +101,6 @@ pub fn Tile.fill(mut t: Tile, pixel: u32) {
     }
 }
 
-/// Puts the ground back in a rounded shape, over what was drawn there. Each
-/// row takes the ground at the shape's middle.
-pub fn Tile.uncover(mut t: Tile, x: Span, y: Span, radius: i64, g: Ground) {
-    let r = round_by(x, y, radius)
-    for py in std.num.max(y.lo, 0)..std.num.min(y.hi, t.height) {
-        let pixel = g.pixel(x.lo + (x.hi - x.lo) / 2, py, t.height)
-        for px in std.num.max(x.lo, t.span.lo)..std.num.min(x.hi, t.span.hi) {
-            let c = covered(px, py, x, y, r)
-            let at = ((py * (t.span.hi - t.span.lo) + px - t.span.lo) * 4).to_u64()
-            for i: u64 in 0..4 {
-                let (new, old) = (pixel >> (i * 8).to_u32() & 0xff, t.pixels[at + i].to_u32())
-                t.pixels[at + i] = div255(new * c + old * (255 - c)).to_u8()
-            }
-        }
-    }
-}
-
 priv fn shade(c: Color, alpha: u32) -> u32 {
     div255(c.b.to_u32() * alpha) | div255(c.g.to_u32() * alpha) << 8 | div255(c.r.to_u32() * alpha) << 16 | alpha << 24
 }

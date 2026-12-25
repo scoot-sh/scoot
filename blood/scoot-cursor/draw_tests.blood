@@ -23,6 +23,15 @@ test "every drawing is read to its end and has a place to point with" {
     for bad in ["1 2", "M1", "M1 2 3", "m0 0 L", "m0 0c1 1", "m0 0a1 1 0 2 0 1 1", "m0 0q1 1 1 1", "M..", "-"] { assert !o.path(std.bytes.of_str(bad), 0.1) }
 }
 
+test "an arc too small for its ends is as large as it must be" {
+    for d in ["M0 0A1 1 0 0 1 6 8Z", "M0 0A1 1 0 0 0 6 8Z", "M0 0A2 2 45 1 1 6 8Z"] {
+        let o = Outline {}
+        assert o.path(std.bytes.of_str(d), 0.01) && o.dots.len() > 8
+        // Half a circle around the middle of the two, which its last point is.
+        for p in o.dots { assert (apart(p, Dot { x: 3.0, y: 4.0 }) - 5.0).abs() < 0.001 }
+    }
+}
+
 /// One drawing in four, so that they are drawn side by side.
 priv fn misplaced(first: u64) -> str {
     for size in 1i64..70 {

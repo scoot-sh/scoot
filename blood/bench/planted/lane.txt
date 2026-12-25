@@ -52,7 +52,7 @@ if fence >= 0 && k.of[10] != 0
 if fence > 99999
 >>>>
 
-<<<< scoot/drm_planes.blood
+<<<< scoot/drm_planes.blood @card
 (ROOM / 4).to_u32(), 0])? } catch { std.os.Errno { .. } => return [] }
     c.listed(0, c.page.u32(8))
 ====
@@ -182,7 +182,7 @@ std.bytes.store_u64_le_slice(mut from, 16, value)
 std.bytes.store_u64_le_slice(mut from, 16, value + 1)
 >>>>
 
-<<<< scoot/fences.blood
+<<<< scoot/fences.blood @card
 if busy < 0 || !scoot.sys.reach_after
 ====
 if true || !scoot.sys.reach_after

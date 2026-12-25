@@ -88,7 +88,7 @@ sub tree {
   my ($dir) = @_; my (%t, %more); my @todo = map { "$dir/$_" } qw(home run state cache out);
   while (@todo) { my $p = shift @todo; my $n = same($p, $dir);
     if (-l $p) { $t{$n} = 'link ' . same(readlink($p), $dir) } elsif (-S $p) { $t{$n} = 'socket' }
-    elsif (-d $p) { $t{$n} = 'folder'; opendir my $d, $p; push @todo, map { "$p/$_" } sort grep { !/^\.\.?$/ } readdir $d }
+    elsif (-d $p) { $t{$n} = 'folder'; opendir(my $d, $p); push @todo, map { "$p/$_" } sort grep { !/^\.\.?$/ } readdir $d }
     elsif (-f $p) { my $m = sprintf '%03o', (stat $p)[2] & 0777; my $c = get($p); my $new = "file $m " . ($p =~ /\.tar$/ ? packed($p) : same($c, $dir)); push @{$more{$n}}, $new } }
   # Two renders of one look differ only in the mark their names end in.
   $t{$_} = join "\n", sort @{$more{$_}} for keys %more;

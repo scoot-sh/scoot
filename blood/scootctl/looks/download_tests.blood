@@ -105,3 +105,39 @@ test "a download that is not the picture that was named leaves nothing" {
         }
     }
 }
+
+test "a picture may be as large as the cap, and no byte more" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.write("/part", Vec.filled<u8>(MOST_IMAGE + 1, 0))?
+        let judged = try { judge("/part", "x")?; "" } catch { scootctl.Failed { why } => why }
+        assert judged == "the download is ${MOST_IMAGE + 1} bytes (over the ${MOST_IMAGE} byte cap)"
+        std.sys.Fs.write("/part", Vec.filled<u8>(MOST_IMAGE, 0))?
+        let whole = try { judge("/part", "x")?; "" } catch { scootctl.Failed { why } => why }
+        assert whole.starts_with("the download's sha256 is ")
+    }
+}
+
+priv fn picture_of(head: str) -> str { image_kind(std.bytes.of_str(head)) ?? "" }
+
+test "a picture is known by its first bytes" {
+    assert image_kind([0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n']) == .Some("PNG") && image_kind([0x89, 'P', 'N', 'G']) is .None
+    assert image_kind([0xff, 0xd8, 0xff, 0]) == .Some("JPEG") && image_kind([0xff, 0xd8]) is .None
+    assert picture_of("GIF87a") == "GIF" && picture_of("GIF89a") == "GIF" && picture_of("GIF88a") == ""
+    assert picture_of("RIFF1234WEBP") == "WebP" && picture_of("RIFF1234WEB") == "" && picture_of("RIFF1234WAVE") == ""
+}
+
+priv fn worn(url: str, pin: Option<str>) -> str needs { std.sys.Fs, std.sys.Env } { try { downloaded(url, pin)? } catch { scootctl.Failed { why } => why } }
+
+test "a wallpaper of the web is worn only as it was installed" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/c")
+        let url = "https://two.example/a"
+        assert worn(url, .None).starts_with("wallpaper `${url}` is not in the download cache: ")
+        let path = cached_path(url)?
+        std.sys.Fs.make_dir_all("/c/scootbg")?
+        put_text(path, GIFT)
+        assert worn(url, .None) == path && worn(url, .Some(pin_of(GIFT))) == path
+        assert worn(url, .Some("x")) == "a URL wallpaper requires a sha256 pin of exactly 64 hex digits"
+        assert worn(url, .Some(pin_of("another"))) != path
+    }
+}

@@ -100,7 +100,7 @@ test "an empty state or socket after = takes back the one before, as an empty va
 
 struct Refusal { given: str, why: str }
 
-const REFUSALS: [Refusal; 152] = [
+const REFUSALS: [Refusal; 153] = [
     Refusal { given: "--json", why: "missing a look command (try --help)" },
     Refusal { given: "--state", why: "missing a path after --state (try --help)" },
     Refusal { given: "--socket", why: "missing a path after --socket (try --help)" },
@@ -210,6 +210,7 @@ const REFUSALS: [Refusal; 152] = [
     Refusal { given: "target add -x", why: "unknown argument `-x` (try --help)" },
     Refusal { given: "target add a b", why: "unknown argument `b` (try --help)" },
     Refusal { given: "export", why: "missing a look name (try --help)" },
+    Refusal { given: "export --x", why: "unknown argument `--x` (try --help)" },
     Refusal { given: "export A", why: "invalid look name: `A`" },
     Refusal { given: "export a b", why: "unknown argument `b` (try --help)" },
     Refusal { given: "export a --out", why: "missing a file after --out (try --help)" },

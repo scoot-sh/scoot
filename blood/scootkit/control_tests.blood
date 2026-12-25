@@ -57,6 +57,18 @@ test "a client that takes nothing for too long goes, and one that reads slowly s
     }
 }
 
+test "a server that is out of files looks away from the door until it has rested" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits {})?
+        let door = r.server.listening()
+        r.server.tired = true
+        assert door >= 0 && r.server.listening() == -1
+        r.server.rested()
+        assert r.server.listening() == door
+        r.close()
+    }
+}
+
 test "a queue that emptied and filled again is new" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let r = room(move Limits { patience: 10 * S })?
