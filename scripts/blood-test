@@ -52,16 +52,18 @@ run scoot-2 "${second[@]}" "$@"
     run apps $apps "$@"
     run rest $rest "$@"
 }
-bad=0 i=0
+bad=0 i=0 any=0
 for name in "${names[@]}"; do
     r=0
     wait "${pids[$i]}" || r=$?
     i=$((i + 1))
-    # 2 is "no test has that name", which is no fault while another group has one.
-    if [ $r -ne 0 ] && ! { [ $r -eq 2 ] && [ $# -gt 0 ] && grep -q 'picked=0' "$out/$name"; }; then
+    # 2 is also "no test has that name", no fault while another group has one.
+    if [ $r -eq 0 ]; then
+        any=1
+    elif [ $r -ne 2 ] || grep -q rejected "$out/$name" || ! grep -q ': no matching tests$' "$out/$name"; then
         bad=1
         cat "$out/$name"
     fi
     echo "$name, $(cat "$out/$name.s") s: $(grep 'picked=' "$out/$name" | tail -1)"
 done
-exit $bad
+[ $bad = 0 ] && [ $any = 1 ]
