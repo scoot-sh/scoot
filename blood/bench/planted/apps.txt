@@ -266,3 +266,14 @@ let first = from / page * page
 )
 >>>>
 
+<<<< scootbg/apply.blood
+    if lost.len() == 0 { return "" }
+
+====
+>>>>
+
+<<<< scootbg/daemon.blood
+if w.except != "" { problem(w.except) } else { OK.to_vec() }
+====
+OK.to_vec()
+>>>>

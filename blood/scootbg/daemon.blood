@@ -65,6 +65,13 @@ pub struct Waiter {
     /// Where the compositor's own answer comes; 0 until it is asked.
     sync: u32 = 0
     failed: bool = false
+    /// What of it cannot be shown, known before the rest was drawn.
+    except: str = ""
+}
+
+pub fn Waiter.answer(w: Waiter) -> Vec<u8> {
+    if w.failed { return problem("it could not be drawn on every output it was meant for; `scootbg query` shows what each output shows, and why a draw failed (`draw_error`, also on the daemon's stderr)") }
+    if w.except != "" { problem(w.except) } else { OK.to_vec() }
 }
 
 pub struct Daemon {
@@ -296,9 +303,9 @@ pub fn Daemon.event(mut b: Daemon, kind: Kind_, e: scootkit.wire.Event) needs { 
             while i > 0 {
                 i -= 1
                 if b.waiters[i].sync != e.object { continue }
-                let w = b.waiters[i]
+                let (conn, answer) = (b.waiters[i].conn, b.waiters[i].answer())
                 let _ = b.waiters.try_remove(i)
-                b.tell(w.conn, if w.failed { problem("it could not be drawn on every output it was meant for; `scootbg query` shows what each output shows, and why a draw failed (`draw_error`, also on the daemon's stderr)") } else { OK.to_vec() })
+                b.tell(conn, answer)
             }
         }
         .Manager | .Group | .Space => b.space_event(kind, e)
