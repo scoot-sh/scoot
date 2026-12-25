@@ -23,6 +23,9 @@ pub fn none() -> Letters { Letters { text: scootui.draw.text.Text.none(), weight
 
 pub fn Letters.is_open(l: Letters) -> bool { l.text.is_open() }
 
+/// Whether a font file is another by now.
+pub fn Letters.turned(l: Letters) -> bool needs { std.os.Libc } { l.text.turned() }
+
 /// Lets the font files go.
 pub fn Letters.close(l: Letters) needs { std.os.Libc } { l.text.close() }
 

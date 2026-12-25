@@ -121,6 +121,7 @@ priv fn Bar.adopt(mut b: Bar, move fresh: scootbar.config.Fresh, scope: Scope, f
         b.screens[n].now.layout += 1
         b.screens[n].dirty = true
         let stand = b.screens[n].stand
+        if !b.screens[n].chosen { b.screens[n].fate = .Fresh }
         if !b.screens[n].chosen || stand.layer != old.layer || stand.bottom != old.bottom { b.unsurface(n) }
         if b.screens[n].surface != 0 { b.dress(n) } else if b.started { b.surface(n) }
     }

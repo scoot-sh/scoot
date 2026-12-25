@@ -122,11 +122,10 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
     if look is .Some(l) {
         let other = l.font != s.closet.look.font || l.font_file != s.closet.look.font_file || l.title_weight != s.closet.look.title_weight
         s.closet = Closet.new(l.clone())
-        if other {
-            try {
-                s.found = font_for(s.font, l, mut s.warnings)?
-                s.brush = Brush.new(scootui.draw.text.Text.none())
-            } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") }
+        if other { try { s.found = font_for(s.font, l, mut s.warnings)? } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") } }
+        // Even by the same name it may be another font by now.
+        if s.brush.text.is_open() {
+            try { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, l.title_weight, 700])?) } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
         }
     }
     s.brush.fresh()
