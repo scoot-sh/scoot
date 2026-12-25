@@ -156,6 +156,8 @@ class Room:
     def blood(self, home, *words, whole=False):
         # Sockets of the tests lie in TMPDIR, whose paths end at 107 bytes.
         env = dict(os.environ, HOME=home, BLOOD_DB=home + "/db", TMPDIR="/tmp"); env.pop("XDG_CACHE_HOME", None)
+        # Only this folder is copied; the shipped looks are beside it.
+        env.setdefault("SCOOT_TEST_LOOKS", os.path.join(os.path.dirname(os.path.realpath(TOP)), "looks"))
         return self.place.run(["blood", *words], self.at + "/blood", env, whole)
 
     def home(self, name):
