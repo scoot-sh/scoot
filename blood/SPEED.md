@@ -123,7 +123,8 @@ The same tool on the quiet cores, about 80 rounds, Rust and Blood in turns.
 |---|---|---|---|
 | The first card | 585 us | 416 us | win, 72 of 81 |
 | The second | 721 us | 433 us | win, 75 of 81 |
-| Those after | 614 us | 522 us | win, 63 of 81 |
+| The third | 889 us | 508 us | win, 79 of 81 |
+| The fourth to the sixth, each | 460 to 467 us | 457 to 481 us | not to be told apart, 33 to 36 of 81 |
 | The start, until rest | 1,122 us | 895 us | win, 67 of 81 |
 | Memory at rest | 2,436 KB | 1,167 KB | win, 81 of 81 |
 | Memory after the cards | 3,289 KB | 1,551 KB | win, 81 of 81 |
@@ -140,7 +141,7 @@ The first card was a loss (849 us against 580) because Blood opened the font for
 every outline. Between the call and the picture it read 617 KB and took 192 page faults; Rust reads 2 KB and
 takes 78. Now the font opened at the start stays open, with its outlines left in the file, and only the letters
 that are drawn are fetched: 3 KB and 47 faults. A font that would hold more than 256 KB is let go, as before,
-so its first card reads it again.
+so its first card reads it again. After a rest the heap is about 70 KB larger than when every font was let go.
 
 A key's first picture needs a second buffer, for the compositor still shows the first. A new buffer that is
 drawn whole is now asked for with one `madvise`, not page by page.
@@ -150,7 +151,8 @@ the first card in a font too large to stay open.
 
 ## Still open
 
-Not to be told apart: opening the switcher (5 of 9). The
+Not to be told apart: opening the switcher (5 of 9), the notifier's cards from the fourth on, and the first two
+keys on the lock (26 and 17 of 40) and the login screen (20 and 22 of 40). The
 notifications start sooner than Rust's, and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
