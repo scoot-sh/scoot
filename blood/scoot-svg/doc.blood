@@ -264,7 +264,7 @@ priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool, mut cost: B
 }
 
 /// Writes a value anew behind the text, with what its entities stand for.
-priv fn Doc.decode(mut d: Doc, s: Span, mut cost: Budget) -> Span fails { Bad } {
+fn Doc.decode(mut d: Doc, s: Span, mut cost: Budget) -> Span fails { Bad } {
     let from = d.text.len()
     cost.toil((s.end - s.at) * 4)?
     cost.hold((s.end - s.at) * 2)?

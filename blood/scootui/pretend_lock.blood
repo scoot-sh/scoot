@@ -1,0 +1,131 @@
+/// What the pretended compositor has for who covers the screens: the lock and its
+/// surfaces, parts of surfaces, and whether an output is lit.
+namespace scootui.pretend
+
+fn Compositor.lock_made(mut c: Compositor, id: u32) {
+    c.made(id, .Lock)
+    if c.lock != 0 { return c.fail("locked twice") }
+    c.lock = id
+    c.lock_owed = true
+}
+
+fn Compositor.lock_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    if opcode == 1 {
+        c.made(w[0], .LockFace)
+        let n = c.of(w[1])
+        for o in c.outputs { if o.object == w[2] && w[2] != 0 {
+            if c.faces.any({ f => f.locks && f.output == o.number }) { c.fail("two lock surfaces for ${o.name}") }
+            c.faces[n].output = o.number
+            c.faces[n].name = "lock ${o.name}"
+        } }
+        c.faces[n].part = w[0]
+        c.faces[n].locks = true
+        c.faces[n].owed = true
+        // One that came too late is for an output that is gone.
+        c.faces[n].closed = c.faces[n].output == 0
+        c.prefer(n)
+        return
+    }
+    if (opcode == 2) != c.locked { c.fail("a lock let go of that ${if c.locked { "holds" } else { "does not hold" }}") }
+    c.opened = opcode == 2
+    c.lock = 0
+    c.locked = false
+    c.freed(id)
+}
+
+/// Another program takes the lock, or it could not be had.
+pub fn Compositor.end_lock(mut c: Compositor) {
+    if c.lock == 0 { return }
+    c.lock_owed = false
+    c.say(c.lock, 1, [])
+}
+
+fn Compositor.lock_face(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let n = c.faces.find_index({ f => f.part == id }) ?? 0
+    if opcode == 0 {
+        c.faces[n].part = 0
+        c.faces[n].locks = false
+        c.freed(id)
+        return
+    }
+    let .Some(k) = c.faces[n].told.find_index({ t => t.0 == w[0] }) else { return c.fail("a size is agreed to that was not told") }
+    let (serial, width, height) = c.faces[n].told[k]
+    c.faces[n].agreed = serial
+    c.faces[n].due_width = width
+    c.faces[n].due_height = height
+    for _ in 0..k + 1 { let _ = c.faces[n].told.try_remove(0) }
+}
+
+/// Says how many pixels surface `n` should have for one of the output's: whole
+/// ones, as nobody covers a screen with fractions.
+fn Compositor.prefer(mut c: Compositor, n: u64) { c.say(c.faces[n].id, 2, [((c.scale + 119) / 120).to_u32()]) }
+
+fn Compositor.sub_made(mut c: Compositor, id: u32, surface: u32, parent: u32) {
+    c.made(id, .Sub)
+    let n = c.of(surface)
+    c.faces[n].part = 0
+    c.faces[n].parent = parent
+    // It is not told any size.
+    c.faces[n].agreed = 1
+    c.subs.push((id, surface))
+}
+
+fn Compositor.sub_asked(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let surface: u32 = 0
+    for (s, of) in c.subs { if s == id { surface = of } }
+    if opcode == 0 {
+        c.subs.retain({ s => s.0 != id })
+        c.freed(id)
+        if c.faces.find_index({ f => f.id == surface }) is .Some(n) { c.faces[n].place = .None; c.faces[n].parent = 0 }
+        return
+    }
+    if opcode == 1 {
+        let n = c.of(surface)
+        c.faces[n].next_x = w[0].to_i32().to_i64()
+        c.faces[n].next_y = w[1].to_i32().to_i64()
+    }
+}
+
+/// A commit of `parent` puts its parts where they were asked to be.
+fn Compositor.settle_parts(mut c: Compositor, parent: u32) {
+    for f in mut c.faces { if f.parent == parent { f.place = .Some((f.next_x, f.next_y)) } }
+}
+
+fn Compositor.power_made(mut c: Compositor, id: u32, output: u32) {
+    c.made(id, .Power)
+    let lit: Option<bool> = .None
+    for o in mut c.outputs { if o.object == output && output != 0 {
+        o.power = id
+        lit = .Some(o.lit)
+    } }
+    if lit is .Some(on) { c.say(id, 0, [if on { 1 } else { 0 }]) } else { c.say(id, 1, []) }
+}
+
+/// Output `i` goes dark, or is lit again.
+pub fn Compositor.light(mut c: Compositor, i: u64, on: bool) {
+    if c.outputs[i].lit == on { return }
+    c.outputs[i].lit = on
+    if c.outputs[i].power != 0 { c.say(c.outputs[i].power, 0, [if on { 1 } else { 0 }]) }
+}
+
+/// Surface `n` as it is on the screen, with its parts on it.
+pub fn Compositor.whole(c: Compositor, n: u64) -> Face {
+    let under = c.faces[n]
+    let out = Face { id: under.id, name: under.name.clone(), width: under.width, height: under.height, picture: under.picture.clone(), wish: under.wish }
+    for f in c.faces {
+        let .Some((px, py)) = f.place else { continue }
+        if f.parent != under.id { continue }
+        let (left, top) = (px * under.factor, py * under.factor)
+        let seen = scootui.draw.geom.Rect { x: left, y: top, w: f.width, h: f.height }.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: out.width, h: out.height })
+        for ty in seen.y..seen.bottom() { for tx in seen.x..seen.right() {
+            let (from, to) = ((((ty - top) * f.width + tx - left) * 4).to_u64(), ((ty * out.width + tx) * 4).to_u64())
+            if f.solid {
+                out.picture.copy_from_slice(to, f.picture, from, (seen.w * 4).to_u64())
+                break
+            }
+            let shines = 255 - f.picture[from + 3].to_u32()
+            for k: u64 in 0..4 { out.picture[to + k] = std.num.min(f.picture[from + k].to_u32() + (out.picture[to + k].to_u32() * shines + 127) / 255, 255).to_u8() }
+        } }
+    }
+    out
+}

@@ -182,7 +182,9 @@ priv fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestC
                     r.c.faces[a].keep("scootlaunch-was")
                     f.c.faces[b].keep("scootlaunch-fresh")
                 }
-                d
+                // The surface is larger than the panel: what is beside that belongs to others.
+                let larger = scootlaunch.draw.room(r.app.panel.look) != (0, 0) || r.app.panel.shown < r.app.panel.rows
+                if d == "" && larger && r.c.faces[a].area is .None { "it takes the pointer beside itself too" } else { d }
             }
             _ => "a panel is not there"
         }

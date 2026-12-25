@@ -96,7 +96,7 @@ pub fn table(read: |u64, u64| -> Vec<u8>, entries: [u8], tag: u32, most: u64) ->
 
 /// The family that a font says it is of, in UTF-16: the one that has all its
 /// weights where that is told, else the plain one.
-priv fn family_of(read: |u64, u64| -> Vec<u8>, entries: [u8]) -> Vec<u8> {
+fn family_of(read: |u64, u64| -> Vec<u8>, entries: [u8]) -> Vec<u8> {
     let d = table(read, entries, NAME, MAX_NAMES)
     if d.len() < 6 { return [] }
     let texts = std.bytes.load_u16_be(d, 4).to_u64()

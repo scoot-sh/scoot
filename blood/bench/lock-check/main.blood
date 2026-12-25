@@ -11,7 +11,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         match scootlock.cli.parse(args) {
             .Lock(options) => scootlock.lock.run(options, ["/proc/self/exe", "check"])
             // Its PAM needs no files; a test names a folder of its own.
-            .Check(options) => scootlock.checks.run(options, ["/proc/self/exe", "check"], [std.os.env("LOCK_CHECK_PAM") ?? "/nowhere"])
+            .Check(options) => scootlock.checks.run(options, ["/proc/self/exe", "check"], [std.os.env("LOCK_CHECK_PAM") ?? "/nowhere"], scootlock.checks.READY_MS)
             _ => 2
         }
     }

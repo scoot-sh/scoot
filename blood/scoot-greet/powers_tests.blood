@@ -85,11 +85,11 @@ priv fn with_suspend(move command: Vec<str>) -> Powers {
 }
 
 priv fn until_over(mut p: Powers, now: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
-    for _ in 0..500 {
-        p.tick(now)
-        if !p.is_busy(.Suspend) { return }
-        std.sys.Clock.sleep(std.time.millis(10))
-    }
+    p.tick(now)
+    // Not by the clock: a slow machine may take long to end it.
+    let fds = std.os.poll_batch(p.errand(0), 1)
+    if p.is_busy(.Suspend) { let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0 }
+    p.tick(now)
 }
 
 test "a command of the machine's is run once at a time, and what became of it is said" {

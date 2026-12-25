@@ -284,7 +284,6 @@ priv fn Run.first(mut r: Run, own: u64) -> Option<u64> {
 priv fn Run.stem(mut r: Run) {
     r.begun = true
     r.stems += r.n / 2
-    r.n = 0
 }
 
 priv fn Run.go(mut r: Run, mut pen: scootui.draw.outline.Pen, dx: f32, dy: f32) {
@@ -293,7 +292,6 @@ priv fn Run.go(mut r: Run, mut pen: scootui.draw.outline.Pen, dx: f32, dy: f32) 
     r.x += dx
     r.y += dy
     pen.move_to(r.x, r.y)
-    r.n = 0
 }
 
 priv fn Run.line(mut r: Run, mut pen: scootui.draw.outline.Pen, dx: f32, dy: f32) {

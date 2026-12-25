@@ -265,3 +265,101 @@ while false { p.paint_part
     if scootui.spare.is_colored(path) { return }
 ====
 >>>>
+
+<<<< scootui/draw/font.blood  # a font without its count of glyphs is taken
+ || counts.len == 0
+====
+ 
+>>>>
+
+<<<< scootui/draw/font.blood  # any table before CFF is taken for it
+if (tag == CFF || tag == CFF2) && cff.len == 0
+====
+if tag != GLYF && cff.len == 0
+>>>>
+
+<<<< scootui/draw/font.blood  # glyphs after the last width have none of their own
+std.num.min(id, f.advances - 1)
+====
+std.num.min(id, f.advances)
+>>>>
+
+<<<< scootui/draw/font.blood  # an outline that ends with its table is not drawn
+return if at + size > f.glyf.len
+====
+return if at + size >= f.glyf.len
+>>>>
+
+<<<< scootui/draw/font.blood  # a glyph as deep as it may be is not fetched
+f.bring(part, depth + 1, mut room)
+====
+f.bring(part, depth + 2, mut room)
+>>>>
+
+<<<< scootui/draw/cff.blood  # numbers below zero are one off
+(c.to_i64() - 251) * 256 - low - 108 }
+            at += 1
+====
+(c.to_i64() - 251) * 256 - low - 109 }
+            at += 1
+>>>>
+
+<<<< scootui/draw/cff.blood  # a number of a dictionary before the last operator counts
+            before = 0
+            continue
+====
+            continue
+>>>>
+
+<<<< scootui/draw/cmap.blood  # a run of characters is passed over
+{ lo = mid + 1 } else { hi = mid }
+    }
+    if lo * 2
+====
+{ lo = mid + 2 } else { hi = mid }
+    }
+    if lo * 2
+>>>>
+
+<<<< scootui/draw/collection.blood  # a Macintosh's name is taken for Unicode
+platform == 0 || platform == 3 &&
+====
+platform == 0 || platform == 3 ||
+>>>>
+
+<<<< scootui/draw/budget.blood  # one part fewer may be fetched
+if r.parts > MAX_PARTS
+====
+if r.parts >= MAX_PARTS
+>>>>
+
+<<<< scootui/draw/cff.blood  # a width is taken off after stems
+priv fn Run.stem(mut r: Run) {
+    r.begun = true
+====
+priv fn Run.stem(mut r: Run) {
+>>>>
+
+<<<< scootui/draw/cff.blood  # CFF2 has widths
+    // No width stands before the first numbers.
+    r.begun = true
+====
+    // No width stands before the first numbers.
+>>>>
+
+<<<< scootui/draw/cff.blood  # the second value is moved by what is of the first
+first + values + i * regions
+====
+first + values - i * regions
+>>>>
+
+<<<< scootui/draw/cff.blood  # a blend of less than nothing is one of nothing
+    if !(count >= 0.0 && count <= 512.0) { return false }
+====
+>>>>
+
+<<<< scootui/draw/cff.blood  # a set is chosen where there is none
+let .Some(at) = c.store else { return false }
+====
+let .Some(at) = c.store else { return true }
+>>>>

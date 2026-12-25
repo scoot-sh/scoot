@@ -36,6 +36,35 @@ const RED: u32 = 0xffff0000
 const BLUE: u32 = 0xff0000ff
 const BLACK: u32 = 0xff000000
 
+test "a picture knows which part of it is drawn on" {
+    let c = Canvas.make(9, 9)
+    c.touch(2, 3, 5, 6)
+    c.touch(4, 4, 4, 9)
+    assert (c.left, c.top, c.right, c.bottom) == (2, 3, 5, 6)
+    c.touch(1, 4, 3, 9)
+    assert (c.left, c.top, c.right, c.bottom) == (1, 3, 5, 9)
+    c.clear()
+    c.touch(6, 7, 8, 9)
+    assert (c.left, c.top, c.right, c.bottom) == (6, 7, 8, 9)
+}
+
+test "layers are paid for, and one that is used again is empty" {
+    let (work, room) = (16u64 * 16 * 4 + 16 * 16, 16u64 * 16 * 4 + Edges.size(16, 16))
+    assert (try Draw.make(16, 16, Budget.make(work, room))).ok() is .Some(_)
+    assert (try Draw.make(16, 16, Budget.make(work - 1, room))).ok() is .None && (try Draw.make(16, 16, Budget.make(work, room - 1))).ok() is .None
+    let w = Draw.make(16, 16, Budget.make(1_000_000, 1_000_000))?
+    let held = w.cost.held()
+    w.push()?
+    assert w.cost.held() == held + 16 * 16 * 4
+    let c = w.pop()
+    for p in 0..256u64 { c.px[p] = 0xffffffff }
+    c.touch_all()
+    w.drop(move c)?
+    w.push()?
+    let again = w.pop()
+    assert w.cost.held() == held + 16 * 16 * 4 && again.px.len() == 256 && !again.px.any({ p => p != 0 }) && again.left == again.right
+}
+
 test "every shape covers what it should" {
     let wrong = ""
     for (inner, want) in [

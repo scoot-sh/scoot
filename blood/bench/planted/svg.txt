@@ -455,3 +455,34 @@ if n > MAX_FILE + 9999 { why
 ====
 72) & 2
 >>>>
+
+<<<< scoot-svg/draw.blood  # a layer that is used again has the last picture on it
+    c.clear()
+    w.spare
+====
+    w.spare
+>>>>
+
+<<<< scoot-svg/draw.blood  # layers cost no memory
+        w.cost.hold(area * 4)?
+====
+>>>>
+
+<<<< scoot-svg/budget.blood  # giving memory back takes it
+std.num.min(b.held, held)
+====
+std.num.max(b.held, held)
+>>>>
+
+<<<< scoot-svg/doc.blood  # an end is looked for in every second place
+return i }
+        i += 1
+====
+return i }
+        i += 2
+>>>>
+
+<<<< scoot-svg/doc.blood  # a value written anew is free of memory
+    cost.hold((s.end - s.at) * 2)?
+====
+>>>>

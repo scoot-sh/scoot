@@ -35,7 +35,8 @@ caused it.
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 | `bench/pretended-test.sh LOCKER...` | The scripts refuse a locker, and a login screen's greetd, that could reach the machine's PAM. LOCKER: the shipped ones, which must be refused |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
-| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. What it finds is fixed and joins the few. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
+| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, always the same, and this as many as you like: the nightly takes new ones each time. Those that once found something it plays first. What it finds is fixed and joins the few; if it is too slow for them, `@storm NUMBER` at its bug in `bench/planted/` keeps it for the night. It prints the number of one that fails, and `STORM=NUMBER blood test FILE` plays it again. `STORM_STEPS` makes it shorter or longer, and `STORM_PICTURES=DIR` keeps what it showed and what it should have shown |
+| `bench/bg-storm.py SCOOT SCOOTBG FIRST COUNT` | The same for the wallpaper, whose ways in are programs of their own: random commands to a packaged `scootbg` in a headless `scoot`, not waited for, then both screens against a daemon that starts anew. A seed takes 2 to 3 s; the one that fails is printed with its commands, and as FIRST with COUNT 1 it plays again. Needs `foot` |
 
 CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
@@ -129,7 +130,10 @@ measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
   `bench/lock-check`, now 0.05 s. A package without tests named to
   `blood test` costs the same.
 - **Cut a long test in parts** that stand in for it exactly. Tests of one package
-  run side by side, one test does not.
+  run side by side, one test does not. Blood's own limit is 30 s, and a test of 14 s took 45 s
+  while others used the machine.
+- **Begin a clock before what it measures.** "At least 60 ms" fails when the machine stops between the start of the
+  wait and the first look at the clock.
 
 ## Why seven groups
 
@@ -147,7 +151,8 @@ run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, whe
 
 ## Tests that need real time or a real program
 
-Look here first when a test fails on a slow machine and passes on yours.
+Look here first when a test fails on a slow machine and passes on yours. `scripts/blood-test` gives each test 120 s, or
+what `--timeout` says. `blood test` by itself gives 30 s, and so does `bench/plants`, which then says "timed out".
 
 | Test file | What it waits for | Its limit |
 |---|---|---|
@@ -158,9 +163,11 @@ Look here first when a test fails on a slow machine and passes on yours.
 | `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
 | `scoot/rules` | that a bad pattern ends | 30 s |
 | `scoot-ipc/client` | silence, 60 and 100 ms | 60 s |
-| `scootbar/exec`, `network_join` | a script | 10 s, 60 s |
+| `scootbar/exec`, `network_join` | a script | 60 s |
 | `scootlock/checker` | a script as the checker | 60 s |
-| `scootlock/checks` | the same, by the locker's own limit | 3 s |
+| `scootlock/checks` | the same. The locker itself gives it 3 s | 60 s |
+| `scoot-greet/powers` | a command that ends | 60 s |
+| `scoot-dbus/link` | silence, 60 ms; a timer; an answer that is there | 60 s |
 | `scootlaunch/feed` | silence, 50 ms | 20 s |
 | `scootkit/proc`, `wire`, `program`, `host` | a script, a socket | 60 s, or its end |
 

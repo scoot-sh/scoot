@@ -1,0 +1,77 @@
+/// What is read of a font's tables, and what is refused.
+namespace scootui.draw.font
+
+/// The font with its table `tag` under a name that nobody looks for.
+priv fn without(font: [u8], tag: [u8]) -> Vec<u8> {
+    let b = font.to_vec()
+    for i in 0..std.bytes.load_u16_be(b, 4).to_u64() { if b[12 + i * 16..16 + i * 16].eq(tag) { b[12 + i * 16] = 0x7e } }
+    b
+}
+
+priv fn why_not(move b: Vec<u8>) -> str { try { let _ = File.parse(move b)?; "" } catch { Unusable { why } => why } }
+
+test "a font that lacks what letters need is refused with a reason" {
+    provide { std.sys.Host } {
+        let font = std.sys.Fs.read(scootui.test_fonts.mono())?.view_of().to_vec()
+        for (tag, why) in [("glyf", "it has no outlines"), ("loca", "it has no outlines"), ("cmap", "it has no Unicode character map"), ("head", "it has no measures"), ("hhea", "it has no measures"), ("maxp", "it has no measures"), ("hmtx", "it has no measures"), ("OS/2", "")] {
+            assert why_not(without(font, std.bytes.of_str(tag))) == why
+        }
+        for (first, why) in [(0x00010000u64, ""), (0x74727565, ""), (0x4f54544f, ""), (0x00020000, NO_FONT)] {
+            let b = font.clone()
+            put_u32(mut b, 0, first)
+            assert why_not(move b) == why
+        }
+    }
+}
+
+test "nothing is read past the end of a font" {
+    provide { std.sys.Host } {
+        let f = File.parse(std.sys.Fs.read(scootui.test_fonts.mono())?.view_of().to_vec())?
+        let end = f.data.len()
+        for k in 0..4u64 { f.data[end - 4 + k] = 0x91 }
+        assert f.u8(end - 1) == 0x91 && f.u8(end) == 0
+        assert f.u16(end - 2) == 0x9191 && f.u16(end - 1) == 0 && f.i16(end - 2) == 0x9191 - 65536 && f.i16(end - 1) == 0
+        assert f.u32(end - 4) == 0x91919191 && f.u32(end - 3) == 0
+        // A glyph there is not has no width and no outline.
+        assert f.advance(f.glyphs) == 0.0 && f.outline(f.glyphs).len == 0 && f.advance(f.glyphs - 1) > 0.0
+    }
+}
+
+test "glyphs after the last width of their own have that one" {
+    provide { std.sys.Host } {
+        let f = File.parse(std.sys.Fs.read(scootui.test_fonts.dejavu())?.view_of().to_vec())?
+        f.advances = 3
+        for i in 0..4u64 { f.data[f.hmtx.at + i * 4] = (i + 1).to_u8(); f.data[f.hmtx.at + i * 4 + 1] = 0 }
+        for (id, width) in [(0u64, 256.0f32), (1, 512.0), (2, 768.0), (3, 768.0), (f.glyphs - 1, 768.0)] { assert f.advance(id) == width }
+    }
+}
+
+test "an outline may end where its table does, and no further" {
+    provide { std.sys.Host } {
+        let f = File.parse(std.sys.Fs.read(scootui.test_fonts.mono_otf())?.view_of().to_vec())?
+        let id = f.glyph('a')
+        let t = f.outline(id)
+        assert t.len > 0
+        f.glyf.len = t.at + t.len - f.glyf.at
+        let last = f.outline(id)
+        assert (last.at, last.len) == (t.at, t.len)
+        f.glyf.len -= 1
+        assert f.outline(id).len == 0
+    }
+}
+
+test "outlines are where the first table of their name says" {
+    let list: Vec<u8> = []
+    for (tag, at, len) in [("BASE", 5u32, 5u32), ("CFF ", 90, 11), ("CFF2", 10, 20), ("CFF ", 30, 5), ("glyf", 40, 60), ("glyf", 1, 1)] {
+        list.push_bytes(std.bytes.of_str(tag))
+        for v in [0u32, at, len] { for k in 0..4u32 { list.push_byte((v >> (24 - k * 8) & 0xff).to_u8()) } }
+    }
+    let (glyf, cff) = outlines(list, 100)
+    assert (glyf.at, glyf.len, cff.at, cff.len) == (40, 60, 10, 20)
+    let (some, whole) = outlines(list, 101)
+    assert (some.at, whole.at, whole.len) == (40, 90, 11)
+    let (none, short) = outlines(list[..96], 99)
+    assert (none.at, none.len, short.at) == (1, 1, 10)
+    let (nothing, no) = outlines([], 100)
+    assert nothing.len == 0 && no.len == 0
+}
