@@ -86,6 +86,28 @@ test "a lock hides all, tells its owner once, and only its owner opens it" {
     e.w.tidings.clear()
 }
 
+test "a press as the session locks is no longer the window's" {
+    for gone in [false, true] {
+        let e = up()
+        e.w.point(1, 50.0, 50.0)
+        assert e.go() == "" && e.w.seat.pointer.client == e.g.c && e.g.hear(mut e.w) == ""
+        let l = greet(mut e.w, 60)
+        let id = l.locks(mut e.w)
+        if gone {
+            // Its locker gives up, with the pointer on its surface.
+            l.fills(mut e.w, l.ids(.ExtSessionLockSurfaceV1)[0], BIG)
+            assert e.go() == "" && e.w.seat.pointer.client == l.c
+            scoot.ask.ext_session_lock_v1_destroy(mut l.out, id)
+            l.say(mut e.w)
+        }
+        // Nothing is settled yet.
+        e.w.button(2, 0x110, true)
+        e.w.point(3, 52.0, 52.0)
+        assert !e.w.seat.pointer.is_some() && e.w.guard.is_shut()
+        assert e.go() == "" && !e.w.seat.pointer.is_some() && e.g.hear(mut e.w) == "" && e.g.times(POINTER, 3) == 0 && e.g.inside.is_empty()
+    }
+}
+
 test "a key held over the lock's start or end is no key on the other side" {
     let e = up()
     e.w.key(1, 30, true)

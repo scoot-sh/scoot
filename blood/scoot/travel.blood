@@ -24,13 +24,20 @@ fn World.travel(mut w: World) {
 /// Those that float or cover their output are at their place at once.
 priv fn Window.moves(x: Window) -> bool { x.visible && !x.floating && !x.fullscreen && !x.maximized }
 
+/// Other things are to be seen from now on, before the world settles: columns
+/// beside those in view, or none for a lock. The pointer is on one of them.
+fn World.recall(mut w: World) {
+    restack(mut w)
+    let _ = refocus_pointer(mut w)
+}
+
 /// It is `now`, and a frame is about to be drawn.
 pub fn World.advance(mut w: World, now: u64) {
     w.idle.now = now
     let settling = w.motion.settling()
     if w.motion.step(now) { w.changed = true }
     // What was only drawn for the columns to come by is out of view again.
-    if w.motion.settling() != settling { restack(mut w) }
+    if w.motion.settling() != settling { w.recall() }
     w.wash_on(now)
 }
 
