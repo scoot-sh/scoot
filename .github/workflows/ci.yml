@@ -405,6 +405,9 @@ jobs:
   #                                           follows the switcher event
   #   either scoot or scootbar             -> the scootbar-on-scoot
   #                                           integration job
+  #   blood/                               -> blood alone; what its packages
+  #                                           are made of, and in the merge
+  #                                           queue all of it, blood-ship too
   #
   # Directory prefixes carry their trailing slash: `crates/scoot*` would
   # also match `crates/scootbg`, and `crates/scootbg/` does not match

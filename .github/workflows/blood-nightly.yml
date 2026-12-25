@@ -85,6 +85,23 @@ jobs:
           export ROOM="$RUNNER_TEMP/room"
           nix develop .#blood-ci --command python3 blood/bench/plants --part "$PART/8" --jobs 2 --seconds 90 --memory ""
 
+  distro-plants:
+    name: Planted bugs of the deb and rpm packages
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - name: Allow unprivileged user namespaces
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Plant them
+        run: python3 blood/bench/distro-plants.py
+
   walks-and-storms:
     name: Walks, storms, age of the order lists
     needs: changed
@@ -101,10 +118,14 @@ jobs:
           fi
       - name: Both provers find the same
         run: nix develop .#blood-ci --command blood/bench/walks.sh
+      - name: The runner of planted bugs tells their ends apart
+        if: ${{ !cancelled() }}
+        run: nix develop .#blood-ci --command blood/bench/plants-test.sh
       # An old list costs memory and breaks nothing, so by day it is a warning
       # (blood/PACKAGE.md, "The order of functions"). Here somebody sees it.
       - name: The packages twice, the same bytes, and no old list in blood/order
         if: ${{ !cancelled() }}
+        shell: bash # with pipefail
         run: |
           blood/bench/package.sh | tee "$RUNNER_TEMP/said"
           if grep 'is old: run' "$RUNNER_TEMP/said"; then exit 1; fi

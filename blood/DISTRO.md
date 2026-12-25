@@ -76,23 +76,14 @@ On x86-64 it was not measured: there Blood's default is AVX2, so it may well cos
 
 ## For CI
 
-No job builds or tries these packages yet. What one needs, with times on vm2 (4 jobs, shared machine; not tried on a GitHub runner):
+The job `blood-distro` builds them and tries two systems on each processor, `blood-nightly.yml` all but one (`PACKAGE.md`, "CI").
+On vm2 a build takes 78 to 104 s and a system 44 to 93 s.
 
-| Job | Runner | Does | Time here |
-|---|---|---|---|
-| packages, arm64 | `ubuntu-24.04-arm` | builds `.arm64`, then `distro.sh` with `debian12 ubuntu24 debian13 fedora43` | 104 s, then 44 to 93 s each |
-| packages, x86-64 | `ubuntu-24.04` | builds `.amd64`, then the same four and `arch`, without qemu | build the same; systems not known |
-| tests, x86-64 | `ubuntu-24.04` | `blood check` and `blood test`, as the `blood` job does on arm64 | not known; under qemu about 25 minutes |
-
-- The two x86-64 jobs would be the first time a real x86-64 processor runs any of this. The 14 tests that only qemu fails should pass.
-- Each needs Nix and the step of the `blood` job that allows user namespaces. Ubuntu 24.04's check needs
-  `/dev/dri/renderD128` or its X program does not start (below); a runner has none, so that check would fail there.
-- Path filter: `nix/blood-distro.nix` and `nix/blood-portable-cc.nix` now run only the flake check. The new jobs should run for
-  them, for `blood/`, `nix/blood*.nix`, `packaging/`, `resources/` and `blood/bench/distro*`.
-- **Safe to cache**: Blood's downloads (`~/.cache/blood/pkgs`), the container images, and Nix's fixed downloads: the Debian files
-  and the compiler, each checked by hash. **Never**: `BLOOD_DB` or `.blood`, nor `STORE/kept-*` of `distro-tests.sh`
-  between commits. A Nix output of ours is built from an empty store, so one job may hand it to another of the same commit.
-- The planted bugs take 30 runs of up to 3 minutes: by hand, or at night.
+- **Ubuntu 24.04 is left out:** its X program needs `/dev/dri/renderD128` (below), which a runner does not have. Try it by hand
+  before a release.
+- The x86-64 jobs are the first time a real x86-64 processor runs any of this. The 14 tests that only qemu fails should pass.
+- Container images and the Debian files are fetched each time.
+- `bench/distro-plants.py` runs at night, on arm64.
 
 
 ## What Blood made different
@@ -112,7 +103,7 @@ device 0, and that Xwayland aborts. Debian 12's, Debian 13's and Fedora's do not
 
 ## Still missing
 
-- No signing, no package repository, no release job, no PKGBUILD for the AUR. Nothing builds these in CI.
+- No signing, no package repository, no release job, no PKGBUILD for the AUR.
 - openSUSE was not tried. Rust has a check for it.
 - A real GPU, a seat of its own and a login were not tried on these systems.
 - That a program *started* by name is in the table is only checked one way: a new one that nobody wrote
