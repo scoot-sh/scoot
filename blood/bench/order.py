@@ -33,7 +33,7 @@ def wrap(name):
 try:
     subprocess.run(["cc", "-O2", "-o", top + "/order", HERE + "/order.c"], check=True)
     speed, parts = part("speed.py", "ALL = collections"), part("memory-parts.py", "seen = {}")
-    speed["OTHER"].clear(); speed["PICTURES"] = top; speed["png"](top + "/1.png", 7)
+    speed["OTHER"].clear(); speed["PICTURES"] = top; speed["png"](top + "/1.png", 7); speed["png"](top + "/2.png", 5)
     def quiet(scene, desk):
         w = parts["World"](desk)
         try: list(parts[scene](w, top))
