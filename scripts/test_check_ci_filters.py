@@ -182,7 +182,7 @@ CASES = {
     # the feature matrix: the jobs that call it
     "scripts/clippy-features": {"scoot", "scootbar", "scootbg", "scootlaunch"},
     "scripts/test_clippy_features.py": set(),
-    # CI's own checks: the always-run changes, repo-rules and pr-title jobs
+    # CI's own checks: the always-run ci-filters, repo-rules and pr-title jobs
     "scripts/test_check_ci_filters.py": set(),
     "scripts/check-ci-filters.py": set(),
     "scripts/ci-lock-packages": set(),
@@ -1253,18 +1253,18 @@ class ClassifyStepTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout)
 
     def test_these_tests_run_on_every_change_and_no_job_waits_for_them(self):
-        body = jobs()["repo-rules"]
+        body = jobs()["ci-filters"]
         for script in ("test_check_ci_filters.py", "check-ci-filters.py"):
             self.assertRegex(body, rf"(?m)^          python3 scripts/{re.escape(script)}$")
             self.assertNotRegex(jobs()["changes"], rf"python3 scripts/{re.escape(script)}")
         self.assertIsNone(cf.job_if(body))
         self.assertNotIn("continue-on-error", body)
-        self.assertIn("      - repo-rules\n", jobs()["ci-ok"])
+        self.assertIn("      - ci-filters\n", jobs()["ci-ok"])
         self.assertEqual([n for n, b in jobs().items() if n != "ci-ok"
-                          and re.search(r"(?m)^    needs:.*\brepo-rules\b|^      - repo-rules$", b)], [])
+                          and re.search(r"(?m)^    needs:.*\bci-filters\b|^      - ci-filters$", b)], [])
 
     @classmethod
-    def run_step(cls, edit, event="pull_request"):
+    def run_step(cls, edit, event="pull_request", before=None):
         script = cls.classify_script()
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -1278,7 +1278,7 @@ class ClassifyStepTest(unittest.TestCase):
             git("add", "-A")
             git("commit", "-q", "-m", "base")
             base = ""
-            if event == "merge_group":  # it fetches the base of the group
+            if event in ("merge_group", "push"):  # it fetches what it compares with
                 git("branch", "group-base")
                 git("remote", "add", "origin", str(tmp))
                 base = git("rev-parse", "HEAD").stdout.decode().strip()
@@ -1288,7 +1288,9 @@ class ClassifyStepTest(unittest.TestCase):
             out = tmp / "out"
             out.write_text("")
             env = {"PATH": f"{Path(sys.executable).parent}:/usr/bin:/bin",
-                   "EVENT": event, "MQ_BASE": base, "GITHUB_OUTPUT": str(out)}
+                   "EVENT": event, "MQ_BASE": base if event == "merge_group" else "",
+                   "BEFORE": before if before is not None else base if event == "push" else "",
+                   "GITHUB_OUTPUT": str(out)}
             subprocess.run(["bash", "-e", "-c", script], cwd=tmp, env=env, check=True,
                            capture_output=True)
             return {k for k, v in (line.split("=", 1) for line in out.read_text().split()) if v == "true"}
@@ -1335,6 +1337,26 @@ class ClassifyStepTest(unittest.TestCase):
         rust = self.run_step(new("crates/scootbg/src/new.rs"), "merge_group")
         self.assertIn("scootbg", rust)
         self.assertFalse(rust & {"blood", "blood_ship"}, rust)
+
+    def test_a_push_to_main_runs_all_but_what_blood_did_not_change(self):
+        def new(rel):
+            def edit(tmp):
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / rel).write_text("new\n")
+            return edit
+        blood = {"blood", "blood_ship"}
+        rust = new("crates/scootbg/src/new.rs")
+        everything = self.run_step(rust, "schedule")
+        self.assertEqual(everything, set(cf.classify_outputs(CI_YML).values()) - {"workspace_lint"})
+        self.assertEqual(self.run_step(rust, "push"), everything - blood)
+        self.assertEqual(self.run_step(new("crates/scoot/src/new.rs"), "push"), everything - blood)
+        for rel in ("blood/scoot/main.blood", "nix/blood-apps.nix", "flake.lock", "a/path/nobody/knows"):
+            with self.subTest(rel=rel):
+                self.assertEqual(self.run_step(new(rel), "push"), everything)
+        # A branch that is new, and a commit that is gone.
+        for before in ("", "0" * 40, "1" * 40):
+            with self.subTest(before=before):
+                self.assertEqual(self.run_step(rust, "push", before), everything)
 
     def test_the_flake_check_runs_on_the_lock_s_output(self):
         self.assertIn("needs.changes.outputs.nix-flake != 'false'", cf.job_if(jobs()["nix-check"]))
@@ -2075,9 +2097,9 @@ class GoldensJobTest(unittest.TestCase):
         # and check-ci-filters.py checks it.
         self.assertEqual(cf.SUBSET_OF.get("scoot-goldens"), "linux")
         step = jobs()["changes"]
-        # Only when a diff was classified: main, nightly and a dispatch
-        # (no base) run it beside linux, so the job is exercised.
-        self.assertRegex(step, r'(?m)^\s+if \[ -n "\$base" \] && \[ "\$scoot" = true \]; then\n'
+        # Only on a pull request or a queue group: main, nightly and a
+        # dispatch run it beside linux, so the job is exercised.
+        self.assertRegex(step, r'(?m)^\s+if \[ -n "\$base" \] && \[ "\$EVENT" != push \] && \[ "\$scoot" = true \]; then\n'
                                r'\s+scoot_goldens=false\n\s+fi\n'
                                r'(?:\s+.*\n)*?\s+echo "scoot=\$scoot scoot_goldens=')
 

@@ -1375,7 +1375,7 @@ class Forks(Case):
 
 
 class ConditionalCiJobs(Case):
-    """Every CI job but the three that must always run is gated by an `if:`."""
+    """Every CI job but the four that must always run is gated by an `if:`."""
 
     def test_a_job_with_no_if_fails(self):
         self.repo.write(".github/workflows/ci.yml", CI.replace("  ci-ok:", "  lint:\n    needs: changes\n    runs-on: ubuntu-latest\n  ci-ok:").replace("      - linux\n", "      - linux\n      - lint\n"))
