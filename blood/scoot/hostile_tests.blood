@@ -111,3 +111,59 @@ test "a viewport that goes before its new buffer comes leaves nothing to draw" {
         } }
     }
 }
+
+test "every number a client sends comes in as near as it can count" {
+    for n in [std.i32.MIN, 0 - scoot.wire.FAR - 1, 0 - scoot.wire.FAR, -1, 0, 1, scoot.wire.FAR, scoot.wire.FAR + 1, std.i32.MAX] {
+        let (out, at) = (scoot.wire.Out {}, scoot.wire.Cursor {})
+        out.int(n)
+        let read = at.int(out.bytes)?
+        assert read == (if n > scoot.wire.FAR { scoot.wire.FAR } else if n < 0 - scoot.wire.FAR { 0 - scoot.wire.FAR } else { n }) && at.at == 4
+        at = scoot.wire.Cursor {}
+        assert at.bits(out.bytes)? == n
+    }
+}
+
+test "whatever is worked out from a client's numbers has room" {
+    // A sum or a product that has none stops this test. The most there can be
+    // of each: a size, or a buffer's width in a pool of two gigabytes; the
+    // finest output; a source in 256ths; X's scale on top of a buffer's.
+    let (size, finest) = (std.num.max(LARGEST, std.i32.MAX.to_i64() / 4), 480 / WHOLE)
+    let source = std.i32.MAX.to_i64()
+    // `stretched`, `source_of`, `walk`, and a chain of surfaces.
+    assert (size + 2) * (size * finest) > 0
+    assert (source + source) * (LARGEST * finest) + 255 > 0
+    assert (size * finest + 1) * 65_536 > 0
+    assert (size + LARGEST * (MAX_DEPTH.to_i64() + 4)) * 480 > 0
+    // The layout adds in 32 bits.
+    assert scoot.wire.FAR * 7 > 0 && narrow(std.i64.MAX) == scoot.wire.FAR && narrow(std.i64.MIN) == 0 - scoot.wire.FAR
+}
+
+test "a commit that is refused has changed nothing" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let fd = blank(48_000)?
+        let w = World.new(400, 300)
+        let g = greet(mut w, fd)
+        let (s, x, _) = g.open(mut w)
+        g.show(mut w, s, x, BIG)
+        let at = slot_of(w, g, s)
+        let (was, size) = (w.clients[g.c].surfaces[at].buffer, w.size(g.c, at))
+        let v = g.fresh()
+        scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, s)
+        g.say(mut w)
+        scoot.ask.wp_viewport_set_source(mut g.out, v, 0, 0, 99_999 * 256, 256)
+        scoot.ask.wl_surface_attach(mut g.out, s, SMALL, 0, 0)
+        scoot.ask.wl_surface_set_buffer_transform(mut g.out, s, 1)
+        scoot.ask.wl_surface_commit(mut g.out, s)
+        g.say(mut w)
+        let k: view Surface = w.clients[g.c].surfaces[at]
+        assert w.clients[g.c].failed && k.buffer == was && k.transform == 0 && k.crop is .None && w.size(g.c, at) == size
+        // It is drawn once more before its client is gone.
+        w.settle()
+        let p = scoot.paint.Painter.new(400, 300)
+        p.draw(mut w)
+        p.close()
+        w.part(g.c)
+        assert fault(w) == ""
+        scoot.sys.close(fd)
+    }
+}

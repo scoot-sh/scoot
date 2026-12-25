@@ -23,14 +23,14 @@ pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds:
     let m = scoot.wire.Cursor {}
     let _ = version
     let r: Request = match opcode {
-        0 => .Motion { time: m.uint(body)?, dx: m.int(body)?, dy: m.int(body)? }
+        0 => .Motion { time: m.uint(body)?, dx: m.bits(body)?, dy: m.bits(body)? }
         1 => .MotionAbsolute { time: m.uint(body)?, x: m.uint(body)?, y: m.uint(body)?, x_extent: m.uint(body)?, y_extent: m.uint(body)? }
         2 => .Button { time: m.uint(body)?, button: m.uint(body)?, state: m.uint(body)? }
-        3 => .Axis { time: m.uint(body)?, axis: m.uint(body)?, value: m.int(body)? }
+        3 => .Axis { time: m.uint(body)?, axis: m.uint(body)?, value: m.bits(body)? }
         4 => .Frame
         5 => .AxisSource { axis_source: m.uint(body)? }
         6 => .AxisStop { time: m.uint(body)?, axis: m.uint(body)? }
-        7 => .AxisDiscrete { time: m.uint(body)?, axis: m.uint(body)?, value: m.int(body)?, discrete: m.int(body)? }
+        7 => .AxisDiscrete { time: m.uint(body)?, axis: m.uint(body)?, value: m.bits(body)?, discrete: m.int(body)? }
         8 => .Destroy
         _ => fail .NoSuchRequest
     }

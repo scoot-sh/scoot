@@ -34,8 +34,8 @@ pub const RECONNECT: u64 = 2_000
 priv const SHORT_WAIT: u64 = 2_000
 /// An answer nobody adds to is wiped after this long.
 pub const FORGET: u64 = 10_000
-priv const BUSY: u64 = 300
-priv const SLOW: u64 = 10_000
+const BUSY: u64 = 300
+const SLOW: u64 = 10_000
 pub const MAX_TYPED: u64 = 256
 /// PAM's messages that are kept, and about how many characters two lines hold.
 priv const MAX_NOTES: u64 = 4
@@ -567,7 +567,7 @@ priv fn Flow.put_name(mut f: Flow, login: str) {
     let _ = f.name.insert(login)
 }
 
-priv fn Flow.typed_name(f: Flow) -> str { f.name.view().to_str() ?? "" }
+fn Flow.typed_name(f: Flow) -> str { f.name.view().to_str() ?? "" }
 
 /// Who is in the field, for the card.
 priv fn Flow.named(f: Flow, listed: bool) -> Named {
@@ -601,7 +601,7 @@ priv fn Flow.over(mut f: Flow, kind: scootui.draw.card.Kind, text: str) {
     f.said = .Over { kind, text: text.clone(), refused }
 }
 
-priv fn Flow.is_refused(f: Flow) -> bool { if f.said is .Over { refused, .. } { refused } else { false } }
+fn Flow.is_refused(f: Flow) -> bool { if f.said is .Over { refused, .. } { refused } else { false } }
 
 priv fn Flow.hush(mut f: Flow) {
     f.said = .Nothing
@@ -650,67 +650,17 @@ priv fn Flow.compose(mut f: Flow) {
 
 /// Whether PAM is at a fingerprint reader: until it is done there, no key does
 /// anything. Its module names the finger in each of its messages.
-priv fn Flow.wants_finger(f: Flow) -> bool { f.stage is .Waiting { .. } && f.notes.len() > 0 && names_finger(f.notes[f.notes.len() - 1]) }
+fn Flow.wants_finger(f: Flow) -> bool { f.stage is .Waiting { .. } && f.notes.len() > 0 && names_finger(f.notes[f.notes.len() - 1]) }
 
 // What can be asked.
 
-priv fn Flow.owed(f: Flow) -> bool { f.stage is .Waiting { .. } | .Leaving { .. } }
+fn Flow.owed(f: Flow) -> bool { f.stage is .Waiting { .. } | .Leaving { .. } }
 
-priv fn Flow.quiet_at(f: Flow) -> u64 { f.heard + if f.wants_finger() { QUIET_FINGER } else { QUIET } }
-
-/// greetd has said nothing for so long that Escape ends the screen.
-pub fn Flow.is_quiet(f: Flow, now: u64) -> bool { f.owed() && now >= f.quiet_at() }
+fn Flow.quiet_at(f: Flow) -> u64 { f.heard + if f.wants_finger() { QUIET_FINGER } else { QUIET } }
 
 priv fn Flow.forget_at(f: Flow) -> Option<u64> {
     if f.hidden.is_empty() && f.shown.is_empty() { return .None }
     if f.key_at is .Some(at) { .Some(at + FORGET) } else { .None }
-}
-
-/// When to try greetd again, while it is gone.
-pub fn Flow.retry(f: Flow) -> Option<u64> { if f.stage is .Offline { retry } { .Some(retry) } else { .None } }
-
-pub fn Flow.ending(f: Flow) -> Option<Ending> { if f.stage is .Done(e) { .Some(e.clone()) } else { .None } }
-
-pub fn Flow.is_closed(f: Flow) -> bool { f.stage == .Closed }
-
-/// Who can still be chosen, and the session: not once greetd starts one.
-pub fn Flow.takes_choice(f: Flow) -> bool { !(f.stage is .Done(_) | .Closed) }
-
-pub fn Flow.takes_session(f: Flow) -> bool { f.takes_choice() && !f.talk.is_starting() }
-
-/// The login of the list that signs in, or will as soon as it can; else "".
-pub fn Flow.chosen(f: Flow) -> str { if f.picked { bare(f.typed_name()) } else { "" } }
-
-/// Who signs in next, "" while nobody is named.
-pub fn Flow.who(f: Flow) -> str {
-    let chosen = f.chosen()
-    if chosen != "" { chosen } else if f.whose is .Some(_) { f.talk.user.clone() } else { "" }
-}
-
-/// The login of the list whom the card names.
-pub fn Flow.listed(f: Flow) -> str { if f.whose is .Some(w) && w.listed { f.talk.user.clone() } else { "" } }
-
-pub fn Flow.names_someone(f: Flow) -> bool { f.whose is .Some(_) }
-
-pub fn Flow.title(f: Flow) -> str { if f.whose is .Some(w) { w.name.clone() } else { SIGN_IN.clone() } }
-
-pub fn Flow.field(f: Flow) -> Field {
-    match f.stage {
-        .Name | .Leaving { .. } | .Closed => .Name
-        .Prompt { echo } => if echo { .Shown } else { .Hidden }
-        .Offline { .. } => if f.whose is .None { .Name } else { .Hidden }
-        .Waiting { .. } | .Refused { .. } | .Done(_) => .Hidden
-    }
-}
-
-/// Whether keys go into the field.
-pub fn Flow.is_open(f: Flow) -> bool {
-    match f.stage {
-        .Name | .Leaving { .. } | .Prompt { .. } => true
-        .Waiting { answered, .. } => !answered && !f.wants_finger()
-        .Refused { long, again, .. } => !long && again
-        .Offline { .. } | .Done(_) | .Closed => false
-    }
 }
 
 /// A key for the field; whether it changed it.
@@ -735,80 +685,3 @@ pub fn Flow.empty(mut f: Flow) {
 
 /// The answer to send.
 pub fn Flow.answer(f: Flow) -> [u8] from { f } { if f.hidden.is_empty() { f.shown.view() } else { f.hidden.view() } }
-
-pub fn Flow.mask(f: Flow) -> secret.line.Mask {
-    match f.field() {
-        .Name => f.name.mask()
-        .Shown => f.shown.mask()
-        .Hidden => f.hidden.mask()
-    }
-}
-
-/// Whether Tab enters the name that is typed; elsewhere it moves on, and never
-/// sends an answer.
-pub fn Flow.tab_enters(f: Flow) -> bool { f.stage is .Name | .Leaving { .. } && !f.name.is_empty() }
-
-/// Whether Shift+Tab leads back to the name.
-pub fn Flow.tab_leaves(f: Flow) -> bool {
-    match f.stage {
-        .Prompt { .. } | .Waiting { .. } | .Refused { .. } => true
-        .Offline { .. } => f.whose is .Some(_)
-        .Name | .Leaving { .. } | .Done(_) | .Closed => false
-    }
-}
-
-/// Whether the card waits for someone to type and has nothing to say.
-pub fn Flow.at_rest(f: Flow) -> bool { f.stage is .Name | .Leaving { .. } | .Prompt { .. } && f.said == .Nothing }
-
-pub fn Flow.can_go_back(f: Flow) -> bool { f.stage is .Prompt { .. } | .Refused { .. } }
-
-/// What the field asks for: "" for a plain password.
-pub fn Flow.prompt(f: Flow) -> str {
-    match f.stage {
-        .Closed => NO_SESSION.clone()
-        _ if f.field() == .Name => "Username"
-        .Prompt { .. } => f.label.clone()
-        // Else it would say "Locked", and it is not the account that is.
-        .Refused { .. } => "Password"
-        _ => ""
-    }
-}
-
-pub fn Flow.state(f: Flow) -> scootui.draw.card.State {
-    match f.stage {
-        .Closed => return .Lockout
-        .Offline { .. } | .Done(_) => return .Disabled
-        .Refused { long, .. } => if long { return .Lockout }
-        .Waiting { answered, .. } => {
-            if f.wants_finger() { return .Disabled }
-            if answered { return .Checking }
-        }
-        .Name | .Leaving { .. } | .Prompt { .. } => {}
-    }
-    if f.is_refused() { return .Failed }
-    if f.mask().chars > 0 { return .Typing }
-    if f.stage is .Waiting { .. } { .Checking } else { .Idle }
-}
-
-/// What stands under the field, if the card itself has something to say.
-pub fn Flow.row(f: Flow, now: u64) -> scootui.draw.card.Row {
-    if f.is_quiet(now) { return .Line { kind: .Warning, text: UNANSWERED.clone() } }
-    let live = match f.said { .Notes { .. } | .Closed(_) => true, .Nothing | .Over { .. } => false }
-    match f.stage {
-        .Refused { until, long, .. } => if long { return .Lockout { left_ms: (until.saturating_sub(now) + 999) / 1000 * 1000, pam: .None } }
-        .Waiting { since, .. } => {
-            if !live && f.then is .Back { .. } | .Pick { return .Line { kind: .Info, text: GOING_BACK.clone() } }
-            if f.said == .Nothing {
-                let passed = now.saturating_sub(since)
-                return if passed >= SLOW { .Line { kind: .Info, text: "Still checking…" } } else if passed >= BUSY { .Line { kind: .Info, text: "Signing in…" } } else { .Empty }
-            }
-        }
-        _ => {}
-    }
-    match f.said {
-        .Nothing => .Empty
-        .Notes { error, text } => .Line { kind: if error { .Error } else { .Info }, text: text.clone() }
-        .Over { kind, text, .. } => .Line { kind, text: text.clone() }
-        .Closed(text) => .Line { kind: .Warning, text: text.clone() }
-    }
-}

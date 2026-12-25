@@ -34,7 +34,7 @@ fn World.is_in(w: World, id: scoot_core.WindowId, workspace: u64) -> bool { if w
 pub fn World.pull(mut w: World, output: u64, by: i64) {
     let revealed = w.motion.reveals(output)
     if !w.motion.hold(output, by) { return }
-    if !revealed { restack(mut w) }
+    if !revealed { w.recall() }
     w.changed = true
 }
 

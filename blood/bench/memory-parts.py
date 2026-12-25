@@ -71,7 +71,9 @@ for scene in sys.argv[4:] or ["switcher", "login"]:
                     got["processor, us"] = us
                     for k, v in got.items(): seen.setdefault((scene, state), {}).setdefault(k, {}).setdefault(who, []).append(v)
     finally: w.close()
+def less(v):
+    pairs = [(r, b) for r, b in zip(v.get("rust", []), v.get("blood", [])) if r != b]; return sum(b < r for r, b in pairs), len(pairs)
 print("load %s, medians of %d" % (open("/proc/loadavg").read().split()[0], ROUNDS))
 for at, all in seen.items():
     print("%s, %s" % at)
-    for k, v in sorted(all.items(), key=lambda x: -max(statistics.median(y) for y in x[1].values())): print("  %-30s rust %7.0f   blood %7.0f" % (k[-60:], *(statistics.median(v.get(x, [0])) for x in ("rust", "blood"))))
+    for k, v in sorted(all.items(), key=lambda x: -max(statistics.median(y) for y in x[1].values())): print("  %-30s rust %7.0f   blood %7.0f   less in %d of %d" % (k[-60:], *(statistics.median(v.get(x, [0])) for x in ("rust", "blood")), *less(v)))

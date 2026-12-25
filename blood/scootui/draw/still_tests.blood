@@ -1,10 +1,30 @@
 /// A font that is written over while it is in use.
 namespace scootui.draw.still
 
-test "a mount is read-only by its own word or by its file system's" {
-    let mounts = "21 1 253:0 / / rw,relatime shared:1 - ext4 /dev/vda rw\n22 21 253:0 /nix/store /nix/store ro,relatime shared:2 - ext4 /dev/vda rw\n221 21 0:9 / /mnt rw - iso9660 /dev/sr0 ro,x\n30 21 0:9 / /ro rw - tmpfs ro rw,ro\n"
-    for (id, want) in [("21", false), ("22", true), ("221", true), ("30", false), ("2", false), ("", false)] { assert is_read_only("pos:\t0\nflags:\t02\nmnt_id:\t${id}\nino:\t5\n", mounts) == want }
-    assert !is_read_only("", mounts) && !is_read_only("mnt_id:\t22\n", "")
+priv fn is_ro(options: str) -> bool { options == "ro" || options.starts_with("ro,") }
+
+/// What /proc says of the mount that `file` is on.
+priv fn is_ro_by_proc(file: i32) -> bool needs { std.sys.Fs } {
+    let id = ""
+    for line in (std.sys.Fs.read_text("/proc/self/fdinfo/${file}") ?? "").lines() { if line.starts_with("mnt_id:") { id = line[7..line.len()].trim() } }
+    for line in (std.sys.Fs.read_text("/proc/self/mountinfo") ?? "").lines() {
+        if id == "" || !line.starts_with("${id} ") { continue }
+        // ID PARENT DEVICE ROOT PLACE OPTIONS [TAGS...] - TYPE SOURCE OPTIONS
+        let words = line.split(" ")
+        return words.len() > 6 && (is_ro(words[5]) || is_ro(words[words.len() - 1]))
+    }
+    false
+}
+
+test "a file is on a read-only mount when /proc says so" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for path in [scootui.test_fonts.dejavu(), "/proc/self/stat", "/dev/null", "/sys/kernel/uevent_seqnum", "/tmp"] {
+            let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { std.os.Errno { .. } => continue })
+            defer std.os.close_quiet(std.os.from_raw(file))
+            assert scootkit.sys.is_read_only(file) == is_ro_by_proc(file)
+        }
+        assert !scootkit.sys.is_read_only(-1)
+    }
 }
 
 test "only a file of root's that nobody may write is taken to stay" {
@@ -27,7 +47,7 @@ priv fn drawn(mut t: scootui.draw.text.Text, words: str) -> Vec<u8> needs { std.
 }
 
 test "a font written over in place goes on drawing its own letters, and says that the file is another" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("still") { d =>
             // Both kinds of outlines.
             for (own, other) in [(scootui.test_fonts.dejavu(), scootui.test_fonts.mono()), (scootui.test_fonts.mono_otf(), scootui.test_fonts.dejavu())] {

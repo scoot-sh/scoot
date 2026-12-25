@@ -1,0 +1,151 @@
+/// Small files that were made to take long or much memory, alone and one in the other.
+namespace scootsvg
+
+/// What became of a file under a tenth of what one may cost, for the sake of time. All that
+/// is done has to be in the count: were it not, the steps would run out first.
+@budget(max_steps: 400_000_000)
+priv fn ends(inner: str) -> str {
+    let file = "<svg viewBox='0 0 10 10'>${inner}</svg>"
+    try {
+        let w = Draw.make(16, 16, Budget.make(3_500_000, 8_000_000))?
+        let _ = w.file(std.bytes.of_str(file), 16)?
+        "drawn"
+    } catch { Bad { why } => why }
+}
+
+/// Uses what has the id `g0` ten times, that ten times, and so on: ten million times.
+priv fn laughs(first: str) -> str {
+    let s = "<defs>${first}"
+    for i in 1..8 { s.push("<g id='g${i}'>${times("<use href='#g${i - 1}'/>", 10)}</g>") }
+    s.push("</defs><use href='#g7'/>")
+    s
+}
+
+priv const STOPS: str = "<stop/><stop offset='1' stop-color='red'/>"
+priv const SPOT: str = "<rect width='1' height='1' fill='red'/>"
+
+test "dashes end though their lengths are lost beside the offset" {
+    for v in ["6.485e-32' stroke-dashoffset='221.9629", "1e-152' stroke-dashoffset='1", "1.3e-15' stroke-dashoffset='7e8", "1e-300 3' stroke-dashoffset='-1e300"] {
+        for way in ["1e-30", "1e-150", "1e-12", "9"] { assert ends("<path d='M0 0h${way}' stroke='red' stroke-dasharray='${v}'/>") != "" }
+    }
+}
+
+test "dashes stay dashes at an offset without measure" {
+    let line = "<path d='M0 5h10' stroke='red' stroke-width='10' stroke-dasharray='.7'"
+    let whole = shot("<path d='M0 5h10' stroke='red' stroke-width='10'/>", 20).covered()
+    for i in 0..60 {
+        let part = shot("${line} stroke-dashoffset='${i * 7919 + 1}.3${times("7", i % 5)}e${12 + i % 9}'/>", 20).covered() / whole
+        assert part > 0.4 && part < 0.6
+    }
+}
+
+test "dashes and round corners are counted as they are made" {
+    assert ends("<path d='${times("M0 0h9", 3000)}' stroke='red' stroke-dasharray='.0005'/>") == "too much work"
+    assert ends("<path d='M0 5${times("h9-9", 100000)}' fill='none' stroke='red' stroke-linejoin='round' stroke-width='1e4' transform='scale(1e3 1e-3)'/>") == "too much work"
+}
+
+test "many equal ids are found at once" {
+    let ids = times("<stop id='a'/>", 5000)
+    assert ends("${ids}${laughs("<g id='g0' clip-path='url(#a)' mask='url(#a)'/>")}") == "too much work"
+    assert ends("${ids}${times("<g clip-path='url(#a)'/>", 900)}") == "drawn"
+}
+
+test "a long word in a style sheet counts each time it is read" {
+    for key in ["paint-order", "fill", "stroke", "opacity", "transform", "marker", "font-size", "no-such"] {
+        assert ends("<style>#g0{${key}:${times("x", 300000)}}</style>${laughs("<g id='g0'/>")}") == "too much work"
+    }
+}
+
+test "the colors of a gradient count each time it is used" {
+    for box in ["h1v1", "h1v.01"] {
+        assert ends("<linearGradient id='q'>${times("<stop/>", 990)}<stop offset='1' stop-color='red'/></linearGradient>${laughs("<path id='g0' d='M0 0${box}' fill='url(#q)'/>")}") == "too much work"
+    }
+}
+
+test "patterns count with all that is in them" {
+    for inside in [
+        times(SPOT, 5), "<path d='${times("M0 0h9", 3000)}' stroke='red' stroke-dasharray='.0005'/>", "<g fill='url(#q)'><rect width='9' height='9'/></g>",
+        "<image width='1' height='1' href='data:image/svg+xml,%3Csvg viewBox=%270 0 9 9%27>%3Crect width=%279%27 height=%279%27/>%3C/svg>'/>",
+    ] { assert ends("<linearGradient id='q'>${STOPS}</linearGradient><pattern id='p' width='.5' height='.5'>${inside}</pattern>${laughs("<rect id='g0' width='9' height='9' fill='url(#p)'/>")}") == "too much work" }
+    let nest = "<pattern id='p0' width='.9' height='.9'>${SPOT}</pattern>"
+    for i in 1..20 { nest.push("<pattern id='p${i}' width='.9' height='.9'>${times("<rect width='9' height='9' fill='url(#p${i - 1})'/>", 4)}</pattern>") }
+    assert ends("${nest}<rect width='9' height='9' fill='url(#p19)'/>") == "too much work"
+}
+
+test "markers count with all that is in them" {
+    let line = "<path d='M0 0${times("L9 9 0 0", 40000)}' fill='none' style='marker:url(#m)'/>"
+    for inside in ["<path d='M0 0L3 1 0 3Z' fill='red'/>", "<path d='M0 0L3 1 0 3Z' fill='url(#p)' stroke='url(#p)' stroke-dasharray='.01'/>"] {
+        assert ends("<pattern id='p' width='.3' height='.3'>${SPOT}</pattern><marker id='m' orient='auto'>${inside}</marker>${line}") == "too much work"
+    }
+    let nest = "<marker id='m0'>${SPOT}</marker>"
+    for i in 1..20 { nest.push("<marker id='m${i}'><path d='M0 0${times("h1v1", 9)}' style='marker:url(#m${i - 1})'/></marker>") }
+    let end = ends("${nest}<path d='M0 0h1v1h1v1' style='marker:url(#m19)'/>")
+    assert end == "too much work" || end == "too many layers"
+}
+
+test "a drawing in a drawing spends what the outer one has" {
+    let deep = "%3Csvg viewBox=%270 0 9 9%27>${times("%3Crect width=%279%27 height=%279%27/>", 200)}%3C/svg>"
+    assert ends(laughs("<image id='g0' width='9' height='9' href='data:image/svg+xml,${deep}'/>")) == "too much work"
+}
+
+test "clips, masks and filters used without end are refused" {
+    let parts = "<clipPath id='c'>${times(SPOT, 50)}</clipPath><mask id='k'>${times(SPOT, 50)}</mask><filter id='f'>${times("<feGaussianBlur stdDeviation='1e9'/>", 30)}</filter>"
+    for by in ["clip-path='url(#c)'", "mask='url(#k)'", "filter='url(#f)'", "clip-path='url(#c)' mask='url(#k)' filter='url(#f)'"] {
+        assert ends("${parts}${laughs("<rect id='g0' width='9' height='9' ${by}/>")}") == "too much work"
+    }
+}
+
+test "words that grow are refused for their memory" {
+    let file = "<!DOCTYPE svg [<!ENTITY a '${times("M0 0h9", 20000)}'>]><svg><path d='${times("&a;", 15)}'/></svg>"
+    let end = refusal(file, 16)
+    assert end == "too much memory" || end == "too much work"
+}
+
+test "looking up a name and working out a style are counted" {
+    let long = times("a", 500)
+    let start = Budget.make(1_000_000, 1_000_000)
+    let d = Doc.read(std.bytes.of_str("<svg><clipPath id='${long}'/><g clip-path='url(#${long})'/></svg>"), mut start)?
+    let sheet = Sheet.read(d, mut start)?
+    let cost = Budget.make(1_000_000, 1_000_000)
+    let own: Vec<Attr> = []
+    let s = sheet.style(d, 2, Style {}, mut own, mut cost)?
+    let styled = cost.cost().work
+    assert styled >= 300 + 500 * 6
+    assert d.find(s.clip, .Clip, mut cost)? == .Some(1)
+    assert cost.cost().work - styled >= 500 * 15
+}
+
+@budget(max_steps: 10_000)
+priv fn looked_up(d: Doc, id: Span, mut cost: Budget) -> Option<u64> fails { Bad } { d.find(id, .Clip, mut cost)? }
+
+test "a name is found among thousands in a few steps" {
+    let s = ""
+    for i in 0..5000 { s.push("<clipPath id='a${i}'/>") }
+    let start = Budget.make(100_000_000, 100_000_000)
+    let d = Doc.read(std.bytes.of_str("<svg>${s}<g clip-path='url(#a999)'/></svg>"), mut start)?
+    let sheet = Sheet.read(d, mut start)?
+    let own: Vec<Attr> = []
+    let g = sheet.style(d, 5001, Style {}, mut own, mut start)?
+    assert looked_up(d, g.clip, mut start)? == .Some(1000)
+}
+
+test "edges are counted, their memory and the lines they cross" {
+    let cost = Budget.make(1_000_000, 8000)
+    let e = Edges.make(4, 100)
+    e.add(Dot { x: 1.0, y: 0.0 }, Dot { x: 1.0, y: 100.0 }, mut cost)?
+    e.add(Dot { x: 2.0, y: 100.0 }, Dot { x: 2.0, y: 0.0 }, mut cost)?
+    let before = cost.cost().work
+    let on = Canvas.make(4, 100)
+    e.fill(false, Ink { plain: 0xffffffff }, mut on, mut cost)?
+    // Two edges on each of the lines.
+    assert cost.cost().work - before >= 100 * FINE * 2 * 4
+    let why = ""
+    for _ in 0..200 { try { e.add(Dot { x: 1.0, y: 0.0 }, Dot { x: 1.0, y: 100.0 }, mut cost)? } catch { Bad { why: w } => { why = w; break } } }
+    assert why == "too much memory"
+}
+
+test "evenodd counts shapes that lie in one another" {
+    let s = shot("<path fill-rule='evenodd' d='M0 0H10V10H0ZM2 2H8V8H2ZM4 4H6V6H4Z'/>", 10)
+    assert s.covered() == 68.0
+    for (x, inside) in [(1u64, true), (3, false), (5, true), (7, false), (9, true)] { assert s.alpha(x, 5) == if inside { 255 } else { 0 } }
+}

@@ -22,17 +22,25 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
     let (l, r): (u64, u64) = (within(space.x, w.edges.w), within(-(-space.x - space.w).floor(), w.edges.w))
     let (t, b): (u64, u64) = (within(space.y, w.edges.h), within(-(-space.y - space.h).floor(), w.edges.h))
     if l >= r || t >= b { return false }
+    let area = (r - l) * (b - t)
+    let held = w.cost.held()
+    // The tables from sRGB to light and back, too.
+    w.toil(20_000 + area * 8)?
+    w.cost.hold(area * 4)?
     let c = w.pop()
     let steps = Steps { source: c.part(l, t, r, b) }
-    let over = w.style_at(f, n)
+    let over = w.style_at(f, n)?
     let (sx, sy): (f64, f64) = (length(m.a, m.b), length(m.c, m.d))
     if f.doc.of(f.doc.get(n, .PrimitiveUnits) ?? Span {}).eq(b"objectBoundingBox") && box is .Some(b) { sx *= b.w; sy *= b.h }
     let i = n + 1
     while i < f.doc.nodes[n].end {
         let tag = f.doc.nodes[i].tag
         if steps.made.len() >= MOST_STEPS { fail Bad { why: "too many steps in a filter" } }
-        w.toil(steps.source.w * steps.source.h * 16)?
-        let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.work)
+        // A copy that is turned to light, and what the step itself does.
+        let each: u64 = match tag { .Matrix => 40, .Composite | .Blend => 60, _ => 16 }
+        w.toil(1500 + area * each)?
+        w.cost.hold(area * 4)?
+        let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.cost)?
         let flood = premultiplied(match s.flood { .Color(c) => c, .Current => s.color, .None => 0, .Link { .. } => 0xff000000 }, s.flood_alpha)
         // A color is given in sRGB, whatever the filter reckons with.
         let light = s.light && tag != .Flood
@@ -41,7 +49,7 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
                 let sum = Canvas.make(steps.source.w, steps.source.h)
                 let k = i + 1
                 while k < f.doc.nodes[i].end {
-                    if f.doc.nodes[k].tag == .MergeNode { w.toil(sum.w * sum.h * 4)?; sum.lay(steps.input(f.doc, k, .In, light), 255) }
+                    if f.doc.nodes[k].tag == .MergeNode { w.toil(500 + area * 24)?; sum.lay(steps.input(f.doc, k, .In, light), 255) }
                     k = f.doc.nodes[k].end
                 }
                 sum
@@ -57,7 +65,7 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
         match tag {
             .Blur => {
                 let (x, y) = f.doc.two(i, .StdDeviation)
-                px.blur(x * sx, y * sy, w.edges.w.to_f64())
+                px.blur(x * sx, y * sy, w.edges.w.to_f64(), mut w.cost)?
             }
             .Offset => px.shift(f.doc.real(i, .Dx, 0.0) * sx, f.doc.real(i, .Dy, 0.0) * sy)
             .Matrix => f.doc.recolor(i, mut px)
@@ -70,7 +78,7 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
                 let shade = px.clone()
                 if f.doc.get(i, .StdDeviation) is .None { x = 2.0; y = 2.0 }
                 shade.tint(if light { steps.turned(flood, true) } else { flood })
-                shade.blur(x * sx, y * sy, w.edges.w.to_f64())
+                shade.blur(x * sx, y * sy, w.edges.w.to_f64(), mut w.cost)?
                 shade.shift(f.doc.real(i, .Dx, 2.0) * sx, f.doc.real(i, .Dy, 2.0) * sy)
                 shade.lay(px, 255)
                 px = shade
@@ -80,6 +88,7 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
         steps.made.push(Made { name: trim_span(f.doc, f.doc.get(i, .Result) ?? Span {}), px, light })
         i = f.doc.nodes[i].end
     }
+    w.cost.back(held)
     c.clear()
     let .Some(last) = (try steps.made.pop()).ok() else {
         w.layers.push(c)
@@ -175,22 +184,24 @@ priv fn Canvas.shift(mut c: Canvas, x: f64, y: f64) {
 }
 
 /// Blurs along rows, then along columns, `most` pixels wide.
-priv fn Canvas.blur(mut c: Canvas, x: f64, y: f64, most: f64) {
+priv fn Canvas.blur(mut c: Canvas, x: f64, y: f64, most: f64, mut cost: Budget) fails { Bad } {
     let line: Vec<u32> = Vec.filled(std.num.max(c.w, c.h), 0)
     let room = line.clone()
-    if x > 0.0 { for v in 0..c.h { smear(mut c.px, v * c.w, 1, c.w, std.f64.min(x, most), mut line, mut room) } }
-    if y > 0.0 { for u in 0..c.w { smear(mut c.px, u, c.w, c.h, std.f64.min(y, most), mut line, mut room) } }
+    if x > 0.0 { for v in 0..c.h { smear(mut c.px, v * c.w, 1, c.w, std.f64.min(x, most), mut line, mut room, mut cost)? } }
+    if y > 0.0 { for u in 0..c.w { smear(mut c.px, u, c.w, c.h, std.f64.min(y, most), mut line, mut room, mut cost)? } }
     c.touch_all()
 }
 
 /// Blurs `n` pixels, `step` apart. A narrow blur is weighed exactly; a wide one is three
 /// running means, as the specification allows.
-priv fn smear(mut px: Vec<u32>, at: u64, step: u64, n: u64, sigma: f64, mut line: Vec<u32>, mut room: Vec<u32>) {
-    let any = false
-    for i in 0..n { line[i] = px[at + i * step]; if line[i] != 0 { any = true } }
-    if !any { return }
+priv fn smear(mut px: Vec<u32>, at: u64, step: u64, n: u64, sigma: f64, mut line: Vec<u32>, mut room: Vec<u32>, mut cost: Budget) fails { Bad } {
+    cost.toil(10 + n * 3)?
+    let full: u64 = 0
+    for i in 0..n { line[i] = px[at + i * step]; if line[i] != 0 { full += 1 } }
+    if full == 0 { return }
     if sigma < 2.0 {
         let reach = std.num.min((sigma * 3.0).ceil().to_u64(), 6)
+        cost.toil(100 + (n + full * 3) * (reach * 2 + 1))?
         let weights: [f64; 7] = [0.0; 7]
         let sum: f64 = 0.0
         for i in 0..=reach {
@@ -215,6 +226,7 @@ priv fn smear(mut px: Vec<u32>, at: u64, step: u64, n: u64, sigma: f64, mut line
     }
     let d = (sigma * 3.0 * (2.0 * PI).sqrt() / 4.0 + 0.5).floor().to_u64()
     let half = d / 2
+    cost.toil((n + half) * 12)?
     // An even width is centered by leaning once to each side.
     if d % 2 == 1 {
         mean(line, mut room, n, half, half)

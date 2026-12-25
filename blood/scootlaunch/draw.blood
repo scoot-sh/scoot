@@ -204,7 +204,9 @@ pub fn Panel.show(mut p: Panel, mut sh: scootui.shell.Shell, id: u32, now: u64) 
             let at = p.place(i)
             if at.is_empty() || at.meet(owed).is_empty() { continue }
             p.paint(i, at)
-            sh.put(id, at, p.strip().pixels, 0, (at.w * 4).to_u64())
+            // Not by a function that picks one: that would make a copy of the pixels.
+            let row = (at.w * 4).to_u64()
+            if p.alone() { sh.put(id, at, p.band.pixels, 0, row) } else { sh.put(id, at, p.under.pixels, 0, row) }
         }
     } else if still {
         let row = (p.size.width * 4).to_u64()

@@ -16,7 +16,14 @@ const NONE: u32 = 0xffffffff
 priv struct Edge { x: i64, step: i64, to: u32, next: u32, up: bool }
 
 @derive(Copy)
-priv struct Live { x: i64, step: i64, to: u32, up: bool }
+priv struct Live {
+    x: i64
+    step: i64
+    to: u32
+    up: bool
+    /// The shape begins here on a line, or ends (-1), or neither.
+    turn: i16 = 0
+}
 
 struct Edges {
     w: u64
@@ -25,6 +32,12 @@ struct Edges {
     /// The first edge that starts on each line; each names the next one.
     priv heads: Vec<u32>
     priv live: Vec<Live> = []
+    /// Whether they are in order, and marked.
+    priv same: bool = false
+    /// The line where the first of them ends.
+    priv until: u32 = NONE
+    /// For how many edges the budget was asked.
+    priv paid: u64 = 0
     /// For each pixel of the row, how much more of it is covered than of the one before.
     priv change: Vec<i32>
     cover: Vec<u8>
@@ -38,8 +51,17 @@ fn Edges.make(w: u64, h: u64) -> Edges {
     Edges { w, h, heads: Vec.filled(h * FINE, NONE), change: Vec.filled(w + 2, 0), cover: Vec.filled(w, 0), top: h * FINE }
 }
 
+/// What an edge takes of memory, in lists that have grown to twice their length.
+priv const EDGE: u64 = 112
+/// So many edges are asked for at a time.
+priv const SOME: u64 = 32
+
+/// What `make` takes.
+fn Edges.size(w: u64, h: u64) -> u64 { h * FINE * 4 + w * 5 }
+
 /// Takes the line from `p` to `q`, in pixels.
-fn Edges.add(mut e: Edges, p: Dot, q: Dot) {
+@inline(always)
+fn Edges.add(mut e: Edges, p: Dot, q: Dot, mut cost: Budget) fails { Bad } {
     if p.y == q.y { return }
     let up = q.y < p.y
     let (a, b): (Dot, Dot) = if up { (q, p) } else { (p, q) }
@@ -53,25 +75,32 @@ fn Edges.add(mut e: Edges, p: Dot, q: Dot) {
     let x = std.f64.clamp(a.x + (first + 0.5 - ya) * slope, -FAR, FAR)
     let one = ONE.to_f64()
     let (from, to): (u64, u64) = (first.to_u64(), last.to_u64())
+    if e.all.len() == e.paid {
+        cost.toil(SOME * 8)?
+        cost.hold(SOME * EDGE)?
+        e.paid += SOME
+    }
     e.all.push(Edge { x: (x * one).to_i64(), step: (std.f64.clamp(slope, -FAR, FAR) * one).to_i64(), to: to.to_u32(), next: e.heads[from], up })
     e.heads[from] = (e.all.len() - 1).to_u32()
     e.top = std.num.min(e.top, from)
     e.bottom = std.num.max(e.bottom, to)
 }
 
-fn Edges.many(e: Edges) -> u64 { e.all.len() }
-
 /// Starts anew, for a shape that is not filled after all too.
-fn Edges.clear(mut e: Edges) {
+fn Edges.clear(mut e: Edges, mut cost: Budget) {
+    cost.free(e.paid * EDGE)
+    e.paid = 0
     for y in e.top..e.bottom { e.heads[y] = NONE }
     e.all.clear()
     e.live.clear()
+    e.until = NONE
     e.top = e.h * FINE
     e.bottom = 0
 }
 
-/// Sorts by place. The order hardly changes from line to line, unless a file is made to be slow.
-priv fn sort(mut live: Vec<Live>) {
+/// Sorts by place, and says what that took. The order hardly changes from line to line,
+/// unless a file is made to be slow.
+priv fn sort(mut live: Vec<Live>) -> u64 {
     let moves: u64 = 0
     for i in 1..live.len() {
         let l = live[i]
@@ -82,68 +111,113 @@ priv fn sort(mut live: Vec<Live>) {
         moves += i - k
         if moves > 64 + 16 * live.len() {
             live.sort_by { a, b => a.x.cmp(b.x) }
-            return
+            return moves + 40 * live.len()
         }
+    }
+    moves
+}
+
+/// Goes down the lines from `from` to `to`, all of one row, and notes in `change` where the
+/// shape begins and ends. Gives the first and last pixel it touches, and what it took.
+/// From one line to the next only the places change, as long as no edge begins, ends or
+/// crosses another.
+@inline(never)
+priv fn Edges.lines(mut e: Edges, from: u64, to: u64, odd: bool) -> (i64, i64, u64) {
+    let most = e.w.to_i64() * 256
+    let (lo, hi, work): (i64, i64, u64) = (e.w.to_i64(), -1, 2)
+    for y in from..to {
+        let n = e.heads[y]
+        if n != NONE { e.heads[y] = NONE }
+        while n != NONE {
+            let g = e.all[n.to_u64()]
+            e.live.push(Live { x: g.x, step: g.step, to: g.to, up: g.up })
+            e.until = std.num.min(e.until, g.to)
+            e.same = false
+            n = g.next
+        }
+        let count = e.live.len()
+        if count == 0 { continue }
+        work += count * 4
+        if !e.same { work += sort(mut e.live) + count * 2; turns(mut e.live, odd) }
+        let (last, same): (i64, bool) = (std.i64.MIN, true)
+        for i in 0..count {
+            let l = e.live[i]
+            if l.turn != 0 {
+                let x = std.num.clamp(l.x >> 12, 0, most)
+                let at = x >> 8
+                let part = (x & 255).to_i32()
+                let turn = l.turn.to_i32()
+                e.change[at.to_u64()] += turn * (256 - part)
+                e.change[at.to_u64() + 1] += turn * part
+                if at < lo { lo = at }
+                if at > hi { hi = at }
+            }
+            let x = l.x + l.step
+            e.live[i].x = x
+            if x < last { same = false }
+            last = x
+        }
+        if e.until.to_u64() <= y + 1 {
+            e.live.retain { l => l.to.to_u64() > y + 1 }
+            e.until = NONE
+            for l in e.live { e.until = std.num.min(e.until, l.to) }
+            same = false
+        }
+        e.same = same
+    }
+    (lo, hi, work)
+}
+
+/// Marks where the shape begins and ends, from left to right.
+priv fn turns(mut live: Vec<Live>, odd: bool) {
+    let wind: i32 = 0
+    for i in 0..live.len() {
+        let was = if odd { wind & 1 != 0 } else { wind != 0 }
+        wind += if live[i].up { -1 } else { 1 }
+        let is = if odd { wind & 1 != 0 } else { wind != 0 }
+        live[i].turn = if was == is { 0 } else if is { 1 } else { -1 }
     }
 }
 
-/// Fills what the edges enclose and forgets them. `work` counts what it does.
-fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut work: u64) {
-    let width = e.w.to_i64()
+/// Fills what the edges enclose and forgets them.
+fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut cost: Budget) fails { Bad } {
     let (left, right): (u64, u64) = (e.w, 0)
+    let each = ink.weight()
+    // The budget is asked for each row, or for each line where a line may be much.
+    let step = if e.all.len() > 4000 { 1 } else { FINE }
     for row in e.top / FINE..(e.bottom + FINE - 1) / FINE {
-        let (lo, hi): (i64, i64) = (width, -1)
-        for y in row * FINE..row * FINE + FINE {
-            let n = e.heads[y]
-            while n != NONE {
-                let g = e.all[n.to_u64()]
-                e.live.push(Live { x: g.x, step: g.step, to: g.to, up: g.up })
-                n = g.next
-            }
-            let count = e.live.len()
-            if count == 0 { continue }
-            work += count
-            sort(mut e.live)
-            let wind: i64 = 0
-            let kept: u64 = 0
-            for i in 0..count {
-                let l = e.live[i]
-                let was = if odd { wind & 1 != 0 } else { wind != 0 }
-                wind += if l.up { -1 } else { 1 }
-                let is = if odd { wind & 1 != 0 } else { wind != 0 }
-                if was != is {
-                    let x = std.num.clamp(l.x >> 12, 0, width * 256)
-                    let at = x >> 8
-                    let part = (x & 255).to_i32()
-                    let sign: i32 = if is { 1 } else { -1 }
-                    e.change[at.to_u64()] += sign * (256 - part)
-                    e.change[at.to_u64() + 1] += sign * part
-                    if at < lo { lo = at }
-                    if at > hi { hi = at }
-                }
-                if l.to.to_u64() > y + 1 {
-                    e.live[kept] = Live { x: l.x + l.step, step: l.step, to: l.to, up: l.up }
-                    kept += 1
-                }
-            }
-            e.live.truncate(kept)
+        let (lo, hi): (i64, i64) = (e.w.to_i64(), -1)
+        let y = row * FINE
+        while y < row * FINE + FINE {
+            let (a, b, work) = e.lines(y, y + step, odd)
+            cost.toil(work)?
+            lo = std.num.min(lo, a)
+            hi = std.num.max(hi, b)
+            y += step
         }
         if hi < 0 { continue }
         let sum: i32 = 0
         let (from, to): (u64, u64) = (lo.to_u64(), std.num.min(hi.to_u64() + 1, e.w))
+        let level: u8 = 0
         for x in from..to {
-            sum += e.change[x]
-            e.change[x] = 0
-            e.cover[x] = if e.hard { if sum * 2 >= FULL { 255 } else { 0 } } else { ((sum * 255 + FULL / 2) / FULL).to_u8() }
+            let by = e.change[x]
+            if by != 0 {
+                sum += by
+                e.change[x] = 0
+                level = if e.hard { if sum * 2 >= FULL { 255 } else { 0 } } else { ((sum * 255 + FULL / 2) / FULL).to_u8() }
+            }
+            e.cover[x] = level
         }
         for x in to..std.num.min(hi.to_u64() + 2, e.w + 2) { e.change[x] = 0 }
         if from < to {
+            cost.toil((to - from) * each)?
             ink.row(mut on, row, from, to, e.cover)
-            work += to - from
             if from < left { left = from }
             if to > right { right = to }
         }
     }
     on.touch(left, e.top / FINE, right, (e.bottom + FINE - 1) / FINE)
-    e.clear()
+    // No line has an edge left that starts there.
+    e.top = e.bottom
+    e.clear(mut cost)
 }

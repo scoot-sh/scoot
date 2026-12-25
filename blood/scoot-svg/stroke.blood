@@ -10,16 +10,17 @@ struct Nib { half: f64, cap: Cap, join: Join, miter: f64, grain: f64 }
 @derive(Copy)
 priv struct Side { m: Matrix, left: bool }
 
-priv fn Side.line(s: Side, a: Dot, b: Dot, mut out: Edges) {
+priv fn Side.line(s: Side, a: Dot, b: Dot, mut out: Edges, mut cost: Budget) fails { Bad } {
     let (p, q): (Dot, Dot) = (s.m.dot(a), s.m.dot(b))
-    if s.left { out.add(p, q) } else { out.add(q, p) }
+    if s.left { out.add(p, q, mut cost)? } else { out.add(q, p, mut cost)? }
 }
 
 /// `n` away from `p`.
 priv fn off(p: Dot, n: Dot, by: f64) -> Dot { Dot { x: p.x + n.x * by, y: p.y + n.y * by } }
 
-fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges) {
+fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges, mut cost: Budget) fails { Bad } {
     let n = knots.len()
+    cost.toil(30 + n * 12)?
     let left = Side { m, left: true }
     let right = Side { m, left: false }
     // The direction to the side of the line that is walked, as long as the nib is wide.
@@ -37,10 +38,10 @@ fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges) {
         let side = Dot { x: dy / far * nib.half, y: -dx / far * nib.half }
         if first is .None {
             first = .Some(side)
-            if !closed { nib.end(m, p, Dot { x: -side.x, y: -side.y }, mut out) }
-        } else { nib.turn(left, right, p, last, side, soft, std.f64.min(before, far), mut out) }
-        left.line(off(p, side, 1.0), off(q, side, 1.0), mut out)
-        right.line(off(p, side, -1.0), off(q, side, -1.0), mut out)
+            if !closed { nib.end(m, p, Dot { x: -side.x, y: -side.y }, mut out, mut cost)? }
+        } else { nib.turn(left, right, p, last, side, soft, std.f64.min(before, far), mut out, mut cost)? }
+        left.line(off(p, side, 1.0), off(q, side, 1.0), mut out, mut cost)?
+        right.line(off(p, side, -1.0), off(q, side, -1.0), mut out, mut cost)?
         last = side
         p = q
         soft = k.soft
@@ -50,45 +51,45 @@ fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges) {
         // A line without a length is as large as its caps.
         if nib.cap == .Butt { return }
         let side = Dot { x: 0.0, y: -nib.half }
-        nib.end(m, p, side, mut out)
-        nib.end(m, p, Dot { x: 0.0, y: nib.half }, mut out)
+        nib.end(m, p, side, mut out, mut cost)?
+        nib.end(m, p, Dot { x: 0.0, y: nib.half }, mut out, mut cost)?
         return
     }
-    if closed { nib.turn(left, right, p, last, start, false, 0.0, mut out) } else { nib.end(m, p, last, mut out) }
+    if closed { nib.turn(left, right, p, last, start, false, 0.0, mut out, mut cost)? } else { nib.end(m, p, last, mut out, mut cost)? }
 }
 
 /// Goes round the end of a line, from one side to the other.
-priv fn Nib.end(nib: Nib, m: Matrix, p: Dot, side: Dot, mut out: Edges) {
+priv fn Nib.end(nib: Nib, m: Matrix, p: Dot, side: Dot, mut out: Edges, mut cost: Budget) fails { Bad } {
     let s = Side { m, left: true }
     let (from, to): (Dot, Dot) = (off(p, side, 1.0), off(p, side, -1.0))
     match nib.cap {
-        .Butt => s.line(from, to, mut out)
-        .Round => nib.arc(s, p, side, Dot { x: -side.x, y: -side.y }, PI, mut out)
+        .Butt => s.line(from, to, mut out, mut cost)?
+        .Round => nib.arc(s, p, side, Dot { x: -side.x, y: -side.y }, PI, mut out, mut cost)?
         .Square => {
             let ahead = Dot { x: -side.y, y: side.x }
-            s.line(from, off(from, ahead, 1.0), mut out)
-            s.line(off(from, ahead, 1.0), off(to, ahead, 1.0), mut out)
-            s.line(off(to, ahead, 1.0), to, mut out)
+            s.line(from, off(from, ahead, 1.0), mut out, mut cost)?
+            s.line(off(from, ahead, 1.0), off(to, ahead, 1.0), mut out, mut cost)?
+            s.line(off(to, ahead, 1.0), to, mut out, mut cost)?
         }
     }
 }
 
-priv fn Nib.arc(nib: Nib, s: Side, p: Dot, a: Dot, b: Dot, by: f64, mut out: Edges) {
+priv fn Nib.arc(nib: Nib, s: Side, p: Dot, a: Dot, b: Dot, by: f64, mut out: Edges, mut cost: Budget) fails { Bad } {
     let steps = (std.f64.abs(by) / bend(nib.half, nib.grain)).ceil()
     let (sin, cos) = std.f64.sin_cos(by / std.f64.max(steps, 1.0))
     let v = a
     let i: f64 = 1.0
     while i < steps {
         let w = Dot { x: v.x * cos - v.y * sin, y: v.x * sin + v.y * cos }
-        s.line(off(p, v, 1.0), off(p, w, 1.0), mut out)
+        s.line(off(p, v, 1.0), off(p, w, 1.0), mut out, mut cost)?
         v = w
         i += 1.0
     }
-    s.line(off(p, v, 1.0), off(p, b, 1.0), mut out)
+    s.line(off(p, v, 1.0), off(p, b, 1.0), mut out, mut cost)?
 }
 
 /// A corner at `p` between lines whose sides are `a` and `b`, the shorter one `room` long.
-priv fn Nib.turn(nib: Nib, left: Side, right: Side, p: Dot, a: Dot, b: Dot, soft: bool, room: f64, mut out: Edges) {
+priv fn Nib.turn(nib: Nib, left: Side, right: Side, p: Dot, a: Dot, b: Dot, soft: bool, room: f64, mut out: Edges, mut cost: Budget) fails { Bad } {
     let square = nib.half * nib.half
     let cross = (a.x * b.y - a.y * b.x) / square
     let dot = (a.x * b.x + a.y * b.y) / square
@@ -96,53 +97,57 @@ priv fn Nib.turn(nib: Nib, left: Side, right: Side, p: Dot, a: Dot, b: Dot, soft
     // On the inside of a bend tighter than the nib the sides run backward, and going
     // straight from one to the next would leave a hole.
     if soft && dot > 0.7 && std.f64.abs(cross) * nib.half <= room {
-        left.line(off(p, a, 1.0), off(p, b, 1.0), mut out)
-        right.line(off(p, na, 1.0), off(p, nb, 1.0), mut out)
+        left.line(off(p, a, 1.0), off(p, b, 1.0), mut out, mut cost)?
+        right.line(off(p, na, 1.0), off(p, nb, 1.0), mut out, mut cost)?
         return
     }
     // Which side is the outer one.
     let turns = cross > 0.0
     let (outer, inner): (Side, Side) = if turns { (left, right) } else { (right, left) }
     let (oa, ob): (Dot, Dot) = if turns { (a, b) } else { (na, nb) }
-    inner.line(off(p, oa, -1.0), p, mut out)
-    inner.line(p, off(p, ob, -1.0), mut out)
+    inner.line(off(p, oa, -1.0), p, mut out, mut cost)?
+    inner.line(p, off(p, ob, -1.0), mut out, mut cost)?
     let join: Join = if soft { .Round } else { nib.join }
     if join == .Round {
         // A line that turns straight back goes round on the outside too, whatever the sign of zero.
         let by = std.f64.abs(std.f64.atan2(cross, dot))
-        nib.arc(outer, p, oa, ob, if turns { by } else { -by }, mut out)
+        nib.arc(outer, p, oa, ob, if turns { by } else { -by }, mut out, mut cost)?
         return
     }
     if join == .Miter && 2.0 <= nib.miter * nib.miter * (1.0 + dot) && dot > -0.9999 {
         let tip = Dot { x: p.x + (oa.x + ob.x) / (1.0 + dot), y: p.y + (oa.y + ob.y) / (1.0 + dot) }
-        outer.line(off(p, oa, 1.0), tip, mut out)
-        outer.line(tip, off(p, ob, 1.0), mut out)
+        outer.line(off(p, oa, 1.0), tip, mut out, mut cost)?
+        outer.line(tip, off(p, ob, 1.0), mut out, mut cost)?
         return
     }
-    outer.line(off(p, oa, 1.0), off(p, ob, 1.0), mut out)
+    outer.line(off(p, oa, 1.0), off(p, ob, 1.0), mut out, mut cost)?
 }
 
 /// More are not seen anyway: the line is drawn whole.
 const MOST_DASHES: f64 = 20000.0
 
 /// Strokes one part, cut into dashes. `some` is room for the knots of one.
-fn Nib.dashed(nib: Nib, m: Matrix, knots: [Knot], closed: bool, dashes: [f64], from: f64, mut some: Vec<Knot>, mut out: Edges) {
+fn Nib.dashed(nib: Nib, m: Matrix, knots: [Knot], closed: bool, dashes: [f64], from: f64, mut some: Vec<Knot>, mut out: Edges, mut cost: Budget) fails { Bad } {
     let (round, whole): (f64, f64) = (0.0, 0.0)
     for d in dashes { round += d }
     let n = knots.len()
+    cost.toil(200 + dashes.len() * 4 + n * 6)?
     let count = n + if closed { 1 } else { 0 }
     for i in 1..count {
         let (a, b): (Knot, Knot) = (knots[i - 1], knots[if i == n { 0 } else { i }])
         whole += length(b.x - a.x, b.y - a.y)
     }
-    if !(round > 0.0) || !(whole > 0.0) || whole / round * dashes.len().to_f64() > MOST_DASHES { nib.part(m, knots, closed, mut out); return }
+    if !(round > 0.0) || !(whole > 0.0) || whole / round * dashes.len().to_f64() > MOST_DASHES { nib.part(m, knots, closed, mut out, mut cost)?; return }
+    // How far into the round it begins. Of a number that is far larger nothing is left to know.
     let phase = from - (from / round).floor() * round
+    if !(phase > 0.0 && phase < round) { phase = 0.0 }
     let at: u64 = 0
-    while phase >= dashes[at] && phase > 0.0 {
-        phase -= dashes[at]
+    for d in dashes {
+        if phase < d || !(phase > 0.0) { break }
+        phase -= d
         at = (at + 1) % dashes.len()
     }
-    let rest = dashes[at] - phase
+    let rest = std.f64.max(dashes[at] - phase, 0.0)
     let on = at % 2 == 0
     // The first dash of a closed line hangs together with the last one, so it comes at the end.
     let held = closed && on
@@ -166,11 +171,12 @@ fn Nib.dashed(nib: Nib, m: Matrix, knots: [Knot], closed: bool, dashes: [f64], f
         let far = length(b.x - a.x, b.y - a.y)
         let gone: f64 = 0.0
         while far - gone > rest {
+            cost.toil(45)?
             gone += rest
             let p = Knot { x: a.x + (b.x - a.x) * gone / far, y: a.y + (b.y - a.y) * gone / far }
             if on && !held {
                 some.push(p)
-                nib.part(m, some, false, mut out)
+                nib.part(m, some, false, mut out, mut cost)?
                 some.clear()
                 if again { return }
             } else {
@@ -186,6 +192,6 @@ fn Nib.dashed(nib: Nib, m: Matrix, knots: [Knot], closed: bool, dashes: [f64], f
         if on && !held { some.push(b) }
         i += 1
     }
-    if held { nib.part(m, knots, true, mut out) } else if on && some.len() > 1 { nib.part(m, some, false, mut out) }
+    if held { nib.part(m, knots, true, mut out, mut cost)? } else if on && some.len() > 1 { nib.part(m, some, false, mut out, mut cost)? }
     some.clear()
 }
