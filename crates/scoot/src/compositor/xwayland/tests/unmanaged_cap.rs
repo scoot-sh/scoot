@@ -13,7 +13,7 @@
 
 use x11rb::protocol::xproto::Window as XWindow;
 
-use super::live::{BLUE, BLUE_BGRA, Live, RED, live};
+use super::live::{BLUE, BLUE_BGRA, Live, RED, live, override_redirect_drawn};
 use super::x11::{Props, XClient, eventually};
 use crate::compositor::xwayland::focus::x_client_key;
 
@@ -118,13 +118,7 @@ fn an_x_client_past_the_cap_is_refused_while_others_are_served() {
     eventually(
         &mut live.fixture,
         "the second X client's menu reaching the draw list",
-        |fixture| {
-            fixture
-                .state
-                .x11_unmanaged
-                .iter()
-                .any(|known| known.window_id() == other_xid && known.wl_surface().is_some())
-        },
+        |fixture| override_redirect_drawn(&fixture.state, other_xid),
     );
     assert_eq!(live_for(&live, other_xid), 1);
     assert_eq!(

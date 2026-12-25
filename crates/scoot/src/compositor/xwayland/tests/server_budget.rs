@@ -10,7 +10,7 @@
 
 use x11rb::protocol::xproto::ConnectionExt as _;
 
-use super::live::{RED, live};
+use super::live::{RED, has_buffer, live};
 use super::x11::{Props, XClient, eventually};
 use crate::compositor::xwayland_budget::bound as xwayland_fd_bound;
 
@@ -67,14 +67,14 @@ fn many_x_windows_past_one_apps_bounds_keep_the_server() {
     }
     eventually(
         &mut live.fixture,
-        "every menu reaching the draw list with a surface",
+        "every menu reaching the draw list with a buffer",
         |fixture| {
             fixture.state.xwm.is_none()
                 || fixture
                     .state
                     .x11_unmanaged
                     .iter()
-                    .filter(|window| window.wl_surface().is_some())
+                    .filter(|window| has_buffer(window))
                     .count()
                     == WINDOWS
         },

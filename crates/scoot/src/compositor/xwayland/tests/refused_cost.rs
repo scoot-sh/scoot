@@ -37,7 +37,7 @@ use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::ClientId;
 use x11rb::protocol::xproto::ConnectionExt as _;
 
-use super::live::{Live, RED, id_of_xid, live};
+use super::live::{Live, RED, has_buffer, id_of_xid, live};
 use super::x11::{Props, XClient, eventually};
 
 /// The per-X-client caps, managed and override-redirect alike -- the
@@ -191,7 +191,7 @@ fn a_refused_menu_costs_the_server_no_more_than_a_drawn_one() {
                 .state
                 .x11_unmanaged
                 .iter()
-                .all(|window| window.wl_surface().is_some())
+                .all(|window| has_buffer(window))
     });
     live.drain();
     let server = server(&live);
