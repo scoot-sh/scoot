@@ -29,19 +29,19 @@ pub fn Layer.all(l: Layer) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { 
 /// that one multiplication does two channels. Ink's own alpha is full: what is
 /// under it keeps its share, so a band that began solid stays so.
 @derive(Copy)
-priv struct Halves {
+struct Halves {
     rb: u32
     ag: u32
 }
 
-priv fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), ag: 0xff_0000 | c.g.to_u32() } }
+fn halves(c: scootkit.tile.Color) -> Halves { Halves { rb: c.r.to_u32() << 16 | c.b.to_u32(), ag: 0xff_0000 | c.g.to_u32() } }
 
 priv const ODD: u32 = 0xff00ff
 
 /// `(ink * alpha + under * (255 - alpha) + 127) / 255` in every channel.
 /// Dividing by 255 is adding the high byte and one, then dropping the low.
 @overflow(wrap)
-priv fn Halves.over(h: Halves, under: u32, alpha: u32) -> u32 {
+fn Halves.over(h: Halves, under: u32, alpha: u32) -> u32 {
     let keep = 255 - alpha
     let rb = h.rb * alpha + (under & ODD) * keep + 0x80_0080
     let ag = h.ag * alpha + (under >> 8 & ODD) * keep + 0x80_0080
@@ -50,7 +50,7 @@ priv fn Halves.over(h: Halves, under: u32, alpha: u32) -> u32 {
 
 /// `over` for four pixels.
 @overflow(wrap)
-priv fn Halves.over4(h: Halves, under: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
+fn Halves.over4(h: Halves, under: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
     let (odd, eight, half, one) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0x80_0080), std.simd.u32x4.splat(0x1_0001))
     let keep = std.simd.u32x4.splat(255) - alpha
     let rb = std.simd.u32x4.splat(h.rb) * alpha + (under & odd) * keep + half
@@ -104,26 +104,6 @@ pub fn Layer.set(mut l: Layer, from: i64, to: i64, y: i64, pixel: u32) {
     let four = std.simd.u32x4.splat(pixel)
     while at + 16 <= end { four.store(mut l.pixels, at); at += 16 }
     while at < end { l.pixels.put_u32_le(at, pixel); at += 4 }
-}
-
-/// Lays `ink` through `coverage`, `width` bytes a row, its corner at `x`, `y`,
-/// where it is inside `clip`.
-pub fn Layer.stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink: Ink, clip: scootui.draw.geom.Rect) {
-    if width <= 0 { return }
-    let box = scootui.draw.geom.Rect { x, y, w: width, h: coverage.len().to_i64() / width }
-    let seen = box.meet(clip).meet(l.all())
-    let h = halves(ink.color)
-    for py in seen.y..seen.bottom() {
-        let from = ((py - y) * width + seen.x - x).to_u64()
-        let to = ((py * l.width + seen.x) * 4).to_u64()
-        for i in 0..seen.w.to_u64() {
-            let c = coverage[from + i].to_u32()
-            if c != 0 {
-                let alpha = if ink.alpha == 255 { c } else { of(c, ink.alpha) }
-                l.pixels.put_u32_le(to + i * 4, h.over(std.bytes.load_u32_le(l.pixels, to + i * 4), alpha))
-            }
-        }
-    }
 }
 
 /// Lays a picture of `side` by `side` BGRA pixels, already multiplied by their
@@ -204,30 +184,7 @@ pub fn Layer.fill(mut l: Layer, r: Rounded, ink: Ink) {
     }
 }
 
-/// Lays `ink` over the shape's first `reach` columns, less and less of it.
-pub fn Layer.fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
-    let reach = std.num.min(reach, r.rect.w)
-    if reach <= 0 || ink.alpha == 0 { return }
-    let steps = (2 * reach).to_u64()
-    let share = (1u64 << 32) / steps
-    let bent = std.num.min(r.radius, reach)
-    let end = r.rect.w - r.radius
-    let from: i64 = 0
-    // Columns of one strength at a time, but where the corners are.
-    while from < reach {
-        let alpha = strength_at(ink.alpha, from, steps, share)
-        let to = from + 1
-        while to < reach && to != bent && to != end && strength_at(ink.alpha, to, steps, share) == alpha { to += 1 }
-        for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
-            if r.bent(y) == 0 || from >= bent && from < end { l.run(r.rect.x + from, r.rect.x + to, y, Ink { color: ink.color, alpha }) } else {
-                for x in r.rect.x + from..r.rect.x + to { l.blend(x, y, ink.color, of(alpha, r.cover(x, y))) }
-            }
-        }
-        from = to
-    }
-}
-
-priv fn strength_at(alpha: u32, column: i64, steps: u64, share: u64) -> u32 { (alpha.to_u64() * (steps - 2 * column.to_u64() - 1) * share >> 32).to_u32() }
+fn strength_at(alpha: u32, column: i64, steps: u64, share: u64) -> u32 { (alpha.to_u64() * (steps - 2 * column.to_u64() - 1) * share >> 32).to_u32() }
 
 /// The bent ends of a row: both sides mirror each other.
 pub fn Layer.ends(mut l: Layer, r: Rounded, y: i64, bent: i64, ink: Ink) {
@@ -316,43 +273,6 @@ priv fn strength(blur: i64, alpha: u32, d: f64) -> u8 {
     let b = blur.to_f64()
     let x = std.f64.clamp((d + b) / (2.0 * b), 0.0, 1.0)
     ((1.0 - x * x * (3.0 - 2.0 * x)) * alpha.to_f64()).round().to_u8()
-}
-
-/// The alpha `u` columns and `v` rows into the shadow's box.
-pub fn Shadow.at(s: Shadow, u: i64, v: i64) -> u32 {
-    if u < 0 - s.blur || v < 0 - s.blur { return 0 }
-    if u < s.radius && v < s.radius { return s.corner[((u + s.blur) * (s.radius + s.blur) + v + s.blur).to_u64()].to_u32() }
-    s.edge[(std.num.min(std.num.min(u, v), s.blur) + s.blur).to_u64()].to_u32()
-}
-
-/// Paints the shadow `r` throws, but not under what `r` itself will cover.
-pub fn Layer.shadow(mut l: Layer, s: Shadow, r: Rounded, ink: Ink) {
-    if ink.alpha == 0 { return }
-    let (left, right) = (r.rect.x, r.rect.right())
-    let (top, bottom) = (r.rect.y + s.drop, r.rect.bottom() + s.drop)
-    for y in std.num.max(top - s.blur, 0)..std.num.min(bottom + s.blur, l.height) {
-        let v = std.num.min(y - top, bottom - 1 - y)
-        let hole = r.covered(y)
-        l.shade(s, std.num.max(left - s.blur, 0), std.num.min(right + s.blur, hole.0), y, v, r.rect, ink)
-        l.shade(s, std.num.max(std.num.max(left - s.blur, 0), hole.1), right + s.blur, y, v, r.rect, ink)
-    }
-}
-
-priv fn Layer.shade(mut l: Layer, s: Shadow, from: i64, to: i64, y: i64, v: i64, box: scootui.draw.geom.Rect, ink: Ink) {
-    let to = std.num.min(to, l.width)
-    // Away from the corners the row is one shade.
-    let (even, end) = (box.x + s.radius, box.right() - s.radius)
-    let x = from
-    while x < to {
-        if x >= even && x < end && v < s.radius {
-            let stop = std.num.min(end, to)
-            l.run(x, stop, y, Ink { color: ink.color, alpha: of(s.at(s.radius, v), ink.alpha) })
-            x = stop
-        } else {
-            l.blend(x, y, ink.color, of(s.at(std.num.min(x - box.x, box.right() - 1 - x), v), ink.alpha))
-            x += 1
-        }
-    }
 }
 
 /// The columns of row `y` that the shape covers whole; from and to are 0 when

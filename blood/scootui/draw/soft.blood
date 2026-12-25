@@ -1,0 +1,152 @@
+/// One color laid in many strengths at once: text, shadows, light that fades.
+/// The results are those of `Layer.blend` and `Layer.lay`, pixel by pixel.
+namespace scootui.draw.layer
+
+/// Four strengths of one byte each, a lane for each; the last first if `back`.
+@inline
+priv fn lanes(four: u32, back: bool) -> simd<u32, 4> {
+    let by: [u32; 4] = if back { [24, 16, 8, 0] } else { [0, 8, 16, 24] }
+    std.simd.u32x4.splat(four) >> std.simd.u32x4.from_array(by) & std.simd.u32x4.splat(255)
+}
+
+/// `of` for four, neither side more than 255.
+@inline
+@overflow(wrap)
+priv fn of4(a: simd<u32, 4>, b: simd<u32, 4>) -> simd<u32, 4> {
+    let (eight, sum) = (std.simd.u32x4.splat(8), a * b + std.simd.u32x4.splat(128))
+    sum + ((sum - std.simd.u32x4.splat(1)) >> eight) >> eight
+}
+
+/// How a color lies on what is there.
+@derive(Copy)
+priv enum Way {
+    /// Mixed with it.
+    Over(Ink)
+    /// Added to what it lets through, as a picture is.
+    Light(scootkit.tile.Color)
+}
+
+/// Lays a color over row `y` from column `x` on, each pixel as strong as its
+/// byte of `strengths`, which are read from the last if `back`.
+@budget(max_heap_allocs: 0)
+@overflow(wrap)
+priv fn Layer.tint(mut l: Layer, x: i64, y: i64, strengths: [u8], back: bool, way: Way) {
+    let n = strengths.len()
+    let to = std.num.min(n.to_i64(), l.width - x)
+    if y < 0 || y >= l.height || to <= 0 { return }
+    let (i, to) = (std.num.max(-x, 0).to_u64(), to.to_u64())
+    let row = (y * l.width + x) * 4
+    let (color, most) = match way { .Over(ink) => (ink.color, ink.alpha), .Light(c) => (c, 255u32) }
+    let (h, full) = (halves(color), std.simd.u32x4.splat(255))
+    let whole = std.simd.u32x4.splat(h.rb | (h.ag & 0xff) << 8 | 0xff00_0000)
+    while i + 4 <= to {
+        let four = std.bytes.load_u32_le(strengths, if back { n - 4 - i } else { i })
+        // Much of a letter, and all that is far away, is nothing.
+        if four != 0 {
+            let at = (row + i.to_i64() * 4).to_u64()
+            let (alpha, under) = (lanes(four, back), std.simd.u32x4.load(l.pixels, at))
+            if most != 255 { alpha = of4(alpha, std.simd.u32x4.splat(most)) }
+            let made = if way is .Over(_) { h.over4(under, alpha) } else { dimmed4(whole, alpha) + dimmed4(under, full - alpha) }
+            made.store(mut l.pixels, at)
+        }
+        i += 4
+    }
+    while i < to {
+        let alpha = of(strengths[if back { n - 1 - i } else { i }].to_u32(), most)
+        let at = (row + i.to_i64() * 4).to_u64()
+        let under = std.bytes.load_u32_le(l.pixels, at)
+        l.pixels.put_u32_le(at, if way is .Over(_) { h.over(under, alpha) } else { laid(under, dimmed(h.rb | (h.ag & 0xff) << 8 | 0xff00_0000, alpha)) })
+        i += 1
+    }
+}
+
+/// The strengths of row `v` of the shadow from its left side on, and that of all
+/// columns after them.
+priv fn Shadow.row(s: Shadow, v: i64) -> ([u8], u32) from { s } {
+    let deep = (std.num.min(v, s.blur) + s.blur).to_u64()
+    // The corner is the same across as down, so a row of it is there at one piece.
+    let n = (s.radius + s.blur).to_u64()
+    let ramp = if v < s.radius { s.corner[(v + s.blur).to_u64() * n..][0..n] } else { s.edge[0..deep] }
+    (ramp, s.edge[deep].to_u32())
+}
+
+/// Lays row `y` of what `box` throws, `v` rows into it, over columns `from..to`.
+priv fn Layer.thrown(mut l: Layer, s: Shadow, box: scootui.draw.geom.Rect, v: i64, y: i64, from: i64, to: i64, way: Way) {
+    if v < 0 - s.blur { return }
+    let (ramp, rest) = s.row(v)
+    // Both sides mirror each other, and meet in the middle of a small box.
+    let (left, right, half) = (box.x - s.blur, box.right() + s.blur, (box.w + 1) / 2)
+    let n = ramp.len().to_i64()
+    let (inner, outer) = (left + std.num.min(n, s.blur + half), right - std.num.min(n, s.blur + box.w - half))
+    let (a, b) = (std.num.max(from, left), std.num.min(to, inner))
+    if a < b { l.tint(a, y, ramp[(a - left).to_u64()..(b - left).to_u64()], false, way) }
+    let (a, b) = (std.num.max(from, inner), std.num.min(to, outer))
+    match way {
+        .Over(ink) => l.run(a, b, y, Ink { color: ink.color, alpha: of(rest, ink.alpha) })
+        .Light(_) => {
+            let (same, x): ([u8; 16], i64) = ([rest.to_u8(); 16], a)
+            while x < b {
+                l.tint(x, y, same[0..std.num.min(b - x, 16).to_u64()], false, way)
+                x += 16
+            }
+        }
+    }
+    let (a, b) = (std.num.max(from, outer), std.num.min(to, right))
+    if a < b { l.tint(a, y, ramp[(right - b).to_u64()..(right - a).to_u64()], true, way) }
+}
+
+/// Paints the shadow `r` throws, but not under what `r` itself will cover.
+pub fn Layer.shadow(mut l: Layer, s: Shadow, r: Rounded, ink: Ink) {
+    if ink.alpha == 0 { return }
+    let (top, bottom) = (r.rect.y + s.drop, r.rect.bottom() + s.drop)
+    for y in std.num.max(top - s.blur, 0)..std.num.min(bottom + s.blur, l.height) {
+        let (v, hole) = (std.num.min(y - top, bottom - 1 - y), r.covered(y))
+        l.thrown(s, r.rect, v, y, 0, hole.0, .Over(ink))
+        l.thrown(s, r.rect, v, y, hole.1, l.width, .Over(ink))
+    }
+}
+
+/// The light a shape gives off, painted around it but not under it.
+pub fn Layer.halo(mut l: Layer, s: Shadow, r: Rounded, color: scootkit.tile.Color) {
+    let box = r.rect
+    for y in std.num.max(box.y - s.blur, 0)..std.num.min(box.bottom() + s.blur, l.height) {
+        let (v, hole) = (std.num.min(y - box.y, box.bottom() - 1 - y), r.covered(y))
+        l.thrown(s, box, v, y, 0, hole.0, .Light(color))
+        l.thrown(s, box, v, y, hole.1, l.width, .Light(color))
+    }
+}
+
+/// Lays `ink` through `coverage`, `width` bytes a row, its corner at `x`, `y`,
+/// where it is inside `clip`.
+pub fn Layer.stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, ink: Ink, clip: scootui.draw.geom.Rect) {
+    if width <= 0 { return }
+    let box = scootui.draw.geom.Rect { x, y, w: width, h: coverage.len().to_i64() / width }
+    let seen = box.meet(clip).meet(l.all())
+    for py in seen.y..seen.bottom() {
+        let from = ((py - y) * width + seen.x - x).to_u64()
+        l.tint(seen.x, py, coverage[from..from + seen.w.to_u64()], false, .Over(ink))
+    }
+}
+
+/// How many columns are worked out at once.
+priv const PIECE: i64 = 64
+
+/// Lays `ink` over the shape's first `reach` columns, less and less of it.
+pub fn Layer.fade(mut l: Layer, r: Rounded, ink: Ink, reach: i64) {
+    let reach = std.num.min(reach, r.rect.w)
+    if reach <= 0 || ink.alpha == 0 { return }
+    let steps = (2 * reach).to_u64()
+    let share = (1u64 << 32) / steps
+    let from: i64 = 0
+    while from < reach {
+        let n = std.num.min(reach - from, PIECE).to_u64()
+        let (even, x): ([u8; 64], i64) = ([0; 64], r.rect.x + from)
+        for i in 0..n { even[i] = strength_at(ink.alpha, from + i.to_i64(), steps, share).to_u8() }
+        for y in std.num.max(r.rect.y, 0)..std.num.min(r.rect.bottom(), l.height) {
+            let row = even
+            if r.bent(y) != 0 { for i in 0..n { row[i] = of(row[i].to_u32(), r.cover(x + i.to_i64(), y)).to_u8() } }
+            l.tint(x, y, row[0..n], false, .Over(solid(ink.color)))
+        }
+        from += PIECE
+    }
+}

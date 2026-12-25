@@ -367,7 +367,7 @@ pub fn Brush.glow(mut b: Brush, mut on: scootui.draw.layer.Layer, l: Look, lens:
     let box = scootui.draw.geom.Rect { x: slot.x + inset, y: slot.y + inset, w: slot.w - 2 * inset, h: slot.h - 2 * inset }
     let r = rounded(box, scootui.draw.geom.less(lens.px(std.num.min(TILE_RADIUS, corner)), inset))
     let k = b.cast(reach, 0, if l.is_light() { 120 } else { 191 }, r.radius)
-    on.halo(b.casts[k].table, r, reach, color)
+    on.halo(b.casts[k].table, r, color)
 }
 
 /// A bold letter in the middle of `box`.
