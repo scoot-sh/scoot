@@ -3,8 +3,8 @@ tray items. Standard library only, and none of scoot's own code, so that it can
 judge both bars."""
 import os, socket, struct, threading, time
 
-ALIGN = dict(y=1, b=4, n=2, q=2, i=4, u=4, x=8, t=8, d=8, s=4, o=4, g=1, v=1, a=4)
-CODE = dict(y="B", n="h", q="H", i="i", u="I", x="q", t="Q", d="d")
+ALIGN = dict(h=4, y=1, b=4, n=2, q=2, i=4, u=4, x=8, t=8, d=8, s=4, o=4, g=1, v=1, a=4)
+CODE = dict(h="I", y="B", n="h", q="H", i="i", u="I", x="q", t="Q", d="d")
 PROPS = "org.freedesktop.DBus.Properties"
 BUS = "org.freedesktop.DBus"
 
@@ -126,9 +126,10 @@ def get(d, at, sig, e="<"):
 class Conn:
     """One program on the bus. `serve(path, interface, member, args, sender)`
     answers calls with (signature, values), an error's name, or None for no
-    answer at all; each call is kept in `calls`."""
+    answer at all; each call is kept in `calls`. With `files` an answer may have
+    a third part, descriptors, which are closed here once sent."""
 
-    def __init__(self, path, serve=None):
+    def __init__(self, path, serve=None, files=False):
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(path)
         self.s.sendall(b"\0AUTH EXTERNAL " + str(os.getuid()).encode().hex().encode() + b"\r\n")
@@ -136,6 +137,9 @@ class Conn:
         while b"\r\n" not in got:
             got += self.s.recv(4096)
         assert got.startswith(b"OK"), got
+        if files:
+            self.s.sendall(b"NEGOTIATE_UNIX_FD\r\n")
+            assert self.s.recv(4096).startswith(b"AGREE"), "the bus passes no descriptors"
         self.s.sendall(b"BEGIN\r\n")
         self.serial, self.lock, self.answers, self.calls = 0, threading.Lock(), {}, []
         self.answered = threading.Condition()
@@ -145,12 +149,14 @@ class Conn:
         self.reader.start()
         self.name = self.call(BUS, "/org/freedesktop/DBus", BUS, "Hello")[0]
 
-    def send(self, kind, fields, sig="", values=(), flags=0):
+    def send(self, kind, fields, sig="", values=(), files=(), flags=0):
         body = bytearray()
         for t, v in zip(types(sig), values):
             put(body, t, v)
         if sig:
             fields = fields + [(8, V("g", sig))]
+        if files:
+            fields = fields + [(9, V("u", len(files)))]
         with self.lock:
             self.serial += 1
             serial = self.serial
@@ -158,14 +164,19 @@ class Conn:
             put(head, "a(yv)", fields)
             pad(head, 8)
             try:
-                self.s.sendall(bytes(head + body))
+                if files:
+                    socket.send_fds(self.s, [bytes(head + body)], files)
+                else:
+                    self.s.sendall(bytes(head + body))
             except OSError:
                 pass
+        for fd in files:
+            os.close(fd)
         return serial
 
     def call(self, to, path, interface, member, sig="", values=(), wait=True):
         with self.answered:
-            n = self.send(1, [(1, V("o", path)), (2, V("s", interface)), (3, V("s", member)), (6, V("s", to))], sig, values, 0 if wait else 1)
+            n = self.send(1, [(1, V("o", path)), (2, V("s", interface)), (3, V("s", member)), (6, V("s", to))], sig, values, flags=0 if wait else 1)
             if not wait:
                 return None
             self.answered.wait_for(lambda: n in self.answers, 5)

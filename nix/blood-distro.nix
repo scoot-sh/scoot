@@ -382,6 +382,7 @@ let
     let
       cc = callPackage ./blood-portable-cc.nix {
         inherit (apps.all) blood;
+        inherit (apps) orderFlags;
         inherit arch;
       };
       built = binariesFor arch cc;

@@ -127,6 +127,7 @@ pub fn Server.begin(mut s: Server, move o: scoot.options.Options, path: Option<s
 
 /// Puts the settings to use and says which were not what they are now.
 fn Server.take_options(mut s: Server, move o: scoot.options.Options, fade: Option<scootkit.ease.Fade>) -> Report needs { Machine, std.Unsafe } {
+    s.readings += 1
     let r = Report {}
     let laid = r.section(s.options, mut o, "layout")
     // The look is compared with what `s` has, also when only that is read.

@@ -1,0 +1,24 @@
+namespace scootlock.checks
+
+test "what would keep the locker from working is found without a lock" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
+        let dir = "/tmp/blood-lock-checks.${scootkit.sys.Sys.getpid()}"
+        std.sys.Fs.make_dir_all(dir)?
+        let ready = ["sh", "-c", "printf R >&0; read -r x"]
+        // Nobody asks the checker when PAM would refuse everybody.
+        assert fault("", ready, [dir.clone()]).contains("PAM has no service")
+        std.sys.Fs.write("${dir}/other", b"auth required pam_deny.so\n")?
+        assert fault("", ready, [dir.clone()]).contains("PAM has no service") && !serves(["/nowhere", dir.clone()])
+        std.sys.Fs.write("${dir}/other", b"@include common-auth\n")?
+        assert serves(["/nowhere", dir.clone()])
+        std.sys.Fs.remove("${dir}/other")?
+        std.sys.Fs.write("${dir}/scootlock", b"")?
+        assert serves(["/nowhere", dir.clone()])
+        assert fault("", ["/nowhere/at/all"], [dir.clone()]).starts_with("cannot start the password checker")
+        for broken in ["exit 0", "printf Y >&0; sleep 5", "printf RR >&0"] { assert fault("", ["sh", "-c", broken.clone()], [dir.clone()]) == "the password checker does not work" }
+        // Its own font is asked for, not any.
+        let without = fault("/nowhere/a.ttf", ready, [dir.clone()])
+        if !without.is_empty() { assert without.starts_with("no font") }
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

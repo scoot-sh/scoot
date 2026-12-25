@@ -23,12 +23,16 @@ const KEEP: u64 = 65_536
 /// answers.
 const MAX_FIELDS: u64 = 65_536
 const MAX_LINE: u64 = 512
+/// Descriptors that may wait for their messages.
+pub const MAX_FILES: u64 = 16
 
 @derive(Copy, Eq, Hash)
 pub enum Stage {
     /// Signing in: `AUTH` was sent, then `DATA`, then `Hello`.
     Auth
     Data
+    /// Only where descriptors are taken: `NEGOTIATE_UNIX_FD` was sent.
+    Files
     Hello
     Live
     Dead
@@ -97,6 +101,13 @@ pub struct Conn {
     /// Messages too long to read, and answers from someone we did not ask.
     pub skipped: u64 = 0
     pub forged: u64 = 0
+    /// Asks the bus to pass descriptors on; set it before anything is read.
+    pub takes_files: bool = false
+    /// Those that came and whose message was not taken yet, those of the last
+    /// event, and those nobody wants, which whoever reads must close.
+    priv files: Vec<i32> = []
+    priv given: Vec<i32> = []
+    pub spent: Vec<i32> = []
 }
 
 /// A connection just opened, with the greeting ready to send.
@@ -118,6 +129,31 @@ pub fn Conn.fail(mut c: Conn, why: str) {
     if c.stage == .Dead { return }
     c.stage = .Dead
     c.why = why.clone()
+    c.leave()
+    for fd in std.mem.take(mut c.files) { c.spent.push(fd) }
+}
+
+/// These came along with what was read; call it before `arrived`.
+pub fn Conn.passed(mut c: Conn, files: [i32]) {
+    for fd in files { c.files.push(fd) }
+    if c.files.len() > MAX_FILES || files.len() > 0 && !c.takes_files { c.fail("the bus sent descriptors that nobody asked for") }
+}
+
+/// The next descriptor of the event just taken, now the caller's to close.
+pub fn Conn.take_file(mut c: Conn) -> Option<i32> { if c.given.is_empty() { .None } else { c.given.try_remove(0) } }
+
+/// Nobody took these.
+priv fn Conn.leave(mut c: Conn) { for fd in std.mem.take(mut c.given) { c.spent.push(fd) } }
+
+/// Gives the message in hand its own. One that names more than came, or is not
+/// read though some wait, leaves nobody knowing whose the rest are.
+priv fn Conn.deal(mut c: Conn, n: u64) -> bool {
+    if n > c.files.len() {
+        c.fail("the bus lost descriptors")
+        return false
+    }
+    for _ in 0..n { if c.files.try_remove(0) is .Some(fd) { c.given.push(fd) } }
+    true
 }
 
 /// The bytes a span of an event names.
@@ -142,7 +178,7 @@ pub fn Conn.room(mut c: Conn) -> Span {
     if c.have >= c.most + READ { return Span {} }
     if c.have == 0 && c.input.len() > KEEP { c.input = [] }
     let whole = message_len(c.input.view_range(0, c.have))
-    let known = whole > 0 && whole.to_u64() <= c.most && c.stage != .Auth && c.stage != .Data
+    let known = whole > 0 && whole.to_u64() <= c.most && !c.stage.signs_in()
     let want = std.num.max(if known { whole.to_u64() } else { 0 }, c.have + LEAST)
     if c.input.len() < want { c.input.resize_u8(std.num.max(want, c.have + READ), 0) }
     Span { from: c.have, to: c.input.len() }
@@ -176,8 +212,9 @@ pub fn Conn.blocked(mut c: Conn) {
 
 /// What happened next; `None` when more must be read first.
 pub fn Conn.next(mut c: Conn) -> Option<Event> {
+    c.leave()
     while c.stage != .Dead {
-        if c.stage == .Auth || c.stage == .Data {
+        if c.stage.signs_in() {
             if !c.sign_in() { return .None }
             continue
         }
@@ -196,6 +233,7 @@ pub fn Conn.next(mut c: Conn) -> Option<Event> {
         if whole == 0 { return .None }
         if whole > c.most {
             if !c.too_long_known() { return .None }
+            if !c.files.is_empty() { c.fail("a message with descriptors is too long"); return .None }
             let e = c.too_long()
             c.discard = whole
             c.skipped += 1
@@ -209,9 +247,12 @@ pub fn Conn.next(mut c: Conn) -> Option<Event> {
         c.at += whole
         let e = c.take(from)
         if e is .Some(_) { return e }
+        c.leave()
     }
     .None
 }
+
+priv fn Stage.signs_in(s: Stage) -> bool { s is .Auth | .Data | .Files }
 
 /// Acts on the bus's next line; false if it is not all there.
 priv fn Conn.sign_in(mut c: Conn) -> bool {
@@ -236,8 +277,18 @@ priv fn Conn.sign_in(mut c: Conn) -> bool {
         c.stage = .Data
         return true
     }
-    if !c.text(line).starts_with(b"OK ") {
-        c.fail("the bus does not know this user")
+    if c.stage == .Data {
+        if !c.text(line).starts_with(b"OK ") {
+            c.fail("the bus does not know this user")
+            return false
+        }
+        if c.takes_files {
+            c.out.out.push_bytes(b"NEGOTIATE_UNIX_FD\r\n")
+            c.stage = .Files
+            return true
+        }
+    } else if !c.is(line, "AGREE_UNIX_FD") && !c.text(line).starts_with(b"ERROR") {
+        c.fail("the bus answered out of turn")
         return false
     }
     c.out.out.push_bytes(b"BEGIN\r\n")
@@ -301,7 +352,11 @@ priv fn Span.moved(s: Span, by: u64) -> Span { Span { from: s.from + by, to: s.t
 
 /// Sorts the whole message at `from`, up to `at`.
 priv fn Conn.take(mut c: Conn, from: u64) -> Option<Event> {
-    let .Some(m) = parse(c.input.view_range(from, c.at), false) else { return .None }
+    let .Some(m) = parse(c.input.view_range(from, c.at), false) else {
+        if !c.files.is_empty() { c.fail("the bus sent descriptors with something unreadable") }
+        return .None
+    }
+    if !c.deal(m.files.to_u64()) { return .None }
     let what: What = .Signal
     let token: u64 = 0
     if m.kind == CALL {

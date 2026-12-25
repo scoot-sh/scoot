@@ -25,6 +25,7 @@ fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) -> boo
     let now = std.perf.now_ns()
     // Also a key no client hears of is somebody's.
     s.world.touch()
+    if s.relock.on { s.nudge_locker() }
     if !s.hands.grips.down(by, .Key(at), .Key(key)) { return false }
     let told = s.turn_key(key, true)
     let mods = s.keyboard.held()

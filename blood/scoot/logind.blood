@@ -1,0 +1,226 @@
+/// What scoot has to do with logind: it waits with the machine's sleep until
+/// the session is locked, and it hears that somebody asked for the lock. Apart
+/// from the server, which knows only that something may be readable and when it
+/// wants to be woken; without a system bus it sleeps like everybody else.
+namespace scoot.logind
+
+/// In the environment of a `--headless` or `--nested` test: listens as `--tty`
+/// does.
+pub const TEST: str = "SCOOT_TEST_LOGIND"
+
+const NAME: str = "org.freedesktop.login1"
+priv const PATH: str = "/org/freedesktop/login1"
+priv const MANAGER: str = "org.freedesktop.login1.Manager"
+priv const SESSION: str = "org.freedesktop.login1.Session"
+/// Its answers are short; the list of who delays what is the longest.
+priv const MOST_SAID: u64 = 65_536
+
+/// logind's limit may be anything; ours are the least that is of use and the
+/// most that a broken locker may keep somebody waiting.
+const LEAST_NS: u64 = 200_000_000
+const MOST_NS: u64 = 30_000_000_000
+
+// What was asked, by its token.
+priv const OWNER: u64 = 1
+priv const LIMIT: u64 = 2
+priv const HOLD: u64 = 3
+priv const HOLDERS: u64 = 4
+priv const BY_ID: u64 = 5
+priv const BY_PID: u64 = 6
+
+pub struct Logind {
+    priv link: dbus.Link
+    pub sleep: scoot.sleep.Sleep = scoot.sleep.Sleep.new()
+    /// The delay: the machine waits while this is open.
+    hold: i32 = -1
+    /// Its name on the bus while it is there: nobody else is believed.
+    priv owner: Vec<u8> = []
+    /// Our session's path, "" while it is not known.
+    priv session: Vec<u8> = []
+    priv id: str
+    priv pid: i32
+    /// Which reading of the settings `sleep.wanted` is of.
+    priv reading: u64 = 0
+}
+
+/// Calls the bus at `address`. `id`: `XDG_SESSION_ID`, or "".
+pub fn Logind.open(move address: dbus.Address, id: str, pid: i32) -> Logind needs { dbus.sys.Sys, std.os.Libc } {
+    Logind { link: dbus.Link.open_for_files(move address, MOST_SAID), id: id.clone(), pid }
+}
+
+pub fn Logind.close(mut l: Logind) needs { std.os.Libc } {
+    l.let_go()
+    l.link.close()
+}
+
+priv fn Logind.let_go(mut l: Logind) needs { std.os.Libc } { dbus.sys.close(std.mem.replace(mut l.hold, -1)) }
+
+/// Hears what came and does what there is to do; before each turn of `s`.
+pub fn Logind.mind(mut l: Logind, mut s: scoot.server.Server) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
+    let now = std.perf.now_ns()
+    for i in 0..3 { if std.mem.replace(mut s.heard[i], false) { l.link.ready(.Some(l.link.sources()[i].2)) } }
+    while l.link.conn.next() is .Some(e) { l.hear(e, mut s, now) }
+    // Not while the night falls: it is too late to find out more.
+    if !l.sleep.falls() { s.look_at_locker(std.mem.replace(mut l.reading, s.readings) != s.readings, now) }
+    l.sleep.wanted = s.locks_before_sleep()
+    if l.sleep.falls() && s.locker_failed() { l.sleep.hear(.Failed, now) }
+    // Each deed is done once, so this ends.
+    while true {
+        let falling = l.sleep.falls()
+        match l.sleep.next(s.lock_seen(), now) {
+            .Nothing => break
+            .Ask => l.ask_to_wait(now)
+            .LetGo => {
+                if falling && !s.lock_seen().closed { scoot.log.warn("sleep: the screens did not say in time that the session is locked; not holding the machine any longer") }
+                l.let_go()
+            }
+            .Start => s.lock() catch { scoot.server.Refused { .. } => l.sleep.hear(.Failed, now) }
+            .Shut { late } => {
+                let what = scootctl.joined(s.lock_command(), " ")
+                if late {
+                    scoot.log.warn("sleep: `${what}` did not lock the session within ${l.sleep.patience() / 1_000_000} ms (logind waits ${l.sleep.most / 1_000_000} ms, its InhibitDelayMaxSec); locked without it")
+                } else { scoot.log.warn("sleep: `${what}` failed; the session is locked without it, and scoot keeps starting another") }
+                s.shut(if late { "`${what}` was too slow to lock the session before the machine slept." } else { "`${what}` failed when the machine was about to sleep." })
+            }
+        }
+    }
+    if l.link.finish() { l.lost(now) }
+    let all = l.link.sources()
+    for i in 0..3 { s.ears[i] = (all[i].0, all[i].1) }
+    s.alarm = l.sleep.wakes()
+    // A locker that ends says so to nobody, and there is no time to lose.
+    if s.alarm is .Some(at) && s.locker_starts() { s.alarm = .Some(std.num.min(at, now + 50_000_000)) }
+}
+
+/// logind went, or the bus with it.
+priv fn Logind.lost(mut l: Logind, now: u64) {
+    l.owner.clear()
+    l.session.clear()
+    l.sleep.hear(.Lost, now)
+}
+
+priv fn Logind.ask_to_wait(mut l: Logind, now: u64) {
+    l.link.conn.call(NAME, PATH, MANAGER, "Inhibit", "ssss", .Some(HOLD))
+    for x in ["sleep", "scoot", "The session is locked first", "delay"] { l.link.conn.out.text(x) }
+    if !l.link.conn.end() { l.sleep.hear(.Refused, now) }
+}
+
+priv fn Logind.hear(mut l: Logind, e: dbus.Event, mut s: scoot.server.Server, now: u64) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
+    let body = e.m.body.of(l.link.conn.input).to_vec()
+    let signed = e.m.signature.of(l.link.conn.input).to_vec()
+    match e.what {
+        .Ready => {
+            let _ = l.link.conn.add_match("type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='${NAME}'", .None)
+            let _ = l.link.conn.add_match("type='signal',sender='${NAME}',path='${PATH}',interface='${MANAGER}',member='PrepareForSleep'", .None)
+            let _ = l.link.conn.find_owner(NAME, OWNER)
+        }
+        .Signal => l.told(e, signed, body, mut s, now)
+        .Reply => match e.token {
+            OWNER => if dbus.read_owner(signed, body) is .Some(name) { l.meet(name.of(body), now) }
+            LIMIT => if limit(signed, body) is .Some(n) { l.sleep.hear(.Most(n), now) }
+            HOLD => {
+                let .Some(fd) = l.link.conn.take_file() else { l.sleep.hear(.Refused, now); return }
+                l.let_go()
+                l.hold = fd
+                l.sleep.hear(.Got, now)
+            }
+            HOLDERS => l.sleep.hear(.Company(another(signed, body, l.pid)), now)
+            BY_ID | BY_PID => if signed.view_of().eq(b"o") { l.is_ours(body) }
+            _ => {}
+        }
+        .Failed | .Lost => match e.token {
+            HOLD => {
+                scoot.log.warn("sleep: logind does not let scoot lock the session before the machine sleeps: ${std.text.from_utf8_lossy(e.m.error.of(l.link.conn.input))}")
+                l.sleep.hear(.Refused, now)
+            }
+            HOLDERS => l.sleep.hear(.Company(false), now)
+            BY_ID => l.ask_by_pid()
+            _ => {}
+        }
+        .LostSome | .Call => {}
+    }
+}
+
+/// logind is there, or another one is.
+priv fn Logind.meet(mut l: Logind, name: [u8], now: u64) {
+    if l.owner.view_of().eq(name) { return }
+    if !l.owner.is_empty() { l.lost(now) }
+    if name.is_empty() { return }
+    l.owner.push_bytes(name)
+    l.link.conn.call(NAME, PATH, dbus.PROPERTIES, "Get", "ss", .Some(LIMIT))
+    l.link.conn.out.text(MANAGER)
+    l.link.conn.out.text("InhibitDelayMaxUSec")
+    let _ = l.link.conn.end()
+    if l.id.is_empty() { l.ask_by_pid() } else {
+        l.link.conn.call(NAME, PATH, MANAGER, "GetSession", "s", .Some(BY_ID))
+        l.link.conn.out.text(l.id)
+        let _ = l.link.conn.end()
+    }
+    l.sleep.hear(.Ready, now)
+}
+
+priv fn Logind.ask_by_pid(mut l: Logind) {
+    l.link.conn.call(NAME, PATH, MANAGER, "GetSessionByPID", "u", .Some(BY_PID))
+    l.link.conn.out.u32(l.pid.to_u32())
+    let _ = l.link.conn.end()
+}
+
+/// Only our session's `Lock` is sent to us, so others' wake nobody.
+priv fn Logind.is_ours(mut l: Logind, body: [u8]) {
+    let r = dbus.Reader.new()
+    let path = r.text(body).of(body)
+    if !r.done(body) || !dbus.is_path(path) { return }
+    l.session.clear()
+    l.session.push_bytes(path)
+    let _ = l.link.conn.add_match("type='signal',sender='${NAME}',path='${std.text.from_utf8_lossy(path)}',interface='${SESSION}',member='Lock'", .None)
+}
+
+/// A signal; anyone may send one, so who did counts.
+priv fn Logind.told(mut l: Logind, e: dbus.Event, signed: [u8], body: [u8], mut s: scoot.server.Server, now: u64) needs { scoot.server.Machine, std.Unsafe } {
+    let c = l.link.conn
+    if c.is(e.m.sender, dbus.BUS) {
+        if c.names(e, dbus.BUS, "NameOwnerChanged") && signed.eq(b"sss") && dbus.read_owner_change(body) is .Some(x) && x.name.of(body).eq(NAME) { l.meet(x.new.of(body), now) }
+        return
+    }
+    if l.owner.is_empty() || !c.is(e.m.sender, l.owner) { return }
+    if c.names(e, MANAGER, "PrepareForSleep") && c.is(e.m.path, PATH) && signed.eq(b"b") {
+        let r = dbus.Reader.new()
+        let falls = r.bool(body)
+        if !r.done(body) { return }
+        // Something may have been installed or removed since.
+        if !falls { s.look_at_locker(true, now); s.nudge_locker() }
+        l.sleep.hear(if falls { .Falls } else { .Woke }, now)
+        if !falls || !l.sleep.falls() { return }
+        l.link.conn.call(NAME, PATH, MANAGER, "ListInhibitors", "", .Some(HOLDERS))
+        if !l.link.conn.end() { l.sleep.hear(.Company(false), now) }
+    } else if c.names(e, SESSION, "Lock") && !l.session.is_empty() && c.is(e.m.path, l.session) { s.hush() }
+}
+
+/// `InhibitDelayMaxUSec`, as nanoseconds within our limits.
+fn limit(signed: [u8], body: [u8]) -> Option<u64> {
+    let r = dbus.Reader.new()
+    let type = r.signature(body)
+    if !signed.eq(b"v") || r.bad || !type.of(body).eq(b"t") { return .None }
+    let n = r.u64(body)
+    if r.done(body) { .Some(std.num.clamp(n, LEAST_NS / 1000, MOST_NS / 1000) * 1000) } else { .None }
+}
+
+/// Whether somebody of our own user, whom our row tells, delays the sleep too:
+/// swayidle and its like, which lock then. `ListInhibitors` has what, who, why,
+/// how, whose and which process.
+fn another(signed: [u8], body: [u8], pid: i32) -> bool {
+    if !signed.eq(b"a(ssssuu)") { return false }
+    let (ours, others): (Option<u32>, Vec<u32>) = (.None, [])
+    let r = dbus.Reader.new()
+    let end = r.array(body, 8)
+    while r.more(end) {
+        r.enter(body)
+        let (what, _, _, how) = (r.text(body), r.text(body), r.text(body), r.text(body))
+        let (user, by) = (r.u32(body), r.u32(body))
+        r.leave()
+        if r.bad { return false }
+        if by == pid.to_u32() { ours = .Some(user); continue }
+        if how.of(body).eq(b"delay") && std.text.split(std.text.from_utf8_lossy(what.of(body)), ":").any({ x => x == "sleep" }) { others.push(user) }
+    }
+    r.done(body) && ours is .Some(u) && others.contains(u)
+}

@@ -240,6 +240,10 @@ pub struct World {
     /// The color of the frame in focus when its app has a say in it.
     pub tint: Option<u32> = .None
     pub art: scoot.art.Art = scoot.art.Art.new()
+    /// What the screens say while nobody is there to open the session, and how
+    /// often that has changed.
+    plight: Vec<str> = []
+    plight_turn: u64 = 0
     priv rules: scoot.rules.Rules = scoot.rules.Rules {}
     pub clients: Vec<Client> = []
     // Each in the order of its ids.
