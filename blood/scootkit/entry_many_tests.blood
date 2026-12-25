@@ -1,0 +1,53 @@
+namespace scootkit.entry
+
+test "a file of thousands of keys is read as one of few is" {
+    let text = "[Desktop Entry]\nName=first\n"
+    for i in 0..3000u64 { text.push("K${i}=${i * 7}\n") }
+    text.push("[Other]\n")
+    for i in 0..3000u64 { text.push("K${i}[de]=o${i}\n") }
+    text.push("K2999[de]=again\n")
+    let e = Entry.parse(std.bytes.of_str(text))?
+    let other = e.group(b"Other") ?? 9
+    for i in 0..3000u64 {
+        let key = std.bytes.of_str("K${i}")
+        assert e.words(e.get(MAIN, key) ?? Place { from: 0, to: 0 }) == "${i * 7}"
+        assert e.get(other, key) is .None && e.local(other, key, Locale.of("de"), unescape) == .Some("o${i}")
+    }
+    assert e.raw(b"Name") == .Some("first") && e.get(MAIN, b"K3000") is .None
+    assert e.notes.len() == 1 && e.notes[0].what == .SecondKey
+    // A few for each, not all that came before it.
+    assert e.looks > 0 && e.looks < 30_000
+    // Nothing of it is left for the next file, long or short.
+    e.read(b"[Desktop Entry]\nK1=x\n"[..])?
+    assert e.raw(b"K1") == .Some("x") && e.raw(b"K2") is .None && e.table.len() == 0
+}
+
+/// Names of 26 letters that all have one hash: "bb" and "cB" are the same to it.
+priv fn alike(count: u64) -> str {
+    let text = "[Desktop Entry]\n"
+    for i in 0..count {
+        for bit in 0..13u32 { text.push(if i >> bit & 1 == 0 { "bb" } else { "cB" }) }
+        text.push("=${i}\n")
+    }
+    text
+}
+
+test "names made to share a hash are told apart, but not without end" {
+    let e = Entry.parse(std.bytes.of_str(alike(300)))?
+    assert e.keys.len() == 300 && e.notes.len() == 0 && e.keys[0].hash == e.keys[299].hash
+    assert e.raw(b"cBbbbbbbbbbbbbbbbbbbbbbbbb") == .Some("1")
+    assert (try Entry.parse(std.bytes.of_str(alike(700)))).err() == .Some(.Tangled)
+}
+
+test "the most keys that 64 KB hold are read well within the bound" {
+    let text = "[Desktop Entry]\n"
+    let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    let n: u64 = 0
+    while text.len() <= 65_531 {
+        for at in [n / 3844, n / 62 % 62, n % 62] { text.push(letters[at..at + 1]) }
+        text.push("=\n")
+        n += 1
+    }
+    let e = Entry.parse(std.bytes.of_str(text))?
+    assert n > 13_000 && e.keys.len() == n && e.notes.len() == 0 && e.looks * 2 < MAX_LOOKS
+}

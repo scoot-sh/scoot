@@ -50,6 +50,18 @@ test "only so deep" {
     }
 }
 
+test "all files together have a bound" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("launch") { d =>
+            std.sys.Fs.create_dir("${d}/applications")?
+            for n in ["a", "b", "c", "d"] { put("${d}/applications/${n}.desktop", "${n}${"x".repeat(1000)}")? }
+            let ix = index_at(Places { data: [d.clone()] }, 0, 2048)
+            assert ix.entries.len() == 2 && ix.notes.len() == 1 && ix.notes[0].ends_with("/applications/c.desktop: past 2 KiB of entries, further files skipped")
+            assert index_at(Places { data: [d.clone()] }, 0, 1 << 20).entries.len() == 4
+        }?
+    }
+}
+
 test "a pipe holds nobody up, and a file has a bound" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         std.r#test.with_temp_dir("launch") { d =>
