@@ -245,3 +245,63 @@ test "a pen's picture may hang as far off as can be said" {
         plan.next(mut e.w, 0)
     }
 }
+
+test "a tablet and its pen may be let go of while the pen is there, and dressed by shape" {
+    let (e, seat) = drawing()
+    hover(mut e, PEN, 30.0, 30.0)
+    assert e.go() == ""
+    let tool = e.g.ids(.ZwpTabletToolV2)[0]
+    let tablet = e.g.ids(.ZwpTabletV2)[0]
+    let shapes = e.g.fresh()
+    scoot.ask.wp_cursor_shape_manager_v1_get_tablet_tool_v2(mut e.g.out, SHAPES, shapes, tool)
+    let near = e.w.pens[0].entered
+    // One that is no shape and one with a wrong serial change nothing.
+    let asked: Vec<(u32, u32, u32)> = [(near, 4, 3), (near, std.u32.MAX, 3), (std.u32.MAX, 6, 3), (near, 6, 5)]
+    for (serial, shape, now) in asked {
+        scoot.ask.wp_cursor_shape_device_v1_set_shape(mut e.g.out, shapes, serial, shape)
+        assert e.go() == "" && e.w.seat.cursor is .Shape(s) && s == now
+    }
+    scoot.ask.zwp_tablet_v2_destroy(mut e.g.out, tablet)
+    scoot.ask.zwp_tablet_tool_v2_destroy(mut e.g.out, tool)
+    // The device outlives its tool.
+    scoot.ask.wp_cursor_shape_device_v1_set_shape(mut e.g.out, shapes, e.w.pens[0].entered, 4)
+    scoot.ask.wp_cursor_shape_device_v1_destroy(mut e.g.out, shapes)
+    assert e.go() == "" && e.g.ids(.ZwpTabletToolV2).is_empty() && e.g.ids(.ZwpTabletV2).is_empty()
+    // Neither is told anything more, whatever the pen does.
+    e.w.pen(2, PEN, 31.0, 30.0, .Tip { down: true })
+    e.w.pen(3, PEN, 31.0, 30.0, .Tip { down: false })
+    e.w.pen(4, PEN, 0.0, 0.0, .Away)
+    e.w.remove_tablet(9)
+    assert e.go() == "" && heard(e, .ZwpTabletToolV2).is_empty() && heard(e, .ZwpTabletV2).is_empty()
+    scoot.ask.zwp_tablet_seat_v2_destroy(mut e.g.out, seat)
+    assert e.go() == ""
+}
+
+/// No seat of ours has a pad, as in Rust, so nobody can hold one of these. Here
+/// somebody does all the same: it costs that client its connection, no more.
+test "what a pad would be asked ends who asks and nobody else" {
+    for n in 0u32..9 {
+        let e = stage()
+        let o = greet(mut e.w, 51)
+        assert o.hear(mut e.w) == ""
+        let id = e.g.fresh()
+        let kind: scoot.wire.Kind = match n { 0 | 1 => .ZwpTabletPadV2, 2 => .ZwpTabletPadGroupV2, 3 | 4 => .ZwpTabletPadRingV2, 5 | 6 => .ZwpTabletPadStripV2, _ => .ZwpTabletPadDialV2 }
+        e.w.claim(e.g.c, id, kind, 2, NONE)
+        let said = std.bytes.of_str("undo")
+        match n {
+            0 => scoot.ask.zwp_tablet_pad_v2_set_feedback(mut e.g.out, id, std.u32.MAX, said, std.u32.MAX)
+            1 => scoot.ask.zwp_tablet_pad_v2_destroy(mut e.g.out, id)
+            2 => scoot.ask.zwp_tablet_pad_group_v2_destroy(mut e.g.out, id)
+            3 => scoot.ask.zwp_tablet_pad_ring_v2_set_feedback(mut e.g.out, id, said, std.u32.MAX)
+            4 => scoot.ask.zwp_tablet_pad_ring_v2_destroy(mut e.g.out, id)
+            5 => scoot.ask.zwp_tablet_pad_strip_v2_set_feedback(mut e.g.out, id, said, std.u32.MAX)
+            6 => scoot.ask.zwp_tablet_pad_strip_v2_destroy(mut e.g.out, id)
+            7 => scoot.ask.zwp_tablet_pad_dial_v2_set_feedback(mut e.g.out, id, said, std.u32.MAX)
+            _ => scoot.ask.zwp_tablet_pad_dial_v2_destroy(mut e.g.out, id)
+        }
+        assert e.verdict() == (id, scoot.wl_display.ERROR_INVALID_METHOD)
+        let _ = o.open(mut e.w)
+        e.w.settle()
+        assert o.hear(mut e.w) == "" && !e.w.clients[o.c].failed
+    }
+}
