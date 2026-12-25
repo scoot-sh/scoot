@@ -2,12 +2,12 @@
 namespace scootsvg
 
 @derive(Copy, Eq)
-enum Tag { Svg, G, Link, Switch, Defs, Use, Symbol, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Linear, Radial, Stop, ClipPath, Mask, Filter, Style, Blur, Offset, Matrix, Flood, Merge, MergeNode, Composite, Blend, Shadow, Other, Foreign }
+enum Tag { Svg, G, Link, Switch, Defs, Use, Symbol, Path, Rect, Circle, Ellipse, Line, Polyline, Polygon, Linear, Radial, Stop, ClipPath, Mask, Filter, Style, Blur, Offset, Matrix, Flood, Merge, MergeNode, Composite, Blend, Shadow, Image, Other, Foreign }
 
 /// Attributes and properties.
 @derive(Copy, Eq)
 enum Key {
-    Id, Class, Style, Href, X, Y, X1, Y1, X2, Y2, Cx, Cy, R, Rx, Ry, Fx, Fy, Fr, Width, Height, D, Points, ViewBox, PreserveAspectRatio, Transform, GradientTransform, GradientUnits, SpreadMethod, Offset, ClipPathUnits, MaskUnits, MaskContentUnits, FilterUnits, PrimitiveUnits, In, In2, Result, StdDeviation, Dx, Dy, Type, Values, Operator, Mode, K1, K2, K3, K4, MaskType, Fill, Stroke, Color, Opacity, FillOpacity, StrokeOpacity, FillRule, ClipRule, StrokeWidth, StrokeLinecap, StrokeLinejoin, StrokeMiterlimit, StrokeDasharray, StrokeDashoffset, ClipPath, Mask, Filter, Display, Visibility, Overflow, PaintOrder, StopColor, StopOpacity, FloodColor, FloodOpacity, ColorInterpolationFilters, FontSize, Other
+    Id, Class, Style, Href, X, Y, X1, Y1, X2, Y2, Cx, Cy, R, Rx, Ry, Fx, Fy, Fr, Width, Height, D, Points, ViewBox, PreserveAspectRatio, Transform, GradientTransform, GradientUnits, SpreadMethod, Offset, ClipPathUnits, MaskUnits, MaskContentUnits, FilterUnits, PrimitiveUnits, In, In2, Result, StdDeviation, Dx, Dy, Type, Values, Operator, Mode, K1, K2, K3, K4, MaskType, Fill, Stroke, Color, Opacity, FillOpacity, StrokeOpacity, FillRule, ClipRule, StrokeWidth, StrokeLinecap, StrokeLinejoin, StrokeMiterlimit, StrokeDasharray, StrokeDashoffset, ClipPath, Mask, Filter, Display, Visibility, Overflow, PaintOrder, StopColor, StopOpacity, FloodColor, FloodOpacity, ColorInterpolationFilters, FontSize, ShapeRendering, Other
 }
 
 fn Tag.of(name: [u8]) -> Tag {
@@ -30,6 +30,7 @@ fn Tag.of(name: [u8]) -> Tag {
         }
         5 => {
             if name.eq(b"style") { return .Style }
+            if name.eq(b"image") { return .Image }
         }
         6 => {
             if name.eq(b"switch") { return .Switch }
@@ -144,7 +145,6 @@ fn Key.of(name: [u8]) -> Key {
         10 => {
             if name.eq(b"visibility") { return .Visibility }
             if name.eq(b"stop-color") { return .StopColor }
-            if name.eq(b"xlink:href") { return .Href }
         }
         11 => {
             if name.eq(b"filterUnits") { return .FilterUnits }
@@ -170,6 +170,7 @@ fn Key.of(name: [u8]) -> Key {
         }
         15 => {
             if name.eq(b"stroke-linejoin") { return .StrokeLinejoin }
+            if name.eq(b"shape-rendering") { return .ShapeRendering }
         }
         16 => {
             if name.eq(b"maskContentUnits") { return .MaskContentUnits }

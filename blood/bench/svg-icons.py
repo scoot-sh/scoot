@@ -5,13 +5,15 @@
 #
 #   SIDES=16,24,...   sizes in pixels; the default is 16, 24, 32, 48 and 64 at scales 1, 1.5 and 2
 #   EVERY=N           only each Nth icon
+#   FROM=N            starting with the Nth of them
 #   SHOW=N            names the N worst icons
+#   ALL=1             also names those that are like Rust's picture drawn large and made small
 #   KEEP=DIR          writes ours, Rust's and the difference of those side by side
 #
 # Edges may differ: both reckon them in steps of their own. An icon counts as different
 # if a pixel is off by more than 48 of 255 where Rust's picture is even around it, or if
 # the mean of 3 by 3 pixels is.
-import concurrent.futures, hashlib, os, subprocess, sys, tempfile
+import concurrent.futures, hashlib, os, re, subprocess, sys, tempfile
 import numpy as np
 from PIL import Image
 
@@ -30,7 +32,19 @@ def names(folders):
                 if not f.endswith(".svg") or not os.path.exists(path): continue
                 key = hashlib.sha256(open(path, "rb").read()).digest()
                 if key not in seen: seen.add(key); out.append(path)
-    return out[::EVERY]
+    return out[int(os.environ.get("FROM", 0))::EVERY]
+
+
+def uneven(path, side):
+    """Whether resvg has to round the shorter side, and so stretches the picture."""
+    head = re.search(r"<svg[^>]*>", open(path, encoding="utf-8", errors="replace").read(), re.S)
+    of = lambda k: re.search(rf'\s{k}\s*=\s*["\']([^"\']*)', head[0]) if head else None
+    size = [re.match(r"[\d.]+(?=(px)?$)", m[1]) if (m := of(k)) else None for k in ("width", "height")]
+    if all(size): w, h = (float(m[0]) for m in size)
+    elif of("viewBox"): w, h = map(float, re.split(r"[\s,]+", of("viewBox")[1].strip())[2:])
+    else: return False
+    short = side * min(w, h) / max(w, h)
+    return abs(short - round(short)) > 0.01
 
 
 def theirs(resvg, path, side, room):
@@ -45,8 +59,8 @@ def theirs(resvg, path, side, room):
     h, w = min(im.shape[0], side), min(im.shape[1], side)
     y, x = (side - h) // 2, (side - w) // 2
     full[y:y + h, x:x + w] = im[:h, :w]
-    # Halves of a pixel are lost when it is put in the middle, so such icons are left out.
-    return full, (side - h) % 2 or (side - w) % 2
+    # Parts of a pixel are lost when it is put in the middle, so such icons are left out.
+    return full, (side - h) % 2 or (side - w) % 2 or uneven(path, side)
 
 
 def around(im, f):
@@ -81,9 +95,13 @@ def batch(job):
                     elif ours.any(): found.append((path, side, "Rust refuses it", 0, 0, 0))
                     continue
                 rust, half = got
-                if half: found.append((path, side, "half", 0, 0, 0)); continue
+                if half: found.append((path, side, "not a square, and off by part of a pixel", 0, 0, 0)); continue
                 bad, most, mean = judge(ours, rust)
                 found.append((path, side, "", bad, most, mean))
+                if bad:
+                    # Lines far thinner than a pixel are lost in Rust's picture, but not in one eight times as large.
+                    large = theirs(resvg, path, side * 8, room)[0].reshape(side, 8, side, 8, 4).mean((1, 3))
+                    if not judge(ours, large)[0]: found[-1] += ("the same as Rust's own picture eight times as large, made small",)
                 if bad and KEEP:
                     d = np.abs(ours.astype(int) - rust.astype(int)).astype(np.uint16); d[..., 3] = 255
                     show = lambda im: np.concatenate([im[..., :3] + (255 - im[..., 3:4]) * 200 // 255, np.full_like(im[..., 3:4], 255)], 2)
@@ -107,7 +125,9 @@ def main():
     worst = {}
     for r in rows:
         if r[3] and r[3] / max(r[1], 1) ** 2 > worst.get(r[0], (0,))[0]: worst[r[0]] = (r[3] / max(r[1], 1) ** 2, r[1], r[3], r[4], r[2])
-    print(f"{len(worst)} icons differ at some size")
+    odd = {r[0] for r in rows if r[3] and len(r) == 6}
+    print(f"{len(worst)} icons differ at some size; {len(worst) - len(odd)} of them are the same as Rust's own picture drawn eight times as large and made small")
+    if not os.environ.get("ALL"): worst = {p: w for p, w in worst.items() if p in odd}
     for path, w in sorted(worst.items(), key=lambda x: -x[1][0])[:SHOW]: print(f"  {w[1]} px, {w[2]} pixels, up to {w[3]} {w[4]} {path}")
 
 

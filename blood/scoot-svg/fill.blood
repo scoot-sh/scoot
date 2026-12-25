@@ -4,7 +4,9 @@
 /// is reckoned exactly, so upright edges are smooth and flat ones have `FINE` steps.
 namespace scootsvg
 
-const FINE: u64 = 4
+const FINE: u64 = 8
+/// What a pixel counts that is covered whole.
+const FULL: i32 = 2048
 /// Where an edge is on a line, in parts of a pixel.
 const ONE: i64 = 1048576
 const FAR: f64 = 1000000.0
@@ -28,6 +30,8 @@ struct Edges {
     cover: Vec<u8>
     top: u64
     bottom: u64 = 0
+    /// A pixel is filled whole or not at all.
+    hard: bool = false
 }
 
 fn Edges.make(w: u64, h: u64) -> Edges {
@@ -130,8 +134,7 @@ fn Edges.fill(mut e: Edges, odd: bool, ink: Ink, mut on: Canvas, mut work: u64) 
         for x in from..to {
             sum += e.change[x]
             e.change[x] = 0
-            // Of 1024 parts to 255.
-            e.cover[x] = ((sum * 255 + 512) >> 10).to_u8()
+            e.cover[x] = if e.hard { if sum * 2 >= FULL { 255 } else { 0 } } else { ((sum * 255 + FULL / 2) / FULL).to_u8() }
         }
         for x in to..std.num.min(hi.to_u64() + 2, e.w + 2) { e.change[x] = 0 }
         if from < to {

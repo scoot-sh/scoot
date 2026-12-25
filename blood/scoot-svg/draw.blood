@@ -141,7 +141,7 @@ fn Draw.children(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) 
 
 priv fn Tag.shape(t: Tag) -> bool { match t { .Path | .Rect | .Circle | .Ellipse | .Line | .Polyline | .Polygon => true, _ => false } }
 
-fn Tag.drawn(t: Tag) -> bool { t.shape() || t == .G || t == .Use || t == .Link || t == .Switch || t == .Svg }
+fn Tag.drawn(t: Tag) -> bool { t.shape() || t == .G || t == .Use || t == .Link || t == .Switch || t == .Svg || t == .Image }
 
 /// Draws an element that lies in one with the style `above`.
 fn Draw.node(mut w: Draw, f: File, n: u64, above: Style, m: Matrix, depth: u64) fails { Bad } {
@@ -161,14 +161,14 @@ fn Draw.styled(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
     if w.mode == .Measure { w.inside(f, n, s, m, depth)?; return }
     let paints = w.mode == .Paint
     if s.alpha <= 0.0 && paints { return }
-    let clip = f.named(s.clip, .ClipPath)
-    let mask: Option<u64> = if paints { f.named(s.mask, .Mask) } else { .None }
+    let clip = f.doc.find(s.clip, .Clip)
+    let mask: Option<u64> = if paints { f.doc.find(s.mask, .Mask) } else { .None }
     let filters = paints && !s.filter.empty()
     let both = !(s.fill is .None) && !(s.stroke is .None)
-    let alone = f.doc.nodes[n].tag.shape() && !both
+    let alone = (f.doc.nodes[n].tag.shape() && !both || f.doc.nodes[n].tag == .Image)
     if clip is .None && mask is .None && !filters && (s.alpha >= 1.0 || alone || !paints) { w.inside(f, n, s, m, depth)?; return }
     // A filter that is not there, as if it let nothing through.
-    let filter: Option<u64> = if filters { f.named(s.filter, .Filter) } else { .None }
+    let filter: Option<u64> = if filters { f.doc.find(s.filter, .Filter) } else { .None }
     if filters && filter is .None { return }
     let whole = Style { alpha: 1.0, ..s }
     w.push()?
@@ -185,11 +185,6 @@ fn Draw.styled(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
         w.layers[at].lay(c, if paints { byte(s.alpha) } else { 255 })
     }
     w.drop(c)
-}
-
-/// The element of a kind that a property names.
-priv fn File.named(f: File, id: Span, tag: Tag) -> Option<u64> {
-    if f.doc.find(id) is .Some(n) && f.doc.nodes[n].tag == tag { .Some(n) } else { .None }
 }
 
 /// The place an element takes up, in its own units.
@@ -227,7 +222,7 @@ priv fn Draw.clip(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix, de
         if f.doc.nodes[i].tag.shape() || f.doc.nodes[i].tag == .Use { w.node(f, i, s, to, depth + 1)? }
         i = f.doc.nodes[i].end
     }
-    if f.named(s.clip, .ClipPath) is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
+    if f.doc.find(s.clip, .Clip) is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
     w.mode = mode
     let by = w.pop()
     let at = w.layers.len() - 1
@@ -251,7 +246,7 @@ priv fn Draw.mask(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix, de
     w.children(f, n, s, to, depth)?
     let at = w.layers.len() - 1
     w.layers[at].crop(space.x, space.y, space.x + space.w, space.y + space.h)
-    if f.named(s.mask, .Mask) is .Some(x) { let _ = w.mask(f, x, box, m, depth + 1)? }
+    if f.doc.find(s.mask, .Mask) is .Some(x) { let _ = w.mask(f, x, box, m, depth + 1)? }
     let by = w.pop()
     w.layers[at - 1].cut(by, !f.doc.of(f.doc.get(n, .MaskType) ?? Span {}).eq(b"alpha"))
     w.drop(by)
@@ -300,12 +295,13 @@ fn Draw.inside(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
             if i < f.doc.nodes[n].end { w.node(f, i, s, m, depth + 1)? }
         }
         .Use => w.used(f, n, s, m, depth)?
+        .Image => w.picture(f, n, s, m)?
         _ => w.shape(f, n, s, m)?
     }
 }
 
 priv fn Draw.used(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fails { Bad } {
-    let .Some(t) = f.linked(n) else { return }
+    let .Some(t) = f.linked(n, .Drawn) else { return }
     // A drawing cannot be a part of itself.
     if w.busy.contains(t) || t <= n && f.doc.nodes[t].end > n { return }
     let x = (f.doc.size(n, .X, s.font) ?? Size {}).of(w.wide)
@@ -361,6 +357,7 @@ priv fn Draw.shape(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Ba
     w.toil(w.pen.knots.len() * 4)?
     if w.pen.knots.len() >= MOST_KNOTS { fail Bad { why: "too many lines" } }
     if w.pen.parts.len() == 0 { return }
+    w.edges.hard = s.hard
     if w.mode == .Measure { w.measure(m); return }
     let at = w.layers.len() - 1
     if w.mode == .Clip {
@@ -419,9 +416,9 @@ priv fn Draw.outline(mut w: Draw, f: File, n: u64, s: Style) {
     }
 }
 
-priv fn Draw.x(w: Draw, d: Doc, n: u64, key: Key, s: Style) -> f64 { (d.size(n, key, s.font) ?? Size {}).of(w.wide) }
+fn Draw.x(w: Draw, d: Doc, n: u64, key: Key, s: Style) -> f64 { (d.size(n, key, s.font) ?? Size {}).of(w.wide) }
 
-priv fn Draw.y(w: Draw, d: Doc, n: u64, key: Key, s: Style) -> f64 { (d.size(n, key, s.font) ?? Size {}).of(w.high) }
+fn Draw.y(w: Draw, d: Doc, n: u64, key: Key, s: Style) -> f64 { (d.size(n, key, s.font) ?? Size {}).of(w.high) }
 
 fn around(knots: Vec<Knot>) -> Area {
     let (x0, y0): (f64, f64) = (knots[0].x, knots[0].y)
@@ -435,7 +432,7 @@ fn around(knots: Vec<Knot>) -> Area {
     Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
-priv fn Draw.measure(mut w: Draw, m: Matrix) {
+fn Draw.measure(mut w: Draw, m: Matrix) {
     for k in w.pen.knots {
         let p = m.dot(Dot { x: k.x, y: k.y })
         if !w.measured { w.low = p; w.high_end = p; w.measured = true }
@@ -445,7 +442,7 @@ priv fn Draw.measure(mut w: Draw, m: Matrix) {
 }
 
 /// The edges of the filled shape.
-priv fn Draw.enclose(mut w: Draw, m: Matrix) {
+fn Draw.enclose(mut w: Draw, m: Matrix) {
     for p in w.pen.parts {
         let first = m.dot(Dot { x: w.pen.knots[p.at].x, y: w.pen.knots[p.at].y })
         let last = first

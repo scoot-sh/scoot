@@ -1,0 +1,32 @@
+namespace scootsvg
+
+/// A picture of two by two pixels as PNG: red, green, blue, and nothing.
+priv fn tiny() -> str {
+    let p = image.Image { w: 2, h: 2, pixels: [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0] }
+    let file = image.png_encode(p) catch { _ => [] }
+    let out: Vec<u8> = Vec.filled(std.enc.base64_encoded_len(file.len(), .Standard), 0)
+    out.truncate(std.enc.base64_encode_into(file, .Standard, mut out))
+    std.text.from_utf8_lossy(out)
+}
+
+test "a picture in the file is drawn where it belongs" {
+    let href = "xlink:href='data:image/png;base64,${tiny()}'"
+    let s = shot("<image ${href} width='10' height='10'/>", 20)
+    assert s.at(1, 1) == RED && s.at(18, 1) == 0xff00ff00 && s.at(1, 18) == BLUE && s.at(18, 18) == 0
+    let small = shot("<image ${href} x='4' y='4'/>", 20)
+    assert small.at(8, 8) == RED && small.alpha(6, 8) == 0 && small.alpha(12, 8) == 0
+    let wide = shot("<image ${href} width='10' height='4'/>", 20)
+    assert wide.alpha(4, 2) == 0 && wide.at(6, 1) == RED
+    let cut = shot("<image ${href} width='10' height='4' preserveAspectRatio='xMidYMid slice'/>", 20)
+    assert cut.alpha(2, 3) == 255 && cut.alpha(2, 9) == 0
+    assert shot("<image ${href} width='10' height='10' opacity='.5'/>", 20).at(1, 1) == 0x80800000
+}
+
+test "a picture made small is a mean of itself" {
+    let s = shot("<image xlink:href='data:image/png;base64,${tiny()}' width='10' height='10'/>", 1)
+    assert about(s.alpha(0, 0).to_f64(), 191.0, 1.0)
+}
+
+test "nothing outside of the file is looked for" {
+    for link in ["/etc/passwd", "file:///etc/passwd", "https://example.org/a.png", "a.png", "data:image/png;base64,", "data:image/png;base64,AAAA", "data:image/png;base64,!!!", "data:image/svg+xml;base64,PHN2Zy8+", ""] { assert shot("<image href='${link}' width='10' height='10'/><rect width='5' height='10'/>", 10).covered() == 50.0 }
+}

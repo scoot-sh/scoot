@@ -1,0 +1,169 @@
+namespace scootsvg
+
+/// Draws `inner` in a file of 10 by 10 units and gives a pixel as 0xAARRGGBB.
+struct Shot { px: Vec<u8>, side: u64 }
+
+fn shot(inner: str, side: u64) -> Shot {
+    let px = draw(std.bytes.of_str("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'>${inner}</svg>"), side) catch { Bad { why } => [] }
+    Shot { px, side }
+}
+
+/// Why a file is not drawn.
+fn refusal(t: str, side: u64) -> str {
+    let _ = draw(std.bytes.of_str(t), side) catch { Bad { why } => return why }
+    "drawn"
+}
+
+fn Shot.at(s: Shot, x: u64, y: u64) -> u32 {
+    let i = (y * s.side + x) * 4
+    if i + 4 > s.px.len() { return 0xbad }
+    s.px[i + 3].to_u32() << 24 | s.px[i + 2].to_u32() << 16 | s.px[i + 1].to_u32() << 8 | s.px[i].to_u32()
+}
+
+fn Shot.alpha(s: Shot, x: u64, y: u64) -> u32 { s.at(x, y) >> 24 }
+
+/// How much is covered in all, in pixels.
+fn Shot.covered(s: Shot) -> f64 {
+    let sum: u64 = 0
+    let i: u64 = 3
+    while i < s.px.len() { sum += s.px[i].to_u64(); i += 4 }
+    sum.to_f64() / 255.0
+}
+
+fn about(a: f64, b: f64, off: f64) -> bool { std.f64.abs(a - b) <= off }
+
+const RED: u32 = 0xffff0000
+const BLUE: u32 = 0xff0000ff
+const BLACK: u32 = 0xff000000
+
+test "every shape covers what it should" {
+    let wrong = ""
+    for (inner, want) in [
+        ("<rect x='1' y='2' width='3' height='4'/>", 12.0f64), ("<rect width='6' height='6' rx='3'/>", 28.27f64), ("<rect width='6' height='4' rx='9' ry='1'/>", 21.42f64),
+        ("<circle cx='5' cy='5' r='4'/>", 50.27f64), ("<ellipse cx='5' cy='5' rx='4' ry='2'/>", 25.13f64), ("<polygon points='0,0 10,0 0,10'/>", 50.0f64), ("<polyline points='0 0 10 0 10 10'/>", 50.0f64),
+        ("<path d='M1 1h4v4h-4z'/>", 16.0f64), ("<path d='M0 0 5 0 5 5'/>", 12.5f64), ("<path d='M0,5 C0,0 10,0 10,5 Z'/>", 30.0f64), ("<path d='M0,5 Q5,0 10,5'/>", 16.67f64),
+        ("<path d='M1 5a4 4 0 1 1 8 0a4 4 0 1 1-8 0'/>", 50.27f64), ("<path d='M1 5A4 4 0 018.999 5'/>", 24.63f64), ("<path d='M1 5S1 1 5 1 9 5 9 5z'/>", 25.60f64), ("<path d='M0 5Q2.5 0 5 5T10 5'/>", 16.67f64),
+        ("<line x1='0' y1='0' x2='9' y2='9'/>", 0.0f64), ("<rect width='5'/>", 0.0f64), ("<circle r='-2'/>", 0.0f64), ("<path d='L5 5 0 5'/>", 0.0f64), ("<path d=''/>", 0.0f64),
+    ] {
+        let s = shot(inner, 80)
+        if !about(s.covered() / 64.0, want, 0.35) { wrong.push("${inner}: ${s.covered() / 64.0}, not ${want}\n") }
+    }
+    assert wrong == ""
+}
+
+test "what comes before a fault in a path is drawn" {
+    let whole = shot("<path d='M0 0h5v5h-5z'/>", 20)
+    for d in ["M0 0h5v5h-5z M", "M0 0h5v5h-5z X9", "M0 0h5v5h-5zL", "M0 0h5v5h-5z 5 5", "M0 0h5v5h-5zA1 1 0 3 0 5 5"] { assert shot("<path d='${d}'/>", 20).px == whole.px }
+}
+
+test "edges are smooth, upright ones exactly" {
+    let s = shot("<rect x='2.5' y='2.25' width='5' height='5'/>", 10)
+    assert s.alpha(2, 4) == 128 && s.alpha(7, 4) == 128 && s.alpha(4, 2) == 191 && s.alpha(4, 7) == 64 && s.alpha(5, 5) == 255 && s.alpha(1, 4) == 0
+    let hard = shot("<rect x='2.5' y='2.25' width='5.1' height='5' shape-rendering='crispEdges'/>", 10)
+    for i in 0..10 { let a = hard.alpha(i, 4); assert a == 0 || a == 255 }
+}
+
+test "the fill rules differ where a shape crosses itself" {
+    let d = "M0 0H10V10H0Z M2 2H8V8H2Z"
+    assert shot("<path d='${d}'/>", 10).at(5, 5) == BLACK
+    assert shot("<path fill-rule='evenodd' d='${d}'/>", 10).at(5, 5) == 0
+    assert shot("<path d='M0 0H10V10H0Z M2 2V8H8V2Z'/>", 10).at(5, 5) == 0
+}
+
+test "a stronger rule wins: style, id, class, name, all, attribute" {
+    let css = "<style>/* a { } */ * { fill: #000001 } rect { fill: #000002 } .c, .d { fill: #000003 } #i { fill: #000004 !important } a b { fill: red } .c:hover { fill: red }</style>"
+    for (rect, want) in [("<circle cx='5' cy='5' r='9' fill='red'/>", 1u32), ("<rect width='10' height='10' fill='red'/>", 2u32), ("<rect width='10' height='10' class='x c y'/>", 3u32), ("<rect width='10' height='10' class='d'/>", 3u32), ("<rect id='i' width='10' height='10' class='c'/>", 4u32), ("<rect id='i' width='10' height='10' style='fill:#000005;'/>", 5u32), ("<rect width='10' height='10' class='cc'/>", 2u32)] {
+        assert shot("${css}${rect}", 4).at(2, 2) == 0xff000000 | want
+    }
+}
+
+test "properties are handed on to what lies inside, but opacity is not" {
+    assert shot("<g fill='red' stroke='blue'><g><rect width='10' height='10' stroke='none'/></g></g>", 4).at(2, 2) == RED
+    assert shot("<g fill='red'><rect width='10' height='10' fill='inherit'/></g>", 4).at(2, 2) == RED
+    assert shot("<g opacity='.5'><g><rect width='10' height='10'/></g></g>", 4).alpha(2, 2) == 128
+    assert shot("<rect width='10' height='10' fill='nonsense'/>", 4).at(2, 2) == BLACK
+}
+
+test "currentColor is the color of the element that is painted" {
+    let css = "<style>.t { color: #ff0000 }</style>"
+    assert shot("${css}<rect class='t' width='10' height='10' fill='currentColor'/>", 4).at(2, 2) == RED
+    assert shot("${css}<g class='t'><rect width='10' height='10' style='fill:currentColor'/></g>", 4).at(2, 2) == RED
+    assert shot("${css}<g fill='currentColor'><rect class='t' width='10' height='10'/></g>", 4).at(2, 2) == RED
+    // As a color itself it is that of the element around.
+    assert shot("${css}<rect class='t' width='10' height='10' fill='currentColor' style='color:currentColor'/>", 4).at(2, 2) == BLACK
+}
+
+test "a group is made see-through as a whole" {
+    let two = "<rect width='6' height='10' fill='red'/><rect x='4' width='6' height='10' fill='blue'/>"
+    let s = shot("<g opacity='.5'>${two}</g>", 10)
+    assert s.at(1, 5) == 0x80800000 && s.at(5, 5) == 0x80000080 && s.at(8, 5) == 0x80000080
+    let line = shot("<rect x='2' y='2' width='6' height='6' fill='red' stroke='blue' stroke-width='2' opacity='.5'/>", 10)
+    assert line.at(2, 5) == 0x80000080 && line.at(5, 5) == 0x80800000
+    assert shot("<g opacity='0'>${two}</g>", 10).covered() == 0.0
+    assert shot("<g opacity='.5'><rect width='10' height='10' fill='red' fill-opacity='.5'/></g>", 4).alpha(1, 1) == 64
+}
+
+test "what is hidden is not drawn" {
+    assert shot("<rect width='10' height='10' display='none'/>", 4).covered() == 0.0
+    assert shot("<g style='display:none'><rect width='10' height='10' display='inline'/></g>", 4).covered() == 0.0
+    let s = shot("<g visibility='hidden'><rect width='5' height='10'/><rect x='5' width='5' height='10' visibility='visible'/></g>", 10)
+    assert s.at(2, 2) == 0 && s.at(7, 2) == BLACK
+    assert shot("<defs><rect width='10' height='10'/></defs><symbol><rect width='10' height='10'/></symbol><text>x</text>", 4).covered() == 0.0
+}
+
+test "a thing used again lies where it is put, with the style of its place" {
+    let s = shot("<defs><rect id='r' width='2' height='2'/></defs><use href='#r'/><use href='#r' x='4' y='2' fill='red'/><g transform='scale(2)'><use xlink:href='#r' transform='translate(1 1)' x='2' y='2'/></g>", 10)
+    assert s.at(1, 1) == BLACK && s.at(5, 3) == RED && s.at(3, 3) == 0 && s.at(7, 7) == BLACK && s.at(9, 9) == BLACK
+    assert shot("<use href='other.svg#r'/><use href='#none'/><use/>", 4).covered() == 0.0
+}
+
+test "a symbol is fitted into its place and cut there" {
+    let s = shot("<symbol id='s' viewBox='0 0 100 100'><rect x='-50' width='150' height='50'/></symbol><use href='#s' x='2' y='2' width='4' height='4'/>", 10)
+    assert s.at(3, 2) == BLACK && s.at(5, 3) == BLACK && s.at(5, 4) == 0 && s.at(1, 2) == 0
+    let open = shot("<symbol id='s' overflow='visible' viewBox='0 0 100 100'><rect x='-50' width='150' height='50'/></symbol><use href='#s' x='2' y='2' width='4' height='4'/>", 10)
+    assert open.at(1, 2) == BLACK
+    let inner = shot("<svg x='5' width='5' height='4'><rect width='100%' height='50%'/></svg>", 10)
+    assert inner.at(7, 1) == BLACK && inner.at(5, 0) == BLACK && inner.at(7, 2) == 0 && inner.at(4, 1) == 0
+}
+
+test "a switch draws the first it can" {
+    let s = shot("<switch><foreignObject/><rect width='5' height='10' fill='red'/><rect width='10' height='10'/></switch>", 10)
+    assert s.at(2, 2) == RED && s.at(7, 7) == 0
+}
+
+test "a clip path lets through what lies in it" {
+    let clip = "<clipPath id='c'><rect x='2' y='2' width='4' height='4' fill='none'/><circle cx='8' cy='8' r='1' display='none'/><g><rect width='1' height='1'/></g></clipPath>"
+    let s = shot("${clip}<rect width='10' height='10' clip-path='url(#c)' fill='red'/>", 10)
+    assert s.at(3, 3) == RED && s.at(5, 5) == RED && s.at(1, 3) == 0 && s.at(8, 8) == 0 && s.at(0, 0) == 0 && s.covered() == 16.0
+    // Units of the thing itself, and a clip path that is clipped too.
+    let box = shot("<clipPath id='a'><rect width='10' height='3'/></clipPath><clipPath id='c' clipPathUnits='objectBoundingBox' clip-path='url(#a)'><rect width='.5' height='1'/></clipPath><rect x='2' y='2' width='4' height='4' clip-path='url(#c)'/>", 10)
+    assert box.covered() == 2.0 && box.at(2, 2) == BLACK
+    assert shot("<rect width='10' height='10' clip-path='url(#no)'/>", 4).covered() == 16.0
+    let odd = shot("<clipPath id='c'><path clip-rule='evenodd' d='M0 0H10V10H0Z M2 2H8V8H2Z'/></clipPath><rect width='10' height='10' clip-path='url(#c)'/>", 10)
+    assert odd.at(5, 5) == 0 && odd.at(1, 1) == BLACK
+}
+
+test "a mask lets through what is light" {
+    let m = "<mask id='m'><rect width='5' height='10' fill='white'/><rect x='5' width='5' height='10' fill='#00ff00'/></mask>"
+    let s = shot("${m}<rect width='10' height='10' mask='url(#m)'/>", 10)
+    assert s.alpha(2, 2) == 255 && s.alpha(7, 2) == 182
+    let a = shot("<mask id='m' style='mask-type:alpha' mask-type='alpha'><rect width='5' height='10' fill-opacity='.5'/></mask><rect width='10' height='10' mask='url(#m)'/>", 10)
+    assert a.alpha(2, 2) == 128 && a.alpha(7, 2) == 0
+    let part = shot("<mask id='m' x='0' y='0' width='.5' height='1' maskContentUnits='objectBoundingBox'><rect width='1' height='1' fill='white'/></mask><rect width='10' height='10' mask='url(#m)'/>", 10)
+    assert part.covered() == 50.0
+}
+
+test "a drawing that is not square lies in the middle" {
+    let wide = draw(b"<svg width='20' height='10'><rect width='20' height='10'/></svg>", 8)?
+    let s = Shot { px: wide, side: 8 }
+    assert s.at(0, 1) == 0 && s.at(0, 2) == BLACK && s.at(7, 5) == BLACK && s.at(7, 6) == 0
+}
+
+test "a file without a size takes that of its view, or of what is in it" {
+    for t in ["<svg viewBox='5 5 10 10'><rect x='5' y='5' width='10' height='10'/></svg>", "<svg><rect width='7' height='7'/></svg>", "<svg width='40'  viewBox='0 0 10 10'><rect width='10' height='10'/></svg>", "<svg width='100%' height='100%' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>"] {
+        assert Shot { px: draw(std.bytes.of_str(t), 6)?, side: 6 }.covered() == 36.0
+    }
+    for t in ["<svg/>", "<svg width='0' height='5'/>", "<svg width='-1' height='5'/>", "<svg width='1e9' height='1e9'/>"] {
+        assert refusal(t, 6) == "no size"
+    }
+}

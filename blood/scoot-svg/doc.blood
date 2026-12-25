@@ -57,15 +57,27 @@ fn Doc.get(d: Doc, node: u64, key: Key) -> Option<Span> {
     .None
 }
 
-/// The element with this id.
-fn Doc.find(d: Doc, id: Span) -> Option<u64> {
+/// The element of a kind that has this id. Icons use one twice, and mean the last.
+fn Doc.find(d: Doc, id: Span, kind: Kind) -> Option<u64> {
     if id.empty() { return .None }
     let (lo, hi): (u64, u64) = (0, d.ids.len())
     while lo < hi {
         let mid = (lo + hi) / 2
         if order(d.text, d.ids[mid].id, id) is .Less { lo = mid + 1 } else { hi = mid }
     }
-    if lo < d.ids.len() && order(d.text, d.ids[lo].id, id) is .Equal { .Some(d.ids[lo].node) } else { .None }
+    while lo < d.ids.len() && order(d.text, d.ids[lo].id, id) is .Equal {
+        if kind.fits(d.nodes[d.ids[lo].node].tag) { return .Some(d.ids[lo].node) }
+        lo += 1
+    }
+    .None
+}
+
+/// What a reference wants to find.
+@derive(Copy, Eq)
+enum Kind { Drawn, Gradient, Clip, Mask, Filter }
+
+priv fn Kind.fits(k: Kind, t: Tag) -> bool {
+    match k { .Drawn => t.drawn() || t == .Symbol, .Gradient => t == .Linear || t == .Radial, .Clip => t == .ClipPath, .Mask => t == .Mask, .Filter => t == .Filter }
 }
 
 priv fn order(t: [u8], a: Span, b: Span) -> Ordering {
@@ -173,8 +185,7 @@ fn Doc.read(move text: Vec<u8>) -> Doc fails { Bad } {
     if !ended { fail Bad { why: "it ends too early" } }
     let ids: Vec<Named> = []
     for n in 0..d.nodes.len() { if d.get(n, .Id) is .Some(id) && !id.empty() { ids.push(Named { id, node: n }) } }
-    // Of two with one id the first counts.
-    ids.sort_by { a, b => order(d.text, a.id, b.id).then(a.node.cmp(b.node)) }
+    ids.sort_by { a, b => order(d.text, a.id, b.id).then(b.node.cmp(a.node)) }
     d.ids = ids
     d
 }
@@ -225,10 +236,15 @@ priv fn Doc.attributes(mut d: Doc, from: u64, end: u64, known: bool) -> u64 fail
         for c in d.text[value.at..value.end] { if c == '<' { fail Bad { why: "a tag in a value" } } else if c == '&' { coded = true } }
         if !known { continue }
         let key = Key.of(d.of(name))
-        if key == .Other { continue }
-        for i in first..d.attrs.len() { if d.attrs[i].key == key { fail Bad { why: "an attribute is there twice" } } }
+        // Whatever the file calls the namespace of links.
+        let far = key == .Other && d.of(name).ends_with(b":href")
+        if far { key = .Href } else if key == .Other { continue }
+        let there: Option<u64> = .None
+        for i in first..d.attrs.len() { if d.attrs[i].key == key { there = .Some(i) } }
+        if there is .Some(_) && key != .Href { fail Bad { why: "an attribute is there twice" } }
         let read = if coded { d.decode(value)? } else { value }
-        d.attrs.push(Attr { key, value: read })
+        // A plain `href` counts before one with a namespace.
+        if there is .Some(i) { if !far { d.attrs[i].value = read } } else { d.attrs.push(Attr { key, value: read }) }
     }
     at
 }

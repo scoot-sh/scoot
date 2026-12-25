@@ -12,7 +12,7 @@ fn Draw.ink(mut w: Draw, f: File, p: Paint, s: Style, alpha: f64, m: Matrix, bou
         .Color(c) => solid(c, alpha)
         .Current => solid(s.color, alpha)
         .Link { id, other } => {
-            if f.doc.find(id) is .Some(n) && (f.doc.nodes[n].tag == .Linear || f.doc.nodes[n].tag == .Radial) { w.gradient(f, n, alpha, m, bounds) } else { solid(other, alpha) }
+            if f.doc.find(id, .Gradient) is .Some(n) { w.gradient(f, n, alpha, m, bounds) } else { solid(other, alpha) }
         }
     }
 }
@@ -23,11 +23,11 @@ priv fn solid(c: u32, alpha: f64) -> Option<Ink> {
 }
 
 /// The element `href` of `n` names.
-fn File.linked(f: File, n: u64) -> Option<u64> {
+fn File.linked(f: File, n: u64, kind: Kind) -> Option<u64> {
     let .Some(h) = f.doc.get(n, .Href) else { return .None }
     let s = trim_span(f.doc, h)
     if s.empty() || f.doc.text[s.at] != '#' { return .None }
-    f.doc.find(Span { at: s.at + 1, end: s.end })
+    f.doc.find(Span { at: s.at + 1, end: s.end }, kind)
 }
 
 priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
@@ -35,10 +35,9 @@ priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bo
     let many: u64 = 0
     let next: Option<u64> = .Some(node)
     while many < CHAIN && next is .Some(n) {
-        if f.doc.nodes[n].tag != .Linear && f.doc.nodes[n].tag != .Radial { break }
         chain[many] = n
         many += 1
-        next = f.linked(n)
+        next = f.linked(n, .Gradient)
     }
     let all = chain[0..many]
     let stops: Vec<Stop> = []

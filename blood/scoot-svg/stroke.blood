@@ -135,27 +135,48 @@ fn Nib.dashed(nib: Nib, m: Matrix, knots: [Knot], closed: bool, dashes: [f64], f
     }
     let rest = dashes[at] - phase
     let on = at % 2 == 0
+    // The first dash of a closed line hangs together with the last one, so it comes at the end.
+    let held = closed && on
+    let (wraps, first, first_rest): (bool, u64, f64) = (held, at, rest)
     some.clear()
-    if on { some.push(knots[0]) }
-    for i in 1..count {
-        let (a, b): (Knot, Knot) = (knots[i - 1], knots[if i == n { 0 } else { i }])
+    if on && !held { some.push(knots[0]) }
+    let i: u64 = 1
+    while i < count * 2 {
+        let again = i >= count
+        // Nothing has ended the first dash.
+        if again && (!wraps || held) { break }
+        if i == count {
+            if !on { some.clear(); some.push(knots[0]) }
+            on = true
+            at = first
+            rest = first_rest
+            i += 1
+        }
+        let k = i - if again { count } else { 0 }
+        let (a, b): (Knot, Knot) = (knots[k - 1], knots[if k == n { 0 } else { k }])
         let far = length(b.x - a.x, b.y - a.y)
         let gone: f64 = 0.0
         while far - gone > rest {
             gone += rest
-            let k = Knot { x: a.x + (b.x - a.x) * gone / far, y: a.y + (b.y - a.y) * gone / far }
-            if on {
-                some.push(k)
+            let p = Knot { x: a.x + (b.x - a.x) * gone / far, y: a.y + (b.y - a.y) * gone / far }
+            if on && !held {
+                some.push(p)
                 nib.part(m, some, false, mut out)
                 some.clear()
-            } else { some.push(k) }
+                if again { return }
+            } else {
+                some.clear()
+                some.push(p)
+            }
+            if on { held = false }
             on = !on
             at = (at + 1) % dashes.len()
             rest = dashes[at]
         }
         rest -= far - gone
-        if on { some.push(b) }
+        if on && !held { some.push(b) }
+        i += 1
     }
-    if on && some.len() > 1 { nib.part(m, some, false, mut out) }
+    if held { nib.part(m, knots, true, mut out) } else if on && some.len() > 1 { nib.part(m, some, false, mut out) }
     some.clear()
 }

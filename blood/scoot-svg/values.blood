@@ -155,7 +155,7 @@ priv fn function(t: [u8], paren: u64) -> Option<u32> {
         let _ = r.eat(t, '/')
         let .Some(n) = r.number(t) else { return .None }
         if r.at + 3 <= t.len() && t[r.at..r.at + 3].eq(b"deg") { r.at += 3 }
-        if r.at < t.len() && t[r.at] == '%' { r.at += 1; n = if hsl || i == 3 { n / 100.0 } else { n * 2.55 } }
+        if r.at < t.len() && t[r.at] == '%' { r.at += 1; n = if hsl || i == 3 { n / 100.0 } else { n * 255.0 / 100.0 } }
         v[i] = n
     }
     let alpha = byte(v[3])

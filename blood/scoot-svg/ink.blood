@@ -1,4 +1,4 @@
-/// What a shape is filled with: a color or a gradient.
+/// What a shape is filled with: a color, a gradient or a picture.
 namespace scootsvg
 
 @derive(Copy, Eq)
@@ -13,6 +13,9 @@ struct Ink {
     round: bool = false
     /// From pixels to the gradient: x from 0 to 1 along a line, or the unit circle.
     to: Matrix = Matrix {}
+    /// The size of a picture, whose pixels are `colors`.
+    wide: u64 = 0
+    tall: u64 = 0
     // Where the light of a round one comes from, and how large it is there.
     fx: f64 = 0.0
     fy: f64 = 0.0
@@ -40,7 +43,7 @@ fn Ink.row(ink: Ink, mut on: Canvas, y: u64, from: u64, to: u64, cover: [u8]) {
     for x in from..to {
         let c = cover[x]
         if c != 0 {
-            let p = ink.at(gx, gy)
+            let p = if ink.wide > 0 { ink.pixel(gx, gy) } else { ink.at(gx, gy) }
             on.px[at + x] = over(if c == 255 { p } else { dim(p, c.to_u32()) }, on.px[at + x])
         }
         gx += ink.to.a

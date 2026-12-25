@@ -1,0 +1,78 @@
+namespace scootsvg
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) <= 0.000001 * std.f64.max(1.0, std.f64.abs(b)) }
+
+test "numbers are read as SVG packs them" {
+    let r = Reader {}
+    let t = b" 1.5.5-3,+4e2 , 1e-3em5E+1-.25 7."
+    for want in [1.5f64, 0.5, -3.0, 400.0, 0.001] { assert near(r.number(t) ?? 99.0, want) }
+    assert r.number(t) is .None
+    r.at += 2
+    for want in [50.0f64, -0.25, 7.0] { assert near(r.number(t) ?? 99.0, want) }
+    assert r.done(t)
+    for t in ["", "-", ".", "e5", "+-1", "x"] { let r = Reader {}; assert r.number(std.bytes.of_str(t)) is .None }
+}
+
+test "no number is beyond reckoning" {
+    for (t, want) in [("1e999", 1000000000.0f64), ("-1e999", -1000000000.0f64), ("1e-999", 0.0f64), ("123456789012345678901234567890", 1000000000.0f64), ("0.000000000000000000001", 0.0f64), ("0000000000000000000012", 12.0f64), ("1e99999999999999999999", 1000000000.0f64), ("3.14159265358979323846264338327950288", PI)] {
+        let r = Reader {}
+        assert near(r.number(std.bytes.of_str(t)) ?? 5.0, want)
+        assert r.at == t.len()
+    }
+}
+
+test "only one comma stands between two numbers" {
+    let r = Reader {}
+    assert near(r.number(b"1,,2") ?? 9.0, 1.0)
+    assert r.number(b"1,,2") is .None
+}
+
+test "lengths have units" {
+    for (t, want) in [("5", 5.0f64), ("5px", 5.0f64), ("3pt", 4.0f64), ("1in", 96.0f64), ("2.54cm", 96.0f64), ("25.4mm", 96.0f64), ("1pc", 16.0f64), ("2em", 20.0f64), ("2ex", 10.0f64), (" 50% ", 100.0f64)] { assert near((size(std.bytes.of_str(t), 10.0f64) ?? Size {}).of(200.0), want) }
+    for t in ["5q", "px", "5 5", ""] { assert size(std.bytes.of_str(t), 10.0) is .None }
+    assert near(share(b"40%") ?? 9.0, 0.4) && near(share(b"-1") ?? 9.0, 0.0) && near(share(b"7") ?? 9.0, 1.0)
+}
+
+test "colors are read in every way they are written" {
+    for (t, want) in [
+        ("#fff", 0xffffffffu32), ("#1a2B3c", 0xff1a2b3cu32), ("#1234", 0x44112233u32), ("#11223380", 0x80112233u32), ("red", 0xffff0000u32), ("RebeccaPurple", 0xff663399u32), ("LIGHTGOLDENRODYELLOW", 0xfffafad2u32),
+        ("transparent", 0u32), ("rgb(1,2,3)", 0xff010203u32), ("rgb(100%, 0%, 50%)", 0xffff0080u32), ("rgba(255, 0, 0, .5)", 0x80ff0000u32), ("rgb(300 -5 0 / 50%)", 0x80ff0000u32),
+        ("hsl(120, 100%, 50%)", 0xff00ff00u32), ("hsl(-120deg 100% 25%)", 0xff000080u32), ("hsla(0, 0%, 50%, 1)", 0xff808080u32),
+    ] { assert (color(std.bytes.of_str(t)) ?? 7) == want }
+    for t in ["", "#", "#12", "#12345", "#ggg", "#H;opHity:H.H", "reds", "rgb(1,2)", "rgb(", "cmyk(1,2,3)", "averyveryverylongnameofacolor"] { assert color(std.bytes.of_str(t)) is .None }
+}
+
+test "every named color can be found" {
+    for (name, v) in COLORS { assert (color(std.bytes.of_str(name)) ?? 0) == v | 0xff000000 }
+}
+
+priv fn goes(t: str, x: f64, y: f64) -> bool {
+    let p = (matrix(std.bytes.of_str(t)) ?? Matrix { a: 0.0, d: 0.0 }).dot(Dot { x: 1.0, y: 2.0 })
+    near(p.x, x) && near(p.y, y)
+}
+
+test "transforms move a point as they say, the last one first" {
+    assert goes("", 1.0, 2.0) && goes("translate(3)", 4.0, 2.0) && goes("translate(3 4)", 4.0, 6.0) && goes("scale(2)", 2.0, 4.0) && goes("scale(2,-1)", 2.0, -2.0)
+    assert goes("rotate(90)", -2.0, 1.0) && goes("rotate(90, 1, 1)", 0.0, 1.0) && goes("skewX(45)", 3.0, 2.0) && goes("skewY(45)", 1.0, 3.0)
+    assert goes("matrix(1 2 3 4 5 6)", 12.0, 16.0) && goes("translate(10,0) , scale(2)", 12.0, 4.0) && goes("scale(2)translate(10,0)", 22.0, 4.0)
+    for t in ["scale", "scale(", "scale()", "scale(1 2 3)", "turn(3)", "matrix(1 2 3)", "translate(1) x", "scale(1e9) scale(1e9)"] { assert matrix(std.bytes.of_str(t)) is .None }
+}
+
+test "a matrix can be taken back, unless it flattens" {
+    let m = matrix(b"translate(3 4) rotate(30) scale(2 5) skewX(10)") ?? Matrix {}
+    let p = m.on(m.back() ?? Matrix {}).dot(Dot { x: 7.0, y: -9.0 })
+    assert near(p.x, 7.0) && near(p.y, -9.0)
+    assert Matrix { a: 0.0 }.back() is .None
+    assert near(m.scale(), 10.0f64.sqrt())
+}
+
+test "a view is fitted as asked" {
+    let view = Area { x: 10.0, y: 0.0, w: 100.0, h: 50.0 }
+    let into = Area { x: 0.0, y: 0.0, w: 50.0, h: 50.0 }
+    for (how, x, y, scale) in [("", -5.0f64, 12.5f64, 0.5f64), ("xMidYMid meet", -5.0f64, 12.5f64, 0.5f64), ("xMinYMin", -5.0f64, 0.0f64, 0.5f64), ("xMaxYMax meet", -5.0f64, 25.0f64, 0.5f64), ("xMidYMid slice", -35.0f64, 0.0f64, 1.0f64), ("xMinYMin slice", -10.0f64, 0.0f64, 1.0f64), ("xMaxYMid slice", -60.0f64, 0.0f64, 1.0f64)] {
+        let m = fit(view, into, std.bytes.of_str(how))
+        assert near(m.e, x) && near(m.f, y) && near(m.a, scale) && near(m.d, scale)
+    }
+    let m = fit(view, into, b"none")
+    assert near(m.a, 0.5) && near(m.d, 1.0) && near(m.e, -5.0)
+}

@@ -36,6 +36,8 @@ struct Style {
     color: u32 = 0xff000000
     seen: bool = true
     stroke_first: bool = false
+    /// Edges are not smoothed.
+    hard: bool = false
     font: f64 = 12.0
     /// Filters reckon with light, not with sRGB's numbers.
     light: bool = true
@@ -84,10 +86,10 @@ fn paint(t: [u8], at: u64) -> Option<Paint> {
 
 /// Which elements a rule is for, the weakest first.
 @derive(Copy, Eq)
-priv enum Kind { All, Name, Class, Id }
+priv enum Aim { All, Name, Class, Id }
 
 @derive(Copy)
-priv struct Rule { kind: Kind, name: Span, from: u64, to: u64 }
+priv struct Rule { kind: Aim, name: Span, from: u64, to: u64 }
 
 /// The rules of a file's style sheets that name one thing: `.a`, `#a`, `a` or `*`.
 struct Sheet {
@@ -101,7 +103,7 @@ fn Sheet.read(d: Doc) -> Sheet {
     let s = Sheet {}
     for part in d.sheets {
         let at = part.at
-        let open: Vec<(Kind, Span)> = []
+        let open: Vec<(Aim, Span)> = []
         let from = at
         while at < part.end {
             let c = d.text[at]
@@ -131,14 +133,14 @@ fn Sheet.read(d: Doc) -> Sheet {
     s
 }
 
-priv fn select(d: Doc, part: Span) -> Option<(Kind, Span)> {
+priv fn select(d: Doc, part: Span) -> Option<(Aim, Span)> {
     let s = part
     while s.at < s.end && blank(d.text[s.at]) { s.at += 1 }
     while s.end > s.at && blank(d.text[s.end - 1]) { s.end -= 1 }
     if s.empty() { return .None }
     let c = d.text[s.at]
     if c == '*' && s.end == s.at + 1 { return .Some((.All, s)) }
-    let kind: Kind = if c == '.' { .Class } else if c == '#' { .Id } else { .Name }
+    let kind: Aim = if c == '.' { .Class } else if c == '#' { .Id } else { .Name }
     if kind != .Name { s.at += 1 }
     for c in d.of(s) { if blank(c) || c == '.' || c == '#' || c == '>' || c == ':' || c == '[' || c == '+' || c == '~' || c == '@' || c == '*' { return .None } }
     .Some((kind, s))
@@ -179,7 +181,7 @@ fn Sheet.style(sheet: Sheet, d: Doc, node: u64, over: Style, mut own: Vec<Attr>,
         let id = d.get(node, .Id) ?? Span {}
         let class = d.get(node, .Class) ?? Span {}
         work += sheet.rules.len() * (4 + (class.end - class.at) / 8)
-        for kind in [Kind.All, Kind.Name, Kind.Class, Kind.Id] {
+        for kind in [Aim.All, Aim.Name, Aim.Class, Aim.Id] {
             for r in sheet.rules {
                 if r.kind != kind { continue }
                 let name = d.of(r.name)
@@ -219,7 +221,7 @@ priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style) {
     match a.key {
         .Fill => if inherit { s.fill = over.fill } else if paint(t, v.at) is .Some(p) { s.fill = p }
         .Stroke => if inherit { s.stroke = over.stroke } else if paint(t, v.at) is .Some(p) { s.stroke = p }
-        .Color => if inherit { s.color = over.color } else if color(t) is .Some(c) { s.color = c }
+        .Color => if inherit || t.eq(b"currentColor") || t.eq(b"currentcolor") { s.color = over.color } else if color(t) is .Some(c) { s.color = c }
         .FillOpacity => if share(t) is .Some(n) { s.fill_alpha = n }
         .StrokeOpacity => if share(t) is .Some(n) { s.stroke_alpha = n }
         .Opacity => if inherit { s.alpha = over.alpha } else if share(t) is .Some(n) { s.alpha = n }
@@ -238,6 +240,7 @@ priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style) {
         .Visibility => if !inherit { s.seen = t.eq(b"visible") }
         .Overflow => s.cut = !(t.eq(b"visible") || t.eq(b"auto"))
         .PaintOrder => if !inherit { s.stroke_first = stroke_first(t) }
+        .ShapeRendering => if !inherit { s.hard = t.eq(b"crispEdges") || t.eq(b"optimizeSpeed") }
         .StopColor => if paint(t, v.at) is .Some(p) { s.stop = p }
         .StopOpacity => if share(t) is .Some(n) { s.stop_alpha = n }
         .FloodColor => if paint(t, v.at) is .Some(p) { s.flood = p }

@@ -1,0 +1,81 @@
+namespace scootsvg
+
+priv fn area_of(inner: str) -> f64 { shot(inner, 160).covered() / 256.0 }
+
+test "a line is as wide as it says, with its caps" {
+    let line = "x1='2' y1='5' x2='8' y2='5' stroke='red' stroke-width='2'"
+    assert about(area_of("<line ${line}/>"), 12.0, 0.05)
+    assert about(area_of("<line ${line} stroke-linecap='square'/>"), 16.0, 0.05)
+    assert about(area_of("<line ${line} stroke-linecap='round'/>"), 15.14, 0.05)
+    let s = shot("<line ${line} stroke-linecap='round'/>", 10)
+    assert s.at(5, 4) == RED && s.at(5, 5) == RED && s.at(5, 3) == 0 && s.alpha(1, 4) > 100 && s.alpha(8, 5) > 100 && s.at(0, 4) == 0
+}
+
+test "corners are joined as asked" {
+    let bent = "fill='none' stroke='red' stroke-width='2' d='M2 8V2H8'"
+    assert about(area_of("<path ${bent}/>"), 24.0, 0.05)
+    assert about(area_of("<path ${bent} stroke-linejoin='bevel'/>"), 23.5, 0.05)
+    assert about(area_of("<path ${bent} stroke-linejoin='round'/>"), 23.785, 0.05)
+    // A corner so sharp that the limit cuts it.
+    let sharp = "fill='none' stroke='red' stroke-width='1' d='M1 4L5 5L1 6'"
+    let (cut, long) = (area_of("<path ${sharp}/>"), area_of("<path ${sharp} stroke-miterlimit='20'/>"))
+    assert long > cut + 0.5
+}
+
+test "a closed line has no ends" {
+    let square = "fill='none' stroke='red' stroke-width='2' d='M2 2H8V8H2"
+    assert about(area_of("<path ${square}Z'/>"), 48.0, 0.05)
+    assert about(area_of("<path ${square}V2'/>"), 47.0, 0.05)
+    assert about(area_of("<circle cx='5' cy='5' r='3' fill='none' stroke='red' stroke-width='2'/>"), 37.7, 0.1)
+}
+
+test "a line may turn back, cross itself, or be a point" {
+    assert about(area_of("<path stroke='red' stroke-width='2' fill='none' d='M2 5H8H2'/>"), 12.0, 0.05)
+    assert about(area_of("<path stroke='red' stroke-width='2' fill='none' d='M2 2L8 8M8 2L2 8'/>"), 29.9, 0.1)
+    assert area_of("<path stroke='red' stroke-width='2' d='M5 5z'/>") == 0.0
+    assert about(area_of("<path stroke='red' stroke-width='2' stroke-linecap='round' d='M5 5h0'/>"), 3.14, 0.05)
+    assert about(area_of("<path stroke='red' stroke-width='2' stroke-linecap='square' d='M5 5z'/>"), 4.0, 0.05)
+    assert area_of("<path stroke='red' stroke-width='2' stroke-linecap='round' d='M5 5'/>") == 0.0
+}
+
+test "dashes start where they are told" {
+    let line = "x1='0' y1='5' x2='10' y2='5' stroke='red' stroke-width='2'"
+    let s = shot("<line ${line} stroke-dasharray='2 3'/>", 10)
+    for x in 0..10 { assert (s.at(x, 5) == RED) == (x % 5 < 2) }
+    let off = shot("<line ${line} stroke-dasharray='2 3' stroke-dashoffset='1'/>", 10)
+    for x in 0..10 { assert (off.at(x, 5) == RED) == ((x + 1) % 5 < 2) }
+    let back = shot("<line ${line} stroke-dasharray='2,3' stroke-dashoffset='-6'/>", 10)
+    for x in 0..10 { assert (back.at(x, 5) == RED) == ((x + 4) % 5 < 2) }
+    let odd = shot("<line ${line} stroke-dasharray='1 2 3'/>", 14)
+    // Eight lines to a pixel make 2.75 of 2.8 pixels.
+    assert about(odd.covered() / 1.96, 12.0 * 2.75 / 2.8, 0.05)
+    let part = shot("<line ${line} stroke-dasharray='20%'/>", 10)
+    for x in 0..10 { assert (part.at(x, 5) == RED) == (x % 4 < 2) }
+}
+
+test "a line whose dashes make no sense is whole" {
+    for d in ["0", "0 0", "-1 2", "1 x", "none", "0.0001"] { assert shot("<line x1='0' y1='5' x2='10' y2='5' stroke='red' stroke-width='2' stroke-dasharray='${d}'/>", 10).covered() == 20.0 }
+}
+
+test "the first and last dash of a closed line are one" {
+    // Both lie on the corner at the start, which is joined only if they are.
+    let s = shot("<rect x='2' y='2' width='6' height='6' fill='none' stroke='red' stroke-width='2' stroke-dasharray='4' stroke-dashoffset='2'/>", 10)
+    assert s.at(1, 1) == RED && s.at(1, 3) == RED && s.at(3, 1) == RED && s.at(4, 1) == 0
+    let gap = shot("<rect x='2' y='2' width='6' height='6' fill='none' stroke='red' stroke-width='2' stroke-dasharray='3 21'/>", 10)
+    assert about(gap.covered(), 6.0, 0.05) && gap.at(3, 1) == RED && gap.at(1, 1) == 0
+    let all = shot("<rect x='2' y='2' width='6' height='6' fill='none' stroke='red' stroke-width='2' stroke-dasharray='99 1'/>", 10)
+    assert about(all.covered(), 48.0, 0.05)
+}
+
+test "what is painted first lies below" {
+    let r = "x='3' y='3' width='4' height='4' fill='red' stroke='blue' stroke-width='2'"
+    assert shot("<rect ${r}/>", 10).at(3, 5) == BLUE
+    assert shot("<rect ${r} paint-order='stroke fill markers'/>", 10).at(3, 5) == RED
+    assert shot("<rect ${r} paint-order='markers stroke'/>", 10).at(3, 5) == RED
+    assert shot("<rect ${r} paint-order='fill stroke'/>", 10).at(3, 5) == BLUE
+}
+
+test "a stroke is stretched with what it goes round" {
+    let s = shot("<g transform='scale(1 4)'><line x1='0' y1='1' x2='10' y2='1' stroke='red'/></g>", 10)
+    for y in 0..10 { assert (s.at(5, y) == RED) == (y >= 2 && y < 6) }
+}
