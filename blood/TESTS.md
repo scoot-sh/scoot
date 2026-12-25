@@ -8,6 +8,20 @@
 prints a line for each and ends with 1 when a test fails, code does not compile,
 or no test ran.
 
+## When Blood says "refused"
+
+`refused=1` at the end of a run is no verdict on a test: something could not be run. The line then does not begin
+with `ok` and the exit code is 2, so a gate fails. Three reasons were seen, and the line "refused ..." above names each:
+
+| It says | Because |
+|---|---|
+| "incomplete reach", or a fault of the code | A test that reaches this package does not compile, maybe one of **another** package. `scootpam` fails so when `scootbg` is broken, though its own test passes |
+| "No space left on device" | The disk, or `/tmp`, is full. With `blood-fresh`, `scootpam` needs between 100 and 200 MB |
+| "no matching tests" | The package has none: `scootlock-check`, `notify-shapes` |
+
+Neither a busy machine (50 runs of `scootpam` from nothing, two at a time) nor a source file rewritten under them (20 runs)
+caused it.
+
 ## What each command proves
 
 | Command | What a pass says |
@@ -31,7 +45,8 @@ The second takes hours, so machines share it. This is part 1 of 8, from the top 
 That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Nothing else is needed:
 
-- `ROOM` is a folder for its copies, `/dev/shm` if there is one. Each job wants 1.5 GB there and about 2 GB of memory.
+- `ROOM` is a folder for its copies, `/dev/shm` if there is one. In three minutes a job for `scoot`,
+  the largest package, was at 1.6 GB there and 2.3 GB of memory; one for `scootnotify` at 0.4 and 0.8.
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
