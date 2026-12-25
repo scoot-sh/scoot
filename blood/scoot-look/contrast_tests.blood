@@ -53,3 +53,11 @@ test "colors survive the trip through lab, and muting keeps the light" {
         c.muted(1.0) == c && (m.luminance() - c.luminance()).abs() < 0.12
     }) == ""
 }
+
+test "only words that must be read refuse a look that shows them through" {
+    let l = look_of(PLAIN.replace("bar = 0.8", "bar = 0.1\npopups = 0.1"))?
+    let refusing: Vec<str> = []
+    for p in l.pairs(.Shipped) { if p.name.contains("over any wallpaper") && p.refuses { refusing.push(p.name.clone()) } }
+    assert refusing == ["foreground/bar over any wallpaper", "foreground/terminal over any wallpaper", "foreground/popup over any wallpaper"]
+    assert !l.pairs(.User).any({ p => p.name.contains("over any wallpaper") && p.refuses })
+}

@@ -88,10 +88,10 @@ std.num.max(all.x1, all.x0).to_f64() + 1.0)
 <<<< scoot/surface.blood
         w.part_with(c, old, point)
     }
-    if !viewport
+    let now =
 ====
     }
-    if !viewport
+    let now =
 >>>>
 
 <<<< scoot/surface.blood

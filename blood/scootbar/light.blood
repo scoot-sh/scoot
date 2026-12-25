@@ -162,6 +162,7 @@ test "the first good backlight is shown, stepped and set" {
             l.show(s, mut v)
             assert v.text.view_of().eq(b"49%") && v.tip.view_of().eq(b"b-panel: 49%") && v.tabular
             assert l.act(s, "raise", .None, 2) == "" && l.level is .Some(up) && up.percent == 59
+            assert l.act(s, "lower", .None, 1) == "" && l.level is .Some(down) && down.percent == 54
             assert l.act(s, "set", .Some(-4), 1) == "" && scootbar.battery.small("${root}/b-panel/brightness") == Option<str>.Some("1")
             assert l.act(s, "set", .Some(900), 1) == "" && scootbar.battery.small("${root}/b-panel/brightness") == Option<str>.Some("509")
             assert l.act(s, "raise", .None, 1) == "" && l.act(s, "raise", .Some(1), 1) == "takes no number"
@@ -189,5 +190,5 @@ test "every percent written reads back as itself on a fine panel" {
             assert raw >= 1 && raw <= max && (raw * 100 + max / 2) / max == p.to_u64()
         }
     }
-    assert raw_of(0, 7) == 1 && raw_of(1, 7) == 1 && raw_of(100, 1) == 1
+    assert raw_of(3, 83) == 2 && raw_of(0, 7) == 1 && raw_of(1, 7) == 1 && raw_of(100, 1) == 1
 }

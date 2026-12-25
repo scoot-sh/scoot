@@ -87,3 +87,16 @@ test "the list of sessions stays on the window" {
     }
     assert lists > 1_000
 }
+
+test "a large output has room for all of it, and what was refused ends before the card" {
+    let w = Widths { tips: [70; 3], asks: [150; 3], does: [80; 3], cancel: 70, name: 210, line: 17 }
+    for left in [false, true] {
+        let c = Corner { scale: 1.0, w, width: 1920, height: 1080, inset: 24, left }
+        c.lay(.Some(scootui.draw.geom.Rect { x: 760, y: 340, w: 400, h: 400 }), true)
+        assert c.worth(true) == 3 && c.chip == 210 && c.listed > 210 && c.refused == 400 && !c.on_card
+        let narrow = Corner { scale: 1.0, w, width: 1000, height: 1080, inset: 24, left }
+        // 1000 less two insets, the card and the space beside it.
+        narrow.lay(.Some(scootui.draw.geom.Rect { x: if left { 300 } else { 0 }, y: 0, w: 700, h: 1080 }), true)
+        assert narrow.refused == 252
+    }
+}

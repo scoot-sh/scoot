@@ -120,6 +120,14 @@ test "a question is asked once, and again when its answer is old" {
     assert m.ask(61_003) == [true, true, true]
 }
 
+test "with the connection all that logind said is lost" {
+    let m = scootbar.power.Menu.new()
+    m.can = [scootbar.power.Can.No, scootbar.power.Can.No, scootbar.power.Can.No]
+    m.error = "no"
+    m.lost()
+    assert m.can == scootbar.power.Menu.new().can && m.error == ""
+}
+
 test "an error is cut between letters" {
     let m = scootbar.power.Menu.new()
     // Two bytes each, after an odd number of others.

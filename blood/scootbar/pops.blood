@@ -182,7 +182,7 @@ pub fn Order.asks(o: Order, plan: scootbar.sheet_plan.Plan) -> (i64, i64) {
 priv fn Order.logical(o: Order, pixels: i64) -> i64 { std.num.max(std.num.min((pixels * 120 + o.scale - 1) / o.scale, MOST), 1) }
 
 /// The canvas on a surface of `size`, whose card takes all there is.
-priv fn Order.canvas(o: Order, plan: scootbar.sheet_plan.Plan, size: (i64, i64)) -> scootbar.sheet_paint.Canvas {
+fn Order.canvas(o: Order, plan: scootbar.sheet_plan.Plan, size: (i64, i64)) -> scootbar.sheet_paint.Canvas {
     let room = o.room()
     let (width, height) = (scootbar.layout.device(size.0, o.scale), scootbar.layout.device(size.1, o.scale))
     let p = plan

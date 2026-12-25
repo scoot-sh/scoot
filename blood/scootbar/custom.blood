@@ -59,7 +59,7 @@ pub fn Custom.show(c: Custom, said: scootbar.view.View, mut v: scootbar.view.Vie
 }
 
 test "a name is a plain word" {
-    for good in ["a", "9", "a-b_C"] { assert wrong_name(good) == "" }
+    for good in ["a", "9", "a-b_C", "z0", "AZ"] { assert wrong_name(good) == "" }
     for bad in ["", "-a", "_", "a b", "a.b", "é", "123456789012345678901234567890123"] { assert wrong_name(bad) != "" }
 }
 

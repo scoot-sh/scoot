@@ -57,7 +57,7 @@ return .Nothing
 >>>>
 
 <<<< scootui/draw/still.blood
-is_ro(words[5]) || 
+ && scootkit.sys.is_read_only(file)
 ====
 >>>>
 

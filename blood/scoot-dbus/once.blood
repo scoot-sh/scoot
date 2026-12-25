@@ -35,7 +35,7 @@ pub fn call_once(address: Address, q: Request, ms: u64) -> Answer needs { sys.Sy
     }
 }
 
-priv fn Conn.ask_once(mut c: Conn, fd: i32, q: Request, end: u64) -> Answer needs { sys.Sys } fails { Unanswered } {
+fn Conn.ask_once(mut c: Conn, fd: i32, q: Request, end: u64) -> Answer needs { sys.Sys } fails { Unanswered } {
     while true {
         while c.next() is .Some(e) {
             if e.what == .Ready {
