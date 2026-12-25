@@ -28,7 +28,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | A10 | **All memory goes** when `config.toml` is a link to something without an end, such as `/dev/zero` | live + | `compositor/config.rs`: `read_to_string` without a limit |
 | A11 | **The machine sleeps unlocked** when `swayidle` is late: nothing in `scoot` holds the sleep until it is locked | read | no such code |
 | A12 | **A volume change goes to the wrong device** when the default one changes while it waits; a mute that comes meanwhile replaces it | read + | `scootbar/src/modules/volume/mod.rs`, `Queued` holds no device, and is one slot |
-| A13 | **Tray, media, bluetooth and the power menu stay empty until the bar is restarted**, when the bus's socket was there before anyone listened on it | live + | `scoot-dbus/src/link.rs`, `wait`: no retry for a path |
+| A13 | **Tray, media, bluetooth, the power menu and the volume stay empty until the bar is restarted**, when the socket of the bus or of the sound server was there before anyone listened on it | live + | `scoot-dbus/src/link.rs`, `wait`: no retry for a path. The volume has the same (read): `scootbar/src/modules/volume/mod.rs`, `connect` |
 
 ## scoot
 
@@ -45,7 +45,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | S7 | `scoot msg type` refuses `…` and `ẞ` on a German keyboard and `#` on a Russian one | live | it tries one key and one of the sign's two numbers |
 | S8 | On a Russian or Greek layout the built-in key bindings are dead | live | `compositor/keybindings.rs` |
 | S9 | The lights of num, caps and scroll lock are never lit | live, pretended card | `compositor/tty` |
-| S10 | A window or card that comes up under a pointer at rest is often not told of it: it lights up only when the pointer moves (missed 50 of 64 times, with either notifier; Blood 0 of 64). #1430, still open, tells it; cards and bars then light up only once the pointer moves, on purpose, in both | live | the pointer's focus |
+| S10 | A window or card that comes up under a pointer at rest is often not told of it: it lights up only when the pointer moves (missed 50 of 64 times, with either notifier; Blood 0 of 64). #1430, still open, tells it; cards and bars then light up only once the pointer moves, on purpose, in both. Before #1430 (seen at eb2856898) a move by `scoot msg pointer move` that lands on a surface is told as `enter` alone, so such a bar stays dark and an agent's screenshot shows no hover and no tip; #1430 sends the motion too, as Blood does | live | the pointer's focus |
 | S11 | A pointer that a game holds stays held after the user leaves the workspace | live | `compositor/relative_pointer.rs` |
 | S12 | A swipe that begins while columns slide makes them jump | live | `compositor/gesture.rs` |
 | S13 | A drag is dropped on a program that did not accept it; the program that offers is never told a `target` | live, no run kept | `compositor/selection.rs` |
@@ -186,7 +186,6 @@ in e1c2ab9c6, as `blood/*.md`.
 | L8 | The switcher shows fewer cards than there is room for at 1.5 | read | `switcher.rs` |
 | L9 | An empty `XDG_CONFIG_HOME` gives a path in the current folder | read | |
 | L10 | `a\\\\;b` in a list is read as an escaped semicolon. **Blood does the same** | read | |
-| L11 | At 1.5 and 2 a panel that fills the screen has no shadow in its round corners | live | |
 
 ## scootnotify
 
@@ -232,6 +231,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | W5 | An animation is decoded whole to show its first frame | live | |
 | W6 | A section that names a missing workspace picture is answered with "ok" | live | |
 | W7 | Without a cache folder every section is faulted, also one without a URL | live | |
+| W8 | A plain `set` or `clear` made after a workspace got its own wallpaper covers that one, until the daemon starts again: then the workspace's own is back | live | `state/format.rs`: the file keeps no order between the two |
 
 ## The shortcuts portal
 

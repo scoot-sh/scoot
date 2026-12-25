@@ -48,6 +48,7 @@ pub fn Cycle.open(mut c: Cycle, all: [u64], focused: Option<u64>, next: bool, by
     true
 }
 
+// Bounded: open only while there are windows.
 pub fn Cycle.step(mut c: Cycle, next: bool, by: By, now: u64) {
     if !c.is_open() { return }
     let n = c.windows.len()
@@ -133,6 +134,7 @@ pub fn Artist.new() -> Artist { Artist {} }
 /// The config was read anew: it may be another program now.
 pub fn Artist.forgive(mut a: Artist) { a.early = 0 }
 
+// Bounded: it gives up at `MOST_EARLY`.
 pub fn Artist.wanted(mut a: Artist, running: bool, now: u64) -> bool {
     if a.pid != 0 {
         if running { return false }

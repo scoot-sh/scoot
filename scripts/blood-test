@@ -9,11 +9,15 @@
 # 93 MB, which it is for all of scoot: then it checks all of it once more, however
 # small the edit (blood/TESTS.md). So scoot is two groups.
 #
-# FOR YOUR DESK ONLY, as it is: it keeps verdicts, and Blood 0.0.22 can keep a
-# wrong one (scripts/blood-fresh says when). What you report, merge or ship is
-# `scripts/blood-fresh scripts/blood-test`, which starts from nothing.
+# A package is left out when it, all it uses, the looks, Blood and what it is run
+# with are as they were when it passed from nothing (blood-fresh notes that in
+# blood/.blood/proved). No other pass is noted: Blood 0.0.22 can keep a wrong one.
+#
+# So for what did change this is FOR YOUR DESK ONLY. What you report, merge or ship
+# is `scripts/blood-fresh scripts/blood-test`, which starts from nothing, runs all,
+# and makes the next runs short.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,19s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 half=
 if [ "${1-}" = --half ]; then
     half=${2-}
@@ -30,8 +34,22 @@ cd "$(dirname "$0")/../blood"
 stores=${BLOOD_DB:-$PWD/.blood/tests}
 out=$(mktemp -d)
 pids=()
-trap 'rm -rf "$out"' EXIT
-trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
+# A test that never ends outlives a blood that is cut off, and turns for hours. Blood
+# clears the environment of most tests, but tells each where its files go: in a folder
+# that is only this run's, so what still names it at the end is ended. Without /proc, on
+# a Mac, nothing is found. The name is short, as tests put sockets there.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/bXXXXX")
+end_left() {
+    local left
+    for _ in 1 2 3; do
+        left=$(grep -lszF "TMPDIR=$tmp" /proc/[0-9]*/environ | tr -dc '0-9\n' || true)
+        [ -n "$left" ] || return 0
+        # shellcheck disable=SC2086 # Numbers.
+        kill -9 $left 2>/dev/null || true
+    done
+}
+trap 'end_left; rm -rf "$out" "$tmp"' EXIT
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM HUP
 
 # Blood also checks a package again, whatever was edited, when its run is with one
 # of which every verdict was kept: those that keep all of theirs are `kept`. The
@@ -41,8 +59,10 @@ bar="scootbar"
 apps="scootctl scootbg scootkit scoot-look scoot-svg"
 ui="scootui scootlock scoot-greet scootlaunch scootnotify"
 rest=
+members=
 is_test='^(@.* )?test "'
 for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
+    [ ! -d "$p" ] || members="$members $p"
     # Blood looks long for what might test a package that has no tests.
     grep -rqE "$is_test" "$p" --include='*.blood' || continue
     case " scoot $bar $ui $apps $kept " in *" $p "*) ;; *) rest="$rest $p" ;; esac
@@ -56,10 +76,96 @@ while read -r f; do
     case ${f#scoot/} in [a-m]*) first+=("$f") ;; *) second+=("$f") ;; esac
 done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
 
+# made_of DIR: a file for each package, with the hash of every file that it and what
+# it uses are made of, and with all else that a test could see change.
+proved=${BLOOD_PROVED:-$PWD/.blood/proved}
+given=$(env | grep -E '^(SCOOT_TEST_|STORM|BLOOD_TEST_|PATH=|TZ=|LANG=|LC_)' | LC_ALL=C sort || true)
+sum="sha256sum"
+command -v sha256sum >/dev/null || sum="shasum -a 256"
+made_of() {
+    local blood
+    blood=$(command -v blood) || return 0
+    mkdir "$1"
+    {
+        echo "$given"
+        uname -srm
+        # What of the machine the tests were seen to open, by strace.
+        # shellcheck disable=SC2086
+        $sum /etc/localtime /etc/os-release /etc/lsb-release /etc/passwd "$(readlink -f "$blood")" ../scripts/blood-test workspace.blood package.lock 2>/dev/null || true
+        # shellcheck disable=SC2086
+        find -L ../looks ${SCOOT_TEST_LOOKS:+"$SCOOT_TEST_LOOKS"} -type f -exec $sum {} + 2>/dev/null | LC_ALL=C sort || true
+    } >"$1.common"
+    # shellcheck disable=SC2086 # Folders of packages, which have no spaces.
+    {
+        for p in $members; do echo "member $p"; done
+        # shellcheck disable=SC2046
+        grep -o 'path: "[^"]*"' $(for p in $members; do echo "$p/package.blood"; done) /dev/null | tr -d '"' | sed 's/^/uses /' || true
+        find $members -type f ! -path '*/.blood/*' -exec $sum {} + | LC_ALL=C sort -k 2
+    } | awk -v dir="$1" '
+        $1 == "member" { is[$2] = 1; next }
+        $1 == "uses" {
+            from = $2; sub("/package.blood:path:$", "", from); n = split(from "/" $3, part, "/"); m = 0
+            for (i = 1; i <= n; i++) if (part[i] == "..") m--; else at[++m] = part[i]
+            to = at[1]; for (i = 2; i <= m; i++) to = to "/" at[i]
+            uses[from] = uses[from] " " to; next
+        }
+        { p = $2; while (!(p in is) && sub("/[^/]*$", "", p)); files[p] = files[p] $0 "\n" }
+        END {
+            for (p in is) {
+                split("", seen); seen[p] = 1; n = 1; all[1] = p; whole = 1
+                for (i = 1; i <= n; i++) {
+                    # What lies elsewhere is not looked at: then nothing is said of the package.
+                    if (!(all[i] in is)) whole = 0
+                    k = split(uses[all[i]], next_, " ")
+                    for (j = 1; j <= k; j++) if (!(next_[j] in seen)) { seen[next_[j]] = 1; all[++n] = next_[j] }
+                }
+                name = p; gsub("/", "_", name); name = dir "/" name
+                for (i = 1; whole && i <= n; i++) printf "%s", files[all[i]] | ("LC_ALL=C sort >" name)
+                if (whole) close("LC_ALL=C sort >" name)
+            }
+        }'
+    for f in "$1"/*; do cat "$1.common" >>"$f"; done
+}
+# Only runs of all tests are left out or noted.
+plain=1
+for word in "$@"; do case $word in --timeout | --slowest | [0-9]*) ;; *) plain=0 ;; esac; done
+[ $plain = 0 ] || made_of "$out/now"
+left=
+# changed NOTE PACKAGE: whether its tests have to run.
+changed() {
+    if [ $plain = 1 ] && [ -z "${BLOOD_FRESH-}" ] && cmp -s "$out/now/${2//\//_}" "$proved/${1//\//_}"; then left="$left $1"; return 1; fi
+}
+# stale PACKAGE...: those of a group that have to run, or none when only a part of it
+# has: those run alone, each in a folder of its own. For what Blood knew of a run is
+# of that very set of packages; in the group's folder it checks the part anew each time.
+alone=
+stale() {
+    local some=
+    stale=
+    for p in "$@"; do if changed "$p" "$p"; then stale="$stale $p"; else some=1; fi; done
+    if [ -n "$some" ]; then alone="$alone $stale"; stale=; fi
+}
+changed scoot-1 scoot || first=()
+changed scoot-2 scoot || second=()
+# shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.
+{
+    stale $(here $bar); bar=$stale
+    stale $(here $ui); ui=$stale
+    stale $(here $apps); apps=$stale
+    stale $(here $kept); kept=$stale
+    stale $rest; rest=$stale
+}
+
 cores=$(getconf _NPROCESSORS_ONLN)
 if command -v nproc >/dev/null; then cores=$(nproc); fi
-share=6; [ -z "$half" ] || share=3
+# `rest` is small.
+share=0
+for g in "${first[*]-}" "${second[*]-}" "$bar" "$ui" "$apps" "$kept" $alone; do [ -z "$g" ] || share=$((share + 1)); done
+[ -z "$half" ] || share=$(((share + 1) / 2))
+[ $share -gt 0 ] || share=1
 export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + share - 1) / share))}
+# Blood's own limit for a test is 30 s. It is for what hangs, not for a slow machine.
+export BLOOD_TEST_TIMEOUT_MS=${BLOOD_TEST_TIMEOUT_MS:-120000}
 names=()
 options=$#
 # A group takes up to 1.2 GB when it starts from nothing. Too many at once, and the
@@ -74,29 +180,32 @@ run() {
     case $name in scoot-1 | scoot-2 | kept) [ "$half" != 2 ] || return 0 ;; *) [ "$half" != 1 ] || return 0 ;; esac
     names+=("$name")
     while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
-    { t=$SECONDS; r=0; BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
+    { t=$SECONDS; r=0; TMPDIR=$tmp BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
     pids+=($!)
 }
 run scoot-1 ${first[@]+"${first[@]}"} "$@"
 run scoot-2 ${second[@]+"${second[@]}"} "$@"
 # shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.
 {
-    run bar $(here $bar) "$@"
-    run ui $(here $ui) "$@"
-    run apps $(here $apps) "$@"
-    run kept $(here $kept) "$@"
+    run bar $bar "$@"
+    run ui $ui "$@"
+    run apps $apps "$@"
+    run kept $kept "$@"
     run rest $rest "$@"
+    for p in $alone; do run "${p//\//_}" "$p" "$@"; done
 }
 # With `-k`, a group may have no test of that name while another has one.
 named=0
 for word in "$@"; do case $word in -k*) named=1 ;; esac; done
 bad=0 i=0 any=0
-for name in "${names[@]}"; do
+passed=
+for name in ${names[@]+"${names[@]}"}; do
     r=0
     wait "${pids[$i]}" || r=$?
     i=$((i + 1))
     if [ $r -eq 0 ] && grep -q 'picked=[1-9]' "$out/$name"; then
         any=1
+        case $name in bar) passed="$passed $bar" ;; ui) passed="$passed $ui" ;; apps) passed="$passed $apps" ;; kept) passed="$passed $kept" ;; rest) passed="$passed $rest" ;; *) passed="$passed $name" ;; esac
     # 2 is a refusal: of the name, or of code that does not compile.
     elif [ $named = 0 ] || [ $r -ne 2 ] || grep -q rejected "$out/$name" || ! grep -q ': no matching tests$' "$out/$name"; then
         bad=1
@@ -108,5 +217,16 @@ for name in "${names[@]}"; do
     fi
     echo "$name, $(cat "$out/$name.s") s: $(grep 'picked=' "$out/$name" | tail -1)"
 done
+if [ -n "$left" ]; then any=1; echo "unchanged since they passed from nothing:$left"; fi
+# What was edited meanwhile is not what passed.
+if [ $plain = 1 ] && [ -n "${BLOOD_FRESH-}" ] && [ -d "$out/now" ]; then
+    made_of "$out/then"
+    mkdir -p "$proved"
+    for p in $passed; do
+        of=$p; case $p in scoot-[12]) of=scoot ;; esac
+        of=${of//\//_}
+        if [ -f "$out/now/$of" ] && cmp -s "$out/now/$of" "$out/then/$of"; then cp "$out/now/$of" "$proved/${p//\//_}"; fi
+    done
+fi
 [ $any = 1 ] || echo "blood-test: no test ran" >&2
 [ $bad = 0 ] && [ $any = 1 ]

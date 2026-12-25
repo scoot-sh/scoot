@@ -40,3 +40,14 @@ test "modifiers are held as long as their keys are" {
         assert k.press(58, false) == [0, 0, 2, 0]
     }
 }
+
+test "a key no keyboard has is no key" {
+    provide { Xkb } {
+        let k = Keyboard.open()?
+        // The host of a nested session may send any number.
+        for key in [std.u32.MAX, std.u32.MAX - 7, std.u32.MAX - 8, 100_000] {
+            assert k.press(key, true) == [0, 0, 0, 0] && k.press(key, false) == [0, 0, 0, 0]
+        }
+        assert k.press(42, true)[0] == 1 && k.press(42, false)[0] == 0
+    }
+}

@@ -68,12 +68,13 @@ test "a long line comes whole" {
 
 test "a compositor that says nothing is given up on in time" {
     provide { std.sys.Host, std.os.Libc, Wire } {
+        // Before its time begins, or a slow machine has it end too soon.
+        let from = std.sys.Clock.now()
         let p = pair(.Some(60))?
         defer p.end()
-        let from = std.sys.Clock.now()
         assert heard(mut p.client) == "late"
         let ms = (std.sys.Clock.now() - from) / 1_000_000
-        assert ms >= 40 && ms < 60_000
+        assert ms >= 60 && ms < 60_000
     }
 }
 

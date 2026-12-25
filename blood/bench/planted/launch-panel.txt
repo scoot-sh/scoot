@@ -1,8 +1,8 @@
 # The launcher's panels. The scenes want PANEL_FONT.
 program: scootlaunch
-by: [ -n "$RUST" ] && [ -n "$PANEL_FONT" ] || exit 75; timeout 900 $PYTHON bench/launch-ends.py $RUST/scootlaunch $PROGRAM
-by: SCALES="1 1.5" ROUNDS=0 timeout 900 $PYTHON bench/launch-switcher.py $RUST/scootlaunch $PROGRAM
-by: SCALES=1 ROUNDS=0 timeout 900 $PYTHON bench/launch-panel.py $RUST/scootlaunch $PROGRAM
+by: [ -n "$RUST" ] && [ -n "$PANEL_FONT" ] || exit 75; SCOOT=${SCOOT:-$RUST/scoot} timeout 900 $PYTHON bench/launch-ends.py $RUST/scootlaunch $PROGRAM
+by: SCOOT=${SCOOT:-$RUST/scoot} SCALES="1 1.5" ROUNDS=0 timeout 900 $PYTHON bench/launch-switcher.py $RUST/scootlaunch $PROGRAM
+by: SCOOT=${SCOOT:-$RUST/scoot} LOOKS= SCALES=1 ROUNDS=0 timeout 900 $PYTHON bench/launch-panel.py $RUST/scootlaunch $PROGRAM
 
 <<<< scootlaunch/cards.blood
 c.chosen - std.num.min(c.chosen, n / 2)
@@ -389,4 +389,20 @@ h: p.px(g.top) + p.px(g.tall) - p.px(PAD) - p.px(ROW) } }
 ====
 { a.dirty = true }
 }
+>>>>
+
+<<<< scootlaunch/looks/paint.blood  # old sample worn @storm 16
+    if p.worn_of.0 == card || p.worn_of.1 == card { p.worn = .None }
+====
+>>>>
+
+<<<< scootlaunch/looks/paint.blood  # another desk @storm 215
+p.worn_of != (card, of) || l.width
+====
+l.width
+>>>>
+
+<<<< scootlaunch/draw.blood  # a panel that is the whole surface has a shadow in its corners
+    if f.width == p.size.width && f.height == p.size.height { return }
+====
 >>>>

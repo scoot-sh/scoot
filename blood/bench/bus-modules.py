@@ -3,11 +3,13 @@ bluetooth and tray modules through the same scenes, on buses of their own: a
 session bus and a "system" bus that only this script starts. Compares what each
 shows (pixels), says (msg query), tells (events) and calls. The Rust bar runs
 twice, the second time as the control. SCALES and BARS narrow it."""
-import atexit, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import atexit, json, os, re, shutil, stopped, subprocess, sys, tempfile, time
 from fakebus import Conn, Thing
 from bus_scenes import SCENES
+from verdict import alike, there
 
 DIR, RUST, BLOOD, SCOOT = sys.argv[1:5]
+there(RUST, BLOOD, SCOOT)
 ONLY = sys.argv[5:]
 SCRATCH = "/tmp/blood-dbusbar"
 # bench/fonts.sh says what that is.
@@ -47,7 +49,7 @@ def stop_all():
             p.wait()
 
 
-signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+stopped.on_term()
 
 
 def scoot(*a):
@@ -101,8 +103,7 @@ class Run:
             Conn(f"{self.dir}/{kind}").close()
 
     def stop_bus(self, kind):
-        self.buses[kind].terminate()
-        self.buses[kind].wait()
+        stopped.end(self.buses[kind])
         if os.path.exists(f"{self.dir}/{kind}"):
             os.unlink(f"{self.dir}/{kind}")
 
@@ -217,8 +218,7 @@ class Run:
                 self.daemon.kill()
                 code = "had to be killed"
             self.write(f"== alive {alive}, exit {code}")
-            self.tail.terminate()
-            self.tail.wait()
+            stopped.end(self.tail)
             self.hear()
             text = "".join(self.events)
             self.raw.close()
@@ -228,8 +228,7 @@ class Run:
         for f in self.fakes:
             f.close()
         for b in self.buses.values():
-            b.terminate()
-            b.wait()
+            stopped.end(b)
         self.said.close()
         shutil.rmtree(self.dir)
 
@@ -260,36 +259,9 @@ def main():
                     finally:
                         r.end()
     finally:
-        screen.terminate()
-        screen.wait()
+        stopped.end(screen)
         shutil.rmtree(run)
 
 
-def pixels(a, b):
-    p = subprocess.run(f"magick {a} {b} -compose difference -composite txt:- | grep -v '^#' | grep -vc '#000000'", shell=True, capture_output=True, text=True)
-    return int(p.stdout or -1)
-
-
-def compare():
-    for other in ("again", "blood"):
-        shots = bad = 0
-        for f in sorted(os.listdir(DIR)):
-            if not f.startswith("rust-"):
-                continue
-            a, b = f"{DIR}/{f}", f"{DIR}/{other}{f[4:]}"
-            if not os.path.exists(b):
-                print(f"{other}: {b} is missing")
-            elif f.endswith(".png"):
-                shots += 1
-                if open(a, "rb").read() != open(b, "rb").read() and (n := pixels(a, b)):
-                    bad += 1
-                    print(f"{other}: {f[5:]}: {n} pixels differ")
-            elif open(a).read() != open(b).read():
-                d = subprocess.run(["diff", "-U1", a, b], capture_output=True, text=True).stdout.splitlines()[2:]
-                print(f"{other}: {f[5:]} differs:")
-                print("\n".join("    " + l[:400] for l in d[:60]))
-        print(f"{other}: {shots} screenshots, {bad} differ from the Rust bar's", flush=True)
-
-
 main()
-compare()
+sys.exit(alike(DIR, 0))

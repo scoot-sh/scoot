@@ -152,7 +152,7 @@ priv fn Player.say(mut p: Player, now: u64, mut packet: Vec<u8>) -> bool needs {
 }
 
 /// Draws the way in at `at` into the first free frame.
-priv fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.sys.Shared) needs { scootkit.sys.Sys, scootkit.sys.Straight } {
+fn Player.draw(mut p: Player, at: f64, old: Rows, new: Rows, all: scootkit.sys.Shared) needs { scootkit.sys.Sys, scootkit.sys.Straight } {
     let n: u64 = if p.free[0] { 0 } else { 1 }
     let bytes = pixels_of(p.size) ?? 0
     let out = all.part(n * bytes, bytes)

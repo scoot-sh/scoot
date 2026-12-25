@@ -124,6 +124,7 @@ priv fn node_of(path: [u8], nodes: u64) -> Option<u16> {
     if n < nodes { .Some(n.to_u16()) } else { .None }
 }
 
+// Bounded: a digit.
 priv fn push_number(mut out: Vec<u8>, n: u64) {
     if n >= 10 { push_number(mut out, n / 10) }
     out.push_byte('0' + (n % 10).to_u8())
@@ -219,6 +220,7 @@ priv fn component(member: [u8], sig: [u8]) -> Answer {
 
 /// A field as GTK answers for one of a single line: it is one sentence, one
 /// line and one paragraph. Nothing here edits it.
+/// Bounded: `end` is no less than `start`, and a word ends no sooner than it starts.
 priv fn text(t: Text, member: [u8], sig: [u8], d: [u8], mut r: dbus.Reader) -> Answer {
     let len = t.chars.to_i32()
     if member.eq("GetText") && sig.eq("ii") {
@@ -326,6 +328,7 @@ priv fn put_property(mut w: dbus.Writer, t: Tree, app: App, us: [u8], id: u16, p
     }
 }
 
+// Bounded: both were cut to the length of the text.
 priv fn put_answer(mut w: dbus.Writer, t: Tree, app: App, us: [u8], id: u16, a: Answer, mut room: Vec<u8>) {
     let i = id.to_u64()
     match a {

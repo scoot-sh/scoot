@@ -15,7 +15,9 @@ priv fn House.knocks(mut h: House) -> i32 needs { Machine, std.Unsafe } fails { 
 }
 
 test "with every place, pool and descriptor taken, the locker still draws" {
-    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } { provide { std.sys.Clock.Test } {
+        // A locker has 10 s to lock. Here no time passes, however slow the machine is.
+        later(NOON)
         // Started by whom we were: what a locker's shell starts counts as well.
         for from in [scootkit.sys.Sys.getpid(), scootkit.sys.Sys.getppid()] {
             let h = house()?
@@ -79,5 +81,5 @@ test "with every place, pool and descriptor taken, the locker still draws" {
             assert open_files() == before
             h.close()
         }
-    } }
+    } } }
 }

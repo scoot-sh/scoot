@@ -110,7 +110,8 @@ all others from sending. Such a refusal is no closed connection (`scootkit/post`
 limit, and nothing we start ever sees that one. If it is still refused, an app waits up to 5 s; scoot tries that client again
 after 20 ms and serves the others.
 
-`bench/lock-in.py` has 64 processes take it all, and then locks. It and `bench/in-flight.py` run only through
+`bench/lock-in.py` has 64 processes take it all, and then locks. `bench/sleep-full.py` lets the machine fall asleep instead,
+with a pretended logind: the session is locked before the delay is let go of, also when the locker never says a word. They and `bench/in-flight.py` run only through
 `bench/as-other.sh`, as a user that nobody is: as yours they would keep your own programs from sending.
 
 ### Turns on the control socket
@@ -144,10 +145,10 @@ confines it keeps it under a panel or menu until a hand moves. `bench/rest-cost.
 
 ### Numbers from clients
 
-**Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
+**Every signed whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
 `scoot-protocols` makes, so no handler can forget it. Two of those multiplied, times any scale, fit in 64 bits, and a few added
-fit in 32; a test works out the largest of each. Fixed-point numbers and sizes of shared memory come as they were sent, since
-their products have room. The control socket's places and sizes have the same bound, and X size hints X's own.
+fit in 32; a test works out the largest of each. All others come as they were sent, any 32 bits: unsigned ones (keys, serials,
+layer and buffer sizes, axes), fixed-point ones and sizes of shared memory. Make those 64 bits wide before you add or multiply. The control socket's places and sizes have the same bound, and X size hints X's own.
 
 **What a commit brings is judged together**, before any of it counts: a source that is not in the buffer refuses the whole
 commit. If its viewport is gone there is nobody to blame, and the surface is not drawn.
@@ -156,6 +157,23 @@ commit. If its viewport is gone there is nobody to blame, and the surface is not
 client: even a function that C calls ends the process. So a trap must not be reached. `model_tests` has clients that mostly
 send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
 prints a seed; `bench/plants hostile` plants the bugs.
+
+`bench/request-storm.py` is the other half: every request of every protocol, the one tried least first, also on what events
+bring. It says at its end which it never got taken: chance aside, what a tablet's own objects are asked (a seat without hardware has
+no tablet, and none of ours ever has a pad, as in Rust; `tablet_tests` sends all 13), touch, which we refuse, and the timelines of a
+GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in `number-storm.py --x`.
+
+**`bench/numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
+unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a
+number that nothing compared, and rows of a part that may be empty. What holds all the same says so in a mark, `// Bounded: why`,
+on its line or above its function; a mark that is for nothing is refused too.
+
+**Where that check ends.** It is no proof. Of the 84 functions in which the compiler (`blood build --emit ir`, then `clang -O3`)
+keeps a check of narrow sums, shifts or divisions it finds 79. The other five were read, and who changes them reads them again:
+`Crowd.forget` (crowd.blood) and `Head.pave` (lane.blood) add to small counts, `Card.pair` (drm_planes.blood) and `bit`
+(scoot-xwm/facts.blood) shift by a place in a short list, and `label` (toast.blood) divides by a maximum that `Settings.compose`
+has found to be above 0. It never asks about signed sums in 64 bits, and about unsigned ones only where bytes from outside are read:
+with 2^28 as the largest factor they have room, and they were read one by one. Nothing notices a new one that has not.
 
 ## Adding something
 

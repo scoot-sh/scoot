@@ -208,6 +208,7 @@ pub fn Card.free(mut c: Card, d: Dumb) needs { Kernel, scoot.sys.Sys, scootkit.s
 }
 
 /// Copies `stale` of a frame `width` pixels wide.
+/// Bounded: damage keeps no empty parts.
 pub fn Dumb.fill(d: Dumb, frame: [u8], width: i64, stale: scoot.world.Damage) needs { scootkit.sys.Sys } {
     for k in 0..stale.n {
         let r = stale.rects[k]
@@ -243,6 +244,7 @@ pub fn Card.table_of(mut c: Card, controller: u32) -> u32 needs { Kernel, scoot.
 
 /// Sets a controller's gamma table: all of red, then green, then blue, 16 bits
 /// each. The table that changes nothing stands for an empty one.
+/// Bounded: a table has 2 to `MOST_TABLE` steps.
 pub fn Card.tint(mut c: Card, controller: u32, n: u32, table: [u8]) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } {
     let size = n.to_u64() * 2
     if table.is_empty() {
@@ -270,6 +272,7 @@ pub fn Card.dark(mut c: Card, controller: u32) needs { Kernel, scootkit.sys.Sys 
 pub fn Card.flip(mut c: Card, s: Way, d: Dumb, number: u32) needs { Kernel, scootkit.sys.Sys } fails { std.os.Errno } { c.ask(FLIP, [s.controller, d.frame, 1, 0, number, s.connector])? }
 
 /// Nanoseconds from one refresh to the next, by a mode as the kernel has it.
+/// Bounded: a clock of 0 is asked for first.
 pub fn refresh_of(mode: [u8]) -> u32 {
     if mode.len() < MODE { return scoot.world.REFRESH_NS }
     let (clock, across, down, flags) = (std.bytes.load_u32_le(mode, 0).to_u64(), (std.bytes.load_u32_le(mode, 8) >> 16).to_u64(), (std.bytes.load_u32_le(mode, 20) & 0xffff).to_u64(), std.bytes.load_u32_le(mode, 28))
@@ -286,6 +289,7 @@ pub fn refresh_of(mode: [u8]) -> u32 {
 pub struct Landing { pub number: u32, pub connector: u32, pub at: u64 }
 
 /// The next flip that was shown, of the events from `at` on.
+/// Bounded: `at` steps over whole events that are there.
 pub fn next_shown(events: [u8], mut at: u64) -> Option<Landing> {
     while events.len() - at >= 8 {
         let (from, what, size) = (at, std.bytes.load_u32_le(events, at), std.bytes.load_u32_le(events, at + 4).to_u64())

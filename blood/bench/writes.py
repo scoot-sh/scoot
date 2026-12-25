@@ -3,7 +3,7 @@ people commonly do. Each DIR holds programs of one build (scootbar, scootlaunch,
 scootnotify, scootbg, scootlock; what is not there is left out). Counts with strace,
 on a compositor, a bus and folders of its own. The lock is typed into, never asked
 to check. FONT names a font. Prints one row for each action, one column for each DIR."""
-import atexit, os, re, shutil, signal, subprocess, sys, tempfile, time
+import atexit, os, re, shutil, signal, stopped, subprocess, sys, tempfile, time
 
 SCOOT, DIRS = os.path.realpath(sys.argv[1]), [os.path.abspath(d) for d in sys.argv[2:]]
 FONT = os.environ["FONT"]
@@ -34,7 +34,7 @@ def clean():
     shutil.rmtree(TOP, ignore_errors=True)
 
 
-signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+stopped.on_term()
 
 
 def spawn(*a, **k):

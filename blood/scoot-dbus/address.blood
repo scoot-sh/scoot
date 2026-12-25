@@ -56,12 +56,14 @@ priv fn find_unix(address: [u8]) -> Address {
     if name.len() > 0 { .Abstract(name) } else { .Unusable }
 }
 
+// Bounded: asked in the same line.
 priv fn hex(c: u8) -> u8 {
     let low = c | 0x20
     if is_digit(c) { c - '0' } else if low >= 'a' && low <= 'f' { low - 'a' + 10 } else { 16 }
 }
 
 /// Decodes `%xx`; a wrong escape stays as it is.
+/// Bounded: both digits are below 16.
 priv fn unescape(d: [u8]) -> Vec<u8> {
     let out: Vec<u8> = []
     let at: u64 = 0

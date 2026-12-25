@@ -5,10 +5,11 @@ what is seen (pixels), said (msg), logged, and asked of the played programs. The
 Rust bar runs twice, the second time as the control. SCALES and BARS narrow it;
 SCREEN has more options for the compositor, such as "--height 200". LOOK=afterglow
 puts a look of the folder LOOKS on both bars, by WEAR, a `scoot` that knows `look`."""
-import atexit, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import atexit, json, os, re, shutil, stopped, subprocess, sys, tempfile, time
 from fakebus import Conn, Thing
 from popup_odd_scenes import ODD
 from popup_scenes import SCENES as USUAL
+from verdict import alike, there
 
 SCENES = USUAL | ODD
 if "WEAR" in os.environ:
@@ -16,6 +17,7 @@ if "WEAR" in os.environ:
     SCENES |= LOOKS_SCENES
 
 DIR, RUST, BLOOD, SCOOT = sys.argv[1:5]
+there(RUST, BLOOD, SCOOT)
 ONLY = sys.argv[5:]
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRATCH = tempfile.mkdtemp(prefix="blood-popups-try-")
@@ -37,10 +39,16 @@ def stop_all():
             p.wait()
 
 
-signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+stopped.on_term()
 
 
 def scoot(*a):
+    if a[0] == "pointer" and a[1] in ("move", "click"):  # As a hand moves it: what is only entered lights nothing.
+        scoot_("pointer", "move", a[2] + 1, a[3])
+    scoot_(*a)
+
+
+def scoot_(*a):
     subprocess.run([SCOOT, "msg", *map(str, a)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -211,8 +219,7 @@ def stop_some():
     while len(STARTED) > 1:
         p = STARTED.pop()
         if p.poll() is None:
-            p.terminate()
-            p.wait()
+            stopped.end(p)
 
 
 def main():
@@ -250,41 +257,12 @@ def on_a_screen(what):
     try:
         what()
     finally:
-        screen.terminate()
-        screen.wait()
+        stopped.end(screen)
         shutil.rmtree(run)
-
-
-def pixels(a, b):
-    """How many pixels differ, by however little. (`compare -metric AE` weighs them.)"""
-    p = subprocess.run(["magick", a, b, "-alpha", "off", "-compose", "difference", "-composite", "-separate", "-evaluate-sequence", "max", "-threshold", "0", "-format", "%[fx:mean*w*h]", "info:"], capture_output=True, text=True)
-    return round(float(p.stdout or -1))
-
-
-def compare():
-    for other in ("again", "blood"):
-        shots = bad = texts = odd = 0
-        for f in sorted(os.listdir(DIR)):
-            if not f.startswith("rust-"):
-                continue
-            a, b = f"{DIR}/{f}", f"{DIR}/{other}{f[4:]}"
-            if not os.path.exists(b):
-                print(f"{other}: {b} is missing")
-            elif f.endswith(".png"):
-                shots += 1
-                if open(a, "rb").read() != open(b, "rb").read() and (n := pixels(a, b)):
-                    bad += 1
-                    print(f"{other}: {f[5:]}: {n} pixels differ")
-            else:
-                texts += 1
-                if open(a).read() != open(b).read():
-                    odd += 1
-                    d = subprocess.run(["diff", "-U1", a, b], capture_output=True, text=True).stdout.splitlines()[2:]
-                    print(f"{other}: {f[5:]} differs:")
-                    print("\n".join("    " + l[:300] for l in d[:40]))
-        print(f"{other}: {shots} screenshots, {bad} differ; {texts} texts, {odd} differ", flush=True)
 
 
 if __name__ == "__main__":
     main()
-    compare()
+    # Blood says in one line what Rust says for each module.
+    os.environ.setdefault("CUT", "/no sound server at/d")
+    sys.exit(alike(DIR, 0))

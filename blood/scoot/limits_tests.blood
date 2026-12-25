@@ -135,3 +135,23 @@ test "a list that was stopped makes room for the next" {
     let id = e.take("ext_foreign_toplevel_list_v1", 1)
     assert e.go() == "" && e.g.times(last, 1) == 1 && e.g.times(id, 1) == 0 && e.g.times(id, 0) == 1
 }
+
+test "a pool may be as large as can be said, as an X server's is for a window of any size" {
+    let e = up()
+    let p = e.g.fresh()
+    scoot.ask.wl_shm_create_pool(mut e.g.out, SHM, p, 60, 2147483647)
+    assert e.go() == "" && e.w.clients[0].pools.len() == 2
+}
+
+test "the largest pool at the last place is mapped, and what is missing of it reads as nothing" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys, scoot.sys.Mine } {
+        scoot.sys.survive_sigbus()?
+        let file = scootkit.sys.memfd(4096)?
+        let fd = std.os.into_raw(move file)
+        let m = scoot.sys.Map.of(fd, 2_147_483_647, scoot.sys.PLACES - 1)
+        let got: [u8; 4] = [1; 4]
+        assert m.size == 2_147_483_647 && m.read(mut got, 2_147_483_640) && got == [0u8; 4]
+        m.drop()
+        scoot.sys.close(fd)
+    }
+}

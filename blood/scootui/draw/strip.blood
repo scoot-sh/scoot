@@ -71,9 +71,11 @@ pub fn Text.lay(mut t: Text, mut tile: scootkit.tile.Tile, words: [u8], run: Run
             let left = origin + g.bounds.left
             let from = std.num.max(lo - left, 0)
             let to = std.num.min(hi - left, g.bounds.width)
-            for y in 0..g.bounds.height {
+            if to <= from { continue }
+            let top = baseline + g.bounds.top
+            for y in std.num.max(0 - top, 0)..std.num.min(tile.height - top, g.bounds.height) {
                 let row = g.at.to_i64() + y * g.bounds.width
-                for gx in from..to { tile.blend(left + gx, baseline + g.bounds.top + y, t.coverage[(row + gx).to_u64()].to_u32(), color) }
+                tile.stamp(left + from, top + y, t.coverage[(row + from).to_u64()..(row + to).to_u64()], color)
             }
         }
     }

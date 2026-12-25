@@ -103,6 +103,7 @@ priv fn receive(fd: i32, mut c: dbus.Conn, room: dbus.Span) -> i64 needs { Sys }
 }
 
 /// The descriptors in what came beside the data.
+/// Bounded: the loop asks for 16 more bytes than `at`.
 fn files_in(control: [u8]) -> Vec<i32> {
     let all: Vec<i32> = []
     let at: u64 = 0

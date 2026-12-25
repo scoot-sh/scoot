@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""wild.py SCOOT [--replay FILE]: requests of every interface, well formed, with extreme
-numbers, for SECONDS (100) from SEED. When the compositor dies, the client is made as
+"""wild.py SCOOT [--replay FILE]: requests of what a client can make for itself, well formed,
+with extreme numbers, for SECONDS (100) from SEED. SAY_TAKEN=1 tells how often each was
+taken: most of the rare ones never (../request-storm.py is for those). When the compositor dies, the client is made as
 short as it can be and kept in KEEP, for --replay."""
 import json, os, random, socket, struct, sys, time, traceback
 import xml.etree.ElementTree as ET
@@ -14,6 +15,7 @@ for f in os.listdir(talk.XML):
         for m in i.iter('request'): SINCE[i.get('name'), m.get('name')] = int(m.get('since', 1))
 BIG = [2147483647, -2147483648, 2147483646, 1 << 30, -(1 << 30), 1 << 24, 65536, -65536, 32767]
 SMALL = [0, 1, -1, 2, 3, 7, 8, 16, 100, 255, 256, 300, 1000, 1280, -100, 5]
+TAKEN = {}  # How often each request was taken, by interface and name.
 SKIP = {('wl_display', 'get_registry'), ('wl_registry', 'bind'), ('wl_display', 'sync')}
 R = random.Random(SEED)
 import resource; resource.setrlimit(resource.RLIMIT_NOFILE, (4096, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
@@ -25,7 +27,7 @@ class Player:
     """Plays steps against one client; objects go by the number of the step that made them."""
     def __init__(p, w): p.w, p.c, p.made, p.serial = w, w.client('wild'), {}, {}
     def play(p, i, s):
-        c = p.c
+        c, p.did = p.c, None
         if s[0] == 'bind':
             if s[1] in c.globals: p.made[i] = c.bind(s[1])
             return
@@ -57,6 +59,7 @@ class Player:
             elif kind == 'string': real.append(g)
             elif kind == 'array': real.append(bytes(g))
             else: real.append(g)
+        p.did = t.iface, name
         try: made = getattr(t, name)(*real)
         except (struct.error, IndexError, AttributeError): made = None
         for fd in fds: os.close(fd)
@@ -212,7 +215,9 @@ while time.time() < end:
             p = Player(w); at = 0
             while at < len(s):
                 p.play(at, s[at])
-                if s[at][0] == 'do': p.c.sync()
+                if s[at][0] == 'do':
+                    p.c.sync()
+                    if p.did and not p.c.gone: TAKEN[p.did] = TAKEN.get(p.did, 0) + 1
                 if s[at][0] == 'sync' or s[at][0] == 'do' and s[at][2] == 'commit' and r.random() < .15: time.sleep(.02)
                 if w.proc.poll() is not None: break
                 if p.c.gone:
@@ -240,5 +245,7 @@ while time.time() < end:
         name = '%s/wild-%d-%d.json' % (KEEP, SEED, len(seen)); json.dump(dict(config=config, steps=small), open(name, 'w')); seen[why[:90]] = f'{why} (alone: {again}); {name}'
 # A run in which nearly nothing was taken shows nothing.
 faults = list(seen.values()) + ([f'only {steps_done} requests of {clients} clients were taken'] if steps_done < 1000 and not seen else [])
+if os.environ.get('SAY_TAKEN'):
+    for q in sorted((f, n) for f, (asks, _) in talk.IFACES.items() for n, _ in asks): print('taken %6d %s.%s' % (TAKEN.get(q, 0), *q))
 limits.case(f'seed {SEED}', lambda: (faults, f'{clients} clients, {steps_done} requests that were taken, {early} refusals, {lost} lost'))
 limits.finish()

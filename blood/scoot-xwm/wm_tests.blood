@@ -433,3 +433,20 @@ test "an answer of no sensible length ends it, before there is memory for it" {
         assert w.phase is .Lost
     }
 }
+
+test "a server whose numbers for windows make no sense is refused" {
+    // A mask is ones from the lowest on, and leaves room for the base above it.
+    for mask in [0u32, 0xffff, 0x1f_ffff, 0x1f_fffe, 0xff, 0x8000_0000, std.u32.MAX - 1, std.u32.MAX] {
+        let w = Wm.new()
+        w.greet()
+        let g: Vec<u8> = [1u8, 0, 11, 0, 0, 0, 0, 0]
+        for x in [0u32, 0x20_0000, mask, 0] { g.push_u32_le(x) }
+        g.push_u16_le(0)
+        g.push_u16_le(0xffff)
+        g.push_bytes([1u8, 0, 0, 0, 0, 0, 8, 255, 0, 0, 0, 0])
+        for x in [1u32, 0x20, 0, 0, 0, 0, 0, 0, 0x21, 0] { g.push_u32_le(x) }
+        g.put_u16_le(6, ((g.len() - 8) / 4).to_u16())
+        w.hear(g)
+        assert w.phase is .Lost != (mask == 0xffff || mask == 0x1f_ffff)
+    }
+}
