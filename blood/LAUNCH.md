@@ -40,7 +40,7 @@ All against the Rust program, with Rust against itself as the control.
 - 67 tests in `scootlaunch`, 60 in `scootui`. Random orders of events are checked for
   the list, cards, feed and layout; look files, font configuration, messages,
   pictures and fonts are read damaged. Going through rows or cards allocates nothing.
-- `bench/launch-plants.py ... launch-panel-plants.txt`: 37 bugs planted, all caught, 31
+- `bench/planted/launch-panel.txt`: 37 bugs planted, all caught, 31
   by the tests and 6 by the comparisons. For nine of them a test or a case had to be
   added first.
 

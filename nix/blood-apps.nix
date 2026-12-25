@@ -82,6 +82,7 @@ let
     # The checker lies beside the lock, which looks for it nowhere else.
     scootlock = {
       entry = "scootlock.main";
+      opt = "s";
       description = "Screen locker";
       also.scootlock-check = "scootlock_check.main";
     };

@@ -1,0 +1,18 @@
+<<<< scoot-dbus/later.blood  # calls put off never come
+    c.have = all.len()
+====
+    c.have = 0
+>>>>
+
+<<<< scoot-dbus/later.blood  # what came after a call put off is lost
+    all.push_bytes(c.input.view_range(c.at, c.have))
+
+====
+>>>>
+
+<<<< scoot-dbus/later.blood  # calls are put off without end
+> c.most {
+====
+> c.most * 1000 {
+>>>>
+

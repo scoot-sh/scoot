@@ -1,0 +1,103 @@
+<<<< scoot/trail.blood  # trail-off-by-one
+for v in version + 1..t.last + 1
+====
+for v in version + 2..t.last + 1
+>>>>
+
+<<<< scoot/trail.blood  # trail-over-a-gap
+if version == t.last + 1 {
+====
+if version > t.last {
+>>>>
+
+<<<< scoot/trail.blood  # trail-too-old
+t.last - version > t.n
+====
+t.last - version > t.n + 1
+>>>>
+
+<<<< scoot/capture.blood  # first-not-whole
+if since is .Some(d) { all = d } else { all.add(ALL) }
+====
+if since is .Some(d) { all = d }
+>>>>
+
+<<<< scoot/capture.blood  # behind-unheard
+    all.append(news)
+
+====
+>>>>
+
+<<<< scoot/capture.blood  # buffer-unheard
+let all = w.clients[c].films[f].behind
+====
+let all = Damage {}
+>>>>
+
+<<<< scoot/capture.blood  # silence-is-nothing
+if all.n == 0 { all.add(ALL) }
+    all.append
+====
+all.append
+>>>>
+
+<<<< scoot/capture.blood  # old-pointer-stays
+    all.add(l.tip)
+
+====
+>>>>
+
+<<<< scoot/shoot.blood  # rows-from-the-edge
+let (at, to) = (((y * p.width + r.x0)
+====
+let (at, to) = (((y * p.width)
+>>>>
+
+<<<< scoot/shoot.blood  # not-solid
+if solid { solidify(
+====
+if solid && false { solidify(
+>>>>
+
+<<<< scoot/shoot.blood  # cut-unnoticed
+last == 0 || scoot.sys.still_has(fd, last - 1)
+====
+last == 0 || true || scoot.sys.still_has(fd, last - 1)
+>>>>
+
+<<<< scoot/record/camera.blood  # other-buffer
+c.behind[1 - c.lent].append
+====
+c.behind[c.lent].append
+>>>>
+
+<<<< scoot/record/camera.blood  # silent-compositor
+if c.coming.n == 0 { whole() } else { c.coming }
+====
+c.coming
+>>>>
+
+<<<< scoot/record/camera.blood  # news-pile-up
+    c.coming.clear()
+
+====
+>>>>
+
+<<<< scoot/refusal.blood  # seat-or-card
+tried.all({ t => t.1 == .Seat })
+====
+tried.any({ t => t.1 == .Seat })
+>>>>
+
+<<<< scoot/refusal.blood  # seat-never
+tried.all({ t => t.1 == .Seat })
+====
+tried.len() > 9
+>>>>
+
+<<<< scoot/refusal.blood  # named-by-whom
+named by `[tty] gpu
+====
+given by `[tty] gpu
+>>>>
+

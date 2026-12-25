@@ -7,8 +7,12 @@
 # 0.0.22 does not find again what it knew of a run when that is more than about
 # 93 MB, which it is for all of scoot: then it checks all of it once more, however
 # small the edit (blood/TESTS.md). So scoot is two groups.
+#
+# FOR YOUR DESK ONLY, as it is: it keeps verdicts, and Blood 0.0.22 can keep a
+# wrong one (scripts/blood-fresh says when). What you report, merge or ship is
+# `scripts/blood-fresh scripts/blood-test`, which starts from nothing.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 cd "$(dirname "$0")/../blood"
 stores=${BLOOD_DB:-$PWD/.blood/tests}
 out=$(mktemp -d)
@@ -21,44 +25,59 @@ bar="scootbar"
 apps="scootctl scootbg scootkit scoot-look scoot-svg"
 ui="scootui scootlock scoot-greet scootlaunch scootnotify"
 rest=
+is_test='^(@.* )?test "'
 for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
+    # Blood looks long for what might test a package that has no tests.
+    grep -rqE "$is_test" "$p" --include='*.blood' || continue
     case " scoot $bar $ui $apps " in *" $p "*) ;; *) rest="$rest $p" ;; esac
 done
+# A group whose packages are not in the workspace, or have no tests, is left out.
+here() {
+    for p in "$@"; do if [ -d "$p" ] && grep -rqE "$is_test" "$p" --include='*.blood'; then printf '%s ' "$p"; fi; done
+}
 first=() second=()
 while read -r f; do
     case ${f#scoot/} in [a-m]*) first+=("$f") ;; *) second+=("$f") ;; esac
-done < <(grep -rlE '^(@.* )?test "' scoot --include='*.blood' | LC_ALL=C sort)
+done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
 
 cores=$(getconf _NPROCESSORS_ONLN)
 if command -v nproc >/dev/null; then cores=$(nproc); fi
 export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + 5) / 6))}
 names=()
+options=$#
 run() {
     local name=$1
     shift
+    [ $# -gt "$options" ] || return 0
     names+=("$name")
     { t=$SECONDS; r=0; BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
     pids+=($!)
 }
-run scoot-1 "${first[@]}" "$@"
-run scoot-2 "${second[@]}" "$@"
-# shellcheck disable=SC2086 # Names of packages, which have no spaces.
+run scoot-1 ${first[@]+"${first[@]}"} "$@"
+run scoot-2 ${second[@]+"${second[@]}"} "$@"
+# shellcheck disable=SC2046,SC2086 # Names of packages, which have no spaces.
 {
-    run bar $bar "$@"
-    run ui $ui "$@"
-    run apps $apps "$@"
+    run bar $(here $bar) "$@"
+    run ui $(here $ui) "$@"
+    run apps $(here $apps) "$@"
     run rest $rest "$@"
 }
-bad=0 i=0
+# With `-k`, a group may have no test of that name while another has one.
+named=0
+for word in "$@"; do case $word in -k*) named=1 ;; esac; done
+bad=0 i=0 any=0
 for name in "${names[@]}"; do
     r=0
     wait "${pids[$i]}" || r=$?
     i=$((i + 1))
-    # 2 is "no test has that name", which is no fault while another group has one.
-    if [ $r -ne 0 ] && ! { [ $r -eq 2 ] && [ $# -gt 0 ] && grep -q 'picked=0' "$out/$name"; }; then
+    if [ $r -eq 0 ] && grep -q 'picked=[1-9]' "$out/$name"; then
+        any=1
+    # 2 is a refusal: of the name, or of code that does not compile.
+    elif [ $named = 0 ] || [ $r -ne 2 ] || grep -q rejected "$out/$name" || ! grep -q ': no matching tests$' "$out/$name"; then
         bad=1
         cat "$out/$name"
     fi
     echo "$name, $(cat "$out/$name.s") s: $(grep 'picked=' "$out/$name" | tail -1)"
 done
-exit $bad
+[ $any = 1 ] || echo "blood-test: no test ran" >&2
+[ $bad = 0 ] && [ $any = 1 ]

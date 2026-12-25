@@ -181,6 +181,9 @@ pub fn Frost.stand(mut f: Frost, output: str, wish: scootui.shell.Layer, scale12
 /// The layer painted next has its corner there on the surface, in pixels.
 pub fn Frost.from(mut f: Frost, x: i64, y: i64) { f.corner = (x, y) }
 
+/// Whether `fill` with `flat` leaves nothing to be seen of what was there.
+pub fn Frost.hides(f: Frost, flat: u32) -> bool { f.reduce || flat == 255 && !f.is_on() }
+
 /// Fills a shape: over the wallpaper, or with `flat` of 255, or solid if there
 /// is to be less transparency.
 pub fn Frost.fill(mut f: Frost, mut on: scootui.draw.layer.Layer, r: scootui.draw.layer.Rounded, g: scootui.draw.layer.Grade, flat: u32) {

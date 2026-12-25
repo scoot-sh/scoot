@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use scootui::test_support::{PATIENCE, Reaper, Session, wait_exit};
+use scootui::test_support::{ClockWatch, PATIENCE, Reaper, Session, wait_exit};
 
 const REQUIRE: &str = "SCOOTLOCK_REQUIRE_SCOOT";
 
@@ -372,24 +372,25 @@ fn a_locked_idle_locker_does_not_wake() {
     wait_drawn(&session, 2);
     // The clock wakes the locker at every minute boundary: the timer,
     // then each output's buffer release and frame callback, in as many
-    // wakeups as the compositor's replies are spread over. Nothing else
-    // may. A window that a boundary falls in proves nothing, so it is
-    // measured again in the next minute; the minute is read before the
-    // settle, so a tick that lands while settling is retried too. A
-    // settle is bounded by `PATIENCE`, well under a minute, so the second
-    // try cannot meet the next boundary.
-    for _ in 0..2 {
+    // wakeups as the compositor's replies are spread over. Its timer also
+    // wakes it when the wall clock is set. Nothing else may. A window
+    // that either falls in proves nothing, so it is measured again; both
+    // are watched from before the settle, so one that lands while
+    // settling is retried too. Three tries, because a set and the next
+    // boundary can be seconds apart and spoil one each.
+    for _ in 0..3 {
         let minute = wall_minute();
+        let clock = ClockWatch::start();
         settle_wakeups(pid);
         let before = scootui::test_support::wakeups(pid);
         std::thread::sleep(Duration::from_secs(3));
         let after = scootui::test_support::wakeups(pid);
-        if wall_minute() == minute {
+        if !clock.was_set() && wall_minute() == minute {
             assert_eq!(after, before, "{} wakeups in 3 s idle", after - before);
             return;
         }
     }
-    panic!("two idle windows in a row crossed a minute boundary");
+    panic!("three idle windows in a row crossed a minute boundary or a clock set");
 }
 
 /// How long the wakeup count must stand still to call a locker idle.

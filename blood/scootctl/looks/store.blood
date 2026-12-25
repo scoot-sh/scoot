@@ -69,7 +69,7 @@ pub fn Draft.render(d: Draft, store: str, mut notes: Vec<str>) -> str needs { st
             notes.push("reusing cached render ${target}")
             return target
         }
-        try { std.sys.Fs.remove_tree(target)? } catch { std.sys.IoError { kind, .. } => fail no("cannot clear ${target}: ${kind.message()}") }
+        try { if is_own_folder(target) { std.sys.Fs.remove_tree(target)? } else { std.sys.Fs.remove(target)? } } catch { std.sys.IoError { kind, .. } => fail no("cannot clear ${target}: ${kind.message()}") }
     }
     try { std.sys.Fs.make_dir_all(store)? } catch { std.sys.IoError { kind, .. } => fail no("cannot create ${store}: ${kind.message()}") }
     let (pid, n) = std.sys.Fs.temp_seed(d.name)
@@ -101,7 +101,7 @@ pub fn Draft.render_save(d: Draft, store: str, worn: str, mut notes: Vec<str>) -
     try {
         std.sys.Fs.make_dir_all(next)?
         write_files(next, files)?
-        if is_folder(target) { std.sys.Fs.remove_tree(target)? }
+        if is_own_folder(target) { std.sys.Fs.remove_tree(target)? }
         std.sys.Fs.rename(next, target)?
     } catch { std.sys.IoError { kind, .. } => {
         let _ = std.sys.Fs.remove_tree(next) ?? ()
@@ -155,7 +155,7 @@ pub fn prune(store: str, keep: Vec<str>, now: i64, mut notes: Vec<str>) needs { 
     let all = try { std.sys.Fs.list(store)? } catch { std.sys.IoError { .. } => return }
     for e in all {
         let path = std.path.join(store, e.name)
-        if !is_folder(path) { continue }
+        if !is_own_folder(path) { continue }
         let at = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0 }
         if e.name.starts_with(".") {
             let .Some(end) = scoot_look.rfind(e.name, ".tmp.") else { continue }

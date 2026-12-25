@@ -9,7 +9,7 @@
 | `launch-index.sh` | The launcher's start with 2,000 programs |
 | `launch-kept.py` | Changes desktop files at random between starts and compares each start with one that kept nothing |
 | `notify-frost.sh`, `notify-frost-cost.sh` | Notification cards over a wallpaper that changes: pictures, and time |
-| `speed-plants.py` | Plants bugs in what was made faster; every one must make a test fail |
+| `plants speed` | Plants bugs in what was made faster; every one must make a test fail |
 
 ## How it was measured
 

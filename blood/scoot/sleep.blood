@@ -1,0 +1,168 @@
+/// The lock before the machine sleeps. logind waits with that for as long as we
+/// hold a delay, up to a limit: so the session is locked first, and let go of
+/// the delay only when nothing of the session is to be seen. This decides, in
+/// any order of what may happen; `Logind` asks and does.
+namespace scoot.sleep
+
+/// logind's own limit where it does not say.
+pub const USUAL_NS: u64 = 5_000_000_000
+/// How long the answer who else locks is waited for, and then the lock of who
+/// does, such as swayidle: two lockers at once are one too many.
+const ASKING_NS: u64 = 200_000_000
+const COMPANY_NS: u64 = 1_000_000_000
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Hold { None, Asked, Held }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Night {
+    Day
+    /// The machine waits for us. `from`: when we start a locker ourselves.
+    Falling { since: u64, from: u64 }
+    /// It no longer does.
+    Asleep
+}
+
+pub enum Event {
+    /// The bus is there, or went.
+    Ready
+    Lost
+    /// logind's limit.
+    Most(u64)
+    /// The delay is ours, or was refused.
+    Got
+    Refused
+    Falls
+    /// Whether another program of this user locks too.
+    Company(bool)
+    /// The locker we started ended without a lock.
+    Failed
+    Woke
+}
+
+/// The lock as it is.
+@derive(Copy, Eq, Hash)
+pub struct Seen {
+    pub shut: bool
+    /// And nothing of the session is on any screen.
+    pub closed: bool
+    /// Nobody is there to open it.
+    pub alone: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    Nothing
+    /// Ask logind for a delay.
+    Ask
+    LetGo
+    /// Start the locker, unless one is starting.
+    Start
+    /// Shut the session without one. `late`: it was too slow; else it failed.
+    Shut { late: bool }
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Sleep {
+    /// The settings want it, and there is a locker.
+    pub wanted: bool = false
+    pub most: u64 = USUAL_NS
+    priv bus: bool = false
+    priv hold: Hold = .None
+    priv night: Night = .Day
+    /// Not asked again before something changes.
+    priv refused: bool = false
+    /// The bus went during this night: its end may never be heard of.
+    priv blind: bool = false
+    priv started: bool = false
+    priv failed: bool = false
+    priv shut: bool = false
+    /// It woke, and may do so without a lock.
+    priv woke: bool = false
+}
+
+pub fn Sleep.new() -> Sleep { Sleep {} }
+
+/// When the session is shut without a locker, and when the delay is let go of
+/// whatever the screens say.
+pub fn Sleep.patience(s: Sleep) -> u64 { s.most / 10 * 7 }
+priv fn Sleep.last(s: Sleep) -> u64 { s.most / 10 * 9 }
+
+pub fn Sleep.falls(s: Sleep) -> bool { s.night is .Falling { .. } }
+
+pub fn Sleep.hear(mut s: Sleep, e: Event, now: u64) {
+    match e {
+        .Ready => {
+            s.bus = true
+            s.refused = false
+            if s.night is .Asleep { s.night = .Day }
+        }
+        .Lost => {
+            s.bus = false
+            s.refused = false
+            s.blind = true
+            if s.hold is .Asked { s.hold = .None }
+            if s.night is .Asleep { s.night = .Day }
+        }
+        .Most(n) => { s.most = n }
+        .Got => { s.hold = .Held }
+        .Refused => {
+            if s.hold is .Asked { s.hold = .None }
+            s.refused = true
+        }
+        .Falls => {
+            if !s.wanted || s.falls() && !s.blind { return }
+            // After a lost bus this may be the next night; a locker that was
+            // started for the last one is still ours.
+            if !s.falls() {
+                s.started = false
+                s.failed = false
+                s.shut = false
+            }
+            s.night = .Falling { since: now, from: now + std.num.min(ASKING_NS, s.most / 20) }
+            s.blind = false
+            s.woke = false
+        }
+        .Company(some) => if s.night is .Falling { since, .. } { s.night = .Falling { since, from: if some { since + std.num.min(COMPANY_NS, s.most / 5) } else { since } } }
+        .Failed => { s.failed = s.started }
+        .Woke => {
+            s.night = .Day
+            s.refused = false
+            s.woke = true
+        }
+    }
+}
+
+/// The next thing to do; call it until there is nothing.
+pub fn Sleep.next(mut s: Sleep, seen: Seen, now: u64) -> Do {
+    if s.woke {
+        s.woke = false
+        if s.wanted && (!seen.shut || seen.alone) { return .Start }
+    }
+    if s.night is .Falling { since, from } {
+        if seen.shut { s.started = true; s.shut = true }
+        if !s.shut && (s.failed || now >= since + s.patience()) {
+            s.shut = true
+            return .Shut { late: !s.failed }
+        }
+        if !s.started && now >= from {
+            s.started = true
+            return .Start
+        }
+        if !seen.closed && now < since + s.last() { return .Nothing }
+        s.night = if s.blind || !s.bus { .Day } else { .Asleep }
+        if s.hold is .Held { s.hold = .None; return .LetGo }
+    }
+    if s.hold is .Held && (!s.wanted || !s.bus || s.night is .Asleep) { s.hold = .None; return .LetGo }
+    if s.hold is .None && s.night is .Day && s.wanted && s.bus && !s.refused { s.hold = .Asked; return .Ask }
+    .Nothing
+}
+
+/// When `next` has something to do though nothing happens. Never by day.
+pub fn Sleep.wakes(s: Sleep) -> Option<u64> {
+    let .Falling { since, from } = s.night else { return .None }
+    let at = since + s.last()
+    if !s.shut { at = since + s.patience() }
+    if !s.started { at = std.num.min(at, from) }
+    .Some(at)
+}

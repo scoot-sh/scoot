@@ -1,0 +1,58 @@
+namespace common.order
+
+/// Which of two equal ones came first, the order does not see.
+@derive(Copy, Eq)
+priv struct Card { rank: u64, came: u64 }
+impl std.Ord for Card {
+    fn cmp(a: Card, b: Card) -> std.Ordering { std.Ord.cmp(a.rank, b.rank) }
+    fn unordered(_c: Card) -> bool { false }
+}
+
+/// Where it is not sorted, or two equal ones changed places.
+priv fn wrong(ranks: [u64]) -> str {
+    let v: Vec<Card> = []
+    for i in 0..ranks.len() { v.push(Card { rank: ranks[i], came: i }) }
+    sort_short(mut v)
+    if v.len() != ranks.len() { return "${v.len()} of ${ranks.len()}" }
+    for i in 0..v.len() {
+        if v[i].rank != ranks[v[i].came] { return "a card that was not there" }
+        if i > 0 && (v[i - 1].rank > v[i].rank || v[i - 1].rank == v[i].rank && v[i - 1].came >= v[i].came) { return "${v.len()} cards, at ${i}" }
+    }
+    ""
+}
+
+test "every list of up to six of six ranks is sorted, equal ones in the order they had" {
+    let lists: u64 = 0
+    for n in 0u64..7 {
+        let ranks: Vec<u64> = Vec.filled(n, 0)
+        loop {
+            assert wrong(ranks) == ""
+            lists += 1
+            let i: u64 = 0
+            while i < n && ranks[i] == 5 { ranks[i] = 0; i += 1 }
+            if i == n { break }
+            ranks[i] += 1
+        }
+    }
+    assert lists == 55987
+}
+
+test "longer lists too: in any order, and where only the last ones are out of place" {
+    assert prove.flaw(verify.check(seed: 5, trials: 6000) { mut t =>
+        let (n, ranks, late) = (t.pick(140), [0u64; 140], t.pick(8))
+        let most = [2u64, 9, 1000][t.pick(3)]
+        let near = t.pick(3) == 0
+        for i in 0..n { ranks[i] = if near && i + late < n { i } else { t.pick(most) } }
+        wrong(ranks[0..n]) == ""
+    }) == ""
+}
+
+@budget(max_heap_allocs: 0)
+fn sorted(mut v: Vec<u64>) { sort_short(mut v) }
+
+test "up to 64 entries need no memory" {
+    let v: Vec<u64> = []
+    for i in 0u64..64 { v.push(i * 37 % 64) }
+    sorted(mut v)
+    for i in 0u64..64 { assert v[i] == i }
+}

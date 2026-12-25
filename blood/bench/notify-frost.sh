@@ -20,7 +20,7 @@ $BG daemon > /dev/null 2>&1 & GP=$!
 for _ in $(seq 100); do $BG query > /dev/null 2>&1 && break; sleep .05; done
 wall 1 tomato-steelblue; $BAR daemon --font $FONT > /dev/null 2>&1 & AP=$!
 for _ in $(seq 100); do [ -s $XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.backdrop/index ] && break; sleep .05; done
-bus; daemon $P || exit 1; sleep .5
+bus; daemon $P || { kill $AP $GP; leave; exit 1; }; sleep .5
 # The bar has a clock: what it shows is left out.
 pic() { sleep ${WAIT:-.9}; kill -0 $D 2> /dev/null || echo "NOTHING RUNS at $1"; shot $XDG_RUNTIME_DIR/shot.png; magick $XDG_RUNTIME_DIR/shot.png -crop +0+$(perl -e "print int(60*$SC)") +repage $OUT/$1.png; "$P" msg stack > $OUT/$1.json 2>&1; }
 at() { "$P" msg stack | jq -r "$1|\"\(.[0]+.[2]/2|floor) \(.[1]+.[3]/2|floor)\""; }

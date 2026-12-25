@@ -11,7 +11,7 @@ priv fn covering_dialog(all: Map<WindowId, Window>, ws: Workspace, focused: Wind
     let k = s.keys.len()
     while k > 0 {
         k -= 1
-        let i = s.keys[k].2
+        let i = keyed_place(s.keys[k])
         if s.dialog[i] && covers(all, ws.floating[i], focused, full) { return .Some(i) }
     }
     .None

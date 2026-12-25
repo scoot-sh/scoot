@@ -8,6 +8,7 @@ priv fn said(line: str) -> str {
         .Version => "version"
         .Wrong(why) => why
         .Lock(o) => "${o.font}|${o.ready}|${o.output}"
+        .Check(o) => "check ${o.font}"
     }
 }
 
@@ -26,6 +27,8 @@ test "the command line reads as the Rust locker's does" {
         ("--fontx", "unknown argument `--fontx` (try --help)"), ("--ready\x01", "unknown argument `--ready\\u{1}` (try --help)"),
     ]
     for (line, want) in cases { if said(line) != want { std.r#test.fail_msg("${line}: ${said(line)}") } }
+    // Ours alone: whatever else the lock would be given is given to it too.
+    assert said("--check") == "check " && said("--font a.ttf --ready-fd 3 --check") == "check a.ttf" && said("--check --nonsense").starts_with("unknown") && said("--check=1").starts_with("unknown")
     let long = "é".repeat(64)
     assert said("--output ${long}") == "|-1|${long}"
     assert said("--output ${long}é") == "--output `${long}é` is not an output name"

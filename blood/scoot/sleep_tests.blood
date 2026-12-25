@@ -1,0 +1,193 @@
+/// Every order in which a machine, its bus, two lockers and the clock can meet.
+namespace scoot.sleep
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Locked { Open, Closing, Closed }
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Machine { Up, Falling { since: u64 }, Down }
+
+@derive(Eq, Hash)
+priv struct Bed {
+    s: Sleep
+    now: u64 = 0
+    lock: Locked = .Open
+    /// A locker has it, or it is shut and nobody does.
+    kept: bool = false
+    /// Ours was started, and has done nothing yet.
+    starting: bool = false
+    machine: Machine = .Up
+    bus: bool = false
+    /// logind owes an answer, and its delay is in our hands.
+    asked: bool = false
+    held: bool = false
+    /// We heard that this night falls, held the delay then, and wanted it.
+    knew: bool = false
+    delayed: bool = false
+    starts: u8 = 0
+    nights: u8 = 0
+    lapses: u8 = 0
+    wrong: str = ""
+}
+
+@derive(Copy, Show)
+priv enum Act { BusUp, BusDown, Yes, No, Falls, Sleeps, Wakes, Company(bool), OursLocks, OtherLocks, OursDies, KeeperDies, Drawn, Unlock, Want, Wait }
+
+priv struct Bedroom {}
+
+priv const MOST: u64 = 100
+
+priv fn Bed.seen(b: Bed) -> Seen { Seen { shut: !(b.lock is .Open), closed: b.lock is .Closed, alone: !(b.lock is .Open) && !b.kept } }
+
+/// Does all there is to do, as the server would.
+priv fn Bed.does(mut b: Bed) {
+    for i in 0..9 {
+        let falling = b.s.falls()
+        match b.s.next(b.seen(), b.now) {
+            .Nothing => return
+            .Ask => {
+                if !b.bus || b.held || b.asked { b.wrong = "asked for a second delay, or nobody" }
+                b.asked = true
+            }
+            .LetGo => {
+                if !b.held { b.wrong = "let go of nothing" }
+                if falling && b.knew && b.machine is .Falling { since } && b.now < since + MOST / 10 * 9 && !(b.lock is .Closed) { b.wrong = "let the machine sleep with the session to be seen" }
+                b.held = false
+            }
+            .Start => {
+                if b.lock != .Open && b.kept { b.wrong = "a second locker" }
+                b.starting = true
+                b.starts += 1
+            }
+            .Shut { late } => {
+                if !(b.lock is .Open) { b.wrong = "shut twice" }
+                if late && b.machine is .Falling { since } && b.now < since + MOST / 2 { b.wrong = "gave the locker no time" }
+                b.lock = .Closing
+                b.kept = false
+            }
+        }
+        if i == 8 { b.wrong = "never done" }
+    }
+}
+
+impl verify.Model<Bed, Act> for Bedroom {
+    fn init(_m: Bedroom, mut out: Vec<Bed>) { for wanted in [true, false] { out.push(Bed { s: Sleep { wanted, most: MOST } }) } }
+
+    fn actions(_m: Bedroom, _b: Bed, mut out: Vec<Act>) {
+        for a in [Act.BusUp, .BusDown, .Yes, .No, .Falls, .Sleeps, .Wakes, .Company(true), .Company(false), .OursLocks, .OtherLocks, .OursDies, .KeeperDies, .Drawn, .Unlock, .Want, .Wait] { out.push(a) }
+    }
+
+    fn step(_m: Bedroom, from: Bed, a: Act) -> Option<Bed> {
+        let b = from.clone()
+        match a {
+            .BusUp => { if b.bus { return .None }; b.bus = true; b.s.hear(.Ready, b.now) }
+            .BusDown => { if !b.bus || b.lapses == 2 { return .None }; b.lapses += 1; b.bus = false; b.asked = false; b.s.hear(.Lost, b.now) }
+            .Yes => { if !b.asked || !(b.machine is .Up) { return .None }; b.asked = false; b.held = true; b.s.hear(.Got, b.now) }
+            .No => { if !b.asked { return .None }; b.asked = false; b.s.hear(.Refused, b.now) }
+            .Falls => {
+                if !(b.machine is .Up) || b.nights == 2 { return .None }
+                b.nights += 1
+                b.machine = .Falling { since: b.now }
+                b.starts = 0
+                b.knew = b.bus && b.s.wanted
+                b.delayed = b.knew && b.held
+                if b.bus { b.s.hear(.Falls, b.now) }
+            }
+            // logind waits for whoever holds a delay, but not for ever.
+            .Sleeps => {
+                let .Falling { since } = b.machine else { return .None }
+                if b.held && b.now < since + MOST { return .None }
+                if b.delayed && b.lock is .Open { b.wrong = "asleep, and open" }
+                if b.delayed && b.now < since + MOST / 10 * 9 && !(b.lock is .Closed) { b.wrong = "asleep, and something is to be seen" }
+                b.machine = .Down
+            }
+            .Wakes => {
+                if b.machine is .Up { return .None }
+                b.machine = .Up
+                b.knew = false
+                b.delayed = false
+                if b.bus { b.s.hear(.Woke, b.now) }
+            }
+            .Company(some) => { if !b.bus || !b.s.falls() || b.starts > 0 { return .None }; b.s.hear(.Company(some), b.now) }
+            .OursLocks => { if !b.starting { return .None }; b.starting = false; if !b.kept { b.kept = true; if b.lock is .Open { b.lock = .Closing } } }
+            .OtherLocks => { if b.kept { return .None }; b.kept = true; if b.lock is .Open { b.lock = .Closing } }
+            .OursDies => { if !b.starting { return .None }; b.starting = false; if b.lock is .Open { b.s.hear(.Failed, b.now) } }
+            .KeeperDies => { if !b.kept { return .None }; b.kept = false }
+            .Drawn => { if !(b.lock is .Closing) { return .None }; b.lock = .Closed }
+            // Who has the password may; waking locks again.
+            .Unlock => { if !(b.lock is .Closed) || !b.kept { return .None }; b.lock = .Open; b.kept = false; b.delayed = false }
+            .Want => { if b.lapses == 2 { return .None }; b.lapses += 1; b.s.wanted = !b.s.wanted }
+            .Wait => {
+                let next = b.s.wakes()
+                if next is .None && b.machine is .Falling { since } && b.now < since + MOST { next = .Some(since + MOST) }
+                let .Some(at) = next else { return .None }
+                if at <= b.now { b.wrong = "wakes for nothing"; return .Some(b) }
+                b.now = at
+            }
+        }
+        b.does()
+        if a is .Wakes && b.bus && b.s.wanted && !b.kept && !b.starting { b.wrong = "awake, and nobody locks" }
+        // By day only what lasts counts.
+        if b.machine is .Up && !b.s.falls() { b.now = 0 }
+        .Some(b)
+    }
+
+    fn check(_m: Bedroom, b: Bed, mut broken: Vec<verify.FailureId>) {
+        let why = b.wrong.clone()
+        if b.starts > 2 { why = "locker after locker" }
+        if b.held && b.knew && b.machine is .Falling { since } && b.now >= since + MOST / 10 * 9 { why = "keeps the machine up" }
+        if !b.s.falls() {
+            if b.s.wakes() is .Some(_) { why = "does not rest" }
+            if b.held && !b.s.wanted { why = "holds what nobody wants" }
+            if b.machine is .Up && b.bus && b.s.wanted && !b.held && !b.asked && !b.s.refused && !(b.s.night is .Asleep) { why = "the next night is not waited for" }
+        }
+        if !why.is_empty() { broken.push(verify.FailureId.invariant(why, .Custom("sleep"))) }
+    }
+}
+
+impl verify.Named<Act> for Bedroom { fn action_name(_m: Bedroom, a: Act) -> str { "${a}" } }
+
+test "in any order, the machine sleeps only when nothing is to be seen, and is never kept up" {
+    assert prove.walked(prove.walk<Bedroom, Bed, Act>(Bedroom {})) == "42626 states"
+}
+
+const OPEN: Seen = Seen { shut: false, closed: false, alone: false }
+
+test "a locker that is slow or fails is not waited for" {
+    for fails in [false, true] {
+        let s = Sleep { wanted: true }
+        assert s.next(OPEN, 5) == .Nothing
+        s.hear(.Ready, 5)
+        assert s.next(OPEN, 5) == .Ask && s.next(OPEN, 5) == .Nothing
+        s.hear(.Got, 5)
+        assert s.next(OPEN, 5) == .Nothing && s.wakes() is .None
+        s.hear(.Falls, 10)
+        assert s.next(OPEN, 10) == .Nothing && s.wakes() == .Some(10 + ASKING_NS)
+        s.hear(.Company(false), 11)
+        assert s.next(OPEN, 11) == .Start && s.next(OPEN, 11) == .Nothing && s.wakes() == .Some(10 + 3_500_000_000)
+        let now: u64 = 12
+        if fails { s.hear(.Failed, 12) } else { now = 10 + 3_500_000_000 }
+        assert s.next(OPEN, now) == .Shut { late: !fails }
+        // Drawn dark, but on no screen yet; and a screen that never says so.
+        let shut = Seen { shut: true, closed: false, alone: true }
+        assert s.next(shut, now) == .Nothing && s.wakes() == .Some(10 + 4_500_000_000)
+        assert s.next(if fails { Seen { closed: true, ..shut } } else { shut }, if fails { now } else { 10 + 4_500_000_000 }) == .LetGo
+        assert s.wakes() is .None && s.next(shut, now) == .Nothing
+        s.hear(.Woke, 20)
+        assert s.next(shut, 20) == .Start && s.next(shut, 20) == .Ask && s.next(shut, 20) == .Nothing
+    }
+}
+
+test "whoever else locks has a moment to, and no second locker comes" {
+    let s = Sleep { wanted: true }
+    s.hear(.Ready, 0)
+    let _ = s.next(OPEN, 0)
+    s.hear(.Got, 0)
+    s.hear(.Falls, 100)
+    s.hear(.Company(true), 101)
+    assert s.next(OPEN, 100 + ASKING_NS) == .Nothing && s.wakes() == .Some(100 + COMPANY_NS)
+    assert s.next(Seen { shut: true, closed: false, alone: false }, 5_000) == .Nothing
+    assert s.next(Seen { shut: true, closed: true, alone: false }, 6_000) == .LetGo
+    s.hear(.Woke, 9_000)
+    assert s.next(Seen { shut: true, closed: true, alone: false }, 9_000) == .Ask
+}

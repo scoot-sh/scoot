@@ -1,0 +1,176 @@
+<<<< scootbar/region.blood
+while y + rows < r && cut(r, y + rows) == by
+====
+while y + rows < r && cut(r, y + rows) <= by + 1
+>>>>
+
+<<<< scootbar/region.blood
+(g.hi * o.width + o.device_width - 1) / o.device_width
+====
+(g.hi * o.width) / o.device_width
+>>>>
+
+<<<< scootbar/region.blood
+if look.form != .Span || look.shadow != .None || look.alpha < 255 { return }
+====
+if look.form != .Span || look.shadow != .None { return }
+>>>>
+
+<<<< scootbar/chrome.blood
+down: if bottom { 0 - down } else { down }
+====
+down
+>>>>
+
+<<<< scootbar/chrome.blood
+top: if bottom { up } else { std.num.min(up, margin[0]) }
+====
+top: up
+>>>>
+
+<<<< scootbar/chrome.blood
+.Chips => std.num.max(spacing, CHIP_GAP)
+====
+.Chips => spacing
+>>>>
+
+<<<< scootbar/layout.blood
+right - wide[1]), left)
+====
+right - wide[1]), 0)
+>>>>
+
+<<<< scootbar/layout.blood
+if was == item.section { plan.spacing } else { plan.apart }
+====
+plan.spacing
+>>>>
+
+<<<< scootbar/layout.blood
+marked = marked || item.marked
+====
+marked = item.marked
+>>>>
+
+<<<< scootbar/layout.blood
+for g in mut grounds { if g.hi > g.lo {
+====
+for g in mut grounds { if g.hi > g.lo + plan.width {
+>>>>
+
+<<<< scootbar/outputs.blood
+!all.any({ q => q.module == p.module })
+====
+true
+>>>>
+
+<<<< scootbar/outputs.blood
+for t in mut c.outputs.own { if t.stand.follow_gap { t.stand.margin = [gap; 4] } }
+====
+>>>>
+
+<<<< scootbar/outputs.blood
+if listed { own.places = .Some(places) }
+====
+if places.len() > 0 { own.places = .Some(places) }
+>>>>
+
+<<<< scootbar/clock.blood
+let there = home.at(seen)
+====
+let there = home.at(0)
+>>>>
+
+<<<< scootbar/painter.blood
+        scootkit.depth.clear(mut p.tile)
+
+====
+>>>>
+
+<<<< scootbar/painter.blood
+if at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
+====
+if at.place.lo < span.lo || at.place.hi > span.hi { continue }
+>>>>
+
+<<<< scootkit/tile.blood
+    while size - at >= 4 {
+        t.pixels.put_u32_le(at, pixel)
+        at += 4
+    }
+
+====
+>>>>
+
+<<<< scootkit/tile.blood
+std.num.max(g.width - g.radius, t.span.lo)
+====
+g.width - g.radius
+>>>>
+
+<<<< scootkit/depth.blood
+if u >= radius || v >= radius {
+====
+if u >= radius && v >= radius {
+>>>>
+
+<<<< scootkit/depth.blood
+if all > gone { t.blend(x, y, share(all - gone, alpha), color) }
+====
+t.blend(x, y, share(all, alpha), color)
+>>>>
+
+<<<< scootkit/depth.blood
+< 11.0 {
+====
+< 21.0 {
+>>>>
+
+<<<< scootkit/arc.blood
+    if short > 1.0 {
+====
+    if short > 9.0 {
+>>>>
+
+<<<< scootkit/arc.blood
+if s.large == s.clockwise {
+====
+if s.large != s.clockwise {
+>>>>
+
+<<<< scootkit/arc.blood
+s.turn.to_f64() * (std.f64.PI / 180.0)
+====
+s.turn.to_f64()
+>>>>
+
+<<<< scootkit/art.blood
+scan.blanks(d, i > 0)
+====
+scan.blanks(d, false)
+>>>>
+
+<<<< scootbar/png.blood
+|| w > most || h > most
+====
+|| w > most
+>>>>
+
+<<<< scootbar/png.blood
+if bytes.len() > MAX_FILE
+====
+if false
+>>>>
+
+<<<< scootbar/drawings.blood
+s.0 == n && s.1.width == side
+====
+s.0 == n
+>>>>
+
+<<<< scootbar/config_icons.blood
+.Microphone => c.microphone.art = art
+====
+.Microphone => c.volume.art = art
+>>>>
+

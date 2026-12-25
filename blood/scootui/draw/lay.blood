@@ -5,7 +5,7 @@ namespace scootui.draw.layer
 
 /// `alpha` of 255 of four pixels.
 @overflow(wrap)
-priv fn dimmed4(p: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
+fn dimmed4(p: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
     let (odd, eight, half, one) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0x80_0080), std.simd.u32x4.splat(0x1_0001))
     let rb = (p & odd) * alpha + half
     let ag = (p >> eight & odd) * alpha + half

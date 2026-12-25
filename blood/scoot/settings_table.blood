@@ -19,12 +19,12 @@ pub enum Key {
     CursorHide, PreferNoCsd, Scale, Backend, Card, Xwayland, XwaylandFractional, Animation, AnimationLength,
     AnimationEasing, ReduceTransparency, Toast, ToastDuration, ToastPosition, ToastScreenshot, ToastClipboard,
     ToastReload, ToastLook, ToastVolume, ToastBrightness, ToastMicrophone, ScrollStep, SwitcherScope,
-    SwitcherCommand, LockCommand, IdleTimeout, SwipeFingers, SwipeHorizontal, SwipeVertical, SwipeNatural,
+    SwitcherCommand, LockCommand, IdleTimeout, BeforeSleep, SwipeFingers, SwipeHorizontal, SwipeVertical, SwipeNatural,
     SwipeSensitivity, ClientGestures, VirtualInput, VirtualInputBinds, Autostart, FloatingAuto,
     FloatingModifier
 }
 
-pub const ROWS: [Row; 53] = [
+pub const ROWS: [Row; 54] = [
     Row {
         key: .Gap, name: "layout.gap", kind: .Whole { least: I32_MIN, most: I32_MAX, from: 0, to: 10_000 }, usual: "12",
         help: """
@@ -269,6 +269,14 @@ pub const ROWS: [Row; 53] = [
     },
     Row {
         key: .IdleTimeout, name: "lock.idle_timeout", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 0, to: 86_400, off: .UsualBelowZero }, usual: "0", mild: true
+    },
+    Row {
+        key: .BeforeSleep, name: "lock.before_sleep", kind: .Flag, usual: "true",
+        help: """
+        The machine sleeps only once the session is locked, if `command` is there.
+        logind waits for that up to its InhibitDelayMaxSec (5 s unless set); scoot
+        locks by itself when the locker needs longer. Only in a `--tty` session.
+        """
     },
     Row {
         key: .SwipeFingers, name: "gestures.swipe_fingers", kind: .Whole { least: I64_MIN, most: I64_MAX, from: 3, to: 4, off: .Usual }, usual: "3", tail: "3 or 4", mild: true,

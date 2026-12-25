@@ -5,6 +5,9 @@ pub extern service Sys {
     fn connect(fd: i32, @ptr address: [u8], n: u32) -> i32 fails { std.os.Errno } = "connect"
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
     fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
+    fn recvmsg(fd: i32, @ptr mut header: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
+    /// Called with a length of 0, for the address it returns.
+    fn address(@ptr dst: [u8], @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memmove"
     fn poll(@ptr mut fds: [u8], n: std.ffi.CNfds, timeout: i32) -> i32 fails { std.os.Errno } = "poll"
     fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
     fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
@@ -69,11 +72,61 @@ pub fn flush(fd: i32, mut c: dbus.Conn) needs { Sys } {
     }
 }
 
+/// Closes the descriptors that came and nobody took.
+pub fn sweep(mut c: dbus.Conn) needs { std.os.Libc } {
+    for fd in c.spent { close(fd) }
+    c.spent.clear()
+}
+
+/// Room for a few more than may wait; the kernel closes what does not fit, and
+/// says so.
+const CONTROL: u64 = 16 + 4 * (dbus.MAX_FILES + 2)
+
+/// Reads into `data` and takes the descriptors that come along.
+priv fn receive(fd: i32, mut c: dbus.Conn, room: dbus.Span) -> i64 needs { Sys } fails { std.os.Errno } {
+    let header: [u8; 56] = [0; 56]
+    let iov: [u8; 16] = [0; 16]
+    let control: Vec<u8> = Vec.zeroed_u8(CONTROL)
+    let none = std.ffi.CSize.from_u64(0)
+    std.bytes.store_u64_le_slice(mut iov, 0, Sys.address(c.input.view_range(room.from, room.to), c.input.view_range(room.from, room.to), none).raw())
+    std.bytes.store_u64_le_slice(mut iov, 8, room.len())
+    std.bytes.store_u64_le_slice(mut header, 16, Sys.address(iov, iov, none).raw())
+    std.bytes.store_u64_le_slice(mut header, 24, 1)
+    std.bytes.store_u64_le_slice(mut header, 32, Sys.address(control, control, none).raw())
+    std.bytes.store_u64_le_slice(mut header, 40, CONTROL)
+    // DONTWAIT and CMSG_CLOEXEC.
+    let got = Sys.recvmsg(fd, mut header, 0x40000040)?
+    c.passed(files_in(control.view_range(0, std.num.min(std.bytes.load_u64_le(header, 40), CONTROL))))
+    // CTRUNC
+    if std.bytes.load_u32_le(header, 48) & 8 != 0 { c.fail("the bus sent too many descriptors") }
+    got
+}
+
+/// The descriptors in what came beside the data.
+fn files_in(control: [u8]) -> Vec<i32> {
+    let all: Vec<i32> = []
+    let at: u64 = 0
+    while at + 16 <= control.len() {
+        let len = std.bytes.load_u64_le(control, at)
+        if len < 16 || len > control.len() - at { break }
+        // SOL_SOCKET and SCM_RIGHTS.
+        if std.bytes.load_u32_le(control, at + 8) == 1 && std.bytes.load_u32_le(control, at + 12) == 1 {
+            let i = at + 16
+            while i + 4 <= at + len {
+                all.push(std.bytes.load_u32_le(control, i).to_i32())
+                i += 4
+            }
+        }
+        at += (len + 7) / 8 * 8
+    }
+    all
+}
+
 /// Reads once: what is left has the next poll return at once.
 pub fn fill(fd: i32, mut c: dbus.Conn) needs { Sys } {
     let room = c.room()
     if room.len() == 0 || c.stage == .Dead { return }
-    let got: i64 = try { Sys.recv(fd, mut c.input.slice_mut(room.from, room.to), 0x40)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
+    let got: i64 = try { if c.takes_files { receive(fd, mut c, room)? } else { Sys.recv(fd, mut c.input.slice_mut(room.from, room.to), 0x40)? } } catch { std.os.Errno { code } => 0 - code.to_i64() }
     if got > 0 {
         c.arrived(got.to_u64())
     } else if got != 0 - std.os.EAGAIN.to_i64() && got != 0 - std.os.EINTR.to_i64() {

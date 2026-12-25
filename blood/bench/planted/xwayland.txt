@@ -1,0 +1,184 @@
+<<<< scoot/xwindow.blood
+k.x == x }) } }
+====
+k.x != 0 }) } }
+>>>>
+
+<<<< scoot/xwindow.blood
+            w.x.loose.retain { l => l.x != x }
+            part_pair(mut w, x)
+====
+            w.x.loose.retain { l => l.x != x }
+>>>>
+
+<<<< scoot/xwindow.blood
+    if redeem(mut w, x) { return true }
+====
+    if redeem(mut w, x) { return false }
+>>>>
+
+<<<< scoot/xwindow.blood
+a != 0 && a == b } else { false }
+====
+a != b } else { false }
+>>>>
+
+<<<< scoot/xwindow.blood
+t.pid == 0 || t.ended || descends(pid, t.pid)
+====
+true
+>>>>
+
+<<<< scoot/xwindow.blood
+now <= first.at + GRACE
+====
+true
+>>>>
+
+<<<< scoot/xwindow.blood
+        .Activate(x) => if !w.guard.is_shut() && w
+====
+        .Activate(x) => if w
+>>>>
+
+<<<< scoot/xwindow.blood
+        w.x.turns += 1
+====
+>>>>
+
+<<<< scoot/xwindow.blood
+        w.clients[c].surfaces[s].serial = next
+        match_pair(mut w, next)
+====
+        w.clients[c].surfaces[s].serial = next
+>>>>
+
+<<<< scoot/xwindow.blood
+            if w.x.pairs.find_index({ p => p.x == x }) is .Some(i) { match_pair(mut w, w.x.pairs[i].serial) }
+====
+>>>>
+
+<<<< scoot/xwindow.blood
+w: std.num.clamp(wide * k, 1, X_FAR)
+====
+w: std.num.clamp(wide, 1, X_FAR)
+>>>>
+
+<<<< scoot/xwindow.blood
+    while i > 0 { i -= 1; if w.windows[i].x != 0 { close_window(mut w, i) } }
+====
+    while i > 1 { i -= 1; if w.windows[i].x != 0 { close_window(mut w, i) } }
+>>>>
+
+<<<< scoot/xwindow.blood
+    w.x_picks_go()
+
+====
+
+
+>>>>
+
+<<<< scoot/xwindow.blood
+    w.windows[i].owed = true
+====
+>>>>
+
+<<<< scoot/xwindow.blood
+            if l.at.both(w.lies(o)).is_empty() { continue }
+
+====
+>>>>
+
+<<<< scoot/xpick.blood
+    if d.offer == NONE { w.x_drag_ends(); return }
+    w.drop_drag()
+====
+    w.x_drag_ends()
+>>>>
+
+<<<< scoot/xpick.blood
+else if w.seat.buttons.is_empty() { "no button is held" }
+====
+>>>>
+
+<<<< scoot/xpick.blood
+!w.x.wm.same_client(w.x.pressed, owner) { "the press
+====
+false { "the press
+>>>>
+
+<<<< scoot/xpick.blood
+    if w.x.welcome == 0 || !w.has_source(d.from) {
+====
+    if !w.has_source(d.from) {
+>>>>
+
+<<<< scoot/xpick.blood
+    if !good { w.cancel(p); return }
+
+====
+
+
+>>>>
+
+<<<< scoot/xpick.blood
+    for p in w.x.pastes { w.closing.push(p.fd) }
+
+====
+>>>>
+
+<<<< scoot/xscale.blood
+n * new / old
+====
+n
+>>>>
+
+<<<< scoot/xlife.blood
+if l.failures >= FAILURES { .Shut }
+====
+if l.failures > FAILURES { .Shut }
+>>>>
+
+<<<< scoot/xlife.blood
+.Starting { since } | .Greeting { since } => .Some(since + PATIENCE)
+====
+.Starting { since } => .Some(since + PATIENCE)
+>>>>
+
+<<<< scoot/xlife.blood
+(.Asleep, .Knock)
+====
+(.Asleep | .Up { .. }, .Knock)
+>>>>
+
+<<<< scoot/xserver.blood
+        if there { return false }
+
+====
+>>>>
+
+<<<< scoot/xserver.blood
+    while i > 0 && stat[i - 1] != ')' { i -= 1 }
+====
+    while i > 0 && stat[i - 1] != '(' { i -= 1 }
+>>>>
+
+<<<< scoot/xserver.blood
+    for fd in s.xserver.doors { if fd >= 0 { scoot.sys.close(fd) } }
+    s.xserver.doors
+====
+    s.xserver.doors
+>>>>
+
+<<<< scoot/stack.blood
+if w.windows[i].x != 0 { w.trim_x(i); w.measure_x(i); continue }
+====
+if w.windows[i].x != 0 { w.trim_x(i); continue }
+>>>>
+
+<<<< scoot/xwindow.blood
+ || !w.x.wm.same_client(w.x.pressed, w.windows[i].x) { return }
+====
+ { return }
+>>>>
+

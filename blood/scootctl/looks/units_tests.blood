@@ -1,0 +1,112 @@
+/// The units on disk, with a systemd that writes down what it is told.
+namespace looks
+
+/// Its answer to `show` is `/state`; with a file `/away` nobody answers.
+priv layer Systemd: Helpers needs { std.sys.Fs } {
+    fn find(name: str) -> Option<str> { .None }
+    fn on_path(name: str) -> Option<str> { .None }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> {
+        if is_there("/away") { return .Ok(Ran { ok: false, end: "exit status: 1", err: " no bus\n" }) }
+        if args[1] != "show" && args[1] != "show-environment" { put_text("/told", "${text_of("/told")}${std.text.join(args[1..].to_vec(), " ")}; ") }
+        .Ok(Ran { ok: true, out: text_of("/state") })
+    }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { .Err(Unrun.Endless) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn leave(program: str, args: Vec<str>) -> Option<str> { .None }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Vec<u64> { [] }
+}
+
+/// What systemd was told since it was last asked for.
+priv fn orders() -> str needs { std.sys.Fs } {
+    let all = text_of("/told")
+    put_text("/told", "")
+    all
+}
+
+/// What was written and what went, or why nothing was.
+priv fn installed(p: Plan) -> str needs { std.sys.Fs, Helpers } {
+    try {
+        let w = install_units("/u", p)?
+        "${std.text.join(w.wrote, " ")}-${w.gone ?? ""}"
+    } catch { scootctl.Failed { why } => why }
+}
+
+priv fn hours_and_desktop() -> (Plan, Plan) {
+    let all = plans()
+    let (a, b) = (all[0].clone(), all[8].clone())
+    a.exe = "/s"
+    b.exe = "/s"
+    b.watch = "/w"
+    (a, b)
+}
+
+test "units are written when they differ, and the other trigger goes" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, Systemd } {
+        let (hours, desktop) = hours_and_desktop()
+        assert installed(hours) == "${SERVICE} ${TIMER}-"
+        assert orders() == "daemon-reload; enable --now ${TIMER}; restart ${TIMER}; "
+        assert look_at("/u/${SERVICE}")? is .Ours { text } && text == hours.service()?
+        // The same again changes nothing, and is enabled again.
+        assert installed(hours) == "-" && orders() == "enable --now ${TIMER}; "
+        assert installed(desktop) == "${SERVICE} ${PATH}-${TIMER}"
+        assert orders() == "disable --now ${TIMER}; daemon-reload; enable --now ${PATH}; restart ${PATH}; "
+        assert look_at("/u/${TIMER}")? is .Absent && look_at("/u/${PATH}")? is .Ours { .. }
+    }
+}
+
+test "a unit of somebody else's is not touched, nor is anything beside it" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, Systemd } {
+        let (hours, _) = hours_and_desktop()
+        std.sys.Fs.make_dir_all("/u")?
+        put_text("/u/${TIMER}", "[Timer]\n")
+        assert installed(hours).starts_with("/u/${TIMER} exists and was not written by ") && look_at("/u/${SERVICE}")? is .Absent && orders() == ""
+        // A link is somebody else's, whatever it leads to.
+        put_text("/mine", hours.trigger()?)
+        std.sys.Fs.remove("/u/${TIMER}")?
+        std.sys.Fs.symlink("/mine", "/u/${TIMER}")?
+        assert look_at("/mine")? is .Ours { .. } && look_at("/u/${TIMER}")? is .Foreign && installed(hours).starts_with("/u/${TIMER} exists")
+        put_text("/away", "")
+        assert installed(hours).starts_with("no systemd user manager answers (`systemctl --user show-environment` failed (exit status: 1): no bus): ")
+    }
+}
+
+test "the next change is set once, set anew when it moves, and taken away" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, Systemd } {
+        let .Some(here) = scoot_look.Place.parse("0", "0") else { assert false; return }
+        let .Some(pole) = scoot_look.Place.parse("-90", "0") else { assert false; return }
+        let noon: i64 = 1_750_000_000
+        let set = "daemon-reload; restart ${NEXT}; "
+        let .Some(first) = arm("/r", here, noon)? else { assert false; return }
+        assert first.at > noon && first.at < noon + 86_400 && orders() == set
+        put_text("/state", "ActiveState=active\nUnitFileState=x\nNextElapseUSecRealtime=soon\n")
+        let s = stand_of(NEXT)?
+        assert s.active == "active" && s.enabled == "x" && s.next == "soon"
+        assert arm("/r", here, noon)? is .Some(_) && orders() == ""
+        // It is there and does not run: it is started again.
+        put_text("/state", "ActiveState=inactive\n")
+        assert arm("/r", here, noon)? is .Some(_) && orders() == set
+        put_text("/state", "ActiveState=active\n")
+        assert arm("/r", here, first.at)? is .Some(second) && second.day != first.day && orders() == set
+        // No sun rises there for months.
+        assert arm("/r", pole, noon)? is .None && orders() == "stop ${NEXT}; daemon-reload; " && look_at("/r/${NEXT}")? is .Absent
+        assert !retire("/r")? && orders() == ""
+        // With nobody to tell, the file goes all the same.
+        assert arm("/r", here, noon)? is .Some(_)
+        put_text("/away", "")
+        assert retire("/r")? && look_at("/r/${NEXT}")? is .Absent
+    }
+}
+
+test "a plan is told by its trigger" {
+    let say: Vec<str> = []
+    for i in [0u64, 4, 6, 8] {
+        let o = Object {}
+        plans()[i].tell(mut o)
+        say.push(o.json())
+    }
+    assert say[0] == "{\"dark\":\"moonrise\",\"dark_from\":\"19:30\",\"light\":\"dawn\",\"light_from\":\"07:00\",\"trigger\":\"schedule\"}"
+    assert say[1] == "{\"dark\":\"moonrise\",\"latitude\":51.5074,\"light\":\"dawn\",\"longitude\":-0.1278,\"trigger\":\"sun\"}"
+    assert say[2].contains("\"latitude\":0.0,") && say[2].contains("\"longitude\":0.0,")
+    assert say[3] == "{\"dark\":\"moonrise\",\"light\":\"dawn\",\"trigger\":\"portal\",\"watch\":null}"
+}

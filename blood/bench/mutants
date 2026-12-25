@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""mutants PACKAGE...: makes small bugs for a package, in the form that plants reads:
+
+    mutants scoot-core scoot-ipc > /tmp/m.txt; plants --own /tmp/m.txt
+
+  --per N    so many for each 1,000 lines (20)
+  --seed N   others (1)
+  --bare     only say which functions no bug of planted/ lies in
+
+A comparison is turned or off by one, an "and" becomes an "or", a "not" goes, a
+constant changes, a line that does something is left out, a way out is closed. Functions
+in which nothing is planted come first, longer ones more often. One that lives is either
+work for a test or changes nothing that can be seen: only a reader can tell."""
+import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
+import argparse, bisect, glob, importlib.machinery, importlib.util, os, random, re
+
+HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE); sys.dont_write_bytecode = True
+load = importlib.machinery.SourceFileLoader("plants", HERE + "/plants"); plants = importlib.util.module_from_spec(importlib.util.spec_from_loader("plants", load)); load.exec_module(plants)
+SWAPS = [(" < ", " <= "), (" <= ", " < "), (" > ", " >= "), (" >= ", " > "), (" == ", " != "), (" != ", " == "), (" && ", " || "), (" || ", " && "), ("if !", "if "), ("while !", "while "),
+         (" + 1", ""), (" - 1", ""), (" + ", " - "), (" - ", " + "), ("num.min(", "num.max("), ("num.max(", "num.min("), ("true", "false"), ("false", "true"), ("..", "..1 + ")]
+WORDY = re.compile(r"^(let|return|if|else|for|while|match|loop|fail|break|continue|assert|defer|provide|use|pub|priv|fn|struct|enum|const|case)\b|^[}\])@]|=>|[{(\[,]$")
+
+
+def bare(text):
+    """The same with spaces for what is in comments, strings and tests."""
+    out = list(text); i = 0
+    def quoted(i):
+        """Where the string ends that begins at i; what it is put together from has strings too."""
+        i += 1
+        while i < len(text) and text[i] != '"':
+            if text.startswith("${", i):
+                deep = 1; i += 2
+                while deep and i < len(text):
+                    if text[i] == '"': i = quoted(i); continue
+                    deep += {"{": 1, "}": -1}.get(text[i], 0); i += 1
+            else: i += 2 if text[i] == "\\" else 1
+        return i + 1
+    def blank(a, b):
+        for k in range(a, min(b, len(out))):
+            if out[k] != "\n": out[k] = "\0"
+    while i < len(text):
+        if text.startswith("//", i): j = text.find("\n", i); j = len(text) if j < 0 else j; blank(i, j); i = j
+        elif text[i] == '"':
+            j = quoted(i); blank(i, j); i = j
+        elif text[i] == "'" and (m := re.match(r"'(\\.[^']*|[^'\\])'", text[i:])): blank(i, i + m.end()); i += m.end()
+        else: i += 1
+    s = "".join(out)
+    for m in re.finditer(r"^(test|extern|@\w+.*\nextern|const \w+: \[|pub const \w+: \[)", s, re.M):
+        end = re.compile(r"^[}\]]", re.M).search(s, m.end()); line = s.find("\n", m.end())
+        blank(m.start(), line if "{" not in s[m.start():line] and "[" != s[line - 1] and not s[line - 1] in "{[" else end.end() if end else len(s))
+    return "".join(out)
+
+
+def functions(s):
+    """(start, end, name) of each function."""
+    out = []
+    for m in re.finditer(r"^(?:pub |priv )?fn ([\w.]+)[^\n]*\n?", s, re.M):
+        line = s[m.start():m.end()].rstrip()
+        if line.endswith("}") and line.count("{") == line.count("}"): end = m.end()
+        else: e = re.compile(r"^}", re.M).search(s, m.end()); end = e.end() if e else len(s)
+        out.append((m.start(), end, m[1]))
+    return out
+
+
+def ways(s, a, b):
+    """Every small change between two places of it: (from, to, what is there instead)."""
+    body = s.find("{", a)
+    head = re.compile(r"\{[^{}]*\}\s*(?=fails|from|\{)").match(s, body) if body >= 0 else None
+    while head: body = s.find("{", head.end()); head = re.compile(r"\{[^{}]*\}\s*(?=fails|from|\{)").match(s, body)
+    if body < 0: return []
+    out = []
+    for old, new in SWAPS:
+        for m in re.finditer(re.escape(old) if not old.isalpha() else r"\b" + old + r"\b", s[body:b]):
+            at = body + m.start()
+            line = s[s.rfind("\n", 0, at) + 1:s.find("\n", at)]
+            if old == ".." and (not re.match(r"\.\.[a-z(]", s[at:]) or s[at - 1] in " {"): continue
+            # What an "is" has named is not there after an "or".
+            if old == " && " and re.search(r" is \.\w+[({]", line): continue
+            out.append((at, at + len(old), new))
+    for m in re.finditer(r"(?<![\w.])(\d[\d_]*)(?![\w.]|\]>)", s[body:b]):
+        n = int(m[1].replace("_", "")); out.append((body + m.start(1), body + m.end(1), str(n + 1)))
+    at = body; gives = "->" in s[a:body]; last = s.rfind("\n", 0, s.rfind("\n}", 0, b)) + 1 if gives else -1
+    for line in s[body:b].split("\n"):
+        t = line.strip()
+        if at > body and at != last and t and "\0" not in t[:1] and line.count("{") == line.count("}") and line.count("(") == line.count(")"):
+            if re.match(r"if .*\{ (return|continue|break|fail)\b.*\}$", t): out += [(at, at + len(line) + 1, "")] * 2
+            elif not WORDY.search(t) and re.search(r" [-+*|&]?= |\)$|\)\?$", t): out += [(at, at + len(line) + 1, "")] * 2
+        at += len(line) + 1
+    return out
+
+
+def entry(text, path, a, b, new, name):
+    old_a, old_b = a, b
+    # Whole lines, and more of them, until it is there once.
+    a = text.rfind("\n", 0, a) + 1; b = text.find("\n", b if text[b - 1] != "\n" else b - 1); b = len(text) if b < 0 else b
+    while text.count(text[a:b]) > 1 and a > 0: a = text.rfind("\n", 0, a - 1) + 1
+    fresh = text[a:old_a] + new + text[old_b:max(b, old_b)]
+    return "<<<< %s  # %s\n%s\n====\n%s>>>>\n" % (path, name, text[a:max(b, old_b)].removesuffix("\n"), fresh.removesuffix("\n") + "\n" if fresh.strip("\n") else "")
+
+
+def main():
+    a = argparse.ArgumentParser(usage=__doc__); a.add_argument("packages", nargs="+"); a.add_argument("--per", type=float, default=20); a.add_argument("--seed", type=int, default=1); a.add_argument("--bare", action="store_true")
+    a = a.parse_args(); known = [p for f in glob.glob(HERE + "/planted/*.txt") for p in plants.read(f)]
+    for package in a.packages:
+        dice = random.Random(f"{a.seed} {package}"); todo = []; lines = 0
+        for file in sorted(glob.glob(f"{TOP}/{package}/**/*.blood", recursive=True)):
+            path = os.path.relpath(file, TOP)  # What only tests use is left out too.
+            if re.search(r"_tests\.blood$|/package\.blood$|/fixtures/|/protocol/|scoot-core/(step|replay)\.blood|/toy\.blood", path): continue
+            text = open(file).read(); s = bare(text); lines += text.count("\n")
+            there = [text.find(p.old) for p in known if p.path == path]
+            for x, y, name in functions(s):
+                if s[x] == "\0": continue
+                all = ways(s, x, y)
+                if all: todo.append((any(x <= t < y for t in there), path, text, all, name, x))
+        free = [t for t in todo if not t[0]]
+        if a.bare:
+            print(f"{package}: nothing planted in {len(free)} of {len(todo)} functions with something to break")
+            for t in free: print(f"  {t[1]}:{t[2].count(chr(10), 0, t[5]) + 1} {t[4]}")
+            continue
+        want = round(lines * a.per / 1000); seen = set()
+        pick = lambda some, n: sorted(some, key=lambda t: dice.random() ** (1 / len(t[3])), reverse=True)[:n]
+        chosen = pick(free, want)
+        while len(chosen) < want and todo: chosen += [dice.choices(todo, [len(t[3]) for t in todo])[0]]
+        print(f"# {package}: {want} for {lines} lines; nothing was planted in {len(free)} of {len(todo)} functions\n")
+        for _, path, text, all, name, _ in sorted(chosen, key=lambda t: (t[1], t[5])):
+            for _ in range(20):
+                x, y, new = dice.choice(all)
+                if (path, x, new) not in seen: seen.add((path, x, new)); print(entry(text, path, x, y, new, name)); break
+
+
+if __name__ == "__main__": main()

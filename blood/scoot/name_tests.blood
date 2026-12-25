@@ -1,0 +1,78 @@
+namespace scoot.name
+
+priv fn shut(n: Name) needs { std.os.Libc } {
+    n.hide()
+    std.os.close_quiet(std.os.from_raw(n.listener))
+    n.leave()
+}
+
+test "the first free name is taken, and is free again" {
+    provide { std.sys.Host, std.os.Libc } {
+        let d = "/tmp/scoot-name-${std.sys.Clock.wall().ns}"
+        std.sys.Fs.create_dir(d)?
+        let one = take(d, "")?
+        let two = take(d, "")?
+        assert one.word == "wayland-1" && two.word == "wayland-2"
+        // Not the host's own, however it is written.
+        shut(one)
+        for host in ["wayland-1", "${d}/wayland-1"] { let three = take(d, host)?; assert three.word == "wayland-3"; shut(three) }
+        // One that a crash left behind is taken, one where somebody listens is not.
+        let left = std.os.into_raw(std.os.unix_listen("${d}/wayland-1", 1)?)
+        let other = take(d, "")?
+        assert other.word == "wayland-3"
+        shut(other)
+        std.os.close_quiet(std.os.from_raw(left))
+        let again = take(d, "")?
+        assert again.word == "wayland-1"
+        shut(again)
+        shut(two)
+        assert std.sys.Fs.list(d)?.len() == 0
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+
+test "a name that was looked at is free, whoever has a copy of its lock" {
+    provide { std.sys.Host, std.os.Libc } {
+        let d = "/tmp/scoot-copy-${std.sys.Clock.wall().ns}"
+        std.sys.Fs.create_dir(d)?
+        let path = "${d}/wayland-1.lock"
+        let lock = hold(path, |p| locked(p))?
+        // As a program has that was started and does not run yet. F_DUPFD.
+        let copy = std.os.Libc.fcntl(lock, 0, 0)?
+        assert hold(path, |p| locked(p))? == -1
+        let_go(lock)
+        let next = hold(path, |p| locked(p))?
+        assert next >= 0
+        // Its owner removes it: it is no longer the lock of this name.
+        assert is_at(next, path)
+        std.os.unlink(path)?
+        assert !is_at(next, path)
+        let new = hold(path, |p| locked(p))?
+        assert new >= 0 && is_at(new, path) && !is_at(next, path)
+        for fd in [next, new] { let_go(fd) }
+        std.os.close_quiet(std.os.from_raw(copy))
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+
+test "two never hold one name, whenever its owner leaves" {
+    provide { std.sys.Host, std.os.Libc } {
+        let d = "/tmp/scoot-gone-${std.sys.Clock.wall().ns}"
+        std.sys.Fs.create_dir(d)?
+        let path = "${d}/wayland-1.lock"
+        // Twice the owner leaves after this one opened the file and before it
+        // has the lock.
+        std.sys.Fs.write("${d}/leaves", b"")?
+        std.sys.Fs.write("${d}/leaves again", b"")?
+        let lock = hold(path, |p| {
+            let fd = locked(p)
+            if (try std.os.unlink("${d}/leaves")) is .Ok(_) || (try std.os.unlink("${d}/leaves again")) is .Ok(_) { std.os.unlink_quiet(p) }
+            fd
+        })?
+        assert lock >= 0 && is_at(lock, path)
+        // The next one finds it held.
+        assert hold(path, |p| locked(p))? == -1
+        let_go(lock)
+        std.sys.Fs.remove_tree(d)?
+    }
+}

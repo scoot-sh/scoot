@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Whether scripts/blood-test fails when it should: once it ended with 0 where the
+# code did not compile and no test ran. A workspace of three small packages, the
+# real `blood`, which must be on PATH. About ten seconds.
+set -euo pipefail
+script=$(cd "$(dirname "$0")" && pwd)/blood-test
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
+cp "$script" "$dir/scripts/"
+cd "$dir/blood"
+export BLOOD_DB=$dir/stores
+echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
+for p in scoot scootbar new empty; do echo "Package { name: \"$p\" }" >$p/package.blood; done
+printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
+printf 'namespace scoot\n\ntest "in no tests file" { assert 3u64 == 3 }\n' >scoot/lone.blood
+printf 'namespace scoot\n\ntest "early" { assert two() + 1 == 3 }\n' >scoot/a_tests.blood
+printf 'namespace scoot\n\ntest "late" { assert two() + 2 == 4 }\n' >scoot/z_tests.blood
+printf 'namespace bar\n\ntest "bar" { assert 1u64 + 1 == 2 }\n' >scootbar/bar_tests.blood
+printf 'namespace new\n\ntest "a package no group names" { assert 2u64 + 2 == 4 }\n' >new/new_tests.blood
+printf 'namespace empty\n\npub fn one() -> u64 { 1 }\n' >empty/empty.blood
+
+bad=0
+# try WHAT WANTED_STATUS WANTED_TESTS [OPTION...]
+try() {
+    local what=$1 status=$2 tests=$3 got=0 passed
+    shift 3
+    ../scripts/blood-test "$@" >"$dir/out" 2>&1 || got=$?
+    [ $got -eq 0 ] || got=1
+    passed=$(awk -F'passed=' '/^[a-z0-9-]+, [0-9]+ s: / && NF > 1 {s += $2} END {print s + 0}' "$dir/out")
+    if [ "$got $passed" = "$status $tests" ]; then echo "ok: $what"; else
+        bad=1
+        echo "FAILED: $what: status $got with $passed passed, not $status with $tests"
+        cat "$dir/out"
+    fi
+}
+try "every test runs, wherever it stands" 0 5
+try "with an option too" 0 5 --timeout 60
+try "one name" 0 1 -k late
+try "a name that no test has" 1 0 -k nobody
+cp scoot/a_tests.blood "$dir/keep"
+echo 'test "wrong" { assert two() == 3 }' >>scoot/a_tests.blood
+try "a test that fails" 1 5 --timeout 60
+try "a test that fails, by its name" 1 0 -k wrong
+cp "$dir/keep" scoot/a_tests.blood
+echo 'fn broken() -> u64 { nobody() }' >>scoot/number.blood
+try "code that does not compile" 1 0
+try "code that does not compile, with an option" 1 0 --timeout 60
+try "code that does not compile, with a name" 1 0 -k late
+rm scoot/*.blood scootbar/*_tests.blood new/*_tests.blood
+echo 'Package { name: "scoot" }' >scoot/package.blood
+try "no test at all" 1 0
+exit $bad

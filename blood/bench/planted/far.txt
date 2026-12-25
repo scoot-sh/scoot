@@ -1,0 +1,198 @@
+<<<< scoot/grip.blood
+let news = !g.is_held(what)
+====
+let news = true
+>>>>
+
+<<<< scoot/grip.blood
+if g.held_by(by, at) is .Some(_) { return false }
+====
+if false { return false }
+>>>>
+
+<<<< scoot/grip.blood
+if g.is_held(what) { .None } else { .Some(what) }
+====
+.Some(what)
+>>>>
+
+<<<< scoot/grip.blood
+let all = by is .Hand && what is .Button(_)
+====
+let all = false
+>>>>
+
+<<<< scoot/grip.blood
+let all = by is .Hand && what is .Button(_)
+====
+let all = by is .Hand
+>>>>
+
+<<<< scoot/far.blood
+if w.guard.is_shut() { return }
+    let .Pointer
+====
+let .Pointer
+>>>>
+
+<<<< scoot/far.blood
+.Key { key, state, .. } => if !w.guard.is_shut() {
+====
+.Key { key, state, .. } => if true {
+>>>>
+
+<<<< scoot/far.blood
+.Keymap { format, fd, size } => w.did(c, i, .Keymap { format, fd: scoot.wire.number(fd), size })
+====
+.Keymap { format, fd, size } => if w.guard.is_shut() { w.closing.push(scoot.wire.number(fd)) } else { w.did(c, i, .Keymap { format, fd: scoot.wire.number(fd), size }) }
+>>>>
+
+<<<< scoot/far.blood
+if axis > 1 { w.fail(
+====
+if axis > 2 { w.fail(
+>>>>
+
+<<<< scoot/far.blood
+if axis_source > scoot.wl_pointer.AXIS_SOURCE_WHEEL_TILT
+====
+if axis_source > 4
+>>>>
+
+<<<< scoot/far.blood
+std.num.max(all.1 - 1, all.0).to_f64())
+====
+all.1.to_f64())
+>>>>
+
+<<<< scoot/far.blood
+std.num.min(x, extent).to_f64()
+====
+x.to_f64()
+>>>>
+
+<<<< scoot/far.blood
+if w.clients[c].fars.len() >= MAX_FARS
+====
+if w.clients[c].fars.len() > MAX_FARS
+>>>>
+
+<<<< scoot/far.blood
+w.last_far += 1
+====
+w.last_far = w.clients[c].fars.len()
+>>>>
+
+<<<< scoot/far.blood
+FAR_POINTERS | FAR_KEYBOARDS => w.offers_far
+====
+FAR_POINTERS | FAR_KEYBOARDS => true
+>>>>
+
+<<<< scoot/far.blood
+down: state == 1 }) }
+        .Modifiers
+====
+down: state != 0 }) }
+        .Modifiers
+>>>>
+
+<<<< scoot/state.blood
+    w.part_fars(c)
+
+====
+ 
+>>>>
+
+<<<< scoot/chart.blood
+if !scoot.sys.read_at(fd, mut text, 0) { return .None }
+====
+let _ = scoot.sys.read_at(fd, mut text, 0)
+>>>>
+
+<<<< scoot/chart.blood
+parts_named(text) > MOST_PARTS
+====
+false
+>>>>
+
+<<<< scoot/chart.blood
+if key > std.u32.MAX - 8 { 0 } else { Xkb.symbol(c.state, key + 8) }
+====
+Xkb.symbol(c.state, key.wrapping_add(8))
+>>>>
+
+<<<< scoot/sheet.blood
+ && !s.keys.contains(found[i])
+====
+>>>>
+
+<<<< scoot/chart.blood
+size.to_u64() > MOST_TEXT
+====
+false
+>>>>
+
+<<<< scoot/sys.blood
+if !plain { return false }
+====
+if false { return false }
+>>>>
+
+<<<< scoot/remote.blood
+!(by is .Device(_)) || s.remote.binds
+====
+true
+>>>>
+
+<<<< scoot/remote.blood
+if s.may_bind(by) && !lost {
+====
+if s.may_bind(by) {
+>>>>
+
+<<<< scoot/remote.blood
+                s.unhand(by)
+
+====
+ 
+>>>>
+
+<<<< scoot/remote.blood
+                scoot.sys.close(fd)
+
+====
+ 
+>>>>
+
+<<<< scoot/remote.blood
+if !down && s.hands.grips.held_by(by, .Key(at)) is .Some(_) { s.lift(by, at, false); return }
+    
+====
+ 
+>>>>
+
+<<<< scoot/remote.blood
+if !down && s.world.passed(millis(std.perf.now_ns()), d.device, at) { return }
+====
+ 
+>>>>
+
+<<<< scoot/hands.blood
+let lasts = !(by is .Device(_))
+====
+let lasts = true
+>>>>
+
+<<<< scoot/server.blood
+if s.world.is_locking(c, object, head & 0xffff) { s.unhand_devices() }
+====
+ 
+>>>>
+
+<<<< scoot/pass.blood
+p.key == key || p.device
+====
+p.device
+>>>>
+

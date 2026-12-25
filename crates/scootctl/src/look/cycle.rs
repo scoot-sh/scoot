@@ -4,20 +4,21 @@
 //! home-manager, system, shipped), wrapping at either end. A timed preview
 //! applies a look and reverts it after a delay: the revert records the
 //! generation it reverts from and does nothing when a later apply moved it,
-//! so a preview never undoes a newer choice.
+//! so a preview never undoes a newer choice. One hold of the state lock
+//! covers the revert from that check to the preview file's removal.
 //!
 //! The revert survives the CLI dying: the previewing apply spawns a
 //! detached child (its own session, stdio to null) that sleeps out the
-//! delay and reverts through the same [`apply_with`] transaction under the
+//! delay and reverts through the same transaction an apply runs, under the
 //! same lock. No resident daemon, no watcher, no work between swaps.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use scoot_look::grammar::is_name;
-use scoot_look::state::{self, PREVIEW_FILE};
+use scoot_look::state::{self, PREVIEW_FILE, StateLock};
 
-use super::apply::{ApplyOptions, PREVIEW_SUPERSEDED, apply_with};
+use super::apply::{ApplyOptions, apply_locked, live_render_targets};
 use super::reload::{BarReload, CompositorReload};
 use super::sync::{read_nix_claims, read_stylix_targets};
 use scoot_look::catalog::Catalog;
@@ -324,10 +325,11 @@ pub enum RevertOutcome {
 /// `from_generation`. Anything else (a later apply moved it, `--keep`
 /// cleared it, no file) reverts nothing.
 ///
-/// Never holds the state lock across the revert itself: [`apply_with`]
-/// takes it, so holding one here would deadlock the reverter against
-/// itself. The preview file is removed only when it still carries this
-/// preview's generation, so a newer preview's file is never cleared.
+/// One hold of the state lock covers the checks, the swap and the preview
+/// file's removal, so a newer apply (and the preview it arms) or a `--keep`
+/// runs wholly before the revert or wholly after it. The swap is therefore
+/// the locked half of the transaction ([`apply_locked`], [`unapply`]):
+/// taking the lock again under this hold would only time out.
 #[allow(clippy::too_many_arguments)]
 pub fn revert_if_current(
     from_generation: u64,
@@ -347,62 +349,42 @@ pub fn revert_if_current(
     // racing a deleted state.)
     std::fs::create_dir_all(state_dir)
         .map_err(|error| format!("cannot use state dir {}: {error}", state_dir.display()))?;
-    {
-        let _lock = state::acquire_lock(state_dir, lock_wait)
-            .map_err(|error| format!("cannot lock the state dir: {error}"))?;
-        match read_preview(state_dir) {
-            PreviewRead::Missing => return Ok(RevertOutcome::NothingPending),
-            PreviewRead::Corrupt(reason) => {
-                clear_preview(state_dir);
-                return Err(format!(
-                    "the pending preview is corrupt ({reason}): dropped"
-                ));
-            }
-            PreviewRead::Present(preview) if preview.from_generation != from_generation => {
-                // A newer preview replaced this one's file: its own
-                // reverter owns that file now.
-                return Ok(RevertOutcome::Superseded);
-            }
-            PreviewRead::Present(_) => {}
-        }
-        match state::read_record(state_dir) {
-            state::RecordRead::Present(record) if record.generation != from_generation => {
-                clear_preview(state_dir);
-                return Ok(RevertOutcome::Superseded);
-            }
-            state::RecordRead::Present(_) => {}
-            // No recorded choice (a concurrent unapply, or the state
-            // cleared under the preview): nothing holds the preview, so
-            // the file is dead.
-            state::RecordRead::Missing => {
-                clear_preview(state_dir);
-                return Ok(RevertOutcome::Superseded);
-            }
-            state::RecordRead::Corrupt(reason) => {
-                return Err(format!(
-                    "cannot revert the preview: the recorded choice is corrupt ({reason})"
-                ));
-            }
-        }
-        // The lock drops here, before the revert takes its own.
-    }
+    let lock = state::acquire_lock(state_dir, lock_wait)
+        .map_err(|error| format!("cannot lock the state dir: {error}"))?;
     let preview = match read_preview(state_dir) {
-        PreviewRead::Present(preview) => preview,
-        // Cleared between the check and the revert (`--keep` won the
-        // race): staying out of its way is the correct revert.
-        PreviewRead::Missing => return Ok(RevertOutcome::Superseded),
+        PreviewRead::Missing => return Ok(RevertOutcome::NothingPending),
         PreviewRead::Corrupt(reason) => {
+            clear_preview(state_dir);
             return Err(format!(
                 "the pending preview is corrupt ({reason}): dropped"
             ));
         }
+        // A newer preview replaced this one's file: its own reverter owns
+        // that file now.
+        PreviewRead::Present(preview) if preview.from_generation != from_generation => {
+            return Ok(RevertOutcome::Superseded);
+        }
+        PreviewRead::Present(preview) => preview,
     };
-    if preview.from_generation != from_generation {
-        // Replaced between the check and the revert: a newer preview owns
-        // the file now. Touch nothing; its own reverter owns it.
-        return Ok(RevertOutcome::Superseded);
+    match state::read_record(state_dir) {
+        state::RecordRead::Present(record) if record.generation != from_generation => {
+            clear_preview(state_dir);
+            return Ok(RevertOutcome::Superseded);
+        }
+        state::RecordRead::Present(_) => {}
+        // No recorded choice (the state cleared under the preview):
+        // nothing holds the preview, so the file is dead.
+        state::RecordRead::Missing => {
+            clear_preview(state_dir);
+            return Ok(RevertOutcome::Superseded);
+        }
+        state::RecordRead::Corrupt(reason) => {
+            return Err(format!(
+                "cannot revert the preview: the recorded choice is corrupt ({reason})"
+            ));
+        }
     }
-    let outcome = match &preview.revert_to {
+    match &preview.revert_to {
         Some(name) => {
             let options = ApplyOptions {
                 lock_wait,
@@ -413,10 +395,8 @@ pub fn revert_if_current(
                 no_leaves: false,
                 from_compositor: false,
                 preview: false,
-                // Atomic with the revert itself: a newer apply between
-                // the pre-check above and this swap refuses here instead
-                // of undoing that newer choice.
-                only_if_generation: Some(from_generation),
+                // The generation was checked above, under this same hold.
+                only_if_generation: None,
                 // The wallpaper the restored look wore, exactly: a
                 // preview of the same look with another wallpaper must
                 // not keep the previewed one.
@@ -427,36 +407,31 @@ pub fn revert_if_current(
                 nix_claims: read_nix_claims(),
                 stylix_targets: read_stylix_targets(),
             };
-            match apply_with(
-                name, &options, catalog, cache, state_dir, config, compositor, bars, checks, dconf,
+            apply_locked(
+                &lock,
+                name,
+                &options,
+                catalog,
+                cache,
+                state_dir,
+                config,
+                compositor,
+                bars,
+                checks,
+                dconf,
                 leaves,
-            ) {
-                Ok(_) => RevertOutcome::Reverted {
-                    name: Some(name.clone()),
-                },
-                Err(failure) if failure.message.starts_with(PREVIEW_SUPERSEDED) => {
-                    forget_if_same(state_dir, &preview, lock_wait);
-                    return Ok(RevertOutcome::Superseded);
-                }
-                Err(failure) => {
-                    return Err(format!("{REVERT_FAILED_PREFIX}{failure}"));
-                }
-            }
+                &live_render_targets(),
+            )
+            .map_err(|failure| format!("{REVERT_FAILED_PREFIX}{failure}"))?;
         }
-        None => match unapply(
-            state_dir,
-            compositor,
-            bars,
-            lock_wait,
-            Some(from_generation),
-            dconf,
-        )? {
-            true => RevertOutcome::Reverted { name: None },
-            false => RevertOutcome::Superseded,
-        },
-    };
-    forget_if_same(state_dir, &preview, lock_wait);
-    Ok(outcome)
+        None => unapply(&lock, state_dir, compositor, bars, dconf)?,
+    }
+    // Restoring a look is a plain apply, which removed the file itself;
+    // clearing the layer does not.
+    clear_preview(state_dir);
+    Ok(RevertOutcome::Reverted {
+        name: preview.revert_to,
+    })
 }
 
 /// Whether a revert failure is a busy state-dir lock (a swap running
@@ -658,12 +633,18 @@ pub fn revert_failure_note(dir: &Path, live_generation: u64) -> Option<String> {
     ))
 }
 
-/// Forgets the preview file, but only when it still carries this preview:
-/// a newer preview armed during the revert owns its own file.
-fn forget_if_same(state_dir: &Path, preview: &Preview, lock_wait: Duration) {
-    if state::acquire_lock(state_dir, lock_wait).is_ok()
-        && read_preview(state_dir) == PreviewRead::Present(preview.clone())
-    {
+/// Forgets the preview armed at `from_generation`, whose reverter never
+/// started. The read and the removal are one hold of the state lock, so a
+/// newer preview armed meanwhile keeps its file. A lock that never frees
+/// leaves the file for `--keep` or the next apply to remove.
+pub fn forget_preview(state_dir: &Path, from_generation: u64, lock_wait: Duration) {
+    let Ok(_lock) = state::acquire_lock(state_dir, lock_wait) else {
+        return;
+    };
+    if matches!(
+        read_preview(state_dir),
+        PreviewRead::Present(preview) if preview.from_generation == from_generation
+    ) {
         clear_preview(state_dir);
     }
 }
@@ -679,34 +660,15 @@ fn forget_if_same(state_dir: &Path, preview: &Preview, lock_wait: Duration) {
 /// here (there is no newer choice to roll toward): they are reported, and
 /// the choice stays cleared.
 ///
-/// `expect_generation` guards the clear the way [`ApplyOptions`]'s guard
-/// does the reverting swap: when the live generation moved past it, the
-/// choice belongs to a newer apply and nothing is cleared (`Ok(false)`).
-/// `Ok(true)` cleared it.
+/// Runs under the caller's hold of the state lock, so the choice it clears
+/// is the one the caller checked.
 pub fn unapply(
+    _held: &StateLock,
     state_dir: &Path,
     compositor: &mut dyn CompositorReload,
     bars: &[&dyn BarReload],
-    lock_wait: Duration,
-    expect_generation: Option<u64>,
     dconf: &dyn super::toolkit::Dconf,
-) -> Result<bool, String> {
-    let _lock = state::acquire_lock(state_dir, lock_wait)
-        .map_err(|error| format!("cannot lock the state dir: {error}"))?;
-    if let Some(want) = expect_generation {
-        let live = match state::read_record(state_dir) {
-            state::RecordRead::Present(record) => Some(record.generation),
-            state::RecordRead::Missing => None,
-            state::RecordRead::Corrupt(reason) => {
-                return Err(format!(
-                    "cannot revert the preview: the recorded choice is corrupt ({reason})"
-                ));
-            }
-        };
-        if live != Some(want) {
-            return Ok(false);
-        }
-    }
+) -> Result<(), String> {
     // Best-effort, before the record (and its ownership maps) goes away:
     // without this the preview's keys survive with no record, and the
     // next apply adopts them as user values. The restore's notes have no
@@ -738,7 +700,7 @@ pub fn unapply(
         }
     }
     if refusals.is_empty() {
-        Ok(true)
+        Ok(())
     } else {
         Err(format!(
             "the choice cleared but some apps kept the old layer: {}",
