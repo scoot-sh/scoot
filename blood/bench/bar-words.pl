@@ -189,4 +189,6 @@ for my $n (1 .. $count) {
     }
 }
 print "seed $seed: $count lines, $wrong wrong; ", join(', ', map { "$_: $kinds{$_}" } sort keys %kinds), "\n";
+# A program that takes everything, or refuses it, was asked nothing.
+if (!grep(/ 0$/, keys %kinds) || !grep(/ [1-9]\d*$/, keys %kinds)) { print "all lines end alike: proves nothing\n"; exit($wrong ? 1 : 75) }
 exit($wrong ? 1 : 0);

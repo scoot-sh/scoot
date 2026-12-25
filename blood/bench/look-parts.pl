@@ -115,15 +115,16 @@ spit("$work/ask", join("\n", @ask) . "\n");
 system("$rust < $work/ask > $work/rust") == 0 or die "Rust failed";
 system("$blood < $work/ask > $work/blood") == 0 or die "Blood failed";
 open my $a, "<", "$work/rust"; open my $b, "<", "$work/blood";
-my (%same, %not);
+my (%same, %not, %answers);
 for my $q (@ask) {
     my ($x, $y) = (scalar <$a>, scalar <$b>); $y //= "";
     my ($kind) = $q =~ /^(\S+)/;
-    my @both = ($x, $y);
+    my @both = ($x, $y); $answers{$x // ""}++;
     for (@both) { s/(invalid JSON).*/$1/; s/ \(os error \d+\)//g; s/(invalid utf-8 sequence|stream did not contain valid UTF-8).*/not text/; s/(invalid look.toml: ).*/$1/ }
     # Of two things wrong with a record, each may name the other one first.
     $both[1] = $both[0] if $both[1] =~ /^broken/ && ($both[0] =~ /^broken.*invalid JSON/ || ($both[0] =~ /^broken [^`]*(`[^`]*`)/ && $both[1] !~ /^broken [^`]*\Q$1/));
     if ($both[0] eq $both[1]) { $same{$kind}++ } else { $not{$kind}++; print "ASK   $q\nRust  $x", "Blood $y" if ($not{$kind} <= ($ENV{SHOW} // 3)) }
 }
 printf "%-8s %6d same %5d not\n", $_, $same{$_} // 0, $not{$_} // 0 for sort keys %{{ %same, %not }};
+if (keys %answers < 10) { print "hardly any answer: proves nothing\n"; exit(%not ? 1 : 75) }
 exit(%not ? 1 : 0);

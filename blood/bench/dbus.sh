@@ -3,13 +3,13 @@
 # usage: dbus.sh BLOOD_PROBE RUST_PROBE CORPUS_DIR [ITEMS] [ROUNDS]
 set -euo pipefail
 blood=$(realpath "$1") rust=$(realpath "$2") seeds=$(realpath "$3") items=${4:-200000} rounds=${5:-20000}
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$blood" "$rust"; bad=0
 dir=$(mktemp -d /tmp/blood-dbus-XXXXXX)
 # Only what this script started and is still running.
 end() { for p in $(jobs -rp); do kill "$p" 2>/dev/null || true; done; rm -rf "$dir"; }
 trap end EXIT
 cd "$dir"
 
-same() { if cmp -s "$2" "$3"; then echo "same: $1 ($(wc -c <"$2") bytes)"; else echo "DIFFERENT: $1"; diff "$2" "$3" | head -6 | cut -c1-600 || true; fi; }
 
 "$blood" frames >f.blood; "$rust" frames >f.rust
 same "messages written" f.blood f.rust
@@ -26,17 +26,17 @@ cat >bus.conf <<END
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 END
 dbus-daemon --nofork --config-file bus.conf 2>daemon.log &
-until [ -S bus ]; do sleep 0.05; done
+soon test -S bus
 sleep 0.1
 
 for server in blood rust; do
     name=org.scoot.Probe.$server
     "${!server}" serve bus $name >serve.$server & pid=$!
-    until grep -q serving serve.$server; do sleep 0.05; done
+    soon grep -q serving serve.$server
     for client in blood rust; do
         rm -f relay
         "$rust" relay relay bus said.$client.$server &
-        until [ -S relay ]; do sleep 0.05; done
+        soon test -S relay
         "${!client}" talk relay $name 3 >t.$client.$server
         for i in 1 2 3; do echo "$client asks $server: $("${!client}" talk bus $name "$rounds" 2>&1 >/dev/null)"; done
     done
@@ -49,3 +49,4 @@ for server in blood rust; do
 done
 cat t.blood.blood
 cat daemon.log
+exit $bad
