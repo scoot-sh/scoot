@@ -75,12 +75,26 @@ pub struct Camera {
     priv size: Option<(u32, u32)> = .None
     priv formats: Vec<u32> = []
     priv format_gone: bool = false
+    /// The buffer asked for last, and where each is behind the last picture.
+    priv lent: u64 = 0
+    priv behind: [scoot.world.Damage; 2]
+    /// Where the last picture differs from the one before it, and the same of
+    /// the one that is on its way.
+    pub news: scoot.world.Damage = scoot.world.Damage {}
+    priv coming: scoot.world.Damage = scoot.world.Damage {}
     priv next_id: u32 = FIRST_FREE
     /// Numbers the compositor is done with.
     priv free: Vec<u32> = []
 }
 
-pub fn Camera.new(socket: i32) -> Camera { Camera { wire: scootkit.wire.Wire.new(socket) } }
+/// As large as any picture.
+priv fn whole() -> scoot.world.Damage {
+    let d = scoot.world.Damage {}
+    d.add(scoot.world.Rect.sized(0, 0, 1 << 31, 1 << 31))
+    d
+}
+
+pub fn Camera.new(socket: i32) -> Camera { Camera { wire: scootkit.wire.Wire.new(socket), behind: [whole(); 2] } }
 
 priv fn Camera.fresh(mut c: Camera) -> u32 {
     if c.free.len() > 0 { return c.free.pop() ?? 0 }
@@ -185,10 +199,13 @@ pub fn Camera.load(mut c: Camera, s: Shape, memory: i32) needs { scootkit.sys.Sy
     c.wire.call(pool, 1)
 }
 
-/// Asks for the next picture that differs from the last, in buffer `i`.
+/// Asks for the next picture that differs from the last, in buffer `i`, of
+/// which only that and where it is behind need be written.
 pub fn Camera.shoot(mut c: Camera, i: u64, s: Shape) {
     if c.frame != 0 { c.wire.call(c.frame, 0) }
     c.stamp = .None
+    c.coming.clear()
+    c.lent = i
     c.frame = c.fresh()
     c.wire.begin(c.session, 0)
     c.wire.uint(c.frame)
@@ -196,12 +213,16 @@ pub fn Camera.shoot(mut c: Camera, i: u64, s: Shape) {
     c.wire.begin(c.frame, 1)
     c.wire.uint(c.buffers[i])
     c.wire.end()
-    c.wire.begin(c.frame, 2)
-    c.wire.uint(0)
-    c.wire.uint(0)
-    c.wire.uint(s.width)
-    c.wire.uint(s.height)
-    c.wire.end()
+    for k in 0..c.behind[i].n {
+        let r = c.behind[i].rects[k].both(scoot.world.Rect.sized(0, 0, s.width.to_i64(), s.height.to_i64()))
+        if r.is_empty() { continue }
+        c.wire.begin(c.frame, 2)
+        c.wire.int(r.x0)
+        c.wire.int(r.y0)
+        c.wire.int(r.width())
+        c.wire.int(r.height())
+        c.wire.end()
+    }
     c.wire.call(c.frame, 3)
 }
 
@@ -267,8 +288,18 @@ priv fn Camera.agree(mut c: Camera) fails { Refused } {
 
 priv fn Camera.developed(mut c: Camera, e: scootkit.wire.Event) -> Option<Shot> fails { Refused } {
     match e.opcode {
+        1 => {
+            let at = [c.wire.word(e, 0), c.wire.word(e, 1), c.wire.word(e, 2), c.wire.word(e, 3)]
+            c.coming.add(scoot.world.Rect.sized(at[0].to_i64(), at[1].to_i64(), at[2].to_i64(), at[3].to_i64()))
+        }
         2 => { c.stamp = .Some(moment(c.wire.word(e, 0), c.wire.word(e, 1), c.wire.word(e, 2))) }
-        3 => return .Some(.Ready { stamp: c.stamp })
+        3 => {
+            // One that says nothing about it may have changed all over.
+            c.news = if c.coming.n == 0 { whole() } else { c.coming }
+            c.behind[c.lent].clear()
+            c.behind[1 - c.lent].append(c.news)
+            return .Some(.Ready { stamp: c.stamp })
+        }
         4 => match c.wire.word(e, 0) {
             0 => return .Some(.Again)
             1 => fail Refused { why: if c.format_gone { "the compositor no longer accepts the recording's pixel format (${if c.shape is .Some(s) && s.format == ARGB { "Argb8888" } else { "Xrgb8888" }}); recording stopped" } else { "the compositor rejected the capture buffer; recording stopped" } }

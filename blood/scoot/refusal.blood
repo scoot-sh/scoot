@@ -1,0 +1,45 @@
+/// The words for a start that finds no card to drive.
+namespace scoot.refusal
+
+/// Why one card will not do.
+@derive(Copy, Eq)
+pub enum Refusal {
+    /// The seat does not give it, whatever the card is like.
+    Seat
+    /// It drives no screen.
+    Dark
+}
+
+pub fn Refusal.words(r: Refusal) -> str {
+    match r {
+        .Seat => "could not be opened through the session"
+        .Dark => "has no screen that can be driven"
+    }
+}
+
+/// Who named the card.
+@derive(Eq)
+pub enum Named {
+    Nobody
+    Flag(str)
+    Setting(str)
+}
+
+pub fn Named.path(n: Named) -> str { match n { .Nobody => "", .Flag(p) | .Setting(p) => p.clone() } }
+
+/// All that was tried, in one message. A seat refuses every card alike, and then
+/// another card would do no better: so `--gpu` is not advised.
+pub fn unusable(seat: str, named: Named, tried: [(str, Refusal)]) -> str {
+    let one = if tried.len() > 0 { tried[0].1.words() } else { "is not there" }
+    match named {
+        .Flag(path) => return "the device given by `--gpu ${path}` ${one}"
+        .Setting(path) => return "the device named by `[tty] gpu = \"${path}\"` ${one}"
+        .Nobody => {}
+    }
+    if tried.len() == 0 { return "no DRM device on seat `${seat}` -- is a GPU present and assigned to this seat? (`--gpu PATH` names one explicitly)" }
+    let all = if tried.all({ t => t.1 == .Seat }) {
+        "the session refused every DRM device on seat `${seat}`: the seat is what failed here, not the choice of device. A seat takes one client at a time -- another compositor may already hold this one -- and a session that is not allowed on the seat is refused the same way. Tried:"
+    } else { "no usable DRM device on seat `${seat}`; pass `--gpu PATH` to name one explicitly. Tried:" }
+    for (path, why) in tried { all = "${all}\n  ${path} ${why.words()}" }
+    all
+}
