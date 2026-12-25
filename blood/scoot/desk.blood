@@ -20,6 +20,8 @@ pub struct Desk {
     priv since: u64 = 0
     priv began: u64 = 0
     priv left: u64 = 0
+    /// Whose requests are being served: his answers go out together, when his turn ends.
+    priv serving: Option<u64> = .None
     /// When somebody who reads nothing is to go.
     priv stalled: Option<u64> = .None
     priv waiters: Vec<Waiter> = []
@@ -103,7 +105,7 @@ pub fn Desk.hear(mut d: Desk, from: u64) needs { std.os.Libc, scootkit.sys.Sys }
 /// The next request of this round, from each client in turn; none when all had
 /// their turn or the time is up. The next round goes on with who comes then. One
 /// that waits for an answer is not heard until it has it.
-pub fn Desk.next(mut d: Desk, now: u64) -> Option<Asked> {
+pub fn Desk.next(mut d: Desk, now: u64) -> Option<Asked> needs { scootkit.sys.Sys } {
     if d.left == 0 {
         d.left = d.server.len()
         d.began = now
@@ -113,7 +115,11 @@ pub fn Desk.next(mut d: Desk, now: u64) -> Option<Asked> {
         if d.turn >= d.server.len() { d.turn = 0 }
         let from = d.server.id(d.turn)
         let line: Vec<u8> = []
-        if now - d.since < TURN && !d.waits_for(from) && d.server.next_line(d.turn, mut line) { return .Some(Asked { from, line }) }
+        if now - d.since < TURN && !d.waits_for(from) && d.server.next_line(d.turn, mut line) {
+            d.serving = .Some(from)
+            return .Some(Asked { from, line })
+        }
+        if std.mem.replace(mut d.serving, .None) is .Some(_) { d.server.flush(d.turn) }
         d.turn += 1
         d.since = now
         d.left = if now - d.began < ROUND { d.left - 1 } else { 0 }
@@ -172,6 +178,7 @@ pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys
     d.parked.retain { x => x != from }
     let .Some(i) = d.at(from) else { return }
     ipc.encode_response_into(mut d.scratch, r)
+    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()); return }
     d.server.reply(i, d.scratch.view_of())
     d.server.flush(i)
 }

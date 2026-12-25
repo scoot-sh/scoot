@@ -154,6 +154,43 @@ test "a claimed socket answers, refuses a second daemon, and is gone after" {
     }
 }
 
+test "a subscriber with room to be behind gets every line in order, and is tried once more before it goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { behind: 3 << 20 })?
+        let c = Call.to(r.path, "")?
+        r.server.accept()
+        assert r.server.subscribe(0, 1)
+        let first = Vec.zeroed_u8(1 << 20)
+        first[(1 << 20) - 1] = '\n'
+        r.server.publish(1, first)
+        let left = r.server.conns[0].out.len() - r.server.conns[0].sent
+        assert left > 0
+        // It may take more now, but nobody told of it yet: the next line waits.
+        drink(c, 1 << 17)
+        r.server.publish(1, b"next\n")
+        assert r.server.conns[0].out.len() - r.server.conns[0].sent == left + 5
+        // Too much with this one, if it had not made room.
+        let more = Vec.zeroed_u8((3 << 20) - left)
+        more[more.len() - 1] = '\n'
+        r.server.publish(1, more)
+        assert !r.server.conns[0].dead
+        let text: Vec<u8> = []
+        let cup = Vec.zeroed_u8(1 << 20)
+        while r.server.behind(0) {
+            r.server.flush(0)
+            let n = std.os.Libc.read(c.socket(), mut cup)?
+            text.push_bytes(cup.view_range(0, n.to_u64()))
+        }
+        let sent = (1 << 20) + 5 + more.len()
+        while text.len() + (1 << 17) < sent { text.push_bytes(cup.view_range(0, (std.os.Libc.read(c.socket(), mut cup)?).to_u64())) }
+        assert text.len() + (1 << 17) == sent
+        let at = (1 << 20) - (1 << 17)
+        assert text.view_range(at - 1, at + 5).eq(b"\nnext\n") && text.view_range(text.len() - 1, text.len()).eq(b"\n")
+        c.close()
+        r.close()
+    }
+}
+
 test "where all are subscribed the oldest goes, and is told" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"

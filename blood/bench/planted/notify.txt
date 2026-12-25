@@ -455,3 +455,65 @@ priv const POPULATE_WRITE: i32 = 23
 ====
 priv const POPULATE_WRITE: i32 = 0
 >>>>
+
+<<<< scootnotify/pane.blood
+    s.size_band(area.w, std.num.min(BAND, area.h))
+    let y = area.y
+====
+    let y = area.y
+>>>>
+
+<<<< scootnotify/pane.blood
+    s.pane.dirty = EVERYTHING
+    s.pane.stale = true
+}
+====
+    s.pane.stale = true
+}
+>>>>
+
+<<<< scootnotify/pane.blood
+    if !p.view.glide.on() { p.came = .None }
+====
+
+>>>>
+
+<<<< scootnotify/pane.blood
+        s.pane.stands = s.sh.stands_on(id)
+        s.pane.stale = true
+====
+        s.pane.stands = s.sh.stands_on(id)
+>>>>
+
+<<<< scootnotify/pane.blood
+s.pane.most - margin[0] - margin[2] - room[0]
+====
+s.pane.most - s.pane.place.margin[0] - s.pane.place.margin[2] - room[0]
+>>>>
+
+<<<< scootnotify/drawer.blood
+        if o != t { continue }
+        let (x, y)
+====
+        if o != t || o == t { continue }
+        let (x, y)
+>>>>
+
+<<<< scootnotify/screen.blood
+    // What was on its way is where it belongs at once.
+    s.dirty = EVERYTHING
+====
+
+>>>>
+
+<<<< scootnotify/screen.blood
+ && s.corner == .Some(s.c.corner) { return }
+====
+ { return }
+>>>>
+
+<<<< scootnotify/screen.blood
+s.refused = s.turned_away > AGAIN || s.sh.outputs.len() == 0
+====
+s.refused = true
+>>>>

@@ -14,6 +14,7 @@ test "a note says what its source did when it brings no words" {
 
 test "words become one line of a glance's length" {
     assert said("x", .Some("  a \n\t b\u{1} c  "), .None, .None, false) == "a b c" && said("x", .Some(" \n "), .None, .None, false).contains("needs a message")
+    for (given, one) in [("a  b", "a b"), ("a ", "a"), (" a", "a"), ("a b ~!", "a b ~!"), ("a\u{7f}b", "a b"), ("a\tb", "a b")] { assert said("x", .Some(given.clone()), .None, .None, false) == one }
     let long = ""
     for _ in 0..200 { long.push("é") }
     let cut = said("x", .Some(long), .None, .None, false)

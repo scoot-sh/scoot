@@ -1,0 +1,43 @@
+/// Where a storm plays: a runtime folder of its own, so that nothing of the
+/// session it is started in is asked or seen, with a wallpaper behind each output
+/// as `scootbg` leaves it.
+namespace scootui.pretend
+
+/// What the programs of a storm find in their environment.
+pub fn room(dir: str) -> std.sys.EnvPatch fails { std.Malformed } {
+    let none = std.sys.EnvPatch.new().unset_all(["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SCOOT_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "XDG_DATA_DIRS", "XDG_CURRENT_DESKTOP", "LANGUAGE", "LC_ALL"])
+    none.set("XDG_RUNTIME_DIR", dir)?.set("HOME", dir)?.set("XDG_CONFIG_HOME", "${dir}/config")?.set("XDG_STATE_HOME", "${dir}/state")?.set("XDG_DATA_HOME", "${dir}/data")?.set("XDG_CACHE_HOME", "${dir}/cache")?
+}
+
+/// Hangs wallpaper number `which` behind every output of a storm; none for 0.
+/// Every pixel of it is unlike its neighbours: a place that is off shows.
+pub fn paper(which: u64) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/nowhere"}/scootbg-wayland-0.backdrop"
+    if which == 0 {
+        std.sys.Fs.remove_tree(dir) ?? ()
+        return
+    }
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0x1c0)? }
+    let index = ""
+    let k: u64 = 0
+    for (name, w, h) in [("one", 640u64, 480u64), ("two", 900, 600), ("three", 640, 480)] {
+        k += 1
+        let file = "${dir}/output-${k + which * 10}.bgra"
+        if !std.sys.Fs.exists(file)? { std.sys.Fs.write(file, picture(w, h, which + k))? }
+        index = "${index}${name}\t${file}\n"
+    }
+    std.sys.Fs.write("${dir}/index.new", std.bytes.of_str(index))?
+    std.sys.Fs.rename("${dir}/index.new", "${dir}/index")?
+}
+
+priv fn picture(w: u64, h: u64, seed: u64) -> Vec<u8> {
+    let d = b"SCBD\x01\x00\x00\x00".to_vec()
+    for n in [w, h, w / 4, h / 4] { for shift in [0u64, 8, 16, 24] { d.push((n >> shift & 255).to_u8()) } }
+    for y in 0..h / 4 { for x in 0..w / 4 {
+        d.push((x * 255 / (w / 4)).to_u8())
+        d.push((y * 255 / (h / 4)).to_u8())
+        d.push(((x * 7 + y * 3 + seed * 60) % 256).to_u8())
+        d.push(255)
+    } }
+    d
+}

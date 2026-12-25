@@ -17,7 +17,7 @@ def flood(w, line, first=b''):
     """A megabyte of it at once, by one who reads what comes."""
     o = w.client('o'); s = call(w); report = w.dir + '/flood'
     def play():
-        s.setblocking(False); data = first + line * (1_000_000 // len(line)); got = at = 0; start = time.time(); shut = False
+        s.setblocking(False); data = first + line * (1_000_000 // len(line)); got = at = 0; start = last = time.time(); shut = False
         while time.time() < start + 12:
             r, x, _ = select.select([s], [s] if at < len(data) else [], [], 4)
             if not r and not x: break
@@ -26,10 +26,10 @@ def flood(w, line, first=b''):
                 if r:
                     d = s.recv(1 << 20)
                     if not d: shut = True; break
-                    got += len(d)
+                    got += len(d); last = time.time()
             except BlockingIOError: pass
             except OSError: shut = True; break
-        with open(report, 'w') as f: f.write(f'{at} {got} {time.time() - start:.1f} {int(shut)}')
+        with open(report, 'w') as f: f.write(f'{at} {got} {last - start:.1f} {int(shut)}')
     p = apart(play); s.close()
     waits(w, o, 5, worst=WORST)
     # Somebody else on the same socket has his turn too.

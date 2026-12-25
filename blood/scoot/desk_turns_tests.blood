@@ -27,7 +27,7 @@ priv fn Hall.say(mut h: Hall, i: u64, text: str) needs { std.os.Libc, scootkit.s
 }
 
 /// Who asks next at `now`: a caller's place, or 99 when the round is over.
-priv fn Hall.next(mut h: Hall, now: u64) -> u64 {
+priv fn Hall.next(mut h: Hall, now: u64) -> u64 needs { scootkit.sys.Sys } {
     let .Some(a) = h.desk.next(now) else { return 99 }
     h.desk.server.find(a.from) ?? 98
 }
@@ -205,6 +205,28 @@ test "who does not read his answers keeps nobody awake with what he asks" {
         h.desk.server.reply(0, Vec.zeroed_u8(1 << 20))
         h.desk.server.flush(0)
         assert h.next(0) == 99 && !h.stirs(100 * MS) && h.desk.due(100 * MS, 0) > 100 * MS
+        h.close()
+    }
+}
+
+test "the answers to what came together go out together, when the turn ends or there is much" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        let me = h.desk.server.id(0)
+        h.say(0, HI.repeat(3))?
+        for _ in 0..2 {
+            assert h.next(0) == 0
+            h.desk.answer(me, .Ok { locked: false })
+            assert h.read(0).is_empty()
+        }
+        assert h.next(3 * MS) == 99 && h.read(0).split("\n").len() == 3
+        assert h.next(4 * MS) == 0
+        h.desk.answer(me, .Error { message: "x".repeat(5000) })
+        assert h.read(0).len() > 5000
+        assert h.next(4 * MS) == 99
+        // Who has no turn is answered at once.
+        h.desk.answer(me, .Ok { locked: false })
+        assert !h.read(0).is_empty()
         h.close()
     }
 }
