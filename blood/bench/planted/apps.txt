@@ -283,3 +283,43 @@ if w.except != "" { problem(w.except) } else { OK.to_vec() }
 ====
 OK.to_vec()
 >>>>
+
+<<<< scootui/cover.blood
+    c.whole = true
+    c.owes = scootui.draw.screen.Owes { clock: true, card: true }
+}
+====
+    c.whole = true
+}
+>>>>
+
+<<<< scootlock/lock.blood
+                l.views[i].on.screen = .None
+                for c in mut l.covers
+====
+                for c in mut l.covers
+>>>>
+
+<<<< scootlock/lock.blood
+for v in mut l.views { v.on.owes.clock = true }
+====
+for v in mut l.views { v.on.owes.card = true }
+>>>>
+
+<<<< scootui/draw/screen.blood
+b.ground, from
+====
+b.ground, 0 * from
+>>>>
+
+<<<< scootlock/lock.blood
+        .Lights => l.recard()
+====
+        .Lights => {}
+>>>>
+
+<<<< scootlock/lock.blood
+is .None { l.cover(id) }
+====
+is .None && false { l.cover(id) }
+>>>>
