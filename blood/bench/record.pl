@@ -4,7 +4,8 @@
 # output that changes its size and a compositor that dies. Then what each costs,
 # and what each costs the compositor.
 #
-# usage: record.pl [--only checks|cost] [--seconds N] RUST BLOOD HOST FOOT
+# usage: record.pl [--only checks|cost] [--seconds N] [--whole] RUST BLOOD HOST FOOT
+#   With --whole all of the screen changes in every picture, else much of it.
 #   RUST and BLOOD are the two recorders, HOST the scoot that is recorded,
 #   FOOT a terminal to have something move in. All as absolute paths.
 use strict;
@@ -14,8 +15,8 @@ use Getopt::Long;
 use POSIX ();
 use Time::HiRes qw(time sleep);
 
-my ($only, $seconds) = ('', 5);
-GetOptions('only=s' => \$only, 'seconds=f' => \$seconds) or die;
+my ($only, $seconds, $whole) = ('', 5, 0);
+GetOptions('only=s' => \$only, 'seconds=f' => \$seconds, 'whole' => \$whole) or die;
 my ($rust, $blood, $host, $foot) = @ARGV;
 -x $_ or die "cannot run $_\n" for $rust, $blood, $host, $foot;
 $SIG{ALRM} = sub { die "it took too long\n" };
@@ -43,7 +44,8 @@ sub start {
 sub slurp { open(my $f, '<:raw', $_[0]) or return ''; local $/; return <$f> // '' }
 sub ended { my ($pid) = @_; my $r = waitpid($pid, 0); delete $mine{$pid}; return $? >> 8 | ($? & 127) << 8 }
 sub over { my ($pid, $within) = @_; my $until = time + $within; while (time < $until) { if (waitpid($pid, POSIX::WNOHANG()) > 0) { delete $mine{$pid}; return ($? >> 8) . ($? & 127 ? ' by a signal' : '') } sleep 0.005 } kill 'KILL', $pid; ended($pid); return 'late' }
-sub ticks { my @f = split / /, (slurp("/proc/$_[0]/stat") =~ s/^.*\) //sr); return ($f[11] + $f[12]) / POSIX::sysconf(&POSIX::_SC_CLK_TCK) }
+# Seconds on a processor, to the nanosecond; those of threads that ended are lost.
+sub ticks { my $all = 0; $all += (split / /, slurp($_))[0] // 0 for glob "/proc/$_[0]/task/*/schedstat"; return $all / 1e9 }
 sub proportional { return slurp("/proc/$_[0]/smaps_rollup") =~ /^Pss:\s+(\d+)/m ? $1 : 0 }
 
 mkdir "$dir/$_" for qw(home config state run);
@@ -172,6 +174,23 @@ if ($only ne 'cost') {
         my $now = record($rust, $name, 0.3)->{pictures}[-1];
         check('a screen that changes: ' . ($program eq $rust ? 'Rust' : 'Blood'), $fresh > 3 && !$black && substr($film, -$size) eq $now, "$fresh fresh, $black black, the last is " . (substr($film, -$size) eq $now ? 'right' : 'an old one'));
     }
+    # A picture put together from many small changes, against one made at once.
+    {
+        open(my $f, '>', "$dir/spots.pl") or die;
+        print $f 'use Time::HiRes qw(sleep); $| = 1; for my $i (1 .. 150) { printf "\e[%d;%dH%s", 1 + $i * 7 % 20, 1 + $i * 13 % 50, chr(97 + $i % 26) x (1 + $i % 5); sleep 1 / 60 } sleep 600';
+        close $f;
+        my ($h, $at) = compositor(640, 400, 1, $foot, '-T', 'spots', 'sh', '-c', 'sleep 2; exec "$0" "$1"', $^X, "$dir/spots.pl");
+        my @film = map { my $p = start("$dir/film$_->[0]", "$dir/err$_->[0]", { WAYLAND_DISPLAY => $at }, $_->[1], 'record'); [$p, $_->[0]] } [0, $rust], [1, $blood];
+        sleep 5;
+        kill 'INT', map { $_->[0] } @film;
+        over($_->[0], 5) for @film;
+        my $size = 15 + 640 * 400 * 3;
+        my $now = record($rust, $at, 0.3)->{pictures}[-1];
+        my ($r, $b) = map { substr(slurp("$dir/film$_"), -$size) } 0, 1;
+        my ($fresh) = slurp("$dir/err1") =~ /(\d+) fresh/;
+        check('many small changes: the last picture is right', $r eq $now && $b eq $now && $fresh > 60, "$fresh fresh, Rust " . ($r eq $now ? 'right' : 'wrong') . ', Blood ' . ($b eq $now ? 'right' : 'wrong'));
+        finish($h);
+    }
     # An output that gets another size, and a compositor that dies.
     for my $end (qw(size death)) {
         both("the end by $end", sub {
@@ -197,9 +216,9 @@ if ($only ne 'checks') {
     printf "load %s", slurp('/proc/loadavg');
     # Something that moves about sixty times a second over much of the screen.
     open(my $f, '>', "$dir/move.pl") or die;
-    print $f 'use Time::HiRes qw(sleep time); $| = 1; my $i = 0; while (1) { $i++; print "\e[H", join("\r\n", map { chr(97 + ($i + $_) % 26) x 150 } 1 .. 45); sleep 1 / 60 }';
+    print $f 'use Time::HiRes qw(sleep time); $| = 1; my $i = 0; while (1) { $i++; print "\e[H", join("\r\n", map { chr(97 + ($i + $_) % 26) x '.($whole ? 400 : 150).' } 1 .. '.($whole ? 150 : 45).'); sleep 1 / 60 }';
     close $f;
-    my ($pid, $name) = compositor(1920, 1080, 1, $foot, '-T', 'moving', $^X, "$dir/move.pl");
+    my ($pid, $name) = compositor(1920, 1080, 1, $foot, ($whole ? '--fullscreen' : ()), '-T', 'moving', $^X, "$dir/move.pl");
     my %seen;
     for my $round (1 .. 5) {
         for my $program ('', $rust, $blood) {

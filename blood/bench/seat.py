@@ -493,7 +493,31 @@ def nobody_there():
     yield r
     r.start(wait=False)
     need(r.process.wait(10) != 0, "it runs without a screen")
-    print("     says:", r.log().strip().splitlines()[-1][:150])
+    need("no usable DRM device on seat `seat0`" in r.log(), "it advises another card: " + r.log())
+    need("drm: device unusable" in r.log(), "it tells of the card: " + r.log())
+
+
+def gives_none(*named):
+    r = Room(SCOOT, named, start=False)
+    r.machine.dead = True
+    yield r
+    r.start(wait=False)
+    need(r.process.wait(10) != 0, "it runs without a card")
+    return r
+
+
+@scene
+def seat_taken():
+    """The seat gives no card: that is said, and no other card advised."""
+    r = yield from gives_none()
+    need("A seat takes one client at a time" in r.log() and "pass `--gpu" not in r.log(), "it says why: " + r.log())
+
+
+@scene
+def seat_taken_named():
+    """The same of a card that was named."""
+    r = yield from gives_none("--gpu", "/dev/dri/card0")
+    need("the device given by `--gpu /dev/dri/card0` could not be opened" in r.log(), "it says why: " + r.log())
 
 
 @scene

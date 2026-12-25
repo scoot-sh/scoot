@@ -15,6 +15,7 @@ pub extern service Sys {
     fn prctl(option: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.Ptr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn put_bytes(dst: u64, @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn move_bytes(@ptr mut dst: [u8], src: u64, n: std.ffi.CSize) -> std.ffi.Ptr<u8> = "memcpy"
     fn sigaction(signal: i32, @ptr act: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "sigaction"
     fn getsockopt(fd: i32, level: i32, name: i32, @ptr mut value: [u8], @ptr mut size: [u8]) -> i32 fails { std.os.Errno } = "getsockopt"
@@ -181,18 +182,23 @@ pub fn survive_sigbus() needs { Sys, Mine } fails { std.os.Errno } {
 
 /// A client's pool in our memory; `size` 0 is none.
 @derive(Copy)
-pub struct Map { pub fd: i32 = -1, pub size: u64 = 0, priv at: u64 = 0 }
+pub struct Map { pub fd: i32 = -1, pub size: u64 = 0, pub writes: bool = false, priv at: u64 = 0 }
 
 pub fn Map.none() -> Map { Map {} }
 
 /// Maps the pool at `place`, which must be free. A size of 0 means it could
 /// not be.
-pub fn Map.of(fd: i32, size: u64, place: u64) -> Map needs { Sys } {
+pub fn Map.of(fd: i32, size: u64, place: u64) -> Map needs { Sys } { Map.made(fd, size, place, false) }
+
+/// The same, to write in as well.
+pub fn Map.to_write(fd: i32, size: u64, place: u64) -> Map needs { Sys } { Map.made(fd, size, place, true) }
+
+priv fn Map.made(fd: i32, size: u64, place: u64, writes: bool) -> Map needs { Sys } {
     if place >= PLACES || size > PLACE || size == 0 { return Map { fd } }
     let want = ARENA + place * PLACE
     // Shared, and only if nothing is there.
-    let at = Sys.mmap(want, std.ffi.CSize.from_u64(size), 1, 0x100001, fd, 0).raw()
-    if at == want { return Map { fd, size, at } }
+    let at = Sys.mmap(want, std.ffi.CSize.from_u64(size), if writes { 3 } else { 1 }, 0x100001, fd, 0).raw()
+    if at == want { return Map { fd, size, writes, at } }
     if at != 0xffffffffffffffff { let _ = Sys.munmap(at, std.ffi.CSize.from_u64(size)) }
     Map { fd }
 }
@@ -206,6 +212,13 @@ pub fn Map.drop(m: Map) needs { Sys } {
 pub fn Map.read(m: Map, mut into: [u8], offset: u64) -> bool needs { Sys } {
     if offset > m.size || into.len() > m.size - offset { return false }
     let _ = Sys.move_bytes(mut into, m.at + offset, std.ffi.CSize.from_u64(into.len()))
+    true
+}
+
+/// Puts `from` at `offset`. False when that is not all in the pool.
+pub fn Map.write(m: Map, from: [u8], offset: u64) -> bool needs { Sys } {
+    if !m.writes || offset > m.size || from.len() > m.size - offset { return false }
+    let _ = Sys.put_bytes(m.at + offset, from, std.ffi.CSize.from_u64(from.len()))
     true
 }
 
