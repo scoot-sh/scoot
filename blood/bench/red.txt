@@ -77,13 +77,13 @@ verdict compositor-words.pl: perl compositor-words.pl --only version $OLD/scoot 
 verdict closed.sh: bash closed.sh $IT
 verdict desktop.sh: SCOOT=$PROGRAMS/scoot bash desktop.sh $IT/ $AT/out
 verdict far-hostile.py: python3 far-hostile.py $IT/scoot 10
-verdict frames.sh: QUICK=1 SCALES=1.25 bash frames.sh $IT/scoot $OLD/scoot $AT/out
+verdict frames.sh: FRESH=1 QUICK=1 SCALES=1.25 bash frames.sh $IT/scoot $OLD/scoot $AT/out
 verdict hangup.sh: bash hangup.sh $IT/scoot
 verdict layer-try.sh: SCOOT=$PROGRAMS/scoot bash layer-try.sh $IT/layer-probe $AT/out
 verdict nested-compare.sh: HOST= bash nested-compare.sh $IT/scoot $OLD/scoot $AT/out
 verdict nested-host.py: python3 nested-host.py $OLD/scoot $IT/scoot "gestures 3"
 verdict number-storm.py: python3 number-storm.py $IT/scoot --rounds 1 --seconds 5
-verdict record.pl: perl record.pl --only checks $OLD/scoot $IT/scootctl $PROGRAMS/scoot $(command -v foot)
+verdict record.pl: perl record.pl --only checks $OLD/scoot $IT/scoot $PROGRAMS/scoot $(command -v foot)
 verdict scoot-texts.sh: bash scoot-texts.sh $OLD/scoot $IT/scoot
 verdict session-live.sh: bash session-live.sh $OLD/scoot $IT/scoot $LOOKS
 verdict stalled.py: python3 stalled.py $IT/scoot

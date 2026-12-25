@@ -3,6 +3,10 @@
 # how they end. 0: the same. 1: Blood's says or shows something else. 75: nothing is proven.
 # red-test.sh sees to it that each of them can end badly.
 
+# Descriptors on their way are counted for all of one user's programs together: under the usual limit
+# of 1024 a busy neighbor ends a client here ("Too many references: cannot splice").
+ulimit -Sn 65536 2> /dev/null || true
+
 # there PROGRAM...: two that cannot start look the same, and prove nothing.
 there() { local p; for p in "$@"; do [ -f "$p" ] && [ -x "$p" ] || { echo "no program $p: not run" >&2; exit 9; }; done; }
 
@@ -58,7 +62,7 @@ seen() {
 # blood-NAME (or rust.NAME), or as NAME in rust/, again/ and blood/. Rust's second run says what a difference is
 # worth. PICTURES: how many there are at least, or nothing was seen. BUT: names (a pattern of
 # grep -E) that are shown and do not count. DIFF: how many lines of each difference. CUT: what sed
-# takes out of texts first, such as numbers of processes. Without a second run of Rust none is asked for.
+# takes out of texts first, such as numbers of processes. NEAR: by how many levels of 255 a pixel may differ. Without a second run of Rust none is asked for.
 alike() (
   cd "$1" || exit 75
   if [ -d rust ]; then at=/; list() { (cd "$1" 2> /dev/null && find . -type f | sed 's,^\./,,'); }
@@ -71,10 +75,11 @@ alike() (
     [ -e "$2" ] || { echo "it is missing"; return; }
     cmp -s "$1" "$2" && return
     case $1 in
-      *.png) local n; n=$(magick compare -metric AE "$1" "$2" null: 2>&1 | sed 's/ .*//'); [ "$n" = 0 ] || echo "$n pixels differ, $(magick "$1" "$2" -compose difference -composite -alpha off -format 'by up to %[fx:round(255*maxima)] in %@' info: 2>&1 | head -1)" ;;
+      *.png) local n; n=$(magick compare -metric AE "$1" "$2" null: 2>&1 | sed 's/ .*//'); [ "$n" = 0 ] || near "$1" "$2" || echo "$n pixels differ, $(magick "$1" "$2" -compose difference -composite -alpha off -format 'by up to %[fx:round(255*maxima)] in %@' info: 2>&1 | head -1)" ;;
       *) diff <(sed -E "${CUT:-}" "$1") <(sed -E "${CUT:-}" "$2") | cut -c1-300 | head -"${DIFF:-14}" ;;
     esac
   }
+  near() { [ -n "${NEAR:-}" ] && [ "$(magick "$1" "$2" -compose difference -composite -alpha off -format "%[fx:round(255*maxima)<=$NEAR]" info: 2> /dev/null)" = 1 ]; }
   while read -r name; do
     all=$((all + 1)); case $name in *.png) pictures=$((pictures + 1)) ;; esac
     a=$([ -z "$twice" ] || apart "rust$at$name" "again$at$name") b=$(apart "rust$at$name" "blood$at$name")
