@@ -104,6 +104,34 @@ test "a damaged collection names no fonts, or some" {
     }
 }
 
+/// What a table of names calls the family: records of platform, encoding and number.
+priv fn called(names: [(u64, u64, u64, str)]) -> str {
+    let (b, texts): (Vec<u8>, Vec<u8>) = ([], [])
+    for v in [0u64, names.len(), 6 + names.len() * 12] { u16(mut b, v) }
+    for n in names {
+        for v in [n.0, n.1, 0, n.2, n.3.len(), texts.len()] { u16(mut b, v) }
+        texts.push_bytes(std.bytes.of_str(n.3))
+    }
+    b.push_bytes(texts)
+    let list = b"name\x00\x00\x00\x00\x00\x00\x00\x00".to_vec()
+    u32(mut list, b.len())
+    std.text.from_utf8_lossy(scootui.draw.collection.family_of(|at, len| b[at..at + len].to_vec(), list))
+}
+
+test "a family is called by its own name, else by the plain one, and in Unicode" {
+    assert called([(3u64, 1u64, 1u64, "plain"), (3, 1, 2, "style"), (3, 1, 16, "own")]) == "own"
+    assert called([(3u64, 1u64, 2u64, "style"), (3, 1, 1, "plain")]) == "plain"
+    // A Macintosh's name comes first in many a font, in letters of one byte.
+    assert called([(1u64, 0u64, 1u64, "mac"), (3, 1, 1, "plain")]) == "plain" && called([(1u64, 0u64, 1u64, "mac")]) == ""
+    for (platform, encoding, taken) in [(0u64, 3u64, true), (3, 0, true), (3, 1, true), (3, 10, true), (3, 2, false), (1, 1, false), (2, 10, false)] { assert called([(platform, encoding, 1u64, "it")]) == (if taken { "it" } else { "" }) }
+    assert called([]) == ""
+}
+
+test "of a table there is as much as it has, or as is asked for" {
+    let list = b"aaaa\x00\x00\x00\x09\x00\x00\x00\x02\x00\x00\x00\x03bbbb\x00\x00\x00\x09\x00\x00\x00\x05\x00\x00\x00\x04"
+    for (tag, most, want) in [(0x61616161u32, 9u64, [2u8, 3].to_vec()), (0x62626262, 9, [5u8, 4].to_vec()), (0x62626262, 2, [5u8, 2].to_vec()), (0x63636363, 9, Vec.zeroed_u8(0))] { assert scootui.draw.collection.table(|at, len| [at.to_u8(), len.to_u8()].to_vec(), list, tag, most) == want }
+}
+
 priv fn place(b: [u8], end: str) -> u64 { scootui.draw.collection.ending(|at, len| b[std.num.min(at, b.len())..std.num.min(at + len, b.len())].to_vec(), end) }
 
 test "a language finds its own font in a collection, or the first" {
