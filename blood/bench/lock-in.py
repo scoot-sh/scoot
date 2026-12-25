@@ -10,6 +10,7 @@ Only as a user with nothing else running (as-other.sh): the system counts descri
 user, so while this runs no other program of the same one can send any."""
 import importlib.util, json, os, pwd, resource, select, socket, struct, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
+if 'LOCKER' in os.environ and subprocess.run([HERE + '/pretended.sh', os.environ['LOCKER']]).returncode: sys.exit(9)
 args = sys.argv[1:]; sys.argv = ['x', os.environ.get('MSG', args[0])]
 spec = importlib.util.spec_from_file_location('talk', HERE + '/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
 

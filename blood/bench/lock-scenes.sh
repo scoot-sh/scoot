@@ -3,7 +3,7 @@
 # writes what was seen: DIR/SCENE.txt and pictures. lock-parity.sh compares.
 set -u
 cd "$(dirname "$0")"; . ./lock-session.sh
-P=$1; D=$2; shift 2; mkdir -p $D
+P=$1; D=$2; shift 2; pretended $P; mkdir -p $D
 at() { printf '%s %s\n' "$1" "$(locked)"; }
 snap() { shot $D/$SCENE-$1.png "${@:2}"; }
 say() { m type "$1" > /dev/null; }

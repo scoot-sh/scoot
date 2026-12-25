@@ -40,6 +40,11 @@ fn main() {
     if argv.first().map(String::as_str) == Some(scootlock::reader::STAGE) {
         std::process::exit(scootlock::reader::stage());
     }
+    // For blood/bench/pretended.sh: `Pretended` is all that is ever asked.
+    if argv == ["--pretended"] {
+        println!("pretended checker");
+        return;
+    }
     let code = match cli::parse(&argv) {
         Ok(Command::Lock { font, ready_fd, output }) => scootlock::run_with(
             &scootlock::Options { font, ready_fd, output, ..Default::default() },
