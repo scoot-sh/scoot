@@ -21,6 +21,7 @@ hash in `nix/blood-apps.nix`. `scripts/update-blood`, run on Linux, writes that 
 Run it:
 
     blood/bench/package.sh           # build twice, compare, versions, closures; --once builds once
+    blood/bench/order-test.sh        # that old lists are counted; package.sh runs it too
     blood/bench/version.sh           # what a build is called
     blood/bench/package-plants.py    # the planted bugs
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
@@ -100,9 +101,12 @@ first call. The lists are in `order/`, one for each program; `nix/blood-apps.nix
 
     blood/bench/order.sh RUST_DIR            # trace all again, or: order.sh RUST_DIR scootbar
 
-- **When to run it again:** after a release or a large change. A name that is gone is passed over. Each
-  function of a start that the list lacks may cost 64 KB: with a tenth of the launcher's names taken
-  out, half of the gain was gone.
+- **When to run it again:** when the build says so, before a release, and after a change to what a start or
+  a frame runs. Each build counts the names of a list that are not in the program (`link.sh`) and warns
+  above 3 of 100; `package.sh` repeats that, and on GitHub it becomes a warning of the job. The warning
+  sees functions that were renamed or removed, not ones that are only new.
+- **What an old list costs:** nothing breaks. Each function of a start that the list lacks may cost 64 KB: with
+  a tenth of the launcher's names taken out, half of the gain was gone.
 - **Names are stable.** Between two versions of the launcher, 2542 of 2737 stayed. Three functions that
   were in both had another hash, since their types had changed.
 - **On x86** nearly all names are the same (124 of the portal's 134). Its memory was not measured.
