@@ -35,7 +35,9 @@ first; with 75 it says that something it needs is not there.
 Every end is told apart: "caught by TEST", "caught by time", "does not compile", "does not
 fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" are good;
 exit 1 if any other, 75 if some were not run. When a test runs out of time, the same tests
-run again at once without the bug: "caught by time" is only what they then get through. TURN is a command that waits for a place on
+run again at once without the bug: "caught by time" is only what they then get through. What
+hangs is first shown to `blood check`, as `blood test` 0.0.22 can turn for ever on wrong
+code. MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
 
