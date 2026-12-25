@@ -1,0 +1,79 @@
+/// Patterns: a small drawing, laid side by side.
+namespace scootsvg
+
+/// Draws one tile, at the size it is seen at, for a shape that takes up `bounds`.
+/// `m` leads from the shape's units to pixels. None draws nothing.
+fn Draw.tile(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> fails { Bad } {
+    let (chain, many) = f.chain(node, .Pattern)
+    let all = chain[0..many]
+    // The first of them that has something to draw gives the drawing.
+    let from: Option<u64> = .None
+    for n in all { if from is .None && f.doc.holds(n) { from = .Some(n) } }
+    let .Some(n) = from else { return .None }
+    if w.busy.contains(n) { return .None }
+    if w.busy.len() >= MOST_LAYERS { fail Bad { why: "too many layers" } }
+    let d = f.doc
+    let user = d.of(d.first(all, .PatternUnits) ?? Span {}).eq(b"userSpaceOnUse")
+    let box = d.of(d.first(all, .PatternContentUnits) ?? Span {}).eq(b"objectBoundingBox")
+    if (!user || box) && !(bounds.w > 0.0 && bounds.h > 0.0) { return .None }
+    let (wide, high): (f64, f64) = if user { (w.wide, w.high) } else { (1.0, 1.0) }
+    let r = Area { x: d.length(all, .X, wide, 0.0), y: d.length(all, .Y, high, 0.0), w: d.length(all, .Width, wide, 0.0), h: d.length(all, .Height, high, 0.0) }
+    if !user { r = Area { x: bounds.x + r.x * bounds.w, y: bounds.y + r.y * bounds.h, w: r.w * bounds.w, h: r.h * bounds.h } }
+    if !(r.w > 0.0 && r.h > 0.0) { return .None }
+    let to = m
+    if d.first(all, .PatternTransform) is .Some(t) {
+        let .Some(own) = matrix(d.of(t)) else { return .None }
+        to = to.on(own)
+    }
+    let .Some(back) = to.back() else { return .None }
+    // Whole pixels, so that no seam is seen.
+    let most = std.num.min(4 * std.num.max(w.edges.w, w.edges.h), MOST_SIDE).to_f64()
+    let (across, down): (f64, f64) = (std.f64.clamp((r.w * length(to.a, to.b) + 0.5).floor(), 1.0, most), std.f64.clamp((r.h * length(to.c, to.d) + 0.5).floor(), 1.0, most))
+    let zoom = Matrix { a: across / r.w, d: down / r.h }
+    let (tw, th): (u64, u64) = (across.to_u64(), down.to_u64())
+    w.toil(tw * th + 5000)?
+    let t = Draw { edges: Edges.make(tw, th), layers: [Canvas.make(tw, th)], busy: w.busy.clone(), work: w.work, wide: w.wide, high: w.high }
+    t.busy.push(n)
+    let into = zoom
+    if d.first(all, .ViewBox) is .Some(v) && area(d.of(v)) is .Some(view) {
+        into = zoom.on(fit(view, Area { x: 0.0, y: 0.0, w: r.w, h: r.h }, d.of(d.first(all, .PreserveAspectRatio) ?? Span {})))
+        t.wide = view.w
+        t.high = view.h
+    } else if box { into = zoom.on(Matrix { a: bounds.w, d: bounds.h }) }
+    let s = t.style_at(f, n)
+    t.children(f, n, s, into, w.busy.len())?
+    w.work = t.work
+    let ink = Ink { spread: .Repeat, wide: tw, tall: th, to: zoom.on(moved(-r.x, -r.y)).on(back), colors: Vec.with_capacity(tw * th) }
+    let k = byte(alpha)
+    for p in t.layers[0].px { ink.colors.push(dim(p, k)) }
+    .Some(ink)
+}
+
+/// Whether there is something in it that can be drawn.
+priv fn Doc.holds(d: Doc, n: u64) -> bool {
+    let i = n + 1
+    while i < d.nodes[n].end {
+        if d.nodes[i].tag.drawn() { return true }
+        i = d.nodes[i].end
+    }
+    false
+}
+
+/// The color of the tile that lies at a place between the middles of its pixels.
+fn Ink.tiled(ink: Ink, x: f64, y: f64) -> u32 {
+    let (x0, x1, fx) = around_one(x, ink.wide)
+    let (y0, y1, fy) = around_one(y, ink.tall)
+    let top = between(ink.colors[y0 * ink.wide + x0], ink.colors[y0 * ink.wide + x1], fx)
+    if fy == 0 { return top }
+    between(top, between(ink.colors[y1 * ink.wide + x0], ink.colors[y1 * ink.wide + x1], fx), fy)
+}
+
+/// The two pixels of `many` around a place, and how far it is from the first to the
+/// second, of 256.
+priv fn around_one(at: f64, many: u64) -> (u64, u64, u32) {
+    let whole = many.to_f64()
+    let u = at - 0.5
+    let i = ((u - (u / whole).floor() * whole) * 256.0 + 0.5).to_u64()
+    let first = (i >> 8) % many
+    (first, (first + 1) % many, (i & 255).to_u32())
+}

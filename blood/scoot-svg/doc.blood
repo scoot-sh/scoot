@@ -74,10 +74,10 @@ fn Doc.find(d: Doc, id: Span, kind: Kind) -> Option<u64> {
 
 /// What a reference wants to find.
 @derive(Copy, Eq)
-enum Kind { Drawn, Gradient, Clip, Mask, Filter }
+enum Kind { Drawn, Gradient, Pattern, Marker, Clip, Mask, Filter }
 
 priv fn Kind.fits(k: Kind, t: Tag) -> bool {
-    match k { .Drawn => t.drawn() || t == .Symbol, .Gradient => t == .Linear || t == .Radial, .Clip => t == .ClipPath, .Mask => t == .Mask, .Filter => t == .Filter }
+    match k { .Drawn => t.drawn() || t == .Symbol, .Gradient => t == .Linear || t == .Radial, .Pattern => t == .Pattern, .Marker => t == .Marker, .Clip => t == .ClipPath, .Mask => t == .Mask, .Filter => t == .Filter }
 }
 
 priv fn order(t: [u8], a: Span, b: Span) -> Ordering {

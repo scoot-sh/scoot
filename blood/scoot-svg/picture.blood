@@ -1,14 +1,17 @@
-/// Pictures that lie in the file itself: PNG in base64. Nothing else is looked for.
+/// Pictures that lie in the file itself: PNG in base64, or SVG. Nothing else is
+/// looked for.
 namespace scootsvg
 
 const HEAD: str = "data:image/png;base64,"
+priv const DRAWING: str = "data:image/svg+xml"
 /// The most pixels such a picture may have.
 const MOST_PIXELS: u64 = 1_048_576
 
-fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Bad } {
+fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fails { Bad } {
     if !s.seen { return }
     let .Some(h) = f.doc.get(n, .Href) else { return }
     let t = trim(f.doc.of(h))
+    if t.starts_with(std.bytes.of_str(DRAWING)) { w.drawing(f, n, s, m, t, depth)?; return }
     if !t.starts_with(std.bytes.of_str(HEAD)) { return }
     w.toil(t.len())?
     let code: Vec<u8> = Vec.with_capacity(t.len())
@@ -20,12 +23,7 @@ fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Bad }
     if across == 0 || down == 0 || across * down > MOST_PIXELS { return }
     w.toil(across * down * 4)?
     let real = Area { x: 0.0, y: 0.0, w: p.w.to_f64(), h: p.h.to_f64() }
-    let wide = f.doc.size(n, .Width, s.font)
-    let high = f.doc.size(n, .Height, s.font)
-    let place = Area { x: w.x(f.doc, n, .X, s), y: w.y(f.doc, n, .Y, s), w: real.w, h: real.h }
-    if wide is .Some(v) { place.w = v.of(w.wide); if high is .None { place.h = place.w * real.h / real.w } }
-    if high is .Some(v) { place.h = v.of(w.high); if wide is .None { place.w = place.h * real.w / real.h } }
-    if !(place.w > 0.0 && place.h > 0.0) { return }
+    let .Some(place) = w.place(f, n, s, real) else { return }
     let lies = fit(real, place, f.doc.of(f.doc.get(n, .PreserveAspectRatio) ?? Span {}))
     // Only what lies in its place is shown.
     let (x0, y0): (f64, f64) = (std.f64.max(lies.e, place.x), std.f64.max(lies.f, place.y))
@@ -60,6 +58,79 @@ fn Draw.picture(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Bad }
     w.edges.fill(false, if w.mode == .Clip { Ink { plain: 0xffffffff } } else { ink }, mut w.layers[at], mut w.work)
 }
 
+/// Where the picture of element `n` goes that is as large as `real`.
+priv fn Draw.place(w: Draw, f: File, n: u64, s: Style, real: Area) -> Option<Area> {
+    let wide = f.doc.size(n, .Width, s.font)
+    let high = f.doc.size(n, .Height, s.font)
+    let place = Area { x: w.x(f.doc, n, .X, s), y: w.y(f.doc, n, .Y, s), w: real.w, h: real.h }
+    if wide is .Some(v) { place.w = v.of(w.wide); if high is .None { place.h = place.w * real.h / real.w } }
+    if high is .Some(v) { place.h = v.of(w.high); if wide is .None { place.w = place.h * real.w / real.h } }
+    if place.w > 0.0 && place.h > 0.0 { .Some(place) } else { .None }
+}
+
+/// Draws a file in the file. One that cannot be read is not there.
+priv fn Draw.drawing(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, link: [u8], depth: u64) fails { Bad } {
+    if depth > MOST_DEPTH { fail Bad { why: "too deep" } }
+    let comma = link.find_byte(0, link.len(), ',')
+    if comma >= link.len() { return }
+    w.toil(link.len() * 4)?
+    let text = unpack(link[comma + 1..link.len()], link[0..comma].ends_with(b";base64"))
+    let doc = Doc.read(move text) catch { Bad { .. } => return }
+    let sheet = Sheet.read(doc)
+    let g = File { doc, sheet }
+    // What is named there is not what is named here.
+    let (busy, wide, high, mode) = (w.busy.clone(), w.wide, w.high, w.mode)
+    w.busy.clear()
+    let own = g.sheet.style(g.doc, 0, Style {}, mut w.own, mut w.work)
+    let sizes = try w.sizes(g, own)
+    w.busy = busy.clone()
+    w.mode = mode
+    let .Ok((view, size)) = sizes else { return }
+    let real = Area { x: 0.0, y: 0.0, w: size.x, h: size.y }
+    let .Some(place) = w.place(f, n, s, real) else { return }
+    if w.mode == .Measure {
+        w.pen.clear()
+        w.pen.rect(place.x, place.y, place.w, place.h, 0.0, 0.0)
+        w.measure(m)
+        return
+    }
+    let how = f.doc.of(f.doc.get(n, .PreserveAspectRatio) ?? Span {})
+    let slice = trim(how).ends_with(b"slice")
+    let into = m.on(fit(real, place, how)).on(fit(view, real, g.doc.of(g.doc.get(0, .PreserveAspectRatio) ?? Span {})))
+    if into.back() is .None { return }
+    w.busy.clear()
+    w.wide = view.w
+    w.high = view.h
+    w.push()?
+    if own.shown { w.children(g, 0, own, into, depth + 1)? }
+    // Only one that fills its place and more is cut to it.
+    if slice { w.only_in(place, m, byte(s.alpha))? } else {
+        let at = w.layers.len() - 1
+        let top = w.pop()
+        w.layers[at - 1].lay(top, byte(s.alpha))
+        w.drop(top)
+    }
+    w.busy = busy
+    w.wide = wide
+    w.high = high
+}
+
+/// What a link holds: in base64, or with some letters as `%` and their number.
+priv fn unpack(t: [u8], base64: bool) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(t.len())
+    if base64 {
+        for c in t { if !blank(c) { out.push(c) } }
+        return std.enc.base64_decode_vec(out, .Standard) catch { std.Malformed { .. } => [] }
+    }
+    let i: u64 = 0
+    while i < t.len() {
+        if t[i] == '%' && i + 2 < t.len() && hex(t[i + 1]) is .Some(a) && hex(t[i + 2]) is .Some(b) { out.push((a * 16 + b).to_u8()); i += 3; continue }
+        out.push(t[i])
+        i += 1
+    }
+    out
+}
+
 /// The color of a picture between the middles of its pixels.
 fn Ink.pixel(ink: Ink, x: f64, y: f64) -> u32 {
     let u = (std.f64.clamp(x - 0.5, 0.0, (ink.wide - 1).to_f64()) * 256.0).to_u64()
@@ -72,7 +143,7 @@ fn Ink.pixel(ink: Ink, x: f64, y: f64) -> u32 {
 }
 
 /// `k` of 256 of the way from one color to another.
-priv fn between(a: u32, b: u32, k: u32) -> u32 {
+fn between(a: u32, b: u32, k: u32) -> u32 {
     let rb = (a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k + 0x800080
     let ag = (a >> 8 & 0xff00ff) * (256 - k) + (b >> 8 & 0xff00ff) * k + 0x800080
     rb >> 8 & 0xff00ff | ag & 0xff00ff00

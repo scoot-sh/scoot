@@ -1,18 +1,21 @@
-/// Gradients, as the file describes them.
+/// What a shape is painted with, as the file describes it: gradients, and which
+/// element gives one.
 namespace scootsvg
 
-/// How many gradients may refer to one another.
+/// How many gradients or patterns may refer to one another.
 const CHAIN: u64 = 16
 
 /// A paint made ready for one shape: `m` leads from its units to pixels, `bounds` is
 /// what it takes up. None draws nothing.
-fn Draw.ink(mut w: Draw, f: File, p: Paint, s: Style, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+fn Draw.ink(mut w: Draw, f: File, p: Paint, s: Style, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> fails { Bad } {
     match p {
         .None => .None
         .Color(c) => solid(c, alpha)
         .Current => solid(s.color, alpha)
         .Link { id, other } => {
-            if f.doc.find(id, .Gradient) is .Some(n) { w.gradient(f, n, alpha, m, bounds) } else { solid(other, alpha) }
+            if f.doc.find(id, .Gradient) is .Some(n) { return w.gradient(f, n, alpha, m, bounds) }
+            if f.doc.find(id, .Pattern) is .Some(n) && w.tile(f, n, alpha, m, bounds)? is .Some(ink) { return .Some(ink) }
+            solid(other, alpha)
         }
     }
 }
@@ -30,15 +33,21 @@ fn File.linked(f: File, n: u64, kind: Kind) -> Option<u64> {
     f.doc.find(Span { at: s.at + 1, end: s.end }, kind)
 }
 
-priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+/// An element and those it takes from what it does not say itself, and how many.
+fn File.chain(f: File, node: u64, kind: Kind) -> ([u64; 16], u64) {
     let chain: [u64; 16] = [0; 16]
     let many: u64 = 0
     let next: Option<u64> = .Some(node)
     while many < CHAIN && next is .Some(n) {
         chain[many] = n
         many += 1
-        next = f.linked(n, .Gradient)
+        next = f.linked(n, kind)
     }
+    (chain, many)
+}
+
+priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+    let (chain, many) = f.chain(node, .Gradient)
     let all = chain[0..many]
     let stops: Vec<Stop> = []
     for n in all {
@@ -89,12 +98,12 @@ priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bo
 }
 
 /// What the first of these elements says that says anything.
-priv fn Doc.first(d: Doc, all: [u64], key: Key) -> Option<Span> {
+fn Doc.first(d: Doc, all: [u64], key: Key) -> Option<Span> {
     for n in all { if d.get(n, key) is .Some(s) { return .Some(s) } }
     .None
 }
 
-priv fn Doc.length(d: Doc, all: [u64], key: Key, whole: f64, other: f64) -> f64 {
+fn Doc.length(d: Doc, all: [u64], key: Key, whole: f64, other: f64) -> f64 {
     let .Some(s) = d.first(all, key) else { return other }
     match size(trim(d.of(s)), 12.0) { .Some(v) => v.of(whole), .None => other }
 }

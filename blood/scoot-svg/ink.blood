@@ -13,7 +13,7 @@ struct Ink {
     round: bool = false
     /// From pixels to the gradient: x from 0 to 1 along a line, or the unit circle.
     to: Matrix = Matrix {}
-    /// The size of a picture, whose pixels are `colors`.
+    /// The size of a picture, whose pixels are `colors`. A tile repeats.
     wide: u64 = 0
     tall: u64 = 0
     // Where the light of a round one comes from, and how large it is there.
@@ -34,7 +34,7 @@ fn Ink.row(ink: Ink, mut on: Canvas, y: u64, from: u64, to: u64, cover: [u8]) {
     for x in from..to {
         let c = cover[x]
         if c != 0 {
-            let p = if ink.wide > 0 { ink.pixel(gx, gy) } else { ink.at(gx, gy) }
+            let p = if ink.wide > 0 { if ink.spread == .Repeat { ink.tiled(gx, gy) } else { ink.pixel(gx, gy) } } else { ink.at(gx, gy) }
             on.px[at + x] = over(if c == 255 { p } else { dim(p, c.to_u32()) }, on.px[at + x])
         }
         gx += ink.to.a

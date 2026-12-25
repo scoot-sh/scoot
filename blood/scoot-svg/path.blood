@@ -7,7 +7,7 @@ struct Knot { x: f64, y: f64, soft: bool = false }
 
 /// The knots from `at` to `end` hang together.
 @derive(Copy)
-struct Part { at: u64, end: u64 = 0, closed: bool = false, drawn: bool = false }
+struct Part { at: u64, end: u64 = 0, closed: bool = false, begun: bool = false }
 
 /// Writes down where a pen goes.
 struct Pen {
@@ -19,6 +19,11 @@ struct Pen {
     grain: f64 = 0.1
     /// Half the width of the stroke, or 0 without one: its edge bends more than the curve does.
     half: f64 = 0.0
+    /// Whether to write down in `ends` which knots end a piece of the path.
+    tells: bool = false
+    ends: Vec<u64> = []
+    /// A new part was asked for, and does not merely follow one that was closed.
+    priv moved: bool = false
 }
 
 /// More are a file made to be slow.
@@ -27,6 +32,8 @@ const MOST_KNOTS: u64 = 400_000
 fn Pen.clear(mut p: Pen) {
     p.knots.clear()
     p.parts.clear()
+    p.ends.clear()
+    p.moved = false
     p.now = Dot {}
     p.first = Dot {}
 }
@@ -35,6 +42,7 @@ fn Pen.move_to(mut p: Pen, d: Dot) {
     p.lift()
     p.now = d
     p.first = d
+    p.moved = true
 }
 
 /// Ends the part; the next line starts one at `now`.
@@ -46,7 +54,8 @@ fn Pen.lift(mut p: Pen) {
 priv fn Pen.down(mut p: Pen) {
     let n = p.parts.len()
     if n > 0 && p.parts[n - 1].end == 0 { return }
-    p.parts.push(Part { at: p.knots.len(), drawn: true })
+    p.parts.push(Part { at: p.knots.len(), begun: p.moved })
+    p.moved = false
     p.knots.push(Knot { x: p.now.x, y: p.now.y })
 }
 
@@ -56,11 +65,17 @@ fn Pen.line_to(mut p: Pen, d: Dot) {
     p.now = d
 }
 
+priv fn Pen.tell(mut p: Pen) { if p.tells && p.knots.len() > 0 { p.ends.push(p.knots.len() - 1) } }
+
+/// The same for a shape: all its corners, and where its curves meet.
+fn Pen.tell_all(mut p: Pen) { if p.tells { for i in 0..p.knots.len() { if !p.knots[i].soft { p.ends.push(i) } } } }
+
 fn Pen.close(mut p: Pen) {
     p.down()
     let n = p.parts.len()
     p.parts[n - 1].closed = true
     p.lift()
+    p.moved = true
     p.now = p.first
 }
 
@@ -251,6 +266,7 @@ fn Pen.path(mut p: Pen, t: [u8]) {
             _ => p.arc_to(v[0], v[1], v[2], v[3] > 0.0, v[4] > 0.0, Dot { x: from.x + v[5], y: from.y + v[6] })
         }
         before = kind
+        if kind != 'M' && kind != 'Z' { p.tell() }
     }
     p.lift()
 }

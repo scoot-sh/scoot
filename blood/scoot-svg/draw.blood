@@ -71,7 +71,7 @@ pub fn draw(file: [u8], side: u64) -> Vec<u8> fails { Bad } {
 }
 
 /// The part of the plane the file shows, and how large it wants to be.
-priv fn Draw.sizes(mut w: Draw, f: File, s: Style) -> (Area, Dot) fails { Bad } {
+fn Draw.sizes(mut w: Draw, f: File, s: Style) -> (Area, Dot) fails { Bad } {
     let view: Option<Area> = match f.doc.get(0, .ViewBox) { .Some(t) => area(f.doc.of(t)), .None => .None }
     let across = f.doc.size(0, .Width, s.font)
     let down = f.doc.size(0, .Height, s.font)
@@ -161,7 +161,7 @@ fn Draw.styled(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
     let mask: Option<u64> = if paints { f.doc.find(s.mask, .Mask) } else { .None }
     let filters = paints && !s.filter.empty()
     let both = !(s.fill is .None) && !(s.stroke is .None)
-    let alone = (f.doc.nodes[n].tag.shape() && !both || f.doc.nodes[n].tag == .Image)
+    let alone = f.doc.nodes[n].tag.shape() && !both && !s.marked() || f.doc.nodes[n].tag == .Image
     if clip is .None && mask is .None && !filters && (s.alpha >= 1.0 || alone || !paints) { w.inside(f, n, s, m, depth)?; return }
     // A filter that is not there, as if it let nothing through.
     let filter: Option<u64> = if filters { f.doc.find(s.filter, .Filter) } else { .None }
@@ -291,8 +291,8 @@ fn Draw.inside(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
             if i < f.doc.nodes[n].end { w.node(f, i, s, m, depth + 1)? }
         }
         .Use => w.used(f, n, s, m, depth)?
-        .Image => w.picture(f, n, s, m)?
-        _ => w.shape(f, n, s, m)?
+        .Image => w.picture(f, n, s, m, depth)?
+        _ => w.shape(f, n, s, m, depth)?
     }
 }
 
@@ -340,16 +340,16 @@ priv fn Draw.port(mut w: Draw, f: File, n: u64, sized: u64, s: Style, m: Matrix,
     w.high = old_high
 }
 
-priv fn Draw.shape(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Bad } {
+priv fn Draw.shape(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fails { Bad } {
     if !s.seen { return }
     let scale = m.scale() * w.zoom
     let across = diagonal(w.wide, w.high)
     let width = s.width.of(across)
     let strokes = w.mode == .Paint && !(s.stroke is .None) && width > 0.0
-    w.pen.clear()
-    w.pen.grain = std.f64.max(0.08 / scale, 0.000000001)
-    w.pen.half = if strokes { width / 2.0 } else { 0.0 }
-    w.outline(f, n, s)
+    let marked = w.mode == .Paint && s.marked()
+    // The directions at the corners are as right as those of a stroke.
+    let half = if strokes { width / 2.0 } else if marked { 0.000001 } else { 0.0 }
+    w.trace(f, n, s, scale, half, marked)
     w.toil(w.pen.knots.len() * 4)?
     if w.pen.knots.len() >= MOST_KNOTS { fail Bad { why: "too many lines" } }
     if w.pen.parts.len() == 0 { return }
@@ -363,19 +363,37 @@ priv fn Draw.shape(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Ba
         return
     }
     let b = around(w.pen.knots)
-    for turn in 0..2 {
-        if (turn == 0) == s.stroke_first {
-            if !strokes { continue }
-            let .Some(ink) = w.ink(f, s.stroke, s, s.stroke_alpha * s.alpha, m, b) else { continue }
-            w.stroke(f, s, m, across)?
-            w.edges.fill(false, ink, mut w.layers[at], mut w.work)
-        } else {
-            let .Some(ink) = w.ink(f, s.fill, s, s.fill_alpha * s.alpha, m, b) else { continue }
-            w.enclose(m)
-            w.edges.fill(s.odd, ink, mut w.layers[at], mut w.work)
+    for step in s.order {
+        match step {
+            .Stroke => if strokes {
+                let .Some(ink) = w.ink(f, s.stroke, s, s.stroke_alpha * s.alpha, m, b)? else { continue }
+                w.stroke(f, s, m, across)?
+                w.edges.fill(false, ink, mut w.layers[at], mut w.work)
+            }
+            .Fill => {
+                let .Some(ink) = w.ink(f, s.fill, s, s.fill_alpha * s.alpha, m, b)? else { continue }
+                w.enclose(m)
+                w.edges.fill(s.odd, ink, mut w.layers[at], mut w.work)
+            }
+            .Markers => if marked {
+                w.markers(f, s, m, width, depth)?
+                // They took the pen, and the edges may be hard in them.
+                if s.order[2] != .Markers { w.trace(f, n, s, scale, half, marked); w.edges.hard = s.hard }
+            }
         }
         w.toil(0)?
     }
+}
+
+/// Has the pen draw an element, fine enough for a stroke that is twice `half` wide.
+priv fn Draw.trace(mut w: Draw, f: File, n: u64, s: Style, scale: f64, half: f64, tells: bool) {
+    w.pen.clear()
+    w.pen.grain = std.f64.max(0.08 / scale, 0.000000001)
+    w.pen.half = half
+    w.pen.tells = tells
+    w.outline(f, n, s)
+    if f.doc.nodes[n].tag != .Path { w.pen.tell_all() }
+    w.pen.tells = false
 }
 
 /// Gives the pen the shape of an element.

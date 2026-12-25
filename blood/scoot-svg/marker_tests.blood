@@ -1,0 +1,99 @@
+namespace scootsvg
+
+/// A square of a unit that lies ahead of its corner, red, and a blue one beside it.
+priv fn mark(attrs: str) -> str { "<marker id='m' markerUnits='userSpaceOnUse' overflow='visible' ${attrs}><rect width='1' height='1' fill='red'/><rect y='1' width='1' height='1' fill='blue'/></marker>" }
+
+/// Where on ten by ten pixels red ones and blue ones are.
+priv fn found(inner: str) -> str {
+    let s = shot(inner, 10)
+    let out = ""
+    for y in 0..10 { for x in 0..10 { let p = s.at(x, y); if p == RED { out.push("R${x}${y} ") } else if p == BLUE { out.push("B${x}${y} ") } } }
+    out.trim()
+}
+
+test "markers lie at the first corner, the last, and those between" {
+    let line = "d='M1 1H3V5H7' fill='none'"
+    assert found("${mark("")}<path ${line} marker-start='url(#m)'/>") == "R11 B12"
+    assert found("${mark("")}<path ${line} marker-end='url(#m)'/>") == "R75 B76"
+    assert found("${mark("")}<path ${line} marker-mid='url(#m)'/>") == "R31 B32 R35 B36"
+    assert found("${mark("")}<g style='marker:url(#m)'><path ${line}/></g>") == "R11 R31 B12 B32 R35 R75 B36 B76"
+    assert found("${mark("")}<g marker-end='url(#m)'><path ${line} marker-end='none'/></g>") == ""
+    // Arcs and curves have no corners inside, and a part more begins with one.
+    assert found("${mark("")}<path d='M1 1A2 2 0 1 1 5 1M1 7C2 6 4 6 5 7' fill='none' marker-mid='url(#m)'/>") == "R51 B52 R17 B18"
+    for shape in ["<line x1='1' y1='1' x2='7' y2='5'", "<polyline points='1 1 4 1 7 5' fill='none'"] { assert found("${mark("")}${shape} marker-start='url(#m)' marker-end='url(#m)'/>") == "R11 B12 R75 B76" }
+    // A closed shape ends where it began.
+    assert found("${mark("")}<polygon points='1 1 4 1 7 5' fill='none' marker-end='url(#m)'/>") == "R11 B12"
+    assert found("${mark("")}<path d='M1 1H4V4ZL7 7' fill='none' marker-mid='url(#m)'/>") == "R11 R41 B12 B42 R44 B45"
+    // As is the corner after three others, and a circle's quarters.
+    assert found("${mark("")}<rect x='1' y='1' width='6' height='5' fill='none' marker-mid='url(#m)'/>") == "R71 B72 R16 R76 B17 B77"
+    assert found("${mark("")}<circle cx='4' cy='4' r='3' fill='none' style='marker:url(#m)'/>") == "R41 B42 R14 R74 B15 B75 R47 B48"
+}
+
+priv fn at(orient: str, d: str, which: str) -> str { found("${mark("orient='${orient}'")}<path d='${d}' fill='none' marker-${which}='url(#m)'/>") }
+
+test "a marker is turned as the line runs" {
+    assert at("auto", "M5 5V9", "start") == "B35 R45"
+    assert at("auto", "M5 1V5", "end") == "B35 R45"
+    assert at("auto-start-reverse", "M5 5V9", "start") == "R54 B64"
+    assert at("auto-start-reverse", "M5 1V5", "end") == "B35 R45"
+    assert at("90", "M5 5H9", "start") == "B35 R45" && at("90deg", "M5 5H9", "start") == "B35 R45" && at("100grad", "M5 5H9", "start") == "B35 R45" && at(".25turn", "M5 5H9", "start") == "B35 R45"
+    // At a corner in the middle of both ways: from up to down goes across.
+    assert at("auto", "M5 1V5V1", "mid") == "B43 R44"
+    // Pieces without length have no direction, a curve that of its handles.
+    assert at("auto", "M5 5L5 5V9", "start") == "B35 R45"
+    assert at("auto", "M5 5C5 6 6 9 9 9", "start") == "B35 R45"
+}
+
+priv fn wide(attrs: str) -> str { found("<marker id='m' ${attrs}><rect width='4' height='4' fill='red'/></marker><path d='M4 4H9' fill='none' stroke-width='2' marker-start='url(#m)'/>") }
+
+priv fn square(x: u64, y: u64, n: u64) -> str {
+    let out: Vec<str> = []
+    for v in y..y + n { for u in x..x + n { out.push("R${u}${v}") } }
+    std.text.join(out, " ")
+}
+
+test "a marker is as large as the stroke, fitted to its view, held at its point and cut" {
+    assert wide("markerWidth='1' markerHeight='1'") == square(4, 4, 2)
+    assert wide("") == square(4, 4, 6)
+    assert wide("markerWidth='1' markerHeight='1' refX='1' refY='1'") == square(2, 2, 2)
+    assert wide("markerWidth='2' markerHeight='2' viewBox='0 0 4 4' refX='2' refY='2'") == square(2, 2, 4)
+    assert wide("markerWidth='1' markerHeight='1' overflow='visible'") == square(4, 4, 6)
+    assert wide("markerWidth='0' markerHeight='1'") == "" && wide("viewBox='0 0 0 4'") == square(4, 4, 6)
+}
+
+test "paint-order puts markers under the line too" {
+    for (order, top, side) in [("normal", RED, RED), ("markers", BLACK, BLACK), ("markers stroke fill", 0xff008000u32, BLACK), ("fill markers", BLACK, BLACK), ("stroke markers", 0xff008000u32, RED), ("stroke", RED, RED), ("nonsense", RED, RED)] {
+        let s = shot("${mark("")}<path d='M2 2H8V8H2Z' fill='green' stroke='#000' stroke-width='2' paint-order='${order}' marker-start='url(#m)'/><path d='M0 0'/>", 10)
+        let bare = shot("${mark("")}<path d='M2 2H8V8H2Z' fill='none' stroke='#000' stroke-width='2' paint-order='${order}' marker-start='url(#m)'/>", 10)
+        assert s.at(2, 2) == top && bare.at(2, 2) == side
+    }
+}
+
+test "a shape and its markers are see-through together" {
+    let s = shot("${mark("")}<path d='M1 1H9' stroke='red' stroke-width='4' opacity='.5' marker-start='url(#m)'/>", 10)
+    assert s.at(1, 1) == 0x80800000 && s.at(1, 2) == 0x80000080 && s.at(5, 2) == 0x80800000
+    // They count neither to its size nor to a clip path.
+    assert found("${mark("")}<clipPath id='c'><path d='M1 1H3V2H1Z' marker-end='url(#m)'/></clipPath><rect width='10' height='10' fill='red' clip-path='url(#c)'/>") == "R11 R21"
+}
+
+test "markers in markers end" {
+    assert refusal("<svg viewBox='0 0 9 9'><marker id='m'><path d='M0 0H5V5' marker-mid='url(#m)' marker-end='url(#n)'/></marker><marker id='n'><path d='M0 0H5V5' marker-mid='url(#m)'/></marker><path d='M0 0H5V5' marker-mid='url(#m)'/></svg>", 16) == "drawn"
+    let all = ""
+    for i in 1..30 { all.push("<marker id='m${i}'><path d='M0 0H1V1H0V2H1V3' style='marker:url(#m${i - 1})'/></marker>") }
+    let end = refusal("<svg viewBox='0 0 9 9'>${all}<path d='M0 0H5V5' style='marker:url(#m29)'/></svg>", 16)
+    assert end == "too much work" || end == "too many layers"
+}
+
+test "a drawing in a picture is drawn, whichever way it is written down" {
+    let inner = "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='1'><g fill='red'><rect id='r' width='1' height='1'/></g><use href='#r' x='1' style='fill:blue'/></svg>"
+    let code = "PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScyJyBoZWlnaHQ9JzEnPjxnIGZpbGw9J3JlZCc+PHJlY3QgaWQ9J3InIHdpZHRoPScxJyBoZWlnaHQ9JzEnLz48L2c+PHVzZSBocmVmPScjcicgeD0nMScgc3R5bGU9J2ZpbGw6Ymx1ZScvPjwvc3ZnPg=="
+    let signs = inner.replace("%", "%25").replace("#", "%23").replace("<", "%3C").replace("'", "%27")
+    for link in ["data:image/svg+xml;base64,${code}", "data:image/svg+xml,${signs}", "data:image/svg+xml;charset=utf-8,${signs}"] {
+        let s = shot("<rect id='r' width='1' height='1' fill='none'/><image href=\"${link}\" x='2' y='2' width='6' height='6'/>", 10)
+        assert s.at(2, 4) == RED && s.at(4, 5) == RED && s.at(5, 4) == BLUE && s.at(7, 5) == BLUE
+        assert s.at(3, 2) == 0 && s.at(1, 4) == 0 && s.at(8, 4) == 0
+        let half = shot("<image href=\"${link}\" width='10' height='5' opacity='.5'/>", 10)
+        assert half.at(2, 2) == 0x80800000
+    }
+    for link in ["data:image/svg+xml;base64,&amp;", "data:image/svg+xml", "data:image/svg+xml,nonsense", "data:image/svg+xml,%3Csvg/>"] { assert shot("<image href=\"${link}\" width='6' height='6'/><rect width='1' height='1'/>", 10).covered() == 1.0 }
+}
