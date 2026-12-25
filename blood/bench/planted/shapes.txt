@@ -254,7 +254,7 @@ if s != NONE { w.clients[c].surfaces[s].fraction = 0 }
 >>>>
 
 <<<< scootui/cover.blood
-            if holds.card { c.owes.card = false }
+                c.owes.card = false
 
 ====
 >>>>

@@ -3,7 +3,7 @@
 # leaves the pictures in DIR.
 set -u
 . "$(dirname "$0")/lock-session.sh"
-P=$1; D=$2; mkdir -p $D
+P=$1; D=$2; pretended "$P"; mkdir -p $D
 session 1280 800 1
 lock $P; until_locked || echo "never locked"
 sleep .5; locked; echo; shot $D/idle.png

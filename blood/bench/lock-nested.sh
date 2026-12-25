@@ -3,7 +3,7 @@
 # of the Rust one, locked and opened there; how soon the locker hears that
 # nothing of the session is seen, and that it opens again.
 cd "$(dirname "$0")"; . ./lock-session.sh
-S=$2; session 1000 700 1; outer=$WAYLAND_DISPLAY
+pretended "$1"; S=$2; session 1000 700 1; outer=$WAYLAND_DISPLAY
 $3 --nested --socket $XDG_RUNTIME_DIR/inner.sock > $XDG_RUNTIME_DIR/inner.log 2>&1 & I=$!
 for _ in $(seq 100); do W=$(ls $XDG_RUNTIME_DIR | grep -E '^wayland-[0-9]+$' | grep -v "^$outer$" | head -1); [ -n "$W" ] && [ -S $XDG_RUNTIME_DIR/inner.sock ] && break; sleep .05; done
 sleep .5; export WAYLAND_DISPLAY=$W SCOOT_SOCKET=$XDG_RUNTIME_DIR/inner.sock

@@ -5,6 +5,9 @@
 # script: lines of WORD<tab>TEXT<tab>ANSWER; "try" begins the next attempt's PAM
 use strict; use warnings;
 use IO::Socket::UNIX; use IO::Select; use JSON::PP; use Time::HiRes qw(sleep);
+# greetd.pl ask SOCKET: ends with 0 if one of these listens there.
+if (@ARGV == 2 && $ARGV[0] eq 'ask') { $SIG{ALRM} = sub { exit 1 }; alarm 3; my $c = IO::Socket::UNIX->new(Peer => $ARGV[1]) or exit 1; my $q = '{"type":"pretended"}'; syswrite($c, pack('L', length $q) . $q);
+  my $got = ''; while (length $got < 13) { sysread($c, $got, 64, length $got) or exit 1 } exit($got eq pack('L', 9) . 'greetd.pl' ? 0 : 1) }
 my ($path, $script, $log) = @ARGV;
 my @tries = ([]); my %on;
 open(my $s, '<', $script) or die; while (<$s>) { chomp; my @w = split /\t/, $_, -1;
@@ -49,6 +52,7 @@ while (my @ready = $all->can_read) { for my $c (@ready) {
   if (!$got) { $all->remove($c); delete $in{$c}; close $c; next }
   while (length($in{$c} // '') >= 4) { my $n = unpack('L', $in{$c}); last if length($in{$c}) < 4 + $n;
     my $body = substr($in{$c}, 4, $n); substr($in{$c}, 0, 4 + $n) = '';
+    if ($body eq '{"type":"pretended"}') { syswrite($c, pack('L', 9) . 'greetd.pl'); next }
     my $q = eval { $json->decode($body) }; my $a = $q ? answer($q) : undef;
     print $l "asked ", ($q ? $json->encode($q) : "garbage"), "\n";
     print $l "now ", ($set ? "setting up $set->{user}" : "idle"), ", $due due\n";
