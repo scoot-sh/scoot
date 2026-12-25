@@ -1,20 +1,87 @@
 Edits to site/ that are true only once the programs in Blood are what people get. Apply then, with: git apply blood/site-when-blood-ships.patch
 
+diff --git a/site/src/content/docs/desktop/idle-lock.md b/site/src/content/docs/desktop/idle-lock.md
+index dbe1c11cd..2ba9b6093 100644
+--- a/site/src/content/docs/desktop/idle-lock.md
++++ b/site/src/content/docs/desktop/idle-lock.md
+@@ -48,9 +48,10 @@ The lock paths wait until scootlock reports the lock up (its
+ [`--ready-fd`](../scootlock/index.md#options)): locked, and the lock
+ screen on every output. They wait up to 5 seconds when locking and 30
+ before sleep. logind stops waiting for sleep after its
+-`InhibitDelayMaxSec` (5 seconds by default), so if scootlock has not
+-locked by then, **the machine sleeps unlocked** and the lock comes up
+-after resume.
++`InhibitDelayMaxSec` (5 seconds by default). If scootlock has not
++locked shortly before that, scoot locks the session without it
++([`before_sleep`](../scoot/configure.md#lock)), and scootlock takes
++over when it is up.
+ 
+ If you set `desktop.idle.lock.package`, it must match
+ `desktop.idle.lock.daemon`: scootlock and swaylock take different flags.
+@@ -122,8 +123,9 @@ programs.scoot.desktop = {
+ ## Lock with idle off
+ 
+ With `idle.enable = false` or `idle.lock.enable = false`, nothing locks
+-by itself: not after a while, not before sleep and not on a docked lid
+-close. The profile installs no locker, and nothing answers
++by itself after a while or on a docked lid close. Before sleep scoot still
++does, if `scootlock` is installed
++([`before_sleep`](../scoot/configure.md#lock)). The profile installs no locker, and nothing answers
+ `loginctl lock-session`.
+ 
+ `Super+Escape` then runs scoot's own `lock`, which starts `scootlock`. If
 diff --git a/site/src/content/docs/scoot/configure.md b/site/src/content/docs/scoot/configure.md
-index f65d372cd..08d18d82f 100644
+index f65d372cd..b8f650b57 100644
 --- a/site/src/content/docs/scoot/configure.md
 +++ b/site/src/content/docs/scoot/configure.md
-@@ -165,6 +165,10 @@ Three things run the command:
+@@ -142,6 +142,7 @@ entry (`quit` included) is refused by name.
+ |---|---|---|---|---|
+ | `command` | string or array of strings | `"scootlock"` | live | The locker scoot runs, with no shell. A string is split on whitespace, like `spawn`; an array is the arguments as written, like `[switcher] command`, for an argument with a space in it. |
+ | `idle_timeout` | integer (seconds) | `0` (off) | live; the count starts over | Lock after this long without input. |
++| `before_sleep` | boolean | `true` | live | In a `--tty` session, lock before the machine sleeps, if `command` is installed. |
+ 
+ ```toml title="config.toml"
+ [lock]
+@@ -150,7 +151,7 @@ idle_timeout = 600   # lock after ten minutes without input
+ # or, as arguments: command = ["swaylock", "-f", "-i", "/home/you/My Pictures/lock.png"]
+ ```
+ 
+-Three things run the command:
++Four things run the command:
+ 
+ - `Super+Escape` (the `lock` [action](../msg/actions.md)) and `scoot msg
+   lock`. `scoot msg lock --wait` returns once the session is locked.
+@@ -164,6 +165,22 @@ Three things run the command:
+   seconds, the screen switches off anyway, unlocked, and the log says why.
    While it waits, `scoot msg outputs` still reports it on. Switching off
    one screen of several locks nothing.
- 
-+From then until the session is locked, keys you type go to no window, so a
-+password typed too early is not sent in a chat. That ends when the locker
-+exits, or after 3 seconds. Your keybindings still work.
++- The machine going to sleep, on systems with logind and with `before_sleep`
++  on. The machine waits until every screen shows the lock. This needs no idle
++  daemon; if you run one that locks before sleep, such as swayidle, scoot
++  leaves it a second to do so first.
 +
++logind waits for its `InhibitDelayMaxSec`, 5 seconds by default. If the
++locker fails, or needs more than 70% of that, scoot locks the session itself:
++the screens turn red, and after waking `Super+Escape` starts the locker. Fix a
++`command` that fails before you rely on this: until a locker runs, nothing
++unlocks the session. The log names the command and says what happened. For a
++locker that is slow, raise the limit in `/etc/systemd/logind.conf`.
++
++From the moment a lock is asked for until the session is locked, keys you type
++go to no window, so a password typed too early is not sent in a chat. That
++includes `loginctl lock-session`. They get through again when the locker
++exits, or after 3 seconds. Your keybindings still work.
+ 
  Nothing runs while the session is already locked, or while the locker scoot
  started in the last 10 seconds has not locked yet. If the locker crashes
- and the screen turns red, `Super+Escape` or `scoot msg lock` starts it
+@@ -431,6 +448,7 @@ scale = 1.0
+ # The locker Super+Escape and `scoot msg lock` run. Live on reload.
+ # command = "scootlock"
+ # idle_timeout = 600            # seconds without input; 0 (the default) is off
++# before_sleep = true           # lock before the machine sleeps (--tty)
+ 
+ # [gestures]
+ # Multi-finger touchpad swipes. Live on reload.
 diff --git a/site/src/content/docs/scoot/protocols.md b/site/src/content/docs/scoot/protocols.md
 index 448ac2bb3..4ebcae18e 100644
 --- a/site/src/content/docs/scoot/protocols.md
