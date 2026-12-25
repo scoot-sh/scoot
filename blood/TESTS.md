@@ -151,7 +151,7 @@ run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, whe
 ## Tests that need real time or a real program
 
 Look here first when a test fails on a slow machine and passes on yours. `scripts/blood-test` gives each test 120 s, or
-what `--timeout` says. `blood test` by itself gives 30 s, and so does `bench/plants`, which then says "timed out".
+what `--timeout` says, and `bench/plants` gives as much. `blood test` by itself gives 30 s.
 
 | Test file | What it waits for | Its limit |
 |---|---|---|
