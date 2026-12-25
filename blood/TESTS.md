@@ -17,12 +17,12 @@ or no test ran.
 | `blood check` | All of it compiles, also what no test reaches, such as a `main` |
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test. CI runs it |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
-| The planted bugs, `bench/prove-bugs.txt` and the other lists | The tests notice those bugs. A green run alone does not show that |
+| `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 
 The last two take minutes and are for the nightly run:
 
     blood/bench/walks.sh
-    # and every line of blood/bench/prove-bugs.txt through the runner of the planted lists
+    blood/bench/plants prove      # those of scoot-prove; without a name, all lists
 
 ## Which verdicts are kept
 
@@ -84,7 +84,7 @@ Look here first when a test fails on a slow machine and passes on yours.
 
 | Test file | What it waits for | Its limit |
 |---|---|---|
-| `scoot/alone`, `locker`, `logind` | a locker that ends | 60 s; `alone` 5 s |
+| `scoot/alone`, `locker`, `logind` | a locker that ends | 60 s |
 | `scoot/paper`, `server` | a stand-in's file; a still screen of 40 ms | 60 s |
 | `scoot/trial` | a program that never answers, 100 ms | 60 s |
 | `scoot/record` | a full pipe, 30 ms | none above |

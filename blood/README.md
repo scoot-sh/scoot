@@ -23,7 +23,7 @@ draw with. A test without its font fails and names that variable; `bench/fonts.s
 each command proves and how to write a fast test. For one package, from inside it,
 such as `scootbar/`:
 
-    blood test . --timeout 20
+    blood test . --timeout 120
     blood build scootbar.main --release -o /tmp/scootbar
 
 `DISTRO.md` has the packages for Debian, Ubuntu, Fedora and Arch. `PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the

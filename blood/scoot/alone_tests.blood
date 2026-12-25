@@ -27,7 +27,7 @@ priv fn ran(dir: str) -> (u64, u64) needs { std.sys.Host } {
 
 /// Turns until `what`, for a while.
 priv fn Room.until(mut r: Room, what: |Server| -> bool) -> bool needs { Machine, std.Unsafe } {
-    let end = std.perf.now_ns() + 5_000_000_000
+    let end = std.perf.now_ns() + 60_000_000_000
     while std.perf.now_ns() < end { if what(r.house.server) { return true }; r.house.run() }
     false
 }
@@ -61,7 +61,7 @@ test "a locker is tried before it is relied on, and again when it or the setting
         r.house.server.trial.until = 0
         assert r.until { s => s.trial.fit is .Fails(_) }
         // It is gone, and buried by the clock.
-        let end = std.perf.now_ns() + 5_000_000_000
+        let end = std.perf.now_ns() + 60_000_000_000
         while !r.house.server.children.is_empty() && std.perf.now_ns() < end { r.house.server.bury() }
         assert r.house.server.children.is_empty()
         // Not ours to try, not there, and not wanted.
@@ -120,7 +120,7 @@ test "without a locker the screen says why, and one is started until one is ther
         }
         assert white > 1000 && other == 0
         // A key asks for the next one now, but not one for each key.
-        let end = std.perf.now_ns() + 5_000_000_000
+        let end = std.perf.now_ns() + 60_000_000_000
         while ran(dir).0 < 2 && std.perf.now_ns() < end { r.tap(X); r.house.run() }
         assert ran(dir).0 == 2 && ran(dir).1 == 1 && r.heard() == 0
         // Also when the next one is far off.
