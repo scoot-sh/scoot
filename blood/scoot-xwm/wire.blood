@@ -27,6 +27,7 @@ pub fn Out.i16(mut o: Out, x: i32) { o.bytes.push_u16_le(std.num.clamp(x, -32_76
 
 pub fn Out.pad(mut o: Out) { while o.bytes.len() % 4 != 0 { o.bytes.push_byte(0) } }
 
+// Bounded: `from` is where this request began.
 pub fn Out.end(mut o: Out) {
     o.pad()
     o.bytes.put_u16_le(o.from + 2, ((o.bytes.len() - o.from) / 4).to_u16())
@@ -381,6 +382,7 @@ pub struct Value {
 
 /// Where in the answer `b` a property's value is; as if there were none when
 /// the answer's numbers disagree.
+/// Bounded: an answer is 32 bytes at least.
 pub fn value(b: [u8]) -> Value {
     let format = b[1]
     let len = u32_at(b, 16).to_u64() * (format / 8).to_u64()

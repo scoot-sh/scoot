@@ -109,13 +109,33 @@ priv fn shade(c: Color, alpha: u32) -> u32 {
 pub fn Tile.blend(mut t: Tile, x: i64, y: i64, coverage: u32, color: Color) {
     if coverage == 0 || x < t.span.lo || x >= t.span.hi || y < 0 || y >= t.height { return }
     let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
-    let under = std.bytes.load_u32_le(t.pixels, at)
+    t.pixels.put_u32_le(at, color.over(std.bytes.load_u32_le(t.pixels, at), coverage))
+}
+
+/// `c` over the premultiplied pixel `under`, two channels at a time.
+priv fn Color.over(c: Color, under: u32, coverage: u32) -> u32 {
     let keep = 255 - coverage
-    let b = div255(color.b.to_u32() * coverage + (under & 0xff) * keep)
-    let g = div255(color.g.to_u32() * coverage + (under >> 8 & 0xff) * keep)
-    let r = div255(color.r.to_u32() * coverage + (under >> 16 & 0xff) * keep)
-    let a = div255(255 * coverage + (under >> 24) * keep)
-    t.pixels.put_u32_le(at, b | g << 8 | r << 16 | a << 24)
+    let blue_red = (c.b.to_u32() | c.r.to_u32() << 16) * coverage + (under & 0x00ff_00ff) * keep
+    let green_alpha = (c.g.to_u32() | 0x00ff_0000) * coverage + (under >> 8 & 0x00ff_00ff) * keep
+    both255(blue_red) | both255(green_alpha) << 8
+}
+
+/// `div255` of each half of `x`, neither of them more than 255 * 255.
+priv fn both255(x: u32) -> u32 {
+    let near = x + 0x0080_0080
+    near + (near >> 8 & 0x00ff_00ff) >> 8 & 0x00ff_00ff
+}
+
+/// Mixes `color` over a row of pixels from `x`, `y` on, each as far as `coverage` says.
+pub fn Tile.stamp(mut t: Tile, x: i64, y: i64, coverage: [u8], color: Color) {
+    let n = coverage.len().to_i64()
+    if n == 0 || y < 0 || y >= t.height { return }
+    assert x >= t.span.lo && x + n <= t.span.hi
+    let at = ((y * (t.span.hi - t.span.lo) + x - t.span.lo) * 4).to_u64()
+    for c in coverage {
+        if c > 0 { t.pixels.put_u32_le(at, color.over(std.bytes.load_u32_le(t.pixels, at), c.to_u32())) }
+        at += 4
+    }
 }
 
 /// The same for all pixels of row `y` from `x.lo` to `x.hi`.
@@ -226,6 +246,25 @@ test "the ground is premultiplied and its corners are clear" {
     assert t.pixel(0, 0) == 0 && t.pixel(99, 27) == 0
     assert t.pixel(50, 0) >> 24 == 219
     assert t.pixel(50, 14) & 0xff == 40
+}
+
+test "two halves are divided as each alone" {
+    for x in 0..255 * 255 + 1u32 { assert both255(x | (255 * 255 - x) << 16) == (div255(x) | div255(255 * 255 - x) << 16) }
+}
+
+test "a row of coverages is mixed as pixel by pixel, and only where the strip is" {
+    let (row, ink) = (Vec.zeroed_u8(256), Color { r: 249, g: 26, b: 175 })
+    for i in 0..256u64 { row[i] = i.to_u8() }
+    let a = Tile.new()
+    a.aim(Span { lo: 5, hi: 300 }, 3)
+    a.background(Ground { width: 400, radius: 0, color: Color { r: 30, g: 200, b: 46 }, alpha: 119 })
+    let b = a.clone()
+    for y in -1..4i64 {
+        a.stamp(5 + y + 1, y, row, ink)
+        for i in 0..256i64 { b.blend(5 + y + 1 + i, y, i.to_u32(), ink) }
+    }
+    a.stamp(300, 0, [], ink)
+    assert a.pixels == b.pixels
 }
 
 test "a strip paints what the whole bar would have there" {

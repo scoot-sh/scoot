@@ -157,6 +157,7 @@ pub struct Round {
 pub struct Run { pub part: scoot.world.Rect, pub level: u32 = 64 }
 
 /// Splits `part` into what is drawn of it. `m` is the shape's mask.
+/// Bounded: the part is one of a frame's damage, which keeps no empty ones; coverage is a byte.
 pub fn Round.runs(r: Round, m: Mask, part: scoot.world.Rect, mut out: Vec<Run>) {
     out.clear()
     let c = r.clip

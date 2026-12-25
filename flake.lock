@@ -1,5 +1,26 @@
 {
   "nodes": {
+    "bloodtest": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798222238,
+        "narHash": "sha256-Q2dVApcBgJkzUB9HEfPwf6pXncL0lByuytjrukiuK58=",
+        "owner": "steveyackey",
+        "repo": "bloodtest",
+        "rev": "37e0501074c5beaf70b82ee95f075fda66b47b77",
+        "type": "github"
+      },
+      "original": {
+        "owner": "steveyackey",
+        "repo": "bloodtest",
+        "rev": "37e0501074c5beaf70b82ee95f075fda66b47b77",
+        "type": "github"
+      }
+    },
     "crane": {
       "locked": {
         "lastModified": 1787326676,
@@ -34,6 +55,7 @@
     },
     "root": {
       "inputs": {
+        "bloodtest": "bloodtest",
         "crane": "crane",
         "nixpkgs": "nixpkgs"
       }

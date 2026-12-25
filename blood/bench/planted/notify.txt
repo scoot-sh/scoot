@@ -523,3 +523,15 @@ s.refused = true
     s.retake = true
 ====
 >>>>
+
+<<<< scootnotify/screen.blood  # the wallpaper behind a stack held high is another place's
+s.frost.from(owed.x, owed.y + y - lens.y)
+====
+s.frost.from(owed.x, owed.y + y)
+>>>>
+
+<<<< scootnotify/screen.blood  # the frost goes the wrong way
+s.frost.from(owed.x, owed.y + y - lens.y)
+====
+s.frost.from(owed.x, owed.y + y + lens.y)
+>>>>

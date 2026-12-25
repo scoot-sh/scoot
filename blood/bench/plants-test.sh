@@ -7,7 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/blood"/{bench,maths,user,quiet,bare,tool} "$dir/room"
-cp "$here/plants" "$dir/blood/bench/"
+cp "${PLANTS:-$here/plants}" "$dir/blood/bench/plants"
+cp "$here/leaves.py" "$dir/blood/bench/"
 cd "$dir/blood"
 echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool"] }' >workspace.blood
 uses=', deps: [Dep { name: "maths", source: .Path { path: "../maths" } }]'
@@ -58,6 +59,16 @@ plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
 } >"$dir/all.txt"
 
 bad=0
+# A test program that never ends must not outlive the runner.
+left() {
+    sleep 1
+    local p
+    # Blood clears their environment: they are known by the session and by the test in them.
+    for p in $(pgrep -s 0 -f '[.]blood-tmp-'); do
+        grep -qaF "steps end" "/proc/$p/exe" 2>/dev/null || continue
+        bad=1; echo "FAILED: $1: test program $p still runs"; kill -9 "$p"
+    done
+}
 # says TITLE WANTED: that the bug of this title ended so.
 says() {
     if grep -qF "($1): $2" "$dir/out"; then echo "ok: $1: $2"; else
@@ -77,12 +88,75 @@ for how in "" --alone --own; do
     says lives "LIVED"
     if [ "$how" = --alone ]; then says stormy LIVED; else says stormy "left to storm 7"; fi
     says wrong "does not compile"
-    says hangs "timed out: maths.steps end"
+    says hangs "caught by time: maths.steps end"
     says nowhere "does not fit: its text is there 0 times"
     says often "does not fit: its text is there 6 times"
     says quiet "LIVED: no test reaches it"
     says bare "LIVED: no test reaches it"
+    left "plants $how"
 done
+# Turns that end before the tests without a bug do. The next goes on where they were, as
+# long as each adds something; after 3 that add nothing a bug is not run, and the next goes on.
+cat >"$dir/short" <<END
+#!/usr/bin/env bash
+turn=\$(cat "$dir/turns" 2>/dev/null | wc -l)
+if [ "\$turn" -ge "\$CUT" ]; then exec "\$@"; fi
+echo ready
+read -r line
+echo "\$line" | grep -o '"BLOOD_DB": "[^"]*"' >>"$dir/turns"
+if [ "\$ADDS" = 1 ]; then db=\$(tail -1 "$dir/turns" | cut -d'"' -f4); mkdir -p "\$db"; echo >"\$db/turn\$turn"; fi
+END
+chmod +x "$dir/short"
+short() {
+    echo "== turns cut short: $1, that add something: $2"
+    rm -f "$dir/turns"
+    CUT=$1 ADDS=$2 TURN=$dir/short ROOM=$dir/room bench/plants --own --quick --only "maths.blood $3" --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || true
+    stores=$(sort -u "$dir/turns" | wc -l)
+    [ "$(wc -l <"$dir/turns") $((stores))" = "$1 1" ] || { bad=1; echo "FAILED: $1 turns should have one store:"; cat "$dir/turns"; }
+}
+short 7 1 caught
+says caught "caught by maths.two is two"
+short 4 0 ""
+says caught "NOT RUN: the tests take longer than 3 turns"
+says far "LIVED"
+# A machine that became too slow is no bug that is caught: this one's makes it so.
+mkdir slow
+echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool", "slow"] }' >workspace.blood
+echo 'Package { name: "slow" }' >slow/package.blood
+printf 'namespace slow\n\npub fn weight() -> u64 { 0 }\n' >slow/slow.blood
+cat >slow/slow_tests.blood <<END
+namespace slow
+
+test "in time" {
+    provide { std.sys.Host } {
+        if weight() > 0 { std.sys.Fs.write("$dir/busy", b"")? }
+        if std.sys.Fs.exists("$dir/busy")? { std.sys.Clock.sleep(std.time.millis(20_000)) }
+    }
+}
+END
+plant slow/slow.blood busy 'u64 { 0 }' 'u64 { 1 }' >"$dir/slow.txt"
+for how in "" --alone; do
+    echo "== a slow machine $how"
+    rm -f "$dir/busy"
+    status=0
+    # shellcheck disable=SC2086 # No word, or one.
+    ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 "$dir/slow.txt" >"$dir/out" 2>&1 || status=$?
+    [ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
+    says busy "NOT RUN: slow.in time ran out of time, and without the bug: timed out"
+done
+# What was called caught because it took long, before that was tried, is forgotten.
+status=0
+ROOM=$dir/room bench/plants --own --quick --only hangs --memory "$dir/kept" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
+grep -q '"caught by time"' "$dir/kept" || { bad=1; echo "FAILED: it is not kept"; }
+sed -i.old 's/"caught by time"/"timed out"/' "$dir/kept"
+ROOM=$dir/room bench/plants --own --quick --only hangs --memory "$dir/kept" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
+says hangs "caught by time: maths.steps end"
+[ $status -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
+# A turn that ends in the middle of one.
+echo "== plants, cut off"
+ROOM=$dir/room TURN="timeout 25" bench/plants --own --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$dir/out" 2>&1 || true
+says hangs "NOT RUN: the tests take longer than 3 turns"
+left "a turn that is over"
 # A scene plays the program; one that fails without a bug too says nothing.
 fails() {
     { printf 'by: %s\n' "$2"; plant tool/main.blood "$1" 'fn main() -> u8 { 0 }' "fn main() -> u8 { $3 }"; } >"$dir/$1.txt"

@@ -16,11 +16,13 @@ fn World.x_scale(w: World) -> i64 {
 
 priv fn told_of(w: World, x: u32) -> Option<xwm.Box4> { if w.x.wm.window(x) is .Some(k) { k.told } else { .None } }
 
+// Bounded: X's scale is 1 at least.
 priv fn rescale(n: i64, old: i64, new: i64) -> i32 { narrow(std.num.clamp(n * new / old, 0 - X_FAR - 1, X_FAR)) }
 
 /// Follows a change of the outputs or of the setting. The X server hears that
 /// its outputs have other sizes, X programs that they are to draw larger, and
 /// every X window that it lies elsewhere.
+/// Bounded: X's scale is 1 at least.
 fn World.fit_x(mut w: World) {
     if w.outputs.is_empty() { return }
     let (new, old) = (w.x_scale(), w.x.scale)

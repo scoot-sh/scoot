@@ -454,6 +454,7 @@ pub fn World.set_shape(mut w: World, c: u32, serial: u32, shape: u32) {
     w.seat.cursor = .Shape(shape - 1)
 }
 
+// Bounded: X's zoom is 1 at least.
 pub fn World.set_cursor(mut w: World, c: u32, pointer: u32, serial: u32, surface: scoot.wire.Ref, x: i32, y: i32) {
     if surface.id != 0 && !(w.clients[c].surfaces[surface.slot].role is .Bare | .Cursor) { w.fail(c, pointer, scoot.wl_pointer.ERROR_ROLE, "the surface has a role"); return }
     if surface.id != 0 && w.clients[c].surfaces[surface.slot].xdg != 0 { w.fail(c, pointer, scoot.wl_pointer.ERROR_ROLE, "the surface has a role"); return }

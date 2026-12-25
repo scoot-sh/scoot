@@ -183,6 +183,7 @@ pub fn World.size(w: World, c: u32, s: u32) -> Extent {
 /// The size of its buffer, turned and scaled.
 pub fn World.natural(w: World, c: u32, s: u32) -> Extent { natural_of(w.clients[c].buffers[w.clients[c].surfaces[s].buffer], w.clients[c].surfaces[s].scale, w.clients[c].surfaces[s].transform) }
 
+// Bounded: a scale below 1 is refused when it is asked for.
 priv fn natural_of(b: Buffer, scale: i64, transform: i32) -> Extent { if transform % 2 == 1 { Extent { w: b.height / scale, h: b.width / scale } } else { Extent { w: b.width / scale, h: b.height / scale } } }
 
 /// A viewport must lie in the buffer it shows. Asked of all that `change` brings
@@ -450,6 +451,7 @@ pub fn World.get_viewport(mut w: World, c: u32, factory: u32, id: u32, s: u32) {
     w.clients[c].surfaces[s].viewport = id
 }
 
+// Bounded: X's zoom is 1 at least.
 pub fn World.viewport_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp_viewport.Request) {
     if r is .Destroy {
         w.retire(c, id)

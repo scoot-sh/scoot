@@ -12,6 +12,7 @@ pub struct Span {
     pub to: u64 = 0
 }
 
+// Bounded: only the reader makes them, from a start and what follows.
 pub fn Span.len(s: Span) -> u64 { s.to - s.from }
 
 /// The bytes of `d` the span names; none if it does not fit.
@@ -42,6 +43,7 @@ priv fn Reader.take(mut r: Reader, d: [u8], n: u64) -> u64 {
 }
 
 /// Steps to a multiple of `n`, a power of two.
+/// Bounded: `n` is 1, 2, 4 or 8.
 priv fn Reader.align(mut r: Reader, d: [u8], n: u64) {
     let _ = r.take(d, (n - r.at % n) % n)
 }
@@ -116,6 +118,7 @@ priv fn Reader.closed(mut r: Reader, d: [u8], n: u64) -> Span {
 
 /// Enters an array whose elements align to `align`, and says where it ends:
 /// read elements while `more`.
+/// Bounded: `at` never passes the end.
 pub fn Reader.array(mut r: Reader, d: [u8], align: u64) -> u64 {
     let n = r.u32(d).to_u64()
     r.align(d, align)
@@ -196,6 +199,7 @@ priv fn Reader.skip_one(mut r: Reader, d: [u8], sig: [u8], at: u64, depth: u64) 
     at + 1
 }
 
+// Bounded: `array` answers an end that is not before `at`, and the size is asked first.
 priv fn Reader.skip_array(mut r: Reader, d: [u8], sig: [u8], at: u64, depth: u64) -> u64 {
     let after = type_end(sig, at, depth)
     if after == 0 {

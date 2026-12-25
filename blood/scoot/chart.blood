@@ -39,6 +39,7 @@ pub fn Chart.of(text: [u8]) -> Option<Chart> needs { Xkb } {
 pub fn Chart.drop(c: Chart) needs { Xkb } { Xkb.drop_state(c.state) }
 
 /// What the key gives as the modifiers are now; 0 is nothing.
+/// Bounded: asked in the same line.
 pub fn Chart.symbol(c: Chart, key: u32) -> u32 needs { Xkb } { if key > std.u32.MAX - 8 { 0 } else { Xkb.symbol(c.state, key + 8) } }
 
 /// Depressed, latched and locked modifiers, and the layout.

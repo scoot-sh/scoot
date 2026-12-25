@@ -59,6 +59,7 @@ pub fn Life.step(mut l: Life, e: Event, now: u64) -> Order {
     }
 }
 
+// Bounded: it stays off after `FAILURES`.
 priv fn Life.end(mut l: Life, now: u64) -> Order {
     let .Some(since) = l.since() else { return .Nothing }
     // One that ran for a while is no reason to give up on the next.

@@ -294,6 +294,7 @@ pub fn World.power_output(mut w: World, id: u64, on: bool) {
 // What clients are told of them.
 
 /// The number a registry has for output `id`.
+/// Bounded: one more for each output that ever came.
 fn output_name(id: u64) -> u32 { if id == 1 { FIRST_OUTPUT } else { GLOBALS + id.to_u32() } }
 
 /// The output a registry's number stands for, also one that is gone; 0 for
@@ -344,6 +345,7 @@ fn World.bind_output(mut w: World, c: u32, id: u32, output: u64) {
 
 /// Tells the client's object `k` for an output what changed: its place, its
 /// size, its scale. All of them for a new one, and its name.
+/// Bounded: a scale is 4 at most, and X's zoom 1 at least.
 fn World.describe(mut w: World, c: u32, k: u64, place: bool, sized: bool, scaled: bool) {
     let sight = w.clients[c].outputs[k]
     let .Some(o) = w.output_at(sight.output) else { return }

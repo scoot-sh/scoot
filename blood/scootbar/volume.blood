@@ -33,8 +33,14 @@ pub struct Volume {
     pub fd: i32
     pub notify: i32
     priv watched: str
+    /// When to try again one that is there and takes nobody, and how long that waited last.
+    pub again: Option<u64> = .None
+    priv pause: u64 = 0
     priv sent: u64
 }
+
+const FIRST_PAUSE: u64 = 50_000_000
+const LAST_PAUSE: u64 = 6_400_000_000
 
 /// Where the sound server listens.
 pub fn socket_path() -> str needs { std.sys.Env } {
@@ -55,7 +61,7 @@ pub fn Volume.off() -> Volume {
     Volume { settings: Settings {}, talk: fresh(false, Settings {}), source: false, path: "", runtime: "", cookie: [], fd: -1, notify: -1, watched: "", sent: 0 }
 }
 
-pub fn Volume.open(source: bool, move settings: Settings, path: str) -> Volume needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Volume.open(source: bool, move settings: Settings, path: str) -> Volume needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let v = Volume {
         talk: fresh(source, settings),
         settings, source,
@@ -99,8 +105,15 @@ pub fn Volume.source_fd(v: Volume) -> i32 { if v.fd >= 0 { v.fd } else { v.notif
 
 pub fn Volume.events(v: Volume) -> i16 { if v.fd >= 0 && v.sent < v.talk.out.len() { 5 } else { 1 } }
 
-priv fn Volume.connect(mut v: Volume) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
-    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(v.path) catch { std.os.Errno { .. } => return false })
+priv fn Volume.connect(mut v: Volume) -> bool needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    let fd = std.os.into_raw(std.os.unix_connect_nonblocking(v.path) catch {
+        std.os.Errno { code } => {
+            v.pause_after(code)
+            return false
+        }
+    })
+    v.again = .None
+    v.pause = 0
     if v.notify >= 0 { std.os.close_quiet(std.os.from_raw(v.notify)) }
     v.notify = -1
     v.fd = fd
@@ -110,6 +123,14 @@ priv fn Volume.connect(mut v: Volume) -> bool needs { std.os.Libc, scootkit.sys.
     // A failure here comes back as a hangup.
     let _ = v.flush()
     true
+}
+
+/// A server's socket appears before the server listens on it, and nothing tells of
+/// that. One left by a server that died takes nobody either, so this gives up.
+priv fn Volume.pause_after(mut v: Volume, code: i32) needs { std.sys.Clock } {
+    let there = code == std.os.ECONNREFUSED || code == std.os.EAGAIN
+    v.pause = if !there || v.pause >= LAST_PAUSE { 0 } else { std.num.max(v.pause * 2, FIRST_PAUSE) }
+    v.again = if v.pause == 0 { .None } else { .Some(std.sys.Clock.now() + v.pause) }
 }
 
 priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
@@ -134,7 +155,7 @@ priv fn Volume.watch(mut v: Volume) needs { std.sys.Fs, std.os.Libc, scootkit.sy
 
 /// The connection ended. One that got as far as working is tried again at
 /// once; a server that refuses waits for its directory to change.
-priv fn Volume.lose(mut v: Volume) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+priv fn Volume.lose(mut v: Volume) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let (worked, shown) = (v.talk.subscribed, v.talk.shown)
     v.talk = fresh(v.source, v.settings)
     v.watch()
@@ -142,8 +163,8 @@ priv fn Volume.lose(mut v: Volume) -> bool needs { std.sys.Fs, std.os.Libc, scoo
     shown
 }
 
-/// The descriptor is ready; true if what is shown changed.
-pub fn Volume.ready(mut v: Volume, events: u32) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+/// The descriptor is ready, or `again` is due (no events); true if what is shown changed.
+pub fn Volume.ready(mut v: Volume, events: u32) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if v.fd < 0 {
         v.appeared(events)
         return false
@@ -152,8 +173,9 @@ pub fn Volume.ready(mut v: Volume, events: u32) -> bool needs { std.sys.Fs, std.
     if v.listen(events) { v.talk.changed } else { v.lose() }
 }
 
-priv fn Volume.appeared(mut v: Volume, events: u32) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+priv fn Volume.appeared(mut v: Volume, events: u32) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let heard = events & 0x38 != 0
+    let due = v.again is .Some(at) && at <= std.sys.Clock.now()
     let records: [u8; 4096] = [0; 4096]
     while !heard {
         let got: i64 = try { std.os.Libc.read(v.notify, mut records)? } catch {
@@ -169,7 +191,9 @@ priv fn Volume.appeared(mut v: Volume, events: u32) needs { std.sys.Fs, std.os.L
         v.watch()
         heard = true
     }
-    if heard && !v.connect() && events & 0x38 != 0 { v.watch() }
+    // News of the socket: what came before says nothing.
+    if heard { v.pause = 0 }
+    if (heard || due) && !v.connect() && events & 0x38 != 0 { v.watch() }
 }
 
 /// Whether inotify's `records` name `want`. Records cut short count.

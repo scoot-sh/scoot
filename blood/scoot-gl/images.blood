@@ -83,6 +83,7 @@ fn Glass.find_node(mut g: Glass, extensions: str) needs { Loader, Driver } {
 
 /// What EGL is told of it: names and numbers by turns, and the end. `named`:
 /// layouts are told by name.
+/// Bounded: four planes at most.
 fn Picture.words(p: Picture, named: bool) -> Vec<u8> {
     let say: Vec<u8> = []
     for n in [0x3057u32, p.w.to_u32(), 0x3056, p.h.to_u32(), 0x3271, p.code] { say.push_u32_le(n) }

@@ -717,7 +717,7 @@ jobs:
                 # After `*.md`: their documents run nothing. First what only
                 # their packages can prove; the rest of blood/ meets those in
                 # the merge queue (below).
-                blood/link.sh | blood/label.sh | blood/order/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/far-hostile.py)
+                blood/link.sh | blood/label.sh | blood/order/* | blood/bench/package.sh | blood/bench/order* | blood/bench/distro* | blood/bench/number-storm.py | blood/bench/request-storm.py | blood/bench/far-hostile.py)
                   blood=true
                   blood_ship=true ;;
                 blood/* | scripts/update-blood | scripts/test_update_blood.py | scripts/blood-fresh | scripts/blood-test | scripts/test_blood_test.sh | scripts/blood-build | scripts/test_blood_build.sh)
@@ -4410,13 +4410,16 @@ jobs:
       - uses: actions/checkout@v7
 
       # What takes seconds and is the same on every machine: names of scripts
-      # and pages that are gone, planted bugs whose text is gone, and the tests
-      # of blood/'s own tools.
+      # and pages that are gone, planted bugs whose text is gone, arithmetic
+      # that a number from outside could make trap, and the tests of blood/'s
+      # own tools.
       - name: Names, planted bugs and tools
         if: ${{ matrix.arch == 'arm64' && matrix.half == 2 }}
         run: |
           python3 blood/bench/names.py
           python3 blood/bench/plants --check
+          python3 blood/bench/numbers.py
+          bash blood/bench/numbers-test.sh
           python3 scripts/test_update_blood.py
           blood/bench/version.sh
           bash blood/bench/order-test.sh
@@ -4529,6 +4532,7 @@ jobs:
         run: |
           scoot=$(nix build --no-link --print-out-paths .#scoot-blood)/bin/scoot
           python3 blood/bench/number-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
+          python3 blood/bench/request-storm.py "$scoot" --seconds 45 --seed "${SEED}000"
           python3 blood/bench/far-hostile.py "$scoot"
 
       - name: Log in, lock, unlock and log out on NixOS

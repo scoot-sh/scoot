@@ -119,6 +119,7 @@ fn Painter.stamp(mut p: Painter, mut w: scoot.world.World, mut shapes: scootcurs
     r
 }
 
+// Bounded: only what was stamped.
 fn Painter.unstamp(mut p: Painter, r: scoot.world.Rect) {
     let line = (r.width() * 4).to_u64()
     for y in r.y0..r.y1 {
