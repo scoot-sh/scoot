@@ -38,6 +38,8 @@ pub enum Source {
     Fade
     /// A tooltip is due, or a toast's time is up.
     Pops
+    /// Some client of the socket reads nothing.
+    Stalled
     Client(u64)
     /// Somebody wants to become a client.
     Door
@@ -116,7 +118,7 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
         let path = scootkit.control.scoot_path() ?? ""
         m.minimap = scootbar.minimap.Minimap.open(path)
         if m.minimap.fd < 0 {
-            m.leave_out(.Minimap, "minimap: cannot subscribe to scoot's columns at ${path}")
+            m.leave_out(.Minimap, "minimap: cannot subscribe to scoot's columns at ${path}: ${m.minimap.why}")
             m.minimap.close()
         }
     }

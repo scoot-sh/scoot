@@ -24,7 +24,13 @@ pub struct Head {
 pub struct Mode { pub id: u32, pub width: i64, pub height: i64 }
 
 pub fn World.open_chief(mut w: World, c: u32, id: u32) {
-    if w.clients[c].chiefs.len() >= MAX_LISTENERS { w.full(c, "output managers"); return }
+    if !w.has_list_left(c) {
+        let to = w.to(c, id)
+        scoot.zwlr_output_manager_v1.send_done(mut w.clients[c].out, to, w.arrangements)
+        scoot.zwlr_output_manager_v1.send_finished(mut w.clients[c].out, to)
+        w.retire(c, id)
+        return
+    }
     w.clients[c].chiefs.push(Chief { id })
     let k = w.clients[c].chiefs.len() - 1
     let _ = tell_chief(mut w, c, k)

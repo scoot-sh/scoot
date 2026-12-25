@@ -1,0 +1,50 @@
+/// How many descriptors are left. While few are, no new client is let in, so
+/// that those that are here can still open what they need; `scoot msg` gets in
+/// for longer, as it may be how the user finds out.
+namespace scoot.gauge
+
+pub struct Gauge {
+    /// How many this process may have.
+    most: u64
+    /// How many it has, as far as is known; nothing when it cannot be told.
+    used: Option<u64> = .None
+    /// The count is good until then.
+    stale: u64 = 0
+}
+
+/// What must be left to let in a Wayland client, or somebody on the socket.
+pub const FOR_CLIENTS: u64 = 128
+pub const FOR_CALLERS: u64 = 16
+/// Where there are so few in all, a common session would seem short of them.
+const LEAST: u64 = 512
+/// A count is good for twenty times as long as it took, within these; for a
+/// while longer when three quarters are left, as they mostly are.
+const SOON_NS: u64 = 1_000_000
+const CALM_NS: u64 = 100_000_000
+const LATE_NS: u64 = 250_000_000
+
+pub fn Gauge.new(most: u64) -> Gauge { Gauge { most } }
+
+/// Whether `spare` are left. Nobody is turned away for want of a count.
+pub fn Gauge.has(g: Gauge, spare: u64) -> bool { if g.used is .Some(n) && g.most >= LEAST { g.most.saturating_sub(n) >= spare } else { true } }
+
+/// One more is open.
+pub fn Gauge.opened(mut g: Gauge) { if g.used is .Some(n) { g.used = .Some(n + 1) } }
+
+fn Gauge.is_stale(g: Gauge, now: u64) -> bool { now >= g.stale }
+
+fn Gauge.counted(mut g: Gauge, used: Option<u64>, now: u64, took: u64) {
+    g.used = used
+    let least = if g.has(g.most - g.most / 4) { CALM_NS } else { SOON_NS }
+    g.stale = now + std.num.clamp(took * 20, least, LATE_NS)
+}
+
+/// Counts them anew if it is time. A flood of clients costs few counts, though
+/// each takes longer the more there are.
+pub fn Gauge.look(mut g: Gauge, now: u64) needs { std.sys.Fs } {
+    if g.most < LEAST || !g.is_stale(now) { return }
+    let from = std.perf.now_ns()
+    let used: Option<u64> = try { .Some(std.sys.Fs.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None }
+    let after = std.perf.now_ns()
+    g.counted(used, after, after.saturating_sub(from))
+}

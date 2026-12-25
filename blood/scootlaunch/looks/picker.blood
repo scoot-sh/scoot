@@ -4,7 +4,7 @@
 namespace scootlaunch.looks
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience }
+priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience, Stalled }
 
 @derive(Copy, Eq)
 priv enum End { Not, Keep, Cancel, Failed }
@@ -161,6 +161,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: 
         turn.clear()
         turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
         turn.on(server.listener, scootkit.turn.IN, .Listen)
+        if server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
         for i in 0..server.len() { turn.on(server.interest(i).fd, server.interest(i).events, .Client(server.id(i))) }
         if a.sampler.socket() >= 0 { turn.on(a.sampler.socket(), scootkit.turn.IN, .Sample) }
         if a.trials.socket() >= 0 { turn.on(a.trials.socket(), scootkit.turn.IN, .Trial) }

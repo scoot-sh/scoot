@@ -142,7 +142,7 @@ fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.s
         n.meet(gpu)?
         n
     } catch {
-        scootkit.wire.Lost { why } => fail server.Refused { why }
+        scootkit.wire.Lost { why } => fail server.Refused { why: "could not reach the host compositor during startup: ${why}" }
         nested.NoWindow { why } => fail server.Refused { why }
     }
 }
@@ -208,6 +208,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         let why = s.start(o.command)
         if !why.is_empty() { log.warn("${why}") }
     }
+    log.info("scoot is up wayland=${front.name} ipc=${socket} renderer=${if s.gpu is .Some(_) { "gpu" } else { "cpu" }}")
     let turn = scootkit.turn.Turn.new<server.Source>()
     while !s.quit { if s.turn(mut turn, stop) { break } }
     std.os.unlink_quiet(front.path)
@@ -216,5 +217,5 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     s.close()
     std.os.unlink_quiet("${front.path}.lock")
     sys.close(front.lock)
-    if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "the window is gone: ${lost}" } } }
+    if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "lost the connection to the host compositor; stopping the session: ${lost}" } } }
 }

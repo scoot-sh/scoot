@@ -118,6 +118,23 @@ test "a second picture waits until there is something new" {
     assert e.go() == "" && e.g.shots == [f, third, second]
 }
 
+test "a picture bears the beat it was drawn for, or else the time" {
+    for (filmed, at) in [(Option.Some(7_016_666_666u64), 7_016_666_666u64), (.None, 9_000_000_005)] {
+        let e = up()
+        let (id, b) = (e.camera(0), e.sheet(60, 400, 300, 1))
+        let f = e.shoots(id, b)
+        assert e.go() == ""
+        e.w.idle.now = 9_000_000_005
+        e.w.filmed = filmed
+        expose(mut e.w, 1, CARD_SIZE)
+        let bytes = e.w.clients[e.g.c].out.bytes.clone()
+        let p: u64 = 0
+        while word(bytes, p) != f || word(bytes, p + 4) & 0xffff != 2 { p += (word(bytes, p + 4) >> 16).to_u64() }
+        assert word(bytes, p + 8) == 0 && word(bytes, p + 12).to_u64() == at / 1_000_000_000 && word(bytes, p + 16).to_u64() == at % 1_000_000_000
+        assert e.go() == ""
+    }
+}
+
 test "with the pointer on it, the pointer is news too" {
     let e = up()
     let (id, b) = (e.camera(1), e.sheet(60, 400, 300, 1))

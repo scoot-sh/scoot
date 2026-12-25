@@ -135,3 +135,11 @@ test "a compositor that keeps hanging up is asked at most twice a second, and ne
         true
     }
 }
+
+test "it says why scoot cannot be reached" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let m = Minimap.open("/tmp/no-scoot-here/scoot.sock")
+        assert m.fd < 0 && m.why == "No such file or directory"
+        m.close()
+    }
+}

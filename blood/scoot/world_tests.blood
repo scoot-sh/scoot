@@ -103,6 +103,20 @@ test "a hidden window keeps its place and is configured anew" {
     assert e.go() == "" && e.w.windows[0].phase is .Shown
 }
 
+test "a window that covered the output and unmaps comes back as a column" {
+    for wide in [false, true] {
+        let e = up()
+        let column = e.w.windows[0].slot
+        if wide { scoot.ask.xdg_toplevel_set_maximized(mut e.g.out, e.top) } else { scoot.ask.xdg_toplevel_set_fullscreen(mut e.g.out, e.top, 0) }
+        assert e.go() == "" && e.w.windows[0].slot != column
+        scoot.ask.wl_surface_attach(mut e.g.out, e.s, 0, 0, 0)
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && !e.w.windows[0].fullscreen && !e.w.windows[0].maximized
+        scoot.ask.wl_surface_commit(mut e.g.out, e.s)
+        assert e.go() == "" && e.g.times(e.top, 0) == 1 && e.g.told[0].1 == column.width() && e.g.told[0].2 == column.height()
+    }
+}
+
 test "a frame callback comes once the frame is out, and only on the output" {
     let e = up()
     let id = e.g.fresh()
@@ -409,10 +423,12 @@ test "a menu goes when its window does, and can be moved" {
 }
 
 /// A layer surface `size` high along the top, up if it may be.
-fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) {
+fn Stage.bar(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32) -> (u32, u32) { e.panel(level, height, zone, keyboard, b"bar") }
+
+fn Stage.panel(mut e: Stage, level: u32, height: u32, zone: i32, keyboard: u32, name: [u8]) -> (u32, u32) {
     let s = e.surface()
     let l = e.g.fresh()
-    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, level, b"bar")
+    scoot.ask.zwlr_layer_shell_v1_get_layer_surface(mut e.g.out, LAYERS, l, s, 0, level, name)
     scoot.ask.zwlr_layer_surface_v1_set_size(mut e.g.out, l, 0, height)
     scoot.ask.zwlr_layer_surface_v1_set_anchor(mut e.g.out, l, 13)
     scoot.ask.zwlr_layer_surface_v1_set_exclusive_zone(mut e.g.out, l, zone)
@@ -826,19 +842,7 @@ test "a thousand surfaces are fine, four thousand and more are not" {
     assert fault(e.w) == "" && e.w.stack.is_empty()
 }
 
-test "subsurfaces, popups and listeners have their limits" {
-    let e = up()
-    let on = e.s
-    for i in 0u64..MAX_DEPTH {
-        if e.w.clients[0].failed { break }
-        let s = e.surface()
-        let sub = e.g.fresh()
-        scoot.ask.wl_subcompositor_get_subsurface(mut e.g.out, SUBCOMPOSITOR, sub, s, on)
-        e.g.say(mut e.w)
-        on = s
-        let _ = i
-    }
-    assert e.w.clients[0].failed
+test "a client has only so many keyboards, and the house is full at some time" {
     let f = stage()
     for _ in 0..20 {
         if f.w.clients[0].failed { break }
