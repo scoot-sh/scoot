@@ -1,5 +1,5 @@
-/// The GPU against sums done by hand. Only bench/no-card.sh lets this run: see
-/// there.
+/// The GPU against sums done by hand. Only bench/no-card.sh lets this run, and
+/// bench/soft-gl.sh, which needs no GPU: elsewhere these tests pass unplayed.
 namespace scoot_gl
 
 priv fn at(frame: Vec<u8>, w: u64, x: u64, y: u64) -> u32 { std.bytes.load_u32_le(frame, (y * w + x) * 4) & 0xffffff }
@@ -33,6 +33,46 @@ test "colors, copies and see-through pixels land where they are put" {
             assert g.fault() == ""
             assert [at(small, 5, 0, 1), at(small, 5, 1, 1), at(small, 5, 2, 2), at(small, 5, 4, 1)] == [0, 0x102030, 1, 1]
             g.drop(t)
+            g.close()
+        }
+    }
+}
+
+test "pixels are mixed, turned and flipped as the CPU does it, and a dropped picture is given back" {
+    provide { std.Unsafe, std.sys.Host } {
+        provide { Loader, Driver } {
+            if std.sys.Env.var("SCOOT_TEST_GPU") is .None { return }
+            let g = try { Glass.open(8, 4)? } catch { NoGpu { why } => { std.r#test.fail_msg(why); return } }
+            let frame: Vec<u8> = Vec.zeroed_u8(8 * 4 * 4)
+            g.fill(Area { w: 8, h: 4 }, 0xff141419)
+            let t = g.texture(2, 2)
+            let pixels: Vec<u8> = []
+            for c in [0xff000001u32, 0xff000002, 0x80800000, 0xff102030] { pixels.push_u32_le(c) }
+            g.put(t, Area { w: 2, h: 2 }, address_of(pixels), 8)
+            assert pixels.len() == 16
+            // Half of 1 and half of 2: what is left over is cut off.
+            g.show(t, Area { w: 1, h: 1 }, Look { plain: false, start_x: 32_768, last_x: 1, last_y: 1 })
+            // Rows and columns change places.
+            g.show(t, Area { x: 2, w: 2, h: 2 }, Look { left: 2, last_x: 1, last_y: 1, transform: 5 })
+            // See-through, and then not: nothing of what is below may show.
+            g.show(t, Area { x: 0, y: 3, w: 1, h: 1 }, Look { left: 0, top: 2, last_x: 1, last_y: 1, alpha: true })
+            t.flipped = true
+            g.show(t, Area { x: 5, w: 2, h: 2 }, Look { left: 5, last_x: 1, last_y: 1 })
+            g.take(Area { w: 8, h: 4 }, 8, mut frame)
+            assert g.fault() == ""
+            assert at(frame, 8, 0, 0) == 1
+            assert [at(frame, 8, 2, 0), at(frame, 8, 3, 0), at(frame, 8, 2, 1), at(frame, 8, 3, 1)] == [1, 0x800000, 2, 0x102030]
+            assert at(frame, 8, 0, 3) == 0x8a0a0c
+            assert [at(frame, 8, 5, 0), at(frame, 8, 6, 0), at(frame, 8, 5, 1), at(frame, 8, 6, 1)] == [0x800000, 0x102030, 1, 2]
+            // A picture of another's memory, here of the texture's own (EGL_GL_TEXTURE_2D).
+            let end: Vec<u8> = []
+            end.push_u32_le(0x3038)
+            g.imports.destroy = Driver.proc_address(g.calls.proc_address, c"eglDestroyImageKHR")
+            t.image = Driver.create_image(Driver.proc_address(g.calls.proc_address, c"eglCreateImageKHR"), g.display, g.context, 0x30b1, t.name.to_u64(), end)
+            assert t.image != 0
+            g.drop(t)
+            // It is gone, so nobody can give it back once more.
+            assert Driver.destroy(g.imports.destroy, g.display, t.image) == 0
             g.close()
         }
     }

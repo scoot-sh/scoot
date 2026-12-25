@@ -94,6 +94,8 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, mut feed: scootlaunch
         while sh.next()? is .Some(news) { a.see(news, mut sh, socket) }
         if feed.ended() { a.hide(mut sh); return sh.flush()? }
         a.show(mut sh)?
+        let boxes = a.text.trouble()
+        if boxes != "" { scootlaunch.start.warn(boxes) }
         sh.flush()?
         turn.clear()
         turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)

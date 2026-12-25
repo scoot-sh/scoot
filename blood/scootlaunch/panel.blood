@@ -184,6 +184,8 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
         // With the second time that it may draw, the first picture has been on screen.
         if sh.may(id) { looks += 1 }
         a.panel.show(mut sh, id, now)?
+        let boxes = a.panel.text.trouble()
+        if boxes != "" { scootlaunch.start.warn(boxes) }
         sh.flush()?
         turn.clear()
         turn.still(.Frame)

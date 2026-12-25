@@ -1,0 +1,211 @@
+/// Callers of the control socket that ask for much: each has his turn, and what
+/// cannot be served yet is not taken from him.
+namespace scoot.desk
+
+const MS: u64 = 1_000_000
+const HI: str = "{\"type\":\"version\"}\n"
+
+priv struct Hall { desk: Desk, path: str, calls: Vec<i32> }
+
+/// A desk with `n` callers.
+priv fn hall(n: u64) -> Hall needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+    let path = "/tmp/scoot-turns-${std.sys.Clock.wall().ns}.sock"
+    let h = Hall { desk: Desk.open(path)?, path: path.clone(), calls: [] }
+    for _ in 0..n {
+        let fd = std.os.into_raw(std.os.unix_connect(path)?)
+        std.os.fcntl_nonblocking(fd, true)?
+        h.calls.push(fd)
+        h.desk.accept(false)
+    }
+    h
+}
+
+/// Caller `i` sends `text`, and the desk hears it once.
+priv fn Hall.say(mut h: Hall, i: u64, text: str) needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    std.os.write_raw_all(h.calls[i], std.bytes.of_str(text))?
+    h.desk.hear(h.desk.server.id(i))
+}
+
+/// Who asks next at `now`: a caller's place, or 99 when the round is over.
+priv fn Hall.next(mut h: Hall, now: u64) -> u64 {
+    let .Some(a) = h.desk.next(now) else { return 99 }
+    h.desk.server.find(a.from) ?? 98
+}
+
+/// What caller `i` can read now.
+priv fn Hall.read(h: Hall, i: u64) -> str needs { std.os.Libc } {
+    let cup: Vec<u8> = Vec.zeroed_u8(1 << 16)
+    let got = std.os.Libc.read(h.calls[i], mut cup) ?? 0
+    std.text.from_utf8_lossy(cup.view_range(0, std.num.max(got, 0).to_u64()))
+}
+
+/// Whether `poll` finds anything of a caller, asked once at `now`.
+priv fn Hall.stirs(mut h: Hall, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let turn = scootkit.turn.Turn.new<scoot.server.Source>()
+    h.desk.watch(mut turn, now)
+    turn.wake(.Still, now)
+    turn.wait(now)
+    turn.next() is .Some(_)
+}
+
+priv fn Hall.close(mut h: Hall) needs { std.os.Libc } {
+    for fd in h.calls { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+    h.desk.close()
+    std.os.unlink_quiet(h.path.replace(".sock", ".lock"))
+}
+
+test "who asks for much gives way after his time, and goes on in the next round" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(3)?
+        h.say(0, HI.repeat(4))?
+        h.say(1, HI)?
+        h.say(2, HI.repeat(2))?
+        // Nobody takes long: all is served, each caller's in one go.
+        assert h.next(0) == 0 && h.next(1 * MS) == 0
+        // The first has had his 2 ms.
+        assert h.next(2 * MS) == 1 && h.next(3 * MS) == 2
+        // So has the third, of whom one is left.
+        assert h.next(5 * MS) == 99
+        assert h.desk.due(5 * MS, 0) == 5 * MS
+        // Neither has lost his place, nor a line.
+        assert h.next(6 * MS) == 0 && h.next(6 * MS) == 0 && h.next(6 * MS) == 2 && h.next(6 * MS) == 99
+        assert h.desk.due(6 * MS, 0) == std.u64.MAX
+        h.close()
+    }
+}
+
+test "a round ends when its time is up, and the next begins with who was to come" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(3)?
+        for i in 0..3 { h.say(i, HI.repeat(3))? }
+        // Each request takes 30 ms, as a picture of the screen does.
+        assert h.next(0) == 0 && h.next(30 * MS) == 99
+        assert h.next(40 * MS) == 1 && h.next(70 * MS) == 99
+        assert h.next(80 * MS) == 2 && h.next(110 * MS) == 99
+        assert h.next(120 * MS) == 0 && h.next(150 * MS) == 99
+        assert h.desk.due(150 * MS, 0) == 150 * MS
+        h.close()
+    }
+}
+
+test "what is sent behind a wait stays with the caller, and is served after the answer" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        h.say(0, "{\"type\":\"wait_idle\",\"quiet_ms\":20,\"timeout_ms\":5000}\n")?
+        let now = std.sys.Clock.now()
+        let .Some(asked) = h.desk.next(now) else { fail std.os.Errno { code: 0 } }
+        assert h.desk.takes(asked.from, ipc.decode_request(asked.line)?) is .Later
+        for _ in 0..200 { h.say(0, HI)? }
+        assert h.desk.server.has_line(0) == false && h.next(now) == 99
+        // Nor does it wake anybody.
+        assert !h.stirs(now)
+        h.desk.finish(now, 0)
+        assert h.read(0) == "" && h.desk.due(now, 0) > now
+        // The answer, and then the first of the rest without anything else happening.
+        let later = now + 30 * MS
+        h.desk.finish(later, 0)
+        assert h.read(0).starts_with("{\"type\":\"idle\"") && h.stirs(later)
+        h.desk.hear(asked.from)
+        assert h.desk.due(later, 0) == later && h.next(later) == 0
+        h.close()
+    }
+}
+
+test "what came with a wait is served after the answer, though nothing else happens" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        h.say(0, "{\"type\":\"wait_idle\",\"quiet_ms\":20,\"timeout_ms\":5000}\n${HI}")?
+        let now = std.sys.Clock.now()
+        let .Some(asked) = h.desk.next(now) else { fail std.os.Errno { code: 0 } }
+        assert h.desk.takes(asked.from, ipc.decode_request(asked.line)?) is .Later
+        assert h.next(now) == 99 && h.desk.due(now, 0) > now
+        h.desk.finish(now + 30 * MS, 0)
+        assert h.desk.due(now + 30 * MS, 0) == now + 30 * MS && h.next(now + 30 * MS) == 0
+        h.close()
+    }
+}
+
+test "who hangs up while he waits is let go, and who only sends no more is answered" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(2)?
+        let ids = [h.desk.server.id(0), h.desk.server.id(1)]
+        let now = std.sys.Clock.now()
+        for i in 0..2 {
+            h.say(i, "{\"type\":\"wait_idle\",\"quiet_ms\":20,\"timeout_ms\":5000}\n")?
+            let .Some(asked) = h.desk.next(now) else { fail std.os.Errno { code: 0 } }
+            assert h.desk.takes(asked.from, ipc.decode_request(asked.line)?) is .Later
+            assert h.next(now) == 99
+        }
+        std.os.close_quiet(std.os.from_raw(h.calls[0]))
+        h.calls[0] = -1
+        std.os.Libc.shutdown(h.calls[1], 1)?
+        assert h.stirs(now)
+        for id in ids { h.desk.hear(id) }
+        h.desk.finish(now, 0)
+        assert !h.desk.has(ids[0]) && h.desk.has(ids[1])
+        h.desk.finish(now + 30 * MS, 0)
+        assert h.read(1).starts_with("{\"type\":\"idle\"")
+        h.desk.hear(ids[1])
+        h.desk.finish(now + 30 * MS, 0)
+        assert !h.desk.has(ids[1])
+        h.close()
+    }
+}
+
+test "who sends no more is served to his last line over many rounds, and then let go" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        let id = h.desk.server.id(0)
+        h.say(0, "${HI}${HI}{\"type\":\"windows\"}")?
+        std.os.Libc.shutdown(h.calls[0], 1)?
+        for i in 0..3 {
+            // Each round has time for one.
+            h.desk.hear(id)
+            assert h.next(i * 100 * MS) == 0 && h.next((i * 100 + 30) * MS) == 99
+            h.desk.finish((i * 100 + 30) * MS, 0)
+            assert h.desk.has(id) == (i < 2)
+        }
+        h.close()
+    }
+}
+
+test "a last line that the round had no time for is not lost with its caller" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(2)?
+        let last = h.desk.server.id(1)
+        h.say(0, HI)?
+        h.say(1, "{\"type\":\"windows\"}")?
+        std.os.Libc.shutdown(h.calls[1], 1)?
+        h.desk.hear(last)
+        assert h.next(0) == 0 && h.next(30 * MS) == 99
+        h.desk.finish(30 * MS, 0)
+        assert h.next(31 * MS) == 1 && h.next(32 * MS) == 99
+        h.desk.finish(32 * MS, 0)
+        assert !h.desk.has(last)
+        h.close()
+    }
+}
+
+test "while there is something to serve no more is taken in" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        h.say(0, HI)?
+        h.say(0, HI)?
+        assert h.next(0) == 0 && h.next(0) == 99
+        h.desk.hear(h.desk.server.id(0))
+        assert h.next(0) == 0 && h.next(0) == 99
+        h.close()
+    }
+}
+
+test "who does not read his answers keeps nobody awake with what he asks" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        h.say(0, HI.repeat(2))?
+        assert h.next(0) == 0
+        h.desk.server.reply(0, Vec.zeroed_u8(1 << 20))
+        h.desk.server.flush(0)
+        assert h.next(0) == 99 && !h.stirs(100 * MS) && h.desk.due(100 * MS, 0) > 100 * MS
+        h.close()
+    }
+}

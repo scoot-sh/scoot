@@ -56,7 +56,7 @@ pub struct Glass {
     display: u64
     /// Of a card, and nobody else's.
     own: bool = false
-    priv context: u64
+    context: u64
     /// For our own textures, for external ones if the driver has them, and
     /// whether that one is in use.
     priv inside: Brush = Brush {}
@@ -73,6 +73,8 @@ pub struct Glass {
     /// The frame that draws in the canvas.
     base: u32 = 0
     fences: Fences = Fences {}
+    /// How often the driver was told to look at a client's picture again.
+    pub renewed: u64 = 0
     /// What the driver calls itself.
     pub name: str
     /// The longest side of a texture, and of the picture.

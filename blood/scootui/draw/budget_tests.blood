@@ -1,0 +1,251 @@
+/// Fonts made to be too much, and that the budget lets every real one by.
+namespace scootui.draw.budget
+
+fn u16(mut out: Vec<u8>, v: u64) { out.push_byte((v >> 8 & 0xff).to_u8()); out.push_byte((v & 0xff).to_u8()) }
+
+fn u32(mut out: Vec<u8>, v: u64) { u16(mut out, v >> 16); u16(mut out, v & 0xffff) }
+
+/// A glyph of one contour with `points` points, that goes to and fro.
+fn simple(points: u64) -> Vec<u8> {
+    let g: Vec<u8> = []
+    for v in [1u64, 0, 0, 1000, 1000, points - 1, 0] { u16(mut g, v) }
+    for _ in 0..points { g.push_byte(1) }
+    for i in 0..points { u16(mut g, if i % 2 == 0 { 0 } else { 900 }) ; if i % 2 == 0 && i > 0 { let at = g.len() - 2; g[at] = 0xfc; g[at + 1] = 0x7c } }
+    for i in 0..points { u16(mut g, if i % 3 == 0 { 0xfa88 } else { 700 }) }
+    g
+}
+
+/// A glyph made of others.
+fn made_of(parts: [u64]) -> Vec<u8> {
+    let g: Vec<u8> = []
+    for v in [0xffffu64, 0, 0, 1000, 1000] { u16(mut g, v) }
+    for i in 0..parts.len() { u16(mut g, 2 | (if i + 1 < parts.len() { 32 } else { 0 })); u16(mut g, parts[i]); u16(mut g, 0) }
+    g
+}
+
+fn times(id: u64, n: u64) -> Vec<u8> {
+    let parts: Vec<u64> = []
+    for _ in 0..n { parts.push(id) }
+    made_of(parts)
+}
+
+/// A font of these glyphs whose `a` is the second; `variations` move it, if any.
+fn font(glyphs: [Vec<u8>], variations: u64) -> Vec<u8> {
+    let (glyf, loca): (Vec<u8>, Vec<u8>) = ([], [])
+    u32(mut loca, 0)
+    for g in glyphs { glyf.push_bytes(g.view_of()); while glyf.len() % 4 != 0 { glyf.push_byte(0) }; u32(mut loca, glyf.len()) }
+    let (head, hhea, maxp, hmtx, cmap): (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) = (Vec.zeroed_u8(54), Vec.zeroed_u8(36), [], [], [])
+    head[18] = 3; head[19] = 0xe8; head[51] = 1
+    hhea[4] = 3; hhea[5] = 0x20; hhea[35] = 1
+    u32(mut maxp, 0x10000); u16(mut maxp, glyphs.len())
+    u32(mut hmtx, 600 << 16)
+    for v in [0u64, 1, 3, 10] { u16(mut cmap, v) }
+    u32(mut cmap, 12); u16(mut cmap, 12); u16(mut cmap, 0)
+    for v in [28u64, 0, 1, 97, 97, 1] { u32(mut cmap, v) }
+    let tables: Vec<(u64, Vec<u8>)> = [(0x636d6170u64, move cmap)]
+    if variations > 0 {
+        let (fvar, gvar): (Vec<u8>, Vec<u8>) = ([], [])
+        for v in [1u64, 0, 16, 2, 1, 20, 0, 8] { u16(mut fvar, v) }
+        for v in [0x77676874u64, 100 << 16, 300 << 16, 900 << 16, 256] { u32(mut fvar, v) }
+        let size = (4 + variations * 6 + 4 + 3) / 4 * 4
+        for v in [1u64, 0, 1, 0, 0, 32, glyphs.len(), 1] { u16(mut gvar, v) }
+        u32(mut gvar, 20 + (glyphs.len() + 1) * 4)
+        for i in 0..glyphs.len() + 1 { u32(mut gvar, if i < 2 { 0 } else { size }) }
+        // One end of the shared peak, then what moves the glyph.
+        let start = gvar.len()
+        u16(mut gvar, variations); u16(mut gvar, 4 + variations * 6)
+        for _ in 0..variations { u16(mut gvar, 1); u16(mut gvar, 0x8000); u16(mut gvar, 16384) }
+        while gvar.len() < start + size { gvar.push_byte(0) }
+        tables.push((0x66766172, move fvar)); tables.push((0x67766172, move gvar))
+    }
+    tables.push((0x676c7966, move glyf)); tables.push((0x68656164, move head)); tables.push((0x68686561, move hhea)); tables.push((0x686d7478, move hmtx)); tables.push((0x6c6f6361, move loca)); tables.push((0x6d617870, move maxp))
+    let (out, body): (Vec<u8>, Vec<u8>) = ([], [])
+    u32(mut out, 0x10000); u16(mut out, tables.len())
+    for _ in 0..3 { u16(mut out, 0) }
+    for t in tables {
+        u32(mut out, t.0); u32(mut out, 0); u32(mut out, 12 + tables.len() * 16 + body.len()); u32(mut out, t.1.len())
+        body.push_bytes(t.1.view_of())
+        while body.len() % 4 != 0 { body.push_byte(0) }
+    }
+    out.push_bytes(body.view_of())
+    out
+}
+
+/// Glyphs after the empty one that every font starts with.
+fn after_none(glyphs: [Vec<u8>]) -> Vec<Vec<u8>> {
+    let all: Vec<Vec<u8>> = [Vec.new()]
+    for g in glyphs { all.push(g.clone()) }
+    all
+}
+
+/// Each of `deep` glyphs is `wide` times the next; the last is a triangle.
+fn laughs(deep: u64, wide: u64) -> Vec<Vec<u8>> {
+    let all = after_none([])
+    for i in 0..deep { all.push(times(i + 2, wide)) }
+    all.push(simple(3))
+    all
+}
+
+fn shape(f: scootui.draw.font.File, coords: [i64]) -> scootui.draw.outline.Shape {
+    let pen = scootui.draw.outline.Pen.new()
+    pen.read(f, 1, coords, 0.03, 0.03)
+}
+
+test "what is within the budget is drawn, and one more is not" {
+    for (glyphs, variations, fits) in [
+        (after_none([simple(3)]), 0u64, true),
+        (laughs(1, MAX_PARTS), 0, true),
+        (laughs(1, MAX_PARTS + 1), 0, false),
+        (laughs(7, 1), 0, true),
+        (laughs(8, 1), 0, false),
+        (laughs(3, 6), 0, false),
+        (after_none([simple(MAX_POINTS - 1)]), 0, true),
+        (after_none([simple(MAX_POINTS)]), 0, false),
+        (after_none([times(2, 17), simple(1000)]), 0, false),
+        (after_none([simple(3)]), 3855, true),
+        (after_none([simple(3)]), 3856, false),
+        (after_none([simple(16_000)]), 17, false),
+        // The parts of a glyph are moved as points are.
+        (after_none([times(2, 1), simple(3)]), 4032, true),
+        (after_none([times(2, 1), simple(3)]), 4033, false),
+        // Many parts that are nothing are still many.
+        (after_none([times(2, 100), times(0, 100)]), 0, false),
+    ] {
+        let f = scootui.draw.font.File.parse(font(glyphs, variations)) ?? { assert false; return }
+        assert allows(f, 1) == fits
+        let coords: Vec<i64> = if variations > 0 { [16384] } else { [] }
+        assert (shape(f, coords) is .Drawn(_)) == fits
+    }
+}
+
+/// A glyph as the model has it: its points, or the glyphs it is made of.
+enum Kind { Points(u64), Of(Vec<u64>) }
+
+/// How many curves glyph `id` has in all, and parts, and how deep it goes.
+fn modelled(all: [Kind], id: u64) -> (u64, u64, u64) {
+    match all[id] {
+        .Points(n) => (n, 0, 1)
+        .Of(parts) => {
+            let (curves, count, deep) = (0u64, 0u64, 0u64)
+            for p in parts {
+                let m = modelled(all, p)
+                curves += m.0
+                count += 1 + m.1
+                deep = std.num.max(deep, m.2)
+            }
+            (curves, count, deep + 1)
+        }
+    }
+}
+
+test "a glyph is drawn whole or not at all, as a model of its parts has it" {
+    assert prove.flaw(verify.check(seed: 7, trials: 300) { mut t =>
+        // Glyphs that only name later ones, so that all of them end.
+        let count = 3 + t.pick(8)
+        let all: Vec<Kind> = [.Points(0)]
+        for i in 1..count {
+            if t.pick(4) == 0 || i + 1 == count { all.push(.Points(3 + t.pick(400))); continue }
+            let parts: Vec<u64> = []
+            for _ in 0..1 + t.pick(6) { parts.push(std.num.min(i + 1 + t.pick(3), count - 1)) }
+            all.push(.Of(move parts))
+        }
+        let glyphs = after_none([])
+        for i in 1..count { glyphs.push(match all[i] { .Points(n) => simple(n), .Of(parts) => made_of(parts) }) }
+        let f = scootui.draw.font.File.parse(font(glyphs, 0)) ?? { return false }
+        let (curves, parts, deep) = modelled(all, 1)
+        let l = Load {}
+        let fits = l.adds(f, 1, 0)
+        let pen = scootui.draw.outline.Pen.new()
+        let drawn = pen.read(f, 1, [], 0.03, 0.03)
+        if fits { pen.count() == curves && l.parts == parts && l.points >= curves && drawn != .Refused } else { drawn == .Refused && pen.count() == 0 && (parts > MAX_PARTS || deep > MAX_DEPTH || curves * 2 + parts > MAX_POINTS) }
+    }) == ""
+}
+
+fn ink(l: scootui.draw.layer.Layer, x: u64, y: u64) -> u8 { l.pixels[(y * 60 + x) * 4] }
+
+test "a letter beyond the budget is a box, which is told once" {
+    let t = scootui.draw.text.Text.none()
+    t.files.push(scootui.draw.font.File.parse(font(laughs(6, 100), 0)) ?? { assert false; return })
+    t.add(0, 400, .None, .None)
+    t.ready()
+    let run = scootui.draw.text.Run { em: 40.0, weight: 400 }
+    let l = scootui.draw.layer.blank(60, 60)
+    assert t.trouble() == ""
+    t.draw(mut l, b"a", run, 0.0, 5, 45, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
+    // A frame: ink at its side, none in its middle.
+    assert ink(l, 8, 30) > 200 && ink(l, 17, 30) == 0 && ink(l, 17, 18) > 200 && ink(l, 40, 30) == 0
+    assert t.trouble() != "" && t.trouble() == ""
+}
+
+test "a font whose letters are too much is refused, read whole or bit by bit" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("bombs") { d =>
+            for glyphs in [laughs(7, 10), laughs(6, 100), laughs(5000, 1), after_none([simple(60_000)])] {
+                let path = "${d}/f.ttf"
+                std.sys.Fs.write_atomic(path, font(glyphs, 0))?
+                let whole = try { let _ = scootui.draw.font.File.read(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
+                let lean = try { let _ = scootui.draw.font.File.lean(path)?; "" } catch { scootui.draw.font.Unusable { why } => why }
+                assert whole.starts_with("drawing its letters") && lean == whole
+            }
+        }?
+    }
+}
+
+test "a glyph too large to fetch keeps nothing, and its parts can still be had" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("parts") { d =>
+            // Glyph 3 has too many parts, 4 too many bytes and 5 is too deep; 2 is a part of them all.
+            let path = "${d}/f.ttf"
+            let long = made_of([2, 6, 7])
+            let glyphs = after_none([simple(4), simple(5), times(2, MAX_PARTS + 1), move long, times(8, 1), simple(16_000), simple(16_000)])
+            for i in 0..MAX_DEPTH { glyphs.push(made_of([2, 9 + i])) }
+            glyphs.push(simple(3))
+            std.sys.Fs.write_atomic(path, font(glyphs, 0))?
+            // Only a file that stays as it is gives its outlines one by one.
+            let f = scootui.draw.font.File.parse(std.sys.Fs.read(path)?.view_of().to_vec())?
+            let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+            f.shelf = .Some(scootui.draw.font.Shelf { file, glyf: f.glyf.at })
+            let had = f.data.len()
+            for id in [3u64, 4, 5] {
+                assert f.lacks(id)
+                f.fetch(id)
+                assert f.data.len() == had && !f.lacks(id) && !allows(f, id) && f.lacks(2)
+            }
+            f.fetch(2)
+            assert f.data.len() > had && allows(f, 2)
+            f.close()
+        }?
+    }
+}
+
+test "every glyph of the fonts at hand is within the budget" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        for path in [scootui.test_fonts.dejavu(), scootui.test_fonts.mono(), scootui.test_fonts.at("jetbrains-mono/JetBrainsMono[wght].ttf")] {
+            let f = scootui.draw.font.File.read(path)?
+            for id in 0..7000u64 { assert allows(f, id) }
+        }
+    }
+}
+
+test "a glyph within the budget is a box where its lines get too long" {
+    let f = scootui.draw.font.File.parse(font(after_none([simple(16_000)]), 0)) ?? { assert false; return }
+    let pen = scootui.draw.outline.Pen.new()
+    assert pen.read(f, 1, [], 0.03, 0.03) is .Drawn(_)
+    // Under the largest picture, but 16,000 times across it; then over that.
+    assert pen.read(f, 1, [], 0.5, 0.5) == .Refused && pen.read(f, 1, [], 1.0, 1.0) == .Refused
+}
+
+test "tables that are the whole file, each, are not read" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("tables") { d =>
+            let out: Vec<u8> = []
+            u32(mut out, 0x10000); u16(mut out, 12)
+            for _ in 0..3 { u16(mut out, 0) }
+            for tag in [0x68656164u64, 0x6c6f6361, 0x67766172, 0x686d7478, 0x68686561, 0x6d617870, 0x48564152, 0x4d564152, 0x61766172, 0x66766172, 0x4f532f32, 0x636d6170] { u32(mut out, tag); u32(mut out, 0); u32(mut out, 0); u32(mut out, 100_000) }
+            while out.len() < 100_000 { out.push_byte(0) }
+            std.sys.Fs.write_atomic("${d}/f.ttf", out)?
+            let said = try { let _ = scootui.draw.font.File.lean("${d}/f.ttf")?; "" } catch { scootui.draw.font.Unusable { why } => why }
+            assert said == "its tables are larger than the file"
+        }?
+    }
+}

@@ -51,11 +51,11 @@ test "a damaged font draws something or nothing" {
 }
 
 /// Draws a program that has no routines.
-fn drawn(program: [u8]) -> Option<scootui.draw.outline.Bounds> {
+fn drawn(program: [u8]) -> scootui.draw.outline.Shape {
     let c = Cff { glyphs: NO_LIST, global: NO_LIST }
     let pen = scootui.draw.outline.Pen.new()
     pen.empty()
-    if c.draw(0, program, mut pen) { pen.bounds(1.0, 1.0) } else { .None }
+    if c.draw(0, program, mut pen) { pen.bounds(1.0, 1.0) } else if pen.is_full() { .Refused } else { .Blank }
 }
 
 test "every way to say a number, a line and a curve" {
@@ -76,7 +76,26 @@ test "every way to say a number, a line and a curve" {
         ([239u8, 139, 21, 149, 149, 149, 149, 149, 149, 149, 149, 149, 12, 36, 14].to_vec(), (60, 30)),
     ] {
         let got = drawn(program)
-        assert got is .Some(b) && (b.width, b.height) == size || size.1 == 1 && got is .None
+        assert got is .Drawn(b) && (b.width, b.height) == size || size.1 == 1 && got == .Blank
     }
-    for program in [[14u8].to_vec(), [239u8, 139, 21, 239, 6].to_vec(), [239u8, 6, 14].to_vec(), [239u8, 139, 21, 2, 14].to_vec(), [139u8, 10, 14].to_vec(), [28u8, 1].to_vec(), [139u8, 139, 139, 139, 14].to_vec()] { assert drawn(program) is .None }
+    for program in [[14u8].to_vec(), [239u8, 139, 21, 239, 6].to_vec(), [239u8, 6, 14].to_vec(), [239u8, 139, 21, 2, 14].to_vec(), [139u8, 10, 14].to_vec(), [28u8, 1].to_vec(), [139u8, 139, 139, 139, 14].to_vec()] { assert drawn(program) == .Blank }
+}
+
+test "a program that never gets anywhere is given up, and is no blank" {
+    provide { std.sys.Host, std.os.Libc } {
+        // Numbers that are thrown away, and lines to and fro.
+        for step in [[139u8, 1].to_vec(), [239u8, 6, 39, 6].to_vec()] {
+            let program = [239u8, 139, 21].to_vec()
+            for _ in 0..60_000 { program.push_bytes(step.view_of()) }
+            program.push_byte(14)
+            assert drawn(program) == .Refused
+            // The same as a letter of a font.
+            let f = scootui.draw.font.File.read(scootui.test_fonts.mono_otf())?
+            f.shelf = .Some(scootui.draw.font.Shelf { file: -1, glyf: 0 })
+            f.have.insert(1, scootui.draw.font.Table { at: f.data.len(), len: program.len() })
+            f.data.push_bytes(program.view_of())
+            let pen = scootui.draw.outline.Pen.new()
+            assert pen.read(f, 1, [], 0.03, 0.03) == .Refused
+        }
+    }
 }
