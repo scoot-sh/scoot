@@ -191,6 +191,7 @@ class Player:
         t = r.choice(can[q][1][-3:]); p.sent.clear()
         given = [p.send(p.fresh('xdg_surface'), 'get_popup', [None, p.fresh('xdg_positioner')])] if q == ('zwlr_layer_surface_v1', 'get_popup') else None
         if q[1] in ('get_popup', 'get_toplevel', 'destroy') and q[0] == 'xdg_surface' and r.random() < .9: t = p.fresh('xdg_surface')
+        if q == ('wl_surface', 'destroy') and r.random() < .7: t = p.send(p.wl_compositor, 'create_surface')
         made = p.send(t, q[1], given)
         c.sync()
         if c.gone: refused[q] += 1; return
