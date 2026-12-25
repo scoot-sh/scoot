@@ -27,6 +27,7 @@ fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges) {
     let last = Dot {}
     let p = Dot { x: knots[0].x, y: knots[0].y }
     let soft = false
+    let before: f64 = 0.0
     for i in 1..n + if closed { 1 } else { 0 } {
         let k = knots[if i == n { 0 } else { i }]
         let q = Dot { x: k.x, y: k.y }
@@ -37,12 +38,13 @@ fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges) {
         if first is .None {
             first = .Some(side)
             if !closed { nib.end(m, p, Dot { x: -side.x, y: -side.y }, mut out) }
-        } else { nib.turn(left, right, p, last, side, soft, mut out) }
+        } else { nib.turn(left, right, p, last, side, soft, std.f64.min(before, far), mut out) }
         left.line(off(p, side, 1.0), off(q, side, 1.0), mut out)
         right.line(off(p, side, -1.0), off(q, side, -1.0), mut out)
         last = side
         p = q
         soft = k.soft
+        before = far
     }
     let .Some(start) = first else {
         // A line without a length is as large as its caps.
@@ -52,7 +54,7 @@ fn Nib.part(nib: Nib, m: Matrix, knots: [Knot], closed: bool, mut out: Edges) {
         nib.end(m, p, Dot { x: 0.0, y: nib.half }, mut out)
         return
     }
-    if closed { nib.turn(left, right, p, last, start, false, mut out) } else { nib.end(m, p, last, mut out) }
+    if closed { nib.turn(left, right, p, last, start, false, 0.0, mut out) } else { nib.end(m, p, last, mut out) }
 }
 
 /// Goes round the end of a line, from one side to the other.
@@ -85,13 +87,15 @@ priv fn Nib.arc(nib: Nib, s: Side, p: Dot, a: Dot, b: Dot, by: f64, mut out: Edg
     s.line(off(p, v, 1.0), off(p, b, 1.0), mut out)
 }
 
-/// A corner at `p` between lines whose sides are `a` and `b`.
-priv fn Nib.turn(nib: Nib, left: Side, right: Side, p: Dot, a: Dot, b: Dot, soft: bool, mut out: Edges) {
+/// A corner at `p` between lines whose sides are `a` and `b`, the shorter one `room` long.
+priv fn Nib.turn(nib: Nib, left: Side, right: Side, p: Dot, a: Dot, b: Dot, soft: bool, room: f64, mut out: Edges) {
     let square = nib.half * nib.half
     let cross = (a.x * b.y - a.y * b.x) / square
     let dot = (a.x * b.x + a.y * b.y) / square
     let (na, nb): (Dot, Dot) = (Dot { x: -a.x, y: -a.y }, Dot { x: -b.x, y: -b.y })
-    if soft && dot > 0.7 {
+    // On the inside of a bend tighter than the nib the sides run backward, and going
+    // straight from one to the next would leave a hole.
+    if soft && dot > 0.7 && std.f64.abs(cross) * nib.half <= room {
         left.line(off(p, a, 1.0), off(p, b, 1.0), mut out)
         right.line(off(p, na, 1.0), off(p, nb, 1.0), mut out)
         return

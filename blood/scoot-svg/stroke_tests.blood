@@ -38,6 +38,11 @@ test "a line may turn back, cross itself, or be a point" {
     assert area_of("<path stroke='red' stroke-width='2' stroke-linecap='round' d='M5 5'/>") == 0.0
 }
 
+test "a bend tighter than the line is wide has no hole" {
+    let s = shot("<path transform='scale(.4545454545)' stroke='red' stroke-width='2' fill='none' d='M6 6h7c0 0 3 .2 3 2.95 0 2.75-3 3.05-3 3.05h-7'/>", 88)
+    for y in 46..51 { for x in 46..56 { assert s.at(x, y) == RED } }
+}
+
 test "dashes start where they are told" {
     let line = "x1='0' y1='5' x2='10' y2='5' stroke='red' stroke-width='2'"
     let s = shot("<line ${line} stroke-dasharray='2 3'/>", 10)
