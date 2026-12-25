@@ -103,3 +103,16 @@ test "what a request may not say is refused by name" {
         if !why.contains(says) { assert "${text}: ${why}" == says }
     }
 }
+
+priv fn given(w: Waiter) -> str { std.text.from_utf8_lossy(w.answer()) }
+
+test "an answer names the pictures that are not there, all of them" {
+    let except = all_but(["one: gone", "two: gone"])
+    assert except.contains("except: one: gone; two: gone; there")
+    assert all_but([]) == ""
+    assert given(Waiter { conn: 1, made: 1 }) == std.text.from_utf8_lossy(OK)
+    let w = Waiter { conn: 1, made: 1, except }
+    assert given(w).contains("\"error\"") && given(w).contains("two: gone")
+    w.failed = true
+    assert given(w).contains("could not be drawn")
+}

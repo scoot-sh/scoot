@@ -2,8 +2,10 @@
 namespace scootui.draw.text
 
 /// Has the font at `path` draw the letters that all before it lack. It fails
-/// without naming the path.
+/// without naming the path. One of pictures in color has none to draw, and is passed
+/// over: a bar must start with the emoji font that somebody named.
 pub fn Text.behind(mut t: Text, path: str) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    if scootui.spare.is_colored(path) { return }
     t.files.push(scootui.draw.font.File.open(path)?)
     let file = t.files.len() - 1
     t.add(file, REGULAR, t.files[file].axis(WGHT), .None)
@@ -21,8 +23,13 @@ pub fn Text.behind_too(mut t: Text, path: str, place: u64) needs { std.os.Libc, 
     for weight in [REGULAR, BOLD] {
         if weight != REGULAR && axis is .None { break }
         t.add(file, weight, axis, .None)
-        t.faces[t.faces.len() - 1].behind = true
+        let last = t.faces.len() - 1
+        t.faces[last].behind = true
+        t.faces[last].spare = true
     }
+    let from = Source { path: path.clone(), start: place }
+    if !t.found.any({ s => s == from }) { t.found.push(from) }
+    t.spares += 1
     t.ready()
 }
 

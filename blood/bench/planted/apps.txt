@@ -74,9 +74,9 @@ f.path != "" && scootui.draw.still.Stamp.at(f.path) == f.stamp
 >>>>
 
 <<<< scootui/draw/font.blood
-let stays = scootui.draw.still.stays(file, about) || spare
+(scootui.draw.still.stays(file, about) || spare && scootui.draw.still.is_kept(about))
 ====
-let stays = true
+true
 >>>>
 
 <<<< scootbar/reload.blood
@@ -266,3 +266,20 @@ let first = from / page * page
 )
 >>>>
 
+<<<< scootkit/base.blood  # what a program was started with goes on to what it starts
+close_range(3, 0xffff_ffff, 4)
+====
+close_range(900, 0xffff_ffff, 4)
+>>>>
+
+<<<< scootbg/apply.blood
+    if lost.len() == 0 { return "" }
+
+====
+>>>>
+
+<<<< scootbg/daemon.blood
+if w.except != "" { problem(w.except) } else { OK.to_vec() }
+====
+OK.to_vec()
+>>>>

@@ -57,6 +57,10 @@ test "reading a few hundred letters does not move what the font has" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         let f = scootui.draw.font.File.open(scootui.test_fonts.dejavu())?
         let (at, len) = (scootkit.sys.address_of(f.data), f.data.len())
+        // Nor did those it has from the start: the room is as large as it was made.
+        let first = len
+        for id in 0..f.glyphs { if !f.lacks(id) && f.outline(id).len > 0 { first = std.num.min(first, f.outline(id).at) } }
+        assert first < len && f.data.cap() >= first + 40_960 && f.data.cap() < first + 41_100
         // What comes after it in the heap, so that it could not grow where it is.
         let next = Vec.zeroed_u8(100_000)
         for id in 36..336u64 { f.fetch(id) }
@@ -92,4 +96,75 @@ test "a table that ends past the file is not there" {
             assert scootui.draw.font.File.open("${d}/far.ttf")?.glyph('a') != 0
         }?
     }
+}
+
+test "a family writes as the whole fonts draw, and holds little of its files" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("family") { d =>
+        // Copies that may be written over are read whole.
+        std.sys.Fs.make_dir_all("${d}/dejavu")?
+        std.sys.Fs.make_dir_all("${d}/jetbrains-mono")?
+        for name in ["dejavu/DejaVuSans.ttf", "jetbrains-mono/JetBrainsMono-Regular.ttf", "jetbrains-mono/JetBrainsMono-Light.ttf", "jetbrains-mono/JetBrainsMono-Bold.ttf", "jetbrains-mono/JetBrainsMono[wght].ttf"] { std.sys.Fs.write("${d}/${name}", std.sys.Fs.read(scootui.test_fonts.at(name))?)? }
+        // A file for each weight, and one for all of them.
+        for name in ["dejavu/DejaVuSans.ttf", "jetbrains-mono/JetBrainsMono-Regular.ttf", "jetbrains-mono/JetBrainsMono[wght].ttf"] {
+            let (whole, lean) = (scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/${name}" }, [400, 600, 700])?, scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.at(name) }, [400, 600, 700])?)
+            for i in 0..lean.faces.len() { assert !lean.faces[..i].any({ f => f.weight == lean.faces[i].weight }) }
+            assert lean.faces.len() == whole.faces.len() && lean.held() * 3 < whole.held() * 2
+            for weight in [400i64, 600, 700] { for words in ["Quartz 3/4", "\u{c5}ngstr\u{f6}m \u{1e69}", "\u{4e00}"] {
+                let (bytes, run) = (std.bytes.of_str(words), scootui.draw.text.Run { em: 15.0, weight, italic: weight == 600 })
+                let ink = scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255))
+                assert whole.measure(bytes, run) == lean.measure(bytes, run)
+                let a = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
+                let b = a.clone()
+                whole.draw(mut a, bytes, run, 0.0, 4, 20, ink, a.all())
+                lean.draw(mut b, bytes, run, 0.0, 4, 20, ink, b.all())
+                assert a.pixels.view_of().eq(b.pixels.view_of()) && a.pixels.view_of().any({ p => p != 0 })
+            } }
+            lean.close()
+        }
+    }? }
+}
+
+test "the italic is looked for once" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("italic") { d =>
+            for name in ["Some.ttf", "Some-Italic.ttf"] { std.sys.Fs.write("${d}/${name}", std.sys.Fs.read(scootui.test_fonts.mono())?)? }
+            let t = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
+            for _ in 0..3 { t.add_italic("${d}/Some.ttf") }
+            assert t.files.len() == 2 && t.faces.len() == 2 && t.faces[1].italic
+            t.close()
+        }?
+    }
+}
+
+test "only a font that is small in memory stays open, and is itself again after a rest" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        std.r#test.with_temp_dir("light") { d =>
+            // One that may be written over is read whole.
+            std.sys.Fs.write("${d}/Some.ttf", std.sys.Fs.read(scootui.test_fonts.dejavu())?)?
+            let whole = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: "${d}/Some.ttf" }, [400])?
+            let t = scootui.draw.text.Text.of(scootui.draw.text.Files { regular: scootui.test_fonts.dejavu() }, [400])?
+            assert !whole.is_light(262_144) && whole.is_light(1 << 24) && t.is_light(262_144)
+            std.sys.Fs.remove("${d}/Some.ttf")?
+            assert !whole.is_light(1 << 24)
+            let run = scootui.draw.text.Run { em: 15.0, weight: 400 }
+            let pictures: Vec<Vec<u8>> = []
+            for _ in 0..2 {
+                let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(200 * 30 * 4), width: 200, height: 30 }
+                t.draw(mut on, b"Quartz", run, 0.0, 4, 20, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
+                pictures.push(on.pixels.clone())
+                t.tidy()
+                assert t.glyphs.len() == 0 && t.coverage.len() == 0
+            }
+            assert pictures[0] == pictures[1] && pictures[0].any({ p => p != 0 })
+            t.close()
+        }?
+    }
+}
+
+test "a font's list of tables is searched by name" {
+    let list = Vec.zeroed_u8(48)
+    let name = b"HVAR"
+    for i in 0..4u64 { list[16 + i] = name[i] }
+    assert scootui.draw.font.lists(list, 0x48564152) && !scootui.draw.font.lists(list, 0x66766172)
+    assert !scootui.draw.font.lists(list[0..16], 0x48564152) && !scootui.draw.font.lists([], 0)
 }

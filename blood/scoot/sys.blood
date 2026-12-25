@@ -25,6 +25,9 @@ pub extern service Sys {
     fn poll(@ptr mut all: [u8], n: u64, ms: i32) -> i32 fails { std.os.Errno } = "poll"
     fn ioctl(fd: i32, request: u64, ...arg: u64) -> i32 fails { std.os.Errno } = "ioctl"
     fn eventfd(from: u32, flags: i32) -> i32 fails { std.os.Errno } = "eventfd"
+    fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1"
+    fn epoll_ctl(epoll: i32, what: i32, fd: i32, @ptr event: [u8]) -> i32 fails { std.os.Errno } = "epoll_ctl"
+    fn epoll_wait(epoll: i32, @ptr mut events: [u8], most: i32, ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait"
 }
 
 /// Reusable `msghdr`, `iovec` and control buffers (64-bit Linux layouts).
@@ -57,6 +60,19 @@ priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } 
 
 /// Sends `data`, with `passed` attached when it is a descriptor (>= 0).
 pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
+    m.load(data, passed)
+    // No signal, no waiting.
+    Sys.sendmsg(socket, m.header, 0x4040)?.to_u64()
+}
+
+/// The same for a client, also when others have too many descriptors on their
+/// way: the bytes taken, or an error's number below 0.
+pub fn Message.post(mut m: Message, socket: i32, data: [u8], passed: i32) -> i64 needs { Sys, scootkit.sys.Sys } {
+    m.load(data, passed)
+    scootkit.sys.post(socket, m.header)
+}
+
+priv fn Message.load(mut m: Message, data: [u8], passed: i32) needs { Sys } {
     if passed >= 0 {
         // struct cmsghdr { size_t len = 20; int level = SOL_SOCKET; int type = SCM_RIGHTS }
         m.control.put_u64_le(0, 20)
@@ -66,8 +82,6 @@ pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64
         m.control.put_u32_le(20, 0)
     }
     m.aim(data, if passed >= 0 { 24 } else { 0 })
-    // No signal, no waiting.
-    Sys.sendmsg(socket, m.header, 0x4040)?.to_u64()
 }
 
 /// Reads into `data` without waiting; descriptors that came along are added

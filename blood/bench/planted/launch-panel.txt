@@ -267,3 +267,37 @@ for i in 0..t.shelves.len() { if !which
 
 ====
 >>>>
+
+<<<< scootui/icons.blood
+if i.room == 0 || i.tries < 2 { return found }
+====
+if i.tries < 2 { return found }
+>>>>
+
+<<<< scootui/icons.blood
+if i.room == 0 || i.tries < 2 { return found }
+====
+if i.room == 0 { return found }
+>>>>
+
+<<<< scootui/icons.blood
+if name == "hicolor" { i.room = MAX_PLACES; i.tries = MAX_TRIES }
+====
+>>>>
+
+<<<< scootui/icons.blood
+if f.path[..end] != size {
+====
+if size == "" {
+>>>>
+
+<<<< scootui/draw/theme.blood
+if name == "hicolor" { t.room = MAX_PLACES }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+        t.room -= last - first
+
+====
+>>>>

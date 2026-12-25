@@ -7,7 +7,10 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.
     scootkit.base.keep_std()
     provide { scootkit.sys.Sys, dbus.sys.Sys, Kernel, secret.line.Pages, scootui.keyboard.Xkb } {
         try {
-            match command(given()?)? {
+            let asked = command(given()?)?
+            // The cage's own process hands on what says that the screen is alive.
+            if !(asked is .Cage(_)) { scootkit.base.keep_own() }
+            match asked {
                 .Help => scootkit.base.print(HELP)
                 .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
                 .Login(asked) => log_in(asked)?

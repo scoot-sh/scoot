@@ -18,6 +18,8 @@ run() {
   for i in $(seq 300); do m pointer move $((1100 + i % 2 * 60)) $((60 + i % 90)) > /dev/null; done; m pointer move 5 790 > /dev/null
   "$P0" msg dismiss --all > /dev/null; sleep 1; ok pointer || return
   for i in $(seq 20); do for how in open close; do "$P0" msg center $how > /dev/null 2>&1; sleep .1; ok $how $i || return; done; done
+  # The cards leave while the center comes in.
+  for i in $(seq 10); do tell mail 0 "" "One" "body" 0 0 0; tell chat 0 "" "Two" "body" 0 0 0; sleep .5; "$P0" msg dismiss --all > /dev/null; "$P0" msg center open > /dev/null 2>&1; sleep .6; ok both $i || return; "$P0" msg center close > /dev/null 2>&1; sleep .1; done
   sleep 6; ok rest
 }
 for r in $(seq $2); do

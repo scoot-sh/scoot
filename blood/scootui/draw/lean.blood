@@ -1,0 +1,39 @@
+/// What a font costs while nothing is drawn with it.
+namespace scootui.draw.text
+
+/// How many bytes of its files it holds.
+pub fn Text.held(t: Text) -> u64 {
+    let n: u64 = 0
+    for f in t.files { n += f.data.len() }
+    n
+}
+
+/// Whether it may stay open while nothing is drawn: it holds at most `most` bytes, and
+/// none of its files is another by now.
+pub fn Text.is_light(t: Text, most: u64) -> bool needs { std.os.Libc } { t.held() <= most && !t.turned() }
+
+/// Forgets the letters drawn, and keeps the fonts.
+pub fn Text.tidy(mut t: Text) needs { secret.line.Pages, scootkit.sys.Sys } {
+    t.glyphs = []
+    scootui.draw.release.bytes(std.mem.take(mut t.coverage))
+}
+
+/// Lets the fonts go that were found for letters its own lack; which they were it knows.
+pub fn Text.shed(mut t: Text) needs { std.os.Libc, secret.line.Pages, scootkit.sys.Sys } {
+    if t.spares == 0 { return }
+    let (kept, places): (Vec<scootui.draw.font.File>, Vec<u64>) = ([], [])
+    let files = std.mem.take(mut t.files)
+    for f in move files {
+        let i = places.len()
+        places.push(kept.len())
+        if t.faces.any({ a => a.file == i && a.spare }) { scootui.draw.release.file(move f) } else { kept.push(move f) }
+    }
+    t.files = move kept
+    t.faces.retain({ a => !a.spare })
+    for i in 0..t.faces.len() { t.faces[i].file = places[t.faces[i].file] }
+    t.spares = 0
+    // They name faces by number.
+    t.glyphs = []
+    t.coverage.clear()
+    t.ready()
+}

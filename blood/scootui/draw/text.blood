@@ -26,6 +26,8 @@ priv struct Face {
     digit: Letter
     /// Of a font that only stands in for letters the first one lacks.
     behind: bool = false
+    /// Found by `spare`, not named by anybody.
+    spare: bool = false
 }
 
 /// A glyph, and the face that has it.
@@ -66,12 +68,17 @@ pub struct Text {
     /// those that nobody had. `spare.mend` moves them on.
     wanting: Vec<u32> = []
     lost: Vec<u32> = []
-    /// How many searches found nothing, and how many fonts were found.
+    /// How many searches found nothing, counted since when; and how many fonts that were
+    /// found are open. `found` is all that ever were.
     searches: u64 = 0
+    since: u64 = 0
     spares: u64 = 0
+    found: Vec<Source> = []
     /// Whether a box had to stand for a letter, and whether that was told.
     boxed: bool = false
     told: bool = false
+    /// The italic was looked for.
+    slanted: bool = false
 }
 
 const REGULAR: i64 = 400
@@ -172,7 +179,7 @@ pub fn Text.one(path: str, weight: i64) -> Text needs { std.sys.Fs, std.os.Libc,
 }
 
 /// Adds the first file at each weight; false for one that has just its own.
-priv fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
+fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
     let .Some(axis) = t.files[0].axis(WGHT) else {
         t.add(0, REGULAR, .None, .None)
         return false
@@ -267,9 +274,11 @@ priv fn Text.add_siblings(mut t: Text, files: Files, wanted: [i64]) needs { std.
     }
 }
 
-/// Adds the italic of the font at `path`, if it lies in the same file or beside it. Without one
+/// Adds the italic of the font at `path`, once, if it lies in the same file or beside it. Without one
 /// italic letters are upright ones that lean.
 pub fn Text.add_italic(mut t: Text, path: str) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if t.slanted || !t.is_open() { return }
+    t.slanted = true
     if t.add_member(path, REGULAR, true) { return }
     let .Some((base, tail)) = stem(path) else { return }
     let (weights, paths): (Vec<i64>, Vec<str>) = ([], [])

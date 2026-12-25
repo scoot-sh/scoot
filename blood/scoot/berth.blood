@@ -1,0 +1,56 @@
+/// What is kept for the locker, whoever has the rest. A program that takes
+/// every place or descriptor there is must not keep the session open: whom scoot
+/// started as the locker, or what that starts, gets in, and has memory to draw in.
+namespace scoot.server
+
+/// Descriptors held for nothing but to be let go of when the lock needs some, or
+/// somebody at the control socket, who may be the one that asks for it.
+pub struct Spare { priv fds: Vec<i32> = [] }
+
+const FOR_LOCK: u64 = 16
+const SPARES: u64 = FOR_LOCK + 8
+
+/// Takes back as many as it can get.
+pub fn Spare.hold(mut x: Spare) needs { scootkit.sys.Sys } {
+    while x.fds.len() < SPARES {
+        let fd = scootkit.sys.Sys.memfd_create(c"spare", 1) ?? -1
+        if fd < 0 { return }
+        x.fds.push(fd)
+    }
+}
+
+fn Spare.left(x: Spare) -> u64 { x.fds.len() }
+
+/// Lets go of all but `kept`, for what is done right after; then `hold`.
+pub fn Spare.lend(mut x: Spare, kept: u64 = 0) needs { std.os.Libc } { while x.fds.len() > kept { scoot.sys.close(x.fds.pop() ?? -1) } }
+
+/// Lets in who waits at the control socket. What only the lock may have is not
+/// for them; the rest is, when nothing else is left.
+fn Server.open_door(mut s: Server) needs { Machine } {
+    let gives = s.spare.left() > FOR_LOCK
+    s.spare.lend(FOR_LOCK)
+    s.gauge.look(s.world.idle.now)
+    let few = !gives && !s.gauge.has(scoot.gauge.FOR_CALLERS)
+    if few { scoot.log.warn("refused an ipc connection: file-descriptor pressure") }
+    s.desk.accept(few)
+    s.gauge.opened()
+    s.spare.hold()
+}
+
+/// How far a command may be from the program it starts: through a shell, `env`
+/// and the like.
+const DEEPEST: u64 = 16
+
+/// Whether the locker started here may be about to connect.
+fn Server.expects_locker(s: Server) -> bool { s.locker_pid != 0 && (s.locker is .Some(_) || s.world.guard.is_shut()) }
+
+/// Whether `pid` is `from`, or was started by it.
+fn descends(pid: i32, from: i32) -> bool needs { std.sys.Fs } {
+    let at = pid
+    for _ in 0..DEEPEST {
+        if at == from { return true }
+        if at <= 1 { return false }
+        at = parent_in(std.bytes.of_str(std.sys.Fs.read_text("/proc/${at}/stat") ?? ""))
+    }
+    false
+}

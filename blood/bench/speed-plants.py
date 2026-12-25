@@ -8,8 +8,8 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
 BLUR, FROST, RIM, ENTRY, LAY, SAMPLE, LAYER, FILES, KEPT = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood", "scootui/draw/layer.blood", "scootlaunch/files.blood", "scootlaunch/kept.blood"
 BAKE, SCREEN, KEYS, SOFT = "scootui/draw/bake.blood", "scootui/draw/screen.blood", "scootui/keyboard.blood", "scootui/draw/soft.blood"
-BLEND, PAINT, FONT = "scoot/blend.blood", "scoot/paint.blood", "scootui/draw/font.blood"
-TESTS = {BLEND: "blend_tests.blood", PAINT: "blend_tests.blood picture_tests.blood", FONT: "draw/lean_tests.blood", BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood", "scootui/surface.blood": "shell_tests.blood", "scootnotify/spares.blood": "spares_tests.blood"}
+BLEND, PAINT, FONT, COPIES = "scoot/blend.blood", "scoot/paint.blood", "scootui/draw/font.blood", "scootbg/copies.blood"
+TESTS = {COPIES: "copies_tests.blood", BLEND: "blend_tests.blood", PAINT: "blend_tests.blood picture_tests.blood", FONT: "draw/lean_tests.blood", BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood", "scootui/surface.blood": "shell_tests.blood", "scootnotify/spares.blood": "spares_tests.blood"}
 BUGS = [
     ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
     ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
@@ -105,7 +105,7 @@ BUGS = [
     ("blend-flat-row", BLEND, "upper.flat[i / STEP] is .Some(c) && lower.flat[i / STEP] == .Some(c)", "upper.flat[i / STEP] is .Some(c)"),
     ("blend-flat-end", BLEND, "next[7] - at[0] < 16 && ", ""),
     ("blend-edge", BLEND, "if at[0] < 0 || at[7] >= most {", "if at[0] < 0 || at[7] > most {"),
-    ("blend-back", BLEND, "(out.len() - 8, 0 - pitch)", "(out.len() - 8 - pitch, 0 - pitch)"),
+    ("blend-back", BLEND, "if back { one.len() - 8 - i } else { i }", "i"),
     ("turn-band-kept", PAINT, "    if p.band_at != top {", "    if p.band_at < 0 {"),
     ("turn-odd-rows", PAINT, "if back { even - rows } else { 0 }", "0"),
     ("turn-kept-row", PAINT, "{ std.mem.swap(mut p.upper, mut p.lower) }", "{ }"),
@@ -115,9 +115,13 @@ BUGS = [
     ("blend-kept-end", BLEND, "(std.bytes.load_u64_le(d, 24) ^ under) == 0", "(std.bytes.load_u64_le(d, 16) ^ under) == 0"),
     ("pile-unasked", PAINT, "for (fd, last) in p.ends { if !scoot.sys.still_has(fd, last.to_u64()) {", "for (fd, last) in p.ends { if last < 0 {"),
     ("pile-stays", PAINT, "    p.piling = false\n", ""),
+    ("ready-stale", PAINT, "    if p.ready != mine {", "    if p.ready is .None {"),
     ("pile-gap", PAINT, "        y = next\n", "        y = next + 1\n"),
     ("font-odd", FONT, "if t.at < free { return .None }", "if false { return .None }"),
     ("font-moved", FONT, "        size += t.len\n    }\n    let data", "        size += t.len + 1\n    }\n    let data"),
+    ("copy-first-row", COPIES, "if rows == 0 {", "if line == 0 {"),
+    ("copy-row-end", COPIES, "for k in 0..row.len() - i {", "for k in 0..row.len() - i - 4 {"),
+    ("copy-column", COPIES, "            from_x = to_x\n", "            from_x = to_x + 1\n"),
 ]
 top = tempfile.mkdtemp(prefix="blood-speed-plants-"); missed = []
 try:

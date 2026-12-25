@@ -16,7 +16,7 @@ struct Shelf {
 }
 
 /// One theme in one place; `shelves` are those from `first` to `last` of all.
-priv struct Rack {
+struct Rack {
     root: str
     first: u64
     last: u64
@@ -27,7 +27,8 @@ pub struct Themes {
     pub name: str = ""
     priv bases: Vec<str> = []
     shelves: Vec<Shelf> = []
-    priv racks: Vec<Rack> = []
+    racks: Vec<Rack> = []
+    room: u64 = MAX_PLACES
 }
 
 const MAX_INDEX: u64 = 262_144
@@ -35,6 +36,9 @@ priv const MAX_ENTRY: u64 = 65_536
 priv const MAX_PNG: u64 = 8_388_608
 const MAX_SHELVES: u64 = 1024
 const MAX_THEMES: u64 = 16
+/// Directories a name may be looked for in, of a theme and those it builds on together,
+/// whether they are there or not; hicolor has as many of its own.
+const MAX_PLACES: u64 = 8192
 priv const MAX_SIDE: u32 = 1024
 priv const MAX_LOOKUP: i64 = 256
 
@@ -90,6 +94,7 @@ pub fn Themes.within(name: str, move bases: Vec<str>) -> Themes needs { std.sys.
 
 /// Adds a theme, and says what it builds on, the most important last.
 priv fn Themes.add(mut t: Themes, name: str) -> Vec<str> needs { std.sys.Fs } {
+    if name == "hicolor" { t.room = MAX_PLACES }
     let first = t.shelves.len()
     let parents: Vec<str> = []
     let roots: Vec<str> = []
@@ -106,7 +111,11 @@ priv fn Themes.add(mut t: Themes, name: str) -> Vec<str> needs { std.sys.Fs } {
         roots.push(root)
     }
     let last = t.shelves.len()
-    for root in roots { t.racks.push(Rack { root: root.clone(), first, last }) }
+    for root in roots {
+        if last - first > t.room { break }
+        t.room -= last - first
+        t.racks.push(Rack { root: root.clone(), first, last })
+    }
     parents
 }
 

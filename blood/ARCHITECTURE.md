@@ -98,6 +98,21 @@ what is owed, sleep until a `Source` wakes it, hear, answer callers, draw if a f
 
 The login screen is the same card with greetd in the checker's place (`scoot-greet/flow`).
 
+### What others cannot take from the lock
+
+Whoever holds the rest, the locker that scoot started gets in: 4 places, 64 pools and 16 descriptors are kept for that process
+and what it starts (`berth`). It is known by its pid, so one that detaches from scoot before it connects is a client like
+others. 8 more descriptors are for callers of the control socket, one of whom may ask for the lock. They are held open and let
+go of for the one call that needs them. `WAYLAND_SOCKET` is not used: the first program of a lock script would use it up.
+
+Linux counts descriptors on their way by user, against the soft limit of whoever sends the next one, so any program can keep
+all others from sending. Such a refusal is no closed connection (`scootkit/post`): that one call is made again under the hard
+limit, and nothing we start ever sees that one. If it is still refused, an app waits up to 5 s; scoot tries that client again
+after 20 ms and serves the others.
+
+`bench/lock-in.py` has 64 processes take it all, and then locks. It and `bench/in-flight.py` run only through
+`bench/as-other.sh`, as a user that nobody is: as yours they would keep your own programs from sending.
+
 ### Turns on the control socket
 
 `scoot/desk.blood` serves callers in rounds of 8 ms, and each caller for 2 ms of one, always one request at least. The next
@@ -105,6 +120,13 @@ round begins with whoever is to come, after windows had their turn. Nothing is r
 still to be served, or while he waits for an answer (`wait_idle`, a change of look, a reload with its wallpaper): what he sends
 stays in his socket, and he can send no more once that is full. Rust closes the connection after such a wait; here it
 goes on. One who hangs up while he waits is let go at once.
+
+### Who is heard
+
+All clients' sockets are behind one epoll descriptor (`crowd`), so a turn costs the same beside 5 and 1000 connections; the few
+other descriptors are polled. A connection goes by its place. What was ready may be cut off in the same turn and its place
+taken: then the new one is read once for nothing. A socket that the kernel will not add (it has a limit by user) is polled by
+itself. `bench/crowd-cost.py` measures it.
 
 ### Numbers from clients
 

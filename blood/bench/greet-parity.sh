@@ -7,6 +7,7 @@
 cd "$(dirname "$0")"
 R=$1; B=$2; shift 2; D=${OUT:-/tmp/blood-greetui-parity}; rm -rf $D; mkdir -p $D; W=
 for one in rust:$R again:$R blood:$B; do bash ./greet-scenes.sh ${one#*:} $D/${one%%:*} "$@" & W="$W $!"; done; wait $W
+for one in rust again blood; do ls $D/$one/*.txt > /dev/null 2>&1 || { echo "$one: nothing was played" >&2; exit 9; }; done
 for f in $D/rust/*.txt $D/rust/*.walk; do [ -e $f ] || continue; n=$(basename $f)
   for o in again blood; do diff -q $f $D/$o/$n > /dev/null && r=same || r=DIFFERENT; printf '%-14s %-6s %s\n' "$n" $o $r; [ $r = same ] || diff $f $D/$o/$n | grep '^[<>]' | cut -c1-300 | sed 's/^/    /'; done; done
 grep -H "NOTHING RUNS" $D/*/*.txt

@@ -29,3 +29,22 @@ test "parents come last first, each once and not too many, and groups in any ord
     let _ = t.index(std.bytes.of_str("[Icon Theme]\nDirectories=a\n[a]\nSize=64\n"))
     assert t.shelves[0].size == 10 && t.shelves[3].size == 64
 }
+
+test "only so many directories are looked in, and hicolor still is" {
+    provide { std.sys.Host } {
+        std.r#test.with_temp_dir("themes") { d =>
+            let list = ""
+            for i in 0..MAX_SHELVES { list.push("f${i},") }
+            for i in 0..9u64 {
+                let name = if i == 8 { "hicolor" } else { "T${i}" }
+                std.sys.Fs.create_dir("${d}/${name}")?
+                std.sys.Fs.write_atomic("${d}/${name}/index.theme", std.bytes.of_str("[Icon Theme]\nInherits=T${i + 1}\nDirectories=${if i == 8 { "a,b" } else { list }}\n"))?
+            }
+            // Each theme is in both places.
+            let t = Themes.within("T0", [d.clone(), "${d}/."])
+            let all: u64 = 0
+            for r in t.racks { all += r.last - r.first }
+            assert all == MAX_PLACES + 4 && t.racks.len() == 10 && t.racks[9].root.ends_with("/hicolor")
+        }?
+    }
+}

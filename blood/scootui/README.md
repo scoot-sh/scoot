@@ -21,8 +21,9 @@ letters are drawn when nobody can write the file (a Nix store), else all at once
 
 **Letters the font lacks.** Rust draws a box for them unless the bar's `fallback-fonts` names a font. Here the first such letter
 has `spare` look through the machine's font folders, by name (a plain sans first; for Chinese, Japanese and Korean a CJK
-font, in the form that `LC_ALL`, `LC_CTYPE` or `LANG` asks for), and what was drawn with a box is drawn again. `fallback-fonts` goes first. A text takes on 4 fonts at the most, and gives up after 16 searches that found nothing;
-one through 1,000 files takes some 4 ms. Pictures in color are not drawn. `bench/spare-letters.py` sees it in the bar, the launcher and the
+font, in the form that `LC_ALL`, `LC_CTYPE` or `LANG` asks for), and what was drawn with a box is drawn again. `fallback-fonts` goes first. A text takes on 8 fonts at the most, and makes 16 searches a minute that
+find nothing; one through 1,000 files takes some 4 ms. Of Noto CJK's 33 MB a card reads 0.6 MB. The notifications let these fonts go
+between cards, remember which they were, and keep their own open. Pictures in color (emoji) are not drawn, by Rust neither. `bench/spare-letters.py` sees it in the bar, the launcher and the
 notifications, the scene `wide` of `bench/greet-scenes.sh` at the login.
 
 **Fonts made to be too much.** A font may come with a look, and the lock draws with it. Glyphs name other glyphs, so 864 bytes

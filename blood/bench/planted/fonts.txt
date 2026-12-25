@@ -187,8 +187,9 @@ else { t.searches += 0 }
 >>>>
 
 <<<< scootui/spare.blood
-if COLORED.any({ c => c == tag }) { return false }
+if has_pictures(entries) || 
 ====
+if 
 >>>>
 
 <<<< scootui/spare.blood
@@ -234,4 +235,33 @@ if weight != REGULAR { break }
 while scootui.spare.mend(mut p.text) { p.paint_part
 ====
 while false { p.paint_part
+>>>>
+
+<<<< scootui/draw/lean.blood
+{ t.faces[i].file = places[t.faces[i].file] }
+====
+{ }
+>>>>
+
+<<<< scootui/spare.blood
+    let again = recall(mut t)
+====
+    let again = false
+>>>>
+
+<<<< scootui/spare.blood
+    t.searches = 0
+    t.lost.clear()
+====
+    t.lost.clear()
+>>>>
+
+<<<< scootui/spare.blood
+    if now < t.since + MINUTE { return }
+====
+>>>>
+
+<<<< scootui/draw/strip.blood  # no bar for whoever names an emoji font
+    if scootui.spare.is_colored(path) { return }
+====
 >>>>

@@ -145,7 +145,9 @@ def background(who):
         s = Watch(w, w.start([me, "daemon", "--no-restore"]), 1); s.rest()
         for i in range(5): w.run(me, "set", "#22446%d" % i); time.sleep(.2)
         s.mark("a color, ms", 5, 1000)
-        w.run(me, "set", PICTURES + "/1.png"); time.sleep(3); s.mark("a picture of 1920x1080, ms", 1, 1000); s.got["memory with a picture, KB"] = memory(s.p.pid); return s.end()
+        # A helper reads it, and the time of one that ended is only told in steps of 10 ms: so eight.
+        for i in range(8): w.run(me, "set", PICTURES + "/%d.png" % (i % 2 + 1)); time.sleep(.9)
+        s.mark("a picture of 1920x1080, ms", 8, 1000); s.got["memory with a picture, KB"] = memory(s.p.pid); return s.end()
     finally: w.close()
 def control(who):
     w = World(); me = [program("blood", "scootctl")] if who == "blood" else [program("rust", "scoot")]; got = {}
@@ -212,7 +214,7 @@ def load(): return "%.1f %.1f %.1f" % os.getloadavg()
 PICTURES = tempfile.mkdtemp(prefix="blood-speed-pictures-")
 try:
     if not FONT: sys.exit("no font")
-    png(PICTURES + "/1.png", 7); before = load(); save = os.environ.get("SAVE"); seen = {}
+    png(PICTURES + "/1.png", 7); png(PICTURES + "/2.png", 5); before = load(); save = os.environ.get("SAVE"); seen = {}
     if save and os.path.exists(save): seen = {tuple(k): v for k, v in json.load(open(save))}
     for r in range(ROUNDS):
         for name in sys.argv[4:] or ALL:

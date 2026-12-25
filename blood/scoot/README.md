@@ -12,13 +12,13 @@ first lines. This page is a map of them and what no single file says.
 
 | About | Files |
 |---|---|
-| The wire | `wire`, `protocol/` (made by `../scoot-protocols/make.sh`, never by hand), `globals`, `request` |
+| The wire | `crowd` (who is ready), `wire`, `protocol/` (made by `../scoot-protocols/make.sh`, never by hand), `globals`, `request` |
 | Windows | `state`, `surface`, `buffer`, `window`, `popup`, `layer`, `stack`, `lists`, `icon`, `dialog`, `rules`; the layout is `scoot-core` |
 | Hands | `remote` (the one way in), `grip`, `hands`, `bind`, `keys`, `seat`, `wheel`, `steps`, `haul`, `tether`, `gesture`, `touchpad`, `tablet`, `cursor`, `far` and `chart` (remote devices), `ime`, `pass` |
 | The picture | `motion`, `travel`, `scene`, `plan`, `paint` (CPU), `glass` (GPU), `corner`, `shade`, `trim`, `art`, `wash`, `veil`, `flat` |
 | Where it goes | `screen`, `nested*`, `host`, `offer`; `stage`, `tty`, `head`, `lane`, `feed`, `route`, `planes`, `monitor`, `swap`, `pace`, `connectors`, `drm*`, `seatd`, `devices` |
 | Clients' GPUs | `dmabuf`, `dma`, `sync`, `timeline`, `importer`, `fences`, `loans`, `steer`, `trial` |
-| The session | `guard`, `lock`, `locker`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `shoot`, `present`, `gamma`, `token*`, `outputs` |
+| The session | `guard`, `lock`, `locker`, `berth`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `shoot`, `present`, `gamma`, `token*`, `outputs` |
 | Settings | `settings*`, `options`, `reload`, `worn`, `change`, `dress`, `wallpaper`, `paper`, `handover` |
 | The control socket | `desk`, `obey`, `translate`, `report`, `switcher`, `shortcut`, `toast`; `record/` |
 | X programs | `xlife`, `xserver`, `xwindow`, `xpick`, `xscale`; the window manager is `../scoot-xwm` |

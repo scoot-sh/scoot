@@ -105,6 +105,7 @@ pub fn World.may_keep(mut w: World, c: u32, n: u32) -> bool {
     let kept = w.clients[c].kept
     // The X server holds what all X programs have.
     let (most, fair) = if w.is_x(c) { (w.pools_for(c).to_u32(), w.most_pools) } else { (MAX_KEPT, FAIR) }
+    if w.clients[c].locker && kept + n <= MAX_KEPT && w.pools + n <= w.most_pools + LOCK_KEPT { return true }
     if kept + n <= most && w.pools + n <= w.most_pools && (kept < fair || w.pools < w.most_pools / 2) { return true }
     w.full(c, "descriptors")
     false
