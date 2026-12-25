@@ -117,6 +117,12 @@ HAND_PROBES = (
     ("blood/workspace.blood", "blood"),
     ("nix/blood.nix", "blood"),
     ("nix/blood-apps.nix", "blood"),
+    ("nix/blood-apps.nix", "blood_ship"),
+    ("nix/blood-vm-test.nix", "blood_ship"),
+    ("nix/blood-distro.nix", "blood_ship"),
+    ("nix/blood-portable-cc.nix", "blood_ship"),
+    ("blood/link.sh", "blood_ship"),
+    ("blood/order/scoot.txt", "blood_ship"),
     ("scripts/update-blood", "blood"),
     ("scripts/test_update_blood.py", "blood"),
     ("scripts/blood-fresh", "blood"),
@@ -625,15 +631,15 @@ _FLAKE_SRC_OUT = re.compile(r"\./(crates/[\w-]+/fuzz)\b")
 _NIX_PATH = re.compile(r"(?<![\w/.-])(\.\.?/[\w./+-]+)")
 # Nix files nix-check only evaluates, never builds: the docs site's package,
 # which the docs-site job builds (`nix build .#docs-site`), and the programs in
-# Blood, which the blood job builds (`nix build .#scoot-blood-all`). Their path
+# Blood, which the blood-packages job builds (`nix build .#scoot-blood-all`). Their path
 # literals include what the bundle leaves out (lab/tests/, lab/scripts/),
 # so they name no read; the lab and site arms own those paths.
 NIX_BUILT_ELSEWHERE = {
     "nix/design-lab.nix": "docs-site",
     "nix/docs-site.nix": "docs-site",
-    "nix/blood-apps.nix": "blood",
-    # Nothing in `nix flake check` names it: built by hand (blood/DISTRO.md).
-    "nix/blood-distro.nix": "blood",
+    "nix/blood-apps.nix": "blood-packages",
+    # Nothing in `nix flake check` names it: the blood-distro job builds it.
+    "nix/blood-distro.nix": "blood-distro",
 }
 
 
