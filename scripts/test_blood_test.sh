@@ -9,7 +9,7 @@ trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/scripts" "$dir/blood"/{scoot,scootbar,new,empty}
 cp "$script" "$dir/scripts/"
 cd "$dir/blood"
-export BLOOD_DB=$dir/stores
+export BLOOD_DB=$dir/stores TMPDIR=$dir
 echo 'Workspace { members: ["scoot", "scootbar", "new", "empty"] }' >workspace.blood
 for p in scoot scootbar new empty; do echo "Package { name: \"$p\" }" >$p/package.blood; done
 printf 'namespace scoot\n\npub fn two() -> u64 { 2 }\n' >scoot/number.blood
@@ -41,6 +41,8 @@ try "a name that no test has" 1 0 -k nobody
 cp scoot/a_tests.blood "$dir/keep"
 echo 'test "wrong" { assert two() == 3 }' >>scoot/a_tests.blood
 try "a test that fails" 1 5 --timeout 60
+kept=$(sed -n 's/^scoot-1 failed with .* kept in //p' "$dir/out")
+if [ -n "$kept" ] && grep -q "assert failed" "$kept"; then echo "ok: its output is kept"; else bad=1; echo "FAILED: its output is kept"; fi
 try "a test that fails, by its name" 1 0 -k wrong
 cp "$dir/keep" scoot/a_tests.blood
 echo 'fn broken() -> u64 { nobody() }' >>scoot/number.blood
