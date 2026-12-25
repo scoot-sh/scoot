@@ -35,7 +35,7 @@ greetd() { perl $HERE/greetd.pl $GREETD_SOCK $T/pam $T/asked & G=$!; until [ -S 
 pam() { printf "$1" > $T/pam; }
 start() { mine || exit 9; case $DBUS_SYSTEM_BUS_ADDRESS in unix:path=$T/*) ;; *) echo "not a private bus" >&2; exit 9;; esac
   $P greet --config $T/etc/greet.toml 2> $T/log & L=$!; sleep 1.2; }
-words() { sed "s,$XDG_RUNTIME_DIR,RUN,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
+words() { sed "s,$XDG_RUNTIME_DIR,RUN,g; s,$XDG_CONFIG_HOME,CFG,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
 finish() { ended; words; [ ! -f $T/calls ] || sed "s/^/logind: /" $T/calls; [ -z "$G" ] || { kill $G; wait $G 2> /dev/null; }; close; }
 P1='secret\tPassword:\thush-1\n'
 
@@ -57,9 +57,9 @@ photo() { begin; magick -size 900x300 plasma:'#d08040'-'#203060' -seed 3 -qualit
 badwall() { begin; echo no > $T/a.png; printf '[wallpaper]\nimage = "%s"\n' $T/a.png >> $T/etc/greet.toml; pam "$P1"; greetd; start; snap said; say hush-1; key Return; finish; }
 face() { begin; magick -size 200x120 gradient:'#40d080'-'#602030' PNG24:$T/root/var/lib/AccountsService/icons/ann; pam "$P1"; greetd; start; snap face; say hush-1; key Return; finish; }
 layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; pam "$P1"; greetd; start; unset XKB_DEFAULT_LAYOUT; snap us; key super+space; sleep .4; snap de; sleep 4; snap later; key super+space; say hush-1; key Return; finish; unset XKB_DEFAULT_OPTIONS; }
-# scoot names a key by what it types without Shift. Passwords with signs that take a dead key, the first key of them all being one or not.
-dead_on() { export XKB_DEFAULT_LAYOUT=$1 XKB_DEFAULT_VARIANT=$2; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT; pam "secret\tPassword:\t$3\n"; greetd; start; key ${@:4}; sleep .4; snap $1; key Return; finish; }
-dead() { dead_on us intl 'éa´ê' dead_acute e a dead_acute dead_acute shift+6 e; dead_on fr '' 'aêï' a dead_circumflex e shift+dead_circumflex i; dead_on cz '' 'ňbó' shift+dead_acute n b dead_acute o; }
+# The passwords of passwords.txt, each asked for by a greetd that takes no other.
+signs() { begin; own_table; pam "secret\tPassword:\t$2\n"; greetd; start; echo "-- $1"; key "${@:3}"; sleep .4; snap $1; key Return; finish; }
+dead() { passwords signs; }
 lights() { begin; pam "$P1"; greetd; start; key Num_Lock; sleep .4; snap num; key Num_Lock; key Caps_Lock; sleep .4; snap caps; key Caps_Lock; say hush-1; key Return; finish; }
 
 # The people, the sessions and the power row. A click is at window pixels.

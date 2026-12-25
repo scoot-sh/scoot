@@ -78,10 +78,10 @@ picture() { begin 1280 800 2; F=$XDG_RUNTIME_DIR/scootbg-$WAYLAND_DISPLAY.locksc
   start; for i in 1 2; do snap $i --output $i; done; try no; sleep .8; snap failed --output 1; try right; finish; }
 layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS; start; snap us; key super+space; sleep .4; snap de; say z; key BackSpace; try right; finish; }
 
-# Passwords with signs that take a dead key: how many signs came is in the picture,
-# and which ones only the checker of bench/lock-probe knows: it opens for these.
-dead_on() { export XKB_DEFAULT_LAYOUT=$1 XKB_DEFAULT_VARIANT=$2; begin; unset XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT; start; for K in "${@:3}"; do key $K; done; sleep .4; snap $1; [ -z "${OPENS:-}" ] || key Return; finish; }
-dead() { dead_on us intl dead_acute e a dead_acute dead_acute shift+6 e; dead_on fr '' a dead_circumflex e shift+dead_circumflex i; dead_on cz '' shift+dead_acute n b dead_acute o; }
+# The passwords of passwords.txt: how many signs came is in the picture, and which ones
+# only the checker of bench/lock-probe knows. `opens` asks it, so that is Blood's alone.
+signs() { begin; own_table; start; echo "-- $1"; for K in "${@:3}"; do key $K; done; sleep .4; snap $1; [ -z "${OPENS:-}" ] || key Return; finish; }
+dead() { passwords signs; }
 opens() { OPENS=1; dead; OPENS=; }
 
 # A bus of its own with a reader that listens, and the keys that start one.
