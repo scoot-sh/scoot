@@ -1,0 +1,62 @@
+/// A family of fonts whose outlines stay in their files until a word needs them.
+/// What is written with it reads them as it goes.
+namespace scootui.draw.text
+
+/// `Text.of`, but a font whose file stays as it is keeps its outlines there.
+pub fn Text.family(files: Files, wanted: [i64]) -> Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    let t = Text.none()
+    t.files.push(scootui.draw.font.File.lean(files.regular)?)
+    if !t.add_weights(wanted) {
+        for (weight, path) in t.siblings(files, wanted) { if opened(path) is .Some(f) { t.add_sibling(move f, weight) } }
+    }
+    t.ready()
+    t
+}
+
+priv fn opened(path: str) -> Option<scootui.draw.font.File> needs { std.os.Libc, scootkit.sys.Sys } {
+    try { .Some(scootui.draw.font.File.lean(path)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+}
+
+/// Adds the italic of the font at `path`, once, if its file lies beside it. Without
+/// one italic letters are upright ones that lean.
+pub fn Text.add_italic(mut t: Text, path: str) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+    if t.slanted || !t.is_open() { return }
+    t.slanted = true
+    let .Some((weight, file)) = italic_beside(path) else { return }
+    if opened(file) is .Some(f) {
+        t.files.push(move f)
+        let last = t.files.len() - 1
+        let axis = t.files[last].axis(WGHT)
+        t.add(last, if axis is .Some(_) { REGULAR } else { weight }, axis, .None)
+        t.faces[t.faces.len() - 1].italic = true
+    }
+}
+
+/// `draw`, with the outlines read that were not needed before.
+pub fn Text.write(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run: Run, tracking: f32, x: i64, baseline: i64, ink: scootui.draw.layer.Ink, clip: scootui.draw.geom.Rect) needs { std.os.Libc } {
+    if ink.alpha == 0 || clip.is_empty() || !t.is_open() { return }
+    let set = t.set(run)
+    let at: u64 = 0
+    while t.next(set, words, mut at) is .Some((letter, _, _)) {
+        let file = t.faces[letter.face].file
+        if t.files[file].lacks(letter.id) { t.files[file].fetch(letter.id) }
+    }
+    t.draw(mut on, words, run, tracking, x, baseline, ink, clip)
+}
+
+/// How many bytes of its files it holds.
+pub fn Text.held(t: Text) -> u64 {
+    let n: u64 = 0
+    for f in t.files { n += f.data.len() }
+    n
+}
+
+/// Whether it may stay open while nothing is drawn: it holds at most `most` bytes, and
+/// none of its files is another by now.
+pub fn Text.is_light(t: Text, most: u64) -> bool needs { std.os.Libc } { t.held() <= most && !t.turned() }
+
+/// Forgets the letters drawn, and keeps the fonts.
+pub fn Text.tidy(mut t: Text) needs { secret.line.Pages, scootkit.sys.Sys } {
+    t.glyphs = []
+    scootui.draw.release.bytes(std.mem.take(mut t.coverage))
+}

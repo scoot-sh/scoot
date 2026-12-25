@@ -65,6 +65,8 @@ pub struct Text {
     /// Whether a box had to stand for a letter, and whether that was told.
     boxed: bool = false
     told: bool = false
+    /// The italic was looked for.
+    slanted: bool = false
 }
 
 const REGULAR: i64 = 400
@@ -145,7 +147,7 @@ pub fn Text.learn(mut t: Text, words: [u8], weight: i64) needs { std.os.Libc } {
 }
 
 /// Adds the first file at each weight; false for one that has just its own.
-priv fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
+fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
     let .Some(axis) = t.files[0].axis(WGHT) else {
         t.add(0, REGULAR, .None, .None)
         return false
@@ -221,22 +223,31 @@ priv const NAMES: [(i64, str); 13] = [
 
 /// Adds the other weights wanted from files named as this one is.
 priv fn Text.add_siblings(mut t: Text, files: Files, wanted: [i64]) needs { std.sys.Fs } {
-    let (weights, paths) = beside(files)
-    for want in wanted {
-        let i = nearest(want, weights)
-        if t.has(weights[i]) { continue }
-        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(paths[i])?) } catch { scootui.draw.font.Unusable { .. } => .None }
-        if move file is .Some(f) {
-            t.files.push(move f)
-            t.add(t.files.len() - 1, weights[i], .None, .None)
-        }
+    for (weight, path) in t.siblings(files, wanted) {
+        let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(path)?) } catch { scootui.draw.font.Unusable { .. } => .None }
+        if move file is .Some(f) { t.add_sibling(move f, weight) }
     }
 }
 
-/// Adds the italic of the font at `path`, if its file lies beside it. Without one
-/// italic letters are upright ones that lean.
-pub fn Text.add_italic(mut t: Text, path: str) needs { std.sys.Fs } {
-    let .Some((base, tail)) = stem(path) else { return }
+/// The weights wanted that it lacks, and the files that have them.
+fn Text.siblings(t: Text, files: Files, wanted: [i64]) -> Vec<(i64, str)> needs { std.sys.Fs } {
+    let (weights, paths) = beside(files)
+    let out: Vec<(i64, str)> = []
+    for want in wanted {
+        let i = nearest(want, weights)
+        if !t.has(weights[i]) && !out.any({ o => o.0 == weights[i] }) { out.push((weights[i], paths[i].clone())) }
+    }
+    out
+}
+
+fn Text.add_sibling(mut t: Text, move f: scootui.draw.font.File, weight: i64) {
+    t.files.push(move f)
+    t.add(t.files.len() - 1, weight, .None, .None)
+}
+
+/// The file beside `path` with its italic nearest to the regular weight, and that weight.
+fn italic_beside(path: str) -> Option<(i64, str)> needs { std.sys.Fs } {
+    let .Some((base, tail)) = stem(path) else { return .None }
     let (weights, paths): (Vec<i64>, Vec<str>) = ([], [])
     for named in ITALICS {
         if weights.len() > 0 && weights[weights.len() - 1] == named.0 { continue }
@@ -246,15 +257,9 @@ pub fn Text.add_italic(mut t: Text, path: str) needs { std.sys.Fs } {
             paths.push(file)
         }
     }
-    if weights.len() == 0 { return }
+    if weights.len() == 0 { return .None }
     let i = nearest(REGULAR, weights)
-    let file: Option<scootui.draw.font.File> = try { .Some(scootui.draw.font.File.read(paths[i])?) } catch { scootui.draw.font.Unusable { .. } => .None }
-    if move file is .Some(f) {
-        t.files.push(move f)
-        let last = t.files.len() - 1
-        t.add(last, if t.files[last].axis(WGHT) is .Some(_) { REGULAR } else { weights[i] }, t.files[last].axis(WGHT), .None)
-        t.faces[t.faces.len() - 1].italic = true
-    }
+    .Some((weights[i], paths[i].clone()))
 }
 
 priv const ITALICS: [(i64, str); 14] = [

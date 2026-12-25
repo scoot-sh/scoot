@@ -284,7 +284,7 @@ priv fn House.listen(mut h: House) needs { std.sys.Stdio, std.sys.Env, std.os.Li
 }
 
 /// Reads what scoot tells.
-priv fn House.hear_scoot(mut h: House) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+priv fn House.hear_scoot(mut h: House) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     while h.told.len() > 0 {
         let line = try { h.told[0].next_line(0)? } catch { std.os.Errno { code } => {
             if code == std.os.ETIMEDOUT { return }

@@ -20,3 +20,39 @@ test "a mount that only forbids to raise rights is not read-only" {
         assert !is_read_only(file) && !is_read_only(-1)
     }
 }
+
+/// Whether a line of smaps is of the mapping at `at`.
+priv fn begins_at(line: str, at: u64) -> bool {
+    let n: u64 = 0
+    for b in std.bytes.of_str(line) {
+        if b == '-' { return n == at }
+        if b >= '0' && b <= '9' { n = n << 4 | (b - '0').to_u64() } else if b >= 'a' && b <= 'f' { n = n << 4 | (b - 'a').to_u64() + 10 } else { return false }
+    }
+    false
+}
+
+/// How much of what is mapped at `at` is in memory, in KB.
+priv fn resident(at: u64) -> str needs { std.sys.Fs } {
+    let here = false
+    for line in (std.sys.Fs.read_text("/proc/self/smaps") ?? "").lines() {
+        if begins_at(line, at) { here = true }
+        if here && line.starts_with("Rss:") { return line[4..line.len()].trim() }
+    }
+    "nowhere"
+}
+
+test "memory that is filled is there at once, empty, and goes on taking what is put in it" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let fd = memfd(1 << 20)?
+        defer std.os.close_quiet(move fd)
+        let s = Shared.map(fd.borrow().raw_fd(), 1 << 20)?
+        defer s.unmap()
+        assert resident(s.at) == "0 kB"
+        s.fill()
+        assert resident(s.at) == "1024 kB"
+        s.put(5, b"abc")
+        let back: [u8; 9] = [9; 9]
+        assert fd.pread(mut back, 0)? == 9 && back[0..9].eq(b"\0\0\0\0\0abc\0")
+        UNSHARED.fill()
+    }
+}

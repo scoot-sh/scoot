@@ -16,6 +16,7 @@ pub shareable extern service Sys {
     fn close(fd: i32) -> i32 = "close"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn madvise(at: u64, n: std.ffi.CSize, advice: i32) -> i32 = "madvise"
     fn fstatvfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatvfs"
     fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
     fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
@@ -238,6 +239,12 @@ pub fn Shared.map(file: i32, size: u64) -> Shared needs { Sys } fails { std.os.E
     if at == 0 || at == 0xffff_ffff_ffff_ffff { fail std.os.Errno { code: std.os.ENOMEM } }
     Shared { at, size }
 }
+
+/// Gets all its pages at once, for memory that is about to be written whole: one call
+/// costs less than a fault for each page. A kernel that cannot (before 5.14) does not.
+pub fn Shared.fill(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.madvise(s.at, std.ffi.CSize.from_u64(s.size), POPULATE_WRITE) } }
+
+priv const POPULATE_WRITE: i32 = 23
 
 pub fn Shared.mapped(s: Shared) -> bool { s.size > 0 }
 
