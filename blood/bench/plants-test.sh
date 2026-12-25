@@ -117,6 +117,28 @@ all() {
     says bare "LIVED: no test reaches it"
 }
 part each all ""
+# One that is killed, as for the memory it takes, was seen by no test. Only a program in this
+# part's own room is killed, and only one that hangs: the others end within a second.
+killed() {
+    local status=0 room=$dir/room-killed
+    echo "== a test that is killed"
+    mkdir "$room"
+    (while sleep 0.2; do
+        for p in $(pgrep -s 0 -f '[.]blood-tmp-.*[.]bin'); do
+            # It stands in a folder of Blood's own; the blood that started it stands in the room.
+            [[ $(readlink "/proc/$(ps -o ppid= -p "$p" | tr -d ' ')/cwd") == "$room"/* ]] && [ "$(ps -o etimes= -p "$p")" -ge 2 ] && kill -9 "$p" && echo "$p" >>"$out.shot"
+        done
+    done) 2>/dev/null &
+    local killer=$!
+    ROOM=$room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$out" 2>&1 || status=$?
+    kill $killer 2>/dev/null || true
+    [ -s "$out.shot" ] || echo "FAILED: nothing was killed"
+    [ "$status" -eq 75 ] || { echo "FAILED: exit $status, not 75"; cat "$out"; }
+    says hangs "NOT RUN: maths.steps end was killed"
+}
+part killed killed
+# QUICK=1: only these two, for red-test.sh.
+[ -z "${QUICK:-}" ] || { meet; exit $bad; }
 part alone all --alone
 part own all --own
 # Turns that end before the tests without a bug do. The next goes on where they were, as

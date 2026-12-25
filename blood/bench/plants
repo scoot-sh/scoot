@@ -37,7 +37,8 @@ fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" a
 exit 1 if any other, 75 if some were not run. When a test runs out of time, the same tests
 run again at once without the bug: "caught by time" is only what they then get through. What
 hangs is first shown to `blood check`, as `blood test` 0.0.22 can turn for ever on wrong
-code. MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
+code. A test program that is killed (signal 9: too much memory) has caught nothing: "NOT
+RUN". MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
 
@@ -226,7 +227,10 @@ class Room:
         ends = re.findall(r"^(\S.*?) \(depth \d+, \w+\)[^\n]*\n\s+(\w+)([^\n]*)", said, re.M)
         by = [(t, k + rest) for t, k, rest in ends if k in ("fail", "crash", "timeout", "killed", "signal")]
         hung = [t for t, k in by if re.match("timeout|.*timed out", k)]
-        if [t for t, _ in by if t not in hung]: return "caught", next(t for t, _ in by if t not in hung)
+        # Whoever ends a program by force, such as a machine short of memory, is no test that saw a bug.
+        shot = [t for t, k in by if re.search(r"\bkilled\b|\bSIGKILL\b|\bsignal:? 9\b|\b137\b", k)]
+        if saw := [t for t, _ in by if t not in hung and t not in shot]: return "caught", saw[0]
+        if shot: raise NotRun(f"{shot[0]} was killed from outside, as when it takes too much memory")
         if hung: return "timed out", hung[0]
         # Refused is also what no test was found for, or what could not be tried: only
         # the compiler's own "[check] rejected" says that the code is wrong.
@@ -308,6 +312,7 @@ class Room:
         for c in p.by:
             code, said = self.place.run(["bash", "-c", c], self.at + "/blood", dict(os.environ, PROGRAM=program, SCENE=p.scene, PYTHON=sys.executable, HOME=home, BLOOD_DB=home + "/db"), True)
             if code == 75: raise NotRun(c[:80])
+            if code == 137: raise NotRun("killed from outside: " + c[:80])
             if code: return "caught" if code != 124 else "timed out", f"{p.scene or c[:80]}: " + " ".join(said.split())[-160:]
         return "LIVED", ""
 
