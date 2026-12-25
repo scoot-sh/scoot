@@ -164,11 +164,11 @@ priv fn Band.uncover(mut b: Band, bake: scootui.draw.bake.Bake, rect: scootui.dr
 
 /// Paints what `owes` names in band `which`, 0 or 1. Without a `card` its
 /// place shows the ground.
-pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now_ms: u64) -> Painted {
+pub fn Screen.paint(mut s: Screen, which: u64, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now_ms: u64) -> Painted needs { std.os.Libc } {
     s.bands[which].paint(mut s.card, s.bake, s.inks, owes, mut kit, clock, card, now_ms)
 }
 
-priv fn Band.paint(mut b: Band, mut pieces: Pieces, bake: scootui.draw.bake.Bake, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted {
+priv fn Band.paint(mut b: Band, mut pieces: Pieces, bake: scootui.draw.bake.Bake, inks: scootui.draw.bake.Inks, owes: Owes, mut kit: Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, now: u64) -> Painted needs { std.os.Libc } {
     let todo = Owes { clock: owes.clock && b.holds.clock, card: owes.card && b.holds.card }
     // Where the two overlap, neither can be painted without the other.
     let together = (todo.clock || todo.card) && b.holds.clock && b.holds.card && !b.place.clock.meet(b.place.card.rect).is_empty()
@@ -237,7 +237,7 @@ priv fn Pieces.observe(mut p: Pieces, mut kit: Kit, card: scootui.draw.card.Card
     (changes, wake)
 }
 
-priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: Kit, dark: bool, place: scootui.draw.place.CardPlace, card: scootui.draw.card.Card, changes: Changes, now: u64) {
+priv fn Pieces.paint(mut p: Pieces, mut on: scootui.draw.layer.Layer, mut kit: Kit, dark: bool, place: scootui.draw.place.CardPlace, card: scootui.draw.card.Card, changes: Changes, now: u64) needs { std.os.Libc } {
     let place = if card.known { place } else { place.without_avatar() }
     if p.label != "" { place = place.with_label(p.scale) }
     let (x, y) = (place.field.x, place.field.y)

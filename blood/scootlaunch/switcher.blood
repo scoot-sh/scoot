@@ -247,8 +247,6 @@ priv fn App.paint_card(mut a: App, i: u64, at: scootui.draw.geom.Rect, scale120:
     let top = picture.bottom() + px(10, scale120)
     a.words.clear()
     a.words.push_str(a.cards.all[i].title)
-    a.text.learn(a.words, a.look.weight)
-    a.text.learn(b"\xe2\x80\xa6", a.look.weight)
     let long = a.text.measure(a.words, run) > room.w
     if long {
         a.cut.clear()
@@ -269,7 +267,6 @@ priv fn App.paint_place(mut a: App, i: u64, at: scootui.draw.geom.Rect, top: i64
     a.words.clear()
     a.words.push_u64(a.cards.all[i].workspace + 1)
     let number: [u8] = a.words
-    a.text.learn(number, a.look.weight)
     let number_w = a.text.measure(number, run)
     let bars_w = n.to_i64() * w + (n.to_i64() - 1) * between
     let left = at.x + scootui.draw.geom.less(at.w, number_w + gap + bars_w) / 2

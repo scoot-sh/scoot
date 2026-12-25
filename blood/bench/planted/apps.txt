@@ -62,7 +62,7 @@ return .Nothing
 >>>>
 
 <<<< scootui/draw/font.blood
-(tag == GLYF || tag == CFF) }
+(tag == GLYF || tag == CFF || tag == CFF2) }
 ====
 tag == GLYF }
 >>>>

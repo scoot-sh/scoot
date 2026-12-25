@@ -11,7 +11,7 @@ struct Look {
     size: i64 = 120
 }
 
-fn Look.new(path: str) -> Look needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+fn Look.new(path: str) -> Look needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     let l = Look { text: scootui.draw.text.Text.open(path, true)? }
     for k in 0..items.KINDS { l.pictures.push(turned(items.picture(k))) }
     l

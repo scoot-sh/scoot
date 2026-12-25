@@ -6,14 +6,14 @@ const OPTICAL: u64 = 0x6f70737a
 /// Has large letters drawn from the font of `files`, at the weight it has nearest
 /// to `weight` and, where it has one, in its cut for large sizes. Without this
 /// they come from the words' own font.
-pub fn Text.clock_in(mut t: Text, files: Files, weight: i64) needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
-    let f = scootui.draw.font.File.read(files.regular)?
+pub fn Text.clock_in(mut t: Text, files: Files, weight: i64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
+    let f = scootui.draw.font.File.open(files.regular)?
     let (at, varies, large) = (weight, f.axis(WGHT), f.axis(OPTICAL))
     if varies is .None && large is .None {
-        let (weights, paths) = beside(files)
+        let (weights, sources) = beside(files)
         let i = nearest(weight, weights)
         at = weights[i]
-        if i > 0 { match try scootui.draw.font.File.read(paths[i]) { .Ok(other) => f = other, .Err(_) => at = REGULAR } }
+        if i > 0 { match try scootui.draw.font.File.open_at(sources[i].path, sources[i].start) { .Ok(other) => f = other, .Err(_) => at = REGULAR } }
     }
     t.faces.retain({ f => !f.display })
     t.files.push(move f)

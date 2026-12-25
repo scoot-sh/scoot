@@ -115,9 +115,8 @@ priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> scootui.draw.tex
     c.files.clone()
 }
 
-/// Whether there are letters in it. They are not kept, so the outlines, most of
-/// the file, are not even read.
-priv fn usable(path: str) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } { scootui.draw.font.File.lean(path)?.close() }
+/// Whether there are letters in it. They are not kept.
+priv fn usable(path: str) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } { scootui.draw.font.File.open(path)?.close() }
 
 /// New settings, or a new look.
 pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
@@ -129,7 +128,11 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64) nee
         if other { try { s.found = font_for(s.font, l, mut s.warnings)? } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") } }
         // Even by the same name it may be another font by now.
         if s.brush.text.is_open() {
-            try { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, l.title_weight, 700])?) } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
+            try {
+                let next = Brush.new(scootui.draw.text.Text.of(s.found, [400, l.title_weight, 700])?)
+                s.brush.text.close()
+                s.brush = move next
+            } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
         }
     }
     s.brush.fresh()
@@ -358,7 +361,7 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
 }
 
 /// Reads the font, if that is not done.
-pub fn Screen.letters(mut s: Screen) needs { std.sys.Fs } fails { scootui.draw.font.Unusable } {
+pub fn Screen.letters(mut s: Screen) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     if !s.brush.text.is_open() { s.brush = Brush.new(scootui.draw.text.Text.of(s.found, [400, s.closet.look.title_weight, 700])?) }
 }
 
@@ -586,7 +589,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
 }
 
 /// Paints one band through `lens`.
-priv fn Screen.paint(mut s: Screen, lens: Lens, now: u64) {
+priv fn Screen.paint(mut s: Screen, lens: Lens, now: u64) needs { std.os.Libc } {
     s.scene.away.clear()
     for m in s.moves.movers { s.scene.away.push(m.id) }
     let down = s.pill_down(now)

@@ -14,8 +14,9 @@ the outputs, surfaces, scales, frame pacing, keyboard and pointer; the app reads
 | `frost`, `frost_watch` | the wallpaper daemon's blurred pictures behind a surface |
 | `draw/` | text, outlines, panels, fields, rows, shadows and motion, on the CPU |
 
-Fonts: no variable CFF (CFF2), and no letters put together of two, which only old CFF fonts have. Large CFF fonts of several parts
-(Noto CJK) are read, but none was at hand to try: those of nixpkgs are variable CFF.
+Fonts: TrueType and CFF, plain or variable (CFF2), alone or several in a file, whose other weights, italic and cut for large sizes
+are found by their names inside. Only letters put together of two, which old CFF fonts have, are not drawn. Outlines are read as
+letters are drawn when nobody can write the file (a Nix store), else all at once.
 
 **Fonts made to be too much.** A font may come with a look, and the lock draws with it. Glyphs name other glyphs, so 864 bytes
 can ask for ten million, and variations move every point thousands of times. So `draw/budget` counts a glyph's parts, points and
@@ -25,10 +26,13 @@ moves from its headers before any is read:
   beyond it is not taken, and the next is.
 - The budget is 256 parts, 16,384 points, 262,144 moves, 128 KB to fetch and 8 deep. The most in 744 faces was 52, 4,261,
   37,740, 11 KB and 5.
-- `bench/font-bombs.py` makes 14 such fonts: each is refused or drawn in under 12 ms of processor time, read whole or bit by bit. The real `scootlock`,
+- A CFF letter is a program: 100,000 steps, 10 routines deep, 48 numbers waiting (513 in CFF2), then it is a box.
+- `bench/font-bombs.py` makes 22 such fonts: each is refused or drawn in under 12 ms of processor time, read whole or bit by bit. The real `scootlock`,
   beside a checker that asks no PAM, locks with each, refuses a wrong password and takes the right one.
 - `bench/font-probe` draws every letter of a font: 177,794 letters of 81 files (DejaVu, Inter, JetBrains Mono) are the
-  same to the pixel as before the budget. Nerd Fonts and Noto were not at hand.
+  same to the pixel as before the budget. Nerd Fonts were not at hand.
+- With Noto Sans and Serif CJK of nixpkgs (CFF2, 33 and 58 MB) the bar, the launcher and the notifications draw some 900 letters
+  of all kinds as Rust's do, to the pixel, in regular and bold.
 
 **Why not `pkg/ui`**: of three ways to draw the launcher this one opened in about half the time of the other that needs no
 GPU and built three times as fast (2e77d97ef, where the trial is). Look again when `pkg/ui` lets a layer of ours stand in for its

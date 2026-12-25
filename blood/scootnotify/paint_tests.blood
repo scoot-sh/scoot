@@ -32,7 +32,7 @@ priv fn is_cut(part: scootui.draw.layer.Layer, whole: scootui.draw.layer.Layer, 
 }
 
 test "any part of the cards and of the center is as it is in the whole" {
-    provide { std.sys.Host, Zone.Utc } {
+    provide { std.sys.Host, Zone.Utc, std.os.Libc, scootkit.sys.Sys } {
         assert prove.flaw(verify.check(seed: 13, trials: 60) { mut t =>
             let shades = [Shade.Soft, .Deep, .Glow, .None]
             let look = Look { shade: shades[t.pick(4)] }
@@ -79,16 +79,16 @@ test "any part of the cards and of the center is as it is in the whole" {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn again(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens) { b.scene(mut on, mut f, s, l, lens, 0) }
+priv fn again(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, s: Scene, l: Look, lens: Lens) needs { std.os.Libc } { b.scene(mut on, mut f, s, l, lens, 0) }
 
 @budget(max_heap_allocs: 0)
-priv fn again_center(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens) {
+priv fn again_center(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens) needs { std.os.Libc } {
     b.chest(mut on, mut f, v, c, lens, true)
     b.strips(mut on, mut veil, v, c, lens, 0)
 }
 
 test "painting again costs no memory" {
-    provide { std.sys.Host, Zone.Utc } {
+    provide { std.sys.Host, Zone.Utc, std.os.Libc, scootkit.sys.Sys } {
         let look = Look { shade: .Deep }
         look.settle()
         let b = Brush.new(scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true) ?? scootui.draw.text.Text.none())

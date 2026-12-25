@@ -106,12 +106,12 @@ priv fn Slot.room(b: Slot) -> scootui.draw.geom.Rect {
 }
 
 /// Words in the box in one color.
-pub fn words(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], color: scootkit.tile.Color, weight: i64) {
+pub fn words(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], color: scootkit.tile.Color, weight: i64) needs { std.os.Libc } {
     let room = b.room()
     say(mut on, mut text, b, room.x, said, color, weight)
 }
 
-priv fn say(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, x: i64, said: [u8], color: scootkit.tile.Color, weight: i64) {
+priv fn say(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, x: i64, said: [u8], color: scootkit.tile.Color, weight: i64) needs { std.os.Libc } {
     let baseline = b.rect.y + text.baseline(b.em, b.rect.h)
     // Tall letters may reach out of the box, but not out at its sides.
     let room = b.room()
@@ -128,7 +128,7 @@ priv fn behind(mut on: scootui.draw.layer.Layer, text: scootui.draw.text.Text, b
 
 /// The field with what is typed in it, and the ring that says so; `hint`
 /// while that is nothing.
-pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, line: secret.line.Line, hint: [u8], s: Skin) {
+pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, line: secret.line.Line, hint: [u8], s: Skin) needs { std.os.Libc } {
     let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
     let x = b.room().x
     if line.is_empty() { words(mut on, mut text, b, hint, s.dim, s.weight) } else if line.mask().all {
@@ -143,7 +143,7 @@ pub fn field(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text,
 }
 
 /// The field with a password in it, of which only the length is shown.
-pub fn secret(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, m: secret.line.Mask, s: Skin) {
+pub fn secret(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, m: secret.line.Mask, s: Skin) needs { std.os.Libc } {
     let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
     let (x, step) = (b.room().x, text.advance('*', run))
     if m.all { behind(mut on, text, b, x, (m.chars.to_f32() * step).ceil().to_i64(), s.accent) }
@@ -160,7 +160,7 @@ pub fn secret(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text
 
 /// A row's words, with the letters that were found, given by where they start
 /// and end in it.
-pub fn row(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], found: [(u64, u64)], chosen: bool, s: Skin) {
+pub fn row(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, b: Slot, said: [u8], found: [(u64, u64)], chosen: bool, s: Skin) needs { std.os.Libc } {
     let run = scootui.draw.text.Run { em: b.em, weight: s.weight }
     words(mut on, mut text, b, said, if chosen { s.on_selection } else { s.words }, s.weight)
     if found.len() == 0 { return }
@@ -197,7 +197,7 @@ pub fn wash(s: Skin, color: scootkit.tile.Color, width: i64, before: i64) -> u32
 }
 
 /// A tile with a letter, for what has no picture.
-pub fn tile(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, at: scootui.draw.geom.Rect, letter: [u8], fill: scootkit.tile.Color, ink: scootkit.tile.Color, weight: i64) {
+pub fn tile(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, at: scootui.draw.geom.Rect, letter: [u8], fill: scootkit.tile.Color, ink: scootkit.tile.Color, weight: i64) needs { std.os.Libc } {
     on.fill(scootui.draw.layer.rounded(at, at.w / 5), scootui.draw.layer.solid(fill))
     let run = scootui.draw.text.Run { em: std.f32.clamp(at.w.to_f32() * 0.72, 1.0, 512.0), weight }
     let x = at.x + scootui.draw.geom.less(at.w, text.measure(letter, run)) / 2

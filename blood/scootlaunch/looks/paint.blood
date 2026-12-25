@@ -120,12 +120,12 @@ priv fn sized(mut l: scootui.draw.layer.Layer, width: i64, height: i64) {
 }
 
 /// The line of `words` with its middle at row `mid`.
-priv fn say(mut t: scootui.draw.text.Text, mut on: scootui.draw.layer.Layer, words: [u8], run: scootui.draw.text.Run, x: i64, mid: i64, color: scootkit.tile.Color, clip: scootui.draw.geom.Rect) {
+priv fn say(mut t: scootui.draw.text.Text, mut on: scootui.draw.layer.Layer, words: [u8], run: scootui.draw.text.Run, x: i64, mid: i64, color: scootkit.tile.Color, clip: scootui.draw.geom.Rect) needs { std.os.Libc } {
     t.draw(mut on, words, run, 0.0, x, t.baseline(run.em, 0) + mid, scootui.draw.layer.solid(color), clip)
 }
 
 /// The same, cut to `room`.
-priv fn Painter.say_in(mut p: Painter, words: [u8], run: scootui.draw.text.Run, x: i64, mid: i64, color: scootkit.tile.Color, clip: scootui.draw.geom.Rect, room: i64) {
+priv fn Painter.say_in(mut p: Painter, words: [u8], run: scootui.draw.text.Run, x: i64, mid: i64, color: scootkit.tile.Color, clip: scootui.draw.geom.Rect, room: i64) needs { std.os.Libc } {
     if p.text.measure(words, run) <= room { return say(mut p.text, mut p.strip, words, run, x, mid, color, clip) }
     p.line.clear()
     p.text.cut(words, run, room, mut p.line)
@@ -133,7 +133,7 @@ priv fn Painter.say_in(mut p: Painter, words: [u8], run: scootui.draw.text.Run, 
 }
 
 /// Paints the page of `width` by `height`; what of it is new.
-pub fn Painter.paint(mut p: Painter, m: Model, g: Place, b: Behind, at: Spot, width: i64, height: i64) -> scootui.draw.geom.Rect {
+pub fn Painter.paint(mut p: Painter, m: Model, g: Place, b: Behind, at: Spot, width: i64, height: i64) -> scootui.draw.geom.Rect needs { std.os.Libc } {
     let all = scootui.draw.geom.Rect { x: 0, y: 0, w: width, h: height }
     if p.page.width != width || p.page.height != height { p.fresh = true }
     let changes = all
@@ -155,7 +155,7 @@ pub fn Painter.paint(mut p: Painter, m: Model, g: Place, b: Behind, at: Spot, wi
 priv fn Painter.head_mid(p: Painter) -> i64 { p.px(PAD) + p.px(HEAD) / 2 }
 
 /// The shadow, the pane on what is behind it, its title and the keys.
-priv fn Painter.paint_under(mut p: Painter, g: Place, b: Behind, at: Spot) {
+priv fn Painter.paint_under(mut p: Painter, g: Place, b: Behind, at: Spot) needs { std.os.Libc } {
     let pane = scootui.draw.layer.blank(p.px(g.width), p.px(g.height))
     b.paint(mut pane, at, p.skin.surface, p.inks.tint)
     let edge = scootui.draw.layer.rounded(pane.all(), p.px(p.skin.radius))
@@ -175,7 +175,7 @@ priv struct Hint { keys: [str; 2], says: str }
 priv const HINTS: [Hint; 4] = [Hint { keys: ["Esc", ""], says: "Revert" }, Hint { keys: ["Enter", ""], says: "Keep" }, Hint { keys: ["↑", "↓"], says: "Wallpaper" }, Hint { keys: ["←", "→"], says: "Look" }]
 
 /// What the keys do, from the right, as many as there is room for.
-priv fn Painter.paint_keys(mut p: Painter, mut on: scootui.draw.layer.Layer, g: Place) {
+priv fn Painter.paint_keys(mut p: Painter, mut on: scootui.draw.layer.Layer, g: Place) needs { std.os.Libc } {
     let (mid, pad, gap, high) = (p.head_mid(), p.px(6), p.px(4), p.px(18))
     let (small, body) = (p.run(KEYS, false), p.run(BODY, false))
     let end = on.width - p.px(PAD + 4)
@@ -198,7 +198,7 @@ priv fn Painter.paint_keys(mut p: Painter, mut on: scootui.draw.layer.Layer, g: 
 }
 
 /// How many there are, and the filter.
-priv fn Painter.paint_head(mut p: Painter, m: Model, g: Place) {
+priv fn Painter.paint_head(mut p: Painter, m: Model, g: Place) needs { std.os.Libc } {
     let left = p.px(GAP)
     let mid = p.head_mid()
     p.line.clear()
@@ -224,7 +224,7 @@ priv fn push_number(mut out: Vec<u8>, n: i64) {
     out.push_byte('0' + (n % 10).to_u8())
 }
 
-priv fn Painter.paint_strip(mut p: Painter, m: Model, g: Place) {
+priv fn Painter.paint_strip(mut p: Painter, m: Model, g: Place) needs { std.os.Libc } {
     let wide = p.px(g.column)
     let inner = p.px(g.width) - 2 * p.px(PAD)
     let size = (p.strip.width, p.strip.height)
@@ -244,7 +244,7 @@ priv fn Painter.paint_strip(mut p: Painter, m: Model, g: Place) {
     }
 }
 
-priv fn Painter.paint_column(mut p: Painter, m: Model, g: Place, i: u64, x: i64) {
+priv fn Painter.paint_column(mut p: Painter, m: Model, g: Place, i: u64, x: i64) needs { std.os.Libc } {
     let card = m.shown[i]
     let c = m.cards[card]
     let here = i == m.focus
@@ -286,7 +286,7 @@ priv fn Painter.paint_column(mut p: Painter, m: Model, g: Place, i: u64, x: i64)
 }
 
 /// What a look says of itself, on two lines.
-priv fn Painter.paint_words(mut p: Painter, words: [u8], x: i64, top: i64, clip: scootui.draw.geom.Rect, room: i64) {
+priv fn Painter.paint_words(mut p: Painter, words: [u8], x: i64, top: i64, clip: scootui.draw.geom.Rect, room: i64) needs { std.os.Libc } {
     let run = p.run(BODY, false)
     let from: u64 = 0
     for line in 0..WORD_LINES {
@@ -307,7 +307,7 @@ priv fn Painter.paint_words(mut p: Painter, words: [u8], x: i64, top: i64, clip:
 }
 
 /// A wallpaper that a look may wear.
-priv fn Painter.paint_row(mut p: Painter, m: Model, card: u64, k: u64, chosen: bool, row: scootui.draw.geom.Rect, radius: i64, clip: scootui.draw.geom.Rect) {
+priv fn Painter.paint_row(mut p: Painter, m: Model, card: u64, k: u64, chosen: bool, row: scootui.draw.geom.Rect, radius: i64, clip: scootui.draw.geom.Rect) needs { std.os.Libc } {
     if chosen { p.strip.fill(scootui.draw.layer.rounded(row, radius), scootui.draw.layer.solid(p.inks.chosen)) }
     let of = wearer(card, k)
     let (w, h, pad) = (p.px(MINI_W), p.px(MINI_H), p.px(4))

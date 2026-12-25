@@ -72,7 +72,7 @@ pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.s
 }
 
 /// Opens a password screen's font, with the clock's own beside it.
-pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+pub fn screen(w: Wish, dark: bool) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
     let c = choose(w, { files => try scootui.draw.text.Text.screen(files, dark) })?
     if c.clock.clone() is .Some(files) {
         c.font.clock_in(files, scootui.draw.text.time_weight(dark)) catch { scootui.draw.font.Unusable { why } => c.notes.push("the look's display font `${w.clock}`: ${files.regular}: ${why}") }
@@ -149,11 +149,7 @@ priv fn is_folder(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_
 /// that has the weight.
 priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     if w.bold { return scootui.draw.text.Text.of(files, [w.weight, 700])? }
-    let t = scootui.draw.text.Text.lean(files.regular, [w.weight])?
-    if w.weight == 400 || t.varies() { return t }
-    let other = scootui.draw.text.sibling(files.regular, w.weight)
-    if other == files.regular { return t }
-    scootui.draw.text.Text.lean(other, [w.weight]) catch { scootui.draw.font.Unusable { .. } => t }
+    scootui.draw.text.Text.one(files.regular, w.weight)?
 }
 
 priv fn Folders.find(mut f: Folders, name: str) -> Option<scootui.draw.text.Files> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {

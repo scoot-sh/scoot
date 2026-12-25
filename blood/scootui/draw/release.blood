@@ -27,10 +27,13 @@ pub fn bytes(move old: Vec<u8>) needs { secret.line.Pages, scootkit.sys.Sys } {
 pub fn layer(move l: scootui.draw.layer.Layer) needs { secret.line.Pages, scootkit.sys.Sys } { bytes(move l.pixels) }
 
 /// Forgets a font file.
-pub fn file(move f: scootui.draw.font.File) needs { secret.line.Pages, scootkit.sys.Sys } { bytes(move f.data) }
+pub fn file(move f: scootui.draw.font.File) needs { secret.line.Pages, std.os.Libc, scootkit.sys.Sys } {
+    f.close()
+    bytes(move f.data)
+}
 
 /// Forgets a text's fonts and letters.
-pub fn text(move t: scootui.draw.text.Text) needs { secret.line.Pages, scootkit.sys.Sys } {
+pub fn text(move t: scootui.draw.text.Text) needs { secret.line.Pages, std.os.Libc, scootkit.sys.Sys } {
     for f in move t.files { file(move f) }
     bytes(move t.coverage)
 }

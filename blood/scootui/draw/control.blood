@@ -111,7 +111,7 @@ pub fn Paint.round(p: Paint, mut on: scootui.draw.layer.Layer, glyph: scootui.dr
 }
 
 /// The ring of a round button that has the keyboard, and its name at `tip`.
-pub fn Paint.named(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, state: State, at: scootui.draw.geom.Rect, label: str, tip: scootui.draw.geom.Rect) {
+pub fn Paint.named(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, state: State, at: scootui.draw.geom.Rect, label: str, tip: scootui.draw.geom.Rect) needs { std.os.Libc } {
     p.ring(mut on, scootui.draw.layer.rounded(at, at.w / 2), scootui.draw.layer.solid(scootui.draw.geom.mix(p.look.surface, p.look.foreground, state.step())))
     if label == "" { return }
     let body = scootui.draw.layer.rounded(tip, tip.h / 2)
@@ -122,7 +122,7 @@ pub fn Paint.named(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui
 }
 
 /// Words in the middle of a control.
-priv fn Paint.words(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, label: str, size: i64, tracking: f32, at: scootui.draw.geom.Rect) {
+priv fn Paint.words(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, label: str, size: i64, tracking: f32, at: scootui.draw.geom.Rect) needs { std.os.Libc } {
     let run = p.run(size)
     let wide = if tracking == 0.0 { text.measure(std.bytes.of_str(label), run) } else { text.tracked(std.bytes.of_str(label), run, tracking) }
     text.draw(mut on, std.bytes.of_str(label), run, tracking, at.x + scootui.draw.geom.less(at.w, wide) / 2, at.y + text.baseline(run.em, at.h), scootui.draw.layer.solid(p.look.foreground), scootui.draw.geom.Rect { x: at.x, y: 0, w: at.w, h: on.height })
@@ -135,7 +135,7 @@ pub fn Paint.button_width(p: Paint, mut text: scootui.draw.text.Text, label: str
 
 /// A button with words: one that does something grave is `danger`, any other
 /// here is only its words until the pointer is on it.
-pub fn Paint.button(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, label: str, danger: bool, state: State, ring: bool, at: scootui.draw.geom.Rect) {
+pub fn Paint.button(p: Paint, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, label: str, danger: bool, state: State, ring: bool, at: scootui.draw.geom.Rect) needs { std.os.Libc } {
     let body = scootui.draw.layer.rounded(at, at.h / 2)
     let base = if danger { scootui.draw.geom.mix(p.look.surface, p.look.urgent, PRESSED) } else { p.look.surface }
     let fill = scootui.draw.geom.mix(base, p.look.foreground, state.step())

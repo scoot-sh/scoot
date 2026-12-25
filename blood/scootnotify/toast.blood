@@ -122,7 +122,7 @@ pub enum Passage {
 }
 
 /// Draws it on a band of its surface.
-pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: Flash, mut c: Closet, lens: Lens) {
+pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: Flash, mut c: Closet, lens: Lens) needs { std.os.Libc } {
     let l = c.look
     let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.w, h: p.h }), lens.px(p.radius))
     let ring = l.over(l.hairline, HAIRLINE)

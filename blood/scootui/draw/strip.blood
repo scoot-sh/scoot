@@ -1,11 +1,10 @@
-/// Words on a strip of a bar, which fetches outlines as it goes, and the fonts
-/// that stand behind the first.
+/// Words on a strip of a bar, and the fonts that stand behind the first.
 namespace scootui.draw.text
 
 /// Has the font at `path` draw the letters that all before it lack. It fails
 /// without naming the path.
 pub fn Text.behind(mut t: Text, path: str) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
-    t.files.push(scootui.draw.font.File.lean(path)?)
+    t.files.push(scootui.draw.font.File.open(path)?)
     let file = t.files.len() - 1
     t.add(file, REGULAR, t.files[file].axis(WGHT), .None)
     t.faces[t.faces.len() - 1].behind = true
@@ -42,7 +41,7 @@ pub fn Text.lay(mut t: Text, mut tile: scootkit.tile.Tile, words: [u8], run: Run
         let .Some((letter, own, room)) = t.next(set, words, mut at) else { return }
         let origin = (pen + (room - own) / 2.0).round().to_i64()
         pen += room
-        if t.inked(letter, run.em) is .Some(g) {
+        if t.glyph(letter, run.em) is .Some(g) {
             let left = origin + g.bounds.left
             let from = std.num.max(lo - left, 0)
             let to = std.num.min(hi - left, g.bounds.width)
@@ -52,13 +51,4 @@ pub fn Text.lay(mut t: Text, mut tile: scootkit.tile.Tile, words: [u8], run: Run
             }
         }
     }
-}
-
-/// The glyph, its outline read from the file if that was not done.
-priv fn Text.inked(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> needs { std.os.Libc } {
-    if t.glyph(letter, em) is .Some(g) { return .Some(g) }
-    let file = t.faces[letter.face].file
-    if !t.files[file].lacks(letter.id) { return .None }
-    t.files[file].fetch(letter.id)
-    t.glyph(letter, em)
 }

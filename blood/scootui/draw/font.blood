@@ -63,9 +63,8 @@ pub struct Lines {
 
 const MAX_FILE: u64 = 67_108_864
 const MAX_AXES: u64 = 32
-/// The most character maps looked at, and regions that one advance may depend on.
+/// The most character maps looked at.
 priv const MAX_MAPS: u64 = 32
-priv const MAX_REGIONS: u64 = 1024
 
 pub fn File.u8(f: File, at: u64) -> u8 { if at < f.data.len() { f.data[at] } else { 0 } }
 
@@ -76,24 +75,6 @@ pub fn File.i16(f: File, at: u64) -> i64 { if at + 2 <= f.data.len() { std.bytes
 pub fn File.u32(f: File, at: u64) -> u64 { if at + 4 <= f.data.len() { std.bytes.load_u32_be(f.data, at).to_u64() } else { 0 } }
 
 priv fn File.fixed(f: File, at: u64) -> f32 { f.u32(at).to_u32().to_i32().to_f32() / 65536.0 }
-
-/// Reads the font at `path`, with all of its letters. A pipe in its place neither blocks nor is
-/// read. What it fails with does not name the path.
-pub fn File.read(path: str) -> File needs { std.sys.Fs } fails { Unusable } {
-    let data = try { read_parts(path)? ?? std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch {
-        std.sys.IoError { kind, .. } => fail Unusable { why: match kind {
-            .NotFound => "No such file or directory (os error 2)"
-            .Denied => "Permission denied (os error 13)"
-            .IsDir => "not a regular file"
-            .Invalid => "not a regular file of at most $MAX_FILE bytes"
-            _ => kind.message()
-        } }
-    }
-    if data.len() == 0 { fail Unusable { why: "empty" } }
-    let f = File.parse(move data)?
-    f.tried()?
-    f
-}
 
 priv const USUAL: str = "abcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -107,46 +88,6 @@ priv fn File.tried(f: File) fails { Unusable } {
         let fits = if f.cff is .Some(_) { pen.read(f, id, [], 0.001, 0.001) != .Refused } else { scootui.draw.budget.allows(f, id) }
         if !fits { fail Unusable { why: "drawing its letters takes more work than any font should" } }
     }
-}
-
-/// The parts of a font that are read here: where each table lies and the place of
-/// its entry in `head`, in the order of the file. The others, pairs of letters and
-/// their names, are a fifth of a usual font. `.None` for one that lies oddly.
-fn parts(head: [u8], size: u64) -> Option<Vec<(Table, u64)>> {
-    let out: Vec<(Table, u64)> = []
-    for i in 0..(head.len() - 12) / 16 {
-        let e = 12 + i * 16
-        if is_wanted(std.bytes.load_u32_be(head, e).to_u64(), false) { out.push((Table { at: std.bytes.load_u32_be(head, e + 8).to_u64(), len: std.bytes.load_u32_be(head, e + 12).to_u64() }, e)) }
-    }
-    out.sort_by({ a, b => a.0.at.cmp(b.0.at) })
-    let free = head.len()
-    for (t, _) in out {
-        if t.at < free { return .None }
-        free = t.at + t.len
-    }
-    if free > size { .None } else { .Some(out) }
-}
-
-/// Reads of the font at `path` only its `parts`, moved together.
-priv fn read_parts(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let file = std.sys.Fs.open(path, .ReadNonBlock)?
-    defer std.sys.Fs.close_quiet(file)
-    let s = std.sys.Fs.stat_fd(file)?
-    if s.kind != .File || s.len > MAX_FILE { return .None }
-    let head = std.bytes.Bytes.new()
-    if std.sys.Fs.read_at(file, 0, 12, mut head)? < 12 || !is_font(std.bytes.load_u32_be(head, 0).to_u64()) { return .None }
-    let rest = std.bytes.load_u16_be(head, 4).to_u64() * 16
-    if std.sys.Fs.read_at(file, 12, rest, mut head)? < rest { return .None }
-    let .Some(all) = parts(head, s.len) else { return .None }
-    let (told, size) = (head.into_vec(), 12 + rest)
-    for (t, entry) in all {
-        put_u32(mut told, entry + 8, size)
-        size += t.len
-    }
-    let data = std.bytes.Bytes.with_capacity(size)
-    data.push_bytes(told)
-    for (t, _) in all { if std.sys.Fs.read_at(file, t.at, t.len, mut data)? < t.len { return .None } }
-    .Some(data.into_vec())
 }
 
 pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } { File.of(move data, .None, .None)? }
@@ -174,7 +115,7 @@ priv fn File.of(move data: Vec<u8>, glyf: Option<Table>, move cff: Option<scootu
     f.os2 = f.table(0x4f532f32)
     if f.glyf.len == 0 || f.loca.len == 0 {
         // Whole in memory, they are read from there.
-        let t = f.table(CFF)
+        let t = if f.table(CFF).len > 0 { f.table(CFF) } else { f.table(CFF2) }
         f.glyf = t
         f.cff = if cff is .None && t.len > 0 { scootui.draw.cff.open(|at, len| f.data[t.at + std.num.min(at, t.len)..t.at + std.num.min(at + len, t.len)].to_vec()) } else { move cff }
         if f.cff is .None { fail Unusable { why: "it has no outlines" } }
@@ -192,11 +133,15 @@ priv fn is_font(magic: u64) -> bool { magic == 0x00010000 || magic == 0x74727565
 /// The tables this reads, but for the outlines, which are most of a font.
 priv const WANTED: [u64; 12] = [0x68656164, 0x6c6f6361, 0x67766172, 0x686d7478, 0x68686561, 0x6d617870, 0x48564152, 0x4d564152, 0x61766172, 0x66766172, 0x4f532f32, 0x636d6170]
 
-/// Opens the font at `path` but leaves its outlines there: `fetch` a glyph
-/// before it is drawn, but for the small letters and digits. A megabyte of font so costs some tens of kilobytes. From a
-/// file that may be written over the outlines are read at once.
-/// What it fails with does not name the path.
-pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
+/// Opens the font at `path` but leaves its outlines there, for `fetch` to get as
+/// letters are drawn: a megabyte of font so costs some tens of kilobytes. From a
+/// file that may be written over the outlines are read at once. A pipe in its
+/// place neither blocks nor is read. What it fails with does not name the path.
+pub fn File.open(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } { File.open_at(path, 0)? }
+
+/// The same for the font that begins at `place` of a file with several; 0 is the
+/// first of them.
+pub fn File.open_at(path: str, place: u64) -> File needs { std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
     try {
         let about = std.os.stat_bytes(std.bytes.of_str(path))?
         let s = std.sys.stat_meta(about)
@@ -206,10 +151,9 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fail
         if s.len == 0 { fail Unusable { why: "empty" } }
         if s.len > MAX_FILE { fail Unusable { why: "${s.len} bytes, larger than the $MAX_FILE a font may be" } }
         let head: Vec<u8> = []
-        let _ = head.read_at(file, 0, 16)?
-        // Of several in one file, the first.
-        let start: u64 = 0
-        if head.len() == 16 && std.bytes.load_u32_be(head, 0) == 0x74746366 {
+        let start = place
+        let _ = head.read_at(file, start, 16)?
+        if start == 0 && head.len() == 16 && std.bytes.load_u32_be(head, 0) == scootui.draw.collection.TTCF {
             start = std.bytes.load_u32_be(head, 12).to_u64()
             head.clear()
             let _ = head.read_at(file, start, 12)?
@@ -233,7 +177,7 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fail
             let t = Table { at: std.bytes.load_u32_be(all, i * 16 + 8).to_u64(), len: std.bytes.load_u32_be(all, i * 16 + 12).to_u64() }
             if t.at + t.len > s.len { continue }
             if tag == GLYF && glyf.len == 0 { glyf = t }
-            if tag == CFF && cff.len == 0 { cff = t }
+            if (tag == CFF || tag == CFF2) && cff.len == 0 { cff = t }
             if n == MOST_TABLES || !is_wanted(tag, stays) { continue }
             // Tables may lie over each other, and be the whole file each.
             if data.len() + t.len > s.len + 4096 { fail Unusable { why: "its tables are larger than the file" } }
@@ -276,12 +220,14 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fail
 
 priv const GLYF: u64 = 0x676c7966
 priv const CFF: u64 = 0x43464620
+/// The same for variable fonts.
+priv const CFF2: u64 = 0x43464632
 priv const MOST_TABLES: u64 = 14
 /// Room for the outlines of a few hundred letters; it is no memory until it is written.
 priv const LETTERS: u64 = 40_960
 
 /// Whether table `tag` is held in memory; the outlines are if the file may change.
-priv fn is_wanted(tag: u64, stays: bool) -> bool { WANTED.any({ w => w == tag }) || !stays && (tag == GLYF || tag == CFF) }
+priv fn is_wanted(tag: u64, stays: bool) -> bool { WANTED.any({ w => w == tag }) || !stays && (tag == GLYF || tag == CFF || tag == CFF2) }
 
 /// Whether the file it was opened from is another by now, or gone.
 pub fn File.turned(f: File) -> bool needs { std.os.Libc } { f.path != "" && scootui.draw.still.Stamp.at(f.path) != f.stamp }
@@ -315,17 +261,17 @@ priv fn File.bring(mut f: File, id: u64, depth: u64, mut room: scootui.draw.budg
     if f.shelf is .Some(shelf) {
         let place = f.placed(id)
         if f.cff is .Some(c) && c.where_of(id) is .Some((from, len)) {
-            let told: Vec<u8> = []
-            let _ = told.read_at(shelf.file, shelf.glyf + from, len) ?? 0
-            let (start, size) = c.span(told)
+            // Read to where the outline goes, which it then has to itself.
+            let _ = f.data.read_at(shelf.file, shelf.glyf + from, len) ?? 0
+            let (start, size) = c.span(f.data[at..])
             place = Table { at: start, len: size }
+            f.data.truncate(at)
         }
         if !room.takes(place.len) { return }
         // What cannot be read is drawn as nothing, and not asked for again.
-        let part: Vec<u8> = []
-        let _ = part.read_at(shelf.file, shelf.glyf + place.at, place.len) ?? 0
-        let whole = part.len() == place.len
-        if whole { f.data.push_bytes(part.view_of()) }
+        let _ = f.data.read_at(shelf.file, shelf.glyf + place.at, place.len) ?? 0
+        let whole = f.data.len() - at == place.len
+        if !whole { f.data.truncate(at) }
         f.have.insert(id, Table { at, len: if whole { place.len } else { 0 } })
         if depth > 0 { room.brought.push(id) }
     }
@@ -461,7 +407,7 @@ priv fn File.delta(f: File, store: u64, outer: u64, inner: u64, coords: [i64]) -
     let regions = store + f.u32(store + 2)
     let set = store + f.u32(store + 8 + outer * 4)
     let (items, words, count) = (f.u16(set), f.u16(set + 2), f.u16(set + 4))
-    if inner >= items || count > MAX_REGIONS { return 0.0 }
+    if inner >= items || count > scootui.draw.regions.MAX_REGIONS { return 0.0 }
     let wide: u64 = if words & 0x8000 != 0 { 2 } else { 1 }
     let long = words & 0x7fff
     let at = set + 6 + count * 2 + inner * (long + count) * wide
@@ -470,29 +416,9 @@ priv fn File.delta(f: File, store: u64, outer: u64, inner: u64, coords: [i64]) -
         let first = i < long
         let value = if first && wide == 2 { f.u32(at).to_u32().to_i32().to_f32() } else if first || wide == 2 { f.i16(at).to_f32() } else { f.u8(at).to_i8().to_f32() }
         at += if first { 2 * wide } else { wide }
-        sum += value * f.region(regions, f.u16(set + 6 + i * 2), coords)
+        sum += value * scootui.draw.regions.share(f.data, regions, f.u16(set + 6 + i * 2), coords)
     }
     sum
-}
-
-/// How much region `index` of a store's list counts at `coords`, 0 to 1.
-priv fn File.region(f: File, regions: u64, index: u64, coords: [i64]) -> f32 {
-    let axes = f.u16(regions)
-    if index >= f.u16(regions + 2) { return 0.0 }
-    let whole: f32 = 1.0
-    for i in 0..coords.len() {
-        let at = regions + 4 + (index * axes + i) * 6
-        let share = tent(coords[i], f.i16(at), f.i16(at + 2), f.i16(at + 4))
-        if share == 0.0 { return 0.0 }
-        whole = whole * share
-    }
-    whole
-}
-
-priv fn tent(v: i64, start: i64, peak: i64, end: i64) -> f32 {
-    if start > peak || peak > end || start < 0 && end > 0 || peak == 0 || v == peak { return 1.0 }
-    if v <= start || v >= end { return 0.0 }
-    if v < peak { (v - start).to_f32() / (peak - start).to_f32() } else { (end - v).to_f32() / (end - peak).to_f32() }
 }
 
 /// The font's line, ascent and descent, with its axes at `coords`.

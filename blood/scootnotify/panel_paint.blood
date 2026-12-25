@@ -33,7 +33,7 @@ pub fn View.rows(v: View, lens: Lens) -> Lens {
 
 /// The panel without its rows: shadow, ring, fill and, above the window, the
 /// header.
-pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, v: View, c: Closet, lens: Lens, header: bool) {
+pub fn Brush.chest(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, v: View, c: Closet, lens: Lens, header: bool) needs { std.os.Libc } {
     let p = v.drawer.panel
     let l = c.look
     let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.width, h: p.height }), lens.px(v.radius))
@@ -51,13 +51,13 @@ priv fn View.mark(v: View, l: Look, t: Target) -> Option<scootkit.tile.Color> {
     if v.drawer.nav.at is .Some(n) && n == t { .Some(l.over(l.selected, SELECTED)) } else if v.drawer.hover is .Some(h) && h == t { .Some(l.over(l.hover, HOVER)) } else { .None }
 }
 
-priv fn Brush.words(mut b: Brush, mut on: scootui.draw.layer.Layer, w: Words, em: f32, ink: scootkit.tile.Color, lens: Lens) {
+priv fn Brush.words(mut b: Brush, mut on: scootui.draw.layer.Layer, w: Words, em: f32, ink: scootkit.tile.Color, lens: Lens) needs { std.os.Libc } {
     let y = lens.row(w.y)
     if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64() || y > on.height + (em * 2.0).to_i64() { return } }
     b.text.draw(mut on, w.text, face(em, 400), 0.0, lens.column(w.x), y, solid(ink), on.all())
 }
 
-priv fn Brush.header(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, lens: Lens) {
+priv fn Brush.header(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, lens: Lens) needs { std.os.Libc } {
     let h = v.drawer.panel.header
     let em = l.font_size.to_f32()
     let strong: [Run; 1] = [Run { from: 0, style: Style { bold: true } }]
@@ -102,7 +102,7 @@ priv struct Light {
 
 /// The rows, on a band inside the window. `veil` is as large as `on` and is
 /// used for rows that fade.
-pub fn Brush.strips(mut b: Brush, mut on: scootui.draw.layer.Layer, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens, now: u64) {
+pub fn Brush.strips(mut b: Brush, mut on: scootui.draw.layer.Layer, mut veil: scootui.draw.layer.Layer, v: View, c: Closet, lens: Lens, now: u64) needs { std.os.Libc } {
     let p = v.drawer.panel
     let l = c.look
     let inset = lens.thick(v.border)
@@ -169,7 +169,7 @@ priv fn View.lit_row(v: View, l: Look, live: bool, key: u64) -> u32 {
     if v.drawer.nav.at is .Some(n) && n.entry() == .Some(key) { l.pick() } else if v.drawer.hover is .Some(h) && h.entry() == .Some(key) { l.lift() } else { 0 }
 }
 
-priv fn Brush.strip(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, lens: Lens, live: bool) {
+priv fn Brush.strip(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, lens: Lens, live: bool) needs { std.os.Libc } {
     if !on_band(on, lens.reach(s)) { return }
     match s.kind {
         .Nothing(w) => b.words(mut on, w, lens.em(l.font_size.to_f32()), l.dim, lens)
@@ -187,7 +187,7 @@ priv fn cross_box(mut on: scootui.draw.layer.Layer, l: Look, box: scootui.draw.g
 /// A square of `side` in the middle of `box`.
 priv fn centre(box: scootui.draw.geom.Rect, side: i64) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: box.x + scootui.draw.geom.less(box.w, side) / 2, y: box.y + scootui.draw.geom.less(box.h, side) / 2, w: side, h: side } }
 
-priv fn Brush.head(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, h: Head, lens: Lens, live: bool) {
+priv fn Brush.head(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, h: Head, lens: Lens, live: bool) needs { std.os.Libc } {
     let em = l.font_size.to_f32()
     let corner = lens.px(std.num.min(TILE_RADIUS, v.radius))
     let lit = v.lit(l, live, s.targets[0].0)
@@ -210,7 +210,7 @@ priv fn Brush.head(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: L
     if h.peek is .Some(w) { b.words(mut on, w, lens.em(em), s.tone.body, lens) }
 }
 
-priv fn Brush.item(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, i: Item, lens: Lens, live: bool) {
+priv fn Brush.item(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, s: Strip, i: Item, lens: Lens, live: bool) needs { std.os.Libc } {
     let em = l.font_size.to_f32()
     let corner = lens.px(std.num.min(TILE_RADIUS, v.radius))
     let row = rounded(lens.rect(s.rect), lens.px(ROW_RADIUS))

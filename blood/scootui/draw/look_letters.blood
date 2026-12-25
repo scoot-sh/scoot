@@ -2,7 +2,7 @@
 namespace scootui.draw.look
 
 /// Opens the font `given`, or else the look's, and what there is to say of it.
-pub fn Look.letters(look: Look, given: str) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { scootui.fonts.None } {
+pub fn Look.letters(look: Look, given: str) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone() ?? "", family: look.font_family.clone(), bold: true, clock: look.display_family.clone() }
     scootui.fonts.screen(wish, scootui.draw.geom.Light.new().is_dark(look.background))?
 }

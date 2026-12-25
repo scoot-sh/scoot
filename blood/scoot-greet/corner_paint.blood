@@ -116,7 +116,7 @@ fn Greeter.show_corner(mut g: Greeter) needs { std.os.Libc, scootkit.sys.Sys } f
 
 priv fn glyph_of(p: Power) -> scootui.draw.glyph.Glyph { match p { .Suspend => .Suspend, .Restart => .Restart, .ShutDown => .ShutDown } }
 
-priv fn Greeter.paint_question(mut g: Greeter, p: scootui.draw.control.Paint, c: Corner, power: Power, q: Question, from: scootui.draw.geom.Rect) {
+priv fn Greeter.paint_question(mut g: Greeter, p: scootui.draw.control.Paint, c: Corner, power: Power, q: Question, from: scootui.draw.geom.Rect) needs { std.os.Libc } {
     let capsule = seen_from(q.capsule, from)
     let body = scootui.draw.layer.rounded(capsule, capsule.h / 2)
     p.shade(mut g.trim.layer, scootui.draw.control.contact(scootui.draw.shape.Pixels { scale: p.scale }, p.dark, capsule.h / 2), body)
@@ -131,7 +131,7 @@ priv fn Greeter.paint_question(mut g: Greeter, p: scootui.draw.control.Paint, c:
 }
 
 /// The button that names the session.
-priv fn Greeter.paint_chip(mut g: Greeter, p: scootui.draw.control.Paint, c: Corner, at: scootui.draw.geom.Rect) {
+priv fn Greeter.paint_chip(mut g: Greeter, p: scootui.draw.control.Paint, c: Corner, at: scootui.draw.geom.Rect) needs { std.os.Libc } {
     let body = scootui.draw.layer.rounded(at, at.h / 2)
     p.shade(mut g.trim.layer, p.shadow, body)
     p.plate(mut g.trim.layer, body, p.look.surface, p.alpha(), false)

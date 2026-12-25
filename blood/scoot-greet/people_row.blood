@@ -86,7 +86,7 @@ fn Greeter.show_people(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.L
 priv fn moved(r: scootui.draw.geom.Rect, from: scootui.draw.geom.Rect) -> scootui.draw.geom.Rect { scootui.draw.geom.Rect { x: r.x - from.x, y: r.y - from.y, w: r.w, h: r.h } }
 
 /// Draws words in one line of `room` pixels, cut if they are longer.
-fn Greeter.words(mut g: Greeter, said: str, run: scootui.draw.text.Run, x: i64, baseline: i64, room: i64, ink: scootkit.tile.Color) {
+fn Greeter.words(mut g: Greeter, said: str, run: scootui.draw.text.Run, x: i64, baseline: i64, room: i64, ink: scootkit.tile.Color) needs { std.os.Libc } {
     let words = std.bytes.of_str(said)
     g.trim.words.clear()
     if g.kit.text.measure(words, run) <= room { g.trim.words.push_bytes(words) } else { g.kit.text.cut(words, run, room, mut g.trim.words) }

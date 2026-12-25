@@ -165,6 +165,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | The workspace dots are drawn at the bar's left edge, not where the module is | live | `draw_dots` ignores its `x` |
 | A popup's shadow breaks off at its round corners; motion can end a pixel short | live | the popups |
 | A look whose icon glyph meets the user's own picture for it is refused whole | live | `look` |
+| All programs with words: a variable CFF font of several parts is drawn with the routines of its first part, and the regions a part begins with are passed over. Noto CJK has neither | read | `ttf-parser` 0.25.1, `cff2.rs` |
 | `scootbar msg invoke` without a module complains about `msg set`; two more hints name the wrong command | live | `cli` |
 
 ## scootlaunch

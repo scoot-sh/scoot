@@ -68,3 +68,90 @@ if p.is_full() { .Refused } else { .Blank }
 if r.steps > MAX_STEPS { pen.give_up() }
 ====
 >>>>
+
+<<<< scootui/draw/cff.blood
+sum += r.stack[from + regions - 1 - k] * r.shares[regions - 1 - k]
+====
+sum += r.stack[from + regions - 1 - k] * r.shares[0]
+>>>>
+
+<<<< scootui/draw/cff.blood
+if r.n < all { return false }
+====
+if r.n <= values { return false }
+>>>>
+
+<<<< scootui/draw/cff.blood
+if r.chosen || r.n != 1
+====
+if r.n != 1
+>>>>
+
+<<<< scootui/draw/cff.blood
+    if r.open { pen.close() }
+    true
+====
+    true
+>>>>
+
+<<<< scootui/draw/cff.blood
+number(d[from..from + wide]) <= id { lo = mid }
+====
+number(d[from..from + wide]) < id { lo = mid }
+>>>>
+
+<<<< scootui/draw/cff.blood
+{ set = n.to_u64() }
+====
+{ set = 0 }
+>>>>
+
+<<<< scootui/draw/cff.blood
+const MAX_VARIED: u64 = 513
+====
+const MAX_VARIED: u64 = 512
+>>>>
+
+<<<< scootui/draw/cff.blood
+11 if !c.varies => return true
+====
+11 => return true
+>>>>
+
+<<<< scootui/draw/regions.blood
+{ (v - start).to_f32() / (peak - start).to_f32() } else
+====
+{ 1.0 } else
+>>>>
+
+<<<< scootui/draw/collection.blood
+if !display && !name.view_of().eq(family) { continue }
+====
+if name.len() == 0 { continue }
+>>>>
+
+<<<< scootui/draw/collection.blood
+for wanted in [16u16, 1] {
+====
+for wanted in [1u16, 16] {
+>>>>
+
+<<<< scootui/draw/collection.blood
+ || std.bytes.load_u16_be(os2, 0) >= 4 && style & 0x200 != 0
+====
+>>>>
+
+<<<< scootui/draw/text.blood
+m.display != italic })
+====
+true })
+>>>>
+
+<<<< scootui/draw/font.blood
+            f.data.truncate(at)
+        }
+        if !room
+====
+        }
+        if !room
+>>>>

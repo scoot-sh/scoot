@@ -1,0 +1,105 @@
+/// Families that lie in one file.
+namespace scootui.draw.text
+
+priv fn u16(mut b: Vec<u8>, v: u64) { b.push_byte((v >> 8 & 0xff).to_u8()); b.push_byte((v & 0xff).to_u8()) }
+priv fn u32(mut b: Vec<u8>, v: u64) { u16(mut b, v >> 16); u16(mut b, v & 0xffff) }
+
+priv struct Part {
+    path: str
+    family: str
+    weight: u64
+    style: u64 = 0
+}
+
+/// A collection of the fonts named, each with a name, weight and style of its own.
+priv fn collected(parts: [Part]) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = b"ttcf\x00\x01\x00\x00".to_vec()
+    u32(mut out, parts.len())
+    for _ in 0..parts.len() { u32(mut out, 0) }
+    for i in 0..parts.len() {
+        let p = parts[i]
+        let font = std.sys.Fs.read(p.path)?.view_of().to_vec()
+        let count = std.bytes.load_u16_be(font, 4).to_u64()
+        let names: Vec<u8> = []
+        let wide: Vec<u8> = []
+        for c in std.bytes.of_str(p.family) { wide.push_byte(0); wide.push_byte(c) }
+        // Another family first, by a number that is not looked for while there is the other.
+        for v in [0u64, 2, 30, 3, 1, 0x409, 1, 2, 0, 3, 1, 0x409, 16, wide.len(), 0] { u16(mut names, v) }
+        names.push_bytes(wide)
+        let start = out.len()
+        for k in 0..4u64 { out[12 + i * 4 + k] = (start >> (24 - k.to_u32() * 8) & 0xff).to_u8() }
+        let moved = start + font.len()
+        for e in 0..count {
+            let at = 12 + e * 16
+            let tag = std.bytes.load_u32_be(font, at)
+            let (from, len) = (std.bytes.load_u32_be(font, at + 8).to_u64(), std.bytes.load_u32_be(font, at + 12).to_u64())
+            if tag == 0x4f532f32 { font[from + 1] = 4; font[from + 4] = (p.weight >> 8).to_u8(); font[from + 5] = (p.weight & 0xff).to_u8(); font[from + 62] = (p.style >> 8).to_u8(); font[from + 63] = (p.style & 0xff).to_u8() }
+            let (to, size) = if tag == 0x6e616d65 { (moved, names.len()) } else { (start + from, len) }
+            for k in 0..4u64 { font[at + 8 + k] = (to >> (24 - k.to_u32() * 8) & 0xff).to_u8(); font[at + 12 + k] = (size >> (24 - k.to_u32() * 8) & 0xff).to_u8() }
+        }
+        out.push_bytes(font)
+        out.push_bytes(names)
+    }
+    out
+}
+
+priv fn drawn(mut t: Text, run: Run) -> Vec<u8> needs { std.os.Libc } {
+    let l = scootui.draw.layer.blank(300, 60)
+    t.draw(mut l, b"Agf 08", run, 0.0, 4, 45, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), l.all())
+    move l.pixels
+}
+
+test "the weights, the italic and the large cut of a family come from its one file" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("fonts") { d =>
+            let (regular, other) = (scootui.test_fonts.mono(), scootui.test_fonts.dejavu())
+            let (light, bold) = (scootui.test_fonts.at("jetbrains-mono/JetBrainsMono-Light.ttf"), scootui.test_fonts.at("jetbrains-mono/JetBrainsMono-Bold.ttf"))
+            let path = "${d}/all.ttc"
+            std.sys.Fs.write(path, collected([
+                Part { path: regular.clone(), family: "Mono", weight: 400 },
+                Part { path: other.clone(), family: "Mono Two", weight: 700 },
+                Part { path: other.clone(), family: "Mono", weight: 700, style: 0x200 },
+                Part { path: bold.clone(), family: "Mono", weight: 700, style: 0x20 },
+                Part { path: light.clone(), family: "Mono Display", weight: 300 },
+                Part { path: light.clone(), family: "Mono Display", weight: 300, style: 1 },
+            ])?)?
+            let run = Run { em: 30.0, weight: 400 }
+            let t = Text.screen(Files { regular: path.clone() }, true)?
+            t.add_italic(path)
+            let (r, l, b, o) = (Text.lean(regular, [400])?, Text.lean(light, [400])?, Text.lean(bold, [400])?, Text.lean(other, [400])?)
+            assert drawn(mut t, run) == drawn(mut r, run)
+            assert drawn(mut t, Run { em: 30.0, weight: 700 }) == drawn(mut b, run)
+            assert drawn(mut t, Run { em: 30.0, weight: 300, display: true }) == drawn(mut l, run)
+            assert drawn(mut t, Run { em: 30.0, weight: 400, italic: true }) == drawn(mut o, run)
+            // An app that draws in one weight opens that alone.
+            let single = Text.one(path, 600)?
+            assert single.files.len() == 1 && drawn(mut single, run) == drawn(mut b, run)
+            let same = Text.one(path, 400)?
+            assert drawn(mut same, run) == drawn(mut r, run)
+        }?
+    }
+}
+
+/// How many more fonts of the first one's family are in a collection.
+priv fn found(b: [u8]) -> u64 {
+    let all: Vec<scootui.draw.collection.Member> = []
+    scootui.draw.collection.find(|at, len| b[std.num.min(at, b.len())..std.num.min(at + len, b.len())].to_vec(), mut all)
+    all.len()
+}
+
+test "a damaged collection names no fonts, or some" {
+    provide { std.sys.Host } {
+        let regular = scootui.test_fonts.mono()
+        let good = collected([Part { path: regular.clone(), family: "Mono", weight: 400 }, Part { path: regular, family: "Mono", weight: 700 }])?
+        assert found(good) == 1 && found(good[..12]) == 0 && found([]) == 0 && found(good[20..]) == 0
+        let (second, size) = (std.bytes.load_u32_be(good, 16).to_u64(), good.len())
+        assert prove.flaw(verify.check(seed: 5, trials: 200) { mut t =>
+            let b = good.clone()
+            for _ in 0..3u64 {
+                let place = match t.pick(3) { 0 => t.pick(20), 1 => second + t.pick(300), _ => size - 1 - t.pick(40) }
+                b[place] = t.pick(256).to_u8()
+            }
+            found(b) <= 256
+        }) == ""
+    }
+}

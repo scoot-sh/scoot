@@ -257,6 +257,7 @@ priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, st
     try {
         let (text, note) = scootui.fonts.open(font)?
         if note != "" { scootlaunch.start.warn(note) }
+        a.p.text.close()
         a.p.text = move text
         a.p.fresh = true
     } catch { scootui.fonts.None { why } => scootlaunch.start.warn("keeping the font: ${why}") }

@@ -23,7 +23,7 @@ pub fn Toaster.new() -> Toaster { Toaster { size: (0, 0) } }
 pub fn Toaster.shows(t: Toaster) -> bool { t.surface != 0 }
 
 /// Shows `toast`; says why it cannot.
-pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Fs } {
+pub fn Screen.pop(mut s: Screen, move toast: Toast, now: u64) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "no toast surface: no font (${why})" }
     if s.sh.outputs.len() == 0 { return "no toast surface: the compositor has no output" }
     s.toaster.stay = .In(now)
@@ -52,7 +52,7 @@ priv fn Screen.lay_toast(mut s: Screen, now: u64) {
 }
 
 /// Gives the toast that is up the new look: often it tells of just that.
-pub fn Screen.dress_toast(mut s: Screen) needs { std.sys.Env, std.sys.Fs } {
+pub fn Screen.dress_toast(mut s: Screen) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if s.toaster.surface == 0 { return }
     s.letters() catch { scootui.draw.font.Unusable { .. } => return }
     s.lay_toast(std.perf.now_ns())

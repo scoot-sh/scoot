@@ -1,0 +1,98 @@
+/// Several fonts in one file (.ttc): which of them are the first one's family,
+/// each with its weight and slant. NixOS has Inter so.
+namespace scootui.draw.collection
+
+/// One of the fonts; `start` is where in the file it begins.
+@derive(Copy, Eq)
+pub struct Member {
+    pub start: u64
+    pub weight: i64
+    pub italic: bool
+    /// Of the same family's cut for large sizes.
+    pub display: bool
+}
+
+pub const TTCF: u32 = 0x74746366
+/// The most fonts looked at: a real collection has a few dozen.
+const MAX_FONTS: u64 = 256
+/// The most of a table of names that is read.
+const MAX_NAMES: u64 = 65536
+priv const NAME: u32 = 0x6e616d65
+priv const OS2: u32 = 0x4f532f32
+
+/// The other fonts of the first one's family in the file at `path`. None for a
+/// file of one font.
+pub fn members(path: str) -> Vec<Member> needs { std.os.Libc } {
+    let out: Vec<Member> = []
+    try {
+        let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
+        defer std.os.close_quiet(std.os.from_raw(file))
+        find(|at, len| {
+            let part: Vec<u8> = []
+            let _ = part.read_at(file, at, len) ?? 0
+            part
+        }, mut out)
+    } catch { std.os.Errno { .. } => () }
+    out
+}
+
+/// The same, where `read` gives a piece of the file, less at its end.
+fn find(read: |u64, u64| -> Vec<u8>, mut out: Vec<Member>) {
+    let head = read(0, 12)
+    if head.len() < 12 || std.bytes.load_u32_be(head, 0) != TTCF { return }
+    let starts = read(12, std.num.min(std.bytes.load_u32_be(head, 8).to_u64(), MAX_FONTS) * 4)
+    if starts.len() < 8 { return }
+    let family = family_of(read, tables(read, std.bytes.load_u32_be(starts, 0).to_u64()))
+    if family.len() == 0 { return }
+    let large = family.clone()
+    for c in std.bytes.of_str(" Display") { large.push_byte(0); large.push_byte(c) }
+    for i in 1..starts.len() / 4 {
+        let start = std.bytes.load_u32_be(starts, i * 4).to_u64()
+        let entries = tables(read, start)
+        let name = family_of(read, entries)
+        let display = name.view_of().eq(large)
+        if !display && !name.view_of().eq(family) { continue }
+        let os2 = table(read, entries, OS2, 64)
+        if os2.len() < 64 { continue }
+        let style = std.bytes.load_u16_be(os2, 62)
+        // Oblique is told of since the table's fourth version.
+        let italic = style & 1 != 0 || std.bytes.load_u16_be(os2, 0) >= 4 && style & 0x200 != 0
+        out.push(Member { start, weight: std.bytes.load_u16_be(os2, 4).to_i64(), italic, display })
+    }
+}
+
+/// The list of a font's tables.
+priv fn tables(read: |u64, u64| -> Vec<u8>, start: u64) -> Vec<u8> {
+    let head = read(start, 12)
+    if head.len() < 12 { return head }
+    read(start + 12, std.bytes.load_u16_be(head, 4).to_u64() * 16)
+}
+
+/// As much as `most` of one of them.
+priv fn table(read: |u64, u64| -> Vec<u8>, entries: [u8], tag: u32, most: u64) -> Vec<u8> {
+    for i in 0..entries.len() / 16 {
+        if std.bytes.load_u32_be(entries, i * 16) == tag { return read(std.bytes.load_u32_be(entries, i * 16 + 8).to_u64(), std.num.min(std.bytes.load_u32_be(entries, i * 16 + 12).to_u64(), most)) }
+    }
+    []
+}
+
+/// The family that a font says it is of, in UTF-16: the one that has all its
+/// weights where that is told, else the plain one.
+priv fn family_of(read: |u64, u64| -> Vec<u8>, entries: [u8]) -> Vec<u8> {
+    let d = table(read, entries, NAME, MAX_NAMES)
+    if d.len() < 6 { return [] }
+    let texts = std.bytes.load_u16_be(d, 4).to_u64()
+    for wanted in [16u16, 1] {
+        for i in 0..std.bytes.load_u16_be(d, 2).to_u64() {
+            let at = 6 + i * 12
+            if at + 12 > d.len() { break }
+            let (platform, encoding) = (std.bytes.load_u16_be(d, at), std.bytes.load_u16_be(d, at + 2))
+            let is_unicode = platform == 0 || platform == 3 && (encoding == 0 || encoding == 1 || encoding == 10)
+            if !is_unicode || std.bytes.load_u16_be(d, at + 6) != wanted { continue }
+            let from = texts + std.bytes.load_u16_be(d, at + 10).to_u64()
+            let len = std.bytes.load_u16_be(d, at + 8).to_u64()
+            if from + len <= d.len() { return d[from..from + len].to_vec() }
+        }
+    }
+    []
+}
