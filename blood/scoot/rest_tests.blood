@@ -69,6 +69,47 @@ test "who moves onto a window enters it with a motion" {
     assert e.crossed() == "l"
 }
 
+test "one order to the pointer says a hand was there: from elsewhere, to where it is, with a click" {
+    let e = rested()
+    assert e.crossed() == "e"
+    e.w.point(1, 50.0, 50.0)
+    assert e.crossed() == "m"
+    e.w.point(2, 300.0, 250.0)
+    assert e.crossed() == "l"
+    e.w.point(3, 50.0, 50.0)
+    e.press()
+    assert e.crossed() == "embb"
+    // To another surface of the same client's, which covers most of the window.
+    e.w.point(7, 105.0, 105.0)
+    let (bar, _) = e.bar(2, 100, 0, 0)
+    assert e.crossed() == "m" && e.is_on(e.s)
+    e.w.point(7, 50.0, 10.0)
+    assert e.crossed() == "lem" && e.is_on(bar)
+    // A button that is down keeps it: the way is told, and nobody enters.
+    e.w.button(8, FIRST_BUTTON, true)
+    e.w.point(9, 105.0, 105.0)
+    assert e.crossed() == "bm" && e.is_on(bar)
+    e.w.button(10, FIRST_BUTTON, false)
+    assert e.crossed() == "ble" && e.is_on(e.s)
+}
+
+test "one order to the pointer says so to the lock's surface, and to nobody behind it" {
+    let e = pointed()
+    e.w.point(2, 300.0, 250.0)
+    let _ = e.g.locks(mut e.w)
+    assert e.crossed() == "l"
+    // Before the lock has a picture there is nobody to tell.
+    e.w.point(3, 50.0, 50.0)
+    assert e.crossed() == "" && e.is_on(0)
+    e.w.point(3, 300.0, 250.0)
+    e.g.fills(mut e.w, e.g.ids(.ExtSessionLockSurfaceV1)[0], BIG)
+    assert e.crossed() == "e" && !e.is_on(e.s)
+    for _ in 0..2 {
+        e.w.point(4, 50.0, 50.0)
+        assert e.crossed() == "m" && !e.is_on(e.s)
+    }
+}
+
 test "a window that goes or changes places leaves the pointer to the one that is there then, one that is unmapped to nobody" {
     for how in 0..3 {
         let e = pointed()
