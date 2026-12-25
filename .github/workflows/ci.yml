@@ -1471,11 +1471,6 @@ jobs:
             echo "blood_ship=$blood_ship"
           } >>"$GITHUB_OUTPUT"
 
-      - name: The classify filter's own tests (no silent rot)
-        run: |
-          python3 scripts/test_check_ci_filters.py
-          python3 scripts/check-ci-filters.py
-
   # release-plz fails on any crate newer than the last tag unless
   # release-plz.toml gives it a tag template of its own (see the script's
   # header); that left main's release-plz workflow red for 15 hours once.
@@ -1513,11 +1508,17 @@ jobs:
   repo-rules:
     name: repo rules
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Check the repository's rules
         run: scripts/check-repo-rules
+      # Here and not in `changes`, for which every other job waits: ci-ok
+      # needs both, so a filter that rots still stops the merge.
+      - name: The classify filter's own tests (no silent rot)
+        run: |
+          python3 scripts/test_check_ci_filters.py
+          python3 scripts/check-ci-filters.py
       - name: The check's own tests
         run: python3 scripts/test_check_repo_rules.py
       - name: The tests of the Rust-masking helper it shares with check-ci-filters
