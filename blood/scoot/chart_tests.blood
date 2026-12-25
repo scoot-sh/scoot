@@ -63,3 +63,17 @@ test "the highest numbers are not the lowest keys" {
         c.drop()
     }
 }
+
+test "a keymap may number its keys as high as it likes" {
+    provide { Xkb } {
+        for top in ["255", "4095", "4096", "65536", "16777216", "4294967280", "4294967294", "4294967295", "4294967296", "99999999999999999999"] {
+            for head in ["", "minimum = 1; maximum = ${top};", "minimum = ${top}; maximum = 1;"] {
+                let text = "xkb_keymap { xkb_keycodes { ${head} <A> = 9; <B> = ${top}; }; xkb_types { include \"complete\" }; xkb_compat { include \"complete\" }; xkb_symbols { key <A> { [ a ] }; key <B> { [ b ] }; }; };"
+                let .Some(c) = Chart.of(std.bytes.of_str(text)) else { continue }
+                assert c.symbol(1) == 0x61 || c.symbol(1) == 0
+                for key in [247u32, 4087, 4294967272, 4294967286, std.u32.MAX] { assert c.symbol(key) == 0 || c.symbol(key) == 0x62 }
+                c.drop()
+            }
+        }
+    }
+}

@@ -1,0 +1,31 @@
+# Numbers from outside that would end the session (see bench/numbers.py).
+
+<<<< scoot-xwm/wm.blood
+w.mask & w.mask.wrapping_add(1) != 0
+====
+w.mask & w.mask + 1 != 0
+>>>>
+
+<<<< scoot-xwm/wm.blood
+ || w.base & w.mask != 0
+====
+
+>>>>
+
+<<<< scoot/keys.blood
+key.saturating_add(8)
+====
+key + 8
+>>>>
+
+<<<< scoot/chart.blood
+if key > std.u32.MAX - 8 { 0 } else
+====
+if false { 0 } else
+>>>>
+
+<<<< scoot/trim.blood
+std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) / 2, 0))
+====
+std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) * 4, 0))
+>>>>

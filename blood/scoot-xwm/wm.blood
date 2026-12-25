@@ -197,7 +197,7 @@ priv fn hello(mut w: Wm, b: [u8]) {
     w.base = u32_at(b, 12)
     w.mask = u32_at(b, 16)
     let screen = 40 + (u16_at(b, 24).to_u64() + 3) / 4 * 4 + b[29].to_u64() * 8
-    if b[28] == 0 || b.len() < screen + 40 || w.mask < 0xffff || w.mask & w.mask + 1 != 0 { return w.lose("what it says of itself makes no sense") }
+    if b[28] == 0 || b.len() < screen + 40 || w.mask < 0xffff || w.mask & w.mask.wrapping_add(1) != 0 || w.base & w.mask != 0 { return w.lose("what it says of itself makes no sense") }
     w.root = u32_at(b, screen)
     w.colormap = u32_at(b, screen + 4)
     w.visual = u32_at(b, screen + 32)

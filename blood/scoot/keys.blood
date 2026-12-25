@@ -203,7 +203,7 @@ pub fn Keyboard.lights(k: Keyboard) -> i32 needs { Xkb } {
 /// Notes a key going down or up and returns what clients are told of the
 /// modifiers.
 pub fn Keyboard.press(mut k: Keyboard, key: u32, down: bool) -> [u32; 4] needs { Xkb } {
-    let _ = Xkb.update_key(k.state, key + 8, if down { 1 } else { 0 })
+    let _ = Xkb.update_key(k.state, key.saturating_add(8), if down { 1 } else { 0 })
     k.layout = std.num.min(Xkb.layout(k.state, 128), k.sheets.len().to_u32() - 1)
     [Xkb.mods(k.state, 1), Xkb.mods(k.state, 2), Xkb.mods(k.state, 4), k.layout]
 }
