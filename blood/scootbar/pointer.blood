@@ -13,6 +13,9 @@ pub struct Pointer {
     /// The surface it is on, and where, in surface pixels.
     pub over: u32 = 0
     pub at: i64 = 0
+    /// A hand moved it there. A bar that came to a pointer at rest is not
+    /// pointed at: it lights nothing and tells no tip, but it can be clicked.
+    pub moved: bool = false
     priv pressed: Option<scootbar.module.Module> = .None
     /// The buttons held, a bit each, and the last that went down.
     priv down: u32 = 0
@@ -30,12 +33,18 @@ pub fn Pointer.new() -> Pointer { Pointer {} }
 pub fn Pointer.enter(mut p: Pointer, surface: u32, at: i64) {
     p.over = surface
     p.at = at
+    p.moved = false
     // Whatever it was in the middle of is off.
     p.pressed = .None
     p.down = 0
     p.rolled = 0
     p.notches = 0
     p.slide = 0
+}
+
+pub fn Pointer.move_to(mut p: Pointer, at: i64) {
+    p.at = at
+    p.moved = true
 }
 
 /// `button` went down on `under`. Two at once click nothing.

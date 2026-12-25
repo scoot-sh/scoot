@@ -159,7 +159,7 @@ fn App.see(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, so
     match news {
         .Sized(id) if id == a.id => { a.waits = false; a.stale = .All }
         .Closed(id) if id == a.id => a.gone()
-        .Pointer { surface, x, y } if surface == a.id => { a.x = x / 256; a.y = y / 256 }
+        .Pointer { surface, x, y, .. } if surface == a.id => { a.x = x / 256; a.y = y / 256 }
         .PointerLeft => { a.x = -1 }
         .Button { button: LEFT, down: true } => if a.x >= 0 && scootlaunch.cards.at(a.x, a.y, a.range.to - a.range.from) is .Some(i) && a.range.from + i < a.cards.all.len() {
             scootlaunch.feed.commit(socket, a.cards.all[a.range.from + i].id) catch { scootlaunch.feed.No { why } => scootlaunch.start.warn("the switcher click failed: ${why}") }

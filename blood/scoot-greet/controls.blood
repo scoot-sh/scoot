@@ -296,11 +296,12 @@ priv fn Controls.confirm(mut c: Controls, now: u64) -> Act {
     if c.can[power.at()] && !c.busy[power.at()] { .Perform(power) } else { .Nothing }
 }
 
-/// The pointer is on `spot` now; whether that shows.
-pub fn Controls.point(mut c: Controls, spot: Option<Spot>) -> bool {
+/// The pointer is on `spot` now; whether that shows. A list that the keyboard
+/// opened under a pointer at rest keeps its row until that has `moved`.
+pub fn Controls.point(mut c: Controls, spot: Option<Spot>, moved: bool) -> bool {
     let before = (c.over, c.people.chosen, c.sessions.chosen)
     c.over = spot
-    if spot is .Some(s) { match s {
+    if moved && spot is .Some(s) { match s {
         .Among(i) => if c.open == .People { c.people.choose(i) }
         .Session(i) => if c.open == .Sessions { c.sessions.choose(i) }
         _ => {}

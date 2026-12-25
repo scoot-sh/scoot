@@ -73,7 +73,13 @@ pub struct Face {
     priv agreed: u32 = 0
     priv entered: bool = false
     priv closed: bool = false
+    /// Where it takes the pointer, everywhere if that is none; and where from the
+    /// next commit on.
+    priv area: Option<Vec<scootui.draw.geom.Rect>> = .None
+    priv next: Option<Option<Vec<scootui.draw.geom.Rect>>> = .None
 }
+
+priv struct Region { id: u32, places: Vec<scootui.draw.geom.Rect> = [] }
 
 pub struct Compositor {
     wire: scootkit.wire.Wire
@@ -85,6 +91,7 @@ pub struct Compositor {
     pub wrong: str = ""
     held: Vec<Held> = []
     pools: Vec<(u32, i32)> = []
+    regions: Vec<Region> = []
     fractions: Vec<(u32, u32)> = []
     tokens: Vec<u32> = []
     idle: u32 = 0
@@ -98,6 +105,15 @@ pub struct Compositor {
     locked_keys: u32 = 0
     /// The key that is down; 0 is none.
     down: u32 = 0
+    /// The pointer rests on the screen: a surface that takes no input there any more
+    /// is told that it left, and one that it was moved on where it is once that moves
+    /// under it. Else it stays wherever a test puts it.
+    pub rests: bool = false
+    /// Where on `over` it is; from the lower edge if that is the one that stays.
+    hand_x: i64 = 0
+    hand_y: i64 = 0
+    told: i64 = 0
+    moved: bool = false
     serial: u32 = 1
     time: u32 = 1
     came: u32 = OUTPUTS
@@ -242,8 +258,16 @@ priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { st
         .Compositor => if e.opcode == 0 {
             c.made(w[0], .Surface)
             c.faces.push(Face { id: w[0] })
-        } else { c.made(w[0], .Region) }
-        .Region => if e.opcode == 0 { c.freed(id) }
+        } else {
+            c.made(w[0], .Region)
+            c.regions.push(Region { id: w[0] })
+        }
+        .Region => if e.opcode == 0 {
+            c.regions.retain({ r => r.id != id })
+            c.freed(id)
+        } else if e.opcode == 1 {
+            for r in mut c.regions { if r.id == id { r.places.push(scootui.draw.geom.Rect { x: w[0].to_i32().to_i64(), y: w[1].to_i32().to_i64(), w: w[2].to_i32().to_i64(), h: w[3].to_i32().to_i64() }) } }
+        }
         .Shm => {
             c.made(w[0], .Pool)
             let fd = c.wire.descriptor()
@@ -365,10 +389,32 @@ priv fn Compositor.surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6])
         }
         1 => { c.faces[n].attached = .Some(w[0]) }
         3 => { c.made(w[0], .Frame); c.faces[n].frames.push(w[0]) }
-        6 => c.commit(n)
+        5 => {
+            let area: Option<Vec<scootui.draw.geom.Rect>> = .None
+            for r in c.regions { if r.id == w[0] { area = .Some(r.places.clone()) } }
+            c.faces[n].next = .Some(area)
+        }
+        6 => {
+            c.commit(n)
+            if std.mem.take(mut c.faces[n].next) is .Some(a) { c.faces[n].area = a }
+            if c.rests && c.over == id { c.stays(n) }
+        }
         9 => { c.faces[n].damage = c.faces[n].damage.union(scootui.draw.geom.Rect { x: w[0].to_i64(), y: w[1].to_i64(), w: w[2].to_i64(), h: w[3].to_i64() }) }
         _ => {}
     }
+}
+
+/// The rows that count from its lower edge begin here.
+priv fn Compositor.foot(c: Compositor, n: u64) -> i64 { if c.faces[n].wish.anchor & 1 == 0 && c.faces[n].wish.anchor & 2 != 0 { c.faces[n].height * 120 / c.scale } else { 0 } }
+
+/// The pointer is on surface `n`, which may have changed: is it still?
+priv fn Compositor.stays(mut c: Compositor, n: u64) {
+    let (x, y) = (c.hand_x, c.hand_y + c.foot(n))
+    let on = c.faces[n].width > 0
+    if c.faces[n].area is .Some(a) { if !a.any({ r => r.holds(x, y) }) { on = false } }
+    if !on { return c.point(0, 0, 0) }
+    if y == c.told || !c.moved { return }
+    c.point(c.over, x, y)
 }
 
 /// The size that a layer surface gets for what it wished.
@@ -497,6 +543,12 @@ pub fn Compositor.point(mut c: Compositor, id: u32, x: i64, y: i64) {
     if c.pointer == 0 { return }
     c.serial += 1
     c.time += 8
+    if c.faces.find_index({ f => f.id == id }) is .Some(n) {
+        c.hand_x = x
+        c.hand_y = y - c.foot(n)
+        c.told = y
+    }
+    c.moved = id == c.over
     let (px, py) = ((x * 256).to_i32().to_u32(), (y * 256).to_i32().to_u32())
     if id == c.over { if id != 0 { c.say(c.pointer, 2, [c.time, px, py]); c.say(c.pointer, 5, []) }; return }
     if c.over != 0 { c.say(c.pointer, 1, [c.serial, c.over]) }

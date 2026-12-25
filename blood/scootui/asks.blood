@@ -199,7 +199,7 @@ priv fn touch_event(mut sh: Shell, e: scootkit.wire.Event) {
             sh.asks.last = sh.asks.pressed
             sh.asks.at = sh.wire.word(e, 1)
             sh.over = sh.wire.word(e, 2)
-            moved(mut sh, e, 4)
+            pointed(mut sh, e, 4, true)
             sh.news.push(.Button { button: LEFT, down: true })
         }
         1 => {
@@ -211,7 +211,7 @@ priv fn touch_event(mut sh: Shell, e: scootkit.wire.Event) {
         2 => {
             if sh.asks.finger != .Some(sh.wire.word(e, 1)) { return }
             sh.asks.at = sh.wire.word(e, 0)
-            moved(mut sh, e, 2)
+            pointed(mut sh, e, 2, true)
         }
         4 => { if sh.asks.finger is .Some(_) { lifted(mut sh) } }
         _ => {}

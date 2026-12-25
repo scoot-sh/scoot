@@ -1,0 +1,183 @@
+/// The pointer and the cards, with a compositor that takes the pointer off a surface
+/// as soon as that takes no input there: what comes to a pointer at rest is not
+/// pointed at, and a stack that a hand is on keeps the hand whatever goes or slides.
+namespace scootnotify
+
+priv const MILLI: u64 = 1_000_000
+/// The time a card has.
+priv const TIME: i32 = 1500
+priv const RIGHT_BUTTON: u32 = 0x111
+
+priv struct Case {
+    bottom: bool = false
+    deck: bool = false
+    still: bool = false
+}
+
+priv fn Case.show(c: Case) -> str { "${if c.bottom { "bottom" } else { "top" }} ${if c.deck { "deck" } else { "list" }}${if c.still { ", still" } else { "" }}" }
+
+priv fn all_cases() -> Vec<Case> {
+    let out: Vec<Case> = []
+    for bottom in [false, true] { for deck in [false, true] { for still in [false, true] { out.push(Case { bottom, deck, still }) } } }
+    out
+}
+
+priv fn begin(x: Case) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let config = Config { deck: x.deck, visible: 5, relative: false, corner: Corner { edge: if x.bottom { .Bottom } else { .Top }, left: false } }
+    let r = rig("afterglow", scootui.pretend.Compositor.new(ends.1, 120), ends, talk(), config, 5_000 * MILLI)?
+    let l = worn("afterglow")?
+    if x.still { l.curve = .None }
+    r.screen.follow(config, .Some(l), r.gap, r.ns)
+    r.c.rests = true
+    r
+}
+
+/// Some time goes by.
+priv fn Rig.pass(mut r: Rig, ms: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scootui.shell.Lost } {
+    for _ in 0..ms / 16 {
+        r.ns += 16 * MILLI
+        r.c.serve()
+        r.turn()?
+        assert r.c.wrong == ""
+    }
+}
+
+priv fn Rig.post(mut r: Rig, many: u64) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scootui.shell.Lost } {
+    for i in 0..many { r.talk.s.post(Arrival { note: Note { app: "mail", summary: "Letter ${i}", body: "Words" }, expire: TIME }, mut r.talk.c, r.now()) }
+    r.pass(496)?
+}
+
+priv fn Rig.cards(r: Rig) -> u64 { r.talk.s.desk.cards.len() }
+
+priv fn Rig.surface(r: Rig) -> u32 { if r.c.face("scootnotify") is .Some(f) { r.c.faces[f].id } else { 0 } }
+
+/// The middle of the card nearest to the screen's edge, or farthest from it, where
+/// it is seen on the surface.
+priv fn Rig.card(r: Rig, bottom: bool, far: bool) -> (i64, i64) {
+    let s = r.screen.scene.stack
+    let best = 0u64
+    for i in 0..s.cards.len() { if (s.cards[i].rect.y > s.cards[best].rect.y) == (bottom != far) { best = i } }
+    let c = s.cards[best].rect
+    (r.screen.moves.room[3] + c.x + c.w / 2, r.screen.moves.room[0] + r.screen.moves.shift(s.height) + c.y + c.h / 2)
+}
+
+priv fn Rig.hand_to(mut r: Rig, at: (i64, i64)) {
+    r.c.point(r.surface(), at.0, at.1)
+    r.c.point(r.surface(), at.0, at.1)
+}
+
+priv fn Rig.dismiss_there(mut r: Rig) {
+    r.c.button(RIGHT_BUTTON, true)
+    r.c.button(RIGHT_BUTTON, false)
+}
+
+/// What is tried at both edges, with a list and a deck, with motion and without.
+priv enum Trial { Near, Far, Looks, Rest }
+
+priv fn try_all(what: Trial) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost, std.sys.IoError, std.Malformed } {
+    std.r#test.with_temp_dir("hover") { dir =>
+        provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+            for x in all_cases() {
+                let r = begin(x)?
+                let why = match what { .Near => r.held(x, false)?, .Far => r.held(x, true)?, .Looks => r.looks(x)?, .Rest => r.rests(x)? }
+                r.close()
+                if why != "" { std.r#test.fail_msg("${x.show()}: ${why}") }
+            }
+        }
+    }?
+}
+
+priv fn Rig.held(mut r: Rig, x: Case, far: bool) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost } {
+    r.post(3)?
+    let id = r.surface()
+    r.hand_to(r.card(x.bottom, false))
+    r.pass(496)?
+    if r.screen.scene.stack.cards.len() != 3 { return "${r.screen.scene.stack.cards.len()} cards in full" }
+    r.hand_to(r.card(x.bottom, far))
+    r.pass(96)?
+    r.dismiss_there()
+    // Three times what they have.
+    for _ in 0..45 {
+        r.pass(100)?
+        if r.c.over != id { return "the hand was lost, ${r.cards()} cards left" }
+    }
+    if r.cards() != 2 { return "${r.cards()} cards are left of the two under the hand" }
+    let f = r.c.face("scootnotify") ?? 0
+    let tall = r.c.faces[f].height
+    if far && r.screen.over() is .Some(_) { return "a card is lit that is not there" }
+    r.hand_to(r.card(x.bottom, false))
+    r.pass(96)?
+    r.dismiss_there()
+    r.pass(496)?
+    if r.cards() != 1 || r.c.over != id { return "the press did not find the card, ${r.cards()} are left" }
+    r.c.point(0, 0, 0)
+    r.pass(300)?
+    if r.cards() != 1 { return "its time was up before the hand went" }
+    if r.c.faces[f].height >= tall { return "the height is kept for nobody" }
+    r.pass(1700)?
+    if r.cards() != 0 { return "it waits for a hand that is gone" }
+    ""
+}
+
+priv fn Rig.looks(mut r: Rig, x: Case) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost } {
+    if x.deck { return "" }
+    r.post(3)?
+    r.hand_to(r.card(x.bottom, true))
+    r.pass(96)?
+    r.dismiss_there()
+    r.pass(800)?
+    let f = r.c.face("scootnotify") ?? 0
+    let (tall, held) = (r.c.faces[f].height, r.c.faces[f].picture.clone())
+    r.c.point(0, 0, 0)
+    r.pass(496)?
+    let (low, wide) = (r.c.faces[f].height, r.c.faces[f].width)
+    if low >= tall || r.cards() != 2 { return "${tall} rows became ${low}, with ${r.cards()} cards" }
+    let from = if x.bottom { ((tall - low) * wide * 4).to_u64() } else { 0 }
+    if scootui.pretend.same(held[from..from + r.c.faces[f].picture.len()], r.c.faces[f].picture) { "" } else { "it looks different" }
+}
+
+priv fn Rig.rests(mut r: Rig, x: Case) -> str needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno, scootui.shell.Lost } {
+    r.post(1)?
+    let at = r.card(x.bottom, false)
+    let low = r.c.faces[r.c.face("scootnotify") ?? 0].height
+    r.c.point(r.surface(), at.0, at.1)
+    r.post(2)?
+    if r.screen.holds() || r.screen.over() is .Some(_) { return "it takes a pointer at rest for a hand" }
+    if x.deck && r.screen.scene.stack.cards.len() != 1 { return "the deck fans out" }
+    // In a deck each has its time once it is seen.
+    r.pass(4800)?
+    if r.cards() != 0 { return "${r.cards()} cards stay for good" }
+    r.post(1)?
+    r.c.point(r.surface(), at.0, at.1)
+    r.dismiss_there()
+    r.pass(200)?
+    if r.cards() != 0 || r.screen.holds() { return "the press did not land" }
+    // A hand on a high stack that goes at once: the next has nothing of it.
+    r.post(3)?
+    r.hand_to(r.card(x.bottom, false))
+    r.pass(496)?
+    r.c.button(MIDDLE, true)
+    r.c.button(MIDDLE, false)
+    r.pass(1504)?
+    if r.surface() != 0 || r.screen.holds() { return "a hand is left on nothing" }
+    r.post(1)?
+    if r.c.faces[r.c.face("scootnotify") ?? 0].height != low { return "the height of the stack before is kept" }
+    ""
+}
+
+test "a dismissal does not take the hand off the stack: the cards wait until it goes" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } { try_all(.Near)? }
+}
+
+test "nor does a stack that gets shorter under it" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } { try_all(.Far)? }
+}
+
+test "what a hand holds high looks as it does without the hand" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } { try_all(.Looks)? }
+}
+
+test "cards that come to a pointer at rest are not pointed at, and can be pressed" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } { try_all(.Rest)? }
+}

@@ -319,14 +319,14 @@ priv fn Greeter.news(mut g: Greeter, news: scootui.shell.News, mut answer: Answe
             g.work(mut answer, now)
         }
         .Lights => g.recard()
-        .Pointer { surface, x, y } => {
+        .Pointer { surface, x, y, moved } => {
             g.pointer = if surface == g.trim.parent { .Some((x * g.trim.scale / 256, y * g.trim.scale / 256)) } else { .None }
-            g.point()
+            g.point(moved)
         }
         .PointerLeft => {
             g.pointer = .None
             g.controls.pressed = .None
-            g.point()
+            g.point(true)
         }
         .Button { button: LEFT, down } => {
             let now = ms()
@@ -501,9 +501,9 @@ priv const LEFT: u32 = 0x110
 
 priv fn Greeter.under_pointer(g: Greeter) -> Option<Spot> { if g.pointer is .Some((x, y)) { g.spot(x, y) } else { .None } }
 
-priv fn Greeter.point(mut g: Greeter) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
+priv fn Greeter.point(mut g: Greeter, moved: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, dbus.sys.Sys } {
     let spot = g.under_pointer()
-    let _ = g.controls.point(spot)
+    let _ = g.controls.point(spot, moved)
     if spot is .Some(.Button(_)) { g.powers.refresh(ms()) }
 }
 
