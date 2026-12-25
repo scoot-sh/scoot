@@ -346,9 +346,10 @@ pub fn World.film_ready(mut w: World, c: u32, i: u32, size: Extent) {
     w.clients[c].lenses[i].held = NONE
     w.clients[c].films[f].over = true
     let to = w.to(c, w.clients[c].films[f].id)
-    let seconds = w.idle.now / 1_000_000_000
+    let at = w.filmed ?? w.idle.now
+    let seconds = at / 1_000_000_000
     scoot.ext_image_copy_capture_frame_v1.send_transform(mut w.clients[c].out, to, 0)
     scoot.ext_image_copy_capture_frame_v1.send_damage(mut w.clients[c].out, to, 0, 0, size.w.to_i32(), size.h.to_i32())
-    scoot.ext_image_copy_capture_frame_v1.send_presentation_time(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), (w.idle.now % 1_000_000_000).to_u32())
+    scoot.ext_image_copy_capture_frame_v1.send_presentation_time(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), (at % 1_000_000_000).to_u32())
     scoot.ext_image_copy_capture_frame_v1.send_ready(mut w.clients[c].out, to)
 }

@@ -301,9 +301,14 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     let tells = s.world.changed || s.world.ticking
     if s.world.changed { s.paint() }
     if s.world.any_due() { s.recall() } else { s.let_go_of_frames(now) }
+    let alone = s.nested is .None
+    s.world.filmed = if alone { .Some(scoot.pace.beat(now)) } else { .None }
     s.painter.shoot(mut s.world, mut s.shapes)
     let waits = s.show(now)
-    if s.pace.sent(now, waits) && tells {
+    let told = s.pace.sent(now, waits)
+    // The time after drawing: it may have run over a beat.
+    if alone { s.pace.keep_time(now, std.perf.now_ns()) }
+    if told && tells {
         s.world.flash = scoot.world.Flash { at: now }
         s.world.presented(millis(now))
     }

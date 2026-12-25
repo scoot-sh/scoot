@@ -19,6 +19,8 @@ pub struct Output {
     pub powered: bool = true
     /// Counts the pictures of it that differ.
     pub version: u64 = 0
+    /// Counts the frames that its display showed at a refresh.
+    pub shown: u64 = 0
     /// How many numbers a gamma table has for each color.
     pub table: u32 = GAMMA_SIZE
 }

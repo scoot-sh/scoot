@@ -305,6 +305,8 @@ pub struct World {
     pub keyed: [Stroke; 16] = [Stroke {}; 16]
     pub keyed_next: u64 = 0
     pub flash: Flash = Flash {}
+    /// The time that captured frames bear, where frames keep to a beat.
+    pub filmed: Option<u64> = .None
     pub ramps: Vec<Ramp> = []
     /// Outputs whose colors are nobody's any more.
     pub plain: Vec<u64> = []

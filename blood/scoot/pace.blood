@@ -8,6 +8,8 @@ pub struct Pace {
     priv next: u64 = 0
     /// When the frame was sent that the display has not shown yet.
     priv coming: Option<u64> = .None
+    /// The beat that the next frame is for.
+    priv kept: u64 = 0
 }
 
 pub fn Pace.new() -> Pace { Pace {} }
@@ -34,6 +36,36 @@ pub fn Pace.sent(mut p: Pace, now: u64, waits: bool) -> bool {
     p.next = now + FRAME_NS
     p.coming = if waits { .Some(now) } else { .None }
     !waits
+}
+
+/// The beat that frames keep to when nobody's display does: the last one at or
+/// before `now`, 60 of them to each second of the clock, so that a recorder
+/// finds one frame for each however long they took to draw.
+pub fn beat(now: u64) -> u64 {
+    let (seconds, rest) = (now / SECOND_NS, now % SECOND_NS)
+    let k = rest * 60 / SECOND_NS
+    // Rounding down, a beat may be a fraction of a nanosecond early.
+    if (k + 1) * SECOND_NS / 60 <= rest { k += 1 }
+    seconds * SECOND_NS + k * SECOND_NS / 60
+}
+
+const SECOND_NS: u64 = 1_000_000_000
+
+/// The first beat after `now`.
+pub fn next_beat(now: u64) -> u64 {
+    let (seconds, rest) = (now / SECOND_NS, beat(now) % SECOND_NS)
+    seconds * SECOND_NS + ((rest * 60 + SECOND_NS - 1) / SECOND_NS + 1) * SECOND_NS / 60
+}
+
+/// The frame begun at `from` is done by `now`. The next is for the next beat; a
+/// slow one leaves out those it missed. The first after a rest was drawn at
+/// once, off the beat, and what answers it soon would cost a frame of its own:
+/// there the next is for the beat that is closest to a whole interval later.
+pub fn Pace.keep_time(mut p: Pace, from: u64, now: u64) {
+    let rested = from >= p.kept.saturating_add(FRAME_NS)
+    p.kept = next_beat(now)
+    if rested { p.kept = std.num.max(p.kept, beat(from + FRAME_NS + FRAME_NS / 2)) }
+    p.next = p.kept
 }
 
 /// The display shows the last frame: true when that is news. The next may be

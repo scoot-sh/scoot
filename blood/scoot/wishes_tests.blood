@@ -119,12 +119,13 @@ test "a frame that was seen is told of with its time, and by whom" {
     scoot.ask.wl_surface_commit(mut e.g.out, e.s)
     e.g.say(mut e.w)
     e.w.settle()
-    e.w.flash = Flash { at: 7_000_000_009, vsync: true }
-    e.w.presented(1)
+    e.w.flash = Flash { at: 7_000_000_009, vsync: true, direct: 5 }
+    e.w.outputs[0].shown = (3 << 32) + 41
+    e.w.presented_on(1, 1)
     let bytes = e.w.clients[e.g.c].out.bytes.clone()
     let at: u64 = 0
     while word(bytes, at) != f || word(bytes, at + 4) & 0xffff != 1 { at += (word(bytes, at + 4) >> 16).to_u64() }
-    assert word(bytes, at + 8) == 0 && word(bytes, at + 12) == 7 && word(bytes, at + 16) == 9 && word(bytes, at + 32) == 1
+    assert word(bytes, at + 8) == 0 && word(bytes, at + 12) == 7 && word(bytes, at + 16) == 9 && word(bytes, at + 24) == 3 && word(bytes, at + 28) == 42 && word(bytes, at + 32) == 1
     assert e.g.hear(mut e.w) == "" && fault(e.w) == ""
 }
 
