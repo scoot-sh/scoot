@@ -965,8 +965,11 @@
             inputsFrom = [ default ];
             nativeBuildInputs = [
               (pkgs.callPackage ./nix/blood.nix { })
-              bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default
-            ];
+            ]
+            # Its packages have the hash of a Mac, and another on Linux.
+            ++
+              pkgs.lib.optional pkgs.stdenv.hostPlatform.isDarwin
+                bloodtest.packages.${pkgs.stdenv.hostPlatform.system}.default;
             SCOOT_TEST_FONTS = (bloodApps pkgs).testFonts;
             # /tmp, as a socket's path has 107 bytes at most: nix develop's own
             # folder is too long for the tests'.

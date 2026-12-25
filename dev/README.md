@@ -57,7 +57,7 @@ All checkouts share the machine code that Blood compiled, in `~/.cache/blood`; t
 shell cuts that to 1 GB each time it opens. A checkout's own `.blood` folders (about
 0.5 GB) can be deleted at any time: the next build takes seconds.
 
-That shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
+On a Mac that shell also has [bloodtest](https://github.com/steveyackey/bloodtest), which runs
 only the tests that your edits can reach, in Rust, TypeScript, Python, Lean and TLA+:
 
 ```sh
