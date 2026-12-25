@@ -98,11 +98,17 @@ priv fn Bar.unbuffer(mut b: Bar, n: u64) needs { scootkit.sys.Sys } {
     }
 }
 
-/// Shows or takes away every bar: hidden, it holds no surface or buffer.
-pub fn Bar.show(mut b: Bar, shown: bool) needs { std.os.Libc, scootkit.sys.Sys } {
-    if b.hidden != shown { return }
-    b.hidden = !shown
-    for n in 0..b.screens.len() { if b.hidden { b.unsurface(n) } else if b.started { b.surface(n) } }
+/// Shows or takes away every bar, if that was asked for: hidden, it holds no
+/// surface or buffer.
+pub fn Bar.follow_wish(mut b: Bar) needs { std.os.Libc, scootkit.sys.Sys } {
+    if b.hidden == b.hide { return }
+    b.hidden = b.hide
+    for n in 0..b.screens.len() {
+        if b.hidden {
+            b.unsurface(n)
+            b.screens[n].fate = .Fresh
+        } else if b.started { b.surface(n) }
+    }
 }
 
 /// Redraws each output that changed and has a buffer free. One without

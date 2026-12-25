@@ -42,7 +42,7 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
         .Version => b.reply.push_str("{\"type\":\"version\",\"protocol\":1,\"version\":\"${scootkit.version.VERSION}\"}\n")
         .Hide => b.set_shown(false)
         .Show => b.set_shown(true)
-        .Toggle => b.set_shown(b.hidden)
+        .Toggle => b.set_shown(b.hide)
         .Kill => {
             b.stop = true
             b.done("")
@@ -88,8 +88,10 @@ priv fn Bar.answer(mut b: Bar, client: u64) needs { std.sys.Clock, std.sys.Env, 
     }
 }
 
-priv fn Bar.set_shown(mut b: Bar, shown: bool) needs { std.os.Libc, scootkit.sys.Sys } {
-    b.show(shown)
+/// Only the wish: the loop sees to it when all are heard, so that many at once
+/// are one change.
+priv fn Bar.set_shown(mut b: Bar, shown: bool) {
+    b.hide = !shown
     b.reply.push_str(if shown { "{\"type\":\"bar\",\"visible\":true}\n" } else { "{\"type\":\"bar\",\"visible\":false}\n" })
 }
 

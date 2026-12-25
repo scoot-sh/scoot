@@ -41,6 +41,8 @@ pub struct Bar {
     glide: scootbar.fade.Glide = scootbar.fade.Glide.rest()
     server: scootkit.control.Server
     hidden: bool = false
+    /// Whether it is to be hidden, by the last request.
+    hide: bool = false
     stop: bool = false
 }
 
@@ -98,6 +100,7 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         b.waits.wait(std.sys.Clock.now())
         while b.waits.due(std.sys.Clock.now()) is .Some(who) { b.hear(who, 0)? }
         while b.waits.next() is .Some((who, how)) { b.hear(who, how)? }
+        b.follow_wish()
         b.headlines()
         b.spread()
         if b.started && !b.stop {

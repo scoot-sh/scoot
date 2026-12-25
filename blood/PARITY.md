@@ -41,7 +41,6 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
 | M17 | `scoot msg binds` lacks the terminal switches of `--tty`, and nothing warns of a binding on the same keys | `scoot/src/compositor/binds.rs:40` | `scoot/bind.blood:212` | S |
-| M22 | Hide, show and toggle at once are done one by one, not as one change | `scootbar/src/daemon/respond.rs:223` | `scootbar/answers.blood:43` | S |
 | M23 | `subscribe` never gets the line `dropped`, in the bar and the notification daemon, and the clients do not know it | `scootbar/src/control/client.rs:272` | `scootbar/msg.blood:200` | S |
 | M24 | `scootnotify`: 12 connections, not 16, and no end after 30 s for who stops reading | `scootui/src/control/mod.rs:86` | `scootkit/control.blood:11` | S |
 | M25 | `scootlaunch --looks-msg state` says `keyboard: true` before the panel has the keyboard: an agent may type too early | `scootlaunch/src/looks/view.rs:66` | `scootui/asks.blood:220` | S |
@@ -249,7 +248,7 @@ variables, 43 D-Bus and app names. All are there.
 | configure: What it does on the compositor | wayland.blood `Bar.start`, `Bar.layer_event`; surfaces.blood `Bar.surface`, `Bar.draw`; screen.blood `Screen.scale120` | scootbar/screen_tests.blood "the scale is the finest the compositor named, within bounds"; scootbar/region_tests.blood "a bar that shows anything through hides nothing"; scootbar/screen_tests.blood "a bar that is closed is made again once, and after hiding afresh"; scootbar/lacks_tests.blood "only what somebody misses is noted"; bench/wire-tap.py closed, lacks, fractions |
 | configure: Layers and the zone | surfaces.blood `Bar.dress`; style.blood `Stand.set` | scootbar/config_tests.blood "every key lands where it should"; bench/bar-flags.pl |
 | configure: Outputs | outputs.blood `read`, `stand_on`, `places_on`, `Outputs.select`; screen.blood `Screen.settle` | scootbar/outputs_tests.blood "an output with a table stands as that says, others as the bar"; scootbar/outputs_tests.blood "any section of its own replaces all three"; scootbar/outputs_tests.blood "a bad output is refused by its key"; scootbar/screen_tests.blood "an output takes what its own table says, and only what could start"; bench/looks.sh |
-| configure: Hiding the bar | answers.blood `Bar.set_shown`; surfaces.blood `Bar.show` | bench/parity.sh; bench/popup_scenes.py (a popup closes); none for a burst (missing, above) |
+| configure: Hiding the bar | answers.blood `Bar.set_shown`; surfaces.blood `Bar.follow_wish` | bench/parity.sh; bench/popup_scenes.py (a popup closes); bench/wire-tap.py burst |
 | configure: Not built: auto-hide | not built, as the page says | none (nothing to prove) |
 | configure: Margins | style.blood `margin`; outputs.blood `follow_gap`, `set_gap`; scootkit/control.blood `layout_gap` | scootbar/outputs_tests.blood "the layout gap reaches those that follow it"; scootkit/control.blood "the gap is the first output's"; bench/bar-flags.pl |
 | configure: Spacing | layout.blood `arrange`, `lines`; module.blood `Rooms.at` | scootbar/look_config_tests.blood "a mark stands between two modules of a section"; scootbar/layout_tests.blood "lines stand in the middle of the gaps that are marked"; bench/looks.sh |
