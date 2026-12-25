@@ -115,6 +115,22 @@ pub fn client(all: Vec<Protocol>) -> str {
     out.push("\n/// Whether the reader of `of` takes the message, and how many descriptors it used.\npub fn taken(of: scoot.wire.Kind, opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds: Vec<i32>) -> Option<u64> {\n    let n: u64 = 0\n    try {\n        match of {\n")
     for p in all { for i in p.interfaces { if !i.requests.is_empty() { out.push("            .${camel(i.name)} => { let _ = scoot.${i.name}.read(opcode, version, body, table, fds, mut n)? }\n") } } }
     out.push("            _ => fail scoot.wire.Bad.NoSuchRequest\n        }\n        .Some(n)\n    } catch { _ => .None }\n}\n")
+    let names = firsts(all)
+    out.push("\n/// What no message makes: a client has these from the registry or not at all.\npub const FIRSTS: [str; ${names.len()}] = [")
+    for i in 0..names.len() { out.push("${if i > 0 { ", " } else { "" }}\"${names[i]}\"") }
+    out.push("]\n")
+    out
+}
+
+/// The interfaces that no request and no event makes an object of.
+fn firsts(all: Vec<Protocol>) -> Vec<str> {
+    let made: Vec<str> = []
+    for p in all { for i in p.interfaces {
+        for m in i.requests { for a in m.args { if a.kind == "new_id" { made.push(a.interface.clone()) } } }
+        for m in i.events { for a in m.args { if a.kind == "new_id" { made.push(a.interface.clone()) } } }
+    } }
+    let out: Vec<str> = []
+    for p in all { for i in p.interfaces { if !made.contains(i.name) { out.push(i.name.clone()) } } }
     out
 }
 
