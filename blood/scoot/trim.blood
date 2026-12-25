@@ -194,12 +194,17 @@ pub fn World.retint(mut w: World) {
 }
 
 priv fn World.tinted(w: World) -> Option<u32> {
-    if w.look.tint <= 0.0f32 { return .None }
     let .Some(f) = w.layout.focused_window() else { return .None }
     let .Some(i) = w.window_at(f.n) else { return .None }
-    let hue = scootkit.hue.of(w.windows[i].app)
+    w.look.tint_for(w.windows[i].app)
+}
+
+/// The frame's color turned toward that of `app`, if it is to be and there is one.
+pub fn Look.tint_for(l: Look, app: [u8]) -> Option<u32> {
+    if l.tint <= 0.0f32 { return .None }
+    let hue = scootkit.hue.of(app)
     if hue == scootkit.hue.NONE { return .None }
-    let c = w.look.own[0]
-    let t = scoot_look.Rgb { r: (c >> 16 & 255).to_u8(), g: (c >> 8 & 255).to_u8(), b: (c & 255).to_u8() }.turned(hue.to_f64(), w.look.tint.to_f64())
+    let c = l.own[0]
+    let t = scoot_look.Rgb { r: (c >> 16 & 255).to_u8(), g: (c >> 8 & 255).to_u8(), b: (c & 255).to_u8() }.turned(hue.to_f64(), l.tint.to_f64())
     .Some(c & 0xff00_0000 | t.r.to_u32() << 16 | t.g.to_u32() << 8 | t.b.to_u32())
 }

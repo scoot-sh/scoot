@@ -24,6 +24,9 @@ fn Text.stand_in(t: Text, c: u32) -> Letter {
     Letter { face: 0, id: 0 }
 }
 
+/// Whether one of its files, opened to be left in place, is another by now.
+pub fn Text.turned(t: Text) -> bool needs { std.os.Libc } { t.files.any({ f => f.turned() }) }
+
 /// Lets the files go.
 pub fn Text.close(t: Text) needs { std.os.Libc } { for f in t.files { f.close() } }
 

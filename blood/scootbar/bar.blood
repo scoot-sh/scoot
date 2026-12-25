@@ -41,6 +41,8 @@ pub struct Bar {
     glide: scootbar.fade.Glide = scootbar.fade.Glide.rest()
     server: scootkit.control.Server
     hidden: bool = false
+    /// Whether it is to be hidden, by the last request.
+    hide: bool = false
     stop: bool = false
 }
 
@@ -49,7 +51,7 @@ pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o =
 /// Runs until it is told to stop, or the compositor goes.
 pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
-    let (fresh, text) = beginning(options)?
+    let (fresh, text, blind) = beginning(options)?
     tell(fresh.notes)
     let config = fresh.config.clone()
     let socket = scootkit.wire.dial() catch { scootkit.wire.Lost { why } => fail Stopped { why } }
@@ -60,6 +62,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server }
     b.open_modules()
     let ended: Option<str> = try {
+        if blind != "" && b.modules.placed.len() > 0 { fail Stopped { why: blind } }
         b.turn()?
         .None
     } catch {
@@ -82,6 +85,7 @@ priv fn Bar.turn(mut b: Bar) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std
         b.waits.wait(std.sys.Clock.now())
         while b.waits.due(std.sys.Clock.now()) is .Some(who) { b.hear(who, 0)? }
         while b.waits.next() is .Some((who, how)) { b.hear(who, how)? }
+        b.follow_wish()
         b.headlines()
         b.spread()
         if b.started && !b.stop {

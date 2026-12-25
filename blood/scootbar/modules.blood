@@ -96,14 +96,13 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
     if c.placed(.Clock) && m.home.problem != "" { say("clock: ${m.home.problem}") }
     if c.placed(.Battery) {
         if scootbar.battery.Battery.open(scootbar.battery.ROOT, c.battery.first, scootkit.sys.uevents() ?? -1) is .Some(found) { m.battery = found.clone() } else {
-            m.leave_out(.Battery, "battery: no battery in ${scootbar.battery.ROOT}")
+            m.leave_out(.Battery, "no battery under ${scootbar.battery.ROOT} (a desktop or VM has none)")
         }
     }
     if c.placed(.Brightness) {
         let name = c.light.device.clone()
         if scootbar.light.Light.open(scootbar.light.ROOT, name, scootkit.sys.uevents() ?? -1) is .Some(found) { m.light = found.clone() } else {
-            let which = if name == "" { "" } else { " `${name}`" }
-            m.leave_out(.Brightness, "brightness: no backlight${which} in ${scootbar.light.ROOT}")
+            m.leave_out(.Brightness, if name == "" { "no backlight under ${scootbar.light.ROOT} (a desktop or VM has none)" } else { "no backlight `${name}` under ${scootbar.light.ROOT}" })
         }
     }
     if c.placed(.Network) {
@@ -111,14 +110,14 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
             m.network = scootbar.network.Network.open(c.network)?
             ""
         } catch { scootkit.wire.Lost { why } => why }
-        if why != "" { m.leave_out(.Network, "network: ${why}") }
+        if why != "" { m.leave_out(.Network, why) }
     }
     m.buses = scootbar.buses.Buses.open(c)
     if c.placed(.Minimap) {
         let path = scootkit.control.scoot_path() ?? ""
         m.minimap = scootbar.minimap.Minimap.open(path)
         if m.minimap.fd < 0 {
-            m.leave_out(.Minimap, "minimap: cannot subscribe to scoot's columns at ${path}: ${m.minimap.why}")
+            m.leave_out(.Minimap, "cannot subscribe to scoot's columns at ${path}: ${m.minimap.why}")
             m.minimap.close()
         }
     }
@@ -138,7 +137,7 @@ pub fn Modules.open(mut m: Modules, c: scootbar.config.Config) needs { std.sys.C
 
 priv fn Modules.leave_out(mut m: Modules, who: scootbar.module.Module, why: str) needs { std.os.Libc } {
     m.missing.add(who)
-    say(why)
+    say("note: the ${who.name()} module is unavailable, and left out: ${why}")
 }
 
 /// Starts the commands of the config's own modules, but for those still

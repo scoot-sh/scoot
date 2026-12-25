@@ -197,7 +197,11 @@ priv fn talk(name: str, line: str) needs { std.sys.Env, std.sys.Stdio, std.os.Li
     if name == "invoke" || name == "set" || name == "toast" { return }
     std.sys.Stdio.write_out("${reply}\n")?
     if name != "subscribe" { return }
-    while call.next_line(-1)? is .Some(event) { std.sys.Stdio.write_out("${event}\n")? }
+    while call.next_line(-1)? is .Some(event) {
+        // Passed on first: a script that reads the lines is to see it too.
+        std.sys.Stdio.write_out("${event}\n")?
+        if event == scootkit.control.DROPPED { fail scootkit.control.Unusable { why: "the daemon dropped this subscription: events may have been missed: subscribe again, then query" } }
+    }
     if call.cut_short() { fail scootkit.control.Unusable { why: "the connection ended in the middle of a line: subscribe again, then query" } }
 }
 

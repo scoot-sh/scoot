@@ -9,6 +9,8 @@ pub struct Unusable { pub why: str }
 /// Connections at once, as the Rust apps have it.
 pub const MAX_CONNS: u64 = 16
 const MAX_SUBSCRIBERS: u64 = 4
+/// The last line of a subscriber that is let go, where it can still be told.
+pub const DROPPED: str = "{\"type\":\"dropped\"}"
 const MAX_LINE: u64 = 65_536
 /// Requests wait while this much is queued for a client that does not read.
 const SOFT: u64 = 4096
@@ -177,7 +179,12 @@ pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scoo
         let len = std.os.SockLen { len: 128 }
         let fd: i32 = try { std.os.Libc.accept(s.listener, mut from, mut len)? } catch {
             std.os.Errno { code } => {
-                if code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.ENOMEM || code == std.os.ENOBUFS { s.tired = true }
+                if code != std.os.EMFILE && code != std.os.ENFILE && code != std.os.ENOMEM && code != std.os.ENOBUFS { return }
+                // This is also said with nobody at the door.
+                if !is_readable(s.listener) { return }
+                // Someone must go for the new one to come in.
+                if s.evict() { continue }
+                s.tired = true
                 return
             }
         }
@@ -190,13 +197,27 @@ pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scoo
             std.os.close_quiet(std.os.from_raw(fd))
             continue
         }
-        if s.conns.len() == s.limits.conns && (s.conns.find_index { c => c.kinds == 0 }) is .Some(oldest) {
-            s.conns[oldest].dead = true
-            s.reap()
-        }
+        if s.conns.len() == s.limits.conns { let _ = s.evict() }
         s.came += 1
         s.conns.push(Conn { fd, id: s.came })
     }
+}
+
+priv fn is_readable(fd: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(fd, 1)
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) > 0
+}
+
+/// Closes the oldest client, one that is subscribed only if all are, and tells
+/// that one. False if there is none.
+priv fn Server.evict(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if s.conns.len() == 0 { return false }
+    let oldest = s.conns.find_index({ c => c.kinds == 0 }) ?? 0
+    // Nothing of a line is on its way: an event is sent whole, or its reader dropped.
+    if s.conns[oldest].kinds != 0 { let _ = scootkit.sys.Sys.send(s.conns[oldest].fd, std.bytes.of_str("${DROPPED}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0 }
+    s.conns[oldest].dead = true
+    s.reap()
+    true
 }
 
 /// Reads what client `i` sent, unless it has answers still to take.
@@ -438,6 +459,25 @@ test "a claimed socket answers, refuses a second daemon, and is gone after" {
         call.close()
         s.release()
         assert !std.sys.Fs.exists(path)?
+    }
+}
+
+test "where all are subscribed the oldest goes, and is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        assert !s.evict()
+        let (first, second, third) = (Call.to(path, "")?, Call.to(path, "")?, Call.to(path, "")?)
+        s.accept()
+        assert s.subscribe(0, 1) && s.subscribe(2, 1)
+        // Who is not subscribed goes first, without a word.
+        assert s.evict() && s.len() == 2 && second.next_line(1000)? is .None
+        assert s.evict() && s.len() == 1
+        assert first.next_line(1000)? == .Some(DROPPED.clone()) && first.next_line(1000)? is .None
+        s.publish(1, b"event\n")
+        assert third.next_line(1000)? == .Some("event")
+        s.release()
     }
 }
 

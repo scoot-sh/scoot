@@ -61,7 +61,8 @@ pub struct Arts {
 }
 
 const MAX_BYTES: u64 = 16_384
-const MAX_SEGS: u64 = 4096
+/// An arc is four curves at most, the other commands one each.
+const MAX_COMMANDS: u64 = 1024
 const MAX_SIDE: i64 = 512
 const MAX_COVERAGE: u64 = 1_048_576
 
@@ -92,7 +93,7 @@ pub fn Arts.add_in(mut a: Arts, d: str, view: View) -> u32 fails { Bad } {
     if bytes.len() > MAX_BYTES { fail Bad { at: MAX_BYTES, why: "path data too long (at most ${MAX_BYTES} bytes)" } }
     let scan = Scan {}
     let failed: Option<Bad> = try {
-        scan.path(bytes, mut a.segs, start)?
+        scan.path(bytes, mut a.segs)?
         .None
     } catch { Bad { at, why } => .Some(Bad { at, why }) }
     if move failed is .Some(bad) {
@@ -167,16 +168,17 @@ priv fn Scan.pair(mut s: Scan, d: [u8], ox: f32, oy: f32, comma: bool) -> (f32, 
     (x, y)
 }
 
-priv fn Scan.path(mut s: Scan, d: [u8], mut out: Vec<Seg>, start: u64) fails { Bad } {
+priv fn Scan.path(mut s: Scan, d: [u8], mut out: Vec<Seg>) fails { Bad } {
     s.blanks(d, false)
     if s.at >= d.len() || d[s.at] != 'M' && d[s.at] != 'm' { fail Bad { at: s.at, why: "path data starts with M or m" } }
-    let draws = false
+    let (draws, commands): (bool, u64) = (false, 0)
     while true {
         s.blanks(d, false)
         if s.at >= d.len() { break }
         let letter = d[s.at]
         s.at += 1
         if letter == 'Z' || letter == 'z' {
+            one_more(mut commands, s.at - 1)?
             out.push(Seg { step: .Close })
             out.push(Seg { step: .Move, x: s.start_x, y: s.start_y })
             s.x = s.start_x
@@ -185,7 +187,8 @@ priv fn Scan.path(mut s: Scan, d: [u8], mut out: Vec<Seg>, start: u64) fails { B
             continue
         }
         while true {
-            if out.len() - start >= MAX_SEGS { fail Bad { at: s.at, why: "too many segments (at most ${MAX_SEGS})" } }
+            s.blanks(d, false)
+            one_more(mut commands, s.at)?
             s.command(d, letter, mut out)?
             if letter != 'M' && letter != 'm' { draws = true }
             // More numbers repeat the command; after a move they are lines.
@@ -201,6 +204,11 @@ priv fn Scan.path(mut s: Scan, d: [u8], mut out: Vec<Seg>, start: u64) fails { B
         }
     }
     if !draws { fail Bad { at: d.len(), why: "the path draws nothing" } }
+}
+
+priv fn one_more(mut commands: u64, at: u64) fails { Bad } {
+    commands += 1
+    if commands > MAX_COMMANDS { fail Bad { at, why: "too many commands (at most ${MAX_COMMANDS})" } }
 }
 
 priv fn Scan.command(mut s: Scan, d: [u8], letter: u8, mut out: Vec<Seg>) fails { Bad } {
@@ -436,4 +444,11 @@ test "bad path data says what is wrong" {
         ("M1 1", "the path draws nothing"), ("M1 1 X", "not a path command"), ("M1 1L1e 2", "an exponent"),
     ]
     for (d, want) in cases { assert why(d).starts_with(want) }
+}
+
+test "a path has 1024 commands at most, repeated ones and ends counted" {
+    let d = "M0 0"
+    for _ in 0..1022 { d.push(" 1 1") }
+    assert why("${d}Z") == ""
+    assert why("${d}ZZ") == "too many commands (at most 1024)" && why("${d} 1 1Z") == "too many commands (at most 1024)"
 }

@@ -218,6 +218,8 @@ priv fn touch_event(mut sh: Shell, e: scootkit.wire.Event) {
     }
 }
 pub fn Shell.has_keyboard(sh: Shell) -> bool { sh.keys != 0 }
+/// Whether what is typed now comes here.
+pub fn Shell.hears_keys(sh: Shell) -> bool { sh.focus != 0 }
 
 /// Gives the keyboard back with the next picture of layer `id`.
 pub fn Shell.ungrab(mut sh: Shell, id: u32) {
