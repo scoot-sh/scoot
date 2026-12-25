@@ -1,0 +1,116 @@
+/// What clients ask about selections, in the words of four protocols that mean
+/// much the same: the core one, the primary selection, and data control twice.
+namespace scoot.world
+
+fn World.data_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.wl_data_device_manager.Request) {
+    match r {
+        .CreateDataSource { id: new } => w.create_source(c, new, .WlDataSource, v)
+        .GetDataDevice { id: new, .. } => w.get_device(c, new, .WlDataDevice, v)
+        .Release => w.retire(c, id)
+    }
+}
+
+fn World.data_source_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wl_data_source.Request, body: [u8]) {
+    match r {
+        .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+        .Destroy => w.drop_source(c, id, s)
+        .SetActions { dnd_actions } => if dnd_actions < 8 { w.clients[c].sources[s].actions = dnd_actions }
+    }
+}
+
+fn World.data_device_request(mut w: World, c: u32, id: u32, r: scoot.wl_data_device.Request) {
+    match r {
+        .StartDrag { source, icon, serial, .. } => w.start_drag(c, id, source, icon, serial)
+        .SetSelection { source, .. } => w.pick(c, id, CLIPBOARD_PICK, source)
+        .Release => w.drop_device(c, id)
+    }
+}
+
+fn World.primary_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_primary_selection_device_manager_v1.Request) {
+    match r {
+        .CreateSource { id: new } => w.create_source(c, new, .ZwpPrimarySelectionSourceV1, v)
+        .GetDevice { id: new, .. } => w.get_device(c, new, .ZwpPrimarySelectionDeviceV1, v)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.primary_source_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwp_primary_selection_source_v1.Request, body: [u8]) {
+    match r {
+        .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+        .Destroy => w.drop_source(c, id, s)
+    }
+}
+
+fn World.primary_device_request(mut w: World, c: u32, id: u32, r: scoot.zwp_primary_selection_device_v1.Request) {
+    match r {
+        .SetSelection { source, .. } => w.pick(c, id, PRIMARY_PICK, source)
+        .Destroy => w.drop_device(c, id)
+    }
+}
+
+fn World.primary_offer_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwp_primary_selection_offer_v1.Request, body: [u8]) {
+    match r {
+        .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+        .Destroy => w.drop_offer(c, id, s)
+    }
+}
+
+fn World.wlr_control_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwlr_data_control_manager_v1.Request) {
+    match r {
+        .CreateDataSource { id: new } => w.create_source(c, new, .ZwlrDataControlSourceV1, v)
+        .GetDataDevice { id: new, .. } => w.get_device(c, new, .ZwlrDataControlDeviceV1, v)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.wlr_control_source_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwlr_data_control_source_v1.Request, body: [u8]) {
+    match r {
+        .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+        .Destroy => w.drop_source(c, id, s)
+    }
+}
+
+fn World.wlr_control_device_request(mut w: World, c: u32, id: u32, r: scoot.zwlr_data_control_device_v1.Request) {
+    match r {
+        .SetSelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)
+        .SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)
+        .Destroy => w.drop_device(c, id)
+    }
+}
+
+fn World.wlr_control_offer_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwlr_data_control_offer_v1.Request, body: [u8]) {
+    match r {
+        .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+        .Destroy => w.drop_offer(c, id, s)
+    }
+}
+
+fn World.ext_control_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.ext_data_control_manager_v1.Request) {
+    match r {
+        .CreateDataSource { id: new } => w.create_source(c, new, .ExtDataControlSourceV1, v)
+        .GetDataDevice { id: new, .. } => w.get_device(c, new, .ExtDataControlDeviceV1, v)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.ext_control_source_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.ext_data_control_source_v1.Request, body: [u8]) {
+    match r {
+        .Offer { mime_type } => w.add_type(c, s, mime_type.of(body))
+        .Destroy => w.drop_source(c, id, s)
+    }
+}
+
+fn World.ext_control_device_request(mut w: World, c: u32, id: u32, r: scoot.ext_data_control_device_v1.Request) {
+    match r {
+        .SetSelection { source } => w.pick(c, id, CLIPBOARD_PICK, source)
+        .SetPrimarySelection { source } => w.pick(c, id, PRIMARY_PICK, source)
+        .Destroy => w.drop_device(c, id)
+    }
+}
+
+fn World.ext_control_offer_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.ext_data_control_offer_v1.Request, body: [u8]) {
+    match r {
+        .Receive { mime_type, fd } => w.receive(c, s, mime_type.of(body), fd)
+        .Destroy => w.drop_offer(c, id, s)
+    }
+}

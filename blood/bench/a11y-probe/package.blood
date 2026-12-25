@@ -2,6 +2,6 @@
 Package {
     name: "a11y_probe"
     entry: "a11y_probe.main"
-    ffi: Ffi { symbols: ["connect", "send", "recv", "poll", "timerfd_create", "timerfd_settime", "inotify_init1", "inotify_add_watch", "ioctl"] }
+    ffi: Ffi { symbols: ["ioctl"] }
     deps: [Dep { name: "scoot_dbus", source: .Path { path: "../../scoot-dbus" }, allow_ffi: true }]
 }

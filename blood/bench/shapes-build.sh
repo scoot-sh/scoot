@@ -3,7 +3,7 @@
 # the file that reads their words, for each workspace named, in turns. Wall and
 # processor seconds, then the medians. Every round has a HOME of its own.
 # usage: shapes-build.sh ROUNDS WORKSPACE...   (copies: a line is added to a file)
-# $FILES names some of the five; $RAW a file that keeps what was measured, so that
+# $DO is "build" or "test" for only that; $FILES names some of the five; $RAW a file that keeps what was measured, so that
 # a busy machine can be asked for in small pieces.
 set -eu
 rounds=$1; shift
@@ -27,10 +27,13 @@ for round in $(seq "$rounds"); do
       export HOME=$work/home BLOOD_DB=$work/home/db
       blood pkg fetch > /dev/null 2>&1
       cp "$w/$file.blood" "$work/kept"; at=$w/$file.blood
+      if [ "${DO:-build}" = build ]; then
       one "$p build-clean $n" blood build --release -o "$work/out" .
       echo "const TIMED: u64 = $round" >> "$at"
       one "$p build-edit $n" blood build --release -o "$work/out" .
       cp "$work/kept" "$at"; at=
+      fi
+      [ "${DO:-test}" = test ] || continue
       rm -rf "$work/home/db" "$work/home/.cache/blood/"[!p]*
       one "$p test-clean $n" blood test . --timeout 30
     done

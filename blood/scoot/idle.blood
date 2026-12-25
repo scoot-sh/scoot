@@ -129,3 +129,18 @@ fn World.release_idle(mut w: World, n: u32) {
     w.idle.held -= n
     if w.idle.held == 0 { w.idle.freed = w.idle.now }
 }
+
+fn World.idle_notifier_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.ext_idle_notifier_v1.Request) {
+    match r {
+        .GetIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, false)
+        .GetInputIdleNotification { id: new, timeout, .. } => w.get_watcher(c, new, v, timeout, true)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.inhibit_manager_request(mut w: World, c: u32, id: u32, r: scoot.zwp_idle_inhibit_manager_v1.Request) {
+    match r {
+        .CreateInhibitor { id: new, surface } => w.inhibit(c, new, surface.slot)
+        .Destroy => w.retire(c, id)
+    }
+}

@@ -43,3 +43,17 @@ pub fn World.content_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp_
         w.retire(c, id)
     }
 }
+
+fn World.veil_manager_request(mut w: World, c: u32, id: u32, r: scoot.wp_alpha_modifier_v1.Request) {
+    match r {
+        .GetSurface { id: new, surface } => w.get_veil(c, id, new, surface.slot)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.content_manager_request(mut w: World, c: u32, id: u32, r: scoot.wp_content_type_manager_v1.Request) {
+    match r {
+        .GetSurfaceContentType { id: new, surface } => w.get_content(c, id, new, surface.slot)
+        .Destroy => w.retire(c, id)
+    }
+}

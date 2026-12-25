@@ -42,7 +42,7 @@ priv struct App {
     job: Option<scootlaunch.start.Job> = .None
 }
 
-pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } {
+pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
     let lines: Vec<str> = []
     let kind = a.command()
     if kind is .Some(.Dmenu) {
@@ -69,7 +69,7 @@ pub fn open(a: scootlaunch.args.Args) -> u8 needs { std.sys.Env, std.sys.Fs, std
     1
 }
 
-priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
+priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootlaunch.toggle.Claim>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { No, scootui.shell.Lost, scootui.fonts.None } {
     let kind = a.command()
     let (config, path, there) = scootlaunch.files.settings(a.value(.Config)) catch { scootlaunch.files.Unread { why } => fail No { why } }
     if a.has(.Config) && !there { fail No { why: "cannot read ${path}: ${scootlaunch.files.told(std.os.ENOENT)}" } }
@@ -84,14 +84,14 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
     let (hint, nothing) = ("Type to search", "No applications")
     let rows = config.rows
     let of: scootlaunch.ui.Of = .Entries
-    let line = scootui.line.Line.plain(if kind is .Some(.Dmenu) { scootlaunch.lines.MAX_LINE } else { scootlaunch.ui.MAX_TYPED })
+    let line = secret.line.Line.plain(if kind is .Some(.Dmenu) { scootlaunch.lines.MAX_LINE } else { scootlaunch.ui.MAX_TYPED })
     match kind {
         .Some(.Dmenu) => {
             for l in lines { entries.push(scootlaunch.entry.Entry { id: "", name: l.clone() }) }
             hint = a.value(.Placeholder) ?? ""
             of = .Lines { only: a.has(.OnlyMatch) }
             if a.has(.PromptOnly) || a.has(.Password) { of = .Nothing { only: a.has(.OnlyMatch) }; rows = 0 }
-            if a.has(.Password) { line = scootui.line.Line.secret().0 }
+            if a.has(.Password) { line = secret.line.Line.secret().0 }
         }
         .Some(.Run) => {
             entries = scootlaunch.others.commands(places.programs)

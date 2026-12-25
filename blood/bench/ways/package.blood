@@ -2,6 +2,6 @@
 Package {
     name: "ways"
     entry: "ways.main"
-    ffi: Ffi { symbols: ["memmove", "sendmsg", "recvmsg", "memfd_create", "timerfd_create", "timerfd_settime", "pwrite", "access", "mmap", "munmap", "memcpy", "send", "poll", "prctl", "bind", "socketpair", "inotify_init1", "inotify_add_watch", "chmod", "posix_spawn*", "execvp", "waitpid", "kill", "getpid", "getppid", "pidfd_open", "pipe2", "setsockopt"] }
+    ffi: Ffi {}
     deps: [Dep { name: "scootkit", source: .Path { path: "../../scootkit" }, allow_ffi: true }, Dep { name: "scootbg", source: .Path { path: "../../scootbg" }, allow_ffi: true }]
 }

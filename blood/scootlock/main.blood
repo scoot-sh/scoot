@@ -13,7 +13,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.En
             std.sys.Stdio.eprintln("scootlock: ${why}")
             return lock.USAGE
         }
-        .Lock(options) => return provide { scootkit.sys.Sys, dbus.sys.Sys, system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
+        .Lock(options) => return provide { scootkit.sys.Sys, dbus.sys.Sys, secret.person.Calls, secret.line.Pages, scootui.keyboard.Xkb } {
             lock.run(options, [beside()])
         }
     }

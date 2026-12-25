@@ -1,34 +1,5 @@
 namespace scootlock.words
 
-test "what PAM says is made fit to show" {
-    let cases: [(str, str); 9] = [
-        ("Hello", "Hello"), ("  a \t b  ", "a b"), ("one\ntwo\nthree", "one\ntwo…"), ("one\n\n  \ntwo", "one\ntwo"),
-        ("a\x1b[31mb", "a [31mb"), ("x\u{202e}y", "x y"), ("\u{200b}", ""), ("", ""), ("\n\nz\n", "z"),
-    ]
-    for (text, want) in cases { if message(std.bytes.of_str(text)) != want { std.r#test.fail_msg("${text}: ${message(std.bytes.of_str(text))}") } }
-    let long = "ab ".repeat(100)
-    let cut = message(std.bytes.of_str(long))
-    assert cut.ends_with("b…") && cut.len() < 125
-    assert message(std.bytes.of_str("a".repeat(120))) == "a".repeat(120)
-    assert message(std.bytes.of_str("a".repeat(121))) == "${"a".repeat(119)}…"
-    assert name(std.bytes.of_str("Ann\nLee")) == "Ann Lee"
-}
-
-test "nothing it is given makes it too long or shows a control character" {
-    verify.property(seed: 41, trials: 5000) { mut t =>
-        let noise: Vec<u8> = []
-        for _ in 0..t.pick(700) { noise.push_byte(if t.pick(3) == 0 { t.pick(256).to_u8() } else { 'a' }) }
-        let out = std.bytes.of_str(message(noise))
-        let (at, n, lines): (u64, u64, u64) = (0, 0, 1)
-        while at < out.len() {
-            let c = scootkit.text.next_char(out, mut at)
-            n += 1
-            if c == 10 { lines += 1 } else if c < 0x20 || c >= 0x7f && c < 0xa0 { return false }
-        }
-        n <= 120 && lines <= 2 && out.len() <= 480
-    }
-}
-
 test "only the last two notes are kept" {
     let n = Notes.new()
     assert n.joined() == ""

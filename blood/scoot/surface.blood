@@ -486,3 +486,37 @@ pub fn World.get_fraction(mut w: World, c: u32, factory: u32, id: u32, s: u32) {
     let (to, scale) = (w.to(c, id), w.clients[c].surfaces[s].told.to_u32())
     scoot.wp_fractional_scale_v1.send_preferred_scale(mut w.clients[c].out, to, scale)
 }
+
+fn World.compositor_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.wl_compositor.Request) {
+    match r {
+        .CreateSurface { id: new } => w.create_surface(c, new, v)
+        .CreateRegion { id: new } => w.create_region(c, new, v)
+        .Release => w.retire(c, id)
+    }
+}
+
+fn World.subcompositor_request(mut w: World, c: u32, id: u32, r: scoot.wl_subcompositor.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .GetSubsurface { id: new, surface, parent } => w.get_subsurface(c, id, new, surface.slot, parent.slot)
+    }
+}
+
+fn World.viewporter_request(mut w: World, c: u32, id: u32, r: scoot.wp_viewporter.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .GetViewport { id: new, surface } => w.get_viewport(c, id, new, surface.slot)
+    }
+}
+
+fn World.fraction_manager_request(mut w: World, c: u32, id: u32, r: scoot.wp_fractional_scale_manager_v1.Request) {
+    match r {
+        .Destroy => w.retire(c, id)
+        .GetFractionalScale { id: new, surface } => w.get_fraction(c, id, new, surface.slot)
+    }
+}
+
+fn World.drop_fraction(mut w: World, c: u32, id: u32, s: u32) {
+    w.retire(c, id)
+    if s != NONE { w.clients[c].surfaces[s].fraction = 0 }
+}

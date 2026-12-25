@@ -6,10 +6,10 @@ priv fn entries(names: [str], more: bool) -> Vec<scootlaunch.entry.Entry> {
     out
 }
 
-priv fn ui(names: [str], of: Of) -> Ui { Ui.new(entries(names, of == .Entries), scootlaunch.history.History.new(), 0, 4, of, scootui.line.Line.plain(MAX_TYPED)) }
+priv fn ui(names: [str], of: Of) -> Ui { Ui.new(entries(names, of == .Entries), scootlaunch.history.History.new(), 0, 4, of, secret.line.Line.plain(MAX_TYPED)) }
 
 priv const NAMES: [str; 9] = ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"]
-priv const KEYS: [(u32, bool); 14] = [(scootui.keysyms.UP, false), (scootui.keysyms.DOWN, false), (scootui.keysyms.PAGE_DOWN, false), (scootui.keysyms.PAGE_UP, false), (scootui.keysyms.HOME, false), (scootui.keysyms.END, false), (scootui.keysyms.TAB, false), (scootui.keysyms.LEFT_TAB, false), ('n', true), ('p', true), ('u', true), (scootui.keysyms.BACKSPACE, false), (scootui.keysyms.LEFT, false), (scootui.keysyms.DELETE, false)]
+priv const KEYS: [(u32, bool); 14] = [(scootkit.keysyms.UP, false), (scootkit.keysyms.DOWN, false), (scootkit.keysyms.PAGE_DOWN, false), (scootkit.keysyms.PAGE_UP, false), (scootkit.keysyms.HOME, false), (scootkit.keysyms.END, false), (scootkit.keysyms.TAB, false), (scootkit.keysyms.LEFT_TAB, false), ('n', true), ('p', true), ('u', true), (scootkit.keysyms.BACKSPACE, false), (scootkit.keysyms.LEFT, false), (scootkit.keysyms.DELETE, false)]
 
 /// Whatever is pressed: what is chosen is in sight and holds what was typed,
 /// nothing is listed twice, and Return takes it.
@@ -28,8 +28,8 @@ test "keys lead to a choice that fits what is typed" {
                 if u.list.at() is .Some(row) && (row < u.list.first || row >= u.list.end()) { return false }
                 if u.line.is_empty() && of != .Entries { for i in 0..u.order.len() { if u.at(i).0 != i { return false } } }
                 let take = if u.list.count > 0 { Did.Take } else if u.line.is_empty() || of != (Of.Lines { only: false }) { Did.Nothing } else { Did.TakeTyped }
-                if u.key(scootui.keysyms.RETURN, false, b"\r") != take || u.key(scootui.keysyms.ESCAPE, false, b"") != .Cancel { return false }
-                if u.key(scootui.keysyms.RETURN, true, b"\r") != (if u.line.is_empty() { Did.Nothing } else { Did.TakeTyped }) { return false }
+                if u.key(scootkit.keysyms.RETURN, false, b"\r") != take || u.key(scootkit.keysyms.ESCAPE, false, b"") != .Cancel { return false }
+                if u.key(scootkit.keysyms.RETURN, true, b"\r") != (if u.line.is_empty() { Did.Nothing } else { Did.TakeTyped }) { return false }
             }
             true
         }
@@ -60,7 +60,7 @@ test "the rows in sight have their marks after scrolling" {
     let u = ui(names, .Lines { only: false })
     let _ = u.key('i', false, b"i")
     let out: Vec<(u64, u64)> = []
-    for _ in 0..12 { let _ = u.key(scootui.keysyms.DOWN, false, b"") }
+    for _ in 0..12 { let _ = u.key(scootkit.keysyms.DOWN, false, b"") }
     u.marks(u.list.chosen, mut out)
     assert out.len() == 1 && u.list.first > 0
     u.roll(5)
@@ -72,8 +72,8 @@ test "the rows in sight have their marks after scrolling" {
 test "with no list what is typed is the answer" {
     for only in [false, true] {
         let u = ui([], .Nothing { only })
-        assert u.key(scootui.keysyms.RETURN, false, b"\r") == .Nothing
+        assert u.key(scootkit.keysyms.RETURN, false, b"\r") == .Nothing
         let _ = u.key('a', false, b"a")
-        assert u.key(scootui.keysyms.RETURN, false, b"\r") == (if only { Did.Nothing } else { Did.TakeTyped })
+        assert u.key(scootkit.keysyms.RETURN, false, b"\r") == (if only { Did.Nothing } else { Did.TakeTyped })
     }
 }

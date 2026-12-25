@@ -23,15 +23,6 @@ pub struct Phase {
     pub next: i64
 }
 
-/// Reads HH:MM into minutes.
-pub fn minutes(text: [u8]) -> Option<i64> {
-    if text.len() != 5 || text[2] != ':' { return .None }
-    for i in 0..text.len() { if i != 2 && (text[i] < '0' || text[i] > '9') { return .None } }
-    let hour = (text[0] - '0').to_i64() * 10 + (text[1] - '0').to_i64()
-    let minute = (text[3] - '0').to_i64() * 10 + (text[4] - '0').to_i64()
-    if hour < 24 && minute < 60 { .Some(hour * 60 + minute) } else { .None }
-}
-
 /// Writes minutes as HH:MM.
 pub fn push_minutes(mut out: Vec<u8>, m: i64) {
     for (n, after) in [(m / 60, true), (m % 60, false)] {

@@ -79,11 +79,11 @@ pub fn parse(args: [str]) -> Order {
         } else if name == "--output" {
             let .Some(output) = value else { return .Wrong("--output needs an output name") }
             if output == "" { return .Wrong("--output needs an output name") }
-            if !is_name(output) { return .Wrong("--output `${escaped(output)}` is not an output name") }
+            if !is_name(output) { return .Wrong("--output `${scootkit.words.escaped(output)}` is not an output name") }
             outputs += 1
             if outputs > 1 { return .Wrong("--output given twice") }
             o.output = output.clone()
-        } else { return .Wrong("unknown argument `${escaped(arg)}` (try --help)") }
+        } else { return .Wrong("unknown argument `${scootkit.words.escaped(arg)}` (try --help)") }
     }
     .Lock(o)
 }
@@ -101,7 +101,7 @@ priv fn split(arg: str) -> (str, Option<str>) {
 priv fn descriptor(value: str) -> i32 fails { Bad } {
     let digits = !value.is_empty()
     for c in std.bytes.of_str(value) { if c < '0' || c > '9' { digits = false } }
-    if !digits { fail Bad { why: "--ready-fd needs a descriptor number, not `${escaped(value)}`" } }
+    if !digits { fail Bad { why: "--ready-fd needs a descriptor number, not `${scootkit.words.escaped(value)}`" } }
     let n = std.num.parse_i64(value) ?? 0xffff_ffff
     if n > 0x7fff_ffff { fail Bad { why: "--ready-fd ${value} is out of range" } }
     if n < 3 { fail Bad { why: "--ready-fd must be 3 or more (0 to 2 are stdin, stdout and stderr), not ${n}" } }
@@ -119,24 +119,4 @@ priv fn is_name(name: str) -> bool {
         n += 1
     }
     n <= scootlock.covers.MAX_NAME
-}
-
-/// `text` with what a terminal would act on spelled out.
-pub fn escaped(text: str) -> str {
-    let bytes = std.bytes.of_str(text)
-    let out: Vec<u8> = []
-    let at: u64 = 0
-    while at < bytes.len() {
-        let c = scootkit.text.next_char(bytes, mut at)
-        if c == 10 { out.push_str("\\n") } else if c == 13 { out.push_str("\\r") } else if c == 9 { out.push_str("\\t") } else if c == 0 { out.push_str("\\0") }
-        else if c == '"' || c == '\'' || c == '\\' { out.push_byte('\\'); out.push_byte(c.to_u8()) }
-        else if c < 0x20 || c >= 0x7f && c < 0xa0 { out.push_str("\\u{"); hex(mut out, c); out.push_byte(125) }
-        else { scootkit.text.push_char(mut out, c) }
-    }
-    out.to_str() ?? ""
-}
-
-priv fn hex(mut out: Vec<u8>, x: u32) {
-    if x >= 16 { hex(mut out, x / 16) }
-    out.push_byte((if x % 16 < 10 { 48 + x % 16 } else { 87 + x % 16 }).to_u8())
 }

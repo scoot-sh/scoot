@@ -52,3 +52,10 @@ fn World.fail_switches(mut w: World, id: u64) {
         }
     }
 }
+
+fn World.power_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwlr_output_power_manager_v1.Request) {
+    match r {
+        .GetOutputPower { id: new, output } => w.get_switch(c, new, v, output.slot.to_u64())
+        .Destroy => w.retire(c, id)
+    }
+}

@@ -299,13 +299,7 @@ pub struct World {
     pub strokes: u64 = 0
     /// What was copied last, and what was selected last.
     pub picks: [Pick; 2] = [Pick {}; 2]
-    /// Activation tokens that are good, and what makes them hard to guess.
-    pub tokens: Vec<Token> = []
-    pub last_token: u64 = 0
-    pub seal: std.crypto.SipKey = std.crypto.SipKey.from_bytes([0; 16])
-    /// The last keys and buttons, whoever's.
-    pub keyed: [Stroke; 16] = [Stroke {}; 16]
-    pub keyed_next: u64 = 0
+    pub tokens: scoot.tokens.Tokens = scoot.tokens.Tokens.sealed(std.crypto.SipKey.from_bytes([0; 16]))
     pub flash: Flash = Flash {}
     pub ramps: Vec<Ramp> = []
     /// Outputs whose colors are nobody's any more.

@@ -183,6 +183,12 @@ pub fn World.dmabuf_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_
     }
 }
 
+/// Feedback object `id` is told nothing more.
+fn World.drop_feedback(mut w: World, c: u32, id: u32) {
+    w.clients[c].asks.retain { x => x.0 != id }
+    w.retire(c, id)
+}
+
 pub fn World.params_request(mut w: World, c: u32, id: u32, p: u32, r: scoot.zwp_linux_buffer_params_v1.Request) {
     match r {
         .Destroy => {
