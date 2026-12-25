@@ -74,12 +74,16 @@ priv fn Street.step(mut w: Street, act: Turnout) {
             let _ = w.f.reached(.Said("{\"type\":\"error\",\"message\":\"module notifications is not placed\"}"), w.at)
         }
         .Refuse | .Absent | .Lose => {
-            // A bar that went away forgets.
+            // A bar that went away forgets. If another is there, the daemon sees it,
+            // and nobody will say so again.
+            let another = w.replaced && act == .Lose
+            if another { w.f.appeared() }
             w.call = ""
             w.shown = Count {}
             w.marked = .None
             // Whether it asked a question or not, it knows of no bell now.
             let _ = w.f.reached(match act { .Refuse => .Refused, .Absent => .Absent("no"), _ => .Lost("gone") }, w.at)
+            if another && !(w.f.wire is .Idle) { w.broke = "the bar that is there waits for its turn" }
         }
         .Time => {
             let .Some(due) = w.f.due() else { return }
@@ -153,7 +157,7 @@ impl verify.Model<Street, Turnout> for Road {
 impl verify.Named<Turnout> for Road { fn action_name(_m: Road, a: Turnout) -> str { "${a}" } }
 
 test "whatever the bar does, once it is well the bell shows what is true" {
-    assert prove.walked(prove.walk<Road, Street, Turnout>(Road { depth: 6 })) == "5848 states"
+    assert prove.walked(prove.walk<Road, Street, Turnout>(Road { depth: 6 })) == "6273 states"
 }
 
 test "a bar that stays away is tried a few times, then left alone" {
@@ -164,6 +168,20 @@ test "a bar that stays away is tried a few times, then left alone" {
     let calls = w.calls
     for _ in 0..40 { w.step(if w.call != "" { .Refuse } else { .Time }) }
     assert w.calls - calls == 9 && w.f.due() is .None && w.f.watches()
+}
+
+test "a bar in the place of another has tries of its own" {
+    let w = Street {}
+    w.settle()
+    w.step(.News)
+    for _ in 0..40 { w.step(if w.call != "" { .Lose } else { .Time }) }
+    assert w.f.wire is .Waiting
+    w.step(.Appear)
+    w.step(.Replace)
+    w.step(.Lose)
+    assert w.call != ""
+    w.step(.Lose)
+    assert w.f.due() is .Some(_)
 }
 
 /// The first line of a call that tells of `c`.
