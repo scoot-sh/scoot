@@ -48,7 +48,7 @@ A server that dies is started again by the next program; after three early death
 - **Under the lock** no X window is drawn, and no key or button reached one (0, as in Rust).
 - **No memory** for a pointer over an X window, a turn with nothing new, or moving
   windows and menus (`@budget`).
-- **Planted bugs**: 50 (`xwayland-bugs.txt`, `xwm-bugs.txt`, with `compositor-plant.sh`).
+- **Planted bugs**: 50 (`bench/plants xwayland xwm`).
   **At first 21 went unnoticed.** New tests notice 16; the other five were checks that could not
   matter, and are gone from the code, with new bugs in their place. Now each of the 50 is
   noticed. All 327 tests of `scoot` and 46 of `scoot-xwm` pass.

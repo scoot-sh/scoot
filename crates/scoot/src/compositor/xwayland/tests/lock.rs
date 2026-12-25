@@ -8,7 +8,7 @@ use smithay::backend::input::KeyState;
 use smithay::input::keyboard::Keycode;
 use x11rb::protocol::Event as XEvent;
 
-use super::live::{BLUE, BLUE_BGRA, RED, RED_BGRA, live};
+use super::live::{BLUE, BLUE_BGRA, RED, RED_BGRA, live, override_redirect_drawn};
 use super::peer::{Ack, Step};
 use super::x11::{Props, eventually};
 use crate::compositor::keyboard_focus::KeyboardFocus;
@@ -27,11 +27,7 @@ fn the_lock_blanks_x_windows_and_refuses_them_input() {
     menu.override_redirect = true;
     let menu = live.x.map(&menu);
     eventually(&mut live.fixture, "the menu drawn", |fixture| {
-        fixture
-            .state
-            .x11_unmanaged
-            .iter()
-            .any(|known| known.window_id() == menu && known.wl_surface().is_some())
+        override_redirect_drawn(&fixture.state, menu)
     });
     let rect = live.placement(id).rect;
     let window_point = (rect.x + rect.w - 10, rect.y + rect.h - 10);
@@ -124,11 +120,7 @@ fn an_override_redirect_window_mapped_during_the_lock_is_neither_drawn_nor_hit()
     props.override_redirect = true;
     let overlay = live.x.map(&props);
     eventually(&mut live.fixture, "the overlay mapped", |fixture| {
-        fixture
-            .state
-            .x11_unmanaged
-            .iter()
-            .any(|known| known.window_id() == overlay && known.wl_surface().is_some())
+        override_redirect_drawn(&fixture.state, overlay)
     });
     live.drain();
     let pixels = live.fixture.render();

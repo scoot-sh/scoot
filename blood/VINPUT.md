@@ -29,7 +29,7 @@ as in Rust. All of it ran headless; a real keyboard or mouse beside a virtual on
   slowest keeps everybody waiting for 45 ms (12,000 kinds of keys), and 300 damaged ones 2 ms at most.
 - **No memory** is taken to move the pointer, press a key or turn the wheel from afar
   (`@budget(max_heap_allocs: 0)`), and no descriptor stays open.
-- **375 tests** in `scoot/`, 25 of them new. **32 planted bugs** (`far-bugs.txt`): 25 were noticed
+- **375 tests** in `scoot/`, 25 of them new. **32 planted bugs** (`bench/planted/far.txt`): 25 were noticed
   at first. Six gaps got tests, one turned out to be needless code, which is gone; another bug took its
   place in the list. All 32 are
   noticed. That was before X11 and the table of settings were merged; they were not planted again.

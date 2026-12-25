@@ -125,7 +125,12 @@ pub fn Held.leave(mut h: Held, what: Leave) needs { std.os.Libc } {
     match what {
         .Unlink => if h.listener >= 0 { std.os.unlink_quiet(h.path) }
         .Close => h.listener = gone(h.listener)
-        .Unlock => h.lock = gone(h.lock)
+        .Unlock => {
+            // A program that is just starting may still have a copy: closing ours
+            // would not free it. LOCK_UN.
+            if h.lock >= 0 { let _ = std.os.Libc.flock(h.lock, 8) ?? 0 }
+            h.lock = gone(h.lock)
+        }
     }
 }
 

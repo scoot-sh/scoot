@@ -1,0 +1,48 @@
+/// Notifications come in groups, and every card that comes moves those before it.
+/// The buffers of one motion are kept a moment for the next: the kernel takes
+/// longer to hand out and wipe fresh pages than the card takes to paint.
+namespace scootnotify
+
+/// How long after the last motion they are kept.
+priv const AIRING: u64 = 1_000_000_000
+/// More than this is given back at once.
+priv const MOST_SPARE: u64 = 1 << 18
+
+pub struct Spares {
+    priv kept: Vec<scootui.draw.layer.Layer> = []
+    /// 0 until somebody says what time it is.
+    pub until: Option<u64> = .None
+}
+
+/// An empty layer, in a buffer that is there if one is large enough.
+pub fn Spares.take(mut s: Spares, width: i64, height: i64) -> scootui.draw.layer.Layer {
+    let need = (std.num.max(width, 0) * std.num.max(height, 0) * 4).to_u64()
+    let .Some(i) = s.kept.find_index({ l => l.pixels.len() >= need }) else { return scootui.draw.layer.blank(width, height) }
+    let .Some(old) = s.kept.try_remove(i) else { return scootui.draw.layer.blank(width, height) }
+    old.pixels.clear()
+    old.pixels.resize_u8(need, 0)
+    old.width = width
+    old.height = height
+    old
+}
+
+pub fn Spares.put(mut s: Spares, move l: scootui.draw.layer.Layer) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
+    let all = l.pixels.len()
+    if all == 0 { return }
+    for k in s.kept { all += k.pixels.len() }
+    if all > MOST_SPARE { return scootui.draw.release.layer(move l) }
+    s.kept.push(move l)
+    s.until = .Some(0)
+}
+
+/// Gives back what nobody came for.
+pub fn Spares.air(mut s: Spares, now: u64) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
+    let .Some(until) = s.until else { return }
+    if until == 0 { s.until = .Some(now + AIRING) } else if now >= until { s.empty() }
+}
+
+pub fn Spares.empty(mut s: Spares) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
+    s.until = .None
+    let old = std.mem.take(mut s.kept)
+    for l in move old { scootui.draw.release.layer(move l) }
+}

@@ -58,7 +58,7 @@ priv fn picture_at(path: str) -> (Vec<u8>, str) needs { std.sys.Fs } fails { sco
     let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, MOST_IMAGE)?) } catch { std.sys.IoError { kind, .. } => {
         if !is_there(path) { fail no("cannot open ${path}: ${kind.message()}") }
         if !is_file(path) { fail no("${path} is not a regular file") }
-        let long = try { std.sys.Fs.stat(path)?.len > MOST_IMAGE } catch { std.sys.IoError { .. } => false }
+        let long = try { stat_of(path)?.len > MOST_IMAGE } catch { std.sys.IoError { .. } => false }
         fail no(if long { "${path} is over the ${MOST_IMAGE} byte cap for a wallpaper: pick a smaller file" } else { "cannot open ${path}: ${kind.message()}" })
     } }
     let ending = match image_kind(bytes) {

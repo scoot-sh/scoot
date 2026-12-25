@@ -1,0 +1,182 @@
+# The login screen; the scenes compare it with Rust's.
+program: scoot-greet
+by: [ -n "$RUST" ] || exit 75; [ "$SCENE" != session ] || bash bench/greet-session.sh $PROGRAM $RUST/scootgreet
+by: [ "$SCENE" = session ] || ! bash bench/greet-parity.sh $RUST/scootgreet $PROGRAM $SCENE | grep "blood DIFFERENT"
+
+<<<< scoot-greet/vigil.blood
+if v.phase == .Closing || bytes.len() == 0 { return }
+====
+if bytes.len() == 0 { return }
+>>>>
+
+<<<< scoot-greet/vigil.blood
+if now < v.until { return .None }
+====
+if now <= v.until { return .None }
+>>>>
+
+<<<< scoot-greet/vigil.blood
+fn Vigil.gone(v: Vigil, status: i32) -> End { if v.phase == .Closing
+====
+fn Vigil.gone(v: Vigil, status: i32) -> End { if status == 0
+>>>>
+
+<<<< scoot-greet/journal.blood
+if lines == DIARY_LINES { return at }
+====
+if lines > DIARY_LINES { return at }
+>>>>
+
+<<<< scoot-greet/journal.blood @session
+| NOFOLLOW |
+====
+|
+>>>>
+
+<<<< scoot-greet/journal.blood @session
+"%Y-%m-%dT%H:%M:%SZ"
+====
+"%Y-%m-%d %H:%M:%SZ"
+>>>>
+
+<<<< scoot-greet/supervise.blood @session
+            // What cage left running, while its number is still its own.
+            cage.end()
+
+====
+>>>>
+
+<<<< scoot-greet/supervise.blood @session
+if open { open = v.hear(signs) }
+====
+if open { let _ = v.hear(signs) }
+>>>>
+
+<<<< scoot-greet/supervise.blood @session
+prctl(1, 15, 0, 0, 0) ?? 0
+====
+prctl(1, 0, 0, 0, 0) ?? 0
+>>>>
+
+<<<< scoot-greet/supervise.blood @session
+let _ = cancel_over(path)
+    }
+    w.tell
+====
+}
+    w.tell
+>>>>
+
+<<<< scootkit/proc.blood
+if files.len() > 1 { let _ = scootkit.sys.Sys.actions_dup(mut actions, files[1], 2) }
+====
+>>>>
+
+<<<< scoot-greet/corner.blood
+ || chip_at.y < 0)
+====
+)
+>>>>
+
+<<<< scoot-greet/corner.blood
+c.names = false }
+    c.shown
+====
+c.names = true }
+    c.shown
+>>>>
+
+<<<< scoot-greet/powers.blood
+if token >= 6 || !m.waits[token] { return .Nothing }
+====
+if token >= 6 { return .Nothing }
+>>>>
+
+<<<< scoot-greet/powers.blood
+for i: u64 in 0..3 { if !m.waits[i] { calls[i] = true
+====
+for i: u64 in 0..3 { if true { calls[i] = true
+>>>>
+
+<<<< scoot-greet/powers.blood @logind
+if deed { p.link[0].conn.out.bool(false) }
+====
+if deed { p.link[0].conn.out.bool(true) }
+>>>>
+
+<<<< scoot-greet/names.blood
+owner.insert(look_of(OTHER), NOBODY)
+====
+>>>>
+
+<<<< scoot-greet/names.blood
+    out.lower()
+
+====
+    out
+
+>>>>
+
+<<<< scoot-greet/controls.blood
+if now < since + GUARD {
+====
+if now + 1000 < since + GUARD {
+>>>>
+
+<<<< scoot-greet/controls.blood
+sure: false, since: now, heard: now
+====
+sure: true, since: now, heard: now
+>>>>
+
+<<<< scoot-greet/controls.blood
+if pressed != spot { return .Nothing }
+====
+if pressed is .None { return .Nothing }
+>>>>
+
+<<<< scoot-greet/hears.blood @heard
+let (field, other) = if hidden { (SECRET, PLAIN) } else
+====
+let (field, other) = if !hidden { (SECRET, PLAIN) } else
+>>>>
+
+<<<< scoot-greet/greeter.blood @heard
+    // Each key goes by what it was typed into.
+    g.hand_on(g.flow.field() == .Hidden)
+====
+    g.hand_on(false)
+>>>>
+
+<<<< scoot-greet/greeter.blood @memory
+                answer.wipe()
+                if why == "" { g.flow.sent() }
+====
+                if why == "" { g.flow.sent() }
+>>>>
+
+<<<< scoot-greet/reader.blood @reads
+const NOT_ITS: [str; 3] = ["GREETD_SOCK", "SCOOTGREET_ALIVE_FD", "SCOOTGREET_TEST_HANG"]
+====
+const NOT_ITS: [str; 2] = ["SCOOTGREET_ALIVE_FD", "SCOOTGREET_TEST_HANG"]
+>>>>
+
+<<<< scootlock/reader.blood
+if heard && !ours { return .Decline }
+====
+if heard { return .Decline }
+>>>>
+
+<<<< scootlock/reader.blood
+r.phase = .Goes { kill_at: .None, again }
+====
+r.phase = .Goes { kill_at: .Some(at), again }
+>>>>
+
+<<<< scoot-greet/memory.blood
+let login = words[1].clone()
+        m.habits.retain({ h => h.login != login })
+====
+let login = words[1].clone()
+>>>>
+

@@ -1,0 +1,276 @@
+# The seat, the card and the input devices of --tty. The scenes are played on the
+# stand-ins of standin/, whose .so STANDIN_SO names.
+program: scoot
+by: [ -n "$STANDIN_SO" ] || exit 75; STORMS=2 QUIET=1 FIRST_BAD=1 timeout 400 $PYTHON bench/seat.py $PROGRAM
+
+<<<< scoot/drm.blood
+[s.controller, d.frame, 1, 0, number, s.connector]
+====
+[s.controller, d.frame, 0, 0, number, s.connector]
+>>>>
+
+<<<< scoot/drm.blood
+[a.0, a.1, 1, s.controller, d.frame, 0, 0, 0, 1]
+====
+[a.0, a.1, 1, s.controller, d.frame, 0, 0, 0, 0]
+>>>>
+
+<<<< scoot/drm.blood
+if d.handle != 0 {
+====
+if d.handle == 0xffff_ffff {
+>>>>
+
+<<<< scoot/drm.blood
+y * d.pitch.to_u64() + left)
+====
+y * width.to_u64() * 4 + left)
+>>>>
+
+<<<< scoot/drm.blood
+if c.page.u32(60) != 1 || n == 0
+====
+if n == 0
+>>>>
+
+<<<< scoot/tty.blood
+                    t.heads[i].monitor.sleep()
+                    t.heads[i].reckon()
+====
+                    t.heads[i].reckon()
+>>>>
+
+<<<< scoot/tty.blood
+// Whatever was plugged meanwhile, nobody told.
+                    t.look()
+====
+>>>>
+
+<<<< scoot/tty.blood
+                h.go_dark(mut t.card)
+====
+>>>>
+
+<<<< scoot/tty.blood
+    t.refused.push((connector, t.heads[i].way.mode.clone()))
+====
+>>>>
+
+<<<< scoot/tty.blood
+        if t.astray is .None && t.tries < TRIES { t.astray = .Some(now + ASTRAY_NS)
+====
+        if t.astray is .None && t.tries < TRIES { t.astray = .None
+>>>>
+
+<<<< scoot/tty.blood
+    if code == ENODEV { t.give_up(); return gave }
+====
+>>>>
+
+<<<< scoot/head.blood
+if heads[i].way.connector != l.connector || !heads[i].monitor.landed(l.number)
+====
+if !heads[i].monitor.landed(l.number)
+>>>>
+
+<<<< scoot/tty.blood
+if t.uevents >= 0 { scoot.sys.close(t.uevents) }
+    t.seat.close()
+====
+if t.uevents >= 0 { scoot.sys.close(t.uevents) }
+>>>>
+
+<<<< scoot/head.blood
+        h.go_dark(mut card)
+        h.size
+====
+        h.size
+>>>>
+
+<<<< scoot/head.blood
+    for d in h.buffers { h.old.push(d) }
+====
+>>>>
+
+<<<< scoot/head.blood
+if std.mem.replace(mut h.dark, false) {
+====
+if false {
+>>>>
+
+<<<< scoot/head.blood
+if h.on { h.monitor.wake(); return }
+====
+if h.on || h.dark { h.monitor.wake(); return }
+>>>>
+
+<<<< scoot/connectors.blood
+if reaches[k] & bit == 0 || tried & bit != 0 || (owner
+====
+if reaches[k] & bit == 0 || (owner
+>>>>
+
+<<<< scoot/connectors.blood
+} else if any || !first { .Remove }
+====
+} else if !first { .Remove }
+>>>>
+
+<<<< scoot/seatd.blood
+        let _ = Libs.number_of(load(data + CLOSE_DEVICE), load(data + SEAT), (load(at) >> 32).to_u32().to_i32())
+====
+>>>>
+
+<<<< scoot/seatd.blood
+if ours == s.awake && (ours || taken == s.agreed) { return .None }
+====
+if ours == s.awake { return .None }
+>>>>
+
+<<<< scoot/seatd.blood
+if s.awake { let _ = Libs.number(s.calls.resume, s.input) }
+====
+if s.awake { let _ = Libs.number(s.calls.in_dispatch, s.input) }
+>>>>
+
+<<<< scoot/seatd.blood
+Libs.real_of(s.calls.ay, p, desk.height().to_u32())
+====
+Libs.real_of(s.calls.ay, p, desk.width().to_u32())
+>>>>
+
+<<<< scoot/devices.blood
+            let _ = Libs.number_of(s.more.lights, d, s.lit)
+====
+>>>>
+
+<<<< scoot/devices.blood
+.End { cancelled: Libs.number(s.more.cancelled, g) != 0 }
+====
+.End { cancelled: false }
+>>>>
+
+<<<< scoot/devices.blood
+.Tip { down: Libs.number(s.more.tip, p) == 1 }
+====
+.Tip { down: Libs.number(s.more.tip, p) == 0 }
+>>>>
+
+<<<< scoot/gesture.blood
+s.by = stretch(s.from + s.x, s.low, s.high, s.give)
+====
+s.by = s.from + s.x
+>>>>
+
+<<<< scoot/tablet.blood
+        lift(mut w, p, w.idle_ms())
+        w.pens[p].tablet = 0
+====
+        w.pens[p].tablet = 0
+>>>>
+
+<<<< scoot/tablet.blood
+w.pens[p].tablet = 0
+            w.pens[p].tip = false
+====
+w.pens[p].tablet = 0
+>>>>
+
+<<<< scoot/stage.blood
+t.heads[i].veiled = s.world.is_covered(); 
+====
+>>>>
+
+<<<< scoot/stage.blood
+        }
+    }
+    if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
+====
+        }
+    }
+    if s.world.guard.is_shut() { s.world.guard.shown() }
+>>>>
+
+<<<< scoot/stage.blood
+if t.heads[i].output != 0 { s.world.resize_output(t.heads[i].output, width, height) }
+====
+if i == 0 { s.world.resize_output(t.heads[i].output, width, height) }
+>>>>
+
+<<<< scoot/motion.blood
+from: p.by - by, clock
+====
+from: p.by, clock
+>>>>
+
+<<<< scoot/motion.blood
+x.from.0 += by; x.to.0 += by
+====
+x.to.0 += by
+>>>>
+
+<<<< scoot/travel.blood
+if w.motion.settling() != settling { restack(mut w) }
+====
+if w.motion.settling() > settling { restack(mut w) }
+>>>>
+
+<<<< scoot/scene.blood
+if !r.stays { off.0 += w.motion.pulled(id) }
+====
+off.0 += w.motion.pulled(id)
+>>>>
+
+<<<< scoot/stage.blood
+ || s.world.animates_on(t.heads[i].output)
+====
+>>>>
+
+<<<< scoot/stage.blood
+if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }
+====
+now
+>>>>
+
+<<<< scoot/stack.blood
+if w.shown_on(spot) == output { return true }
+====
+return true
+>>>>
+
+<<<< scoot/touchpad.blood
+let by = s.world.motion.pulled(output)
+====
+let by: i64 = 0
+>>>>
+
+<<<< scoot/head.blood
+if c.how is .Light && !h.table.is_empty()
+====
+if c.how is .Light && h.table.is_empty()
+>>>>
+
+<<<< scoot/gamma.blood
+if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x) && x.output != 0
+====
+if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x)
+>>>>
+
+<<<< scoot/drm.blood
+for k in 0u64..3 { let at = c.page.at + LISTS + k * size;
+====
+for k in 0u64..3 { let at = c.page.at + LISTS;
+>>>>
+
+<<<< scoot/glass.blood
+w.outputs[o].width, mut p.frame)
+====
+w.outputs[0].width, mut p.frame)
+>>>>
+
+<<<< scoot/glass.blood
+    if g.size == (width, height) { return "" }
+====
+    if g.size.0 >= width || g.size.1 >= height { return "" }
+>>>>
+

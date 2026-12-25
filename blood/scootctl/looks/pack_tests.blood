@@ -1,0 +1,120 @@
+/// Targets that somebody else made: what of a folder is taken for one, what is
+/// refused, and that all of them get there or none.
+namespace looks
+
+priv fn put_deep(path: str, text: str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/") ?? ()
+    put_text(path, text)
+}
+
+priv fn put_target(folder: str, name: str, output: str) needs { std.sys.Fs } {
+    put_deep("${folder}/${name}/target.toml", "name = \"${name}\"\noutput = \"${output}\"\ntemplate = \"t\"\n")
+    put_deep("${folder}/${name}/t", "x\n")
+}
+
+/// The names of what is in it, or why it is refused.
+priv fn offered_in(folder: str) -> str needs { std.sys.Fs } {
+    try {
+        let names: Vec<str> = []
+        for t in read_pack(folder, "/h", [])? { names.push("${t.def.name}>${t.def.output}:${t.template.trim()}") }
+        std.text.join(names, " ")
+    } catch { scootctl.Failed { why } => why }
+}
+
+test "a pack is one target or a folder of them, and nothing else" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/h")?
+        put_target("/p", "b", "b.conf")
+        put_target("/p", "a", "a.conf")
+        put_deep("/p/README.md", "words")
+        put_deep("/p/LICENSE", "words")
+        assert offered_in("/p") == "a>a.conf:x b>b.conf:x" && offered_in("/p/a") == "a>a.conf:x"
+        put_deep("/p/run.sh", "x")
+        assert offered_in("/p") == "refused: /p/run.sh is not a target directory (a pack holds target directories, and optionally README or LICENSE files)"
+        std.sys.Fs.make_dir_all("/e")?
+        assert offered_in("/e") == "refused: /e holds no targets (a target directory has a target.toml)"
+        assert offered_in("/p/run.sh") == "refused: /p/run.sh is not a plain directory (a symlink or a file)"
+        std.sys.Fs.symlink("/p/a", "/l")?
+        assert offered_in("/l") == "refused: /l is not a plain directory (a symlink or a file)"
+        assert offered_in("/none").starts_with("cannot stat /none: ")
+        put_deep("/look/look.toml", "")
+        assert offered_in("/look") == "refused: /look is a look, not a target pack: use `scoot look install` for looks"
+    }
+}
+
+test "a target of a pack brings its two files and stays in its place" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/h")?
+        put_target("/p", "a", "a.conf")
+        put_deep("/p/a/more", "")
+        assert offered_in("/p") == "target `a`: unexpected file `more` (a target is target.toml plus its template)"
+        put_deep("/q/a/target.toml", "name = \"a\"\noutput = \"o\"\ntemplate = \"../t\"\n")
+        assert offered_in("/q").starts_with("target `a`: ") && offered_in("/q").contains("template")
+        // The way to where it would write leads through no link.
+        std.sys.Fs.make_dir_all("/h/out")?
+        std.sys.Fs.symlink("/etc", "/h/out/sub")?
+        put_target("/r", "a", "out/sub/x")
+        assert offered_in("/r") == "target `a`: invalid output `out/sub/x`: /h/out/sub is a symlink: refusing to render through it"
+        put_target("/s", "a", "same")
+        put_target("/s", "b", "SAME")
+        assert offered_in("/s") == "refused: target `b` writes the same output as another target in the pack: `SAME` against `same` (target `a`)"
+        put_target("/s", "b", "same/x")
+        assert offered_in("/s").contains("a file where another target needs a directory")
+        for i in 0..MOST_TARGETS + 1 { put_target("/m", "t${i}", "o${i}") }
+        assert offered_in("/m") == "refused: the pack carries more than 32 targets"
+        std.sys.Fs.remove_tree("/m/t0")?
+        assert !offered_in("/m").starts_with("refused")
+    }
+}
+
+test "a pack may be as large as it may be, and no byte more" {
+    let room: u64 = 5
+    spend(mut room, 2, "a")?
+    spend(mut room, 3, "a")?
+    assert room == 0
+    let why = try { spend(mut room, 1, "a")?; "" } catch { scootctl.Failed { why } => why }
+    assert why == "refused: the pack is larger than 4194304 bytes (at target `a`)"
+    // The manifest counts, and so does the template.
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        put_target("/p", "a", "a.conf")
+        room = 1000
+        let t = read_offered("/p/a", "a", "/h", [], mut room)?
+        assert room == 1000 - t.manifest.len() - 2
+    }
+}
+
+test "targets are added all or not at all, and replace none" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.SystemProcess } {
+        std.sys.Fs.make_dir_all("/h")?
+        put_target("/p", "a", "a.conf")
+        put_target("/p", "b", "b.conf")
+        let root = "/h/scoot/look-targets"
+        put_targets(read_pack("/p", "/h", [])?, "/h")?
+        assert text_of("${root}/a/t") == "x\n" && text_of("${root}/b/target.toml") == text_of("/p/b/target.toml")
+        // Of the place where they were put together nothing is left.
+        assert std.sys.Fs.list("/h/scoot")?.len() == 1
+        for (name, output, why) in [("a", "c.conf", "refused: a target named `a` already exists in ${root}: remove it first, nothing was added"), ("c", "B.conf", "refused: target `c` writes the same output as another target already there: `B.conf` against `b.conf` (target `b`): nothing was added")] {
+            put_target("/q${name}", "0", "zero.conf")
+            put_target("/q${name}", name, output)
+            let said = try { put_targets(read_pack("/q${name}", "/h", [])?, "/h")?; "" } catch { scootctl.Failed { why } => why }
+            assert said == why && !is_there("${root}/0") && !is_there("${root}/c") && std.sys.Fs.list("/h/scoot")?.len() == 1
+        }
+    }
+}
+
+test "the review for a program says all that the one for a person says" {
+    let t = Offered { def: scoot_look.Target { name: "t", output: "t.conf", template: "x", reload: ["r"], wait: 7 }, manifest: [], template: "a\n" }
+    let calm = Offered { def: scoot_look.Target { name: "u", output: "u.conf", template: "y" }, manifest: [], template: "" }
+    assert pack_json([t, calm], false, ["n"]) == "{\"added\":false,\"notes\":[\"n\"],\"targets\":[{\"name\":\"t\",\"output\":\"t.conf\",\"reload\":{\"argv\":[\"r\"],\"timeout_secs\":7},\"template\":\"a\\n\",\"template_file\":\"x\"},{\"name\":\"u\",\"output\":\"u.conf\",\"reload\":null,\"template\":\"\",\"template_file\":\"y\"}]}"
+    // Letters of any script are shown, and signs that cannot be mistaken.
+    for c in [0xe4u32, 0x3b1, 0x4e2d, 0xa1, 0xbf, 0xd7, 0xf7, 0x2010, 0x2027, 0x205e, 0x20ac, 0x2190, 0x23ff, 0x2500, 0x27bf, 0x3001, 0x303f] {
+        let s = ""
+        s.push_scalar(std.text.Char(c))
+        assert spelled(s) == s
+    }
+    for c in [0x2028u32, 0x202f, 0x205f, 0x3000, 0x1160, 0xffa0, 0xa0] {
+        let s = ""
+        s.push_scalar(std.text.Char(c))
+        assert spelled(s) == escaped(c)
+    }
+}

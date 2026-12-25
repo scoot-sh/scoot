@@ -103,6 +103,10 @@ test "a copy out of X may come in parts" {
     t.run()
     let r = request_to(mut t, OWNER) ?? []
     assert r.len() == 6
+    // Passed on before there is any: nothing comes of that.
+    t.w.passed(id)
+    t.run()
+    assert t.w.picks.incoming.len() == 1
     t.put_words(r[2], r[5], t.atom("INCR"), [100])
     answer(mut t, r, r[5])
     let (got, all): (Vec<u8>, Vec<u8>) = ([], [])
@@ -254,6 +258,21 @@ test "a copy into X is whole, in one piece or in many" {
         }
         t.run()
         assert got == all && t.broken == "" && t.w.picks.outgoing.is_empty() && t.news.contains(.Ended(id))
+    }
+}
+
+test "a copy that goes on is not given up for the time it takes" {
+    let t = offering()
+    wish(mut t, "text/html", "A")
+    t.run()
+    let id = if t.news.try_pop() is .Some(News.Send(n)) { n } else { 0 }
+    t.w.now = PATIENCE - 1
+    t.w.give(id, b"some")
+    for (now, there) in [(PATIENCE, true), (2 * PATIENCE - 2, true), (2 * PATIENCE - 1, false)] {
+        t.w.now = now
+        t.w.tick()
+        t.run()
+        assert t.w.picks.outgoing.is_empty() != there
     }
 }
 

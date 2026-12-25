@@ -34,7 +34,7 @@ The history is in memory, as in Rust. Only the file that sets ids aside is on di
   both, down to each row of text: 26,000 of 26,000 the same, in one font.
 - **Damage.** Requests and Notify bodies, 20,000 spoiled ones each; any markup
   and any config bytes.
-- **Planted bugs.** `bench/notify-bugs.pl` plants 37. The tests caught 27 of the
+- **Planted bugs.** `bench/plants notify`, 37 of them for these files. The tests caught 27 of the
   first 30; with tests added for the other three, all 37 are caught.
 - A turn with nothing new, a list and a history take no memory
   (`@budget(max_heap_allocs: 0)`). A new notification does.

@@ -145,6 +145,6 @@ In `blood/`, with `blood` on the PATH; `RUST` is a release `scoot`, and
     perl cli.pl --look --seed 1 --count 4000 "$PROBE_RUST look" /tmp/blood-ctl/look-words
     perl live.pl $RUST $BLOOD $(command -v foot)
     bash edges.sh $RUST $BLOOD
-    perl planted.pl COPY_OF_BLOOD
+    python3 ../plants ctl
     bash cost.sh COPY_OF_BLOOD COPY_OF_SCOOT EMPTY_TARGET_DIR $RUST $BLOOD
     perl golden.pl BLOOD_DIR    # writes the tables of right answers again

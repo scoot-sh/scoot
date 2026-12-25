@@ -101,7 +101,9 @@ priv fn agree(mut l: Line, secret: bool, mut t: std.Tape) -> bool {
         l.act(what)
         m.act(secret, what, bytes, max)
         let text = m.text()
-        if !l.view().eq(text) || l.mask() != (Mask { chars: m.chars.len(), caret: m.caret, all: m.all }) { return false }
+        let head: Vec<u8> = []
+        for c in m.chars[..m.caret] { head.push_str(c) }
+        if !l.view().eq(text) || !l.head().eq(head) || l.mask() != (Mask { chars: m.chars.len(), caret: m.caret, all: m.all }) { return false }
         // Whatever was taken out is gone from memory too.
         for b in l.memory()[text.len()..] { if b != 0 { return false } }
     }

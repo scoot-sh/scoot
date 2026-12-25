@@ -54,7 +54,7 @@ pub fn World.window_info(w: World, id: WindowId) -> Option<view WindowInfo> {
 /// Every window, by id.
 pub fn World.windows(w: World) -> Vec<WindowId> {
     let all = w.windows.keys()
-    all.sort_unstable_by({ a, b => a.cmp(b) })
+    common.order.sort_short(mut all)
     all
 }
 
@@ -103,9 +103,6 @@ pub fn World.workspace_window_counts(w: World, id: OutputId, mut counts: Vec<u64
     }
     .Some(w.outputs[o].active)
 }
-
-/// Changes whenever a workspace's origin may have.
-pub fn World.origin_revision(w: World) -> u64 { w.revision }
 
 priv fn output_index(w: World, id: OutputId) -> Option<u64> {
     for o in 0..w.outputs.len() { if w.outputs[o].id == id { return .Some(o) } }

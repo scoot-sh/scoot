@@ -2526,7 +2526,7 @@ fn arm_preview_timer(look: &Look, from_generation: u64, secs: u64) -> Result<(),
             Ok(())
         }
         Err(error) => {
-            cycle::clear_preview(&state_dir);
+            cycle::forget_preview(&state_dir, from_generation, apply::LOCK_WAIT);
             Err(format!(
                 "applied, but {error}: the preview timer never started, so the look stays until changed"
             ))

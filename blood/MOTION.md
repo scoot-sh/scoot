@@ -42,7 +42,7 @@ All of it is off or invisible until settings, a look or a client ask for it, as 
   send every request, polite, careless and hostile.
 - **No memory** for a warm frame of a slide, of a color fade, or for a held pointer that
   moves (`@budget`). **No wakeups at rest.**
-- **Planted bugs** (`BUGS=motion-bugs.txt bench/compositor-plant.sh DIR`, full paths): 34.
+- **Planted bugs** (`bench/plants motion`): 34.
   **At first 13 went unnoticed.** Ten new tests and two longer ones close them; then
   each of the 13 was noticed.
 - 306 tests pass, with those for the screens (`SEAT.md`).
