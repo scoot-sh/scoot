@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/room"
           export ROOM="$RUNNER_TEMP/room"
-          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --seconds 90 --memory ""
+          nix develop .#blood-ci --command python3 blood/bench/plants --storms --part "$PART/8" --jobs 2 --memory ""
 
   distro-plants:
     name: Planted bugs of the deb and rpm packages
@@ -177,7 +177,7 @@ jobs:
           GL_LIBS=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#libglvnd)/lib
           export MESA GL_LIBS
           nix develop .#blood-ci --command nix shell --inputs-from . nixpkgs#bubblewrap --command \
-            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --seconds 90 --memory ""
+            blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --jobs 2 --memory ""
       # The packaged scoot on a card, a seat and keyboards that are pretended:
       # plugs, terminals, crashes, the lock, and storms of all of it. --all: a
       # scene that is not played is a failure.
