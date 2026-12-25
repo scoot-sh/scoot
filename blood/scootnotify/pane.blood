@@ -455,10 +455,7 @@ priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: L
     let window = s.pane.view.drawer.panel.window
     let edges: [i64; 2] = [lens.row(window.y), lens.row(window.bottom())]
     let most = std.num.min(BAND, area.h)
-    if s.band.width != area.w || s.band.pixels.len() < (area.w * most * 4).to_u64() {
-        s.drop_band()
-        s.band = scootui.draw.layer.blank(area.w, most)
-    }
+    s.size_band(area.w, most)
     let y = area.y
     while y < area.bottom() {
         let end = std.num.min(y + most, area.bottom())
@@ -484,8 +481,17 @@ priv fn Screen.paint_center(mut s: Screen, area: scootui.draw.geom.Rect, lens: L
     }
 }
 
+/// Makes the band as wide as the center and high enough. Cards that leave while the
+/// center comes in use it too: they leave it in their width, or give it away.
+priv fn Screen.size_band(mut s: Screen, width: i64, rows: i64) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
+    if s.band.holds(width, rows) { return }
+    s.drop_band()
+    s.band = scootui.draw.layer.blank(width, rows)
+}
+
 /// Shows the kept picture `by` pixels off its place, `alpha` of 255 of it.
-priv fn Screen.show_whole(mut s: Screen, area: scootui.draw.geom.Rect, by: i64, alpha: u32) needs { scootkit.sys.Sys } {
+priv fn Screen.show_whole(mut s: Screen, area: scootui.draw.geom.Rect, by: i64, alpha: u32) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
+    s.size_band(area.w, std.num.min(BAND, area.h))
     let y = area.y
     while y < area.bottom() {
         let rows = std.num.min(BAND, area.bottom() - y)
