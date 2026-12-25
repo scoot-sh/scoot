@@ -114,6 +114,8 @@ pub fn Region.solid(r: Region) -> Rect {
     best
 }
 
+pub fn Region.same(a: Region, b: Region) -> bool { a.steps == b.steps }
+
 pub fn Region.become(mut r: Region, from: Region) {
     r.steps.clear()
     r.steps.append_copy(from.steps)

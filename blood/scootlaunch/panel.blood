@@ -3,11 +3,11 @@
 namespace scootlaunch.panel
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle }
+enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle }
 
 /// How it ends.
 @derive(Copy, Eq)
-priv enum End {
+enum End {
     Not
     Gone(u8)
     /// The chosen line, or what is typed.
@@ -30,7 +30,7 @@ priv const LEFT: u32 = 272
 
 pub struct No { pub why: str }
 
-priv struct App {
+struct App {
     kind: Option<scootlaunch.args.Flag>
     panel: scootlaunch.draw.Panel
     state: str
@@ -38,6 +38,8 @@ priv struct App {
     y: i64 = 0
     inside: bool = false
     end: End = .Not
+    /// How often it was let draw before a wait, to 2.
+    looks: u64 = 0
     /// What is to be started, while its token is on the way.
     job: Option<scootlaunch.start.Job> = .None
 }
@@ -178,50 +180,59 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     // Until it has a size this is for the compositor to be slow.
     turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
-    let looks: u64 = 0
     while a.end == .Not {
-        let now = std.sys.Clock.now()
-        // With the second time that it may draw, the first picture has been on screen.
-        if sh.may(id) { looks += 1 }
-        a.panel.show(mut sh, id, now)?
-        let boxes = a.panel.text.trouble()
-        if boxes != "" { scootlaunch.start.warn(boxes) }
-        sh.flush()?
-        turn.clear()
-        turn.still(.Frame)
-        // A frame that was like the last brings no word of the next.
-        let moving = a.panel.motion.moving(now)
-        if moving && sh.may(id) { turn.wake(.Frame, now + FRAME_NS) }
-        // So that the first key need not wait for it, nor the panel.
-        turn.still(.Idle)
-        if looks > 1 && sh.owes_keymap() { turn.wake(.Idle, now) }
-        let idle = true
-        turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
-        if claim is .Some(c) { turn.on(c.listener, scootkit.turn.IN, .Toggle) }
-        turn.still(.Repeat)
-        if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
+        a.before(mut sh, id, claim, mut turn)?
         turn.wait(std.sys.Clock.now())
-        while turn.next() is .Some((who, _)) {
-            idle = false
-            match who {
-                .Wire => sh.read()?
-                .Toggle => if claim is .Some(c) && c.closed() { a.end = .Gone(1); return }
-                .Repeat | .Error | .Asking | .Frame | .Idle => {}
-            }
+        a.after(mut sh, id, claim, mut turn)?
+    }
+}
+
+/// Draws, and says in `turn` what to wait for.
+fn App.before(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let now = std.sys.Clock.now()
+    // With the second time that it may draw, the first picture has been on screen.
+    if a.looks < 2 && sh.may(id) { a.looks += 1 }
+    a.panel.show(mut sh, id, now)?
+    let boxes = a.panel.text.trouble()
+    if boxes != "" { scootlaunch.start.warn(boxes) }
+    sh.flush()?
+    turn.clear()
+    turn.still(.Frame)
+    // A frame that was like the last brings no word of the next.
+    let moving = a.panel.motion.moving(now)
+    if moving && sh.may(id) { turn.wake(.Frame, now + FRAME_NS) }
+    // So that the first key need not wait for it, nor the panel.
+    turn.still(.Idle)
+    if a.looks > 1 && sh.owes_keymap() { turn.wake(.Idle, now) }
+    turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
+    if claim is .Some(c) { turn.on(c.listener, scootkit.turn.IN, .Toggle) }
+    turn.still(.Repeat)
+    if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
+}
+
+/// Acts on what came, and on what is due.
+fn App.after(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Option<scootlaunch.toggle.Claim>, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { No, scootui.shell.Lost } {
+    let idle = true
+    while turn.next() is .Some((who, _)) {
+        idle = false
+        match who {
+            .Wire => sh.read()?
+            .Toggle => if claim is .Some(c) && c.closed() { a.end = .Gone(1); return }
+            .Repeat | .Error | .Asking | .Frame | .Idle => {}
         }
-        while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
-        let now = std.sys.Clock.now()
-        while turn.due(now) is .Some(who) {
-            match who {
-                .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
-                .Error => { a.panel.error = "" }
-                .Asking => {
-                    if sh.size(id) is .None { fail No { why: "the surface never configured" } }
-                    a.start("", mut turn)
-                }
-                .Idle => if idle { sh.learn_keymap() }
-                .Wire | .Toggle | .Frame => {}
+    }
+    while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+    let now = std.sys.Clock.now()
+    while turn.due(now) is .Some(who) {
+        match who {
+            .Repeat => if sh.due(now) is .Some(news) { a.hear(news, mut sh, id, mut turn) }
+            .Error => { a.panel.error = "" }
+            .Asking => {
+                if sh.size(id) is .None { fail No { why: "the surface never configured" } }
+                a.start("", mut turn)
             }
+            .Idle => if idle { sh.learn_keymap() }
+            .Wire | .Toggle | .Frame => {}
         }
     }
 }
@@ -247,11 +258,16 @@ priv fn App.leave(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut claim: O
             turn.wake(.Frame, if sh.may(id) { now + FRAME_NS } else { end })
             turn.wait(now)
             while turn.next() is .Some(_) { sh.read()? }
-            while sh.next()? is .Some(news) { if news is .Sized(_) && sh.size(id) is .Some(s) { a.panel.resize(s) } }
+            a.fade(mut sh, id)?
             now = std.sys.Clock.now()
             while turn.due(now) is .Some(_) {}
         }
     } catch { scootui.shell.Lost { .. } => {} }
+}
+
+/// Hears what matters to a panel that is going.
+fn App.fade(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+    while sh.next()? is .Some(news) { if news is .Sized(_) && sh.size(id) is .Some(s) { a.panel.resize(s) } }
 }
 
 priv fn App.hear(mut a: App, news: scootui.shell.News, mut sh: scootui.shell.Shell, id: u32, mut turn: scootkit.turn.Turn<Source>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {

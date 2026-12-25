@@ -54,6 +54,7 @@ namespace scoot.world
 
 /// Scrolls what the pointer is on.
 pub fn World.roll(mut w: World, time: u32, wheel: scoot.wheel.Wheel) {
+    w.catch_up_pointer()
     let at = w.seat.pointer
     if !w.has_id(at) { return }
     for i in 0..w.clients[at.client].pointers.len() {

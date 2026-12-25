@@ -92,3 +92,15 @@ test "however a scroll is cut into frames, no notch is lost or made up" {
         steps == sum / 120
     }) == ""
 }
+
+test "a bar that comes to the pointer can be clicked, and is pointed at once that moves" {
+    let p = Pointer.new()
+    p.enter(9, 40)
+    assert !p.moved && p.over == 9 && p.at == 40
+    p.press(LEFT, .Some(.Clock))
+    assert p.release(LEFT, .Some(.Clock)) is .Some(_) && !p.moved
+    p.move_to(41)
+    assert p.moved && p.at == 41
+    p.enter(9, 41)
+    assert !p.moved
+}

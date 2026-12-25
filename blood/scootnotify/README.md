@@ -9,5 +9,8 @@
 | The bar | `feed` counts for its bell; `toast`, `toaster`, `bells`, `marker` |
 | Its rim | `daemon`, `main`, `refused`; `service` on the bus, `request` on the control socket |
 
+While a hand is on the cards, the surface keeps its height and takes input at the pixel under the pointer: the compositor
+would else say that the pointer left, and the time of the cards would run on.
+
 The history is in memory, as in Rust; only the file that sets ids aside is on disk. There is no inline reply, as in Rust. Solid cards give
 the compositor no opaque region, as Rust's. 12 control connections at once, where Rust takes 16.

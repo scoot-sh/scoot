@@ -175,10 +175,7 @@ priv fn Bar.pop_enter(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sy
     b.pointer.enter(0, 0)
     for n in 0..b.screens.len() { b.light_up(n) }
     b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64()))
-    let hand = b.pops.all[i].hand
-    let (x, y) = b.pops.all[i].spot()
-    let _ = hand.move_to(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, x, y)
-    b.pops.all[i].handle(hand)
+    // The row lit is the keyboard's too: it waits for the pointer to move, or to press.
     true
 }
 
@@ -260,7 +257,7 @@ priv fn Bar.keep_tip(mut b: Bar, now: u64) needs { std.sys.Env, std.sys.Fs, std.
     if b.pops.hover.delay_ms == 0 { return }
     if b.pops.hover.shown() && b.pops.at(.Tip) is .None { b.pops.hover.spend(.None) }
     b.feel()
-    match b.pops.hover.look(b.pops.tipped, b.pops.at(.Menu) is .Some(_), now) {
+    match b.pops.hover.look(b.pops.hover.rests_on(b.pops.tipped, b.pointer.moved), b.pops.at(.Menu) is .Some(_), now) {
         .Nothing => {}
         .Hide => b.pops.close(mut b.link, .Tip)
         .Show(spot) => return b.show_tip(spot)

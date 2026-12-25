@@ -33,6 +33,10 @@ pub fn Hover.shown(h: Hover) -> bool { h.state is .Shown(_) }
 
 priv fn Hover.spot(h: Hover) -> Option<Spot> { match h.state { .Away => .None, .Waiting(s, _) | .Shown(s) | .Spent(s) => .Some(s) } }
 
+/// What counts of `over` while the pointer has not `moved` there: nothing, but
+/// what was pressed is not to be told as soon as it does.
+pub fn Hover.rests_on(h: Hover, over: Option<Spot>, moved: bool) -> Option<Spot> { if moved || h.state is .Spent(s) && over == Option<Spot>.Some(s) { over } else { .None } }
+
 /// The pointer is on `over` at `now`. An open popup leaves room for no tooltip:
 /// `blocked`.
 pub fn Hover.look(mut h: Hover, over: Option<Spot>, blocked: bool, now: u64) -> Step {

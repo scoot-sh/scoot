@@ -1,0 +1,163 @@
+# A pointer that rests while what is under it changes (scoot/seat, scoot/tether).
+
+<<<< scoot/seat.blood
+if moved || !w.has_id(old) { return false }
+====
+if true { return false }
+>>>>
+
+<<<< scoot/seat.blood
+if w.seat.behind && w.seat.hovers { say
+====
+if w.seat.behind { say
+>>>>
+
+<<<< scoot/seat.blood
+if w.seat.press_bare { true }
+====
+if w.seat.press_bare { false }
+>>>>
+
+<<<< scoot/seat.blood
+    let first = down && w.seat.buttons.is_empty()
+    w.catch_up_pointer()
+====
+    let first = down && w.seat.buttons.is_empty()
+>>>>
+
+<<<< scoot/seat.blood
+    w.stir()
+    w.catch_up_pointer()
+    let at = w.seat.pointer
+    if !w.has_id(at) || dx
+====
+    w.stir()
+    let at = w.seat.pointer
+    if !w.has_id(at) || dx
+>>>>
+
+<<<< scoot/seat.blood
+    let _ = refocus_pointer(mut w, true)
+    // Also to whom it came just now: that says a hand moved it there.
+    if w
+====
+    let came = refocus_pointer(mut w, true)
+    if !came && w
+>>>>
+
+<<<< scoot/seat.blood
+    let _ = refocus_pointer(mut w, true)
+
+====
+    let _ = refocus_pointer(mut w, false)
+
+>>>>
+
+<<<< scoot/seat.blood
+    w.seat.pressing = true
+====
+    w.seat.pressing = false
+>>>>
+
+<<<< scoot/seat.blood
+!moved && w.stays_confined()
+====
+false
+>>>>
+
+<<<< scoot/seat.blood
+    w.seat.hovers = false
+    w.seat.behind = false
+    if next
+====
+    w.seat.behind = false
+    if next
+>>>>
+
+<<<< scoot/seat.blood
+    w.seat.hovers = false
+    w.seat.behind = false
+    if next
+====
+    w.seat.hovers = false
+    if next
+>>>>
+
+<<<< scoot/seat.blood
+    w.seat.told_x = x
+    w.seat.told_y = y
+    w.seat.hovers = true
+====
+    w.seat.hovers = true
+>>>>
+
+<<<< scoot/tether.blood
+    if !(w.under(w.seat.x, w.seat.y, .All) is .Some(h) && h.spot == at) { return .Free }
+
+====
+
+>>>>
+
+<<<< scoot/tether.blood
+&& w.under(w.seat.x, w.seat.y, .Windows) is .Some(h) && h.spot == at
+}
+====
+
+}
+>>>>
+
+<<<< scoot/wheel.blood
+    w.catch_up_pointer()
+
+====
+
+>>>>
+
+<<<< scoot/touchpad.blood
+w.catch_up_pointer()
+====
+{}
+>>>>
+
+<<<< scoot/seat.blood
+is .Free) || w.keeps_pointer() { return }
+====
+is .Free) { return }
+>>>>
+
+<<<< scoot/seat.blood
+    w.hold_pointer()
+    let _ = refocus_pointer(mut w, false)
+}
+
+pub fn World.button
+====
+    let _ = refocus_pointer(mut w, false)
+}
+
+pub fn World.button
+>>>>
+
+<<<< scoot/geometry.blood
+{ a.steps == b.steps }
+====
+{ false }
+>>>>
+
+<<<< scoot/geometry.blood
+{ a.steps == b.steps }
+====
+{ true }
+>>>>
+
+<<<< scoot/surface.blood
+change.everywhere != w.clients[c].surfaces[s].everywhere || 
+====
+
+>>>>
+
+<<<< scoot/nested.blood
+.Some(.Came { x
+====
+.Some(.Point { x
+>>>>
