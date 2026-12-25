@@ -218,7 +218,7 @@ class Room:
             # One of the package itself, one of those that use it.
             while len(self.ready) > 1: shutil.rmtree(self.ready.pop(next(iter(self.ready)))[0], ignore_errors=True)
             self.made += 1; home = self.home(f"clean{self.made}")
-            try: self.ready[key] = (home, *self.tests(home, which, True))
+            try: self.ready[key] = (home, *self.tests(home, which, whole=True))
             except NotRun: shutil.rmtree(home, ignore_errors=True); raise
         home, how, why = self.ready[key]
         if how != "LIVED":
