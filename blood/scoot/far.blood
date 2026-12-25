@@ -132,3 +132,11 @@ pub fn World.far_keyboard_request(mut w: World, c: u32, id: u32, r: scoot.zwp_vi
         .Modifiers { mods_depressed, mods_latched, mods_locked, group } => if !w.guard.is_shut() { w.did(c, i, .Mods([mods_depressed, mods_latched, mods_locked, group])) }
     }
 }
+
+fn World.far_pointer_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwlr_virtual_pointer_manager_v1.Request) {
+    match r {
+        .CreateVirtualPointer { id: new, .. } => w.get_far_pointer(c, new, v, 0)
+        .CreateVirtualPointerWithOutput { output, id: new, .. } => w.get_far_pointer(c, new, v, if output.id == 0 { 0 } else { output.slot.to_u64() })
+        .Destroy => w.retire(c, id)
+    }
+}

@@ -138,3 +138,39 @@ fn World.reach(w: World, x: f64, y: f64) -> Reach {
     let to_y = if inside(t, from_x, y - w.seat.origin_y) { y } else { w.seat.y }
     if w.under(to_x, to_y, .All) is .Some(h) && h.spot == at { .To { x: to_x, y: to_y } } else { .Held }
 }
+
+fn World.drift_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_relative_pointer_manager_v1.Request) {
+    match r {
+        .GetRelativePointer { id: new, .. } => w.get_drift(c, new, v)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.constraints_request(mut w: World, c: u32, id: u32, r: scoot.zwp_pointer_constraints_v1.Request) {
+    match r {
+        .LockPointer { id: new, surface, region_, lifetime, .. } => w.get_tether(c, id, new, surface.slot, region_, lifetime, true)
+        .ConfinePointer { id: new, surface, region_, lifetime, .. } => w.get_tether(c, id, new, surface.slot, region_, lifetime, false)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.locked_pointer_request(mut w: World, c: u32, id: u32, r: scoot.zwp_locked_pointer_v1.Request) {
+    match r {
+        .SetRegion { region_ } => w.set_tether(c, id, region_)
+        // The pointer stays where it was locked, so it need not be told.
+        .SetCursorPositionHint { .. } => {}
+        .Destroy => w.drop_tether(c, id)
+    }
+}
+
+fn World.confined_pointer_request(mut w: World, c: u32, id: u32, r: scoot.zwp_confined_pointer_v1.Request) {
+    match r {
+        .SetRegion { region_ } => w.set_tether(c, id, region_)
+        .Destroy => w.drop_tether(c, id)
+    }
+}
+
+fn World.drop_drift(mut w: World, c: u32, id: u32) {
+    forget(mut w.clients[c].drifts, id)
+    w.retire(c, id)
+}

@@ -20,3 +20,10 @@ pub fn World.dialog_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_
         .UnsetModal => if at is .Some(i) { w.windows[i].modal = false }
     }
 }
+
+fn World.dialog_manager_request(mut w: World, c: u32, id: u32, r: scoot.xdg_wm_dialog_v1.Request) {
+    match r {
+        .GetXdgDialog { id: new, toplevel } => w.get_dialog(c, id, new, toplevel.slot)
+        .Destroy => w.retire(c, id)
+    }
+}
