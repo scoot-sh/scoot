@@ -58,6 +58,8 @@ pub struct Screen {
     /// The cards in the last picture, until the compositor took it.
     showing: Vec<u32> = []
     taken: Vec<scootui.draw.geom.Rect> = []
+    /// The pointer came or went: they may take other clicks and look the same.
+    retake: bool = false
     /// How many surfaces in a row the compositor ended before it gave them a size.
     turned_away: u32 = 0
     /// It ends each one, or there is no output: not again before something changes.
@@ -285,6 +287,7 @@ pub const EVERYTHING: scootui.draw.geom.Rect = scootui.draw.geom.Rect { x: 0, y:
 /// A deck opens under the pointer, and the height is kept until it goes.
 priv fn Screen.came_or_went(mut s: Screen, was: bool) {
     if was == s.grip.hovers { return }
+    s.retake = true
     s.moves.kept = if was { 0 } else { s.moves.height }
     if s.c.deck || was && s.moves.height > s.scene.stack.height { s.stale = true }
 }
@@ -608,7 +611,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
     if dirty.is_empty() {
         // On its way into the bell a card can cover no pixel. Nothing is shown then, so
         // the compositor would call for no next picture: the clock has to.
-        if s.moves.active() { s.waits = .Some(now + UNSEEN) }
+        if s.moves.active() { s.waits = .Some(now + UNSEEN) } else if s.retake && !s.stale && s.take_clicks(now) { s.sh.settle(s.surface) }
         return
     }
     let .Some(owed) = s.sh.open(s.surface, dirty, !s.moves.active() && s.grip.at is .None)? else { return }
@@ -634,7 +637,7 @@ pub fn Screen.draw(mut s: Screen, now: u64) needs { std.sys.Env, std.sys.Fs, std
         s.sh.put(s.surface, scootui.draw.geom.Rect { x: owed.x, y: owed.y + y, w: owed.w, h: rows }, s.band.pixels, 0, (owed.w * 4).to_u64())
         y += rows
     }
-    s.take_clicks(now)
+    let _ = s.take_clicks(now)
     s.sh.show(s.surface)
     let _ = size
     s.showing.clear()
@@ -744,8 +747,9 @@ priv fn Screen.paint_sprite(mut s: Screen, picture: u64, i: u64) needs { std.os.
 }
 
 /// Tells the compositor where the cards are; what is between them is for the
-/// windows below.
-priv fn Screen.take_clicks(mut s: Screen, now: u64) {
+/// windows below. True if that is news.
+priv fn Screen.take_clicks(mut s: Screen, now: u64) -> bool {
+    s.retake = false
     let areas: Vec<scootui.draw.geom.Rect> = []
     let room = s.moves.room
     let st = s.scene.stack
@@ -770,7 +774,8 @@ priv fn Screen.take_clicks(mut s: Screen, now: u64) {
     // Between two cards, or past the last of a stack that got shorter, the pointer
     // stays on it until it is moved.
     if s.grip.hovers && s.grip.at is .Some((x, y)) { scootui.draw.area.add_pixel(x + room[3], y + room[0], whole, mut areas) }
-    if areas == s.taken { return }
+    if areas == s.taken { return false }
     s.sh.takes(s.surface, areas)
     s.taken = move areas
+    true
 }

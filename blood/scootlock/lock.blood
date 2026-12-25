@@ -14,13 +14,13 @@ pub const LEFT_LOCKED: u8 = 4
 
 /// What the loop waits for.
 @derive(Copy, Eq)
-priv enum Who { Wire, Checker, Clock, Repeat, Rules, Paint, Ready, Ears(dbus.Part), Reader, Report, Aid }
+enum Who { Wire, Checker, Clock, Repeat, Rules, Paint, Ready, Ears(dbus.Part), Reader, Report, Aid }
 
 /// One output's lock surface, and the picture that comes behind its ground, from
 /// its layout until it is drawn.
-priv struct View { on: scootui.cover.Cover, picture: Option<scootui.draw.picture.Picture> = .None }
+struct View { on: scootui.cover.Cover, picture: Option<scootui.draw.picture.Picture> = .None }
 
-priv struct Locker {
+struct Locker {
     shell: scootui.shell.Shell
     turn: scootkit.turn.Turn<Who>
     rules: scootlock.core.Lock = scootlock.core.Lock.new()
@@ -82,30 +82,21 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
     // A locked session that nothing can open is the worst this could do.
     if !judge.answers(5000) { warn("the password checker does not work; not locking"); return NOT_LOCKED }
-    let l = Locker {
-        shell,
-        turn: scootkit.turn.Turn.new(),
-        covers: scootlock.covers.Covers { wanted: options.output.clone() },
-        line,
-        checker: judge,
-        card: scootui.draw.card.Card { name: person.name.clone(), state: .Disabled, mask: secret.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
-        kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), person.login, person.name),
-        clock: scootui.draw.clock.Clock.new(),
-        cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
-        clock_timer: -1,
-        pictures: "",
-        started: std.sys.Clock.now(),
-        ready: options.ready,
-    }
+    let l = Locker.new(move shell, move judge, move line, person.login, person.name)
+    l.covers.wanted = options.output.clone()
+    l.ready = options.ready
     let code = try {
-        l.shell.lock()
-        for i in 0..l.shell.outputs.len() { l.cover(l.shell.outputs[i].id) }
+        l.shut()
         l.shell.flush()?
         // Only now what may take time: the compositor covers the screens.
         l.dress(options.font)
         let fault = scootui.draw.decode.face_of(person.login, mut l.kit.avatar)
         if fault != "" { warn("the avatar: ${fault}; showing the initials") }
-        while l.end is .None { l.turn_once()? }
+        while l.end is .None {
+            l.before()?
+            l.turn.wait(std.sys.Clock.now())
+            l.after()?
+        }
         let code = l.end ?? LEFT_LOCKED
         // Else the compositor may never read it, and the session stays shut.
         if code == UNLOCKED { l.shell.round_trip()? }
@@ -119,6 +110,30 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     l.hears.close()
     l.checker.stop()
     code
+}
+
+fn Locker.new(move shell: scootui.shell.Shell, move checker: scootlock.checker.Checker, move line: secret.line.Line, login: str, name: str) -> Locker needs { std.sys.Clock, std.sys.Env } {
+    Locker {
+        shell,
+        turn: scootkit.turn.Turn.new(),
+        covers: scootlock.covers.Covers {},
+        line,
+        checker,
+        card: scootui.draw.card.Card { name: name.clone(), state: .Disabled, mask: secret.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
+        kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), login, name),
+        clock: scootui.draw.clock.Clock.new(),
+        cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
+        clock_timer: -1,
+        pictures: "",
+        started: std.sys.Clock.now(),
+        ready: -1,
+    }
+}
+
+/// Asks for the lock, and covers all there is.
+fn Locker.shut(mut l: Locker) {
+    l.shell.lock()
+    for i in 0..l.shell.outputs.len() { l.cover(l.shell.outputs[i].id) }
 }
 
 /// Loads what the screen is drawn with.
@@ -141,8 +156,10 @@ priv fn Locker.dress(mut l: Locker, font: str) needs { std.sys.Clock, std.sys.En
 priv fn Locker.tick(mut l: Locker) needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
     let (local, next) = scootui.draw.clock.Local.read()
     scootkit.sys.arm(l.clock_timer, next) ?? ()
-    if l.clock.set(local, l.cycle) { for v in mut l.views { v.on.owes.clock = true } }
+    l.strike(local)
 }
+
+fn Locker.strike(mut l: Locker, now: scootui.draw.clock.Local) { if l.clock.set(now, l.cycle) { for v in mut l.views { v.on.owes.clock = true } } }
 
 priv fn Locker.cover(mut l: Locker, output: u32) {
     let surface = l.shell.cover(output)
@@ -165,9 +182,10 @@ priv fn Locker.heed(mut l: Locker, output: u32) {
 }
 
 /// The card is to be painted again, wherever it is.
-priv fn Locker.recard(mut l: Locker) { for v in mut l.views { v.on.owes.card = true } }
+fn Locker.recard(mut l: Locker) { for v in mut l.views { v.on.owes.card = true } }
 
-priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+/// What a turn does before it waits: all is up to date and sent.
+fn Locker.before(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     if l.rules.next(now) is .Some(at) { l.turn.wake(.Rules, at) } else { l.turn.still(.Rules) }
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
@@ -189,7 +207,10 @@ priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.
         l.turn.on(l.reader[0].ended, scootkit.turn.IN, .Reader)
         l.turn.on(l.reader[0].out, scootkit.turn.IN, .Report)
     }
-    l.turn.wait(std.sys.Clock.now())
+}
+
+/// And what it does about whatever came.
+fn Locker.after(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     while l.turn.next() is .Some((who, _)) {
         match who {
             .Wire => {
@@ -295,7 +316,7 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
 }
 
 /// The machine slept, perhaps with half a password typed.
-priv fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if l.line.is_empty() { return }
     l.line.clear()
     l.tell(.Typed { filled: false }, std.sys.Clock.now())
@@ -360,7 +381,7 @@ priv fn Locker.no_reader(mut l: Locker, now: u64) needs { std.os.Libc } {
 }
 
 /// Has the rules decide, and does what they say.
-priv fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+fn Locker.tell(mut l: Locker, move e: scootlock.core.Event, now: u64) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     let told = l.rules.step(move e, now)
     match move told {
         .Nothing => {}

@@ -12,6 +12,7 @@ which `nix develop .#blood-ci` sets; but nothing for --check.
   --own        only the tests of the package itself count, not of those that use it
   --quick      with --own: "LIVED" is said without the run from an empty store
   --scenes     try the commands of a list ("by: ...") on what no test notices
+  --storms     play the storm of a bug marked "@storm NUMBER" when no other test notices
   --alone      each from an empty store at once: slow, to check what the warm ones say
   --memory F   where verdicts are kept (~/.cache/blood-plants.jsonl); "" for nowhere
 
@@ -23,6 +24,8 @@ A list has comments (#), "by: COMMAND" lines, a "program: PACKAGE" line, and bug
     what to put in its place; nothing takes it out
     >>>>
 
+"@storm NUMBER" says that the tests play too few storms to see it: that one of the
+package's *storm_tests.blood finds it, and without --storms it is left to it.
 "@scene" says that no test can see it, only that scene. COMMAND runs in the copy, with
 PACKAGE built from it as $PROGRAM, the name after "@" as $SCENE, $PYTHON, a store of its
 own, and what the caller sets: $RUST, the folder of Rust's programs, and what the
@@ -48,7 +51,7 @@ HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
 GOOD = ("caught", "timed out", "left to")
 Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
 REJECTED = re.compile(r"\[\w+\] rejected ")
-ENTRY = re.compile(r"^<<<< (\S+)(?:  # (.*?))?(?: @(\S+))?\n(.*?)\n====\n(.*?)>>>>$", re.M | re.S)
+ENTRY = re.compile(r"^<<<< (\S+)(?:  # (.*?))?(?: @(storm \d+|\S+))?\n(.*?)\n====\n(.*?)>>>>$", re.M | re.S)
 
 
 def read(file):
@@ -158,9 +161,9 @@ class Room:
         # Tests draw with the shipped looks, "../looks".
         if os.path.isdir(top + "/looks"): os.symlink(top + "/looks", self.at + "/looks")
 
-    def blood(self, home, *words, whole=False):
+    def blood(self, home, *words, whole=False, more={}):
         # Sockets of the tests lie in TMPDIR, whose paths end at 107 bytes.
-        env = dict(os.environ, HOME=home, BLOOD_DB=home + "/db", TMPDIR="/tmp"); env.pop("XDG_CACHE_HOME", None)
+        env = dict(os.environ, HOME=home, BLOOD_DB=home + "/db", TMPDIR="/tmp", **more); env.pop("XDG_CACHE_HOME", None)
         # Only this folder is copied; the shipped looks are beside it.
         env.setdefault("SCOOT_TEST_LOOKS", os.path.join(os.path.dirname(os.path.realpath(TOP)), "looks"))
         return self.place.run(["blood", *words], self.at + "/blood", env, whole)
@@ -171,23 +174,23 @@ class Room:
         shutil.copytree(kept, home + "/.cache/blood/pkgs", symlinks=True)
         return home
 
-    def tests(self, home, which, seconds=0, whole=False):
+    def tests(self, home, which, seconds=0, whole=False, more={}):
         """(how it ended, by which test or why). whole: from an empty store, one after the other."""
         if whole and len(which) > 1:
             how, by = "LIVED", "no test reaches it"
             for one in which:
-                ends = self.tests(home, [one], seconds, True)
+                ends = self.tests(home, [one], seconds, True, more)
                 if ends[0] != "LIVED": return ends
                 by = by and ends[1]
             return how, by
         for _ in range(3):
-            how, by = self.test(home, which, seconds, whole)
+            how, by = self.test(home, which, seconds, whole, more)
             # A test that hangs is named; all of them hang on a machine that is too busy. What was built is kept.
             if (how, by) != ("timed out", ""): return how, by
         raise NotRun("the tests take longer than a turn")
 
-    def test(self, home, which, seconds, whole):
-        code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole)
+    def test(self, home, which, seconds, whole, more):
+        code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole, more=more)
         ends = re.findall(r"^(\S.*?) \(depth \d+, \w+\)[^\n]*\n\s+(\w+)([^\n]*)", said, re.M)
         by = [(t, k + rest) for t, k, rest in ends if k in ("fail", "crash", "timeout", "killed", "signal")]
         hung = [t for t, k in by if re.match("timeout|.*timed out", k)]
@@ -233,6 +236,18 @@ class Room:
             try: return self.tests(self.home("bug"), which, whole=True)
             finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
 
+    def storm(self, p):
+        """The storm that finds it, and first that the program without the bug lives through it."""
+        package, number = p.path.split("/")[0], p.scene.split()[1]
+        files = sorted(os.path.relpath(f, self.at + "/blood") for f in glob.glob(f"{self.at}/blood/{package}/**/*storm_tests.blood", recursive=True))
+        if not files: raise NotRun(f"{package} has no storms")
+        def play():
+            try: return self.tests(self.home("bug"), files, 4 * self.seconds, True, {"STORM": number})
+            finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
+        how, by = play()
+        if how != "LIVED" or by: raise NotRun(f"storm {number} without a bug: {how} {by}")
+        with Changed(self, p): return play()
+
     def play(self, p, name):
         """The scenes of a bug with the program as the sources are now: (how it ended, why)."""
         program = f"{self.at}/{name}-program"; home = self.home(name)
@@ -274,6 +289,9 @@ def judge(room, p, users, a, memory):
         if a.alone: return memory.ask(memory.key(p, everybody, "alone"), alone)
         how, by = memory.ask(memory.key(p, own), lambda: room.meet(p, own)); near = by
         scenes = a.scenes
+        if how == "LIVED" and p.scene.startswith("storm "):
+            if not a.storms: return "left to", p.scene
+            return memory.ask(memory.key(p, own, p.scene), lambda: room.storm(p))
         # What only a scene can see is not worth a run from an empty store.
         if how == "LIVED" and p.scene and not scenes: return "left to", p.scene
         if how == "LIVED" and a.quick: return how, "it seems"
@@ -285,7 +303,7 @@ def judge(room, p, users, a, memory):
 
 def main():
     a = argparse.ArgumentParser(usage=__doc__)
-    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true")
+    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true"); a.add_argument("--storms", action="store_true")
     a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=30)
     a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]

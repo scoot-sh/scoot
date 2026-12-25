@@ -1,0 +1,312 @@
+/// Whatever is typed, whatever the checker answers, whatever happens to the outputs
+/// and in whatever order: the lock lives, no compositor could object, every output
+/// is covered, nothing but a yes opens it, and once all is at rest every pixel is
+/// as a lock shows it that began just now. The passwords are made up and the
+/// checker is this test.
+namespace scootlock.lock
+
+/// A lock with a compositor and a checker.
+priv struct Rig {
+    l: Locker
+    c: scootui.pretend.Compositor
+    look: str
+    ends: (i32, i32)
+    /// The checker's end, -1 while it is gone; whether it was asked, and whether it
+    /// said yes to that.
+    judge: i32
+    asked: bool = false
+    yes: bool = false
+}
+
+priv fn worn(name: str) -> scootui.draw.look.Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+    if name == "" { return scootui.draw.look.Look.default() }
+    scootui.draw.look.Look.parse(std.bytes.of_str(scootui.test_looks.at(name)?.greet(scoot_look.Inputs {}))).look
+}
+
+/// Two ends that keep packets whole.
+priv fn packets() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
+    let both: [u8; 8] = [0; 8]
+    let _ = scootkit.sys.Sys.socketpair(1, 5 | 0x80800, 0, mut both)?
+    (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
+}
+
+/// The lock as `run` makes it.
+priv fn rig(look: str, wanted: str, move c: scootui.pretend.Compositor, ends: (i32, i32)) -> Rig needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno } {
+    c.start()
+    let shell = scootui.shell.Shell.new(ends.0, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting("C", scootui.keyboard.has_own_table()))?
+    let (mine, theirs) = packets()?
+    let judge = scootlock.checker.Checker.new(["/nowhere/at/all"])
+    judge.socket = mine
+    let (line, _) = secret.line.Line.secret()
+    let l = Locker.new(move shell, move judge, move line, "ada", "Ada Lovelace")
+    l.covers.wanted = wanted.clone()
+    l.shut()
+    l.shell.flush()?
+    c.obey()
+    l.kit.look = worn(look)?
+    l.kit.text = scootui.draw.text.Text.open(scootui.test_fonts.dejavu(), true)?
+    l.pictures = scootlock.backdrop.folder()
+    l.strike(scootui.draw.clock.Local { hour: 9, minute: 41, weekday: 2, month: 3, day: 14 })
+    Rig { l, c, look: look.clone(), ends, judge: theirs }
+}
+
+priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
+    for v in r.l.views { v.on.close(mut r.l.shell) }
+    r.l.line.clear()
+    r.l.kit.text.close()
+    r.l.hears.close()
+    r.l.checker.stop()
+    r.l.shell.learn_keymap()
+    r.l.shell.keyboard.close()
+    r.c.end()
+    for fd in [r.ends.0, r.ends.1, r.judge] { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+}
+
+/// One turn of the loop, which finds something due at once and so never sleeps.
+/// What is wrong, or "".
+priv fn Rig.pass(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    r.l.before()?
+    r.c.obey()
+    r.l.turn.wake(.Ready, 0)
+    r.l.turn.wait(0)
+    r.l.after()?
+    if r.l.checker.socket < 0 { r.part() }
+    if r.l.end is .Some(_) {
+        r.l.shell.flush()?
+        r.c.obey()
+    }
+    if r.c.wrong != "" { return r.c.wrong.clone() }
+    if (r.c.opened || r.l.end == .Some(UNLOCKED)) && !r.yes { "it opened without a yes" } else if r.l.end == .Some(UNLOCKED) && !r.c.opened { "it ended and left the session locked" } else { "" }
+}
+
+/// The checker's end goes.
+priv fn Rig.part(mut r: Rig) needs { std.os.Libc } {
+    if r.judge >= 0 { std.os.close_quiet(std.os.from_raw(r.judge)) }
+    r.judge = -1
+    r.asked = false
+}
+
+/// Whether the checker owes an answer.
+priv fn Rig.question(mut r: Rig) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let into: [u8; 600] = [0; 600]
+    if r.judge >= 0 && (scootkit.sys.Sys.recv(r.judge, mut into, scootkit.sys.MSG_DONTWAIT) ?? 0) > 0 { r.asked = into[0] == 'P' }
+    r.asked
+}
+
+priv fn Rig.answer(mut r: Rig, text: str) needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.judge < 0 { return }
+    let _ = scootkit.sys.Sys.send(r.judge, std.bytes.of_str(text), scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
+}
+
+/// The time goes by; the lock turns as often as it asks to.
+priv fn Rig.wait(mut r: Rig, mut t: std.Tape, ms: u64) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    let left = ms
+    loop {
+        r.c.play(mut t)
+        let why = r.pass()?
+        if why != "" || r.l.end is .Some(_) || left == 0 { return why }
+        let by = std.num.min(left, if ms > 1000 { 100 } else { 16 })
+        left -= by
+        std.sys.Clock.Test.advance(std.time.millis(by.to_i64()))
+    }
+}
+
+priv fn Rig.drawn(r: Rig) -> u64 {
+    let n: u64 = 0
+    for f in r.c.faces { n += f.pictures }
+    n
+}
+
+/// Lets everything come to rest: checks are answered, waits waited for.
+priv fn Rig.rest(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } fails { scootui.shell.Lost } {
+    r.c.let_go()
+    if r.c.outputs.len() == 0 { r.c.plug_more() }
+    // What was typed is not to be forgotten while two pictures are compared.
+    if !r.l.line.is_empty() && r.l.rules.types() {
+        r.l.tell(.Typed { filled: true }, std.sys.Clock.now())
+        r.l.recard()
+    }
+    let still: u64 = 0
+    for _ in 0..1200 {
+        r.c.serve()
+        if r.c.focus == 0 { if r.c.faces.find_index({ f => f.locks }) is .Some(n) { r.c.focus_on(r.c.faces[n].id) } }
+        if r.question() {
+            r.answer("N")
+            r.asked = false
+        }
+        let before = r.drawn()
+        let why = r.pass()?
+        if why != "" || r.l.end is .Some(_) { return why }
+        let moves = r.drawn() != before || !r.c.is_quiet() || r.l.rules.checking() || r.l.rules.shown(std.sys.Clock.now()) is .Lockout { .. }
+        still = if moves { 0 } else { still + 1 }
+        // Something may be up to a second in coming.
+        if still > 22 { return "" }
+        std.sys.Clock.Test.advance(std.time.millis(if still > 9 { 100 } else { 16 }))
+    }
+    "it does not come to rest: ${r.l.rules}"
+}
+
+priv const TYPED: [u32; 16] = [16, 18, 23, 24, 25, 30, 35, 57, 16, 18, 14, 105, 106, 102, 107, 111]
+
+priv fn Rig.happen(mut r: Rig, mut t: std.Tape) -> str needs { std.sys.Host, std.sys.Clock, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    let faces: Vec<u32> = []
+    for f in r.c.faces { if f.locks { faces.push(f.id) } }
+    match t.pick(24) {
+        0 | 1 | 2 | 3 | 4 => {
+            if r.c.focus == 0 && faces.len() > 0 { r.c.focus_on(faces[0]) }
+            r.c.hold([0u32, 0, 0, 0, scootui.pretend.SHIFT, scootui.pretend.CTRL][t.pick(6)])
+            for _ in 0..1 + t.pick(8) { r.c.key(TYPED[t.pick(16)]) }
+            if t.pick(8) == 0 { r.c.press(TYPED[t.pick(16)], true); return "keys, the last held" }
+            r.c.hold(scootui.pretend.NONE)
+            "keys"
+        }
+        5 | 6 => { r.c.key(28); "enter" }
+        7 => { r.c.key(1); "escape" }
+        8 => { r.c.lock_caps(t.pick(2) == 0); "caps lock" }
+        9 => { if faces.len() > 0 { r.c.focus_on(faces[t.pick(faces.len())]) }; "the focus moves" }
+        10 => { r.c.focus_on(0); "the focus goes" }
+        11 => { r.c.rescale([120i64, 180, 240][t.pick(3)]); "another scale" }
+        12 | 13 => { if r.c.outputs.len() < 3 { r.c.plug_more() }; "an output comes" }
+        14 => { if r.c.outputs.len() > 0 { r.c.pull(t.pick(r.c.outputs.len()), true) }; "an output goes" }
+        15 => { if r.c.outputs.len() > 0 { r.c.light(t.pick(r.c.outputs.len()), t.pick(2) == 0) }; "an output is lit or not" }
+        16 | 17 | 18 => r.speak(mut t)
+        19 => { r.part(); "the checker dies" }
+        20 => { r.l.strike(scootui.draw.clock.Local { hour: t.pick(24).to_u8(), minute: t.pick(60).to_u8(), weekday: t.pick(7).to_u8(), month: 1 + t.pick(12).to_u8(), day: 1 + t.pick(28).to_u8() }); "another minute" }
+        21 => { r.l.slept(); "it slept" }
+        22 => {
+            // It looks at the wallpaper when it lays an output out.
+            scootui.pretend.paper(t.pick(3)) ?? ()
+            r.c.rescale(if r.c.scale == 120 { 240 } else { 120 })
+            "another wallpaper and scale"
+        }
+        _ => {
+            if t.pick(12) == 0 { r.c.end_lock(); return "the lock is taken" }
+            "nothing"
+        }
+    }
+}
+
+/// The checker says something, asked or not.
+priv fn Rig.speak(mut r: Rig, mut t: std.Tape) -> str needs { std.os.Libc, scootkit.sys.Sys } {
+    if r.judge < 0 {
+        if r.l.checker.socket >= 0 { return "the end of the checker is not read yet" }
+        let (mine, theirs) = packets() catch { std.os.Errno { .. } => return "no new checker" }
+        // The next Enter would start one; here it is there already.
+        r.l.checker.socket = mine
+        r.judge = theirs
+        return "another checker"
+    }
+    let asked = r.question()
+    match t.pick(12) {
+        0 => {
+            if !asked { return "no question" }
+            r.yes = true
+            r.asked = false
+            r.answer("Y")
+            "yes"
+        }
+        1 => {
+            let said = if asked { ["Yes", "?", "RR"][t.pick(3)] } else { ["Y", "Yes", "?", "N"][t.pick(4)] }
+            // One said while the question was on its way is taken for its answer.
+            if said == "Y" { r.yes = true }
+            r.answer(said)
+            "the checker makes no sense"
+        }
+        _ => {
+            if !asked { return "no question" }
+            let said = ["ITouch the key", "I", "NThe password was wrong, and so was the one before it, and nobody knows what else is", "N", "N", "XThis account is closed", "X"][t.pick(7)]
+            r.answer(said)
+            if !said.starts_with("I") { r.asked = false }
+            "the checker says ${said}"
+        }
+    }
+}
+
+/// What is wrong with the pictures of `r`, which is at rest; "" if nothing.
+priv fn Rig.compare(mut r: Rig) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, scootui.shell.Lost, std.os.Errno } {
+    let ends = scootkit.sys.pair()?
+    let f = rig(r.look, r.l.covers.wanted, r.c.like(ends.1), ends)?
+    for i in 0..r.c.outputs.len() { f.c.light(i, r.c.outputs[i].lit) }
+    let why = f.rest()?
+    f.l.rules = r.l.rules
+    f.l.message = r.l.message.clone()
+    std.mem.swap(mut f.l.clock, mut r.l.clock)
+    std.mem.swap(mut f.l.line, mut r.l.line)
+    for v in mut f.l.views { v.on.owes = scootui.draw.screen.Owes { clock: true, card: true } }
+    f.c.lock_caps(r.c.caps())
+    for o in r.l.covers.list { if r.l.covers.focus == .Some(o.id) { if f.c.face("lock ${o.name}") is .Some(n) { f.c.focus_on(f.c.faces[n].id) } } }
+    if why == "" { why = f.rest()? }
+    for o in r.c.outputs {
+        if why != "" { break }
+        let name = "lock ${o.name}"
+        why = match (r.c.face(name), f.c.face(name)) {
+            (.Some(a), .Some(b)) => {
+                let (was, fresh) = (r.c.whole(a), f.c.whole(b))
+                let d = if was.width == 0 { "${o.name} has no picture" } else { scootui.pretend.differ(name, was, fresh) }
+                if d != "" {
+                    was.keep("${o.name}-was")
+                    fresh.keep("${o.name}-fresh")
+                }
+                d
+            }
+            _ => "${o.name} is not covered"
+        }
+    }
+    std.mem.swap(mut f.l.line, mut r.l.line)
+    std.mem.swap(mut f.l.clock, mut r.l.clock)
+    f.close()
+    why
+}
+
+priv fn storm(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, std.sys.IoError } {
+    try { blow(seed, steps, mut tale)? } catch { scootui.shell.Lost { why } => "the connection ended: ${why}", _ => ? }
+}
+
+priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.Host, std.sys.Clock.TestControl, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys, std.r#test.Asserts } fails { scoot_look.Bad, scootui.draw.font.Unusable, std.os.Errno, scootui.shell.Lost, std.sys.IoError } {
+    let t = std.tape.fresh(seed)
+    let done: u64 = 0
+    while done < steps {
+        let look = ["afterglow", "linen", ""][seed % 3]
+        scootui.pretend.paper(t.pick(3))?
+        let ends = scootkit.sys.pair()?
+        let c = scootui.pretend.Compositor.new(ends.1, [120i64, 180, 240][t.pick(3)])
+        c.shrink([1i64, 2, 2, 4][t.pick(4)])
+        let r = rig(look, ["", "", "two"][t.pick(3)], move c, ends)?
+        tale.push("look ${look}, scale ${r.c.scale}")
+        let why = ""
+        while why == "" && done < steps && r.l.end is .None {
+            done += 1
+            tale.push(r.happen(mut t))
+            if t.pick(3) == 0 { continue }
+            let ms = [0u64, 1, 16, 16, 40, 100, 250, 400, 2000, 11000][t.pick(10)]
+            why = r.wait(mut t, ms)?
+            if done % 6 != 5 || why != "" || r.l.end is .Some(_) { continue }
+            why = r.rest()?
+            tale.push("at rest: ${r.l.rules}, ${r.l.message}")
+            if why == "" && r.l.end is .None { why = r.compare()? }
+            if r.c.wrong != "" { why = r.c.wrong.clone() }
+        }
+        r.close()
+        if why != "" { return why }
+    }
+    ""
+}
+
+test "whatever comes in whatever order, only a yes opens it, and at rest every pixel is a fresh lock's" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, dbus.sys.Sys } {
+        std.r#test.with_temp_dir("storm") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?), std.sys.Clock.Test } {
+                let plays = scootui.pretend.plays([0u64, 15, 16, 48, 243], 6)
+                for seed in plays.seeds {
+                    let tale: Vec<str> = []
+                    scootui.pretend.says("scootlock", seed)
+                    let why = storm(seed, plays.steps, mut tale)?
+                    if why != "" {
+                        for line in tale { std.sys.Stdio.eprintln(line) }
+                        std.r#test.fail_msg("STORM=${seed}: ${why}")
+                    }
+                }
+            }
+        }?
+    }
+}

@@ -23,6 +23,7 @@ pub fn two() -> u64 { 2 }
 pub fn three() -> u64 { 3 }
 pub fn four() -> u64 { 4 }
 pub fn five() -> u64 { 5 }
+pub fn six() -> u64 { 6 }
 pub fn steps(n: u64) -> u64 {
     let (i, s) = (0u64, 0u64)
     while i < n { i += 1; s += 2 }
@@ -30,6 +31,8 @@ pub fn steps(n: u64) -> u64 {
 }
 END
 printf 'namespace maths\n\ntest "two is two" { assert two() == 2 }\ntest "steps end" { assert steps(3) == 6 }\ntest "five is some" { assert five() > 0 }\n' >maths/maths_tests.blood
+# Storm 7 of its own is the one that sees `six`.
+printf 'namespace maths\n\ntest "a storm" { provide { std.sys.Host } { if std.sys.Env.var("STORM") is .Some(n) && n == "7" { assert six() == 6 } } }\n' >maths/storm_tests.blood
 # Without the looks in the copy, "far" is not run.
 mkdir -p "$dir/looks/a" && echo x >"$dir/looks/a/look.toml"
 printf 'namespace user\n\ntest "three from afar" { assert maths.three() == 3 }\ntest "a look" { provide { std.sys.Host } { assert std.sys.Fs.exists("../looks/a/look.toml")? } }\n' >user/user_tests.blood
@@ -43,6 +46,8 @@ plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
     plant maths/maths.blood far 'fn three() -> u64 { 3 }' 'fn three() -> u64 { 9 }'
     plant maths/maths.blood unreached 'fn four() -> u64 { 4 }' 'fn four() -> u64 { 9 }'
     plant maths/maths.blood lives 'fn five() -> u64 { 5 }' 'fn five() -> u64 { 6 }'
+    plant maths/maths.blood 'stormy @storm 7' 'fn six() -> u64 { 6 }' 'fn six() -> u64 { 9 }'
+    plant maths/maths.blood 'calm @storm 8' 'fn six() -> u64 { 6 }' 'fn six() -> u64 { 9 }'
     plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }'
     plant maths/maths.blood hangs 'i += 1; s += 2' 's += 0'
     plant maths/maths.blood nowhere 'fn seven()' 'fn eight()'
@@ -70,10 +75,11 @@ for how in "" --alone --own; do
     if [ "$how" = --own ]; then says far LIVED; else says far "caught by user.three from afar"; fi
     says unreached "LIVED"
     says lives "LIVED"
+    if [ "$how" = --alone ]; then says stormy LIVED; else says stormy "left to storm 7"; fi
     says wrong "does not compile"
     says hangs "timed out: maths.steps end"
     says nowhere "does not fit: its text is there 0 times"
-    says often "does not fit: its text is there 5 times"
+    says often "does not fit: its text is there 6 times"
     says quiet "LIVED: no test reaches it"
     says bare "LIVED: no test reaches it"
 done
@@ -95,6 +101,10 @@ says seen "caught by \"\$PROGRAM\""
 says unseen "LIVED"
 says always "NOT RUN: without a bug: caught false"
 says lacking "NOT RUN: exit 75"
+echo "== plants --storms"
+ROOM=$dir/room bench/plants --own --storms --only "fn six" --memory "" --jobs 1 "$dir/all.txt" >"$dir/out" 2>&1 || true
+says stormy "caught by maths.a storm"
+says calm LIVED
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0
