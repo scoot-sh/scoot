@@ -6,6 +6,9 @@ namespace scootkit.wire
 /// Why a connection is lost that simply ended.
 pub const CLOSED: str = "the compositor closed the connection"
 
+/// Why it is lost when nothing could be sent for a long time.
+pub const SHORT: str = "the system has no room for what is to be sent"
+
 /// The connection cannot go on.
 pub struct Lost { pub why: str }
 
@@ -156,22 +159,20 @@ priv fn Wire.write_all(mut w: Wire) needs { scootkit.sys.Sys, std.os.Libc } fail
 /// Sends `out[from..to]` and what is `along`, waiting for room when the socket
 /// is full.
 priv fn Wire.write_out(mut w: Wire, from: u64, to: u64) needs { scootkit.sys.Sys, std.os.Libc } fails { Lost } {
-    let at = from
-    while at < to {
-        let sent: i64 = try {
-            w.message.send_all(w.socket, w.out.view_range(at, to), w.along)?.to_i64()
-        } catch {
-            std.os.Errno { code } => 0 - code.to_i64()
+    let post = scootkit.post.Post.new(from, to)
+    let next = post.start()
+    let code = 0
+    while next != .Done {
+        match next {
+            .Send | .Done => {}
+            .Room => { let fds = std.os.poll_batch(w.socket, 4); let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), -1) ?? 0 }
+            // Of nothing: only the time.
+            .Nap(ms) => { let none = std.os.poll_batch(-1, 0); let _ = std.os.Libc.poll(mut none, std.ffi.CNfds.from_u64(1), ms) ?? 0 }
+            .Lost => fail Lost { why: if scootkit.post.is_passing(code) { SHORT } else { CLOSED } }
         }
-        if sent > 0 {
-            at += sent.to_u64()
-            w.along.clear()
-        } else if sent == 0 - std.os.EAGAIN.to_i64() {
-            let fds = std.os.poll_batch(w.socket, 4)
-            let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), -1) ?? 0
-        } else if sent != 0 - std.os.EINTR.to_i64() {
-            fail Lost { why: CLOSED }
-        }
+        let sent: i64 = try { w.message.send_all(w.socket, w.out.view_range(post.at, to), w.along)?.to_i64() } catch { std.os.Errno { code: c } => { code = c; 0 - c.to_i64() } }
+        if sent > 0 { w.along.clear() }
+        next = post.after(sent)
     }
 }
 

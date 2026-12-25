@@ -172,6 +172,33 @@ test "a socket that takes a part at a time gets each descriptor once" {
     }
 }
 
+test "descriptors that others have on their way end no connection, and what we start has the usual limit" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = ends()?
+        // As a program that never reads: more of them than we may have ourselves.
+        let (from, to) = ends()?
+        let file = std.os.into_raw(marked(5)?)
+        let own = scootkit.sys.have_files(300)
+        let other = scootkit.sys.Message.new()
+        let eight: [i32; 8] = [file; 8]
+        for _ in 0..40 { if (other.send_all(from, b"x", eight) ?? 0) != 1 { break } }
+        let plain = scootkit.sys.Message.new()
+        let limit = scootkit.sys.have_files(100)
+        let w = Wire.new(a)
+        w.call(3, 1)
+        w.end_giving(move marked(7)?)
+        let why = try { w.flush()?; "" } catch { Lost { why } => why }
+        let left = scootkit.sys.have_files(own)
+        assert why == "" && limit == 300 && left == 100
+        plain.keep()
+        let room: Vec<u8> = Vec.zeroed_u8(100)
+        assert plain.receive(b, mut room)? == 8
+        let got = plain.descriptor()
+        assert mark_of(got)? == 7 && plain.descriptor() < 0
+        for fd in [a, b, from, to, got, file] { std.os.close_quiet(std.os.from_raw(fd)) }
+    }
+}
+
 test "a text that claims to be longer than its event is empty" {
     provide { std.os.Libc, scootkit.sys.Sys } {
         let (a, b) = ends()?

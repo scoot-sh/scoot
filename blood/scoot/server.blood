@@ -16,6 +16,8 @@ struct Line {
     sent: u64 = 0
     /// The socket is full: wait until the client has read some.
     stuck: bool = false
+    /// The system is short of something to send with: try again before long.
+    held: bool = false
 }
 
 pub struct Server {
@@ -36,6 +38,7 @@ pub struct Server {
     priv most_loose: u64
     /// Accepting failed: leave the listener alone until then.
     priv deaf_until: u64 = 0
+    priv held_until: u64 = 0
     priv commits: u64 = 0
     priv last_commit_ns: u64 = 0
     /// When frames that the GPU gave a screen were last wanted in memory, if they
@@ -90,6 +93,7 @@ pub struct Server {
     priv lock_fault: str = ""
     /// Which process that was, also once it has locked.
     priv locker_pid: i32 = 0
+    pub spare: Spare
     trial: Trial = Trial.new()
     relock: scoot.relock.Relock = scoot.relock.Relock.new()
     /// See `mind_alone`: the seat was ours, and the locker was asked what ails
@@ -134,8 +138,8 @@ pub struct Refused { pub why: str }
 /// More than any one message; libwayland's own limit is 4096.
 const INPUT: u64 = 16_384
 /// Descriptors for all but clients and their pools: sockets, what the system
-/// wants.
-const SPARE_FDS: u64 = 96
+/// wants, and the locker.
+const SPARE_FDS: u64 = 96 + 24 + 4
 
 pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
     let (first, files) = scoot.sys.prepare()
@@ -147,11 +151,13 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     // Every program with a window is a client: 64 are not many.
     let clients = std.num.clamp(files / 4, 64, 1024)
     world.most_clients = clients.to_u32()
-    world.most_pools = std.num.clamp(files.saturating_sub(SPARE_FDS + clients), 16, scoot.sys.PLACES).to_u32()
+    world.most_pools = std.num.clamp(files.saturating_sub(SPARE_FDS + scoot.world.LOCK_KEPT.to_u64() + clients), 16, scoot.sys.PLACES - scoot.world.LOCK_KEPT.to_u64()).to_u32()
     world.session = (std.sys.Clock.now() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
-    Server { world, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    let spare = Spare {}
+    spare.hold()
+    Server { world, spare, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -184,6 +190,8 @@ pub enum Source {
     Still
     /// Descriptors ran out: try the listener again.
     Again
+    /// Try to send again.
+    Send
     /// A held key does its thing again.
     Repeat
     /// The switcher shows itself, or gives up.
@@ -218,6 +226,8 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     s.settle()
     if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(if x is .LockChanged { .. } { .Lock } else { .Output }, x) } }
     s.desk.tell(s.world)
+    // Back to what is kept as soon as others let go of some.
+    s.spare.hold()
     let now = std.sys.Clock.now()
     s.watch(mut turn, stop, now)
     turn.wait(now)
@@ -234,19 +244,13 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             }
             .Listener => s.accept()
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
-            .Door => {
-                s.gauge.look(s.world.idle.now)
-                let few = !s.gauge.has(scoot.gauge.FOR_CALLERS)
-                if few { scoot.log.warn("refused an ipc connection: file-descriptor pressure") }
-                s.desk.accept(few)
-                s.gauge.opened()
-            }
+            .Door => s.open_door()
             .Caller(id) => s.desk.hear(id)
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
             .Tap => s.hear_plug()
             .Fence(key) => s.pass(key)
-            .Frame | .Still | .Again | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Look | .Wallpaper => {}
+            .Frame | .Still | .Again | .Send | .Repeat | .Cycle | .Rest | .Hide | .Lock | .Alone | .Trial | .Alarm | .Dark | .Reap | .Look | .Wallpaper => {}
             .X(part) => s.hear_x(part, how)
             .Ear(i) => { s.heard[i] = true }
         }
@@ -303,6 +307,7 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     let frame: Option<u64> = if s.tty is .Some(_) { s.next_turn() } else if s.wants() { .Some(s.pace.due()) } else { .None }
     if frame is .Some(at) { turn.wake(.Frame, at) } else { turn.still(.Frame) }
     if s.deaf_until > now { turn.wake(.Again, s.deaf_until) }
+    if s.held_until > now { turn.wake(.Send, s.held_until) }
     turn.wake(.Still, s.desk.due(now, s.last_commit_ns))
     if s.hands.due() is .Some(at) { turn.wake(.Repeat, at) }
     if s.cycle.due is .Some(at) { turn.wake(.Cycle, at) }
@@ -400,20 +405,41 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
 }
 
 priv fn Server.accept(mut s: Server) needs { Machine, std.Unsafe } {
+    let expects = s.expects_locker()
+    // The locker may stand behind a crowd that fills the door again and again.
+    let most: u64 = if expects { 64 } else { 1 }
+    for _ in 0..most { if !s.let_in(expects) { return } }
+}
+
+/// Lets in one that waits, if anyone. False when that is enough for this turn.
+priv fn Server.let_in(mut s: Server, expects: bool) -> bool needs { Machine, std.Unsafe } {
+    let fds = std.os.poll_batch(s.listener, 1)
+    if (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) == 0 { return false }
+    let had = s.spare.left()
+    if expects { s.spare.lend() }
     let listener = std.os.from_raw(s.listener)
     let fd = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
     let _ = std.os.into_raw(move listener)
+    let locker = expects && fd >= 0 && descends(scoot.sys.pid_of(fd), s.locker_pid)
+    s.spare.hold()
+    if locker { let _ = s.seat(fd, true); return false }
+    // It got in on what is spare: that is not for others.
+    if expects && fd >= 0 && s.spare.left() < had {
+        scoot.sys.close(fd)
+        s.spare.hold()
+        return true
+    }
     if fd < 0 {
         // Out of descriptors, likely: asking again at once would spin.
         s.deaf_until = std.sys.Clock.now() + 100_000_000
-        return
+        return false
     }
     s.gauge.look(s.world.idle.now)
     s.gauge.opened()
     if !s.gauge.has(scoot.gauge.FOR_CLIENTS) {
         scoot.log.warn("out of file descriptors; shed a pending wayland connection")
         scoot.sys.close(fd)
-        return
+        return true
     }
     // One program with a thousand idle connections must not keep the lock out.
     let idle = s.world.who_yields()
@@ -422,16 +448,25 @@ priv fn Server.accept(mut s: Server) needs { Machine, std.Unsafe } {
         s.hang_up(idle.to_u64())
     }
     let _ = s.take(fd)
+    true
 }
 
 /// Takes in a client on the connected socket `fd`; `NONE` when there is no
 /// room for it.
-pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, std.os.Libc } {
-    let c = s.world.join(scoot.sys.pid_of(fd))
+pub fn Server.take(mut s: Server, fd: i32) -> u32 needs { scoot.sys.Sys, std.os.Libc } { s.seat(fd, false) }
+
+priv fn Server.seat(mut s: Server, fd: i32, locker: bool) -> u32 needs { scoot.sys.Sys, std.os.Libc } {
+    let c = s.world.admit(scoot.sys.pid_of(fd), locker)
     if c == scoot.world.NONE { scoot.sys.close(fd); return c }
     while s.lines.len() <= c.to_u64() { s.lines.push(Line {}) }
     s.lines[c] = Line { fd, input: Vec.zeroed_u8(INPUT) }
     c
+}
+
+/// Whether descriptors run out, as far as is known.
+priv fn Server.is_short(mut s: Server) -> bool needs { std.sys.Fs } {
+    s.gauge.look(s.world.idle.now)
+    s.gauge.is_short()
 }
 
 /// Reads once from client `i` and does every whole request that is in.
@@ -440,9 +475,14 @@ priv fn Server.hear(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     let have = s.lines[i].have
     let fd = s.lines[i].fd
     if fd < 0 { return }
+    // The memory it draws in comes as a descriptor.
+    let short = s.world.clients[c].locker && s.is_short()
+    if short { s.spare.lend() }
     let got: i64 = try {
         s.message.receive(fd, mut s.lines[i].input.slice_mut(have, INPUT), mut s.lines[i].fds)?.to_i64()
-    } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { return } else { 0 } }
+    } catch { std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { -1 } else { 0 } }
+    if short { s.spare.hold() }
+    if got < 0 { return }
     if got <= 0 { s.hang_up(i); return }
     have += got.to_u64()
     let at: u64 = 0
@@ -491,7 +531,7 @@ priv fn Server.flush_all(mut s: Server) -> bool needs { Machine, std.Unsafe } {
         while !gone && s.world.has_more(i.to_u32()) {
             s.world.serve(i.to_u32())
             gone = !s.flush(i)
-            if s.lines[i].stuck { break }
+            if s.lines[i].stuck || s.lines[i].held { break }
         }
         if gone || s.world.clients[i].failed { s.hang_up(i); any = true }
     }
@@ -499,7 +539,8 @@ priv fn Server.flush_all(mut s: Server) -> bool needs { Machine, std.Unsafe } {
 }
 
 /// False when the client is gone or hopelessly behind.
-priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, std.os.Libc } {
+priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc } {
+    let held = false
     let at = s.lines[i].sent
     let end = s.world.clients[i].out.bytes.len()
     let next: u64 = 0
@@ -515,10 +556,15 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, std.o
                 if next + 1 < s.world.clients[i].out.passed.len() { to = s.world.clients[i].out.passed[next + 1].at }
             } else { to = p.at }
         }
-        let sent: i64 = try {
-            s.message.send(s.lines[i].fd, s.world.clients[i].out.bytes.view_range(at, to), fd)?.to_i64()
-        } catch { std.os.Errno { code } => if code == std.os.EINTR { continue } else if code == std.os.EAGAIN { 0 } else { return false } }
-        if sent == 0 { break }
+        let sent = s.message.post(s.lines[i].fd, s.world.clients[i].out.bytes.view_range(at, to), fd)
+        if sent <= 0 {
+            let code = (0 - sent).to_i32()
+            if code == std.os.EINTR { continue }
+            // Another program's doing, maybe: no reason to cut this one off.
+            held = scootkit.post.is_passing(code)
+            if !held && sent != 0 && code != std.os.EAGAIN { return false }
+            break
+        }
         if fd >= 0 {
             // The client has its own copy now.
             if s.world.clients[i].out.passed[next].given { scoot.sys.close(fd); s.world.clients[i].out.passed[next].given = false }
@@ -526,7 +572,10 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, std.o
         }
         at += sent.to_u64()
     }
-    s.lines[i].stuck = at < end
+    // Of a socket with room we would hear at once, again and again.
+    s.lines[i].stuck = at < end && !held
+    s.lines[i].held = held
+    if held { s.held_until = s.world.idle.now + 20_000_000 }
     if at == end {
         s.world.clients[i].out.bytes.clear()
         s.world.clients[i].out.passed.clear()
@@ -556,6 +605,7 @@ fn Server.hang_up(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
 
 /// Sees everyone off and lets go of every descriptor.
 pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
+    s.spare.lend()
     s.drop_trial()
     if s.nested.take() is .Some(n) { n.close() }
     if s.tty.take() is .Some(t) { t.close() }

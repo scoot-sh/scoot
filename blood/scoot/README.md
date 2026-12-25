@@ -18,7 +18,7 @@ first lines. This page is a map of them and what no single file says.
 | The picture | `motion`, `travel`, `scene`, `plan`, `paint` (CPU), `glass` (GPU), `corner`, `shade`, `trim`, `art`, `wash`, `veil`, `flat` |
 | Where it goes | `screen`, `nested*`, `host`, `offer`; `stage`, `tty`, `head`, `lane`, `feed`, `route`, `planes`, `monitor`, `swap`, `pace`, `connectors`, `drm*`, `seatd`, `devices` |
 | Clients' GPUs | `dmabuf`, `dma`, `sync`, `timeline`, `importer`, `fences`, `loans`, `steer`, `trial` |
-| The session | `guard`, `lock`, `locker`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `shoot`, `present`, `gamma`, `token*`, `outputs` |
+| The session | `guard`, `lock`, `locker`, `berth`, `relock`, `plight`, `sleep`, `logind`, `idle`, `power`; `clip*`, `drag`, `capture`, `shoot`, `present`, `gamma`, `token*`, `outputs` |
 | Settings | `settings*`, `options`, `reload`, `worn`, `change`, `dress`, `wallpaper`, `paper`, `handover` |
 | The control socket | `desk`, `obey`, `translate`, `report`, `switcher`, `shortcut`, `toast`; `record/` |
 | X programs | `xlife`, `xserver`, `xwindow`, `xpick`, `xscale`; the window manager is `../scoot-xwm` |

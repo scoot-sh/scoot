@@ -1,0 +1,77 @@
+/// The lock gets in, whoever has every place, all memory and each descriptor.
+namespace scoot.server
+
+/// Programs may connect to `w` in its folder from now on.
+pub fn House.opens(mut h: House) needs { std.os.Libc } fails { std.os.Errno } { h.server.listener = std.os.into_raw(std.os.unix_listen("${h.dir}/w", 8)?) }
+
+/// Has `pid` be the locker that was started last.
+pub fn House.trusts(mut h: House, pid: i32) { h.server.locker_pid = pid }
+
+priv fn House.knocks(mut h: House) -> i32 needs { Machine, std.Unsafe } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect("${h.dir}/w")?)
+    let _ = std.os.Libc.fcntl(fd, 4, 0x800) ?? 0
+    h.run()
+    fd
+}
+
+test "with every place, pool and descriptor taken, the locker still draws" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        // Started by whom we were: what a locker's shell starts counts as well.
+        for from in [scootkit.sys.Sys.getpid(), scootkit.sys.Sys.getppid()] {
+            let h = house()?
+            h.opens()?
+            let before = open_files()
+            let all: Vec<i32> = []
+            for i in 0..64 { all.push(h.call()?); h.server.world.clients[i].pid = 100 + i.to_i32() }
+            h.server.world.most_clients = 64
+            h.server.world.most_pools = 16
+            h.server.world.pools = 16
+            // No locker is expected: nobody gets in.
+            let early = h.knocks()?
+            assert heard(early) == .None && h.server.world.clients.len() == 64
+            h.server.locker_pid = from
+            h.server.locker = .Some((from, std.sys.Clock.now()))
+            // Not a descriptor is left but what is spare.
+            let greedy: Vec<i32> = []
+            let file = pool(0xff112233)?
+            let strangers: Vec<i32> = []
+            for _ in 0..3 { strangers.push(std.os.into_raw(std.os.unix_connect("${h.dir}/w")?)) }
+            // As many as make scoot count them.
+            let limit = 600
+            let had = scootkit.sys.have_files(limit)
+            for _ in 0..700 { let x = std.os.Libc.fcntl(file, 1030, 0) ?? -1; if x < 0 { break }; greedy.push(x) }
+            h.server.gauge = scoot.gauge.Gauge.new(limit)
+            // Others at the door first do not get what is spare.
+            h.server.locker_pid = 1 << 30
+            h.server.world.most_clients = 70
+            for _ in 0..5 { h.run() }
+            h.server.world.most_clients = 64
+            assert h.server.world.clients.len() == 64 && h.server.spare.fds.len() == SPARES
+            h.server.locker_pid = from
+            scoot.sys.close(greedy.pop() ?? -1)
+            let fd = h.knocks()?
+            // Nor is anybody at the control socket kept out who may ask for the lock.
+            scoot.sys.close(greedy.pop() ?? -1)
+            assert h.asks("{\"type\":\"locked\"}")?.contains("locked") && h.server.spare.left() == SPARES
+            assert h.server.world.clients.len() == 65 && h.server.world.clients[64].locker
+            let m = scoot.sys.Message.new()
+            let s = script()
+            tell(mut m, fd, s.bytes, s.with_fd, file)
+            h.run()
+            assert h.server.world.clients[64].live && h.server.world.clients[64].buffers.len() == 1 && heard(fd) != .None
+            for x in greedy { scoot.sys.close(x) }
+            let _ = scootkit.sys.have_files(had)
+            // One more is nobody's locker once the session is open.
+            h.server.locker = .None
+            let late = h.knocks()?
+            assert heard(late) == .None
+            for x in all { scoot.sys.close(x) }
+            for x in strangers { scoot.sys.close(x) }
+            for x in [early, late, fd, file] { scoot.sys.close(x) }
+            h.run()
+            h.server.world.pools = 0
+            assert open_files() == before
+            h.close()
+        }
+    } }
+}

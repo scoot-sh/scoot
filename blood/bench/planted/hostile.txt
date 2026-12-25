@@ -116,3 +116,86 @@ w.clients[c].surfaces[s].acked is .None
 ====
         if w.clients[c].pid == pid { return c.to_u32() }
 >>>>
+
+# What is kept for the lock.
+
+<<<< scoot/state.blood
+    if c >= (w.most_clients + if locker { LOCK_PLACES } else { 0 }).to_u64() { return NONE }
+====
+    if c >= w.most_clients.to_u64() { return NONE }
+>>>>
+
+<<<< scoot/dmabuf.blood
+    if w.clients[c].locker && kept + n <= MAX_KEPT && w.pools + n <= w.most_pools + LOCK_KEPT { return true }
+====
+>>>>
+
+<<<< scoot/server.blood
+    if expects { s.spare.lend() }
+====
+>>>>
+
+<<<< scoot/server.blood
+    if short { s.spare.lend() }
+====
+>>>>
+
+<<<< scoot/server.blood
+    let locker = expects && fd >= 0 && descends(
+====
+    let locker = fd >= 0 && descends(
+>>>>
+
+<<<< scoot/server.blood
+    if expects && fd >= 0 && s.spare.left() < had {
+====
+    if false {
+>>>>
+
+<<<< scoot/desk.blood
+else if now >= d.tired_until { d
+====
+else { d
+>>>>
+
+<<<< scoot/berth.blood
+    let gives = s.spare.left() > FOR_LOCK
+====
+    let gives = false
+>>>>
+
+<<<< scootkit/sys.blood
+    let own = have_files(0xffff_ffff_ffff_ffff)
+====
+    let own = have_files(100)
+>>>>
+
+<<<< scootkit/sys.blood
+    if own > 0 { let _ = have_files(own) }
+====
+>>>>
+
+<<<< scootkit/post.blood
+        p.at += sent.to_u64()
+        p.waited = 0
+====
+        p.waited = 0
+>>>>
+
+<<<< scootkit/post.blood
+|| p.waited >= MOST_MS {
+====
+{
+>>>>
+
+<<<< scootkit/post.blood
+pub fn is_passing(code: i32) -> bool { code == ETOOMANYREFS ||
+====
+pub fn is_passing(code: i32) -> bool {
+>>>>
+
+<<<< scoot/berth.blood
+        if at == from { return true }
+====
+        if pid == from { return true }
+>>>>

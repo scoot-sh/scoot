@@ -210,6 +210,9 @@ pub struct Client {
     /// The last input it was sent, which allows it to open a menu.
     pub recent: [u32; 8] = [0; 8]
     pub pid: i32 = 0
+    /// Started by scoot to lock the session: some of what all share is kept for
+    /// it.
+    pub locker: bool = false
 }
 
 /// How far a window, popup or layer surface has come. Only one that is
@@ -425,12 +428,19 @@ pub fn World.who_yields(w: World) -> u32 {
     NONE
 }
 
+/// Places and descriptors that are kept for the locker.
+const LOCK_PLACES: u32 = 4
+pub const LOCK_KEPT: u32 = 64
+
 /// Takes in a client; `NONE` when the house is full.
-pub fn World.join(mut w: World, pid: i32) -> u32 {
+pub fn World.join(mut w: World, pid: i32) -> u32 { w.admit(pid, false) }
+
+/// The same, and whether it is the locker that scoot started.
+pub fn World.admit(mut w: World, pid: i32, locker: bool) -> u32 {
     let c: u64 = 0
     while c < w.clients.len() && w.clients[c].live { c += 1 }
-    if c >= w.most_clients.to_u64() { return NONE }
-    let new = Client { live: true, pid }
+    if c >= (w.most_clients + if locker { LOCK_PLACES } else { 0 }).to_u64() { return NONE }
+    let new = Client { live: true, pid, locker }
     if c == w.clients.len() { w.clients.push(move new) } else { w.clients[c] = new }
     c.to_u32()
 }
