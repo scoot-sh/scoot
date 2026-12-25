@@ -104,7 +104,8 @@ The first two lists were followed with a made-up app and protocol at f918661c2; 
 
 **An app or package**
 
-1. A folder with `package.blood` (copy `scoot-portal`'s) and `main.blood`: `scootkit.base.keep_std()` first.
+1. A folder with `package.blood` (copy `scoot-portal`'s, its empty `ffi` too, under a name no other package has) and
+   `main.blood`: `pub fn main() -> u8 needs { std.sys.Host, std.os.Libc }`, and `scootkit.base.keep_std()` first.
 2. Its folder in `workspace.blood`. Only a new package from outside needs `blood pkg lock`.
 3. Tests in `*_tests.blood`. `scripts/blood-test` and CI find them by themselves.
 4. To ship it: a row in `programs` of `nix/blood-apps.nix`, and one in `nix/blood-distro.nix`, whose build says which
