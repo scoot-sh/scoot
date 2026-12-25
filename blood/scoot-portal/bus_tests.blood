@@ -71,6 +71,10 @@ test "what scoot says is read, and what makes no sense is nothing" {
     assert rows == [Row { app: "a", id: "x", description: .Some("é"), bound: .Some("super+x") }, Row { app: "b", id: "y" }]
     let .Pressed { app, id, at, down } = read_news(r##"{"type":"shortcut_deactivated","app_id":"a","shortcut_id":"x","timestamp_ms":4300}"##) else { assert false; return }
     assert app == "a" && id == "x" && at == 4300 && !down
+    // An older scoot says no time, and one past the end of the clock is its end.
+    for (time, want) in [("", 0u32), (",\"timestamp_ms\":4294967296", 0xffff_ffff)] {
+        assert read_news("{\"type\":\"shortcut_activated\",\"app_id\":\"a\",\"shortcut_id\":\"x\"${time}}") is .Pressed { at: when, down: true, .. } && when == want
+    }
     assert read_news(r##"{"type":"shortcuts_changed"}"##) is .Stirred && read_news(r##"{"type":"subscribed"}"##) is .Subscribed
     assert read_news(r##"{"type":"error","message":"no"}"##) is .Denied(_)
     for bad in ["", "{}", "[1]", r##"{"type":"shortcuts"}"##, r##"{"type":"shortcuts","shortcuts":[{"app_id":"a"}]}"##, r##"{"type":"shortcut_activated","app_id":"a"}"##, r##"{"type":"focused"}"##] { assert read_news(bad) is .Other }
@@ -140,4 +144,65 @@ test "requests that nobody closes are forgotten in the end" {
     d.called(me.clone(), .Close { path: "/r/0" }, mut out)
     d.called(me.clone(), .Close { path: "/r/8192" }, mut out)
     assert out == [Deed.Unknown(me.clone()), Deed.Done(me)]
+}
+
+/// What a deed is on the bus: whom it answers or what it signals, and the shape
+/// of its body, if it has that shape.
+priv fn written(deed: Deed, holds: str) -> str {
+    let c = dbus.Conn.new()
+    c.stage = .Live
+    c.out.clear()
+    tell(mut c, deed)
+    let out = c.out.out
+    let .Some(m) = dbus.parse(out, false) else { return "no message" }
+    let (body, shape) = (m.body.of(out), m.signature.of(out))
+    let r = dbus.Reader.new()
+    r.skip(body, shape)
+    if !r.done(body) || dbus.message_len(out) != out.len().to_i64() { return "a body of another shape" }
+    if body.find(0, body.len(), holds) == body.len() && holds != "" { return "no ${holds}" }
+    let who = if m.answers > 0 { "${m.answers} ${std.text.from_utf8_lossy(m.error.of(out))}" } else { "${std.text.from_utf8_lossy(m.path.of(out))} ${std.text.from_utf8_lossy(m.member.of(out))}" }
+    "${who} ${std.text.from_utf8_lossy(shape)}"
+}
+
+test "every deed that is said on the bus has the body its signature says" {
+    let to = Caller { name: ":1.1", serial: 7 }
+    let rows: Vec<Row> = [Row { app: "a", id: "x", description: .Some("why"), bound: .Some("super+x") }, Row { app: "a", id: "y" }]
+    assert written(.Done(to.clone()), "") == "7  "
+    assert written(.Created(to.clone()), "") == "7  ua{sv}"
+    assert written(.Listed { to: to.clone(), rows: rows.clone() }, "super+x") == "7  ua{sv}"
+    assert written(.Listed { to: to.clone(), rows: [] }, "shortcuts") == "7  ua{sv}"
+    assert written(.Refused { to: to.clone(), why: "no" }, "no") == "7 ${INVALID} s"
+    assert written(.Failed(to.clone()), "") == "7 org.freedesktop.DBus.Error.Failed "
+    assert written(.Unknown(to.clone()), "") == "7 org.freedesktop.DBus.Error.UnknownObject "
+    assert written(.Changed { session: "/s", rows: rows.clone() }, "super+x") == "${OBJECT} ShortcutsChanged oa(sa{sv})"
+    for (down, name) in [(true, "Activated"), (false, "Deactivated")] { assert written(.Pressed { session: "/s", id: "x", at: 5, down }, "x") == "${OBJECT} ${name} osta{sv}" }
+    assert written(.Closed { session: "/s" }, "") == "/s Closed "
+    // The first word of an answer says that it went well.
+    let c = dbus.Conn.new()
+    c.stage = .Live
+    c.out.clear()
+    tell(mut c, .Listed { to: to.clone(), rows })
+    let .Some(m) = dbus.parse(c.out.out, false) else { assert false; return }
+    let r = dbus.Reader.new()
+    assert r.u32(m.body.of(c.out.out)) == 0
+}
+
+test "a question is asked again when scoot went, but not without end, and an answer counts anew" {
+    let d = Desk {}
+    let out: Vec<Deed> = []
+    let me = Caller { name: ":1.1", serial: 7 }
+    assert !d.waits()
+    d.called(me.clone(), .Create { request: "/r", session: "/s", app: "a" }, mut out)
+    // Each goes one time less than would end it, then scoot answers.
+    for _ in 0..3u64 {
+        d.called(me.clone(), .Bind { request: "/r", session: "/s", wishes: [Wish { id: "bad" }] }, mut out)
+        for _ in 0..MAX_LOST - 1 {
+            d.opened(mut out)
+            d.lost(mut out)
+        }
+        d.opened(mut out)
+        out.clear()
+        d.denied("no", mut out)
+        assert out.contains(.Refused { to: me.clone(), why: "bad shortcut: no" })
+    }
 }

@@ -73,7 +73,7 @@ LOCKER, APPS and GPU_NODE add the scenes that need other programs or the render 
   `pkg/verify` (779 states).
 - **Numbers and shapes** of every request and library function against the C headers
   (`kms-layout.sh`), also the new ones.
-- **45 planted bugs** (`seat-plant.sh`). The first 32 were noticed before motion came in; the
+- **45 planted bugs** (`STANDIN_SO=... bench/plants --scenes seat`). The first 32 were noticed before motion came in; the
   first 16 were planted again since, and noticed, the other 16 not. Of 14 for the parts where motion meets the
   screens, 11 were noticed at once; two needed a stricter scene, and one only drew for
   nothing, so it was dropped.

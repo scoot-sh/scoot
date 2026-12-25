@@ -27,12 +27,12 @@ Inside the VM, from `blood/`, with `blood` on PATH:
 
     cd scootbar && blood test . --timeout 60
     python3 bench/bus-modules.py OUT RUST_BAR BLOOD_BAR SCOOT [SCENE...]
-    python3 bench/bus-plants.py COPY_OF_BLOOD
+    python3 bench/plants bus
 
 `bus-modules.py` starts its own buses, players, BlueZ and tray items, and runs
 the Rust bar, the Blood bar and the Rust bar again through 12 scenes. It
 compares screenshots, `msg query`, events and every call the programs get.
-`bus-plants.py` breaks a copy one line at a time.
+`plants` breaks a copy one line at a time.
 
 - **86 tests** in nine files. Three throw random orders of appearing, changing,
   crashing and answering at a core until all is quiet, then compare it with the

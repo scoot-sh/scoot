@@ -227,3 +227,60 @@ test "nobody gets a word in between the look at a trial and its end" {
         assert text_of("/looks") == "x"
     }
 }
+
+/// Somebody else starts a trial while this one waits for the folder: the clock
+/// is first read there.
+layer Hurried: std.sys.Clock needs { std.sys.Fs, std.sys.Random } {
+    fn now() -> u64 {
+        if text_of("/looks") == "" {
+            put_text("/looks", "x")
+            next_look().write("/s") ?? ()
+            Pending { back_to: .Some("linen"), since: 5 }.write("/s") ?? ()
+        }
+        0
+    }
+    fn sleep(d: std.time.Duration) {}
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+}
+
+priv fn since_now() -> u64 needs { std.sys.Fs } { if read_pending("/s") is .Present { pending, .. } { pending.since } else { 0 } }
+
+test "a trial that begins while an older one waits to end stays on" {
+    for how in ["ends", "ends with no look", "cannot start"] {
+        provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Env.Test, Played, Hurried, NoPrograms } {
+            start(true)?
+            Pending { back_to: if how == "ends" { .Some("abyss") } else { .None }, since: 4 }.write("/s")?
+            if how != "cannot start" {
+                let at = Desk { state: "/s", store: "/r", to: everyone(), shown: [], notes: [] }
+                let end = try { if go_back_once(scoot_look.discover([]), at, 4)? is .Overtaken { "overtaken" } else { "back" } } catch { scootctl.Failed { why } => why, Busy { why } => why }
+                assert end == "overtaken"
+            } else { forget_trial("/s", 4) }
+            assert "${how} ${since_now()}" == "${how} 5"
+            assert scoot_look.read_record("/s") is .Present { record } && record == next_look()
+        }
+    }
+}
+
+layer NoStart: Helpers {
+    fn find(name: str) -> Option<str> { .None }
+    fn on_path(name: str) -> Option<str> { .None }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { .Err(Unrun.Endless) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn leave(program: str, args: Vec<str>) -> Option<str> { .Some("no room") }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Vec<u64> { [] }
+}
+
+test "a trial whose end cannot be started takes only its own mark away" {
+    for (since, left) in [(3u64, 4u64), (4, 0)] {
+        provide { std.sys.Host } { provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Clock.Test, NoStart } {
+            start(true)?
+            Pending { back_to: .Some("abyss"), since: 4 }.write("/s")?
+            let why = try { start_timer(Ask {}, "/s", since, 30)?; "" } catch { scootctl.Failed { why } => why }
+            assert why.contains("no room: the preview timer never started")
+            assert since_now() == left
+        } }
+    }
+}

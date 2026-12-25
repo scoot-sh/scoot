@@ -1,0 +1,195 @@
+<<<< scoot/signal.blood
+!= HANGUP { what = .Stop }
+====
+!= 0 { what = .Stop }
+>>>>
+
+<<<< scoot/handover.blood
+if !well && r.asked == h.asked && h.want is .Nothing { h.want = .Later }
+====
+if !well && r.asked == h.asked { h.want = .Nothing }
+>>>>
+
+<<<< scoot/handover.blood
+        h.want = .Now
+    } else if h.running is .None
+====
+        h.retry()
+    } else if h.running is .None
+>>>>
+
+<<<< scoot/handover.blood
+if w.asked <= done || !h.brings(w.asked)
+====
+if w.asked <= done
+>>>>
+
+<<<< scoot/handover.blood
+if w.asked <= done ||
+====
+if done > 0 ||
+>>>>
+
+<<<< scoot/handover.blood
+h.want is .Now && h.running is .None && h.left
+====
+h.want is .Now && h.left
+>>>>
+
+<<<< scoot/handover.blood
+for w in h.waits { at = std.num.min(at, w.until_ns) }
+====
+>>>>
+
+<<<< scoot/handover.blood
+        h.left.push(r)
+
+====
+>>>>
+
+<<<< scoot/handover.blood
+now + PATIENCE_NS + h.linger_ns
+====
+now + PATIENCE_NS
+>>>>
+
+<<<< scoot/change.blood
+if x.back_after(how, now) is .Some(b) { c.back = .Some(b) }
+====
+c.back = x.back_after(how, now)
+>>>>
+
+<<<< scoot/change.blood
+at: now, tries: b.tries - 1
+====
+at: now + 1, tries: 0
+>>>>
+
+<<<< scoot/change.blood
+            if x.from is .Some(to) { out.push(.Answer { to, late: true }) }
+
+====
+>>>>
+
+<<<< scoot/change.blood
+only: .Some(b.number) })
+====
+only: .None })
+>>>>
+
+<<<< scoot/change.blood
+if c.now is .Some(x) { .Some(x.until_ns) } else if
+====
+if
+>>>>
+
+<<<< scoot/wallpaper.blood
+e.key != "times" && (e.key
+====
+(e.key
+>>>>
+
+<<<< scoot/wallpaper.blood
+if x != "" && x != "." {
+====
+if x != "" {
+>>>>
+
+<<<< scoot/wallpaper.blood
+if table == OUTPUT { later.push(x.clone()) } else { problems.push(x.clone()) }
+====
+if table != OUTPUT { problems.push(x.clone()) }
+>>>>
+
+<<<< scoot/wallpaper.blood
+std.num.parse_u64(text) ?? limit
+====
+std.num.parse_u64(text) ?? 0
+>>>>
+
+<<<< scoot/wallpaper.blood
+if minute.to_i64() <= last
+====
+if minute.to_i64() < last - 2000
+>>>>
+
+<<<< scoot/wallpaper.blood
+    s.entries.retain { e => e.key != "times" }
+    for e in mine.entries { if e.key == "times" { s.entries.push(e.clone()) } }
+
+====
+>>>>
+
+<<<< scoot/log.blood
+(found is .None || name.len() >= by)
+====
+found is .None
+>>>>
+
+<<<< scoot/log.blood
+    found ?? .Off
+====
+    found ?? .Info
+>>>>
+
+<<<< scoot/session.blood
+if kind.is_empty() { out
+====
+{ out
+>>>>
+
+<<<< scoot/reload.blood
+        o.values[i] = was.values[i].clone()
+        o.put(x.key, o.values[i])
+
+====
+>>>>
+
+<<<< scoot/reload.blood
+|| o.values[i] == was.values[i] { continue }
+====
+{ continue }
+>>>>
+
+<<<< scoot/reload.blood
+if o.values[i] == o.begun[i] ||
+====
+if o.values[i] == was.values[i] ||
+>>>>
+
+<<<< scoot/options.blood
+.ToastLook => { o.toasts.sources[3]
+====
+.ToastLook => { o.toasts.sources[2]
+>>>>
+
+<<<< scoot/options.blood
+.CornerRadius => { o.look.radius = v.whole() }
+====
+.CornerRadius => {}
+>>>>
+
+<<<< scoot/options.blood
+            if look.says() { o.shadowed.push("wallpaper") }
+
+====
+>>>>
+
+<<<< scoot/paper.blood
+        s.paper.live = false
+
+====
+>>>>
+
+<<<< scoot/paper.blood
+if late { r.refused.push(
+====
+if !late { r.refused.push(
+>>>>
+
+<<<< scoot/paper.blood
+|| job.json != s.paper.job.json { r.applied
+====
+{ r.applied
+>>>>
+

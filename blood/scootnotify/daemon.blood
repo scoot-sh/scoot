@@ -420,7 +420,8 @@ priv fn House.woke(mut h: House, who: Who, how: u32) needs { std.sys.Fs, std.sys
             h.s.quiet.moved()
         }
         .Bar => h.hear_bar()
-        .BarWatch => { if h.appeared() { h.feed.appeared() } }
+        // The one that is asked is no news.
+        .BarWatch => { if h.appeared() && !(h.feed.asking() && published(bar_path(), true) == h.called) { h.feed.appeared() } }
         // What these are for is done as the turn settles.
         .BarTime | .Card | .Hurry | .Redraw | .Center | .Toast | .Stalled | .Icons | .IconsTime => {}
         .Screen => h.listening = true
@@ -560,6 +561,13 @@ priv fn House.start(mut h: House, j: Job) needs { std.sys.Env, std.sys.Stdio, st
 /// long.
 priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     if h.feed.late(at) { h.bar_went(.Lost("no reply within 30 s")) }
+    // A second time only for a bar that came between its call and the watch.
+    while h.dial(at) {}
+}
+
+/// Makes the calls the feed wants and looks out for the bar where that is wanted;
+/// whether to do it again.
+priv fn House.dial(mut h: House, at: u64) -> bool needs { std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     let calls = false
     while h.feed.call(at) is .Some(lines) {
         calls = true
@@ -575,29 +583,31 @@ priv fn House.call_bar(mut h: House, at: u64) needs { std.sys.Stdio, std.sys.Clo
         } catch { std.os.Errno { code } => .Some(if code == std.os.ENOENT { Reached.Absent(errno(code)) } else { Reached.Refused }) }
         if how is .Some(what) { h.bar_went(what) }
     }
-    let watched = h.feed.watches()
+    let wanted = h.feed.watches()
     let dir = std.path.parent(bar_path()) ?? "/"
     // One that was removed and made again is another: a watch hears nothing of
-    // it, nor that the old one went, which our own socket in there keeps.
-    if h.watch >= 0 && (!watched || calls && published(dir, false) != h.watches) {
+    // it, nor that the old one went, which our own socket in there keeps. While
+    // a call is open the watch stays: a new one would look for the bar anew.
+    if h.watch >= 0 && (!wanted && !h.feed.asking() || calls && published(dir, false) != h.watches) {
         std.os.close_quiet(std.os.from_raw(h.watch))
         h.watch = -1
     }
-    if watched && h.watch < 0 {
-        h.watches = published(dir, false)
-        h.watch = scootkit.sys.watch(dir) ?? -1
-        // It may have come between the call and the watch.
-        if h.watch >= 0 && scootkit.sys.exists(bar_path()) { h.feed.appeared() }
-    }
+    if !wanted || h.watch >= 0 { return false }
+    h.watches = published(dir, false)
+    h.watch = scootkit.sys.watch(dir) ?? -1
+    if h.watch < 0 || !scootkit.sys.exists(bar_path()) { return false }
+    h.feed.appeared()
+    true
 }
 
 /// Which file is at a path; all zero for none.
 @derive(Copy, Eq)
 priv struct Published { dev: u64 = 0, inode: u64 = 0, changed: i64 = 0 }
 
-/// With `changed`, a new file is told from an old one whose inode it took over.
+/// The file a link leads to. With `changed`, a new one is told from an old one whose
+/// inode it took over.
 priv fn published(path: str, changed: bool) -> Published needs { std.sys.Fs } {
-    let s = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return Published {} }
+    let s = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { std.sys.IoError { .. } => return Published {} }
     Published { dev: s.dev, inode: s.inode, changed: if changed { s.changed.ns } else { 0 } }
 }
 
@@ -612,8 +622,9 @@ priv fn House.hear_bar(mut h: House) needs { std.sys.Stdio, std.sys.Clock, std.s
             if code == std.os.ETIMEDOUT { return }
             Reached.Lost(errno(code))
         } }
-        // The one that answers may be on its way out, and another in its place.
-        if how is .Said(_) && published(bar_path(), true) != h.called { h.feed.appeared() }
+        // This one may be on its way out, and another in its place.
+        let there = published(bar_path(), true)
+        if there != h.called && (how is .Said(_) || there != Published {}) { h.feed.appeared() }
         h.bar_went(how)
     }
 }

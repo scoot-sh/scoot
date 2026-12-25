@@ -188,6 +188,13 @@ pub fn Feed.reached(mut f: Feed, how: Reached, at: u64) -> str {
         }
         .Lost(why) => {
             if !f.fell(value, mark, true) { return "" }
+            if f.newer {
+                // Another has its place, with tries of its own.
+                f.tries = 0
+                f.again = false
+                f.wire = .Idle
+                return ""
+            }
             f.rest(at)
             f.complain("${why}); retrying while owed")
         }

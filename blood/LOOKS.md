@@ -172,6 +172,6 @@ In `blood/bench` on the VM; RUST is a release `scoot`, BLOOD the built `scootctl
     perl look-ctl.pl RUST BLOOD ../../looks [--only TEXT] [--part 0/4] [--control]
     perl look-parts.pl PROBE_RUST PROBE LOOKS WORK 1500 21
     perl look-make.pl SCOOT_LOOK_RUST SCOOT_LOOK WORK 1500 22
-    perl look-plants.pl COPY_OF_BLOOD WORK [NUMBERS]
+    python3 plants look
     perl look-cost.pl RUST BLOOD LOOKS 41
     bash fade-perf.sh SCOOT SCOOTBG PICTURES fade 2

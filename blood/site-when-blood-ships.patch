@@ -42,7 +42,7 @@ index dbe1c11cd..06289571b 100644
  
  - *Screens never dim or power off.* Check `systemctl --user status
 diff --git a/site/src/content/docs/scoot/configure.md b/site/src/content/docs/scoot/configure.md
-index f65d372cd..b62e3ddc1 100644
+index f65d372cd..aa4dd60e5 100644
 --- a/site/src/content/docs/scoot/configure.md
 +++ b/site/src/content/docs/scoot/configure.md
 @@ -142,6 +142,7 @@ entry (`quit` included) is refused by name.
@@ -62,7 +62,7 @@ index f65d372cd..b62e3ddc1 100644
  
  - `Super+Escape` (the `lock` [action](../msg/actions.md)) and `scoot msg
    lock`. `scoot msg lock --wait` returns once the session is locked.
-@@ -164,11 +165,35 @@ Three things run the command:
+@@ -164,11 +165,37 @@ Three things run the command:
    seconds, the screen switches off anyway, unlocked, and the log says why.
    While it waits, `scoot msg outputs` still reports it on. Switching off
    one screen of several locks nothing.
@@ -76,7 +76,9 @@ index f65d372cd..b62e3ddc1 100644
 +the machine wakes, it runs `scootlock --check`, which locks nothing. It does so
 +too, within a minute or so, when scootlock or its PAM service has changed. If
 +the check fails, you get a notification with the reason, and the session is
-+**not** locked before sleep until that is put right. Another locker, such as
++**not** locked before sleep until that is put right. If only a font is missing,
++it is locked all the same, and the notification says that the lock screen
++shows no text. Another locker, such as
 +swaylock, cannot be tried this way: lock with it once by hand before you rely
 +on it.
 +
@@ -101,7 +103,7 @@ index f65d372cd..b62e3ddc1 100644
  
  `command` must be the locker itself, staying up until it has locked: a
  launcher that exits at once, such as `loginctl lock-session` or a command
-@@ -431,6 +456,7 @@ scale = 1.0
+@@ -431,6 +458,7 @@ scale = 1.0
  # The locker Super+Escape and `scoot msg lock` run. Live on reload.
  # command = "scootlock"
  # idle_timeout = 600            # seconds without input; 0 (the default) is off
@@ -170,7 +172,7 @@ index 5f1ed55a3..7a531aab0 100644
    then twice as long each time, up to 16 s.
  - While the machine waits for your finger on a fingerprint reader, the
 diff --git a/site/src/content/docs/scootlock/index.md b/site/src/content/docs/scootlock/index.md
-index 6a6fa40b3..ad925bbd9 100644
+index 6a6fa40b3..83f0b7c71 100644
 --- a/site/src/content/docs/scootlock/index.md
 +++ b/site/src/content/docs/scootlock/index.md
 @@ -70,7 +70,11 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
@@ -214,7 +216,7 @@ index 6a6fa40b3..ad925bbd9 100644
  | `--font PATH` | Draw text with this font file instead of the look's |
  | `--output NAME` | Show the field on the output named NAME (as `scoot msg outputs` lists it), whichever output has the keyboard. If no output has that name, or it is unplugged or its screen is off, the field goes to the output with the keyboard, or else the first lit output, and comes back when NAME does |
  | `--ready-fd FD` | Write a newline to file descriptor FD (3 or more) once the lock is up, then close it. A descriptor that is not open for writing is a bad command line (status 2) |
-+| `--check` | Lock nothing. Start the password checker, look for the PAM service and the font, and print what would keep scootlock from working. It asks for no password. scoot runs this before it [locks at sleep](../scoot/configure.md#lock) |
++| `--check` | Lock nothing. Start the password checker, look for the PAM service, and print what would keep scootlock from working. A missing font is only a warning, since the password still unlocks. It asks for no password. scoot runs this before it [locks at sleep](../scoot/configure.md#lock) |
  | `--help` | Print help |
  | `--version` | Print the version |
  
@@ -224,8 +226,8 @@ index 6a6fa40b3..ad925bbd9 100644
  |---|---|
 -| 0 | Unlocked: PAM accepted the password |
 -| 1 | Did not lock: scootlock stopped before asking the compositor for the lock (no compositor, no lock protocol, no account). The session is as it was |
-+| 0 | Unlocked: PAM accepted the password. With `--check`: nothing is wrong |
-+| 1 | With `--check`: something is wrong. Else it did not lock: scootlock stopped before asking the compositor for the lock (no compositor, no lock protocol, no account). The session is as it was |
++| 0 | Unlocked: PAM accepted the password. With `--check`: it works, with or without a warning |
++| 1 | With `--check`: it would not work. Else it did not lock: scootlock stopped before asking the compositor for the lock (no compositor, no lock protocol, no account). The session is as it was |
  | 2 | Bad command line. Nothing was locked |
  | 3 | Another locker already holds the lock |
 -| 4 | Stopped after asking for the lock, without unlocking. The session stays locked: run scootlock again to unlock (see [If scootlock crashes](#if-scootlock-crashes)) |

@@ -53,7 +53,12 @@ test "a drag over an X window is told of, one place at a time, and dropped" {
     t.run()
     assert heard(mut t, HERE).0 == ""
     drag_words(mut t, "XdndStatus", [HERE, 1, 0, 0, t.atom("XdndActionCopy")])
-    assert heard(mut t, HERE).0 == "XdndDrop"
+    let (last, drop) = heard(mut t, HERE)
+    assert last == "XdndDrop" && drop == [veil, 0, 77, 0, 0]
+    // Once is enough.
+    t.w.drag_drop()
+    t.run()
+    assert heard(mut t, HERE).0 == ""
     // It fetches what was dropped, and no keyboard is needed for that.
     t.convert(HERE, t.atom("XdndSelection"), t.atom("text/html"), t.atom("P"))
     t.run()
@@ -123,6 +128,7 @@ test "an X client's drag finds a window where there is none" {
     t.run()
     assert t.news.contains(.DragBegins(HERE))
     let veil = t.w.picks.picks[DRAGGED].window
+    assert t.words(veil, t.atom("XdndAware")) == [5] && t.owner(t.atom("CLIPBOARD_MANAGER")) == t.w.picks.picks[0].window
     // Not before the compositor lets it.
     drag_words(mut t, "XdndEnter", [HERE, 5 << 24, t.atom("a/a"), 0, 0])
     assert t.w.dnd.source == 0
@@ -148,6 +154,19 @@ test "an X client's drag finds a window where there is none" {
     t.w.end_drag(true, .Copy)
     t.run()
     assert heard(mut t, HERE).1 == [veil, 1, t.atom("XdndActionCopy"), 0, 0] && !t.panes[t.find(veil) ?? 0].mapped && t.broken == ""
+}
+
+test "a drag that never came over a window ends without a word" {
+    let t = toy()
+    aware(mut t, HERE, 5)
+    t.own(t.atom("XdndSelection"), HERE)
+    t.run()
+    t.w.let_drag(Box4 { w: 1000, h: 800 })
+    t.run()
+    let sent = t.w.out.sent
+    t.w.end_drag(false, .None)
+    t.run()
+    assert !t.w.dnd.dragging && t.w.out.sent == sent && heard(mut t, HERE).0 == "" && t.broken == ""
 }
 
 test "a drag's types may be a longer list, and its client may die" {

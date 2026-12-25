@@ -94,7 +94,7 @@ Against the guide of Blood 0.0.22. Only 14 is left: 3, 4, 7, 11, 12, 13 and 15 a
 
 | # | Place | What | Better |
 |---|---|---|---|
-| 14 | `bench/compositor-plant.sh` and the lists beside it | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
+| 14 | `bench/plants` and its lists | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
 
 `fixed_gamma` (`scoot/state.blood:266`), a flag from the rim to the core, is gone in `seat`
 already, and there is one reader of looks.

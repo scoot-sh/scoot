@@ -45,8 +45,7 @@ still try is at the end; do not start it on a machine whose session you need.
 - **The command line**: 11 mistakes, the same words and exit code as Rust.
 - **No memory** is taken by a warm frame or a warm move of the pointer (`@budget`). The
   nested and GPU paths have no such test.
-- **Planted bugs**: `BUGS=screens-bugs.txt WITH=no-card.sh bench/compositor-plant.sh DIR`
-  plants 34, one at a time (give full paths). All are noticed. At first 6 were not:
+- **Planted bugs**: `bench/plants --scenes screens` plants 34, one at a time. All are noticed. At first 6 were not:
   5 needed new tests, and one was a shader line that did nothing and is gone. All
   of the older 58 are noticed too.
 

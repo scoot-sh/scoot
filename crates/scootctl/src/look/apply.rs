@@ -30,8 +30,8 @@ use std::time::Duration;
 
 use scoot_look::grammar::is_name;
 use scoot_look::state::{
-    LINK_NAME, Record, RecordRead, acquire_lock, ensure_link, read_capped, read_capped_follow,
-    read_record, state_dir_from_env, write_record,
+    LINK_NAME, Record, RecordRead, StateLock, acquire_lock, ensure_link, read_capped,
+    read_capped_follow, read_record, state_dir_from_env, write_record,
 };
 use scoot_look::{
     Origin, RawLook, RenderInputs, check_contrast, parse_kv_config, render_bar, render_foot,
@@ -52,8 +52,8 @@ use scoot_look::catalog::{Catalog, Entry, cache_home, config_home};
 pub const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// The refusal prefix when a guarded revert finds the choice moved: the
-/// reverter maps this back to "superseded, do nothing" rather than a
-/// failure. Intra-crate, matched with `starts_with`.
+/// compositor's timed revert logs it as "stood down" rather than a
+/// failure. Matched with `starts_with`.
 pub const PREVIEW_SUPERSEDED: &str = "preview superseded:";
 
 /// The largest wallpaper image accepted without `scootbg`: the same 32 MiB
@@ -90,9 +90,9 @@ pub struct ApplyOptions {
     /// records this swap's generation and the previous choice, so the
     /// detached reverter can restore it.
     pub preview: bool,
-    /// Revert only while the live generation still equals this (the
-    /// detached reverter's guard): a later apply moved the choice, so the
-    /// revert refuses as superseded rather than undoing a newer choice.
+    /// Revert only while the live generation still equals this (the guard
+    /// behind `--only-if-generation`): a later apply moved the choice, so
+    /// the revert refuses as superseded rather than undoing a newer choice.
     /// Checked under the lock before anything is touched.
     pub only_if_generation: Option<u64>,
     /// dconf key paths home-manager owns (the `look-nix-claims` file
@@ -3608,6 +3608,45 @@ pub fn apply_with_live(
         rolled_back_to: None,
         rollback_errors: Vec::new(),
     };
+    let state_dir = absolutize(state_dir).map_err(refuse)?;
+    std::fs::create_dir_all(&state_dir).map_err(|error| {
+        refuse(format!(
+            "cannot use state dir {}: {error}",
+            state_dir.display()
+        ))
+    })?;
+    let lock = acquire_lock(&state_dir, options.lock_wait).map_err(refuse)?;
+    apply_locked(
+        &lock, name, options, catalog, cache, &state_dir, config, compositor, bars, checks, dconf,
+        leaves, live,
+    )
+}
+
+/// The transaction itself, under the caller's hold of the state lock:
+/// [`apply_with_live`]'s own, or the timed preview's reverter's, which
+/// also covers its checks. It takes no lock of its own. `name` is a valid
+/// look name and the state dir exists.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_locked(
+    _held: &StateLock,
+    name: &str,
+    options: &ApplyOptions,
+    catalog: &Catalog,
+    cache: &Path,
+    state_dir: &Path,
+    config: Option<&Path>,
+    compositor: &mut dyn CompositorReload,
+    bars: &[&dyn BarReload],
+    checks: &dyn Checks,
+    dconf: &dyn Dconf,
+    leaves: &dyn super::leaves::Leaves,
+    live: &[PathBuf],
+) -> Result<ApplyReport, ApplyFailure> {
+    let refuse = |message: String| ApplyFailure {
+        message,
+        rolled_back_to: None,
+        rollback_errors: Vec::new(),
+    };
     // Work on absolute dirs throughout: a relative cache would record a
     // relative render path (which the next read refuses as corrupt) and
     // point the link at a target relative to the wrong directory.
@@ -3615,13 +3654,6 @@ pub fn apply_with_live(
     let state_dir = state_dir.as_path();
     let cache = absolutize(cache).map_err(refuse)?;
     let cache = cache.as_path();
-    std::fs::create_dir_all(state_dir).map_err(|error| {
-        refuse(format!(
-            "cannot use state dir {}: {error}",
-            state_dir.display()
-        ))
-    })?;
-    let _lock = acquire_lock(state_dir, options.lock_wait).map_err(refuse)?;
     let mut report = ApplyReport::default();
     // A retired shipped name (from a script, a `look auto` unit or habit)
     // applies the look that replaced it, and says so.
@@ -3653,10 +3685,10 @@ pub fn apply_with_live(
             )));
         }
     };
-    // A guarded revert (the detached `--for` child) lands here holding no
-    // lock of its own; the check runs under this swap's lock, atomically
-    // with the swap itself, so a concurrent newer apply can never slip
-    // between the check and the repoint.
+    // A guarded revert (the compositor's `--only-if-generation` child)
+    // lands here holding no lock of its own; the check runs under this
+    // swap's lock, atomically with the swap itself, so a concurrent newer
+    // apply can never slip between the check and the repoint.
     if let Some(want) = options.only_if_generation {
         let have = previous.as_ref().map(|record| record.generation);
         if have != Some(want) {

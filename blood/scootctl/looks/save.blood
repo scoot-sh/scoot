@@ -91,7 +91,7 @@ priv fn Kept.take_paper(mut k: Kept, t: toml.Value, config: str) needs { std.sys
             let no_good = "cannot save wallpaper `${image}`"
             let bytes = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(path, MOST_IMAGE)?) } catch { std.sys.IoError { kind, .. } => {
                 if is_there(path) && !is_file(path) { fail no("${no_good}: refused: ${path} is not a regular file") }
-                let size = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0 }
+                let size = try { stat_of(path)?.len } catch { std.sys.IoError { .. } => 0 }
                 fail no(if size > MOST_IMAGE { "${no_good}: ${path} is ${size} bytes (over the ${MOST_IMAGE} byte cap)" } else { "${no_good}: cannot read ${path}: ${kind.message()}" })
             } }
             let name = scoot_look.leaf_of(image).to_owned()

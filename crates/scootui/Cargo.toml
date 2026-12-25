@@ -87,6 +87,7 @@ test-support = [
   "dep:serde_json",
   "dep:png",
   "rustix/process",
+  "rustix/time",
 ]
 
 [dependencies]

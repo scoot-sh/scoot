@@ -1,0 +1,206 @@
+<<<< scoot/motion.blood
+        sliding = seen != to
+
+====
+        sliding = true
+
+>>>>
+
+<<<< scoot/motion.blood
+from: seen, to, clock, kept: true, ..s }
+====
+from: s.to, to, clock, kept: true, ..s }
+>>>>
+
+<<<< scoot/motion.blood
+let from = if workspace > before { width } else { 0 - width }
+====
+let from = width
+>>>>
+
+<<<< scoot/motion.blood
+    m.fades.retain { x => !x.clock.over(now) }
+====
+    m.fades.retain { x => x.id != 0 }
+>>>>
+
+<<<< scoot/travel.blood
+x.visible && !x.floating && !x.fullscreen
+====
+x.visible && !x.fullscreen
+>>>>
+
+<<<< scoot/corner.blood
+share(m.outside(n, mid, y)) > 0
+====
+share(m.outside(n, mid, y)) > 40
+>>>>
+
+<<<< scoot/shade.blood
+c.most * c.at(far) * (1.0 - covered.to_f64() / 255.0)
+====
+c.most * c.at(far)
+>>>>
+
+<<<< scoot/trim.blood
+if color >> 24 == 0 { 0 } else if active { w.look.ring } else { w.look.ring_idle ?? w.look.ring }
+====
+if color >> 24 == 0 { 0 } else { w.look.ring }
+>>>>
+
+<<<< scoot/wash.blood
+since: w.idle.now, from, to
+====
+since: 0, from, to
+>>>>
+
+<<<< scoot/wash.blood
+    if part >= 1.0 { w.wash = .None }
+====
+    if part > 1.0 { w.wash = .None }
+>>>>
+
+<<<< scoot/wash.blood
+let goal = if w.wash is .Some(h) { h.to } else { shown.chrome() }
+====
+let goal = shown.chrome()
+>>>>
+
+<<<< scoot/worn.blood
+} else if width && x.key == "focus_ring_inactive_width" { o.shadowed.push(key) } else {
+====
+} else {
+>>>>
+
+<<<< scoot/worn.blood
+            if is_color(x.key) && theirs[i].value is .Str { v } && straight(v) is .None {
+====
+            if is_color(x.key) && theirs[i].value is .Str { v } && straight(v) is .Some(_) {
+>>>>
+
+<<<< scoot/dress.blood
+    let fade: Option<scootkit.ease.Fade> = if who == s.worn { .None } else { o.fade }
+====
+    let fade = o.fade
+>>>>
+
+<<<< scoot/dress.blood
+    if !(there is .Dir) { fail
+====
+    if there is .File { fail
+>>>>
+
+<<<< scoot/dress.blood
+    s.options.take(o, "appearance")
+
+====
+>>>>
+
+<<<< scoot/change.blood
+std.u64.MAX / 4_000_000) * 1_000_000 })
+====
+std.u64.MAX / 4_000_000) * 1_000 })
+>>>>
+
+<<<< scoot/change.blood
+tries: b.tries - 1 })
+====
+tries: b.tries })
+>>>>
+
+<<<< scoot/present.blood
+        scoot.wp_presentation_feedback.send_discarded(mut w.clients[c].out, to)
+
+====
+>>>>
+
+<<<< scoot/flat.blood
+part_of(all[0], shows) << 16 | part_of(all[1], shows) << 8
+====
+part_of(all[1], shows) << 16 | part_of(all[0], shows) << 8
+>>>>
+
+<<<< scoot/tokens.blood
+x.client == client && x.serial == serial
+====
+x.serial == serial
+>>>>
+
+<<<< scoot/token.blood
+    w.tokens.spend(t)
+
+====
+>>>>
+
+<<<< scoot/veil.blood
+            w.clients[c].surfaces[s].pending.factor = .Some(WHOLLY)
+
+====
+>>>>
+
+<<<< scoot/tether.blood
+    if t.locked { return .Held }
+
+====
+>>>>
+
+<<<< scoot/tether.blood
+    if w.clients[c].tethers[i].once { w.clients[c].tethers[i].surface = NONE }
+
+====
+>>>>
+
+<<<< scoot/tether.blood
+fixed(by[0] * k), fixed(by[1] * k), fixed(by[2] * k), fixed(by[3] * k)
+====
+fixed(by[2] * k), fixed(by[3] * k), fixed(by[0] * k), fixed(by[1] * k)
+>>>>
+
+<<<< scoot/dialog.blood
+{ w.windows[i].dialog = 0; w.windows[i].modal = false }
+====
+{ w.windows[i].dialog = 0 }
+>>>>
+
+<<<< scoot/gamma.blood
+    w.fail_gamma(output)
+
+====
+>>>>
+
+<<<< scoot/gamma.blood
+            if at != n { return .None }
+====
+            if at > n { return .None }
+>>>>
+
+<<<< scoot/heads.blood
+if !counted { counted = true; w.arrangements
+====
+if counted { counted = true; w.arrangements
+>>>>
+
+<<<< scoot/heads.blood
+        w.clients[c].table.set_slot(id, 1)
+
+====
+>>>>
+
+<<<< scoot/haul.blood
+if !w.clients[x.client].surfaces[x.surface].asked.is_empty() { return Told
+====
+if false { return Told
+>>>>
+
+<<<< scoot/haul.blood
+serial != w.seat.press || w.seat.press_client != c ||
+====
+serial != w.seat.press ||
+>>>>
+
+<<<< scoot/haul.blood
+else if e.left { w - dx } else { w })
+====
+else if e.left { w + dx } else { w })
+>>>>
+

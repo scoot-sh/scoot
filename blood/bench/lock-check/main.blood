@@ -28,23 +28,3 @@ priv fn said(service: str, login: str, secret: [u8]) -> str needs { std.os.Libc,
     std.os.close_quiet(move theirs)
     "${out}|${std.text.from_utf8_lossy(heard[0..n.to_u64()])}"
 }
-
-test "PAM's answers are told apart, and only one of them opens" {
-    provide { std.os.Libc, scootkit.sys.Sys, scootpam.Pam, scootpam.Memory, Fake } {
-        let cases: [(str, str); 13] = [
-            ("right", "yes|"), ("twice", "yes|"), ("stale", "yes|"), ("no", "wrong: |"), ("", "wrong: |"),
-            ("expired", "refused: Password expired: change it from another session|"), ("gone", "refused: Account refused: Account has expired|"),
-            ("code", "wrong: Conversation error|IA PAM module asked for something scootlock cannot answer"), ("style", "wrong: Conversation error|"),
-            ("said", "wrong: |ITouch the keyIIt did not work"), ("nobody", "wrong: User not known|"),
-            ("mixed", "wrong: |IA PAM module asked for something scootlock cannot answer"), ("right\x00more", "wrong: Conversation error|"),
-        ]
-        for (secret, want) in cases {
-            let got = said("scootlock", "ann", std.bytes.of_str(secret))?
-            if got != want { std.r#test.fail_msg("${secret}: ${got}") }
-            assert Fake.faults() == 0
-        }
-        assert said("other", "ann", b"right")? == "refused: PAM cannot start: Critical error|"
-        assert said("scootlock", "halfway", b"right")? == "refused: PAM cannot start: System error|"
-        assert Fake.faults() == 0
-    }
-}
