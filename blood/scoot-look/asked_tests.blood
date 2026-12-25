@@ -1,0 +1,34 @@
+/// The command line.
+namespace scoot_look
+
+priv fn words(line: str) -> Vec<str> { line.split(" ") }
+
+priv fn refusal(line: str) -> str {
+    try {
+        let _ = asked(words(line))?
+        "taken"
+    } catch {
+        Stop.Usage => "usage"
+        Stop.Wrong { say } => say
+        Stop.Failed { say } => say
+        Stop.Quiet => "quiet"
+    }
+}
+
+test "each option goes where it belongs" {
+    let a = asked(words("build d --out o --wallpaper-abs /w --ui-font-file /f --no-popup --origin shipped --name n --catalog c --trust"))?
+    assert a.from == "d" && a.out == "o" && a.inputs.wallpaper == "/w" && a.inputs.ui_font == "/f" && !a.inputs.popup && a.origin == .Shipped && a.name == "n" && a.catalog == "c" && a.trust
+    let plain = asked(words("validate d"))?
+    assert plain.from == "d" && plain.origin == .User && plain.inputs.popup && !plain.trust && plain.dark is .None
+    let b = asked(words("import-base16 f --extends linen"))?
+    assert b.extends == "linen"
+    for (word, dark) in [("--dark", true), ("--light", false)] {
+        let p = asked(words("from-pixels f ${word} --toml"))?
+        assert p.dark == Option<bool>.Some(dark) && p.toml
+    }
+}
+
+test "a command takes its own options, and each with its value" {
+    for line in ["", "build", "nothing d", "validate d --out o", "validate d x", "contrast d --trust", "build d --out", "from-pixels f --dark --light", "import-base16 f --toml"] { assert refusal(line) == "usage" }
+    assert refusal("validate d --origin mine").starts_with("unknown origin `mine`")
+}

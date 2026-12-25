@@ -39,7 +39,9 @@ test "every question has its answer, of the shape it says" {
         ("GetLocalizedRoleName", "", .RoleName), ("GetState", "", .States), ("GetAttributes", "", .NoAttributes), ("GetApplication", "", .Node(0)), ("GetInterfaces", "", .Interfaces),
         ("GetNothing", "", .Refuse(.Method)),
     ]
-    for (member, sig, want) in of_all { for path in ["root", "2"] { assert asked(path, ACCESSIBLE, member, sig, none) == .Some(want) } }
+    for (member, sig, want) in of_all { for path in ["root", "2"] {
+        assert asked(path, ACCESSIBLE, member, sig, none) == .Some(want) && asked(path, ACCESSIBLE, member, "s", names(["x"])) == .Some(.Refuse(.Method))
+    } }
     for (i, want) in [(-1i32, Answer.NoNode), (0, .Node(NAME)), (1, .Node(SECRET)), (2, .NoNode)] { assert asked("1", ACCESSIBLE, "GetChildAtIndex", "i", numbers([i])) == .Some(want) }
     // A hidden list is no child of the form.
     for (path, place) in [("3", 1i32), ("4", -1), ("8", 3)] { assert asked(path, ACCESSIBLE, "GetIndexInParent", "", none) == .Some(.Int(place)) }

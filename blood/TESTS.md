@@ -11,12 +11,13 @@ or no test ran.
 ## When Blood says "refused"
 
 `refused=1` at the end of a run is no verdict on a test: something could not be run. The line then does not begin
-with `ok` and the exit code is 2, so a gate fails. Three reasons were seen, and the line "refused ..." above names each:
+with `ok` and the exit code is 2, so a gate fails. Four reasons were seen, and the line "refused ..." above names all but the third:
 
 | It says | Because |
 |---|---|
 | "incomplete reach", or a fault of the code | A test that reaches this package does not compile, maybe one of **another** package. `scootpam` fails so when `scootbg` is broken, though its own test passes |
 | "No space left on device" | The disk, or `/tmp`, is full. With `blood-fresh`, `scootpam` needs between 100 and 200 MB |
+| Nothing, and `blood test` keeps two cores busy for ever | The package does not compile. Seen with two faults in `scoot-svg`; `blood check PACKAGE` names them at once |
 | "no matching tests" | The package has none: `scootlock-check`, `notify-shapes` |
 
 Neither a busy machine (50 runs of `scootpam` from nothing, two at a time) nor a source file rewritten under them (20 runs)
@@ -64,6 +65,29 @@ if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that f
   some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
+
+## Bugs drawn by lot
+
+Whoever plants a bug has a test in mind. So these were not chosen: 40 changes in each package's product code, drawn by lot from all that a script could make (a comparison turned,
+a line left out, a number off by one), and tried on the package's own tests (dc1845e3d). Where more than one in five lived,
+tests were written for them, and the best are planted for good in `bench/planted/lot.txt`.
+
+| Package | Compile | Lived at first | Seen now | Left, and why |
+|---|---|---|---|---|
+| `scootctl` | 39 | 22 | 13 | 1 no longer compiles now that a test reaches it. 8 in commands that print or start programs (`auto` off, `capture`, `toolkit`, `export`, `pick`, `watch`): no test of the package sees them |
+| `scoot-protocols` | 40 | 15 | 12 | the exit code of `main`; 2 make no difference |
+| `scoot-portal` | 40 | 14 | 10 | 2 in `main`'s arguments, the warning of `serve`, a flag of the bus's timer |
+| `scoot-secret` | 40 | 14 | 10 | 2 were in a line that did nothing, now gone; a limit; 1 makes no difference |
+| `scoot-look` | 40 | 14 | 10 | 2 change only the words of a refusal; a contrast of exactly 3; 1 makes no difference |
+| `scootpam` | 36 | 14 | 8 | 5 make no difference; what happens without memory |
+| `scoot-cursor` | 40 | 10 | 8 | 2 make no difference |
+| `scootkit`, `entry.blood` | 40 | 7 | 1 | 5 give the same by a slower way; a limit |
+| `scoot-gl`, what needs no GPU | 15 | 7 | 4 | 3 make no difference |
+| `scoot-dbus` | 40 | 6 | 3 | 3 make no difference |
+| `scoot-ipc` | 34 | 2 | 1 | 1 only wakes up more often |
+
+"Makes no difference" is what reading the code says, not a proof. The generator of `scoot-protocols` is held against what is
+checked in, so a file in `scoot/protocol/` that was edited by hand, or not made anew, fails its test too.
 
 ## What tests share
 

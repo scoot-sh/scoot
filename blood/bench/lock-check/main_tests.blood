@@ -2,8 +2,8 @@ namespace lock_check
 
 test "PAM's answers are told apart, and only one of them opens" {
     provide { std.os.Libc, scootkit.sys.Sys, scootpam.Pam, scootpam.Memory, Fake } {
-        let cases: [(str, str); 13] = [
-            ("right", "yes|"), ("twice", "yes|"), ("stale", "yes|"), ("no", "wrong: |"), ("", "wrong: |"),
+        let cases: [(str, str); 14] = [
+            ("right", "yes|"), ("twice", "yes|"), ("stale", "yes|"), ("many", "yes|"), ("no", "wrong: |"), ("", "wrong: |"),
             ("expired", "refused: Password expired: change it from another session|"), ("gone", "refused: Account refused: Account has expired|"),
             ("code", "wrong: Conversation error|IA PAM module asked for something scootlock cannot answer"), ("style", "wrong: Conversation error|"),
             ("said", "wrong: |ITouch the keyIIt did not work"), ("nobody", "wrong: User not known|"),
@@ -16,6 +16,10 @@ test "PAM's answers are told apart, and only one of them opens" {
         }
         assert said("other", "ann", b"right")? == "refused: PAM cannot start: Critical error|"
         assert said("scootlock", "halfway", b"right")? == "refused: PAM cannot start: System error|"
+        assert said("scootlock", "handless", b"right")? == "refused: PAM cannot start: PAM error 0|"
+        // Memory that is taken anew is not empty.
+        for n in 40..90u64 { let _: Vec<u8> = Vec.filled(n, 'x') }
+        assert said("scootlock", "l".repeat(40), b"right")? == "yes|"
         assert Fake.faults() == 0
     }
 }

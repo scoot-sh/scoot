@@ -11,6 +11,11 @@ test "names, families, marks and paths of settings" {
     for (s, ok) in [("0,1", true), ("0.5,0.25", true), ("1.1,0", false), ("0,-0.1", false), ("0", false), ("0, 1", false), ("", false)] { assert is_pair(s) == ok }
 }
 
+test "a look's folder carries its own files and nothing else" {
+    for name in ["look.toml", "preview.png", "README.md", "LICENSE", "COPYING", "LICENSE.txt", "LICENSE-MIT", "COPYING.LESSER", "wall.WEBP", "fonts/a.ttf", "b.otf"] { assert is_look_file(name) }
+    for name in ["look.toml2", "license", "LICENSES", "a.sh", ".git", "../a.png", "/a.ttf", ""] { assert !is_look_file(name) }
+}
+
 test "an address names a public host and nothing else" {
     for good in ["https://a.b", "https://a.b/", "https://a.b./c.png", "https://1.2.3.x/a", "https://a.b/c@d:e", "https://${long(2037)}.b/"] { assert (url_problem(good) ?? "") == "" }
     let bad: [(str, str); 27] = [
