@@ -393,7 +393,7 @@ test "half an answer is forgotten, a name is not" {
     // And when the machine slept, though no time seems to have passed.
     d.types("pw")
     d.f.slept()
-    assert d.f.hidden.is_empty() && !d.f.name.is_empty() && d.f.asks_password()
+    assert d.f.hidden.is_empty() && !d.f.name.is_empty() && d.f.is_open()
     d.types("pw")
     assert !d.f.hidden.is_empty()
 }

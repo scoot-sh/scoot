@@ -89,6 +89,8 @@ test "a lock hides all, tells its owner once, and only its owner opens it" {
 test "a key held over the lock's start or end is no key on the other side" {
     let e = up()
     e.w.key(1, 30, true)
+    // Caps Lock is on, and the lock has to know.
+    e.w.set_mods([0, 0, 2, 0])
     assert e.g.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 1
     let l = greet(mut e.w, 60)
     let id = l.locks(mut e.w)
@@ -96,7 +98,7 @@ test "a key held over the lock's start or end is no key on the other side" {
     e.w.key(2, 31, true)
     e.w.key(3, 31, false)
     assert e.go() == "" && l.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 0
-    assert l.times(KEYBOARD, 1) == 1 && l.pressed.is_empty()
+    assert l.times(KEYBOARD, 1) == 1 && l.pressed.is_empty() && l.times(KEYBOARD, 4) == 1
     e.w.key(4, 30, false)
     assert l.hear(mut e.w) == "" && l.times(KEYBOARD, 3) == 0
     // From then on it is a key as any other.
