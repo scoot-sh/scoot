@@ -64,7 +64,7 @@ priv fn holders_of(map: u64, layout: u32) -> Holders needs { Xkb } {
         // What a key does is another thing on each layout.
         let _ = Xkb.update_mask(state, 0, 0, 0, 0, 0, layout)
         let _ = Xkb.update_key(state, code, 1)
-        let (down, stays) = (Xkb.mods(state, 1), Xkb.mods(state, 2) | Xkb.mods(state, 4))
+        let down = Xkb.mods(state, 1)
         let _ = Xkb.update_key(state, code, 0)
         if Xkb.mods(state, 8) != 0 || Xkb.layout(state, 128) != layout {
             // It locked or latched something, or changed the layout.
@@ -72,7 +72,7 @@ priv fn holders_of(map: u64, layout: u32) -> Holders needs { Xkb } {
             state = Xkb.state(map)
             continue
         }
-        if stays == 0 && down.popcount() == 1 && code >= 8 { h.found(down.trailing_zeros().to_u64(), code - 8) }
+        if down.popcount() == 1 && code >= 8 { h.found(down.trailing_zeros().to_u64(), code - 8) }
     }
     if state != 0 { Xkb.drop_state(state) }
     h

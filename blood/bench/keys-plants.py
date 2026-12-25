@@ -8,11 +8,11 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
 K = "scoot/"
 BUGS = [
-    ("type-first-key", "sheet", "strokes.contains(found[0])", "false", "sheet_tests"),
+    ("type-first-key", "sheet", "s.strokes.contains(found[0])", "false", "sheet_tests"),
     ("type-two-at-once", "sheet", "if n > 1 || found[0] == 0", "if found[0] == 0", "sheet_tests"),
     ("type-first-layout", "sheet", "0, 0, 0, 0, 0, layout)", "0, 0, 0, 0, 0, 0)", "sheet_tests"),
     ("type-other-numbers", "sheet", "if usual != 0 && !s.strokes", "if usual == 0 && !s.strokes", "sheet_tests"),
-    ("type-locks", "sheet", "if stays == 0 && down", "if down", "sheet_tests"),
+    ("type-locks", "sheet", "Xkb.mods(state, 8) != 0 || ", "", "sheet_tests"),
     ("chord-dearest", "chord", "m.popcount() < (best ?? 0).popcount()", "m.popcount() > (best ?? 0).popcount()", "chord_tests"),
     ("chord-far-bits", "chord", "if mask >> REAL.to_u32() != 0 { return false }", "", "chord_tests"),
     ("dead-last-wins", "compose", "c != 0 && !pairs.contains(c)", "c != 0", "sheet_tests"),

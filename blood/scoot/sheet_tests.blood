@@ -111,12 +111,14 @@ test "all of ASCII can be typed wherever letters are Latin" {
 test "the keys are those a person would press" {
     provide { std.sys.Host, Xkb } {
         let de = board("de")?
-        // AltGr is key 100; q, e, 7.
-        for x in [(0x40u32, 16u32), (0x20ac, 18), (0x7b, 8)] { assert de.typing(x.0)?.first == Chord { held: [100, 0, 0, 0, 0, 0, 0, 0], n: 1, key: x.1 } && de.typing(x.0)?.second is .None }
-        // The accent, then the letter: which key, and how many are held.
-        for x in [(0xe9u32, 13u32, 0u64), (0xc9, 13, 1), (0xea, 41, 0)] {
+        // The first key that is AltGr is 84, which few keyboards have, as in Rust; q, e, 7.
+        for x in [(0x40u32, 16u32), (0x20ac, 18), (0x7b, 8)] { assert de.typing(x.0)?.first == Chord { held: [84, 0, 0, 0, 0, 0, 0, 0], n: 1, key: x.1 } && de.typing(x.0)?.second is .None }
+        // The accent, then the letter: which key, and how many are held. The first
+        // key with a circumflex has it behind AltGr.
+        for x in [(0xe9u32, 13u32, 0u64, 0u64), (0xc9, 13, 0, 1), (0xea, 40, 1, 0)] {
             let t = de.typing(x.0)?
-            assert t.first.n == 0 && t.first.key == x.1 && t.second is .Some(e) && e.key == 18 && e.n == x.2
+            let e = t.second ?? Chord {}
+            if (t.first.key, t.first.n, e.key, e.n) != (x.1, x.2, 18, x.3) { std.r#test.fail_msg("${x.0}: ${t.first.key} ${t.first.n} ${e.key} ${e.n}") }
         }
         assert de.typing('z')?.first.key == 21 && de.typing(10)?.first.key == 28 && de.typing(13)?.first.key == 28 && de.typing(9)?.first.key == 15
         let us = board("us")?
