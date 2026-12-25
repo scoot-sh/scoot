@@ -19,7 +19,7 @@ test "a file of thousands of keys is read as one of few is" {
     assert e.looks > 0 && e.looks < 30_000
     // Nothing of it is left for the next file, long or short.
     e.read(b"[Desktop Entry]\nK1=x\n"[..])?
-    assert e.raw(b"K1") == .Some("x") && e.raw(b"K2") is .None && e.table.len() == 0
+    assert e.raw(b"K1") == .Some("x") && e.raw(b"K2") is .None && e.table.len() == 0 && e.looks == 0
 }
 
 /// Names of 26 letters that all have one hash: "bb" and "cB" are the same to it.

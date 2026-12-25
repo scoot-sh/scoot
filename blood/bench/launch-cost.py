@@ -9,6 +9,7 @@ and the clock since it was started. "rest" is all it used until a second later: 
 did before the picture and after it. Then 24 keys: "the first key", and "a key", the mean of the 23 others.
 
   FRESH=1   a new scoot for every start, as when nothing has run for long
+  AGE=3     how many seconds the programs' files are there before the first start
   KEYS=0    only the start
   EACH=1    also each key by itself
   SAVE=FILE keeps the rounds, so that several short runs make one table
@@ -67,6 +68,8 @@ class World:
         for x in ("home", "cfg/scoot", "state/scoot/look", "cache", "data/applications"): os.makedirs(d + "/" + x)
         open(d + "/cfg/scoot/config.toml", "w").close()
         for i in range(200): open(d + "/data/applications/app%d.desktop" % i, "w").write("[Desktop Entry]\nType=Application\nName=Program %d\nComment=Does thing %d\nExec=app%d %%U\nKeywords=a;b%d;\n" % (i, i, i, i))
+        # Files as new as these are read again at each start, by Blood's launcher.
+        time.sleep(float(os.environ.get("AGE", "3")))
         self.env = {"PATH": "/nowhere", "HOME": d + "/home", "USER": "nobody", "LANG": "C.UTF-8", "TZ": "UTC", "XDG_RUNTIME_DIR": d, "XDG_CONFIG_HOME": d + "/cfg", "XDG_STATE_HOME": d + "/state", "XDG_CACHE_HOME": d + "/cache", "XDG_DATA_HOME": d + "/data", "XDG_DATA_DIRS": d + "/none", "SCOOT_SOCKET": d + "/ipc.sock"}
         self.scoot = subprocess.Popen([SCOOT, "--headless", "--width", "1920", "--height", "1080", "--socket", d + "/ipc.sock"], env=self.env, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(d + "/log", "a"))
         end = time.time() + 15
