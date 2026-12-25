@@ -73,15 +73,81 @@ Medians, with no sign test yet. Losses first.
 
 At rest every one of them uses no processor time, in both languages.
 
-## After the fixes
+## After the fixes: 2026-12-25
+
+Starts, with everything in the page cache, processor time, 40 rounds each. The
+login screen is built at bc559c830; the others with the launcher's index (328bef291).
+
+| Start | Rust | Blood | |
+|---|---|---|---|
+| scoot | 14.9 ms | 4.8 ms | win, 40 of 40 |
+| Lock | 13.0 ms | 10.3 ms | win, 39 of 40 |
+| Login screen | 17.0 ms | 12.0 ms | win, 35 of 40 |
+| Portal | 1.4 ms | 0.7 ms | win, 34 of 40 |
+| Bar | 2.6 ms | 1.7 ms | win, 33 of 40 |
+| Launcher | 4.1 ms | 3.0 ms | win, 30 of 40 |
+| Wallpaper | 0.9 ms | 0.8 ms | win, 27 of 40 |
+| Notifications | 1.3 ms | 1.5 ms | **loss**, 11 of 40 |
+| Launcher with 2,000 programs, both indexes kept (`--opt s`) | 5,953 us | 4,866 us | least 5,252 and 4,377; no sign test yet |
+| Login screen, first picture on the clock | 25.5 ms | 20.7 ms | not to be told apart, 26 of 40 |
+
+The login screen's memory, 9 rounds, before the dead keys were put off:
 
 | | Rust | Blood | |
 |---|---|---|---|
-| Launcher, 2,000 programs, both indexes kept (40 rounds; Blood built with `--opt s`) | 5,953 us | 4,866 us | least: 5,252 and 4,377 us |
-| Login screen, start (40 rounds) | 17.0 ms | 12.0 ms | win, 35 of 40 |
-| Login screen, first picture (40 rounds) | 25.5 ms | 20.7 ms | not to be told apart, 26 of 40 |
-| Login screen, memory (9 rounds) | 9,454 KB | 5,983 KB | win, 9 of 9 |
-| Login screen, memory it wrote (9 rounds) | 2,380 KB | 2,556 KB | not to be told apart, 4 of 9 |
-| Login screen, most memory (9 rounds) | 17,044 KB | 15,640 KB | win, 8 of 9 |
+| In all | 9,454 KB | 5,983 KB | win, 9 of 9 |
+| Written by it | 2,380 KB | 2,556 KB | not to be told apart, 4 of 9 |
+| Most | 17,044 KB | 15,640 KB | win, 8 of 9 |
 
-Memory rows of the login screen were taken before the dead keys were put off.
+## Still open
+
+Every row here is a loss, or was one when last measured.
+
+| | Rust | Blood |
+|---|---|---|
+| Notifications, start | 1.3 ms | 1.5 ms |
+| Notifications, one card (9 rounds, no sign test) | 0.8 ms | 1.1 ms |
+| Wallpaper, memory at rest | 1,910 KB | 2,161 KB |
+| Launcher, memory at the end | 4,359 KB | 4,458 KB |
+| Switcher, open: time / memory (one run, machine busy) | 471 us / 2,236 KB | 581 us / 2,492 KB |
+| Switcher, memory at rest (one run) | 3,018 KB | 3,495 KB |
+| Size of the lock (with its checker 0.20 MB more) | 1,725 KB | 2,101 KB |
+| Size of the login screen, `--opt s` | 2,119 KB | 2,297 KB |
+| Size of the wallpaper, `--opt 2` | 2,102 KB | 2,166 KB |
+| Size of the launcher | 3,347 KB | 3,477 KB |
+
+Sizes are of builds on vm2; the packages, built for any machine, are smaller. Not
+measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
+
+## What is proven, and how
+
+- The launcher's kept index never shows a program that was removed or changed: 320
+  starts after random changes on whole programs gave the same as starts that kept
+  nothing. In one run of 80 such starts Rust's own index was out of date 44 times.
+- The login screen's glow comes from a table. All 8.6 billion cases of color, ink,
+  step, strength and dither were compared with the pixel's own sum, by a C program
+  with the same arithmetic; one of them differed and is now taken care of and tested.
+- The lock and the login screen read the table of dead keys at the first key that may
+  need it. `bench/passwords.txt` has 11 passwords (dead keys on three layouts, Compose,
+  a table of one's own, two damaged ones, Amharic, no locale). Both programs take all.
+- Pictures of the lock, the login screen, the launcher and notification cards are the
+  same as Rust's, but for what is listed below.
+
+## What Blood made different
+
+- The launcher's index is checked against each file it came from, `TryExec` programs
+  included, before anything of it is shown.
+- The clock's pixels are let go when they are on the screen, and a plain ground is made
+  again instead of kept: memory is a third less than Rust's.
+
+## Pictures that differ from Rust's
+
+- `shadow-tight` of the launcher at scale 1.5: by 10 of 255 at most. It did so before
+  this work.
+- After logind goes away, Blood shows the caret again at once and Rust does not.
+- Not from this work: in `wear-live.sh` the toast "Look changed to" has another font,
+  size and corner than Rust's, and edges of popups and of the launcher differ.
+
+## Bugs found in Rust
+
+- The launcher's kept index still lists a program whose `TryExec` program was removed.
