@@ -22,6 +22,8 @@ struct Pen {
     /// Whether to write down in `ends` which knots end a piece of the path.
     tells: bool = false
     ends: Vec<u64> = []
+    /// For how many knots the budget was asked.
+    priv paid: u64 = 0
     /// A new part was asked for, and does not merely follow one that was closed.
     priv moved: bool = false
 }
@@ -29,10 +31,13 @@ struct Pen {
 /// What a knot takes of memory, with where it ends a piece, in lists that have grown to
 /// twice their length.
 priv const KNOT: u64 = 64
+/// So many knots are asked for at a time.
+priv const SOME_KNOTS: u64 = 32
 priv const PART: u64 = 64
 
 fn Pen.clear(mut p: Pen, mut cost: Budget) {
-    cost.free(p.knots.len() * KNOT + p.parts.len() * PART)
+    cost.free(p.paid * KNOT + p.parts.len() * PART)
+    p.paid = 0
     p.knots.clear()
     p.parts.clear()
     p.ends.clear()
@@ -44,8 +49,11 @@ fn Pen.clear(mut p: Pen, mut cost: Budget) {
 /// The one way to a new knot.
 @inline(always)
 priv fn Pen.tie(mut p: Pen, k: Knot, mut cost: Budget) fails { Bad } {
-    cost.toil(12)?
-    cost.hold(KNOT)?
+    if p.knots.len() == p.paid {
+        cost.toil(SOME_KNOTS * 12)?
+        cost.hold(SOME_KNOTS * KNOT)?
+        p.paid += SOME_KNOTS
+    }
     p.knots.push(k)
 }
 

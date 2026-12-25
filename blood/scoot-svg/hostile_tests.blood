@@ -91,3 +91,17 @@ test "words that grow are refused for their memory" {
     let end = refusal(file, 16)
     assert end == "too much memory" || end == "too much work"
 }
+
+test "looking up a name and working out a style are counted" {
+    let long = times("a", 500)
+    let start = Budget.make(1_000_000, 1_000_000)
+    let d = Doc.read(std.bytes.of_str("<svg><clipPath id='${long}'/><g clip-path='url(#${long})'/></svg>"), mut start)?
+    let sheet = Sheet.read(d, mut start)?
+    let cost = Budget.make(1_000_000, 1_000_000)
+    let own: Vec<Attr> = []
+    let s = sheet.style(d, 2, Style {}, mut own, mut cost)?
+    let styled = cost.cost().work
+    assert styled >= 300 + 500 * 6
+    assert d.find(s.clip, .Clip, mut cost)? == .Some(1)
+    assert cost.cost().work - styled >= 500 * 15
+}
