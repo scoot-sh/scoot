@@ -452,6 +452,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "--locker":
         sys.exit(locker())
     scoot = os.path.abspath(sys.argv[1])
+    if not os.access(scoot, os.X_OK):
+        sys.exit(f"sleep.py: no program {scoot}")
     nights(scoot, LOCKER)
     if sys.argv[2:]:
         nights(scoot, sys.argv[2:])

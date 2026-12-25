@@ -83,6 +83,8 @@ test "without a locker the screen says why, and one is started until one is ther
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let dir = locker("red", "echo 'scootlock: the checker is gone'; exit 1")?
         let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+        // Frames with round corners keep their pictures from one to the next.
+        r.house.server.world.look.radius = 8
         r.house.server.shut("it was too slow")
         assert r.until { s => s.trial.fit is .Fails(_) }
         r.house.run()
@@ -99,6 +101,11 @@ test "without a locker the screen says why, and one is started until one is ther
         let end = std.perf.now_ns() + 5_000_000_000
         while ran(dir).0 < 2 && std.perf.now_ns() < end { r.tap(X); r.house.run() }
         assert ran(dir).0 == 2 && ran(dir).1 == 1 && r.heard() == 0
+        // Also when the next one is far off.
+        let _ = r.house.server.relock.next(true, .None, std.perf.now_ns() + 3600 * STARTS_NS)
+        let far = r.house.server.alone_until() ?? 0
+        r.tap(X)
+        assert far > 0 && (r.house.server.alone_until() ?? far) < far
         // Any locker gets it, and then it is as if nothing had been.
         r.says(locks())
         assert !r.house.server.world.guard.is_abandoned() && r.house.server.world.plight.is_empty() && r.house.server.alone_until() is .None

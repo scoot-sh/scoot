@@ -23,8 +23,8 @@ fn Server.mind_alone(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Fs
     s.was_here = here
     let busy = s.locker_busy(now)
     if s.relock.next(true, busy, now) { s.start_another() }
-    // One that fails says why to whoever tries it.
-    if busy is .None && !s.lock_fault.is_empty() && !s.asked_why && s.trial.child.pid == 0 && can_say(s.options.lock) {
+    // One that fails says why to whoever tries it, once.
+    if !s.lock_fault.is_empty() && !s.asked_why && s.trial.child.pid == 0 && can_say(s.options.lock) {
         s.asked_why = true
         s.try_locker(now)
     }
