@@ -3,11 +3,11 @@ namespace scoot.desk
 
 const S: u64 = 1_000_000_000
 
-/// One more caller.
-priv fn Desk.call(mut d: Desk, path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+/// One more caller, let in or not.
+priv fn Desk.call(mut d: Desk, path: str, few: bool) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let fd = std.os.into_raw(std.os.unix_connect(path)?)
     std.os.fcntl_nonblocking(fd, true)?
-    d.accept()
+    d.accept(few)
     fd
 }
 
@@ -23,9 +23,9 @@ test "64 callers that read nothing lose their places after ten seconds, and nobo
         let path = "/tmp/scoot-desk-${std.sys.Clock.wall().ns}.sock"
         let d = Desk.open(path)?
         let calls: Vec<i32> = []
-        for _ in 0..MOST { calls.push(d.call(path)?) }
+        for _ in 0..MOST { calls.push(d.call(path, false)?) }
         for i in 0..MOST { d.server.reply(i, Vec.zeroed_u8(1 << 20)); d.server.flush(i) }
-        let late = d.call(path)?
+        let late = d.call(path, false)?
         assert drink(late, 4096).contains("refused: scoot serves at most 64 ipc connections")
         let turn = scootkit.turn.Turn.new<scoot.server.Source>()
         d.watch(mut turn, 100 * S)
@@ -36,11 +36,25 @@ test "64 callers that read nothing lose their places after ten seconds, and nobo
         d.watch(mut turn, 109 * S)
         d.watch(mut turn, 110 * S)
         assert d.server.len() == 1 && d.due(110 * S, 0) == 119 * S
-        let next = d.call(path)?
+        let next = d.call(path, false)?
         assert d.server.len() == 2 && drink(next, 4096) == ""
         for fd in calls { scoot.sys.close(fd) }
         scoot.sys.close(late)
         scoot.sys.close(next)
+        d.close()
+        std.os.unlink_quiet(path.replace(".sock", ".lock"))
+    }
+}
+
+test "with few descriptors left a caller hears why it is turned away" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scoot-few-${std.sys.Clock.wall().ns}.sock"
+        let d = Desk.open(path)?
+        let fd = d.call(path, true)?
+        assert d.server.len() == 0
+        let said = drink(fd, 4096)
+        assert said.starts_with("{\"type\":\"error\"") && said.contains("fewer than 16 fds free")
+        scoot.sys.close(fd)
         d.close()
         std.os.unlink_quiet(path.replace(".sock", ".lock"))
     }

@@ -31,6 +31,9 @@ pub struct Server {
     priv message: scoot.sys.Message
     priv listener: i32
     priv pace: scoot.pace.Pace = scoot.pace.Pace.new()
+    priv gauge: scoot.gauge.Gauge
+    /// How many descriptors a client may send that no request takes.
+    priv most_loose: u64
     /// Accepting failed: leave the listener alone until then.
     priv deaf_until: u64 = 0
     priv commits: u64 = 0
@@ -124,7 +127,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
-    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    Server { world, painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -200,7 +203,13 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
             }
             .Listener => s.accept()
             .Client(i) => if how & 0x19 != 0 { s.hear(i) }
-            .Door => s.desk.accept()
+            .Door => {
+                s.gauge.look(s.world.idle.now)
+                let few = !s.gauge.has(scoot.gauge.FOR_CALLERS)
+                if few { scoot.log.warn("refused an ipc connection: file-descriptor pressure") }
+                s.desk.accept(few)
+                s.gauge.opened()
+            }
             .Caller(id) => s.desk.hear(id)
             .Host => { hosted = true }
             .Hardware(i) => { ready[i] = true }
@@ -341,13 +350,20 @@ pub fn Server.start(mut s: Server, argv: [str]) -> str needs { std.os.Libc, std.
     } catch { std.os.Errno { code } => "cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}" }
 }
 
-priv fn Server.accept(mut s: Server) needs { scoot.sys.Sys, std.os.Libc } {
+priv fn Server.accept(mut s: Server) needs { Machine } {
     let listener = std.os.from_raw(s.listener)
     let fd = try { std.os.into_raw(std.os.unix_accept(listener)?) } catch { std.os.Errno { .. } => -1 }
     let _ = std.os.into_raw(move listener)
     if fd < 0 {
         // Out of descriptors, likely: asking again at once would spin.
         s.deaf_until = std.perf.now_ns() + 100_000_000
+        return
+    }
+    s.gauge.look(s.world.idle.now)
+    s.gauge.opened()
+    if !s.gauge.has(scoot.gauge.FOR_CLIENTS) {
+        scoot.log.warn("out of file descriptors; shed a pending wayland connection")
+        scoot.sys.close(fd)
         return
     }
     let _ = s.take(fd)
@@ -392,7 +408,7 @@ priv fn Server.hear(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     }
     s.lines[i].input.copy_within(0, at, have - at)
     s.lines[i].have = have - at
-    if s.lines[i].fds.len() > 28 { s.world.fail(c, 1, scoot.wl_display.ERROR_INVALID_METHOD, "descriptors nobody asked for") }
+    if s.lines[i].fds.len() > s.most_loose { s.world.fail(c, 1, scoot.wl_display.ERROR_INVALID_METHOD, "too many file descriptors queued") }
 }
 
 /// Sends what waits, cuts off who must go, closes what is done with.

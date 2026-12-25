@@ -72,7 +72,10 @@ pub fn Desk.due(d: Desk, now: u64, last_commit: u64) -> u64 {
     at
 }
 
-pub fn Desk.accept(mut d: Desk) needs { std.os.Libc, scootkit.sys.Sys } { d.server.accept() }
+/// `few`: hardly any descriptors are left, so nobody gets in.
+pub fn Desk.accept(mut d: Desk, few: bool) needs { std.os.Libc, scootkit.sys.Sys } { d.server.accept(if few { FEW } else { "" }) }
+
+const FEW: str = "refused: scoot is under file-descriptor pressure (fewer than ${scoot.gauge.FOR_CALLERS} fds free); retry in a moment -- this connection cost nothing, and pressure lifts as soon as whoever is holding fds lets go"
 
 /// Something came from a client, or it will take more.
 pub fn Desk.hear(mut d: Desk, from: u64) needs { std.os.Libc, scootkit.sys.Sys } {

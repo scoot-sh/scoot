@@ -169,7 +169,9 @@ pub fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc 
 
 /// Takes in whoever is waiting. A full house drops its oldest client that
 /// is not subscribed.
-pub fn Server.accept(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
+///
+/// With a `refusal` nobody gets in, and hears that.
+pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scootkit.sys.Sys } {
     for _ in 0..s.limits.conns {
         let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
         let len = std.os.SockLen { len: 128 }
@@ -182,8 +184,9 @@ pub fn Server.accept(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
         // F_SETFD, FD_CLOEXEC.
         let _ = std.os.Libc.fcntl(fd, 2, 1) ?? 0
         std.os.fcntl_nonblocking(fd, true) ?? ()
-        if s.conns.len() >= s.limits.conns && !s.limits.full.is_empty() {
-            let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(s.limits.full)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
+        let why = if !refusal.is_empty() { refusal } else if s.conns.len() >= s.limits.conns { s.limits.full } else { "" }
+        if !why.is_empty() {
+            let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(why)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
             std.os.close_quiet(std.os.from_raw(fd))
             continue
         }
