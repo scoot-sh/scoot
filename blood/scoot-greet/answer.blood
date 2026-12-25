@@ -15,10 +15,9 @@ pub const MAX_ANSWER: u64 = 1024
 priv const FRAME: u64 = MAX_ANSWER + 1
 priv const HEAD: str = r##"{"type":"post_auth_message_response","response":""##
 priv const ROOM: u64 = 12_288
-/// The largest page any arm64 kernel uses: on Apple's machines it is 16 KB, and
-/// the kernel refuses what does not start at a page. All of it is the answer's,
-/// since the kernel does what it is asked to whole pages.
-const PAGE: u64 = 65_536
+/// How much of pages of size `page` is the answer's: whole ones, since the kernel
+/// does what it is asked to those, and refuses what does not start at one.
+fn whole_pages(page: u64) -> u64 { (ROOM + page - 1) / page * page }
 
 pub linear struct Answer {
     priv room: Vec<u8>
@@ -41,15 +40,13 @@ pub enum Taken { More, Whole, Bad(Fault) }
 /// Without the kernel's help: for tests.
 pub fn Answer.plain() -> Answer { Answer { room: Vec.zeroed_u8(ROOM), from: 0 } }
 
-/// How far into memory at `at` the first whole page starts.
-fn to_page(at: u64) -> u64 { (PAGE - at % PAGE) % PAGE }
-
 /// Never swapped, never in a dump, empty in a fork.
 pub fn Answer.new() -> Answer needs { scootkit.sys.Sys, Kernel } {
-    let a = Answer { room: Vec.zeroed_u8(PAGE * 2), from: 0 }
+    let size = scootkit.sys.page_size()
+    let a = Answer { room: Vec.zeroed_u8(whole_pages(size) + size), from: 0 }
     let at = scootkit.sys.address_of(a.room)
-    a.from = to_page(at)
-    let page = std.ffi.CSize.from_u64(PAGE)
+    a.from = scootkit.sys.to_page(at, size)
+    let page = std.ffi.CSize.from_u64(whole_pages(size))
     a.locked = Kernel.mlock(at + a.from, std.ffi.CSize.from_u64(ROOM)) == 0
     a.undumped = Kernel.madvise(at + a.from, page, DONT_DUMP) == 0
     a.unforked = Kernel.madvise(at + a.from, page, WIPE_ON_FORK) == 0

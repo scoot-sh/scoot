@@ -3,33 +3,17 @@
 /// would be as large as if it always drew.
 namespace scootui.draw.release
 
-/// The largest page any arm64 kernel uses.
-priv const LARGEST: u64 = 65536
 priv const DONTNEED: i32 = 4
-/// AT_PAGESZ, in what the kernel tells a program at its start.
-priv const PAGE_SIZE: u64 = 6
 /// Less than this is not worth asking for.
 priv const LEAST: u64 = 65536
 
-/// The kernel would forget whole pages, so a wrong size here would be a crash.
-priv fn page() -> u64 needs { std.sys.Fs } {
-    let told = std.sys.Fs.read_regular_bounded("/proc/self/auxv", 4096) catch { std.sys.IoError { .. } => return LARGEST }
-    let told = told.into_vec()
-    let at: u64 = 0
-    while at + 16 <= told.len() {
-        let size = std.bytes.load_u64_le(told, at + 8)
-        if std.bytes.load_u64_le(told, at) == PAGE_SIZE && size >= 4096 && size <= LARGEST && size.popcount() == 1 { return size }
-        at += 16
-    }
-    LARGEST
-}
-
 /// Forgets a buffer.
-pub fn bytes(move old: Vec<u8>) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } {
+pub fn bytes(move old: Vec<u8>) needs { secret.line.Pages, scootkit.sys.Sys } {
     if old.len() < LEAST { return }
-    let page = page()
+    // The kernel would forget whole pages, so a wrong size here would be a crash.
+    let page = scootkit.sys.page_size()
     let from = scootkit.sys.address_of(old)
-    let first = from + (page - from % page) % page
+    let first = from + scootkit.sys.to_page(from, page)
     let end = (from + old.len()) / page * page
     // Pages that are this buffer's alone read as zeros from here on, and nothing
     // reads them.
@@ -40,29 +24,28 @@ pub fn bytes(move old: Vec<u8>) needs { std.sys.Fs, secret.line.Pages, scootkit.
     old.clear()
 }
 
-pub fn layer(move l: scootui.draw.layer.Layer) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } { bytes(move l.pixels) }
+pub fn layer(move l: scootui.draw.layer.Layer) needs { secret.line.Pages, scootkit.sys.Sys } { bytes(move l.pixels) }
 
 /// Forgets a font file.
-pub fn file(move f: scootui.draw.font.File) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } { bytes(move f.data) }
+pub fn file(move f: scootui.draw.font.File) needs { secret.line.Pages, scootkit.sys.Sys } { bytes(move f.data) }
 
 /// Forgets a text's fonts and letters.
-pub fn text(move t: scootui.draw.text.Text) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } {
+pub fn text(move t: scootui.draw.text.Text) needs { secret.line.Pages, scootkit.sys.Sys } {
     for f in move t.files { file(move f) }
     bytes(move t.coverage)
 }
 
+// Of sizes that lie side by side in the heap, some of them with a page in common.
 test "what is given back is gone, and what is beside it stays" {
-    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
-        let size = page()
-        assert size >= 4096 && size <= LARGEST
+    provide { secret.line.Pages, scootkit.sys.Sys } {
         let all: Vec<Vec<u8>> = []
-        for i: u8 in 1..8 {
-            let v: Vec<u8> = Vec.zeroed_u8(300_000 + i.to_u64() * 13)
+        for i: u8 in 1..42 {
+            let v: Vec<u8> = Vec.zeroed_u8(66_000 + i.to_u64() * 1_531)
             for k in 0..v.len() { v[k] = i }
             all.push(v)
         }
-        for i in [5u64, 3, 1] { if all.try_remove(i) is .Some(v) { bytes(move v) } }
-        assert all.len() == 4
+        for i in 0..20u64 { if all.try_remove(39 - i * 2) is .Some(v) { bytes(move v) } }
+        assert all.len() == 21
         for v in all { assert !v.any({ b => b != v[0] }) && v[0] % 2 == 1 }
     }
 }
