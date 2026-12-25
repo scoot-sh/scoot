@@ -1,0 +1,106 @@
+/// When a way in ends, and what else the daemon does by itself: what is wished for
+/// is set, and one turn is taken. The compositor's end of the wire says nothing.
+namespace scootbg
+
+const SCREEN: Size = Size { w: 40, h: 30 }
+priv const RED: Color = Color { r: 200, g: 0, b: 0 }
+priv const BLUE: Color = Color { r: 0, g: 0, b: 200 }
+
+priv fn of_color(color: Color) -> Drawn { Drawn { content: .Plain { color }, size: SCREEN, scale: .Whole { n: 1 } } }
+
+/// A daemon with one output that shows red.
+priv fn red(dir: str) -> Daemon needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
+    let (ours, theirs) = scootkit.sys.pair()?
+    std.os.close_quiet(std.os.from_raw(theirs))
+    let words: Vec<str> = []
+    let (keeper, _) = Keeper.open("none", mut words)
+    keeper.file = .None
+    let b = Daemon { d: scootkit.display.Display.on(ours), server: scootkit.control.Server.claim("test", "${dir}/s.sock")?, keeper }
+    b.registry = b.d.id(.Registry)
+    b.compositor = b.d.id(.Other)
+    b.viewporter = b.d.id(.Other)
+    b.pixels = b.d.id(.Other)
+    b.started = true
+    let h = Head { id: 1, global: 1, version: 4, output: b.d.id(.Output { head: 1 }), surface: b.d.id(.Surface { head: 1 }), viewport: b.d.id(.Other), buffer: b.d.id(.Other) }
+    h.screen.coming.mode = .Some(SCREEN)
+    h.screen.told()
+    h.screen.surface = .Open { serial: 1, asked: SCREEN, steady: true }
+    h.screen.drawn = .Some(of_color(RED))
+    b.heads.push(h)
+    b
+}
+
+priv fn Daemon.wish(mut b: Daemon, move workspace: Option<str>, move show: Option<Show>) {
+    let made = b.next_made()
+    let _ = b.choices.put(Wish { workspace, show, made })
+}
+
+test "a way in goes on while its end is wished for, and ends with that wish" {
+    // What is wished for while blue comes in; whether a frame of it is on the screen.
+    for (wish, begun, goes_on) in [(Option<Color>.Some(BLUE), false, true), (.Some(BLUE), true, true), (.Some(RED), false, false), (.Some(RED), true, false), (.Some(BLACK), true, false), (.None, true, false)] {
+        provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+            let b = red(dir)?
+            defer b.server.release()
+            let buffers = [b.d.id(.Piece { head: 1, which: 0 }), b.d.id(.Piece { head: 1, which: 1 })]
+            b.heads[0].play = .Some(Play { target: of_color(BLUE), child: scootkit.proc.Child.none(), file: -1, buffers, shows: if begun { .Some(0) } else { .None } })
+            b.heads[0].screen.entering = .Some(.Fade)
+            if begun { b.heads[0].screen.drawn = .Some(Drawn { content: .Between, size: SCREEN, scale: .Whole { n: 1 } }) }
+            b.wish(.None, if wish is .Some(color) { .Some(.Plain { color }) } else { .None })
+            b.settle()?
+            assert (b.heads[0].play is .Some(_)) == goes_on
+            assert (b.heads[0].screen.entering is .Some(_)) == goes_on
+            // Its memory goes with it, and what is wished for is there at once.
+            for id in buffers { assert (b.d.what(id) is .Some(_)) == goes_on }
+            if !goes_on { assert b.heads[0].screen.drawn == (if wish is .Some(color) { Option<Drawn>.Some(of_color(color)) } else { .None }) }
+        }? }
+    }
+}
+
+test "workspaces are asked for once one has a wallpaper, and not before" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } { std.r#test.with_temp_dir("bg") { dir =>
+        let b = red(dir)?
+        defer b.server.release()
+        b.offered = 7
+        b.wish(.None, .Some(.Plain { color: RED }))
+        b.settle()?
+        assert b.manager == 0
+        b.wish(.Some("2"), .Some(.Plain { color: BLUE }))
+        b.settle()?
+        assert b.manager != 0 && b.d.what(b.manager) == .Some(.Manager)
+    }? }
+}
+
+test "a way in says all of each frame that is not as the one before, and little more" {
+    let size = Size { w: 160, h: 96 }
+    let (old, new, wide) = (made_up(size), even(BLUE, size), size.w.to_u64() * 4)
+    let n = old.len()
+    provide { std.Unsafe, std.sys.Host, std.os.Libc, scootkit.sys.Sys } { provide { scootkit.sys.Straight.Live } {
+        for (kind, soft) in [(Kind.Wipe, 8u32), (.Grow, 8), (.Bloom, 8), (.Curtain, 8), (.Dawn, 8), (.Dusk, 8), (.Wipe, 0), (.Grow, 0)] {
+            let e = Entrance { kind, ms: 200, feather: .Some(soft) }
+            let file = std.os.into_raw(scootkit.sys.memfd(n * 2)?)
+            let out = scootkit.sys.Shared.map(file, n * 2)?
+            let light: Vec<u8> = if e.follows() { light_of(new, size) } else { [] }
+            let p = Player { e, size, start: 0, field: Field.new(e, if e.follows() { size } else { Size { w: 1, h: 1 } }, light), last: e.easing.at(0.0), line: std.Vec.zeroed_u8(wide) }
+            let (seen, frame, said) = (old.clone(), std.Vec.zeroed_u8(n), 0u64)
+            for i in 1..20 {
+                // The two take turns.
+                let which = i % 2
+                p.free = [which == 0, which == 1]
+                p.draw(i.to_f64() / 20.0, Rows { px: old, skip: wide }, Rows { px: new, skip: wide }, out)
+                assert (std.os.Libc.pread(file, mut frame, (which * n).to_i64())?).to_u64() == n
+                for a in p.changed {
+                    said += a.w.to_u64() * a.h.to_u64()
+                    for y in a.y..a.y + a.h {
+                        let at = y.to_u64() * wide + a.x.to_u64() * 4
+                        for k in at..at + a.w.to_u64() * 4 { seen[k] = frame[k] }
+                    }
+                }
+                assert seen.view_of().eq(frame)
+            }
+            // An area has no hole, so a ring is said with its middle.
+            if kind != .Grow && kind != .Bloom { assert said < size.w.to_u64() * size.h.to_u64() * 8 }
+            out.unmap()
+            std.os.close_quiet(std.os.from_raw(file))
+        }
+    } }
+}

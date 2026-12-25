@@ -145,8 +145,8 @@ def way(r):
     return out + (["--angle", str(r.randrange(360))] if r.random() < 0.3 else [])
 
 
-def place(r, maps):
-    return (["--output", r.choice(["headless", "headless-2"])] if r.random() < 0.4 else []) + (["--workspace", str(r.randint(1, 3))] if maps and r.random() < 0.3 else [])
+def place(r):
+    return (["--output", r.choice(["headless", "headless-2"])] if r.random() < 0.4 else []) + (["--workspace", str(r.randint(1, 3))] if r.random() < 0.3 else [])
 
 
 def table(r, room):
@@ -155,22 +155,21 @@ def table(r, room):
     return {"image": f"{room.dir}/{r.choice(['0', '1', '2', 'none'])}.png", "mode": r.choice(["fill", "fit", "center", "tile"])}
 
 
-def step(r, room, tale, maps):
-    """One command. A plain `clear` over a workspace's own wallpaper is forgotten when
-    the daemon starts again, as with Rust's: a storm that `maps` those has none."""
+def step(r, room, tale):
+    """One command."""
     kind = r.random()
     if kind < 0.6:
         what = color(r) if r.random() < 0.4 else f"{room.dir}/{r.randrange(3)}.png"
-        words = ["set", what] + way(r) + place(r, maps)
+        words = ["set", what] + way(r) + place(r)
         if not what.startswith("#") and r.random() < 0.5:
             words += ["--mode", r.choice(["fill", "fit", "center", "stretch", "tile"])]
     elif kind < 0.68:
-        words = ["clear"] + (["--workspace", str(r.randint(1, 3))] if maps else place(r, maps))
+        words = ["clear"] + place(r)
     elif kind < 0.8:
         section = table(r, room)
         if r.random() < 0.5:
             section["output"] = {"headless-2": table(r, room)}
-        if maps and r.random() < 0.4:
+        if r.random() < 0.4:
             section["workspace"] = {str(r.randint(1, 3)): table(r, room)}
         words = ["apply-config", json.dumps(section)]
     elif kind < 0.9:
@@ -194,7 +193,7 @@ def storm(room, seed, steps):
     room.up()
     try:
         for _ in range(steps):
-            asked.append(step(r, room, tale, seed % 2 == 1))
+            asked.append(step(r, room, tale))
             if r.random() < 0.3:
                 room.query()
             time.sleep(r.choice([0, 0.016, 0.03, 0.05, 0.1, 0.25, 0.4]))
@@ -204,11 +203,6 @@ def storm(room, seed, steps):
                     p.wait(20)
                 except subprocess.TimeoutExpired:
                     raise Wrong("a command never heard back")
-        for m in json.loads(room.rest() and room.query())["workspaces"]:
-            # Kept is what each has, not whether a `set` came after it, as with Rust's.
-            shows = m["shows"]
-            words = [shows["color"]] if "color" in shows else [shows["image"], "--mode", shows["mode"]]
-            room.run(room.program, "set", *words, "--workspace", m["workspace"], *(["--output", m["output"]] if m["output"] else []))
         was, said = room.rest(), room.query()
         before = room.ticks()
         time.sleep(0.3)
