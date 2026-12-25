@@ -26,16 +26,7 @@ struct Ink {
 fn Ink.row(ink: Ink, mut on: Canvas, y: u64, from: u64, to: u64, cover: [u8]) {
     let at = y * on.w
     if ink.colors.len() == 0 {
-        let p = ink.plain
-        let solid = p >> 24 == 255
-        for x in from..to {
-            let c = cover[x]
-            if c == 0 { continue }
-            if c == 255 && solid { on.px[at + x] = p } else {
-                let s = if c == 255 { p } else { dim(p, c.to_u32()) }
-                on.px[at + x] = over(s, on.px[at + x])
-            }
-        }
+        lay_plain(mut on.px.items.slice_mut(at + from, at + to), cover[from..to], ink.plain)
         return
     }
     let start = ink.to.dot(Dot { x: from.to_f64() + 0.5, y: y.to_f64() + 0.5 })

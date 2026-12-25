@@ -40,6 +40,8 @@ fn Canvas.clear(mut c: Canvas) {
 }
 
 /// Every part of a pixel times `k` / 255.
+@inline(always)
+@overflow(wrap)
 fn dim(p: u32, k: u32) -> u32 {
     let rb = (p & 0xff00ff) * k + 0x800080
     let ag = (p >> 8 & 0xff00ff) * k + 0x800080
@@ -47,9 +49,24 @@ fn dim(p: u32, k: u32) -> u32 {
 }
 
 /// `s` laid over `d`.
-fn over(s: u32, d: u32) -> u32 {
-    let a = s >> 24
-    if a == 255 || d == 0 { s } else if a == 0 { d + s } else { s + dim(d, 255 - a) }
+@inline(always)
+@overflow(wrap)
+fn over(s: u32, d: u32) -> u32 { s + dim(d, 255 - (s >> 24)) }
+
+/// `p` laid over a row, as strong as `cover` says. Without a branch, so that several
+/// pixels are done at once.
+@overflow(wrap)
+fn lay_plain(mut row: [u32], cover: [u8], p: u32) {
+    let n = std.num.min(row.len(), cover.len())
+    let c = cover[0..n]
+    for i in 0..n { row[i] = over(dim(p, c[i].to_u32()), row[i]) }
+}
+
+@overflow(wrap)
+priv fn lay_row(mut row: [u32], from: [u32], alpha: u32) {
+    let n = std.num.min(row.len(), from.len())
+    let f = from[0..n]
+    for i in 0..n { row[i] = over(dim(f[i], alpha), row[i]) }
 }
 
 fn premultiplied(c: u32, alpha: f64) -> u32 {
@@ -60,10 +77,8 @@ fn premultiplied(c: u32, alpha: f64) -> u32 {
 /// Lays `from` over it, `alpha` of 255 strong.
 fn Canvas.lay(mut c: Canvas, from: Canvas, alpha: u32) {
     for y in from.top..from.bottom {
-        for i in y * c.w + from.left..y * c.w + from.right {
-            let p = from.px[i]
-            if p != 0 { c.px[i] = over(if alpha == 255 { p } else { dim(p, alpha) }, c.px[i]) }
-        }
+        let (a, b): (u64, u64) = (y * c.w + from.left, y * c.w + from.right)
+        lay_row(mut c.px.items.slice_mut(a, b), from.px[a..b], alpha)
     }
     c.touch(from.left, from.top, from.right, from.bottom)
 }

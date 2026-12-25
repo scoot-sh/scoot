@@ -64,13 +64,9 @@ pub fn draw(file: [u8], side: u64) -> Vec<u8> fails { Bad } {
     w.wide = view.w
     w.high = view.h
     if s.shown { w.children(f, 0, s, m, 0)? }
-    let out: Vec<u8> = Vec.with_capacity(side * side * 4)
-    for p in w.layers[0].px {
-        out.push((p & 255).to_u8())
-        out.push((p >> 8 & 255).to_u8())
-        out.push((p >> 16 & 255).to_u8())
-        out.push((p >> 24).to_u8())
-    }
+    let out = Vec.zeroed_u8(side * side * 4)
+    let all = w.layers[0]
+    for y in all.top..all.bottom { for i in y * side + all.left..y * side + all.right { std.bytes.store_u32_le(mut out.items, i * 4, all.px[i]) } }
     out
 }
 

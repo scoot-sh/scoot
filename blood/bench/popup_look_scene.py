@@ -12,6 +12,8 @@ def folder(r, names):
     os.makedirs(at)
     for n in names:
         shutil.copytree(os.environ["LOOKS"] + "/afterglow", f"{at}/{n}")
+        text = open(f"{at}/{n}/look.toml").read()
+        open(f"{at}/{n}/look.toml", "w").write(text.replace('name = "afterglow"', f'name = "{n}"'))
 
 
 def put_on(r, name):
