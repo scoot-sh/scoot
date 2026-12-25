@@ -9,7 +9,7 @@ memory at the start and at the end. A program that refuses the text has no numbe
 import re, statistics, sys, time, typing as _
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import importlib.util
-spec = importlib.util.spec_from_file_location("boards", __file__.rsplit("/", 1)[0] + "/typing.py"); boards = importlib.util.module_from_spec(spec); spec.loader.exec_module(boards)
+spec = importlib.util.spec_from_file_location("boards", __file__.rsplit("/", 1)[0] + "/typing-signs.py"); boards = importlib.util.module_from_spec(spec); spec.loader.exec_module(boards)
 
 def memory(pid): return int(re.search(r"^Private_Dirty:\s+(\d+)", open("/proc/%d/smaps_rollup" % pid).read(), re.M).group(1))
 

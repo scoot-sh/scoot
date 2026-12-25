@@ -78,7 +78,7 @@ test "whatever a row does, a client can ask for as well" {
 }
 
 test "words and rows are bounded, and cut between letters" {
-    verify.property(seed: 11, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 300) { mut t =>
         let s = Sheet {}
         for _ in 0..t.uint_span(0, 24) {
             for _ in 0..t.pick(120) { s.words.push_str(if t.pick(3) == 0 { "\u{20ac}" } else { "a" }) }
@@ -90,7 +90,7 @@ test "words and rows are bounded, and cut between letters" {
             at = s.rows[i].to
         }
         s.rows.len() <= MAX_ROWS && s.words.len() == at && at <= MAX_WORDS
-    }
+    }) == ""
 }
 
 test "numbers are written as they are" {

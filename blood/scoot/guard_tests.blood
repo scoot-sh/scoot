@@ -111,20 +111,14 @@ impl verify.Model<Room, Act> for Night {
 
 impl verify.Named<Act> for Night { fn action_name(_m: Night, a: Act) -> str { "${a}" } }
 
-priv fn walked(m: Night) -> u64 needs { std.r#test.Asserts } {
-    let found = verify.spec<Night, Room, Act>(m).try_explore(name: "lock", max_states: .Some(900_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    found.space.states_len()
+/// What walking through every state found.
+priv fn walked(m: Night) -> str {
+    prove.walked(prove.walk<Night, Room, Act>(m))
 }
 
-test "only who locked the session opens it, and hears that it is locked when nothing of it is seen" { assert walked(Night { mute: false }) > 1000 }
+test "only who locked the session opens it, and hears that it is locked when nothing of it is seen" { assert walked(Night { mute: false }) == "22347 states" }
 
-test "a screen that says nothing does not keep the locker waiting" { assert walked(Night { mute: true }) > 500 }
+test "a screen that says nothing does not keep the locker waiting" { assert walked(Night { mute: true }) == "10767 states" }
 
 test "a locker that has not drawn yet is waited for, a silent screen not for ever" {
     let g = Guard.new()

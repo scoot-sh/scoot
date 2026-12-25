@@ -138,20 +138,14 @@ impl verify.Model<Hand, Move> for Keyboard {
 
 impl verify.Named<Move> for Keyboard { fn action_name(_m: Keyboard, a: Move) -> str { "${a}" } }
 
-priv fn assert_right(m: Keyboard) needs { std.r#test.Asserts } {
-    let found = verify.spec<Keyboard, Hand, Move>(m.clone()).try_explore(name: "controls", max_states: .Some(1_000_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1000
+/// What walking through every state found.
+priv fn walked(m: Keyboard) -> str {
+    prove.walked(prove.walk<Keyboard, Hand, Move>(m))
 }
 
-test "nothing is done without two yeses, and Escape always leads back" { assert_right(Keyboard { field: Wishes {}, last: false }) }
+test "nothing is done without two yeses, and Escape always leads back" { assert walked(Keyboard { field: Wishes {}, last: false }) == "16128 states" }
 
-test "nor when someone signs in" { assert_right(Keyboard { field: Wishes { back: true, row: true }, last: true }) }
+test "nor when someone signs in" { assert walked(Keyboard { field: Wishes { back: true, row: true }, last: true }) == "16128 states" }
 
 priv fn all() -> Controls {
     let c = Controls { has_people: true, has_sessions: true, can: [true; 3], initials: ['a', 'b', 'b'] }

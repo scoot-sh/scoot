@@ -35,7 +35,7 @@ test "words from elsewhere are made plain" {
 }
 
 test "no words are longer than the bound, and what is cut shows it" {
-    verify.property(seed: 21, trials: 500) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 500) { mut t =>
         let words = ""
         for _ in 0..t.pick(260) { words = "${words}${["a", " ", "é", "\n", "語", "\u{1f600}", "\u{7}"][t.pick(7)]}" }
         for b in [scootui.draw.bound.MESSAGE, scootui.draw.bound.NAME] {
@@ -46,7 +46,7 @@ test "no words are longer than the bound, and what is cut shows it" {
             if bound(out, b) != out { return false }
         }
         true
-    }
+    }) == ""
 }
 
 fn initials(login: str, name: str) -> str { std.text.from_utf8_lossy(scootui.draw.avatar.Avatar.new(login, name).initials) }

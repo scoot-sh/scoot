@@ -127,7 +127,7 @@ priv fn drawing_order(all: Map<WindowId, Window>, ws: Workspace, under: Option<W
     s.visit.clear()
     s.keys.clear()
     for i in 0..n { s.by_id.push((ws.floating[i], i)) }
-    s.by_id.sort_unstable()
+    s.by_id.sort_unstable_by({ a, b => std.Ord.cmp(a, b) })
     for i in 0..n {
         let parent: Option<u64> = if parent_of(all, ws.floating[i]) is .Some(id) { place_in(s.by_id, id) } else { .None }
         s.parent.push(if parent == Option<u64>.Some(i) { .None } else { parent })
@@ -168,7 +168,7 @@ priv fn drawing_order(all: Map<WindowId, Window>, ws: Workspace, under: Option<W
         for i in 0..n { if i != c && s.dialog[i] { s.level[i] = std.num.max(s.level[i], above) } }
     }
     for i in 0..n { s.keys.push((s.level[i], s.depth[i], i)) }
-    s.keys.sort_unstable()
+    s.keys.sort_unstable_by({ a, b => std.Ord.cmp(a, b) })
 }
 
 priv fn place_float(w: World, o: Output, id: WindowId, shown: bool, mut out: Vec<Placement>) {

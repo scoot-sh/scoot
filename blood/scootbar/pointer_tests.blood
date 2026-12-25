@@ -20,7 +20,7 @@ priv struct Model { held: u32, alone: bool, last: u32, on: Option<scootbar.modul
 
 test "in any order, only a button alone clicks, and only where it went down" {
     let places: [Option<scootbar.module.Module>; 4] = [.None, .Some(.Clock), .Some(.Volume), .Some(.Custom(0))]
-    verify.property(seed: 11, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 2000) { mut t =>
         let p = Pointer.new()
         let m = Model { held: 0, alone: false, last: 9, on: .None }
         for _ in 0..t.uint_span(1, 30) {
@@ -50,7 +50,7 @@ test "in any order, only a button alone clicks, and only where it went down" {
             }
         }
         true
-    }
+    }) == ""
 }
 
 test "notches add up, a turn back starts afresh, and a wheel beats a touchpad" {
@@ -80,7 +80,7 @@ test "notches add up, a turn back starts afresh, and a wheel beats a touchpad" {
 }
 
 test "however a scroll is cut into frames, no notch is lost or made up" {
-    verify.property(seed: 12, trials: 1000) { mut t =>
+    assert prove.flaw(verify.check(seed: 12, trials: 1000) { mut t =>
         let p = Pointer.new()
         let (sum, steps): (i64, i64) = (0, 0)
         for _ in 0..t.uint_span(1, 40) {
@@ -90,5 +90,5 @@ test "however a scroll is cut into frames, no notch is lost or made up" {
             steps += p.scrolled()
         }
         steps == sum / 120
-    }
+    }) == ""
 }

@@ -53,7 +53,7 @@ test "all but the lock are asked for twice" {
 }
 
 test "nothing is done that was not pressed twice in a row" {
-    verify.property(seed: 11, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 3000) { mut t =>
         let m = scootbar.power.Menu.new()
         let s = scootbar.power.Settings { commands: [["lock"], [], [], [], []] }
         let last: u64 = 9
@@ -71,7 +71,7 @@ test "nothing is done that was not pressed twice in a row" {
             last = if what == .Arm { r } else { 9 }
         }
         good
-    }
+    }) == ""
 }
 
 test "logind's yes and no count, and nothing else does" {

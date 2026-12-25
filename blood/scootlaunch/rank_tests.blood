@@ -34,7 +34,7 @@ priv fn ends(s: [u32], q: [u32], k: u64, i: u64) -> Option<i32> {
 
 test "every score is what the rules give" {
     let letters = ["a", "b", " ", "-", "A"]
-    verify.property(seed: 8, trials: 30_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 30_000) { mut t =>
         let (field, query) = ("", "")
         for _ in 0..t.pick(9) { field.push(letters[t.pick(5)]) }
         for _ in 0..1 + t.pick(3) { query.push(letters[t.pick(5)]) }
@@ -44,7 +44,7 @@ test "every score is what the rules give" {
         // At the start of a field it is the whole score, though a later word may give more.
         if s.len() >= q.len() && s.view_of()[..q.len()].eq(q) { want = perfect(q.len()) }
         scored(field, query) == want
-    }
+    }) == ""
 }
 
 test "what a match is worth" {

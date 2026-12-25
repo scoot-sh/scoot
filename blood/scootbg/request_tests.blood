@@ -35,7 +35,7 @@ priv fn any_request(mut t: std.Tape) -> Request {
 priv fn read_line(text: str) -> Result<Request, Refused> { try { read_request(std.bytes.of_str(text.trim_end()))? } }
 
 test "a request is read as it was meant" {
-    verify.property(seed: 51, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 51, trials: 2000) { mut t =>
         let r = any_request(mut t)
         let line = r.line()
         let .Ok(again) = read_line(line) else { return false }
@@ -43,26 +43,26 @@ test "a request is read as it was meant" {
         let same = again.line() == line
         if r is .Change { show: a, output: o, workspace: w, entrance: e } { if again is .Change { show: b, output: p, workspace: x, entrance: f } { return same && a == b && o == p && w == x && (e == f || e.kind == .None && f.kind == .None) } }
         same
-    }
+    }) == ""
 }
 
 test "a damaged request is refused with a reason, or is another one" {
-    verify.property(seed: 52, trials: 6000) { mut t =>
+    assert prove.flaw(verify.check(seed: 52, trials: 6000) { mut t =>
         let line = any_request(mut t).line()
         let got = try read_request(damaged(mut t, std.bytes.of_str(line)))
         match got {
             .Ok(r) => r.line() != ""
             .Err(e) => e.why != ""
         }
-    }
+    }) == ""
 }
 
 test "a section means the same in any spelling, and its one spelling stays" {
-    verify.property(seed: 53, trials: 500) { mut t =>
+    assert prove.flaw(verify.check(seed: 53, trials: 500) { mut t =>
         let s = read_section(any_section(mut t)) catch { _ => return false }
         let again = read_section(s.canonical) catch { _ => return false }
         again.canonical == s.canonical && again.fingerprint() == s.fingerprint() && again.tables.len() == s.tables.len() && again.variants == s.variants && again.aspects == s.aspects && again.hours == s.hours
-    }
+    }) == ""
     let a = read_section("{\"color\":\"#000000\",\"output\":{\"b\":{},\"a\":{}}}") catch { _ => return }
     let b = read_section("{\"output\":{\"a\":{},\"b\":{}},\"color\":\"#000000\"}") catch { _ => return }
     assert a.fingerprint() == b.fingerprint() && a.tables[1].output == .Some("a")

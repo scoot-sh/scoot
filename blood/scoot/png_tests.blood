@@ -12,7 +12,7 @@ priv fn differs(frame: Vec<u8>, w: u64, h: u64, deep: bool) -> str {
 }
 
 test "any picture reads back as it was" {
-    verify.property(seed: 5, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 300) { mut t =>
         let (w, h) = (1 + t.pick(200), 1 + t.pick(20))
         let frame: Vec<u8> = []
         let few = 1 + t.pick(4)
@@ -30,7 +30,7 @@ test "any picture reads back as it was" {
         let why = differs(frame, w, h, t.bool())
         if !why.is_empty() { dbg(why.clone()) }
         why.is_empty()
-    }
+    }) == ""
 }
 
 test "every length of a run, and pictures too wide to look a row back" {

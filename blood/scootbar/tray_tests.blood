@@ -480,7 +480,7 @@ test "it is drawn at once when an icon comes or goes, else ten times a second" {
 /// Programs come, go and change while calls and answers are on their way; once
 /// all has arrived, all is known.
 test "whatever happens to items, they are known in the end" {
-    verify.property(seed: 71, trials: 1200) { mut t =>
+    assert prove.flaw(verify.check(seed: 71, trials: 1200) { mut t =>
         // Of three programs: its number on the bus, and its item's title.
         let who: [u64; 3] = [0; 3]
         let title: [u64; 3] = [0; 3]
@@ -533,11 +533,11 @@ test "whatever happens to items, they are known in the end" {
             if !d.t.items[i].title.view_of().eq(std.bytes.of_str("t${title[k]}")) || !d.t.items[i].shown() { return false }
         }
         d.t.items.len() == alive
-    }
+    }) == ""
 }
 
 test "a flood of damaged messages is taken in without harm" {
-    verify.property(seed: 72, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 72, trials: 1500) { mut t =>
         let d = keeper()
         d.item(":1.5", "/a", Says { title: "a", menu: .Some("/m"), pictures: [(4, 1), (7, 2)] })
         for _ in 0..t.uint_span(1, 8) {
@@ -568,7 +568,7 @@ test "a flood of damaged messages is taken in without harm" {
             for i in d.t.items { if i.icons.len() > 8 { return false } }
         }
         d.t.items.len() <= MAX_ITEMS && d.b.c.live()
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)

@@ -18,9 +18,12 @@ priv struct Steps {
 /// Puts the last layer through the filter `n`. False if nothing is left.
 fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bool fails { Bad } {
     let .Some(space) = w.window(f, n, .FilterUnits, box, m) else { return false }
+    // Whole pixels, outward: an edge often lies close to the shape. Nothing beyond is reckoned.
+    let (l, r): (u64, u64) = (within(space.x, w.edges.w), within(-(-space.x - space.w).floor(), w.edges.w))
+    let (t, b): (u64, u64) = (within(space.y, w.edges.h), within(-(-space.y - space.h).floor(), w.edges.h))
+    if l >= r || t >= b { return false }
     let c = w.pop()
-    c.crop(space.x, space.y, space.x + space.w, space.y + space.h)
-    let steps = Steps { source: c }
+    let steps = Steps { source: c.part(l, t, r, b) }
     let over = w.style_at(f, n)
     let (sx, sy): (f64, f64) = (length(m.a, m.b), length(m.c, m.d))
     if f.doc.of(f.doc.get(n, .PrimitiveUnits) ?? Span {}).eq(b"objectBoundingBox") && box is .Some(b) { sx *= b.w; sy *= b.h }
@@ -54,7 +57,7 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
         match tag {
             .Blur => {
                 let (x, y) = f.doc.two(i, .StdDeviation)
-                px.blur(x * sx, y * sy)
+                px.blur(x * sx, y * sy, w.edges.w.to_f64())
             }
             .Offset => px.shift(f.doc.real(i, .Dx, 0.0) * sx, f.doc.real(i, .Dy, 0.0) * sy)
             .Matrix => f.doc.recolor(i, mut px)
@@ -67,27 +70,29 @@ fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bo
                 let shade = px.clone()
                 if f.doc.get(i, .StdDeviation) is .None { x = 2.0; y = 2.0 }
                 shade.tint(if light { steps.turned(flood, true) } else { flood })
-                shade.blur(x * sx, y * sy)
+                shade.blur(x * sx, y * sy, w.edges.w.to_f64())
                 shade.shift(f.doc.real(i, .Dx, 2.0) * sx, f.doc.real(i, .Dy, 2.0) * sy)
                 shade.lay(px, 255)
                 px = shade
             }
             _ => {}
         }
-        px.crop(space.x, space.y, space.x + space.w, space.y + space.h)
         steps.made.push(Made { name: trim_span(f.doc, f.doc.get(i, .Result) ?? Span {}), px, light })
         i = f.doc.nodes[i].end
     }
-    if steps.made.len() == 0 {
-        w.layers.push(steps.source)
+    c.clear()
+    let .Some(last) = (try steps.made.pop()).ok() else {
+        w.layers.push(c)
         return false
     }
-    let last = steps.made.pop() catch { _ => return false }
     if last.light { steps.turn(mut last.px, false) }
-    last.px.crop(space.x, space.y, space.x + space.w, space.y + space.h)
-    w.layers.push(last.px)
+    c.put(last.px, l, t)
+    w.layers.push(c)
     true
 }
+
+/// The pixel that `v` lies in, if that is one of `most`.
+priv fn within(v: f64, most: u64) -> u64 { std.f64.clamp(v.floor(), 0.0, most.to_f64()).to_u64() }
 
 /// A copy of what a step starts from.
 priv fn Steps.input(mut s: Steps, d: Doc, n: u64, key: Key, light: bool) -> Canvas {
@@ -169,9 +174,8 @@ priv fn Canvas.shift(mut c: Canvas, x: f64, y: f64) {
     c.touch_all()
 }
 
-/// Blurs along rows, then along columns.
-priv fn Canvas.blur(mut c: Canvas, x: f64, y: f64) {
-    let most = c.w.to_f64()
+/// Blurs along rows, then along columns, `most` pixels wide.
+priv fn Canvas.blur(mut c: Canvas, x: f64, y: f64, most: f64) {
     let line: Vec<u32> = Vec.filled(std.num.max(c.w, c.h), 0)
     let room = line.clone()
     if x > 0.0 { for v in 0..c.h { smear(mut c.px, v * c.w, 1, c.w, std.f64.min(x, most), mut line, mut room) } }

@@ -197,11 +197,8 @@ fn Greetd.reply(mut g: Greetd, turn: Turn) -> Option<Reply> {
 }
 
 test "one session at the most, and nothing left behind, whatever happens" {
-    for most in [1u32, 2] {
-        let e = verify.spec<Evening, Room, Turn>(Evening { most }).try_explore(name: "evening")
-        e.verdict.assert_proved()
-        assert e.space.states_len() > 500
-    }
+    assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 1 })) == "508466 states"
+    assert prove.counted(prove.walk<Evening, Room, Turn>(Evening { most: 2 })) == "902822 states"
 }
 
 test "the wait doubles up to its end, and only a session ends it" {

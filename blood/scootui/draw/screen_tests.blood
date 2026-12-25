@@ -98,7 +98,7 @@ fn stir(mut t: std.Tape, mut card: scootui.draw.card.Card) {
 test "painting only what changed shows what painting everything would" {
     provide { std.sys.Host } {
         let k = kit(scootui.draw.look.Look.default())?
-        verify.property(seed: 31, trials: 25) { mut t =>
+        assert prove.flaw(verify.check(seed: 31, trials: 25) { mut t =>
             let (w, h) = [(1000i64, 700i64), (500, 800)][t.pick(2)]
             let (a, b) = (scootui.draw.screen.Screen.fit(w, h, 1, mut k, .None), scootui.draw.screen.Screen.fit(w, h, 1, mut k, .None))
             let which: u64 = if a.bands[1].rect.is_empty() { 0 } else { 1 }
@@ -126,7 +126,7 @@ test "painting only what changed shows what painting everything would" {
                 asleep = p.wake is .None
             }
             good
-        }
+        }) == ""
     }
 }
 

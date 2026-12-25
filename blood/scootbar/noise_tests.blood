@@ -18,7 +18,7 @@ fn bent(mut t: std.Tape, good: str, alphabet: str) -> Vec<u8> {
 }
 
 test "any icon path is drawn or refused" {
-    verify.property(seed: 1, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 1, trials: 1500) { mut t =>
         let arts = scootkit.art.Arts.new()
         let d = std.text.from_utf8_lossy(bent(mut t, scootbar.volume.ICONS[t.pick(4)], "MmLlHhVvCcSsQqTtAaZz0189.,-+eE \x00"))
         let art = try { arts.add(d)? } catch { scootkit.art.Bad { at, .. } => return at <= d.len() }
@@ -27,7 +27,7 @@ test "any icon path is drawn or refused" {
         tile.aim(span, 28)
         arts.draw(mut tile, art, t.uint_span(1, 40).to_i64(), t.pick(60).to_i64() - 20, 28, scootkit.tile.Color { r: 255, g: 255, b: 255 }, span)
         true
-    }
+    }) == ""
 }
 
 const CONFIG: str = """
@@ -60,7 +60,7 @@ const CONFIG: str = """
     """
 
 test "any arc in any viewbox is drawn or refused" {
-    verify.property(seed: 5, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 1500) { mut t =>
         let arts = scootkit.art.Arts.new()
         let d = std.text.from_utf8_lossy(bent(mut t, "M4 12A8 8 30 0 1 20 12a8,8 0 1016 0a1e5 3 7 01-99999 7z", "MmLlAa0189.,-+eEzZ "))
         let box = std.text.from_utf8_lossy(bent(mut t, "0 0 24.5 0.001", "0189.,-+e "))
@@ -70,7 +70,7 @@ test "any arc in any viewbox is drawn or refused" {
         tile.aim(span, 28)
         arts.draw(mut tile, art, t.uint_span(1, 40).to_i64(), 0, 28, scootkit.tile.Color { r: 255, g: 255, b: 255 }, span)
         true
-    }
+    }) == ""
 }
 
 test "a whole config with every new table is taken" {
@@ -79,13 +79,13 @@ test "a whole config with every new table is taken" {
 }
 
 test "any config is taken or refused with a reason" {
-    verify.property(seed: 2, trials: 2500) { mut t =>
+    assert prove.flaw(verify.check(seed: 2, trials: 2500) { mut t =>
         let d = bent(mut t, CONFIG, "[]\"'=#.,-_0189abemn\n ")
         try {
             let c = scootbar.config.parse(d)?
             c.stand.height >= 1 && c.stand.height <= 1024 && c.places.len() <= scootbar.module.COUNT && c.battery.warn >= c.battery.urgent
         } catch { scootbar.config.Refused { why } => why.len() > 0 }
-    }
+    }) == ""
 }
 
 /// Everything a changed level does to its strip of the bar, once warm.

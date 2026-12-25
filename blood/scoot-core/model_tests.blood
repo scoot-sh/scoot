@@ -48,16 +48,15 @@ impl verify.Model<Known, u64> for Desk {
     }
 }
 
-/// Walks every state `m` can reach, and answers how many there are.
-priv fn walk(m: Desk) -> u64 needs { std.r#test.Asserts } {
-    let found = verify.spec<Desk, Known, u64>(m.clone()).try_explore(name: "desk")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+/// What walking through every state found.
+priv fn walked(m: Desk) -> str {
+    let found = prove.walk<Desk, Known, u64>(m)
+    if found is .Violated { witness, .. } && witness is .Trace { steps, .. } {
         let path: str = ""
         for a in steps { path = "$path ${m.steps[a]}" }
-        std.r#test.fail_msg(path)
+        return path
     }
-    found.verdict.assert_proved()
-    found.space.states_len()
+    prove.walked(found)
 }
 
 /// Opens window `n`, a dialog of `parent`.
@@ -65,10 +64,10 @@ priv fn opens(n: u64, parent: u64) -> Vec<u64> { [5u64, n, 0, 0, 1, 0, 0, 0, 0, 
 
 test "a window and its dialog, in every order of opening, covering, floating and closing" {
     let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 1), [7u64, 1], [7u64, 2], [8u64, 2, 300, 200, 300, 200], [40u64], [42u64], [44u64], [46u64]]
-    assert walk(Desk { steps }) == 3727
+    assert walked(Desk { steps }) == "3727 states"
 }
 
 test "a monitor unplugged and put back, whatever its windows did meanwhile" {
     let steps: Vec<Vec<u64>> = [opens(1, 0), opens(2, 0), [7u64, 1], [34u64, 1], [34u64, 2], [44u64], [40u64], [13u64, 2], [1u64, 2, 1000, 0, 800, 600], [14u64, 0, 2]]
-    assert walk(Desk { steps, unplugs: 1 }) == 2358
+    assert walked(Desk { steps, unplugs: 1 }) == "2358 states"
 }

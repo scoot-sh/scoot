@@ -13,7 +13,7 @@ priv fn some_choices(mut t: std.Tape) -> Choices {
 }
 
 test "what is written is read again" {
-    verify.property(seed: 41, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 41, trials: 1500) { mut t =>
         let c = some_choices(mut t)
         let (text, left) = write_state("p-1", .Some("abc"), mut c)
         let k = read_state(text)
@@ -28,18 +28,18 @@ test "what is written is read again" {
         for i in 0..again.wishes.len() { again.wishes[i].made = i + 1 }
         let (second, _) = write_state("p-1", .Some("abc"), mut again)
         ok && second.view_of().eq(text)
-    }
+    }) == ""
 }
 
 test "a damaged file gives what still makes sense, and says what does not" {
-    verify.property(seed: 42, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 42, trials: 3000) { mut t =>
         let c = some_choices(mut t)
         let (text, _) = write_state("p", .None, mut c)
         let k = read_state(damaged(mut t, text))
         let ok = true
         for w in k.wishes { if w.show is .Some(.Picture { picture }) { ok = ok && picture.path.starts_with("/") } }
         ok && k.wishes.len() <= c.wishes.len() + 4
-    }
+    }) == ""
 }
 
 test "a later version is left alone, and what is not a state is none" {

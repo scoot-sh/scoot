@@ -805,7 +805,7 @@ test "a region is what its steps make it, and never costs much" {
 }
 
 test "damage joins what it cannot keep apart, and loses nothing" {
-    verify.property(seed: 21, trials: 500) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 500) { mut t =>
         let d = Damage {}
         let all: Vec<Rect> = []
         for _ in 0..t.pick(30) {
@@ -814,7 +814,7 @@ test "damage joins what it cannot keep apart, and loses nothing" {
             d.add(r)
         }
         all.all({ r => is_kept(d, r) }) && d.n <= 8
-    }
+    }) == ""
 }
 
 /// Whether each pixel of `r` is in one of the rectangles.

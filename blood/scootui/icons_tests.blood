@@ -40,12 +40,12 @@ test "an icon is looked for in the theme, in those it builds on, and beside them
 }
 
 test "damaged pictures are none, or pictures" {
-    verify.property(seed: 6, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 1500) { mut t =>
         let b: Vec<u8> = []
         b.push_str(RED)
         for _ in 0..t.pick(6) + 1 { let at = t.pick(b.len()); b[at] = t.pick(256).to_u8() }
         let n = drawing(b[..t.pick(b.len() + 1)], 8).len()
         let m = png(b, 8).len()
         (n == 0 || n == 256) && (m == 0 || m == 256)
-    }
+    }) == ""
 }
