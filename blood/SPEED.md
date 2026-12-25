@@ -285,7 +285,6 @@ merges last runs `order.sh`.
 - Level, not won: the rows without "win" in the table of the popups, and the slowest hundredth of answers beside five
   connections that say nothing.
 - After an edit in what programs share, Rust set to build fast takes no longer than Blood (one round, 2.5 s and 2.7 s).
-- Not timed: the list of networks, which needs made-up radios (`bench/wifi.sh`).
 
 ## Still shaped like Rust, or missing
 
