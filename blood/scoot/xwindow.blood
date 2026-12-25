@@ -93,7 +93,7 @@ priv fn x_news(mut w: World, n: xwm.News) needs { Kin } {
         .Wants(x) => open_x(mut w, x)
         .Gone(x) => close_x(mut w, x)
         .TooMany(x) => w.x.said.push("an X window is not shown: its client has too many (${x})")
-        .Killed(x) => w.x.said.push("an X client was cut off for its many windows (${x})")
+        .Killed(x) => w.x.said.push("killed a runaway X11 client past the override-redirect reclaim tolerance xid=${x}")
         .Changed { window, what } => if w.window_of_x(window) is .Some(i) {
             // A shadow no window can have would put it nowhere.
             if what is .Extents && !is_sane(w, window) { w.x.wm.withdraw(window); return }

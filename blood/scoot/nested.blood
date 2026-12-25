@@ -70,7 +70,7 @@ pub fn Nested.meet(mut n: Nested, gpu: bool) needs { scootkit.sys.Sys, scoot.sys
     let waits = scootkit.sys.Waits.new()
     while !n.met {
         let now = std.perf.now_ns()
-        if now >= until { fail NoWindow { why: "the host compositor did not answer the startup registry request within ${STARTUP_SECONDS}s; stopping the nested session" } }
+        if now >= until { fail NoWindow { why: "could not reach the host compositor during startup: it did not answer the startup registry request within ${STARTUP_SECONDS}s; stopping the nested session" } }
         waits.clear()
         let _ = waits.add(n.wire.socket, 1)
         waits.wait(((until - now) / 1_000_000 + 1).to_i32())

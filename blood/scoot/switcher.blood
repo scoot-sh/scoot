@@ -117,7 +117,16 @@ pub fn press(symbol: u32, shift: bool) -> Press {
 
 /// When to start the program that draws it. One that keeps ending at once is
 /// left alone until the next reload.
-pub struct Artist { pub pid: i32 = 0, priv started: Option<u64> = .None, priv early: u32 = 0 }
+pub struct Artist {
+    pub pid: i32 = 0
+    priv started: Option<u64> = .None
+    priv early: u32 = 0
+    /// It ended too early once too often, and somebody is to hear that.
+    pub gave_up: bool = false
+}
+
+/// How often in a row it may end within ten seconds.
+const MOST_EARLY: u32 = 3
 
 pub fn Artist.new() -> Artist { Artist {} }
 
@@ -129,8 +138,9 @@ pub fn Artist.wanted(mut a: Artist, running: bool, now: u64) -> bool {
         if running { return false }
         a.pid = 0
         a.early = if a.started is .Some(at) && now.saturating_sub(at) < 10_000_000_000 { a.early + 1 } else { 0 }
+        a.gave_up = a.early == MOST_EARLY
     }
-    if a.early >= 3 || a.started is .Some(at) && now.saturating_sub(at) < 2_000_000_000 { return false }
+    if a.early >= MOST_EARLY || a.started is .Some(at) && now.saturating_sub(at) < 2_000_000_000 { return false }
     a.started = .Some(now)
     true
 }

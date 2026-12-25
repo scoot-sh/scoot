@@ -231,7 +231,10 @@ fn Server.ring_cycle(mut s: Server) needs { scootkit.sys.Sys } { if s.cycle.ring
 priv fn Server.call_artist(mut s: Server, now: u64) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     s.bury()
     let pid = s.artist.pid
-    if s.options.switcher.is_empty() || !s.artist.wanted(s.children.any({ c => c.pid == pid }), now) { return }
+    if s.options.switcher.is_empty() { return }
+    let wanted = s.artist.wanted(s.children.any({ c => c.pid == pid }), now)
+    if std.mem.replace(mut s.artist.gave_up, false) { scoot.log.warn("the window switcher UI keeps exiting right after it starts; not starting `${scootctl.joined(s.options.switcher, " ")}` again until the next `scoot msg reload` (the switcher still works, without one)") }
+    if !wanted { return }
     let command = s.options.switcher.clone()
     let why = s.start(command)
     if why.is_empty() { s.artist.pid = s.children[s.children.len() - 1].pid } else { scoot.log.warn("the window switcher's program: ${why}; the switcher works without one") }
