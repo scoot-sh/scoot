@@ -1,0 +1,158 @@
+/// What was made of the desktop files, for the next start: with many of them it is
+/// much quicker to ask whether a file changed than to read it.
+///
+/// It is never stale. A file counts as unchanged only if its device, inode, size,
+/// time and time of change are as they were; the last is the kernel's own, and
+/// nobody can set it back. One that changed just before it was read is not kept, for
+/// it could change once more within the same tick. Neither is one of which there is
+/// something to tell, nor one with a TryExec, which hangs on another file. The rest
+/// also hangs on this program, the language and the desktop, which `about` names.
+namespace scootlaunch.kept
+
+/// With fewer files than this, reading them all is as quick.
+pub const WORTH: u64 = 200
+pub const MOST: u64 = 8 << 20
+/// Some file systems know only every other second.
+pub const TICK_NS: i64 = 2_000_000_000
+/// How many files that went are passed over in search of one.
+priv const GONE: u64 = 64
+priv const MAGIC: str = "SLKEPT1\n"
+priv const HEAD: u64 = 16
+
+/// Which file, and which state of it.
+@derive(Copy, Eq, Show)
+pub struct Mark { pub dev: u64 = 0, pub inode: u64 = 0, pub size: u64 = 0, pub modified: i64 = 0, pub changed: i64 = 0 }
+
+pub fn Mark.of(s: std.sys.Stat) -> Mark { Mark { dev: s.dev, inode: s.inode, size: s.len, modified: s.modified.ns, changed: s.changed.ns } }
+
+/// Whether nothing can have changed it since without a new mark.
+pub fn Mark.settled(m: Mark, began: i64) -> bool { m.modified < began - TICK_NS && m.changed < began - TICK_NS }
+
+pub struct Kept {
+    priv old: Vec<u8> = []
+    priv at: u64 = 0
+    priv new: Vec<u8> = []
+    /// How many were made anew and are worth keeping.
+    priv fresh: u64 = 0
+}
+
+/// Starts from what was kept, if it is whole and about the same.
+pub fn Kept.of(move old: Vec<u8>, about: str) -> Kept {
+    let k = Kept { new: Vec.with_capacity(old.len() + HEAD) }
+    k.new.push_str(MAGIC)
+    k.new.push_u64_le(0)
+    put(mut k.new, about)
+    let start = k.new.len()
+    if old.len() < start || old.len() > MOST || !old[..8].eq(std.bytes.of_str(MAGIC)) || std.bytes.load_u64_le(old, 8) != std.hash.xxh64(old[HEAD..], 0) || !old[HEAD..start].eq(k.new[HEAD..start]) { return k }
+    k.old = move old
+    k.at = start
+    k
+}
+
+/// The entry made of the file at `path`, if it is as `mark` says. Files are asked
+/// for in the order they were kept in.
+pub fn Kept.find(mut k: Kept, path: str, mark: Mark, id: str) -> Option<scootlaunch.entry.Entry> {
+    let at = k.at
+    for _ in 0..GONE {
+        if at >= k.old.len() { return .None }
+        let r = Reader { at }
+        let end = at + 4 + r.number(k.old)
+        if r.same(k.old, path) {
+            k.at = end
+            let was = Mark { dev: r.long(k.old), inode: r.long(k.old), size: r.long(k.old), modified: r.long(k.old).cast_signed(), changed: r.long(k.old).cast_signed() }
+            if was != mark { return .None }
+            let e = r.entry(k.old, id, path)
+            k.new.push_bytes(k.old[at..end])
+            return .Some(move e)
+        }
+        at = end
+    }
+    .None
+}
+
+/// Keeps what was made of a file.
+pub fn Kept.keep(mut k: Kept, mark: Mark, e: scootlaunch.entry.Entry) {
+    let start = k.new.len()
+    k.new.push_u32_le(0)
+    put(mut k.new, e.path)
+    for v in [mark.dev, mark.inode, mark.size, mark.modified.cast_unsigned(), mark.changed.cast_unsigned()] { k.new.push_u64_le(v) }
+    k.new.push_byte((if e.terminal { 1u8 } else { 0 }) | (if e.bus { 2u8 } else { 0 }) | (match e.hidden { .None => 0u8, .Some(.NoDisplay) => 4, .Some(.OnlyShowIn) => 8, .Some(.NotShowIn) => 12, .Some(.TryExec) => 16 }))
+    put(mut k.new, e.name)
+    put(mut k.new, e.generic)
+    put(mut k.new, e.comment)
+    put(mut k.new, e.icon)
+    put(mut k.new, e.workdir)
+    put(mut k.new, e.window)
+    all(mut k.new, e.keywords)
+    all(mut k.new, e.exec)
+    k.new.push_u32_le(e.actions.len().to_u32())
+    for a in e.actions { put(mut k.new, a.id); put(mut k.new, a.name); all(mut k.new, a.exec) }
+    k.new.put_u32_le(start, (k.new.len() - start - 4).to_u32())
+    k.fresh += 1
+}
+
+/// What is to be kept for the next start, or nothing if that is there already.
+pub fn Kept.bytes(mut k: Kept) -> Option<Vec<u8>> {
+    if k.fresh == 0 || k.new.len() > MOST { return .None }
+    k.new.put_u64_le(8, std.hash.xxh64(k.new[HEAD..], 0))
+    .Some(k.new.clone())
+}
+
+priv fn put(mut out: Vec<u8>, s: str) {
+    out.push_u32_le(s.len.to_u32())
+    out.push_str(s)
+}
+
+priv fn all(mut out: Vec<u8>, list: Vec<str>) {
+    out.push_u32_le(list.len().to_u32())
+    for s in list { put(mut out, s) }
+}
+
+/// Reads what `keep` wrote: the hash has told that it is just that.
+priv struct Reader { at: u64 }
+
+priv fn Reader.number(mut r: Reader, from: Vec<u8>) -> u64 {
+    r.at += 4
+    std.bytes.load_u32_le(from, r.at - 4).to_u64()
+}
+
+priv fn Reader.long(mut r: Reader, from: Vec<u8>) -> u64 {
+    r.at += 8
+    std.bytes.load_u64_le(from, r.at - 8)
+}
+
+priv fn Reader.same(mut r: Reader, from: Vec<u8>, s: str) -> bool {
+    let n = r.number(from)
+    r.at += n
+    n == s.len && from[r.at - n..r.at].eq(std.bytes.of_str(s))
+}
+
+priv fn Reader.words(mut r: Reader, from: Vec<u8>) -> str {
+    let n = r.number(from)
+    r.at += n
+    if n == 0 { "" } else { std.text.from_utf8_lossy(from[r.at - n..r.at]) }
+}
+
+priv fn Reader.list(mut r: Reader, from: Vec<u8>) -> Vec<str> {
+    let out: Vec<str> = []
+    for _ in 0..r.number(from) { out.push(r.words(from)) }
+    out
+}
+
+priv fn Reader.entry(mut r: Reader, from: Vec<u8>, id: str, path: str) -> scootlaunch.entry.Entry {
+    let flags = from[r.at]
+    r.at += 1
+    let e = scootlaunch.entry.Entry { id: id.clone(), name: r.words(from), path: path.clone() }
+    e.terminal = flags & 1 != 0
+    e.bus = flags & 2 != 0
+    e.hidden = match flags >> 2 { 0 => .None, 1 => .Some(.NoDisplay), 2 => .Some(.OnlyShowIn), 3 => .Some(.NotShowIn), _ => .Some(.TryExec) }
+    e.generic = r.words(from)
+    e.comment = r.words(from)
+    e.icon = r.words(from)
+    e.workdir = r.words(from)
+    e.window = r.words(from)
+    e.keywords = r.list(from)
+    e.exec = r.list(from)
+    for _ in 0..r.number(from) { e.actions.push(scootlaunch.entry.Action { id: r.words(from), name: r.words(from), exec: r.list(from) }) }
+    e
+}

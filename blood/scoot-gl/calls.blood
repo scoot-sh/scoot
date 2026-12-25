@@ -112,6 +112,9 @@ pub extern service Driver {
     fn gbm_descriptor(fp: u64, buffer: u64) -> i32
 }
 
+/// EGL_PLATFORM_SURFACELESS_MESA: no window and no screen, a render node at most.
+const SURFACELESS: u32 = 0x31dd
+
 /// Why the GPU cannot be used.
 pub struct NoGpu { pub why: str }
 
@@ -242,6 +245,17 @@ fn Calls.load() -> Calls needs { Loader } fails { NoGpu } {
         draw_arrays: find(g, c"glDrawArrays")?
         read_pixels: find(g, c"glReadPixels")?
     }
+}
+
+/// Loads all that drawing needs, as far as the driver's own libraries, and
+/// does nothing with it: whether there is EGL with OpenGL ES, and GBM.
+pub fn touch() -> (bool, bool) needs { Loader, Driver } {
+    let egl = try {
+        // Only asked for a display does libEGL load what the driver brings.
+        let _ = Driver.display(Calls.load()?.get_platform_display, SURFACELESS, 0, 0)
+        true
+    } catch { NoGpu { .. } => false }
+    (egl, library_at(c"libgbm.so.1") != 0)
 }
 
 /// A C string the driver keeps.

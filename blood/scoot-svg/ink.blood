@@ -1,0 +1,96 @@
+/// What a shape is filled with: a color, a gradient or a picture.
+namespace scootsvg
+
+@derive(Copy, Eq)
+enum Spread { Pad, Reflect, Repeat }
+
+struct Ink {
+    /// Premultiplied, if it is one color.
+    plain: u32 = 0
+    /// The colors of a gradient from its start to its end, or none.
+    colors: Vec<u32> = []
+    spread: Spread = .Pad
+    round: bool = false
+    /// From pixels to the gradient: x from 0 to 1 along a line, or the unit circle.
+    to: Matrix = Matrix {}
+    /// The size of a picture, whose pixels are `colors`.
+    wide: u64 = 0
+    tall: u64 = 0
+    // Where the light of a round one comes from, and how large it is there.
+    fx: f64 = 0.0
+    fy: f64 = 0.0
+    fr: f64 = 0.0
+}
+
+/// Lays the paint on a row, as strong as `cover` says.
+fn Ink.row(ink: Ink, mut on: Canvas, y: u64, from: u64, to: u64, cover: [u8]) {
+    let at = y * on.w
+    if ink.colors.len() == 0 {
+        lay_plain(mut on.px.items.slice_mut(at + from, at + to), cover[from..to], ink.plain)
+        return
+    }
+    let start = ink.to.dot(Dot { x: from.to_f64() + 0.5, y: y.to_f64() + 0.5 })
+    let (gx, gy): (f64, f64) = (start.x, start.y)
+    for x in from..to {
+        let c = cover[x]
+        if c != 0 {
+            let p = if ink.wide > 0 { ink.pixel(gx, gy) } else { ink.at(gx, gy) }
+            on.px[at + x] = over(if c == 255 { p } else { dim(p, c.to_u32()) }, on.px[at + x])
+        }
+        gx += ink.to.a
+        gy += ink.to.b
+    }
+}
+
+priv fn Ink.at(ink: Ink, x: f64, y: f64) -> u32 {
+    let t = x
+    if ink.round {
+        if ink.fx == 0.0 && ink.fy == 0.0 && ink.fr == 0.0 { t = (x * x + y * y).sqrt() } else {
+            // The largest t whose circle, on the way from the focus to the edge, meets the point.
+            let (dx, dy, dr): (f64, f64, f64) = (-ink.fx, -ink.fy, 1.0 - ink.fr)
+            let (px, py): (f64, f64) = (x - ink.fx, y - ink.fy)
+            let a = dx * dx + dy * dy - dr * dr
+            let b = px * dx + py * dy + ink.fr * dr
+            let c = px * px + py * py - ink.fr * ink.fr
+            let d = b * b - a * c
+            if d < 0.0 || !(a < 0.0) { return 0 }
+            t = (b - d.sqrt()) / a
+            if ink.fr + t * dr < 0.0 { return 0 }
+        }
+    }
+    let part = match ink.spread {
+        .Pad => std.f64.clamp(t, 0.0, 1.0)
+        .Repeat => t - t.floor()
+        .Reflect => { let h = t / 2.0; let r = (h - h.floor()) * 2.0; if r > 1.0 { 2.0 - r } else { r } }
+    }
+    let last = ink.colors.len() - 1
+    ink.colors[std.num.min((std.f64.clamp(part, 0.0, 1.0) * last.to_f64() + 0.5).to_u64(), last)]
+}
+
+@derive(Copy)
+struct Stop { at: f64, color: u32, alpha: f64 }
+
+/// The colors between the stops, `many` of them.
+fn blend(stops: Vec<Stop>, many: u64) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(many)
+    let s: u64 = 0
+    for i in 0..many {
+        let t = i.to_f64() / (many - 1).to_f64()
+        while s < stops.len() && stops[s].at <= t { s += 1 }
+        if s == 0 || s == stops.len() {
+            let e = stops[if s == 0 { 0 } else { s - 1 }]
+            out.push(premultiplied(e.color, e.alpha))
+            continue
+        }
+        let (a, b): (Stop, Stop) = (stops[s - 1], stops[s])
+        let k = (t - a.at) / (b.at - a.at)
+        let c: u32 = 0
+        for by in [16u32, 8, 0] {
+            let (from, to): (f64, f64) = ((a.color >> by & 255).to_f64(), (b.color >> by & 255).to_f64())
+            c |= (from + (to - from) * k + 0.5).to_u32() << by
+        }
+        let (from, to): (f64, f64) = ((a.color >> 24).to_f64() / 255.0 * a.alpha, (b.color >> 24).to_f64() / 255.0 * b.alpha)
+        out.push(premultiplied(c | 0xff000000, from + (to - from) * k))
+    }
+    out
+}

@@ -267,3 +267,31 @@ test "strips and any part of them are one frame" {
         }
     }
 }
+
+test "a clock that was let go comes back with the next minute, and the card stays" {
+    provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
+        let k = kit(scootui.draw.look.Look.default())?
+        let png = try { image.png_encode(waves(90, 70))? } catch { _ => [] }
+        for picture in [Option<scootui.draw.picture.Picture>.None, .Some(scootui.draw.decode.backdrop(png)?)] {
+            // At a scale past 1 a band may be wider than its clock.
+            for (w, h, scale, text) in [(1280i64, 720i64, 1i64, 1.0f32), (500, 800, 1, 1.0), (1914, 1078, 2, 1.1), (1366, 768, 3, 1.0)] {
+                let (p, drawn) = scootui.draw.place.Place.fitted(w, h, scale, text, k.look.side)
+                let (q, _) = scootui.draw.place.Place.fitted(w, h, scale, text, k.look.side)
+                let c = noon()
+                let (a, b) = (scootui.draw.screen.Screen.on(move p, scale, drawn, mut k, picture), scootui.draw.screen.Screen.on(move q, scale, drawn, mut k, picture))
+                let apart = !a.bands[1].rect.is_empty()
+                for minute: u8 in 40..43 {
+                    let _ = c.set(scootui.draw.clock.Local { hour: 12, minute, weekday: 3, month: 9, day: 28 }, .H24)
+                    for which: u64 in 0..2 {
+                        let p = a.paint(which, BOTH, mut k, c, .Some(idle()), 0)
+                        let q = b.paint(which, BOTH, mut k, c, .Some(idle()), 0)
+                        assert p.damage == q.damage && a.bands[which].layer.pixels == b.bands[which].layer.pixels
+                        a.rest(which)
+                    }
+                    assert (a.bands[0].layer.pixels.len() == 0) == apart
+                    assert !apart || a.bands[1].layer.pixels.len() > 0
+                }
+            }
+        }
+    }
+}

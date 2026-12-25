@@ -4,9 +4,13 @@ namespace scoot.server
 /// Says to clients what they may hand in. Once it is known who draws.
 pub fn Server.offer_images(mut s: Server) needs { Machine } {
     let (formats, node): (Vec<scoot.world.Format>, str) = if s.gpu is .Some(g) { (scoot.world.table_for(g.answers()), g.glass.node.clone()) } else { ([scoot.world.Format { code: scoot.world.XRGB, modifier: scoot.world.LINEAR }, scoot.world.Format { code: scoot.world.ARGB, modifier: scoot.world.LINEAR }], "") }
-    if formats.is_empty() { std.sys.Stdio.eprintln("scoot: the GPU takes no client's buffers; they will draw with the CPU"); return }
-    let device: u64 = 0
-    for name in [node, "renderD128", "card0"] { if device == 0 && !name.is_empty() { device = scoot.sys.device_at("/dev/dri", name) } }
+    if formats.is_empty() { scoot.log.warn("the GPU takes no client's buffers; they will draw with the CPU"); return }
+    let codes: Vec<u32> = []
+    for f in formats { if !codes.contains(f.code) { codes.push(f.code) } }
+    scoot.log.info("dmabuf feedback: advertising the renderer's importable formats pairs=${formats.len()} fourccs=${codes.len()}")
+    let (device, source): (u64, str) = (0, "none")
+    for (name, what) in [(node, "the renderer's own device"), ("renderD128", "/dev/dri/renderD128"), ("card0", "/dev/dri/card0")] { if device == 0 && !name.is_empty() { device = scoot.sys.device_at("/dev/dri", name); if device != 0 { source = what.clone() } } }
+    scoot.log.info("dmabuf feedback main device device=${device} source=${source}")
     let table = try { scoot.sys.sealed(scoot.world.table_of(formats))? } catch { std.os.Errno { .. } => return }
     s.world.menu = scoot.world.Menu.new(formats, table, device)
     if s.gpu is .Some(_) { s.world.menu.weight = 2 }

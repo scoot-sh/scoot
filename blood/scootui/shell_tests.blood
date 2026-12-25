@@ -406,7 +406,7 @@ test "a warm frame allocates nothing" {
 }
 
 test "a cover shows its ground and both its parts, over sizes and cards that change" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+    provide { std.sys.Host, std.os.Libc, secret.line.Pages, scootkit.sys.Sys, scootui.keyboard.Xkb } {
         let (mine, theirs) = std.os.unix_pair_nonblocking()?
         defer std.os.close_quiet(move mine)
         defer std.os.close_quiet(move theirs)
@@ -437,18 +437,24 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
             while sh.next()? is .Some(what) {
                 if what is .Sized(id) { if sh.size(id) is .Some(s) { cover.lay(mut sh, scootui.draw.screen.Screen.fit(s.width, s.height, 1, mut kit, .None), 1) } }
             }
-            if step % 12 > 5 && step % 12 < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
+            if step > 17 && step < 23 { card.name = if step % 2 == 0 { "Grace" } else { "Ada" }; cover.owes.card = true }
+            if step > 5 && step < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
             let _ = cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
             if cover.whole { cover.ground(mut sh, .None, mut strip)? }
             if step % 12 != 11 { continue }
             sh.flush()?
             c.obey()
-            let .Some(screen) = cover.screen else { assert false; return }
+            let .Some(screen) = cover.screen.take() else { assert false; return }
             let (w, h) = sizes[step / 12]
             let ground: Vec<u8> = []
             screen.strip(.None, 0, h, mut ground)
             assert c.surfaces[0].width == w && c.surfaces[0].height == h && c.surfaces[0].picture.view_of().eq(ground)
-            for p: u64 in 0..2 { if !screen.bands[p].rect.is_empty() { assert c.surfaces[p + 1].picture.view_of().eq(screen.bands[p].layer.pixels) } }
+            for p: u64 in 0..2 {
+                // The clock's pixels were let go once shown; painted again they are the same.
+                if screen.bands[p].layer.pixels.len() == 0 { let _ = screen.paint(p, scootui.draw.screen.Owes { clock: true, card: true }, mut kit, clock, .Some(card), 1000 * step) }
+                if !screen.bands[p].rect.is_empty() { assert c.surfaces[p + 1].picture.view_of().eq(screen.bands[p].layer.pixels) }
+            }
+            cover.screen = .Some(move screen)
             assert !cover.whole && !cover.owes.card && !cover.owes.clock
         }
         cover.close(mut sh)

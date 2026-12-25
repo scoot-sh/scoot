@@ -76,7 +76,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     let locale = scootui.keyboard.locale()
     let socket = try { scootui.shell.connect()? } catch { scootui.shell.Lost { why } => { warn(alone(why)); return NOT_LOCKED } }
     let shell = try {
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.new(locale))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
     } catch { scootui.shell.Lost { why } => { warn(why); return NOT_LOCKED } }
     if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }
     if !shell.can_draw() { warn("the compositor offers no wl_compositor, wl_subcompositor or wl_shm; not locking"); return NOT_LOCKED }
@@ -174,7 +174,7 @@ priv fn Locker.heed(mut l: Locker, output: u32) {
 /// The card is to be painted again, wherever it is.
 priv fn Locker.recard(mut l: Locker) { for v in mut l.views { v.on.owes.card = true } }
 
-priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
+priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, dbus.sys.Sys, scootui.keyboard.Xkb } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     if l.rules.next(now) is .Some(at) { l.turn.wake(.Rules, at) } else { l.turn.still(.Rules) }
     if l.shell.wakes() is .Some(at) { l.turn.wake(.Repeat, at) } else { l.turn.still(.Repeat) }
@@ -207,8 +207,7 @@ priv fn Locker.turn_once(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.
             }
             .Checker => while l.checker.hear() is .Some(said) { l.said(said) }
             .Clock => {
-                let expired: [u8; 8] = [0; 8]
-                let _ = std.os.Libc.read(l.clock_timer, mut expired) ?? 0
+                if scootkit.sys.was_cancelled(l.clock_timer) { l.slept() }
                 l.tick()
             }
             .Ears(part) => l.hears.ready(part)
@@ -298,6 +297,14 @@ priv fn Locker.key(mut l: Locker, keysym: u32, held: bool, now: u64) needs { std
     if !edited { return }
     l.tell(.Typed { filled: !l.line.is_empty() }, now)
     if !(l.rules.shown(now) is .Lockout { .. }) { l.message = "" }
+    l.recard()
+}
+
+/// The machine slept, perhaps with half a password typed.
+priv fn Locker.slept(mut l: Locker) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
+    if l.line.is_empty() { return }
+    l.line.clear()
+    l.tell(.Typed { filled: false }, std.sys.Clock.now())
     l.recard()
 }
 
@@ -472,7 +479,7 @@ priv fn Locker.compose(mut l: Locker, now: u64) {
 }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-priv fn Locker.present(mut l: Locker, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Locker.present(mut l: Locker, now: u64) needs { secret.line.Pages, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
     for v in l.views { if v.on.screen is .None || v.on.owes.card { owed = true } }
     if owed { l.compose(now) }

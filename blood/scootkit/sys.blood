@@ -280,6 +280,17 @@ pub fn arm(timer: i32, at: i64) needs { Sys } fails { std.os.Errno } {
     let _ = Sys.timerfd_settime(timer, 3, spec, .None)?
 }
 
+/// Reads `timer` once it is readable: whether it was cancelled. The clock was
+/// set then, or the machine slept, during which what counts from the start of
+/// the system stood still.
+pub fn was_cancelled(timer: i32) -> bool needs { std.os.Libc } {
+    let expired: [u8; 8] = [0; 8]
+    try { let _ = std.os.Libc.read(timer, mut expired)?; false } catch { std.os.Errno { code } => is_cancel(code) }
+}
+
+/// Linux's ECANCELED.
+priv fn is_cancel(code: i32) -> bool { code == 125 }
+
 /// A set of descriptors to poll, rebuilt each turn in the same memory.
 pub struct Waits { priv raw: Vec<u8> }
 

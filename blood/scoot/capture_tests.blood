@@ -16,7 +16,9 @@ fn expose(mut w: World, version: u64, card: Extent) {
             if pointer && w.clients[c].lenses[i].told != .Some(size) { w.tell_room(c, i, size); w.fail_film(c, f, MISFIT); continue }
             if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, MISFIT); continue }
             if pointer { w.place_hotspot(c, i, Tip { x: 1, y: size.w }) }
-            w.film_ready(c, i, size)
+            let all = Damage {}
+            all.add(Rect.sized(0, 0, size.w, size.h))
+            w.film_ready(c, i, size, all, Rect {})
         }
     }
 }
@@ -263,6 +265,97 @@ priv fn pictures() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.
     for fd in files { scoot.sys.close(fd) }
     scoot.sys.close(locked)
     painter.close()
+}
+
+/// How many pixels of the file are not those of the frame.
+priv fn astray(fd: i32, frame: [u8]) -> u64 needs { scoot.sys.Sys } {
+    let (have, n): (Vec<u8>, u64) = (drawn_in(fd, frame.len()), 0)
+    for i in 0..frame.len() / 4 { if std.bytes.load_u32_le(have, i * 4) != std.bytes.load_u32_le(frame, i * 4) | 0xff00_0000 { n += 1 } }
+    n
+}
+
+test "of a buffer that says where it is behind, only that and the news are written" {
+    provide { scoot.sys.Sys, scoot.sys.Mine, std.os.Libc, std.sys.Host } {
+        scoot.sys.survive_sigbus()?
+        sparing()?
+    }
+}
+
+priv fn sparing() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+    let e = up()
+    e.w.look.background = 0xff40_2010
+    let painter = scoot.paint.Painter.new(400, 300)
+    let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
+    e.w.windows.clear()
+    e.w.stack.clear()
+    painter.draw(mut e.w)
+    // No two pixels alike.
+    for i in 0u64..120_000 { painter.frame.put_u32_le(i * 4, 0xff00_0000 | i.to_u32()) }
+    for paint in [0u32, 1] {
+        let fd = scoot.sys.sealed_not(480_000)?
+        let id = e.camera(paint)
+        let b = e.sheet(fd, 400, 300, 1)
+        e.w.point(1, 200.0, 150.0)
+        // Its first picture is whole, though it asks for a corner.
+        let f = e.asks(id, b, (0, 0, 2, 2))
+        e.g.say(mut e.w)
+        painter.shoot(mut e.w, mut shapes)
+        assert e.g.hear(mut e.w) == "" && e.g.heard.contains((f, 3, 0)) && e.g.heard.contains((f, 1, 0))
+        let rest = astray(fd, painter.frame)
+        assert if paint == 0 { rest == 0 } else { rest > 50 && rest < 400 }
+        // Somebody writes over it; the ground changes in one place.
+        assert scoot.sys.write_at(fd, Vec.zeroed_u8(480_000), 0)
+        let g = e.asks(id, b, (10, 20, 5, 3))
+        e.g.say(mut e.w)
+        let d = Damage {}
+        d.add(Rect.sized(100, 100, 7, 2))
+        e.w.outputs[0].version += 1
+        painter.plan.trail.add(e.w.outputs[0].version, d)
+        e.w.point(2, 300.0, 40.0)
+        painter.shoot(mut e.w, mut shapes)
+        assert e.g.hear(mut e.w) == "" && e.g.heard.contains((g, 3, 0))
+        let have = drawn_in(fd, 480_000)
+        let written: u64 = 0
+        for i in 0u64..120_000 { if std.bytes.load_u32_le(have, i * 4) != 0 { written += 1 } }
+        // Where the pointer was and where it is, no more.
+        assert if paint == 0 { written == 5 * 3 + 7 * 2 } else { written > 200 && written < 5000 }
+        assert std.bytes.load_u32_le(have, (22 * 400 + 14) * 4) == 0xff00_0000 | (22 * 400 + 14) && std.bytes.load_u32_le(have, (101 * 400 + 106) * 4) == 0xff00_0000 | (101 * 400 + 106)
+        if paint == 1 {
+            assert std.bytes.load_u32_le(have, (150 * 400 + 200) * 4) == 0xff00_0000 | (150 * 400 + 200)
+            assert std.bytes.load_u32_le(have, (42 * 400 + 301) * 4) != 0
+        }
+        // One that says nothing is written whole.
+        assert scoot.sys.write_at(fd, Vec.zeroed_u8(480_000), 0)
+        let h = e.shoots(id, b)
+        e.g.say(mut e.w)
+        e.w.outputs[0].version += 1
+        painter.plan.trail.add(e.w.outputs[0].version, d)
+        painter.shoot(mut e.w, mut shapes)
+        assert e.g.hear(mut e.w) == "" && e.g.heard.contains((h, 3, 0))
+        assert if paint == 0 { astray(fd, painter.frame) == 0 } else { astray(fd, painter.frame) < 400 }
+        // Its file is cut short: no picture, and we live.
+        let k = e.shoots(id, b)
+        e.g.say(mut e.w)
+        e.w.outputs[0].version += 1
+        painter.plan.trail.add(e.w.outputs[0].version, d)
+        let _ = scoot.sys.Sys.ftruncate(fd, 4096)?
+        painter.shoot(mut e.w, mut shapes)
+        assert e.g.hear(mut e.w) == "" && e.g.heard.contains((k, 4, UNKNOWN))
+        painter.forget(fd)
+        scoot.sys.close(fd)
+    }
+    painter.close()
+}
+
+/// As `shoots`, saying where the buffer is behind.
+priv fn Stage.asks(mut e: Stage, session: u32, buffer: u32, at: (i32, i32, i32, i32)) -> u32 {
+    let f = e.g.fresh()
+    scoot.ask.ext_image_copy_capture_session_v1_create_frame(mut e.g.out, session, f)
+    e.g.say(mut e.w)
+    scoot.ask.ext_image_copy_capture_frame_v1_attach_buffer(mut e.g.out, f, buffer)
+    scoot.ask.ext_image_copy_capture_frame_v1_damage_buffer(mut e.g.out, f, at.0, at.1, at.2, at.3)
+    scoot.ask.ext_image_copy_capture_frame_v1_capture(mut e.g.out, f)
+    f
 }
 
 test "a buffer too low is refused as one too narrow is" {

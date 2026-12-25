@@ -2,7 +2,8 @@
 """wear-plants.py BLOOD_DIR [TEXT]: puts each bug into a copy of blood/ of its own
 and sees whether the tests of that package notice. Run with blood on PATH. JOBS says
 how many at once, ROOM where their copies go. Every bug is built from nothing, by
-scripts/blood-fresh, and every package once without one."""
+scripts/blood-fresh, and every package once without one. LIST names a file with
+other bugs, such as bench/svg-plants.py, and PART=2/5 does the second fifth."""
 import concurrent.futures, os, shutil, subprocess, sys, tempfile
 top = os.path.abspath(sys.argv[1]); FRESH = os.environ.get('FRESH') or top + '/../scripts/blood-fresh'; only = sys.argv[2] if len(sys.argv) > 2 else ''
 C, L, G, B = 'scootctl/looks/', 'scoot-look/', 'scootlaunch/looks/', 'scootbar/'
@@ -53,6 +54,8 @@ PLANTS = [
   (G + 'behind.blood', '|| name.contains("/")', '', 'a picture outside the folder is shown'),
   (G + 'inks.blood', 'std.num.clamp(floor, FROSTED, 255)', 'FROSTED', 'the pane lets through more than words can stand'),
 ]
+if os.environ.get('LIST'): exec(open(os.environ['LIST']).read())
+if os.environ.get('PART'): PLANTS = PLANTS[int(os.environ['PART'].split('/')[0]) - 1::int(os.environ['PART'].split('/')[1])]
 
 def plant(p):
     path, old, new, what = p
@@ -71,7 +74,8 @@ def plant(p):
     if not old and by: return 'BROKEN', package, by
     if by: return 'caught', what, by[0]
     if 'refused=0' not in said: return 'unfit', what, '\n'.join(l for l in lines if 'refused' in l)[:400]
-    return ('caught', what, 'hangs or dies') if r.returncode else ('LIVED', what, path)
+    # Where a test fails anyway, a failure says nothing.
+    return ('caught', what, 'hangs or dies') if r.returncode and package not in fails else ('LIVED', what, path)
 
 
 # A test that fails without a bug, too, sees none.

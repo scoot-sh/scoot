@@ -65,6 +65,10 @@ fn Server.grabbed(mut s: Server, by: scoot.grip.Source, key: u32, symbol: u32, m
         return true
     }
     if s.world.guard.is_shut() { return false }
+    if s.awaits_lock() {
+        s.hands.kept.push(key)
+        return true
+    }
     let .Some(i) = s.shortcuts.hit(mods, symbol) else { return false }
     let (app, name) = s.shortcuts.named(i)
     s.desk.publish(.GlobalShortcut, .ShortcutActivated(ipc.ShortcutEvent { app_id: app.clone(), shortcut_id: name.clone(), timestamp_ms: millis(now) }))

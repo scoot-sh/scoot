@@ -38,6 +38,8 @@ struct Greeter {
     clock_timer: i32 = -1
     walls: Vec<Wall> = []
     strip: Vec<u8> = []
+    /// The start is over.
+    settled: bool = false
     /// What is wrong with a setting: stands on the card.
     trouble: str = ""
     /// The keys that change the layout, and when the hint about them goes.
@@ -91,7 +93,7 @@ pub fn greet(config: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, 
     let locale = scootui.keyboard.locale()
     let shell = try {
         let socket = scootui.shell.connect()?
-        scootui.shell.Shell.new(socket, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.new(locale))?
+        scootui.shell.Shell.new(socket, scootui.shell.Wants { toplevels: true, pointer: true, touch: true, shown: true, struck: true }, scootui.keyboard.Keyboard.waiting(locale, scootui.keyboard.has_own_table()))?
     } catch { scootui.shell.Lost { why } => fail Useless { why: "no compositor: ${why}" } }
     if !shell.can_window() || !shell.can_draw() { fail Useless { why: "the compositor lacks wl_compositor, wl_subcompositor, wl_shm or xdg_wm_base" } }
     let (powers, trim) = (Powers.new(settings), Trim.of(roster))
@@ -152,7 +154,7 @@ fn switch_keys(options: str) -> str {
 }
 
 /// Brings the screen up, and turns until a login is over.
-priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, Kernel, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Greeter.run(mut g: Greeter, mut answer: Answer) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, Kernel, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
     for i in 0..g.shell.outputs.len() { g.cover(g.shell.outputs[i].id) }
     g.shell.flush()?
     // greetd takes a while to ask; the font and the pictures are read meanwhile.
@@ -208,7 +210,7 @@ priv fn Greeter.cover(mut g: Greeter, output: u32) {
 /// The card is to be painted again, wherever it is.
 fn Greeter.recard(mut g: Greeter) { for v in mut g.covers { v.on.owes.card = true } }
 
-priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages, scootui.keyboard.Xkb, dbus.sys.Sys } fails { scootui.shell.Lost } {
     let now = std.sys.Clock.now()
     let at = now / MILLI
     let next = g.flow.wakes(at)
@@ -240,8 +242,10 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
             }
             .Greetd => g.hear(mut answer)
             .Clock => {
-                let expired: [u8; 8] = [0; 8]
-                let _ = std.os.Libc.read(g.clock_timer, mut expired) ?? 0
+                if scootkit.sys.was_cancelled(g.clock_timer) {
+                    g.flow.slept()
+                    g.recard()
+                }
                 g.read_clock()
             }
             .Bus(part) => {
