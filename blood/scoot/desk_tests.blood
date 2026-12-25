@@ -1,0 +1,61 @@
+/// Callers of the control socket that take every place, and who gets one then.
+namespace scoot.desk
+
+const S: u64 = 1_000_000_000
+
+/// One more caller, let in or not.
+priv fn Desk.call(mut d: Desk, path: str, few: bool) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let fd = std.os.into_raw(std.os.unix_connect(path)?)
+    std.os.fcntl_nonblocking(fd, true)?
+    d.accept(few)
+    fd
+}
+
+/// What there is to read now, at most `n` bytes.
+priv fn drink(fd: i32, n: u64) -> str needs { std.os.Libc } {
+    let cup: Vec<u8> = Vec.zeroed_u8(n)
+    let got = std.os.Libc.read(fd, mut cup) ?? 0
+    std.text.from_utf8_lossy(cup.view_range(0, std.num.max(got, 0).to_u64()))
+}
+
+test "64 callers that read nothing lose their places after ten seconds, and nobody else does" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scoot-desk-${std.sys.Clock.wall().ns}.sock"
+        let d = Desk.open(path)?
+        let calls: Vec<i32> = []
+        for _ in 0..MOST { calls.push(d.call(path, false)?) }
+        for i in 0..MOST { d.server.reply(i, Vec.zeroed_u8(1 << 20)); d.server.flush(i) }
+        let late = d.call(path, false)?
+        assert drink(late, 4096).contains("refused: scoot serves at most 64 ipc connections")
+        let turn = scootkit.turn.Turn.new<scoot.server.Source>()
+        d.watch(mut turn, 100 * S)
+        assert d.due(100 * S, 0) == 110 * S && d.server.len() == MOST
+        // The first of them reads some; the others go.
+        assert drink(calls[0], 1 << 18).len() > 0
+        d.server.flush(0)
+        d.watch(mut turn, 109 * S)
+        d.watch(mut turn, 110 * S)
+        assert d.server.len() == 1 && d.due(110 * S, 0) == 119 * S
+        let next = d.call(path, false)?
+        assert d.server.len() == 2 && drink(next, 4096) == ""
+        for fd in calls { scoot.sys.close(fd) }
+        scoot.sys.close(late)
+        scoot.sys.close(next)
+        d.close()
+        std.os.unlink_quiet(path.replace(".sock", ".lock"))
+    }
+}
+
+test "with few descriptors left a caller hears why it is turned away" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scoot-few-${std.sys.Clock.wall().ns}.sock"
+        let d = Desk.open(path)?
+        let fd = d.call(path, true)?
+        assert d.server.len() == 0
+        let said = drink(fd, 4096)
+        assert said.starts_with("{\"type\":\"error\"") && said.contains("fewer than 16 fds free")
+        scoot.sys.close(fd)
+        d.close()
+        std.os.unlink_quiet(path.replace(".sock", ".lock"))
+    }
+}

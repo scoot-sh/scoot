@@ -99,7 +99,7 @@ fn Server.play_screens(mut s: Server, now: u64) needs { Machine, std.Unsafe } {
         if gave is .Shown { t.heads[i].landed() }
         // Also when it has another still to show.
         if t.heads[i].pace.sent(now, gave is .Waits || t.heads[i].monitor.queues()) {
-            s.world.flash = scoot.world.Flash { at: now, vsync: gave is .Shown, refresh: scoot.drm.refresh_of(t.heads[i].way.mode) }
+            s.world.flash = scoot.world.Flash { at: now, vsync: gave is .Shown, refresh: scoot.drm.refresh_of(t.heads[i].way.mode), direct: t.heads[i].direct }
             s.world.presented_on(millis(now), output)
         }
     }
@@ -143,7 +143,7 @@ fn Server.lit(mut s: Server, output: u64, at: u64, now: u64) {
     let .Some(t) = s.tty.take() else { return }
     if t.heads.find_index({ h => h.output == output }) is .Some(i) && t.heads[i].pace.shown() {
         // A card with another clock is not believed.
-        s.world.flash = scoot.world.Flash { at: if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }, vsync: true, refresh: scoot.drm.refresh_of(t.heads[i].way.mode) }
+        s.world.flash = scoot.world.Flash { at: if at <= now && now - at < scoot.monitor.LOST_NS { at } else { now }, vsync: true, refresh: scoot.drm.refresh_of(t.heads[i].way.mode), direct: t.heads[i].direct }
         s.world.presented_on(millis(now), output)
     }
     if s.world.guard.is_shut() && t.is_covered() { s.world.guard.shown() }
@@ -188,6 +188,8 @@ const LEAVES: str = "requested a VT switch away from --tty (libseat does not gua
 fn Server.leaves(mut s: Server, key: u32) -> bool needs { Machine, std.Unsafe } {
     let (control, alt) = (s.world.seat.keys.contains(29) || s.world.seat.keys.contains(97), s.world.seat.keys.contains(56) || s.world.seat.keys.contains(100))
     if !control || !alt { return false }
+    // With Shift or Super too it is another binding, or the client's.
+    if s.world.seat.keys.any({ k => k == 42 || k == 54 || k == 125 || k == 126 }) { return false }
     let .Some(vt) = scoot.monitor.terminal(key) else { return false }
     let .Some(t) = s.tty.take() else { return false }
     s.left = .Some(t.switch_to(vt))

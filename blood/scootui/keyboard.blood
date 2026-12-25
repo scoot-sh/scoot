@@ -77,6 +77,8 @@ pub struct Keyboard {
     priv later: Later = .Done
     priv sparing: bool = false
     priv layouts: Vec<str> = []
+    /// The first layout has no Latin letters.
+    priv foreign: bool = false
     priv group: u32 = 0
     priv held: u32 = 0
     priv latched: u32 = 0
@@ -189,6 +191,9 @@ pub fn Keyboard.learn(mut k: Keyboard, format: u32, text: [u8]) -> Option<Refuse
     } })
     k.layouts.clear()
     for i in 0..std.num.min(Xkb.layouts(keymap), MAX_LAYOUTS) { k.layouts.push(name(Xkb.layout_name(keymap, i))) }
+    k.foreign = true
+    // The three rows of letters, with nothing held yet.
+    for code in 16u32..51 { let keysym = Xkb.keysym(state, code + FIRST_KEY); if keysym >= 'a' && keysym <= 'z' { k.foreign = false } }
     // The compositor sends the modifiers again after a keymap.
     k.held = 0
     k.latched = 0
@@ -267,9 +272,10 @@ pub fn Keyboard.for_reader(k: Keyboard) -> u32 {
 /// What key `code` is now, 0 for nothing.
 pub fn Keyboard.keysym(k: Keyboard, code: u32) -> u32 needs { Xkb } { if k.loaded is .Some(l) && code <= MAX_CODE { Xkb.keysym(l.state, code + FIRST_KEY) } else { 0 } }
 
-/// The layout in use, where there is a choice of them.
+/// The layout in use, where there is a choice of them, or where it types no
+/// Latin letters: who has only that one must see why nothing fits.
 pub fn Keyboard.layout(k: Keyboard) -> str {
-    if k.layouts.len() < 2 || k.group.to_u64() >= k.layouts.len() { return "" }
+    if k.layouts.len() < 2 && !k.foreign || k.group.to_u64() >= k.layouts.len() { return "" }
     k.layouts[k.group].clone()
 }
 

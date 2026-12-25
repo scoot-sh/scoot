@@ -67,7 +67,7 @@ priv fn cards(named: str) -> Vec<str> needs { std.sys.Fs } {
     ordered
 }
 
-pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { NoScreen, std.os.Errno } {
+pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { NoScreen, std.os.Errno } {
     let seat = try { scoot.seatd.Seat.open()? } catch {
         scoot.seatd.NoSeat { why } => fail NoScreen { why }
         _ => ?
@@ -77,7 +77,7 @@ pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { sc
     let tried = ""
     for path in cards(named) {
         let fd = t.seat.take(path)
-        if fd < 0 { tried = "${tried}; the seat does not give ${path}"; continue }
+        if fd < 0 { tried = "${tried}; the seat does not give ${path}"; unusable(path, "the seat does not give it"); continue }
         t.path = path.clone()
         t.card.fd = fd
         // What the kernel knows already is enough, if it knows of any screen.
@@ -88,10 +88,13 @@ pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { sc
         t.seat.give(fd)
         t.card.fd = -1
         tried = "${tried}; ${path} has no screen that can be driven"
+        unusable(path, "it has no screen that can be driven")
     }
     t.close()
     fail NoScreen { why: if tried.is_empty() { "there is no /dev/dri/card*" } else { tried[2..].clone() } }
 }
+
+priv fn unusable(path: str, why: str) needs { std.sys.Env, std.sys.Stdio } { scoot.log.warn("drm: device unusable path=${path} reason=${why}") }
 
 /// The seat, the input devices, the card, and what is plugged in.
 pub fn Tty.descriptors(t: Tty) -> [i32; 4] needs { scoot.seatd.Libs } {

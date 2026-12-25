@@ -19,6 +19,8 @@ pub struct Output {
     pub powered: bool = true
     /// Counts the pictures of it that differ.
     pub version: u64 = 0
+    /// Counts the frames that its display showed at a refresh.
+    pub shown: u64 = 0
     /// How many numbers a gamma table has for each color.
     pub table: u32 = GAMMA_SIZE
 }
@@ -169,6 +171,7 @@ pub fn World.remove_output(mut w: World, id: u64) -> bool {
     for i in 0..w.layers.len() { if w.layers[i].output == id { w.close_layer(i) } }
     w.end_haul()
     w.stop_lenses(id)
+    w.unsteer_all(id)
     w.fail_switches(id)
     w.fail_gamma(id)
     let had: Vec<(u64, u64)> = []

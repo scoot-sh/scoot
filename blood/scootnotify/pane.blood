@@ -85,7 +85,7 @@ pub fn Screen.dress_center(mut s: Screen) {
     s.pane.view.glide = Glide.new(s.closet.look)
     s.pane.view.border = s.c.border.to_i64()
     s.pane.view.radius = s.closet.look.card_radius(s.c.radius)
-    s.pane.view.emblems.clear()
+    s.renew_groups()
     s.pane.hold = 0
     s.pane.stale = true
 }
@@ -111,7 +111,6 @@ priv fn Screen.gone_center(mut s: Screen) needs { scootkit.sys.Sys, secret.line.
     s.pane.surface = 0
     s.pane.view.drawer.shut()
     s.pane.view.glide.stop()
-    s.pane.view.emblems = []
     s.drop_veil()
     s.drop_whole()
     s.pane.dirty = scootui.draw.geom.NONE
@@ -203,7 +202,7 @@ pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mu
             }
             if s.sh.size(id) is .Some(size) && size.scale120 != s.pane.scale {
                 s.pane.scale = size.scale120
-                s.pane.view.emblems.clear()
+                s.renew_groups()
                 s.pane.stale = true
             }
             true
@@ -343,7 +342,7 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
     for g in groups { tones.push(s.closet.tone(desk.past, g, fit.width - 2 * (fit.border + BETWEEN))) }
     let next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, kept, status, hours, fit, mut s.brush.text, wall)
     s.pane.view.drawer.fresh = move kept
-    if s.enrol(desk.past, groups, now) { s.pane.dirty = EVERYTHING }
+    if s.enrol(desk.past, groups) { s.pane.dirty = EVERYTHING }
     if next == s.pane.view.drawer.panel { return s.size_center() }
     if s.pane.seen && s.pane.view.glide.on() {
         let old = std.mem.take(mut s.pane.view.drawer.panel.rows)
@@ -366,33 +365,6 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
     s.pane.view.drawer.lay(move next)
     s.pane.dirty = EVERYTHING
     s.size_center()
-}
-
-/// Loads the pictures of apps that lack them. True if there is a new one.
-priv fn Screen.enrol(mut s: Screen, past: [Entry], groups: [Group], now: u64) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
-    let news = false
-    for g in groups {
-        let from = source_of(past, g)
-        let key = if from is .Some(i) { past[i].key } else { 0 }
-        let had = s.pane.view.emblems.find_index({ e => e.app == g.app })
-        if had is .Some(k) { if s.pane.view.emblems[k].from == key { continue } }
-        if had is .Some(k) { let _ = s.pane.view.emblems.try_remove(k) }
-        let e = Emblem { app: g.app.clone(), from: key }
-        if from is .Some(i) {
-            s.read_themes(now)
-            if s.themes is .Some((t, _)) { e.picture = emblem(past[i].note, t, s.pane.scale) }
-        }
-        s.pane.view.emblems.push(move e)
-        news = true
-    }
-    if !s.pane.view.glide.active() {
-        let i = s.pane.view.emblems.len()
-        while i > 0 {
-            i -= 1
-            if !groups.any({ g => g.app == s.pane.view.emblems[i].app }) { let _ = s.pane.view.emblems.try_remove(i) }
-        }
-    }
-    news
 }
 
 /// Asks for the size and place the panel needs.

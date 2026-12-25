@@ -44,6 +44,8 @@ fn House.lets_go(mut h: House, before: u64) -> str needs { Machine, std.Unsafe }
         scoot.sys.close(fd)
         scoot.sys.close(file)
         h.run()
+        // Mesa may have been writing its cache when they were counted first.
+        return h.is_clean(std.num.min(before, open_files()))?
     }
     h.is_clean(before)?
 }

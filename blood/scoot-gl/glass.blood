@@ -167,9 +167,7 @@ const PIXEL: str = """
 
 /// A picture with nothing in it yet, on the GPU that EGL picks.
 pub fn Glass.open(w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {
-    // EGL_PLATFORM_SURFACELESS_MESA: no window and no screen, a render node
-    // at most.
-    Glass.open_on(0x31dd, 0, w, h)?
+    Glass.open_on(SURFACELESS, 0, w, h)?
 }
 
 fn Glass.open_on(platform: u32, native: u64, w: i64, h: i64) -> Glass needs { Loader, Driver } fails { NoGpu } {

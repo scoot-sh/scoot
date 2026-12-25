@@ -437,7 +437,8 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
             while sh.next()? is .Some(what) {
                 if what is .Sized(id) { if sh.size(id) is .Some(s) { cover.lay(mut sh, scootui.draw.screen.Screen.fit(s.width, s.height, 1, mut kit, .None), 1) } }
             }
-            if step % 12 > 5 && step % 12 < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
+            if step > 17 && step < 23 { card.name = if step % 2 == 0 { "Grace" } else { "Ada" }; cover.owes.card = true }
+            if step > 5 && step < 11 { card.mask = secret.line.Mask { chars: 1 + step, caret: 1 + step, all: false }; cover.owes.card = true }
             let _ = cover.present(mut sh, mut kit, clock, .Some(card), 1000 * step)?
             if cover.whole { cover.ground(mut sh, .None, mut strip)? }
             if step % 12 != 11 { continue }

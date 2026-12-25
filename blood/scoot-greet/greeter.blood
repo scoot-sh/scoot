@@ -242,8 +242,10 @@ priv fn Greeter.turn_once(mut g: Greeter, mut answer: Answer) needs { std.sys.Cl
             }
             .Greetd => g.hear(mut answer)
             .Clock => {
-                let expired: [u8; 8] = [0; 8]
-                let _ = std.os.Libc.read(g.clock_timer, mut expired) ?? 0
+                if scootkit.sys.was_cancelled(g.clock_timer) {
+                    g.flow.slept()
+                    g.recard()
+                }
                 g.read_clock()
             }
             .Bus(part) => {

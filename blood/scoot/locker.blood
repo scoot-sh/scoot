@@ -4,6 +4,8 @@ namespace scoot.server
 
 /// A locker that takes this long to lock the session never will.
 const STARTS_NS: u64 = 10_000_000_000
+/// So long keys go to nobody while it starts: a password typed too soon.
+const HUSH_NS: u64 = 3_000_000_000
 
 /// Starts the locker, unless one is at work or still starting.
 fn Server.lock(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } fails { Refused } {
@@ -24,6 +26,13 @@ priv fn Server.locker_runs(mut s: Server) -> bool needs { std.os.Libc, scootkit.
     s.bury()
     let .Some((pid, _)) = s.locker else { return false }
     s.children.any({ c => c.pid == pid })
+}
+
+/// Whether scoot started a locker that is about to lock. One that fails gives
+/// the keys back as it ends, one that hangs after a while.
+fn Server.awaits_lock(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    let .Some((_, since)) = s.locker else { return false }
+    std.perf.now_ns() - since < HUSH_NS && s.locker_runs()
 }
 
 /// Ends what goes on over the session once it locks, before anything else is
@@ -49,7 +58,7 @@ fn Server.mind_guard(mut s: Server) needs { Machine, std.Unsafe } {
     // The screens are someone else's, or off: drawn now, this is what they get
     // first.
     let asleep = if s.tty is .Some(t) { !t.heads.any({ h => h.monitor.awake }) } else { false }
-    if asleep || s.world.guard.due() is .Some(at) && at <= s.world.idle.now {
+    if asleep || s.world.guard_due() is .Some(at) && at <= s.world.idle.now {
         s.world.settle()
         if s.world.changed { s.paint() }
         if asleep { s.world.guard.shown() }

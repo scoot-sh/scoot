@@ -4,7 +4,7 @@
 namespace scootlaunch.looks
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience }
+priv enum Source { Wire, Repeat, Listen, Client(u64), Sample, Trial, Settle, Again, Patience, Stalled }
 
 @derive(Copy, Eq)
 priv enum End { Not, Keep, Cancel, Failed }
@@ -161,6 +161,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, mut server: 
         turn.clear()
         turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
         turn.on(server.listener, scootkit.turn.IN, .Listen)
+        if server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
         for i in 0..server.len() { turn.on(server.interest(i).fd, server.interest(i).events, .Client(server.id(i))) }
         if a.sampler.socket() >= 0 { turn.on(a.sampler.socket(), scootkit.turn.IN, .Sample) }
         if a.trials.socket() >= 0 { turn.on(a.trials.socket(), scootkit.turn.IN, .Trial) }
@@ -407,7 +408,7 @@ priv fn App.act(mut a: App, ask: Ask, sh: scootui.shell.Shell) needs { std.sys.C
 priv fn App.state(a: App, sh: scootui.shell.Shell, id: u32) -> str {
     let size = sh.given(id)
     state(a.m, a.place, Told {
-        open: a.end == .Not, shown: a.shown, keyboard: sh.has_keyboard(), output: if a.out(sh) is .Some(i) && sh.outputs[i].name != "" { .Some(sh.outputs[i].name.clone()) } else { .None },
+        open: a.end == .Not, shown: a.shown, keyboard: sh.hears_keys(), output: if a.out(sh) is .Some(i) && sh.outputs[i].name != "" { .Some(sh.outputs[i].name.clone()) } else { .None },
         size: if size.0 > 0 { .Some(size) } else { .None }, live: a.live, worn: a.wish.worn.clone(), trying: a.wish.at() is .Some(_) || a.trials.busy(), error: a.error.clone(),
         pending: a.p.pending(), drawn: a.shown && !a.dirty && a.p.drawn,
     })

@@ -51,7 +51,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZxdgToplevelDecorationV1 => w.decoration_request(c, id, s, scoot.zxdg_toplevel_decoration_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .XdgToplevelIconManagerV1 => w.icon_manager_request(c, id, scoot.xdg_toplevel_icon_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .XdgToplevelIconV1 => w.icon_request(c, id, s, scoot.xdg_toplevel_icon_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
-        .ZwlrLayerShellV1 => w.layer_shell_request(c, id, scoot.zwlr_layer_shell_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
+        .ZwlrLayerShellV1 => w.layer_shell_request(c, id, scoot.zwlr_layer_shell_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?, body)
         .ZwlrLayerSurfaceV1 => w.layer_request(c, id, s, scoot.zwlr_layer_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .WpViewporter => w.viewporter_request(c, id, scoot.wp_viewporter.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .WpViewport => w.viewport_request(c, id, s, scoot.wp_viewport.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
@@ -142,7 +142,7 @@ priv fn act(mut w: World, c: u32, id: u32, o: scoot.wire.Object, opcode: u32, bo
         .ZwlrOutputConfigurationHeadV1 => { let _ = scoot.zwlr_output_configuration_head_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)? }
         .ZwpLinuxDmabufV1 => w.dmabuf_request(c, id, v, scoot.zwp_linux_dmabuf_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .ZwpLinuxBufferParamsV1 => w.params_request(c, id, s, scoot.zwp_linux_buffer_params_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
-        .ZwpLinuxDmabufFeedbackV1 => { let _ = scoot.zwp_linux_dmabuf_feedback_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?; w.retire(c, id) }
+        .ZwpLinuxDmabufFeedbackV1 => { let _ = scoot.zwp_linux_dmabuf_feedback_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?; w.drop_feedback(c, id) }
         .WpLinuxDrmSyncobjManagerV1 => w.sync_manager_request(c, id, scoot.wp_linux_drm_syncobj_manager_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)
         .WpLinuxDrmSyncobjTimelineV1 => { let _ = scoot.wp_linux_drm_syncobj_timeline_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?; w.drop_timeline(c, id, s) }
         .WpLinuxDrmSyncobjSurfaceV1 => w.sync_request(c, id, s, scoot.wp_linux_drm_syncobj_surface_v1.read(opcode, v, body, w.clients[c].table, fds, mut taken)?)

@@ -59,6 +59,7 @@ buffer that covers a screen goes there without being drawn.
 | `loans` | clients' buffers that a screen reads: they and their release points wait | none |
 | `scoot-gl/gbm`, `targets` | buffers a card can show, and drawing in them | GBM, GL |
 | `drm_planes`, `glass_screen` | the kernel's planes; drawing what a buffer lacks | ioctls, GL |
+| `steer`, `trial` | which layouts a window is told of; whether the libraries answer | none; a process |
 | `lane`, `lanes` | one screen's buffers, clients' frames and pointer; all of them | all of these |
 
 - Two buffers for each screen, with layouts that both the plane and the driver name, else
@@ -82,7 +83,7 @@ buffer that covers a screen goes there without being drawn.
 
 **Which way is in use** is in the log:
 
-    scoot: renderer chosen requested=auto tier=gpu reason=hardware-renderer driver=i915 gl_renderer=Mesa Intel...
+    scoot: renderer chosen requested=auto source=default tier=gpu reason=hardware-renderer driver=i915 gl_renderer=Mesa Intel...
     scoot: eDP-1 shows buffers that the GPU draws, layout 0x0100000000000002, the pointer on its own plane
     scoot: eDP-1 shows buffers that the GPU draws, layout linear, a window on its own plane, XR24 400x700, the pointer on its own plane
     scoot: eDP-1 shows the client's own buffer, XR24 1920x1080 layout linear, the pointer on its own plane
@@ -94,6 +95,13 @@ the seat goes, and at the end, the log counts what was shown:
 
 For a span of time, and for any compositor, `sudo bench/shown.sh SECONDS PID` counts the frames that
 came to be shown, by the kernel's own word, and the program's ticks meanwhile.
+
+**A window is told what a screen could read** (`steer`): the one that fills an output what the plane below
+takes, one that has played for half a second what the plane above takes. A client that follows it need not be
+drawn again. A lock or a menu takes that back only after two seconds, another window over it at once.
+
+**When the GPU's libraries fail** (`trial`): a second process loads them first and has two seconds. On a terminal the
+CPU draws then, with a warning; without a screen `--renderer gpu` is refused.
 
 "takes no buffers that the GPU draws" or "through memory from now on" say that it copies.
 
@@ -161,8 +169,7 @@ the client its connection, and one that was reset once was used again.
 and descriptors are plain numbers, not linear values; `Lane` is one mutable object with the
 buffers of a screen in it.
 
-**Missing**: Rust also tells fullscreen clients which layouts the plane takes (a feedback tranche), without which a real GPU's client may pick one that
-cannot be shown directly. HDR and 10-bit planes are not used.
+**Missing**: HDR and 10-bit planes are not used; the log says for each screen what stands in the way.
 
 ## What this VM cannot tell
 

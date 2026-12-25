@@ -6,10 +6,11 @@ namespace scootkit.control
 /// The socket cannot be had, or the daemon cannot be reached.
 pub struct Unusable { pub why: str }
 
-/// Connections at once: with the compositor, the clock and the listener they
-/// fit one poll.
-pub const MAX_CONNS: u64 = 12
+/// Connections at once, as the Rust apps have it.
+pub const MAX_CONNS: u64 = 16
 const MAX_SUBSCRIBERS: u64 = 4
+/// The last line of a subscriber that is let go, where it can still be told.
+pub const DROPPED: str = "{\"type\":\"dropped\"}"
 const MAX_LINE: u64 = 65_536
 /// Requests wait while this much is queued for a client that does not read.
 const SOFT: u64 = 4096
@@ -21,6 +22,8 @@ pub struct Limits {
     pub line: u64 = MAX_LINE
     /// What a subscriber may leave unread before it is dropped.
     pub behind: u64 = 0
+    /// How long a client may take nothing of what waits for it, in nanoseconds.
+    pub patience: u64 = 30_000_000_000
     /// What one more client than there may be is told. Nothing: the oldest
     /// that is not subscribed goes instead.
     pub full: str = ""
@@ -36,6 +39,11 @@ priv struct Conn {
     seen: u64 = 0
     out: Vec<u8> = []
     sent: u64 = 0
+    /// All that it ever took, and how much that was when `sweep` last saw it
+    /// take something, and when.
+    took: u64 = 0
+    stood: u64 = 0
+    since: Option<u64> = .None
     /// The event kinds it subscribed to; it then carries nothing else.
     kinds: u32 = 0
     /// Nothing more will be read: close once the answers are out.
@@ -105,7 +113,7 @@ priv fn refusal(why: scootkit.claim.Why, app: str, path: str) -> str {
 pub fn listen(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let staged = "${path}.new"
     std.os.unlink_quiet(staged)
-    let raw = std.os.into_raw(std.os.unix_listen(staged, 16)?)
+    let raw = std.os.into_raw(std.os.unix_listen(staged, 128)?)
     errdefer std.os.close_quiet(std.os.from_raw(raw))
     let name = std.bytes.of_str(staged)
     name.push_byte(0)
@@ -135,38 +143,81 @@ pub fn Server.rested(mut s: Server) { s.tired = false }
 /// The descriptor to poll for the listener; -1 while tired.
 pub fn Server.listening(s: Server) -> i32 { if s.tired { -1 } else { s.listener } }
 
+/// What to poll client `i` for. Nothing (-1) when it only waits for an answer
+/// and has said all it will, or more than is kept: `poll` would not rest.
 pub fn Server.interest(s: Server, i: u64) -> std.os.PollFd {
-    let waiting = s.conns[i].sent < s.conns[i].out.len()
-    std.os.PollFd { fd: s.conns[i].fd, events: if waiting { 4 } else { 1 }, revents: 0 }
+    let waiting = s.behind(i)
+    let deaf = !waiting && (s.conns[i].ended || s.conns[i].input.len() > s.limits.line)
+    std.os.PollFd { fd: if deaf { -1 } else { s.conns[i].fd }, events: if waiting { 4 } else { 1 }, revents: 0 }
+}
+
+/// Lets go of the clients that have taken nothing for longer than `patience`
+/// while something waited for them, and says when to look again. Before each
+/// sleep, and before clients are counted: one that went makes others move up.
+pub fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc } {
+    let next: Option<u64> = .None
+    for i in 0..s.conns.len() {
+        if !s.behind(i) { s.conns[i].since = .None; continue }
+        if s.conns[i].since is .None || s.conns[i].took != s.conns[i].stood {
+            s.conns[i].since = .Some(now)
+            s.conns[i].stood = s.conns[i].took
+        }
+        let end = (s.conns[i].since ?? now).saturating_add(s.limits.patience)
+        if end <= now { s.conns[i].dead = true } else if next is .None || end < (next ?? 0) { next = .Some(end) }
+    }
+    s.reap()
+    next
 }
 
 /// Takes in whoever is waiting. A full house drops its oldest client that
 /// is not subscribed.
-pub fn Server.accept(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
+///
+/// With a `refusal` nobody gets in, and hears that.
+pub fn Server.accept(mut s: Server, refusal: str = "") needs { std.os.Libc, scootkit.sys.Sys } {
     for _ in 0..s.limits.conns {
         let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
         let len = std.os.SockLen { len: 128 }
         let fd: i32 = try { std.os.Libc.accept(s.listener, mut from, mut len)? } catch {
             std.os.Errno { code } => {
-                if code == std.os.EMFILE || code == std.os.ENFILE || code == std.os.ENOMEM || code == std.os.ENOBUFS { s.tired = true }
+                if code != std.os.EMFILE && code != std.os.ENFILE && code != std.os.ENOMEM && code != std.os.ENOBUFS { return }
+                // This is also said with nobody at the door.
+                if !is_readable(s.listener) { return }
+                // Someone must go for the new one to come in.
+                if s.evict() { continue }
+                s.tired = true
                 return
             }
         }
         // F_SETFD, FD_CLOEXEC.
         let _ = std.os.Libc.fcntl(fd, 2, 1) ?? 0
         std.os.fcntl_nonblocking(fd, true) ?? ()
-        if s.conns.len() >= s.limits.conns && !s.limits.full.is_empty() {
-            let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(s.limits.full)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
+        let why = if !refusal.is_empty() { refusal } else if s.conns.len() >= s.limits.conns { s.limits.full } else { "" }
+        if !why.is_empty() {
+            let _ = scootkit.sys.Sys.send(fd, std.bytes.of_str("{\"type\":\"error\",\"message\":${std.json.encode(why)}}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0
             std.os.close_quiet(std.os.from_raw(fd))
             continue
         }
-        if s.conns.len() == s.limits.conns && (s.conns.find_index { c => c.kinds == 0 }) is .Some(oldest) {
-            s.conns[oldest].dead = true
-            s.reap()
-        }
+        if s.conns.len() == s.limits.conns { let _ = s.evict() }
         s.came += 1
         s.conns.push(Conn { fd, id: s.came })
     }
+}
+
+priv fn is_readable(fd: i32) -> bool needs { std.os.Libc } {
+    let fds = std.os.poll_batch(fd, 1)
+    (std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 0) ?? 0) > 0
+}
+
+/// Closes the oldest client, one that is subscribed only if all are, and tells
+/// that one. False if there is none.
+priv fn Server.evict(mut s: Server) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+    if s.conns.len() == 0 { return false }
+    let oldest = s.conns.find_index({ c => c.kinds == 0 }) ?? 0
+    // Nothing of a line is on its way: an event is sent whole, or its reader dropped.
+    if s.conns[oldest].kinds != 0 { let _ = scootkit.sys.Sys.send(s.conns[oldest].fd, std.bytes.of_str("${DROPPED}\n"), scootkit.sys.MSG_NOSIGNAL) ?? 0 }
+    s.conns[oldest].dead = true
+    s.reap()
+    true
 }
 
 /// Reads what client `i` sent, unless it has answers still to take.
@@ -228,6 +279,7 @@ pub fn Server.flush(mut s: Server, i: u64) needs { scootkit.sys.Sys } {
         } catch { std.os.Errno { code } => 0 - code.to_i64() }
         if sent > 0 {
             s.conns[i].sent += sent.to_u64()
+            s.conns[i].took += sent.to_u64()
         } else if sent == 0 - std.os.EAGAIN.to_i64() {
             return
         } else if sent != 0 - std.os.EINTR.to_i64() {
@@ -407,6 +459,25 @@ test "a claimed socket answers, refuses a second daemon, and is gone after" {
         call.close()
         s.release()
         assert !std.sys.Fs.exists(path)?
+    }
+}
+
+test "where all are subscribed the oldest goes, and is told" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
+        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let s = Server.claim("test", path)?
+        assert !s.evict()
+        let (first, second, third) = (Call.to(path, "")?, Call.to(path, "")?, Call.to(path, "")?)
+        s.accept()
+        assert s.subscribe(0, 1) && s.subscribe(2, 1)
+        // Who is not subscribed goes first, without a word.
+        assert s.evict() && s.len() == 2 && second.next_line(1000)? is .None
+        assert s.evict() && s.len() == 1
+        assert first.next_line(1000)? == .Some(DROPPED.clone()) && first.next_line(1000)? is .None
+        s.publish(1, b"event\n")
+        assert third.next_line(1000)? == .Some("event")
+        s.release()
     }
 }
 

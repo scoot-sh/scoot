@@ -159,6 +159,8 @@ pub struct Client {
     pub buffers: Vec<Buffer> = []
     pub images: Vec<Image> = []
     pub params: Vec<Params> = []
+    /// Who asked which layouts suit a surface, and the surface.
+    pub asks: Vec<(u32, u32)> = []
     /// Descriptors of its pools and planes that we keep, and those of planes
     /// without a buffer.
     pub kept: u32 = 0
@@ -299,9 +301,14 @@ pub struct World {
     pub picks: [Pick; 2] = [Pick {}; 2]
     pub tokens: scoot.tokens.Tokens = scoot.tokens.Tokens.sealed(std.crypto.SipKey.from_bytes([0; 16]))
     pub flash: Flash = Flash {}
+    /// The time that captured frames bear, where frames keep to a beat.
+    pub filmed: Option<u64> = .None
     pub ramps: Vec<Ramp> = []
     /// Outputs whose colors are nobody's any more.
     pub plain: Vec<u64> = []
+    /// Windows that a screen could read as they are.
+    pub steers: Vec<Steer> = []
+    pub last_steer: u64 = 0
     /// Counts changes of the outputs, for who manages them.
     pub arrangements: u32 = 1
     /// Surfaces that wait for a frame.
@@ -359,7 +366,7 @@ pub const MAX_X_BUFFERS: u64 = 4096
 pub const MAX_POOLS: u64 = 128
 /// The largest pool. Each has as much address space to itself; see `sys`.
 pub const MAX_POOL: i64 = 1 << 29
-pub const MAX_DEPTH: u64 = 32
+pub const MAX_DEPTH: u64 = 64
 /// Of each kind of object that hears of every change.
 pub const MAX_LISTENERS: u64 = 8
 

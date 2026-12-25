@@ -1,0 +1,100 @@
+/// Clients that stop reading, and how long they may hold a place.
+namespace scootkit.control
+
+const S: u64 = 1_000_000_000
+
+priv struct Room { server: Server, path: str }
+
+priv fn room(move limits: Limits) -> Room needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
+    let path = "/tmp/scootkit-stall-${std.sys.Clock.wall().ns}.sock"
+    let server = Server.claim("test", path)?
+    server.limits = limits
+    Room { server, path }
+}
+
+priv fn Room.close(mut r: Room) needs { std.os.Libc } {
+    r.server.release()
+    std.os.unlink_quiet(r.path.replace(".sock", ".lock"))
+}
+
+/// Client `i` is owed more than its socket holds.
+priv fn Room.owe(mut r: Room, i: u64) needs { scootkit.sys.Sys } {
+    r.server.reply(i, Vec.zeroed_u8(1 << 20))
+    r.server.flush(i)
+}
+
+/// Takes at most `n` bytes out of the client's end.
+priv fn drink(c: Call, n: u64) needs { std.os.Libc } {
+    let cup: Vec<u8> = Vec.zeroed_u8(n)
+    let _ = std.os.Libc.read(c.socket(), mut cup) ?? 0
+}
+
+test "a client that takes nothing for too long goes, and one that reads slowly stays" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { patience: 10 * S })?
+        let calls: Vec<Call> = []
+        for _ in 0..3 { calls.push(Call.to(r.path, "")?); r.server.accept() }
+        // Nobody is owed anything: nothing to wake up for.
+        assert r.server.sweep(1 * S) is .None && r.server.sweep(100 * S) is .None && r.server.len() == 3
+        r.owe(0)
+        r.owe(1)
+        let slow = r.server.id(1)
+        assert r.server.behind(0) && r.server.behind(1) && r.server.sweep(100 * S) == .Some(110 * S)
+        // The second reads a little now and then.
+        drink(calls[1], 1 << 18)
+        r.server.flush(1)
+        assert r.server.sweep(109 * S) == .Some(110 * S) && r.server.len() == 3
+        assert r.server.sweep(110 * S) == .Some(119 * S) && r.server.len() == 2 && r.server.id(0) == slow
+        for t in 1..8u64 {
+            drink(calls[1], 1 << 16)
+            r.server.flush(0)
+            assert r.server.len() == 2 && r.server.behind(0)
+            assert r.server.sweep((110 + 8 * t) * S) == .Some((120 + 8 * t) * S)
+        }
+        assert r.server.sweep(1000 * S) is .None && r.server.len() == 1 && r.server.find(slow) is .None
+        for c in calls { c.close() }
+        r.close()
+    }
+}
+
+test "a queue that emptied and filled again is new" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { patience: 10 * S })?
+        let c = Call.to(r.path, "")?
+        r.server.accept()
+        r.owe(0)
+        assert r.server.sweep(5 * S) == .Some(15 * S)
+        while r.server.behind(0) { drink(c, 1 << 18); r.server.flush(0) }
+        assert r.server.sweep(14 * S) is .None
+        r.owe(0)
+        assert r.server.sweep(30 * S) == .Some(40 * S) && r.server.len() == 1
+        c.close()
+        r.close()
+    }
+}
+
+test "whoever only waits for an answer does not keep poll awake, nor fills the memory" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let r = room(move Limits { line: 6000 })?
+        let c = Call.to(r.path, "wait\n")?
+        r.server.accept()
+        r.server.receive(0)
+        let line: Vec<u8> = []
+        assert r.server.next_line(0, mut line) && r.server.interest(0).fd >= 0 && r.server.interest(0).events == 1
+        // It says more than is kept, while nobody takes its lines.
+        let _ = scootkit.sys.Sys.send(c.socket(), Vec.zeroed_u8(20_000), scootkit.sys.MSG_NOSIGNAL)?
+        for _ in 0..8 { if r.server.interest(0).fd >= 0 { r.server.receive(0) } }
+        assert r.server.interest(0).fd < 0 && r.server.conns[0].input.len() == 8192
+        // What it is owed goes out all the same.
+        r.owe(0)
+        assert r.server.interest(0).fd >= 0 && r.server.interest(0).events == 4
+        let d = Call.to(r.path, "wait\n")?
+        r.server.accept()
+        d.close()
+        r.server.receive(1)
+        r.server.receive(1)
+        assert r.server.next_line(1, mut line) && r.server.interest(1).fd < 0
+        c.close()
+        r.close()
+    }
+}

@@ -1,0 +1,6 @@
+namespace scoot_look
+
+test "what the system says comes with its number" {
+    assert told(.NotFound) == "No such file or directory (os error 2)" && told(.Denied) == "Permission denied (os error 13)"
+    assert told(.Exists).ends_with("(os error 17)") && told(.NotDir).ends_with("(os error 20)") && told(.Other { code: 28 }) == "No space left on device (os error 28)"
+}

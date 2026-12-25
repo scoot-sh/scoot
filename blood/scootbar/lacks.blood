@@ -1,0 +1,37 @@
+/// What the bar says at its start of a compositor that lacks something.
+namespace scootbar.lacks
+
+/// What there is besides what no bar can do without.
+@derive(Copy)
+pub struct Offered {
+    pub viewports: bool = true
+    pub fractions: bool = true
+    pub spaces: bool = true
+    pub windows: bool = true
+    pub seat: bool = true
+}
+
+/// A note for each thing that is missed: by the config `c`, or by the modules
+/// that run, `placed`.
+pub fn notes(o: Offered, c: scootbar.config.Config, placed: [scootbar.config.Place]) -> Vec<str> {
+    let out: Vec<str> = []
+    // Fractions are of no use without viewports, so they are not missed then.
+    let scaling = if !o.viewports { "wp_viewporter" } else if !o.fractions { "wp_fractional_scale_manager_v1" } else { "" }
+    if scaling != "" { out.push("the compositor has no ${scaling}; the bar is drawn at the integer scale and scaled down on fractionally scaled outputs") }
+    if !o.spaces && c.placed(.Workspaces) { out.push("the compositor has no ext_workspace_manager_v1; the workspaces module is left out") }
+    if !o.windows && c.placed(.Title) { out.push("the compositor has no zwlr_foreign_toplevel_manager_v1; the window-title module is left out") }
+    if !o.seat && placed.any({ p => points(c, p.module) }) { out.push("the compositor has no wl_seat; clicks, scrolls and hover do nothing") }
+    out
+}
+
+/// Whether a pointer can do anything on `m`: by a binding, by itself, or have its
+/// tooltip shown.
+priv fn points(c: scootbar.config.Config, m: scootbar.module.Module) -> bool {
+    if c.binds.any({ b => b.module == m }) { return true }
+    match m {
+        .Clock => false
+        .Battery | .Power => c.look.tip_delay > 0
+        .Custom(i) => c.customs[i].kind == .Bell || c.look.tip_delay > 0
+        .Workspaces | .Title | .Minimap | .Tray | .Media | .Volume | .Microphone | .Brightness | .Network | .Bluetooth | .Looks => true
+    }
+}

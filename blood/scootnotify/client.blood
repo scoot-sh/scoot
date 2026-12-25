@@ -76,15 +76,12 @@ priv fn send(r: Request, show: Print) needs { std.sys.Env, std.sys.Stdio, std.os
                 let line = call.next_line(-1) catch { std.os.Errno { code } => return sorry(errno(code))? }
                 let .Some(event) = line else { break }
                 std.sys.Stdio.write_out("${event}\n")?
-                if event == DROPPED { return sorry("the daemon dropped this subscription: ${GAP}")? }
+                if event == scootkit.control.DROPPED { return sorry("the daemon dropped this subscription: ${GAP}")? }
             }
             if call.cut_short() { return sorry("the connection ended in the middle of a line, which was discarded (the daemon drops a subscriber that does not read fast enough): ${GAP}")? }
         }
     }
 }
-
-/// What the Rust daemon sends one that it lets go.
-priv const DROPPED: str = "{\"type\":\"dropped\"}"
 
 /// A card a line, for people.
 priv fn card_lines(root: std.json.DocNode) -> str fails { Unanswered } {
@@ -134,7 +131,7 @@ priv fn await_card(app: Option<str>, part: Option<str>, seconds: u64) needs { st
             return sorry(errno(code))?
         } }
         let .Some(event) = line else { return sorry("the daemon closed the subscription before anything matched")? }
-        if event == DROPPED { return sorry("the daemon dropped this subscription: events may have been missed: subscribe again, then list")? }
+        if event == scootkit.control.DROPPED { return sorry("the daemon dropped this subscription: events may have been missed: subscribe again, then list")? }
         if first_match(event, app, part) is .Some(card) { return std.sys.Stdio.write_out(card)? }
     }
 }

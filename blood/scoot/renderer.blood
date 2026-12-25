@@ -10,7 +10,7 @@ pub enum Request { Cpu, Gpu, Auto }
 pub enum Use { Headless, Nested, Tty }
 
 @derive(Copy, Eq, Show)
-pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, DisplayOnly, VirtualGpu, NoGpu, SoftwareRenderer, HardwareRenderer }
+pub enum Reason { Requested, HeadlessReadsBack, NestedUnmeasured, DisplayOnly, VirtualGpu, NoGpu, NoEgl, BuildFailed, SoftwareRenderer, HardwareRenderer }
 
 /// `Try`: if it turns out to be a real one; see `judge`.
 @derive(Copy, Eq, Show)
@@ -25,6 +25,8 @@ pub fn Reason.word(r: Reason) -> str {
         .DisplayOnly => "display-only"
         .VirtualGpu => "virtual-gpu"
         .NoGpu => "no-gbm"
+        .NoEgl => "no-egl"
+        .BuildFailed => "gpu-build-failed"
         .SoftwareRenderer => "software-renderer"
         .HardwareRenderer => "hardware-renderer"
     }

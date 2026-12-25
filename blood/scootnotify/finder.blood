@@ -1,0 +1,92 @@
+/// Which picture is read next, and whether there is a helper to read it. Files
+/// are read by a process of their own, one picture at a time: a disk that is slow
+/// keeps a picture from its card, and one that never answers costs that picture,
+/// but no card waits for either.
+namespace scootnotify
+
+/// A picture to be read, and what stands in for it where there is none.
+@derive(Eq, Hash)
+pub struct Wanted {
+    /// By name or by path, if by itself at all.
+    pub icon: Icon = .None
+    /// The desktop entry whose icon is next.
+    pub entry: str = ""
+    pub side: i64 = 0
+}
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Helper {
+    None
+    Rests
+    Reads { number: u64, since: u64 }
+    /// It was told to end, and has not yet: no other starts beside it.
+    Ends
+}
+
+@derive(Copy, Eq, Show)
+pub enum Next { Nothing, Start, Send }
+
+@derive(Eq, Hash)
+pub struct Finder {
+    priv queue: Vec<(u64, Wanted)> = []
+    priv last: u64 = 0
+    priv helper: Helper = .None
+}
+
+/// How long one picture may take, in nanoseconds: a disk that slept has to wake.
+pub const PICTURE_PATIENCE: u64 = 20_000_000_000
+
+/// Has `w` read. The number is never 0 and comes back with the picture.
+pub fn Finder.ask(mut f: Finder, move w: Wanted) -> u64 {
+    f.last += 1
+    f.queue.push((f.last, move w))
+    f.last
+}
+
+/// Forgets those that nobody waits for any more.
+pub fn Finder.keep(mut f: Finder, waits: u64 -> bool) { f.queue.retain({ q => waits(q.0) }) }
+
+pub fn Finder.next(f: Finder) -> Next {
+    if f.queue.len() == 0 { return .Nothing }
+    match f.helper {
+        .None => .Start
+        .Rests => .Send
+        .Reads { .. } | .Ends => .Nothing
+    }
+}
+
+/// What is to be sent.
+pub fn Finder.first(f: Finder) -> Option<view (u64, Wanted)> { f.queue.get_view(0) }
+
+pub fn Finder.started(mut f: Finder) { f.helper = .Rests }
+
+/// The first was sent.
+pub fn Finder.sent(mut f: Finder, now: u64) { if f.queue.try_remove(0) is .Some(q) { f.helper = .Reads { number: q.0, since: now } } }
+
+/// The first cannot be read: its number.
+pub fn Finder.drop_first(mut f: Finder) -> Option<u64> { if f.queue.try_remove(0) is .Some(q) { .Some(q.0) } else { .None } }
+
+/// The helper sent the picture of `number`. False if it was not asked for that.
+pub fn Finder.came(mut f: Finder, number: u64) -> bool {
+    if !(f.helper is .Reads { number: n, .. } && n == number) { return false }
+    f.helper = .Rests
+    true
+}
+
+/// When the picture that is read now has taken too long.
+pub fn Finder.due(f: Finder) -> Option<u64> { if f.helper is .Reads { since, .. } { .Some(since + PICTURE_PATIENCE) } else { .None } }
+
+/// The helper is to end, whatever it does. The number whose picture is lost by that.
+pub fn Finder.leave(mut f: Finder) -> Option<u64> {
+    let lost: Option<u64> = if f.helper is .Reads { number, .. } { .Some(number) } else { .None }
+    if f.helper != .None { f.helper = .Ends }
+    lost
+}
+
+/// The helper is gone.
+pub fn Finder.ended(mut f: Finder) { f.helper = .None }
+
+/// Whether there is a helper that was not told to end.
+pub fn Finder.runs(f: Finder) -> bool { f.helper is .Rests | .Reads { .. } }
+
+pub fn Finder.ends(f: Finder) -> bool { f.helper is .Ends }

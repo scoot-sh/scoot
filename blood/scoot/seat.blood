@@ -15,6 +15,9 @@ pub struct Seat {
     /// was told of it.
     pub buttons: Vec<u32> = []
     pub keys: Vec<u32> = []
+    /// Those that were down already when the session was locked or unlocked:
+    /// nothing on the other side hears of them.
+    old: Vec<u32> = []
     pub mods: [u32; 4] = [0; 4]
     /// The layer surface that was clicked and may have the keyboard for it.
     pub clicked: u64 = 0
@@ -88,9 +91,9 @@ priv fn enter_keyboard(mut w: World, c: u32, id: u32) {
     let (to, surface) = (w.to(c, id), w.clients[c].surfaces[w.seat.keyboard.surface].id)
     let serial = w.next_serial()
     // Not those the input method has: it hears of their going up too.
-    if w.ime.keys.is_empty() { scoot.wl_keyboard.send_enter(mut w.clients[c].out, to, serial, surface, w.seat.keys) } else {
+    if w.ime.keys.is_empty() && w.seat.old.is_empty() { scoot.wl_keyboard.send_enter(mut w.clients[c].out, to, serial, surface, w.seat.keys) } else {
         let keys: Vec<u32> = []
-        for k in w.seat.keys { if !w.ime.keys.contains(k) { keys.push(k) } }
+        for k in w.seat.keys { if !w.ime.keys.contains(k) && !w.seat.old.contains(k) { keys.push(k) } }
         scoot.wl_keyboard.send_enter(mut w.clients[c].out, to, serial, surface, keys)
     }
     let m = w.seat.mods
@@ -124,12 +127,13 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
     w.enter_inputs()
 }
 
-/// Who should have the keyboard: a layer surface that insists, an open menu,
-/// a layer surface that was clicked, or the window in focus.
+/// Who should have the keyboard: an open menu, a layer surface that insists,
+/// one that was clicked, or the window in focus. A menu that such a layer
+/// surface goes before is closed by now; see `World.yield_menus`.
 priv fn keyboard_owner(w: World) -> Spot {
     if w.guard.is_shut() { return w.pane_owner() }
-    if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     if w.menu() is .Some(i) && w.popups[i].phase is .Shown { return Spot { client: w.popups[i].client, surface: w.popups[i].surface } }
+    if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     if w.seat.clicked != 0 && w.layer_at(w.seat.clicked) is .Some(i) {
         let hidden = w.layers[i].now.level == 2 && w.is_filled(w.layers[i].output)
         if w.layers[i].phase is .Shown && !hidden { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
@@ -146,7 +150,17 @@ pub fn World.key(mut w: World, time: u32, key: u32, down: bool) {
     let held = w.seat.keys.contains(key)
     if held == down { return }
     if down { w.seat.keys.push(key) } else { w.seat.keys.retain { k => k != key } }
-    if !w.grab_key(time, key, down) { w.say_key(time, key, down) }
+    let old = w.seat.old.contains(key)
+    if old { w.seat.old.retain { k => k != key } }
+    if !w.grab_key(time, key, down) && !old { w.say_key(time, key, down) }
+}
+
+/// The session was locked or unlocked. A key held over that types nothing on
+/// the other side: some programs, Xwayland too, take what is down when the
+/// keyboard comes for pressed.
+fn World.cross_keys(mut w: World) {
+    w.seat.old.clear()
+    for k in w.seat.keys { w.seat.old.push(k) }
 }
 
 /// Tells the client with the keyboard.
@@ -289,6 +303,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     if w.seat.buttons.contains(button) == down { return }
     let first = down && w.seat.buttons.is_empty()
     if down {
+        w.press_beside_panel()
         if first { click(mut w); w.seat.press_client = NONE }
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }

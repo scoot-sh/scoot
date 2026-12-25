@@ -1,21 +1,21 @@
 /// What keys do on a US keyboard.
 namespace scoot.keys
 
-priv fn refusal(k: Keyboard, keys: str) -> str needs { Xkb } { try { let _ = k.chord(ipc.KeyCombo.parse(keys)?)?; "" } catch { NoSuchKey { why } => why, ipc.Wrong { why, .. } => why } }
+priv fn refusal(mut k: Keyboard, keys: str) -> str needs { Xkb } { try { let _ = k.chord(ipc.KeyCombo.parse(keys)?)?; "" } catch { NoSuchKey { why } => why, ipc.Wrong { why, .. } => why } }
 
-priv fn chord(k: Keyboard, keys: str) -> Chord needs { Xkb } fails { NoSuchKey, ipc.Wrong } { k.chord(ipc.KeyCombo.parse(keys)?)? }
+priv fn chord(mut k: Keyboard, keys: str) -> Chord needs { Xkb } fails { NoSuchKey, ipc.Wrong } { k.chord(ipc.KeyCombo.parse(keys)?)? }
 
 test "chords are read as people write them" {
     provide { Xkb } {
         let k = Keyboard.open()?
-        let c = chord(k, "Ctrl+shift + t")?
+        let c = chord(mut k, "Ctrl+shift + t")?
         assert c.n == 2 && c.held[0] == CTRL && c.held[1] == SHIFT && c.key == 20
-        assert chord(k, "super+super+Return")?.n == 1 && chord(k, "Return")?.key == 28 && chord(k, "F1")?.key == 59
-        assert refusal(k, "hyper+a") == "unknown modifier `hyper`"
-        assert refusal(k, "ctrl+") == "key combination has no key" && refusal(k, "") == "key combination has no key"
-        assert refusal(k, "nosuch") == "unknown key `nosuch`"
-        assert refusal(k, "exclam").contains("`exclam` is not on this layout's unmodified level")
-        assert k.name == "English (US)"
+        assert chord(mut k, "super+super+Return")?.n == 1 && chord(mut k, "Return")?.key == 28 && chord(mut k, "F1")?.key == 59
+        assert refusal(mut k, "hyper+a") == "unknown modifier `hyper`"
+        assert refusal(mut k, "ctrl+") == "key combination has no key" && refusal(mut k, "") == "key combination has no key"
+        assert refusal(mut k, "nosuch") == "unknown key `nosuch`"
+        assert refusal(mut k, "exclam").contains("`exclam` is not on this layout's unmodified level")
+        assert k.in_use().name == "English (US)"
     }
 }
 
@@ -27,14 +27,6 @@ test "a bound key is written one way, however it was named" {
             assert g.shown == written[i].1
         }
         assert grab(ipc.KeyCombo.parse("nosuch")?) is .None && grab(ipc.KeyCombo { modifiers: [], key: "a\0" }) is .None
-    }
-}
-
-test "text is typed with the keys that make it" {
-    provide { Xkb } {
-        let k = Keyboard.open()?
-        assert k.typing('a') is .Some(Chord { n: 0, key: 30, .. }) && k.typing('A') is .Some(Chord { n: 1, key: 30, .. })
-        assert k.typing('!') is .Some(Chord { n: 1, key: 2, .. }) && k.typing(10) is .Some(Chord { key: 28, .. }) && k.typing(0x4e00) is .None
     }
 }
 

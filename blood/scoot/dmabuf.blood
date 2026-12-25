@@ -23,6 +23,8 @@ pub struct Menu {
     priv lines: Vec<u8> = []
     /// The device to allocate on.
     pub device: u64 = 0
+    /// The one that the screens are on, if a client's buffer can be shown there.
+    pub screen: u64 = 0
     /// Descriptors that one plane costs us: a driver keeps one of its own.
     pub weight: u32 = 1
 }
@@ -135,15 +137,23 @@ pub fn World.tell_formats(mut w: World, c: u32, id: u32) {
     }
 }
 
-/// Every surface is told the same: a screen that can show a client's buffer
-/// as it is would put a group of formats of its own first here.
+priv fn halves(device: u64) -> [u32; 2] { [(device & 0xffff_ffff).to_u32(), (device >> 32).to_u32()] }
+
+/// What to draw in: first what a screen could read as it is, for a surface
+/// that suits one (see `steer`), then all.
 pub fn World.send_feedback(mut w: World, c: u32, id: u32) {
     let to = w.to(c, id)
-    let device: [u32; 2] = [(w.menu.device & 0xffff_ffff).to_u32(), (w.menu.device >> 32).to_u32()]
+    let device = halves(w.menu.device)
     // From version 6 on each group says it for itself.
     let old = to.version < 6
     if old { scoot.zwp_linux_dmabuf_feedback_v1.send_main_device(mut w.clients[c].out, to, device) }
     scoot.zwp_linux_dmabuf_feedback_v1.send_format_table(mut w.clients[c].out, to, w.menu.table, w.menu.formats.len().to_u32() * 16)
+    if w.steer_for(c, id) is .Some(i) {
+        scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_target_device(mut w.clients[c].out, to, halves(w.menu.screen))
+        scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_flags(mut w.clients[c].out, to, scoot.zwp_linux_dmabuf_feedback_v1.TRANCHE_FLAGS_SCANOUT)
+        scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_formats(mut w.clients[c].out, to, w.steers[i].lines)
+        scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_done(mut w.clients[c].out, to)
+    }
     scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_target_device(mut w.clients[c].out, to, device)
     scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_flags(mut w.clients[c].out, to, if old { 0 } else { scoot.zwp_linux_dmabuf_feedback_v1.TRANCHE_FLAGS_SAMPLING })
     scoot.zwp_linux_dmabuf_feedback_v1.send_tranche_formats(mut w.clients[c].out, to, w.menu.lines)
@@ -161,11 +171,22 @@ pub fn World.dmabuf_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_
             let new = Params { id: params_id }
             if i == w.clients[c].params.len() { w.clients[c].params.push(new) } else { w.clients[c].params[i] = new }
         }
-        .GetDefaultFeedback { id: new } | .GetSurfaceFeedback { id: new, .. } => {
+        .GetDefaultFeedback { id: new } => {
             w.claim(c, new, .ZwpLinuxDmabufFeedbackV1, v, NONE)
             w.send_feedback(c, new)
         }
+        .GetSurfaceFeedback { id: new, surface } => {
+            w.claim(c, new, .ZwpLinuxDmabufFeedbackV1, v, NONE)
+            w.clients[c].asks.push((new, surface.slot))
+            w.send_feedback(c, new)
+        }
     }
+}
+
+/// Feedback object `id` is told nothing more.
+fn World.drop_feedback(mut w: World, c: u32, id: u32) {
+    w.clients[c].asks.retain { x => x.0 != id }
+    w.retire(c, id)
 }
 
 pub fn World.params_request(mut w: World, c: u32, id: u32, p: u32, r: scoot.zwp_linux_buffer_params_v1.Request) {
