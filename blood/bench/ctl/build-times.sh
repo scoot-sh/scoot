@@ -4,7 +4,7 @@
 # usage: build-times.sh ROUNDS WORKSPACE... (copies: a line is added to read.blood)
 set -eu
 rounds=$1; shift
-work=$(mktemp -d /tmp/blood-ctl/times.XXXXXX)
+work=$(mktemp -d /tmp/blood-ctl-times.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 TIMEFORMAT='%R %U %S'
 one() { # LABEL

@@ -43,7 +43,9 @@ def go(files, words, seconds=1, codes=(0, 1, 2)):
         with open(f'{home}/gift/{n}', 'wb') as f: f.write(v if isinstance(v, bytes) else v.encode())
     env = {'HOME': home, 'PATH': os.path.dirname(EXE) + ':' + os.environ['PATH'], 'SCOOT_LOOKS_DIR': LOOKS, 'TMPDIR': home, 'XDG_RUNTIME_DIR': home + '/run', 'LANG': 'C.UTF-8'}
     r = limits.Ran([EXE, *(w.replace('IN', home + '/gift') for w in words)], env=env, cwd=home)
-    return r.faults(seconds, 500, codes), r
+    faults = r.faults(seconds, 500, codes)
+    if codes == (0,) and 'gift' not in r.said: faults.append('it does not say which look')
+    return faults, r
 for name, files in CASES.items():
     # What is right must be taken, or the refusals show nothing.
     codes = (0,) if name == 'plain' else (0, 1, 2)

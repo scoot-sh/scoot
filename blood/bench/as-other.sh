@@ -5,6 +5,8 @@
 # that number, as a locker locks for nobody without one. Asks sudo.
 set -eu
 U=${OTHER:-2042}; ! getent passwd $U > /dev/null || { echo "as-other.sh: $U is somebody: not run" >&2; exit 9; }
+# One at a time: at its end each kills whatever runs as that user.
+exec 9> "/tmp/as-other.$U.lock"; flock 9
 D=$(mktemp -d /tmp/u$U.XXXX); mkdir -m 700 $D/run
 { cat /etc/passwd; echo "u$U:x:$U:$U:nobody:$D:/bin/sh"; } > $D/passwd; sudo chown -R $U:$U $D
 trap 'sudo pkill -KILL -u $U || true; sudo rm -rf "$D"' EXIT

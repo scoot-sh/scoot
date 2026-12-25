@@ -21,6 +21,7 @@ OTHER = {"scootgreet": "scoot-greet", "scoot-globalshortcuts-portal": "scoot-por
 folder = pathlib.Path(top) / "blood"; folder.mkdir()
 for p in rust.iterdir():
     b = blood / OTHER.get(p.name, p.name)
+    if not b.exists(): b = blood / p.name
     if b.exists(): (folder / p.name).symlink_to(b)
 
 texts = {}
