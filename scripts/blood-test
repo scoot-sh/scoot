@@ -21,13 +21,16 @@ bar="scootbar"
 apps="scootctl scootbg scootkit scoot-look scoot-svg"
 ui="scootui scootlock scoot-greet scootlaunch scootnotify"
 rest=
+is_test='^(@.* )?test "'
 for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
+    # Blood looks long for what might test a package that has no tests.
+    grep -rqE "$is_test" "$p" --include='*.blood' || continue
     case " scoot $bar $ui $apps " in *" $p "*) ;; *) rest="$rest $p" ;; esac
 done
 first=() second=()
 while read -r f; do
     case ${f#scoot/} in [a-m]*) first+=("$f") ;; *) second+=("$f") ;; esac
-done < <(grep -rlE '^(@.* )?test "' scoot --include='*.blood' | LC_ALL=C sort)
+done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
 
 cores=$(getconf _NPROCESSORS_ONLN)
 if command -v nproc >/dev/null; then cores=$(nproc); fi
