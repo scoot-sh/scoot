@@ -1,0 +1,54 @@
+/// Who is heard, and who has room again, through the whole server.
+namespace scoot.server
+
+/// `n` times `wl_display.sync`, each answered with 24 bytes.
+priv fn asks_often(fd: i32, n: u64) needs { scoot.sys.Sys } {
+    let m = scoot.sys.Message.new()
+    let o = scoot.wire.Out {}
+    for _ in 0..n { scoot.ask.wl_display_sync(mut o, 1, 2) }
+    let _ = m.send(fd, o.bytes, -1) ?? 0
+}
+
+priv fn answers(fd: i32) -> u64 needs { std.os.Libc } { if heard(fd) is .Some(x) { x.len() / 24 } else { 0 } }
+
+priv fn Server.has_room(mut s: Server, c: u64) -> bool needs { scoot.sys.Sys } {
+    s.crowd.look()
+    let found = false
+    while s.crowd.next() is .Some(r) { if r.place.to_u64() == c && r.how & scoot.crowd.OUT != 0 { found = true } }
+    found
+}
+
+test "one that reads late gets every answer, whether the system has it among the others or not" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let h = house()?
+        let before = open_files()
+        let there = h.server.crowd.fd
+        for among in [true, false, true] {
+            // As when this user has no more to be had.
+            if !among { h.server.crowd.fd = -1 }
+            let fd = h.call()?
+            h.server.crowd.fd = there
+            let c = h.server.world.clients.len() - 1
+            assert h.server.lines[c].apart == !among && h.server.apart == (if among { 0u32 } else { 1 })
+            let (asked, got): (u64, u64) = (0, 0)
+            for _ in 0..200 {
+                asks_often(fd, 200)
+                asked += 200
+                h.run()
+                if h.server.lines[c].stuck { break }
+            }
+            assert h.server.lines[c].stuck
+            // As soon as it has read some, that wakes the server.
+            assert !h.server.has_room(c)
+            got += answers(fd)
+            assert h.server.has_room(c) == among
+            for _ in 0..200 { got += answers(fd); h.run() }
+            assert got == asked && !h.server.lines[c].stuck && !h.server.has_room(c)
+            // It can go as it came.
+            scoot.sys.close(fd)
+            h.run()
+            assert h.server.lines[c].fd < 0 && h.server.apart == 0 && open_files() == before
+        }
+        h.close()
+    } }
+}

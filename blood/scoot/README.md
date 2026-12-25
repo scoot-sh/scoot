@@ -12,7 +12,7 @@ first lines. This page is a map of them and what no single file says.
 
 | About | Files |
 |---|---|
-| The wire | `wire`, `protocol/` (made by `../scoot-protocols/make.sh`, never by hand), `globals`, `request` |
+| The wire | `crowd` (who is ready), `wire`, `protocol/` (made by `../scoot-protocols/make.sh`, never by hand), `globals`, `request` |
 | Windows | `state`, `surface`, `buffer`, `window`, `popup`, `layer`, `stack`, `lists`, `icon`, `dialog`, `rules`; the layout is `scoot-core` |
 | Hands | `remote` (the one way in), `grip`, `hands`, `bind`, `keys`, `seat`, `wheel`, `steps`, `haul`, `tether`, `gesture`, `touchpad`, `tablet`, `cursor`, `far` and `chart` (remote devices), `ime`, `pass` |
 | The picture | `motion`, `travel`, `scene`, `plan`, `paint` (CPU), `glass` (GPU), `corner`, `shade`, `trim`, `art`, `wash`, `veil`, `flat` |

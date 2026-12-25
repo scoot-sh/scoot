@@ -9,6 +9,8 @@ pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, 
 /// A client's end of the socket.
 struct Line {
     fd: i32 = -1
+    /// The system would not have it in the crowd: it is asked about by itself.
+    apart: bool = false
     input: Vec<u8> = []
     have: u64 = 0
     /// Descriptors no request has taken yet.
@@ -94,6 +96,8 @@ pub struct Server {
     /// Which process that was, also once it has locked.
     priv locker_pid: i32 = 0
     pub spare: Spare
+    priv crowd: scoot.crowd.Crowd
+    priv apart: u32 = 0
     trial: Trial = Trial.new()
     relock: scoot.relock.Relock = scoot.relock.Relock.new()
     /// See `mind_alone`: the seat was ours, and the locker was asked what ails
@@ -157,7 +161,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     world.keymap_size = text.len().to_u32()
     let spare = Spare {}
     spare.hold()
-    Server { world, spare, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
+    Server { world, spare, crowd: scoot.crowd.Crowd.open()?, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
 }
 
 /// What wakes the compositor.
@@ -165,8 +169,10 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
 pub enum Source {
     /// It is asked to end, or to read the settings again.
     Stop
-    /// A client knocks, or said something.
+    /// A client knocks, or some said something.
     Listener
+    Clients
+    /// One that is not among them.
     Client(u64)
     /// The same on the control socket; a caller goes by its number.
     Door
@@ -243,7 +249,8 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
                 .Nothing => {}
             }
             .Listener => s.accept()
-            .Client(i) => if how & 0x19 != 0 { s.hear(i) }
+            .Clients => s.hear_clients()
+            .Client(i) => if how & scoot.crowd.HEARD != 0 { s.hear(i) }
             .Door => s.open_door()
             .Caller(id) => s.desk.hear(id)
             .Host => { hosted = true }
@@ -292,7 +299,8 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
     turn.clear()
     turn.on(stop, scootkit.turn.IN, .Stop)
     if s.deaf_until <= now { turn.on(s.listener, scootkit.turn.IN, .Listener) }
-    for i in 0..s.lines.len() { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) }
+    turn.on(s.crowd.fd, scootkit.turn.IN, .Clients)
+    if s.apart > 0 { for i in 0..s.lines.len() { if s.lines[i].apart { turn.on(s.lines[i].fd, if s.lines[i].stuck { scootkit.turn.IN | scootkit.turn.OUT } else { scootkit.turn.IN }, .Client(i)) } } }
     s.desk.watch(mut turn, now)
     s.watch_fences(mut turn)
     s.watch_x(mut turn)
@@ -460,7 +468,17 @@ priv fn Server.seat(mut s: Server, fd: i32, locker: bool) -> u32 needs { scoot.s
     if c == scoot.world.NONE { scoot.sys.close(fd); return c }
     while s.lines.len() <= c.to_u64() { s.lines.push(Line {}) }
     s.lines[c] = Line { fd, input: Vec.zeroed_u8(INPUT) }
+    // How many may be in one is counted by user, too.
+    if !s.crowd.add(fd, c) { s.lines[c].apart = true; s.apart += 1 }
     c
+}
+
+/// Hears every client that has something to say.
+priv fn Server.hear_clients(mut s: Server) needs { Machine, std.Unsafe } {
+    s.crowd.look()
+    while s.crowd.next() is .Some(r) {
+        if r.how & scoot.crowd.HEARD != 0 { s.hear(r.place.to_u64()) }
+    }
 }
 
 /// Whether descriptors run out, as far as is known.
@@ -573,7 +591,9 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scoot
         at += sent.to_u64()
     }
     // Of a socket with room we would hear at once, again and again.
-    s.lines[i].stuck = at < end && !held
+    let stuck = at < end && !held
+    if stuck != s.lines[i].stuck && !s.lines[i].apart { s.crowd.awaits_room(s.lines[i].fd, i.to_u32(), stuck) }
+    s.lines[i].stuck = stuck
     s.lines[i].held = held
     if held { s.held_until = s.world.idle.now + 20_000_000 }
     if at == end {
@@ -596,6 +616,7 @@ priv fn Server.flush(mut s: Server, i: u64) -> bool needs { scoot.sys.Sys, scoot
 
 fn Server.hang_up(mut s: Server, i: u64) needs { Machine, std.Unsafe } {
     if s.lines[i].fd < 0 { return }
+    if s.lines[i].apart { s.apart -= 1 } else { s.crowd.remove(s.lines[i].fd) }
     scoot.sys.close(s.lines[i].fd)
     for fd in s.lines[i].fds { if fd != -1 { scoot.sys.close(scoot.wire.number(fd)) } }
     s.lines[i] = Line {}
@@ -624,4 +645,5 @@ pub fn Server.close(mut s: Server) needs { Machine, std.Unsafe } {
     if s.tap >= 0 { scoot.sys.close(s.tap) }
     if s.listener >= 0 { scoot.sys.close(s.listener) }
     s.desk.close()
+    s.crowd.close()
 }
