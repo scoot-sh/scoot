@@ -13,7 +13,7 @@ the start, which varies most and needs 40 rounds; COLD=1 has the program and the
 read from the disk again. A row is won or lost when a sign test on the pairs says so
 (p < 0.05), else the two are not to be told apart. The clock of a machine
 that has no room lies, also about processor time: run it when nothing else does."""
-import collections, glob, json, math, os, resource, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, zlib
+import atexit, collections, glob, json, math, os, resource, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, zlib
 if len(sys.argv) < 3: sys.exit(__doc__)
 DIRS = {"rust": os.path.realpath(sys.argv[1]), "blood": os.path.realpath(sys.argv[2])}
 ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 9
@@ -22,6 +22,8 @@ LOOKS = os.path.realpath(os.environ.get("LOOKS", os.path.dirname(os.path.realpat
 OTHER = {"blood": {"scootgreet": "scoot-greet", "scoot-globalshortcuts-portal": "scoot-portal", "scootlock": "lock-check"}}
 STARTS, COLD = bool(os.environ.get("STARTS")), bool(os.environ.get("COLD"))
 class Started(Exception): pass
+# A run that is ended from outside must still end what it started.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit("ended from outside"))
 
 def program(who, name):
     path = DIRS[who] + "/" + OTHER.get(who, {}).get(name, name)
@@ -61,7 +63,7 @@ def png(path, seed, w=1920, h=1080):
 class World:
     """A headless scoot and a bus of its own; none of it is the person's."""
     def __init__(self, who="rust", bus=False):
-        self.dir = tempfile.mkdtemp(prefix="blood-speed-run-"); self.kids = []
+        self.dir = tempfile.mkdtemp(prefix="blood-speed-run-"); self.kids = []; atexit.register(self.close)
         d = self.dir; os.chmod(d, 0o700)
         for x in ("home", "cfg/scoot", "state/scoot/look", "cache", "data/applications"): os.makedirs(d + "/" + x)
         open(d + "/cfg/scoot/config.toml", "w").close()
@@ -114,8 +116,9 @@ class Watch:
         self.alive(); now = cpu(self.p.pid); self.got[what] = (now - self.last) / times / unit; self.last = now
 
 def scoot(who):
-    w = World(who); s = Watch(w, w.scoot, .7); s.rest()
+    w = World(who)
     try:
+        s = Watch(w, w.scoot, .7); s.rest()
         f = w.start([shutil.which("foot"), "-f", "monospace:size=11", shutil.which("cat")]); w.until(lambda: '"id"' in w.msg("windows"), "foot"); time.sleep(.8)
         s.mark("a window that opens, ms", 1, 1000); s.got["memory with a window, KB"] = memory(w.scoot.pid); s.last = cpu(w.scoot.pid)
         for i in range(100): w.msg("pointer", "move", str(i * 15), str(i * 9))
