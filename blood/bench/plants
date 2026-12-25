@@ -95,7 +95,10 @@ class Memory:
             sum = hashlib.sha256(); needs = re.findall(r'path: "([^"]+)"', open(f"{self.top}/{package}/package.blood").read())
             for folder, inside, files in os.walk(f"{self.top}/{package}"):
                 inside.sort()
-                for f in sorted(files): sum.update(f"{os.path.relpath(folder, self.top)}/{f}\0".encode() + open(f"{folder}/{f}", "rb").read())
+                for f in sorted(files):
+                    text = open(f"{folder}/{f}", "rb").read(); sum.update(f"{os.path.relpath(folder, self.top)}/{f}\0".encode() + text)
+                    if b'"../looks"' in text:
+                        for look in sorted(glob.glob(self.top + "/../looks/*/look.toml")): sum.update(open(look, "rb").read())
             for d in needs: sum.update(self.sources(os.path.normpath(f"{package}/{d}")).encode())
             self.sums[package] = sum.hexdigest()
         return self.sums[package]
@@ -152,6 +155,8 @@ class Room:
     def __init__(self, top, sources, seconds):
         self.at, self.seconds, self.ready, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, 0, Place()
         shutil.copytree(sources, self.at + "/blood", symlinks=True)
+        # Tests draw with the shipped looks, "../looks".
+        if os.path.isdir(top + "/looks"): os.symlink(top + "/looks", self.at + "/looks")
 
     def blood(self, home, *words, whole=False):
         # Sockets of the tests lie in TMPDIR, whose paths end at 107 bytes.
@@ -295,7 +300,9 @@ def main():
     if subprocess.run(["blood", "pkg", "fetch"], cwd=TOP, stdout=subprocess.DEVNULL).returncode: print("blood pkg fetch failed"); return 75
     top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
-    sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True); memory = Memory(a.memory, sources)
+    sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True)
+    if os.path.isdir(TOP + "/../looks"): shutil.copytree(TOP + "/../looks", top + "/looks")
+    memory = Memory(a.memory, sources)
     # Who ends it waits for the bug at hand; then the copies go.
     stop = threading.Event()
     for s in (signal.SIGINT, signal.SIGTERM): signal.signal(s, lambda *_: stop.set())

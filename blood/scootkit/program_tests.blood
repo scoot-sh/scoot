@@ -11,7 +11,7 @@ priv fn wrote(p: Program, path: str) -> str needs { std.sys.Host, std.os.Libc, s
 
 test "a program starts in its folder, without what it must not see" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/blood-program-${scootkit.sys.Sys.getpid()}"
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("program")?)}/said"
         let line = r"read -r a b c d e f g < /proc/$$/stat; read -r x; echo $(pwd) [$HOME] [$NEW] [$x] $([ $a = $f ] && echo alone; ls /proc/self/fd | wc -l) > "
         let p = Program { argv: ["sh", "-c", "${line}${path}"], folder: "/usr", without: ["HOME", "HOM"], with: ["NEW=a b"] }
         assert wrote(p, path) == "/usr [] [a b] [] 4\n"

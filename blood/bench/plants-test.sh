@@ -29,7 +29,9 @@ pub fn steps(n: u64) -> u64 {
 }
 END
 printf 'namespace maths\n\ntest "two is two" { assert two() == 2 }\ntest "steps end" { assert steps(3) == 6 }\ntest "five is some" { assert five() > 0 }\n' >maths/maths_tests.blood
-printf 'namespace user\n\ntest "three from afar" { assert maths.three() == 3 }\n' >user/user_tests.blood
+# Without the looks in the copy, "far" is not run.
+mkdir -p "$dir/looks/a" && echo x >"$dir/looks/a/look.toml"
+printf 'namespace user\n\ntest "three from afar" { assert maths.three() == 3 }\ntest "a look" { provide { std.sys.Host } { assert std.sys.Fs.exists("../looks/a/look.toml")? } }\n' >user/user_tests.blood
 printf 'namespace quiet\n\npub fn six() -> u64 { maths.two() + maths.four() }\n' >quiet/quiet.blood
 printf 'namespace bare\n\npub fn one() -> u64 { 1 }\n' >bare/bare.blood
 blood pkg lock --offline >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }

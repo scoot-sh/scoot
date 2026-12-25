@@ -279,6 +279,16 @@ class RepoRules(unittest.TestCase):
         result = self.repo.check()
         self.assertEqual(result.returncode, 0, result.stdout)
 
+    def test_a_blood_test_that_makes_up_a_name_under_tmp_fails(self):
+        for name in ("/tmp/a-${std.sys.Clock.wall().ns}.sock", "/dev/shm/a.${scootkit.sys.Sys.getpid()}"):
+            with self.subTest(name=name):
+                self.repo.write("blood/scoot/desk_tests.blood", f'test "a" {{\n    let path = "{name}"\n')
+                self.assert_fails("blood/scoot/desk_tests.blood:2: a made-up name")
+
+    def test_a_blood_test_with_a_folder_of_its_own_passes(self):
+        self.repo.write("blood/scoot/desk_tests.blood", 'let d = "${std.r#test.TempDir.keep(t)}/s"\nlet x = "/tmp/.X${n}-lock"\nlet p = "/tmp/a"\n')
+        self.assertEqual(self.repo.check().returncode, 0, self.repo.check().stdout)
+
     def test_british_spelling_in_code_fails(self):
         self.repo.write("crates/scoot/src/paint.rs", f"// the background {BRITISH}\n")
         self.assert_fails("crates/scoot/src/paint.rs:1")

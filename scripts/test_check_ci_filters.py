@@ -152,7 +152,7 @@ CASES = {
     "lab/assets/manifest.json": {"lab", "lab_gl", "docs_site"},
     "lab/assets/kenney-rock-03.glb": {"lab", "lab_gl", "docs_site"},
     "crates/scootbar/default-bar.toml": {"scoot_goldens", "scootbar", "lab", "docs_site"},
-    "looks/afterglow/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site"},
+    "looks/afterglow/look.toml": {"scoot", "look", "scootbg", "lab", "docs_site", "blood"},
     # what decides a baked wallpaper's pixels: the lab job and the GL
     # determinism job (lab-gl); the sources also build the /lab/ bundle
     "lab/src/wallpaper/gl/terrain.ts": {"lab", "lab_gl", "docs_site"},
@@ -165,7 +165,7 @@ CASES = {
     # the engine's tests and their scenes: the lab job only
     "lab/tests/gl-determinism-scenes.test.ts": {"lab"},
     "lab/pnpm-lock.yaml": {"lab", "lab_gl", "docs_site"},
-    "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
+    "looks/afterglow/wallpaper.webp": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site", "blood"},
     "looks/afterglow/wallpaper.scene.json": {"scoot", "look", "scootbg", "scootnotify", "lab", "docs_site"},
     "flake.lock": {"lab", "lab_gl"},
     # generated leaves pinned by lab/scripts/look-leaves.py --check
@@ -2244,6 +2244,24 @@ const LIB: &str = include_str!("../../../looks/afterglow/look.toml");
         self.assertIn("looks/afterglow/look.toml", probes)
         self.assertTrue(any(p.startswith("looks/afterglow/wallpaper.") for p in probes), probes)
         self.assertEqual(cf.expand(ROOT, Path("looks/afterglow/look.toml")), ["looks/afterglow/look.toml"])
+
+    def test_what_blood_s_tests_read_beside_blood_runs_the_blood_job(self):
+        at = 'let path = "${std.sys.Env.var("LOOKS") ?? "../looks"}/${name}/look.toml"'
+        # Nothing at the root has these names: bad input, or a package.
+        noise = 'for bad in ["../x", "..", "../scoot-core/", "/a/../looks"] {}'
+        blood = {"blood/scootui/planted.blood": at + "\n" + noise + "\n"}
+        with tempfile.TemporaryDirectory() as tmp:
+            reads = cf.blood_reads(scratch_tree(tmp, files=blood))
+        self.assertEqual({r for s, r in reads if s.endswith("planted.blood")}, {"looks"})
+        self.assertEqual(new_errors(files=blood), [])
+        cut = re.sub(r"(?m)^( +looks/\*\)\n(?: +(?!blood)\w+=true\n)*) +blood=true\n", r"\1", CI_YML)
+        self.assertNotEqual(cut, CI_YML)
+        errors = new_errors(cut, files=blood)
+        self.assertTrue(any("looks/linen/look.toml needs blood=true" in e for e in errors), errors)
+        # The scenes of bench/ run in no job of a pull request.
+        scene = {"/".join(("blood", "bench", "planted.blood")): '"../lab/README.md"\n'}
+        self.assertEqual(new_errors(files=scene), [])
+        self.assertTrue(new_errors(files={"blood/scoot/planted.blood": '"../lab/README.md"\n'}))
 
     def test_the_hand_probes_stay(self):
         probes = dict(cf.HAND_PROBES)

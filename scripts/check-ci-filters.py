@@ -22,6 +22,8 @@ Nothing here is a hand-kept job list:
   dir or the repo root (a root joined later, a `format!`, a list of paths).
   A read in a test file must run the jobs that test the crate; any other
   read must run every job that builds it.
+- What Blood's sources (blood/, bar its bench/) name outside blood/, as
+  "../looks", must run the blood job.
 
 The real `case` block from ci.yml decides each probe path. Fail open
 (unknown path => everything) stays; this script only checks that required
@@ -783,6 +785,27 @@ def lab_reads(root):
     return reads, errors
 
 
+# --- the programs in Blood ----------------------------------------------------
+# `blood test` runs in blood/, so there a test finds what lies beside it as
+# "../looks", also inside a string's ${...}.
+_BLOOD_PATH = re.compile(r'"(\.\./[\w./-]+)')
+
+
+def blood_reads(root):
+    """[(source, repo path)] that Blood's sources name outside blood/ and
+    that is there. Not bench/: the blood job runs no scene of it."""
+    reads = []
+    for src in _walk(root / "blood", ".blood"):
+        rel_src = src.relative_to(root).as_posix()
+        if rel_src.startswith("blood/bench/"):
+            continue
+        for lit in _BLOOD_PATH.findall(src.read_text(errors="replace")):
+            rel = os.path.normpath(os.path.join("blood", lit))
+            if not rel.startswith(("..", "blood/")) and rel not in (".", "blood") and (root / rel).exists():
+                reads.append((rel_src, rel))
+    return reads
+
+
 # --- simulate the classify block --------------------------------------------
 # --- Cargo.lock ----------------------------------------------------------------
 # The classify step does not pass Cargo.lock to the case block: it swaps it
@@ -987,7 +1010,10 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         reads, lab_errors = lab_reads(root)
         errors += lab_errors
         probes += [(p, LAB_JOB, f"{src} reads {p}") for src, p in sorted(reads)]
-    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, _ in HAND_PROBES])
+    by_var = [(p, var, "hand probe") for p, var in HAND_PROBES]
+    by_var += [(p, "blood", f"{src} reads {target}")
+               for src, target in blood_reads(root) for p in expand(root, Path(target))]
+    got = run_classify(ci_yml, [p for p, *_ in probes] + [p for p, *_ in by_var])
     errors += _workspace_lint_errors(all_jobs, outputs, ci_yml)
     errors += _unsafe_gate_errors(root, ci_yml, all_jobs, outputs, dir_to_pkg, graph, dev)
     if not has_lines(ci_yml, LOCK_RULE):
@@ -1002,9 +1028,9 @@ def check(root, exemptions=None, read_exemptions=None, covered_by=None, subset_o
         reported.add((probe, name))
         errors.append(f"under-trigger: {probe} must run job {name} ({why}), "
                       f"but the classifier sets none of {sorted(gates)}")
-    for probe, var in HAND_PROBES:
+    for probe, var, why in by_var:
         if got[probe].get(var) != "true":
-            errors.append(f"under-trigger: {probe} needs {var}=true (hand probe), "
+            errors.append(f"under-trigger: {probe} needs {var}=true ({why}), "
                           f"the classifier says {var}={got[probe].get(var)}")
     return errors
 
