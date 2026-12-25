@@ -465,3 +465,40 @@ test "a cover shows its ground and both its parts, over sizes and cards that cha
         assert c.held.len() == 0 && c.wrong == ""
     }
 }
+
+test "a picture's file is closed once, and never one that got its number" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } {
+        let (mine, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move mine)
+        defer std.os.close_quiet(move theirs)
+        let c = Compositor { wire: scootkit.wire.Wire.new(theirs.borrow().raw_fd()), ids: [(1, "display")] }
+        c.wire.keep()
+        for i: u32 in 1..7 { c.offer(i, c.globals[i.to_u64()], if i == 1 { 6 } else if i == 6 { 4 } else { 1 }) }
+        c.say(3, 0, [0])
+        c.flush()
+        let sh = Shell.new(mine.borrow().raw_fd(), Wants { lock: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
+        defer sh.keyboard.close()
+        sh.lock()
+        let d = Drawing { id: sh.cover(sh.outputs[0].id) }
+        for _ in 0..5 {
+            if d.w > 0 { break }
+            sh.flush()?
+            c.obey()
+            c.flush()
+            sh.read()?
+            while sh.next()? is .Some(what) { if what is .Sized(id) { if sh.size(id) is .Some(s) { d.fit(s.width, s.height) } } }
+        }
+        assert d.w > 0
+        // Drawn once: its file is closed as it is shown.
+        assert sh.open(d.id, d.dirty, true)? is .Some(_)
+        let n = sh.find(d.id) ?? 0
+        let was = sh.surfaces[n].buffers[0].file
+        sh.put(d.id, d.dirty, d.pixels, 0, (d.w * 4).to_u64())
+        sh.show(d.id)
+        let other = std.os.into_raw(scootkit.sys.memfd(8)?)
+        defer scootkit.sys.close(other)
+        assert other == was
+        sh.close(d.id)
+        assert (std.os.Libc.fcntl(other, 1, 0i32) ?? -1) >= 0
+    }
+}
