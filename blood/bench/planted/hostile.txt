@@ -103,3 +103,16 @@ w.clients[c].surfaces[s].acked is .None
     w.cut_tether(c, s)
 ====
 >>>>
+
+# One program that takes every place.
+
+<<<< scoot/state.blood
+    if most <= w.most_clients.to_u64() / 8 { return NONE }
+====
+>>>>
+
+<<<< scoot/state.blood
+        if w.clients[c].pid == pid && !w.clients[c].surfaces.any({ s => s.live }) { return c.to_u32() }
+====
+        if w.clients[c].pid == pid { return c.to_u32() }
+>>>>
