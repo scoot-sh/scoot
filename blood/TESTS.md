@@ -18,8 +18,9 @@ or no test ran.
 | `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test. CI runs it |
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
+| `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 
-The last two are for the nightly run. The first takes minutes:
+The last three are for the nightly run. The first takes minutes:
 
     blood/bench/walks.sh
 

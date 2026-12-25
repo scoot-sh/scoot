@@ -6,7 +6,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-mkdir -p "$dir/blood"/{bench/planted,maths,user,quiet,bare} "$dir/room"
+mkdir -p "$dir/blood"/{bench,maths,user,quiet,bare} "$dir/room"
 cp "$here/plants" "$dir/blood/bench/"
 cd "$dir/blood"
 echo 'Workspace { members: ["maths", "user", "quiet", "bare"] }' >workspace.blood
@@ -46,7 +46,7 @@ plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
     plant quiet/quiet.blood quiet 'maths.two() + maths.four()' 'maths.two()'
     plant bare/bare.blood bare 'fn one() -> u64 { 1 }' 'fn one() -> u64 { 2 }'
     plant bare/bare.blood barewrong 'fn one() -> u64 { 1 }' 'fn one() -> u64 { "1" }'
-} >bench/planted/all.txt
+} >"$dir/all.txt"
 
 bad=0
 # says TITLE WANTED: that the bug of this title ended so.
@@ -60,7 +60,7 @@ for how in "" --alone --own; do
     echo "== plants $how"
     status=0
     # shellcheck disable=SC2086 # No word, or one.
-    ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 >"$dir/out" 2>&1 || status=$?
+    ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
     [ $status -eq 1 ] || { bad=1; echo "FAILED: exit $status"; cat "$dir/out"; }
     says caught "caught by maths.two is two"
     if [ "$how" = --own ]; then says far LIVED; else says far "caught by user.three from afar"; fi
@@ -76,7 +76,7 @@ done
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0
-ROOM=$dir/room bench/plants --only caught --memory "" --seconds 3 >"$dir/out" 2>&1 || status=$?
+ROOM=$dir/room bench/plants --only caught --memory "" --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
 [ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
 says caught "NOT RUN: without a bug"
 exit $bad
