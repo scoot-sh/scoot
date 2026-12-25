@@ -90,7 +90,7 @@ priv fn Screen.toast_margin(s: Screen, now: u64) -> [i64; 4] {
 }
 
 /// Takes in news of its surface. True if it is of nobody else's.
-pub fn Screen.toaster_hears(mut s: Screen, news: scootui.shell.News) -> bool needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+pub fn Screen.toaster_hears(mut s: Screen, news: scootui.shell.News) -> bool needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     if s.toaster.surface == 0 { return false }
     match news {
         .Sized(id) => {
@@ -108,14 +108,14 @@ pub fn Screen.toaster_hears(mut s: Screen, news: scootui.shell.News) -> bool nee
 }
 
 /// It is gone.
-priv fn Screen.unpop(mut s: Screen) needs { scootkit.sys.Sys, scootui.line.Pages, std.sys.Fs } {
+priv fn Screen.unpop(mut s: Screen) needs { scootkit.sys.Sys, secret.line.Pages, std.sys.Fs } {
     s.toaster = Toaster { size: (0, 0) }
     s.rest()
 }
 
 /// Moves it along, draws it if that is owed, and takes it away when its time is
 /// over.
-pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } fails { scootui.shell.Lost } {
+pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { scootui.shell.Lost } {
     let id = s.toaster.surface
     if id == 0 { return }
     if s.toaster.stay is .In(_) && now >= s.toaster.until { s.toaster.stay = .Out(now) }

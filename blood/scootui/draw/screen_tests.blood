@@ -8,7 +8,7 @@ fn kit(look: scootui.draw.look.Look) -> scootui.draw.screen.Kit needs { std.sys.
 }
 
 fn idle() -> scootui.draw.card.Card {
-    scootui.draw.card.Card { name: "Steve Yackey", state: .Idle, mask: scootui.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false }
+    scootui.draw.card.Card { name: "Steve Yackey", state: .Idle, mask: secret.line.Mask { chars: 0, caret: 0, all: false }, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false }
 }
 
 fn noon() -> scootui.draw.clock.Clock {
@@ -47,7 +47,7 @@ test "the frames are the Rust program's" {
         assert clock == GOLD[1]
         assert rest == GOLD[2]
         card.state = .Typing
-        card.mask = scootui.line.Mask { chars: 5, caret: 3, all: false }
+        card.mask = secret.line.Mask { chars: 5, caret: 3, all: false }
         card.caps_lock = true
         card.layout = "de"
         card.row = .Line { kind: .Error, text: "That did not work" }
@@ -76,7 +76,7 @@ fn stir(mut t: std.Tape, mut card: scootui.draw.card.Card) {
         }
         1 | 2 => {
             let chars = t.pick(40)
-            card.mask = scootui.line.Mask { chars, caret: t.pick(chars + 1), all: t.pick(4) == 0 }
+            card.mask = secret.line.Mask { chars, caret: t.pick(chars + 1), all: t.pick(4) == 0 }
         }
         3 => card.caps_lock = !card.caps_lock
         4 => card.layout = LAYOUTS[t.pick(3)].clone()
@@ -142,7 +142,7 @@ test "without a card or a font the screen still stands, and wakes nobody" {
         let t = scootui.draw.screen.Screen.fit(1000, 700, 1, mut bare, .None)
         let card = idle()
         card.state = .Typing
-        card.mask = scootui.line.Mask { chars: 3, caret: 3, all: false }
+        card.mask = secret.line.Mask { chars: 3, caret: 3, all: false }
         assert t.paint(1, CARD, mut bare, noon(), .Some(card), 9).wake is .None && !t.bands[1].layer.pixels.view_of().eq(ground)
         // No output is too small to be drawn on.
         for size in [(1i64, 1i64), (3, 900), (900, 3), (120, 90)] {
@@ -162,7 +162,7 @@ test "a key repaints the field and nothing about it" {
         assert s.paint(1, CARD, mut k, noon(), .Some(card), 0).damage == place.rect
         assert s.paint(1, CARD, mut k, noon(), .Some(card), 0).damage == scootui.draw.geom.NONE
         card.state = .Typing
-        card.mask = scootui.line.Mask { chars: 1, caret: 1, all: false }
+        card.mask = secret.line.Mask { chars: 1, caret: 1, all: false }
         assert s.paint(1, CARD, mut k, noon(), .Some(card), 9).damage == place.reach
         card.name = "Ada"
         assert s.paint(1, CARD, mut k, noon(), .Some(card), 900).damage == place.reach.union(place.person)
@@ -208,7 +208,7 @@ fn warm(width: i64, height: i64, move k: scootui.draw.screen.Kit) {
         let _ = s.paint(0, BOTH, mut k, c, .Some(card), 0)
     }
     for i: u64 in 1..30 {
-        card.mask = scootui.line.Mask { chars: i, caret: i, all: false }
+        card.mask = secret.line.Mask { chars: i, caret: i, all: false }
         again(mut s, if s.bands[1].rect.is_empty() { 0 } else { 1 }, CARD, mut k, c, card, i * 30)
     }
     for m: u8 in 0..60 {

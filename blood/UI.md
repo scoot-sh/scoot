@@ -10,10 +10,12 @@ second (`LAUNCH.md`). The login screen and the notification popups come next.
 |---|---|
 | `scootui/shell`, `surface`, `seat` | One value, `Shell`: outputs, lock and layer surfaces, parts of them (subsurfaces), whole and fractional scale, frame pacing, keyboard and pointer. The app reads `News` and matches it |
 | `scootui/keyboard`, `repeat` | xkb keymaps, Compose, Caps Lock, layouts, key repeat |
-| `scootui/line`, `list` | A line of text to type in, plain or secret; a list's selection and scrolling |
+| `scootui/cover` | What the lock and the login screen put on each output: the ground, the time and the card, and which of it is owed |
+| `scootui/list` | A list's selection and scrolling |
+| `scoot-secret` | What stands beside a password, without fonts or pictures: the line it is typed in (`line`), the checker's end of the talk (`judge`), whose account it is and a process nobody looks into (`person`), a message made fit to show (`words`) |
 | `scootui/draw` | The password screen: ground, clock, card, avatar, text |
 | `scootlock/core`, `covers` | The lock's rules, no I/O: what may be typed, asked, shown and when it opens; which output has the card |
-| `scootlock/checker`, `judge` | The two ends of the talk with the password checker |
+| `scootlock/checker` | The locker's end of the talk with the password checker |
 | `scootpam`, `scootlock-check` | The checker: a program of its own that asks PAM |
 
 To draw: `shell.open(id, changed)` says which rectangle this buffer needs,

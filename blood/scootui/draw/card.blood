@@ -19,7 +19,7 @@ pub enum Row {
 pub struct Card {
     pub name: str
     pub state: State
-    pub mask: scootui.line.Mask
+    pub mask: secret.line.Mask
     pub caps_lock: bool
     /// The keyboard layout's name, or "" when there is only one.
     pub layout: str

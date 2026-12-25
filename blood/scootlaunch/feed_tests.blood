@@ -9,7 +9,7 @@ priv fn pair() -> (i32, i32) needs { scootkit.sys.Sys } fails { std.os.Errno } {
     (std.bytes.load_u32_le(both, 0).to_i32(), std.bytes.load_u32_le(both, 4).to_i32())
 }
 
-priv fn feed(socket: i32) -> Feed { Feed { lines: ipc.Lines.new(), doc: std.json.Doc.new(), socket } }
+priv fn feed(socket: i32) -> Feed { Feed { lines: common.lines.Lines.new(ipc.MAX_LINE), doc: std.json.Doc.new(), socket } }
 
 test "messages come whole whatever the pieces, and what cannot be read is passed over" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {

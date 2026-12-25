@@ -106,9 +106,9 @@ priv fn Host.hear(mut h: Host, news: scootui.shell.News) {
 priv fn Host.key(mut h: Host, keysym: u32) {
     let ctrl = h.shell.keyboard.ctrl()
     let named: Option<ui.KeyIn> = match keysym {
-        scootui.keysyms.ESCAPE => .Some(.Escape), scootui.keysyms.BACKSPACE => .Some(.Backspace), scootui.keysyms.DELETE => .Some(.Delete)
-        scootui.keysyms.HOME => .Some(.Home), scootui.keysyms.END => .Some(.End), scootui.keysyms.LEFT => .Some(.Left), scootui.keysyms.RIGHT => .Some(.Right)
-        scootui.keysyms.UP => .Some(.Up), scootui.keysyms.DOWN => .Some(.Down), scootui.keysyms.PAGE_UP => .Some(.PageUp), scootui.keysyms.PAGE_DOWN => .Some(.PageDown)
+        scootkit.keysyms.ESCAPE => .Some(.Escape), scootkit.keysyms.BACKSPACE => .Some(.Backspace), scootkit.keysyms.DELETE => .Some(.Delete)
+        scootkit.keysyms.HOME => .Some(.Home), scootkit.keysyms.END => .Some(.End), scootkit.keysyms.LEFT => .Some(.Left), scootkit.keysyms.RIGHT => .Some(.Right)
+        scootkit.keysyms.UP => .Some(.Up), scootkit.keysyms.DOWN => .Some(.Down), scootkit.keysyms.PAGE_UP => .Some(.PageUp), scootkit.keysyms.PAGE_DOWN => .Some(.PageDown)
         0xff0d => .Some(.Enter), 0xff09 => .Some(.Tab)
         _ => .None
     }

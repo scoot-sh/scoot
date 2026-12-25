@@ -26,3 +26,13 @@ pub fn keep_std() needs { std.os.Libc } {
         if fd > 2 { std.os.close_quiet(std.os.from_raw(fd)); return }
     }
 }
+
+/// What D-Bus calls this machine; empty if it has no name.
+pub fn machine_id() -> str needs { std.sys.Fs } {
+    for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+        let text = std.sys.Fs.read_text(path) catch { _ => continue }
+        let id = text.lines()
+        if id.len() > 0 && id[0].trim() != "" { return id[0].trim() }
+    }
+    ""
+}

@@ -14,7 +14,7 @@ struct Desk {
     broken: str = ""
 }
 
-fn Desk.new() -> Desk { Desk { f: Flow.new(scootui.line.Line.plain(MAX_ANSWER)) } }
+fn Desk.new() -> Desk { Desk { f: Flow.new(secret.line.Line.plain(MAX_ANSWER)) } }
 
 priv fn Desk.fails(mut d: Desk, why: str) { if d.broken == "" { d.broken = why.clone() } }
 

@@ -16,7 +16,7 @@ priv const OPENING: u64 = 250_000_000
 
 priv struct App {
     items: items.Items
-    line: scootui.line.Line
+    line: secret.line.Line
     look: Look
     canvas: scootui.draw.layer.Layer
     /// What of the canvas is out of date.
@@ -38,7 +38,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keybo
     let sh = scootui.shell.Shell.new(scootui.shell.connect()?, scootui.shell.Wants { layers: true, pointer: true, shown: true }, scootui.keyboard.Keyboard.new("C"))?
     let id = sh.layer(0, scootui.shell.Layer { name: "panel", layer: 3, anchor: 0, width: WIDTH, height: HEIGHT, keyboard: 1 })
     sh.flush()?
-    let app = App { items: items.Items.new(), line: scootui.line.Line.plain(256), look: Look.new(font())?, canvas: scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }, stale: scootui.draw.geom.NONE }
+    let app = App { items: items.Items.new(), line: secret.line.Line.plain(256), look: Look.new(font())?, canvas: scootui.draw.layer.Layer { pixels: [], width: 0, height: 0 }, stale: scootui.draw.geom.NONE }
     let out: Vec<u8> = []
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     while !app.over {
@@ -85,11 +85,11 @@ priv fn App.hear(mut a: App, news: scootui.shell.News, sh: scootui.shell.Shell) 
 priv fn App.key(mut a: App, keysym: u32, sh: scootui.shell.Shell) {
     let (first, chosen) = (a.items.first, a.items.chosen)
     match keysym {
-        scootui.keysyms.ESCAPE | 0xff0d => { a.over = true }
-        scootui.keysyms.DOWN => a.items.step(1)
-        scootui.keysyms.UP => a.items.step(-1)
-        scootui.keysyms.PAGE_DOWN => a.items.step(8)
-        scootui.keysyms.PAGE_UP => a.items.step(-8)
+        scootkit.keysyms.ESCAPE | 0xff0d => { a.over = true }
+        scootkit.keysyms.DOWN => a.items.step(1)
+        scootkit.keysyms.UP => a.items.step(-1)
+        scootkit.keysyms.PAGE_DOWN => a.items.step(8)
+        scootkit.keysyms.PAGE_UP => a.items.step(-8)
         _ => {
             if !a.line.key(keysym, sh.keyboard.ctrl(), sh.keyboard.typed()) { return }
             a.items.search(std.text.from_utf8_lossy(a.line.view()))

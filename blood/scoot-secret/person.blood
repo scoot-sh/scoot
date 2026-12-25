@@ -1,6 +1,6 @@
-/// What the locker asks of the kernel and libc: who is locked, and that no
-/// one can look into this process.
-namespace scootlock.system
+/// Whose password it is, and that no one can look into the process that holds
+/// it.
+namespace secret.person
 
 pub extern service Calls {
     fn setrlimit(what: i32, @ptr limits: [u64]) -> i32 fails { std.os.Errno } = "setrlimit"
@@ -46,7 +46,7 @@ pub fn Person.find() -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody 
         let full = text_at(text, base, entry[3])
         let end: u64 = 0
         while end < full.len() && full[end] != ',' { end += 1 }
-        let shown = scootlock.words.name(full[0..end])
+        let shown = secret.words.name(full[0..end])
         let login_text = std.text.from_utf8_lossy(login)
         return Person { login: login_text.clone(), name: if shown == "" { login_text } else { shown } }
     }
@@ -59,23 +59,4 @@ priv fn text_at(text: [u8], base: u64, address: u64) -> [u8] from { text } {
     let to = from
     while to < text.len() && text[to] != 0 { to += 1 }
     text[from..to]
-}
-
-/// Takes the descriptor of `--ready-fd`: what is wrong with it, or "".
-pub fn take_ready(fd: i32) -> str needs { std.os.Libc } {
-    let flags = try { std.os.Libc.fcntl(fd, 1, 0)? } catch { std.os.Errno { code } => return "--ready-fd ${fd} is not open (${std.os.Errno.message(std.os.Errno { code })} (os error ${code}))" }
-    let mode = std.os.Libc.fcntl(fd, 3, 0) ?? 0
-    if mode & 3 == 0 { return "--ready-fd ${fd} is not open for writing" }
-    // Nothing started from here may hold it open.
-    let _ = std.os.Libc.fcntl(fd, 2, flags | 1) ?? 0
-    ""
-}
-
-/// The one word `--ready-fd` gets: the session is locked.
-pub fn tell_ready(fd: i32) needs { std.os.Libc } {
-    loop {
-        let again = try { std.os.Libc.write(fd, b"\n")?; false } catch { std.os.Errno { code } => code == std.os.EINTR }
-        if !again { break }
-    }
-    std.os.close_quiet(std.os.from_raw(fd))
 }

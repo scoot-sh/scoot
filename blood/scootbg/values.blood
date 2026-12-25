@@ -129,26 +129,6 @@ pub fn read_kind(text: str) -> Option<Kind> {
     .None
 }
 
-@derive(Copy, Eq)
-pub enum Easing { Linear, EaseIn, EaseOut, EaseInOut, Smooth }
-
-pub const EASINGS: [Easing; 5] = [.Linear, .EaseIn, .EaseOut, .EaseInOut, .Smooth]
-
-pub fn Easing.name(e: Easing) -> str {
-    match e {
-        .Linear => "linear"
-        .EaseIn => "ease-in"
-        .EaseOut => "ease-out"
-        .EaseInOut => "ease-in-out"
-        .Smooth => "smooth"
-    }
-}
-
-pub fn read_easing(text: str) -> Option<Easing> {
-    for e in EASINGS { if e.name() == text { return .Some(e) } }
-    .None
-}
-
 /// A point in fractions of an output's width and height.
 @derive(Copy, Eq)
 pub struct Spot { pub x: f64, pub y: f64 }
@@ -164,7 +144,7 @@ pub const MAX_FEATHER: u32 = 8192
 pub struct Entrance {
     pub kind: Kind = .None
     pub ms: u32 = 500
-    pub easing: Easing = .EaseOut
+    pub easing: scootkit.ease.Curve = .EaseOut
     pub angle: f64 = 0.0
     pub spot: Option<Spot> = .Some(MIDDLE)
     pub feather: Option<u32> = .None

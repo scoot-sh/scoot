@@ -1,7 +1,7 @@
 namespace scootui.list
 
 test "the chosen row is in sight and the window is full, whatever is pressed" {
-    let keys: [(u32, bool); 10] = [(scootui.keysyms.UP, false), (scootui.keysyms.DOWN, false), (scootui.keysyms.HOME, false), (scootui.keysyms.END, false), (scootui.keysyms.PAGE_UP, false), (scootui.keysyms.PAGE_DOWN, false), ('n', true), ('p', true), (scootui.keysyms.LEFT, false), ('n', false)]
+    let keys: [(u32, bool); 10] = [(scootkit.keysyms.UP, false), (scootkit.keysyms.DOWN, false), (scootkit.keysyms.HOME, false), (scootkit.keysyms.END, false), (scootkit.keysyms.PAGE_UP, false), (scootkit.keysyms.PAGE_DOWN, false), ('n', true), ('p', true), (scootkit.keysyms.LEFT, false), ('n', false)]
     verify.property(seed: 9, trials: 4000) { mut t =>
         let l = List {}
         for _ in 0..30 {
@@ -12,7 +12,7 @@ test "the chosen row is in sight and the window is full, whatever is pressed" {
                 let was = l
                 let used = l.key(k, ctrl)
                 let n = l.count
-                let to: Option<u64> = if n == 0 { .None } else if k == scootui.keysyms.DOWN || k == 'n' && ctrl { .Some((was.chosen + 1) % n) } else if k == scootui.keysyms.UP || k == 'p' { .Some((was.chosen + n - 1) % n) } else if k == scootui.keysyms.HOME { .Some(0) } else if k == scootui.keysyms.END { .Some(n - 1) } else if k == scootui.keysyms.PAGE_DOWN { .Some(std.num.min(was.chosen + was.rows, n - 1)) } else if k == scootui.keysyms.PAGE_UP { .Some(was.chosen - std.num.min(was.rows, was.chosen)) } else { .None }
+                let to: Option<u64> = if n == 0 { .None } else if k == scootkit.keysyms.DOWN || k == 'n' && ctrl { .Some((was.chosen + 1) % n) } else if k == scootkit.keysyms.UP || k == 'p' { .Some((was.chosen + n - 1) % n) } else if k == scootkit.keysyms.HOME { .Some(0) } else if k == scootkit.keysyms.END { .Some(n - 1) } else if k == scootkit.keysyms.PAGE_DOWN { .Some(std.num.min(was.chosen + was.rows, n - 1)) } else if k == scootkit.keysyms.PAGE_UP { .Some(was.chosen - std.num.min(was.rows, was.chosen)) } else { .None }
                 if used != to.is_some() || l.chosen != (to ?? was.chosen) { return false }
             }
             if l.count == 0 { if l.at() is .Some(_) || l.first != 0 { return false }; continue }

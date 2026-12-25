@@ -19,7 +19,7 @@ pub fn any_entrance(mut t: std.Tape) -> Entrance {
     let e = Entrance { kind: kinds[t.pick(8)] }
     if e.kind == .None { return AT_ONCE }
     e.ms = t.pick(10001).to_u32()
-    e.easing = [Easing.Linear, .EaseIn, .EaseOut, .EaseInOut][t.pick(4)]
+    e.easing = [scootkit.ease.Curve.Linear, .EaseIn, .EaseOut, .EaseInOut][t.pick(4)]
     e.angle = t.pick(3600).to_f64() / 10.0
     // Only a bloom finds its own place.
     e.spot = if e.kind == .Bloom { .None } else { .Some(Spot { x: t.pick(101).to_f64() / 100.0, y: t.pick(101).to_f64() / 100.0 }) }

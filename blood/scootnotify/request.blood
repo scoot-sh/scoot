@@ -179,12 +179,12 @@ pub fn read_request(line: [u8]) -> Request fails { Wrong } {
     if type == "reload" {
         let .Some(scope) = word(root, "scope") else { return .Reload { look: false } }
         if scope == "look" { return .Reload { look: true } }
-        return wrong("unknown reload scope `${escaped(scope)}` (the scopes are: look)")?
+        return wrong("unknown reload scope `${scootkit.words.escaped(scope)}` (the scopes are: look)")?
     }
     if type == "subscribe" {
         let asked: Vec<u64> = []
         for name in events {
-            let .Some(i) = EVENTS.find_index({ e => e == name }) else { return wrong("unknown event kind `${escaped(name)}` (they are: notify, close, invoke, dnd, center)")? }
+            let .Some(i) = EVENTS.find_index({ e => e == name }) else { return wrong("unknown event kind `${scootkit.words.escaped(name)}` (they are: notify, close, invoke, dnd, center)")? }
             if !asked.contains(i) { asked.push(i) }
         }
         return .Subscribe(if events.len() == 0 { [0, 1, 2, 3, 4] } else { asked })
@@ -192,7 +192,7 @@ pub fn read_request(line: [u8]) -> Request fails { Wrong } {
     if type == "dnd" {
         let .Some(name) = word(root, "mode") else { return .Dnd(.None) }
         if switch(name, mode) is .Some(s) { return .Dnd(.Some(s)) }
-        return wrong("unknown dnd mode `${escaped(name)}` (it takes: on, off, toggle, or nothing to read)")?
+        return wrong("unknown dnd mode `${scootkit.words.escaped(name)}` (it takes: on, off, toggle, or nothing to read)")?
     }
     if type == "restore" { return .Restore(positive(root, "entry")?) }
     if type == "clear" {
@@ -207,10 +207,10 @@ pub fn read_request(line: [u8]) -> Request fails { Wrong } {
         let c = CenterAsk {}
         if word(root, "op") is .Some(name) {
             c.to = switch(name, door)
-            if c.to is .None { return wrong("unknown center op `${escaped(name)}` (it takes: open, close, toggle, or nothing to read)")? }
+            if c.to is .None { return wrong("unknown center op `${scootkit.words.escaped(name)}` (it takes: open, close, toggle, or nothing to read)")? }
         }
         if word(root, "edge") is .Some(name) {
-            if name != "top" && name != "bottom" { return wrong("unknown center edge `${escaped(name)}` (it takes: top, bottom)")? }
+            if name != "top" && name != "bottom" { return wrong("unknown center edge `${scootkit.words.escaped(name)}` (it takes: top, bottom)")? }
             c.edge = .Some(if name == "top" { .Top } else { .Bottom })
         }
         if word(root, "output") is .Some(name) { c.output = .Some(named("output", name)?) }
