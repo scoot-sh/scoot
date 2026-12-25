@@ -1,0 +1,21 @@
+/// Whether a picture can be drawn at all, asked before the work: what runs out of
+/// memory halfway cannot say so.
+namespace scootbg
+
+/// The longest side that is scaled, of a picture or of what it becomes. Eight 8K
+/// screens side by side, and no wallpaper; its mode may cut it to less first.
+pub const MAX_SCALED: u32 = 65_536
+
+pub fn may_scale(from: Size, to: Size) fails { Undrawn } {
+    if from != to && std.num.max(std.num.max(from.w, from.h), std.num.max(to.w, to.h)) > MAX_SCALED { fail Undrawn { why: .TooLong { from, to } } }
+}
+
+/// Fails if `bytes`, which are `what`, cannot be had now. Nothing is touched or
+/// kept.
+pub fn find_room(bytes: u64, what: str) needs { scootkit.sys.Sys } fails { Undrawn } {
+    if bytes == 0 { return }
+    // Readable and writable; private and of no file.
+    let at = scootkit.sys.Sys.mmap(0, std.ffi.CSize.from_u64(bytes), 3, 0x22, -1, 0).raw()
+    if at == 0 || at == 0xffff_ffff_ffff_ffff { fail Undrawn { why: .NoRoom { bytes, what: what.clone() } } }
+    let _ = scootkit.sys.Sys.munmap(at, std.ffi.CSize.from_u64(bytes))
+}

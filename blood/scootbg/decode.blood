@@ -20,6 +20,10 @@ pub enum NoPicture {
     NotAnImage
     TooLarge { w: u32, h: u32 }
     Corrupt { why: str }
+    /// There is no room for so many bytes, which are `what`.
+    NoRoom { bytes: u64, what: str }
+    /// A part of it, or the size it is to be drawn at, is too long to scale.
+    TooLong { from: Size, to: Size }
     /// It could not be downloaded.
     Unfetched { why: str }
 }
@@ -35,6 +39,11 @@ pub fn NoPicture.says(e: NoPicture) -> str {
         .NotAnImage => "not an image scootbg reads (PNG, JPEG, GIF or WebP)"
         .TooLarge { w, h } => "image too large: ${w}x${h} is more than the ${MAX_PIXELS} pixels (16384x16384) scootbg decodes"
         .Corrupt { why } => "cannot decode it (truncated or corrupt?): ${why}"
+        .NoRoom { bytes, what } => "out of memory: cannot allocate ${bytes} bytes${what}"
+        .TooLong { from, to } => {
+            let least = if to.w > MAX_SCALED || to.h > MAX_SCALED { "" } else { ", and fill usually does" }
+            "cannot scale ${from.w}x${from.h} pixels to ${to.w}x${to.h}: scootbg scales no side longer than ${MAX_SCALED} pixels (--mode center or tile shows it${least})"
+        }
         .Unfetched { why } => why.clone()
     }
 }
@@ -141,6 +150,13 @@ priv fn exif(f: Format, d: [u8]) -> Option<(u64, u64)> {
             }
         }
     }
+}
+
+/// How many bytes the pixels of a file take, by what it says; 0 for one that says
+/// nothing, or too much.
+pub fn room_for(d: [u8]) -> u64 {
+    let head = image.inspect(d, image.Caps { max_pixels: MAX_PIXELS }) catch { _ => return 0 }
+    head.w.to_u64() * head.h.to_u64() * 4
 }
 
 /// Decodes a file's bytes over `fill`.
