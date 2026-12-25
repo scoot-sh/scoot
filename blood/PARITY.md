@@ -45,7 +45,7 @@ accent color.
 registers and asks in one turn is answered from the table of before.
 `scoot --config` with a path that is not UTF-8 panics in `std::env::args`; Blood says so and ends with 2.
 `scoot msg type` refuses `…` and `ẞ` on a German keyboard and `#` on a Russian one, though keys give them
-(`bench/typing.py`): it knows a sign by one of its two numbers and tries only one key for it.
+(`bench/typing-signs.py`): it knows a sign by one of its two numbers and tries only one key for it.
 
 **Otherwise on purpose**: on a layout of another script (Russian, Greek) a key that is bound to nothing there
 does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
@@ -193,7 +193,7 @@ variables, 43 D-Bus and app names. All are there.
 | msg/index: The socket | scootkit/control.blood; scoot/desk.blood (Desk.open) | scoot/server_tests.blood "the control socket answers, and refuses in words"; scoot-ipc/parts_tests.blood "the socket is the one named, or the usual one, and an empty name is none" |
 | msg/index: Rules an agent needs | scoot/report.blood; scoot/obey.blood; scoot/seat.blood | scoot/report_tests.blood "answers are whole whatever windows are called"; scoot/locker_tests.blood "behind a lock only what may be done is done" |
 | msg/requests: Requests | scoot/obey.blood; scoot/desk.blood (Desk.takes) | scootctl/request_tests.blood "every request and action says what Rust says"; scoot/server_tests.blood "who waits for a still screen is answered in order, and not too soon"; bench/ctl/live.pl  |
-| msg/requests: `type` vs `key` | scoot/keys.blood (Keyboard.on, Keyboard.chord, Keyboard.typing); sheet.blood; chord.blood; compose.blood; obey.blood (Server.typed) | scoot/keys_tests.blood "chords are read as people write them"; scoot/sheet_tests.blood "every sign that a layout has arrives as itself"; "the layout in use is the one that counts"; scoot/layouts_tests.blood; bench/typing.py |
+| msg/requests: `type` vs `key` | scoot/keys.blood (Keyboard.on, Keyboard.chord, Keyboard.typing); sheet.blood; chord.blood; compose.blood; obey.blood (Server.typed) | scoot/keys_tests.blood "chords are read as people write them"; scoot/sheet_tests.blood "every sign that a layout has arrives as itself"; "the layout in use is the one that counts"; scoot/layouts_tests.blood; bench/typing-signs.py |
 | msg/requests: What the replies carry | scoot/report.blood; scoot-ipc/response.blood | scoot-ipc/codec_tests.blood "every message comes back as Rust writes it"; bench/compositor-compare.sh |
 | msg/screenshots: Take one | scoot/obey.blood (.Screenshot) | scoot/png_tests.blood "any picture reads back as it was"; bench/compositor-compare.sh |
 | msg/screenshots: Pre-LUT | scoot/obey.blood (.Screenshot): picture of the frame, before gamma | none |
