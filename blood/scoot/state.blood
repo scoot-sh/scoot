@@ -403,6 +403,28 @@ pub fn World.next_shell(mut w: World) -> u64 {
     w.last_shell
 }
 
+/// Who goes when the house is full and somebody new comes: a connection without
+/// a surface, of the program that has the most. `NONE` when no program has more
+/// than an eighth of all, as each may need what it has.
+pub fn World.who_yields(w: World) -> u32 {
+    if w.clients.len() < w.most_clients.to_u64() || w.clients.any({ c => !c.live }) { return NONE }
+    let from: Vec<i32> = []
+    for c in w.clients { from.push(c.pid) }
+    from.sort()
+    let (pid, most, run): (i32, u64, u64) = (0, 0, 0)
+    for i in 0..from.len() {
+        run = if i > 0 && from[i] == from[i - 1] { run + 1 } else { 1 }
+        if run > most { pid = from[i]; most = run }
+    }
+    if most <= w.most_clients.to_u64() / 8 { return NONE }
+    let c = w.clients.len()
+    while c > 0 {
+        c -= 1
+        if w.clients[c].pid == pid && !w.clients[c].surfaces.any({ s => s.live }) { return c.to_u32() }
+    }
+    NONE
+}
+
 /// Takes in a client; `NONE` when the house is full.
 pub fn World.join(mut w: World, pid: i32) -> u32 {
     let c: u64 = 0
