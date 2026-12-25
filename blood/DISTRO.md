@@ -56,7 +56,7 @@ All on dd82d36f9. The pictures of the desktop, the launcher and the lock were lo
   small program: `posix_spawn` of a program that does not exist reports success, and returns before the child has
   its process group; `/proc/self/maps` opens as a memfd; `/proc/PID/stat` has 0 for the session.
 
-**Planted bugs**: 28 of 28 caught (`bench/distro-plants.py`): a dependency left out, a wrong loader,
+**Planted bugs**: 28 of 28 caught (`bench/distro-plants.py`, and three in `bench/planted/distro.txt`): a dependency left out, a wrong loader,
 a unit that is missing, a script that cannot start, files left behind, and so on.
 
 **What x86-64 under qemu-user proves**: that the programs link, start, talk to each other and draw the

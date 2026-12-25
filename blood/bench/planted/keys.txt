@@ -1,0 +1,165 @@
+<<<< scoot/sheet.blood  # type-first-key
+s.strokes.contains(found[0])
+====
+false
+>>>>
+
+<<<< scoot/sheet.blood  # type-two-at-once
+if n > 1 || found[0] == 0
+====
+if found[0] == 0
+>>>>
+
+<<<< scoot/sheet.blood  # type-first-layout
+0, 0, 0, 0, 0, layout)
+====
+0, 0, 0, 0, 0, 0)
+>>>>
+
+<<<< scoot/sheet.blood  # type-other-numbers
+if usual != 0 && !s.strokes
+====
+if usual == 0 && !s.strokes
+>>>>
+
+<<<< scoot/sheet.blood  # type-locks
+Xkb.mods(state, 8) != 0 || 
+====
+>>>>
+
+<<<< scoot/chord.blood  # chord-dearest
+m.popcount() < (best ?? 0).popcount()
+====
+m.popcount() > (best ?? 0).popcount()
+>>>>
+
+<<<< scoot/chord.blood  # chord-far-bits
+if mask >> REAL.to_u32() != 0 { return false }
+====
+>>>>
+
+<<<< scoot/compose.blood  # dead-last-wins
+c != 0 && !pairs.contains(c)
+====
+c != 0
+>>>>
+
+<<<< scoot/compose.blood  # dead-any-first
+strokes.contains(x) && is_dead(x)
+====
+is_dead(x) && deads.is_empty()
+>>>>
+
+<<<< scoot/obey.blood  # dead-half
+ours = s.play(more) || ours
+====
+ours = more.n > 9 || ours
+>>>>
+
+<<<< scoot/keys.blood  # key-ctrl-left
+holders.key(bit_of(m)) else
+====
+Option.Some([42u32, 0, 29, 56, 0, 0, 125][bit_of(m)]) else
+>>>>
+
+<<<< scoot/keys.blood  # key-first-layout
+k.sheets[k.layout].plain.find_index
+====
+k.sheets[0].plain.find_index
+>>>>
+
+<<<< scoot/keys.blood  # name-first-layout
+k.sheets[k.layout].name.clone()
+====
+k.sheets[0].name.clone()
+>>>>
+
+<<<< scoot/remote.blood  # changed-each-key
+told[3] != was && s.desk
+====
+s.desk
+>>>>
+
+<<<< scoot/remote.blood  # changed-never
+told[3] != was && s.desk
+====
+told[3] > was + 9 && s.desk
+>>>>
+
+<<<< scoot/remote.blood  # bind-no-latin
+s.keyboard.latin(key) ?? symbol
+====
+symbol
+>>>>
+
+<<<< scoot/remote.blood  # bind-latin-first
+ || s.binds.find(mods, .Key { symbol }) is .Some(_) { return symbol }
+====
+ { return symbol }
+>>>>
+
+<<<< scoot/obey.blood  # click-by-keys
+if by is .Socket { s.world.spend_click(a) }
+====
+s.world.spend_click(a)
+>>>>
+
+<<<< scoot/hands.blood  # click-commit
+s.act(.FocusWindowId { id }, by)?
+====
+s.act(.FocusWindowId { id }, .Socket)?
+>>>>
+
+<<<< scoot/act.blood  # click-nobody
+ || action is .FocusWindowId { id } && w.window_at(id.n) is .None
+====
+>>>>
+
+<<<< scoot/claim.blood  # scroll-midway
+c.of[axis] is .Nobodys && bound
+====
+bound
+>>>>
+
+<<<< scoot/claim.blood  # scroll-let-go
+c.of[axis] is .Ours { .. } || c.of
+====
+bound && c.of[axis] is .Ours { .. } || c.of
+>>>>
+
+<<<< scoot/claim.blood  # scroll-stop-told
+let ours = c.of[axis] is .Ours { .. }
+====
+let ours = c.of[axis] is .Ours { .. } && !lifted
+>>>>
+
+<<<< scoot/hands.blood  # scroll-no-claim
+let ours = if fingers {
+====
+let ours = if fingers && false {
+>>>>
+
+<<<< scoot/hands.blood  # scroll-wheel-too
+let ours = if fingers {
+====
+let ours = if fingers || true {
+>>>>
+
+<<<< scoot/bind.blood  # vt-not-listed
+if on_screen { for i in
+====
+if !on_screen { for i in
+>>>>
+
+<<<< scoot/bind.blood  # vt-taken
+} else if on_screen && terminal(
+====
+} else if !on_screen && terminal(
+>>>>
+
+<<<< scoot/bind.blood  # vt-eleven
+symbol < F1 + 12
+====
+symbol < F1 + 11
+>>>>
+

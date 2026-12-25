@@ -36,7 +36,7 @@ Everything here was run with the final build on Blood 0.0.22 unless a line says 
 | `greet-storm.sh`: broken greetd, files, looks, pictures, outputs, at random | 812 runs, none crashed, no secret in a log. 151 of them the final build |
 | Memory search (`memory`) | the password is there once while it is typed, and nowhere once it is sent, refused, given up or erased |
 | Tests | scoot-greet 51, scootlock 22, scootkit 84, scootui 66, scootbg 51, scoot-dbus 88, all pass |
-| `greet-bugs.txt`: 28 planted bugs | all caught, 4 of them only after better tests. 17 by unit tests, 11 by the scripts. On 0.0.20 |
+| `bench/planted/greet.txt`: 28 planted bugs | all caught, 4 of them only after better tests. 17 by unit tests, 11 by the scripts. On 0.0.20 |
 
 Words that differ: no bus, no font, TOML and UTF-8 errors, where in a frame greetd
 broke JSON, an unknown kind of question. None has a secret in it.

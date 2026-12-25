@@ -102,9 +102,9 @@ longer than a build because it also checks the tests.
   the next client is served.
 - **Memory**: a warm frame, from requests to pixels, allocates nothing
   (`@budget`). Reading a control request and answering it do allocate.
-- **Planted bugs**: `bench/compositor-plant.sh DIR` plants the 58 bugs of
-  `bench/compositor-bugs.txt` one at a time, after checking that the tests pass
-  without any. All 58 are
+- **Planted bugs**: `bench/plants compositor` plants the bugs of
+  `bench/planted/compositor.txt` one at a time, after checking that the tests pass
+  without any. The first 58 were tried by an older script. All 58 are
   noticed. In the first full run 15 of 55 were not: 13 needed new tests, one was a line
   that did nothing and is gone, and one was itself no fault. Of 4 more, planted in
   rewritten code, none was noticed until two more tests were written.

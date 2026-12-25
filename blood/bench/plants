@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""plants [LIST|FILE...]: plants the bugs of planted/*.txt one at a time in a copy of
+blood/ and tells which test notices each. All lists if none is named. Needs blood on
+PATH and its packages fetched (blood pkg fetch), but not for --check.
+
+  --check      only see that each bug fits: its text is there once, and is changed
+  --only TEXT  those with TEXT in their list, file, name or old text
+  --part K/N   the Kth of N parts, for machines that share the work
+  --jobs N     so many at once (2)
+  --seconds N  how long one test may take (30)
+  --own        only the tests of the package itself count, not of those that use it
+  --scenes     try the commands of a list ("by: ...") on what no test notices
+  --alone      each from an empty store at once: slow, to check what the warm ones say
+  --memory F   where verdicts are kept (~/.cache/blood-plants.jsonl); "" for nowhere
+
+A list has comments (#), "by: COMMAND" lines, a "program: PACKAGE" line, and bugs:
+
+    <<<< PACKAGE/FILE.blood  # what it breaks @scene
+    the text that is there now, exactly once in the file
+    ====
+    what to put in its place; nothing takes it out
+    >>>>
+
+"@scene" says that no test can see it, only that scene. COMMAND runs in the copy, with
+PACKAGE built from it as $PROGRAM, the name after "@" as $SCENE, $PYTHON, a store of its
+own, and what the caller sets: $RUST, the folder of Rust's programs, and what the
+scripts named there ask for. It must fail; with 75 it says that something it needs is
+not there.
+
+Every end is told apart: "caught by TEST", "timed out", "does not compile", "does not
+fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" are good;
+exit 1 if any other, 75 if some were not run. TURN is a command that waits for a place on
+the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
+it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
+
+Blood 0.0.22 can take old code for new (cache-order.sh): then a bug goes unseen. So a bug
+first meets a copy of the store that knows the sources without it, where only the tests
+that can reach it run; "LIVED" is said after a run with an empty store. Could a mix of old
+and new fail a test that the bug itself passes? It did not: of 83 bugs drawn with seed
+1224, all there were then that change more than a line among them, 72 were caught from the
+warm store, and --alone caught the same 72, each by the same test (2026-12-25)."""
+import sys; sys.path.pop(0)  # A file beside this one has the name of a module.
+import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, shlex, shutil, subprocess, tempfile, threading, time
+
+HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
+GOOD = ("caught", "timed out", "left to")
+Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
+ENTRY = re.compile(r"^<<<< (\S+)(?:  # (.*?))?(?: @(\S+))?\n(.*?)\n====\n(.*?)>>>>$", re.M | re.S)
+
+
+def read(file):
+    text = open(file).read(); name = os.path.basename(file).removesuffix(".txt")
+    by = re.findall(r"^by: (.*)$", text, re.M)
+    program = (re.findall(r"^program: (.*)$", text, re.M) or [""])[0]
+    found = [Plant(name, text.count("\n", 0, m.start()) + 1, m[1], m[4], m[5].removesuffix("\n"), m[2] or "", m[3] or "", by, program) for m in ENTRY.finditer(text)]
+    if len(found) != len(re.findall("^<<<< ", text, re.M)): sys.exit(f"{file}: a bug that is not whole")
+    return found
+
+
+def misfit(p):
+    try: there = open(f"{TOP}/{p.path}").read().count(p.old)
+    except OSError: return "there is no such file"
+    return "it changes nothing" if p.old == p.new else "" if there == 1 else f"its text is there {there} times"
+
+
+def packages():
+    """Every package's folder, and who depends on it, near or far."""
+    needs = {os.path.dirname(f): set() for f in glob.glob("*/package.blood", root_dir=TOP)}
+    for d in needs: needs[d] = {os.path.normpath(f"{d}/{x}") for x in re.findall(r'path: "([^"]+)"', open(f"{TOP}/{d}/package.blood").read())}
+    def wants(d, on): return on in needs[d] or any(wants(x, on) for x in needs[d] if x in needs)
+    return {d: sorted(x for x in needs if x != d and wants(x, d)) for d in needs}
+
+
+class NotRun(Exception): pass
+
+
+class Memory:
+    """What was said of a bug, for as long as the sources it was tried with stay as they are."""
+    def __init__(self, file, top):
+        self.file, self.top, self.known, self.sums, self.lock = file, top, {}, {}, threading.Lock()
+        self.blood = subprocess.run(["blood", "-V"], capture_output=True, text=True).stdout
+        if file and os.path.exists(file):
+            for line in open(file):
+                try: key, how, by = json.loads(line); self.known[key] = (how, by)
+                except ValueError: pass  # Cut short.
+
+    def sources(self, package):
+        """Of a package and all that it is made of."""
+        if package not in self.sums:
+            sum = hashlib.sha256(); needs = re.findall(r'path: "([^"]+)"', open(f"{self.top}/{package}/package.blood").read())
+            for folder, inside, files in os.walk(f"{self.top}/{package}"):
+                inside.sort()
+                for f in sorted(files): sum.update(f"{os.path.relpath(folder, self.top)}/{f}\0".encode() + open(f"{folder}/{f}", "rb").read())
+            for d in needs: sum.update(self.sources(os.path.normpath(f"{package}/{d}")).encode())
+            self.sums[package] = sum.hexdigest()
+        return self.sums[package]
+
+    def key(self, p, which, more=""):
+        with self.lock: return hashlib.sha256("\0".join([p.path, p.old, p.new, self.blood, more, *map(self.sources, which)]).encode()).hexdigest()
+
+    def ask(self, key, find):
+        if key in self.known: return self.known[key]
+        said = find()
+        with self.lock:
+            self.known[key] = said
+            if self.file: open(self.file, "a").write(json.dumps([key, *said]) + "\n")
+        return said
+
+
+class Place:
+    """Runs commands behind TURN, several in each turn."""
+    def __init__(self): self.hand = None
+
+    def leave(self):
+        if self.hand: self.hand.stdin.close(); self.hand.wait(); self.hand = None
+
+    def run(self, words, cwd, env, whole=False):
+        """(exit code, what it said). whole: it may need all of a turn."""
+        turn = shlex.split(os.environ.get("TURN", ""))
+        if not turn: return run(words, cwd, env)
+        if self.hand and (whole or time.time() - self.since > 90): self.leave()
+        first = not self.hand
+        if first:
+            self.hand = subprocess.Popen([*turn, sys.executable, os.path.realpath(__file__), "--hand"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            said = self.hand.stdout.readline(); self.since = time.time()
+            if said != "ready\n": self.hand.wait(); self.hand = None; raise NotRun(said.strip()[-150:])
+        try: self.hand.stdin.write(json.dumps([words, cwd, env]) + "\n"); self.hand.stdin.flush(); said = self.hand.stdout.readline()
+        except BrokenPipeError: said = ""
+        if said.startswith("["): return json.loads(said)
+        # The turn was over: another one, unless this had all of it.
+        self.hand.kill(); self.hand.wait(); self.hand = None
+        return (124, "") if first else self.run(words, cwd, env, True)
+
+
+def run(words, cwd, env):
+    r = subprocess.run(words, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+    return r.returncode, r.stdout + r.stderr
+
+
+def hand():
+    print("ready", flush=True)
+    for line in sys.stdin: print(json.dumps(run(*json.loads(line))), flush=True)
+
+
+class Room:
+    """A copy of the sources, for one bug at a time, and the stores to start from."""
+    def __init__(self, top, sources, seconds):
+        self.at, self.seconds, self.ready, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, 0, Place()
+        shutil.copytree(sources, self.at + "/blood", symlinks=True)
+
+    def blood(self, home, *words, whole=False):
+        # Sockets of the tests lie in TMPDIR, whose paths end at 107 bytes.
+        env = dict(os.environ, HOME=home, BLOOD_DB=home + "/db", TMPDIR="/tmp"); env.pop("XDG_CACHE_HOME", None)
+        return self.place.run(["blood", *words], self.at + "/blood", env, whole)
+
+    def home(self, name):
+        home = f"{self.at}/{name}"; shutil.rmtree(home, ignore_errors=True); os.makedirs(home + "/.cache/blood")
+        kept = os.environ.get("BLOOD_PKG_CACHE") or os.path.expanduser("~/.cache/blood/pkgs")
+        shutil.copytree(kept, home + "/.cache/blood/pkgs", symlinks=True)
+        return home
+
+    def tests(self, home, which, seconds=0, whole=False):
+        """(how it ended, by which test or why). whole: from an empty store, one after the other."""
+        if whole and len(which) > 1:
+            how, by = "LIVED", "no test reaches it"
+            for one in which:
+                ends = self.tests(home, [one], seconds, True)
+                if ends[0] != "LIVED": return ends
+                by = by and ends[1]
+            return how, by
+        for _ in range(3):
+            how, by = self.test(home, which, seconds, whole)
+            # A test that hangs is named; all of them hang on a machine that is too busy. What was built is kept.
+            if (how, by) != ("timed out", ""): return how, by
+        raise NotRun("the tests take longer than a turn")
+
+    def test(self, home, which, seconds, whole):
+        code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole)
+        ends = re.findall(r"^(\S.*?) \(depth \d+, \w+\)[^\n]*\n\s+(\w+)([^\n]*)", said, re.M)
+        by = [(t, k + rest) for t, k, rest in ends if k in ("fail", "crash", "timeout", "killed", "signal")]
+        hung = [t for t, k in by if re.match("timeout|.*timed out", k)]
+        if [t for t, _ in by if t not in hung]: return "caught", next(t for t, _ in by if t not in hung)
+        if hung: return "timed out", hung[0]
+        if re.search(r"rejected|refused=[1-9]|^refused ", said, re.M): return "does not compile", (re.search(r"rejected[^\n]*", said) or [said[-200:]])[0][:200]
+        if code == 0 and re.search(r"failed=0 .*refused=0", said): return "LIVED", "" if re.search(r"executed=[1-9]", said) else "no test reaches it"
+        if code in (124, 137, 143) or "timed out" in said: return "timed out", ""
+        raise NotRun(f"exit {code}: " + " ".join(said.split())[-200:])
+
+    def clean(self, which):
+        """A store that knows the sources as they are, whose tests pass."""
+        key = " ".join(which)
+        if key not in self.ready:
+            # One of the package itself, one of those that use it.
+            while len(self.ready) > 1: shutil.rmtree(self.ready.pop(next(iter(self.ready)))[0], ignore_errors=True)
+            self.made += 1; home = self.home(f"clean{self.made}")
+            try: self.ready[key] = (home, *self.tests(home, which, 4 * self.seconds, True))
+            except NotRun: shutil.rmtree(home, ignore_errors=True); raise
+        home, how, why = self.ready[key]
+        if how != "LIVED":
+            shutil.rmtree(self.ready.pop(key)[0], ignore_errors=True)
+            raise NotRun(f"without a bug: {how} {why}")
+        return home
+
+    def meet(self, p, which):
+        """One bug and the tests of these packages, with what is known of the rest."""
+        home = f"{self.at}/bug"; shutil.rmtree(home, ignore_errors=True)
+        clean = self.clean(which); shutil.copytree(clean, home, symlinks=True)
+        with Changed(self, p):
+            how, by = self.tests(home, which)
+            # A busy machine is slow too.
+            if how == "timed out": how, by = self.tests(home, which, 3 * self.seconds)
+        return how, by
+
+    def alone(self, p, which):
+        with Changed(self, p):
+            try: return self.tests(self.home("bug"), which, whole=True)
+            finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
+
+    def scenes(self, p):
+        package, program = p.program or p.path.split("/")[0], self.at + "/program"
+        with Changed(self, p):
+            home = self.home("bug"); code, said = self.blood(home, "build", package, "--release", "-o", program, whole=True); self.place.leave()
+            if code: return "does not compile", said[-200:]
+            for c in p.by:
+                code, said = self.place.run(["bash", "-c", c], self.at + "/blood", dict(os.environ, PROGRAM=program, SCENE=p.scene, PYTHON=sys.executable, HOME=home, BLOOD_DB=home + "/db"), True)
+                if code == 75: raise NotRun(c[:80])
+                if code: return "caught" if code != 124 else "timed out", f"{c}: " + " ".join(said.split())[-160:]
+        return "LIVED", ""
+
+
+class Changed:
+    def __init__(self, room, p): self.file, self.p = f"{room.at}/blood/{p.path}", p
+    def __enter__(self):
+        self.was = open(self.file).read(); open(self.file, "w").write(self.was.replace(self.p.old, self.p.new))
+    def __exit__(self, *_): open(self.file, "w").write(self.was)
+
+
+def judge(room, p, users, a, memory):
+    own = [p.path.split("/")[0]]; everybody = own + users
+    def alone(): return room.alone(p, everybody)
+    def widely():
+        how, by = room.meet(p, users) if users else ("LIVED", near)
+        far = near and by
+        if how == "LIVED": how, by = alone()
+        return how, far if how == "LIVED" else by
+    try:
+        if a.alone: return memory.ask(memory.key(p, everybody, "alone"), alone)
+        how, by = memory.ask(memory.key(p, own), lambda: room.meet(p, own)); near = by
+        if how == "LIVED": how, by = memory.ask(memory.key(p, everybody, "all"), widely)
+        scenes = a.scenes
+        if how == "LIVED" and scenes and p.by: how, by = memory.ask(memory.key(p, [p.program or own[0]], "\n".join([p.scene, *p.by])), lambda: room.scenes(p))
+        if how == "LIVED" and p.scene and not scenes: how, by = "left to", p.scene
+        return how, by
+    except NotRun as e: return "NOT RUN", str(e)
+
+
+def main():
+    a = argparse.ArgumentParser(usage=__doc__)
+    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true")
+    a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=30)
+    a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
+    plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]
+    ends = collections.Counter(); wrong = []; lock = threading.Lock(); began = time.time()
+    def tell(p, how, by, took=0):
+        with lock:
+            ends[how] += 1; line = f"{how} {by}".strip() if how == "left to" else f"{how} by {by}" if how == "caught" else f"{how}: {by}" if by else how
+            line = f"{p.list}:{p.line} {p.path}{' (' + p.what + ')' if p.what else ''}: {line}"
+            if how not in GOOD: wrong.append(line)
+            print(line + (f" [{took:.0f} s]" if took else ""), flush=True)
+    fit = []
+    for p in plants:
+        why = misfit(p)
+        if why: tell(p, "does not fit", why)
+        else: fit.append(p)
+    if a.check: print(f"{len(fit)} of {len(plants)} fit"); return 1 if wrong else 0
+    k, n = map(int, a.part.split("/")); users = packages()
+    # Those of one package after each other, so that its store is made once.
+    fit = sorted(fit, key=lambda p: p.path)[len(fit) * (k - 1) // n:len(fit) * k // n]
+    top = tempfile.mkdtemp(prefix="blood-plants-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
+    # Who edits meanwhile changes neither what is tried nor what is kept of it.
+    sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True); memory = Memory(a.memory, sources)
+    def work(some):
+        room = Room(top, sources, a.seconds)
+        for p in some:
+            since = time.time(); how, by = judge(room, p, [] if a.own else users.get(p.path.split("/")[0], []), a, memory); tell(p, how, by, time.time() - since)
+        room.place.leave()
+    jobs = min(a.jobs, len(fit)) or 1; shares = [fit[len(fit) * i // jobs:len(fit) * (i + 1) // jobs] for i in range(jobs)]
+    try:
+        with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+            for f in [pool.submit(work, s) for s in shares]: f.result()
+    finally: shutil.rmtree(top, ignore_errors=True)
+    if wrong: print("", *sorted(wrong), sep="\n")
+    print(f"{sum(ends.values())} bugs in {time.time() - began:.0f} s: " + ", ".join(f"{v} {k}" for k, v in ends.most_common()))
+    return 75 if ends["NOT RUN"] else 1 if wrong else 0
+
+
+if __name__ == "__main__": sys.exit(hand() if sys.argv[1:] == ["--hand"] else main())

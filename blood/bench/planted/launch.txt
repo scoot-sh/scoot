@@ -1,0 +1,217 @@
+# The launcher's lists, entries and ranking; launch.py compares them with Rust's.
+program: scootlaunch
+by: [ -n "$RUST" ] || exit 75; SHOW=0 timeout 600 $PYTHON bench/launch.py $RUST/scootlaunch $PROGRAM 60 5
+
+<<<< scootkit/entry.blood
+raw.to - raw.from > MAX_LINE
+====
+raw.to - raw.from >= MAX_LINE
+>>>>
+
+<<<< scootkit/entry.blood
+.Some(old ?? e.groups.len() - 1)
+====
+.Some(e.groups.len() - 1)
+>>>>
+
+<<<< scootkit/entry.blood
+if e.find(group, hash, e.bytes(name), []) is .Some(_) { return
+====
+if group > 99 { return
+>>>>
+
+<<<< scootkit/entry.blood
+if take(e.bytes(s)) is .Some(t) { return .Some(move t) }
+====
+return take(e.bytes(s))
+>>>>
+
+<<<< scootkit/entry.blood
+        if modifier != "" { l.forms.push("[${both}@${modifier}]") }
+        l.forms.push("[${both}]")
+====
+        l.forms.push("[${both}]")
+        if modifier != "" { l.forms.push("[${both}@${modifier}]") }
+>>>>
+
+<<<< scootkit/entry.blood
+    if item.len() > 0 {
+====
+    if item.len() > 0 || items.len() > 0 {
+>>>>
+
+<<<< scootkit/entry.blood
+scootkit.text.whole(e.text, value.from + MAX_VALUE, value.to)
+====
+value.from + MAX_VALUE
+>>>>
+
+<<<< scootlaunch/exec.blood
+if says { argv.push(
+====
+if word.len() > 0 { argv.push(
+>>>>
+
+<<<< scootlaunch/exec.blood
+if argv[program].contains("=")
+====
+if argv[0].contains("=")
+>>>>
+
+<<<< scootlaunch/exec.blood
+if first && p.last && p.kind == .Bare
+====
+if first && p.kind == .Bare
+>>>>
+
+<<<< scootlaunch/exec.blood
+if !lenient { fail Bad { why: "bad escape
+====
+if lenient { fail Bad { why: "bad escape
+>>>>
+
+<<<< scootlaunch/entry.blood
+if only.contains(d) { decided = true; break }
+====
+if only.contains(d) { decided = true }
+>>>>
+
+<<<< scootlaunch/entry.blood
+if whole >= MAX_ACTIONS {
+====
+if whole > MAX_ACTIONS {
+>>>>
+
+<<<< scootlaunch/entry.blood
+    for r in refused { notes.push(r.clone()) }
+
+====
+>>>>
+
+<<<< scootlaunch/rank.blood
+cap = perfect(f.query.len()) / 4
+====
+cap = perfect(f.query.len()) / 2
+>>>>
+
+<<<< scootlaunch/rank.blood
+b.score.cmp(a.score).then(a.row.cmp(b.row))
+====
+b.score.cmp(a.score)
+>>>>
+
+<<<< scootlaunch/rank.blood
+if best >= 0 { f.scored.push
+====
+if best > 0 { f.scored.push
+>>>>
+
+<<<< scootlaunch/rank.blood
+else if reach != NEVER { reach - (far - GAP) + EACH + word }
+====
+else if reach != NEVER { reach - far + EACH + word }
+>>>>
+
+<<<< scootlaunch/rank.blood
+y.loved.cmp(x.loved).then(names)
+====
+names.then(y.loved.cmp(x.loved))
+>>>>
+
+<<<< scootlaunch/rank.blood
+let path = if e.terminal && e.exec.len() > 1 { e.exec[1] }
+====
+let path = if e.exec.len() > 99 { e.exec[1] }
+>>>>
+
+<<<< scootlaunch/history.blood
+if days <= 14 * DAY { 70 }
+====
+if days < 14 * DAY { 70 }
+>>>>
+
+<<<< scootlaunch/history.blood
+if !h.known.contains(id) { h.known.insert
+====
+if true { h.known.insert
+>>>>
+
+<<<< scootlaunch/history.blood
+if out.len() + line.len > MAX_FILE { break }
+====
+if out.len() > MAX_FILE { break }
+>>>>
+
+<<<< scootlaunch/args.blood
+(takes == .Nothing || takes == .Next)
+====
+(takes == .Nothing)
+>>>>
+
+<<<< scootlaunch/args.blood
+(silent || c == .Some(.Check) || c == .Some(.Looks))
+====
+(silent || c == .Some(.Check))
+>>>>
+
+<<<< scootlaunch/config.blood
+c.width_em > 200
+====
+c.width_em >= 200
+>>>>
+
+<<<< scootlaunch/choose.blood
+if at is .Some(_) { fail No { code: "ambiguous-id"
+====
+if at is .Some(9) { fail No { code: "ambiguous-id"
+>>>>
+
+<<<< scootlaunch/choose.blood
+if n == 128 {
+====
+if n == 127 {
+>>>>
+
+<<<< scootlaunch/files.blood
+if ids.contains(f.id) {
+====
+if ids.contains(f.path) {
+>>>>
+
+<<<< scootlaunch/files.blood
+if been.contains((to.dev, to.inode)) {
+====
+if been.len() > 99 {
+>>>>
+
+<<<< scootlaunch/files.blood
+if n == bytes.len() { why = "larger
+====
+if n + 1 == bytes.len() { why = "larger
+>>>>
+
+<<<< scootlaunch/files.blood
+if s.kind != .File { return false }
+    let c
+====
+let c
+>>>>
+
+<<<< scootlaunch/files.blood
+if at.depth >= MAX_DEPTH {
+====
+if at.depth > MAX_DEPTH {
+>>>>
+
+<<<< scootlaunch/files.blood
+if done.contains(plain) { continue }
+====
+if done.contains(top) { continue }
+>>>>
+
+<<<< scootlaunch/files.blood
+        let fd = std.os.open(join(cache, KEPT), std.os.O_RDONLY | std.os.O_NONBLOCK
+====
+        let fd = std.os.open(join(cache, KEPT), std.os.O_RDONLY
+>>>>
+

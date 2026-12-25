@@ -4,8 +4,7 @@ programs in Blood for Debian, Fedora and Arch, and asks its check to notice.
 
 usage: distro-plants.py [--store FOLDER] [NAME..]   (STORE: see distro.sh)
   build plants end the Nix build; the others have to fail distro.sh in a clean
-  Debian 12 or Fedora 43; "tests" ones fail the tests of a package in Blood
-  (blood on PATH, else they are left out and said so).
+  Debian 12 or Fedora 43. What the tests of a package notice is in planted/distro.txt.
 Needs Python 3.11, and Nix on Linux with user namespaces. About 25 minutes.
 """
 import os
@@ -17,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NIX, CC = "nix/blood-distro.nix", "nix/blood-portable-cc.nix"
-LATER, DAEMON = "blood/scoot-dbus/later.blood", "blood/scootnotify/daemon.blood"
+DAEMON = "blood/scootnotify/daemon.blood"
 
 PLANTS = [
     # What the build holds against the programs.
@@ -51,9 +50,6 @@ PLANTS = [
     ("the session starts a script that is not there", NIX, '        (program "/usr/bin/scoot-session" "${resources}/scoot-session")\n', "", "debian12"),
     # The first message to a daemon that the bus starts.
     ("the call that starts the notifications is dropped", DAEMON, "if e.what == .Call { l.conn.later(e) } else if", "if", "debian12"),
-    ("calls put off never come", LATER, "    c.have = all.len()", "    c.have = 0", "tests"),
-    ("what came after a call put off is lost", LATER, "    all.push_bytes(c.input.view_range(c.at, c.have))\n", "", "tests"),
-    ("calls are put off without end", LATER, "> c.most {", "> c.most * 1000 {", "tests"),
 ]
 
 
@@ -66,7 +62,7 @@ def main():
     if not plants:
         print("no such plant")
         return 2
-    missed, left = [], []
+    missed = []
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "copy"
         copy.mkdir()
@@ -92,9 +88,6 @@ def main():
 
         def passes(kind):
             """Whether it passes, and the first words of why not."""
-            if kind == "tests":
-                good, said = run(["blood", "test", ".", "--timeout", "60"], 900, copy / "blood" / "scoot-dbus")
-                return good, next((l for l in said.splitlines() if l.lower().startswith(("fail", "refused"))), said[-200:])
             good, said = build()
             if not good:
                 # Only the build's own words count, not a slip in this script.
@@ -110,12 +103,6 @@ def main():
             return good, " / ".join(why[:3]) or said[-300:]
 
         kinds = {p[4] for p in plants}
-        if "tests" in kinds and not shutil.which("blood"):
-            left = [p[0] for p in plants if p[4] == "tests"]
-            plants = [p for p in plants if p[4] != "tests"]
-            kinds.discard("tests")
-        if "tests" in kinds:
-            run(["blood", "pkg", "fetch"], 300, copy / "blood")
         for kind in sorted(kinds):
             good, why = passes(kind)
             if not good:
@@ -134,10 +121,8 @@ def main():
             print(f"MISSED    {name}" if good else f"caught    {name}: {why.strip()[:200]}", flush=True)
             if good:
                 missed.append(name)
-    for name in left:
-        print(f"left out, no blood on PATH: {name}")
     print(f"{len(plants) - len(missed)} of {len(plants)} caught")
-    return 1 if missed or left else 0
+    return 1 if missed else 0
 
 
 if __name__ == "__main__":

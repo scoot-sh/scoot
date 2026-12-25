@@ -134,7 +134,7 @@ CPU 0 differ on both. That card takes no `udmabuf`, from neither compositor.
 The "GPU" that drew the 2.44 ms is the CPU. **That and the memory of these runs are of before the
 window had a plane of its own; what it costs now is in `SCREENS2.md`.**
 
-**Planted bugs** (`bench/lane-bugs.txt`): 29 of 32 are noticed, 7 of them only after the scenes
+**Planted bugs** (`bench/planted/lane.txt`): 29 of 32 are noticed, 7 of them only after the scenes
 got a client's pointer, a capture, a client that leaves and a test more. The three that are not: a
 refusal that waits a moment before the next way is tried (18; the picture is right), textures
 kept when a screen gets other buffers (23; only the GPU's memory would tell), and release points
@@ -144,7 +144,7 @@ the client its connection, and one that was reset once was used again.
 
     CARD=... bash vkms-room.sh ...          # a shell on the card, see its head
     python3 vkms-screens.py RUST BLOOD [steps full|leaks|cost|refusals|several]
-    REFUSE_SO=... bash lane-plant.sh WORK_DIR
+    REFUSE_SO=... RUST=... python3 plants --scenes lane
 
 ### What Blood made different
 

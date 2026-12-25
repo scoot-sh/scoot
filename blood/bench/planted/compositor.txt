@@ -1,0 +1,375 @@
+<<<< scoot/wire.blood
+let padded = (len + 3) / 4 * 4
+====
+let padded = len
+>>>>
+
+<<<< scoot/wire.blood
+if s.len == 0 || body.find_byte(s.at, s.at + s.len, 0) != s.at + s.len - 1 { fail .Malformed }
+====
+if s.len == 0 { fail .Malformed }
+>>>>
+
+<<<< scoot/wire.blood
+(at == t.own.len() || t.own[at].kind is .Nothing)
+====
+true
+>>>>
+
+<<<< scoot/wire.blood
+if o.kind != kind { fail .NoSuchObject }
+====
+if o.kind is .Nothing { fail .NoSuchObject }
+>>>>
+
+<<<< scoot/wire.blood
+if c.at != body.len() { fail .Malformed }
+====
+if c.at > body.len() { fail .Malformed }
+>>>>
+
+<<<< scoot/wire.blood
+    if o.last {
+
+====
+    if o.last && o.over {
+
+>>>>
+
+<<<< scoot/wire.blood
+if o.bytes.len() > MOST {
+====
+if o.bytes.len() > MOST * 64 {
+>>>>
+
+<<<< scoot/outputs.blood
+std.num.max(all.x1 - 1, all.x0).to_f64())
+====
+std.num.max(all.x1, all.x0).to_f64() + 1.0)
+>>>>
+
+<<<< scoot/seat.blood
+    if !w.guard.is_shut() && w.menu() is .Some(i) && h.spot.client != w.popups[i].client { return Spot {} }
+====
+>>>>
+
+<<<< scoot/seat.blood
+    if old.client != next.client { w.seat.cursor = ARROW }
+====
+>>>>
+
+<<<< scoot/seat.blood
+            w.seat.clicked = 0
+            let _ = w.layout
+====
+            let _ = w.layout
+>>>>
+
+<<<< scoot/seat.blood
+    if held == down { return }
+
+====
+    if held && down { return }
+
+>>>>
+
+<<<< scoot/seat.blood
+    if shape == 0 || shape > scootcursor.COUNT || !w.may_dress(c, serial) { return }
+====
+    if shape == 0 || shape > scootcursor.COUNT || false { return }
+>>>>
+
+<<<< scoot/seat.blood
+ || w.seat.buttons.len() > 0 && w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+====
+ }
+>>>>
+
+<<<< scoot/surface.blood
+        w.part_with(c, old, point)
+    }
+    if !viewport
+====
+    }
+    if !viewport
+>>>>
+
+<<<< scoot/surface.blood
+if change.transform is .Some(t) { w.clients[c].surfaces[s].transform = t }
+====
+if change.transform is .Some(t) { if t > 0 { w.clients[c].surfaces[s].transform = t } }
+>>>>
+
+<<<< scoot/surface.blood
+        w.clients[c].surfaces[s].below = w.clients[c].surfaces[s].next_below
+
+====
+>>>>
+
+<<<< scoot/surface.blood
+    if gone.waiting { w.waiting.retain { k => k != Spot { client: c, surface: s } } }
+
+====
+>>>>
+
+<<<< scoot/surface.blood
+if at == s { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT
+====
+if at == s && depth > 1 { w.fail(c, factory, scoot.wl_subcompositor.ERROR_BAD_PARENT
+>>>>
+
+<<<< scoot/dmabuf.blood
+    w.closing.push(scoot.wire.number(fd))
+    w.clients[c].kept -= n
+====
+    w.clients[c].kept -= n
+>>>>
+
+<<<< scoot/buffer.blood
+b.offset + b.stride * b.height > w.clients
+====
+b.offset + b.stride * (b.height - 1) > w.clients
+>>>>
+
+<<<< scoot/buffer.blood
+if buffer.shown == 0 && buffer.object {
+====
+if buffer.object {
+>>>>
+
+<<<< scoot/popup.blood
+p.adjust & 8 != 0
+====
+p.adjust & 4 != 0
+>>>>
+
+<<<< scoot/popup.blood
+0 - std.num.min(b - to, a - from)
+====
+0 - std.num.max(b - to, a - from)
+>>>>
+
+<<<< scoot/popup.blood
+7 => TOP | RIGHT
+====
+7 => TOP | LEFT
+>>>>
+
+<<<< scoot/trim.blood
+    if r.frames_itself {
+        let side
+====
+    if r.frames_itself || w.outputs.len() > 0 {
+        let side
+>>>>
+
+<<<< scoot/scene.blood
+3 => (h - y, x)
+====
+3 => (y, x)
+>>>>
+
+<<<< scoot/scene.blood
+x1: (r.x1 * scale + 255) / 256
+====
+x1: r.x1 * scale / 256
+>>>>
+
+<<<< scoot/paint.blood
+let odd = (d >> 8 & 0xff00ff) * left + 0x800080
+====
+let odd = (d >> 8 & 0xff00ff) * left
+>>>>
+
+<<<< scoot/plan.blood
+if p.pieces[i].solid.covers(r) {
+====
+if p.pieces[i].seen.covers(r) {
+>>>>
+
+<<<< scoot/plan.blood
+    for i in head..m - tail { if !same || !p.pieces[i].stands(p.shown[i]) { p.damage.add(p.shown[i].seen) } }
+
+====
+>>>>
+
+<<<< scoot/png.blood
+else if n < 261 { 255 }
+====
+else if n < 259 { 255 }
+>>>>
+
+<<<< scoot/png.blood
+two = (two + (line + 1) * one + s.weighed)
+====
+two = (two + line * one + s.weighed)
+>>>>
+
+<<<< scoot/icon.blood
+if whose != 0 {
+====
+if whose == 1 {
+>>>>
+
+<<<< scoot/icon.blood
+        x.state = .Given
+
+====
+>>>>
+
+<<<< scoot/state.blood
+    w.stack.retain { r => r.spot.client != c }
+
+====
+>>>>
+
+<<<< scoot/state.blood
+    w.waiting.retain { s => s.client != c }
+
+====
+>>>>
+
+<<<< scoot/state.blood
+    for p in 0..w.clients[c].pools.len() { if w.clients[c].pools[p].fd >= 0 { w.let_fd_go(c, w.clients[c].pools[p].fd, 1) } }
+
+====
+>>>>
+
+<<<< scoot/outputs.blood
+    if was == scale { return }
+    w.clients
+====
+    w.clients
+>>>>
+
+<<<< scoot/stack.blood
+            w.waiting[kept] = spot
+            kept += 1
+            continue
+
+====
+            continue
+
+>>>>
+
+<<<< scoot/layer.blood
+4 => Rect { x0: room.x0 + k.zone + k.margin[3], ..room }
+====
+4 => Rect { x0: room.x0 + k.zone, ..room }
+>>>>
+
+<<<< scoot/layer.blood
+from + most / 2 - n / 2
+====
+from + most / 2
+>>>>
+
+<<<< scoot/layer.blood
+if w.layers[i].now.keyboard == 0 { w.seat.unclick(w.layers[i].id) }
+====
+>>>>
+
+<<<< scoot/window.blood
+w.clients[c].surfaces[s].asked.drop_front(at + 1)
+====
+w.clients[c].surfaces[s].asked.drop_front(at)
+>>>>
+
+<<<< scoot/window.blood
+    w.dismiss_children(c, s)
+    if w.clients[c].surfaces[s].buffer != NONE { w.release_content(c, s) }
+====
+    if w.clients[c].surfaces[s].buffer != NONE { w.release_content(c, s) }
+>>>>
+
+<<<< scoot/window.blood
+if !x.visible && !x.floating && !x.owed &&
+====
+if !x.visible && !x.floating && x.owed &&
+>>>>
+
+<<<< scoot/server.blood
+s.lines[i].fds.len() > s.most_loose
+====
+s.lines[i].fds.len() > 1000 * s.most_loose
+>>>>
+
+<<<< scoot/server.blood
+        if fd >= 0 { scoot.sys.close(fd) }
+    }
+    s.world.closing.clear()
+}
+====
+    }
+    s.world.closing.clear()
+}
+>>>>
+
+<<<< scoot/server.blood
+    return !s.world.clients[i].out.over
+====
+    return true
+>>>>
+
+<<<< scoot/desk.blood
+if !d.waits_for(from) && d.server
+====
+if d.server
+>>>>
+
+<<<< scoot/desk.blood
+quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1_000_000
+====
+quiet_ns: std.num.min(quiet_ms, LONGEST_WAIT_MS) * 1000
+>>>>
+
+<<<< scoot/report.blood
+icon: if x.icon.is_empty() { .None } else { .Some(text(x.icon)) }
+====
+icon: .None
+>>>>
+
+<<<< scoot/chord.blood
+for i in 0..c.n { if c.held[i] == key { return } }
+====
+>>>>
+
+<<<< scoot/keys.blood
+if c == 10 || c == 13 { 0xff0d }
+====
+if c == 13 { 0xff0d }
+>>>>
+
+<<<< scoot/surface.blood
+    if more.crop is .Some(_) { x.crop = more.crop }
+====
+>>>>
+
+<<<< scoot/surface.blood
+    if more.scale is .Some(_) { x.scale = more.scale }
+====
+>>>>
+
+<<<< scoot/popup.blood
+if has { .Shown } else { .New }
+====
+if has { .Shown } else { .Asked }
+>>>>
+
+<<<< scoot/popup.blood
+if w.popups[i].phase is .Asked | .Shown {
+====
+if w.popups[i].phase is .Shown {
+>>>>
+
+<<<< scoot/server.blood
+    if argv.len() == 0 { return "an empty command starts nothing" }
+====
+>>>>
+
+<<<< scoot/desk.blood
+if d.server.subscribed(i) {
+====
+if false {
+>>>>
+
