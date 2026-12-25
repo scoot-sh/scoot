@@ -7,7 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/blood"/{bench,maths,user,quiet,bare,tool} "$dir/room"
-cp "$here/plants" "$dir/blood/bench/"
+cp "${PLANTS:-$here/plants}" "$dir/blood/bench/plants"
+cp "$here/leaves.py" "$dir/blood/bench/"
 cd "$dir/blood"
 echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool"] }' >workspace.blood
 uses=', deps: [Dep { name: "maths", source: .Path { path: "../maths" } }]'
@@ -58,6 +59,16 @@ plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
 } >"$dir/all.txt"
 
 bad=0
+# A test program that never ends must not outlive the runner.
+left() {
+    sleep 1
+    local p
+    # Blood clears their environment: they are known by the session and by the test in them.
+    for p in $(pgrep -s 0 -f '[.]blood-tmp-'); do
+        grep -qaF "steps end" "/proc/$p/exe" 2>/dev/null || continue
+        bad=1; echo "FAILED: $1: test program $p still runs"; kill -9 "$p"
+    done
+}
 # says TITLE WANTED: that the bug of this title ended so.
 says() {
     if grep -qF "($1): $2" "$dir/out"; then echo "ok: $1: $2"; else
@@ -82,7 +93,13 @@ for how in "" --alone --own; do
     says often "does not fit: its text is there 6 times"
     says quiet "LIVED: no test reaches it"
     says bare "LIVED: no test reaches it"
+    left "plants $how"
 done
+# A turn that ends in the middle of one.
+echo "== plants, cut off"
+ROOM=$dir/room TURN="timeout 25" bench/plants --own --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$dir/out" 2>&1 || true
+says hangs "NOT RUN: the tests take longer than a turn"
+left "a turn that is over"
 # A scene plays the program; one that fails without a bug too says nothing.
 fails() {
     { printf 'by: %s\n' "$2"; plant tool/main.blood "$1" 'fn main() -> u8 { 0 }' "fn main() -> u8 { $3 }"; } >"$dir/$1.txt"
