@@ -1,0 +1,95 @@
+/// Descriptors that come with messages: each goes to its own message's reader,
+/// and what nobody takes is given back to be closed.
+namespace dbus
+
+/// An answer to call 2 that says it brings `n` descriptors, the first in its body.
+priv fn bringing(n: u8) -> Vec<u8> {
+    let all = b"l\x02\0\x01\x04\0\0\0\x09\0\0\0\x17\0\0\0\x05\x01u\0\x02\0\0\0\x09\x01u\0N\0\0\0\x08\x01g\0\x01h\0\0\0\0\0\0".to_vec()
+    all[28] = n
+    all
+}
+
+/// One that takes descriptors, let in, with call 2 made.
+priv fn taking() -> Conn {
+    let c = Conn.new()
+    c.takes_files = true
+    let _ = c.feed(b"DATA\r\n") && c.next() is .None
+    c.out.clear()
+    let _ = c.feed(b"OK 0123\r\n") && c.next() is .None
+    assert c.out.out.view_of().eq(b"NEGOTIATE_UNIX_FD\r\n")
+    c.out.clear()
+    let _ = c.feed(b"AGREE_UNIX_FD\r\n") && c.next() is .None
+    assert c.out.out.view_of().starts_with(b"BEGIN\r\n")
+    let _ = c.feed(Sent { kind: RETURN, from: BUS, answers: 1, signature: "s", body: body_text(US) }.bytes())
+    let _ = c.next()
+    c.out.clear()
+    let _ = c.get_all(":1.5", "/a", "a.b", 1)
+    c
+}
+
+test "a bus without descriptors lets us in too, and one that says neither does not" {
+    for (line, stage) in [("ERROR", Stage.Hello), ("ERROR no", Stage.Hello), ("AGREE_UNIX_FD", Stage.Hello), ("AGREE_UNIX_FDS", Stage.Dead), ("OK 12", Stage.Dead), ("", Stage.Dead)] {
+        let c = Conn { takes_files: true }
+        for x in ["DATA", "OK 1", line.clone()] { let _ = c.feed(std.bytes.of_str("${x}\r\n")) && c.next() is .None }
+        assert c.stage == stage
+    }
+}
+
+test "each message has its own descriptors, and what is left is given back" {
+    let c = taking()
+    c.passed([40, 41, 42])
+    let _ = c.feed(bringing(2)) && c.feed(Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "C" }.bytes())
+    assert c.next() is .Some(e) && e.what == .Reply && e.m.files == 2
+    assert c.take_file() == .Some(40) && c.spent.is_empty()
+    assert c.next() is .Some(s) && s.what == .Signal && c.take_file() is .None && c.spent == [41]
+    c.fail("over")
+    assert c.spent == [41, 42]
+}
+
+test "an answer that nobody waits for has its descriptor given back" {
+    let c = taking()
+    assert c.give_up(1) == .Some(1)
+    c.passed([40])
+    let _ = c.feed(bringing(1))
+    assert c.next() is .None && c.spent == [40] && c.live()
+}
+
+test "descriptors that do not add up end the connection, and none is lost" {
+    // Fewer than were said.
+    let c = taking()
+    c.passed([40])
+    let _ = c.feed(bringing(2))
+    assert c.next() is .None && c.stage == .Dead && c.spent == [40]
+    // More than may wait.
+    let c = taking()
+    for i in 0..17 { c.passed([i.to_i32()]) }
+    assert c.stage == .Dead && c.spent.len() == 17
+    // To one that takes none.
+    let c = signed_in()
+    c.passed([40])
+    assert c.stage == .Dead && c.spent == [40]
+    // With what is stepped over, whose they may be.
+    let c = taking()
+    c.most = 100
+    c.passed([40])
+    let _ = c.feed(Sent { kind: SIGNAL, path: "/a", interface: "a.b", member: "C", signature: "ay", body: Vec.filled<u8>(300, 0) }.bytes())
+    assert c.next() is .None && c.stage == .Dead && c.spent == [40]
+}
+
+test "descriptors are read from what comes beside the data, whatever that is" {
+    // struct cmsghdr { size_t len; int level; int type }, then the numbers.
+    let two = b"\x18\0\0\0\0\0\0\0\x01\0\0\0\x01\0\0\0\x05\0\0\0\x06\0\0\0".to_vec()
+    let twice = two.clone()
+    twice.push_bytes(two)
+    assert dbus.sys.files_in(two) == [5, 6] && dbus.sys.files_in(twice) == [5, 6, 5, 6]
+    // Who sent it (SCM_CREDENTIALS), a length past the end, one of nothing.
+    let other = two.clone()
+    other[12] = 2
+    assert dbus.sys.files_in(other) == []
+    for len in [0u8, 15, 25, 255] {
+        let bad = two.clone()
+        bad[0] = len
+        assert dbus.sys.files_in(bad) == []
+    }
+    for n in 0..24 { assert dbus.sys.files_in(two[0..n]) == [] }
+}

@@ -54,6 +54,16 @@ pkgs.testers.runNixOSTest {
         ''
       );
     };
+    # All of a night but the sleep: what logind starts once nobody delays it
+    # any more says what is to be seen then, also in the journal.
+    systemd.services.systemd-suspend.serviceConfig.ExecStart = [
+      ""
+      (pkgs.writeShellScript "asleep" ''
+        said=$(${pkgs.util-linux}/bin/runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/1000 /run/current-system/sw/bin/scoot msg locked)
+        echo "$said" > /tmp/asleep
+        echo "night: the machine would sleep now: $said"
+      '')
+    ];
     virtualisation.memorySize = 2048;
     virtualisation.cores = 2;
     # The screen's own driver from the start: taking card0 over from the
@@ -74,6 +84,8 @@ pkgs.testers.runNixOSTest {
     PATIENCE = timedelta(seconds=${toString patience})
     PASSWORD = "${password}"
     GREET = "^/nix/store/[^ ]*-scootgreet/bin/scootgreet greet"
+    # The lock itself, not its password checker.
+    LOCKER = "pgrep -u alice -x 'scootlock|.scootlock-wrap'"
     alice = "runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
 
 
@@ -95,6 +107,29 @@ pkgs.testers.runNixOSTest {
         machine.fail("pgrep -x agreety")
 
 
+    def night(n):
+        """Falls asleep and wakes, but for the sleep itself."""
+        machine.succeed(f"rm -f /tmp/asleep; echo 'night {n} begins' | systemd-cat -t night")
+        machine.succeed("systemctl suspend")
+        until("test -s /tmp/asleep")
+        until("! systemctl is-active systemd-suspend.service && ! systemctl is-active sleep.target")
+
+
+    def events(n):
+        """What happened since that night began, in order, to the test's log too."""
+        lines = machine.succeed("journalctl -b --no-pager -o short-precise | grep -E 'night|scoot|lock|logind|suspend|sleep'").splitlines(True)
+        begin = max(i for i, x in enumerate(lines) if f"night {n} begins" in x)
+        machine.log(f"night {n}, in order:\n" + "".join(lines[begin:]))
+        return lines[begin:]
+
+
+    def place(lines, words):
+        found = [i for i, x in enumerate(lines) if words in x]
+        assert found, f"never said: {words}"
+        return found[0]
+
+
+    began = 0
     try:
         with subtest("greetd shows Blood's login screen"):
             if ${if slow then "True" else "False"}:
@@ -102,6 +137,8 @@ pkgs.testers.runNixOSTest {
                 machine.succeed("udevadm settle -t 300; test -e /dev/dri/card0")
                 # Without KVM greetd is up before its keyboard and screen are, and the
                 # text login has taken over, as it should: a fresh start for it.
+                # What cage left behind when it ended for want of them is not counted.
+                began = int(machine.succeed("systemctl stop greetd; sleep 5; date +%s"))
                 machine.succeed("systemctl restart greetd")
             greeter_up()
             machine.succeed("readlink /proc/$(pgrep -u greeter -f '" + GREET + "' | head -1)/exe | grep scoot-blood")
@@ -151,6 +188,63 @@ pkgs.testers.runNixOSTest {
             assert not ask("locked")["locked"], "still locked"
             machine.screenshot("6-unlocked")
 
+        with subtest("the session is locked before the machine sleeps, with nothing set up for it"):
+            until("systemd-inhibit --list --no-pager | grep scoot | grep sleep | grep -q delay")
+            machine.fail("pgrep -x swayidle")
+            night(1)
+            assert "true" in machine.succeed("cat /tmp/asleep"), "asleep, and open"
+            assert ask("locked")["locked"], "awake, and open"
+            until(LOCKER)
+            until("systemd-inhibit --list --no-pager | grep scoot | grep sleep | grep -q delay")
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            machine.screenshot("7-woken")
+            log = events(1)
+            asked = place(log, "locking with `scootlock")
+            slept = place(log, "night: the machine would sleep now")
+            assert asked < slept, "it slept before the lock was asked for"
+            assert "locked without it" not in "".join(log), "the locker was too slow, or failed"
+            machine.send_chars(PASSWORD + "\n")
+            machine.wait_until_fails(f"{alice} scoot msg locked | grep -q true", timeout=PATIENCE)
+
+        # Only in this machine, which is thrown away: its PAM has no file for the
+        # lock any more, so no password could open it.
+        with subtest("a locker that could not open the session again is not relied on, and it is said"):
+            machine.succeed("rm /etc/pam.d/scootlock")
+            said = machine.fail(f"{alice} scootlock --check")
+            assert "PAM has no service" in said, said
+            machine.succeed(f"{alice} scoot msg reload")
+            until("journalctl -b | grep 'cannot lock the session' | grep -q 'PAM has no service'")
+            machine.wait_until_fails("systemd-inhibit --list --no-pager | grep scoot | grep sleep | grep -q delay", timeout=PATIENCE)
+            until("pgrep -u alice -f scootnotify")
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            machine.screenshot("8-warned")
+            night(2)
+            assert "false" in machine.succeed("cat /tmp/asleep"), "locked with a locker that cannot open it"
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            assert not ask("locked")["locked"], "locked after waking"
+            machine.fail(LOCKER)
+            events(2)
+            machine.send_chars("id -un > /tmp/typed-again\n")
+            until("grep -qx alice /tmp/typed-again")
+            machine.screenshot("9-still-usable")
+
+        with subtest("put right, it is relied on again"):
+            machine.succeed("ln -s /etc/static/pam.d/scootlock /etc/pam.d/scootlock")
+            machine.succeed(f"{alice} scoot msg reload")
+            until("systemd-inhibit --list --no-pager | grep scoot | grep sleep | grep -q delay")
+            until("journalctl -b | grep -q 'works again'")
+
+        with subtest("a locker that is killed is replaced, and the session was never open"):
+            machine.succeed(f"{alice} scoot msg lock --wait")
+            first = machine.succeed(LOCKER).split()[0]
+            machine.succeed(f"kill -9 {first}")
+            assert ask("locked")["locked"], "killing the locker opened the session"
+            until(f"{LOCKER} | grep -vx {first}")
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            machine.screenshot("10-another-lock")
+            machine.send_chars(PASSWORD + "\n")
+            machine.wait_until_fails(f"{alice} scoot msg locked | grep -q true", timeout=PATIENCE)
+
         with subtest("logging out ends all of it and brings the login screen back"):
             machine.succeed(f"{alice} scoot msg action quit")
             machine.wait_until_fails("pgrep -u alice -f bin/scoot-session", timeout=PATIENCE)
@@ -158,7 +252,7 @@ pkgs.testers.runNixOSTest {
             machine.fail("pgrep -u alice -f 'scootbar|bin/scoot --tty|foot'")
             state = machine.succeed("cat /var/lib/scootgreet/state")
             assert "last-user alice" in state and "scoot" in state, state
-            machine.screenshot("7-login-again")
+            machine.screenshot("11-login-again")
 
         with subtest("a login screen that is killed leaves a text login"):
             machine.succeed(f"pkill -9 -u greeter -f '{GREET}'")
@@ -168,12 +262,12 @@ pkgs.testers.runNixOSTest {
             journal = machine.succeed("journalctl -b -o cat --no-pager")
             for secret in (PASSWORD, "wrong-battery"):
                 assert secret not in journal, f"{secret} is in the journal"
-            machine.fail("coredumpctl list --no-pager")
+            machine.fail(f"coredumpctl list --no-pager --since=@{began}")
     except Exception:
         machine.screenshot("failed-here")
         raise
     finally:
-        machine.execute("journalctl -b --no-pager -t scootgreet -t scoot-session -t greetd -t scoot -t scootlock -u greetd > /tmp/journal; journalctl -b --no-pager > /tmp/journal-all")
+        machine.execute("journalctl -b --no-pager -t scootgreet -t scoot-session -t greetd -t scoot -t scootlock -t night -u greetd -u systemd-suspend > /tmp/journal; journalctl -b --no-pager > /tmp/journal-all")
         machine.copy_from_machine("/tmp/journal")
         machine.copy_from_machine("/tmp/journal-all")
   '';

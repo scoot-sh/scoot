@@ -1,0 +1,19 @@
+namespace scoot.letters
+
+priv fn drawn(c: u8) -> str {
+    let out = ""
+    for y in 0i64..9 { for x in 0i64..5 { out.push(if is_lit(c, x, y) { "#" } else { "." }) }; out.push("/") }
+    out
+}
+
+test "every letter has a picture of its own" {
+    let seen: Vec<str> = []
+    for c in 33u32..127 {
+        let d = drawn(c.to_u8())
+        assert d.contains("#") && !seen.contains(d)
+        seen.push(d)
+    }
+    assert drawn('L') == "#..../#..../#..../#..../#..../#..../#####/...../...../"
+    assert drawn('~') == "...../...../.#..#/#.#.#/#..#./...../...../...../...../"
+    for c in [0u8, 10, 32, 127, 128, 255] { assert !drawn(c).contains("#") }
+}

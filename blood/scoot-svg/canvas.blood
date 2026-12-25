@@ -1,0 +1,125 @@
+/// A picture of premultiplied pixels, 0xAARRGGBB, and how much of it is drawn on.
+namespace scootsvg
+
+struct Canvas {
+    w: u64
+    h: u64
+    px: Vec<u32> = []
+    // What lies outside of this is empty.
+    left: u64 = 0
+    top: u64 = 0
+    right: u64 = 0
+    bottom: u64 = 0
+}
+
+fn Canvas.make(w: u64, h: u64) -> Canvas { Canvas { w, h, px: Vec.filled(w * h, 0) } }
+
+fn Canvas.touch(mut c: Canvas, left: u64, top: u64, right: u64, bottom: u64) {
+    if left >= right || top >= bottom { return }
+    if c.left >= c.right {
+        c.left = left
+        c.top = top
+        c.right = right
+        c.bottom = bottom
+        return
+    }
+    c.left = std.num.min(c.left, left)
+    c.top = std.num.min(c.top, top)
+    c.right = std.num.max(c.right, right)
+    c.bottom = std.num.max(c.bottom, bottom)
+}
+
+fn Canvas.touch_all(mut c: Canvas) { c.touch(0, 0, c.w, c.h) }
+
+fn Canvas.clear(mut c: Canvas) {
+    for y in c.top..c.bottom { for i in y * c.w + c.left..y * c.w + c.right { c.px[i] = 0 } }
+    c.left = 0
+    c.right = 0
+    c.top = 0
+    c.bottom = 0
+}
+
+/// Every part of a pixel times `k` / 255.
+@inline(always)
+@overflow(wrap)
+fn dim(p: u32, k: u32) -> u32 {
+    let rb = (p & 0xff00ff) * k + 0x800080
+    let ag = (p >> 8 & 0xff00ff) * k + 0x800080
+    (rb + (rb >> 8 & 0xff00ff)) >> 8 & 0xff00ff | (ag + (ag >> 8 & 0xff00ff)) & 0xff00ff00
+}
+
+/// `s` laid over `d`.
+@inline(always)
+@overflow(wrap)
+fn over(s: u32, d: u32) -> u32 { s + dim(d, 255 - (s >> 24)) }
+
+/// `p` laid over a row, as strong as `cover` says. Without a branch, so that several
+/// pixels are done at once.
+@overflow(wrap)
+fn lay_plain(mut row: [u32], cover: [u8], p: u32) {
+    let n = std.num.min(row.len(), cover.len())
+    let c = cover[0..n]
+    for i in 0..n { row[i] = over(dim(p, c[i].to_u32()), row[i]) }
+}
+
+@overflow(wrap)
+priv fn lay_row(mut row: [u32], from: [u32], alpha: u32) {
+    let n = std.num.min(row.len(), from.len())
+    let f = from[0..n]
+    for i in 0..n { row[i] = over(dim(f[i], alpha), row[i]) }
+}
+
+fn premultiplied(c: u32, alpha: f64) -> u32 {
+    let a = byte((c >> 24).to_f64() / 255.0 * alpha)
+    a << 24 | dim(c & 0xffffff, a)
+}
+
+/// Lays `from` over it, `alpha` of 255 strong.
+fn Canvas.lay(mut c: Canvas, from: Canvas, alpha: u32) {
+    for y in from.top..from.bottom {
+        let (a, b): (u64, u64) = (y * c.w + from.left, y * c.w + from.right)
+        lay_row(mut c.px.items.slice_mut(a, b), from.px[a..b], alpha)
+    }
+    c.touch(from.left, from.top, from.right, from.bottom)
+}
+
+/// A copy of what lies between these edges.
+fn Canvas.part(c: Canvas, l: u64, t: u64, r: u64, b: u64) -> Canvas {
+    let out = Canvas.make(r - l, b - t)
+    let (x0, x1): (u64, u64) = (std.num.max(c.left, l), std.num.min(c.right, r))
+    let (y0, y1): (u64, u64) = (std.num.max(c.top, t), std.num.min(c.bottom, b))
+    if x0 >= x1 || y0 >= y1 { return out }
+    for y in y0..y1 { for x in x0..x1 { out.px[(y - t) * out.w + x - l] = c.px[y * c.w + x] } }
+    out.touch(x0 - l, y0 - t, x1 - l, y1 - t)
+    out
+}
+
+/// Puts `from` into it, its corner at `l` and `t`, in place of what is there.
+fn Canvas.put(mut c: Canvas, from: Canvas, l: u64, t: u64) {
+    for y in from.top..from.bottom { for x in from.left..from.right { c.px[(y + t) * c.w + x + l] = from.px[y * from.w + x] } }
+    c.touch(from.left + l, from.top + t, from.right + l, from.bottom + t)
+}
+
+/// Keeps of it what `by` covers: by its alpha, or by how light it is.
+fn Canvas.cut(mut c: Canvas, by: Canvas, light: bool) {
+    for y in c.top..c.bottom {
+        for i in y * c.w + c.left..y * c.w + c.right {
+            if c.px[i] == 0 { continue }
+            let p = by.px[i]
+            // The shares of light in the specification, of 65536.
+            let k = if light { ((p >> 16 & 255) * 13927 + (p >> 8 & 255) * 46884 + (p & 255) * 4725 + 32768) >> 16 } else { p >> 24 }
+            c.px[i] = if k == 255 { c.px[i] } else { dim(c.px[i], k) }
+        }
+    }
+}
+
+/// Keeps of it what lies between these edges, given in pixels.
+fn Canvas.crop(mut c: Canvas, x0: f64, y0: f64, x1: f64, y1: f64) {
+    let (l, r): (u64, u64) = (edge(x0, c.w), edge(x1, c.w))
+    let (t, b): (u64, u64) = (edge(y0, c.h), edge(y1, c.h))
+    for y in c.top..c.bottom {
+        for x in c.left..c.right { if x < l || x >= r || y < t || y >= b { c.px[y * c.w + x] = 0 } }
+    }
+}
+
+fn edge(v: f64, most: u64) -> u64 { std.f64.clamp((v + 0.5).floor(), 0.0, most.to_f64()).to_u64() }

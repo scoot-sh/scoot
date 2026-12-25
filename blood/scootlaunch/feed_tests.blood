@@ -13,7 +13,7 @@ priv fn feed(socket: i32) -> Feed { Feed { lines: common.lines.Lines.new(ipc.MAX
 
 test "messages come whole whatever the pieces, and what cannot be read is passed over" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        verify.property(seed: 4, trials: 200) { mut t =>
+        assert prove.flaw(verify.check(seed: 4, trials: 200) { mut t =>
             let (ours, theirs) = pair() catch { std.os.Errno { .. } => return false }
             defer std.os.close_quiet(std.os.from_raw(ours))
             let f = feed(ours)
@@ -41,7 +41,7 @@ test "messages come whole whatever the pieces, and what cannot be read is passed
             std.os.close_quiet(std.os.from_raw(theirs))
             f.read()
             got == good && f.ended()
-        }
+        }) == ""
     }
 }
 

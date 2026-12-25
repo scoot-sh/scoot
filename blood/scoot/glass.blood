@@ -317,8 +317,7 @@ priv fn Gpu.bring(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.w
     g.skins[k].sum = 0
     if box.area() <= sum + sum / 4 {
         g.carry(mut p, k, piece, box)
-        let have = g.skins[k].have
-        if g.skins[k].lacks && (box.covers(have) || box.area() > have.area()) { g.skins[k].have = box }
+        if g.skins[k].lacks { g.skins[k].have = remembered(g.skins[k].have, box) }
         return
     }
     for n in 0..p.plan.parts.len() {
@@ -331,10 +330,13 @@ priv fn Gpu.bring(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.w
             continue
         }
         g.carry(mut p, k, piece, from)
-        // One rectangle is all it remembers: the larger of the two.
-        if from.covers(g.skins[k].have) || from.area() > g.skins[k].have.area() { g.skins[k].have = from }
+        g.skins[k].have = remembered(g.skins[k].have, from)
     }
 }
+
+/// What a texture that has `have` is known to hold once `new` was copied to it.
+/// One rectangle is all it remembers: the larger of the two.
+fn remembered(have: scoot.world.Rect, new: scoot.world.Rect) -> scoot.world.Rect { if new.covers(have) || new.area() > have.area() { new } else { have } }
 
 priv fn Gpu.carry(mut g: Gpu, mut p: scoot.paint.Painter, k: u64, piece: scoot.world.Piece, part: scoot.world.Rect) needs { scoot.sys.Sys, scoot_gl.Driver } {
     if g.skins[k].short { return }

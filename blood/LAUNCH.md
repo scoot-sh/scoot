@@ -76,6 +76,73 @@ The trial's panel took 47 ms and 8 MB. What helped, for every app:
 - The keymap is read at the first key, the compose table at the first dead key.
 - Only the icons in sight are read, and icon folders that are not there are skipped.
 
+## SVG icons
+
+`scoot-svg` draws them. It is our own, written from the SVG specification, because
+Blood's `svg` has no clips, masks, filters or round gradients. `scootsvg.draw(file, side)`
+gives pixels or says why not.
+
+What icon themes use was counted first, in files of Adwaita (716), breeze (7,859) and
+Papirus (44,149):
+
+| Used by | Files |
+|---|---:|
+| `style` attributes; CSS (only `.class`) | 47,416; 14,928 |
+| opacity of a group or shape; of a fill | 34,760; 5,218 |
+| `currentColor`; transforms | 14,782; 13,716 |
+| strokes; round or square caps; joins; dashes | 8,643; 3,734; 3,336; 438 |
+| straight gradients; round ones; reflected | 1,516; 92; 10 |
+| `use`; clips; masks | 257; 59; 20 |
+| filters: color matrix, blur, offset, flood, composite, blend | 45: 21, 28, 2, 2, 1, 1 |
+| a PNG inside | 5 |
+
+All of these are drawn, and merge and drop shadow. Left out: text (6 files), patterns,
+markers, `vector-effect` (6), other filters, other CSS selectors than `*`, a name, a class
+and an id, and JPEG or SVG inside.
+
+**Icons are foreign files.** Nothing outside the file is read. A file may have 2 MB of
+text, 20,000 elements, 256 levels, 400,000 line ends, 24 layers and a fixed amount of
+work; past that it is refused and the launcher shows the letter. Tests feed it loops,
+bombs of `use` and entities, huge numbers and 4,000 damaged files.
+
+**Against Rust's drawing** (`bench/svg-icons.py`, resvg 0.50; the Rust launcher has
+0.48), every icon of the three themes, at 16, 24, 32, 36, 48, 64, 72, 96 and 128 pixels.
+An icon counts as different with one pixel off by more than 48 of 255 away from an edge.
+
+- 52,385 files. At most 131 of them differ at any one size (96), and 13 to 20 at sizes up to 48.
+- All but 15 of those are the same as Rust's own picture drawn eight times as large and
+  made small: Rust looks at four lines in a pixel and loses what is thinner. Blood looks at eight.
+- Of the 15, thirteen have a hole or notch in Rust's picture where a line bends tighter
+  than it is wide. On 250 made up curves held against exact ones no pixel of Blood's was
+  wrong; Rust had 0 and, on 250 others, 19.
+- The other two begin a style with `;`, and Rust leaves out what follows (`ibus-anthy` is black).
+- Up to 19 icons that are not square were not compared: resvg's program stretches them.
+- On average pixels differ by 0.2 of 255 (128 pixels) to 3.4 (16 pixels), all at edges.
+
+- The 17 icons that programs on the test machine bring themselves: only `htop` differs, and
+  is the same as Rust's drawn large. Those showed what the themes did not: a filter that
+  only just covers its shape lost the shape's edges, and thirty of them were too much work
+  at 1024 pixels. Now a filter takes in whole pixels and works on nothing else.
+
+In the launcher itself (`bench/launch-icons.py`, 39 icons at three scales) the worst icon
+is 2.1 of 255 off on average; it was 8 before.
+
+**Cost** (`bench/svg-cost.py`), 351 icons, each in a process of its own, best of five:
+
+| Side | Rust, median and slowest | Blood | Memory over an empty drawing, Rust | Blood |
+|---|---|---|---:|---:|
+| 16 | 120, 460 µs | 32, 190 µs | 688 KB | 48 KB |
+| 24 | 130, 420 | 37, 227 | 560 | 60 |
+| 32 | 140, 500 | 42, 237 | 560 | 64 |
+| 48 | 150, 670 | 49, 252 | 688 | 128 |
+| 64 | 160, 550 | 57, 264 | 560 | 128 |
+| 96 | 210, 790 | 86, 361 | 560 | 64 |
+| 128 | 220, 940 | 109, 427 | 688 | 256 |
+
+No icon is slower at any size. In 48 of the 2,457 cases Blood takes up to 136 KB more
+over its empty drawing than Rust; the whole process is always smaller (an empty drawing
+is 1.9 MB against 4 to 4.2 MB). Rust is resvg's program here, not the launcher.
+
 ## What Blood made better
 
 - Counts are not lost: 24 launchers at once count 24, 24, 24; Rust 17, 17, 21.
@@ -88,9 +155,6 @@ The trial's panel took 47 ms and 8 MB. What helped, for every app:
 ## Still shaped like Rust or missing
 
 - `--looks`, `--looks-msg`, shadows and motion are in `WEAR.md`.
-- SVG icons are drawn by Blood's `svg`: no clips, masks or filters, and radial
-  gradients become straight ones. Most are within 3 of 255 of Rust's on average,
-  the worst (GTK's ".Devel" icons) 8.
 - Starting through a systemd scope was checked against a played bus, never a real
   systemd. Not run on real hardware or in the user's session.
 - Fonts: no CFF2 (variable CFF), and no letters put together of two, which only old CFF

@@ -1,0 +1,81 @@
+namespace prove
+
+priv struct Count { to: u64, wrong: u64 }
+impl verify.Model<u64, u64> for Count {
+    fn init(_m: Count, mut out: Vec<u64>) { out.push(0) }
+    fn actions(m: Count, s: u64, mut out: Vec<u64>) { if s < m.to { out.push(7) } }
+    fn step(_m: Count, s: u64, _a: u64) -> Option<u64> { .Some(s + 1) }
+    fn check(m: Count, s: u64, mut broken: Vec<verify.FailureId>) { if s == m.wrong { broken.push(verify.FailureId.invariant("small", .Custom("met it"))) } }
+}
+
+impl verify.Named<u64> for Count {
+    fn action_name(_m: Count, a: u64) -> str { "${a}" }
+}
+
+test "what holds has no flaw, and the rest says why" {
+    assert flaw(verify.check(seed: 1, trials: 20) { mut t => t.pick(3) < 3 }) == ""
+    assert flaw(verify.check(seed: 1, trials: 200) { mut t => t.pick(9) < 5 }).starts_with("broken: ")
+    assert flaw(verify.check(seed: 1, trials: 20) { mut t => { t.reject(); true } }).starts_with("nothing decided: ")
+}
+
+/// Any graph of up to eight states: `to[s * 3 + a]` is where step `a` leads from `s`.
+priv struct Maze { starts: Vec<u64>, to: Vec<Option<u64>>, wrong: u64 }
+impl verify.Model<u64, u64> for Maze {
+    fn init(m: Maze, mut out: Vec<u64>) { for s in m.starts { out.push(s) } }
+    fn actions(_m: Maze, _s: u64, mut out: Vec<u64>) { for a: u64 in 0..3 { out.push(a) } }
+    fn step(m: Maze, s: u64, a: u64) -> Option<u64> { m.to[s * 3 + a] }
+    fn check(m: Maze, s: u64, mut broken: Vec<verify.FailureId>) { if s == m.wrong { broken.push(verify.FailureId.invariant("small", .Custom("met it"))) } }
+}
+
+/// The verdict without the words, which differ.
+priv fn told(p: verify.Proof<u64>) -> str {
+    match p {
+        .Proved { stats } => if stats is .Graph { states, edges, .. } { "${states} ${edges}" } else { "?" }
+        .Violated { id, witness, .. } => if witness is .Trace { steps, .. } { "${id.op} ${id.kind.text()} ${std.text.join(steps.map({ s => "${s}" }), " ")}" } else { "?" }
+        _ => "?"
+    }
+}
+
+test "a walk finds what verify's own finds, by the same steps" {
+    let (fine, broken, stuck): (u64, u64, u64) = (0, 0, 0)
+    for seed in 0..400u64 {
+        let t = std.tape.fresh(seed)
+        let m = Maze { starts: [], to: [], wrong: t.pick(16) }
+        for _ in 0..t.pick(3) { m.starts.push(t.pick(8)) }
+        let holes = t.pick(8)
+        for _ in 0..24u64 { m.to.push(if t.pick(8) < holes { .None } else { .Some(t.pick(8)) }) }
+        for deadlock in [false, true] {
+            let ours = walk(m, stuck: deadlock)
+            assert told(ours) == told(verify.spec<Maze, u64, u64>(Maze { starts: m.starts.clone(), to: m.to.clone(), wrong: m.wrong }).try_explore(name: "", deadlock: deadlock).verdict)
+            match ours {
+                .Proved { .. } => fine += 1
+                .Violated { id, .. } => if id.op == "state" { stuck += 1 } else { broken += 1 }
+                _ => std.r#test.fail_msg("neither")
+            }
+        }
+    }
+    assert fine > 50 && broken > 50 && stuck > 50
+}
+
+/// A state whose hash says only whether it is odd.
+@derive(Copy, Eq)
+priv struct Vague { n: u64 }
+impl std.Hash for Vague { fn hash(v: Vague) -> u64 { v.n & 1 } }
+priv struct Ring { size: u64 }
+impl verify.Model<Vague, u64> for Ring {
+    fn init(_m: Ring, mut out: Vec<Vague>) { out.push(Vague { n: 0 }) }
+    fn actions(_m: Ring, _s: Vague, mut out: Vec<u64>) { out.push(1); out.push(5) }
+    fn step(m: Ring, s: Vague, a: u64) -> Option<Vague> { .Some(Vague { n: (s.n + a) % m.size }) }
+}
+
+test "states whose hashes are alike are told apart" { assert walked(walk<Ring, Vague, u64>(Ring { size: 60 })) == "60 states" }
+
+test "only a walk through every state has no gap" {
+    let fine = Count { to: 9, wrong: 99 }
+    assert gap(walk(fine)) == "" && walked(walk(fine)) == "10 states" && counted(walk(fine)) == "10 states"
+    assert gap(walk(fine, most: 4)) == "stopped after 5 states"
+    assert gap(walk(fine, stuck: true)) == "broken: nothing can be done after 9 steps"
+    assert gap(verify.check(seed: 1, trials: 20) { mut t => t.pick(3) < 3 }) == "only 20 trials"
+    let bad = walk(Count { to: 9, wrong: 5 })
+    assert gap(bad) == "broken: small custom:met it after 5 steps" && flaw(bad) != "" && walked(bad).ends_with(" 7 7 7 7 7")
+}

@@ -21,7 +21,7 @@ test "a level is never more than all, and there is none without a scale" {
 }
 
 test "damaged lines from scoot do no harm" {
-    verify.property(seed: 8, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 5000) { mut t =>
         let b = std.bytes.of_str(LOUD)
         for _ in 0..1 + t.pick(5) { b[t.pick(b.len())] = t.pick(256).to_u8() }
         if t.pick(3) == 0 { b.truncate(t.pick(b.len())) }
@@ -30,7 +30,7 @@ test "damaged lines from scoot do no harm" {
             return p.w <= 420 && p.w > 0 && p.h > 0 && x.ms >= 500 && x.ms <= 10_000 && (x.full ?? 0) <= 100
         }
         true
-    }
+    }) == ""
 }
 
 test "a toast is as wide as its words, within limits" {

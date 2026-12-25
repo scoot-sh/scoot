@@ -80,14 +80,7 @@ impl verify.Model<Room, Act> for Desk {
 impl verify.Named<Act> for Desk { fn action_name(_m: Desk, a: Act) -> str { "${a}" } }
 
 test "a token is good for whom the user has just used, once and for a while, in every order" {
-    let found = verify.spec<Desk, Room, Act>(Desk {}).try_explore(name: "tokens", max_states: .Some(900_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 1000
+    assert prove.walked(prove.walk<Desk, Room, Act>(Desk {})) == "16790 states"
 }
 
 test "tokens do not pile up, and no two are alike" {

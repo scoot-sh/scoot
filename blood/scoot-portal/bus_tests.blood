@@ -44,14 +44,14 @@ test "a shortcut without a name, or too many, is no bind" {
 test "a damaged body is refused or read, and never more than that" {
     let whole = bind_body(["x", "yy", "zzz"], "about")
     for n in 0..whole.len() { assert read_call("BindShortcuts", whole.view_range(0, n)) is .None }
-    verify.property(seed: 9, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 20_000) { mut t =>
         let d = whole.clone()
         for _ in 0..t.pick(4) + 1 { let at = t.pick(d.len()); d[at] = t.pick(256).to_u8() }
         for m in ["BindShortcuts", "CreateSession", "ListShortcuts", "ConfigureShortcuts"] {
             if read_call(m, d) is .Some(.Bind { wishes, .. }) { if wishes.len() > MAX_WISHES || wishes.any({ w => w.id == "" }) { return false } }
         }
         true
-    }
+    }) == ""
 }
 
 test "what scoot is asked is JSON, whatever an app calls its keys" {

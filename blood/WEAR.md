@@ -44,7 +44,7 @@ nothing too. The other runs are of older builds, from stores in use, not repeate
 
 | Script | What | Result |
 |---|---|---|
-| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup, card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Popup: only its corners (162 to 376). Center: bug 9, and the bell's flash of 2 s, which was just over (timed: as long in both). Desktop: only the toast, in the new look. Launcher: 438 to 735, its SVG icons. After a look over an open popup Rust's is gone, and the count on its bell |
+| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup, card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Popup: only its corners (162 to 376). Center: bug 9, and the bell's flash of 2 s, which was just over (timed: as long in both). Desktop: only the toast, in the new look. Launcher: 407 to 736, the edges of its SVG icons. After a look over an open popup bug 10. The toast lasts as long in both, but `look apply` takes Rust 0.7 s and Blood 0.24, so a picture after it may show Rust's only |
 | `popups.py`, `LOOK=afterglow` or `linen` | 7 scenes of popups, tooltips and toasts at scale 1, 1.5 and 2, in no look and in both; Rust against itself: all the same | of 597 pictures each, 494, 254 and 254 are the same and 60, 317 and 317 differ only in the corners of a popup. The other 43, 26 and 26 are faults of Rust, sorted in `POPUPS.md` |
 | `popups.py kept` | four looks over an open popup, on a bar that lacks a module | Rust closes it at the first; Blood's wears each and still takes keys |
 | `notify-frost-parity.sh` | 12 scenes over a wallpaper in afterglow and linen, scale 1 | 24 pictures, all the same |
@@ -140,7 +140,7 @@ on demand made it cheaper than Rust, for every bar and card.
   and closes an open popup, as in Rust. To try only the missing one would be better.
 - `Bar.adopt` has no unit test of its own; the scene `kept` and `wear-live.sh` run it.
   They found that a look which turns the title's dot off did not do so at once.
-- SVG icons differ a little (`LAUNCH.md`). Messages keep Rust's words.
+- Messages keep Rust's words. SVG icons differ from Rust's at their edges (`LAUNCH.md`).
 - `install` from the real web was never tried: only a server on this machine.
 - Nothing ran on a real screen, with a GPU, or in the user's session.
 
@@ -158,3 +158,5 @@ on demand made it cheaper than Rust, for every bar and card.
    of a new look.
 9. After a change of look the notification center has no light around its app tiles. A
    daemon that starts in the look has it.
+10. A new look closes the bar's open popup, and takes the count off the bell while
+    notifications still wait. Blood keeps both.

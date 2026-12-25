@@ -60,6 +60,18 @@ pub fn Guard.ask(mut g: Guard, who: Keeper, now: u64) -> Answer {
     .Waits
 }
 
+/// Shuts it with nobody to open it, for a locker that did not come: the next
+/// one takes its place. False when it is shut already.
+pub fn Guard.shut(mut g: Guard, now: u64) -> bool {
+    if g.is_shut() { return false }
+    g.state = .Closing
+    g.covered.clear()
+    g.out = false
+    g.since = now
+    g.turns += 1
+    true
+}
+
 /// `who` says that the user may come in. False when that is not its to say.
 pub fn Guard.open(mut g: Guard, who: Keeper) -> bool {
     if !(g.state is .Closed) || g.keeper != .Some(who) { return false }

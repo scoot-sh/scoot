@@ -32,8 +32,10 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed twice from start to end, the second time
-on the last code. One round needs 45 MB of disk beyond what the build has.
+crashes in the journal. It takes seven pictures. It passed twice from start to end, on earlier
+code linked with the GNU linker. With lld it ran once, on 928f0c9a9, and did all of this, then failed at its last
+check, for crashes: `cage` had aborted in the first seconds, before the machine had a keyboard. The check now counts from the
+restart that follows; it has not run since. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 It found these, all put right:
 
@@ -49,7 +51,7 @@ once more when the devices are there.
 
 ## Proven
 
-- `blood check`, and 1435 of 1435 tests from an empty store.
+- `blood check`, and 1695 of 1695 tests from an empty store.
 - Two builds of all programs give the same bytes.
 - No package holds the compiler or clang.
 - `--version` says the same as Rust's wherever there was a Rust binary to ask (not for the lock).
@@ -73,18 +75,18 @@ Rust's times were measured before, by others, and not taken again (132 s: `PORT.
 
 | Program | Blood, bytes | Rust, bytes | Blood's closure |
 |---|---|---|---|
-| scoot | 4,852,608 | 11,439,584 | 398 MB, of which Xwayland's is 389 |
-| scootbar | 2,166,096 | 2,954,152 | 72 MB |
-| scootbg | 2,297,168 | 2,102,200 | 85 MB |
-| scootgreet | 2,624,848 | 2,118,744 | 73 MB |
-| scootlaunch | 2,362,704 | 3,347,464 | 72 MB |
-| scootlock | 2,035,024 | not built | 97 MB |
-| scootnotify | 2,100,560 | 2,364,400 | 72 MB |
-| scoot-look | 1,314,128 | 1,315,640 | 51 MB |
-| portal | 396,624 | 791,496 | 50 MB |
+| scoot | 5,115,176 | 11,439,584 | 399 MB, of which Xwayland's is 389 |
+| scootbar | 2,516,568 | 3,543,976 | 72 MB |
+| scootbg | 1,974,104 | 2,102,200 | 85 MB |
+| scootgreet | 2,104,792 | 2,118,744 | 72 MB |
+| scootlaunch | 3,030,256 (the other systems' package) | 3,347,464 | 73 MB |
+| scootlock | 1,958,424, **larger** | 1,725,424 | 97 MB |
+| scootnotify | 2,059,736 | 2,364,400 | 72 MB |
+| scoot-look | 1,232,344 | 1,315,640 | 51 MB |
+| portal | 331,608 | 791,496 | 50 MB |
 
-The Rust binaries are earlier builds on vm2, whose features may differ from the packages'. Rust's closures were not
-measured. Memory and CPU are in each program's own file.
+The Rust binaries are the release builds of eb2856898, not its Nix packages. Rust's closures were not
+measured. The packages are linked with lld, which saves 65 to 393 kB a program against the GNU linker. Memory and CPU are in each program's own file.
 
 CI: 5 to 7 minutes when nothing is cached, an estimate from the numbers above; it never ran on
 GitHub. It starts only for `blood/` and the files that build it.
@@ -98,7 +100,7 @@ GitHub. It starts only for `blood/` and the files that build it.
 | x86-64 | `x86-64-v3`, AVX2: Intel from 2013 on, not older Atoms and Celerons | any x86-64 |
 | arm64 | ARMv8.2 with dot product and LSE, so no Raspberry Pi 4 | any ARMv8 |
 
-The packages take `generic`. What that costs in speed was not measured. On x86-64 a name that Blood
+The packages take `generic`. What that costs in speed, and what it is for: `DISTRO.md`. On x86-64 a name that Blood
 does not know becomes v3 without a word; on arm64 it is an error.
 
 ## What Blood made better
@@ -114,9 +116,8 @@ does not know becomes v3 without a word; on arm64 it is an error.
 
 ## Still shaped like Rust or missing
 
-- Debian, Fedora and Arch packages: not begun. vm2 has no container tools, and a program built with
-  Nix asks for glibc 2.38, too new for Debian 12, so each must be built on its own system.
-- x86-64 was only evaluated, never built or run.
+- Debian, Fedora and Arch packages are built from the same table: `DISTRO.md`. No CI job builds them.
+- x86-64 ran only under qemu-user, never on a real machine: `DISTRO.md`.
 - The login test is in no CI job. `blood lint` is not either: the tree has many old warnings.
 - The lock and the login screen say in one line that no screen reader is there, also when nobody
   asked for one. It stands in the terminal after `scootlock`.

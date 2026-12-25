@@ -25,7 +25,7 @@ test "a protocol becomes code" {
 }
 
 test "a damaged file is refused or read, and nothing worse" {
-    verify.property(seed: 1, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 1, trials: 3000) { mut t =>
         let source: Vec<u8> = []
         source.push_str(SMALL)
         for _ in 0..1 + t.pick(5) {
@@ -43,5 +43,5 @@ test "a damaged file is refused or read, and nothing worse" {
             }
         }
         try { let _ = code("x", parse(source)?); true } catch { Unusable { why } => !why.is_empty() }
-    }
+    }) == ""
 }

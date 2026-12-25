@@ -15,7 +15,7 @@ test "sunrise and sunset are where an almanac has them" {
 }
 
 test "each change is one, and none comes between" {
-    verify.property(seed: 8, trials: 150) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 150) { mut t =>
         let .Some(p) = Place.at(t.pick(181).to_f64() - 90.0, t.pick(361).to_f64() - 180.0) else { return false }
         let from = t.pick(3_000_000_000).to_i64()
         let within: i64 = 86_400 * 3
@@ -31,15 +31,15 @@ test "each change is one, and none comes between" {
             at += 1800
         }
         true
-    }
+    }) == ""
 }
 
 test "a day is put together from its parts as it was taken apart" {
-    verify.property(seed: 2, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 2, trials: 3000) { mut t =>
         let unix = t.pick(8_000_000_000).to_i64() - 4_000_000_000
         let m = Moment.of(unix)
         m.unix() == unix && m.month >= 1 && m.month <= 12 && m.day >= 1 && m.day <= 31 && m.hour < 24 && m.minute < 60 && m.second < 60
-    }
+    }) == ""
     let leap = Moment.of(1_709_164_800)
     assert leap.year == 2024 && leap.month == 2 && leap.day == 29 && leap.hour == 0
 }
@@ -65,7 +65,7 @@ test "how much of a color there is fades too" {
 }
 
 test "a fade ends on its colors, and text on it is never lost" {
-    verify.property(seed: 4, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 4, trials: 400) { mut t =>
         let (from, to): (Vec<Paint>, Vec<Paint>) = ([], [])
         // Ground and ink of a dark look, and of a light one.
         for base in [0u64, 215] {
@@ -86,7 +86,7 @@ test "a fade ends on its colors, and text on it is never lost" {
             if now[1] != from[1] && now[1] != to[1] { return false }
         }
         true
-    }
+    }) == ""
     // Also when the new look is hard to read.
     let faint = paints(["#101011", "#222222"])
     let .Some(s) = Shift.new(paints(["#101010", "#eeeeee"]), faint) else { assert false }

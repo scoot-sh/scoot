@@ -213,7 +213,7 @@ priv fn Ear.hear(mut w: Ear, sent: Vec<Sent>, mut asks: Vec<u32>) {
 
 test "in any order of calls, answers, clicks and time, senders hear one story" {
     provide { Zone.Utc, Kin.Line } {
-        verify.property(seed: 5, trials: 1500) { mut t =>
+        assert prove.flaw(verify.check(seed: 5, trials: 1500) { mut t =>
             let k = talk()
             k.s.desk.limits.live = 1 + t.pick(3)
             k.s.desk.limits.history = t.pick(4)
@@ -251,6 +251,6 @@ test "in any order of calls, answers, clicks and time, senders hear one story" {
             w.hear(k.sent(), mut asks)
             if w.due.len() > 0 { std.r#test.fail_msg("no answer") }
             w.broke == ""
-        }
+        }) == ""
     }
 }

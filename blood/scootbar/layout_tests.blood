@@ -80,7 +80,7 @@ test "lines stand in the middle of the gaps that are marked" {
 
 /// Whatever is in the bar: in order, on its ground, inside the bar.
 test "nothing overlaps or leaves its ground" {
-    verify.property(seed: 11, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 3000) { mut t =>
         let items: Vec<Item> = []
         let sections: [Section; 3] = [.Left, .Center, .Right]
         for s in sections {
@@ -103,5 +103,5 @@ test "nothing overlaps or leaves its ground" {
             end = g.hi
         }
         true
-    }
+    }) == ""
 }

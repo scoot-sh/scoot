@@ -86,7 +86,7 @@ pub struct Left { pub all: bool = false, pub outputs: u64 = 0, pub workspaces: u
 /// oldest first.
 pub fn write_state(profile: str, fingerprint: Option<str>, mut c: Choices) -> (Vec<u8>, Left) {
     let sorted = c.wishes.clone()
-    sorted.sort_by_key({ w => w.made })
+    sorted.sort_by({ a, b => a.made.cmp(b.made) })
     let left = Left {}
     let head: Vec<u8> = []
     head.push_str("profile ")

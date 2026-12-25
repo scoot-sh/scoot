@@ -6,7 +6,7 @@ namespace scoot.record
 const MS: u64 = 1_000_000
 
 test "pictures drawn on time are each written once, and jitter does not move them" {
-    verify.property(seed: 21, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 300) { mut t =>
         let s = Slots {}
         let t0 = t.pick(1_000_000_000_000)
         let owed: u64 = 0
@@ -17,16 +17,16 @@ test "pictures drawn on time are each written once, and jitter does not move the
             owed += s.arrive(if t.pick(2) == 0 { stamp } else { stamp - 2 * off })
         }
         owed == n - 1 && s.finish() == 1 && s.hitches == 0
-    }
+    }) == ""
 }
 
 test "slots begin at sixtieths, also after years" {
     assert begins(0) == 0 && begins(1) == 16_666_666 && begins(2) == 33_333_333 && begins(3) == 50 * MS
-    verify.property(seed: 22, trials: 20000) { mut t =>
+    assert prove.flaw(verify.check(seed: 22, trials: 20000) { mut t =>
         let since = t.pick(10_000_000_000_000_000_000)
         let n = slot_of(since)
         begins(n) <= since && since < begins(n + 1)
-    }
+    }) == ""
     assert slot_of(16_666_665) == 0 && slot_of(16_666_666) == 1
 }
 
@@ -46,7 +46,7 @@ test "a still screen is written as time passes, one slot late" {
 }
 
 test "whatever comes when, as many are written as sixtieths pass" {
-    verify.property(seed: 23, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 23, trials: 2000) { mut t =>
         let s = Slots {}
         let now: u64 = 50 * MS
         let first = now
@@ -60,7 +60,7 @@ test "whatever comes when, as many are written as sixtieths pass" {
         // The recording is as long as it took, but for the slot still open.
         let passed = slot_of(now - first + begins(1) / 2)
         owed + 1 == passed || owed == passed
-    }
+    }) == ""
 }
 
 priv fn at(n: u64) -> u64 { 500 * MS + begins(n) }
@@ -78,7 +78,7 @@ test "two pictures in one slot are one, and a late one in motion is a hitch" {
 }
 
 test "a picture is turned to PPM, whatever its size and in whatever pieces" {
-    verify.property(seed: 24, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 24, trials: 400) { mut t =>
         let (w, h) = (1 + t.pick(23), 1 + t.pick(5))
         let raw: Vec<u8> = []
         for _ in 0..w * h * 4 { raw.push(t.pick(256).to_u8()) }
@@ -89,7 +89,7 @@ test "a picture is turned to PPM, whatever its size and in whatever pieces" {
         let want = std.bytes.of_str("P6\n${w} ${h}\n255\n").clone()
         for i in 0..w * h { for k in 0..3u64 { want.push(raw[i * 4 + 2 - k]) } }
         p.bytes.view_of().eq(want)
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)
@@ -109,7 +109,7 @@ test "a picture more allocates nothing" {
 }
 
 test "what is counted reached the reader whole, however it takes it" {
-    verify.property(seed: 25, trials: 1000) { mut t =>
+    assert prove.flaw(verify.check(seed: 25, trials: 1000) { mut t =>
         let r = Reel { picture: Ppm.new(3, 2) }
         let size = r.picture.bytes.len()
         let (whole, out, fresh): (u64, u64, u64) = (0, 0, 0)
@@ -126,7 +126,7 @@ test "what is counted reached the reader whole, however it takes it" {
             }
         }
         out == whole * size && r.fresh == fresh && r.fresh + r.repeated == whole && !r.over
-    }
+    }) == ""
 }
 
 test "a stop lets a picture end within its time and no longer" {
@@ -336,6 +336,54 @@ test "a session, picture by picture, and each of its ends" {
         s.tell(session, 0, [40, 31])
         s.tell(session, 4, [])
         assert s.heard() == "the output changed size; recording stopped"
+    }
+}
+
+/// Where the camera says that the buffer asked for last is behind.
+priv fn Stage.behind(mut s: Stage) -> Vec<[u32; 4]> needs { scootkit.sys.Sys, std.os.Libc } fails { scootkit.wire.Lost } {
+    s.camera.wire.flush()?
+    s.far.fill()?
+    let out: Vec<[u32; 4]> = []
+    while s.far.next()? is .Some(e) {
+        if e.object == s.camera.frame && e.opcode == 2 { out.push([s.far.word(e, 0), s.far.word(e, 1), s.far.word(e, 2), s.far.word(e, 3)]) }
+    }
+    out
+}
+
+test "each buffer is asked for what it lacks, and what is new is told" {
+    provide { std.os.Libc, scootkit.sys.Sys, scoot.sys.Sys } {
+        let s = stage()?
+        defer s.close()
+        s.open("")?
+        s.camera.aim(.None)?
+        let shape = Shape { width: 40, height: 30, format: XRGB }
+        let all = [[0u32, 0, 40, 30]]
+        // Whole until each buffer was filled once.
+        s.camera.shoot(0, shape)
+        assert s.behind()? == all
+        s.tell(s.camera.frame, 1, [0, 0, 40, 30])
+        s.tell(s.camera.frame, 3, [])
+        assert s.heard() == "ready 0" && s.camera.news.rects[0] == scoot.world.Rect.sized(0, 0, 40, 30)
+        s.camera.shoot(1, shape)
+        assert s.behind()? == all
+        s.tell(s.camera.frame, 1, [1, 2, 3, 4])
+        s.tell(s.camera.frame, 1, [20, 20, 5, 5])
+        s.tell(s.camera.frame, 3, [])
+        assert s.heard() == "ready 0" && s.camera.news.n == 2 && s.camera.news.rects[0] == scoot.world.Rect.sized(1, 2, 3, 4)
+        // The first is behind by the second's news.
+        s.camera.shoot(0, shape)
+        assert s.behind()? == [[1u32, 2, 3, 4], [20, 20, 5, 5]]
+        // One that failed is asked for the same again.
+        s.tell(s.camera.frame, 1, [9, 9, 1, 1])
+        s.tell(s.camera.frame, 4, [0])
+        assert s.heard() == "again"
+        s.camera.shoot(0, shape)
+        assert s.behind()? == [[1u32, 2, 3, 4], [20, 20, 5, 5]]
+        // A compositor that does not say what is new may have changed it all.
+        s.tell(s.camera.frame, 3, [])
+        assert s.heard() == "ready 0" && s.camera.news == whole()
+        s.camera.shoot(1, shape)
+        assert s.behind()? == all
     }
 }
 

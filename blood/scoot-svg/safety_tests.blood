@@ -1,0 +1,101 @@
+/// Icons are files of others: whatever is in them, drawing one ends soon and leaves no harm.
+namespace scootsvg
+
+priv fn said(inner: str) -> str {
+    refusal("<svg viewBox='0 0 10 10'>${inner}</svg>", 16)
+}
+
+priv fn times(s: str, n: u64) -> str {
+    let out = ""
+    for _ in 0..n { out.push(s) }
+    out
+}
+
+test "nothing is a part of itself" {
+    for inner in [
+        "<use id='a' href='#a'/>", "<g id='a'><use href='#a'/></g>", "<g id='a'><use href='#b'/></g><g id='b'><use href='#a'/></g>", "<symbol id='a'><use href='#a'/></symbol><use href='#a'/>",
+        "<clipPath id='a'><rect width='9' height='9' clip-path='url(#a)'/></clipPath><rect width='9' height='9' clip-path='url(#a)'/>", "<clipPath id='a' clip-path='url(#a)'><rect width='9' height='9'/></clipPath><rect width='9' height='9' clip-path='url(#a)'/>",
+        "<mask id='a'><rect width='9' height='9' mask='url(#a)'/></mask><rect width='9' height='9' mask='url(#a)'/>", "<mask id='a' mask='url(#b)'/><mask id='b' mask='url(#a)'/><rect width='9' height='9' mask='url(#a)'/>",
+        "<clipPath id='a'><use href='#b'/></clipPath><g id='b' clip-path='url(#a)'><rect width='9' height='9'/></g>", "<linearGradient id='a' href='#a'/><rect width='9' height='9' fill='url(#a)'/>",
+    ] { assert said(inner) == "drawn" }
+}
+
+test "a small file cannot ask for endless work" {
+    // Each group uses the one before ten times: ten billion shapes.
+    let laughs = "<rect id='g0' width='1' height='1'/>"
+    for i in 1..11 { laughs.push("<g id='g${i}'>${times("<use href='#g${i - 1}'/>", 10)}</g>") }
+    assert said("<defs>${laughs}</defs><use href='#g10'/>") == "too much work"
+    // As many filters, one in the other.
+    let steps = times("<feGaussianBlur stdDeviation='5'/>", 40)
+    assert said("<filter id='f'>${steps}</filter><rect width='9' height='9' filter='url(#f)'/>") == "too many steps in a filter"
+    let masks = ""
+    for i in 1..20 { masks.push("<mask id='m${i}'>${times("<rect width='9' height='9' fill='white' mask='url(#m${i - 1})'/>", 10)}</mask>") }
+    let end = said("<mask id='m0'/>${masks}<rect width='9' height='9' mask='url(#m19)'/>")
+    assert end == "too much work" || end == "too many layers"
+}
+
+test "a file cannot nest without end" {
+    assert said("${times("<g>", 120)}<rect width='9' height='9'/>${times("</g>", 120)}") == "too deep"
+    assert said("${times("<g opacity='.5'>", 40)}<rect width='9' height='9'/>${times("</g>", 40)}") == "too many layers"
+    assert said("${times("<g>", 90)}<rect width='9' height='9'/>${times("</g>", 90)}") == "drawn"
+}
+
+test "a shape cannot have endless lines" {
+    assert said("<path d='M0 0${times("L9 9 0 0", 210000)}'/>") == "too many lines"
+    // Edges in no order at all, and dashes far smaller than a pixel.
+    let mess = "M0 0"
+    for i in 0..20000 { mess.push("L${i * 7919 % 10} ${i * 104729 % 11}") }
+    assert said("<path d='${mess}' stroke='red'/>") == "drawn"
+    assert said("${times("<path d='M0 0H9V9H0Z' stroke='red' stroke-dasharray='.002'/>", 100)}") != ""
+}
+
+test "numbers beyond measure do no harm" {
+    for v in ["1e999", "-1e999", "1e-999", "99999999999999999999", "0", "-0", ".", "NaN", "inf"] {
+        for inner in [
+            "<path d='M${v} ${v}L5 5 ${v} 0 C${v} 1 2 ${v} 3 3A${v} ${v} ${v} 1 0 5 5' stroke='red' stroke-width='${v}' stroke-dasharray='${v} 1' stroke-dashoffset='${v}' stroke-miterlimit='${v}'/>",
+            "<rect x='${v}' y='${v}' width='${v}' height='${v}' rx='${v}' stroke='red' transform='scale(${v}) rotate(${v}) skewX(${v})'/>", "<circle cx='5' cy='${v}' r='${v}' stroke-linecap='round' stroke='red'/>",
+            "<radialGradient id='g' cx='${v}' r='${v}' fx='${v}' fr='${v}' gradientTransform='scale(${v})'><stop offset='${v}'/><stop offset='1' stop-opacity='${v}'/></radialGradient><rect width='9' height='9' fill='url(#g)'/>",
+            "<filter id='f' x='${v}' width='${v}'><feGaussianBlur stdDeviation='${v}'/><feOffset dx='${v}' dy='${v}'/><feColorMatrix type='hueRotate' values='${v}'/><feComposite in2='SourceGraphic' operator='arithmetic' k1='${v}' k4='${v}'/></filter><rect width='9' height='9' filter='url(#f)'/>",
+            "<symbol id='s' viewBox='${v} ${v} ${v} ${v}'><rect width='9' height='9'/></symbol><use href='#s' x='${v}' width='${v}' height='${v}'/>",
+        ] { assert said(inner) != "" }
+        assert refusal("<svg width='${v}' height='${v}' viewBox='${v} 0 ${v} 9'><rect width='9' height='9'/></svg>", 16) != ""
+    }
+}
+
+test "a size that makes no sense is refused" {
+    for side in [0u64, MOST_SIDE + 1, std.u64.MAX] {
+        assert refusal("<svg width='1' height='1'/>", side) == "no size to draw in"
+    }
+}
+
+/// A file with something of everything, to be damaged.
+priv const ALL: str = "<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><style>.a{fill:#f00;stroke:currentColor}#b{opacity:.5}</style><defs><linearGradient id='g' x2='0' y2='1'><stop stop-color='#abc'/><stop offset='1' stop-color='rgb(1,2,3)'/></linearGradient><radialGradient id='r' href='#g' fx='.3' spreadMethod='reflect' gradientTransform='rotate(9)'/><clipPath id='c'><circle cx='8' cy='8' r='7'/></clipPath><mask id='m'><rect width='16' height='16' fill='#ddd'/></mask><filter id='f'><feGaussianBlur stdDeviation='1'/><feOffset dx='1' result='o'/><feBlend in='SourceGraphic' in2='o' mode='multiply'/></filter><symbol id='s' viewBox='0 0 4 4'><ellipse cx='2' cy='2' rx='2' ry='1'/></symbol></defs><g class='a' clip-path='url(#c)'><path id='b' d='M1 1h4v4h-4zM9 1a3 3 0 1 1 1 5C3 4 5 6 7 8S1 2 3 4Q5 6 7 8T9 9' stroke-dasharray='2 1' stroke-linejoin='round'/></g><rect x='2' y='9' width='5' height='5' rx='1' fill='url(#g)' mask='url(#m)'/><use href='#s' x='8' y='8' width='7' height='7' filter='url(#f)'/><polyline points='1,1 9,3 4,9' fill='none' stroke='url(#r)' stroke-linecap='square' transform='translate(2 1)'/></svg>"
+
+test "the file that is damaged below is whole" { assert Shot { px: draw(std.bytes.of_str(ALL), 16)?, side: 16 }.covered() > 60.0 }
+
+test "a file cut anywhere is refused" {
+    for n in 0..ALL.len() { assert refusal(ALL[0..n], 4) != "drawn" }
+}
+
+test "a damaged file is drawn or refused, and nothing else" {
+    assert prove.flaw(verify.check(seed: 11, trials: 4000) { mut t =>
+        let b = std.bytes.of_str(ALL)
+        let signs = b"-.e9# '\"<>/&;"
+        for _ in 0..t.pick(5) + 1 {
+            let at = t.pick(b.len())
+            match t.pick(5) {
+                0 => b[at] = t.pick(128).to_u8()
+                1 => b[at] = '0' + t.pick(10).to_u8()
+                2 => b[at] = signs[t.pick(signs.len())]
+                3 => { let from = t.pick(b.len()); for i in 0..std.num.min(t.pick(32), b.len() - std.num.max(at, from)) { let c = b[from + i]; b[at + i] = c } }
+                _ => for i in 0..std.num.min(t.pick(16), b.len() - at) { b[at + i] = ' ' }
+            }
+        }
+        let px = draw(b, 16) catch { Bad { .. } => return true }
+        // No color is stronger than its alpha.
+        let right = px.len() == 1024
+        let i: u64 = 0
+        while i < px.len() { if px[i] > px[i + 3] || px[i + 1] > px[i + 3] || px[i + 2] > px[i + 3] { right = false }; i += 4 }
+        right
+    }) == ""
+}

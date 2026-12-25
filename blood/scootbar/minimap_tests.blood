@@ -58,7 +58,7 @@ fn some_strip(mut t: std.Tape) -> Strip {
 }
 
 test "any strip fits its capsule: blocks in order, apart, the focused one among them" {
-    verify.property(seed: 3, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 4000) { mut t =>
         let s = some_strip(mut t)
         let r = room(t.uint_span(16, 512).to_i64(), t.uint_span(120, 1920).to_i64())
         let p = Plan {}
@@ -74,11 +74,11 @@ test "any strip fits its capsule: blocks in order, apart, the focused one among 
             if p.hit(b.x) != Option<u64>.Some(b.column) { return false }
         }
         found && (s.columns.len() == 0) == (p.blocks.len() == 0) && p.from >= 0 && p.to >= p.from && p.to <= r.inner
-    }
+    }) == ""
 }
 
 test "any strip is drawn at any size, within the capsule" {
-    verify.property(seed: 4, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 4, trials: 600) { mut t =>
         let m = Minimap.off()
         m.outputs.push(Entry { name: b"X".to_vec(), strip: some_strip(mut t), stamp: 1, used: 1 })
         m.mark(t.pick(5), t.pick(400).to_u32())
@@ -95,12 +95,12 @@ test "any strip is drawn at any size, within the capsule" {
             for row: i64 in 0..height { if (x < 10 || x >= width + 10 || row < y.lo || row >= y.hi) && tile.pixel(x, row) != 0 { return false } }
         }
         true
-    }
+    }) == ""
 }
 
 test "no bytes from the compositor crash it" {
     provide { std.os.Libc } {
-        verify.property(seed: 5, trials: 1500) { mut t =>
+        assert prove.flaw(verify.check(seed: 5, trials: 1500) { mut t =>
             let m = Minimap.off()
             let line = std.bytes.of_str(HELLO)
             for _ in 0..t.uint_span(1, 5) {
@@ -111,12 +111,12 @@ test "no bytes from the compositor crash it" {
             m.buf.push_byte('\n')
             let _ = m.lines()
             m.outputs.len() <= 1 && m.buf.len() == 0
-        }
+        }) == ""
     }
 }
 
 test "a compositor that keeps hanging up is asked at most twice a second, and never given up" {
-    verify.property(seed: 6, trials: 500) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 500) { mut t =>
         let r = Retry {}
         let now: u64 = 0
         let times: Vec<u64> = []
@@ -133,7 +133,7 @@ test "a compositor that keeps hanging up is asked at most twice a second, and ne
         }
         for i in 2..times.len() { if times[i] - times[i - 2] < SECOND { return false } }
         true
-    }
+    }) == ""
 }
 
 test "it says why scoot cannot be reached" {

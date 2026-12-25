@@ -153,13 +153,7 @@ impl verify.Model<Street, Turnout> for Road {
 impl verify.Named<Turnout> for Road { fn action_name(_m: Road, a: Turnout) -> str { "${a}" } }
 
 test "whatever the bar does, once it is well the bell shows what is true" {
-    let found = verify.spec<Road, Street, Turnout>(Road { depth: 6 }).try_explore(name: "feed")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path = ""
-        for s in steps { path.push("\n${s}") }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
+    assert prove.walked(prove.walk<Road, Street, Turnout>(Road { depth: 6 })) == "5848 states"
 }
 
 test "a bar that stays away is tried a few times, then left alone" {
@@ -237,7 +231,7 @@ test "the bells in the bar's layout, and nothing from a broken one" {
     assert bell_across(bells, .Some("B"), false, .Top) is .None && bell_across(bells, .Some("A"), true, .Bottom) is .None && bell_across(bells, .None, false, .Top) is .None
     assert (read_bells(whole.replace("\"width\":20", "\"width\":-20")) ?? []).len() == 0
     assert read_bells("{\"type\":\"ok\"}") is .None && read_bells("") is .None
-    verify.property(seed: 5, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
         let b = std.bytes.of_str(whole)
         for _ in 0..1 + t.pick(4) { b[t.pick(b.len())] = t.pick(256).to_u8() }
         if t.pick(3) == 0 { b.truncate(t.pick(b.len())) }
@@ -246,7 +240,7 @@ test "the bells in the bar's layout, and nothing from a broken one" {
             let _ = bell_across([s.clone()], s.output, true, .Top)
         }
         true
-    }
+    }) == ""
 }
 
 test "the center hangs under the bell as far as the screen lets it" {

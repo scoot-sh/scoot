@@ -164,7 +164,8 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
         // A font of its own is put together, of what is wanted.
         let size = 12 + MOST_TABLES * 16
         for i in 0..all.len() / 16 { if is_wanted(std.bytes.load_u32_be(all, i * 16).to_u64(), stays) { size += std.bytes.load_u32_be(all, i * 16 + 12).to_u64() } }
-        let data = Vec.with_capacity<u8>(std.num.min(size, s.len + 4096))
+        // Were there no room for letters, the first would have it all copied.
+        let data = Vec.with_capacity<u8>(std.num.min(size, s.len + 4096) + if stays { LETTERS } else { 0 })
         data.push_bytes(head.view_of())
         for _ in 0..MOST_TABLES * 16 { data.push_byte(0) }
         let (glyf, cff, n) = (Table { at: 0, len: 0 }, Table { at: 0, len: 0 }, 0u64)
@@ -213,6 +214,8 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc } fails { Unusable } {
 priv const GLYF: u64 = 0x676c7966
 priv const CFF: u64 = 0x43464620
 priv const MOST_TABLES: u64 = 14
+/// Room for the outlines of a few hundred letters; it is no memory until it is written.
+priv const LETTERS: u64 = 32_768
 
 /// Whether table `tag` is held in memory; the outlines are if the file may change.
 priv fn is_wanted(tag: u64, stays: bool) -> bool { WANTED.any({ w => w == tag }) || !stays && (tag == GLYF || tag == CFF) }

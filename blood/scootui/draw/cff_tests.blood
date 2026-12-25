@@ -39,14 +39,14 @@ test "a damaged font draws something or nothing" {
         let whole = scootui.draw.font.File.parse(good.view_of().to_vec())?
         let (from, to) = (whole.glyf.at, whole.glyf.at + whole.glyf.len)
         let pen = scootui.draw.outline.Pen.new()
-        verify.property(seed: 19, trials: 250) { mut t =>
+        assert prove.flaw(verify.check(seed: 19, trials: 250) { mut t =>
             let b = good.view_of().to_vec()
             // Near the start, where all is told, or anywhere.
             for _ in 0..t.pick(20) + 1 { b[from + t.pick(if t.pick(2) == 0 { 3000 } else { to - from })] = t.pick(256).to_u8() }
             let f = scootui.draw.font.File.parse(move b) catch { scootui.draw.font.Unusable { .. } => return true }
             for id in 0..200u64 { let _ = pen.read(f, id * 5, [], 0.02, 0.02) }
             true
-        }
+        }) == ""
     }
 }
 

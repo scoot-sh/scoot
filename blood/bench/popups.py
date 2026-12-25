@@ -11,6 +11,9 @@ from popup_odd_scenes import ODD
 from popup_scenes import SCENES as USUAL
 
 SCENES = USUAL | ODD
+if "WEAR" in os.environ:
+    from popup_look_scene import LOOKS_SCENES
+    SCENES |= LOOKS_SCENES
 
 DIR, RUST, BLOOD, SCOOT = sys.argv[1:5]
 ONLY = sys.argv[5:]

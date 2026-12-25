@@ -108,7 +108,7 @@ test "an image is taken only if its pixels are all there" {
 }
 
 test "damage is refused or read as something within bounds" {
-    verify.property(seed: 9, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 20_000) { mut t =>
         let d = if t.pick(2) == 0 { full() } else {
             let h = begun("a", "i", "s", "b", ["k", "l"])
             h.image("image_data", 3, 2, Vec.zeroed_u8(24))
@@ -120,5 +120,5 @@ test "damage is refused or read as something within bounds" {
         }
         let .Some(a) = read_notify(d) else { return true }
         a.note.app.len() <= MAX_APP && a.note.body.len() <= MAX_BODY && a.actions.len() <= MAX_ACTIONS
-    }
+    }) == ""
 }

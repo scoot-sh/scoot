@@ -63,7 +63,7 @@ test "a disk that fails at every step in turn says so and keeps a look" {
 priv fn some(mut t: std.Tape, of: [str]) -> Option<str> { if t.pick(3) == 0 { .None } else { .Some(of[t.pick(of.len())].clone()) } }
 
 test "a record is read back as it was written" {
-    verify.property(seed: 3, trials: 800) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 800) { mut t =>
         let words: [str; 6] = ["linen", "a-b", "9", "x y", "'prefer-dark'", "caf\u{e9} \u{1f600}"]
         let r = Record { name: words[t.pick(3)].clone(), rendered: "/c/${words[t.pick(6)]}", generation: t.pick(1 << 40) }
         r.by = some(mut t, words)
@@ -76,7 +76,7 @@ test "a record is read back as it was written" {
             r.adopted.at[i] = some(mut t, words)
         }
         try { read_record_text(std.bytes.of_str(r.json()))? == r } catch { Bad { .. } => false }
-    }
+    }) == ""
 }
 
 test "only a plain name is written, and a pipe is not waited for" {

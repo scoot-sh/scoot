@@ -41,7 +41,7 @@ priv fn plain_stamp(mut l: Layer, coverage: [u8], width: i64, x: i64, y: i64, in
 }
 
 test "soft edges, light and letters are what their pixels are one by one" {
-    verify.property(seed: 11, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 1500) { mut t =>
         let (wide, high) = (1 + t.pick(150).to_i64(), 1 + t.pick(50).to_i64())
         let (a, b) = (blank(wide, high), blank(wide, high))
         // On nothing, on one color, and on pixels that let some through.
@@ -70,7 +70,7 @@ test "soft edges, light and letters are what their pixels are one by one" {
         }
         assert a.pixels == b.pixels
         true
-    }
+    }) == ""
 }
 
 // Every strength of every strength, over every channel: the four lanes and the single one.
@@ -84,7 +84,7 @@ test "a strength of a strength is to the nearest whole step" {
 }
 
 test "a rim under what hides its middle is as good as all of it" {
-    verify.property(seed: 3, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 600) { mut t =>
         let (a, b) = (blank(60, 40), blank(60, 40))
         for k in 0..a.pixels.len() / 4 { a.pixels.put_u32_le(k * 4, 0xff00_0000 | t.pick(1 << 24).to_u32()) }
         b.pixels = a.pixels.clone()
@@ -98,5 +98,5 @@ test "a rim under what hides its middle is as good as all of it" {
         b.fill(inner, over)
         assert a.pixels == b.pixels
         true
-    }
+    }) == ""
 }

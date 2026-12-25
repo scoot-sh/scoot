@@ -2,5 +2,5 @@
 /// bytes from an X server in, requests for it and news for the compositor out.
 Package {
     name: "scoot_xwm"
-    test_deps: [Dep { name: "verify", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }

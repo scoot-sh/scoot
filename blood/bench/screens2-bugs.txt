@@ -208,7 +208,7 @@ if g.skins[k].news && p.plan.news.touches(part) { g.skins[k].have = scoot.world.
 
 >>>>
 <<<< glass.blood
-box.covers(have) || box.area() > have.area()
+new.covers(have) || new.area() > have.area()
 ====
 true
 >>>>

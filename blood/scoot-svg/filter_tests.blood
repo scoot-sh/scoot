@@ -1,0 +1,87 @@
+namespace scootsvg
+
+priv const BOX: str = "<rect x='3' y='3' width='4' height='4' fill='red' filter='url(#f)'/>"
+
+priv fn through(steps: str, more: str) -> Shot { shot("<filter id='f' x='-1' y='-1' width='3' height='3' color-interpolation-filters='sRGB' ${more}>${steps}</filter>${BOX}", 40) }
+
+test "a filter that is empty or not there leaves nothing" {
+    assert through("", "").covered() == 0.0
+    assert shot("<rect width='9' height='9' filter='url(#no)'/>", 10).covered() == 0.0
+    assert shot("<rect width='9' height='9' filter='none'/>", 10).covered() == 81.0
+}
+
+test "a blur keeps the amount and spreads it evenly" {
+    for (by, reach) in [("0.2", 16u64), ("1", 20u64)] {
+        let s = through("<feGaussianBlur stdDeviation='${by}'/>", "")
+        assert about(s.covered(), 256.0, 4.0)
+        assert s.alpha(20, 20) > s.alpha(13, 20) && s.alpha(13, 20) > s.alpha(10, 20) && s.alpha(11, 20) > 0
+        for i in 0..reach { assert std.num.max(s.alpha(i, 20), s.alpha(39 - i, 20)) - std.num.min(s.alpha(i, 20), s.alpha(39 - i, 20)) <= 3 }
+    }
+    let one = through("<feGaussianBlur stdDeviation='1 0'/>", "")
+    assert one.alpha(20, 11) == 0 && one.alpha(10, 20) > 0
+    assert through("<feGaussianBlur stdDeviation='0'/>", "").px == shot(BOX.replace("filter=", "data="), 40).px
+}
+
+test "a shadow is moved, blurred and lies below" {
+    let s = through("<feOffset dx='2' dy='1' in='SourceAlpha' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge>", "")
+    assert s.at(14, 14) == RED && s.at(26, 26) == RED && s.at(30, 20) == BLACK && s.at(14, 29) == 0 && s.at(30, 13) == 0
+    // The shape itself, though another step came before.
+    let late = through("<feFlood flood-color='blue'/><feOffset in='SourceAlpha'/>", "")
+    assert late.at(20, 20) == BLACK && late.at(5, 5) == 0
+    let own = through("<feDropShadow dx='2' dy='1' stdDeviation='0' flood-color='blue' flood-opacity='.5'/>", "")
+    assert own.at(20, 20) == RED && own.at(30, 20) == 0x80000080
+}
+
+test "colors are mixed by a matrix" {
+    assert through("<feColorMatrix values='0 0 0 0 0  0 0 0 0 0  1 0 0 0 0  0 0 0 1 0'/>", "").at(20, 20) == BLUE
+    assert through("<feColorMatrix type='saturate' values='0'/>", "").at(20, 20) == 0xff363636
+    assert through("<feColorMatrix type='luminanceToAlpha'/>", "").at(20, 20) == 0x36000000
+    assert through("<feColorMatrix type='hueRotate' values='360'/>", "").at(20, 20) == RED
+    assert through("<feColorMatrix values='1 2 3'/>", "").at(20, 20) == RED
+    // As icons are recolored: white wherever something is.
+    assert through("<feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0'/>", "").at(20, 20) == 0xffffffff
+}
+
+test "two pictures become one in each way" {
+    let flood = "<feFlood flood-color='blue' result='b'/><feOffset in='SourceGraphic' dx='2' result='a'/>"
+    for (how, inside, outside, left) in [("over", RED, BLUE, BLUE), ("in", RED, 0, 0), ("out", 0, 0, 0), ("atop", RED, BLUE, BLUE), ("xor", 0, BLUE, BLUE)] {
+        let s = through("${flood}<feComposite in='a' in2='b' operator='${how}'/>", "")
+        assert s.at(30, 20) == inside && s.at(4, 20) == outside && s.at(14, 20) == left
+    }
+    let sum = through("${flood}<feComposite in='a' in2='b' operator='arithmetic' k2='.5' k3='.5'/>", "")
+    assert sum.at(30, 20) == 0xff800080 && sum.at(4, 20) == 0x80000080
+    for (mode, want) in [("normal", 0xffff0000u32), ("multiply", 0xff000000u32), ("screen", 0xffff00ffu32), ("darken", 0xff000000u32), ("lighten", 0xffff00ffu32)] { assert through("${flood}<feBlend in='a' in2='b' mode='${mode}'/>", "").at(30, 20) == want }
+}
+
+test "a filter ends at its edges" {
+    let s = shot("<filter id='f' x='0' y='0' width='.5' height='1'><feFlood flood-color='blue'/></filter>${BOX}", 40)
+    assert s.covered() == 128.0 && s.at(13, 20) == BLUE && s.at(21, 20) == 0
+    let user = shot("<filter id='f' filterUnits='userSpaceOnUse' x='0' y='0' width='10' height='1'><feFlood flood-color='blue'/></filter>${BOX}", 40)
+    assert user.covered() == 160.0
+}
+
+test "a pixel that a filter covers in part is not lost" {
+    let bar = "<filter id='f' x='0' y='0' width='1' height='1'><feOffset/></filter><rect x='3.3' y='1' width='2.4' height='8'"
+    assert shot("${bar} filter='url(#f)'/>", 10).px == shot("${bar}/>", 10).px
+    // Beyond the picture there is nothing to filter.
+    let out = "<filter id='f' filterUnits='userSpaceOnUse' x='20' y='0' width='5' height='5'><feFlood/></filter><rect width='5' height='5' filter='url(#f)'/>"
+    assert shot(out, 10).covered() == 0.0
+}
+
+test "many small filters are little work in a large picture" {
+    let s = "<filter id='f'><feGaussianBlur stdDeviation='.1'/></filter>"
+    for _ in 0..60 { s.push("<rect x='4' y='4' width='1' height='1' filter='url(#f)'/>") }
+    assert shot(s, 512).alpha(230, 230) == 255
+}
+
+test "light is reckoned with unless the filter says otherwise" {
+    let half = "<rect width='10' height='10' fill='#808080' filter='url(#f)'/>"
+    let steps = "<feComposite operator='arithmetic' in='SourceGraphic' in2='SourceGraphic' k2='.5' k3='0'/><feColorMatrix values='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 2 0'/>"
+    let plain = shot("<filter id='f' color-interpolation-filters='sRGB'>${steps}</filter>${half}", 4).at(2, 2) & 255
+    let light = shot("<filter id='f'>${steps}</filter>${half}", 4).at(2, 2) & 255
+    assert about(plain.to_f64(), 128.0, 2.0) && about(light.to_f64(), 128.0, 3.0)
+    assert shot("<filter id='f'><feFlood flood-color='#808080'/></filter>${half}", 4).at(2, 2) == 0xff808080
+    let twice = "<feColorMatrix values='2 0 0 0 0 0 2 0 0 0 0 0 2 0 0 0 0 0 1 0'/>"
+    assert about((shot("<filter id='f'>${twice}</filter>${half}", 4).at(2, 2) & 255).to_f64(), 176.0, 2.0)
+    assert shot("<filter id='f' color-interpolation-filters='sRGB'>${twice}</filter>${half}", 4).at(2, 2) & 255 == 255
+}

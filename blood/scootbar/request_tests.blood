@@ -45,12 +45,12 @@ const GOOD: str = "{\"protocol\":1,\"type\":\"invoke\",\"id\":\"clock\",\"action
 
 test "any damaged request is read or refused with a reason" {
     let kinds: [str; 8] = ["invoke", "set", "toast", "subscribe", "highlight-window", "reload-look", "query", "reload"]
-    verify.property(seed: 41, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 41, trials: 3000) { mut t =>
         let text = GOOD.replace("invoke", kinds[t.pick(8)])
         let d = std.text.from_utf8_lossy(scootbar.noise_tests.bent(mut t, text, "{}[]\",:0189-.eEtrufalsn \\"))
         try {
             let _ = asked(d)?
             true
         } catch { Wrong { why } => why.len() > 0 }
-    }
+    }) == ""
 }

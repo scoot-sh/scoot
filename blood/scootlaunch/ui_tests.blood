@@ -15,7 +15,7 @@ priv const KEYS: [(u32, bool); 14] = [(scootkit.keysyms.UP, false), (scootkit.ke
 /// nothing is listed twice, and Return takes it.
 test "keys lead to a choice that fits what is typed" {
     for of in [Of.Entries, Of.Lines { only: false }, Of.Lines { only: true }] {
-        verify.property(seed: 17, trials: 600) { mut t =>
+        assert prove.flaw(verify.check(seed: 17, trials: 600) { mut t =>
             let u = ui(NAMES, of)
             for _ in 0..25 {
                 let did = if t.pick(3) == 0 {
@@ -32,7 +32,7 @@ test "keys lead to a choice that fits what is typed" {
                 if u.key(scootkit.keysyms.RETURN, true, b"\r") != (if u.line.is_empty() { Did.Nothing } else { Did.TakeTyped }) { return false }
             }
             true
-        }
+        }) == ""
     }
 }
 

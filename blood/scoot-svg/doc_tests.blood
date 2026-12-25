@@ -1,0 +1,77 @@
+namespace scootsvg
+
+priv fn why(t: str) -> str {
+    let _ = Doc.read(std.bytes.of_str(t)) catch { Bad { why } => return why }
+    ""
+}
+
+priv fn must(d: Doc, n: u64, key: Key) -> Span { d.get(n, key) ?? Span {} }
+
+test "a file that is not right as XML is refused" {
+    for (t, said) in [
+        ("", "it ends too early"), ("   ", "it ends too early"), ("<svg>", "it ends too early"), ("<svg", "it ends in a tag"), ("<", "it ends in a tag"),
+        ("<svg></g></svg>", "closed by another name"), ("</svg>", "closed, but never opened"), ("<svg/>x", "text outside of the drawing"),
+        ("<svg/><svg/>", "a second drawing"), ("<svg><![CDATA[ </svg>", "something is not closed"), ("<svg><!-- </svg>", "something is not closed"),
+        ("<g/>", "not an SVG file"), ("<html/>", "not an SVG file"), ("<svg x=1/>", "a value without quotes"), ("<svg x/>", "an attribute without a value"),
+        ("<svg x='1'y='2'/>", "no space before an attribute"), ("<svg x='1/>", "a value is not closed"), ("<svg x='1' x='2'/>", "an attribute is there twice"),
+        ("<svg x='<'/>", "a tag in a value"), ("<svg id='&no;'/>", "an unknown entity"), ("<svg id='&amp'/>", "an entity is not closed"),
+        ("<svg><!DOCTYPE svg></svg>", "a declaration out of place"), ("<!DOCTYPE svg [", "it ends in its declaration"), ("<svg>< /svg>", "a name is missing"), ("x<svg/>", "text outside of the drawing"),
+    ] { assert why(t) == said }
+}
+
+test "what XML allows around the drawing is passed over" {
+    for t in ["<svg/>", "\u{feff}<svg/>", "<?xml version='1.0'?>\n<!-- a > b -->\n<!DOCTYPE svg PUBLIC \"-//W3C\" 'x>'>\n<svg></svg >\n<!-- end -->", "<svg><a:b xmlns:a='x'><a:c d='1' d='2'/></a:b>text<![CDATA[<<]]></svg>", "<s:svg><s:g/></s:svg>"] { assert why(t) == "" }
+}
+
+test "elements know what lies in them, and those of others are left out" {
+    let d = Doc.read(std.bytes.of_str("<svg><g><path/><x:y><rect/></x:y><circle/></g><rect/></svg>"))?
+    assert d.nodes.len() == 5
+    assert d.nodes[0].end == 5 && d.nodes[1].end == 4 && d.nodes[2].end == 3 && d.nodes[4].tag == .Rect
+    let p = Doc.read(std.bytes.of_str("<s:svg><s:rect/><rect/></s:svg>"))?
+    assert p.nodes.len() == 2
+}
+
+test "values are read with what their entities stand for" {
+    let d = Doc.read(std.bytes.of_str("<!DOCTYPE svg [<!ENTITY a 'red'><!ENTITY % p 'x'><!-- <!ENTITY a 'no'> -->]><svg id='&lt;&a;&gt;&amp;&#x41;' fill='&a;'/>"))?
+    assert d.of(must(d, 0, .Id)).eq(b"<red>&?")
+    assert d.of(must(d, 0, .Fill)).eq(b"red")
+    assert d.get(0, .Stroke) is .None
+}
+
+test "a link counts whatever its namespace is called, a plain one first" {
+    for t in ["<svg href='#a'/>", "<svg xlink:href='#a'/>", "<svg q:href='#a'/>", "<svg xlink:href='#b' href='#a'/>", "<svg href='#a' xlink:href='#b'/>"] {
+        let d = Doc.read(std.bytes.of_str(t))?
+        assert d.of(must(d, 0, .Href)).eq(b"#a")
+    }
+}
+
+test "an id is found by the kind of its element, the last one first" {
+    let d = Doc.read(std.bytes.of_str("<svg><linearGradient id='a'/><path id='a'/><radialGradient id='a'/><g id='b'/><mask id='ab'/><path id=''/></svg>"))?
+    assert d.find(must(d, 1, .Id), .Gradient) == .Some(3)
+    assert d.find(must(d, 1, .Id), .Drawn) == .Some(2)
+    assert d.find(must(d, 1, .Id), .Mask) is .None
+    assert d.find(must(d, 5, .Id), .Mask) == .Some(5)
+    assert d.find(must(d, 4, .Id), .Clip) is .None
+    assert d.find(Span {}, .Drawn) is .None
+}
+
+test "there is an end to size, depth, elements and entities" {
+    let deep = "<svg>"
+    for _ in 0..DEEP { deep.push("<g>") }
+    assert why(deep) == "too deep"
+    let many = "<svg>"
+    for _ in 0..MOST_NODES { many.push("<g/>") }
+    assert why(many) == "too many elements"
+    let long: Vec<u8> = Vec.filled(MOST_TEXT + 1, ' ')
+    let _ = Doc.read(long) catch { Bad { why } => { assert why == "too long"; return } }
+    assert false
+}
+
+test "entities cannot make a small file large" {
+    let t = "<!DOCTYPE svg [<!ENTITY a '"
+    for _ in 0..20000 { t.push("x") }
+    t.push("'>]><svg id='")
+    for _ in 0..200 { t.push("&a;") }
+    t.push("'/>")
+    assert why(t) == "its entities are too long"
+}

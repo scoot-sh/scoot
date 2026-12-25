@@ -167,9 +167,10 @@ impl verify.Named<Act> for Desk {
     }
 }
 
-priv fn assert_agreed(m: Desk, states: u64) needs { std.r#test.Asserts } {
-    let found = verify.spec<Desk, Scene, Act>(m).try_explore(name: "windows", max_states: .Some(400_000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+/// What walking through every state found.
+priv fn walked(m: Desk) -> str {
+    let found = prove.walk<Desk, Scene, Act>(m)
+    if found is .Violated { witness, .. } && witness is .Trace { steps, .. } {
         let path: str = ""
         let starts: Vec<Scene> = []
         m.init(mut starts)
@@ -178,13 +179,11 @@ priv fn assert_agreed(m: Desk, states: u64) needs { std.r#test.Asserts } {
             path = "${path} ${m.action_name(a)}"
             s = m.step(s, a) ?? s.clone()
         }
-        std.r#test.fail_msg("${s.t.broken} ${differs(s, 0)} ${differs(s, 1)}:${path}")
+        return "${s.t.broken} ${differs(s, 0)} ${differs(s, 1)}:${path}"
     }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == states
+    prove.counted(found)
 }
 
-test "every order of five acts on one window" { assert_agreed(Desk { windows: 1, acts: 5 }, 31_997) }
+test "every order of five acts on one window" { assert walked(Desk { windows: 1, acts: 5 }) == "31997 states" }
 
-test "every order of four acts on two windows" { assert_agreed(Desk { windows: 2, acts: 4 }, 23_138) }
+test "every order of four acts on two windows" { assert walked(Desk { windows: 2, acts: 4 }) == "23138 states" }

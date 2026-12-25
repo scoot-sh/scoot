@@ -16,7 +16,7 @@ test "an id is given again only once the compositor has let it go" {
 }
 
 test "ids are never shared, whatever the order things come and go in" {
-    verify.property(seed: 5, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 300) { mut t =>
         let l = Link.new(-1)
         let live: Vec<u32> = []
         let dead: Vec<u32> = []
@@ -35,5 +35,5 @@ test "ids are never shared, whatever the order things come and go in" {
             }
         }
         !live.any({ id => l.object(id).kind != .Other })
-    }
+    }) == ""
 }

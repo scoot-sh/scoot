@@ -67,7 +67,7 @@ priv fn put_simple(mut w: Writer, type: Vec<u8>) {
 }
 
 test "any value is stepped over by its signature, to the byte" {
-    verify.property(seed: 3, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 3000) { mut t =>
         let w = Writer.new()
         let types: Vec<u8> = []
         for _ in 0..t.uint_span(1, 5) { put_any(mut t, mut w, mut types, 0) }
@@ -79,12 +79,12 @@ test "any value is stepped over by its signature, to the byte" {
         let good = is_signature(types) && !w.bad && r.done(w.out) && !cut.done(w.out.view_range(0, w.out.len() - 1))
         w.u8(0)
         good && !r.done(w.out)
-    }
+    }) == ""
 }
 
 test "no signature, however wrong, is walked for ever or steps back" {
     let letters: [u8; 20] = b"ybnqiuxtdsogav(){}z\0"
-    verify.property(seed: 9, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 20_000) { mut t =>
         let sig: Vec<u8> = []
         for _ in 0..t.pick(40) { sig.push_byte(letters[t.pick(20)]) }
         let end = type_end(sig, 0, 0)
@@ -92,7 +92,7 @@ test "no signature, however wrong, is walked for ever or steps back" {
         let r = Reader.new()
         r.skip(d, sig)
         end <= sig.len() && is_type(sig) == (end > 0 && end == sig.len()) && (is_signature(sig) || r.bad)
-    }
+    }) == ""
 }
 
 /// Real messages, one of them spoiled now and then.
@@ -151,13 +151,13 @@ priv fn inside(c: Conn, e: Event) -> bool {
 }
 
 test "how messages are cut into reads changes nothing, spoiled or not" {
-    verify.property(seed: 11, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 1500) { mut t =>
         let d = stream(mut t, t.pick(2) == 0)
         let whole = tell(d, mut t, 0)
         let most: u64 = if t.pick(2) == 0 { 7 } else { 700 }
         let cut = tell(d, mut t, most)
         whole.0 != "outside" && whole.0 == cut.0 && whole.1 == cut.1
-    }
+    }) == ""
 }
 
 test "no bytes crash a reader of shapes" {
@@ -170,7 +170,7 @@ test "no bytes crash a reader of shapes" {
     let player = mpris.Player {}
     let objects: Vec<bluez.Object> = []
     let rows: Vec<menu.Row> = []
-    verify.property(seed: 5, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
         let d = bodies[t.pick(bodies.len())].clone()
         for _ in 0..t.pick(5) { d[t.pick(d.len())] = if t.pick(2) == 0 { t.pick(9).to_u8() } else { t.pick(256).to_u8() } }
         d.truncate(if t.pick(3) == 0 { t.pick(d.len() + 1) } else { d.len() })
@@ -185,5 +185,5 @@ test "no bytes crash a reader of shapes" {
         let _ = menu.read(menu.SIGNATURE, d, mut rows)
         let _ = menu.read_updated("ui", d)
         item_into.pixmaps.len() <= item.MAX_PIXMAPS && player.artists.len() <= mpris.MAX_ARTISTS && rows.len() <= menu.MAX_ROWS
-    }
+    }) == ""
 }

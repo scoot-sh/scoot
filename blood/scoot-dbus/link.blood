@@ -15,14 +15,20 @@ pub struct Link {
     pub why: str = ""
     priv address: Address
     priv most: u64
+    priv files: bool = false
     priv plan: Plan = Plan { watched: false }
     priv since: u64 = 0
 }
 
 /// Calls the bus at `address`. Messages of more than `most` bytes are stepped
 /// over.
-pub fn Link.open(move address: Address, most: u64) -> Link needs { sys.Sys, std.os.Libc } {
-    let l = Link { conn: Conn.new(), address, most }
+pub fn Link.open(move address: Address, most: u64) -> Link needs { sys.Sys, std.os.Libc } { opened(move address, most, false) }
+
+/// One that also takes descriptors: `conn.take_file`.
+pub fn Link.open_for_files(move address: Address, most: u64) -> Link needs { sys.Sys, std.os.Libc } { opened(move address, most, true) }
+
+priv fn opened(move address: Address, most: u64, files: bool) -> Link needs { sys.Sys, std.os.Libc } {
+    let l = Link { conn: Conn.new(), address, most, files }
     l.conn.fail("not connected")
     l.timer = sys.timer()
     l.dial()
@@ -37,6 +43,7 @@ pub fn Link.close(mut l: Link) needs { std.os.Libc } {
     l.watch = -1
     l.timer = -1
     l.conn.fail("closed")
+    sys.sweep(mut l.conn)
 }
 
 /// What to poll `socket` for.
@@ -57,6 +64,7 @@ priv fn Link.dial(mut l: Link) needs { sys.Sys, std.os.Libc } {
     if failed == 0 {
         l.conn = Conn.new()
         l.conn.allow(l.most)
+        l.conn.takes_files = l.files
         l.since = sys.now_ms()
         l.conn.now = l.since
         sys.ring(l.timer, .None)
@@ -100,6 +108,7 @@ pub fn Link.turn(mut l: Link, socket: bool, watch: bool, timer: bool) needs { sy
 pub fn Link.finish(mut l: Link) -> bool needs { sys.Sys, std.os.Libc } {
     if l.socket < 0 { return false }
     sys.flush(l.socket, mut l.conn)
+    sys.sweep(mut l.conn)
     if l.conn.stage != .Dead { return false }
     sys.close(l.socket)
     l.socket = -1

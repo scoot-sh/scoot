@@ -50,7 +50,7 @@ priv fn cuts_right(mut t: std.Tape) -> bool {
     true
 }
 
-test "cutting the corners off leaves each pixel once, as far as it is inside" { verify.property(seed: 4, trials: 300) { mut t => cuts_right(mut t) } }
+test "cutting the corners off leaves each pixel once, as far as it is inside" { assert prove.flaw(verify.check(seed: 4, trials: 300) { mut t => cuts_right(mut t) }) == "" }
 
 test "a shape too small for its corners has rounder ones, and one with none is whole" {
     let runs: Vec<Run> = []

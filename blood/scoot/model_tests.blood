@@ -577,8 +577,8 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
     fault(p.w) == "" && closed <= (p.fds - 100).to_u64()
 }
 
-test "polite clients in any order leave nothing wrong" { verify.property(seed: 1, trials: 150) { mut t => walk(mut t, .Good, 150) } }
+test "polite clients in any order leave nothing wrong" { assert prove.flaw(verify.check(seed: 1, trials: 150) { mut t => walk(mut t, .Good, 150) }) == "" }
 
-test "clients that break rules now and then leave nothing wrong" { verify.property(seed: 2, trials: 150) { mut t => walk(mut t, .Mixed, 150) } }
+test "clients that break rules now and then leave nothing wrong" { assert prove.flaw(verify.check(seed: 2, trials: 150) { mut t => walk(mut t, .Mixed, 150) }) == "" }
 
-test "clients that ask for nonsense leave nothing wrong" { verify.property(seed: 3, trials: 150) { mut t => walk(mut t, .Bad, 120) } }
+test "clients that ask for nonsense leave nothing wrong" { assert prove.flaw(verify.check(seed: 3, trials: 150) { mut t => walk(mut t, .Bad, 120) }) == "" }

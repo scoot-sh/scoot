@@ -1,5 +1,5 @@
 Package {
     name: "scoot_dbus"
-    ffi: Ffi { symbols: ["connect", "send", "recv", "poll", "timerfd_create", "timerfd_settime", "inotify_init1", "inotify_add_watch"] }
-    test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi { symbols: ["connect", "send", "recv", "recvmsg", "memmove", "poll", "timerfd_create", "timerfd_settime", "inotify_init1", "inotify_add_watch"] }
+    test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }

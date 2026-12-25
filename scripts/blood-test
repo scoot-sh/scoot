@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# blood-test [OPTION...]: every test of blood/, in groups that run side by side,
+# each with what Blood keeps in a folder of its own. The options go to
+# `blood test`, such as `--timeout 60` or `-k clock`.
+#
+# One `blood test` works through the packages one after the other. And Blood
+# 0.0.22 does not find again what it knew of a run when that is more than about
+# 93 MB, which it is for all of scoot: then it checks all of it once more, however
+# small the edit (blood/TESTS.md). So scoot is two groups.
+set -euo pipefail
+case ${1-} in -h | --help) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+cd "$(dirname "$0")/../blood"
+stores=${BLOOD_DB:-$PWD/.blood/tests}
+out=$(mktemp -d)
+pids=()
+trap 'rm -rf "$out"' EXIT
+trap 'kill ${pids[@]+"${pids[@]}"} 2>/dev/null; exit 130' INT TERM
+
+# The last group is all that no other names, so a new package is in it.
+bar="scootbar"
+apps="scootctl scootbg scootkit scoot-look scoot-svg"
+ui="scootui scootlock scoot-greet scootlaunch scootnotify"
+rest=
+for p in $(grep -o '"[^"]*"' workspace.blood | tr -d '"'); do
+    case " scoot $bar $ui $apps " in *" $p "*) ;; *) rest="$rest $p" ;; esac
+done
+first=() second=()
+while read -r f; do
+    case ${f#scoot/} in [a-m]*) first+=("$f") ;; *) second+=("$f") ;; esac
+done < <(grep -rlE '^(@.* )?test "' scoot --include='*.blood' | LC_ALL=C sort)
+
+cores=$(getconf _NPROCESSORS_ONLN)
+if command -v nproc >/dev/null; then cores=$(nproc); fi
+export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + 5) / 6))}
+names=()
+run() {
+    local name=$1
+    shift
+    names+=("$name")
+    { t=$SECONDS; r=0; BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
+    pids+=($!)
+}
+run scoot-1 "${first[@]}" "$@"
+run scoot-2 "${second[@]}" "$@"
+# shellcheck disable=SC2086 # Names of packages, which have no spaces.
+{
+    run bar $bar "$@"
+    run ui $ui "$@"
+    run apps $apps "$@"
+    run rest $rest "$@"
+}
+bad=0 i=0
+for name in "${names[@]}"; do
+    r=0
+    wait "${pids[$i]}" || r=$?
+    i=$((i + 1))
+    # 2 is "no test has that name", which is no fault while another group has one.
+    if [ $r -ne 0 ] && ! { [ $r -eq 2 ] && [ $# -gt 0 ] && grep -q 'picked=0' "$out/$name"; }; then
+        bad=1
+        cat "$out/$name"
+    fi
+    echo "$name, $(cat "$out/$name.s") s: $(grep 'picked=' "$out/$name" | tail -1)"
+done
+exit $bad

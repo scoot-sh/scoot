@@ -220,7 +220,7 @@ test "a frame is what greetd says, or nothing" {
 
 test "damaged frames do no harm" {
     let good = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"Pass\u00e9 \"x\"","n":[1,-2.5e3,true,{}]}"##
-    verify.property(seed: 4, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 4, trials: 20_000) { mut t =>
         let d: Vec<u8> = []
         d.push_str(good)
         for _ in 0..1 + t.pick(4) {
@@ -230,7 +230,7 @@ test "damaged frames do no harm" {
         }
         let _ = try read(d)
         true
-    }
+    }) == ""
 }
 
 test "space of any script goes from both ends, and none from between" {
@@ -246,10 +246,10 @@ test "words for a terminal hold nothing that cannot be seen" {
 test "an answer's memory is whole pages of its own, whatever the kernel's page is" {
     for size in [4096u64, 16_384, 65_536] {
         for at in [0u64, 16, 4096, 12_304, 16_384, 61_440, 65_535, 65_536, 1_000_016] {
-            let from = to_page(at)
-            assert (at + from) % size == 0 && PAGE % size == 0
-            // The page that the kernel is told of ends within the room.
-            assert from + PAGE <= PAGE * 2
+            let (from, all) = (scootkit.sys.to_page(at, size), whole_pages(size))
+            assert (at + from) % size == 0 && all % size == 0 && all >= MAX_ANSWER + 1 + HEADER + 51 + MAX_ANSWER * 6
+            // What the kernel is told of ends within the room.
+            assert from < size && all < 65_536 + 1
         }
     }
 }
@@ -258,6 +258,9 @@ test "the kernel protects an answer" {
     provide { scootkit.sys.Sys, Kernel } {
         let a = Answer.new()
         let (locked, undumped, unforked) = (a.locked, a.undumped, a.unforked)
+        // No more than it needs: all of it is written, and so held, from the start.
+        let page = scootkit.sys.page_size()
+        assert a.room.len() == whole_pages(page) + page && whole_pages(4096) == 12_288 && whole_pages(65_536) == 65_536
         a.close()
         assert locked && undumped && unforked
     }

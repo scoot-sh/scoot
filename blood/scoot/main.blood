@@ -14,6 +14,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         } })
     }
     if given.len() == 1 && given[0] == trial.WORD { return provide { std.Unsafe } { provide { scoot_gl.Loader, scoot_gl.Driver } { trial.run() } } }
+    if given.len() > 0 && given[0] == herald.WORD { return provide { std.Unsafe } { provide { scootkit.sys.Sys, dbus.sys.Sys } { herald.run(given.view_of()[1..]) } } }
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         return provide { looks.Programs, looks.Notes, ipc.Wire } { scootctl.halves(given) }
@@ -28,7 +29,7 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         return 2
     } }
     let failed: str = try {
-        provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, seatd.Libs, seatd.Mine, seatd.Close, drm.Kernel } { run(o)? } }
+        provide { std.Unsafe } { provide { sys.Sys, sys.Mine, keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, seatd.Libs, seatd.Mine, seatd.Close, drm.Kernel, dbus.sys.Sys } { run(o)? } }
         ""
     } catch {
         server.Refused { why } => why
@@ -168,7 +169,7 @@ fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.s
     }
 }
 
-fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader, std.sys.Random } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
+fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, scoot_gl.Loader, std.sys.Random, dbus.sys.Sys } fails { server.Refused, scootkit.control.Unusable, std.os.Errno } {
     let dir = std.os.env("XDG_RUNTIME_DIR") ?? ""
     if !dir.starts_with("/") { fail server.Refused { why: "XDG_RUNTIME_DIR is not set" } }
     let socket = if o.socket.is_empty() { scootkit.control.scoot_path() ?? "" } else { o.socket.clone() }
@@ -180,7 +181,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     if o.what == .Tty {
         let named = settings.at_start(.Card)
         if o.card.is_empty() && named == .Some("") { fail server.Refused { why: "`[tty] gpu` is set but empty; name a DRM device (e.g. `gpu = \"/dev/dri/card1\"`) or remove the key" } }
-        let t = try { tty.Tty.open(if o.card.is_empty() { named ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
+        let t = try { tty.Tty.open(if !o.card.is_empty() { .Flag(o.card.clone()) } else if named is .Some(path) { .Setting(path.clone()) } else { .Nobody }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
             tty.NoScreen { why } => fail server.Refused { why }
             _ => ?
         }
@@ -235,7 +236,18 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     }
     log.info("scoot is up wayland=${front.name} ipc=${socket} renderer=${if s.gpu is .Some(_) { "gpu" } else { "cpu" }}")
     let turn = scootkit.turn.Turn.new<server.Source>()
-    while !s.quit { if s.turn(mut turn, stop) { break } }
+    // Last, so nobody waits for the bus. Only a session on the machine's own
+    // screens has to do with its sleep, or a test.
+    let bus: Vec<logind.Logind> = []
+    if o.what == .Tty || !(std.os.env(logind.TEST) ?? "").is_empty() {
+        s.notifies = true
+        bus.push(logind.Logind.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), std.os.env("XDG_SESSION_ID") ?? "", scootkit.sys.Sys.getpid()))
+    }
+    while !s.quit {
+        for l in mut bus { l.mind(mut s) }
+        if s.turn(mut turn, stop) { break }
+    }
+    for l in mut bus { l.close() }
     std.os.unlink_quiet(front.path)
     let lost = s.lost.clone()
     s.leave_state()
