@@ -1062,6 +1062,200 @@ fn a_click_invokes_with_the_token_first() {
     kill(server);
 }
 
+/// The ids of the cards closed since the last call, with their reasons, and
+/// of the actions invoked.
+fn closed_and_invoked(client: &mut Conn, closed: &mut Vec<(u32, u32)>, invoked: &mut Vec<u32>) {
+    let (events, _) = client.pump();
+    for event in events {
+        if let Event::Signal { member, body, .. } = event {
+            let mut reader = Reader::le(&body);
+            match member.as_str() {
+                "NotificationClosed" => {
+                    let id = reader.u32().unwrap();
+                    closed.push((id, reader.u32().unwrap()));
+                }
+                "ActionInvoked" => invoked.push(reader.u32().unwrap()),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn pointer(session: &Session, request: &str) {
+    let reply = session.scoot_ipc(request);
+    assert_eq!(reply["type"], "ok", "{request}: {reply}");
+}
+
+/// A card that appears under a resting pointer was not pointed at: it
+/// expires. So does one already there when the stack grows and moves under
+/// the pointer, as a bottom-anchored stack does when the next card arrives.
+#[test]
+fn cards_appearing_under_a_resting_pointer_still_expire() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("resting", 1) else {
+        return;
+    };
+    let (x0, _) = stack_origin();
+    // Where the lowest card of a bottom-right stack is drawn (the harness's
+    // output is 1000 high), before there is any card.
+    pointer(
+        &session,
+        &format!(r#"{{"type":"pointer_move","x":{},"y":950}}"#, x0 + 180),
+    );
+    let (mut server, log) = spawn_popup(
+        &session,
+        &bus,
+        "anchor = \"bottom-right\"\nstack = \"list\"\n",
+    );
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    watch_signals(&mut client);
+    let mut send = |client: &mut Conn, summary: &str, expire: i32, token: u64| {
+        notify(
+            client,
+            &mut server,
+            &log,
+            "a",
+            0,
+            summary,
+            "Body",
+            &[],
+            &[],
+            expire,
+            token,
+        )
+    };
+    let first = send(&mut client, "First", 4000, 131);
+    std::thread::sleep(Duration::from_millis(600));
+    let second = send(&mut client, "Second", 1500, 132);
+
+    let (mut closed, mut invoked) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    while closed.len() < 2 {
+        assert!(
+            start.elapsed() < Duration::from_secs(12),
+            "a card under a resting pointer never expired: closed {closed:?} of {:?}",
+            [first, second]
+        );
+        closed_and_invoked(&mut client, &mut closed, &mut invoked);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    closed.sort();
+    assert_eq!(closed, [(first, 1), (second, 1)], "expired, both");
+    kill(server);
+}
+
+/// Moving onto a card holds it, however few events the move made.
+#[test]
+fn moving_the_pointer_onto_a_card_holds_it() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("moved-onto", 1) else {
+        return;
+    };
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    watch_signals(&mut client);
+    let (x0, y0) = stack_origin();
+    let id = notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Held",
+        "Body",
+        &[],
+        &[],
+        2000,
+        141,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    // One jump from the desktop onto the card, as `scoot msg pointer move`
+    // makes it.
+    pointer(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":{}}}"#,
+            x0 + 180,
+            y0 + 50
+        ),
+    );
+    let (mut closed, mut invoked) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(4) {
+        closed_and_invoked(&mut client, &mut closed, &mut invoked);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        closed,
+        [],
+        "card {id} expired under a pointer moved onto it"
+    );
+    kill(server);
+}
+
+/// A press with no motion before it, on a card that appeared under the
+/// pointer, is a click on that card.
+#[test]
+fn a_press_on_a_card_that_appeared_under_the_pointer_invokes_it() {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip("press-unmoved", 1) else {
+        return;
+    };
+    let (x0, y0) = stack_origin();
+    pointer(
+        &session,
+        &format!(
+            r#"{{"type":"pointer_move","x":{},"y":{}}}"#,
+            x0 + 180,
+            y0 + 50
+        ),
+    );
+    let (mut server, log) = spawn_popup(&session, &bus, "");
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    wait_serving(&mut client, &mut server, &log);
+    watch_signals(&mut client);
+    let id = notify(
+        &mut client,
+        &mut server,
+        &log,
+        "a",
+        0,
+        "Hello",
+        "World",
+        &["default", "Default"],
+        &[],
+        0,
+        151,
+    );
+    wait_shown(&mut server, &log, "the card", || {
+        session.scoot_screenshot(1).at(x0 + 180, y0) == ring()
+    });
+    // The entrance over, so the press is on a card at rest.
+    std::thread::sleep(Duration::from_millis(500));
+    for pressed in [true, false] {
+        pointer(
+            &session,
+            &format!(r#"{{"type":"pointer_button","button":"left","pressed":{pressed}}}"#),
+        );
+    }
+    let (mut closed, mut invoked) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    while invoked.is_empty() || closed.is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "the press did not reach the card: {closed:?} {invoked:?}"
+        );
+        closed_and_invoked(&mut client, &mut closed, &mut invoked);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!((invoked, closed), (vec![id], vec![(id, 2)]));
+    kill(server);
+}
+
 /// A card arriving while locked is not drawn, and its clock does not
 /// start until after unlock: no pixels over the lock, no expiry through
 /// it, then a normal show-and-expire once unlocked. A card already on

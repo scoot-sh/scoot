@@ -31,8 +31,8 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use scoot_core::{Rect, Size};
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_registry,
-    wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_keyboard, wl_output, wl_pointer, wl_region,
+    wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 use wayland_protocols::ext::idle_notify::v1::client::{
@@ -267,6 +267,11 @@ enum Step {
     /// Report every `wl_pointer.button` so far: the surface it was for, and
     /// how many motions had been received by then.
     ReportButtons,
+    /// Report how many `wl_pointer.enter` and `leave` events have arrived.
+    ReportCrossings,
+    /// [`Step::MapPopup`] on the window, with an empty input region: the
+    /// popup is drawn but never takes the pointer, as a tooltip is.
+    MapPassthroughPopup { color: [u8; 4] },
     /// Report how many `done` events each requested frame callback has seen.
     ReportFrames,
     /// Report how many `zwlr_layer_surface_v1.closed` events each layer
@@ -438,6 +443,8 @@ enum Ack {
     Idle(u32, u32),
     /// [`Step::ReportButtons`]'s answer, oldest first.
     Buttons(Vec<(Focused, usize)>),
+    /// [`Step::ReportCrossings`]'s answer: `enter`s, then `leave`s.
+    Crossings(u32, u32),
 }
 
 /// Which of the client's own surfaces a `wl_keyboard.enter` named, by the
@@ -518,6 +525,8 @@ struct TestClient {
     /// Each `wl_pointer.button`: the surface entered at the time, and
     /// `pointer_motions`' length.
     buttons: Vec<(Option<wl_surface::WlSurface>, usize)>,
+    pointer_enters: u32,
+    pointer_leaves: u32,
     /// `ext_session_lock_manager_v1`, bound only so [`Step::LockSession`]
     /// can take a lock.
     lock_manager: Option<ext_session_lock_manager_v1::ExtSessionLockManagerV1>,
@@ -688,8 +697,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for TestClient {
             } => {
                 client.pointer_focus = Some(surface);
                 client.last_pointer_enter_serial = Some(serial);
+                client.pointer_enters += 1;
             }
-            wl_pointer::Event::Leave { .. } => client.pointer_focus = None,
+            wl_pointer::Event::Leave { .. } => {
+                client.pointer_focus = None;
+                client.pointer_leaves += 1;
+            }
             wl_pointer::Event::Motion {
                 surface_x,
                 surface_y,
@@ -855,6 +868,7 @@ wayland_client::delegate_noop!(TestClient: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(TestClient: ignore wl_buffer::WlBuffer);
 wayland_client::delegate_noop!(TestClient: ignore wl_output::WlOutput);
 wayland_client::delegate_noop!(TestClient: ignore xdg_toplevel::XdgToplevel);
+wayland_client::delegate_noop!(TestClient: ignore wl_region::WlRegion);
 wayland_client::delegate_noop!(TestClient: ignore ext_idle_notifier_v1::ExtIdleNotifierV1);
 
 impl Dispatch<ext_idle_notification_v1::ExtIdleNotificationV1, ()> for TestClient {
@@ -960,6 +974,7 @@ struct PopupLayout {
     gravity: Gravity,
     adjust: ConstraintAdjustment,
     reactive: bool,
+    takes_input: bool,
 }
 
 impl PopupLayout {
@@ -973,6 +988,7 @@ impl PopupLayout {
             gravity: Gravity::None,
             adjust: ConstraintAdjustment::empty(),
             reactive: false,
+            takes_input: true,
         }
     }
 }
@@ -1048,6 +1064,11 @@ fn map_popup(
     };
     if let Some(serial) = grab {
         popup.grab(seat, serial);
+    }
+    if !layout.takes_input {
+        let region = compositor.create_region(qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
     }
     surface.commit();
     // Ten round trips is far more than the one a configure needs
@@ -1441,6 +1462,7 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                         gravity: Gravity::BottomRight,
                         adjust: ConstraintAdjustment::SlideX,
                         reactive: true,
+                        takes_input: true,
                     },
                 )?;
             }
@@ -1494,6 +1516,32 @@ fn run_client(stream: UnixStream, steps: Receiver<Step>, acks: Sender<Ack>) -> R
                         .as_ref()
                         .map(|surface| named(surface, &layers, &windows, &popup_surfaces)),
                 );
+            }
+            Step::ReportCrossings => {
+                outcome = Ack::Crossings(client.pointer_enters, client.pointer_leaves);
+            }
+            Step::MapPassthroughPopup { color } => {
+                outcome = map_popup(
+                    &mut queue,
+                    &mut client,
+                    &qh,
+                    &compositor,
+                    &shm,
+                    &wm_base,
+                    &seat,
+                    &layers,
+                    &toplevels,
+                    &mut popups,
+                    &mut popup_surfaces,
+                    &mut frames,
+                    PopupParent::Window,
+                    *color,
+                    None,
+                    PopupLayout {
+                        takes_input: false,
+                        ..PopupLayout::plain()
+                    },
+                )?;
             }
             Step::ReportButtons => {
                 outcome = Ack::Buttons(

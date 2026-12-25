@@ -35,7 +35,7 @@ wait with their clocks stopped.
   with a flick, to dismiss it; under that it springs back. See [Aim at a
   card](./cli.md#aim-at-a-card).
 - Starts each card's expiry clock when the card first appears, pauses it
-  while the pointer is on the stack or input is idle, and sends expired
+  while you have the pointer on the stack or input is idle, and sends expired
   cards to history. Low urgency goes straight to history by default;
   critical shows through do-not-disturb and never expires. See
   [Timeouts and urgency](./configure.md#timeouts-and-urgency).

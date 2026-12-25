@@ -308,6 +308,12 @@ pub struct App {
     named_output_warned: bool,
     button_serial: Option<u32>,
     token_done: Option<String>,
+    /// The pointer is on the stack: where a press lands.
+    pointer_over: bool,
+    /// The pointer has moved on the stack since it came: hovering, which
+    /// lights what is under it, pauses the clocks and fans a deck. An
+    /// `enter` alone is not that: a card that appears under a resting
+    /// pointer was not pointed at, and must still expire.
     pointer_in: bool,
     /// Whether the last `Hover` event said inside: the pointer or a touch
     /// is on the stack, which pauses every card's clock.
@@ -599,6 +605,7 @@ impl App {
             named_output_warned: false,
             button_serial: None,
             token_done: None,
+            pointer_over: false,
             pointer_in: false,
             hover_inside: false,
             press: None,
@@ -937,6 +944,7 @@ impl App {
         self.presented.clear();
         // The hover died with the surface: the daemon resumes the cards
         // (their pause was the pointer's, which is gone with the pixels).
+        self.pointer_over = false;
         self.set_pointer_in(false);
         self.hover = None;
         // No card can be hovered on a surface that is gone, so its row
@@ -966,7 +974,7 @@ impl App {
     /// not where the layout will put it: the pointer is mapped back through
     /// the card's pose first.
     fn hit(&self) -> Hover {
-        if !self.pointer_in && !self.touch_down {
+        if !self.pointer_over && !self.touch_down {
             return None;
         }
         let moving = self.motion.active();
@@ -1014,8 +1022,13 @@ impl App {
     }
 
     /// Recomputes the hover from the pointer: the hover fills redraw.
+    /// Nothing is hovered until the pointer has moved (or a finger is down).
     fn rehover(&mut self) {
-        let hit = self.hit();
+        let hit = if self.pointer_in || self.touch_down {
+            self.hit()
+        } else {
+            None
+        };
         if hit != self.hover {
             self.hover = hit;
             self.dirty = true;
@@ -1216,22 +1229,23 @@ impl App {
         if !self.touch_down {
             self.cancel_press();
         }
+        self.pointer_over = false;
         self.set_pointer_in(false);
         self.rehover();
     }
 
     /// The pointer entered the stack (or another surface): record where,
-    /// and whether it is ours.
+    /// and whether it is ours. Not hovering yet (see `pointer_in`).
     fn pointer_enter(&mut self, ours: bool, x: f64, y: f64) {
         (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
-        self.set_pointer_in(ours);
-        self.rehover();
+        self.pointer_over = ours;
     }
 
     /// The pointer moved. It drives a pointer press only: a finger's drag
     /// is not the mouse's to move.
     fn pointer_motion(&mut self, x: f64, y: f64, time: u32) {
         (self.pointer_x, self.pointer_y) = (x as i64, y as i64);
+        self.set_pointer_in(self.pointer_over);
         if !self.press.as_ref().is_some_and(|press| press.touch) {
             self.press_moved(x, time);
         }

@@ -247,6 +247,10 @@ pub struct State {
     /// and `State::refresh_pointer_focus` needs one to tell a window that
     /// moved under the pointer from one that did not.
     pub(super) pointer_under: Option<(PointerFocus, Point<f64, Logical>)>,
+    /// The surface under the pointer moved without the pointer, and its client
+    /// has not been told the new position (see
+    /// `State::refresh_pointer_focus`). Cleared by any delivered motion.
+    pub(super) pointer_position_behind: bool,
     /// A button press is between choosing its window and reaching the client,
     /// when `State::refresh_pointer_focus` must not move the pointer off it.
     pub(super) delivering_press: bool,
@@ -1522,6 +1526,7 @@ impl State {
             focus_generation: 0,
             pointer_under: None,
             pointer_stale: false,
+            pointer_position_behind: false,
             delivering_press: false,
             awaiting_map: Vec::new(),
             pending_window_commits: Vec::new(),

@@ -85,8 +85,9 @@ page](./center.md#configure-it).
 A card's expiry clock starts when the card first appears on screen, not
 when it arrives, so a card that arrived while the session was locked or
 had no outputs gets its full time once shown. Cards already on screen
-keep expiring through a lock. The pointer anywhere on the stack pauses
-every card's clock.
+keep expiring through a lock. Moving the pointer onto the stack pauses
+every card's clock until it leaves; a card that appears under a pointer that
+is not moving expires on time.
 
 - `timeout_low_ms`: low-urgency expiry for `expire_timeout = -1`, in
   milliseconds. Type: integer, at most `timeout_max_ms`. Default:
@@ -131,7 +132,7 @@ every card's clock.
   Default: `"list"`. Example: `stack = "deck"`. A list shows every
   visible card in full. A deck shows the newest card in full with up to
   two cards peeking 8 px below it; critical cards never collapse and
-  show in full above the deck. While the pointer is on the stack the
+  show in full above the deck. While you have the pointer on the stack the
   deck fans out into a list.
 - `body_lines`: body lines per card before the ellipsis. Type:
   integer, 1 to 16. Default: `5`. Example: `body_lines = 8`.
@@ -632,7 +633,9 @@ faintly across the card from its left edge. A critical card keeps the
 
 **Under the pointer** the card lifts, the meta line changes to "Go to
 foot →", and a close button (×) appears in the top-right corner. The
-pointer anywhere on the stack pauses every card's expiry.
+pointer anywhere on the stack pauses every card's expiry. This starts when
+you move the pointer: a card that appears under a pointer that is not moving
+does not lift and still expires, and a click on it works.
 
 While the pointer is on a card, a small map of its source window's
 workspace appears under the card: one cell per tiled column. The source

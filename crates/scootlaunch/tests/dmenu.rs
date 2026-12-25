@@ -452,6 +452,59 @@ fn a_click_on_a_row_prints_it() {
     panel.clean();
 }
 
+/// A panel that opens, and re-filters, under a resting pointer keeps the
+/// keyboard's row: Enter takes what was typed for, not what lies under the
+/// mouse. The panel follows the pointer for a press only.
+#[test]
+fn a_resting_pointer_takes_no_selection_and_still_clicks() {
+    let Some((session, data_home)) = dmenu_session("resting") else {
+        return;
+    };
+    // The panel is centred on the 1600 by 1000 output: find its third row
+    // once, then rest the pointer there before the next panel opens.
+    let mut first = start_dmenu(
+        session,
+        data_home.clone(),
+        b"alpha\nbeta\ngamma\n",
+        &["--dmenu"],
+        &[],
+    );
+    first.wait_shown(rgb("#f9e2af"));
+    std::thread::sleep(Duration::from_millis(300));
+    let (x0, y0, x1, _) = first.find_panel(rgb("#f9e2af"));
+    let third = ((x0 + x1) / 2, y0 + 35 + 2 * 21 + 10);
+    first.key("Escape");
+    first.wait_exit();
+
+    for (filter, picked) in [("", "alpha\n"), ("a", "alpha\n")] {
+        let session = first.session;
+        let data_home = first.data_home.clone();
+        first = {
+            let reply = session.scoot_ipc(&format!(
+                r#"{{"type":"pointer_move","x":{},"y":{}}}"#,
+                third.0, third.1
+            ));
+            assert_eq!(reply["type"], "ok", "{reply}");
+            start_dmenu(
+                session,
+                data_home,
+                b"alpha\nbeta\ngamma\n",
+                &["--dmenu"],
+                &[],
+            )
+        };
+        first.wait_shown(rgb("#f9e2af"));
+        std::thread::sleep(Duration::from_millis(300));
+        if !filter.is_empty() {
+            first.type_text(filter);
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        first.key("Return");
+        assert!(first.wait_exit().success(), "{}", first.stderr());
+        assert_eq!(first.stdout(), picked, "filter {filter:?}");
+    }
+}
+
 /// The WiFi password prompt draws masked: the same-length secrets draw
 /// identical pixels (no letterforms), and the secret never reaches the
 /// log.

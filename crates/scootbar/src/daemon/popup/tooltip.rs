@@ -51,6 +51,7 @@ use super::{Flavor, Popups, anchor_span, draw_open};
 use crate::daemon::warned::Failure;
 use crate::daemon::wayland::State;
 use crate::density::Scale;
+use crate::pointer::Target;
 use crate::popup::{Key, Step};
 use crate::print::warn;
 use crate::render;
@@ -70,7 +71,9 @@ impl State {
         if !self.popup.hover.enabled() {
             return;
         }
-        let under = self.hovered_tooltip().map(|(key, _)| key);
+        // What the pointer is over, moved there or not: a press or a scroll
+        // dismisses that module's tooltip until the pointer leaves it.
+        let under = self.tooltip_of(self.target()).map(|(key, _)| key);
         self.popup.hover.dismiss(under);
         self.popup.close_tip();
     }
@@ -94,7 +97,8 @@ impl State {
         if self.popup.hover.is_shown() && self.popup.tip.is_none() {
             self.popup.hover.gone();
         }
-        let hovered = self.hovered_tooltip();
+        // Only once the pointer has moved there (`Pointer::hover_focus`).
+        let hovered = self.tooltip_of(self.input.hover_focus().and_then(|_| self.target()));
         let blocked = self.popup.is_open();
         let step = self
             .popup
@@ -118,10 +122,10 @@ impl State {
         self.keep_tooltip(qh);
     }
 
-    /// The module under the pointer, if it shows a tooltip: its key and its
-    /// place on that output's bar.
-    fn hovered_tooltip(&self) -> Option<(Key, usize)> {
-        let target = self.target()?;
+    /// `target`'s module, if it shows a tooltip: its key and its place on
+    /// that output's bar.
+    fn tooltip_of(&self, target: Option<Target>) -> Option<(Key, usize)> {
+        let target = target?;
         let entry = self
             .outputs
             .iter()

@@ -142,6 +142,10 @@ struct Armed {
 #[derive(Debug, Default)]
 pub struct Pointer {
     focus: Option<Focus>,
+    /// The pointer has moved since it entered: it is hovering. An `enter`
+    /// alone says where a press would land, and no more: a bar that appears
+    /// under a resting pointer lights nothing and starts no tooltip.
+    moved: bool,
     armed: Option<Armed>,
     /// The buttons held now, a [`Button::bit`] each: a press arms only when
     /// none was, so a third button pressed after a cancelled chord (while
@@ -162,20 +166,29 @@ pub struct Pointer {
 }
 
 impl Pointer {
+    /// Where the pointer is: what a press or a scroll is over.
     pub fn focus(&self) -> Option<Focus> {
         self.focus
+    }
+
+    /// [`Pointer::focus`] once the pointer has moved there: what hover (the
+    /// tint and the tooltip) follows.
+    pub fn hover_focus(&self) -> Option<Focus> {
+        self.focus.filter(|_| self.moved)
     }
 
     /// The pointer entered `output`'s bar at `x`, `y`.
     pub fn enter(&mut self, output: OutputId, x: f64, y: f64) {
         self.clear();
         self.focus = Some(Focus { output, x, y });
+        self.moved = false;
     }
 
     pub fn motion(&mut self, x: f64, y: f64) {
         if let Some(focus) = self.focus.as_mut() {
             focus.x = x;
             focus.y = y;
+            self.moved = true;
         }
     }
 
@@ -184,6 +197,7 @@ impl Pointer {
     pub fn leave(&mut self) {
         self.clear();
         self.focus = None;
+        self.moved = false;
     }
 
     /// `output`'s bar went away (removed, closed, hidden): forget it.

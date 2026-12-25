@@ -507,7 +507,7 @@ pub fn run(
 fn draw(state: &mut State, qh: &wayland_client::QueueHandle<State>) {
     let globals = &state.globals;
     let content = &mut state.content;
-    let focus = state.input.focus();
+    let focus = state.input.hover_focus();
     for entry in state.outputs.iter_mut() {
         // Where the pointer is on this bar, for hover: worked out here,
         // once a turn, however many motions arrived.

@@ -961,6 +961,11 @@ appears there takes it, and so does whatever moves there when something closes
 or the layout scrolls. A held button or a locked pointer keeps it where it is
 until released. Keyboard focus is not affected, and no idle timer restarts.
 
+A pointer that is not moving sends no `wl_pointer.motion`: a surface that
+comes to it gets `enter` (and the one it leaves `leave`), and a surface that
+only moved under it is told the new position with the next button or scroll.
+A move you make into a surface sends it `enter` followed by `motion`.
+
 ## Pointer scrolling
 
 Scrolls reach clients as their source sent them: a touchpad as finger

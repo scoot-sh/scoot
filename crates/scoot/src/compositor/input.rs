@@ -202,23 +202,29 @@ impl State {
     pub fn pointer_move(&mut self, x: f64, y: f64) {
         self.announce_activity();
         self.note_pointer_activity();
-        self.pointer_move_quietly(x, y);
+        self.move_absolute(x, y, None, true);
     }
 
-    /// [`State::pointer_move`] without the activity announcement: the
-    /// compositor re-running its own hit test is not a user at the
-    /// machine, and announcing it would restart every idle timer on
-    /// each lock transition. The only caller is
-    /// [`State::refresh_pointer_focus`]; every real motion source --
-    /// libinput (`pointer_move_relative`), the host (`nested_dispatch`),
-    /// IPC injection -- goes through `pointer_move`.
+    /// [`State::pointer_move`] for a motion no user made: the compositor
+    /// re-running its own hit test, or placing its own pointer. It announces
+    /// no activity (that would restart every idle timer on each lock
+    /// transition), and a surface it enters gets `enter` alone. Every real
+    /// motion source -- libinput (`pointer_move_relative`), the host
+    /// (`nested_dispatch`), IPC injection -- goes through `pointer_move`.
     fn pointer_move_quietly(&mut self, x: f64, y: f64) {
-        self.move_absolute(x, y, None);
+        self.move_absolute(x, y, None, false);
     }
 
     /// The absolute-motion core every pointer source reaches: `pointer_move`
     /// (IPC, `--nested`, absolute tablets), `pointer_move_relative` (`--tty`
-    /// libinput) after clamping, and the two quiet re-derivations above.
+    /// libinput) after clamping, and the quiet re-derivations above.
+    ///
+    /// `user` says a person (or an agent) moved the pointer. Such a move
+    /// sends a surface it enters a `motion` after the `enter`, so that
+    /// `enter` alone means the surface came to the pointer: it appeared, or
+    /// moved, under a still one. A client can then leave its hover state --
+    /// a selection, a paused timer -- to `motion`, and a toast that appears
+    /// under a resting pointer still expires.
     ///
     /// `device` is `Some((delta, unaccel))` only on the libinput path, which
     /// is the one source that reports relative device motion rather than an
@@ -259,6 +265,7 @@ impl State {
         x: f64,
         y: f64,
         device: Option<(Point<f64, Logical>, Point<f64, Logical>)>,
+        user: bool,
     ) {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
@@ -314,15 +321,18 @@ impl State {
         match target {
             AbsoluteTarget::Free => {
                 let entered = under.as_ref().map(|(entered, _)| entered);
+                // Asked before the delivery, as `moves` is, but regardless of a grab:
+                // a popup grab still lets the pointer enter its client's surfaces.
+                let crosses = user && focus.as_ref() != entered;
                 if self.record_pointer_enter(moves, entered, serial) {
                     // Focus just landed on a new surface: engage a constraint waiting on it.
                     self.engage_pending_constraint(&pointer, &under, location);
                 }
-                self.move_pointer_to(&pointer, under, location, serial, time);
+                self.move_pointer_to(&pointer, under, location, serial, time, crosses);
             }
             AbsoluteTarget::Clamped { point, under } => {
                 self.record_pointer_enter(moves, Some(&under.0), serial);
-                self.move_pointer_to(&pointer, Some(under), point, serial, time);
+                self.move_pointer_to(&pointer, Some(under), point, serial, time, false);
             }
             AbsoluteTarget::Held => {
                 // Locked or confined: nothing moves or redraws, but the frame still releases the
@@ -411,6 +421,10 @@ impl State {
     /// Split out of [`State::move_absolute`] so the free and clamped arms
     /// share the delivery: both move the pointer, both end the frame, and
     /// only they redraw. The held arm does neither (see above).
+    ///
+    /// `crosses` is a user's move to another surface: once the pointer is on
+    /// it, the same motion is delivered again, which the surface receives as
+    /// `motion` behind its `enter`.
     fn move_pointer_to(
         &mut self,
         pointer: &PointerHandle<Self>,
@@ -418,19 +432,26 @@ impl State {
         location: Point<f64, Logical>,
         serial: Serial,
         time: InputTime,
+        crosses: bool,
     ) {
         // What `refresh_pointer_focus` compares the screen against. A clone is a
         // reference count, never a heap allocation.
         self.pointer_under.clone_from(&under);
-        pointer.motion(
-            self,
-            under,
-            &MotionEvent {
-                location,
-                serial,
-                time,
-            },
-        );
+        self.pointer_position_behind = false;
+        let event = MotionEvent {
+            location,
+            serial,
+            time,
+        };
+        if crosses && under.is_some() {
+            pointer.motion(self, under.clone(), &event);
+            // Not where a grab kept the pointer off it.
+            if pointer.current_focus().as_ref() == under.as_ref().map(|(focus, _)| focus) {
+                pointer.motion(self, under, &event);
+            }
+        } else {
+            pointer.motion(self, under, &event);
+        }
         pointer.frame(self);
         // Only `--tty` draws a visible cursor, so only it redraws on plain motion;
         // capture sessions that asked for the pointer are kept current without a render.
@@ -510,7 +531,13 @@ impl State {
         };
         let location = pointer.current_location();
         let (x, y) = self.clamp_to_output_union(location.x, location.y);
-        self.pointer_move_quietly(x, y);
+        // Unmoved is the usual case, and then it is a re-hit-test like any
+        // other: no motion for a pointer that did not move.
+        if (x, y) == (location.x, location.y) {
+            self.refresh_pointer_focus();
+        } else {
+            self.pointer_move_quietly(x, y);
+        }
     }
 
     /// Re-runs the hit test where the pointer already is, so pointer focus
@@ -527,9 +554,13 @@ impl State {
     /// outputs) and, for what only a client's own commit or destroy changes (a
     /// first buffer, an unmap, a popup, a layer or lock surface),
     /// [`State::flush_stale_pointer_focus`]. Sends nothing unless the hit test
-    /// answers something other than the last motion delivered: a video
+    /// answers another surface than the one the pointer is on: a video
     /// repainting under the pointer is not told anything. Not user activity:
-    /// no idle timer restarts and no hidden cursor returns.
+    /// no idle timer restarts and no hidden cursor returns. What it does send
+    /// is `enter` and `leave`: a surface that only moved under the pointer is
+    /// told its new position with the next button or scroll
+    /// ([`State::send_held_back_position`]), because a `motion` now would read
+    /// as the user's.
     ///
     /// A held button is left alone, as is a press on its way to a client: the
     /// implicit grab keeps the pointer on the pressed surface, and a motion
@@ -568,14 +599,33 @@ impl State {
             return;
         }
         let under = self.surface_under(location);
-        // The focus is compared as well as the last hit: a grab that ends
-        // without restoring it leaves it behind.
-        if under == self.pointer_under
-            && (grabbed
-                || pointer.current_focus().as_ref() == under.as_ref().map(|(focus, _)| focus))
+        let focus = under.as_ref().map(|(focus, _)| focus);
+        // The seat's focus is compared as well as the last hit: a grab that
+        // ends without restoring it leaves it behind.
+        if focus == self.pointer_under.as_ref().map(|(focus, _)| focus)
+            && (grabbed || pointer.current_focus().as_ref() == focus)
         {
+            self.pointer_position_behind = under != self.pointer_under;
             return;
         }
+        self.pointer_move_quietly(location.x, location.y);
+    }
+
+    /// Sends the position [`State::refresh_pointer_focus`] held back, ahead of
+    /// a button or scroll that lands where the surface is now. One flag test
+    /// when nothing moved under the pointer. Not under a held button, which
+    /// is still a press where it was made.
+    fn send_held_back_position(&mut self) {
+        if !self.pointer_position_behind {
+            return;
+        }
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        if button_holds(&pointer) {
+            return;
+        }
+        let location = pointer.current_location();
         self.pointer_move_quietly(location.x, location.y);
     }
 
@@ -624,6 +674,7 @@ impl State {
             x,
             y,
             Some((Point::from((dx, dy)), Point::from((dx_unaccel, dy_unaccel)))),
+            true,
         );
     }
 
@@ -633,6 +684,9 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
+        // Before the press picks a window: what moved under the pointer is
+        // hit where it is now.
+        self.send_held_back_position();
         if pressed {
             self.dismiss_launcher_on_outside_press();
             // Focusing what was pressed can scroll the view. The press is still
@@ -730,6 +784,7 @@ impl State {
         } else {
             frame
         };
+        self.send_held_back_position();
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };

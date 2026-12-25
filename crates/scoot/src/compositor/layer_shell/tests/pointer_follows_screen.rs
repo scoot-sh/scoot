@@ -100,12 +100,14 @@ fn a_layout_change_that_brings_another_window_under_the_pointer_enters_it() {
     assert_eq!(fixture.pointer_focus(), Some(Focused::Window(1)));
 }
 
-#[test]
-fn a_window_moved_under_the_pointer_is_told_where_the_pointer_now_is() {
+/// The window at `ON_WINDOW` after a bar with an exclusive zone has pushed
+/// it down 10, with the pointer still: nothing has been said to the client.
+/// Returns where the pointer now is in the window, and the motions so far.
+fn pushed_down_under_the_pointer() -> (Fixture, (f64, f64), usize) {
     let mut fixture = on_a_window();
     let before = fixture.window_rect();
+    let motions = fixture.pointer_motions().len();
 
-    // A bar with an exclusive zone pushes the window down 10.
     fixture.run(Step::CreateLayer(LayerSpec::bar(10)));
     fixture.run(Step::MapLayer {
         index: 0,
@@ -116,12 +118,151 @@ fn a_window_moved_under_the_pointer_is_told_where_the_pointer_now_is() {
     assert_eq!(after.y, before.y + 10, "the bar moved the window");
     assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
     assert_eq!(
-        fixture.pointer_motions().last(),
-        Some(&(
-            ON_WINDOW.0 - f64::from(after.x),
-            ON_WINDOW.1 - f64::from(after.y)
-        ))
+        fixture.pointer_motions().len(),
+        motions,
+        "a motion under a still pointer reads as the user's"
     );
+    let now = (
+        ON_WINDOW.0 - f64::from(after.x),
+        ON_WINDOW.1 - f64::from(after.y),
+    );
+    (fixture, now, motions)
+}
+
+#[test]
+fn a_window_moved_under_the_pointer_is_told_where_before_the_next_button() {
+    let (mut fixture, now, motions) = pushed_down_under_the_pointer();
+
+    press(&mut fixture, true);
+    press(&mut fixture, false);
+
+    assert_eq!(fixture.pointer_motions()[motions..], [now]);
+    let Ack::Buttons(buttons) = fixture.run(Step::ReportButtons) else {
+        panic!("the button probe should report what the client saw");
+    };
+    assert_eq!(
+        buttons,
+        [(Focused::Window(0), motions + 1); 2],
+        "the position arrives ahead of the press"
+    );
+}
+
+/// An output change re-places the pointer, which mostly leaves it where it
+/// is: no more a motion than any other re-check.
+#[test]
+fn re_placing_an_unmoved_pointer_sends_no_motion() {
+    let (mut fixture, _, motions) = pushed_down_under_the_pointer();
+
+    fixture.state.rehome_pointer();
+    fixture.settle();
+
+    assert_eq!(fixture.pointer_motions().len(), motions);
+}
+
+#[test]
+fn a_window_moved_under_the_pointer_is_told_where_before_a_scroll() {
+    let (mut fixture, now, motions) = pushed_down_under_the_pointer();
+
+    fixture.state.scroll(0.0, 15.0);
+    fixture.settle();
+    fixture.state.scroll(0.0, 15.0);
+    fixture.settle();
+
+    assert_eq!(fixture.pointer_motions()[motions..], [now]);
+}
+
+/// `enter` alone says the surface came to the pointer; a `motion` says the
+/// user moved. Clients leave hover selection and timers to the second.
+#[test]
+fn a_surface_that_comes_to_a_still_pointer_is_entered_without_a_motion() {
+    let mut fixture = resting();
+
+    fixture.run(Step::MapWindow);
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+    fixture.run(Step::MapPopup {
+        parent: PopupParent::Window,
+        color: BAR_BGRA,
+        grab: None,
+    });
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Popup(0)));
+    map_cover(&mut fixture);
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Layer(0)));
+
+    assert_eq!(fixture.pointer_motions(), []);
+}
+
+#[test]
+fn a_move_onto_a_surface_is_an_enter_and_a_motion() {
+    let mut fixture = Fixture::new();
+    fixture.run(Step::MapWindow);
+    fixture.state.pointer_move(ON_DESKTOP.0, ON_DESKTOP.1);
+    fixture.settle();
+    let motions = fixture.pointer_motions().len();
+
+    fixture.state.pointer_move(ON_WINDOW.0, ON_WINDOW.1);
+    fixture.settle();
+
+    let rect = fixture.window_rect();
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+    assert_eq!(
+        fixture.pointer_motions()[motions..],
+        [(
+            ON_WINDOW.0 - f64::from(rect.x),
+            ON_WINDOW.1 - f64::from(rect.y)
+        )]
+    );
+}
+
+/// A tooltip's shape: drawn under the pointer with an empty input region. The
+/// pointer stays where it was, so the client has no `leave` to close it on.
+#[test]
+fn a_popup_that_takes_no_input_does_not_take_the_pointer() {
+    let mut fixture = on_a_window();
+    let Ack::Crossings(enters, leaves) = fixture.run(Step::ReportCrossings) else {
+        panic!("the crossing probe should report what the client saw");
+    };
+
+    fixture.run(Step::MapPassthroughPopup { color: BAR_BGRA });
+    fixture.tick(std::time::Duration::from_millis(100));
+
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+    let Ack::Crossings(now_enters, now_leaves) = fixture.run(Step::ReportCrossings) else {
+        panic!("the crossing probe should report what the client saw");
+    };
+    assert_eq!((now_enters, now_leaves), (enters, leaves));
+}
+
+/// Nothing is sent that a client did not cause: a popup over the still
+/// pointer is one `leave` and one `enter`, and then silence until a client
+/// changes something. A client that opened on `enter` and closed on `leave`
+/// would be going round by its own requests; one that waits for `motion`
+/// gets none, so it cannot go round at all.
+#[test]
+fn a_popup_over_a_still_pointer_is_entered_once_and_left_once() {
+    let mut fixture = on_a_window();
+    let crossings = |fixture: &mut Fixture| {
+        let Ack::Crossings(enters, leaves) = fixture.run(Step::ReportCrossings) else {
+            panic!("the crossing probe should report what the client saw");
+        };
+        (enters, leaves)
+    };
+    let (enters, leaves) = crossings(&mut fixture);
+    let motions = fixture.pointer_motions().len();
+
+    fixture.run(Step::MapPopup {
+        parent: PopupParent::Window,
+        color: BAR_BGRA,
+        grab: None,
+    });
+    fixture.tick(std::time::Duration::from_millis(100));
+    assert_eq!(crossings(&mut fixture), (enters + 1, leaves + 1));
+
+    fixture.run(Step::DestroyPopup);
+    fixture.tick(std::time::Duration::from_millis(100));
+    // The popup's surface is gone, so there is no `leave` for it.
+    assert_eq!(crossings(&mut fixture).0, enters + 2);
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+    assert_eq!(fixture.pointer_motions().len(), motions);
 }
 
 #[test]

@@ -472,6 +472,44 @@ fn hover_tints_the_module_under_the_pointer_and_only_while_it_is_there() {
     assert!(!has(&rig.session.scoot_screenshot(1), rgb(ACCENT), 0..600));
 }
 
+/// A bar that appears under a resting pointer tints nothing until the pointer
+/// moves, and a press without a motion still clicks what is under it.
+#[test]
+fn a_bar_appearing_under_a_resting_pointer_is_clicked_but_not_hovered() {
+    let bindings = format!("on-click = {}\n", append("click", "clicks"));
+    let Some(mut rig) = Rig::start("resting", &bindings) else {
+        return;
+    };
+    assert!(rig.msg(&["hide"]).status.success());
+    rig.session
+        .wait_for(&mut rig.bar.0, "the bar hidden", |session| {
+            (!has(&session.scoot_screenshot(1), rgb(FG), 0..1600)).then_some(())
+        });
+    // Over bare desktop, where the clock will be.
+    rig.move_to(CLOCK);
+    assert!(rig.msg(&["show"]).status.success());
+    rig.session
+        .wait_for(&mut rig.bar.0, "the bar shown", |session| {
+            has(&session.scoot_screenshot(1), rgb(FG), 0..1600).then_some(())
+        });
+    // A "nothing happens" check: long past a frame.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !has(&rig.session.scoot_screenshot(1), rgb(ACCENT), 0..1600),
+        "tinted by a pointer that never moved"
+    );
+
+    rig.button("left", true);
+    rig.button("left", false);
+    rig.wait_lines("clicks", 1);
+
+    rig.move_to((CLOCK.0 + 1, CLOCK.1));
+    rig.session
+        .wait_for(&mut rig.bar.0, "the tint, once moved", |session| {
+            has(&session.scoot_screenshot(1), rgb(ACCENT), 0..1600).then_some(())
+        });
+}
+
 #[test]
 fn a_clock_with_no_binding_does_not_tint() {
     let Some(mut rig) = Rig::start("ptr-nobind", "") else {
