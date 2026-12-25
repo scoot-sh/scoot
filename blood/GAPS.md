@@ -1,103 +1,33 @@
-# What the Rust scoot does and Blood's does not
+# What is not there, and what could be better
 
-Read on 2026-12-24 in the code, not in the other files here. Nothing was built or run.
+**Nothing of the Rust scoot is missing by name**: every config key, command, request, event, protocol, key binding and page was looked
+for (`PARITY.md`, which also lists what is otherwise on purpose). Neither version has touch screens, plans from
+`wlr-output-management`, captures of one window, HDR, shell completions or man pages.
 
-**How it was checked.** Config keys and command lines were taken from `site/config-keys/`
-and `site/cli-help/`, which Rust tests hold to the programs. Each name was then looked for in
-Blood's source, tests left out, here and in the five worktrees beside this one. So a row says
-that the code is not there. That a thing is *not* listed says only that its name was found, not
-that it behaves the same. Rows marked **(from notes)** rest on a worktree's own notes.
+## Not there
 
-**Where** says who has it: everything the worktrees had is merged, so **nobody**.
-**Size**: S is under a day of an agent's hours, M a few days, L more.
-Rust places are under `crates/`, Blood's under `blood/`.
-
-## In short
-
-| | In worktrees | Nobody has it |
-|---|---|---|
-| Compositor | 0 | 0 |
-| Bar | 0 | 0 |
-| Launcher, notifications, lock, login, `scoot look` | 0 | 0 |
-| Packaging and checks | 0 | 1 |
-| **Together (1 row)** | **0** | **1** |
-
-What is there by name but does otherwise: `PARITY.md`. Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
-bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
-the config keys of the launcher, notifications, lock and looks, and the D-Bus names used.
-
-## The compositor (`scoot`)
-
-| # | What is missing | Rust | Blood place | Where | Size | What waits for it |
-|---|---|---|---|---|---|---|
-
-Remote control (C7) is done: `VINPUT.md`. So are night light and mode setting by atomic commits,
-gestures and GPU frames under `--nested` (`SCREENS2.md`). That the CPU draws when the GPU has two
-outputs was never so: `bench/gpu-outputs.py`.
-
-Not gaps, though older notes say so: moving windows by their own frame (`scoot/window.blood:201`),
-`--private-look`, 64 control connections and lines of 1 MiB (`scoot/desk.blood:36`). Neither
-version has touch, plans from `wlr-output-management`, or captures of one window.
-
-## The bar (`scootbar`)
-
-| # | What is missing | Rust | Blood place | Where | Size | What waits for it |
-|---|---|---|---|---|---|---|
-
-## The other programs
-
-Nothing is missing by name: looks, the gallery and the last `scoot look` commands are in `WEAR.md`.
-
-Done since, in `APPS2.md`: A5 to A9 and shapes 5, 9 and 13. A9 was wrong: `scootbg` did
-end cleanly on all three; what it did wrong was to end on one it was started to ignore.
-
-Tried with the real PAM, greetd, logind and systemd in one test machine (`PACKAGE.md`). Never tried
-with the real thing (from notes): Orca, xdg-desktop-portal, any real GPU driver. Rust's debugging variables (`SCOOTBG_DEBUG_*` and the like) are left out on purpose.
-
-## Packaging and checks
-
-Nix packages, the switch in the modules, the version and the CI job are there: `PACKAGE.md`.
-So are packages for Debian, Ubuntu, Fedora and Arch, for arm64 and x86-64: `DISTRO.md`.
-Rust itself has no shell completions and no man pages.
-
-| # | What is missing | Rust | Blood place | Size | What waits for it |
-|---|---|---|---|---|---|
-| P7 | x86-64 ran only under qemu-user (`DISTRO.md`), never on a real machine. The login test (`nix/blood-vm-test.nix`) runs by hand, and nothing builds the distributions' packages: both in no CI job | `.github/workflows/ci.yml` (`greeter_vm`), `deb.yml`, `rpm.yml`, `arch.yml` | same | S | a real x86-64 machine with KVM |
-
-## Crates
-
-| Crate | In Blood |
+| What | What waits for it |
 |---|---|
-| `scoot` | ported |
-| `scoot-core` | ported (`scoot-core`) |
-| `scoot-ipc` | ported (`scoot-ipc`) |
-| `scootctl` | ported (`scootctl`) |
-| `scoot-look` | ported (`scoot-look`) |
-| `scoot-dbus` | ported (`scoot-dbus`) |
-| `scoot-globalshortcuts-portal` | ported (`scoot-portal`) |
-| `scoot-rt` | ported as far as used: `scootkit.ease`, `scoot-zone` |
-| `scoot-xdg` | ported (`scootkit.entry`) |
-| `scootbar` | ported |
-| `scootbg` | ported |
-| `scootbg-mem` | not needed as a package |
-| `scootlaunch` | ported |
-| `scootlock` | ported |
-| `scootnotify` | ported |
-| `scootgreet` | ported |
-| `scootui` | ported |
-| `scoot-version` | ported (`label.sh`, `scootkit/version.blood`) |
+| x86-64 ran only under qemu-user (`DISTRO.md`), never on a real machine | a real x86-64 machine |
+| The login test (`nix/blood-vm-test.nix`) and the distributions' packages are in no CI job | a runner with KVM; the table in `DISTRO.md` |
+| Signing, a package repository, a release job; openSUSE | |
+| Real hardware: `HARDWARE.md` lists what to try | somebody with the machines |
+| `blood lint` in CI: the tree has many old warnings | |
 
-## Still shaped like Rust
+## Rust's crates and where they went
 
-Against the guide of Blood 0.0.22. Only 14 is left: 3, 4, 7, 11, 12, 13 and 15 are done, in
-`SHAPES.md`, which also says what of them was not worth it.
+By the same name, but: `scoot-globalshortcuts-portal` is `scoot-portal`; `scootgreet` is `scoot-greet`; `scoot-xdg` is
+`scootkit.entry`; `scoot-rt` is `scootkit.ease` and `scoot-zone`; `scoot-version` is `label.sh` and `scootkit/version.blood`;
+`scootbg-mem` is not needed.
 
-| # | Place | What | Better |
-|---|---|---|---|
-| 14 | `bench/plants` and its lists | Planted bugs are patches in text files, 1,366 lines of them in six, tried by hand with a rebuild each. `verify.breaks` is used nowhere | For the cores with a model, mutants inside the tests, with `assert_caught()`. Keep patches for the rest |
+## Shapes that could be better
 
-`fixed_gamma` (`scoot/state.blood:266`), a flag from the rim to the core, is gone in `seat`
-already, and there is one reader of looks.
+- For the cores with a model, bugs could be planted inside the tests (`verify.breaks`, `assert_caught()`) and not as patches
+  that are tried with a rebuild each (`bench/planted`).
+- `Lane` is one mutable object with a screen's buffers; frames and descriptors are plain numbers.
+- Round corners take a drawing for each run of pixels that are cut alike: some 20 for a frame with two windows.
+- A client's shared memory is always copied to the GPU. `udmabuf` could save that, but only where users may open it.
+- The bar's flags: `scootbar/README.md`.
 
 ## Order of the code
 
@@ -120,7 +50,7 @@ looked for by equal lines and by functions of one name with much the same words.
 `scoot-xwm/pick` 583, `scootbar/minimap` 561, `scootlock/lock` 503. Of tests: `scoot/world_tests` 1,024 (the
 3,757 of `scoot/protocol/ask_tests` are generated). `scoot` is one package of 23,462 lines, more than
 `scootbar` (15,141) and `scootui` (10,220): two packages were
-tried and cost more after an edit (`SHAPES.md`).
+tried and cost more after an edit (f2a481eed).
 
 **Code that exists twice**
 
