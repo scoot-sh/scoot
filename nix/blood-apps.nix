@@ -120,7 +120,7 @@ let
 
   # The members that go into a program. Bench and trial packages stay out, and
   # so do tests: a change to one of them builds nothing here.
-  members = lib.filter (m: !(lib.hasPrefix "bench/" m) && !(lib.hasPrefix "spike-" m)) (
+  members = lib.filter (m: !(lib.hasPrefix "bench/" m)) (
     lib.concatMap (m: if builtins.isList m then m else [ ]) (
       builtins.split "\"([^\"]+)\"" (builtins.readFile (root + "/workspace.blood"))
     )

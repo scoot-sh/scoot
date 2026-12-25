@@ -1,0 +1,44 @@
+/// The beat of frames that nobody's display sets the pace of.
+namespace scoot.pace
+
+test "beats are whole sixtieths of each second, and no moment is without one" {
+    let day: u64 = 86_400_000_000_000
+    for from in [0u64, day, 3_000 * day] {
+        let at = from
+        for k in 0u64..121 {
+            // As a recorder has it: one frame for every sixtieth.
+            assert at == from + k * 1_000_000_000 / 60
+            let next = next_beat(at)
+            assert beat(at) == at && beat(at + 1) == at && beat(next - 1) == at && next_beat(next - 1) == next && next > at
+            at = next
+        }
+    }
+}
+
+test "a slow frame leaves out the beats it ran over, and none is drawn twice" {
+    let p = Pace.new()
+    assert p.sent(0, false)
+    // Drawing took 40 ms: the beats at 16 and 33 ms are gone.
+    p.keep_time(0, 40_000_000)
+    assert p.due() == 50_000_000 && !p.turn(49_999_999) && p.turn(50_000_000)
+    p.keep_time(50_000_000, 51_000_000)
+    assert p.due() == 66_666_666
+    // Woken late, it is still on the beat.
+    p.keep_time(76_000_000, 77_000_000)
+    assert p.due() == 83_333_333
+}
+
+test "the first frame after a rest is followed by one a whole interval later, or close to it" {
+    let from: u64 = 2_000_000_000
+    for (off, next) in [(0u64, 1u64), (8_000_000, 1), (9_000_000, 2), (16_000_000, 2)] {
+        let p = Pace.new()
+        p.keep_time(from + off, from + off + 100_000)
+        assert p.due() == from + next * 1_000_000_000 / 60
+        // From there on each beat has its frame.
+        p.keep_time(p.due(), p.due() + 100_000)
+        assert p.due() == from + (next + 1) * 1_000_000_000 / 60
+    }
+    let slow = Pace.new()
+    slow.keep_time(from + 9_000_000, from + 60_000_000)
+    assert slow.due() == from + 66_666_666
+}

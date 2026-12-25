@@ -129,7 +129,7 @@ priv fn own_layer(a: Asked, mut bytes: Vec<u8>) -> Sheet needs { std.sys.Host } 
         .Ok(t) => {
             let name = a.name.clone()
             if name == "" {
-                let whole = try { std.path.resolve(a.from)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot resolve ${a.from}: ${kind.message()}" } }
+                let whole = try { std.path.resolve(a.from)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot resolve ${a.from}: ${told(kind)}" } }
                 name = folder_name(leaf_of(whole).to_owned())
                 if name == "" { fail .Failed { say: "error: cannot determine the look directory name" } }
             }
@@ -215,7 +215,7 @@ priv fn leaves(t: Sheet, a: Asked) -> Vec<File> needs { std.sys.Host } fails { S
 /// Every look of a folder of looks. One that cannot be read at all is left
 /// out; one that can and is wrong refuses the folder.
 priv fn catalog(folder: str, origin: Origin) -> Map<str, Source> needs { std.sys.Host } fails { Stop } {
-    let entries = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "error: cannot list ${folder}: ${kind.message()}" } }
+    let entries = try { std.sys.Fs.list(folder)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "error: cannot list ${folder}: ${told(kind)}" } }
     entries.sort_by({ x, y => std.text.cmp(x.name, y.name) })
     let out: Map<str, Source> = Map.new()
     for e in entries {
@@ -273,7 +273,7 @@ priv fn scoot_image(a: Asked, sources: Map<str, Source>, look: Look) -> str need
 
 priv fn put_file(out: str, name: str, bytes: [u8]) needs { std.sys.Host } fails { Stop } {
     let path = std.path.join(out, name)
-    let _ = try { std.sys.Fs.write(path, bytes.to_vec())? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot write ${path}: ${kind.message()}" } }
+    let _ = try { std.sys.Fs.write(path, bytes.to_vec())? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot write ${path}: ${told(kind)}" } }
 }
 
 priv fn build(a: Asked) needs { std.sys.Host } fails { Stop } {
@@ -297,7 +297,7 @@ priv fn build(a: Asked) needs { std.sys.Host } fails { Stop } {
     let ready = leaves(t, a)?
     for folder in ["", "gtk", "qt", "apps", "fcitx5"] {
         let path = std.path.join(a.out, folder)
-        let _ = try { std.sys.Fs.make_dir_all(path)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${path}: ${kind.message()}" } }
+        let _ = try { std.sys.Fs.make_dir_all(path)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${path}: ${told(kind)}" } }
     }
     for f in files { put_file(a.out, f.name, f.bytes)? }
     for l in ready { put_file(a.out, l.name, l.bytes)? }
@@ -360,7 +360,7 @@ priv fn import(a: Asked) needs { std.sys.Host } fails { Stop } {
     let name = (t.text("", "name") ?? "").to_owned()
     let folder = last_name(a.out)
     if folder != "" && folder != name { fail .Failed { say: "error: look `${name}` does not match directory `${folder}`: the name check expects them to match" } }
-    let _ = try { std.sys.Fs.make_dir_all(a.out)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${a.out}: ${kind.message()}" } }
+    let _ = try { std.sys.Fs.make_dir_all(a.out)? } catch { std.sys.IoError { kind, .. } => fail .Failed { say: "cannot create ${a.out}: ${told(kind)}" } }
     put_file(a.out, "look.toml", std.bytes.of_str(text))?
     say("imported ${a.from} -> ${std.path.join(a.out, "look.toml")}\n")
 }

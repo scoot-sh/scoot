@@ -268,6 +268,8 @@ priv struct Entry {
 pub struct Minimap {
     priv path: str
     pub fd: i32
+    /// Why there is no connection.
+    pub why: str = ""
     /// The timer to connect again; waited for only without a connection.
     pub timer: i32
     priv buf: Vec<u8> = []
@@ -300,9 +302,11 @@ pub fn Minimap.close(mut m: Minimap) needs { std.os.Libc } {
 
 priv fn Minimap.connect(mut m: Minimap) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let ask = b"{\"type\":\"subscribe\",\"events\":[\"columns\"]}\n"
-    m.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(m.path)?) } catch { std.os.Errno { .. } => -1 }
+    m.why = ""
+    m.fd = try { std.os.into_raw(std.os.unix_connect_nonblocking(m.path)?) } catch { std.os.Errno { code } => { m.why = std.os.Errno.message(std.os.Errno { code }); -1 } }
     if m.fd < 0 { return false }
     if (scootkit.sys.Sys.send(m.fd, ask, scootkit.sys.MSG_NOSIGNAL) ?? 0) == ask.len().to_i64() { return true }
+    m.why = "it did not take the request"
     std.os.close_quiet(std.os.from_raw(m.fd))
     m.fd = -1
     false

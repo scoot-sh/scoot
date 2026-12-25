@@ -3,9 +3,16 @@ namespace scoot
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
-    let given = std.os.args()
     // A reader that has had enough is no reason to die.
     std.sys.Process.ignore_sigpipe()
+    let given: Vec<str> = []
+    for a in std.os.args_bytes() {
+        // Read wrongly, the name of a file would be that of another.
+        given.push(std.text.from_utf8_slice(a.view_of()) catch { std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("scoot: an argument is not UTF-8")
+            return 2
+        } })
+    }
     // The client halves are in the same program, and a change of look runs one.
     if given.len() > 0 && (given[0] == "msg" || given[0] == "look") {
         return provide { looks.Programs, looks.Notes, ipc.Wire } { scootctl.halves(given) }
@@ -142,7 +149,7 @@ fn window(o: args.Args, dir: str, gpu: bool) -> nested.Nested needs { scootkit.s
         n.meet(gpu)?
         n
     } catch {
-        scootkit.wire.Lost { why } => fail server.Refused { why }
+        scootkit.wire.Lost { why } => fail server.Refused { why: "could not reach the host compositor during startup: ${why}" }
         nested.NoWindow { why } => fail server.Refused { why }
     }
 }
@@ -208,6 +215,7 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
         let why = s.start(o.command)
         if !why.is_empty() { log.warn("${why}") }
     }
+    log.info("scoot is up wayland=${front.name} ipc=${socket} renderer=${if s.gpu is .Some(_) { "gpu" } else { "cpu" }}")
     let turn = scootkit.turn.Turn.new<server.Source>()
     while !s.quit { if s.turn(mut turn, stop) { break } }
     std.os.unlink_quiet(front.path)
@@ -216,5 +224,5 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     s.close()
     std.os.unlink_quiet("${front.path}.lock")
     sys.close(front.lock)
-    if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "the window is gone: ${lost}" } } }
+    if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "lost the connection to the host compositor; stopping the session: ${lost}" } } }
 }

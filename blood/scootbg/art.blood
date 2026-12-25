@@ -123,6 +123,9 @@ priv fn drawn_as_told(w: [str]) -> (Lengths, str) needs { std.sys.Clock, std.sys
         Undrawn { why } => fail Undrawn { why }
     }
     let .Some(bytes) = pixels_of(size) else { return (Lengths {}, note) }
+    if place_picture(style.mode, picture.lie.turned(picture.size), size) is .Some(p) { may_scale(Size { w: p.crop.w, h: p.crop.h }, p.size)? }
+    // The pixels and what is made on the way to the small copies.
+    find_room(bytes + bytes / 2, "")?
     let out = std.Vec.zeroed_u8(bytes)
     if !draw_picture(picture, style, size, mut out.view_of_mut()) { fail corrupt("the image has no pixels") }
     let (frost, lock) = (frost_copy(out, size), lock_copy(out, size))
@@ -134,9 +137,10 @@ priv fn drawn_as_told(w: [str]) -> (Lengths, str) needs { std.sys.Clock, std.sys
     (Lengths { frost: frost.len(), lock: lock.len() }, note)
 }
 
-priv fn read_whole(path: str, fill: Color, moving: bool) -> Bitmap needs { std.os.Libc } fails { Undrawn } {
+priv fn read_whole(path: str, fill: Color, moving: bool) -> Bitmap needs { std.os.Libc, scootkit.sys.Sys } fails { Undrawn } {
     let map = map_picture(std.bytes.of_str(path))?
     defer unmap(move map)
     if moving { check_frames(map.view_of())? }
+    find_room(room_for(map.view_of()), " for its pixels")?
     read_bitmap(map.view_of(), fill)?
 }

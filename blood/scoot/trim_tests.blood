@@ -161,3 +161,16 @@ test "what is drawn part by part is each pixel once" {
         area == all.area()
     }
 }
+
+test "each window of the switcher comes with the frame it would have" {
+    let e = up()
+    scoot.ask.xdg_toplevel_set_app_id(mut e.g.out, e.top, b"firefox")
+    e.w.set_look(Look { tint: 1.0f32 })
+    assert e.go() == ""
+    let .Some(c) = e.w.tint else { std.r#test.fail_msg("no color"); return }
+    assert e.w.look.tint_for(b"firefox") == .Some(c) && e.w.look.tint_for(b"") is .None && Look {}.tint_for(b"firefox") is .None
+    let .Some(f) = e.w.layout.focused_window() else { std.r#test.fail_msg("no window"); return }
+    let .Switcher(s) = scoot.report.switcher(e.w, scoot.switcher.Cycle { windows: [f.n] }, true) else { std.r#test.fail_msg("no switcher"); return }
+    let .Some(all) = s.windows else { std.r#test.fail_msg("no windows"); return }
+    assert all[0].ring == scoot.options.hex(c) && all[0].ring != scoot.options.hex(e.w.look.own[0])
+}

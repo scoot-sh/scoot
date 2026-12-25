@@ -182,9 +182,15 @@ test "lock surfaces follow their outputs, and one that goes is not waited for" {
     assert e.go() == "" && e.w.panes.len() == 2
     let all = e.g.ids(.ExtSessionLockSurfaceV1)
     e.g.fills(mut e.w, all[0], BIG)
-    // The other has nothing to show yet.
+    // The other has nothing to show yet, however long that takes, unless its
+    // screen is off.
     e.w.shows()
-    assert e.g.hear(mut e.w) == "" && e.g.times(id, 0) == 0
+    e.w.idle.now += 60 * scoot.guard.PATIENCE_NS
+    e.w.shows()
+    assert e.g.hear(mut e.w) == "" && e.g.times(id, 0) == 0 && e.w.guard_due() is .None
+    e.w.power_output(two, false)
+    assert e.w.guard_due() is .Some(_)
+    e.w.power_output(two, true)
     e.w.resize_output(two, 300, 90)
     assert e.go() == "" && e.g.times(all[1], 0) == 1
     assert e.w.remove_output(two)

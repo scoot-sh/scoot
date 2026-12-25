@@ -15,13 +15,15 @@ priv struct Room {
     sent: Vec<u64> = []
     /// Who was told that it holds the lock, and lives.
     told: Option<Keeper> = .None
+    /// The locker has yet to draw for a screen that is on.
+    blank: bool = false
     /// A screen that never says what it shows.
     mute: bool = false
     wrong: str = ""
 }
 
 @derive(Copy, std.Show)
-priv enum Act { Ask(Keeper), Leave(Keeper), Unlock(Keeper), Draw(u64), Shown, Plug, Unplug(u64), Wait, Look, Paint }
+priv enum Act { Ask(Keeper), Leave(Keeper), Unlock(Keeper), Draw(u64), Shown, Plug, Unplug(u64), Wait, Look, Paint, Blank, Fill }
 
 @derive(Copy)
 priv struct Night { mute: bool }
@@ -34,7 +36,7 @@ impl verify.Model<Room, Act> for Night {
     fn actions(_m: Night, _s: Room, mut out: Vec<Act>) {
         for k in [A, B] { out.push(.Ask(k)); out.push(.Leave(k)); out.push(.Unlock(k)) }
         for o in [1u64, 2] { out.push(.Draw(o)); out.push(.Unplug(o)) }
-        for a in [Act.Shown, Act.Plug, Act.Wait, Act.Look, Act.Paint] { out.push(a) }
+        for a in [Act.Shown, Act.Plug, Act.Wait, Act.Look, Act.Paint, Act.Blank, Act.Fill] { out.push(a) }
     }
 
     fn step(_m: Night, from: Room, a: Act) -> Option<Room> {
@@ -55,6 +57,7 @@ impl verify.Model<Room, Act> for Night {
                 if !s.g.is_shut() { s.wrong = "asked, and still open" }
             }
             .Leave(k) => {
+                if s.g.keeper == .Some(k) { s.blank = false }
                 s.g.lose(k)
                 if s.told == .Some(k) { s.told = .None }
                 if was != s.g.state { s.wrong = "a locker that left changed the lock" }
@@ -62,7 +65,7 @@ impl verify.Model<Room, Act> for Night {
             .Unlock(k) => {
                 let may = s.told == .Some(k)
                 if s.g.open(k) != may { s.wrong = "opened for another, or not for its keeper" }
-                if may { s.told = .None; s.bare = s.outputs.clone(); s.sent.clear() }
+                if may { s.told = .None; s.blank = false; s.bare = s.outputs.clone(); s.sent.clear() }
             }
             .Draw(o) => {
                 if !s.outputs.contains(o) || !s.g.is_shut() { return .None }
@@ -83,10 +86,13 @@ impl verify.Model<Room, Act> for Night {
                 s.bare.retain { x => x != o }
                 s.sent.retain { x => x != o }
             }
+            .Blank => { if s.blank || s.g.keeper is .None { return .None }; s.blank = true }
+            .Fill => { if !s.blank { return .None }; s.blank = false }
             .Wait => { if s.now >= 4 * STEP { return .None }; s.now += STEP }
             .Look => {
-                let late = s.g.due() is .Some(at) && at <= s.now
-                if s.g.close(s.outputs, false, s.now) {
+                let late = s.g.due(s.blank) is .Some(at) && at <= s.now
+                if s.g.close(s.outputs, s.blank, s.now) {
+                    if s.blank { s.wrong = "said locked, and the locker has drawn nothing" }
                     if !(was is .Closing) { s.wrong = "locked twice" }
                     if !late && !s.bare.is_empty() { s.wrong = "said locked while the session was to be seen" }
                     for o in s.bare { if !s.sent.contains(o) { s.wrong = "said locked, and an output was never drawn" } }
@@ -120,7 +126,7 @@ test "only who locked the session opens it, and hears that it is locked when not
 
 test "a screen that says nothing does not keep the locker waiting" { assert walked(Night { mute: true }) > 500 }
 
-test "a locker that draws nothing is waited for, but not for ever" {
+test "a locker that has not drawn yet is waited for, a silent screen not for ever" {
     let g = Guard.new()
     assert g.ask(A, 5) == .Waits && g.is_shut() && !g.is_abandoned()
     g.cover(1)
@@ -128,8 +134,9 @@ test "a locker that draws nothing is waited for, but not for ever" {
     assert !g.close([1], true, 6) && !g.close([1, 2], false, 5 + PATIENCE_NS)
     g.cover(2)
     // The second is not on its screen yet.
-    assert !g.close([1, 2], false, 6)
-    assert g.close([1, 2], true, 5 + PATIENCE_NS) && !g.close([1, 2], false, 5 + PATIENCE_NS)
+    assert !g.close([1, 2], false, 6) && g.due(false) == .Some(5 + PATIENCE_NS) && g.due(true) is .None
+    assert !g.close([1, 2], true, 5 + 9 * PATIENCE_NS)
+    assert g.close([1, 2], false, 5 + PATIENCE_NS) && !g.close([1, 2], false, 5 + PATIENCE_NS)
     g.lose(B)
     assert !g.is_abandoned() && !g.open(B)
     g.lose(A)
