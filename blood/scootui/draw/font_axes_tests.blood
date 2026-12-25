@@ -1,0 +1,167 @@
+/// How a variable font's axes move widths and lines, by tables made here whose
+/// answers can be worked out by hand.
+namespace scootui.draw.font
+
+priv fn put(mut b: Vec<u8>, all: [i64]) { for v in all { b.push_byte((v >> 8 & 0xff).to_u8()); b.push_byte((v & 0xff).to_u8()) } }
+priv fn long(mut b: Vec<u8>, all: [i64]) { for v in all { put(mut b, [v >> 16, v & 0xffff]) } }
+
+/// A font of nothing yet but this.
+priv fn bare(move data: Vec<u8>) -> File {
+    let none = Table { at: 0, len: 0 }
+    File { data: move data, units: 1000.0, glyf: none, gvar: none, loca: none, long_loca: false, hmtx: none, advances: 0, glyphs: 0, hvar: none, mvar: none, avar: none, fvar: none, hhea: none, os2: none, maps: [] }
+}
+
+/// Changes along one axis. Region 0 grows to the axis' end, region 1 is highest at its
+/// middle. Set 0 has rows of a word and a byte, set 1 a row of a long word and a word.
+priv fn store() -> Vec<u8> {
+    let b: Vec<u8> = []
+    put(mut b, [1])
+    long(mut b, [16])
+    put(mut b, [2])
+    long(mut b, [32, 48])
+    put(mut b, [1, 2, 0, 16384, 16384, 0, 8192, 16384])
+    put(mut b, [2, 1, 2, 0, 1, 300])
+    b.push_byte(251)
+    put(mut b, [-300])
+    b.push_byte(7)
+    while b.len() < 48 { b.push_byte(0) }
+    put(mut b, [1, -32767, 2, 1, 0])
+    long(mut b, [100_000])
+    put(mut b, [-1000])
+    b
+}
+
+test "a change counts by the region it is of, however wide its numbers are" {
+    let f = bare(store())
+    for (outer, inner, at, want) in [(0u64, 0u64, 8192i64, 145.0f32), (0, 1, 8192, -143.0), (0, 0, 4096, 72.5), (0, 0, 16384, 300.0), (0, 0, 0, 0.0), (1, 0, 8192, 99500.0), (1, 0, 16384, -1000.0), (0, 2, 8192, 0.0), (1, 1, 8192, 0.0), (2, 0, 8192, 0.0)] {
+        assert f.delta(0, outer, inner, [at]) == want
+    }
+    // Past the last set lies what would do for one more.
+    let b = store()
+    while b.len() < 16384 { b.push_byte(0) }
+    put(mut b, [1, 1, 1, 0, 300])
+    assert bare(move b).delta(0, 3, 0, [16384]) == 0.0
+}
+
+/// A table of widths' changes with this list of which glyph has which, if any.
+priv fn widths(map: [u8]) -> File {
+    let b = [9u8, 9].to_vec()
+    let changes = store()
+    put(mut b, [1, 0])
+    long(mut b, [12, if map.len() > 0 { 12 + changes.len().to_i64() } else { 0 }])
+    b.push_bytes(changes)
+    b.push_bytes(map)
+    let len = b.len() - 2
+    let f = bare(move b)
+    f.hvar = Table { at: 2, len }
+    f
+}
+
+test "a glyph's width changes by its own row, or by the one it is given" {
+    let none = bare([])
+    assert none.advance_delta(0, [8192]) is .None && !none.has_advance_deltas()
+    let plain = widths([])
+    assert plain.has_advance_deltas()
+    for (id, want) in [(0u64, 145.0f32), (1, -143.0), (2, 0.0)] { assert plain.advance_delta(id, [8192]) == .Some(want) }
+    // Set and row in one byte, in two, and in three with a long count. The last goes on for the rest.
+    for map in [[0u8, 0, 0, 3, 1, 2, 0].to_vec(), [0u8, 0x13, 0, 3, 0, 1, 0, 16, 0, 0].to_vec(), [1u8, 0x27, 0, 0, 0, 3, 0, 0, 1, 0, 1, 0, 0, 0, 0].to_vec()] {
+        let f = widths(map)
+        for (id, want) in [(0u64, -143.0f32), (1, 99500.0), (2, 145.0), (3, 145.0), (900, 145.0)] { assert f.advance_delta(id, [8192]) == .Some(want) }
+    }
+    assert widths([0u8, 0, 0, 0]).advance_delta(0, [8192]) is .None
+}
+
+@derive(Copy)
+priv struct Told {
+    header: [i64; 2] = [800, -200]
+    typo: [i64; 2] = [700, -300]
+    windows: [i64; 2] = [900, 250]
+    version: i64 = 4
+    asks: i64 = 0
+}
+
+/// Its lines with the axis in the middle; `varied`: with changes to some of them.
+priv fn lined(t: Told, varied: bool, coords: [i64]) -> (f32, f32) {
+    let b: Vec<u8> = []
+    put(mut b, [1, 0, t.header[0], t.header[1]])
+    let os2 = Vec.zeroed_u8(0)
+    put(mut os2, [t.version])
+    while os2.len() < 62 { os2.push_byte(0) }
+    put(mut os2, [t.asks, 0, 0, t.typo[0], t.typo[1], 0, t.windows[0], t.windows[1]])
+    b.push_bytes(os2)
+    let start = b.len()
+    // Records are longer than they need to be, and the first is of something else.
+    put(mut b, [1, 0, 0, 10, 5, 62])
+    for (tag, outer, inner) in [(0x78686774i64, 0i64, 0i64), (0x68617363, 0, 0), (0x68647363, 0, 1), (0x68636c61, 0, 1), (0x68636c64, 0, 0)] { long(mut b, [tag]); put(mut b, [outer, inner, 0]) }
+    b.push_bytes(store())
+    let f = bare(move b)
+    f.hhea = Table { at: 0, len: 8 }
+    f.os2 = Table { at: 8, len: 78 }
+    if varied { f.mvar = Table { at: start, len: f.data.len() - start } }
+    let l = f.lines(coords)
+    (l.ascent, l.descent)
+}
+
+test "a line is as high as the font asks, else as its header says, else as Windows has it" {
+    assert lined(Told {}, false, []) == (800.0, -200.0)
+    assert lined(Told { asks: 128 }, false, []) == (700.0, -300.0)
+    // The question is new in the fourth version, and one bit among others.
+    assert lined(Told { asks: 128, version: 3 }, false, []) == (800.0, -200.0) && lined(Told { asks: 0x7f }, false, []) == (800.0, -200.0)
+    assert lined(Told { header: [0, 0] }, false, []) == (700.0, -300.0)
+    assert lined(Told { header: [0, 0], typo: [0, 0] }, false, []) == (900.0, -250.0)
+    assert lined(Told { header: [0, -200], typo: [0, 0] }, false, []) == (900.0, -200.0)
+}
+
+test "a line moves with the axes, but not the header's" {
+    assert lined(Told {}, true, [8192]) == (800.0, -200.0)
+    assert lined(Told { asks: 128 }, true, [8192]) == (845.0, -443.0) && lined(Told { asks: 128 }, true, []) == (700.0, -300.0)
+    // Half a unit goes toward nothing.
+    assert lined(Told { asks: 128 }, true, [4096]) == (772.0, -371.0)
+    assert lined(Told { header: [0, 0], typo: [0, 0] }, true, [8192]) == (757.0, -105.0)
+}
+
+priv const WEIGHT: i64 = 0x77676874
+priv const WIDTH: i64 = 0x77647468
+
+/// Two axes, weight from 100 by 400 to 900 and a width that only grows; `avar` corrects them.
+priv fn turned(avar: [i64], tag: i64, value: f32) -> Vec<i64> {
+    let b = [7u8, 7].to_vec()
+    put(mut b, [1, 0, 18, 2, 2, 20, 0, 0, 0])
+    for a in [[WEIGHT, 100, 400, 900], [WIDTH, 120, 100, 150]] { long(mut b, [a[0], a[1] << 16, a[2] << 16, a[3] << 16]); put(mut b, [0, 0]) }
+    let start = b.len()
+    put(mut b, avar)
+    let f = bare(move b)
+    f.fvar = Table { at: 2, len: 58 }
+    f.avar = Table { at: start, len: avar.len() * 2 }
+    assert f.axes() == 2 && f.axis(0x6f70737a) is .None
+    let coords: Vec<i64> = [1, 2]
+    if f.axis(tag.to_u64()) is .Some(axis) { f.turn(mut coords, axis, value) }
+    coords
+}
+
+test "an axis goes from its middle to either end, and no further" {
+    for (value, want) in [(400.0f32, 0i64), (900.0, 16384), (650.0, 8192), (100.0, -16384), (250.0, -8192), (1000.0, 16384), (1.0, -16384)] { assert turned([], WEIGHT, value) == [want, 2] }
+    // Its least is said to be more than its middle: then that is the least.
+    for (value, want) in [(100.0f32, 0i64), (150.0, 16384), (125.0, 8192), (90.0, 0)] { assert turned([], WIDTH, value) == [1, want] }
+}
+
+test "a font may correct how far its axes go" {
+    // The first axis bends where it is half way; the second begins and ends early.
+    let avar = [1i64, 0, 0, 2, 4, -16384, -16384, 0, 0, 8192, 4096, 16384, 16384, 2, 4096, 5000, 8192, 9000]
+    for (value, want) in [(400.0f32, 0i64), (650.0, 4096), (525.0, 2048), (775.0, 10240), (900.0, 16384), (250.0, -8192), (100.0, -16384)] { assert turned(avar, WEIGHT, value)[0] == want }
+    for (value, want) in [(100.0f32, 904i64), (112.5, 5000), (118.75, 7000), (125.0, 9000), (137.5, 13096), (150.0, 16384)] { assert turned(avar, WIDTH, value)[1] == want }
+    // One of no pairs, and a table that is of other axes.
+    assert turned([1, 0, 0, 2, 0, 0], WEIGHT, 650.0)[0] == 8192 && turned([1, 0, 0, 1, 2, 0, 0, 16384, 0], WEIGHT, 650.0)[0] == 8192
+    // Half a step goes up.
+    assert turned([1, 0, 0, 2, 2, 0, 0, 16384, 8193, 0], WEIGHT, 650.0)[0] == 4097
+}
+
+test "no font has more than 32 axes that count" {
+    let b: Vec<u8> = []
+    put(mut b, [1, 0, 16, 2, 40, 20, 0, 0])
+    for i in 0..40i64 { long(mut b, [1000 + i, 0, 0, 65536]); put(mut b, [0, 0]) }
+    let f = bare(move b)
+    assert f.axes() == 0
+    f.fvar = Table { at: 0, len: 816 }
+    assert f.axes() == 32 && f.axis(1031) is .Some(a) && a.index == 31 && a.max == 1.0 && f.axis(1032) is .None
+}

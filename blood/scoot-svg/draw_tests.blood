@@ -108,6 +108,11 @@ test "a stronger rule wins: style, id, class, name, all, attribute" {
     }
 }
 
+test "what one element says of its style is not said of the next" {
+    let s = shot("<rect width='5' height='10' style='fill:red'/><rect x='5' width='5' height='10' fill='blue' style='opacity:1'/>", 10)
+    assert s.at(2, 5) == RED && s.at(7, 5) == BLUE
+}
+
 test "properties are handed on to what lies inside, but opacity is not" {
     assert shot("<g fill='red' stroke='blue'><g><rect width='10' height='10' stroke='none'/></g></g>", 4).at(2, 2) == RED
     assert shot("<g fill='red'><rect width='10' height='10' fill='inherit'/></g>", 4).at(2, 2) == RED
@@ -160,6 +165,12 @@ test "a symbol is fitted into its place and cut there" {
     assert inner.at(7, 1) == BLACK && inner.at(5, 0) == BLACK && inner.at(7, 2) == 0 && inner.at(4, 1) == 0
 }
 
+test "only what begins with # names a thing of the file" {
+    let r = "<defs><rect id='r' width='4' height='4'/></defs>"
+    assert shot("${r}<use href=' #r '/>", 10).covered() == 16.0
+    for href in ["xr", "r", " ", ""] { assert shot("${r}<use href='${href}'/>", 10).covered() == 0.0 }
+}
+
 test "a switch draws the first it can" {
     let s = shot("<switch><foreignObject/><rect width='5' height='10' fill='red'/><rect width='10' height='10'/></switch>", 10)
     assert s.at(2, 2) == RED && s.at(7, 7) == 0
@@ -206,3 +217,38 @@ test "a file without a size takes that of its view, or of what is in it" {
         assert refusal(t, 6) == "no size"
     }
 }
+
+test "what is pressed flat is not there, nor is what a filter would add" {
+    // Between two pixels, where the filter's place is one pixel wide.
+    let flood = "<filter id='f'><feFlood flood-color='blue'/></filter><g transform='translate(4.5) scale(0 1)'><rect width='4' height='4' filter='url(#f)'/></g>"
+    assert shot(flood, 10).covered() == 0.0
+    let none = "<filter id='f' filterUnits='userSpaceOnUse' x='4.5' y='0' width='0' height='5'><feFlood flood-color='blue'/></filter><rect width='9' height='9' filter='url(#f)'/>"
+    assert shot(none, 10).covered() == 0.0
+}
+
+test "a mask without a size hides all" {
+    for size in ["width='0'", "height='-1'"] { assert shot("<mask id='m' ${size}><rect width='10' height='10' fill='white'/></mask><rect width='10' height='10' mask='url(#m)'/>", 10).covered() == 0.0 }
+}
+
+test "a switch may be last, and have nothing to draw" { assert shot("<switch><title/><foreignObject/></switch>", 4).covered() == 0.0 }
+
+test "what comes after a small thing that was measured is as fine as before" {
+    let small = "<clipPath id='c'><rect width='900' height='900'/></clipPath><g transform='scale(.001)'><rect width='900' height='900' clip-path='url(#c)' fill='none'/></g>"
+    let round = "<circle cx='5' cy='5' r='4'/>"
+    assert shot("${small}${round}", 80).px == shot(round, 80).px
+}
+
+test "a gradient is laid over the whole shape, wherever its first corner is" {
+    let g = "<linearGradient id='g' x2='0' y2='1'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient>"
+    let want = shot("${g}<path d='M0 0H10V10H0Z' fill='url(#g)'/>", 10)
+    for d in ["M0 10H10V0H0Z", "M10 10V0H0V10Z", "M10 0V10H0V0Z"] { assert shot("${g}<path d='${d}' fill='url(#g)'/>", 10).px == want.px }
+}
+
+test "a pixel that is hardly covered is not there where edges are hard" {
+    assert shot("<rect x='2.7' y='2' width='4' height='4' shape-rendering='crispEdges'/>", 10).alpha(2, 3) == 0
+    // Two edges in one place enclose nothing.
+    let hair = shot("<path d='M2 2V8H2V2ZM7 2H9V8H7Z'/>", 10)
+    assert hair.alpha(2, 5) == 0 && hair.alpha(5, 5) == 0 && hair.covered() == 12.0
+}
+
+test "what edges take is reckoned for each line and each pixel" { assert Edges.size(10, 3) == 146 && Edges.size(0, 1) == 32 }

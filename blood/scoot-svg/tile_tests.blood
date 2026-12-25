@@ -63,3 +63,14 @@ test "the last pixel of a tile runs into the first of the next" {
         assert (c >> 16 & 255) > 100 && (c & 255) > 100
     }
 }
+
+test "a tile far larger than the picture is not drawn in full" {
+    let w = Draw.make(16, 16, Budget.make(10_000_000, 10_000_000))?
+    let t = "<svg><pattern id='p' patternUnits='userSpaceOnUse' width='1000' height='20'><rect width='9' height='9'/></pattern></svg>"
+    let text: Vec<u8> = []
+    text.push_bytes(std.bytes.of_str(t))
+    let doc = Doc.read(move text, mut w.cost)?
+    let sheet = Sheet.read(doc, mut w.cost)?
+    let ink = w.tile(File { doc, sheet }, 1, 1.0, Matrix {}, Area { x: 0.0, y: 0.0, w: 16.0, h: 16.0 })?
+    assert ink is .Some(i) && (i.wide, i.tall) == (64, 20)
+}
