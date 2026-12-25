@@ -89,6 +89,8 @@ class Desk:
         if bus:
             self.bus_up()
         self.env = dict(PATH=os.environ["PATH"], HOME=self.dir, XDG_RUNTIME_DIR=self.dir, LANG="C.UTF-8", DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + self.bus, DBUS_SESSION_BUS_ADDRESS="unix:path=" + self.bus)
+        if "LOCK_CHECK_PAM" in os.environ:  # bench/lock-check as LOCKER
+            self.env["LOCK_CHECK_PAM"] = os.environ["LOCK_CHECK_PAM"]
         if sets:
             self.env["SCOOT_TEST_LOGIND"] = "1"
         self.log = open(self.dir + "/log", "w+")
