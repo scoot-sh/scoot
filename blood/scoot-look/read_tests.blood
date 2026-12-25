@@ -87,3 +87,23 @@ test "text and numbers come back from what is written as they went in" {
         } catch { toml.Error { .. } => false }
     }) == ""
 }
+
+test "a look may set a wallpaper of one output or workspace, and nothing else there" {
+    let long = "n".repeat(64)
+    for (key, want) in [("color", "color"), ("fill", "color"), ("mode", MODES), ("transition", TRANSITIONS), ("image", ""), ("position", ""), ("", "")] {
+        for place in ["output.DP-1", "workspace.1", "workspace.my work", "output.DP-1.workspace.a_b+c", "output.${long}"] {
+            let got = match app_rule("scoot", "wallpaper.${place}.${key}") { .Some(.Color) => "color", .Some(.OneOf { of }) => of, .Some(_) => "other", .None => "" }
+            assert got == want
+        }
+    }
+    for place in ["output.", "output..", "output...", "output.${long}n", "output.a/b", "output.a.b", "output..workspace.a", "workspace.a\nb", "screen.a", "output"] { assert app_rule("scoot", "wallpaper.${place}.color") is .None }
+    assert app_rule("scootbar", "wallpaper.output.DP-1.color") is .None
+}
+
+test "a license and credits are lines like the title" {
+    for (from, says) in [("license = \"MIT\"", "license = \"M=T\""), ("license = \"MIT\"", "license = \"${"a".repeat(201)}\""), ("license = \"MIT\"", "credits = [\"a\", \"b]\"]")] {
+        let fault = first_fault(PLAIN.replace(from, says))
+        assert fault.starts_with("license: ") || fault.starts_with("credits[1]: ")
+    }
+    assert aspects("0016:9,21:9") is .Err(_) && aspects("100:9,21:9") is .Ok(_)
+}

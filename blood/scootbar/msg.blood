@@ -232,3 +232,9 @@ test "the words become the protocol's line" {
     assert asked(["toast", "", "1"]) == "refused" && asked(["query", "é"]) == "refused" && asked(["query", "a23456789-123456789_123456789-123"]) == "refused"
     assert asked(["reload", "now"]) == "refused" && asked(["dance"]) == "refused" && asked([]) == "refused"
 }
+
+test "a reply that is an error says why" {
+    assert refusal("{\"type\":\"ok\"}") is .None && refusal("{\"type\":4}") is .None
+    assert refusal("{\"type\":\"error\",\"message\":\"no\"}") == Option<str>.Some("no") && refusal("{\"type\":\"error\"}") == Option<str>.Some("(no message)")
+    for bad in ["", "{", "{}", "[]"] { assert refusal(bad) == Option<str>.Some("unreadable reply") }
+}

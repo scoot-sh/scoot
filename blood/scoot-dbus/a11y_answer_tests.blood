@@ -86,7 +86,7 @@ test "a text is told by its characters, words and whole" {
     let none: Vec<u8> = []
     assert asked("2", TEXT, "GetNSelections", "", none) == .Some(.Int(1)) && asked("3", TEXT, "GetNSelections", "", none) == .Some(.Int(0))
     assert asked("2", TEXT, "GetSelection", "i", numbers([0])) == .Some(.Selection(4)) && asked("2", TEXT, "GetSelection", "i", numbers([1])) == .Some(.Selection(0))
-    for (at, c) in [(-1i32, 0i32), (0, 97), (3, 99)] { assert asked("2", TEXT, "GetCharacterAtOffset", "i", numbers([at])) == .Some(.Int(c)) }
+    for (at, c) in [(-1i32, 0i32), (0, 97), (3, 99), (4, 0)] { assert asked("2", TEXT, "GetCharacterAtOffset", "i", numbers([at])) == .Some(.Int(c)) }
     // Of a password only its dots.
     assert asked("3", TEXT, "GetCharacterAtOffset", "i", numbers([1])) == .Some(.Int(MASK_CODE.to_i32())) && asked("3", TEXT, "GetTextAtOffset", "iu", numbers([1, 1])) == .Some(.Range(0, 3))
     assert asked("2", TEXT, "GetText", "ii", numbers([1])) == .Some(.Refuse(.Args)) && asked("2", TEXT, "GetAttributes", "i", numbers([0])) == .Some(.Attributes(4))

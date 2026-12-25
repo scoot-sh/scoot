@@ -27,6 +27,18 @@ test "a file is on a read-only mount when /proc says so" {
     }
 }
 
+test "a file stays only where its mount is read-only" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // Both are root's, and writable by nobody.
+        for path in ["/proc/version", scootui.test_fonts.dejavu()] {
+            let file = std.os.into_raw(std.os.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+            defer std.os.close_quiet(std.os.from_raw(file))
+            let s = std.os.stat_bytes(std.bytes.of_str(path))?
+            assert stays(file, s) == (is_ro_by_proc(file) && is_roots(std.sys.stat_uid(s), std.sys.stat_meta(s).mode.to_u32()))
+        }
+    }
+}
+
 test "only a file of root's that nobody may write is taken to stay" {
     assert is_roots(0, 0o100444) && is_roots(0, 0o100555) && is_roots(65534, 0o100444)
     for (owner, mode) in [(1000u32, 0o100444u32), (0, 0o100644), (0, 0o100464), (0, 0o100446)] { assert !is_roots(owner, mode) }

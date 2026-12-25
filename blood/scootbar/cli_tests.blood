@@ -79,7 +79,15 @@ test "the pages name every flag, module and verb, and the JSON is JSON" {
     for m in scootbar.module.LISTED { assert page.contains(m.name()) }
     for line in page.split("\n") { assert line.len() < 100 }
     for v in scootbar.msg.VERBS { assert scootbar.help.MSG.contains("    scootbar msg ${v.usage}") && scootbar.help.MAIN.contains("msg") }
-    let doc = std.json.Doc.parse(scootbar.help.json())?
+    // Two spaces for each thing it is in, and its end under its beginning.
+    let (json, deep) = (scootbar.help.json(), 0u64)
+    for line in json.split("\n") {
+        let bare = std.text.trim(line)
+        if bare.starts_with("}") || bare.starts_with("]") { deep -= 1 }
+        assert line.len() - bare.len() == 2 * deep
+        if bare.ends_with("{") || bare.ends_with("[") { deep += 1 }
+    }
+    let doc = std.json.Doc.parse(json)?
     assert doc.root().get("daemon_flags") is .Some(flags) && flags.len() == scootbar.flags.ROWS.len()
     assert doc.root().get("modules") is .Some(modules) && modules.len() == scootbar.module.LISTED.len()
     assert doc.root().get("schema_version") is .Some(n) && n.as_u64() == Option<u64>.Some(1)

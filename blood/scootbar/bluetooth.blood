@@ -212,7 +212,7 @@ priv fn Bluetooth.answered(mut b: Bluetooth, c: dbus.Conn, e: dbus.Event) {
 }
 
 /// All of one interface of object `id`.
-priv fn Bluetooth.told(mut b: Bluetooth, id: u64, kind: dbus.bluez.Kind, o: dbus.bluez.Object, d: [u8]) {
+fn Bluetooth.told(mut b: Bluetooth, id: u64, kind: dbus.bluez.Kind, o: dbus.bluez.Object, d: [u8]) {
     if kind == .Adapter {
         let .Some(i) = b.adapters.find_index({ a => a.id == id }) else { return }
         b.power(i, o)

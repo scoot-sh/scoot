@@ -522,3 +522,14 @@ test "the same owner told twice is no news, and the old one's error is nobody's"
     d.later(100)
     assert d.b.count("GetManagedObjects") == 1 && d.m.due() is .None
 }
+
+test "a charge said again is no news" {
+    let d = with([(HCI, adapter(true)), (HEAD, charged("Head", 80))])
+    let before = d.m.rev
+    let same = dbus.bluez.Object { percentage: .Some(80) }
+    d.m.told(d.m.devices[0].id, .Battery, same, [])
+    assert d.m.rev == before
+    same.percentage = .Some(79)
+    d.m.told(d.m.devices[0].id, .Battery, same, [])
+    assert d.m.rev == before + 1 && d.m.devices[0].charge is .Some(79)
+}

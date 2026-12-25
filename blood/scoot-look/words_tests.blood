@@ -1,0 +1,77 @@
+/// What each kind of word may be, at its ends.
+namespace scoot_look
+
+priv fn long(n: u64) -> str { "a".repeat(n) }
+
+test "names, families, marks and paths of settings" {
+    for (s, ok) in [("a", true), (long(32), true), ("a-9", true), ("", false), (long(33), false), ("A", false), ("a_b", false)] { assert is_name(s) == ok }
+    for (s, ok) in [("Inter", true), ("9 a-b_c.d+e", true), (long(64), true), ("", false), (long(65), false), (" a", false), ("-a", false), ("a/b", false), ("é", false)] { assert is_family(s) == ok }
+    for (s, ok) in [("${"0aF".repeat(21)}9", true), ("a".repeat(63), false), ("a".repeat(65), false), ("g".repeat(64), false)] { assert is_sha256(s) == ok }
+    for (s, ok) in [("a.b", true), ("_a.b'-9", true), ("a.b.c.d.e.f.g.h", true), ("a.b.c.d.e.f.g.h.i", false), ("", false), ("a.", false), ("1a", false), ("a.9b", false), ("-a", false), ("a b", false), (long(64), true), (long(65), false)] { assert is_nix_path(s) == ok }
+    for (s, ok) in [("0,1", true), ("0.5,0.25", true), ("1.1,0", false), ("0,-0.1", false), ("0", false), ("0, 1", false), ("", false)] { assert is_pair(s) == ok }
+}
+
+test "an address names a public host and nothing else" {
+    for good in ["https://a.b", "https://a.b/", "https://a.b./c.png", "https://1.2.3.x/a", "https://a.b/c@d:e", "https://${long(2037)}.b/"] { assert (url_problem(good) ?? "") == "" }
+    let bad: [(str, str); 27] = [
+        ("http://a.b", "must start with"), ("https://${long(2038)}.b/", "longer than 2048"), ("https://a.b/ c", "no spaces"), ("https://a.b/é", "no spaces"), ("https://a.b/?q", "must not contain"),
+        ("https://a.b/#q", "must not contain"), ("https://a.b/%41", "must not contain"), ("https://a.b/'", "backtick"), ("https://a.b/<", "backtick"), ("https://u@a.b/", "userinfo"),
+        ("https:///x", "empty host"), ("https://a.b:80/", "port"), ("https://[::1]/", "IP literal"), ("https://localhost/", "local name"), ("https://LOCALHOST./x", "local name"),
+        ("https://a.local/", "local name"), ("https://a.b.internal./", "local name"), ("https://x.home.arpa/", "local name"), ("https://a/", "at least one dot"), ("https://a./", "at least one dot"),
+        ("https://a..b/", "empty label"), ("https://.b/", "empty label"), ("https://1.2.3.4/", "IP literal"), ("https://1.2.3.4./", "IP literal"), ("https://1.2.3.4444/", "numeric"),
+        ("https://a.0x7f/", "numeric"), ("https://1.2/", "numeric"),
+    ]
+    for (url, says) in bad {
+        let why = url_problem(url) ?? ""
+        assert (if why.contains(says) { "" } else { "${url}: ${why}" }) == ""
+    }
+}
+
+test "a glyph is a few characters that can be seen" {
+    for good in ["a", "\u{f011}", "é", long(8), "a b"] { assert glyph_problem(good) is .None }
+    for bad in ["", long(9), "a-b", "\t", "\u{200b}", "\u{200f}", "\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}", "\u{feff}", "\u{85}"] { assert glyph_problem(bad) is .Some(_) }
+}
+
+test "blanks go from both ends, those of any script" {
+    for c in ["\t", "\r", " ", "\u{85}", "\u{a0}", "\u{1680}", "\u{2000}", "\u{200a}", "\u{2028}", "\u{2029}", "\u{202f}", "\u{205f}", "\u{3000}"] {
+        assert trimmed("${c}${c}a${c}b${c}") == "a${c}b"
+    }
+    // Characters of two, three and four bytes, the least and the most of each.
+    for c in ["\u{80}", "\u{7ff}", "\u{800}", "\u{ffff}", "\u{10000}", "\u{200b}"] { assert trimmed(" ${c} ") == c && trimmed(c) == c }
+    assert trimmed("  ") == "" && trimmed("") == ""
+}
+
+test "a target writes inside the settings folder, to a file that can be seen" {
+    for good in ["a", "a/b.conf", long(64), "${"a/".repeat(255)}bb"] { assert target_path_problem(good, true) is .None }
+    let bad: [(str, str); 11] = [
+        ("", "1 to 512"), ("${"a/".repeat(256)}b", "1 to 512"), ("a\n", "control"), ("é", "ASCII"), ("/a", "relative"), ("a\\b", "`\\`"), ("a//b", "normalized"), ("a/./b", "normalized"), ("a/../b", "`..`"),
+        ("a/.b", "hidden"), (long(65), "at most 64"),
+    ]
+    for (path, says) in bad { assert target_path_problem(path, true) is .Some(why) && why.contains(says) }
+    assert target_path_problem("é", false) is .None
+    for (name, want) in [("palette.accent", Rule.Color), ("terminal.color0", .Color), ("terminal.color15", .Color), ("fonts.ui", .Family), ("fonts.mono", .Family), ("fonts.app-size", POINTS)] { assert target_rule(name) is .Some(got) && got == want }
+    for name in ["palette", "palette.nothing", "terminal.color16", "terminal.color", "fonts.display", "shape.radius", ""] { assert target_rule(name) is .None }
+}
+
+test "a rule holds at both of its ends" {
+    let half: Rule = .Real { low: 0.0, high: 1.0 }
+    for (v, ok) in [(toml.Value.Int { v: 0 }, true), (.Int { v: 1 }, true), (.Int { v: 2 }, false), (.Int { v: -1 }, false), (.Float { v: 1.0 }, true), (.Float { v: 0.0 }, true), (.Float { v: 1.01 }, false), (.Float { v: std.f64.NAN }, false), (.Str { v: "1" }, false)] { assert half.problem(v) is .None == ok }
+    let whole: Rule = .Whole { low: -2, high: 8 }
+    for (n, ok) in [(-3i64, false), (-2, true), (8, true), (9, false)] { assert whole.problem(.Int { v: n }) is .None == ok }
+    assert value_text(.Array { items: [.Int { v: 1 }, .Str { v: "a\"" }, .Bool { v: true }] }) == "[1, \"a\\\"\", true]" && value_text(.Array { items: [] }) == "[]"
+}
+
+test "a scheme's faults are told by their line" {
+    let bom = "\u{feff}{\"base00\": \"x\"}"
+    assert read_scheme(std.bytes.of_str(bom))?.get_view("base00") is .Some(.Str { value }) && value == "x"
+    let cases: [(str, str); 15] = [
+        ("a: *b", "line 2: aliases"), ("a: &b c", "line 2: anchors"), ("a: !b c", "line 2: tags"), ("a: [b]", "line 2: flow"), ("a: {b: c}", "line 2: flow"), ("a: |", "line 2: block scalars"), ("a: >-", "line 2: block scalars"),
+        ("- a", "line 2: lists"), ("\ta: b", "line 2: tabs"), ("a", "line 2: expected `key: value`"), (": b", "line 2: empty key"), ("a:b", "line 2: expected a space"), ("a: \"b", "line 2: unterminated"),
+        ("a: 'b' c", "line 2: text after"), ("a: \"b\\\"", "line 2: unterminated"),
+    ]
+    for (line, says) in cases {
+        let said = try { let _ = read_scheme(std.bytes.of_str("x: y\n${line}\n"))?; "" } catch { Bad { why, .. } => why }
+        assert if said.starts_with(says) { says } else { said } == says
+    }
+    for (value, want) in [("b # c", "b"), ("b#c", "b#c"), ("'it''s' # c", "it's"), ("\"a\\nb\"", "a\nb"), ("|b", "|b")] { assert read_scheme(std.bytes.of_str("x: ${value}"))?.get_view("x") is .Some(.Str { value: v }) && v == want }
+}
