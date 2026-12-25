@@ -1,0 +1,25 @@
+namespace scootbar.view
+
+test "a view becomes another in all it has, and each part of it counts" {
+    let full = View { text: b"text".to_vec(), tip: b"tip".to_vec(), icon: 0x61, art: 3, class: .Warn, tabular: true, hue: 40, mark: 7 }
+    let v = View { text: b"old".to_vec(), tip: b"old".to_vec() }
+    v.become(full)
+    assert v.same(full) && v.text.view_of().eq(b"text") && v.hue == 40
+    for i in 0..8u64 {
+        let w = View {}
+        w.become(full)
+        match i { 0 => w.text.clear(), 1 => w.tip.clear(), 2 => w.icon = 0, 3 => w.art = 4, 4 => w.class = .Normal, 5 => w.tabular = false, 6 => w.hue = 41, _ => w.mark = 8 }
+        assert !w.same(full)
+    }
+    v.clear()
+    assert v.same(View {})
+}
+
+test "an icon stands before the text, with a blank only if there is text" {
+    let out: Vec<u8> = []
+    for (icon, text, want) in [(0u32, "", ""), (0, "a", "a"), (0x62, "", "b"), (0x62, "a", "b a")] {
+        let v = View { text: std.bytes.of_str(text), icon }
+        v.line(mut out)
+        assert out.to_str()? == want
+    }
+}

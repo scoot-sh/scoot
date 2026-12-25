@@ -3,7 +3,7 @@
 namespace scootlaunch.panel
 
 @derive(Copy, Eq)
-priv enum Source { Wire, Repeat, Toggle, Error, Asking, Frame }
+priv enum Source { Wire, Repeat, Toggle, Error, Asking, Frame, Idle }
 
 /// How it ends.
 @derive(Copy, Eq)
@@ -101,7 +101,7 @@ priv fn run(a: scootlaunch.args.Args, lines: Vec<str>, mut claim: Option<scootla
         _ => {
             let ix = scootlaunch.files.index(places)
             for n in ix.notes { scootlaunch.start.warn(n) }
-            entries = ix.entries.clone()
+            entries = move ix.entries
             if kind is .Some(.Windows) { nothing = "No windows" } else { past = scootlaunch.start.past(places.state) }
         }
     }
@@ -178,24 +178,35 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
     let turn: scootkit.turn.Turn<Source> = scootkit.turn.Turn.new()
     // Until it has a size this is for the compositor to be slow.
     turn.wake(.Asking, std.sys.Clock.now() + PATIENCE_MS.to_u64() * 1_000_000)
+    let looks: u64 = 0
     while a.end == .Not {
         let now = std.sys.Clock.now()
+        // With the second time that it may draw, the first picture has been on screen.
+        if sh.may(id) { looks += 1 }
         a.panel.show(mut sh, id, now)?
+        let boxes = a.panel.text.trouble()
+        if boxes != "" { scootlaunch.start.warn(boxes) }
         sh.flush()?
         turn.clear()
         turn.still(.Frame)
         // A frame that was like the last brings no word of the next.
-        if a.panel.motion.moving(now) && sh.may(id) { turn.wake(.Frame, now + FRAME_NS) }
+        let moving = a.panel.motion.moving(now)
+        if moving && sh.may(id) { turn.wake(.Frame, now + FRAME_NS) }
+        // So that the first key need not wait for it, nor the panel.
+        turn.still(.Idle)
+        if looks > 1 && sh.owes_keymap() { turn.wake(.Idle, now) }
+        let idle = true
         turn.on(sh.wire.socket, scootkit.turn.IN, .Wire)
         if claim is .Some(c) { turn.on(c.listener, scootkit.turn.IN, .Toggle) }
         turn.still(.Repeat)
         if sh.wakes() is .Some(at) { turn.wake(.Repeat, at) }
         turn.wait(std.sys.Clock.now())
         while turn.next() is .Some((who, _)) {
+            idle = false
             match who {
                 .Wire => sh.read()?
                 .Toggle => if claim is .Some(c) && c.closed() { a.end = .Gone(1); return }
-                .Repeat | .Error | .Asking | .Frame => {}
+                .Repeat | .Error | .Asking | .Frame | .Idle => {}
             }
         }
         while a.end == .Not && sh.next()? is .Some(news) { a.hear(news, mut sh, id, mut turn) }
@@ -208,6 +219,7 @@ priv fn App.drive(mut a: App, mut sh: scootui.shell.Shell, id: u32, claim: Optio
                     if sh.size(id) is .None { fail No { why: "the surface never configured" } }
                     a.start("", mut turn)
                 }
+                .Idle => if idle { sh.learn_keymap() }
                 .Wire | .Toggle | .Frame => {}
             }
         }

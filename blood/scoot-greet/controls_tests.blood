@@ -190,3 +190,11 @@ test "sessions go round without their list open" {
     let _ = c.key(.Down, false, Wishes {}, 0)
     assert c.open == .Sessions && c.session == 0 && c.key(.Enter, false, Wishes {}, 0) == .Start(1) && c.at == .Sessions
 }
+
+test "keys go to the field while the keyboard is there, and a session that was picked closes the list" {
+    let c = all()
+    for key in [Key.Enter, .Space, .Up, .Down, .Text] { assert c.key(key, false, Wishes {}, 0) == .Field && c.at == .Field }
+    let _ = c.press(.Some(.Chip), 0)
+    let _ = c.key(.Down, false, Wishes {}, 0)
+    assert c.open == .Sessions && c.key(.Enter, false, Wishes {}, 0) == .Start(1) && c.open == .Nothing
+}

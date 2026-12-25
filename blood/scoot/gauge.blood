@@ -48,6 +48,6 @@ pub fn Gauge.look(mut g: Gauge, now: u64) needs { std.sys.Fs } {
     if g.most < LEAST || !g.is_stale(now) { return }
     let from = std.perf.now_ns()
     let used: Option<u64> = try { .Some(std.sys.Fs.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None }
-    let after = std.perf.now_ns()
-    g.counted(used, after, after.saturating_sub(from))
+    let took = std.perf.now_ns().saturating_sub(from)
+    g.counted(used, now + took, took)
 }

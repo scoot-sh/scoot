@@ -156,6 +156,12 @@ test "an app is known by its short name" {
     // Not reverse domain names.
     assert of(b"a.foot") != 345 && of(b"a..foot") != 345 && of(b"my app.b.foot") != 345
     assert of(b"org.gnome.Nautilus") == of(b"nautilus") && of(b"x") % 30 == 15
+    assert of(b"\tfoot\r") == 345
+}
+
+// Worked out apart from this code, too: the hash is the Rust shell's.
+test "an app without a color of its own always has the same one" {
+    for (app, hue) in [("nautilus", 75u32), ("mpv", 225), ("gimp", 75), ("emacs", 105), ("obs", 75), ("zathura", 45)] { assert of(std.bytes.of_str(app)) == hue }
 }
 
 // Worked out apart from this code, from the same definition.

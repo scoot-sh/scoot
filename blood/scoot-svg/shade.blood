@@ -1,18 +1,22 @@
-/// Gradients, as the file describes them.
+/// What a shape is painted with, as the file describes it: gradients, and which
+/// element gives one.
 namespace scootsvg
 
-/// How many gradients may refer to one another.
+/// How many gradients or patterns may refer to one another.
 const CHAIN: u64 = 16
 
 /// A paint made ready for one shape: `m` leads from its units to pixels, `bounds` is
 /// what it takes up. None draws nothing.
-fn Draw.ink(mut w: Draw, f: File, p: Paint, s: Style, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+fn Draw.ink(mut w: Draw, f: File, p: Paint, s: Style, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> fails { Bad } {
+    w.toil(100)?
     match p {
         .None => .None
         .Color(c) => solid(c, alpha)
         .Current => solid(s.color, alpha)
         .Link { id, other } => {
-            if f.doc.find(id, .Gradient) is .Some(n) { w.gradient(f, n, alpha, m, bounds) } else { solid(other, alpha) }
+            if f.doc.find(id, .Gradient, mut w.cost)? is .Some(n) { return w.gradient(f, n, alpha, m, bounds)? }
+            if f.doc.find(id, .Pattern, mut w.cost)? is .Some(n) && w.tile(f, n, alpha, m, bounds)? is .Some(ink) { return .Some(ink) }
+            solid(other, alpha)
         }
     }
 }
@@ -23,26 +27,35 @@ priv fn solid(c: u32, alpha: f64) -> Option<Ink> {
 }
 
 /// The element `href` of `n` names.
-fn File.linked(f: File, n: u64, kind: Kind) -> Option<u64> {
+fn File.linked(f: File, n: u64, kind: Kind, mut cost: Budget) -> Option<u64> fails { Bad } {
     let .Some(h) = f.doc.get(n, .Href) else { return .None }
     let s = trim_span(f.doc, h)
     if s.empty() || f.doc.text[s.at] != '#' { return .None }
-    f.doc.find(Span { at: s.at + 1, end: s.end }, kind)
+    f.doc.find(Span { at: s.at + 1, end: s.end }, kind, mut cost)?
 }
 
-priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+/// An element and those it takes from what it does not say itself, and how many.
+fn File.chain(f: File, node: u64, kind: Kind, mut cost: Budget) -> ([u64; 16], u64) fails { Bad } {
     let chain: [u64; 16] = [0; 16]
     let many: u64 = 0
     let next: Option<u64> = .Some(node)
     while many < CHAIN && next is .Some(n) {
         chain[many] = n
+        // Each may be asked for all it says.
+        cost.toil(500)?
+        for i in f.doc.nodes[n].attrs..f.doc.nodes[n].attrs_end { let v = f.doc.attrs[i].value; cost.toil((v.end - v.at) * 6)? }
         many += 1
-        next = f.linked(n, .Gradient)
+        next = f.linked(n, kind, mut cost)?
     }
+    (chain, many)
+}
+
+priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> fails { Bad } {
+    let (chain, many) = f.chain(node, .Gradient, mut w.cost)?
     let all = chain[0..many]
     let stops: Vec<Stop> = []
     for n in all {
-        w.stops(f, n, mut stops)
+        w.stops(f, n, mut stops)?
         if stops.len() > 0 { break }
     }
     if stops.len() == 0 { return .None }
@@ -84,32 +97,36 @@ priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bo
         if far > most { ink.fx *= most / far; ink.fy *= most / far }
         ink.to = Matrix { a: 1.0 / r, d: 1.0 / r, e: -x / r, f: -y / r }.on(back)
     }
-    ink.colors = blend(stops, std.num.clamp(w.edges.w * 8, 128, 1024))
+    let many = std.num.clamp(w.edges.w * 8, 128, 1024)
+    w.cost.toil(many * 20 + stops.len() * 4)?
+    w.cost.hold(many * 4)?
+    ink.colors = blend(stops, many)
     .Some(ink)
 }
 
 /// What the first of these elements says that says anything.
-priv fn Doc.first(d: Doc, all: [u64], key: Key) -> Option<Span> {
+fn Doc.first(d: Doc, all: [u64], key: Key) -> Option<Span> {
     for n in all { if d.get(n, key) is .Some(s) { return .Some(s) } }
     .None
 }
 
-priv fn Doc.length(d: Doc, all: [u64], key: Key, whole: f64, other: f64) -> f64 {
+fn Doc.length(d: Doc, all: [u64], key: Key, whole: f64, other: f64) -> f64 {
     let .Some(s) = d.first(all, key) else { return other }
     match size(trim(d.of(s)), 12.0) { .Some(v) => v.of(whole), .None => other }
 }
 
 fn diagonal(w: f64, h: f64) -> f64 { ((w * w + h * h) / 2.0).sqrt() }
 
-priv fn Draw.stops(mut w: Draw, f: File, n: u64, mut out: Vec<Stop>) {
+priv fn Draw.stops(mut w: Draw, f: File, n: u64, mut out: Vec<Stop>) fails { Bad } {
     let i = n + 1
     let end = f.doc.nodes[n].end
     if i >= end { return }
-    let over = w.style_at(f, n)
+    let over = w.style_at(f, n)?
     let at: f64 = 0.0
     while i < end {
+        w.cost.toil(4)?
         if f.doc.nodes[i].tag == .Stop && out.len() < 1000 {
-            let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.work)
+            let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.cost)?
             if f.doc.get(i, .Offset) is .Some(o) { at = std.f64.max(at, share(trim(f.doc.of(o))) ?? 0.0) }
             let c: u32 = match s.stop { .Color(c) => c, .Current => s.color, .None => 0, .Link { .. } => 0xff000000 }
             out.push(Stop { at, color: c, alpha: s.stop_alpha })

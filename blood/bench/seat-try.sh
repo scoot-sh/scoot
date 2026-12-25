@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries scoot on a real screen for a while and collects what it left. Run it on a
-# free text terminal of a machine nobody needs just then: see SCREENS.md.
+# free text terminal of a machine nobody needs just then: see HARDWARE.md.
 #   seat-try.sh SCOOT SECONDS [ARGS OF SCOOT...]
 # It always ends after SECONDS, whatever the screen shows. OUT names the folder
 # for the logs; it holds what the kernel says of the screens, and no keys.

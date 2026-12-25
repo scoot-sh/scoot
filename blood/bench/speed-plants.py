@@ -8,7 +8,8 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
 BLUR, FROST, RIM, ENTRY, LAY, SAMPLE, LAYER, FILES, KEPT = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood", "scootui/draw/layer.blood", "scootlaunch/files.blood", "scootlaunch/kept.blood"
 BAKE, SCREEN, KEYS, SOFT = "scootui/draw/bake.blood", "scootui/draw/screen.blood", "scootui/keyboard.blood", "scootui/draw/soft.blood"
-TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood", "scootui/surface.blood": "shell_tests.blood", "scootnotify/spares.blood": "spares_tests.blood"}
+BLEND, PAINT, FONT = "scoot/blend.blood", "scoot/paint.blood", "scootui/draw/font.blood"
+TESTS = {BLEND: "blend_tests.blood", PAINT: "blend_tests.blood picture_tests.blood", FONT: "draw/lean_tests.blood", BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood", SOFT: "draw/soft_tests.blood", "scootui/draw/pieces.blood": "draw/soft_tests.blood", "scootui/surface.blood": "shell_tests.blood", "scootnotify/spares.blood": "spares_tests.blood"}
 BUGS = [
     ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
     ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
@@ -35,8 +36,10 @@ BUGS = [
     ("entry-keeps-notes", ENTRY, "    e.notes.clear()\n", ""),
     ("entry-empty-locale", ENTRY, "if at == open + 1 || at + 1 >= p.to", "if at + 1 >= p.to"),
     ("entry-plain", ENTRY, "c - '0' < 10 || c == '-'", "c - '0' < 10 || c == '-' || c == ' '"),
-    ("lay-solid", LAY, "reduce_min(p) < 0xff00_0000", "reduce_min(p) < 0xf000_0000"),
-    ("lay-nothing", LAY, "reduce_max(under) != 0", "reduce_max(under) > 0xff00_0000"),
+    ("lay-solid", LAY, "a & b & SOLID != SOLID", "a & SOLID != SOLID"),
+    ("lay-solid-bits", LAY, "const SOLID: u64 = 0xff00_0000_ff00_0000", "const SOLID: u64 = 0xfe00_0000_fe00_0000"),
+    ("lay-empty", LAY, "if a | b != 0 {", "if a != 0 {"),
+    ("lay-nothing", LAY, "load_u64_le(l.pixels, d + i) | std.bytes.load_u64_le(l.pixels, d + i + 8) != 0", "load_u64_le(l.pixels, d + i) != 0"),
     ("run-stale", LAYER, "                last = under\n", ""),
     ("run-never-new", LAYER, "under.1 ^ last.1) != 0", "under.1 ^ last.1) > 0xff"),
     ("run-half-seen", LAYER, "under.0 ^ last.0 | under.1 ^ last.1", "under.0 ^ last.0"),
@@ -83,7 +86,8 @@ BUGS = [
     ("fade-far-corner", SOFT, "|| from + i.to_i64() >= r.rect.w - r.radius ", ""),
     ("fade-corner", SOFT, "if r.bent(y) != 0 {", "if false {"),
     ("rows-place", "scootui/surface.blood", "let to = ((at.y * across + at.x) * 4).to_u64()", "let to = (at.y * across * 4).to_u64()"),
-    ("rows-whole", "scootui/surface.blood", "if at.w == across && stride == length {", "if stride == length || at.w * 2 > across {"),
+    ("rows-whole", "scootui/surface.blood", "at.w == across && stride == length {", "(stride == length || at.w * 2 > across) {"),
+    ("rows-mapped", "scootui/surface.blood", "to + y * across.to_u64() * 4)", "to + y * length)"),
     ("rows-kept", "scootui/surface.blood", "sh.surfaces[n].buffers[i].file = -1", "sh.surfaces[n].buffers[i].file = b.file"),
     ("spare-dirty", "scootnotify/spares.blood", "old.pixels.clear()", "old.width = 0"),
     ("spare-small", "scootnotify/spares.blood", "l.pixels.len() >= need", "l.pixels.len() > 0"),
@@ -92,6 +96,28 @@ BUGS = [
     ("rim-side", "scootui/draw/pieces.blood", "l.run(inner.rect.right(), r.rect.right() - bent, y, ink)", "l.run(inner.rect.right() + 1, r.rect.right() - bent, y, ink)"),
     ("stamp-clip", SOFT, "+ seen.x - x).to_u64()", ").to_u64()"),
     ("keys-still-sparing", KEYS, "    k.sparing = false\n", "    k.sparing = true\n"),
+    ("blend-solid", BLEND, "load_u64_le(a, 16) & std.bytes.load_u64_le(a, 24) & SOLID == SOLID", "load_u64_le(a, 16) & SOLID == SOLID"),
+    ("blend-clear", BLEND, "| std.bytes.load_u64_le(a, 16) | std.bytes.load_u64_le(a, 24) == 0", "| std.bytes.load_u64_le(a, 16) == 0"),
+    ("blend-round", BLEND, "std.simd.u16x16.splat(128), std.simd.u16x16.splat(8))\n    let even = (d", "std.simd.u16x16.splat(127), std.simd.u16x16.splat(8))\n    let even = (d"),
+    ("blend-stops", BLEND, "std.simd.u8x32.sat_add(s, bytes(share(d, left)))", "bytes(halves(s) + share(d, left))"),
+    ("blend-weight", BLEND, "splat(8) & std.simd.u32x8.splat(254)", "splat(8) & std.simd.u32x8.splat(255)"),
+    ("blend-carry", BLEND, " + (((upper & low) * rest + (lower & low) * part) >> by)", ""),
+    ("blend-flat-row", BLEND, "upper.flat[i / STEP] is .Some(c) && lower.flat[i / STEP] == .Some(c)", "upper.flat[i / STEP] is .Some(c)"),
+    ("blend-flat-end", BLEND, "next[7] - at[0] < 16 && ", ""),
+    ("blend-edge", BLEND, "if at[0] < 0 || at[7] >= most {", "if at[0] < 0 || at[7] > most {"),
+    ("blend-back", BLEND, "(out.len() - 8, 0 - pitch)", "(out.len() - 8 - pitch, 0 - pitch)"),
+    ("turn-band-kept", PAINT, "    if p.band_at != top {", "    if p.band_at < 0 {"),
+    ("turn-odd-rows", PAINT, "if back { even - rows } else { 0 }", "0"),
+    ("turn-kept-row", PAINT, "{ std.mem.swap(mut p.upper, mut p.lower) }", "{ }"),
+    ("turn-first-band", PAINT, "- ahead, 0)", "- ahead, 0 - BAND)"),
+    ("turn-not-even", PAINT, "step_x == 65536 && step_y == 65536 &&", "step_x == 65536 &&"),
+    ("blend-kept", BLEND, "            known = false\n", ""),
+    ("blend-kept-end", BLEND, "(std.bytes.load_u64_le(d, 24) ^ under) == 0", "(std.bytes.load_u64_le(d, 16) ^ under) == 0"),
+    ("pile-unasked", PAINT, "for (fd, last) in p.ends { if !scoot.sys.still_has(fd, last.to_u64()) {", "for (fd, last) in p.ends { if last < 0 {"),
+    ("pile-stays", PAINT, "    p.piling = false\n", ""),
+    ("pile-gap", PAINT, "        y = next\n", "        y = next + 1\n"),
+    ("font-odd", FONT, "if t.at < free { return .None }", "if false { return .None }"),
+    ("font-moved", FONT, "        size += t.len\n    }\n    let data", "        size += t.len + 1\n    }\n    let data"),
 ]
 top = tempfile.mkdtemp(prefix="blood-speed-plants-"); missed = []
 try:

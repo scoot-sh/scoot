@@ -57,7 +57,7 @@ priv fn Logind.let_go(mut l: Logind) needs { std.os.Libc } { dbus.sys.close(std.
 
 /// Hears what came and does what there is to do; before each turn of `s`.
 pub fn Logind.mind(mut l: Logind, mut s: scoot.server.Server) needs { scoot.server.Machine, dbus.sys.Sys, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     // The delay comes as a descriptor: without it the machine sleeps unlocked.
     let files = s.heard != [false; 3]
     if files { s.spare.lend() }

@@ -93,13 +93,13 @@ priv fn marks_of(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Hears whether the trial is over; in each turn while there is one.
-fn Server.hear_trial(mut s: Server) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+fn Server.hear_trial(mut s: Server) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if s.trial.child.over(false) is .Some(status) {
         let (words, warning) = said_by(s.trial.child.out)
         s.trial.child.shut()
         if status == 0 { s.heed(warning) }
         s.judge(if status == 0 { .Fits } else { .Fails(if words.is_empty() { "`${scootctl.joined(s.trial.of, " ")} --check` ended with ${scootkit.proc.how(status)}" } else { words }) })
-    } else if std.perf.now_ns() >= s.trial.until {
+    } else if std.sys.Clock.now() >= s.trial.until {
         s.drop_trial()
         s.judge(.Fails("`${scootctl.joined(s.trial.of, " ")} --check` did not end within ${TRIAL_NS / 1_000_000_000} s"))
     }

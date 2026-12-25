@@ -1,5 +1,4 @@
-# Bugs to plant in blood/scoot in what moves, in looks and in the protocols of
-# MOTION.md, for BUGS=motion-bugs.txt compositor-plant.sh.
+# Bugs to plant in blood/scoot in what moves, in looks and in their protocols, for BUGS=motion-bugs.txt compositor-plant.sh.
 <<<< motion.blood
         sliding = seen != to
 

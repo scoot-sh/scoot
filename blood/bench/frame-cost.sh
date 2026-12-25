@@ -47,7 +47,13 @@ one() { # PROGRAM
     wait "${kids[@]}" 2>/dev/null || true
     kids=()
 }
-for _ in $(seq "${ROUNDS:-5}"); do for p in "$@"; do one "$p" | tee -a "$all/said"; done; done
+# Every other round goes backwards, so that none always comes after the same one.
+back=()
+for p in "$@"; do back=("$p" ${back[@]+"${back[@]}"}); done
+for r in $(seq "${ROUNDS:-5}"); do
+    if [ $((r % 2)) = 1 ]; then now=("$@"); else now=("${back[@]}"); fi
+    for p in "${now[@]}"; do one "$p" | tee -a "$all/said"; done
+done
 for p in "$@"; do
     for f in 2 3; do awk -v p="$p" -v f=$f '$1 == p {print $f}' "$all/said" | sort -n | awk '{v[NR] = $1} END {printf "%s ", v[int((NR + 1) / 2)]}'; done
     echo "median ms, 300 lines and 200 moves: $p"

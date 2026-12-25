@@ -12,6 +12,8 @@ priv fn record(name: str) -> Vec<u8> {
 test "inotify's records are matched by whole names" {
     assert names(record("native"), b"native") && !names(record("native2"), b"native") && !names(record("nativ"), b"native")
     assert names(record("other").view_range(0, 20), b"native") && !names(b"", b"native")
+    // One without a name is of the folder itself.
+    assert names([1, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], b"native")
 }
 
 test "socket paths come from PULSE_SERVER or the runtime directory" {
@@ -219,5 +221,24 @@ test "a server that fails is left, and one that comes is found" {
             v.close()
             f.stop()
         }?
+    }
+}
+
+test "the folder watched is the socket's own, else the runtime folder" {
+    provide { std.sys.Host } {
+        let v = Volume.off()
+        v.runtime = "/run/x"
+        for (path, want) in [("/tmp/native", "/tmp"), ("/no/such/native", "/run/x"), ("/native", "/run/x"), ("native", "/run/x"), ("", "/run/x")] {
+            v.path = path.clone()
+            assert v.nearest() == want
+        }
+        let out: Vec<u8> = []
+        v.value(mut out)
+        assert out.len() == 0
+        v.talk.shown = true
+        v.talk.device.name = b"a\"b".to_vec()
+        v.talk.device.level = 32768
+        v.value(mut out)
+        assert out.to_str()? == ",\"value\":{\"muted\":false,\"sink\":\"a\\\"b\",\"volume\":50}"
     }
 }

@@ -16,6 +16,7 @@ pub shareable extern service Sys {
     fn close(fd: i32) -> i32 = "close"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn fstatvfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatvfs"
     fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
     fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
@@ -279,6 +280,14 @@ pub fn Shared.unmap(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.munma
 
 /// Zeros that the compiler may not leave out.
 pub fn wipe(mut d: [u8]) { std.mem.volatile_zero(mut d) }
+
+/// Whether `file` was opened where nobody can write: its mount is read-only, or the
+/// file system on that.
+pub fn is_read_only(file: i32) -> bool needs { Sys } {
+    let about = Vec.zeroed_u8(256)
+    // ST_RDONLY of f_flag, which lies there in glibc and musl.
+    try { let _ = Sys.fstatvfs(file, mut about)?; std.bytes.load_u64_le(about, 72) & 1 != 0 } catch { std.os.Errno { .. } => false }
+}
 
 /// Whether there is something at `path`.
 pub fn exists(path: str) -> bool needs { Sys } {

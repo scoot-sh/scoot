@@ -1,0 +1,23 @@
+namespace scootbar.pill
+
+test "a pill keeps to its room, and a dot to the middle" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let text = scootbar.painter.square_text()?
+        // Each number is 6 wide, and so is each blank.
+        for (inset, spans) in [(5i64, [(0i64, 14i64), (8, 26), (20, 34)]), (9, [(0, 12), (11, 23), (22, 34)])] {
+            let r = Row { em: 10.0, pad: 2, inset, height: 30, shape: .Square }
+            let y = rows(text, 10.0, inset, 30)
+            assert y.lo == inset && y.hi == 30 - inset
+            for n in 0..3u64 {
+                let .Some(p) = r.pill(mut text, b"1 2 3", .Some(n), 34) else { std.r#test.fail_msg("no pill"); return }
+                assert (p.x.lo, p.x.hi) == spans[n] && p.y == y
+            }
+            assert r.pill(mut text, b"1 2 3", .Some(3), 34) is .None && r.pill(mut text, b"1 2 3", .None, 34) is .None
+            assert r.room(mut text, b"1 2 3", .Some(1)) == 30 - 2 * inset - 6 && r.room(mut text, b"1 2 3", .None) == 0
+            let .Some(d) = r.dot(mut text, b"1 2 3", 1, 0) else { std.r#test.fail_msg("no dot"); return }
+            // Halves are cut off, twice.
+            assert d.y.lo + d.y.hi >= 28 && d.y.lo + d.y.hi <= 30 && d.x.hi - d.x.lo == d.y.hi - d.y.lo
+        }
+        text.close()
+    }
+}

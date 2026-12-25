@@ -69,7 +69,7 @@ priv fn squares() -> Vec<u8> {
 }
 
 const BAR: str = """
-    left = ["one", "|", "clock", "bell"]
+    left = ["workspaces", "one", "|", "clock", "bell"]
     center = ["two"]
     right = ["three"]
     [bar]
@@ -111,6 +111,8 @@ priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sy
     let text = square_text()?
     let screen = scootbar.screen.Screen.new(1, 1, 4)
     screen.settle(config, scootbar.module.Set.none())
+    screen.label.push_str("1 2   3")
+    screen.active = .Some(1)
     screen.width = 400
     screen.device_scale = 120
     screen.device_width = 400
@@ -120,6 +122,8 @@ priv fn stage(look: str) -> Stage needs { std.sys.Host, std.os.Libc, scootkit.sy
     let mods = scootbar.modules.Modules.new(-1)
     mods.open(config)
     mods.tick(config)
+    let waits = std.json.Doc.parse("{\"count\":12}") ?? std.json.Doc.new()
+    let _ = mods.set(config.customs.find_index({ c => c.name == "bell" }) ?? 0, waits.root(), config)
     let fd = scootkit.sys.memfd(SIZE)?
     defer std.os.close_quiet(move fd)
     let shared = scootkit.sys.Shared.map(fd.borrow().raw_fd(), SIZE)?
@@ -241,5 +245,50 @@ test "a bar painted only where modules moved is the bar" {
             assert still > 20
             s.shared.unmap()
         }
+    }
+}
+
+test "a label is cut for its room, with an ellipsis" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let (l, out): (scootbar.letters.Letters, Vec<u8>) = (square_text()?, [])
+        // Each letter is 6 wide; so is the box for what the font lacks.
+        for (room, want) in [(100i64, "abcdef…"), (30, "abcd…"), (29, "abc…"), (6, "…"), (0, "")] {
+            l.cut(b"abcdef", 10.0, room, mut out)
+            assert out.to_str()? == want
+        }
+        l.close()
+    }
+}
+
+/// `bytes` in one number, after `from`.
+pub fn mark(from: u64, bytes: [u8]) -> u64 {
+    let n = from
+    for b in bytes { n = (n ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    n
+}
+
+/// The bench holds the bar's pixels against Rust's, with real fonts; this says
+/// that they are still the same.
+test "a bar looks as it always did" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let marks = ""
+        for look in LOOKS {
+            let n: u64 = 0xcbf29ce484222325
+            for (shape, dots) in [(scootbar.style.Shape.Square, false), (.Pill, false), (.Underline, false), (.Rect, true)] {
+                let s = stage(look)?
+                s.config.look.pill = shape
+                s.config.look.dots = dots
+                for active in [Option<u64>.Some(0), .Some(2), .None] {
+                    s.screen.active = active
+                    whole(mut s)
+                    s.painter.paint(s.screen, scootkit.tile.Span { lo: 0, hi: 400 }, s.shared, mut s.mods, s.config)
+                    for i in s.items { n = mark(n, [(i.span.lo & 255).to_u8(), (i.span.hi & 255).to_u8()]) }
+                    for y in 0..28i64 { for x in 0..400i64 { let p = s.painter.tile.pixel(x, y); n = mark(n, [(p & 255).to_u8(), (p >> 8 & 255).to_u8(), (p >> 16 & 255).to_u8(), (p >> 24).to_u8()]) } }
+                }
+                s.shared.unmap()
+            }
+            marks.push(" ${n}")
+        }
+        assert marks == " 16057632198801856175 3052755663302876201 16841199235008792554 6826361737650773046 1915355901262576979 17643482527821327247"
     }
 }

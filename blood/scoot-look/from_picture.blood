@@ -131,7 +131,7 @@ priv fn Drawn.written(d: Drawn, m: Making, f: Floors) -> str {
 
 /// The base's own colors for single apps, each carried over. An opacity the
 /// base sets for the bar hides the look's, so a raised one goes there too.
-priv fn Look.carried_apps(base: Look, r: Roles, bar: Option<f64>) -> str {
+fn Look.carried_apps(base: Look, r: Roles, bar: Option<f64>) -> str {
     let out = ""
     let raised: Option<f64> = if base.t.has("apps.scootbar", "bar.opacity") { bar } else { .None }
     let (section, wrote) = ("", false)

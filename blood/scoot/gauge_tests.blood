@@ -45,7 +45,7 @@ test "it finds the descriptors that are open" { provide { std.sys.Host, std.os.L
     // The old count is still good, then it is not.
     g.look(1)
     assert g.used == .Some(few)
-    g.look(std.perf.now_ns() + LATE_NS)
+    g.look(10 * LATE_NS)
     assert g.used == .Some(few + 40)
     for fd in held { std.os.close_quiet(std.os.from_raw(fd)) }
 } }

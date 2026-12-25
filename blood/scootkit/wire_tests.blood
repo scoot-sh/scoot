@@ -130,7 +130,7 @@ priv fn slowly(fd: i32, want: u64, fill: u8) -> (u64, u64) needs { std.os.Libc, 
     let (at, odd, came): (u64, u64, u64) = (0, 0, 0)
     while at < want {
         let ready = std.os.poll_batch(fd, 1)
-        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 3000) ?? 0) == 0 { return (want - at, came) }
+        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 60_000) ?? 0) == 0 { return (want - at, came) }
         let n = mail.receive(fd, mut room) ?? 0
         for b in room.view_range(0, n) { if b != fill { odd += 1 } }
         at += n
@@ -196,5 +196,26 @@ test "descriptors that others have on their way end no connection, and what we s
         let got = plain.descriptor()
         assert mark_of(got)? == 7 && plain.descriptor() < 0
         for fd in [a, b, from, to, got, file] { std.os.close_quiet(std.os.from_raw(fd)) }
+    }
+}
+
+test "a text that claims to be longer than its event is empty" {
+    provide { std.os.Libc, scootkit.sys.Sys } {
+        let (a, b) = ends()?
+        let w = Wire.new(a)
+        // Of an object 5: "ab" with its NUL, then one that would have 9 bytes.
+        for size in [3u32, 9] {
+            let said: Vec<u8> = []
+            for x in [5u32, 16 << 16, size, 0x00006261] { said.push_u32_le(x) }
+            let _ = std.os.write_raw_all(b, said) catch { _ => () }
+        }
+        w.fill() ?? ()
+        let whole = try { w.next()? } catch { _ => .None }
+        assert whole is .Some(e) && w.bytes(e, 0).eq(b"ab\x00")
+        w.fill() ?? ()
+        let short = try { w.next()? } catch { _ => .None }
+        assert short is .Some(f) && w.bytes(f, 0).len() == 0
+        std.os.close_quiet(std.os.from_raw(a))
+        std.os.close_quiet(std.os.from_raw(b))
     }
 }

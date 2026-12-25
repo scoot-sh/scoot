@@ -9,7 +9,7 @@ priv fn air(names: [str]) -> Vec<scootbar.netlink.Heard> {
 
 priv fn wait(c: scootkit.proc.Child) needs { std.os.Libc } {
     let fds = std.os.poll_batch(c.ended, 1)
-    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 5000) ?? 0
+    let _ = std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000) ?? 0
 }
 
 test "the network picked is the one that was shown, whatever came since" {

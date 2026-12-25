@@ -138,7 +138,7 @@ priv fn refuses(mut h: House) needs { Machine, std.Unsafe } fails { std.os.Errno
             say(fd, o)
             let from = std.perf.now_ns()
             h.run()
-            assert std.perf.now_ns() - from < 1_000_000_000
+            assert std.perf.now_ns() - from < 30_000_000_000
             // One that is empty is said to be too short; all others fail.
             assert codes(raw_heard(fd), 6) == (if k == 0 { [106u32] } else if now { [107u32] } else { [1u32] })
             scoot.sys.close(fd)

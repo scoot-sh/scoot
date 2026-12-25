@@ -41,3 +41,12 @@ test "a side of a shape is 1 to 100" {
     assert aspects("100:1,1:100") is .Ok(s) && s.len() == 2
     for bad in ["101:1,16:9", "16:9,1:101", "0:1,16:9", "16:9,1:0", "16:9"] { assert aspects(bad) is .Err(_) }
 }
+
+test "a gradient ends lighter than a dark surface and darker than a light one" {
+    assert gradient(BLACK)[1].hex() == "#1a1a1a" && gradient(WHITE)[1].hex() == "#ebebeb" && gradient(WHITE)[0] == WHITE
+}
+
+test "a color with all of its chroma, or more, is itself" {
+    let c = Rgb { r: 200, g: 40, b: 90 }
+    assert c.muted(1.0) == c && c.muted(7.0) == c && c.muted(std.f64.NAN) == c && c.muted(0.5) != c
+}

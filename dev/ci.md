@@ -21,11 +21,10 @@ side so a run costs the longest job, not the sum:
   their files start it only through their manifests and the cursor
   shapes. `check-ci-filters.py` derives what the checks build from
   `flake.nix` and fails on a file that must start the job and doesn't.
-- `blood` checks, tests and packages `blood/` on arm64, on the `blood` gate
-  alone: a Rust change never starts it, and a change in `blood/` starts no
-  Rust job. Only its downloaded packages are cached: Blood 0.0.22 can take old
-  code for new, so nothing it compiled is kept.
-  `nix develop .#blood-ci` is its shell; `blood/PACKAGE.md` has its minutes.
+- `blood`, `blood-packages` and `blood-distro` are all that a change in
+  `blood/` starts, and a Rust change starts none of them.
+  `blood/PACKAGE.md`, "CI", has what runs when, what each costs, and what
+  may be cached. `blood-nightly.yml` runs what takes hours.
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only
@@ -141,9 +140,10 @@ side so a run costs the longest job, not the sum:
   own cargo caches (no Smithay inside) and run only when their paths or
   shared dependencies change; the `-integration` jobs restore the `linux`
   cache read-only and add the live-compositor runs.
-- The `changes` job runs its own filter tests
+- `repo-rules` runs the `changes` job's filter tests
   (`scripts/test_check_ci_filters.py` and `scripts/check-ci-filters.py`),
-  so the filters cannot rot. An unknown path runs everything. CI's own
+  so the filters cannot rot. Not `changes` itself: every job waits for
+  that one, and the tests take most of a minute. An unknown path runs everything. CI's own
   check scripts and their tests, and `.claude/`, run nothing beyond the
   always-run `changes`, `repo-rules` and `pr-title` jobs, the only ones
   that run them. No code under `lab/`, `site/`, `crates/`, `nix/` or `vm/`

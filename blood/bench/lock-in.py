@@ -8,7 +8,7 @@ s seconds after the lock is asked for. LOCKER=PROGRAM: locks instead, one with a
 
 Only as a user with nothing else running (as-other.sh): the system counts descriptors on their way by
 user, so while this runs no other program of the same one can send any."""
-import importlib.util, json, os, pwd, resource, socket, struct, subprocess, sys, time
+import importlib.util, json, os, pwd, resource, select, socket, struct, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 args = sys.argv[1:]; sys.argv = ['x', os.environ.get('MSG', args[0])]
 spec = importlib.util.spec_from_file_location('talk', HERE + '/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
@@ -78,7 +78,10 @@ def main():
                 try: greedy(w.dir, b)
                 finally: os._exit(0)
             pids.append(pid)
-        for i in range(n): os.read(a, 1)
+        # Some may stand at a door that is full, and never get to say so.
+        ends = time.time() + 20; ready = 0
+        while ready < n and (left := ends - time.time()) > 0:
+            if select.select([a], [], [], left)[0]: ready += len(os.read(a, n))
         time.sleep(1); files = len(os.listdir(f'/proc/{w.proc.pid}/fd')); print(f'{n} processes; {files} of {few or "the usual"} descriptors open')
         t = time.time(); w.act('lock'); why = w.lines[-1:]; late = os.environ.get('LATE')
         if late: time.sleep(float(late)); away.stdin.close(); away.wait(); print('let go of what was on its way after', late, 's')

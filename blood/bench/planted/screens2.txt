@@ -90,7 +90,7 @@ if small != 0 && !(high is .Some(h) && z < h) { continue }
 (last << 32) / 65_536
 >>>>
 
-<<<< scoot/drm_levers.blood
+<<<< scoot/drm_levers.blood @card
 if matrix != 0 { c.old_blob(matrix) }
     if code != 0 { fail std.os.Errno { code } }
 }
@@ -103,7 +103,7 @@ if code != 0 { fail std.os.Errno { code } }
 /// Nothing
 >>>>
 
-<<<< scoot/drm_levers.blood
+<<<< scoot/drm_levers.blood @card
     c.clear(mut x, w.controller, l.big.plane)
 ====
 >>>>

@@ -141,7 +141,8 @@ pub fn Painter.paint(mut p: Painter, o: scootbar.screen.Screen, span: scootkit.t
     let at = Where { place: span, em, pad: o.device(c.look.padding), baseline: p.text.baseline(height, em) }
     for i in 0..o.places.len() {
         at.place = o.items[i].span
-        if at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
+        // One without room is not there: a bell would hang its badge on the next.
+        if at.place.hi <= at.place.lo || at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
         if c.look.dress == .Chips { p.chip(o, o.places[i].module, at.place, c.look) }
         p.paint_module(o, o.places[i].module, at, mut mods, c)
     }

@@ -6,13 +6,14 @@
 set -u
 BLOOD=$1 RUST=$2 DIR=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
-rm -rf "$DIR"; mkdir -p "$DIR/build/protocol"
+rm -rf "$DIR"; mkdir -p "$DIR/build/scoot/protocol"
 # The probe speaks with the compositor's own generated code.
-cp "$HERE"/../scoot/{wire,sys}.blood "$HERE/compositor-probe/probe.blood" "$DIR/build/"
-cp "$HERE"/../scoot/protocol/*.blood "$DIR/build/protocol/"
-mv "$DIR/build/protocol/ask_tests.blood" "$DIR/build/protocol/ask.blood"
-sed -e 's/entry: "scoot.main"/entry: "scoot.probe.main"/' -e '/deps: \[/d' "$HERE/../scoot/package.blood" > "$DIR/build/package.blood"
-(cd "$DIR/build" && blood pkg lock > /dev/null && blood build scoot.probe.main -o ../probe) > "$DIR/build.log" 2>&1
+top=$(realpath "$HERE/.."); cp "$top"/scoot/{wire,sys}.blood "$HERE/compositor-probe/probe.blood" "$DIR/build/scoot/"
+cp "$top"/scoot/protocol/*.blood "$DIR/build/scoot/protocol/"; cp -r "$top"/scoot{kit,-common} "$DIR/build/"; sed -i '/test_deps: \[/d' "$DIR"/build/scoot{kit,-common}/package.blood
+mv "$DIR/build/scoot/protocol/ask_tests.blood" "$DIR/build/scoot/protocol/ask.blood"
+echo 'Workspace { members: ["scoot", "scootkit", "scoot-common"] }' > "$DIR/build/workspace.blood"
+sed -e 's/entry: "scoot.main"/entry: "scoot.probe.main"/' -e 's|^    deps: .*|    deps: [Dep { name: "scootkit", source: .Path { path: "../scootkit" }, allow_ffi: true }]|' -e '/test_deps: \[/d' "$top/scoot/package.blood" > "$DIR/build/scoot/package.blood"
+(cd "$DIR/build/scoot" && blood pkg lock > /dev/null && blood build scoot.probe.main -o "$DIR/probe") > "$DIR/build.log" 2>&1
 [ -x "$DIR/probe" ] || { tail -30 "$DIR/build.log"; echo "the probe did not build"; exit 1; }
 
 shoot() { # who, binary

@@ -398,3 +398,12 @@ test "no bytes from a server crash it" {
         v.device.channels <= 32 && v.device.name.len() <= 128 && v.device.description.len() <= 128
     }) == ""
 }
+
+test "a bad reader reads nothing on, and only what changed is asked for" {
+    let r = Reader {}
+    assert r.skip([1, 2, 3], 2) == 0 && !r.bad && r.skip([1, 2, 3], 2) == 0 && r.bad && r.skip([1, 2, 3], 1) == 0
+    for (event, asks) in [(0x00u32, true), (0x10, true), (0x20, true), (0x30, false), (0x07, true), (0x12, false), (0x17, true)] {
+        let v = Talk { source: false, step: 5, most: 100 }
+        assert v.event(event, 3) == asks
+    }
+}

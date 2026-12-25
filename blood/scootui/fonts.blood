@@ -59,7 +59,7 @@ priv struct Folders {
 }
 
 /// Opens the font wished for, or another and why.
-pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { None } {
+pub fn open(w: Wish) -> (scootui.draw.text.Text, str) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { None } {
     let c = choose(w, { files => try load(files, w) })?
     for b in w.behind {
         c.font.behind(b) catch { scootui.draw.font.Unusable { why } => {
@@ -147,7 +147,7 @@ priv fn is_folder(path: str) -> bool needs { std.os.Libc } { try { std.sys.stat_
 
 /// The font in `files` for words of the wish's weight, or the file beside it
 /// that has the weight.
-priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc } fails { scootui.draw.font.Unusable } {
+priv fn load(files: scootui.draw.text.Files, w: Wish) -> scootui.draw.text.Text needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.draw.font.Unusable } {
     if w.bold { return scootui.draw.text.Text.of(files, [w.weight, 700])? }
     let t = scootui.draw.text.Text.lean(files.regular, [w.weight])?
     if w.weight == 400 || t.varies() { return t }

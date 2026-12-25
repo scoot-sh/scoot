@@ -57,7 +57,7 @@ return .Nothing
 >>>>
 
 <<<< scootui/draw/still.blood
-is_ro(words[5]) || 
+ && scootkit.sys.is_read_only(file)
 ====
 >>>>
 
@@ -120,7 +120,7 @@ else if !o.fractions && !o.viewports {
 .Battery | .Power => true
 >>>>
 
-<<<< scootkit/art.blood
+<<<< scootkit/path.blood
 if commands > MAX_COMMANDS
 ====
 if commands >= MAX_COMMANDS

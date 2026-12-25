@@ -375,6 +375,51 @@ class Gate(unittest.TestCase):
                 self.assertEqual(self.gate().returncode, 0)
                 self.assertEqual(self.calls().count(test), int(runs))
 
+    def blood_stubs(self):
+        for name in ("names.py", "plants"):
+            target = self.repo / "blood" / "bench" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("import os, sys\n"
+                              f"open({str(self.log)!r}, 'a').write({name!r} + ' ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+                              f"sys.exit(1 if os.path.exists({str(self.state / (name + '.fail'))!r}) else 0)\n")
+        executable(self.repo / "scripts" / "blood-test", stub(self.log))
+        commit(self.repo, "chore: base")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.env.pop("SCOOT_TEST_FONTS", None)
+
+    def test_a_blood_change_checks_names_and_says_that_its_tests_were_skipped(self):
+        self.blood_stubs()
+        self.change("blood/scoot/main.blood")
+        result = self.gate()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertIn("blood not found on PATH: Blood's tests did not run", result.stdout)
+        self.assertIn("plants --check", self.calls())
+        self.assertNotIn("blood-test ", self.calls())
+        for name in ("names.py", "plants"):
+            self.plant(name)
+            self.assertEqual(self.gate().returncode, 1, name)
+            (self.state / f"{name}.fail").unlink()
+
+    def test_a_blood_change_runs_its_tests_where_blood_is(self):
+        self.blood_stubs()
+        executable(self.bin / "blood", stub(self.log))
+        self.change("blood/scoot/main.blood")
+        self.assertIn("SCOOT_TEST_FONTS is not set", self.gate().stdout)
+        self.env["SCOOT_TEST_FONTS"] = "/fonts"
+        self.assertEqual(self.gate("--quick").returncode, 0)
+        self.assertIn("blood-test ", self.calls())
+        self.plant("blood-test")
+        self.assertEqual(self.gate().returncode, 1)
+
+    def test_only_a_blood_change_that_is_not_a_document_runs_its_tests(self):
+        self.blood_stubs()
+        self.change("crates/lib/src/lib.rs")
+        self.assertNotIn("Blood", self.gate().stdout)
+        self.change("blood/TESTS.md")
+        result = self.gate()
+        self.assertIn("Blood names", result.stdout)
+        self.assertNotIn("Blood tests", result.stdout)
+
     def test_quick_skips_the_check_scripts_own_tests_but_runs_the_checks(self):
         for test in ("test_check_repo_rules.py", "test_check_fuzz_locks.py"):
             (self.repo / "scripts" / test).write_text(

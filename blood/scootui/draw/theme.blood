@@ -3,10 +3,10 @@
 namespace scootui.draw.theme
 
 @derive(Copy, Eq)
-priv enum Kind { Fixed, Scalable, Threshold }
+enum Kind { Fixed, Scalable, Threshold }
 
 /// A directory of a theme, and the sizes it is good for.
-priv struct Shelf {
+struct Shelf {
     path: str
     kind: Kind = .Fixed
     size: i64 = 48
@@ -26,15 +26,15 @@ priv struct Rack {
 pub struct Themes {
     pub name: str = ""
     priv bases: Vec<str> = []
-    priv shelves: Vec<Shelf> = []
+    shelves: Vec<Shelf> = []
     priv racks: Vec<Rack> = []
 }
 
-priv const MAX_INDEX: u64 = 262_144
+const MAX_INDEX: u64 = 262_144
 priv const MAX_ENTRY: u64 = 65_536
 priv const MAX_PNG: u64 = 8_388_608
-priv const MAX_SHELVES: u64 = 1024
-priv const MAX_THEMES: u64 = 16
+const MAX_SHELVES: u64 = 1024
+const MAX_THEMES: u64 = 16
 priv const MAX_SIDE: u32 = 1024
 priv const MAX_LOOKUP: i64 = 256
 
@@ -111,14 +111,15 @@ priv fn Themes.add(mut t: Themes, name: str) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// Reads an `index.theme`: the directories it lists, each with its group.
-priv fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
+fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
     let first = t.shelves.len()
     let parents: Vec<str> = []
+    let which: Map<str, u64> = Map.new()
     // The list comes before the groups of what it lists, but it need not.
     for pass in 0..2 {
         let (at, group): (u64, Option<u64>) = (0, .None)
-        let next = first
         let main = false
+        if pass == 1 { for i in first..t.shelves.len() { if !which.contains(t.shelves[i].path) { which.insert(t.shelves[i].path.clone(), i) } } }
         while at < text.len() {
             let end = text.find_byte(at, text.len(), '\n')
             let line = trimmed(text[at..end])
@@ -128,16 +129,9 @@ priv fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
                 let name = line[1..line.len() - 1]
                 main = name.eq("Icon Theme")
                 group = .None
-                if pass == 1 && t.shelves.len() > first {
-                    // Groups mostly stand in the order of the list.
-                    let n = t.shelves.len() - first
-                    for k in 0..n {
-                        let i = first + (next - first + k) % n
-                        if !name.eq(t.shelves[i].path) { continue }
-                        group = .Some(i)
-                        next = i + 1
-                        break
-                    }
+                if pass == 1 && !main {
+                    let i = which.get(std.text.from_utf8_lossy(name)) ?? t.shelves.len()
+                    if i < t.shelves.len() { group = .Some(i) }
                 }
                 continue
             }
@@ -150,7 +144,11 @@ priv fn Themes.index(mut t: Themes, text: [u8]) -> Vec<str> {
                     for d in listed(value) { if d.len() <= 256 && !d.contains("..") && t.shelves.len() - first < MAX_SHELVES { t.shelves.push(Shelf { path: d.clone() }) } }
                 } else if key.eq("Inherits") {
                     parents.clear()
-                    for p in listed(value) { if is_name(std.bytes.of_str(p)) { parents.insert(0, p.clone()) ?? () } }
+                    for p in listed(value) {
+                        if parents.len() == MAX_THEMES { break }
+                        if is_name(std.bytes.of_str(p)) && !parents.contains(p) { parents.push(p.clone()) }
+                    }
+                    parents.reverse()
                 }
             } else if group is .Some(i) { t.shelves[i].set(key, value) }
         }

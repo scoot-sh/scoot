@@ -1,0 +1,85 @@
+# Callers of the control socket that ask for much, or go while they wait.
+
+<<<< scoot/desk.blood  # one caller has the whole round
+now - d.since < TURN && 
+====
+>>>>
+
+<<<< scoot/desk.blood  # windows wait until every caller had his turn
+if now - d.began < ROUND { d.left - 1 } else { 0 }
+====
+d.left - 1
+>>>>
+
+<<<< scoot/desk.blood  # the first caller is served first in each round
+        d.turn += 1
+        d.since = now
+====
+        d.turn = if d.left == 1 || now - d.began >= ROUND { 0 } else { d.turn + 1 }
+        d.since = now
+>>>>
+
+<<<< scoot/desk.blood  # what is left of a round waits for something else to happen
+    for i in 0..d.server.len() { if d.is_ready(i) { return now } }
+====
+>>>>
+
+<<<< scoot/desk.blood  # no rest while a caller waits for his answer
+ && !d.waits_for(d.server.id(i)) }
+====
+ }
+>>>>
+
+<<<< scoot/desk.blood  # no rest while a caller does not read
+ && !d.server.behind(i) && 
+====
+ && 
+>>>>
+
+<<<< scoot/desk.blood  # all that is sent behind a wait is taken in
+if d.waits_for(from) { d.server.miss(i) } else if !d.server.has_line(i) { d.server.receive(i) }
+====
+if !d.server.has_line(i) { d.server.receive(i) }
+>>>>
+
+<<<< scoot/desk.blood  # more is taken in while there is enough to serve
+else if !d.server.has_line(i) { d.server.receive(i) }
+====
+else { d.server.receive(i) }
+>>>>
+
+<<<< scoot/desk.blood  # who sends no more loses what is not served yet
+ && !d.server.has_line(k) { d.server.settle(k) }
+====
+ { d.server.settle(k) }
+>>>>
+
+<<<< scoot/desk.blood  # poll finds a waiting caller's lines at once, again and again
+interest(i, d.waits_for(d.server.id(i)))
+====
+interest(i)
+>>>>
+
+<<<< scootkit/control.blood  # nobody notices that a waiting caller is gone
+    if held && !waiting { return std.os.PollFd { fd: s.conns[i].fd, events: 0, revents: 0 } }
+====
+    if held && !waiting { return std.os.PollFd { fd: -1, events: 0, revents: 0 } }
+>>>>
+
+<<<< scootkit/control.blood  # who hangs up keeps his place until his answer
+CNfds.from_u64(1), 0) ?? 0) > 0 { s.conns[i].dead = true }
+====
+CNfds.from_u64(1), 0) ?? 0) > 1 { s.conns[i].dead = true }
+>>>>
+
+<<<< scootkit/control.blood  # who only sends no more is taken for gone
+poll_batch(s.conns[i].fd, 0)
+====
+poll_batch(s.conns[i].fd, 1)
+>>>>
+
+<<<< scootkit/control.blood  # a last line without an end is never served
+    c.ended && c.input.len() > 0 || 
+====
+    
+>>>>

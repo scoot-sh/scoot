@@ -1,0 +1,140 @@
+# The tests
+
+    scripts/blood-test                                  # at your desk: seconds
+    scripts/blood-test -k clock                         # those with a name like it
+    scripts/blood-fresh scripts/blood-test --timeout 60 # what you report, merge or ship
+
+`scripts/blood-test` runs every test of `blood/` in seven groups side by side. It
+prints a line for each and ends with 1 when a test fails, code does not compile,
+or no test ran.
+
+## What each command proves
+
+| Command | What a pass says |
+|---|---|
+| `scripts/blood-test` | Nothing you changed is seen to break a test. Verdicts are kept, and Blood 0.0.22 can keep a wrong one: after an edit that swaps two things of a kind, `g(a, b)` for `g(b, a)`, it runs the old code (`bench/cache-order.sh`). **For your desk only** |
+| `scripts/blood-fresh scripts/blood-test` | Every test passes with this code: nothing is kept from before. What is reported or merged rests on this, and CI starts from nothing too |
+| `blood check` | All of it compiles, also what no test reaches, such as a `main` |
+| `scripts/test_blood_test.sh` | `blood-test` itself fails when it should, and counts every test |
+| `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
+| `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
+| `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
+| `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
+
+CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh` and `hostile/run.sh` take minutes:
+
+    blood/bench/walks.sh
+    blood/bench/hostile/run.sh BIN                     # everything
+    SEED=7 blood/bench/hostile/run.sh BIN control:looks svg  # some parts and cases
+
+The planted bugs take hours, so machines share it. This is part 1 of 8, from the top of the repository:
+
+    nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
+
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
+`git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Nothing else is needed:
+
+- `ROOM` is a folder for its copies, `/dev/shm` if there is one. Each job wants 1.5 GB there and about 2 GB of memory.
+- `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
+  stopped goes on where it was, and the files of several machines can be put into one with `cat`.
+- It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
+  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  and each list says what that needs.
+- For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
+
+## Which verdicts are kept
+
+Blood keeps the verdict of a test that is pure: the same code gives the same
+answer. The others run each time, and a warm run is mostly those: they
+use the kernel, files, processes or C, or something that only looks impure:
+
+| Looks impure to Blood 0.0.22 | Write |
+|---|---|
+| `verify.assert_proved`, `verify.property` | `assert prove.flaw(verify.check(...) { ... }) == ""` (`scoot-prove`) |
+| `verify.explore` | `prove.walk`, and assert the exact count of states |
+| `sort_by_key`, `sort_unstable`, `sort_u64`, a sort of floats | `sort()` or `sort_by`; `common.order.sort_short` for a few entries on a hot path |
+| The real clock | `provide { std.sys.Clock.Test }` |
+| The real files | `std.sys.MemFs` |
+| Reading a PNG with `pkg/image` | Nothing: such a test runs each time |
+
+Do not make product code slower for this. A sort that a frame goes through is
+measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
+
+## How to write a fast one
+
+- **Never sleep.** Set the clock, or wait for the thing itself (`poll` on the
+  socket). A sleep is slow at rest and too short under load.
+- **A limit is for a hang only:** 60 s, not 2. CI has two to four busy cores. A
+  script that must be seen half way waits for a file that the test makes, not for
+  `sleep 0.2`.
+- **Never ask that something took less than** a second. Ask that it took at least
+  its time, or that it ended at all.
+- **Walk a small world.** Two windows and one screen reach the states that a rule
+  about two windows has. Before you make a world smaller, count its states and
+  plant bugs in the rule; do both again after.
+- **Assert the count of states.** A walk that suddenly finds fewer has lost some.
+- **Ask for what you use:** `needs { std.sys.Fs }`, not `Host`. A function that needs
+  the host makes every test that reaches it run each time.
+- **Put tests into a file named `*_tests.blood`.** When any other file has one,
+  Blood looks through everything for what reaches that file: 14 s for
+  `bench/lock-check`, now 0.05 s. A package without tests named to
+  `blood test` costs the same.
+- **Cut a long test in parts** that stand in for it exactly. Tests of one package
+  run side by side, one test does not.
+
+## Why seven groups
+
+- One `blood test` works through its packages one after the other.
+- Blood does not find again what it knew of a run when that is more than about
+  93 MB, which all of `scoot` is. Then it checks all of it once more, however small
+  the edit. So `scoot` is two groups, by the first letter of the file.
+- It also checks again when a package whose verdicts were all kept runs with one
+  that has others. Those are the group `kept`. If one of them gets a test that
+  runs each time, move it to the list of none: the script puts it into `rest`.
+
+A new package needs no change: it is in `rest`. To see where the time of a
+run goes: `BLOOD_DB=... blood --self-profile test PACKAGE`; look at `asks:`, where
+`fresh` means that it was checked again.
+
+## Tests that need real time or a real program
+
+Look here first when a test fails on a slow machine and passes on yours.
+
+| Test file | What it waits for | Its limit |
+|---|---|---|
+| `scoot/alone`, `locker`, `logind` | a locker that ends; the time itself is set | 60 s |
+| `scoot/paper`, `server` | a stand-in's file; a still screen of 40 ms | 60 s |
+| `scoot/trial` | a program that never answers, 100 ms at least | 60 s |
+| `scoot/record` | a full pipe, 30 ms | none above |
+| `scoot/cards`, `fences`, `importer` | the graphics card; that nothing blocks | 60 s, 30 s, 30 s |
+| `scoot/rules` | that a bad pattern ends | 30 s |
+| `scoot-ipc/client` | silence, 60 and 100 ms | 60 s |
+| `scootbar/exec`, `network_join` | a script | 10 s, 60 s |
+| `scootlock/checker` | a script as the checker | 60 s |
+| `scootlock/checks` | the same, by the locker's own limit | 3 s |
+| `scootlaunch/feed` | silence, 50 ms | 20 s |
+| `scootkit/proc`, `wire`, `program`, `host` | a script, a socket | 60 s, or its end |
+
+## Times
+
+On the test machine (12 cores of an Apple M5 Pro, in a VM; the tests had nine). No
+other work was let in, but the load was 7 to 11 from what ran before. One run each,
+for an edit the slower of two. The left column is one `blood test` of all packages
+at 928f0c9a9, with 1797 tests; the right one has 1883.
+
+| | `blood test` | `scripts/blood-test` |
+|---|---|---|
+| With `scripts/blood-fresh`: nothing kept anywhere | not measured | 50.6 s |
+| An empty store, but what is in `~/.cache/blood` | 62.3 s | 32.3 s |
+| Again, nothing changed | 36.7 s | 5.5 s |
+| After an edit in `scootctl` | not measured | 6.1 s |
+| After an edit in `scootui`, which much uses | not measured | 5.8 s |
+| After an edit in `scoot` | not measured | 6.5 s |
+
+**What the 50.6 s are.** The run takes 300 to 380 s of processor time (f918661c2, six runs), so nine cores need 35 to 42 s at
+the least: under 40 s there is hardly room, however it is divided. Of one half of `scoot`, 50 s by itself with two jobs, 18 s
+are checking, 14 s making machine code and 16 s the tests, most of that four walks of `feed` and one of `grip`. More jobs for the
+two halves were tried: no difference that the noise would let one see.
+
+Most of the last four are the tests that run each time. While others use the machine
+an edit costs about 10 s.

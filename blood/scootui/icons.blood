@@ -33,54 +33,72 @@ struct Theme { folders: Vec<Folder> = [], inherits: Vec<str> = [] }
 @derive(Copy, Eq)
 priv enum Kind { Fixed, Scalable, Threshold }
 
-/// Keeps the last of a key told twice, and a folder's keys wherever they are.
+/// What one folder of a theme says of itself; 0 is what it does not say.
+@derive(Copy)
+priv struct Told { kind: Kind = .Fixed, size: i64 = 0, least: i64 = 0, most: i64 = 0, by: i64 = 0 }
+
+/// Keeps the last of a key told twice, and a folder's keys wherever they are: the
+/// list of folders is looked for first, and then what is said of those in it.
 fn theme(text: str) -> Theme {
     let t = Theme {}
-    let folders: Vec<str> = []
-    // Section, then its keys.
-    let kinds: Map<str, Kind> = Map.new()
-    let numbers: Map<str, i64> = Map.new()
-    let section = ""
-    for raw in std.text.split(text, "\n") {
-        let line = std.text.trim_view(raw)
-        if line == "" || line.starts_with("#") { continue }
-        if line.starts_with("[") && line.ends_with("]") && line.len() > 1 { section = line[1..line.len() - 1].clone(); continue }
-        let pair = std.text.split_once(line, "=") catch { std.NotFound { .. } => continue }
-        let (key, value) = (std.text.trim(pair.before), std.text.trim(pair.after))
-        if section == "Icon Theme" {
-            if key == "Directories" { folders = names(value) } else if key == "Inherits" { t.inherits = names(value) }
-        } else if key == "Type" {
-            kinds.insert(section.clone(), if value == "Scalable" { .Scalable } else if value == "Threshold" { .Threshold } else { .Fixed })
-        } else if key == "Size" || key == "MinSize" || key == "MaxSize" || key == "Threshold" {
-            let n = std.text.parse_i64(value) ?? 0
-            numbers.insert("${section}/${key}", if n >= 1 && n <= 1024 { n } else { 0 })
+    let (folders, inherits) = ("", "")
+    let which: Map<str, u64> = Map.new()
+    let told: Vec<Told> = []
+    for list in [true, false] {
+        // Which folder it is about; none of them is `told.len()`.
+        let (main, at) = (false, told.len())
+        for raw in std.text.split(text, "\n") {
+            let line = std.text.trim_view(raw)
+            if line == "" || line.starts_with("#") { continue }
+            if line.starts_with("[") && line.ends_with("]") && line.len() > 1 {
+                let name = line[1..line.len() - 1]
+                main = name == "Icon Theme"
+                at = if list || main { told.len() } else { which.get(name) ?? told.len() }
+                continue
+            }
+            if if list { !main } else { at == told.len() } { continue }
+            let pair = std.text.split_once(line, "=") catch { std.NotFound { .. } => continue }
+            let (key, value) = (std.text.trim_view(pair.before), std.text.trim_view(pair.after))
+            if !list { told[at].set(key, value) }
+            else if key == "Directories" { folders = value.to_owned() }
+            else if key == "Inherits" { inherits = value.to_owned() }
+        }
+        if list {
+            for raw in std.text.split(folders, ",") {
+                let f = std.text.trim_view(raw)
+                if f == "" || f.len() > 256 || f.contains("..") || which.contains(f) { continue }
+                if told.len() == MAX_FOLDERS { break }
+                which.insert(f.to_owned(), told.len())
+                told.push(Told {})
+                t.folders.push(Folder { path: f.to_owned(), sizes: Told {}.sizes() })
+            }
         }
     }
-    t.inherits.retain { n => is_name(n) }
-    for f in folders {
-        if f.len() > 256 || f.contains("..") { continue }
-        if t.folders.len() == MAX_FOLDERS { break }
-        let size = said(numbers, f, "Size", 48)
-        let sizes = match kinds.get(f) ?? .Fixed {
-            .Fixed => Sizes { size, least: size - 2, most: size + 2, scalable: false }
-            .Scalable => Sizes { size, least: said(numbers, f, "MinSize", 1), most: said(numbers, f, "MaxSize", 512), scalable: true }
-            .Threshold => Sizes { size, least: size - said(numbers, f, "Threshold", 2), most: size + said(numbers, f, "Threshold", 2), scalable: false }
-        }
-        t.folders.push(Folder { path: f.clone(), sizes })
+    for i in 0..told.len() { t.folders[i].sizes = told[i].sizes() }
+    for raw in std.text.split(inherits, ",") {
+        let name = std.text.trim_view(raw)
+        // No more are looked in, whatever they are.
+        if t.inherits.len() == MAX_THEMES { break }
+        if is_name(name) && !t.inherits.any({ n => n == name }) { t.inherits.push(name.to_owned()) }
     }
     t
 }
 
-/// A folder's number, or `other` where it says none that will do.
-priv fn said(numbers: Map<str, i64>, folder: str, key: str, other: i64) -> i64 {
-    let n = numbers.get("${folder}/${key}") ?? 0
-    if n == 0 { other } else { n }
+priv fn Told.set(mut t: Told, key: str, value: str) {
+    if key == "Type" { t.kind = if value == "Scalable" { .Scalable } else if value == "Threshold" { .Threshold } else { .Fixed }; return }
+    let n = std.text.parse_i64(value) ?? 0
+    if n < 1 || n > 1024 { n = 0 }
+    if key == "Size" { t.size = n } else if key == "MinSize" { t.least = n } else if key == "MaxSize" { t.most = n } else if key == "Threshold" { t.by = n }
 }
 
-priv fn names(list: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for n in std.text.split(list, ",") { let one = std.text.trim(n); if one != "" { out.push(one) } }
-    out
+priv fn Told.sizes(t: Told) -> Sizes {
+    let or: fn(i64, i64) -> i64 = |n, other| if n == 0 { other } else { n }
+    let size = or(t.size, 48)
+    match t.kind {
+        .Fixed => Sizes { size, least: size - 2, most: size + 2, scalable: false }
+        .Scalable => Sizes { size, least: or(t.least, 1), most: or(t.most, 512), scalable: true }
+        .Threshold => Sizes { size, least: size - or(t.by, 2), most: size + or(t.by, 2), scalable: false }
+    }
 }
 
 /// Whether an icon or theme may be called so.
@@ -219,7 +237,10 @@ priv fn load(path: str, side: i64) -> Option<Vec<u8>> needs { std.sys.Fs, std.os
     if !(s.kind is .File) || s.len == 0 || s.len > most { return .None }
     let bytes: Vec<u8> = Vec.with_capacity(s.len)
     while bytes.len() <= most { if (bytes.read_from_fd_upto(fd, 65536) catch { std.os.Errno { .. } => return .Some([]) }) == 0 { break } }
-    let picture = if svg { drawing(bytes, side) } else { png(bytes, side) }
+    let picture = if svg {
+        // Whoever wants to know why an icon is a letter finds it in the log.
+        scootsvg.draw(bytes, std.num.max(side, 0).to_u64()) catch { scootsvg.Bad { why } => { std.os.write_stderr(std.bytes.of_str("icon ${path}: ${why}\n")); return .Some([]) } }
+    } else { png(bytes, side) }
     // Some themes have pictures of nothing.
     let i: u64 = 3
     while i < picture.len() { if picture[i] >= 24 { return .Some(move picture) }; i += 4 }

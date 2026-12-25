@@ -30,7 +30,7 @@ test "with every place, pool and descriptor taken, the locker still draws" {
             let early = h.knocks()?
             assert heard(early) == .None && h.server.world.clients.len() == 64
             h.server.locker_pid = from
-            h.server.locker = .Some((from, std.perf.now_ns()))
+            h.server.locker = .Some((from, std.sys.Clock.now()))
             // Not a descriptor is left but what is spare.
             let greedy: Vec<i32> = []
             let file = pool(0xff112233)?

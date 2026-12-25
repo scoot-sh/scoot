@@ -18,6 +18,10 @@ fi
 all=$(nix build "$from#scoot-blood-all" --no-link --print-out-paths | head -1)
 [ -z "$again" ] || timeout 1800 nix build --rebuild "$from#scoot-blood-all" --no-link || wrong "the second build differs from the first"
 timeout 900 nix build "$from#scoot-blood-all.tests.fonts" --no-link || wrong "the bar finds no font on a stock NixOS"
+bash blood/bench/order-test.sh || wrong "blood/link.sh"
+# Lists that grow old: a word for the reader, no fault (PACKAGE.md, "The order of functions").
+said=$(command nix log "$all" 2>/dev/null | grep '^order/.* names are gone$\|^warning: order/') && echo "$said" || echo "no log of the build here: not known how old the lists in order/ are"
+[ -z "${GITHUB_ACTIONS:-}" ] || sed -n 's/^warning: /::warning::/p' <<<"$said"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 for link in "$all"/bin/*; do
     name=$(basename "$link") file=$(readlink -f "$link"); package=${file%/bin/*}

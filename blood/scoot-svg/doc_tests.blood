@@ -1,7 +1,7 @@
 namespace scootsvg
 
 priv fn why(t: str) -> str {
-    let _ = Doc.read(std.bytes.of_str(t)) catch { Bad { why } => return why }
+    let _ = read(std.bytes.of_str(t)) catch { Bad { why } => return why }
     ""
 }
 
@@ -24,15 +24,15 @@ test "what XML allows around the drawing is passed over" {
 }
 
 test "elements know what lies in them, and those of others are left out" {
-    let d = Doc.read(std.bytes.of_str("<svg><g><path/><x:y><rect/></x:y><circle/></g><rect/></svg>"))?
+    let d = read(std.bytes.of_str("<svg><g><path/><x:y><rect/></x:y><circle/></g><rect/></svg>"))?
     assert d.nodes.len() == 5
     assert d.nodes[0].end == 5 && d.nodes[1].end == 4 && d.nodes[2].end == 3 && d.nodes[4].tag == .Rect
-    let p = Doc.read(std.bytes.of_str("<s:svg><s:rect/><rect/></s:svg>"))?
+    let p = read(std.bytes.of_str("<s:svg><s:rect/><rect/></s:svg>"))?
     assert p.nodes.len() == 2
 }
 
 test "values are read with what their entities stand for" {
-    let d = Doc.read(std.bytes.of_str("<!DOCTYPE svg [<!ENTITY a 'red'><!ENTITY % p 'x'><!-- <!ENTITY a 'no'> -->]><svg id='&lt;&a;&gt;&amp;&#x41;' fill='&a;'/>"))?
+    let d = read(std.bytes.of_str("<!DOCTYPE svg [<!ENTITY a 'red'><!ENTITY % p 'x'><!-- <!ENTITY a 'no'> -->]><svg id='&lt;&a;&gt;&amp;&#x41;' fill='&a;'/>"))?
     assert d.of(must(d, 0, .Id)).eq(b"<red>&?")
     assert d.of(must(d, 0, .Fill)).eq(b"red")
     assert d.get(0, .Stroke) is .None
@@ -40,19 +40,24 @@ test "values are read with what their entities stand for" {
 
 test "a link counts whatever its namespace is called, a plain one first" {
     for t in ["<svg href='#a'/>", "<svg xlink:href='#a'/>", "<svg q:href='#a'/>", "<svg xlink:href='#b' href='#a'/>", "<svg href='#a' xlink:href='#b'/>"] {
-        let d = Doc.read(std.bytes.of_str(t))?
+        let d = read(std.bytes.of_str(t))?
         assert d.of(must(d, 0, .Href)).eq(b"#a")
     }
 }
 
+priv fn named_as(d: Doc, id: Span, kind: Kind) -> Option<u64> {
+    let cost = Budget.of(1)
+    d.find(id, kind, mut cost) catch { Bad { .. } => .None }
+}
+
 test "an id is found by the kind of its element, the last one first" {
-    let d = Doc.read(std.bytes.of_str("<svg><linearGradient id='a'/><path id='a'/><radialGradient id='a'/><g id='b'/><mask id='ab'/><path id=''/></svg>"))?
-    assert d.find(must(d, 1, .Id), .Gradient) == .Some(3)
-    assert d.find(must(d, 1, .Id), .Drawn) == .Some(2)
-    assert d.find(must(d, 1, .Id), .Mask) is .None
-    assert d.find(must(d, 5, .Id), .Mask) == .Some(5)
-    assert d.find(must(d, 4, .Id), .Clip) is .None
-    assert d.find(Span {}, .Drawn) is .None
+    let d = read(std.bytes.of_str("<svg><linearGradient id='a'/><path id='a'/><radialGradient id='a'/><g id='b'/><mask id='ab'/><path id=''/></svg>"))?
+    assert named_as(d, must(d, 1, .Id), .Gradient) == .Some(3)
+    assert named_as(d, must(d, 1, .Id), .Drawn) == .Some(2)
+    assert named_as(d, must(d, 1, .Id), .Mask) is .None
+    assert named_as(d, must(d, 5, .Id), .Mask) == .Some(5)
+    assert named_as(d, must(d, 4, .Id), .Clip) is .None
+    assert named_as(d, Span {}, .Drawn) is .None
 }
 
 test "there is an end to size, depth, elements and entities" {
@@ -63,7 +68,7 @@ test "there is an end to size, depth, elements and entities" {
     for _ in 0..MOST_NODES { many.push("<g/>") }
     assert why(many) == "too many elements"
     let long: Vec<u8> = Vec.filled(MOST_TEXT + 1, ' ')
-    let _ = Doc.read(long) catch { Bad { why } => { assert why == "too long"; return } }
+    let _ = read(long) catch { Bad { why } => { assert why == "too long"; return } }
     assert false
 }
 
@@ -74,4 +79,9 @@ test "entities cannot make a small file large" {
     for _ in 0..200 { t.push("&a;") }
     t.push("'/>")
     assert why(t) == "its entities are too long"
+}
+
+priv fn read(move text: Vec<u8>) -> Doc fails { Bad } {
+    let cost = Budget.of(1)
+    Doc.read(move text, mut cost)?
 }

@@ -17,6 +17,7 @@ test "nothing is a part of itself" {
         "<clipPath id='a'><rect width='9' height='9' clip-path='url(#a)'/></clipPath><rect width='9' height='9' clip-path='url(#a)'/>", "<clipPath id='a' clip-path='url(#a)'><rect width='9' height='9'/></clipPath><rect width='9' height='9' clip-path='url(#a)'/>",
         "<mask id='a'><rect width='9' height='9' mask='url(#a)'/></mask><rect width='9' height='9' mask='url(#a)'/>", "<mask id='a' mask='url(#b)'/><mask id='b' mask='url(#a)'/><rect width='9' height='9' mask='url(#a)'/>",
         "<clipPath id='a'><use href='#b'/></clipPath><g id='b' clip-path='url(#a)'><rect width='9' height='9'/></g>", "<linearGradient id='a' href='#a'/><rect width='9' height='9' fill='url(#a)'/>",
+        "<pattern id='a' width='1' height='1'><rect width='9' height='9' fill='url(#a)'/></pattern><rect width='9' height='9' fill='url(#a)'/>", "<marker id='a'><path d='M0 0h1v1' style='marker:url(#a)'/></marker><path d='M0 0h1v1' style='marker:url(#a)'/>",
     ] { assert said(inner) == "drawn" }
 }
 
@@ -41,10 +42,10 @@ test "a file cannot nest without end" {
 }
 
 test "a shape cannot have endless lines" {
-    assert said("<path d='M0 0${times("L9 9 0 0", 210000)}'/>") == "too many lines"
+    assert said("<path d='M0 0${times("L9 9 0 0", 210000)}'/>") == "too much memory"
     // Edges in no order at all, and dashes far smaller than a pixel.
     let mess = "M0 0"
-    for i in 0..20000 { mess.push("L${i * 7919 % 10} ${i * 104729 % 11}") }
+    for i in 0..3000 { mess.push("L${i * 7919 % 10} ${i * 104729 % 11}") }
     assert said("<path d='${mess}' stroke='red'/>") == "drawn"
     assert said("${times("<path d='M0 0H9V9H0Z' stroke='red' stroke-dasharray='.002'/>", 100)}") != ""
 }

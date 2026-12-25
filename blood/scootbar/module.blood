@@ -130,3 +130,13 @@ pub fn Trigger.of(name: str) -> Option<Trigger> {
 }
 
 pub fn Trigger.scrolls(t: Trigger) -> bool { t is .ScrollUp | .ScrollDown }
+
+test "a set of modules" {
+    let s = Set.none()
+    for m in LISTED { s.add(m) }
+    s.drop(.Clock)
+    s.drop(.Clock)
+    for m in LISTED { assert s.has(m) == (m != .Clock) }
+    for m in LISTED { s.drop(m) }
+    assert s.empty()
+}

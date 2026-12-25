@@ -92,7 +92,7 @@ n.answer(XDG_SURFACE, 4, n.wire.word(e, 0))
 n.answer(XDG_SURFACE, 4, 0)
 >>>>
 
-<<<< scoot/glass.blood
+<<<< scoot/glass.blood @gpu
     if !scoot.sys.still_has(piece.fd, (first + n - 1).to_u64()) { g.skins[k].short = true }
 
 ====
@@ -104,19 +104,19 @@ g.skins[k].news = g.skins[k].version != piece.version
 g.skins[k].news = false
 >>>>
 
-<<<< scoot-gl/glass.blood
+<<<< scoot-gl/glass.blood @gpu
 * (b.x * b.y)) >> 16
 ====
 * (b.x * b.y) + 32768) >> 16
 >>>>
 
-<<<< scoot-gl/glass.blood
+<<<< scoot-gl/glass.blood @gpu
 else if (t == 5) p = p.yx;
 ====
 else if (t == 5) p = q.yx;
 >>>>
 
-<<<< scoot-gl/glass.blood
+<<<< scoot-gl/glass.blood @gpu
 if look.alpha { g.calls.enable } else { g.calls.disable }
 ====
 g.calls.enable

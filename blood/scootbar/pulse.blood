@@ -5,9 +5,6 @@ namespace scootbar.pulse
 
 pub const NORM: u32 = 65_536
 pub const NONE: u32 = 0xffffffff
-const MAX_FRAME: u64 = 65_536
-const MAX_NAME: u64 = 128
-const MAX_CHANNELS: u64 = 32
 
 pub const ERROR: u32 = 0
 pub const REPLY: u32 = 2
@@ -123,113 +120,6 @@ pub fn Talk.feed(mut v: Talk, bytes: [u8]) -> bool {
     v.input.copy_within(0, at, rest)
     v.input.truncate(rest)
     good
-}
-
-/// The length of the frame `bytes` start with: 0 if it is not all there,
-/// -1 if it is none.
-pub fn frame_len(bytes: [u8]) -> i64 {
-    if bytes.len() < 20 { return 0 }
-    let len = std.bytes.load_u32_be(bytes, 0).to_u64()
-    if len < 10 || len > MAX_FRAME { return -1 }
-    if bytes.len() < 20 + len { return 0 }
-    if bytes[20] != 'L' || bytes[25] != 'L' { return -1 }
-    (20 + len).to_i64()
-}
-
-/// Reads tagged values. The first that is not what was asked for spoils it.
-pub struct Reader {
-    pub at: u64 = 0
-    pub bad: bool = false
-}
-
-pub fn Reader.skip(mut r: Reader, d: [u8], n: u64) -> u64 {
-    let from = r.at
-    if r.bad || n > d.len() - from {
-        r.bad = true
-        return 0
-    }
-    r.at += n
-    from
-}
-
-pub fn Reader.tag(mut r: Reader, d: [u8], tag: u8) {
-    let at = r.skip(d, 1)
-    if !r.bad && d[at] != tag { r.bad = true }
-}
-
-pub fn Reader.u32(mut r: Reader, d: [u8]) -> u32 {
-    r.tag(d, 'L')
-    let at = r.skip(d, 4)
-    if r.bad { 0 } else { std.bytes.load_u32_be(d, at) }
-}
-
-/// Reads a string into `into`, cut at a character to what is kept of a
-/// name. False for the null string.
-pub fn Reader.text(mut r: Reader, d: [u8], mut into: Vec<u8>) -> bool {
-    into.clear()
-    let at = r.skip(d, 1)
-    if r.bad || d[at] == 'N' { return false }
-    if d[at] != 't' {
-        r.bad = true
-        return false
-    }
-    let end = r.at
-    while end < d.len() && d[end] != 0 { end += 1 }
-    if end == d.len() {
-        r.bad = true
-        return false
-    }
-    let cut = std.num.min(end, r.at + MAX_NAME)
-    while cut < end && cut > r.at && d[cut] & 0xc0 == 0x80 { cut -= 1 }
-    into.push_bytes(d[r.at..cut])
-    r.at = end + 1
-    true
-}
-
-pub fn Reader.spec(mut r: Reader, d: [u8]) {
-    r.tag(d, 'a')
-    let _ = r.skip(d, 6)
-}
-
-pub fn Reader.map(mut r: Reader, d: [u8]) {
-    r.tag(d, 'm')
-    let at = r.skip(d, 1)
-    if r.bad { return }
-    if d[at].to_u64() > MAX_CHANNELS { r.bad = true }
-    let _ = r.skip(d, d[at].to_u64())
-}
-
-/// The names of the default sink and source; false if malformed.
-pub fn server_info(d: [u8], mut r: Reader, mut sink: Vec<u8>, mut source: Vec<u8>) -> bool {
-    for _ in 0..4 { let _ = r.text(d, mut sink) }
-    r.spec(d)
-    let _ = r.text(d, mut sink)
-    let _ = r.text(d, mut source)
-    let _ = r.u32(d)
-    if !r.bad && r.at < d.len() && d[r.at] == 'm' { r.map(d) }
-    !r.bad
-}
-
-pub fn device_info(d: [u8], mut r: Reader) -> Option<Device> {
-    let v = Device {}
-    v.index = r.u32(d)
-    if !r.text(d, mut v.name) { return .None }
-    let _ = r.text(d, mut v.description)
-    r.spec(d)
-    r.map(d)
-    let _ = r.u32(d)
-    r.tag(d, 'v')
-    let at = r.skip(d, 1)
-    if r.bad || d[at] == 0 || d[at].to_u64() > MAX_CHANNELS { return .None }
-    v.channels = d[at].to_u64()
-    for _ in 0..v.channels {
-        let one = r.skip(d, 4)
-        if !r.bad { v.level = std.num.max(v.level, std.bytes.load_u32_be(d, one)) }
-    }
-    let mute = r.skip(d, 1)
-    if r.bad || d[mute] != '1' && d[mute] != '0' { return .None }
-    v.muted = d[mute] == '1'
-    .Some(v)
 }
 
 /// Acts on the frame in `frame`.
@@ -359,33 +249,13 @@ priv fn Talk.after(mut v: Talk, next: Next) {
     }
 }
 
-pub fn put_u32(mut out: Vec<u8>, x: u32) {
-    out.push_byte('L')
-    out.push_u32_be(x)
-}
-
-pub fn put_text(mut out: Vec<u8>, text: [u8]) {
-    out.push_byte('t')
-    out.push_bytes(text)
-    out.push_byte(0)
-}
-
-pub fn put_frame(mut out: Vec<u8>, command: u32, tag: u32, body: [u8]) {
-    out.push_u32_be((10 + body.len()).to_u32())
-    out.push_u32_be(NONE)
-    for _ in 0..3 { out.push_u32_be(0) }
-    put_u32(mut out, command)
-    put_u32(mut out, tag)
-    out.push_bytes(body)
-}
-
 priv fn Talk.request(mut v: Talk, command: u32, expect: Expect) {
     put_frame(mut v.out, command, v.tag, v.body)
     v.tag += 1
     v.waiting = .Some(expect)
 }
 
-priv fn Talk.event(mut v: Talk, event: u32, index: u32) -> bool {
+fn Talk.event(mut v: Talk, event: u32, index: u32) -> bool {
     let kind = event & 0xf0
     let about = event & 0x0f
     if kind != 0 && kind != 0x10 && kind != 0x20 { return false }
