@@ -400,3 +400,15 @@ test "a buffer that screens read goes back when the last of them is done, and so
     b.e.w.unlend(other)
     assert fault(b.e.w) == ""
 }
+
+test "a commit that was waited for takes the resting pointer along when it is there, not before" {
+    let b = bench()
+    b.e.w.point(1, 50.0, 50.0)
+    let none = b.e.g.fresh()
+    scoot.ask.wl_compositor_create_region(mut b.e.g.out, COMPOSITOR, none)
+    scoot.ask.wl_surface_set_input_region(mut b.e.g.out, b.s, none)
+    b.shows(b.one, 5, 1)
+    assert b.on_show() == 0 && b.e.w.seat.pointer.is_some()
+    b.e.w.arrived(b.e.w.asks[0].key)
+    assert b.on_show() != 0 && !b.e.w.seat.pointer.is_some()
+}

@@ -28,7 +28,7 @@ priv fn Window.moves(x: Window) -> bool { x.visible && !x.floating && !x.fullscr
 /// beside those in view, or none for a lock. The pointer is on one of them.
 fn World.recall(mut w: World) {
     restack(mut w)
-    let _ = refocus_pointer(mut w)
+    let _ = refocus_pointer(mut w, false)
 }
 
 /// It is `now`, and a frame is about to be drawn.

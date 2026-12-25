@@ -11,6 +11,21 @@ pub struct Seat {
     /// Where the pointer's surface begins.
     pub origin_x: f64 = 0.0
     pub origin_y: f64 = 0.0
+    /// Where on it its client was told that the pointer is.
+    told_x: f64 = 0.0
+    told_y: f64 = 0.0
+    /// Somebody moved the pointer on that surface. One that came to a resting
+    /// pointer hears only that it is there: a motion would read as the user's,
+    /// who may be on no matter what.
+    hovers: bool = false
+    /// The surface moved under a resting pointer, and its client is to hear of
+    /// that before the next button, turn of the wheel or gesture.
+    behind: bool = false
+    /// A press is on its way: what it moves does not take the pointer from whom
+    /// it is for.
+    pressing: bool = false
+    /// The buttons were pressed over nothing, so nobody hears of them.
+    press_bare: bool = false
     /// Buttons held down. While any is, the pointer stays with the surface that
     /// was told of it.
     pub buttons: Vec<u32> = []
@@ -246,20 +261,57 @@ fn leave_pointer(mut w: World) {
     }
 }
 
-/// Whether who has the pointer has it wherever it goes.
-fn World.keeps_pointer(w: World) -> bool { w.seat.drag is .Some(_) || w.seat.haul is .Some(_) || w.seat.buttons.len() > 0 && w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+/// Whether who has the pointer, or nobody, has it wherever it goes.
+fn World.keeps_pointer(w: World) -> bool {
+    if w.seat.drag is .Some(_) || w.seat.haul is .Some(_) { return true }
+    if w.seat.buttons.is_empty() { return false }
+    if w.seat.press_bare { true } else { w.seat.press_client == w.seat.pointer.client && w.has_id(w.seat.pointer) }
+}
 
-/// Finds what is under the pointer and tells who lost it and who has it.
-/// True when it changed hands.
-priv fn refocus_pointer(mut w: World) -> bool {
+/// Where on its surface the pointer is.
+priv fn World.spot_on(w: World) -> (f64, f64) { (w.seat.x - w.seat.origin_x, w.seat.y - w.seat.origin_y) }
+
+/// Tells who has the pointer where it is.
+priv fn say_motion(mut w: World, time: u32) {
+    let c = w.seat.pointer.client
+    let k = w.zoom(c).to_f64()
+    let (x, y) = w.spot_on()
+    for i in 0..w.clients[c].pointers.len() {
+        let to = w.to(c, w.clients[c].pointers[i])
+        scoot.wl_pointer.send_motion(mut w.clients[c].out, to, time, fixed(x * k), fixed(y * k))
+        scoot.wl_pointer.send_frame(mut w.clients[c].out, to)
+    }
+    w.seat.told_x = x
+    w.seat.told_y = y
+    w.seat.hovers = true
+    w.seat.behind = false
+}
+
+/// What is done next is for the place the pointer is at now.
+fn World.catch_up_pointer(mut w: World) { if w.seat.behind && w.has_id(w.seat.pointer) && !w.keeps_pointer() { say_motion(mut w, w.idle_ms()) } }
+
+/// Finds what is under the pointer and tells who lost it and who has it; with
+/// `moved` false because something else did. True when it changed hands.
+priv fn refocus_pointer(mut w: World, moved: bool) -> bool {
     let old = w.seat.pointer
-    if w.keeps_pointer() || w.reach(w.seat.x, w.seat.y) is .Held { return false }
+    if w.keeps_pointer() || w.seat.pressing || w.reach(w.seat.x, w.seat.y) is .Held || !moved && w.stays_confined() { return false }
     let next = aim(mut w)
-    if next == old { return false }
+    if next == old {
+        if moved || !w.has_id(old) { return false }
+        let (x, y) = w.spot_on()
+        w.seat.behind = x != w.seat.told_x || y != w.seat.told_y
+        if w.seat.behind && w.seat.hovers { say_motion(mut w, w.idle_ms()) }
+        return false
+    }
     leave_pointer(mut w)
     if old.client != next.client { w.seat.cursor = ARROW }
     w.seat.pointer = next
+    w.seat.hovers = false
+    w.seat.behind = false
     if next.is_some() {
+        let (x, y) = w.spot_on()
+        w.seat.told_x = x
+        w.seat.told_y = y
         let serial = w.next_serial()
         w.seat.entered = serial
         for i in 0..w.clients[next.client].pointers.len() { enter_pointer(mut w, next.client, w.clients[next.client].pointers[i], serial) }
@@ -286,22 +338,25 @@ pub fn World.nudge(mut w: World, time: u32, x: f64, y: f64, by: [f64; 4]) {
     w.hold_pointer()
     if w.seat.haul is .Some(h) { w.go_along(h); return }
     if w.seat.drag is .Some(d) { if d.x { w.x_drag_to(time) } else { w.drag_to(time); return } }
-    if refocus_pointer(mut w) { return }
-    let at = w.seat.pointer
-    if !w.has_id(at) { return }
-    let k = w.zoom(at.client).to_f64()
-    let (px, py) = (fixed((w.seat.x - w.seat.origin_x) * k), fixed((w.seat.y - w.seat.origin_y) * k))
-    for i in 0..w.clients[at.client].pointers.len() {
-        let to = w.to(at.client, w.clients[at.client].pointers[i])
-        scoot.wl_pointer.send_motion(mut w.clients[at.client].out, to, time, px, py)
-        scoot.wl_pointer.send_frame(mut w.clients[at.client].out, to)
-    }
+    let _ = refocus_pointer(mut w, true)
+    // Also to whom it came just now: that says a hand moved it there.
+    if w.has_id(w.seat.pointer) { say_motion(mut w, time) }
+}
+
+/// The pointer is there now, though nobody is known to have moved it.
+pub fn World.rest_at(mut w: World, x: f64, y: f64) {
+    if !(w.reach(x, y) is .Free) || w.keeps_pointer() { return }
+    w.seat.x = x
+    w.seat.y = y
+    w.hold_pointer()
+    let _ = refocus_pointer(mut w, false)
 }
 
 pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     w.stir()
     if w.seat.buttons.contains(button) == down { return }
     let first = down && w.seat.buttons.is_empty()
+    w.catch_up_pointer()
     if down {
         w.press_beside_panel()
         if first { click(mut w); w.seat.press_client = NONE }
@@ -313,6 +368,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
         if w.seize(button) { return }
     }
     let at = w.seat.pointer
+    if first { w.seat.press_bare = !w.has_id(at) }
     if w.has_id(at) {
         let serial = w.next_serial()
         let state = if down { scoot.wl_pointer.BUTTON_STATE_PRESSED } else { scoot.wl_pointer.BUTTON_STATE_RELEASED }
@@ -327,7 +383,7 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     }
     if w.seat.buttons.is_empty() { if w.seat.drag is .Some(d) && d.x { w.x_drag_let_go(d) } else { w.drop_drag() } }
     // Let go: whatever is under it now gets it.
-    if !down && w.seat.buttons.is_empty() { let _ = refocus_pointer(mut w) }
+    if !down && w.seat.buttons.is_empty() { let _ = refocus_pointer(mut w, false) }
 }
 
 /// The first button going down gives what is under it the keyboard, and
@@ -353,12 +409,17 @@ priv fn click(mut w: World) {
     } else { w.seat.clicked = 0 }
     // The keyboard goes with the click, also to a bar.
     w.moved = true
+    // A column that was half in sight slides away from under the pointer; the
+    // press is still for that.
+    w.seat.pressing = true
     w.settle()
+    w.seat.pressing = false
 }
 
 /// Turns the wheel by `dx` and `dy` clicks.
 pub fn World.scroll(mut w: World, time: u32, dx: f64, dy: f64) {
     w.stir()
+    w.catch_up_pointer()
     let at = w.seat.pointer
     if !w.has_id(at) || dx == 0.0 && dy == 0.0 { return }
     for i in 0..w.clients[at.client].pointers.len() {

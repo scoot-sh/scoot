@@ -224,7 +224,7 @@ priv fn Nested.typed(n: Nested, e: scootkit.wire.Event) -> Option<scoot.input.In
 priv fn Nested.pointed(mut n: Nested, e: scootkit.wire.Event) -> Option<scoot.input.Input> {
     let (a, b) = (n.wire.word(e, 0), n.wire.word(e, 1))
     match e.opcode {
-        0 => return .Some(.Point { x: pixels(n.wire.word(e, 2)), y: pixels(n.wire.word(e, 3)) })
+        0 => return .Some(.Came { x: pixels(n.wire.word(e, 2)), y: pixels(n.wire.word(e, 3)) })
         // A scroll without its end is nobody's.
         1 => {
             n.wheel = scoot.wheel.Wheel {}
