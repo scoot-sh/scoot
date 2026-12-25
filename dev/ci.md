@@ -21,11 +21,10 @@ side so a run costs the longest job, not the sum:
   their files start it only through their manifests and the cursor
   shapes. `check-ci-filters.py` derives what the checks build from
   `flake.nix` and fails on a file that must start the job and doesn't.
-- `blood` checks, tests and packages `blood/` on arm64, on the `blood` gate
-  alone: a Rust change never starts it, and a change in `blood/` starts no
-  Rust job. Only its downloaded packages are cached: Blood 0.0.22 can take old
-  code for new, so nothing it compiled is kept.
-  `nix develop .#blood-ci` is its shell; `blood/PACKAGE.md` has its minutes.
+- `blood`, `blood-packages` and `blood-distro` are all that a change in
+  `blood/` starts, and a Rust change starts none of them.
+  `blood/PACKAGE.md`, "CI", has what runs when, what each costs, and what
+  may be cached. `blood-nightly.yml` runs what takes hours.
 - `linux-minimal` restores the `linux` cargo cache read-only and rebuilds
   Smithay under its own feature unification. It does not save: a
   feature-rebuilt `target/` is useless to the default build and would only

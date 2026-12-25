@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # blood-test [OPTION...]: every test of blood/, in groups that run side by side,
 # each with what Blood keeps in a folder of its own. The options go to
-# `blood test`, such as `--timeout 60` or `-k clock`.
+# `blood test`, such as `--timeout 60` or `-k clock`. `--half 1` or `--half 2`, first,
+# runs only that half of the groups, for two machines that share the work.
 #
 # One `blood test` works through the packages one after the other. And Blood
 # 0.0.22 does not find again what it knew of a run when that is more than about
@@ -12,7 +13,12 @@
 # wrong one (scripts/blood-fresh says when). What you report, merge or ship is
 # `scripts/blood-fresh scripts/blood-test`, which starts from nothing.
 set -euo pipefail
-case ${1-} in -h | --help) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+half=
+if [ "${1-}" = --half ]; then
+    half=${2-}
+    case $half in 1 | 2) shift 2 ;; *) echo "blood-test: --half is 1 or 2" >&2; exit 2 ;; esac
+fi
 cd "$(dirname "$0")/../blood"
 stores=${BLOOD_DB:-$PWD/.blood/tests}
 out=$(mktemp -d)
@@ -45,7 +51,8 @@ done < <(grep -rlE "$is_test" scoot --include='*.blood' | LC_ALL=C sort)
 
 cores=$(getconf _NPROCESSORS_ONLN)
 if command -v nproc >/dev/null; then cores=$(nproc); fi
-export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + 5) / 6))}
+share=6; [ -z "$half" ] || share=3
+export BLOOD_JOBS=${BLOOD_JOBS:-$(((cores + share - 1) / share))}
 names=()
 options=$#
 # A group takes up to 1.2 GB when it starts from nothing. Too many at once, and the
@@ -56,6 +63,8 @@ run() {
     local name=$1
     shift
     [ $# -gt "$options" ] || return 0
+    # Each about 170 s of processor time. What is not in the first is in the second.
+    case $name in scoot-1 | scoot-2 | kept) [ "$half" != 2 ] || return 0 ;; *) [ "$half" != 1 ] || return 0 ;; esac
     names+=("$name")
     while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do sleep 0.1; done
     { t=$SECONDS; r=0; BLOOD_DB=$stores/$name blood test "$@" >"$out/$name" 2>&1 || r=$?; echo $((SECONDS - t)) >"$out/$name.s"; exit $r; } &
