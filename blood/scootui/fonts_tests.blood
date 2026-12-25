@@ -35,7 +35,7 @@ test "a family is taken whole from the first folder that has it" {
 }
 
 /// What is found and said by a session with only the folder `home` to look in.
-priv fn chosen(home: str, w: Wish) -> str needs { std.sys.Fs, std.os.Libc } {
+priv fn chosen(home: str, w: Wish) -> str needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
     provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", home)
         std.sys.Env.Test.set("XDG_DATA_DIRS", home)

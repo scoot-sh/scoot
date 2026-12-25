@@ -54,7 +54,7 @@ priv fn View.mark(v: View, l: Look, t: Target) -> Option<scootkit.tile.Color> {
 priv fn Brush.words(mut b: Brush, mut on: scootui.draw.layer.Layer, w: Words, em: f32, ink: scootkit.tile.Color, lens: Lens) needs { std.os.Libc } {
     let y = lens.row(w.y)
     if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64() || y > on.height + (em * 2.0).to_i64() { return } }
-    b.text.write(mut on, w.text, face(em, 400), 0.0, lens.column(w.x), y, solid(ink), on.all())
+    b.text.draw(mut on, w.text, face(em, 400), 0.0, lens.column(w.x), y, solid(ink), on.all())
 }
 
 priv fn Brush.header(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: Look, lens: Lens) needs { std.os.Libc } {
@@ -228,7 +228,7 @@ priv fn Brush.item(mut b: Brush, mut on: scootui.draw.layer.Layer, v: View, l: L
         if k == 0 { on.fill(shape, solid(if on_it > 0 { s.tone.primary_on } else { s.tone.primary })) } else if on_it > 0 { on.fill(shape, scootui.draw.layer.Ink { color: l.foreground, alpha: on_it }) }
         let run = face(lens.em(label_size(em)), 400)
         let wide = b.text.measure(i.buttons[k].label, run)
-        b.text.write(mut on, i.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, box.y + b.text.baseline(run.em, box.h), solid(l.foreground), on.all())
+        b.text.draw(mut on, i.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, box.y + b.text.baseline(run.em, box.h), solid(l.foreground), on.all())
     }
     if i.badge is .Some(p) {
         let (box, rim) = (lens.rect(p), lens.px(2))

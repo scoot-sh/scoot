@@ -124,7 +124,7 @@ pub fn Screen.on(socket: i32, c: Config, move look: Look, font: str, gap: i64) -
 /// The font to draw with, and its files: the one given, or the look's.
 priv fn font_for(given: str, look: Look, mut said: Vec<str>) -> (scootui.draw.text.Text, scootui.draw.text.Files) needs { std.sys.Fs, std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { Blind } {
     let wish = scootui.fonts.Wish { given: given.clone(), file: look.font_file.clone(), family: look.font.clone(), bold: true }
-    let c = scootui.fonts.choose(wish, { files => try scootui.draw.text.Text.family(files, look.weights()) }) catch { scootui.fonts.None { why } => fail Blind { why } }
+    let c = scootui.fonts.choose(wish, { files => try scootui.draw.text.Text.of(files, look.weights()) }) catch { scootui.fonts.None { why } => fail Blind { why } }
     if c.said() != "" { said.push(c.said()) }
     let files = c.files.clone()
     (c.font, files)
@@ -143,6 +143,7 @@ priv fn Screen.take_font(mut s: Screen, move text: scootui.draw.text.Text) needs
 /// Nothing is drawn for now. A font that is small in memory is kept, so that the next
 /// card finds it open; one that was read whole, or that is another by now, is not.
 priv fn Screen.put_by(mut s: Screen) needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+    if !s.brush.text.is_light(KEPT) { s.brush.text.shed() }
     if !s.brush.text.is_light(KEPT) { return s.take_font(scootui.draw.text.Text.none()) }
     s.brush.text.tidy()
     s.brush.fresh()
@@ -163,7 +164,7 @@ pub fn Screen.follow(mut s: Screen, c: Config, look: Option<Look>, gap: i64, now
             } catch { Blind { why } => s.warnings.push("keeping the font: ${why}") }
         } else if s.brush.text.is_open() {
             // Even by the same name it may be another font by now.
-            try { s.take_font(scootui.draw.text.Text.family(s.found, l.weights())?) } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
+            try { s.take_font(scootui.draw.text.Text.of(s.found, l.weights())?) } catch { scootui.draw.font.Unusable { why } => s.warnings.push("keeping the font: ${why}") }
         }
         if s.surface == 0 && s.pane.surface == 0 && s.toaster.surface == 0 { s.put_by() }
     }
@@ -379,7 +380,10 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
         s.warned = false
     }
     if desk.cards.any({ c => c.note.runs.any({ r => r.style.italic }) }) { s.brush.text.add_italic(s.found.regular) }
-    let stack = stack(desk.cards, s.worn(), mut s.brush.text, wall)
+    // The layout measures every letter that is painted.
+    let laid = stack(desk.cards, s.worn(), mut s.brush.text, wall)
+    while scootui.spare.mend(mut s.brush.text) { laid = stack(desk.cards, s.worn(), mut s.brush.text, wall) }
+    let stack = move laid
     let (wear, said): (Vec<Wear>, Vec<Said>) = ([], [])
     for c in stack.cards {
         let .Some(i) = desk.card(c.id) else { continue }
@@ -407,7 +411,7 @@ pub fn Screen.refresh(mut s: Screen, desk: Desk, fresh: [u32], gone: [(u32, Reas
 
 /// Reads the font, if that is not done.
 pub fn Screen.letters(mut s: Screen) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } fails { scootui.draw.font.Unusable } {
-    if !s.brush.text.is_open() { s.take_font(scootui.draw.text.Text.family(s.found, s.closet.look.weights())?) }
+    if !s.brush.text.is_open() { s.take_font(scootui.draw.text.Text.of(s.found, s.closet.look.weights())?) }
 }
 
 priv fn Screen.worn(s: Screen) -> Dress {

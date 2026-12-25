@@ -269,7 +269,7 @@ priv fn Field.own_row(f: Field, share: scootui.draw.shape.Share, y: i64) -> i64 
 }
 
 /// Paints the field with its corner at `x`, `y`, as it was last observed.
-pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, card: scootui.draw.card.Card, x: i64, y: i64, now: u64) {
+pub fn Field.paint(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, card: scootui.draw.card.Card, x: i64, y: i64, now: u64) needs { std.os.Libc } {
     let shape = if card.layout == "" { f.shape } else { f.badged }
     let chars = dots_of(card)
     let lit = f.lit.level(now, look.motion)
@@ -309,7 +309,7 @@ priv fn Field.capsule(f: Field, mut on: scootui.draw.layer.Layer, look: scootui.
 /// How much is left of what a disabled field pales.
 priv fn Field.dimmed(f: Field, look: scootui.draw.look.Look, now: u64) -> u32 { 255 - (115.0 * std.f32.clamp(f.off.level(now, look.motion), 0.0, 1.0)).round().to_u32() }
 
-priv fn Field.placeholder(f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, left: i64, top: i64, now: u64) {
+priv fn Field.placeholder(f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, shape: scootui.draw.shape.Shape, left: i64, top: i64, now: u64) needs { std.os.Libc } {
     let shown = scootui.draw.layer.level(f.blank.level(now, look.motion))
     if shown == 0 { return }
     let alpha = scootui.draw.layer.of(scootui.draw.layer.of(if look.high_contrast { 255 } else { 191 }, f.dimmed(look, now)), shown)
@@ -357,7 +357,7 @@ priv fn Field.paint_end(f: Field, mut on: scootui.draw.layer.Layer, look: scootu
 }
 
 /// The layout's badge between `from` and `to`, at the right.
-priv fn Field.badge(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, shape: scootui.draw.shape.Shape, from: i64, to: i64, middle: i64) {
+priv fn Field.badge(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, shape: scootui.draw.shape.Shape, from: i64, to: i64, middle: i64) needs { std.os.Libc } {
     code(f.layout, mut f.label)
     if f.label.len() == 0 { return }
     let run = scootui.draw.text.Run { em: shape.px(11).to_f32(), weight: 600, tabular: true }
@@ -419,7 +419,7 @@ priv fn characters(words: [u8], from: u64, to: u64) -> u64 {
 
 /// Paints the line that says caps lock is on, when it is, for a field at `x`,
 /// `y`.
-pub fn Field.caps_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) {
+pub fn Field.caps_line(mut f: Field, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, card: scootui.draw.card.Card, share: scootui.draw.shape.Share, x: i64, y: i64) needs { std.os.Libc } {
     if !says_caps(card) { return }
     let row = scootui.draw.geom.Rect { x, y: f.own_row(share, y), w: f.shape.width, h: f.shape.px(20) }
     let run = scootui.draw.text.Run { em: f.shape.px(14).to_f32(), weight: 500 }

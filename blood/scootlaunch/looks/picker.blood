@@ -257,6 +257,7 @@ priv fn App.tried(mut a: App, sh: scootui.shell.Shell) needs { std.sys.Clock, st
     try {
         let (text, note) = scootui.fonts.open(font)?
         if note != "" { scootlaunch.start.warn(note) }
+        a.p.text.close()
         a.p.text = move text
         a.p.fresh = true
     } catch { scootui.fonts.None { why } => scootlaunch.start.warn("keeping the font: ${why}") }
@@ -294,6 +295,7 @@ priv fn App.show(mut a: App, mut sh: scootui.shell.Shell, id: u32) needs { std.s
     let was: Option<(i64, i64)> = if a.p.fresh { .None } else { a.told_place }
     let spot = Spot { wide: width.to_f64() * a.p.scale, high: out * a.p.scale, x: GAP.to_f64() * a.p.scale, y: top * a.p.scale }
     let new = a.p.paint(a.m, g, a.behind, spot, size.width, size.height)
+    while scootui.spare.mend(mut a.p.text) { new = new.union(a.p.paint(a.m, g, a.behind, spot, size.width, size.height)) }
     let .Some(owed) = sh.open(id, new, false)? else { return }
     let row = (size.width * 4).to_u64()
     sh.put(id, owed, a.p.page.pixels, owed.y.to_u64() * row + (owed.x * 4).to_u64(), row)

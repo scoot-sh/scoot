@@ -24,4 +24,12 @@ pub fn stays(file: i32, s: std.sys.CStat) -> bool needs { scootkit.sys.Sys } {
 
 priv fn is_roots(owner: u32, mode: u32) -> bool { (owner == 0 || owner == NOBODY) && mode & 0o222 == 0 }
 
+/// Whether `s` is root's alone to write. A package puts a new file in the place of an old one,
+/// which whoever has it open keeps: good enough for a font that only stands in,
+/// where a copy written over it would cost a garbled letter.
+pub fn is_kept(s: std.sys.CStat) -> bool {
+    let owner = std.sys.stat_uid(s)
+    (owner == 0 || owner == NOBODY) && std.sys.stat_meta(s).mode.to_u32() & 0o022 == 0
+}
+
 priv const NOBODY: u32 = 65534

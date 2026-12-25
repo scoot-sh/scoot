@@ -1,0 +1,182 @@
+/// Outlines of variable fonts of the CFF2 kind, by a table made here.
+namespace scootui.draw.cff
+
+priv fn u16(mut b: Vec<u8>, v: u64) { b.push_byte((v >> 8 & 0xff).to_u8()); b.push_byte((v & 0xff).to_u8()) }
+priv fn u32(mut b: Vec<u8>, v: u64) { u16(mut b, v >> 16); u16(mut b, v & 0xffff) }
+
+/// An operand of five bytes, then its operator.
+priv fn told(mut b: Vec<u8>, v: u64, op: [u8]) { b.push_byte(29); u32(mut b, v); b.push_bytes(op) }
+
+priv fn listed(all: [Vec<u8>]) -> Vec<u8> {
+    let b: Vec<u8> = []
+    u32(mut b, all.len())
+    if all.len() == 0 { return b }
+    b.push_byte(2)
+    let at: u64 = 1
+    u16(mut b, at)
+    for x in all { at += x.len(); u16(mut b, at) }
+    for x in all { b.push_bytes(x) }
+    b
+}
+
+/// Regions along one axis: the first grows to its end, the second is highest at
+/// its middle. Set 0 has the first, set 1 has both.
+priv fn regions() -> Vec<u8> {
+    let b: Vec<u8> = []
+    u16(mut b, 1)
+    u32(mut b, 16)
+    u16(mut b, 2)
+    u32(mut b, 32)
+    u32(mut b, 40)
+    for v in [1u64, 2, 0, 16384, 16384, 0, 8192, 16384] { u16(mut b, v) }
+    for v in [0u64, 0, 1, 0] { u16(mut b, v) }
+    for v in [0u64, 0, 2, 0, 1] { u16(mut b, v) }
+    b
+}
+
+/// A table of two parts, whose glyphs are in the parts that `select` says. The
+/// first part's own routine draws a square of 100, the second's one of 200, and
+/// the second begins with set 1.
+priv fn table(glyphs: [Vec<u8>], select: [u8]) -> Vec<u8> {
+    let (b, store): (Vec<u8>, Vec<u8>) = ([2u8, 0, 5, 0, 26].to_vec(), [])
+    let varied = regions()
+    u16(mut store, varied.len())
+    store.push_bytes(varied)
+    let programs = listed(glyphs)
+    let own = [listed([[239u8, 6, 239, 7].to_vec()]), listed([[247u8, 92, 6, 247, 92, 7].to_vec()])]
+    // Each part's private dictionary, its routines right after it.
+    let dicts: Vec<Vec<u8>> = [[141u8, 19].to_vec(), [140u8, 22, 143, 19].to_vec()]
+    let at: u64 = 5 + 26 + 4
+    let (programs_at, select_at) = (at, at + programs.len())
+    let store_at = select_at + select.len()
+    let first = store_at + store.len()
+    let second = first + dicts[0].len() + own[0].len()
+    let fonts_at = second + dicts[1].len() + own[1].len()
+    let fonts: Vec<Vec<u8>> = []
+    for (size, from) in [(dicts[0].len(), first), (dicts[1].len(), second)] {
+        let f = [(139 + size).to_u8()].to_vec()
+        told(mut f, from, [18])
+        fonts.push(f)
+    }
+    told(mut b, programs_at, [17])
+    told(mut b, fonts_at, [12, 36])
+    told(mut b, select_at, [12, 37])
+    told(mut b, store_at, [24])
+    b[4] = (b.len() - 5).to_u8()
+    u32(mut b, 0)
+    b.push_bytes(programs)
+    b.push_bytes(select)
+    b.push_bytes(store)
+    for i in 0..2u64 { b.push_bytes(dicts[i]); b.push_bytes(own[i]) }
+    b.push_bytes(listed(fonts))
+    b
+}
+
+priv fn opened(b: [u8]) -> Option<Cff> { open(|at, len| b[std.num.min(at, b.len())..std.num.min(at + len, b.len())].to_vec()) }
+
+/// How a glyph looks with the axis at `at`: where it begins, and its size.
+priv fn shown(b: [u8], id: u64, at: i64) -> Option<(i64, i64, i64)> {
+    let .Some(c) = opened(b) else { return .None }
+    let .Some((from, len)) = c.where_of(id) else { return .None }
+    let (start, size) = c.span(b[from..from + len])
+    let pen = scootui.draw.outline.Pen.new()
+    pen.empty()
+    if !c.draw(id, b[start..start + size], [at], mut pen) { return .None }
+    if pen.bounds(1.0, 1.0) is .Drawn(d) { .Some((d.left, d.width, d.height)) } else { .None }
+}
+
+/// The pixels of a program that draws in 100 by 100.
+priv fn ink(program: [u8]) -> Vec<u8> {
+    let c = Cff { glyphs: NO_LIST, global: NO_LIST, varies: true }
+    let (pen, out): (scootui.draw.outline.Pen, Vec<u8>) = (scootui.draw.outline.Pen.new(), [])
+    pen.empty()
+    if c.draw(0, program, [], mut pen) && pen.bounds(1.0, 1.0) is .Drawn(b) { pen.fill(b, 1.0, 1.0, mut out) }
+    assert out.len() == 10_000 && out.any({ p => p > 200 })
+    out
+}
+
+/// One glyph of the first part.
+priv fn alone(program: [u8], at: i64) -> Option<(i64, i64, i64)> { shown(table([program.to_vec()], [0u8, 0]), 0, at) }
+
+priv const HALF: i64 = 8192
+priv const END: i64 = 16384
+
+test "each glyph has the routines and the regions of its part, however that is told" {
+    // 100 0 rmoveto and the first routine; then 100, 52 more by the first region and
+    // 20 by the second where the set has one, and a square.
+    let square = [239u8, 139, 21, 32, 10].to_vec()
+    let one = [239u8, 191, 140, 16, 139, 21, 32, 10].to_vec()
+    let two = [239u8, 191, 159, 140, 16, 139, 21, 32, 10].to_vec()
+    let glyphs = [square.clone(), square, one, two]
+    for select in [
+        [0u8, 0, 1, 0, 1].to_vec(),
+        [3u8, 0, 4, 0, 0, 0, 0, 1, 1, 0, 2, 0, 0, 3, 1, 0, 4].to_vec(),
+        [4u8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0, 4].to_vec(),
+    ] {
+        let b = table(glyphs, select)
+        assert shown(b, 0, HALF) == .Some((100, 100, 100)) && shown(b, 1, HALF) == .Some((100, 200, 200))
+        for (at, first, second) in [(0i64, 100i64, 100i64), (HALF, 126, 146), (END / 4, 113, 123), (END, 152, 152)] {
+            assert shown(b, 2, at) == .Some((first, 100, 100)) && shown(b, 3, at) == .Some((second, 200, 200))
+        }
+    }
+}
+
+test "a program may choose its regions once, before the first number that varies" {
+    let rest = [239u8, 6, 239, 7]
+    let chosen = [140u8, 15, 239, 189, 159, 140, 16, 139, 21].to_vec()
+    chosen.push_bytes(rest)
+    assert alone(chosen, HALF) == .Some((145, 100, 100))
+    // Two values at once: their own numbers first, then what is added to each.
+    assert alone([239u8, 139, 189, 159, 141, 16, 21, 239, 6, 239, 7], END) == .Some((150, 100, 100))
+    // Too late, twice, and a set that is not there.
+    for start in [[239u8, 189, 140, 16, 139, 21, 140, 15].to_vec(), [140u8, 15, 139, 15, 239, 139, 21].to_vec(), [144u8, 15, 239, 139, 21].to_vec()] {
+        let program = start.clone()
+        program.push_bytes(rest)
+        assert alone(program, HALF) is .None
+    }
+}
+
+test "a program ends where it ends, and says no width" {
+    // Not closed, and of two shapes.
+    assert alone([239u8, 139, 21, 239, 6, 239, 7], 0) == .Some((100, 100, 100))
+    assert ink([239u8, 139, 21, 239, 6, 239, 7]) == ink([239u8, 139, 21, 239, 6, 239, 7, 39, 39, 5])
+    assert alone([239u8, 139, 21, 239, 6, 239, 7, 239, 139, 21, 239, 6, 239, 7], 0) == .Some((100, 300, 200))
+    // What ends a glyph or a routine in CFF is an error here, and a blend is one there.
+    for op in [11u8, 14] { assert alone([239u8, 139, 21, 239, 6, 239, 7, op], 0) is .None }
+    let old = Cff { glyphs: NO_LIST, global: NO_LIST }
+    let pen = scootui.draw.outline.Pen.new()
+    pen.empty()
+    assert !old.draw(0, [239u8, 189, 140, 16, 139, 21, 239, 6, 239, 7, 14], [HALF], mut pen)
+}
+
+test "up to 513 numbers wait, and no more" {
+    for (count, fits) in [(512u64, true), (513, true), (514, false)] {
+        // A line to and fro of so many pieces.
+        let program = [239u8, 139, 21, 239, 6, 239, 7].to_vec()
+        for _ in 0..count { program.push_byte(139) }
+        program.push_byte(6)
+        assert alone(program, 0) is .Some(_) == fits
+    }
+    // A blend asks for more than there is.
+    for program in [[16u8].to_vec(), [239u8, 239, 16].to_vec(), [38u8, 16].to_vec(), [28u8, 127, 255, 16].to_vec()] { assert alone(program, HALF) is .None }
+}
+
+test "a damaged table draws something or nothing" {
+    let good = table([[239u8, 189, 159, 140, 16, 139, 21, 32, 10].to_vec(), [140u8, 15, 239, 189, 159, 140, 16, 139, 21, 32, 10].to_vec()], [3u8, 0, 2, 0, 0, 1, 0, 1, 0, 0, 2])
+    assert prove.flaw(verify.check(seed: 23, trials: 4000) { mut t =>
+        let b = good.clone()
+        for _ in 0..t.pick(4) + 1 { b[t.pick(b.len())] = t.pick(256).to_u8() }
+        if t.pick(4) == 0 { b.truncate(t.pick(b.len())) }
+        let .Some(c) = opened(b) else { return true }
+        for id in 0..2u64 {
+            let .Some((from, len)) = c.where_of(id) else { continue }
+            if from + len > b.len() { continue }
+            let (start, size) = c.span(b[from..from + len])
+            if start + size > b.len() { continue }
+            let pen = scootui.draw.outline.Pen.new()
+            pen.empty()
+            let _ = c.draw(id, b[start..start + size], [t.pick(32769).to_i64() - 16384], mut pen)
+        }
+        true
+    }) == ""
+}

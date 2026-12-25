@@ -117,14 +117,14 @@ pub fn Disc.new(a: Avatar, look: scootui.draw.look.Look, dark: bool, room: i64, 
     Disc { side, line: px.of(1), tile: a.tile(look), shadow: scootui.draw.layer.Shadow.new(px.of(8), px.of(2), if dark { 64 } else { 20 }, side / 2), picture: a.round(side) }
 }
 
-pub fn Disc.paint(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, a: Avatar, place: scootui.draw.geom.Rect) {
+pub fn Disc.paint(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, look: scootui.draw.look.Look, dark: bool, a: Avatar, place: scootui.draw.geom.Rect) needs { std.os.Libc } {
     let body = scootui.draw.layer.rounded(scootui.draw.geom.Rect { x: place.x + scootui.draw.geom.less(place.w, d.side) / 2, y: place.y + scootui.draw.geom.less(place.h, d.side) / 2, w: d.side, h: d.side }, d.side / 2)
     on.shadow(d.shadow, body, scootui.draw.layer.solid(if dark { scootui.draw.geom.rgb(0, 0, 0) } else { look.foreground }))
     if d.picture.len() > 0 { on.picture(d.picture, d.side, body.rect.x, body.rect.y) } else { d.letters(mut on, mut text, a.initials, body) }
     on.stroke(body, d.line, scootui.draw.layer.Ink { color: look.foreground, alpha: if look.high_contrast { 77 } else { 26 } })
 }
 
-priv fn Disc.letters(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, letters: [u8], body: scootui.draw.layer.Rounded) {
+priv fn Disc.letters(d: Disc, mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, letters: [u8], body: scootui.draw.layer.Rounded) needs { std.os.Libc } {
     on.fill(body, scootui.draw.layer.solid(d.tile.fill))
     let run = scootui.draw.text.Run { em: (d.side.to_f32() * 40.0 / 100.0).round(), weight: 600 }
     let tracking = run.em * -10.0 / 1000.0

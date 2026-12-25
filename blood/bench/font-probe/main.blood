@@ -2,7 +2,7 @@ namespace font_probe
 
 /// How a letter looks: FNV-1a over its pixels, and its width.
 @overflow(wrap)
-priv fn look(mut t: scootui.draw.text.Text, mut on: scootui.draw.layer.Layer, words: [u8], em: f32, weight: i64) -> u64 {
+priv fn look(mut t: scootui.draw.text.Text, mut on: scootui.draw.layer.Layer, words: [u8], em: f32, weight: i64) -> u64 needs { std.os.Libc } {
     for i in 0..on.pixels.len() { on.pixels[i] = 0 }
     let run = scootui.draw.text.Run { em, weight }
     t.draw(mut on, words, run, 0.0, on.width / 4, on.height * 3 / 4, scootui.draw.layer.solid(scootui.draw.geom.rgb(255, 255, 255)), on.all())
@@ -22,15 +22,14 @@ priv fn peak() -> str needs { std.os.Libc } {
     ""
 }
 
-/// FONT is the file. WAY=whole reads all of it, else its outlines stay in the file.
-/// Without LETTERS it draws one word at two sizes; with it, every letter there is, and
+/// FONT is the file. Without LETTERS it draws one word at two sizes; with it, every letter there is, and
 /// prints how each looks.
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } { provide { scootkit.sys.Sys } { draw() } }
 
 priv fn draw() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-    let (path, whole) = (std.os.env("FONT") ?? "", (std.os.env("WAY") ?? "") == "whole")
+    let path = std.os.env("FONT") ?? ""
     let from = std.sys.Clock.now()
-    let t = try { if whole { scootui.draw.text.Text.of(scootui.draw.text.Files { regular: path }, [400, 700])? } else { scootui.draw.text.Text.lean(path, [400, 700])? } } catch {
+    let t = try { scootui.draw.text.Text.lean(path, [400, 700])? } catch {
         scootui.draw.font.Unusable { why } => {
             std.sys.Stdio.eprintln("refused in ${(std.sys.Clock.now() - from) / 1000} us, ${peak()}: ${why}")
             return 0
@@ -39,7 +38,6 @@ priv fn draw() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     if (std.os.env("LETTERS") ?? "") == "" {
         let l = scootui.draw.layer.blank(400, 200)
         for em in [15.0f32, 96.0] {
-            t.learn(b"ab", 400)
             let _ = look(mut t, mut l, b"ab", em, 400)
         }
         std.sys.Stdio.eprintln("drawn in ${(std.sys.Clock.now() - from) / 1000} us, ${peak()}")
@@ -53,7 +51,6 @@ priv fn draw() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         scootkit.text.push_char(mut words, c)
         out.push_str("${c}")
         for weight in [400i64, 700] {
-            t.learn(words, weight)
             out.push_str(" ${look(mut t, mut l, words, 24.0, weight)}")
         }
         out.push_str("\n")

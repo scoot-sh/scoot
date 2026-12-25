@@ -247,15 +247,15 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui
     if c.face is .Full { foot, .. } {
         let em = lens.em(foot_size(l.font_size.to_f32()))
         let (x, y) = (lens.column(c.rect.x + foot.x), lens.row(c.rect.y + foot.y))
-        if hovered && foot.go != "" { b.text.write(mut on, foot.go, face(em, 400), 0.0, x, y, solid(l.foreground), on.all()) }
+        if hovered && foot.go != "" { b.text.draw(mut on, foot.go, face(em, 400), 0.0, x, y, solid(l.foreground), on.all()) }
         else {
             let next = x + b.text.measure(foot.app, face(em, 400))
-            b.text.write(mut on, foot.app, face(em, 400), 0.0, x, y, solid(w.body), on.all())
+            b.text.draw(mut on, foot.app, face(em, 400), 0.0, x, y, solid(w.body), on.all())
             if c.time != "" {
                 b.words.clear()
                 b.words.push_str(" · ")
                 b.words.push_str(c.time)
-                b.text.write(mut on, b.words, face(em, 400), 0.0, next, y, solid(w.body), on.all())
+                b.text.draw(mut on, b.words, face(em, 400), 0.0, next, y, solid(w.body), on.all())
             }
         }
     }
@@ -284,7 +284,7 @@ pub fn Brush.card(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootui
         let run = face(lens.em(label_size(l.font_size.to_f32())), 400)
         let wide = b.text.measure(c.buttons[k].label, run)
         let y = box.y + b.text.baseline(run.em, box.h)
-        b.text.write(mut on, c.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, y, solid(l.foreground), on.all())
+        b.text.draw(mut on, c.buttons[k].label, run, 0.0, box.x + scootui.draw.geom.less(box.w, wide) / 2, y, solid(l.foreground), on.all())
     }
 }
 
@@ -334,7 +334,7 @@ priv fn Brush.piece(mut b: Brush, mut on: scootui.draw.layer.Layer, style: Style
     let run = scootui.draw.text.Run { em: h.em, weight: if style.bold { h.heavy } else { 400 }, italic: style.italic }
     let step = lens.thick(1)
     let strikes = if style.bold { strikes(b.text, run, h.strikes) } else { 1 }
-    for k in 0..strikes { b.text.write(mut on, b.words, run, h.track, x + k * step, y, solid(h.ink), on.all()) }
+    for k in 0..strikes { b.text.draw(mut on, b.words, run, h.track, x + k * step, y, solid(h.ink), on.all()) }
     let wide = b.text.measure(b.words, run) + (h.track * scootui.draw.text.count(b.words).to_f32()).round().to_i64() + (strikes - 1) * step
     if style.underline {
         for row in 0..step { on.run(x, x + wide, y + lens.px(2) + row, solid(h.ink)) }
@@ -375,7 +375,7 @@ pub fn Brush.centred(mut b: Brush, mut on: scootui.draw.layer.Layer, letter: str
     let run = face(em, 700)
     let wide = b.text.measure(letter, run)
     let y = box.y + b.text.baseline(em, box.h)
-    b.text.write(mut on, letter, run, 0.0, box.x + (box.w - wide) / 2, y, solid(ink), on.all())
+    b.text.draw(mut on, letter, run, 0.0, box.x + (box.w - wide) / 2, y, solid(ink), on.all())
 }
 
 /// The mark of a critical card on its picture, cut out of it by a rim of the
@@ -413,6 +413,6 @@ priv fn Brush.pill(mut b: Brush, mut on: scootui.draw.layer.Layer, mut f: scootu
     let _ = ground(mut on, mut f, rounded(r, r.h / 2), lens.thick(std.num.min(s.border, 1)), l.over(l.hairline, HAIRLINE), scootui.draw.layer.flat(fill), l)
     let run = face(lens.em(foot_size(l.font_size.to_f32())), 400)
     let (x, y) = (lens.column(p.rect.x + PILL_PAD), lens.row(p.y + down))
-    b.text.write(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())
-    b.text.write(mut on, CLEAR_ALL, run, 0.0, x + b.text.measure(p.more, run), y, solid(l.foreground), on.all())
+    b.text.draw(mut on, p.more, run, 0.0, x, y, solid(l.dim), on.all())
+    b.text.draw(mut on, CLEAR_ALL, run, 0.0, x + b.text.measure(p.more, run), y, solid(l.foreground), on.all())
 }

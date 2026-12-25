@@ -26,7 +26,6 @@ priv fn letter(path: str, lean: bool) -> u8 needs { std.sys.Host, std.os.Libc, s
         return 0
     } }
     let text = std.bytes.of_str(LETTERS)
-    if lean { t.learn(text, 400) }
     let on = scootui.draw.layer.Layer { pixels: std.Vec.zeroed_u8(400 * 100 * 4), width: 400, height: 100 }
     let run = scootui.draw.text.Run { em: 20.0, weight: 400 }
     let wide = t.measure(text, run)

@@ -62,7 +62,7 @@ pub fn Cover.wakes(c: Cover, sh: scootui.shell.Shell) -> Option<u64> { if c.free
 
 /// Brings the parts that change up to date, as far as each may be drawn on now.
 /// `card` is none where another output has it.
-pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys, std.sys.Env } fails { scootui.shell.Lost } {
     let .Some(screen) = c.screen.take() else { return }
     for p: u64 in 0..2 {
         let part = c.parts[p]
@@ -71,6 +71,11 @@ pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui
         let holds = screen.bands[p].holds
         if owes.clock && holds.clock || owes.card && holds.card {
             let painted = screen.paint(p, owes, mut kit, clock, card, ms)
+            while scootui.spare.mend(mut kit.text) {
+                screen.recard()
+                let again = screen.paint(p, owes, mut kit, clock, card, ms)
+                painted = scootui.draw.screen.Painted { damage: painted.damage.union(again.damage), wake: again.wake }
+            }
             c.unshown[p] = c.unshown[p].union(painted.damage)
             if holds.clock { c.owes.clock = false }
             if holds.card {

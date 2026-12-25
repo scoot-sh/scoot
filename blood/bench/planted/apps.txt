@@ -62,7 +62,7 @@ return .Nothing
 >>>>
 
 <<<< scootui/draw/font.blood
-(tag == GLYF || tag == CFF) }
+(tag == GLYF || tag == CFF || tag == CFF2) }
 ====
 tag == GLYF }
 >>>>
@@ -74,9 +74,9 @@ f.path != "" && scootui.draw.still.Stamp.at(f.path) == f.stamp
 >>>>
 
 <<<< scootui/draw/font.blood
-let stays = scootui.draw.still.stays(file, about)
+(scootui.draw.still.stays(file, about) || spare && scootui.draw.still.is_kept(about))
 ====
-let stays = true
+true
 >>>>
 
 <<<< scootbar/reload.blood

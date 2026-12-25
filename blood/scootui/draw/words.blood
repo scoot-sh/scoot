@@ -31,7 +31,7 @@ priv fn fitting(mut text: scootui.draw.text.Text, words: [u8], run: scootui.draw
 
 /// Draws `words` in the box of `line`, cut with an ellipsis when they are too
 /// long for it.
-pub fn paint(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, line: scootui.draw.place.Line, words: [u8], weight: i64, tracking: f32, color: scootkit.tile.Color) {
+pub fn paint(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, line: scootui.draw.place.Line, words: [u8], weight: i64, tracking: f32, color: scootkit.tile.Color) needs { std.os.Libc } {
     if line.rect.is_empty() || words.len() == 0 { return }
     let run = scootui.draw.text.Run { em: line.em, weight }
     let ink = scootui.draw.layer.solid(color)
@@ -54,7 +54,7 @@ pub fn time_run(em: f32, dark: bool) -> scootui.draw.text.Run {
 
 /// Paints the date and the time. The colon is paler than the digits, closer
 /// to them than the font has it, and raised to their middle.
-pub fn clock(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, place: scootui.draw.place.Place, clock: scootui.draw.clock.Clock, inks: scootui.draw.bake.Inks, color: scootkit.tile.Color) {
+pub fn clock(mut on: scootui.draw.layer.Layer, mut text: scootui.draw.text.Text, place: scootui.draw.place.Place, clock: scootui.draw.clock.Clock, inks: scootui.draw.bake.Inks, color: scootkit.tile.Color) needs { std.os.Libc } {
     if !text.is_open() { return }
     if place.side == .Center { paint(mut on, mut text, place.date, clock.date, 500, 0.0, color) } else { paint(mut on, mut text, place.date, clock.capitals, 600, place.date.em * 0.08, color) }
     let line = place.time
