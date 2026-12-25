@@ -42,7 +42,7 @@ priv fn Hall.read(h: Hall, i: u64) -> str needs { std.os.Libc } {
 /// Whether `poll` finds anything of a caller, asked once at `now`.
 priv fn Hall.stirs(mut h: Hall, now: u64) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let turn = scootkit.turn.Turn.new<scoot.server.Source>()
-    h.desk.mind(now)
+    let _ = h.desk.mind(now)
     for i in 0..h.desk.server.len() {
         let p = h.desk.wants(i)
         turn.on(p.fd, p.events, .Caller(h.desk.server.id(i)))
