@@ -5,6 +5,7 @@
 use strict; use warnings;
 use IO::Socket::UNIX; use IO::Select;
 my ($path, $log) = @ARGV;
+$SIG{PIPE} = 'IGNORE'; # A bar may go while it is told of a change.
 unlink $path;
 my $server = IO::Socket::UNIX->new(Local => $path, Listen => 4) or die "listen: $!";
 my $select = IO::Select->new($server);
