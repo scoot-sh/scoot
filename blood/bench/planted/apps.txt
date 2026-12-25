@@ -323,7 +323,7 @@ is .None && false { l.cover(id) }
 >>>>
 
 <<<< scootbg/state.blood
-    lines.sort_by_key({ l => l.made })
+    lines.sort_by({ a, b => a.made.cmp(b.made) })
 ====
 >>>>
 

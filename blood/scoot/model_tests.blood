@@ -612,7 +612,7 @@ priv fn undrawable(mut w: World, mut art: scoot.art.Art) -> str {
     ""
 }
 
-priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
+priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool needs { std.test.Asserts } {
     let p = Play { w: World.new(400, 300) }
     p.w.keymap = 7
     p.w.watches_images = t.bool()
@@ -644,19 +644,15 @@ priv fn walk(mut t: std.Tape, m: Manners, steps: u64) -> bool {
         if m is .Far && what < 3 { enlarge(mut p, k, mut t) } else if what < 3 || m is .Far && what < 7 && t.pick(5) != 0 { usual(mut p, k, mut t) } else if what < 7 { let _ = anything(mut p, k, mut t, m) } else { outside(mut p, mut t) }
         let why = judged(mut p)
         if why.is_empty() && t.pick(3) == 0 { why = calm(mut p) }
-        if !why.is_empty() {
-            dbg(why)
-            dbg(i)
-            dbg(what)
-            return false
-        }
+        // Not by `dbg`: with it a test runs each time, whatever was edited.
+        if !why.is_empty() { std.r#test.fail_msg("step ${i}, kind ${what}: ${why}") }
     }
     // Everyone leaves, and nothing stays behind.
     for g in p.guests { p.w.part(g.c) }
     p.w.settle()
-    if p.w.picks != [Pick {}; 2] || p.w.seat.drag is .Some(_) { dbg("a clipboard stayed behind"); return false }
+    if p.w.picks != [Pick {}; 2] || p.w.seat.drag is .Some(_) { std.r#test.fail_msg("a clipboard stayed behind") }
     let kept = p.w.windows.len() + p.w.popups.len() + p.w.layers.len() + p.w.panes.len() + p.w.stack.len() + p.w.waiting.len()
-    if kept > 0 || p.w.pools > 0 || p.w.seat.keyboard.is_some() || p.w.seat.pointer.is_some() { dbg("something stayed behind"); return false }
+    if kept > 0 || p.w.pools > 0 || p.w.seat.keyboard.is_some() || p.w.seat.pointer.is_some() { std.r#test.fail_msg("something stayed behind") }
     let closed: u64 = 0
     for fd in p.w.closing { if fd > 0 { closed += 1 } }
     fault(p.w) == "" && closed <= (p.fds - 100).to_u64()
