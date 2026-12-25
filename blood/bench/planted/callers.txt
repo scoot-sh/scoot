@@ -83,3 +83,49 @@ poll_batch(s.conns[i].fd, 1)
 ====
     
 >>>>
+
+<<<< scootkit/control.blood  # a full socket is tried again for each event
+        if !full || 
+====
+        if true || 
+>>>>
+
+<<<< scootkit/control.blood  # a subscriber goes without a last try
+        if !full || s.conns[i].out.len() - s.conns[i].sent > s.limits.behind { s.flush(i) }
+====
+        if !full { s.flush(i) }
+>>>>
+
+<<<< scoot/toast.blood  # two spaces in a note stay two
+ || c == ' ' && last == ' ' { return false }
+====
+ { return false }
+>>>>
+
+<<<< scoot/toast.blood  # a space at a note's end stays
+    last != ' '
+====
+    true
+>>>>
+
+<<<< scoot/desk.blood  # each answer goes out by itself
+    if d.serving == .Some(from) { d.server.pile(i, d.scratch.view_of()); return }
+====
+>>>>
+
+<<<< scoot/desk.blood  # answers stay behind when a turn ends
+        if std.mem.replace(mut d.serving, .None) is .Some(_) { d.server.flush(d.turn) }
+====
+        d.serving = .None
+>>>>
+
+<<<< scoot/desk.blood  # an answer after the turn waits for the next
+        if std.mem.replace(mut d.serving, .None) is .Some(_) { d.server.flush(d.turn) }
+====
+        if d.serving is .Some(_) { d.server.flush(d.turn) }
+>>>>
+
+<<<< scootkit/control.blood  # much is not sent before the turn ends
+    if s.conns[i].out.len() - s.conns[i].sent >= SOFT { s.flush(i) }
+====
+>>>>

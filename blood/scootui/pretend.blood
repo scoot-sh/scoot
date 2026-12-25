@@ -1,0 +1,567 @@
+/// A compositor played inside a test: outputs, layer surfaces, a seat, at the scale
+/// and with the delays that the test likes. It keeps what each surface shows as a
+/// screen would, from the damaged places only, and says in `wrong` what an app may
+/// not do. No program asks for it.
+///
+///     let c = Compositor.new(theirs, 180)
+///     c.start()                        // before the app's Shell.new
+///     app ... shell.flush()
+///     c.obey()                         // what was asked
+///     c.play(mut t)  or  c.serve()     // some of what it owes, or all
+namespace scootui.pretend
+
+@derive(Copy, Eq)
+priv enum Is { Free, Display, Registry, Compositor, Shm, Layers, Viewporter, Fractions, Activation, Idler, Shapes, Seat, Output, Surface, Region, Pool, Buffer, Layer, Viewport, Fraction, Frame, Token, Idle, Pointer, Keyboard, Touch, Quiet }
+
+/// What it offers, by number from 1 on.
+priv const OFFERS: [(str, u32, Is); 10] = [
+    ("wl_compositor", 6, .Compositor), ("wl_subcompositor", 1, .Quiet), ("wl_shm", 1, .Shm), ("zwlr_layer_shell_v1", 4, .Layers), ("wp_viewporter", 1, .Viewporter), ("wp_fractional_scale_manager_v1", 1, .Fractions),
+    ("wp_cursor_shape_manager_v1", 1, .Shapes), ("xdg_activation_v1", 1, .Activation), ("ext_idle_notifier_v1", 2, .Idler), ("wl_seat", 10, .Seat),
+]
+/// Outputs have numbers from here on.
+priv const OUTPUTS: u32 = 100
+
+priv struct Held {
+    id: u32
+    file: i32
+    width: i64
+    height: i64
+    busy: bool = false
+    /// What was in it when it was shown.
+    then: Vec<u8> = []
+}
+
+pub struct Monitor {
+    pub name: str
+    pub width: i64
+    pub height: i64
+    priv number: u32
+    /// The app's object for it.
+    priv object: u32 = 0
+}
+
+/// How a layer surface wants to be.
+@derive(Copy, Eq, Show)
+pub struct Wish {
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub anchor: u32 = 0
+    pub margin: [i64; 4] = [0; 4]
+    pub keyboard: u32 = 0
+}
+
+/// A surface and what it shows, in device pixels.
+pub struct Face {
+    pub id: u32
+    pub name: str = ""
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub picture: Vec<u8> = []
+    pub pictures: u64 = 0
+    pub wish: Wish = Wish {}
+    priv part: u32 = 0
+    priv fraction: u32 = 0
+    priv output: u32 = 0
+    priv attached: Option<u32> = .None
+    priv damage: scootui.draw.geom.Rect = scootui.draw.geom.NONE
+    priv frames: Vec<u32> = []
+    /// The size it was last given; `owed` one that is not told yet.
+    priv given_width: i64 = 0
+    priv given_height: i64 = 0
+    priv owed: bool = false
+    priv serial: u32 = 0
+    priv agreed: u32 = 0
+    priv entered: bool = false
+    priv closed: bool = false
+}
+
+pub struct Compositor {
+    wire: scootkit.wire.Wire
+    things: Vec<Is>
+    /// In 120ths.
+    pub scale: i64
+    pub outputs: Vec<Monitor> = []
+    pub faces: Vec<Face> = []
+    pub wrong: str = ""
+    held: Vec<Held> = []
+    pools: Vec<(u32, i32)> = []
+    fractions: Vec<(u32, u32)> = []
+    tokens: Vec<u32> = []
+    idle: u32 = 0
+    pointer: u32 = 0
+    keyboard: u32 = 0
+    /// The surfaces under the pointer and with the keyboard.
+    pub over: u32 = 0
+    pub focus: u32 = 0
+    serial: u32 = 1
+    time: u32 = 1
+    came: u32 = OUTPUTS
+    /// The outputs that it puts surfaces on by their names; others go on the first.
+    pub homes: Vec<(str, str)> = []
+}
+
+pub fn Compositor.new(socket: i32, scale: i64) -> Compositor {
+    let c = Compositor { wire: scootkit.wire.Wire.new(socket), things: [.Free, .Display], scale }
+    c.wire.keep()
+    c.plug("one", 640, 480)
+    c
+}
+
+/// Another of the same scale, with the same outputs, that puts surfaces where
+/// these are.
+pub fn Compositor.like(o: Compositor, socket: i32) -> Compositor {
+    let c = Compositor { wire: scootkit.wire.Wire.new(socket), things: [.Free, .Display], scale: o.scale }
+    c.wire.keep()
+    for m in o.outputs { c.plug(m.name, m.width, m.height) }
+    for f in o.faces { for m in o.outputs { if m.number == f.output { c.homes.push((f.name.clone(), m.name.clone())) } } }
+    c
+}
+
+/// Says what there is, and answers the round trip that every app starts with.
+pub fn Compositor.start(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
+    for i in 0..OFFERS.len() { c.offer(i.to_u32() + 1, OFFERS[i].0, OFFERS[i].1) }
+    for o in c.outputs { c.offer(o.number, "wl_output", 4) }
+    c.say(3, 0, [0])
+    c.flush()
+}
+
+priv fn Compositor.offer(mut c: Compositor, number: u32, name: str, version: u32) {
+    c.wire.begin(2, 0)
+    c.wire.uint(number)
+    c.wire.text(std.bytes.of_str(name))
+    c.wire.uint(version)
+    c.wire.end()
+}
+
+priv fn Compositor.say(mut c: Compositor, object: u32, opcode: u32, words: [u32]) {
+    c.wire.begin(object, opcode)
+    for w in words { c.wire.uint(w) }
+    c.wire.end()
+}
+
+priv fn Compositor.fail(mut c: Compositor, why: str) { if c.wrong == "" { c.wrong = why.clone() } }
+
+pub fn Compositor.flush(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } { c.wire.flush() catch { scootkit.wire.Lost { why } => c.fail(why) } }
+
+/// Lets go of all memory.
+pub fn Compositor.end(mut c: Compositor) needs { std.os.Libc } {
+    for h in c.held { std.os.close_quiet(std.os.from_raw(h.file)) }
+    c.held.clear()
+}
+
+priv fn Compositor.made(mut c: Compositor, id: u32, what: Is) {
+    while c.things.len() <= id.to_u64() { c.things.push(.Free) }
+    if c.things[id.to_u64()] != .Free { c.fail("${id} is used twice") }
+    c.things[id.to_u64()] = what
+}
+
+priv fn Compositor.freed(mut c: Compositor, id: u32) {
+    c.things[id.to_u64()] = .Free
+    c.say(1, 1, [id])
+}
+
+/// The surface of this name.
+pub fn Compositor.face(c: Compositor, name: str) -> Option<u64> { c.faces.find_index({ f => f.name == name }) }
+
+priv fn Compositor.of(c: Compositor, id: u32) -> u64 { c.faces.find_index({ f => f.id == id }) ?? 0 }
+priv fn Compositor.layer(c: Compositor, part: u32) -> u64 { c.faces.find_index({ f => f.part == part }) ?? 0 }
+
+/// Another output comes.
+pub fn Compositor.plug(mut c: Compositor, name: str, width: i64, height: i64) {
+    c.came += 1
+    c.outputs.push(Monitor { name: name.clone(), width, height, number: c.came })
+}
+
+/// The same while the app runs.
+pub fn Compositor.plug_in(mut c: Compositor, name: str, width: i64, height: i64) {
+    c.plug(name, width, height)
+    c.offer(c.came, "wl_output", 4)
+}
+
+/// Output `i` goes, and what is on it: told before the output or after it, as
+/// compositors differ.
+pub fn Compositor.pull(mut c: Compositor, i: u64, before: bool) {
+    let .Some(gone) = c.outputs.try_remove(i) else { return }
+    if !before { c.say(2, 1, [gone.number]) }
+    for n in 0..c.faces.len() { if c.faces[n].output == gone.number { c.close(n) } }
+    if before { c.say(2, 1, [gone.number]) }
+}
+
+/// Ends a layer surface: the app is told, and has to let it go.
+priv fn Compositor.close(mut c: Compositor, n: u64) {
+    if c.faces[n].part == 0 || c.faces[n].closed { return }
+    c.faces[n].closed = true
+    c.say(c.faces[n].part, 1, [])
+}
+
+/// From now on everything is this large.
+pub fn Compositor.rescale(mut c: Compositor, scale: i64) {
+    if scale == c.scale { return }
+    c.scale = scale
+    for (id, _) in c.fractions { c.say(id, 0, [scale.to_u32()]) }
+}
+
+/// Acts on all that was asked. A read ends where a descriptor came along.
+pub fn Compositor.obey(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
+    while c.wrong == "" {
+        let ready = std.os.poll_batch(c.wire.socket, 1)
+        if (std.os.Libc.poll(mut ready, std.ffi.CNfds.from_u64(1), 0) ?? 0) != 1 { return }
+        c.wire.fill() catch { scootkit.wire.Lost { why } => { c.fail(why); return } }
+        loop {
+            let found = c.wire.next() catch { scootkit.wire.Lost { why } => { c.fail(why); return } }
+            let .Some(e) = found else { break }
+            c.request(e)
+        }
+    }
+}
+
+priv fn Compositor.request(mut c: Compositor, e: scootkit.wire.Event) needs { std.os.Libc } {
+    let w: [u32; 6] = [0; 6]
+    for i: u64 in 0..6 { w[i] = c.wire.word(e, i) }
+    let id = e.object
+    let what = if id.to_u64() < c.things.len() { c.things[id.to_u64()] } else { Is.Free }
+    match what {
+        .Display => if e.opcode == 0 {
+            c.made(w[0], .Quiet)
+            c.say(w[0], 0, [0])
+            c.freed(w[0])
+        } else { c.made(w[0], .Registry) }
+        .Registry => c.bind(w[0], c.wire.word(e, c.wire.after(e, 1) + 1))
+        .Compositor => if e.opcode == 0 {
+            c.made(w[0], .Surface)
+            c.faces.push(Face { id: w[0] })
+        } else { c.made(w[0], .Region) }
+        .Region => if e.opcode == 0 { c.freed(id) }
+        .Shm => {
+            c.made(w[0], .Pool)
+            let fd = c.wire.descriptor()
+            if fd < 0 { c.fail("no memory came with a pool") }
+            c.pools.push((w[0], fd))
+        }
+        .Pool => if e.opcode == 0 {
+            c.made(w[0], .Buffer)
+            let file: i32 = -1
+            for (p, fd) in c.pools { if p == id { file = fd } }
+            if w[4] != w[2] * 4 { c.fail("a wrong stride") }
+            c.held.push(Held { id: w[0], file, width: w[2].to_i64(), height: w[3].to_i64() })
+        } else if e.opcode == 1 {
+            c.pools.retain({ p => p.0 != id })
+            c.freed(id)
+        }
+        .Buffer => {
+            if c.held.find_index({ h => h.id == id }) is .Some(k) {
+                std.os.close_quiet(std.os.from_raw(c.held[k].file))
+                let _ = c.held.try_remove(k)
+            }
+            c.freed(id)
+        }
+        .Layers => if e.opcode == 0 { c.layer_made(e, w[0], w[1], w[2]) }
+        .Layer => c.dressed(id, e.opcode, w)
+        .Viewporter => c.made(w[0], .Viewport)
+        .Viewport => if e.opcode == 0 { c.freed(id) }
+        .Fractions => {
+            c.made(w[0], .Fraction)
+            c.fractions.push((w[0], w[1]))
+            c.say(w[0], 0, [c.scale.to_u32()])
+        }
+        .Fraction => {
+            c.fractions.retain({ f => f.0 != id })
+            c.freed(id)
+        }
+        .Surface => c.surface(id, e.opcode, w)
+        .Seat => match e.opcode {
+            0 => { c.made(w[0], .Pointer); c.pointer = w[0] }
+            1 => { c.made(w[0], .Keyboard); c.keyboard = w[0] }
+            2 => c.made(w[0], .Touch)
+            _ => c.freed(id)
+        }
+        .Shapes => if e.opcode == 1 { c.made(w[0], .Quiet) }
+        .Activation => if e.opcode == 1 { c.made(w[0], .Token) }
+        .Token => if e.opcode == 3 { c.tokens.push(id) } else if e.opcode == 4 {
+            c.tokens.retain({ x => x != id })
+            c.freed(id)
+        }
+        .Idler => if e.opcode > 0 { c.made(w[0], .Idle); c.idle = w[0] }
+        .Idle => {
+            if c.idle == id { c.idle = 0 }
+            c.freed(id)
+        }
+        .Output => {
+            for o in mut c.outputs { if o.object == id { o.object = 0 } }
+            c.freed(id)
+        }
+        _ => if what != .Quiet { c.fail("request ${e.opcode} of nothing, number ${id}") }
+    }
+}
+
+priv fn Compositor.bind(mut c: Compositor, number: u32, id: u32) {
+    if number <= OUTPUTS {
+        let what = OFFERS[number.to_u64() - 1].2
+        c.made(id, what)
+        if what == .Seat { c.say(id, 0, [3]) }
+        return
+    }
+    c.made(id, .Output)
+    let .Some(i) = c.outputs.find_index({ o => o.number == number }) else { return }
+    c.outputs[i].object = id
+    let (name, width, height) = (c.outputs[i].name.clone(), c.outputs[i].width, c.outputs[i].height)
+    c.say(id, 1, [1, width.to_u32(), height.to_u32(), 60000])
+    c.say(id, 3, [1])
+    c.wire.begin(id, 4)
+    c.wire.text(std.bytes.of_str(name))
+    c.wire.end()
+    c.say(id, 2, [])
+}
+
+priv fn Compositor.layer_made(mut c: Compositor, e: scootkit.wire.Event, part: u32, surface: u32, output: u32) {
+    c.made(part, .Layer)
+    let n = c.of(surface)
+    c.faces[n].part = part
+    let said = c.wire.bytes(e, 4)
+    c.faces[n].name = std.text.from_utf8_lossy(said[..std.num.max(said.len(), 1) - 1])
+    let home = if c.outputs.len() > 0 { c.outputs[0].number } else { 0 }
+    for (face, name) in c.homes { if face == c.faces[n].name { for o in c.outputs { if o.name == name { home = o.number } } } }
+    if output != 0 {
+        home = 0
+        for o in c.outputs { if o.object == output { home = o.number } }
+    }
+    c.faces[n].output = home
+    if home == 0 { c.close(n) }
+}
+
+priv fn Compositor.dressed(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) {
+    let n = c.layer(id)
+    match opcode {
+        0 => { c.faces[n].wish.width = w[0].to_i64(); c.faces[n].wish.height = w[1].to_i64() }
+        1 => { c.faces[n].wish.anchor = w[0] }
+        3 => { for k: u64 in 0..4 { c.faces[n].wish.margin[k] = w[k].to_i32().to_i64() } }
+        4 => { c.faces[n].wish.keyboard = w[0] }
+        6 => { if w[0] <= c.faces[n].serial { c.faces[n].agreed = w[0] } else { c.fail("a size is agreed to that was not told") } }
+        7 => { c.faces[n].part = 0; c.freed(id) }
+        _ => {}
+    }
+}
+
+priv fn Compositor.surface(mut c: Compositor, id: u32, opcode: u32, w: [u32; 6]) needs { std.os.Libc } {
+    let n = c.of(id)
+    match opcode {
+        0 => {
+            let _ = c.faces.try_remove(n)
+            if c.over == id { c.over = 0 }
+            if c.focus == id { c.focus = 0 }
+            c.freed(id)
+        }
+        1 => { c.faces[n].attached = .Some(w[0]) }
+        3 => { c.made(w[0], .Frame); c.faces[n].frames.push(w[0]) }
+        6 => c.commit(n)
+        9 => { c.faces[n].damage = c.faces[n].damage.union(scootui.draw.geom.Rect { x: w[0].to_i64(), y: w[1].to_i64(), w: w[2].to_i64(), h: w[3].to_i64() }) }
+        _ => {}
+    }
+}
+
+/// The size that a layer surface gets for what it wished.
+priv fn Compositor.fits(c: Compositor, n: u64) -> (i64, i64) {
+    let x = c.faces[n].wish
+    let room: (i64, i64) = (640, 480)
+    for o in c.outputs { if o.number == c.faces[n].output { room = (o.width, o.height) } }
+    (if x.width > 0 { x.width } else { std.num.max(room.0 - x.margin[1] - x.margin[3], 1) }, if x.height > 0 { x.height } else { std.num.max(room.1 - x.margin[0] - x.margin[2], 1) })
+}
+
+priv fn Compositor.commit(mut c: Compositor, n: u64) needs { std.os.Libc } {
+    if c.faces[n].part != 0 && (c.faces[n].serial == 0 || c.fits(n) != (c.faces[n].given_width, c.faces[n].given_height)) { c.faces[n].owed = true }
+    let .Some(b) = c.faces[n].attached else { return }
+    c.faces[n].attached = .None
+    if b == 0 { c.faces[n].width = 0; c.faces[n].height = 0; return }
+    if c.faces[n].agreed == 0 { return c.fail("a picture before the first size") }
+    let .Some(k) = c.held.find_index({ h => h.id == b }) else { return c.fail("no such buffer") }
+    if c.held[k].busy { c.fail("a buffer is shown that was not given back") }
+    let (w, h) = (c.held[k].width, c.held[k].height)
+    let pixels = Vec.zeroed_u8((w * h * 4).to_u64())
+    read_file(c.held[k].file, mut pixels)
+    if w != c.faces[n].width || h != c.faces[n].height {
+        c.faces[n].picture = Vec.zeroed_u8((w * h * 4).to_u64())
+        c.faces[n].width = w
+        c.faces[n].height = h
+        // Of another size all of it is new to the screen.
+        c.faces[n].damage = scootui.draw.geom.Rect { x: 0, y: 0, w, h }
+    }
+    let d = c.faces[n].damage.meet(scootui.draw.geom.Rect { x: 0, y: 0, w, h })
+    for y in d.y..d.bottom() {
+        let (from, to) = (((y * w + d.x) * 4).to_u64(), ((y * w + d.right()) * 4).to_u64())
+        c.faces[n].picture.copy_from_slice(from, pixels, from, to - from)
+    }
+    c.faces[n].damage = scootui.draw.geom.NONE
+    c.faces[n].pictures += 1
+    c.held[k].busy = true
+    c.held[k].then = pixels
+    c.enter(n)
+}
+
+/// Says which output a surface with a picture is on, once the app knows that one.
+priv fn Compositor.enter(mut c: Compositor, n: u64) {
+    if c.faces[n].entered || c.faces[n].pictures == 0 { return }
+    let object: u32 = 0
+    for o in c.outputs { if o.number == c.faces[n].output { object = o.object } }
+    if object == 0 { return }
+    c.faces[n].entered = true
+    c.say(c.faces[n].id, 0, [object])
+}
+
+/// Whether two pictures are the same.
+pub fn same(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() / 8 { if std.bytes.load_u64_le(a, i * 8) != std.bytes.load_u64_le(b, i * 8) { return false } }
+    a.len() % 8 == 0 || std.bytes.load_u32_le(a, a.len() - 4) == std.bytes.load_u32_le(b, b.len() - 4)
+}
+
+priv fn read_file(file: i32, mut into: [u8]) needs { std.os.Libc } {
+    let f = std.os.from_raw(file)
+    let _ = f.pread(mut into, 0) ?? 0
+    let _ = std.os.into_raw(move f)
+}
+
+/// Gives buffer `k` back. Nothing may have been drawn in it meanwhile.
+priv fn Compositor.release(mut c: Compositor, k: u64) needs { std.os.Libc } {
+    let now = Vec.zeroed_u8(c.held[k].then.len())
+    read_file(c.held[k].file, mut now)
+    if !same(now, c.held[k].then) { c.fail("a buffer was drawn in while it was shown") }
+    c.held[k].busy = false
+    c.held[k].then = []
+    c.say(c.held[k].id, 0, [])
+}
+
+/// Tells the size that is owed.
+priv fn Compositor.configure(mut c: Compositor, n: u64) {
+    c.serial += 1
+    let (w, h) = c.fits(n)
+    c.faces[n].given_width = w
+    c.faces[n].given_height = h
+    c.faces[n].serial = c.serial
+    c.faces[n].owed = false
+    c.say(c.faces[n].part, 0, [c.serial, w.to_u32(), h.to_u32()])
+}
+
+priv fn Compositor.frame(mut c: Compositor, n: u64) {
+    for f in std.mem.take(mut c.faces[n].frames) { c.say(f, 0, [c.time]); c.freed(f) }
+}
+
+/// Some of what is owed, or all of it.
+priv fn Compositor.pay(mut c: Compositor, mut t: std.Tape, all: bool) needs { std.os.Libc } {
+    c.time += 1
+    for n in 0..c.faces.len() {
+        if c.faces[n].closed { continue }
+        c.enter(n)
+        if c.faces[n].owed && often(mut t, all, 4) { c.configure(n) }
+        if c.faces[n].frames.len() > 0 && often(mut t, all, 3) { c.frame(n) }
+    }
+    for k in 0..c.held.len() { if c.held[k].busy && often(mut t, all, 3) { c.release(k) } }
+    while c.tokens.len() > 0 && often(mut t, all, 3) {
+        let .Some(id) = c.tokens.try_pop() else { break }
+        c.wire.begin(id, 0)
+        c.wire.text(b"token")
+        c.wire.end()
+    }
+}
+
+/// All but one time of `n`; with `all` always.
+priv fn often(mut t: std.Tape, all: bool, n: u64) -> bool { all || t.pick(n) != 0 }
+
+pub fn Compositor.play(mut c: Compositor, mut t: std.Tape) needs { std.os.Libc, scootkit.sys.Sys } {
+    c.pay(mut t, false)
+    c.flush()
+}
+
+pub fn Compositor.serve(mut c: Compositor) needs { std.os.Libc, scootkit.sys.Sys } {
+    let t = std.tape.fresh(0)
+    c.pay(mut t, true)
+    c.flush()
+}
+
+/// Whether it owes nobody anything.
+pub fn Compositor.is_quiet(c: Compositor) -> bool { !c.faces.any({ f => f.owed || f.frames.len() > 0 }) && c.tokens.len() == 0 }
+
+/// The pointer goes to a place of surface `id`, in its own pixels; 0 is nowhere.
+pub fn Compositor.point(mut c: Compositor, id: u32, x: i64, y: i64) {
+    if c.pointer == 0 { return }
+    c.serial += 1
+    c.time += 8
+    let (px, py) = ((x * 256).to_i32().to_u32(), (y * 256).to_i32().to_u32())
+    if id == c.over { if id != 0 { c.say(c.pointer, 2, [c.time, px, py]); c.say(c.pointer, 5, []) }; return }
+    if c.over != 0 { c.say(c.pointer, 1, [c.serial, c.over]) }
+    if id != 0 { c.say(c.pointer, 0, [c.serial, id, px, py]) }
+    c.say(c.pointer, 5, [])
+    c.over = id
+}
+
+pub fn Compositor.button(mut c: Compositor, button: u32, down: bool) {
+    if c.pointer == 0 || c.over == 0 { return }
+    c.serial += 1
+    c.time += 8
+    c.say(c.pointer, 3, [c.serial, c.time, button, if down { 1 } else { 0 }])
+    c.say(c.pointer, 5, [])
+}
+
+/// By so many 120ths of a notch, down positive.
+pub fn Compositor.wheel(mut c: Compositor, by: i64) {
+    if c.pointer == 0 || c.over == 0 { return }
+    c.say(c.pointer, 9, [0, by.to_i32().to_u32()])
+    c.say(c.pointer, 5, [])
+}
+
+/// The keyboard goes to surface `id`; 0 is elsewhere.
+pub fn Compositor.focus_on(mut c: Compositor, id: u32) {
+    if c.keyboard == 0 || id == c.focus { return }
+    c.serial += 1
+    if c.focus != 0 { c.say(c.keyboard, 2, [c.serial, c.focus]) }
+    if id != 0 { c.say(c.keyboard, 1, [c.serial, id, 0]) }
+    c.focus = id
+}
+
+/// A key is struck, by the kernel's number.
+pub fn Compositor.key(mut c: Compositor, code: u32) {
+    if c.keyboard == 0 || c.focus == 0 { return }
+    for state in [1u32, 0] {
+        c.serial += 1
+        c.time += 8
+        c.say(c.keyboard, 3, [c.serial, c.time, code, state])
+    }
+}
+
+/// The user goes away, or comes back.
+pub fn Compositor.away(mut c: Compositor, on: bool) { if c.idle != 0 { c.say(c.idle, if on { 0 } else { 1 }, []) } }
+
+/// Which storms a test plays: these few, each of which found a bug once, or with
+/// STORM=N that one alone, with STORM=N-M all from the one to the other.
+pub fn seeds(few: [u64]) -> Vec<u64> needs { std.sys.Env } {
+    let said = std.sys.Env.var("STORM") ?? ""
+    if said == "" { return few.to_vec() }
+    let ends = said.split("-")
+    let from = std.text.parse_u64(ends[0]) ?? 0
+    let to = if ends.len() < 2 { from } else { std.text.parse_u64(ends[1]) ?? from }
+    let all: Vec<u64> = []
+    for seed in from..std.num.max(to, from) + 1 { all.push(seed) }
+    all
+}
+
+/// Names the storm that begins: a crash says nothing itself. Only a test that
+/// fails shows it.
+pub fn says(app: str, seed: u64) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("${app} STORM=${seed}") }
+
+/// With STORM_PICTURES set to a folder, keeps there what surface `f` shows, as a PAM
+/// file that picture viewers read.
+pub fn Face.keep(f: Face, name: str) needs { std.sys.Env, std.sys.Fs } {
+    let dir = std.sys.Env.var("STORM_PICTURES") ?? ""
+    if dir == "" { return }
+    let out: Vec<u8> = []
+    let head = "P7\nWIDTH ${f.width}\nHEIGHT ${f.height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+    for b in std.bytes.of_str(head) { out.push(b) }
+    for i in 0..f.picture.len() / 4 { for k in [2u64, 1, 0, 3] { out.push(f.picture[i * 4 + k]) } }
+    std.sys.Fs.write("${dir}/${name}.pam", out) ?? ()
+}
+
+/// What each surface waits for, for a message.
+pub fn Compositor.state(c: Compositor) -> str {
+    let out = "${c.outputs.len()} outputs"
+    for f in c.faces { out = "${out}; ${f.name} ${f.id} on ${f.output}: closed ${f.closed}, a size owed ${f.owed}, serial ${f.serial}, agreed ${f.agreed}, frames ${f.frames.len()}, pictures ${f.pictures}, wish ${f.wish}" }
+    out
+}

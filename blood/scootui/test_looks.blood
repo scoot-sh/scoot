@@ -1,0 +1,17 @@
+/// The looks that ship with scoot, for tests that draw with them: no program asks
+/// for them. They lie beside blood/, or where SCOOT_TEST_LOOKS says.
+namespace scootui.test_looks
+
+pub const NAMES: [str; 2] = ["afterglow", "linen"]
+
+pub fn at(name: str) -> scoot_look.Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+    let path = "${std.sys.Env.var("SCOOT_TEST_LOOKS") ?? "../looks"}/${name}/look.toml"
+    let bytes = std.sys.Fs.read(path) ?? []
+    if bytes.is_empty() { std.r#test.fail_msg("no look ${path}: run the tests from blood/, or set SCOOT_TEST_LOOKS to the folder looks/") }
+    let sources: Map<str, scoot_look.Source> = Map.new()
+    match scoot_look.read(bytes) {
+        .Ok(t) => { sources.insert(name.clone(), scoot_look.Source { t, origin: .Shipped }) }
+        .Err(bad) => std.r#test.fail_msg("${path}: ${bad.len()} faults")
+    }
+    scoot_look.resolve(sources, name)?
+}

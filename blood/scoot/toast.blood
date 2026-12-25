@@ -63,9 +63,21 @@ priv fn label(source: str, value: Option<u32>, max: Option<u32>, muted: bool) ->
     }
 }
 
+/// Whether `one_line` would leave it as it is; most notes are such.
+priv fn is_plain(message: str) -> bool {
+    if message.len() > LONGEST { return false }
+    let last: u8 = ' '
+    for c in std.bytes.of_str(message) {
+        if c < ' ' || c > '~' || c == ' ' && last == ' ' { return false }
+        last = c
+    }
+    last != ' '
+}
+
 /// On one line and no longer than a glance: white space and control
 /// characters become one space.
 priv fn one_line(message: str) -> str {
+    if is_plain(message) { return message.clone() }
     let out = ""
     let (n, space) = (0u64, false)
     for c in message.chars() {
