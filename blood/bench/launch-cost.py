@@ -32,7 +32,7 @@ class Relay(threading.Thread):
         super().__init__(daemon=True); self.to = to; self.pid = None; self.drawn = None; self.attached = set()
         self.door = socket.socket(socket.AF_UNIX); self.door.bind(path); self.door.listen(1); self.path = path
     def run(self):
-        a, _ = self.door.accept(); b = socket.socket(socket.AF_UNIX); b.connect(self.to)
+        a, _ = self.door.accept(); self.pid = struct.unpack("iII", a.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]; b = socket.socket(socket.AF_UNIX); b.connect(self.to)
         t = threading.Thread(target=self.hand, args=(b, a, None), daemon=True); t.start(); self.hand(a, b, self.asked)
     def hand(self, a, b, see):
         rest = b""
@@ -44,7 +44,7 @@ class Relay(threading.Thread):
                     try: s.shutdown(socket.SHUT_RDWR)
                     except OSError: pass
                 return
-            now = (time.perf_counter(), cpu(self.pid)) if see and self.drawn is None and self.pid else None
+            now = (time.perf_counter(), cpu(self.pid)) if see and self.drawn is None else None
             fds = array.array("i")
             for level, kind, d in extra: fds.frombytes(d[:len(d) - len(d) % 4])
             try: sent = b.sendmsg([data], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)] if fds else []); b.sendall(data[sent:])
@@ -81,10 +81,10 @@ class World:
     def launch(self, program, keys):
         self.n += 1; r = Relay("%s/relay-%d" % (self.dir, self.n), self.display); r.start()
         t = time.perf_counter()
-        p = subprocess.Popen([program, "--font", FONT], env={**self.env, "WAYLAND_DISPLAY": os.path.basename(r.path)}, cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/log", "a")); r.pid = p.pid
+        p = subprocess.Popen([program, "--font", FONT], env={**self.env, "WAYLAND_DISPLAY": os.path.basename(r.path)}, cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/log", "a"))
         try:
             while r.drawn is None:
-                if time.perf_counter() - t > 10 or p.poll() is not None: sys.exit("%s shows nothing: %s" % (program, open(self.dir + "/log").read()[-800:]))
+                if time.perf_counter() - t > 10 or p.poll() is not None: sys.exit("%s shows nothing, and %s: %s" % (program, "ended with %s" % p.returncode if p.poll() is not None else "still runs", open(self.dir + "/log").read()[-800:]))
                 time.sleep(.002)
             time.sleep(1.0); last = cpu(p.pid)
             got = {"until the first picture, us": r.drawn[1], "the same by the clock, us": (r.drawn[0] - t) * 1e6, "until rest, us": last}

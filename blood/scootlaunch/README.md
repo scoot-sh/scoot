@@ -8,5 +8,10 @@ the gallery (`--looks`). `rank`, `exec`, `history` and `kept` are the core that 
   before any of it is shown.
 - Counts are not lost when launchers start at once: the history is written under a lock.
 - The keymap is read once the first picture is shown and nothing else waits; a key that comes earlier is kept and reads it.
+- Desktop files are anyone's. One may have 64 KB, all that are read at a start 32 MB together (what is `kept` is not read again), and
+  one whose keys are made to be slow to tell apart is skipped with a note.
+- Only a row's icon is drawn from an SVG, at 1.2 times the font's size, by the thread that answers keys: 31 pixels as shipped at
+  scale 2. A file made to be slow costs 43 ms at most up to 48 pixels, and 0.28 s at 256, for which the font would have to be 107.
+- `bench/launch-cost.py` measures a start up to the first picture, and the keys.
 - When a start fails, the panel and the answer say why.
 - `pkg/fuzzy` is not used: it orders matches otherwise than Rust.

@@ -250,3 +250,20 @@ if is_name(name)
 if t.inherits.len() == MAX_THEMES { break }
 ====
 >>>>
+
+<<<< scootui/draw/theme.blood
+if parents.len() == MAX_THEMES { break }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+for i in first..t.shelves.len() { if !which
+====
+for i in 0..t.shelves.len() { if !which
+>>>>
+
+<<<< scootui/draw/theme.blood
+                    parents.reverse()
+
+====
+>>>>

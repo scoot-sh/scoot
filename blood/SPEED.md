@@ -71,7 +71,7 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 
 | | Rust | Blood |
 |---|---|---|
-| Launcher, a key (Blood quicker in 1 of 9 rounds) | 317 us | 371 us |
+| Launcher, a key: see "The launcher" below | 317 us | 371 us |
 
 Not to be told apart now: a notification's card (4 of 9), opening the switcher (5 of 9). The
 notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
