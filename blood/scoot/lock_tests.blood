@@ -86,6 +86,31 @@ test "a lock hides all, tells its owner once, and only its owner opens it" {
     e.w.tidings.clear()
 }
 
+test "a key held over the lock's start or end is no key on the other side" {
+    let e = up()
+    e.w.key(1, 30, true)
+    assert e.g.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 1
+    let l = greet(mut e.w, 60)
+    let id = l.locks(mut e.w)
+    // The lock has the keyboard before anything is settled.
+    e.w.key(2, 31, true)
+    e.w.key(3, 31, false)
+    assert e.go() == "" && l.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 0
+    assert l.times(KEYBOARD, 1) == 1 && l.pressed.is_empty()
+    e.w.key(4, 30, false)
+    assert l.hear(mut e.w) == "" && l.times(KEYBOARD, 3) == 0
+    // From then on it is a key as any other.
+    e.w.key(5, 30, true)
+    assert l.hear(mut e.w) == "" && l.times(KEYBOARD, 3) == 1
+    e.w.shows()
+    scoot.ask.ext_session_lock_v1_unlock_and_destroy(mut l.out, id)
+    l.say(mut e.w)
+    assert e.go() == "" && e.g.hear(mut e.w) == "" && e.w.seat.keyboard.client == e.g.c && e.g.pressed.is_empty()
+    e.w.key(6, 30, false)
+    assert e.g.hear(mut e.w) == "" && e.g.times(KEYBOARD, 3) == 0 && e.w.seat.old.is_empty()
+    e.w.tidings.clear()
+}
+
 test "a locker that dies leaves the session shut, red, and to the next" {
     let e = up()
     for confirmed in [false, true] {
