@@ -181,7 +181,7 @@ priv fn Bar.paint(mut b: Bar, n: u64, slot: u64, span: scootkit.tile.Span) needs
     let lo = span.lo
     while lo < span.hi {
         let hi = std.num.min(lo + STRIP, span.hi)
-        b.painter.paint(b.screens[n], scootkit.tile.Span { lo, hi }, b.screens[n].buffers[slot].shared, mut b.modules, b.config)
+        b.painter.paint(b.screens[n], scootkit.tile.Span { lo, hi }, [b.screens[n].buffers[slot].shared], mut b.modules, b.config)
         lo = hi
     }
 }
@@ -200,14 +200,21 @@ priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.
     }
     let slot: u64 = if !b.screens[n].buffers[0].busy { 0 } else if !b.screens[n].buffers[1].busy { 1 } else { return }
     if b.screens[n].buffers[slot].id == 0 { b.buffer(n, slot)? }
+    // A bar needs its second buffer by the next minute. To paint it later costs more
+    // than to put the first picture in it too.
+    let spare = 1 - slot
+    let both = b.screens[n].buffers[spare].id == 0
+    if both { b.buffer(n, spare)? }
     let buffer = b.screens[n].buffers[slot]
     let width = b.screens[n].device_width
-    if buffer.shown.layout != now.layout {
+    if both || buffer.shown.layout != now.layout {
+        let all = [buffer.shared, b.screens[n].buffers[spare].shared]
+        let to = all[0..if both { 2 } else { 1 }]
         let lo: i64 = 0
         while lo < width {
             let hi = std.num.min(lo + STRIP, width)
-            b.painter.paint(b.screens[n], scootkit.tile.Span { lo, hi }, buffer.shared, mut b.modules, b.config)
-            b.painter.surround(b.screens[n], scootkit.tile.Span { lo, hi }, buffer.shared, b.config.look)
+            b.painter.paint(b.screens[n], scootkit.tile.Span { lo, hi }, to, mut b.modules, b.config)
+            b.painter.surround(b.screens[n], scootkit.tile.Span { lo, hi }, to, b.config.look)
             lo = hi
         }
     } else {
@@ -237,6 +244,7 @@ priv fn Bar.draw(mut b: Bar, n: u64) needs { std.os.Libc, scootkit.sys.Sys, std.
     b.link.wire.call(surface, 6)
     b.screens[n].buffers[slot].busy = true
     b.screens[n].buffers[slot].shown = now
+    if both { b.screens[n].buffers[spare].shown = now }
     b.screens[n].buffers[slot].moved = scootbar.shift.Shift {}
     b.screens[n].moved = scootbar.shift.Shift {}
     b.screens[n].seen = now

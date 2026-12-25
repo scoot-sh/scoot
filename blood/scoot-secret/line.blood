@@ -88,7 +88,6 @@ pub fn Line.clear(mut l: Line) {
 
 /// Takes bytes `from..to` out, the caret left at `from`.
 priv fn Line.cut(mut l: Line, from: u64, to: u64) {
-    if to <= from { return }
     let rest = l.len - to
     l.bytes.copy_within(l.at + from, l.at + to, rest)
     scootkit.sys.wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))

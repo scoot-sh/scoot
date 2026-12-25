@@ -139,7 +139,16 @@ test "a password's memory is its own page and is wiped" {
 test "control characters are not typed" {
     let l = Line.plain(20)
     assert !l.key(0, false, b"\x1b") && !l.key(0, false, b"") && l.is_empty()
-    assert l.key(0, false, b"a\nb\xc2\x85c") && l.view().eq(b"abc")
+    assert l.key(0, false, b"a\nb\xc2\x85c\x7f") && l.view().eq(b"abc")
+}
+
+test "every blank there is parts two runs, and nothing else does" {
+    for (between, left) in [(" ", "a"), ("\u{a0}", "a"), ("\u{1680}", "a"), ("\u{2000}", "a"), ("\u{2006}", "a"), ("\u{200a}", "a"), ("\u{2028}", "a"), ("\u{2029}", "a"), ("\u{202f}", "a"), ("\u{205f}", "a"), ("\u{3000}", "a"), ("\u{200b}", ""), ("\u{1fff}", ""), ("\u{3001}", ""), ("-", "")] {
+        let l = Line.plain(20)
+        assert l.insert(std.bytes.of_str("a${between}b"))
+        l.act(8)
+        assert "${between}: ${std.text.from_utf8_lossy(l.view())}" == "${between}: ${left}"
+    }
 }
 
 @budget(max_heap_allocs: 0)

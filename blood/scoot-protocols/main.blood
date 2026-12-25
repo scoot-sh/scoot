@@ -8,24 +8,26 @@ pub fn main() -> u8 needs { std.sys.Host } {
         std.sys.Stdio.eprintln("usage: scoot-protocols XML_DIR OUT_DIR")
         return 2
     }
-    let why: str = try {
-        let names: Vec<str> = []
-        for e in std.sys.Fs.list(args[0])? { if e.name.ends_with(".xml") { names.push(e.name.clone()) } }
-        names.sort()
-        let all: Vec<Protocol> = []
-        for name in names {
-            let p = parse(std.sys.Fs.read("${args[0]}/${name}")?)?
-            std.sys.write_text("${args[1]}/${p.name}.blood", code(name, p))?
-            all.push(move p)
-        }
-        std.sys.write_text("${args[1]}/kinds.blood", kinds(all))?
-        std.sys.write_text("${args[1]}/ask_tests.blood", client(all))?
-        ""
-    } catch {
+    let why: str = try { make(args[0], args[1])?; "" } catch {
         Unusable { why } => why
         std.sys.IoError { .. } => "cannot read or write"
     }
     if why.is_empty() { return 0 }
     std.sys.Stdio.eprintln("scoot-protocols: ${why}")
     1
+}
+
+/// Writes to the folder `out` what the files in `xml` become.
+fn make(xml: str, out: str) needs { std.sys.Host } fails { Unusable, std.sys.IoError } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(xml)? { if e.name.ends_with(".xml") { names.push(e.name.clone()) } }
+    names.sort()
+    let all: Vec<Protocol> = []
+    for name in names {
+        let p = parse(std.sys.Fs.read("${xml}/${name}")?)?
+        std.sys.write_text("${out}/${p.name}.blood", code(name, p))?
+        all.push(move p)
+    }
+    std.sys.write_text("${out}/kinds.blood", kinds(all))?
+    std.sys.write_text("${out}/ask_tests.blood", client(all))?
 }

@@ -38,25 +38,30 @@ pub fn Link.canvas(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64,
         std.os.close_quiet(std.os.from_raw(file))
         return (0, shared)
     }
-    (l.offer(file, kind, owner, width, height, format), shared)
+    let (id, pool) = l.offer(file, kind, owner, width, height, format)
+    l.drop(pool, 1)
+    (id, shared)
 }
 
 /// The same with a file of its own to write to, for what is drawn once or twice:
 /// that costs less than mapping it, and a file cut short by the other end does no harm.
-pub fn Link.paper(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, i32) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
-    let file = std.os.into_raw(scootkit.sys.memfd((width * height * 4).to_u64()) catch { std.os.Errno { .. } => return (0, -1) })
+/// It is empty: all of it is to be written before anything is sent. Its pool is the
+/// caller's to destroy, with the buffer: the compositor's word for that alone would wake us.
+pub fn Link.paper(mut l: Link, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, u32, i32) needs { std.os.Libc, scootkit.sys.Sys } fails { scootkit.wire.Lost } {
+    let file = std.os.into_raw(scootkit.sys.memfd(0) catch { std.os.Errno { .. } => return (0, 0, -1) })
     let ours = try { std.os.Libc.fcntl(file, F_DUPFD_CLOEXEC, 3i32)? } catch { std.os.Errno { .. } => -1 }
     if ours < 0 {
         std.os.close_quiet(std.os.from_raw(file))
-        return (0, -1)
+        return (0, 0, -1)
     }
-    (l.offer(file, kind, owner, width, height, format), ours)
+    let (id, pool) = l.offer(file, kind, owner, width, height, format)
+    (id, pool, ours)
 }
 
 const F_DUPFD_CLOEXEC: i32 = 1030
 
-/// Gives `file` away as a buffer.
-priv fn Link.offer(mut l: Link, file: i32, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> u32 {
+/// Gives `file` away as a buffer; that and its pool.
+priv fn Link.offer(mut l: Link, file: i32, kind: Kind, owner: u32, width: i64, height: i64, format: u32) -> (u32, u32) {
     let pool = l.id(.Other, 0)
     l.wire.begin(l.shm, 0)
     l.wire.uint(pool)
@@ -71,6 +76,5 @@ priv fn Link.offer(mut l: Link, file: i32, kind: Kind, owner: u32, width: i64, h
     l.wire.int(width * 4)
     l.wire.uint(format)
     l.wire.end()
-    l.drop(pool, 1)
-    id
+    (id, pool)
 }

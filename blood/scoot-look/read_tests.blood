@@ -105,5 +105,12 @@ test "a license and credits are lines like the title" {
         let fault = first_fault(PLAIN.replace(from, says))
         assert fault.starts_with("license: ") || fault.starts_with("credits[1]: ")
     }
+    // As long as each may be, and one more.
+    for (key, was, most) in [("title", "Plain", 64u64), ("description", "d", 200), ("license", "MIT", 200)] {
+        for n in [most, most + 1] {
+            let fault = first_fault(PLAIN.replace("\n${key} = \"${was}\"\n", "\n${key} = \"${"a".repeat(n)}\"\n"))
+            assert fault == (if n == most { "" } else { "${key}: longer than ${most} bytes" })
+        }
+    }
     assert aspects("0016:9,21:9") is .Err(_) && aspects("100:9,21:9") is .Ok(_)
 }

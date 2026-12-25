@@ -24,7 +24,18 @@ test "the nearest size is taken" {
         let .Some(p) = nearest(f, ask) else { assert false; return }
         assert p.height == get && p.width == get + 2 && p.hot_x == 3 && p.hot_y == 1 && p.pixels[0].to_i64() == get && p.pixels.len() == ((get + 2) * get * 4).to_u64()
     }
+    // What it was made for is told, and a picture may be one line high.
+    for (ask, get) in [(24i64, 24i64), (1, 1)] {
+        let .Some(p) = nearest(file([1u32, 24]), ask) else { assert false; return }
+        assert p.size == get && p.height == get
+    }
     assert nearest(file([]), 16) is .None && nearest(b"", 16) is .None && nearest(b"Xcur", 16) is .None
+}
+
+test "a number is read up to the last byte and not past it" {
+    let b = b"\x01\x02\x03\x04\x05"
+    assert word(b, 0) == .Some(0x04030201) && word(b, 1) == .Some(0x05040302)
+    for at in [2u64, 5, 6, 1 << 40] { assert word(b, at) is .None }
 }
 
 test "a damaged file is refused or read, never worse" {

@@ -1,9 +1,10 @@
 namespace secret.words
 
 test "what PAM says is made fit to show" {
-    let cases: [(str, str); 9] = [
+    let cases: [(str, str); 12] = [
         ("Hello", "Hello"), ("  a \t b  ", "a b"), ("one\ntwo\nthree", "one\ntwo…"), ("one\n\n  \ntwo", "one\ntwo"),
         ("a\x1b[31mb", "a [31mb"), ("x\u{202e}y", "x y"), ("\u{200b}", ""), ("", ""), ("\n\nz\n", "z"),
+        ("a\x0bb", "a\nb"), ("a\x0cb", "a\nb"), ("a\u{2029}b", "a\nb"),
     ]
     for (text, want) in cases { if message(std.bytes.of_str(text)) != want { std.r#test.fail_msg("${text}: ${message(std.bytes.of_str(text))}") } }
     let long = "ab ".repeat(100)

@@ -28,7 +28,7 @@ seconds:
 - release-plz crates: scripts/check-release-plz-crates, when
   release-plz.toml or a crate's Cargo.toml changed. Needs the v* tags.
 - Blood names: blood/bench/names.py, `blood/bench/plants --check` and
-  blood/bench/numbers.py (no name of a script or page that is gone, no
+  blood/bench/outside-numbers.py (no name of a script or page that is gone, no
   planted bug whose text is gone, no arithmetic that a number from outside
   could make trap), when anything under blood/ changed. Seconds, without
   Blood.
@@ -350,7 +350,7 @@ def plan(root, paths, title, title_is_a_guess=False, quick=False):
     blood = [p for p in paths if p.startswith("blood/") or p in ("scripts/blood-test", "scripts/blood-fresh")]
     if blood:
         def blood_names():
-            for check in (["blood/bench/names.py"], ["blood/bench/plants", "--check"], ["blood/bench/numbers.py"]):
+            for check in (["blood/bench/names.py"], ["blood/bench/plants", "--check"], ["blood/bench/outside-numbers.py"]):
                 status, output = run([sys.executable, *check], root)
                 if status != PASS:
                     break
