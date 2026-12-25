@@ -56,15 +56,16 @@ once more when the devices are there.
 
 A change here starts no Rust job, and a Rust change none of these.
 
-| When | Job | Does | Runner minutes, expected |
+| When | Job | Does | Runner minutes |
 |---|---|---|---|
-| each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 3 to 4 each, 12 to 14 in all |
-| merge queue, main; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 5 on arm64, 10 on x86-64 |
-| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 7 each |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours |
+| each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 2.5 to 3 each, 11 in all |
+| merge queue, main; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 4 to 5 on arm64, 6 to 7 on x86-64 |
+| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 5.5 on arm64, 6.5 to 7 on x86-64 |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours, an estimate |
 
-**These are estimates:** times on 4 cores of vm2, doubled, and a minute to set up. None of it has run on GitHub yet, and
-nothing has run on a real x86-64 processor. A pull request should have its answer in 4 to 5 minutes, one of them the `changes` job.
+**Measured on GitHub's runners** on 2026-12-25, in up to three runs by hand of `ci.yml`. A pull request has its answer in 3 to 4
+minutes when runners are free, 10 seconds of them the `changes` job. Beside all Rust jobs it was 6, as two halves waited for a
+runner. Once a checkout alone took 5. `blood-nightly.yml` has not run there yet.
 
 - **The merge queue catches what a push does not:** a change of the programs meets the packages, the login machine and the
   other systems there. A change of `packaging/` or `resources/` alone meets them on main.
