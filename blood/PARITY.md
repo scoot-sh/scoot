@@ -5,7 +5,7 @@ this file. Three ways, each with its own weakness:
 
 1. `bench/parity.py` asks both programs, name by name: every command and help page, every key of every
    settings file with a wrong value, every Wayland global with its version, a list of keyboard requests on
-   three layouts. A key that is known may still do something else.
+   four sets of layouts. A key that is known may still do something else.
 2. Every section of the 374 on the pages about the programs was read beside the Rust and the Blood
    code. The tables at the end say where each is and what would fail without it. That a test is named says
    that it exists, not that it covers the whole section; those lines were read, not run.
@@ -21,22 +21,16 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M1 | `scoot msg type` knows only what a key gives alone and with Shift on the first layout: no AltGr, no dead keys, not the layout in use. On a German keyboard `@`, `€`, `{` and `é` are refused. **Seen live** (`parity.py`) | `scoot/src/compositor/input.rs:778` | `scoot/keys.blood:145` | M |
-| M2 | `scoot msg key` presses keys and modifiers of the first layout, not of the one in use; its words for a sign on another level differ. The words were seen live | `scoot/src/compositor/input.rs:706` | `scoot/keys.blood:97` | with 1 |
-| M3 | `keyboard_changed` is never sent, and `keyboard` always names the first layout | `scoot/src/compositor/ipc/events.rs:239` | `scoot/keys.blood:67, obey.blood:49` | S |
 | M4 | `--tty --renderer gpu` on a card that cannot: Rust warns and draws with the CPU. Blood tries a GPU off screen, and if that fails too, does not start | `scoot/src/compositor/tty/mod.rs:1108` | `scoot/main.blood gpu` | S |
 | M5 | The GPU is tried in the compositor itself: a driver that never answers holds the start up for ever. Rust asks a helper, for 2 s | `scoot/src/compositor/render/loader.rs:66` | `scoot-gl/calls.blood:173` | M |
 | M7 | No input method on the lock screen's password field. On purpose (what is typed would pass through another program), so somebody has to decide | `scoot/src/compositor/session_lock/tests/ime_popup.rs:61` | `scoot/ime.blood:69` | to decide |
 | M9 | The notification daemon reads icon themes on its only thread: the first card with such an icon, and every card meanwhile, waits for the disk (175 to 350 ms on virtiofs, says Rust) | `scootnotify/src/popup/art/reader.rs:60` | `scootnotify/screen.blood:365` | M |
 | M10 | A font file written over in place: letters not drawn yet come out wrong, and a reload does not read the font again unless its name changed | `scootui/src/font.rs:20, scootbar/src/daemon/respond.rs:422` | `scootui/draw/strip.blood:55, scootbar/reload.blood:74` | S |
-| M11 | A binding that moves the focus takes the keyboard from a panel that has it by `on_demand` | `scoot/src/compositor/ipc.rs:491` | `scoot/act.blood:6` | S |
-| M16 | A touchpad scroll that began as a binding goes on into the window when the modifier is let go | `scoot/src/compositor/scroll_binds.rs:325` | `scoot/hands.blood bound_scroll` | S |
 
 ### B
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M17 | `scoot msg binds` lacks the terminal switches of `--tty`, and nothing warns of a binding on the same keys | `scoot/src/compositor/binds.rs:40` | `scoot/bind.blood:212` | S |
 | M18 | `scootbar --check` starts no modules, so it never says "unavailable" | `scootbar/src/daemon/mod.rs:154` | `scootbar/reload.blood:41` | S |
 | M19 | A bar that the compositor closes is made anew up to seven times without a word; Rust once, and says so | `scootui/src/outputs.rs:499` | `scootbar/wayland.blood:93` | S |
 | M20 | The bar says nothing at its start about protocols that are not there | `scootbar/src/daemon/mod.rs:227` | `scootbar/wayland.blood:144` | S |
@@ -52,7 +46,6 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M32 | `--config` with a path that is no UTF-8 starts on the defaults with a warning; Rust refuses | `scoot/src/compositor/config.rs:2895` | `scoot/reload.blood:53` | S |
 | M33 | An icon path of more than 1,024 commands is taken; the switcher's `ring` leaves out the app tint; the "output is gone" warning comes with every new stack | `scootui/src/icon/path.rs:397, scoot/src/compositor/switcher/wire.rs:49, scootnotify/src/popup.rs:662` | `scootkit/art.blood:63, scoot/report.blood:96, scootnotify/screen.blood:467` | S |
 | M34 | No index cache of the launcher, on purpose: a full read costs less than asking whether a cache is right. Only the page is untrue | `scootlaunch/src/index/cache.rs:45` | `scootlaunch/files.blood:1` | to decide |
 | M35 | Words only: `scoot-look` ends some errors without "(os error 2)"; a wrong type in `[targets.*]` and in the state ladder names neither the type found nor the line; `scootlock` without a compositor. **Seen live** (the first and the last) | `scoot-look/src/targets.rs:416` | `scoot-look/read.blood:85, :126` | S |
@@ -65,6 +58,12 @@ accent color.
 
 **Rust's own fault, not in Blood**: `scoot-dbus/src/atspi/bridge.rs`, `Serve::work`. A screen reader that
 registers and asks in one turn is answered from the table of before.
+`scoot --config` with a path that is not UTF-8 panics in `std::env::args`; Blood says so and ends with 2.
+`scoot msg type` refuses `…` and `ẞ` on a German keyboard and `#` on a Russian one, though keys give them
+(`bench/typing.py`): it knows a sign by one of its two numbers and tries only one key for it.
+
+**Otherwise on purpose**: on a layout of another script (Russian, Greek) a key that is bound to nothing there
+does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
 
 ## Asked of both programs
 
@@ -80,7 +79,7 @@ registers and asks in one turn is answered from the table of before.
 | Settings of `look.toml` | 111 | 0 |
 | Wayland globals and their versions | 40 | 0 |
 | The same with `virtual_input` and `client_gestures` | 43 | 0 |
-| `type`, `key` and `keyboard` on us, de and both | 51 | 8 (M1, M2) |
+| `type`, `key` and `keyboard` on us, de, us with de and us with ru | 88 | 0 |
 
 By name only, in the source: 29 IPC requests, 36 actions, 10 events, 31 answers, 40 environment
 variables, 43 D-Bus and app names. All are there.
@@ -136,10 +135,10 @@ variables, 43 D-Bus and app names. All are there.
 | keybindings: Shape windows | scoot-core | replay_tests "every recorded script leaves the state the Rust crate left"; invariants_tests "leaving fullscreen or maximized puts every window back where it was" |
 | keybindings: Launch and leave | scoot/obey.blood; hands.blood guide | bench/compositor-words.pl with compositor-keys.txt (the bindings; what the terminal shows: none) |
 | keybindings: Looks | scoot/change.blood; dress.blood | change_tests "what the program says decides what follows"; change_tests "a look for a while comes back"; bench/compositor-looks.py |
-| keybindings: Show the keymap | scoot/bind.blood Table.list; hands.blood guide; scootctl text | scootctl/text_tests "binds are grouped, sorted and lined up"; bench/compositor-words.pl. Rows for the VT switches of --tty: none (they are not listed) |
+| keybindings: Show the keymap | scoot/bind.blood Table.list; hands.blood guide; scootctl text | scootctl/text_tests "binds are grouped, sorted and lined up"; bench/compositor-words.pl; bind_tests "on a screen the keys to other terminals are listed, and nobody's to take" |
 | keybindings: Change one binding | scoot/bind.blood Table.apply | bind_tests "the config's bindings go over the built-in ones"; bench/compositor-config.pl |
 | keybindings: The bind grammar | scoot/bind.blood; keys.blood | bind_tests "two names for one key bind nothing, and say so"; bind_tests "flags count only where they mean something"; keys_tests "chords are read as people write them" |
-| keybindings: Scroll binds | scoot/hands.blood bound_scroll, spin; steps.blood | hands_tests "a wheel does what is bound to it, and rolls the client else"; steps_tests "a pause, a turn back or another device starts over". A touchpad scroll taken or left whole: none (M16) |
+| keybindings: Scroll binds | scoot/hands.blood scroll_bind, step_bind, spin; claim.blood; steps.blood | hands_tests "a wheel does what is bound to it, and rolls the client else"; steps_tests "a pause, a turn back or another device starts over"; claim_tests "a scroll of the fingers is all scoot's or all the client's"; hands_tests "a scroll of the fingers is taken whole or left whole, whatever the keys do" |
 | keybindings: Touchpad gestures | scoot/gesture.blood, touchpad.blood | gesture_tests "nothing moves before it is known where to, and then all that was swiped counts"; gesture_tests "up and down take a hundred pixels"; swipe_tests "columns let go of go on from where the fingers left them to where they come to rest" |
 | keybindings: Global shortcuts | scoot/shortcut.blood; reload.blood grab_of | shortcut_tests "whatever is registered, bound and left, a key sets off the one that took it last"; shortcut_tests "no one can fill the book"; reload_tests "a shortcut has the key the file gives it, and loses to a binding" |
 | keybindings: Portal backend | scoot-portal (outside this group) | bench/portal.sh |
@@ -175,7 +174,7 @@ variables, 43 D-Bus and app names. All are there.
 | protocols: Clipboard, drag-and-drop and input methods | scoot/xpick.blood; scoot-xwm/pick.blood; scoot-xwm/dnd.blood | scoot/xwindow_tests.blood "a copy goes from X to a Wayland client, and back"; scoot/xwindow_tests.blood "what an X client drags is offered to a Wayland window, and only with the button down on its own"; bench/xwayland-picks.sh |
 | protocols: Layer shell (bars, wallpapers, launchers) | scoot/layer.blood | scoot/world_tests.blood "a bar keeps its room from windows, and gives it back"; scoot/world_tests.blood "layer surfaces go where they are anchored" |
 | protocols: More than one output | scoot/layer.blood; scoot/outputs.blood | scoot/outputs_tests.blood "a bar is closed with its output, a capture of it ends, and others do not notice"; bench/compositor_scenes.py scene `outputs_layers` |
-| protocols: Keyboard focus | scoot/seat.blood (keyboard_owner, click); scoot/act.blood (World.act) | scoot/world_tests.blood "a launcher takes the keyboard, a bar only when clicked" ; scoot/outrank_tests.blood "a press beside the launcher asks it to close, one on it does not"; bench/compositor_desk_scenes.py scene `panel_outside` (keybindings take the keyboard from `on_demand`; no proof) |
+| protocols: Keyboard focus | scoot/seat.blood (keyboard_owner, click); scoot/act.blood (World.act) | scoot/world_tests.blood "a launcher takes the keyboard, a bar only when clicked"; scoot/outrank_tests.blood "a press beside the launcher asks it to close, one on it does not"; bench/compositor_desk_scenes.py scene `panel_outside`; scoot/hands_tests.blood "only a program's action takes the keyboard from a panel that was clicked" |
 | protocols: Popup menus (`xdg_popup`) | scoot/popup.blood (World.popup_request, World.dismiss_menus) | scoot/world_tests.blood "popups flip, slide and shrink as far as they are allowed"; scoot/world_tests.blood "a menu that answers a click has the keyboard until a click elsewhere"; scoot/world_tests.blood "a menu nobody asked for, or over another's, is over at once"; scoot/world_tests.blood "a menu goes when its window does, and can be moved" ; scoot/outrank_tests.blood "a menu goes when a panel takes the keyboard, and none opens under it", "a panel's own menu has the keyboard before it, and the panel after", "an input method that takes the keys closes a menu, and none opens"; bench/compositor_desk_scenes.py scenes `panel_and_menu`, `menu_and_method` ; scoot/refit_tests.blood "a reactive popup is told its new place, once, and any other keeps its own"; scene `reactive_popups` ; scoot/limits_tests.blood "popups are taken away from the top, and a wrong order is an error"; scene `out_of_order` |
 | protocols: Subsurfaces (`wl_subsurface`) | scoot/surface.blood (get_subsurface) | scoot/world_tests.blood "a synchronized subsurface waits for its parent, a free one does not"; scoot/limits_tests.blood "subsurfaces nest 64 deep, and no deeper" |
 | protocols: Workspaces (`ext-workspace-v1`) | scoot/lists.blood (World.open_board, tell_board) | scoot/world_tests.blood "a bar changes the workspace when it commits, and sees it change"; bench/compositor_scenes.py scene `hotplug` |
@@ -204,12 +203,12 @@ variables, 43 D-Bus and app names. All are there.
 | protocols: Presentation-time feedback | scoot/present.blood | scoot/wishes_tests.blood "a frame that was seen is told of with its time, and by whom"; bench/compositor_motion_scenes.py scene `presentation` ; scoot/present_tests.blood "only the window whose buffer the display read hears of no copy" (`refresh` is the screen's own; Rust says 60 Hz on any) |
 | protocols: Rendering hints | scoot/surface.blood; scoot/request.blood | bench/compositor_motion_scenes.py scene `partly`; bench/compositor_motion_scenes.py scene `content` |
 | msg/actions: Actions | scoot/act.blood; scoot/obey.blood; scoot/translate.blood; scootctl/request.blood | scootctl/request_tests.blood "every request and action says what Rust says"; bench/compositor-compare.sh; bench/ctl/live.pl |
-| msg/events: Events | scoot/desk.blood (Desk.tell, Desk.publish); scoot/report.blood | scoot/shortcut_tests.blood "whatever is registered, bound and left, a key sets off the one that took it last"; scoot/toast_tests.blood "a note says what its source did when it brings no words"; bench/ctl/live.pl (`keyboard_changed` is never sent, no proof (golden_tests only read the message)) |
+| msg/events: Events | scoot/desk.blood (Desk.tell, Desk.publish); scoot/report.blood | scoot/shortcut_tests.blood "whatever is registered, bound and left, a key sets off the one that took it last"; scoot/toast_tests.blood "a note says what its source did when it brings no words"; bench/ctl/live.pl ; scoot/layouts_tests.blood "a change of layout is told once, and to who asked for it" |
 | msg/events: Protocol versions | scoot-ipc (PROTOCOL_VERSION); scoot/obey.blood (.Version) | bench/ctl/live.pl |
 | msg/index: The socket | scootkit/control.blood; scoot/desk.blood (Desk.open) | scoot/server_tests.blood "the control socket answers, and refuses in words"; scoot-ipc/parts_tests.blood "the socket is the one named, or the usual one, and an empty name is none" |
 | msg/index: Rules an agent needs | scoot/report.blood; scoot/obey.blood; scoot/seat.blood | scoot/report_tests.blood "answers are whole whatever windows are called"; scoot/locker_tests.blood "behind a lock only what may be done is done" |
 | msg/requests: Requests | scoot/obey.blood; scoot/desk.blood (Desk.takes) | scootctl/request_tests.blood "every request and action says what Rust says"; scoot/server_tests.blood "who waits for a still screen is answered in order, and not too soon"; bench/ctl/live.pl  |
-| msg/requests: `type` vs `key` | scoot/keys.blood (Keyboard.open, Keyboard.chord, Keyboard.typing) | scoot/keys_tests.blood "chords are read as people write them"; scoot/keys_tests.blood "text is typed with the keys that make it" (AltGr, dead keys, second layouts: missing, no proof) |
+| msg/requests: `type` vs `key` | scoot/keys.blood (Keyboard.on, Keyboard.chord, Keyboard.typing); sheet.blood; chord.blood; compose.blood; obey.blood (Server.typed) | scoot/keys_tests.blood "chords are read as people write them"; scoot/sheet_tests.blood "every sign that a layout has arrives as itself"; "the layout in use is the one that counts"; scoot/layouts_tests.blood; bench/typing.py |
 | msg/requests: What the replies carry | scoot/report.blood; scoot-ipc/response.blood | scoot-ipc/codec_tests.blood "every message comes back as Rust writes it"; bench/compositor-compare.sh |
 | msg/screenshots: Take one | scoot/obey.blood (.Screenshot) | scoot/png_tests.blood "any picture reads back as it was"; bench/compositor-compare.sh |
 | msg/screenshots: Pre-LUT | scoot/obey.blood (.Screenshot): picture of the frame, before gamma | none |

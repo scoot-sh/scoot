@@ -1,0 +1,62 @@
+/// Every way fingers move and are lifted on both axes while a binding comes and
+/// goes.
+namespace scoot.claim
+
+/// What a client was told of one axis since the fingers came down, and whether
+/// some of it was kept from it.
+@derive(Copy, Eq, Hash)
+priv struct Seen { some: bool = false, not_all: bool = false }
+
+@derive(Eq, Hash)
+priv struct Pad { claims: Claims = Claims {}, seen: [Seen; 2] = [Seen {}, Seen {}], wrong: str = "" }
+
+@derive(Copy, std.Show)
+priv struct Move { axis: u64, moved: bool, lifted: bool, bound: bool }
+
+@derive(Copy)
+priv struct Fingers {}
+
+impl verify.Model<Pad, Move> for Fingers {
+    fn init(_m: Fingers, mut out: Vec<Pad>) { out.push(Pad {}) }
+
+    fn actions(_m: Fingers, _s: Pad, mut out: Vec<Move>) {
+        for axis in 0u64..2 { for i in 1u64..8 { if i & 3 != 0 { out.push(Move { axis, moved: i & 1 != 0, lifted: i & 2 != 0, bound: i & 4 != 0 }) } } }
+    }
+
+    fn step(_m: Fingers, from: Pad, a: Move) -> Option<Pad> {
+        let p = from.clone()
+        let first = p.seen[a.axis] == Seen {}
+        let ours = p.claims.take(a.axis, a.moved, a.lifted, a.bound, 0)
+        if a.moved {
+            if first && ours != a.bound { p.wrong = "the first movement does not decide" }
+            if ours { p.seen[a.axis].not_all = true } else { p.seen[a.axis].some = true }
+        }
+        if a.lifted {
+            if ours && p.seen[a.axis].some { p.wrong = "a client saw no end" }
+            if !ours && p.seen[a.axis].not_all { p.wrong = "a client saw the end of what it saw nothing of" }
+            p.seen[a.axis] = Seen {}
+        }
+        .Some(p)
+    }
+
+    fn check(_m: Fingers, p: Pad, mut broken: Vec<verify.FailureId>) {
+        if !p.wrong.is_empty() { broken.push(verify.FailureId.invariant(p.wrong, .Custom("claim"))) }
+        for s in p.seen { if s.some && s.not_all { broken.push(verify.FailureId.invariant("a scroll in two", .Custom("halves"))) } }
+    }
+}
+
+impl verify.Named<Move> for Fingers { fn action_name(_m: Fingers, a: Move) -> str { "${a}" } }
+
+test "a scroll of the fingers is all scoot's or all the client's" {
+    let found = verify.spec<Fingers, Pad, Move>(Fingers {}).try_explore(name: "claims", max_states: .Some(10_000))
+    found.verdict.assert_proved()
+    // Nobody's, ours or theirs, on each axis.
+    assert found.space.states_len() == 9
+}
+
+test "what was never lifted lapses, but not while it goes on" {
+    let c = Claims.new()
+    assert c.take(1, true, false, true, 0) && c.take(1, true, false, false, LAPSE_NS) && c.take(1, true, false, false, 2 * LAPSE_NS)
+    assert !c.take(1, true, false, false, 3 * LAPSE_NS + 1) && !c.take(1, true, false, true, 9 * LAPSE_NS) && !c.take(1, false, true, true, 9 * LAPSE_NS)
+    assert c.take(1, true, true, true, 9 * LAPSE_NS) && !c.take(1, true, false, false, 9 * LAPSE_NS)
+}

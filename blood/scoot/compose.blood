@@ -1,0 +1,56 @@
+/// Signs of two keys, such as an accent that waits for its letter. The table is
+/// the one for the session's language, which is what clients read them with.
+namespace scoot.keys
+
+const COMPOSING: i32 = 1
+const DONE: i32 = 2
+
+/// The language, as the C library chooses it for what is typed.
+priv fn locale() -> str needs { std.sys.Env } {
+    for name in ["LC_ALL", "LC_CTYPE", "LANG"] {
+        let said = std.os.env(name) ?? ""
+        if !said.is_empty() { return said }
+    }
+    "C"
+}
+
+/// Which two symbols of a layout make which sign. Only a dead key comes first:
+/// nothing else would wait for the second. Of two ways to one sign the first in
+/// the order of the keys.
+fn pairs_of(all: [u32], strokes: Map<u32, Stroke>) -> Map<u32, Pair> needs { Xkb, std.sys.Env } {
+    let pairs: Map<u32, Pair> = Map.new()
+    let deads: Vec<u32> = []
+    for x in all { if strokes.contains(x) && is_dead(x) { deads.push(x) } }
+    // Reading the table takes milliseconds.
+    if deads.is_empty() { return pairs }
+    let context = Xkb.context(0)
+    if context == 0 { return pairs }
+    let name = std.bytes.of_str(locale())
+    name.push(0)
+    let table = Xkb.table(context, name, 0)
+    Xkb.drop_context(context)
+    if table == 0 { return pairs }
+    let state = Xkb.composer(table, 0)
+    Xkb.drop_table(table)
+    if state == 0 { return pairs }
+    for dead in deads {
+        for base in all {
+            if !strokes.contains(base) { continue }
+            Xkb.forget(state)
+            let _ = Xkb.feed(state, dead)
+            if Xkb.progress(state) != COMPOSING { break }
+            let _ = Xkb.feed(state, base)
+            if Xkb.progress(state) != DONE { continue }
+            let c = Xkb.character(Xkb.composed(state))
+            if c != 0 && !pairs.contains(c) { pairs.insert(c, Pair { dead, base }) }
+        }
+    }
+    Xkb.drop_composer(state)
+    pairs
+}
+
+priv fn is_dead(symbol: u32) -> bool needs { Xkb } {
+    let name: [u8; 64] = [0; 64]
+    let n = Xkb.symbol_name(symbol, mut name, std.ffi.CSize.from_u64(64))
+    n > 5 && name[0..5] == b"dead_"
+}

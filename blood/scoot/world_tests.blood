@@ -527,7 +527,13 @@ test "a launcher takes the keyboard, a bar only when clicked" {
     e.w.button(2, 0x110, true)
     assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, bar)
     e.w.button(3, 0x110, false)
-    // An action gives it back to the windows.
+    // A binding leaves it there, a program gives it back to the windows.
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, bar)
+    e.w.spend_click(.ToggleFullscreen)
+    e.w.spend_click(.FocusWindowId { id: scoot_core.WindowId { n: 99 } })
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, bar)
+    e.w.spend_click(.FocusWorkspace { dir: .Up })
     let _ = e.w.act(.FocusWorkspace { dir: .Up })
     assert e.go() == "" && e.w.seat.keyboard.surface == e.slot()
     let (launcher, _) = e.bar(3, 40, 0, 1)

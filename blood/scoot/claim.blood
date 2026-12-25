@@ -1,0 +1,31 @@
+/// Whose a touchpad's scroll is. A client that saw the fingers begin has to see
+/// them lifted, and one that did not must hear of neither, so a scroll is scoot's
+/// or the client's from its first movement on, whatever keys go down or up
+/// meanwhile. A wheel has no such whole: each click is judged by itself.
+namespace scoot.claim
+
+/// Resting fingers say nothing. This is only for a touchpad that is pulled out
+/// with fingers on it, whose next scroll must not be swallowed.
+const LAPSE_NS: u64 = 3_000_000_000
+
+@derive(Copy, Eq, Hash, Show)
+priv enum Whose { Nobodys, Ours { until: u64 }, Theirs }
+
+/// Across, then down.
+@derive(Copy, Eq, Hash)
+pub struct Claims { priv of: [Whose; 2] = [.Nobodys, .Nobodys] }
+
+pub fn Claims.new() -> Claims { Claims {} }
+
+/// What one frame of the fingers does on an axis: they moved, or were lifted, or
+/// both. `bound`: a binding is there for it now. True when the client must not
+/// hear of it.
+pub fn Claims.take(mut c: Claims, axis: u64, moved: bool, lifted: bool, bound: bool, now: u64) -> bool {
+    if c.of[axis] is .Ours { until } && now > until { c.of[axis] = .Nobodys }
+    if moved {
+        if c.of[axis] is .Ours { .. } || c.of[axis] is .Nobodys && bound { c.of[axis] = .Ours { until: now + LAPSE_NS } } else { c.of[axis] = .Theirs }
+    }
+    let ours = c.of[axis] is .Ours { .. }
+    if lifted { c.of[axis] = .Nobodys }
+    ours
+}

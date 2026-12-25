@@ -1,0 +1,85 @@
+/// Another layout than the first through the whole server: what is typed for a
+/// client, which bindings its keys set off, and who hears that it changed.
+namespace scoot.server
+
+priv const CAPS: u32 = 58
+
+/// A server whose keyboard has these layouts; Caps Lock goes from one to the next.
+priv fn abroad(symbols: str, config: str) -> Room needs { Machine, scoot.sys.Mine, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let r = room(config)?
+    r.house.server.keyboard = scoot.keys.board("${symbols}+group(caps_toggle)") catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "no keymap" } }
+    r
+}
+
+priv fn Room.types(mut r: Room, text: str) -> str needs { Machine, std.Unsafe } fails { std.os.Errno } { r.house.asks("{\"type\":\"type\",\"text\":\"${text}\"}")? }
+
+test "text is typed on the layout in use, up to the first sign it has not" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = abroad("us+de:2", "")?
+        assert r.types("@")?.starts_with("{\"type\":\"ok\"") && r.heard() == 4
+        assert r.types("a{é}")? == "{\"type\":\"error\",\"message\":\"no key for `é` in this layout\"}\n" && r.heard() == 2 + 4
+        assert r.house.asks("{\"type\":\"keyboard\"}")? == "{\"type\":\"keyboard\",\"name\":\"English (US)\",\"index\":0}\n"
+        r.tap(CAPS)
+        let _ = r.heard()
+        assert r.house.asks("{\"type\":\"keyboard\"}")? == "{\"type\":\"keyboard\",\"name\":\"German\",\"index\":1}\n"
+        // An accent and its letter are a key each.
+        assert r.types("a{é}")?.starts_with("{\"type\":\"ok\"") && r.heard() == 2 + 4 + 4 + 4
+        assert r.house.asks("{\"type\":\"key\",\"keys\":\"at\"}")?.contains("unmodified level") && r.house.asks("{\"type\":\"key\",\"keys\":\"udiaeresis\"}")?.starts_with("{\"type\":\"ok\"")
+        assert r.heard() == 2 && r.house.server.world.seat.keys.is_empty() && r.house.server.world.seat.mods[0] == 0
+        r.close()
+    } }
+}
+
+test "bindings go by the layout in use, and by the Latin one where that is of another script" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = abroad("us+de:2+ru:3", "[binds]\n\"super+z\" = \"toggle-fullscreen\"\n\"super+y\" = \"none\"\n\"super+Cyrillic_ef\" = \"toggle-fullscreen\"\n\"super+a\" = \"focus-column left\"\n")?
+        let ask = "{\"type\":\"key\",\"keys\":\"super+z\"}"
+        for german in [false, true] {
+            if german { r.tap(CAPS) }
+            let was = full(r)
+            assert r.house.asks(ask)?.starts_with("{\"type\":\"ok\"") && full(r) != was
+            r.house.server.press(scoot.keys.SUPER, true)
+            r.tap(if german { 21 } else { 44 })
+            assert full(r) == was
+            // The other of the two is y.
+            r.tap(if german { 44 } else { 21 })
+            assert full(r) == was
+            r.house.server.press(scoot.keys.SUPER, false)
+        }
+        r.tap(CAPS)
+        // Nobody can say z here, but its key still does what it did.
+        assert r.house.asks(ask)?.contains("no key for `z` in this layout")
+        let was = full(r)
+        r.house.server.press(scoot.keys.SUPER, true)
+        r.tap(44)
+        assert full(r) != was
+        // What is bound to a Cyrillic letter goes before that.
+        r.tap(30)
+        assert full(r) == was
+        r.house.server.press(scoot.keys.SUPER, false)
+        r.close()
+    } }
+}
+
+test "a change of layout is told once, and to who asked for it" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let r = abroad("us+de:2", "")?
+        r.tap(CAPS)
+        let fd = std.os.into_raw(std.os.unix_connect("${r.house.dir}/ipc")?)
+        let _ = scoot.sys.Sys.fcntl(fd, 4, 0x800)?
+        let _ = r.message.send(fd, std.bytes.of_str("{\"type\":\"subscribe\",\"events\":[\"keyboard\"]}\n"), -1)?
+        r.house.run()
+        assert !std.text.from_utf8_lossy(heard(fd) ?? []).contains("keyboard_changed")
+        r.tap(X)
+        r.house.server.press(scoot.keys.SHIFT, true)
+        r.house.server.press(scoot.keys.SHIFT, false)
+        r.house.run()
+        assert (heard(fd) ?? [1]).is_empty()
+        r.tap(CAPS)
+        r.house.run()
+        assert std.text.from_utf8_lossy(heard(fd) ?? []) == "{\"type\":\"keyboard_changed\",\"name\":\"English (US)\",\"index\":0}\n"
+        assert r.house.asks("{\"type\":\"key\",\"keys\":\"Caps_Lock\"}")?.starts_with("{\"type\":")
+        scoot.sys.close(fd)
+        r.close()
+    } }
+}

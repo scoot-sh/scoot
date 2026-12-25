@@ -1,0 +1,47 @@
+/// Which modifiers are held for a sign, for every keyboard that lacks some.
+namespace scoot.keys
+
+/// A keyboard with the modifiers in `has`: number n on key 100 + n.
+priv fn with(has: u32) -> Holders {
+    let h = Holders {}
+    for bit in 0u64..8 { if has >> bit.to_u32() & 1 != 0 { h.found(bit, 100 + bit.to_u32()) } }
+    h
+}
+
+test "all that is asked for is held, nothing else, and nothing that is not there" {
+    for has in 0u32..256 {
+        let h = with(has)
+        for mask in 0u32..256 {
+            assert h.can(mask) == (mask & ~has == 0)
+            if !h.can(mask) { continue }
+            let c = h.chord(Stroke { key: 7, mask })
+            let held: u32 = 0
+            for i in 0..c.n { held |= 1u32 << (c.held[i] - 100) }
+            assert held == mask && c.n == mask.popcount().to_u64() && c.key == 7
+        }
+        assert !h.can(256) && !h.can(1u32 << 31)
+    }
+}
+
+test "of the ways to a sign the one with the fewest keys, of those there are" {
+    // Capitals: with Shift or Caps Lock; nobody holds that.
+    assert with(0xfd).cheapest([2, 1]) == .Some(1) && with(0xfd).cheapest([2]) is .None && with(0xff).cheapest([]) is .None
+    for has in 0u32..256 {
+        let h = with(has)
+        let (a, b, c) = (has ^ 0x5a, 0x81u32, 0x07u32)
+        let best = h.cheapest([a, b, c])
+        for m in [a, b, c] { if h.can(m) { assert best is .Some(x) && h.can(x) && x.popcount() <= m.popcount() } }
+        if !h.can(a) && !h.can(b) && !h.can(c) { assert best is .None }
+    }
+}
+
+test "the first of two keys for a modifier is the one, and a chord has no key twice" {
+    let h = Holders {}
+    h.found(0, 42)
+    h.found(0, 54)
+    h.found(9, 1)
+    assert h.key(0) == .Some(42) && h.key(1) is .None && h.key(9) is .None
+    let c = Chord {}
+    for k in [1u32, 2, 1, 3, 4, 5, 6, 7, 8, 9, 10] { c.hold(k) }
+    assert c.n == 8 && c.held == [1, 2, 3, 4, 5, 6, 7, 8]
+}
