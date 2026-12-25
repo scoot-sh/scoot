@@ -37,12 +37,13 @@ pids=()
 # A test that never ends outlives a blood that is cut off, and turns for hours. Blood
 # clears the environment of most tests, but tells each where its files go: in a folder
 # that is only this run's, so what still names it at the end is ended. Without /proc, on
-# a Mac, nothing is found. The name is short, as tests put sockets there.
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/bXXXXX")
+# a Mac, nothing is found. A socket's path has 107 bytes at most, and Blood's two folders
+# below this one take up to 84 with their numbers, so three letters are all there is room for.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/XXX")
 end_left() {
     local left
     for _ in 1 2 3; do
-        left=$(grep -lszF "TMPDIR=$tmp" /proc/[0-9]*/environ | tr -dc '0-9\n' || true)
+        left=$(grep -lszE "^TMPDIR=$tmp(/|\$)" /proc/[0-9]*/environ | tr -dc '0-9\n' || true)
         [ -n "$left" ] || return 0
         # shellcheck disable=SC2086 # Numbers.
         kill -9 $left 2>/dev/null || true

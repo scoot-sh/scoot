@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Whether bench/plants tells each end of a planted bug from the others: once it said
 # "does not compile" where no test was found. A workspace of small packages, the
-# real `blood`, which must be on PATH. A minute or three; QUICK=1: the
-# first part alone.
+# real `blood`, which must be on PATH. Its parts run side by side, five at a
+# time: 99 s at a load of 7, where one after the other took more than 200.
+# shellcheck disable=SC2030,SC2031,SC2329 # Each part has an `out` of its own, and is called by `part`.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
@@ -60,6 +61,26 @@ plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
 } >"$dir/all.txt"
 
 bad=0
+out=$dir/out
+parts=()
+# part NAME COMMAND...: runs beside the others, with its own $out; `meet` waits for all
+# and says what they said. They only read the packages: what changes these comes after.
+part() {
+    local name=$1
+    shift
+    while [ "$(jobs -rp | wc -l)" -ge 5 ]; do sleep 0.1; done
+    (out=$dir/out-$name; "$@") >"$dir/said-$name" 2>&1 &
+    parts+=("$name $!")
+}
+meet() {
+    local p
+    for p in "${parts[@]}"; do
+        wait "${p#* }" || { bad=1; echo "FAILED: ${p% *} ended early"; }
+        cat "$dir/said-${p% *}"
+        if grep -q '^FAILED' "$dir/said-${p% *}"; then bad=1; fi
+    done
+    parts=()
+}
 # A test program that never ends must not outlive the runner.
 left() {
     sleep 1
@@ -72,18 +93,17 @@ left() {
 }
 # says TITLE WANTED: that the bug of this title ended so.
 says() {
-    if grep -qF "($1): $2" "$dir/out"; then echo "ok: $1: $2"; else
+    if grep -qF "($1): $2" "$out"; then echo "ok: $1: $2"; else
         bad=1
-        echo "FAILED: $1: not $2, but: $(grep -F "($1)" "$dir/out" | head -1)"
+        echo "FAILED: $1: not $2, but: $(grep -F "($1)" "$out" | head -1)"
     fi
 }
-hows=("" --alone --own); [ -z "${QUICK:-}" ] || hows=("")
-for how in "${hows[@]}"; do
+all() {
+    local how=$1 status=0
     echo "== plants $how"
-    status=0
     # shellcheck disable=SC2086 # No word, or one.
-    ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
-    [ $status -eq 1 ] || { bad=1; echo "FAILED: exit $status"; cat "$dir/out"; }
+    ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$out" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || { echo "FAILED: exit $status"; cat "$out"; }
     says caught "caught by maths.two is two"
     if [ "$how" = --own ]; then says far LIVED; else says far "caught by user.three from afar"; fi
     says unreached "LIVED"
@@ -95,42 +115,127 @@ for how in "${hows[@]}"; do
     says often "does not fit: its text is there 6 times"
     says quiet "LIVED: no test reaches it"
     says bare "LIVED: no test reaches it"
-    left "plants $how"
-done
-# One that is killed, as for the memory it takes, was seen by no test.
-echo "== plants, a test killed"
-(for _ in $(seq 600); do pkill -KILL -s 0 -f '[.]blood-tmp-.*[.]bin' && exit; sleep .1; done) &
-killer=$!
-status=0
-ROOM=$dir/room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
-kill $killer 2>/dev/null || true
-[ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
-says hangs "NOT RUN: maths.steps end was killed"
-[ -z "${QUICK:-}" ] || exit $bad
+}
+part each all ""
+# One that is killed, as for the memory it takes, was seen by no test. Only a program in this
+# part's own room is killed, and only one that hangs: the others end within a second.
+killed() {
+    local status=0 room=$dir/room-killed
+    echo "== a test that is killed"
+    mkdir "$room"
+    (while sleep 0.2; do
+        for p in $(pgrep -s 0 -f '[.]blood-tmp-.*[.]bin'); do
+            # It stands in a folder of Blood's own; the blood that started it stands in the room.
+            [[ $(readlink "/proc/$(ps -o ppid= -p "$p" | tr -d ' ')/cwd") == "$room"/* ]] && [ "$(ps -o etimes= -p "$p")" -ge 2 ] && kill -9 "$p" && echo "$p" >>"$out.shot"
+        done
+    done) 2>/dev/null &
+    local killer=$!
+    ROOM=$room bench/plants --own --quick --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$out" 2>&1 || status=$?
+    kill $killer 2>/dev/null || true
+    [ -s "$out.shot" ] || echo "FAILED: nothing was killed"
+    [ "$status" -eq 75 ] || { echo "FAILED: exit $status, not 75"; cat "$out"; }
+    says hangs "NOT RUN: maths.steps end was killed"
+}
+part killed killed
+# QUICK=1: only these two, for red-test.sh.
+[ -z "${QUICK:-}" ] || { meet; exit $bad; }
+part alone all --alone
+part own all --own
 # Turns that end before the tests without a bug do. The next goes on where they were, as
 # long as each adds something; after 3 that add nothing a bug is not run, and the next goes on.
 cat >"$dir/short" <<END
 #!/usr/bin/env bash
-turn=\$(cat "$dir/turns" 2>/dev/null | wc -l)
+turn=\$(cat "\$TURNS" 2>/dev/null | wc -l)
 if [ "\$turn" -ge "\$CUT" ]; then exec "\$@"; fi
 echo ready
 read -r line
-echo "\$line" | grep -o '"BLOOD_DB": "[^"]*"' >>"$dir/turns"
-if [ "\$ADDS" = 1 ]; then db=\$(tail -1 "$dir/turns" | cut -d'"' -f4); mkdir -p "\$db"; echo >"\$db/turn\$turn"; fi
+echo "\$line" | grep -o '"BLOOD_DB": "[^"]*"' >>"\$TURNS"
+if [ "\$ADDS" = 1 ]; then db=\$(tail -1 "\$TURNS" | cut -d'"' -f4); mkdir -p "\$db"; echo >"\$db/turn\$turn"; fi
 END
 chmod +x "$dir/short"
 short() {
     echo "== turns cut short: $1, that add something: $2"
-    rm -f "$dir/turns"
-    CUT=$1 ADDS=$2 TURN=$dir/short ROOM=$dir/room bench/plants --own --quick --only "maths.blood $3" --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || true
-    stores=$(sort -u "$dir/turns" | wc -l)
-    [ "$(wc -l <"$dir/turns") $((stores))" = "$1 1" ] || { bad=1; echo "FAILED: $1 turns should have one store:"; cat "$dir/turns"; }
+    local turns=$out.turns
+    CUT=$1 ADDS=$2 TURNS=$turns TURN=$dir/short ROOM=$dir/room bench/plants --own --quick --only "maths.blood $3" --memory "" --jobs 1 --seconds 3 "$dir/all.txt" >"$out" 2>&1 || true
+    [ "$(wc -l <"$turns") $(sort -u "$turns" | wc -l)" = "$1 1" ] || { echo "FAILED: $1 turns should have one store:"; cat "$turns"; }
 }
-short 7 1 caught
-says caught "caught by maths.two is two"
-short 4 0 ""
-says caught "NOT RUN: the tests take longer than 3 turns"
-says far "LIVED"
+adding() {
+    short 7 1 caught
+    says caught "caught by maths.two is two"
+}
+stuck() {
+    short 4 0 ""
+    says caught "NOT RUN: the tests take longer than 3 turns"
+    says far "LIVED"
+}
+part adding adding
+part stuck stuck
+# What was called caught because it took long, before that was tried, is forgotten.
+kept() {
+    local status=0
+    echo "== what is kept"
+    ROOM=$dir/room bench/plants --own --quick --only hangs --memory "$dir/kept" --jobs 1 --seconds 3 "$dir/all.txt" >"$out" 2>&1 || status=$?
+    grep -q '"caught by time"' "$dir/kept" || { echo "FAILED: it is not kept"; }
+    sed -i.old 's/"caught by time"/"timed out"/' "$dir/kept"
+    ROOM=$dir/room bench/plants --own --quick --only hangs --memory "$dir/kept" --jobs 1 --seconds 3 "$dir/all.txt" >"$out" 2>&1 || status=$?
+    says hangs "caught by time: maths.steps end"
+    [ "$status" -eq 0 ] || { echo "FAILED: exit $status, not 0"; cat "$out"; }
+}
+part kept kept
+# A turn that ends in the middle of one.
+cut_off() {
+    echo "== plants, cut off"
+    ROOM=$dir/room TURN="timeout 10" bench/plants --own --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$out" 2>&1 || true
+    says hangs "NOT RUN: the tests take longer than 3 turns"
+}
+part cut_off cut_off
+# A `blood test` that never ends on code that does not compile: `blood check` is asked,
+# whether a turn cuts it off or, with none, the runner itself.
+mkdir "$dir/spins"
+cat >"$dir/spins/blood" <<END
+#!/usr/bin/env bash
+if [ "\$1" = test ] && grep -q '{ "2" }' maths/maths.blood; then while :; do :; done; fi
+exec "$(command -v blood)" "\$@"
+END
+chmod +x "$dir/spins/blood"
+spins() {
+    echo "== a blood that spins, $1"
+    ROOM=$dir/room PATH=$dir/spins:$PATH TURN=$2 MOST=$3 bench/plants --own --quick --memory "" --jobs 1 --seconds 3 "$dir/spins.txt" >"$out" 2>&1 || true
+    says wrong "does not compile: type_mismatch"
+}
+plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }' >"$dir/spins.txt"
+part spins_cut spins "in a turn" "timeout 10" ""
+part spins_free spins "without one" "" 8
+# A scene plays the program; one that fails without a bug too says nothing.
+fails() {
+    { printf 'by: %s\n' "$2"; plant tool/main.blood "$1" 'fn main() -> u8 { 0 }' "fn main() -> u8 { $3 }"; } >"$dir/$1.txt"
+}
+# shellcheck disable=SC2016 # The runner's shell fills it in.
+fails seen '"$PROGRAM"' 7
+# shellcheck disable=SC2016
+fails unseen '"$PROGRAM"' '1 - 1'
+fails always 'false' 7
+fails lacking 'exit 75' 7
+scenes() {
+    local status=0
+    echo "== plants --scenes"
+    ROOM=$dir/room bench/plants --scenes --own --memory "" --jobs 1 --seconds 3 "$dir"/{seen,unseen,always,lacking}.txt >"$out" 2>&1 || status=$?
+    [ "$status" -eq 75 ] || { echo "FAILED: exit $status, not 75"; cat "$out"; }
+    says seen "caught by \"\$PROGRAM\""
+    says unseen "LIVED"
+    says always "NOT RUN: without a bug: caught false"
+    says lacking "NOT RUN: exit 75"
+}
+part scenes scenes
+storms() {
+    echo "== plants --storms"
+    ROOM=$dir/room bench/plants --own --storms --only "fn six" --memory "" --jobs 1 "$dir/all.txt" >"$out" 2>&1 || true
+    says stormy "caught by maths.a storm"
+    says calm LIVED
+}
+part storms storms
+meet
+left "plants, whole or cut off"
 # A machine that became too slow is no bug that is caught: this one's makes it so.
 mkdir slow
 echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool", "slow"] }' >workspace.blood
@@ -147,54 +252,20 @@ test "in time" {
 }
 END
 plant slow/slow.blood busy 'u64 { 0 }' 'u64 { 1 }' >"$dir/slow.txt"
+# Both make the machine slow by the same file, so one after the other.
 for how in "" --alone; do
     echo "== a slow machine $how"
     rm -f "$dir/busy"
     status=0
     # shellcheck disable=SC2086 # No word, or one.
     ROOM=$dir/room bench/plants $how --memory "" --jobs 1 --seconds 3 "$dir/slow.txt" >"$dir/out" 2>&1 || status=$?
-    [ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
+    [ "$status" -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
     says busy "NOT RUN: slow.in time ran out of time, and without the bug: timed out"
 done
-# What was called caught because it took long, before that was tried, is forgotten.
-status=0
-ROOM=$dir/room bench/plants --own --quick --only hangs --memory "$dir/kept" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
-grep -q '"caught by time"' "$dir/kept" || { bad=1; echo "FAILED: it is not kept"; }
-sed -i.old 's/"caught by time"/"timed out"/' "$dir/kept"
-ROOM=$dir/room bench/plants --own --quick --only hangs --memory "$dir/kept" --jobs 1 --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
-says hangs "caught by time: maths.steps end"
-[ $status -eq 0 ] || { bad=1; echo "FAILED: exit $status, not 0"; cat "$dir/out"; }
-# A turn that ends in the middle of one.
-echo "== plants, cut off"
-ROOM=$dir/room TURN="timeout 25" bench/plants --own --memory "" --jobs 1 --seconds 100 --only "s += 2" "$dir/all.txt" >"$dir/out" 2>&1 || true
-says hangs "NOT RUN: the tests take longer than 3 turns"
-left "a turn that is over"
-# A scene plays the program; one that fails without a bug too says nothing.
-fails() {
-    { printf 'by: %s\n' "$2"; plant tool/main.blood "$1" 'fn main() -> u8 { 0 }' "fn main() -> u8 { $3 }"; } >"$dir/$1.txt"
-}
-# shellcheck disable=SC2016 # The runner's shell fills it in.
-fails seen '"$PROGRAM"' 7
-# shellcheck disable=SC2016
-fails unseen '"$PROGRAM"' '1 - 1'
-fails always 'false' 7
-fails lacking 'exit 75' 7
-echo "== plants --scenes"
-status=0
-ROOM=$dir/room bench/plants --scenes --own --memory "" --jobs 1 --seconds 3 "$dir"/{seen,unseen,always,lacking}.txt >"$dir/out" 2>&1 || status=$?
-[ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
-says seen "caught by \"\$PROGRAM\""
-says unseen "LIVED"
-says always "NOT RUN: without a bug: caught false"
-says lacking "NOT RUN: exit 75"
-echo "== plants --storms"
-ROOM=$dir/room bench/plants --own --storms --only "fn six" --memory "" --jobs 1 "$dir/all.txt" >"$dir/out" 2>&1 || true
-says stormy "caught by maths.a storm"
-says calm LIVED
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0
 ROOM=$dir/room bench/plants --only caught --memory "" --seconds 3 "$dir/all.txt" >"$dir/out" 2>&1 || status=$?
-[ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
+[ "$status" -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
 says caught "NOT RUN: without a bug"
 exit $bad

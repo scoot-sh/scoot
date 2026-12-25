@@ -145,6 +145,15 @@ test "a cut text is short and whole letters" {
 
 test "a socket is named after its display" {
     for (display, want) in [("wayland-1", "wayland-1"), ("/run/x/way land", "way_land"), ("a/", ""), ("é.b_c", "_.b_c")] { assert socket_word(display) == want }
+    provide { std.sys.Host, Setting } {
+        // The path of a socket has 107 bytes at most.
+        for (n, fits) in [(79u64, true), (80, false)] {
+            let home = "/${"r".repeat(n)}"
+            let _ = Setting.setenv(cname("XDG_RUNTIME_DIR"), cname(home), 1)?
+            let path = "${home}/scootnotify-wayland-0.sock"
+            assert try { notify_socket()? } catch { scootctl.Failed { why } => why } == (if fits { path } else { "the scootnotify socket path is longer than a Unix socket allows (107 bytes): ${path}" })
+        }
+    }
 }
 
 test "a trial is read back as written and damage never passes for one" {

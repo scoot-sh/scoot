@@ -51,13 +51,17 @@ priv struct Conn {
     dead: bool = false
 }
 
+/// How long nobody is let in after accepting failed for want of descriptors.
+priv const REST: u64 = 1_000_000_000
+
 pub struct Server {
     pub listener: i32
     priv held: scootkit.claim.Held
     priv conns: Vec<Conn>
-    /// Accepting failed for want of descriptors: not asked again until the
-    /// clock's next tick, or poll would spin on it.
+    /// Accepting failed for want of descriptors: not asked again until `rests`,
+    /// or poll would spin on it.
     priv tired: bool
+    priv rests: u64 = 0
     priv came: u64 = 0
     pub limits: Limits = Limits {}
 }
@@ -138,9 +142,12 @@ pub fn Server.id(s: Server, i: u64) -> u64 { s.conns[i].id }
 
 pub fn Server.find(s: Server, id: u64) -> Option<u64> { s.conns.find_index { c => c.id == id } }
 
-pub fn Server.rested(mut s: Server) { s.tired = false }
+pub fn Server.rested(mut s: Server) {
+    s.tired = false
+    s.rests = 0
+}
 
-/// The descriptor to poll for the listener; -1 while tired.
+/// The descriptor to poll for the listener; -1 while tired. Ask after `sweep`.
 pub fn Server.listening(s: Server) -> i32 { if s.tired { -1 } else { s.listener } }
 
 /// What to poll client `i` for. Nothing (-1) when it only waits for an answer
@@ -154,10 +161,15 @@ pub fn Server.interest(s: Server, i: u64, held: bool = false) -> std.os.PollFd {
 }
 
 /// Lets go of the clients that have taken nothing for longer than `patience`
-/// while something waited for them, and says when to look again. Before each
-/// sleep, and before clients are counted: one that went makes others move up.
+/// while something waited for them, opens a tired door again after a second, and
+/// says when to look again. Before each sleep, and before clients are counted: one
+/// that went makes others move up.
 pub fn Server.sweep(mut s: Server, now: u64) -> Option<u64> needs { std.os.Libc } {
     let next: Option<u64> = .None
+    if s.tired {
+        if s.rests == 0 { s.rests = now + REST }
+        if now >= s.rests { s.rested() } else { next = .Some(s.rests) }
+    }
     for i in 0..s.conns.len() {
         if !s.behind(i) { s.conns[i].since = .None; continue }
         if s.conns[i].since is .None || s.conns[i].took != s.conns[i].stood {

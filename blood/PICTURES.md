@@ -23,6 +23,9 @@ finding. Numbers like B12 are rows of `RUST-BUGS.md`: there Blood is right and R
 | restyled | 33 | 6/10/10 | B4, B12; 21 also differed in one of two runs at scale 1, most likely taken while it moved |
 | tips, toasts, menu_storms, scaled, rail, icons, words, counts, ends, looks_odd | 16, 11, 10, 15, 14, 41, 24, 21, 40, 5 | 0 | |
 
+Played again later that day, buttons 2 and counts 21 differ at 1 and 2, on purpose: what comes up under a pointer at
+rest is not pointed at (#1430, `PARITY.md`), and this Rust is older than that.
+
 In the looks afterglow and linen, at scale 1, one pair of each scene was looked at, and every picture that differs in
 more than its corners was listed:
 

@@ -7,8 +7,8 @@ test "a click is a press and a release on one module" {
     p.press(LEFT + 1, .Some(.Clock))
     assert p.release(LEFT + 1, .Some(.Tray)) is .None && p.release(LEFT + 1, .Some(.Clock)) is .None
     p.press(LEFT + 2, .Some(.Custom(3)))
-    p.enter(9, 4)
-    assert p.release(LEFT + 2, .Some(.Custom(3))) is .None && p.over == 9 && p.at == 4
+    p.enter(9, 4, 5)
+    assert p.release(LEFT + 2, .Some(.Custom(3))) is .None && p.over == 9 && p.at == 4 && p.row == 5
     // The side buttons are nobody's.
     p.press(LEFT + 3, .Some(.Clock))
     assert p.release(LEFT + 3, .Some(.Clock)) is .None
@@ -44,7 +44,7 @@ test "in any order, only a button alone clicks, and only where it went down" {
                     if got is .Some((module, _)) && Option<scootbar.module.Module>.Some(module) != under { return false }
                 }
                 _ => {
-                    p.enter(1, 0)
+                    p.enter(1, 0, 0)
                     m = Model { held: 0, alone: false, last: m.last, on: .None }
                 }
             }
@@ -95,12 +95,12 @@ test "however a scroll is cut into frames, no notch is lost or made up" {
 
 test "a bar that comes to the pointer can be clicked, and is pointed at once that moves" {
     let p = Pointer.new()
-    p.enter(9, 40)
+    p.enter(9, 40, 7)
     assert !p.moved && p.over == 9 && p.at == 40
     p.press(LEFT, .Some(.Clock))
     assert p.release(LEFT, .Some(.Clock)) is .Some(_) && !p.moved
-    p.move_to(41)
-    assert p.moved && p.at == 41
-    p.enter(9, 41)
+    p.move_to(41, -3)
+    assert p.moved && p.at == 41 && p.row == -3
+    p.enter(9, 41, 7)
     assert !p.moved
 }

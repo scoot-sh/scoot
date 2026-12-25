@@ -159,13 +159,15 @@ has(root, key)
 ====
 >>>>
 
-<<<< scootbar/modules.blood  # a look starts the modules anew
+<<<< scootbar/modules.blood  # a look starts the commands anew
     m.look_at_scripts(c)
 }
 
 priv fn Modules.runs
 ====
-    m.open(c)
+    m.scripts.clear()
+    m.open_scripts(c)
+    m.look_at_scripts(c)
 }
 
 priv fn Modules.runs

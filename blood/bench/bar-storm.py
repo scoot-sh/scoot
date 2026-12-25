@@ -219,9 +219,6 @@ class Storm:
             self.tell("settings", repr(self.settings), LISTS.index(self.lists))
             self.configure()
             self.ask("reload")
-            # Text that was pushed goes with a reload, as Rust's does.
-            if self.note is not None:
-                self.ask("set", "note", self.note)
         elif kind == "scale":
             self.scoot("output-scale", r.choice("12"), r.choice(["1", "1.25", "1.5", "2"]))
         elif kind == "space":

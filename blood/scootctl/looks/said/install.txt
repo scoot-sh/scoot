@@ -1,0 +1,106 @@
+< mkdir -p gift/apps; sed 's/"one"/"gift"/' looks/one/look.toml > gift/look.toml; echo "vim.g.colors_name = 'gift'" > gift/apps/nvim.lua; echo free > gift/LICENSE
+$ install @/gift
+installed: gift
+dropped without --trust: apps/nvim.lua
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+< cd me/data/scoot/installed-looks; find . -type f | sort
+./gift/LICENSE
+./gift/look.toml
+$ install @/gift
+! scoot: refused: `gift` is already installed: remove @/me/data/scoot/installed-looks/gift first
+= 1
+< rm -r me/data/scoot/installed-looks/gift
+$ install @/gift --trust --json
+{
+  "dir": "@/me/data/scoot/installed-looks/gift",
+  "dropped": [],
+  "fetched": null,
+  "installed": "gift",
+  "kept": [
+    "apps/nvim.lua"
+  ],
+  "notes": [
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked",
+    "trusted static leaf apps/nvim.lua (27 bytes):\nvim.g.colors_name = 'gift'\n"
+  ]
+}
+< cd me/data/scoot/installed-looks; find . -type f | sort
+./gift/LICENSE
+./gift/apps/nvim.lua
+./gift/look.toml
+$ apply gift --no-toolkit
+applied: gift
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: dropping apps/nvim.lua: `gift` is an installed look (pass --trust to keep them)
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ apply gift --no-toolkit --trust
+applied: gift
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: trusted static leaf apps/nvim.lua (27 bytes):
+! vim.g.colors_name = 'gift'
+! 
+! note: no `scootbar` found: bar fragment unchecked
+! note: toolkit step off for this apply (--no-toolkit)
+! note: mako not reloaded: no `makoctl` on PATH
+! note: scootnotify not reloaded: nothing listens on @/run/scootnotify-wayland-0.sock: skipped
+! note: fcitx5 not reloaded: no `busctl` on PATH
+! note: wob not restarted: no `systemctl` on PATH
+! note: the look names no night temperature: nightlight left alone
+! note: nvim: running nvim follows the look live once @/me/config/nvim/colors/scoot-look.lua points at @/state/scoot/look/apps/nvim.lua with `:colorscheme scoot-look` selecting it
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ export gift --out @/gift.tar
+exported: @/gift.tar
+< rm -r me/data/scoot/installed-looks/gift; tar -tf gift.tar
+gift/LICENSE
+gift/apps/nvim.lua
+gift/look.toml
+$ install @/gift.tar --json
+{
+  "dir": "@/me/data/scoot/installed-looks/gift",
+  "dropped": [
+    "apps/nvim.lua"
+  ],
+  "fetched": null,
+  "installed": "gift",
+  "kept": [],
+  "notes": [
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `fc-match` on PATH: font files unchecked",
+    "no `scootbar` found: bar fragment unchecked"
+  ]
+}
+$ list
+gift  A look (installed, dark)
+day  A look (shipped, light)
+one  A look (shipped, dark)
+two  A look (shipped, dark)
+$ install @/none
+! scoot: cannot stat @/none: No such file or directory
+= 1
+< printf '\n[wallpaper]\nimage = "far.png"\n' >> gift/look.toml; rm -r me/data/scoot/installed-looks/gift
+$ install @/gift
+! scoot: refused: look.toml references `far.png`, which is not among the installed files
+= 1
+< rm gift/look.toml
+$ install @/gift
+! scoot: refused: no look.toml: not a look
+= 1
+< ls -A me/data/scoot/installed-looks

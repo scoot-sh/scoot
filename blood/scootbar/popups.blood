@@ -172,7 +172,7 @@ priv fn Bar.pop_enter(mut b: Bar, e: scootkit.wire.Event) -> bool needs { std.sy
         b.pops.close(mut b.link, kind)
         return true
     }
-    b.pointer.enter(0, 0)
+    b.pointer.enter(0, 0, 0)
     for n in 0..b.screens.len() { b.light_up(n) }
     b.pops.all[i].pointer = .Some((b.link.wire.word(e, 2).to_i32().to_i64(), b.link.wire.word(e, 3).to_i32().to_i64()))
     // The row lit is the keyboard's too: it waits for the pointer to move, or to press.

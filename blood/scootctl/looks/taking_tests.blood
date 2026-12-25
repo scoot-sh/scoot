@@ -178,6 +178,10 @@ test "a word is a repository only by a plain https or ssh address" {
         let refused = try { let _ = source_of(w)?; false } catch { scootctl.Failed { why } => why.starts_with("refused: ") }
         assert refused
     }
+    for (sign, shown) in [("\0", "'\\0'"), ("\n", "'\\n'"), ("\t", "'\\t'"), ("\r", "'\\r'"), (" ", "' '"), ("\\", "'\\\\'"), ("é", "a non-ASCII character"), ("\x01", "'\\u{1}'")] {
+        let why = try { let _ = source_of("https://h/x${sign}")?; "" } catch { scootctl.Failed { why } => why }
+        assert why.contains("contains ${shown}: ")
+    }
     assert shown_url("ssh://me@h:22/x@y") == "ssh://h:22/x@y"
 }
 
@@ -196,6 +200,13 @@ test "of a repository only plain files of a look are read" {
     assert listed("120000 blob ${ID} 3\tpreview.png\0") == "refused: preview.png is a symlink: ${ONLY}"
     assert listed("160000 commit ${ID} -\tsub\0") == "refused: sub is a submodule: ${ONLY}"
     for bad in ["100644 blob ${ID} 3\tMakefile\0", "100644 blob ${ID} 3\t../a.png\0", "100644 blob ${ID} 3\ta\nb.png\0", "100644 blob --upload 3\tlook.toml\0", "100644 blob ${ID} x\tlook.toml\0", "100644 blob ${ID} 3 look.toml\0", "100644 blob\tlook.toml\0"] { assert listed(bad) != "1" }
+}
+
+test "no more files of a repository are read than a look may have" {
+    let all = ""
+    for i in 0..MOST_FILES { all.push("100644 blob ${ID} 5\t${i}.png\0") }
+    assert listed(all) == "${MOST_FILES}"
+    assert listed("${all}100644 blob ${ID} 5\tx.png\0") == "refused: more than ${MOST_FILES} files: x.png does not fit"
 }
 
 test "what git says is told by its beginning and its end" {
@@ -235,4 +246,17 @@ test "a save is a file written to its end or moved in" {
     }
     // A record cut off is left alone.
     assert read_notes(one(0x8, 16)[..15]) == .Nothing
+}
+
+test "a folder that cannot be waited for is no quiet one" {
+    provide { std.sys.Host, std.os.Libc, Notes, Setting } {
+        let folder = std.os.into_raw(std.os.open("/", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?)
+        let s = Saves.of("/")?
+        let quiet = try { s.wait(0)? == .Nothing } catch { std.os.Errno { .. } => false }
+        // A folder in its place, which cannot be read as a file.
+        let _ = Setting.dup2(folder, s.fd.borrow().raw_fd()) ?? -1
+        let code = try { let _ = s.wait(0)?; 0 } catch { std.os.Errno { code } => code }
+        s.close()
+        assert quiet && code == 21  // EISDIR
+    }
 }

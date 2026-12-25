@@ -35,8 +35,10 @@ first; with 75 it says that something it needs is not there.
 Every end is told apart: "caught by TEST", "caught by time", "does not compile", "does not
 fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" are good;
 exit 1 if any other, 75 if some were not run. When a test runs out of time, the same tests
-run again at once without the bug: "caught by time" is only what they then get through. A test
-program that is killed (signal 9: too much memory) has caught nothing: "NOT RUN". TURN is a command that waits for a place on
+run again at once without the bug: "caught by time" is only what they then get through. What
+hangs is first shown to `blood check`, as `blood test` 0.0.22 can turn for ever on wrong
+code. A test program that is killed (signal 9: too much memory) has caught nothing: "NOT
+RUN". MOST is how many seconds one command may take (1200). TURN is a command that waits for a place on
 the machine and ends what it runs after 200 s; each job keeps a place for a few bugs. When
 it ends with 75, they were not run. ROOM is where the copies go (/dev/shm if there is one).
 
@@ -52,6 +54,7 @@ import argparse, collections, concurrent.futures, glob, hashlib, json, os, re, s
 HERE = os.path.dirname(os.path.realpath(__file__)); TOP = os.path.dirname(HERE)
 GOOD = ("caught", "caught by time", "left to")
 Plant = collections.namedtuple("Plant", "list line path old new what scene by program")
+MOST = float(os.environ.get("MOST") or 1200)  # Seconds for one command.
 REJECTED = re.compile(r"\[\w+\] rejected ")
 ENTRY = re.compile(r"^<<<< (\S+)(?:  # (.*?))?(?: @(storm \d+|\S+))?\n(.*?)\n====\n(.*?)>>>>$", re.M | re.S)
 
@@ -153,8 +156,11 @@ class Place:
 
 
 def run(words, cwd, env):
-    r = subprocess.run([sys.executable, HERE + "/leaves.py", *words], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
-    return r.returncode, r.stdout + r.stderr
+    p = subprocess.Popen([sys.executable, HERE + "/leaves.py", *words], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    # A turn ends what never does; without TURN nobody else would.
+    try: said = p.communicate(timeout=MOST)
+    except subprocess.TimeoutExpired: p.terminate(); said = p.communicate(); p.returncode = 124
+    return p.returncode, "".join(said)
 
 
 def hand():
@@ -197,12 +203,24 @@ class Room:
         had = 0
         for turn in range(20):
             how, by = self.test(home, which, seconds, whole, more)
+            # Blood 0.0.22 may turn for ever in `blood test` where the code is wrong, and
+            # `blood check` says so at once. A clean store needs no asking.
+            if how == "timed out" and not on:
+                wrong = self.wrong(home, which)
+                if wrong: return "does not compile", wrong
             # A test that hangs is named; all of them hang on a machine that is too busy. What was built is kept.
             if (how, by) != ("timed out", ""): return how, by
             has = sum(len(files) for _, _, files in os.walk(home + "/db"))
             if turn > 1 and not (on and has > had): break
             had = has
         raise Cut(f"the tests take longer than {turn + 1} turns")
+
+    def wrong(self, home, which):
+        """What `blood check` rejects in these packages, or nothing."""
+        for package in which:
+            code, said = self.blood(home, "check", package)
+            if code and REJECTED.search(said): return said[REJECTED.search(said).end():].split("\n")[0][:200]
+        return ""
 
     def test(self, home, which, seconds, whole, more):
         code, said = self.blood(home, "test", *which, "--timeout", str(seconds or self.seconds), whole=whole, more=more)
