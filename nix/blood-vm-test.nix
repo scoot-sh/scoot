@@ -54,6 +54,14 @@ pkgs.testers.runNixOSTest {
         ''
       );
     };
+    # All of a night but the sleep: what logind starts once nobody delays it
+    # any more says what is to be seen then.
+    systemd.services.systemd-suspend.serviceConfig.ExecStart = [
+      ""
+      (pkgs.writeShellScript "asleep" ''
+        ${pkgs.util-linux}/bin/runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/1000 /run/current-system/sw/bin/scoot msg locked > /tmp/asleep
+      '')
+    ];
     virtualisation.memorySize = 2048;
     virtualisation.cores = 2;
     # The screen's own driver from the start: taking card0 over from the
@@ -151,6 +159,19 @@ pkgs.testers.runNixOSTest {
             assert not ask("locked")["locked"], "still locked"
             machine.screenshot("6-unlocked")
 
+        with subtest("the session is locked before the machine sleeps, with nothing set up for it"):
+            until("systemd-inhibit --list --no-pager | grep scoot | grep sleep | grep -q delay")
+            machine.fail("pgrep -x swayidle")
+            machine.succeed("systemctl suspend")
+            until("grep -q true /tmp/asleep")
+            assert ask("locked")["locked"], "awake, and open"
+            until("pgrep -u alice -f bin/scootlock")
+            until("systemd-inhibit --list --no-pager | grep scoot | grep sleep | grep -q delay")
+            machine.sleep(timedelta(seconds=${if slow then "30" else "3"}))
+            machine.screenshot("7-woken")
+            machine.send_chars(PASSWORD + "\n")
+            machine.wait_until_fails(f"{alice} scoot msg locked | grep -q true", timeout=PATIENCE)
+
         with subtest("logging out ends all of it and brings the login screen back"):
             machine.succeed(f"{alice} scoot msg action quit")
             machine.wait_until_fails("pgrep -u alice -f bin/scoot-session", timeout=PATIENCE)
@@ -158,7 +179,7 @@ pkgs.testers.runNixOSTest {
             machine.fail("pgrep -u alice -f 'scootbar|bin/scoot --tty|foot'")
             state = machine.succeed("cat /var/lib/scootgreet/state")
             assert "last-user alice" in state and "scoot" in state, state
-            machine.screenshot("7-login-again")
+            machine.screenshot("8-login-again")
 
         with subtest("a login screen that is killed leaves a text login"):
             machine.succeed(f"pkill -9 -u greeter -f '{GREET}'")
