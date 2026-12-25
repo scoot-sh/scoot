@@ -420,7 +420,14 @@ fn a_press_before_any_motion_dismisses_the_tooltip_until_the_pointer_leaves() {
     std::thread::sleep(DELAY * 3);
     assert_eq!(rig.popups_made(), 0, "the press dismissed it");
 
+    let left = pointer_events(&rig.session.bar_stderr(), "leave");
     rig.move_to(AWAY);
+    // Seen gone before it comes back: a leave and an enter in one batch are
+    // no absence.
+    rig.session
+        .wait_for(&mut rig.bar.0, "the pointer off the bar", |session| {
+            (pointer_events(&session.bar_stderr(), "leave") > left).then_some(())
+        });
     rig.move_to(rig.tip);
     rig.wait_tip(rig.tip.0, true, "shown once the pointer came back");
     rig.alive();

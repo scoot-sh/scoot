@@ -469,6 +469,46 @@ fn signals(
     }
 }
 
+/// How often the compositor has taken the pointer off the daemon's surface.
+fn pointer_leaves(log: &Path) -> usize {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains("<- wl_pointer@") && line.contains(".leave,"))
+        .count()
+}
+
+/// The cards' time in the hover tests: long enough for a loaded machine to
+/// show them and put the pointer on one before the first runs out.
+const HELD_MS: u64 = 8_000;
+
+/// [`signals`] until `done` says so, or for ten seconds.
+fn signals_until(
+    client: &mut Conn,
+    closed: &mut Vec<(u32, u32)>,
+    invoked: &mut Vec<u32>,
+    done: impl Fn(&[(u32, u32)], &[u32]) -> bool,
+) {
+    let start = Instant::now();
+    while !done(closed, invoked) && start.elapsed() < Duration::from_secs(10) {
+        signals(client, Duration::from_millis(50), closed, invoked);
+    }
+}
+
+/// The cards' spans once two looks a moment apart agree: the slides are done.
+fn resting_spans(session: &Session, x: u32) -> Vec<(u32, u32)> {
+    let start = Instant::now();
+    let mut before = card_spans(session, x);
+    loop {
+        std::thread::sleep(Duration::from_millis(300));
+        let spans = card_spans(session, x);
+        if (spans == before && !spans.is_empty()) || start.elapsed() > Duration::from_secs(10) {
+            return spans;
+        }
+        before = spans;
+    }
+}
+
 /// Which card of a hovered stack is dismissed under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Card {
@@ -509,12 +549,13 @@ fn a_dismissal_keeps_the_stack_hovered(
             &log,
             summary,
             token,
-            3000,
+            HELD_MS as i32,
         ));
     }
-    std::thread::sleep(Duration::from_millis(700));
+    // When every card has had its whole time, hovered or not.
+    let spent = Instant::now() + Duration::from_millis(HELD_MS + 1_500);
     // The middle of the card at the anchored end, wherever the pill sits.
-    let spans = card_spans(&session, column);
+    let spans = resting_spans(&session, column);
     let (top, end) = if bottom {
         *spans.last().unwrap_or_else(|| panic!("{tag}: no card"))
     } else {
@@ -524,8 +565,9 @@ fn a_dismissal_keeps_the_stack_hovered(
     // A real motion onto the card at the anchored end.
     move_to(&session, column, near);
     std::thread::sleep(Duration::from_millis(700));
+    let left = pointer_leaves(&log);
     if card == Card::Far {
-        let spans = card_spans(&session, column);
+        let spans = resting_spans(&session, column);
         assert_eq!(spans.len(), 3, "three cards in full: {spans:?}");
         let (top, end) = if bottom { spans[0] } else { spans[2] };
         move_to(&session, column, (top + end) / 2);
@@ -535,9 +577,12 @@ fn a_dismissal_keeps_the_stack_hovered(
     press(&session, "right");
 
     let (mut closed, mut invoked) = (Vec::new(), Vec::new());
+    signals_until(&mut client, &mut closed, &mut invoked, |closed, _| {
+        !closed.is_empty()
+    });
     signals(
         &mut client,
-        Duration::from_millis(4500),
+        spent.saturating_duration_since(Instant::now()),
         &mut closed,
         &mut invoked,
     );
@@ -549,7 +594,7 @@ fn a_dismissal_keeps_the_stack_hovered(
 
     // Still the user's stack: a motion onto a card that is left, and a
     // press, take that card, wherever a held surface draws it.
-    let spans = card_spans(&session, column);
+    let spans = resting_spans(&session, column);
     assert!(!spans.is_empty(), "{tag}: cards are left");
     let (top, end) = if bottom {
         *spans.last().expect("a card")
@@ -557,65 +602,63 @@ fn a_dismissal_keeps_the_stack_hovered(
         spans[0]
     };
     move_to(&session, column, (top + end) / 2);
-    // Past the card's whole time: the motion onto it holds it.
-    signals(
-        &mut client,
-        Duration::from_millis(3500),
-        &mut closed,
-        &mut invoked,
-    );
-    assert_eq!(
-        closed.len(),
-        1,
-        "{tag}: expired under the pointer: {closed:?}"
-    );
+    std::thread::sleep(Duration::from_millis(300));
     press(&session, "left");
-    signals(
-        &mut client,
-        Duration::from_millis(600),
-        &mut closed,
-        &mut invoked,
-    );
+    signals_until(&mut client, &mut closed, &mut invoked, |_, invoked| {
+        !invoked.is_empty()
+    });
     assert_eq!(
         invoked.len(),
         1,
         "{tag}: the press reached a card: {closed:?}"
     );
 
+    assert_eq!(
+        pointer_leaves(&log),
+        left,
+        "{tag}: the stack lost the pointer"
+    );
+
     // And the pointer gone, the last one expires.
     move_to(&session, 200, 500);
-    signals(
-        &mut client,
-        Duration::from_millis(5000),
-        &mut closed,
-        &mut invoked,
-    );
+    signals_until(&mut client, &mut closed, &mut invoked, |closed, _| {
+        closed.len() == 3
+    });
     assert_eq!(closed.len(), 3, "{tag}: nothing stays paused: {closed:?}");
+    assert!(
+        pointer_leaves(&log) > left,
+        "{tag}: the leave is in the log"
+    );
     kill(server);
 }
 
-#[test]
-fn a_hovered_top_stack_stays_hovered_through_a_dismissal() {
-    for (tag, stack, card) in [
-        ("tl-near", "list", Card::Near),
-        ("tl-far", "list", Card::Far),
-        ("td-near", "deck", Card::Near),
-    ] {
-        a_dismissal_keeps_the_stack_hovered(tag, "top-right", stack, MOTION_LOOK, card);
-    }
+/// One test per anchor, stack and card: each waits out the cards' time.
+macro_rules! hovered {
+    ($($(#[$note:meta])* $name:ident: $tag:literal, $anchor:literal, $stack:literal, $look:expr, $card:ident;)*) => {$(
+        $(#[$note])*
+        #[test]
+        fn $name() {
+            a_dismissal_keeps_the_stack_hovered($tag, $anchor, $stack, $look, Card::$card);
+        }
+    )*};
 }
 
-#[test]
-fn a_hovered_bottom_stack_stays_hovered_through_a_dismissal() {
-    for (tag, stack, look, card) in [
-        ("bl-near", "list", MOTION_LOOK, Card::Near),
-        ("bl-far", "list", MOTION_LOOK, Card::Far),
-        ("bd-near", "deck", MOTION_LOOK, Card::Near),
-        // Without motion the held surface is painted by the same path.
-        ("bl-still", "list", "", Card::Far),
-    ] {
-        a_dismissal_keeps_the_stack_hovered(tag, "bottom-right", stack, look, card);
-    }
+hovered! {
+    a_hovered_top_list_stays_hovered_through_a_dismissal:
+        "tl-near", "top-right", "list", MOTION_LOOK, Near;
+    a_hovered_top_list_stays_hovered_when_it_shrinks_from_under_the_pointer:
+        "tl-far", "top-right", "list", MOTION_LOOK, Far;
+    a_hovered_bottom_list_stays_hovered_through_a_dismissal:
+        "bl-near", "bottom-right", "list", MOTION_LOOK, Near;
+    a_hovered_bottom_list_stays_hovered_when_it_shrinks_from_under_the_pointer:
+        "bl-far", "bottom-right", "list", MOTION_LOOK, Far;
+    /// Without motion the held surface is painted by the same path.
+    a_hovered_bottom_list_without_motion_stays_hovered_when_it_shrinks:
+        "bl-still", "bottom-right", "list", "", Far;
+    a_hovered_top_deck_stays_hovered_through_a_dismissal:
+        "td-near", "top-right", "deck", MOTION_LOOK, Near;
+    a_hovered_bottom_deck_stays_hovered_through_a_dismissal:
+        "bd-near", "bottom-right", "deck", MOTION_LOOK, Near;
 }
 
 /// Subscribes `client` to the server's signals, waiting until the rule is
