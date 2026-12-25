@@ -208,21 +208,27 @@ Where there is no system bus, three runs of 16 rounds: the first popup 254 and 2
 ## Building and testing
 
 **These are first numbers**: a series of rounds with Rust and Blood in turns (`build-rounds.sh`) follows on the last code.
-Seconds by the clock. The first two rows are one round, in turns, on nine cores that others used too; the rest was taken
-earlier with the whole machine, not in turns.
+Seconds by the clock. Rows with a * are one round, in turns, on nine cores that others used too; the rest was taken earlier
+with the whole machine, not in turns.
 
 | | Rust | Blood |
 |---|---|---|
-| All tests built and run, from nothing | 415 (11,257 tests) | 112 (2,172 tests) |
-| Again, without a change | 311 | 22, for 601 of them run each time |
-| All tests, from nothing, the machine alone | 87 to build them, not run | 60 to build and run them |
+| All tests built and run, from nothing * | 415 (11,257 tests) | 112 (2,172 tests) |
+| Again, without a change * | 311 | 22, for 601 of them run each time |
+| All tests, from nothing | 87 to build them, not run | 60 to build and run them |
 | After an edit in the bar | 8 to 9, not run | 10 to 12, run |
 | After an edit in what programs share | 21 to 26, not run | 11 to 22, run |
-| All programs for release, from nothing | the compositor alone is not done after 184 | 54 to 74 |
-| The same after an edit in the bar | not measured yet | 1.8 |
+| The bar's tests built and run after an edit in it * | 18.4 | 2.1 |
+| All programs as they ship, from nothing | the compositor alone is not done after 184 | 54 to 74 |
+| Rust set to build fast, Blood as it ships: from nothing * | 129 | 102 |
+| the same after an edit in the bar * | 2.0 | 1.4 |
+| after an edit in the compositor * | 10.4 | 1.4 |
+| after an edit in what programs share * | 2.5 | 2.7 |
 
-The two suites are not of the same size: the first two rows are how long one waits to hear that all is well, not the cost
-of a test. Three of Rust's tests failed on this machine; why was not looked into.
+- "Set to build fast" is less optimized, in 256 parts and with all that makes an edit quick: not a program one would ship.
+  Against it Blood has no lead after an edit in what programs share. That is open.
+- The two suites are not of the same size: their rows are how long one waits to hear that all is well, not the cost of a
+  test. Three of Rust's tests failed on this machine; why was not looked into.
 
 An edit costs a second only with a store for each program, as `scripts/blood-build` has it: ten programs built in one
 store drive each other out of it, and the same edit took 27 to 49 s.
@@ -274,6 +280,7 @@ merges last runs `order.sh`.
 
 - Level, not won: the rows without "win" in the table of the popups, and the slowest hundredth of answers beside five
   connections that say nothing.
+- After an edit in what programs share, Rust set to build fast takes no longer than Blood (one round, 2.5 s and 2.7 s).
 - Not timed: the list of networks, which needs made-up radios (`bench/wifi.sh`).
 
 ## Still shaped like Rust, or missing
