@@ -31,6 +31,8 @@ pub struct Lens {
     pub films: u32 = 0
     /// What it was shown last.
     done: Option<View> = .None
+    /// Where the pointer was on it then.
+    priv tip: Rect = Rect {}
     /// Where the pointer is, as far as it knows.
     at: Option<Tip> = .None
     hot: Tip = Tip {}
@@ -43,6 +45,8 @@ pub struct Film {
     /// The size its session had when it was made.
     room: Option<Extent> = .None
     pub buffer: u32 = NONE
+    /// Where the buffer is behind the session's last picture, as its owner says.
+    behind: Damage = Damage {}
     asked: bool = false
     over: bool = false
 }
@@ -190,8 +194,10 @@ pub fn World.film_request(mut w: World, c: u32, id: u32, f: u32, r: scoot.ext_im
         // What comes too late or makes no sense is passed over, as the Rust
         // compositor does.
         .AttachBuffer { buffer } => if !w.clients[c].films[f].asked { w.clients[c].films[f].buffer = buffer.slot }
-        // All of it is written every time.
-        .DamageBuffer { .. } => {}
+        .DamageBuffer { x, y, width, height } => if !w.clients[c].films[f].asked {
+            let r = Rect.sized(x.to_i64(), y.to_i64(), width.to_i64(), height.to_i64())
+            w.clients[c].films[f].behind.add(if r.is_empty() || x < 0 || y < 0 { ALL } else { r })
+        }
         .Capture => {
             if w.clients[c].films[f].asked { return }
             w.clients[c].films[f].asked = true
@@ -230,6 +236,32 @@ fn World.miss_buffer(mut w: World, c: u32, b: u32) {
 }
 
 // The painter's side.
+
+/// Larger than any output.
+const ALL: Rect = Rect { x0: 0, y0: 0, x1: 1 << 31, y1: 1 << 31 }
+
+/// Where the next picture of session `i` differs from its last. `trail` is of
+/// the frames of its output, `tip` where the pointer is on this one.
+pub fn World.news_for(w: World, c: u32, i: u32, trail: scoot.trail.Trail, tip: Rect) -> Damage {
+    let l: view Lens = w.clients[c].lenses[i]
+    let all = Damage {}
+    let since: Option<Damage> = if l.done is .Some(v) { trail.since(v.version) } else { .None }
+    if since is .Some(d) { all = d } else { all.add(ALL) }
+    all.add(l.tip)
+    all.add(tip)
+    // A pointer that is nowhere may still have been drawn anew.
+    if all.n == 0 { all.add(ALL) }
+    all
+}
+
+/// What the buffer of frame `f` lacks once `news` is out: that, and where it
+/// was behind. One whose owner says nothing about it lacks all.
+pub fn World.lacks(w: World, c: u32, f: u32, news: Damage) -> Damage {
+    let all = w.clients[c].films[f].behind
+    if all.n == 0 { all.add(ALL) }
+    all.append(news)
+    all
+}
 
 /// How far a pointer's picture may reach, in pixels.
 const REACH: i64 = 512
@@ -337,19 +369,24 @@ pub fn World.place_hotspot(mut w: World, c: u32, i: u32, hot: Tip) {
     scoot.ext_image_copy_capture_cursor_session_v1.send_hotspot(mut w.clients[c].out, to, hot.x.to_i32(), hot.y.to_i32())
 }
 
-/// The picture is in the buffer.
-pub fn World.film_ready(mut w: World, c: u32, i: u32, size: Extent) {
+/// The picture is in the buffer. `news` is where it differs from the last, and
+/// `tip` where the pointer is on it.
+pub fn World.film_ready(mut w: World, c: u32, i: u32, size: Extent, news: Damage, tip: Rect) {
     let f = w.clients[c].lenses[i].held
     let view = w.view(w.clients[c].lenses[i])
     if w.clients[c].lenses[i].pointer { w.place_pointer(c, i, w.pointer_on(w.clients[c].lenses[i].output)) }
     w.clients[c].lenses[i].done = .Some(view)
+    w.clients[c].lenses[i].tip = tip
     w.clients[c].lenses[i].held = NONE
     w.clients[c].films[f].over = true
     let to = w.to(c, w.clients[c].films[f].id)
     let at = w.filmed ?? w.idle.now
     let seconds = at / 1_000_000_000
     scoot.ext_image_copy_capture_frame_v1.send_transform(mut w.clients[c].out, to, 0)
-    scoot.ext_image_copy_capture_frame_v1.send_damage(mut w.clients[c].out, to, 0, 0, size.w.to_i32(), size.h.to_i32())
+    for k in 0..news.n {
+        let r = news.rects[k].both(Rect.sized(0, 0, size.w, size.h))
+        if !r.is_empty() { scoot.ext_image_copy_capture_frame_v1.send_damage(mut w.clients[c].out, to, r.x0.to_i32(), r.y0.to_i32(), r.width().to_i32(), r.height().to_i32()) }
+    }
     scoot.ext_image_copy_capture_frame_v1.send_presentation_time(mut w.clients[c].out, to, (seconds >> 32).to_u32(), (seconds & 0xffff_ffff).to_u32(), (at % 1_000_000_000).to_u32())
     scoot.ext_image_copy_capture_frame_v1.send_ready(mut w.clients[c].out, to)
 }

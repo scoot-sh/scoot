@@ -48,32 +48,37 @@ priv fn Painter.shoot_some(mut p: Painter, mut w: scoot.world.World, mut shapes:
             if paint && !drawn { drawn = true; under = p.stamp(mut w, mut shapes) }
             let size = scoot.world.Extent { w: p.width, h: p.height }
             if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, scoot.world.MISFIT); continue }
+            let news = w.news_for(c, i, p.plan.trail, if paint { under } else { scoot.world.Rect {} })
             let b = w.clients[c].buffers[w.clients[c].films[f].buffer]
-            if write_out(p.frame, size, w.clients[c].pools[b.pool].fd, b, !b.alpha || !p.plan.deep(), mut p.row) { w.film_ready(c, i, size) } else { w.fail_film(c, f, scoot.world.UNKNOWN) }
+            let pool = w.clients[c].pools[b.pool]
+            if p.write_out(size, w.lacks(c, f, news), pool.fd, pool.size, b, !b.alpha || !p.plan.deep()) { w.film_ready(c, i, size, news, if paint { under } else { scoot.world.Rect {} }) } else { w.fail_film(c, f, scoot.world.UNKNOWN) }
         }
     }
     if drawn { p.unstamp(under) }
 }
 
-/// Copies a picture into a client's buffer, through its file: that fails
-/// where writing to its memory would be the end of us.
-priv fn write_out(from: [u8], size: scoot.world.Extent, fd: i32, b: scoot.world.Buffer, solid: bool, mut some: Vec<u8>) -> bool needs { scoot.sys.Sys } {
-    let line = (size.w * 4).to_u64()
-    // Whole rows in one go where they lie one after the other.
-    let rows = if b.stride == size.w * 4 { std.num.max(262_144 / size.w / 4, 1) } else { 1 }
-    let y: i64 = 0
-    while y < size.h {
-        let n = std.num.min(rows, size.h - y)
-        let bytes = line * n.to_u64()
-        let (at, to) = (y.to_u64() * line, (b.offset + y * b.stride).to_u64())
-        if solid {
-            if some.len() < bytes { some.resize_u8(bytes, 0) }
-            solidify(from[at..at + bytes], mut some.slice_mut(0, bytes))
-            if !scoot.sys.write_at(fd, some.view_range(0, bytes), to) { return false }
-        } else if !scoot.sys.write_at(fd, from[at..at + bytes], to) { return false }
-        y += n
+/// Copies `parts` of the frame into a client's buffer. False when that is not,
+/// or no longer, as large as its owner said.
+priv fn Painter.write_out(mut p: Painter, size: scoot.world.Extent, parts: scoot.world.Damage, fd: i32, reach: i64, b: scoot.world.Buffer, solid: bool) -> bool needs { scoot.sys.Sys } {
+    let map = p.map_to_write(fd, reach)
+    let last: u64 = 0
+    for k in 0..parts.n {
+        let r = parts.rects[k].both(scoot.world.Rect.sized(0, 0, size.w, size.h))
+        let bytes = (std.num.max(r.width(), 0) * 4).to_u64()
+        if solid && p.row.len() < bytes { p.row.resize_u8(bytes, 0) }
+        for y in r.y0..r.y1 {
+            let (at, to) = (((y * p.width + r.x0) * 4).to_u64(), (b.offset + y * b.stride + r.x0 * 4).to_u64())
+            // A row at a time, which stays in the nearest cache.
+            if solid { solidify(p.frame.view_range(at, at + bytes), mut p.row.slice_mut(0, bytes)) }
+            let row = if solid { p.row.view_range(0, bytes) } else { p.frame.view_range(at, at + bytes) }
+            if !(if map.size > 0 { map.write(row, to) } else { scoot.sys.write_at(fd, row, to) }) { return false }
+            last = std.num.max(last, to + bytes)
+        }
     }
-    true
+    if last == 0 || scoot.sys.still_has(fd, last - 1) { return true }
+    // What was put past its end is ours alone.
+    p.forget(fd)
+    false
 }
 
 /// The same colors, with nothing to be seen through them.
@@ -164,7 +169,13 @@ priv fn Painter.show_card(mut p: Painter, mut w: scoot.world.World, c: u32, i: u
     }
     if !w.fits(c, f, .Some(size)) { w.fail_film(c, f, scoot.world.MISFIT); return }
     let b = w.clients[c].buffers[w.clients[c].films[f].buffer]
-    if !write_out(p.card.pixels, size, w.clients[c].pools[b.pool].fd, b, false, mut p.row) { w.fail_film(c, f, scoot.world.UNKNOWN); return }
+    let line = (size.w * 4).to_u64()
+    for y in 0..size.h {
+        let at = y.to_u64() * line
+        if !scoot.sys.write_at(w.clients[c].pools[b.pool].fd, p.card.pixels.view_range(at, at + line), (b.offset + y * b.stride).to_u64()) { w.fail_film(c, f, scoot.world.UNKNOWN); return }
+    }
     w.place_hotspot(c, i, p.card.hot)
-    w.film_ready(c, i, size)
+    let all = scoot.world.Damage {}
+    all.add(scoot.world.Rect.sized(0, 0, size.w, size.h))
+    w.film_ready(c, i, size, all, scoot.world.Rect {})
 }
