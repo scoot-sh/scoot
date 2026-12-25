@@ -42,19 +42,34 @@ struct Letter {
 /// A rasterized glyph; its coverage starts at `at`.
 @derive(Copy)
 struct Glyph {
-    letter: Letter
-    em: f32
     bounds: scootui.draw.outline.Bounds
     at: u64
 }
 
-/// An advance looked up before, in font units.
+/// The same as it is kept, small, for there are hundreds. `next` is the place of the
+/// next one in its chain, counted from 1.
+@derive(Copy)
+priv struct Kept {
+    id: u16
+    face: u16
+    next: u16
+    leans: bool
+    em: f32
+    left: i32
+    top: i32
+    width: i32
+    height: i32
+    at: u32
+}
+
+/// The glyph `id` of face `from` that stands for `c` in `face`, and its advance in font units.
 @derive(Copy)
 priv struct Known {
     c: u32
-    face: u64
-    letter: Letter
     advance: f32
+    id: u16
+    face: u16
+    from: u16
 }
 
 pub struct Text {
@@ -62,7 +77,9 @@ pub struct Text {
     faces: Vec<Face>
     pen: scootui.draw.outline.Pen
     known: Vec<Known>
-    glyphs: Vec<Glyph>
+    glyphs: Vec<Kept>
+    /// Where the chains of `glyphs` begin, counted from 1.
+    chains: [u16; 128] = [0; 128]
     coverage: Vec<u8>
     /// Letters that no font here has: those to be looked for in other files, and
     /// those that nobody had. `spare.mend` moves them on.
@@ -193,7 +210,7 @@ fn Text.add_weights(mut t: Text, wanted: [i64]) -> bool {
 
 fn Text.ready(mut t: Text) {
     t.known.clear()
-    for _ in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, face: 0, letter: Letter { face: 0, id: 0 }, advance: 0.0 }) }
+    for _ in 0..KNOWN { t.known.push(Known { c: 0xffff_ffff, advance: 0.0, id: 0, face: 0, from: 0 }) }
     for i in 0..t.faces.len() { t.faces[i].digit = t.widest(i) }
 }
 
@@ -383,17 +400,17 @@ priv fn Text.factor(t: Text, face: u64, em: f32) -> f32 {
 
 /// The glyph for `c` in `face`, or in the first face when that has none, with
 /// its advance in font units.
-priv fn Text.find(mut t: Text, c: u32, face: u64) -> Known {
+priv fn Text.find(mut t: Text, c: u32, face: u64) -> (Letter, f32) {
     let slot = (c.to_u64() ^ face * 61) % KNOWN
     let known = t.known[slot]
-    if known.c == c && known.face == face { return known }
+    if known.c == c && known.face.to_u64() == face { return (Letter { face: known.from.to_u64(), id: known.id.to_u64() }, known.advance) }
     let letter = Letter { face, id: t.files[t.faces[face].file].glyph(c) }
     if letter.id == 0 { letter = Letter { face: 0, id: t.files[0].glyph(c) } }
     if letter.id == 0 { letter = t.stand_in(c, face) }
     if letter.id == 0 && t.wanting.len() < MAX_WANTING && scootui.spare.is_sought(c) && !t.wanting.contains(c) && !t.lost.contains(c) { t.wanting.push(c) }
-    let found = Known { c, face, letter, advance: t.units(letter) }
-    t.known[slot] = found
-    found
+    let advance = t.units(letter)
+    t.known[slot] = Known { c, advance, id: letter.id.to_u16(), face: face.to_u16(), from: letter.face.to_u16() }
+    (letter, advance)
 }
 
 priv fn Text.units(mut t: Text, l: Letter) -> f32 {
@@ -412,11 +429,11 @@ priv fn Text.widest(mut t: Text, face: u64) -> Letter {
     let best = Letter { face: 0, id: 0 }
     let room: f32 = -1.0
     for c: u32 in '0'..'9' + 1 {
-        let found = t.find(c, face)
-        let wide = t.factor(found.letter.face, 1000.0) * found.advance
+        let (letter, advance) = t.find(c, face)
+        let wide = t.factor(letter.face, 1000.0) * advance
         if wide > room {
             room = wide
-            best = found.letter
+            best = letter
         }
     }
     best
@@ -445,12 +462,12 @@ fn Text.next(mut t: Text, set: Set, words: [u8], mut at: u64) -> Option<(Letter,
     while at < words.len() {
         let c = scootkit.text.next_char(words, mut at)
         if is_control(c) { continue }
-        let found = t.find(c, set.face)
-        let own = t.factor(found.letter.face, set.em) * found.advance
-        found.letter.leans = set.leans
+        let (letter, advance) = t.find(c, set.face)
+        let own = t.factor(letter.face, set.em) * advance
+        letter.leans = set.leans
         return match set.digit {
-            .Some(room) if c >= '0' && c <= '9' => .Some((found.letter, own, room))
-            _ => .Some((found.letter, own, own))
+            .Some(room) if c >= '0' && c <= '9' => .Some((letter, own, room))
+            _ => .Some((letter, own, own))
         }
     }
     .None
@@ -462,8 +479,8 @@ pub fn is_control(c: u32) -> bool { c < 0x20 || c >= 0x7f && c < 0xa0 }
 pub fn Text.advance(mut t: Text, c: u32, run: Run) -> f32 {
     let set = t.set(run)
     if set.digit is .Some(room) && c >= '0' && c <= '9' { return room }
-    let found = t.find(c, set.face)
-    t.factor(found.letter.face, set.em) * found.advance
+    let (letter, advance) = t.find(c, set.face)
+    t.factor(letter.face, set.em) * advance
 }
 
 /// The width of `words`, rounded up.
@@ -544,7 +561,36 @@ pub fn Text.draw(mut t: Text, mut on: scootui.draw.layer.Layer, words: [u8], run
 /// The glyph at `em` pixels, read from its file and rasterized on first use;
 /// `.None` for a blank one.
 fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> needs { std.os.Libc } {
-    for g in t.glyphs { if g.letter == letter && g.em == em { return if g.bounds.width == 0 { .None } else { .Some(g) } } }
+    if t.kept(letter, em) is .Some(g) { return g.seen() }
+    t.cut_out(letter, em).seen()
+}
+
+priv fn Kept.seen(k: Kept) -> Option<Glyph> {
+    if k.width == 0 { return .None }
+    .Some(Glyph { bounds: scootui.draw.outline.Bounds { left: k.left.to_i64(), top: k.top.to_i64(), width: k.width.to_i64(), height: k.height.to_i64() }, at: k.at.to_u64() })
+}
+
+/// The chain that a glyph is in.
+priv fn chain(l: Letter, em: f32) -> u64 { (l.id ^ l.face * 37 ^ (em * 4.0).to_i64().to_u64() * 11) % 128 }
+
+priv fn Text.kept(t: Text, l: Letter, em: f32) -> Option<Kept> {
+    let i = t.chains[chain(l, em)].to_u64()
+    while i != 0 {
+        let k = t.glyphs[i - 1]
+        if k.id.to_u64() == l.id && k.em == em && k.face.to_u64() == l.face && k.leans == l.leans { return .Some(k) }
+        i = k.next.to_u64()
+    }
+    .None
+}
+
+/// Lets go of the glyphs, but not of their coverage.
+fn Text.forget(mut t: Text) {
+    t.glyphs = []
+    t.chains = [0; 128]
+}
+
+/// Rasterizes a glyph and keeps it.
+priv fn Text.cut_out(mut t: Text, letter: Letter, em: f32) -> Kept needs { std.os.Libc } {
     let factor = t.factor(letter.face, em)
     let file = t.faces[letter.face].file
     t.files[file].fetch(letter.id)
@@ -556,10 +602,16 @@ fn Text.glyph(mut t: Text, letter: Letter, em: f32) -> Option<Glyph> needs { std
     let bounds = if read is .Drawn(b) { b } else { scootui.draw.outline.Bounds { left: 0, top: 0, width: 0, height: 0 } }
     if t.glyphs.len() >= MAX_GLYPHS || t.coverage.len() + (bounds.width * bounds.height).to_u64() > MAX_COVERAGE {
         t.glyphs.clear()
+        t.chains = [0; 128]
         t.coverage.clear()
     }
-    let g = Glyph { letter, em, bounds, at: t.coverage.len() }
-    if bounds.width > 0 { if letter.leans { g.bounds = t.pen.fill_leaning(bounds, factor, factor, mut t.coverage) } else { t.pen.fill(bounds, factor, factor, mut t.coverage) } }
-    t.glyphs.push(g)
-    if bounds.width == 0 { .None } else { .Some(g) }
+    let at = t.coverage.len()
+    if bounds.width > 0 { if letter.leans { bounds = t.pen.fill_leaning(bounds, factor, factor, mut t.coverage) } else { t.pen.fill(bounds, factor, factor, mut t.coverage) } }
+    let first = chain(letter, em)
+    // One that a damaged font has far away is not seen wherever it is.
+    let far: i64 = 1 << 30
+    let k = Kept { id: letter.id.to_u16(), face: letter.face.to_u16(), next: t.chains[first], leans: letter.leans, em, left: std.num.clamp(bounds.left, 0 - far, far).to_i32(), top: std.num.clamp(bounds.top, 0 - far, far).to_i32(), width: bounds.width.to_i32(), height: bounds.height.to_i32(), at: at.to_u32() }
+    t.glyphs.push(k)
+    t.chains[first] = t.glyphs.len().to_u16()
+    k
 }

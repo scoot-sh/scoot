@@ -1,0 +1,55 @@
+/// The store of letters that were drawn.
+namespace scootui.draw.text
+
+/// The pixels of a glyph, with where it goes.
+priv fn seen(mut t: Text, l: Letter, em: f32) -> Vec<i64> needs { std.os.Libc } {
+    let out: Vec<i64> = []
+    if t.glyph(l, em) is .Some(g) {
+        for v in [g.bounds.left, g.bounds.top, g.bounds.width, g.bounds.height] { out.push(v) }
+        for v in t.coverage[g.at..g.at + (g.bounds.width * g.bounds.height).to_u64()] { out.push(v.to_i64()) }
+    }
+    out
+}
+
+priv fn open() -> Text needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, std.test.Asserts } fails { scootui.draw.font.Unusable } {
+    Text.of(Files { regular: scootui.test_fonts.dejavu(), bold: scootui.test_fonts.mono() }, [400, 700])?
+}
+
+test "a letter kept is itself at its size, in its face and slant" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        let t = open()?
+        assert t.faces.len() == 2
+        let all: Vec<(Letter, f32)> = []
+        for face in 0..2u64 { for id in 36..60u64 { for em in [14.0f32, 14.25, 31.0] { for leans in [false, true] { all.push((Letter { face, id, leans }, em)) } } } }
+        let alone: Vec<Vec<i64>> = []
+        for (l, em) in all {
+            t.tidy()
+            alone.push(seen(mut t, l, em))
+        }
+        t.tidy()
+        // Drawn one after another, then found again without being drawn.
+        for (l, em) in all { let _ = t.glyph(l, em) }
+        let (glyphs, held) = (t.glyphs.len(), t.coverage.len())
+        assert glyphs == all.len()
+        for i in 0..all.len() { assert seen(mut t, all[i].0, all[i].1) == alone[i] }
+        assert t.glyphs.len() == glyphs && t.coverage.len() == held
+        t.close()
+    }
+}
+
+test "a full store begins again, and every letter is still itself" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+        let t = open()?
+        let first = seen(mut t, Letter { face: 0, id: 36 }, 14.0)
+        for i in 0..MAX_GLYPHS * 2 + 9 {
+            let _ = t.glyph(Letter { face: 0, id: 36 + i }, 14.0)
+            assert t.glyphs.len() <= MAX_GLYPHS
+        }
+        assert t.glyphs.len() == 9 && first.len() > 4
+        assert seen(mut t, Letter { face: 0, id: 36 }, 14.0) == first && t.glyphs.len() == 10
+        // A blank one is kept as well.
+        let blank = Letter { face: 0, id: t.files[0].glyph(' ') }
+        assert t.glyph(blank, 14.0) is .None && t.glyph(blank, 14.0) is .None && t.glyphs.len() == 11
+        t.close()
+    }
+}

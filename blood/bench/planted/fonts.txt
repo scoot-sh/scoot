@@ -446,3 +446,56 @@ let .Some(at) = c.store else { return true }
 ====
     if index < 0 && index.to_u64() >= l.count { return .None }
 >>>>
+
+<<<< scootui/draw/font.blood  # a letter made up of others is taken without them
+return if f.i16(at) >= 0 { .Some(Table { at, len: t.len }) } else { .None }
+====
+return .Some(Table { at, len: t.len })
+>>>>
+
+<<<< scootui/draw/font.blood  # letters that do not follow each other are read at once
+ || hi != lo + (last - first).to_u64() ||
+====
+ || hi < lo ||
+>>>>
+
+<<<< scootui/draw/font.blood  # half a row is taken for whole
+    if f.data.len() - at != to - from { f.data.truncate(at); return false }
+====
+>>>>
+
+<<<< scootui/draw/font.blood  # a row may end past the outlines
+ || to > f.glyf.len { return false }
+====
+ { return false }
+>>>>
+
+<<<< scootui/draw/text.blood  # a letter kept at one size is taken for another
+k.id.to_u64() == l.id && k.em == em &&
+====
+k.id.to_u64() == l.id &&
+>>>>
+
+<<<< scootui/draw/text.blood  # a leaning letter is taken for an upright one
+ && k.leans == l.leans {
+====
+ {
+>>>>
+
+<<<< scootui/draw/text.blood  # a full store keeps its chains
+        t.glyphs.clear()
+        t.chains = [0; 128]
+====
+        t.glyphs.clear()
+>>>>
+
+<<<< scootui/draw/outline.blood  # what a pixel had is left for the next letter
+    for c in mut p.cells { c = 0.0 }
+====
+>>>>
+
+<<<< scootkit/depth.blood  # the line's solid part reaches into the corners
+{ c.whole(y) } else
+====
+{ c.x } else
+>>>>

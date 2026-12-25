@@ -23,11 +23,13 @@ priv fn peak() -> str needs { std.os.Libc } {
 }
 
 /// FONT is the file. Without LETTERS it draws one word at two sizes; with it, every letter there is, and
-/// prints how each looks.
+/// prints how each looks. With TIMES it tells what the parts of a small letter's drawing cost.
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } { provide { scootkit.sys.Sys } { draw() } }
 
 priv fn draw() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
     let path = std.os.env("FONT") ?? ""
+    let times = std.os.env("TIMES") ?? ""
+    if times != "" { return time(path, times.parse_u64() ?? 1) }
     let from = std.sys.Clock.now()
     let t = try { scootui.draw.text.Text.lean(path, [400, 700])? } catch {
         scootui.draw.font.Unusable { why } => {
@@ -57,5 +59,47 @@ priv fn draw() -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         if out.len() > 60_000 { std.sys.Stdio.write_out(out) ?? (); out = std.bytes.Bytes.new() }
     }
     std.sys.Stdio.write_out(out) ?? ()
+    0
+}
+
+/// Nanoseconds for each of the letters a to z, A to Z and 0 to 9 at 14 pixels: to get it from the
+/// file, to read its outline and to fill it. First as it is drawn for the first time, then the
+/// least of `times` more.
+priv fn time(path: str, times: u64) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let f = try { scootui.draw.font.File.open(path)? } catch { scootui.draw.font.Unusable { .. } => return 1 }
+    let pen = scootui.draw.outline.Pen.new()
+    let factor = 14.0 / f.units
+    let ids: Vec<u64> = []
+    for c in b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" { ids.push(f.glyph(c.to_u32())) }
+    let first: [u64; 3] = [0; 3]
+    let least: [u64; 3] = [0; 3]
+    let out: Vec<u8> = []
+    for id in ids {
+        let from = std.sys.Clock.now()
+        f.fetch(id)
+        let read = std.sys.Clock.now()
+        let shape = pen.read(f, id, [], factor, factor)
+        let fill = std.sys.Clock.now()
+        if shape is .Drawn(b) { pen.fill(b, factor, factor, mut out) }
+        let end = std.sys.Clock.now()
+        first[0] += read - from
+        first[1] += fill - read
+        first[2] += end - fill
+        let best: [u64; 2] = [0xffff_ffff; 2]
+        for _ in 0..times {
+            out.clear()
+            let a = std.sys.Clock.now()
+            let again = pen.read(f, id, [], factor, factor)
+            let b = std.sys.Clock.now()
+            if again is .Drawn(box) { pen.fill(box, factor, factor, mut out) }
+            let c = std.sys.Clock.now()
+            best[0] = std.num.min(best[0], b - a)
+            best[1] = std.num.min(best[1], c - b)
+        }
+        least[1] += best[0]
+        least[2] += best[1]
+    }
+    let n = ids.len()
+    std.sys.Stdio.eprintln("first: from the file ${first[0] / n}, outline ${first[1] / n}, fill ${first[2] / n}; again: outline ${least[1] / n}, fill ${least[2] / n} ns a letter")
     0
 }
