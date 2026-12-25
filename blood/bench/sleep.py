@@ -408,6 +408,7 @@ def losses(scoot):
     time.sleep(0.3)
     l = Logind(d.bus)
     check("the bus comes, then logind: a delay is held", ready(l))
+    time.sleep(0.5)  # It has yet to read the last answers.
     before = d.spent()
     time.sleep(5)
     after = d.spent()

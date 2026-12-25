@@ -96,6 +96,8 @@ pub struct Server {
     /// it.
     priv was_here: bool = true
     priv asked_why: bool = false
+    /// The terminal the session is on, once it had to be said; 0: not known.
+    priv own_terminal: u32 = 0
     /// The user hears of a locker that does not work, and not only the log.
     pub notifies: bool = false
     /// Keys go to nobody until then: the lock was asked for elsewhere.

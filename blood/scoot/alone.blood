@@ -21,6 +21,11 @@ fn Server.mind_alone(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Fs
     let here = if s.tty is .Some(t) { t.is_awake() } else { true }
     if here && !s.was_here { s.relock.nudge(now) }
     s.was_here = here
+    // A service of the user's manager is not told, but what is shown is ours.
+    if here && s.own_terminal == 0 && s.tty is .Some(_) {
+        let n = std.num.parse_i64(std.os.env("XDG_VTNR") ?? "") ?? 0
+        s.own_terminal = if n > 0 && n <= 12 { n.to_u32() } else { scoot.monitor.shown_terminal(std.sys.Fs.read_text("/sys/class/tty/tty0/active") ?? "") ?? 0 }
+    }
     let busy = s.locker_busy(now)
     if s.relock.next(true, busy, now) { s.start_another() }
     // One that fails says why to whoever tries it, once.
@@ -29,7 +34,7 @@ fn Server.mind_alone(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Fs
         s.try_locker(now)
     }
     let why = if s.trial.fit is .Fails(why) { why.clone() } else { s.lock_fault.clone() }
-    s.world.tell_plight(scoot.plight.words(if s.options.lock.is_empty() { "" } else { s.options.lock[0] }, why, can_say(s.options.lock), s.terminal()))
+    s.world.tell_plight(scoot.plight.words(if s.options.lock.is_empty() { "" } else { s.options.lock[0] }, why, can_say(s.options.lock), if s.tty is .Some(_) { .Some(s.own_terminal) } else { .None }))
 }
 
 /// Until when the locker that was started last may take, if it runs still.
@@ -46,13 +51,6 @@ priv fn Server.start_another(mut s: Server) needs { std.os.Libc, std.sys.Env, st
 }
 
 fn Server.options_of_lock(s: Server) -> str { scootctl.joined(s.options.lock, " ") }
-
-/// The terminal the session is on; see `plight.words`.
-priv fn Server.terminal(s: Server) -> Option<u32> needs { std.sys.Env } {
-    if s.tty is .None { return .None }
-    let n = std.num.parse_i64(std.os.env("XDG_VTNR") ?? "") ?? 0
-    .Some(if n > 0 && n <= 12 { n.to_u32() } else { 0 })
-}
 
 /// Somebody may be there, or things may have changed: a locker is tried soon.
 pub fn Server.nudge_locker(mut s: Server) { s.relock.nudge(std.perf.now_ns()) }
