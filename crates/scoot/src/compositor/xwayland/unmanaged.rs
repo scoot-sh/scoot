@@ -101,6 +101,9 @@ impl State {
         // unmap path below re-arms. (Re-arming fresh at open instead would
         // wrongly extend the wait past a quickly-dismissed menu.)
         self.request_render();
+        // Its buffer may have been committed before this report: nothing
+        // else would ask what is now under the pointer.
+        self.refresh_pointer_focus();
     }
 
     /// A runaway X client past the reclaim tolerance: kill its X
@@ -226,9 +229,9 @@ impl State {
 
     /// An override-redirect window moved or resized itself.
     pub(super) fn x11_unmanaged_moved(&mut self) {
-        // Into or out from under the pointer: checked after this loop
-        // iteration, so a menu that moves in several steps asks once.
-        self.pointer_stale = true;
+        // Into or out from under the pointer. An X event, which no commit
+        // accompanies.
+        self.refresh_pointer_focus();
         self.request_render();
     }
 

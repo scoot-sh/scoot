@@ -9,6 +9,10 @@
 use super::*;
 use scoot_core::{Action, Horizontal};
 use scoot_ipc::PointerButton;
+use smithay::reexports::wayland_server::Resource;
+use smithay::wayland::compositor::{Barrier, CompositorHandler, add_blocker};
+
+use crate::compositor::State;
 
 /// The fixture with its pointer resting where the first window will be.
 fn resting() -> Fixture {
@@ -100,11 +104,10 @@ fn a_layout_change_that_brings_another_window_under_the_pointer_enters_it() {
     assert_eq!(fixture.pointer_focus(), Some(Focused::Window(1)));
 }
 
-/// The window at `ON_WINDOW` after a bar with an exclusive zone has pushed
-/// it down 10, with the pointer still: nothing has been said to the client.
-/// Returns where the pointer now is in the window, and the motions so far.
-fn pushed_down_under_the_pointer() -> (Fixture, (f64, f64), usize) {
-    let mut fixture = on_a_window();
+/// The window at `ON_WINDOW` once a bar with an exclusive zone has pushed it
+/// down 10 under a still pointer. Returns where the pointer now is in the
+/// window, and the motions the client had before.
+fn push_down(mut fixture: Fixture) -> (Fixture, (f64, f64), usize) {
     let before = fixture.window_rect();
     let motions = fixture.pointer_motions().len();
 
@@ -117,16 +120,57 @@ fn pushed_down_under_the_pointer() -> (Fixture, (f64, f64), usize) {
     let after = fixture.window_rect();
     assert_eq!(after.y, before.y + 10, "the bar moved the window");
     assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
-    assert_eq!(
-        fixture.pointer_motions().len(),
-        motions,
-        "a motion under a still pointer reads as the user's"
-    );
     let now = (
         ON_WINDOW.0 - f64::from(after.x),
         ON_WINDOW.1 - f64::from(after.y),
     );
     (fixture, now, motions)
+}
+
+/// [`push_down`] on a window that came to the pointer: nothing is said yet.
+fn pushed_down_under_the_pointer() -> (Fixture, (f64, f64), usize) {
+    let mut fixture = resting();
+    fixture.run(Step::MapWindow);
+    let (mut fixture, now, motions) = push_down(fixture);
+    assert_eq!(
+        fixture.pointer_motions().len(),
+        motions,
+        "a motion under a still pointer reads as the user's"
+    );
+    (fixture, now, motions)
+}
+
+#[test]
+fn a_window_the_user_is_over_is_told_at_once_when_it_moves() {
+    let (mut fixture, now, motions) = push_down(on_a_window());
+
+    assert_eq!(fixture.pointer_motions()[motions..], [now]);
+}
+
+/// A key or a command moving a floating window under the pointer.
+#[test]
+fn a_floating_window_moved_under_the_users_pointer_is_told_where() {
+    let mut fixture = Fixture::new();
+    fixture.run(Step::MapWindow);
+    fixture.state.act(Action::ToggleFloating);
+    fixture.settle();
+    let rect = fixture.window_rect();
+    fixture
+        .state
+        .pointer_move(f64::from(rect.x + 20), f64::from(rect.y + 20));
+    fixture.settle();
+    let motions = fixture.pointer_motions().len();
+
+    let id = *fixture.state.windows.keys().next().expect("the window");
+    fixture.state.act(Action::MoveFloating {
+        id,
+        x: rect.x - 3,
+        y: rect.y - 4,
+    });
+    fixture.settle();
+
+    assert_eq!(fixture.window_rect().x, rect.x - 3, "the window moved");
+    assert_eq!(fixture.pointer_motions()[motions..], [(23.0, 24.0)]);
 }
 
 #[test]
@@ -431,4 +475,250 @@ fn following_the_screen_does_not_end_an_idle_period() {
         panic!("the idle probe should report what the client saw");
     };
     assert_eq!((idled, resumed), (1, 0));
+}
+
+/// The hit test runs for a commit that changes a tree's shape, not for a
+/// repaint: with a popup open each run allocates.
+#[test]
+fn a_repaint_does_not_run_the_hit_test_again() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::MapPopup {
+        parent: PopupParent::Window,
+        color: BAR_BGRA,
+        grab: None,
+    });
+    let rechecks = fixture.state.pointer_rechecks;
+
+    for _ in 0..3 {
+        fixture.run(Step::RepaintWindow { index: 0 });
+        fixture.run(Step::RepaintPopup);
+    }
+
+    assert_eq!(fixture.state.pointer_rechecks, rechecks);
+}
+
+#[test]
+fn a_window_that_shrinks_from_under_the_pointer_loses_it() {
+    let mut fixture = on_a_window();
+
+    fixture.run(Step::ResizeWindow { index: 0, size: 10 });
+    assert_eq!(fixture.pointer_focus(), None);
+
+    fixture.run(Step::ResizeWindow {
+        index: 0,
+        size: WINDOW_BUFFER,
+    });
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+}
+
+#[test]
+fn an_input_region_change_under_the_pointer_is_followed() {
+    let mut fixture = on_a_window();
+
+    fixture.run(Step::WindowInput {
+        index: 0,
+        takes_input: false,
+    });
+    assert_eq!(fixture.pointer_focus(), None);
+
+    fixture.run(Step::WindowInput {
+        index: 0,
+        takes_input: true,
+    });
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+}
+
+/// A subsurface is applied with its parent's commit: what is under the
+/// pointer changes without the window's own size changing.
+#[test]
+fn a_subsurface_that_comes_and_goes_under_the_pointer_is_followed() {
+    let mut fixture = on_a_window();
+
+    fixture.run(Step::AddSubsurface);
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Other));
+
+    // Moved off the pointer, by the parent's commit alone.
+    fixture.run(Step::MoveSubsurface { x: 30, y: 0 });
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+}
+
+/// Two subsurfaces of one size in one place differ only in which is on top.
+#[test]
+fn a_subsurface_raised_over_another_takes_the_pointer() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::AddSubsurface);
+    fixture.run(Step::SwapSubsurfaces);
+    let Ack::Crossings(enters, _) = fixture.run(Step::ReportCrossings) else {
+        panic!("the crossing probe should report what the client saw");
+    };
+
+    fixture.run(Step::SwapSubsurfaces);
+
+    let Ack::Crossings(now, _) = fixture.run(Step::ReportCrossings) else {
+        panic!("the crossing probe should report what the client saw");
+    };
+    assert_eq!(now, enters + 1);
+}
+
+/// New window geometry shifts where the surface is drawn.
+#[test]
+fn a_window_geometry_change_that_moves_the_surface_is_followed() {
+    let mut fixture = on_a_window();
+
+    fixture.run(Step::WindowGeometry { x: 20, y: 20 });
+
+    assert_eq!(fixture.pointer_focus(), None);
+}
+
+#[test]
+fn a_popup_repositioned_from_under_the_pointer_loses_it() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::MapPopup {
+        parent: PopupParent::Window,
+        color: BAR_BGRA,
+        grab: None,
+    });
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Popup(0)));
+
+    fixture.run(Step::RepositionPopup { x: 100 });
+
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+}
+
+/// A margin moves a layer surface without changing its size or any zone.
+#[test]
+fn a_layer_surface_moved_by_its_margin_is_followed() {
+    let mut fixture = on_a_window();
+    map_cover(&mut fixture);
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Layer(0)));
+
+    fixture.run(Step::SetLayerMargin { index: 0, top: 100 });
+
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+}
+
+/// Explicit sync holds a commit until its acquire point signals, which is
+/// seen by another source than the client's: no dispatch of client requests
+/// follows to ask again.
+#[test]
+fn a_commit_released_outside_a_client_dispatch_is_followed() {
+    let mut fixture = resting();
+    fixture.run(Step::MapWindow);
+    // Past the 40 square the window drew.
+    fixture.state.pointer_move(70.0, ON_WINDOW.1);
+    fixture.settle();
+    let window = fixture
+        .state
+        .windows
+        .values()
+        .next()
+        .and_then(|window| window.toplevel().map(|t| t.wl_surface().clone()))
+        .expect("the window");
+    let barrier = Barrier::new(false);
+    add_blocker(&window, barrier.clone());
+    fixture.run(Step::ResizeWindow { index: 0, size: 80 });
+    let pointer = fixture.state.seat.get_pointer().expect("a pointer");
+    assert!(pointer.current_focus().is_none(), "the commit is held");
+
+    barrier.signal();
+    let client = window.client().expect("the client");
+    let display = fixture.state.display_handle.clone();
+    fixture
+        .state
+        .client_compositor_state(&client)
+        .blocker_cleared(&mut fixture.state, &display);
+    crate::compositor::post_dispatch(&mut fixture.state);
+
+    assert_eq!(
+        pointer.current_focus().map(|focus| focus.surface().clone()),
+        Some(window)
+    );
+}
+
+/// A layer surface drawn over a confined window leaves the confinement, and
+/// the pointer, where they were; the next motion answers it as any other.
+#[test]
+fn a_confinement_outlives_a_cover_drawn_over_its_window() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::ConfineWindow { index: 0 });
+
+    map_cover(&mut fixture);
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+
+    fixture.state.pointer_move(ON_WINDOW.0 + 1.0, ON_WINDOW.1);
+    fixture.settle();
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Layer(0)));
+}
+
+/// The same for the window's own menu, which is part of the window the hit
+/// test finds but not of the surface the pointer is confined to.
+#[test]
+fn a_confinement_outlives_its_own_windows_menu() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::ConfineWindow { index: 0 });
+
+    fixture.run(Step::MapPopup {
+        parent: PopupParent::Window,
+        color: BAR_BGRA,
+        grab: None,
+    });
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(0)));
+
+    fixture.state.pointer_move(ON_WINDOW.0 + 1.0, ON_WINDOW.1);
+    fixture.settle();
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Popup(0)));
+}
+
+#[test]
+fn a_confined_window_that_closes_gives_the_pointer_up() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::MapWindow);
+    fixture.run(Step::ConfineWindow { index: 0 });
+
+    fixture.run(Step::DestroyWindow { index: 0 });
+
+    assert_eq!(fixture.pointer_focus(), Some(Focused::Window(1)));
+}
+
+/// The same, measured: a repaint under an open popup adds no heap allocation
+/// to the commit path, though the hit test it skips would.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_repaint_under_a_popup_allocates_nothing_to_follow_the_screen() {
+    let mut fixture = on_a_window();
+    fixture.run(Step::MapPopup {
+        parent: PopupParent::Window,
+        color: BAR_BGRA,
+        grab: None,
+    });
+    let window = fixture
+        .state
+        .windows
+        .values()
+        .next()
+        .and_then(|window| window.toplevel().map(|t| t.wl_surface().clone()))
+        .expect("the window");
+    // One commit and the dispatch's own passes after it, `check` last.
+    let mut allocations = |check: fn(&mut State)| {
+        let state = &mut fixture.state;
+        let mut run = || {
+            CompositorHandler::commit(state, &window);
+            state.flush_window_commits();
+            check(state);
+        };
+        // Past what allocates once: the list's capacity, a surface's entry.
+        run();
+        run();
+        scootbg_mem::count_allocations(|| (0..100).for_each(|_| run())).1
+    };
+
+    let without = allocations(|state| state.pointer_committed.clear());
+    let with = allocations(State::flush_stale_pointer_focus);
+    let hit_testing = allocations(|state| {
+        state.pointer_stale = true;
+        state.flush_stale_pointer_focus();
+    });
+
+    assert!(hit_testing > without, "premise: the hit test allocates");
+    assert_eq!(with, without);
 }

@@ -388,6 +388,45 @@ fn a_bar_appearing_under_a_resting_pointer_shows_no_tooltip_until_it_moves() {
     rig.clean();
 }
 
+/// A press on a module the pointer has not moved on dismisses its tooltip
+/// too: moving on it afterwards does not bring the tooltip up until the
+/// pointer has left.
+#[test]
+fn a_press_before_any_motion_dismisses_the_tooltip_until_the_pointer_leaves() {
+    let Some(mut rig) = Rig::start_with("tip-pressed", TABLES, "", &[], &[("WAYLAND_DEBUG", "1")])
+    else {
+        return;
+    };
+    rig.set(TIP);
+    assert!(rig.msg(&["hide"]).status.success());
+    rig.session
+        .wait_for(&mut rig.bar.0, "the bar hidden", |session| {
+            let shot = session.scoot_screenshot(1);
+            (shot.at(rig.tip.0, rig.tip.1) != rgb(BAR)).then_some(())
+        });
+    rig.move_to(rig.tip);
+    assert!(rig.msg(&["show"]).status.success());
+    rig.session
+        .wait_for(&mut rig.bar.0, "the pointer on the bar", |session| {
+            (pointer_events(&session.bar_stderr(), "enter") >= 1).then_some(())
+        });
+    for pressed in [true, false] {
+        rig.ipc(&format!(
+            r#"{{"type":"pointer_button","button":"left","pressed":{pressed}}}"#
+        ));
+    }
+    rig.move_to((rig.tip.0 + 1, rig.tip.1));
+    // Well past the delay: a "nothing happens" check.
+    std::thread::sleep(DELAY * 3);
+    assert_eq!(rig.popups_made(), 0, "the press dismissed it");
+
+    rig.move_to(AWAY);
+    rig.move_to(rig.tip);
+    rig.wait_tip(rig.tip.0, true, "shown once the pointer came back");
+    rig.alive();
+    rig.clean();
+}
+
 #[test]
 fn a_rapid_hover_in_and_out_leaves_no_tooltip_and_no_leak() {
     let Some(mut rig) = Rig::start_with("tip-flurry", TABLES, "", &[], &[("WAYLAND_DEBUG", "1")])

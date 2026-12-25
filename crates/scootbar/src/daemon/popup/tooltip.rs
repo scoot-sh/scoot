@@ -97,8 +97,12 @@ impl State {
         if self.popup.hover.is_shown() && self.popup.tip.is_none() {
             self.popup.hover.gone();
         }
-        // Only once the pointer has moved there (`Pointer::hover_focus`).
-        let hovered = self.tooltip_of(self.input.hover_focus().and_then(|_| self.target()));
+        // Only once the pointer has moved there (`Pointer::hover_focus`), but
+        // for one a press dismissed before it did: that stays dismissed.
+        let moved = self.input.hover_focus().is_some();
+        let hovered = self
+            .tooltip_of(self.target())
+            .filter(|&(key, _)| moved || self.popup.hover.holds_off(key));
         let blocked = self.popup.is_open();
         let step = self
             .popup

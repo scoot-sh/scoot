@@ -7,16 +7,18 @@ use scoot_ipc::{KeyCombo, KeyboardLayout, Modifier, PointerButton, ShellAction};
 use smithay::backend::input::{
     Axis, AxisRelativeDirection, AxisSource, ButtonState, InputTime, KeyState,
 };
+use smithay::desktop::WindowSurfaceType;
 use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, Keysym, xkb};
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, ClickGrab, MotionEvent, PointerHandle, RelativeMotionEvent,
 };
 use smithay::utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Serial};
-use smithay::wayland::pointer_constraints::with_pointer_constraint;
+use smithay::wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint};
 use smithay::wayland::seat::WaylandFocus;
 
 use super::State;
 use super::bind_repeat::bind_action_repeats;
+use super::hit_shape;
 use super::keybindings::Bound;
 use super::layer_shell;
 use super::output_scale::logical_size;
@@ -443,15 +445,22 @@ impl State {
             serial,
             time,
         };
+        let target = under.as_ref().map(|(focus, _)| focus);
+        // Whether the seat already holds this surface, so that what goes out
+        // is a `motion` rather than an `enter`.
+        let held = target.is_some() && pointer.current_focus().as_ref() == target;
+        let mut moved = held;
         if crosses && under.is_some() {
             pointer.motion(self, under.clone(), &event);
             // Not where a grab kept the pointer off it.
             if pointer.current_focus().as_ref() == under.as_ref().map(|(focus, _)| focus) {
                 pointer.motion(self, under, &event);
+                moved = true;
             }
         } else {
             pointer.motion(self, under, &event);
         }
+        self.pointer_hovered = moved;
         pointer.frame(self);
         // Only `--tty` draws a visible cursor, so only it redraws on plain motion;
         // capture sessions that asked for the pointer are kept current without a render.
@@ -554,13 +563,16 @@ impl State {
     /// outputs) and, for what only a client's own commit or destroy changes (a
     /// first buffer, an unmap, a popup, a layer or lock surface),
     /// [`State::flush_stale_pointer_focus`]. Sends nothing unless the hit test
-    /// answers another surface than the one the pointer is on: a video
+    /// answers something else than the last motion delivered: a video
     /// repainting under the pointer is not told anything. Not user activity:
-    /// no idle timer restarts and no hidden cursor returns. What it does send
-    /// is `enter` and `leave`: a surface that only moved under the pointer is
-    /// told its new position with the next button or scroll
-    /// ([`State::send_held_back_position`]), because a `motion` now would read
-    /// as the user's.
+    /// no idle timer restarts and no hidden cursor returns.
+    ///
+    /// A surface that comes to the pointer gets `enter` alone. One that only
+    /// moved under it gets `motion` if the user has moved on it since its
+    /// `enter` (`pointer_hovered`), as a window dragged or resized by a key
+    /// does; if not, the position waits for the next button, scroll or
+    /// gesture ([`State::send_held_back_position`]), because a `motion` would
+    /// read as the user's.
     ///
     /// A held button is left alone, as is a press on its way to a client: the
     /// implicit grab keeps the pointer on the pressed surface, and a motion
@@ -598,6 +610,14 @@ impl State {
             }
             return;
         }
+        // A confinement holds while only a layer surface or a menu was drawn
+        // over its window: the hit test would answer the cover, and a
+        // confinement that does not find its surface gives the pointer up.
+        if let Some(focus) = pointer.current_focus()
+            && self.confinement_holds(&pointer, &focus, location)
+        {
+            return;
+        }
         let under = self.surface_under(location);
         let focus = under.as_ref().map(|(focus, _)| focus);
         // The seat's focus is compared as well as the last hit: a grab that
@@ -605,17 +625,50 @@ impl State {
         if focus == self.pointer_under.as_ref().map(|(focus, _)| focus)
             && (grabbed || pointer.current_focus().as_ref() == focus)
         {
-            self.pointer_position_behind = under != self.pointer_under;
-            return;
+            if under == self.pointer_under {
+                self.pointer_position_behind = false;
+                return;
+            }
+            // It only moved. A surface the user is over is told; one that
+            // came to the pointer waits for the user.
+            if !self.pointer_hovered {
+                self.pointer_position_behind = true;
+                return;
+            }
         }
         self.pointer_move_quietly(location.x, location.y);
     }
 
+    /// Whether `focus` holds an active confinement and is still the window
+    /// surface at `location`, whatever is drawn over it there short of
+    /// another window: a layer surface, an X menu or its own window's menu.
+    fn confinement_holds(
+        &self,
+        pointer: &PointerHandle<Self>,
+        focus: &PointerFocus,
+        location: Point<f64, Logical>,
+    ) -> bool {
+        let confined = with_pointer_constraint(focus.surface(), pointer, |constraint| {
+            constraint.is_some_and(|constraint| {
+                constraint.is_active() && matches!(&*constraint, PointerConstraint::Confined(_))
+            })
+        });
+        confined
+            && self
+                .window_element_under(location)
+                .is_some_and(|(window, origin)| {
+                    let toplevel = WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE;
+                    window
+                        .surface_under(location - origin.to_f64(), toplevel)
+                        .is_some_and(|(surface, _)| surface == *focus.surface())
+                })
+    }
+
     /// Sends the position [`State::refresh_pointer_focus`] held back, ahead of
-    /// a button or scroll that lands where the surface is now. One flag test
-    /// when nothing moved under the pointer. Not under a held button, which
-    /// is still a press where it was made.
-    fn send_held_back_position(&mut self) {
+    /// a button, scroll or gesture that lands where the surface is now. One
+    /// flag test when nothing moved under the pointer. Not under a held
+    /// button, which is still a press where it was made.
+    pub(super) fn send_held_back_position(&mut self) {
         if !self.pointer_position_behind {
             return;
         }
@@ -629,14 +682,25 @@ impl State {
         self.pointer_move_quietly(location.x, location.y);
     }
 
-    /// [`State::refresh_pointer_focus`], once, if a client has committed or
-    /// destroyed a surface since the last time. Called after each dispatch of
+    /// [`State::refresh_pointer_focus`], once, if what a client committed
+    /// since the last time changed a tree's shape (`hit_shape.rs`: a repaint
+    /// does not), or a surface was destroyed. Called after each dispatch of
     /// client requests -- after the bounding boxes the hit test reads are
     /// recomputed (`window_commit.rs`) -- and at the end of each loop
     /// iteration, for a commit that explicit sync held back until another
-    /// source released it. Never per commit; one flag test when nothing did.
+    /// source released it. Never per commit; one flag test and one length
+    /// test when nothing happened.
     pub(super) fn flush_stale_pointer_focus(&mut self) {
-        if std::mem::take(&mut self.pointer_stale) {
+        let mut stale = std::mem::take(&mut self.pointer_stale);
+        for root in self.pointer_committed.drain(..) {
+            // Every one, stale or not: each files its shape to compare next.
+            stale |= hit_shape::changed(&root);
+        }
+        if stale {
+            #[cfg(test)]
+            {
+                self.pointer_rechecks += 1;
+            }
             self.refresh_pointer_focus();
         }
     }

@@ -251,11 +251,25 @@ pub struct State {
     /// has not been told the new position (see
     /// `State::refresh_pointer_focus`). Cleared by any delivered motion.
     pub(super) pointer_position_behind: bool,
+    /// The surface the pointer is on has been sent a `motion` since its
+    /// `enter`: the user is over it, so when it moves under a still pointer
+    /// it is told at once. One that came to the pointer is not (see
+    /// `State::refresh_pointer_focus`).
+    pub(super) pointer_hovered: bool,
+    /// Roots of the surface trees committed since the last check of the
+    /// pointer focus, one entry each; capacity is kept from dispatch to
+    /// dispatch.
+    pub(super) pointer_committed: Vec<WlSurface>,
+    /// How many times the check above re-ran the hit test, for the test that
+    /// a repaint does not.
+    #[cfg(test)]
+    pub(crate) pointer_rechecks: u32,
     /// A button press is between choosing its window and reaching the client,
     /// when `State::refresh_pointer_focus` must not move the pointer off it.
     pub(super) delivering_press: bool,
-    /// A surface was committed or destroyed since the pointer focus was last
-    /// checked against the screen (see `State::flush_stale_pointer_focus`).
+    /// A surface was destroyed, or something else no commit says, since the
+    /// pointer focus was last checked against the screen (see
+    /// `State::flush_stale_pointer_focus`).
     pub(super) pointer_stale: bool,
     /// Toplevels created but not yet committed: the ones whose first commit
     /// is still to decide whether they float (see `floating.rs`). Almost
@@ -1527,6 +1541,10 @@ impl State {
             pointer_under: None,
             pointer_stale: false,
             pointer_position_behind: false,
+            pointer_hovered: false,
+            pointer_committed: Vec::new(),
+            #[cfg(test)]
+            pointer_rechecks: 0,
             delivering_press: false,
             awaiting_map: Vec::new(),
             pending_window_commits: Vec::new(),

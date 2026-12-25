@@ -26,7 +26,9 @@
 //! `refresh_lock_state` and `settle_popup_grab`, which are the same pattern
 //! (per-dispatch work factored out of a per-request handler) -- so every
 //! other event source in the loop still sees either the pre-batch bbox or
-//! the flushed one, exactly as it did when the recompute ran per commit.
+//! the flushed one, exactly as it did when the recompute ran per commit. The
+//! loop's post-dispatch callback calls it too, for a commit explicit sync
+//! held back and another source released: nothing is pending otherwise.
 //!
 //! Everything else in the commit tail stays per commit, because a client can
 //! observe all of it: damage (`request_render`), the sync state

@@ -148,10 +148,8 @@ impl State {
                 ..
             } => {
                 if *button == BTN_LEFT {
-                    // A press points: the row under it is hovered now.
-                    if *state == wl_pointer::ButtonState::Pressed {
-                        self.popup_motion();
-                    }
+                    // A press with no motion before it still takes the row
+                    // under it: `Interaction::press` hovers what it presses.
                     self.popup_button(*state == wl_pointer::ButtonState::Pressed);
                 }
                 true

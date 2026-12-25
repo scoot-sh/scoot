@@ -166,13 +166,40 @@ fn a_menu_opened_under_a_resting_pointer_lights_no_row() {
     toggle();
     assert_eq!(row(&session, &mut bar), unlit, "a row lit by no motion");
 
+    // The first pixel of `unlit`, once it is something else.
+    let lit = |what: &str, bar: &mut Reaper| {
+        session.wait_for(&mut bar.0, what, |session| {
+            let shot = session.scoot_screenshot(1);
+            (shot.at(FIRST_ROW.0 - 40, FIRST_ROW.1 - 6) != unlit[0]).then_some(())
+        });
+    };
     point((FIRST_ROW.0 + 1, FIRST_ROW.1));
-    session.wait_for(&mut bar.0, "the row lit once moved", |session| {
-        let shot = session.scoot_screenshot(1);
-        // The first pixel of `unlit`.
-        (shot.at(FIRST_ROW.0 - 40, FIRST_ROW.1 - 6) != unlit[0]).then_some(())
-    });
+    lit("the row lit once moved", &mut bar);
     assert!(!locked.exists(), "nothing ran");
+    toggle();
+    session.wait_for(&mut bar.0, "the menu closed again", |session| {
+        (session.scoot_screenshot(1).at(BUTTON.0, HEIGHT + 2) != rgb(BAR)).then_some(())
+    });
+
+    // A press with no motion before it takes the row under it: drawn pressed
+    // while held, run on release.
+    point(FIRST_ROW);
+    toggle();
+    assert_eq!(row(&session, &mut bar), unlit, "a row lit by no motion");
+    let button = |pressed: bool| {
+        let reply = session.scoot_ipc(&format!(
+            r#"{{"type":"pointer_button","button":"left","pressed":{pressed}}}"#
+        ));
+        assert_eq!(reply["type"], "ok", "{reply}");
+    };
+    button(true);
+    lit("the row drawn pressed", &mut bar);
+    button(false);
+    session.wait_for(&mut bar.0, "the lock command run", |_| {
+        fs::read_to_string(&locked)
+            .ok()
+            .filter(|ran| !ran.is_empty())
+    });
     let log = session.bar_stderr();
     assert!(!log.contains("error"), "{log}");
 }

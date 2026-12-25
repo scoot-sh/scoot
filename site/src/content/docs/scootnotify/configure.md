@@ -86,7 +86,8 @@ A card's expiry clock starts when the card first appears on screen, not
 when it arrives, so a card that arrived while the session was locked or
 had no outputs gets its full time once shown. Cards already on screen
 keep expiring through a lock. Moving the pointer onto the stack pauses
-every card's clock until it leaves; a card that appears under a pointer that
+every card's clock until it leaves, also after you dismiss one of them and the
+others move; a card that appears under a pointer that
 is not moving expires on time.
 
 - `timeout_low_ms`: low-urgency expiry for `expire_timeout = -1`, in

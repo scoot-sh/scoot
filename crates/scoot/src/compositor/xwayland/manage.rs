@@ -612,9 +612,11 @@ impl State {
 
     /// XWayland paired an X window with its `wl_surface`. A focused window
     /// could not take the keyboard until now (it had no surface -- see
-    /// `State::window_keyboard_focus`), so the focus is re-derived; on the
-    /// loop's next idle rather than here, because this can run inside the
-    /// surface's own pre-commit hook.
+    /// `State::window_keyboard_focus`), so the focus is re-derived; and a
+    /// window whose buffer was committed first becomes something the pointer
+    /// can be over only now, so pointer focus is too. Both on the loop's next
+    /// idle rather than here, because this can run inside the surface's own
+    /// pre-commit hook.
     pub(super) fn x11_surface_associated(&mut self, window: &X11Surface) {
         if !window.is_override_redirect()
             && let Some(id) = self.id_of_x11(window)
@@ -623,6 +625,8 @@ impl State {
             self.loop_handle
                 .insert_idle(|state| state.refresh_keyboard_focus());
         }
+        self.loop_handle
+            .insert_idle(|state| state.refresh_pointer_focus());
         self.request_render();
     }
 

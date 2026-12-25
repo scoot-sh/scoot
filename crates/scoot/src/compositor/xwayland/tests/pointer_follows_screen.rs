@@ -8,7 +8,7 @@
 use scoot_ipc::PointerButton;
 use x11rb::protocol::Event as XEvent;
 use x11rb::protocol::xproto::{
-    ChangeWindowAttributesAux, ConnectionExt as _, EventMask, Window as XWindow,
+    ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _, EventMask, Window as XWindow,
 };
 
 use super::live::{BLUE, CANVAS, Live, RED, live};
@@ -104,6 +104,34 @@ fn a_press_on_an_x_menu_that_appeared_under_the_pointer_reaches_it() {
         ..Props::new(BLUE)
     });
     select_buttons(&live.x, menu);
+    drawn_at(&mut live, menu, MIDDLE, MIDDLE);
+
+    assert_press_reaches(&mut live, menu);
+}
+
+/// A menu that moves itself draws nothing: only the X server says it is now
+/// under the pointer.
+#[test]
+fn a_press_on_an_x_menu_that_moved_under_the_pointer_reaches_it() {
+    let test = "a_press_on_an_x_menu_that_moved_under_the_pointer_reaches_it";
+    let Some(mut live) = resting(test, MIDDLE, MIDDLE) else {
+        return;
+    };
+    let menu = live.x.map(&Props {
+        override_redirect: true,
+        rect: (10, 10, 100, 100),
+        ..Props::new(BLUE)
+    });
+    select_buttons(&live.x, menu);
+    drawn_at(&mut live, menu, 50.0, 50.0);
+    live.drain();
+
+    live.x
+        .conn
+        .configure_window(menu, &ConfigureWindowAux::new().x(150).y(150))
+        .expect("a configure request")
+        .check()
+        .expect("the X server moved the menu");
     drawn_at(&mut live, menu, MIDDLE, MIDDLE);
 
     assert_press_reaches(&mut live, menu);

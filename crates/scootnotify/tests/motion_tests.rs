@@ -80,6 +80,13 @@ fn scoot_or_skip(tag: &str) -> Option<Session> {
 /// Starts the daemon under `look` (a `notify.toml` look fragment) with
 /// the Wayland wire log on, so the frame requests can be counted.
 fn spawn_popup(session: &Session, bus: &Daemon, look: &str) -> (Child, PathBuf) {
+    // The list of five every motion here was written against (the deck
+    // and its fan-out are pinned in the repaint's tests).
+    spawn_popup_with(session, bus, look, "stack = \"list\"\nmax_visible = 5\n")
+}
+
+/// [`spawn_popup`] under the config `config`.
+fn spawn_popup_with(session: &Session, bus: &Daemon, look: &str, config: &str) -> (Child, PathBuf) {
     let look_dir = session.scratch.state_home().join("scoot").join("look");
     std::fs::create_dir_all(&look_dir).unwrap();
     std::fs::write(look_dir.join("notify.toml"), look).unwrap();
@@ -90,9 +97,7 @@ fn spawn_popup(session: &Session, bus: &Daemon, look: &str) -> (Child, PathBuf) 
         .join("scoot")
         .join("notify.toml");
     std::fs::create_dir_all(config_path.parent().unwrap()).unwrap();
-    // The list of five every motion here was written against (the deck
-    // and its fan-out are pinned in the repaint's tests).
-    std::fs::write(&config_path, "stack = \"list\"\nmax_visible = 5\n").unwrap();
+    std::fs::write(&config_path, config).unwrap();
     let log = session.scratch.0.join("scootnotify.log");
     let log_file = std::fs::File::create(&log).expect("the daemon log creates");
     let child = Command::new(env!("CARGO_BIN_EXE_scootnotify"))
@@ -130,6 +135,20 @@ fn frame_requests(log: &Path) -> usize {
 }
 
 fn notify(client: &mut Conn, server: &mut Child, log: &Path, summary: &str, token: u64) -> u32 {
+    // Never expires: the card stays until the test closes it.
+    notify_for(client, server, log, summary, token, 0)
+}
+
+/// [`notify`], expiring after `expire` ms (`0`: never), with a `default`
+/// action.
+fn notify_for(
+    client: &mut Conn,
+    server: &mut Child,
+    log: &Path,
+    summary: &str,
+    token: u64,
+    expire: i32,
+) -> u32 {
     let mut out = Writer::new();
     out.str("a");
     out.u32(0);
@@ -137,11 +156,14 @@ fn notify(client: &mut Conn, server: &mut Child, log: &Path, summary: &str, toke
     out.str(summary);
     out.str("World");
     let cookie = out.open_array(4).unwrap();
+    if expire != 0 {
+        out.str("default");
+        out.str("Default");
+    }
     out.close_array(cookie);
     let hints = out.open_array(8).unwrap();
     out.close_array(hints);
-    // Never expires: the card stays until the test closes it.
-    out.i32(0);
+    out.i32(expire);
     let body = out.take_body().unwrap();
     client
         .call(
@@ -215,7 +237,7 @@ fn ring_runs(session: &Session, x: u32) -> Vec<u32> {
     let shot = session.scoot_screenshot(1);
     let mut runs = Vec::new();
     let mut inside = false;
-    for y in 0..600 {
+    for y in 0..shot.height {
         let ring = shot.at(x, y) == ring();
         if ring && !inside {
             runs.push(y);
@@ -372,4 +394,260 @@ fn the_last_card_fades_out_and_the_surface_goes_away() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(frame_requests(&log), frames, "no frames with no cards");
     kill(server);
+}
+
+/// The cards' spans (top, bottom) down column `x`: the runs of ring rows
+/// far enough apart to be a card (not the pill below or above them).
+fn card_spans(session: &Session, x: u32) -> Vec<(u32, u32)> {
+    let runs = ring_runs(session, x);
+    let mut spans = Vec::new();
+    let mut rows = runs.iter().copied();
+    let mut top = rows.next();
+    for row in rows {
+        match top {
+            Some(from) if row - from > 60 => {
+                spans.push((from, row));
+                top = None;
+            }
+            // Too near for a card's two edges: this one starts the next.
+            _ => top = Some(row),
+        }
+    }
+    spans
+}
+
+fn pointer(session: &Session, request: &str) {
+    let reply = session.scoot_ipc(request);
+    assert_eq!(reply["type"], "ok", "{request}: {reply}");
+}
+
+fn move_to(session: &Session, x: u32, y: u32) {
+    pointer(
+        session,
+        &format!(r#"{{"type":"pointer_move","x":{x},"y":{y}}}"#),
+    );
+}
+
+/// A press and release where the pointer is, with no motion.
+fn press(session: &Session, button: &str) {
+    for pressed in [true, false] {
+        pointer(
+            session,
+            &format!(r#"{{"type":"pointer_button","button":"{button}","pressed":{pressed}}}"#),
+        );
+    }
+}
+
+/// Collects `NotificationClosed` (id, reason) and `ActionInvoked` (id) for
+/// `during`.
+fn signals(
+    client: &mut Conn,
+    during: Duration,
+    closed: &mut Vec<(u32, u32)>,
+    invoked: &mut Vec<u32>,
+) {
+    let start = Instant::now();
+    loop {
+        let (events, _) = client.pump();
+        for event in events {
+            if let Event::Signal { member, body, .. } = event {
+                let mut reader = Reader::le(&body);
+                match member.as_str() {
+                    "NotificationClosed" => {
+                        let id = reader.u32().unwrap();
+                        closed.push((id, reader.u32().unwrap()));
+                    }
+                    "ActionInvoked" => invoked.push(reader.u32().unwrap()),
+                    _ => {}
+                }
+            }
+        }
+        if start.elapsed() >= during {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Which card of a hovered stack is dismissed under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Card {
+    /// The one at the anchored end: the others slide into its place.
+    Near,
+    /// The one at the far end: the stack shrinks out from under the pointer.
+    Far,
+}
+
+/// Hovers a stack of three expiring cards, dismisses one with the pointer
+/// still on it, and waits past their time: the others stay. Then the pointer
+/// leaves and they expire.
+fn a_dismissal_keeps_the_stack_hovered(
+    tag: &str,
+    anchor: &str,
+    stack: &str,
+    look: &str,
+    card: Card,
+) {
+    let Some(bus) = bus_or_skip() else { return };
+    let Some(session) = scoot_or_skip(tag) else {
+        return;
+    };
+    let config = format!("anchor = \"{anchor}\"\nstack = \"{stack}\"\nmax_visible = 5\n");
+    let (mut server, log) = spawn_popup_with(&session, &bus, look, &config);
+    let mut client = conn::connect(&bus.path()).expect("the bus accepts");
+    support::wait_serving(&mut client, &mut server, support::LogSource::File(&log));
+    watch_signals(&mut client);
+    let (x0, _) = stack_origin();
+    let column = x0 + 180;
+    let bottom = anchor.starts_with("bottom");
+    let mut ids = Vec::new();
+    for (n, summary) in ["One", "Two", "Three"].into_iter().enumerate() {
+        let token = 500 + n as u64;
+        ids.push(notify_for(
+            &mut client,
+            &mut server,
+            &log,
+            summary,
+            token,
+            3000,
+        ));
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    // The middle of the card at the anchored end, wherever the pill sits.
+    let spans = card_spans(&session, column);
+    let (top, end) = if bottom {
+        *spans.last().unwrap_or_else(|| panic!("{tag}: no card"))
+    } else {
+        spans[0]
+    };
+    let near = (top + end) / 2;
+    // A real motion onto the card at the anchored end.
+    move_to(&session, column, near);
+    std::thread::sleep(Duration::from_millis(700));
+    if card == Card::Far {
+        let spans = card_spans(&session, column);
+        assert_eq!(spans.len(), 3, "three cards in full: {spans:?}");
+        let (top, end) = if bottom { spans[0] } else { spans[2] };
+        move_to(&session, column, (top + end) / 2);
+        std::thread::sleep(Duration::from_millis(200));
+    }
+
+    press(&session, "right");
+
+    let (mut closed, mut invoked) = (Vec::new(), Vec::new());
+    signals(
+        &mut client,
+        Duration::from_millis(4500),
+        &mut closed,
+        &mut invoked,
+    );
+    assert_eq!(
+        closed.iter().map(|&(_, reason)| reason).collect::<Vec<_>>(),
+        [2],
+        "{tag}: the dismissed card closed and no other expired: {closed:?} of {ids:?}"
+    );
+
+    // Still the user's stack: a motion onto a card that is left, and a
+    // press, take that card, wherever a held surface draws it.
+    let spans = card_spans(&session, column);
+    assert!(!spans.is_empty(), "{tag}: cards are left");
+    let (top, end) = if bottom {
+        *spans.last().expect("a card")
+    } else {
+        spans[0]
+    };
+    move_to(&session, column, (top + end) / 2);
+    // Past the card's whole time: the motion onto it holds it.
+    signals(
+        &mut client,
+        Duration::from_millis(3500),
+        &mut closed,
+        &mut invoked,
+    );
+    assert_eq!(
+        closed.len(),
+        1,
+        "{tag}: expired under the pointer: {closed:?}"
+    );
+    press(&session, "left");
+    signals(
+        &mut client,
+        Duration::from_millis(600),
+        &mut closed,
+        &mut invoked,
+    );
+    assert_eq!(
+        invoked.len(),
+        1,
+        "{tag}: the press reached a card: {closed:?}"
+    );
+
+    // And the pointer gone, the last one expires.
+    move_to(&session, 200, 500);
+    signals(
+        &mut client,
+        Duration::from_millis(5000),
+        &mut closed,
+        &mut invoked,
+    );
+    assert_eq!(closed.len(), 3, "{tag}: nothing stays paused: {closed:?}");
+    kill(server);
+}
+
+#[test]
+fn a_hovered_top_stack_stays_hovered_through_a_dismissal() {
+    for (tag, stack, card) in [
+        ("tl-near", "list", Card::Near),
+        ("tl-far", "list", Card::Far),
+        ("td-near", "deck", Card::Near),
+    ] {
+        a_dismissal_keeps_the_stack_hovered(tag, "top-right", stack, MOTION_LOOK, card);
+    }
+}
+
+#[test]
+fn a_hovered_bottom_stack_stays_hovered_through_a_dismissal() {
+    for (tag, stack, look, card) in [
+        ("bl-near", "list", MOTION_LOOK, Card::Near),
+        ("bl-far", "list", MOTION_LOOK, Card::Far),
+        ("bd-near", "deck", MOTION_LOOK, Card::Near),
+        // Without motion the held surface is painted by the same path.
+        ("bl-still", "list", "", Card::Far),
+    ] {
+        a_dismissal_keeps_the_stack_hovered(tag, "bottom-right", stack, look, card);
+    }
+}
+
+/// Subscribes `client` to the server's signals, waiting until the rule is
+/// installed.
+fn watch_signals(client: &mut Conn) {
+    let mut rule = Writer::new();
+    rule.str("type='signal',interface='org.freedesktop.Notifications'");
+    client
+        .call(
+            conn::BUS_NAME,
+            conn::BUS_PATH,
+            conn::BUS_INTERFACE,
+            "AddMatch",
+            "s",
+            &rule.take_body().unwrap(),
+            scoot_dbus::proto::flag::NO_REPLY_EXPECTED,
+            0,
+        )
+        .unwrap();
+    client
+        .call(
+            BUS_NAME,
+            OBJECT,
+            INTERFACE,
+            "GetServerInformation",
+            "",
+            &[],
+            0,
+            8901,
+        )
+        .unwrap();
+    let _ = until(client, |event| {
+        matches!(event, Event::Reply { token: 8901, .. })
+    });
 }

@@ -157,10 +157,10 @@ impl CompositorHandler for State {
                 root = parent;
             }
             // It may have mapped, unmapped or resized something under the
-            // pointer: checked once after the dispatch, not here. Only a
-            // surface with a role is ever drawn there.
-            if !cursor && get_role(&root).is_some() {
-                self.pointer_stale = true;
+            // pointer: asked once per tree after the dispatch, not here. Only
+            // a surface with a role is ever drawn there.
+            if !cursor && get_role(&root).is_some() && !self.pointer_committed.contains(&root) {
+                self.pointer_committed.push(root.clone());
             }
             if let Some(id) = self.id_of(&root) {
                 // Deferred, not skipped: the bbox recompute (`Window::on_commit`, linear in the

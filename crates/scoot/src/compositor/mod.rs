@@ -37,6 +37,7 @@ mod gesture;
 mod global_shortcuts;
 mod handlers;
 pub(crate) mod headless;
+mod hit_shape;
 mod idle;
 mod input;
 mod input_method;
@@ -793,6 +794,10 @@ fn headless_size(state: &State, name: &str, options: &CompositorOptions) -> (i32
 /// the rest of its events only when something else woke scoot. A full socket
 /// now starts a wait on that client; see `client_flush.rs`.
 fn post_dispatch(state: &mut State) {
+    // A commit explicit sync held back is applied by another source than the
+    // client's, after the display source's own pass: the bounding boxes the
+    // hit test reads are recomputed for it here (nothing pending otherwise).
+    state.flush_window_commits();
     // Before the flush, so an `enter` it sends goes out with this wakeup.
     state.flush_stale_pointer_focus();
     state.flush_clients();

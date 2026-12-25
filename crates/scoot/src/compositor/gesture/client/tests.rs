@@ -11,6 +11,7 @@ use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{Receiver, Sender};
 
+use scoot_core::Action;
 use wayland_client::protocol::{
     wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
 };
@@ -67,6 +68,8 @@ pub(in crate::compositor) struct Ack {
     pub(in crate::compositor) events: Vec<Ev>,
     /// `wl_pointer.frame` events since the last report.
     pub(in crate::compositor) frames: u32,
+    /// Cumulative `wl_pointer.motion` events.
+    pub(in crate::compositor) motions: u32,
     /// Cumulative idle-notify `idled` events.
     pub(in crate::compositor) idled: u32,
     /// Cumulative idle-notify `resumed` events.
@@ -87,6 +90,7 @@ struct TestClient {
     inside: bool,
     events: Vec<Ev>,
     frames: u32,
+    motions: u32,
     idle_notifier: Option<ext_idle_notifier_v1::ExtIdleNotifierV1>,
     idled: u32,
     resumed: u32,
@@ -178,6 +182,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for TestClient {
             wl_pointer::Event::Enter { .. } => client.inside = true,
             wl_pointer::Event::Leave { .. } => client.inside = false,
             wl_pointer::Event::Frame => client.frames += 1,
+            wl_pointer::Event::Motion { .. } => client.motions += 1,
             _ => {}
         }
     }
@@ -398,6 +403,7 @@ pub(in crate::compositor) fn run_client(
             inside: client.inside,
             events: std::mem::take(&mut client.events),
             frames: std::mem::take(&mut client.frames),
+            motions: client.motions,
             idled: client.idled,
             resumed: client.resumed,
         })
@@ -678,6 +684,47 @@ fn a_begin_over_an_open_gesture_closes_the_old_one_cancelled() {
             Ev::SwipeEnd(false),
         ]
     );
+}
+
+/// A window that came to a still pointer and then moved under it has not been
+/// told where the pointer now is: a gesture is about that place, so it goes
+/// first.
+#[test]
+fn a_gesture_begins_after_the_held_back_position() {
+    for gesture in [
+        |state: &mut crate::compositor::State| state.gesture_pinch_begin(2, 1000),
+        |state: &mut crate::compositor::State| state.gesture_hold_begin(2, 1000),
+        |state: &mut crate::compositor::State| state.gesture_swipe_begin(5, 1000),
+    ] {
+        let mut fixture: Fixture = Harness::headless(Appearance::default(), CANVAS);
+        init_client_gestures(&mut fixture.state, true);
+        let middle = f64::from(CANVAS / 2);
+        fixture.state.pointer_move(middle - 10.0, middle);
+        fixture.spawn(run_client);
+        fixture.run(Step::Map);
+        assert!(fixture.run(Step::Report).inside, "premise: entered, still");
+        // Floated and nudged, both under the still pointer.
+        fixture.state.act(Action::ToggleFloating);
+        fixture.settle();
+        let id = *fixture.state.windows.keys().next().expect("the window");
+        let at = fixture.state.world.arrange().placements[0].rect;
+        fixture.state.act(Action::MoveFloating {
+            id,
+            x: at.x - 5,
+            y: at.y,
+        });
+        fixture.settle();
+        let still = fixture.run(Step::Report);
+        assert!(still.inside, "premise: still on the window");
+        assert_eq!(still.motions, 0);
+
+        gesture(&mut fixture.state);
+        fixture.settle();
+
+        let ack = fixture.run(Step::Report);
+        assert_eq!(ack.motions, 1, "the position, ahead of the gesture");
+        assert_eq!(ack.events.len(), 1, "{:?}", ack.events);
+    }
 }
 
 #[test]
