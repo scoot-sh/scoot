@@ -590,7 +590,7 @@ pub fn Pen.fill(mut p: Pen, b: Bounds, across: f32, down: f32, mut out: Vec<u8>)
         out.push((std.f32.min(std.f32.abs(sum), 1.0) * 255.0 + 0.5).to_u8())
     }
     // A clock's digits take a lot of room, and are drawn once a minute.
-    if size > 65_536 { p.cells = [] }
+    if size > 8_192 { p.cells = [] }
 }
 
 /// Leaves in `cells` how the coverage changes from each pixel to the next.
