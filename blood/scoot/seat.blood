@@ -124,12 +124,13 @@ priv fn focus_keyboard(mut w: World, next: Spot) {
     w.enter_inputs()
 }
 
-/// Who should have the keyboard: a layer surface that insists, an open menu,
-/// a layer surface that was clicked, or the window in focus.
+/// Who should have the keyboard: an open menu, a layer surface that insists,
+/// one that was clicked, or the window in focus. A menu that such a layer
+/// surface goes before is closed by now; see `World.yield_menus`.
 priv fn keyboard_owner(w: World) -> Spot {
     if w.guard.is_shut() { return w.pane_owner() }
-    if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     if w.menu() is .Some(i) && w.popups[i].phase is .Shown { return Spot { client: w.popups[i].client, surface: w.popups[i].surface } }
+    if w.exclusive_layer() is .Some(i) { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
     if w.seat.clicked != 0 && w.layer_at(w.seat.clicked) is .Some(i) {
         let hidden = w.layers[i].now.level == 2 && w.is_filled(w.layers[i].output)
         if w.layers[i].phase is .Shown && !hidden { return Spot { client: w.layers[i].client, surface: w.layers[i].surface } }
@@ -289,8 +290,8 @@ pub fn World.button(mut w: World, time: u32, button: u32, down: bool) {
     if w.seat.buttons.contains(button) == down { return }
     let first = down && w.seat.buttons.is_empty()
     if down {
-        if first { click(mut w); w.seat.press_client = NONE }
         w.press_beside_panel()
+        if first { click(mut w); w.seat.press_client = NONE }
         w.seat.buttons.push(button)
     } else { w.seat.buttons.retain { b => b != button } }
     if w.seat.haul is .Some(h) { if down || button == h.button { w.end_haul() }; return }

@@ -311,7 +311,7 @@ pub fn World.popup_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.xdg_p
             // over another client's menu.
             let others = w.menu() is .Some(k) && w.popups[k].client != c
             let again = w.menu() is .Some(k) && w.popups[k].client == c
-            if others || !again && !w.had_input(c, serial) || w.exclusive_layer() is .Some(_) { dismiss(mut w, i); return }
+            if others || !again && !w.had_input(c, serial) || w.is_outranked(i) { dismiss(mut w, i); return }
             w.popups[i].grabs = true
             w.moved = true
         }

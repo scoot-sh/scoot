@@ -215,7 +215,10 @@ pub fn World.input_method_request(mut w: World, c: u32, id: u32, r: scoot.zwp_in
             let (to, fd, size) = (w.to(c, keyboard), w.keymap, w.keymap_size)
             scoot.zwp_input_method_keyboard_grab_v2.send_repeat_info(mut w.clients[c].out, to, 25, 200)
             scoot.zwp_input_method_keyboard_grab_v2.send_keymap(mut w.clients[c].out, to, scoot.wl_keyboard.KEYMAP_FORMAT_XKB_V1, fd, size)
-            if own { w.ime.grab = keyboard }
+            if own {
+                w.ime.grab = keyboard
+                w.yield_menus()
+            }
             grab_mods(mut w, c, keyboard)
         }
         .CommitString { text } => if own && w.has_reader() {

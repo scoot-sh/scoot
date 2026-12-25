@@ -1,10 +1,24 @@
-/// Which panels go when the user presses elsewhere.
+/// Who has the keyboard before an open menu, and which panels go when the
+/// user presses elsewhere.
 namespace scoot.world
 
 /// Panels that are open for a moment, by namespace: scootlaunch's and
 /// scootnotify's list. Nothing in the protocol tells one from a locker or a
 /// password prompt, which no stray press may close.
 priv fn is_fleeting(namespace_: [u8]) -> bool { namespace_.eq(b"scootlaunch") || namespace_.eq(b"scootnotify-center") }
+
+/// Whether menu `i` cannot have the keyboard: the session is locked, an input
+/// method has it, or a layer surface that always wants it and that the menu
+/// does not hang off.
+fn World.is_outranked(w: World, i: u64) -> bool {
+    if w.guard.is_shut() || w.ime.grab != 0 { return true }
+    let .Some(k) = w.exclusive_layer() else { return false }
+    let .Some(base) = base_of(w, i) else { return true }
+    base.spot != Spot { client: w.layers[k].client, surface: w.layers[k].surface }
+}
+
+/// A menu that lost the keyboard could not be closed with Escape, so it goes.
+fn World.yield_menus(mut w: World) { if w.menu() is .Some(i) && w.is_outranked(i) { w.dismiss_menus() } }
 
 /// A button goes down: the panel with the keyboard is asked to close, unless
 /// the press is on it or on a menu of its own. It stays until its client

@@ -1,4 +1,4 @@
-/// What a press elsewhere closes.
+/// Who goes before an open menu, and what a press elsewhere closes.
 namespace scoot.world
 
 priv fn Stage.press_at(mut e: Stage, x: f64, y: f64) -> str {
@@ -6,6 +6,28 @@ priv fn Stage.press_at(mut e: Stage, x: f64, y: f64) -> str {
     e.w.button(2, 0x110, true)
     e.w.button(3, 0x110, false)
     e.go()
+}
+
+/// A menu of the layer surface `l`'s that asks for the input: its surface and
+/// itself.
+priv fn Stage.menu_on(mut e: Stage, l: u32) -> (u32, u32) {
+    let (s, q) = (e.surface(), e.g.fresh())
+    scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
+    scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 40, 30)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 200, 150, 1, 1)
+    e.g.say(mut e.w)
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    let menu = e.g.fresh()
+    scoot.ask.xdg_surface_get_popup(mut e.g.out, x, menu, 0, q)
+    scoot.ask.zwlr_layer_surface_v1_get_popup(mut e.g.out, l, menu)
+    scoot.ask.xdg_popup_grab(mut e.g.out, menu, SEAT, e.w.clients[0].recent[0])
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    e.g.say(mut e.w)
+    e.w.settle()
+    if last_asked(e.w, e.g, s) != 0 { e.g.show(mut e.w, s, x, SMALL) }
+    (s, menu)
 }
 
 test "a press beside the launcher asks it to close, one on it does not" {
@@ -34,4 +56,53 @@ test "a press closes no other panel, and none that waits to be clicked" {
         let (_, l) = e.panel(3, 30, 0, keyboard, std.bytes.of_str(name))
         assert e.press_at(20.0, 20.0) == "" && e.press_at(200.0, 200.0) == "" && e.g.times(l, 1) == 0
     }
+}
+
+test "a menu goes when a panel takes the keyboard, and none opens under it" {
+    let e = up()
+    assert e.press_at(20.0, 20.0) == ""
+    let (_, _, menu) = e.menu(e.w.clients[0].recent[1])
+    assert e.go() == "" && e.w.menu() is .Some(_)
+    let (s, _) = e.bar(3, 30, 0, 1)
+    assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.menu() is .None && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    let (_, _, late) = e.menu(e.w.clients[0].recent[0])
+    assert e.go() == "" && e.g.times(late, 1) == 1 && e.w.menu() is .None
+    // A panel that waits to be clicked leaves it alone.
+    let f = up()
+    assert f.press_at(20.0, 20.0) == ""
+    let (_, _, menu) = f.menu(f.w.clients[0].recent[1])
+    let _ = f.bar(3, 30, 0, 2)
+    assert f.go() == "" && f.g.times(menu, 1) == 0 && f.w.menu() is .Some(_)
+}
+
+test "a panel's own menu has the keyboard before it, and the panel after" {
+    let e = up()
+    let (panel, l) = e.panel(3, 30, 0, 1, b"scootlaunch")
+    assert e.go() == ""
+    let (s, menu) = e.menu_on(l)
+    assert e.go() == "" && e.g.times(menu, 1) == 0 && e.w.seat.keyboard.surface == slot_of(e.w, e.g, s)
+    // A press on the menu is no press beside the panel.
+    assert e.press_at(200.0, 150.0) == "" && e.w.seat.pointer.surface == slot_of(e.w, e.g, s) && e.g.times(l, 1) == 0 && e.g.times(menu, 1) == 0
+    scoot.ask.xdg_popup_destroy(mut e.g.out, menu)
+    assert e.go() == "" && e.w.seat.keyboard.surface == slot_of(e.w, e.g, panel)
+}
+
+test "an input method that takes the keys closes a menu, and none opens" {
+    let e = up()
+    let m = greet(mut e.w, 60)
+    let (method, grab) = (m.fresh(), m.fresh() + 1)
+    scoot.ask.zwp_input_method_manager_v2_get_input_method(mut m.out, TYPIST, SEAT, method)
+    m.say(mut e.w)
+    assert e.press_at(20.0, 20.0) == ""
+    let (_, _, menu) = e.menu(e.w.clients[0].recent[1])
+    assert e.go() == "" && e.w.menu() is .Some(_)
+    scoot.ask.zwp_input_method_v2_grab_keyboard(mut m.out, method, grab)
+    m.say(mut e.w)
+    assert e.go() == "" && e.g.times(menu, 1) == 1 && e.w.menu() is .None && e.w.seat.keyboard.surface == e.slot()
+    let (_, _, late) = e.menu(e.w.clients[0].recent[0])
+    assert e.go() == "" && e.g.times(late, 1) == 1
+    scoot.ask.zwp_input_method_keyboard_grab_v2_release(mut m.out, grab)
+    m.say(mut e.w)
+    let (_, _, again) = e.menu(e.w.clients[0].recent[0])
+    assert e.go() == "" && e.g.times(again, 1) == 0 && e.w.menu() is .Some(_)
 }
