@@ -93,19 +93,20 @@ fn Act.name(a: Act) -> str {
 
 impl verify.Named<Act> for Compositor { fn action_name(_m: Compositor, a: Act) -> str { a.name() } }
 
-fn assert_always(move m: Compositor) needs { std.r#test.Asserts } {
-    let found = verify.spec<Compositor, World, Act>(move m).try_explore(name: "screen", max_states: .Some(400000))
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+/// What walking through every state found.
+fn walked(move m: Compositor) -> str {
+    let found = prove.walk<Compositor, World, Act>(m)
+    if found is .Violated { witness, .. } && witness is .Trace { steps, .. } {
         let path: str = ""
         for a in steps { path = "${path} ${a.name()}" }
-        std.r#test.fail_msg(path)
+        return path
     }
-    found.verdict.assert_proved()
+    prove.counted(found)
 }
 
-test "whatever the order, an output comes to show what is wished for" { assert_always(Compositor { stretch: true }) }
+test "whatever the order, an output comes to show what is wished for" { assert walked(Compositor { stretch: true }) == "8612 states" }
 
-test "so it does where a color cannot be stretched" { assert_always(Compositor { stretch: false }) }
+test "so it does where a color cannot be stretched" { assert walked(Compositor { stretch: false }) == "9492 states" }
 
 test "a compositor that closes a surface twice is let be" {
     let s = Screen {}

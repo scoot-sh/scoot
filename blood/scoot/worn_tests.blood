@@ -106,11 +106,11 @@ test "a color of the user's that is none gives way to the look's" {
 
 test "no text of a layer ends the session" {
     let seed = b"[appearance]\nfocus_ring_width = 4\nbackground_color = \"#010203\"\n[wallpaper]\nimage = \"/a\"\n[wallpaper.output.a]\ncolor = \"#010203\"\n[wallpaper.variant.b]\nimage = \"/a\"\n"
-    verify.property(seed: 91, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 91, trials: 3000) { mut t =>
         let text: Vec<u8> = []
         text.push_bytes(seed)
         for _ in 0..t.pick(6) + 1 { let at = t.pick(text.len()); text[at] = (t.pick(256)).to_u8() }
         let s = sheet(text) catch { scoot.options.Refused { why } => return !why.is_empty() }
         s.appearance.len() < 20
-    }
+    }) == ""
 }

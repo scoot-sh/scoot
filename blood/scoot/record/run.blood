@@ -134,22 +134,32 @@ priv fn Film.roll(mut f: Film) needs { scootkit.sys.Sys, std.os.Libc } fails { R
 /// compositor need not wait for us.
 priv fn Film.take(mut f: Film, shot: Shot) needs { scootkit.sys.Sys, std.os.Libc } fails { Refused, scootkit.wire.Lost } {
     let .Ready { stamp } = shot else { f.camera.shoot(f.lent, f.shape); return }
-    let full = f.lent
+    let (full, news) = (f.lent, f.camera.news)
     f.lent = 1 - f.lent
     f.camera.shoot(f.lent, f.shape)
     f.camera.wire.flush()?
     f.reel.owe(f.slots.arrive(drawn(stamp, std.perf.now_ns())))
     f.pour()
-    let (at, size) = (full * f.shape.bytes(), f.shape.bytes())
-    let done: u64 = 0
-    while done < size {
-        let n = std.num.min(CHUNK, size - done)
+    let line = f.shape.width.to_u64() * 4
+    // Whole rows: one read of many costs less than one for each piece of them.
+    for k in 0..news.n {
+        let r = news.rects[k].both(scoot.world.Rect.sized(0, 0, f.shape.width.to_i64(), f.shape.height.to_i64()))
+        if r.is_empty() { continue }
+        f.develop(full * f.shape.bytes(), r.y0.to_u64() * line, r.y1.to_u64() * line)?
+    }
+    f.reel.renew()
+}
+
+/// Reads the bytes from `from` to `end` of the buffer at `at` into the picture.
+priv fn Film.develop(mut f: Film, at: u64, from: u64, end: u64) needs { std.os.Libc } fails { Refused } {
+    let done = from
+    while done < end {
+        let n = std.num.min(CHUNK, end - done)
         let got = std.os.Libc.pread(f.memory, mut f.chunk.slice_mut(0, n), (at + done).to_i64()) catch { std.os.Errno { code } => fail Refused { why: "could not read a captured frame: ${std.os.Errno.message(std.os.Errno { code })}" } }
         if got != n.to_i64() { fail Refused { why: "could not read a captured frame: failed to fill whole buffer" } }
         f.reel.picture.put(done / 4, f.chunk.view_range(0, n))
         done += n
     }
-    f.reel.renew()
 }
 
 /// Writes all that is owed.

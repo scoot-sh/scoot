@@ -26,7 +26,7 @@ priv fn cut(p: Picture, part: scootui.draw.geom.Rect) -> Picture {
 
 test "what is held for a surface paints as the whole picture would, and so does more of it" {
     let g = Glass.new()
-    verify.property(seed: 34, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 34, trials: 300) { mut t =>
         let (w, h) = (1 + t.pick(200).to_i64(), 1 + t.pick(120).to_i64())
         let pixels: Vec<u8> = []
         let seed = t.pick(251)
@@ -53,7 +53,7 @@ test "what is held for a surface paints as the whole picture would, and so does 
         g.lay(mut two, r, fill, 90, part, at, (0, 0))
         assert one.pixels.eq(two.pixels)
         true
-    }
+    }) == ""
 }
 
 test "of a large picture little is held" {
@@ -83,7 +83,7 @@ priv fn one(p: Picture, at: Place, x: i64, y: i64, channel: i64, color: u8, tint
 
 test "every pixel is as worked out by itself, and any part as in the whole" {
     let g = Glass.new()
-    verify.property(seed: 21, trials: 250) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 250) { mut t =>
         let p = any_picture(mut t, t.pick(3))
         let at = Place { x: t.pick(500).to_f32() - 60.0, y: t.pick(400).to_f32() - 60.0, scale: [1.0f32, 1.25, 1.5, 2.0][t.pick(4)] }
         let (w, h) = (1 + t.pick(70).to_i64(), 1 + t.pick(50).to_i64())
@@ -115,7 +115,7 @@ test "every pixel is as worked out by itself, and any part as in the whole" {
             assert part.pixels[a..a + n].eq(whole.pixels[b..b + n])
         }
         true
-    }
+    }) == ""
 }
 
 test "white over white is white, however much of each there is" {

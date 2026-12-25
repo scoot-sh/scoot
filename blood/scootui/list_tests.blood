@@ -2,7 +2,7 @@ namespace scootui.list
 
 test "the chosen row is in sight and the window is full, whatever is pressed" {
     let keys: [(u32, bool); 10] = [(scootkit.keysyms.UP, false), (scootkit.keysyms.DOWN, false), (scootkit.keysyms.HOME, false), (scootkit.keysyms.END, false), (scootkit.keysyms.PAGE_UP, false), (scootkit.keysyms.PAGE_DOWN, false), ('n', true), ('p', true), (scootkit.keysyms.LEFT, false), ('n', false)]
-    verify.property(seed: 9, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 4000) { mut t =>
         let l = List {}
         for _ in 0..30 {
             if t.pick(6) == 0 {
@@ -21,7 +21,7 @@ test "the chosen row is in sight and the window is full, whatever is pressed" {
             if l.end() - l.first != std.num.min(l.rows, l.count) { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "Tab goes round" {

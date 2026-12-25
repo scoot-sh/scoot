@@ -39,7 +39,7 @@ priv fn askew(p: Panel) -> str {
 
 test "whatever the history holds, its rows are in order and all can be reached" {
     provide { Zone.Utc } {
-        verify.property(seed: 21, trials: 2500) { mut t =>
+        assert prove.flaw(verify.check(seed: 21, trials: 2500) { mut t =>
             let past: Vec<Entry> = []
             for i in 0..t.pick(9) {
                 let actions: Vec<Action> = []
@@ -68,7 +68,7 @@ test "whatever the history holds, its rows are in order and all can be reached" 
             } }
             if why != "" { std.r#test.fail_msg(why) }
             why == ""
-        }
+        }) == ""
     }
 }
 
@@ -96,7 +96,7 @@ test "groups keep their places while they are looked at, new ones come first" {
 /// Steps on the keyboard among lines of random lengths.
 test "the keyboard reaches everything and never leaves the lines" {
     let steps: [Step; 10] = [.Down, .Up, .Left, .Right, .Next, .Back, .First, .Last, .PageDown, .PageUp]
-    verify.property(seed: 3, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 3000) { mut t =>
         let lines: Vec<Vec<Target>> = []
         let all: Vec<Target> = []
         for i in 0..t.pick(9) {
@@ -130,7 +130,7 @@ test "the keyboard reaches everything and never leaves the lines" {
         n.keep(lines)
         if n.at is .Some(at) { if !lines.any({ l => l.any({ x => x == at }) }) { return false } } else if was && lines.len() > 0 && !lines.any({ l => l.len() == 0 }) { return false }
         true
-    }
+    }) == ""
 }
 
 test "pages, ends and sides" {
@@ -151,7 +151,7 @@ priv enum Deed { Press(Step), Click { x: i64, y: i64, left: bool }, Point { x: i
 
 test "whatever is done to an open center, what it aims at is there" {
     provide { Zone.Utc } {
-        verify.property(seed: 17, trials: 1500) { mut t =>
+        assert prove.flaw(verify.check(seed: 17, trials: 1500) { mut t =>
             let past = [entry_of(1, "a"), entry_of(2, "b"), entry_of(3, "a")].to_vec()
             let (d, next) = (Drawer.new(), 4u64)
             let f = Fit { most: 180 + t.pick(300).to_i64() }
@@ -198,7 +198,7 @@ test "whatever is done to an open center, what it aims at is there" {
                 if seat is .Some(s) { if d.hover is .Some(h) { if !d.panel.holds(s, h) { return false } } }
             }
             true
-        }
+        }) == ""
     }
 }
 
@@ -229,7 +229,7 @@ test "a slow finger scrolls as far as a wheel" {
 
 test "rows glide from where they were drawn, however often the history changes" {
     provide { Zone.Utc } {
-        verify.property(seed: 29, trials: 800) { mut t =>
+        assert prove.flaw(verify.check(seed: 29, trials: 800) { mut t =>
             let look = Look { curve: if t.pick(2) == 0 { .EaseOut } else { .Spring }, motion_ms: 200 }
             let g = Glide.new(look)
             let past = [entry_of(1, "a"), entry_of(2, "b"), entry_of(3, "a"), entry_of(4, "c")].to_vec()
@@ -264,7 +264,7 @@ test "rows glide from where they were drawn, however often the history changes" 
                 old = new
             }
             !g.settle(now + 400_000_000) && g.ghosts.len() == 0
-        }
+        }) == ""
     }
 }
 

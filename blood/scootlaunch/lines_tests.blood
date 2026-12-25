@@ -28,7 +28,7 @@ test "a long line is cut between characters" {
 
 test "tabs go to the next stop, and marks stay on their letters" {
     let parts = ["\t", "a", "b", "\u{e9}", "\u{20ac}", " "]
-    verify.property(seed: 7, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 7, trials: 5000) { mut t =>
         let (line, ends) = ("", [0u64].to_vec())
         for _ in 0..t.pick(24) { line.push(parts[t.pick(6)]); ends.push(line.len()) }
         // Runs of whole characters, one after another.
@@ -51,7 +51,7 @@ test "tabs go to the next stop, and marks stay on their letters" {
             if marks[k].0 != head.len() || marks[k].1 != whole.len() { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "tabs make no line longer than is shown" {

@@ -204,19 +204,11 @@ impl verify.Model<World, Do> for Small {
 impl verify.Named<Do> for Small { fn action_name(_m: Small, a: Do) -> str { "${a}" } }
 
 test "in every order of five things that happen, no notification is lost, closed twice or closed for the wrong reason" {
-    let found = verify.spec<Small, World, Do>(Small { depth: 5 }).try_explore(name: "desk")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path = ""
-        for s in steps { path.push("\n${s}") }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 110153
+    assert prove.walked(prove.walk<Small, World, Do>(Small { depth: 5 })) == "110153 states"
 }
 
 test "nor in long random orders, with more notifications and a sender in a hurry" {
-    verify.property(seed: 21, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 3000) { mut t =>
         let w = small()
         w.desk.limits.live = 1 + t.pick(5)
         w.desk.limits.history = t.pick(6)
@@ -230,5 +222,5 @@ test "nor in long random orders, with more notifications and a sender in a hurry
             if w.broke != "" { break }
         }
         w.broke == ""
-    }
+    }) == ""
 }

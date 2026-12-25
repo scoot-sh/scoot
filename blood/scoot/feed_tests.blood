@@ -238,33 +238,19 @@ impl verify.Named<Act> for Cable {
     fn action_name(_m: Cable, a: Act) -> str { "${a}" }
 }
 
-priv fn explore(m: Cable) -> (verify.Proof<Act>, u64) {
-    let found = verify.spec<Cable, Room, Act>(m).try_explore(name: "feed", max_states: .Some(800_000))
-    (found.verdict, found.space.states_len())
-}
-
-/// How many states there are, once all is proved.
-priv fn proved(m: Cable) -> u64 needs { std.test.Asserts } {
-    let (proof, states) = explore(m)
-    if proof is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    proof.assert_proved()
-    states
-}
+/// What walking through every state found.
+priv fn walked(m: Cable) -> str { prove.walked(prove.walk<Cable, Room, Act>(m)) }
 
 // Fewer states would mean that a test lost some of its orders.
-test "whatever happens between drawing and showing, the screen has the frame and clients their buffers" { assert proved(Cable {}) == 351278 }
+test "whatever happens between drawing and showing, the screen has the frame and clients their buffers" { assert walked(Cable {}) == "351278 states" }
 
-test "the same with a pointer that is drawn in, over the window" { assert proved(Cable { rides: false }) == 286696 }
+test "the same with a pointer that is drawn in, over the window" { assert walked(Cable { rides: false }) == "286696 states" }
 
-test "the same with one drawn in beside it" { assert proved(Cable { rides: false, over: 1 }) == 266647 }
+test "the same with one drawn in beside it" { assert walked(Cable { rides: false, over: 1 }) == "266647 states" }
 
-test "the same with a window that fills the screen at times" { assert proved(Cable { fills: true, over: 2 }) == 70214 }
+test "the same with a window that fills the screen at times" { assert walked(Cable { fills: true, over: 2 }) == "70214 states" }
 
-test "each slip is found" { for slip in [Slip.Lag, Slip.Early, Slip.Under, Slip.Loan] { assert explore(Cable { rides: false, slip }).0 is .Violated { .. } } }
+test "each slip is found" { for slip in [Slip.Lag, Slip.Early, Slip.Under, Slip.Loan] { assert prove.walk<Cable, Room, Act>(Cable { rides: false, slip }) is .Violated { .. } } }
 
 priv fn window(x: i64, w: i64) -> scoot.world.Piece {
     let (seen, from) = (scoot.world.Rect.sized(x, 0, w, 50), scoot.world.Rect.sized(0, 0, w, 50))

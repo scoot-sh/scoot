@@ -64,14 +64,7 @@ impl verify.Named<Act> for Desk {
 }
 
 test "the keys in every order: one reader at the most, and it goes when it is told" {
-    let found = verify.spec<Desk, Now, Act>(Desk {}).try_explore(name: "reader")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    assert found.space.states_len() > 200
+    assert prove.walked(prove.walk<Desk, Now, Act>(Desk {})) == "380 states"
 }
 
 test "one that just went is not taken for another's" {

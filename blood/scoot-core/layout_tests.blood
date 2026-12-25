@@ -54,7 +54,7 @@ priv fn split_slowly(total: i32, asked: Vec<i32>) -> Vec<i32> {
 }
 
 test "the split is the one repeated sharing arrives at" {
-    verify.property(seed: 11, trials: 20000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 20000) { mut t =>
         let odd = [std.i32.MIN, std.i32.MAX, -1, 0, 1, 2]
         let k = t.pick(12)
         let total = if k < 6 { odd[k] } else { t.int_span(0, 3000).to_i32() }
@@ -64,7 +64,7 @@ test "the split is the one repeated sharing arrives at" {
             mins.push(if j < 6 { odd[j] } else { t.int_span(0, 900).to_i32() })
         }
         split(total, mins) == split_slowly(total, mins)
-    }
+    }) == ""
 }
 
 test "scrolling moves the least needed, and never past the strip" {

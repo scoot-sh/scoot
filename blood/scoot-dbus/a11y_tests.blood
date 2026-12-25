@@ -148,7 +148,7 @@ priv fn show(mut t: Tree, name: str, dots: u64, focus: u16, open: bool, chosen: 
 // with other hands: Shift, dead keys and how long each key is held differ. If a
 // bus can tell the worlds apart, so could a listener on it.
 test "nothing on the bus depends on a password but its length" {
-    verify.property(seed: 21, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 600) { mut t =>
         let pair: Vec<World> = [World.new(), World.new()]
         for w in mut pair { w.answer_list(0, [":1.3"]) }
         let (name, dots, focus, open): (str, u64, u16, bool) = ("", 0, SECRET, false)
@@ -211,7 +211,7 @@ test "nothing on the bus depends on a password but its length" {
             if pair[0].s.next != pair[1].s.next || pair[0].s.next.nodes[3].text.plain.len() > 0 { return false }
         }
         true
-    }
+    }) == ""
 }
 
 /// What a reader knows of the table by what it was told.
@@ -306,7 +306,7 @@ priv fn Reader_.knows(r: Reader_, old: Tree, t: Tree) -> bool {
 }
 
 test "a reader that only listens knows the screen as it is" {
-    verify.property(seed: 8, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 1500) { mut t =>
         let w = World.new()
         w.answer_list(0, [":1.3"])
         let r: Option<Reader_> = .None
@@ -335,7 +335,7 @@ test "a reader that only listens knows the screen as it is" {
             }
         }
         true
-    }
+    }) == ""
 }
 
 /// What is asked of a node: its states, its name, its text or where the caret is.
@@ -377,7 +377,7 @@ priv fn Reader_.agrees(r: Reader_, id: u16, what: u64, d: [u8]) -> bool {
 // they were sent never hears of two times at once, and one that no signal reaches
 // hears what is on the screen.
 test "an answer is never another than what was said before it" {
-    verify.property(seed: 31, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 1500) { mut t =>
         let w = World.new()
         w.answer_list(0, [])
         let (name, dots, focus, open, here): (str, u64, u16, bool, bool) = ("", 0, NAME, false, false)
@@ -429,7 +429,7 @@ test "an answer is never another than what was said before it" {
             if !here && w.s.said != w.s.next { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "every edit of short texts makes the one into the other" {

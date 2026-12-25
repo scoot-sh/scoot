@@ -71,13 +71,13 @@ test "a file too large or no text is refused before it is read" {
 }
 
 test "no bytes make the reader fall over" {
-    verify.property(seed: 5, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
         let bits = ["[[rule]]\n", "[center]\n", "max_live", "width_px", " = ", "1", "-1", "99999999999", "\"", "x", "\n", "[", "]", "exec", "'a'", "{", "}", "true", ".", "1.5", "output", "card", ","]
         let text = ""
         for _ in 0..t.pick(24) { text.push(bits[t.pick(bits.len())]) }
         let said = why(text)
         said == "fine" || said.starts_with("config refused: ")
-    }
+    }) == ""
 }
 
 test "rules say together what applies" {

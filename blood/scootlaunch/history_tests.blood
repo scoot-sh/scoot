@@ -37,10 +37,10 @@ test "the file is whole lines within its bound, the latest kept" {
 
 test "what is written reads back, and any bytes are read without harm" {
     let bits = ["a", "\t", "\n", "1", "77", "é", " "]
-    verify.property(seed: 3, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 20_000) { mut t =>
         let raw: Vec<u8> = []
         for _ in 0..t.pick(30) { raw.push_str(bits[t.pick(bits.len())]) }
         let h = read(raw)
         lines(read(h.bytes())) == lines(h)
-    }
+    }) == ""
 }

@@ -46,7 +46,7 @@ the seat. The Rust name cannot be installed beside it. Nothing is left after rem
 | Fedora 43 | 2.42 | 78 of 78 | not run |
 | Arch | 2.44 | no such image | 77 of 77 |
 
-All on 928f0c9a9 with the dead keys' table added. One run of Debian 12 for x86-64 ended after 60 s with an error of podman that was not kept; two more passed. The pictures of the desktop, the launcher and the lock were looked at for all six.
+All on 928f0c9a9 with the dead keys' table added; the code after it was only built. One run of Debian 12 for x86-64 ended after 60 s with an error of podman that was not kept; two more passed. The pictures of the desktop, the launcher and the lock were looked at for all six.
 
 **The tests as x86-64 programs**, compiled by the x86-64 Blood compiler, all of it under qemu-user in Debian 13
 (`bench/distro-tests.sh`): 1771 of 1789 pass. The 18 others say nothing about our programs:
@@ -95,16 +95,17 @@ On x86-64 it was not measured: there the default is `x86-64-v3` (AVX2), so it ma
 and in one of 25, Rust's in two rounds of 40 (9.2 and 10.3 ms against 9.6 and 10.7).
 
 **Size and the compiler's level.** With Blood's usual `--opt=3` three programs were larger than Rust's. `nix/blood-apps.nix`
-now has a level for each program; two of the three are smaller for it. Sizes in kB, arm64:
+now has a level for each program; two of the three are smaller for it, and so is the launcher. Sizes in kB, arm64:
 
 | | `3` | `2` | `s` | Rust | Taken |
 |---|---|---|---|---|---|
 | `scootbg` | 2111 | 1964, now 1972 | 1748 | 2102 | `2`: `s` reads PNGs slower |
 | `scootgreet` | 2522 | 2357 | 2088, now 2106 | 2119 | `s`: a key 176 us against 177, start 10.1 ms against 10.2 |
+| `scootlaunch` | 3231 | 3030 | 2689 | 3347 | `2`: as fast as `3`, and less memory in the end; linked with lld |
 | `scootlock` | 1963, now 1958 | 1831 | 1640 | 1725 | `3`, **still larger than Rust's** |
 
-The other six were smaller already (kB, Blood and Rust): `scoot` 5094 and 11440, `scootbar` 2517 and 3544, `scootlaunch`
-3230 and 3347, `scootnotify` 2060 and 2364, `scoot-look` 1232 and 1316, the portal 332 and 791; `scootlock-check` 169,
+The other five were smaller already (kB, Blood and Rust): `scoot` 5094 and 11440, `scootbar` 2517 and 3544,
+`scootnotify` 2060 and 2364, `scoot-look` 1232 and 1316, the portal 332 and 791; `scootlock-check` 169,
 which Rust has inside the lock. Rust's are the release builds of eb2856898.
 
 For the lock no level wins everywhere (medians of 8, CPU): start 12.6, 13.3 and 14.7 ms for `3`, `2` and `s`, Rust 14.5; a key

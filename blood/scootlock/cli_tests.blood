@@ -33,7 +33,7 @@ test "the command line reads as the Rust locker's does" {
 
 test "whatever is typed, a lock starts only from a whole command line" {
     let words = ["--font", "--font=a", "--ready-fd", "--ready-fd=3", "--output", "--output=x", "3", "a", "", "=", "--", "-h", "é\n"]
-    verify.property(seed: 5, trials: 5000) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 5000) { mut t =>
         let args: Vec<str> = []
         for _ in 0..t.pick(6) { args.push(if t.pick(5) == 0 { std.text.from_utf8_lossy(t.bytes(6)) } else { words[t.pick(words.len())].clone() }) }
         match parse(args) {
@@ -41,5 +41,5 @@ test "whatever is typed, a lock starts only from a whole command line" {
             .Wrong(why) => why != ""
             _ => true
         }
-    }
+    }) == ""
 }

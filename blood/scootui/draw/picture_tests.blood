@@ -25,7 +25,7 @@ test "a picture's own size shows it as it is" {
 
 // Rows are made four pixels at a time from rows kept; `at` makes one alone.
 test "rows in any order are the pixels made one by one, under any weight" {
-    verify.property(seed: 11, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 300) { mut t =>
         let p = picture(t.uint_span(1, 24).to_i64(), t.uint_span(1, 24).to_i64())
         let (width, height) = (t.uint_span(1, 50).to_i64(), t.uint_span(1, 50).to_i64())
         let x = t.pick(width.to_u64()).to_i64()
@@ -46,5 +46,5 @@ test "rows in any order are the pixels made one by one, under any weight" {
             }
         }
         good
-    }
+    }) == ""
 }

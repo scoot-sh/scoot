@@ -11,7 +11,7 @@ priv fn drawn(b: Bitmap, s: Style, o: Size) -> Vec<u8> {
 }
 
 test "a picture of one color stays that color, however it is drawn" {
-    verify.property(seed: 11, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 400) { mut t =>
         let (c, s) = (any_color(mut t), any_style(mut t))
         s.fill = c
         let (from, to) = (Size { w: t.uint_span(1, 40).to_u32(), h: t.uint_span(1, 40).to_u32() }, Size { w: t.uint_span(1, 60).to_u32(), h: t.uint_span(1, 60).to_u32() })
@@ -20,7 +20,7 @@ test "a picture of one color stays that color, however it is drawn" {
         let same = true
         for i in 0..out.len() { same = same && out[i] == p[i % 4] }
         same
-    }
+    }) == ""
 }
 
 test "a picture that fits is copied, blue first" {
@@ -83,7 +83,7 @@ test "a tile repeats from the corner, and the middle is the middle" {
 }
 
 test "a placed picture shows only what there is, where there is room" {
-    verify.property(seed: 12, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 12, trials: 3000) { mut t =>
         let p = Size { w: t.uint_span(1, 5000).to_u32(), h: t.uint_span(1, 5000).to_u32() }
         let o = Size { w: t.uint_span(1, 5000).to_u32(), h: t.uint_span(1, 5000).to_u32() }
         let mode = any_style(mut t).mode
@@ -96,7 +96,7 @@ test "a placed picture shows only what there is, where there is room" {
             _ => g.size.w == g.crop.w && g.size.h == g.crop.h
         }
         real && fits && whole
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)
@@ -117,7 +117,7 @@ test "no damage to a picture's file breaks the reading of it" {
     let gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\xff!\xf9\x04\x00\x05\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
     assert (try read_bitmap(png, BLACK)) is .Ok(_)
     assert (try read_bitmap(gif, BLACK)) is .Ok(_)
-    verify.property(seed: 13, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 13, trials: 3000) { mut t =>
         let bytes = if t.pick(2) == 0 { damaged(mut t, png) } else { damaged(mut t, gif) }
         let _ = try check_frames(bytes)
         let got = try read_bitmap(bytes, BLACK)
@@ -125,5 +125,5 @@ test "no damage to a picture's file breaks the reading of it" {
             .Ok(b) => b.px.len() == b.size.w.to_u64() * b.size.h.to_u64() * 4
             .Err(e) => e.why.says() != ""
         }
-    }
+    }) == ""
 }

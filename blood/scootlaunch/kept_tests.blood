@@ -20,7 +20,7 @@ priv fn whole(e: scootlaunch.entry.Entry) -> str {
 }
 
 test "an entry that was kept is the same, and only for its file and mark" {
-    verify.property(seed: 3, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 300) { mut t =>
         let first = scootlaunch.kept.Kept.of([], "x")
         let all: Vec<(scootlaunch.kept.Mark, scootlaunch.entry.Entry)> = []
         for i in 0..1 + t.pick(5) {
@@ -63,7 +63,7 @@ test "an entry that was kept is the same, and only for its file and mark" {
         assert broken.find(all[0].1.path, all[0].0, "i") is .None
         assert other.find(all[0].1.path, all[0].0, "i") is .None
         true
-    }
+    }) == ""
 }
 
 priv fn there(path: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.stat(path)?; true } catch { std.sys.IoError { .. } => false } }

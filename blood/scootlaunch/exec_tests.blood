@@ -26,12 +26,12 @@ test "a terminal comes first and is not the program" {
 
 test "any line gives a command or a reason, and what it brings is not read again" {
     let bits = ["a", " ", "%", "%f", "%c", "%%", "\"", "\\", "'", "$", "é", "=", "%i", "\t"]
-    verify.property(seed: 6, trials: 30_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 30_000) { mut t =>
         let raw = ""
         for _ in 0..t.pick(10) { raw.push(bits[t.pick(bits.len())]) }
         try {
             let argv = words(std.bytes.of_str(raw), Facts { icon: "", name: "\" '%x", path: "/p" }, false, t.pick(2) == 0)?
             argv.len() > 0 && !argv[0].contains("=")
         } catch { Bad { why } => why != "" }
-    }
+    }) == ""
 }

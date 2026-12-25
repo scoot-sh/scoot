@@ -13,7 +13,7 @@ test "a held key is typed after the delay, then at the pace" {
 }
 
 test "only the key held last is typed, and only while it is held" {
-    verify.property(seed: 21, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 4000) { mut t =>
         let r = Repeat {}
         r.pace(30, 100, 0)
         let now: u64 = 0
@@ -42,5 +42,5 @@ test "only the key held last is typed, and only while it is held" {
             if held != last { return false }
         }
         true
-    }
+    }) == ""
 }

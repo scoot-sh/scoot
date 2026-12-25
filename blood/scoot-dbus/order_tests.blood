@@ -231,18 +231,11 @@ impl verify.Named<Act> for Peers {
     fn action_name(_m: Peers, a: Act) -> str { "${a}" }
 }
 
-priv fn assert_right(m: Peers, states: u64) needs { std.r#test.Asserts } {
-    let found = verify.spec<Peers, World, Act>(m.clone()).try_explore(name: "peers")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == states
+/// What walking through every state found.
+priv fn walked(m: Peers) -> str {
+    prove.walked(prove.walk<Peers, World, Act>(m))
 }
 
-test "every order of two calls and a message" { assert_right(Peers { calls: 2, wire: 1 }, 1302) }
+test "every order of two calls and a message" { assert walked(Peers { calls: 2, wire: 1 }) == "1302 states" }
 
-test "every order of a call and two messages" { assert_right(Peers { calls: 1, wire: 2 }, 1524) }
+test "every order of a call and two messages" { assert walked(Peers { calls: 1, wire: 2 }) == "1524 states" }

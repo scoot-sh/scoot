@@ -10,7 +10,7 @@ priv struct Expected { there: [bool; 3], owner: [u64; 3], key: [u32; 3], at: [u6
 priv const NAMES: [str; 3] = ["a", "b", "c"]
 
 test "whatever is registered, bound and left, a key sets off the one that took it last" {
-    verify.property(seed: 5, trials: 600) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 600) { mut t =>
         let b = Book.new()
         let m = Expected { there: [false; 3], owner: [0; 3], key: [0; 3], at: [0; 3], clock: 0 }
         let fine = true
@@ -56,7 +56,7 @@ test "whatever is registered, bound and left, a key sets off the one that took i
             }
         }
         fine
-    }
+    }) == ""
 }
 
 test "no one can fill the book" {

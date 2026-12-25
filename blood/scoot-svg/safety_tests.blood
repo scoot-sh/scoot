@@ -78,7 +78,7 @@ test "a file cut anywhere is refused" {
 }
 
 test "a damaged file is drawn or refused, and nothing else" {
-    verify.property(seed: 11, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 4000) { mut t =>
         let b = std.bytes.of_str(ALL)
         let signs = b"-.e9# '\"<>/&;"
         for _ in 0..t.pick(5) + 1 {
@@ -97,5 +97,5 @@ test "a damaged file is drawn or refused, and nothing else" {
         let i: u64 = 0
         while i < px.len() { if px[i] > px[i + 3] || px[i + 1] > px[i + 3] || px[i + 2] > px[i + 3] { right = false }; i += 4 }
         right
-    }
+    }) == ""
 }

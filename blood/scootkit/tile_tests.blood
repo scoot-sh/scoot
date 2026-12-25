@@ -24,7 +24,7 @@ priv fn ground(mut t: std.Tape, span: Span, height: i64) -> Tile {
 priv fn same(a: Tile, b: Tile) -> bool { std.bytes.eq(a.pixels, b.pixels) }
 
 test "a fill and a ring are what each pixel alone would be" {
-    verify.property(seed: 31, trials: 1200) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 1200) { mut t =>
         let (lo, height) = (t.pick(12).to_i64(), 1 + t.pick(30).to_i64())
         let span = Span { lo, hi: lo + 1 + t.pick(50).to_i64() }
         let (x, y, radius, color) = (random_span(mut t, 60), random_span(mut t, 40), t.pick(24).to_i64(), random_color(mut t))
@@ -46,11 +46,11 @@ test "a fill and a ring are what each pixel alone would be" {
             } }
         }
         same(a, b)
-    }
+    }) == ""
 }
 
 test "what a shape covers whole is whole, and all but its corners is" {
-    verify.property(seed: 32, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 32, trials: 1500) { mut t =>
         let (x, y) = (Span { lo: 3, hi: 4 + t.pick(60).to_i64() }, Span { lo: 2, hi: 3 + t.pick(50).to_i64() })
         let r = round_by(x, y, t.pick(30).to_i64())
         for py in 0..60i64 {
@@ -61,5 +61,5 @@ test "what a shape covers whole is whole, and all but its corners is" {
             }
         }
         true
-    }
+    }) == ""
 }

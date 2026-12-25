@@ -27,7 +27,7 @@ look() { # What the first that notices says.
     said=$(blood build . --dev -o "$work/scoot.out" 2>&1) || { echo "DOES NOT BUILD: $( (grep -m1 rejected <<< "$said" || tail -2 <<< "$said") | cut -c1-250)"; return; }
     ! on tests || said=$(timeout 300 blood test . --timeout 60 2>&1)
     ! on tests || ! fails "a test" "$said" || return
-    ! on pictures || said=$(unset CARD; timeout 100 bash "$here/no-card.sh" blood test . -k "scoot.world.the GPU" -k scoot.world.what --timeout 60 2>&1)
+    ! on pictures || said=$(unset CARD; timeout 100 bash "$here/no-card.sh" blood test . -k "scoot.world.the GPU" -k scoot.world.what -k "scoot.world.a frame in memory" --timeout 60 2>&1)
     ! on pictures || ! fails "a picture's test" "$said" || return
     if [ -n "${APPLE:-}" ]; then
         said=$(ONLY="blood gpu" timeout 100 python3 "$here/vkms-screens.py" - "$work/scoot.out" steps 2>&1) || { echo "noticed by a scene: $(first_wrong "$said")"; return; }

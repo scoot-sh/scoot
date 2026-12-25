@@ -4,7 +4,7 @@ const MS: u64 = 1_000_000
 
 /// Tooltips as told, against a plain account of when one must be there.
 test "a tooltip shows after a rest, once, and never beside a popup" {
-    verify.property(seed: 3, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 3000) { mut t =>
         let h = Hover { delay_ms: 100 }
         let now: u64 = 5_000 * MS
         // Since when the pointer rests on what it is on, and if that was spent.
@@ -45,7 +45,7 @@ test "a tooltip shows after a rest, once, and never beside a popup" {
             if h.shown() != up || h.due() is .Some(due) && (due <= now || up) { return false }
         }
         true
-    }
+    }) == ""
 }
 
 test "none shows when they are off" {

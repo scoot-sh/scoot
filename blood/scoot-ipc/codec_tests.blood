@@ -95,7 +95,7 @@ priv fn spoilt(mut t: std.Tape, good: str) -> Vec<u8> {
 
 test "damage is refused with a reason or reads as a message" {
     let doc = std.json.Doc.new()
-    verify.property(seed: 12, trials: 30_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 12, trials: 30_000) { mut t =>
         let good = TAKEN[t.pick(TAKEN.len())].given
         let d = spoilt(mut t, good[1..])
         try {
@@ -108,7 +108,7 @@ test "damage is refused with a reason or reads as a message" {
                 encode_response(decode_response_with(mut doc, std.bytes.of_str(once))?) == once
             }
         } catch { Wrong { why, .. } => why.len() > 0 }
-    }
+    }) == ""
 }
 
 /// What the compositor does for each change it tells of.

@@ -27,7 +27,7 @@ test "a missing file, a directory and an empty one say so" {
 
 test "any damage is refused or gives a whole picture" {
     let good = made(9, 6)
-    verify.property(seed: 31, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 31, trials: 1500) { mut t =>
         let d = good.clone()
         for _ in 0..t.uint_span(1, 5) {
             if d.len() == 0 { break }
@@ -38,5 +38,5 @@ test "any damage is refused or gives a whole picture" {
             let i = decode(d, 1024)?
             i.pixels.len() == i.width.to_u64() * i.height.to_u64() * 4
         } catch { Unusable { why } => why != "" }
-    }
+    }) == ""
 }
