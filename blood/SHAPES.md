@@ -137,6 +137,23 @@ What is there once took 260 lines from the programs and gave the tests 115.
   enum instead what the one plain word is.
 - A timeout too long for the clock is waited for (Rust panics, below).
 
+## `scoot` stays one package
+
+The one clean line is the wire with its protocols: `wire` and `protocol/`, 5,900 lines, know nothing of the rest. Tried
+as a package of its own in a copy (2 files moved, no name changed, all 471 tests pass), then one line added to
+`scoot/clip` or `scoot/shortcut`. Processor seconds, medians of 5 or 6 rounds in turns, the clock in brackets:
+
+| After that edit | One package | Two |
+|---|---|---|
+| `blood check`, `clip` | 3.1 (8.4) | 27.1 (12.9) |
+| `blood check`, `shortcut` | 3.3 (8.6) | 22.4 (9.6) |
+| `blood test` after it, `clip` | 33.8 (23.5) | 29.9 (20.6) |
+| `blood test` after it, `shortcut` | 34.5 (20.1) | 32.4 (14.6) |
+
+Both steps together cost 37 in one package and 55 to 57 in two: not worth it. What an edit waits for is tests that run
+each time, 347 of 471, whatever was edited. Added up, four of `feed` run for 21 s and one of `grip`
+for 5, on a busy machine.
+
 ## Still shaped like Rust or missing
 
 - Other parts of `World` (3): what waits for the GPU, gamma tables, virtual devices and tablets are lists

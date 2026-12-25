@@ -119,7 +119,8 @@ looked for by equal lines and by functions of one name with much the same words.
 `scootnotify/screen` 725, `scootnotify/daemon` 713, `scootbg/help` 665 (text), `scootnotify/pane` 623,
 `scoot-xwm/pick` 583, `scootbar/minimap` 561, `scootlock/lock` 503. Of tests: `scoot/world_tests` 1,024 (the
 3,757 of `scoot/protocol/ask_tests` are generated). `scoot` is one package of 23,462 lines, more than
-`scootbar` (15,141) and `scootui` (10,220): an edit anywhere checks it all.
+`scootbar` (15,141) and `scootui` (10,220): two packages were
+tried and cost more after an edit (`SHAPES.md`).
 
 **Code that exists twice**
 
