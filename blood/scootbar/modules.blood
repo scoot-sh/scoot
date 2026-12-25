@@ -230,6 +230,8 @@ pub fn Modules.listen(mut m: Modules, mut waits: scootkit.turn.Turn<Source>) {
     waits.on(m.battery.tick, read, .Module(.BatteryTick))
     waits.on(m.volume.source_fd(), m.volume.events(), .Module(.Volume))
     waits.on(m.microphone.source_fd(), m.microphone.events(), .Module(.Microphone))
+    if m.volume.again is .Some(at) { waits.wake(.Module(.Volume), at) } else { waits.still(.Module(.Volume)) }
+    if m.microphone.again is .Some(at) { waits.wake(.Module(.Microphone), at) } else { waits.still(.Module(.Microphone)) }
     waits.on(m.light.events, read, .Module(.Light))
 }
 

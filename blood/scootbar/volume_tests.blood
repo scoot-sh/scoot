@@ -33,7 +33,7 @@ priv struct Fake {
 
 /// Waits for the bar's next request; returns its command and leaves its
 /// body in `have`.
-priv fn Fake.next(mut f: Fake, mut v: Volume) -> u32 needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Fake.next(mut f: Fake, mut v: Volume) -> u32 needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if f.fd < 0 {
         let from = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
         let len = std.os.SockLen { len: 128 }
@@ -52,18 +52,18 @@ priv fn Fake.next(mut f: Fake, mut v: Volume) -> u32 needs { std.sys.Fs, std.os.
 }
 
 /// Answers the request in `have` and lets the bar read it.
-priv fn Fake.answer(mut f: Fake, mut v: Volume, body: [u8]) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Fake.answer(mut f: Fake, mut v: Volume, body: [u8]) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     f.push(mut v, scootbar.pulse.REPLY, std.bytes.load_u32_be(f.have, 26), body)?
 }
 
-priv fn Fake.push(mut f: Fake, mut v: Volume, command: u32, tag: u32, body: [u8]) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Fake.push(mut f: Fake, mut v: Volume, command: u32, tag: u32, body: [u8]) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let out: Vec<u8> = []
     scootbar.pulse.put_frame(mut out, command, tag, body)
     let _ = std.os.Libc.write(f.fd, out)?
     v.ready(1)
 }
 
-priv fn Fake.tell(mut f: Fake, mut v: Volume, event: u32, index: u32) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Fake.tell(mut f: Fake, mut v: Volume, event: u32, index: u32) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     let body: Vec<u8> = []
     scootbar.pulse.put_u32(mut body, event)
     scootbar.pulse.put_u32(mut body, index)
@@ -81,7 +81,7 @@ priv fn Fake.device(f: Fake) -> Vec<u8> {
 }
 
 /// The two reads that follow every change.
-priv fn Fake.reread(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Fake.reread(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if f.next(mut v)? != scootbar.pulse.SERVER_INFO { return false }
     let _ = f.answer(mut v, scootbar.pulse.unhex(scootbar.pulse.SERVER_HEX))?
     let asked = f.next(mut v)?
@@ -89,7 +89,7 @@ priv fn Fake.reread(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Fs, std.
     f.answer(mut v, f.device())?
 }
 
-priv fn Fake.greet(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+priv fn Fake.greet(mut f: Fake, mut v: Volume) -> bool needs { std.sys.Clock, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if f.next(mut v)? != scootbar.pulse.AUTH || f.have.len() != 20 + 10 + 5 + 5 + 256 { return false }
     let _ = f.answer(mut v, b"L\x00\x00\x00\x23")?
     if f.next(mut v)? != scootbar.pulse.SET_NAME { return false }
@@ -219,6 +219,51 @@ test "a server that fails is left, and one that comes is found" {
             f.fd = -1
             assert !v.ready(0x11) && v.fd == -1 && v.notify >= 0
             v.close()
+            f.stop()
+        }?
+    }
+}
+
+/// What a server is between its bind() and its listen().
+priv fn deaf(path: str) -> i32 needs { std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let address: Vec<u8> = [1, 0]
+    address.push_bytes(std.bytes.of_str(path))
+    address.push_byte(0)
+    let fd = std.os.Libc.socket(1, 1 | 0x80000, 0)?
+    let _ = scootkit.sys.Sys.bind(fd, address, address.len().to_u32())?
+    fd
+}
+
+test "a server that does not listen yet is tried again, and one that never does is given up" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        std.r#test.with_temp_dir("vol") { dir =>
+            let path = "${dir}/native"
+            let v = Volume.open(false, Settings {}, path)
+            assert v.fd == -1 && v.again is .None
+            let fd = deaf(path)?
+            // The folder tells of the socket, and it takes nobody.
+            assert !v.ready(1) && v.fd == -1 && v.again is .Some(_)
+            let _ = std.os.Libc.listen(fd, 4)?
+            // Nothing tells of that; and it is not asked before its time.
+            assert !v.ready(0) && v.fd == -1
+            std.sys.Clock.sleep(std.time.millis(51))
+            assert !v.ready(0) && v.fd >= 0 && v.again is .None
+            v.close()
+            std.os.close_quiet(std.os.from_raw(fd))
+            // Now the socket of a dead one is there.
+            let w = Volume.open(false, Settings {}, path)
+            let tries: u64 = 0
+            while w.again is .Some(_) && tries < 20 {
+                w.again = .Some(0)
+                assert !w.ready(0) && w.fd == -1
+                tries += 1
+            }
+            assert tries == 8 && w.notify >= 0
+            // Until there is news of it.
+            std.os.unlink_quiet(path)
+            let f = listen(path)?
+            assert !w.ready(1) && w.fd >= 0 && f.greet(mut w)?
+            w.close()
             f.stop()
         }?
     }

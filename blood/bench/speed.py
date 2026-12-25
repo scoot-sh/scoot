@@ -13,7 +13,7 @@ the start, which varies most and needs 40 rounds; COLD=1 has the program and the
 read from the disk again. A row is won or lost when a sign test on the pairs says so
 (p < 0.05), else the two are not to be told apart. The clock of a machine
 that has no room lies, also about processor time: run it when nothing else does."""
-import atexit, collections, glob, json, math, os, resource, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, zlib
+import atexit, collections, glob, json, math, os, resource, shutil, socket, statistics, stopped, struct, subprocess, sys, tempfile, time, zlib
 if len(sys.argv) < 3: sys.exit(__doc__)
 DIRS = {"rust": os.path.realpath(sys.argv[1]), "blood": os.path.realpath(sys.argv[2])}
 ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 9
@@ -23,7 +23,7 @@ OTHER = {"blood": {"scootgreet": "scoot-greet", "scoot-globalshortcuts-portal": 
 STARTS, COLD = bool(os.environ.get("STARTS")), bool(os.environ.get("COLD"))
 class Started(Exception): pass
 # A run that is ended from outside must still end what it started.
-signal.signal(signal.SIGTERM, lambda *_: sys.exit("ended from outside"))
+stopped.on_term()
 
 def program(who, name):
     path = DIRS[who] + "/" + OTHER.get(who, {}).get(name, name)

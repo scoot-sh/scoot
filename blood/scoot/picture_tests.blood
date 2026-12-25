@@ -17,6 +17,7 @@ priv fn noise(seed: u32) -> i32 needs { scoot.sys.Sys, std.os.Libc } fails { std
 
 /// Where two pictures differ, or nothing.
 priv fn difference(a: Vec<u8>, b: Vec<u8>, width: u64) -> str {
+    if std.bytes.eq(a, b) { return "" }
     for i in 0..a.len() { if a[i] != b[i] { return "pixel ${i / 4 % width}, ${i / 4 / width}" } }
     ""
 }
