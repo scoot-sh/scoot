@@ -63,7 +63,7 @@ priv fn has_buffer(x: Surface) -> bool { x.buffer != NONE || x.pending.brings() 
 pub fn World.layer_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.zwlr_layer_surface_v1.Request) {
     let .Some(i) = w.layer_of(c, s) else { return }
     match r {
-        .SetSize { width, height } => w.layers[i].next.size = Extent { w: std.num.min(width, 0x7fffffff).to_i64(), h: std.num.min(height, 0x7fffffff).to_i64() }
+        .SetSize { width, height } => w.layers[i].next.size = Extent { w: std.num.min(width.to_i64(), LARGEST), h: std.num.min(height.to_i64(), LARGEST) }
         .SetAnchor { anchor } => if anchor > 15 { w.fail(c, id, scoot.zwlr_layer_surface_v1.ERROR_INVALID_ANCHOR, "no such edge") } else { w.layers[i].next.anchor = anchor }
         .SetExclusiveZone { zone } => w.layers[i].next.zone = zone.to_i64()
         .SetMargin { top, right, bottom, left } => w.layers[i].next.margin = [top.to_i64(), right.to_i64(), bottom.to_i64(), left.to_i64()]

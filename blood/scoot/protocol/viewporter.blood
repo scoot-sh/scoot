@@ -44,7 +44,7 @@ pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds:
     let _ = version
     let r: Request = match opcode {
         0 => .Destroy
-        1 => .SetSource { x: m.int(body)?, y: m.int(body)?, width: m.int(body)?, height: m.int(body)? }
+        1 => .SetSource { x: m.bits(body)?, y: m.bits(body)?, width: m.bits(body)?, height: m.bits(body)? }
         2 => .SetDestination { width: m.int(body)?, height: m.int(body)? }
         _ => fail .NoSuchRequest
     }
