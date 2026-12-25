@@ -459,15 +459,10 @@ impl State {
         // minimap): one subscriber-list walk without one (see
         // `ipc/columns.rs`).
         self.refresh_column_snapshots();
-        // Last, once the space holds the new arrangement: a change in what
-        // covers an output, or in what floats on it, moves what the pointer
-        // is over. Both are asked every time (each remembers its own state),
-        // and the pointer is re-derived at most once.
-        let floating_moved = self.refresh_floating_cover(&arrangement);
-        let cover_moved = self.refresh_fullscreen_cover();
-        if floating_moved || cover_moved {
-            self.refresh_pointer_focus();
-        }
+        // Last, once the space holds the new arrangement: a window that
+        // moved, appeared or went may have changed what the pointer is over.
+        // Sends nothing when it did not.
+        self.refresh_pointer_focus();
         // What covers an output may have changed (or the pointer's output
         // may have): re-derive the cursor hide, which arms over a new cover
         // and disarms off an old one. Cheap while the feature is off.

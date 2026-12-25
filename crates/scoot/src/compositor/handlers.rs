@@ -144,7 +144,8 @@ impl CompositorHandler for State {
         // else: the cursor's own path, so a capture that asked for the
         // pointer sees it and one that did not is not re-served. Every other
         // commit may change the scene.
-        if self.cursor.owns_surface(surface) {
+        let cursor = self.cursor.owns_surface(surface);
+        if cursor {
             self.cursor_image_changed();
         } else {
             self.request_render();
@@ -154,6 +155,12 @@ impl CompositorHandler for State {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
                 root = parent;
+            }
+            // It may have mapped, unmapped or resized something under the
+            // pointer: checked once after the dispatch, not here. Only a
+            // surface with a role is ever drawn there.
+            if !cursor && get_role(&root).is_some() {
+                self.pointer_stale = true;
             }
             if let Some(id) = self.id_of(&root) {
                 // Deferred, not skipped: the bbox recompute (`Window::on_commit`, linear in the
@@ -176,15 +183,10 @@ impl CompositorHandler for State {
                 // No `observe_frame` here: the bbox is stale until the flush recomputes it,
                 // and the core's learned minimums only grow, so observing now could stick a
                 // bogus minimum. The flush observes after recomputing (see `window_commit.rs`).
-            } else if !self.commit_layer_surface(&root) {
-                // Neither a window nor a layer surface. The layer map was
-                // still checked first, so an ordinary window's commit never
-                // pays for its lookup and a layer surface's never reaches
-                // the lock probe below. What remains may be a lock surface
-                // commit, which re-derives pointer focus (see
-                // `refresh_lock_pointer_focus`); nothing else needs to know
-                // yet.
-                self.refresh_lock_pointer_focus(&root);
+            } else {
+                // Not a window, so the layer map is only asked now: an
+                // ordinary window's commit never pays for its lookup.
+                self.commit_layer_surface(&root);
             }
         }
 
@@ -238,6 +240,9 @@ impl CompositorHandler for State {
             // where frames draw it, a capture tick where only captures do --
             // the same path as `cursor_image` below.
             self.cursor_image_changed();
+        } else if get_role(surface).is_some() {
+            // It may have been under the pointer.
+            self.pointer_stale = true;
         }
         if self.forget_lock_surface(surface) {
             // Unconditional, unlike the cursor above: what the lock screen
@@ -547,6 +552,7 @@ impl XdgShellHandler for State {
         // an agent opened -- has no such path), so it would stay on
         // screen, stale, until the next unrelated damage.
         self.request_render();
+        self.pointer_stale = true;
         // A dismiss under a still pointer changes what the pointer is over
         // with no motion and no `apply()`: without this the cover would
         // stay disarmed (a firing mid-popup cleared the deadline) until

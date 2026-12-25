@@ -953,6 +953,14 @@ Limits:
 buffer and scale it with `wp_viewporter`, instead of allocating memory for
 it. These buffers count against the 512-buffer limit but use no fds.
 
+## Pointer focus
+
+A click goes to the window you see. Pointer focus follows what is drawn under
+the pointer, also while the pointer rests: a window, popup or bar that
+appears there takes it, and so does whatever moves there when something closes
+or the layout scrolls. A held button or a locked pointer keeps it where it is
+until released. Keyboard focus is not affected, and no idle timer restarts.
+
 ## Pointer scrolling
 
 Scrolls reach clients as their source sent them: a touchpad as finger

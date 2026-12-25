@@ -914,6 +914,8 @@ mod moveresize;
 #[cfg(feature = "xwayland")]
 mod peer;
 #[cfg(feature = "xwayland")]
+mod pointer_follows_screen;
+#[cfg(feature = "xwayland")]
 mod press_after_crossing;
 #[cfg(feature = "xwayland")]
 mod refused_cost;

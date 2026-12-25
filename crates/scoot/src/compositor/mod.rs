@@ -793,6 +793,8 @@ fn headless_size(state: &State, name: &str, options: &CompositorOptions) -> (i32
 /// the rest of its events only when something else woke scoot. A full socket
 /// now starts a wait on that client; see `client_flush.rs`.
 fn post_dispatch(state: &mut State) {
+    // Before the flush, so an `enter` it sends goes out with this wakeup.
+    state.flush_stale_pointer_focus();
     state.flush_clients();
 }
 

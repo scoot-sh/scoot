@@ -226,6 +226,9 @@ impl State {
 
     /// An override-redirect window moved or resized itself.
     pub(super) fn x11_unmanaged_moved(&mut self) {
+        // Into or out from under the pointer: checked after this loop
+        // iteration, so a menu that moves in several steps asks once.
+        self.pointer_stale = true;
         self.request_render();
     }
 
