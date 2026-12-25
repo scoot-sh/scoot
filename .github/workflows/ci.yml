@@ -1642,15 +1642,17 @@ jobs:
           # Untrusted input: only ever in env, never in `run:`.
           TITLE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             git log -1 --format=%B HEAD | scripts/check-repo-rules --skip-ci-text
           else
+            # From git: GitHub's API lists no more than 250 commits of a pull
+            # request. Commits alone, no files of theirs.
+            git fetch -q --no-tags --unshallow --filter=tree:0 origin "$GITHUB_SHA"
+            echo "reading the title, the body and $(git rev-list --count HEAD^1..HEAD^2) commits"
             {
               printf '%s\n%s\n' "$TITLE" "$BODY"
-              gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" --jq '.[].commit.message'
+              git log --format=%B HEAD^1..HEAD^2
             } | scripts/check-repo-rules --skip-ci-text
           fi
 
