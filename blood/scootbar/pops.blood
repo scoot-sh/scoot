@@ -67,7 +67,7 @@ priv fn Shown.row(s: Shown, t: Shown, i: u64) -> bool {
 }
 
 @derive(Copy)
-priv struct Buffer {
+struct Buffer {
     id: u32 = 0
     /// Its pixels, to write to.
     file: i32 = -1
@@ -107,7 +107,7 @@ pub struct Pop {
     /// As the last commit left it, and as it is to be.
     priv seen: Shown = Shown {}
     priv now: Shown = Shown { look: 1 }
-    priv buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
+    buffers: [Buffer; 2] = [Buffer {}, Buffer {}]
     priv clicks: Vec<scootbar.region.Area> = []
 }
 

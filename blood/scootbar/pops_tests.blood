@@ -584,6 +584,17 @@ test "a popup that finds no room to draw in says so" {
         let c = p.all[0].canvas
         let brush = scootbar.sheet_paint.Brush.new()
         assert !brush.paint(mut s.text, mut s.tile, p.all[0].order.dress, c, p.all[0].sheet, p.all[0].hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, -1)
+        // Whoever draws hears it, and can close the popup.
+        for b in mut p.all[0].buffers {
+            if b.id != 0 { scootkit.sys.close(b.file) }
+            b.file = -1
+            b.id = 1
+            b.busy = false
+        }
+        let hand = p.all[0].hand
+        hand.step(p.all[0].sheet, p.all[0].canvas.plan, .Down)
+        p.all[0].handle(hand)
+        assert p.draw(mut s.link, mut s.text, mut s.tile, 1)? is .Some(kind) && kind == .Menu
         s.close()
     }
 }
