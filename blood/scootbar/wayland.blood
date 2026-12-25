@@ -150,10 +150,12 @@ priv fn Bar.global_gone(mut b: Bar, name: u32) needs { std.os.Libc, scootkit.sys
 }
 
 /// Every global is in: check what is needed, then put a bar on each output.
-priv fn Bar.start(mut b: Bar) fails { Stopped } {
+priv fn Bar.start(mut b: Bar) needs { std.os.Libc } fails { Stopped } {
     if b.link.compositor == 0 { fail Stopped { why: "the compositor has no wl_compositor version 4" } }
     if b.link.shm == 0 { fail Stopped { why: "the compositor has no wl_shm" } }
     if b.link.layers == 0 { fail Stopped { why: "the compositor has no zwlr_layer_shell_v1, which a bar is drawn on" } }
+    let there = scootbar.lacks.Offered { viewports: b.link.viewporter != 0, fractions: b.link.fractions != 0, spaces: b.link.manager != 0, windows: b.link.offered != 0, seat: b.link.seat != 0 }
+    tell(scootbar.lacks.notes(there, b.config, b.modules.placed))
     b.started = true
     // The outputs' own events answer after this.
     for n in 0..b.screens.len() { b.link.sync(.Retry, b.screens[n].id) }
