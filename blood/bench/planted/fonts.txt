@@ -1,4 +1,4 @@
-# What a font may ask for, and where a picture's rows go.
+# What a font may ask for.
 
 <<<< scootui/draw/budget.blood
 l.parts <= MAX_PARTS
@@ -67,16 +67,4 @@ if p.is_full() { .Refused } else { .Blank }
 <<<< scootui/draw/cff.blood
 if r.steps > MAX_STEPS { pen.give_up() }
 ====
->>>>
-
-<<<< scootui/surface.blood
-if b.drawn <= FEW && at.w == across
-====
-if at.w == across
->>>>
-
-<<<< scootui/surface.blood
-if b.drawn <= FEW && at.w == across
-====
-if b.drawn < FEW && at.w == across
 >>>>

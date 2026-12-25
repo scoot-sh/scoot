@@ -77,10 +77,10 @@ pub fn File.u32(f: File, at: u64) -> u64 { if at + 4 <= f.data.len() { std.bytes
 
 priv fn File.fixed(f: File, at: u64) -> f32 { f.u32(at).to_u32().to_i32().to_f32() / 65536.0 }
 
-/// Reads the font at `path` whole. A pipe in its place neither blocks nor is
+/// Reads the font at `path`, with all of its letters. A pipe in its place neither blocks nor is
 /// read. What it fails with does not name the path.
 pub fn File.read(path: str) -> File needs { std.sys.Fs } fails { Unusable } {
-    let data = try { std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch {
+    let data = try { read_parts(path)? ?? std.sys.Fs.read_regular_bounded(path, MAX_FILE)?.into_vec() } catch {
         std.sys.IoError { kind, .. } => fail Unusable { why: match kind {
             .NotFound => "No such file or directory (os error 2)"
             .Denied => "Permission denied (os error 13)"
@@ -107,6 +107,46 @@ priv fn File.tried(f: File) fails { Unusable } {
         let fits = if f.cff is .Some(_) { pen.read(f, id, [], 0.001, 0.001) != .Refused } else { scootui.draw.budget.allows(f, id) }
         if !fits { fail Unusable { why: "drawing its letters takes more work than any font should" } }
     }
+}
+
+/// The parts of a font that are read here: where each table lies and the place of
+/// its entry in `head`, in the order of the file. The others, pairs of letters and
+/// their names, are a fifth of a usual font. `.None` for one that lies oddly.
+fn parts(head: [u8], size: u64) -> Option<Vec<(Table, u64)>> {
+    let out: Vec<(Table, u64)> = []
+    for i in 0..(head.len() - 12) / 16 {
+        let e = 12 + i * 16
+        if is_wanted(std.bytes.load_u32_be(head, e).to_u64(), false) { out.push((Table { at: std.bytes.load_u32_be(head, e + 8).to_u64(), len: std.bytes.load_u32_be(head, e + 12).to_u64() }, e)) }
+    }
+    out.sort_by({ a, b => a.0.at.cmp(b.0.at) })
+    let free = head.len()
+    for (t, _) in out {
+        if t.at < free { return .None }
+        free = t.at + t.len
+    }
+    if free > size { .None } else { .Some(out) }
+}
+
+/// Reads of the font at `path` only its `parts`, moved together.
+priv fn read_parts(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .ReadNonBlock)?
+    defer std.sys.Fs.close_quiet(file)
+    let s = std.sys.Fs.stat_fd(file)?
+    if s.kind != .File || s.len > MAX_FILE { return .None }
+    let head = std.bytes.Bytes.new()
+    if std.sys.Fs.read_at(file, 0, 12, mut head)? < 12 || !is_font(std.bytes.load_u32_be(head, 0).to_u64()) { return .None }
+    let rest = std.bytes.load_u16_be(head, 4).to_u64() * 16
+    if std.sys.Fs.read_at(file, 12, rest, mut head)? < rest { return .None }
+    let .Some(all) = parts(head, s.len) else { return .None }
+    let (told, size) = (head.into_vec(), 12 + rest)
+    for (t, entry) in all {
+        put_u32(mut told, entry + 8, size)
+        size += t.len
+    }
+    let data = std.bytes.Bytes.with_capacity(size)
+    data.push_bytes(told)
+    for (t, _) in all { if std.sys.Fs.read_at(file, t.at, t.len, mut data)? < t.len { return .None } }
+    .Some(data.into_vec())
 }
 
 pub fn File.parse(move data: Vec<u8>) -> File fails { Unusable } { File.of(move data, .None, .None)? }
