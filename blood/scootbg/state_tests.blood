@@ -23,12 +23,31 @@ test "what is written is read again" {
             let same = k.wishes[i].show == w.show && (w.entrance.instant() && k.wishes[i].entrance.instant() || k.wishes[i].entrance == w.entrance)
             ok = ok && same
         }
-        // The order they were made in is kept within each kind.
+        // The order they were made in is kept.
         let again = Choices { wishes: k.wishes.clone() }
         for i in 0..again.wishes.len() { again.wishes[i].made = i + 1 }
         let (second, _) = write_state("p-1", .Some("abc"), mut again)
+        // So whatever workspace is gone to shows what it would have shown before.
+        for w in c.wishes { for output in [Option<str>.None, w.output.clone()] { for active in [Option<str>.None, w.workspace.clone()] {
+            ok = ok && match c.winner(output, active) {
+                .None => again.winner(output, active) is .None
+                .Some(i) => if again.winner(output, active) is .Some(k) { again.wishes[k].same_place(c.wishes[i]) && again.wishes[k].show == c.wishes[i].show } else { false }
+            }
+        } } }
         ok && second.view_of().eq(text)
     }) == ""
+}
+
+test "a wallpaper set for all after a workspace's own still covers it at the next start" {
+    let c = Choices {}
+    let _ = c.put(Wish { workspace: .Some("2"), show: .Some(.Plain { color: BLACK }), made: 1 })
+    let _ = c.put(Wish { show: .None, made: 2 })
+    let _ = c.put(Wish { workspace: .Some("3"), show: .Some(.Plain { color: BLACK }), made: 3 })
+    let (text, _) = write_state("p", .None, mut c)
+    assert text.view_of().eq(b"scootbg-state 3\nprofile p\nworkspace 2 color #000000\nall clear\nworkspace 3 color #000000\n")
+    // A place that is named twice is as late as its last line.
+    let twice = read_state(b"scootbg-state 3\nall clear\nworkspace 2 color #000000\nall color #ffffff\n")
+    assert twice.wishes.len() == 2 && twice.wishes[0].workspace == .Some("2")
 }
 
 test "a damaged file gives what still makes sense, and says what does not" {

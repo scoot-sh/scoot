@@ -1,8 +1,8 @@
 # The launcher's panels. The scenes want PANEL_FONT.
 program: scootlaunch
-by: [ -n "$RUST" ] && [ -n "$PANEL_FONT" ] || exit 75; timeout 900 $PYTHON bench/launch-ends.py $RUST/scootlaunch $PROGRAM
-by: SCALES="1 1.5" ROUNDS=0 timeout 900 $PYTHON bench/launch-switcher.py $RUST/scootlaunch $PROGRAM
-by: SCALES=1 ROUNDS=0 timeout 900 $PYTHON bench/launch-panel.py $RUST/scootlaunch $PROGRAM
+by: [ -n "$RUST" ] && [ -n "$PANEL_FONT" ] || exit 75; SCOOT=${SCOOT:-$RUST/scoot} timeout 900 $PYTHON bench/launch-ends.py $RUST/scootlaunch $PROGRAM
+by: SCOOT=${SCOOT:-$RUST/scoot} SCALES="1 1.5" ROUNDS=0 timeout 900 $PYTHON bench/launch-switcher.py $RUST/scootlaunch $PROGRAM
+by: SCOOT=${SCOOT:-$RUST/scoot} LOOKS= SCALES=1 ROUNDS=0 timeout 900 $PYTHON bench/launch-panel.py $RUST/scootlaunch $PROGRAM
 
 <<<< scootlaunch/cards.blood
 c.chosen - std.num.min(c.chosen, n / 2)

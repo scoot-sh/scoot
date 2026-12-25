@@ -147,7 +147,7 @@ def run(who, prog, c, scale):
     h = top + "/state/scootlaunch/history"
     kept = sorted(re.sub(r"\b1\d{9}\b", "NOW", l) for l in open(h)) if os.path.exists(h) else None
     left = [f for f in os.listdir(top + "/run") if f.startswith("scootlaunch") and f.endswith(".sock")]
-    return dict(focus=focus() if feet else None, code=code, out=p.stdout.read().decode("utf8", "replace"), err=sorted(re.sub(r"^.*(cache).*$", "", p.stderr.read().decode("utf8", "replace")).split("\n")), ran=ran, kept=kept, left=left, pics=pics)
+    return dict(focus=focus() if feet else None, code=code, out=p.stdout.read().decode("utf8", "replace"), err=sorted(re.sub(r"(?s)does not parse \(.*?\): built-in", "does not parse: built-in", re.sub(r"^.*(cache).*$", "", p.stderr.read().decode("utf8", "replace"))).split("\n")), ran=ran, kept=kept, left=left, pics=pics)
 def pixels(path): return subprocess.run(["magick", path, "-depth", "8", "rgb:-"], capture_output=True).stdout
 def leftovers(i):
     """Whether Rust's picture i has only old corners more than Blood's."""
@@ -186,3 +186,4 @@ finally:
     for f in feet: f.terminate(); f.wait()
     scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases, %d pictures; Rust against itself differs in %d cases, Blood in %d; %d pictures with old corners in Rust's" % (n, shots, bad["again"], bad["blood"], corners))
+sys.exit(bad["blood"] > 0)

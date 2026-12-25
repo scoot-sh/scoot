@@ -34,6 +34,10 @@ struct Hears {
     spoken: dbus.a11y.Spoken = dbus.a11y.Spoken.new()
     /// What was refused, as it was said last.
     refused: str = ""
+    /// The row it was last told of in either list. It stays when the list closes, or the
+    /// reader hears "not selected" of a row that has the keys no more.
+    person: Option<u64> = .None
+    session: Option<u64> = .None
     words: Vec<u8> = []
 }
 
@@ -116,7 +120,8 @@ priv fn Greeter.show_people_to_reader(mut g: Greeter) {
     if g.controls.person < n { g.trim.called[g.controls.person].say(mut words) } else { words.push_str(OTHER) }
     g.heard(WHO, dbus.a11y.COMBO_BOX, WINDOW, g.lists_people(), unfolds(open), words)
     g.heard(EVERYONE, dbus.a11y.LIST_BOX, WHO, open, dbus.a11y.USABLE, "Users")
-    let cursor = if open { g.controls.people.chosen } else { g.controls.person }
+    if open { g.hears.person = .Some(g.controls.people.chosen) }
+    let cursor = g.hears.person ?? g.controls.person
     for i in 0..MOST_PEOPLE + 1 {
         words.clear()
         if i < n { g.trim.called[i].say(mut words) } else if i == n { words.push_str(OTHER) }
@@ -166,7 +171,8 @@ priv fn Greeter.show_corner_to_reader(mut g: Greeter) {
     let name = if g.trim.sessions.len() == 0 { g.session_name() } else { "Session ${g.session_name()}" }
     g.heard(SESSION, dbus.a11y.COMBO_BOX, WINDOW, g.controls.has_sessions && asks is .None, unfolds(open), name)
     g.heard(SESSIONS, dbus.a11y.LIST_BOX, SESSION, open, dbus.a11y.USABLE, "Sessions")
-    let cursor = if open { g.controls.sessions.chosen } else { g.controls.session }
+    if open { g.hears.session = .Some(g.controls.sessions.chosen) }
+    let cursor = g.hears.session ?? g.controls.session
     for i in 0..MOST_SESSIONS {
         let there = i < g.trim.sessions.len()
         let one = if there { g.trim.sessions[i].clone() } else { "" }

@@ -321,3 +321,51 @@ is .None { l.cover(id) }
 ====
 is .None && false { l.cover(id) }
 >>>>
+
+<<<< scootbg/state.blood
+    lines.sort_by_key({ l => l.made })
+====
+>>>>
+
+<<<< scootbg/state.blood
+        let _ = k.wishes.try_remove(i)
+        k.wishes.push(w)
+        fail second(
+====
+        k.wishes[i] = w
+        fail second(
+>>>>
+
+<<<< scootbg/settle.blood
+    if !begun { b.leave(n) }
+====
+>>>>
+
+<<<< scootbg/settle.blood
+} else { b.leave(n) }
+    }
+    match step
+====
+}
+    }
+    match step
+>>>>
+
+<<<< scootbg/settle.blood
+    b.follow_spaces()
+====
+>>>>
+
+<<<< scootbg/player.blood
+        p.field.changed(p.front, front, AREAS, mut p.changed)
+        p.front = front
+====
+        p.field.changed(p.front, front, AREAS, mut p.changed)
+>>>>
+
+<<<< scootbg/player.blood
+    p.last = at
+}
+====
+}
+>>>>
