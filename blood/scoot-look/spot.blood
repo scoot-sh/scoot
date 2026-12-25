@@ -1,0 +1,65 @@
+/// Where in a look's file something stands, looked up only for an error.
+namespace scoot_look
+
+/// A value as an error names it.
+pub fn kind_of(v: toml.Value) -> str {
+    match v {
+        .Str { v: s } => "string \"${s}\""
+        .Int { v: n } => "integer `${n}`"
+        .Float { v: n } => "number `${n}`"
+        .Bool { v: b } => "boolean `${b}`"
+        .DateTime { .. } => "a date"
+        .Array { .. } => "a list"
+        .Table { .. } => "a table"
+    }
+}
+
+/// The reason with the line of the first setting that it names before it.
+pub fn placed(bytes: [u8], why: str) -> str {
+    let parts = why.split("`")
+    if parts.len() < 3 { return why.clone() }
+    let at = line_of(bytes, parts[1])
+    if at == 0 { why.clone() } else { "line ${at}: ${why}" }
+}
+
+/// The line, from 1, that sets the dotted `path`, or opens its table; 0 for none.
+pub fn line_of(bytes: [u8], path: str) -> u64 {
+    let doc = try { toml.parse_cst_bytes_with(bytes, .V1_1)? } catch { toml.Error { .. } => return 0 }
+    for s in doc.sections {
+        let table = dotted("", s.header_keys)
+        if table == path && path != "" { return line_at(bytes, s.header_line_span.start) }
+        for i in s.items {
+            let .Entry { entry } = i else { continue }
+            let from = found_in(dotted(table, entry.keys), entry.key_span.start, entry.value, path)
+            if from is .Some(byte) { return line_at(bytes, byte) }
+        }
+    }
+    0
+}
+
+/// The byte where `path` is set: by this key, or inside its inline table.
+priv fn found_in(name: str, start: u64, v: toml.CstValue, path: str) -> Option<u64> {
+    if name == path { return .Some(start) }
+    if !path.starts_with("${name}.") { return .None }
+    let .InlineTable { table } = v else { return .None }
+    for e in table.entries {
+        let inner = found_in(dotted(name, e.keys), e.key_span.start, e.value, path)
+        if inner is .Some(_) { return inner }
+    }
+    .None
+}
+
+priv fn dotted(before: str, keys: [toml.KeySegment]) -> str {
+    let out = before.clone()
+    for k in keys {
+        if out != "" { out = "${out}." }
+        out = "${out}${k.name}"
+    }
+    out
+}
+
+priv fn line_at(bytes: [u8], end: u64) -> u64 {
+    let line: u64 = 1
+    for i in 0..std.num.min(end, bytes.len()) { if bytes[i] == '\n' { line += 1 } }
+    line
+}

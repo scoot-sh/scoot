@@ -1,0 +1,27 @@
+namespace scoot_look
+
+priv const HEADS: str = "schema = 1\nname = \"x\"\n"
+
+priv fn whole_fault(text: str) -> str { if read(std.bytes.of_str("${HEADS}${text}")) is .Err(bad) { bad[0].text() } else { "" } }
+
+test "a value of the wrong type is told with its line and what it is" {
+    let target = "takes a quoted string (colors, font families) or a number (font sizes); booleans, arrays, tables and dates are not accepted; this is "
+    let step = "takes an inline table such as { role = \"foreground\", alpha = 0.08 }, not "
+    for (text, says) in [
+        ("[targets.foot]\n\"palette.accent\" = true\n", "look.toml: line 4: `targets.foot.palette.accent` ${target}boolean `true`"),
+        ("[targets.foot]\n\nx = [1]\n", "look.toml: line 5: `targets.foot.x` ${target}a list"),
+        ("targets = { foot = { x = 1979-05-27 } }\n", "look.toml: line 3: `targets.foot.x` ${target}a date"),
+        ("[state]\nhover = 3\n", "look.toml: line 4: `state.hover` ${step}integer `3`"),
+        ("[state]\nhover = \"x\"\n", "look.toml: line 4: `state.hover` ${step}string \"x\""),
+        ("[state]\nnope = { alpha = 0.1 }\n", "look.toml: line 4: unknown field `state.nope`"),
+        ("[state]\npressed = { alpha = 0.1 }\nhover = { role = \"accent\" }\n", "look.toml: line 5: `state.hover` needs `alpha`"),
+    ] {
+        let said = whole_fault(text)
+        assert said == says
+    }
+    assert whole_fault("[state]\nhover = { alpha = \"x\" }\n").starts_with("look.toml: line 4: `state.hover.alpha`")
+}
+
+test "what no line sets is told without one" {
+    assert first_fault("schema = 1\n") == "look.toml: missing field `name`"
+}

@@ -64,6 +64,9 @@ priv struct Locker {
 
 priv fn warn(text: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootlock: ${text}\n")) }
 
+/// There is no compositor, whatever the reason: that comes first.
+pub fn alone(why: str) -> str { if why.starts_with("no Wayland compositor") { why.clone() } else { "no Wayland compositor: ${why}" } }
+
 /// Locks the session until `checker` says yes. Its words are the program that
 /// checks passwords; the command line has no say in it.
 pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys, scootlock.system.Calls, scootui.line.Pages, scootui.keyboard.Xkb } {
@@ -82,8 +85,8 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
     let why = judge.start()
     if why != "" { warn("cannot start the password checker: ${why}; not locking"); return NOT_LOCKED }
     let locale = scootui.keyboard.locale()
+    let socket = try { scootui.shell.connect()? } catch { scootui.shell.Lost { why } => { warn(alone(why)); return NOT_LOCKED } }
     let shell = try {
-        let socket = scootui.shell.connect()?
         scootui.shell.Shell.new(socket, scootui.shell.Wants { lock: true, power: true, shown: true, struck: true }, scootui.keyboard.Keyboard.new(locale))?
     } catch { scootui.shell.Lost { why } => { warn(why); return NOT_LOCKED } }
     if !shell.can_lock() { warn("the compositor does not offer ext-session-lock-v1; not locking"); return NOT_LOCKED }

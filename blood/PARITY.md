@@ -54,7 +54,6 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 |---|---|---|---|---|
 | M32 | `--config` with a path that is no UTF-8 starts on the defaults with a warning; Rust refuses | `scoot/src/compositor/config.rs:2895` | `scoot/reload.blood:53` | S |
 | M34 | No index cache of the launcher, on purpose: a full read costs less than asking whether a cache is right. Only the page is untrue | `scootlaunch/src/index/cache.rs:45` | `scootlaunch/files.blood:1` | to decide |
-| M35 | Words only: `scoot-look` ends some errors without "(os error 2)"; a wrong type in `[targets.*]` and in the state ladder names neither the type found nor the line; `scootlock` without a compositor. **Seen live** (the first and the last) | `scoot-look/src/targets.rs:416` | `scoot-look/read.blood:85, :126` | S |
 
 Packages for Debian, Fedora and Arch and a run on x86-64: `GAPS.md`, P5 and P7.
 
@@ -71,7 +70,7 @@ registers and asks in one turn is answered from the table of before.
 
 | What | Asked | Otherwise |
 |---|---|---|
-| Commands, help pages, wrong flags, with their exit codes | 468 | 9 (M35) |
+| Commands, help pages, wrong flags, with their exit codes | 468 | 1: `scootlock` with no compositor also names the socket it tried |
 | Settings of `bar.toml` | 431 | 0 |
 | Settings of `notify.toml` | 53 | 0 |
 | Settings of `launch.toml` | 7 | 0 |
