@@ -72,6 +72,9 @@ test "paint-order puts markers under the line too" {
 test "a shape and its markers are see-through together" {
     let s = shot("${mark("")}<path d='M1 1H9' stroke='red' stroke-width='4' opacity='.5' marker-start='url(#m)'/>", 10)
     assert s.at(1, 1) == 0x80800000 && s.at(1, 2) == 0x80000080 && s.at(5, 2) == 0x80800000
+    // Nothing is filled, so the line alone would need no layer.
+    let bare = shot("${mark("")}<path d='M1 1H9' fill='none' stroke='red' stroke-width='4' opacity='.5' marker-start='url(#m)'/>", 10)
+    assert bare.at(1, 1) == 0x80800000 && bare.at(1, 2) == 0x80000080 && bare.at(5, 2) == 0x80800000
     // They count neither to its size nor to a clip path.
     assert found("${mark("")}<clipPath id='c'><path d='M1 1H3V2H1Z' marker-end='url(#m)'/></clipPath><rect width='10' height='10' fill='red' clip-path='url(#c)'/>") == "R11 R21"
 }

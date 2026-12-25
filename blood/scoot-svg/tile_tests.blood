@@ -55,3 +55,11 @@ test "patterns in patterns end" {
     let end = refusal("<svg viewBox='0 0 10 10'>${all}<rect width='10' height='10' fill='url(#p39)'/></svg>", 16)
     assert end == "too many layers" || end == "too much work"
 }
+
+test "the last pixel of a tile runs into the first of the next" {
+    let ink = Ink { wide: 2, tall: 1, spread: .Repeat, colors: [0xffff0000, 0xff0000ff] }
+    for x in [0.0f64, 2.0, -4.0] {
+        let c = ink.tiled(x, 0.5)
+        assert (c >> 16 & 255) > 100 && (c & 255) > 100
+    }
+}

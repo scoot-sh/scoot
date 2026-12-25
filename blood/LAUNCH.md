@@ -67,6 +67,12 @@ program's own.
 
 The switcher's opening is a tie: which is ahead changes from run to run.
 
+Again on 2026-12-25, in turns with Rust on quiet cores: the start took 1.75 ms against
+2.08 (less in 38 of 40 rounds; 27 of 40 in a noisier run), the first key 0.26 to 0.35 ms
+against 0.38 to 0.47. **The keys after it are behind Rust**: the mean of the first 16 was
+less in only 11 of 40 rounds, 0.26 to 0.30 ms against 0.21 to 0.29. In that same test,
+which starts the launcher a second time, the start was less in only 12 of 40.
+
 The trial's panel took 47 ms and 8 MB. What helped, for every app:
 
 - Fonts: outlines stay in the file until a letter is wanted (`Text.lean`).
