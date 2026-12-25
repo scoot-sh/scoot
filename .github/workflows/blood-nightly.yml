@@ -146,6 +146,27 @@ jobs:
           OUT="$RUNNER_TEMP/storm" AT_ONCE=4 nix develop .#blood-ci --command \
             nix shell --inputs-from . nixpkgs#dbus nixpkgs#foot nixpkgs#imagemagick nixpkgs#perl --command \
             bash blood/bench/greet-storm.sh "$greet" "${SEED}000" "${SEED}119"
+      # The packaged scoot on a card, a seat and keyboards that are pretended:
+      # plugs, terminals, crashes, the lock, and storms of all of it. Only the
+      # scene that wants a real render node is not played.
+      - name: scoot --tty from start to end on a pretended machine
+        if: ${{ !cancelled() }}
+        env:
+          QUIET: 1
+        run: |
+          scoot=$(nix build --no-link --print-out-paths .#scoot-blood-all)/bin
+          headers=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#libinput.dev nixpkgs#seatd.dev nixpkgs#systemdLibs.dev)
+          mapfile -t folders <<<"$headers"
+          INCLUDES=$(printf -- '-I%s/include ' "${folders[@]}")
+          export INCLUDES
+          export STANDIN_SO="$RUNNER_TEMP/standin.so" MSG="$scoot/scoot" APPS="$scoot" LOCKER="$scoot/scootlock"
+          # shellcheck disable=SC2016
+          nix develop .#blood-ci --command \
+            nix shell --inputs-from . nixpkgs#gcc nixpkgs#foot nixpkgs#bubblewrap nixpkgs#util-linux nixpkgs#python3 --command bash -euo pipefail -c '
+              echo "<fontconfig><dir>$SCOOT_TEST_FONTS</dir><cachedir>$RUNNER_TEMP/fonts</cachedir></fontconfig>" >"$RUNNER_TEMP/fonts.conf"
+              export FONTCONFIG_FILE="$RUNNER_TEMP/fonts.conf"
+              blood/bench/standin/make.sh "$STANDIN_SO"
+              python3 blood/bench/seat.py "$MSG"'
       - name: Locked before the machine sleeps, whatever logind does
         if: ${{ !cancelled() }}
         run: |

@@ -19,11 +19,7 @@ const VERBS: [str; 3] = ["suspend", "restart", "shut down"]
 const CONFIRM: u64 = 5_000_000_000
 /// How long what logind said of itself is good for, in milliseconds.
 const STALE: u64 = 60_000
-/// How long an answer is waited for before it is asked again.
-const PATIENCE: u64 = 30_000
 const MAX_ERROR: u64 = 256
-const MOST: u64 = 1_048_576
-const NAME: str = "org.freedesktop.login1"
 
 @derive(Eq)
 pub struct Settings {
@@ -152,7 +148,7 @@ pub fn Menu.lost(mut m: Menu) {
 }
 
 /// Whether this is the first senseless answer.
-priv fn Menu.first_odd(mut m: Menu) -> bool {
+fn Menu.first_odd(mut m: Menu) -> bool {
     let first = !m.said
     m.said = true
     first
@@ -194,180 +190,6 @@ pub fn Menu.value(m: Menu, s: Settings, scoot: bool, mut out: Vec<u8>) {
         out.push_str("\"${ROWS[r]}\"")
     }
     out.push_str("]}")
-}
-
-/// The menu with its line to logind, which is opened when first needed.
-pub struct Power {
-    pub menu: Menu = Menu.new()
-    /// Rings when a second press comes too late.
-    pub late: i32 = -1
-    /// The line, once opened.
-    pub link: Vec<dbus.Link> = []
-    /// The compositor is a scoot, when last looked.
-    pub scoot: bool = false
-    /// A deed to ask for if the line is up in time: one that comes long
-    /// after its press, when a bus comes back, would be a nasty surprise.
-    priv owed: Option<u64> = .None
-    priv owed_until: u64 = 0
-    /// That there is no bus was said.
-    priv told: bool = false
-}
-
-pub fn Power.off() -> Power { Power {} }
-
-pub fn Power.close(mut p: Power) needs { std.os.Libc } {
-    for l in mut p.link { l.close() }
-    p.link.clear()
-    if p.late >= 0 { std.os.close_quiet(std.os.from_raw(p.late)) }
-    p.late = -1
-}
-
-/// What to poll: the bus's socket and for what, its watch, its timer.
-/// What can wake it: the link to the bus, or a second press that did not come.
-@derive(Copy, Eq)
-pub enum Source { Bus(dbus.Part), Late }
-
-pub fn Power.sources(p: Power) -> [(i32, i16, Source); 4] {
-    let late = (p.late, scootkit.turn.IN, Source.Late)
-    if p.link.len() == 0 { return [late, (-1, 0, .Late), (-1, 0, .Late), (-1, 0, .Late)] }
-    let l = p.link[0].sources()
-    [(l[0].0, l[0].1, .Bus(.Socket)), (l[1].0, l[1].1, .Bus(.Watch)), (l[2].0, l[2].1, .Bus(.Timer)), late]
-}
-
-pub fn Power.look(mut p: Power) needs { std.sys.Env, scootkit.sys.Sys } {
-    p.scoot = if scootkit.control.scoot_path() is .Some(path) { scootkit.sys.exists(path) } else { false }
-}
-
-/// Row `r` was pressed. Returns what is left to do and why not.
-pub fn Power.press(mut p: Power, s: Settings, r: u64) -> (Do, str) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    p.look()
-    let why = p.menu.refused(s, r, p.scoot)
-    if why != "" { return (.Arm, why) }
-    let what = p.menu.press(s, r)
-    if what == .Arm {
-        if p.late < 0 { p.late = scootkit.sys.alarm() ?? -1 }
-        let _ = scootkit.sys.ring(p.late, CONFIRM) ?? ()
-        if needs_logind(s) {
-            p.connect()
-            p.refresh()
-        }
-    } else if what == .Ask {
-        p.connect()
-        return (what, p.ask_for(r))
-    }
-    (what, "")
-}
-
-priv fn Power.connect(mut p: Power) needs { std.sys.Env, std.os.Libc, dbus.sys.Sys } {
-    if p.link.len() == 0 { p.link.push(dbus.Link.open(dbus.system_bus(std.bytes.of_str(std.os.env("DBUS_SYSTEM_BUS_ADDRESS") ?? "")), MOST)) }
-    p.tell()
-}
-
-/// Says once that there is no bus, until there is.
-priv fn Power.tell(mut p: Power) needs { std.os.Libc } {
-    let absent = p.link[0].socket < 0
-    if absent && !p.told { warn("no system bus (${p.link[0].why}); waiting for one") }
-    p.told = absent
-}
-
-priv fn Power.ask_for(mut p: Power, r: u64) -> str needs { std.os.Libc, dbus.sys.Sys } {
-    if p.link.len() == 0 || p.link[0].socket < 0 { return "no system bus" }
-    if !p.link[0].conn.live() {
-        // Still signing in.
-        p.owed = .Some(r)
-        p.owed_until = dbus.sys.now_ms() + CONFIRM / 1_000_000
-        return ""
-    }
-    if p.call(r - SUSPEND + 3) { "" } else { "logind is busy; try again" }
-}
-
-/// Asks what logind can do, if that is not known or old.
-pub fn Power.refresh(mut p: Power) needs { std.os.Libc, dbus.sys.Sys } {
-    if p.link.len() == 0 || !p.link[0].conn.live() { return }
-    p.forget()
-    let ask = p.menu.ask(dbus.sys.now_ms())
-    for i in 0..3 { if ask[i] && !p.call(i) { p.menu.unanswered(i) } }
-}
-
-/// Stops waiting for what should have come long ago.
-priv fn Power.forget(mut p: Power) {
-    let now = dbus.sys.now_ms()
-    p.link[0].conn.now = now
-    if now < PATIENCE { return }
-    while p.link[0].conn.give_up(now - PATIENCE) is .Some(token) { p.menu.unanswered(token) }
-}
-
-/// Sends call `token`: 0 to 2 are the questions, 3 to 5 the deeds.
-priv fn Power.call(mut p: Power, token: u64) -> bool needs { std.os.Libc, dbus.sys.Sys } {
-    p.link[0].conn.now = dbus.sys.now_ms()
-    let deed = token >= 3
-    let member = if deed { CALLS[token - 3].clone() } else { "Can${CALLS[token]}" }
-    p.link[0].conn.call(NAME, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", member, if deed { "b" } else { "" }, .Some(token))
-    // It may ask for a password.
-    if deed { p.link[0].conn.out.bool(true) }
-    let sent = p.link[0].conn.end()
-    if p.link[0].finish() {
-        p.menu.lost()
-        return false
-    }
-    sent
-}
-
-/// The second press did not come. True if one was waited for.
-priv fn Power.too_late(mut p: Power) -> bool needs { std.os.Libc } {
-    let spent: [u8; 8] = [0; 8]
-    // Rearmed since: this was the old time.
-    if (std.os.Libc.read(p.late, mut spent) ?? 0) <= 0 { return false }
-    let was = p.menu.armed is .Some(_)
-    p.menu.armed = .None
-    was
-}
-
-/// Acts on `part`, which is ready. True if something shows for it.
-pub fn Power.ready(mut p: Power, part: Source) -> bool needs { std.os.Libc, dbus.sys.Sys } {
-    let .Bus(ready) = part else { return p.too_late() }
-    if p.link.len() == 0 { return false }
-    let changed = false
-    let up = false
-    p.link[0].ready(.Some(ready))
-    while p.link[0].conn.next() is .Some(e) {
-        if e.what == .Ready { up = true }
-        else if e.what == .Reply {
-            let odd = false
-            if p.menu.answered(e.token, p.link[0].conn.text(e.m.signature), p.link[0].conn.text(e.m.body), mut odd) { changed = true }
-            if odd && p.menu.first_odd() { warn("logind answered what was not asked; keeping what is shown") }
-        } else if e.what == .Failed || e.what == .Lost {
-            let name: Option<str> = if e.what == .Failed { .Some(p.link[0].conn.text(e.m.error).to_str() ?? "") } else { .None }
-            if p.menu.failed(e.token, name) {
-                warn(p.menu.error)
-                changed = true
-            }
-        }
-    }
-    if p.link[0].finish() {
-        p.menu.lost()
-        p.owed = .None
-        changed = true
-    }
-    p.tell()
-    if up {
-        p.refresh()
-        if p.owed is .Some(r) {
-            p.owed = .None
-            if dbus.sys.now_ms() < p.owed_until { let _ = p.call(r - SUSPEND + 3) }
-        }
-    }
-    changed
-}
-
-priv fn warn(why: str) needs { std.os.Libc } { std.os.write_stderr(std.bytes.of_str("scootbar: power: ${why}\n")) }
-
-/// Asks logind anew what it can do, if anything is left to it.
-pub fn Power.freshen(mut p: Power, s: Settings) needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
-    p.look()
-    if !needs_logind(s) { return }
-    p.connect()
-    p.refresh()
 }
 
 /// Its popup: what went wrong last, and the rows there are.

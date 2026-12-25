@@ -61,7 +61,7 @@ A change here starts no Rust job, and a Rust change none of these.
 | each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 3 to 4 each, 12 to 14 in all |
 | merge queue, main; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 5 on arm64, 10 on x86-64 |
 | the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 7 each |
-| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, two builds with the same bytes, the age of the order lists, every system | about 6 hours |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), two builds with the same bytes, the age of the order lists, every system | about 6 hours |
 
 **These are estimates:** times on 4 cores of vm2, doubled, and a minute to set up. None of it has run on GitHub yet, and
 nothing has run on a real x86-64 processor. A pull request should have its answer in 4 to 5 minutes, one of them the `changes` job.

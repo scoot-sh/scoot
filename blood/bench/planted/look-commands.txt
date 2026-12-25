@@ -68,12 +68,12 @@ by: [ -n "$RUST" ] && [ -n "$LOOKS" ] || exit 75; case "$SCENE" in take-*) s=loo
 ====
 >>>>
 
-<<<< scootctl/looks/auto.blood  # look_at @over_one
+<<<< scootctl/looks/systemd.blood  # look_at @over_one
     if kind is .Symlink { return .Foreign }
 ====
 >>>>
 
-<<<< scootctl/looks/auto.blood  # systemctl @auto_hours
+<<<< scootctl/looks/systemd.blood  # systemctl @auto_hours
     if !r.ok { fail no("${said} failed (${r.end}): ${r.err.trim()}") }
 ====
     if r.ok { fail no("${said} failed (${r.end}): ${r.err.trim()}") }
