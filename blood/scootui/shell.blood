@@ -60,8 +60,10 @@ pub enum News {
     Key { keysym: u32, held: bool }
     /// Caps Lock, Num Lock or the layout changed.
     Lights
-    /// The pointer is at a place of a surface, in 256ths of its pixels.
-    Pointer { surface: u32, x: i64, y: i64 }
+    /// The pointer is at a place of a surface, in 256ths of its pixels. A hand
+    /// `moved` it there, or a finger is; else the surface came to a pointer that
+    /// rests: a press is for what is there, but nobody has pointed at that.
+    Pointer { surface: u32, x: i64, y: i64, moved: bool }
     PointerLeft
     Button { button: u32, down: bool }
     /// The wheel or touchpad moved, in 120ths of a notch, down positive.

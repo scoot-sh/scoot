@@ -45,7 +45,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | S7 | `scoot msg type` refuses `…` and `ẞ` on a German keyboard and `#` on a Russian one | live | it tries one key and one of the sign's two numbers |
 | S8 | On a Russian or Greek layout the built-in key bindings are dead | live | `compositor/keybindings.rs` |
 | S9 | The lights of num, caps and scroll lock are never lit | live, pretended card | `compositor/tty` |
-| S10 | A window or card that comes up under a pointer at rest is often not told of it: it lights up only when the pointer moves (missed 50 of 64 times, with either notifier; Blood 0 of 64) | live | the pointer's focus |
+| S10 | A window or card that comes up under a pointer at rest is often not told of it: it lights up only when the pointer moves (missed 50 of 64 times, with either notifier; Blood 0 of 64). #1430, still open, tells it; cards and bars then light up only once the pointer moves, on purpose, in both | live | the pointer's focus |
 | S11 | A pointer that a game holds stays held after the user leaves the workspace | live | `compositor/relative_pointer.rs` |
 | S12 | A swipe that begins while columns slide makes them jump | live | `compositor/gesture.rs` |
 | S13 | A drag is dropped on a program that did not accept it; the program that offers is never told a `target` | live, no run kept | `compositor/selection.rs` |

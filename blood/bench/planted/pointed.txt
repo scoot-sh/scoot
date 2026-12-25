@@ -1,0 +1,157 @@
+# What comes to a pointer at rest is not pointed at, and a stack keeps the hand on it.
+
+<<<< scootnotify/grip.blood
+pub fn Grip.came(mut g: Grip, x: f64, y: f64) {
+    g.leave()
+====
+pub fn Grip.came(mut g: Grip, x: f64, y: f64) {
+    g.hovers = true
+>>>>
+
+<<<< scootnotify/screen.blood
+s.grip.hovers || s.sh.away()
+====
+s.grip.at is .Some(_) || s.sh.away()
+>>>>
+
+<<<< scootnotify/screen.blood
+if s.grip.hovers { s.grip.over(s.scene.stack, s.moves, now) } else { Hit.Nothing }
+====
+s.grip.over(s.scene.stack, s.moves, now)
+>>>>
+
+<<<< scootnotify/screen.blood
+s.grip.down(button, s.grip.over(s.scene.stack, s.moves, now),
+====
+s.grip.down(button, s.scene.hover,
+>>>>
+
+<<<< scootnotify/screen.blood
+if moved { s.grip.move_to(px, py, s.sh.stamp(), s.moves.active()) } else { s.grip.came(px, py) }
+====
+s.grip.move_to(px, py, s.sh.stamp(), s.moves.active())
+>>>>
+
+<<<< scootnotify/screen.blood
+deck: s.c.deck && !s.grip.hovers,
+====
+deck: s.c.deck && s.grip.at is .None,
+>>>>
+
+<<<< scootnotify/screen.blood
+    if s.grip.hovers && s.grip.at is .Some((x, y)) { scootui.draw.area.add_pixel(x + room[3], y + room[0], whole, mut areas) }
+
+====
+>>>>
+
+<<<< scootnotify/screen.blood
+    if s.grip.hovers { s.moves.kept = height }
+
+====
+>>>>
+
+<<<< scootnotify/screen.blood
+s.moves.kept = if was { 0 } else { s.moves.height }
+====
+s.moves.kept = 0
+>>>>
+
+<<<< scootnotify/screen.blood
+if s.c.deck || was && s.moves.height > s.scene.stack.height { s.stale = true }
+====
+if s.c.deck { s.stale = true }
+>>>>
+
+<<<< scootnotify/screen.blood
+    s.grip.leave()
+    s.moves.kept = 0
+
+====
+    s.grip.leave()
+
+>>>>
+
+<<<< scootnotify/screen.blood
+if s.c.corner.edge == .Bottom { l.y =
+====
+if s.c.corner.edge == .Bottom && s.moves.active() { l.y =
+>>>>
+
+<<<< scootnotify/motion.blood
+{ if m.bottom { std.num.max(m.height - height, 0) } else { 0 } }
+====
+{ if m.bottom && m.active() { std.num.max(m.height - height, 0) } else { 0 } }
+>>>>
+
+<<<< scootnotify/grip.blood
+on(p.rect, x, y - m.shift(s.height))
+====
+on(p.rect, x, y)
+>>>>
+
+<<<< scootui/draw/area.blood
+whole.holds(x, y) && !out.any({ r => r.holds(x, y) })
+====
+whole.holds(x, y)
+>>>>
+
+<<<< scootui/seat.blood
+pointed(mut sh, e, 2, false)
+====
+pointed(mut sh, e, 2, true)
+>>>>
+
+<<<< scootui/asks.blood
+pointed(mut sh, e, 4, true)
+====
+pointed(mut sh, e, 4, false)
+>>>>
+
+<<<< scoot-greet/controls.blood
+if moved && spot is .Some(s)
+====
+if spot is .Some(s)
+>>>>
+
+<<<< scootbar/pointer.blood
+    p.moved = false
+
+====
+>>>>
+
+<<<< scootbar/tip.blood
+moved || h.state is .Spent(s) && over == Option<Spot>.Some(s)
+====
+moved
+>>>>
+
+# What only the running programs show; SCOOT is one that tells a pointer that comes from one that rests.
+by: [ -n "$SCOOT" ] && [ -n "$FONT" ] || exit 75; ONLY=$SCENE timeout 150 $PYTHON bench/at-rest.py $SCOOT $PROGRAM $PROGRAM $PROGRAM
+
+<<<< scootbar/hands.blood  # a bar that comes to the pointer lights up @bar
+if b.pointer.moved && b.pointed()
+====
+if b.pointed()
+>>>>
+
+<<<< scootbar/popups.blood  # and tells a tip @bar
+b.pops.hover.rests_on(b.pops.tipped, b.pointer.moved)
+====
+b.pops.tipped
+>>>>
+
+<<<< scootbar/popups.blood  # a popup that comes to the pointer has a row @bar
+    // The row lit is the keyboard's too: it waits for the pointer to move, or to press.
+====
+    let hand = b.pops.all[i].hand
+    let (x, y) = b.pops.all[i].spot()
+    let _ = hand.move_to(b.pops.all[i].sheet, b.pops.all[i].canvas.plan, x, y)
+    b.pops.all[i].handle(hand)
+>>>>
+
+
+<<<< scootlaunch/panel.blood  # the pointer chooses @list
+a.inside = true }
+====
+a.inside = true; if a.panel.row_at(a.y) is .Some(r) { let _ = a.panel.ui.click(r) } }
+>>>>

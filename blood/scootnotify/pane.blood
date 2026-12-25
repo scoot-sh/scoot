@@ -238,7 +238,7 @@ pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mu
             s.plead(plea, s.sh.typed(), mut wishes)
             true
         }
-        .Pointer { surface, x, y } => {
+        .Pointer { surface, x, y, .. } => {
             if surface != id { return false }
             s.pane.inside = true
             let was = s.marked()

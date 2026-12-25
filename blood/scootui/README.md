@@ -5,6 +5,10 @@ the outputs, surfaces, scales, frame pacing, keyboard and pointer; the app reads
 `shell.open(id, changed)` says which rectangle this buffer lacks, `put` copies it, `show` commits.
 `bench/layer-probe` is a whole app in 60 lines.
 
+What comes to a pointer at rest is not pointed at: `News.Pointer` says whether a hand `moved` it there. A press counts
+either way; light, hints, cards that wait and the row of a list are for a pointer that moved. The bar has the same rule in
+its own `pointer`.
+
 | Files | What |
 |---|---|
 | `keyboard`, `repeat`, `list` | keymaps, dead keys, Caps Lock; key repeat; a list's selection |

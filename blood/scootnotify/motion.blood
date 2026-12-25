@@ -77,6 +77,9 @@ pub struct Moves {
     pub landed: Vec<u32> = []
     /// The height that everything on its way needs.
     priv hold: i64 = 0
+    /// The height kept while a hand is on the stack: one that gets shorter under it
+    /// must not be taken for left.
+    pub kept: i64 = 0
     /// The height there is, and the room around the stack; the bell is in the
     /// same pixels.
     pub height: i64 = 0
@@ -106,7 +109,7 @@ pub fn Moves.on(m: Moves) -> bool { m.length > 0 }
 pub fn Moves.active(m: Moves) -> bool { m.movers.len() + m.leavers.len() > 0 }
 
 /// The least height of the stack's surface now.
-pub fn Moves.needs(m: Moves) -> i64 { if m.active() { m.hold } else { 0 } }
+pub fn Moves.needs(m: Moves) -> i64 { std.num.max(if m.active() { m.hold } else { 0 }, m.kept) }
 
 pub fn Moves.moving(m: Moves, id: u32) -> bool { m.movers.any({ t => t.id == id }) }
 
@@ -354,7 +357,7 @@ pub fn Mover.edge(t: Mover) -> i64 { t.e }
 pub fn Leaver.edge(g: Leaver) -> i64 { g.e }
 
 /// How far down the surface the stack begins.
-pub fn Moves.shift(m: Moves, height: i64) -> i64 { if m.bottom && m.active() { std.num.max(m.height - height, 0) } else { 0 } }
+pub fn Moves.shift(m: Moves, height: i64) -> i64 { if m.bottom { std.num.max(m.height - height, 0) } else { 0 } }
 
 /// A place on the screen as the card `c`, drawn elsewhere now, has it.
 pub fn Moves.back(m: Moves, c: Shape, x: i64, y: i64, now: u64) -> (i64, i64) {

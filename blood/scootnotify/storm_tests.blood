@@ -8,14 +8,14 @@ priv const DAWN: u64 = 5_000_000_000
 priv const MS: u64 = 1_000_000
 
 /// A daemon's screen with a compositor, without a bus.
-priv struct Rig {
-    talk: Talk
-    screen: Screen
-    c: scootui.pretend.Compositor
-    config: Config
+pub struct Rig {
+    pub talk: Talk
+    pub screen: Screen
+    pub c: scootui.pretend.Compositor
+    pub config: Config
     look: str
-    gap: i64 = 12
-    ns: u64 = DAWN
+    pub gap: i64 = 12
+    pub ns: u64 = DAWN
     /// How it was opened last.
     ask: CenterAsk = CenterAsk {}
     touched: bool = false
@@ -24,9 +24,9 @@ priv struct Rig {
     ends: (i32, i32)
 }
 
-priv fn Rig.now(r: Rig) -> Now { Now { at: r.ns / MS, wall: 1_700_000_000_000 + r.ns / MS } }
+pub fn Rig.now(r: Rig) -> Now { Now { at: r.ns / MS, wall: 1_700_000_000_000 + r.ns / MS } }
 
-priv fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
+pub fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asserts } fails { scoot_look.Bad } {
     if name == "" { return Look {} }
     let text = scootui.test_looks.at(name)?.notify(scoot_look.Inputs {})
     let .Ready { settings, .. } = scoot_look.Reader.Notifications.settings(std.bytes.of_str(text)) else { return Look {} }
@@ -38,7 +38,7 @@ priv fn worn(name: str) -> Look needs { std.sys.Env, std.sys.Fs, std.r#test.Asse
     l
 }
 
-priv fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), move talk: Talk, config: Config, ns: u64) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno } {
+pub fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), move talk: Talk, config: Config, ns: u64) -> Rig needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, std.r#test.Asserts } fails { scoot_look.Bad, Blind, std.os.Errno } {
     c.start()
     let screen = Screen.on(ends.0, config, worn(look)?, scootui.test_fonts.dejavu(), 12)?
     screen.sh.flush() ?? ()
@@ -48,7 +48,7 @@ priv fn rig(look: str, move c: scootui.pretend.Compositor, ends: (i32, i32), mov
     Rig { talk, screen, c, config: config.clone(), look: look.clone(), ns, ends }
 }
 
-priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
+pub fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     for f in r.c.faces { r.screen.sh.close(f.id) }
     // It watches for a wallpaper as long as it is frosted.
     let _ = r.screen.frost.wear(scootui.frost.Style {})
@@ -58,7 +58,7 @@ priv fn Rig.close(mut r: Rig) needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys,
 }
 
 /// What the daemon does each time it wakes, as House.show has it.
-priv fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } fails { scootui.shell.Lost } {
+pub fn Rig.turn(mut r: Rig) needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone } fails { scootui.shell.Lost } {
     let t = r.now()
     r.talk.s.tick(mut r.talk.c, t)
     r.screen.sh.read()?

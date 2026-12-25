@@ -88,6 +88,7 @@ an option or a word.
 | #1427 test: a window at rest stays asleep when the clock is set | no such fault; the check was missing | `bench/idle.py` |
 | #1428 test: where a timed preview looks at its mark | the check was missing | `scootctl/looks/swap_tests.blood` "a trial that begins while an older one waits to end stays on", "a trial whose end cannot be started takes only its own mark away" |
 | #1429 test: an X window before its first buffer | no such fault; the check was missing | `scoot/xwindow_tests.blood` "an X window with a surface and nothing drawn on it is neither seen nor clicked" |
+| #1430, still open (fbf154c13), the apps' half: what comes to a pointer at rest is not pointed at | came with `enter` before, as in Rust; now from the first motion on. Cards that a hand is on keep the height and the pixel under it when others go, so their time does not run on; a press lands with or without a motion | `scootnotify/hover_tests.blood`, both edges, list and deck, with motion and without; `scootui/seat_tests.blood`; `scootbar/tip_tests.blood`, `pointer_tests.blood`; `scoot-greet/controls_tests.blood`; `bench/at-rest.py` plays bar, cards and launcher |
 
 Found on the way, seen live: `scootctl look` took a link for no file at all. NixOS puts links in the config
 folders, so there the declared look, its claims and the wiring went unseen. Fixed:

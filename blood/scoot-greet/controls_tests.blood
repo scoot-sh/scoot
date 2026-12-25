@@ -198,3 +198,20 @@ test "keys go to the field while the keyboard is there, and a session that was p
     let _ = c.key(.Down, false, Wishes {}, 0)
     assert c.open == .Sessions && c.key(.Enter, false, Wishes {}, 0) == .Start(1) && c.open == .Nothing
 }
+
+test "a list keeps the keyboard's row under a pointer at rest, which can press and light a button" {
+    for people in [true, false] {
+        let c = Controls { has_people: true, has_sessions: true, can: [true; 3], initials: ['a', 'b', 'b'], person: 2, session: 2 }
+        c.people.fit(3, 3)
+        c.sessions.fit(3, 3)
+        let (spot, open): (Spot, Spot) = if people { (.Among(1), .Person) } else { (.Session(1), .Chip) }
+        let _ = c.press(.Some(open), NOW)
+        assert (if people { c.people.chosen } else { c.sessions.chosen }) == 2
+        let _ = c.point(.Some(spot), false)
+        assert (if people { c.people.chosen } else { c.sessions.chosen }) == 2
+        let _ = c.point(.Some(spot), true)
+        assert (if people { c.people.chosen } else { c.sessions.chosen }) == 1
+        assert c.press(.Some(spot), NOW) == (if people { Act.Choose(1) } else { .Start(1) })
+        assert c.point(.Some(.Button(.Suspend)), false) && c.over == .Some(.Button(.Suspend))
+    }
+}
