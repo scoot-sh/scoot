@@ -71,7 +71,10 @@ test "any words are a request or a refusal" {
     verify.property(seed: 4, trials: 20_000) { mut t =>
         let args: Vec<str> = []
         for _ in 0..t.pick(7) { args.push(some[t.pick(some.len())].clone()) }
-        let looked = try { look_command(args)?.len() > 0 } catch { Usage { why } => why.len() > 0 }
+        let looked = try { {
+            let _ = read_look(args)?
+            true
+        } } catch { Usage { why } => why.len() > 0 }
         let asked = try { {
             let _ = Job.parse(args)?
             true

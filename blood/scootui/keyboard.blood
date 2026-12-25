@@ -148,8 +148,11 @@ priv fn use_table(mut k: Keyboard, table: Option<std.ffi.Ptr<u8>>) needs { Xkb }
 }
 
 /// The locale programs are to speak, by the environment.
-pub fn locale() -> str needs { std.sys.Env } {
-    for name in ["LC_ALL", "LC_CTYPE", "LANG"] {
+pub fn locale() -> str needs { std.sys.Env } { locale_of("LC_CTYPE") }
+
+/// The one for a matter that may have its own: `LC_TIME`.
+pub fn locale_of(matter: str) -> str needs { std.sys.Env } {
+    for name in ["LC_ALL", matter.clone(), "LANG"] {
         if std.sys.Env.var(name) is .Some(v) { if !v.is_empty() { return v.clone() } }
     }
     "C"

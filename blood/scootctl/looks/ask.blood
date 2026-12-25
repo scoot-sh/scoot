@@ -1,80 +1,67 @@
-/// What a right `look` command asks. `scootctl.look_command` has refused every
-/// wrong one before this looks at it, so nothing is checked twice.
+/// What each `look` command asks for. `scootctl.read_look` makes one of a
+/// command line, so a command gets what it needs and nothing it has to look up.
 namespace looks
 
+/// So many seconds never end, and a clock can still count them.
+pub const FOREVER: u64 = 1_000_000_000
+
+/// How any of them was asked for.
 pub struct Ask {
-    pub verb: str = ""
-    /// The first word that is no option: a look, or a folder.
-    pub name: str = ""
-    /// The one after it: `target add` has its folder here.
-    pub second: str = ""
     pub json: bool = false
     pub state: Option<str> = .None
     pub socket: Option<str> = .None
-    priv given: Vec<(str, str)> = []
 }
 
-/// The options that take a value.
-const VALUED: str = "--origin --out --wallpaper --only-if-generation --for --from --from-image --base --after --width --height --timeout"
-
-/// Those of `auto`; elsewhere two of these stand alone.
-const TIMED: str = "--light --dark --schedule --latitude --longitude"
-
-pub fn Ask.of(words: [str]) -> Ask {
-    let ask = Ask {}
-    // These three may stand anywhere, even between an option and its value.
-    let own: Vec<str> = []
-    let i: u64 = 0
-    while i < words.len() {
-        let w = words[i].clone()
-        i += 1
-        if w == "--json" { ask.json = true }
-        else if w.starts_with("--state=") { ask.state = .Some(w[8..].clone()) }
-        else if w.starts_with("--socket=") { ask.socket = .Some(w[9..].clone()) }
-        else if (w == "--state" || w == "--socket") && i < words.len() {
-            if w == "--state" { ask.state = .Some(words[i].clone()) } else { ask.socket = .Some(words[i].clone()) }
-            i += 1
-        } else if ask.verb == "" { ask.verb = w } else { own.push(w) }
-    }
-    i = 0
-    let valued = if ask.verb == "auto" || ask.verb == "_auto-fire" { TIMED } else { VALUED }
-    while i < own.len() {
-        let w = own[i].clone()
-        i += 1
-        if !w.starts_with("--") {
-            if ask.name == "" { ask.name = w } else if ask.second == "" { ask.second = w }
-        } else if scoot_look.find(w, "=") is .Some(at) {
-            let name = w[0..at].clone()
-            let value = w[at + 1..].clone()
-            ask.given.push((name, value))
-        } else if scoot_look.is_word(valued, w) && i < own.len() {
-            ask.given.push((w, own[i].clone()))
-            i += 1
-        } else {
-            ask.given.push((w, ""))
-        }
-    }
-    ask
+@derive(Eq)
+pub enum Command {
+    List { names_only: bool }
+    Current
+    Show { name: str }
+    Validate(Judged)
+    Build { of: Judged, out: str }
+    Apply { name: str, how: Wish, keep: bool }
+    /// Keeps the look that is on trial.
+    Keep
+    Cycle(Step)
+    Pick
+    Sync { toolkit: bool }
+    /// Switches it, or tells how it stands.
+    Toolkit { to: Option<bool> }
+    New { name: str, base: str }
+    Draw(Drawing)
+    Watch { folder: str, origin: scoot_look.Origin, toolkit: bool }
+    /// Of the look that is worn, if none is named.
+    Preview { target: Option<str>, origin: scoot_look.Origin, shot: Option<Shot> }
+    Install { from: str, trust: bool }
+    AddTarget { from: str, trust: bool }
+    Export { name: str, out: Option<str> }
+    Save { name: str }
+    Wiring
+    Auto(Auto)
+    /// What a unit of `auto` runs.
+    Fire { plan: Plan }
+    /// What `apply --for` leaves behind.
+    Revert { since: u64, seconds: u64 }
 }
 
-pub fn Ask.has(a: Ask, option: str) -> bool { a.value(option) is .Some(_) }
+/// A look by its name, or by the folder it lies in, and who it counts as from.
+@derive(Eq)
+pub struct Judged { pub target: str, pub origin: scoot_look.Origin = .User, pub trust: bool = false }
 
-/// The value of an option, the last one if it was given twice.
-pub fn Ask.value(a: Ask, option: str) -> Option<str> {
-    let out: Option<str> = .None
-    for (name, value) in a.given { if name == option { out = .Some(value.clone()) } }
-    out
-}
+@derive(Copy, Eq)
+pub enum Step { Next, Prev, Random }
 
-pub fn Ask.number(a: Ask, option: str) -> Option<u64> {
-    let .Some(v) = a.value(option) else { return .None }
-    .Some(std.text.parse_u64(v) ?? 0)
-}
+/// A look to be made of a picture.
+@derive(Eq)
+pub struct Drawing { pub name: str, pub picture: str, pub base: Base = .Usual, pub dark: Option<bool> = .None }
 
-pub fn Ask.origin(a: Ask) -> scoot_look.Origin {
-    let .Some(word) = a.value("--origin") else { return .User }
-    scoot_look.Origin.named(word) ?? .User
-}
+/// What a drawn look stands on.
+@derive(Eq)
+pub enum Base { Usual, Nothing, Named(str) }
 
-/// The same person asking for a look to be applied, with nothing else said.
-pub fn Ask.to_apply(a: Ask, name: str) -> Ask { Ask { verb: "apply", name: name.clone(), json: a.json, state: a.state.clone(), socket: a.socket.clone() } }
+/// A picture to be taken.
+@derive(Eq)
+pub struct Shot { pub out: Option<str> = .None, pub width: u64 = 1600, pub height: u64 = 1000, pub seconds: u64 = 60 }
+
+@derive(Eq)
+pub enum Auto { Tell, Off, On { plan: Plan } }

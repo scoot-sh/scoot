@@ -4,7 +4,7 @@ namespace scootctl
 /// The request ran and did not end well.
 pub struct Failed { pub why: str }
 
-pub fn run(job: Job) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Failed } {
+pub fn run(job: Job) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, ipc.Wire } fails { Failed } {
     match job {
         .LockAndWait => lock_and_wait()?
         .Follow(events) => follow(events)?
@@ -37,7 +37,7 @@ priv fn ask(q: ipc.Request) -> ipc.Response needs { std.sys.Env, std.sys.Clock, 
 }
 
 /// Prints each event on a line, until the compositor ends it.
-priv fn follow(events: [ipc.EventKind]) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Failed } {
+priv fn follow(events: [ipc.EventKind]) needs { std.sys.Env, std.sys.Clock, std.os.Libc, ipc.Wire } fails { Failed } {
     let kinds: Vec<ipc.EventKind> = []
     for k in events { kinds.push(k) }
     let line = std.bytes.Bytes.new()

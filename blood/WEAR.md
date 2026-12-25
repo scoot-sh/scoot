@@ -35,16 +35,20 @@ in `scootnotify/look.blood`. A toast that is up is laid out anew.
 ## Proven
 
 Rust against itself was the control, and differed in nothing unless it is said.
-The live desktop and the frosted notifications are of the merge with 7717b295e, all
-tests of the one with 1b4a4c4aa, and both were built from nothing, as Blood 0.0.22 can
-give back old code after some edits. The costs are of ac34661b7. The other
-runs are of builds before that, from stores that were in use, and were not repeated.
+The Rust programs are of eb2856898 with all their features (the bar before that lacked
+popups and looks). The live desktop, the bar, its popups, the costs, the planted bugs
+and all tests are of this tree, built from nothing, as Blood 0.0.22 can give back old
+code after some edits. Most scenes of popups came before the last change, the order of
+sums in `area.blood`; the two that show it, `icons` and `ends`, after. The frosted notifications are of the merge with 7717b295e, from
+nothing too. The other runs are of older builds, from stores in use, not repeated.
 
 | Script | What | Result |
 |---|---|---|
-| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup (which closes: "Still shaped"), card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Center: 1,812 and 1,768, bug 9. Desktop: only the toast, which wears the new look. Launcher: 589 to 972, its SVG icons. Popups have no counterpart here: see "Still shaped" |
+| `wear-live.sh` | the whole desktop with no settings and, in Blood, no `--font`: in no look, afterglow, linen, afterglow; in each a card, the center, a popup, launcher and gallery; then three looks applied over an open popup, card and gallery | all programs live to the end. Cards, gallery, bare desktop and end: 0 pixels differ. Popup: only its corners (162 to 376). Center: bug 9, and the bell's flash of 2 s, which was just over (timed: as long in both). Desktop: only the toast, in the new look. Launcher: 438 to 735, its SVG icons. After a look over an open popup Rust's is gone, and the count on its bell |
+| `popups.py`, `LOOK=afterglow` or `linen` | 7 scenes of popups, tooltips and toasts at scale 1, 1.5 and 2, in no look and in both; Rust against itself: all the same | of 597 pictures each, 494, 254 and 254 are the same and 60, 317 and 317 differ only in the corners of a popup. The other 43, 26 and 26 are faults of Rust, sorted in `POPUPS.md` |
+| `popups.py kept` | four looks over an open popup, on a bar that lacks a module | Rust closes it at the first; Blood's wears each and still takes keys |
 | `notify-frost-parity.sh` | 12 scenes over a wallpaper in afterglow and linen, scale 1 | 24 pictures, all the same |
-| `wear-bar.sh` | the bar in each shipped look and 14 made up ones, broken ones too | 66 pictures, 6 differ, and in those Rust differs from itself too: the clock's minute. Blood has the power module there as well, which this build of Rust's bar lacks |
+| `wear-bar.sh` | the bar in each shipped look and 14 made up ones, broken ones too | 66 pictures, 6 differ, and in those Rust differs from itself too: the clock's minute |
 | `launch-looks.py` | the gallery, at scales 1 and 1.5: keys, pointer, requests, trials, damage | 50 cases, 199 pictures: all the same but the words for a missing font. On the last build 8 of the cases again, 38 pictures: the same; a whole run on it was stopped, as the busy host upset it |
 | `launch-panel.py` | the launcher with shadows and motion, at scales 1, 1.5 and 2 | 243 cases: 3 differ in words, 2 in a panel as wide as the screen (at 2: 1376 pixels, by 10 of 255 at most); Rust once differed from itself. In 39 pictures Rust has old corners: bug 6 |
 | `notify-look.sh` | 13 cards in both shipped looks | the same; no wallpaper program ran |
@@ -53,36 +57,40 @@ runs are of builds before that, from stores that were in use, and were not repea
 | `look-take.py` | `install`, `target add`, `preview --capture`: 224 folders, tar files, addresses and repositories, served by the script itself | 217 the same, 7 differ: below |
 | `look-take.py`, 600 damaged tar files | Blood may take no more than Rust | 0 taken that Rust refuses, 36 refused that Rust takes |
 | `look-watch.py` | `look watch`: 65 saves, whole, cut, moved in, wrong, the folder gone | 63 the same, 2 in the words for a corrupt record |
-| `wear-plants.py` | bugs planted | 36, all caught, 8 of them only after new tests. The three that swap things, or came after one that did, again from nothing: caught |
+| `wear-plants.py` | bugs planted | 45, each built from nothing: 44 caught, and one that the compiler refuses, for `Modules.wear` has no way to the bus. 8 were caught only after new tests |
 
 Of the 7: four are Rust's bugs 1 to 3 below, three are words. Messages
 differ in general by `(os error N)` and in how a TOML error is told.
 
-Tests: scoot-look 61, scootbar 295, scootlaunch 87, scootctl 62, scootnotify 87,
-scootui 87, scootkit 91, scootlock 22, scoot-greet 51, scoot 448; 1,588 in all packages. A step of a fade and a frame of a
-moving panel take no memory (`@budget`), and nothing wakes at rest.
+Tests: scoot-look 61, scootbar 299, scootlaunch 87, scootctl 62, scootnotify 87,
+scootui 87, scootkit 93, scootlock 22, scoot-greet 51, scoot 448; 1,594 in all 23
+packages that have any, `bench/lock-check` and `scootpam` with one each among them. A
+step of a fade and a frame of a moving panel take no memory (`@budget`), and nothing
+wakes at rest.
 
 ## Cost
 
-`wear-cost.sh`, medians of 5, 1920x1080, after the last merge. The host was busy with
-other work: two earlier runs were too noisy to use, and in one of them Blood's median
-fade took longer than Rust's. Opening the gallery is no faster than in Rust.
+`wear-cost.sh`, medians of 7 with the least and the most, 1920x1080, against the whole
+Rust bar, on three processors kept for it while others worked on the rest.
 
 | Processor time, or PSS | Rust | Blood |
 |---|---:|---:|
-| bar: a change of look | 2.2 ms | 1.5 ms |
-| bar: the same with a fade of 200 ms | 4.8 ms | 4.4 ms |
-| bar: 5 s at rest afterwards | 0, no wakeup | 0, no wakeup |
-| bar: memory | 5.5 MB | 3.3 MB |
-| launcher: opening, look worn | 48 ms | 36 ms |
-| launcher: memory | 8.2 MB | 6.7 MB |
-| gallery: opening | 23.7 ms | 24.6 ms |
-| gallery: memory | 19.5 MB | 16.6 MB |
+| bar: a change of look | 2.0 ms (1.4 to 2.8) | 0.6 ms (0.4 to 3.8) |
+| bar: the same with a fade of 200 ms | 3.6 ms (3.1 to 5.5) | 3.2 ms (2.2 to 3.8) |
+| bar: 5 s at rest afterwards | 0 | 0 |
+| bar: memory | 3.4 MB (3.0 to 5.6) | 3.2 MB (3.2 to 3.2) |
+| launcher: opening, look worn | 23.6 ms (15.0 to 52.9) | 20.8 ms (15.2 to 39.0) |
+| launcher: memory | 9.1 MB (7.2 to 9.3) | 7.2 MB (7.2 to 7.3) |
+| gallery: opening | 10.8 ms (7.3 to 75.3) | 10.8 ms (8.0 to 17.5) |
+| gallery: memory | 19.4 MB (17.6 to 21.2) | 16.3 MB (16.3 to 16.3) |
 | `look watch`: from a save to the look worn | 1.3 s | 0.4 s |
 
-With all of it open after the last look (`wear-live.sh`, three runs, PSS in MB, Rust then
-Blood): bar 3.7, 3.2 (Rust's without popups); notifications 2.8 to 4.7, 3.4; wallpaper
-4.4 to 4.6, 2.2; gallery 11.9 to 14.5, 11.7.
+PSS shares a page among all who map it, so Rust's is low while another agent runs the
+same program: alone, its bar holds 5.7 to 5.8 MB (three runs). The fade, the launcher
+and the gallery are too close to call a win. With all of it open after the
+last look (`wear-live.sh`, four runs, PSS in MB, Rust then Blood): bar 3.1 to 4.0, 3.5;
+wallpaper 4.1 to 4.7, 2.2; gallery 11.9 to 13.8, 11.6; **notifications 2.1 to 2.8, 3.4:
+there Rust wins**, and why was not looked into.
 
 Release builds with a compiler that was new to the store, at load 3: bar 20 s, launcher
 34 s, `scootctl` 31 s; after an edit 6 to 11 s. Rust's, from `LAUNCH.md` and `BAR.md`
@@ -94,6 +102,12 @@ on demand made it cheaper than Rust, for every bar and card.
 
 ## What Blood made different
 
+- **A look starts nothing anew.** It says only how things look, and its reader refuses
+  all else, so the bar dresses the modules that run (`Modules.wear`). An open popup
+  stays, wears the look and still takes keys; a bar that changes size takes it along.
+  On a machine without a battery or backlight, as any desktop, Rust starts every module
+  again at each look: the popup closes, the count on the bell is lost, and all
+  connections are made anew.
 - **Rules apart from the world.** `Shift`, `Glide`, `Wish`, `Model`, `Place`, `Inks`,
   `Parcel.unpack` and `Reader.settings` take values and give values: no clock, file or
   socket. A fade and the gallery are tested with made up times, without a screen.
@@ -122,19 +136,10 @@ on demand made it cheaper than Rust, for every bar and card.
   login screen takes it.
 - The plants are run by a script, not by `verify.breaks`, and nothing here is a
   `verify` model; the order of trials is a property against a plain retelling.
-- **Popups in a look were not held against Rust's.** They were looked at in both looks
-  and in none. The Rust bar of this VM has no popups; an older one (0.8.1) has, but
-  does not wear these looks. Without a look they were compared in `POPUPS.md`. To do
-  it: `RUSTBAR=... bench/wear-live.sh` with a bar that has them.
-- **On a machine that lacks a module's hardware, every look closes an open popup of the
-  bar and starts all its modules anew**, even the look that is worn. The usual bar has a
-  battery and a backlight module, so that is any desktop machine. While a module is
-  missing, a reload tries them all again (`Bar.adopt`); Rust has the same rule
-  (`takes_fast_path`), read in its code, not seen. With a bar that lacks nothing the
-  popup stays open and wears the new look: seen for both looks. A reload of the look
-  alone need not try the modules again; that is not done.
-- **A popup in linen has square light corners outside its round ones**, where its shadow
-  is left out. `POPUPS.md`, 7, says that Rust's are cut so too.
+- A reload of the config with a module missing starts all modules anew, to try it again,
+  and closes an open popup, as in Rust. To try only the missing one would be better.
+- `Bar.adopt` has no unit test of its own; the scene `kept` and `wear-live.sh` run it.
+  They found that a look which turns the title's dot off did not do so at once.
 - SVG icons differ a little (`LAUNCH.md`). Messages keep Rust's words.
 - `install` from the real web was never tried: only a server on this machine.
 - Nothing ran on a real screen, with a GPU, or in the user's session.

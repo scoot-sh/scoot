@@ -2,20 +2,25 @@
 /// programs, and its version.
 namespace scoot.help
 
-/// An option of the compositor, of the backends in `on`.
-pub struct Flag { pub name: str, pub takes: str = "", pub usual: str, pub about: str, pub on: str = "headless nested tty" }
+/// What an option sets. `scoot.args` has a line for each, or it does not compile.
+@derive(Copy, Eq)
+pub enum Sets { Width, Height, Outputs, Gpu, Mode, Renderer, Xwayland, PrivateLook, Socket, Config }
+
+/// An option of the compositor, of the backends in `on`. One that `takes`
+/// something says what is `missing` without it.
+pub struct Flag { pub name: str, pub sets: Sets, pub takes: str = "", pub missing: str = "", pub usual: str, pub about: str, pub on: str = "headless nested tty" }
 
 pub const FLAGS: [Flag; 10] = [
-    Flag { name: "--width", takes: "1-65535", usual: "1600", about: "output width in pixels (default 1600)", on: "headless nested" },
-    Flag { name: "--height", takes: "1-65535", usual: "1000", about: "output height in pixels (default 1000)", on: "headless nested" },
-    Flag { name: "--outputs", takes: "1-8", usual: "1", about: "headless outputs, left to right (default 1)", on: "headless" },
-    Flag { name: "--gpu", takes: "PATH", usual: "automatic", about: "DRM device, when the automatic choice is wrong", on: "tty" },
-    Flag { name: "--mode", takes: "WxH", usual: "the connector's preferred mode", about: "display mode, when the preferred one is wrong", on: "tty" },
-    Flag { name: "--renderer", takes: "cpu|gpu|auto", usual: "auto (or $$SCOOT_RENDERER, or the config file)", about: "which renderer composites each frame" },
-    Flag { name: "--xwayland", usual: "off", about: "run an XWayland server inside the session" },
-    Flag { name: "--private-look", usual: "off (on under --headless)", about: "keep this session's look swaps off the user state" },
-    Flag { name: "--socket", takes: "PATH", usual: "$$SCOOT_SOCKET or $$XDG_RUNTIME_DIR/scoot.sock", about: "where the IPC socket lives" },
-    Flag { name: "--config", takes: "PATH", usual: "$$XDG_CONFIG_HOME/scoot/config.toml", about: "which config file to read" },
+    Flag { name: "--width", sets: .Width, takes: "1-65535", missing: "--width", usual: "1600", about: "output width in pixels (default 1600)", on: "headless nested" },
+    Flag { name: "--height", sets: .Height, takes: "1-65535", missing: "--height", usual: "1000", about: "output height in pixels (default 1000)", on: "headless nested" },
+    Flag { name: "--outputs", sets: .Outputs, takes: "1-8", missing: "--outputs", usual: "1", about: "headless outputs, left to right (default 1)", on: "headless" },
+    Flag { name: "--gpu", sets: .Gpu, takes: "PATH", missing: "a path after --gpu", usual: "automatic", about: "DRM device, when the automatic choice is wrong", on: "tty" },
+    Flag { name: "--mode", sets: .Mode, takes: "WxH", missing: "a WxH size after --mode", usual: "the connector's preferred mode", about: "display mode, when the preferred one is wrong", on: "tty" },
+    Flag { name: "--renderer", sets: .Renderer, takes: "cpu|gpu|auto", missing: "cpu, gpu or auto after --renderer", usual: "auto (or $$SCOOT_RENDERER, or the config file)", about: "which renderer composites each frame" },
+    Flag { name: "--xwayland", sets: .Xwayland, usual: "off", about: "run an XWayland server inside the session" },
+    Flag { name: "--private-look", sets: .PrivateLook, usual: "off (on under --headless)", about: "keep this session's look swaps off the user state" },
+    Flag { name: "--socket", sets: .Socket, takes: "PATH", missing: "a path after --socket", usual: "$$SCOOT_SOCKET or $$XDG_RUNTIME_DIR/scoot.sock", about: "where the IPC socket lives" },
+    Flag { name: "--config", sets: .Config, takes: "PATH", missing: "a path after --config", usual: "$$XDG_CONFIG_HOME/scoot/config.toml", about: "which config file to read" },
 ]
 
 const BACKENDS: [str; 3] = ["headless", "nested", "tty"]

@@ -34,7 +34,7 @@ priv fn read_json(body: [u8]) -> Reply fails { std.json.Bad, Bad } {
     let doc = std.json.Cursor.new(body)
     let end = doc
     end.skip_value()?
-    if !end.at_end() { fail Bad.Garbled }
+    if !end.at_end() || !is_whole(body) { fail Bad.Garbled }
     let type: Option<str> = .None
     let names = ["error_type", "description", "auth_message_type", "auth_message"]
     let texts: Vec<Option<str>> = [.None, .None, .None, .None]
@@ -70,6 +70,22 @@ priv fn read_json(body: [u8]) -> Reply fails { std.json.Bad, Bad } {
         }
         _ => fail Bad.Garbled
     }
+}
+
+/// Whether no `\u` in `json` is half of a character, without its other half:
+/// the grammar has them, but they are no text, and to guess at one would show
+/// or ask something else than was sent.
+priv fn is_whole(json: [u8]) -> bool {
+    let (at, half): (u64, bool) = (0, false)
+    while at < json.len() {
+        let escaped = json[at] == '\\'
+        let unit = escaped && json[at + 1] == 'u'
+        let digit = if unit && json[at + 2] | 0x20 == 'd' { json[at + 3] | 0x20 } else { '0' }
+        if half != (digit >= 'c' && digit <= 'f') { return false }
+        half = digit >= '8' && digit <= 'b'
+        at += if unit { 6 } else if escaped { 2 } else { 1 }
+    }
+    true
 }
 
 /// Writes `what` over `out`; false if greetd would not take one so long.

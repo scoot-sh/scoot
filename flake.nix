@@ -1413,6 +1413,22 @@
             slow = true;
           };
 
+      # The programs in Blood as packages for Debian, Fedora and Arch
+      # (nix/blood-distro.nix, blood/DISTRO.md); either machine builds both:
+      # `nix build .#legacyPackages.x86_64-linux.scoot-blood-distro.amd64`.
+      legacyPackages.x86_64-linux.scoot-blood-distro =
+        nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/blood-distro.nix
+          {
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            date = self.lastModified or 315532800;
+          };
+      legacyPackages.aarch64-linux.scoot-blood-distro =
+        nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/blood-distro.nix
+          {
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            date = self.lastModified or 315532800;
+          };
+
       formatter = forEach (pkgs: pkgs.nixfmt);
     };
 }

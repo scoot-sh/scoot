@@ -38,41 +38,40 @@ pub fn parse(args: [str]) -> Args fails { Wrong } {
             for k in i + 1..args.len() { o.command.push(args[k].clone()) }
             return o
         }
-        if flag == "--private-look" || flag == "--xwayland" {
-            if flag == "--xwayland" { o.xwayland = true } else { o.private_look = true }
+        let .Some(at) = scoot.help.FLAGS.find_index({ f => f.name == flag }) else { fail Wrong { why: scoot.help.unknown_flag(flag) } }
+        let known = scoot.help.FLAGS[at]
+        i += 1
+        let value = ""
+        if known.takes != "" {
+            if i == args.len() { fail Wrong { why: "missing ${known.missing} (try --help)" } }
+            value = args[i].clone()
             i += 1
-            continue
         }
-        let needs = match flag {
-            "--width" | "--height" | "--outputs" => flag.clone()
-            "--gpu" | "--socket" | "--config" => "a path after ${flag}"
-            "--mode" => "a WxH size after --mode"
-            "--renderer" => "cpu, gpu or auto after --renderer"
-            _ => fail Wrong { why: scoot.help.unknown_flag(flag) }
-        }
-        if i + 1 == args.len() { fail Wrong { why: "missing ${needs} (try --help)" } }
-        let value = args[i + 1].clone()
-        match flag {
-            "--width" => { o.width = extent(flag, value)? }
-            "--height" => { o.height = extent(flag, value)? }
-            "--outputs" => {
+        match known.sets {
+            .Width => o.width = extent(flag, value)?
+            .Height => o.height = extent(flag, value)?
+            .Outputs => {
                 let n = std.num.parse_i64(value) ?? fail Wrong { why: "invalid --outputs: `${value}`" }
                 if n < 1 || n > 8 { fail Wrong { why: "invalid --outputs: `${value}` (expected 1-8)" } }
                 o.outputs = n.to_u64()
             }
-            "--gpu" => { o.card = value }
-            "--socket" => { o.socket = value }
-            "--config" => { o.config = .Some(value) }
-            "--mode" => {
+            .Gpu => {
+                if value.is_empty() { fail Wrong { why: "`--gpu` names an empty device path; pass a DRM device (e.g. `--gpu /dev/dri/card1`) or drop the flag" } }
+                o.card = value
+            }
+            .Mode => {
                 o.mode = size(value)
                 if o.mode is .None { fail Wrong { why: "invalid --mode: `${value}`" } }
             }
-            _ => {
+            .Renderer => {
                 o.renderer = scoot.renderer.Request.of(value)
                 if o.renderer is .None { fail Wrong { why: scoot.renderer.refusal(value) } }
             }
+            .Xwayland => o.xwayland = true
+            .PrivateLook => o.private_look = true
+            .Socket => o.socket = value
+            .Config => o.config = .Some(value)
         }
-        i += 2
     }
     o
 }

@@ -74,12 +74,13 @@ pub fn refusal(word: str) -> str {
 
 /// The flag beats the variable. The text is a warning, when there is one: a
 /// variable may be meant for another version, so it does not stop anyone.
-pub fn resolve(flag: Option<Request>, variable: Option<str>) -> (Request, str) {
+pub fn resolve(flag: Option<Request>, variable: Option<str>, file: Option<Request>) -> (Request, str) {
     if flag is .Some(r) { return (r, "") }
-    let .Some(word) = variable else { return (.Auto, "") }
+    let usual = file ?? .Auto
+    let .Some(word) = variable else { return (usual, "") }
     if Request.of(word) is .Some(r) { return (r, "") }
     let why = if renamed(word) is .Some(new) { "${word} was renamed to ${new}" } else { "expected cpu, gpu or auto" }
-    (.Auto, "ignoring SCOOT_RENDERER=${word}: ${why}; using the default instead")
+    (usual, "ignoring SCOOT_RENDERER=${word}: ${why}; using the config file or the default instead")
 }
 
 /// `driver`: of the card that shows the frames, if there is one.

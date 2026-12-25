@@ -38,7 +38,7 @@ pub struct Config {
     pub places: Vec<Place>
     pub outputs: scootbar.outputs.Outputs = scootbar.outputs.Outputs.all()
     /// Extra room on each side of each module.
-    pub around: scootbar.module.Rooms = scootbar.module.Rooms.none()
+    pub around: scootbar.module.Each<i64> = scootbar.module.Each.all(0)
     /// The font file; empty looks in the usual places.
     pub font: str = ""
     /// From 100 to 900: the nearest there is.

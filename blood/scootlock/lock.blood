@@ -99,7 +99,7 @@ pub fn run(options: scootlock.cli.Options, checker: [str]) -> u8 needs { std.sys
         card: scootui.draw.card.Card { name: person.name.clone(), state: .Disabled, mask: scootui.line.Mask {}, caps_lock: false, layout: "", elapsed_ms: 0, row: .Empty, reduced_motion: false },
         kit: scootui.draw.screen.Kit.new(scootui.draw.look.Look.default(), scootui.draw.text.Text.none(), person.login, person.name),
         clock: scootui.draw.clock.Clock.new(),
-        cycle: scootui.draw.clock.Cycle.of(locale),
+        cycle: scootui.draw.clock.Cycle.of(scootui.keyboard.locale_of("LC_TIME")),
         clock_timer: -1,
         pictures: "",
         started: std.sys.Clock.now(),

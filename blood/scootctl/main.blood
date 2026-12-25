@@ -38,15 +38,13 @@ priv fn refuse(why: str, code: u8) -> u8 needs { std.sys.Stdio } {
 
 priv fn asks_help(word: str) -> bool { word == "--help" || word == "-h" || word == "help" }
 
-priv fn message(args: [str]) needs { std.sys.Host, std.os.Libc, ipc.Wire } fails { Usage, Failed } {
+priv fn message(args: [str]) needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, ipc.Wire } fails { Usage, Failed } {
     if args.len() > 0 && asks_help(args[0]) { return say(help_page(args[1..])?)? }
     run(Job.parse(args)?)?
 }
 
-/// Every command is read, so that a wrong one is refused as such, also one
-/// that is not here yet.
 priv fn look(args: [str]) needs { std.sys.Host, std.os.Libc, looks.Notes, looks.Helpers, ipc.Wire } fails { Usage, Failed } {
     if args.len() == 0 || asks_help(args[0]) { return say("${LOOK_HELP}\n")? }
-    let command = look_command(args)?
-    if !looks.run(args)? { fail Failed { why: "`look ${command}` is not ported to Blood yet: use the Rust scoot" } }
+    let (ask, command) = read_look(args)?
+    looks.run(ask, command)?
 }

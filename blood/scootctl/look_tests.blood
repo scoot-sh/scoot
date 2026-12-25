@@ -1,56 +1,101 @@
 /// The grammar of `look`, against the refusals of the Rust one.
 namespace scootctl
 
-priv fn says(words: [str]) -> str { try { "=${look_command(words)?}" } catch { Usage { why } => why } }
+/// The refusal, or nothing.
+priv fn says(words: [str]) -> str {
+    try {
+        let _ = read_look(words)?
+        ""
+    } catch { Usage { why } => why }
+}
 
 priv fn look_says(given: str) -> str { says(given.split(" ")) }
 
-const RIGHT: [str; 38] = [
-    "list",
-    "list --names",
-    "current --json",
-    "show linen",
-    "validate ./x --origin user --trust",
-    "validate ..",
-    "build linen --out=o",
-    "build linen --out o",
-    "apply linen --for 20 --wallpaper own",
-    "apply --keep",
-    "apply linen --keep --only-if-generation=0",
-    "apply linen --no-toolkit --trust --no-helix --no-btop --no-leaves --from-compositor",
-    "next",
-    "prev",
-    "random",
-    "pick",
-    "sync",
-    "sync --no-toolkit",
-    "toolkit",
-    "toolkit off",
-    "new a --from linen",
-    "new a --from-image p --dark --base linen",
-    "new a --from-image=p --no-base",
-    "watch d --origin shipped",
-    "preview",
-    "preview linen --width 65535 --timeout=1 --capture",
-    "install p --trust",
-    "target add p",
-    "export linen --out=f",
-    "save mine",
-    "wiring",
-    "auto",
-    "auto --off",
-    "auto --light a --dark b --schedule 00:00/23:59",
-    "auto --light=a --dark=b --follow-portal",
-    "auto --light a --dark b --sun --latitude -90 --longitude 180.0",
-    "_auto-fire --light a --dark b --follow-portal",
-    "_preview-revert --from 1 --after 0"
-]
+/// What each asks for. An option left out is what it is by itself.
+priv fn right() -> Vec<(str, looks.Command)> {
+    let noon = looks.When.Hours { light: 0, dark: 1439 }
+    let south: looks.When = if scoot_look.Place.at(-90.0, 180.0) is .Some(place) { .Sun { place } } else { .Desktop }
+    [
+        ("list", .List { names_only: false }),
+        ("list --names", .List { names_only: true }),
+        ("current", .Current),
+        ("show linen", .Show { name: "linen" }),
+        ("validate ./x --origin installed --trust", .Validate(looks.Judged { target: "./x", origin: .Installed, trust: true })),
+        ("validate --origin shipped .. --origin declared", .Validate(looks.Judged { target: "..", origin: .Declared })),
+        ("build linen --out=o", .Build { of: looks.Judged { target: "linen" }, out: "o" }),
+        ("build --out o --trust a/b --origin shipped", .Build { of: looks.Judged { target: "a/b", origin: .Shipped, trust: true }, out: "o" }),
+        ("apply linen", .Apply { name: "linen", how: looks.Wish {}, keep: false }),
+        ("apply linen --for +20 --wallpaper own", .Apply { name: "linen", how: looks.Wish { seconds: .Some(20), paper: .Own }, keep: false }),
+        ("apply --wallpaper=a linen --keep --only-if-generation=0", .Apply { name: "linen", how: looks.Wish { paper: .From { name: "a" }, since: .Some(0) }, keep: true }),
+        ("apply linen --only-if-generation +7 --for=3 --for=4", .Apply { name: "linen", how: looks.Wish { since: .Some(7), seconds: .Some(4) }, keep: false }),
+        ("apply linen --no-toolkit", .Apply { name: "linen", how: looks.Wish { toolkit: false }, keep: false }),
+        ("apply linen --trust", .Apply { name: "linen", how: looks.Wish { trust: true }, keep: false }),
+        ("apply linen --no-btop --no-helix", .Apply { name: "linen", how: looks.Wish { spared: ["helix", "btop"] }, keep: false }),
+        ("apply linen --no-btop", .Apply { name: "linen", how: looks.Wish { spared: ["btop"] }, keep: false }),
+        ("apply linen --no-leaves", .Apply { name: "linen", how: looks.Wish { daemons: false }, keep: false }),
+        ("apply linen --from-compositor", .Apply { name: "linen", how: looks.Wish { by: "compositor" }, keep: false }),
+        ("apply --keep", .Keep),
+        ("next", .Cycle(.Next)),
+        ("prev", .Cycle(.Prev)),
+        ("random", .Cycle(.Random)),
+        ("pick", .Pick),
+        ("sync", .Sync { toolkit: true }),
+        ("sync --no-toolkit", .Sync { toolkit: false }),
+        ("toolkit", .Toolkit { to: .None }),
+        ("toolkit on", .Toolkit { to: .Some(true) }),
+        ("toolkit off", .Toolkit { to: .Some(false) }),
+        ("new a --from linen", .New { name: "a", base: "linen" }),
+        ("new a --from-image p", .Draw(looks.Drawing { name: "a", picture: "p" })),
+        ("new a --from-image p --dark --base linen", .Draw(looks.Drawing { name: "a", picture: "p", base: .Named("linen"), dark: .Some(true) })),
+        ("new --light a --from-image=p --no-base", .Draw(looks.Drawing { name: "a", picture: "p", base: .Nothing, dark: .Some(false) })),
+        ("watch d", .Watch { folder: "d", origin: .User, toolkit: true }),
+        ("watch --no-toolkit d --origin shipped", .Watch { folder: "d", origin: .Shipped, toolkit: false }),
+        ("preview", .Preview { target: .None, origin: .User, shot: .None }),
+        ("preview linen --width 9 --out f", .Preview { target: .Some("linen"), origin: .User, shot: .None }),
+        ("preview --capture", .Preview { target: .None, origin: .User, shot: .Some(looks.Shot { out: .None, width: 1600, height: 1000, seconds: 60 }) }),
+        ("preview a/b --origin installed --width +65535 --height=2 --timeout=+3 --out f --capture", .Preview { target: .Some("a/b"), origin: .Installed, shot: .Some(looks.Shot { out: .Some("f"), width: 65_535, height: 2, seconds: 3 }) }),
+        ("install p", .Install { from: "p", trust: false }),
+        ("install p --trust", .Install { from: "p", trust: true }),
+        ("target add p", .AddTarget { from: "p", trust: false }),
+        ("target add --trust p", .AddTarget { from: "p", trust: true }),
+        ("export linen", .Export { name: "linen", out: .None }),
+        ("export linen --out=f", .Export { name: "linen", out: .Some("f") }),
+        ("save mine", .Save { name: "mine" }),
+        ("wiring", .Wiring),
+        ("auto", .Auto(.Tell)),
+        ("auto --off", .Auto(.Off)),
+        ("auto --light a --dark b --schedule 00:00/23:59", .Auto(.On { plan: looks.Plan { light: "a", dark: "b", on: noon } })),
+        ("auto --light=a --dark=b --follow-portal", .Auto(.On { plan: looks.Plan { light: "a", dark: "b", on: .Desktop } })),
+        ("auto --light a --dark b --sun --latitude -90 --longitude 180.0", .Auto(.On { plan: looks.Plan { light: "a", dark: "b", on: south } })),
+        ("_auto-fire --dark b --light a --follow-portal", .Fire { plan: looks.Plan { light: "a", dark: "b", on: .Desktop } }),
+        ("_preview-revert --from +1 --after +2", .Revert { since: 1, seconds: 2 })
+    ]
+}
 
-test "a right command is known by its name" {
-    for good in RIGHT {
-        assert look_says(good) == "=${good.split(" ")[0]}"
-        assert look_says("--state=x --socket s ${good}") == "=${good.split(" ")[0]}"
+test "a right command is read as what it asks for, wherever json, state and socket stand" {
+    let off: Vec<str> = []
+    for (given, want) in right() {
+        let (plain, command) = read_look(given.split(" "))?
+        if command != want || plain.json || plain.state is .Some(_) || plain.socket is .Some(_) { off.push(given.clone()) }
+        let words = given.split(" ")
+        for at in 0..words.len() + 1 {
+            let all: Vec<str> = []
+            for i in 0..words.len() + 1 {
+                if i == at { all.append_cloned(["--state=x", "--socket", "--json", "--json"]) }
+                if i < words.len() { all.push(words[i].clone()) }
+            }
+            let (ask, same) = read_look(all)?
+            if same != want || !ask.json || ask.state != .Some("x") || ask.socket != .Some("--json") { off.push("${given} at ${at}") }
+        }
     }
+    assert off == []
+}
+
+test "an empty state or socket after = takes back the one before, as an empty variable does" {
+    let (ask, _) = read_look(["--state=x", "list", "--state=", "--socket=y", "--socket="])?
+    assert ask.state is .None && ask.socket is .None
+    let (ask, _) = read_look(["list", "--state", "", "--socket", ""])?
+    assert ask.state == .Some("") && ask.socket == .Some("")
 }
 
 struct Refusal { given: str, why: str }
@@ -218,5 +263,5 @@ test "a wrong command is refused in Rust's words" {
 
 test "a value given with an equals sign must be there, and an empty word is a word" {
     assert says(["show", ""]) == "invalid look name: ``" && says(["apply", "a", "--wallpaper", ""]) == "missing a look name or `own` after --wallpaper (try --help)"
-    assert says(["build", "a", "--out", ""]) == "=build" && says([]) == "missing a look command (try --help)"
+    assert says(["build", "a", "--out", ""]) == "" && says([]) == "missing a look command (try --help)"
 }

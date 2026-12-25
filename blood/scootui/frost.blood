@@ -145,6 +145,12 @@ priv fn area_in(w: std.json.DocNode, name: str) -> Option<scootui.draw.frost.Are
     .Some(scootui.draw.frost.Area { x: n[0], y: n[1], w: n[2], h: n[3] })
 }
 
+/// What bars leave of an output, if scoot said so.
+priv fn Frost.free(f: Frost, output: str) -> Option<scootui.draw.frost.Area> {
+    for a in f.areas { if a.0 == output { return .Some(a.1) } }
+    .None
+}
+
 /// Has the next fills lie on what is behind the surface asked for with `wish` on
 /// `output`, and reads that if need be.
 pub fn Frost.stand(mut f: Frost, output: str, wish: scootui.shell.Layer, scale120: i64) needs { std.os.Libc, std.sys.Fs } {
@@ -153,19 +159,23 @@ pub fn Frost.stand(mut f: Frost, output: str, wish: scootui.shell.Layer, scale12
     if !f.is_on() || output == "" { return }
     if std.mem.replace(mut f.stale, false) { f.entries = entries_in("${f.runtime}/${f.folder}") }
     let .Some(i) = f.entries.find_index({ e => e.output == output }) else { return }
-    if f.entries[i].seen is .Unread {
-        f.entries[i].seen = if read_picture("${f.runtime}/${f.folder}/${f.entries[i].file}") is .Some(p) {
-            p.soften(f.style.blur)
-            Seen.There(p)
-        } else { Seen.Nothing }
+    let blur = f.style.blur
+    let known = f.free(output)
+    let had = match f.entries[i].seen {
+        .Nothing => return
+        .Unread => scootui.draw.geom.NONE
+        .There(p) => {
+            let at = known.unwrap_or(p.output()).place(wish, scale120)
+            if p.shows(p.under(at, wish.width, wish.height)) { f.under = .Some((i, at)); return }
+            p.good
+        }
     }
-    let .There(p) = f.entries[i].seen else { return }
-    let area = scootui.draw.frost.Area { x: 0, y: 0, w: p.logical.0, h: p.logical.1 }
-    for a in f.areas { if a.0 == output {
-        area = a.1
-        break
-    } }
-    f.under = .Some((i, area.place(wish, scale120)))
+    // Nothing is known of its size before its head is read.
+    let read = read_picture("${f.runtime}/${f.folder}/${f.entries[i].file}", { p => p.around(had.meet(p.all()).union(p.under(known.unwrap_or(p.output()).place(wish, scale120), wish.width, wish.height)), blur) })
+    let .Some(p) = move read else { f.entries[i].seen = Seen.Nothing; return }
+    p.soften(blur)
+    f.under = .Some((i, known.unwrap_or(p.output()).place(wish, scale120)))
+    f.entries[i].seen = Seen.There(move p)
 }
 
 /// The layer painted next has its corner there on the surface, in pixels.
@@ -243,17 +253,30 @@ priv fn file_of(path: str, most: u64) -> Option<Vec<u8>> needs { std.os.Libc, st
     all
 }
 
-/// A picture's file. Its pixels are read where they stay: there is no second copy.
-pub fn read_picture(path: str) -> Option<scootui.draw.frost.Picture> needs { std.os.Libc, std.sys.Fs } {
+/// A picture's file, or the part of it that `wanted` says once its size is known.
+pub fn read_picture(path: str, wanted: (scootui.draw.frost.Picture) -> scootui.draw.geom.Rect) -> Option<scootui.draw.frost.Picture> needs { std.os.Libc, std.sys.Fs } {
     let (fd, size) = open_ours(path)?
-    let found = pixels_of(fd, size)
+    let found = pixels_of(fd, size, wanted)
     std.os.close_quiet(move fd)
     found
 }
 
-priv fn pixels_of(fd: std.os.Fd, size: u64) -> Option<scootui.draw.frost.Picture> needs { std.sys.Fs } {
+/// How much is read at a time.
+priv const PIECE: u64 = 65536
+
+priv fn pixels_of(fd: std.os.Fd, size: u64, wanted: (scootui.draw.frost.Picture) -> scootui.draw.geom.Rect) -> Option<scootui.draw.frost.Picture> needs { std.sys.Fs } {
     let p = scootui.draw.frost.head(part_of(fd, 0, scootui.draw.frost.HEAD)?)?
     if size != scootui.draw.frost.HEAD + p.bytes() { return .None }
-    p.layer.pixels = part_of(fd, scootui.draw.frost.HEAD, p.bytes())?
+    let part = wanted(p)
+    let (row, from, to) = ((p.size.0 * 4).to_u64(), (part.x * 4).to_u64(), (part.right() * 4).to_u64())
+    let pixels: Vec<u8> = Vec.with_capacity_u8((to - from) * part.h.to_u64())
+    let (y, end) = (part.y.to_u64(), part.bottom().to_u64())
+    while y < end {
+        let rows = std.num.min(std.num.max(PIECE / row, 1), end - y)
+        let some = part_of(fd, scootui.draw.frost.HEAD + y * row, rows * row)?
+        for k in 0..rows { pixels.push_bytes(some[k * row + from..k * row + to]) }
+        y += rows
+    }
+    p.hold(part, move pixels)
     .Some(p)
 }

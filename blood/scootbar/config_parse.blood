@@ -59,10 +59,13 @@ fn of_table(root: toml.Value) -> Config fails { Refused } {
     }
     for e in entries {
         if is_section(e.key) || KINDS.any({ k => k.0 == e.key }) || e.key == "output" || e.key == "outputs" || e.key == "effects" { continue }
-        let .Table { entries: inner } = e.value else { return unknown(e.key)? }
+        let .Table { entries: inner } = e.value else { return no_table(e.key)? }
         if e.key == "look" {
             // Where the look comes from: `worn` reads that.
-            for i in inner { if i.key != "layer" { return unknown("look.${i.key}")? } }
+            for i in inner {
+                if i.key != "layer" { return unknown("look.${i.key}")? }
+                if !(i.value is .Str { .. }) { fail Refused { why: "'look.layer': takes a path to a look layer file" } }
+            }
             continue
         }
         let takes = c.take_drawing(e.key, inner)?
@@ -71,7 +74,7 @@ fn of_table(root: toml.Value) -> Config fails { Refused } {
     // Said twice, the effects table has it.
     for e in entries {
         if e.key != "effects" { continue }
-        let .Table { entries: inner } = e.value else { return unknown(e.key)? }
+        let .Table { entries: inner } = e.value else { return no_table(e.key)? }
         for i in inner { c.set(e.key, i.key, "effects.${i.key}", i.value)? }
     }
     // An output's own table changes what the rest of the file says.
@@ -120,6 +123,12 @@ priv fn Config.check(mut c: Config) fails { Refused } {
     }
 }
 
+/// A value stands where a table belongs, if there is one of that name at all.
+priv fn no_table<T>(key: str) -> T fails { Refused } {
+    if !["bar", "colors", "effects", "look"].any({ name => name == key }) && scootbar.module.Module.of(key) is .None { return unknown(key)? }
+    fail Refused { why: "'${key}': takes a table, [${key}]" }
+}
+
 pub fn unknown<T>(key: str) -> T fails { Refused } { fail Refused { why: "'${key}': this bar has no such setting (yet)" } }
 
 /// Adds the modules of `section` to `places`. `key` is the setting's name.
@@ -138,9 +147,10 @@ pub fn place(c: Config, mut places: Vec<Place>, key: str, section: scootbar.layo
             continue
         }
         let .Some(module) = c.find(name) else {
-            let all = ""
-            for m in scootbar.module.BUILT_IN { all.push("${if all == "" { "" } else { " " }}${m.name()}") }
-            fail Refused { why: "'${key}': no module `${name}` in this build (it has: ${all})" }
+            // In the order they are declared.
+            let all = scootbar.module.LISTED.to_vec()
+            all.sort_by { a, b => a.row().cmp(b.row()) }
+            fail Refused { why: "'${key}': no module `${name}` in this build (it has: ${std.text.join([m.name() for m in all], " ")})" }
         }
         if places.any({ p => p.module == module }) {
             fail Refused { why: "'${key}': `${name}` is placed twice; a module goes in one place" }

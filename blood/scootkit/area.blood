@@ -9,48 +9,56 @@ pub struct Area {
     pub height: i64
 }
 
-/// The part of a slope that lies left of `x`, integrated from its start.
-priv fn ramp(x: f32, lo: f32, run: f32) -> f32 {
-    let t = x - lo
-    if t <= 0.0 { 0.0 } else if t >= run { t - run / 2.0 } else { t * t / (2.0 * run) }
-}
-
+/// Adds an edge. The order of the sums is that of Rust's `icon/raster.rs`, so that
+/// both round alike and an icon is the same to the last step of 255.
 pub fn Area.line(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f32) {
-    if y0 == y1 { return }
     let down = y0 < y1
     let (ax, ay, bx, by) = if down { (x0, y0, x1, y1) } else { (x1, y1, x0, y0) }
+    let height = a.height.to_f32()
+    if by - ay < 0.0001 || by <= 0.0 || ay >= height { return }
     let slope = (bx - ax) / (by - ay)
-    let row = std.num.max(ay.floor().to_i64(), 0)
-    let end = std.num.min(by.ceil().to_i64(), a.height)
-    while row < end {
-        let from = std.f32.max(row.to_f32(), ay)
-        let to = std.f32.min((row + 1).to_f32(), by)
-        let d = if down { to - from } else { from - to }
-        let xa = ax + (from - ay) * slope
-        let xb = ax + (to - ay) * slope
-        // What is beside the square counts as its edge: the winding it adds
-        // still reaches all to its right.
-        let width = (a.stride - 2).to_f32()
-        let lo = std.f32.clamp(std.f32.min(xa, xb), 0.0, width)
-        let run = std.f32.clamp(std.f32.max(xa, xb), 0.0, width) - lo
-        let base = row.to_u64() * a.stride
-        let cell = lo.floor().to_u64()
-        if run < 0.0001 {
-            let share = lo - cell.to_f32()
-            a.add(mut cells, base, cell, d * (1.0 - share))
-            a.add(mut cells, base, cell + 1, d * share)
-        } else {
-            let before: f32 = 0.0
-            let i = cell
-            while before < 1.0 && i < a.stride {
-                let covered = if i.to_f32() >= lo + run { 1.0 } else { ramp((i + 1).to_f32(), lo, run) - ramp(i.to_f32(), lo, run) }
-                a.add(mut cells, base, i, d * (covered - before))
-                before = covered
-                i += 1
-            }
-        }
-        row += 1
+    let top = std.f32.max(ay, 0.0)
+    let x = if ay < 0.0 { ax - ay * slope } else { ax }
+    let bottom = std.f32.min(by, height)
+    // What is beside the square counts as its edge: the winding it adds
+    // still reaches all to its right.
+    let width = (a.stride - 2).to_f32()
+    for row in top.to_u64()..std.num.min(bottom.ceil().to_u64(), a.height.to_u64()) {
+        let tall = std.f32.min((row + 1).to_f32(), bottom) - std.f32.max(row.to_f32(), top)
+        let next = x + slope * tall
+        let lo = std.f32.clamp(std.f32.min(x, next), 0.0, width)
+        let hi = std.f32.clamp(std.f32.max(x, next), 0.0, width)
+        a.across(mut cells, row * a.stride, lo, hi, if down { tall } else { -tall })
+        x = next
     }
+}
+
+/// An edge within one row, from `lo` to `hi`, that winds by `d`.
+priv fn Area.across(a: Area, mut cells: Vec<f32>, base: u64, lo: f32, hi: f32, d: f32) {
+    let first = lo.floor().to_u64()
+    let end = hi.ceil().to_u64()
+    let into = lo - lo.floor()
+    if end <= first + 1 {
+        let share = 0.5 * (lo + hi) - lo.floor()
+        a.add(mut cells, base, first, d - d * share)
+        a.add(mut cells, base, first + 1, d * share)
+        return
+    }
+    let s = 1.0 / (hi - lo)
+    let left = 0.5 * s * (1.0 - into) * (1.0 - into)
+    let over = hi - hi.ceil() + 1.0
+    let right = 0.5 * s * over * over
+    a.add(mut cells, base, first, d * left)
+    if end == first + 2 {
+        a.add(mut cells, base, first + 1, d * (1.0 - left - right))
+    } else {
+        let second = s * (1.5 - into)
+        a.add(mut cells, base, first + 1, d * (second - left))
+        for x in first + 2..end - 1 { a.add(mut cells, base, x, d * s) }
+        let most = second + (end - first - 3).to_f32() * s
+        a.add(mut cells, base, end - 1, d * (1.0 - most - right))
+    }
+    a.add(mut cells, base, end, d * right)
 }
 
 priv fn Area.add(a: Area, mut cells: Vec<f32>, base: u64, cell: u64, x: f32) {
@@ -75,4 +83,4 @@ pub fn Area.cubic(a: Area, mut cells: Vec<f32>, x0: f32, y0: f32, x1: f32, y1: f
     }
 }
 
-priv fn bend(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
+priv fn bend(x: f32, y: f32) -> f32 { (x.to_f64() * x.to_f64() + y.to_f64() * y.to_f64()).sqrt().to_f32() }

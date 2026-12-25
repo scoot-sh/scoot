@@ -190,3 +190,40 @@ test "the power may go at every step of a change that is on trial" {
         assert s.edges() >= 6
     }
 }
+
+/// Each look at the clock is somebody's chance: the hold of the folder is what
+/// looks at it, so at the second one the trial is kept.
+layer Meddling: std.sys.Clock needs { std.sys.Fs } {
+    fn now() -> u64 {
+        put_text("/looks", "${text_of("/looks")}x")
+        if text_of("/looks") == "xx" { forget("/s", scoot_look.PREVIEW) }
+        0
+    }
+    fn sleep(d: std.time.Duration) {}
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: 0 } }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+}
+
+layer NoPrograms: Helpers {
+    fn find(name: str) -> Option<str> { .None }
+    fn on_path(name: str) -> Option<str> { .None }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { .Err(Unrun.Endless) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn leave(program: str, args: Vec<str>) -> Option<str> { .None }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Vec<u64> { [] }
+}
+
+test "nobody gets a word in between the look at a trial and its end" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Random.Fixed, std.sys.Env.Test, Played, Meddling, NoPrograms } {
+        start(true)?
+        for who in ["c", "1", "2"] { put_text("/${who}", "t") }
+        Pending { back_to: .Some("abyss"), since: 4 }.write("/s")?
+        let at = Desk { state: "/s", store: "/r", to: everyone(), shown: [], notes: [] }
+        // That look is gone, so the trial cannot end; it is still on, or it was kept.
+        let end = try { if go_back_once(scoot_look.discover([]), at, 4)? is .Overtaken { "kept" } else { "back" } } catch { scootctl.Failed { why } => why, Busy { why } => why }
+        assert (end == "kept") == (read_pending("/s") is .Missing)
+        assert text_of("/looks") == "x"
+    }
+}

@@ -1,0 +1,32 @@
+scootbar/pulse.blood	if w is .Sent { .. } { w = .Nothing }	w = .Nothing
+scootbar/pulse.blood	if of.view_of().eq(device) { .Some(to) }	if true { .Some(to) }
+scootbar/pulse.blood	v.loudness = .Sent { of: of.clone(), to }	v.loudness = .Nothing
+scootbar/pulse.blood	v.mute = .Sent { of: of.clone(), to }	
+scootbar/pulse.blood	if expect == .Volume { v.loudness.answered() } else { v.mute.answered() }	if expect == .Volume { v.mute.answered() } else { v.loudness.answered() }
+scootbar/pulse.blood	v.mute.of_device(v.device.name) ?? v.device.muted	v.device.muted
+scootbar/pulse.blood	asked.level } else { v.device.level }	v.device.level } else { v.device.level }
+scootbar/module.blood	(if m is .Custom(i) { i } else { 0 })	0
+scootbar/module.blood	.Bluetooth, .Tray, .Power, .Looks]	.Bluetooth, .Tray, .Power, .Power]
+scootbar/module.blood	    @std.Name(text: "window-title")\n	
+scootctl/look.blood	if path == "" { .None } else	if false { .None } else
+scootctl/look.blood	if keep && !(how.paper is .Keep)	if keep && how.paper is .Keep
+scootctl/look.blood	shot.height = pixels("--height", value)?	shot.width = pixels("--height", value)?
+scootctl/look.blood	.Some(polarity == "--dark")	.Some(polarity == "--light")
+scootctl/look.blood	how.daemons = false	how.toolkit = false
+scootctl/look.blood	if capture { .Some(shot) } else { .None }	.Some(shot)
+scootctl/look.blood	ask.socket = .Some(all.need("a path after --socket")?)	ask.state = .Some(all.need("a path after --socket")?)
+scoot/args.blood	.PrivateLook => o.private_look = true	.PrivateLook => o.xwayland = true
+scoot/help.blood	name: "--gpu", sets: .Gpu	name: "--gpu", sets: .Socket
+scoot/help.blood	missing: "a path after --gpu"	missing: "a path after --socket"
+scoot/window.blood	if framer == .Compositor { scoot.zx	if framer != .Client { scoot.zx
+scoot/window.blood	answer_mode(mut w, c, id, at, .Unsettled)	answer_mode(mut w, c, id, at, .Compositor)
+scoot/window.blood	if w.look.bare_windows { .Compositor } else { wish }	wish
+scootbg/flags.blood	if f != .Serve && f != .Shuffle]	]
+scootbg/flags.blood	 && (!f.is_switch() || name == word.text)	
+scootbg/flags.blood	if l.has(known[i]) {	if false {
+scootbg/flags.blood	if first && asks_help	if asks_help
+scootbg/cli.blood	every: l.value(.Every), shuffle: l.has(.Shuffle), still: l.has(.NoAnimate)	every: l.value(.Every), shuffle: l.has(.NoAnimate), still: l.has(.Shuffle)
+scoot-greet/cli.blood	.Log => w.log = absolute	.Log => w.journal = absolute
+scoot-greet/cli.blood	    f.given.push(f.flag.clone())\n	
+scoot-greet/cli.blood	if f.flag == "-h" || f.flag == "--help" { fail Helped {} }	if f.flag == "--help" { fail Helped {} }
+scoot-greet/cli.blood	{ 1 } else { 0 }\n    if d.len() == from	{ 0 } else { 0 }\n    if d.len() == from

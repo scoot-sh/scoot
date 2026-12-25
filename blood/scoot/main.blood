@@ -78,11 +78,11 @@ fn display(dir: str) -> Display needs { std.os.Libc, std.sys.Env } fails { serve
 
 /// Who was asked to draw, and where that was said.
 fn asked(o: args.Args, settings: options.Options) -> (renderer.Request, str) needs { std.sys.Env, std.sys.Stdio } {
-    let (request, warning) = renderer.resolve(o.renderer, std.sys.Env.var("SCOOT_RENDERER"))
+    let file: Option<renderer.Request> = if settings.at_start(.Backend) is .Some(word) { renderer.Request.of(word) } else { .None }
+    let variable = std.sys.Env.var("SCOOT_RENDERER")
+    let (request, warning) = renderer.resolve(o.renderer, variable, file)
     if !warning.is_empty() { log.warn(warning) }
-    if o.renderer is .Some(_) { return (request, "flag") }
-    if std.sys.Env.var("SCOOT_RENDERER") is .Some(_) && warning.is_empty() { return (request, "env") }
-    if settings.at_start(.Backend) is .Some(word) { (renderer.Request.of(word) ?? .Auto, "config") } else { (request, "default") }
+    (request, if o.renderer is .Some(_) { "flag" } else if variable is .Some(_) && warning.is_empty() { "env" } else if file is .Some(_) { "config" } else { "default" })
 }
 
 /// The GPU, if it is to draw. One that was asked for by name and is not to be
@@ -171,7 +171,9 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     let (width, height) = (o.width.to_i64(), o.height.to_i64())
     let screen: Option<tty.Tty> = .None
     if o.what == .Tty {
-        let t = try { tty.Tty.open(if o.card.is_empty() { settings.at_start(.Card) ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
+        let named = settings.at_start(.Card)
+        if o.card.is_empty() && named == .Some("") { fail server.Refused { why: "`[tty] gpu` is set but empty; name a DRM device (e.g. `gpu = \"/dev/dri/card1\"`) or remove the key" } }
+        let t = try { tty.Tty.open(if o.card.is_empty() { named ?? "" } else { o.card.clone() }, monitor.Wishes { usual: o.mode, own: server.modes_of(settings) })? } catch {
             tty.NoScreen { why } => fail server.Refused { why }
             _ => ?
         }
@@ -232,5 +234,5 @@ fn run(o: args.Args) needs { server.Machine, std.Unsafe, sys.Mine, seatd.Mine, s
     s.close()
     std.os.unlink_quiet("${front.path}.lock")
     sys.close(front.lock)
-    if !lost.is_empty() { fail server.Refused { why: "the window is gone: ${lost}" } }
+    if !lost.is_empty() { fail server.Refused { why: if o.what == .Tty { lost } else { "the window is gone: ${lost}" } } }
 }

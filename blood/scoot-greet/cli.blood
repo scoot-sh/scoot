@@ -107,13 +107,20 @@ priv const NO_COMMAND: str = "unknown command; the commands are `login`, `sessio
 priv const LOGIN_TAKES: str = "login takes --user, --session, --answers-fd and --max-attempts"
 
 pub fn command(a: [str]) -> Command fails { Useless } {
+    try { command_of(a)? } catch {
+        Helped {} => .Help
+        Useless { why } => fail Useless { why }
+    }
+}
+
+priv fn command_of(a: [str]) -> Command fails { Useless, Helped } {
     if a.len() == 0 { fail Useless { why: "no command; try `scootgreet --help`" } }
     match a[0] {
         "-h" | "--help" => .Help
         "-V" | "--version" => .Version
-        "login" => login_command(a[1..])?
-        "session" => session_command(a[1..])?
-        "greet" => greet_command(a[1..])?
+        "login" => .Login(asked(a[1..])?)
+        "session" => .Session(watched(a[1..])?)
+        "greet" => .Greet(settings_file(a[1..])?)
         "run-cage" => .Cage(stage(a[1..])?)
         "write-log" => {
             if a.len() != 3 { fail Useless { why: NO_COMMAND } }
@@ -128,34 +135,37 @@ pub fn command(a: [str]) -> Command fails { Useless } {
     }
 }
 
-priv fn login_command(a: [str]) -> Command fails { Useless } {
-    let asked = Asked { most: 0 }
-    let i: u64 = 0
-    let given: Vec<str> = []
-    while i < a.len() {
-        let flag = flag_at(a, i)?
-        if is_help(flag) { return .Help }
-        if !(flag is "--user" | "--session" | "--answers-fd" | "--max-attempts") { fail unknown(flag, LOGIN_TAKES) }
-        let value = value_at(a, mut i, flag)?
+@derive(std.FromName)
+priv enum ForLogin {
+    @std.Name(text: "--user") User
+    @std.Name(text: "--session") Session
+    @std.Name(text: "--answers-fd") AnswersFd
+    @std.Name(text: "--max-attempts") MaxAttempts
+}
+
+priv fn asked(a: [str]) -> Asked fails { Useless, Helped } {
+    let asked = Asked {}
+    let user: Option<str> = .None
+    let f = Flags { words: a.to_vec() }
+    while f.next<ForLogin>({ x => unknown(x, LOGIN_TAKES) })? is .Some((flag, value)) {
         match flag {
-            "--answers-fd" => {
+            .User => user = .Some(value)
+            .Session => asked.session = value
+            .AnswersFd => {
                 let n = number(value) ?? 0xffff_ffff
                 if n > 0x7fff_ffff { fail Useless { why: "--answers-fd `${value}` is not a file descriptor" } }
                 asked.answers = .Some(n)
             }
-            "--max-attempts" => {
+            .MaxAttempts => {
                 asked.most = number(value) ?? 0
                 if asked.most < 1 || asked.most > 100 { fail Useless { why: "--max-attempts `${value}` is not a number from 1 to 100" } }
             }
-            _ => {}
         }
-        once(mut given, flag)?
-        if flag == "--user" { asked.user = value } else if flag == "--session" { asked.session = value }
+        f.once()?
     }
-    if asked.most == 0 { asked.most = 3 }
-    if !given.contains("--user") { fail Useless { why: "login needs --user USER" } }
+    asked.user = user ?? fail Useless { why: "login needs --user USER" }
     if asked.user == "" { fail Useless { why: "--user is empty" } }
-    .Login(asked)
+    asked
 }
 
 /// What `session` watches over. Every path is absolute: the environment greetd
@@ -174,47 +184,48 @@ pub struct Watched {
 
 priv const CONFIG: str = "/etc/scoot/greet.toml"
 
-priv fn session_command(a: [str]) -> Command fails { Useless } {
-    let w = Watched {}
-    let i: u64 = 0
-    let given: Vec<str> = []
-    while i < a.len() {
-        let flag = flag_at(a, i)?
-        if is_help(flag) { return .Help }
-        if !(flag is "--cage" | "--greeter" | "--config" | "--log" | "--journal" | "--parent") { fail Useless { why: "unknown flag `${flag}`; session takes --cage, --greeter, --config, --log and --parent" } }
-        let value = value_at(a, mut i, flag)?
-        if flag == "--parent" {
-            let n = number(value) ?? 0
-            if n == 0 || n > 0x7fff_ffff { fail Useless { why: "--parent needs a process id" } }
-            w.parent = n.to_i32()
-        } else { absolute(value, flag)? }
-        once(mut given, flag)?
-        match flag {
-            "--cage" => { w.cage = value }
-            "--greeter" => { w.greeter = value }
-            "--config" => { w.config = value }
-            "--log" => { w.log = value }
-            "--journal" => { w.journal = value }
-            _ => {}
-        }
-    }
-    .Session(w)
+@derive(std.FromName)
+priv enum ForSession {
+    @std.Name(text: "--cage") Cage
+    @std.Name(text: "--greeter") Greeter
+    @std.Name(text: "--config") Config
+    @std.Name(text: "--log") Log
+    @std.Name(text: "--journal") Journal
+    @std.Name(text: "--parent") Parent
 }
 
-priv fn greet_command(a: [str]) -> Command fails { Useless } {
-    let config = CONFIG.clone()
-    let i: u64 = 0
-    let given: Vec<str> = []
-    while i < a.len() {
-        let flag = flag_at(a, i)?
-        if is_help(flag) { return .Help }
-        if flag != "--config" { fail Useless { why: "unknown flag `${flag}`; greet takes --config" } }
-        let value = value_at(a, mut i, flag)?
-        absolute(value, flag)?
-        once(mut given, flag)?
-        config = value
+priv fn watched(a: [str]) -> Watched fails { Useless, Helped } {
+    let w = Watched {}
+    let f = Flags { words: a.to_vec() }
+    while f.next<ForSession>({ x => Useless { why: "unknown flag `${x}`; session takes --cage, --greeter, --config, --log and --parent" } })? is .Some((flag, value)) {
+        match flag {
+            .Cage => w.cage = absolute(value, f.flag)?
+            .Greeter => w.greeter = absolute(value, f.flag)?
+            .Config => w.config = absolute(value, f.flag)?
+            .Log => w.log = absolute(value, f.flag)?
+            .Journal => w.journal = absolute(value, f.flag)?
+            .Parent => {
+                let n = number(value) ?? 0
+                if n == 0 || n > 0x7fff_ffff { fail Useless { why: "--parent needs a process id" } }
+                w.parent = n.to_i32()
+            }
+        }
+        f.once()?
     }
-    .Greet(config)
+    w
+}
+
+@derive(std.FromName)
+priv enum ForGreet { @std.Name(text: "--config") Config }
+
+priv fn settings_file(a: [str]) -> str fails { Useless, Helped } {
+    let config = CONFIG.clone()
+    let f = Flags { words: a.to_vec() }
+    while f.next<ForGreet>({ x => Useless { why: "unknown flag `${x}`; greet takes --config" } })? is .Some((flag, value)) {
+        match flag { .Config => config = absolute(value, f.flag)? }
+        f.once()?
+    }
+    config
 }
 
 /// `run-cage PARENT CAGE GREETER CONFIG`.
@@ -230,19 +241,17 @@ priv fn stage(a: [str]) -> Hull fails { Useless } {
     if a.len() != 4 { fail Useless { why: NO_COMMAND } }
     let parent = number(a[0]) ?? 0
     if parent == 0 { fail Useless { why: NO_COMMAND } }
-    absolute(a[1], "--cage")?
-    absolute(a[2], "--greeter")?
-    absolute(a[3], "--config")?
-    Hull { parent: parent.to_i32(), cage: a[1].clone(), greeter: a[2].clone(), config: a[3].clone() }
+    Hull { parent: parent.to_i32(), cage: absolute(a[1], "--cage")?, greeter: absolute(a[2], "--greeter")?, config: absolute(a[3], "--config")? }
 }
 
 // One flag after another, each with its value after `=` or as the next word.
 
-/// A number, if `d` is one and nothing else.
+/// A number, if `d` is one and nothing else. Rust lets a plus stand before it.
 priv fn number(d: [u8]) -> Option<u32> {
     let n: u64 = 0
-    if d.len() == 0 { return .None }
-    for c in d {
+    let from: u64 = if d.len() > 0 && d[0] == '+' { 1 } else { 0 }
+    if d.len() == from { return .None }
+    for c in d[from..] {
         if c < '0' || c > '9' { return .None }
         n = n * 10 + (c - '0').to_u64()
         if n > 0xffff_ffff { return .None }
@@ -250,30 +259,42 @@ priv fn number(d: [u8]) -> Option<u32> {
     .Some(n.to_u32())
 }
 
-priv fn is_help(flag: str) -> bool { flag == "-h" || flag == "--help" }
+/// `--help` was among the flags: no fault, but the end of reading.
+priv struct Helped {}
 
-priv fn flag_at(a: [str], i: u64) -> str fails { Useless } {
-    if !a[i].starts_with("-") { fail Useless { why: "unexpected argument (not shown); scootgreet takes only flags after the command, and answers go on stdin or --answers-fd" } }
-    let d: [u8] = a[i]
-    let end = if a[i].starts_with("--") { d.find_byte(0, d.len(), '=') } else { d.len() }
-    a[i][..end].clone()
+/// The flags after a command, taken one by one.
+priv struct Flags {
+    words: Vec<str>
+    at: u64 = 0
+    /// The one taken last, and those before it.
+    flag: str = ""
+    given: Vec<str> = []
 }
 
-priv fn value_at(a: [str], mut i: u64, flag: str) -> str fails { Useless } {
-    let word = a[i].clone()
-    i += 1
-    if word.len() > flag.len() { return word[flag.len() + 1..].clone() }
-    if i == a.len() { fail Useless { why: "${flag} needs a value" } }
-    i += 1
-    a[i - 1].clone()
+/// The next flag, by the names of `T`, with its value.
+priv fn Flags.next<T: std.FromName>(mut f: Flags, unknown: fn(str) -> Useless) -> Option<(T, str)> fails { Useless, Helped } {
+    if f.at == f.words.len() { return .None }
+    let word = f.words[f.at].clone()
+    f.at += 1
+    if !word.starts_with("-") { fail Useless { why: "unexpected argument (not shown); scootgreet takes only flags after the command, and answers go on stdin or --answers-fd" } }
+    let d: [u8] = word
+    f.flag = word[..if word.starts_with("--") { d.find_byte(0, d.len(), '=') } else { d.len() }].clone()
+    if f.flag == "-h" || f.flag == "--help" { fail Helped {} }
+    let .Some(flag) = T.from_name(f.flag) else { fail unknown(f.flag) }
+    if word.len() > f.flag.len() { return .Some((flag, word[f.flag.len() + 1..].clone())) }
+    if f.at == f.words.len() { fail Useless { why: "${f.flag} needs a value" } }
+    f.at += 1
+    .Some((flag, f.words[f.at - 1].clone()))
 }
 
-priv fn once(mut given: Vec<str>, flag: str) fails { Useless } {
-    if given.contains(flag) { fail Useless { why: "${flag} given twice" } }
-    given.push(flag.clone())
+/// Refuses a second of the flag taken last. For after its value was looked at:
+/// what is wrong with that is told first.
+priv fn Flags.once(mut f: Flags) fails { Useless } {
+    if f.given.contains(f.flag) { fail Useless { why: "${f.flag} given twice" } }
+    f.given.push(f.flag.clone())
 }
 
-priv fn absolute(path: str, flag: str) fails { Useless } { if !path.starts_with("/") { fail Useless { why: "${flag} needs an absolute path" } } }
+priv fn absolute(path: str, flag: str) -> str fails { Useless } { if path.starts_with("/") { path.clone() } else { fail Useless { why: "${flag} needs an absolute path" } } }
 
 /// Nothing after an `=` is repeated: it may be an answer.
 priv fn unknown(word: str, takes: str) -> Useless {
