@@ -215,7 +215,9 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
     if change.scale is .Some(n) { w.clients[c].surfaces[s].scale = n }
     if change.transform is .Some(t) { w.clients[c].surfaces[s].transform = t }
     if change.opaque is .Some(r) { w.clients[c].surfaces[s].opaque = r }
-    if change.reached {
+    // Some say with every picture where they take the pointer, and it is the same.
+    let reached = change.reached && (change.everywhere != w.clients[c].surfaces[s].everywhere || !w.clients[c].surfaces[s].input.same(change.input))
+    if reached {
         w.clients[c].surfaces[s].everywhere = change.everywhere
         w.clients[c].surfaces[s].input.become(change.input)
     }
@@ -228,7 +230,7 @@ priv fn apply(mut w: World, c: u32, s: u32, change: Change) {
         w.part_with(c, old, point)
     }
     let now = w.clients[c].surfaces[s].buffer
-    if before != w.size(c, s) || (old == NONE) != (now == NONE) || change.reached { w.moved = true }
+    if before != w.size(c, s) || (old == NONE) != (now == NONE) || reached { w.moved = true }
     if change.factor is .Some(f) && f != w.clients[c].surfaces[s].factor { w.clients[c].surfaces[s].factor = f; w.changed = true }
     if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) || change.crop is .Some(_) || change.size is .Some(_) || change.scale is .Some(_) || change.transform is .Some(_) { w.changed = true }
     if change.damage.n > 0 || change.fine.n > 0 || change.buffer is .Some(_) { w.clients[c].surfaces[s].version = w.commits }

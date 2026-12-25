@@ -131,3 +131,15 @@ test "the edges nearest to the press are the ones that move" {
         assert scootcursor.COUNT > shape_for(.Some(e)) && shape_for(.Some(e)) > 16
     }
 }
+
+test "a window that comes to the pointer while another is resized is no move of the hand" {
+    let e = over(95.0, 95.0)
+    e.w.button(1, 0x111, true)
+    let _ = e.go()
+    let (told, slot) = (e.w.windows[0].told, e.w.windows[0].slot)
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    let _ = e.w.act(.ToggleFloating)
+    assert e.go() == "" && e.w.seat.haul is .Some(_) && !e.w.seat.pointer.is_some()
+    assert e.w.windows[0].slot == slot && e.w.windows[0].told is .Some(t) && told is .Some(was) && t.size == was.size
+}
