@@ -12,9 +12,7 @@ test "a display's name is made a file's" {
 
 test "a picture is read only where scootbg would put one" {
     provide { std.sys.Host } {
-        let dir = "/tmp/scootlock-backdrop-${std.sys.Clock.now()}"
-        std.sys.Fs.make_dir_all(dir)?
-        defer { std.sys.Fs.remove_tree(dir) ?? () }
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("backdrop")?)
         assert load(dir, "A").why == ""
         std.sys.Fs.write("${dir}/bad.png", b"not a picture")?
         std.sys.Fs.write("${dir}/index", std.bytes.of_str("A\t${dir}/bad.png\nB\t${dir}/gone.png\nC\t${dir}/link.png"))?

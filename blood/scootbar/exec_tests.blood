@@ -72,8 +72,7 @@ priv fn script(text: str, json: bool) -> Exec needs { scootkit.sys.Sys } { Exec.
 test "a command's lines are shown, its last without a newline too" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         // It says the second only once the first was seen.
-        let gate = "/tmp/blood-exec-${scootkit.sys.Sys.getpid()}"
-        defer std.os.unlink_quiet(gate)
+        let gate = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("exec")?)}/gate"
         let e = script("echo one; until [ -e ${gate} ]; do sleep 0.01; done; printf two", false)
         assert e.until("-") && e.until("one")
         std.sys.write_text(gate, "")?

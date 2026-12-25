@@ -58,6 +58,18 @@ That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
+## What tests share
+
+`blood test` starts each test as a process of its own, many in the same instant. So a limit, the environment,
+the working folder and the descriptors are a test's own, and it may change them. The machine is shared: files, ports,
+names. For a file or a socket take a new folder, never a name made from the clock or the process id:
+
+    let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)
+
+No other test can have it. `blood test` removes it at the end, also when the test fails, so nothing needs to be
+cleaned up. A socket's path has 107 bytes at most and the folder takes up to 90, so call it `s.sock`.
+`scripts/check-repo-rules` refuses the made-up names.
+
 ## Tests that need OpenGL
 
 They pass unplayed unless `SCOOT_TEST_GPU` is set, and in `scripts/blood-test` and a pull request's CI it is not.

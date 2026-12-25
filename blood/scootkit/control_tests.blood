@@ -5,17 +5,14 @@ const S: u64 = 1_000_000_000
 
 priv struct Room { server: Server, path: str }
 
-priv fn room(move limits: Limits) -> Room needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Unusable } {
-    let path = "/tmp/scootkit-stall-${std.sys.Clock.wall().ns}.sock"
+priv fn room(move limits: Limits) -> Room needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { Unusable, std.sys.IoError } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
     let server = Server.claim("test", path)?
     server.limits = limits
     Room { server, path }
 }
 
-priv fn Room.close(mut r: Room) needs { std.os.Libc } {
-    r.server.release()
-    std.os.unlink_quiet(r.path.replace(".sock", ".lock"))
-}
+priv fn Room.close(mut r: Room) needs { std.os.Libc } { r.server.release() }
 
 /// Client `i` is owed more than its socket holds.
 priv fn Room.owe(mut r: Room, i: u64) needs { scootkit.sys.Sys } {
@@ -124,8 +121,7 @@ test "the gap is the first output's" {
 
 test "a claimed socket answers, refuses a second daemon, and is gone after" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
-        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let s = Server.claim("test", path)?
         let again = try {
             let _ = Server.claim("test", path)?
@@ -197,8 +193,7 @@ test "a subscriber with room to be behind gets every line in order, and is tried
 
 test "where all are subscribed the oldest goes, and is told" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
-        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let s = Server.claim("test", path)?
         assert !s.evict()
         let (first, second, third) = (Call.to(path, "")?, Call.to(path, "")?, Call.to(path, "")?)
@@ -216,8 +211,7 @@ test "where all are subscribed the oldest goes, and is told" {
 
 test "a full house drops its oldest client that is not subscribed" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scootkit-test-${std.sys.Clock.wall().ns}.sock"
-        defer std.os.unlink_quiet(path.replace(".sock", ".lock"))
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let s = Server.claim("test", path)?
         let first = Call.to(path, "")?
         let second = Call.to(path, "")?
