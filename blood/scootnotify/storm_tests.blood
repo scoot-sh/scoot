@@ -320,6 +320,7 @@ priv fn blow(seed: u64, steps: u64, mut tale: Vec<str>) -> str needs { std.sys.H
     let scale = [120i64, 180, 240][t.pick(3)]
     let ends = scootkit.sys.pair()?
     let r = rig(look, scootui.pretend.Compositor.new(ends.1, scale), ends, talk(), settings_of(mut t), DAWN)?
+    r.c.rests = true
     tale.push("look ${look}, scale ${scale}")
     for step in 0..steps {
         tale.push("${r.ns / MS}: ${r.happen(mut t)?}")
@@ -399,6 +400,31 @@ test "cards and center take up what an output and the settings leave them" {
                         r.screen.set_bells(bells)
                         assert r.rest()? && r.compare()? == ""
                     }
+                    r.close()
+                }
+            }
+        }?
+    }
+}
+
+test "a pointer that has gone leaves the clicks between the cards to others" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages, Zone.Utc } {
+        std.r#test.with_temp_dir("storm") { dir =>
+            provide { std.sys.Env.Overlay(scootui.pretend.room(dir)?) } {
+                for (look, deck) in [("", false), ("", true), ("afterglow", false), ("afterglow", true)] {
+                    let ends = scootkit.sys.pair()?
+                    let r = rig(look, scootui.pretend.Compositor.new(ends.1, 120), ends, talk(), Config { deck, visible: 1 }, DAWN)?
+                    r.post(3)
+                    assert r.rest()? && r.compare()? == ""
+                    // Into the gap below the card, where nothing is lit.
+                    for into in [false, true] {
+                        let card = r.screen.scene.stack.cards[0].rect
+                        for _ in 0..2u64 { r.c.point(r.c.faces[r.c.face("scootnotify") ?? 0].id, r.screen.moves.room[3] + 100, r.screen.moves.room[0] + (if into { card.bottom() + 2 } else { card.y + 20 })) }
+                        for _ in 0..40u64 { r.ns += 16 * MS; r.c.serve(); r.turn()? }
+                    }
+                    assert r.screen.grip.at is .Some(_)
+                    assert r.rest()?
+                    assert r.compare()? == ""
                     r.close()
                 }
             }

@@ -287,10 +287,8 @@ OK.to_vec()
 <<<< scootui/cover.blood
     c.whole = true
     c.owes = scootui.draw.screen.Owes { clock: true, card: true }
-}
 ====
     c.whole = true
-}
 >>>>
 
 <<<< scootlock/lock.blood
@@ -307,9 +305,9 @@ for v in mut l.views { v.on.owes.card = true }
 >>>>
 
 <<<< scootui/draw/screen.blood
-b.ground, at,
+b.ground, from,
 ====
-b.ground, 0 * at,
+b.ground, 0 * from,
 >>>>
 
 <<<< scootlock/lock.blood
