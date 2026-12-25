@@ -12,9 +12,16 @@
 >>>>
 
 <<<< scootkit/control.blood  # a door that stays shut
-if now >= s.rests { s.rested() } else { next = .Some(s.rests) }
+else { s.tired = false; s.rests = 0 }
 ====
-if now < s.rests { next = .Some(s.rests) }
+>>>>
+
+<<<< scootkit/control.blood  # the door asked for before the turn that opens it
+    let next = s.sweep(now)
+    (if s.tired { -1 } else { s.listener }, next)
+====
+    let door = if s.tired { -1 } else { s.listener }
+    (door, s.sweep(now))
 >>>>
 
 <<<< scootbar/region.blood
