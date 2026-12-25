@@ -324,6 +324,15 @@ priv fn sparing() needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.o
             assert std.bytes.load_u32_le(have, (150 * 400 + 200) * 4) == 0xff00_0000 | (150 * 400 + 200)
             assert std.bytes.load_u32_le(have, (42 * 400 + 301) * 4) != 0
         }
+        // Behind only beside the picture, below it, or from its last corner on.
+        for at in [(500i32, 0i32, 9i32, 300i32), (0, 400, 400, 9), (399, 299, 2147483647, 2147483647)] {
+            let n = e.asks(id, b, at)
+            e.g.say(mut e.w)
+            e.w.outputs[0].version += 1
+            painter.plan.trail.add(e.w.outputs[0].version, d)
+            painter.shoot(mut e.w, mut shapes)
+            assert e.g.hear(mut e.w) == "" && e.g.heard.contains((n, 3, 0))
+        }
         // One that says nothing is written whole.
         assert scoot.sys.write_at(fd, Vec.zeroed_u8(480_000), 0)
         let h = e.shoots(id, b)
