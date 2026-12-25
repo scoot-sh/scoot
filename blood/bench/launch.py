@@ -4,7 +4,7 @@ files, histories, texts, arguments and configs, whole and damaged at random, and
 compares what they print, on both streams, and how they exit. Rust against
 itself is the control. All in a folder of its own, and nothing is started:
 --run-id is only asked for what is not there."""
-import os, random, shutil, subprocess, sys, tempfile, time
+import os, random, re, shutil, subprocess, sys, tempfile, time
 
 rust, blood = sys.argv[1:3]
 rounds = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != "fold" else 200
@@ -119,7 +119,7 @@ def main():
             a, b, c = run(rust, args, env), run(rust, args, env), run(blood, args, env)
             runs += 1
             # What is said of a bad config is each parser's own.
-            cut = lambda r: (r[0], r[1], r[2].split(b"config refused")[0]) if args[0] == "--check" else r
+            cut = lambda r: (r[0], r[1], r[2].split(b"config refused")[0]) if args[0] == "--check" else (r[0], re.sub(rb"^scootlaunch \d+\.\d+\.\d+(\n?)\Z", rb"scootlaunch VERSION\1", r[1]), r[2])
             bad["control"] += a != b
             if cut(a) != cut(c):
                 bad["blood"] += 1; kinds[args[0]] = kinds.get(args[0], 0) + 1
