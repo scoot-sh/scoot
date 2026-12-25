@@ -279,7 +279,7 @@ def main():
     k, n = map(int, a.part.split("/")); users = packages()
     # Those of one package after each other, so that its store is made once.
     fit = sorted(fit, key=lambda p: p.path)[len(fit) * (k - 1) // n:len(fit) * k // n]
-    top = tempfile.mkdtemp(prefix="blood-plants-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
+    top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True); memory = Memory(a.memory, sources)
     # Who ends it waits for the bug at hand; then the copies go.
