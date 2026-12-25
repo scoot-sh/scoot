@@ -192,3 +192,21 @@ let there = code == std.os.EAGAIN
 ====
 { 0 }
 >>>>
+
+<<<< scootbar/modules.blood  # what was said goes to a module of another kind
+e.name == own.name && e.told == Option<scootbar.custom.Kind>.Some(own.kind)
+====
+e.name == own.name && e.told is .Some(_)
+>>>>
+
+<<<< scootbar/modules.blood  # the bell's count goes with a reload
+    m.kept_bells = std.mem.take(mut m.bells)
+
+====
+>>>>
+
+<<<< scootbar/modules.blood  # a module that was cleared shows its placeholder again
+    m.scripts[i].told = .Some(c.customs[i].kind)
+====
+    if m.scripts[i].shown.text.len() > 0 { m.scripts[i].told = .Some(c.customs[i].kind) }
+>>>>
