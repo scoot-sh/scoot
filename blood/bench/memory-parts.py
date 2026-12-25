@@ -4,8 +4,9 @@ quietest programs lies, by mapping, in KB: each as if no second copy of it ran (
 memory.sh), and the processor time to get there. Scenes: switcher (fresh, open, at
 rest), login (a text login that waits for a password; greetd is greetd.pl) and
 reader (the accessibility probe). FONT is a font file; ALL=1 names every mapping.
-A text login hides its memory from its own user: run that under "unshare -r"."""
-import collections, glob, os, re, shutil, signal, statistics, subprocess, sys, tempfile, time
+A text login hides its memory from its own user: run that under "unshare -r".
+SAVE is a file that keeps the rounds, so that several short runs make one table."""
+import collections, glob, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, time
 if len(sys.argv) < 3: sys.exit(__doc__)
 RUST, BLOOD = map(os.path.realpath, sys.argv[1:3]); ROUNDS = int((sys.argv + ["5"])[3]) if len(sys.argv) > 3 else 5
 HERE = os.path.dirname(os.path.realpath(__file__)); FONT = os.environ.get("FONT", ""); ALL = os.environ.get("ALL")
@@ -61,7 +62,7 @@ def login(w, dir):
     yield "waits", cpu(p.pid), parts(p.pid); p.stdin.close(); w.end(p); w.end(g); os.unlink(w.dir + "/greetd.sock")
 def reader(w, dir):
     p = w.start([dir + "/a11y-probe", "screen"], stdin=subprocess.PIPE); time.sleep(.4); yield "without a bus", cpu(p.pid), parts(p.pid); p.stdin.close(); w.end(p)
-seen = {}
+save = os.environ.get("SAVE"); seen = {tuple(k): v for k, v in json.load(open(save))} if save and os.path.exists(save) else {}
 for scene in sys.argv[4:] or ["switcher", "login"]:
     w = World(scene == "switcher")
     try:
@@ -70,10 +71,11 @@ for scene in sys.argv[4:] or ["switcher", "login"]:
                 for state, us, got in globals()[scene](w, dir):
                     got["processor, us"] = us
                     for k, v in got.items(): seen.setdefault((scene, state), {}).setdefault(k, {}).setdefault(who, []).append(v)
+            if save: json.dump([[k, v] for k, v in seen.items()], open(save, "w"))
     finally: w.close()
 def less(v):
     pairs = [(r, b) for r, b in zip(v.get("rust", []), v.get("blood", [])) if r != b]; return sum(b < r for r, b in pairs), len(pairs)
-print("load %s, medians of %d" % (open("/proc/loadavg").read().split()[0], ROUNDS))
+print("load %s, medians of %d" % (open("/proc/loadavg").read().split()[0], max(len(x) for v in seen.values() for w in v.values() for x in w.values())))
 for at, all in seen.items():
     print("%s, %s" % at)
     for k, v in sorted(all.items(), key=lambda x: -max(statistics.median(y) for y in x[1].values())): print("  %-30s rust %7.0f   blood %7.0f   less in %d of %d" % (k[-60:], *(statistics.median(v.get(x, [0])) for x in ("rust", "blood")), *less(v)))
