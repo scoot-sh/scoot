@@ -8,16 +8,20 @@ the program rests. Memory is what it has with no second copy of it running (as
 memory.sh). Each program runs in a headless scoot and on a bus of its own; the
 login screen is in greet-cost.sh. BLOOD_DIR's lock-check is bench/lock-check, the
 locker with a pretended PAM. FONT, LOOKS (the folder of shipped looks); SAVE, a file that
-keeps the rounds, so that several short runs make one table. The clock of a machine
+keeps the rounds, so that several short runs make one table. STARTS=1 measures only
+the start, which varies most and needs 40 rounds; COLD=1 has the program and the font
+read from the disk again. A row is won or lost when a sign test on the pairs says so
+(p < 0.05), else the two are not to be told apart. The clock of a machine
 that has no room lies, also about processor time: run it when nothing else does."""
-import collections, glob, json, os, resource, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, zlib
+import collections, glob, json, math, os, resource, shutil, signal, socket, statistics, struct, subprocess, sys, tempfile, time, zlib
 if len(sys.argv) < 3: sys.exit(__doc__)
 DIRS = {"rust": os.path.realpath(sys.argv[1]), "blood": os.path.realpath(sys.argv[2])}
 ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 9
 FONT = os.environ.get("FONT") or subprocess.run(["fc-match", "-f", "%{file}", "DejaVu Sans"], capture_output=True, text=True).stdout
 LOOKS = os.path.realpath(os.environ.get("LOOKS", os.path.dirname(os.path.realpath(__file__)) + "/../../looks"))
 OTHER = {"blood": {"scootgreet": "scoot-greet", "scoot-globalshortcuts-portal": "scoot-portal", "scootlock": "lock-check"}}
-QUIET = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+STARTS, COLD = bool(os.environ.get("STARTS")), bool(os.environ.get("COLD"))
+class Started(Exception): pass
 
 def program(who, name):
     path = DIRS[who] + "/" + OTHER.get(who, {}).get(name, name)
@@ -70,6 +74,9 @@ class World:
             open(d + "/bus.conf", "w").write('<busconfig><type>session</type><auth>EXTERNAL</auth><listen>unix:path=%s/bus</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' % d)
             self.start([shutil.which("dbus-daemon"), "--nofork", "--config-file", d + "/bus.conf"]); self.until(lambda: os.path.exists(d + "/bus"), "the bus")
     def start(self, argv):
+        if COLD:
+            for f in (argv[0], FONT):
+                fd = os.open(f, os.O_RDONLY); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED); os.close(fd)
         p = subprocess.Popen(argv, env=self.env, cwd=self.dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.dir + "/log", "a")); self.kids.append(p); return p
     def until(self, ready, what):
         end = time.time() + 15
@@ -95,6 +102,7 @@ class Watch:
     """What a process has used since it was last asked."""
     def __init__(self, w, p, settle):
         self.w, self.p, self.got = w, p, {}; time.sleep(settle); self.alive(); self.last = cpu(p.pid); self.got["start, ms"] = self.last / 1000
+        if STARTS: raise Started(self.got)
     def alive(self):
         if self.p.poll() is not None: raise SystemExit("it ended: " + open(self.w.dir + "/log").read()[-800:])
     def rest(self):
@@ -206,14 +214,21 @@ try:
     for r in range(ROUNDS):
         for name in sys.argv[4:] or ALL:
             for who in ("rust", "blood") if r % 2 == 0 else ("blood", "rust"):
-                for what, v in ALL[name](who).items(): seen.setdefault((name, what), {}).setdefault(who, []).append(v)
+                try: got = ALL[name](who)
+                except Started as e: got = e.args[0]
+                for what, v in got.items(): seen.setdefault((name, what), {}).setdefault(who, []).append(v)
                 if save: json.dump([[k, v] for k, v in seen.items()], open(save, "w"))
     for name, file in (("scoot", "scoot"), ("scootbar", "scootbar"), ("scootbg", "scootbg"), ("scootlaunch", "scootlaunch"), ("scootnotify", "scootnotify"), ("portal", "scoot-globalshortcuts-portal")):
         if any(k[0] == name for k in seen): seen[(name, "size of the program, KB")] = {w: [os.path.getsize(program(w, file)) / 1024] for w in DIRS}
-    print("load %s before, %s after; %d rounds; median (least to most)" % (before, load(), max(len(x) for v in seen.values() for x in v.values()))); last = ""
+    def verdict(r, b):
+        """Two-sided sign test on the pairs; what is the same each time needs none."""
+        pairs = [(x, y) for x, y in zip(r, b) if x != y]; n = len(pairs); k = sum(y < x for x, y in pairs)
+        if len(r) == 1 and n: return "win" if k else "LOSS"
+        p = min(1, 2 * sum(math.comb(n, i) for i in range(min(k, n - k) + 1)) / 2 ** n) if n else 1
+        return ("win" if 2 * k > n else "LOSS") + " %d of %d" % (k, n) if p < .05 else "not to be told apart, %d of %d" % (k, n)
+    print("load %s before, %s after; %d rounds; median (least to most); in how many Blood used less" % (before, load(), max(len(x) for v in seen.values() for x in v.values()))); last = ""
     show = lambda v: ("%.0f" if statistics.median(v) >= 100 else "%.1f") % statistics.median(v) + " (%.4g to %.4g)" % (min(v), max(v))
     for (name, what), v in seen.items():
         if name != last: print(name); last = name
-        r, b = statistics.median(v["rust"]), statistics.median(v["blood"])
-        print("  %-36s rust %-28s blood %-28s %s" % (what, show(v["rust"]), show(v["blood"]), "BLOOD LOSES" if b > r * 1.03 and b - r > .05 else ""))
+        print("  %-36s rust %-28s blood %-28s %s" % (what, show(v["rust"]), show(v["blood"]), verdict(v["rust"], v["blood"])))
 finally: shutil.rmtree(PICTURES, ignore_errors=True)

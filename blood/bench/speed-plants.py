@@ -3,11 +3,12 @@
 entry reader, laying rows, samples, what the launcher keeps), one at a time in a copy, and runs the tests
 beside it. Every one must make a test fail. None only swaps two things: Blood 0.0.22
 may take old code for such an edit (cache-order.sh). Run with blood on PATH."""
-import os, shutil, subprocess, sys, tempfile
+import os, re, shutil, subprocess, sys, tempfile
 here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if shutil.which("blood") is None: sys.exit("no blood on PATH")
 BLUR, FROST, RIM, ENTRY, LAY, SAMPLE, LAYER, FILES, KEPT = "scootkit/blur.blood", "scootui/draw/frost.blood", "scootui/frost.blood", "scootkit/entry.blood", "scootui/draw/lay.blood", "scootlaunch/looks/sample.blood", "scootui/draw/layer.blood", "scootlaunch/files.blood", "scootlaunch/kept.blood"
-TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood"}
+BAKE, SCREEN, KEYS = "scootui/draw/bake.blood", "scootui/draw/screen.blood", "scootui/keyboard.blood"
+TESTS = {BLUR: "blur_tests.blood", FROST: "draw/frost_tests.blood frost_tests.blood", RIM: "frost_tests.blood", ENTRY: "entry_tests.blood", LAY: "draw/lay.blood", LAYER: "draw/run_tests.blood", SAMPLE: "looks/sample_tests.blood", FILES: "files_tests.blood kept_tests.blood", KEPT: "kept_tests.blood", BAKE: "draw/bake_tests.blood", SCREEN: "draw/screen_tests.blood", KEYS: "keyboard_tests.blood"}
 BUGS = [
     ("blur-half", BLUR, "Mean { half: all / 2,", "Mean { half: all / 2 + 1,"),
     ("blur-share", BLUR, "(1u32 << 24) / all + 1", "(1u32 << 24) / all"),
@@ -52,6 +53,20 @@ BUGS = [
     ("kept-path", KEPT, "if r.same(k.old, path) {", "let _ = r.same(k.old, path)\n        if true {"),
     ("kept-lost", KEPT, "            k.new.push_bytes(k.old[at..end])\n", ""),
     ("kept-flag", KEPT, "e.bus = flags & 2 != 0", "e.bus = flags & 1 != 0"),
+    ("glow-tie", BAKE, "> c >> 4 { c + 1 }", "> c >> 4 { c }"),
+    ("glow-dots", BAKE, "sixteenths(row, x + 3)]", "sixteenths(row, x + 2)]"),
+    ("glow-green", BAKE, "(c >> 12 & 0xff00)", "(c >> 13 & 0xff00)"),
+    ("glow-stride", BAKE, "(y - rect.y).to_u64() * stride", "(y - rect.y).to_u64() * bar"),
+    ("glow-row-end", BAKE, "for k in 0..(end - x).to_u64() { out", "for k in 0..(end - x).to_u64() - 1 { out"),
+    ("ground-kept-place", SCREEN, "(y - b.kept.y) * b.kept.w", "y * b.kept.w"),
+    ("ground-not-kept", SCREEN, "if r.meet(b.kept) != r {", "if false {"),
+    ("ground-made-place", SCREEN, "x: b.rect.x + r.x, y: b.rect.y + r.y", "x: r.x, y: r.y"),
+    ("clock-not-back", SCREEN, "b.uncover(bake, b.layer.all(), mut damage)\n", "\n"),
+    ("clock-whole-damage", SCREEN, "        damage = scootui.draw.geom.NONE\n    }", "    }"),
+    ("card-let-go", SCREEN, "if s.bands[which].holds.card || s", "if s"),
+    ("clock-not-let-go", SCREEN, "if s.bands[which].holds.card || s", "if true || s"),
+    ("keys-never-late", KEYS, "k.later = .Done\n    let .Some(c)", "k.later = .Done\n    if !k.sparing { return }\n    let .Some(c)"),
+    ("keys-still-sparing", KEYS, "    k.sparing = false\n", "    k.sparing = true\n"),
 ]
 top = tempfile.mkdtemp(prefix="blood-speed-plants-"); missed = []
 try:
@@ -70,8 +85,9 @@ try:
         file = top + "/ws/" + path; good = open(file).read()
         if good.count(old) != 1: sys.exit("%s: its place is there %d times" % (name, good.count(old)))
         open(file, "w").write(good.replace(old, new)); code, said = tests(path); open(file, "w").write(good)
-        # One that does not compile proves nothing.
-        how = "DOES NOT BUILD" if "rejected" in said else "caught" if code else "MISSED"
+        # One that does not compile proves nothing, nor does a full disk.
+        failed = re.search(r"failed=[1-9]", said)
+        how = "DOES NOT BUILD" if "rejected" in said else "caught" if code and failed else "DID NOT RUN" if code else "MISSED"
         if how != "caught": missed.append(name)
         print("%-20s %s" % (name, how), flush=True)
     print("%d planted, not caught: %s" % (len(sys.argv[1:]) or len(BUGS), " ".join(missed) or "none"))
