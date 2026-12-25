@@ -1,0 +1,107 @@
+/// The one fetch from the web: from whom, by which words, and what becomes of
+/// an answer that is not what the look named.
+namespace looks
+
+const GIFT: str = "GIF89a, a picture"
+
+/// Who answers for a name: `two` has two addresses, one of `mixed` is at home.
+priv layer Names: std.sys.Dns {
+    fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
+        match host {
+            "two.example" => ["8.8.8.8", "1.1.1.1"]
+            "mixed.example" => ["1.1.1.1", "192.168.1.1"]
+            _ => []
+        }
+    }
+}
+
+/// A curl that says how it ended (`/ends`), what for (`/said`), and leaves `/served`.
+priv layer Curl: Helpers needs { std.sys.Fs } {
+    fn find(name: str) -> Option<str> { if name == "curl" { .Some("/bin/curl") } else { .None } }
+    fn on_path(name: str) -> Option<str> { .None }
+    fn run(program: str, args: Vec<str>, seconds: u64) -> Result<Ran, Unrun> {
+        put_text("/asked", "${program} ${std.text.join(args, " ")}")
+        for i in 0..args.len() { if args[i] == "--output" { put_text(args[i + 1], text_of("/served")) } }
+        let end = text_of("/ends")
+        .Ok(Ran { ok: end == "", end, err: text_of("/said") })
+    }
+    fn fetch(program: str, args: Vec<str>, seconds: u64, most: u64) -> Result<(Ran, Vec<u8>), Unrun> { .Err(Unrun.Endless) }
+    fn choose(program: str, args: Vec<str>, told: Vec<(str, str)>, input: str) -> Result<Ran, Unrun> { .Err(Unrun.Endless) }
+    fn leave(program: str, args: Vec<str>) -> Option<str> { .None }
+    fn signal(pid: u64, number: i32) -> Option<str> { .None }
+    fn running(name: str) -> Vec<u64> { [] }
+}
+
+/// Where it is, or why not.
+priv fn got(url: str, pin: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Dns, Helpers } { try { fetched(url, pin)? } catch { scootctl.Failed { why } => why } }
+
+priv fn pin_of(text: str) -> str { hash_of(std.bytes.of_str(text)) }
+
+/// Files of the cache, for what a failure leaves behind.
+priv fn cached() -> u64 needs { std.sys.Fs } { try { std.sys.Fs.list("/c/scootbg")?.len() } catch { std.sys.IoError { .. } => 0 } }
+
+test "a wallpaper comes from the address that was found public, once" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test, Names, Curl } {
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/c")
+        put_text("/served", GIFT)
+        let url = "https://TWO.example/a.gif"
+        let path = cached_path(url)?
+        assert path.starts_with("/c/scootbg/")
+        // A pin in capitals is the same pin.
+        assert got(url, pin_of(GIFT).replace("a", "A")) == path
+        assert text_of(path) == GIFT && cached() == 1
+        let asked = text_of("/asked")
+        assert asked.starts_with("/bin/curl --fail --silent --max-redirs 0 --proto https ")
+        // Always the same one of them, whatever order they come in.
+        assert asked.contains(" --resolve two.example:443:1.1.1.1 ") && asked.contains(" --max-filesize ${MOST_IMAGE} ") && asked.ends_with(" -- ${url}")
+        put_text("/asked", "")
+        assert got(url, pin_of(GIFT)) == path && text_of("/asked") == ""
+        // What is there and is not the picture any more is fetched again.
+        put_text(path, "GIF89a, another")
+        assert got(url, pin_of(GIFT)) == path && text_of("/asked") != "" && text_of(path) == GIFT
+    }
+}
+
+test "nothing is asked of an address that could be the user's own network" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test, Names, Curl } {
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/c")
+        put_text("/served", GIFT)
+        let pin = pin_of(GIFT)
+        for (url, why) in [
+            ("https://mixed.example/a", "mixed.example resolves to 192.168.1.1, which is not a public address: refusing it"),
+            ("https://none.example/a", "nothing resolves none.example"),
+            ("http://two.example/a", "wallpaper URL must start with `https://`"),
+            ("https:///a", "wallpaper URL has no host"),
+            ("https://me@two.example/a", "wallpaper URL must not contain userinfo"),
+            ("https://two.example:80/a", "wallpaper URL must not name a port"),
+            ("https://1.1.1.1/a", "wallpaper URL must name a DNS host, not an IP literal"),
+        ] { assert got(url, pin) == why }
+        for bad in ["", pin[1..].clone(), "${pin}0", pin.replace(pin[..1], "g")] { assert got("https://two.example/a", bad) == "a URL wallpaper requires a sha256 pin of exactly 64 hex digits" }
+        assert text_of("/asked") == ""
+    }
+}
+
+test "a download that is not the picture that was named leaves nothing" {
+    provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test, Names, Curl } {
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/c")
+        let url = "https://two.example/a"
+        put_text("/served", "GIF89a, another")
+        assert got(url, pin_of(GIFT)) == "the download's sha256 is ${pin_of("GIF89a, another")}, not the pinned ${pin_of(GIFT)}"
+        assert cached() == 0
+        put_text("/served", "#!/bin/sh")
+        assert got(url, pin_of("#!/bin/sh")) == "the download is not a PNG, JPEG, GIF or WebP image"
+        assert cached() == 0
+        put_text("/served", GIFT)
+        for (end, said, why) in [
+            ("exit status: 63", "too long", "the download is over the ${MOST_IMAGE} byte cap"),
+            ("exit status: 22", "404\nmore", "cannot download ${url}: curl exited 22: 404"),
+            ("exit status: 7", "", "cannot download ${url}: curl exited 7"),
+            ("signal: 9", "", "cannot download ${url}: curl exited ?"),
+        ] {
+            put_text("/ends", end)
+            put_text("/said", said)
+            assert got(url, pin_of(GIFT)) == why
+            assert cached() == 0
+        }
+    }
+}

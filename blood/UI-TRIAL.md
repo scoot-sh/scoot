@@ -104,7 +104,7 @@ Starting programs and the panels came after the trial: see `LAUNCH.md`.
 - `launch.py ... fold`: 2,929 letters with another case, 3,005 searches, none differ.
 - 38 tests. Scores are checked against trying every alignment; a warm search
   allocates nothing.
-- `bench/launch-plants.py`: 35 bugs planted. At first the tests caught 24, the
+- `bench/planted/launch.txt`: 35 bugs planted. At first the tests caught 24, the
   comparison 7 and nothing 4. With tests added, the tests catch all 35.
 
 ### Measured (`bench/launch-times.sh`)

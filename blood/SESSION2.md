@@ -40,7 +40,7 @@ reload lines are gone. `[virtual_input]` went the same way, and nothing is `.Mis
   requests, ends, failures, callers and time, within small limits (3 sections, 2 callers).
   Everybody is answered once, nothing is left that nothing wakes, and at rest the newest
   wallpaper is the one shown.
-- **Planted bugs** (`bench/session2-bugs.txt`): 32. 27 were noticed at first, all 32 after five
+- **Planted bugs** (`bench/planted/session2.txt`): 32. 27 were noticed at first, all 32 after five
   new tests. This ran before X11 support was merged, and was not repeated after it.
 - **Tests**: 350 of 350 in `scoot` after the last merge.
 

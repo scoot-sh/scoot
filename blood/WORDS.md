@@ -27,8 +27,8 @@ with the Rust sources of the same day.
 | 167 texts of `scoot` | `scoot-texts.sh` | 0 differ |
 | 3,000 command lines of `scootctl` | `ctl/cli.pl` | 0 differ but for three known ways: 158 lines (`CTL.md`) |
 | Recordings under a Rust and a Blood compositor | `record.pl` | all checks well under each |
-| Planted bugs: recorder and bar | `words-bugs.txt` | 44 of 44 caught: 43 by the tests, the last (a stop while the reader hangs) by `record.pl` |
-| Planted bugs: messages and `scootctl` | `ctl/planted.txt` | 75 of 75 caught by the tests |
+| Planted bugs: recorder and bar | `bench/planted/words.txt` | 44 of 44 caught: 43 by the tests, the last (a stop while the reader hangs) by `record.pl` |
+| Planted bugs: messages and `scootctl` | `bench/planted/ctl.txt` | 75 of 75 caught by the tests |
 
 Left out of the comparison of command lines: the version, the wording after "the value is not
 JSON:", the wording for a bad config file, "(os error N)", and notes on stderr when all went well.
@@ -95,9 +95,9 @@ The cache of machine code in `~/.cache/blood`, which all workspaces of a user sh
 Whichever was compiled first is used for both. Changed values and plain numbers are told apart.
 `bench/cache-order.sh` shows it in ten lines, in release and in dev builds: `g(B, A)` prints 4, not 23.
 Seen because a planted bug was "missed" and the sources without it then failed.
-`bench/ctl/planted.pl` now gives each bug a HOME of its own. Of the other
-scripts that plant bugs only `launch-plants.py` names a HOME, so what they call missed may have been caught. Until it is mended, build what is to be
-shipped with an empty HOME. CI starts with none of that cache but `pkgs`.
+`bench/plants` gives each bug a HOME of its own, and says that one lives only after a run with an
+empty one. Older scripts did not, so what they called missed may have been caught. Until it is mended,
+build what is to be shipped with an empty HOME. CI starts with none of that cache but `pkgs`.
 
 ## Found in Rust, not changed
 

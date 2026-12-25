@@ -31,7 +31,7 @@ All in a headless scoot with a bus of its own. "Control" is Rust against itself.
 | Toasts, bell, marks (`notify-around.sh`), scale 1 | 10 of 12 the same, two differ in one tile (bug 3); control the same. At 1.5 and 2 Rust's bugs 5 and 6 show |
 | Clicks and drags (`notify-hands.sh`), scales 1 and 1.5 | same steps, bus messages and events |
 | The daemon from outside (`notify.sh`) | 48 of 74 files the same. The rest: words of config and connection errors, when `outputs` and `layout` are asked, no first `highlight-window` that clears nothing, order of bus messages in 3 files |
-| Planted bugs | `notify-bugs.txt` has 66, the 29 for the screen all caught, 8 of them only after new tests; 11 more in `lay` and `release`, all caught |
+| Planted bugs | `bench/planted/notify.txt` has 66, the 29 for the screen all caught, 8 of them only after new tests; 11 more in `lay` and `release`, all caught |
 | `notify-soak.sh`: cards, quiet times, pointer and center under load | 72 of 72 sessions lived, 18 of them the final build |
 
 Tests walk the center's model, moving cards, the bell and toasts; a warm card and a warm

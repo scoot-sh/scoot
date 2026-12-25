@@ -30,7 +30,7 @@ In the VM, from `blood/`:
 
     cd scootbar && blood test . --timeout 60
     python3 bench/popups.py OUT RUST_BAR BLOOD_BAR SCOOT [SCENE...]
-    python3 bench/popup-plants.py COPY_OF_BLOOD
+    python3 bench/plants popups
     python3 bench/popup-costs.py OUT RUST_BAR BLOOD_BAR SCOOT OLD_BLOOD_BAR
 
 - **Every order of events**: a compositor played in the tests judges each request

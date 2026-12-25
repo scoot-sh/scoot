@@ -28,9 +28,11 @@ pub struct Person {
 pub struct Nobody { pub why: str }
 
 /// Who this process runs as.
-pub fn Person.find() -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody } {
-    let uid = Calls.getuid()
-    let size: u64 = 1024
+pub fn Person.find() -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody } { account(Calls.getuid(), 1024)? }
+
+/// The list is given `room` bytes, and more when it asks.
+priv fn account(uid: u32, room: u64) -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody } {
+    let size = room
     loop {
         let text = Vec.zeroed_u8(size)
         // struct passwd: name, password, uid and gid, full name, home, shell.
@@ -41,15 +43,19 @@ pub fn Person.find() -> Person needs { scootkit.sys.Sys, Calls } fails { Nobody 
         if code != 0 { fail Nobody { why: "getpwuid_r(${uid}) failed: ${std.os.Errno.message(std.os.Errno { code })}" } }
         if found[0] == 0 { fail Nobody { why: "no account for uid ${uid}" } }
         let base = scootkit.sys.address_of(text)
-        let login = text_at(text, base, entry[0])
-        if login.len() == 0 { fail Nobody { why: "the account for uid ${uid} has no name" } }
-        let full = text_at(text, base, entry[3])
-        let end: u64 = 0
-        while end < full.len() && full[end] != ',' { end += 1 }
-        let shown = secret.words.name(full[0..end])
-        let login_text = std.text.from_utf8_lossy(login)
-        return Person { login: login_text.clone(), name: if shown == "" { login_text } else { shown } }
+        let .Some(p) = named(text_at(text, base, entry[0]), text_at(text, base, entry[3])) else { fail Nobody { why: "the account for uid ${uid} has no name" } }
+        return p
     }
+}
+
+/// `full` is what the list has beside the login: the name, then other things.
+priv fn named(login: [u8], full: [u8]) -> Option<Person> {
+    if login.len() == 0 { return .None }
+    let end: u64 = 0
+    while end < full.len() && full[end] != ',' { end += 1 }
+    let shown = secret.words.name(full[0..end])
+    let login_text = std.text.from_utf8_lossy(login)
+    .Some(Person { login: login_text.clone(), name: if shown == "" { login_text } else { shown } })
 }
 
 /// The C string at `address`, inside `text` that lies at `base`.

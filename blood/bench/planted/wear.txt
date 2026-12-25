@@ -1,0 +1,275 @@
+<<<< scootkit/area.blood  # an edge over two pixels covers too much
+d * (1.0 - left - right)
+====
+d * (1.0 - left)
+>>>>
+
+<<<< scootkit/area.blood  # an edge that goes up winds as one that goes down
+if down { tall } else { -tall }
+====
+tall
+>>>>
+
+<<<< scootkit/area.blood  # an edge that starts above the square keeps its x
+if ay < 0.0 { ax - ay * slope } else { ax }
+====
+ax
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # no room is kept for folders: a flood of them
+members.len() > 4 * MOST_FILES
+====
+members.len() > 4000 * MOST_FILES
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # a huge file is read before it is refused
+if header.kind is .Regular && header.size > MOST_IMAGE
+====
+if header.kind is .Directory && header.size > MOST_IMAGE
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # a symlink in a tar file is passed over in silence
+.Symlink => fail no("refused: ${rel} is a symlink: ${ONLY}")
+====
+.Symlink => continue
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # a folder may say that it has bytes
+folder && raw[156] == '5'
+====
+folder && raw[156] == '4'
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # a file whose name ends in a slash is a folder
+folder && raw[156] != '5'
+====
+folder && raw[156] == '4'
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # a file cut at a block is taken as whole
+if inside || bytes.len() % 512 != 0
+====
+if bytes.len() % 512 != 0
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # why a file is refused is lost
+        scootctl.Failed { why } => fail no(why)
+
+====
+>>>>
+
+<<<< scootctl/looks/parcel.blood  # a backslash is left as part of a name
+header.path.replace("\\", "/")
+====
+header.path.clone()
+>>>>
+
+<<<< scootctl/looks/repository.blood  # a symlink in a repository is taken for a file
+"120000"
+====
+"120001"
+>>>>
+
+<<<< scootctl/looks/saves.blood  # a folder that is gone is watched on
+0x8000
+====
+0x10000
+>>>>
+
+<<<< scoot-look/layer.blood  # the bar takes a file with one fault
+if r == .Bar && notes.len() > 0
+====
+if r == .Bar && notes.len() > 1
+>>>>
+
+<<<< scoot-look/layer.blood  # a look's hover stays under the user's accent
+|| (s.key == "colors.hover" && users("colors.accent"))
+====
+>>>>
+
+<<<< scoot-look/layer.blood  # a font path may be relative
+if !s.starts_with("/") { return .Some("must be an absolute path") }
+====
+>>>>
+
+<<<< scoot-look/layer.blood  # a dangling link is taken for no look
+.Dangling
+        }
+====
+.Absent
+        }
+>>>>
+
+<<<< scoot-look/shift.blood  # ink fades through the gray it is lost in
+i > 0 && {
+====
+i > 99 && {
+>>>>
+
+<<<< scoot-look/shift.blood  # a fade ends where it began
+if t <= 0.0 { w.from } else { w.to }
+====
+if t < 1.0 { w.to } else { w.from }
+>>>>
+
+<<<< scoot-look/shift.blood  # how much of a color there is jumps
+alpha: near(low + (high - low) * t)
+====
+alpha: w.to.alpha
+>>>>
+
+<<<< scootbar/fade.blood  # a fade never ends
+if now >= w.end()
+====
+if now > w.end() + STEP * 99
+>>>>
+
+<<<< scootbar/fade.blood  # the end comes a step late
+std.num.min(now + STEP, std.num.max(w.end(), now))
+====
+now + STEP
+>>>>
+
+<<<< scootbar/fade.blood  # colors of states fade in from nothing
+if !both { for i in ALWAYS..ALL { old[i] = new[i] } }
+====
+>>>>
+
+<<<< scootbar/fade.blood  # two colors change places while they fade
+dim: w.color(4), urgent: w.color(5)
+====
+dim: w.color(5), urgent: w.color(4)
+>>>>
+
+<<<< scootbar/worn.blood  # the built-in bar's drawing stays beside a look's glyph
+options.retain { o => o.key != option && o.key != drawn }
+====
+options.retain { o => o.key != option }
+>>>>
+
+<<<< scootbar/worn.blood  # a look's glyph joins the user's picture
+has(root, key) || has(root, "${key}-path") || has(root, "${key}-image")
+====
+has(root, key)
+>>>>
+
+<<<< scootbar/modules.blood  # the sound keeps the last look's icon
+    m.volume.settings = c.volume.clone()
+
+====
+>>>>
+
+<<<< scootbar/modules.blood  # a look starts the modules anew
+    m.look_at_scripts(c)
+}
+
+priv fn Modules.runs
+====
+    m.open(c)
+}
+
+priv fn Modules.runs
+>>>>
+
+<<<< scootbar/sheet_paint.blood  # the shadow is cut out of the corners
+(below >> (k * 8).to_u32() & 0xff) * (255 - card[3])
+====
+(below >> (k * 8).to_u32() & 0xff) * 0
+>>>>
+
+<<<< scootbar/pops.blood  # a popup stays when the bar moves along its surface
+o.left != was.left || o.anchor.y
+====
+o.anchor.y
+>>>>
+
+<<<< scootbar/pops.blood  # a popup stays when the bar moves down its surface
+|| o.anchor.y != was.anchor.y ||
+====
+||
+>>>>
+
+<<<< scootbar/screen.blood  # a popup does not wait for a bar that gets narrower
+o.width > 0 && [height, ends] != o.asked
+====
+o.width > 0 && height != o.asked[0]
+>>>>
+
+<<<< scootkit/timing.blood  # motion of no length
+t.kind != .None && t.ms > 0
+====
+t.kind != .None
+>>>>
+
+<<<< scootkit/timing.blood  # motion is over one step late
+elapsed >= t.ms.to_u64()
+====
+elapsed > t.ms.to_u64()
+>>>>
+
+<<<< scootlaunch/looks/model.blood  # a wallpaper is offered twice and one not at all
+if k == 0 { card } else if k <= card { k - 1 } else { k }
+====
+if k == 0 { card } else if k < card { k - 1 } else { k }
+>>>>
+
+<<<< scootlaunch/looks/model.blood  # the next look wears the last one's wallpaper row
+    m.focus = to
+    m.wall = 0
+
+====
+    m.focus = to
+
+>>>>
+
+<<<< scootlaunch/looks/model.blood  # half a character is left in the filter
+while n > 0 && m.query[n] & 0xc0 == 0x80 { n -= 1 }
+====
+>>>>
+
+<<<< scootlaunch/looks/place.blood  # rows run past the last wallpaper
+std.num.clamp(r.wall - rows / 2, 0, r.walls - rows)
+====
+std.num.max(r.wall - rows / 2, 0)
+>>>>
+
+<<<< scootlaunch/looks/place.blood  # a click takes another wallpaper
+if i == focus { p.first } else { 0 }
+====
+p.first
+>>>>
+
+<<<< scootlaunch/looks/trial.blood  # pressing the same key again puts a trial off
+&& had.choice == c { return }
+====
+&& false { return }
+>>>>
+
+<<<< scootlaunch/looks/trial.blood  # what is worn is tried again
+if c == w.worn { .None } else { c }
+====
+c
+>>>>
+
+<<<< scootlaunch/looks/ask.blood  # close is not known
+"cancel" | "close" => .Cancel
+====
+"cancel" => .Cancel
+>>>>
+
+<<<< scootlaunch/looks/sample.blood  # a cut pixel map is read past its end
+if bytes.len() - from < len { return .None }
+====
+>>>>
+
+<<<< scootlaunch/looks/behind.blood  # a picture outside the folder is shown
+|| name.contains("/")
+====
+>>>>
+
+<<<< scootlaunch/looks/inks.blood  # the pane lets through more than words can stand
+std.num.clamp(floor, FROSTED, 255)
+====
+FROSTED
+>>>>
+
