@@ -87,6 +87,15 @@ fn solidify(src: [u8], mut dst: [u8]) {
     let alpha: [u8; 16] = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
     let four = std.simd.u8x16.from_array(alpha)
     let i: u64 = 0
+    // Four at a time are done sooner than the memory brings them.
+    while i + 64 <= dst.len() {
+        let (a, b, c, d) = (std.simd.u8x16.load_slice(src, i) | four, std.simd.u8x16.load_slice(src, i + 16) | four, std.simd.u8x16.load_slice(src, i + 32) | four, std.simd.u8x16.load_slice(src, i + 48) | four)
+        std.simd.u8x16.store_slice(a, mut dst, i)
+        std.simd.u8x16.store_slice(b, mut dst, i + 16)
+        std.simd.u8x16.store_slice(c, mut dst, i + 32)
+        std.simd.u8x16.store_slice(d, mut dst, i + 48)
+        i += 64
+    }
     while i + 16 <= dst.len() {
         std.simd.u8x16.store_slice(std.simd.u8x16.load_slice(src, i) | four, mut dst, i)
         i += 16

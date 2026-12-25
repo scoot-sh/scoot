@@ -44,7 +44,8 @@ sub start {
 sub slurp { open(my $f, '<:raw', $_[0]) or return ''; local $/; return <$f> // '' }
 sub ended { my ($pid) = @_; my $r = waitpid($pid, 0); delete $mine{$pid}; return $? >> 8 | ($? & 127) << 8 }
 sub over { my ($pid, $within) = @_; my $until = time + $within; while (time < $until) { if (waitpid($pid, POSIX::WNOHANG()) > 0) { delete $mine{$pid}; return ($? >> 8) . ($? & 127 ? ' by a signal' : '') } sleep 0.005 } kill 'KILL', $pid; ended($pid); return 'late' }
-sub ticks { my @f = split / /, (slurp("/proc/$_[0]/stat") =~ s/^.*\) //sr); return ($f[11] + $f[12]) / POSIX::sysconf(&POSIX::_SC_CLK_TCK) }
+# Seconds on a processor, to the nanosecond; those of threads that ended are lost.
+sub ticks { my $all = 0; $all += (split / /, slurp($_))[0] // 0 for glob "/proc/$_[0]/task/*/schedstat"; return $all / 1e9 }
 sub proportional { return slurp("/proc/$_[0]/smaps_rollup") =~ /^Pss:\s+(\d+)/m ? $1 : 0 }
 
 mkdir "$dir/$_" for qw(home config state run);
