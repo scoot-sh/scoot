@@ -251,6 +251,13 @@ test "every key lands where it should" {
     assert c.places.len() == 2 && c.places[0].module == .Clock && c.places[1].section == .Right
 }
 
+test "a value where a table belongs is told from a name nobody knows" {
+    for name in ["clock", "bar", "effects", "look"] { assert (try parse(std.bytes.of_str("${name} = 5"))) is .Err(Refused { why }) && why == "'${name}': takes a table, [${name}]" }
+    assert (try parse(b"clocks = 5")) is .Err(Refused { why }) && why.contains("no such setting")
+    assert (try parse(b"look.layer = 5")) is .Err(Refused { why }) && why.contains("takes a path")
+    assert (try parse(b"look.layer = \"x\"")) is .Ok(_)
+}
+
 test "a bad file names its key" {
     let cases: [(str, str); 25] = [
         ("[brightness]\ndevice = \"a/b\"", "'brightness.device': takes a backlight name"),

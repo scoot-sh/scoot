@@ -49,6 +49,20 @@ pub shareable extern service Sys {
     fn getppid() -> i32 = "getppid"
     fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
     fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
+    fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
+    fn getrlimit(what: i32, @ptr mut limits: [u8]) -> i32 fails { std.os.Errno } = "getrlimit"
+}
+
+/// Lets this process, and what it starts from now on, have `most` descriptors,
+/// or as many as it ever may. Returns how many it could have before, 0 if the
+/// system does not say.
+pub fn have_files(most: u64) -> u64 needs { Sys } {
+    let limits: [u8; 16] = [0; 16]
+    if (Sys.getrlimit(7, mut limits) ?? -1) != 0 { return 0 }
+    let (before, ever) = (std.bytes.load_u64_le(limits, 0), std.bytes.load_u64_le(limits, 8))
+    std.bytes.store_u64_le_slice(mut limits, 0, std.num.min(most, ever))
+    let _ = Sys.setrlimit(7, limits) ?? 0
+    before
 }
 
 pub const MSG_NOSIGNAL: i32 = 0x4000

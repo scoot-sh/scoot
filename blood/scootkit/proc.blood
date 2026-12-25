@@ -42,7 +42,7 @@ fn words(argv: [str]) -> Words needs { scootkit.sys.Sys } {
 
 /// Starts `argv`, with `extra` ("NAME=value") on top of the environment. It
 /// reads nothing; what it prints goes to `out` if `piped`, else nowhere.
-pub fn start(argv: [str], extra: [str], piped: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, piped, -1, [], .Child, [])? }
+pub fn start(argv: [str], extra: [str], piped: bool) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, piped, -1, [], .Child, [], 0)? }
 
 /// Starts `argv` with `text` to read. It prints where the bar does.
 pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
@@ -53,16 +53,21 @@ pub fn feed(argv: [str], text: str) -> Child needs { std.sys.Env, std.os.Libc, s
     let _ = scootkit.sys.Sys.send(ours, std.bytes.of_str(text), scootkit.sys.MSG_NOSIGNAL | scootkit.sys.MSG_DONTWAIT) ?? 0
     defer std.os.close_quiet(std.os.from_raw(theirs))
     defer std.os.close_quiet(std.os.from_raw(ours))
-    spawn(argv, [], false, theirs, [], .Child, [])?
+    spawn(argv, [], false, theirs, [], .Child, [], 0)?
 }
 
 /// Starts `argv` with `socket` as its standard input, to talk over. It prints
 /// where this program does.
-pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket, [], .Child, [])? }
+pub fn serve(argv: [str], socket: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, socket, [], .Child, [], 0)? }
 
 /// Starts `argv` with `extra` on top of the environment. It reads nothing and
 /// prints where this process does.
-pub fn aloud(argv: [str], extra: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, false, -1, [], .Heard, [])? }
+pub fn aloud(argv: [str], extra: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, false, -1, [], .Heard, [], 0)? }
+
+/// `start` with `piped`, or `aloud`, for one who may open more files than what
+/// it starts should: that gets `most`. A program that still uses `select`
+/// breaks on a descriptor past 1023.
+pub fn start_modest(argv: [str], extra: [str], piped: bool, most: u64) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, extra, piped, -1, [], if piped { .Child } else { .Heard }, [], most)? }
 
 /// Where a hosted command has its file.
 pub const HELD: i32 = 3
@@ -71,8 +76,8 @@ pub const HELD: i32 = 3
 /// environment without `names`. It reads nothing and prints where this process
 /// does, but its errors on `errors` unless that is -1.
 pub fn host(argv: [str], extra: [str], names: [str], file: i32, errors: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
-    if errors < 0 { return spawn(argv, extra, false, -1, [file], .Host, names)? }
-    spawn(argv, extra, false, -1, [file, errors], .Host, names)?
+    if errors < 0 { return spawn(argv, extra, false, -1, [file], .Host, names, 0)? }
+    spawn(argv, extra, false, -1, [file, errors], .Host, names, 0)?
 }
 
 priv fn same_name(a: [u8], b: [u8]) -> bool {
@@ -85,7 +90,7 @@ priv fn same_name(a: [u8], b: [u8]) -> bool {
 
 /// Starts `argv` on a file of this process's own, which it has as what it
 /// reads from. It prints to `out`, and its errors where the app's go.
-pub fn work(argv: [str], file: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, file, [], .Child, [])? }
+pub fn work(argv: [str], file: i32) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, file, [], .Child, [], 0)? }
 
 /// Where a process that was started with files of this one's has the first.
 pub const FILES: i32 = 900
@@ -101,7 +106,7 @@ pub fn converse(argv: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.
     defer std.os.close_quiet(std.os.from_raw(theirs))
     let failed: i32 = try {
         std.os.fcntl_nonblocking(ours, true)?
-        let c = spawn(argv, [], false, theirs, files, .Child, [])?
+        let c = spawn(argv, [], false, theirs, files, .Child, [], 0)?
         c.out = ours
         return c
     } catch { std.os.Errno { code } => code }
@@ -111,21 +116,21 @@ pub fn converse(argv: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.
 
 /// Starts `argv` with `files` open in it, from `FILES` on, and no variable but
 /// those of `env`. It reads and prints nothing.
-pub fn seclude(argv: [str], env: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, env, false, -1, files, .Alone, [])? }
+pub fn seclude(argv: [str], env: [str], files: [i32]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, env, false, -1, files, .Alone, [], 0)? }
 
 /// Starts `argv` to outlive this process: in a session of its own, at the
 /// root, reading and printing nothing. Its errors go where the app's do.
 pub fn detach(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { detach_without(argv, [])? }
 
 /// The same, and it does not get the environment's `names`.
-pub fn detach_without(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], .Apart, names)? }
+pub fn detach_without(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], .Apart, names, 0)? }
 
 /// Starts `argv` at the root as this process's own: it reads nothing and prints
 /// where this one does. It does not get the environment's `names`.
-pub fn attend(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], .AtRoot, names)? }
+pub fn attend(argv: [str], names: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], false, -1, [], .AtRoot, names, 0)? }
 
 /// Like `detach`, and what it prints goes to `out`.
-pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, -1, [], .Apart, [])? }
+pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } { spawn(argv, [], true, -1, [], .Apart, [], 0)? }
 
 /// How a command stands to this process: its child, one with this one's output,
 /// one that `host` starts, its child at the root and with this one's output,
@@ -133,8 +138,9 @@ pub fn stage(argv: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sy
 @derive(Copy, Eq)
 priv enum Ties { Child, Heard, Host, AtRoot, Apart, Alone }
 
-/// `fed` is what it reads from, or -1; `files` it has too.
-priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ties: Ties, without: [str]) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+/// `fed` is what it reads from, or -1; `files` it has too. It may open `most`
+/// files; 0 is as many as this process.
+priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ties: Ties, without: [str], most: u64) -> Child needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
     if argv.len() == 0 { fail std.os.Errno { code: std.os.EINVAL } }
     let c = Child {}
     let ends: [u8; 8] = [0; 8]
@@ -180,7 +186,9 @@ priv fn spawn(argv: [str], extra: [str], piped: bool, fed: i32, files: [i32], ti
     let _ = scootkit.sys.Sys.attrs_mask(mut attrs, none)
     let pid: [u8; 8] = [0; 8]
     scootkit.sys.any_pages()
+    let ours = if most > 0 { scootkit.sys.have_files(most) } else { 0 }
     let code = scootkit.sys.Sys.posix_spawnp(mut pid, program, actions, attrs, args.raw, env.raw)
+    if ours > 0 { let _ = scootkit.sys.have_files(ours) }
     scootkit.sys.small_pages()
     let _ = scootkit.sys.Sys.actions_destroy(mut actions)
     let _ = scootkit.sys.Sys.attrs_destroy(mut attrs)

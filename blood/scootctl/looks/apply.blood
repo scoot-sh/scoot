@@ -94,7 +94,8 @@ pub fn apply_look(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> R
 /// How a change ended that did not end well; carried past the lock.
 pub enum Ended { No { why: str }, Back { how: Undone }, Late { why: str } }
 
-priv fn apply_held(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken } {
+/// The same for who holds the state folder already.
+fn apply_held(c: scoot_look.Catalog, asked_for: str, w: Wish, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone, Overtaken } {
     let r = Report {}
     let name = asked_for.clone()
     if c.instead(asked_for) is .Some(new) {

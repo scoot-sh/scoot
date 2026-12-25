@@ -338,6 +338,100 @@ test "a reader that only listens knows the screen as it is" {
     }
 }
 
+/// What is asked of a node: its states, its name, its text or where the caret is.
+priv fn World.ask_of(mut w: World, serial: u32, id: u16, what: u64) {
+    let path = "/org/a11y/atspi/accessible/${id}"
+    if what == 0 { return w.ask(serial, path, ACCESSIBLE, "GetState", "", []) }
+    let b = dbus.Writer.new()
+    if what == 2 {
+        b.i32(0)
+        b.i32(-1)
+        return w.ask(serial, path, TEXT, "GetText", "ii", b.out.clone())
+    }
+    b.text(if what == 1 { ACCESSIBLE } else { TEXT })
+    b.text(if what == 1 { "Name" } else { "CaretOffset" })
+    w.ask(serial, path, dbus.PROPERTIES, "Get", "ss", b.out.clone())
+}
+
+/// Whether the answer `d` is what the reader has heard.
+priv fn Reader_.agrees(r: Reader_, id: u16, what: u64, d: [u8]) -> bool {
+    let .Some(m) = dbus.parse(d, false) else { return false }
+    if m.kind != dbus.RETURN { return false }
+    let n = r.t.nodes[id.to_u64()].clone()
+    let b = m.body.of(d)
+    let x = dbus.Reader.new()
+    if what == 0 {
+        let signalled: u64 = 0
+        for (bit, _) in SIGNALLED { signalled = signalled | bit }
+        return b.len() == 12 && (std.bytes.load_u64_le(b, 4) ^ n.states) & signalled == 0
+    }
+    if what != 2 { let _ = x.signature(b) }
+    if what == 3 { return x.i32(b) == n.text.caret.to_i32() }
+    let said = x.text(b).of(b)
+    if what == 1 { said.eq(n.name) } else { said.eq(r.texts[id.to_u64()]) }
+}
+
+// An app's turn: what the bus has, then the keys and what they do, then all is
+// told. A call may be read before a key that was struck first, and then hears of
+// the time before it. But whoever hears the answers and the signals in the order
+// they were sent never hears of two times at once, and one that no signal reaches
+// hears what is on the screen.
+test "an answer is never another than what was said before it" {
+    verify.property(seed: 31, trials: 1500) { mut t =>
+        let w = World.new()
+        w.answer_list(0, [])
+        let (name, dots, focus, open, here): (str, u64, u16, bool, bool) = ("", 0, NAME, false, false)
+        let r = Reader_.start(w.s)
+        let asked: Vec<(u32, u16, u64)> = []
+        for step in 0u32..40 {
+            for i in 0u32..t.pick(5).to_u32() {
+                match t.pick(5) {
+                    0 => if w.keys.len() > 0 { w.answer_key(t.pick(w.keys.len()), false) }
+                    1 => if t.pick(2) == 0 {
+                        here = !here
+                        w.listener(":1.3", "object:", here)
+                    }
+                    _ => {
+                        // Only the fields have a text.
+                        let (id, what) = (1 + t.pick(8).to_u16(), t.pick(4))
+                        if what >= 2 { id = 2 + id % 2 }
+                        asked.push((100 + step * 10 + i, id, what))
+                        w.ask_of(100 + step * 10 + i, id, what)
+                    }
+                }
+            }
+            for _ in 0..t.pick(3) {
+                w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, focus == SECRET)
+                match t.pick(4) { 0 => focus = [NAME, SECRET, 6][t.pick(3)], 1 => open = !open, 2 => name = "${name}é", _ => dots += 1 }
+            }
+            w.now += [0u64, 5, 400, 3000][t.pick(4)]
+            show(mut w.s.next, name, dots, focus, open, 5)
+            // Whoever comes is told where all is, and asks for the rest.
+            let comes = w.s.fresh
+            for told in [false, true] {
+                if told {
+                    w.commit()
+                    if comes || !here { r = Reader_.start(w.s) }
+                }
+                for d in std.mem.take(mut w.said) {
+                    let m = dbus.parse(d, false) ?? dbus.Message { kind: 0, flags: 0, serial: 0 }
+                    if m.answers == 0 {
+                        if !comes && !r.hear(w.s.said, d) { return false }
+                        continue
+                    }
+                    let .Some(i) = asked.find_index({ a => a.0 == m.answers }) else { return false }
+                    if !r.agrees(asked[i].1, asked[i].2, d) { return false }
+                    let _ = asked.try_remove(i)
+                }
+            }
+            // Nobody waits longer than for the turn, whatever a key waits for.
+            if asked.len() > 0 { return false }
+            if !here && w.s.said != w.s.next { return false }
+        }
+        true
+    }
+}
+
 test "every edit of short texts makes the one into the other" {
     let letters = ["a", "é", "è", "€", "¬"]
     let all: Vec<str> = [""]

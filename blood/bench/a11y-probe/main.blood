@@ -7,9 +7,14 @@ namespace a11y_probe
 
 const NODES: u16 = 12
 
+extern service Pipe {
+    /// FIONREAD: how much was written and not read yet.
+    fn ioctl(fd: i32, what: u64, @ptr mut n: [u8]) -> i32 fails { std.os.Errno } = "ioctl"
+}
+
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     let a = std.os.args()
-    provide { dbus.sys.Sys } {
+    provide { dbus.sys.Sys, Pipe } {
         if a.len() == 1 && a[0] == "screen" { return screen() }
         if a.len() == 4 && a[0] == "story" { return story(a[1], std.num.parse_u64(a[2]) ?? 1, std.num.parse_u64(a[3]) ?? 100) }
         if a.len() == 1 && a[0] == "listen" { return listen() }
@@ -69,16 +74,16 @@ priv fn screen() -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
     0
 }
 
-struct Registry { l: dbus.Link, app: Vec<u8>, to: i32, dice: u64, keys: u64, enough: u64, named: u64, reads: bool = false }
+struct Registry { l: dbus.Link, app: Vec<u8>, to: i32, dice: u64, keys: u64, enough: u64, named: u64, reads: bool = false, pinged: bool = false }
 
 fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${line}\n") ?? () }
 
 /// Answers and prints what comes until the bus is quiet.
 fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
     let end = dbus.sys.now_ms() + ms
-    while dbus.sys.now_ms() < end && r.keys < r.enough {
+    while dbus.sys.now_ms() < end && r.keys < r.enough && !r.pinged {
         let _ = r.l.finish()
-        dbus.sys.wait(r.l.socket, r.l.wants(), end - dbus.sys.now_ms())
+        dbus.sys.wait(r.l.socket, r.l.wants(), end.saturating_sub(dbus.sys.now_ms()))
         r.l.turn(true, false, false)
         while r.l.conn.next() is .Some(e) {
             end = dbus.sys.now_ms() + ms
@@ -89,6 +94,7 @@ fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host, dbu
                 continue
             }
             if e.what == .Reply && e.token == 1 { r.named += 1 }
+            if e.token == PING { r.pinged = true }
             if (e.what == .Reply || e.what == .Failed) && e.token < 100 || r.l.conn.is(e.m.interface, dbus.BUS) { continue }
             let what = match e.what { .Reply => "answer ${e.token}", .Failed => "refusal ${e.token}", .Signal => "signal", .Call => "call", _ => "other" }
             let text = [std.text.from_utf8_lossy(r.l.conn.text(e.m.path)), std.text.from_utf8_lossy(r.l.conn.text(e.m.interface)), std.text.from_utf8_lossy(r.l.conn.text(e.m.member)), std.text.from_utf8_lossy(r.l.conn.text(e.m.error)), std.text.from_utf8_lossy(r.l.conn.text(e.m.signature)), if r.reads { readable(r.l.conn.text(e.m.body)) } else { std.enc.hex_str(r.l.conn.text(e.m.body)) }]
@@ -121,6 +127,30 @@ fn Registry.hear(mut r: Registry, ms: u64, loud: bool) needs { std.sys.Host, dbu
         }
     }
 }
+
+/// Hears all that comes of what was done: the app has read its input, and then
+/// answers a call. That is the end of it, unless a key was handed on meanwhile:
+/// its answer lets out what the key did. Without this it is the machine's load
+/// that says which of two things done one after the other the app sees first.
+fn Registry.settle(mut r: Registry) needs { std.sys.Host, dbus.sys.Sys, std.os.Libc, Pipe } {
+    let end = dbus.sys.now_ms() + 10_000
+    let left: [u8; 4] = [1; 4]
+    let keys: Option<u64> = .None
+    while keys != Option<u64>.Some(r.keys) {
+        keys = .Some(r.keys)
+        while std.bytes.load_u32_le(left, 0) != 0 && dbus.sys.now_ms() < end {
+            let _ = Pipe.ioctl(r.to, 0x541b, mut left) ?? 0
+            r.hear(1, true)
+        }
+        r.l.conn.call(r.app, "/org/a11y/atspi/accessible/root", "org.freedesktop.DBus.Peer", "Ping", "", .Some(PING))
+        let _ = r.l.conn.end()
+        while !r.pinged && dbus.sys.now_ms() < end { r.hear(100, true) }
+        r.pinged = false
+    }
+    if dbus.sys.now_ms() >= end { say("the app hangs") }
+}
+
+const PING: u64 = 2
 
 fn Registry.listener(mut r: Registry, event: str, comes: bool) {
     r.l.conn.signal("", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry", if comes { "EventListenerRegistered" } else { "EventListenerDeregistered" }, "ss")
@@ -194,7 +224,7 @@ priv fn Registry.ask(mut r: Registry, token: u64) {
 }
 
 /// `to` is the app's input.
-priv fn story(to: str, seed: u64, steps: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc } {
+priv fn story(to: str, seed: u64, steps: u64) -> u8 needs { std.sys.Host, dbus.sys.Sys, std.os.Libc, Pipe } {
     let r = Registry.new(seed)
     // Two names and two matches.
     while r.named < 4 { r.hear(20, false) }
@@ -219,7 +249,7 @@ priv fn story(to: str, seed: u64, steps: u64) -> u8 needs { std.sys.Host, dbus.s
         } else {
             for i in 0..1 + r.pick(3) { r.ask(1000 + step * 10 + i) }
         }
-        r.hear(12, true)
+        r.settle()
     }
     0
 }

@@ -15,7 +15,7 @@ test "the words for a mistake are Rust's" {
     assert wrong(["--headless", "--bogus"]) == "unknown argument `--bogus` (try --help)"
     assert wrong(["--headless", "--wdth"]) == "unknown flag `--wdth` (did you mean `--width`? see `scoot --help`)"
     assert wrong(["foo"]) == "unknown argument `foo` (did you mean `look`? see `scoot --help`)" && wrong(["--headles"]).contains("did you mean `--headless`?")
-    assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)"
+    assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)" && wrong(["--tty", "--gpu", ""]).starts_with("`--gpu` names an empty device path; ")
     assert wrong(["--headless", "--outputs"]) == "missing --outputs (try --help)"
     assert wrong(["--headless", "--outputs", "two"]) == "invalid --outputs: `two`"
     for n in ["0", "9"] { assert wrong(["--headless", "--outputs", n.clone()]) == "invalid --outputs: `${n}` (expected 1-8)" }

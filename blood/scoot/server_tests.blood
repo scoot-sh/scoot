@@ -311,10 +311,13 @@ test "a house full of clients turns the next away" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let h = house()?
         let before = open_files()
+        // As many as programs a busy day has open.
+        assert h.server.world.most_clients >= 64
+        h.server.world.most_clients = 66
         let all: Vec<i32> = []
         for _ in 0..70 { all.push(h.call()?) }
         h.run()
-        assert h.server.world.clients.len() == scoot.world.MAX_CLIENTS && heard(all[69]) == .None && heard(all[63]) != .None
+        assert h.server.world.clients.len() == 66 && heard(all[69]) == .None && heard(all[65]) != .None
         for fd in all { scoot.sys.close(fd) }
         assert h.is_clean(before)? == ""
         h.close()
