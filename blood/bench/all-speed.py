@@ -7,7 +7,7 @@ put before each turn (a queue of the machine, say). "show" prints the table, as 
 is lost first, then what a sign test on the pairs cannot decide, then what is won, and last
 the frames and sizes. TIMES is a file of build-times.py to add. MORE=2 asks for twice the rounds.
 FONT and LOOKS as in speed.py."""
-import json, math, os, shlex, statistics, subprocess, sys
+import json, math, os, shlex, statistics, subprocess, sys, time
 if len(sys.argv) < 4: sys.exit(__doc__)
 RUST, BLOOD, SAVED = map(os.path.realpath, sys.argv[1:4]); DO = (sys.argv + ["run"])[4]; WANT = sys.argv[5:]
 HERE = os.path.dirname(os.path.realpath(__file__)); TURN = shlex.split(os.environ.get("TURN", "")); MORE = float(os.environ.get("MORE", 1))
@@ -55,12 +55,14 @@ def done(key): return min([min(len(r), len(b)) for _, r, b in rounds(key)] or [0
 
 
 def run(key):
-    p = PARTS[key]
+    p = PARTS[key]; turn = p.turn; stamp = saved(key) + ".began"
     while done(key) < p.all:
-        before = done(key); n = min(p.turn, p.all - before)
+        before = done(key); n = min(turn, p.all - before)
         words = [RUST, BLOOD, str(n), *p.words] if p.script in ("speed.py", "memory-parts.py") else [RUST + "/scoot", BLOOD + "/scoot", str(n), *p.words] if p.script == "blend.py" else [*p.words, str(n), "rust=" + RUST, "blood=" + BLOOD]
-        e = subprocess.run([*TURN, "timeout", "190", *p.before, sys.executable, HERE + "/" + p.script, *words], env=dict(os.environ, SAVE=saved(key), **p.env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        # When its turn came, for the next one is as long as fits into 150 s.
+        e = subprocess.run([*TURN, "bash", "-c", 'touch "$0"; exec "$@"', stamp, "timeout", "190", *p.before, sys.executable, HERE + "/" + p.script, *words], env=dict(os.environ, SAVE=saved(key), **p.env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if done(key) == before: sys.exit("%s: no round came of it (exit %d)\n%s" % (key, e.returncode, e.stdout[-1500:]))
+        turn = max(1, int((done(key) - before) * 150 / max(1, time.time() - os.path.getmtime(stamp)))); os.remove(stamp)
         print("%s: %d of %d" % (key, done(key), p.all), flush=True)
 
 
