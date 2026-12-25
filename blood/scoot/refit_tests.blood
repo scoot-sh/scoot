@@ -1,0 +1,58 @@
+/// Popups that ask to be placed anew when the room around them changes.
+namespace scoot.world
+
+/// A popup of 40 by 30 that slides up from the window's lower edge.
+priv fn Stage.low(mut e: Stage, reactive: bool) -> u32 {
+    let (s, q) = (e.surface(), e.g.fresh())
+    scoot.ask.xdg_wm_base_create_positioner(mut e.g.out, SHELL, q)
+    scoot.ask.xdg_positioner_set_size(mut e.g.out, q, 40, 30)
+    scoot.ask.xdg_positioner_set_anchor_rect(mut e.g.out, q, 10, 265, 1, 1)
+    scoot.ask.xdg_positioner_set_anchor(mut e.g.out, q, 8)
+    scoot.ask.xdg_positioner_set_gravity(mut e.g.out, q, 8)
+    scoot.ask.xdg_positioner_set_constraint_adjustment(mut e.g.out, q, 3)
+    if reactive { scoot.ask.xdg_positioner_set_reactive(mut e.g.out, q) }
+    e.g.say(mut e.w)
+    let x = e.g.fresh()
+    scoot.ask.xdg_wm_base_get_xdg_surface(mut e.g.out, SHELL, x, s)
+    e.g.say(mut e.w)
+    let popup = e.g.fresh()
+    scoot.ask.xdg_surface_get_popup(mut e.g.out, x, popup, e.x, q)
+    scoot.ask.wl_surface_commit(mut e.g.out, s)
+    scoot.ask.xdg_positioner_destroy(mut e.g.out, q)
+    e.g.say(mut e.w)
+    e.w.settle()
+    e.g.show(mut e.w, s, x, SMALL)
+    popup
+}
+
+test "a reactive popup is told its new place, once, and any other keeps its own" {
+    for reactive in [true, false] {
+        let e = up()
+        let popup = e.low(reactive)
+        assert e.go() == "" && e.w.popups[0].place == Rect.sized(11, 258, 40, 30)
+        // A bar pushes the window down, so less of it is above the edge.
+        let (bar, _) = e.bar(2, 30, 30, 0)
+        assert e.go() == "" && e.w.windows[0].slot.y0 == 42
+        assert e.g.times(popup, 0) == (if reactive { 1 } else { 0 }) && e.g.times(popup, 2) == 0
+        assert e.w.popups[0].place.y0 == (if reactive { 228 } else { 258 })
+        // What it hangs off is drawn there too.
+        let at = e.w.stack.find_index({ r => r.kind is .Popup }) ?? 0
+        assert e.w.stack[at].dy == e.w.popups[0].place.y0
+        // Nothing moved: nothing is said.
+        scoot.ask.wl_surface_commit(mut e.g.out, bar)
+        e.w.moved = true
+        assert e.go() == "" && e.g.times(popup, 0) == 0
+    }
+}
+
+test "a reactive popup of a window that is out of sight waits until it is back" {
+    let e = up()
+    let popup = e.low(true)
+    assert e.go() == ""
+    let _ = e.w.act(.FocusWorkspace { dir: .Down })
+    assert e.go() == "" && e.g.times(popup, 0) == 0
+    let _ = e.bar(2, 30, 30, 0)
+    assert e.go() == "" && e.g.times(popup, 0) == 0
+    let _ = e.w.act(.FocusWorkspace { dir: .Up })
+    assert e.go() == "" && e.g.times(popup, 0) == 1 && e.w.popups[0].place.y0 == 228
+}

@@ -284,6 +284,7 @@ pub fn World.settle(mut w: World) {
     if w.owing { configure_windows(mut w) }
     if moved {
         w.yield_menus()
+        w.refit_popups()
         w.travel()
         restack(mut w)
         w.changed = true

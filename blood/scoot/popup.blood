@@ -18,6 +18,8 @@ pub struct Positioner {
     pub adjust: u32 = 0
     pub dx: i64 = 0
     pub dy: i64 = 0
+    /// It is to be placed anew when its parent or the screen changes.
+    pub reactive: bool = false
 }
 
 /// The protocol counts none, top, bottom, left, right, then the corners.
@@ -148,9 +150,9 @@ pub fn World.positioner_request(mut w: World, c: u32, id: u32, slot: u32, r: sco
             p.dx = x.to_i64()
             p.dy = y.to_i64()
         }
-        // Popups are placed anew whenever they are asked for; there is
-        // nothing to predict.
-        .SetReactive | .SetParentSize { .. } | .SetParentConfigure { .. } => {}
+        .SetReactive => { p.reactive = true }
+        // A popup is placed beside its parent as it is, not as it will be.
+        .SetParentSize { .. } | .SetParentConfigure { .. } => {}
     }
     if wrong { w.fail(c, id, scoot.xdg_positioner.ERROR_INVALID_INPUT, "not a valid value"); return }
     w.clients[c].positioners[slot] = .Some(p)
@@ -183,7 +185,7 @@ priv fn depth_of(w: World, c: u32, s: u32) -> u64 {
 /// The window or layer surface a popup's chain ends at, where it is, and
 /// where the geometry of popup `i`'s parent begins.
 @derive(Copy)
-priv struct Base { spot: Spot, x: i64, y: i64, output: u64, layer: bool, full: bool }
+priv struct Base { spot: Spot, x: i64, y: i64, output: u64, layer: bool, full: bool, seen: bool = true }
 
 priv fn base_of(w: World, i: u64) -> Option<Base> {
     let c = w.popups[i].client
@@ -198,7 +200,7 @@ priv fn base_of(w: World, i: u64) -> Option<Base> {
             continue
         }
         let spot = Spot { client: c, surface: at }
-        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, output: w.windows[k].output, layer: false, full: w.windows[k].fullscreen }) }
+        if w.window_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.windows[k].slot.x0, y: y + w.windows[k].slot.y0, output: w.windows[k].output, layer: false, full: w.windows[k].fullscreen, seen: w.windows[k].visible }) }
         if w.layer_of(c, at) is .Some(k) { return .Some(Base { spot, x: x + w.layers[k].place.x0, y: y + w.layers[k].place.y0, output: w.layers[k].output, layer: true, full: true }) }
         return .None
     }
@@ -211,27 +213,49 @@ pub fn World.window_above(w: World, i: u64) -> u64 {
     if base.layer { 0 } else { w.clients[base.spot.client].surfaces[base.spot.surface].shell }
 }
 
-/// Works out popup `i`'s place and tells it. `token` answers a reposition.
-priv fn configure_popup(mut w: World, i: u64, token: Option<u32>) {
-    let .Some(base) = base_of(w, i) else { dismiss(mut w, i); return }
+/// Where popup `i` goes, from what it hangs off and what room there is.
+priv fn fitted(w: World, i: u64, base: Base) -> Rect {
     let o = w.output_at(base.output) ?? w.here()
     let room = w.lies(o)
     if !base.full {
         let u = w.usable(o)
         room = Rect.sized(u.x.to_i64(), u.y.to_i64(), u.w.to_i64(), u.h.to_i64())
     }
-    let place = w.popups[i].plan.fit(room.moved(0 - base.x, 0 - base.y))
+    w.popups[i].plan.fit(room.moved(0 - base.x, 0 - base.y))
+}
+
+/// Works out popup `i`'s place and tells it. `token` answers a reposition.
+priv fn configure_popup(mut w: World, i: u64, token: Option<u32>) {
+    let .Some(base) = base_of(w, i) else { dismiss(mut w, i); return }
+    let place = fitted(w, i, base)
+    let scale = w.outputs[w.output_at(base.output) ?? w.here()].scale
+    w.tell_scale(w.popups[i].client, w.popups[i].surface, scale)
+    tell_place(mut w, i, place, token)
+    w.moved = true
+}
+
+/// Popups that asked for it are placed anew when what they hang off, or the
+/// room there is, has changed. Parents come before their children, so a
+/// submenu follows its menu.
+fn World.refit_popups(mut w: World) {
+    for i in 0..w.popups.len() {
+        if !w.popups[i].plan.reactive || !(w.popups[i].phase is .Asked | .Shown) { continue }
+        let .Some(base) = base_of(w, i) else { continue }
+        if !base.seen { continue }
+        let place = fitted(w, i, base)
+        if place != w.popups[i].place { tell_place(mut w, i, place, .None) }
+    }
+}
+
+priv fn tell_place(mut w: World, i: u64, place: Rect, token: Option<u32>) {
     w.popups[i].place = place
     let (c, s) = (w.popups[i].client, w.popups[i].surface)
-    let scale = w.outputs[o].scale
-    w.tell_scale(c, s, scale)
     let (to, xdg) = (w.to(c, w.popups[i].popup), w.to(c, w.clients[c].surfaces[s].xdg))
     if token is .Some(t) { scoot.xdg_popup.send_repositioned(mut w.clients[c].out, to, t) }
     scoot.xdg_popup.send_configure(mut w.clients[c].out, to, narrow(place.x0), narrow(place.y0), narrow(place.width()), narrow(place.height()))
     let serial = w.next_serial()
     scoot.xdg_surface.send_configure(mut w.clients[c].out, xdg, serial)
     w.ask(c, s, Asked { serial, w: place.width(), h: place.height() })
-    w.moved = true
 }
 
 /// What clients made of numbers near the ends of 32 bits stays inside them.
