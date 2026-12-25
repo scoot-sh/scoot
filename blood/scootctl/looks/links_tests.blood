@@ -5,10 +5,10 @@ namespace looks
 test "what the setup declares is read through links" {
     provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "/home/f")
-        for d in ["/home/f/scoot", "/store"] { std.sys.Fs.make_dir_all(d)? }
+        for d in ["/home/user/scoot", "/store"] { std.sys.Fs.make_dir_all(d)? }
         for (name, text) in [("look-default", "linen\n"), ("look-nix-claims", "color-scheme\n"), ("look-stylix-targets", "gtk\n"), ("look-nix-targets", "cursor\n")] {
             std.sys.Fs.write("/store/${name}", std.bytes.of_str(text))?
-            std.sys.Fs.symlink("/store/${name}", "/home/f/scoot/${name}")?
+            std.sys.Fs.symlink("/store/${name}", "/home/user/scoot/${name}")?
         }
         assert read_declared()? is .Some(d) && d.look == .Some("linen") && d.claims == ["color-scheme"]
         let own = owners(true)
