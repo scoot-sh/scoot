@@ -1,0 +1,328 @@
+/// Filters: a picture made from the one that has been drawn, step by step.
+namespace scootsvg
+
+/// What a step has made, by its name.
+priv struct Made { name: Span, px: Canvas, light: bool }
+
+/// More steps than any icon has.
+const MOST_STEPS: u64 = 32
+
+priv struct Steps {
+    source: Canvas
+    made: Vec<Made> = []
+    /// From sRGB's numbers to those of light and back, if they are needed.
+    lighter: Vec<u32> = []
+    darker: Vec<u32> = []
+}
+
+/// Puts the last layer through the filter `n`. False if nothing is left.
+fn Draw.filter(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix) -> bool fails { Bad } {
+    let .Some(space) = w.window(f, n, .FilterUnits, box, m) else { return false }
+    let c = w.pop()
+    c.crop(space.x, space.y, space.x + space.w, space.y + space.h)
+    let steps = Steps { source: c }
+    let over = w.style_at(f, n)
+    let (sx, sy): (f64, f64) = (length(m.a, m.b), length(m.c, m.d))
+    if f.doc.of(f.doc.get(n, .PrimitiveUnits) ?? Span {}).eq(b"objectBoundingBox") && box is .Some(b) { sx *= b.w; sy *= b.h }
+    let i = n + 1
+    while i < f.doc.nodes[n].end {
+        let tag = f.doc.nodes[i].tag
+        if steps.made.len() >= MOST_STEPS { fail Bad { why: "too many steps in a filter" } }
+        w.toil(steps.source.w * steps.source.h * 16)?
+        let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.work)
+        let flood = premultiplied(match s.flood { .Color(c) => c, .Current => s.color, .None => 0, .Link { .. } => 0xff000000 }, s.flood_alpha)
+        // A color is given in sRGB, whatever the filter reckons with.
+        let light = s.light && tag != .Flood
+        let px = match tag {
+            .Merge => {
+                let sum = Canvas.make(steps.source.w, steps.source.h)
+                let k = i + 1
+                while k < f.doc.nodes[i].end {
+                    if f.doc.nodes[k].tag == .MergeNode { w.toil(sum.w * sum.h * 4)?; sum.lay(steps.input(f.doc, k, .In, light), 255) }
+                    k = f.doc.nodes[k].end
+                }
+                sum
+            }
+            .Flood => {
+                let sum = Canvas.make(steps.source.w, steps.source.h)
+                sum.px = Vec.filled(sum.w * sum.h, flood)
+                sum.touch_all()
+                sum
+            }
+            _ => steps.input(f.doc, i, .In, light)
+        }
+        match tag {
+            .Blur => {
+                let (x, y) = f.doc.two(i, .StdDeviation)
+                px.blur(x * sx, y * sy)
+            }
+            .Offset => px.shift(f.doc.real(i, .Dx, 0.0) * sx, f.doc.real(i, .Dy, 0.0) * sy)
+            .Matrix => f.doc.recolor(i, mut px)
+            .Composite | .Blend => {
+                let under = steps.input(f.doc, i, .In2, light)
+                f.doc.join(i, tag == .Blend, mut px, under)
+            }
+            .Shadow => {
+                let (x, y) = f.doc.two(i, .StdDeviation)
+                let shade = px.clone()
+                if f.doc.get(i, .StdDeviation) is .None { x = 2.0; y = 2.0 }
+                shade.tint(if light { steps.turned(flood, true) } else { flood })
+                shade.blur(x * sx, y * sy)
+                shade.shift(f.doc.real(i, .Dx, 2.0) * sx, f.doc.real(i, .Dy, 2.0) * sy)
+                shade.lay(px, 255)
+                px = shade
+            }
+            _ => {}
+        }
+        px.crop(space.x, space.y, space.x + space.w, space.y + space.h)
+        steps.made.push(Made { name: trim_span(f.doc, f.doc.get(i, .Result) ?? Span {}), px, light })
+        i = f.doc.nodes[i].end
+    }
+    if steps.made.len() == 0 {
+        w.layers.push(steps.source)
+        return false
+    }
+    let last = steps.made.pop() catch { _ => return false }
+    if last.light { steps.turn(mut last.px, false) }
+    last.px.crop(space.x, space.y, space.x + space.w, space.y + space.h)
+    w.layers.push(last.px)
+    true
+}
+
+/// A copy of what a step starts from.
+priv fn Steps.input(mut s: Steps, d: Doc, n: u64, key: Key, light: bool) -> Canvas {
+    let name = trim_span(d, d.get(n, key) ?? Span {})
+    let t = d.of(name)
+    let from: Option<u64> = if s.made.len() > 0 { .Some(s.made.len() - 1) } else { .None }
+    let alpha = t.eq(b"SourceAlpha")
+    if alpha || t.eq(b"SourceGraphic") { from = .None } else if t.len() > 0 {
+        let i = s.made.len()
+        while i > 0 {
+            i -= 1
+            if !s.made[i].name.empty() && d.of(s.made[i].name).eq(t) { from = .Some(i); break }
+        }
+    }
+    let was = false
+    let out = if from is .Some(i) { was = s.made[i].light; s.made[i].px.clone() } else { s.source.clone() }
+    if alpha { for i in 0..out.px.len() { out.px[i] &= 0xff000000 } } else if was != light { s.turn(mut out, light) }
+    out
+}
+
+/// From sRGB's numbers to those of light, or back.
+priv fn Steps.turn(mut s: Steps, mut c: Canvas, light: bool) {
+    for y in c.top..c.bottom { for i in y * c.w + c.left..y * c.w + c.right { if c.px[i] & 0xffffff != 0 { c.px[i] = s.turned(c.px[i], light) } } }
+}
+
+priv fn Steps.turned(mut s: Steps, p: u32, light: bool) -> u32 {
+    if s.lighter.len() == 0 {
+        for i in 0..256 {
+            let v = i.to_f64() / 255.0
+            s.lighter.push(byte(if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }))
+            s.darker.push(byte(if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f64.pow(v, 1.0 / 2.4) - 0.055 }))
+        }
+    }
+    let a = p >> 24
+    let c = plain(p)
+    let out: u32 = 0
+    for by in [16u32, 8, 0] {
+        let v = (c >> by & 255).to_u64()
+        out |= if light { s.lighter[v] } else { s.darker[v] } << by
+    }
+    a << 24 | dim(out, a)
+}
+
+/// The color of a pixel without its alpha.
+fn plain(p: u32) -> u32 {
+    let a = p >> 24
+    if a == 0 { return 0 }
+    let out: u32 = 0
+    for by in [16u32, 8, 0] { out |= std.num.min(((p >> by & 255) * 255 + a / 2) / a, 255) << by }
+    out
+}
+
+fn Doc.real(d: Doc, n: u64, key: Key, other: f64) -> f64 {
+    let r = Reader {}
+    match d.get(n, key) { .Some(t) => r.number(d.of(t)) ?? other, .None => other }
+}
+
+/// One number or two; one counts for both.
+priv fn Doc.two(d: Doc, n: u64, key: Key) -> (f64, f64) {
+    let .Some(t) = d.get(n, key) else { return (0.0, 0.0) }
+    let r = Reader {}
+    let x = r.number(d.of(t)) ?? 0.0
+    (std.f64.max(x, 0.0), std.f64.max(r.number(d.of(t)) ?? x, 0.0))
+}
+
+/// Gives every pixel this color, as strong as it is itself.
+priv fn Canvas.tint(mut c: Canvas, color: u32) { for i in 0..c.px.len() { if c.px[i] != 0 { c.px[i] = dim(color, c.px[i] >> 24) } } }
+
+priv fn Canvas.shift(mut c: Canvas, x: f64, y: f64) {
+    let (w, h): (i64, i64) = (c.w.to_i64(), c.h.to_i64())
+    let dx = std.f64.clamp((x + 0.5).floor(), -4096.0, 4096.0).to_i64()
+    let dy = std.f64.clamp((y + 0.5).floor(), -4096.0, 4096.0).to_i64()
+    if dx == 0 && dy == 0 { return }
+    let out: Vec<u32> = Vec.filled(c.px.len(), 0)
+    for v in std.num.max(dy, 0)..std.num.min(h, h + dy) {
+        for u in std.num.max(dx, 0)..std.num.min(w, w + dx) { out[(v * w + u).to_u64()] = c.px[((v - dy) * w + u - dx).to_u64()] }
+    }
+    c.px = out
+    c.touch_all()
+}
+
+/// Blurs along rows, then along columns.
+priv fn Canvas.blur(mut c: Canvas, x: f64, y: f64) {
+    let most = c.w.to_f64()
+    let line: Vec<u32> = Vec.filled(std.num.max(c.w, c.h), 0)
+    let room = line.clone()
+    if x > 0.0 { for v in 0..c.h { smear(mut c.px, v * c.w, 1, c.w, std.f64.min(x, most), mut line, mut room) } }
+    if y > 0.0 { for u in 0..c.w { smear(mut c.px, u, c.w, c.h, std.f64.min(y, most), mut line, mut room) } }
+    c.touch_all()
+}
+
+/// Blurs `n` pixels, `step` apart. A narrow blur is weighed exactly; a wide one is three
+/// running means, as the specification allows.
+priv fn smear(mut px: Vec<u32>, at: u64, step: u64, n: u64, sigma: f64, mut line: Vec<u32>, mut room: Vec<u32>) {
+    let any = false
+    for i in 0..n { line[i] = px[at + i * step]; if line[i] != 0 { any = true } }
+    if !any { return }
+    if sigma < 2.0 {
+        let reach = std.num.min((sigma * 3.0).ceil().to_u64(), 6)
+        let weights: [f64; 7] = [0.0; 7]
+        let sum: f64 = 0.0
+        for i in 0..=reach {
+            weights[i] = std.f64.exp(-(i * i).to_f64() / (2.0 * sigma * sigma))
+            sum += weights[i] * if i == 0 { 1.0 } else { 2.0 }
+        }
+        for i in 0..n {
+            let s: [f64; 4] = [0.0; 4]
+            for k in 0..=reach * 2 {
+                if i + k < reach || i + k - reach >= n { continue }
+                let p = line[i + k - reach]
+                if p == 0 { continue }
+                let g = weights[if k < reach { reach - k } else { k - reach }] / sum
+                s[0] += g * (p >> 24).to_f64()
+                s[1] += g * (p >> 16 & 255).to_f64()
+                s[2] += g * (p >> 8 & 255).to_f64()
+                s[3] += g * (p & 255).to_f64()
+            }
+            px[at + i * step] = (s[0] + 0.5).to_u32() << 24 | (s[1] + 0.5).to_u32() << 16 | (s[2] + 0.5).to_u32() << 8 | (s[3] + 0.5).to_u32()
+        }
+        return
+    }
+    let d = (sigma * 3.0 * (2.0 * PI).sqrt() / 4.0 + 0.5).floor().to_u64()
+    let half = d / 2
+    // An even width is centered by leaning once to each side.
+    if d % 2 == 1 {
+        mean(line, mut room, n, half, half)
+        mean(room, mut line, n, half, half)
+        mean(line, mut room, n, half, half)
+    } else {
+        mean(line, mut room, n, half, half - 1)
+        mean(room, mut line, n, half - 1, half)
+        mean(line, mut room, n, half, half)
+    }
+    for i in 0..n { px[at + i * step] = room[i] }
+}
+
+/// Each pixel becomes the mean of itself, `before` ones before and `after` ones after it.
+priv fn mean(from: Vec<u32>, mut to: Vec<u32>, n: u64, before: u64, after: u64) {
+    let d = (before + after + 1).to_u32()
+    let (a, r, g, b): (u32, u32, u32, u32) = (0, 0, 0, 0)
+    for i in 0..n + after {
+        if i < n { let p = from[i]; a += p >> 24; r += p >> 16 & 255; g += p >> 8 & 255; b += p & 255 }
+        if i >= d.to_u64() && i - d.to_u64() < n { let p = from[i - d.to_u64()]; a -= p >> 24; r -= p >> 16 & 255; g -= p >> 8 & 255; b -= p & 255 }
+        if i >= after { to[i - after] = (a + d / 2) / d << 24 | (r + d / 2) / d << 16 | (g + d / 2) / d << 8 | (b + d / 2) / d }
+    }
+}
+
+/// feColorMatrix.
+priv fn Doc.recolor(d: Doc, n: u64, mut c: Canvas) {
+    let kind = d.of(d.get(n, .Type) ?? Span {})
+    let v: [f64; 20] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    // How light red, green and blue are.
+    let light: [f64; 3] = [0.213, 0.715, 0.072]
+    if kind.eq(b"saturate") || kind.eq(b"hueRotate") {
+        let turns = kind.eq(b"hueRotate")
+        let by = d.real(n, .Values, if turns { 0.0 } else { 1.0 })
+        let (sin, cos): (f64, f64) = if turns { std.f64.sin_cos(by * PI / 180.0) } else { (0.0, std.f64.max(by, 0.0)) }
+        let side: [f64; 9] = [-0.213, -0.715, 0.928, 0.143, 0.140, -0.283, -0.787, 0.715, 0.072]
+        for r in 0..3 { for k in 0..3 { v[r * 5 + k] = light[k] + cos * (if r == k { 1.0 } else { 0.0 } - light[k]) + sin * side[r * 3 + k] } }
+    } else if kind.eq(b"luminanceToAlpha") {
+        v = [0.0; 20]
+        v[15] = 0.2125
+        v[16] = 0.7154
+        v[17] = 0.0721
+    } else if d.get(n, .Values) is .Some(t) {
+        let r = Reader {}
+        let given: [f64; 20] = [0.0; 20]
+        for i in 0..20 { let .Some(x) = r.number(d.of(t)) else { return }; given[i] = x }
+        v = given
+    }
+    let was: u32 = 0
+    let now = recolored(0, v)
+    for i in 0..c.px.len() {
+        if c.px[i] != was { was = c.px[i]; now = recolored(was, v) }
+        c.px[i] = now
+    }
+    c.touch_all()
+}
+
+priv fn recolored(p: u32, v: [f64; 20]) -> u32 {
+    let c = plain(p)
+    let from: [f64; 5] = [(c >> 16 & 255).to_f64() / 255.0, (c >> 8 & 255).to_f64() / 255.0, (c & 255).to_f64() / 255.0, (p >> 24).to_f64() / 255.0, 1.0]
+    let out: [u32; 4] = [0; 4]
+    for r in 0..4 {
+        let sum: f64 = 0.0
+        for k in 0..5 { sum += v[r * 5 + k] * from[k] }
+        out[r] = byte(sum)
+    }
+    out[3] << 24 | dim(out[0] << 16 | out[1] << 8 | out[2], out[3])
+}
+
+/// feComposite and feBlend: `c` and what lies `under` it become one.
+priv fn Doc.join(d: Doc, n: u64, blends: bool, mut c: Canvas, under: Canvas) {
+    let how = d.of(d.get(n, if blends { .Mode } else { .Operator }) ?? Span {})
+    let k: [f64; 4] = [d.real(n, .K1, 0.0), d.real(n, .K2, 0.0), d.real(n, .K3, 0.0), d.real(n, .K4, 0.0)]
+    let sums = !blends && how.eq(b"arithmetic")
+    for i in 0..c.px.len() {
+        let (s, b): (u32, u32) = (c.px[i], under.px[i])
+        let (sa, ba): (u32, u32) = (s >> 24, b >> 24)
+        c.px[i] = if sums {
+            let out: u32 = 0
+            for by in [24u32, 16, 8, 0] {
+                let (x, y): (f64, f64) = ((s >> by & 255).to_f64() / 255.0, (b >> by & 255).to_f64() / 255.0)
+                out |= std.num.min(byte(k[0] * x * y + k[1] * x + k[2] * y + k[3]), if by == 24 { 255 } else { out >> 24 }) << by
+            }
+            out
+        } else if blends { blended(how, s, b) }
+        else if how.eq(b"in") { dim(s, ba) }
+        else if how.eq(b"out") { dim(s, 255 - ba) }
+        else if how.eq(b"atop") { sum(dim(s, ba), dim(b, 255 - sa)) }
+        else if how.eq(b"xor") { sum(dim(s, 255 - ba), dim(b, 255 - sa)) }
+        else { over(s, b) }
+    }
+    c.touch_all()
+}
+
+/// Each part added, up to the most.
+priv fn sum(a: u32, b: u32) -> u32 {
+    let out: u32 = 0
+    for by in [24u32, 16, 8, 0] { out |= std.num.min((a >> by & 255) + (b >> by & 255), 255) << by }
+    out
+}
+
+/// The modes that mix each part by itself. Others are drawn as `normal`.
+priv fn blended(how: [u8], s: u32, b: u32) -> u32 {
+    let (sa, ba): (f64, f64) = ((s >> 24).to_f64() / 255.0, (b >> 24).to_f64() / 255.0)
+    let out = byte(sa + ba - sa * ba) << 24
+    for by in [16u32, 8, 0] {
+        let (x, y): (f64, f64) = ((s >> by & 255).to_f64() / 255.0, (b >> by & 255).to_f64() / 255.0)
+        let v = if how.eq(b"multiply") { x * (1.0 - ba) + y * (1.0 - sa) + x * y }
+        else if how.eq(b"screen") { x + y - x * y }
+        else if how.eq(b"darken") { std.f64.min(x + y * (1.0 - sa), y + x * (1.0 - ba)) }
+        else if how.eq(b"lighten") { std.f64.max(x + y * (1.0 - sa), y + x * (1.0 - ba)) }
+        else { x + y * (1.0 - sa) }
+        out |= std.num.min(byte(v), out >> 24) << by
+    }
+    out
+}

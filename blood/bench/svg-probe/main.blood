@@ -1,0 +1,37 @@
+/// `svg-probe SIDE[,SIDE..] ROUNDS OUT` reads names of files, one a line. It writes the
+/// pixels of all to OUT, unless that is `-`, and a line for each: name, side,
+/// nanoseconds of the fastest round, and `ok` or why not.
+namespace svg_probe
+
+priv fn run() needs { std.sys.Host } fails { std.sys.IoError, std.Malformed, std.Overflow, std.os.Errno } {
+    let a = std.os.args()
+    let rounds = std.num.parse_u64(a[1])?
+    let names = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut names)? > 0 {}
+    let pixels = std.bytes.Bytes.new()
+    let lines = std.bytes.Bytes.new()
+    for name in names.to_str()?.lines() {
+        let file = std.sys.Fs.read(name)?
+        for part in a[0].split(",") {
+            let side = std.num.parse_u64(part)?
+            let best: u64 = std.u64.MAX
+            let said = "ok"
+            for _ in 0..rounds {
+                let from = std.perf.now_ns()
+                let got = scootsvg.draw(file, side) catch { scootsvg.Bad { why } => { said = why; [] } }
+                best = std.num.min(best, std.perf.now_ns() - from)
+                if got.len() == 0 { got = Vec.filled(side * side * 4, 0) }
+                if a[2] != "-" && best < std.u64.MAX { pixels.push_bytes(got); break }
+            }
+            lines.push_str("$name $side $best $said\n")
+        }
+        if pixels.len() > 1 << 24 { std.sys.Stdio.write_out([])? }
+    }
+    if a[2] != "-" { std.sys.Fs.write(a[2], std.bytes.Bytes.into_vec(pixels))? }
+    std.sys.Stdio.write_out(lines)?
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    run() catch { _ => return 1 }
+    0
+}

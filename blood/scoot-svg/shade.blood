@@ -1,0 +1,119 @@
+/// Gradients, as the file describes them.
+namespace scootsvg
+
+/// How many gradients may refer to one another.
+const CHAIN: u64 = 16
+
+/// A paint made ready for one shape: `m` leads from its units to pixels, `bounds` is
+/// what it takes up. None draws nothing.
+fn Draw.ink(mut w: Draw, f: File, p: Paint, s: Style, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+    match p {
+        .None => .None
+        .Color(c) => solid(c, alpha)
+        .Current => solid(s.color, alpha)
+        .Link { id, other } => {
+            if f.doc.find(id, .Gradient) is .Some(n) { w.gradient(f, n, alpha, m, bounds) } else { solid(other, alpha) }
+        }
+    }
+}
+
+priv fn solid(c: u32, alpha: f64) -> Option<Ink> {
+    let p = premultiplied(c, alpha)
+    if p == 0 { .None } else { .Some(Ink { plain: p }) }
+}
+
+/// The element `href` of `n` names.
+fn File.linked(f: File, n: u64, kind: Kind) -> Option<u64> {
+    let .Some(h) = f.doc.get(n, .Href) else { return .None }
+    let s = trim_span(f.doc, h)
+    if s.empty() || f.doc.text[s.at] != '#' { return .None }
+    f.doc.find(Span { at: s.at + 1, end: s.end }, kind)
+}
+
+priv fn Draw.gradient(mut w: Draw, f: File, node: u64, alpha: f64, m: Matrix, bounds: Area) -> Option<Ink> {
+    let chain: [u64; 16] = [0; 16]
+    let many: u64 = 0
+    let next: Option<u64> = .Some(node)
+    while many < CHAIN && next is .Some(n) {
+        chain[many] = n
+        many += 1
+        next = f.linked(n, .Gradient)
+    }
+    let all = chain[0..many]
+    let stops: Vec<Stop> = []
+    for n in all {
+        w.stops(f, n, mut stops)
+        if stops.len() > 0 { break }
+    }
+    if stops.len() == 0 { return .None }
+    let last = stops[stops.len() - 1]
+    if stops.len() == 1 { return solid(last.color, last.alpha * alpha) }
+    for i in 0..stops.len() { stops[i].alpha *= alpha }
+    let doc = f.doc
+    let box = !doc.of(doc.first(all, .GradientUnits) ?? Span {}).eq(b"userSpaceOnUse")
+    let to = m
+    let (wide, high): (f64, f64) = if box { (1.0, 1.0) } else { (w.wide, w.high) }
+    if box {
+        if !(bounds.w > 0.0 && bounds.h > 0.0) { return solid(last.color, last.alpha) }
+        to = to.on(Matrix { a: bounds.w, d: bounds.h, e: bounds.x, f: bounds.y })
+    }
+    if doc.first(all, .GradientTransform) is .Some(t) {
+        let .Some(g) = matrix(doc.of(t)) else { return .None }
+        to = to.on(g)
+    }
+    let .Some(back) = to.back() else { return .None }
+    let how = doc.of(doc.first(all, .SpreadMethod) ?? Span {})
+    let ink = Ink { spread: if how.eq(b"reflect") { .Reflect } else if how.eq(b"repeat") { .Repeat } else { .Pad } }
+    if doc.nodes[node].tag == .Linear {
+        let (x, y): (f64, f64) = (doc.length(all, .X1, wide, 0.0), doc.length(all, .Y1, high, 0.0))
+        let (dx, dy): (f64, f64) = (doc.length(all, .X2, wide, wide) - x, doc.length(all, .Y2, high, 0.0) - y)
+        let long = dx * dx + dy * dy
+        if !(long > 0.0) { return solid(last.color, last.alpha) }
+        ink.to = Matrix { a: dx / long, c: dy / long, e: -(x * dx + y * dy) / long, b: 0.0, d: 0.0, f: 0.0 }.on(back)
+    } else {
+        let (x, y): (f64, f64) = (doc.length(all, .Cx, wide, wide / 2.0), doc.length(all, .Cy, high, high / 2.0))
+        let across = diagonal(wide, high)
+        let r = doc.length(all, .R, across, across / 2.0)
+        if !(r > 0.0) { return solid(last.color, last.alpha) }
+        ink.round = true
+        ink.fr = std.f64.clamp(doc.length(all, .Fr, across, 0.0) / r, 0.0, 0.99)
+        ink.fx = (doc.length(all, .Fx, wide, x) - x) / r
+        ink.fy = (doc.length(all, .Fy, high, y) - y) / r
+        // The focus stays in the circle.
+        let (far, most): (f64, f64) = (length(ink.fx, ink.fy), (1.0 - ink.fr) * 0.999)
+        if far > most { ink.fx *= most / far; ink.fy *= most / far }
+        ink.to = Matrix { a: 1.0 / r, d: 1.0 / r, e: -x / r, f: -y / r }.on(back)
+    }
+    ink.colors = blend(stops, std.num.clamp(w.edges.w * 8, 128, 1024))
+    .Some(ink)
+}
+
+/// What the first of these elements says that says anything.
+priv fn Doc.first(d: Doc, all: [u64], key: Key) -> Option<Span> {
+    for n in all { if d.get(n, key) is .Some(s) { return .Some(s) } }
+    .None
+}
+
+priv fn Doc.length(d: Doc, all: [u64], key: Key, whole: f64, other: f64) -> f64 {
+    let .Some(s) = d.first(all, key) else { return other }
+    match size(trim(d.of(s)), 12.0) { .Some(v) => v.of(whole), .None => other }
+}
+
+fn diagonal(w: f64, h: f64) -> f64 { ((w * w + h * h) / 2.0).sqrt() }
+
+priv fn Draw.stops(mut w: Draw, f: File, n: u64, mut out: Vec<Stop>) {
+    let i = n + 1
+    let end = f.doc.nodes[n].end
+    if i >= end { return }
+    let over = w.style_at(f, n)
+    let at: f64 = 0.0
+    while i < end {
+        if f.doc.nodes[i].tag == .Stop && out.len() < 1000 {
+            let s = f.sheet.style(f.doc, i, over, mut w.own, mut w.work)
+            if f.doc.get(i, .Offset) is .Some(o) { at = std.f64.max(at, share(trim(f.doc.of(o))) ?? 0.0) }
+            let c: u32 = match s.stop { .Color(c) => c, .Current => s.color, .None => 0, .Link { .. } => 0xff000000 }
+            out.push(Stop { at, color: c, alpha: s.stop_alpha })
+        }
+        i = f.doc.nodes[i].end
+    }
+}
