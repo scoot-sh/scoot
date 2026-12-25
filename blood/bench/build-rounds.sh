@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# build-rounds.sh RUST_SOURCES BLOOD_SOURCES SAVE [short]: every row of build-times.py that
+# SPEED.md has, Rust and Blood in turns, about three hours. Each finished step is kept in SAVE;
+# cut off and given again it goes on with the next. `short` tries one step of each kind.
+# TURN runs a command when the machine is free, such as "turn alone"; it must grant 900 s.
+# GAP seconds (20) are left to others after each step, ten times as many after a long one.
+# Run it in Rust's dev shell with blood on PATH, as build-times.py.
+set -euo pipefail
+[ $# -ge 3 ] || { sed -n '2,7s/^# //p' "$0" >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+rust=$1 blood=$2 save=$3 short=${4:-}
+export TARGET=${TARGET:-$rust/target} LIMIT=880
+rounds=5 whole=3 few=3
+[ -z "$short" ] || rounds=1 whole=1 few=1
+plan() {
+    local r k
+    for r in $(seq $whole); do echo "rust suite-nothing long"; echo "blood suite-nothing"; done
+    # Three are plenty where one takes minutes.
+    for r in $(seq $whole); do for k in same leaf shared; do echo "rust suite-$k long"; echo "blood suite-$k"; done; done
+    for r in $(seq $whole); do echo "rust fast-nothing long"; echo "blood programs-nothing"; done
+    for r in $(seq $rounds); do for k in same leaf shared scoot; do echo "rust fast-$k"; echo "blood programs-$k"; done; done
+    [ -n "$short" ] || { echo "rust programs-nothing long"; for r in $(seq $few); do for k in leaf shared scoot; do echo "rust programs-$k long"; done; done; }
+    # The first of each builds all, and is kept as bar-first.
+    for r in $(seq $((rounds + 1))); do echo "rust bar-leaf"; echo "blood bar-leaf"; done
+}
+steps=$save.steps
+touch "$steps"
+n=0
+while read -r who step long; do
+    n=$((n + 1))
+    [ "$n" -gt "$(wc -l <"$steps")" ] || continue
+    for try in 1 2 3 4 5 6; do
+        r=0
+        # shellcheck disable=SC2086 # Several words.
+        WHO=$who ${TURN:-} python3 "$here/build-times.py" "$rust" "$blood" "$save" "$step" </dev/null || r=$?
+        # 75: not done yet, or not run.
+        [ $r = 75 ] || break
+        sleep 5
+    done
+    [ $r = 0 ] || { echo "$who $step: exit $r after $try tries; given again it goes on here" >&2; exit $r; }
+    echo "$who $step" >>"$steps"
+    gap=${GAP:-20}; [ -z "$long" ] || gap=$((gap * 10))
+    sleep "$gap"
+done < <(plan)
+python3 "$here/build-times.py" show "$save"
