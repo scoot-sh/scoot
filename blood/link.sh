@@ -2,7 +2,7 @@
 # link.sh COMMAND...: links a program with COMMAND. With BLOOD_ORDER, a list that
 # bench/order.sh wrote, lld lays those functions side by side, and FILE, named by
 # BLOOD_ORDER_SAID, gets how many of the list's names are not in the program, and of how many.
-# link.sh --told FOLDER: says so for every FILE there, and warns where more than 3 of 100 are
+# link.sh --told FOLDER: says so for every FILE there, and warns where more than 1 of 100 is
 # gone. A list that grows old does no harm, but the program holds more memory again.
 set -u
 if [ "${1:-}" = --told ]; then
@@ -10,7 +10,7 @@ if [ "${1:-}" = --told ]; then
         [ -f "$file" ] || continue
         read -r gone of <"$file"; name=order/${file##*/}.txt
         echo "$name: $gone of $of names are gone"
-        [ $((gone * 100)) -le $((of * 3)) ] || echo "warning: $name is old: run blood/bench/order.sh"
+        [ $((gone * 100)) -le "$of" ] || echo "warning: $name is old: run blood/bench/order.sh"
     done
     exit 0
 fi
