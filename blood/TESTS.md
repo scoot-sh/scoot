@@ -116,9 +116,13 @@ use the kernel, files, processes or C, or something that only looks impure:
 | `verify.assert_proved`, `verify.property` | `assert prove.flaw(verify.check(...) { ... }) == ""` (`scoot-prove`) |
 | `verify.explore` | `prove.walk`, and assert the exact count of states |
 | `sort_by_key`, `sort_unstable`, `sort_u64`, a sort of floats | `sort()` or `sort_by`; `common.order.sort_short` for a few entries on a hot path |
+| `dbg` | Say it when it fails: `std.r#test.fail_msg` in a helper that `needs { std.test.Asserts }` |
 | The real clock | `provide { std.sys.Clock.Test }` |
 | The real files | `std.sys.MemFs` |
 | Reading a PNG with `pkg/image` | Nothing: such a test runs each time |
+
+Blood also drops every verdict when a variable whose name begins with `BLOOD_`
+has another value than last time, so give none a value that changes by the run.
 
 Do not make product code slower for this. A sort that a frame goes through is
 measured first (`bench/sorts.sh`, `bench/frame-cost.sh`).
@@ -190,8 +194,8 @@ what `--timeout` says, and `bench/plants` gives as much. `blood test` by itself 
 ## Times
 
 On the test machine (12 cores of an Apple M5 Pro, in a VM). From nothing: with the machine to itself, two runs at 2cf964ed8,
-begun at a load of 4. The others: with nine cores that other work shared, at a load of 26 to 33, so they are upper bounds;
-three runs each, for an edit without the first, which builds the package's folder.
+begun at a load of 4. The edit in `scoot`: the median of seven of `--half 1`, which has it, with nine cores at a load of 7. The others: at a load of 26 to 33,
+so they are upper bounds; three runs each, for an edit without the first, which builds the package's folder.
 
 | `scripts/blood-test` | |
 |---|---|
@@ -199,10 +203,11 @@ three runs each, for an edit without the first, which builds the package's folde
 | Nothing changed since that | 1.4 to 2.0 s |
 | After an edit in `scootlaunch` | 3.2 and 4.7 s |
 | After an edit in `scootbar` | 4.1 s |
-| After an edit in `scoot` | 13.1 to 14.5 s |
+| After an edit in `scoot` | 3.2 s |
 | After an edit in `scootctl`, which `scoot` uses | 13.7 and 14.7 s |
 
 **Where the time goes.** Before packages were left out, a run in which nothing had changed took 10.7 s at a load of 6, as long as
 one after an edit. By Blood's own trace two thirds were the 500 tests that run each time, most of the rest checking,
 making machine code and linking for them. Looking at the sources took 0.3 s, starting next to nothing. After an edit of
-`scoot` it is its 194 such tests, the longest of 3 s, and what Blood checks again.
+`scoot` it is its 172 such tests and what Blood checks again. A busy machine matters more than either: at a
+load of 30, and with 25 such tests more, the same edit took 13 to 14 s.
