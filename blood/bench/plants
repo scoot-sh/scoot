@@ -9,6 +9,7 @@ PATH and its packages fetched (blood pkg fetch), but not for --check.
   --jobs N     so many at once (2)
   --seconds N  how long one test may take (30)
   --own        only the tests of the package itself count, not of those that use it
+  --quick      with --own: "LIVED" is said without the run from an empty store
   --scenes     try the commands of a list ("by: ...") on what no test notices
   --alone      each from an empty store at once: slow, to check what the warm ones say
   --memory F   where verdicts are kept (~/.cache/blood-plants.jsonl); "" for nowhere
@@ -249,6 +250,7 @@ def judge(room, p, users, a, memory):
         scenes = a.scenes
         # What only a scene can see is not worth a run from an empty store.
         if how == "LIVED" and p.scene and not scenes: return "left to", p.scene
+        if how == "LIVED" and a.quick: return how, "it seems"
         if how == "LIVED": how, by = memory.ask(memory.key(p, everybody, "all"), widely)
         if how == "LIVED" and scenes and p.by: how, by = memory.ask(memory.key(p, [p.program or own[0]], "\n".join([p.scene, *p.by])), lambda: room.scenes(p))
         return how, by
@@ -257,7 +259,7 @@ def judge(room, p, users, a, memory):
 
 def main():
     a = argparse.ArgumentParser(usage=__doc__)
-    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true")
+    a.add_argument("lists", nargs="*"); a.add_argument("--check", action="store_true"); a.add_argument("--own", action="store_true"); a.add_argument("--quick", action="store_true"); a.add_argument("--alone", action="store_true"); a.add_argument("--memory", default=os.path.expanduser("~/.cache/blood-plants.jsonl")); a.add_argument("--scenes", action="store_true")
     a.add_argument("--only", default=""); a.add_argument("--part", default="1/1"); a.add_argument("--jobs", type=int, default=2); a.add_argument("--seconds", type=int, default=30)
     a = a.parse_args(); files = [f if os.path.exists(f) else f"{HERE}/planted/{f}.txt" for f in a.lists] or sorted(glob.glob(HERE + "/planted/*.txt"))
     plants = [p for f in files for p in read(f) if a.only in f"{p.list} {p.path} {p.what} {p.old}"]
