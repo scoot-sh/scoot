@@ -13,6 +13,7 @@ set '#00aa00'
 clear --workspace 2
 clear --workspace 2
 clear --workspace 7 --output headless
+set $PICS/b.webp --workspace 1 --output headless
 @restart
 @action focus-workspace-index 2 --output 1
 set $PICS/d.png --workspace 2 --mode fit --fill '#445566'

@@ -794,3 +794,30 @@ test "a press after an X window closes is for the one that has its place" {
     b.w.button(3, 0x110, false)
     assert b.run() == "" && b.w.seat.pointer.surface == b.slot(b.seen[second]) && b.w.x.pressed == b.seen[second].x
 }
+
+test "a window that says its shadow is as wide as a number can be goes, and not the desktop" {
+    for floats in [false, true] {
+        for e in [[2147483647u32; 4], [2147483647, 1, 0, 0], [0, 0, 1, 2147483647]] {
+            let b = two_servers(120)
+            let i = b.open(false)
+            assert b.run() == ""
+            if floats { let _ = b.w.act(.ToggleFloating); assert b.run() == "" }
+            b.number(i, "_GTK_FRAME_EXTENTS", e)
+            // What X says is known before the desktop has dealt with it, and another
+            // window may be the reason for a look at all of them just then.
+            for _ in 0..50 {
+                b.t.asked.push_bytes(b.w.x.wm.out.bytes)
+                b.w.x.wm.out.bytes.clear()
+                while b.t.asked.len() > 0 { b.t.serve_one() }
+                if b.t.said.len() == 0 { break }
+                b.w.x.wm.hear(b.t.said.try_remove(0) ?? [])
+                b.w.moved = true
+                b.w.settle()
+            }
+            b.seen[i].shown = false
+            b.seen[i].said = false
+            provide { Family } { b.w.hear_x() }
+            assert b.w.window_of_x(b.seen[i].x) is .None
+        }
+    }
+}

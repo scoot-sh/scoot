@@ -3,7 +3,7 @@
 pointer, by its processor time, with 1 and 8 windows, a menu open and the pointer on it: a commit
 that changes nothing, a commit that says the same place for input once more and one that says
 another, a motion (with its command on the control socket) and a step to the next column. All are up
-at once and measured in turns; medians, and the first against each other with a sign test."""
+at once and measured in turns; medians, and the first against each other with a sign test. WINDOWS=8: only with so many."""
 import importlib.util, json, math, os, statistics, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); rounds, given = int(sys.argv[1]), [x.split('=', 1) for x in sys.argv[2:]]; sys.argv = ['x', given[0][1]]
 spec = importlib.util.spec_from_file_location('talk', HERE + '/compositor-talk.py'); talk = importlib.util.module_from_spec(spec); spec.loader.exec_module(talk)
@@ -40,7 +40,7 @@ class Session:
 
 def chance(won, of): return min(1, 2 * sum(math.comb(of, k) for k in range(max(won, of - won), of + 1)) / 2 ** of)
 
-for windows in (1, 8):
+for windows in map(int, os.environ.get('WINDOWS', '1 8').split()):
     all = [(n, Session(b, windows), []) for n, b in given]
     for i in range(rounds + 1):
         for n, s, rows in all[i % len(all):] + all[:i % len(all)]:

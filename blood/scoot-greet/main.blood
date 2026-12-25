@@ -14,7 +14,8 @@ pub fn main() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.
                 .Help => scootkit.base.print(HELP)
                 .Version => scootkit.base.print("scootgreet ${scootkit.version.VERSION}\n")
                 .Login(asked) => log_in(asked)?
-                .Greet(config) => greet(config)?
+                // Its stderr is the journal, where a line says how bad it is.
+                .Greet(config) => try { greet(config)? } catch { Useless { why } => { say(.Error, why); UNUSABLE } }
                 .Reader { parent, argv } => become_reader(parent, argv)
                 .Session(w) => supervise(w)
                 .Cage(h) => become_cage(h)

@@ -702,13 +702,16 @@ pub fn says(app: str, seed: u64) needs { std.sys.Stdio } { std.sys.Stdio.eprintl
 
 /// With STORM_PICTURES set to a folder, keeps there what surface `f` shows, as a PAM
 /// file that picture viewers read.
-pub fn Face.keep(f: Face, name: str) needs { std.sys.Env, std.sys.Fs } {
+pub fn Face.keep(f: Face, name: str) needs { std.sys.Env, std.sys.Fs } { keep_picture(name, f.width, f.height, f.picture) }
+
+/// The same for a picture of `width` by `height` pixels.
+pub fn keep_picture(name: str, width: i64, height: i64, picture: [u8]) needs { std.sys.Env, std.sys.Fs } {
     let dir = std.sys.Env.var("STORM_PICTURES") ?? ""
     if dir == "" { return }
     let out: Vec<u8> = []
-    let head = "P7\nWIDTH ${f.width}\nHEIGHT ${f.height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+    let head = "P7\nWIDTH ${width}\nHEIGHT ${height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
     for b in std.bytes.of_str(head) { out.push(b) }
-    for i in 0..f.picture.len() / 4 { for k in [2u64, 1, 0, 3] { out.push(f.picture[i * 4 + k]) } }
+    for i in 0..picture.len() / 4 { for k in [2u64, 1, 0, 3] { out.push(picture[i * 4 + k]) } }
     std.sys.Fs.write("${dir}/${name}.pam", out) ?? ()
 }
 

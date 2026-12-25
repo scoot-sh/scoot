@@ -1,7 +1,7 @@
 # The login screen; the scenes compare it with Rust's.
 program: scoot-greet
 by: [ -n "$RUST" ] || exit 75; [ "$SCENE" != session ] || bash bench/greet-session.sh $PROGRAM $RUST/scootgreet
-by: [ "$SCENE" = session ] || ! bash bench/greet-parity.sh $RUST/scootgreet $PROGRAM $SCENE | grep "blood DIFFERENT"
+by: [ "$SCENE" = session ] || OUT=$HOME/seen SCOOT=${SCOOT:-$RUST/scoot} bash bench/greet-parity.sh $RUST/scootgreet $PROGRAM $SCENE
 
 <<<< scoot-greet/vigil.blood
 if v.phase == .Closing || bytes.len() == 0 { return }
@@ -180,3 +180,74 @@ let login = words[1].clone()
 let login = words[1].clone()
 >>>>
 
+<<<< scoot-greet/hears.blood  # a reader hears of a row in a list that closed @heard
+if open { g.hears.person = .Some(g.controls.people.chosen) }
+====
+g.hears.person = if open { .Some(g.controls.people.chosen) } else { .None }
+>>>>
+
+<<<< scoot-greet/main.blood  # a fault without its level in the journal @session
+say(.Error, why); UNUSABLE
+====
+tell(why); UNUSABLE
+>>>>
+
+<<<< scoot-greet/say.blood  # an error that passes for a warning @session
+.Error => 3
+====
+.Error => 4
+>>>>
+
+<<<< scoot-greet/say.blood  # levels where nobody reads them @session
+named == stream_of(2)
+====
+named != stream_of(2)
+>>>>
+
+<<<< scoot-greet/corner_paint.blood  # an open list is drawn without end @quiet
+g.trim.list.stale = false
+====
+
+>>>>
+
+<<<< scoot-greet/greeter.blood  # it never sleeps @quiet
+if g.beat > 0 {
+====
+if g.beat >= 0 {
+>>>>
+
+<<<< scoot-greet/trim.blood  # what was drawn is forgotten, and so drawn again @quiet
+g.trim.drawn = .Some(g.controls.clone())
+====
+
+>>>>
+
+<<<< scoot-greet/hears.blood  # a refusal and Caps Lock are not said @heard
+g.speak()
+====
+
+>>>>
+
+<<<< scoot-greet/hears.blood  # the button that says yes is not there for a reader @heard
+g.heard(YES, dbus.a11y.PUSH_BUTTON, ASKS, true, TAKES, does)
+====
+g.heard(YES, dbus.a11y.PUSH_BUTTON, ASKS, false, TAKES, does)
+>>>>
+
+<<<< scoot-greet/greeter.blood  # a greetd that goes while it starts the session @starts
+say(.Error, "the connection broke while greetd was starting the session; it may or may not start")
+====
+
+>>>>
+
+<<<< scoot-greet/powers.blood  # an answer of logind that makes no sense @logind
+warn("power: logind gave no usable answer to ${power.deed()}")
+====
+
+>>>>
+
+<<<< scoot-greet/supervise.blood  # a cage that is no program @session
+say(.Error, "starting ${h.cage}: ${why}")
+====
+
+>>>>

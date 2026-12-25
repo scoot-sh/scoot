@@ -6,6 +6,8 @@ S=${SCOOT:-$HOME/bar-rust-target/release/scoot}
 
 # session WIDTH HEIGHT OUTPUTS
 session() {
+  # Without one of them no key is pressed and no picture taken, and all scenes look alike.
+  there "$S" "$M"
   unset WAYLAND_DISPLAY SCOOT_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY GREETD_SOCK
   export XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-ui-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/blood-ui-cfg.XXXX)
   export XDG_STATE_HOME=$XDG_CONFIG_HOME/state HOME=$XDG_CONFIG_HOME LANG=${LOCALE:-C.UTF-8} TZ=UTC
@@ -64,7 +66,7 @@ lock() {
   L=$!
 }
 
-M=$HOME/bar-rust-target/release/scoot
+M=$HOME/bar-rust-target/release/scoot; [ -x "$M" ] || M=$S
 m() { $M msg "$@"; }
 locked() { m locked | tr -d ' \n'; }
 # A picture of a session whose program has ended compares well and proves nothing.

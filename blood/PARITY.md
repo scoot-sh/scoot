@@ -50,6 +50,8 @@ registers and asks in one turn is answered from the table of before.
 
 **Otherwise on purpose**: on a layout of another script (Russian, Greek) a key that is bound to nothing there
 does what it does on the first Latin layout of the session, so the built-in bindings work. In Rust they are dead.
+`scootbg`'s state file has its lines in the order the wallpapers were set, so the desktop is the same after a restart; Rust's has
+them by kind and forgets which came later (RUST-BUGS.md, W8). Each reads the other's file.
 A second scoot on a control socket that is in use is refused; Rust's takes the socket away from the first, which
 nobody can reach from then on (seen live with two `--headless`).
 
