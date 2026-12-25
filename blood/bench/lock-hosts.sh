@@ -3,7 +3,7 @@
 # scenes of lock-scenes.sh in both compositors, and twice in Rust's. What it
 # says and every picture must be the same.
 cd "$(dirname "$0")"
-. ./lock-session.sh; there "$1" "$2" "$3"
+. ./lock-session.sh; there "$1" "$2" "$3"; pretended "$1"
 P=$1; R=$2; B=$3; shift 3; D=${OUT:-/tmp/blood-session-hosts}; rm -rf $D; mkdir -p $D
 for one in rust:$R again:$R blood:$B; do SCOOT=${one#*:} bash ./lock-scenes.sh $P $D/${one%%:*} "$@" & W="$W $!"; done; wait $W
 bad=0

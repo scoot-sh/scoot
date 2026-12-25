@@ -4,7 +4,7 @@
 # no one read the PSS of a process that hides its memory. The checker's process
 # is counted with the locker's.
 cd "$(dirname "$0")"; . ./lock-session.sh
-P=$1
+P=$1; pretended "$P"
 all() { echo $L $(ps -o pid= --ppid $L); }
 cpu() { local t=0 n; for p in $(all); do for f in /proc/$p/task/*/schedstat; do read -r n _ < $f; t=$((t + n)); done; done; echo $t; }
 mem() { local t=0; for p in $(all); do t=$((t + $(awk -v k=$1: '$1 == k { print $2 }' /proc/$p/status))); done; echo $t; }

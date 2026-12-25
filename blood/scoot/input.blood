@@ -8,6 +8,9 @@ pub enum Input {
     /// The keyboard went away: nothing is down any more.
     LetGo
     Point { x: f64, y: f64 }
+    /// The host has its pointer here now. That a hand moved it is said by a `Point`
+    /// after this; else our window came to it.
+    Came { x: f64, y: f64 }
     /// By so much, and what that was before it was sped up.
     Move { dx: f64, dy: f64, raw_x: f64, raw_y: f64 }
     Button { button: u32, down: bool }
@@ -53,6 +56,7 @@ fn Server.sense(mut s: Server, by: scoot.grip.Source, i: scoot.input.Input) need
         .Held { keys } => for k in keys { if scoot.input.is_modifier(k) { let _ = s.strike(by, k, k) } }
         .LetGo => { s.stop_swipe(); s.let_go() }
         .Point { x, y } => s.world.point(time, x, y)
+        .Came { x, y } => s.world.rest_at(x, y)
         .Move { dx, dy, raw_x, raw_y } => s.world.nudge(time, s.world.seat.x + dx, s.world.seat.y + dy, [dx, dy, raw_x, raw_y])
         .Button { button, down } => s.push(by, button, down)
         .Wheel { wheel } => s.spin(by, wheel)

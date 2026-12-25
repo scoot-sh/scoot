@@ -104,3 +104,21 @@ test "blanks of any script part words" {
     for c in [0x09u32, 0x20, 0x7f, 0xa0, 0x1680, 0x2000, 0x2005, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000] { assert blank(c) }
     for c in [0x21u32, 0x7e, 0xa1, 0x167f, 0x1fff, 0x200b, 0x2027, 0x202a, 0x2060] { assert !blank(c) }
 }
+
+test "a pointer at rest is told nothing, and what it pressed not even when it moves" {
+    let spot = Spot { output: 1, module: .Clock }
+    let on = Option<Spot>.Some(spot)
+    for pressed in [false, true] {
+        let h = Hover { delay_ms: 100 }
+        for i in 0u64..5 { assert h.look(h.rests_on(on, false), false, i * 100 * MS) == .Nothing && h.due() is .None }
+        if pressed { h.spend(on) }
+        for i in 5u64..8 { assert h.look(h.rests_on(on, false), false, i * 100 * MS) == .Nothing && h.due() is .None }
+        // Now it moves.
+        assert h.look(h.rests_on(on, true), false, 800 * MS) == .Nothing
+        assert h.look(h.rests_on(on, true), false, 900 * MS) == (if pressed { Step.Nothing } else { .Show(spot) })
+        // It goes elsewhere and comes back.
+        let _ = h.look(h.rests_on(.None, true), false, 900 * MS)
+        let _ = h.look(h.rests_on(on, true), false, 900 * MS)
+        assert h.look(h.rests_on(on, true), false, 1000 * MS) == .Show(spot)
+    }
+}

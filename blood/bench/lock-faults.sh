@@ -5,7 +5,7 @@
 set -u
 cd "$(dirname "$0")"; . ./lock-session.sh
 there "$1" "${2:?the shipped locker, alone in a folder}"
-P=$1; bad=0
+P=$1; bad=0; pretended $P
 ok() { if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "BAD  $3: $1, not $2"; bad=1; fi; }
 is() { locked | grep -o 'true\|false'; }
 helper() { ps -o pid= --ppid $L | tr -d ' '; }
@@ -41,5 +41,5 @@ L=; close
 # The shipped locker, without its checker beside it: never a lock that nothing
 # could open.
 B=${2:?the shipped locker, alone in a folder}; [ ! -e "$(dirname "$B")/scootlock-check" ] || { echo "its checker is there: not run"; exit 1; }
-session 1000 700 1; lock $B; ended; ok "$(is)" false "without a checker nothing is locked"; cat $XDG_RUNTIME_DIR/lock.log; L=; close
+session 1000 700 1; mine || exit 9; $B --font $FONT > $XDG_RUNTIME_DIR/lock.log 2>&1 & L=$!; ended; ok "$(is)" false "without a checker nothing is locked"; cat $XDG_RUNTIME_DIR/lock.log; L=; close
 exit $bad

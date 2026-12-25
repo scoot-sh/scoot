@@ -41,7 +41,7 @@ std.num.clamp(x, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32()
 
 <<<< scoot/travel.blood
     restack(mut w)
-    let _ = refocus_pointer(mut w)
+    let _ = refocus_pointer(mut w, false)
 ====
     restack(mut w)
 >>>>
