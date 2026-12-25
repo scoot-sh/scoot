@@ -1,0 +1,184 @@
+/// The rows are what the plain sums give, one pixel at a time.
+namespace scoot.paint
+
+/// The mix of four pixels, two channels at a time.
+@overflow(wrap)
+priv fn between(a: u32, b: u32, c: u32, d: u32, right: u64, down: u64) -> u32 {
+    let (wd, wc) = (right * down, (256 - right) * down)
+    let (wb, wa) = (right * (256 - down), (256 - right) * (256 - down))
+    let even = spread(a) * wa + spread(b) * wb + spread(c) * wc + spread(d) * wd
+    let odd = spread(a >> 8) * wa + spread(b >> 8) * wb + spread(c >> 8) * wc + spread(d >> 8) * wd
+    let e = even >> 16 & 0xff_0000_00ff
+    let o = odd >> 16 & 0xff_0000_00ff
+    ((e | e >> 16) & 0xff00ff).to_u32() | ((o | o >> 16) & 0xff00ff).to_u32() << 8
+}
+
+/// The even channels, 32 bits apart.
+@overflow(wrap)
+priv fn spread(x: u32) -> u64 {
+    let y = (x & 0xff00ff).to_u64()
+    (y | y << 16) & 0xff_0000_00ff
+}
+
+/// Any pixel, more often one of those that are special: clear, solid, brighter
+/// than its alpha allows.
+priv fn some_pixel(mut t: std.Tape) -> u32 {
+    let c = t.pick(1 << 24).to_u32()
+    match t.pick(6) { 0 => 0, 1 => 0xff000000 | c, 2 => c, 3 => 0xffffffff, _ => t.pick(256).to_u32() << 24 | c }
+}
+
+/// So many of them, in runs, as windows have them.
+priv fn some_row(mut t: std.Tape, n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    while out.len() < n * 4 {
+        let c = some_pixel(mut t)
+        for _ in 0..if t.bool() { 1 } else { 1 + t.pick(20) } { if out.len() < n * 4 { out.push_u32_le(c) } }
+    }
+    out
+}
+
+test "a row laid over another is what each of its pixels gives" {
+    assert prove.flaw(verify.check(seed: 11, trials: 3000) { mut t =>
+        let n = t.pick(70)
+        let (src, under) = (some_row(mut t, n), some_row(mut t, n))
+        let got = under.clone()
+        mix(src, mut got.slice_mut(0, n * 4))
+        let same = true
+        for i in 0..n { same = same && std.bytes.load_u32_le(got, i * 4) == over(std.bytes.load_u32_le(src, i * 4), std.bytes.load_u32_le(under, i * 4)) }
+        same
+    }) == ""
+}
+
+test "a row made much smaller is not taken for one color by its ends" {
+    let src: Vec<u8> = []
+    for i in 0u32..64 { src.push_u32_le(if i < 12 || i >= 50 { 0xff102030 } else { 0xff000000 | i * 0x030201 }) }
+    let m = Mixed {}
+    m.fit(8)
+    let (step, start) = walk(0, 64, 8)
+    m.fill(src, 8, start, step)
+    let got = std.Vec.zeroed_u8(32)
+    lay_mixed(m, m, 0, mut got.slice_mut(0, 32), false)
+    for i in 0u64..8 {
+        let v = start + i.to_i64() * step
+        let k = (v >> 16).to_u64()
+        let (a, b) = (std.bytes.load_u32_le(src, k * 4), std.bytes.load_u32_le(src, k * 4 + 4))
+        assert std.bytes.load_u32_le(got, i * 4) == between(a, b, a, b, weight(v), 0)
+    }
+}
+
+test "every alpha over every channel" {
+    // All 256 by 256, each at every place of a step.
+    for a in 0u32..256 {
+        let (src, under): (Vec<u8>, Vec<u8>) = ([], [])
+        for d in 0u32..256 { src.push_u32_le(a << 24 | (a * 7 / 9) << 8 | a); under.push_u32_le(d * 0x01010101) }
+        let got = under.clone()
+        mix(src, mut got.slice_mut(0, 1024))
+        for i in 0u64..256 { assert std.bytes.load_u32_le(got, i * 4) == over(std.bytes.load_u32_le(src, i * 4), std.bytes.load_u32_le(under, i * 4)) }
+    }
+}
+
+test "a row made thinner is what each of its pixels gives" {
+    assert prove.flaw(verify.check(seed: 12, trials: 2000) { mut t =>
+        let (n, weight, solid) = (t.pick(40), t.pick(256).to_u32(), if t.bool() { 0xff000000u32 } else { 0 })
+        let row = some_row(mut t, n)
+        let got = row.clone()
+        thin(mut got.slice_mut(0, n * 4), solid, weight)
+        let same = true
+        for i in 0..n { same = same && std.bytes.load_u32_le(got, i * 4) == less(std.bytes.load_u32_le(row, i * 4) | solid, weight) }
+        same
+    }) == ""
+}
+
+test "a color laid over a row is what each of its pixels gives" {
+    assert prove.flaw(verify.check(seed: 13, trials: 1000) { mut t =>
+        let (n, color) = (t.pick(40), some_pixel(mut t))
+        let row = some_row(mut t, n)
+        let got = row.clone()
+        wash_row(mut got.slice_mut(0, n * 4), color)
+        let same = true
+        for i in 0..n { same = same && std.bytes.load_u32_le(got, i * 4) == over(color, std.bytes.load_u32_le(row, i * 4)) }
+        same
+    }) == ""
+}
+
+/// What the eight ways to turn a buffer, any crop of it and any size give, pixel by
+/// pixel from its four neighbors.
+priv fn plainly(pixels: Vec<u8>, piece: scoot.world.Piece, x: i64, y: i64) -> u32 {
+    let turns = piece.transform != 0
+    let (w, h) = if !turns { (piece.width, piece.height) } else if piece.transform % 2 == 1 { (piece.from.height(), piece.from.width()) } else { (piece.from.width(), piece.from.height()) }
+    let (step_x, x0) = if turns { walk(0, w, piece.whole.width()) } else { walk(piece.from.x0, piece.from.width(), piece.whole.width()) }
+    let (step_y, y0) = if turns { walk(0, h, piece.whole.height()) } else { walk(piece.from.y0, piece.from.height(), piece.whole.height()) }
+    let (u, v) = (x0 + (x - piece.whole.x0) * step_x, y0 + (y - piece.whole.y0) * step_y)
+    let four: [u32; 4] = [0; 4]
+    for k in 0..4 {
+        let sx = std.num.clamp((u >> 16) + (k % 2).to_i64(), 0, w - 1)
+        let sy = std.num.clamp((v >> 16) + (k / 2).to_i64(), 0, h - 1)
+        let (bx, by) = if turns { scoot.world.turned_point(sx, sy, piece.transform, w - 1, h - 1) } else { (sx, sy) }
+        let (left, top) = if turns { (piece.from.x0, piece.from.y0) } else { (0i64, 0i64) }
+        four[k] = std.bytes.load_u32_le(pixels, (piece.offset + (top + by) * piece.stride + (left + bx) * 4).to_u64())
+    }
+    between(four[0], four[1], four[2], four[3], weight(u), weight(v))
+}
+
+test "a buffer that is turned, cropped and stretched is mixed from the right pixels" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let why = ""
+        for seed in 0u64..600 {
+            let t = std.tape.fresh(seed)
+            let (bw, bh) = (1 + t.pick(60).to_i64(), 1 + t.pick(60).to_i64())
+            let (x0, y0) = (t.pick(bw.to_u64()).to_i64(), t.pick(bh.to_u64()).to_i64())
+            let from = scoot.world.Rect { x0, y0, x1: x0 + 1 + t.pick((bw - x0).to_u64()).to_i64(), y1: y0 + 1 + t.pick((bh - y0).to_u64()).to_i64() }
+            let transform = t.pick(8).to_i32()
+            let (w, h) = if transform % 2 == 1 { (from.height(), from.width()) } else { (from.width(), from.height()) }
+            // Often one for one, else of any size.
+            if t.pick(3) != 0 { w = 1 + t.pick(90).to_i64(); h = 1 + t.pick(70).to_i64() }
+            let whole = scoot.world.Rect.sized(t.pick(20).to_i64() - 10, t.pick(20).to_i64() - 10, w, h)
+            let part = whole.both(scoot.world.Rect.sized(t.pick(30).to_i64(), t.pick(30).to_i64(), 1 + t.pick(100).to_i64(), 1 + t.pick(80).to_i64())).both(scoot.world.Rect.sized(0, 0, 100, 80))
+            if part.is_empty() { continue }
+            let stride = bw * 4 + 4 * t.pick(3).to_i64()
+            let offset = 4 * t.pick(5).to_i64()
+            let pixels = some_row(mut t, ((offset + stride * bh) / 4).to_u64())
+            let fd = scoot.sys.Sys.memfd_create(c"turned", 1)?
+            let _ = std.os.Libc.write(fd, pixels)?
+            let worn = t.pick(3) == 0
+            let piece = scoot.world.Piece { key: 1, whole, seen: whole, fd, size: pixels.len().to_i64(), offset, stride, width: bw, height: bh, from, transform, alpha: worn || t.bool(), weight: if worn { t.pick(255).to_u32() } else { 255 } }
+            let p = Painter.new(100, 80)
+            p.frame = some_row(mut t, 8000)
+            let was = p.frame.clone()
+            if piece.is_plain() { scoot.sys.close(fd); continue }
+            assert p.blit(piece, part)
+            for y in 0i64..80 { for x in 0i64..100 {
+                let at = ((y * 100 + x) * 4).to_u64()
+                let under = std.bytes.load_u32_le(was, at)
+                let inside = x >= part.x0 && x < part.x1 && y >= part.y0 && y < part.y1
+                let s = if inside { plainly(pixels, piece, x, y) } else { 0 }
+                if worn { s = less(s, piece.weight) }
+                let want = if !inside { under } else if piece.alpha { over(s, under) } else { s }
+                if want != std.bytes.load_u32_le(p.frame, at) && why.is_empty() { why = "seed ${seed}, transform ${transform}, pixel ${x}, ${y}" }
+            } }
+            p.close()
+            scoot.sys.close(fd)
+        }
+        assert why == ""
+    }
+}
+
+test "a pile drawn band by band is the pile drawn at once" {
+    provide { std.os.Libc, scoot.sys.Sys } {
+        let w = scoot.world.World.new(1500, 110)
+        let (p, q) = (Painter.new(1500, 110), Painter.new(1500, 110))
+        let t = std.tape.fresh(5)
+        for i in 0u64..9 {
+            // Each covers most of it, and none begins or ends where another does.
+            let whole = scoot.world.Rect { x0: t.pick(90).to_i64(), y0: t.pick(9).to_i64(), x1: 1400 + t.pick(100).to_i64(), y1: 100 + t.pick(10).to_i64() }
+            let piece = scoot.world.Piece { key: i, whole, seen: whole, color: 0x40000000 | t.pick(1 << 22).to_u32(), alpha: true }
+            p.plan.pieces.push(piece)
+            q.plan.pieces.push(piece)
+        }
+        let all = scoot.world.Rect { x0: 3, y0: 1, x1: 1499, y1: 110 }
+        p.redraw_all(mut w, all)
+        q.redraw(mut w, all)
+        assert p.frame == q.frame
+        assert p.pixels == q.pixels
+    }
+}

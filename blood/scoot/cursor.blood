@@ -42,6 +42,8 @@ fn Painter.draw_shape(mut p: Painter, q: scootcursor.Picture, size: i64, x: i64,
     let (step_x, x0) = walk(0, q.width, w)
     let (step_y, y0) = walk(0, q.height, h)
     let row = (q.width * 4).to_u64()
+    p.upper.fit(to - from)
+    p.lower.fit(to - from)
     for line in std.num.max(top, 0)..std.num.min(top + h, p.height) {
         let at = ((line * p.width + from) * 4).to_u64()
         let to_row = at + ((to - from) * 4).to_u64()
@@ -53,6 +55,8 @@ fn Painter.draw_shape(mut p: Painter, q: scootcursor.Picture, size: i64, x: i64,
         let v = y0 + (line - top) * step_y
         let upper = std.num.clamp(v >> 16, 0, q.height - 1).to_u64() * row
         let lower = std.num.clamp((v >> 16) + 1, 0, q.height - 1).to_u64() * row
-        stretch(q.pixels.view_range(upper, upper + row), q.pixels.view_range(lower, lower + row), mut p.frame.slice_mut(at, to_row), x0 + (from - left) * step_x, step_x, weight(v), true)
+        p.upper.fill(q.pixels.view_range(upper, upper + row), to - from, x0 + (from - left) * step_x, step_x)
+        p.lower.fill(q.pixels.view_range(lower, lower + row), to - from, x0 + (from - left) * step_x, step_x)
+        lay_mixed(p.upper, p.lower, weight(v), mut p.frame.slice_mut(at, to_row), true)
     }
 }

@@ -62,15 +62,6 @@ fn Painter.wear(mut p: Painter, piece: scoot.world.Piece, part: scoot.world.Rect
     mix(p.line.view_range(0, bytes), mut p.frame.slice_mut(at, at + bytes))
 }
 
-@overflow(wrap)
-priv fn thin(mut line: [u8], solid: u32, weight: u32) {
-    let i: u64 = 0
-    while i < line.len() {
-        std.bytes.store_u32_le_slice(mut line, i, less(std.bytes.load_u32_le(line, i) | solid, weight))
-        i += 4
-    }
-}
-
 /// So many 255ths of a color, rounded.
 @inline @overflow(wrap)
 pub fn less(c: u32, weight: u32) -> u32 {
