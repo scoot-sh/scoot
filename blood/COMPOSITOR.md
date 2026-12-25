@@ -228,8 +228,32 @@ Smithay's source, not run: the trial never opened `/dev/dri` or an input device.
    and suspend fixes. A gap shows as a frozen session or lost work, on hardware that
    no headless test reaches.
 2. **Everything is one process.** A trap in Blood ends the session and every client's
-   work. Bounds and arithmetic are checked, so a mistake traps; the trial has shown
-   no way to contain that.
+   work. Bounds and arithmetic are checked, so a mistake traps. A program cannot
+   hold a trap to one client (tried with 0.0.22): even a function that C calls
+   (`@export`) ends the process, with code 101. Blood's guide says that a library's
+   entries return 0 instead; but what the turn had half changed would stay so, and it
+   is every client's. So a trap must not be reached; see the next section.
+
+## Numbers from clients
+
+**Every whole number of a Wayland request is brought within 2^28 of 0 where it is read**
+(`wire.FAR`), by the code that `scoot-protocols` makes, so no handler can forget it.
+Two of those multiplied, times any scale, fit in 64 bits, and a few added fit in 32; a
+test works out the largest of each. Fixed-point numbers and sizes of shared memory come
+as they were sent, since their products have room. The control socket's places and sizes
+have the same bound, and X size hints X's own. The bound is not a refined type: in
+0.0.22 those need an unsigned base.
+
+**What a commit brings is judged together**, before any of it counts: a source that is
+not in the buffer refuses the whole commit. If its viewport is gone there is nobody to
+blame, and the surface is not drawn. Rust does the same towards the client.
+
+- `model_tests` has clients that mostly send the largest numbers there are, and works out
+  every output's picture. It finds both faults that led to this, once they are put back.
+- `bench/number-storm.py SCOOT` does it over real sockets and at every scale, on the CPU
+  or the GPU, and prints a seed for each compositor. `--seed N --rounds 1` plays one again.
+  It does not send output configurations, capture or X11; the models and tests do.
+- `bench/plants hostile` plants the bugs.
 3. **A young toolchain.** 0.0.20 refused valid-looking code in several places, and
    compile time and memory at 50 times this size are unknown.
 

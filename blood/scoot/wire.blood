@@ -104,7 +104,16 @@ pub fn Cursor.uint(mut c: Cursor, body: [u8]) -> u32 fails { Bad } {
     x
 }
 
-pub fn Cursor.int(mut c: Cursor, body: [u8]) -> i32 fails { Bad } { c.uint(body)?.to_i32() }
+/// No size, place or distance of a client counts for more, either way. So the
+/// product of two of them and any scale fits in 64 bits, and the sum of a few in
+/// 32: nothing that is worked out from them later has to ask again.
+pub const FAR: i32 = 0x1000_0000
+
+/// A number of a client's, as near as it can count. Its sign stays.
+pub fn Cursor.int(mut c: Cursor, body: [u8]) -> i32 fails { Bad } { std.num.clamp(c.bits(body)?, 0 - FAR, FAR) }
+
+/// The same as it was sent: a count of bytes or a fixed-point number, in 256ths.
+pub fn Cursor.bits(mut c: Cursor, body: [u8]) -> i32 fails { Bad } { c.uint(body)?.to_i32() }
 
 pub fn Cursor.array(mut c: Cursor, body: [u8]) -> Span fails { Bad } {
     let len = c.uint(body)?.to_u64()

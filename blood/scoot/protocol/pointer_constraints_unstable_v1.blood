@@ -44,7 +44,7 @@ pub fn read(opcode: u32, version: u32, body: [u8], table: scoot.wire.Table, fds:
     let _ = version
     let r: Request = match opcode {
         0 => .Destroy
-        1 => .SetCursorPositionHint { surface_x: m.int(body)?, surface_y: m.int(body)? }
+        1 => .SetCursorPositionHint { surface_x: m.bits(body)?, surface_y: m.bits(body)? }
         2 => .SetRegion { region_: m.maybe(body, table, .WlRegion)? }
         _ => fail .NoSuchRequest
     }
