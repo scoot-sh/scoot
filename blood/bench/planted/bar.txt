@@ -210,3 +210,18 @@ e.name == own.name && e.told is .Some(_)
 ====
     if m.scripts[i].shown.text.len() > 0 { m.scripts[i].told = .Some(c.customs[i].kind) }
 >>>>
+
+<<<< scootbar/screen.blood  # letting go below a module clicks it
+    if at < 0 || at >= o.width || row < 0 || row >= o.height { return .None }
+====
+    if at < 0 || at >= o.width { return .None }
+>>>>
+
+<<<< scootbar/pointer.blood  # how far the pointer went down is not kept
+    p.at = at
+    p.row = row
+    p.moved = true
+====
+    p.at = at
+    p.moved = true
+>>>>
