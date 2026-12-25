@@ -1,0 +1,77 @@
+% dconf f=set-${2##*/}; case $1 in read) cat $f 2>/dev/null;; write) echo "$3" > $f;; reset) rm $f;; esac; exit 0
+$ apply one --no-leaves
+applied: one
+shadowed keys: appearance.focus_ring_width
+! skipped: compositor: no compositor answers: No such file or directory (os error 2)
+! note: no running bars found: skipped
+! note: no `fc-match` on PATH: font files unchecked
+! note: no `scootbar` found: bar fragment unchecked
+! note: color-scheme set to 'prefer-dark'
+! note: gtk-theme set to 'Adwaita-dark'
+! note: icon-theme set to 'Adwaita'
+! note: cursor-theme set to 'Mocu'
+! note: cursor-size set to 24
+! note: font-name set to 'Inter 12'
+! note: wrote gtk-3.0/gtk.css
+! note: wrote gtk-4.0/gtk.css
+! note: wrote gtk-3.0/settings.ini
+! note: wrote gtk-4.0/settings.ini
+! note: wrote qt6ct/qt6ct.conf
+! note: wrote fontconfig/conf.d/10-scoot-look.conf
+! note: compositor not running: shadowed keys read from the config files, not the live session
+$ toolkit --json
+{
+  "color_scheme": "'prefer-dark'",
+  "keys": {
+    "color-scheme": "'prefer-dark'",
+    "cursor-size": "24",
+    "cursor-theme": "'Mocu'",
+    "font-name": "'Inter 12'",
+    "gtk-theme": "'Adwaita-dark'",
+    "icon-theme": "'Adwaita'"
+  },
+  "toolkit": true
+}
+? told
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf write /org/gnome/desktop/interface/color-scheme 'prefer-dark'
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf write /org/gnome/desktop/interface/gtk-theme 'Adwaita-dark'
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf write /org/gnome/desktop/interface/icon-theme 'Adwaita'
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf write /org/gnome/desktop/interface/cursor-theme 'Mocu'
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf write /org/gnome/desktop/interface/cursor-size 24
+dconf read /org/gnome/desktop/interface/font-name
+dconf write /org/gnome/desktop/interface/font-name 'Inter 12'
+$ toolkit
+toolkit writes: on
+last color-scheme written: 'prefer-dark'
+last cursor-size written: 24
+last cursor-theme written: 'Mocu'
+last font-name written: 'Inter 12'
+last gtk-theme written: 'Adwaita-dark'
+last icon-theme written: 'Adwaita'
+$ toolkit off
+toolkit writes: off
+no toolkit keys written yet
+? told
+dconf read /org/gnome/desktop/interface/color-scheme
+dconf reset /org/gnome/desktop/interface/color-scheme
+dconf read /org/gnome/desktop/interface/cursor-size
+dconf reset /org/gnome/desktop/interface/cursor-size
+dconf read /org/gnome/desktop/interface/cursor-theme
+dconf reset /org/gnome/desktop/interface/cursor-theme
+dconf read /org/gnome/desktop/interface/font-name
+dconf reset /org/gnome/desktop/interface/font-name
+dconf read /org/gnome/desktop/interface/gtk-theme
+dconf reset /org/gnome/desktop/interface/gtk-theme
+dconf read /org/gnome/desktop/interface/icon-theme
+dconf reset /org/gnome/desktop/interface/icon-theme
+$ toolkit on --json
+{
+  "color_scheme": null,
+  "keys": {},
+  "toolkit": true
+}

@@ -61,6 +61,18 @@ test "a single file is read whole or not at all" {
     }
 }
 
+test "all that is packed has one cap too, and what is over it is told" {
+    provide { std.sim.SimDisk(), std.sys.SimFs } {
+        std.sys.Fs.write("/a", b"ab")?
+        let b = Bundle { total: MOST_BYTES - 3 }
+        for name in ["a.png", "b.png"] { b.add(name, "/a") }
+        assert b.files.len() == 1 && b.notes == ["skipping b.png: the export is larger than ${MOST_BYTES} bytes in total"]
+        b = Bundle {}
+        for i in 0..MOST_FILES + 1 { b.add("${i}.png", "/a") }
+        assert b.files.len() == MOST_FILES && b.notes == ["skipping ${MOST_FILES}.png: more than ${MOST_FILES} files"]
+    }
+}
+
 priv fn why_not(p: Parcel, rel: str, size: u64) -> str { try { p.admit(rel, size)?; "" } catch { scootctl.Failed { why } => why } }
 
 test "each file has its cap, and all of them have one" {

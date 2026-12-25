@@ -2,7 +2,8 @@
 Package {
     name: "scootctl"
     entry: "scootctl.main"
-    ffi: Ffi { symbols: ["inotify_init1", "inotify_add_watch"] }
+    // From "setenv" on, only the tests use them.
+    ffi: Ffi { symbols: ["inotify_init1", "inotify_add_watch", "setenv", "dup", "dup2", "chmod"] }
     deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }, Dep { name: "scoot_ipc", source: .Path { path: "../scoot-ipc" }, allow_ffi: true }, Dep { name: "scoot_look", source: .Path { path: "../scoot-look" } }, Dep { name: "toml", source: .Blood }, Dep { name: "tar", source: .Blood }]
     test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }
