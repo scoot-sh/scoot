@@ -6,15 +6,16 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-mkdir -p "$dir/blood"/{bench,maths,user,quiet,bare} "$dir/room"
+mkdir -p "$dir/blood"/{bench,maths,user,quiet,bare,tool} "$dir/room"
 cp "$here/plants" "$dir/blood/bench/"
 cd "$dir/blood"
-echo 'Workspace { members: ["maths", "user", "quiet", "bare"] }' >workspace.blood
+echo 'Workspace { members: ["maths", "user", "quiet", "bare", "tool"] }' >workspace.blood
 uses=', deps: [Dep { name: "maths", source: .Path { path: "../maths" } }]'
 echo 'Package { name: "maths" }' >maths/package.blood
 echo "Package { name: \"user\"$uses }" >user/package.blood
 echo "Package { name: \"quiet\"$uses }" >quiet/package.blood
 echo 'Package { name: "bare" }' >bare/package.blood
+echo 'Package { name: "tool", entry: "tool.main" }' >tool/package.blood
 cat >maths/maths.blood <<'END'
 namespace maths
 
@@ -34,6 +35,7 @@ mkdir -p "$dir/looks/a" && echo x >"$dir/looks/a/look.toml"
 printf 'namespace user\n\ntest "three from afar" { assert maths.three() == 3 }\ntest "a look" { provide { std.sys.Host } { assert std.sys.Fs.exists("../looks/a/look.toml")? } }\n' >user/user_tests.blood
 printf 'namespace quiet\n\npub fn six() -> u64 { maths.two() + maths.four() }\n' >quiet/quiet.blood
 printf 'namespace bare\n\npub fn one() -> u64 { 1 }\n' >bare/bare.blood
+printf 'namespace tool\n\npub fn main() -> u8 { 0 }\n' >tool/main.blood
 blood pkg lock --offline >"$dir/out" 2>&1 || { cat "$dir/out"; exit 1; }
 plant() { printf '<<<< %s  # %s\n%s\n====\n%s\n>>>>\n' "$@"; }
 {
@@ -75,6 +77,24 @@ for how in "" --alone --own; do
     says quiet "LIVED: no test reaches it"
     says bare "LIVED: no test reaches it"
 done
+# A scene plays the program; one that fails without a bug too says nothing.
+fails() {
+    { printf 'by: %s\n' "$2"; plant tool/main.blood "$1" 'fn main() -> u8 { 0 }' "fn main() -> u8 { $3 }"; } >"$dir/$1.txt"
+}
+# shellcheck disable=SC2016 # The runner's shell fills it in.
+fails seen '"$PROGRAM"' 7
+# shellcheck disable=SC2016
+fails unseen '"$PROGRAM"' '1 - 1'
+fails always 'false' 7
+fails lacking 'exit 75' 7
+echo "== plants --scenes"
+status=0
+ROOM=$dir/room bench/plants --scenes --own --memory "" --jobs 1 --seconds 3 "$dir"/{seen,unseen,always,lacking}.txt >"$dir/out" 2>&1 || status=$?
+[ $status -eq 75 ] || { bad=1; echo "FAILED: exit $status, not 75"; cat "$dir/out"; }
+says seen "caught by \"\$PROGRAM\""
+says unseen "LIVED"
+says always "NOT RUN: without a bug: caught false"
+says lacking "NOT RUN: exit 75"
 # A store of the sources that do not pass says nothing of a bug.
 sed -i.old 's/fn five() -> u64 { 5 }/fn five() -> u64 { "5" }/' maths/maths.blood
 status=0

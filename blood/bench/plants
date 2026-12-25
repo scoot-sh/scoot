@@ -26,8 +26,8 @@ A list has comments (#), "by: COMMAND" lines, a "program: PACKAGE" line, and bug
 "@scene" says that no test can see it, only that scene. COMMAND runs in the copy, with
 PACKAGE built from it as $PROGRAM, the name after "@" as $SCENE, $PYTHON, a store of its
 own, and what the caller sets: $RUST, the folder of Rust's programs, and what the
-scripts named there ask for. It must fail; with 75 it says that something it needs is
-not there.
+scripts named there ask for. It must fail, and pass without the bug, which is tried
+first; with 75 it says that something it needs is not there.
 
 Every end is told apart: "caught by TEST", "timed out", "does not compile", "does not
 fit", "left to SCENE", "NOT RUN" and "LIVED". Only the first two and "left to" are good;
@@ -153,7 +153,7 @@ def hand():
 class Room:
     """A copy of the sources, for one bug at a time, and the stores to start from."""
     def __init__(self, top, sources, seconds):
-        self.at, self.seconds, self.ready, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, 0, Place()
+        self.at, self.seconds, self.ready, self.played, self.made, self.place = tempfile.mkdtemp(prefix="r", dir=top), seconds, {}, {}, 0, Place()
         shutil.copytree(sources, self.at + "/blood", symlinks=True)
         # Tests draw with the shipped looks, "../looks".
         if os.path.isdir(top + "/looks"): os.symlink(top + "/looks", self.at + "/looks")
@@ -233,18 +233,26 @@ class Room:
             try: return self.tests(self.home("bug"), which, whole=True)
             finally: shutil.rmtree(f"{self.at}/bug", ignore_errors=True)
 
-    def scenes(self, p):
-        package, program = p.program or p.path.split("/")[0], self.at + "/program"
-        with Changed(self, p):
-            home = self.home("bug"); code, said = self.blood(home, "build", package, "--release", "-o", program, whole=True); self.place.leave()
-            if code:
-                if "refused" in said or "rejected" in said: return "does not compile", said[-200:]
-                raise NotRun(f"the build ended with {code}: {said[-200:]}")
-            for c in p.by:
-                code, said = self.place.run(["bash", "-c", c], self.at + "/blood", dict(os.environ, PROGRAM=program, SCENE=p.scene, PYTHON=sys.executable, HOME=home, BLOOD_DB=home + "/db"), True)
-                if code == 75: raise NotRun(c[:80])
-                if code: return "caught" if code != 124 else "timed out", f"{p.scene or c[:80]}: " + " ".join(said.split())[-160:]
+    def play(self, p, name):
+        """The scenes of a bug with the program as the sources are now: (how it ended, why)."""
+        program = f"{self.at}/{name}-program"; home = self.home(name)
+        code, said = self.blood(home, "build", p.program or p.path.split("/")[0], "--release", "-o", program, whole=True); self.place.leave()
+        if code:
+            if "refused" in said or "rejected" in said: return "does not compile", said[-200:]
+            raise NotRun(f"the build ended with {code}: {said[-200:]}")
+        for c in p.by:
+            code, said = self.place.run(["bash", "-c", c], self.at + "/blood", dict(os.environ, PROGRAM=program, SCENE=p.scene, PYTHON=sys.executable, HOME=home, BLOOD_DB=home + "/db"), True)
+            if code == 75: raise NotRun(c[:80])
+            if code: return "caught" if code != 124 else "timed out", f"{p.scene or c[:80]}: " + " ".join(said.split())[-160:]
         return "LIVED", ""
+
+    def scenes(self, p):
+        # A scene that fails without a bug would catch every one.
+        key = (p.program or p.path.split("/")[0], p.scene, *p.by)
+        if key not in self.played: self.played[key] = self.play(p, "good")
+        how, why = self.played[key]
+        if how != "LIVED": raise NotRun(f"without a bug: {how} {why}")
+        with Changed(self, p): return self.play(p, "bug")
 
 
 class Changed:
@@ -270,7 +278,7 @@ def judge(room, p, users, a, memory):
         if how == "LIVED" and p.scene and not scenes: return "left to", p.scene
         if how == "LIVED" and a.quick: return how, "it seems"
         if how == "LIVED": how, by = memory.ask(memory.key(p, everybody, "all"), widely)
-        if how == "LIVED" and scenes and p.by: how, by = memory.ask(memory.key(p, [p.program or own[0]], "\n".join([p.scene, *p.by])), lambda: room.scenes(p))
+        if how == "LIVED" and scenes and p.by: how, by = memory.ask(memory.key(p, [p.program or own[0]], "\n".join(["after the good one", p.scene, *p.by])), lambda: room.scenes(p))
         return how, by
     except NotRun as e: return "NOT RUN", str(e)
 
