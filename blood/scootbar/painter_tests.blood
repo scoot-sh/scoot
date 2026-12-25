@@ -299,10 +299,10 @@ test "two buffers painted at once get the same picture, and all of it" {
             let s = stage(look)?
             whole(mut s)
             let size = (400 * (s.screen.device_height + s.screen.room.top + s.screen.room.bottom) * 4).to_u64()
-            let files: Vec<std.os.Fd> = []
-            for _ in 0..3 { files.push(scootkit.sys.memfd(size)?) }
+            let files: Vec<i32> = []
+            for _ in 0..3 { files.push(std.os.into_raw(scootkit.sys.memfd(size)?)) }
             let maps: Vec<scootkit.sys.Shared> = []
-            for f in files { maps.push(scootkit.sys.Shared.map(f.borrow().raw_fd(), size)?) }
+            for f in files { maps.push(scootkit.sys.Shared.map(f, size)?) }
             let all = scootkit.tile.Span { lo: 0, hi: 400 }
             for to in [maps[0..2], maps[2..3]] {
                 s.painter.paint(s.screen, all, to, mut s.mods, s.config)
@@ -311,12 +311,12 @@ test "two buffers painted at once get the same picture, and all of it" {
             let seen: Vec<Vec<u8>> = []
             for f in files {
                 let one = Vec.zeroed_u8(size)
-                assert (std.os.Libc.pread(f.borrow().raw_fd(), mut one, 0) ?? 0) == size.to_i64()
+                assert (std.os.Libc.pread(f, mut one, 0) ?? 0) == size.to_i64()
                 seen.push(move one)
             }
             assert seen[0] == seen[2] && seen[1] == seen[2] && seen[2].any({ b => b != 0 })
             for m in maps { m.unmap() }
-            while files.try_pop() is .Some(f) { std.os.close_quiet(move f) }
+            for f in files { scootkit.sys.close(f) }
             s.shared.unmap()
         }
     }

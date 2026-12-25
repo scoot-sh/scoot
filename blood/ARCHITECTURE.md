@@ -159,16 +159,21 @@ send the largest numbers there are; `bench/number-storm.py` does it over real so
 prints a seed; `bench/plants hostile` plants the bugs.
 
 `bench/request-storm.py` is the other half: every request of every protocol, the one tried least first, also on what events
-bring. It says at its end which it never got taken: chance aside, what a tablet's own objects are asked (`tablet_tests` does that),
-touch, which we refuse, and the timelines of a GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in
-`number-storm.py --x`.
+bring. It says at its end which it never got taken: chance aside, what a tablet's own objects are asked (a seat without hardware has
+no tablet, and none of ours ever has a pad, as in Rust; `tablet_tests` sends all 13), touch, which we refuse, and the timelines of a
+GPU (`bench/vkms-hostile.py`). What only the X server may ask, it asks in `number-storm.py --x`.
 
 **`bench/outside-numbers.py` reads the sources for what could trap**, in CI and before each push: sums in 32 bits or fewer, one
 unsigned number less another where bytes from outside are read, shifts and divisions by a name, a place or an allocation by a
 number that nothing compared, and rows of a part that may be empty. What holds all the same says so in a mark, `// Bounded: why`,
-on its line or above its function; a mark that is for nothing is refused too. It is no proof. Of the 84 functions in which the
-compiler (`blood build --emit ir`, then `clang -O3`) keeps a check of narrow sums, shifts or divisions it knows 79. Sums in 64
-bits it does not ask about: with 2^28 as the largest factor they have room, and they were read one by one.
+on its line or above its function; a mark that is for nothing is refused too.
+
+**Where that check ends.** It is no proof. Of the 84 functions in which the compiler (`blood build --emit ir`, then `clang -O3`)
+keeps a check of narrow sums, shifts or divisions it finds 79. The other five were read, and who changes them reads them again:
+`Crowd.forget` (crowd.blood) and `Head.pave` (lane.blood) add to small counts, `Card.pair` (drm_planes.blood) and `bit`
+(scoot-xwm/facts.blood) shift by a place in a short list, and `label` (toast.blood) divides by a maximum that `Settings.compose`
+has found to be above 0. It never asks about signed sums in 64 bits, and about unsigned ones only where bytes from outside are read:
+with 2^28 as the largest factor they have room, and they were read one by one. Nothing notices a new one that has not.
 
 ## Adding something
 

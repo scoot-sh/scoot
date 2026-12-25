@@ -128,7 +128,7 @@ jobs:
         run: nix develop .#blood-ci --command blood/bench/walks.sh
       - name: The runner of planted bugs tells their ends apart
         if: ${{ !cancelled() }}
-        run: nix develop .#blood-ci --command blood/bench/plants-test.sh
+        run: nix develop .#blood-ci --command bash -c 'blood/bench/leaves-test.sh && blood/bench/plants-test.sh'
       - name: No script sends a password to the real PAM
         if: ${{ !cancelled() }}
         run: nix develop .#blood-ci --command blood/bench/pretended-test.sh
