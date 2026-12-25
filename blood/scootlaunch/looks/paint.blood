@@ -229,7 +229,7 @@ priv fn Painter.paint_strip(mut p: Painter, m: Model, g: Place) {
     let inner = p.px(g.width) - 2 * p.px(PAD)
     let size = (p.strip.width, p.strip.height)
     sized(mut p.strip, inner + 2 * wide, p.px(g.tall))
-    if size == (p.strip.width, p.strip.height) { for y in 0..p.strip.height { p.strip.set(0, p.strip.width, y, 0) } }
+    if size == (p.strip.width, p.strip.height) { p.strip.clear() }
     if m.shown.len() == 0 {
         p.line.clear()
         p.line.push_str("No look matches “")
