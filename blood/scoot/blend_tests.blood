@@ -129,10 +129,17 @@ test "a buffer that is turned, cropped and stretched is mixed from the right pix
             let (x0, y0) = (t.pick(bw.to_u64()).to_i64(), t.pick(bh.to_u64()).to_i64())
             let from = scoot.world.Rect { x0, y0, x1: x0 + 1 + t.pick((bw - x0).to_u64()).to_i64(), y1: y0 + 1 + t.pick((bh - y0).to_u64()).to_i64() }
             let transform = t.pick(8).to_i32()
+            if seed % 6 == 0 {
+                // Long enough for some bands of a turned one, and seen at whole length.
+                bw += 300
+                from.x1 += 300
+            }
             let (w, h) = if transform % 2 == 1 { (from.height(), from.width()) } else { (from.width(), from.height()) }
-            // Often one for one, else of any size.
-            if t.pick(3) != 0 { w = 1 + t.pick(90).to_i64(); h = 1 + t.pick(70).to_i64() }
-            let whole = scoot.world.Rect.sized(t.pick(20).to_i64() - 10, t.pick(20).to_i64() - 10, w, h)
+            // Often one for one, in one direction or both, else of any size.
+            let sizes = t.pick(5)
+            if sizes > 1 { w = 1 + t.pick(90).to_i64() }
+            if sizes != 0 && sizes != 2 { h = 1 + t.pick(70).to_i64() }
+            let whole = scoot.world.Rect.sized(t.pick(20).to_i64() - 10 - t.pick(1 + std.num.max(w - 40, 0).to_u64()).to_i64(), t.pick(20).to_i64() - 10 - t.pick(1 + std.num.max(h - 40, 0).to_u64()).to_i64(), w, h)
             let part = whole.both(scoot.world.Rect.sized(t.pick(30).to_i64(), t.pick(30).to_i64(), 1 + t.pick(100).to_i64(), 1 + t.pick(80).to_i64())).both(scoot.world.Rect.sized(0, 0, 100, 80))
             if part.is_empty() { continue }
             let stride = bw * 4 + 4 * t.pick(3).to_i64()
@@ -171,7 +178,7 @@ test "what is drawn band by band is what is drawn at once" {
             let (p, q) = (Painter.new(300, 300), Painter.new(300, 300))
             p.near = 300 * 4 * (1 + t.pick(40).to_i64())
             q.near = 1 << 30
-            let pixels = some_row(mut t, 80 * 90)
+            let pixels = some_row(mut t, 300 * 90)
             let fd = scoot.sys.Sys.memfd_create(c"bands", 1)?
             let _ = std.os.Libc.write(fd, pixels)?
             for i in 0..1 + t.pick(6) {
@@ -183,10 +190,10 @@ test "what is drawn band by band is what is drawn at once" {
                     piece.spot = scoot.world.Spot { client: 0, surface: 0 }
                     piece.fd = fd
                     piece.size = pixels.len().to_i64()
-                    piece.stride = 320
-                    piece.width = 80
+                    piece.stride = 1200
+                    piece.width = 300
                     piece.height = 90
-                    piece.from = scoot.world.Rect { x0: t.pick(9).to_i64(), y0: t.pick(9).to_i64(), x1: 71 + t.pick(9).to_i64(), y1: 81 + t.pick(9).to_i64() }
+                    piece.from = scoot.world.Rect { x0: t.pick(9).to_i64(), y0: t.pick(9).to_i64(), x1: 281 + t.pick(19).to_i64(), y1: 81 + t.pick(9).to_i64() }
                     piece.transform = t.pick(8).to_i32()
                 }
                 p.plan.pieces.push(piece)
