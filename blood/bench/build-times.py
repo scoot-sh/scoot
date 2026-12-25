@@ -6,6 +6,7 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
   tests     Rust only BUILDS its tests; Blood builds and runs its own. The two suites are not of
             the same size, so a run of both would not be the same work
   programs  every program, released as it is shipped
+  desk      the bar's tests alone, with all that makes an edit quick; Blood runs them too
 
   nothing   with nothing kept but what was downloaded
   same      again, without a change
@@ -15,8 +16,8 @@ on the machine moves less. A step is WHAT-AFTER, each for "rust" and then "blood
 An edit is code that cannot be left out, another one each time. "nothing" comes first. After
 LIMIT seconds (185) it ends with 75: given again it goes on, and the parts are added up. What was
 half done is done twice, which adds a little to whom it takes longer. Rust's sources and TARGET (its
-folder) are changed: 3 GB, for "nothing" is built as Rust's CI does it, without the files for faster
-edits, which make it 6.7 GB; the edits have them, from the first of each on, which is not counted. Run it in Rust's dev shell with blood on PATH; BLOOD_CC, the linker."""
+folder) are changed: 3 GB, as Rust's CI does it, without the files for faster edits, which make it
+6.7 GB. "desk-leaf" has them: only the bar's tests, after a first edit that is not counted. Run it in Rust's dev shell with blood on PATH; BLOOD_CC, the linker."""
 import ctypes, json, os, re, resource, shutil, statistics, subprocess, sys, tempfile, time
 if len(sys.argv) < 3: sys.exit(__doc__)
 def show(save):
@@ -33,7 +34,7 @@ def rest():
     try:
         while True: os.waitpid(-1, 0)
     except ChildProcessError: pass
-rust_env = dict(os.environ, CARGO_TARGET_DIR=TARGET, CARGO_NET_OFFLINE="true", RUSTC_WRAPPER="", CARGO_PROFILE_DEV_DEBUG="line-tables-only")
+rust_env = dict(os.environ, CARGO_TARGET_DIR=TARGET, CARGO_NET_OFFLINE="true", RUSTC_WRAPPER="", CARGO_PROFILE_DEV_DEBUG="line-tables-only", CARGO_INCREMENTAL="0")
 fresh = STORE + "/home"
 def blood_env():
     os.makedirs(fresh + "/.cache/blood", exist_ok=True)
@@ -60,6 +61,9 @@ def programs():
     return out
 RUST_PROGRAMS = ["scoot", "scootbar", "scootbg", "scootlaunch", "scootnotify", "scootlock", "scootgreet", "scoot-look", "scoot-globalshortcuts-portal"]
 def commands(who, what):
+    if what == "desk":
+        if who == "rust": return [(["cargo", "nextest", "run", "-p", "scootbar", "--no-run"], RUST, dict(rust_env, CARGO_INCREMENTAL="1", CARGO_TARGET_DIR=TARGET + "-desk"))]
+        return [(["blood", "test", "scootbar", "--timeout", "60"], BLOOD + "/blood", dict(blood_env(), BLOOD_DB=STORE + "/desk"))]
     if who == "rust":
         if what == "tests": return [(["cargo", "nextest", "run", "--workspace", "--no-run"], RUST, rust_env)]
         return [(["cargo", "build", "--release"] + [x for p in RUST_PROGRAMS for x in ("-p", p)], RUST, rust_env)]
@@ -75,12 +79,6 @@ def step(who, what, after):
     elif after == "nothing": shutil.rmtree(TARGET if who == "rust" else STORE, ignore_errors=True)
     elif after != "same": change(who, after)
     todo = commands(who, what)
-    if who == "rust":
-        rust_env["CARGO_INCREMENTAL"] = "0" if after == "nothing" or what == "programs" else "1"
-        warm = TARGET + "/warm-" + name.split(" ")[1]
-        if after in ("leaf", "shared") and what == "tests" and left is None and not os.path.exists(warm):
-            if subprocess.run(["timeout", str(LIMIT), *commands(who, what)[0][0]], cwd=RUST, env=rust_env, capture_output=True).returncode == 0: open(warm, "w").close()
-            print("%s: the first edit is not counted; give the same command again" % name); sys.exit(75)
     if left is not None: todo = [c for c in todo if c[0] in left]
     # Blood's programs do not wait for one another: three side by side, as the package builds them.
     while todo:

@@ -286,14 +286,8 @@ for k in 0..(end - x).to_u64() { out
 for k in 0..(end - x).to_u64() - 1 { out
 >>>>
 
-<<<< scootui/draw/screen.blood  # ground-kept-place
-(y - b.kept.y) * b.kept.w
-====
-y * b.kept.w
->>>>
-
 <<<< scootui/draw/screen.blood  # ground-not-kept
-if r.meet(b.kept) != r {
+if b.ground.len() == 0 {
 ====
 if false {
 >>>>
@@ -673,31 +667,11 @@ if m.rows == 0 {
 if m.line == 0 {
 >>>>
 
-<<<< scootbg/copies.blood  # copy-row-end
-for k in 0..row.len() - i {
-====
-for k in 0..row.len() - i - 4 {
->>>>
-
 <<<< scootbg/copies.blood  # copy-column
         from_x = to_x
 
 ====
         from_x = to_x + 1
-
->>>>
-
-<<<< scootbg/copies.blood  # copy-cell-end
-            if m.line >= have { return }
-====
-            if m.line >= have { m.line += step; return }
->>>>
-
-<<<< scootbg/copies.blood  # copy-next-cell
-        m.line = end
-
-====
-        m.line = end + 1
 
 >>>>
 
@@ -743,4 +717,36 @@ if s.across is .None {
 0xff00_0000_ff00_0000
 ====
 0x7f00_0000_ff00_0000
+>>>>
+
+<<<< scootbg/copies.blood  # copy-row-end
+for k in 0..some.len() { last[k]
+====
+for k in 0..some.len() - 4 { last[k]
+>>>>
+
+<<<< scootbg/copies.blood  # copy-cell-end
+while m.line + n * step < std.num.min(end, have)
+====
+while m.line + n * step < std.num.min(end + 1, have)
+>>>>
+
+<<<< scootbg/copies.blood  # copy-next-cell
+        m.line = end
+
+====
+        m.line = end + 1
+
+>>>>
+
+<<<< scootbg/copies.blood  # copy-share
+(1 << 40) / n + 1
+====
+(1 << 40) / n
+>>>>
+
+<<<< scootbg/copies.blood  # copy-row-skip
+let at = k * skip + i
+====
+let at = k * row + i
 >>>>
