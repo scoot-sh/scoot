@@ -232,6 +232,7 @@ in e1c2ab9c6, as `blood/*.md`.
 | W5 | An animation is decoded whole to show its first frame | live | |
 | W6 | A section that names a missing workspace picture is answered with "ok" | live | |
 | W7 | Without a cache folder every section is faulted, also one without a URL | live | |
+| W8 | A plain `set` or `clear` made after a workspace got its own wallpaper covers that one, until the daemon starts again: then the workspace's own is back | live | `state/format.rs`: the file keeps no order between the two |
 
 ## The shortcuts portal
 
