@@ -227,9 +227,8 @@ priv fn push_number(mut out: Vec<u8>, n: i64) {
 priv fn Painter.paint_strip(mut p: Painter, m: Model, g: Place) needs { std.os.Libc } {
     let wide = p.px(g.column)
     let inner = p.px(g.width) - 2 * p.px(PAD)
-    let size = (p.strip.width, p.strip.height)
     sized(mut p.strip, inner + 2 * wide, p.px(g.tall))
-    if size == (p.strip.width, p.strip.height) { p.strip.clear() }
+    p.strip.clear()
     if m.shown.len() == 0 {
         p.line.clear()
         p.line.push_str("No look matches “")
