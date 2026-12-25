@@ -8,8 +8,15 @@ priv const MAX_DEPTH: u64 = 8
 /// What is known of processes.
 pub service Kin { fn parent(pid: u32) -> Option<u32>; }
 
-pub layer Kin.Proc: Kin needs { std.sys.Fs } {
-    fn parent(pid: u32) -> Option<u32> { parent_in(std.sys.Fs.read("/proc/${pid}/stat") catch { _ => return .None }) }
+pub layer Kin.Proc: Kin needs { std.os.Libc } {
+    // The kernel gives the whole line at once: up to eight are read for each card.
+    fn parent(pid: u32) -> Option<u32> {
+        let file = std.os.into_raw(std.os.open("/proc/${pid}/stat", std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { _ => return .None })
+        let line: [u8; 1024] = [0; 1024]
+        let got = std.os.Libc.read(file, mut line) ?? 0
+        std.os.close_quiet(std.os.from_raw(file))
+        parent_in(line[0..std.num.max(got, 0).to_u64()])
+    }
 }
 
 /// The parent in a `stat` line, whose second field may itself hold anything.

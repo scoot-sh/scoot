@@ -11,6 +11,13 @@ test "a process is followed back a few steps, and never around" {
     }
 }
 
+test "the kernel is asked who started a process, and knows nothing of one that is not there" {
+    provide { std.os.Libc, scootkit.sys.Sys, Kin.Proc } {
+        assert Kin.parent(scootkit.sys.Sys.getpid().to_u32()) == Option<u32>.Some(scootkit.sys.Sys.getppid().to_u32())
+        assert Kin.parent(0xffff_ffff) is .None
+    }
+}
+
 test "the parent is read past a name that looks like the rest of the line" {
     assert parent_in(b"12 (a) R 5 (b) S 34 12 12") == Option<u32>.Some(34)
     assert parent_in(b"12 (cat) S 1 12") == Option<u32>.Some(1)

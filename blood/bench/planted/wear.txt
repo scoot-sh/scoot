@@ -321,3 +321,26 @@ let (x, y) = (b.rect.x + r.x, b.rect.y)
                 if changes.field || changes.row { b.keep(bake) }
 ====
 >>>>
+
+<<<< scootui/draw/soft.blood  # a row of the wash is taken for the one before whatever it lies on
+if last is .Some((color, done)) && ground == Option<u32>.Some(color) {
+====
+if last is .Some((color, done)) && (ground == Option<u32>.Some(color) || true) {
+>>>>
+
+<<<< scootui/draw/soft.blood  # a ground of two colors is taken for one of one
+        if std.bytes.load_u64_le(l.pixels, at) != two { return .None }
+====
+>>>>
+
+<<<< scootui/draw/soft.blood  # the last pixel of an odd row is not looked at
+    if at < end && std.bytes.load_u32_le(l.pixels, at) != first { .None } else { .Some(first) }
+====
+    .Some(first)
+>>>>
+
+<<<< scootnotify/origin.blood  # what the kernel says of a process is cut short
+        let line: [u8; 1024] = [0; 1024]
+====
+        let line: [u8; 8] = [0; 8]
+>>>>
