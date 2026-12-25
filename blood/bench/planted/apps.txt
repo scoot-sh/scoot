@@ -266,3 +266,8 @@ let first = from / page * page
 )
 >>>>
 
+<<<< scootkit/base.blood  # what a program was started with goes on to what it starts
+close_range(3, 0xffff_ffff, 4)
+====
+close_range(900, 0xffff_ffff, 4)
+>>>>

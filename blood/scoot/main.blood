@@ -3,6 +3,7 @@ namespace scoot
 
 pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     scootkit.base.keep_std()
+    provide { scootkit.sys.Sys } { scootkit.base.keep_own() }
     // A reader that has had enough is no reason to die.
     std.sys.Process.ignore_sigpipe()
     let given: Vec<str> = []

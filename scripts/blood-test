@@ -19,6 +19,13 @@ if [ "${1-}" = --half ]; then
     half=${2-}
     case $half in 1 | 2) shift 2 ;; *) echo "blood-test: --half is 1 or 2" >&2; exit 2 ;; esac
 fi
+# Some tests count what a program has open. What this was started with is not
+# theirs: a runner of GitHub leaves four descriptors open, some terminals too.
+for fd in /dev/fd/*; do
+    fd=${fd##*/}
+    # 255 is this script's own text.
+    case $fd in 0 | 1 | 2 | 255) ;; *[!0-9]*) ;; *) eval "exec $fd>&-" ;; esac
+done
 cd "$(dirname "$0")/../blood"
 stores=${BLOOD_DB:-$PWD/.blood/tests}
 out=$(mktemp -d)
