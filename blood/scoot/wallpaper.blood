@@ -114,7 +114,7 @@ priv fn left(v: toml.Value) -> str fails { scoot.options.Refused } {
 /// By name: that is the order in which problems are told, and tables handed on.
 priv fn sorted(all: [toml.Entry]) -> Vec<toml.Entry> {
     let out: Vec<toml.Entry> = all.to_vec()
-    out.sort_by({ a, b => a.key.cmp(b.key) })
+    out.sort_by_key({ e => e.key.clone() })
     out
 }
 

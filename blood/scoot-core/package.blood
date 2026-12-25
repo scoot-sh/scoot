@@ -2,5 +2,6 @@
 Package {
     name: "scoot_core"
     entry: "scoot_core.main"
+    deps: [Dep { name: "scoot_common", source: .Path { path: "../scoot-common" } }]
     test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }
