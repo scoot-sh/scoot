@@ -38,7 +38,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 |---|---|---|---|---|
 | M34 | No index cache of the launcher, on purpose: a full read costs less than asking whether a cache is right. Only the page is untrue | `scootlaunch/src/index/cache.rs:45` | `scootlaunch/files.blood:1` | to decide |
 
-Packages for Debian, Fedora and Arch and a run on x86-64: `GAPS.md`, P5 and P7.
+A run on a real x86-64 machine, and a CI job for the packages of `DISTRO.md`: `GAPS.md`, P7.
 
 **Pages that are wrong for both**: a click opens the bar's looks popup only with a binding
 (`modules.md`); `scootbar msg set` checks the length of a bare text only; `scootnotify` draws no links in the
