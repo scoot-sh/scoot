@@ -238,6 +238,12 @@ priv fn ends_well(d: [u8]) -> bool {
     false
 }
 
+@inline(always)
+priv fn solid(four: [u8]) -> bool {
+    let all: u64 = 0xff00_0000_ff00_0000
+    std.bytes.load_u64_le(four, 0) & std.bytes.load_u64_le(four, 8) & all == all
+}
+
 /// Lays see-through pixels over `fill`.
 @budget(max_heap_allocs: 0)
 @overflow(wrap)
@@ -245,6 +251,9 @@ priv fn flatten(mut px: [u8], fill: Color) {
     let under: [u32; 3] = [fill.r.to_u32(), fill.g.to_u32(), fill.b.to_u32()]
     let at: u64 = 0
     while at + 4 <= px.len() {
+        // Most pictures are solid: four pixels at a time are passed by.
+        while at + 16 <= px.len() && solid(px[at..at + 16]) { at += 16 }
+        if at + 4 > px.len() { break }
         let a = px[at + 3].to_u32()
         if a != 255 {
             for i in 0..3 { px[at + i] = ((px[at + i].to_u32() * a + under[i] * (255 - a) + 127) / 255).to_u8() }
