@@ -4,6 +4,7 @@
 namespace scootui.draw.layer
 
 /// `alpha` of 255 of four pixels.
+@inline(always)
 @overflow(wrap)
 fn dimmed4(p: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
     let (odd, eight, half, one) = (std.simd.u32x4.splat(ODD), std.simd.u32x4.splat(8), std.simd.u32x4.splat(0x80_0080), std.simd.u32x4.splat(0x1_0001))
@@ -14,6 +15,9 @@ fn dimmed4(p: simd<u32, 4>, alpha: simd<u32, 4>) -> simd<u32, 4> {
     rb >> eight & odd | ag & std.simd.u32x4.splat(0xff00_ff00)
 }
 
+/// Two pixels that hide all below them have these bits.
+priv const SOLID: u64 = 0xff00_0000_ff00_0000
+
 /// Lays `count` pixels of `from`, from the byte `s` on, over those from the byte
 /// `d` on, `alpha` of 255 of them.
 @overflow(wrap)
@@ -23,14 +27,17 @@ pub fn Layer.lay_row(mut l: Layer, d: i64, from: [u8], s: i64, count: i64, alpha
     let i: u64 = 0
     let (share, full, top) = (std.simd.u32x4.splat(alpha), std.simd.u32x4.splat(255), std.simd.u32x4.splat(24))
     while i + 16 <= n {
-        let p = std.simd.u32x4.load(from, s + i)
-        if alpha != 255 { p = dimmed4(p, share) }
-        // Most of a card is solid, and most of what is laid first lies on nothing.
-        if std.simd.u32x4.reduce_min(p) < 0xff00_0000 {
-            let under = std.simd.u32x4.load(l.pixels, d + i)
-            if std.simd.u32x4.reduce_max(under) != 0 { p = p + dimmed4(under, full - (p >> top)) }
+        // Most of a card is solid or nothing, and most of what is laid first lies on
+        // nothing: two words tell that sooner than four pixels.
+        let (a, b) = (std.bytes.load_u64_le(from, s + i), std.bytes.load_u64_le(from, s + i + 8))
+        if a | b != 0 {
+            let p = std.simd.u32x4.load(from, s + i)
+            if alpha != 255 { p = dimmed4(p, share) }
+            if alpha != 255 || a & b & SOLID != SOLID {
+                if std.bytes.load_u64_le(l.pixels, d + i) | std.bytes.load_u64_le(l.pixels, d + i + 8) != 0 { p = p + dimmed4(std.simd.u32x4.load(l.pixels, d + i), full - (p >> top)) }
+            }
+            p.store(mut l.pixels, d + i)
         }
-        p.store(mut l.pixels, d + i)
         i += 16
     }
     while i < n {
@@ -130,6 +137,22 @@ test "only what is solid hides what is under it" {
         m.pixels = l.pixels.clone()
         l.lay_row(0, from.pixels, 0, 4, 255)
         for k: i64 in 0..4 { m.over(k * 4, std.bytes.load_u32_le(from.pixels, (k * 4).to_u64()), 255) }
+        assert l.pixels == m.pixels
+    }
+}
+
+test "what the first two of four pixels are says nothing of the others" {
+    let kinds: [u32; 4] = [0, 0xff20_4060, 0x8010_2030, 0x0100_0100]
+    for code: u64 in 0..65536 {
+        let (l, m, from) = (blank(4, 1), blank(4, 1), blank(4, 1))
+        for k in 0..4u64 {
+            let (over, under) = (kinds[code >> 2 * k & 3], kinds[code >> 8 + 2 * k & 3])
+            from.pixels.put_u32_le(k * 4, over)
+            for each in 0..2 { if each == 0 { l.pixels.put_u32_le(k * 4, under) } else { m.pixels.put_u32_le(k * 4, under) } }
+        }
+        let alpha = [255u32, 90][code % 7 / 6]
+        l.lay_row(0, from.pixels, 0, 4, alpha)
+        for k in 0..4u64 { m.over((k * 4).to_i64(), std.bytes.load_u32_le(from.pixels, k * 4), alpha) }
         assert l.pixels == m.pixels
     }
 }
