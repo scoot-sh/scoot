@@ -7,15 +7,14 @@ struct Buffer {
     id: u32
     /// The memory's file, until the compositor alone has it.
     file: i32
-    /// Mapped only once a part of a row changes: whole rows go to the file at
-    /// once, which spares a fault and a wipe for each page of a new buffer.
+    /// Mapped from the first picture on: a call for each part of a picture costs
+    /// more than the copy. One that is drawn once is not, where whole rows change:
+    /// that spares a fault and a wipe for each of its pages.
     shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
     /// The compositor may still read it.
     busy: bool = false
     /// Of another size or shown only once: ended when it is given back.
     spent: bool = false
-    /// How many pictures were begun in it, counted to one more than `FEW`.
-    drawn: u32 = 0
     /// Where it is behind what the surface shows.
     owes: scootui.draw.geom.Rect
 }
@@ -60,9 +59,6 @@ struct Surface {
 /// Buffers a surface is drawn in by turns. A third one only when a slow
 /// compositor holds both.
 const BUFFERS: u64 = 2
-/// After so many pictures a buffer is mapped: its pages are there by then, and a
-/// copy costs less than a call.
-const FEW: u32 = 2
 /// Longer than any screen, short of overflow.
 const LONGEST: u32 = 32767
 
@@ -343,7 +339,6 @@ pub fn Shell.open(mut sh: Shell, id: u32, changed: scootui.draw.geom.Rect, once:
     let dirty = changed.meet(scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h })
     for k in 0..sh.surfaces[n].buffers.len() { sh.surfaces[n].buffers[k].owes = sh.surfaces[n].buffers[k].owes.union(dirty) }
     sh.surfaces[n].drawing = .Some(i)
-    if sh.surfaces[n].buffers[i].drawn <= FEW { sh.surfaces[n].buffers[i].drawn += 1 }
     sh.surfaces[n].changes = dirty
     .Some(sh.surfaces[n].buffers[i].owes)
 }
@@ -427,7 +422,7 @@ pub fn Shell.put(mut sh: Shell, id: u32, at: scootui.draw.geom.Rect, rows: [u8],
     let length = (at.w * 4).to_u64()
     let to = ((at.y * across + at.x) * 4).to_u64()
     if !b.shared.mapped() {
-        if b.drawn <= FEW && at.w == across && stride == length {
+        if b.spent && at.w == across && stride == length {
             let all = length * at.h.to_u64()
             if (scootkit.sys.pwrite(b.file, rows[skip..skip + all], to) ?? 0) == all { return }
         }

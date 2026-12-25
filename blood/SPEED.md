@@ -69,7 +69,7 @@ The login screen's memory, 9 rounds, before the dead keys were put off:
 
 ## The launcher, 2026-12-25, built as the package is at 470125198
 
-`bench/launch-cost.py`, processor time, 200 programs. A start is from exec to the first picture that is
+`bench/app-cost.py launcher`, processor time, 200 programs. A start is from exec to the first picture that is
 handed to the compositor; until rest is all that is used in the second after it too, the keymap included.
 
 | | Rust | Blood | |
@@ -82,21 +82,46 @@ handed to the compositor; until rest is all that is used in the second after it 
 | The first key | 404 us | 353 us | win, 34 of 48 |
 | A key after it, mean of 23 | 264 us | 216 us | win, 43 of 48 |
 
-Keys were behind because each row was written to the shared picture with a call. With only that changed,
-40 rounds: calls alone 282 us a key against Rust's 269 (less in 17 of 40), mapped from a buffer's third
-picture 236 (35 of 40, what is shipped), from the first 210 (37 of 40), but then the first key is no win.
+Keys were behind because each row was written to the shared picture with a call. The table is of the rule
+"mapped from a buffer's third picture", which left the second to the fifth key behind. The next section has
+what is shipped now.
 
 Two tests of the start disagreed because one made its desktop files just before. Blood does not keep what
 it read of files younger than a moment, so it read all 200 again, and with the keymap in the sum the two were
 not to be told apart (19 of 45). With files 3 s old it wins in a new session too.
 
+## When a surface's memory is mapped, 2026-12-25
+
+`bench/app-cost.py`, processor time in us, 40 to 48 rounds, Rust and Blood in turns. "Third" maps a buffer at
+its third picture, "first" at its first, "kind" at its first unless the surface is drawn once. "Kind" is
+shipped. The launcher and the gallery have nothing that is drawn once, so for them it does what "first" does;
+it was not timed by itself there. In brackets: in how many rounds it was less than Rust.
+
+| | Rust | Third | First | Kind |
+|---|---|---|---|---|
+| Launcher, start | 2,464 | 1,523 (46 of 48) | 1,731 (44) | |
+| Its first key | 362 | 332 (34) | 352 (30, not to be told apart) | |
+| The second to the fifth | 247 | 277 (13, **loss**) | 194 (37) | |
+| Those after | 254 | 209 (43) | 209 (36) | |
+| Its memory at rest | 3,905 KB | 2,745 KB (48) | 3,033 KB (48) | |
+| Lock, first picture | 8,057 | 6,041 (39 of 44) | 6,691 (36) | 6,185 (41) |
+| Its memory at rest | 16,598 KB | 6,084 KB (44) | 6,656 KB (44) | 6,660 KB (44) |
+| Login, first picture | 8,367 | 6,381 (42 of 44) | 6,973 (35) | 6,640 (40) |
+| Gallery, first picture | 8,070 | 4,361 (34 of 40) | 4,886 (34) | |
+| Its first step | 1,156 | 1,024 (24, not to be told apart) | 742 (36) | |
+| Notifications, the first card | 580 | 828 (3 of 40, **loss**) | 791 (5, **loss**) | 849 (3, **loss**) |
+| The second card | 782 | 460 (39) | 487 (37) | 488 (35) |
+| Those after | 632 | 531 (27) | 592 (29) | 532 (29) |
+
+The bar draws into memory of its own: its program is the same, byte for byte, under all three.
+
 ## Still open
 
 | | Rust | Blood |
 |---|---|---|
-| Launcher, the second to the fifth key: a **loss**, less in 11 of 40 (19 of 48 in the later run). The two buffers are still written by calls there, or mapped for the first time. Mapped from the first picture on it is less in 33 of 40, and the first key in 24 of 40, which decides nothing | 259 us | 284 us |
+| Notifications, the first card after a start: a **loss** under every rule above, less in 3 of 40. Start and first card together are not to be told apart (less in 26 of 40); with the second card it is ahead (32 of 40). No one part of it stands out in a profile | 580 us | 849 us |
 
-Not to be told apart now: a notification's card (4 of 9), opening the switcher (5 of 9). The
+Not to be told apart: the launcher's first key (30 of 48), opening the switcher (5 of 9). The
 notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
