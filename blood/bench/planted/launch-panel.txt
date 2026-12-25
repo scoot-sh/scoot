@@ -222,3 +222,82 @@ start = std.bytes.load_u32_be(head, 12).to_u64()
 start = 0
 >>>>
 
+<<<< scootui/icons.blood
+ || which.contains(f) { continue }
+====
+ { continue }
+>>>>
+
+<<<< scootui/icons.blood
+if told.len() == MAX_FOLDERS { break }
+====
+if told.len() > MAX_FOLDERS { break }
+>>>>
+
+<<<< scootui/icons.blood
+if n < 1 || n > 1024 { n = 0 }
+====
+if n < 1 || n > 1024 { return }
+>>>>
+
+<<<< scootui/icons.blood
+if is_name(name) && !t.inherits.any({ n => n == name })
+====
+if is_name(name)
+>>>>
+
+<<<< scootui/icons.blood
+if t.inherits.len() == MAX_THEMES { break }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+if parents.len() == MAX_THEMES { break }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+for i in first..t.shelves.len() { if !which
+====
+for i in 0..t.shelves.len() { if !which
+>>>>
+
+<<<< scootui/draw/theme.blood
+                    parents.reverse()
+
+====
+>>>>
+
+<<<< scootui/icons.blood
+if i.room == 0 || i.tries < 2 { return found }
+====
+if i.tries < 2 { return found }
+>>>>
+
+<<<< scootui/icons.blood
+if i.room == 0 || i.tries < 2 { return found }
+====
+if i.room == 0 { return found }
+>>>>
+
+<<<< scootui/icons.blood
+if name == "hicolor" { i.room = MAX_PLACES; i.tries = MAX_TRIES }
+====
+>>>>
+
+<<<< scootui/icons.blood
+if f.path[..end] != size {
+====
+if size == "" {
+>>>>
+
+<<<< scootui/draw/theme.blood
+if name == "hicolor" { t.room = MAX_PLACES }
+====
+>>>>
+
+<<<< scootui/draw/theme.blood
+        t.room -= last - first
+
+====
+>>>>

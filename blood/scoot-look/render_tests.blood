@@ -65,7 +65,7 @@ pub fn sheet_of(text: str) -> Sheet {
     }
 }
 
-priv fn look_of(text: str) -> Look fails { Bad } {
+fn look_of(text: str) -> Look fails { Bad } {
     let sources: Map<str, Source> = Map.new()
     sources.insert("plain", Source { t: sheet_of(text), origin: .User })
     resolve(sources, "plain")?
@@ -173,4 +173,33 @@ test "a base is found, a retired one replaced, and a ring of them refused" {
         ""
     } catch { Bad { why, .. } => why }
     assert why.contains("never extended")
+}
+
+test "words on a gradient are held against its worse end, and only when there is one" {
+    // Light on dark: the lighter end is the worse one.
+    for (fill, ground) in [("solid", "#202028"), ("gradient", gradient(rgb("#202028") ?? BLACK)[1].hex())] {
+        let l = look_of(PLAIN.replace("fill = \"gradient\"", "fill = \"${fill}\""))?
+        let found = l.pairs(.User).find({ p => p.name == "dim/surface" })
+        assert found is .Some(p) && p.background == ground && p.ratio == contrast(l.color("dim"), rgb(ground) ?? BLACK)
+    }
+}
+
+test "a look without a color it needs is told which" {
+    let said = try { look_of(PLAIN.replace("foreground = \"#f0f0f0\"\n", ""))?.name } catch { Bad { at, why } => "${at}: ${why}" }
+    assert said == "palette.foreground: required token `palette.foreground` is missing after extends"
+}
+
+/// The bench holds these files against Rust's, for many looks; this mark says
+/// that they are still the same.
+test "a look gives the files it always gave" {
+    let l = look_of(PLAIN.replace("fill = \"gradient\"", "fill = \"gradient\"\nbackdrop = \"frosted\"\nbackdrop-tint = 0.5\nbackdrop-blur = 12\nshadow = \"soft\"\nmotion = \"spring\""))?
+    let all: Vec<u8> = []
+    let i = Inputs { wallpaper: "/w/wall.webp", subject: .Some(.Right), ui_font: "/f.ttf", popup: true, without: ["b", "a", "b"] }
+    for f in l.files(i, "0123")? { all.push_str("${f.name}\n"); all.push_bytes(f.bytes) }
+    all.push_str(l.record("0123", i))
+    all.push_str(l.qt_settings("/a.conf")?)
+    assert l.record("0123", i).contains("\"bar_dropped\":[\"a\",\"b\"]")
+    assert "${all.len()} ${source_hash(all)}" == "8570 98edcd3caf1672e0"
+    assert l.fontconfig().ends_with("</match>\n</fontconfig>\n")
+    for bad in ["", "a\"b", "a\nb", "a".repeat(4097)] { assert (try l.qt_settings(bad)).ok() is .None }
 }

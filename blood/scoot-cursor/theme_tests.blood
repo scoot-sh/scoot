@@ -83,6 +83,14 @@ test "a theme's own names, its parents, and Mocu for the rest" {
         // A broken file, a folder, and no shape at all.
         for shape in [2u32, 11, 99] { assert c.get(shape, 16).height == (if shape == 99 { 24 } else { 16 }) }
         assert c.get(0, 16).pixels.len() == 26 * 24 * 4 && c.kept.len() == 7
+        // A theme that is nowhere has no parents either, one that names none has "default".
+        for (theme, name, there) in [("gone", "cell", false), ("blue", "watch", true), ("green", "cell", false), ("none", "cell", true), ("default", "xterm", false)] {
+            let been: Vec<str> = []
+            assert (walk(dirs, theme, name, mut been) is .Some(_)) == there
+        }
+        std.sys.Fs.make_dir_all("${d}/a/bare")?
+        let been: Vec<str> = []
+        assert walk(dirs, "bare", "cell", mut been) == .Some("${d}/a/default/cursors/cell")
         // What it has is no arrow, so it is none.
         assert !Cursors.new(dirs.clone(), "none", 0).has_theme() && !Cursors.new(dirs.clone(), "", 0).has_theme() && !Cursors.new(dirs, "gone", 0).has_theme()
     }

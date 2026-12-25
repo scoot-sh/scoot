@@ -1,0 +1,65 @@
+/// `probe WAY FILE`. A font: `lean` as the lock screen reads it, `whole` as the bar does.
+/// A picture: `back` as a backdrop, `soft` as the softened one. `entry`: a key file.
+/// It says what came of it; to refuse is as good as to read.
+namespace hostile_probe
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } { provide { scootkit.sys.Sys } { run(std.os.args()) } }
+
+priv fn run(a: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    if a.len() != 2 { say("probe WAY FILE"); return 2 }
+    match a[0] {
+        "lean" => letter(a[1], true)
+        "whole" => letter(a[1], false)
+        "back" => picture(a[1], false)
+        "soft" => picture(a[1], true)
+        "entry" => entry(a[1])
+        _ => 2
+    }
+}
+
+/// Some are made of parts in most fonts.
+const LETTERS: str = "aéÅệg&@8"
+
+priv fn letter(path: str, lean: bool) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let t = try { if lean { scootui.draw.text.Text.lean(path, [400])? } else { scootui.draw.text.Text.open(path, true)? } } catch { scootui.draw.font.Unusable { why } => {
+        say("refused: ${why}")
+        return 0
+    } }
+    let text = std.bytes.of_str(LETTERS)
+    if lean { t.learn(text, 400) }
+    let on = scootui.draw.layer.Layer { pixels: std.Vec.zeroed_u8(400 * 100 * 4), width: 400, height: 100 }
+    let run = scootui.draw.text.Run { em: 20.0, weight: 400 }
+    let wide = t.measure(text, run)
+    let all = scootui.draw.geom.Rect { x: 0, y: 0, w: 400, h: 100 }
+    t.draw(mut on, text, run, 0.0, 10, 60, scootui.draw.layer.solid(scootkit.tile.Color { r: 255, g: 255, b: 255 }), all)
+    let (ink, mark): (u64, u64) = (0, 7)
+    for p in on.pixels {
+        ink += p.to_u64()
+        mark = (mark * 31 + p.to_u64()) % 1_000_000_007
+    }
+    say("wide ${wide}, ink ${ink}, mark ${mark}")
+    0
+}
+
+priv fn picture(path: str, soft: bool) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, scootui.draw.decode.MAX_BACKDROP)?.into_vec() } catch { std.sys.IoError { .. } => { say("no file, or too large"); return 0 } }
+    try {
+        if soft {
+            let all = scootui.draw.decode.softened(bytes, [(1920, 1080), (1080, 1920)])?
+            say("softened ${all.len()}")
+        } else {
+            let p = scootui.draw.decode.backdrop(bytes)?
+            say("backdrop ${p.width}x${p.height}")
+        }
+    } catch { scootui.draw.decode.Refused { why } => say("refused: ${why}") }
+    0
+}
+
+priv fn entry(path: str) -> u8 needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+    let text = try { std.sys.Fs.read_regular_bounded(path, 1 << 20)?.into_vec() } catch { std.sys.IoError { .. } => return 3 }
+    let e = try { scootkit.entry.Entry.parse(text)? } catch { _ => { say("no entry"); return 0 } }
+    say("notes ${e.notes.len()}")
+    0
+}
+
+priv fn say(line: str) needs { std.os.Libc } { std.os.write_raw_all(1, std.bytes.of_str("${line}\n")) catch { _ => () } }

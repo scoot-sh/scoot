@@ -109,6 +109,8 @@ pub struct Surface {
     pub veil: u32 = 0
     pub content: u32 = 0
     pub explicit: u32 = 0
+    /// The place of what holds the pointer to it, in `Client.tethers`.
+    pub tether: u32 = NONE
     /// What to reach when `buffer` is let go of.
     pub release: Option<Point> = .None
     pub xdg: u32 = 0
@@ -188,6 +190,10 @@ pub struct Client {
     pub films: Vec<Film> = []
     /// Some device is owed a selection.
     pub owed: bool = false
+    /// The same of its lists of workspaces and windows.
+    pub untold: bool = false
+    /// The list of windows it hears from next.
+    pub next_watch: u64 = 0
     pub boards: Vec<Board> = []
     pub watches: Vec<Watch> = []
     pub inputs: Vec<TextInput> = []
@@ -204,6 +210,9 @@ pub struct Client {
     /// The last input it was sent, which allows it to open a menu.
     pub recent: [u32; 8] = [0; 8]
     pub pid: i32 = 0
+    /// Started by scoot to lock the session: some of what all share is kept for
+    /// it.
+    pub locker: bool = false
 }
 
 /// How far a window, popup or layer surface has come. Only one that is
@@ -397,12 +406,41 @@ pub fn World.next_shell(mut w: World) -> u64 {
     w.last_shell
 }
 
+/// Who goes when the house is full and somebody new comes: a connection without
+/// a surface, of the program that has the most. `NONE` when no program has more
+/// than an eighth of all, as each may need what it has.
+pub fn World.who_yields(w: World) -> u32 {
+    if w.clients.len() < w.most_clients.to_u64() || w.clients.any({ c => !c.live }) { return NONE }
+    let from: Vec<i32> = []
+    for c in w.clients { from.push(c.pid) }
+    from.sort()
+    let (pid, most, run): (i32, u64, u64) = (0, 0, 0)
+    for i in 0..from.len() {
+        run = if i > 0 && from[i] == from[i - 1] { run + 1 } else { 1 }
+        if run > most { pid = from[i]; most = run }
+    }
+    if most <= w.most_clients.to_u64() / 8 { return NONE }
+    let c = w.clients.len()
+    while c > 0 {
+        c -= 1
+        if w.clients[c].pid == pid && !w.clients[c].surfaces.any({ s => s.live }) { return c.to_u32() }
+    }
+    NONE
+}
+
+/// Places and descriptors that are kept for the locker.
+const LOCK_PLACES: u32 = 4
+pub const LOCK_KEPT: u32 = 64
+
 /// Takes in a client; `NONE` when the house is full.
-pub fn World.join(mut w: World, pid: i32) -> u32 {
+pub fn World.join(mut w: World, pid: i32) -> u32 { w.admit(pid, false) }
+
+/// The same, and whether it is the locker that scoot started.
+pub fn World.admit(mut w: World, pid: i32, locker: bool) -> u32 {
     let c: u64 = 0
     while c < w.clients.len() && w.clients[c].live { c += 1 }
-    if c >= w.most_clients.to_u64() { return NONE }
-    let new = Client { live: true, pid }
+    if c >= (w.most_clients + if locker { LOCK_PLACES } else { 0 }).to_u64() { return NONE }
+    let new = Client { live: true, pid, locker }
     if c == w.clients.len() { w.clients.push(move new) } else { w.clients[c] = new }
     c.to_u32()
 }

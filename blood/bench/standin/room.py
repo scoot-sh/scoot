@@ -1,5 +1,7 @@
 """One compositor on one pretended machine, and what tests want to do with it."""
+import atexit
 import ctypes
+import fcntl
 import glob
 import json
 import os
@@ -7,6 +9,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import zlib
@@ -17,6 +20,41 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SO = os.environ.get("STANDIN_SO", "/tmp/blood-seat-standin.so")
 MSG = os.environ.get("MSG", os.path.expanduser("~/bar-rust-target/release/scoot"))
 lib = ctypes.CDLL(SO)
+# What draws for --renderer gpu.
+DRIVER = os.environ.get("GPU_NODE") or os.environ.get("__EGL_VENDOR_LIBRARY_FILENAMES")
+KEEP = os.environ.get("KEEP")
+rooms = []
+
+
+# Whoever is ended by a signal goes the usual way out, past every `finally`.
+for number in (signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(number) is signal.SIG_DFL:
+        signal.signal(number, lambda n, _: sys.exit(128 + n))
+
+
+@atexit.register
+def clear_all():
+    for r in rooms[:]:
+        r.clear()
+
+
+def sweep():
+    """Removes the folders of those that were killed outright: two hours old, held
+    by no Room's lock, and named by no process, as each in a box names its own."""
+    for old in glob.glob("/tmp/blood-seat-*"):
+        try:
+            if time.time() - os.stat(old).st_mtime < 7200 or subprocess.run(["pgrep", "-f", old], stdout=subprocess.DEVNULL).returncode != 1:
+                continue
+            held = os.open(old, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+        finally:
+            os.close(held)
 
 
 class Failed(Exception):
@@ -52,7 +90,12 @@ def without_x(pixels):
 
 class Room:
     def __init__(self, scoot, args=(), config="", start=True, env=None, **about):
-        self.dir = tempfile.mkdtemp(prefix="blood-seat-", dir="/tmp")
+        rooms or sweep()
+        self.others, self.process, self.machine = [], None, None
+        self.dir = tempfile.mkdtemp(prefix="blood-kept-" if KEEP else "blood-seat-", dir="/tmp")
+        rooms.append(self)
+        self.held = os.open(self.dir, os.O_RDONLY)
+        fcntl.flock(self.held, fcntl.LOCK_EX)
         self.machine = machine.Machine(os.path.join(self.dir, "machine.sock"), **about)
         self.scoot, self.args = scoot, list(args)
         os.makedirs(self.dir + "/run", mode=0o700)
@@ -63,13 +106,11 @@ class Room:
         self.socket = self.dir + "/run/ipc.sock"
         # Blood's programs name libxkbcommon and leave finding it to the system.
         keys = os.environ.get("XKB_LIBS") or os.path.dirname(sorted(glob.glob("/nix/store/*-libxkbcommon-1*/lib/libxkbcommon.so.0"))[-1])
-        for library in ["linux-pam-1*/lib/libpam.so.0"] + ["libglvnd-*/lib/libEGL.so.1"] * bool(os.environ.get("GPU_NODE")):
+        for library in ["linux-pam-1*/lib/libpam.so.0"] + ["libglvnd-*/lib/libEGL.so.1"] * bool(DRIVER):
             keys += "".join(":" + os.path.dirname(at) for at in glob.glob("/nix/store/*-" + library)[:1])
         self.env = {**os.environ, "LD_LIBRARY_PATH": keys, "STANDIN_SO": SO, "XDG_CONFIG_HOME": self.dir + "/config", "HOME": self.dir, "SCOOT_RENDERER": "cpu", "XDG_STATE_HOME": self.dir, **(env or {})}
         # /run is not there in the sandbox, and with it NixOS' usual PATH.
         self.env["PATH"] = ":".join(dict.fromkeys(os.path.dirname(os.path.realpath(shutil.which(x))) for x in ("foot", "bash", "cat", "env", "setsid", "sleep", "ln", "sed")))
-        self.others = []
-        self.process = None
         if start:
             self.start()
 
@@ -87,7 +128,10 @@ class Room:
                 raise Failed("it ended at once: " + self.log() + "\n".join(self.machine.log))
 
     def pid(self):
-        """The program's own number, inside setsid and bwrap."""
+        """The program's own number, inside setsid and bwrap. A Nix package's
+        bin/scoot is a wrapper that turns into .scoot-wrapped beside it."""
+        at, name = os.path.split(os.path.realpath(self.scoot))
+        its = (f"{at}/{name}", f"{at}/.{name}-wrapped")
         def children(p):
             try:
                 return [int(x) for x in open(f"/proc/{p}/task/{p}/children").read().split()]
@@ -97,7 +141,7 @@ class Room:
         while todo:
             p = todo.pop()
             try:
-                if os.readlink(f"/proc/{p}/exe") == os.path.realpath(self.scoot):
+                if os.readlink(f"/proc/{p}/exe") in its:
                     return p
             except OSError:
                 pass
@@ -242,18 +286,25 @@ class Room:
         p = self.pid()
         if p:
             os.kill(p, signal.SIGTERM)
+        elif not self.dead():
+            raise Failed("it runs, but no process of it was found to end")
         try:
             return self.process.wait(5)
         except subprocess.TimeoutExpired:
             raise Failed("it does not end")
 
     def clear(self):
+        if self not in rooms:
+            return
+        rooms.remove(self)
         for p in [*self.others, self.process]:
             if p is None or p.poll() is not None:
                 continue
             self.kill(p)
-        self.machine.close()
-        if os.environ.get("KEEP"):
+        if self.machine:
+            self.machine.close()
+        os.close(self.held)
+        if KEEP:
             print("   kept", self.dir)
         else:
             shutil.rmtree(self.dir, ignore_errors=True)

@@ -270,3 +270,17 @@ test "a submenu asked for leaves the whole menu owed" {
     d.later(60)
     assert d.b.taken("GetLayout").body.view_of().starts_with([0, 0, 0, 0])
 }
+
+test "a menu that fails closes and says so, and only its own item's" {
+    let d = keeper()
+    d.item(":1.5", "/a", Says { title: "a", menu: .Some("/m"), pictures: [(4, 1)] })
+    assert d.act_on("menu", 0) == ""
+    let (before, num) = (d.t.rev, d.t.items[0].num)
+    d.t.menu_failed(num + 1)
+    assert d.t.menu.open && d.t.rev == before
+    d.t.menu_failed(num)
+    assert !d.t.menu.open && d.t.rev > before
+    // One whose owner is not known yet has none to open.
+    d.t.items[0].owner = []
+    assert !d.t.open_menu(mut d.b.c, 0)
+}

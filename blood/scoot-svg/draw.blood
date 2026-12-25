@@ -34,11 +34,9 @@ struct Draw {
     own: Vec<Attr> = []
     dashes: Vec<f64> = []
     dash: Vec<Knot> = []
-    work: u64 = 0
+    cost: Budget
 }
 
-/// About as many steps as a second has room for. Icons need a thousandth of it.
-const MOST_WORK: u64 = 150_000_000
 /// How deep the drawing may go, with what is referred to.
 const MOST_DEPTH: u64 = 100
 const MOST_LAYERS: u64 = 24
@@ -48,13 +46,24 @@ pub const MOST_SIDE: u64 = 2048
 /// Draws the file in the middle of a square, as large as fits. Gives premultiplied
 /// pixels, each as blue, green, red and alpha.
 pub fn draw(file: [u8], side: u64) -> Vec<u8> fails { Bad } {
+    let cost = Cost {}
+    draw_counted(file, side, mut cost)?
+}
+
+/// The same, and what it took.
+pub fn draw_counted(file: [u8], side: u64, mut spent: Cost) -> Vec<u8> fails { Bad } {
     if side == 0 || side > MOST_SIDE { fail Bad { why: "no size to draw in" } }
-    let doc = Doc.read(file.to_vec())?
-    let sheet = Sheet.read(doc)
+    let w = Draw.make(side, side, Budget.of(side))?
+    let made = try w.file(file, side)
+    spent = w.cost.cost()
+    made?
+}
+
+fn Draw.file(mut w: Draw, file: [u8], side: u64) -> Vec<u8> fails { Bad } {
+    let doc = Doc.read(file.to_vec(), mut w.cost)?
+    let sheet = Sheet.read(doc, mut w.cost)?
     let f = File { doc, sheet }
-    let w = Draw { edges: Edges.make(side, side) }
-    w.layers.push(Canvas.make(side, side))
-    let s = f.sheet.style(f.doc, 0, Style {}, mut w.own, mut w.work)
+    let s = f.sheet.style(f.doc, 0, Style {}, mut w.own, mut w.cost)?
     let (view, size) = w.sizes(f, s)?
     let whole = side.to_f64()
     let scale = whole / std.f64.max(size.x, size.y)
@@ -70,8 +79,16 @@ pub fn draw(file: [u8], side: u64) -> Vec<u8> fails { Bad } {
     out
 }
 
+/// One that draws on an empty picture.
+fn Draw.make(w: u64, h: u64, given: Budget) -> Draw fails { Bad } {
+    let cost = given
+    cost.toil(w * h * 4 + h * 16)?
+    cost.hold(w * h * 4 + Edges.size(w, h))?
+    Draw { edges: Edges.make(w, h), layers: [Canvas.make(w, h)], cost }
+}
+
 /// The part of the plane the file shows, and how large it wants to be.
-priv fn Draw.sizes(mut w: Draw, f: File, s: Style) -> (Area, Dot) fails { Bad } {
+fn Draw.sizes(mut w: Draw, f: File, s: Style) -> (Area, Dot) fails { Bad } {
     let view: Option<Area> = match f.doc.get(0, .ViewBox) { .Some(t) => area(f.doc.of(t)), .None => .None }
     let across = f.doc.size(0, .Width, s.font)
     let down = f.doc.size(0, .Height, s.font)
@@ -93,33 +110,37 @@ fn Doc.size(d: Doc, n: u64, key: Key, font: f64) -> Option<Size> {
     match d.get(n, key) { .Some(t) => size(trim(d.of(t)), font), .None => .None }
 }
 
-fn Draw.toil(mut w: Draw, much: u64) fails { Bad } {
-    w.work += much
-    if w.work > MOST_WORK { fail Bad { why: "too much work" } }
-}
+fn Draw.toil(mut w: Draw, much: u64) fails { Bad } { w.cost.toil(much)? }
 
 fn Draw.push(mut w: Draw) fails { Bad } {
     if w.layers.len() >= MOST_LAYERS { fail Bad { why: "too many layers" } }
-    w.toil(w.edges.w * w.edges.h / 2)?
-    if (try w.spare.pop()).ok() is .Some(c) { w.layers.push(c) } else { w.layers.push(Canvas.make(w.edges.w, w.edges.h)) }
+    let area = w.edges.w * w.edges.h
+    w.toil(1000 + area / 4)?
+    if (try w.spare.pop()).ok() is .Some(c) { w.layers.push(c) } else {
+        w.cost.hold(area * 4)?
+        w.layers.push(Canvas.make(w.edges.w, w.edges.h))
+    }
 }
 
 fn Draw.pop(mut w: Draw) -> Canvas { w.layers.pop() ?? Canvas { w: 0, h: 0 } }
 
-fn Draw.drop(mut w: Draw, move c: Canvas) {
+/// Done with a layer. What it took to lay it on another or cut it, and to clear it, is
+/// spent by how much of it there was.
+fn Draw.drop(mut w: Draw, move c: Canvas) fails { Bad } {
+    w.toil((c.right - c.left) * (c.bottom - c.top) * 3)?
     c.clear()
     w.spare.push(c)
 }
 
 /// What an element gets from those around it, for one that is drawn elsewhere.
-fn Draw.style_at(mut w: Draw, f: File, n: u64) -> Style {
-    let s = f.sheet.style(f.doc, 0, Style {}, mut w.own, mut w.work)
+fn Draw.style_at(mut w: Draw, f: File, n: u64) -> Style fails { Bad } {
+    let s = f.sheet.style(f.doc, 0, Style {}, mut w.own, mut w.cost)?
     let i: u64 = 1
     let at: u64 = 0
     while at != n && i < f.doc.nodes.len() {
-        w.work += 1
+        w.toil(3)?
         if n >= f.doc.nodes[i].end { i = f.doc.nodes[i].end; continue }
-        s = f.sheet.style(f.doc, i, s, mut w.own, mut w.work)
+        s = f.sheet.style(f.doc, i, s, mut w.own, mut w.cost)?
         at = i
         i += 1
     }
@@ -143,8 +164,8 @@ fn Tag.drawn(t: Tag) -> bool { t.shape() || t == .G || t == .Use || t == .Link |
 fn Draw.node(mut w: Draw, f: File, n: u64, above: Style, m: Matrix, depth: u64) fails { Bad } {
     if !f.doc.nodes[n].tag.drawn() { return }
     if depth > MOST_DEPTH { fail Bad { why: "too deep" } }
-    w.toil(50)?
-    let s = f.sheet.style(f.doc, n, above, mut w.own, mut w.work)
+    w.toil(300)?
+    let s = f.sheet.style(f.doc, n, above, mut w.own, mut w.cost)?
     if !s.shown { return }
     let to = m
     if f.doc.get(n, .Transform) is .Some(t) && matrix(f.doc.of(t)) is .Some(own) { to = m.on(own) }
@@ -157,14 +178,14 @@ fn Draw.styled(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
     if w.mode == .Measure { w.inside(f, n, s, m, depth)?; return }
     let paints = w.mode == .Paint
     if s.alpha <= 0.0 && paints { return }
-    let clip = f.doc.find(s.clip, .Clip)
-    let mask: Option<u64> = if paints { f.doc.find(s.mask, .Mask) } else { .None }
+    let clip = f.doc.find(s.clip, .Clip, mut w.cost)?
+    let mask: Option<u64> = if paints { f.doc.find(s.mask, .Mask, mut w.cost)? } else { .None }
     let filters = paints && !s.filter.empty()
     let both = !(s.fill is .None) && !(s.stroke is .None)
-    let alone = (f.doc.nodes[n].tag.shape() && !both || f.doc.nodes[n].tag == .Image)
+    let alone = f.doc.nodes[n].tag.shape() && !both && !s.marked() || f.doc.nodes[n].tag == .Image
     if clip is .None && mask is .None && !filters && (s.alpha >= 1.0 || alone || !paints) { w.inside(f, n, s, m, depth)?; return }
     // A filter that is not there, as if it let nothing through.
-    let filter: Option<u64> = if filters { f.doc.find(s.filter, .Filter) } else { .None }
+    let filter: Option<u64> = if filters { f.doc.find(s.filter, .Filter, mut w.cost)? } else { .None }
     if filters && filter is .None { return }
     let whole = Style { alpha: 1.0, ..s }
     w.push()?
@@ -180,7 +201,7 @@ fn Draw.styled(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
         let at = w.layers.len() - 1
         w.layers[at].lay(c, if paints { byte(s.alpha) } else { 255 })
     }
-    w.drop(c)
+    w.drop(c)?
 }
 
 /// The place an element takes up, in its own units.
@@ -208,7 +229,7 @@ priv fn Draw.clip(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix, de
         let .Some(b) = box else { return false }
         to = to.on(Matrix { a: b.w, d: b.h, e: b.x, f: b.y })
     }
-    let s = w.style_at(f, n)
+    let s = w.style_at(f, n)?
     w.busy.push(n)
     let mode = w.mode
     w.mode = .Clip
@@ -218,12 +239,12 @@ priv fn Draw.clip(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix, de
         if f.doc.nodes[i].tag.shape() || f.doc.nodes[i].tag == .Use { w.node(f, i, s, to, depth + 1)? }
         i = f.doc.nodes[i].end
     }
-    if f.doc.find(s.clip, .Clip) is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
+    if f.doc.find(s.clip, .Clip, mut w.cost)? is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
     w.mode = mode
     let by = w.pop()
     let at = w.layers.len() - 1
     w.layers[at].cut(by, false)
-    w.drop(by)
+    w.drop(by)?
     w.busy.truncate(w.busy.len() - 1)
     true
 }
@@ -236,16 +257,16 @@ priv fn Draw.mask(mut w: Draw, f: File, n: u64, box: Option<Area>, m: Matrix, de
         let .Some(b) = box else { return false }
         to = to.on(Matrix { a: b.w, d: b.h, e: b.x, f: b.y })
     }
-    let s = w.style_at(f, n)
+    let s = w.style_at(f, n)?
     w.busy.push(n)
     w.push()?
     w.children(f, n, s, to, depth)?
     let at = w.layers.len() - 1
     w.layers[at].crop(space.x, space.y, space.x + space.w, space.y + space.h)
-    if f.doc.find(s.mask, .Mask) is .Some(x) { let _ = w.mask(f, x, box, m, depth + 1)? }
+    if f.doc.find(s.mask, .Mask, mut w.cost)? is .Some(x) { let _ = w.mask(f, x, box, m, depth + 1)? }
     let by = w.pop()
     w.layers[at - 1].cut(by, !f.doc.of(f.doc.get(n, .MaskType) ?? Span {}).eq(b"alpha"))
-    w.drop(by)
+    w.drop(by)?
     w.busy.truncate(w.busy.len() - 1)
     true
 }
@@ -291,13 +312,13 @@ fn Draw.inside(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fa
             if i < f.doc.nodes[n].end { w.node(f, i, s, m, depth + 1)? }
         }
         .Use => w.used(f, n, s, m, depth)?
-        .Image => w.picture(f, n, s, m)?
-        _ => w.shape(f, n, s, m)?
+        .Image => w.picture(f, n, s, m, depth)?
+        _ => w.shape(f, n, s, m, depth)?
     }
 }
 
 priv fn Draw.used(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fails { Bad } {
-    let .Some(t) = f.linked(n, .Drawn) else { return }
+    let .Some(t) = f.linked(n, .Drawn, mut w.cost)? else { return }
     // A drawing cannot be a part of itself.
     if w.busy.contains(t) || t <= n && f.doc.nodes[t].end > n { return }
     let x = (f.doc.size(n, .X, s.font) ?? Size {}).of(w.wide)
@@ -305,7 +326,7 @@ priv fn Draw.used(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64)
     let to = m.on(moved(x, y))
     w.busy.push(t)
     if f.doc.nodes[t].tag == .Symbol || f.doc.nodes[t].tag == .Svg {
-        let own = f.sheet.style(f.doc, t, s, mut w.own, mut w.work)
+        let own = f.sheet.style(f.doc, t, s, mut w.own, mut w.cost)?
         if own.shown { w.port(f, t, n, own, to, depth)? }
     } else { w.node(f, t, s, to, depth + 1)? }
     w.busy.truncate(w.busy.len() - 1)
@@ -334,61 +355,77 @@ priv fn Draw.port(mut w: Draw, f: File, n: u64, sized: u64, s: Style, m: Matrix,
         c.crop(r.x, r.y, r.x + r.w, r.y + r.h)
         let at = w.layers.len() - 1
         w.layers[at].lay(c, 255)
-        w.drop(c)
+        w.drop(c)?
     }
     w.wide = old_wide
     w.high = old_high
 }
 
-priv fn Draw.shape(mut w: Draw, f: File, n: u64, s: Style, m: Matrix) fails { Bad } {
+priv fn Draw.shape(mut w: Draw, f: File, n: u64, s: Style, m: Matrix, depth: u64) fails { Bad } {
     if !s.seen { return }
     let scale = m.scale() * w.zoom
     let across = diagonal(w.wide, w.high)
     let width = s.width.of(across)
     let strokes = w.mode == .Paint && !(s.stroke is .None) && width > 0.0
-    w.pen.clear()
-    w.pen.grain = std.f64.max(0.08 / scale, 0.000000001)
-    w.pen.half = if strokes { width / 2.0 } else { 0.0 }
-    w.outline(f, n, s)
-    w.toil(w.pen.knots.len() * 4)?
-    if w.pen.knots.len() >= MOST_KNOTS { fail Bad { why: "too many lines" } }
+    let marked = w.mode == .Paint && s.marked()
+    // The directions at the corners are as right as those of a stroke.
+    let half = if strokes { width / 2.0 } else if marked { 0.000001 } else { 0.0 }
+    w.trace(f, n, s, scale, half, marked)?
     if w.pen.parts.len() == 0 { return }
     w.edges.hard = s.hard
-    if w.mode == .Measure { w.measure(m); return }
+    if w.mode == .Measure { w.measure(m)?; return }
     let at = w.layers.len() - 1
     if w.mode == .Clip {
-        w.enclose(m)
-        w.edges.fill(s.clip_odd, Ink { plain: 0xffffffff }, mut w.layers[at], mut w.work)
-        w.toil(0)?
+        w.enclose(m)?
+        w.edges.fill(s.clip_odd, Ink { plain: 0xffffffff }, mut w.layers[at], mut w.cost)?
         return
     }
     let b = around(w.pen.knots)
-    for turn in 0..2 {
-        if (turn == 0) == s.stroke_first {
-            if !strokes { continue }
-            let .Some(ink) = w.ink(f, s.stroke, s, s.stroke_alpha * s.alpha, m, b) else { continue }
-            w.stroke(f, s, m, across)?
-            w.edges.fill(false, ink, mut w.layers[at], mut w.work)
-        } else {
-            let .Some(ink) = w.ink(f, s.fill, s, s.fill_alpha * s.alpha, m, b) else { continue }
-            w.enclose(m)
-            w.edges.fill(s.odd, ink, mut w.layers[at], mut w.work)
+    for step in s.order {
+        match step {
+            .Stroke => if strokes {
+                let .Some(ink) = w.ink(f, s.stroke, s, s.stroke_alpha * s.alpha, m, b)? else { continue }
+                w.stroke(f, s, m, across)?
+                w.edges.fill(false, ink, mut w.layers[at], mut w.cost)?
+                w.cost.free(ink.size())
+            }
+            .Fill => {
+                let .Some(ink) = w.ink(f, s.fill, s, s.fill_alpha * s.alpha, m, b)? else { continue }
+                w.enclose(m)?
+                w.edges.fill(s.odd, ink, mut w.layers[at], mut w.cost)?
+                w.cost.free(ink.size())
+            }
+            .Markers => if marked {
+                w.markers(f, s, m, width, depth)?
+                // They took the pen, and the edges may be hard in them.
+                if s.order[2] != .Markers { w.trace(f, n, s, scale, half, marked)?; w.edges.hard = s.hard }
+            }
         }
-        w.toil(0)?
     }
 }
 
+/// Has the pen draw an element, fine enough for a stroke that is twice `half` wide.
+priv fn Draw.trace(mut w: Draw, f: File, n: u64, s: Style, scale: f64, half: f64, tells: bool) fails { Bad } {
+    w.pen.clear(mut w.cost)
+    w.pen.grain = std.f64.max(0.08 / scale, 0.000000001)
+    w.pen.half = half
+    w.pen.tells = tells
+    w.outline(f, n, s)?
+    if f.doc.nodes[n].tag != .Path { w.pen.tell_all(mut w.cost)? }
+    w.pen.tells = false
+}
+
 /// Gives the pen the shape of an element.
-priv fn Draw.outline(mut w: Draw, f: File, n: u64, s: Style) {
+priv fn Draw.outline(mut w: Draw, f: File, n: u64, s: Style) fails { Bad } {
     let d = f.doc
     match d.nodes[n].tag {
-        .Path => if d.get(n, .D) is .Some(t) { w.pen.path(d.of(t)) }
-        .Polyline => if d.get(n, .Points) is .Some(t) { w.pen.points(d.of(t), false) }
-        .Polygon => if d.get(n, .Points) is .Some(t) { w.pen.points(d.of(t), true) }
+        .Path => if d.get(n, .D) is .Some(t) { w.pen.path(d.of(t), mut w.cost)? }
+        .Polyline => if d.get(n, .Points) is .Some(t) { w.pen.points(d.of(t), false, mut w.cost)? }
+        .Polygon => if d.get(n, .Points) is .Some(t) { w.pen.points(d.of(t), true, mut w.cost)? }
         .Line => {
             let (x, y): (f64, f64) = (w.x(d, n, .X1, s), w.y(d, n, .Y1, s))
             w.pen.move_to(Dot { x, y })
-            w.pen.line_to(Dot { x: w.x(d, n, .X2, s), y: w.y(d, n, .Y2, s) })
+            w.pen.line_to(Dot { x: w.x(d, n, .X2, s), y: w.y(d, n, .Y2, s) }, mut w.cost)?
             w.pen.lift()
         }
         .Rect => {
@@ -398,15 +435,15 @@ priv fn Draw.outline(mut w: Draw, f: File, n: u64, s: Style) {
             let ry = d.size(n, .Ry, s.font)
             let a = (rx ?? ry ?? Size {}).of(if rx is .None { w.high } else { w.wide })
             let b = (ry ?? rx ?? Size {}).of(if ry is .None { w.wide } else { w.high })
-            w.pen.rect(w.x(d, n, .X, s), w.y(d, n, .Y, s), wide, high, std.f64.min(a, wide / 2.0), std.f64.min(b, high / 2.0))
+            w.pen.rect(w.x(d, n, .X, s), w.y(d, n, .Y, s), wide, high, std.f64.min(a, wide / 2.0), std.f64.min(b, high / 2.0), mut w.cost)?
         }
         .Circle => {
             let r = (d.size(n, .R, s.font) ?? Size {}).of(diagonal(w.wide, w.high))
-            if r > 0.0 { w.pen.ellipse(w.x(d, n, .Cx, s), w.y(d, n, .Cy, s), r, r) }
+            if r > 0.0 { w.pen.ellipse(w.x(d, n, .Cx, s), w.y(d, n, .Cy, s), r, r, mut w.cost)? }
         }
         .Ellipse => {
             let (rx, ry): (f64, f64) = (w.x(d, n, .Rx, s), w.y(d, n, .Ry, s))
-            if rx > 0.0 && ry > 0.0 { w.pen.ellipse(w.x(d, n, .Cx, s), w.y(d, n, .Cy, s), rx, ry) }
+            if rx > 0.0 && ry > 0.0 { w.pen.ellipse(w.x(d, n, .Cx, s), w.y(d, n, .Cy, s), rx, ry, mut w.cost)? }
         }
         _ => {}
     }
@@ -428,7 +465,8 @@ fn around(knots: Vec<Knot>) -> Area {
     Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
-fn Draw.measure(mut w: Draw, m: Matrix) {
+fn Draw.measure(mut w: Draw, m: Matrix) fails { Bad } {
+    w.toil(w.pen.knots.len() * 6)?
     for k in w.pen.knots {
         let p = m.dot(Dot { x: k.x, y: k.y })
         if !w.measured { w.low = p; w.high_end = p; w.measured = true }
@@ -438,16 +476,17 @@ fn Draw.measure(mut w: Draw, m: Matrix) {
 }
 
 /// The edges of the filled shape.
-fn Draw.enclose(mut w: Draw, m: Matrix) {
+fn Draw.enclose(mut w: Draw, m: Matrix) fails { Bad } {
+    w.toil(w.pen.parts.len() * 8 + w.pen.knots.len() * 4)?
     for p in w.pen.parts {
         let first = m.dot(Dot { x: w.pen.knots[p.at].x, y: w.pen.knots[p.at].y })
         let last = first
         for i in p.at + 1..p.end {
             let q = m.dot(Dot { x: w.pen.knots[i].x, y: w.pen.knots[i].y })
-            w.edges.add(last, q)
+            w.edges.add(last, q, mut w.cost)?
             last = q
         }
-        w.edges.add(last, first)
+        w.edges.add(last, first, mut w.cost)?
     }
 }
 
@@ -456,6 +495,7 @@ priv fn Draw.stroke(mut w: Draw, f: File, s: Style, m: Matrix, across: f64) fail
     w.dashes.clear()
     if !s.dashes.empty() {
         let t = f.doc.of(s.dashes)
+        w.toil(t.len() * 6)?
         let r = Reader {}
         while !r.done(t) && w.dashes.len() < 1000 {
             let .Some(d) = r.size(t, s.font) else { w.dashes.clear(); break }
@@ -467,9 +507,7 @@ priv fn Draw.stroke(mut w: Draw, f: File, s: Style, m: Matrix, across: f64) fail
     }
     for p in w.pen.parts {
         if w.dashes.len() > 0 {
-            w.toil(200)?
-            nib.dashed(m, w.pen.knots[p.at..p.end], p.closed, w.dashes, s.dash_from.of(across), mut w.dash, mut w.edges)
-        } else { nib.part(m, w.pen.knots[p.at..p.end], p.closed, mut w.edges) }
+            nib.dashed(m, w.pen.knots[p.at..p.end], p.closed, w.dashes, s.dash_from.of(across), mut w.dash, mut w.edges, mut w.cost)?
+        } else { nib.part(m, w.pen.knots[p.at..p.end], p.closed, mut w.edges, mut w.cost)? }
     }
-    w.toil(w.edges.many() * 2)?
 }

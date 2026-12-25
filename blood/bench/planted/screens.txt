@@ -1,6 +1,4 @@
-# Buffers, frames and the GPU. The tests of the GPU run only under no-card.sh.
-program: scoot
-by: [ -e /dev/dri/renderD128 ] || exit 75; cd scoot && bash ../bench/no-card.sh blood test . --timeout 60
+# Buffers, frames and the GPU. What only a test with OpenGL sees is in gl.txt.
 
 <<<< scoot/plan.blood
 p.fresh = false
@@ -93,33 +91,9 @@ n.answer(XDG_SURFACE, 4, 0)
 >>>>
 
 <<<< scoot/glass.blood
-    if !scoot.sys.still_has(piece.fd, (first + n - 1).to_u64()) { g.skins[k].short = true }
-
-====
->>>>
-
-<<<< scoot/glass.blood
 g.skins[k].news = g.skins[k].version != piece.version
 ====
 g.skins[k].news = false
->>>>
-
-<<<< scoot-gl/glass.blood
-* (b.x * b.y)) >> 16
-====
-* (b.x * b.y) + 32768) >> 16
->>>>
-
-<<<< scoot-gl/glass.blood
-else if (t == 5) p = p.yx;
-====
-else if (t == 5) p = q.yx;
->>>>
-
-<<<< scoot-gl/glass.blood
-if look.alpha { g.calls.enable } else { g.calls.disable }
-====
-g.calls.enable
 >>>>
 
 <<<< scoot/monitor.blood
@@ -221,4 +195,3 @@ for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((y * p.width + r.x0
 ====
 for y in r.y0..r.y1 { p.under.push_bytes(p.frame.view_range(((r.y0 * p.width + r.x0) * 4).to_u64(), ((r.y0 * p.width + r.x1) * 4).to_u64())) }
 >>>>
-

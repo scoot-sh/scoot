@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""wire.py SCOOT: Wayland clients made by hand to cost the compositor much, each against
+one of its own. `others` are clients that ask for nothing but an answer."""
+import os, select, socket, sys, time
+from storms import apart, batch, cases, pile, pour, reap, refused, run, storm, waits
+
+FAR = 2147483647
+
+
+def flat(c, *color): return c.bind('wp_single_pixel_buffer_manager_v1').create_u32_rgba_buffer(*(color or (0, 0, 0, 0xffffffff)))
+
+
+def fullscreen(w, c):
+    s = c.window('h'); s.top.set_fullscreen(None); c.sync(); w.still(); c.sync()
+    s.xdg.ack_configure(c.value(s.xdg.label, 'configure')); s.attach(c.buffer(1280, 800, 0xff000000), 0, 0); s.commit(); c.sync()
+    return s
+
+
+# Numbers at their ends.
+
+def far_damage_at_1(w):
+    c, o = w.client('h'), w.client('o'); s = c.window('h')
+    x = c.compositor.create_surface(); c.bind('wl_subcompositor').get_subsurface(x, s).set_desync()
+    c.bind('wp_viewporter').get_viewport(x).set_destination(FAR, FAR); x.attach(flat(c, 0xffffffff, 0, 0, 0xffffffff), 0, 0)
+    x.damage(0, 0, FAR, FAR); x.commit(); s.commit(); c.sync(); w.still(); x.damage(0, 0, FAR, FAR); x.commit(); c.sync(); time.sleep(.3)
+    w.notes.append(refused(c)); waits(w, o, .5)
+def far_damage_at_2(w): far_damage_at_1(w)
+def far_damage_at_3(w): far_damage_at_1(w)
+def far_damage_at_4(w): far_damage_at_1(w)
+for scale, f in ((2, far_damage_at_2), (3, far_damage_at_3), (4, far_damage_at_4)): f.config = f'[output]\nscale = {scale}.0\n'
+
+
+def crop_outlives_its_viewport(w):
+    """A turned, held surface whose viewport goes before a smaller buffer comes."""
+    o = w.client('o')
+    for turn in range(8):
+        for size in (None, (50, 70)):
+            h = w.client('x'); s = h.window('x'); big, small = h.buffer(600, 600, 0x80ff0000), h.buffer(300, 300, 0x8000ff00)
+            a = h.compositor.create_surface(); h.bind('wl_subcompositor').get_subsurface(a, s); v = h.bind('wp_viewporter').get_viewport(a); v.set_source(310, 400, 100, 90)
+            if size: v.set_destination(*size)
+            a.set_buffer_transform(turn); a.attach(big, 0, 0); a.commit(); s.commit(); h.sync(); w.still()
+            h.sock.sendall(batch(h, lambda: (a.attach(small, 0, 0), a.damage(0, 0, 9999, 9999), a.commit(), v.destroy(), s.commit()))); h.sync(); time.sleep(.1)
+            if w.proc.poll() is not None: return
+            w.ask(type='screenshot', cursor=True); h.sock.close(); w.still()
+    waits(w, o, .3)
+
+
+# See-through layers. Rust: 0.3 ms in the median for the plain ones, 93 at worst.
+
+def layers(w, turn, own):
+    c, o = w.client('h'), w.client('o'); s = fullscreen(w, c)
+    b = c.buffer(own[1], own[0], 0x01010101) if turn % 2 else c.buffer(*own, 0x01010101); vp = c.bind('wp_viewporter')
+    def make(x, i): x.set_buffer_transform(turn); vp.get_viewport(x).set_destination(1280, 800); x.attach(b, 0, 0)
+    x = pile(c, s, 60, make)[0]; s.commit(); c.sync(); w.still(); w.notes.append(refused(c))
+    p = storm(c, batch(c, lambda: (x.damage(0, 0, 1280, 800), x.commit())), 6); waits(w, o, 5, worst=150); reap(p)
+def layers_plain(w): layers(w, 0, (1280, 800))
+def layers_stretched(w): layers(w, 0, (1000, 700))
+def layers_turned(w): layers(w, 1, (1280, 800))
+
+
+# Many of a thing.
+
+def subsurfaces_4000(w):
+    """Each request of the storm asks for all of them to be placed again."""
+    c, o = w.client('h'), w.client('o'); s = c.window('h'); b = flat(c)
+    pile(c, s, 4000, lambda x, i: x.attach(b, 0, 0)); s.commit(); c.sync(); w.still(); r = c.compositor.create_region(); c.sync(); w.notes.append(refused(c))
+    p = storm(c, batch(c, lambda: (s.set_input_region(r), s.commit(), c.display.sync())) * 2000, 6); waits(w, o, 5, 300); reap(p)
+
+
+def commits_of_4000(w):
+    c, o = w.client('h'), w.client('o'); s = c.window('h'); b = flat(c)
+    pile(c, s, 4000, lambda x, i: x.attach(b, 0, 0)); s.commit(); c.sync(); w.still(); w.notes.append(refused(c))
+    p = storm(c, batch(c, s.commit) * 8000, 6); waits(w, o, 5, 300); reap(p)
+
+
+def pointer_locks_4000(w):
+    """Rust: 0.6 ms in the median."""
+    c, o = w.client('h'), w.client('o'); s = c.window('h'); ptr = c.bind('wl_seat').get_pointer(); hold = c.bind('zwp_pointer_constraints_v1')
+    def f():
+        for i in range(4000): hold.lock_pointer(c.compositor.create_surface(), ptr, None, 2)
+        hold.lock_pointer(s, ptr, None, 2)
+    pour(c, batch(c, f)); c.sync(); w.notes.append(refused(c))
+    p = storm(c, batch(c, s.commit) * 8000, 6); waits(w, o, 5, 5); reap(p)
+
+
+def region_of_20000(w):
+    c, o = w.client('h'), w.client('o'); s = c.window('h'); r = c.compositor.create_region()
+    pour(c, batch(c, lambda: [r.add(i * 2, i * 2, 1, 1) for i in range(20000)])); c.sync(); w.notes.append(refused(c))
+    if c.gone: waits(w, o, 1); return
+    p = storm(c, batch(c, lambda: s.set_input_region(r)) * 8000, 6); waits(w, o, 5); reap(p)
+
+
+def titles(w):
+    """120 windows change their titles without end; a bar that always reads must stay."""
+    c, o = w.client('h'), w.client('o'); wins = []; c.window('first')
+    def f():
+        for i in range(120):
+            t = c.shell.get_xdg_surface(c.compositor.create_surface()).get_toplevel(); t.set_app_id('a' * 512); wins.append(t)
+    pour(c, batch(c, f)); c.sync(); w.still()
+    bar = w.client('bar'); bar.bind('zwlr_foreign_toplevel_manager_v1'); bar.bind('ext_foreign_toplevel_list_v1'); bar.sync()
+    p = storm(c, batch(c, lambda: [t.set_title('b' * 511 + z) for z in 'xy' for t in wins]), 5); start = time.time(); got = 0
+    while time.time() < start + 4.5:
+        if not select.select([bar.sock], [], [], .2)[0]: continue
+        try: d = bar.sock.recv(1 << 20)
+        except OSError: d = b''
+        if not d: w.faults.append(f'a bar that reads all the time was cut off after {time.time() - start:.2f} s'); break
+        got += len(d)
+    w.notes.append(f'the bar read {got >> 10} KB'); waits(w, o, .3); reap(p)
+
+
+# Files and pools.
+
+def huge_page_pool(w):
+    c, o = w.client('h'), w.client('o'); s = c.window('h')
+    try: fd = os.memfd_create('h', 4); os.ftruncate(fd, 2 << 20)
+    except OSError as e: w.notes.append(f'no huge pages here: {e}'); return waits(w, o, .3)
+    b = c.shm.create_pool(fd, 4 << 20).create_buffer(0, 1000, 1000, 4000, 1); c.sync(); x = c.compositor.create_surface(); c.bind('wl_subcompositor').get_subsurface(x, s).set_desync()
+    x.attach(b, 0, 0); x.damage(0, 0, 1000, 1000); x.commit(); s.commit(); c.sync(); w.still(); w.notes.append(refused(c)); waits(w, o, .3)
+
+
+def pool_shrinks_while_read(w):
+    o = w.client('o'); cut = 0; size = 1280 * 800 * 4
+    for k in range(20):
+        h = w.client('x'); s = h.window('x'); fd = os.memfd_create('h'); os.ftruncate(fd, size); b = h.shm.create_pool(fd, size).create_buffer(0, 1280, 800, 5120, k % 2); h.sync()
+        def cutting():
+            end = time.time() + .3
+            while time.time() < end: os.ftruncate(fd, 0 if k % 3 else 100000); os.ftruncate(fd, size)
+        p = apart(cutting); blob = batch(h, lambda: (s.attach(b, 0, 0), s.damage(0, 0, 1280, 800), s.commit()))
+        try:
+            for i in range(60): h.sock.sendall(blob); time.sleep(.005)
+        except OSError: pass
+        reap(p); h.sync(); cut += h.gone; os.close(fd); h.sock.close()
+        if w.proc.poll() is not None: return
+    w.notes.append(f'cut off {cut} of 20'); waits(w, o, .3)
+
+
+def descriptors_nobody_takes(w):
+    c, o = w.client('h'), w.client('o'); fd = os.open('/dev/null', os.O_RDONLY); n = 0; c.sock.settimeout(1); msg = batch(c, lambda: c.display.sync()); end = time.time() + 5
+    try:
+        while time.time() < end:
+            socket.send_fds(c.sock, [msg], [fd] * 250); n += 250
+            while select.select([c.sock], [], [], 0)[0]:
+                if not c.sock.recv(1 << 16): break
+    except OSError: pass
+    os.close(fd); held = len(os.listdir(f'/proc/{w.proc.pid}/fd')); w.notes.append(f'{n} sent')
+    if held > 600: w.faults.append(f'it holds {held} files')
+    waits(w, o, .5)
+
+
+# Comings and goings.
+
+def selections(w):
+    """The clipboard is set again and again, with as many types as may be named."""
+    c, o = w.client('h'), w.client('o'); name = next(n for n in ('ext_data_control_manager_v1', 'zwlr_data_control_manager_v1') if n in c.globals)
+    v = w.client('v'); v.bind('wl_data_device_manager').get_data_device(v.bind('wl_seat')); v.window('v'); v.sync(); w.still(); v.sync()
+    for types, size in ((1000, 60), (120, 500), (60, 60)):
+        c = w.client('h'); m = c.bind(name); d = m.get_data_device(c.bind('wl_seat')); c.sync()
+        def one(): x = m.create_data_source(); [x.offer('t/%04d' % i + 'x' * (size - 6)) for i in range(types)]; d.set_selection(x)
+        end = time.time() + 2; k = 0
+        while time.time() < end and not c.gone and k < 200: pour(c, batch(c, one)); k += 1
+        c.sync()
+        while v.hear(.05): pass
+        if v.gone: w.faults.append(f'the program with the keyboard was cut off by {types} types'); break
+    waits(w, o, 1)
+
+
+def connections_6000(w):
+    """Held open without a word."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_NOFILE, (resource.getrlimit(resource.RLIMIT_NOFILE)[1],) * 2)
+    o = w.client('o'); held = []
+    for i in range(6000):
+        s = socket.socket(socket.AF_UNIX); s.setblocking(False)
+        try: s.connect(w.dir + '/wayland-1'); held.append(s)
+        except OSError: s.close(); time.sleep(.001)
+    w.notes.append(f'{len(held)} came'); waits(w, o, 1); w.ask(type='version')
+    for s in held: s.close()
+    time.sleep(1); late = w.client('late'); late.window('late'); late.sync()
+    if late.gone: w.faults.append('a program that comes after they left is refused')
+    left = len(os.listdir(f'/proc/{w.proc.pid}/fd'))
+    if left > 100: w.faults.append(f'it still holds {left} files after they left')
+
+
+def programs_come_and_go(w):
+    o = w.client('o')
+    def coming():
+        end = time.time() + 5; n = 0
+        while time.time() < end: x = w.client('f%d' % n); x.window('f'); x.sock.close(); n += 1
+    p = apart(coming); waits(w, o, 5); reap(p); time.sleep(.5); w.still()
+    left = len(w.ask(type='windows')['windows'])
+    if left: w.faults.append(f'{left} windows of theirs are left')
+
+
+if __name__ == '__main__': run(cases(globals()), sys.argv[1])

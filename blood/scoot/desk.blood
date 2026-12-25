@@ -14,7 +14,12 @@ priv struct Told {
 
 pub struct Desk {
     priv server: scootkit.control.Server
+    /// Whose turn it is, since when, and since when this round goes, which so
+    /// many have yet to have their turn in.
     priv turn: u64 = 0
+    priv since: u64 = 0
+    priv began: u64 = 0
+    priv left: u64 = 0
     /// When somebody who reads nothing is to go.
     priv stalled: Option<u64> = .None
     priv waiters: Vec<Waiter> = []
@@ -23,6 +28,8 @@ pub struct Desk {
     priv told: Vec<Told> = []
     /// Someone hears of workspaces, and knows how they were.
     priv counting: bool = false
+    /// Nobody could be let in for want of descriptors: until then not tried.
+    priv tired_until: u64 = 0
     priv scratch: std.bytes.Bytes = std.bytes.Bytes.new()
     priv news: u64 = 0
     /// Who has just subscribed, and to what.
@@ -38,6 +45,12 @@ pub enum Taken { No, Later, Now(ipc.Response) }
 /// As the Rust compositor, whatever a client asks for.
 const LONGEST_WAIT_MS: u64 = 60_000
 const MOST: u64 = 64
+const REST_NS: u64 = 100_000_000
+
+/// Requests are served for this long at most, and one more, before windows have
+/// their turn again; and those of one caller, before the next has his.
+const ROUND: u64 = 8_000_000
+const TURN: u64 = 2_000_000
 
 pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable } {
     let server = scootkit.control.Server.claim("scoot", path)?
@@ -59,7 +72,7 @@ pub fn Desk.watch(mut d: Desk, mut turn: scootkit.turn.Turn<scoot.server.Source>
     d.stalled = d.server.sweep(now)
     turn.on(d.server.listening(), scootkit.turn.IN, .Door)
     for i in 0..d.server.len() {
-        let p = d.server.interest(i)
+        let p = d.server.interest(i, d.waits_for(d.server.id(i)))
         turn.on(p.fd, p.events, .Caller(d.server.id(i)))
     }
 }
@@ -68,7 +81,9 @@ pub fn Desk.watch(mut d: Desk, mut turn: scootkit.turn.Turn<scoot.server.Source>
 pub fn Desk.due(d: Desk, now: u64, last_commit: u64) -> u64 {
     let at = d.stalled ?? std.u64.MAX
     for x in d.waiters { at = std.num.min(at, std.num.min(x.until_ns, std.num.max(last_commit, x.since_ns) + x.quiet_ns)) }
-    if d.server.listening() < 0 { at = std.num.min(at, now + 100_000_000) }
+    if d.server.listening() < 0 { at = std.num.min(at, d.tired_until) }
+    // Who had his turn and has more to ask, or was answered after the last round.
+    for i in 0..d.server.len() { if d.is_ready(i) { return now } }
     at
 }
 
@@ -81,21 +96,33 @@ const FEW: str = "refused: scoot is under file-descriptor pressure (fewer than $
 pub fn Desk.hear(mut d: Desk, from: u64) needs { std.os.Libc, scootkit.sys.Sys } {
     let .Some(i) = d.at(from) else { return }
     d.server.flush(i)
-    d.server.receive(i)
+    // What cannot be served yet stays with the client, which then cannot send without end.
+    if d.waits_for(from) { d.server.miss(i) } else if !d.server.has_line(i) { d.server.receive(i) }
 }
 
-/// The next request, from each client in turn until there are none. One that
-/// waits for an answer is not heard until it has it.
-pub fn Desk.next(mut d: Desk) -> Option<Asked> {
-    while d.turn < d.server.len() {
+/// The next request of this round, from each client in turn; none when all had
+/// their turn or the time is up. The next round goes on with who comes then. One
+/// that waits for an answer is not heard until it has it.
+pub fn Desk.next(mut d: Desk, now: u64) -> Option<Asked> {
+    if d.left == 0 {
+        d.left = d.server.len()
+        d.began = now
+        d.since = now
+    }
+    while d.left > 0 {
+        if d.turn >= d.server.len() { d.turn = 0 }
         let from = d.server.id(d.turn)
         let line: Vec<u8> = []
-        if !d.waits_for(from) && d.server.next_line(d.turn, mut line) { return .Some(Asked { from, line }) }
+        if now - d.since < TURN && !d.waits_for(from) && d.server.next_line(d.turn, mut line) { return .Some(Asked { from, line }) }
         d.turn += 1
+        d.since = now
+        d.left = if now - d.began < ROUND { d.left - 1 } else { 0 }
     }
-    d.turn = 0
     .None
 }
+
+/// Whether client `i` has a request that could be served now.
+priv fn Desk.is_ready(d: Desk, i: u64) -> bool { d.server.has_line(i) && !d.server.behind(i) && !d.waits_for(d.server.id(i)) }
 
 priv fn Desk.waits_for(d: Desk, from: u64) -> bool { d.parked.contains(from) || d.waiters.any { x => x.from == from } }
 
@@ -151,7 +178,10 @@ pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys
 
 /// Answers who waited long enough and closes the finished.
 pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc, scootkit.sys.Sys } {
-    d.server.rested()
+    // At once again it would be the same: nobody here lets go of any that soon.
+    if d.server.listening() < 0 {
+        if d.tired_until == 0 { d.tired_until = now + REST_NS } else if now >= d.tired_until { d.server.rested(); d.tired_until = 0 }
+    }
     let i = d.waiters.len()
     while i > 0 {
         i -= 1
@@ -161,7 +191,7 @@ pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc,
         let _ = d.waiters.try_remove(i)
         d.answer(x.from, if still { .Idle { waited_ms: (now - x.since_ns) / 1_000_000 } } else { .Error { message: "timed out waiting for the screen to settle" } })
     }
-    for k in 0..d.server.len() { if !d.waits_for(d.server.id(k)) { d.server.settle(k) } }
+    for k in 0..d.server.len() { if !d.waits_for(d.server.id(k)) && !d.server.has_line(k) { d.server.settle(k) } }
     d.server.reap()
 }
 

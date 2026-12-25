@@ -1,7 +1,6 @@
 # Packages, the switch and CI
 
-How the programs in Blood are built, named, installed and checked. Measured on 2026-12-24 on vm2
-(aarch64, 12 cores shared with other work), Blood 0.0.22.
+How the programs in Blood are built, named, installed and checked. Packages for other distributions: `DISTRO.md`; sizes: `SPEED.md`.
 
 ## What is there
 
@@ -12,7 +11,7 @@ How the programs in Blood are built, named, installed and checked. Measured on 2
 | The same names in the overlay and the flake's apps | `nix run .#scoot-blood -- --headless -- foot` |
 | The switch, off by default, for NixOS and home-manager | `programs.scoot.blood.enable`, `nix/modules/blood.nix`; test: `nix/blood-tests.nix` |
 | A login in a machine of its own | `nix/blood-vm-test.nix` |
-| The CI job `blood`, its path filter and shell | `.github/workflows/ci.yml`, `nix develop .#blood-ci` |
+| CI ("CI", below) and its shell | `.github/workflows/ci.yml`, `.github/workflows/blood-nightly.yml`, `nix develop .#blood-ci` |
 | The compiler, with only the parts of clang that it calls | `nix/blood.nix` |
 
 A package is built offline: Blood checks its dependencies against `package.lock`, Nix against the
@@ -27,70 +26,55 @@ Run it:
     nix build .#legacyPackages.x86_64-linux.scoot-blood-vm    # the login test, with KVM
     nix build .#legacyPackages.aarch64-linux.scoot-blood-vm-slow    # the same without KVM, about 10 minutes
 
+
 ## The login test
 
 A test machine with the real greetd, cage, PAM, logind and systemd, and a made-up user. It shows the
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed twice from start to end, on earlier
-code linked with the GNU linker. With lld it ran once, on 928f0c9a9, and did all of this, then failed at its last
+crashes in the journal. It takes seven pictures. With lld it ran once, on 928f0c9a9, did all of this, and failed at its last
 check, for crashes: `cage` had aborted in the first seconds, before the machine had a keyboard. The check now counts from the
 restart that follows; it has not run since. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
-It found these, all put right:
-
-| Fault | Failing case |
-|---|---|
-| The bar ended at once on a NixOS without a font package, and the lock drew no text: neither read fontconfig's files | `nix build .#scoot-blood-all.tests.fonts`, the check Rust's bar must pass |
-| What a program of the session complained of went to /dev/null, so that was seen nowhere | a test in `scoot/server_tests.blood` |
-| X programs had no Xwayland, which Rust's package brings | `package.sh`: "scoot does not bring Xwayland" |
-
-Seen, and not a fault of Blood's: when greetd starts before the kernel has a screen, cage ends and
+When greetd starts before the kernel has a screen, cage ends and
 the text login takes over, as it is meant to. On this slow machine the test therefore starts greetd
 once more when the devices are there.
 
-## Proven
 
-- `blood check`, and 1695 of 1695 tests from an empty store.
-- Two builds of all programs give the same bytes.
-- No package holds the compiler or clang.
-- `--version` says the same as Rust's wherever there was a Rust binary to ask (not for the lock).
-- 25 of 25 planted bugs are noticed (22 at first; three tests were made sharper).
-- The trimmed toolchain gave the same bytes as the old one for 10 of 11 programs. `scootlock-check`
-  differed. It is the one with C code; the cause was not proven.
-- The repository's own checks pass: `check-ci-filters.py`, `check-repo-rules`, their tests
-  (which need `python3` on the path to be 3.11 or newer; the Mac's own is not), actionlint.
+## What holds
 
-## Measured
+- Two builds of all programs give the same bytes, and no package holds the compiler or clang: `bench/package.sh` looks.
+- A program's level (`--opt`) is in `nix/blood-apps.nix`: `2` for scootbg and the launcher, `s` for the login screen, `3` for the others.
+  `s` reads PNGs slower, and for the lock no level wins everywhere. `--lto` changes nothing.
+- An edit builds all programs again under Nix, where Rust's packages are built one by one.
+- The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one. CI must allow
+  user namespaces for that.
+- The lock and the login screen say in one line that no screen reader is there, also when nobody asked for one.
 
-| | Blood | Rust |
-|---|---|---|
-| Compositor, first build | 52 s (load 15 to 25, 4 jobs) | 132 s |
-| Compositor, after an edit | 11.0 s (median of 3; 4.4 to 14.7) | about 91 s |
-| All packages with Nix, after any edit | 152 s (load 14 to 20) | not measured |
-| Check, then all tests, from an empty store | 13 s, 78 s (4 jobs, load 10) | not comparable |
-| Toolchain with dependencies | 632 MiB, 2.5 GiB before | not measured |
+## CI
 
-Rust's times were measured before, by others, and not taken again (132 s: `PORT.md`).
+A change here starts no Rust job, and a Rust change none of these.
 
-| Program | Blood, bytes | Rust, bytes | Blood's closure |
+| When | Job | Does | Runner minutes, expected |
 |---|---|---|---|
-| scoot | 5,115,176 | 11,439,584 | 399 MB, of which Xwayland's is 389 |
-| scootbar | 2,516,568 | 3,543,976 | 72 MB |
-| scootbg | 1,974,104 | 2,102,200 | 85 MB |
-| scootgreet | 2,104,792 | 2,118,744 | 72 MB |
-| scootlaunch | 3,030,256 (the other systems' package) | 3,347,464 | 73 MB |
-| scootlock | 1,958,424, **larger** | 1,725,424 | 97 MB |
-| scootnotify | 2,059,736 | 2,364,400 | 72 MB |
-| scoot-look | 1,232,344 | 1,315,640 | 51 MB |
-| portal | 331,608 | 791,496 | 50 MB |
+| each push to a pull request | `blood`, 4 jobs: arm64 and x86-64, 2 halves each | `blood check` and every test, from nothing; once: names, planted bugs still fit, the tools' own tests | 3 to 4 each, 12 to 14 in all |
+| merge queue, main; a pull request that changes what packages are made of | `blood-packages`, 2 jobs | builds, inspects and starts the packages; hostile clients for 45 s; on x86-64 a login in a NixOS machine | 5 on arm64, 10 on x86-64 |
+| the same | `blood-distro`, 2 jobs | Debian 12 and Fedora 43 on arm64, Debian 12 and Arch on x86-64: installed, used, removed | 7 each |
+| at night, if something changed since the last green night | `blood-nightly.yml` | every planted bug in 8 parts, and those of the deb and rpm packages; both provers, storms for 20 minutes, `scoot --tty` on a pretended machine (`bench/seat.py`), the tests that need OpenGL (`TESTS.md`), two builds with the same bytes, the age of the order lists, every system | about 6 hours |
 
-The Rust binaries are the release builds of eb2856898, not its Nix packages. Rust's closures were not
-measured. The packages are linked with lld, which saves 65 to 393 kB a program against the GNU linker. Memory and CPU are in each program's own file.
+**These are estimates:** times on 4 cores of vm2, doubled, and a minute to set up. None of it has run on GitHub yet, and
+nothing has run on a real x86-64 processor. A pull request should have its answer in 4 to 5 minutes, one of them the `changes` job.
 
-CI: 5 to 7 minutes when nothing is cached, an estimate from the numbers above; it never ran on
-GitHub. It starts only for `blood/` and the files that build it.
+- **The merge queue catches what a push does not:** a change of the programs meets the packages, the login machine and the
+  other systems there. A change of `packaging/` or `resources/` alone meets them on main.
+- **A red night** is a red run under Actions, for which GitHub writes a mail, as with `ci.yml`'s own nightly. It runs again each
+  night until it is green.
+- **Cached: only Blood's downloads** (`~/.cache/blood/pkgs`), written on main. **Never** `BLOOD_DB`, `.blood` or a verdict: Blood
+  0.0.22 can take old code for new. Fonts, the compiler and the Debian files are fetched again, each checked by its hash.
+- **Before a push**, `scripts/pre-push` checks names and planted bugs, and runs the tests in `nix develop .#blood-ci`. Elsewhere
+  it says that it skipped them.
+- No job has a secret, so a pull request from outside runs them all.
 
 ## The order of functions
 
@@ -131,24 +115,3 @@ What it gives in memory: `SPEED.md`.
 
 The packages take `generic`. What that costs in speed, and what it is for: `DISTRO.md`. On x86-64 a name that Blood
 does not know becomes v3 without a word; on arm64 it is an error.
-
-## What Blood made better
-
-- One table of programs is all there is to the packages: names, apps, overlay and the switch come from it.
-- One build makes all programs from one store, so what they share is compiled once.
-
-## What Blood made different
-
-- An edit builds all programs again under Nix, where Rust's packages are built one by one.
-- The compiler knows itself by its own file, so it runs under bwrap with a loader where it expects one.
-  CI must allow user namespaces for that.
-
-## Still shaped like Rust or missing
-
-- Debian, Fedora and Arch packages are built from the same table: `DISTRO.md`. No CI job builds them.
-- x86-64 ran only under qemu-user, never on a real machine: `DISTRO.md`.
-- The login test is in no CI job. `blood lint` is not either: the tree has many old warnings.
-- The lock and the login screen say in one line that no screen reader is there, also when nobody
-  asked for one. It stands in the terminal after `scootlock`.
-
-No bugs were found in Rust.

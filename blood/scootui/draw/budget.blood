@@ -1,0 +1,105 @@
+/// What a glyph may cost. A font of a few hundred bytes can name millions of
+/// parts, so a glyph is counted from what the font says of it before any of it
+/// is read, and one beyond the budget is not drawn.
+namespace scootui.draw.budget
+
+/// Of 744 fonts looked at, the most that a glyph has: 52 parts, 4,261 points,
+/// 37,740 moves, 11 KB, and 5 deep.
+pub const MAX_PARTS: u64 = 256
+pub const MAX_POINTS: u64 = 16_384
+/// Points moved by the font's axes, once for each variation.
+pub const MAX_MOVES: u64 = 262_144
+pub const MAX_BYTES: u64 = 131_072
+/// How deep glyphs may be made of others.
+pub const MAX_DEPTH: u64 = 8
+/// What a variation costs besides its points.
+priv const EACH: u64 = 64
+
+/// Where the outline of a glyph is that was too large to be fetched.
+pub const BEYOND: scootui.draw.font.Table = scootui.draw.font.Table { at: 0xffff_ffff_ffff_ffff, len: 0 }
+
+@derive(Copy, Eq)
+pub struct Load {
+    pub parts: u64 = 0
+    pub points: u64 = 0
+    pub moves: u64 = 0
+}
+
+/// Adds `points` that `variations` move, and says if that is still within the budget.
+pub fn Load.takes(mut l: Load, points: u64, variations: u64) -> bool {
+    l.points += points
+    l.moves += variations * (points + EACH)
+    l.points <= MAX_POINTS && l.moves <= MAX_MOVES
+}
+
+/// Adds a part.
+pub fn Load.enters(mut l: Load) -> bool {
+    l.parts += 1
+    l.parts <= MAX_PARTS
+}
+
+/// The parts of the compound glyph at `of`, one after another.
+pub struct Parts {
+    at: u64
+    end: u64
+}
+
+pub fn Parts.of(d: scootui.draw.font.Table) -> Parts { Parts { at: d.at + 10, end: d.at + d.len } }
+
+/// The next part's glyph.
+pub fn Parts.next(mut p: Parts, f: scootui.draw.font.File) -> Option<u64> {
+    if p.at + 6 > p.end { return .None }
+    let (flags, id) = (f.u16(p.at), f.u16(p.at + 2))
+    p.at = if flags & 32 == 0 { p.end } else { p.at + scootui.draw.outline.part_size(flags) }
+    .Some(id)
+}
+
+/// Counts glyph `id` with all it is made of; false as soon as that is too much.
+pub fn Load.adds(mut l: Load, f: scootui.draw.font.File, id: u64, depth: u64) -> bool {
+    let d = f.outline(id)
+    if d.at == BEYOND.at { return false }
+    if d.len == 0 { return true }
+    if depth >= MAX_DEPTH { return false }
+    let contours = f.i16(d.at)
+    if contours == 0 { return true }
+    let variations = f.variations(id).1
+    if contours > 0 { return l.takes(f.u16(d.at + 8 + contours.to_u64() * 2) + 1 + contours.to_u64(), variations) }
+    let (parts, own) = (Parts.of(d), 0u64)
+    while parts.next(f) is .Some(_) {
+        own += 1
+        if !l.enters() { return false }
+    }
+    if !l.takes(own, variations) { return false }
+    parts = Parts.of(d)
+    while parts.next(f) is .Some(part) { if !l.adds(f, part, depth + 1) { return false } }
+    true
+}
+
+/// Whether glyph `id` can be drawn within the budget. Outlines that are
+/// programs are counted as they run.
+pub fn allows(f: scootui.draw.font.File, id: u64) -> bool {
+    let l = Load {}
+    f.cff is .Some(_) || l.adds(f, id, 0)
+}
+
+/// What is fetched from a font's file for one glyph.
+pub struct Room {
+    pub parts: u64 = 0
+    pub bytes: u64 = 0
+    pub over: bool = false
+    /// The parts, to be let go of if the whole is too much.
+    pub brought: Vec<u64> = []
+}
+
+pub fn Room.takes(mut r: Room, bytes: u64) -> bool {
+    r.bytes += bytes
+    if r.bytes > MAX_BYTES { r.over = true }
+    !r.over
+}
+
+/// Adds a part, whether it was fetched before or not.
+pub fn Room.enters(mut r: Room) -> bool {
+    r.parts += 1
+    if r.parts > MAX_PARTS { r.over = true }
+    !r.over
+}

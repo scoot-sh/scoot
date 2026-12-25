@@ -8,6 +8,12 @@ pub const MAX_LINE: u64 = 4096
 pub const MAX_GROUPS: u64 = 32
 /// A longer value is cut, between letters.
 pub const MAX_VALUE: u64 = 1024
+/// With more keys than this they are found by a table. Real files stay below it, but
+/// for some with every language.
+const FEW_KEYS: u64 = 64
+/// How many keys may be looked at to tell whether each is new. The fullest file of
+/// 64 KB needs less than half; names made to share a hash would need millions.
+const MAX_LOOKS: u64 = 100_000
 
 /// Why a file is no entry.
 @derive(Copy, Eq, Show)
@@ -15,6 +21,8 @@ pub enum Broken {
     NotText
     LongLine(u64)
     ManyGroups
+    /// Its keys are made to be slow to tell apart.
+    Tangled
     /// Its first group is not `[Desktop Entry]`, or it has none.
     NoEntry
 }
@@ -46,6 +54,10 @@ pub struct Entry {
     /// A bit for each key there is, by its hash, and for few that are not: most
     /// that are asked for are not there, and no key need be looked at then.
     priv there: [u64; 4] = [0; 4]
+    /// Where each key is in `keys`, plus one, at its hash or behind it; empty while
+    /// there are few. Never more than half full.
+    priv table: Vec<u32> = []
+    priv looks: u64 = 0
     pub notes: Vec<Note> = []
 }
 
@@ -107,6 +119,8 @@ pub fn Entry.read(mut e: Entry, bytes: [u8]) fails { Broken } {
     e.keys.clear()
     e.notes.clear()
     e.there = [0; 4]
+    e.table.clear()
+    e.looks = 0
     e.text.push_bytes(bytes)
     let (at, line) = (0u64, 0u64)
     let group: Option<u64> = .None
@@ -125,6 +139,7 @@ pub fn Entry.read(mut e: Entry, bytes: [u8]) fails { Broken } {
             group = .Some(old ?? e.groups.len() - 1)
         } else if group is .Some(g) {
             if e.key(g, p) is .Some((what, name)) { e.notes.push(Note { line, what, name, group: g }) }
+            if e.looks > MAX_LOOKS { fail .Tangled }
         } else { e.notes.push(Note { line, what: .OutsideGroup }) }
     }
     if e.groups.len() == 0 || !e.bytes(e.groups[0]).eq(b"Desktop Entry"[..]) { fail .NoEntry }
@@ -147,14 +162,37 @@ priv fn Entry.key(mut e: Entry, group: u64, p: Place) -> Option<(Oddity, Place)>
         if !is_key(e.bytes(name)) { return .Some((.BadKey, name)) }
     }
     let hash = hashed(0, e.bytes(name))
-    if e.find(group, hash, e.bytes(name), []) is .Some(_) { return .Some((.SecondKey, name)) }
+    let (old, looks) = e.look(group, hash, e.bytes(name), [])
+    e.looks += looks
+    if old is .Some(_) { return .Some((.SecondKey, name)) }
     let bit = bit_of(hash, group)
     e.there[bit / 64] = e.there[bit / 64] | 1u64 << (bit % 64).to_u32()
     let value = trimmed(e.text, Place { from: equals + 1, to: p.to }, false)
     if value.to - value.from > MAX_VALUE { value.to = scootkit.text.whole(e.text, value.from + MAX_VALUE, value.to) }
     e.keys.push(Key { group, hash, name, value })
+    if e.keys.len() > FEW_KEYS { e.enter() }
     .None
 }
+
+/// Puts the last key in the table, or all of them in a larger one.
+priv fn Entry.enter(mut e: Entry) {
+    let from = e.keys.len() - 1
+    if e.keys.len() * 2 > e.table.len() {
+        let size = std.num.max(e.table.len() * 4, FEW_KEYS * 8)
+        e.table.clear()
+        for _ in 0..size { e.table.push(0) }
+        from = 0
+    }
+    for i in from..e.keys.len() {
+        let at = slot(e.keys[i].hash, e.keys[i].group, e.table.len())
+        while e.table[at] != 0 { at = (at + 1) % e.table.len() }
+        e.table[at] = (i + 1).to_u32()
+    }
+}
+
+/// Where in a table of `size`, a power of two, a key is looked for first.
+@overflow(wrap)
+priv fn slot(hash: u64, group: u64, size: u64) -> u64 { ((hash + group) * 0x9e37_79b9_7f4a_7c15 >> 32) % size }
 
 /// A note in words.
 pub fn Entry.told(e: Entry, n: Note) -> str {
@@ -204,19 +242,37 @@ priv fn is_key(name: [u8]) -> bool {
 
 /// The key called `name` and then `more`.
 @inline
-priv fn Entry.find(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Place> {
+priv fn Entry.find(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Place> { e.look(group, hash, name, more).0 }
+
+/// The same, and how many keys were looked at for it.
+@inline
+priv fn Entry.look(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> (Option<Place>, u64) {
     let bit = bit_of(hash, group)
-    if e.there[bit / 64] >> (bit % 64).to_u32() & 1 == 0 { .None } else { e.search(group, hash, name, more) }
+    if e.there[bit / 64] >> (bit % 64).to_u32() & 1 == 0 { (.None, 0) } else { e.search(group, hash, name, more) }
 }
 
 @inline(never)
-priv fn Entry.search(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> Option<Place> {
-    for k in e.keys {
-        if k.hash != hash || k.group != group || k.name.to - k.name.from != name.len() + more.len() { continue }
-        let cut = k.name.from + name.len()
-        if e.text.view_range(k.name.from, cut).eq(name) && e.text.view_range(cut, k.name.to).eq(more) { return .Some(k.value) }
+priv fn Entry.search(e: Entry, group: u64, hash: u64, name: [u8], more: [u8]) -> (Option<Place>, u64) {
+    if e.table.len() == 0 {
+        for i in 0..e.keys.len() { if e.called(i, group, hash, name, more) { return (.Some(e.keys[i].value), i) } }
+        return (.None, e.keys.len())
     }
-    .None
+    let (at, looks) = (slot(hash, group, e.table.len()), 1u64)
+    while e.table[at] != 0 {
+        let i = e.table[at].to_u64() - 1
+        if e.called(i, group, hash, name, more) { return (.Some(e.keys[i].value), looks) }
+        at = (at + 1) % e.table.len()
+        looks += 1
+    }
+    (.None, looks)
+}
+
+@inline(always)
+priv fn Entry.called(e: Entry, i: u64, group: u64, hash: u64, name: [u8], more: [u8]) -> bool {
+    let k = e.keys[i]
+    if k.hash != hash || k.group != group || k.name.to - k.name.from != name.len() + more.len() { return false }
+    let cut = k.name.from + name.len()
+    e.text.view_range(k.name.from, cut).eq(name) && e.text.view_range(cut, k.name.to).eq(more)
 }
 
 pub fn Entry.bytes(e: Entry, s: Place) -> [u8] from { e } { e.text.view_range(s.from, s.to) }

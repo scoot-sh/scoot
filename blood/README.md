@@ -1,7 +1,20 @@
 # scoot in Blood
 
 scoot and its apps, written again in [Blood](https://github.com/anomalyco/blood).
-`PORT.md` has the state, the rules for design and proof, and the measurements.
+
+| To know | Read |
+|---|---|
+| what is where, what depends on what, the life of a frame, a key and a lock, **how to add something** | `ARCHITECTURE.md` |
+| one package | its first lines, or `PACKAGE/README.md`: `scoot`, `scootbar`, `scootui`, `scoot-look` and others |
+| what a test run proves, how to write a fast test | `TESTS.md` |
+| whether something of Rust's is there, or otherwise | `PARITY.md`; what is missing: `GAPS.md` |
+| time, memory and size beside Rust's | `SPEED.md` |
+| packages, the NixOS switch, CI | `PACKAGE.md`; Debian, Ubuntu, Fedora, Arch: `DISTRO.md` |
+| what ran on real machines, what to try there | `HARDWARE.md` |
+| faults found in the Rust programs | `RUST-BUGS.md` |
+
+A report of how each part was made and measured was here until e83e2c775: `git show e83e2c775:blood/PORT.md`, and
+some 30 more. A number stays in these pages only with the commit it was measured at.
 
 ## Start
 
@@ -25,9 +38,6 @@ such as `scootbar/`:
 
     blood test . --timeout 120
     blood build scootbar.main --release -o /tmp/scootbar
-
-`DISTRO.md` has the packages for Debian, Ubuntu, Fedora and Arch. `PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the
-login test in a machine of its own, and the CI job.
 
 `bench/plants [LIST...]` plants the bugs of `bench/planted/` one at a time and tells which test
 notices each; `bench/plants --check` only sees that each still fits the code, in a second. A change

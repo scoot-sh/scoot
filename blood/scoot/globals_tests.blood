@@ -1,0 +1,13 @@
+/// That what we speak is also announced.
+namespace scoot.world
+
+test "every protocol that is there is offered, or said here not to be" {
+    // The display is always there; the others neither version of scoot has.
+    let offered: Vec<str> = ["wl_display", "wl_shell", "wl_fixes", "ext_foreign_toplevel_image_capture_source_manager_v1"].to_vec()
+    for i in 1u32..GLOBALS + 1 { offered.push(global(i).0.clone()) }
+    for i in FOR_X..FOR_X + 2 { offered.push(global(i).0.clone()) }
+    let silent: Vec<str> = []
+    for name in scoot.ask.FIRSTS { if !offered.contains(name) { silent.push(name.clone()) } }
+    assert silent == []
+    assert offered.len() == scoot.ask.FIRSTS.len()
+}

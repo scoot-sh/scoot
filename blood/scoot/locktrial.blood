@@ -65,10 +65,12 @@ fn Server.try_locker(mut s: Server, now: u64) needs { std.sys.Env, std.sys.Stdio
     if !can_say(s.options.lock) { s.judge(.Fits); return }
     let argv = s.options.lock.clone()
     argv.push("--check")
+    s.spare.lend()
     try {
         s.trial.child = scootkit.proc.start_modest(argv, s.told, true, s.first_files)?
         s.trial.until = now + TRIAL_NS
     } catch { std.os.Errno { code } => s.judge(.Fails("cannot start ${argv[0]}: ${std.os.Errno.message(std.os.Errno { code })}")) }
+    s.spare.hold()
 }
 
 /// The program's files and PAM's for it: another number or date is another

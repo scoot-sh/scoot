@@ -99,8 +99,8 @@ pub fn Keyboard.new(locale: str) -> Keyboard needs { Xkb } {
     k
 }
 
-/// As `new`, but the keymap is read when the first key is pressed, and the
-/// dead keys when the first of them is. `own` says
+/// As `new`, but the keymap is read when the first key is pressed, or before that
+/// by `Shell.learn_keymap`, and the dead keys when the first of them is. `own` says
 /// that the user has a table, in which any key may begin a sequence.
 pub fn Keyboard.sparing(locale: str, own: bool) -> Keyboard needs { Xkb } {
     // Amharic's sequences begin with a plain backslash.

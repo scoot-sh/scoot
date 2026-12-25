@@ -4,6 +4,11 @@ namespace scootlaunch.files
 
 pub const MAX_ENTRIES: u64 = 4096
 pub const MAX_FILE: u64 = 64 * 1024
+/// Of all files together, but for those remembered from an earlier start: 4,096 files
+/// of 8 KB, which is long for one. It bounds how long a full folder can hold up a start.
+pub const MAX_ALL: u64 = 32 << 20
+/// Room for most of them.
+priv const USUAL: u64 = 4096
 pub const MAX_DEPTH: u64 = 8
 
 /// Where to look, from the environment.
@@ -68,12 +73,36 @@ pub struct Index {
 }
 
 priv struct Folder { path: str, id: str, depth: u64 }
-priv struct Named { id: str, path: str }
+/// `folder` is how long the path of the folder it lies in is.
+priv struct Named { id: str, path: str, folder: u64 }
 
-pub fn index(p: Places) -> Index needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { index_at(p, std.sys.Clock.wall().ns) }
+/// Asks about one file after another of a folder, whose way is gone only once.
+priv struct Near { folder: str = "", file: i32 = -1 }
 
-/// The same, if it was `began` when that began.
-fn index_at(p: Places, began: i64) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
+priv fn Near.leave(mut n: Near) needs { std.os.Libc } {
+    if n.file >= 0 { std.os.close_quiet(std.os.from_raw(n.file)) }
+    n.file = -1
+}
+
+priv fn Near.mark(mut n: Near, f: Named) -> scootlaunch.kept.Mark needs { std.os.Libc } {
+    try {
+        let folder: view str = f.path[0..f.folder]
+        if n.file < 0 || n.folder != folder {
+            n.leave()
+            n.folder = folder.to_owned()
+            n.file = std.os.into_raw(std.os.open(n.folder, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?)
+        }
+        let d = std.os.DirFd.from_raw(n.file)
+        let is = try d.borrow_dir().fstatat_bytes(std.bytes.of_str(f.path)[f.folder + 1..], 0)
+        let _ = (move d).into_raw()
+        scootlaunch.kept.Mark.of(std.sys.stat_meta(is?))
+    } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
+}
+
+pub fn index(p: Places) -> Index needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { index_at(p, std.sys.Clock.wall().ns, MAX_ALL) }
+
+/// The same, if it was `began` when that began, and with `most` bytes to read.
+fn index_at(p: Places, began: i64, most: u64) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
     let ix = Index {}
     let found: Vec<Named> = []
     let done: Vec<str> = []
@@ -85,19 +114,23 @@ fn index_at(p: Places, began: i64) -> Index needs { std.os.Libc, scootkit.sys.Sy
         ix.walk(top, mut found)
     }
     let ids: Map<str, bool> = Map.new()
-    let bytes = Vec.zeroed_u8(MAX_FILE + 1)
+    let bytes = Vec.zeroed_u8(USUAL)
     let file = scootkit.entry.Entry.new()
     let many = p.cache != "" && found.len() >= scootlaunch.kept.WORTH
     let kept = if many { scootlaunch.kept.Kept.of(remembered(p.cache), about(p.taste)) } else { scootlaunch.kept.Kept.of([], "") }
+    let near = Near {}
+    defer near.leave()
+    let all: u64 = 0
     for f in found {
         if ix.entries.len() >= MAX_ENTRIES { ix.notes.push("${f.path}: past ${MAX_ENTRIES} entries, further files skipped"); break }
         if ids.contains(f.id) { ix.notes.push("${f.path}: id `${f.id}` already indexed, the first wins"); continue }
         ids.insert(f.id.clone(), true)
         if many {
-            let now = try { scootlaunch.kept.Mark.of(stat(f.path)?) } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
-            if kept.find(f.path, now, f.id) is .Some(e) { ix.entries.push(move e); continue }
+            if kept.find(f.path, near.mark(f), f.id) is .Some(e) { ix.entries.push(move e); continue }
         }
+        if all >= most { ix.notes.push("${f.path}: past ${most / 1024} KiB of entries, further files skipped"); break }
         let (n, mark) = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
+        all += n
         file.read(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
         let told = ix.notes.len()
         let made = scootlaunch.entry.make(file, f.id, f.path, p.taste, mut ix.notes, { try_exec => runs(try_exec, p.programs) })
@@ -137,7 +170,7 @@ priv fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.o
                 }
             }
             if kind != .File { ix.notes.push("${path}: not a file or directory, skipped"); continue }
-            if i.name.len > 8 && i.name.ends_with(".desktop") { found.push(Named { id: "${at.id}${i.name}", path }) }
+            if i.name.len > 8 && i.name.ends_with(".desktop") { found.push(Named { id: "${at.id}${i.name}", folder: path.len() - i.name.len() - 1, path }) }
         }
     }
 }
@@ -191,7 +224,7 @@ pub fn told(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} 
 
 pub struct Unread { pub why: str }
 
-/// Reads a whole file into `bytes`; how long it is, and which. One that is a pipe by
+/// Reads a whole file into `bytes`, which grows for it; how long it is, and which. One that is a pipe by
 /// now must not hold us up.
 fn load(path: str, mut bytes: Vec<u8>) -> (u64, scootlaunch.kept.Mark) needs { std.os.Libc } fails { Unread } {
     let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { code } => fail Unread { why: "cannot open: ${told(code)}" } }
@@ -205,9 +238,10 @@ fn load(path: str, mut bytes: Vec<u8>) -> (u64, scootlaunch.kept.Mark) needs { s
         while why == "" {
             let got = fd.read(mut bytes.slice_mut(n, bytes.len()))?
             n += got
-            if n == bytes.len() { why = "larger than ${MAX_FILE / 1024} KiB" }
+            if n > MAX_FILE { why = "larger than ${MAX_FILE / 1024} KiB" }
             // No need to be told of the end of a file as long as it should be.
             if got == 0 || n == size { break }
+            if n == bytes.len() && why == "" { for _ in n..=MAX_FILE { bytes.push(0) } }
         }
     } catch { std.os.Errno { .. } => { why = "cannot read" } }
     std.os.close_quiet(move fd)

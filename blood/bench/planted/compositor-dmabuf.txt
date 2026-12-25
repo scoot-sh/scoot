@@ -1,6 +1,4 @@
-# Buffers, frames and the GPU. The tests of the GPU run only under no-card.sh.
-program: scoot
-by: [ -e /dev/dri/renderD128 ] || exit 75; cd scoot && bash ../bench/no-card.sh blood test . --timeout 60
+# Buffers, frames and the GPU. What only a test with OpenGL sees is in gl.txt.
 
 <<<< scoot/dmabuf.blood
 kept + n <= most && 
@@ -128,16 +126,8 @@ if !said.contains("\nexp_name:\t") { return .None }
 ====
 >>>>
 
-<<<< scoot/glass.blood
-    g.glass.renew(g.images[i].texture)
-
-====
-    
-
->>>>
-
 <<<< scoot-gl/images.blood
-if p.modifier != IMPLIED && g.imports.named
+if p.modifier != IMPLIED && named
 ====
 if false
 >>>>
@@ -146,26 +136,6 @@ if false
 (0x3272 + k * 3, 0x3443
 ====
 (0x3272 + k * 2, 0x3443
->>>>
-
-<<<< scoot-gl/glass.blood
-if (t == 1) p = ivec2(p.y, q.x);
-====
-if (t == 1) p = ivec2(q.y, p.x);
->>>>
-
-<<<< scoot-gl/glass.blood
-p.y = turn.w - 1 - p.y;
-====
-p.y = turn.w - p.y;
->>>>
-
-<<<< scoot-gl/glass.blood
-    if t.image != 0 { let _ = Driver.destroy(g.imports.destroy, g.display, t.image) }
-
-====
-    
-
 >>>>
 
 <<<< scoot/sync.blood
@@ -280,4 +250,3 @@ else { w.spend(c, p, false) }
         
 
 >>>>
-

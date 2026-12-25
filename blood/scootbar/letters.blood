@@ -12,7 +12,7 @@ pub const MAX_BEHIND: u64 = 2
 
 /// The font at `path`, or a usual one for "", at `weight`; `behind` it those
 /// that draw what it lacks. Every one must load.
-pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc } fails { scootui.fonts.None } {
+pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.fonts.None } {
     // No look or family is asked for, so there is nothing to note.
     let (text, _) = scootui.fonts.open(scootui.fonts.Wish { given: path.clone(), weight, behind: behind.to_vec() })?
     Letters { text: move text, weight }
@@ -20,6 +20,9 @@ pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.En
 
 /// None: for a bar that draws no letter.
 pub fn none() -> Letters { Letters { text: scootui.draw.text.Text.none(), weight: 400 } }
+
+/// What there is to say, once, of letters that were too much to draw.
+pub fn Letters.trouble(mut l: Letters) -> str { l.text.trouble() }
 
 pub fn Letters.is_open(l: Letters) -> bool { l.text.is_open() }
 

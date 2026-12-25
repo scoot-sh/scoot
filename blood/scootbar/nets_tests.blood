@@ -497,3 +497,45 @@ test "questions are those the kernel understands" {
     scootbar.netlink.ask_wifi(mut out, 28, scootbar.netlink.GET_INTERFACE, 9, 3)
     assert out[6] == 5 && out[7] == 0
 }
+
+test "nl80211 is asked for by its name, and found by its number and group" {
+    let ask: Vec<u8> = []
+    scootbar.netlink.ask_family(mut ask, 1)
+    assert ask.len() == 32
+    assert ask.view_of().eq(b"\x20\x00\x00\x00\x10\x00\x05\x00\x01\x00\x00\x00\x00\x00\x00\x00\x03\x01\x00\x00\x0c\x00\x02\x00nl80211\x00")
+    let (groups, body): (Vec<u8>, Vec<u8>) = ([], [1, 2, 0, 0])
+    for (name, number) in [("scan", 4u32), ("mlme", 7), ("vendor", 9)] {
+        let one: Vec<u8> = []
+        let named = std.bytes.of_str(name)
+        named.push_byte(0)
+        attr(mut one, 1, named)
+        attr_word(mut one, 2, number)
+        attr(mut groups, 1, one)
+    }
+    attr(mut body, 1, [33, 1])
+    attr(mut body, 7, groups)
+    let all: Vec<u8> = []
+    message(mut all, scootbar.netlink.CONTROL, 0, 1, body)
+    let at: u64 = 0
+    let .Some(m) = scootbar.netlink.next_message(all, mut at) else { std.r#test.fail_msg("no message"); return }
+    assert scootbar.netlink.read_family(all, m) == (289, 7)
+}
+
+test "a route that names no metric has the best" {
+    let n = wired()
+    n.hears(24, route_body(2, 2, 1, 254))
+    n.hears(24, route_body(3, 2, 0, 254))
+    n.hears(24, route_body(2, 2, 1, 253))
+    assert name(n) == "eth1"
+}
+
+test "a question fails so often and no more" {
+    let l = Line {}
+    l.add(Ask { what: .Links })
+    let asked: u32 = 0
+    while l.next() is .Some(_) {
+        asked += 1
+        l.over(l.seq, true)
+    }
+    assert asked == TRIES
+}

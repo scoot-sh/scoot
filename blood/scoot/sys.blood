@@ -57,6 +57,19 @@ priv fn Message.aim(mut m: Message, data: [u8], control_len: u64) needs { Sys } 
 
 /// Sends `data`, with `passed` attached when it is a descriptor (>= 0).
 pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
+    m.load(data, passed)
+    // No signal, no waiting.
+    Sys.sendmsg(socket, m.header, 0x4040)?.to_u64()
+}
+
+/// The same for a client, also when others have too many descriptors on their
+/// way: the bytes taken, or an error's number below 0.
+pub fn Message.post(mut m: Message, socket: i32, data: [u8], passed: i32) -> i64 needs { Sys, scootkit.sys.Sys } {
+    m.load(data, passed)
+    scootkit.sys.post(socket, m.header)
+}
+
+priv fn Message.load(mut m: Message, data: [u8], passed: i32) needs { Sys } {
     if passed >= 0 {
         // struct cmsghdr { size_t len = 20; int level = SOL_SOCKET; int type = SCM_RIGHTS }
         m.control.put_u64_le(0, 20)
@@ -66,8 +79,6 @@ pub fn Message.send(mut m: Message, socket: i32, data: [u8], passed: i32) -> u64
         m.control.put_u32_le(20, 0)
     }
     m.aim(data, if passed >= 0 { 24 } else { 0 })
-    // No signal, no waiting.
-    Sys.sendmsg(socket, m.header, 0x4040)?.to_u64()
 }
 
 /// Reads into `data` without waiting; descriptors that came along are added

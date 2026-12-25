@@ -336,10 +336,8 @@ if false { std
 >>>>
 
 <<<< scootkit/wire.blood
-            w.along.clear()
-        } else
+        if sent > 0 { w.along.clear() }
 ====
-        } else
 >>>>
 
 <<<< scootkit/wire.blood

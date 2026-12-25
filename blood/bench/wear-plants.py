@@ -3,7 +3,7 @@
 and sees whether the tests of that package notice. Run with blood on PATH. JOBS says
 how many at once, ROOM where their copies go. Every bug is built from nothing, by
 scripts/blood-fresh, and every package once without one. LIST names a file with
-other bugs, such as bench/svg-plants.py, and PART=2/5 does the second fifth."""
+other bugs, and PART=2/5 does the second fifth."""
 import concurrent.futures, os, shutil, subprocess, sys, tempfile
 top = os.path.abspath(sys.argv[1]); FRESH = os.environ.get('FRESH') or top + '/../scripts/blood-fresh'; only = sys.argv[2] if len(sys.argv) > 2 else ''
 C, L, G, B = 'scootctl/looks/', 'scoot-look/', 'scootlaunch/looks/', 'scootbar/'

@@ -120,3 +120,14 @@ test "the state is where the session says, then where the user keeps it" {
         assert state_folder(.None) == .Some("/run/me") && state_folder(.Some("/t")) == .Some("/t")
     }
 }
+
+test "the user's own looks come first, and scoot's last" {
+    provide { std.sys.Host } { provide { std.sim.SimEnvStore(), std.sim.SimSysEnv } {
+        std.sim.Env.set_var("HOME", "/h")
+        std.sim.Env.set_var("SCOOT_LOOKS_DIR", "/given")
+        let found = look_folders()
+        let want: [(str, Origin)] = [("/h/.local/share/scoot/user-looks", .User), ("/h/.local/share/scoot/installed-looks", .Installed), ("/h/.local/share/scoot/looks", .Declared), ("/run/current-system/sw/share/scoot/looks", .Declared), ("/given", .Shipped)]
+        for i in 0..want.len() { assert found[i] == want[i] }
+        assert found[found.len() - 1] == ("/usr/share/scoot/looks", .Shipped)
+    } }
+}

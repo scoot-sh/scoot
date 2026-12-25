@@ -29,7 +29,7 @@ out:x:60001:1::/:/bin/sh"
 test "numbers are read as C reads them, and nonsense is as if it was not there" {
     for (defs, min, max, wrong) in [
         ("", 1000u32, 60_000u32, ""), ("UID_MIN 500\nUID_MAX\t0x7ff\n", 500, 2047, ""), ("#UID_MIN 1\nUID_MIN 0100 x", 64, 60_000, ""),
-        ("UID_MIN ten", 1000, 60_000, "login.defs: UID_MIN is not a number"), ("UID_MIN 9\nUID_MAX 8", 1000, 60_000, "login.defs: UID_MIN is above UID_MAX"),
+        ("UID_MIN 7 ", 7, 60_000, ""), ("UID_MIN ten", 1000, 60_000, "login.defs: UID_MIN is not a number"), ("UID_MIN 9\nUID_MAX 8", 1000, 60_000, "login.defs: UID_MIN is above UID_MAX"),
         ("UID_MIN 0\nUID_MAX 4294967295", 0, 0xffff_ffff, ""), ("UID_MAX 4294967296", 1000, 60_000, "login.defs: UID_MAX is not a number"), ("UID_MIN 08", 1000, 60_000, "login.defs: UID_MIN is not a number"),
     ] {
         let (n, why) = numbers(std.bytes.of_str(defs))
@@ -218,4 +218,13 @@ test "no secret and no guess of one is repeated from the command line" {
     for a in [["login", "hush"], ["hush", "x"], ["login", "--user=a=hush"]] { assert !why(a).contains("hush") }
     assert command(["login", "--user=ann", "--answers-fd", "5", "--max-attempts=7", "--session", "x"])? == .Login(Asked { user: "ann", session: "x", answers: .Some(5), most: 7 })
     for (a, want) in [(["login", "--user"], "--user needs a value"), (["login", "--user="], "--user is empty"), (["login", "--session=x"], "login needs --user USER")] { assert why(a) == want }
+}
+
+test "a session picked for someone is not another's" {
+    let r = Roster { plan: Plan { offer: .Session(7) }, root: "" }
+    let s = Settings.new()
+    r.pick(2, "ann")
+    assert r.offer("ann", s) == .Session(2) && r.offer("", s) == .Session(7) && r.offer("bob", s) != .Session(2)
+    r.pick(3, "")
+    assert r.offer("ann", s) == .Session(3) && r.offer("", s) == .Session(3)
 }

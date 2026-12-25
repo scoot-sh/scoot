@@ -50,6 +50,8 @@ fn House.lets_go(mut h: House, before: u64) -> str needs { Machine, std.Unsafe }
     h.is_clean(before)?
 }
 
+priv fn House.renewed(h: House) -> u64 { if h.server.gpu is .Some(g) { g.glass.renewed } else { 0 } }
+
 /// A window with 100 by 100 pixels of a dma-buf, which it keeps drawing in.
 priv fn shows(gpu: bool) -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader, std.Unsafe } fails { Refused, scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
     let h = house()?
@@ -85,6 +87,7 @@ priv fn shows(gpu: bool) -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader
     for i in 0..10_000 { pixels.put_u32_le(i * 4, 0xff654321) }
     let _ = scoot.sys.write_at(memory, pixels, 0)
     scoot.sys.close(memory)
+    let told = h.renewed()
     let again = scoot.wire.Out {}
     scoot.ask.wl_surface_attach(mut again, 8, 7, 0, 0)
     scoot.ask.wl_surface_damage(mut again, 8, 0, 0, 100, 100)
@@ -93,6 +96,8 @@ priv fn shows(gpu: bool) -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader
     say(fd, again)
     h.run()
     if h.pixel(12, 12) != 0x654321 { return "what is new is not shown: ${h.pixel(12, 12)}" }
+    // The drivers of the machines this ran on show it untold; others need not.
+    if gpu && h.renewed() == told { return "the driver was not told" }
     if heard(fd) is .None { return "cut off" }
     scoot.sys.close(fd)
     let left = h.lets_go(before)?
@@ -103,6 +108,11 @@ priv fn shows(gpu: bool) -> str needs { Machine, scoot.sys.Mine, scoot_gl.Loader
 test "a dma-buf's pixels are on the frame, and nothing of it stays" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         assert shows(false)? == ""
+    } }
+}
+
+test "with a GPU too, and a picture whose memory changed is told to the driver again" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Loader, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         if std.sys.Env.var("SCOOT_TEST_GPU") is .Some(_) { assert shows(true)? == "" }
     } }
 }

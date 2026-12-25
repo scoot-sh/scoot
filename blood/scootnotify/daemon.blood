@@ -201,6 +201,8 @@ priv fn House.show(mut h: House, t: Now) needs { std.sys.Stdio, std.sys.Clock, s
     h.screen[0].moves.landed.clear()
     for line in h.screen[0].warnings { warn(line) }
     h.screen[0].warnings.clear()
+    let boxes = h.screen[0].brush.text.trouble()
+    if boxes != "" { warn(boxes) }
     h.screen[0].sh.flush()?
 }
 

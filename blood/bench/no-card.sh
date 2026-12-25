@@ -10,4 +10,6 @@ bwrap=$(command -v bwrap || ls /nix/store/*bubblewrap*/bin/bwrap | head -1)
 export LD_LIBRARY_PATH=${GL_LIBS:-$(ls -d /nix/store/*libglvnd-1.7.0/lib | head -1)}
 # GPU tests run only in here.
 export SCOOT_TEST_GPU=1
-exec "$bwrap" --dev-bind / / --tmpfs /dev/dri ${node:+--dev-bind "$node" "$node"} ${CARD:+--dev-bind "$CARD" /tmp/blood-fence-card} -- "$@"
+# Without the folder there is nothing to hide, and no right to make it.
+[ -e /dev/dri ] && hide=(--tmpfs /dev/dri) || hide=()
+exec "$bwrap" --dev-bind / / "${hide[@]}" ${node:+--dev-bind "$node" "$node"} ${CARD:+--dev-bind "$CARD" /tmp/blood-fence-card} -- "$@"

@@ -16,6 +16,7 @@ pub shareable extern service Sys {
     fn close(fd: i32) -> i32 = "close"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
+    fn fstatvfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatvfs"
     fn memcpy(to: u64, data: [u8]) -> u64 = "memcpy"
     fn recv(fd: i32, mut into: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv"
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
@@ -65,6 +66,24 @@ pub fn have_files(most: u64) -> u64 needs { Sys } {
     std.bytes.store_u64_le_slice(mut limits, 0, std.num.min(most, ever))
     let _ = Sys.setrlimit(7, limits) ?? 0
     before
+}
+
+/// `sendmsg`: the bytes taken, or an error's number below 0. The system counts
+/// all descriptors that are on their way between this user's programs against
+/// the limit of the one that sends, so any program can use up the usual 1024.
+/// Ours is then as high as it may be, for one more try alone: what we start must
+/// not get that, which may use `select` or close every number there is.
+pub fn post(socket: i32, header: [u8]) -> i64 needs { Sys } {
+    let sent = post_once(socket, header)
+    if sent != 0 - scootkit.post.ETOOMANYREFS.to_i64() { return sent }
+    let own = have_files(0xffff_ffff_ffff_ffff)
+    sent = post_once(socket, header)
+    if own > 0 { let _ = have_files(own) }
+    sent
+}
+
+priv fn post_once(socket: i32, header: [u8]) -> i64 needs { Sys } {
+    try { Sys.sendmsg(socket, header, MSG_NOSIGNAL | MSG_DONTWAIT)? } catch { std.os.Errno { code } => 0 - code.to_i64() }
 }
 
 pub const MSG_NOSIGNAL: i32 = 0x4000
@@ -153,7 +172,9 @@ pub fn Message.send_all(mut m: Message, socket: i32, data: [u8], passed: [i32]) 
         if n % 2 == 1 { m.control.put_u32_le(16 + n * 4, 0) }
     }
     m.aim(data, control_len)
-    Sys.sendmsg(socket, m.header, MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
+    let sent = post(socket, m.header)
+    if sent < 0 { fail std.os.Errno { code: (0 - sent).to_i32() } }
+    sent.to_u64()
 }
 
 /// Keeps descriptors that come from now on, for `Message.descriptor`, or no
@@ -259,6 +280,14 @@ pub fn Shared.unmap(s: Shared) needs { Sys } { if s.size > 0 { let _ = Sys.munma
 
 /// Zeros that the compiler may not leave out.
 pub fn wipe(mut d: [u8]) { std.mem.volatile_zero(mut d) }
+
+/// Whether `file` was opened where nobody can write: its mount is read-only, or the
+/// file system on that.
+pub fn is_read_only(file: i32) -> bool needs { Sys } {
+    let about = Vec.zeroed_u8(256)
+    // ST_RDONLY of f_flag, which lies there in glibc and musl.
+    try { let _ = Sys.fstatvfs(file, mut about)?; std.bytes.load_u64_le(about, 72) & 1 != 0 } catch { std.os.Errno { .. } => false }
+}
 
 /// Whether there is something at `path`.
 pub fn exists(path: str) -> bool needs { Sys } {

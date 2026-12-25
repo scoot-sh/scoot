@@ -116,7 +116,7 @@ fn trim(t: [u8]) -> [u8] {
     t[from..to]
 }
 
-priv fn hex(c: u8) -> Option<u32> {
+fn hex(c: u8) -> Option<u32> {
     if digit(c) { .Some((c - '0').to_u32()) } else if c >= 'a' && c <= 'f' { .Some((c - 'a').to_u32() + 10) } else if c >= 'A' && c <= 'F' { .Some((c - 'A').to_u32() + 10) } else { .None }
 }
 

@@ -28,6 +28,9 @@ pub fn Gauge.new(most: u64) -> Gauge { Gauge { most } }
 /// Whether `spare` are left. Nobody is turned away for want of a count.
 pub fn Gauge.has(g: Gauge, spare: u64) -> bool { if g.used is .Some(n) && g.most >= LEAST { g.most.saturating_sub(n) >= spare } else { true } }
 
+/// Whether the locker must be helped to its own: also where nobody could count.
+pub fn Gauge.is_short(g: Gauge) -> bool { if g.used is .Some(n) { g.most.saturating_sub(n) < FOR_CLIENTS } else { true } }
+
 /// One more is open.
 pub fn Gauge.opened(mut g: Gauge) { if g.used is .Some(n) { g.used = .Some(n + 1) } }
 
@@ -45,6 +48,6 @@ pub fn Gauge.look(mut g: Gauge, now: u64) needs { std.sys.Fs } {
     if g.most < LEAST || !g.is_stale(now) { return }
     let from = std.perf.now_ns()
     let used: Option<u64> = try { .Some(std.sys.Fs.list("/proc/self/fd")?.len()) } catch { std.sys.IoError { .. } => .None }
-    let after = std.perf.now_ns()
-    g.counted(used, after, after.saturating_sub(from))
+    let took = std.perf.now_ns().saturating_sub(from)
+    g.counted(used, now + took, took)
 }

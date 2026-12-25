@@ -46,6 +46,7 @@ pub fn unfit(why: scootkit.entry.Broken) -> str {
         .NotText => "NotUtf8"
         .LongLine(n) => "LineTooLong(${n})"
         .ManyGroups => "TooManyGroups"
+        .Tangled => "TooManyKeysAlike"
         .NoEntry => "NoDesktopEntry"
     }
 }

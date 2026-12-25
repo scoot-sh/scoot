@@ -88,9 +88,15 @@ let there = home.at(0)
 >>>>
 
 <<<< scootbar/painter.blood
-if at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
+if at.place.hi <= at.place.lo || at.place.hi <= span.lo || at.place.lo >= span.hi { continue }
 ====
 if at.place.lo < span.lo || at.place.hi > span.hi { continue }
+>>>>
+
+<<<< scootbar/painter.blood  # a bell without room draws its badge
+if at.place.hi <= at.place.lo || at.place.hi <= span.lo
+====
+if at.place.hi <= span.lo
 >>>>
 
 <<<< scootkit/tile.blood
@@ -144,7 +150,7 @@ s.turn.to_f64() * (std.f64.PI / 180.0)
 s.turn.to_f64()
 >>>>
 
-<<<< scootkit/art.blood
+<<<< scootkit/path.blood
 scan.blanks(d, i > 0)
 ====
 scan.blanks(d, false)

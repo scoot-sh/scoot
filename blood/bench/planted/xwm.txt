@@ -10,7 +10,7 @@ if more > 0xffff_ffff {
     while false {
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
         // The server's own word, which no client can send.
         if forged { return }
 
@@ -28,43 +28,43 @@ if forged && w.windows[i].stand is .Framed(_) { take_down(mut w, window) }
 ====
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
     if w.windows[i].stale & mark != 0 {
 ====
     if false {
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
     if count(w, id, false).0 >= MOST_WINDOWS {
 ====
     if false {
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
         w.out.plain(.Kill, id)
 
 ====
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
             w.out.plain(.Destroy, frame)
 
 ====
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
             w.stack.retain({ x => x != id })
 
 ====
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
                 w.out.reparent(id, w.root, at.x, at.y)
 
 ====
 >>>>
 
-<<<< scoot-xwm/wm.blood
+<<<< scoot-xwm/manage.blood
     if w.focused == id { w.focused = 1 }
 
 ====

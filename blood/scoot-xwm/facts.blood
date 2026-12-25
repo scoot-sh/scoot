@@ -79,7 +79,7 @@ pub fn Facts.fixed(f: Facts) -> bool { f.min.w > 0 && f.min.h > 0 && f.min == f.
 
 /// A shadow no window can have would put the window nowhere.
 pub fn Facts.sane(f: Facts) -> bool {
-    for x in f.extents { if x < 0 || x > 32_767 { return false } }
+    for x in f.extents { if x < 0 || x > WIDEST { return false } }
     true
 }
 
@@ -125,7 +125,10 @@ priv fn text(v: Value, b: [u8], atoms: Atoms) -> Option<str> {
     .Some(std.bytes.to_str(cut(raw)) ?? "")
 }
 
-priv fn numbers(v: Value, b: [u8], at: u64) -> Extent { Extent { w: v.word(b, at).to_i32(), h: v.word(b, at + 1).to_i32() } }
+/// No X window is larger; what programs say beyond it is as good as this.
+pub const WIDEST: i32 = 32_767
+
+priv fn numbers(v: Value, b: [u8], at: u64) -> Extent { Extent { w: std.num.clamp(v.word(b, at).to_i32(), 0 - WIDEST, WIDEST), h: std.num.clamp(v.word(b, at + 1).to_i32(), 0 - WIDEST, WIDEST) } }
 
 /// Takes in what the server answered for `p`: `v`, within `b`.
 pub fn Facts.read(mut f: Facts, p: Prop, v: Value, b: [u8], atoms: Atoms) {

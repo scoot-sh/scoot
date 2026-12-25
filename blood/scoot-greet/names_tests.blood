@@ -38,3 +38,36 @@ test "a look forgets case, gaps and what does not show" {
     assert look_of(" Ann \u{200b} Lee\u{a0}") == "ann lee" && look_of("ANN LEE") == "ann lee" && look_of("\u{202e}\u{3164}") == ""
     assert written_out("a\u{202e}b c") == "a‹U+202E›b‹U+0020›c" && written_out("ann") == "ann"
 }
+
+priv fn same_name(logins: [str]) -> Vec<Listed> { called([Person { login: l.clone(), uid: 1000, name: "Same", shell: "/bin/sh" } for l in logins]) }
+
+/// The examples of Rust's tests.
+test "a long login is cut to where it differs from the others" {
+    let x = "x".repeat(130)
+    let ends = same_name(["${x}1", "${x}2"])
+    assert ends[0].line == "xxxxxx…xx1" && ends[0].cut == "xxxxxx…xx1" && ends[1].cut == "xxxxxx…xx2"
+    let long = "abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+    let spoof = same_name([long.clone(), "${long}\u{200b}"])
+    assert spoof[0].line == long && spoof[1].line == "${long}‹U+200B›" && spoof[0].cut == "abcdef…CD" && spoof[1].cut == "abcdef…CD‹U+200B›"
+    let (a, b) = ("x".repeat(50), "x".repeat(49))
+    let middle = same_name(["${a}a${b}1", "${a}b${b}1", "${a}a${b}2", "${a}b${b}2"])
+    let want = ["xxxxxx…xxa…xx1", "xxxxxx…xxb…xx1", "xxxxxx…xxa…xx2", "xxxxxx…xxb…xx2"]
+    for i in 0..want.len() { assert middle[i].cut == want[i] }
+    // Alone, and called like the last row: the first place that does not show.
+    let lone = called([Person { login: "${"y".repeat(60)}\u{200b}${"z".repeat(10)}", uid: 1000, name: OTHER.clone(), shell: "/bin/sh" }])
+    assert lone[0].cut == "yyyyyy…yy‹U+200B›zzz…"
+    let short = same_name(["sam", "sokafor"])
+    assert short[0].line == "sam" && short[0].cut == "sam" && short[1].cut == "sokafor"
+    // With nothing in it that differs or hides, as much of its beginning as fits.
+    let plain = called([Person { login: "w".repeat(40), uid: 1000, name: OTHER.clone(), shell: "/bin/sh" }])
+    assert plain[0].cut == "${"w".repeat(20)}…"
+}
+
+test "two lines that came out the same make no list" {
+    let text = scootui.draw.text.Text.none()
+    let cases: [([str], bool); 3] = [(["a…", "é…", "", ""], true), (["a…", "a…"], false), (["…"], false)]
+    for (lines, want) in cases {
+        let all: Vec<Listed> = [Listed { title: "Same", line: l.clone(), cut: l.clone() } for l in lines]
+        assert fit_lines(mut all, mut text, scootui.draw.text.Run { em: 13.0, weight: 400 }, 100) == want
+    }
+}

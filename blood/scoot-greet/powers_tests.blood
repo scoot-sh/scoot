@@ -77,3 +77,38 @@ test "each refusal has its words" {
     assert Power.ShutDown.refused(.Hung) == "Can't shut down: its command did not finish."
     assert Power.Suspend.deed() == "Suspend" && Power.Restart.deed() == "Reboot" && Power.ShutDown.deed() == "PowerOff"
 }
+
+priv fn with_suspend(move command: Vec<str>) -> Powers {
+    let s = Settings.new()
+    s.suspend = command
+    Powers.new(s)
+}
+
+priv fn until_over(mut p: Powers, now: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } {
+    for _ in 0..500 {
+        p.tick(now)
+        if !p.is_busy(.Suspend) { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+test "a command of the machine's is run once at a time, and what became of it is said" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let cases: [(str, u64, str); 3] = [("exit 0", 1_000, ""), ("exit 3", 1_000, "Can't suspend: its command failed."), ("sleep 9", 1_000 + TOO_SLOW, "Can't suspend: its command did not finish.")]
+        for (line, later, want) in cases {
+            let p = with_suspend(["sh", "-c", line.clone()])
+            assert p.offers(.Suspend) && !p.offers(.Restart) && p.wakes() is .None
+            p.perform(.Suspend, 1_000)
+            assert p.is_busy(.Suspend) && !p.is_busy(.Restart) && p.errand(0) >= 0 && p.wakes() == .Some(1_000 + TOO_SLOW)
+            until_over(mut p, later)
+            assert p.refused == want && p.errand(0) == -1
+        }
+        let p = with_suspend(["/nowhere/to/be/found"])
+        p.perform(.Suspend, 1_000)
+        until_over(mut p, 1_000)
+        assert p.refused == "Can't suspend: its command failed." && !p.is_busy(.Suspend)
+        // Without one, and without logind.
+        p.perform(.Restart, 1_000)
+        assert p.refused == "Can't restart right now. Try again." && !p.is_busy(.Restart)
+    }
+}

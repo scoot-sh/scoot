@@ -76,6 +76,20 @@ test "what a window says of itself is there when it is granted" {
     } }
 }
 
+test "a frame has a colormap of its window's kind, made once" {
+    let t = toy()
+    for id in [APP, APP + 1] {
+        t.create(id, SOME)
+        t.panes[t.panes.len() - 1].visual = 0x99
+        t.map(id, false)
+        t.run()
+        t.w.grant(id)
+        t.run()
+    }
+    assert frame_of(t, APP) != 0 && frame_of(t, APP + 1) != 0
+    assert t.broken == "" && t.colormaps.len() == 2
+}
+
 test "an id that is in use is not given out again" {
     let t = toy()
     t.create(APP, SOME)

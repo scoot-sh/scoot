@@ -3,31 +3,31 @@
 program: scoot
 by: [ -n "$STANDIN_SO" ] || exit 75; STORMS=2 QUIET=1 FIRST_BAD=1 timeout 400 $PYTHON bench/seat.py $PROGRAM
 
-<<<< scoot/drm.blood
+<<<< scoot/drm.blood @seat
 [s.controller, d.frame, 1, 0, number, s.connector]
 ====
 [s.controller, d.frame, 0, 0, number, s.connector]
 >>>>
 
-<<<< scoot/drm.blood
+<<<< scoot/drm.blood @seat
 [a.0, a.1, 1, s.controller, d.frame, 0, 0, 0, 1]
 ====
 [a.0, a.1, 1, s.controller, d.frame, 0, 0, 0, 0]
 >>>>
 
-<<<< scoot/drm.blood
+<<<< scoot/drm.blood @seat
 if d.handle != 0 {
 ====
 if d.handle == 0xffff_ffff {
 >>>>
 
-<<<< scoot/drm.blood
+<<<< scoot/drm.blood @seat
 y * d.pitch.to_u64() + left)
 ====
 y * width.to_u64() * 4 + left)
 >>>>
 
-<<<< scoot/drm.blood
+<<<< scoot/drm.blood @seat
 if c.page.u32(60) != 1 || n == 0
 ====
 if n == 0
@@ -139,18 +139,18 @@ Libs.real_of(s.calls.ay, p, desk.height().to_u32())
 Libs.real_of(s.calls.ay, p, desk.width().to_u32())
 >>>>
 
-<<<< scoot/devices.blood
+<<<< scoot/devices.blood @seat
             let _ = Libs.number_of(s.more.lights, d, s.lit)
 ====
 >>>>
 
-<<<< scoot/devices.blood
+<<<< scoot/devices.blood @seat
 .End { cancelled: Libs.number(s.more.cancelled, g) != 0 }
 ====
 .End { cancelled: false }
 >>>>
 
-<<<< scoot/devices.blood
+<<<< scoot/devices.blood @seat
 .Tip { down: Libs.number(s.more.tip, p) == 1 }
 ====
 .Tip { down: Libs.number(s.more.tip, p) == 0 }
@@ -210,9 +210,9 @@ x.to.0 += by
 >>>>
 
 <<<< scoot/travel.blood
-if w.motion.settling() != settling { restack(mut w) }
+if w.motion.settling() != settling { w.recall() }
 ====
-if w.motion.settling() > settling { restack(mut w) }
+if w.motion.settling() > settling { w.recall() }
 >>>>
 
 <<<< scoot/scene.blood
@@ -256,7 +256,7 @@ if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x) && x.output !
 if at is .Some(i) && w.clients[c].gammas.try_remove(i) is .Some(x)
 >>>>
 
-<<<< scoot/drm.blood
+<<<< scoot/drm.blood @seat
 for k in 0u64..3 { let at = c.page.at + LISTS + k * size;
 ====
 for k in 0u64..3 { let at = c.page.at + LISTS;

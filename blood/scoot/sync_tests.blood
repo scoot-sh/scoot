@@ -258,6 +258,34 @@ test "what was committed for a window that is gone is not shown for the next" {
     assert b.on_show() == 0 && b.e.w.signals.len() == 1 && b.e.g.released.contains(b.one) && !(b.e.w.windows[0].phase is .Shown)
 }
 
+/// Attaches `buffer` without points, and commits.
+priv fn Bench.puts(mut b: Bench, buffer: u32) {
+    scoot.ask.wl_surface_attach(mut b.e.g.out, b.s, buffer, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+}
+
+test "a window that unmaps in line has to be told its size again" {
+    let b = bench()
+    b.shows(b.one, 5, 1)
+    b.puts(0)
+    assert b.e.w.clients[0].line.len() == 2 && !b.e.w.clients[0].failed
+    // It cannot have been told yet, so this is as early as without a line.
+    b.puts(SMALL)
+    assert b.e.w.clients[0].failed
+    // Well done, it waits to be told.
+    let c = bench()
+    c.shows(c.one, 5, 1)
+    c.puts(0)
+    scoot.ask.wl_surface_commit(mut c.e.g.out, c.s)
+    c.says()
+    c.e.w.arrived(c.e.w.asks[0].key)
+    assert c.on_show() == 0 && c.e.w.clients[0].line.is_empty() && c.e.w.windows[0].phase is .Asked
+    c.e.g.show(mut c.e.w, c.s, c.x, SMALL)
+    c.e.w.settle()
+    assert !c.e.w.clients[0].failed && c.e.w.windows[0].phase is .Shown
+}
+
 /// A part of `above`, which acts for itself if `free`.
 priv fn Bench.part(mut b: Bench, above: u32, free: bool) -> (u32, u32) {
     let s = b.e.g.fresh()
@@ -268,6 +296,27 @@ priv fn Bench.part(mut b: Bench, above: u32, free: bool) -> (u32, u32) {
     if free { scoot.ask.wl_subsurface_set_desync(mut b.e.g.out, sub) }
     b.says()
     (s, sub)
+}
+
+test "a window that shows nothing yet loses nothing by saying so in line" {
+    let b = bench()
+    let (part, _) = b.part(b.s, false)
+    b.puts(0)
+    let _ = b.on_show()
+    scoot.ask.wl_surface_commit(mut b.e.g.out, b.s)
+    b.says()
+    let _ = b.on_show()
+    scoot.ask.xdg_surface_ack_configure(mut b.e.g.out, b.x, last_asked(b.e.w, b.e.g, b.s))
+    // Its part's picture is not ready, and holds back what comes after.
+    b.e.w.watches_images = true
+    scoot.ask.wl_surface_attach(mut b.e.g.out, part, b.two, 0, 0)
+    scoot.ask.wl_surface_commit(mut b.e.g.out, part)
+    b.puts(0)
+    b.puts(SMALL)
+    assert b.e.w.clients[0].line.len() == 3 && !b.e.w.clients[0].failed
+    b.e.w.arrived(b.e.w.asks[0].key)
+    let _ = b.on_show()
+    assert b.e.w.windows[0].phase is .Shown && !b.e.w.clients[0].failed
 }
 
 test "a part that acts for itself does not when what it is on does not" {

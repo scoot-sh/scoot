@@ -8,7 +8,7 @@ enum Paint {
     Color(u32)
     /// The element's own `color`.
     Current
-    /// A gradient, or `other` if there is none: a color, or 0 for nothing.
+    /// A gradient or pattern, or `other` if there is none: a color, or 0 for nothing.
     Link { id: Span, other: u32 }
 }
 
@@ -17,6 +17,10 @@ enum Cap { Butt, Round, Square }
 
 @derive(Copy, Eq)
 enum Join { Miter, Round, Bevel }
+
+/// What a shape is made of.
+@derive(Copy, Eq)
+enum Step { Fill, Stroke, Markers }
 
 @derive(Copy)
 struct Style {
@@ -35,12 +39,16 @@ struct Style {
     dash_from: Size = Size {}
     color: u32 = 0xff000000
     seen: bool = true
-    stroke_first: bool = false
+    order: [Step; 3] = [.Fill, .Stroke, .Markers]
     /// Edges are not smoothed.
     hard: bool = false
     font: f64 = 12.0
     /// Filters reckon with light, not with sRGB's numbers.
     light: bool = true
+    /// What is drawn at the first corner of a line, at the last, and at those between.
+    first: Span = Span {}
+    last: Span = Span {}
+    between: Span = Span {}
     // The element's own.
     alpha: f64 = 1.0
     clip: Span = Span {}
@@ -53,6 +61,8 @@ struct Style {
     flood: Paint = .Color(0xff000000)
     flood_alpha: f64 = 1.0
 }
+
+fn Style.marked(s: Style) -> bool { !s.first.empty() || !s.last.empty() || !s.between.empty() }
 
 /// What an element starts with that lies in one with `s`.
 fn Style.child(s: Style) -> Style {
@@ -72,6 +82,9 @@ fn link(t: [u8], at: u64) -> Option<(Span, u64)> {
     while end > hash && (blank(t[end - 1]) || t[end - 1] == '"' || t[end - 1] == '\'') { end -= 1 }
     .Some((Span { at: at + hash + 1, end: at + end }, close + 1))
 }
+
+/// What `url(#...)` names, or nothing.
+priv fn named(t: [u8], at: u64) -> Span { match link(t, at) { .Some(l) => l.0, .None => Span {} } }
 
 /// `at` is where `t` lies in the file.
 fn paint(t: [u8], at: u64) -> Option<Paint> {
@@ -99,10 +112,11 @@ struct Sheet {
 
 const MOST_RULES: u64 = 2000
 
-fn Sheet.read(d: Doc) -> Sheet {
+fn Sheet.read(d: Doc, mut cost: Budget) -> Sheet fails { Bad } {
     let s = Sheet {}
     for part in d.sheets {
         let at = part.at
+        cost.toil((part.end - part.at) * 10)?
         let open: Vec<(Aim, Span)> = []
         let from = at
         while at < part.end {
@@ -115,13 +129,13 @@ fn Sheet.read(d: Doc) -> Sheet {
                 continue
             }
             if c == ',' || c == '{' {
-                if from < at && select(d, Span { at: from, end: at }) is .Some(k) { open.push(k) }
+                if from < at && select(d, Span { at: from, end: at }) is .Some(k) && open.len() < MOST_RULES { open.push(k) }
                 from = at + 1
             }
             if c == '{' {
                 let to = d.text.view_of().find_byte(at, part.end, '}')
                 let first = s.says.len()
-                if open.len() > 0 { d.said(Span { at: at + 1, end: to }, mut s.says) }
+                if open.len() > 0 { d.said(Span { at: at + 1, end: to }, mut s.says, mut cost)? }
                 for o in open { if s.rules.len() < MOST_RULES { s.rules.push(Rule { kind: o.0, name: o.1, from: first, to: s.says.len() }) } }
                 open.clear()
                 at = to
@@ -146,8 +160,12 @@ priv fn select(d: Doc, part: Span) -> Option<(Aim, Span)> {
     .Some((kind, s))
 }
 
+/// What a property takes of memory, in a list that has grown to twice its length.
+priv const SAID: u64 = 48
+
 /// The properties of `a: b; c: d`.
-priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>) {
+priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>, mut cost: Budget) fails { Bad } {
+    cost.toil((part.end - part.at) * 8)?
     let at = part.at
     while at < part.end {
         let end = d.text.view_of().find_byte(at, part.end, ';')
@@ -157,7 +175,7 @@ priv fn Doc.said(d: Doc, part: Span, mut out: Vec<Attr>) {
             let value = trim_span(d, Span { at: colon + 1, end })
             for i in value.at..value.end { if has(d.text, i, b"!important") { value = trim_span(d, Span { at: value.at, end: i }); break } }
             let key = Key.of(d.of(name))
-            if key != .Other { out.push(Attr { key, value }) }
+            if key != .Other { cost.hold(SAID)?; out.push(Attr { key, value }) }
         }
         at = end + 1
     }
@@ -170,33 +188,29 @@ fn trim_span(d: Doc, s: Span) -> Span {
     t
 }
 
-fn Sheet.style(sheet: Sheet, d: Doc, node: u64, over: Style, mut own: Vec<Attr>, mut work: u64) -> Style {
+fn Sheet.style(sheet: Sheet, d: Doc, node: u64, over: Style, mut own: Vec<Attr>, mut cost: Budget) -> Style fails { Bad } {
     let s = over.child()
     let n = d.nodes[node]
-    for i in n.attrs..n.attrs_end {
-        work += d.attrs[i].value.end - d.attrs[i].value.at
-        s.set(d, d.attrs[i], over)
-    }
+    cost.toil(300)?
+    for i in n.attrs..n.attrs_end { s.set(d, d.attrs[i], over, mut cost)? }
     if sheet.rules.len() > 0 {
         let id = d.get(node, .Id) ?? Span {}
         let class = d.get(node, .Class) ?? Span {}
-        work += sheet.rules.len() * (4 + (class.end - class.at) / 8)
+        cost.toil(sheet.rules.len() * (12 + (class.end - class.at) * 2))?
         for kind in [Aim.All, Aim.Name, Aim.Class, Aim.Id] {
             for r in sheet.rules {
                 if r.kind != kind { continue }
                 let name = d.of(r.name)
                 let mine = match kind { .All => true, .Name => d.of(n.name).eq(name), .Class => listed(d.of(class), name), .Id => d.of(id).eq(name) }
-                if mine {
-                    work += r.to - r.from
-                    for i in r.from..r.to { s.set(d, sheet.says[i], over) }
-                }
+                if mine { for i in r.from..r.to { s.set(d, sheet.says[i], over, mut cost)? } }
             }
         }
     }
     if d.get(node, .Style) is .Some(text) {
+        cost.free(own.len() * SAID)
         own.clear()
-        d.said(text, mut own)
-        for a in own { s.set(d, a, over) }
+        d.said(text, mut own, mut cost)?
+        for a in own { s.set(d, a, over, mut cost)? }
     }
     s
 }
@@ -214,7 +228,9 @@ priv fn listed(list: [u8], name: [u8]) -> bool {
 }
 
 /// Takes one property. What makes no sense changes nothing.
-priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style) {
+priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style, mut cost: Budget) fails { Bad } {
+    // It may be read again for what it measures, or as a link.
+    cost.toil(40 + (a.value.end - a.value.at) * 6)?
     let v = trim_span(d, a.value)
     let t = d.of(v)
     let inherit = t.eq(b"inherit")
@@ -233,31 +249,47 @@ priv fn Style.set(mut s: Style, d: Doc, a: Attr, over: Style) {
         .StrokeMiterlimit => { let r = Reader {}; if r.number(t) is .Some(n) && n >= 1.0 { s.miter = n } }
         .StrokeDasharray => if !inherit { s.dashes = if t.eq(b"none") { Span {} } else { v } }
         .StrokeDashoffset => if size(t, s.font) is .Some(n) { s.dash_from = n }
-        .ClipPath => if link(t, v.at) is .Some(l) { s.clip = l.0 } else { s.clip = Span {} }
-        .Mask => if link(t, v.at) is .Some(l) { s.mask = l.0 } else { s.mask = Span {} }
-        .Filter => if link(t, v.at) is .Some(l) { s.filter = l.0 } else { s.filter = Span {} }
+        .ClipPath => s.clip = named(t, v.at)
+        .Mask => s.mask = named(t, v.at)
+        .Filter => s.filter = named(t, v.at)
         .Display => s.shown = !t.eq(b"none")
         .Visibility => if !inherit { s.seen = t.eq(b"visible") }
         .Overflow => s.cut = !(t.eq(b"visible") || t.eq(b"auto"))
-        .PaintOrder => if !inherit { s.stroke_first = stroke_first(t) }
+        .PaintOrder => if !inherit { s.order = order_of(t) }
         .ShapeRendering => if !inherit { s.hard = t.eq(b"crispEdges") || t.eq(b"optimizeSpeed") }
         .StopColor => if paint(t, v.at) is .Some(p) { s.stop = p }
         .StopOpacity => if share(t) is .Some(n) { s.stop_alpha = n }
         .FloodColor => if paint(t, v.at) is .Some(p) { s.flood = p }
         .FloodOpacity => if share(t) is .Some(n) { s.flood_alpha = n }
         .ColorInterpolationFilters => if !inherit { s.light = !t.eq(b"sRGB") }
+        .MarkerStart => if !inherit { s.first = named(t, v.at) }
+        .MarkerMid => if !inherit { s.between = named(t, v.at) }
+        .MarkerEnd => if !inherit { s.last = named(t, v.at) }
+        .Marker => if !inherit { let n = named(t, v.at); s.first = n; s.between = n; s.last = n }
         .FontSize => if size(t, over.font) is .Some(n) { s.font = n.of(over.font) }
         _ => {}
     }
 }
 
-/// What `paint-order` leaves out comes after, fill before stroke.
-priv fn stroke_first(t: [u8]) -> bool {
-    let i: u64 = 0
-    while i < t.len() {
-        if has(t, i, b"fill") { return false }
-        if has(t, i, b"stroke") { return true }
-        i += 1
+/// What `paint-order` leaves out comes after what it names, in the usual order.
+priv fn order_of(t: [u8]) -> [Step; 3] {
+    let out: [Step; 3] = [.Fill, .Stroke, .Markers]
+    let many: u64 = 0
+    let r = Reader {}
+    while many < 3 && !r.done(t) {
+        let from = r.at
+        while r.at < t.len() && !blank(t[r.at]) { r.at += 1 }
+        let name = t[from..r.at]
+        let step: Step = if name.eq(b"fill") { .Fill } else if name.eq(b"stroke") { .Stroke } else if name.eq(b"markers") { .Markers } else { break }
+        // It moves up, and those it passes keep their order.
+        for i in many..3 {
+            if out[i] != step { continue }
+            let k = i
+            while k > many { out[k] = out[k - 1]; k -= 1 }
+            out[many] = step
+            many += 1
+            break
+        }
     }
-    false
+    out
 }

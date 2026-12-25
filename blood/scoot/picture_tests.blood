@@ -295,6 +295,41 @@ test "a frame made from nothing is followed by one of what changed" {
     }
 }
 
+test "a pointer may be one pixel of a color, as large as its client says" {
+    provide { std.os.Libc, scoot.sys.Sys, std.sys.Host } {
+        let w = World.new(400, 300)
+        w.keymap = -1
+        let fd = noise(1)?
+        let g = greet(mut w, fd)
+        let (s, x, _) = g.open(mut w)
+        g.show(mut w, s, x, BIG)
+        w.point(1, 60.0, 40.0)
+        let (b, own, v) = (g.fresh(), g.fresh() + 1, g.fresh() + 2)
+        scoot.ask.wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(mut g.out, PIXELS, b, std.u32.MAX, 0, 0, std.u32.MAX)
+        scoot.ask.wl_compositor_create_surface(mut g.out, COMPOSITOR, own)
+        scoot.ask.wp_viewporter_get_viewport(mut g.out, VIEWPORTS, v, own)
+        scoot.ask.wp_viewport_set_destination(mut g.out, v, 3, 2)
+        scoot.ask.wl_surface_attach(mut g.out, own, b, 0, 0)
+        scoot.ask.wl_surface_commit(mut g.out, own)
+        scoot.ask.wl_pointer_set_cursor(mut g.out, POINTER, w.seat.entered, own, 0, 0)
+        g.say(mut w)
+        let p = scoot.paint.Painter.new(400, 300)
+        let shapes = scootcursor.Cursors.new([], "", 0xfffc_fcfc)
+        p.draw(mut w)
+        let before = p.frame.clone()
+        let _ = p.stamp(mut w, mut shapes)
+        assert !w.clients[0].failed
+        let red: u64 = 0
+        for i in 0u64..120_000 {
+            let now = std.bytes.load_u32_le(p.frame, i * 4)
+            if now & 0xffffff == 0xff0000 { red += 1 } else { assert now == std.bytes.load_u32_le(before, i * 4) }
+        }
+        assert red == 6
+        p.close()
+        scoot.sys.close(fd)
+    }
+}
+
 /// Two buffers of a screen that gives them back when it likes: each it is
 /// given must be the frame as it is, with the pointer on it.
 priv fn points_well(seed: u64) -> str needs { scoot.sys.Sys, std.os.Libc, std.sys.Fs } fails { std.os.Errno } {

@@ -411,3 +411,47 @@ test "a screen without a session takes nothing, and Escape leaves it" {
     d.f.back(true, d.now)
     assert d.f.ending() == .Some(.GaveUp("no session is installed"))
 }
+
+test "losses count in a row, for one name, and a pause before a name is no silence of greetd's" {
+    let d = Desk.new()
+    d.reaches()
+    d.now += GIVE_UP * 2
+    d.types("ann")
+    d.enters()
+    d.f.tick(d.now)
+    assert d.f.ending() is .None && !d.f.is_quiet(d.now)
+    for _ in 0..2 { d.turn(.Lost); d.reaches() }
+    // An answer ends the row.
+    d.turn(.Passes)
+    d.turn(.Asks)
+    d.types("no")
+    d.enters()
+    d.turn(.Refuses)
+    d.turn(.Passes)
+    d.turn(.Lost)
+    assert d.f.names_someone()
+    d.reaches()
+    d.turn(.Lost)
+    // Another name begins at none.
+    d.f.back(false, d.now)
+    d.reaches()
+    d.f.empty()
+    d.types("bob")
+    d.enters()
+    d.turn(.Lost)
+    assert d.f.title() == "bob"
+}
+
+test "what PAM said of one question is gone at the next" {
+    let d = Desk.new()
+    d.reaches()
+    d.types("ann")
+    d.enters()
+    d.turn(.Passes)
+    d.f.reply(.Tell { error: false, text: "One" }, d.now)
+    d.f.reply(.Ask { echo: false, text: "Password: " }, d.now)
+    d.types("pw")
+    d.f.enter(d.now)
+    d.f.reply(.Tell { error: false, text: "Two" }, d.now)
+    assert row(d) == "Info: Two"
+}

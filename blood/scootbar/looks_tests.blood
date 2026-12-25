@@ -16,3 +16,15 @@ test "the popup marks the look that is worn, closes on a choice and stays for a 
     assert s.rows.len() == 7 && s.rows[0].does == .Press { deed: .Page, arg: .Some(0), closes: false }
     assert s.rows[1].does == .Press { deed: .Apply, arg: .Some(0), closes: true } && p.command(0, .Some("scoot")) == .Ok(["scoot", "look", "apply", "l14"])
 }
+
+test "with no look worn it says so, over whatever was there" {
+    provide { std.sys.Host } {
+        let l = Looks { state: "", scoot: .None, folders: [] }
+        let (v, w) = (scootbar.view.View {}, scootbar.view.View {})
+        l.show(Settings {}, mut w)
+        v.tip.push_str("old")
+        v.icon = 7
+        l.show(Settings {}, mut v)
+        assert v.same(w) && v.icon == 0
+    }
+}

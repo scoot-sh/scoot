@@ -620,3 +620,54 @@ test "a popup is out of place when the bar moves on its surface, not when its mo
         s.close()
     }
 }
+
+test "a popup looks as it always did" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let marks = ""
+        for look in ["", LOOK, "[bar]\nfill = 'gradient'\npopup-radius = 25\nopacity = 0.5\nshadow = 'glow'"] {
+            let s = stage(look)?
+            let sheet = scootbar.sheet.Sheet {}
+            sheet.words.push_str("words")
+            sheet.row(.Nothing, .Plain)
+            sheet.slide(30, 100)
+            for (face, text) in [(scootbar.sheet.Face.Plain, "plain"), (.Chosen, "chosen"), (.Danger, "danger"), (.Plain, "far too long for the room that there is in a popup of the bar, whatever its letters are, and so it is cut")] {
+                sheet.words.push_str(text)
+                sheet.press(.Drill, .Some(1), false, face)
+            }
+            let brush = scootbar.sheet_paint.Brush.new()
+            let n: u64 = 0xcbf29ce484222325
+            for (dress, hand) in [(s.order.dress, scootbar.sheet_hand.Hand {}), (s.order.dress, scootbar.sheet_hand.Hand { on: .Some(2) }), (s.order.dress, scootbar.sheet_hand.Hand { on: .Some(4), held: .Button(4) }), (s.order.dress.for_tip(s.order.dress.accent), scootbar.sheet_hand.Hand {})] {
+                let o = s.order
+                o.dress = dress
+                let plan = o.plan(sheet, mut s.text)
+                let c = o.canvas(plan, o.asks(plan))
+                let size = (c.width * c.height * 4).to_u64()
+                let fd = scootkit.sys.memfd(size)?
+                defer std.os.close_quiet(move fd)
+                let whole = scootkit.sys.Shared.map(fd.borrow().raw_fd(), size)?
+                brush.paint(mut s.text, dress, c, sheet, hand, c.y, scootkit.tile.Span { lo: 0, hi: c.height }, whole)
+                let got: Vec<u8> = Vec.zeroed_u8(size)
+                assert std.os.Libc.pread(fd.borrow().raw_fd(), mut got, 0)? == size.to_i64()
+                whole.unmap()
+                n = scootbar.painter.mark(scootbar.painter.mark(n, [(c.width & 255).to_u8(), (c.height & 255).to_u8()]), got)
+            }
+            marks.push(" ${n}")
+            s.close()
+        }
+        assert marks == " 4382927505198584871 15229667146400491659 1326317594810425370"
+    }
+}
+
+test "a popup on its way ends when its motion does, and one that stays at its time" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let s = stage("[bar]\nmotion = 'spring'\nmotion-duration-ms = 50")?
+        let p = Pops.new(500)
+        s.shown(mut p, 3, 1)?
+        p.all[0].until = 9
+        p.all[0].life = .Going(1_000)
+        assert p.all[0].ends() == 50_001_000
+        p.all[0].life = .Gone
+        assert p.all[0].ends() == 9
+        s.close()
+    }
+}

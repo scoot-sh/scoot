@@ -288,3 +288,28 @@ test "a bad file names its key" {
     ]
     for (text, want) in cases { assert why_not(text).starts_with(want) }
 }
+
+test "eight commands may run, and one more may not" {
+    for (count, fits) in [(scootbar.custom.MAX_EXEC, true), (scootbar.custom.MAX_EXEC + 1, false)] {
+        let names = ["a${i}" for i in 0..count]
+        let text = "left = ['${std.text.join(names, "','")}']\n"
+        for n in names { text.push("[exec.${n}]\ncommand = ['x']\n") }
+        assert (why_not(text) == "") == fits
+    }
+}
+
+test "numbers are taken from end to end" {
+    for (line, fits) in [("height = 1", true), ("height = 0", false), ("height = 1024", true), ("height = 1025", false), ("padding = 0", true), ("padding = -1", false), ("font-weight = 100", true), ("font-weight = 900", true), ("font-weight = 99", false), ("font-weight = 901", false)] {
+        assert (why_not("[bar]\n${line}") == "") == fits
+    }
+}
+
+test "the config file is where XDG says, else in the home" {
+    provide { std.sim.SimEnvStore(), std.sim.SimSysEnv } {
+        assert default_path() is .None
+        std.sim.Env.set_var("HOME", "/h")
+        assert default_path() == Option<str>.Some("/h/.config/scoot/bar.toml")
+        std.sim.Env.set_var("XDG_CONFIG_HOME", "/x")
+        assert default_path() == Option<str>.Some("/x/scoot/bar.toml")
+    }
+}
