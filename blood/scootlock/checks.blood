@@ -1,0 +1,40 @@
+/// `--check`: whether the locker would work, without locking anything. Whoever
+/// starts it unasked, as scoot does before the machine sleeps, must know first
+/// that it can open the session again.
+namespace scootlock.checks
+
+/// Where PAM looks for a service, the first that has it.
+pub const PAM: [str; 3] = ["/etc/pam.d", "/usr/lib/pam.d", "/usr/etc/pam.d"]
+/// A checker that needs longer to say that it is ready is of no use.
+const READY_MS: i32 = 3000
+
+/// Says what is wrong as one line, or that nothing is.
+pub fn run(options: scootlock.cli.Options, checker: [str], pam: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
+    let why = fault(options.font, checker, pam)
+    std.sys.Stdio.write_out("scootlock: ${if why.is_empty() { "ready to lock" } else { why }}\n") ?? ()
+    if why.is_empty() { scootlock.lock.UNLOCKED } else { scootlock.lock.NOT_LOCKED }
+}
+
+/// What would keep it from locking, or from opening again; or "".
+fn fault(font: str, checker: [str], pam: [str]) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
+    try { let _ = secret.person.Person.find()? } catch { secret.person.Nobody { why } => return why }
+    if !serves(pam) { return "PAM has no service `scootlock` (/etc/pam.d/scootlock; on NixOS security.pam.services.scootlock = {}), so no password would be accepted" }
+    let judge = scootlock.checker.Checker.new(checker)
+    let why = judge.start()
+    if !why.is_empty() { return "cannot start the password checker: ${why}" }
+    let well = judge.answers(READY_MS)
+    judge.stop()
+    if !well { return "the password checker does not work" }
+    try { let _ = scootui.draw.look.Look.load().look.letters(font)?; "" } catch { scootui.fonts.None { why } => "no font (${why})" }
+}
+
+/// Whether PAM has something for us. What has no file of its own gets `other`,
+/// which most systems have refuse everybody.
+fn serves(folders: [str]) -> bool needs { std.sys.Fs } {
+    for f in folders { if std.sys.Fs.exists("${f}/scootlock") ?? false { return true } }
+    for f in folders {
+        let other = std.sys.Fs.read_text("${f}/other") ?? ""
+        if !other.is_empty() { return !other.contains("pam_deny") }
+    }
+    false
+}
