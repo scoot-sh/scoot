@@ -23,16 +23,13 @@ priv const FACES: str = "/var/lib/AccountsService/icons"
 priv fn Limit.decode(l: Limit, bytes: [u8], jpeg: bool) -> image.Image fails { Refused } {
     let caps = image.Caps { max_pixels: l.pixels }
     let .Some(head) = image.probe(bytes, caps) else { fail Refused { why: "not a PNG or a JPEG" } }
-    match head.format {
-        .Png => ()
-        .Jpeg if jpeg => ()
-        _ => fail Refused { why: if jpeg { "not a PNG or a JPEG" } else { "not a PNG" } }
-    }
+    if !(head.format == .Png || jpeg && head.format == .Jpeg) { fail Refused { why: if jpeg { "not a PNG or a JPEG" } else { "not a PNG" } } }
     let size = "${head.w}x${head.h}"
     if head.w == 0 || head.h == 0 || head.w > l.side || head.h > l.side || head.w.to_u64() * head.h.to_u64() > l.pixels { fail Refused { why: "$size is not a picture size this reads" } }
     // A file of a few bytes that claims a huge picture is not worth the room.
     if head.format == .Jpeg && bytes.len() < (((head.w + 7) / 8).to_u64() * ((head.h + 7) / 8).to_u64() + 7) / 8 { fail Refused { why: "it claims $size pixels, more than its bytes can hold" } }
-    try { image.decode(bytes, caps)? } catch { _ => fail Refused { why: "it is damaged, or of a kind this does not read" } }
+    // Not `image.decode`: that brings the readers of five more kinds into the program.
+    try { if head.format == .Png { image.png_decode(bytes, caps, .Libpng)? } else { image.jpeg_decode_with(bytes, caps, image.JpegOptions {})? } } catch { _ => fail Refused { why: "it is damaged, or of a kind this does not read" } }
 }
 
 /// The backdrop in a PNG file's bytes. What shows through it is not kept.

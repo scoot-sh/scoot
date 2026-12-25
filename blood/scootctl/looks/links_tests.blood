@@ -4,7 +4,7 @@ namespace looks
 
 test "what the setup declares is read through links" {
     provide { std.sim.SimDisk(), std.sys.SimFs, std.sys.Env.Test } {
-        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/home/f")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/home/user")
         for d in ["/home/user/scoot", "/store"] { std.sys.Fs.make_dir_all(d)? }
         for (name, text) in [("look-default", "linen\n"), ("look-nix-claims", "color-scheme\n"), ("look-stylix-targets", "gtk\n"), ("look-nix-targets", "cursor\n")] {
             std.sys.Fs.write("/store/${name}", std.bytes.of_str(text))?
