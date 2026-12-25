@@ -32,8 +32,10 @@ A test machine with the real greetd, cage, PAM, logind and systemd, and a made-u
 login screen, has a wrong password refused, logs in, checks logind's session and the user's targets,
 finds the bar and a terminal on the screen, types into it, locks, has a wrong password refused again,
 unlocks, logs out, kills the login screen once and sees it come back, and looks for passwords and
-crashes in the journal. It takes seven pictures. It passed twice from start to end, the second time
-on the code of that time, linked with the GNU linker; with lld it has not run yet. One round needs 45 MB of disk beyond what the build has.
+crashes in the journal. It takes seven pictures. It passed twice from start to end, on earlier
+code linked with the GNU linker. With lld it ran once, on 928f0c9a9, and did all of this, then failed at its last
+check, for crashes: `cage` had aborted in the first seconds, before the machine had a keyboard. The check now counts from the
+restart that follows; it has not run since. One round needs 2 GB of memory and 45 MB of disk beyond what the build has.
 
 It found these, all put right:
 
