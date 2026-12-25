@@ -48,13 +48,20 @@ pub struct Held {
 /// As the Rust compositor has it.
 pub const MAX_TIMELINES: u64 = 128
 pub const MAX_HELD: u64 = 64
+/// Those of an X server are all X programs', and to cut it off would end them
+/// all. A window of theirs has some timelines for each of its pictures.
+const MAX_X_TIMELINES: u64 = 4096
+const MAX_X_HELD: u64 = 512
+
+/// Each that waits may have a descriptor open here.
+fn World.held_for(w: World, c: u32) -> u64 { if w.is_x(c) { std.num.clamp(w.most_pools.to_u64() / 8, MAX_HELD, MAX_X_HELD) } else { MAX_HELD } }
 
 /// The server took a timeline in, or could not: then `handle` is 0.
 pub fn World.timeline_in(mut w: World, a: Arrival, handle: u32) {
     let c = a.client
     let i: u64 = 0
     while i < w.clients[c].timelines.len() && w.clients[c].timelines[i].handle != 0 { i += 1 }
-    if handle == 0 || i == MAX_TIMELINES {
+    if handle == 0 || i >= (if w.is_x(c) { MAX_X_TIMELINES } else { MAX_TIMELINES }) {
         if handle != 0 { w.lost_timelines.push(handle) }
         w.fail(c, a.manager, scoot.wp_linux_drm_syncobj_manager_v1.ERROR_INVALID_TIMELINE, if handle == 0 { "that is no timeline" } else { "too many timelines" })
         return
@@ -165,7 +172,7 @@ fn World.holds_back(mut w: World, c: u32, s: u32, mut change: Change) -> bool {
     let b = change.brings()
     let until: Option<Until> = if change.acquire is .Some(p) { .Some(.Reached { handle: w.clients[c].timelines[p.timeline].handle, value: p.value }) } else if w.watches_images && b != NONE && w.clients[c].buffers[b].image != NONE { .Some(.Drawn { fds: w.clients[c].images[w.clients[c].buffers[b].image].files() }) } else { .None }
     if until is .None && (w.clients[c].line.is_empty() || !w.waits_behind(c, w.clients[c].line.len(), s)) { return false }
-    if w.clients[c].line.len() == MAX_HELD { w.full(c, "commits that wait"); return true }
+    if w.clients[c].line.len() >= w.held_for(c) { w.full(c, "commits that wait"); return true }
     let key: u64 = 0
     if until is .Some(u) {
         w.last_wait += 1

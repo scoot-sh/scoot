@@ -56,6 +56,8 @@ The log says which way is in use, and at the end how many frames went each way:
   a GPU the CPU maps a dma-buf; YUV then shows as background. Captures into dma-bufs are refused.
 - **A keymap from a client** is copied, never mapped: at most 512 KB, 64 included parts, a plain file on a local disk or in
   memory. At most 64 remote devices a client.
+- An X server may have 4,096 timelines, and 512 commits that wait for a GPU (fewer where few files may be open); any other
+  client 128 and 64, as with Rust.
 - An input region of more than 32 steps becomes its bounds. An X server takes 128 windows and 128 menus a client, and a copy
   waits 30 s for a silent partner; past that the X client is cut off, not the server.
 - Xwayland starts with the first X program. After three early deaths it stays off.

@@ -29,3 +29,21 @@ std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) / 2, 0)
 ====
 std.num.min(radius, std.num.max(std.num.min(clip.width(), clip.height()) * 4, 0))
 >>>>
+
+<<<< scoot/sync.blood
+if w.is_x(c) { MAX_X_TIMELINES } else { MAX_TIMELINES }
+====
+MAX_TIMELINES
+>>>>
+
+<<<< scoot/sync.blood
+if w.is_x(c) { std.num.clamp(w.most_pools.to_u64() / 8, MAX_HELD, MAX_X_HELD) } else { MAX_HELD }
+====
+MAX_HELD
+>>>>
+
+<<<< scoot/sync.blood
+std.num.clamp(w.most_pools.to_u64() / 8, MAX_HELD, MAX_X_HELD)
+====
+MAX_X_HELD
+>>>>
