@@ -43,6 +43,8 @@ test "every shape covers what it should" {
         ("<circle cx='5' cy='5' r='4'/>", 50.27f64), ("<ellipse cx='5' cy='5' rx='4' ry='2'/>", 25.13f64), ("<polygon points='0,0 10,0 0,10'/>", 50.0f64), ("<polyline points='0 0 10 0 10 10'/>", 50.0f64),
         ("<path d='M1 1h4v4h-4z'/>", 16.0f64), ("<path d='M0 0 5 0 5 5'/>", 12.5f64), ("<path d='M0,5 C0,0 10,0 10,5 Z'/>", 30.0f64), ("<path d='M0,5 Q5,0 10,5'/>", 16.67f64),
         ("<path d='M1 5a4 4 0 1 1 8 0a4 4 0 1 1-8 0'/>", 50.27f64), ("<path d='M1 5A4 4 0 018.999 5'/>", 24.63f64), ("<path d='M1 5S1 1 5 1 9 5 9 5z'/>", 25.60f64), ("<path d='M0 5Q2.5 0 5 5T10 5'/>", 16.67f64),
+        // Quarters of a circle, the small and the large way round, and a part that starts where the last one was closed.
+        ("<path d='M5 1A4 4 0 0 1 9 5'/>", 4.57f64), ("<path d='M5 1A4 4 0 1 0 9 5'/>", 45.70f64), ("<path d='M1 1h4v4h-4zm5 0h2v2h-2z'/>", 20.0f64), ("<path d='M1 1h2v2zh-1v1z'/>", 2.5f64),
         ("<line x1='0' y1='0' x2='9' y2='9'/>", 0.0f64), ("<rect width='5'/>", 0.0f64), ("<circle r='-2'/>", 0.0f64), ("<path d='L5 5 0 5'/>", 0.0f64), ("<path d=''/>", 0.0f64),
     ] {
         let s = shot(inner, 80)
@@ -82,6 +84,7 @@ test "properties are handed on to what lies inside, but opacity is not" {
     assert shot("<g fill='red'><rect width='10' height='10' fill='inherit'/></g>", 4).at(2, 2) == RED
     assert shot("<g opacity='.5'><g><rect width='10' height='10'/></g></g>", 4).alpha(2, 2) == 128
     assert shot("<rect width='10' height='10' fill='nonsense'/>", 4).at(2, 2) == BLACK
+    assert shot("<g opacity='.5'><mask id='m'><rect width='10' height='10' fill='white'/></mask></g><rect width='10' height='10' mask='url(#m)'/>", 4).alpha(2, 2) == 255
 }
 
 test "currentColor is the color of the element that is painted" {
@@ -114,6 +117,8 @@ test "what is hidden is not drawn" {
 test "a thing used again lies where it is put, with the style of its place" {
     let s = shot("<defs><rect id='r' width='2' height='2'/></defs><use href='#r'/><use href='#r' x='4' y='2' fill='red'/><g transform='scale(2)'><use xlink:href='#r' transform='translate(1 1)' x='2' y='2'/></g>", 10)
     assert s.at(1, 1) == BLACK && s.at(5, 3) == RED && s.at(3, 3) == 0 && s.at(7, 7) == BLACK && s.at(9, 9) == BLACK
+    let symbol = shot("<symbol id='s'><rect width='100%' height='100%'/></symbol><use href='#s' width='10' height='10' fill='red'/>", 4)
+    assert symbol.at(2, 2) == RED
     assert shot("<use href='other.svg#r'/><use href='#none'/><use/>", 4).covered() == 0.0
 }
 
@@ -132,7 +137,7 @@ test "a switch draws the first it can" {
 }
 
 test "a clip path lets through what lies in it" {
-    let clip = "<clipPath id='c'><rect x='2' y='2' width='4' height='4' fill='none'/><circle cx='8' cy='8' r='1' display='none'/><g><rect width='1' height='1'/></g></clipPath>"
+    let clip = "<clipPath id='c'><rect x='2' y='2' width='4' height='4' fill='none' stroke='red' stroke-width='2'/><circle cx='8' cy='8' r='1' display='none'/><g><rect width='1' height='1'/></g></clipPath>"
     let s = shot("${clip}<rect width='10' height='10' clip-path='url(#c)' fill='red'/>", 10)
     assert s.at(3, 3) == RED && s.at(5, 5) == RED && s.at(1, 3) == 0 && s.at(8, 8) == 0 && s.at(0, 0) == 0 && s.covered() == 16.0
     // Units of the thing itself, and a clip path that is clipped too.
@@ -162,6 +167,11 @@ test "a drawing that is not square lies in the middle" {
 test "a file without a size takes that of its view, or of what is in it" {
     for t in ["<svg viewBox='5 5 10 10'><rect x='5' y='5' width='10' height='10'/></svg>", "<svg><rect width='7' height='7'/></svg>", "<svg width='40'  viewBox='0 0 10 10'><rect width='10' height='10'/></svg>", "<svg width='100%' height='100%' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>"] {
         assert Shot { px: draw(std.bytes.of_str(t), 6)?, side: 6 }.covered() == 36.0
+    }
+    // The other side follows from the view.
+    for sides in ["height='40'", "width='40'"] {
+        let t = "<svg ${sides} viewBox='0 0 20 10' preserveAspectRatio='none'><rect width='20' height='10'/></svg>"
+        assert about(Shot { px: draw(std.bytes.of_str(t), 6)?, side: 6 }.covered(), 18.0, 0.1)
     }
     for t in ["<svg/>", "<svg width='0' height='5'/>", "<svg width='-1' height='5'/>", "<svg width='1e9' height='1e9'/>"] {
         assert refusal(t, 6) == "no size"

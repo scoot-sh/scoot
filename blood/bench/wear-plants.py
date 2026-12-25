@@ -74,7 +74,8 @@ def plant(p):
     if not old and by: return 'BROKEN', package, by
     if by: return 'caught', what, by[0]
     if 'refused=0' not in said: return 'unfit', what, '\n'.join(l for l in lines if 'refused' in l)[:400]
-    return ('caught', what, 'hangs or dies') if r.returncode else ('LIVED', what, path)
+    # Where a test fails anyway, a failure says nothing.
+    return ('caught', what, 'hangs or dies') if r.returncode and package not in fails else ('LIVED', what, path)
 
 
 # A test that fails without a bug, too, sees none.

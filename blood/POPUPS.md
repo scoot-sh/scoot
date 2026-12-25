@@ -69,6 +69,13 @@ Every picture that differs was sorted, by where it differs and by what the bar s
 One was a fault of Blood: a pixel of an icon by 1 of 255, for the sums ran in another
 order. `scootkit/area.blood` now adds in Rust's order; the scene `icons` keeps it so.
 
+**The `looks` popup** (`popup_look_scene.py`, with `LOOKS` and `WEAR`): two looks, 35 looks with
+odd names over several pages, looks that come and go while it is open, no `scoot` to start and no
+looks at all; pointer, keys and the control socket. 90 pictures at the three scales: 63 the
+same, 24 differ only in the corners of the popup (fault 7, by 7 of 255 at most) and 3 as said below.
+What is started is the same. Rust forgets on `reload --look` that the pointer is on the module
+(3 pictures), and `msg query` no longer lists the looks until the popup is opened again.
+
 Not tried: a real sound server, logind or tray program. **The network popup was not
 compared with Rust yet**; only unit tests cover it. `bench/wifi.sh` is written for that:
 made-up radios (`mac80211_hwsim`) in network namespaces, an open and a secured
@@ -163,7 +170,6 @@ Writes to the compositor, counted by `bench/writes.py`:
 
 ## Still shaped like Rust, or missing
 
-- The `looks` popup (`WEAR.md`) was not held against Rust's.
 - Placement limits (rows, letters, lines) are numbers taken from Rust.
 - `Pop` has three flags, `ready`, `waits` and `dirty`, where one enum could say which
   of them can be true together. The played compositor covers their orders.

@@ -52,6 +52,8 @@ test "a gradient that is none is one color, or nothing" {
 test "stops never go back, and may be see-through" {
     let s = shot("<linearGradient id='g'><stop offset='.5' stop-color='red'/><stop offset='.2' stop-color='blue'/></linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
     assert s.at(4, 5) == RED && s.at(5, 5) == BLUE
+    let three = shot("<linearGradient id='g'><stop offset='.5' stop-color='red'/><stop offset='.2' stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
+    assert mixed(three, 7, 5, 0.5)
     let clear = shot("<linearGradient id='g'><stop stop-color='red' stop-opacity='0'/><stop offset='100%' style='stop-color:red'/></linearGradient><rect width='10' height='10' fill='url(#g)' fill-opacity='.5'/>", 10)
     assert about(clear.alpha(9, 5).to_f64(), 121.0, 1.0) && clear.at(9, 5) >> 16 & 255 == clear.alpha(9, 5)
     let own = shot("<g color='red'><linearGradient id='g'><stop stop-color='currentColor'/><stop offset='1' stop-color='currentColor'/></linearGradient></g><rect width='10' height='10' fill='url(#g)'/>", 4)

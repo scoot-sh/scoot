@@ -1,8 +1,9 @@
 namespace scootsvg
 
 /// A picture of two by two pixels as PNG: red, green, blue, and nothing.
-priv fn tiny() -> str {
-    let p = image.Image { w: 2, h: 2, pixels: [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0] }
+priv fn tiny() -> str { png(image.Image { w: 2, h: 2, pixels: [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0] }) }
+
+priv fn png(p: image.Image) -> str {
     let file = image.png_encode(p) catch { _ => [] }
     let out: Vec<u8> = Vec.filled(std.enc.base64_encoded_len(file.len(), .Standard), 0)
     out.truncate(std.enc.base64_encode_into(file, .Standard, mut out))
@@ -25,6 +26,11 @@ test "a picture in the file is drawn where it belongs" {
 test "a picture made small is a mean of itself" {
     let s = shot("<image xlink:href='data:image/png;base64,${tiny()}' width='10' height='10'/>", 1)
     assert about(s.alpha(0, 0).to_f64(), 191.0, 1.0)
+    // Only the four in the middle of 64 are there.
+    let dots: Vec<u8> = Vec.filled(256, 0)
+    for i in [27u64, 28, 35, 36] { dots[i * 4 + 3] = 255 }
+    let far = shot("<image xlink:href='data:image/png;base64,${png(image.Image { w: 8, h: 8, pixels: dots })}' width='10' height='10'/>", 1)
+    assert about(far.alpha(0, 0).to_f64(), 16.0, 1.0)
 }
 
 test "nothing outside of the file is looked for" {

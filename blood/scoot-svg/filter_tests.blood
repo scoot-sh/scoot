@@ -25,6 +25,8 @@ test "a blur keeps the amount and spreads it evenly" {
 test "a shadow is moved, blurred and lies below" {
     let s = through("<feOffset dx='2' dy='1' in='SourceAlpha' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge>", "")
     assert s.at(14, 14) == RED && s.at(26, 26) == RED && s.at(30, 20) == BLACK && s.at(14, 29) == 0 && s.at(30, 13) == 0
+    // The shape itself, though another step came before.
+    assert through("<feFlood flood-color='blue'/><feOffset in='SourceAlpha'/>", "").at(20, 20) == BLACK
     let own = through("<feDropShadow dx='2' dy='1' stdDeviation='0' flood-color='blue' flood-opacity='.5'/>", "")
     assert own.at(20, 20) == RED && own.at(30, 20) == 0x80000080
 }
@@ -63,6 +65,7 @@ test "light is reckoned with unless the filter says otherwise" {
     let plain = shot("<filter id='f' color-interpolation-filters='sRGB'>${steps}</filter>${half}", 4).at(2, 2) & 255
     let light = shot("<filter id='f'>${steps}</filter>${half}", 4).at(2, 2) & 255
     assert about(plain.to_f64(), 128.0, 2.0) && about(light.to_f64(), 128.0, 3.0)
+    assert shot("<filter id='f'><feFlood flood-color='#808080'/></filter>${half}", 4).at(2, 2) == 0xff808080
     let twice = "<feColorMatrix values='2 0 0 0 0 0 2 0 0 0 0 0 2 0 0 0 0 0 1 0'/>"
     assert about((shot("<filter id='f'>${twice}</filter>${half}", 4).at(2, 2) & 255).to_f64(), 176.0, 2.0)
     assert shot("<filter id='f' color-interpolation-filters='sRGB'>${twice}</filter>${half}", 4).at(2, 2) & 255 == 255
