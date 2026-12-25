@@ -339,6 +339,28 @@ def broken(scoot):
     s.close()
 
 
+def mute(scoot):
+    """A locker without a font is used all the same, and that is said."""
+    s = Scootlock()
+    s.set("", "echo 'scootlock: ready to lock'; echo 'scootlock: warning: no font here'")
+    d = Desk(scoot, [s.path])
+    notes = []
+    n = Conn(d.bus, lambda path, interface, member, args, sender: (notes.append(args), ("u", (1,)))[1])
+    n.own("org.freedesktop.Notifications")
+    l = Logind(d.bus)
+    check("a locker without a font: the user hears of it", until(lambda: notes) and "no font here" in notes[0][4] and "still locks" in notes[0][4], notes and notes[0][3])
+    check("... a delay is held all the same", ready(l))
+    l.sleep()
+    check("... and the session is locked before it sleeps", d.locked() and s.ran() == 1 and "cannot lock the session" not in d.said())
+    l.falls(False)
+    time.sleep(1)
+    check("... and it is said once", len(notes) == 1 and d.said().count("no font here") == 1)
+    n.close()
+    l.close()
+    d.close()
+    s.close()
+
+
 def red(scoot):
     """A locker that worked when it was tried, and then does not."""
     for name, does in [("fails", "exit 1"), ("hangs", "exec sleep 60"), ("locks and dies", f"{' '.join(LOCKER)} & sleep .3; kill -9 $!; exit 1")]:
@@ -460,7 +482,7 @@ if __name__ == "__main__":
     nights(scoot, LOCKER)
     if sys.argv[2:]:
         nights(scoot, sys.argv[2:])
-    for f in (failing, unwanted, broken, red, neighbour, losses, strangers):
+    for f in (failing, unwanted, broken, mute, red, neighbour, losses, strangers):
         f(scoot)
     print("all as it should be" if not bad else f"{bad} WRONG")
     sys.exit(bad != 0)

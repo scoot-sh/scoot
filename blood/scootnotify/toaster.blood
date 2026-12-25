@@ -133,7 +133,7 @@ pub fn Screen.draw_toast(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Lib
                 let band = scootui.draw.layer.blank(owed.w, owed.h)
                 lens.x -= owed.x
                 lens.y -= owed.y
-                s.brush.toast(mut band, s.toaster.toast[0], s.toaster.shape[0], s.closet, lens)
+                s.brush.toast(mut band, s.toaster.toast[0], s.toaster.shape[0], mut s.closet, lens)
                 s.sh.put(id, owed, band.pixels, 0, (owed.w * 4).to_u64())
                 s.toaster.margin = margin
                 let wish = s.toast_wish()

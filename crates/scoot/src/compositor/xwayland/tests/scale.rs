@@ -24,7 +24,10 @@ use x11rb::protocol::xproto::{
 };
 
 use super::drop::{centre, grabbed, settle, start_wayland_drag, visible};
-use super::live::{BLUE, BLUE_BGRA, CANVAS, Live, RED, RED_BGRA, Shape, live_scaled, live_shaped};
+use super::live::{
+    BLUE, BLUE_BGRA, CANVAS, Live, RED, RED_BGRA, Shape, live_scaled, live_shaped,
+    override_redirect_drawn,
+};
 use super::peer::{Ack, CaptureStep, ClipStep, Step};
 use super::x11::{Props, XClient, eventually};
 use super::xdnd::{Inbox, PROXY_NAME, XDND_VERSION, packed};
@@ -298,11 +301,7 @@ fn an_override_redirect_menu_lands_where_it_put_itself_at_scale_2() {
     menu.override_redirect = true;
     let menu = live.x.map(&menu);
     eventually(&mut live.fixture, "the menu drawn", |fixture| {
-        fixture
-            .state
-            .x11_unmanaged
-            .iter()
-            .any(|known| known.window_id() == menu && known.wl_surface().is_some())
+        override_redirect_drawn(&fixture.state, menu)
     });
     live.drain();
     let rect = {
@@ -896,11 +895,7 @@ fn an_x_drag_finds_its_targets_at_scale_2() {
     });
     other.xdnd_aware(target_xid);
     eventually(&mut live.fixture, "the drop-down drawn", |fixture| {
-        fixture
-            .state
-            .x11_unmanaged
-            .iter()
-            .any(|known| known.window_id() == target_xid && known.wl_surface().is_some())
+        override_redirect_drawn(&fixture.state, target_xid)
     });
     live.drain();
 

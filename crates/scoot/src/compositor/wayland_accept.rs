@@ -229,13 +229,22 @@ fn excluded_name_for(display: Option<&OsStr>, runtime_dir: Option<&OsStr>) -> Op
 /// (missing file = free, anything else that fails to open = conservative
 /// skip), try `LOCK_EX|LOCK_NB` (contended = skip), then verify the locked
 /// fd is still the file on disk (unlinked-between-open-and-flock = retry,
-/// exactly as `bind_absolute` does). A lock proved free is released on
-/// return -- `bind_absolute` re-locks as today -- so a racing sibling that
+/// exactly as `bind_absolute` does). A lock proved free is unlocked before
+/// returning -- `bind_absolute` re-locks as today -- so a racing sibling that
 /// wins between here and the bind still surfaces as `AlreadyInUse`.
 fn lock_blocks_probe(lock_path: &Path) -> bool {
+    lock_blocks_probe_opening(lock_path, |path| File::open(path))
+}
+
+/// [`lock_blocks_probe`] over an explicit open, so a test can keep a second
+/// descriptor of the file the probe locks, as a forked child does.
+fn lock_blocks_probe_opening(
+    lock_path: &Path,
+    mut open: impl FnMut(&Path) -> io::Result<File>,
+) -> bool {
     use std::os::unix::fs::MetadataExt;
     loop {
-        let lock = match File::open(lock_path) {
+        let lock = match open(lock_path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return false,
             Err(_) => return true,
@@ -254,6 +263,11 @@ fn lock_blocks_probe(lock_path: &Path) -> bool {
             Err(_) => return true,
         };
         if fd_meta.dev() == disk_meta.dev() && fd_meta.ino() == disk_meta.ino() {
+            // Unlock, not just close: a child being spawned on another thread
+            // holds a copy of this descriptor until its `exec`, and the lock
+            // would stay held for as long as that copy is open.
+            // SAFETY: as above, `flock` on a valid open fd.
+            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
             return false;
         }
         // Locked a handle since unlinked: retry, as `bind_absolute` does.

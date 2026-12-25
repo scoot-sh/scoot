@@ -58,7 +58,7 @@ from the one packet `Y` that answers a question it sent.
 - Command lines, notes, checker packets, the picture index and keymaps take
   random or damaged input.
 - A keystroke, a frame and a new minute allocate nothing (`@budget`).
-- 34 bugs planted in the lock and the shell (`bench/lock-plant.sh`): four lived at
+- 34 bugs planted in the lock and the shell (`bench/planted/lock.txt`): four lived at
   first, each got a better test, now all are caught. Of 16 in the drawing 15 were
   caught; the last removed a condition that did nothing, now deleted.
 

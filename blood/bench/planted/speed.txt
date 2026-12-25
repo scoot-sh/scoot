@@ -1,0 +1,350 @@
+# None only swaps two things: Blood may take old code for such an edit.
+
+<<<< scootkit/blur.blood  # blur-half
+Mean { half: all / 2,
+====
+Mean { half: all / 2 + 1,
+>>>>
+
+<<<< scootkit/blur.blood  # blur-share
+(1u32 << 24) / all + 1
+====
+(1u32 << 24) / all
+>>>>
+
+<<<< scootkit/blur.blood  # blur-last-rows
+        y += 4
+
+====
+        y += 5
+
+>>>>
+
+<<<< scootkit/blur.blood  # blur-window
+(y - std.num.min(y, radius)) % (radius + 1)
+====
+(y - std.num.min(y, radius + 1)) % (radius + 1)
+>>>>
+
+<<<< scootkit/blur.blood  # blur-tail
+for c in 0..stride - i * 16 {
+====
+for c in 0..stride - i * 16 - 1 {
+>>>>
+
+<<<< scootkit/blur.blood  # blur-two-passes
+for _ in 0..3u64 {
+====
+for _ in 0..2u64 {
+>>>>
+
+<<<< scootkit/blur.blood  # blur-right-edge
+std.num.min(x + radius + 1, last)
+====
+std.num.min(x + radius, last)
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-margin
+let by = 3 * p.radius(sigma)
+====
+let by = 2 * p.radius(sigma)
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-good
+p.good = inner(p.part, 3 * radius, p.all())
+====
+p.good = p.part
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-inner-edge
+if r.right() < all.w { r.right() - by }
+====
+if r.right() < all.w { r.right() }
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-neighbor
+* ratio + 3.0
+====
+* ratio - 1.0
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-start
+* ratio - 3.0, 0.0
+====
+* ratio + 2.0, 0.0
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-rows-from
+.seen_from(p.part.y, p.part.h)
+====
+.seen_from(0, p.part.h)
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-columns-from
+.seen_from(p.part.x, p.part.w)
+====
+.seen_from(0, p.part.w)
+>>>>
+
+<<<< scootui/draw/frost.blood  # frost-all-held
+priv const STEP: i64 = 32
+====
+priv const STEP: i64 = 512
+>>>>
+
+<<<< scootui/frost.blood  # rim-never-grows
+if p.shows(p.under(at, wish.width, wish.height)) {
+====
+if true {
+>>>>
+
+<<<< scootui/frost.blood  # rim-forgets
+had.meet(p.all()).union(
+====
+scootui.draw.geom.NONE.union(
+>>>>
+
+<<<< scootui/frost.blood  # rim-row
+scootui.draw.frost.HEAD + y * row
+====
+scootui.draw.frost.HEAD + (y + 1) * row
+>>>>
+
+<<<< scootui/frost.blood  # rim-keeps-lost
+else { f.entries[i].seen = Seen.Nothing; return }
+====
+else { return }
+>>>>
+
+<<<< scootkit/entry.blood  # entry-no-bit
+e.there[bit / 64] = e.there[bit / 64] | 1u64 << (bit % 64).to_u32()
+====
+e.there[bit / 64] = 1u64 << (bit % 64).to_u32()
+>>>>
+
+<<<< scootkit/entry.blood  # entry-keeps-keys
+    e.keys.clear()
+
+====
+>>>>
+
+<<<< scootkit/entry.blood  # entry-keeps-groups
+    e.groups.clear()
+
+====
+>>>>
+
+<<<< scootkit/entry.blood  # entry-keeps-notes
+    e.notes.clear()
+
+====
+>>>>
+
+<<<< scootkit/entry.blood  # entry-empty-locale
+if at == open + 1 || at + 1 >= p.to
+====
+if at + 1 >= p.to
+>>>>
+
+<<<< scootkit/entry.blood  # entry-plain
+c - '0' < 10 || c == '-'
+====
+c - '0' < 10 || c == '-' || c == ' '
+>>>>
+
+<<<< scootui/draw/lay.blood  # lay-solid
+reduce_min(p) < 0xff00_0000
+====
+reduce_min(p) < 0xf000_0000
+>>>>
+
+<<<< scootui/draw/lay.blood  # lay-nothing
+reduce_max(under) != 0
+====
+reduce_max(under) > 0xff00_0000
+>>>>
+
+<<<< scootui/draw/layer.blood  # run-stale
+                last = under
+
+====
+>>>>
+
+<<<< scootui/draw/layer.blood  # run-never-new
+reduce_max(under ^ last) != 0
+====
+reduce_max(under ^ last) > 0xff
+>>>>
+
+<<<< scootlaunch/looks/sample.blood  # sample-column
+(r * 3).to_u64(), along
+====
+(l * 3).to_u64(), along
+>>>>
+
+<<<< scootlaunch/files.blood  # load-too-long
+if n == bytes.len() { why = "larger
+====
+if n > bytes.len() { why = "larger
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-try-exec
+ && file.get(0, b"TryExec"[..]) is .None
+====
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-notes
+if many && ix.notes.len() == told && 
+====
+if many && 
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-too-soon
+ && mark.settled(began)
+====
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-about
+ ${t.lenient}"
+====
+"
+>>>>
+
+<<<< scootlaunch/files.blood  # kept-few
+ && found.len() >= scootlaunch.kept.WORTH
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-changed
+changed: s.changed.ns }
+====
+changed: 0 }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-mark
+if was != mark { return .None }
+====
+if was.size != mark.size { return .None }
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-hash
+ || std.bytes.load_u64_le(old, 8) != std.hash.xxh64(old[HEAD..], 0)
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-other
+ || !old[HEAD..start].eq(k.new[HEAD..start])
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-path
+if r.same(k.old, path) {
+====
+let _ = r.same(k.old, path)
+        if true {
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-lost
+            k.new.push_bytes(k.old[at..end])
+
+====
+>>>>
+
+<<<< scootlaunch/kept.blood  # kept-flag
+e.bus = flags & 2 != 0
+====
+e.bus = flags & 1 != 0
+>>>>
+
+<<<< scootui/draw/bake.blood  # glow-tie
+> c >> 4 { c + 1 }
+====
+> c >> 4 { c }
+>>>>
+
+<<<< scootui/draw/bake.blood  # glow-dots
+sixteenths(row, x + 3)]
+====
+sixteenths(row, x + 2)]
+>>>>
+
+<<<< scootui/draw/bake.blood  # glow-green
+(c >> 12 & 0xff00)
+====
+(c >> 13 & 0xff00)
+>>>>
+
+<<<< scootui/draw/bake.blood  # glow-stride
+(y - rect.y).to_u64() * stride
+====
+(y - rect.y).to_u64() * bar
+>>>>
+
+<<<< scootui/draw/bake.blood  # glow-row-end
+for k in 0..(end - x).to_u64() { out
+====
+for k in 0..(end - x).to_u64() - 1 { out
+>>>>
+
+<<<< scootui/draw/screen.blood  # ground-kept-place
+(y - b.kept.y) * b.kept.w
+====
+y * b.kept.w
+>>>>
+
+<<<< scootui/draw/screen.blood  # ground-not-kept
+if r.meet(b.kept) != r {
+====
+if false {
+>>>>
+
+<<<< scootui/draw/screen.blood  # ground-made-place
+x: b.rect.x + r.x, y: b.rect.y + r.y
+====
+x: r.x, y: r.y
+>>>>
+
+<<<< scootui/draw/screen.blood  # clock-not-back
+b.uncover(bake, b.layer.all(), mut damage)
+
+====
+
+
+>>>>
+
+<<<< scootui/draw/screen.blood  # clock-whole-damage
+        damage = scootui.draw.geom.NONE
+    }
+====
+    }
+>>>>
+
+<<<< scootui/draw/screen.blood  # card-let-go
+if s.bands[which].holds.card || s
+====
+if s
+>>>>
+
+<<<< scootui/draw/screen.blood  # clock-not-let-go
+if s.bands[which].holds.card || s
+====
+if true || s
+>>>>
+
+<<<< scootui/keyboard.blood  # keys-never-late
+k.later = .Done
+    let .Some(c)
+====
+k.later = .Done
+    if !k.sparing { return }
+    let .Some(c)
+>>>>
+
+<<<< scootui/keyboard.blood  # keys-still-sparing
+    k.sparing = false
+
+====
+    k.sparing = true
+
+>>>>
+

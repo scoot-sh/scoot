@@ -5,7 +5,11 @@ namespace scootui.shell
 @derive(Copy)
 struct Buffer {
     id: u32
-    shared: scootkit.sys.Shared
+    /// The memory's file, until the compositor alone has it.
+    file: i32
+    /// Mapped only once a part of a row changes: whole rows go to the file at
+    /// once, which spares a fault and a wipe for each page of a new buffer.
+    shared: scootkit.sys.Shared = scootkit.sys.UNSHARED
     /// The compositor may still read it.
     busy: bool = false
     /// Of another size or shown only once: ended when it is given back.
@@ -230,7 +234,7 @@ pub fn Shell.close(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     end_object(mut sh, id, 0)
     for i in 0..sh.surfaces[n].buffers.len() {
         end_object(mut sh, sh.surfaces[n].buffers[i].id, 0)
-        sh.surfaces[n].buffers[i].shared.unmap()
+        let_go(mut sh, n, i)
     }
     let _ = sh.surfaces.try_remove(n)
     left(mut sh, id)
@@ -358,9 +362,18 @@ priv fn tidy(mut sh: Shell, n: u64) needs { scootkit.sys.Sys } {
         let b = sh.surfaces[n].buffers[i]
         if !b.spent || b.busy { continue }
         end_object(mut sh, b.id, 0)
-        b.shared.unmap()
+        let_go(mut sh, n, i)
         let _ = sh.surfaces[n].buffers.try_remove(i)
     }
+}
+
+/// This side is done with a buffer's memory.
+priv fn let_go(mut sh: Shell, n: u64, i: u64) needs { scootkit.sys.Sys } {
+    let b = sh.surfaces[n].buffers[i]
+    b.shared.unmap()
+    if b.file >= 0 { scootkit.sys.close(b.file) }
+    sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+    sh.surfaces[n].buffers[i].file = -1
 }
 
 priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc, scootkit.sys.Sys } fails { Lost } {
@@ -369,7 +382,8 @@ priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc
     let file = try { std.os.into_raw(scootkit.sys.memfd(size)?) } catch {
         std.os.Errno { code } => fail Lost { why: "no memory to draw in (error ${code})" }
     }
-    let shared = try { scootkit.sys.Shared.map(file, size)? } catch {
+    // The compositor gets a descriptor of its own, close-on-exec.
+    let theirs = try { std.os.Libc.fcntl(file, 1030, 3i32)? } catch {
         std.os.Errno { code } => {
             std.os.close_quiet(std.os.from_raw(file))
             fail Lost { why: "no memory to draw in (error ${code})" }
@@ -379,7 +393,7 @@ priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc
     sh.wire.begin(sh.have.shm, 0)
     sh.wire.uint(pool)
     sh.wire.int(size.to_i64())
-    sh.wire.end_giving(move std.os.from_raw(file))
+    sh.wire.end_giving(move std.os.from_raw(theirs))
     let id = object(mut sh, .Buffer(sh.surfaces[n].id))
     sh.wire.begin(pool, 0)
     sh.wire.uint(id)
@@ -391,7 +405,7 @@ priv fn new_buffer(mut sh: Shell, n: u64, once: bool) -> u64 needs { std.os.Libc
     sh.wire.uint(if sh.surfaces[n].role == .Layer || sh.surfaces[n].clear { 0 } else { 1 })
     sh.wire.end()
     end_object(mut sh, pool, 1)
-    sh.surfaces[n].buffers.push(Buffer { id, shared, spent: once, owes: scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h } })
+    sh.surfaces[n].buffers.push(Buffer { id, file, spent: once, owes: scootui.draw.geom.Rect { x: 0, y: 0, w: device.w, h: device.h } })
     sh.surfaces[n].buffers.len() - 1
 }
 
@@ -405,9 +419,18 @@ pub fn Shell.put(mut sh: Shell, id: u32, at: scootui.draw.geom.Rect, rows: [u8],
     if at.is_empty() { return }
     assert at.x >= 0 && at.y >= 0 && at.right() <= across
     let length = (at.w * 4).to_u64()
-    for y in 0..at.h {
-        let from = skip + y.to_u64() * stride
-        b.shared.put((((at.y + y) * across + at.x) * 4).to_u64(), rows[from..from + length])
+    let to = ((at.y * across + at.x) * 4).to_u64()
+    if !b.shared.mapped() {
+        if at.w == across && stride == length {
+            let all = length * at.h.to_u64()
+            if (scootkit.sys.pwrite(b.file, rows[skip..skip + all], to) ?? 0) == all { return }
+        }
+        b.shared = scootkit.sys.Shared.map(b.file, (across * sh.surfaces[n].device.h * 4).to_u64()) ?? scootkit.sys.UNSHARED
+        sh.surfaces[n].buffers[i].shared = b.shared
+    }
+    for y in 0..at.h.to_u64() {
+        let (from, there) = (skip + y * stride, to + y * across.to_u64() * 4)
+        if b.shared.mapped() { b.shared.put(there, rows[from..from + length]) } else { let _ = scootkit.sys.pwrite(b.file, rows[from..from + length], there) ?? 0 }
     }
 }
 
@@ -420,8 +443,7 @@ pub fn Shell.show(mut sh: Shell, id: u32) needs { scootkit.sys.Sys } {
     sh.surfaces[n].buffers[i].busy = true
     if sh.surfaces[n].buffers[i].spent {
         // Drawn once: from here on it is the compositor's memory alone.
-        sh.surfaces[n].buffers[i].shared.unmap()
-        sh.surfaces[n].buffers[i].shared = scootkit.sys.UNSHARED
+        let_go(mut sh, n, i)
     }
     if sh.surfaces[n].unsaid { say_scale(mut sh, n) }
     sh.wire.begin(id, 1)

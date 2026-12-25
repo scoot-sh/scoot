@@ -102,7 +102,7 @@ pub fn apply(a: Ask, name: str, w: Wish, keep: bool) needs { std.sys.Fs, std.sys
 }
 
 /// Leaves a copy of this program behind that ends the trial.
-priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, Helpers } fails { scootctl.Failed } {
+priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, Helpers } fails { scootctl.Failed } {
     let args: Vec<str> = ["look", "--state", state.clone()]
     if a.socket is .Some(s) {
         args.push("--socket")
@@ -112,7 +112,7 @@ priv fn start_timer(a: Ask, state: str, since: u64, seconds: u64) needs { std.sy
     let me = std.sys.Process.self_path() ?? ""
     let why: Option<str> = if me == "" { .Some("this program cannot find itself") } else { Helpers.leave(me, args) }
     if why is .Some(w) {
-        forget(state, scoot_look.PREVIEW)
+        forget_trial(state, since)
         fail no("applied, but cannot start the preview reverter: ${w}: the preview timer never started, so the look stays until changed")
     }
     aside("note: preview: reverts in ${seconds}s (`scoot look apply --keep` keeps it)")

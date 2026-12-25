@@ -46,14 +46,16 @@ pub const HELP: str = """
                       the field is on the output with the keyboard, else
                       the first lit output.
       --check         Lock nothing: try the password checker, look for the
-                      PAM service and the font, and say what would keep
-                      scootlock from working. No password is asked for
+                      PAM service, and say what would keep scootlock from
+                      working. Without a font it works, but shows no text:
+                      that is a warning. No password is asked for
       --help          Print this help
       --version       Print the version
 
-    Exit status: 0 unlocked, or --check found nothing wrong; 1 did not
-    lock (stopped before asking for the lock), or would not; 2 bad command line; 3 another locker holds the lock;
-    4 stopped after asking for the lock (the session stays locked).
+    Exit status: 0 unlocked, or --check found that it works; 1 did not lock
+    (stopped before asking for the lock), or would not; 2 bad command line;
+    3 another locker holds the lock; 4 stopped after asking for the lock (the
+    session stays locked).
     """
 
 pub fn parse(args: [str]) -> Order {

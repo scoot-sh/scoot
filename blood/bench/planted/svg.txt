@@ -1,0 +1,265 @@
+<<<< scoot-svg/doc.blood  # a tag closed by another
+fail Bad { why: "closed by another name" }
+====
+>>>>
+
+<<<< scoot-svg/doc.blood  # two drawings in a file
+if ended { fail Bad { why: "a second drawing" } }
+====
+>>>>
+
+<<<< scoot-svg/doc.blood  # the first of two with one id
+.then(b.node.cmp(a.node))
+====
+.then(a.node.cmp(b.node))
+>>>>
+
+<<<< scoot-svg/doc.blood  # the last link counts
+if !far { d.attrs[i].value = read }
+====
+d.attrs[i].value = read
+>>>>
+
+<<<< scoot-svg/doc.blood  # entities without end
+if d.text.len() + (v.end - v.at) > MOST_TEXT
+====
+if false
+>>>>
+
+<<<< scoot-svg/values.blood  # long numbers are cut
+else if !dot && power < 400 { power += 1 }
+====
+>>>>
+
+<<<< scoot-svg/values.blood  # an exponent below zero
+if less { -n } else { n }
+====
+n
+>>>>
+
+<<<< scoot-svg/values.blood  # alpha of a color with four parts
+v >> 8 | (v & 255) << 24
+====
+v
+>>>>
+
+<<<< scoot-svg/values.blood  # two commas pass for one
+&& !comma)
+====
+)
+>>>>
+
+<<<< scoot-svg/values.blood  # transforms in the wrong order
+m = m.on(next)
+====
+m = next.on(m)
+>>>>
+
+<<<< scoot-svg/values.blood  # slice is meet
+{ std.f64.max(sx, sy) } else
+====
+{ std.f64.min(sx, sy) } else
+>>>>
+
+<<<< scoot-svg/style.blood  # a name is stronger than a class
+[Aim.All, Aim.Name, Aim.Class, Aim.Id]
+====
+[Aim.All, Aim.Class, Aim.Name, Aim.Id]
+>>>>
+
+<<<< scoot-svg/style.blood  # opacity is handed on
+Style { alpha: n.alpha, 
+====
+Style { 
+>>>>
+
+<<<< scoot-svg/style.blood  # a color that is currentColor
+t.eq(b"currentColor") || t.eq(b"currentcolor") { s.color
+====
+false { s.color
+>>>>
+
+<<<< scoot-svg/path.blood  # a smooth curve has no handle
+before == 'C' || before == 'S'
+====
+false
+>>>>
+
+<<<< scoot-svg/path.blood  # the other arc
+if large == sweep { -1.0 } else { 1.0 }
+====
+1.0
+>>>>
+
+<<<< scoot-svg/path.blood  # more points after a move
+if command == 'M' { command = 'L' }
+====
+if false {}
+>>>>
+
+<<<< scoot-svg/path.blood  # after closing the pen stays where it was
+    p.now = p.first
+
+====
+>>>>
+
+<<<< scoot-svg/fill.blood  # evenodd is nonzero
+if odd { wind & 1 != 0 } else { wind != 0 }
+                if was
+====
+wind != 0
+                if was
+>>>>
+
+<<<< scoot-svg/fill.blood  # edges are off by a part of a pixel
+sign * part
+
+====
+0
+
+>>>>
+
+<<<< scoot-svg/fill.blood  # a row leaves traces in the next
+e.change[x] = 0
+            e.cover
+====
+e.cover
+>>>>
+
+<<<< scoot-svg/ink.blood  # reflect is repeat
+.Reflect => { let h = t / 2.0; let r = (h - h.floor()) * 2.0; if r > 1.0 { 2.0 - r } else { r } }
+====
+.Reflect => t - t.floor()
+>>>>
+
+<<<< scoot-svg/ink.blood  # the far side of a focus
+t = (b - d.sqrt()) / a
+====
+t = (b + d.sqrt()) / a
+>>>>
+
+<<<< scoot-svg/shade.blood  # stops go back
+at = std.f64.max(at, 
+====
+at = std.f64.max(0.0, 
+>>>>
+
+<<<< scoot-svg/shade.blood  # gradients that refer to one another
+many < CHAIN && 
+====
+>>>>
+
+<<<< scoot-svg/stroke.blood  # a miter without limit
+2.0 <= nib.miter * nib.miter * (1.0 + dot)
+====
+true
+>>>>
+
+<<<< scoot-svg/stroke.blood  # holes where a line bends tightly
+ && std.f64.abs(cross) * nib.half <= room
+====
+>>>>
+
+<<<< scoot-svg/stroke.blood  # no round end where a line turns back
+if turns { by } else { -by }
+====
+std.f64.atan2(cross, dot)
+>>>>
+
+<<<< scoot-svg/path.blood  # caps go by the first piece of a curve
+bent = turn > 0.01
+====
+>>>>
+
+<<<< scoot-svg/stroke.blood  # the first and last dash are two
+let held = closed && on
+====
+let held = false
+>>>>
+
+<<<< scoot-svg/stroke.blood  # corners are joined inside
+let turns = cross > 0.0
+====
+let turns = cross < 0.0
+>>>>
+
+<<<< scoot-svg/draw.blood  # a drawing in itself
+if w.busy.contains(t) || t <= n && f.doc.nodes[t].end > n { return }
+====
+>>>>
+
+<<<< scoot-svg/draw.blood  # work without end
+if w.work > MOST_WORK
+====
+if false
+>>>>
+
+<<<< scoot-svg/draw.blood  # groups in a clip path
+f.doc.nodes[i].tag.shape() || f.doc.nodes[i].tag == .Use { w.node
+====
+true { w.node
+>>>>
+
+<<<< scoot-svg/draw.blood  # a clip path that is clipped itself
+if f.doc.find(s.clip, .Clip) is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }
+====
+>>>>
+
+<<<< scoot-svg/draw.blood  # a symbol is not cut
+let cuts = s.cut && w.mode != .Measure
+====
+let cuts = false
+>>>>
+
+<<<< scoot-svg/draw.blood  # a symbol without the style of its place
+own = f.sheet.style(f.doc, t, s,
+====
+own = f.sheet.style(f.doc, t, Style {},
+>>>>
+
+<<<< scoot-svg/draw.blood  # a file with a height only
+size.x = size.y * v.w / v.h
+====
+size.x = size.y
+>>>>
+
+<<<< scoot-svg/filter.blood  # a filter stays in light
+if last.light { steps.turn(mut last.px, false) }
+====
+>>>>
+
+<<<< scoot-svg/filter.blood  # a flood is taken for light
+let light = s.light && tag != .Flood
+====
+let light = s.light
+>>>>
+
+<<<< scoot-svg/filter.blood  # a wide blur moves
+mean(room, mut line, n, half - 1, half)
+====
+mean(room, mut line, n, half, half - 1)
+>>>>
+
+<<<< scoot-svg/filter.blood  # SourceAlpha
+if alpha || t.eq
+====
+if t.eq
+>>>>
+
+<<<< scoot-svg/picture.blood  # a picture made small loses pixels
+let less = std.f64.clamp((1.0 / std.f64.max(to.scale(), 0.001)).floor(), 1.0, 1024.0).to_u64()
+====
+let less: u64 = 1
+>>>>
+
+<<<< scoot-svg/picture.blood  # a picture is larger than its place
+std.f64.min(lies.f + real.h * lies.d, place.y + place.h)
+====
+lies.f + real.h * lies.d
+>>>>
+
+<<<< scoot-svg/filter.blood  # a filter loses its last column
+within(-(-space.x - space.w).floor(), w.edges.w)
+====
+within(space.x + space.w, w.edges.w)
+>>>>

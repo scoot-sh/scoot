@@ -79,6 +79,28 @@ test "a locker is tried before it is relied on, and again when it or the setting
     } }
 }
 
+test "a locker that shows no text is relied on, and what it warns of is passed on once" {
+    provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
+        let dir = locker("mute", "")?
+        does(dir, "cat ${dir}/says")?
+        std.sys.write_text("${dir}/says", "scootlock: ready to lock\nscootlock: warning: no font\n")?
+        let r = room("[lock]\ncommand = [\"${dir}/scootlock\"]\n")?
+        let now = std.perf.now_ns()
+        r.house.server.look_at_locker(true, now)
+        assert r.until { s => s.trial.fit is .Fits }
+        assert r.house.server.locks_before_sleep() && r.house.server.trial.warned == "no font" && r.house.server.trial.told == ""
+        // It is asked again when something happens, and relied on meanwhile.
+        std.sys.write_text("${dir}/says", "scootlock: ready to lock\n")?
+        r.house.server.look_at_locker(true, now)
+        assert r.house.server.trial.child.pid != 0 && r.house.server.locks_before_sleep()
+        assert r.until { s => s.trial.child.pid == 0 } && r.house.server.locks_before_sleep() && r.house.server.trial.warned == ""
+        r.house.server.look_at_locker(true, now)
+        assert r.house.server.trial.child.pid == 0
+        std.sys.Fs.remove_tree(dir)?
+        r.close()
+    } }
+}
+
 test "without a locker the screen says why, and one is started until one is there" {
     provide { std.Unsafe } { provide { std.sys.Host, std.os.Libc, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel } {
         let dir = locker("red", "echo 'scootlock: the checker is gone'; exit 1")?

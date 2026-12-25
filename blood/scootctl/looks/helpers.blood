@@ -176,9 +176,16 @@ priv fn on_the_path(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } 
     .None
 }
 
-pub fn is_file(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind is .File } catch { std.sys.IoError { .. } => false } }
+/// What a path leads to: `Fs.stat` looks at a link itself, and on NixOS most of
+/// what is in the config folders is a link.
+pub fn stat_of(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
 
-pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } { try { stat_of(path)?.kind is .File } catch { std.sys.IoError { .. } => false } }
+
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { stat_of(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
+
+/// The same, for what is to be removed: a link is left alone.
+pub fn is_own_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.lstat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false } }
 
 pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.len >= 0 } catch { std.sys.IoError { .. } => false } }
 

@@ -1,0 +1,369 @@
+<<<< scootbar/sheet.blood
+if s.rows.len() >= MAX_ROWS || from >= MAX_WORDS
+====
+if s.rows.len() > MAX_ROWS || from >= MAX_WORDS
+>>>>
+
+<<<< scootbar/sheet.blood
+scootkit.text.whole(s.words, std.num.min(s.words.len(), MAX_WORDS), s.words.len())
+====
+std.num.min(s.words.len(), MAX_WORDS)
+>>>>
+
+<<<< scootbar/sheet.blood
+while n / by >= 10
+====
+while n / by > 10
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+if value == was { return .None }
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+if h.held != .Nothing { return .None }
+    let .Some(row) = p.hit
+====
+let .Some(row) = p.hit
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+&& p.hit(x, y + h.scroll) == Option<u64>.Some(row) {
+====
+{
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+std.num.max(std.num.min(to, p.slack()), 0)
+====
+std.num.max(to, 0)
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+h.scroll = to
+    h.held = .Nothing
+====
+h.scroll = to
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+if next is .None && (h.on is .None || i > (h.on ?? 0))
+====
+if h.on is .None || i > (h.on ?? 0)
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+if h.held == .Nothing && h.on is .Some(row) { used
+====
+if h.on is .Some(row) { used
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+.Knob(row, std.num.min(value, most))
+====
+.Knob(row, value)
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+h.scroll = std.num.min(h.scroll, p.slack())
+====
+>>>>
+
+<<<< scootbar/sheet_hand.blood
+s.rows[row].presses()) { h.on = .None }
+====
+true) { h.on = .None }
+>>>>
+
+<<<< scootbar/sheet_plan.blood
+if row < p.rows { .Some(row.to_u64()) }
+====
+if row <= p.rows { .Some(row.to_u64()) }
+>>>>
+
+<<<< scootbar/sheet_plan.blood
+x < p.frame || x >= p.width - p.frame ||
+====
+>>>>
+
+<<<< scootbar/sheet_plan.blood
+(along * most + wide / 2) / wide
+====
+along * most / wide
+>>>>
+
+<<<< scootbar/slide.blood
+.New => .Gone
+        .Coming(_)
+====
+.New => .Going(now)
+        .Coming(_)
+>>>>
+
+<<<< scootbar/slide.blood
+if bottom { down } else { 0.0 - down }
+====
+if bottom { 0.0 - down } else { down }
+>>>>
+
+<<<< scootbar/slide.blood
+.Going(start) => if t.over(since(start, now)) { .Gone } else { l }
+====
+.Going(start) => l
+>>>>
+
+<<<< scootbar/slide.blood
+.Going(start) => t.at(since(start, now))
+====
+.Going(start) => 1.0 - t.at(since(start, now))
+>>>>
+
+<<<< scootbar/tip.blood
+if h.state != .Away { h.state = .Spent(spot) }
+====
+>>>>
+
+<<<< scootbar/tip.blood
+if was { .Hide } else { .Nothing }
+        }
+        .Waiting
+====
+.Nothing
+        }
+        .Waiting
+>>>>
+
+<<<< scootbar/tip.blood
+if now < due { return .Nothing }
+====
+>>>>
+
+<<<< scootbar/tip.blood
+return if space > from { space } else if fits > from { fits }
+====
+return if fits > from { fits }
+>>>>
+
+<<<< scootbar/tip.blood
+if into.rows.len() >= MAX_LINES ||
+====
+if into.rows.len() > MAX_LINES ||
+>>>>
+
+<<<< scootbar/pops.blood
+l.wire.uint(1 | 8)
+====
+l.wire.uint(1)
+>>>>
+
+<<<< scootbar/pops.blood
+    l.drop(x.popup, 0)
+    l.drop(x.role, 0)
+====
+    l.drop(x.role, 0)
+    l.drop(x.popup, 0)
+>>>>
+
+<<<< scootbar/pops.blood
+    l.drop(place, 0)
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if x.keyboard != 0 { if p.seat_version >= 3 { l.drop(x.keyboard, 0) } else { l.turn(x.keyboard, .Dead) } }
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if !p.all[i].dirty || !p.all[i].ready { continue }
+====
+if !p.all[i].dirty { continue }
+>>>>
+
+<<<< scootbar/pops.blood
+if !x.buffers[0].busy { 0 } else if !x.buffers[1].busy { 1 } else { return true }
+====
+if !x.buffers[0].busy { 0 } else { 1 }
+>>>>
+
+<<<< scootbar/pops.blood
+    x.buffers[slot].busy = true
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if b.shown.row(x.now, k) && x.visible(k)
+====
+if x.seen.row(x.now, k) && x.visible(k)
+>>>>
+
+<<<< scootbar/pops.blood
+s.look != t.look || s.y != t.y || s.hand.scroll
+====
+s.look != t.look || s.hand.scroll
+>>>>
+
+<<<< scootbar/pops.blood
+ || (s.hand.pressed() == me) != (t.hand.pressed() == me)
+====
+>>>>
+
+<<<< scootbar/pops.blood
+            p.all[i].waits = false
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if p.all[i].life.moves() { p.all[i].dirty = true }
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if x.life.moves() && !x.waits {
+====
+if !x.waits {
+>>>>
+
+<<<< scootbar/pops.blood
+    p.all = []
+    p.spare = scootbar.sheet.Sheet {}
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if p.all[i].clear() != clear { p.all[i].forget(mut l) }
+====
+>>>>
+
+<<<< scootbar/pops.blood
+b.shared.unmap()
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if areas == x.clicks { return }
+====
+>>>>
+
+<<<< scootbar/pops.blood
+if x.ready { return }
+
+====
+>>>>
+
+<<<< scootbar/pops.blood
+asks.0 > size.0 || asks.1 > size.1 || (canvas
+====
+(canvas
+>>>>
+
+<<<< scootbar/network_join.blood
+if !w.nets.heard.any({ h => h.ssid == ssid })
+====
+if false
+>>>>
+
+<<<< scootbar/network_join.blood
+        stop(mut w.joining)
+
+====
+>>>>
+
+<<<< scootbar/network_join.blood
+    w.picks.clear()
+
+====
+>>>>
+
+<<<< scootbar/toast.blood
+%  (muted)
+====
+% (muted)
+>>>>
+
+<<<< scootkit/tile.blood
+if under != last {
+====
+if false {
+>>>>
+
+<<<< scootkit/tile.blood
+        while end - at >= 16 {
+====
+        while end - at > 0 {
+>>>>
+
+<<<< scootkit/tile.blood
+            last = under
+
+====
+>>>>
+
+<<<< scootkit/depth.blood
+if x >= inner.lo && x < inner.hi { x = inner.hi; continue }
+====
+if x >= inner.lo && x <= inner.hi { x = inner.hi + 1; continue }
+>>>>
+
+<<<< scootkit/depth.blood
+std.num.min(over.x.hi - over.radius, if
+====
+std.num.min(over.x.hi, if
+>>>>
+
+<<<< scootkit/wire.blood
+{ passing[done + n].at } else { length }
+====
+{ length } else { length }
+>>>>
+
+<<<< scootkit/wire.blood
+if p.whose == .Given { std
+====
+if true { std
+>>>>
+
+<<<< scootkit/wire.blood
+if p.whose == .Given { std
+====
+if false { std
+>>>>
+
+<<<< scootkit/wire.blood
+            w.along.clear()
+        } else
+====
+        } else
+>>>>
+
+<<<< scootkit/wire.blood
+        done += n
+
+====
+>>>>
+
+<<<< scootkit/wire.blood
+whose: .Lent })
+    w.flush()?
+====
+whose: .Lent })
+>>>>
+
+<<<< scootkit/sys.blood
+m.control.put_u64_le(0, 16 + n * 4)
+====
+m.control.put_u64_le(0, 20)
+>>>>
+
+<<<< scootkit/sys.blood
+16 + (n + 1) / 2 * 8
+====
+16 + n / 2 * 8
+>>>>
+

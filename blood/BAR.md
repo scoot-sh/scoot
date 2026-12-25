@@ -42,7 +42,7 @@ and the Rust bugs listed.
   viewboxes and PNG files, spoiled at random: taken or refused, never a crash.
 - **No allocation** when a warm bar is measured, placed and painted, in six looks
   (`painter_tests.blood`, `@budget(max_heap_allocs: 0)`).
-- **29 planted bugs** (`bench/bar-plants.py`): 28 are seen by a test. The first round
+- **29 planted bugs** (`bench/planted/bar.txt`): 28 are seen by a test. The first round
   missed 10; tests were added for 9. Still unseen: the size check for a PNG that
   grows while it is read, which needs a race.
 

@@ -57,7 +57,7 @@ nothing too. The other runs are of older builds, from stores in use, not repeate
 | `look-take.py` | `install`, `target add`, `preview --capture`: 224 folders, tar files, addresses and repositories, served by the script itself | 217 the same, 7 differ: below |
 | `look-take.py`, 600 damaged tar files | Blood may take no more than Rust | 0 taken that Rust refuses, 36 refused that Rust takes |
 | `look-watch.py` | `look watch`: 65 saves, whole, cut, moved in, wrong, the folder gone | 63 the same, 2 in the words for a corrupt record |
-| `wear-plants.py` | bugs planted | 45, each built from nothing: 44 caught, and one that the compiler refuses, for `Modules.wear` has no way to the bus. 8 were caught only after new tests |
+| `plants wear` | bugs planted | 45, each built from nothing: 44 caught, and one that the compiler refuses, for `Modules.wear` has no way to the bus. 8 were caught only after new tests |
 
 Of the 7: four are Rust's bugs 1 to 3 below, three are words. Messages
 differ in general by `(os error N)` and in how a TOML error is told.

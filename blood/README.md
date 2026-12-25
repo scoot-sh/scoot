@@ -29,6 +29,10 @@ such as `scootbar/`:
 `DISTRO.md` has the packages for Debian, Ubuntu, Fedora and Arch. `PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the
 login test in a machine of its own, and the CI job.
 
+`bench/plants [LIST...]` plants the bugs of `bench/planted/` one at a time and tells which test
+notices each; `bench/plants --check` only sees that each still fits the code, in a second. A change
+that moves such a line moves the bug along with it. `bench/mutants PACKAGE` makes new ones where none lies.
+
 After changing a package's dependencies, run `blood pkg lock` in this folder.
 
 ## Comparing with the Rust programs
