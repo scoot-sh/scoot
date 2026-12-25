@@ -60,8 +60,11 @@ let
       entry = "scootbar.main";
       description = "Status bar";
     };
+    # `opt`: with Blood's usual 3 these two are larger than Rust's, and no faster
+    # than with this (blood/DISTRO.md).
     scootbg = {
       entry = "scootbg.main";
+      opt = "2";
       description = "Wallpaper daemon";
       install = "wrapProgram $scootbg/bin/scootbg --suffix PATH : ${lib.makeBinPath [ curl ]}";
     };
@@ -81,6 +84,7 @@ let
     };
     scootgreet = {
       entry = "greet.main";
+      opt = "s";
       description = "Login screen for greetd";
     };
     scootlook = {
@@ -103,10 +107,14 @@ let
         {
           inherit output;
           inherit (p) entry;
+          opt = p.opt or "3";
           name = binaryOf output;
         }
       ]
-      ++ lib.mapAttrsToList (name: entry: { inherit output name entry; }) (p.also or { })
+      ++ lib.mapAttrsToList (name: entry: {
+        inherit output name entry;
+        opt = p.opt or "3";
+      }) (p.also or { })
     ) programs
   );
 
@@ -188,7 +196,7 @@ let
       }
       mkdir -p $HOME built
       ${lib.concatMapStringsSep "\n" (
-        b: "blood build ${b.entry} --release $target -o $PWD/built/${b.name}"
+        b: "blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
       ) binaries}
       runHook postBuild
     '';
