@@ -6,7 +6,7 @@ set -u
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/fonts.sh"
 DIR=$1; mkdir -p $DIR; rm -f $DIR/*
 HERE=$(cd $(dirname $0); pwd)
-RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=/tmp/scootbar-blood; S=~/bar-rust-target/release/scoot
+RUST=${RUST:-~/bar-rust-target/release/scootbar-eight}; BLOOD=${BLOOD:-/tmp/scootbar-blood}; S=${SCOOT:-~/bar-rust-target/release/scoot}
 export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ab-run.XXXX) XDG_CONFIG_HOME=$(mktemp -d /tmp/ab-cfg.XXXX)
 mkdir -p $XDG_CONFIG_HOME/scoot $XDG_RUNTIME_DIR/pulse; : > $XDG_CONFIG_HOME/scoot/config.toml
 C=$XDG_CONFIG_HOME/scoot/bar.toml; P=$XDG_RUNTIME_DIR/pulse/native

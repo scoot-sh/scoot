@@ -121,6 +121,13 @@ still to be served, or while he waits for an answer (`wait_idle`, a change of lo
 stays in his socket, and he can send no more once that is full. Rust closes the connection after such a wait; here it
 goes on. One who hangs up while he waits is let go at once.
 
+### Who is heard
+
+All clients' sockets are behind one epoll descriptor (`crowd`), so a turn costs the same beside 5 and 1000 connections; the few
+other descriptors are polled. A connection goes by its place. What was ready may be cut off in the same turn and its place
+taken: then the new one is read once for nothing. A socket that the kernel will not add (it has a limit by user) is polled by
+itself. `bench/crowd-cost.py` measures it.
+
 ### Numbers from clients
 
 **Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that

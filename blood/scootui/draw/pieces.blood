@@ -232,6 +232,9 @@ pub fn Layer.over(mut l: Layer, at: i64, pixel: u32, alpha: u32) {
 /// A layer with nothing on it.
 pub fn blank(width: i64, height: i64) -> Layer { Layer { pixels: Vec.zeroed_u8((std.num.max(width, 0) * std.num.max(height, 0) * 4).to_u64()), width, height } }
 
+/// Whether it is `width` wide and has memory for `rows`, however high it says it is.
+pub fn Layer.holds(l: Layer, width: i64, rows: i64) -> bool { l.width == width && l.pixels.len() >= (width * rows * 4).to_u64() }
+
 /// Lets nothing be there.
 pub fn Layer.clear(mut l: Layer) {
     let length = l.pixels.len()
