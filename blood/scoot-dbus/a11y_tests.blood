@@ -570,6 +570,28 @@ test "a key goes as itself, a password's as a dot, and what tells of typing not 
     }
 }
 
+test "of a password's keys those that say how the next ones type stay here, and a vendor's own go" {
+    let sent: fn(u32) -> Option<Key> = { keysym => handed_on(Key { pressed: true, keysym, code: 38, modifiers: 0 }, true) }
+    for sym in [0xfe00u32, 0xfeff, 0xff20, 0xff3f, 0xff7e, 0xffe1, 0xffe2, 0xffe5, 0xffe6] { assert sent(sym) is .None }
+    for sym in [0xff1fu32, 0xff40, 0xff7d, 0xff7f, 0xffe0, 0xffe3, 0xffe4, 0xffe7, 0x1008_0000, 0x1008_ffff] { assert sent(sym) is .Some(k) && k.keysym == sym }
+    for sym in [0xfdffu32, 0x1_0000, 0x1007_ffff, 0x1009_0000] { assert sent(sym) is .Some(k) && k.keysym == MASK_KEY }
+}
+
+test "a registry that does not say who listens is told all, and one that goes takes its keys along" {
+    let w = World.new()
+    let answers = w.lists[0]
+    let _ = w.lists.try_remove(0)
+    w.give(dbus.Sent { kind: dbus.ERROR, from: dbus.BUS, answers, error: "a.b.NoReply" })
+    assert w.s.listening() && w.s.wanted()
+    show(mut w.s.next, "ann", 2, SECRET, false, 5)
+    w.commit()
+    assert w.members() == "Activate StateChanged "
+    w.key(Key { pressed: true, keysym: 0x61, code: 38, modifiers: 0 }, true)
+    assert w.s.due(w.now) is .Some(_)
+    w.owner(":1.2", "")
+    assert !w.s.listening() && !w.s.wanted() && w.s.due(w.now) is .None
+}
+
 test "a release goes as its press went" {
     for (first, second) in [(true, false), (false, true), (true, true), (false, false)] {
         for code in [0u32, 38, 775] {
