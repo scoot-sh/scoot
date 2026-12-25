@@ -62,8 +62,8 @@ let
       entry = "scootbar.main";
       description = "Status bar";
     };
-    # `opt`: with Blood's usual 3 these two are larger than Rust's, and no faster
-    # than with this (blood/DISTRO.md).
+    # `opt`: with Blood's usual 3 these take more room than they need, and are no
+    # faster than with this (blood/DISTRO.md).
     scootbg = {
       entry = "scootbg.main";
       opt = "2";
@@ -72,6 +72,7 @@ let
     };
     scootlaunch = {
       entry = "scootlaunch.main";
+      opt = "2";
       description = "Launcher and menu";
     };
     scootnotify = {

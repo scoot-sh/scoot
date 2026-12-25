@@ -119,6 +119,11 @@ An icon counts as different with one pixel off by more than 48 of 255 away from 
 - Up to 19 icons that are not square were not compared: resvg's program stretches them.
 - On average pixels differ by 0.2 of 255 (128 pixels) to 3.4 (16 pixels), all at edges.
 
+- The 17 icons that programs on the test machine bring themselves: only `htop` differs, and
+  is the same as Rust's drawn large. Those showed what the themes did not: a filter that
+  only just covers its shape lost the shape's edges, and thirty of them were too much work
+  at 1024 pixels. Now a filter takes in whole pixels and works on nothing else.
+
 In the launcher itself (`bench/launch-icons.py`, 39 icons at three scales) the worst icon
 is 2.1 of 255 off on average; it was 8 before.
 
