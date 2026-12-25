@@ -61,7 +61,7 @@ def run(who, prog, scene, look):
     return dict(alive=alive, focus=focus, second=second, err=err, pics=pics)
 def cpu(p): return int(open("/proc/%d/schedstat" % p.pid).read().split()[0]) / 1000
 def pss(p): return int(re.search(r"^Pss:\s+(\d+)", open("/proc/%d/smaps_rollup" % p.pid).read(), re.M).group(1))
-bad = {"again": 0, "blood": 0}; n = shots = 0
+bad = {"again": 0, "blood": 0}; n = shots = 0; kinds = set()
 scoot = subprocess.Popen([S, "--headless", "--width", "1200", "--height", "700", "--socket", sock], env={**base, "PATH": os.environ["PATH"]}, stdout=log, stderr=log)
 try:
     while not os.path.exists(sock): time.sleep(.05)
@@ -73,7 +73,7 @@ try:
         for look in (None, LIGHT):
             for scene in SCENES:
                 # Once unseen, so that each of the three comes after the same scene.
-                n += 1; run("rust", rust, scene, look); a = run("rust", rust, scene, look); shots += len(a["pics"])
+                n += 1; run("rust", rust, scene, look); a = run("rust", rust, scene, look); shots += len(a["pics"]); kinds.update(map(hash, a["pics"]))
                 for who, prog in (("again", rust), ("blood", blood)):
                     b = run(who, prog, scene, look); diff = [k for k in a if a[k] != b[k]]
                     if not diff: continue
@@ -98,4 +98,5 @@ finally:
 print("%d cases, %d pictures; Rust against itself differs in %d cases, Blood in %d" % (n, shots, bad["again"], bad["blood"]))
 print("%-6s %8s %8s %9s %9s %9s %8s" % ("", "open us", "step us", "fresh KB", "open KB", "rest KB", "idle us"))
 for who, v in cost.items(): print("%-6s %8.0f %8.0f %9.0f %9.0f %9.0f %8.0f" % ((who,) + tuple(statistics.median(x) for x in zip(*v))))
+if not bad["blood"] and len(kinds) < 2: print("all pictures are one and the same: proves nothing"); sys.exit(75)
 sys.exit(bad["blood"] > 0)

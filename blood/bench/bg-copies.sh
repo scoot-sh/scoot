@@ -2,7 +2,7 @@
 # bg-copies.sh RUST BLOOD: whether both wallpaper daemons leave the same blurred
 # pictures for the lock screen and for frosted cards, for pictures of many shapes.
 # PNG files are compared by their pixels: two compressors may differ. SHAPES, some of them only.
-set -u; . "$(dirname "$(realpath "$0")")/lock-session.sh"; bad=0 n=0; R=$(realpath "$1") B=$(realpath "$2")
+set -u; . "$(dirname "$(realpath "$0")")/lock-session.sh"; bad=0 n=0; R=$(realpath "$1") B=$(realpath "$2"); there "$R" "$B"
 O=$(mktemp -d /tmp/blood-bg-copies.XXXX); trap 'rm -rf $O' EXIT
 mkdir $O/said; for s in ${SHAPES:-1920x1080 301x203 64x900 3x2 2600x400}; do magick -seed ${#s} -size $s plasma:tomato-steelblue -strip $O/$s.png; done
 for size in "1920 1080" "1000 700" "300 900"; do for who in R B; do for pic in $O/*.png; do

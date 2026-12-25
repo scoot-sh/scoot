@@ -27,7 +27,7 @@ sub table {
 }
 
 sub messages {
-    my $file = '/tmp/blood-ctl/golden.in';
+    my $file = '/tmp/blood-ctl-golden.in';
     system("$probe gen 77 60000 > $file") == 0 or die;
     open(my $gen, '-|', "$probe codec < $file") or die;
     open(my $in, '<', $file) or die;

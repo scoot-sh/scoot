@@ -155,7 +155,7 @@ def leftovers(i):
     if len(a) != len(b) or a == b: return False
     off = [k // 3 for k in range(0, len(a), 3) if a[k:k+3] != b[k:k+3]]
     return len(off) < 400 and all(b[k*3:k*3+3] == d[k*3:k*3+3] for k in off)
-bad = {"again": 0, "blood": 0}; n = shots = 0; corners = 0
+bad = {"again": 0, "blood": 0}; n = shots = 0; corners = 0; kinds = set()
 # The launcher's words for a program that is not there: Rust shows that a helper
 # failed, Blood why.
 WORDS = ("fails", "typed-fails", "click-error", "click-field")
@@ -166,7 +166,7 @@ try:
         msg("output-scale", "1", scale); time.sleep(.4); msg("pointer", "move", "5", "5"); none = shot(top + "/none.png")
         for c in C:
             if c[0].startswith("windows") and not feet: windows()
-            n += 1; a = run("rust", rust, c, scale); shots += len(a["pics"]); b = run("again", rust, c, scale); d = run("blood", blood, c, scale)
+            n += 1; a = run("rust", rust, c, scale); shots += len(a["pics"]); kinds.update(map(hash, a["pics"])); b = run("again", rust, c, scale); d = run("blood", blood, c, scale)
             for who, x in (("again", b), ("blood", d)):
                 diff = [k for k in a if a[k] != x[k]]
                 if diff == ["pics"] and who == "blood":
@@ -186,4 +186,5 @@ finally:
     for f in feet: f.terminate(); f.wait()
     scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases, %d pictures; Rust against itself differs in %d cases, Blood in %d; %d pictures with old corners in Rust's" % (n, shots, bad["again"], bad["blood"], corners))
+if not bad["blood"] and len(kinds) < 2: print("all pictures are one and the same: proves nothing"); sys.exit(75)
 sys.exit(bad["blood"] > 0)

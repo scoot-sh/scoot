@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# red-test.sh [--list] [--quick] [--all] [NAME...]: whether the scripts here can end badly. Each that
+# gives a verdict is run as red.txt says: with the good programs, which it must be content with; with
+# one that starts, answers and does nothing (stand-in.py); with those on both sides; and with none at
+# all. The last three must end with something else than 0 and say why. A script that is content with
+# one of them would be content with any bug.
+#   --list      only looks that every script is in red.txt and every line there has its script
+#   --quick     leaves out the good programs. A script can then end badly for want of something else
+#   --all       also those that need more than programs (root, a card, nix), as red.txt says
+# PROGRAMS: the folder of the good programs of Blood. RUST: those they are held against, which may be
+# the same. OUT: a folder to work in. TURN: a command that waits for a place on a busy machine.
+# TREE: the Rust sources (this repository). LIMIT: seconds for one
+# (180). SAID: a folder to keep what each said.
+set -u; cd "$(dirname "$0")" || exit 2; HERE=$PWD
+list= quick= rare= only=(); for a in "$@"; do case $a in --list) list=1 ;; --quick) quick=1 ;; --all) rare=1 ;; *) only+=("$a") ;; esac; done
+bad=0
+if [ ${#only[@]} = 0 ]; then
+  listed=$(sed -nE 's/^(verdict|needs|counts|helps|apart) ([^ :]+).*/\2/p' red.txt | sort -u)
+  for f in $(find . -maxdepth 2 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.pl' -o -path './[a-z]*' ! -name '*.*' ! -path './*/*' \) | sed 's,^\./,,' | sort); do
+    grep -qxF -- "$f" <<< "$listed" || { echo "red.txt says nothing of $f: does it give a verdict?"; bad=1; }
+  done
+  for f in $listed; do [ -e "$f" ] || { echo "red.txt names $f, which is not here"; bad=1; }; done
+fi
+[ -z "$list" ] || { [ $bad = 1 ] || echo "ok   red.txt knows every script"; exit $bad; }
+[ -d "${PROGRAMS:-}" ] || { sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+PROGRAMS=$(realpath "$PROGRAMS"); RUST=$(realpath "${RUST:-$PROGRAMS}"); OUT=${OUT:-$(mktemp -d)}
+rm -rf "$OUT"/{well,idle,at}; mkdir -p "$OUT"/{well,idle}; OUT=$(realpath "$OUT")
+# What they test may be a tool of this folder, or Blood itself.
+for p in "$PROGRAMS"/* "$PWD"/{plants,leaves.py,stopped.py,pretended.sh} "$PWD"/../{link,label}.sh "$(command -v blood)"; do [ ! -e "$p" ] || ln -s "$p" "$OUT/well/"; done
+for p in "$OUT/well"/* "$RUST"/*; do p=$(basename "$p"); [ -e "$OUT/idle/$p" ] || install -m 755 stand-in.py "$OUT/idle/$p"; done
+export RUST PROGRAMS OUT HERE HOST=$RUST; . ./fonts.sh; export FONT JET PANEL_FONT=$FONT LOOKS=${LOOKS:-$HERE/../../looks} TREE=${TREE:-$HERE/../..}
+BARE=$(tr : '\n' <<< "$PATH" | while read -r p; do [ -x "$p/blood" ] || printf '%s:' "$p"; done); export BARE=${BARE%:}
+ran=0
+# one NAME HOW THESE THOSE COMMAND: runs it on these, held against those, and judges.
+one() {
+  local name=$1 how=$2 code=0 said; local own=$OUT/at/${2// /-}; export IT=$3 OLD=$4 AT=$own/at
+  rm -rf "$own"; mkdir -p "$AT"
+  # In the foreground: whoever ends this group ends leaves.py too, and with it all the rest.
+  ${TURN:-} timeout --foreground -k 5 "${LIMIT:-180}" python3 "$HERE/leaves.py" bash -c "$5" > "$own/said" 2>&1 < /dev/null || code=$?
+  # What it holds against them, or else its last word.
+  said=$(grep -aE 'WRONG|BAD|FAILED|DIFFER|differs|DEAD|GONE|proves nothing|not run' "$own/said" | head -1); [ $code != 0 ] && [ -n "$said" ] || said=$(grep -av '^ *$' "$own/said" | tail -1)
+  said=$(tr -d '\0' <<< "$said" | cut -c1-150)
+  [ -z "${SAID:-}" ] || { mkdir -p "$SAID"; cp "$own/said" "$SAID/${name//[ \/]/_}-${how// /_}"; }
+  case $how:$code in
+    "the good programs:0") echo "ok   $name is content with $how: $said" ;;
+    "the good programs:"*) echo "BAD  $name ends with $code for $how: $said"; return 1 ;;
+    *:0) echo "BAD  $name is content with $how: $said"; return 1 ;;
+    *:124 | *:137 | *:143) echo "BAD  $name never ends with $how: $said"; return 1 ;;
+    *) [ -n "$said" ] || { echo "BAD  $name does not say what is wrong with $how"; return 1; }; echo "ok   $name, $how: ends with $code: $said" ;;
+  esac
+}
+while IFS= read -r line; do
+  case $line in verdict\ *) ;; needs\ *) [ -n "$rare" ] || continue ;; *) continue ;; esac
+  line=${line#* }; name=${line%%:*} command=${line#*: }; script=${name%% *}
+  [ ${#only[@]} = 0 ] || [[ " ${only[*]} " == *" $script "* ]] || continue
+  ran=$((ran + 1))
+  [ -n "$quick" ] || one "$name" "the good programs" "$OUT/well" "$RUST" "$command" || bad=1
+  # These wait more than they work, and none looks at the time it takes.
+  jobs=()
+  bad_end() { one "$name" "$@" "$command" > "$OUT/end${#jobs[@]}" & jobs+=($!); }
+  bad_end "one that does nothing" "$OUT/idle" "$RUST"
+  # Two that do nothing look alike.
+  [[ $command != *OLD* ]] || bad_end "nothing on both sides" "$OUT/idle" "$OUT/idle"
+  bad_end "no program" "$OUT/none" "$RUST"
+  for i in "${!jobs[@]}"; do wait "${jobs[$i]}" || bad=1; cat "$OUT/end$i"; done
+done < red.txt
+[ $ran -gt 0 ] || { echo "nothing was run"; bad=1; }
+echo "$ran scripts, $([ $bad = 0 ] && echo "all can end badly" || echo "BAD")"; exit $bad

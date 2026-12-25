@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # pretended-test.sh [LOCKER...]: no script here sends a password to a locker, or starts a
 # login screen, that could reach the real PAM. Lockers of our own making note how they are
-# started: a refused one may be asked, and nothing else. LOCKER: must be refused as well.
+# started: a refused one may be asked, and nothing else. LOCKER: must be refused as well. ASK: another pretended.sh.
 set -u
 cd "$(dirname "$0")" || exit 9
 . ./fonts.sh
 type -P python3 perl >/dev/null || { echo "needs python3 and perl: not run" >&2; exit 9; }
-T=$(mktemp -d) || exit 9; TRUE=$(type -P true); trap 'rm -rf "$T"' EXIT; bad=0
+ask=${ASK:-./pretended.sh}; T=$(mktemp -d) || exit 9; TRUE=$(type -P true); trap 'rm -rf "$T"' EXIT; bad=0
 ok() { if [ "$1" = "$2" ]; then echo "ok   $3"; else echo "BAD  $3: $1, not $2"; bad=1; fi; }
 made() { printf '#!/bin/sh\necho "$*" >> %s\n%s\n' "$T/$1.asked" "$2" >"$T/$1"; chmod +x "$T/$1"; }
 made real 'echo "scootlock: unexpected argument" >&2; exit 2'
@@ -15,10 +15,10 @@ made more 'echo "no pretended checker"'
 made silent 'exit 0'
 made hangs 'exec sleep 30'
 made good 'echo "pretended checker"'
-for p in real fails more silent hangs none; do ./pretended.sh "$T/$p" 2>/dev/null; ok $? 9 "refused: $p"; done
-./pretended.sh "$T/good"; ok $? 0 "taken: good"
-./pretended.sh "$T/good" "$T/real" 2>/dev/null; ok $? 9 "refused: one of two"
-for p in "$@"; do ./pretended.sh "$p" 2>/dev/null; ok $? 9 "refused: $p"; done
+for p in real fails more silent hangs none; do "$ask" "$T/$p" 2>/dev/null; ok $? 9 "refused: $p"; done
+"$ask" "$T/good"; ok $? 0 "taken: good"
+"$ask" "$T/good" "$T/real" 2>/dev/null; ok $? 9 "refused: one of two"
+for p in "$@"; do "$ask" "$p" 2>/dev/null; ok $? 9 "refused: $p"; done
 
 # Each script, with the one that is refused in every place where a locker goes.
 export SCOOT="$TRUE" OUT=$T/out; R=$T/real G=$T/good
