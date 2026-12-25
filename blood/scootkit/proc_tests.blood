@@ -88,7 +88,7 @@ test "a child gets this process's environment, less what is left out and with wh
             let argv: [str; 3] = ["sh", "-c", "echo \"$${HOME-gone} $${PATH:+there}\" > ${note}"]
             let d = if apart { detach_without(argv, ["HOME", "HOM"])? } else { attend(argv, ["HOME"])? }
             assert d.out == -1
-            if !apart { assert d.over(true) == .Some(0) && d.over(true) is .None }
+            if !apart { assert d.over(true) == .Some(0) && d.over(true) is .None && d.ended == -1 }
             let found = ""
             for _ in 0..400 {
                 found = std.sys.Fs.read_text(note) ?? ""

@@ -94,6 +94,15 @@ test "a label is read as UTF-8" {
     assert at == label.len()
 }
 
+test "each character is written in its bytes" {
+    for c in "a\u{7f}\u{80}é\u{7ff}\u{800}€\u{ffff}\u{10000}😀\u{10ffff}".chars() {
+        let (out, want): (Vec<u8>, str) = ([], "")
+        push_char(mut out, c.to_u64().to_u32())
+        want.push_scalar(c)
+        assert out.view_of().eq(std.bytes.of_str(want))
+    }
+}
+
 test "control characters are written the shortest way" {
     let out: Vec<u8> = []
     quote(mut out, b"\n\t\r\x08\x0c\x01\x1f\x7f")
