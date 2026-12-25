@@ -8,7 +8,7 @@ protocol is cut off, and another takes its place.
 Each round is a headless compositor of its own with a seed of its own, which is printed;
 `--seed N --rounds 1` plays that one again (the clients' part is the same, the times are
 not). Ends with 1 if a compositor went or did not answer, after telling where it trapped.
-KEEP=FOLDER keeps the last requests before it went."""
+KEEP=FOLDER keeps the last requests before it went, and those of clients cut off."""
 import argparse, collections, importlib.util, json, os, random, re, select, socket, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -299,7 +299,8 @@ def play(seed, until):
             if h.c.gone or 'no answer' in h.c.log:
                 e = h.c.last.get(('wl_display', 'error'))
                 if w.proc.poll() is None and 'no answer' in h.c.log: why = 'NO ANSWER for 5 s' + late(w, h); break
-                off[re.sub(r'[-\d.]+', 'N', str(e[2]))[:60] if e else 'cut off without a word'] += 1
+                reason = re.sub(r'[-\d.]+', 'N', str(e[2]))[:60] if e else 'cut off without a word'; off[reason] += 1
+                if os.environ.get('KEEP') and off[reason] == 1: open(f"{os.environ['KEEP']}/cut-{seed}-{re.sub('[^a-z]+', '-', reason.lower())[:30]}.txt", 'w').write('\n'.join(h.done) + f'\n{e}')
                 h.c.sock.close(); w.clients.remove(h.c); all.remove(h)
             if w.proc.poll() is not None: break
             if step % 9 == 0: w.ask(type='pointer_move', x=r.uniform(0, 1280), y=r.uniform(0, 800))
