@@ -38,8 +38,13 @@ def main():
     if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0): sys.exit("leaves.py: " + os.strerror(ctypes.get_errno()))
     def told(number, _): sweep(); os._exit(128 + number)
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s, told)
-    try: code = subprocess.Popen(sys.argv[1:]).wait()
+    try: child = subprocess.Popen(sys.argv[1:])
     except OSError as e: print(f"leaves.py: {sys.argv[1]}: {e.strerror}", file=sys.stderr); return 127
+    # Orphans end here too, and one that nobody waits for still looks alive to who looks for it.
+    while child.returncode is None:
+        p, how = os.wait()
+        if p == child.pid: child.returncode = os.waitstatus_to_exitcode(how)
+    code = child.returncode
     sweep()
     return code if code >= 0 else 128 - code
 
