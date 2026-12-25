@@ -47,6 +47,20 @@ test "a part of shared memory is written where it lies, within its own bounds" {
     }
 }
 
+test "a child has as few files as its parent had, and the parent keeps its many" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let first = scootkit.sys.have_files(300)
+        for most in [200u64, 0] {
+            let c = start_modest(["sh", "-c", "ulimit -Sn"], [], true, most)?
+            let said = all_of(c.out)
+            let _ = c.over(true)
+            c.shut()
+            assert said == if most > 0 { "200\n" } else { "300\n" }
+        }
+        assert scootkit.sys.have_files(first) == 300
+    }
+}
+
 priv fn link(pid: str, n: u32) -> str needs { std.sys.Fs } { std.sys.Fs.read_link("/proc/${pid}/fd/${n}") ?? "?" }
 
 test "a child that may speak prints where its parent does, and reads nothing" {

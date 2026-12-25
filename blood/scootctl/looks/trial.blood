@@ -119,7 +119,7 @@ pub fn ask_foot(path: str) -> Answer needs { Helpers } fails { scootctl.Failed }
 }
 
 /// A folder only this program sees, for as long as it asks.
-pub fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { scootctl.Failed } {
+pub fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Env } fails { scootctl.Failed } {
     let root = std.sys.temp_dir()
     sweep_scratch(root)
     let (pid, n) = std.sys.Fs.temp_seed(tag)
@@ -148,7 +148,7 @@ priv fn stage(path: str, what: str, text: str) needs { std.sys.Fs } fails { scoo
 
 /// Asks both, changing the inputs until they take the files. `done` goes
 /// into the notes; `session` has foot look at a session's own settings too.
-pub fn Draft.try_out(mut d: Draft, done: str, session: bool, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Helpers } fails { scootctl.Failed } {
+pub fn Draft.try_out(mut d: Draft, done: str, session: bool, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     if Helpers.find("scootbar") is .None && (d.look.foot() is .None || Helpers.find("foot") is .None) {
         notes.push("no `scootbar` found: bar fragment unchecked")
         if d.look.foot() is .Some(_) { notes.push("no `foot` found: foot fragment unchecked") }
@@ -161,7 +161,7 @@ pub fn Draft.try_out(mut d: Draft, done: str, session: bool, mut notes: Vec<str>
 }
 
 /// One of them alone, for what is said of a look that both refuse.
-pub fn Draft.try_each(mut d: Draft, done: str, mut f: Findings) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Helpers } {
+pub fn Draft.try_each(mut d: Draft, done: str, mut f: Findings) needs { std.sys.Fs, std.sys.Env, Helpers } {
     let folder = try { scratch("trial")? } catch { scootctl.Failed { why } => {
         f.errors.push(why)
         return

@@ -57,9 +57,6 @@ pub const ROWS: [Row; 18] = [
     Row { flag: "--clock-format", key: "clock.format", takes: .Clock, value: "FMT", default: "'%-I:%M %P'", about: "the clock, as strftime; with %S or %T it ticks every second" }
 ]
 
-/// The modules in the order the help and the refusals list them.
-pub const LISTED: [scootbar.module.Module; 14] = [.Battery, .Clock, .Workspaces, .Title, .Minimap, .Volume, .Microphone, .Network, .Brightness, .Media, .Bluetooth, .Tray, .Power, .Looks]
-
 /// A setting given as a flag.
 pub struct Given {
     pub flag: str
@@ -108,7 +105,7 @@ pub fn extra(command: str, argument: str) -> Usage { Usage { why: "unexpected ar
 /// Refuses `what`, naming the one of `known` that was likely meant, or else
 /// as `otherwise` says.
 pub fn hinted(command: str, what: str, known: [str], topic: str, otherwise: Usage) -> Usage {
-    let .Some(near) = scootkit.words.suggest(what, known) else { return Usage { why: otherwise.why.clone() } }
+    let .Some(near) = common.words.suggest(what, known) else { return Usage { why: otherwise.why.clone() } }
     Usage { why: "unexpected `${what}` for `${command}` (did you mean `${near}`? see `${topic}`)" }
 }
 
@@ -172,7 +169,7 @@ priv fn modules(flag: str, word: str) -> toml.Value fails { Usage } {
         if name == "|" { marks += 1 } else {
             if scootbar.module.Module.of(name) is .None {
                 let all = ""
-                for m in LISTED { all.push(" ${m.name()}") }
+                for m in scootbar.module.LISTED { all.push(" ${m.name()}") }
                 fail Usage { why: "`${flag}`: no module `${scootkit.words.escaped(name)}` in this build (it has:${all})" }
             }
             count += 1

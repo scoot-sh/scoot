@@ -1,22 +1,21 @@
 /// Bytes in as they come, whole lines out. It knows of no socket, so its tests
 /// can cut a stream anywhere.
-namespace ipc
-
-/// More than the picture of any screen takes.
-pub const MAX_LINE: u64 = 1 << 30
+namespace common.lines
 
 pub struct Lines {
     /// Handed out up to `from`, and looked through for a line's end up to `seen`.
     priv have: Vec<u8> = []
     priv from: u64 = 0
     priv seen: u64 = 0
+    /// A line longer than this is past all reason.
+    pub max: u64
 }
 
 /// Where a line lies: valid until more is fed.
 @derive(Copy, Eq)
 pub struct Span { priv from: u64, priv to: u64 }
 
-pub fn Lines.new() -> Lines { Lines {} }
+pub fn Lines.new(max: u64) -> Lines { Lines { max } }
 
 /// The next line that is whole, without its end.
 pub fn Lines.next(mut l: Lines) -> Option<Span> {
@@ -44,7 +43,7 @@ pub fn Lines.of(l: Lines, at: Span) -> [u8] from { l } { l.have[at.from..at.to] 
 /// Takes more in; false once a line has grown past all reason.
 pub fn Lines.feed(mut l: Lines, bytes: [u8]) -> bool {
     let rest = l.have.len() - l.from
-    if rest + bytes.len() > MAX_LINE { return false }
+    if rest + bytes.len() > l.max { return false }
     // Never moves more than was handed out since.
     if l.from > 0 && l.from >= rest {
         l.have.copy_within(0, l.from, rest)

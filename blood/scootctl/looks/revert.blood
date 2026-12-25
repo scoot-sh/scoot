@@ -28,42 +28,36 @@ priv fn still_on(state: str, since: u64) -> Option<Pending> needs { std.sys.Fs }
     }
 }
 
-/// Goes back once. The change looks again whether the trial is on, under the
-/// lock it holds, so nothing chosen in between is lost.
-priv fn go_back_once(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Busy } {
+/// Goes back once. One hold covers it, from the look whether the trial is still
+/// on to its end, so that who keeps the look or chooses another is heard before
+/// or after, never between.
+fn go_back_once(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Busy } {
     let lock = try { hold_state(at.state)? } catch { Busy { why } => fail Busy { why: "cannot lock the state dir: ${why}" }, _ => ? }
-    let on: Result<Option<Pending>, str> = try { .Ok(still_on(at.state, since)?) } catch { scootctl.Failed { why } => .Err(why) }
-    let before: Option<str> = .None
-    let done = false
-    let bad = ""
-    match on {
-        .Err(why) => bad = why.clone()
-        .Ok(.None) => done = true
-        .Ok(.Some(p)) => {
-            before = p.back_to.clone()
-            if p.back_to is .None { bad = end_look(at) }
-        }
-    }
+    let went: Result<Went, str> = try { .Ok(go_back_held(c, at, since)?) } catch { scootctl.Failed { why } => .Err(why) }
     lock.release()
-    if bad != "" { fail no(bad) }
-    if done { return .Overtaken }
-    let .Some(name) = before else {
+    match went { .Ok(w) => w.clone(), .Err(why) => fail no(why.clone()) }
+}
+
+priv fn go_back_held(c: scoot_look.Catalog, at: Desk, since: u64) -> Went needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed } {
+    let .Some(on) = still_on(at.state, since)? else { return .Overtaken }
+    let .Some(name) = on.back_to else {
+        let bad = end_look(at)
+        if bad != "" { fail no(bad) }
         forget(at.state, scoot_look.PREVIEW)
         return .Back { name: .None }
     }
-    let paper = match on { .Ok(.Some(p)) => if p.wallpaper is .Some(from) { Paper.From { name: from.clone() } } else { Paper.Own }, _ => Paper.Own }
+    let paper = if on.wallpaper is .Some(from) { Paper.From { name: from.clone() } } else { Paper.Own }
     // The change itself ends the trial that was on.
-    try { let _ = apply_look(c, name, Wish { paper, since: .Some(since) }, at)? } catch {
+    try { let _ = apply_held(c, name, Wish { paper, since: .Some(since) }, at)? } catch {
         Overtaken { .. } => return .Overtaken
         Undone { why, back_to, wrong } => fail no("the preview could not revert: ${Undone { why, back_to, wrong }.text()}")
         scootctl.Failed { why } => fail no("the preview could not revert: ${why}")
-        _ => ?
     }
-    .Back { name: .Some(name) }
+    .Back { name: .Some(name.clone()) }
 }
 
 /// To having no look, as before the trial. What went wrong, or nothing.
-priv fn end_look(at: Desk) -> str needs { std.sys.Host, Helpers, Peers } {
+priv fn end_look(at: Desk) -> str needs { std.sys.Fs, std.sys.Env, Helpers, Peers } {
     if scoot_look.read_record(at.state) is .Present { record } {
         let r = record.clone()
         let notes: Vec<str> = []
@@ -75,9 +69,8 @@ priv fn end_look(at: Desk) -> str needs { std.sys.Host, Helpers, Peers } {
     } catch { scootctl.Failed { why } => why }
 }
 
-pub fn revert(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
-    let since = a.number("--from") ?? 0
-    std.sys.Clock.sleep(std.time.seconds((a.number("--after") ?? 0).to_i64()))
+pub fn revert(a: Ask, since: u64, seconds: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+    std.sys.Clock.sleep(std.time.seconds(std.num.min(seconds, FOREVER).to_i64()))
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = try { desk(a)? } catch { scootctl.Failed { why } => {
         announce(UNDONE_TITLE, cut(why, MOST_WHY, "…"))

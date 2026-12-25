@@ -137,7 +137,7 @@ pub fn Screen.meet(mut s: Screen, kit: Kit) {
 
 /// Lets go of the clock's pixels until they change with the next minute: they are on
 /// the screen. The card's change with every key, and stay.
-pub fn Screen.rest(mut s: Screen, which: u64) needs { std.sys.Fs, scootui.line.Pages, scootkit.sys.Sys } {
+pub fn Screen.rest(mut s: Screen, which: u64) needs { std.sys.Fs, secret.line.Pages, scootkit.sys.Sys } {
     if s.bands[which].holds.card || s.bands[which].layer.pixels.len() == 0 { return }
     scootui.draw.release.bytes(std.mem.take(mut s.bands[which].layer.pixels))
 }

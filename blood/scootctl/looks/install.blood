@@ -4,22 +4,22 @@ namespace looks
 
 priv struct Landed { name: str, folder: str, dropped: Vec<str> = [], kept: Vec<str> = [], fetched: Option<str> = .None, notes: Vec<str> = [] }
 
-pub fn install(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+pub fn install(a: Ask, from: str, trust: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Dns, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let .Some(data) = scoot_look.data_home() else { fail no("no home resolves: set XDG_DATA_HOME or HOME") }
     let home = std.path.join(data, "scoot/installed-looks")
-    let p = match source_of(a.name)? {
+    let p = match source_of(from)? {
         .Repository { url } => {
             let .Some(git) = Helpers.on_path("git") else { fail no("cannot install from a git URL: no `git` on PATH (install git, or clone the repository yourself and run `scoot look install DIRECTORY`)") }
             aside("cloning ${shown_url(url)} (depth 1)")
             try { cloned(git, url)? } catch { scootctl.Failed { why } => fail no("${shown_url(url)}: ${why}") }
         }
         .Path => {
-            let kind = try { std.sys.Fs.lstat(a.name)?.kind } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${a.name}: ${kind.message()}") }
-            if kind is .Dir { Parcel.of_folder(a.name)? } else { Parcel.of_tar(a.name)? }
+            let kind = try { std.sys.Fs.lstat(from)?.kind } catch { std.sys.IoError { kind, .. } => fail no("cannot stat ${from}: ${kind.message()}") }
+            if kind is .Dir { Parcel.of_folder(from)? } else { Parcel.of_tar(from)? }
         }
     }
-    let done = land(p, home, c, a.has("--trust"))?
+    let done = land(p, home, c, trust)?
     if a.json {
         let o = Object {}
         o.text("installed", done.name)
@@ -37,7 +37,7 @@ pub fn install(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers } fails { scoo
     tell_notes(done.notes)
 }
 
-priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+priv fn land(p: Parcel, home: str, c: scoot_look.Catalog, trust: bool) -> Landed needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Dns, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let .Some(at) = p.files.find_index({ f => f.name == "look.toml" }) else { fail no("refused: no look.toml: not a look") }
     let t = match scoot_look.read(p.files[at].bytes) {
         .Ok(t) => t
@@ -81,7 +81,7 @@ priv fn named_files(t: scoot_look.Sheet) -> Vec<str> {
 }
 
 /// Has the look whole in `stage`, checks it as it will be, and moves it home.
-priv fn settle_in(files: Vec<scoot_look.File>, t: scoot_look.Sheet, stage: str, c: scoot_look.Catalog, trust: bool, mut done: Landed) needs { std.sys.Host, std.os.Libc, Helpers } fails { scootctl.Failed } {
+priv fn settle_in(files: Vec<scoot_look.File>, t: scoot_look.Sheet, stage: str, c: scoot_look.Catalog, trust: bool, mut done: Landed) needs { std.sys.Fs, std.sys.Env, std.sys.Dns, std.os.Libc, Helpers } fails { scootctl.Failed } {
     let folder = std.path.join(stage, done.name)
     try { for part in ["fonts", "apps"] { std.sys.Fs.make_dir_all(std.path.join(folder, part))? } } catch { std.sys.IoError { kind, .. } => fail no("cannot stage the install: ${kind.message()}") }
     for f in files { try { std.sys.Fs.write(std.path.join(folder, f.name), f.bytes.clone())? } catch { std.sys.IoError { kind, .. } => fail no("cannot stage ${f.name}: ${kind.message()}") } }

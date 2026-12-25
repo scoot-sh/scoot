@@ -16,10 +16,10 @@ scootlock	scootlock/checker.blood	'Y' if asked && rest.len() == 0	'Y' if asked	a
 scootlock	scootlock/checker.blood	    line.clear()\n    if sent	    if sent	the password stays after it was asked
 scootlock	scootlock/checker.blood	if heard is .Broken(_) { c.stop() }	-	a broken checker is kept
 scootlock	scootlock/backdrop.blood	.ReadNonBlockNoFollow	.ReadNonBlock	a link is followed
-scootui	scootui/line.blood	scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.max))	scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.len / 2))	half of the password is wiped
-scootui	scootui/line.blood	    scootkit.sys.wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))\n	-	a cut leaves the tail in memory
-scootui	scootui/line.blood	if l.len + n > l.max { return put }	if l.len + n > l.max + 1 { return put }	one byte too many
-scootui	scootui/line.blood	if l.kind == .Secret { 0 } else { l.word_left() }	l.word_left()	the caret tells where words start
+scoot-secret	scoot-secret/line.blood	scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.max))	scootkit.sys.wipe(mut l.bytes.slice_mut(l.at, l.at + l.len / 2))	half of the password is wiped
+scoot-secret	scoot-secret/line.blood	    scootkit.sys.wipe(mut l.bytes.slice_mut(l.at + from + rest, l.at + l.len))\n	-	a cut leaves the tail in memory
+scoot-secret	scoot-secret/line.blood	if l.len + n > l.max { return put }	if l.len + n > l.max + 1 { return put }	one byte too many
+scoot-secret	scoot-secret/line.blood	if l.kind == .Secret { 0 } else { l.word_left() }	l.word_left()	the caret tells where words start
 scootui	scootui/repeat.blood	(now - h.at) / step + 1	1	late repeats pile up
 scootui	scootui/repeat.blood	if h.code == code { r.held = .None }	r.held = .None	any key up stops the repeat
 scootui	scootui/surface.blood	.buffers[i].busy = true	.buffers[i].busy = false	a buffer in use is drawn into

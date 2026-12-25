@@ -1,0 +1,112 @@
+/// Every order in which two clients, a command and the clock can meet.
+namespace scoot.tokens
+
+// What tests elsewhere look at.
+fn Tokens.count(t: Tokens) -> u64 { t.good.len() }
+fn Tokens.first_name(t: Tokens) -> Vec<u8> { if t.good.len() > 0 { spelled(t.good[0].words) } else { [] } }
+fn Tokens.last_serial(t: Tokens) -> u32 { t.strokes[(t.next + t.strokes.len() - 1) % t.strokes.len()].serial }
+fn Tokens.give_strokes(mut t: Tokens, client: u32) { for i in 0..t.strokes.len() { t.strokes[i].client = client } }
+
+/// What we know of a token that someone was given.
+@derive(Eq, Hash)
+priv struct Given { name: Vec<u8>, at: u64, deserved: bool, spent: bool = false }
+
+@derive(Eq, Hash)
+priv struct Room {
+    // All of its `Tokens` but the seal, which is always the same.
+    good: Vec<Token> = []
+    made: u64 = 0
+    strokes: [Stroke; 16] = [Stroke {}; 16]
+    next: u64 = 0
+    given: Vec<Given> = []
+    /// Of each client: when it was last told of a key.
+    told: [Option<u64>; 2] = [.None; 2]
+    now: u64 = 0
+    steps: u64 = 0
+}
+
+priv fn Room.tokens(s: Room) -> Tokens { Tokens { good: s.good.clone(), made: s.made, strokes: s.strokes, next: s.next } }
+
+@derive(Copy, std.Show)
+priv enum Act { Strike(u32), Ask(u32), Borrow(u32), Command, Start, End, Use(u64), Wait }
+
+@derive(Copy)
+priv struct Desk {}
+
+impl verify.Model<Room, Act> for Desk {
+    fn init(_m: Desk, mut out: Vec<Room>) { out.push(Room {}) }
+
+    fn actions(_m: Desk, s: Room, mut out: Vec<Act>) {
+        for c in [0u32, 1] { out.push(.Strike(c)); out.push(.Ask(c)); out.push(.Borrow(c)) }
+        for a in [Act.Command, Act.Start, Act.End, Act.Wait] { out.push(a) }
+        for i in 0..s.given.len() { out.push(.Use(i)) }
+    }
+
+    fn step(_m: Desk, from: Room, a: Act) -> Option<Room> {
+        if from.steps == 6 { return .None }
+        let (s, t) = (from.clone(), from.tokens())
+        s.steps += 1
+        match a {
+            // Each has a serial of its own.
+            .Strike(c) => { t.struck(c, c + 1, s.now); s.told[c.to_u64()] = .Some(s.now) }
+            .Ask(c) => {
+                let deserved = if s.told[c.to_u64()] is .Some(at) { s.now < at + STROKE_LIFE } else { false }
+                s.given.push(Given { name: t.for_client(c, .Some(c + 1), s.now), at: s.now, deserved })
+            }
+            // By the key of the other one.
+            .Borrow(c) => s.given.push(Given { name: t.for_client(c, .Some(2 - c), s.now), at: s.now, deserved: false })
+            .Command => s.given.push(Given { name: std.slice.to_vec(std.bytes.of_str(t.for_command(s.now) ?? "")), at: s.now, deserved: true })
+            .Start => t.started(7)
+            .End => { let _ = t.ended(7) }
+            .Use(i) => { if t.named(s.given[i].name, s.now) is .Some(x) { t.spend(x) }; s.given[i].spent = true }
+            .Wait => s.now += STROKE_LIFE
+        }
+        s.made = t.made
+        s.strokes = t.strokes
+        s.next = t.next
+        s.good = std.mem.replace(mut t.good, [])
+        .Some(s)
+    }
+
+    fn check(_m: Desk, s: Room, mut broken: Vec<verify.FailureId>) {
+        let t = s.tokens()
+        for g in s.given {
+            let good = g.deserved && !g.spent && s.now < g.at + TOKEN_LIFE
+            if t.named(g.name, s.now) is .Some(_) != good { broken.push(verify.FailureId.invariant(if good { "a token that should be good is not" } else { "a token is good that should not be" }, .Custom("good"))) }
+        }
+    }
+}
+
+impl verify.Named<Act> for Desk { fn action_name(_m: Desk, a: Act) -> str { "${a}" } }
+
+test "a token is good for whom the user has just used, once and for a while, in every order" {
+    let found = verify.spec<Desk, Room, Act>(Desk {}).try_explore(name: "tokens", max_states: .Some(900_000))
+    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
+        let path: str = ""
+        for a in steps { path = "${path} ${a}" }
+        std.r#test.fail_msg(path)
+    }
+    found.verdict.assert_proved()
+    assert found.space.states_len() > 1000
+}
+
+test "tokens do not pile up, and no two are alike" {
+    let t = Tokens.sealed(std.crypto.SipKey.from_bytes([7; 16]))
+    let seen: Vec<str> = []
+    for _ in 0..MAX_TOKENS { if t.for_command(5) is .Some(x) { assert x.len() == 32 && !seen.contains(x); seen.push(x) } }
+    assert seen.len() == MAX_TOKENS && t.for_command(5) is .None
+    assert t.for_command(5 + TOKEN_LIFE) is .Some(_) && t.count() == 1
+    // Another secret, other tokens.
+    let u = Tokens.sealed(std.crypto.SipKey.from_bytes([8; 16]))
+    assert u.for_command(5) is .Some(x) && !seen.contains(x)
+}
+
+test "a command's token is its own until it ends" {
+    let t = Tokens {}
+    assert t.for_command(0) is .Some(_)
+    t.started(7)
+    assert t.for_command(0) is .Some(_)
+    t.started(8)
+    assert t.of_command(7, 0) is .Some(x) && x.pid == 7 && t.of_command(9, 0) is .None && t.of_command(8, TOKEN_LIFE) is .None
+    assert t.ended(7) is .Some(y) && y.ended && y.is_fresh(1) && t.ended(7) is .None && t.of_command(7, 0) is .None && t.of_command(8, 0) is .Some(_)
+}

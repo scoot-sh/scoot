@@ -65,7 +65,7 @@ pub fn Checker.stop(mut c: Checker) needs { std.os.Libc, scootkit.sys.Sys } {
 }
 
 /// Asks about `line`, and forgets it here. False if it cannot be asked.
-pub fn Checker.ask(mut c: Checker, mut line: scootui.line.Line) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn Checker.ask(mut c: Checker, mut line: secret.line.Line) -> bool needs { std.os.Libc, scootkit.sys.Sys } {
     let sent = c.socket >= 0 && !c.asked && line.send('P', c.socket)
     line.clear()
     if sent { c.asked = true }

@@ -37,7 +37,7 @@ Lines are Rust without tests, comments included (2026-12-23).
 | Step | What | Lines |
 |---|---|---|
 | 1 | scootbar's remaining modules (17 of 18 done) | 49,800 |
-| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` exist, and so do `scoot-ipc` and the first of `scootui` (surfaces, keyboard, text line, list); rows, fields, icons and font lookup; buttons, menus and looks to do | 71,400 |
+| 2 | shared packages: `scootkit` (Wayland wire, drawing, text, commands, control socket) and `scoot-dbus` exist, and so do `scoot-ipc` and the first of `scootui` (surfaces, keyboard, list), and `scoot-secret` and `scoot-common`; rows, fields, icons and font lookup; buttons, menus and looks to do | 71,400 |
 | 3 | scoot-core, the layout: done, byte for byte the Rust one's state (`CORE.md`); the compositor runs on it | 6,600 |
 | 4 | scootlock (done, `UI.md`), scootnotify (done, `NOTIFY-UI.md`, `APPS2.md`), scootlaunch (done, `LAUNCH.md`, `WEAR.md`), scootgreet (done but for touch and a real greetd, `SMALL.md`, `GREET-UI.md`), scootbg and scoot-look (done, `BG.md`), scootctl (`msg` done, `look` done, `LOOKS.md`, `WEAR.md`), portal (done, `SMALL.md`) | 127,100 |
 | 5 | scoot, the compositor: headless runs foot and both bars, pixel for pixel the Rust one (`COMPOSITOR.md`) | 118,900 |

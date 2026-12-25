@@ -1,0 +1,74 @@
+/// Reads a `look` command line and prints what was read as Rust prints its own,
+/// so that the two can be compared to the letter. Nothing is run.
+namespace look_words
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let words = [std.text.from_utf8_lossy(a.view_of()) for a in std.os.args_bytes()]
+    try {
+        let (ask, command) = scootctl.read_look(words)?
+        std.sys.Stdio.write_out(std.bytes.of_str("${shown(command)} state: ${maybe(ask.state)} socket: ${maybe(ask.socket)} json: ${ask.json}\n")) ?? ()
+        0
+    } catch { scootctl.Usage { why } => {
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str("scoot: ${why}\n")) ?? ()
+        2
+    } }
+}
+
+fn text(s: str) -> str { "\"${s}\"" }
+
+fn maybe(s: Option<str>) -> str { if s is .Some(v) { "Some(${text(v)})" } else { "None" } }
+
+fn number(n: Option<u64>) -> str { if n is .Some(v) { "Some(${v})" } else { "None" } }
+
+fn from(o: scoot_look.Origin) -> str { match o { .Shipped => "Shipped", .Declared => "Declared", .User => "User", .Installed => "Installed" } }
+
+fn trigger(p: looks.Plan) -> str {
+    let two = "light: ${text(p.light)}, dark: ${text(p.dark)}"
+    match p.on {
+        .Hours { light, dark } => "Schedule(Schedule { ${two}, light_from: Clock(${light}), dark_from: Clock(${dark}) })"
+        .Sun { place } => "Sun(Sun { ${two}, place: Location { lat_micro: ${millionths(place.latitude())}, lon_micro: ${millionths(place.longitude())} } })"
+        .Desktop => "Portal(Portal { ${two} })"
+    }
+}
+
+fn millionths(degrees: f64) -> i64 { (degrees * 1_000_000.0).round().to_i64() }
+
+fn shown(c: looks.Command) -> str {
+    match c {
+        .List { names_only } => "List { names: ${names_only} }"
+        .Current => "Current"
+        .Show { name } => "Show { name: ${text(name)} }"
+        .Validate(of) => "Validate { target: ${text(of.target)}, origin: ${from(of.origin)}, trust: ${of.trust} }"
+        .Build { of, out } => "Build { target: ${text(of.target)}, out: ${text(out)}, origin: ${from(of.origin)}, trust: ${of.trust} }"
+        .Apply { name, how, keep } => {
+            let paper: Option<str> = match how.paper { .Keep => .None, .Own => .Some("own"), .From { name: other } => .Some(other.clone()) }
+            "Apply { name: Some(${text(name)}), no_toolkit: ${!how.toolkit}, trust: ${how.trust}, no_helix: ${how.spared.contains("helix")}, no_btop: ${how.spared.contains("btop")}, no_leaves: ${!how.daemons}, from_compositor: ${how.by == "compositor"}, for_secs: ${number(how.seconds)}, keep: ${keep}, only_if_generation: ${number(how.since)}, wallpaper: ${maybe(paper)} }"
+        }
+        .Keep => "Keep"
+        .Cycle(step) => "Cycle { step: ${match step { .Next => "Next", .Prev => "Prev", .Random => "Random" }} }"
+        .Pick => "Pick"
+        .Sync { toolkit } => "Sync { no_toolkit: ${!toolkit} }"
+        .Toolkit { to } => "Toolkit { action: ${if to is .Some(on) { "Some(${on})" } else { "None" }} }"
+        .New { name, base } => "New { name: ${text(name)}, source: Base(${text(base)}) }"
+        .Draw(d) => {
+            let polarity = if d.dark is .Some(dark) { if dark { "Some(Dark)" } else { "Some(Light)" } } else { "None" }
+            let base = match d.base { .Usual => "Default", .Nothing => "None", .Named(b) => "Named(${text(b)})" }
+            "New { name: ${text(d.name)}, source: Image { path: ${text(d.picture)}, polarity: ${polarity}, base: ${base} } }"
+        }
+        .Watch { folder, origin, toolkit } => "Watch { dir: ${text(folder)}, no_toolkit: ${!toolkit}, origin: ${from(origin)} }"
+        .Preview { target, origin, shot } => {
+            let taken = if shot is .Some(s) { "capture: true, out: ${maybe(s.out)}, width: ${s.width}, height: ${s.height}, timeout_secs: ${s.seconds}" } else { "capture: false" }
+            "Preview { target: ${maybe(target)}, ${taken}, origin: ${from(origin)} }"
+        }
+        .Install { from: path, trust } => "Install { path: ${text(path)}, trust: ${trust} }"
+        .AddTarget { from: path, trust } => "TargetAdd { path: ${text(path)}, trust: ${trust} }"
+        .Export { name, out } => "Export { name: ${text(name)}, out: ${maybe(out)} }"
+        .Save { name } => "Save { name: ${text(name)} }"
+        .Wiring => "Wiring"
+        .Auto(.Tell) => "Auto { action: Status }"
+        .Auto(.Off) => "Auto { action: Off }"
+        .Auto(.On { plan }) => "Auto { action: On(${trigger(plan)}) }"
+        .Fire { plan } => "Auto { action: Fire(${trigger(plan)}) }"
+        .Revert { since, seconds } => "PreviewRevert { from: ${since}, after: ${seconds} }"
+    }
+}

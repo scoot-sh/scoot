@@ -3,11 +3,11 @@
 namespace looks
 
 priv fn plans() -> Vec<Plan> {
-    let out: Vec<Plan> = []
-    for hours in ["07:00/19:30", "19:30/07:00", "00:00/23:59", "23:59/00:00"] { if Plan.of("dawn", "moonrise", .Some(hours.clone()), .None) is .Some(p) { out.push(p.clone()) } }
-    for at in [("51.5074", "-0.1278"), ("-90", "180"), ("0", "0"), ("0.000001", "-179.999999")] { if Plan.of("dawn", "moonrise", .None, .Some((at.0.clone(), at.1.clone()))) is .Some(p) { out.push(p.clone()) } }
-    if Plan.of("dawn", "moonrise", .None, .None) is .Some(p) { out.push(p.clone()) }
-    out
+    let all: Vec<When> = []
+    for hours in ["07:00/19:30", "19:30/07:00", "00:00/23:59", "23:59/00:00"] { if When.hours(hours) is .Some(on) { all.push(on) } }
+    for (lat, lon) in [("51.5074", "-0.1278"), ("-90", "180"), ("0", "0"), ("0.000001", "-179.999999")] { if scoot_look.Place.parse(lat, lon) is .Some(place) { all.push(.Sun { place }) } }
+    all.push(.Desktop)
+    [Plan { light: "dawn", dark: "moonrise", on } for on in all]
 }
 
 test "what a unit says is read back as it was meant" {
@@ -30,13 +30,13 @@ test "what a unit says is read back as it was meant" {
         assert back.service()? == text
         assert back.exe == exe && back.state == p.state
         // Any word more, less or changed is somebody's own doing.
-        for (old, new) in [(" look ", " look  "), ("--light dawn", "--light moonrise"), ("--dark", "--darker"), ("ExecStart=\"", "ExecStart="), ("_auto-fire", "_auto-fire x"), ("ExecStart", "Exec")] { assert read_service(text.replace(old, new)) is .Err(_) }
+        for (old, new) in [(" look ", " look  "), ("--light dawn", "--light moonrise"), ("--light dawn", "--light Dawn"), ("--dark", "--darker"), ("ExecStart=\"", "ExecStart="), ("_auto-fire", "_auto-fire x"), ("ExecStart", "Exec")] { assert read_service(text.replace(old, new)) is .Err(_) }
         n += 1
     } } }
     assert n == 72
     let far = plans()[4].clone()
     far.exe = "/s"
-    assert read_service(far.service()?.replace("51.5074", "51.50740001")) is .Err(_)
+    for lat in ["51.50740001", "91", ""] { assert read_service(far.service()?.replace("51.5074", lat)) is .Err(_) }
 }
 
 test "a unit names no path that systemd would read as another" {
@@ -64,8 +64,7 @@ test "each minute of the day is light or dark, and turns at the two hours" {
         assert is_light(light, dark, light) && !is_light(light, dark, dark)
     }
     for bad in ["7:00", "24:00", "07:60", "07-00", "0a:00", "07:000", "+7:00", ""] { assert minutes(bad) is .None }
-    for bad in ["07:00", "07:00/07:00", "07:00/19:00/", "07:00-19:00"] { assert Plan.of("a", "b", .Some(bad.clone()), .None) is .None }
-    assert Plan.of("a", "a", .None, .None) is .None && Plan.of("A", "b", .None, .None) is .None && Plan.of("a", "b", .None, .Some(("91", "0"))) is .None
+    for bad in ["07:00", "07:00/07:00", "07:00/19:00/", "07:00-19:00"] { assert When.hours(bad) is .None }
 }
 
 test "what the picker says is a pick only if it is one" {

@@ -1,16 +1,16 @@
 /// The checker's own end of the talk (see `scootlock.checker`): a program that
 /// can tell a right password calls `Judge.next` for each and answers once.
-namespace scootlock.judge
+namespace secret.judge
 
 /// The socket is this process's standard input.
 pub const SOCKET: i32 = 0
 
-pub struct Judge { priv line: scootui.line.Line }
+pub struct Judge { priv line: secret.line.Line }
 
 /// Goes away with the locker, and hides its memory as the locker does.
-pub fn Judge.new() -> Judge needs { std.os.Libc, scootkit.sys.Sys, scootlock.system.Calls, scootui.line.Pages } {
-    scootlock.system.harden()
-    let (line, weak) = scootui.line.Line.secret()
+pub fn Judge.new() -> Judge needs { std.os.Libc, scootkit.sys.Sys, secret.person.Calls, secret.line.Pages } {
+    secret.person.harden()
+    let (line, weak) = secret.line.Line.secret()
     if weak != "" { std.os.write_stderr(std.bytes.of_str("scootlock: the checker's password copy ${weak}\n")) }
     let j = Judge { line }
     j.say('R', b"")
@@ -18,7 +18,7 @@ pub fn Judge.new() -> Judge needs { std.os.Libc, scootkit.sys.Sys, scootlock.sys
 }
 
 /// Waits for the next password; false when the locker is gone.
-pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Judge.next(mut j: Judge) -> bool needs { std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     loop {
         let got = j.line.receive(SOCKET)
         if got > 0 { return true }

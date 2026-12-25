@@ -359,8 +359,8 @@ test "an X window takes the focus only of nothing, of its own program, or for a 
         b.is_process(first, 100)
         b.show(first)
         assert b.run() == "" && b.has_focus(first)
-        let token = b.w.token_for_child() ?? ""
-        b.w.token_is_for(10)
+        let token = b.w.tokens.for_command(b.w.idle.now) ?? ""
+        b.w.tokens.started(10)
         let next = b.make(false)
         // Its own; a stranger; the command itself; its grandchild with the
         // token's name; a stranger with it; the same, too late.
@@ -375,7 +375,7 @@ test "an X window takes the focus only of nothing, of its own program, or for a 
         assert b.w.x.awaits_end()
         b.w.idle.now += if way == 6 { 900_000_000 } else { 1_100_000_000 }
         b.w.child_ended(10)
-        assert b.run() == "" && b.has_focus(next) == (way == 6) && !b.w.x.awaits_end() && b.w.tokens.is_empty()
+        assert b.run() == "" && b.has_focus(next) == (way == 6) && !b.w.x.awaits_end() && b.w.tokens.count() == 0
     }
 }
 
@@ -409,8 +409,8 @@ test "a window that was refused does not come forward once another had the focus
     let (one, two) = (b.make(false), b.make(false))
     for i in [one, two] { b.is_process(i, 100); b.show(i) }
     assert b.run() == "" && b.has_focus(two)
-    let token = b.w.token_for_child() ?? ""
-    b.w.token_is_for(10)
+    let token = b.w.tokens.for_command(b.w.idle.now) ?? ""
+    b.w.tokens.started(10)
     let next = b.make(false)
     b.is_process(next, 40)
     b.name(next, "_NET_STARTUP_ID", token)

@@ -15,7 +15,7 @@ test "the words for a mistake are Rust's" {
     assert wrong(["--headless", "--bogus"]) == "unknown argument `--bogus` (try --help)"
     assert wrong(["--headless", "--wdth"]) == "unknown flag `--wdth` (did you mean `--width`? see `scoot --help`)"
     assert wrong(["foo"]) == "unknown argument `foo` (did you mean `look`? see `scoot --help`)" && wrong(["--headles"]).contains("did you mean `--headless`?")
-    assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)"
+    assert wrong(["--tty", "--gpu"]) == "missing a path after --gpu (try --help)" && wrong(["--tty", "--gpu", ""]).starts_with("`--gpu` names an empty device path; ")
     assert wrong(["--headless", "--outputs"]) == "missing --outputs (try --help)"
     assert wrong(["--headless", "--outputs", "two"]) == "invalid --outputs: `two`"
     for n in ["0", "9"] { assert wrong(["--headless", "--outputs", n.clone()]) == "invalid --outputs: `${n}` (expected 1-8)" }
@@ -29,5 +29,7 @@ test "every option finds its place, and what follows -- is the command" {
     let o = scoot.args.parse(args)?
     assert o.what == .Tty && o.mode == .Some((1920u32, 1080u32)) && o.card == "/dev/dri/card7"
     assert o.width == 65_535 && o.height == 1 && o.socket == "/s" && o.config == .Some("/c") && o.renderer == .Some(.Gpu)
-    assert o.command == ["foot", "--width", "--"]
+    assert o.command == ["foot", "--width", "--"] && !o.private_look && !o.xwayland
+    assert scoot.args.parse(["--headless", "--private-look"])?.private_look && !scoot.args.parse(["--headless", "--private-look"])?.xwayland
+    assert scoot.args.parse(["--nested", "--xwayland"])?.xwayland && scoot.args.parse(["--headless", "--outputs", "2"])?.outputs == 2
 }

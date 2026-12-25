@@ -72,7 +72,7 @@ pub fn publish(to: str, files: Vec<scoot_look.File>) needs { std.sys.Fs, std.sys
 }
 
 /// Checks a look of the person's as `look validate` would.
-pub fn check_new(folder: str, c: scoot_look.Catalog) -> Findings needs { std.sys.Host, Helpers } fails { scootctl.Failed } {
+pub fn check_new(folder: str, c: scoot_look.Catalog) -> Findings needs { std.sys.Fs, std.sys.Env, Helpers } fails { scootctl.Failed } {
     match read_folder(folder, .User, c)? {
         .Wrong { errors } => Findings { errors: errors.clone() }
         .Look { entry } => examine(c, entry, false, .None)?

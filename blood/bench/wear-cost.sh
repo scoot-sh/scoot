@@ -21,7 +21,7 @@ tell() { perl -MIO::Socket::UNIX -e 'my $s = IO::Socket::UNIX->new(Peer => $ARGV
 keep() { echo "$3" >> "$d/$1.$2"; }
 for ((r = 0; r < N; r++)); do for w in rust blood; do
   dir=$RUST; [ $w = blood ] && dir=$BLOOD
-  if [ "${PART:-bar}" = bar ]; then wear afterglow; "$dir/scootbar" daemon > /dev/null 2>&1 & b=$!; sleep 1.2; SOCK=$d/scootbar-$WAYLAND_DISPLAY.sock
+  wear afterglow; if [ "${PART:-bar}" = bar ]; then "$dir/scootbar" daemon > /dev/null 2>&1 & b=$!; sleep 1.2; SOCK=$d/scootbar-$WAYLAND_DISPLAY.sock
   a=$(cpu $b); for i in 1 2 3 4 5; do wear linen; tell '{"protocol":1,"type":"reload-look"}'; sleep .1; wear afterglow; tell '{"protocol":1,"type":"reload-look"}'; sleep .1; done; keep $w "1 bar: change of look, us" $((($(cpu $b) - a) / 10000))
   a=$(cpu $b); for i in 1 2; do wear linen; tell '{"protocol":1,"type":"reload-look","fade-ms":200,"easing":"ease-out"}'; sleep .4; wear afterglow; tell '{"protocol":1,"type":"reload-look","fade-ms":200,"easing":"ease-out"}'; sleep .4; done; keep $w "2 bar: change with a fade, us" $((($(cpu $b) - a) / 4000))
   a=$(cpu $b); v=$(woke $b); sleep 5; keep $w "3 bar: 5 s at rest after it, us" $((($(cpu $b) - a) / 1000)); keep $w "4 bar: wakeups in them" $(($(woke $b) - v)); keep $w "5 bar: PSS, KB" $(pss $b); kill $b; wait $b 2> /dev/null; fi

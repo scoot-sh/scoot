@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 # Plants the bugs of planted.txt one at a time in a copy of the workspace and
-# runs the tests of scoot-ipc and scootctl: each bug must make one fail.
+# runs the tests of the packages below: each bug must make one fail.
 # A line there is a file, the text and what to put in its place, between tabs.
 #
 # With $PLANTED (another list) and $TESTS (packages) it does so for those.
@@ -26,7 +26,9 @@ chomp(my @bugs = <$f>);
 $first //= 1;
 $last = @bugs if !$last || $last > @bugs;
 
-my $packages = $ENV{TESTS} // 'scoot-ipc scootctl scoot-look';
+# A busy machine makes a slow test fail, which is no catch: give it longer.
+my $seconds = $ENV{TEST_SECONDS} // 10;
+my $packages = $ENV{TESTS} // 'scoot-common scoot-ipc scootctl scoot-look';
 
 sub slurp { open(my $f, '<:raw', $_[0]) or die "$_[0]: $!"; local $/; return <$f> }
 sub spit { open(my $f, '>:raw', $_[0]) or die $!; print $f $_[1]; close $f }
@@ -44,7 +46,7 @@ sub home {
 
 sub tests {
     my ($name) = @_;
-    my $said = `cd $blood && HOME=$homes/$name BLOOD_DB=$homes/$name/db timeout 300 blood test $packages --timeout 10 2>&1`;
+    my $said = `cd $blood && HOME=$homes/$name BLOOD_DB=$homes/$name/db timeout 300 blood test $packages --timeout $seconds 2>&1`;
     my @failed = $said =~ /^(\S[^\n]*?) \(depth \d+, \w+\) native\n\s+(?:fail|crash|time)/mg;
     return ($?, \@failed, $said);
 }

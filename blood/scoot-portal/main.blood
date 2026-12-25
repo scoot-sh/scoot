@@ -168,7 +168,7 @@ priv fn Portal.on_call(mut p: Portal, e: dbus.Event) needs { std.sys.Host } {
         .Call(call) => p.desk.called(to, call, mut p.deeds)
         .Ping => p.bus.conn.answer(e, "")
         .Machine => {
-            let id = machine_id()
+            let id = scootkit.base.machine_id()
             if id == "" { refuse(mut p.bus.conn, to, INVALID, "no machine id on this host") } else {
                 p.bus.conn.answer(e, "s")
                 p.bus.conn.out.text(id)
@@ -186,17 +186,6 @@ priv fn Portal.on_call(mut p: Portal, e: dbus.Event) needs { std.sys.Host } {
         .Wrong { error, why } => refuse(mut p.bus.conn, to, error, why)
     }
     let _ = p.bus.conn.end()
-}
-
-priv fn machine_id() -> str needs { std.sys.Fs } {
-    for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
-        let text = std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? [])
-        for line in text.lines() {
-            if line.trim() != "" { return line.trim().clone() }
-            break
-        }
-    }
-    ""
 }
 
 /// Does what was decided, and what that leads to.

@@ -212,7 +212,7 @@ priv fn subscribe(mut w: Words) -> Vec<ipc.EventKind> fails { Usage } {
         // As typed or as on the wire, which has an underscore for the hyphen.
         let .Some(kind) = ipc.word_of<ipc.EventKind>(word.replace("-", "_")) else {
             let known = names_of<ipc.EventKind>()
-            if ipc.suggest(word, known) is .None { fail unknown("event ${word} (known events: ${joined(known, ", ")})") }
+            if common.words.suggest(word, known) is .None { fail unknown("event ${word} (known events: ${joined(known, ", ")})") }
             fail hinted("event", word, known, "help subscribe")
         }
         events.push(kind)

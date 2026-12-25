@@ -693,8 +693,9 @@ jobs:
                 nix/blood.nix | nix/blood-apps.nix | nix/scootui-nixos-fonts-check.nix)
                   nix_flake=true
                   blood=true ;;
-                # Their login VM: run by hand (blood/PACKAGE.md).
-                nix/blood-vm-test.nix)
+                # Their login VM and their Debian, Fedora and Arch packages:
+                # built by hand (blood/PACKAGE.md, blood/DISTRO.md).
+                nix/blood-vm-test.nix | nix/blood-distro.nix | nix/blood-portable-cc.nix)
                   nix_flake=true ;;
                 # The promo scripts and their tests, and the manual workflow
                 # that shoots in a NixOS VM: the promo job tests and lints

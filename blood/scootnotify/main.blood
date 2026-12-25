@@ -10,31 +10,26 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
         return 2
     } }
     match errand {
-        .Help => print("${HELP}\n")
-        .Version => print("scootnotify ${scootkit.version.VERSION}\n")
+        .Help => scootkit.base.print("${HELP}\n")
+        .Version => scootkit.base.print("scootnotify ${scootkit.version.VERSION}\n")
         .Check { config } => check(config ?? default_path())
-        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, scootui.line.Pages } {
+        .Daemon { config, font } => provide { scootkit.sys.Sys, dbus.sys.Sys, scootui.keyboard.Xkb, secret.line.Pages } {
             serve(Options { config: config.clone(), font: font.clone() })
         }
         .Ask { .. } | .Wait { .. } => provide { scootkit.sys.Sys } { ask(errand) }
     }
 }
 
-priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.write_out(text) catch { _ => return 1 }
-    0
-}
-
 /// Says whether the file at `path` would be taken.
 priv fn check(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     let found = try {
-        let .Some(bytes) = read_config(path)? else { return print("${path}: no config, built-in defaults apply\n") }
+        let .Some(bytes) = read_config(path)? else { return scootkit.base.print("${path}: no config, built-in defaults apply\n") }
         let d = Dressed { look: Look {} }
         d.own(parse_config(bytes)?.styled, path)
         for n in d.notes { std.sys.Stdio.eprintln("scootnotify: ${n}") }
         ""
     } catch { Refused { why } => why }
-    if found == "" { return print("${path}: valid\n") }
+    if found == "" { return scootkit.base.print("${path}: valid\n") }
     std.sys.Stdio.eprintln("scootnotify: ${found}")
     1
 }

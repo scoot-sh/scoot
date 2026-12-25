@@ -135,7 +135,7 @@ priv fn stack_frame(mut w: World, p: u64, kind: RootKind) {
     let around = framed(x)
     let active = w.layout.focused_window() == .Some(scoot_core.WindowId { n: x.id })
     if kind is .Glow && !active { return }
-    w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active && kind is .Ring { .ActiveRing } else { kind }, x: 0, y: 0, around, stays: x.floating, frames_itself: x.decoration == 0 || !w.look.bare_windows && x.mode != 2 })
+    w.stack.push(Root { spot: Spot {}, shell: x.id, output: x.output, kind: if active && kind is .Ring { .ActiveRing } else { kind }, x: 0, y: 0, around, stays: x.floating, frames_itself: x.decoration == 0 || !w.look.bare_windows && x.framer != .Compositor })
 }
 
 priv fn stack_layers(mut w: World, level: u32) {

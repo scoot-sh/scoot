@@ -15,3 +15,10 @@ pub fn flat_color(all: [u32; 4], shows: f32) -> u32 {
 }
 
 priv fn part_of(x: u32, shows: f32) -> u32 { weight_of(x.to_f32() / 4_294_967_295.0f32 * shows) }
+
+fn World.flat_manager_request(mut w: World, c: u32, id: u32, r: scoot.wp_single_pixel_buffer_manager_v1.Request) {
+    match r {
+        .CreateU32RgbaBuffer { id: new, r, g, b, a } => w.create_flat(c, new, r, g, b, a)
+        .Destroy => w.retire(c, id)
+    }
+}

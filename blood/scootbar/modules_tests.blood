@@ -1,0 +1,11 @@
+namespace scootbar.modules
+
+test "a battery that is low at the start did not get low" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } {
+        let m = Modules.new(-1)
+        let told: Vec<bool> = []
+        for percent in [5i64, 4, 60, 11, 10, 9, 50, 3] { told.push(gets_low(mut m.fine, percent, 10)) }
+        m.close()
+        assert told == [false, false, false, false, true, false, false, true]
+    }
+}

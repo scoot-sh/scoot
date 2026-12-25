@@ -1,10 +1,12 @@
 namespace scoot.renderer
 
 test "the flag beats the variable, and a bad variable stops nobody" {
-    assert resolve(.Some(.Cpu), .Some("gpu")) == (.Cpu, "")
-    assert resolve(.None, .Some("gpu")) == (.Gpu, "") && resolve(.None, .None) == (.Auto, "")
-    assert resolve(.None, .Some("foo")).1 == "ignoring SCOOT_RENDERER=foo: expected cpu, gpu or auto; using the default instead"
-    assert resolve(.None, .Some("gles")) == (.Auto, "ignoring SCOOT_RENDERER=gles: gles was renamed to gpu; using the default instead")
+    assert resolve(.Some(.Cpu), .Some("gpu"), .Some(.Gpu)) == (.Cpu, "")
+    assert resolve(.None, .Some("gpu"), .None) == (.Gpu, "") && resolve(.None, .None, .None) == (.Auto, "")
+    // It beats the file even when it says what nobody has to.
+    assert resolve(.None, .Some("auto"), .Some(.Gpu)) == (.Auto, "") && resolve(.None, .None, .Some(.Gpu)) == (.Gpu, "")
+    assert resolve(.None, .Some("foo"), .Some(.Cpu)) == (.Cpu, "ignoring SCOOT_RENDERER=foo: expected cpu, gpu or auto; using the config file or the default instead")
+    assert resolve(.None, .Some("gles"), .None) == (.Auto, "ignoring SCOOT_RENDERER=gles: gles was renamed to gpu; using the config file or the default instead")
     assert refusal("gpuu") == "invalid --renderer: `gpuu`"
     assert refusal("pixman") == "invalid --renderer: `pixman was renamed to cpu; use cpu, gpu or auto`"
 }

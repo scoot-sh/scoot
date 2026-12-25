@@ -97,7 +97,7 @@ priv fn unfit(d: Draft, folder: str) -> str needs { std.sys.Fs, Helpers } {
     ""
 }
 
-pub fn sync(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
+pub fn sync(a: Ask, toolkit: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.os.Libc, Helpers, Peers } fails { scootctl.Failed } {
     let said = read_declared()?
     let declared: Option<Option<str>> = if said is .Some(d) { .Some(d.look.clone()) } else { .None }
     let named: Option<str> = if declared is .Some(n) { n.clone() } else { .None }
@@ -105,7 +105,7 @@ pub fn sync(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { 
     let c = scoot_look.discover(scoot_look.look_folders())
     let at = desk(a)?
     let lock = try { hold_state(at.state)? } catch { Busy { why } => fail no(why), _ => ? }
-    let got: Result<Report, Undone> = try { .Ok(sync_held(c, declared, a.has("--no-toolkit"), at)?) } catch {
+    let got: Result<Report, Undone> = try { .Ok(sync_held(c, declared, toolkit, at)?) } catch {
         scootctl.Failed { why } => .Err(Undone { why })
         Undone { why, back_to, wrong } => .Err(Undone { why, back_to, wrong })
     }
@@ -134,9 +134,9 @@ pub fn sync(a: Ask) needs { std.sys.Host, std.os.Libc, Helpers, Peers } fails { 
     tell_change(r, r.skipped, notes)?
 }
 
-priv fn sync_held(c: scoot_look.Catalog, declared: Option<Option<str>>, no_toolkit: bool, at: Desk) -> Report needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+priv fn sync_held(c: scoot_look.Catalog, declared: Option<Option<str>>, toolkit: bool, at: Desk) -> Report needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, Helpers, Peers } fails { scootctl.Failed, Undone } {
     let r = Report {}
-    let w = Wish { by: "sync", verb: "sync", toolkit: !no_toolkit }
+    let w = Wish { by: "sync", verb: "sync", toolkit }
     let named: Option<str> = if declared is .Some(n) { n.clone() } else { .None }
     let own = owners(true)
     let last = last_change(at.state, "sync", mut r.notes)?
@@ -202,7 +202,7 @@ priv fn rest_on(l: scoot_look.Record, mut r: Report) {
 priv fn same_place(a: str, b: str) -> bool needs { std.sys.Fs } { try { whole_path(a)? == whole_path(b)? } catch { scootctl.Failed { .. } => false } }
 
 /// Takes the look away from everyone.
-priv fn undress(last: scoot_look.Record, named: Option<str>, own: Owners, w: Wish, at: Desk, mut r: Report) needs { std.sys.Host, Helpers, Peers } fails { scootctl.Failed, Undone } {
+priv fn undress(last: scoot_look.Record, named: Option<str>, own: Owners, w: Wish, at: Desk, mut r: Report) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, Helpers, Peers } fails { scootctl.Failed, Undone } {
     remove(at.state, last, at.to, mut r)?
     if w.toolkit {
         let old = last.clone()

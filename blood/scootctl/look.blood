@@ -1,5 +1,5 @@
-/// The words after `look`: read and refused as Rust does, so that only what is
-/// right reaches "not ported yet".
+/// The words after `look`, read into what they ask for and refused in Rust's
+/// words.
 namespace scootctl
 
 pub const LOOK_COMMANDS: [str; 21] = ["list", "current", "show", "validate", "build", "apply", "next", "prev", "random", "pick", "sync", "toolkit", "new", "watch", "preview", "install", "target", "export", "save", "wiring", "auto"]
@@ -7,36 +7,47 @@ pub const LOOK_COMMANDS: [str; 21] = ["list", "current", "show", "validate", "bu
 const LOOK_TOPIC: str = "scoot look --help"
 const AFTER_ORIGIN: str = "shipped|declared|user|installed after --origin"
 
-/// The command's name, if everything about it is right.
-pub fn look_command(args: [str]) -> str fails { Usage } {
+pub fn read_look(args: [str]) -> (looks.Ask, looks.Command) fails { Usage } {
     let all = Words.of(args)
-    let verb: Option<str> = .None
+    let ask = looks.Ask {}
     let own: Vec<str> = []
-    // These three may stand anywhere; the rest is the command's own.
+    // These three may stand anywhere, even between an option and its value.
     while all.next() is .Some(word) {
-        if word == "--json" || word.starts_with("--state=") || word.starts_with("--socket=") { continue }
-        if word == "--state" || word == "--socket" {
-            let _ = all.need("a path after ${word}")?
-        } else if verb is .None {
-            verb = .Some(word)
-        } else {
-            own.push(word)
-        }
+        if word == "--json" { ask.json = true }
+        else if word == "--state" { ask.state = .Some(all.need("a path after --state")?) }
+        else if word == "--socket" { ask.socket = .Some(all.need("a path after --socket")?) }
+        else if after(word, "--state=") is .Some(path) { ask.state = told(path) }
+        else if after(word, "--socket=") is .Some(path) { ask.socket = told(path) }
+        else { own.push(word) }
     }
-    let .Some(verb) = verb else { fail missing("a look command") }
     let w = Words.of(own)
+    let verb = w.need("a look command")?
+    (ask, look_command(verb, mut w)?)
+}
+
+priv fn look_command(verb: str, mut w: Words) -> looks.Command fails { Usage } {
     match verb {
-        "current" | "next" | "prev" | "random" | "pick" | "wiring" => { if w.next() is .Some(extra) { fail stray(extra, []) } }
+        "current" => w.alone(.Current)?
+        "next" => w.alone(.Cycle(.Next))?
+        "prev" => w.alone(.Cycle(.Prev))?
+        "random" => w.alone(.Cycle(.Random))?
+        "pick" => w.alone(.Pick)?
+        "wiring" => w.alone(.Wiring)?
         "list" => {
-            if own.len() > 0 && !(own.len() == 1 && own[0] == "--names") { fail stray(own[0], ["--names"]) }
+            let own = w.rest()
+            if own.len() == 0 { return .List { names_only: false } }
+            if own.len() > 1 || own[0] != "--names" { fail stray(own[0], ["--names"]) }
+            .List { names_only: true }
         }
         "show" => {
+            let own = w.rest()
             if own.len() > 1 { fail hinted("flag", own[1], ["--json", "--state", "--socket"], "scoot look show --help") }
-            look_name(w.need("a look name")?)?
+            .Show { name: only_name(own)? }
         }
         "save" => {
+            let own = w.rest()
             if own.len() > 1 { fail stray(own[0], []) }
-            look_name(w.need("a look name")?)?
+            .Save { name: only_name(own)? }
         }
         "validate" => validate(mut w)?
         "build" => build(mut w)?
@@ -44,24 +55,52 @@ pub fn look_command(args: [str]) -> str fails { Usage } {
         "new" => new_look(mut w)?
         "watch" => watch(mut w)?
         "preview" => preview(mut w)?
-        "install" => trusted(mut w, "a look directory, tarball or git URL")?
+        "install" => {
+            let (from, trust) = trusted(mut w, "a look directory, tarball or git URL")?
+            .Install { from, trust }
+        }
         "target" => {
             let action = w.need("a target action (add)")?
             if action != "add" { fail hinted("target action", action, ["add"], LOOK_TOPIC) }
-            trusted(mut w, "a target directory or pack directory")?
+            let (from, trust) = trusted(mut w, "a target directory or pack directory")?
+            .AddTarget { from, trust }
         }
         "export" => export(mut w)?
-        "auto" => auto(mut w, false)?
-        "_auto-fire" => auto(mut w, true)?
+        "auto" => .Auto(auto(mut w, false)?)
+        "_auto-fire" => match auto(mut w, true)? {
+            .On { plan } => .Fire { plan: plan.clone() }
+            _ => fail missing("--light NAME")
+        }
         "_preview-revert" => preview_revert(mut w)?
         "toolkit" => {
+            let own = w.rest()
             if own.len() > 1 { fail unknown(own[1]) }
-            if own.len() == 1 && own[0] != "on" && own[0] != "off" { fail invalid("toolkit action", own[0]) }
+            if own.len() == 0 { return .Toolkit { to: .None } }
+            .Toolkit { to: .Some(match own[0] { "on" => true, "off" => false, _ => fail invalid("toolkit action", own[0]) }) }
         }
-        "sync" => { while w.next() is .Some(word) { if word != "--no-toolkit" { fail unknown(word) } } }
+        "sync" => {
+            let toolkit = true
+            while w.next() is .Some(word) {
+                if word != "--no-toolkit" { fail unknown(word) }
+                toolkit = false
+            }
+            .Sync { toolkit }
+        }
         _ => fail hinted("look command", verb, LOOK_COMMANDS, LOOK_TOPIC)
     }
-    verb
+}
+
+/// `c`, which takes no words of its own.
+priv fn Words.alone(mut w: Words, move c: looks.Command) -> looks.Command fails { Usage } {
+    if w.next() is .Some(extra) { fail stray(extra, []) }
+    c
+}
+
+priv fn only_name(own: Vec<str>) -> str fails { Usage } {
+    if own.len() == 0 { fail missing("a look name") }
+    no_flag(own[0])?
+    check_name(own[0])?
+    own[0].clone()
 }
 
 /// A word too many, where only `known` and what goes anywhere would do.
@@ -72,22 +111,21 @@ priv fn stray(word: str, known: [str]) -> Usage {
     hinted("flag", word, all, LOOK_TOPIC)
 }
 
+/// Nothing after an `=` takes back what was told before, as an empty variable does.
+priv fn told(path: str) -> Option<str> { if path == "" { .None } else { .Some(path.clone()) } }
+
 /// Refuses what looks like a flag where a name or a path belongs.
 priv fn no_flag(word: str) fails { Usage } { if word.starts_with("-") { fail unknown(word) } }
 
 priv fn check_name(name: str) fails { Usage } { if !is_look_name(name) { fail invalid("look name", name) } }
 
-priv fn look_name(word: str) fails { Usage } {
-    no_flag(word)?
-    check_name(word)?
-}
-
 /// A name, unless it can only be a path.
-priv fn name_or_path(target: str) fails { Usage } { if !target.contains("/") && target != "." && target != ".." { check_name(target)? } }
+priv fn name_or_path(target: str) fails { Usage } { if !looks.is_path(target) { check_name(target)? } }
 
-priv fn origin(mut w: Words) fails { Usage } {
+priv fn origin(mut w: Words) -> scoot_look.Origin fails { Usage } {
     let value = w.need(AFTER_ORIGIN)?
-    if value != "shipped" && value != "declared" && value != "user" && value != "installed" { fail invalid("--origin", value) }
+    let .Some(from) = scoot_look.Origin.named(value) else { fail invalid("--origin", value) }
+    from
 }
 
 /// Takes a value that may be given once.
@@ -96,13 +134,14 @@ priv fn once(mut slot: Option<str>, value: str, word: str) fails { Usage } {
     slot = .Some(value.clone())
 }
 
-priv fn validate(mut w: Words) fails { Usage } {
+priv fn validate(mut w: Words) -> looks.Command fails { Usage } {
     let target: Option<str> = .None
+    let (from, trust) = (scoot_look.Origin.User, false)
     while w.next() is .Some(word) {
         if word == "--origin" {
-            origin(mut w)?
+            from = origin(mut w)?
         } else if word == "--trust" {
-            continue
+            trust = true
         } else if target is .None {
             no_flag(word)?
             target = .Some(word)
@@ -110,21 +149,22 @@ priv fn validate(mut w: Words) fails { Usage } {
             fail stray(word, ["--origin", "--trust"])
         }
     }
-    let .Some(name) = target else { fail missing("a directory or a look name") }
-    name_or_path(name)?
+    let .Some(target) = target else { fail missing("a directory or a look name") }
+    name_or_path(target)?
+    .Validate(looks.Judged { target, origin: from, trust })
 }
 
-priv fn build(mut w: Words) fails { Usage } {
+priv fn build(mut w: Words) -> looks.Command fails { Usage } {
     let after_out = "a directory after --out"
-    let target: Option<str> = .None
-    let out: Option<str> = .None
+    let (target, out): (Option<str>, Option<str>) = (.None, .None)
+    let (from, trust) = (scoot_look.Origin.User, false)
     while w.next() is .Some(word) {
         if word == "--origin" {
-            origin(mut w)?
+            from = origin(mut w)?
         } else if w.value(word, "--out", after_out)? is .Some(value) {
             once(mut out, value, word)?
         } else if word == "--trust" {
-            continue
+            trust = true
         } else if target is .None {
             no_flag(word)?
             target = .Some(word)
@@ -132,31 +172,40 @@ priv fn build(mut w: Words) fails { Usage } {
             fail hinted("flag", word, ["--out", "--origin", "--trust", "--json", "--state", "--socket"], "scoot look build --help")
         }
     }
-    let .Some(name) = target else { fail missing("a directory or a look name") }
-    if out is .None { fail missing(after_out) }
-    name_or_path(name)?
+    let .Some(target) = target else { fail missing("a directory or a look name") }
+    let .Some(out) = out else { fail missing(after_out) }
+    name_or_path(target)?
+    .Build { of: looks.Judged { target, origin: from, trust }, out }
 }
 
-priv fn apply(mut w: Words) fails { Usage } {
+priv fn apply(mut w: Words) -> looks.Command fails { Usage } {
     let after_wallpaper = "a look name or `own` after --wallpaper"
     let name: Option<str> = .None
-    let wallpaper = false
-    let timed = false
-    let keep = false
+    let how = looks.Wish {}
+    let (keep, helix, btop) = (false, true, true)
     while w.next() is .Some(word) {
         if w.value(word, "--wallpaper", after_wallpaper)? is .Some(value) {
             if value.is_empty() { fail missing(after_wallpaper) }
             if value != "own" { check_name(value)? }
-            wallpaper = true
+            how.paper = if value == "own" { .Own } else { .From { name: value } }
         } else if w.value(word, "--only-if-generation", "a generation after --only-if-generation")? is .Some(value) {
-            let _ = count("--only-if-generation", value, 0)?
+            how.since = .Some(count("--only-if-generation", value, 0)?)
         } else if w.value(word, "--for", "seconds after --for")? is .Some(value) {
-            let _ = count("--for (preview seconds, 1 or more)", value, 1)?
-            timed = true
+            how.seconds = .Some(count("--for (preview seconds, 1 or more)", value, 1)?)
         } else if word == "--keep" {
             keep = true
-        } else if ["--no-toolkit", "--trust", "--no-helix", "--no-btop", "--no-leaves", "--from-compositor"].any({ f => f == word }) {
-            continue
+        } else if word == "--no-toolkit" {
+            how.toolkit = false
+        } else if word == "--trust" {
+            how.trust = true
+        } else if word == "--no-helix" {
+            helix = false
+        } else if word == "--no-btop" {
+            btop = false
+        } else if word == "--no-leaves" {
+            how.daemons = false
+        } else if word == "--from-compositor" {
+            how.by = "compositor"
         } else if name is .None {
             no_flag(word)?
             name = .Some(word)
@@ -164,20 +213,26 @@ priv fn apply(mut w: Words) fails { Usage } {
             fail unknown(word)
         }
     }
-    if timed && keep { fail invalid("--for with --keep", "a preview that is kept needs no timer") }
-    if name is .Some(n) { return check_name(n)? }
-    if keep && wallpaper { fail invalid("--wallpaper with a bare --keep", "name the look to wear it with") }
+    if !helix { how.spared.push("helix") }
+    if !btop { how.spared.push("btop") }
+    if how.seconds is .Some(_) && keep { fail invalid("--for with --keep", "a preview that is kept needs no timer") }
+    if name is .Some(name) {
+        check_name(name)?
+        return .Apply { name: name.clone(), how, keep }
+    }
+    if keep && !(how.paper is .Keep) { fail invalid("--wallpaper with a bare --keep", "name the look to wear it with") }
     if !keep { fail missing("a look name") }
+    .Keep
 }
 
 /// A whole number of at least `least`.
 priv fn count(what: str, value: str, least: u64) -> u64 fails { Usage } {
-    let .Some(n) = whole_of(value, 18_446_744_073_709_551_615) else { fail invalid(what, value) }
+    let n = whole_word(value, what)?
     if n < least { fail invalid(what, value) }
     n
 }
 
-priv fn new_look(mut w: Words) fails { Usage } {
+priv fn new_look(mut w: Words) -> looks.Command fails { Usage } {
     let name: Option<str> = .None
     let base: Option<str> = .None
     let image: Option<str> = .None
@@ -215,48 +270,55 @@ priv fn new_look(mut w: Words) fails { Usage } {
             fail invalid("flag (--base and --no-base go with --from-image; --from already names the base)", if no_base { "--no-base" } else { "--base" })
         }
         if polarity != "" { fail invalid("flag (--dark and --light go with --from-image)", polarity) }
-        return check_name(b)?
+        check_name(b)?
+        return .New { name, base: b.clone() }
     }
-    if image is .None { fail missing("a base look after --from, or an image after --from-image") }
+    let .Some(picture) = image else { fail missing("a base look after --from, or an image after --from-image") }
+    let on: looks.Base = if no_base { .Nothing } else { .Usual }
     if image_base is .Some(b) {
         if no_base { fail invalid("flag (give --base LOOK or --no-base, not both)", "--no-base") }
         check_name(b)?
+        on = .Named(b.clone())
     }
+    .Draw(looks.Drawing { name, picture, base: on, dark: if polarity == "" { .None } else { .Some(polarity == "--dark") } })
 }
 
-priv fn watch(mut w: Words) fails { Usage } {
-    let found = false
+priv fn watch(mut w: Words) -> looks.Command fails { Usage } {
+    let folder: Option<str> = .None
+    let (from, toolkit) = (scoot_look.Origin.User, true)
     while w.next() is .Some(word) {
         if word == "--no-toolkit" {
-            continue
+            toolkit = false
         } else if word == "--origin" {
-            origin(mut w)?
-        } else if !found {
+            from = origin(mut w)?
+        } else if folder is .None {
             no_flag(word)?
-            found = true
+            folder = .Some(word)
         } else {
             fail stray(word, ["--no-toolkit", "--origin"])
         }
     }
-    if !found { fail missing("a look directory") }
+    let .Some(folder) = folder else { fail missing("a look directory") }
+    .Watch { folder, origin: from, toolkit }
 }
 
-priv fn preview(mut w: Words) fails { Usage } {
+priv fn preview(mut w: Words) -> looks.Command fails { Usage } {
     let target: Option<str> = .None
-    let out: Option<str> = .None
+    let (from, capture) = (scoot_look.Origin.User, false)
+    let shot = looks.Shot {}
     while w.next() is .Some(word) {
         if word == "--capture" {
-            continue
+            capture = true
         } else if w.value(word, "--out", "a file after --out")? is .Some(value) {
-            once(mut out, value, word)?
+            once(mut shot.out, value, word)?
         } else if w.value(word, "--width", "pixels after --width")? is .Some(value) {
-            pixels("--width", value)?
+            shot.width = pixels("--width", value)?
         } else if w.value(word, "--height", "pixels after --height")? is .Some(value) {
-            pixels("--height", value)?
+            shot.height = pixels("--height", value)?
         } else if w.value(word, "--timeout", "seconds after --timeout")? is .Some(value) {
-            let _ = count("--timeout (seconds, 1 or more)", value, 1)?
+            shot.seconds = count("--timeout (seconds, 1 or more)", value, 1)?
         } else if word == "--origin" {
-            origin(mut w)?
+            from = origin(mut w)?
         } else if target is .None {
             no_flag(word)?
             target = .Some(word)
@@ -265,28 +327,35 @@ priv fn preview(mut w: Words) fails { Usage } {
         }
     }
     if target is .Some(name) { name_or_path(name)? }
+    .Preview { target, origin: from, shot: if capture { .Some(shot) } else { .None } }
 }
 
-priv fn pixels(flag: str, value: str) fails { Usage } {
+priv fn pixels(flag: str, value: str) -> u64 fails { Usage } {
     let what = "${flag} (pixels, 1-65535)"
-    if count(what, value, 1)? > 65_535 { fail invalid(what, value) }
+    let n = count(what, value, 1)?
+    if n > 65_535 { fail invalid(what, value) }
+    n
 }
 
 /// `install` and `target add`: a path, and whether it is trusted.
-priv fn trusted(mut w: Words, what: str) fails { Usage } {
-    let found = false
+priv fn trusted(mut w: Words, what: str) -> (str, bool) fails { Usage } {
+    let from: Option<str> = .None
+    let trust = false
     while w.next() is .Some(word) {
-        if word == "--trust" { continue }
-        if found { fail stray(word, ["--trust"]) }
+        if word == "--trust" {
+            trust = true
+            continue
+        }
+        if from is .Some(_) { fail stray(word, ["--trust"]) }
         no_flag(word)?
-        found = true
+        from = .Some(word)
     }
-    if !found { fail missing(what) }
+    let .Some(from) = from else { fail missing(what) }
+    (from, trust)
 }
 
-priv fn export(mut w: Words) fails { Usage } {
-    let name: Option<str> = .None
-    let out: Option<str> = .None
+priv fn export(mut w: Words) -> looks.Command fails { Usage } {
+    let (name, out): (Option<str>, Option<str>) = (.None, .None)
     while w.next() is .Some(word) {
         if w.value(word, "--out", "a file after --out")? is .Some(value) {
             once(mut out, value, word)?
@@ -299,22 +368,21 @@ priv fn export(mut w: Words) fails { Usage } {
     }
     let .Some(name) = name else { fail missing("a look name") }
     check_name(name)?
+    .Export { name, out }
 }
 
 /// What `apply --for` leaves behind to end the preview.
-priv fn preview_revert(mut w: Words) fails { Usage } {
-    let from = false
-    let later = false
+priv fn preview_revert(mut w: Words) -> looks.Command fails { Usage } {
+    let (from, later): (Option<u64>, Option<u64>) = (.None, .None)
     while w.next() is .Some(word) {
         if word == "--from" {
-            let _ = count("--from", w.need("a generation after --from")?, 0)?
-            from = true
+            from = .Some(count("--from", w.need("a generation after --from")?, 0)?)
         } else if word == "--after" {
-            let _ = count("--after", w.need("seconds after --after")?, 0)?
-            later = true
+            later = .Some(count("--after", w.need("seconds after --after")?, 0)?)
         } else {
             fail unknown(word)
         }
     }
-    if !from || !later { fail missing("a generation after --from and seconds after --after") }
+    let (.Some(since), .Some(seconds)) = (from, later) else { fail missing("a generation after --from and seconds after --after") }
+    .Revert { since, seconds }
 }

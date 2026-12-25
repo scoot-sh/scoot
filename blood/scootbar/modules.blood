@@ -74,8 +74,9 @@ pub struct Modules {
     /// When the first bell's flash ends, if that is not known to the loop.
     priv flash: Option<u64> = .None
     pub launcher: scootkit.proc.Launcher = scootkit.proc.Launcher.new()
-    /// The battery has not been low since it last was not.
-    priv fine: bool = true
+    /// The battery was above the mark when last seen. At the start it was not:
+    /// to start low is not to get low.
+    priv fine: bool = false
 }
 
 pub fn Modules.new(timer: i32) -> Modules needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
@@ -317,12 +318,17 @@ pub fn Modules.look_at_light(mut m: Modules, c: scootbar.config.Config) {
 priv fn Modules.watch_charge(mut m: Modules, c: scootbar.config.Config) needs { std.sys.Clock, std.sys.Env, std.os.Libc, scootkit.sys.Sys } {
     if c.on_low.len() == 0 { return }
     let .Some(level) = m.battery.level else { return }
-    let low = level.percent.to_i64() <= c.battery.urgent
-    if low && m.fine {
+    if gets_low(mut m.fine, level.percent.to_i64(), c.battery.urgent) {
         let why = m.launcher.launch(c.on_low, [], std.sys.Clock.now())
         if why != "" { say("battery on-low: ${why}") }
     }
-    m.fine = !low
+}
+
+priv fn gets_low(mut fine: bool, percent: i64, mark: i64) -> bool {
+    let low = percent <= mark
+    let news = low && fine
+    fine = !low
+    news
 }
 
 priv fn Modules.look_at_bus(mut m: Modules, w: scootbar.buses.Who, c: scootbar.config.Config) {

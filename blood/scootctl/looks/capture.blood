@@ -5,10 +5,10 @@ namespace looks
 
 const TICK: std.time.Duration = std.time.Duration { ns: 100_000_000 }
 
-pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin) needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
-    let to = a.value("--out") ?? std.path.join(folder, "preview.png")
+pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin, want: Shot) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+    let to = want.out ?? std.path.join(folder, "preview.png")
     let root = scratch("preview")?
-    let got: Result<ipc.Screenshot, str> = try { .Ok(pictured(a, name, folder, origin, root)?) } catch { scootctl.Failed { why } => .Err(why) }
+    let got: Result<ipc.Screenshot, str> = try { .Ok(pictured(want, name, folder, origin, root)?) } catch { scootctl.Failed { why } => .Err(why) }
     let _ = std.sys.Fs.remove_tree(root) ?? ()
     let shot = match got { .Ok(s) => s.clone(), .Err(why) => fail no(why.clone()) }
     let home = std.path.parent(to) ?? ""
@@ -24,7 +24,7 @@ pub fn capture(a: Ask, name: str, folder: str, origin: scoot_look.Origin) needs 
     show(o.json())?
 }
 
-priv fn pictured(a: Ask, name: str, folder: str, origin: scoot_look.Origin, root: str) -> ipc.Screenshot needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+priv fn pictured(want: Shot, name: str, folder: str, origin: scoot_look.Origin, root: str) -> ipc.Screenshot needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let c = scoot_look.discover(scoot_look.look_folders())
     let entry = match read_folder(folder, origin, c)? {
         .Wrong { errors } => fail no(std.text.join(errors, "; "))
@@ -46,20 +46,18 @@ priv fn pictured(a: Ask, name: str, folder: str, origin: scoot_look.Origin, root
         r.write(state)?
         scoot_look.point(state, scoot_look.LINK, rendered)?
     } catch { scoot_look.Bad { at, why } => fail no("cannot seed ${state}: ${at}: ${why}") }
-    session(a, root, run)?
+    session(want, root, run)?
 }
 
 /// Runs the session until it has answered with its picture.
-priv fn session(a: Ask, root: str, run: str) -> ipc.Screenshot needs { std.sys.Host, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
+priv fn session(want: Shot, root: str, run: str) -> ipc.Screenshot needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, Helpers, ipc.Wire } fails { scootctl.Failed } {
     let me = std.sys.Process.self_path() ?? ""
     let found: Option<str> = if scoot_look.leaf_of(me) == "scoot" { .Some(me) } else { Helpers.find("scoot") }
     let .Some(scoot) = found else { fail no("cannot start a headless session: no `scoot` beside this program or on PATH") }
     let socket = std.path.join(run, "scoot")
     let log = std.path.join(root, "headless.log")
     let c = std.sys.command(scoot)
-    let width = "${a.number("--width") ?? 1600}"
-    let height = "${a.number("--height") ?? 1000}"
-    for word in ["--headless", "--outputs", "1", "--width", width, "--height", height, "--socket", socket.clone(), "--", "sleep", "120"] { std.sys.arg(mut c, word) }
+    for word in ["--headless", "--outputs", "1", "--width", "${want.width}", "--height", "${want.height}", "--socket", socket.clone(), "--", "sleep", "120"] { std.sys.arg(mut c, word) }
     let own: Vec<(str, str)> = [("XDG_STATE_HOME", "state"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "r"), ("HOME", "home")]
     let env: Vec<str> = ["DBUS_SESSION_BUS_ADDRESS=disabled:"]
     for (key, value) in std.sys.Env.vars() {
@@ -75,7 +73,7 @@ priv fn session(a: Ask, root: str, run: str) -> ipc.Screenshot needs { std.sys.H
     // What it starts goes with it.
     how.own_group = true
     let child = try { std.sys.spawn_io(c, how)? } catch { std.sys.IoError { kind, .. } => fail no("cannot start a headless session: ${kind.message()}") }
-    let until = std.sys.Clock.now() + (a.number("--timeout") ?? 60) * 1_000_000_000
+    let until = std.sys.Clock.now() + std.num.min(want.seconds, FOREVER) * 1_000_000_000
     let got: Result<ipc.Screenshot, str> = loop {
         let why = match first_picture(socket, until) {
             .Ok(s) => break .Ok(s.clone())
@@ -96,7 +94,7 @@ priv fn session(a: Ask, root: str, run: str) -> ipc.Screenshot needs { std.sys.H
     }
 }
 
-priv fn first_picture(socket: str, until: u64) -> Result<ipc.Screenshot, str> needs { std.os.Libc, std.sys.Clock, ipc.Wire } {
+priv fn first_picture(socket: str, until: u64) -> Result<ipc.Screenshot, str> needs { std.sys.Clock, std.os.Libc, ipc.Wire } {
     let c = try { ipc.Client.connect(std.bytes.of_str(socket), .Some(until))? } catch { ipc.Lost { why, .. } => return .Err("no session yet: ${why}") }
     let reply: Option<ipc.Response> = try { .Some(c.request(.Screenshot { output: .None, cursor: .None })?) } catch { ipc.Lost { .. } => .None }
     c.close()

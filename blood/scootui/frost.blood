@@ -56,7 +56,7 @@ pub fn Frost.here() -> Frost needs { std.sys.Env } {
 }
 
 /// Takes a new style. Says what went wrong, or "".
-pub fn Frost.wear(mut f: Frost, style: Style) -> str needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Frost.wear(mut f: Frost, style: Style) -> str needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     let other = style != f.style
     f.style = style
     if other { f.release() }
@@ -79,14 +79,14 @@ pub fn Frost.is_on(f: Frost) -> bool { f.style.frosted && !f.reduce && f.runtime
 pub fn Frost.socket(f: Frost) -> i32 { if f.watch.len() > 0 { f.watch[0].fd } else { -1 } }
 
 /// Reads what the watch says. True if the pictures are others now.
-pub fn Frost.hear(mut f: Frost) -> bool needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Frost.hear(mut f: Frost) -> bool needs { std.os.Libc, std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     if f.watch.len() == 0 || !f.watch[0].hear() { return false }
     f.release()
     true
 }
 
 /// Gives the pictures back: nothing frosted is shown.
-pub fn Frost.release(mut f: Frost) needs { std.sys.Fs, scootkit.sys.Sys, scootui.line.Pages } {
+pub fn Frost.release(mut f: Frost) needs { std.sys.Fs, scootkit.sys.Sys, secret.line.Pages } {
     f.under = .None
     f.stale = true
     if f.entries.len() == 0 { return }

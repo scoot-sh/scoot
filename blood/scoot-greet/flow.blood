@@ -132,9 +132,9 @@ pub enum Field { Name, Shown, Hidden }
 pub struct Flow {
     pub talk: Talk
     /// What is typed: a name, an answer that shows, and one that does not.
-    pub name: scootui.line.Line
-    pub shown: scootui.line.Line
-    pub hidden: scootui.line.Line
+    pub name: secret.line.Line
+    pub shown: secret.line.Line
+    pub hidden: secret.line.Line
     pub todo: Vec<Todo> = []
     /// Lines for the log.
     pub log: Vec<str> = []
@@ -160,8 +160,8 @@ pub struct Flow {
 }
 
 /// Asks who, with greetd not reached yet. `hidden` is where secrets go.
-pub fn Flow.new(move hidden: scootui.line.Line) -> Flow {
-    Flow { talk: Talk.new("", 0xffff_ffff), name: scootui.line.Line.plain(MAX_TYPED), shown: scootui.line.Line.plain(MAX_ANSWER), hidden }
+pub fn Flow.new(move hidden: secret.line.Line) -> Flow {
+    Flow { talk: Talk.new("", 0xffff_ffff), name: secret.line.Line.plain(MAX_TYPED), shown: secret.line.Line.plain(MAX_ANSWER), hidden }
 }
 
 /// Names `login` of the list at once.
@@ -730,7 +730,7 @@ pub fn Flow.empty(mut f: Flow) {
 /// The answer to send.
 pub fn Flow.answer(f: Flow) -> [u8] from { f } { if f.hidden.is_empty() { f.shown.view() } else { f.hidden.view() } }
 
-pub fn Flow.mask(f: Flow) -> scootui.line.Mask {
+pub fn Flow.mask(f: Flow) -> secret.line.Mask {
     match f.field() {
         .Name => f.name.mask()
         .Shown => f.shown.mask()

@@ -1,0 +1,6 @@
+/// Functions of text and numbers that more than one package needs, and nothing
+/// that touches the machine: whoever uses it grants no C calls.
+Package {
+    name: "scoot_common"
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}

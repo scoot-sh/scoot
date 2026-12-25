@@ -1,0 +1,93 @@
+/// One output's surface with the time and the card on it: the lock screen's and
+/// the login screen's way to the compositor. What is on it is the app's.
+namespace scootui.cover
+
+/// Rows of the ground made at a time.
+priv const ROWS: i64 = 64
+
+/// The surface and the two parts of it that change.
+pub struct Cover {
+    pub output: u32
+    pub surface: u32
+    priv parts: [u32; 2]
+    /// How it is laid out; none until it has a size, and again to have it anew.
+    pub screen: Option<scootui.draw.screen.Screen> = .None
+    /// The ground is to be drawn anew.
+    pub whole: bool = false
+    pub owes: scootui.draw.screen.Owes = scootui.draw.screen.Owes { clock: true, card: true }
+    /// Painted, but not shown yet.
+    priv unshown: [scootui.draw.geom.Rect; 2] = [scootui.draw.geom.NONE; 2]
+}
+
+pub fn Cover.new(mut sh: scootui.shell.Shell, output: u32, surface: u32) -> Cover {
+    Cover { output, surface, parts: [sh.part(surface), sh.part(surface)] }
+}
+
+pub fn Cover.close(c: Cover, mut sh: scootui.shell.Shell) needs { scootkit.sys.Sys } {
+    for part in c.parts { sh.close(part) }
+    sh.close(c.surface)
+}
+
+/// Takes on a layout, of which nothing is drawn yet.
+pub fn Cover.lay(mut c: Cover, mut sh: scootui.shell.Shell, move screen: scootui.draw.screen.Screen, scale: i64) {
+    for p: u64 in 0..2 {
+        let at = screen.bands[p].rect
+        sh.place(c.parts[p], at, scale)
+        c.unshown[p] = scootui.draw.geom.Rect { x: 0, y: 0, w: at.w, h: at.h }
+    }
+    c.screen = .Some(move screen)
+    c.whole = true
+    c.owes = scootui.draw.screen.Owes { clock: true, card: true }
+}
+
+/// Brings the parts that change up to date, as far as each may be drawn on now.
+/// Says in how many milliseconds something on them moves next. `card` is none
+/// where another output has it.
+pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) -> Option<u64> needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let .Some(screen) = c.screen.take() else { return .None }
+    let next: Option<u64> = .None
+    for p: u64 in 0..2 {
+        let part = c.parts[p]
+        if !sh.may(part) { continue }
+        let owes = c.owes
+        let holds = screen.bands[p].holds
+        if owes.clock && holds.clock || owes.card && holds.card {
+            let painted = screen.paint(p, owes, mut kit, clock, card, ms)
+            c.unshown[p] = c.unshown[p].union(painted.damage)
+            if holds.clock { c.owes.clock = false }
+            if holds.card { c.owes.card = false }
+            if painted.wake is .Some(wait) { next = .Some(std.num.max(wait, 1)) }
+        }
+        let changed = c.unshown[p]
+        if changed.is_empty() { continue }
+        if sh.open(part, changed, false)? is .Some(r) {
+            let across = screen.bands[p].rect.w
+            sh.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
+            sh.show(part)
+            c.unshown[p] = scootui.draw.geom.NONE
+            screen.rest(p)
+        }
+    }
+    c.screen = .Some(move screen)
+    next
+}
+
+/// Draws the ground, in strips straight into the compositor's memory. `strip` is
+/// room for one, and is let go: the ground is seldom drawn.
+pub fn Cover.ground(mut c: Cover, mut sh: scootui.shell.Shell, picture: Option<scootui.draw.picture.Picture>, mut strip: Vec<u8>) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+    let .Some(size) = sh.size(c.surface) else { return }
+    if sh.open(c.surface, scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }, true)? is .None { return }
+    if c.screen is .Some(screen) {
+        let y: i64 = 0
+        while y < size.height {
+            let to = std.num.min(y + ROWS, size.height)
+            strip.clear()
+            screen.strip(picture, y, to, mut strip)
+            sh.put(c.surface, scootui.draw.geom.Rect { x: 0, y, w: size.width, h: to - y }, strip, 0, (size.width * 4).to_u64())
+            y = to
+        }
+    }
+    scootui.draw.release.bytes(std.mem.take(mut strip))
+    sh.show(c.surface)
+    c.whole = false
+}

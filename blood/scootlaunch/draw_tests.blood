@@ -4,7 +4,7 @@ fn panel(kind: scootlaunch.layout.Kind, names: [str], of: scootlaunch.ui.Of) -> 
     let all: Vec<scootlaunch.entry.Entry> = []
     for n in names { all.push(scootlaunch.entry.Entry { id: "${n}.desktop", name: n.clone(), exec: ["x"] }) }
     let look = scootlaunch.look.Look {}
-    let ui = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 5, of, scootui.line.Line.plain(scootlaunch.ui.MAX_TYPED))
+    let ui = scootlaunch.ui.Ui.new(move all, scootlaunch.history.History.new(), 0, 5, of, secret.line.Line.plain(scootlaunch.ui.MAX_TYPED))
     let (width, tall) = scootlaunch.layout.wanted(kind, look.font_size, look.radius, 30, 5)
     let p = Panel.new(move ui, move look, scootui.draw.text.Text.lean(scootui.test_fonts.dejavu(), [400])?, kind, 5, width, tall, "Search")
     p.resize(scootui.shell.Size { width, height: tall, scale120: 120 })
@@ -35,8 +35,8 @@ test "going through the rows takes no memory once their letters are known" {
     provide { std.sys.Host, std.os.Libc } {
         for kind in [scootlaunch.layout.Kind.Rich, scootlaunch.layout.Kind.Bare] {
             let p = panel(kind, ["Files", "Firefox", "Terminal", "Text Editor", "Fire", "Tetris", "X", "Extra", "Frost"], if kind == .Rich { .Entries } else { .Lines { only: false } })?
-            for _ in 0..12 { let _ = p.ui.key(scootui.keysyms.DOWN, false, b""); let _ = p.whole() }
-            for k in [scootui.keysyms.DOWN, scootui.keysyms.DOWN, scootui.keysyms.UP, scootui.keysyms.PAGE_DOWN, scootui.keysyms.END, scootui.keysyms.HOME, scootui.keysyms.DOWN] { again(mut p, k) }
+            for _ in 0..12 { let _ = p.ui.key(scootkit.keysyms.DOWN, false, b""); let _ = p.whole() }
+            for k in [scootkit.keysyms.DOWN, scootkit.keysyms.DOWN, scootkit.keysyms.UP, scootkit.keysyms.PAGE_DOWN, scootkit.keysyms.END, scootkit.keysyms.HOME, scootkit.keysyms.DOWN] { again(mut p, k) }
         }
     }
 }
@@ -52,10 +52,10 @@ test "whatever is pressed, a part that is not repainted would look as before" {
                     match t.pick(6) {
                         0 => { let _ = p.ui.key('e', false, b"e") }
                         1 => { let _ = p.ui.key('f', false, b"f") }
-                        2 => { let _ = p.ui.key(scootui.keysyms.BACKSPACE, false, b"") }
+                        2 => { let _ = p.ui.key(scootkit.keysyms.BACKSPACE, false, b"") }
                         3 => { let _ = p.ui.key('a', true, b"") }
                         4 => p.error = if p.error == "" { "It failed" } else { "" }
-                        _ => { let _ = p.ui.key(scootui.keysyms.DOWN, false, b"") }
+                        _ => { let _ = p.ui.key(scootkit.keysyms.DOWN, false, b"") }
                     }
                     p.plan(0)
                     for i in 2..p.now.len() - 1 {

@@ -629,6 +629,8 @@ NIX_BUILT_ELSEWHERE = {
     "nix/design-lab.nix": "docs-site",
     "nix/docs-site.nix": "docs-site",
     "nix/blood-apps.nix": "blood",
+    # Nothing in `nix flake check` names it: built by hand (blood/DISTRO.md).
+    "nix/blood-distro.nix": "blood",
 }
 
 

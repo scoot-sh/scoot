@@ -315,3 +315,17 @@ fn World.stack_composer(mut w: World) {
     let to = w.to(p.client, w.ime.popup_id)
     scoot.zwp_input_popup_surface_v2.send_text_input_rectangle(mut w.clients[p.client].out, to, narrow(near.x0), narrow(near.y0), narrow(near.width()), narrow(near.height()))
 }
+
+fn World.text_input_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_text_input_manager_v3.Request) {
+    match r {
+        .GetTextInput { id: new, .. } => w.get_text_input(c, new, v)
+        .Destroy => w.retire(c, id)
+    }
+}
+
+fn World.input_method_manager_request(mut w: World, c: u32, id: u32, v: u32, r: scoot.zwp_input_method_manager_v2.Request) {
+    match r {
+        .GetInputMethod { input_method: new, .. } => w.get_input_method(c, new, v)
+        .Destroy => w.retire(c, id)
+    }
+}

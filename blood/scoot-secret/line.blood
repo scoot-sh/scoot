@@ -2,7 +2,7 @@
 /// limit. A password's line lives in memory that is locked, left out of core
 /// dumps, empty in a forked child and wiped as it is given up, and it tells
 /// nothing of its words apart: whoever draws it gets counts.
-namespace scootui.line
+namespace secret.line
 
 pub extern service Pages {
     fn mlock(at: u64, n: std.ffi.CSize) -> i32 = "mlock"
@@ -159,12 +159,12 @@ priv fn printable(text: [u8]) -> bool {
 pub fn Line.key(mut l: Line, keysym: u32, ctrl: bool, text: [u8]) -> bool {
     if ctrl { return l.chord(keysym) }
     match keysym {
-        scootui.keysyms.BACKSPACE => if !l.replace() { l.cut(l.before(l.caret), l.caret) }
-        scootui.keysyms.DELETE => if !l.replace() { l.cut(l.caret, l.after(l.caret)) }
-        scootui.keysyms.LEFT => l.go(l.before(l.caret))
-        scootui.keysyms.RIGHT => l.go(l.after(l.caret))
-        scootui.keysyms.HOME => l.go(0)
-        scootui.keysyms.END => l.go(l.len)
+        scootkit.keysyms.BACKSPACE => if !l.replace() { l.cut(l.before(l.caret), l.caret) }
+        scootkit.keysyms.DELETE => if !l.replace() { l.cut(l.caret, l.after(l.caret)) }
+        scootkit.keysyms.LEFT => l.go(l.before(l.caret))
+        scootkit.keysyms.RIGHT => l.go(l.after(l.caret))
+        scootkit.keysyms.HOME => l.go(0)
+        scootkit.keysyms.END => l.go(l.len)
         _ => {
             if !printable(text) { return false }
             let _ = l.insert(text)
@@ -178,8 +178,8 @@ pub fn Line.key(mut l: Line, keysym: u32, ctrl: bool, text: [u8]) -> bool {
 priv fn Line.chord(mut l: Line, keysym: u32) -> bool {
     let letter = if keysym >= 'A' && keysym <= 'Z' { keysym + 32 } else if keysym >= 1 && keysym <= 26 { keysym + 96 } else { keysym }
     match letter {
-        scootui.keysyms.LEFT => l.go(if l.kind == .Secret { 0 } else { l.word_left() })
-        scootui.keysyms.RIGHT => l.go(if l.kind == .Secret { l.len } else { l.word_right() })
+        scootkit.keysyms.LEFT => l.go(if l.kind == .Secret { 0 } else { l.word_left() })
+        scootkit.keysyms.RIGHT => l.go(if l.kind == .Secret { l.len } else { l.word_right() })
         'w' => if !l.replace() { l.cut(if l.kind == .Secret { 0 } else { l.run_left() }, l.caret) }
         'u' => if !l.replace() { l.cut(0, l.caret) }
         'a' => { l.all = l.len > 0 }
