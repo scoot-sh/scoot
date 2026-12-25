@@ -5,6 +5,7 @@
 set -euo pipefail
 blood=$(realpath "$1") rust=$(realpath "$2") files=${3:-200000}
 here=$(cd "$(dirname "$0")" && pwd)
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$blood" "$rust"; bad=0 wrong=0
 dir=$(mktemp -d /tmp/blood-small-XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 cd "$dir"
@@ -21,23 +22,23 @@ for my $i (0 .. $ENV{FILES} - 1) {
   print pack("V", length $d), $d;
 }
 END
-same() { if cmp -s "$2" "$3"; then echo "same: $1 ($(wc -l <"$2") lines)"; else echo "DIFFERENT: $1, $(diff "$2" "$3" | grep -c '^<') lines"; diff "$2" "$3" | head -6 | cut -c1-400 || true; fi; }
 "$blood" entries corpus >e.blood; "$rust" entries corpus >e.rust
 same "what $files desktop entries read as ($(grep -c ^entry e.rust) of them entries)" e.blood e.rust
 
 "$blood" ease >c.blood; "$rust" ease >c.rust
-paste -d' ' c.blood c.rust | awk '{ for (i = 1; i <= 7; i++) { d = $i - $(i + 7); if (d < 0) d = -d; if (d > most) most = d } } END { print "curves: " NR * 7 " points, at most " most " millionths apart" }'
+paste -d' ' c.blood c.rust | awk '{ for (i = 1; i <= 7; i++) { d = $i - $(i + 7); if (d < 0) d = -d; if (d > most) most = d } } END { print "curves: " NR * 7 " points, at most " most " millionths apart"; exit most > 10 }' || wrong=1
 
-n=0 bad=0
+[ $bad = 0 ] || exit 1  # What follows takes a minute.
+n=0 odd=0
 zones=${TZDIR:-/etc/zoneinfo}
-check() { n=$((n + 1)); for w in blood rust; do TZ=$1 "${!w}" zone -2500000000 5000000000 86400 >z.$w; done; cmp -s z.blood z.rust || { bad=$((bad + 1)); echo "DIFFERENT: TZ=$1"; { diff z.blood z.rust || true; } | head -4 | cut -c1-200; }; }
+check() { n=$((n + 1)); for w in blood rust; do TZ=$1 "${!w}" zone -2500000000 5000000000 86400 >z.$w; done; cmp -s z.blood z.rust || { odd=$((odd + 1)); echo "DIFFERENT: TZ=$1"; { diff z.blood z.rust || true; } | head -4 | cut -c1-200; }; }
 for z in $(cd "$zones" && find -L . -type f ! -name '*.*' ! -path './right/*' | sed 's,^./,,' | sort); do check "$z"; done
 for z in "" : UTC EST5EDT,M3.2.0,M11.1.0 'NOWHERE5' '<+0530>-5:30' 'AAA3BBB,J60/2,300/3:30' 'X0' 'nonsense!' /etc/passwd /etc 'IST-2IDT,M3.4.4/26,M10.5.0'; do check "$z"; done
-echo "zones: $n, each day of 237 years and 160 times of day, $bad differ"
+echo "zones: $n, each day of 237 years and 160 times of day, $odd differ"
 
 # The label, in repositories made for it.
 g() { git -c user.name=x -c user.email=x@x -C repo "$@" >/dev/null 2>&1; }
-says() { local got; got=$(LABEL_ROOT=$dir/${3:-repo} "$here/../label.sh"); [[ $got =~ ^$2$ ]] && echo "label $1: $got" || echo "WRONG label $1: $got, not $2"; }
+says() { local got; got=$(LABEL_ROOT=$dir/${3:-repo} "$here/../label.sh"); [[ $got =~ ^$2$ ]] && echo "label $1: $got" || { wrong=1; echo "WRONG label $1: $got, not $2"; }; }
 mkdir -p repo/in; printf '[workspace.package]\nversion = "0.9.0"\n' | tee repo/Cargo.toml >repo/in/Cargo.toml
 says "without git" 0\\.9\\.0
 g init; g add .; g commit -m a; says "without a tag" '0\.9\.0\+1\.g[0-9a-f]{7}'
@@ -45,3 +46,4 @@ g tag v0.9.0; says "at its tag" 0\\.9\\.0
 g commit --allow-empty -m b; g tag v0.9.1-rc1; g tag nightly; says "one later" '0\.9\.0\+1\.g[0-9a-f]{7}'
 says "inside another repository" 0\\.9\\.0 repo/in
 g tag v0.8.0; g tag -d v0.9.0; says "at an older tag" '0\.8\.0\+0\.g[0-9a-f]{7}'
+[ $odd = 0 ] && [ $wrong = 0 ]

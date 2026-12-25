@@ -34,16 +34,21 @@ def gone(prog, args):
 def same(r): return re.sub(r"Io error: Broken pipe \(os error 32\)(\nscootlaunch: the Wayland connection failed: Io error: Broken pipe \(os error 32\))?", "scootlaunch: the compositor closed the connection", re.sub(r"(?<=the Wayland display: )(no Wayland compositor at .*|XDG_RUNTIME_DIR is not set)", "Could not find wayland compositor", repr(r).replace("\\n", "\n")))
 def feed(prog, open_):
     """Only scoot's socket goes, with the switcher in sight or not."""
-    path = top + "/run/played"; s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); p = go(prog, ["--switcher"], SCOOT_SOCKET=path); c, _ = s.accept(); c.recv(4096)
+    path = top + "/run/played"; s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); s.settimeout(5); p = go(prog, ["--switcher"], SCOOT_SOCKET=path)
+    try: c, _ = s.accept()
+    except TimeoutError: s.close(); os.unlink(path); p.kill(); p.wait(); return "never asks scoot"
+    c.recv(4096)
     c.sendall(b'{"type":"subscribed","events":["switcher"]}\n'); time.sleep(.3)
     if open_: c.sendall(b'{"type":"switcher","cycle":1,"open":true,"visible":true,"selected":0,"windows":[{"id":1,"app_id":"a","title":"b","output":1,"workspace":0,"columns":1}]}\n'); time.sleep(.3)
     c.close(); s.close(); os.unlink(path); return end(p, 2)
-bad = n = 0; scoot, display = start()
+bad = n = 0; ends = set(); scoot, display = start()
 def compare(name, f):
     global bad, n
-    n += 1; a, b, c = f(rust), f(rust), f(blood)
+    n += 1; a, b, c = f(rust), f(rust), f(blood); ends.add(str(a))
     if a != b: print("Rust differs from itself:", name, a, b)
+    if n == 5 and ends == {"stays"}: sys.exit("Rust's never ends: proves nothing")
     if same(a) != same(c): bad += 1; print("%s\n  rust  %r\n  blood %r" % (name, a, c))
+    if bad > 9: sys.exit("ten differ: the rest was not run")
 try:
     for m, a, e in CASES: compare("%s %s %s" % (m, a[1:], e), lambda p: end(go(p, a, **e), 2))
     for a in ([], ["--windows"], ["--run"]): compare("second %s" % a, lambda p: second(p, a))
@@ -51,4 +56,5 @@ try:
     for a in ([], ["--switcher"]): compare("compositor goes %s" % a, lambda p: gone(p, a))
 finally: scoot.terminate(); scoot.wait(); shutil.rmtree(top, ignore_errors=True)
 print("%d cases, %d differ" % (n, bad))
+if not bad and len(ends) < 3: print("all of them end alike: proves nothing"); sys.exit(75)
 sys.exit(bad > 0)

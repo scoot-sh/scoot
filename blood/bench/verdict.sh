@@ -22,6 +22,18 @@ gone() {
   wait "$1"
 }
 
+# bars: before a long comparison, whether each of RUST and BLOOD puts a bar up at all: one that
+# does nothing would take the script's whole time to say so. SP: the scoot to end with it.
+bars() {
+  local who b p i up
+  for who in RUST BLOOD; do
+    b=${!who} up=; "$b" daemon --font "$FONT" > /dev/null 2>&1 & p=$!
+    for i in $(seq 60); do "$b" msg layout 2> /dev/null | grep -q '"modules"' && { up=1; break; }; sleep .05; done
+    kill "$p" 2> /dev/null; gone "$p" 2> /dev/null
+    [ -n "$up" ] || { kill "$SP"; [ $who = BLOOD ] && { echo "BAD: Blood's shows no bar"; exit 1; }; echo "Rust's shows no bar: proves nothing"; exit 75; }
+  done
+}
+
 # same WHAT BLOOD RUST: two files of answers that must be alike; else, or when there is hardly
 # anything in them, `bad` is 1. SHOW: how many lines of a difference.
 same() {

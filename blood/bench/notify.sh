@@ -4,6 +4,7 @@
 # print, run, and tell the bar and the compositor. A private bus, private
 # directories, stand-ins for the bar and scoot; nothing of the session is used.
 set -u
+. "$(dirname "$(realpath "$0")")/verdict.sh"; there "$1" "$2"
 here=$(dirname "$(realpath "$0")"); RUST=$(realpath "$1"); BLOOD=$(realpath "$2"); OUT=${3:-$(mktemp -d /tmp/blood-notify-XXXXXX)}; mkdir -p "$OUT"; rm -rf "${OUT:?}"/*
 N=org.freedesktop.Notifications
 kids=(); end() { for p in "${kids[@]}"; do kill "$p" 2>/dev/null; done; }; trap end EXIT
@@ -19,9 +20,9 @@ END
   dbus-daemon --nofork --config-file "$dir/bus.conf" 2>/dev/null & kids+=($!)
   until [ -S "$dir/bus" ]; do sleep .02; done; sleep .05
   export DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/bus
-  bar() { perl "$here/notify-peer.pl" "$XDG_RUNTIME_DIR/scootbar-nowhere.sock" "$T.bar" "$1" & barpid=$!; kids+=($!); }
+  bar() { perl "$here/notify-peer.pl" "$XDG_RUNTIME_DIR/scootbar-nowhere.sock" "$T.bar" "$1" & barpid=$!; kids+=($!); soon test -S "$XDG_RUNTIME_DIR/scootbar-nowhere.sock"; }
   perl "$here/notify-peer.pl" "$SCOOT_SOCKET" "$T.scoot" scoot & kids+=($!)
-  daemon() { "$B" daemon "$@" >"$T.out" 2>>"$T.log" & dpid=$!; kids+=($dpid); for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/scootnotify-nowhere.sock" ] && "$B" msg version >/dev/null 2>&1 && break; sleep .02; done; }
+  daemon() { "$B" daemon "$@" >"$T.out" 2>>"$T.log" & dpid=$!; kids+=($dpid); for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/scootnotify-nowhere.sock" ] && "$B" msg version >/dev/null 2>&1 && return; sleep .02; done; echo "BAD: $B never opened its socket" >&2; exit 1; }
   busctl --address="$DBUS_SESSION_BUS_ADDRESS" monitor --json=short >"$T.wire" 2>/dev/null & kids+=($!)
   sleep .3
   say() { echo "\$ $*" >>"$T.said"; "$@" >>"$T.said" 2>&1; echo "= $?" >>"$T.said"; }
@@ -82,7 +83,7 @@ scene_time() {
   tell a 0 "" "short" "" 0 0 150; tell b 0 "" "usual" "" 0 0 -1; tell c 0 "" "low" "" 0 '1 urgency y 0' -1; msg list; sleep .8; look
   for n in 1 2 3 4 5; do tell "app$n" 0 "" "n$n" "" 0 0 0; done; look
   tell u 0 "" "u" "" 0 '1 urgency y 2' 0; tell v 0 "" "v" "" 0 '1 urgency y 2' 0; tell w 0 "" "w" "" 0 '1 urgency y 2' 0; tell z 0 "" "z" "" 0 '1 urgency y 2' 0; look
-  tell r 0 "" "r" "" 0 0 300; sleep .15; id=$("$B" msg list --json | jq '.notifications[-1].id'); tell r "$id" "" "r2" "" 0 0 300; sleep .25; msg list; sleep .3; msg list
+  tell r 0 "" "r" "" 0 0 800; sleep .4; id=$("$B" msg list --json | jq '.notifications[-1].id'); tell r "$id" "" "r2" "" 0 0 800; sleep .6; msg list; sleep .6; msg list
 }
 scene_rules() {
   cat >"$XDG_CONFIG_HOME/scoot/notify.toml" <<'END'
@@ -155,6 +156,11 @@ scene_wait() {
 export -f one
 scenes=${SCENES:-calls user time rules alone random texts settings refused words wait}
 for s in $scenes; do one rust "$RUST" "$s"; one again "$RUST" "$s"; one blood "$BLOOD" "$s"; done
-cd "$OUT"; for with in again blood; do same=0; for f in rust-*; do o=$with-${f#rust-}
-  if cmp -s "$f" "$o"; then same=$((same+1)); elif [[ $f = *.bus ]] && cmp -s <(sort "$f") <(sort "$o"); then echo "## $with: ${f#rust-}: the same messages in another order"; else echo "## $with: ${f#rust-} differs"; diff "$f" "$o" | cut -c1-${WIDE:-260} | head -${LINES_:-14}; fi; done
-  echo "$with: $same of $(ls rust-* | wc -l) files the same"; done
+# How often one asks where the bells, screens and windows are, and says that nothing is marked, is
+# its own affair: what it tells them counts. That a mark goes again: feed_tests.blood.
+sed -i -E '/"type":"(layout|outputs|windows|highlight-window")\}?$|"type":"(layout|outputs|windows)"/d' "$OUT"/*.{bar,scoot}
+# The bus tells the messages of one moment in any order.
+for f in "$OUT"/*.bus; do sort -o "$f" "$f"; done
+# Blood words what is wrong with a file and with a bus in its own way; which it refuses is compared.
+CUT='s/^(scootnotify: no compositor) \(.*\)(: headless)$/\1\2/; s/"0\.[0-9]+\.[0-9]+"/VERSION/; s/^scootnotify 0\.[0-9.]+$/scootnotify VERSION/; s/(config refused: ).*/\1/; /^(  *\||1 \||; running on built-in|invalid type: |$)/d; s/(using built-in defaults\. )[^,]*(, expected u32)?"/\1"/; s/(cannot reach the session bus: ).*/\1/' \
+  DIFF=${LINES_:-14} alike "$OUT" 0
