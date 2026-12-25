@@ -139,6 +139,18 @@ let
       );
     };
 
+  # What a program runs at its start and in its common actions lies side by side
+  # in it, so that one that rests has less of itself in memory: the kernel maps
+  # 64 KB around every page that is touched. bench/order.py writes the lists.
+  order =
+    name:
+    let
+      list = root + "/order/${name}.txt";
+    in
+    lib.optionalString (builtins.pathExists list) "BLOOD_ORDER=${list} ";
+  # For the C compiler's wrapper, when it links.
+  orderFlags = "\${BLOOD_ORDER:+-Wl,--symbol-ordering-file=$BLOOD_ORDER -Wl,--no-warn-symbol-ordering}";
+
   # Blood's own packages, as package.lock pins them: fetched once and checked by
   # Blood against the lock, then by Nix against this hash, which
   # `scripts/update-blood` writes.
@@ -183,8 +195,13 @@ let
       NIX_NO_SELF_RPATH = "1";
       BLOOD_PKG_CACHE = packages;
       # lld joins equal strings and pads less: 65 to 393 kB a program.
+      # BLOOD_ORDER: see `order` above. A name that is gone is passed over.
       BLOOD_CC = "${writeShellScriptBin "clang" ''
-        exec ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld "$@"
+        for word in "$@"; do
+          if [ "$word" = -c ]; then exec ${blood.cc}/bin/clang "$@"; fi
+        done
+        exec ${blood.cc}/bin/clang --ld-path=${llvmPackages.bintools}/bin/ld \
+          ${orderFlags} "$@"
       ''}/bin/clang";
     }
     // lib.optionalAttrs (cpu != null) { BLOOD_CPU = cpu; };
@@ -202,7 +219,7 @@ let
       }
       mkdir -p $HOME built
       ${lib.concatMapStringsSep "\n" (
-        b: "blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
+        b: "${order b.name}blood build ${b.entry} --release --opt=${b.opt} $target -o $PWD/built/${b.name}"
       ) binaries}
       runHook postBuild
     '';
@@ -271,7 +288,7 @@ in
 {
   # The table and what follows from it, for ./blood-distro.nix.
   inherit all programs binaries;
-  inherit testFonts;
+  inherit orderFlags testFonts;
   # To check, test and build blood/ by hand or in CI.
   shell = mkShell {
     inputsFrom = [ all ];
