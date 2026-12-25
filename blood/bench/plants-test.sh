@@ -168,11 +168,16 @@ cut_off() {
 }
 part cut_off cut_off
 # A `blood test` that never ends on code that does not compile: `blood check` is asked,
-# whether a turn cuts it off or, with none, the runner itself.
+# whether a turn cuts it off or, with none, the runner itself. And one whose test the
+# kernel ended, for want of memory: nobody noticed the bug.
 mkdir "$dir/spins"
 cat >"$dir/spins/blood" <<END
 #!/usr/bin/env bash
 if [ "\$1" = test ] && grep -q '{ "2" }' maths/maths.blood; then while :; do :; done; fi
+if [ "\$1" = test ] && grep -q '{ 29 }' maths/maths.blood; then
+    printf '%s\n' 'maths.two is two (depth 0, Direct) native' '  crash cases=1: signal 9: ' 'listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0'
+    exit 1
+fi
 exec "$(command -v blood)" "\$@"
 END
 chmod +x "$dir/spins/blood"
@@ -180,8 +185,12 @@ spins() {
     echo "== a blood that spins, $1"
     ROOM=$dir/room PATH=$dir/spins:$PATH TURN=$2 MOST=$3 bench/plants --own --quick --memory "" --jobs 1 --seconds 3 "$dir/spins.txt" >"$out" 2>&1 || true
     says wrong "does not compile: type_mismatch"
+    says big "NOT RUN: maths.two is two was ended by signal 9"
 }
-plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }' >"$dir/spins.txt"
+{
+    plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }'
+    plant maths/maths.blood big 'fn two() -> u64 { 2 }' 'fn two() -> u64 { 29 }'
+} >"$dir/spins.txt"
 part spins_cut spins "in a turn" "timeout 10" ""
 part spins_free spins "without one" "" 8
 # A scene plays the program; one that fails without a bug too says nothing.

@@ -34,7 +34,7 @@ pub enum Kind_ {
 }
 
 @derive(Copy, Eq)
-pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Rest, Stalled, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
+pub enum Who { Wire, Hour, Slide, Signal, Keeper, Listener, Stalled, Drawing { i: u64 }, Playing { head: u32 }, Client { i: u64 } }
 
 pub struct Head {
     id: u32
@@ -174,9 +174,6 @@ pub fn Daemon.say(mut b: Daemon) needs { std.sys.Stdio } {
     b.words.clear()
 }
 
-/// Rests this long when a client cannot be taken in, in nanoseconds.
-const REST: u64 = 1_000_000_000
-
 pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.os.Libc, scootkit.sys.Sys } fails { Refused, scootkit.wire.Lost } {
     let turn: scootkit.turn.Turn<Who> = scootkit.turn.Turn.new()
     while !b.stop {
@@ -191,16 +188,16 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
         if b.slides is .Some(s) { turn.wake(.Slide, s.due) }
         for i in 0..b.arts.len() { turn.on(b.arts[i].fd(), scootkit.turn.IN, .Drawing { i }) }
         for h in b.heads { if h.play is .Some(p) { turn.on(p.child.out, scootkit.turn.IN, .Playing { head: h.id }) } }
-        if b.server.sweep(std.sys.Clock.now()) is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
+        let (door, stalled) = b.server.expect(std.sys.Clock.now())
+        if stalled is .Some(at) { turn.wake(.Stalled, at) } else { turn.still(.Stalled) }
         if b.started {
-            turn.on(b.server.listening(), scootkit.turn.IN, .Listener)
+            turn.on(door, scootkit.turn.IN, .Listener)
             for i in 0..b.server.len() {
                 let want = b.server.interest(i)
                 // One that waits for its answer has no more to ask.
                 if want.events != 1 || !b.is_waiting(b.server.id(i)) { turn.on(want.fd, want.events, .Client { i }) }
             }
         }
-        if b.server.listening() < 0 { turn.wake(.Rest, std.sys.Clock.now() + REST) }
         turn.wait(std.sys.Clock.now())
         while turn.next() is .Some((who, _)) {
             match who {
@@ -222,10 +219,10 @@ pub fn Daemon.run(mut b: Daemon, signal: i32) needs { std.sys.Random, std.sys.St
                 .Playing { head } => if b.at(head) is .Some(n) { b.playing(n) }
                 .Client { i } => b.server.receive(i)
                 .Listener => b.server.accept()
-                .Rest | .Slide | .Stalled => {}
+                .Slide | .Stalled => {}
             }
         }
-        while turn.due(std.sys.Clock.now()) is .Some(who) { if who == .Slide { b.turn_slide(std.sys.Clock.now()) } else { b.server.rested() } }
+        while turn.due(std.sys.Clock.now()) is .Some(who) { if who == .Slide { b.turn_slide(std.sys.Clock.now()) } }
         for i in 0..b.server.len() { b.serve_client(i) }
         b.server.reap()
     }

@@ -30,8 +30,6 @@ pub struct Desk {
     priv told: Vec<Told> = []
     /// Someone hears of workspaces, and knows how they were.
     priv counting: bool = false
-    /// Nobody could be let in for want of descriptors: until then not tried.
-    priv tired_until: u64 = 0
     priv scratch: std.bytes.Bytes = std.bytes.Bytes.new()
     priv news: u64 = 0
     /// Who has just subscribed, and to what.
@@ -47,7 +45,6 @@ pub enum Taken { No, Later, Now(ipc.Response) }
 /// As the Rust compositor, whatever a client asks for.
 const LONGEST_WAIT_MS: u64 = 60_000
 const MOST: u64 = 64
-const REST_NS: u64 = 100_000_000
 
 /// Requests are served for this long at most, and one more, before windows have
 /// their turn again; and those of one caller, before the next has his.
@@ -62,6 +59,8 @@ pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sy
         line: 1 << 20
         behind: 1 << 20
         patience: 10_000_000_000
+        // At once again it would be the same: nobody here lets go of any that soon.
+        rest: 100_000_000
         full: "refused: scoot serves at most ${MOST} ipc connections at once, and every slot is in use. Close one, or send this request on a connection that is already open -- requests pipeline, so one connection is enough for any number of them"
         long: "request line exceeds the 1048576-byte limit; connection closed"
     }
@@ -70,8 +69,13 @@ pub fn Desk.open(path: str) -> Desk needs { std.sys.Fs, std.os.Libc, scootkit.sy
 
 pub fn Desk.close(mut d: Desk) needs { std.os.Libc } { d.server.release() }
 
-/// Lets go of who takes nothing; before each turn, and before `wants`.
-pub fn Desk.mind(mut d: Desk, now: u64) needs { std.os.Libc } { d.stalled = d.server.sweep(now) }
+/// Lets go of who takes nothing, and gives what to poll for the next caller (-1: not
+/// now); before each turn, and before `wants`.
+pub fn Desk.mind(mut d: Desk, now: u64) -> i32 needs { std.os.Libc } {
+    let (door, at) = d.server.expect(now)
+    d.stalled = at
+    door
+}
 
 /// What to wait for of the `i`th caller.
 pub fn Desk.wants(d: Desk, i: u64) -> std.os.PollFd { d.server.interest(i, d.waits_for(d.server.id(i))) }
@@ -80,7 +84,6 @@ pub fn Desk.wants(d: Desk, i: u64) -> std.os.PollFd { d.server.interest(i, d.wai
 pub fn Desk.due(d: Desk, now: u64, last_commit: u64) -> u64 {
     let at = d.stalled ?? std.u64.MAX
     for x in d.waiters { at = std.num.min(at, std.num.min(x.until_ns, std.num.max(last_commit, x.since_ns) + x.quiet_ns)) }
-    if d.server.listening() < 0 { at = std.num.min(at, d.tired_until) }
     // Who had his turn and has more to ask, or was answered after the last round.
     for i in 0..d.server.len() { if d.is_ready(i) { return now } }
     at
@@ -185,10 +188,6 @@ pub fn Desk.answer(mut d: Desk, from: u64, r: ipc.Response) needs { scootkit.sys
 
 /// Answers who waited long enough and closes the finished.
 pub fn Desk.finish(mut d: Desk, now: u64, last_commit: u64) needs { std.os.Libc, scootkit.sys.Sys } {
-    // At once again it would be the same: nobody here lets go of any that soon.
-    if d.server.listening() < 0 {
-        if d.tired_until == 0 { d.tired_until = now + REST_NS } else if now >= d.tired_until { d.server.rested(); d.tired_until = 0 }
-    }
     let i = d.waiters.len()
     while i > 0 {
         i -= 1

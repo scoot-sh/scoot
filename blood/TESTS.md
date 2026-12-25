@@ -63,7 +63,7 @@ if `blood/` is copied away from the repository, set `SCOOT_TEST_LOOKS` to that f
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
-  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  some were not run, as when a test was ended by signal 9: that is the kernel, out of memory, and no verdict. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
