@@ -6,7 +6,7 @@ namespace scootnotify
 /// How long after the last motion they are kept.
 priv const AIRING: u64 = 1_000_000_000
 /// More than this is given back at once.
-priv const MOST_SPARE: u64 = 1 << 20
+priv const MOST_SPARE: u64 = 1 << 18
 
 pub struct Spares {
     priv kept: Vec<scootui.draw.layer.Layer> = []

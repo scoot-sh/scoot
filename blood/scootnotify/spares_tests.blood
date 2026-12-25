@@ -24,7 +24,7 @@ test "a buffer that was used is handed out wiped, and goes when its time is over
 test "no more is kept than a few cards need" {
     provide { std.sys.Host, secret.line.Pages, scootkit.sys.Sys } {
         let s = Spares {}
-        for _ in 0..9 { s.put(scootui.draw.layer.blank(400, 200)) }
+        for _ in 0..9 { s.put(scootui.draw.layer.blank(400, 50)) }
         let all: u64 = 0
         for l in s.kept { all += l.pixels.len() }
         assert s.kept.len() == 3 && all <= MOST_SPARE
