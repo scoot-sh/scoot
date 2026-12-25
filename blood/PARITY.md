@@ -2,7 +2,7 @@
 
 It holds for main up to d82fd926c (#1429): the tables were taken from the Rust source of eb2856898 and the
 pages of `site/` at 08f1caf65, and what changed after that is under "Rust's changes since". None of it was
-taken from the notes beside this file. Three ways, each with its own weakness:
+taken from the notes beside this file. Four ways, each with its own weakness:
 
 1. `bench/parity.py` asks both programs, name by name: every command and help page, every key of every
    settings file with a wrong value, every Wayland global with its version, a list of keyboard requests on
@@ -10,7 +10,9 @@ taken from the notes beside this file. Three ways, each with its own weakness:
 2. Every section of the 374 on the pages about the programs was read beside the Rust and the Blood
    code. The tables at the end say where each is and what would fail without it. That a test is named says
    that it exists, not that it covers the whole section; those lines were read, not run.
-3. What differed is listed first. **All of it was found by reading**, unless a row says "seen live". No
+3. Every scene with pictures was played with both and compared pixel by pixel: `PICTURES.md`, which gives the
+   reason for each that differs.
+4. What differed is listed first. **All of it was found by reading**, unless a row says "seen live". No
    test would have caught any of them.
 
 ## Missing or otherwise
