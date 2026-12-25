@@ -122,7 +122,7 @@ pub enum Passage {
 }
 
 /// Draws it on a band of its surface.
-pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: Flash, mut c: Closet, lens: Lens) {
+pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: Flash, mut c: Closet, lens: Lens) needs { std.os.Libc } {
     let l = c.look
     let frame = rounded(lens.rect(Rect { x: 0, y: 0, w: p.w, h: p.h }), lens.px(p.radius))
     let ring = l.over(l.hairline, HAIRLINE)
@@ -140,7 +140,7 @@ pub fn Brush.toast(mut b: Brush, mut on: scootui.draw.layer.Layer, t: Toast, p: 
     let dot = lens.rect(p.dot)
     on.fill(rounded(dot, dot.h / 2), solid(accent))
     let clip = scootui.draw.geom.Rect { x: inner.rect.x, y: 0, w: inner.rect.w, h: on.height }
-    b.text.draw(mut on, p.line, face(lens.em(l.font_size.to_f32()), l.title_weight), 0.0, lens.column(p.x), lens.row(p.y), solid(l.foreground), clip)
+    b.text.write(mut on, p.line, face(lens.em(l.font_size.to_f32()), l.title_weight), 0.0, lens.column(p.x), lens.row(p.y), solid(l.foreground), clip)
     if p.bar is .Some(r) {
         let bar = lens.rect(r)
         on.fill(rounded(bar, bar.h / 2), solid(l.track()))

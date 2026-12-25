@@ -399,3 +399,47 @@ if y < 0 || y - (em * 2.0).to_i64() > on.height { if y < 0 - (em * 2.0).to_i64()
 if y < 0 || y > on.height { return }
 >>>>
 
+<<<< scootui/draw/lean.blood  # what was not needed before is not read
+        if t.files[file].lacks(letter.id) { t.files[file].fetch(letter.id) }
+====
+>>>>
+
+<<<< scootui/draw/lean.blood  # the italic is read each time
+    t.slanted = true
+====
+>>>>
+
+<<<< scootui/draw/lean.blood  # a font of any size stays open
+{ t.held() <= most && !t.turned() }
+====
+{ !t.turned() }
+>>>>
+
+<<<< scootui/draw/lean.blood  # a font that is another stays open
+{ t.held() <= most && !t.turned() }
+====
+{ t.held() <= most }
+>>>>
+
+<<<< scootui/draw/lean.blood  # the letters drawn are kept
+    t.glyphs = []
+====
+>>>>
+
+<<<< scootui/draw/text.blood  # a weight is added twice
+if !t.has(weights[i]) && !out.any({ o => o.0 == weights[i] })
+====
+if true
+>>>>
+
+<<<< scootui/draw/font.blood  # only the first table is looked at
+if std.bytes.load_u32_be(entries, i * 16) == tag { return true }
+====
+return std.bytes.load_u32_be(entries, i * 16) == tag
+>>>>
+
+<<<< scootkit/sys.blood  # nothing is filled
+priv const POPULATE_WRITE: i32 = 23
+====
+priv const POPULATE_WRITE: i32 = 0
+>>>>
