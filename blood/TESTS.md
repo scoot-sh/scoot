@@ -19,10 +19,24 @@ or no test ran.
 | `bench/walks.sh` | `scoot-prove` and Blood's own `verify` find the same states, steps and faults in each model |
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 
-The last two take minutes and are for the nightly run:
+The last two are for the nightly run. The first takes minutes:
 
     blood/bench/walks.sh
-    blood/bench/plants prove      # those of scoot-prove; without a name, all lists
+
+The second takes hours, so machines share it. This is part 1 of 8, from the top of the repository:
+
+    nix develop .#blood-ci --command python3 blood/bench/plants --part 1/8 --jobs 2 --memory verdicts.jsonl
+
+That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
+`git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Nothing else is needed:
+
+- `ROOM` is a folder for its copies, `/dev/shm` if there is one. Each job wants 1.5 GB there and about 2 GB of memory.
+- `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
+  stopped goes on where it was, and the files of several machines can be put into one with `cat`.
+- It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
+  some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
+  and each list says what that needs.
+- For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
 ## Which verdicts are kept
 

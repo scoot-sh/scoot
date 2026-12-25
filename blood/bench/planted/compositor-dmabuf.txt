@@ -128,7 +128,7 @@ if !said.contains("\nexp_name:\t") { return .None }
 ====
 >>>>
 
-<<<< scoot/glass.blood
+<<<< scoot/glass.blood @gpu
     g.glass.renew(g.images[i].texture)
 
 ====

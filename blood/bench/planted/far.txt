@@ -173,7 +173,7 @@ if !down && s.hands.grips.held_by(by, .Key(at)) is .Some(_) { s.lift(by, at, fal
 >>>>
 
 <<<< scoot/remote.blood
-if !down && s.world.passed(millis(std.perf.now_ns()), d.device, at) { return }
+if !down && s.world.passed(millis(std.sys.Clock.now()), d.device, at) { return }
 ====
  
 >>>>

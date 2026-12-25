@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """plants [LIST|FILE...]: plants the bugs of planted/*.txt one at a time in a copy of
-blood/ and tells which test notices each. All lists if none is named. Needs blood on
-PATH and its packages fetched (blood pkg fetch), but not for --check.
+blood/ and tells which test notices each. All lists if none is named. Needs
+blood on PATH, whose packages it fetches, and SCOOT_TEST_FONTS,
+which `nix develop .#blood-ci` sets; but nothing for --check.
 
   --check      only see that each bug fits: its text is there once, and is changed
   --only TEXT  those with TEXT in their list, file, name or old text
@@ -182,6 +183,7 @@ class Room:
         hung = [t for t, k in by if re.match("timeout|.*timed out", k)]
         if [t for t, _ in by if t not in hung]: return "caught", next(t for t, _ in by if t not in hung)
         if hung: return "timed out", hung[0]
+        if "no matching tests" in said and "rejected" not in said: return "LIVED", "no test reaches it"
         if re.search(r"rejected|refused=[1-9]|^refused ", said, re.M): return "does not compile", (re.search(r"rejected[^\n]*", said) or [said[-200:]])[0][:200]
         if code == 0 and re.search(r"failed=0 .*refused=0", said): return "LIVED", "" if re.search(r"executed=[1-9]", said) else "no test reaches it"
         if code in (124, 137, 143) or "timed out" in said: return "timed out", ""
@@ -279,6 +281,7 @@ def main():
     k, n = map(int, a.part.split("/")); users = packages()
     # Those of one package after each other, so that its store is made once.
     fit = sorted(fit, key=lambda p: p.path)[len(fit) * (k - 1) // n:len(fit) * k // n]
+    if subprocess.run(["blood", "pkg", "fetch"], cwd=TOP, stdout=subprocess.DEVNULL).returncode: print("blood pkg fetch failed"); return 75
     top = tempfile.mkdtemp(prefix=f"blood-plants-{os.getpid()}-", dir=os.environ.get("ROOM") or ("/dev/shm" if os.path.isdir("/dev/shm") else None))
     # Who edits meanwhile changes neither what is tried nor what is kept of it.
     sources = top + "/sources"; shutil.copytree(TOP, sources, ignore=shutil.ignore_patterns(".blood", "__pycache__"), symlinks=True); memory = Memory(a.memory, sources)
