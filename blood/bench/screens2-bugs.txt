@@ -179,3 +179,58 @@ if p.kind is .Overlay && high is .None { return .None }
 ====
 {}
 >>>>
+<<<< glass.blood
+if g.skins[k].news && !p.plan.news.within(all, piece.seen) { g.skins[k].have = scoot.world.Rect {} }
+====
+
+>>>>
+<<<< glass.blood
+for i in 0..news.n {
+        let new = news.rects[i].both(part)
+====
+for i in 1..news.n {
+        let new = news.rects[i].both(part)
+>>>>
+<<<< glass_screen.blood
+    p.plan.news.append(p.plan.damage)
+
+====
+
+>>>>
+<<<< glass_screen.blood
+if g.has != p.card.pixels {
+====
+if g.has.is_empty() {
+>>>>
+<<<< glass.blood
+if g.skins[k].news && p.plan.news.touches(part) { g.skins[k].have = scoot.world.Rect {} }
+====
+
+>>>>
+<<<< glass.blood
+box.covers(have) || box.area() > have.area()
+====
+true
+>>>>
+<<<< trial.blood
+        if now >= until { return false }
+====
+>>>>
+<<<< steer.blood
+    if key != but && w.mark_of(key) != before { w.tell_layouts(old.spot, key) }
+====
+>>>>
+<<<< dmabuf.blood
+to, scoot.zwp_linux_dmabuf_feedback_v1.TRANCHE_FLAGS_SCANOUT)
+====
+to, 0)
+>>>>
+<<<< main.blood
+if request is .Gpu && what != .Tty {
+====
+if request is .Gpu {
+>>>>
+<<<< lane.blood
+if whole is .Some(_) { w.unsteer(output, .Above); l.likely = 0; return }
+====
+>>>>

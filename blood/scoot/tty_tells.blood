@@ -1,0 +1,13 @@
+/// What is said once about the screens: the first thing to ask for when one
+/// stays dark.
+namespace scoot.tty
+
+/// `gpu`: it draws, straight into buffers that the screens read.
+pub fn Tty.tell(mut t: Tty, gpu: bool) needs { scoot.drm.Kernel, scoot.sys.Sys, scootkit.sys.Sys, std.sys.Env, std.sys.Stdio } {
+    for h in t.heads {
+        scoot.log.info(h.line(t.path, gpu))
+        scoot.log.info(t.card.deep(h.way).line(h.name))
+    }
+}
+
+fn Head.line(h: Head, path: str, gpu: bool) -> str { "drm: driving this device path=${path} connector=${h.name} crtc=${h.way.controller} width=${h.way.width} height=${h.way.height} scanout=${if gpu { "gpu" } else { "dumb" }}" }
