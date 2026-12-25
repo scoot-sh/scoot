@@ -35,7 +35,7 @@ PLANTS = [
   (S + 'draw.blood', 'if w.busy.contains(t) || t <= n && f.doc.nodes[t].end > n { return }', '', 'a drawing in itself'),
   (S + 'draw.blood', 'if w.work > MOST_WORK', 'if false', 'work without end'),
   (S + 'draw.blood', 'f.doc.nodes[i].tag.shape() || f.doc.nodes[i].tag == .Use { w.node', 'true { w.node', 'groups in a clip path'),
-  (S + 'draw.blood', 'let strokes = w.mode == .Paint && ', 'let strokes = ', 'a clip path has strokes'),
+  (S + 'draw.blood', 'if f.doc.find(s.clip, .Clip) is .Some(x) { let _ = w.clip(f, x, box, m, depth + 1)? }', '', 'a clip path that is clipped itself'),
   (S + 'draw.blood', 'let cuts = s.cut && w.mode != .Measure', 'let cuts = false', 'a symbol is not cut'),
   (S + 'draw.blood', 'own = f.sheet.style(f.doc, t, s,', 'own = f.sheet.style(f.doc, t, Style {},', 'a symbol without the style of its place'),
   (S + 'draw.blood', 'size.x = size.y * v.w / v.h', 'size.x = size.y', 'a file with a height only'),

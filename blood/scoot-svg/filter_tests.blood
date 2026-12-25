@@ -26,7 +26,8 @@ test "a shadow is moved, blurred and lies below" {
     let s = through("<feOffset dx='2' dy='1' in='SourceAlpha' result='a'/><feMerge><feMergeNode in='a'/><feMergeNode in='SourceGraphic'/></feMerge>", "")
     assert s.at(14, 14) == RED && s.at(26, 26) == RED && s.at(30, 20) == BLACK && s.at(14, 29) == 0 && s.at(30, 13) == 0
     // The shape itself, though another step came before.
-    assert through("<feFlood flood-color='blue'/><feOffset in='SourceAlpha'/>", "").at(20, 20) == BLACK
+    let late = through("<feFlood flood-color='blue'/><feOffset in='SourceAlpha'/>", "")
+    assert late.at(20, 20) == BLACK && late.at(5, 5) == 0
     let own = through("<feDropShadow dx='2' dy='1' stdDeviation='0' flood-color='blue' flood-opacity='.5'/>", "")
     assert own.at(20, 20) == RED && own.at(30, 20) == 0x80000080
 }

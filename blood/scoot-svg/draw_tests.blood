@@ -44,7 +44,7 @@ test "every shape covers what it should" {
         ("<path d='M1 1h4v4h-4z'/>", 16.0f64), ("<path d='M0 0 5 0 5 5'/>", 12.5f64), ("<path d='M0,5 C0,0 10,0 10,5 Z'/>", 30.0f64), ("<path d='M0,5 Q5,0 10,5'/>", 16.67f64),
         ("<path d='M1 5a4 4 0 1 1 8 0a4 4 0 1 1-8 0'/>", 50.27f64), ("<path d='M1 5A4 4 0 018.999 5'/>", 24.63f64), ("<path d='M1 5S1 1 5 1 9 5 9 5z'/>", 25.60f64), ("<path d='M0 5Q2.5 0 5 5T10 5'/>", 16.67f64),
         // Quarters of a circle, the small and the large way round, and a part that starts where the last one was closed.
-        ("<path d='M5 1A4 4 0 0 1 9 5'/>", 4.57f64), ("<path d='M5 1A4 4 0 1 0 9 5'/>", 45.70f64), ("<path d='M1 1h4v4h-4zm5 0h2v2h-2z'/>", 20.0f64), ("<path d='M1 1h2v2zh-1v1z'/>", 2.5f64),
+        ("<path d='M5 1A4 4 0 0 1 9 5'/>", 4.57f64), ("<path d='M5 1A4 4 0 1 0 9 5'/>", 45.70f64), ("<path d='M5 1A4 4 0 0 0 9 5'/>", 4.57f64), ("<path d='M1 1h4v4h-4zm0 0h4v4h-4z'/>", 16.0f64),
         ("<line x1='0' y1='0' x2='9' y2='9'/>", 0.0f64), ("<rect width='5'/>", 0.0f64), ("<circle r='-2'/>", 0.0f64), ("<path d='L5 5 0 5'/>", 0.0f64), ("<path d=''/>", 0.0f64),
     ] {
         let s = shot(inner, 80)
