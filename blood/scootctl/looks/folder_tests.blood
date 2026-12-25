@@ -4,8 +4,8 @@ namespace looks
 
 priv struct Folder { at: str }
 
-priv fn Folder.new() -> Folder needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let at = "/tmp/scootctl-folder-${std.sys.Clock.wall().ns}"
+priv fn Folder.new() -> Folder needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let at = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("look")?)
     std.sys.Fs.make_dir_all("${at}/fonts")?
     std.sys.Fs.write("${at}/look.toml", std.bytes.of_str("schema = 1\n"))?
     std.sys.Fs.write("${at}/fonts/a.ttf", b"font")?
@@ -24,7 +24,6 @@ priv fn Folder.gives(f: Folder) -> str needs { std.sys.Fs, std.os.Libc } {
 test "a folder gives the plain files a look uses, or none of them" {
     provide { std.sys.Host, std.os.Libc } {
         let f = Folder.new()?
-        defer { let _ = std.sys.Fs.remove_tree(f.at) ?? () }
         assert f.gives() == "fonts/a.ttf:4 look.toml:11"
         let extra = "${f.at}/preview.png"
         std.sys.Fs.symlink("${f.at}/look.toml", extra)?
@@ -51,7 +50,6 @@ priv fn single(path: str, most: u64) -> str needs { std.sys.Fs, std.os.Libc } { 
 test "a single file is read whole or not at all" {
     provide { std.sys.Host, std.os.Libc } {
         let f = Folder.new()?
-        defer { let _ = std.sys.Fs.remove_tree(f.at) ?? () }
         let path = "${f.at}/fonts/a.ttf"
         assert single(path, 4) == "font" && single(path, 3) == "refused: ${path} is larger than 3 bytes"
         assert single(f.at, 9) == "refused: ${f.at} is not a regular file" && single("/dev/zero", 9) == "refused: /dev/zero is not a regular file"

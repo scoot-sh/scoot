@@ -5,12 +5,12 @@ namespace scoot.desk
 const MS: u64 = 1_000_000
 const HI: str = "{\"type\":\"version\"}\n"
 
-priv struct Hall { desk: Desk, path: str, calls: Vec<i32> }
+priv struct Hall { desk: Desk, calls: Vec<i32> }
 
 /// A desk with `n` callers.
-priv fn hall(n: u64) -> Hall needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno } {
-    let path = "/tmp/scoot-turns-${std.sys.Clock.wall().ns}.sock"
-    let h = Hall { desk: Desk.open(path)?, path: path.clone(), calls: [] }
+priv fn hall(n: u64) -> Hall needs { std.sys.Host, std.os.Libc, scootkit.sys.Sys } fails { scootkit.control.Unusable, std.os.Errno, std.sys.IoError } {
+    let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
+    let h = Hall { desk: Desk.open(path)?, calls: [] }
     for _ in 0..n {
         let fd = std.os.into_raw(std.os.unix_connect(path)?)
         std.os.fcntl_nonblocking(fd, true)?
@@ -27,7 +27,7 @@ priv fn Hall.say(mut h: Hall, i: u64, text: str) needs { std.os.Libc, scootkit.s
 }
 
 /// Who asks next at `now`: a caller's place, or 99 when the round is over.
-priv fn Hall.next(mut h: Hall, now: u64) -> u64 {
+priv fn Hall.next(mut h: Hall, now: u64) -> u64 needs { scootkit.sys.Sys } {
     let .Some(a) = h.desk.next(now) else { return 99 }
     h.desk.server.find(a.from) ?? 98
 }
@@ -55,7 +55,6 @@ priv fn Hall.stirs(mut h: Hall, now: u64) -> bool needs { std.os.Libc, scootkit.
 priv fn Hall.close(mut h: Hall) needs { std.os.Libc } {
     for fd in h.calls { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
     h.desk.close()
-    std.os.unlink_quiet(h.path.replace(".sock", ".lock"))
 }
 
 test "who asks for much gives way after his time, and goes on in the next round" {
@@ -210,6 +209,28 @@ test "who does not read his answers keeps nobody awake with what he asks" {
         h.desk.server.reply(0, Vec.zeroed_u8(1 << 20))
         h.desk.server.flush(0)
         assert h.next(0) == 99 && !h.stirs(100 * MS) && h.desk.due(100 * MS, 0) > 100 * MS
+        h.close()
+    }
+}
+
+test "the answers to what came together go out together, when the turn ends or there is much" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let h = hall(1)?
+        let me = h.desk.server.id(0)
+        h.say(0, HI.repeat(3))?
+        for _ in 0..2 {
+            assert h.next(0) == 0
+            h.desk.answer(me, .Ok { locked: false })
+            assert h.read(0).is_empty()
+        }
+        assert h.next(3 * MS) == 99 && h.read(0).split("\n").len() == 3
+        assert h.next(4 * MS) == 0
+        h.desk.answer(me, .Error { message: "x".repeat(5000) })
+        assert h.read(0).len() > 5000
+        assert h.next(4 * MS) == 99
+        // Who has no turn is answered at once.
+        h.desk.answer(me, .Ok { locked: false })
+        assert !h.read(0).is_empty()
         h.close()
     }
 }

@@ -405,8 +405,9 @@ test "a warm frame allocates nothing" {
     }
 }
 
-/// Whether the first picture of a surface was put in mapped memory; it must be what is shown.
-priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, Lost } {
+/// Whether the first picture of a surface was put in mapped memory, all at once or as two
+/// `halves` side by side; it must be what is shown.
+priv fn first_mapped(once: bool, halves: bool) -> bool needs { std.os.Libc, std.sys.Clock, scootkit.sys.Sys, scootui.keyboard.Xkb, std.test.Asserts } fails { std.os.Errno, Lost } {
     let (mine, theirs) = std.os.unix_pair_nonblocking()?
     defer std.os.close_quiet(move mine)
     defer std.os.close_quiet(move theirs)
@@ -430,7 +431,14 @@ priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, sco
         let pixels = Vec.zeroed_u8((size.width * size.height * 4).to_u64())
         for i in 0..pixels.len() { pixels[i] = (i % 251).to_u8() }
         assert sh.open(id, all, once)? is .Some(_)
-        sh.put(id, all, pixels, 0, (size.width * 4).to_u64())
+        if halves {
+            let left = size.width / 2
+            for (x, w) in [(0i64, left), (left, size.width - left)] {
+                let part: Vec<u8> = []
+                for y in 0..size.height { part.push_bytes(pixels[((y * size.width + x) * 4).to_u64()..((y * size.width + x + w) * 4).to_u64()]) }
+                sh.put(id, scootui.draw.geom.Rect { x, y: 0, w, h: size.height }, part, 0, (w * 4).to_u64())
+            }
+        } else { sh.put(id, all, pixels, 0, (size.width * 4).to_u64()) }
         let mapped = sh.surfaces[0].buffers[0].shared.mapped()
         sh.show(id)
         sh.flush()?
@@ -442,8 +450,8 @@ priv fn first_mapped(once: bool) -> bool needs { std.os.Libc, std.sys.Clock, sco
     false
 }
 
-test "only a surface that is drawn once is written by a call" {
-    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { assert !first_mapped(true)? && first_mapped(false)? }
+test "only a surface that is drawn once, in whole rows, is written by a call" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, scootui.keyboard.Xkb } { assert !first_mapped(true, false)? && first_mapped(false, false)? && first_mapped(true, true)? }
 }
 
 test "a cover shows its ground and both its parts, over sizes and cards that change" {

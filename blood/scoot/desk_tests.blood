@@ -20,7 +20,7 @@ priv fn drink(fd: i32, n: u64) -> str needs { std.os.Libc } {
 
 test "64 callers that read nothing lose their places after ten seconds, and nobody else does" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scoot-desk-${std.sys.Clock.wall().ns}.sock"
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let d = Desk.open(path)?
         let calls: Vec<i32> = []
         for _ in 0..MOST { calls.push(d.call(path, false)?) }
@@ -41,13 +41,12 @@ test "64 callers that read nothing lose their places after ten seconds, and nobo
         scoot.sys.close(late)
         scoot.sys.close(next)
         d.close()
-        std.os.unlink_quiet(path.replace(".sock", ".lock"))
     }
 }
 
 test "with few descriptors left a caller hears why it is turned away" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scoot-few-${std.sys.Clock.wall().ns}.sock"
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let d = Desk.open(path)?
         let fd = d.call(path, true)?
         assert d.server.len() == 0
@@ -55,13 +54,12 @@ test "with few descriptors left a caller hears why it is turned away" {
         assert said.starts_with("{\"type\":\"error\"") && said.contains("fewer than 16 fds free")
         scoot.sys.close(fd)
         d.close()
-        std.os.unlink_quiet(path.replace(".sock", ".lock"))
     }
 }
 
 test "with no descriptor left, who waits at the door is not asked about at every turn" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scoot-desk-${std.sys.Clock.wall().ns}.sock"
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let d = Desk.open(path)?
         let fd = std.os.into_raw(std.os.unix_connect(path)?)
         // The next would be higher than any we have.

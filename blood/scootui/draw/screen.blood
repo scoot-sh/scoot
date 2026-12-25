@@ -28,10 +28,9 @@ pub struct Band {
     pub rect: scootui.draw.geom.Rect
     pub holds: Owes
     pub layer: scootui.draw.layer.Layer
-    /// What is under the words where there is a picture, in `kept`. The look's own
+    /// What is under the words where there is a picture, else nothing: the look's own
     /// color is made again where it is needed.
     ground: Vec<u8>
-    kept: scootui.draw.geom.Rect
     place: scootui.draw.place.Place
     /// Whether the card is in `layer`.
     carded: bool
@@ -122,10 +121,9 @@ pub fn Screen.on(move place: scootui.draw.place.Place, scale: i64, drawn: f32, m
 priv fn Band.new(place: scootui.draw.place.Place, rect: scootui.draw.geom.Rect, holds: Owes, bake: scootui.draw.bake.Bake, picture: Option<scootui.draw.picture.Picture>) -> Band {
     let (pixels, ground): (Vec<u8>, Vec<u8>) = ([], [])
     bake.fill(picture, rect, mut pixels)
-    let (inside, whole) = (place.within(rect), scootui.draw.geom.Rect { x: 0, y: 0, w: rect.w, h: rect.h })
-    let kept = if picture is .Some(_) { whole } else { scootui.draw.geom.NONE }
-    bake.fill(picture, scootui.draw.geom.Rect { x: rect.x + kept.x, y: rect.y + kept.y, w: kept.w, h: kept.h }, mut ground)
-    Band { rect, holds, kept, layer: scootui.draw.layer.Layer { pixels, width: rect.w, height: rect.h }, ground, place: inside, carded: false }
+    let inside = place.within(rect)
+    if picture is .Some(_) { bake.fill(picture, rect, mut ground) }
+    Band { rect, holds, layer: scootui.draw.layer.Layer { pixels, width: rect.w, height: rect.h }, ground, place: inside, carded: false }
 }
 
 /// The kit's avatar is another one now.
@@ -152,13 +150,13 @@ priv fn Band.uncover(mut b: Band, bake: scootui.draw.bake.Bake, rect: scootui.dr
     let r = rect.clip(b.rect.w, b.rect.h)
     if r.is_empty() { return }
     damage = damage.union(r)
-    if r.meet(b.kept) != r {
+    if b.ground.len() == 0 {
         let here = scootui.draw.geom.Rect { x: b.rect.x + r.x, y: b.rect.y + r.y, w: r.w, h: r.h }
         return bake.plain(here, mut b.layer.pixels, ((r.y * b.rect.w + r.x) * 4).to_u64(), (b.rect.w * 4).to_u64())
     }
     for y in r.y..r.bottom() {
-        let (to, from) = (((y * b.rect.w + r.x) * 4).to_u64(), (((y - b.kept.y) * b.kept.w + r.x - b.kept.x) * 4).to_u64())
-        b.layer.pixels.copy_from_slice(to, b.ground, from, (r.w * 4).to_u64())
+        let at = ((y * b.rect.w + r.x) * 4).to_u64()
+        b.layer.pixels.copy_from_slice(at, b.ground, at, (r.w * 4).to_u64())
     }
 }
 

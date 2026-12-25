@@ -3,6 +3,7 @@ namespace scootlock
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Env, std.os.Libc } {
     scootkit.base.keep_std()
+    provide { scootkit.sys.Sys } { scootkit.base.keep_own() }
     let args = std.os.args()
     // What the locker starts for its screen reader; in no help text.
     if args.len() > 0 && args[0] == stage.NAME { return provide { scootkit.sys.Sys, dbus.sys.Sys } { stage.run() } }

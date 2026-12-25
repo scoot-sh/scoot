@@ -162,6 +162,11 @@ pub fn Scaler.new(f: Filter, from: Area, to: Size) -> Scaler {
     }
 }
 
+/// Where row `y` begins in the picture itself, when nothing is scaled.
+pub fn Scaler.as_it_is(s: Scaler, stride: u32, y: u32) -> Option<u64> {
+    if s.across is .None && s.down is .None { .Some(((s.from.y + y).to_u64() * stride.to_u64() + s.from.x.to_u64()) * 4) } else { .None }
+}
+
 priv const HALF: i32 = 16384
 
 priv fn byte_of(x: i32) -> u8 {

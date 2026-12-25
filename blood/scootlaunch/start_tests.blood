@@ -7,7 +7,7 @@ priv fn count(state: str, key: str) -> str needs { std.sys.Fs } {
 
 test "each start is counted, in turn, and a held history is left alone" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let state = "/tmp/blood-start-${scootkit.sys.Sys.getpid()}/state"
+        let state = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("start")?)}/state"
         assert past(state).weight("a", 0) == 0
         assert remember(state, "a.desktop", 5) && remember(state, "b", 6) && remember(state, "a.desktop", 7)
         assert count(state, "a.desktop") == "a.desktop\t2\t7" && count(state, "b") == "b\t1\t6"
@@ -26,10 +26,7 @@ test "each start is counted, in turn, and a held history is left alone" {
         }
         std.os.close_quiet(move held)
         assert remember(state, "b", 9) && count(state, "b") == "b\t3\t9"
-        assert !remember("", "b", 9) && !remember("/proc/nope", "b", 9) && !remember(state, "a\nb", 9)
-        for n in names { std.os.unlink_quiet("${dir}/${n}") }
-        let _ = scootkit.proc.Program { argv: ["rmdir", "-p", "--ignore-fail-on-non-empty", dir.clone()] }.start()?
-    }
+        assert !remember("", "b", 9) && !remember("/proc/nope", "b", 9) && !remember(state, "a\nb", 9)    }
 }
 
 test "what was started is told as agents read it" {

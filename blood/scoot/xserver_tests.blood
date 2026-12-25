@@ -10,8 +10,8 @@ test "a process's parent is read past any name it gives itself" {
 
 test "a display's lock is taken from the dead only" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        // Far from any display that is used.
-        let n = 20_000 + scootkit.sys.Sys.getpid() % 10_000
+        // Far from any display that is used, and of no other test that runs.
+        let n = 20_000 + scootkit.sys.Sys.getpid()
         let path = "/tmp/.X${n}-lock"
         defer std.os.unlink_quiet(path)
         // One of nobody, of a process that is gone, of this one, and nonsense.

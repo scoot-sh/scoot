@@ -8,6 +8,20 @@
 prints a line for each and ends with 1 when a test fails, code does not compile,
 or no test ran.
 
+## When Blood says "refused"
+
+`refused=1` at the end of a run is no verdict on a test: something could not be run. The line then does not begin
+with `ok` and the exit code is 2, so a gate fails. Three reasons were seen, and the line "refused ..." above names each:
+
+| It says | Because |
+|---|---|
+| "incomplete reach", or a fault of the code | A test that reaches this package does not compile, maybe one of **another** package. `scootpam` fails so when `scootbg` is broken, though its own test passes |
+| "No space left on device" | The disk, or `/tmp`, is full. With `blood-fresh`, `scootpam` needs between 100 and 200 MB |
+| "no matching tests" | The package has none: `scootlock-check`, `notify-shapes` |
+
+Neither a busy machine (50 runs of `scootpam` from nothing, two at a time) nor a source file rewritten under them (20 runs)
+caused it.
+
 ## What each command proves
 
 | Command | What a pass says |
@@ -20,8 +34,9 @@ or no test ran.
 | `bench/plants` | The tests notice each bug of `bench/planted/`. A green run alone does not show that |
 | `bench/plants-test.sh` | `bench/plants` tells each end of a planted bug from the others |
 | `bench/hostile/run.sh BIN` | Clients, files and programs made to do harm neither end nor hold up the built scoot and apps in BIN. It prints its seed and `ok` or `BAD` for each case |
+| `bench/order-storms.sh FIRST COUNT` | Whatever is done in whatever order, the apps live, and at rest every pixel is a fresh program's. `scripts/blood-test` plays a few of these storms, this as many as you like. It prints the number of one that fails, and `STORM=NUMBER` plays it again |
 
-CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh` and `hostile/run.sh` take minutes:
+CI runs all of these but `hostile/run.sh`, and from `walks.sh` on at night (`PACKAGE.md`, "CI"). By hand, `walks.sh`, `order-storms.sh` and `hostile/run.sh` take minutes:
 
     blood/bench/walks.sh
     blood/bench/hostile/run.sh BIN                     # everything
@@ -34,13 +49,26 @@ The planted bugs take hours, so machines share it. This is part 1 of 8, from the
 That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0.22, `python3` and
 `git` on `PATH`, and `SCOOT_TEST_FONTS` set to that folder of fonts. Nothing else is needed:
 
-- `ROOM` is a folder for its copies, `/dev/shm` if there is one. Each job wants 1.5 GB there and about 2 GB of memory.
+- `ROOM` is a folder for its copies, `/dev/shm` if there is one. In three minutes a job for `scoot`,
+  the largest package, was at 1.6 GB there and 2.3 GB of memory; one for `scootnotify` at 0.4 and 0.8.
 - `verdicts.jsonl` keeps each verdict for as long as the sources and Blood are the same. So a run that was
   stopped goes on where it was, and the files of several machines can be put into one with `cat`.
 - It ends with 0 when a test noticed every bug, 1 when some lived, did not compile or no longer fit, and 75 when
   some were not run. Those that only a scene can see are "left to" it and count as good; `--scenes` tries them,
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
+
+## What tests share
+
+`blood test` starts each test as a process of its own, many in the same instant. So a limit, the environment,
+the working folder and the descriptors are a test's own, and it may change them. The machine is shared: files, ports,
+names. For a file or a socket take a new folder, never a name made from the clock or the process id:
+
+    let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)
+
+No other test can have it. `blood test` removes it at the end, also when the test fails, so nothing needs to be
+cleaned up. A socket's path has 107 bytes at most and the folder takes up to 90, so call it `s.sock`.
+`scripts/check-repo-rules` refuses the made-up names.
 
 ## Tests that need OpenGL
 

@@ -14,8 +14,7 @@ priv fn wait(c: scootkit.proc.Child) needs { std.os.Libc } {
 
 test "the network picked is the one that was shown, whatever came since" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/blood-popups-join-${std.sys.Clock.now()}"
-        defer std.sys.Fs.remove(path) ?? ()
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("join")?)}/name"
         let s = Settings { connect: ["sh", "-c", "printf %s \"$1\" > ${path}", "sh"] }
         let w = Network.off()
         w.nets.heard = air(["One", "", "Two `; $(x) names"])

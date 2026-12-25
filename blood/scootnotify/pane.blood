@@ -10,7 +10,7 @@ pub struct Pane {
     output: Option<str> = .None
     /// Where the bell was that it was opened from, until the bar says better.
     bell: Option<Bell> = .None
-    /// It has not said yet how high it may be.
+    /// It has not said yet how high it may be: with its margins, so much.
     probing: bool = false
     most: i64 = 0
     place: Place = Place { width: 0, height: 0, margin: [0; 4] }
@@ -18,6 +18,8 @@ pub struct Pane {
     scale: i64 = 120
     /// The output it was drawn for.
     over: u32 = 0
+    /// The output it was laid out for, once the compositor said so.
+    stands: Option<u32> = .None
     dirty: scootui.draw.geom.Rect = scootui.draw.geom.NONE
     /// When its picture began to slide in.
     came: Option<u64> = .None
@@ -58,7 +60,7 @@ pub fn Pane.new() -> Pane { Pane { view: View { drawer: Drawer.new() } } }
 pub fn Pane.is_open(p: Pane) -> bool { p.surface != 0 }
 
 /// Opens the center; says why it cannot.
-pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } {
+pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys, secret.line.Pages } {
     if s.pane.surface != 0 { return "" }
     try { s.letters()? } catch { scootui.draw.font.Unusable { why } => return "notification center: no font (${why})" }
     s.pane.edge = ask.edge ?? s.c.center.edge
@@ -67,13 +69,15 @@ pub fn Screen.open_center(mut s: Screen, ask: CenterAsk) -> str needs { std.sys.
     s.pane.bell = ask.bell
     s.pane.seeks = ask.bell is .None
     s.pane.seen = false
+    s.pane.stands = .None
     s.pane.came = .None
     s.pane.hold = 0
     s.pane.probing = true
     s.dress_center()
     let id: u32 = 0
     if ask.output is .Some(name) { for o in s.sh.outputs { if o.name == name { id = o.id } } }
-    let wish = s.center_wish(s.c.center.width.to_i64(), 0, s.center_margins())
+    s.pane.place.margin = s.center_margins()
+    let wish = s.center_wish(s.c.center.width.to_i64(), 0, s.pane.place.margin)
     wish.anchor |= 3
     s.frost.survey()
     s.pane.surface = s.sh.layer(id, wish)
@@ -87,6 +91,8 @@ pub fn Screen.dress_center(mut s: Screen) {
     s.pane.view.radius = s.closet.look.card_radius(s.c.radius)
     s.renew_groups()
     s.pane.hold = 0
+    // Rows that were on their way are where they belong at once.
+    s.pane.dirty = EVERYTHING
     s.pane.stale = true
 }
 
@@ -197,7 +203,7 @@ pub fn Screen.center_hears(mut s: Screen, news: scootui.shell.News, now: u64, mu
             s.pane.dirty = EVERYTHING
             if s.pane.probing {
                 s.pane.probing = false
-                s.pane.most = s.sh.given(id).1
+                s.pane.most = s.sh.given(id).1 + s.pane.place.margin[0] + s.pane.place.margin[2]
                 s.pane.stale = true
             }
             if s.sh.size(id) is .Some(size) && size.scale120 != s.pane.scale {
@@ -334,8 +340,9 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
     s.pane.view.drawer.order = move order
     let l = s.closet.look
     let room = s.moves.room
+    let margin = s.center_margins()
     let fit = Fit {
-        width: s.c.center.width.to_i64(), border: s.c.border.to_i64(), most: if s.pane.most > 0 { std.num.max(s.pane.most - room[0] - room[2], 1) } else { 0 }, least: s.pane.hold,
+        width: s.c.center.width.to_i64(), border: s.c.border.to_i64(), most: if s.pane.most > 0 { std.num.max(s.pane.most - margin[0] - margin[2] - room[0] - room[2], 1) } else { 0 }, least: s.pane.hold,
         em: l.font_size.to_f32(), track: l.title_spacing.to_f32(), heavy: l.title_weight, relative: s.c.relative, twelve: s.c.twelve_hours,
     }
     let tones: Vec<Tone> = []
@@ -343,7 +350,7 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
     let next = panel(desk.past, groups, tones, s.pane.view.drawer.folded, kept, status, hours, fit, mut s.brush.text, wall)
     s.pane.view.drawer.fresh = move kept
     if s.enrol(desk.past, groups) { s.pane.dirty = EVERYTHING }
-    if next == s.pane.view.drawer.panel { return s.size_center() }
+    if next == s.pane.view.drawer.panel { return s.size_center(now) }
     if s.pane.seen && s.pane.view.glide.on() {
         let old = std.mem.take(mut s.pane.view.drawer.panel.rows)
         let cleared: Vec<bool> = []
@@ -364,11 +371,11 @@ pub fn Screen.fill_center(mut s: Screen, desk: Desk, status: Status, hours: Opti
     }
     s.pane.view.drawer.lay(move next)
     s.pane.dirty = EVERYTHING
-    s.size_center()
+    s.size_center(now)
 }
 
 /// Asks for the size and place the panel needs.
-priv fn Screen.size_center(mut s: Screen) {
+priv fn Screen.size_center(mut s: Screen, now: u64) {
     let p = s.pane.view.drawer.panel
     let room = s.moves.room
     let want = Place { width: p.width + room[1] + room[3], height: p.height + room[0] + room[2], margin: s.center_margins() }
@@ -377,7 +384,7 @@ priv fn Screen.size_center(mut s: Screen) {
     s.sh.dress(s.pane.surface, wish)
     s.pane.place = want
     s.pane.dirty = EVERYTHING
-    if s.sh.given(s.pane.surface) != (want.width, want.height) { s.pane.waits = .Some(std.perf.now_ns() + SETTLE) }
+    if s.sh.given(s.pane.surface) != (want.width, want.height) { s.pane.waits = .Some(now + SETTLE) }
 }
 
 /// Whether the compositor took the last picture.
@@ -392,6 +399,7 @@ pub fn Screen.center_shown(mut s: Screen) {
 
 /// How far the panel still has to slide in, and how much of it there is.
 priv fn Pane.enters(mut p: Pane, now: u64) -> (i64, u32) {
+    if !p.view.glide.on() { p.came = .None }
     if !p.view.glide.on() || p.came is .None && p.seen { return (0, 255) }
     let at = p.came ?? now
     p.came = .Some(at)
@@ -420,6 +428,11 @@ pub fn Screen.draw_center(mut s: Screen, now: u64) needs { std.sys.Fs, std.os.Li
             s.pane.stale = true
             s.pane.hold = 0
         }
+    }
+    // Once it is known where it is, the bell above it is too.
+    if s.sh.stands_on(id) != s.pane.stands {
+        s.pane.stands = s.sh.stands_on(id)
+        s.pane.stale = true
     }
     if s.frost.is_on() && s.beneath(id) != s.pane.over {
         s.pane.over = s.beneath(id)

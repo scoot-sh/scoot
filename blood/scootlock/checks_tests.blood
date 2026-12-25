@@ -2,8 +2,7 @@ namespace scootlock.checks
 
 test "what would keep the locker from working is found without a lock" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, secret.person.Calls } {
-        let dir = "/tmp/blood-lock-checks.${scootkit.sys.Sys.getpid()}"
-        std.sys.Fs.make_dir_all(dir)?
+        let dir = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("checks")?)
         let ready = ["sh", "-c", "printf R >&0; read -r x"]
         // Nobody asks the checker when PAM would refuse everybody.
         assert fault(ready, [dir.clone()]).contains("PAM has no service")
@@ -20,9 +19,7 @@ test "what would keep the locker from working is found without a lock" {
         assert fault(ready, [dir.clone()]) == ""
         assert silent("/nowhere/a.ttf").contains("cannot use the font /nowhere/a.ttf")
         let o = scootlock.cli.Options { font: "/nowhere/a.ttf" }
-        assert run(o.clone(), ready, [dir.clone()]) == scootlock.lock.UNLOCKED && run(o, ["/nowhere/at/all"], [dir.clone()]) == scootlock.lock.NOT_LOCKED
-        std.sys.Fs.remove_tree(dir)?
-    }
+        assert run(o.clone(), ready, [dir.clone()]) == scootlock.lock.UNLOCKED && run(o, ["/nowhere/at/all"], [dir.clone()]) == scootlock.lock.NOT_LOCKED    }
 }
 
 test "a lock that has no font is ready, and warns of it apart" {

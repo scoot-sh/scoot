@@ -83,8 +83,8 @@ handed to the compositor; until rest is all that is used in the second after it 
 | A key after it, mean of 23 | 264 us | 216 us | win, 43 of 48 |
 
 Keys were behind because each row was written to the shared picture with a call. The table is of the rule
-"mapped from a buffer's third picture", which left the second to the fifth key behind. The next section has
-what is shipped now.
+"mapped from a buffer's third picture", which left the second to the fifth key behind. The next two sections
+have what is shipped now.
 
 Two tests of the start disagreed because one made its desktop files just before. Blood does not keep what
 it read of files younger than a moment, so it read all 200 again, and with the keymap in the sum the two were
@@ -115,14 +115,45 @@ it was not timed by itself there. In brackets: in how many rounds it was less th
 
 The bar draws into memory of its own: its program is the same, byte for byte, under all three.
 
+## The first card and the first key, 2026-12-25
+
+The same tool on the quiet cores, about 80 rounds, Rust and Blood in turns.
+
+| Notifications | Rust | Blood | |
+|---|---|---|---|
+| The first card | 585 us | 416 us | win, 72 of 81 |
+| The second | 721 us | 433 us | win, 75 of 81 |
+| The third | 889 us | 508 us | win, 79 of 81 |
+| The fourth to the sixth, each | 460 to 467 us | 457 to 481 us | not to be told apart, 33 to 36 of 81 |
+| The start, until rest | 1,122 us | 895 us | win, 67 of 81 |
+| Memory at rest | 2,436 KB | 1,167 KB | win, 81 of 81 |
+| Memory after the cards | 3,289 KB | 1,551 KB | win, 81 of 81 |
+
+| Launcher | Rust | Blood | |
+|---|---|---|---|
+| The first key | 340 us | 272 us | win, 69 of 80 |
+| The second to the fifth | 198 us | 153 us | win, 70 of 80 |
+| The start | 2,162 us | 1,347 us | win, 78 of 80 |
+| Until rest | 2,184 us | 1,944 us | win, 64 of 80 |
+| Memory at rest | 3,690 KB | 2,472 KB | win, 80 of 80 |
+
+The first card was a loss (849 us against 580) because Blood opened the font for it a second time and copied
+every outline. Between the call and the picture it read 617 KB and took 192 page faults; Rust reads 2 KB and
+takes 78. Now the font opened at the start stays open, with its outlines left in the file, and only the letters
+that are drawn are fetched: 3 KB and 47 faults. A font that would hold more than 256 KB is let go, as before,
+so its first card reads it again. After a rest the heap is about 70 KB larger than when every font was let go.
+
+A key's first picture needs a second buffer, for the compositor still shows the first. A new buffer that is
+drawn whole is now asked for with one `madvise`, not page by page.
+
+Both programs have a new list in `order/`: with the old one the notifier took 500 KB more at rest. Not timed:
+the first card in a font too large to stay open.
+
 ## Still open
 
-| | Rust | Blood |
-|---|---|---|
-| Notifications, the first card after a start: a **loss** under every rule above, less in 3 of 40. Start and first card together are not to be told apart (less in 26 of 40); with the second card it is ahead (32 of 40). No one part of it stands out in a profile | 580 us | 849 us |
-
-Not to be told apart: the launcher's first key (30 of 48), opening the switcher (5 of 9). The
-notifications start sooner than Rust's (8 of 9), and each of the eight packaged programs is smaller
+Not to be told apart: opening the switcher (5 of 9), the notifier's cards from the fourth on, and the first two
+keys on the lock (26 and 17 of 40) and the login screen (20 and 22 of 40). The
+notifications start sooner than Rust's, and each of the eight packaged programs is smaller
 than Rust's. Not measured yet: starts with a cold page cache, and scoot with the later work on the GPU.
 
 ## Before the fixes: 2026-12-24, Blood at 9e0cbd150, 9 rounds

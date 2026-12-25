@@ -24,33 +24,57 @@ pub fn pixels_of(o: Size) -> Option<u64> {
     if o.w == 0 || o.h == 0 || o.w > 65535 || o.h > 65535 || o.w.to_u64() * o.h.to_u64() * 4 > std.i32.MAX.to_u64() { .None } else { .Some(o.w.to_u64() * o.h.to_u64() * 4) }
 }
 
-/// Draws `b` into `out`, the pixels of an output of size `o`. False when
-/// there is nothing to draw.
-pub fn draw_picture(b: Bitmap, s: Style, o: Size, mut out: [u8]) -> bool {
-    let .Some(p) = place_picture(s.mode, b.lie.turned(b.size), o) else { return false }
-    if !p.tiled && p.size != o { fill_with(mut out, s.fill) }
-    let from = b.lie.stored(p.crop, b.size)
+/// A picture that is drawn some rows at a time.
+pub struct Drawing {
+    priv place: Placing
+    priv style: Style
+    priv output: Size
+    /// What it is drawn at, before it is turned.
+    priv to: Size
+    priv scaler: Scaler
+    priv line: Vec<u8>
+}
+
+/// Of `b` on an output of size `o`. None when there is nothing to draw.
+pub fn Drawing.new(b: Bitmap, s: Style, o: Size) -> Option<Drawing> {
+    let p = place_picture(s.mode, b.lie.turned(b.size), o)?
     let to = b.lie.turned(p.size)
-    let scaler = Scaler.new(s.filter, from, to)
-    let line = std.Vec.zeroed_u8(to.w.to_u64() * 4 + 16)
-    for y in 0..to.h {
-        scaler.row(b.px, b.size.w, y, mut line.view_of_mut())
-        lay(line, b.lie, to, y, p.at, o, mut out)
+    .Some(Drawing { place: p, style: s, output: o, to, scaler: Scaler.new(s.filter, b.lie.stored(p.crop, b.size), to), line: std.Vec.zeroed_u8(to.w.to_u64() * 4 + 16) })
+}
+
+/// How many rows to draw at once: all where a row of the picture is not one of
+/// the output, or is on it more than once.
+pub fn Drawing.at_once(d: Drawing, b: Bitmap, some: u32) -> u32 { if b.lie.swapped || d.place.tiled { d.output.h } else { std.num.min(some, d.output.h) } }
+
+/// Draws the rows from `top` on into `out`, as many as it holds.
+pub fn Drawing.rows(mut d: Drawing, b: Bitmap, top: u32, mut out: [u8]) {
+    let (p, o) = (d.place, d.output)
+    if !p.tiled && p.size != o { fill_with(mut out, d.style.fill) }
+    let count = (out.len() / (o.w.to_u64() * 4)).to_u32()
+    let (first, last) = if b.lie.swapped { (0u32, d.to.h) } else { (std.num.max(top, p.at.h) - p.at.h, std.num.min(std.num.max(top + count, p.at.h) - p.at.h, d.to.h)) }
+    for i in first..last {
+        let y = if b.lie.back_y && !b.lie.swapped { d.to.h - 1 - i } else { i }
+        if d.scaler.as_it_is(b.size.w, y) is .Some(at) {
+            lay(b.px[at..at + d.to.w.to_u64() * 4], b.lie, d.to, y, p.at, o, top, mut out)
+            continue
+        }
+        d.scaler.row(b.px, b.size.w, y, mut d.line.view_of_mut())
+        lay(d.line, b.lie, d.to, y, p.at, o, top, mut out)
     }
     if p.tiled { repeat(mut out, p.size, o) }
-    true
 }
 
 priv const BLUE_FIRST: [u8; 16] = [2, 1, 0, 128, 6, 5, 4, 128, 10, 9, 8, 128, 14, 13, 12, 128]
 priv const OPAQUE: [u8; 16] = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
 
-/// Lays row `y` of the picture where it goes, blue first.
+/// Lays row `y` of the picture where it goes in `out`, which begins with row `top`
+/// of the output, blue first.
 @budget(max_heap_allocs: 0)
-priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, mut out: [u8]) {
+priv fn lay(line: [u8], l: Lie, size: Size, y: u32, at: Size, o: Size, top: u32, mut out: [u8]) {
     let across = if l.back_y { size.h - 1 - y } else { y }
     let start = if l.back_x { size.w - 1 } else { 0 }
     let (x0, y0) = if l.swapped { (across, start) } else { (start, across) }
-    let to = ((y0 + at.h).to_u64() * o.w.to_u64() + (x0 + at.w).to_u64()).to_i64() * 4
+    let to = ((y0 + at.h - top).to_u64() * o.w.to_u64() + (x0 + at.w).to_u64()).to_i64() * 4
     let step: i64 = if l.swapped { o.w.to_i64() * 4 } else { 4 }
     if l.back_x { step = -step }
     let from: u64 = 0

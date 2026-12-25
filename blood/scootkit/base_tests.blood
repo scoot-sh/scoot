@@ -1,0 +1,19 @@
+namespace scootkit.base
+
+/// Whether a command that is started now has our `fd`.
+priv fn is_had(fd: i32) -> bool needs { std.sys.Env, std.os.Libc, scootkit.sys.Sys } fails { std.os.Errno } {
+    let c = scootkit.proc.start(["sh", "-c", "[ -e /proc/self/fd/${fd} ]"], [], false)?
+    c.over(true) == .Some(0)
+}
+
+test "what it was started with stays open, and goes to nobody that it starts" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        // As whoever starts a program leaves it: not to be closed on exec.
+        let fd = std.os.into_raw(std.os.open("/dev/null", std.os.O_RDWR, 0)?)
+        let _ = std.os.Libc.fcntl(fd, 2, 0i32)?
+        assert fd > 2 && is_had(fd)?
+        keep_own()
+        assert !is_had(fd)? && std.os.Libc.write(fd, b"x")? == 1
+        std.os.close_quiet(std.os.from_raw(fd))
+    }
+}

@@ -219,7 +219,8 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fail
         let count = std.bytes.load_u16_be(head, 4).to_u64()
         let all: Vec<u8> = []
         let _ = all.read_at(file, start + 12, count * 16)?
-        let stays = scootui.draw.still.stays(file, about)
+        // Without a table of how its axes move the advances they are told from the outlines.
+        let stays = scootui.draw.still.stays(file, about) && (!lists(all, 0x66766172) || lists(all, 0x48564152))
         // A font of its own is put together, of what is wanted.
         let size = 12 + MOST_TABLES * 16
         for i in 0..all.len() / 16 { if is_wanted(std.bytes.load_u32_be(all, i * 16).to_u64(), stays) { size += std.bytes.load_u32_be(all, i * 16 + 12).to_u64() } }
@@ -272,6 +273,12 @@ pub fn File.lean(path: str) -> File needs { std.os.Libc, scootkit.sys.Sys } fail
         std.os.Errno { code } => fail Unusable { why: "${std.os.Errno.message(std.os.Errno { code })} (os error $code)" }
         Unusable { why } => fail Unusable { why }
     }
+}
+
+/// Whether the `entries` of a font's list of tables name `tag`.
+fn lists(entries: [u8], tag: u32) -> bool {
+    for i in 0..entries.len() / 16 { if std.bytes.load_u32_be(entries, i * 16) == tag { return true } }
+    false
 }
 
 priv const GLYF: u64 = 0x676c7966
