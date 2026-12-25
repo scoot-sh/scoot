@@ -167,6 +167,23 @@ cut_off() {
     says hangs "NOT RUN: the tests take longer than 3 turns"
 }
 part cut_off cut_off
+# A `blood test` that never ends on code that does not compile: `blood check` is asked,
+# whether a turn cuts it off or, with none, the runner itself.
+mkdir "$dir/spins"
+cat >"$dir/spins/blood" <<END
+#!/usr/bin/env bash
+if [ "\$1" = test ] && grep -q '{ "2" }' maths/maths.blood; then while :; do :; done; fi
+exec "$(command -v blood)" "\$@"
+END
+chmod +x "$dir/spins/blood"
+spins() {
+    echo "== a blood that spins, $1"
+    ROOM=$dir/room PATH=$dir/spins:$PATH TURN=$2 MOST=$3 bench/plants --own --quick --memory "" --jobs 1 --seconds 3 "$dir/spins.txt" >"$out" 2>&1 || true
+    says wrong "does not compile: type_mismatch"
+}
+plant maths/maths.blood wrong 'fn two() -> u64 { 2 }' 'fn two() -> u64 { "2" }' >"$dir/spins.txt"
+part spins_cut spins "in a turn" "timeout 10" ""
+part spins_free spins "without one" "" 8
 # A scene plays the program; one that fails without a bug too says nothing.
 fails() {
     { printf 'by: %s\n' "$2"; plant tool/main.blood "$1" 'fn main() -> u8 { 0 }' "fn main() -> u8 { $3 }"; } >"$dir/$1.txt"
