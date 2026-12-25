@@ -42,10 +42,8 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
 | M17 | `scoot msg binds` lacks the terminal switches of `--tty`, and nothing warns of a binding on the same keys | `scoot/src/compositor/binds.rs:40` | `scoot/bind.blood:212` | S |
-| M18 | `scootbar --check` starts no modules, so it never says "unavailable" | `scootbar/src/daemon/mod.rs:154` | `scootbar/reload.blood:41` | S |
 | M19 | A bar that the compositor closes is made anew up to seven times without a word; Rust once, and says so | `scootui/src/outputs.rs:499` | `scootbar/wayland.blood:93` | S |
 | M20 | The bar says nothing at its start about protocols that are not there | `scootbar/src/daemon/mod.rs:227` | `scootbar/wayland.blood:144` | S |
-| M21 | A bar without modules needs a font, and ends if there is none | `scootbar/src/daemon/mod.rs:168` | `scootbar/reload.blood:24` | S |
 | M22 | Hide, show and toggle at once are done one by one, not as one change | `scootbar/src/daemon/respond.rs:223` | `scootbar/answers.blood:43` | S |
 | M23 | `subscribe` never gets the line `dropped`, in the bar and the notification daemon, and the clients do not know it | `scootbar/src/control/client.rs:272` | `scootbar/msg.blood:200` | S |
 | M24 | `scootnotify`: 12 connections, not 16, and no end after 30 s for who stops reading | `scootui/src/control/mod.rs:86` | `scootkit/control.blood:11` | S |
@@ -238,11 +236,11 @@ variables, 43 D-Bus and app names. All are there.
 | cli: Commands | cli.blood `read`, main.blood `main` | scootbar/cli_tests.blood "every word is taken or refused as the Rust bar does"; scootbar/cli_tests.blood "help is asked for in every way"; bench/bar-words.pl |
 | cli: `daemon` flags | flags.blood `read`, config_flags.blood `over` | scootbar/flags_tests.blood "every flag is the setting its row names"; scootbar/flags_tests.blood "without a file any list given is the whole bar, with one it is that list"; bench/bar-flags.pl |
 | cli: The config file | config_parse.blood `parse`, `tree`; config_modules.blood `Config.set` | scootbar/config_tests.blood "every key lands where it should"; scootbar/config_tests.blood "a bad file names its key"; bench/parity.py |
-| cli: `--check`: validate without running | reload.blood `check`, `beginning` | bench/bar-words.pl (config, flags and exit status only; nothing for the modules that should be started (missing, above) |
+| cli: `--check`: validate without running | reload.blood `check`, `beginning` | bench/bar-words.pl (config, flags and exit status only; `bench/wire-tap.py` bare (that the modules are started, and what they say)) |
 | cli: `scootbar msg` | msg.blood `request`, `talk`; request.blood `read`; answers.blood `Bar.answer` | scootbar/msg.blood "the words become the protocol's line"; scootbar/request_tests.blood "each request is read for what it is"; bench/bar-words.pl |
 | cli: The agent interface | report.blood `Bar.query`, `Bar.write_layout`, `Bar.tell`; answers.blood `Bar.invoke`, `Bar.subscribe` | bench/parity.sh; bench/windows.sh; bench/bus-modules.py; none for the exit on a `dropped` line (missing, above) |
 | cli: Edge cases | bar.blood `run`, `connect`; surfaces.blood `Bar.size`; scootkit/control.blood, scootkit/claim.blood | scootkit/control.blood "a claimed socket answers, refuses a second daemon, and is gone after"; scootkit/claim_tests.blood "three programs in any order: never two, never one out of reach, nobody's socket taken"; bench/ends.sh; none for margins wider than the output |
-| cli: Exit status | main.blood `main`, `ended` | bench/bar-words.pl; bench/ends.sh; none for "no usable font (with a module placed)" (missing, above) |
+| cli: Exit status | main.blood `main`, `ended` | bench/bar-words.pl; bench/ends.sh; bench/wire-tap.py bare ("no usable font (with a module placed)") |
 | configure: The built-in default | default.blood `built_in` | scootbar/config_tests.blood "an empty file is the plain bar, not the built-in one"; scootbar/worn_tests.blood "the built-in bar is a file like any other" |
 | configure: Layout | layout.blood `arrange`, `together`; letters.blood `Letters.cut`, `Letters.measure` | scootbar/layout_tests.blood "sections sit at the ends and in the middle"; scootbar/layout_tests.blood "a crowded bar cuts the right, never overlaps"; scootbar/layout_tests.blood "a left section past the middle pushes the center along" |
 | configure: Fonts | letters.blood `open`; scootui/fonts.blood `open`, `choose`; reload.blood `open_font`, `Bar.adopt` | scootbar/reload_tests.blood "a font that was named is used or refused by name, and a pipe holds nobody up"; scootui/fonts_tests.blood "the one given, the look's file, its family, a usual one: and why not"; none for a bar without modules, nor for a reload with the same path or a font file overwritten in place (M10, M21) |
@@ -297,7 +295,7 @@ variables, 43 D-Bus and app names. All are there.
 | theming: From a look | worn.blood `dressed`, `Fresh.over`; style.blood `Look.wear` | scootbar/worn_tests.blood "the user's setting stands, the look's fills what they left open"; scoot-look/picker_tests.blood "the bar's text is the recorded look, whatever is there"; bench/wear-bar.sh; bench/wear-live.sh |
 | theming: From Stylix | a Nix module, not Blood code; the colors it writes are read by style.blood `set_colors` | none for the Nix side; scootbar/config_tests.blood "every key lands where it should" |
 | troubleshooting: Symptoms | faults.blood `Faults.tell`; popups.blood `Bar.grumble`; modules.blood `Modules.leave_out`; reload.blood `open_font` | scootbar/faults_tests.blood "each kind of fault is told once a second, and a fast one hides no other"; scootbar/reload_tests.blood "a font that was named is used or refused by name, and a pipe holds nobody up"; none for the out-of-memory messages |
-| troubleshooting: Diagnose without running | reload.blood `check`; report.blood `Bar.query`, `Bar.write_layout` | bench/bar-words.pl; none for the modules `--check` should start (missing, above) |
+| troubleshooting: Diagnose without running | reload.blood `check`; report.blood `Bar.query`, `Bar.write_layout` | bench/bar-words.pl; bench/wire-tap.py bare |
 
 ## Notifications, wallpaper and launcher
 

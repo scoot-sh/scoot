@@ -49,7 +49,7 @@ pub fn Bar.find(b: Bar, output: u32) -> Option<u64> { b.screens.find_index { o =
 /// Runs until it is told to stop, or the compositor goes.
 pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, scootkit.sys.Sys, dbus.sys.Sys } fails { Stopped, scootbar.flags.Usage, std.os.Errno } {
     scootkit.sys.small_pages()
-    let (fresh, text) = beginning(options)?
+    let (fresh, text, blind) = beginning(options)?
     tell(fresh.notes)
     let config = fresh.config.clone()
     let socket = connect()?
@@ -60,6 +60,7 @@ pub fn run(move options: Options) needs { std.sys.Clock, std.sys.Env, std.sys.Fs
     let b = Bar { link: scootbar.link.Link.new(socket), modules: scootbar.modules.Modules.new(timer), painter: scootbar.painter.Painter.new(move text, config), pops: scootbar.pops.Pops.new(config.look.tip_delay), options, config, basis: fresh.basis.clone(), server }
     b.open_modules()
     let ended: Option<str> = try {
+        if blind != "" && b.modules.placed.len() > 0 { fail Stopped { why: blind } }
         b.turn()?
         .None
     } catch {

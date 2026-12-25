@@ -41,3 +41,13 @@ test "a look dresses what runs and starts nothing, with a module missing too" {
         mods.close()
     }
 }
+
+test "a bar of no modules opens no font, and any other says why it has none" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
+        let c = scootbar.config.parse(b"left = []\ncenter = []\nright = []\n[bar]\nfont = '/nowhere/a.ttf'\n")?
+        let (none, quiet) = font_for(c)
+        assert !none.is_open() && quiet == "" && none.line(16.0) == 0 && none.baseline(30, 16.0) == 0
+        let (still, why) = font_for(scootbar.config.parse(b"left = ['clock']\n[bar]\nfont = '/nowhere/a.ttf'\n")?)
+        assert !still.is_open() && why.contains("/nowhere/a.ttf")
+    }
+}

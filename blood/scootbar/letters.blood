@@ -18,6 +18,11 @@ pub fn open(path: str, weight: i64, behind: [str]) -> Letters needs { std.sys.En
     Letters { text: move text, weight }
 }
 
+/// None: for a bar that draws no letter.
+pub fn none() -> Letters { Letters { text: scootui.draw.text.Text.none(), weight: 400 } }
+
+pub fn Letters.is_open(l: Letters) -> bool { l.text.is_open() }
+
 /// Lets the font files go.
 pub fn Letters.close(l: Letters) needs { std.os.Libc } { l.text.close() }
 
@@ -30,10 +35,10 @@ pub fn Letters.advance(mut l: Letters, c: u32, em: f32) -> f32 { l.text.advance(
 pub fn Letters.measure(mut l: Letters, label: [u8], em: f32, tabular: bool) -> i64 { l.text.measure(label, l.run(em, tabular)) }
 
 /// The height of a line, ascent to descent.
-pub fn Letters.line(l: Letters, em: f32) -> i64 { l.text.line(em).ceil().to_i64() }
+pub fn Letters.line(l: Letters, em: f32) -> i64 { if l.is_open() { l.text.line(em).ceil().to_i64() } else { 0 } }
 
 /// The baseline that centres a line in `height`.
-pub fn Letters.baseline(l: Letters, height: i64, em: f32) -> i64 { l.text.baseline(em, height) }
+pub fn Letters.baseline(l: Letters, height: i64, em: f32) -> i64 { if l.is_open() { l.text.baseline(em, height) } else { 0 } }
 
 /// As much of `label` as fits in `available` with an ellipsis after it, into
 /// `out`; nothing when not even that fits.
