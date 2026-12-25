@@ -1,0 +1,79 @@
+/// Sorting short lists.
+namespace common.order
+
+/// The longest list that needs no room but the stack's.
+const SHORT: u64 = 64
+/// Up to here, one entry after the other is put in its place.
+const FEW: u64 = 16
+const RUN: u64 = 8
+
+/// Sorts by `std.Ord`, equal ones in the order they had. Best where the list is
+/// often in order already. For up to 64 entries it takes the time of std's
+/// `sort_unstable` (bench/sorts.sh), which reads a counter of the run: no
+/// verdict of a test that can reach that is kept.
+pub fn sort_short<T: Copy + std.Clone + std.Ord>(mut v: Vec<T>) {
+    let n = v.len()
+    let from: u64 = 1
+    while from < n && !(std.Ord.cmp(v[from], v[from - 1]) is .Less) { from += 1 }
+    if from >= n { return }
+    if n <= FEW || n - from <= 4 {
+        insert(mut v, 0, from, n)
+        return
+    }
+    if n > SHORT {
+        v.sort()
+        return
+    }
+    let at: u64 = 0
+    while at < n {
+        insert(mut v, at, at + 1, std.num.min(at + RUN, n))
+        at += RUN
+    }
+    let first = v[0].clone()
+    let room: [T; 32] = [first; 32]
+    let run = RUN
+    while run < n {
+        at = 0
+        while at + run < n {
+            merge(mut v, at, at + run, std.num.min(at + 2 * run, n), mut room)
+            at += 2 * run
+        }
+        run *= 2
+    }
+}
+
+/// `lo..from` is in order; puts what follows, up to `hi`, in its place there.
+priv fn insert<T: Copy + std.Clone + std.Ord>(mut v: Vec<T>, lo: u64, from: u64, hi: u64) {
+    for i in from..hi {
+        let x = v[i].clone()
+        let at = i
+        while at > lo && std.Ord.cmp(x, v[at - 1]) is .Less {
+            let y = v[at - 1].clone()
+            v[at] = y
+            at -= 1
+        }
+        v[at] = x
+    }
+}
+
+/// Makes one run of `lo..mid` and `mid..hi`; the first fits in `room`.
+priv fn merge<T: Copy + std.Clone + std.Ord>(mut v: Vec<T>, lo: u64, mid: u64, hi: u64, mut room: [T; 32]) {
+    if !(std.Ord.cmp(v[mid], v[mid - 1]) is .Less) { return }
+    for i in lo..mid {
+        let y = v[i].clone()
+        room[i - lo] = y
+    }
+    let (a, b, to) = (0u64, mid, lo)
+    while a < mid - lo {
+        if b < hi && std.Ord.cmp(v[b], room[a]) is .Less {
+            let y = v[b].clone()
+            v[to] = y
+            b += 1
+        } else {
+            let y = room[a].clone()
+            v[to] = y
+            a += 1
+        }
+        to += 1
+    }
+}
