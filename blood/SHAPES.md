@@ -70,7 +70,7 @@ busy hour); it did not come again in 5 tries, Rust against itself among them.
   `verify.breaks(...).assert_caught()`.
 - **A token opens one door once**: the model of shape 3 goes through every order of six steps of two clients,
   a command and the clock, and compares each token with who earned it.
-- **Planted bugs**: 49 in the changed files (`shapes-bugs.txt`) and 7 of `ctl/planted.txt` whose code
+- **Planted bugs**: 49 in the changed files (`bench/planted/shapes.txt`) and 7 of `bench/planted/ctl.txt` whose code
   moved, one at a time, each with caches of its own: all are caught by a test of that very thing. The first run missed 3 (2, 6 and 18;
   18 was hidden by a test that failed from load) and later 3 more (39, 41 and 43), so six tests are new or longer.
 
@@ -185,5 +185,5 @@ hidden compositor it had started runs on for good.
 `CTL.md` has `cli.pl`. In `blood/bench`:
 
     perl greet-cli.pl [--seed N] RUST_SCOOTGREET BLOOD_SCOOTGREET
-    PLANTED=$PWD/shapes-bugs.txt TESTS=scootctl TEST_SECONDS=60 perl ctl/planted.pl COPY_OF_BLOOD 11 17
+    python3 plants shapes
     bash shapes-build.sh 3 COPY_BEFORE COPY_AFTER

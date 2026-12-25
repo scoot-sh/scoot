@@ -3,10 +3,10 @@
 namespace scoot.server
 
 /// Keeps at it; in each turn.
-fn Server.mind_alone(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
+fn Server.mind_alone(mut s: Server) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, scootkit.sys.Sys } {
     let alone = s.world.guard.is_abandoned()
     if !alone && !s.relock.on { return }
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     if !alone {
         let _ = s.relock.next(false, .None, now)
         s.world.tell_plight([])
@@ -43,7 +43,7 @@ priv fn Server.locker_busy(mut s: Server, now: u64) -> Option<u64> needs { std.o
     if now < since + STARTS_NS && s.locker_runs() { .Some(since + STARTS_NS) } else { .None }
 }
 
-priv fn Server.start_another(mut s: Server) needs { std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
+priv fn Server.start_another(mut s: Server) needs { std.sys.Clock, std.os.Libc, std.sys.Env, std.sys.Stdio, scootkit.sys.Sys } {
     // One that hangs would be one more each time.
     if s.locker is .Some((pid, _)) { for c in s.children { if c.pid == pid { s.lock_fault = "`${s.options_of_lock()}` did not lock the session within ${STARTS_NS / 1_000_000_000} s."; c.end() } } }
     s.locker = .None
@@ -53,7 +53,7 @@ priv fn Server.start_another(mut s: Server) needs { std.os.Libc, std.sys.Env, st
 fn Server.options_of_lock(s: Server) -> str { scootctl.joined(s.options.lock, " ") }
 
 /// Somebody may be there, or things may have changed: a locker is tried soon.
-pub fn Server.nudge_locker(mut s: Server) { s.relock.nudge(std.perf.now_ns()) }
+pub fn Server.nudge_locker(mut s: Server) needs { std.sys.Clock } { s.relock.nudge(std.sys.Clock.now()) }
 
 /// When `mind_alone` has something to do.
 fn Server.alone_until(s: Server) -> Option<u64> { if s.world.guard.is_abandoned() && !s.relock.on { .Some(0) } else { s.relock.wakes() } }

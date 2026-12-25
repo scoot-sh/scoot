@@ -16,7 +16,7 @@ mod common;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{Reaper, Session, Shot, rgb, testfont, wakeups};
+use common::{ClockWatch, Reaper, Session, Shot, rgb, testfont, wakeups};
 
 const BAR: &str = "#102030";
 const FG: &str = "#f0f0f0";
@@ -242,26 +242,37 @@ fn a_minute_clock_is_idle_between_minutes() {
     let mut bar =
         Reaper(session.bar_with_env(&clock_args(Some("%H:%M"), "--center"), &[("TZ", TZ)]));
     wait_time(&session, &mut bar, 1, twenty_four);
-    // A window with no minute boundary in it: if one is due within 12 s,
-    // wait for it to pass first.
-    let second = now().rem_euclid(60);
-    if second > 45 {
-        std::thread::sleep(Duration::from_secs((62 - second) as u64));
-    }
     let pid = bar.0.id();
-    let mut last = wakeups(pid);
-    loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let now = wakeups(pid);
-        if now == last {
-            break;
+    // The timer also wakes the bar when the wall clock is set, so a window
+    // with a set in it proves nothing and is measured again.
+    for _ in 0..3 {
+        // A window with no minute boundary in it: if one is due within
+        // 12 s, wait for it to pass first.
+        let second = now().rem_euclid(60);
+        if second > 45 {
+            std::thread::sleep(Duration::from_secs((62 - second) as u64));
         }
-        last = now;
+        // Watched from before the settle, so a set while settling counts.
+        let clock = ClockWatch::start();
+        let mut last = wakeups(pid);
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let now = wakeups(pid);
+            if now == last {
+                break;
+            }
+            last = now;
+        }
+        let second = now().rem_euclid(60);
+        assert!(second <= 52, "the settle ran to second {second}");
+        std::thread::sleep(Duration::from_secs(5));
+        let after = wakeups(pid);
+        if !clock.was_set() {
+            assert_eq!(after, last, "the clock woke between minutes");
+            return;
+        }
     }
-    let second = now().rem_euclid(60);
-    assert!(second <= 52, "the settle ran to second {second}");
-    std::thread::sleep(Duration::from_secs(5));
-    assert_eq!(wakeups(pid), last, "the clock woke between minutes");
+    panic!("the wall clock was set in three idle windows in a row");
 }
 
 /// A window beside the clock bar: the clock keeps its place and time, and

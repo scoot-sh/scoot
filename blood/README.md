@@ -19,13 +19,19 @@ The shells `.#blood` and `.#blood-ci` (Linux, smaller) also set what tests need:
 since a socket's path has 107 bytes at most, and `SCOOT_TEST_FONTS`, a folder with the fonts they
 draw with. A test without its font fails and names that variable; `bench/fonts.sh` does the same for scripts.
 
-Run tests from inside a package, such as `scootbar/`:
+`scripts/blood-test` runs all tests, in seconds after an edit. `TESTS.md` says what
+each command proves and how to write a fast test. For one package, from inside it,
+such as `scootbar/`:
 
-    blood test . --timeout 20
+    blood test . --timeout 120
     blood build scootbar.main --release -o /tmp/scootbar
 
 `DISTRO.md` has the packages for Debian, Ubuntu, Fedora and Arch. `PACKAGE.md` has the Nix packages, the switch that puts them into NixOS, the
 login test in a machine of its own, and the CI job.
+
+`bench/plants [LIST...]` plants the bugs of `bench/planted/` one at a time and tells which test
+notices each; `bench/plants --check` only sees that each still fits the code, in a second. A change
+that moves such a line moves the bug along with it. `bench/mutants PACKAGE` makes new ones where none lies.
 
 After changing a package's dependencies, run `blood pkg lock` in this folder.
 
@@ -54,7 +60,7 @@ compared with had no popups. Rust against itself is the control in each comparis
   `g(A, B)` and `g(B, A)`, the two sides of an `if`, two called functions. Both
   `.blood` and `~/.cache/blood` do it, and `blood test` then reports a pass that
   should be a failure (`bench/cache-order.sh`). Work as usual, but run what you
-  rely on or ship from nothing: `scripts/blood-fresh blood test`, about two minutes.
+  rely on or ship from nothing: `scripts/blood-fresh scripts/blood-test`.
 - Two packages of the workspace cannot define the same name.
 - `copy` is a reserved word. Closures cannot be kept in locals.
 - A pattern cannot bind by `mut`: to change what an `Option` holds, keep it in a

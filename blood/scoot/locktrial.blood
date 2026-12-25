@@ -22,8 +22,9 @@ pub struct Trial {
     priv marks: str = ""
     /// When those were last looked at.
     priv looked: u64 = 0
-    /// What the user was told.
+    /// What the user was told, and was warned of.
     priv told: str = ""
+    priv warned: str = ""
 }
 
 pub fn Trial.new() -> Trial { Trial {} }
@@ -41,13 +42,14 @@ fn can_say(command: [str]) -> bool {
 }
 
 /// Tries the locker if it or its settings are new since the last time, or it
-/// failed then. `news`: something happened that may have changed them.
+/// failed or warned then. `news`: something happened that may have changed them.
 pub fn Server.look_at_locker(mut s: Server, news: bool, now: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if !news && now < s.trial.looked + LOOKS_NS { return }
     s.trial.looked = now
     let marks = if s.options.before_sleep && !s.options.lock.is_empty() { marks_of(s.options.lock[0]) } else { "" }
     let same = s.trial.of == s.options.lock && s.trial.marks == marks
-    if same && (!news || !(s.trial.fit is .Fails(_)) || s.trial.child.pid != 0) { return }
+    let well = !(s.trial.fit is .Fails(_)) && s.trial.warned.is_empty()
+    if same && (!news || well || s.trial.child.pid != 0) { return }
     s.trial.marks = marks.clone()
     if !same { s.trial.fit = .Unknown }
     if marks.is_empty() {
@@ -89,12 +91,13 @@ priv fn marks_of(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Hears whether the trial is over; in each turn while there is one.
-fn Server.hear_trial(mut s: Server) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+fn Server.hear_trial(mut s: Server) needs { std.sys.Clock, std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if s.trial.child.over(false) is .Some(status) {
-        let words = first_line(s.trial.child.out)
+        let (words, warning) = said_by(s.trial.child.out)
         s.trial.child.shut()
+        if status == 0 { s.heed(warning) }
         s.judge(if status == 0 { .Fits } else { .Fails(if words.is_empty() { "`${scootctl.joined(s.trial.of, " ")} --check` ended with ${scootkit.proc.how(status)}" } else { words }) })
-    } else if std.perf.now_ns() >= s.trial.until {
+    } else if std.sys.Clock.now() >= s.trial.until {
         s.drop_trial()
         s.judge(.Fails("`${scootctl.joined(s.trial.of, " ")} --check` did not end within ${TRIAL_NS / 1_000_000_000} s"))
     }
@@ -110,14 +113,27 @@ fn Server.drop_trial(mut s: Server) needs { std.os.Libc, scootkit.sys.Sys } {
     s.children.push(c)
 }
 
-/// What a program said first, without its name.
-priv fn first_line(fd: i32) -> str needs { std.os.Libc } {
-    let d = Vec.zeroed_u8(512)
+/// What a locker said first, and what it warns of; both without its name.
+priv fn said_by(fd: i32) -> (str, str) needs { std.os.Libc } {
+    let d = Vec.zeroed_u8(1024)
     let n = std.os.Libc.read(fd, mut d) ?? 0
     d.truncate(std.num.max(n, 0).to_u64())
-    let line = std.text.split(std.text.from_utf8_lossy(d), "\n")[0].clone()
-    if line.starts_with("scootlock: ") { line = line[11..].clone() }
-    scoot.plight.plain(line)
+    let (first, warning) = ("", "")
+    let lines = std.text.split(std.text.from_utf8_lossy(d), "\n")
+    for i in 0..lines.len() {
+        let line = if lines[i].starts_with("scootlock: ") { lines[i][11..].clone() } else { lines[i].clone() }
+        if line.starts_with("warning: ") { warning = scoot.plight.plain(line[9..].clone()) } else if i == 0 { first = scoot.plight.plain(line) }
+    }
+    (first, warning)
+}
+
+/// Passes on, once, what a locker that works warns of.
+priv fn Server.heed(mut s: Server, warning: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
+    if warning == s.trial.warned { return }
+    s.trial.warned = warning.clone()
+    if warning.is_empty() { return }
+    scoot.log.warn("lock: `${scootctl.joined(s.trial.of, " ")}` works, but shows no text: ${warning}")
+    s.notify("The lock screen shows no text", "It still locks, and your password opens it, but you see no words: ${warning}.")
 }
 
 /// Takes in what came of it, and says so once.
@@ -128,7 +144,11 @@ priv fn Server.judge(mut s: Server, move fit: Fit) needs { std.sys.Env, std.sys.
     s.trial.told = why.clone()
     if why.is_empty() { scoot.log.info("lock: `${scootctl.joined(s.trial.of, " ")}` works again"); return }
     scoot.log.warn("lock: `${scootctl.joined(s.trial.of, " ")}` cannot lock the session: ${why}. Until that is put right the session is not locked before the machine sleeps")
+    s.notify("The screen lock does not work", "This session stays open when the machine sleeps, until this is put right: ${why}.")
+}
+
+priv fn Server.notify(mut s: Server, title: str, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, scootkit.sys.Sys } {
     if !s.notifies { return }
-    let failed = s.start(["/proc/self/exe", scoot.herald.WORD, "The screen lock does not work", "This session stays open when the machine sleeps, until this is put right: ${why}."])
+    let failed = s.start(["/proc/self/exe", scoot.herald.WORD, title.clone(), text.clone()])
     if !failed.is_empty() { scoot.log.warn("${failed}") }
 }

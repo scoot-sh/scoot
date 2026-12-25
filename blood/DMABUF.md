@@ -34,7 +34,7 @@ Captures into dma-bufs are refused as in Rust.
   descriptor and no handle stays), and an unfinished drawing from `vgem`
   (`compositor-fence.py`, below).
 - **No memory** is taken by a warm frame of dma-bufs (`@budget`).
-- **Planted bugs**: `compositor-dmabuf-bugs.txt` has 43. The tests notice 39. At first
+- **Planted bugs**: `bench/planted/compositor-dmabuf.txt` has 43. The tests notice 39. At first
   14 of 44 went unnoticed: 9 got tests, and one was a line that did nothing and is gone.
   The four left: a size check that the kernel's `mmap` repeats, and three that a
   software GPU cannot show (telling the driver of new contents, a driver without

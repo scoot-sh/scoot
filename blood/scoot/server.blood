@@ -4,7 +4,7 @@ namespace scoot.server
 
 /// All that a running server asks of the machine. `std.Unsafe` is apart, for the
 /// functions found by name need it to be there first.
-pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel }
+pub bundle Machine = { scoot.sys.Sys, scoot.keys.Xkb, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, scootkit.sys.Sys, scoot_gl.Driver, scoot.seatd.Libs, scoot.seatd.Close, scoot.drm.Kernel }
 
 /// A client's end of the socket.
 struct Line {
@@ -137,7 +137,7 @@ const INPUT: u64 = 16_384
 /// wants.
 const SPARE_FDS: u64 = 96
 
-pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
+pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str>, width: i64, height: i64) -> Server needs { std.sys.Clock, scoot.sys.Sys, scoot.sys.Mine, scoot.keys.Xkb, std.os.Libc, std.sys.Fs, scootkit.sys.Sys } fails { Refused, std.os.Errno } {
     let (first, files) = scoot.sys.prepare()
     scoot.sys.survive_sigbus()?
     let keyboard = try { scoot.keys.Keyboard.open()? } catch { scoot.keys.NoKeymap { .. } => fail Refused { why: "libxkbcommon made no keymap" } }
@@ -148,7 +148,7 @@ pub fn Server.open(listener: i32, move desk: scoot.desk.Desk, move told: Vec<str
     let clients = std.num.clamp(files / 4, 64, 1024)
     world.most_clients = clients.to_u32()
     world.most_pools = std.num.clamp(files.saturating_sub(SPARE_FDS + clients), 16, scoot.sys.PLACES).to_u32()
-    world.session = (std.perf.now_ns() & 0xffff_ffff).to_u32()
+    world.session = (std.sys.Clock.now() & 0xffff_ffff).to_u32()
     world.keymap = scoot.sys.sealed(text)?
     world.keymap_size = text.len().to_u32()
     Server { world, ears: [(-1, 0); 3], painter: scoot.paint.Painter.new(width, height), desk, keyboard, message: scoot.sys.Message.new(), listener, told, first_files: first, gauge: scoot.gauge.Gauge.new(files), most_loose: std.num.clamp(files / 8, 128, 1024), size: (width, height), shapes: scootcursor.Cursors.new([], "", 0xfffc_fcfc) }
@@ -212,16 +212,16 @@ pub enum Source {
 /// Waits for something to happen, for `stop` (-1: none) to be readable, or
 /// for the next frame's time; does it all. True when `stop` can be read.
 pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i32) -> bool needs { Machine, std.Unsafe } {
-    s.world.idle.now = std.perf.now_ns()
+    s.world.idle.now = std.sys.Clock.now()
     // First, so what the last turn or a typed key has to say goes out now.
     s.world.settle()
     s.settle()
     if s.world.tidings.len() > 0 { for x in std.mem.replace(mut s.world.tidings, []) { s.desk.publish(if x is .LockChanged { .. } { .Lock } else { .Output }, x) } }
     s.desk.tell(s.world)
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     s.watch(mut turn, stop, now)
     turn.wait(now)
-    s.world.idle.now = std.perf.now_ns()
+    s.world.idle.now = std.sys.Clock.now()
     let (stopped, hosted) = (false, false)
     let ready: [bool; 4] = [false; 4]
     while turn.next() is .Some((who, how)) {
@@ -260,7 +260,7 @@ pub fn Server.turn(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: i3
     if !s.world.flips.is_empty() { for x in std.mem.replace(mut s.world.flips, []) { s.power(x.0, x.1) } }
     if hosted { s.hear_host() }
     if s.tty is .Some(_) { s.touch(ready) }
-    while turn.due(std.perf.now_ns()) is .Some(who) {
+    while turn.due(std.sys.Clock.now()) is .Some(who) {
         match who {
             .Reap => s.bury()
             .X(part) => s.hear_x(part, 0)
@@ -329,7 +329,7 @@ priv fn Server.watch(mut s: Server, mut turn: scootkit.turn.Turn<Source>, stop: 
 
 /// Draws when a frame is due.
 priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     if s.world.commits != s.commits {
         s.commits = s.world.commits
         s.last_commit_ns = now
@@ -348,7 +348,7 @@ priv fn Server.tick(mut s: Server) needs { Machine, std.Unsafe } {
     let waits = s.show(now)
     let told = s.pace.sent(now, waits)
     // The time after drawing: it may have run over a beat.
-    if alone { s.pace.keep_time(now, std.perf.now_ns()) }
+    if alone { s.pace.keep_time(now, std.sys.Clock.now()) }
     if told && tells {
         s.world.flash = scoot.world.Flash { at: now }
         s.world.presented(millis(now))
@@ -405,7 +405,7 @@ priv fn Server.accept(mut s: Server) needs { Machine } {
     let _ = std.os.into_raw(move listener)
     if fd < 0 {
         // Out of descriptors, likely: asking again at once would spin.
-        s.deaf_until = std.perf.now_ns() + 100_000_000
+        s.deaf_until = std.sys.Clock.now() + 100_000_000
         return
     }
     s.gauge.look(s.world.idle.now)

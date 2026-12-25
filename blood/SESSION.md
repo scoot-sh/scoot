@@ -38,7 +38,7 @@ hardware, so this cannot replace a session yet.
 - **Hostile clients**: every request with wrong objects, sizes and orders, and random
   walks of several clients, in the tests. They end only their own client.
 - **195 tests** here, and all pass with the software GPU too. **Planted bugs**: 38 for
-  these parts (`session-bugs.txt`), 60 and 34 older ones. All 132 are noticed now. In the
+  these parts (`bench/planted/session.txt`), 60 and 34 older ones. All 132 are noticed now. In the
   first round 8 of the new were not, in the second 3, and 1 of the old; that gave new
   tests and one fix.
 

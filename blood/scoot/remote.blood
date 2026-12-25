@@ -22,7 +22,7 @@ pub fn Server.press(mut s: Server, key: u32, down: bool) needs { Machine, std.Un
 fn Server.strike(mut s: Server, by: scoot.grip.Source, at: u32, key: u32) -> bool needs { Machine, std.Unsafe } {
     let may = s.may_bind(by)
     if may && s.tty is .Some(_) && s.leaves(key) { return true }
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     // Also a key no client hears of is somebody's.
     s.world.touch()
     if s.relock.on { s.nudge_locker() }
@@ -46,7 +46,7 @@ priv fn Server.known_as(s: Server, key: u32, mods: u32) -> u32 {
 /// `by` lets go of its key `at`. `lost`: because the device is gone, or may
 /// not go on.
 fn Server.lift(mut s: Server, by: scoot.grip.Source, at: u32, lost: bool) needs { Machine, std.Unsafe } {
-    let now = std.perf.now_ns()
+    let now = std.sys.Clock.now()
     if !lost { s.world.touch() }
     let held = s.hands.grips.held_by(by, .Key(at))
     if s.hands.again is .Some(a) && a.by == by && held == .Some(.Key(a.key)) { s.hands.again = .None }
@@ -81,7 +81,7 @@ priv fn Server.tell_key(mut s: Server, now: u64, key: u32, down: bool, ours: boo
 /// `by` presses a button of the pointer, or lets go of it.
 fn Server.push(mut s: Server, by: scoot.grip.Source, button: u32, down: bool) needs { Machine, std.Unsafe } {
     let what = scoot.grip.What.Button(button)
-    let time = millis(std.perf.now_ns())
+    let time = millis(std.sys.Clock.now())
     // The world knows best what is down: a lock lets go of every button.
     if down { let _ = s.hands.grips.down(by, what, what); s.world.button(time, button, true); return }
     if s.hands.grips.up(by, what) is .Some(_) { s.world.button(time, button, false) } else { s.world.stir() }
@@ -154,8 +154,8 @@ priv fn Server.far_key(mut s: Server, d: scoot.world.Deed, at: u32, down: bool) 
     let .Some(chart) = s.chart_of(d.device) else { s.world.fail(d.client, d.object, scoot.zwp_virtual_keyboard_v1.ERROR_NO_KEYMAP, "`key` sent before any keymap"); return }
     let by = scoot.grip.Source.Device(d.device)
     if !down && s.hands.grips.held_by(by, .Key(at)) is .Some(_) { s.lift(by, at, false); return }
-    if !down && s.world.passed(millis(std.perf.now_ns()), d.device, at) { return }
+    if !down && s.world.passed(millis(std.sys.Clock.now()), d.device, at) { return }
     // What has no key here cannot be said to anyone.
     let .Some(key) = s.keyboard.key_for(chart.symbol(at)) else { return }
-    if !down { s.world.touch() } else if s.world.is_passing(d.client) { s.world.pass_key(millis(std.perf.now_ns()), d.device, at, key) } else { let _ = s.strike(by, at, key) }
+    if !down { s.world.touch() } else if s.world.is_passing(d.client) { s.world.pass_key(millis(std.sys.Clock.now()), d.device, at, key) } else { let _ = s.strike(by, at, key) }
 }

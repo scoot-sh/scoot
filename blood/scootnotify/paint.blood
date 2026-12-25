@@ -204,9 +204,9 @@ pub fn Brush.shadow(mut b: Brush, mut on: scootui.draw.layer.Layer, s: Scene, i:
 
 /// The ring, and the fill inside it over what is behind; says where that is.
 priv fn ground(mut on: scootui.draw.layer.Layer, mut f: scootui.frost.Frost, r: scootui.draw.layer.Rounded, inset: i64, ring: scootkit.tile.Color, fill: scootui.draw.layer.Grade, l: Look) -> scootui.draw.layer.Rounded {
-    if inset > 0 { on.fill(r, scootui.draw.layer.solid(ring)) }
-    let inner = if inset > 0 { r.inset(inset) } else { r }
-    f.fill(mut on, inner, fill, scootui.draw.layer.level(l.opacity))
+    let (inner, flat) = (if inset > 0 { r.inset(inset) } else { r }, scootui.draw.layer.level(l.opacity))
+    if inset > 0 { if f.hides(flat) { on.rim(r, inner, scootui.draw.layer.solid(ring)) } else { on.fill(r, scootui.draw.layer.solid(ring)) } }
+    f.fill(mut on, inner, fill, flat)
     inner
 }
 
@@ -367,7 +367,7 @@ pub fn Brush.glow(mut b: Brush, mut on: scootui.draw.layer.Layer, l: Look, lens:
     let box = scootui.draw.geom.Rect { x: slot.x + inset, y: slot.y + inset, w: slot.w - 2 * inset, h: slot.h - 2 * inset }
     let r = rounded(box, scootui.draw.geom.less(lens.px(std.num.min(TILE_RADIUS, corner)), inset))
     let k = b.cast(reach, 0, if l.is_light() { 120 } else { 191 }, r.radius)
-    on.halo(b.casts[k].table, r, reach, color)
+    on.halo(b.casts[k].table, r, color)
 }
 
 /// A bold letter in the middle of `box`.

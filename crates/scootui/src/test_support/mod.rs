@@ -33,12 +33,14 @@
 
 #![allow(dead_code)] // Each test binary uses a different subset.
 
+mod clock_watch;
 mod shots;
 
 /// The seven-segment test font, built in code: the bar draws with it here,
 /// and the tests read the time back off screenshots.
 pub use crate::testfont;
 
+pub use clock_watch::ClockWatch;
 #[allow(unused_imports)] // Only the binaries that check pixels use it.
 pub use shots::{Shot, rgb};
 

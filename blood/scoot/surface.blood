@@ -467,7 +467,7 @@ pub fn World.viewport_request(mut w: World, c: u32, id: u32, s: u32, r: scoot.wp
             if width == -1 && height == -1 { set_size(mut w.clients[c].surfaces[s].pending, .None); return }
             if width <= 0 || height <= 0 { w.fail(c, id, scoot.wp_viewport.ERROR_BAD_VALUE, "no such destination"); return }
             let k = w.zoom(c)
-            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: std.num.max(width.to_i64() / k, 1), h: std.num.max(height.to_i64() / k, 1) }))
+            set_size(mut w.clients[c].surfaces[s].pending, .Some(Extent { w: std.num.clamp(width.to_i64() / k, 1, LARGEST), h: std.num.clamp(height.to_i64() / k, 1, LARGEST) }))
         }
     }
 }

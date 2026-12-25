@@ -92,7 +92,7 @@ pub fn Folder.remove(mut f: Folder, head: u32) needs { std.os.Libc } {
 pub fn Folder.flush(mut f: Folder, mut words: Vec<str>) needs { std.os.Libc, scootkit.sys.Sys } {
     if !f.changed { return }
     f.changed = false
-    f.entries.sort_by({ a, b => a.head.cmp(b.head) })
+    f.entries.sort_by_key({ e => e.head })
     let index: Vec<u8> = []
     for e in f.entries { if e.listed { index.push_bytes(std.bytes.of_str("${e.name}\t${f.file(e.head)}\n")) } }
     replace("${f.dir ?? ""}/index", index, -1, 0, 0) catch { std.os.Errno { code } => words.push("cannot write the ${f.copies.name()} index: ${trouble(code)}; ${f.copies.without()}") }

@@ -13,6 +13,7 @@ pub shareable extern service Sys {
     fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create"
     fn timerfd_settime(fd: i32, flags: i32, @ptr spec: [u8], @ptr old: Option<[u8]>) -> i32 fails { std.os.Errno } = "timerfd_settime"
     fn pwrite(fd: i32, data: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pwrite"
+    fn close(fd: i32) -> i32 = "close"
     fn mmap(at: u64, n: std.ffi.CSize, prot: i32, flags: i32, fd: i32, offset: i64) -> std.ffi.MutPtr<u8> = "mmap"
     fn munmap(at: u64, n: std.ffi.CSize) -> i32 = "munmap"
     fn fstatvfs(fd: i32, @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "fstatvfs"
@@ -408,6 +409,9 @@ pub fn watch(dir: str) -> i32 needs { std.os.Libc, Sys } fails { std.os.Errno } 
 pub fn pwrite(file: i32, data: [u8], offset: u64) -> u64 needs { Sys } fails { std.os.Errno } {
     Sys.pwrite(file, data, offset.to_i64())?.to_u64()
 }
+
+/// Closes a raw descriptor that nothing uses any more.
+pub fn close(file: i32) needs { Sys } { let _ = Sys.close(file) }
 
 test "a timer armed in the past fires, one in the future waits" {
     provide { std.os.Libc, Sys } {

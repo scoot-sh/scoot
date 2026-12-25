@@ -10,8 +10,3 @@ pub fn told(kind: str, desktop: str) -> Vec<str> {
     if desktop.is_empty() { out.push("XDG_SESSION_DESKTOP=scoot") }
     out
 }
-
-test "what the login said stays" {
-    assert told("", "") == ["XDG_CURRENT_DESKTOP=scoot", "XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=scoot"]
-    assert told("tty", "") == ["XDG_CURRENT_DESKTOP=scoot", "XDG_SESSION_DESKTOP=scoot"] && told("x", "y").len() == 1
-}

@@ -56,7 +56,9 @@ test "scoot agrees, refuses, says something else, goes or keeps silent" {
             let (ours, theirs) = pair()?
             let _ = scootkit.sys.Sys.send(theirs, std.bytes.of_str(says), 0)?
             let f = feed(ours)
-            let said = try { f.ask(std.sys.Clock.now() + 50_000_000)?; "" } catch { No { why } => why }
+            // An answer is there already: only silence is waited for.
+            let wait: u64 = if says == "" { 50_000_000 } else { 20_000_000_000 }
+            let said = try { f.ask(std.sys.Clock.now() + wait)?; "" } catch { No { why } => why }
             assert said == want
             if want == "" { assert f.next() is .Some(m) && m is .Switcher(_) }
             let asked: [u8; 200] = [0; 200]
@@ -68,7 +70,7 @@ test "scoot agrees, refuses, says something else, goes or keeps silent" {
         let (ours, theirs) = pair()?
         std.os.close_quiet(std.os.from_raw(theirs))
         let f = feed(ours)
-        assert (try { f.ask(std.sys.Clock.now() + 50_000_000)?; "" } catch { No { why } => why }) == "Broken pipe (os error 32)"
+        assert (try { f.ask(std.sys.Clock.now() + 20_000_000_000)?; "" } catch { No { why } => why }) == "Broken pipe (os error 32)"
         std.os.close_quiet(std.os.from_raw(ours))
         assert (try { let _ = follow("/nowhere")?; "" } catch { No { why } => why }) == "No such file or directory (os error 2)"
     }

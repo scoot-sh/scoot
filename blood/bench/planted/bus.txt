@@ -1,0 +1,441 @@
+<<<< scootbar/asking.blood
+.Out(at) | .OutAgain(at) => .OutAgain(at)
+====
+.Out(at) | .OutAgain(at) => .Out(at)
+>>>>
+
+<<<< scootbar/asking.blood
+if a is .Out(at) { a = .Failed(at) }
+====
+if a is .Out(at) { a = .Due(.Some(at)) }
+>>>>
+
+<<<< scootbar/asking.blood
+{ t + GAP }
+====
+{ t }
+>>>>
+
+<<<< scootbar/asking.blood
+.Failed(at) => .Due(.Some(at))
+        .Out(at) | .OutAgain
+====
+.Failed(at) => .Failed(at)
+        .Out(at) | .OutAgain
+>>>>
+
+<<<< scootbar/gate.blood
+a.len() < b.len()
+}
+====
+a.len() <= b.len()
+}
+>>>>
+
+<<<< scootbar/media.blood
+if m.players[i].owner.view_of().eq(owner) { return }
+====
+>>>>
+
+<<<< scootbar/media.blood
+        m.ids += 1
+        let old
+====
+        let old
+>>>>
+
+<<<< scootbar/media.blood
+if !c.is(e.m.sender, dbus.BUS) || !c.is
+====
+if !c.is
+>>>>
+
+<<<< scootbar/media.blood
+if m.players.any({ p => p.owner.view_of().eq(owner) }) { return
+====
+if false { return
+>>>>
+
+<<<< scootbar/media.blood
+|| !m.players[i].met { continue }
+====
+{ continue }
+>>>>
+
+<<<< scootbar/media.blood
+find_index({ w => !w.evicted })
+====
+find_index({ w => true })
+>>>>
+
+<<<< scootbar/media.blood
+if status == .Playing || m.players[i].status == .Playing {
+====
+if status == .Playing {
+>>>>
+
+<<<< scootbar/media.blood
+if m.scratch.len() == from { m.scratch.truncate(before) }
+====
+>>>>
+
+<<<< scootbar/media.blood
+if m.parsed.stale { m.players[i].asking.mark() } else
+====
+if false { m.players[i].asking.mark() } else
+>>>>
+
+<<<< scootbar/media.blood
+if out == LOOKUPS { break }
+====
+>>>>
+
+<<<< scootbar/media.blood
+.Owner(n) => m.lookups.retain { l => l.num != n }
+====
+.Owner(_) => {}
+>>>>
+
+<<<< scootbar/media.blood
+m.skipped = .Some(c.now)
+====
+>>>>
+
+<<<< scootbar/media.blood
+if a != b { return a }
+====
+>>>>
+
+<<<< scootbar/media.blood
+c.now - at < SKIP_GAP
+====
+c.now - at <= SKIP_GAP
+>>>>
+
+<<<< scootbar/media.blood
+was.is_some() != next.is_some()
+====
+false
+>>>>
+
+<<<< scootbar/media.blood
+m.players[i].asking.answered()
+====
+m.players[i].asking.failed()
+>>>>
+
+<<<< scootbar/bluetooth.blood
+if b.owner.view_of().eq(owner) { return }
+====
+>>>>
+
+<<<< scootbar/bluetooth.blood
+b.round += 1
+====
+>>>>
+
+<<<< scootbar/bluetooth.blood
+c.is(e.m.path, "/") || c.is(e.m.path, dbus.bluez.ROOT)
+====
+c.is(e.m.path, dbus.bluez.ROOT)
+>>>>
+
+<<<< scootbar/bluetooth.blood
+if last { .Broken } else { .Due(now + scootbar.asking.GAP, true) }
+====
+.Due(now + scootbar.asking.GAP, true)
+>>>>
+
+<<<< scootbar/bluetooth.blood
+if b.all is .Broken { b.all
+====
+if false { b.all
+>>>>
+
+<<<< scootbar/bluetooth.blood
+if c.is(e.m.sender, b.owner) && c.is(e.m.signature, "a{sv}")
+====
+if c.is(e.m.signature, "a{sv}")
+>>>>
+
+<<<< scootbar/bluetooth.blood
+if b.owner.len() == 0 || !c.is(e.m.sender, b.owner) { return }
+====
+if b.owner.len() == 0 { return }
+>>>>
+
+<<<< scootbar/bluetooth.blood
+b.devices[i].id = devices[k].id
+====
+>>>>
+
+<<<< scootbar/bluetooth.blood
+whole && o.device && b.devices[i].name.len() == 0
+====
+false
+>>>>
+
+<<<< scootbar/bluetooth.blood
+b.devices[i].charge = .None
+====
+>>>>
+
+<<<< scootbar/bluetooth.blood
+c.out.bool(!b.adapters[0].powered)
+====
+c.out.bool(b.adapters[0].powered)
+>>>>
+
+<<<< scootbar/tray.blood
+if t.keeping { announce(mut c, "StatusNotifierItemRegistered", id) }
+====
+>>>>
+
+<<<< scootbar/tray.blood
+from_it >= MAX_PER_SERVICE
+====
+from_it > MAX_PER_SERVICE
+>>>>
+
+<<<< scootbar/tray.blood
+|| i.registrant.view_of().eq(registrant) { from_it
+====
+{ from_it
+>>>>
+
+<<<< scootbar/tray.blood
+if unique { t.items[at].asking.mark() } else
+====
+t.items[at].asking.mark()
+    if unique {} else
+>>>>
+
+<<<< scootbar/tray.blood
+&& t.parsed.attention_icon is .Some(s) && s.len() > 0
+====
+&& t.parsed.attention_icon is .Some(s)
+>>>>
+
+<<<< scootbar/tray.blood
+i.scaled.clear()
+    true
+====
+true
+>>>>
+
+<<<< scootbar/tray.blood
+if !ids.any({ x => x.view_of().eq(t.items[i].id) }) { t.drop(mut c, i) }
+====
+>>>>
+
+<<<< scootbar/tray.blood
+if t.menu.item == gone.num { t.menu.open = false }
+====
+>>>>
+
+<<<< scootbar/tray.blood
+let shown = t.items[i].shown()
+    let icons
+====
+let shown = false
+    let icons
+>>>>
+
+<<<< scootbar/tray_serve.blood
+if t.hosts.len() >= MAX_HOSTS || t
+====
+if t
+>>>>
+
+<<<< scootbar/tray_serve.blood
+if t.keeping || t.keeper.len() == 0 || !t.keeper.view_of().eq(sender) { return }
+====
+if t.keeping { return }
+>>>>
+
+<<<< scootbar/tray_serve.blood
+(!exact || t.items[i].path.view_of().eq(path))
+====
+true
+>>>>
+
+<<<< scootbar/tray_serve.blood
+let old = std.mem.replace(mut t.items[i].num, t.nums)
+====
+let old = t.items[i].num
+>>>>
+
+<<<< scootbar/tray_serve.blood
+if x < 0 || side <= 0 || x % wide >= side { return .None }
+====
+if x < 0 || side <= 0 { return .None }
+>>>>
+
+<<<< scootbar/tray_serve.blood
+if s.qt { 120 } else { -1 }
+====
+if s.qt { 120 } else { 1 }
+>>>>
+
+<<<< scootbar/tray_serve.blood
+        t.keeping = false
+        t.follow(mut c, new)
+====
+        t.follow(mut c, new)
+>>>>
+
+<<<< scootbar/tray_serve.blood
+dbus.is_path(said) } else
+====
+true } else
+>>>>
+
+<<<< scootbar/tray_menus.blood
+if owed { t.menu.asking.mark() }
+====
+>>>>
+
+<<<< scootbar/tray_menus.blood
+if !t.menu.alive(i) || t.menu.opens(i) { return false }
+====
+if !t.menu.alive(i) { return false }
+>>>>
+
+<<<< scootbar/tray_menus.blood
+if !c.is(e.m.sender, t.menu.owner) { return }
+====
+>>>>
+
+<<<< scootbar/tray_menu.blood
+if r.level > hidden { continue }
+====
+>>>>
+
+<<<< scootbar/tray_menu.blood
+    m.shorten()
+
+====
+>>>>
+
+<<<< scootbar/tray_menu.blood
+level = m.rows[i].level
+    }
+    let end
+====
+level = 0
+    }
+    let end
+>>>>
+
+<<<< scootbar/tray_menu.blood
+if label[i] == '_' { i += 1 }
+====
+>>>>
+
+<<<< scootbar/tray_icon.blood
+premultiply(argb[i + 3], a)
+====
+argb[i + 3]
+>>>>
+
+<<<< scootbar/tray_icon.blood
+side(kept[at]) <= side(p)
+====
+side(kept[at]) < side(p)
+>>>>
+
+<<<< scootkit/shrink.blood
+if ratio > 1.0 { ratio } else { 1.0 }
+====
+1.0
+>>>>
+
+<<<< scootkit/shrink.blood
+let (left, top) = ((n - dw) / 2, (n - dh) / 2)
+====
+let (left, top): (u64, u64) = (0, 0)
+>>>>
+
+<<<< scootbar/tray_icon.blood
+std.num.min(over, 255)
+====
+over
+>>>>
+
+<<<< scootbar/tray_icon.blood
+if column < from || column >= to { continue }
+====
+if column < t.span.lo || column >= to { continue }
+>>>>
+
+<<<< scootbar/tray_theme.blood
+if !may_show(base, where_is(fd.borrow().raw_fd())) { return .None }
+====
+>>>>
+
+<<<< scootbar/tray_theme.blood
+if dir[at..end].eq(b"..") { return false }
+====
+>>>>
+
+<<<< scootbar/tray_theme.blood
+if base == "/" { "/" } else { "${base}/" }
+====
+base
+>>>>
+
+<<<< scootbar/tray_theme.blood
+scootbar.png.decode(file, MAX_SIDE)
+====
+scootbar.png.decode(file, 4 * MAX_SIDE)
+>>>>
+
+<<<< scootbar/media.blood
+MAX_PLAYERS {
+        // The oldest
+====
+MAX_PLAYERS + 1 {
+        // The oldest
+>>>>
+
+<<<< scootbar/tray.blood
+&& dbus.item.read(d, mut t.parsed) { t.take(i, d) }
+====
+{ let _ = dbus.item.read(d, mut t.parsed)
+ t.take(i, d) }
+>>>>
+
+<<<< scootbar/tray_serve.blood
+t.items[i].asking = t.items[i].asking.anew()
+====
+>>>>
+
+<<<< scootkit/shrink.blood
+t.weights[i] / total
+====
+t.weights[i]
+>>>>
+
+<<<< scootbar/tray_theme.blood
+s.kind is .File
+====
+true
+>>>>
+
+<<<< scootbar/tray_theme.blood
+std.os.O_NONBLOCK | 
+====
+>>>>
+
+<<<< scootbar/bus_config.blood
+c.media.own = [c.arts
+====
+let _ = [c.arts
+>>>>
+
+<<<< scootbar/bus_config.blood
+1, 4096
+====
+0, 4096
+>>>>
+

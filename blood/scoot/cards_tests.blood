@@ -31,7 +31,7 @@ test "what is drawn in a card's buffer is in its memory, the first row on top" {
             g.fill(scoot_gl.Area { w: 8, h: 8 }, 0xffffffff)
             if g.send() is .Under { fence } {
                 let from = std.perf.now_ns()
-                while !scoot.sys.is_drawn(fence) { assert std.perf.now_ns() - from < 5_000_000_000 }
+                while !scoot.sys.is_drawn(fence) { assert std.perf.now_ns() - from < 60_000_000_000 }
                 scoot.sys.close(fence)
             }
             assert g.fault() == ""

@@ -1,0 +1,147 @@
+# The tool that proves pure cores for every input.
+
+<<<< scoot-prove/prove.blood
+if seen.insert(next) { came
+====
+if seen.len() < 7 && seen.insert(next) { came
+>>>>
+
+<<<< scoot-prove/prove.blood
+if seen.insert(next) { came
+====
+if !seen.items_view().any({ s => std.Hash.hash(s) == std.Hash.hash(next) }) && seen.insert(next) { came
+>>>>
+
+<<<< scoot-prove/prove.blood
+for a in acts {
+====
+for a in acts[0..std.num.min(acts.len(), 2)] {
+>>>>
+
+<<<< scoot-prove/prove.blood
+            out += 1
+
+====
+            if !seen.contains(next) { out += 1 }
+
+>>>>
+
+<<<< scoot-prove/prove.blood
+return .Bounded { states: seen.len(), edges, depth, reason: .MaxStates }
+====
+break
+>>>>
+
+<<<< scoot-prove/prove.blood
+if seen.len() > how.most {
+====
+if seen.len() > how.most + 9 {
+>>>>
+
+<<<< scoot-prove/prove.blood
+for s in move starts { let _ = seen.insert(s) }
+====
+for s in move starts { if seen.is_empty() { let _ = seen.insert(s) } }
+>>>>
+
+<<<< scoot-prove/prove.blood
+if roots == 0 {
+====
+if false {
+>>>>
+
+<<<< scoot-prove/prove.blood
+while at < seen.len() {
+====
+while at + 1 < seen.len() {
+>>>>
+
+<<<< scoot-prove/prove.blood
+if broken.len() > 0 {
+====
+if broken.len() > 0 && at > 0 {
+>>>>
+
+<<<< scoot-prove/prove.blood
+if broken.len() > 0 {
+====
+if broken.len() > 1 {
+>>>>
+
+<<<< scoot-prove/prove.blood
+verify.Model.check(m, seen.items_view()[at], mut broken)
+====
+verify.Model.check(m, seen.items_view()[0], mut broken)
+>>>>
+
+<<<< scoot-prove/prove.blood
+        acts.clear()
+
+====
+>>>>
+
+<<<< scoot-prove/prove.blood
+if how.stuck && out == 0
+====
+if out == 0
+>>>>
+
+<<<< scoot-prove/prove.blood
+if how.stuck && out == 0
+====
+if how.stuck && acts.is_empty()
+>>>>
+
+<<<< scoot-prove/prove.blood
+Came { from: at, by
+====
+Came { from: roots, by
+>>>>
+
+<<<< scoot-prove/prove.blood
+            ends = seen.len()
+
+====
+>>>>
+
+<<<< scoot-prove/prove.blood
+    all.reverse()
+
+====
+>>>>
+
+<<<< scoot-prove/prove.blood
+while s >= roots {
+====
+while s > roots {
+>>>>
+
+<<<< scoot-prove/prove.blood
+if p is .Sampled { .. } { "" }
+====
+if p is .Sampled { .. } || p is .Unknown { .. } { "" }
+>>>>
+
+<<<< scoot-prove/prove.blood
+.Sampled { accepted, .. } => "only ${accepted} trials"
+====
+.Sampled { .. } => ""
+>>>>
+
+<<<< scoot-prove/prove.blood
+.Bounded { states, .. } => "stopped after ${states} states"
+====
+.Bounded { .. } => ""
+>>>>
+
+<<<< scoot-prove/prove.blood
+.Unknown { detail, .. } => "nothing decided: ${detail}"
+====
+.Unknown { .. } => ""
+>>>>
+
+<<<< scoot-prove/prove.blood
+"${states} states" } else
+====
+"many states" } else
+>>>>

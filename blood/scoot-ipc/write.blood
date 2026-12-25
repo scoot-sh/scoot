@@ -19,11 +19,6 @@ pub fn put_whole(mut out: std.bytes.Bytes, name: str, n: u64) {
     out.push_u64(n)
 }
 
-pub fn put_bool(mut out: std.bytes.Bytes, name: str, on: bool) {
-    key(mut out, name)
-    out.push_str(if on { "true" } else { "false" })
-}
-
 /// The shortest digits that read back as `x`, always with a point or an
 /// exponent; what is no number is null.
 pub fn push_float(mut out: std.bytes.Bytes, x: f64) {

@@ -1,0 +1,196 @@
+# Windows on a plane of their own. The scenes need what vkms-screens.py needs, with
+# REFUSE_SO, SCOOT_TEST_CARD and SCOOT_TEST_VGEM.
+program: scoot
+by: [ -n "$REFUSE_SO" ] || exit 75; ONLY="blood cpu,blood gpu" timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM full steps
+by: timeout 100 $PYTHON bench/vkms-screens.py - $PROGRAM leaks
+by: SHORT=1 CASE="the pointer|to show the client's|any change, later|the GPU breaks|busy for a while" timeout 400 $PYTHON bench/vkms-screens.py - $PROGRAM refusals
+
+<<<< scoot/route.blood
+if w.over is .Some(shape) && hand != .Within && r.refused
+====
+if w.over is .Some(shape) && r.refused
+>>>>
+
+<<<< scoot/route.blood
+.Drawn { hand: .Over, .. } => r.rides = false
+====
+.Drawn { hand: .Over, .. } => r.kind += 1
+>>>>
+
+<<<< scoot/route.blood
+        if !p.solid.covers(whole) || p.weight != 255
+====
+        if !p.solid.covers(whole) 
+>>>>
+
+<<<< scoot/route.blood
+if !p.solid.covers(whole) || p.weight
+====
+if p.weight
+>>>>
+
+<<<< scoot/route.blood
+if locked { return .Locked }
+====
+>>>>
+
+<<<< scoot/route.blood
+if p.transform != 0 || p.stride < 0
+====
+if p.stride < 0
+>>>>
+
+<<<< scoot/planes.blood
+s.x << 16, s.y << 16
+====
+s.x, s.y
+>>>>
+
+<<<< scoot/planes.blood
+if fence >= 0 && k.of[10] != 0
+====
+if fence > 99999
+>>>>
+
+<<<< scoot/drm_planes.blood
+(ROOM / 4).to_u32(), 0])? } catch { std.os.Errno { .. } => return [] }
+    c.listed(0, c.page.u32(8))
+====
+(ROOM / 4).to_u32(), 0])? } catch { std.os.Errno { .. } => return [] }
+    c.listed(0, c.page.u32(12))
+>>>>
+
+<<<< scoot/lane.blood
+l.hand ^= 1
+====
+>>>>
+
+<<<< scoot/lane.blood
+l.across == c.width && l.has == c.pixels
+====
+l.across == c.width
+>>>>
+
+<<<< scoot/feed.blood
+news.add(f.within); news.add(area)
+====
+news.add(area)
+>>>>
+
+<<<< scoot/lane.blood
+w.lend(x.key); l.feed.took(c, x.key)
+====
+>>>>
+
+<<<< scoot/feed.blood
+if f.loans.len() > m.guests()
+====
+if f.loans.len() > 9
+>>>>
+
+<<<< scoot/lane.blood
+if !x.gone || l.feed.lends(x.key) { continue }
+====
+if !x.gone { continue }
+>>>>
+
+<<<< scoot/lane.blood
+if x.frame != 0 { card.free(scoot.drm.Dumb { frame: x.frame }) }
+        let _
+====
+ let _
+>>>>
+
+<<<< scoot/lane.blood
+to_x: at.x - hot.x, to_y: at.y - hot.y
+====
+to_x: at.x, to_y: at.y
+>>>>
+
+<<<< scoot/lane.blood
+if l.feed.route.refuse(give, code) { h.monitor.rest(); continue }
+====
+let _ = l.feed.route.refuse(give, code)
+>>>>
+
+<<<< scoot/lane.blood
+h.monitor = h.monitor.anew(whole(h.way))
+    h.hand = scoot.paint.Hand.new()
+    h.lane
+====
+h.hand = scoot.paint.Hand.new()
+    h.lane
+>>>>
+
+<<<< scoot/lane.blood
+if gave is .Shown && l.pair.small.plane != 0 { h.monitor.nudge() }
+====
+>>>>
+
+<<<< scoot/lane.blood
+if moved { h.monitor.nudge() }
+====
+>>>>
+
+<<<< scoot/lane.blood
+l.feed.route.close(); say
+====
+say
+>>>>
+
+<<<< scoot/lanes.blood
+for x in t.heads[i].spent { g.glass.untarget(x) }
+====
+>>>>
+
+<<<< scoot/lanes.blood
+for key in t.heads[i].returned { w.unlend(key) }
+====
+>>>>
+
+<<<< scoot/glass_screen.blood
+p.plan.lag.append(p.plan.damage)
+====
+>>>>
+
+<<<< scoot/glass_screen.blood
+p.plan.cut(stale)
+====
+p.plan.cut(p.plan.damage)
+>>>>
+
+<<<< scoot/glass_screen.blood
+    p.plan.lag.clear()
+    why
+====
+    why
+>>>>
+
+<<<< scoot/stage.blood
+if s.world.any_due() { s.recall() }
+====
+>>>>
+
+<<<< scoot/obey.blood
+s.recall()
+====
+>>>>
+
+<<<< scoot/timeline.blood
+std.bytes.store_u64_le_slice(mut from, 16, value)
+====
+std.bytes.store_u64_le_slice(mut from, 16, value + 1)
+>>>>
+
+<<<< scoot/fences.blood
+if busy < 0 || !scoot.sys.reach_after
+====
+if true || !scoot.sys.reach_after
+>>>>
+
+<<<< scoot/monitor.blood
+if !m.lit || !m.awake || m.flies is .Some(_)
+====
+if !m.lit || !m.awake
+>>>>
+

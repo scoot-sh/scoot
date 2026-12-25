@@ -38,7 +38,7 @@ This speaks for it and does not prove it.
 
 A copy of the sources that is built with the `BLOOD_DB` of another folder gave the other folder's
 program, without a word (Blood 0.0.22): a planted bug was "not noticed" because it was not in the
-binary. Give each copy a store of its own, as `compositor-plant.sh` and `seat-plant.sh` do, and
+binary. Give each copy a store of its own, as `bench/plants` does, and
 compare the binaries (`cmp`) before you believe that a bug goes unnoticed.
 
 An edit that only swaps two things of the same kind (`g(a, b)` to `g(b, a)`, two match arms) can also

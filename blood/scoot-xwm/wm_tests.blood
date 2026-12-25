@@ -67,6 +67,51 @@ test "what a window says of itself is there when it is granted" {
     assert x.facts.fixed() && x.facts.placed && x.facts.special && x.facts.parent == OTHER && x.facts.sane()
     assert x.facts.model() == .Told && x.facts.deletes && x.facts.startup == "token-7" && x.facts.pid == 1002
     assert x.facts.extents[0] == 1 && x.facts.extents[3] == 4 && x.facts.states & FULLSCREEN != 0
+    // Most windows have no shadow, and none has one that is wider than X is.
+    assert Facts {}.sane()
+    for i in 0..4 { for (n, good) in [(32_767i32, true), (32_768, false), (-1, false)] {
+        let f = Facts {}
+        f.extents[i] = n
+        assert f.sane() == good
+    } }
+}
+
+test "an id that is in use is not given out again" {
+    let t = toy()
+    t.create(APP, SOME)
+    t.map(APP, false)
+    t.run()
+    t.w.grant(APP)
+    t.run()
+    // As if two million had been given out since.
+    t.w.ids = t.w.mask
+    for _ in 0..40 {
+        let id = fresh(mut t.w)
+        assert t.find(id) is .None && !t.colormaps.contains(id) && id & ~t.w.mask == t.w.base
+    }
+}
+
+test "a property whose length is a lie is none" {
+    let b: Vec<u8> = [1u8, 32, 0, 0, 0, 0, 0, 0]
+    for x in [31u32, 0, 2, 0, 0, 0, 7, 8] { b.push_u32_le(x) }
+    assert b.len() == 40 && value(b).words() == 2 && value(b).word(b, 1) == 8 && value(b).word(b, 2) == 0
+    for (at, lie) in [(16u64, 3u8), (19, 0xff), (1, 7), (1, 64)] {
+        let c = b.clone()
+        c[at] = lie
+        assert value(c) == Value {}
+    }
+}
+
+test "a startup word is a text" {
+    let t = toy()
+    for (id, format) in [(APP, 32u32), (APP + 1, 8)] {
+        t.create(id, SOME)
+        t.put(id, at(mut t, "_NET_STARTUP_ID"), at(mut t, "UTF8_STRING"), format, copied(b"aaaa"))
+        t.map(id, false)
+    }
+    t.run()
+    assert t.w.windows.len() == 2 && t.broken == ""
+    assert t.w.windows[0].facts.startup == "" && t.w.windows[1].facts.startup == "aaaa"
 }
 
 test "a title is the newer kind's, of whole letters, and follows its changes" {
@@ -271,6 +316,10 @@ test "settings are written when the scale is not one, and from then on" {
     t.run()
     let b = t.prop(window, settings)
     assert u32_at(b, 4) == 1 && u32_at(b, 8) == 3 && u16_at(b, 14) == 23 && u32_at(b, 16 + 24 + 4) == 2
+    // The same again is no change, which every program would act on.
+    t.w.set_scale(2)
+    t.run()
+    assert u32_at(t.prop(window, settings), 4) == 1
     t.w.set_scale(1)
     t.run()
     assert u32_at(t.prop(window, settings), 8) == 3
