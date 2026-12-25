@@ -20,13 +20,13 @@ test "a plane's layouts are those whose mask names the format" {
 
 test "a damaged blob is read without a fault" {
     let good = blob([10, 11, 12], [(0, 7, 7), (1, 3, 8)])
-    verify.property(seed: 7, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 7, trials: 3000) { mut t =>
         let b = good.clone()
         for _ in 0..1 + t.pick(4) { b[t.pick(b.len())] = t.pick(256).to_u8() }
         b.truncate(t.pick(b.len() + 1))
         // Not more than one for each entry that fits.
         layouts(b, 11).len() <= b.len() / 24
-    }
+    }) == ""
 }
 
 test "own buffers are tried from the best layout down to the driver's choice" {

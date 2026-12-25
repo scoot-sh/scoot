@@ -23,11 +23,11 @@ priv fn scanned(ink: Rgb, fill: Rgb, alpha: u8) -> f64 {
 }
 
 test "the worst wallpaper is found without trying them all" {
-    verify.property(seed: 8, trials: 3000) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 3000) { mut t =>
         let (ink, fill, alpha) = (any_color(mut t), any_color(mut t), t.pick(256).to_u8())
         let w = worst_over(ink, fill, alpha)
         w.ratio == scanned(ink, fill, alpha) && contrast(ink, w.ground) == w.ratio
-    }
+    }) == ""
 }
 
 test "contrast is the standard's" {
@@ -47,9 +47,9 @@ test "a surface too clear to read on is told how much to close" {
 }
 
 test "colors survive the trip through lab, and muting keeps the light" {
-    verify.property(seed: 9, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 2000) { mut t =>
         let c = any_color(mut t)
         let m = c.muted(0.5)
         c.muted(1.0) == c && (m.luminance() - c.luminance()).abs() < 0.12
-    }
+    }) == ""
 }

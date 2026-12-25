@@ -1,0 +1,97 @@
+/// A proof as a line of text, for `assert prove.flaw(verify.check(...) { ... }) == ""`.
+/// `verify.property` and `assert_proved` say the same, but Blood runs every test
+/// that calls them again, whatever was edited, as it cannot see into the service
+/// they report to. Verdicts of tests written this way are kept.
+namespace prove
+
+/// Why a proof is not one, or nothing. Random trials that all passed will do.
+pub fn flaw<A>(p: verify.Proof<A>) -> str { if p is .Sampled { .. } { "" } else { gap(p) } }
+
+/// As `flaw`, but only every state will do.
+pub fn gap<A>(p: verify.Proof<A>) -> str {
+    match p {
+        .Proved { .. } => ""
+        .Sampled { accepted, .. } => "only ${accepted} trials"
+        .Violated { detail, .. } => "broken: ${detail}"
+        .Bounded { states, .. } => "stopped after ${states} states"
+        .Unknown { detail, .. } => "nothing decided: ${detail}"
+    }
+}
+
+/// What `walk` found: "12 states", or the steps to one that is wrong. A test
+/// asks for the exact count, since fewer would mean that it lost some.
+pub fn walked<A: std.Show>(p: verify.Proof<A>) -> str {
+    let why = counted(p)
+    if p is .Violated { witness, .. } && witness is .Trace { steps, .. } { for a in steps { why.push(" ${a}") } }
+    why
+}
+
+/// The same for steps that cannot say what they are.
+pub fn counted<A>(p: verify.Proof<A>) -> str {
+    if p is .Proved { stats } && stats is .Graph { states, .. } { "${states} states" } else { gap(p) }
+}
+
+/// How a state was reached first.
+priv struct Came<A> { from: u64, by: A }
+
+pub struct Walk {
+    /// Whether a state that nothing leads out of is wrong.
+    pub stuck: bool = false,
+    /// Give up at so many states.
+    pub most: u64 = 4_000_000,
+}
+
+/// Every state of `m`, the nearest first, until one is wrong or none is new. It
+/// finds what `verify.Spec.try_explore` finds (a test holds them together), but
+/// keeps each state once instead of twice, copies none, and its verdict is kept.
+pub fn walk<M: verify.Model<S, A>, S: std.Eq + std.Hash, A: std.Clone>(m: M, how: Walk = Walk {}) -> verify.Proof<A> {
+    let seen: Set<S> = Set.new()
+    // The first `roots` states are where it may start, and each other has a step here.
+    let came: Vec<Came<A>> = []
+    let starts: Vec<S> = []
+    verify.Model.init(m, mut starts)
+    for s in move starts { let _ = seen.insert(s) }
+    let roots = seen.len()
+    if roots == 0 { return wrong(verify.FailureId.in_suite("", "model", .InitNone), "there is no state to start from", []) }
+    let (acts, broken): (Vec<A>, Vec<verify.FailureId>) = ([], [])
+    let (at, edges, ends): (u64, u64, u64) = (0, 0, roots)
+    let depth: u32 = 0
+    while at < seen.len() {
+        if at == ends {
+            depth += 1
+            ends = seen.len()
+        }
+        broken.clear()
+        verify.Model.check(m, seen.items_view()[at], mut broken)
+        if broken.len() > 0 { return wrong(broken[0].clone(), "${broken[0].text()} after ${depth} steps", steps(came, roots, at)) }
+        acts.clear()
+        verify.Model.actions(m, seen.items_view()[at], mut acts)
+        let out: u64 = 0
+        for a in acts {
+            let .Some(next) = verify.Model.step(m, seen.items_view()[at], a) else { continue }
+            out += 1
+            if seen.insert(next) { came.push(Came { from: at, by: a.clone() }) }
+        }
+        if how.stuck && out == 0 { return wrong(verify.FailureId.in_suite("", "state", .Deadlock), "nothing can be done after ${depth} steps", steps(came, roots, at)) }
+        edges += out
+        if seen.len() > how.most { return .Bounded { states: seen.len(), edges, depth, reason: .MaxStates } }
+        at += 1
+    }
+    .Proved { stats: .Graph { states: seen.len(), edges, depth, folded: 0, sccs: 0, fair: 0 } }
+}
+
+priv fn wrong<A>(move id: verify.FailureId, move detail: str, move steps: Vec<A>) -> verify.Proof<A> {
+    .Violated { id, detail, witness: .Trace { steps }, secondary: [] }
+}
+
+/// The steps to state `at`, first to last.
+priv fn steps<A: std.Clone>(came: Vec<Came<A>>, roots: u64, at: u64) -> Vec<A> {
+    let all: Vec<A> = []
+    let s = at
+    while s >= roots {
+        all.push(came[s - roots].by.clone())
+        s = came[s - roots].from
+    }
+    all.reverse()
+    all
+}

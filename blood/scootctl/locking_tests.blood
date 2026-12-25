@@ -94,15 +94,7 @@ impl verify.Named<Act> for Session {
 }
 
 test "no order of locking, unlocking and answering misses a lock or makes one up" {
-    let found = verify.spec<Session, World, Act>(Session { changes: 4 }).try_explore(name: "lock --wait")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 223
+    assert prove.walked(prove.walk<Session, World, Act>(Session { changes: 4 })) == "223 states"
 }
 
 priv fn verdict(l: Locking, r: Option<ipc.Response>) -> str {

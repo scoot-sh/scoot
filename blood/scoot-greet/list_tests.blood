@@ -97,7 +97,7 @@ test "the first file with a name is that session, for good or ill" {
 }
 
 test "what is written is what is read, and the oldest go when it gets long" {
-    verify.property(seed: 3, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 3, trials: 400) { mut t =>
         let m = Memory {}
         let long = "n".repeat(200)
         for _ in 0..t.pick(120) {
@@ -114,7 +114,7 @@ test "what is written is what is read, and the oldest go when it gets long" {
         if gone > 0 && text.len() + 460 < MAX_MEMORY { return false }
         for i in 0..back.habits.len() { if back.habits[i] != m.habits[gone + i] { return false } }
         back.last_user == m.last_user && back.last_session == m.last_session
-    }
+    }) == ""
 }
 
 test "a line that cannot be read is left out, and one cut short too" {

@@ -53,7 +53,7 @@ test "a plain picture stays plain at any size, centred in its square" {
 }
 
 test "whatever the size, light is neither made nor lost" {
-    verify.property(seed: 91, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 91, trials: 400) { mut t =>
         let (w, h, side) = (t.uint_span(1, 40).to_u32(), t.uint_span(1, 40).to_u32(), t.uint_span(1, 40).to_u32())
         let i = Icon { width: w, height: h, pixels: [] }
         let (low, high): (u8, u8) = (255, 0)
@@ -73,7 +73,7 @@ test "whatever the size, light is neither made nor lost" {
         }
         // Its longer side fills the square.
         low == 0 || drawn >= side.to_u64()
-    }
+    }) == ""
 }
 
 test "it is mixed over what is there, within the clip and the tile" {

@@ -32,7 +32,7 @@ test "at its size it is itself, and fainter by as much as is asked" {
 }
 
 test "smaller or larger, each pixel is what lies between four of the picture" {
-    verify.property(seed: 9, trials: 60) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 60) { mut t =>
         let (w, h) = (t.pick(40).to_i64() + 1, t.pick(40).to_i64() + 1)
         let s = picture(w, h, |x, y| (x * 7919 + y * 104729 + 13).to_u32().wrapping_mul(2654435761) | 0xff00_0000)
         let scale = 0.9 + t.pick(200).to_f32() / 1000.0
@@ -52,7 +52,7 @@ test "smaller or larger, each pixel is what lies between four of the picture" {
             }
         } }
         true
-    }
+    }) == ""
 }
 
 test "a band is kept where it belongs and cut at the end" {

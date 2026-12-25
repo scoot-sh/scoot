@@ -6,7 +6,7 @@ namespace scoot.record
 const MS: u64 = 1_000_000
 
 test "pictures drawn on time are each written once, and jitter does not move them" {
-    verify.property(seed: 21, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 300) { mut t =>
         let s = Slots {}
         let t0 = t.pick(1_000_000_000_000)
         let owed: u64 = 0
@@ -17,16 +17,16 @@ test "pictures drawn on time are each written once, and jitter does not move the
             owed += s.arrive(if t.pick(2) == 0 { stamp } else { stamp - 2 * off })
         }
         owed == n - 1 && s.finish() == 1 && s.hitches == 0
-    }
+    }) == ""
 }
 
 test "slots begin at sixtieths, also after years" {
     assert begins(0) == 0 && begins(1) == 16_666_666 && begins(2) == 33_333_333 && begins(3) == 50 * MS
-    verify.property(seed: 22, trials: 20000) { mut t =>
+    assert prove.flaw(verify.check(seed: 22, trials: 20000) { mut t =>
         let since = t.pick(10_000_000_000_000_000_000)
         let n = slot_of(since)
         begins(n) <= since && since < begins(n + 1)
-    }
+    }) == ""
     assert slot_of(16_666_665) == 0 && slot_of(16_666_666) == 1
 }
 
@@ -46,7 +46,7 @@ test "a still screen is written as time passes, one slot late" {
 }
 
 test "whatever comes when, as many are written as sixtieths pass" {
-    verify.property(seed: 23, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 23, trials: 2000) { mut t =>
         let s = Slots {}
         let now: u64 = 50 * MS
         let first = now
@@ -60,7 +60,7 @@ test "whatever comes when, as many are written as sixtieths pass" {
         // The recording is as long as it took, but for the slot still open.
         let passed = slot_of(now - first + begins(1) / 2)
         owed + 1 == passed || owed == passed
-    }
+    }) == ""
 }
 
 priv fn at(n: u64) -> u64 { 500 * MS + begins(n) }
@@ -78,7 +78,7 @@ test "two pictures in one slot are one, and a late one in motion is a hitch" {
 }
 
 test "a picture is turned to PPM, whatever its size and in whatever pieces" {
-    verify.property(seed: 24, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 24, trials: 400) { mut t =>
         let (w, h) = (1 + t.pick(23), 1 + t.pick(5))
         let raw: Vec<u8> = []
         for _ in 0..w * h * 4 { raw.push(t.pick(256).to_u8()) }
@@ -89,7 +89,7 @@ test "a picture is turned to PPM, whatever its size and in whatever pieces" {
         let want = std.bytes.of_str("P6\n${w} ${h}\n255\n").clone()
         for i in 0..w * h { for k in 0..3u64 { want.push(raw[i * 4 + 2 - k]) } }
         p.bytes.view_of().eq(want)
-    }
+    }) == ""
 }
 
 @budget(max_heap_allocs: 0)
@@ -109,7 +109,7 @@ test "a picture more allocates nothing" {
 }
 
 test "what is counted reached the reader whole, however it takes it" {
-    verify.property(seed: 25, trials: 1000) { mut t =>
+    assert prove.flaw(verify.check(seed: 25, trials: 1000) { mut t =>
         let r = Reel { picture: Ppm.new(3, 2) }
         let size = r.picture.bytes.len()
         let (whole, out, fresh): (u64, u64, u64) = (0, 0, 0)
@@ -126,7 +126,7 @@ test "what is counted reached the reader whole, however it takes it" {
             }
         }
         out == whole * size && r.fresh == fresh && r.fresh + r.repeated == whole && !r.over
-    }
+    }) == ""
 }
 
 test "a stop lets a picture end within its time and no longer" {

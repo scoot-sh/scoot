@@ -48,10 +48,8 @@ impl verify.Model<Pad, Move> for Fingers {
 impl verify.Named<Move> for Fingers { fn action_name(_m: Fingers, a: Move) -> str { "${a}" } }
 
 test "a scroll of the fingers is all scoot's or all the client's" {
-    let found = verify.spec<Fingers, Pad, Move>(Fingers {}).try_explore(name: "claims", max_states: .Some(10_000))
-    found.verdict.assert_proved()
     // Nobody's, ours or theirs, on each axis.
-    assert found.space.states_len() == 9
+    assert prove.walked(prove.walk<Fingers, Pad, Move>(Fingers {})) == "9 states"
 }
 
 test "what was never lifted lapses, but not while it goes on" {

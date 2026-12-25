@@ -83,13 +83,13 @@ test "a slideshow goes round all its files, in order or drawn once each" {
         assert w.output == .Some("A") && s.due == (i + 1) * 70_000_000_000 + 60_000_000_000
     }
     assert seen == "bcdab"
-    verify.property(seed: 81, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 81, trials: 300) { mut t =>
         let draws: Vec<u64> = []
         for _ in 0..4 { draws.push(t.pick(1 << 40)) }
         let mixed = shuffled(files, draws)
         mixed.sort()
         mixed == files
-    }
+    }) == ""
     let orders: Vec<str> = []
     for a in 0..4u64 { for b in 0..3u64 { for c in 0..2u64 {
         let o = ""

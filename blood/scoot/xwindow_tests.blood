@@ -273,7 +273,7 @@ test "a surface that goes and comes again shows its window again" {
 }
 
 test "in any order windows come, draw, hide and go, and everyone knows the same" {
-    verify.property(seed: 11, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 400) { mut t =>
         let b = two_servers([120i64, 180, 240][t.pick(3)])
         let good = true
         for step in 0..60 {
@@ -315,7 +315,7 @@ test "in any order windows come, draw, hide and go, and everyone knows the same"
             if !why.is_empty() || b.w.windows.len() + b.w.stack.len() + b.w.x.loose.len() > 0 || b.w.pools > 0 || b.w.seat.keyboard.is_some() { t.show("in the end", why); good = false }
         }
         good
-    }
+    }) == ""
 }
 
 /// An X program moves its own menu.

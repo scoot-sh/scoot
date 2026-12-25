@@ -1,7 +1,7 @@
 namespace scootlaunch.layout
 
 test "at every size, font and scale the parts lie one below the other and icons in their rows" {
-    verify.property(seed: 23, trials: 40_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 23, trials: 40_000) { mut t =>
         let kind = if t.pick(2) == 0 { Kind.Rich } else { Kind.Bare }
         let font = (t.pick(256) + 1).to_f32()
         let (radius, rows, scale) = (t.pick(65).to_i64(), t.pick(40).to_i64() + 1, 30 + t.pick(450).to_i64())
@@ -16,7 +16,7 @@ test "at every size, font and scale the parts lie one below the other and icons 
         let icon = l.icon(bar)
         if kind == .Rich && l.row_h > 4 && (icon.y < bar.y || icon.bottom() > bar.bottom() || icon.x < bar.x) { return false }
         true
-    }
+    }) == ""
 }
 
 test "the panel that was asked for is filled at whole scales, and its rows are found again" {

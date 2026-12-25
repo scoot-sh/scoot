@@ -32,7 +32,7 @@ test "a color is laid over another to the nearest whole step" {
 }
 
 test "shapes stay on the layer and inside their own rectangle" {
-    verify.property(seed: 5, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
         let l = paper(40, 30, 9)
         let before = l.pixels.clone()
         let r = scootui.draw.geom.Rect { x: t.pick(60).to_i64() - 15, y: t.pick(50).to_i64() - 15, w: t.uint_span(1, 40).to_i64(), h: t.uint_span(1, 30).to_i64() }
@@ -50,7 +50,7 @@ test "shapes stay on the layer and inside their own rectangle" {
             }
         }
         good
-    }
+    }) == ""
 }
 
 test "a round shape is the same from every side, and a full one is solid in the middle" {

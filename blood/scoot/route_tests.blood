@@ -72,15 +72,7 @@ impl verify.Named<Act> for Screens {
 }
 
 test "whatever a screen refuses, there is another way, down to memory" {
-    let found = verify.spec<Screens, Seen, Act>(Screens {}).try_explore(name: "route")
-    if found.verdict is .Violated { witness, .. } && witness is .Trace { steps, .. } {
-        let path: str = ""
-        for a in steps { path = "${path} ${a}" }
-        std.r#test.fail_msg(path)
-    }
-    found.verdict.assert_proved()
-    // Fewer would mean that the test lost some of its orders.
-    assert found.space.states_len() == 27254
+    assert prove.walked(prove.walk<Screens, Seen, Act>(Screens {})) == "27254 states"
 }
 
 test "the way down" {

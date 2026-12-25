@@ -2,7 +2,7 @@
 namespace scootlaunch.looks
 
 test "a sample covers a card, whatever the sizes of both" {
-    verify.property(seed: 12, trials: 200) { mut t =>
+    assert prove.flaw(verify.check(seed: 12, trials: 200) { mut t =>
         let (w, h) = (1 + t.pick(40).to_i64(), 1 + t.pick(30).to_i64())
         let rgb: Vec<u8> = []
         let kind = t.pick(3)
@@ -25,5 +25,5 @@ test "a sample covers a card, whatever the sizes of both" {
             assert on.pixels[i + 3] == 255
         } }
         true
-    }
+    }) == ""
 }

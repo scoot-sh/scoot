@@ -49,7 +49,7 @@ priv fn bent(mut t: std.Tape, text: str) -> Vec<u8> {
 }
 
 test "any damaged look is refused with a reason, or reads, resolves and renders" {
-    verify.property(seed: 5, trials: 1500) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 1500) { mut t =>
         match read(bent(mut t, PLAIN)) {
             .Err(bad) => bad.len() > 0 && !bad.any({ b => b.why == "" })
             .Ok(s) => {
@@ -67,11 +67,11 @@ test "any damaged look is refused with a reason, or reads, resolves and renders"
                 }
             }
         }
-    }
+    }) == ""
 }
 
 test "text and numbers come back from what is written as they went in" {
-    verify.property(seed: 6, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 6, trials: 4000) { mut t =>
         let text = ""
         for _ in 0..t.pick(12) { text.push_scalar([0x22u32, 0x5c, 0x0a, 0x09, 0x1f, 0x7f, 0x41, 0xe9, 0x1f600, 0x20, 0x00][t.pick(11)]) }
         let number = t.pick(1_000_000).to_f64() / (if t.pick(2) == 0 { 10.0 } else { 1e9 })
@@ -85,5 +85,5 @@ test "text and numbers come back from what is written as they went in" {
             let .Table { entries: rows } = entries[0].value else { return false }
             rows.any({ r => r.key == text && r.value is .Str { v } && v == text }) && rows.any({ r => r.key == "number" && r.value is .Float { v } && v == number })
         } catch { toml.Error { .. } => false }
-    }
+    }) == ""
 }

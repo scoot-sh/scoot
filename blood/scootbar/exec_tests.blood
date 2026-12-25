@@ -1,7 +1,7 @@
 namespace scootbar.exec
 
 test "lines come out the same however they are cut into chunks" {
-    verify.property(seed: 21, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 21, trials: 2000) { mut t =>
         // Mostly short lines; now and then one near the bound.
         let all: Vec<u8> = []
         let want: Vec<u8> = []
@@ -32,7 +32,7 @@ test "lines come out the same however they are cut into chunks" {
         }
         let more = l.last(mut line)
         got.view_of().eq(want) && l.dropped == dropped && more == (tail > 0) && line.len() == tail
-    }
+    }) == ""
 }
 
 test "each early end doubles the wait to a minute, and a long run resets it" {

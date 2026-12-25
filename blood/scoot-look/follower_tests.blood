@@ -42,7 +42,7 @@ test "an app takes a look whole, keeps the user's own, and stands when there is 
 }
 
 test "looks that come one on the other never jump, and the last one stays" {
-    verify.property(seed: 9, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 9, trials: 300) { mut t =>
         let f = started("/s")
         let last = PLAIN_WEAR.clone()
         for _ in 0..12u64 {
@@ -61,7 +61,7 @@ test "looks that come one on the other never jump, and the last one stays" {
         }
         let _ = f.step(1.0)
         !f.moving() && wears(f.colors()) == last
-    }
+    }) == ""
 }
 
 priv fn byte_text(n: u64) -> str {

@@ -61,7 +61,7 @@ test "tags become styles and the text keeps only what is read" {
 }
 
 test "any text at all is read, never grows and keeps its characters whole" {
-    verify.property(seed: 11, trials: 4000) { mut t =>
+    assert prove.flaw(verify.check(seed: 11, trials: 4000) { mut t =>
         let body: Vec<u8> = []
         for _ in 0..t.pick(40) {
             let bits = ["<", ">", "b", "/", "&", ";", "#", "x", "9", "img alt=", "'", "\"", " ", "<b>", "</b>", "<i>", "é", "&lt;", "&#x", "€", "<img alt='", "\n", "=", "u"]
@@ -75,7 +75,7 @@ test "any text at all is read, never grows and keeps its characters whole" {
             last = runs[i].from
         }
         held && (runs.len() == 0 || runs[0].style != (Style {}))
-    }
+    }) == ""
 }
 
 test "styles past the most a body has are not seen" {

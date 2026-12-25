@@ -80,7 +80,7 @@ test "a time of day comes once a day, however the clock jumps" {
         // 1 November 2026: 1:30 twice, the first in summer time.
         assert z.reach(20_758, 90) == 1_793_511_000
         // Every reach is the first moment of its day that shows the time or later.
-        verify.property(seed: 5, trials: 3000) { mut t =>
+        assert prove.flaw(verify.check(seed: 5, trials: 3000) { mut t =>
             let day = t.pick(40_000).to_i64() - 3000
             let minute = t.pick(1440).to_u32()
             let shown = day * 86_400 + minute.to_i64() * 60
@@ -88,6 +88,6 @@ test "a time of day comes once a day, however the clock jumps" {
             let there = at + z.at(at).offset_secs.to_i64()
             let before = at - 1 + z.at(at - 1).offset_secs.to_i64()
             there >= shown && there < shown + 7200 && before < shown
-        }
+        }) == ""
     }
 }

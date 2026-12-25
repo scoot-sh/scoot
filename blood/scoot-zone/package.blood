@@ -3,5 +3,5 @@
 Package {
     name: "zone"
     deps: [Dep { name: "time", source: .Blood, caps: [.Fs] }]
-    test_deps: [Dep { name: "verify", source: .Blood }]
+    test_deps: [Dep { name: "verify", source: .Blood }, Dep { name: "scoot_prove", source: .Path { path: "../scoot-prove" } }]
 }

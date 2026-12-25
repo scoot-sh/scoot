@@ -119,7 +119,7 @@ test "the badge has room for two digits, and fits its number" {
 priv fn quiet(mut b: scootbar.bell.Bell, said: scootbar.bell.Said, now: u64) -> bool { b.hear(said, true, now) }
 
 test "whatever is said in whatever order, a flash is news, ends, and never outlasts what it is for" {
-    verify.property(seed: 7, trials: 2000) { mut t =>
+    assert prove.flaw(verify.check(seed: 7, trials: 2000) { mut t =>
         let b = scootbar.bell.Bell.new()
         let now: u64 = 5
         let held = true
@@ -144,5 +144,5 @@ test "whatever is said in whatever order, a flash is news, ends, and never outla
             else { held = held && b.flash == was }
         }
         held
-    }
+    }) == ""
 }

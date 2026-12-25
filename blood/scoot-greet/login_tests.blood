@@ -220,7 +220,7 @@ test "a frame is what greetd says, or nothing" {
 
 test "damaged frames do no harm" {
     let good = r##"{"type":"auth_message","auth_message_type":"secret","auth_message":"Pass\u00e9 \"x\"","n":[1,-2.5e3,true,{}]}"##
-    verify.property(seed: 4, trials: 20_000) { mut t =>
+    assert prove.flaw(verify.check(seed: 4, trials: 20_000) { mut t =>
         let d: Vec<u8> = []
         d.push_str(good)
         for _ in 0..1 + t.pick(4) {
@@ -230,7 +230,7 @@ test "damaged frames do no harm" {
         }
         let _ = try read(d)
         true
-    }
+    }) == ""
 }
 
 test "space of any script goes from both ends, and none from between" {

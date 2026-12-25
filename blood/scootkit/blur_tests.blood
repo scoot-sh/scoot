@@ -18,7 +18,7 @@ priv fn plainly(px: [u8], step: i64, w: i64, h: i64, radius: i64) -> Vec<u8> {
 }
 
 test "any picture is blurred as the plain way does it, however small it is" {
-    verify.property(seed: 5, trials: 400) { mut t =>
+    assert prove.flaw(verify.check(seed: 5, trials: 400) { mut t =>
         let (step, w, h) = (1 + t.pick(4), 1 + t.pick(23), 1 + t.pick(14))
         let radius = t.pick(if t.pick(5) == 0 { 129 } else { 9 })
         let px: Vec<u8> = []
@@ -28,7 +28,7 @@ test "any picture is blurred as the plain way does it, however small it is" {
         boxes(mut px, step, w, h, radius)
         if px != want { std.r#test.fail_msg("${w} by ${h}, ${step} bytes, radius ${radius}") }
         true
-    }
+    }) == ""
 }
 
 test "a mean is what dividing gives, for every sum there can be" {
@@ -43,7 +43,7 @@ test "a mean is what dividing gives, for every sum there can be" {
 }
 
 test "a part blurred with three radii around it is as in the whole" {
-    verify.property(seed: 8, trials: 300) { mut t =>
+    assert prove.flaw(verify.check(seed: 8, trials: 300) { mut t =>
         let (w, h, radius) = (1 + t.pick(60), 1 + t.pick(50), 1 + t.pick(7))
         let px: Vec<u8> = []
         for _ in 0..4 * w * h { px.push(t.pick(256).to_u8()) }
@@ -60,5 +60,5 @@ test "a part blurred with three radii around it is as in the whole" {
             assert px[a..a + (x1 - x0) * 4].eq(part[b..b + (x1 - x0) * 4])
         }
         true
-    }
+    }) == ""
 }

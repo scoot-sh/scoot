@@ -54,7 +54,7 @@ pub fn World.window_info(w: World, id: WindowId) -> Option<view WindowInfo> {
 /// Every window, by id.
 pub fn World.windows(w: World) -> Vec<WindowId> {
     let all = w.windows.keys()
-    all.sort_unstable()
+    all.sort_unstable_by({ a, b => a.cmp(b) })
     all
 }
 
