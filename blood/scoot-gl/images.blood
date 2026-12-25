@@ -81,10 +81,9 @@ fn Glass.find_node(mut g: Glass, extensions: str) needs { Loader, Driver } {
     let _ = Driver.ask(g.calls.egl_error)
 }
 
-/// A texture that is the picture itself. The driver keeps the memory as long
-/// as it needs it; the descriptors stay the caller's.
-pub fn Glass.import(mut g: Glass, p: Picture) -> Option<Texture> needs { Driver } {
-    if g.imports.create == 0 || p.w > g.most || p.h > g.most || p.planes.len() > 4 { return .None }
+/// What EGL is told of it: names and numbers by turns, and the end. `named`:
+/// layouts are told by name.
+fn Picture.words(p: Picture, named: bool) -> Vec<u8> {
     let say: Vec<u8> = []
     for n in [0x3057u32, p.w.to_u32(), 0x3056, p.h.to_u32(), 0x3271, p.code] { say.push_u32_le(n) }
     for i in 0..p.planes.len() {
@@ -93,10 +92,17 @@ pub fn Glass.import(mut g: Glass, p: Picture) -> Option<Texture> needs { Driver 
         // its layout; the fourth plane's came later.
         let (at, layout) = if k < 3 { (0x3272 + k * 3, 0x3443 + k * 2) } else { (0x3440u32, 0x3449u32) }
         for n in [at, p.planes[i].0.to_u32(), at + 1, p.planes[i].1, at + 2, p.planes[i].2] { say.push_u32_le(n) }
-        if p.modifier != IMPLIED && g.imports.named { for n in [layout, (p.modifier & 0xffff_ffff).to_u32(), layout + 1, (p.modifier >> 32).to_u32()] { say.push_u32_le(n) } }
+        if p.modifier != IMPLIED && named { for n in [layout, (p.modifier & 0xffff_ffff).to_u32(), layout + 1, (p.modifier >> 32).to_u32()] { say.push_u32_le(n) } }
     }
     say.push_u32_le(0x3038)
-    let image = Driver.create_image(g.imports.create, g.display, 0, 0x3270, 0, say)
+    say
+}
+
+/// A texture that is the picture itself. The driver keeps the memory as long
+/// as it needs it; the descriptors stay the caller's.
+pub fn Glass.import(mut g: Glass, p: Picture) -> Option<Texture> needs { Driver } {
+    if g.imports.create == 0 || p.w > g.most || p.h > g.most || p.planes.len() > 4 { return .None }
+    let image = Driver.create_image(g.imports.create, g.display, 0, 0x3270, 0, p.words(g.imports.named))
     if image == 0 { let _ = Driver.ask(g.calls.egl_error); return .None }
     let outside = !g.layouts.any({ l => l.code == p.code && l.modifier == p.modifier && !l.outside })
     let name: [u8; 4] = [0; 4]
@@ -123,6 +129,7 @@ pub fn Glass.import(mut g: Glass, p: Picture) -> Option<Texture> needs { Driver 
 pub fn Glass.renew(mut g: Glass, t: Texture) needs { Driver } {
     Driver.set2(g.calls.bind_texture, t.target(), t.name)
     Driver.image_target(g.imports.target, t.target(), t.image)
+    g.renewed += 1
 }
 
 fn Texture.target(t: Texture) -> u32 { if t.outside { OUTSIDE } else { TEXTURE } }

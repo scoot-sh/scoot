@@ -42,6 +42,25 @@ That shell has Blood and the fonts the tests draw with. Without Nix: `blood` 0.0
   and each list says what that needs.
 - For your desk: `bench/plants LIST`, and `bench/plants --check` after each edit, which takes a second.
 
+## Tests that need OpenGL
+
+They pass unplayed unless `SCOOT_TEST_GPU` is set, and in `scripts/blood-test` and a pull request's CI it is not.
+Two commands set it, and both hide the machine's screen:
+
+| Command | Draws with | Where |
+|---|---|---|
+| `bench/soft-gl.sh COMMAND` | the processor. `MESA` is Mesa's folder, for example from `nix build --print-out-paths nixpkgs#mesa` | any Linux, and each night |
+| `bench/no-card.sh COMMAND` | the GPU, `/dev/dri/renderD128` | only a machine with a GPU, by hand |
+
+So a night judges all planted bugs of `bench/planted/gl.txt`, and plays the scene `gpu` of `bench/seat.py`:
+
+    MESA=... blood/bench/soft-gl.sh python3 blood/bench/plants gl --scenes --memory ""
+
+**Only a machine with a GPU can say** whether a real driver draws the same, and whether it takes the memory of a client's
+GPU in its own layouts. Run the tests of `scoot` and `scoot-gl` there with `no-card.sh` after a change to either.
+What is told to the driver about such memory needs neither: `scoot-gl/images_tests.blood`. The bugs of
+`bench/planted/screens2.txt` that name a scene want a card, real or `vkms`, and no night tries them.
+
 ## Which verdicts are kept
 
 Blood keeps the verdict of a test that is pure: the same code gives the same

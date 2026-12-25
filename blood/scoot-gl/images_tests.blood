@@ -1,0 +1,26 @@
+namespace scoot_gl
+
+priv fn said_of(p: Picture, named: bool) -> Vec<u32> {
+    let b = p.words(named)
+    [std.bytes.load_u32_le(b, i * 4) for i in 0..b.len() / 4]
+}
+
+test "each plane of a picture is told by its own names, and its layout only by a driver's that has names" {
+    let head: Vec<u32> = [0x3057, 640, 0x3056, 480, 0x3271, 0x3231_564e]
+    // The names of EGL_EXT_image_dma_buf_import, and _modifiers for the layouts and the fourth plane.
+    let plain: [[u32; 6]; 4] = [[0x3272, 7, 0x3273, 0, 0x3274, 640], [0x3275, 8, 0x3276, 100, 0x3277, 320], [0x3278, 9, 0x3279, 200, 0x327a, 321], [0x3440, 10, 0x3441, 300, 0x3442, 322]]
+    let layouts: [[u32; 4]; 4] = [[0x3443, 5, 0x3444, 0x0100_0000], [0x3445, 5, 0x3446, 0x0100_0000], [0x3447, 5, 0x3448, 0x0100_0000], [0x3449, 5, 0x344a, 0x0100_0000]]
+    let p = Picture { code: 0x3231_564e, modifier: 0x0100_0000_0000_0005, w: 640, h: 480, planes: [(7, 0, 640), (8, 100, 320), (9, 200, 321), (10, 300, 322)] }
+    let (bare, full) = (head.clone(), head.clone())
+    for k in 0..4 {
+        for n in plain[k] { bare.push(n); full.push(n) }
+        for n in layouts[k] { full.push(n) }
+    }
+    bare.push(0x3038)
+    full.push(0x3038)
+    assert said_of(p, true) == full
+    assert said_of(p, false) == bare
+    // The driver's own choice has no name to tell.
+    p.modifier = IMPLIED
+    assert said_of(p, true) == bare
+}
