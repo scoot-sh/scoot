@@ -750,3 +750,16 @@ let at = k * skip + i
 ====
 let at = k * row + i
 >>>>
+
+<<<< scootnotify/origin.blood  # parent-short-read
+let line: [u8; 256] = [0; 256]
+====
+let line: [u8; 24] = [0; 24]
+>>>>
+
+<<<< scootnotify/origin.blood  # parent-left-open
+        std.os.close_quiet(std.os.from_raw(file))
+
+====
+
+>>>>

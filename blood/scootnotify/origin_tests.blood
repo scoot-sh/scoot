@@ -52,3 +52,21 @@ test "another answer has no windows" {
     for line in ["", "[]", "{\"type\":\"ok\"}", "{\"windows\":[]}"] { assert read_windows(line) is .None }
     assert (read_windows("{\"type\":\"windows\"}") ?? [Window { id: 1, app: "" }]).len() == 0
 }
+
+test "the parent of a real process is found, whatever the process is called" {
+    provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys, Kin.Proc } {
+        let me = scootkit.sys.Sys.getpid().to_u32()
+        assert Kin.parent(me) == Option<u32>.Some(scootkit.sys.Sys.getppid().to_u32())
+        // No process has so high a number.
+        assert Kin.parent(0xffff_fff0) is .None
+        // It names itself after what follows a name, as long as names can be.
+        let c = scootkit.proc.start(["sh", "-c", r"printf ') S 1 1) S 111)' > /proc/$$/comm && cat /proc/$$/comm && sleep 100; :"], [], true)?
+        let fds = std.os.poll_batch(c.out, 1)
+        assert std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(1), 60_000)? == 1
+        let said: [u8; 32] = [0; 32]
+        let n = std.os.Libc.read(c.out, mut said)?.to_u64()
+        let above = Kin.parent(c.pid.to_u32())
+        c.kill()
+        assert said[..n] == b") S 1 1) S 111)\n" && above == Option<u32>.Some(me)
+    }
+}
