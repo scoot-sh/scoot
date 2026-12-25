@@ -23,6 +23,9 @@ pub struct Bake {
     glow: Option<scootui.draw.place.Glow>
     strength: f32
     falloff: Vec<f32>
+    /// The look's own color with the glow over it at each step of the falloff: its
+    /// red, green and blue in sixteenths, sixteen bits for each.
+    glowing: Vec<u64>
 }
 
 /// The inks the words over it take.
@@ -51,7 +54,7 @@ priv fn weight(x: i64, width: i64, side: scootui.draw.look.Side, s: Scrim) -> u3
 }
 
 /// How strong the glow is at `distance` of its radius.
-priv fn falloff(distance: f32) -> f32 {
+fn falloff(distance: f32) -> f32 {
     let t = distance * 1000.0
     if t <= 0.0 { 1.0 } else if t <= 350.0 { ramp(t, 0.0, 350.0, 1.0, 0.7) } else if t <= 700.0 { ramp(t, 350.0, 700.0, 0.7, 0.22) } else if t < 1000.0 { ramp(t, 700.0, 1000.0, 0.22, 0.0) } else { 0.0 }
 }
@@ -114,7 +117,9 @@ pub fn Bake.new(place: scootui.draw.place.Place, look: scootui.draw.look.Look, p
         glow: if look.high_contrast { .None } else { place.glow() },
         strength: (if dark { 51.0 } else { 28.0 }) / 255.0,
         falloff: table,
+        glowing: [],
     }
+    if b.glow is .Some(_) && picture is .None { b.glowing = b.lights() }
     b.weigh(place.side, s)
     let clock: Vec<Sample> = []
     sample(place.clock, false, look, picture, width, height, mut clock)
@@ -172,7 +177,7 @@ priv fn Bake.over(b: Bake, under: u32, x: i64, y: i64) -> u32 {
 priv const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
 /// The glow over `c`, dithered so that its slow fall shows no steps.
-priv fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) -> u32 {
+fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) -> u32 {
     let (dx, dy, r) = (x.to_f32() - g.x.to_f32(), y.to_f32() - g.y.to_f32(), g.radius.to_f32())
     let t = (dx * dx + dy * dy) / (r * r)
     if t >= 1.0 { return c }
@@ -184,7 +189,7 @@ priv fn Bake.lit(b: Bake, g: scootui.draw.place.Glow, c: u32, x: i64, y: i64) ->
 
 priv fn dither(x: i64, y: i64) -> f32 { BAYER[((y & 3) * 4 + (x & 3)).to_u64()].to_f32() / 16.0 - 0.5 }
 
-priv fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
+fn lift(under: u32, ink: u8, a: f32, dither: f32) -> u32 {
     std.f32.clamp((under.to_f32() * (1.0 - a) + ink.to_f32() * a + dither).round(), 0.0, 255.0).to_u32()
 }
 
@@ -199,28 +204,85 @@ pub fn Bake.fill(b: Bake, picture: Option<scootui.draw.picture.Picture>, rect: s
             rows.turn_to(p, y)
             rows.lay(b.paper, b.weights.view_of()[rect.x.to_u64()..], mut out, (y - rect.y).to_u64() * bar)
         }
-    } else {
-        // A row's bytes are whole words, so only the last few may not fill four.
-        let (four, end) = (std.simd.u32x4.splat(0xff000000 | b.paper), out.len())
-        let at: u64 = 0
-        while at + 16 <= end {
-            four.store(mut out, at)
-            at += 16
-        }
-        while at < end {
-            out.put_u32_le(at, 0xff000000 | b.paper)
-            at += 4
-        }
+        if b.glow is .Some(g) { for y in rect.y..rect.bottom() { b.light(g, rect, y, mut out, (y - rect.y).to_u64() * bar) } }
+    } else { b.plain(rect, mut out, 0, bar) }
+}
+
+/// The same without a picture, into rows of `stride` bytes, the first at `from`.
+/// This is quick enough to do again instead of keeping it.
+@budget(max_heap_allocs: 0)
+pub fn Bake.plain(b: Bake, rect: scootui.draw.geom.Rect, mut out: Vec<u8>, from: u64, stride: u64) {
+    let (paper, bar) = (0xff000000 | b.paper, (rect.w * 4).to_u64())
+    let four = std.simd.u32x4.splat(paper)
+    for y in rect.y..rect.bottom() {
+        let row = from + (y - rect.y).to_u64() * stride
+        let (at, end) = (row, row + bar)
+        while at + 16 <= end { four.store(mut out, at); at += 16 }
+        while at < end { out.put_u32_le(at, paper); at += 4 }
+        if b.glow is .Some(g) { b.light_plain(g, rect, y, mut out, row) }
     }
-    if b.glow is .Some(g) { for y in rect.y..rect.bottom() { b.light(g, rect, y, mut out, (y - rect.y).to_u64() * bar) } }
+}
+
+/// `lit` adds the dither, some sixteenths less a half, and rounds. That is adding
+/// the sixteenths and rounding down, for which the sixteenths of the color do.
+priv fn Bake.lights(b: Bake) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(STEPS + 1)
+    let paper = color(b.paper)
+    for f in b.falloff {
+        let a = b.strength * f
+        out.push(in_sixteenths(paper.r, b.accent.r, a) << 32 | in_sixteenths(paper.g, b.accent.g, a) << 16 | in_sixteenths(paper.b, b.accent.b, a))
+    }
+    out
+}
+
+fn in_sixteenths(under: u8, ink: u8, a: f32) -> u64 {
+    let c = ((under.to_f32() * (1.0 - a) + ink.to_f32() * a) * 16.0).to_u64()
+    // Where the sum of `lift` falls just short of a half, an f32 may round it up.
+    let dots = 15 - (c & 15)
+    if lift(under.to_u32(), ink, a, dots.to_f32() / 16.0 - 0.5).to_u64() > c >> 4 { c + 1 } else { c }
+}
+
+/// Lights row `y` of `rect` as `light` does, where nothing but the look's own color is.
+@budget(max_heap_allocs: 0)
+priv fn Bake.light_plain(b: Bake, g: scootui.draw.place.Glow, rect: scootui.draw.geom.Rect, y: i64, mut out: Vec<u8>, from: u64) {
+    let (x, end) = reached(g, rect, y)
+    if x >= end { return }
+    let (dy, r) = ((y - g.y).to_f32(), g.radius.to_f32())
+    let (down, whole) = (std.simd.f32x4.splat(dy * dy), std.simd.f32x4.splat(r * r))
+    let (steps, most) = (std.simd.f32x4.splat(STEPS.to_f32()), std.simd.u32x4.splat(STEPS.to_u32()))
+    let ramp = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let row = ((y & 3) * 4).to_u64()
+    let dots = [sixteenths(row, x), sixteenths(row, x + 1), sixteenths(row, x + 2), sixteenths(row, x + 3)]
+    while x < end {
+        let dx = std.simd.f32x4.splat((x - g.x).to_f32()).add(ramp)
+        let at = dx.mul(dx).add(down).div(whole).mul(steps).to_u32().min(most).to_array()
+        let i = from + ((x - rect.x) * 4).to_u64()
+        if x + 4 <= end {
+            std.simd.u32x4.from_array([packed(b.glowing[at[0]] + dots[0]), packed(b.glowing[at[1]] + dots[1]), packed(b.glowing[at[2]] + dots[2]), packed(b.glowing[at[3]] + dots[3])]).store(mut out, i)
+        } else {
+            for k in 0..(end - x).to_u64() { out.put_u32_le(i + k * 4, packed(b.glowing[at[k]] + dots[k])) }
+        }
+        x += 4
+    }
+}
+
+/// The dither at column `x` of a row, for each of the three colors.
+priv fn sixteenths(row: u64, x: i64) -> u64 { BAYER[row + (x & 3).to_u64()].to_u64() * 0x1_0001_0001 }
+
+priv fn packed(c: u64) -> u32 { 0xff000000 | (c >> 20 & 0xff0000).to_u32() | (c >> 12 & 0xff00).to_u32() | (c >> 4 & 0xff).to_u32() }
+
+/// The columns of row `y` that the glow reaches, up to the second.
+priv fn reached(g: scootui.draw.place.Glow, rect: scootui.draw.geom.Rect, y: i64) -> (i64, i64) {
+    let (r, dy) = (g.radius.to_f64(), (y - g.y).to_f64())
+    if r * r <= dy * dy { return (0, 0) }
+    let half = (r * r - dy * dy).sqrt().ceil().to_i64() + 1
+    (std.num.max(g.x - half, rect.x), std.num.min(g.x + half, rect.right()))
 }
 
 /// Lights row `y` of `rect`, whose pixels start at `from`, as `lit` does each.
-priv fn Bake.light(b: Bake, g: scootui.draw.place.Glow, rect: scootui.draw.geom.Rect, y: i64, mut out: Vec<u8>, from: u64) {
-    let (r, dy) = (g.radius.to_f64(), (y - g.y).to_f64())
-    if r * r <= dy * dy { return }
-    let half = (r * r - dy * dy).sqrt().ceil().to_i64() + 1
-    let (x, end) = (std.num.max(g.x - half, rect.x), std.num.min(g.x + half, rect.right()))
+fn Bake.light(b: Bake, g: scootui.draw.place.Glow, rect: scootui.draw.geom.Rect, y: i64, mut out: Vec<u8>, from: u64) {
+    let (x, end) = reached(g, rect, y)
+    let dy = y - g.y
     let (down, whole) = (std.simd.f32x4.splat(dy.to_f32() * dy.to_f32()), std.simd.f32x4.splat(g.radius.to_f32() * g.radius.to_f32()))
     let steps = std.simd.f32x4.splat(STEPS.to_f32())
     let inks = (std.simd.f32x4.splat(b.accent.r.to_f32()), std.simd.f32x4.splat(b.accent.g.to_f32()), std.simd.f32x4.splat(b.accent.b.to_f32()))

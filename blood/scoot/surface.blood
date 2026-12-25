@@ -303,6 +303,7 @@ priv fn drop_callbacks(mut w: World, c: u32, ids: Vec<u32>) { for id in ids { w.
 priv fn drop_surface(mut w: World, c: u32, s: u32) {
     w.leave_line(c, s)
     w.drop_points(c, s)
+    w.drop_asks(c, s)
     leave_parent(mut w, c, s)
     w.drop_x_surface(c, s)
     let gone = std.mem.replace(mut w.clients[c].surfaces[s], Surface {})

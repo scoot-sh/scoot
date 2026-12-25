@@ -43,7 +43,7 @@ pub fn Cover.lay(mut c: Cover, mut sh: scootui.shell.Shell, move screen: scootui
 /// Brings the parts that change up to date, as far as each may be drawn on now.
 /// Says in how many milliseconds something on them moves next. `card` is none
 /// where another output has it.
-pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) -> Option<u64> needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui.draw.screen.Kit, clock: scootui.draw.clock.Clock, card: Option<view scootui.draw.card.Card>, ms: u64) -> Option<u64> needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let .Some(screen) = c.screen.take() else { return .None }
     let next: Option<u64> = .None
     for p: u64 in 0..2 {
@@ -65,6 +65,7 @@ pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui
             sh.put(part, r, screen.bands[p].layer.pixels, ((r.y * across + r.x) * 4).to_u64(), (across * 4).to_u64())
             sh.show(part)
             c.unshown[p] = scootui.draw.geom.NONE
+            screen.rest(p)
         }
     }
     c.screen = .Some(move screen)
@@ -72,8 +73,8 @@ pub fn Cover.present(mut c: Cover, mut sh: scootui.shell.Shell, mut kit: scootui
 }
 
 /// Draws the ground, in strips straight into the compositor's memory. `strip` is
-/// room for one, kept by the app.
-pub fn Cover.ground(mut c: Cover, mut sh: scootui.shell.Shell, picture: Option<scootui.draw.picture.Picture>, mut strip: Vec<u8>) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+/// room for one, and is let go: the ground is seldom drawn.
+pub fn Cover.ground(mut c: Cover, mut sh: scootui.shell.Shell, picture: Option<scootui.draw.picture.Picture>, mut strip: Vec<u8>) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let .Some(size) = sh.size(c.surface) else { return }
     if sh.open(c.surface, scootui.draw.geom.Rect { x: 0, y: 0, w: size.width, h: size.height }, true)? is .None { return }
     if c.screen is .Some(screen) {
@@ -86,6 +87,7 @@ pub fn Cover.ground(mut c: Cover, mut sh: scootui.shell.Shell, picture: Option<s
             y = to
         }
     }
+    scootui.draw.release.bytes(std.mem.take(mut strip))
     sh.show(c.surface)
     c.whole = false
 }

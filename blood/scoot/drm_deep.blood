@@ -1,0 +1,80 @@
+/// What a screen has towards deep colors (HDR), for the log. Nothing here turns
+/// them on: a frame has 8 bits a channel.
+namespace scoot.drm
+
+@derive(Eq, Show)
+pub struct Deep {
+    /// The connector takes a description of the picture's brightness.
+    pub metadata: bool = false
+    /// The names of the color spaces it can be told.
+    pub spaces: Option<Vec<str>> = .None
+    /// The least and the most bits a channel on the cable.
+    pub bits: Option<(u64, u64)> = .None
+    /// The plane reads a format of 10 bits a channel.
+    pub ten: bool = false
+}
+
+/// XR30, AR30, XB30 and AB30.
+const TEN: [u32; 4] = [0x3033_5258, 0x3033_5241, 0x3033_4258, 0x3033_4241]
+const RANGE: u32 = 2
+const ENUM: u32 = 8
+
+pub fn Card.deep(mut c: Card, w: Way) -> Deep needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let d = Deep {}
+    if c.pair(w.controller, []) is .Some(p) { for code in TEN { d.ten = d.ten || !scoot.planes.layouts(p.reads, code).is_empty() } }
+    for x in c.says_of(w.connector) {
+        match x.name {
+            "HDR_OUTPUT_METADATA" => { d.metadata = true }
+            "Colorspace" => { if c.choices(x.id) is .Some((_, names)) { d.spaces = .Some(names) } }
+            "max bpc" => { if c.choices(x.id) is .Some((ends, _)) && ends.len() == 2 { d.bits = .Some((ends[0], ends[1])) } }
+            _ => {}
+        }
+    }
+    d
+}
+
+/// What a property may be: both ends of a range, or the names of an enum.
+priv fn Card.choices(mut c: Card, id: u32) -> Option<(Vec<u64>, Vec<str>)> needs { Kernel, scoot.sys.Sys, scootkit.sys.Sys } {
+    let (values, names) = (c.list(1), c.list(2))
+    let (many, named) = (ROOM / 8, ROOM / 40)
+    try { c.ask(PROPERTY, [values.0, values.1, names.0, names.1, id, 0, 0, 0, 0, 0, 0, 0, 0, 0, many.to_u32(), named.to_u32()])? } catch { std.os.Errno { .. } => return .None }
+    let (kind, n, m) = (c.page.u32(20), c.page.u32(56).to_u64(), c.page.u32(60).to_u64())
+    // What does not fit was not written.
+    if n > many || m > named { return .None }
+    let (ends, words): (Vec<u64>, Vec<str>) = ([], [])
+    if kind & RANGE != 0 { for i in 0..n { let at = LISTS + ROOM + i * 8; ends.push(c.page.u32(at).to_u64() | c.page.u32(at + 4).to_u64() << 32) } }
+    if kind & ENUM != 0 {
+        for i in 0..m {
+            let bytes: [u8; 32] = [0; 32]
+            c.page.get(LISTS + 2 * ROOM + i * 40 + 8, mut bytes)
+            words.push(std.text.from_utf8_lossy(bytes).split("\0")[0].clone())
+        }
+    }
+    .Some((ends, words))
+}
+
+/// What it lacks, in words.
+pub fn Deep.lacks(d: Deep) -> Vec<str> {
+    let out: Vec<str> = []
+    if !d.metadata { out.push("no HDR_OUTPUT_METADATA property") }
+    match d.spaces {
+        .None => out.push("no Colorspace property")
+        .Some(all) => if !all.any({ x => x.starts_with("BT2020") }) { out.push("Colorspace offers no BT2020 value") }
+    }
+    match d.bits {
+        .None => out.push("no max bpc property")
+        .Some((_, most)) => if most < 10 { out.push("max bpc tops out at ${most} (needs 10)") }
+    }
+    if !d.ten { out.push("primary plane lists no 10-bit format (XRGB2101010 family)") }
+    out
+}
+
+/// The whole line of the log, as the Rust compositor has it.
+pub fn Deep.line(d: Deep, name: str) -> str {
+    let lacks = d.lacks()
+    let end = if lacks.is_empty() { "connector exposes everything HDR output needs; HDR stays off (output is 8-bit SDR)" } else { "HDR cannot turn on for this connector (output is 8-bit SDR)" }
+    let spaces = if d.spaces is .Some(all) { std.text.join(all, ",") } else { "none" }
+    let bits = if d.bits is .Some((least, most)) { "${least}..${most}" } else { "none" }
+    let more = if lacks.is_empty() { "" } else { " missing=${std.text.join(lacks, "; ")}" }
+    "drm: hdr probe: ${end} connector=${name} hdr_output_metadata=${d.metadata} colorspace=${spaces} max_bpc=${bits} ten_bit_plane=${d.ten}${more}"
+}

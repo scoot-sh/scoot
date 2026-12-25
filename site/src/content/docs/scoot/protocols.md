@@ -768,8 +768,7 @@ session with the compositor enforcing it.
   surfaces (`overlay` included), no focus ring. A screenshot reads the same.
 - **Only the lock surface receives input.** Focus moves to it the instant
   the lock is requested, and any open menu's grab is dropped, so a password
-  typed at the lock screen never reaches a window. A key held while the
-  session locks or unlocks types nothing on the other side.
+  typed at the lock screen never reaches a window.
 - **Keybindings don't fire**, except `Ctrl+Alt+F1`..`F12` on `--tty` (the
   other VT has its own login) and `spawn` binds flagged `allow_when_locked`
   ([the bind grammar](./keybindings.md#the-bind-grammar)), so volume,
@@ -919,11 +918,8 @@ will be disabled".
 
 The focused text field follows keyboard focus, so it works in a layer
 surface's search field too. The input method's candidate window follows the
-text cursor. While the session is locked no input method runs: it hears no
-keys and shows no window, and a password goes only to the lock screen
-([what to type a password with](../scootlock/index.md#use-it)). Composing
-ends when the session locks, and works again once it is unlocked. An input
-method can grab the keyboard and type into the focused client, and there is no
+text cursor and works on the lock screen's password field. An input method
+can grab the keyboard and type into the focused client, and there is no
 client filter (see the trust model at the top). See
 [Input method](../desktop/input-method.md) for setting one up.
 

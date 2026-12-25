@@ -1,5 +1,5 @@
-/// Finds the desktop files and makes the entries of them. Nothing is kept
-/// between runs: reading them all takes less than it would to check a cache.
+/// Finds the desktop files and makes the entries of them. With many of them what was
+/// made is kept for the next start, see `kept`.
 namespace scootlaunch.files
 
 pub const MAX_ENTRIES: u64 = 4096
@@ -15,6 +15,8 @@ pub struct Places {
     pub taste: scootlaunch.entry.Taste = scootlaunch.entry.Taste {}
     /// Where the history is kept; empty is nowhere.
     pub state: str = ""
+    /// Where what was made of the files is kept; empty is nowhere.
+    pub cache: str = ""
 }
 
 priv fn split(list: str, sep: str) -> Vec<str> {
@@ -42,6 +44,7 @@ pub fn Places.of(lenient: bool) -> Places needs { std.sys.Env } {
     for d in shared { p.data.push(d.clone()) }
     if std.sys.Env.var("PATH") is .Some(all) { for d in std.text.split(all, ":") { p.programs.push(d.clone()) } }
     p.state = home("XDG_STATE_HOME", ".local/state")
+    p.cache = home("XDG_CACHE_HOME", ".cache")
     p.taste.desktops = split(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "", ":")
     p.taste.lenient = lenient
     for v in ["LC_ALL", "LC_MESSAGES", "LANG"] {
@@ -67,7 +70,10 @@ pub struct Index {
 priv struct Folder { path: str, id: str, depth: u64 }
 priv struct Named { id: str, path: str }
 
-pub fn index(p: Places) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
+pub fn index(p: Places) -> Index needs { std.sys.Clock, std.os.Libc, scootkit.sys.Sys } { index_at(p, std.sys.Clock.wall().ns) }
+
+/// The same, if it was `began` when that began.
+fn index_at(p: Places, began: i64) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
     let ix = Index {}
     let found: Vec<Named> = []
     let done: Vec<str> = []
@@ -81,15 +87,26 @@ pub fn index(p: Places) -> Index needs { std.os.Libc, scootkit.sys.Sys } {
     let ids: Map<str, bool> = Map.new()
     let bytes = Vec.zeroed_u8(MAX_FILE + 1)
     let file = scootkit.entry.Entry.new()
+    let many = p.cache != "" && found.len() >= scootlaunch.kept.WORTH
+    let kept = if many { scootlaunch.kept.Kept.of(remembered(p.cache), about(p.taste)) } else { scootlaunch.kept.Kept.of([], "") }
     for f in found {
         if ix.entries.len() >= MAX_ENTRIES { ix.notes.push("${f.path}: past ${MAX_ENTRIES} entries, further files skipped"); break }
         if ids.contains(f.id) { ix.notes.push("${f.path}: id `${f.id}` already indexed, the first wins"); continue }
         ids.insert(f.id.clone(), true)
-        let n = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
+        if many {
+            let now = try { scootlaunch.kept.Mark.of(stat(f.path)?) } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
+            if kept.find(f.path, now, f.id) is .Some(e) { ix.entries.push(move e); continue }
+        }
+        let (n, mark) = load(f.path, mut bytes) catch { Unread { why } => { ix.notes.push("${f.path}: ${why}"); continue } }
         file.read(bytes.view_range(0, n)) catch { why => { ix.notes.push("${f.path}: ${scootlaunch.entry.unfit(why)}, skipped"); continue } }
+        let told = ix.notes.len()
         let made = scootlaunch.entry.make(file, f.id, f.path, p.taste, mut ix.notes, { try_exec => runs(try_exec, p.programs) })
-        if made is .Some(e) { ix.entries.push(move e) }
+        if made is .Some(e) {
+            if many && ix.notes.len() == told && mark.settled(began) && file.get(0, b"TryExec"[..]) is .None { kept.keep(mark, e) }
+            ix.entries.push(move e)
+        }
     }
+    if many && kept.bytes() is .Some(b) { remember(p.cache, b) }
     ix.entries.sort_by { a, b => std.text.cmp(a.id, b.id) }
     ix
 }
@@ -125,21 +142,66 @@ priv fn Index.walk(mut ix: Index, top: str, mut found: Vec<Named>) needs { std.o
     }
 }
 
+/// What the entries hang on beside their files. Another build of this program may
+/// make others of them.
+priv fn about(t: scootlaunch.entry.Taste) -> str needs { std.os.Libc } {
+    let own = try { scootlaunch.kept.Mark.of(stat("/proc/self/exe")?) } catch { std.os.Errno { .. } => scootlaunch.kept.Mark {} }
+    "${own} ${t.locale.forms} ${t.desktops} ${t.lenient}"
+}
+
+priv const KEPT: str = "scootlaunch/entries"
+
+priv fn remembered(cache: str) -> Vec<u8> needs { std.os.Libc } {
+    let out: Vec<u8> = []
+    try {
+        let fd = std.os.open(join(cache, KEPT), std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+        defer std.os.close_quiet(move fd)
+        let st = fd.fstat()?
+        let size = std.sys.stat_size(st).to_u64()
+        if std.sys.stat_meta(st).kind != .File || size > scootlaunch.kept.MOST { return [] }
+        out = Vec.zeroed_u8(size)
+        let n: u64 = 0
+        while n < size {
+            let got = fd.read(mut out.slice_mut(n, size))?
+            if got == 0 { return [] }
+            n += got
+        }
+        out
+    } catch { std.os.Errno { .. } => [] }
+}
+
+/// Without this the next start is only slower. Nor is it waited for until it is on
+/// the disk: half a file is told by its hash.
+priv fn remember(cache: str, bytes: Vec<u8>) needs { std.os.Libc } {
+    let (path, next) = (join(cache, KEPT), join(cache, "${KEPT}.new"))
+    try {
+        std.os.mkdir_all(join(cache, "scootlaunch"))?
+        {
+            let fd = std.os.open(next, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o600)?
+            defer std.os.close_quiet(move fd)
+            std.os.write_all(fd, bytes)?
+        }
+        std.os.rename(next, path)?
+    } catch { std.os.Errno { .. } => () }
+}
+
 priv fn stat(path: str) -> std.sys.Stat needs { std.os.Libc } fails { std.os.Errno } { std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path))?) }
 
 pub fn told(code: i32) -> str { "${std.os.Errno.message(std.os.Errno { code })} (os error ${code})" }
 
 pub struct Unread { pub why: str }
 
-/// Reads a whole file into `bytes`; how long it is. One that is a pipe by now
-/// must not hold us up.
-fn load(path: str, mut bytes: Vec<u8>) -> u64 needs { std.os.Libc } fails { Unread } {
+/// Reads a whole file into `bytes`; how long it is, and which. One that is a pipe by
+/// now must not hold us up.
+fn load(path: str, mut bytes: Vec<u8>) -> (u64, scootlaunch.kept.Mark) needs { std.os.Libc } fails { Unread } {
     let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) catch { std.os.Errno { code } => fail Unread { why: "cannot open: ${told(code)}" } }
-    let (n, why) = (0u64, "")
+    let (n, why, mark) = (0u64, "", scootlaunch.kept.Mark {})
     try {
         let st = fd.fstat()?
         let size = std.sys.stat_size(st).to_u64()
-        if std.sys.stat_meta(st).kind != .File { why = "not a regular file" }
+        let what = std.sys.stat_meta(st)
+        mark = scootlaunch.kept.Mark.of(what)
+        if what.kind != .File { why = "not a regular file" }
         while why == "" {
             let got = fd.read(mut bytes.slice_mut(n, bytes.len()))?
             n += got
@@ -150,7 +212,7 @@ fn load(path: str, mut bytes: Vec<u8>) -> u64 needs { std.os.Libc } fails { Unre
     } catch { std.os.Errno { .. } => { why = "cannot read" } }
     std.os.close_quiet(move fd)
     if why != "" { fail Unread { why } }
-    n
+    (n, mark)
 }
 
 /// Whether the program a `TryExec` names can be run.

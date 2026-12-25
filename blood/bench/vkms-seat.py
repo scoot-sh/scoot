@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stands in for seatd in vkms-room.sh, with a seat that a test takes away and
 gives back when it wants, as another terminal would. While it is away, another
-program has the card: it is in charge of it and shows a color of its own.
+program has the card: it is in charge of it and shows a color of its own, on
+an overlay plane as well.
     vkms-seat.py CONTROL_SOCKET CARD [seatd's own words, which are ignored]
 CONTROL_SOCKET takes one word at a time: away, back, steal (the card obeys
 someone else though the seat is given), and answers with what was done."""
@@ -24,7 +25,7 @@ class Other:
         except OSError: pass
         lists = [array.array('I', bytes(256)) for _ in range(4)]; at = [x.buffer_info()[0] for x in lists]
         n = ask(self.fd, 0xa0, '=4Q8I', *at, 64, 64, 64, 64, 0, 0, 0, 0)
-        self.ways = []
+        self.ways, spare = [], array.array('I', bytes(256)); n_ = ask(self.fd, 0xb5, '=QII', spare.buffer_info()[0], 64, 0)[1]; self.spare = spare[n_ - 1] if n_ else 0
         for connector, controller in zip(lists[2][:n[6]], lists[1][:n[5]]):
             modes = array.array('B', bytes(68 * 128)); props = [array.array('Q', bytes(1024)) for _ in range(3)]
             got = ask(self.fd, 0xa7, '=4Q12I', props[0].buffer_info()[0], modes.buffer_info()[0], props[1].buffer_info()[0], props[2].buffer_info()[0], 128, 64, 64, 0, connector, 0, 0, 0, 0, 0, 0, 0)
@@ -37,6 +38,8 @@ class Other:
     def take(self):
         fcntl.ioctl(self.fd, SET_MASTER)
         for c, controller, frame, mode in self.ways: ask(self.fd, 0xa2, '=Q7I68s', c.buffer_info()[0], 1, controller, frame, 0, 0, 0, 1, mode)
+        # On another plane too, which it leaves there.
+        if self.spare: ask(self.fd, 0xb7, '=12I', self.spare, controller, frame, 0, 300, 200, 200, 200, 0, 0, 200 << 16, 200 << 16)
 
     def leave(self): fcntl.ioctl(self.fd, DROP_MASTER)
 

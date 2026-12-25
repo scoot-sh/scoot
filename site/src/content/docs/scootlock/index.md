@@ -70,11 +70,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
 
 - Type your password and press Enter. Escape or Ctrl+U clears the field.
 - Every keyboard layout works, including dead keys and Compose. The field
-  shows Caps Lock, and the active layout when you have more than one or
-  when your only one has no Latin letters.
-- Your own layout switch keys (`grp:alt_shift_toggle` in
-  `XKB_DEFAULT_OPTIONS`, say) work here too. The layout you choose stays
-  after you unlock.
+  shows Caps Lock, and the active layout when you have more than one.
 - The field is on the output `--output NAME` names. Without it, or when
   that output is not there, is unplugged, or has its screen off, the
   field is on the output with keyboard focus (on scoot, the output under
@@ -85,8 +81,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
   scootlock learns which screens are off through
   `wlr-output-power-management`; on a compositor without it, a named
   output whose screen is off keeps the field, and typing still unlocks.
-- A half-typed password is cleared after 10 seconds without a key, and
-  when the machine wakes from sleep.
+- A half-typed password is cleared after 10 seconds without a key.
 - Messages from PAM (for example pam_faillock's "The account is locked
   due to 3 failed logins") stay on screen after the attempt fails, wrapped
   to two lines.
@@ -96,12 +91,7 @@ another distro](../desktop/idle-lock.md#home-manager-on-another-distro).
   it ends.
   Restarting scootlock resets this count; `pam_faillock`, if your system
   uses it, is the limit that persists.
-- An input method never sees the password: scootlock does not use one, and
-  scoot turns off a running one while the session is locked. So a password
-  can hold only what your keyboard layouts type, dead keys and Compose
-  included. If your only layout has no Latin letters and your password does,
-  add one beside it (`XKB_DEFAULT_LAYOUT=ru,us` with a switch key in
-  `XKB_DEFAULT_OPTIONS`) before you lock.
+- An input method never sees the password: scootlock does not use one.
 
 ## Screen readers
 
