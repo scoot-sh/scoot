@@ -241,7 +241,7 @@ if p.all[i].clear() != clear { p.all[i].forget(mut l) }
 >>>>
 
 <<<< scootbar/pops.blood
-b.shared.unmap()
+            scootkit.sys.close(b.file)
 
 ====
 >>>>
@@ -363,6 +363,30 @@ m.control.put_u64_le(0, 20)
 16 + (n + 1) / 2 * 8
 ====
 16 + n / 2 * 8
+>>>>
+
+<<<< scootbar/pops.blood  # a popup half drawn is shown
+    if !drawn { return false }
+
+====
+>>>>
+
+<<<< scootbar/sheet_paint.blood  # bands are written over each other
+(lo * c.width * 4).to_u64()
+====
+(rows.lo * c.width * 4).to_u64()
+>>>>
+
+<<<< scootkit/tile.blood  # two channels at once, the lower rounded down
+let near = x + 0x0080_0080
+====
+let near = x + 0x0080_0000
+>>>>
+
+<<<< scootui/draw/strip.blood  # a glyph that is cut begins at its own edge
+t.coverage[(row + from).to_u64()..(row + to).to_u64()]
+====
+t.coverage[row.to_u64()..(row + to - from).to_u64()]
 >>>>
 
 <<<< scootbar/pops.blood
