@@ -43,7 +43,7 @@ Lines are Rust without tests, comments included (2026-12-23).
 | 5 | scoot, the compositor: headless runs foot and both bars, pixel for pixel the Rust one (`COMPOSITOR.md`) | 118,900 |
 
 Step 5 has no Smithay to stand on. A small nested compositor
-(`spike-compositor/`, `COMPOSITOR.md`) ran foot, with typing, on the CPU
+(gone since, `COMPOSITOR.md`) ran foot, with typing, on the CPU
 alone, so it can be done, in this order: generated protocol code, a headless
 scoot (pointer, popups, layer shell, IPC, screenshots), scoot-core's layout,
 `--nested`, `--tty` with dumb buffers, the other protocols, XWayland, the GPU. Done

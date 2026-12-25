@@ -19,8 +19,8 @@ Rust places are under `crates/`, Blood's under `blood/`.
 | Compositor | 0 | 0 |
 | Bar | 0 | 0 |
 | Launcher, notifications, lock, login, `scoot look` | 0 | 0 |
-| Packaging and checks | 0 | 2 |
-| **Together (2 rows)** | **0** | **2** |
+| Packaging and checks | 0 | 1 |
+| **Together (1 row)** | **0** | **1** |
 
 What is there by name but does otherwise: `PARITY.md`. Nothing is missing by name in: IPC requests, events and actions (all are there), the default key
 bindings (the same list), `scoot msg`, `scootbg`'s commands, `scoot-look`, the portal,
@@ -57,12 +57,12 @@ with the real thing (from notes): Orca, xdg-desktop-portal, any real GPU driver.
 ## Packaging and checks
 
 Nix packages, the switch in the modules, the version and the CI job are there: `PACKAGE.md`.
+So are packages for Debian, Ubuntu, Fedora and Arch, for arm64 and x86-64: `DISTRO.md`.
 Rust itself has no shell completions and no man pages.
 
 | # | What is missing | Rust | Blood place | Size | What waits for it |
 |---|---|---|---|---|---|
-| P5 | Debian, Fedora and Arch packages. A build must happen on the oldest system it is for: Nix's asks for glibc 2.38 | `packaging/deb/build-deb.sh`, `packaging/rpm/scoot.spec`, `packaging/arch/` | same | M | everyone without Nix |
-| P7 | x86-64 was evaluated, never built or run, and the login test (`nix/blood-vm-test.nix`) runs by hand, in no CI job | `.github/workflows/ci.yml` (`greeter_vm`) | same | S | a machine with KVM |
+| P7 | x86-64 ran only under qemu-user (`DISTRO.md`), never on a real machine. The login test (`nix/blood-vm-test.nix`) runs by hand, and nothing builds the distributions' packages: both in no CI job | `.github/workflows/ci.yml` (`greeter_vm`), `deb.yml`, `rpm.yml`, `arch.yml` | same | S | a real x86-64 machine with KVM |
 
 ## Crates
 
@@ -119,11 +119,11 @@ looked for by equal lines and by functions of one name with much the same words.
 `scootnotify/screen` 725, `scootnotify/daemon` 713, `scootbg/help` 665 (text), `scootnotify/pane` 623,
 `scoot-xwm/pick` 583, `scootbar/minimap` 561, `scootlock/lock` 503. Of tests: `scoot/world_tests` 1,024 (the
 3,757 of `scoot/protocol/ask_tests` are generated). `scoot` is one package of 23,462 lines, more than
-`scootbar` (15,141) and `scootui` (10,220): an edit anywhere checks it all.
+`scootbar` (15,141) and `scootui` (10,220): two packages were
+tried and cost more after an edit (`SHAPES.md`).
 
 **Code that exists twice**
 
 | What | Where |
 |---|---|
-| The first trial of a compositor, 3,034 lines with tests, and `spike-ffi` | `spike-compositor`: `sys`, `geometry`, `surface`, `paint`, `server`, `keys` are older copies of `scoot`'s. Both can go, once nobody wants the `pread` comparison of `COMPOSITOR.md` |
 | Messages with descriptors: how the control bytes are laid out, some 30 lines | `scoot/sys`, `scootkit/sys`. `scoot` looks at each descriptor before it takes it and has tests in which the kernel fails; `scootkit` closes what was not asked for |

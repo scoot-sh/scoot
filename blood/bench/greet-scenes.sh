@@ -35,7 +35,7 @@ greetd() { perl $HERE/greetd.pl $GREETD_SOCK $T/pam $T/asked & G=$!; until [ -S 
 pam() { printf "$1" > $T/pam; }
 start() { mine || exit 9; case $DBUS_SYSTEM_BUS_ADDRESS in unix:path=$T/*) ;; *) echo "not a private bus" >&2; exit 9;; esac
   $P greet --config $T/etc/greet.toml 2> $T/log & L=$!; sleep 1.2; }
-words() { sed "s,$XDG_RUNTIME_DIR,RUN,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
+words() { sed "s,$XDG_RUNTIME_DIR,RUN,g; s,$XDG_CONFIG_HOME,CFG,g" $T/log; [ ! -f $T/asked ] || sed 's/^/greetd: /' $T/asked; sed 's/^/state: /' $T/root/var/lib/scootgreet/state 2> /dev/null; }
 finish() { ended; words; [ ! -f $T/calls ] || sed "s/^/logind: /" $T/calls; [ -z "$G" ] || { kill $G; wait $G 2> /dev/null; }; close; }
 P1='secret\tPassword:\thush-1\n'
 
@@ -57,6 +57,9 @@ photo() { begin; magick -size 900x300 plasma:'#d08040'-'#203060' -seed 3 -qualit
 badwall() { begin; echo no > $T/a.png; printf '[wallpaper]\nimage = "%s"\n' $T/a.png >> $T/etc/greet.toml; pam "$P1"; greetd; start; snap said; say hush-1; key Return; finish; }
 face() { begin; magick -size 200x120 gradient:'#40d080'-'#602030' PNG24:$T/root/var/lib/AccountsService/icons/ann; pam "$P1"; greetd; start; snap face; say hush-1; key Return; finish; }
 layouts() { export XKB_DEFAULT_LAYOUT=us,de XKB_DEFAULT_OPTIONS=grp:win_space_toggle; begin; pam "$P1"; greetd; start; unset XKB_DEFAULT_LAYOUT; snap us; key super+space; sleep .4; snap de; sleep 4; snap later; key super+space; say hush-1; key Return; finish; unset XKB_DEFAULT_OPTIONS; }
+# The passwords of passwords.txt, each asked for by a greetd that takes no other.
+signs() { begin; own_table; pam "secret\tPassword:\t$2\n"; greetd; start; echo "-- $1"; key "${@:3}"; sleep .4; snap $1; key Return; finish; }
+dead() { passwords signs; }
 lights() { begin; pam "$P1"; greetd; start; key Num_Lock; sleep .4; snap num; key Num_Lock; key Caps_Lock; sleep .4; snap caps; key Caps_Lock; say hush-1; key Return; finish; }
 
 # The people, the sessions and the power row. A click is at window pixels.
@@ -130,9 +133,16 @@ cost() { begin 1920 1080; many; pam "$P1"; greetd; mkfifo $T/signs
   mine || exit 9; local t0=$(perl -MTime::HiRes=time -e 'printf "%.1f", 1000 * time')
   SCOOTGREET_ALIVE_FD=7 $P greet --config $T/etc/greet.toml 7> $T/signs 2> $T/log & L=$!; wait $W; sleep 1.5; local a=$(cpu)
   for x in a b c d e f g h i j k l m n o p q r s t; do m key $x > /dev/null; sleep .02; done; sleep .6; local b=$(cpu)
-  local pss=$(awk '/^Pss:/ { p = $2 } /^Private_Dirty:/ { d = $2 } END { print p, d }' /proc/$L/smaps_rollup); sleep 4; local c=$(cpu); key Return; sleep 1.3; local d=$(cpu)
-  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v p="$pss" 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2] }'
+  local pss=$(awk '/^Pss:/ { p = $2 } /^Private_Dirty:/ { d = $2 } END { print p, d }' /proc/$L/smaps_rollup); [ -z "${PEEK:-}" ] || $PEEK $L; sleep 4; local c=$(cpu); key Return; sleep 1.3; local d=$(cpu)
+  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a -v b=$b -v c=$c -v d=$d -v p="$pss" -v h=$(awk '/^VmHWM/ { print $2 }' /proc/$L/status) 'BEGIN { split(p, q, " "); printf "first_ms %.1f start_cpu_ms %.1f key_us %d wrong_ms %.1f idle_us_per_s %d pss_kb %d dirty_kb %d peak_kb %d\n", e - s, a / 1e6, (b - a) / 20000, (d - c) / 1e6, (c - b) / 4e3, q[1], q[2], h }'
   close; kill $G; }
+
+# Only the first two of these.
+start_cost() { begin 1920 1080; many; pam "$P1"; greetd; mkfifo $T/signs
+  perl -MTime::HiRes=time -e 'open(my $f, "<", $ARGV[0]); sysread($f, my $x, 1); printf "%.1f\n", 1000 * time' $T/signs > $T/first & local W=$!
+  mine || exit 9; local t0=$(perl -MTime::HiRes=time -e 'printf "%.1f", 1000 * time')
+  SCOOTGREET_ALIVE_FD=7 $P greet --config $T/etc/greet.toml 7> $T/signs 2> $T/log & L=$!; wait $W; sleep 1; local a=$(cpu)
+  awk -v s=$t0 -v e=$(cat $T/first) -v a=$a 'BEGIN { printf "first_ms %.1f start_cpu_ms %.2f\n", e - s, a / 1e6 }'; kill $L; wait $L 2> /dev/null; L=; close; kill $G; }
 
 # What is left of a password in memory: it is typed, greetd has it and thinks, it
 # was refused, and one that was typed was given up. "WAYLAND" says that it looks well.

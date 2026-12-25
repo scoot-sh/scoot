@@ -1,0 +1,66 @@
+namespace scootsvg
+
+priv const TWO: str = "<stop stop-color='red'/><stop offset='1' stop-color='blue'/>"
+
+priv fn mixed(s: Shot, x: u64, y: u64, part: f64) -> bool {
+    let p = s.at(x, y)
+    p >> 24 == 255 && about((p & 255).to_f64() / 255.0, part, 0.01) && about((p >> 16 & 255).to_f64() / 255.0, 1.0 - part, 0.01)
+}
+
+test "a gradient goes from one side of a shape to the other" {
+    let s = shot("<linearGradient id='g'>${TWO}</linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
+    for x in 0..10 { assert mixed(s, x, 5, (x.to_f64() + 0.5) / 10.0) }
+    let user = shot("<linearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='2' x2='0' y2='7'>${TWO}</linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
+    assert mixed(user, 5, 0, 0.0) && mixed(user, 5, 4, 0.5) && mixed(user, 5, 9, 1.0)
+    let turned = shot("<linearGradient id='g' gradientTransform='rotate(90)'>${TWO}</linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
+    assert mixed(turned, 3, 7, 0.75)
+}
+
+test "a round gradient goes from its middle outward" {
+    let s = shot("<radialGradient id='g'>${TWO}</radialGradient><rect width='10' height='10' fill='url(#g)'/>", 100)
+    assert mixed(s, 50, 50, 0.014) && mixed(s, 75, 50, 0.51) && mixed(s, 50, 24, 0.51) && mixed(s, 1, 1, 1.0)
+    let focus = shot("<radialGradient id='g' fx='.25'>${TWO}</radialGradient><rect width='10' height='10' fill='url(#g)'/>", 100)
+    assert mixed(focus, 25, 50, 0.014) && mixed(focus, 62, 50, 0.5) && mixed(focus, 12, 50, 0.5)
+    let ring = shot("<radialGradient id='g' fr='.25'>${TWO}</radialGradient><rect width='10' height='10' fill='url(#g)'/>", 100)
+    assert mixed(ring, 60, 50, 0.0) && mixed(ring, 87, 50, 0.5)
+}
+
+test "outside of its ends a gradient goes on as asked" {
+    let r = "<rect width='10' height='10' fill='url(#g)'/>"
+    let at = "id='g' gradientUnits='userSpaceOnUse' x1='0' x2='4'"
+    assert mixed(shot("<linearGradient ${at}>${TWO}</linearGradient>${r}", 20), 11, 5, 1.0)
+    assert mixed(shot("<linearGradient ${at} spreadMethod='repeat'>${TWO}</linearGradient>${r}", 20), 11, 5, 0.4375)
+    assert mixed(shot("<linearGradient ${at} spreadMethod='reflect'>${TWO}</linearGradient>${r}", 20), 11, 5, 0.5625)
+}
+
+test "gradients take from one another what they do not say themselves" {
+    let s = shot("<linearGradient id='a' x1='0' x2='.5'>${TWO}</linearGradient><linearGradient id='b' href='#a' y2='0'/><linearGradient id='g' xlink:href='#b' x2='1'/><rect width='10' height='10' fill='url(#g)'/>", 10)
+    assert mixed(s, 5, 5, 0.55)
+    let round = shot("<linearGradient id='a'>${TWO}</linearGradient><radialGradient id='g' href='#a'/><rect width='10' height='10' fill='url(#g)'/>", 100)
+    assert mixed(round, 75, 50, 0.51)
+}
+
+test "a gradient that is none is one color, or nothing" {
+    let r = "<rect width='10' height='10' fill='url(#g)'/>"
+    for g in ["<linearGradient id='g'><stop stop-color='red'/></linearGradient>", "<linearGradient id='g' x2='0'><stop stop-color='blue'/><stop offset='1' stop-color='red'/></linearGradient>", "<radialGradient id='g' r='0'><stop stop-color='blue'/><stop offset='1' stop-color='red'/></radialGradient>"] { assert shot("${g}${r}", 4).at(2, 2) == RED }
+    assert shot("<linearGradient id='g'/>${r}", 4).covered() == 0.0
+    assert shot(r, 4).covered() == 0.0
+    assert shot("<rect width='10' height='10' fill='url(#no) red'/>", 4).at(2, 2) == RED
+    assert shot("<linearGradient id='g' href='#h'/><linearGradient id='h' href='#g'/>${r}", 4).covered() == 0.0
+}
+
+test "stops never go back, and may be see-through" {
+    let s = shot("<linearGradient id='g'><stop offset='.5' stop-color='red'/><stop offset='.2' stop-color='blue'/></linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
+    assert s.at(4, 5) == RED && s.at(5, 5) == BLUE
+    let three = shot("<linearGradient id='g'><stop offset='.5' stop-color='red'/><stop offset='.2' stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><rect width='10' height='10' fill='url(#g)'/>", 10)
+    assert mixed(three, 7, 5, 0.5)
+    let clear = shot("<linearGradient id='g'><stop stop-color='red' stop-opacity='0'/><stop offset='100%' style='stop-color:red'/></linearGradient><rect width='10' height='10' fill='url(#g)' fill-opacity='.5'/>", 10)
+    assert about(clear.alpha(9, 5).to_f64(), 121.0, 1.0) && clear.at(9, 5) >> 16 & 255 == clear.alpha(9, 5)
+    let own = shot("<g color='red'><linearGradient id='g'><stop stop-color='currentColor'/><stop offset='1' stop-color='currentColor'/></linearGradient></g><rect width='10' height='10' fill='url(#g)'/>", 4)
+    assert own.at(2, 2) == RED
+}
+
+test "a stroke may have a gradient too" {
+    let s = shot("<linearGradient id='g'>${TWO}</linearGradient><path d='M0 4H10V6' fill='none' stroke='url(#g)' stroke-width='4'/>", 10)
+    assert mixed(s, 2, 4, 0.25)
+}

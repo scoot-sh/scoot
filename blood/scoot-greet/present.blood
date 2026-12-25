@@ -55,7 +55,7 @@ fn Greeter.paper(mut g: Greeter) needs { std.sys.Env, std.sys.Fs, std.os.Libc } 
 priv fn Greeter.wall(g: Greeter, width: i64, height: i64) -> Option<u64> { g.walls.find_index({ w => w.width == width && w.height == height }) }
 
 /// Brings every output up to date, as far as each may be drawn on now.
-fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let owed = false
     for i in 0..g.covers.len() {
         if g.covers[i].on.screen is .None { g.fit(i) }
@@ -79,6 +79,8 @@ fn Greeter.present(mut g: Greeter, now: u64) needs { std.sys.Env, std.sys.Fs, st
         if g.covers[i].on.whole { g.present_ground(i)? }
     }
     if with_card is .Some(i) { g.trim_up(i)? }
+    // What the start needed is given back once, when nobody waits for it any more.
+    if !g.settled && g.covers.len() > 0 && g.covers.all({ c => c.seen && !c.on.whole }) && !g.trim.corner.stale { g.settled = true; let _ = std.mem.trim_heap() }
 }
 
 /// What the card says now.
@@ -151,7 +153,7 @@ priv fn Greeter.fit(mut g: Greeter, i: u64) {
     if g.trim.parent == g.covers[i].on.surface { g.trim.moved = true }
 }
 
-priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
+priv fn Greeter.present_ground(mut g: Greeter, i: u64) needs { std.sys.Fs, secret.line.Pages, std.os.Libc, scootkit.sys.Sys } fails { scootui.shell.Lost } {
     let .Some(size) = g.shell.size(g.covers[i].on.surface) else { return }
     if g.wall(size.width, size.height) is .Some(w) { g.covers[i].on.ground(mut g.shell, g.walls[w].picture, mut g.strip)? } else { g.covers[i].on.ground(mut g.shell, .None, mut g.strip)? }
 }

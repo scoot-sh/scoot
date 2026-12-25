@@ -32,7 +32,7 @@ def proof(word):
     return [n for n, t in texts.items() if ("_tests.blood" in n or n.startswith("bench/")) and n != "bench/parity.py" and word in t and whole.search(t)]
 def named(word):
     whole = re.compile(r"(?<![\w-])" + re.escape(word) + r"(?![\w-])")
-    return [n for n, t in texts.items() if n.endswith(".blood") and "_tests.blood" not in n and not n.startswith(("bench/", "spike")) and word in t and whole.search(t)]
+    return [n for n, t in texts.items() if n.endswith(".blood") and "_tests.blood" not in n and not n.startswith("bench/") and word in t and whole.search(t)]
 
 tally, bad = {}, 0
 def row(kind, item, fault, word=None):

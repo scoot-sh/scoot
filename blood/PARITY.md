@@ -21,7 +21,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 
 | # | What | Rust | Blood | Size |
 |---|---|---|---|---|
-| M7 | No input method on the lock screen's password field. On purpose (what is typed would pass through another program), so somebody has to decide | `scoot/src/compositor/session_lock/tests/ime_popup.rs:61` | `scoot/ime.blood:69` | to decide |
+| M7 | **Chosen**, by the owner: no input method on the password fields of the lock and the login. What is typed would pass through another program, and one that hangs would keep people out (KDE's bug 306932). Text is composed with layouts, dead keys and Compose. The lock and the login name a sole layout without Latin letters | `scoot/src/compositor/session_lock/tests/ime_popup.rs:61` | `scoot/ime.blood enter_inputs` | done |
 
 ### B
 
@@ -35,7 +35,7 @@ S is up to a hundred lines, M more. The places are under `crates/` and `blood/`.
 |---|---|---|---|---|
 | M34 | No index cache of the launcher, on purpose: a full read costs less than asking whether a cache is right. Only the page is untrue | `scootlaunch/src/index/cache.rs:45` | `scootlaunch/files.blood:1` | to decide |
 
-Packages for Debian, Fedora and Arch and a run on x86-64: `GAPS.md`, P5 and P7.
+A run on a real x86-64 machine, and a CI job for the packages of `DISTRO.md`: `GAPS.md`, P7.
 
 **Pages that are wrong for both**: a click opens the bar's looks popup only with a binding
 (`modules.md`); `scootbar msg set` checks the length of a bare text only; `scootnotify` draws no links in the

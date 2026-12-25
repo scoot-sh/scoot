@@ -44,6 +44,10 @@ pub fn World.lock(mut w: World, c: u32, id: u32, version: u32) {
     w.seat.press_client = NONE
     w.seat.cursor = ARROW
     w.moved = true
+    if news { w.cross_keys() }
+    // At once: the next key, or what an input method composed, may be a
+    // password already.
+    focus_keyboard(mut w, keyboard_owner(w))
 }
 
 pub fn World.lock_request(mut w: World, c: u32, id: u32, r: scoot.ext_session_lock_v1.Request) {
@@ -61,6 +65,10 @@ pub fn World.lock_request(mut w: World, c: u32, id: u32, r: scoot.ext_session_lo
             w.panes.clear()
             w.tidings.push(.LockChanged { locked: false })
             w.count_again()
+            w.cross_keys()
+            // The input method missed what was locked meanwhile: Caps Lock, or
+            // another layout.
+            if w.ime.grab != 0 { w.grab_mods(w.ime.client, w.ime.grab) }
             w.moved = true
             // Windows waited for a frame all the time.
             w.ticking = true

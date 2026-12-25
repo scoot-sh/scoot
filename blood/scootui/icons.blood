@@ -6,9 +6,6 @@ const MAX_NAME: u64 = 128
 const MAX_INDEX: u64 = 256 * 1024
 const MAX_PNG: u64 = 8 << 20
 const MAX_SVG: u64 = 512 * 1024
-const MAX_NODES: u64 = 20_000
-/// How much finer than its pixels an SVG is drawn.
-const FINER: u64 = 4
 const MAX_THEMES: u64 = 16
 const MAX_FOLDERS: u64 = 1024
 /// What is kept before it is all let go.
@@ -246,31 +243,4 @@ pub fn png(file: [u8], side: i64) -> Vec<u8> {
 }
 
 /// An SVG drawn to fit; empty when it cannot be.
-pub fn drawing(file: [u8], side: i64) -> Vec<u8> {
-    let nodes: u64 = 0
-    for c in file { if c == '<' { nodes += 1 } }
-    if nodes == 0 || nodes > MAX_NODES { return [] }
-    // The package leaves edges hard, so it draws finer than needed. It
-    // knows no radial gradients: a straight one at least has their colors.
-    let text = file.to_vec()
-    let at: u64 = 0
-    while at + 14 <= text.len() {
-        at = text.view_of().find_byte(at, text.len(), 'r')
-        if text[at..].starts_with(b"radialGradient") { for k in 0..6 { text[at + k] = b"linear"[k] } }
-        at += 1
-    }
-    let large = side.to_u64() * FINER
-    let made = svg.render(text, large, large) catch { _ => return [] }
-    let out = Vec.zeroed_u8((side * side * 4).to_u64())
-    for y in 0..side.to_u64() {
-        for x in 0..side.to_u64() {
-            // Blue first, and the average of the finer pixels.
-            for (from, to) in [(2u64, 0u64), (1u64, 1u64), (0u64, 2u64), (3u64, 3u64)] {
-                let sum: u32 = 0
-                for v in 0..FINER { for u in 0..FINER { sum += made.pixels[((y * FINER + v) * large + x * FINER + u) * 4 + from].to_u32() } }
-                out[(y * side.to_u64() + x) * 4 + to] = ((sum + 8) / 16).to_u8()
-            }
-        }
-    }
-    out
-}
+pub fn drawing(file: [u8], side: i64) -> Vec<u8> { scootsvg.draw(file, std.num.max(side, 0).to_u64()) catch { scootsvg.Bad { .. } => [] } }
