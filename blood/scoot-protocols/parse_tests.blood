@@ -24,6 +24,15 @@ test "a protocol becomes code" {
     for part in ["namespace scoot.x_thing", "pub const VERSION: u32 = 3", "pub const ERROR_BAD_SIZE: u32 = 4", "    Place { on: scoot.wire.Ref, layer_: u32, name: scoot.wire.Span }", "        1 => 2\n", "        1 => .Place { on: m.maybe(body, table, .WlSurface)?, layer_: m.uint(body)?, name: m.text(body)? }", "pub fn send_left(mut out: scoot.wire.Out, to: scoot.wire.To, x: i32) {"] { assert made.contains(part) }
 }
 
+test "what no message makes is told apart" {
+    let maker = SMALL.replace("x_thing", "y_maker").replace("name=\"layer\" type=\"uint\"", "name=\"id\" type=\"new_id\" interface=\"x_thing\"")
+    let teller = SMALL.replace("x_thing", "z_teller").replace("name=\"x\" type=\"fixed\"", "name=\"id\" type=\"new_id\" interface=\"y_maker\"")
+    let small = parse(std.bytes.of_str(SMALL))?
+    assert firsts([small.clone()]) == ["x_thing"]
+    assert firsts([small.clone(), parse(std.bytes.of_str(maker))?]) == ["y_maker"]
+    assert firsts([small, parse(std.bytes.of_str(maker))?, parse(std.bytes.of_str(teller))?]) == ["z_teller"]
+}
+
 test "a damaged file is refused or read, and nothing worse" {
     assert prove.flaw(verify.check(seed: 1, trials: 3000) { mut t =>
         let source: Vec<u8> = []

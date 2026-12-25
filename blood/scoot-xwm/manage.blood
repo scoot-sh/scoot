@@ -1,0 +1,315 @@
+/// The windows of the X server: which are let in, where they are, their states,
+/// and which has the keyboard.
+namespace xwm
+
+fn index(w: Wm, id: u32) -> Option<u64> { w.windows.find_index({ x => x.id == id }) }
+fn keyed(w: Wm, key: u32) -> Option<u64> { w.windows.find_index({ x => x.key == key }) }
+
+pub fn Wm.window(w: Wm, id: u32) -> Option<view XWindow> {
+    let i = index(w, id) ?? w.windows.len()
+    w.windows.get_view(i)
+}
+
+/// Whether both are of the same client.
+pub fn Wm.same_client(w: Wm, a: u32, b: u32) -> bool { a & ~w.mask == b & ~w.mask }
+
+/// How the window draws, the last thing that is read of it.
+fn nature(mut w: Wm, key: u32, b: [u8]) {
+    let .Some(i) = keyed(w, key) else { return }
+    // One that only takes clicks has nothing to show.
+    if b.len() < 44 || u16_at(b, 12) != 1 {
+        let _ = w.windows.try_remove(i)
+        return
+    }
+    let id = w.windows[i].id
+    w.windows[i].visual = u32_at(b, 8)
+    if w.windows[i].stand is .Drifting {
+        w.windows[i].stand = .Loose
+        w.news.push(.Loose(id))
+        return
+    }
+    let group = w.windows[i].facts.group
+    if !(w.windows[i].stand is .Asked) { return }
+    if w.windows[i].facts.startup.is_empty() && group != 0 && group != id && w.same_client(group, id) {
+        w.out.get(group, w.atoms.of(.StartupId), 0, 64, false)
+        expect(mut w, key, .Leader)
+        return
+    }
+    all_read(mut w, i)
+}
+
+fn all_read(mut w: Wm, i: u64) {
+    if !(w.windows[i].stand is .Asked) { return }
+    w.windows[i].stand = .Read
+    let states = w.windows[i].facts.states & ~(HIDDEN | FOCUSED)
+    w.windows[i].states = if w.windows[i].facts.iconic { states | HIDDEN } else { states }
+    w.news.push(.Wants(w.windows[i].id))
+}
+
+fn read(mut w: Wm, key: u32, p: Prop, v: Value, b: [u8]) {
+    let .Some(i) = keyed(w, key) else { return }
+    let mark = prop_bit(p)
+    w.windows[i].reading &= ~mark
+    w.windows[i].facts.read(p, v, b, w.atoms)
+    if w.windows[i].is_managed() { w.news.push(.Changed { window: w.windows[i].id, what: p }) }
+    if w.windows[i].stale & mark != 0 {
+        w.windows[i].stale &= ~mark
+        ask(mut w, i, p)
+    }
+}
+
+priv fn add(mut w: Wm, id: u32, stand: Stand) -> u64 {
+    w.keys = w.keys.wrapping_add(1)
+    w.windows.push(XWindow { id, key: w.keys, stand })
+    w.windows.len() - 1
+}
+
+/// How many of a client's windows place themselves (or do not), and how many
+/// of the former are too many.
+priv fn count(w: Wm, id: u32, loose: bool) -> (u64, u64) {
+    let (n, spare): (u64, u64) = (0, 0)
+    for x in w.windows {
+        if !w.same_client(x.id, id) || x.is_loose() != loose { continue }
+        if x.stand is .Spare { spare += 1 } else { n += 1 }
+    }
+    (n, spare)
+}
+
+fn wanted(mut w: Wm, id: u32) {
+    if index(w, id) is .Some(i) {
+        if w.windows[i].stand is .Framed(_) { w.out.plain(.Map, id) }
+        // It placed itself once and does no more; its going was missed.
+        if !w.windows[i].is_loose() { return }
+        gone(mut w, i, false)
+    }
+    if count(w, id, false).0 >= MOST_WINDOWS {
+        w.news.push(.TooMany(id))
+        return
+    }
+    let i = add(mut w, id, .Asked)
+    let key = w.windows[i].key
+    w.out.select(id, PROPERTY)
+    w.out.plain(.Geometry, id)
+    expect(mut w, key, .Place)
+    for p in PROPS { ask(mut w, i, p) }
+    if w.clients != 0 {
+        w.out.begin(w.clients, 4)
+        for x in [1u32, id, 2] { w.out.u32(x) }
+        w.out.end()
+        expect(mut w, key, .Pid)
+    }
+    w.out.plain(.Attributes, id)
+    expect(mut w, key, .Nature)
+}
+
+fn came_loose(mut w: Wm, id: u32) {
+    let (shown, spare) = count(w, id, true)
+    if shown >= MOST_LOOSE {
+        if spare < MOST_SPARE {
+            let _ = add(mut w, id, .Spare)
+            w.news.push(.TooMany(id))
+            return
+        }
+        w.out.plain(.Kill, id)
+        w.news.push(.Killed(id))
+        return
+    }
+    let i = add(mut w, id, .Drifting)
+    let key = w.windows[i].key
+    w.out.plain(.Geometry, id)
+    expect(mut w, key, .Place)
+    w.out.plain(.Attributes, id)
+    expect(mut w, key, .Nature)
+}
+
+/// Forgets a window. `lives`: it does, unmapped, and is put back where a
+/// client without a window manager would find it.
+fn gone(mut w: Wm, i: u64, lives: bool) {
+    let (id, stand, at) = (w.windows[i].id, w.windows[i].stand, w.windows[i].told ?? w.windows[i].at)
+    let _ = w.windows.try_remove(i)
+    match stand {
+        .Asked | .Read | .Drifting | .Spare => {}
+        .Loose => w.news.push(.Left(id))
+        .Granted => w.news.push(.Gone(id))
+        .Framed(frame) => {
+            if lives {
+                w.out.reparent(id, w.root, at.x, at.y)
+                let state = w.atoms.of(.State)
+                w.out.set(id, state, state, [0u32, 0])
+            }
+            w.out.plain(.Destroy, frame)
+            w.stack.retain({ x => x != id })
+            write_lists(mut w)
+            w.news.push(.Gone(id))
+        }
+    }
+    if w.focused == id { w.focused = 1 }
+}
+
+priv fn write_lists(mut w: Wm) {
+    let all: Vec<u32> = []
+    for x in w.windows { if x.stand is .Framed(_) { all.push(x.id) } }
+    w.out.set(w.root, w.atoms.of(.ClientList), WINDOW, all)
+    w.out.set(w.root, w.atoms.of(.Stacking), WINDOW, w.stack)
+}
+
+fn place_wanted(mut w: Wm, id: u32, mask: u32, at: Box4, border: u32) {
+    let found = index(w, id)
+    if found is .Some(i) && w.windows[i].stand is .Framed(_) {
+        w.news.push(.Resize { window: id, mask, w: at.w, h: at.h })
+        return
+    }
+    // Not shown yet, it may be what it likes.
+    w.out.grant(id, mask, at, border)
+    w.out.placed(id, at)
+    if found is .Some(i) {
+        w.windows[i].at = at
+        w.windows[i].placed = true
+    }
+}
+
+fn message(mut w: Wm, window: u32, kind: u32, data: [u32; 5], forged: bool) {
+    let .Some(name) = w.atoms.name(kind) else { return }
+    if name == .Serial {
+        // The server's own word, which no client can send.
+        if forged { return }
+        let .Some(i) = w.windows.find_index({ x => x.id == window && x.is_loose() || x.frame() == window }) else { return }
+        w.news.push(.Paired { window: w.windows[i].id, serial: data[1].to_u64() << 32 | data[0].to_u64() })
+        return
+    }
+    if dnd_message(mut w, name, window, data) { return }
+    let .Some(i) = index(w, window) else { return }
+    if !w.windows[i].is_managed() { return }
+    match name {
+        .NetState => {
+            let fullscreen = names(w, data, .Fullscreen)
+            let maximized = names(w, data, .Horizontal) && names(w, data, .Vertical)
+            if data[0] <= 2 && (fullscreen || maximized) { w.news.push(.State { window, act: data[0], fullscreen, maximized }) }
+        }
+        .ActiveWindow => w.news.push(.Activate(window))
+        .MoveResize => if data[2] <= 8 { w.news.push(.Haul { window, side: data[2], button: data[3] }) }
+        _ => {}
+    }
+}
+
+/// Whether a wish for other states is about this one.
+fn names(w: Wm, data: [u32; 5], n: Name) -> bool { data[1] == w.atoms.of(n) || data[2] == w.atoms.of(n) }
+
+/// Lets a window into the layout. It is shown at the first `configure`.
+pub fn Wm.grant(mut w: Wm, id: u32) { if index(w, id) is .Some(i) && w.windows[i].stand is .Read { w.windows[i].stand = .Granted } }
+
+/// Leaves a window unmapped, as if it had never asked.
+pub fn Wm.refuse(mut w: Wm, id: u32) { if index(w, id) is .Some(i) && w.windows[i].stand is .Read { let _ = w.windows.try_remove(i) } }
+
+/// Takes a window off the screen that its client keeps up.
+pub fn Wm.withdraw(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    if !w.windows[i].is_managed() { return }
+    if w.windows[i].stand is .Framed(_) { take_down(mut w, id) }
+    gone(mut w, i, true)
+}
+
+fn take_down(mut w: Wm, id: u32) {
+    w.out.plain(.Unmap, id)
+    w.unmaps.push(w.out.sent)
+}
+
+/// Gives a window its place, and with the first one its frame.
+pub fn Wm.configure(mut w: Wm, id: u32, at: Box4) {
+    let .Some(i) = index(w, id) else { return }
+    if w.windows[i].stand is .Granted { return show(mut w, i, at) }
+    let .Framed(frame) = w.windows[i].stand else { return }
+    if w.windows[i].told == .Some(at) { return }
+    w.windows[i].told = .Some(at)
+    w.out.place(frame, at)
+    w.out.place(id, Box4 { w: at.w, h: at.h })
+    w.out.placed(id, at)
+}
+
+/// Says once more where a window is, to a client that asked for another place.
+pub fn Wm.restate(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    if w.windows[i].told is .Some(at) { w.out.placed(id, at) }
+}
+
+priv fn colormap_for(mut w: Wm, visual: u32) -> u32 {
+    if visual == w.visual { return w.colormap }
+    if w.colormaps.find_index({ c => c.0 == visual }) is .Some(i) { return w.colormaps[i].1 }
+    let id = fresh(mut w)
+    w.out.colormap(id, w.root, visual)
+    w.colormaps.push((visual, id))
+    id
+}
+
+/// The frame is there for programs that need one to find their place, Java's
+/// among them, and nothing is drawn in it.
+priv fn show(mut w: Wm, i: u64, at: Box4) {
+    let x = std.mem.replace(mut w.windows[i], XWindow { id: 0, key: 0 })
+    let _ = w.windows.try_remove(i)
+    let map = colormap_for(mut w, x.visual)
+    let frame = fresh(mut w)
+    w.out.create_window(frame, w.root, at, x.depth, x.visual, map, SUBSTRUCTURE | REDIRECT)
+    w.out.reparent(x.id, frame, 0, 0)
+    w.out.place(x.id, Box4 { w: at.w, h: at.h })
+    w.out.placed(x.id, at)
+    let state = w.atoms.of(.State)
+    w.out.set(x.id, state, state, [if x.states & HIDDEN != 0 { 3u32 } else { 1u32 }, 0])
+    write_states(mut w, x.id, x.states)
+    w.out.plain(.Map, x.id)
+    w.out.plain(.Map, frame)
+    x.stand = .Framed(frame)
+    x.told = .Some(at)
+    w.stack.push(x.id)
+    // The list is in the order in which they came up.
+    w.windows.push(move x)
+    write_lists(mut w)
+}
+
+priv fn write_states(mut w: Wm, id: u32, states: u32) {
+    let all: Vec<u32> = []
+    for i in 0..STATES.len() { if states & bit(i) != 0 { all.push(w.atoms.of(STATES[i])) } }
+    w.out.set(id, w.atoms.of(.NetState), ATOM, all)
+}
+
+/// Has a window know which of the states in `mask` it is in.
+pub fn Wm.set_states(mut w: Wm, id: u32, mask: u32, on: u32) {
+    let .Some(i) = index(w, id) else { return }
+    let states = w.windows[i].states & ~mask | on & mask
+    if states == w.windows[i].states { return }
+    w.windows[i].states = states
+    if w.windows[i].stand is .Framed(_) { write_states(mut w, id, states) }
+}
+
+/// Gives a window the keyboard, by the way it wants to be given it; 0: none
+/// has it.
+pub fn Wm.focus(mut w: Wm, id: u32) {
+    if id == w.focused || !(w.phase is .Ready) { return }
+    let model = if index(w, id) is .Some(i) { w.windows[i].facts.model() } else { Model.Never }
+    match model {
+        .Never => w.out.focus(0)
+        .Set | .SetAndTold => w.out.focus(id)
+        .Told => {}
+    }
+    if model is .SetAndTold | .Told { w.out.message(id, 0, id, w.atoms.of(.Protocols), [w.atoms.of(.TakeFocus), 0, 0, 0, 0]) }
+    w.focused = id
+    w.out.set(w.root, w.atoms.of(.ActiveWindow), WINDOW, [if model is .Never { 0 } else { id }])
+}
+
+/// The window with the keyboard, as far as the server was told.
+pub fn Wm.focused(w: Wm) -> u32 { if w.focused == 1 { 0 } else { w.focused } }
+
+pub fn Wm.raise(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    let .Framed(frame) = w.windows[i].stand else { return }
+    if w.stack[w.stack.len() - 1] == id { return }
+    w.out.raise(frame)
+    w.stack.retain({ x => x != id })
+    w.stack.push(id)
+    w.out.set(w.root, w.atoms.of(.Stacking), WINDOW, w.stack)
+}
+
+/// Asks a window to close; one that cannot be asked is destroyed.
+pub fn Wm.close(mut w: Wm, id: u32) {
+    let .Some(i) = index(w, id) else { return }
+    if w.windows[i].facts.deletes { w.out.message(id, 0, id, w.atoms.of(.Protocols), [w.atoms.of(.DeleteWindow), 0, 0, 0, 0]) } else { w.out.plain(.Destroy, id) }
+}

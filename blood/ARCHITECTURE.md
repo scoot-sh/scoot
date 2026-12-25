@@ -1,0 +1,150 @@
+# How it is built
+
+The programs of scoot, each a package here, on a few shared ones. What each file does is said in its first lines;
+this page is what no single file can say. `README.md` has how to build and test.
+
+## The packages
+
+An arrow is "is built on". There is no circle, and an edit reaches only what stands above it.
+
+    programs   scoot      -> scootctl, scoot-core, scoot-xwm, scoot-gl, scoot-cursor, scoot-dbus, scoot-look, scootkit
+               scootbar   -> scoot-zone, scootui (fonts only), scoot-look, scoot-dbus, scootkit
+               scootlaunch, scootnotify, scoot-greet, scootlock
+                          -> scootui, scoot-dbus, scoot-secret, scootkit
+               scootbg    -> scootkit
+               scootctl   -> scoot-ipc, scoot-look
+               scoot-portal -> scoot-dbus, scootkit
+               scootlock-check -> scootpam -> scoot-secret, scootkit      (sees the password, so: no fonts, no pictures)
+    shared     scootui    -> scoot-svg, scoot-look, scoot-secret, scootkit    surfaces, keyboard, drawing with fonts
+               scoot-secret -> scootkit                                   what stands beside a password
+               scootkit   -> scoot-common                                 Wayland's client side, the loop, processes, shapes
+               scoot-ipc, scoot-look, scoot-core, scoot-cursor -> scoot-common
+    alone      scoot-common, scoot-dbus, scoot-xwm, scoot-gl, scoot-svg, scoot-zone
+    tools      scoot-protocols (writes scoot/protocol from XML), scoot-prove (for tests)
+
+- **`scoot-common` is pure functions**, so whoever uses it grants no C calls. What two packages need goes there, or
+  into `scootkit` if it touches the machine. Two copies have drifted apart before: the lock once printed a character
+  that turns text around, which `scootkit` spelled out.
+- **A package lists the C functions it declares itself**, and no others; those of what it is built on come with
+  `allow_ffi: true`. One that declares none but hands out `Libc` says `ffi: Ffi {}`. `blood check` lets a missing
+  name pass; a release build refuses it.
+- **`scoot` is one package on purpose.** With the wire and the protocols apart, `blood check` after an edit took 27 s
+  of processor time, not 3, and the tests no less (f2a481eed). What an edit waits for is the tests that run each time.
+
+## Rules of the design
+
+What can be seen from outside is Rust's. Inside, nothing is kept because Rust had it.
+
+1. **Rules are cores without I/O**: events in, decisions out, time as a number. So a test plays every order of a small
+   world, without a screen, socket or clock. A thin rim does what they decide.
+2. **What must not be cannot be written**: an enum with its data, not flags side by side. A `match` has no `_` where a
+   new case must be thought of, so the compiler lists the places.
+3. **`needs` stays narrow.** It says in the type what a function can touch; only `main` and what hands out layers
+   takes `Host`.
+4. **Warm paths take no memory**, held by `@budget(max_heap_allocs: 0)` in a test.
+5. **One of each**: one loop (`scootkit.turn`: every source and alarm is a named variant), one way to draw, one reader of
+   looks (`scoot-look`), one description of a setting, a flag, a message.
+6. **Drawing is on the CPU**; the GPU gives the same pixels or it is not used.
+7. A client, a file, an icon, a font, a look and an X server are foreign: every one has limits, and past them that one
+   is refused, never the session.
+
+Kept in mind: all of the compositor is one process, and a trap ends the session. A model check needs a limit of states,
+and a hostile test one of memory (`ulimit -v`): both have used up a machine.
+
+## The compositor
+
+`scoot.world` (`state.blood` and the files with `fn World.`) is all it knows, and touches nothing. `scoot.server`
+(`server.blood` and the files with `fn Server.`) is the sockets, clock and devices around it. `Server.turn` is the loop: tell
+what is owed, sleep until a `Source` wakes it, hear, answer callers, draw if a frame is due.
+
+### The life of a frame
+
+1. A client's bytes come in (`Server.hear`); `protocol/`, which is generated, checks them and makes a typed request.
+   `request.act` hands it to the function of its protocol, such as `World.surface_request`.
+2. `commit` puts the changes in place (`surface`) and notes the damage. If the client's GPU still draws, the commit waits
+   in line (`sync`) and everybody else goes on.
+3. `World.settle` lets `scoot-core` lay out the windows if one came, went or changed, and tells each its size.
+4. When `pace` says that a screen's turn has come, `motion` moves what slides, `scene` makes the list of pieces in
+   that output's pixels, and `plan` says where it differs from the last frame.
+5. `paint` (CPU) or `glass` (GPU) draws only that. Both work from the same plan.
+6. Where it goes: nowhere (headless), into the host's buffers (`nested`), or to a screen. There `feed` and `route` choose
+   between a client's own buffer, one that the GPU drew, and memory; a refusal takes the next way, and `monitor` keeps
+   what is on its way to the glass.
+7. Clients hear that they were seen (`World.presented`), buffers are given back, and nothing runs until the next news.
+
+### The life of a key
+
+1. libinput, the host, `scoot msg key` or a remote device all come to `Server.strike` with who they are
+   (`grip.Source`). `grip` knows who holds what; a key held twice is told once.
+2. A terminal switch goes first. Then xkbcommon takes the key (`keys`), and says the modifiers and what it gives alone.
+3. `Server.grabbed` asks, in this order: the open switcher, the key bindings (`bind`), the shortcuts that programs
+   registered. Behind a lock only bindings that say so are run. While a locker starts, keys go to nobody, so that a password
+   typed too soon is seen by no one.
+4. What nobody took goes to the client with the keyboard, or first to an input method (`ime`).
+5. Going up, it is forgotten by whoever took it down. A device that vanishes lets go of all it held.
+
+### The life of a lock
+
+1. A key, idleness, `scoot msg lock` or logind's "going to sleep" start the locker (`locker`). Before sleep scoot
+   holds logind back until nothing of the session is to be seen (`sleep`).
+2. `scootlock` first starts its checker, `scootlock-check`, a process of its own that asks PAM, and waits until it says
+   that it is ready. No checker, no lock: a session that nothing can open is worse than an open one.
+3. It asks for the lock. From then on nothing but its surfaces is drawn or gets input (`guard`: `Closing`). It hears
+   `locked` when it has drawn and every screen shows it, or a screen has said nothing for a second (`Closed`).
+4. The password is typed into locked memory (`scoot-secret/line`), goes to the checker, and is wiped. Only the checker's one
+   packet `Y` makes a `Yes`, and only a `Yes` opens (`Do.Open`): opening without one does not compile.
+5. If the checker dies, the next Enter starts another. If the locker dies, the session stays shut, the screen says so and how
+   to get out (`plight`), and lockers are started, with growing waits, until one works (`relock`).
+
+The login screen is the same card with greetd in the checker's place (`scoot-greet/flow`).
+
+### Numbers from clients
+
+**Every whole number of a Wayland request is brought within 2^28 of 0 where it is read** (`wire.FAR`), by the code that
+`scoot-protocols` makes, so no handler can forget it. Two of those multiplied, times any scale, fit in 64 bits, and a few added
+fit in 32; a test works out the largest of each. Fixed-point numbers and sizes of shared memory come as they were sent, since
+their products have room. The control socket's places and sizes have the same bound, and X size hints X's own.
+
+**What a commit brings is judged together**, before any of it counts: a source that is not in the buffer refuses the whole
+commit. If its viewport is gone there is nobody to blame, and the surface is not drawn.
+
+**A trap ends the session.** Bounds and arithmetic are checked, so a mistake traps, and Blood 0.0.22 cannot hold a trap to one
+client: even a function that C calls ends the process. So a trap must not be reached. `model_tests` has clients that mostly
+send the largest numbers there are; `bench/number-storm.py` does it over real sockets at every scale, on the CPU or the GPU, and
+prints a seed; `bench/plants hostile` plants the bugs.
+
+## Adding something
+
+The first two lists were followed with a made-up app and protocol at f918661c2; the others are read from the code.
+
+**An app or package**
+
+1. A folder with `package.blood` (copy `scoot-portal`'s, its empty `ffi` too, under a name no other package has) and
+   `main.blood`: `pub fn main() -> u8 needs { std.sys.Host, std.os.Libc }`, and `scootkit.base.keep_std()` first.
+2. Its folder in `workspace.blood`. Only a new package from outside needs `blood pkg lock`.
+3. Tests in `*_tests.blood`. `scripts/blood-test` and CI find them by themselves.
+4. To ship it: a row in `programs` of `nix/blood-apps.nix`, and one in `nix/blood-distro.nix`, whose build says which
+   libraries the row forgot. Package names, flake outputs and the switch follow from them.
+
+**A Wayland protocol in the compositor**
+
+1. Its XML into `scoot-protocols/xml/`, then `scoot-protocols/make.sh`. That writes `scoot/protocol/`, the kinds of
+   object, and the client's side for tests.
+2. `blood check` names the `match` in `scoot/request.blood`: a row for each interface.
+3. A file for what it does, with `fn World.NAME_request`; `scoot/flat.blood` is the shortest.
+4. A row in `global` of `scoot/globals.blood`, and `GLOBALS` one higher: `globals_tests` fails until then.
+5. If an object keeps a place in the world: a row in `scoot/fault_tests.blood`, which looks through everything after each
+   step of the random parties.
+
+**A setting of the compositor**: a word in `Key`, a row in `settings_table`, and the arm in `Options.put` that the compiler asks
+for. File, limits, notes, reload, help and default config come from the row.
+
+**A flag or setting of the bar**: a row in `scootbar/flags.blood`.
+
+**A module of the bar**: a variant in `scootbar/module.blood` and its place in `LISTED`; the compiler names the rest.
+
+**A request or action of `scoot msg`**: a variant in `scoot-ipc/request.blood` or `action.blood`, with its words and help. JSON,
+command line and refusals are derived; the compiler asks for the arm in `scoot/obey.blood` or `scoot/translate.blood`.
+
+**A look's setting**: a line in `scoot-look/apps.blood`, and an arm in the app. **Nothing reminds you of the arm**: apps match
+settings by name, with an arm for the rest.
