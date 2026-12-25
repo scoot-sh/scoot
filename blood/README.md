@@ -13,7 +13,7 @@ scoot and its apps, written again in [Blood](https://github.com/anomalyco/blood)
 | what ran on real machines, what to try there | `HARDWARE.md` |
 | faults found in the Rust programs | `RUST-BUGS.md` |
 
-A report of how each part was made and measured was here until LASTCOMMIT: `git show LASTCOMMIT:blood/PORT.md`, and
+A report of how each part was made and measured was here until e83e2c775: `git show e83e2c775:blood/PORT.md`, and
 some 30 more. A number stays in these pages only with the commit it was measured at.
 
 ## Start

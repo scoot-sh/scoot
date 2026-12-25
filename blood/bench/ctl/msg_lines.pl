@@ -74,7 +74,7 @@ sub typo {
     return $w . $w;
 }
 
-# Rust's own start-up dies of an argument that is not UTF-8; see CTL.md.
+# Rust's own start-up dies of an argument that is not UTF-8 (RUST-BUGS.md).
 sub whole { my $w = shift; return utf8::decode(my $copy = $w) ? $w : 'x' }
 
 sub words {
