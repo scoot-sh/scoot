@@ -8,8 +8,7 @@ priv fn shut(n: Name) needs { std.os.Libc } {
 
 test "the first free name is taken, and is free again" {
     provide { std.sys.Host, std.os.Libc } {
-        let d = "/tmp/scoot-name-${std.sys.Clock.wall().ns}"
-        std.sys.Fs.create_dir(d)?
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("name")?)
         let one = take(d, "")?
         let two = take(d, "")?
         assert one.word == "wayland-1" && two.word == "wayland-2"
@@ -26,15 +25,12 @@ test "the first free name is taken, and is free again" {
         assert again.word == "wayland-1"
         shut(again)
         shut(two)
-        assert std.sys.Fs.list(d)?.len() == 0
-        std.sys.Fs.remove_tree(d)?
-    }
+        assert std.sys.Fs.list(d)?.len() == 0    }
 }
 
 test "a name that was looked at is free, whoever has a copy of its lock" {
     provide { std.sys.Host, std.os.Libc } {
-        let d = "/tmp/scoot-copy-${std.sys.Clock.wall().ns}"
-        std.sys.Fs.create_dir(d)?
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("copy")?)
         let path = "${d}/wayland-1.lock"
         let lock = hold(path, |p| locked(p))?
         // As a program has that was started and does not run yet. F_DUPFD.
@@ -50,15 +46,12 @@ test "a name that was looked at is free, whoever has a copy of its lock" {
         let new = hold(path, |p| locked(p))?
         assert new >= 0 && is_at(new, path) && !is_at(next, path)
         for fd in [next, new] { let_go(fd) }
-        std.os.close_quiet(std.os.from_raw(copy))
-        std.sys.Fs.remove_tree(d)?
-    }
+        std.os.close_quiet(std.os.from_raw(copy))    }
 }
 
 test "two never hold one name, whenever its owner leaves" {
     provide { std.sys.Host, std.os.Libc } {
-        let d = "/tmp/scoot-gone-${std.sys.Clock.wall().ns}"
-        std.sys.Fs.create_dir(d)?
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("gone")?)
         let path = "${d}/wayland-1.lock"
         // Twice the owner leaves after this one opened the file and before it
         // has the lock.
@@ -72,7 +65,5 @@ test "two never hold one name, whenever its owner leaves" {
         assert lock >= 0 && is_at(lock, path)
         // The next one finds it held.
         assert hold(path, |p| locked(p))? == -1
-        let_go(lock)
-        std.sys.Fs.remove_tree(d)?
-    }
+        let_go(lock)    }
 }

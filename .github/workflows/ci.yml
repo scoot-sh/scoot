@@ -405,6 +405,8 @@ jobs:
   #                                           follows the switcher event
   #   either scoot or scootbar             -> the scootbar-on-scoot
   #                                           integration job
+  #   looks/                               -> blood too: its tests draw with
+  #                                           the shipped looks
   #   blood/                               -> blood alone; what its packages
   #                                           are made of, and in the merge
   #                                           queue all of it, blood-ship too
@@ -1330,6 +1332,7 @@ jobs:
                 # scootnotify's accent test reads every look's palette
                 # (look/style/tests.rs: each app's tile reads in every
                 # shipped look).
+                # Blood's storms wear shipped looks (blood/scootui/test_looks.blood).
                 # The add-on looks (addons/: evergreen, whose photo is not
                 # free): the scoot-look test validates and renders each
                 # (crates/scoot-look/tests/addon_looks.rs, look); the lab
@@ -1358,6 +1361,7 @@ jobs:
                   scootnotify=true
                   scootlock=true
                   lab=true
+                  blood=true
                   docs_site=true ;;
                 # Any other looks/ file: the design lab's presets are these
                 # looks, and its bundle at /lab/ on the docs site carries
@@ -1372,6 +1376,7 @@ jobs:
                   scootnotify=true
                   scootlock=true
                   lab=true
+                  blood=true
                   docs_site=true ;;
                 # scootbar's benchmark harness; its unit tests run in the
                 # scootbar job. It imports scootbg's runner, whose own

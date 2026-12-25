@@ -15,8 +15,7 @@ priv fn is_free(folder: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
 
 test "a hold ends when it is given back, whoever has a copy of its file" {
     provide { std.sys.Host, std.os.Libc } {
-        let d = "/tmp/scoot-look-hold-${std.sys.Clock.wall().ns}"
-        std.sys.Fs.create_dir(d)?
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("hold")?)
         let lock = scoot_look.hold(d, 0)?
         // As a program has that was started and does not run yet. F_DUPFD.
         let copy = std.os.Libc.fcntl(open_on("${d}/${scoot_look.LOCK}"), 0, 0) ?? -1
@@ -24,7 +23,5 @@ test "a hold ends when it is given back, whoever has a copy of its file" {
         assert !is_free(d)
         lock.release()
         assert is_free(d)
-        std.os.close_quiet(std.os.from_raw(copy))
-        std.sys.Fs.remove_tree(d)?
-    }
+        std.os.close_quiet(std.os.from_raw(copy))    }
 }

@@ -50,8 +50,7 @@ priv fn why_said(text: str) -> str { try {
 priv struct Home { folder: str }
 
 priv fn home() -> Home needs { std.sys.Host } fails { std.sys.IoError } {
-    let folder = "/tmp/blood-wear-bar-${std.sys.Clock.now()}"
-    std.sys.Fs.create_dir_mode(folder, 0o700)?
+    let folder = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("worn")?)
     std.sys.Fs.create_dir_mode("${folder}/worn", 0o700)?
     Home { folder }
 }
@@ -59,7 +58,6 @@ priv fn home() -> Home needs { std.sys.Host } fails { std.sys.IoError } {
 test "a fixed layer is read from beside the config, and what is amiss says so" {
     provide { std.sys.Host, std.os.Libc } {
         let h = home()?
-        defer { std.sys.Fs.remove_tree(h.folder) ?? () }
         let config = "${h.folder}/bar.toml"
         std.sys.Fs.write(config, b"[look]\nlayer = 'worn/bar.toml'\n[colors]\ndim = '#010101'")?
         // An empty path is one that names no file, not the usual one.

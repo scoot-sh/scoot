@@ -244,8 +244,7 @@ priv fn walked(m: House, first: Name, acts: [Do], dir: str) -> str needs { std.s
 test "the kernel does what the model says, on the way to every state of two programs" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
         // A socket's path must be short.
-        let d = "/tmp/scootkit-claim-${std.sys.Clock.wall().ns}"
-        std.sys.Fs.create_dir(d)?
+        let d = std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)
         let walks: u64 = 0
         for way in [Way.Daemon, Way.Panel] { for first in [Name.Nothing, Name.Dead, Name.Stranger, Name.File] {
             let m = House { way, count: 2, first: [first; 4] }
@@ -258,15 +257,13 @@ test "the kernel does what the model says, on the way to every state of two prog
                 walks += 1
             }
         } }
-        for name in ["s.sock", "s.lock", "s.sock.new"] { std.os.unlink_quiet("${d}/${name}") }
-        std.sys.Fs.remove_tree(d)?
         assert walks == 1750
     }
 }
 
 test "the lock is free once it is let go, whoever has a copy of it" {
     provide { std.sys.Host, std.os.Libc, scootkit.sys.Sys } {
-        let path = "/tmp/scootkit-copy-${std.sys.Clock.wall().ns}.sock"
+        let path = "${std.r#test.TempDir.keep(std.r#test.TempDir.with_prefix("s")?)}/s.sock"
         let (one, two) = (Held.none(path, ""), Held.none(path, ""))
         assert one.act(.Lock) == .Done
         // As a program has that was started and does not run yet. F_DUPFD.
@@ -276,6 +273,5 @@ test "the lock is free once it is let go, whoever has a copy of it" {
         assert two.act(.Lock) == .Done
         two.release()
         std.os.close_quiet(std.os.from_raw(copy))
-        std.os.unlink_quiet(lock_path(path))
     }
 }
