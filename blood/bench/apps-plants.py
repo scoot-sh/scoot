@@ -19,7 +19,7 @@ for path, old, new in plants:
     open(top + "/" + path, "w").write(whole.replace(old, new))
     try: r = subprocess.run(["timeout", "120", "blood", "test", ".", "--timeout", "30"], cwd=top + "/" + path.split("/")[0], capture_output=True, text=True)
     finally: shutil.copy(here + "/../" + path, top + "/" + path)
-    said = (r.stdout + r.stderr).splitlines(); seen = [l.split(" (")[0] for l, n in zip(said, said[1:]) if n.startswith("  fail")]
+    said = (r.stdout + r.stderr).splitlines(); seen = [l.split(" (")[0] for l, n in zip(said, said[1:]) if n.startswith(("  fail", "  crash"))]
     fit = any("refused=0" in l for l in said)
     if not seen or not fit: missed += 1
     print("%s %s: %s\n    %s" % ("seen" if seen and fit else "MISSED" if fit else "UNFIT", path, old.strip()[:90], seen[0] if seen else "" if fit else " ".join(said)[:300]), flush=True)

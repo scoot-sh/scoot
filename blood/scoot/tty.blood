@@ -67,17 +67,17 @@ priv fn cards(named: str) -> Vec<str> needs { std.sys.Fs } {
     ordered
 }
 
-pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { NoScreen, std.os.Errno } {
+pub fn Tty.open(named: scoot.refusal.Named, move wishes: scoot.monitor.Wishes) -> Tty needs { scoot_gl.Loader, scoot.seatd.Libs, scoot.seatd.Mine, scoot.seatd.Close, scoot.drm.Kernel, std.Unsafe, scoot.sys.Sys, scootkit.sys.Sys, std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { NoScreen, std.os.Errno } {
     let seat = try { scoot.seatd.Seat.open()? } catch {
         scoot.seatd.NoSeat { why } => fail NoScreen { why }
         _ => ?
     }
     // Before the first look, so that no plug falls between.
     let t = Tty { seat: move seat, path: "", card: scoot.drm.Card.new(-1)?, wishes, uevents: scootkit.sys.uevents() ?? -1 }
-    let tried = ""
-    for path in cards(named) {
+    let tried: Vec<(str, scoot.refusal.Refusal)> = []
+    for path in cards(named.path()) {
         let fd = t.seat.take(path)
-        if fd < 0 { tried = "${tried}; the seat does not give ${path}"; unusable(path, "the seat does not give it"); continue }
+        if fd < 0 { tried.push(unfit(path, .Seat)); continue }
         t.path = path.clone()
         t.card.fd = fd
         // What the kernel knows already is enough, if it knows of any screen.
@@ -87,14 +87,18 @@ pub fn Tty.open(named: str, move wishes: scoot.monitor.Wishes) -> Tty needs { sc
         if t.heads.len() > 0 { return t }
         t.seat.give(fd)
         t.card.fd = -1
-        tried = "${tried}; ${path} has no screen that can be driven"
-        unusable(path, "it has no screen that can be driven")
+        tried.push(unfit(path, .Dark))
     }
+    let why = scoot.refusal.unusable(t.seat.name.clone(), named, tried)
     t.close()
-    fail NoScreen { why: if tried.is_empty() { "there is no /dev/dri/card*" } else { tried[2..].clone() } }
+    fail NoScreen { why }
 }
 
-priv fn unusable(path: str, why: str) needs { std.sys.Env, std.sys.Stdio } { scoot.log.warn("drm: device unusable path=${path} reason=${why}") }
+/// Said of each card: when another one is driven, nothing else tells of it.
+priv fn unfit(path: str, why: scoot.refusal.Refusal) -> (str, scoot.refusal.Refusal) needs { std.sys.Env, std.sys.Stdio } {
+    scoot.log.warn("drm: device unusable path=${path} reason=${why.words()}")
+    (path.clone(), why)
+}
 
 /// The seat, the input devices, the card, and what is plugged in.
 pub fn Tty.descriptors(t: Tty) -> [i32; 4] needs { scoot.seatd.Libs } {

@@ -117,6 +117,8 @@ pub struct Seat {
     page: scoot.drm.Page
     seat: u64
     input: u64
+    /// As the session calls it.
+    pub name: str = ""
     pub awake: bool = false
     priv agreed: u64 = 0
     keyboards: Vec<u64> = []
@@ -172,6 +174,7 @@ pub fn Seat.open() -> Seat needs { scoot_gl.Loader, Libs, Mine, std.Unsafe, scoo
         let _ = Libs.number(s.calls.close_seat, seat)
         fail NoSeat { why: "the seat was never given to us: another session has this terminal" }
     }
+    s.name = (Libs.name(seat_name, seat).to_str() ?? "").clone()
     s.input = Libs.context(new_input, shared + INTERFACE, shared, Libs.none(new_udev))
     if s.input == 0 || Libs.assign(assign, s.input, Libs.name(seat_name, seat)) != 0 {
         s.close()

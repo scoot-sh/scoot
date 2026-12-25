@@ -47,6 +47,7 @@ pub shareable extern service Sys {
     fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
     fn getpid() -> i32 = "getpid"
     fn getppid() -> i32 = "getppid"
+    fn getauxval(what: u64) -> u64 = "getauxval"
     fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open"
     fn pipe2(@ptr mut both: [u8], flags: i32) -> i32 fails { std.os.Errno } = "pipe2"
     fn setrlimit(what: i32, @ptr limits: [u8]) -> i32 fails { std.os.Errno } = "setrlimit"
@@ -92,6 +93,18 @@ priv fn zeros(n: u64) -> Vec<u8> {
     for _ in 0..n { v.push(0) }
     v
 }
+
+/// The largest page any arm64 kernel uses.
+pub const LARGEST_PAGE: u64 = 65536
+
+/// The size of this kernel's pages. The largest there is, if what the kernel says is
+/// none: it refuses, or takes whole pages of, what is asked for by a wrong one.
+pub fn page_size() -> u64 needs { Sys } { page_of(Sys.getauxval(6)) }
+
+fn page_of(told: u64) -> u64 { if told >= 4096 && told <= LARGEST_PAGE && told.popcount() == 1 { told } else { LARGEST_PAGE } }
+
+/// How far from address `at` the next page starts.
+pub fn to_page(at: u64, page: u64) -> u64 { (page - at % page) % page }
 
 pub fn address_of(bytes: [u8]) -> u64 needs { Sys } {
     Sys.address(bytes, bytes, std.ffi.CSize.from_u64(0)).raw()
