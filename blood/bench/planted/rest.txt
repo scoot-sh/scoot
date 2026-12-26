@@ -60,9 +60,9 @@ if w.seat.press_client
 >>>>
 
 <<<< scoot/seat.blood
-!moved && w.stays_confined()
+!moved && (w.stays_confined() || w.is_pressed_on())
 ====
-false
+!moved && w.is_pressed_on()
 >>>>
 
 <<<< scoot/seat.blood

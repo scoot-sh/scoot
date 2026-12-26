@@ -271,6 +271,33 @@ test "a press is for the column that was pressed, also when that slides away for
     assert after == "bm" || after.starts_with("bl")
 }
 
+test "a press on a column that slides away for it stays its own while its program has a menu up, until a hand moves the pointer" {
+    let e = up()
+    let (s, x, _) = e.g.open(mut e.w)
+    e.g.show(mut e.w, s, x, BIG)
+    let _ = e.w.act(.SetColumnWidth { index: 2 })
+    let _ = e.w.act(.FocusColumn { dir: .Left })
+    let _ = e.go()
+    e.w.point(1, 20.0, 50.0)
+    e.w.button(2, FIRST_BUTTON, true)
+    e.w.button(3, FIRST_BUTTON, false)
+    let _ = e.menu(e.w.clients[0].recent[0])
+    let _ = e.go()
+    let cut = e.w.windows[1].slot
+    assert e.w.menu().is_some() && cut.x0 > 0 && cut.x1 > 400
+    e.w.point(4, cut.x0.to_f64() + 5.0, 50.0)
+    let _ = e.crossed()
+    assert e.is_on(s)
+    e.w.button(5, FIRST_BUTTON, true)
+    assert e.crossed() == "b" && e.w.windows[1].slot.x0 < cut.x0 && e.is_on(s)
+    // Something else moves meanwhile.
+    e.w.moved = true
+    assert e.crossed() == "" && e.is_on(s) && e.w.menu().is_some()
+    // Beside all that is its own.
+    e.w.point(6, 399.0, 299.0)
+    assert e.crossed() == "l" && e.is_on(0)
+}
+
 test "a button that is down keeps the pointer where it was pressed, also over nothing" {
     let e = pointed()
     e.w.button(5, FIRST_BUTTON, true)

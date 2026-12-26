@@ -360,3 +360,9 @@ fn Wish.keeps(k: Wish) -> bool { k.zone > 0 }
     w.seat.clicked = 0
     w.seat.buttons.clear()
 >>>>
+
+<<<< scoot/seat.blood  # a pressed column that slides away for the press loses it when anything else moves
+ || !moved && (w.stays_confined() || w.is_pressed_on()) { return false }
+====
+ || !moved && w.stays_confined() { return false }
+>>>>

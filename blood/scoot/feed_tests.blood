@@ -296,3 +296,43 @@ test "when another window gets the plane, the one that had it is drawn anew" {
     // Both of our buffers are behind there.
     for _ in 0..2 { assert touches(shown(mut f, mut m, .Some(scoot.route.Ride { shape, x: 50, y: 0 })), scoot.world.Rect.sized(0, 0, 40, 50)) }
 }
+
+priv fn shows(image: u64) -> scoot.world.Piece { scoot.world.Piece { image, ..window(0, 40) } }
+
+test "a client's image that is replaced leaves the screen, also where nothing seen differs" {
+    let (f, m) = (Feed.new(scoot.route.Route.new(1, true, 4)), scoot.monitor.Monitor.new(scoot.world.Rect.sized(0, 0, 100, 50)))
+    let shape = scoot.route.Shape { code: 1, modifier: 0, w: 40, h: 50, across: 40, down: 50 }
+    let (old, new, both) = ([shows(1)], [shows(2)], [shows(2), shows(1)])
+    let _ = shown(mut f, mut m, .None)
+    assert !f.is_behind(m, new)
+    let _ = shown(mut f, mut m, .Some(scoot.route.Ride { shape, x: 0, y: 0 }))
+    assert f.is_behind(m, new) && f.is_behind(m, []) && !f.is_behind(m, old) && !f.is_behind(m, both)
+    // It is on its way out: one frame is enough.
+    m.nudge()
+    let .Some(c) = f.next(mut m, .Drawn { hand: .Away, kind: 0, above: .None }, scoot.world.Rect {}) else { std.r#test.fail_msg("no frame"); return }
+    f.took(c, 0)
+    let _ = m.took(c)
+    assert f.lends(1) && !f.is_behind(m, new)
+}
+
+test "each of two screens is asked for itself" {
+    let (f, m) = (Feed.new(scoot.route.Route.new(1, true, 4)), scoot.monitor.Monitor.new(scoot.world.Rect.sized(0, 0, 100, 50)))
+    let shape = scoot.route.Shape { code: 1, modifier: 0, w: 40, h: 50, across: 40, down: 50 }
+    let _ = shown(mut f, mut m, .None)
+    let _ = shown(mut f, mut m, .Some(scoot.route.Ride { shape, x: 0, y: 0 }))
+    let w = scoot.world.World.new(100, 50)
+    let _ = w.add_output("two", 100, 50, 120, .None)
+    let (one, two) = (w.outputs[0].id, w.outputs[1].id)
+    let p = scoot.paint.Painter.new(100, 50)
+    // The first has the picture that is lent, and the second another.
+    p.face(w, 0)
+    p.plan.shown = [shows(1)]
+    p.face(w, 1)
+    p.plan.shown = [shows(2)]
+    assert !p.leaves_behind(one, f, m) && p.leaves_behind(two, f, m)
+    p.face(w, 0)
+    assert !p.leaves_behind(one, f, m) && p.leaves_behind(two, f, m)
+    p.plan.shown = [shows(2)]
+    p.face(w, 1)
+    assert p.leaves_behind(one, f, m)
+}

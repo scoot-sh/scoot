@@ -100,7 +100,9 @@ try:
         w = parts["World"](desk)
         try: list(parts[scene](w, top))
         finally: w.close()
-    def screen(name): subprocess.run(["bash", HERE + "/../lock/greet-scenes.sh", top + "/" + name, top + "/greet", "cost"], check=True)
+    def screen(name): script("lock/greet-scenes.sh", top + "/" + name, top + "/greet", "cost", **HELPERS)
+    # The packages have none of these: the scenes then build their own.
+    HELPERS = {k: RUST + "/" + f for k, f in (("PROBE", "dbus-probe"), ("EARS", "a11y-probe")) if os.path.exists(RUST + "/" + f)}
     def client():
         speed["DIRS"]["rust"] = top
         try: speed["control"]("rust")
@@ -185,7 +187,7 @@ try:
         script("lock/lock-scenes.sh", top + "/lock-check", top + "/locked", "light")
     def logins():
         """A picture, a face, people, sessions, a code from a phone, the buttons of the corner and two layouts."""
-        script("lock/greet-scenes.sh", top + "/scootgreet", top + "/logins", "photo", "face", "people", "sessions", "typed", "otp", "mouse", "layouts", PROBE=RUST + "/dbus-probe", EARS=RUST + "/a11y-probe")
+        script("lock/greet-scenes.sh", top + "/scootgreet", top + "/logins", "photo", "face", "people", "sessions", "typed", "otp", "mouse", "layouts", **HELPERS)
     def shortcuts():
         """Apps that make a session, bind keys and hear them, and a compositor that dies and comes back."""
         script("speed/portal.sh", top + "/scoot-globalshortcuts-portal", RUST + "/scoot-globalshortcuts-portal", FROM + "/portal-probe", RUST + "/scoot", "2")

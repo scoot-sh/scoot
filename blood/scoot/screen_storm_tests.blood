@@ -104,6 +104,12 @@ fn screen_storm(seed: u64, turns: u64, mut ways: [u64; 4]) -> str needs { Backdr
             if wrong.is_empty() { wrong = c.judge(ledger) }
             if !wrong.is_empty() { wrong = "${wrong}, after${c.did} (turn ${turn})"; if traces { let _ = std.sys.write_text(std.sys.Env.var("STORM_TRACE") ?? "", std.sync.Shared.with_mutex<scoot.drm.Books, str>(ledger, { mut b => std.text.join(b.said, "\n") })) ?? () }; break }
         }
+        if wrong.is_empty() {
+            for i in 0..c.programs.len() { c.programs[i].repeats()? }
+            wrong = c.rest(ledger, clock, mut tape)?
+            if wrong.is_empty() { wrong = c.judge(ledger) }
+            if !wrong.is_empty() { wrong = "${wrong}, after each showed the same in another buffer, after${c.did}" }
+        }
         let now = std.sync.Shared.with_mutex<scoot.drm.Books, [u64; 4]>(ledger, { mut b => b.ways })
         for i in 0u64..4 { ways[i] += now[i] }
         for i in 0..c.programs.len() { c.programs[i].leaves() }
