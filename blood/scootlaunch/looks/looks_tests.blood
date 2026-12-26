@@ -210,3 +210,26 @@ test "small print can be read on any look and over any wallpaper" {
         i.tint >= 204 && i.tint <= 255 && reads(i.quiet, shade, words, i.field, i.tint) && scoot_look.worst_over(rgb(words), rgb(shade), i.tint.to_u8()).ratio >= 4.5
     }) == ""
 }
+
+test "the picture behind reaches to the edges of the pane" {
+    let b = Behind { picture: .Some(scootui.draw.picture.Picture { width: 2, height: 2, pixels: [0xff000000u32, 0xffff0000, 0xff0000ff, 0xffffffff] }) }
+    let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8(256), width: 8, height: 8 }
+    b.paint(mut on, Spot { wide: 8.0, high: 8.0, x: 0.0, y: 0.0 }, scootkit.tile.Color { r: 0, g: 0, b: 0 }, 0)
+    for (i, want) in [(0u64, 0xff000000u32), (7, 0xffff0000), (56, 0xff0000ff), (63, 0xffffffff)] { assert std.bytes.load_u32_le(on.pixels, i * 4) == want }
+}
+
+priv fn tone(r: u8, g: u8, b: u8) -> scootkit.tile.Color { scootkit.tile.Color { r, g, b } }
+
+test "a desktop in small has all of its parts" {
+    let card = Card { name: "n", background: tone(10, 20, 30), surface: tone(40, 50, 60), foreground: tone(250, 240, 230), dim: tone(120, 130, 140), accent: tone(200, 30, 90), hover: tone(20, 200, 90), focus: tone(90, 20, 200), term: [tone(1, 200, 1), tone(200, 200, 1), tone(1, 1, 200), tone(1, 200, 200), tone(200, 200, 200)], radius: 12, ring: 2, terminal: 0.9, bar: 0.8, fill: tone(70, 80, 90) }
+    let marks = ""
+    for (w, h) in [(640i64, 360i64), (160, 90)] {
+        let on = scootui.draw.layer.Layer { pixels: Vec.zeroed_u8((w * h * 4).to_u64()), width: w, height: h }
+        for y in 0..h { on.set(0, w, y, 0xff46505a) }
+        desk(mut on, card)
+        let n: u64 = 0xcbf29ce484222325
+        for i in 0..on.pixels.len() / 4 { n = (n ^ std.bytes.load_u32_le(on.pixels, i * 4).to_u64()).wrapping_mul(0x100000001b3) }
+        marks.push(" ${n}")
+    }
+    assert marks == " 1695871916516191863 721030723146402735"
+}

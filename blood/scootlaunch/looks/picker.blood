@@ -120,7 +120,7 @@ fn wish(given: str, l: scootlaunch.look.Look) -> scootui.fonts.Wish { scootui.fo
 /// It takes the keyboard; `anchor` 13 is the top with both sides, 15 all of it.
 fn layer(height: i64, anchor: u32) -> scootui.shell.Layer { scootui.shell.Layer { name: "scootlaunch", layer: 3, anchor, width: 0, height, margin: if anchor == 13 { [GAP, 0, 0, 0] } else { [0; 4] }, keyboard: 1 } }
 
-priv fn App.out(a: App, sh: scootui.shell.Shell) -> Option<u64> {
+fn App.out(a: App, sh: scootui.shell.Shell) -> Option<u64> {
     let o = a.output ?? (if sh.outputs.len() == 1 { sh.outputs[0].id } else { 0 })
     sh.outputs.find_index({ x => x.id == o })
 }

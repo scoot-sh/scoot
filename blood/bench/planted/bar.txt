@@ -11,17 +11,22 @@
     if true { waits.on(
 >>>>
 
-<<<< scootkit/control.blood  # a door that stays shut
-else { s.tired = false; s.rests = 0 }
+<<<< scootkit/door.blood  # a door that stays shut
+        d.tired = false
 ====
 >>>>
 
-<<<< scootkit/control.blood  # the door asked for before the turn that opens it
-    let next = s.sweep(now)
-    (if s.tired { -1 } else { s.listener }, next)
+<<<< scootkit/door.blood  # the door is told of only in the turn after it opens
+        d.rests = 0
 ====
-    let door = if s.tired { -1 } else { s.listener }
-    (door, s.sweep(now))
+        d.rests = 0
+        return (-1, .None)
+>>>>
+
+<<<< scootkit/control.blood  # a client's patience hides when the door opens
+.Some(std.num.min(at, next ?? at))
+====
+.Some(next ?? at)
 >>>>
 
 <<<< scootbar/region.blood

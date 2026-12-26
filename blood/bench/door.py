@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """door.py SCOOT KIND=PROGRAM...: a program that has no descriptor left while somebody waits at its
 control socket. It must not spin meanwhile, and once there are some again it must answer by itself:
-nothing else happens that would wake it. KIND is scoot, bar, notify, bg or looks (the gallery of
-scootlaunch). Each has a scoot and folders of its own, all at once; needs FONT. Ends with 1 if one
+nothing else happens that would wake it. KIND is scoot, bar, notify, bg, looks (the gallery of
+scootlaunch) or panel (its panel, which answers by closing). Each has a scoot and folders of its own, all at once; needs FONT. Ends with 1 if one
 spins, or answers late or never."""
 import glob, os, resource, shutil, socket, subprocess, sys, tempfile, time
 
 # The socket's name, what starts the program, and how long its door rests, in seconds.
 KINDS = {"scoot": ("ipc.sock", [], .1), "bar": ("scootbar-*.sock", ["daemon", "--left", "", "--center", "", "--right", "", "--font", os.environ.get("FONT", "")], 1), "notify": ("scootnotify-*.sock", ["daemon", "--font", os.environ.get("FONT", "")], 1),
-         "bg": ("scootbg-*.sock", ["daemon"], 1), "looks": ("scootlaunch-looks-*.sock", ["--looks", "--font", os.environ.get("FONT", "")], 1)}
+         "bg": ("scootbg-*.sock", ["daemon"], 1), "looks": ("scootlaunch-looks-*.sock", ["--looks", "--font", os.environ.get("FONT", "")], 1),
+         "panel": ("scootlaunch-*.sock", ["--font", os.environ.get("FONT", "")], 1)}
 SHUT = 5  # Seconds without a descriptor.
 
 def woken(pid):
@@ -16,6 +17,10 @@ def woken(pid):
     for task in os.listdir("/proc/%d/task" % pid):
         with open("/proc/%d/task/%s/status" % (pid, task)) as f: n += sum(int(l.split()[1]) for l in f if l.startswith("voluntary_ctxt"))
     return n
+
+def spent(pid):
+    """Seconds of processor. One that spins never sleeps, so its wakes do not tell."""
+    with open("/proc/%d/stat" % pid) as f: return sum(map(int, f.read().rsplit(") ", 1)[1].split()[11:13])) / os.sysconf("SC_CLK_TCK")
 
 def lowest(pid):
     """The first number that is free, or that scoot keeps to lend."""
@@ -51,11 +56,15 @@ class Case:
         return ""
     def call(self):
         """What is asked does not matter: that it is not known is an answer too."""
-        s = socket.socket(socket.AF_UNIX); s.connect(self.path); s.sendall(b'{"type":"version"}\n'); return s
+        s = socket.socket(socket.AF_UNIX); s.connect(self.path); s.sendall(b"close\n" if self.kind == "panel" else b'{"type":"version"}\n'); return s
     def ask(self):
+        if self.kind == "panel": return True  # It would go.
         try:
             with self.call() as s: s.settimeout(5); return bool(s.recv(100))
         except OSError: return False
+    def answered(self):
+        if self.kind == "panel": return self.it.wait(5) is not None
+        return bool(self.caller.recv(100))
     def files(self, n): resource.prlimit(self.it.pid, resource.RLIMIT_NOFILE, (n, resource.prlimit(self.it.pid, resource.RLIMIT_NOFILE)[1]))
     def said(self): return open(self.top + "/said").read().strip()[-400:]
     def end(self):
@@ -77,29 +86,29 @@ def main():
         time.sleep(SHUT)
         for c in cases: c.idle = woken(c.it.pid) - c.first; c.had = resource.prlimit(c.it.pid, resource.RLIMIT_NOFILE)[0]; c.files(lowest(c.it.pid)); c.caller = c.call()
         time.sleep(.3)
-        for c in cases: c.first = woken(c.it.pid)
+        for c in cases: c.first = woken(c.it.pid); c.busy = spent(c.it.pid)
         time.sleep(SHUT)
         for c in cases:
-            c.shut = woken(c.it.pid) - c.first; c.caller.setblocking(False)
+            c.shut = woken(c.it.pid) - c.first; c.busy = spent(c.it.pid) - c.busy; c.caller.setblocking(False)
             try: c.early = c.caller.recv(100) or b"closed"
             except BlockingIOError: c.early = b""
         for c in cases:
             c.caller.settimeout(5); c.files(c.had); since = time.monotonic()
-            try: c.late = time.monotonic() - since if c.caller.recv(100) else None
-            except OSError: c.late = None
+            try: c.late = time.monotonic() - since if c.answered() else None
+            except (OSError, subprocess.TimeoutExpired): c.late = None
             c.caller.close()
         time.sleep(1)
-        for c in cases: c.first = woken(c.it.pid)
+        for c in cases: c.first = 0 if c.it.poll() is not None else woken(c.it.pid)
         time.sleep(SHUT)
         for c in cases:
-            after = woken(c.it.pid) - c.first; most = c.idle + 2 * SHUT / c.rest + 5; notes = []
+            after = 0 if c.it.poll() is not None else woken(c.it.pid) - c.first; most = c.idle + 2 * SHUT / c.rest + 5; notes = []
             if c.early: notes.append("proves nothing: it had a descriptor left, and said %r" % c.early)
-            if c.shut > most: notes.append("it spins")
+            if c.shut > most or c.busy > .05 * SHUT: notes.append("it spins")
             if c.shut - c.idle < .5 * SHUT / c.rest: notes.append("it does not look again")
             if c.late is None: notes.append("it never answers")
             elif c.late > c.rest + .5: notes.append("it answers late")
             if after > c.idle + 3: notes.append("it does not come to rest")
-            print("%s: %d wakes in %d s at rest, %d with somebody at the door; %s; then %d%s" % (c.kind, c.idle, SHUT, c.shut, "no answer in 5 s" if c.late is None else "answered after %.2f s" % c.late, after, "".join(" BAD: " + n for n in notes)), flush=True)
+            print("%s: %d wakes in %d s at rest, %d and %.2f s of processor with somebody at the door; %s; then %d%s" % (c.kind, c.idle, SHUT, c.shut, c.busy, "no answer in 5 s" if c.late is None else "answered after %.2f s" % c.late, after, "".join(" BAD: " + n for n in notes)), flush=True)
             bad |= bool(notes)
     finally:
         for c in cases: c.end()

@@ -157,8 +157,8 @@ w.clients[c].surfaces[s].acked is .None
 ====
 >>>>
 
-<<<< scootkit/control.blood  # a door that does not rest
-if now < s.rests {
+<<<< scootkit/door.blood  # a door that does not rest
+if now < d.rests {
 ====
 if false {
 >>>>
