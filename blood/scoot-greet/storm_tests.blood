@@ -599,6 +599,8 @@ priv fn Rig.picks(mut r: Rig, mut t: std.Tape) -> str {
         r.c.key(if t.pick(2) == 0 { 28 } else { 57 })
     } else {
         let list = if sessions { u.listed_at } else { u.menu_at }
+        // Not shown yet on the output it goes to.
+        if list.is_empty() { return "nothing to choose from" }
         let rows = l.end() - l.first
         let k = t.pick(rows)
         i = l.first + k

@@ -114,7 +114,11 @@ fn Greeter.untrim(mut g: Greeter) needs { scootkit.sys.Sys } {
     if g.trim.parent != 0 { for id in [g.trim.people.id, g.trim.corner.id, g.trim.list.id] { g.shell.close(id) } }
     g.trim.parent = 0
     g.trim.moved = true
+    // Nothing is where it was until it has a place over the next one.
     g.trim.spots = .None
+    g.trim.row_at = scootui.draw.geom.NONE
+    g.trim.menu_at = scootui.draw.geom.NONE
+    g.trim.listed_at = scootui.draw.geom.NONE
     g.trim.people = Veil {}
     g.trim.corner = Veil {}
     g.trim.list = Veil {}
