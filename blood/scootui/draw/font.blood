@@ -36,14 +36,19 @@ pub struct File {
     /// The file it was opened from, for a font opened so, and how that was then.
     path: str = ""
     stamp: scootui.draw.still.Stamp = scootui.draw.still.Stamp {}
-    /// The ones read, by glyph.
+    /// The ones read, by glyph, and stretches of them that were read at once.
     have: Map<u64, Table> = Map.new()
+    rows: Vec<Row> = []
     /// The outlines of a font that has no TrueType ones.
     pub cff: Option<scootui.draw.cff.Cff> = .None
 }
 
 @derive(Copy)
 struct Shelf { file: i32, glyf: u64 }
+
+/// `len` bytes of the outlines, `from` their start, that lie at `at` of `data`.
+@derive(Copy)
+struct Row { from: u64, len: u64, at: u64 }
 
 /// One of a variable font's axes.
 @derive(Copy)
@@ -210,7 +215,7 @@ pub fn File.open_at(path: str, place: u64, spare: bool) -> File needs { std.os.L
         } }
         let f = File.of(move data, .Some(glyf), move outlines)?
         f.shelf = .Some(Shelf { file, glyf: if f.cff is .Some(_) { cff.at } else { glyf.at } })
-        for c in std.bytes.of_str(USUAL) { f.fetch(f.glyph(c.to_u32())) }
+        f.fetch_usual()
         f.tried()?
         f.path = path.clone()
         f.stamp = stamp
@@ -248,6 +253,8 @@ priv const CFF2: u64 = 0x43464632
 priv const MOST_TABLES: u64 = 14
 /// Room for the outlines of a few hundred letters; it is no memory until it is written.
 priv const LETTERS: u64 = 40_960
+/// The most read at once: what else is drawn has to fit in that room too.
+priv const MAX_ROW: u64 = 24_576
 
 /// Whether table `tag` is held in memory; the outlines are if the file may change.
 priv fn is_wanted(tag: u64, stays: bool) -> bool { WANTED.any({ w => w == tag }) || !stays && (tag == GLYF || tag == CFF || tag == CFF2) }
@@ -259,11 +266,48 @@ priv fn put_u32(mut into: Vec<u8>, at: u64, v: u64) { for i in 0..4u64 { into[at
 
 /// Whether glyph `id` has an outline that was not fetched yet.
 pub fn File.lacks(f: File, id: u64) -> bool {
-    f.shelf is .Some(_) && (f.cff is .Some(_) || f.placed(id).len > 0) && !f.have.contains(id)
+    f.shelf is .Some(_) && (f.cff is .Some(_) || f.placed(id).len > 0) && f.near(id) is .None && !f.have.contains(id)
 }
 
 /// Lets go of the file the outlines are read from.
 pub fn File.close(f: File) needs { std.os.Libc } { if f.shelf is .Some(s) { std.os.close_quiet(std.os.from_raw(s.file)) } }
+
+/// Gets the letters that nearly every text has. In most fonts they lie side by side, and
+/// one read is cheaper than one for each.
+priv fn File.fetch_usual(mut f: File) needs { std.os.Libc } {
+    if !f.fetch_row('!', 'z') {
+        for (lo, hi) in [(0x30u32, 0x39u32), (0x61, 0x7a)] { let _ = f.fetch_row(lo, hi) }
+    }
+    for c in std.bytes.of_str(USUAL) { f.fetch(f.glyph(c.to_u32())) }
+}
+
+/// Gets the outlines from that of `first` to that of `last` at once, if the font has these
+/// characters in this order and they are not many bytes.
+fn File.fetch_row(mut f: File, first: u32, last: u32) -> bool needs { std.os.Libc } {
+    let (lo, hi) = (f.glyph(first), f.glyph(last))
+    let .Some(shelf) = f.shelf else { return false }
+    if f.cff is .Some(_) || lo == 0 || hi != lo + (last - first).to_u64() || hi >= f.glyphs { return false }
+    let (from, to) = (f.start(lo), f.start(hi + 1))
+    if to <= from || to - from > MAX_ROW || to > f.glyf.len { return false }
+    let at = f.data.len()
+    let _ = f.data.read_at(shelf.file, shelf.glyf + from, to - from) ?? 0
+    if f.data.len() - at != to - from { f.data.truncate(at); return false }
+    f.rows.push(Row { from, len: to - from, at })
+    true
+}
+
+/// The outline of glyph `id` in what was read at once. What is made up of others is not
+/// taken from there, for they have to be fetched too.
+priv fn File.near(f: File, id: u64) -> Option<Table> {
+    if f.rows.len() == 0 { return .None }
+    let t = f.placed(id)
+    for r in f.rows {
+        if t.len == 0 || t.at < r.from || t.at + t.len > r.from + r.len { continue }
+        let at = r.at + t.at - r.from
+        return if f.i16(at) >= 0 { .Some(Table { at, len: t.len }) } else { .None }
+    }
+    .None
+}
 
 /// Gets the outline of glyph `id`, and of what it is made up of, from the file.
 pub fn File.fetch(mut f: File, id: u64) needs { std.os.Libc } {
@@ -329,10 +373,13 @@ pub fn File.glyph(f: File, c: u32) -> u64 { scootui.draw.cmap.glyph(f.data, f.ma
 
 /// Where the outline of glyph `id` is in `data`; empty for a blank one.
 pub fn File.outline(f: File, id: u64) -> Table {
-    if f.shelf is .Some(_) { return f.have.get(id) ?? Table { at: 0, len: 0 } }
+    if f.shelf is .Some(_) { return f.near(id) ?? f.have.get(id) ?? Table { at: 0, len: 0 } }
     let t = f.placed(id)
     if t.len == 0 { t } else { Table { at: f.glyf.at + t.at, len: t.len } }
 }
+
+/// Where the font says that the outline of glyph `id` begins.
+fn File.start(f: File, id: u64) -> u64 { if f.long_loca { f.u32(f.loca.at + id * 4) } else { f.u16(f.loca.at + id * 2) * 2 } }
 
 /// The same, from the start of the outlines.
 priv fn File.placed(f: File, id: u64) -> Table {
@@ -345,7 +392,7 @@ priv fn File.placed(f: File, id: u64) -> Table {
         let (at, size) = c.span(f.data[f.glyf.at + from..f.glyf.at + from + len])
         return if at + size > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at, len: size } }
     }
-    let (from, to) = if f.long_loca { (f.u32(f.loca.at + id * 4), f.u32(f.loca.at + id * 4 + 4)) } else { (f.u16(f.loca.at + id * 2) * 2, f.u16(f.loca.at + id * 2 + 2) * 2) }
+    let (from, to) = (f.start(id), f.start(id + 1))
     if to <= from || to > f.glyf.len { Table { at: 0, len: 0 } } else { Table { at: from, len: to - from } }
 }
 

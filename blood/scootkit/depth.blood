@@ -137,9 +137,13 @@ pub fn outline(mut t: scootkit.tile.Tile, c: Card, width: i64, color: scootkit.t
     let hole = c.within(std.num.min(width, std.num.min((c.x.hi - c.x.lo + 1) / 2, (c.y.hi - c.y.lo + 1) / 2)))
     for y in std.num.max(c.y.lo, 0)..std.num.min(c.y.hi, t.height) {
         let inner = hole.whole(y)
+        // Above and below the hole all is line, but for its ends.
+        let solid = if y < hole.y.lo || y >= hole.y.hi { c.whole(y) } else { scootkit.tile.Span { lo: c.x.lo, hi: c.x.lo } }
+        t.run(solid, y, alpha, color)
         let x = std.num.max(c.x.lo, t.span.lo)
         while x < std.num.min(c.x.hi, t.span.hi) {
             if x >= inner.lo && x < inner.hi { x = inner.hi; continue }
+            if x >= solid.lo && x < solid.hi { x = solid.hi; continue }
             let (all, gone) = (c.covers(x, y), hole.covers(x, y))
             if all > gone { t.blend(x, y, share(all - gone, alpha), color) }
             x += 1
